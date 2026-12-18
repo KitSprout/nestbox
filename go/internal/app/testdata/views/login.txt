@@ -1,0 +1,4 @@
+$ nestbox login
+Login:    valid
+Expires:  unknown
+[exit 0]

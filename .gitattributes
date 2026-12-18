@@ -1,0 +1,14 @@
+# Keep LF line endings on every checkout, whatever the local core.autocrlf: a
+# CR after "#!/bin/sh" stops the scripts from running, and the tests compare
+# texts byte for byte.
+* text=auto eol=lf
+
+# Binary files, never converted or diffed as text.
+*.png binary
+*.ico binary
+*.woff2 binary
+*.bin binary
+*.sig binary
+
+# The font licences are kept byte for byte as their authors ship them.
+site/assets/fonts/*.txt -text

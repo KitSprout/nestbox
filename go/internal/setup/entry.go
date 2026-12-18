@@ -1,0 +1,137 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/clock"
+	"nestbox/internal/layout"
+	"nestbox/internal/sysservice"
+)
+
+// Warden is the running warden as install talks to it: one request, one
+// response, as the command line does over the local socket.
+type Warden interface {
+	Call(ctx context.Context, req api.Request) (api.Response, error)
+}
+
+// Fixed values of the wait for the entry.
+const (
+	// entryPollInterval is the time between two looks at the status.
+	entryPollInterval = 2 * time.Second
+	// callTimeout bounds one request to the warden.
+	callTimeout = 30 * time.Second
+	// rowSetupComplete is the row that records the entry came online.
+	rowSetupComplete = sysservice.SetupCompleteRow
+)
+
+// SocketWarden is the warden at the data location's socket. A warden that is
+// not running, or has not opened its socket yet, answers with an error that
+// wraps api.ErrNoWarden.
+func SocketWarden(lay layout.Layout, clk clock.Clock) Warden { return socketWarden{lay, clk} }
+
+type socketWarden struct {
+	lay layout.Layout
+	clk clock.Clock
+}
+
+func (w socketWarden) Call(ctx context.Context, req api.Request) (api.Response, error) {
+	actx, cancel := clock.WithTimeout(ctx, w.clk, callTimeout)
+	defer cancel()
+	conn, err := api.Dial(actx, w.lay.Socket())
+	if err != nil {
+		return api.Response{}, err
+	}
+	defer conn.Close()
+	// closing the connection ends the read of an answer that does not come
+	stop := context.AfterFunc(actx, func() { conn.Close() })
+	defer stop()
+	resp, err := api.Call(conn, req)
+	if err != nil && actx.Err() != nil {
+		return api.Response{}, fmt.Errorf("the warden did not answer within %s: %w", callTimeout, actx.Err())
+	}
+	return resp, err
+}
+
+// entryView is what install reads of the status: the entry's state.
+type entryView struct {
+	Folders []map[string]any `json:"folders"`
+}
+
+// entryState asks the warden for the status and returns the host entry's
+// state and reason. A warden that cannot be reached is the state "no warden".
+func (st *state) entryState(ctx context.Context) (state, reason string, err error) {
+	req, err := api.NewRequest("status", "install", nil)
+	if err != nil {
+		return "", "", err
+	}
+	req.TTY = true
+	resp, err := st.cfg.Warden.Call(ctx, req)
+	if errors.Is(err, api.ErrNoWarden) {
+		return "no warden", "the warden is not answering yet", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	var v entryView
+	if err := resp.DecodeData(&v); err != nil {
+		return "", "", err
+	}
+	for _, f := range v.Folders {
+		if f["short"] == "entry" {
+			state, _ = f["state"].(string)
+			reason, _ = f["reason"].(string)
+			return state, reason, nil
+		}
+	}
+	return "unknown", "the entry is not in the status", nil
+}
+
+// runEntry brings the host entry online: its working folder and its trust
+// are in place, so the warden's own work starts its service; install looks at
+// the status until the entry is online, up to the wait for a new folder, and
+// then records that setup is complete.
+// entryUnchanged skips the entry step done earlier unless this run
+// restarted the system service: then the new warden and the entry are waited for
+// again, so install says the entry is online only when it is.
+func entryUnchanged(_ context.Context, st *state) (bool, error) { return !st.restarted, nil }
+
+func runEntry(ctx context.Context, st *state) error {
+	st.firstEntry = st.fresh
+	if st.cfg.Warden == nil {
+		return errors.New("install has no connection to the warden")
+	}
+	wait := max(st.cfg.AddWait, entryPollInterval) // the caller gives the setting's value
+	wctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, wait)
+	defer cancel()
+	last := ""
+	for {
+		state, reason, err := st.entryState(wctx)
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil && state == "online" {
+			return st.rec.put(ctx, rowSetupComplete, st.cfg.Clock.Now().UTC().Format(time.RFC3339))
+		}
+		seen := state
+		if err != nil {
+			seen = "error: " + err.Error()
+		} else if reason != "" {
+			seen += " (" + reason + ")"
+		}
+		// Only a state with a cause is said: where it is stuck and why.
+		if seen != last && err == nil && reason != "" && state != "no warden" {
+			fmt.Fprintf(st.warn, "The entry is %s.\n", seen)
+		}
+		last = seen
+		if err := clock.Sleep(wctx, st.cfg.Clock, entryPollInterval); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("the host entry was not online within %s (it was %s); see nestbox status and the logs, then run nestbox install again", wait, last)
+		}
+	}
+}

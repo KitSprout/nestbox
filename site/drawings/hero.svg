@@ -1,0 +1,32 @@
+<svg class="pic" viewBox="0 0 496 596" role="img" aria-label="{aria.hero}">
+<clipPath id="ch6">
+<rect x="0" y="0" width="496" height="596"/>
+</clipPath>
+<g clip-path="url(#ch6)">
+<rect class="dev" x="48" y="10" width="400" height="680" rx="54"/>
+<line class="g" x1="222" y1="34" x2="274" y2="34"/>
+<text x="248" y="82" text-anchor="middle">{hero.claude-app}</text>
+<text class="grp" x="84" y="128">{hero.kept-running-nestbox-your}</text>
+<line class="hl" x1="80" y1="142" x2="416" y2="142"/>
+<text class="big3" x="84" y="190">api</text>
+<rect class="blk" x="84" y="204" width="78" height="22" rx="6"/>
+<text class="tag" x="123" y="220" text-anchor="middle">Nestbox</text>
+<circle class="run2" cx="398" cy="182" r="11"/>
+<line class="hl" x1="80" y1="240" x2="416" y2="240"/>
+<text class="big3" x="84" y="288">site</text>
+<rect class="blk" x="84" y="302" width="78" height="22" rx="6"/>
+<text class="tag" x="123" y="318" text-anchor="middle">Nestbox</text>
+<circle class="run2" cx="398" cy="280" r="11"/>
+<line class="hl" x1="80" y1="338" x2="416" y2="338"/>
+<text class="big3" x="84" y="386">notes</text>
+<rect class="blk" x="84" y="400" width="78" height="22" rx="6"/>
+<text class="tag" x="123" y="416" text-anchor="middle">Nestbox</text>
+<circle class="run2" cx="398" cy="378" r="11"/>
+<line class="hl" x1="80" y1="436" x2="416" y2="436"/>
+<text class="grp" x="84" y="472">{hero.started-hand}</text>
+<line class="hl" x1="80" y1="486" x2="416" y2="486"/>
+<text class="big3d" x="84" y="534">scratch</text>
+<text class="sm" x="84" y="564">{hero.terminal-closed}</text>
+<circle class="off" cx="398" cy="526" r="10"/>
+</g>
+</svg>

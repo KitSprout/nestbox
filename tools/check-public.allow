@@ -1,0 +1,16 @@
+# path-glob rule reason (see tools/check-public.sh). Rule "*" covers every rule.
+README.zh-TW.md cjk the Chinese README
+README.md cjk the language switch names the Chinese README
+CONTRIBUTING.zh-TW.md cjk the Chinese contributing guide
+CONTRIBUTING.md cjk the language switch names the Chinese guide
+**/*.svg code SVG path commands
+site/content.zh-TW.json cjk the product page's Chinese text
+site/commands.zh-TW.json cjk the Chinese of the command reference
+site/events.zh-TW.json cjk the Chinese of the event reference
+site/settings.zh-TW.json cjk the Chinese of the settings reference
+site/content.json cjk the language link names the Chinese page
+site/drawings/*.svg section the drawings' coordinates, not section numbers
+tools/check-public.sh key the guard's own patterns
+tools/check-public.sh host the guard's own patterns
+go/internal/cli/perf.go code the percentile heads of diag perf
+go/textguard_test.go code the percentile heads the text guard allows

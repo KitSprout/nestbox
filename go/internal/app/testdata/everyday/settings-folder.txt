@@ -1,0 +1,20 @@
+$ nestbox settings --folder journal
+journal  ~/git/journal  Claude Code 2.1.345
+
+KEY                      VALUE          LEVEL
+permissions.defaultMode  acceptEdits    local
+sandbox.enabled          false          -
+permissions.deny         3 rules        service, shared
+permissions.allow        2 rules        local
+model                    sonnet         shared
+enabledPlugins           4 plugins      user
+extraKnownMarketplaces   1 marketplace  user
+hooks                    1 hook         user
+modelSettings            1 key          user
+crossSessionInbound      accept         shared
+folder.subscribe         messages       folder
+folder.messaging.scope   folder         folder
+folder.peer_messages     request        -
+
+8 other keys; run 'nestbox settings --folder journal --effective' to list every key and rule with
+  its file.

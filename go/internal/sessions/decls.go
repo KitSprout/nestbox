@@ -1,0 +1,352 @@
+package sessions
+
+import (
+	"encoding/json"
+	"time"
+
+	"nestbox/internal/decl"
+	"nestbox/internal/settings"
+)
+
+// Name is the module's name; its tables are prefixed with it.
+const Name = "sessions"
+
+// The fixed values of sessions.
+const (
+	// idleDetectBound: idle is judged within this of a session's work
+	// ending; the checks that judge it run at least this often.
+	idleDetectBound = 10 * time.Second
+	// idleFallbackAfter: with the transcript copy unreadable, a turn whose
+	// Stop came counts as ended this long after its last signal.
+	idleFallbackAfter = 8 * time.Second
+	// unregisteredProcessAge: a session process this old that never
+	// sent a signal has no signals (its hooks do not run).
+	unregisteredProcessAge = 15 * time.Second
+	// titleFirstWords: how much of the first message goes into the
+	// first-turn title, in characters.
+	titleFirstWords = 40
+	// searchRows is how many rows a session search gives without a
+	// limit; searchMaxRows is the largest limit a tool takes.
+	searchRows    = 30
+	searchMaxRows = 500
+	// resumeWindow: Claude Code resumes a session of a service run that
+	// ended up to this long ago; after it, such a session that has not
+	// come back is ended.
+	resumeWindow = 4 * time.Hour
+	// historyRows is how many rows the sessions history gives without a
+	// limit; historyMaxRows is the largest limit a tool takes.
+	historyRows    = 50
+	historyMaxRows = 500
+)
+
+// Bounds of the spool and of the remembered signal ids.
+const (
+	// signalIDsKept is how many signal ids sessions_signals keeps: as many
+	// as the spool can hold files.
+	signalIDsKept = 4096
+	// spoolMaxAge: a spool file older than this is deleted unread, so files
+	// that cannot be placed never fill the spool for good.
+	spoolMaxAge = 24 * time.Hour
+	// spoolScanInterval is how often the spool is read while the warden
+	// runs (a hook that timed out spools while the warden is up).
+	spoolScanInterval = time.Minute
+	// processScanInterval is how often the session processes under
+	// the services are looked at: within idleDetectBound.
+	processScanInterval = idleDetectBound / 2
+)
+
+// hookTitleVersion is the first Claude Code version that takes a title from
+// the session-start and first-prompt hooks.
+const hookTitleVersion = "2.1.336"
+
+var keyTurnTimeout = settings.Duration("sessions.turn_timeout", "6h", decl.Host,
+	settings.Confirm(decl.AtOnce), settings.Min(time.Minute),
+	settings.Doc("A turn with no signal this long counts as ended, except while it waits for the user."),
+	settings.Details("Restarts and updates wait while a session works. This keeps a turn whose end was never reported "+
+		"from holding them up."),
+	settings.Example("12h", "Allow turns that are silent for half a day."))
+
+// Settings keys of the sessions history.
+var (
+	keyHistory = settings.Bool("sessions.history", true, decl.Host,
+		settings.Confirm(decl.AtOnce),
+		settings.Doc("Keep a row per active session at intervals when its turns, context, state, title or model changed."),
+		settings.Details("`nestbox sessions history` shows the rows."),
+		settings.Example("false", "Keep no history of the sessions."))
+	keyHistoryInterval = settings.Duration("sessions.history_interval", "10m", decl.Host,
+		settings.Confirm(decl.AtOnce), settings.Min(time.Minute),
+		settings.Doc("The time between two looks of the sessions history; at least a minute."),
+		settings.Example("5m", "Look every five minutes."))
+	keyHistoryRetention = settings.DurationOrOff("sessions.history_retention", "2160h", decl.Host,
+		settings.Confirm(decl.AtOnce), settings.Min(24*time.Hour),
+		settings.Doc("The sessions history's rows are deleted after this; off keeps them."),
+		settings.Example("30d", "Keep the history for a month."))
+)
+
+// Operation and tool names.
+const (
+	OpList       = "sessions_list"
+	OpWhoami     = "whoami"
+	ToolWhoami   = "whoami"
+	ToolList     = "list_sessions"
+	ToolSearch   = "search_sessions"
+	OpHistory    = "sessions_history"
+	ToolHistory  = "sessions_history"
+	commandGroup = "sessions"
+)
+
+// ListArgs are the arguments of the list and of the search. An address or
+// id names one session. The search filters (All, Since, Until, Title,
+// State) make a command's query a search; search_sessions always is one.
+// Since and Until are RFC 3339 times, dates or durations back from now
+// (24h, 7d); Title holds words that must all be in the title; State is one
+// or more of active, ended, archived and folder_removed.
+type ListArgs struct {
+	Folder      string   `json:"folder,omitempty"`
+	AddressOrID string   `json:"address_or_id,omitempty"`
+	All         bool     `json:"all,omitempty"`
+	Since       string   `json:"since,omitempty"`
+	Until       string   `json:"until,omitempty"`
+	Title       string   `json:"title,omitempty"`
+	State       []string `json:"state,omitempty"`
+	Limit       int      `json:"limit,omitempty"`
+}
+
+// Entry is one session as listed.
+type Entry struct {
+	ID           string    `json:"id"`
+	Address      string    `json:"address,omitempty"`
+	Title        string    `json:"title,omitempty"`
+	Folder       string    `json:"folder"`
+	Kind         string    `json:"kind"`
+	State        string    `json:"state"`
+	Activity     string    `json:"activity"`
+	LastSignalAt time.Time `json:"last_signal_at,omitzero"`
+	// What the record keeps (the stored figures, no transcript is read):
+	// the start, the end time (null while active), the number of turns, and
+	// the model and context at the last turn's end or last whoami.
+	StartedAt time.Time   `json:"started_at"`
+	EndedAt   *time.Time  `json:"ended_at"`
+	Turns     int         `json:"turns"`
+	Model     string      `json:"model,omitempty"`
+	Context   *ContextUse `json:"context"`
+}
+
+// MarshalJSON writes a value not known as null: the address, the title, the
+// model and the last signal are never left out.
+func (e Entry) MarshalJSON() ([]byte, error) {
+	type plain Entry
+	null := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	out := struct {
+		plain
+		Address      *string    `json:"address"`
+		Title        *string    `json:"title"`
+		Model        *string    `json:"model"`
+		LastSignalAt *time.Time `json:"last_signal_at"`
+	}{plain: plain(e), Address: null(e.Address), Title: null(e.Title), Model: null(e.Model)}
+	if !e.LastSignalAt.IsZero() {
+		out.LastSignalAt = &e.LastSignalAt
+	}
+	return json.Marshal(out)
+}
+
+// ListReply is the list and the search. Truncated and Total tell a search
+// cut at its limit.
+type ListReply struct {
+	Schema     int       `json:"schema"`
+	Host       string    `json:"host"`
+	ObservedAt time.Time `json:"observed_at"`
+	Truncated  bool      `json:"truncated"`
+	Total      int       `json:"total"`
+	Sessions   []Entry   `json:"sessions"`
+}
+
+// IdentitySchema is the version of the identity's form.
+const IdentitySchema = 1
+
+// Identity is a session's own identity with what the record and the
+// host's clock add. A value that is not known is null.
+type Identity struct {
+	Schema         int         `json:"schema"`
+	Host           string      `json:"host"`
+	ID             string      `json:"id"`
+	Address        *string     `json:"address"`
+	Title          *string     `json:"title"`
+	Folder         string      `json:"folder"`
+	Model          *string     `json:"model"`
+	StartedAt      time.Time   `json:"started_at"`
+	FirstTurnAt    *time.Time  `json:"first_turn_at"`
+	Turns          int         `json:"turns"`
+	Context        *ContextUse `json:"context"`
+	TranscriptPath *string     `json:"transcript_path"`
+	Now            string      `json:"now"`
+	UTC            string      `json:"utc"`
+	TimeZone       string      `json:"time_zone"`
+	UTCOffset      string      `json:"utc_offset"`
+}
+
+var migrations = []decl.Migration{
+	{Version: 1, SQL: `
+CREATE TABLE sessions (
+	id TEXT PRIMARY KEY,
+	local_id TEXT NOT NULL DEFAULT '',
+	address TEXT NOT NULL DEFAULT '',
+	folder TEXT NOT NULL,
+	seq INTEGER NOT NULL DEFAULT 0,
+	title TEXT NOT NULL DEFAULT '',
+	titled INTEGER NOT NULL DEFAULT 0,
+	kind TEXT NOT NULL,
+	state TEXT NOT NULL,
+	activity TEXT NOT NULL,
+	track TEXT NOT NULL DEFAULT '{}',
+	transcript TEXT NOT NULL DEFAULT '',
+	model TEXT NOT NULL DEFAULT '',
+	created INTEGER NOT NULL,
+	updated INTEGER NOT NULL
+);
+CREATE TABLE sessions_seq (
+	short TEXT PRIMARY KEY,
+	next INTEGER NOT NULL
+);
+CREATE TABLE sessions_signals (
+	id TEXT PRIMARY KEY,
+	at INTEGER NOT NULL
+);`},
+	// A session opened by hand is of kind manual.
+	{Version: 2, SQL: `UPDATE sessions SET kind = 'manual' WHERE kind = 'hand';`},
+	// The end time (empty while a session is active) and the newest
+	// hook signal's kind and time, as columns. Rows already there take the
+	// row's last save as their end time and the signal from their track.
+	{Version: 3, SQL: `
+ALTER TABLE sessions ADD COLUMN ended INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sessions ADD COLUMN last_signal TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN last_signal_at INTEGER NOT NULL DEFAULT 0;
+UPDATE sessions SET ended = updated WHERE state <> 'active';
+UPDATE sessions SET last_signal = COALESCE(json_extract(track, '$.LastSignal'), ''),
+	last_signal_at = MAX(0, COALESCE(CAST(strftime('%s', json_extract(track, '$.LastSignalAt')) AS INTEGER), 0) * 1000);`},
+	// The sessions history: a row per service session and look whose
+	// figures changed since its last row. The window is the one in effect at
+	// the look; used is null while the session has no context yet.
+	{Version: 4, SQL: `
+CREATE TABLE sessions_history (
+	id INTEGER PRIMARY KEY,
+	at INTEGER NOT NULL,
+	session TEXT NOT NULL,
+	address TEXT NOT NULL DEFAULT '',
+	folder TEXT NOT NULL,
+	title TEXT NOT NULL DEFAULT '',
+	state TEXT NOT NULL,
+	activity TEXT NOT NULL DEFAULT '',
+	turns INTEGER NOT NULL DEFAULT 0,
+	model TEXT NOT NULL DEFAULT '',
+	used INTEGER,
+	window INTEGER,
+	window_source TEXT NOT NULL DEFAULT '',
+	response_at INTEGER NOT NULL DEFAULT 0,
+	cache_ttl INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX sessions_history_at ON sessions_history (at);
+CREATE INDEX sessions_history_session ON sessions_history (session, id);`},
+}
+
+var emptySchema = json.RawMessage(`{"type":"object","properties":{}}`)
+
+// Declare lists the module's declarations.
+func (*Module) Declare(d *decl.Decl) {
+	d.Noun("sessions", "Sessions of the services, current and earlier.")
+	d.Key(keyTurnTimeout, keyHistory, keyHistoryInterval, keyHistoryRetention)
+	d.Code(codeOpenFailed)
+	d.Op(
+		decl.Op{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
+			Doc: "List the sessions in state active, or one by address or id; with a search filter or from search_sessions, search every session of the host, earlier ones included, newest first."},
+		decl.Op{Name: OpHistory, Kind: decl.Query, Args: HistoryArgs{}, Reply: HistoryReply{},
+			Doc: "List the sessions history, newest first: a row per session and look whose turns, context, state, title or model changed, by session, folder and time range."},
+		decl.Op{Name: OpWhoami, Kind: decl.Query, Reply: Identity{},
+			Doc: "Give the calling session its id, address, title, host, folder, model, start, turns, context use, transcript path and the host's date, time and time zone."},
+	)
+	d.Tool(
+		decl.Tool{Name: ToolWhoami, Op: OpWhoami, Confirm: decl.NoConfirm, Schema: emptySchema,
+			Description: "Show this session's id, address, title, host, folder, model, start time, context use and transcript path, and the host's date, time and time zone."},
+		decl.Tool{Name: ToolList, Op: OpList, Confirm: decl.NoConfirm,
+			Description: "List the sessions that are active on this host with address, title, state, activity and context use; address_or_id shows one.",
+			Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},` +
+				`"address_or_id":{"type":"string"}}}`)},
+		decl.Tool{Name: ToolSearch, Op: OpList, Confirm: decl.NoConfirm,
+			Description: "Search the sessions of this host, ended, archived and removed folders' ones included, by folder, time of last signal, state and title words.",
+			Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},"since":{"type":"string"},` +
+				`"until":{"type":"string"},"state":{"type":"array","items":{"type":"string","enum":` +
+				`["active","ended","archived","folder_removed"]}},"title":{"type":"string"},` +
+				`"limit":{"type":"integer","minimum":1,"maximum":500}}}`)},
+		decl.Tool{Name: ToolHistory, Op: OpHistory, Confirm: decl.NoConfirm,
+			Description: "List the sessions history, newest first: each session's state, model and context use over time, optionally by address_or_id, folder, since, until and limit.",
+			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string"},"folder":{"type":"string"},` +
+				`"since":{"type":"string"},"until":{"type":"string"},"limit":{"type":"integer"}}}`)},
+	)
+	d.Command(decl.Command{Name: "sessions", Brief: "list sessions",
+		Examples: []decl.Example{
+			{Line: "nestbox sessions", Doc: "List the active sessions.", Output: "sessions"},
+			{Line: "nestbox sessions studio/journal/1", Doc: "Show one session."},
+			{Line: "nestbox sessions --folder notes --since 7d", Doc: "Find a folder's sessions of the last seven days, ended ones included."},
+			{Line: "nestbox sessions --all --title release", Doc: "Search every session by a word of its title."},
+		},
+		Details: "STATE says what an active session is doing: working, waiting for you, background work or idle; it is " +
+			"unknown while the folder's service is not running. CONTEXT is the tokens in use and, when the window is " +
+			"known, their share of it; it reads - until the first reply. " +
+			"CACHE reads cold once the prompt cache has run out.",
+		Synopsis: "nestbox sessions [<address-or-id>] [--folder <name>] [--all] [--since <time>] [--until <time>] [--title <words>] [--state <state>]",
+		Kind:     decl.CommandQuery, Op: OpList, Group: commandGroup,
+		Help: "List the active sessions, or show one; a search filter (--all, --since, --until, --title, --state) searches every session, newest first. " +
+			"CACHE is the time left before the session's prompt cache runs out, estimated from its transcript.",
+		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "only this folder's sessions"},
+			{Name: "all", Doc: "search every state: ended, archived and removed folders' sessions too"},
+			{Name: "since", Value: "time", Doc: "only sessions whose last signal is from this time or this long ago"},
+			{Name: "until", Value: "time", Doc: "only sessions whose last signal is before this time"},
+			{Name: "title", Value: "words", Doc: "only sessions whose title has all these words"},
+			{Name: "state", Value: "state", Doc: "only this state: active, ended, archived or folder_removed (repeat it for more)"}},
+		List: &decl.List{Rows: "sessions", Key: "address", Limit: searchRows, CutWith: []string{"all", "since", "until", "title", "state"},
+			Empty: "No sessions.",
+			Columns: []decl.Column{{Head: "ADDRESS", Field: "address"}, {Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
+				{Head: "STATE", Field: "activity", Else: "state", Words: activityWords},
+				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
+				{Head: "CACHE", Field: "context.cache_until", Left: true, Past: "cold"},
+				{Head: "LAST ACTIVE", Field: "last_signal_at", Time: true}}}})
+	d.Command(decl.Command{Name: "sessions history", Brief: "list the sessions history",
+
+		Examples: []decl.Example{
+			{Line: "nestbox sessions history", Doc: "See how the sessions changed over time.", Output: "sessions-history-100"},
+			{Line: "nestbox sessions history studio/web/3 --since 1d", Doc: "Follow one session over the last day."},
+		},
+		Details: "nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back " +
+			"between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` " +
+			"turns the record off.",
+		Synopsis: "nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]",
+		Kind:     decl.CommandQuery, Op: OpHistory, Group: commandGroup,
+		Help: "List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a " +
+			"session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt " +
+			"cache had left at the row's time.",
+		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "only this folder's sessions"},
+			{Name: "since", Value: "time", Doc: "only rows from this time or this long ago"},
+			{Name: "until", Value: "time", Doc: "only rows up to this time or this long ago"}},
+		List: &decl.List{Rows: "records", Key: "address", Limit: historyRows, LimitArg: true, Empty: "No sessions history.",
+			EmptyFiltered: "No sessions history matches.",
+			EmptyBecause: []decl.EmptyReason{{Member: "recording.on", Value: "false",
+				Line: "No sessions history: recording is off; sessions.history turns it on."}},
+			Columns: []decl.Column{{Head: "READ AT", Field: "read_at", Time: true}, {Head: "ADDRESS", Field: "address"},
+				{Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
+				{Head: "STATE", Field: "activity", Else: "state", Words: activityWords}, {Head: "MODEL", Field: "model"},
+				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
+				{Head: "CACHE", Field: "context.cache_until", Left: true, Past: "cold", From: "read_at"}}}})
+	d.Table("sessions", "sessions_seq", "sessions_signals", "sessions_history")
+	d.Migration(migrations...)
+}
+
+// activityWords write a session's activity in the sessions table as a
+// person reads it; the JSON keeps the values. An active session with no
+// activity, as while its folder's service is not running, reads "unknown".
+var activityWords = map[string]string{Turn: "working", Waiting: "waiting for you", Background: "background work",
+	stateActive: Unknown}

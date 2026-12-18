@@ -1,0 +1,314 @@
+package status_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/core/whenidle"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/layout"
+	"nestbox/internal/status"
+	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
+)
+
+func TestAHeldFolderNeedingAPersonShowsTheReasonOfItsHold(t *testing.T) {
+	online := &feature{name: "online"}
+	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online)
+	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "needs_action"}))
+	online.c.Services().Hold("web", "login_invalid")
+	h.Settle()
+	f := folder(t, getStatus(t, h), "web")
+	if f["state"] != "needs_action" || f["reason"] != "login_invalid" {
+		t.Fatalf("web %v", f)
+	}
+}
+
+func TestAWaitingActionShowsWhatItWaitsFor(t *testing.T) {
+	online := &feature{name: "online"}
+	h, _ := start(t, coretest.Options{Folders: []string{"web", "api"}}, online)
+	online.c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "requested"})
+	online.c.Services().Hold("api", "login_invalid")
+	online.c.Services().WhenIdle("api", whenidle.Action{Kind: whenidle.Restart, Reason: "renewal"})
+	h.Settle()
+	d := getStatus(t, h)
+	web, _ := folder(t, d, "web")["pending_action"].(map[string]any)
+	api, _ := folder(t, d, "api")["pending_action"].(map[string]any)
+	if web["action"] != "restart" || web["waiting_for"] != "idle" || web["reason"] != "requested" || web["since"] == nil {
+		t.Errorf("web %v", web)
+	}
+	if api["waiting_for"] != "hold" || api["reason"] != "renewal" {
+		t.Errorf("api %v", api)
+	}
+	if folder(t, d, core.EntryFolder)["pending_action"] != nil {
+		t.Errorf("the entry waits for nothing: %v", folder(t, d, core.EntryFolder))
+	}
+}
+
+func TestAFolderOnAnOlderPluginNeedsARestart(t *testing.T) {
+	h, _ := start(t, coretest.Options{Folders: []string{"web"}, PluginProtocol: api.PluginProtocol + 5})
+	if folder(t, getStatus(t, h), "web")["needs_restart"] != false {
+		t.Fatal("marked before any request")
+	}
+	h.Call(coretest.ToolOf("web", "c"), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: "status"})
+	if folder(t, getStatus(t, h), "web")["needs_restart"] != true {
+		t.Fatal("not marked")
+	}
+}
+
+func TestHostLimitsListTheLimitsThatHoldHere(t *testing.T) {
+	lim := &feature{name: "limits"}
+	h, _ := start(t, coretest.Options{Env: layout.MacOS}, lim)
+	d := getStatus(t, h)
+	var names []string
+	for _, l := range d.Host["limits"].([]any) {
+		names = append(names, l.(map[string]any)["name"].(string))
+	}
+	if !slices.Contains(names, "commands_bypass_confirmation") || !slices.IsSorted(names) {
+		t.Fatalf("limits %v", names)
+	}
+	text := status.Text(d, time.UTC, 0)
+	want := fmt.Sprintf("\n%d limits apply; run 'nestbox status --json' to list them.\n", len(names))
+	if !strings.Contains(text, want) || strings.Contains(text, "commands_bypass_confirmation") ||
+		strings.Contains(text, "Without a sandbox in effect") {
+		t.Fatalf("the full text does not count the limits in one line (%q):\n%s", want, text)
+	}
+	full := toolText(t, h, status.ToolStatus, map[string]any{"verbose": true})
+	if !strings.Contains(full, want) || strings.Contains(full, "commands_bypass_confirmation") {
+		t.Fatalf("the tool's full text does not count the limits in one line:\n%s", full)
+	}
+	if !strings.Contains(string(mustJSON(t, d)), "Without a sandbox in effect") {
+		t.Fatal("the JSON lost the limits' texts")
+	}
+}
+
+func mustJSON(t *testing.T, d status.Doc) []byte {
+	t.Helper()
+	b, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestTheFullTextLeavesOutValuesAtTheirNormalStateAndCountsThem(t *testing.T) {
+	f := &feature{name: "launch", parts: []statusdoc.Contributor{func(b *statusdoc.Builder) {
+		b.Folder("web", "sandbox", map[string]any{"in_effect": false, "source": "", "extra": nil, "count": 0,
+			"nested": map[string]any{"a": ""}, "none": []any{}}, "Claude Code settings")
+		b.Folder("web", "can_bypass_confirmation", false, "Claude Code settings")
+	}}}
+	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, f)
+	d := getStatus(t, h)
+	text := status.Text(d, time.UTC, 0)
+	// The sandbox is a switch: off is shown as the one word, never left out.
+	if !hasValue(text, "sandbox", "off") || strings.Contains(text, "[") || strings.Contains(text, "can_bypass_confirmation") {
+		t.Errorf("a value at its normal state is printed:\n%s", text)
+	}
+	if !strings.Contains(text, "values at their normal state are not shown") || !strings.Contains(text, "\nweb, read 2026-12-01 09:00\n") {
+		t.Errorf("the count line or the block's time is missing:\n%s", text)
+	}
+	if strings.Contains(text, "nested") || strings.Contains(text, "extra") {
+		t.Errorf("an empty key is printed:\n%s", text)
+	}
+	if b, _ := json.Marshal(d); !strings.Contains(string(b), `"extra":null`) {
+		t.Errorf("the JSON lost an empty key: %s", b)
+	}
+}
+
+type limited struct{ feature }
+
+func (l *limited) Declare(d *decl.Decl) {
+	d.Limit(decl.Limit{Name: "old_claude", Text: "Older Claude Code lacks a feature.", ClaudeBelow: "2.1.300"},
+		decl.Limit{Name: "unraid_boot", Text: "Unraid starts nestbox at array start.", Environments: []string{"unraid"}})
+}
+
+func TestALimitTiedToClaudeCodeVersionsHoldsOnlyWhereAFolderRunsOne(t *testing.T) {
+	lim := &limited{feature{name: "limited"}}
+	online := &feature{name: "online"}
+	h := coretest.New(t, coretest.Options{Env: layout.Linux, Folders: []string{"web"}}, status.New(), online, lim)
+	names := func() []string {
+		var out []string
+		for _, l := range getStatus(t, h).Host["limits"].([]any) {
+			out = append(out, l.(map[string]any)["name"].(string))
+		}
+		return out
+	}
+	// The folders' versions are not known yet: the limit cannot be ruled out.
+	if !slices.Contains(names(), "old_claude") || slices.Contains(names(), "unraid_boot") {
+		t.Fatalf("limits %v", names())
+	}
+	online.c.Publish(facts.SetClaudeVersion("web", "2.1.330"))
+	online.c.Publish(facts.SetClaudeVersion(core.EntryFolder, "2.1.330"))
+	h.Settle()
+	if slices.Contains(names(), "old_claude") {
+		t.Fatalf("a limit of older versions holds with every folder newer: %v", names())
+	}
+	online.c.Publish(facts.SetClaudeVersion("web", "2.1.200"))
+	h.Settle()
+	if !slices.Contains(names(), "old_claude") {
+		t.Fatalf("limits %v", names())
+	}
+}
+
+func TestStatusJSONFileHasTheContentOfTheQueryAndIsRewrittenEveryHalfMinute(t *testing.T) {
+	online := &feature{name: "online"}
+	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online)
+	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
+	h.Settle()
+	read := func() status.Doc {
+		t.Helper()
+		b, err := os.ReadFile(h.Layout.StatusJSON())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d status.Doc
+		if err := json.Unmarshal(b, &d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	first := read()
+	if first.Host["summary"] == nil || first.Host["schema"] != float64(1) {
+		t.Fatalf("file %v", first.Host)
+	}
+	h.Advance(29 * time.Second)
+	if got := read(); got.Host["observed_at"] != first.Host["observed_at"] {
+		t.Fatalf("the file changed before the interval: %v", got.Host["observed_at"])
+	}
+	h.Advance(time.Second)
+	second := read()
+	if second.Host["observed_at"] == first.Host["observed_at"] {
+		t.Fatal("the file was not rewritten after the interval")
+	}
+	// The same content as the query, made at the same moment.
+	want, _ := json.Marshal(getStatus(t, h))
+	got, _ := json.Marshal(second)
+	if !bytes.Equal(want, got) {
+		t.Fatalf("file and query differ:\nfile  %s\nquery %s", got, want)
+	}
+	if st, err := os.Stat(h.Layout.StatusJSON()); err != nil || st.Mode().Perm() != layout.FileMode {
+		t.Fatalf("mode %v %v", st, err)
+	}
+}
+
+func TestChangesOfStateAreRecordedInTheOperationalLogOnce(t *testing.T) {
+	online := &feature{name: "online"}
+	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online)
+	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
+	h.Settle()
+	h.Advance(31 * time.Second)
+	if n := len(h.Logs.Find("status", "status.change", "", "web")); n != 2 {
+		t.Fatalf("%d records for web: unknown, then online", n)
+	}
+	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "down", Reason: "unreachable"}))
+	h.Advance(31 * time.Second)
+	h.Advance(31 * time.Second)
+	var downs int
+	for _, r := range h.Logs.Find("status", "status.change", "", "web") {
+		if r.Attr("state") == "down" {
+			downs++
+			if r.Attr("was") != "online" {
+				t.Errorf("the record does not say what it was: %+v", r)
+			}
+		}
+	}
+	if downs != 1 {
+		t.Fatalf("%d records of the change to down", downs)
+	}
+}
+
+func TestStatusAnswersTheNewerDatabaseReasonInsteadOfAStatus(t *testing.T) {
+	h := coretest.New(t, coretest.Options{Reader: 1, Before: func(lay layout.Layout) {
+		if err := os.MkdirAll(lay.Data+"/state", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		db, err := store.Open(lay, store.Options{Reader: 2, Version: "9.0.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if err := db.Migrate(store.Module{Name: "future", Migrations: []decl.Migration{
+			{Version: 1, SQL: "CREATE TABLE future_things (x INTEGER)", MinReader: 2}}}); err != nil {
+			t.Fatal(err)
+		}
+	}}, status.New())
+	r := h.Call(coretest.Terminal(), false, status.OpStatus, nil)
+	if r.OK || r.Error.Code != "database_newer" || !strings.Contains(r.Error.Message, "9.0.0") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestTheDeclarationsAreConsistentAndTheCommandsRenderTheirReplies(t *testing.T) {
+	m := status.New()
+	if errs := decl.Check(core.Decls(m)...); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	h, ev := start(t, coretest.Options{Folders: []string{"web"}})
+	ev.c.Emit(codeDown, eventOf("web"))
+	h.Settle()
+	cmds := map[string]decl.Command{}
+	for _, d := range core.Decls(m) {
+		for _, c := range d.Commands() {
+			cmds[c.Name] = c
+		}
+	}
+	render := func(name string, reply api.Response) string {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := cmds[name].Render(reply.Data, textfmt.New(&buf, textfmt.Plain, 0)); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	out := render("status", h.Call(coretest.Terminal(), false, status.OpStatus, nil))
+	if !strings.Contains(out, "FOLDER") || !strings.Contains(out, "web  unknown, from online verdict  0  -  1  state unknown") || strings.Contains(out, "more") {
+		t.Errorf("status:\n%s", out)
+	}
+	out = render("status", h.Call(coretest.Terminal(), false, status.OpStatus, status.StatusArgs{Verbose: true}))
+	if !strings.Contains(out, "\nweb, read ") || !strings.Contains(out, "folder_down") {
+		t.Errorf("full status:\n%s", out)
+	}
+	if cmds["events"].List == nil || cmds["events"].List.Rows != "events" || len(cmds["events"].List.CutWith) != 1 {
+		t.Errorf("the events command does not declare its list: %+v", cmds["events"].List)
+	}
+	out = render("events ack", h.Call(coretest.Terminal(), true, status.OpEventAck, status.AckArgs{ID: 1}))
+	if out != "evt-1 is acknowledged.\n" {
+		t.Errorf("ack: %q", out)
+	}
+}
+
+func TestAFolderWithNoEnabledFactShowsItsOnlineVerdictAndIsNotCalledDisabled(t *testing.T) {
+	online := &feature{name: "online"}
+	named := &feature{name: "sessions", parts: []statusdoc.Contributor{func(b *statusdoc.Builder) {
+		b.Folder("ghost", "sessions", 2, "session registry")
+	}}}
+	h, _ := start(t, coretest.Options{}, online, named)
+	online.c.Publish(facts.SetOnline("ghost", facts.Verdict{State: "online"}))
+	h.Settle()
+	if f := folder(t, getStatus(t, h), "ghost"); f["state"] != "online" {
+		t.Errorf("ghost %v, want online", f)
+	}
+}
+
+func TestHostLimitsStateThatNestboxHasNoNotificationChannelOfItsOwn(t *testing.T) {
+	h, _ := start(t, coretest.Options{Env: layout.MacOS})
+	found := false
+	for _, l := range getStatus(t, h).Host["limits"].([]any) {
+		found = found || l.(map[string]any)["name"] == "no_active_notification"
+	}
+	if !found {
+		t.Fatal("the limit of having no notification channel is not in the host's limits")
+	}
+}

@@ -1,0 +1,232 @@
+package changes
+
+import (
+	"encoding/json"
+	"time"
+
+	"nestbox/internal/core/change"
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/settings"
+)
+
+// Name is the module's name; its tables are prefixed with it.
+const Name = "changes"
+
+// The fixed values of the module.
+const (
+	// settingsCompareInterval is how often nestbox's settings files are
+	// compared with their confirmed copies.
+	settingsCompareInterval = 5 * time.Second
+	// onlineWait is how long a service restarted with new start options has
+	// to come online before they fall back.
+	onlineWait = 3 * time.Minute
+	// fallbackTries is how many failed starts after a start-option change
+	// make the options fall back.
+	fallbackTries = 3
+)
+
+// Settings keys of the module. blacklist.flags is the launch module's.
+var keyBlacklistSettings = settings.Strings("blacklist.settings", []string{}, decl.Host,
+	settings.Confirm(decl.Confirmed),
+	settings.Doc("Claude Code setting key paths nestbox never writes; a hand edit of Claude Code's files is not affected."),
+	settings.Details("Write a key as `nestbox settings claude-set` takes it, such as `permissions.defaultMode`; it also "+
+		"covers the keys under it. A change of such a key is refused, whoever asks for it."),
+	settings.Example(`'["permissions.defaultMode"]'`, "Keep nestbox from ever writing the default permission mode."))
+
+// formOutput is the wording of settings_rolled_back that quotes the last
+// line of the failed run's output.
+const formOutput = "output"
+
+// Event codes of the module. unconfirmed_change_detected and change_refused
+// are shared and defined by the events package.
+var (
+	codeRolledBack = events.Define("settings_rolled_back", events.Record, events.PerFolder(), events.Brief("start options fell back"),
+		events.Says("", "Failed to start with the options of {change} ({reason}); the previous ones were restored.",
+			"Run 'nestbox changes show {change}' to see what it set."),
+		events.Says(formOutput, "Failed to start with the options of {change} ({reason}, last output \"{last_output}\"); the previous ones were restored.",
+			"Run 'nestbox changes show {change}' to see what it set."),
+		events.Doc("A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields."))
+	codeConfigInvalid = events.Define("config_invalid", events.Action, events.Brief("settings file invalid"),
+		events.Says("", "{file} cannot be read ({problems}); the last good copy stays in force.", "Fix {path:path}."),
+		events.Doc("A nestbox settings file does not read; the last confirmed copy stays in force, so the edit is ignored. Fix the file, or put the confirmed copy back over it (the copy is the file of the same name in state/confirmed under the data location). It closes when the file reads again."))
+)
+
+// Operation and tool names.
+const (
+	OpSet       = "setting_set"
+	OpClaudeSet = "claude_set"
+	OpShow      = "settings_show"
+	ToolShow    = "show_settings"
+)
+
+// The kinds of change the module registers; the entry proposes them by name
+// with propose_change.
+const (
+	KindSetting       = "setting"
+	KindClaudeSetting = "claude_setting"
+	KindDirectEdit    = "direct_edit"
+)
+
+// SetArgs are the arguments of a nestbox setting or start option change.
+type SetArgs struct {
+	Key    string `json:"key"`
+	Value  string `json:"value"`
+	Folder string `json:"folder,omitempty"`
+	Now    bool   `json:"now,omitempty"`
+}
+
+// ClaudeSetArgs are the arguments of one Claude Code setting write: the
+// target file (user, entry, or a folder's local file, its shared file with
+// Shared), the key path and one operation: a value, Remove, Add or Drop.
+type ClaudeSetArgs struct {
+	KeyPath string          `json:"key_path"`
+	Value   json.RawMessage `json:"value,omitempty"`
+	User    bool            `json:"user,omitempty"`
+	Entry   bool            `json:"entry,omitempty"`
+	Folder  string          `json:"folder,omitempty"`
+	Shared  bool            `json:"shared,omitempty"`
+	Remove  bool            `json:"remove,omitempty"`
+	Add     json.RawMessage `json:"add,omitempty"`
+	Drop    json.RawMessage `json:"drop,omitempty"`
+}
+
+// ShowArgs are the arguments of the settings query.
+type ShowArgs struct {
+	Folder    string `json:"folder,omitempty"`
+	Effective bool   `json:"effective,omitempty"`
+	// JSON asks a tool call for the structure; it answers text without it.
+	JSON bool `json:"json,omitempty"`
+}
+
+var ops = []decl.Op{
+	{Name: OpSet, Kind: decl.Change, Args: SetArgs{}, Reply: change.Proposed{},
+		Doc: "Propose one nestbox setting or start option, or apply one that needs no confirmation."},
+	{Name: OpClaudeSet, Kind: decl.Change, Args: ClaudeSetArgs{}, Reply: change.Proposed{},
+		Doc: "Propose writing one Claude Code setting into the file it belongs in."},
+	{Name: OpShow, Kind: decl.Query, Args: ShowArgs{}, Reply: Shown{},
+		Doc: "Show a service's nestbox settings, start options and Claude Code settings by file, or in effect."},
+}
+
+var tools = []decl.Tool{
+	{Name: ToolShow, Op: OpShow, Confirm: decl.NoConfirm,
+		Description: "Show nestbox settings, start options and Claude Code settings by file, or the settings in effect.",
+		Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},` +
+			`"effective":{"type":"boolean"},"json":{"type":"boolean"}}}`)},
+}
+
+var commands = []decl.Command{
+	{Name: "settings", Brief: "show settings",
+		Examples: []decl.Example{
+			{Line: "nestbox settings", Doc: "See the host's settings and what is in effect in each folder.", Output: "settings"},
+			{Line: "nestbox settings --folder journal", Doc: "See one folder's settings and where each value comes from.", Output: "settings-folder"},
+			{Line: "nestbox settings --folder journal --effective", Doc: "List every key and rule in effect with the file it is in."},
+		},
+		Details: "LEVEL names the place of a value: `user`, `shared` (the folder's `.claude/settings.json`), `local` (its " +
+			"`.claude/settings.local.json`), `service` (the file nestbox gives the service), `managed`, or `folder` " +
+			"for nestbox's own setting of the folder. `-` is the default.",
+		Synopsis: "nestbox settings [--folder <name>] [--effective]", Kind: decl.CommandQuery,
+		Op: OpShow, Group: "settings", Render: renderShown, NoFields: true,
+		Help: "Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, " +
+			"sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, " +
+			"--effective every key and rule in effect with its file.",
+		Flags: []decl.Flag{{Name: "folder", Value: "name",
+			Doc: "the folder to show (entry for the entry); every folder when left out"},
+			{Name: "effective", Doc: "the settings in effect, combined"}}},
+	{Name: "settings set", Brief: "change a setting", NoFields: true, Cancelled: "Not set.",
+		Examples: []decl.Example{
+			{Line: "nestbox settings set backup.destination ~/backups", Doc: "Change a setting that asks for confirmation.", Output: "settings-set"},
+			{Line: "nestbox settings set backup.schedule 03:00", Doc: "Change a setting that is applied at once.", Output: "settings-set-schedule"},
+			{Line: "nestbox settings set folder.capacity 4 --folder notes --now", Doc: "Change a start option of one folder and restart its service now."},
+			{Line: `nestbox settings set folder.subscribe '["messages"]' --folder notes`, Doc: "Bring the messages sent to a folder into its sessions."},
+			{Line: `nestbox settings set usage.interval ""`, Doc: "Put a setting back to its default."},
+		},
+		Details: "`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. " +
+			"Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.\n\n" +
+			"If a service fails to start three times with a new start option, or is not online within three minutes, " +
+			"the previous option is put back and the event `settings_rolled_back` says why.",
+		Synopsis: "nestbox settings set <key> <value> [--folder <name>] [--now]",
+		Kind:     decl.CommandChange, Op: OpSet, Group: "settings",
+		Help: "Change one nestbox setting or start option; a start option applies at the service's next restart, " +
+			"when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
+		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "the folder whose setting it is (entry for the entry)"},
+			{Name: "now", Doc: "restart at once, not when the folder is idle"}}},
+	{Name: "settings claude-set", Brief: "write one Claude Code setting", NoFields: true,
+		Examples: []decl.Example{
+			{Line: "nestbox settings claude-set model sonnet --user", Doc: "Set the model in your user settings."},
+			{Line: `nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes`, Doc: "Allow one command in one folder."},
+			{Line: "nestbox settings claude-set model --remove --folder notes", Doc: "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies."},
+		},
+		Details: "It shows the file and the lines that change, and asks before it writes. Name one place (`--user`, " +
+			"`--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).\n\n" +
+			"The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered " +
+			"by `blacklist.settings` is never written.",
+		Kind: decl.CommandChange, Op: OpClaudeSet, Group: "settings",
+		Synopsis: "nestbox settings claude-set <key_path> [<value>] [--user | --entry | --folder <name> [--shared]] " +
+			"[--remove | --add <item> | --drop <item>]",
+		Help: "Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local " +
+			"file (its shared file with --shared). Values and items are JSON; other text is a string.",
+		Flags: []decl.Flag{{Name: "user", Doc: "the user settings"}, {Name: "entry", Doc: "the entry folder's file"},
+			{Name: "folder", Value: "name", Doc: "a listed folder's local file"},
+			{Name: "shared", Doc: "the folder's shared file instead"}, {Name: "remove", Doc: "remove the key"},
+			{Name: "add", Value: "item", Doc: "add an item to a list"},
+			{Name: "drop", Value: "item", Doc: "remove an item from a list"}}},
+}
+
+var migrations = []decl.Migration{
+	{Version: 1, SQL: `
+CREATE TABLE changes_snapshots (
+	file TEXT NOT NULL,
+	confirmed_at TEXT NOT NULL,
+	change_id TEXT NOT NULL,
+	content TEXT NOT NULL
+);
+CREATE INDEX changes_snapshots_file ON changes_snapshots (file, confirmed_at);
+CREATE TABLE changes_applies (
+	folder TEXT PRIMARY KEY,
+	change_id TEXT NOT NULL,
+	previous TEXT NOT NULL,
+	restarted_at TEXT NOT NULL,
+	tries INTEGER NOT NULL
+);
+`},
+	// The folders whose start options are now fallen back, until new ones
+	// come online.
+	{Version: 2, SQL: `
+CREATE TABLE changes_fallen (
+	folder TEXT PRIMARY KEY,
+	at TEXT NOT NULL
+);
+`},
+}
+
+var limits = []decl.Limit{
+	{Name: "changes_messaging_deny_rule",
+		Text: "A deny rule for Claude Code's messaging tool has no recipient, so it also stops messages to the " +
+			"session's own subagents."},
+	{Name: "changes_ask_in_dontask",
+		Text: "In dontAsk mode a call an ask rule covers is refused."},
+	{Name: "changes_remote_control_tools_by_name",
+		Text: "Rules on Remote Control's tools match by tool name only."},
+	{Name: "changes_managed_unreadable",
+		Text: "Where managed settings cannot be read, the settings in effect show the managed level as unknown: any " +
+			"value shown may be overridden."},
+	{Name: "changes_claude_settings_reach_hand_started",
+		Text: "A Claude Code setting written to the user or project settings file also applies to sessions " +
+			"started by hand, not only to nestbox's."},
+	{Name: "changes_no_temporary_mode",
+		Text: "The settings in effect do not show a mode a running session was switched to."},
+}
+
+// Declare lists the module's declarations.
+func (m *Module) Declare(d *decl.Decl) {
+	d.Noun("settings", "nestbox settings, start options and Claude Code settings.")
+	d.Key(keyBlacklistSettings)
+	d.Code(codeRolledBack, codeConfigInvalid)
+	d.Op(ops...)
+	d.Tool(tools...)
+	d.Command(commands...)
+	d.Table("changes_snapshots", "changes_applies", "changes_fallen")
+	d.Migration(migrations...)
+	d.Limit(limits...)
+}

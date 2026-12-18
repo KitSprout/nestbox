@@ -1,0 +1,405 @@
+package messaging
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/core"
+)
+
+// ErrNone is a Inbox's answer for a message it does not hold.
+var ErrNone = errors.New("no such message")
+
+// Sender is the session a call comes from, as the warden identified it.
+type Sender struct{ ID, Address, Folder string }
+
+// Out is a message to write: a send, or a reply when ReplyTo is set.
+type Out struct {
+	From    Sender
+	To      string
+	Body    string
+	Labels  []string
+	Expires time.Time // zero: valid until handled
+	ReplyTo string
+	Outside bool // a reply from a session that is not the message's handler: the sending scope applies
+}
+
+// Sent is the answer of a write: the message's id, whether the receiver
+// subscribes ("subscribed") or the message waits for a query ("waits"), and
+// whether the target is on another host, where it is kept and not carried.
+type Sent struct {
+	ID           string `json:"id"`
+	Delivery     string `json:"delivery"`
+	NotSupported bool   `json:"not_supported,omitempty"`
+}
+
+// Entry is what the inbox keeps of a message, as far as sending, replying and
+// the sender's view need it.
+type Entry struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	State     string    `json:"state"`
+	From      string    `json:"from"`
+	To        string    `json:"to"`
+	CreatedAt time.Time `json:"created_at"`
+	// SenderID is the sending session's id; empty for nestbox.
+	SenderID string `json:"-"`
+	// Target of the message: its type, folder and session.
+	TargetType, TargetFolder, TargetSession string   `json:"-"`
+	ReadBy                                  []string `json:"read_by,omitempty"`
+	ClaimedBy                               string   `json:"claimed_by,omitempty"`
+	Replies                                 []string `json:"replies,omitempty"`
+	TargetRemoved                           bool     `json:"target_removed,omitempty"`
+	NotSupported                            bool     `json:"not_supported,omitempty"`
+	// Addresses maps the ids of ReadBy and ClaimedBy to the sessions'
+	// addresses, when known.
+	Addresses map[string]string `json:"-"`
+}
+
+// sessionName names a session of ReadBy or ClaimedBy: its address, or
+// "session <id>" when none is known.
+func (e Entry) sessionName(id string) string {
+	if a := e.Addresses[id]; a != "" {
+		return a
+	}
+	return "session " + id
+}
+
+// Inbox is what the inbox gives the tools: its write path, its source of a
+// call, and the records of messages.
+type Inbox interface {
+	// Sender is the session of a tool call; refused for any other caller.
+	Sender(call *core.Call) (Sender, error)
+	Send(Out) (Sent, error)
+	// Lookup is the message with its status; ErrNone when there is none.
+	Lookup(id string) (Entry, error)
+	// SentBy lists the messages the session sent since a time, newest first.
+	SentBy(session string, since time.Time, limit int) ([]Entry, error)
+}
+
+// StatusReply lists the sender's messages and the refusals recorded for it.
+type StatusReply struct {
+	Messages []Entry   `json:"messages"`
+	Refused  []Refused `json:"refused,omitempty"`
+}
+
+// Refused is a message of the sender the inbox refused; the message is not in
+// the inbox, its record is the event.
+type Refused struct {
+	At     time.Time `json:"at"`
+	To     string    `json:"to"`
+	Reason string    `json:"reason"`
+}
+
+// rejectedCode is the code of the event that records a refused message.
+const rejectedCode = "message_rejected"
+
+// Service holds the tools' handlers.
+type Service struct {
+	c core.Core
+	h Inbox
+}
+
+// Start registers the handlers of send, reply and sent_status.
+func Start(c core.Core, h Inbox) {
+	s := &Service{c: c, h: h}
+	c.Handle(OpSend, s.send)
+	c.Handle(OpReply, s.reply)
+	c.Handle(OpSentStatus, s.sentStatus)
+}
+
+func fail(call *core.Call, code, format string, a ...any) {
+	call.Fail(&api.Error{Code: code, Exit: api.ExitError, Message: fmt.Sprintf(format, a...)})
+}
+
+func badArgs(call *core.Call, format string, a ...any) {
+	call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: fmt.Sprintf(format, a...)})
+}
+
+// failWrite answers a failed write: a refusal gives its reason.
+func failWrite(call *core.Call, err error) {
+	var r interface{ APIError() *api.Error }
+	if errors.As(err, &r) {
+		call.Fail(r.APIError())
+		return
+	}
+	call.FailErr(err)
+}
+
+// sender is the calling session, or the answer that only a session
+// sends.
+func (s *Service) sender(call *core.Call) (Sender, bool) {
+	from, err := s.h.Sender(call)
+	if err != nil {
+		failWrite(call, err)
+		return Sender{}, false
+	}
+	return from, true
+}
+
+func (s *Service) send(call *core.Call) {
+	var a SendArgs
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	if strings.TrimSpace(a.Body) == "" {
+		badArgs(call, "A message needs a body.")
+		return
+	}
+	var exp time.Time
+	if a.Expires != "" {
+		t, err := parseTime(a.Expires, s.c.Now(), false)
+		if err != nil {
+			badArgs(call, "expires: %v", err)
+			return
+		}
+		exp = t
+	}
+	from, ok := s.sender(call)
+	if !ok {
+		return
+	}
+	r, err := s.h.Send(Out{From: from, To: a.To, Body: a.Body, Labels: a.Labels, Expires: exp})
+	if err != nil {
+		failWrite(call, err)
+		return
+	}
+	switch {
+	case call.Tool == "":
+		call.Reply(r)
+	case r.NotSupported:
+		call.Reply(fmt.Sprintf("Not supported yet: %s is on another host, and nestbox carries messages on one host only. "+
+			"The message was kept as %s and is not delivered.", a.To, r.ID))
+	default:
+		call.Reply(fmt.Sprintf("Message %s sent to %s; delivery: %s%s.", r.ID, orHost(a.To), r.Delivery, deliveryNote(r.Delivery)))
+	}
+}
+
+func orHost(to string) string {
+	if strings.TrimSpace(to) == "" {
+		return "the folder the inbox rules choose"
+	}
+	return to
+}
+
+func deliveryNote(delivery string) string {
+	if delivery == "waits" {
+		return " (the receiver does not subscribe; the message waits until it queries its inbox)"
+	}
+	return " (the receiver's subscription brings it in at its next turn)"
+}
+
+// mayReply says whether a session may reply to a message: the
+// session it was for, or one that claimed or read it.
+func mayReply(e Entry, from Sender) bool {
+	return e.ClaimedBy == from.ID || slices.Contains(e.ReadBy, from.ID) || isHandler(e, from)
+}
+
+// isHandler says whether the message is for the session: it is the
+// target, or of the target folder. A reply from any other session that
+// read or claimed the message is limited by the sending scope.
+func isHandler(e Entry, from Sender) bool {
+	if e.TargetType == "session" {
+		return e.TargetSession == from.ID
+	}
+	return e.TargetFolder != "" && e.TargetFolder == from.Folder
+}
+
+func (s *Service) reply(call *core.Call) {
+	var a ReplyArgs
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	if strings.TrimSpace(a.Body) == "" {
+		badArgs(call, "A reply needs a body.")
+		return
+	}
+	from, ok := s.sender(call)
+	if !ok {
+		return
+	}
+	e, err := s.h.Lookup(a.ID)
+	switch {
+	case errors.Is(err, ErrNone):
+		fail(call, api.CodeNotFound, "The inbox has no message %s.", a.ID)
+		return
+	case err != nil:
+		call.FailErr(err)
+		return
+	case !mayReply(e, from):
+		fail(call, "reply_refused", "Message %s was not sent to this session and this session did not read or claim it, so it cannot reply.", a.ID)
+		return
+	case e.SenderID == "":
+		fail(call, "reply_refused", "Message %s is from nestbox itself, which takes no reply.", a.ID)
+		return
+	}
+	r, err := s.h.Send(Out{From: from, To: e.SenderID, Body: a.Body, ReplyTo: a.ID, Outside: !isHandler(e, from)})
+	if err != nil {
+		failWrite(call, err)
+		return
+	}
+	if call.Tool == "" {
+		call.Reply(r)
+		return
+	}
+	call.Reply(fmt.Sprintf("Reply %s sent to %s, in reply to %s; delivery: %s.", r.ID, e.From, a.ID, r.Delivery))
+}
+
+func (s *Service) sentStatus(call *core.Call) {
+	var a StatusArgs
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	from, ok := s.sender(call)
+	if !ok {
+		return
+	}
+	var reply StatusReply
+	if a.ID != "" {
+		e, err := s.h.Lookup(a.ID)
+		switch {
+		case errors.Is(err, ErrNone) || err == nil && e.SenderID != from.ID:
+			fail(call, api.CodeNotFound, "This session has no sent message %s in the inbox; a refused message is not kept there, "+
+				"its record is the %s event.", a.ID, rejectedCode)
+			return
+		case err != nil:
+			call.FailErr(err)
+			return
+		}
+		reply.Messages = []Entry{e}
+	} else {
+		since := s.c.Now().Add(-24 * time.Hour)
+		if a.Since != "" {
+			t, err := parseTime(a.Since, s.c.Now(), true)
+			if err != nil {
+				badArgs(call, "since: %v", err)
+				return
+			}
+			since = t
+		}
+		limit := 20
+		if a.Limit != nil {
+			if *a.Limit < 1 && call.Tool != "" {
+				badArgs(call, "limit: must be at least 1")
+				return
+			}
+			if *a.Limit > 0 {
+				limit = *a.Limit
+			}
+		}
+		var err error
+		if reply.Messages, err = s.h.SentBy(from.ID, since, limit); err != nil {
+			call.FailErr(err)
+			return
+		}
+		reply.Refused = s.refusals(from, since, limit)
+	}
+	if call.Tool == "" {
+		call.Reply(reply)
+		return
+	}
+	call.Reply(statusText(reply))
+}
+
+// refusals are the messages of the sender the inbox refused since a time,
+// read from the events that record them.
+func (s *Service) refusals(from Sender, since time.Time, limit int) []Refused {
+	evs, err := s.c.Events().List(context.Background(), true)
+	if err != nil {
+		return nil
+	}
+	var out []Refused
+	for _, e := range slices.Backward(evs) {
+		who := e.Fields["sender"]
+		if e.Code != rejectedCode || who != from.Address && who != from.ID || e.Started.Before(since) {
+			continue
+		}
+		out = append(out, Refused{At: e.Started, To: e.Fields["target"], Reason: e.Fields["reason"]})
+		if len(out) == limit {
+			break
+		}
+	}
+	return out
+}
+
+// parseTime reads a time (RFC 3339 or a date) or a duration, which counts
+// back from now when back is set, else forward.
+func parseTime(s string, now time.Time, back bool) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	sign := time.Duration(1)
+	if back {
+		sign = -1
+	}
+	if d, err := time.ParseDuration(s); err == nil {
+		return now.Add(sign * d), nil
+	}
+	if n, err := strconv.Atoi(strings.TrimSuffix(s, "d")); err == nil && strings.HasSuffix(s, "d") {
+		return now.Add(sign * time.Duration(n) * 24 * time.Hour), nil
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
+		return t, nil
+	}
+	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration (2h, 3d)", s)
+}
+
+// statusText is the sender's view as text.
+func statusText(r StatusReply) string {
+	if len(r.Messages) == 0 && len(r.Refused) == 0 {
+		return "No sent messages to show.\n"
+	}
+	var b strings.Builder
+	for _, e := range r.Messages {
+		fmt.Fprintf(&b, "%s to %s at %s: %s\n", e.ID, e.To, e.CreatedAt.Local().Format("2006-01-02 15:04"), stateText(e))
+	}
+	for _, x := range r.Refused {
+		fmt.Fprintf(&b, "refused, to %s at %s: %s\n", orNone(x.To), x.At.Local().Format("2006-01-02 15:04"), x.Reason)
+	}
+	return b.String()
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
+}
+
+// stateText is what the sender sees of a message's state: never "read" for an
+// unread message, and for a handled one the reply linked to it.
+func stateText(e Entry) string {
+	var s string
+	switch {
+	case e.NotSupported:
+		return "not supported yet (another host); kept, not delivered"
+	case e.TargetRemoved:
+		return "target removed"
+	}
+	switch e.State {
+	case "read":
+		readers := make([]string, len(e.ReadBy))
+		for i, id := range e.ReadBy {
+			readers[i] = e.sessionName(id)
+		}
+		s = "read by " + strings.Join(readers, ", ")
+	case "in_progress":
+		s = "in progress, claimed by " + e.sessionName(e.ClaimedBy)
+	default:
+		s = e.State
+	}
+	if len(e.Replies) > 0 {
+		s += "; reply " + strings.Join(e.Replies, ", ")
+	}
+	return s
+}

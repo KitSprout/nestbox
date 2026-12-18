@@ -1,0 +1,95 @@
+package inbox
+
+// The inbox as the messaging tools see it: the write path and the records of
+// messages, in the messaging package's own terms.
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"nestbox/internal/core"
+	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/store"
+)
+
+// host is the messaging package's view of the module.
+type inboxSide struct{ m *Module }
+
+func (h inboxSide) Sender(call *core.Call) (messaging.Sender, error) {
+	s, err := h.m.SourceOf(call)
+	return messaging.Sender{ID: s.ID, Address: s.Address, Folder: s.Folder}, err
+}
+
+// Send writes a message, or a reply when it names the message replied to.
+func (h inboxSide) Send(o messaging.Out) (messaging.Sent, error) {
+	d := Draft{Source: Source{Type: SourceSession, ID: o.From.ID, Address: o.From.Address, Folder: o.From.Folder},
+		To: o.To, Body: o.Body, Labels: o.Labels, ExpiresAt: o.Expires, ReplyTo: o.ReplyTo}
+	write := h.m.Write
+	switch {
+	case o.ReplyTo != "" && o.Outside:
+		write = h.m.WriteScopedReply
+	case o.ReplyTo != "":
+		write = h.m.WriteReply
+	}
+	r, err := write(d)
+	return messaging.Sent{ID: r.ID, Delivery: r.Delivery, NotSupported: r.NotSupported}, err
+}
+
+func (h inboxSide) Lookup(id string) (messaging.Entry, error) {
+	var e messaging.Entry
+	err := h.m.c.Tx(func(tx *store.Tx) error {
+		r, err := get(tx, id)
+		if err == nil {
+			e, err = entryOf(h.m.c, tx, r)
+		}
+		return err
+	})
+	if errors.Is(err, errNoMessage) {
+		return e, messaging.ErrNone
+	}
+	return e, err
+}
+
+func (h inboxSide) SentBy(session string, since time.Time, limit int) ([]messaging.Entry, error) {
+	var out []messaging.Entry
+	err := h.m.c.Tx(func(tx *store.Tx) error {
+		rs, err := query(tx, "m.source_type = ? AND m.source_id = ? AND m.created_at >= ?", SourceSession, session, ms(since))
+		if err != nil {
+			return err
+		}
+		slices.Reverse(rs)
+		for _, r := range rs[:min(limit, len(rs))] {
+			e, err := entryOf(h.m.c, tx, r)
+			if err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// entryOf is a record as the messaging tools read it, with the replies
+// linked to it.
+func entryOf(c core.Core, tx *store.Tx, r record) (messaging.Entry, error) {
+	e := messaging.Entry{ID: r.ID, Kind: r.Kind, State: r.State, From: fromText(r.Message), To: toText(r.Message),
+		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: r.Target.Session,
+		ReadBy: r.ReadBy, ClaimedBy: r.ClaimedBy, TargetRemoved: r.TargetRemoved}
+	e.Addresses = Row{Status: r.Status}.withAddresses(core.SessionAddresses(c, tx)).SessionAddresses
+	if r.Source.Type == SourceSession {
+		e.SenderID = r.Source.ID
+	}
+	for _, s := range r.Steps {
+		if s.What == stepState && s.State == StateSkipped && strings.HasPrefix(s.Note, noteOtherHost) {
+			e.NotSupported = true
+		}
+	}
+	replies, err := query(tx, "m.reply_to = ?", r.ID)
+	for _, rep := range replies {
+		e.Replies = append(e.Replies, rep.ID)
+	}
+	return e, err
+}

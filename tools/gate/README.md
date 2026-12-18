@@ -1,0 +1,143 @@
+# Gate
+
+The gate runs nestbox's development checks and is the judge of a change: every step runs to the end, and the exit
+code is 0 only when every step passed. It is a Go program in its own module; run it from anywhere in the repository:
+
+```
+cd tools/gate
+go run . all             # every step on the whole tree
+go run . all --linux     # the same, then every step again in a golang:1.27.5 container
+go run . auto [<base>]   # every step, with only the tests the change since the merge base with <base> (default main, else origin/main) selects
+go run . <step>          # one step on the whole tree: build, imports, time, definitions, logging, text, tests
+```
+
+Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
+
+## Steps
+
+- **build**: `gofmt -l` over the program (`go/`) and the gate; `go vet` for darwin and linux; `go build` for darwin
+  and linux on arm64 and amd64.
+- **imports**: first, that no code is hidden from `go list`: under `go/` (testdata and hidden folders aside) a build
+  constraint may use only operating systems, architectures and `unix`, since the program has one build variant
+  (test-only behaviour is switched by a link-time variable, not a tag), and `go/go.mod` is the only `go.mod`. Then
+  each import of the program's packages, for both platforms and for test files, against the layer table in
+  `imports.go`:
+  - foundation packages, in five levels, import only lower levels;
+  - the core imports the foundation; a core sub-package also imports other core sub-packages, never the core root;
+  - a feature module imports the core, the foundation and its own sub-packages, never another feature module;
+  - the front ends (`cli`, `hook`, `mcp`, `setup`) and the release tool import the foundation;
+  - the keeper imports the foundation without `store` and `events`;
+  - `app` imports everything but test support; `main` imports only `app`;
+  - test support (`coretest`, `clocktest`, `logtest`, `fakerelease`, `fakeclaude`, `cmd/fakeclaude`) imports
+    anything and is imported only by test files. `fakeclaude` holds the stand-in Claude Code's logic, so a test
+    binary can run itself as the stand-in instead of building `cmd/fakeclaude`, its thin executable.
+
+  A package missing from the table fails, so a new package is placed in it on purpose. Each package's non-test lines,
+  for every platform, are counted: over 3000 warns, over 5000 fails.
+- **time**: no real-time call outside `go/internal/clock`, in production and test files: `time.Now`, `Sleep`,
+  `After`, `AfterFunc`, `NewTimer`, `NewTicker`, `Tick`, `Since`, `Until`, and `context.WithTimeout`, `WithDeadline`
+  and their `Cause` forms. Everything else is given a clock, so tests move time instead of waiting.
+- **definitions**: the program's declarations, read from its type-checked production files for darwin and for
+  linux (test files do not count). Each name must be a constant, well formed, and declared once in the program:
+  - settings keys (any constructor of the settings package returning a key): bound to a package-level variable, a
+    dotted lowercase name, a non-empty `Doc`, given to `Decl.Key` (or put in a list of keys), and read with `Get` or
+    `For` somewhere (the settings package may read its own key through its other methods); only
+    `folder.config_dir` and the `runs.*` keys may be marked reserved, which exempts them from being read;
+  - event codes (`events.Define`): bound to a package-level variable, a lowercase name, a constant kind, a non-empty
+    `Doc`, given to `Decl.Code` (or put in a list of codes), and passed to an `Emit` or `EmitTx` of the events
+    package or of the core's packages (`internal/core` and its sub-packages) somewhere; a function of that name
+    elsewhere does not count, so
+    a module emits through the events store or the core; a code marked shared is defined in the events package, and
+    a code the events package defines is marked shared;
+  - operations, tools and commands (`decl.Op`, `decl.Tool`, `decl.Command` values): operation and tool names are
+    lowercase names, command names lowercase words; an operation's kind is a constant equal to one of the kinds the
+    decl package declares (not 0); a tool's description is one sentence starting with a capital letter; a tool, and
+    a command that names one, calls a declared operation;
+  - tables (`Decl.Table`) and the tables the migrations create (`CREATE TABLE`, also `TEMP`, `TEMPORARY`, `VIRTUAL`
+    or with a schema name, and `ALTER TABLE ... RENAME TO`, in a `decl.Migration`'s SQL): every table created is
+    declared by the same package, every declared table is created by one of its package's migrations, and no table
+    is created by two packages.
+
+  It cannot see: a name built at run time (such a declaration fails, so names stay constants); whether each
+  operation has exactly one handler and each handler a declaration (the registry test of `app` checks that once
+  modules register handlers); whether the declared names match the reference documents (the generated reference
+  is compared with them); fixed values, which are plain constants with no declaration form; a key read or a code
+  emitted only through another variable or a slice; whether a list of keys or codes reaches `Decl.Key` or
+  `Decl.Code` (the registry test of `app` checks that); a table created by SQL built at run time or outside a
+  migration; files for platforms other than darwin and linux.
+- **logging**: every log call goes through `logx`'s `Logger`, whose methods take the operation, and on `Warn` the
+  reason code, as parameters. In the production files:
+  - a constant operation must be a non-empty dotted lowercase name, a constant reason code (of `Warn` and of
+    `logx.Code`) a non-empty lowercase name, and a constant message not empty;
+  - a `logx.Record` built outside `logx` must carry an operation (well formed when constant) and a message (not
+    empty when constant), and with the level `Warn` or `Error` a code;
+  - outside `logx`, the standard `log` package may not be imported and `log/slog`'s own logging functions,
+    loggers and handlers may not be used (its attribute helpers may).
+
+  It cannot see: an operation or code passed in a variable (counted in the step's note and left to the code's
+  tests); a call through an interface (a method named like a `Logger` method that writes a record, taking a text
+  first) or through a `Logger` method taken as a value (both counted in the note, not checked); whether the error given to `WarnErr` or `Error` carries a reason code (a record without one is written
+  with the code `unknown`); test files.
+- **text**: `tools/check-public.sh --self-test` and `tools/check-public.sh` over every file that would be committed
+  (tracked, and untracked but not ignored), `tools/check-public.sh --commits` over the messages of the commits since
+  the merge base with the base (the one `auto` compares with; for `all` and a single step, main, else origin/main),
+  and the program's text guard tests (`go/textguard_test.go`), which must all have run. A failing message is named by
+  its commit and subject; rewrite it with `git commit --amend` or `git rebase`.
+- **tests**: the selected tests without race, then with race, then the gate's own tests. Budgets, on the development
+  Mac:
+  - a unit package's tests 2 s (6 s with race); a component package's tests 10 s (40 s with race); component means
+    the core, the feature modules, `app`, the keeper (its tests run real servers and wardens as processes), any
+    package whose tests use `coretest`, and any package whose tests import `fakeclaude`, and `fakeclaude` itself (they start the stand-in
+    Claude Code as a process, and the time that takes follows the machine's load more than the tests' own work);
+    every other package keeps the unit budget;
+  - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
+  - all selected tests together 90 s without race;
+  - the integration layer (`go/internal/app/integration`) 300 s: its scenarios build the executables and run them
+    as processes, so `gate all` alone runs it, once more after the other tests with `NESTBOX_INTEGRATION=1`, which
+    its tests need to run at all (elsewhere they skip). Its time is the package's own time, as below, so the
+    executables it builds before its first scenario are not counted; the wall time is shown beside it.
+
+  What is measured, all from the events of `go test -json`:
+  - a package's time runs from the first event its test binary produces to the package's result, so neither building
+    the binary nor the system's start of it (on macOS a first-launch check that grows with the machine's load) counts
+    against it; when the events carry no timestamps, it is the time `go test` reports;
+  - a top-level test's time is the time the test binary reports for it;
+  - the total is the packages' times added up, so compiling and linking do not count, and packages that ran in
+    parallel count in full;
+  - the race run sets `GORACE=atexit_sleep_ms=0`, so the race runtime's one-second sleep before a test binary exits is
+    not counted (a race found during a test fails that test before then).
+
+  The output also shows the wall time of each run, building included.
+
+  A shared machine can make a package slower than its budget with no test at fault. So when the step has no failed
+  test and its only problems are time budgets, each over-budget package is run once more by itself, and it (and its
+  single tests) is judged on that second run. If it is still over, the gate reads the machine's 1-minute load
+  average (`sysctl -n vm.loadavg` on macOS, `/proc/loadavg` on Linux); at or above 0.7 times the number of CPUs the
+  problem is a warning, "time not judged: the machine was loaded (load X on N CPUs); the package took Ys alone
+  against a budget of Zs", and the step passes; below it, or where the load cannot be read, it fails. The step's
+  summary line ends with `time problems not judged: N`. `--strict-time` (or `NESTBOX_GATE_STRICT_TIME=1`) turns
+  all this off, so every time problem fails at once: use it on a quiet machine. The budgets themselves do not
+  change. (In the Linux container the budgets are only reported, so the flag changes nothing there.)
+
+  In the Linux container the budgets are reported, not enforced.
+
+## Selection (`gate auto`)
+
+The changed files are those that differ from the merge base with `<base>`, committed or not, and untracked files.
+
+- `go/go.mod` or `go/go.sum` changed: every package, with race.
+- Only test files changed: their packages, with race. A file under a package's `testdata` counts as a test file of
+  that package; any other file under `go/` (an embedded file, say) counts as a file of the package of the nearest
+  folder above it.
+- Otherwise: the changed packages and every package whose code or tests depend on them; race on the changed packages,
+  and on the core's packages when the core or a foundation package changed.
+- The gate's own files changed: the gate's own tests.
+
+The build, imports, time, definitions, logging and text steps always cover the whole tree; they take seconds.
+
+## The Linux run
+
+`--linux` runs `go run . all --no-budgets` in the `golang:1.27.5` container (git, perl and a C compiler for race are in
+the image) over the repository mounted read-only (from a git worktree, the main checkout's git folder is mounted
+read-only as well, at its own path, so git works inside); the volumes `nestbox-gate-gomod` and `nestbox-gate-gocache` keep the
+module and build caches between runs. Docker must be running.

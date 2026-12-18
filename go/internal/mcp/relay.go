@@ -1,0 +1,157 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/clock"
+	"nestbox/internal/layout"
+	"nestbox/internal/logx"
+)
+
+// callTimeout bounds one relayed call: a restart waits for its service to stop
+// and start again, and a login renewal waits for the person's code. A call
+// that outlasts it is answered as lost.
+const callTimeout = 10 * time.Minute
+
+// dialTimeout bounds the connect to a socket that exists.
+const dialTimeout = 5 * time.Second
+
+// OpToolCall is the warden operation that carries a tool call.
+const OpToolCall = "tool_call"
+
+// Reason codes of a call that could not be relayed, beside the warden's own.
+const (
+	codeNoWarden   = "warden_down"
+	codeNotInstall = "not_installed"
+	codeOtherUser  = "other_user"
+	codeLost       = "reply_lost"
+	codeTimeout    = "no_answer"
+	codeBadReply   = "bad_reply"
+)
+
+// callArgs are the arguments of the tool call operation.
+type callArgs struct {
+	Name string          `json:"name"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+// result is what a call comes to: the text for the session, whether it
+// is an error, and the reply's structured form when the tool has one.
+type result struct {
+	text       string
+	isError    bool
+	structured json.RawMessage
+	code       string // the reason code, for the trace
+}
+
+func failed(code, text string) result { return result{text: text, isError: true, code: code} }
+
+// relay sends tool calls to the warden, each on its own connection.
+type relay struct {
+	lay layout.Layout
+	clk clock.Clock
+}
+
+// call relays one tool call and returns the tool's answer. Nothing fails the
+// process: a warden that cannot be reached, is starting or refuses is an
+// answer with the reason, in words that say what to do.
+func (r relay) call(ctx context.Context, cid, name string, args json.RawMessage) result {
+	dctx, cancel := clock.WithTimeout(ctx, r.clk, dialTimeout)
+	conn, err := api.Dial(dctx, r.lay.Socket())
+	cancel()
+	if err != nil {
+		return r.dialFailed(err)
+	}
+	defer conn.Close()
+	cctx, cancelCall := clock.WithTimeout(ctx, r.clk, callTimeout)
+	defer cancelCall()
+	// The context's end closes the connection, which ends a call waiting for
+	// the answer.
+	stop := context.AfterFunc(cctx, func() { conn.Close() })
+	defer stop()
+
+	req, err := api.NewPluginRequest(OpToolCall, cid, callArgs{Name: name, Args: args})
+	if err != nil {
+		return failed(api.CodeBadArgs, "The arguments of this request could not be sent: "+err.Error()+".")
+	}
+	resp, err := api.Call(conn, req)
+	switch {
+	case err == nil:
+	case cctx.Err() != nil && ctx.Err() == nil:
+		return failed(codeTimeout, "The nestbox warden did not answer in time, and it is not certain whether this "+
+			"request finished; check the result with a tool such as status first, then try again if needed.")
+	case errors.Is(err, api.ErrNotSent):
+		return failed(codeNoWarden, "The nestbox warden cannot be reached right now, so this request was not sent. "+
+			"The warden is briefly unreachable while it restarts; try again in a moment.")
+	default:
+		return failed(codeLost, "The connection to the nestbox warden broke during this request, and it is not "+
+			"certain whether it finished; check the result with a tool such as status first, then try again if needed.")
+	}
+	return answer(resp)
+}
+
+// answer turns the warden's response into a result.
+func answer(resp api.Response) result {
+	if !resp.OK {
+		e := resp.Error
+		if e == nil {
+			return failed(api.CodeInternal, "The nestbox warden refused this request and gave no reason.")
+		}
+		text := e.Message
+		if e.Where != "" {
+			text += " " + e.Where
+		}
+		if e.Code == api.CodeStarting {
+			text = "The nestbox warden cannot place this session yet: it or this session's service has " +
+				"just started; try again in a moment."
+		}
+		return failed(e.Code, text)
+	}
+	if len(resp.Data) == 0 {
+		return failed(api.CodePluginProtocol, fmt.Sprintf("The nestbox warden did not answer this tool: it is older than "+
+			"this plugin and does not know plugin protocol version %d; try again after the service restarts on the "+
+			"new version.", api.PluginProtocol))
+	}
+	var pretty json.RawMessage = resp.Data
+	var v any
+	if err := json.Unmarshal(resp.Data, &v); err != nil {
+		return failed(codeBadReply, "Could not understand the nestbox warden's answer.")
+	}
+	res := result{text: string(resp.Data)}
+	if s, ok := v.(string); ok {
+		res.text = s
+		return res
+	}
+	if b, err := json.MarshalIndent(v, "", "  "); err == nil {
+		res.text = string(b)
+	}
+	if _, ok := v.(map[string]any); ok {
+		res.structured = pretty
+	}
+	return res
+}
+
+// dialFailed names why the socket could not be reached.
+func (r relay) dialFailed(err error) result {
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		return failed(codeOtherUser, "The nestbox warden's socket belongs to another user, so this request was not sent.")
+	case errors.Is(err, api.ErrNoWarden):
+		if _, serr := os.Stat(r.lay.Data); serr != nil {
+			return failed(codeNotInstall, "nestbox is not installed on this host, so this request was not sent.")
+		}
+		return failed(codeNoWarden, "The nestbox warden is not running, so this request was not sent. The keeper "+
+			"starts it again by itself; try again in a moment.")
+	}
+	return failed(codeNoWarden, "The nestbox warden cannot be reached: "+err.Error()+".")
+}
+
+// cid makes the correlation id of a call.
+func (r relay) cid() string { return logx.NewCID(r.clk.Now()) }

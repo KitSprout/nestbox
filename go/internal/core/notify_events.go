@@ -1,0 +1,14 @@
+package core
+
+// NotifyEventAcknowledged is sent, with an EventAcknowledged, once someone
+// has marked an open event handled, so the module that emitted it can act
+// on the acknowledgement at once.
+const NotifyEventAcknowledged = "event_acknowledged"
+
+// EventAcknowledged is the data of NotifyEventAcknowledged.
+type EventAcknowledged struct {
+	ID     int64
+	Code   string
+	Folder string
+	Key    string
+}

@@ -1,0 +1,54 @@
+#!/bin/sh
+# Checks a release build before it is signed:
+#
+#   check-release.sh <folder> X.Y.Z <commit>
+#
+# scripts/release-build.sh runs it in the release workflow, at a checkout of
+# <commit>. It checks that HEAD is <commit> (the full hash), the four
+# executables are in <folder> with mode 0755, each was built from <commit>
+# with no change (the build information Go records in it), and this host's
+# executable prints version X.Y.Z and says it is not the tests' own build.
+# Exit 0 accepts; anything else refuses with a message on stderr.
+set -eu
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+root=$(cd "$here/.." && pwd)
+
+names="nestbox-linux-amd64 nestbox-linux-arm64 nestbox-darwin-arm64 nestbox-darwin-amd64"
+
+fail() {
+	echo "check-release.sh: $*" >&2
+	exit 1
+}
+
+[ $# = 3 ] || fail "usage: check-release.sh <folder> X.Y.Z <commit>"
+dir=$1
+version=$2
+commit=$3
+printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || fail "the version \"$version\" is not a bare X.Y.Z"
+[ "$(git -C "$root" rev-parse HEAD)" = "$commit" ] || fail "HEAD is not the commit $commit"
+
+for n in $names; do
+	[ -f "$dir/$n" ] || fail "executable $n is missing"
+	perm=$(stat -c %a "$dir/$n" 2>/dev/null || stat -f %Lp "$dir/$n")
+	[ "$perm" = 755 ] || fail "executable $n has mode 0$perm, not 0755"
+	info=$(cd "$root/go" && go version -m "$dir/$n") || fail "$n carries no Go build information"
+	rev=$(printf '%s\n' "$info" | awk '$1 == "build" && $2 ~ /^vcs\.revision=/ { sub(/^vcs\.revision=/, "", $2); print $2 }')
+	[ "$rev" = "$commit" ] || fail "$n was built from commit \"$rev\", not $commit (the executable is not from this source)"
+	printf '%s\n' "$info" | grep -q 'vcs.modified=false' || fail "$n was built from a tree with changes"
+done
+
+# This host's executable: its version and that it is not the tests' build.
+os=$(uname -s | tr 'A-Z' 'a-z')
+case $(uname -m) in
+x86_64 | amd64) arch=amd64 ;;
+arm64 | aarch64) arch=arm64 ;;
+*) fail "no release executable for this host's architecture" ;;
+esac
+hostbin=$dir/nestbox-$os-$arch
+[ -x "$hostbin" ] || fail "no release executable for $os/$arch"
+printed=$("$hostbin" version) || fail "$hostbin version failed"
+[ "$printed" = "nestbox $version" ] || fail "the host executable prints \"$printed\", not nestbox $version"
+js=$("$hostbin" version --json) || fail "$hostbin version --json failed"
+[ "$js" = "{\"version\":\"$version\",\"test\":false}" ] || fail "the host executable reports $js: the test switch is on or the version differs"
+
+echo "check-release.sh: $dir is a good build of $version from $commit" >&2

@@ -1,0 +1,155 @@
+package fakerelease
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+
+	"nestbox/internal/releases"
+)
+
+// NestboxRepo is the repository the stand-in site serves.
+const NestboxRepo = "test/nestbox"
+
+// NestboxSite is nestbox's own release site on a local test server: the
+// releases API's list and each release's assets (executables, SHA256SUMS
+// and its signature by a throwaway key), under one base for both hosts.
+type NestboxSite struct {
+	*httptest.Server
+	Pub  ed25519.PublicKey
+	Priv ed25519.PrivateKey
+
+	mu       sync.Mutex
+	releases map[string]*nestboxRelease
+	nextID   int64
+	hits     map[string]int
+}
+
+type nestboxRelease struct {
+	id         int64
+	prerelease bool
+	assets     map[string][]byte
+}
+
+// NewNestbox starts an empty site; the test's cleanup stops it.
+func NewNestbox(t testing.TB) *NestboxSite {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &NestboxSite{Pub: pub, Priv: priv, releases: map[string]*nestboxRelease{}, nextID: 100, hits: map[string]int{}}
+	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	t.Cleanup(s.Close)
+	return s
+}
+
+// KeyBase64 is the site's public key in the form the release tool prints.
+func (s *NestboxSite) KeyBase64() string { return base64.StdEncoding.EncodeToString(s.Pub) }
+
+// Asset is this host's executable's asset name.
+func Asset() string { return "nestbox-" + runtime.GOOS + "-" + runtime.GOARCH }
+
+// Publish publishes version with exe as this host's executable, its
+// SHA256SUMS and a signature by the site's key.
+func (s *NestboxSite) Publish(version string, exe []byte) {
+	sums := Sums(map[string][]byte{Asset(): exe})
+	s.PublishAssets(version, map[string][]byte{Asset(): exe, "SHA256SUMS": sums,
+		"SHA256SUMS.sig": []byte(releases.SigLine(s.Priv, version, sums) + "\n")})
+}
+
+// PublishAssets publishes version with exactly these assets.
+func (s *NestboxSite) PublishAssets(version string, assets map[string][]byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextID++
+	s.releases[version] = &nestboxRelease{id: s.nextID, assets: assets}
+}
+
+// SetAsset replaces one asset of a published version.
+func (s *NestboxSite) SetAsset(version, name string, body []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.releases[version].assets[name] = body
+}
+
+// Prerelease marks version as a pre-release.
+func (s *NestboxSite) Prerelease(version string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.releases[version].prerelease = true
+}
+
+// Sums is a SHA256SUMS file of the files, in the shasum format.
+func Sums(files map[string][]byte) []byte {
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, n := range names {
+		sum := sha256.Sum256(files[n])
+		fmt.Fprintf(&b, "%s  %s\n", hex.EncodeToString(sum[:]), n)
+	}
+	return []byte(b.String())
+}
+
+// Hits is how many requests asked for an asset of version.
+func (s *NestboxSite) Hits(version, name string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hits[version+"/"+name]
+}
+
+func (s *NestboxSite) serve(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := r.URL.Path
+	switch {
+	case p == "/repos/"+NestboxRepo+"/releases":
+		type asset struct {
+			Name string `json:"name"`
+		}
+		type rel struct {
+			ID         int64   `json:"id"`
+			Tag        string  `json:"tag_name"`
+			Prerelease bool    `json:"prerelease"`
+			Assets     []asset `json:"assets"`
+		}
+		list := []rel{}
+		for v, x := range s.releases {
+			e := rel{ID: x.id, Tag: "v" + v, Prerelease: x.prerelease}
+			for n := range x.assets {
+				e.Assets = append(e.Assets, asset{n})
+			}
+			list = append(list, e)
+		}
+		_ = json.NewEncoder(w).Encode(list)
+	case p == "/repos/"+NestboxRepo:
+		_, _ = w.Write([]byte("{}"))
+	case strings.HasPrefix(p, "/"+NestboxRepo+"/releases/download/v"):
+		rest := strings.TrimPrefix(p, "/"+NestboxRepo+"/releases/download/v")
+		v, name, _ := strings.Cut(rest, "/")
+		s.hits[v+"/"+name]++
+		x := s.releases[v]
+		if x == nil || x.assets[name] == nil {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(x.assets[name])
+	default:
+		http.NotFound(w, r)
+	}
+}

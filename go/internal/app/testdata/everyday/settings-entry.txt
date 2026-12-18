@@ -1,0 +1,21 @@
+$ nestbox settings --folder entry
+warning: permissions.defaultMode auto in ~/d/nestbox-entry/.claude/settings.json has no effect;
+  Claude Code ignores it in a folder's own files
+entry  ~/d/nestbox-entry  Claude Code 2.1.345
+
+KEY                       VALUE          LEVEL
+permissions.defaultMode   default        -
+sandbox.enabled           false          -
+permissions.deny          2 rules        service
+model                     opus           user
+enabledPlugins            4 plugins      user
+extraKnownMarketplaces    1 marketplace  user
+hooks                     1 hook         user
+modelSettings             1 key          user
+crossSessionInbound       -              -
+entry.subscribe           -              -
+defaults.messaging.scope  host           -
+entry.peer_messages       request        -
+
+8 other keys; run 'nestbox settings --folder entry --effective' to list every key and rule with its
+  file.

@@ -1,0 +1,5 @@
+$ nestbox uninstall
+Uninstall nestbox: stops 2 services and removes the nestbox command and its system service.
+Kept: your data (~/Library/Application Support/nestbox), the folders' trust, Claude Code settings.
+Continue? [y/N] y
+nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.

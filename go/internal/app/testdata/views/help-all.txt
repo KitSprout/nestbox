@@ -1,0 +1,45 @@
+$ nestbox help all
+The commands outside the everyday list.
+
+Usage: nestbox <command> [options]
+
+Commands:
+  folders  list folders with path, state, expiry and subscriptions
+  folders history  list the daily record per folder
+  expire <name> [<time> <action>]  set or cancel a folder's expiry
+  sessions history [<address-or-id>]  list the sessions history
+  changes show <id>  show one change and its state
+  changes confirm <id>  confirm a pending change
+  changes reject <id>  reject a pending change, or end a stalled one
+  changes revert <id>  undo a recorded change
+  settings claude-set <key path> [<value>]  write one Claude Code setting
+  settings keys  list every settings key
+  update  show versions, channel and update state
+  update run  check and update Claude Code and nestbox now
+  login  show the login state
+  login renew  renew the login in this terminal
+  usage  show the account's usage
+  usage history  list recorded usage
+  time  show the host's time and zone
+  logs  show log records
+  diag perf  show request timings
+  diag bundle  write a report archive
+  backup  show the backup state
+  backup run  back up now
+  backup restore <address-or-id>  restore a backup
+  inbox  list unhandled messages
+  inbox read <id>  show one message
+  inbox mark <id> <state>  mark a message done, skipped or unread
+  inbox delete <id>  delete a message
+  blocked  list kept blocked content
+  blocked read <id>  show one kept blocked item
+  blocked delete <id>  delete kept blocked content
+  install  set up nestbox on this host
+  uninstall  remove nestbox from this host
+  autostart on  start nestbox at boot
+  autostart off  stop starting nestbox at boot
+  version  show nestbox's version
+
+Run 'nestbox help' for the everyday commands.
+Run 'nestbox help <command>' for more about a command.
+[exit 0]

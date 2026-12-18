@@ -1,0 +1,10 @@
+<svg class="pic" viewBox="0 0 260 150" role="img" aria-label="{aria.care-login}">
+<text class="lbl" x="14" y="36" style="font-size:15px">{care.login}</text>
+<rect class="track" x="14" y="48" width="232" height="12" rx="6"/>
+<rect class="fillb" x="14" y="48" width="34" height="12" rx="6"/>
+<rect class="blk" x="150" y="16" width="96" height="26" rx="8"/>
+<text class="onblk" x="198" y="34" text-anchor="middle" style="font-size:13.5px">{care.3-days-left}</text>
+<rect class="dev" x="22" y="82" width="34" height="56" rx="8" style="stroke-width:1.6"/>
+<path class="bub" transform="translate(29 98) scale(0.72)" d="M5 0 h18 a5 5 0 0 1 5 5 v9 a5 5 0 0 1 -5 5 h-10 l-6 5 v-5 h-2 a5 5 0 0 1 -5 -5 v-9 a5 5 0 0 1 5 -5 z"/>
+<text x="70" y="116" style="font-size:15px">{care.renew-from-your-phone}</text>
+</svg>

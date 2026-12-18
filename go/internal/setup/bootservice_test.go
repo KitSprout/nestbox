@@ -1,0 +1,168 @@
+package setup
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"nestbox/internal/layout"
+	"nestbox/internal/sysservice"
+)
+
+func (m *host) bootPlist() string { return filepath.Join(m.sh.sysDir, "nestbox.boot.plist") }
+
+// autostart runs nestbox autostart on or off on the host.
+func (m *host) autostart(on bool) (string, error) {
+	m.t.Helper()
+	cfg := m.cfg
+	cfg.Terminal = true
+	var out bytes.Buffer
+	cfg.Out = &out
+	err := Autostart(context.Background(), cfg, on)
+	return out.String(), err
+}
+
+//gate:slow two or three installs in one test, each recording and fsyncing its steps; the time follows the host's load
+func TestInstallAsksNoQuestionButTheLoginAndLeavesTheUserSettingsAlone(t *testing.T) {
+	t.Parallel()
+	for _, env := range []layout.Env{layout.Linux, layout.MacOS} {
+		m := newHost(t, env)
+		m.mustRun()
+		for _, q := range []string{"[y/N]", "[Y/n]", "?", "Start at boot"} {
+			if strings.Contains(m.out.String(), q) {
+				t.Errorf("env %v: install asked or hinted %q:\n%s", env, q, m.out)
+			}
+		}
+		if fileExists(m.bootPlist()) || m.userSettings()["autoUpdatesChannel"] != nil || m.userSettings()["minimumVersion"] != nil {
+			t.Errorf("env %v: install wrote a boot system service or a setting: %v", env, m.userSettings())
+		}
+	}
+}
+
+//gate:slow two or three installs in one test, each recording and fsyncing its steps; the time follows the host's load
+func TestAutostartOnInstallsTheMacBootServiceAndOffRemovesIt(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	m.mustRun()
+	out, err := m.autostart(true)
+	if err != nil {
+		t.Fatalf("autostart on: %v\n%s", err, out)
+	}
+	if !fileExists(m.bootPlist()) {
+		t.Fatal("the boot system service was not installed")
+	}
+	if m.sh.count("sudo /usr/bin/install") != 1 {
+		t.Errorf("the administrator password was not asked once: %v", m.sh.calls)
+	}
+	if _, ok := m.rows("")[rowAutostart]; !ok {
+		t.Errorf("the boot system service is not recorded: %v", m.rows(""))
+	}
+	got := m.rows(sysservice.BootFilePrefix)
+	b, _ := os.ReadFile(m.bootPlist())
+	if len(got) != 2 || got[m.bootPlist()] != sysservice.Hash(b) {
+		t.Errorf("hashes recorded: %v", got)
+	}
+	if out, err = m.autostart(false); err != nil {
+		t.Fatalf("autostart off: %v\n%s", err, out)
+	}
+	if fileExists(m.bootPlist()) {
+		t.Error("the boot system service is still there")
+	}
+	if _, ok := m.rows("")[rowAutostart]; ok {
+		t.Error("the record of the boot system service is still there")
+	}
+	if got := m.rows(sysservice.BootFilePrefix); len(got) != 1 {
+		t.Errorf("hashes recorded after off: %v", got)
+	}
+}
+
+func TestAutostartElsewhereSaysItComesWithTheSystemServiceAndChangesNothing(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	calls := len(m.sh.calls)
+	for _, on := range []bool{true, false} {
+		out, err := m.autostart(on)
+		if err != nil {
+			t.Fatalf("on=%v: %v", on, err)
+		}
+		contains(t, out, "comes with the system service")
+	}
+	if len(m.sh.calls) != calls {
+		t.Errorf("a command ran: %v", m.sh.calls[calls:])
+	}
+}
+
+func TestAutostartNeedsARealTerminalAndAnInstalledHost(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	m.mustRun()
+	cfg := m.cfg
+	cfg.Terminal = false
+	if err := Autostart(context.Background(), cfg, true); err != ErrNoTerminal {
+		t.Errorf("err = %v, want ErrNoTerminal", err)
+	}
+	if fileExists(m.bootPlist()) {
+		t.Error("installed without a terminal")
+	}
+}
+
+func TestARefusedAdministratorPasswordFailsAutostartAndRecordsNothing(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	m.mustRun()
+	m.sh.fail["sudo /usr/bin/install"] = &sysservice.ExitError{Code: 1}
+	if _, err := m.autostart(true); err == nil {
+		t.Fatal("a refused password is not an error")
+	}
+	if _, ok := m.rows("")[rowAutostart]; ok {
+		t.Error("recorded for a system service that did not install")
+	}
+}
+
+//gate:slow two or three installs in one test, each recording and fsyncing its steps; the time follows the host's load
+func TestAnInstallThatRecordedTheOldQuestionsRerunsAndUninstallsWithoutTakingBackTheUsersChoices(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	m.mustRun()
+	// what an earlier install left: an accepted boot system service, an accepted
+	// suggestion whose keys the user's file holds
+	if _, err := m.autostart(true); err != nil {
+		t.Fatal(err)
+	}
+	m.putRow(rowAnswer+"boot_service", "accepted")
+	m.putRow(rowAnswer+"suggested_settings", "accepted")
+	writeJSON(t, m.lay.UserSettings(), map[string]any{"autoUpdatesChannel": "stable", "minimumVersion": claudeVersion})
+	m.setSelf("nestbox program, build 2") // makes the system service step run again
+	m.mustRun()
+	if strings.Contains(m.out.String(), "?") {
+		t.Errorf("a rerun asked:\n%s", m.out)
+	}
+	out, err := m.uninstall(UninstallOptions{}, "y")
+	if err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, out)
+	}
+	if doc := m.userSettings(); doc["autoUpdatesChannel"] != "stable" || doc["minimumVersion"] != claudeVersion {
+		t.Errorf("the user's settings were changed: %v", doc)
+	}
+	if fileExists(m.bootPlist()) {
+		t.Error("the boot system service was not removed")
+	}
+}
+
+func TestTheMacAgentIsLoadedAndItsDefinitionHashed(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	m.mustRun()
+	agent := filepath.Join(m.home, "Library", "LaunchAgents", "nestbox.keeper.plist")
+	b, err := os.ReadFile(agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.rows(sysservice.BootFilePrefix)[agent]; got != sysservice.Hash(b) {
+		t.Errorf("hash %q", got)
+	}
+}

@@ -1,0 +1,74 @@
+package backup
+
+import (
+	"database/sql"
+	"errors"
+	"time"
+
+	"nestbox/internal/core"
+	"nestbox/internal/store"
+)
+
+func ms(t time.Time) int64 { return t.UnixMilli() }
+
+func fromMs(v int64) time.Time { return time.UnixMilli(v).UTC() }
+
+// runRecord is one row of backup_runs.
+type runRecord struct {
+	At             time.Time `json:"at"`
+	Trigger        string    `json:"trigger"`
+	Destination    string    `json:"destination"`
+	RunDir         string    `json:"run_dir,omitempty"`
+	Files          int       `json:"files"`
+	Copied         int       `json:"copied"`
+	Bytes          int64     `json:"bytes"`
+	ManifestSHA256 string    `json:"manifest_sha256,omitempty"`
+	Result         string    `json:"result"`
+	Message        string    `json:"message,omitempty"`
+}
+
+func insertRun(tx *store.Tx, r runRecord) error {
+	_, err := tx.Exec(`INSERT INTO backup_runs (at, trigger_kind, destination, run_dir, files, copied, bytes,
+		manifest_sha256, result, message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ms(r.At), r.Trigger, r.Destination,
+		r.RunDir, r.Files, r.Copied, r.Bytes, r.ManifestSHA256, r.Result, r.Message)
+	return err
+}
+
+// hadOKRun says whether a run into dest was recorded as done.
+func hadOKRun(tx *store.Tx, dest string) (bool, error) {
+	var n int
+	err := tx.QueryRow(`SELECT COUNT(*) FROM backup_runs WHERE destination = ? AND result = ?`, dest, resultOK).Scan(&n)
+	return n > 0, err
+}
+
+// lastRun is the newest recorded run, or false.
+func lastRun(tx *store.Tx) (runRecord, bool, error) {
+	var r runRecord
+	var at int64
+	err := tx.QueryRow(`SELECT at, trigger_kind, destination, run_dir, files, copied, bytes, manifest_sha256, result,
+		message FROM backup_runs ORDER BY at DESC, id DESC LIMIT 1`).Scan(&at, &r.Trigger, &r.Destination, &r.RunDir,
+		&r.Files, &r.Copied, &r.Bytes, &r.ManifestSHA256, &r.Result, &r.Message)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, false, nil
+	}
+	r.At = fromMs(at)
+	return r, err == nil, err
+}
+
+// deleteRunsBefore removes the run records older than the time, never the
+// newest, which the schedule judges by, nor each destination's newest done
+// run, which tells that its host folder must be there.
+func deleteRunsBefore(tx *store.Tx, before time.Time) error {
+	_, err := tx.Exec(`DELETE FROM backup_runs WHERE at < ?
+		AND id <> (SELECT id FROM backup_runs ORDER BY at DESC, id DESC LIMIT 1)
+		AND id NOT IN (SELECT MAX(id) FROM backup_runs WHERE result = ? GROUP BY destination)`,
+		ms(before), resultOK)
+	return err
+}
+
+// sessionRow is a session as its record holds it.
+type sessionRow = core.SessionRecord
+
+// readSessions reads the sessions' records through the reader the
+// module that keeps them contributes.
+func (m *Module) readSessions(tx *store.Tx) ([]sessionRow, error) { return core.Sessions(m.c, tx) }

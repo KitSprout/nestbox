@@ -1,0 +1,8 @@
+·✔︎· Connected · mybox/notes
+    Capacity: 1/32 · New sessions will be created in the current directory
+[2A[J·|· Reconnecting · retrying in 2.3s · disconnected 0s
+    Capacity: 1/32 · New sessions will be created in the current directory
+[2A[J·\· Reconnecting · retrying in 109.7s · disconnected 4m 5s
+    Capacity: 1/32 · New sessions will be created in the current directory
+[2A[J[23:26:37] Error: Server unreachable for 11 minutes, giving up.
+Environment preserved. Restart `claude remote-control` to reconnect existing sessions.

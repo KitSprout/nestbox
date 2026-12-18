@@ -1,0 +1,2 @@
+$ nestbox settings set backup.schedule 03:00
+backup.schedule is 03:00.

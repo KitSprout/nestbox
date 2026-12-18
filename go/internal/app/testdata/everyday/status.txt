@@ -1,0 +1,14 @@
+$ nestbox status
+studio  online  nestbox 0.2.0  Claude Code 2.1.345  login valid  zone +08:00
+
+FOLDER   STATE   SESSIONS  LAST ACTIVE       EVENTS  REASON
+entry    online  1         2026-12-16 20:57  -       -
+journal  online  1         2026-12-16 20:41  -       -
+web      down    0         2026-12-15 18:02  2       exit 1 on 2.1.348
+docs     online  2         2026-12-16 20:30  1       service full
+
+CODE      MESSAGE
+disk_low  9.4% free (limit 10%)
+
+What to do: nestbox events
+2 pending changes; run 'nestbox changes' to answer them.

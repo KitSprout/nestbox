@@ -1,0 +1,559 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeClock moves only when the run waits.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	c.mu.Unlock()
+	return ctx.Err()
+}
+
+// world plays the nestbox program, Claude Code's purge and launchd for one
+// run, on the test's temporary home and run folder.
+type world struct {
+	t      *testing.T
+	l      *live
+	mu     sync.Mutex
+	calls  []string // every command and launchctl action, in order
+	loaded map[string]bool
+	states map[string]string
+	// failAt makes the nestbox command whose arguments start with it fail.
+	failAt string
+	// neverOnline keeps a folder from coming online.
+	neverOnline string
+	// ownerPID is the pid launchctl print shows for the owner's service.
+	ownerPID string
+	// openEvent is an event the status shows open.
+	openEvent string
+	// bootoutLinger keeps a booted-out service loaded for this many more
+	// prints after each bootout, as launchd does while the keeper stops its
+	// services; linger counts them down.
+	bootoutLinger, linger int
+	// late leaves a service process of the instance running after
+	// uninstall, which writes into the data location again.
+	late        bool
+	uninstalled bool
+	// entryKept: the entry folder was there before install, so uninstall
+	// --purge takes only its own file from it, as the program does.
+	entryKept bool
+	// extra answers a command first when it gives ok (the turn steps' fake).
+	extra func(line string) (Result, bool)
+	// listed are the folders on the list but the entry, by short name;
+	// added every folder ever added, in order.
+	listed map[string]*fakeFolder
+	added  []string
+	// events are the recorded events; changes the changes the world made.
+	events  []map[string]any
+	changes []changeRow
+	// dest is the backup destination; lastRun the last backup's run folder.
+	dest, lastRun string
+	runFiles      int
+	// noExpiry keeps a passed expiry from being carried out.
+	noExpiry bool
+}
+
+// fakeFolder is one listed folder of the world.
+type fakeFolder struct {
+	path      string
+	expiresAt time.Time
+	action    string
+	subscribe []string
+}
+
+// Under lists the processes running from the run folder: none, unless a
+// late one is left after uninstall.
+func (w *world) Under(_ context.Context, roots []string) ([]string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.late || !w.uninstalled {
+		return nil, nil
+	}
+	_ = os.MkdirAll(filepath.Join(w.l.p.Data, "logs", "nests", entryName), 0o700)
+	return []string{"84113 " + filepath.Join(w.l.p.Data, "versions", "claude", "2.1.345", "claude") + " remote-control"}, nil
+}
+
+func (w *world) note(s string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.calls = append(w.calls, s)
+}
+
+func (w *world) called(prefix string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, c := range w.calls {
+		if strings.HasPrefix(c, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *world) Print(_ context.Context, target string) (string, bool, error) {
+	label := target[strings.LastIndexByte(target, '/')+1:]
+	if label == defaultKeeperLabel {
+		if w.ownerPID == "" {
+			return "", false, nil
+		}
+		return "gui/501/nestbox.keeper = {\n\tstate = running\n\tpid = " + w.ownerPID + "\n}\n", true, nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.loaded[label] && w.linger > 0 {
+		w.linger--
+		return "", true, nil
+	}
+	return "", w.loaded[label], nil
+}
+
+func (w *world) Bootout(_ context.Context, target string) error {
+	label := target[strings.LastIndexByte(target, '/')+1:]
+	w.note("launchctl bootout " + target)
+	if err := checkOwnTarget(label); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.loaded[label] = false
+	w.linger = w.bootoutLinger
+	for k := range w.states {
+		delete(w.states, k)
+	}
+	return nil
+}
+
+func (w *world) Bootstrap(_ context.Context, domain, plist string) error {
+	w.note("launchctl bootstrap " + domain + " " + plist)
+	label := strings.TrimSuffix(filepath.Base(plist), ".plist")
+	if err := checkOwnTarget(label); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.loaded[label] = true
+	w.states[entryName] = "online"
+	for short := range w.listed {
+		w.states[short] = "online"
+	}
+	return nil
+}
+
+// serviceLogs writes a folder's service log and one session's log, as a
+// service does at its start.
+func (w *world) serviceLogs(short string) {
+	dir := filepath.Join(w.l.p.Data, "logs", "nests", short)
+	must(w.t, os.MkdirAll(dir, 0o700))
+	line := "2027-01-15T08:00:00.000Z [DEBUG] " + registeredLine + "env_" + short + "1\n"
+	must(w.t, os.WriteFile(filepath.Join(dir, "debug.log"), []byte(line), 0o600))
+	must(w.t, os.WriteFile(filepath.Join(dir, "debug-cse_"+short+"0.log"), nil, 0o600))
+}
+
+// tickExpiry carries out a passed expiry: the folder leaves the list and a
+// record is kept.
+func (w *world) tickExpiry() {
+	if w.noExpiry {
+		return
+	}
+	now := w.l.clk.Now()
+	for short, f := range w.listed {
+		if f.expiresAt.IsZero() || now.Before(f.expiresAt.Add(time.Minute)) {
+			continue
+		}
+		delete(w.listed, short)
+		delete(w.states, short)
+		w.events = append(w.events, map[string]any{"id": "evt-9", "code": "folder_expired", "kind": "record", "folder": short,
+			"state": "", "text": "Expired and removed; nothing on disk was deleted."})
+	}
+}
+
+// listJSON is folders --json.
+func (w *world) listJSON() string {
+	rows := []any{map[string]any{"short": entryName, "path": w.l.p.Entry, "state": "enabled", "expires": nil, "subscribe": []any{}}}
+	for _, short := range w.added {
+		f, ok := w.listed[short]
+		if !ok {
+			continue
+		}
+		var exp any
+		if !f.expiresAt.IsZero() {
+			exp = map[string]any{"at": f.expiresAt, "action": f.action}
+		}
+		sub := []any{}
+		for _, x := range f.subscribe {
+			sub = append(sub, x)
+		}
+		rows = append(rows, map[string]any{"short": short, "path": f.path, "state": "enabled", "expires": exp, "subscribe": sub})
+	}
+	b, _ := json.Marshal(map[string]any{"schema": 1, "host": w.l.cfg.HostName, "folders": rows})
+	return string(b)
+}
+
+// backupRun copies the memory folder the work folder's settings name, as
+// the program's backup does, and writes the manifest.
+func (w *world) backupRun() string {
+	p := w.l.p
+	b, _ := os.ReadFile(filepath.Join(p.Work, ".claude", "settings.json"))
+	var set struct {
+		Dir string `json:"autoMemoryDirectory"`
+	}
+	_ = json.Unmarshal(b, &set)
+	run := w.l.cfg.HostName + "/20270115T080000Z"
+	must(w.t, os.MkdirAll(filepath.Join(w.dest, run), 0o700))
+	files := []map[string]any{}
+	_ = filepath.WalkDir(set.Dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil
+		}
+		data, _ := os.ReadFile(path)
+		rel := "external/" + strings.TrimPrefix(path, "/")
+		dst := filepath.Join(w.dest, run, rel)
+		must(w.t, os.MkdirAll(filepath.Dir(dst), 0o700))
+		must(w.t, os.WriteFile(dst, data, 0o600))
+		sum := sha256.Sum256(data)
+		files = append(files, map[string]any{"rel": rel, "path": path, "sha256": hex.EncodeToString(sum[:]), "size": len(data), "run": run})
+		return nil
+	})
+	m, _ := json.Marshal(map[string]any{"schema": 1, "host": w.l.cfg.HostName, "dir": run, "files": files})
+	must(w.t, os.WriteFile(filepath.Join(w.dest, run, "manifest.json"), m, 0o600))
+	w.lastRun, w.runFiles = run, len(files)
+	return fmt.Sprintf("Backup 20270115T080000Z is in %s: %d files, %d copied.\n", filepath.Join(w.dest, w.l.cfg.HostName), len(files), len(files))
+}
+
+// restore writes the last run's files under the path given.
+func (w *world) restore(to string) {
+	var m manifestDoc
+	b, _ := os.ReadFile(filepath.Join(w.dest, w.lastRun, "manifest.json"))
+	_ = json.Unmarshal(b, &m)
+	for _, f := range m.Files {
+		data, _ := os.ReadFile(filepath.Join(w.dest, f.Run, f.Rel))
+		dst := filepath.Join(to, f.Rel)
+		must(w.t, os.MkdirAll(filepath.Dir(dst), 0o700))
+		must(w.t, os.WriteFile(dst, data, 0o600))
+	}
+	w.changes = append(w.changes, changeRow{ID: "r7q2", Kind: "restore", State: "applied", ConfirmedBy: "terminal (pid 4711)"})
+}
+
+// trust sets or removes a folder's key in the global file, as the program
+// and Claude Code do.
+func (w *world) trust(dir string, on bool) {
+	path := w.l.p.ClaudeJSON
+	b, err := os.ReadFile(path)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		w.t.Fatal(err)
+	}
+	projects, _ := doc["projects"].(map[string]any)
+	key := realPath(dir)
+	if on {
+		projects[key] = map[string]any{"hasTrustDialogAccepted": true, "allowedTools": []any{}}
+	} else if p, ok := projects[key].(map[string]any); ok {
+		delete(p, "hasTrustDialogAccepted")
+	}
+	out, _ := json.MarshalIndent(doc, "", "  ")
+	if err := os.WriteFile(path, append(out, '\n'), 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) Run(_ context.Context, c Cmd) Result {
+	r := Result{Started: time.Unix(1_800_000_000, 0)}
+	line := strings.Join(c.Args[1:], " ")
+	if filepath.Base(c.Args[0]) == "claude" {
+		w.note("claude " + line)
+		return r
+	}
+	w.note("nestbox " + line)
+	if !strings.Contains(strings.Join(c.Env, "\n"), dataHomeVar+"="+w.l.p.DataHome) {
+		w.t.Errorf("%s ran without %s", line, dataHomeVar)
+	}
+	for _, kv := range c.Env {
+		if strings.HasPrefix(kv, "CLAUDECODE=") || strings.HasPrefix(kv, "NESTBOX_ROLE=") {
+			w.t.Errorf("%s ran with %s", line, kv)
+		}
+	}
+	if !c.Detached {
+		w.t.Errorf("%s was not started detached", line)
+	}
+	if w.failAt != "" && strings.HasPrefix(line, w.failAt) {
+		r.Code, r.Stderr = 1, "error: the step failed on purpose\n"
+		return r
+	}
+	p := w.l.p
+	if w.extra != nil {
+		if er, ok := w.extra(line); ok {
+			er.Started = r.Started
+			return er
+		}
+	}
+	if !strings.HasPrefix(line, "install") && !strings.HasPrefix(line, "uninstall") && c.Args[0] != p.Bin {
+		w.t.Errorf("%s ran %s, not the installed copy", line, c.Args[0])
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case strings.HasPrefix(line, "install"):
+		_, err := os.Stat(p.Bin)
+		if want := map[bool]string{false: w.l.cfg.Exe, true: p.Bin}[err == nil]; c.Args[0] != want {
+			w.t.Errorf("install ran %s, not %s", c.Args[0], want)
+		}
+		again := err == nil
+		if _, err := os.Stat(p.Entry); err == nil && !again {
+			w.entryKept = true
+		}
+		must(w.t, os.MkdirAll(filepath.Dir(p.Bin), 0o700))
+		must(w.t, os.WriteFile(p.Bin, []byte("#!/bin/sh\n"), 0o700))
+		must(w.t, os.MkdirAll(p.Entry, 0o700))
+		must(w.t, os.WriteFile(filepath.Join(p.Entry, "CLAUDE.md"), []byte("entry\n"), 0o600))
+		must(w.t, os.WriteFile(p.Plist, []byte("<plist/>\n"), 0o644))
+		w.loaded[p.Label] = true
+		w.states[entryName] = "online"
+		must(w.t, os.MkdirAll(filepath.Join(p.ProjectsDir, projectDirName(realPath(p.Entry))), 0o700))
+		must(w.t, os.WriteFile(filepath.Join(p.ProjectsDir, projectDirName(realPath(p.Entry)), "bridge-pointer.json"),
+			[]byte(`{"environmentId":"env_entry1","sessionId":"session_entry0","source":"repl"}`), 0o600))
+		w.serviceLogs(entryName)
+		must(w.t, os.MkdirAll(filepath.Join(p.ProjectsDir, projectDirName(realPath(p.Data))+"-run-usage"), 0o700))
+		if again {
+			r.Stdout = "nestbox is already installed. The entry is online.\n"
+		} else {
+			w.trust(p.Entry, true)
+			r.Stdout = "nestbox is installed. The entry is online as nb-live/entry in the Claude app.\n"
+			r.Stderr = "warning: ~/.local/bin/nestbox is another file (or cannot be read), so it was left as it is\n"
+		}
+	case line == "status --json":
+		if !w.loaded[p.Label] {
+			r.Code, r.Stderr = 1, "error: the warden does not answer\n"
+			return r
+		}
+		doc := map[string]any{"host": map[string]any{"name": w.l.cfg.HostName,
+			"system_service": map[string]any{"name": p.Label, "definition": p.Plist}}}
+		w.tickExpiry()
+		var folders []any
+		for short, st := range w.states {
+			row := map[string]any{"short": short, "state": st, "expires": nil}
+			if f := w.listed[short]; f != nil && !f.expiresAt.IsZero() {
+				row["expires"] = map[string]any{"at": f.expiresAt, "action": f.action}
+			}
+			folders = append(folders, row)
+		}
+		doc["folders"] = folders
+		events := []any{}
+		if w.openEvent != "" {
+			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "state": "open", "folder": workName, "text": "Something."})
+		}
+		doc["events"] = events
+		b, _ := json.Marshal(doc)
+		r.Stdout = string(b)
+	case strings.HasPrefix(line, "add "):
+		r.Answered = 1
+		args := c.Args[2:]
+		path := args[0]
+		short := filepath.Base(path)
+		f := &fakeFolder{path: realPath(path)}
+		for i := 1; i+1 < len(args); i += 2 {
+			switch args[i] {
+			case "--expires":
+				d, err := time.ParseDuration(args[i+1])
+				must(w.t, err)
+				f.expiresAt = w.l.clk.Now().Add(d)
+			case "--expire-action":
+				f.action = args[i+1]
+			}
+		}
+		w.listed[short] = f
+		w.added = append(w.added, short)
+		w.states[short] = "starting"
+		if w.neverOnline != short {
+			w.states[short] = "online"
+		}
+		w.serviceLogs(short)
+		w.mu.Unlock()
+		w.trust(path, true)
+		w.mu.Lock()
+		r.Stdout = "Add the folder " + short + "?  [y/N] y\r\n" + short + " added; it is online.\r\n"
+	case strings.HasPrefix(line, "disable "):
+		r.Answered, w.states[workName] = 1, "disabled"
+	case strings.HasPrefix(line, "enable "), strings.HasPrefix(line, "restart "):
+		r.Answered, w.states[workName] = 1, "online"
+	case strings.HasPrefix(line, "remove "):
+		r.Answered = 1
+		short := c.Args[2]
+		f := w.listed[short]
+		delete(w.states, short)
+		delete(w.listed, short)
+		if f != nil {
+			w.mu.Unlock()
+			w.trust(f.path, false)
+			w.mu.Lock()
+		}
+	case line == "folders --json":
+		w.tickExpiry()
+		r.Stdout = w.listJSON()
+	case line == "folders":
+		r.Stdout = "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  SUBSCRIBE\n"
+		for _, short := range w.added {
+			if f, ok := w.listed[short]; ok {
+				exp, act := "-", "-"
+				if !f.expiresAt.IsZero() {
+					exp, act = f.expiresAt.Format("2006-01-02 15:04"), f.action
+				}
+				r.Stdout += short + "  " + f.path + "  enabled  " + exp + "  " + act + "  " + strings.Join(f.subscribe, ",") + "\n"
+			}
+		}
+	case line == "status -v":
+		r.Stdout = "host nb-live\n"
+		for short := range w.states {
+			r.Stdout += short + "  " + w.states[short] + "\n"
+		}
+	case line == "events --all --json":
+		w.tickExpiry()
+		b, _ := json.Marshal(map[string]any{"events": append([]map[string]any{}, w.events...)})
+		r.Stdout = string(b)
+	case strings.HasPrefix(line, "settings set folder.subscribe "):
+		if f := w.listed[c.Args[len(c.Args)-1]]; f != nil {
+			f.subscribe = []string{"messages"}
+		}
+		r.Stdout = "folder.subscribe is [messages] for mail.\n"
+	case strings.HasPrefix(line, "settings set backup.destination "):
+		r.Answered, w.dest = 1, c.Args[4]
+		r.Stdout = "Set backup.destination to " + w.dest + "? [y/N] y\r\nbackup.destination is " + w.dest + ".\r\n"
+	case line == "backup run":
+		r.Stdout = w.backupRun()
+	case line == "backup --json":
+		st := map[string]any{"destination": w.dest, "schedule": "03:30"}
+		if w.lastRun != "" {
+			st["last"] = map[string]any{"trigger": "request", "destination": w.dest, "run_dir": w.lastRun, "files": w.runFiles,
+				"copied": w.runFiles, "result": "ok"}
+		}
+		b, _ := json.Marshal(st)
+		r.Stdout = string(b)
+	case strings.HasPrefix(line, "backup restore "):
+		r.Answered = 1
+		w.restore(c.Args[len(c.Args)-1])
+		r.Stdout = "Restore folder work? [y/N] y\r\nwork is restored to " + c.Args[len(c.Args)-1] + ".\r\n"
+	case line == "changes --all --json":
+		b, _ := json.Marshal(map[string]any{"changes": append([]changeRow{}, w.changes...)})
+		r.Stdout = string(b)
+	case line == "sessions --all --limit 0 --json":
+		var rows []map[string]any
+		for _, short := range append([]string{entryName}, w.added...) {
+			rows = append(rows, map[string]any{"id": "cse_" + short + "0", "address": w.l.cfg.HostName + "/" + short + "/1",
+				"title": nil, "folder": short, "state": "active"})
+		}
+		b, _ := json.Marshal(map[string]any{"schema": 1, "sessions": rows})
+		r.Stdout = string(b)
+	case strings.HasPrefix(line, "uninstall"):
+		r.Answered = 1
+		w.uninstalled = true
+		_ = os.RemoveAll(p.Data)
+		if w.entryKept {
+			_ = os.Remove(filepath.Join(p.Entry, "CLAUDE.md"))
+		} else {
+			_ = os.RemoveAll(p.Entry)
+		}
+		_ = os.Remove(p.Plist)
+		w.loaded[p.Label] = false
+		for k := range w.states {
+			delete(w.states, k)
+		}
+		w.mu.Unlock()
+		w.trust(p.Entry, false)
+		w.mu.Lock()
+		r.Stdout = "Continue? [y/N] y\r\nnestbox and its data are deleted.\r\n"
+	default:
+		r.Stdout = "output of " + line + "\n"
+	}
+	return r
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ownerGlobal is the owner's global file the tests start from.
+const ownerGlobal = `{
+  "numStartups": 12,
+  "remoteDialogSeen": true,
+  "projects": {
+    "/Users/you/notes": {
+      "hasTrustDialogAccepted": true,
+      "allowedTools": []
+    },
+    "/Users/you/web": {
+      "hasTrustDialogAccepted": false
+    }
+  },
+  "userID": "abc"
+}
+`
+
+// newWorld makes a home, a run folder name under /tmp and a live run whose
+// runner and launchd are the fake world.
+func newWorld(t *testing.T) (*world, *live) {
+	t.Helper()
+	home := t.TempDir()
+	for _, d := range []string{"Library/LaunchAgents", ".local/bin", ".claude"} {
+		must(t, os.MkdirAll(filepath.Join(home, d), 0o700))
+	}
+	must(t, os.WriteFile(filepath.Join(home, "Library/LaunchAgents/nestbox.keeper.plist"), []byte("<plist/>\n"), 0o644))
+	must(t, os.Symlink(filepath.Join(home, "Library/Application Support/nestbox/bin/nestbox"), filepath.Join(home, ".local/bin/nestbox")))
+	must(t, os.WriteFile(filepath.Join(home, ".claude.json"), []byte(ownerGlobal), 0o600))
+	must(t, os.WriteFile(filepath.Join(home, ".claude/.credentials.json"), []byte(`{"token":"x"}`), 0o600))
+	must(t, os.MkdirAll(filepath.Join(home, ".claude/projects/-Users-you-notes"), 0o700))
+	exe := filepath.Join(t.TempDir(), "nestbox")
+	must(t, os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755))
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	root := "/tmp/nblive-test" + hex.EncodeToString(b)
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	c := Config{Exe: exe, Root: root, HostName: "nb-live", Capture: filepath.Join(t.TempDir(), "capture.txt"),
+		Home: home, AccountHome: home, UID: 501, OnlineWait: time.Minute, StepWait: time.Minute,
+		InstallWait: time.Minute, Columns: 120, ExpireIn: 3 * time.Minute}
+	var capture strings.Builder
+	l := &live{cfg: c, p: PathsOf(c), clk: &fakeClock{now: time.Unix(1_800_000_000, 0)},
+		environ: []string{"HOME=" + home, "PATH=/usr/bin:/bin", "CLAUDECODE=1", "AI_AGENT=claude-code", "NESTBOX_ROLE=entry", "COLUMNS=80"},
+		out:     &capture, tell: &strings.Builder{}}
+	w := &world{t: t, l: l, loaded: map[string]bool{}, states: map[string]string{}, ownerPID: "4242",
+		listed: map[string]*fakeFolder{}}
+	l.run, l.ld, l.procs = w, w, w
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("capture:\n%s", capture.String())
+		}
+	})
+	return w, l
+}
+
+func captureOf(l *live) string { return fmt.Sprint(l.out) }

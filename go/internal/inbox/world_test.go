@@ -1,0 +1,257 @@
+package inbox_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/hooktext"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/inbox"
+	"nestbox/internal/layout"
+	"nestbox/internal/store"
+)
+
+// world stands in for what the inbox meets: the sessions the sessions
+// module records and publishes, the folders' records, and a module that keeps
+// refused content when the test asks for one.
+type world struct {
+	t        *testing.T
+	c        core.Core
+	h        *coretest.Harness
+	m        *inbox.Module
+	sessions []core.SessionRecord
+	kept     []core.Refused
+	keep     bool
+}
+
+func (w *world) Name() string { return "world" }
+
+var codeAction = events.Define("test_action", events.Action, events.Doc("A test's action event."))
+
+func (w *world) Declare(d *decl.Decl) { d.Code(codeAction) }
+
+func (w *world) Start(c core.Core) error {
+	w.c = c
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
+		return slices.Clone(w.sessions), nil
+	}))
+	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
+		return core.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
+	}))
+	if w.keep {
+		c.Contribute(core.KeepPart(func(r core.Refused) core.KeptRef {
+			w.kept = append(w.kept, r)
+			return core.KeptRef{ID: "blk-1"}
+		}))
+	}
+	for _, cv := range w.sessions {
+		if cv.Active {
+			c.Publish(facts.SetSession(cv.ID, &facts.Session{ID: cv.ID, Folder: cv.Folder, Address: cv.Address}))
+		}
+	}
+	return nil
+}
+
+type opt struct {
+	keep     bool
+	folders  string // folders.toml body
+	settings string // host.toml body
+	rules    string // rules.toml body
+}
+
+// newWorld starts a warden over the inbox and the world, with folders notes
+// and web listed and the settings given.
+func newWorld(t *testing.T, o opt) *world {
+	t.Helper()
+	w := &world{t: t, keep: o.keep}
+	m := inbox.New()
+	folders := o.folders
+	if folders == "" {
+		folders = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
+	}
+	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, Before: func(l layout.Layout) {
+		write(t, l.HostSettings(), "schema = 1\n"+o.settings)
+		write(t, l.FolderSettings(), "schema = 1\n"+folders)
+		write(t, l.RulesSettings(), "schema = 1\n"+o.rules)
+	}}, w, m)
+	w.h, w.m = h, m
+	if _, err := w.c.SettingsFiles().Reload(); err != nil {
+		t.Fatal(err)
+	}
+	h.Settle()
+	return w
+}
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// settings rewrites a settings file and reloads.
+func (w *world) settings(path func() string, body string) {
+	w.t.Helper()
+	write(w.t, path(), "schema = 1\n"+body)
+	if _, err := w.c.SettingsFiles().Reload(); err != nil {
+		w.t.Fatal(err)
+	}
+	w.h.Settle()
+}
+
+// open records a running session and publishes it, as sessions does.
+func (w *world) open(id, folder string, seq string) {
+	addr := "box/" + folder + "/" + seq
+	w.sessions = append(w.sessions, core.SessionRecord{ID: id, LocalID: id, Address: addr, Folder: folder, State: "active", Active: true})
+	w.c.Publish(facts.SetSession(id, &facts.Session{ID: id, Folder: folder, Address: addr}))
+	w.h.Settle()
+}
+
+// end marks a session archived, as sessions does.
+func (w *world) end(id string) {
+	for i := range w.sessions {
+		if w.sessions[i].ID == id {
+			w.sessions[i].Active, w.sessions[i].State = false, "archived"
+		}
+	}
+	w.c.Publish(facts.SetSession(id, nil))
+	w.h.Settle()
+}
+
+// send writes a message from a session through the write path.
+func (w *world) send(from, to, body string, more ...func(*inbox.Draft)) (inbox.WriteReply, error) {
+	w.t.Helper()
+	d := inbox.Draft{Source: w.source(from), To: to, Body: body}
+	for _, f := range more {
+		f(&d)
+	}
+	r, err := w.m.Write(d)
+	w.h.Settle()
+	return r, err
+}
+
+func (w *world) mustSend(from, to, body string, more ...func(*inbox.Draft)) string {
+	w.t.Helper()
+	r, err := w.send(from, to, body, more...)
+	if err != nil {
+		w.t.Fatalf("send %s -> %s: %v", from, to, err)
+	}
+	return r.ID
+}
+
+func (w *world) source(session string) inbox.Source {
+	if session == "nestbox" {
+		return inbox.Source{Type: inbox.SourceNestbox}
+	}
+	for _, c := range w.sessions {
+		if c.ID == session {
+			return inbox.Source{Type: inbox.SourceSession, ID: c.ID, Address: c.Address, Folder: c.Folder}
+		}
+	}
+	w.t.Fatalf("no session %s", session)
+	return inbox.Source{}
+}
+
+// text is what the inbox brings into session at event.
+func (w *world) text(folder, session, event string) string {
+	return w.c.Text(hooktext.Request{Event: event, Folder: folder, Session: session}).Context
+}
+
+func (w *world) turn(folder, session string) string {
+	return w.text(folder, session, "UserPromptSubmit")
+}
+
+// ack is the hook's report that the text reached Claude Code.
+func (w *world) ack(folder, session string) {
+	w.t.Helper()
+	r := w.h.Call(coretest.HookOf(folder, session, "UserPromptSubmit"), false, inbox.OpDelivered, inbox.DeliveredArgs{Event: "UserPromptSubmit"})
+	if !r.OK {
+		w.t.Fatalf("delivered: %+v", r.Error)
+	}
+}
+
+// read is nestbox inbox read --json.
+func (w *world) read(id string) inbox.Row {
+	w.t.Helper()
+	r := w.h.Call(coretest.Terminal(), false, inbox.OpRead, inbox.IDArgs{ID: id})
+	var row inbox.Row
+	w.h.Decode(r, &row)
+	return row
+}
+
+func (w *world) state(id string) string { return w.read(id).State }
+
+// list is nestbox inbox --json with args.
+func (w *world) list(a inbox.ListArgs) inbox.ListReply {
+	w.t.Helper()
+	r := w.h.Call(coretest.Terminal(), false, inbox.OpList, a)
+	var l inbox.ListReply
+	w.h.Decode(r, &l)
+	return l
+}
+
+// tool calls an inbox tool as session of folder and returns its text.
+func (w *world) tool(folder, session, name string, args any) (string, *api.Error) {
+	w.t.Helper()
+	r := w.h.Tool(folder, session, name, args)
+	if !r.OK {
+		return "", r.Error
+	}
+	var s string
+	w.h.Decode(r, &s)
+	return s, nil
+}
+
+func (w *world) host(field string) any {
+	return w.c.Status().Host[field].Value
+}
+
+func (w *world) rejected() []events.Event { return w.h.EventsOf("message_rejected") }
+
+func ids(l inbox.ListReply) []string {
+	var out []string
+	for _, r := range l.Messages {
+		if !strings.HasPrefix(r.ID, "msg-") {
+			continue // the open events the inbox lists beside its messages
+		}
+		out = append(out, r.ID)
+	}
+	return out
+}
+
+func contains(t *testing.T, s, sub string) {
+	t.Helper()
+	if !strings.Contains(s, sub) {
+		t.Fatalf("%q does not contain %q", s, sub)
+	}
+}
+
+func lacks(t *testing.T, s, sub string) {
+	t.Helper()
+	if strings.Contains(s, sub) {
+		t.Fatalf("%q contains %q", s, sub)
+	}
+}
+
+func asJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+var _ = coredecl.OpConfirm
+
+func coretestTerminal() core.Caller { return coretest.Terminal() }
+
+// sweepAt is the sweep's notification as if it ran d from now.
+func sweepAt(w *world, d time.Duration) core.Sweep { return core.Sweep{At: w.h.Clock.Now().Add(d)} }

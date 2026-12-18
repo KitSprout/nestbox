@@ -1,0 +1,203 @@
+package claudever
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"nestbox/internal/claudecli"
+	"nestbox/internal/claudedist"
+	"nestbox/internal/claudever/rollout"
+	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/events"
+	"nestbox/internal/store"
+)
+
+// update answers the update request: the state, or with r.Now a check of
+// the channel now, whose new version is downloaded, verified and rolled out;
+// update now runs in either mode.
+func (m *Module) update(r *core.UpdateRequest) {
+	if !r.Now {
+		state := m.updateState()
+		state["in_use"] = m.active
+		r.AnswerRow(Name, "claude", m.summary(), state, coredecl.UpdateRow{Program: "Claude Code", Version: m.active,
+			Channel: m.channelShown(), Mode: keyMode.Get(m.c.Settings()), LastCheck: m.chk.lastAt, State: m.stateWords()})
+		return
+	}
+	if !m.check(true) {
+		r.AnswerState(Name, "claude", "Claude Code is already being checked.",
+			map[string]any{"checking": true, "started": false, "channel": m.channelShown()})
+		return
+	}
+	r.AnswerState(Name, "claude", "Claude Code is being checked on the "+m.channelShown()+" channel.",
+		map[string]any{"checking": true, "started": true, "channel": m.channelShown()})
+}
+
+// channelShown is the channel followed, "latest" before the first check.
+func (m *Module) channelShown() string {
+	if m.channel == "" {
+		return claudedist.ChannelLatest
+	}
+	return m.channel
+}
+
+// summary is the version state in one line: the version in use, the
+// channel followed, the update mode, the last check and a switch under way.
+func (m *Module) summary() string {
+	s := fmt.Sprintf("Claude Code %s in use; channel %s, update mode %s, ", m.active, m.channelShown(), keyMode.Get(m.c.Settings()))
+	if m.chk.lastAt.IsZero() {
+		s += "not checked yet"
+	} else {
+		s += "last check " + m.chk.lastAt.Local().Format(textTime)
+		if m.chk.outcome != "" {
+			w, ok := outcomeWords[m.chk.outcome]
+			if !ok {
+				w = m.chk.outcome
+			}
+			s += " (" + w + ")"
+		}
+	}
+	if !m.ro.Over() {
+		stage, ok := stageWords[string(m.ro.Stage)]
+		if !ok {
+			stage = string(m.ro.Stage)
+		}
+		s += fmt.Sprintf("; switching to %s (%s)", m.ro.Version, stage)
+	}
+	return s + "."
+}
+
+// stateWords is how Claude Code's updates stand in a few words: a switch
+// under way, else the last check's outcome.
+func (m *Module) stateWords() string {
+	if !m.ro.Over() {
+		stage, ok := stageShort[string(m.ro.Stage)]
+		if !ok {
+			stage = string(m.ro.Stage)
+		}
+		return "switching to " + m.ro.Version + ", " + stage
+	}
+	if m.chk.lastAt.IsZero() {
+		return "not checked yet"
+	}
+	if w, ok := outcomeWords[m.chk.outcome]; ok {
+		return w
+	}
+	return m.chk.outcome
+}
+
+// stageShort writes a rollout's stage after the version switched to.
+var stageShort = map[string]string{"canary": "one folder first", "rollout": "every folder", "rollback": "rolling back"}
+
+// outcomeWords and stageWords write a check's outcome and a rollout's stage
+// in words; the JSON keeps the codes.
+var (
+	outcomeWords = map[string]string{"up_to_date": "up to date", "new_version": "a new version found",
+		"below_minimum": "below the minimum", "failed": "failed"}
+	stageWords = map[string]string{"canary": "tried on one folder first", "rollout": "on every folder", "rollback": "rolling back"}
+)
+
+// textTime is how a text writes a time: the host's zone, to the minute,
+// with its offset, as every other view.
+const textTime = "2006-01-02 15:04"
+
+// reasonUnverified marks a release refused at verification; update now does
+// not try it again.
+const reasonUnverified = "unverified"
+
+// take downloads, verifies and rolls out a version newer than the one in
+// use and not below the floor, and returns the check's outcome. A bad
+// version is not tried again by itself and a held one not while the same
+// nestbox holds it; update now (requested) tries either once more, except a
+// release refused at verification.
+func (m *Module) take(name, minimum string, requested bool) string {
+	want, err := claudecli.ParseVersion(name)
+	if err != nil {
+		m.c.Log().Warn("claudever.check", "unreadable_version", "the channel names an unreadable version",
+			"version", name)
+		return outcomeFailed
+	}
+	if cur, err := claudecli.ParseVersion(m.active); err == nil && !cur.Less(want) {
+		return outcomeUpToDate // nestbox never downgrades
+	}
+	if below(name, minimum) {
+		m.c.Log().Info("claudever.check", "a version below the minimum is left out", "version", name,
+			"minimum", floor(minimum).String())
+		return outcomeBelowMin
+	}
+	if v := m.vers[name]; v != nil && (v.State == rollout.StateBad && !(requested && v.Reason != reasonUnverified) ||
+		v.State == rollout.StateHeld && !requested && v.HeldBy == m.c.Version()) {
+		m.c.Log().Info("claudever.check", "a version not to be tried again is left out", "version", name,
+			"state", v.State)
+		return outcomeUpToDate
+	}
+	if !m.ro.Over() || m.taking.Load() {
+		return outcomeNew
+	}
+	m.taking.Store(true)
+	m.setVersion(name, "downloading", "")
+	core.Go(m.c, "claudever.download", 0, want, m.fetch, func(r fetched, err error) {
+		m.taking.Store(false)
+		m.fetched(name, r, err)
+	})
+	return outcomeNew
+}
+
+type fetched struct {
+	inst claudedist.Installed
+}
+
+// fetch downloads the version through its signed manifest and verifies it
+// in the background, opening no service; it runs in a worker.
+func (m *Module) fetch(ctx context.Context, want claudecli.Version) (fetched, error) {
+	man, err := m.dist.Manifest(ctx, want.String())
+	if err != nil {
+		return fetched{}, err
+	}
+	inst, err := m.dist.Install(ctx, man)
+	if err != nil {
+		return fetched{}, err
+	}
+	cl, err := m.newClaude(m.c, inst.Exe)
+	if err != nil {
+		return fetched{inst}, err
+	}
+	_, err = cl.Verify(ctx, want)
+	return fetched{inst}, err
+}
+
+// fetched records the download's outcome and starts the rollout of a
+// verified version.
+func (m *Module) fetched(name string, r fetched, err error) {
+	switch {
+	case err == nil:
+	case claudedist.KindOf(err) == claudedist.Content && !errors.Is(err, claudecli.ErrUnverified):
+		// Wrong release content: nothing is placed, the version in use stays.
+		delete(m.vers, name)
+		m.write(func(*store.Tx) error {
+			m.saveVersion(name)
+			m.c.Emit(codeCheckFailed, events.Occurrence{Key: name, Form: formBadRelease,
+				Fields: map[string]string{"version": name, "error": err.Error()}})
+			return nil
+		})
+		return
+	case errors.Is(err, claudecli.ErrUnverified):
+		m.c.Log().WarnErr("claudever.verify", err, "a new Claude Code version failed its verification", "version", name)
+		m.setVersion(name, rollout.StateBad, reasonUnverified)
+		return
+	default:
+		m.c.Log().WarnErr("claudever.download", err, "a new Claude Code version could not be taken; tried at the next check",
+			"version", name)
+		delete(m.vers, name)
+		m.saveVersion(name)
+		return
+	}
+	v := m.vers[name]
+	v.SHA, v.VerifiedAt = r.inst.SHA256, m.c.Now()
+	m.setVersion(name, rollout.StateVerified, "")
+	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true
+	m.saveState()
+	m.c.Log().Info("claudever.rollout", "rollout begins", "version", name, "from", m.active)
+	m.advance()
+}

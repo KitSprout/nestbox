@@ -1,0 +1,573 @@
+package online
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/ipc"
+	"nestbox/internal/logx"
+	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
+)
+
+// The daily record keeps, for each enabled folder and local day, the number
+// of restarts, the time the folder was not online and the Claude Code
+// versions it ran. Time is added to the day's row as it passes: at every
+// change of what is counted, every dailyFlushInterval, and at local
+// midnight. A stretch longer than unseenAfter between two looks is time the
+// warden or the host was not running; it is kept apart as unobserved.
+
+// Fixed values of the daily record.
+const (
+	// fixedHistoryRows is the number of rows a query returns without a
+	// limit; fixedHistoryMaxRows is the largest limit a tool call may give.
+	fixedHistoryRows    = 50
+	fixedHistoryMaxRows = 500
+	// dailyFlushInterval is how often the time passed is added to the rows.
+	dailyFlushInterval = time.Minute
+	// unseenAfter is the longest stretch between two looks that still counts
+	// as time the warden watched.
+	unseenAfter = 3 * time.Minute
+	// historySchema is the version of the query's reply.
+	historySchema = 1
+)
+
+// OpHistory is the query of the daily record; ToolHistory is its
+// session tool.
+const (
+	OpHistory   = "folders_history"
+	ToolHistory = "folders_history"
+)
+
+// HistoryArgs select rows. Since and Until are a time (RFC 3339 or a date)
+// or a duration back from now; a row is in when its day overlaps the range.
+// Limit nil is the default number of rows; 0 is no cap (a command only; a
+// tool call takes 1 to the largest).
+type HistoryArgs struct {
+	Folder string `json:"folder,omitempty"`
+	Since  string `json:"since,omitempty"`
+	Until  string `json:"until,omitempty"`
+	Limit  *int   `json:"limit,omitempty"`
+}
+
+// HistoryReply is the daily record, newest day first.
+type HistoryReply struct {
+	Schema    int       `json:"schema"`
+	Host      string    `json:"host"`
+	Truncated bool      `json:"truncated"`
+	Total     int       `json:"total"`
+	Recording Recording `json:"recording"`
+	Days      []DayRow  `json:"days"`
+}
+
+// Recording is the record's settings: whether it is on and how long rows are
+// kept ("off" keeps them).
+type Recording struct {
+	On        bool   `json:"on"`
+	Retention string `json:"retention"`
+}
+
+// DayRow is one folder's day. Unplanned restarts are those of a service that
+// ended by itself (exited) or was restarted for being unreachable (offline).
+type DayRow struct {
+	Folder            string   `json:"folder"`
+	Day               string   `json:"day"`
+	Restarts          int      `json:"restarts"`
+	UnplannedRestarts int      `json:"unplanned_restarts"`
+	OfflineSeconds    int64    `json:"offline_seconds"`
+	UnobservedSeconds int64    `json:"unobserved_seconds"`
+	Versions          []string `json:"versions"`
+}
+
+// WithLocation sets the time zone whose midnight ends a day; the default is
+// the host's local zone.
+func WithLocation(loc *time.Location) Option {
+	return func(m *Module) { m.loc = loc }
+}
+
+func (m *Module) location() *time.Location {
+	if m.loc != nil {
+		return m.loc
+	}
+	return time.Local
+}
+
+// daySpan is a stretch of time inside one local day: the day's name and
+// bounds, and the part of it that is meant.
+type daySpan struct {
+	Day        string
+	Start, End time.Time // the day's own bounds
+	From, To   time.Time
+}
+
+// startOfDay is the first instant of a local day. In the few zones whose
+// clocks jump at midnight the day has no 00:00 and Go resolves it to an hour
+// before the day; the day then starts at 01:00.
+func startOfDay(year int, month time.Month, day int, loc *time.Location) time.Time {
+	start := time.Date(year, month, day, 0, 0, 0, 0, loc)
+	want := time.Date(year, month, day, 12, 0, 0, 0, loc).Day()
+	if start.Day() != want || start.Hour() != 0 {
+		start = time.Date(year, month, day, 1, 0, 0, 0, loc)
+	}
+	return start
+}
+
+// nextMidnight is the first local midnight after t.
+func nextMidnight(t time.Time, loc *time.Location) time.Time {
+	t = t.In(loc)
+	return startOfDay(t.Year(), t.Month(), t.Day()+1, loc)
+}
+
+// dayOf is the whole local day holding t.
+func dayOf(t time.Time, loc *time.Location) daySpan {
+	t = t.In(loc)
+	start := startOfDay(t.Year(), t.Month(), t.Day(), loc)
+	return daySpan{Day: start.Format("2006-01-02"), Start: start, End: nextMidnight(t, loc), From: t, To: t}
+}
+
+// daySpans splits from..to at local midnights. A day's length follows the
+// clock changes: 23 or 25 hours on the days zones change by an hour.
+func daySpans(from, to time.Time, loc *time.Location) []daySpan {
+	var out []daySpan
+	for t := from; t.Before(to); {
+		d := dayOf(t, loc)
+		if !d.End.After(t) {
+			break // whatever the zone data says, every span moves forward
+		}
+		d.From, d.To = t, d.End
+		if to.Before(d.End) {
+			d.To = to
+		}
+		out = append(out, d)
+		t = d.To
+	}
+	return out
+}
+
+// unplannedRestart tells whether a restart of this reason was the service's
+// own doing or a repair, not a change nestbox or the user chose.
+func unplannedRestart(reason string) bool { return reason == restartExited || reason == restartOffline }
+
+// dayTrack is what the record knows about one folder between two looks.
+type dayTrack struct {
+	open    bool      // last, en and online are known
+	last    time.Time // time up to which rows are written
+	en      bool
+	online  bool
+	version string
+	gapFrom time.Time // an earlier warden's last look, until this warden's first
+}
+
+func (m *Module) track(folder string) *dayTrack {
+	t := m.day[folder]
+	if t == nil {
+		t = &dayTrack{}
+		m.day[folder] = t
+	}
+	return t
+}
+
+func (m *Module) recording() bool { return keyHistory.Get(m.c.Settings()) }
+
+// startDaily reads where an earlier warden stopped looking and arms the
+// timers of the record.
+func (m *Module) startDaily() {
+	m.day = map[string]*dayTrack{}
+	err := m.c.Tx(func(tx *store.Tx) error {
+		rows, err := tx.Query(`SELECT folder, MAX(flushed_at) FROM online_daily WHERE flushed_at > 0 GROUP BY folder`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var folder string
+			var at int64
+			if err := rows.Scan(&folder, &at); err != nil {
+				return err
+			}
+			m.track(folder).gapFrom = time.UnixMilli(at)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		m.c.Log().WarnErr("online.daily", logx.Code(err, "db_read"), "the daily record could not be read")
+	}
+	changed := func(ch facts.Change) { m.settleIfChanged(ch.Key) }
+	m.c.On(core.OnFact(facts.FactOnline, core.Observe, changed))
+	m.c.On(core.OnFact(facts.FactEnabled, core.Observe, changed))
+	m.c.On(core.OnFact(facts.FactClaudeVersion, core.Observe, changed))
+	m.c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.settleAll() }))
+	m.c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweepDaily))
+	m.c.At(m.c.Now().Add(dailyFlushInterval), core.Observe, "online.daily", m.dailyTick)
+	m.c.At(nextMidnight(m.c.Now(), m.location()), core.Observe, "online.day", m.dayTick)
+}
+
+func (m *Module) dailyTick() {
+	defer m.c.At(m.c.Now().Add(dailyFlushInterval), core.Observe, "online.daily", m.dailyTick)
+	m.settleAll()
+}
+
+// dayTick runs at each local midnight: the old day is closed with its last
+// moments and the new day gets its rows.
+func (m *Module) dayTick() {
+	defer m.c.At(nextMidnight(m.c.Now(), m.location()), core.Observe, "online.day", m.dayTick)
+	m.settleAll()
+}
+
+// settleAll brings every folder's rows up to now.
+func (m *Module) settleAll() {
+	seen := map[string]bool{}
+	for _, folder := range m.c.Facts().Folders() {
+		seen[folder] = true
+		m.settle(folder)
+	}
+	for folder, t := range m.day {
+		if seen[folder] {
+			continue
+		}
+		m.settle(folder)
+		if !t.en && t.gapFrom.IsZero() {
+			delete(m.day, folder) // closed and gone: nothing left to look at
+		}
+	}
+}
+
+// look is what the facts say about a folder now.
+func (m *Module) look(folder string) (en, online bool, version string) {
+	en, _ = m.c.Facts().Enabled(folder)
+	return en, m.c.Facts().Online(folder).State == StateOnline, m.c.Facts().ClaudeVersion(folder)
+}
+
+// settleIfChanged adds the time passed to the rows when what is counted
+// changed; a fact written again with the same meaning costs nothing.
+func (m *Module) settleIfChanged(folder string) {
+	t := m.track(folder)
+	en, online, version := m.look(folder)
+	if t.open && recordingOn(m) && t.en == en && t.online == online && t.version == version {
+		return
+	}
+	m.settle(folder)
+}
+
+func recordingOn(m *Module) bool { return m.recording() }
+
+// delta is what is added to one day's row.
+type delta struct {
+	restarts, unplanned int
+	offline, unobserved time.Duration
+	version             string
+	flushed             time.Time
+}
+
+// settle adds the time since the last look to the folder's rows, by the
+// state held during it, and takes the folder's state now as the new one.
+func (m *Module) settle(folder string) {
+	now := m.c.Now()
+	loc := m.location()
+	t := m.track(folder)
+	en, online, version := m.look(folder)
+	srv, _ := m.c.Facts().Service(folder)
+	running := srv.State == ipc.StateRunning
+	if !m.recording() {
+		if t.open || !t.gapFrom.IsZero() {
+			m.closeRows(folder)
+		}
+		*t = dayTrack{}
+		return
+	}
+	type add struct {
+		span daySpan
+		d    delta
+	}
+	var adds []add
+	spread := func(from time.Time, off, unobs bool) {
+		for _, s := range daySpans(from, now, loc) {
+			d := delta{}
+			if off {
+				d.offline = s.To.Sub(s.From)
+			}
+			if unobs {
+				d.unobserved = s.To.Sub(s.From)
+			}
+			adds = append(adds, add{s, d})
+		}
+	}
+	if t.open && t.en {
+		switch {
+		case now.Sub(t.last) > unseenAfter:
+			spread(t.last, false, true)
+		case !t.online:
+			spread(t.last, true, false)
+		}
+	}
+	if !t.gapFrom.IsZero() && en && now.After(t.gapFrom) {
+		spread(t.gapFrom, false, true)
+	}
+	closing := !en && (t.open && t.en || !t.gapFrom.IsZero())
+	err := m.c.Tx(func(tx *store.Tx) error {
+		for _, a := range adds {
+			if err := addToDay(tx, folder, a.span, a.d); err != nil {
+				return err
+			}
+		}
+		if en {
+			ran := version
+			if !running {
+				ran = "" // the day lists the versions its service ran
+			}
+			return addToDay(tx, folder, dayOf(now, loc), delta{version: ran, flushed: now})
+		}
+		if closing {
+			return closeFolderRows(tx, folder)
+		}
+		return nil
+	})
+	if err != nil {
+		m.c.Log().WarnErr("online.daily", logx.Code(err, "db_write"), "the daily record could not be written",
+			"folder", folder)
+		return
+	}
+	*t = dayTrack{open: true, last: now, en: en, online: online, version: version}
+}
+
+// countRestart adds one restart to the day it happened in.
+func (m *Module) countRestart(folder, reason string) {
+	if !m.recording() {
+		return
+	}
+	m.settle(folder)
+	if !m.track(folder).en {
+		return
+	}
+	now := m.c.Now()
+	d := delta{restarts: 1}
+	if unplannedRestart(reason) {
+		d.unplanned = 1
+	}
+	err := m.c.Tx(func(tx *store.Tx) error { return addToDay(tx, folder, dayOf(now, m.location()), d) })
+	if err != nil {
+		m.c.Log().WarnErr("online.daily", logx.Code(err, "db_write"), "a restart could not be recorded", "folder", folder)
+	}
+}
+
+func (m *Module) closeRows(folder string) {
+	err := m.c.Tx(func(tx *store.Tx) error { return closeFolderRows(tx, folder) })
+	if err != nil {
+		m.c.Log().WarnErr("online.daily", logx.Code(err, "db_write"), "the daily record could not be closed", "folder", folder)
+	}
+}
+
+func closeFolderRows(tx *store.Tx, folder string) error {
+	_, err := tx.Exec(`UPDATE online_daily SET flushed_at = 0 WHERE folder = ? AND flushed_at > 0`, folder)
+	return err
+}
+
+// addToDay adds d to the folder's row of the span's day, making the row.
+func addToDay(tx *store.Tx, folder string, s daySpan, d delta) error {
+	var versions string
+	err := tx.QueryRow(`SELECT versions FROM online_daily WHERE folder = ? AND day = ?`, folder, s.Day).Scan(&versions)
+	list := []string{}
+	if err == nil {
+		_ = json.Unmarshal([]byte(versions), &list)
+	}
+	if d.version != "" && !slices.Contains(list, d.version) {
+		list = append(list, d.version)
+		slices.Sort(list)
+	}
+	b, _ := json.Marshal(list)
+	var flushed int64
+	if !d.flushed.IsZero() {
+		flushed = d.flushed.UnixMilli()
+	}
+	_, err = tx.Exec(`INSERT INTO online_daily (folder, day, day_start, day_end, restarts, unplanned, offline_ms,
+		unobserved_ms, versions, flushed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (folder, day) DO UPDATE SET restarts = restarts + excluded.restarts,
+		unplanned = unplanned + excluded.unplanned, offline_ms = offline_ms + excluded.offline_ms,
+		unobserved_ms = unobserved_ms + excluded.unobserved_ms, versions = excluded.versions,
+		flushed_at = CASE WHEN excluded.flushed_at > 0 THEN excluded.flushed_at ELSE flushed_at END`,
+		folder, s.Day, s.Start.UnixMilli(), s.End.UnixMilli(), d.restarts, d.unplanned, d.offline.Milliseconds(),
+		d.unobserved.Milliseconds(), string(b), flushed)
+	return err
+}
+
+// sweepDaily deletes the rows whose day ended before the retention in the
+// pass of the log sweep that sent the notification; nothing is deleted while
+// the retention is off.
+func (m *Module) sweepDaily(data any) {
+	s, ok := data.(core.Sweep)
+	ret := keyHistoryRetention.Get(m.c.Settings())
+	if !ok || ret.Off {
+		return
+	}
+	err := m.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`DELETE FROM online_daily WHERE day_end < ?`, s.At.Add(-ret.V).UnixMilli())
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("online.sweep", logx.Code(err, "db_write"), "old daily rows could not be deleted")
+	}
+}
+
+func badArgs(call *core.Call, format string, a ...any) {
+	call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: fmt.Sprintf(format, a...)})
+}
+
+// historyTime reads a time of the query's filters: RFC 3339, a date (local
+// midnight), or a duration back from now such as 24h or 7d.
+func historyTime(s string, now time.Time, loc *time.Location) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	if t, err := time.ParseInLocation("2006-01-02", s, loc); err == nil {
+		return t, nil
+	}
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		var n int
+		if _, err := fmt.Sscanf(days, "%d", &n); err == nil && n >= 0 && fmt.Sprint(n) == days {
+			return now.AddDate(0, 0, -n), nil
+		}
+	}
+	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
+		return now.Add(-d), nil
+	}
+	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration such as 24h or 7d", s)
+}
+
+// historyOp answers the daily record.
+func (m *Module) historyOp(call *core.Call) {
+	var a HistoryArgs
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	now, loc := m.c.Now(), m.location()
+	where, args := []string{"1 = 1"}, []any{}
+	if a.Folder != "" {
+		where, args = append(where, "folder = ?"), append(args, a.Folder)
+	}
+	if a.Since != "" {
+		t, err := historyTime(a.Since, now, loc)
+		if err != nil {
+			badArgs(call, "since: %v", err)
+			return
+		}
+		where, args = append(where, "day_end > ?"), append(args, t.UnixMilli())
+	}
+	if a.Until != "" {
+		t, err := historyTime(a.Until, now, loc)
+		if err != nil {
+			badArgs(call, "until: %v", err)
+			return
+		}
+		where, args = append(where, "day_start <= ?"), append(args, t.UnixMilli())
+	}
+	// A session's tool call is cut at the default; a command gets every
+	// row and the command line cuts it.
+	limit := fixedHistoryRows
+	switch {
+	case a.Limit == nil && call.Tool == "":
+		limit = 0
+	case a.Limit == nil:
+	case call.Tool != "" && (*a.Limit < 1 || *a.Limit > fixedHistoryMaxRows):
+		badArgs(call, "limit: must be from 1 to %d", fixedHistoryMaxRows)
+		return
+	case *a.Limit < 0:
+		badArgs(call, "limit: must be 0 or more")
+		return
+	default:
+		limit = *a.Limit // 0: no cap
+	}
+	m.settleAll() // today's row is up to date
+	rep := HistoryReply{Schema: historySchema, Host: m.c.Host(), Days: []DayRow{}, Recording: m.recordingState()}
+	cond := strings.Join(where, " AND ")
+	err := m.c.Tx(func(tx *store.Tx) error {
+		if err := tx.QueryRow(`SELECT count(*) FROM online_daily WHERE `+cond, args...).Scan(&rep.Total); err != nil {
+			return err
+		}
+		q, qargs := `SELECT folder, day, restarts, unplanned, offline_ms, unobserved_ms, versions FROM online_daily WHERE `+
+			cond+` ORDER BY day_start DESC, folder ASC`, args
+		if limit > 0 {
+			q, qargs = q+` LIMIT ?`, append(slices.Clone(args), limit)
+		}
+		rows, err := tx.Query(q, qargs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r DayRow
+			var off, unobs int64
+			var versions string
+			if err := rows.Scan(&r.Folder, &r.Day, &r.Restarts, &r.UnplannedRestarts, &off, &unobs, &versions); err != nil {
+				return err
+			}
+			r.OfflineSeconds, r.UnobservedSeconds = off/1000, unobs/1000
+			r.Versions = []string{}
+			_ = json.Unmarshal([]byte(versions), &r.Versions)
+			rep.Days = append(rep.Days, r)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		call.FailErr(err)
+		return
+	}
+	rep.Truncated = limit > 0 && rep.Total > len(rep.Days)
+	if call.Tool != "" {
+		call.Reply(historyText(rep))
+		return
+	}
+	call.Reply(rep)
+}
+
+// recordingState is the record's settings as a reply states them.
+func (m *Module) recordingState() Recording {
+	s := m.c.Settings()
+	r := Recording{On: keyHistory.Get(s), Retention: "off"}
+	if ret := keyHistoryRetention.Get(s); !ret.Off {
+		r.Retention = textfmt.Duration(ret.V)
+	}
+	return r
+}
+
+// historyText is the daily record as plain text, for a tool call: a table of
+// the days, and a line when more match than are shown.
+func historyText(r HistoryReply) string {
+	var b strings.Builder
+	out := textfmt.New(&b, textfmt.Plain, 0)
+	if len(r.Days) == 0 {
+		out.Line(0, 0, recordingLine(r.Recording))
+		out.Line(0, 0, "No daily record matches.")
+		return b.String()
+	}
+	out.Line(0, 0, recordingLine(r.Recording))
+	rows := make([][]string, len(r.Days))
+	for i, d := range r.Days {
+		rows[i] = []string{d.Day, d.Folder, strconv.Itoa(d.Restarts), strconv.Itoa(d.UnplannedRestarts),
+			secondsText(d.OfflineSeconds), secondsText(d.UnobservedSeconds), strings.Join(d.Versions, ", ")}
+	}
+	out.Grid([]string{"DAY", "FOLDER", "RESTARTS", "UNPLANNED", "OFFLINE", "UNOBSERVED", "VERSIONS"}, rows)
+	if r.Truncated {
+		out.Line(0, 0, fmt.Sprintf("... %d more (raise limit, up to %d)", r.Total-len(r.Days), fixedHistoryMaxRows))
+	}
+	return b.String()
+}
+
+// recordingLine says whether the record is kept, as the reply's recording
+// member does.
+func recordingLine(r Recording) string {
+	if !r.On {
+		return "Recording is off."
+	}
+	return fmt.Sprintf("Recording is on (kept %s).", r.Retention)
+}
+
+// secondsText writes measured seconds as a person reads a span.
+func secondsText(s int64) string { return textfmt.Measured(time.Duration(s) * time.Second) }

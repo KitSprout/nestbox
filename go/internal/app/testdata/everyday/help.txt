@@ -1,0 +1,21 @@
+$ nestbox help
+nestbox keeps a Claude Code Remote Control service running for each folder you list.
+
+Usage: nestbox <command> [options]
+
+Commands:
+  status                      show the host, its folders and what needs attention
+  add <path>                  list a folder and start its service
+  remove <name>               take a folder off the list
+  enable <name>               start a disabled folder's service
+  disable <name>              stop a folder's service and keep it listed
+  restart <name>              restart a folder's service
+  events                      list open events
+  events ack <id>             acknowledge an event
+  sessions                    list sessions
+  changes                     list changes waiting for your answer
+  settings                    show settings
+  settings set <key> <value>  change a setting
+
+Run 'nestbox help all' for the other commands (update, login, usage, logs, diag, backup, inbox, blocked, install).
+Run 'nestbox help <command>' for more about a command.

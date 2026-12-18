@@ -1,0 +1,288 @@
+// Package mcp is `nestbox mcp`, the tool process Claude Code starts under a
+// service's session: a JSON-RPC 2.0 server on standard input and output,
+// written by hand. It lists the session tools from the declarations
+// compiled into the executable, by the session's role, and relays each
+// call to the warden on the local socket.
+//
+// Claude Code does not retry a tool process that failed for 15 minutes, in
+// any session of the same configuration folder, so this process never
+// fails: it answers the handshake whether or not the warden is there, says in
+// the result of each call it cannot relay why, and ends with 0 when its input
+// ends or its context does.
+package mcp
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"sync"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/clock"
+	"nestbox/internal/decl"
+	"nestbox/internal/layout"
+	"nestbox/internal/logx"
+)
+
+// Env is what Run needs of its process.
+type Env struct {
+	Decls   []*decl.Decl // every declaration of the program
+	Layout  layout.Layout
+	Role    string // NESTBOX_ROLE: RoleEntry or RoleFolder
+	Version string // nestbox's version, for the handshake
+	Clock   clock.Clock
+	Stdin   io.Reader
+	Stdout  io.Writer
+	Stderr  io.Writer // nil: discarded
+	PID     int       // this process, for the trace
+}
+
+// protocolVersions are the MCP versions this server knows, oldest first: the
+// handshake is answered with the client's when it is one of them, else with
+// the newest.
+var protocolVersions = []string{"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
+
+func protocolFor(asked string) string {
+	if slices.Contains(protocolVersions, asked) {
+		return asked
+	}
+	return protocolVersions[len(protocolVersions)-1]
+}
+
+// maxLine bounds one message on standard input; a longer line is answered as
+// an invalid request and skipped.
+const maxLine = 16 << 20
+
+// JSON-RPC 2.0 error codes.
+const (
+	codeParse          = -32700
+	codeInvalidRequest = -32600
+	codeNoMethod       = -32601
+	codeInvalidParams  = -32602
+	codeInternal       = -32603
+)
+
+// Run serves until the input ends or ctx ends, and returns 0 whatever
+// happened: any other exit code would only make Claude Code count the tool
+// process as failed. Calls still waiting for the warden when the input ends
+// are waited for, until ctx ends.
+func Run(ctx context.Context, env Env) (code int) {
+	errw := env.Stderr
+	if errw == nil {
+		errw = io.Discard
+	}
+	if env.Clock == nil {
+		env.Clock = clock.Real()
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Fprintf(errw, "nestbox mcp: internal error: %v\n", r)
+		}
+		code = 0
+	}()
+	s := &server{env: env, errw: errw, relay: relay{lay: env.Layout, clk: env.Clock}, tools: toolsFor(env.Decls, env.Role)}
+
+	lines := make(chan []byte)
+	ended := make(chan struct{})
+	defer close(ended)
+	go read(env.Stdin, lines, ended)
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				s.wg.Wait()
+				return 0
+			}
+			s.handle(ctx, line)
+		case <-ctx.Done():
+			return 0
+		}
+	}
+}
+
+type server struct {
+	env   Env
+	errw  io.Writer
+	relay relay
+	tools []listed
+
+	outMu sync.Mutex // replies go out one at a time
+	wg    sync.WaitGroup
+}
+
+// read sends each line of the input to lines, nil for a line over maxLine,
+// and closes it at the end of the input or once Run has ended.
+func read(in io.Reader, lines chan<- []byte, ended <-chan struct{}) {
+	defer close(lines)
+	if in == nil {
+		return
+	}
+	r := bufio.NewReaderSize(in, 64<<10)
+	for {
+		line, tooLong, err := readLine(r)
+		if tooLong || len(line) > 0 {
+			if tooLong {
+				line = nil
+			}
+			select {
+			case lines <- line:
+			case <-ended:
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// readLine reads up to and including the next newline, or to the end of the
+// input; a line longer than maxLine is skipped whole and reported tooLong.
+func readLine(r *bufio.Reader) (line []byte, tooLong bool, err error) {
+	for {
+		frag, err := r.ReadSlice('\n')
+		if !tooLong && len(line)+len(frag) <= maxLine {
+			line = append(line, frag...)
+		} else {
+			tooLong, line = true, nil
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return line, tooLong, err
+		}
+	}
+}
+
+type message struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type response struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+var nullID = json.RawMessage("null")
+
+func (s *server) write(r response) {
+	r.JSONRPC = "2.0"
+	b, err := json.Marshal(r)
+	if err != nil {
+		b, _ = json.Marshal(response{JSONRPC: "2.0", ID: r.ID, Error: &rpcError{codeInternal, "nestbox mcp: could not write the reply"}})
+	}
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	_, _ = s.env.Stdout.Write(append(b, '\n'))
+}
+
+func (s *server) reply(id json.RawMessage, result any) { s.write(response{ID: id, Result: result}) }
+
+func (s *server) fail(id json.RawMessage, code int, text string) {
+	s.write(response{ID: id, Error: &rpcError{code, text}})
+}
+
+// handle answers one line by its method. A notification, and a message that
+// is no request, is not answered. An unknown method, the discovery probe
+// Claude Code sends before the handshake among them, is "method not found".
+func (s *server) handle(ctx context.Context, line []byte) {
+	if line == nil {
+		s.fail(nullID, codeInvalidRequest, "message too long")
+		return
+	}
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 {
+		return
+	}
+	if line[0] == '[' {
+		s.fail(nullID, codeInvalidRequest, "batch requests are not supported")
+		return
+	}
+	var m message
+	if err := json.Unmarshal(line, &m); err != nil {
+		s.fail(nullID, codeParse, "could not parse the JSON")
+		return
+	}
+	if m.Method == "" || len(m.ID) == 0 || bytes.Equal(m.ID, nullID) {
+		return
+	}
+	switch m.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(m.Params, &p)
+		s.reply(m.ID, map[string]any{
+			"protocolVersion": protocolFor(p.ProtocolVersion),
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"serverInfo":      map[string]any{"name": "nestbox", "version": s.env.Version},
+		})
+	case "ping":
+		s.reply(m.ID, struct{}{})
+	case "tools/list":
+		s.reply(m.ID, map[string]any{"tools": s.tools})
+	case "tools/call":
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.call(ctx, m)
+		}()
+	default:
+		s.fail(m.ID, codeNoMethod, "nestbox mcp has no such method: "+m.Method)
+	}
+}
+
+// call relays one tools/call and answers with the result as text, and with
+// its structured form when the tool has one.
+func (s *server) call(ctx context.Context, m message) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Fprintf(s.errw, "nestbox mcp: internal error: %v\n", r)
+			s.fail(m.ID, codeInternal, "nestbox mcp internal error")
+		}
+	}()
+	var p struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal(m.Params, &p); err != nil || p.Name == "" {
+		s.fail(m.ID, codeInvalidParams, "tools/call needs a tool name")
+		return
+	}
+	start := s.env.Clock.Now()
+	cid := s.relay.cid()
+	res := s.relay.call(ctx, cid, p.Name, p.Arguments)
+	out := map[string]any{"content": []map[string]string{{"type": "text", "text": res.text}}, "isError": res.isError}
+	if len(res.structured) > 0 && !res.isError {
+		out["structuredContent"] = res.structured
+	}
+	s.reply(m.ID, out)
+	s.trace(start, cid, p.Name, res)
+}
+
+// trace appends the call's line to the tool trace: names, ids and times
+// only. A line that cannot be written does not matter to the call.
+func (s *server) trace(start time.Time, cid, tool string, res result) {
+	tr := logx.Trace{T: start, Tool: tool, PID: s.env.PID, CID: cid, PV: api.PluginProtocol, Outcome: logx.Sent,
+		Dur: s.env.Clock.Now().Sub(start)}
+	if res.isError {
+		tr.Outcome, tr.Code = logx.Failed, res.code
+		if res.code == api.CodeNotAllowed || res.code == api.CodePluginProtocol {
+			tr.Outcome = logx.Refused
+		}
+	}
+	_ = logx.AppendTrace(s.env.Layout.ToolTrace(start), tr)
+}

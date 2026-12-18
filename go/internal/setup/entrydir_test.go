@@ -1,0 +1,408 @@
+package setup
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"nestbox/internal/layout"
+	"nestbox/internal/store"
+)
+
+const testEntryText = "# the entry's own text\n"
+
+// place makes an empty folder outside the host's home for --entry; with
+// files it holds them (name to content).
+func place(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "nbent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700); os.RemoveAll(dir) })
+	for name, content := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// withEntry gives the host's installs the option --entry dir and the
+// entry's own text.
+func (m *host) withEntry(dir string) {
+	m.cfg.Entry = dir
+	m.cfg.EntryText = []byte(testEntryText)
+}
+
+// answering makes the next installs run in a terminal with the lines typed.
+func (m *host) answering(lines ...string) {
+	m.cfg.Terminal = true
+	m.in.Reset()
+	m.in.WriteString(strings.Join(lines, "\n") + "\n")
+}
+
+// entryRecord is the recorded place, failing the test when there is none.
+func (m *host) entryRecord() EntryPlace {
+	m.t.Helper()
+	p, ok, err := RecordedEntry(m.lay, 1)
+	if err != nil || !ok {
+		m.t.Fatalf("no recorded entry place (%v): %v", err, m.rows(""))
+	}
+	return p
+}
+
+func readText(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestTheDefaultPlaceIsRecordedAsCreatedByNestbox(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	if _, ok, err := RecordedEntry(m.lay, 1); ok || err != nil {
+		t.Fatalf("a place is recorded before install: %v %v", ok, err)
+	}
+	m.mustRun()
+	got := m.entryRecord()
+	if got.Path != m.lay.DefaultEntry() || !got.Created || got.ClaudeMD != "" {
+		t.Fatalf("recorded %+v", got)
+	}
+	if !fileExists(m.lay.Entry) {
+		t.Fatal("the default entry folder was not made")
+	}
+}
+
+//gate:slow two installs in one test, each recording and fsyncing its steps; the time follows the host's load
+func TestTheEntryGoesToTheGivenPlaceWhichIsRecordedAndTrusted(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	dir := filepath.Join(place(t, nil), "new", "entry")
+	m.withEntry(dir)
+	m.mustRun()
+	got := m.entryRecord()
+	if got.Path != dir || !got.Created {
+		t.Fatalf("recorded %+v, want %s created", got, dir)
+	}
+	if !fileExists(dir) || fileExists(m.lay.DefaultEntry()) {
+		t.Fatalf("the folder is not at the given place only: given %v, default %v", fileExists(dir), fileExists(m.lay.DefaultEntry()))
+	}
+	real, _ := filepath.EvalSymlinks(dir)
+	if !m.trusted(real) || m.trusted(m.lay.DefaultEntry()) {
+		t.Errorf("the trust is not written for the given place: %v", m.globalDoc()["projects"])
+	}
+	if strings.Contains(m.out.String(), "[y/N]") || strings.Contains(m.warn.String(), "not empty") {
+		t.Errorf("a new folder was asked or noted about:\n%s", m.out)
+	}
+}
+
+func TestANonEmptyFolderWithoutAClaudeMDIsAcceptedWithOneLineAndNoQuestion(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	dir := place(t, map[string]string{"notes.txt": "mine\n", ".claude/settings.json": "{\"model\":\"x\"}\n"})
+	m.withEntry(dir)
+	m.mustRun()
+	out := m.out.String() + m.warn.String()
+	if strings.Count(out, "is not empty") != 1 || strings.Contains(out, "[y/N]") {
+		t.Fatalf("want one line saying the folder is not empty and no question:\n%s", out)
+	}
+	if got := m.entryRecord(); got.Created || got.Path != dir || got.ClaudeMD != "" {
+		t.Fatalf("recorded %+v", got)
+	}
+	if readText(t, filepath.Join(dir, "notes.txt")) != "mine\n" || readText(t, filepath.Join(dir, ".claude", "settings.json")) != "{\"model\":\"x\"}\n" {
+		t.Fatal("a file that was there changed")
+	}
+	if fileExists(filepath.Join(dir, "CLAUDE.md")) {
+		t.Error("install wrote a CLAUDE.md itself; the warden writes it where none is")
+	}
+}
+
+//gate:slow eight installs in one test, each recording and fsyncing its steps; the time follows the host's load
+func TestAClaudeMDAlreadyThereIsOverwrittenOnlyOnYesAndARerunDoesNotAskAgain(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		terminal bool
+		answer   string
+		want     string // the file afterwards
+		recorded string
+	}{
+		{"yes", true, "y", testEntryText, claudeMDOverwritten},
+		{"YES in capitals", true, "YES", testEntryText, claudeMDOverwritten},
+		{"no", true, "n", "mine\n", claudeMDKept},
+		{"an empty answer is the default no", true, "", "mine\n", claudeMDKept},
+		{"no terminal", false, "y", "mine\n", claudeMDKept},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			m := newHost(t, layout.Linux)
+			dir := place(t, map[string]string{"CLAUDE.md": "mine\n"})
+			m.withEntry(dir)
+			m.answering(c.answer)
+			m.cfg.Terminal = c.terminal
+			m.mustRun()
+			out := m.out.String() + m.warn.String()
+			asked := strings.Count(out, "[y/N]")
+			if c.terminal && asked != 1 || !c.terminal && asked != 0 {
+				t.Errorf("asked %d times:\n%s", asked, out)
+			}
+			if got := readText(t, filepath.Join(dir, "CLAUDE.md")); got != c.want {
+				t.Errorf("CLAUDE.md is %q, want %q", got, c.want)
+			}
+			// A folder that holds only its CLAUDE.md is not said to be not empty.
+			if strings.Contains(out, "not empty") {
+				t.Errorf("a folder with only its CLAUDE.md is said to be not empty:\n%s", out)
+			}
+			if c.recorded == claudeMDKept && strings.Count(out, "Kept your CLAUDE.md; the entry runs without nestbox's text.\n") != 1 {
+				t.Errorf("no one line saying the entry runs without nestbox's text:\n%s", out)
+			}
+			if got := m.entryRecord(); got.ClaudeMD != c.recorded {
+				t.Errorf("recorded %+v, want claude_md %q", got, c.recorded)
+			}
+			// A rerun asks nothing and leaves the file, even answered otherwise.
+			m.answering("y")
+			if c.recorded == claudeMDOverwritten {
+				m.answering("n")
+			}
+			m.mustRun()
+			if strings.Contains(m.out.String(), "[y/N]") {
+				t.Errorf("the rerun asked again:\n%s", m.out)
+			}
+			if got := readText(t, filepath.Join(dir, "CLAUDE.md")); got != c.want {
+				t.Errorf("after the rerun CLAUDE.md is %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestPlacesInstallWouldBreakAreRefusedWithTheReasonBeforeAnyStep(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	outer := place(t, map[string]string{"listed/sub/x": "x"})
+	listed := filepath.Join(outer, "listed")
+	locked := place(t, nil)
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(place(t, map[string]string{"f": "x"}), "f")
+	for _, c := range []struct {
+		name, entry, want string
+	}{
+		{"inside the data location", filepath.Join(m.lay.Data, "e"), "data location"},
+		{"the data location", m.lay.Data, "data location"},
+		{"containing the data location", filepath.Dir(m.lay.Data), "data location"},
+		{"a listed folder", listed, "listed folder"},
+		{"inside a listed folder", filepath.Join(listed, "sub"), "listed folder"},
+		{"containing a listed folder", outer, "listed folder"},
+		{"a folder that cannot be written", locked, "cannot create or write"},
+		{"a folder that cannot be created", filepath.Join(locked, "e"), "cannot create or write"},
+		// Nothing can be created under a file, whoever runs install, root
+		// included, so these hold where the modes above do not.
+		{"a folder that cannot be created under a file", filepath.Join(file, "e"), "cannot create or write"},
+		{"a folder that cannot be created deeper under a file", filepath.Join(file, "a", "e"), "cannot create or write"},
+		{"a file", file, "not a folder"},
+	} {
+		if c.entry == locked || filepath.Dir(c.entry) == locked {
+			if os.Geteuid() == 0 {
+				t.Logf("%s: skipped, running as root, which writes a folder of mode 0500 all the same", c.name)
+				continue
+			}
+		}
+		cfg := m.cfg
+		cfg.Entry = c.entry
+		cfg.Listed = []string{listed, m.home}
+		err := Run(context.Background(), cfg)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want a refusal with %q", c.name, err, c.want)
+		}
+		if fileExists(m.lay.Data) {
+			t.Fatalf("%s: a step ran before the refusal: the data location exists", c.name)
+		}
+	}
+	// Inside the listed home directory is accepted.
+	cfg := m.cfg
+	cfg.Entry = filepath.Join(m.home, "my-entry")
+	cfg.Listed = []string{listed, m.home}
+	if err := Run(context.Background(), cfg); err != nil {
+		t.Fatalf("a place inside the listed home directory was refused: %v", err)
+	}
+}
+
+// t.Chdir: not parallel.
+func TestARelativeEntryIsTakenFromTheCurrentFolderAndRecordedWhole(t *testing.T) {
+	m := newHost(t, layout.Linux)
+	cwd := place(t, nil)
+	t.Chdir(cwd)
+	m.withEntry("relative/entry")
+	m.mustRun()
+	want := filepath.Join(cwd, "relative", "entry")
+	if got := m.entryRecord(); got.Path != want || !got.Created {
+		t.Fatalf("recorded %+v, want %s created", got, want)
+	}
+}
+
+//gate:slow four installs in one test, each recording and fsyncing its steps; the time follows the host's load
+func TestARerunKeepsTheRecordedPlaceAndRefusesAnother(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	dir := place(t, nil)
+	m.withEntry(dir)
+	m.mustRun()
+	// Without --entry: the recorded place stays, whatever the layout's default.
+	m.cfg.Entry = ""
+	m.mustRun()
+	if got := m.entryRecord(); got.Path != dir || fileExists(m.lay.DefaultEntry()) {
+		t.Fatalf("a rerun without --entry moved the place: %+v", got)
+	}
+	// The same place again is fine.
+	m.cfg.Entry = dir + "/"
+	m.mustRun()
+	// Another place stops with the way to change it.
+	m.cfg.Entry = place(t, nil)
+	err := m.run()
+	if err == nil || !strings.Contains(err.Error(), "nestbox uninstall") || !strings.Contains(err.Error(), dir) {
+		t.Fatalf("got %v, want a refusal naming the place and nestbox uninstall", err)
+	}
+	if got := m.entryRecord(); got.Path != dir {
+		t.Fatalf("the refused rerun changed the record: %+v", got)
+	}
+}
+
+//gate:slow three installs in one test, each recording and fsyncing its steps; the time follows the host's load
+func TestAnInstallMadeBeforeThePlaceWasRecordedIsAtTheDefaultPlace(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	m.dropRows(rowEntryDir)
+	if _, ok, err := RecordedEntry(m.lay, 1); ok || err != nil {
+		t.Fatalf("still recorded: %v %v", ok, err)
+	}
+	m.cfg.Entry = place(t, nil)
+	if err := m.run(); err == nil || !strings.Contains(err.Error(), m.lay.DefaultEntry()) {
+		t.Fatalf("got %v, want a refusal naming the default place", err)
+	}
+	m.cfg.Entry = ""
+	m.mustRun()
+	if got := m.entryRecord(); got.Path != m.lay.DefaultEntry() || !got.Created {
+		t.Fatalf("the rerun recorded %+v, want the default place, created by nestbox", got)
+	}
+}
+
+func (m *host) openDB() *store.DB {
+	m.t.Helper()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return db
+}
+
+func (m *host) dropRows(names ...string) {
+	m.t.Helper()
+	db := m.openDB()
+	defer db.Close()
+	if err := (records{db: db, clk: m.clk}).deleteRows(context.Background(), names...); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+//gate:slow two installs and two uninstalls in one test; the time follows the host's load
+func TestUninstallClearsThePlaceAndTakesBackTheTrustWrittenThere(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	dir := place(t, nil)
+	m.withEntry(dir)
+	m.mustRun()
+	real, _ := filepath.EvalSymlinks(dir)
+	if out, err := m.uninstall(UninstallOptions{}, "y"); err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, out)
+	}
+	if m.trusted(real) {
+		t.Error("the trust written for the given place is still there")
+	}
+	if _, ok, _ := RecordedEntry(m.lay, 1); ok {
+		t.Fatal("the place is still recorded after uninstall")
+	}
+	if !fileExists(dir) {
+		t.Error("uninstall without --purge removed the entry folder")
+	}
+	// The next install may give another place.
+	other := place(t, nil)
+	m.cfg.Entry = other
+	m.mustRun()
+	if got := m.entryRecord(); got.Path != other {
+		t.Fatalf("recorded %+v, want %s", got, other)
+	}
+}
+
+//gate:slow five installs and uninstalls in one test; the time follows the host's load
+func TestPurgeDeletesTheFolderOnlyIfNestboxCreatedItElseWhatNestboxPutThere(t *testing.T) {
+	t.Parallel()
+	// Created by nestbox: the folder goes.
+	m := newHost(t, layout.Linux)
+	created := filepath.Join(place(t, nil), "entry")
+	m.withEntry(created)
+	m.mustRun()
+	if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil {
+		t.Fatalf("uninstall --purge: %v\n%s", err, out)
+	}
+	if fileExists(created) || fileExists(m.lay.Data) {
+		t.Fatal("the folder nestbox created or the data location is still there")
+	}
+
+	for _, c := range []struct {
+		name      string
+		files     map[string]string
+		answer    string
+		claudeMD  bool // CLAUDE.md is left
+		settingsF bool // .claude/settings.json is left
+	}{
+		// The warden wrote the CLAUDE.md and a confirmed write the settings file.
+		{"nestbox wrote both", map[string]string{"notes.txt": "mine\n"}, "", false, false},
+		// The user's CLAUDE.md, kept on no, and the user's settings file.
+		{"the user's files", map[string]string{"notes.txt": "mine\n", "CLAUDE.md": "mine\n", ".claude/settings.json": "{}\n"}, "n", true, true},
+		// Overwritten on yes: it holds nestbox's text, so it goes.
+		{"overwritten on yes", map[string]string{"notes.txt": "mine\n", "CLAUDE.md": "mine\n"}, "y", false, false},
+	} {
+		m := newHost(t, layout.Linux)
+		dir := place(t, c.files)
+		m.withEntry(dir)
+		m.answering(c.answer)
+		m.mustRun()
+		for name, content := range map[string]string{"CLAUDE.md": testEntryText, ".claude/settings.json": "{\"x\":1}\n"} {
+			if p := filepath.Join(dir, name); !fileExists(p) { // as the warden and a confirmed write would
+				os.MkdirAll(filepath.Dir(p), 0o700)
+				os.WriteFile(p, []byte(content), 0o600)
+			}
+		}
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		if err != nil {
+			t.Fatalf("%s: uninstall --purge: %v\n%s", c.name, err, out)
+		}
+		if !strings.Contains(out, "\nKept: the entry folder ") || !strings.Contains(out, " (not created by nestbox), the folders' trust, Claude Code settings.\n") {
+			t.Errorf("%s: the statement does not say the folder is kept:\n%s", c.name, out)
+		}
+		if !fileExists(filepath.Join(dir, "notes.txt")) || fileExists(m.lay.Data) {
+			t.Errorf("%s: the user's file went or the data location stayed:\n%s", c.name, out)
+		}
+		if got := fileExists(filepath.Join(dir, "CLAUDE.md")); got != c.claudeMD {
+			t.Errorf("%s: CLAUDE.md left %v, want %v", c.name, got, c.claudeMD)
+		}
+		if got := fileExists(filepath.Join(dir, ".claude", "settings.json")); got != c.settingsF {
+			t.Errorf("%s: .claude/settings.json left %v, want %v", c.name, got, c.settingsF)
+		}
+		if !c.settingsF && fileExists(filepath.Join(dir, ".claude")) {
+			t.Errorf("%s: the emptied .claude folder is left", c.name)
+		}
+	}
+}

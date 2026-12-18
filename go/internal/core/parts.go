@@ -1,0 +1,58 @@
+package core
+
+import (
+	"context"
+
+	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/statusdoc"
+)
+
+// Part is one of a module's contributors, made by StatusPart, TextPart,
+// SpecPart, ImpactPart or BeforeHello and added with Core.Contribute.
+type Part struct{ add func(h *handle) }
+
+// Contribute adds a contributor of the module.
+func (h *handle) Contribute(p Part) {
+	if p.add != nil {
+		p.add(h)
+	}
+}
+
+// StatusPart contributes the module's fields of the host and of each
+// folder to the status; Core.Status makes the document from every
+// contributor.
+func StatusPart(fn statusdoc.Contributor) Part {
+	return Part{func(h *handle) { h.w.statusParts = append(h.w.statusParts, statusdoc.Part{Module: h.module, Fn: fn}) }}
+}
+
+// TextPart contributes to the session-start and turn-start text the hook
+// program brings to a session; Core.Text asks every contributor, in the
+// order they were added, and joins what they say with a line break.
+func TextPart(fn hooktext.Contributor) Part {
+	return Part{func(h *handle) { h.w.textParts = append(h.w.textParts, fn) }}
+}
+
+// SpecPart contributes to every service's launch spec.
+func SpecPart(fn SpecContributor) Part {
+	return Part{func(h *handle) { h.w.specParts = append(h.w.specParts, fn) }}
+}
+
+// ImpactPart contributes what a folder's disabling or removal affects in the
+// module's part of the host; Core.Impact asks every contributor.
+func ImpactPart(fn ImpactContributor) Part {
+	return Part{func(h *handle) { h.w.impactParts = append(h.w.impactParts, fn) }}
+}
+
+// BeforeHello registers a check that runs before the warden says hello to the
+// keeper: the checks run once, in workers, when the warden connects. When
+// every one has passed, hello goes out. When one failed, a warden on trial (the
+// keeper names a known-good warden of another version) sends no hello, so the
+// keeper counts the trial as failed and returns to the known-good warden; any
+// other warden logs the failure and says hello, since there is no other warden
+// to return to. after, when not nil, gets the check's result in the loop. The
+// check must not touch module state, the database or the events store.
+func BeforeHello(name string, check func(ctx context.Context) error, after func(error)) Part {
+	return Part{func(h *handle) {
+		h.w.gates = append(h.w.gates, helloGate{module: h.module, name: name, check: check, after: after})
+	}}
+}

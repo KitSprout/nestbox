@@ -1,0 +1,141 @@
+//go:build darwin
+
+package proc
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"net"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+func fromKinfo(kp *unix.KinfoProc) Info {
+	return Info{
+		PID:   int(kp.Proc.P_pid),
+		PPID:  int(kp.Eproc.Ppid),
+		PGID:  int(kp.Eproc.Pgid),
+		UID:   int(kp.Eproc.Ucred.Uid),
+		Start: time.Unix(int64(kp.Proc.P_starttime.Sec), int64(kp.Proc.P_starttime.Usec)*1000),
+	}
+}
+
+func get(pid int) (Info, error) {
+	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil {
+		if errors.Is(unix.Kill(pid, 0), unix.ESRCH) {
+			err = ErrNotFound
+		}
+		return Info{}, fmt.Errorf("pid %d: %w", pid, err)
+	}
+	if kp == nil || int(kp.Proc.P_pid) != pid {
+		return Info{}, fmt.Errorf("pid %d: %w", pid, ErrNotFound)
+	}
+	i := fromKinfo(kp)
+	exe, args, err := procArgs(pid)
+	if err != nil {
+		// Another user's process, or one starting or ending: the process
+		// exists, but what it runs is unknown.
+		i.ArgsErr = fmt.Errorf("pid %d: command line: %w", pid, err)
+		return i, nil
+	}
+	i.Exe, i.Args = exe, args
+	return i, nil
+}
+
+func list() ([]Info, error) {
+	kps, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Info, 0, len(kps))
+	for i := range kps {
+		out = append(out, fromKinfo(&kps[i]))
+	}
+	return out, nil
+}
+
+// procArgs parses KERN_PROCARGS2: argc (int32), the executable path, NUL
+// padding, then argc NUL-terminated arguments (and the environment, which is
+// never read).
+func procArgs(pid int) (string, []string, error) {
+	raw, err := unix.SysctlRaw("kern.procargs2", pid)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(raw) < 4 {
+		return "", nil, errors.New("short procargs2")
+	}
+	argc := int(binary.LittleEndian.Uint32(raw[:4]))
+	rest := raw[4:]
+	end := bytes.IndexByte(rest, 0)
+	if end < 0 {
+		return "", nil, errors.New("no executable path in procargs2")
+	}
+	exe := string(rest[:end])
+	rest = bytes.TrimLeft(rest[end:], "\x00")
+	args := make([]string, 0, argc)
+	for len(args) < argc && len(rest) > 0 {
+		e := bytes.IndexByte(rest, 0)
+		if e < 0 {
+			args = append(args, string(rest))
+			break
+		}
+		args = append(args, string(rest[:e]))
+		rest = rest[e+1:]
+	}
+	return exe, args, nil
+}
+
+// PeerCred returns the pid and user of the process at the other end of c.
+func PeerCred(c *net.UnixConn) (pid, uid int, err error) {
+	rc, err := c.SyscallConn()
+	if err != nil {
+		return 0, 0, err
+	}
+	var serr error
+	cerr := rc.Control(func(fd uintptr) {
+		pid, serr = unix.GetsockoptInt(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERPID)
+		if serr != nil {
+			return
+		}
+		var xu *unix.Xucred
+		xu, serr = unix.GetsockoptXucred(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERCRED)
+		if serr == nil {
+			uid = int(xu.Uid)
+		}
+	})
+	if cerr != nil {
+		return 0, 0, cerr
+	}
+	return pid, uid, serr
+}
+
+// Cwd returns pid's working folder, read with lsof: the system call that
+// gives it is not reachable without cgo.
+func Cwd(pid int) (string, error) {
+	out, err := exec.Command("/usr/sbin/lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
+	if err != nil {
+		return "", fmt.Errorf("lsof pid %d: %w", pid, err)
+	}
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		if line := sc.Text(); strings.HasPrefix(line, "n") {
+			return line[1:], nil
+		}
+	}
+	return "", fmt.Errorf("pid %d: no working folder reported", pid)
+}
+
+// IsTerminal reports whether fd is a terminal.
+func IsTerminal(fd uintptr) bool {
+	_, err := unix.IoctlGetTermios(int(fd), unix.TIOCGETA)
+	return err == nil
+}

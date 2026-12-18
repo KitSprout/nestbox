@@ -1,0 +1,164 @@
+<div align="center">
+
+<img alt="Nestbox" src="brand/svg/nestbox-logo-light.svg#gh-light-mode-only" width="420">
+<img alt="Nestbox" src="brand/svg/nestbox-logo-dark.svg#gh-dark-mode-only" width="420">
+
+<br><br>
+
+[![Release](https://img.shields.io/github/v/release/KitSprout/nestbox?label=release)](https://github.com/KitSprout/nestbox/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/KitSprout/nestbox?label=license)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-B9582B)](#安裝)
+[![Claude Code](https://img.shields.io/badge/Claude%20Code-Remote%20Control-4A4540)](#在對話裡)
+
+[English](README.md) | **繁體中文**
+
+</div>
+
+**為你列出的每個資料夾，讓 Claude Code Remote Control 持續運作。**
+
+Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nestbox 讓每個資料夾都有一個持續執行，當掉、斷網或重開機後都會自動恢復。
+
+<p align="center">
+  🌐 <a href="https://kitsprout.github.io/nestbox/zh-TW/">網站</a> ·
+  🚀 <a href="#快速開始">快速開始</a> ·
+  📦 <a href="https://github.com/KitSprout/nestbox/releases/latest">下載</a> ·
+  📖 <a href="docs/commands.md">指令</a> ·
+  ⚙️ <a href="docs/settings.md">設定</a> ·
+  🔔 <a href="docs/events.md">事件</a>
+</p>
+
+## 運作方式
+
+- 清單上的資料夾以服務的方式執行，停止後會自動重新啟動，除非需要你處理。
+- 它以 `<主機>/<資料夾>` 出現在手機的 Claude App 裡，用的是你自己的 Claude 帳號。
+- 主機入口是每台主機上 Nestbox 自己的資料夾，負責設定其他資料夾；需要你允許的變更會等你允許，其餘的直接套用並記錄。
+
+## 特色
+
+- **自動恢復**：當掉、斷網或重開機後自動恢復；需要你處理時，`status` 會說明原因。
+- **登入提醒**：登入到期前一週內提醒，到期前可從手機重新登入續期。
+- **驗證過的更新**：Claude Code 每個新版本都先驗證，逐一切換服務，失敗就退回原版本。
+- **由主機入口設定其他資料夾**：在手機上加入、停用、設定到期或移除資料夾。
+- **每項一個指令，涵蓋整台主機**：生效中的設定、用量、對話及其上下文用量。
+- **主機上的收件匣**：傳給資料夾的任務會留在收件匣，直到那裡的對話讀取它，或資料夾訂閱了它。
+
+## 它不是什麼
+
+- **不是 Claude Code 的替代品。** 它的對話是完整的 Claude Code，權限模式與沙箱照你自己的設定。
+- **不會在你不知情時改設定。** 資料夾清單、啟動選項與它代寫的 Claude Code 設定，要你允許後才變更。
+- **不是通知工具。** 它沒有自己的推播或郵件；你從狀態與事件得知狀況。
+
+它會為每個資料夾的服務加上它的工具、一份設定檔與啟動選項，並關閉那裡 Claude Code 自己的更新器；[限制（英文）](docs/limits.md)說明這帶來的影響。
+
+## 為什麼不直接執行 `claude remote-control`？
+
+- **它跟著終端機停止。** 它只在終端機開著時服務一個資料夾，停止後也不會有程式把它重新啟動。
+- **Nestbox 讓它持續運作。** 清單上的每個資料夾都以服務執行，停止後會自動重新啟動。
+
+## 安裝
+
+```
+curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
+```
+
+請在終端機執行。它下載這台主機用的執行檔，對照 `SHA256SUMS` 檢查後執行 `nestbox install`；安裝會下載 Claude Code，過程中會要你登入 Claude。
+`~/.local/bin` 不在 `PATH` 上時，安裝程式會告訴你開新的終端機（Linux 上是重新登入）是否就能使用 `nestbox`，或要把哪一行加到哪個啟動檔。
+
+- **需要** macOS，或有 systemd 的 Linux（amd64 或 arm64），以及能使用 Remote Control 的 Claude 帳號。主機休眠時不會提供服務。
+- **在 Mac 上**，要執行過 `nestbox autostart on`，資料夾才會在開機時啟動；Linux 由安裝程式設定好。
+
+<details>
+<summary><b>手動安裝</b>：從 Releases 下載你的系統用的執行檔</summary>
+
+1. 從[最新發行版](https://github.com/KitSprout/nestbox/releases/latest)下載這台主機用的 `nestbox-<os>-<arch>`（`darwin-arm64`、`darwin-amd64`、`linux-arm64` 或 `linux-amd64`）和 `SHA256SUMS`。
+2. 檢查執行檔：`awk '$2 == "nestbox-<os>-<arch>"' SHA256SUMS` 印出的雜湊，必須和 `shasum -a 256 nestbox-<os>-<arch>`（或 `sha256sum`）的相同。
+3. `chmod +x nestbox-<os>-<arch>`。在 macOS 上，用瀏覽器下載的檔案帶有隔離標記，Gatekeeper 會拒絕未簽署的執行檔：用 `xattr -d com.apple.quarantine nestbox-<os>-<arch>` 移除。
+4. 在真正的終端機裡執行一次 `./nestbox-<os>-<arch> install`。之後可以刪掉下載的檔案。
+
+</details>
+
+主機入口的資料夾與其他安裝選項，見 [`nestbox install`（英文）](docs/commands.md#nestbox-install---entry-path)。
+
+## 快速開始
+
+1. 用上面的指令安裝；它會執行 `nestbox install`：
+
+   ```console
+   $ nestbox install
+   Downloading Claude Code 2.1.345...
+   nestbox is installed. The entry is online as studio/entry in the Claude app.
+   Next: nestbox add <path>
+   ```
+
+2. 加入一個資料夾。加入代表信任這個資料夾和它底下的所有內容，所以會問一次：
+
+   ```console
+   $ nestbox add ~/git/journal
+   Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
+   Continue? [y/N] y
+   journal is online as studio/journal in the Claude app.
+   ```
+
+3. 查看主機狀態。每個資料夾都應該是 online；不是的話，`REASON` 會說明原因：
+
+   ```console
+   $ nestbox status
+   studio  online  nestbox 0.2.0  Claude Code 2.1.345  login valid  zone +08:00
+
+   FOLDER   STATE   SESSIONS  LAST ACTIVE       EVENTS  REASON
+   entry    online  1         2026-12-16 20:57  -       -
+   journal  online  1         2026-12-16 20:41  -       -
+   ```
+
+4. 列出對話，以及每個對話用掉的上下文：
+
+   ```console
+   $ nestbox sessions
+   ADDRESS           TITLE            STATE    CONTEXT       CACHE  LAST ACTIVE
+   studio/entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
+   studio/journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
+   ```
+
+5. 打開手機上的 Claude App：`studio/journal` 已經在那裡，可以開始對話。
+
+| 指令 | 做什麼 |
+| --- | --- |
+| [`nestbox status`](docs/commands.md#nestbox-status-name--v) | 每個資料夾是否在線上，不在線上的原因 |
+| [`nestbox add <path>`](docs/commands.md#nestbox-add-path---name-name---expires-time---expire-action-action) | 把資料夾加進清單並啟動它的服務 |
+| [`nestbox remove <name>`](docs/commands.md#nestbox-remove-name---now) | 把資料夾移出清單；它的檔案保留 |
+| [`nestbox restart <name>`](docs/commands.md#nestbox-restart-name----all---now) | 等資料夾閒置後重啟它的服務 |
+| [`nestbox sessions`](docs/commands.md#sessions) | 每個進行中的對話，以及它的上下文用量 |
+| [`nestbox events`](docs/commands.md#nestbox-events---all) | 需要你處理的事 |
+| [`nestbox changes`](docs/commands.md#nestbox-changes---all) | 等你回答的變更 |
+| [`nestbox settings`](docs/commands.md#settings) | 設定；用 `settings set` 修改其中一項 |
+
+每個指令也都接受 `--json` 和 `--help`；`nestbox help` 列出日常指令，`nestbox help all` 列出其他指令。
+
+## 在對話裡
+
+- Nestbox 開的每個對話都有它的[工具（英文）](docs/tools.md)：狀態、事件、設定、對話、用量與收件匣。
+- 只有主機入口或終端機能提出設定的變更；在對話裡，Claude Code 會在確認前先問你。
+- 在終端機上，`nestbox changes confirm <id>` 確認一項變更，`nestbox changes revert <id>` 還原一項已套用的變更。
+
+## 解除安裝
+
+[`nestbox uninstall`（英文）](docs/commands.md#nestbox-uninstall---purge)停止每個服務，收回它寫入的 Remote Control 同意與主機入口的信任，並保留 Nestbox 的資料；加上 `--purge` 連資料與主機入口的資料夾一起刪除（原本就存在的資料夾只刪除 Nestbox 放進去的檔案）。
+你的資料夾、對它們的信任設定、Claude Code 設定與登入都會保留。
+
+## 文件
+
+指令、設定與事件也放在[網站](https://kitsprout.github.io/nestbox/zh-TW/commands/)上，可以篩選查詢。
+
+- [指令（英文）](docs/commands.md)：每個終端機指令，以及它的選項與範例。
+- [設定（英文）](docs/settings.md)：每個設定鍵，以及它的預設值、可用的值與意義。
+- [工具（英文）](docs/tools.md)：對話能呼叫的每個工具，以及哪些需要確認。
+- [事件（英文）](docs/events.md)：每個事件代碼，以及需要你處理的該怎麼做。
+- [限制（英文）](docs/limits.md)：在某些環境或 Claude Code 版本做不到的事，以及改用的做法。
+- [內部操作（英文）](docs/operations.md)：指令與工具背後的每項操作。
+- [開發（英文）](docs/development.md)：手動安裝、從原始碼建置、儲存庫結構與發行。
+- [參與](CONTRIBUTING.zh-TW.md)：如何提出變更，以及 pull request 要具備什麼。
+- [安全政策（英文）](SECURITY.md)：哪些版本會收到修正，以及如何私下回報安全漏洞。
+
+## 授權
+
+MIT；見 [LICENSE](LICENSE)。Nestbox 是獨立的工具，不是 Anthropic 製作的。

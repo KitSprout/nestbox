@@ -1,0 +1,5 @@
+$ nestbox changes confirm chg-7K3M
+Set defaults.messaging.scope from host to folder for the host now.
+Asked by studio/entry/1 at 2026-12-16 20:57; expires 2026-12-17 20:57.
+Continue? [y/N] y
+defaults.messaging.scope is folder.

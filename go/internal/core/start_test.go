@@ -1,0 +1,217 @@
+package core_test
+
+import (
+	"context"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/layout"
+	"nestbox/internal/settings"
+	"nestbox/internal/store"
+)
+
+func TestAWardenOnADatabaseForANewerReaderManagesNothingAndSaysWhy(t *testing.T) {
+	started := false
+	m := &testModule{name: "feature", start: func(core.Core) error { started = true; return nil }}
+	h := coretest.New(t, coretest.Options{Reader: 1, Before: func(lay layout.Layout) {
+		if err := os.MkdirAll(lay.Data+"/state", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		db, err := store.Open(lay, store.Options{Reader: 2, Version: "9.0.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		err = db.Migrate(store.Module{Name: "future", Migrations: []decl.Migration{
+			{Version: 1, SQL: "CREATE TABLE future_things (x INTEGER)", MinReader: 2}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}}, m)
+	if h.W.Newer() == nil || started {
+		t.Fatalf("newer %v, module started %v", h.W.Newer(), started)
+	}
+	r := h.Call(coretest.Terminal(), true, coredecl.OpList, nil)
+	if r.OK || r.Error.Code != "database_newer" {
+		t.Fatalf("answer %+v", r)
+	}
+	// The keeper still gets the hello, and nothing of the desired state.
+	if _, ok := h.Keeper.Last("hello"); !ok {
+		t.Fatal("no hello")
+	}
+	h.Keeper.Hello()
+	h.Settle()
+	if _, ok := h.Keeper.Last("set_state"); ok {
+		t.Fatal("a desired state was sent")
+	}
+	if len(h.Logs.Find("core", "core.start", "database_newer", "")) != 1 {
+		t.Fatal("not logged once")
+	}
+}
+
+func TestAWardenOnAnEarlierBuildsDatabaseManagesNothingAndSaysWhatToDo(t *testing.T) {
+	started := false
+	m := &testModule{name: "feature", start: func(core.Core) error { started = true; return nil }}
+	h := coretest.New(t, coretest.Options{Reader: 1, Before: func(lay layout.Layout) {
+		if err := os.MkdirAll(lay.Data+"/state", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		db, err := store.Open(lay, store.Options{Reader: 1, Version: "0.1.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if err := db.Tx(context.Background(), func(tx *store.Tx) error {
+			_, err := tx.Exec(`UPDATE schema SET version = 1 WHERE module = 'store'`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}}, m)
+	if started {
+		t.Fatal("a module started")
+	}
+	r := h.Call(coretest.Terminal(), true, coredecl.OpList, nil)
+	if r.OK || r.Error.Code != "database_older" ||
+		!strings.HasSuffix(r.Error.Message, "run 'nestbox uninstall --purge', then 'nestbox install'") {
+		t.Fatalf("answer %+v", r)
+	}
+	h.Keeper.Hello()
+	h.Settle()
+	if _, ok := h.Keeper.Last("set_state"); ok {
+		t.Fatal("a desired state was sent")
+	}
+	if len(h.Logs.Find("core", "core.start", "database_older", "")) != 1 {
+		t.Fatal("not logged once")
+	}
+}
+
+func TestADamagedDatabaseIsRecordedAsStateRestored(t *testing.T) {
+	h := coretest.New(t, coretest.Options{NoKeeper: true, Before: func(lay layout.Layout) {
+		if err := os.MkdirAll(lay.Data+"/state", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(lay.DB(), []byte("this is not a database at all, not even close......."), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	ev := h.EventsOf("state_restored")
+	if len(ev) != 1 || ev[0].Fields["cause"] != "corrupt" {
+		t.Fatalf("events %+v", ev)
+	}
+}
+
+// Each recovery of the database is a matter of its own: one recorded and
+// acknowledged before does not keep a later one from being recorded.
+func TestALaterRecoveryIsRecordedAfterAnEarlierOneWasAcknowledged(t *testing.T) {
+	damage := func(lay layout.Layout) {
+		if err := os.MkdirAll(lay.Data+"/state", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(lay.DB(), []byte("this is not a database at all, not even close......."), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := coretest.New(t, coretest.Options{NoKeeper: true, Before: damage})
+	ev := h.EventsOf("state_restored")
+	if len(ev) != 1 {
+		t.Fatalf("events %+v", ev)
+	}
+	if err := h.W.Events().Ack(t.Context(), ev[0].ID, "the terminal"); err != nil {
+		t.Fatal(err)
+	}
+	h.Advance(24 * time.Hour) // the daily copy, with the acknowledgement in it
+	h.W.Close()
+	damage(h.Layout)
+	h.Restart()
+	ev = h.EventsOf("state_restored")
+	if len(ev) != 2 || ev[1].State != "open" || ev[1].Fields["from"] == "" {
+		t.Fatalf("after the second recovery: %+v", ev)
+	}
+}
+
+func TestAModuleReadsTheHostTheVersionAndTheLimitsOfItsEnvironment(t *testing.T) {
+	m := &testModule{name: "limited", declare: func(d *decl.Decl) {
+		d.Limit(decl.Limit{Name: "mac_only", Text: "A rule that holds on macOS only.", Environments: []string{"macos"}},
+			decl.Limit{Name: "unraid_only", Text: "A rule of Unraid.", Environments: []string{"unraid"}},
+			decl.Limit{Name: "everywhere", Text: "A rule of every host."})
+	}}
+	h := coretest.New(t, coretest.Options{Env: layout.MacOS, Host: "mini", Version: "3.4.5"}, m)
+	if m.c.Host() != "mini" || m.c.Version() != "3.4.5" || m.c.Environment() != "macos" ||
+		m.c.Layout().Data != h.Layout.Data {
+		t.Fatalf("host %q version %q environment %q layout %q", m.c.Host(), m.c.Version(),
+			m.c.Environment(), m.c.Layout().Data)
+	}
+	var got []string
+	for _, l := range m.c.Limits() {
+		got = append(got, l.Name)
+	}
+	slices.Sort(got)
+	want := []string{"commands_bypass_confirmation", "dontask_entry_confirms_by_terminal", "everywhere", "mac_only"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("limits %v, want %v", got, want)
+	}
+}
+
+// hostNameModule declares the host name setting as the folder list
+// does, and emits an event at start.
+func hostNameModule() *testModule {
+	key := settings.String("host_name", "from-host", decl.Host, settings.Doc("The host's name."))
+	code := events.Define("host_test", events.Record, events.Doc("An event to see the host it is recorded under."))
+	return &testModule{name: "names", declare: func(d *decl.Decl) { d.Key(key); d.Code(code) },
+		start: func(c core.Core) error {
+			key.Get(c.Settings())
+			c.Emit(code, events.Occurrence{What: "Started."})
+			return nil
+		}}
+}
+
+func hostSettings(t *testing.T, text string) *settings.Set {
+	t.Helper()
+	reg, err := settings.NewRegistry(settings.String("host_name", "", decl.Host, settings.Doc("The name.")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, rep := reg.Parse(map[settings.File][]byte{settings.HostFile: []byte(string(settings.NewFile(settings.HostFile)) + text)})
+	if set == nil {
+		t.Fatalf("settings: %v", rep.Problems)
+	}
+	return set
+}
+
+func TestTheHostNameSettingNamesTheHostAndItsEvents(t *testing.T) {
+	t.Run("set", func(t *testing.T) {
+		m := hostNameModule()
+		h := coretest.New(t, coretest.Options{Host: "box", Settings: hostSettings(t, "host_name = \"studio\"\n")}, m)
+		if got := m.c.Host(); got != "studio" {
+			t.Fatalf("host %q", got)
+		}
+		if ev := h.EventsOf("host_test"); len(ev) != 1 || ev[0].Host != "studio" {
+			t.Fatalf("events %+v", ev)
+		}
+	})
+	t.Run("its default", func(t *testing.T) {
+		m := hostNameModule()
+		coretest.New(t, coretest.Options{Host: "box"}, m)
+		if got := m.c.Host(); got != "from-host" {
+			t.Fatalf("host %q", got)
+		}
+	})
+}
+
+func TestAModuleGetsTheWardensClock(t *testing.T) {
+	var got time.Time
+	m := &testModule{name: "feature", start: func(c core.Core) error { got = c.Clock().Now(); return nil }}
+	h := coretest.New(t, coretest.Options{NoKeeper: true}, m)
+	if !got.Equal(coretest.Start) || !h.Clock.Now().Equal(coretest.Start) {
+		t.Fatalf("clock read %v", got)
+	}
+}

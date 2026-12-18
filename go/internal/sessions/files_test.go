@@ -1,0 +1,265 @@
+package sessions_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/core"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/sessions"
+)
+
+// Records of a transcript copy, as a real service writes them.
+const (
+	recUser   = `{"type":"user","message":{"role":"user","content":"hi"}}`
+	recResult = `{"type":"result","subtype":"success"}`
+	recStart  = `{"type":"system","subtype":"hook_response","hook_name":"SessionStart:startup"}`
+)
+
+// writeCopy writes a session's transcript copy beside web's service
+// debug log.
+func (w *world) writeCopy(id string, recs ...string) {
+	w.t.Helper()
+	dir := w.Layout.NestLogs("web")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		w.t.Fatal(err)
+	}
+	body := strings.Join(recs, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "bridge-transcript-"+id+".jsonl"), []byte(body), 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// serviceLog appends stamped lines to web's service debug log, stamped at the
+// warden's clock.
+func (w *world) serviceLog(msgs ...string) {
+	w.t.Helper()
+	w.appendLog(w.Layout.NestDebugLog("web"), msgs...)
+}
+
+func (w *world) appendLog(path string, msgs ...string) {
+	w.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		w.t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer f.Close()
+	for _, m := range msgs {
+		f.WriteString(w.Clock.Now().UTC().Format("2006-01-02T15:04:05.000Z") + " " + m + "\n")
+	}
+}
+
+func TestATurnIsIdleOnceItsTranscriptCopyShowsItsEndWithoutWaitingForTheFallback(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
+	w.writeCopy("cse_a", recStart, recUser, recResult)
+	w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}})
+	w.Advance(time.Second)
+	if w.busy("web") {
+		t.Fatal("a turn whose transcript copy shows its end still keeps the folder busy")
+	}
+}
+
+func TestATurnWhoseTranscriptCopyShowsNoEndStaysBusyUntilTheCopyShowsIt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
+	w.writeCopy("cse_a", recStart, recUser)
+	w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}})
+	w.Advance(12 * time.Second)
+	if !w.busy("web") {
+		t.Fatal("idle although the transcript copy shows the turn still running")
+	}
+	w.writeCopy("cse_a", recStart, recUser, recResult)
+	w.Advance(6 * time.Second)
+	if w.busy("web") {
+		t.Fatal("still busy after the transcript copy showed the turn's end")
+	}
+}
+
+func TestAnInterruptedTurnWithNoStopEndsWhenItsTranscriptCopyShowsItsEnd(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
+	w.writeCopy("cse_a", recStart, recUser, recResult)
+	w.Advance(5 * time.Second)
+	if !w.busy("web") {
+		t.Fatal("a turn still sending signals was ended by its copy")
+	}
+	w.Advance(10 * time.Second)
+	if w.busy("web") {
+		t.Fatal("an interrupted turn whose copy shows its end keeps its folder busy")
+	}
+}
+
+func TestAProcessWithNoSignalsKeepsItsFolderBusyUnlessItsTranscriptCopyShowsNoTurn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	w.sessionProc(700, "cse_q", coretest.Start)
+	w.writeCopy("cse_q", recStart, recUser)
+	w.Advance(20 * time.Second)
+	if !w.busy("web") {
+		t.Fatal("an old process with no signals and a turn running in its copy leaves its folder idle")
+	}
+	w.writeCopy("cse_q", recStart, recUser, recResult)
+	w.Advance(6 * time.Second)
+	if w.busy("web") {
+		t.Fatal("an old process with no signals whose copy shows no turn keeps its folder busy")
+	}
+}
+
+func TestATranscriptCopyOlderThanItsProcessIsNotRead(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	w.sessionProc(700, "cse_q", coretest.Start)
+	w.writeCopy("cse_q", recStart, recUser, recResult)
+	old := coretest.Start.Add(-time.Minute) // written before the process started
+	if err := os.Chtimes(filepath.Join(w.Layout.NestLogs("web"), "bridge-transcript-cse_q.jsonl"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(20 * time.Second)
+	if !w.busy("web") {
+		t.Fatal("an earlier process's copy decided a newer process's activity")
+	}
+}
+
+func TestASessionWhoseProcessEndedIsArchivedWhenItsDebugLogSaysSo(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.sessionProc(701, "cse_b", coretest.Start)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.Signal("web", "cse_b", "SessionStart", nil)
+	w.Advance(5 * time.Second)
+	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_a.log"),
+		"[DEBUG] [print.ts] end_session received, reason=archived")
+	w.proc.Remove(700)
+	w.proc.Remove(701)
+	w.Advance(5 * time.Second)
+	got := map[string]string{}
+	for _, e := range w.list(true) {
+		got[e.ID] = e.State
+	}
+	if got["cse_a"] != "archived" || got["cse_b"] != "active" {
+		t.Fatalf("states %v: want cse_a archived, cse_b active (a process end alone is no archive)", got)
+	}
+}
+
+func TestAFullServiceRaisesOneEventNamingTheIdleSessionsThatANewSessionCloses(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.serviceLog("[ERROR] [bridge:work] At capacity (1/1), cannot spawn new session")
+	w.Advance(5 * time.Second)
+	w.serviceLog("[ERROR] [bridge:work] At capacity (1/1), cannot spawn new session")
+	w.Advance(5 * time.Second)
+	evs := w.EventsOf("session_open_failed")
+	if len(evs) != 1 || evs[0].Folder != "web" || evs[0].Key != "at_capacity" ||
+		evs[0].Text() != "Service full, a new session could not open: close idle sessions, such as box/web/1." {
+		t.Fatalf("events %+v: want one at_capacity event naming the idle session", evs)
+	}
+	if len(w.list(false)) != 1 {
+		t.Fatal("a session was closed")
+	}
+	w.Signal("web", "cse_b", "SessionStart", nil)
+	if evs := w.EventsOf("session_open_failed"); evs[0].State == events.Open {
+		t.Fatal("the event stays open after a new session opened")
+	}
+}
+
+func TestAProcessExitOfARegisteredSessionCountsOnlyAtTheCrashLimit(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	for i := 0; i < 3; i++ {
+		w.sessionProc(700, "cse_a", coretest.Start)
+		w.Signal("web", "cse_a", "SessionStart", nil)
+		w.Advance(5 * time.Second)
+		w.proc.Remove(700)
+		w.serviceLog(`[ERROR] "Error: Bridge session failed: Process exited with error\n at x"`)
+		w.Advance(5 * time.Second)
+		if n := len(w.EventsOf("session_open_failed")); (i < 2 && n != 0) || (i == 2 && n != 1) {
+			t.Fatalf("after death %d: %d events", i+1, n)
+		}
+	}
+	w.serviceLog("[ERROR] Bridge session failed: working folder not found")
+	w.Advance(5 * time.Second)
+	if evs := w.EventsOf("session_open_failed"); len(evs) != 1 || evs[0].Key != "cannot_start" {
+		t.Fatalf("events %+v: want the one cannot_start event, updated", evs)
+	}
+}
+
+// watcher stands in for a module that listens to the processes notice.
+type watcher struct{ got []sessions.ProcessesNotice }
+
+func (*watcher) Name() string         { return "watcher" }
+func (*watcher) Declare(d *decl.Decl) {}
+func (w *watcher) Start(c core.Core) error {
+	c.On(core.OnNotify(sessions.NotifyProcesses, core.Observe, func(d any) {
+		if n, ok := d.(sessions.ProcessesNotice); ok {
+			w.got = append(w.got, n)
+		}
+	}))
+	return nil
+}
+
+func TestAnotherModuleLearnsAServicesSessionProcessesIncludingOnesThatSentNoSignal(t *testing.T) {
+	t.Parallel()
+	p := coretest.NewFakeProc()
+	wa := &watcher{}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, wa, sessions.New(sessions.WithProc(p)))
+	w := &world{Harness: h, t: t, proc: p}
+	w.serviceUp()
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Advance(20 * time.Second)
+	last := wa.got[len(wa.got)-1]
+	if last.Folder != "web" || len(last.Running) != 1 || len(last.Unsignalled) != 1 || last.Unsignalled[0] != "cse_a" {
+		t.Fatalf("notices %+v: want web with cse_a running and unsignalled", wa.got)
+	}
+	n := len(wa.got)
+	w.Advance(10 * time.Second)
+	if len(wa.got) != n {
+		t.Fatal("the notice is sent again with nothing changed")
+	}
+}
+
+// An archive from the app writes the archive line, then runs the
+// session's SessionEnd hook (reason other), then ends its process: the
+// SessionEnd ends the session first, and the archive line read once its
+// process is gone makes it archived. A session ended by a service's stop
+// (no archive line) stays ended.
+func TestASessionArchivedFromTheAppIsArchivedThoughItsSessionEndCameFirst(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.sessionProc(701, "cse_b", coretest.Start)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.Signal("web", "cse_b", "SessionStart", nil)
+	w.Advance(5 * time.Second)
+	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_a.log"),
+		"[DEBUG] [print.ts] end_session received, reason=archived")
+	w.Signal("web", "cse_a", "SessionEnd", map[string]string{"reason": "other"})
+	w.Signal("web", "cse_b", "SessionEnd", map[string]string{"reason": "other"})
+	w.proc.Remove(700)
+	w.proc.Remove(701)
+	w.Advance(5 * time.Second)
+	got := map[string]string{}
+	for _, e := range w.list(true) {
+		got[e.ID] = e.State
+	}
+	if got["cse_a"] != "archived" || got["cse_b"] != "ended" {
+		t.Fatalf("states %v: want cse_a archived, cse_b ended", got)
+	}
+}

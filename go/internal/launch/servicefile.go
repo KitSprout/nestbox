@@ -1,0 +1,90 @@
+package launch
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"path/filepath"
+	"sort"
+
+	"nestbox/internal/decl"
+	"nestbox/internal/layout"
+)
+
+// fileInput is what a service's settings file is made from. Nothing else
+// goes in: the user's own settings, mode, sandbox, model and plugins are
+// Claude Code's, read from its own files.
+type fileInput struct {
+	lay     layout.Layout
+	tools   []decl.Tool
+	block   map[string]string // nestbox's variables, for the env block
+	protect bool              // protect.files
+	bypass  bool              // the start mode is bypassPermissions
+}
+
+// buildServiceFile is the service settings file's content: nestbox's plugin
+// and hooks on (above the folder's and the user's files, so they cannot turn
+// either off), an allow rule for each of nestbox's tools that needs no
+// confirmation, nestbox's variables, the file protections while on, and the
+// skip of the warning prompt while the start mode is bypassPermissions. The
+// keys are sorted, so the same inputs give the same bytes.
+func buildServiceFile(in fileInput) []byte {
+	doc := map[string]any{
+		"disableAllHooks": false,
+		"enabledPlugins":  map[string]any{pluginID: true},
+	}
+	perms := map[string]any{"allow": allowRules(in.tools)}
+	if in.protect {
+		perms["deny"] = denyRules(in.lay)
+	}
+	doc["permissions"] = perms
+	if len(in.block) > 0 {
+		doc["env"] = in.block
+	}
+	if in.bypass {
+		doc["skipDangerousModePermissionPrompt"] = true
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(doc) // maps of plain values cannot fail
+	return buf.Bytes()
+}
+
+// allowRules is one rule by full name for each tool whose confirmation
+// column is none or propose; without it the default mode asks on every call
+// and the auto mode may refuse the call.
+func allowRules(tools []decl.Tool) []string {
+	out := []string{}
+	for _, t := range tools {
+		if t.Confirm != decl.Asks {
+			out = append(out, toolPrefix+t.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// denyRules keep file tools from reading the login data and the folder of
+// stored secrets and from changing the data location, which holds the
+// services' settings files. Rules write an absolute path as //path, and only
+// an Edit rule stops writes. Claude Code applies them to file tools,
+// redirection targets and the file commands it recognises.
+func denyRules(l layout.Layout) []string {
+	return []string{
+		"Read(" + absolute(filepath.Join(l.ConfigDir, credentialsFile)) + ")",
+		"Read(" + absolute(filepath.Join(l.Secrets(), "**")) + ")",
+		"Edit(" + absolute(filepath.Join(l.Data, "**")) + ")",
+	}
+}
+
+// absolute writes an absolute path as a permission rule does.
+func absolute(p string) string { return "/" + filepath.Clean(p) }
+
+// digest is a short name of a file's content, for the spec.
+func digest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:6])
+}

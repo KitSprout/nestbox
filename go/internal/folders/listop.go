@@ -1,0 +1,72 @@
+package folders
+
+import (
+	"time"
+
+	"nestbox/internal/core"
+	"nestbox/internal/events"
+	"nestbox/internal/settings"
+)
+
+// listSchema is the version of the list's reply.
+const listSchema = 1
+
+// OpList is the query that reads the folder list.
+const OpList = "folders"
+
+// ListArgs: the list takes none.
+type ListArgs struct{}
+
+// ListReply is the folder list: the host entry first, then each listed
+// folder in the file's order. It is never cut.
+type ListReply struct {
+	Schema  int            `json:"schema"`
+	Host    string         `json:"host"`
+	Folders []ListedFolder `json:"folders"`
+}
+
+// ListedFolder is one folder of the list; State is "enabled" or "disabled",
+// Expires nil when the folder has none. Subscribe is the folder's
+// subscriptions in effect, as written (a folder that writes none has the
+// host's default): short words and tables, empty for none.
+type ListedFolder struct {
+	Short     string        `json:"short"`
+	Path      string        `json:"path"`
+	State     string        `json:"state"`
+	Expires   *ListedExpiry `json:"expires"`
+	Subscribe []any         `json:"subscribe"`
+}
+
+// ListedExpiry is a folder's expiry: the time and what happens then.
+type ListedExpiry struct {
+	At     time.Time `json:"at"`
+	Action string    `json:"action"`
+}
+
+// listOp answers the folder list from the settings in force.
+func (m *Module) listOp(call *core.Call) {
+	set := m.c.Settings()
+	rep := ListReply{Schema: listSchema, Host: m.c.Host(),
+		Folders: []ListedFolder{{Short: core.EntryFolder, Path: m.c.Layout().Entry, State: stateEnabled,
+			Subscribe: subscriptionsOf(set, core.EntryFolder)}}}
+	for _, e := range m.list() {
+		f := ListedFolder{Short: e.Short, Path: e.Path, State: stateDisabled, Subscribe: subscriptionsOf(set, e.Short)}
+		if e.Enabled {
+			f.State = stateEnabled
+		}
+		if e.Expires != nil {
+			f.Expires = &ListedExpiry{At: e.Expires.At, Action: e.Expires.Action}
+		}
+		rep.Folders = append(rep.Folders, f)
+	}
+	call.Reply(rep)
+}
+
+// subscriptionsOf is the subscription list in effect for a folder, as written.
+func subscriptionsOf(set *settings.Set, folder string) []any {
+	items, _, _ := events.EffectiveSubscriptions(set, folder, core.EntryFolder)
+	if items == nil {
+		return []any{}
+	}
+	return items
+}

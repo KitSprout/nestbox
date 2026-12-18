@@ -1,0 +1,4 @@
+$ nestbox remove journal
+Remove journal from the list when it is idle. Nothing on disk is deleted; its trust is taken back.
+Continue? [y/N] y
+journal is removed.

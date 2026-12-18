@@ -1,0 +1,4 @@
+$ nestbox add ~/git/journal
+Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
+Continue? [y/N] y
+journal was added, but its service is not online yet; run 'nestbox status' to check.

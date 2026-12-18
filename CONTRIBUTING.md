@@ -1,0 +1,108 @@
+# Contributing to Nestbox
+
+English | [繁體中文](CONTRIBUTING.zh-TW.md)
+
+How to propose a change to Nestbox and what a pull request must hold before it is merged. How the repository is laid
+out, built and released is in [docs/development.md](docs/development.md); this file refers to it rather than
+repeating it.
+
+## Before you start
+
+- **One change per pull request**, on a branch of its own, into `main`. The owner reviews and merges; a merge
+  releases nothing.
+- **Open an issue first** for a new command, option, setting or change of behaviour, so the form can be agreed before
+  the code.
+- **A bug report** names `nestbox version`, the operating system, the Claude Code version, the command run, what it
+  printed and what was expected. Paste `nestbox status -v` or `nestbox events` where they help, with host names,
+  folder names and paths replaced by made-up ones.
+- A security problem is not reported in an issue: see [SECURITY.md](SECURITY.md).
+
+## Building and testing
+
+Requirements: Go, the version `go/go.mod` names; Docker for the Linux run.
+
+    cd go && go build -o ../build/nestbox .     # the program
+    cd tools/gate && go run . auto              # every check, with only the tests the change selects
+    cd tools/gate && go run . all               # every check and every test, the integration layer included
+    cd tools/gate && go run . all --linux       # the same again in a Linux container
+
+The gate is the judge of a change: it exits 0 only when every step passed. Its steps (build and vet for macOS and
+Linux, import layers, no real-time calls outside the clock package, the declarations, the log calls, the public-text
+rules, the tests and their time budgets) are described in [tools/gate/README.md](tools/gate/README.md). Run
+`gate auto` while working and `gate all` once before the pull request; run `gate all --linux` too when the change
+reaches Linux-only code, the system services or the build.
+
+Other checks, when their part changes:
+
+| Part | Check |
+| --- | --- |
+| `scripts/` (release and install scripts) | `sh tests/release/test-release.sh` and `sh tests/release/test-install.sh` |
+| `site/`, or the form of `docs/commands.md`, `events.md` or `settings.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
+| `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
+
+`tools/livecheck/` is also a live check on a Mac against the real Claude Code and launchd, run by hand; it is not
+needed for a pull request.
+
+### What GitHub Actions runs
+
+On every pull request into `main` and every push to `main`: the gate's `build`, `imports`, `time`, `definitions`,
+`logging` and `text` steps, the gate's own tests and the site build's tests on Linux; the unit tests with race, the integration layer and the
+live check's own tests on Linux and on macOS. The time budgets of the gate's `tests` step are not judged there, since
+they are set for a development machine, and the Linux container run is left to the gate. `govulncheck` checks the
+program's module every week.
+
+## What a change updates
+
+Update everything the change reaches in the same pull request:
+
+- **Tests.** A change of behaviour comes with the test that shows it. Tests take a clock instead of the real time
+  (the gate's `time` step), and a test that starts processes uses the stand-in Claude Code (`go/internal/fakeclaude`,
+  `go/cmd/fakeclaude`), never a real one.
+- **The reference documents** in `docs/` (`commands.md`, `settings.md`, `events.md`, `tools.md`, `operations.md`,
+  `limits.md`) are generated from the program's declarations and are not edited by hand. The product page's reference
+  pages are made from the first three. Change the declaration in `go/`, then regenerate them and review the diff:
+
+      cd go && NESTBOX_WRITE_DOCS=1 go test -count=1 ./internal/app -run TestTheReferenceDocumentsAreCurrent
+
+  Without `NESTBOX_WRITE_DOCS=1` the same test fails when the documents and the declarations differ.
+- **The expected outputs** in `go/internal/app/testdata/`: `everyday/` is written by hand and changes with the
+  command's output; `views/` is rewritten from a run with `NESTBOX_WRITE_VIEWS=1`. Both are described in
+  [docs/development.md](docs/development.md#expected-outputs).
+- **The READMEs and the product page.** `README.md` and `README.zh-TW.md` change together, at the same place, with the
+  same commands, options and paths; so do the page's `site/content.json` and `site/content.zh-TW.json`. The
+  Chinese of the reference pages is in `site/commands.zh-TW.json`, `events.zh-TW.json` and `settings.zh-TW.json`; the
+  page build names each sentence whose English changed. If you cannot write Chinese, change the English and say so in
+  the pull request.
+- **`docs/development.md`**, written by hand, when the layout, the build or the release changes.
+
+## Public text
+
+Everything in this repository is public, the commit messages included.
+
+- **English**, but for the Chinese README, this file's Chinese version and the page's Chinese text. What Nestbox prints
+  is English on every machine.
+- **The current state only.** No roadmap or history; the READMEs name no version. What the page shows before it is
+  built is tagged "Planned".
+- **Names.** "Nestbox" is the product, `nestbox` the command; commands, options, keys and paths stay in code format,
+  untranslated.
+- **No internal references, no personal data.** No references to private notes, discussions or reviews; no
+  people's names, e-mail addresses, host or machine names, home-folder paths or keys, not even in examples or test
+  data (use made-up names and `/Users/you`).
+
+`tools/check-public.sh` guards these rules: it scans every file that would be committed, and with
+`--commits origin/main..HEAD` the messages of your commits (the gate's `text` step runs both). An expected hit, such
+as the Chinese text of the Chinese files, is listed with its reason in `tools/check-public.allow`. To also catch your
+own name or account, put one Perl regular expression per line in `.git/info/check-public-personal`, which is never
+committed.
+
+## Commits and pull requests
+
+- A commit's subject is one plain English sentence saying what changes, in the terms of what the program does (for
+  example "A failed first probe at start is tried again soon"), without a type prefix or a closing full stop. The
+  body, wrapped at about 72 columns, says why when the subject does not. Each commit builds.
+- The pull request says what changes and why, which checks ran, which documents were updated, and what the release
+  notes should say, as its template asks.
+- When an AI assistant wrote or shaped the change, the commits say so with a `Co-Authored-By:` trailer naming it. The
+  person who opens the pull request has read and run what it contains, and answers for it.
+- Do not set a version anywhere: the release workflow sets it at build time (see
+  [Releases](docs/development.md#releases)).

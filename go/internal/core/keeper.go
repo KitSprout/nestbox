@@ -1,0 +1,324 @@
+package core
+
+import (
+	"syscall"
+	"time"
+
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/keeperlink"
+	"nestbox/internal/events"
+	"nestbox/internal/ipc"
+	"nestbox/internal/logx"
+)
+
+const (
+	// healthInterval is the time between health requests to the keeper.
+	healthInterval = 30 * time.Second
+	// keeperKillAfter: a hung keeper is sent SIGTERM, then SIGKILL after
+	// this.
+	keeperKillAfter = 2 * time.Minute
+)
+
+// keeperState is the warden's side of the keeper connection.
+type keeperState struct {
+	link      *keeperlink.Link
+	health    keeperlink.Health
+	lastState *ipc.Message // the last set_state sent
+	helloSeen bool
+	// swap marks the folders whose newly built spec goes to the keeper
+	// with the next desired state although their service runs: a restart or
+	// an apply is being carried out for them.
+	swap map[string]bool
+}
+
+// SpecDraft is one service's launch spec while the contributors fill it in.
+// A contributor that cannot give its part yet sets Missing; the folder then
+// keeps the spec the keeper holds for it (Running), so a spec that is not
+// ready never stops a service. Running is nil when the keeper holds none.
+type SpecDraft struct {
+	ipc.LaunchSpec
+	Missing string
+	Running *ipc.LaunchSpec
+	// Sending says the spec being built goes to the keeper if it differs
+	// from the one held: the keeper holds none, the service is not running, or
+	// a restart or an apply is being carried out for the folder. A
+	// contributor that puts a file in place for its part of the spec does it
+	// then, and only then; otherwise the running service's files stay as they
+	// are.
+	Sending bool
+}
+
+// SpecContributor fills its part of the folder's launch spec: the working
+// folder and names (folders), the executable (the Claude Code versions), the
+// plugin folder (plugin), the command line and environment (launch).
+type SpecContributor func(folder string, d *SpecDraft)
+
+// sendKeeper sends a message to the keeper, answering done with its ack or
+// output.
+func (w *Warden) sendKeeper(m ipc.Message, done func(ipc.Message)) {
+	if w.o.KeeperLink == nil {
+		if done != nil {
+			done(ipc.Message{Type: ipc.TypeAck, Error: "no keeper"})
+		}
+		return
+	}
+	if w.keeper.link == nil {
+		w.keeper.link = keeperlink.New(w.o.KeeperLink)
+	}
+	if err := w.keeper.link.Send(m, done); err != nil {
+		w.log.WarnErr("core.keeper", logx.Code(err, "keeper_send"), "a message to the keeper could not be sent",
+			"type", m.Type)
+	}
+}
+
+func (w *Warden) sayHello() {
+	w.sendKeeper(ipc.Message{Type: ipc.TypeHello, Program: "warden", Version: w.o.Version,
+		Versions: []int{ipc.ProtocolVersion}}, nil)
+}
+
+// KeeperMessage queues a message from the keeper for the loop; any goroutine
+// may call it.
+func (w *Warden) KeeperMessage(m ipc.Message) {
+	w.post(func() { w.handle("core.keeper", m.Type, func() { w.fromKeeper(m) }) })
+}
+
+func (w *Warden) fromKeeper(m ipc.Message) {
+	k := &w.keeper
+	switch m.Type {
+	case ipc.TypeHello:
+		k.helloSeen = true
+		defer w.helloIfReady()
+		w.setKeeperInfo(func(i *facts.KeeperInfo) {
+			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
+		})
+		w.markResponsive()
+		w.keeperSpecs(m.Specs)
+		for _, sp := range m.Services {
+			w.serviceState(sp)
+		}
+		w.servicesKnown.Store(true)
+		if !w.dbRefused() {
+			// The keeper keeps its desired state; giving it ours is a
+			// compare on its side, never a replay.
+			k.lastState = nil
+			w.stateDirty = true
+		}
+	case ipc.TypeHealthReply:
+		k.health.HealthAnswered()
+		w.setKeeperInfo(func(i *facts.KeeperInfo) {
+			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
+		})
+		w.markResponsive()
+		for _, s := range m.Services {
+			w.serviceState(s)
+		}
+	case ipc.TypeServiceState:
+		if m.Service != nil {
+			w.serviceState(*m.Service)
+		}
+	case ipc.TypeAck, ipc.TypeOutput:
+		if answered := k.link != nil && k.link.Answer(m); !answered && m.Type == ipc.TypeAck && m.Error != "" {
+			w.log.Warn("core.keeper", "keeper_refused", "the keeper refused a message", "id", m.ID, "error", m.Error)
+		}
+	}
+	if w.dbRefused() {
+		return
+	}
+	for _, fn := range w.keeperSubs {
+		fn(m)
+	}
+}
+
+func (w *Warden) serviceState(s ipc.ServiceProc) {
+	w.changed(w.facts.Set(facts.FactService, s.Folder, s))
+}
+
+func (w *Warden) setKeeperInfo(f func(*facts.KeeperInfo)) {
+	info := w.facts.Keeper()
+	f(&info)
+	w.changed(w.facts.Set(facts.FactKeeper, "", info))
+}
+
+func (w *Warden) markResponsive() {
+	k := &w.keeper
+	info := w.facts.Keeper()
+	if info.State != facts.KeeperRunning {
+		w.setKeeperInfo(func(i *facts.KeeperInfo) { i.State, i.Since = facts.KeeperRunning, w.clk.Now() })
+	}
+	if k.health.Responsive() {
+		w.resolve(codeKeeperUnresponsive, "", "")
+		w.log.Info("core.keeper", "the keeper answers again")
+	}
+}
+
+// healthCheck asks the keeper for its health every interval. A request still
+// unanswered at the next one makes the keeper unresponsive: the event opens
+// and, once every folder is idle, the keeper is sent SIGTERM, and SIGKILL
+// after keeperKillAfter if it still does not answer; the system service manager
+// starts it again.
+func (w *Warden) healthCheck() {
+	k := &w.keeper
+	if k.health.Check() {
+		w.setKeeperInfo(func(i *facts.KeeperInfo) { i.State, i.Since = facts.KeeperUnresponsive, w.clk.Now() })
+		w.log.Warn("core.keeper", "keeper_unresponsive", "the keeper did not answer a health check")
+		w.Emit(codeKeeperUnresponsive, events.Occurrence{})
+	}
+	if w.o.KeeperPID > 0 && k.health.Terminate(w.facts.AllIdle()) {
+		w.signalKeeper(syscall.SIGTERM)
+		w.at(w.clk.Now().Add(w.scaled(keeperKillAfter)), Act, "keeper_kill", func() {
+			if w.keeper.health.Unresponsive() {
+				w.signalKeeper(syscall.SIGKILL)
+			}
+		})
+	}
+	w.sendKeeper(ipc.Message{Type: ipc.TypeHealth}, nil)
+	w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, "keeper_health", w.healthCheck)
+}
+
+func (w *Warden) signalKeeper(sig syscall.Signal) {
+	if err := w.o.Proc.Signal(w.o.KeeperPID, sig); err != nil {
+		w.log.WarnErr("core.keeper", logx.Code(err, "keeper_signal"), "the keeper could not be signalled",
+			"signal", sig.String())
+		return
+	}
+	w.log.Info("core.keeper", "the hung keeper was signalled", "signal", sig.String())
+}
+
+// keeperSpecs takes the specs the keeper says it holds (its hello) as the
+// running specs.
+func (w *Warden) keeperSpecs(specs []ipc.LaunchSpec) {
+	held := map[string]bool{}
+	for _, s := range specs {
+		held[s.Folder] = true
+		w.changed(w.facts.Set(facts.FactSpec, s.Folder, s))
+	}
+	for _, f := range w.facts.Keys(facts.FactSpec) {
+		if !held[f] {
+			w.changed(w.facts.Unset(facts.FactSpec, f))
+		}
+	}
+}
+
+// buildSpec assembles the folder's launch spec from the contributors; missing
+// says why it cannot be built now.
+func (w *Warden) buildSpec(folder string) (spec ipc.LaunchSpec, missing string) {
+	d := &SpecDraft{LaunchSpec: ipc.LaunchSpec{Folder: folder, Restart: ipc.DefaultRestart(),
+		StopGrace: ipc.Duration(ipc.StopGrace)}}
+	r, held := w.facts.Spec(folder)
+	if held {
+		d.Running = &r
+	}
+	d.Sending = !held || w.keeper.swap[folder] || !w.serviceRuns(folder)
+	for _, part := range w.specParts {
+		w.handle("core.spec", folder, func() { part(folder, d) })
+	}
+	switch {
+	case d.Missing != "":
+		return ipc.LaunchSpec{}, d.Missing
+	case d.Exe == "":
+		return ipc.LaunchSpec{}, "no executable"
+	}
+	d.Folder = folder
+	d.Env = keeperlink.SortedEnv(d.Env)
+	return d.WithID(), ""
+}
+
+// Specs assembles every known folder's launch spec from the contributors.
+// A folder whose spec cannot be built now is left out with the reason.
+func (w *Warden) Specs() (specs []ipc.LaunchSpec, missing map[string]string) {
+	missing = map[string]string{}
+	for _, folder := range w.facts.Folders() {
+		if s, why := w.buildSpec(folder); why != "" {
+			missing[folder] = why
+		} else {
+			specs = append(specs, s)
+		}
+	}
+	return specs, missing
+}
+
+// desiredSpec is the spec the keeper is to hold for a known folder. While
+// the contributors cannot build one, it is the spec the keeper holds already.
+// A built spec that differs from the one the service runs is held aside until
+// the service's next restart or start: it goes to the keeper while a restart
+// or an apply is carried out for the folder (WhenIdle), or once the service
+// is not running; the keeper replaces a running service whose spec changes.
+// ok is false only for a folder that has neither spec, which the keeper
+// therefore does not run.
+func (w *Warden) desiredSpec(folder string) (ipc.LaunchSpec, bool) {
+	built, why := w.buildSpec(folder)
+	running, has := w.facts.Spec(folder)
+	switch {
+	case why != "":
+		w.log.Debug("core.spec", "no launch spec yet; the keeper keeps the one it holds", "folder", folder,
+			"missing", why, "kept", has)
+		return running, has
+	case !has || built.SpecID == running.SpecID || w.keeper.swap[folder] || !w.serviceRuns(folder):
+		return built, true
+	}
+	return running, true
+}
+
+// serviceRuns reports whether the folder's service runs or is about to run
+// again: running, just exited (the keeper starts it again at once), or not
+// reported yet.
+func (w *Warden) serviceRuns(folder string) bool {
+	s, ok := w.facts.Service(folder)
+	return !ok || s.State == ipc.StateRunning || s.State == ipc.StateExited
+}
+
+// specWaits reports whether a newly built spec of the folder waits for its
+// service's next restart.
+func (w *Warden) specWaits(folder string) bool {
+	built, why := w.buildSpec(folder)
+	running, has := w.facts.Spec(folder)
+	return why == "" && has && built.SpecID != running.SpecID
+}
+
+// swapSpec sends the folder's newly built spec with the next desired state
+// even though its service runs, which makes the keeper replace the service.
+func (w *Warden) swapSpec(folder string) {
+	if w.keeper.swap == nil {
+		w.keeper.swap = map[string]bool{}
+	}
+	w.keeper.swap[folder] = true
+	w.stateDirty = true
+}
+
+// pushState sends the desired state (a spec for every known folder, the
+// disabled folders, the holds) when it differs from what was last sent, or
+// after the keeper's hello. Nothing is sent before the keeper's hello, which
+// names the specs it holds: a folder leaves the desired state only when it is
+// removed, never because its spec is not ready.
+func (w *Warden) pushState() {
+	w.stateDirty = false
+	if w.dbRefused() || w.o.KeeperLink == nil || !w.keeper.helloSeen {
+		return
+	}
+	var specs []ipc.LaunchSpec
+	var disabled []string
+	for _, f := range w.facts.Folders() {
+		if en, _ := w.facts.Enabled(f); !en {
+			disabled = append(disabled, f)
+		}
+		if s, ok := w.desiredSpec(f); ok {
+			specs = append(specs, s)
+		}
+	}
+	w.keeper.swap = nil
+	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: w.allHolds()}
+	if last := w.keeper.lastState; last != nil && keeperlink.SameState(*last, m) {
+		return
+	}
+	w.keeper.lastState = &m
+	w.keeperSpecs(specs)
+	w.sendKeeper(m, func(a ipc.Message) {
+		if a.Error != "" {
+			// Sent again at the next health check, if nothing else
+			// changes before.
+			w.log.Warn("core.keeper", "keeper_refused", "the keeper refused the desired state", "error", a.Error)
+			w.keeper.lastState = nil
+			w.at(w.clk.Now().Add(w.scaled(healthInterval)), Act, "keeper_state_again", func() { w.stateDirty = true })
+		}
+	})
+}

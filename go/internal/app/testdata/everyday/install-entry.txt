@@ -1,0 +1,7 @@
+$ nestbox install --entry /work/nestbox-entry
+/work/nestbox-entry is not empty.
+Overwrite /work/nestbox-entry/CLAUDE.md with nestbox's entry text? [y/N] n
+Kept your CLAUDE.md; the entry runs without nestbox's text.
+Downloading Claude Code 2.1.345...
+nestbox is installed. The entry is online as studio/entry in the Claude app.
+Next: nestbox add <path>

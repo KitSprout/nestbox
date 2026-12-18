@@ -1,0 +1,156 @@
+package coretest_test
+
+import (
+	"testing"
+	"time"
+
+	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/whenidle"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/ipc"
+)
+
+// These are the core's contract tests: a feature module written against
+// the Core and Decl interfaces, driven through the harness the way later
+// modules are tested.
+
+var codeSample = events.Define("sample_down", events.Action, events.Doc("A sample matter for the contract tests."))
+
+type sample struct {
+	c      core.Core
+	checks int
+}
+
+func (s *sample) Name() string { return "sample" }
+func (s *sample) Declare(d *decl.Decl) {
+	d.Code(codeSample)
+	d.Op(decl.Op{Name: "sample_restart", Kind: decl.Action, Args: struct{}{}, Reply: struct{}{},
+		Doc: "Restart the sample folder when idle."})
+}
+func (s *sample) Start(c core.Core) error {
+	s.c = c
+	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe = "/c/claude" }))
+	c.Handle("sample_restart", func(call *core.Call) {
+		c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "requested"})
+		call.Reply(struct{}{})
+	})
+	var check func()
+	check = func() {
+		s.checks++
+		if srv, ok := c.Facts().Service("web"); ok && srv.State == ipc.StateStopped {
+			c.Emit(codeSample, events.Occurrence{Folder: "web", What: "web is stopped"})
+		} else {
+			c.Resolve(codeSample, "web", "")
+		}
+		c.At(c.Now().Add(30*time.Second), core.Judge, "check", check)
+	}
+	c.At(c.Now(), core.Judge, "check", check)
+	return nil
+}
+
+func TestTheHarnessRunsAModuleAgainstTheFakeKeeperAndClock(t *testing.T) {
+	s := &sample{}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, s)
+	if s.checks != 1 {
+		t.Fatalf("the timer due at start ran %d times", s.checks)
+	}
+	if srv := h.Keeper.Services(); len(srv) != 2 || srv[1].State != ipc.StateRunning {
+		t.Fatalf("services %+v", srv)
+	}
+	h.Advance(5 * time.Minute)
+	if s.checks != 11 {
+		t.Fatalf("%d checks in five minutes", s.checks)
+	}
+	h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	h.Advance(30 * time.Second)
+	if ev := h.EventsOf("sample_down"); len(ev) != 1 || ev[0].State != "open" {
+		t.Fatalf("events %+v", ev)
+	}
+	sessions := s.c // the sample stands in for the busy source too
+	sessions.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	if r := h.Call(coretest.Terminal(), true, "sample_restart", nil); !r.OK {
+		t.Fatalf("%+v", r)
+	}
+	if _, ok := h.Keeper.Last(ipc.TypeRestart); ok {
+		t.Fatal("restarted while busy")
+	}
+	h.Restart()
+	s.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	h.Settle()
+	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Folder != "web" {
+		t.Fatal("the waiting restart was lost over the warden restart")
+	}
+	h.Advance(30 * time.Second)
+	if ev := h.EventsOf("sample_down"); ev[0].State == "open" {
+		t.Fatal("still open after the restart")
+	}
+}
+
+func TestTheFakeKeeperKeepsItsStateAndAnswersLikeTheKeeper(t *testing.T) {
+	h := coretest.New(t, coretest.Options{Folders: []string{}}, &sample{})
+	if _, ok := h.Keeper.Last(ipc.TypeHello); !ok {
+		t.Fatal("no hello")
+	}
+	specs, _, _ := h.Keeper.State()
+	if _, ok := specs["entry"]; !ok {
+		t.Fatalf("specs %v", specs)
+	}
+	h.Advance(30 * time.Second)
+	if _, ok := h.Keeper.Last(ipc.TypeHealth); !ok {
+		t.Fatal("no health check")
+	}
+	if k := h.W.Facts().Keeper(); k.State != facts.KeeperRunning {
+		t.Fatalf("keeper %+v", k)
+	}
+}
+
+func TestTheFakeClaudeAndProcAnswerFromTheirFields(t *testing.T) {
+	h := coretest.New(t, coretest.Options{NoKeeper: true})
+	v, err := h.Claude.Version(t.Context())
+	if err != nil || v.String() != "2.1.330" {
+		t.Fatalf("%v %v", v, err)
+	}
+	h.Claude.SetVersion("2.1.331")
+	if _, err := h.Claude.Verify(t.Context(), v); err == nil {
+		t.Fatal("verified the wrong version")
+	}
+	h.Proc.Signal(9, 15)
+	if s := h.Proc.Signals(); len(s) != 1 || s[0].PID != 9 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestTheFakeKeeperAnswersOutputWithWhereEachRunBegins(t *testing.T) {
+	k := coretest.NewFakeKeeper(t)
+	rec := &outputRecorder{}
+	k.Attach(rec)
+	if err := k.Send(ipc.Message{Type: ipc.TypeSetState, Specs: []ipc.LaunchSpec{{Folder: "a", Exe: "/x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	k.Output("a", "first run\n", "")
+	first := k.PID("a")
+	k.Exit("a", 1)
+	k.Output("a", "second run\n", "oops\n")
+	if err := k.Send(ipc.Message{Type: ipc.TypeGetOutput, ID: "o1", Folder: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	var out *ipc.Message
+	for i := range rec.got {
+		if rec.got[i].Type == ipc.TypeOutput {
+			out = &rec.got[i]
+		}
+	}
+	if out == nil || out.ID != "o1" || string(out.Stdout) != "first run\nsecond run\n" || string(out.Stderr) != "oops\n" {
+		t.Fatalf("output %+v", out)
+	}
+	if len(out.Runs) != 2 || out.Runs[0].PID != first || out.Runs[1].PID != k.PID("a") || out.Runs[1].Stdout != 10 {
+		t.Fatalf("runs %+v", out.Runs)
+	}
+}
+
+type outputRecorder struct{ got []ipc.Message }
+
+func (r *outputRecorder) KeeperMessage(m ipc.Message) { r.got = append(r.got, m) }

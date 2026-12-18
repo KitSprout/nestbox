@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="{_lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nestbox</title>
+<meta name="description" content="{head.description}">
+<link rel="icon" href="{_root}assets/favicon.ico" sizes="any">
+<link rel="icon" href="{_root}assets/nestbox-mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{_root}assets/apple-touch-icon.png">
+<link rel="alternate" hreflang="en" href="{_root}">
+<link rel="alternate" hreflang="zh-Hant" href="{_root}zh-TW/">
+<link rel="stylesheet" href="{_root}assets/site.css">
+<script src="{_root}assets/site.js" defer></script>
+</head>
+<body data-copied="{copy.copied}" data-selected="{copy.selected}">
+{part:header}
+<section class="hero split f2 foot">
+<div class="w"><div>
+<h1>{hero.your-projects-stay-open}</h1><p class="lead">{hero.nestbox-keeps-claude-code}</p>
+<div class="cmd"><span>curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh</span><button type="button" hidden aria-label="{aria.copy-install}">{svg:copy-icon}</button></div>
+<a class="more" href="{hero.guide-href}">{hero.read-guide}</a></div><div>{svg:hero}</div></div></section>
+<section class="sec">
+<div class="w">
+<h2>{care.what-takes-care}</h2>
+<div class="care "><div><div class="mini">{svg:care-back}</div>
+<h3>{care.crash-network-reboot}</h3><p>{care.after-crash-lost-network}</p></div><div><div class="mini">{svg:care-why}</div>
+<h3>{care.when-needs-you}</h3><p>{care.stops-retrying-says-why} <code>nestbox status</code>{care.so-nothing-fails-silence} <a href="events/">{care.every-event}</a></p></div><div><div class="mini">{svg:care-login}</div>
+<h3>{care.login-expiry}</h3><p>{care.last-week-status-shows}</p></div><div><div class="mini">{svg:care-version}</div>
+<h3>{care.new-versions}</h3><p>{care.each-new-claude-code}</p></div></div><p class="note">{care.restarts-wait-until-folder} <code>--now</code> {care.restarts-at-once}</p></div></section>
+<section class="sec band">
+<div class="w two wide"><div>
+<h2>{setup.one-agent-manages-others}</h2><p class="t">{setup.nestbox-keeps-one-entry}</p></div><div>{svg:setup}</div></div></section>
+<section class="sec">
+<div class="w two wide"><div>
+<h2>{query.query-whole-host}</h2><p class="t">{query.one-command-each-from}</p>
+<div class="kv"><div><b>{query.settings}</b><span>{query.what-effect-where-comes}</span></div><div><b>{query.usage}</b><span>{query.each-limit-now-history}</span></div><div><b>{query.context}</b><span>{query.every-session-context-use}</span></div><div><b>{query.history}</b><span>{query.each-folder-days-events}</span></div></div>
+<details class="all"><summary>{query.all-query-commands}</summary>
+<dl><div><dt><a href="commands/#status">nestbox status</a></dt><dd>{query.every-folder-whether-online}</dd></div><div><dt><a href="commands/#events">nestbox events</a></dt><dd>{query.what-needs-you}</dd></div><div><dt><a href="commands/#settings">nestbox settings --folder &lt;name&gt; --effective</a></dt><dd>{query.rules-start-mode-effect}</dd></div><div><dt><a href="commands/#status">nestbox status -v</a></dt><dd>{query.sandbox-effect-each-folder}</dd></div><div><dt><a href="commands/#usage">nestbox usage</a></dt><dd>{query.each-limit-use-reset}</dd></div><div><dt><a href="commands/#usage-history">nestbox usage history</a></dt><dd>{query.history-once-you-turn}</dd></div><div><dt><a href="commands/#sessions">nestbox sessions</a></dt><dd>{query.every-active-session-your}</dd></div><div><dt><a href="commands/#folders-history">nestbox folders history</a></dt><dd>{query.each-folder-day-restarts}</dd></div><div><dt><a href="commands/#events">nestbox events --all</a></dt><dd>{query.closed-events}</dd></div><div><dt><a href="commands/#sessions">nestbox sessions --all</a></dt><dd>{query.ended-sessions-searchable-time}</dd></div><div><dt><a href="commands/#changes">nestbox changes --all</a></dt><dd>{query.past-changes}</dd></div></dl></details><p class="note" style="margin-top:20px"><span class="plan">{query.planned}</span>{query.summaries-what-each-session}</p></div><div>{svg:query}</div></div></section>
+<section class="sec band">
+<div class="w two wide"><div>
+<h2>{asis.claude-code-stays-as}</h2><p class="t">{asis.session-nestbox-starts-full}</p></div><div>{svg:asis}</div></div></section>
+<section class="sec">
+<div class="w two wide"><div>
+<h2>{inbox.one-inbox-host-output}</h2><p class="t">{inbox.unlike-claude-code-own}</p><p class="note" style="margin-top:20px"><span class="plan">{query.planned}</span>{inbox.schedules-triggers-that-start}</p></div><div>{svg:inbox}</div></div></section>
+<section class="sec band">
+<div class="w">
+<h2>{commands.commands}</h2>
+<div class="cmdall"><div>
+<h3>{commands.every-day}</h3>
+<dl><dt><a href="commands/#status">nestbox status</a></dt><dd>{commands.host-folders-what-needs}</dd><dt><a href="commands/#events">nestbox events</a></dt><dd>{commands.open-events}</dd><dt><a href="commands/#events-ack">nestbox events ack &lt;id&gt;</a></dt><dd>{commands.acknowledge-event}</dd><dt><a href="commands/#sessions">nestbox sessions</a></dt><dd>{commands.sessions}</dd></dl></div><div>
+<h3>{commands.folders}</h3>
+<dl><dt><a href="commands/#add">nestbox add &lt;path&gt;</a></dt><dd>{commands.list-folder-start-service}</dd><dt><a href="commands/#remove">nestbox remove &lt;name&gt;</a></dt><dd>{commands.take-folder-off-list}</dd><dt><a href="commands/#enable">nestbox enable &lt;name&gt;</a></dt><dd>{commands.start-disabled-folder-service}</dd><dt><a href="commands/#disable">nestbox disable &lt;name&gt;</a></dt><dd>{commands.stop-folder-service-keep}</dd><dt><a href="commands/#restart">nestbox restart &lt;name&gt;</a></dt><dd>{commands.restart-folder-service-also}</dd></dl></div><div>
+<h3>{commands.settings-changes}</h3>
+<dl><dt><a href="commands/#settings">nestbox settings</a></dt><dd>{commands.show-settings}</dd><dt><a href="commands/#settings-set">nestbox settings set &lt;key&gt; &lt;value&gt;</a></dt><dd>{commands.change-one-nestbox-own}</dd><dt><a href="commands/#settings-claude-set">nestbox settings claude-set &lt;key&gt; &lt;value&gt;</a></dt><dd>{commands.write-one-claude-code}</dd><dt><a href="commands/#changes">nestbox changes</a></dt><dd>{commands.changes-waiting-your-answer}</dd><dt><a href="commands/">nestbox help all</a></dt><dd>{commands.every-other-command-such}</dd></dl></div></div>
+<p class="refs"><a class="more" href="commands/">{commands.reference}</a> <a class="more" href="events/">{commands.events}</a> <a class="more" href="settings/">{commands.settings}</a></p></div></section>
+<section class="sec">
+<div class="w">
+<h2>{questions.questions}</h2>
+<div class="qs">
+<details><summary><span>{questions.why-not-just-run} <code>claude remote-control</code>{questions.mark}</span></summary><p>{questions.serves-one-folder-while}</p></details>
+<details><summary><span>{questions.what-do-i-need}</span></summary><p>{questions.macos-linux-with-systemd}</p></details>
+<details><summary><span>{questions.does-start-after-reboot}</span></summary><p>{questions.on-linux-listed-folders} <code>nestbox autostart on</code> {questions.once-so-that-they} <code>nestbox install</code>{questions.then-they-start-again}</p></details>
+<details><summary><span>{questions.does-restart-interrupt-my}</span></summary><p>{questions.no-restart-setting-new} <code>--now</code> {care.restarts-at-once}</p></details>
+<details><summary><span>{questions.what-does-removing-folder}</span></summary><p>{questions.none-its-files-service}</p></details>
+<details><summary><span>{questions.how-do-i-remove}</span></summary><p><code>nestbox uninstall</code> {questions.stops-nestbox-every-folder} <code>--purge</code> {questions.also-deletes-data-entry}</p></details>
+<details><summary><span>{questions.does-change-my-claude}</span></summary><p>{questions.your-permission-mode-sandbox}</p></details>
+<details><summary><span>{questions.can-entry-change-this}</span></summary><p>{questions.no-change-folder-list}</p></details></div></div></section>
+<section class="inst" id="install">
+<div class="w"><div>
+<h2>{install.install-nestbox}</h2><p class="req">{install.macos-linux-with-systemd}</p></div>
+<div class="steps">
+<div class="step"><div class="sh"><span class="sn">1</span>
+<h3>{header.install}</h3></div>
+<div class="cmd"><span>curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh</span><button type="button" hidden aria-label="{aria.copy-command}">{svg:copy-icon}</button></div><p>{install.asks-only-your-claude}</p></div>
+<div class="step"><div class="sh"><span class="sn">2</span>
+<h3>{install.add-folder}</h3></div>
+<div class="cmd"><span>nestbox add ~/code/my-project</span><button type="button" hidden aria-label="{aria.copy-command}">{svg:copy-icon}</button></div><p>{install.then-open-claude-app}</p></div>
+<div class="step"><div class="sh"><span class="sn">3</span>
+<h3>{install.keep-claude-code-stable}</h3><span class="optag">{install.optional}</span></div>
+<div class="cmd"><span>nestbox settings claude-set autoUpdatesChannel stable --user</span><button type="button" hidden aria-label="{aria.copy-command}">{svg:copy-icon}</button></div><p>{install.nestbox-shows-change-asks}</p></div>
+<div class="step"><p><b>{install.mac-only}</b>{install.starts-folders-before-anyone}</p>
+<div class="cmd"><span>nestbox autostart on</span><button type="button" hidden aria-label="{aria.copy-command}">{svg:copy-icon}</button></div></div></div></div></section>
+<footer>
+<div class="w">{footer.nestbox-independent-tool-not} <a href="https://github.com/KitSprout/nestbox">{footer.source-github}</a></div></footer>
+<p class="sr-only" role="status" id="copy-status"></p>
+</body>
+</html>

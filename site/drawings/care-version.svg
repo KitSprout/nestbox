@@ -1,0 +1,11 @@
+<svg class="pic" viewBox="0 0 260 150" role="img" aria-label="{aria.care-version}">
+<rect class="card" x="14" y="24" width="150" height="40" rx="20"/>
+<text class="cap" x="34" y="49" style="fill:var(--ink)">2.1.345</text>
+<path class="ic" style="stroke:var(--run);stroke-width:2.4" d="M124 44 l7 7 l13 -15"/>
+<rect class="dashc" x="14" y="86" width="150" height="40" rx="20"/>
+<text class="cap" x="34" y="111">2.1.348</text>
+<path class="ic" style="stroke:var(--sec)" d="M126 98 l14 14 M140 98 l-14 14"/>
+<path class="con" d="M164 106 C214 106 214 44 172 44"/>
+<path class="con" d="M182 36 l-10 8 l10 8"/>
+<text x="204" y="140" text-anchor="middle" style="font-size:14px">{care.rolled-back}</text>
+</svg>

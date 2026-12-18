@@ -1,0 +1,4 @@
+$ nestbox install
+Downloading Claude Code 2.1.345...
+nestbox is installed. The entry is online as studio/entry in the Claude app.
+Next: nestbox add <path>

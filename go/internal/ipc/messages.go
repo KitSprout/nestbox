@@ -1,0 +1,317 @@
+package ipc
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+)
+
+// ProtocolVersion is the keeper-warden protocol version this build speaks.
+const ProtocolVersion = 1
+
+// Message types. Each warden message but hello, health and get_output is
+// answered by an ack with its id; get_output by an output with its id, or an
+// ack with an error for an unknown folder.
+const (
+	TypeHello          = "hello"           // both ways: versions, protocol versions; the keeper adds its known-good warden, trial, the specs it holds and its services' states
+	TypeSetState       = "set_state"       // warden to keeper: the desired state (launch specs, disabled folders, holds)
+	TypeStart          = "start"           // warden to keeper: start a folder's service
+	TypeStop           = "stop"            // warden to keeper: stop it, graceful or now
+	TypeRestart        = "restart"         // warden to keeper: restart it
+	TypeGetOutput      = "get_output"      // warden to keeper: recent output
+	TypeHealth         = "health"          // warden to keeper: health check
+	TypeLogDebug       = "log_debug"       // warden to keeper: debug selectors in effect and when each ends
+	TypeUpgradeWarden  = "upgrade_warden"  // warden to keeper: trial a new warden
+	TypeUpgradeKeeper  = "upgrade_keeper"  // warden to keeper: trial a new keeper
+	TypeWardenEnding   = "warden_ending"   // warden to keeper: the warden asked itself to end; the keeper starts it again and does not count it as a failed start
+	TypeServiceState   = "service_state"   // keeper to warden: one service's process state
+	TypeHealthReply    = "health_reply"    // keeper to warden: answer to health
+	TypePendingRecords = "pending_records" // keeper to warden: what happened while the warden was away
+	TypeAck            = "ack"             // keeper to warden: ok, or error with the reason
+	TypeOutput         = "output"          // keeper to warden: answer to get_output
+)
+
+var knownTypes = map[string]bool{
+	TypeHello: true, TypeSetState: true, TypeStart: true, TypeStop: true, TypeRestart: true, TypeGetOutput: true,
+	TypeHealth: true, TypeLogDebug: true, TypeUpgradeWarden: true, TypeUpgradeKeeper: true, TypeServiceState: true,
+	TypeWardenEnding: true, TypeHealthReply: true, TypePendingRecords: true, TypeAck: true, TypeOutput: true,
+}
+
+// Known reports whether this build knows a message type; a receiver ignores
+// the others.
+func Known(typ string) bool { return knownTypes[typ] }
+
+// Stop modes.
+const (
+	StopGraceful = "graceful" // SIGINT, then the group is killed after the stop grace
+	StopNow      = "now"
+)
+
+// Keeper process states.
+const (
+	StateStopped  = "stopped"
+	StateStarting = "starting"
+	StateRunning  = "running"
+	StateExited   = "exited"
+	StateBackoff  = "backoff"
+	StateHeld     = "held"
+)
+
+// ExitStartRefused is the exit code of a start the operating system refused.
+const ExitStartRefused = -1
+
+// Record kinds of pending_records.
+const (
+	RecordServiceExited     = "service_exited"      // a service ended while no warden was listening
+	RecordRolledBack        = "nestbox_rolled_back" // a new version failed its trial; Version names it, Detail the role
+	RecordWardenFileRefused = "warden_file_refused" // a warden file failed its file check; Detail says why
+)
+
+// Message is every keeper-warden message: the envelope and the optional
+// fields each type uses. One struct keeps tolerance of unknown fields simple.
+type Message struct {
+	V    int    `json:"v"`
+	Type string `json:"type"`
+	ID   string `json:"id,omitempty"`
+	CID  string `json:"cid,omitempty"` // the correlation id of the request that caused it
+
+	// hello: Program ("keeper" or "warden"), Version and the protocol
+	// Versions it speaks; health_reply: the keeper's Version; upgrade_*: the
+	// new Version and its Exe, always <data>/versions/nestbox/<v>/nestbox.
+	Program  string `json:"program,omitempty"`
+	Version  string `json:"version,omitempty"`
+	Versions []int  `json:"versions,omitempty"`
+	Exe      string `json:"exe,omitempty"`
+	// Retry, on upgrade_warden and upgrade_keeper: the user asked for the version once more, so
+	// the keeper takes it off its bad list before the checks.
+	Retry bool `json:"retry,omitempty"`
+
+	// set_state: the whole desired state; the keeper's hello: the specs it
+	// holds.
+	Specs    []LaunchSpec `json:"specs,omitempty"`
+	Disabled []string     `json:"disabled,omitempty"`
+	Holds    []Hold       `json:"holds,omitempty"`
+
+	// start, stop, restart, get_output, output.
+	Folder string `json:"folder,omitempty"`
+	Mode   string `json:"mode,omitempty"`
+
+	// log_debug: the selectors in effect, and the size at which the keeper's
+	// own log file is rotated (0 turns rotation off); absent leaves it as it is.
+	Debug        []DebugSelector `json:"debug,omitempty"`
+	LogFileBytes *int64          `json:"log_file_bytes,omitempty"`
+
+	// output: the buffered output and where each recent run begins in it.
+	Stdout []byte      `json:"stdout,omitempty"`
+	Stderr []byte      `json:"stderr,omitempty"`
+	Runs   []OutputRun `json:"runs,omitempty"`
+
+	// health_reply, service_state; the keeper's hello: its services' states.
+	Services []ServiceProc `json:"services,omitempty"`
+	Service  *ServiceProc  `json:"service,omitempty"`
+
+	// hello and health_reply from the keeper.
+	KnownGoodWarden string       `json:"known_good_warden,omitempty"`
+	KeeperTrial     *KeeperTrial `json:"keeper_trial,omitempty"`
+
+	// pending_records.
+	Records []Record `json:"records,omitempty"`
+
+	// ack.
+	OK    bool   `json:"ok,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// Hold is one reason, per folder, that keeps its service from being started.
+type Hold struct {
+	Folder string `json:"folder"`
+	Module string `json:"module"`
+	Reason string `json:"reason"`
+}
+
+// DebugSelector is a debug selector in effect (a component, folder:<name>
+// or *) and when it ends; a zero Until never ends.
+type DebugSelector struct {
+	Selector string    `json:"selector"`
+	Until    time.Time `json:"until,omitzero"`
+}
+
+// LaunchSpec is everything the keeper needs to start one service; the keeper
+// follows it without interpreting it.
+type LaunchSpec struct {
+	Folder     string        `json:"folder"`
+	Exe        string        `json:"exe"`
+	Args       []string      `json:"args"`
+	Cwd        string        `json:"cwd"`
+	Env        []string      `json:"env"`
+	TTY        bool          `json:"tty"`
+	Restart    RestartPolicy `json:"restart"`
+	StopGrace  Duration      `json:"stop_grace"`
+	StartDelay Duration      `json:"start_delay"`
+	SpecID     string        `json:"spec_id"`
+}
+
+// ComputeID is the SHA-256 of the spec's content without SpecID and
+// StartDelay. The keeper replaces a running service only when it changes; the
+// start delay only spaces out starts, so reordering the list restarts nothing.
+func (s LaunchSpec) ComputeID() string {
+	s.SpecID = ""
+	s.StartDelay = 0
+	b, _ := json.Marshal(s)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// WithID returns the spec with SpecID filled in.
+func (s LaunchSpec) WithID() LaunchSpec {
+	s.SpecID = s.ComputeID()
+	return s
+}
+
+// The keeper's restart delays: 0, 10, 30, 60, 120 and 300 seconds, then every
+// 300 seconds, back to the first after 10 minutes of normal running.
+var keeperRestartBackoff = []time.Duration{0, 10 * time.Second, 30 * time.Second, 60 * time.Second,
+	120 * time.Second, 300 * time.Second}
+
+const keeperBackoffReset = 10 * time.Minute
+
+// StopGrace is the wait of a graceful stop before the service's group is
+// killed.
+const StopGrace = 30 * time.Second
+
+// RestartPolicy is the keeper's restart rule for one service.
+type RestartPolicy struct {
+	Delays      []Duration `json:"delays"`
+	StableAfter Duration   `json:"stable_after"`
+}
+
+// DefaultRestart is the keeper's restart rule.
+func DefaultRestart() RestartPolicy {
+	r := RestartPolicy{StableAfter: Duration(keeperBackoffReset)}
+	for _, d := range keeperRestartBackoff {
+		r.Delays = append(r.Delays, Duration(d))
+	}
+	return r
+}
+
+// DelayFor returns the wait before restart number n (0-based since the last
+// stable run); past the list the last delay repeats.
+func (r RestartPolicy) DelayFor(n int) time.Duration {
+	if len(r.Delays) == 0 {
+		return 0
+	}
+	n = max(0, min(n, len(r.Delays)-1))
+	return time.Duration(r.Delays[n])
+}
+
+// ServiceProc is one service process as the keeper sees it.
+type ServiceProc struct {
+	Folder   string    `json:"folder"`
+	State    string    `json:"state"`
+	PID      int       `json:"pid,omitempty"`
+	PGID     int       `json:"pgid,omitempty"`
+	Start    time.Time `json:"start,omitzero"`
+	ExitCode *int      `json:"exit_code,omitempty"`
+	Signal   string    `json:"signal,omitempty"`
+	Restarts int       `json:"restarts"`
+	Since    time.Time `json:"since,omitzero"`
+	SpecID   string    `json:"spec_id,omitempty"`
+	// Asked: the last run ended because the keeper was asked to end it (a
+	// stop, a restart, a changed spec, a disable or a removal), not by
+	// itself. An earlier keeper never sets it.
+	Asked bool `json:"asked,omitempty"`
+}
+
+// OutputRun is where one service run's output begins in an output message's
+// Stdout and Stderr. Cut: the run's first bytes were overwritten in the ring
+// buffer, so its output begins before the offsets, which are then 0.
+type OutputRun struct {
+	PID    int       `json:"pid"`
+	Start  time.Time `json:"start,omitzero"`
+	Stdout int       `json:"stdout"`
+	Stderr int       `json:"stderr"`
+	Cut    bool      `json:"cut,omitempty"`
+}
+
+// KeeperTrial is a new keeper's trial as the keeper reports it: the version
+// on trial, how often it was started, how many of those ended before it was
+// stable, and whether the latest one is stable.
+type KeeperTrial struct {
+	Version  string `json:"version"`
+	Attempts int    `json:"attempts"`
+	Failures int    `json:"failures"`
+	Stable   bool   `json:"stable"`
+}
+
+// Record is something the keeper noted while the warden was away.
+type Record struct {
+	At      time.Time `json:"at"`
+	Kind    string    `json:"kind"`
+	Detail  string    `json:"detail,omitempty"`
+	Version string    `json:"version,omitempty"`
+}
+
+// Encode returns a message's JSON with V set to this build's protocol
+// version.
+func Encode(m Message) ([]byte, error) {
+	if m.Type == "" {
+		return nil, errors.New("message without a type")
+	}
+	m.V = ProtocolVersion
+	return json.Marshal(m)
+}
+
+// Decode reads a message's JSON. Unknown fields are ignored; an unknown type
+// is returned for the receiver to ignore.
+func Decode(body []byte) (Message, error) {
+	var m Message
+	if err := json.Unmarshal(body, &m); err != nil {
+		return Message{}, fmt.Errorf("message: %w", err)
+	}
+	if m.Type == "" {
+		return Message{}, errors.New("message without a type")
+	}
+	return m, nil
+}
+
+// WriteMessage writes one message as a frame.
+func WriteMessage(w io.Writer, m Message) error {
+	body, err := Encode(m)
+	if err != nil {
+		return err
+	}
+	return writeBody(w, body)
+}
+
+// ReadMessage reads one frame and decodes it.
+func ReadMessage(r io.Reader) (Message, error) {
+	body, err := ReadFrame(r)
+	if err != nil {
+		return Message{}, err
+	}
+	return Decode(body)
+}
+
+// Duration is a time.Duration written in JSON as a Go duration string.
+type Duration time.Duration
+
+func (d Duration) MarshalJSON() ([]byte, error) {
+	return json.Marshal(time.Duration(d).String())
+}
+
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return fmt.Errorf("duration: %w", err)
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	*d = Duration(v)
+	return nil
+}

@@ -1,0 +1,455 @@
+package changes_test
+
+import (
+	"nestbox/internal/core/facts"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/changes"
+	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/whenidle"
+	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
+)
+
+func TestASettingAppliedAtOnceIsRecordedShownAndRevertible(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "20m"}))
+	if !p.AppliedAtOnce || p.State != "applied" {
+		t.Fatalf("not applied at once: %+v", p)
+	}
+	if got := w.o.c.Settings(); keyInterval.Get(got) != 20*time.Minute {
+		t.Fatalf("in force: %v", keyInterval.Get(got))
+	}
+	if !strings.Contains(readFile(t, w.Layout.HostSettings()), `"20m"`) {
+		t.Fatalf("host.toml:\n%s", readFile(t, w.Layout.HostSettings()))
+	}
+	rec := w.record(p.ID)
+	if rec.Old != `"10m"` || rec.New != `"20m"` || rec.AskedBy == "" {
+		t.Fatalf("record %+v", rec)
+	}
+	var shown changes.Shown
+	w.Decode(w.Call(coretest.Other(), false, changes.OpShow, changes.ShowArgs{Folder: "web"}), &shown)
+	found := false
+	for _, v := range shown.Nestbox {
+		found = found || v.Key == "usage.interval" && v.Value == `"20m"` && v.Set
+	}
+	if !found {
+		t.Fatalf("the query does not show the new value: %+v", shown.Nestbox)
+	}
+	r := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
+	if r.State != "applied" || keyInterval.Get(w.o.c.Settings()) != 10*time.Minute {
+		t.Fatalf("revert %+v, in force %v", r, keyInterval.Get(w.o.c.Settings()))
+	}
+}
+
+func TestAStartOptionFromTheEntryAppliesOnlyOnceConfirmedAndRestartsWhenIdle(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
+		map[string]any{"key": "folder.permission_mode", "value": "plan", "folder": "web"}))
+	if !p.NeedsConfirm || p.State != "pending" {
+		t.Fatalf("not pending: %+v", p)
+	}
+	for _, want := range []string{"folder web", "folder.permission_mode", "next restart", "created afterwards"} {
+		if !strings.Contains(p.Description, want) {
+			t.Fatalf("the description lacks %q:\n%s", want, p.Description)
+		}
+	}
+	if keyMode.For(w.o.c.Settings(), "web").Set {
+		t.Fatal("applied before confirmation")
+	}
+	if st := w.confirmInEntry(p); st.State != "applied" {
+		t.Fatalf("state %+v", st)
+	}
+	if v := keyMode.For(w.o.c.Settings(), "web"); !v.Set || v.V != "plan" {
+		t.Fatalf("in force %+v", v)
+	}
+	if !strings.Contains(readFile(t, w.Layout.FolderSettings()), `permission_mode = "plan"`) {
+		t.Fatalf("folders.toml:\n%s", readFile(t, w.Layout.FolderSettings()))
+	}
+	if waits := w.W.Waits("web"); len(waits) != 0 {
+		t.Fatalf("the apply still waits though the folder is idle: %+v", waits)
+	}
+}
+
+func TestAListedFoldersSessionCannotProposeOrConfirmAChange(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	r := w.propose(coretest.ToolOf("web", "cse_w"), changes.KindSetting,
+		map[string]any{"key": "usage.interval", "value": "1m"})
+	if r.OK {
+		t.Fatal("a folder's session proposed a change")
+	}
+	if !strings.Contains(r.Error.Message+r.Error.Where, "entry") {
+		t.Fatalf("the refusal does not say where: %+v", r.Error)
+	}
+	if keyInterval.Get(w.o.c.Settings()) != 10*time.Minute || len(w.EventsOf("change_refused")) == 0 {
+		t.Fatal("a refused change took effect or was not recorded")
+	}
+	direct := w.Call(coretest.ToolOf("web", "cse_w"), false, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "1m"})
+	if direct.OK {
+		t.Fatal("a folder's session called the change operation")
+	}
+}
+
+func TestAChangeCommandWithoutARealTerminalIsRefusedWithExitThree(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	r := w.Call(coretest.Terminal(), false, changes.OpSet, changes.SetArgs{Key: "folder.capacity", Value: "4", Folder: "web"})
+	if r.OK || r.Error.Exit != 3 {
+		t.Fatalf("answer %+v", r)
+	}
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet,
+		changes.SetArgs{Key: "folder.capacity", Value: "4", Folder: "web"}))
+	if !p.Ask {
+		t.Fatal("no code drawn for the terminal")
+	}
+	if st := w.confirmByCode(p); st.State != "applied" {
+		t.Fatalf("state %+v", st)
+	}
+}
+
+func TestAStartOptionThatKeepsTheServiceDownFallsBack(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
+		map[string]any{"key": "folder.capacity", "value": "8", "folder": "web"}))
+	w.confirmInEntry(p)
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); !v.Set || v.V != 8 {
+		t.Fatalf("not applied: %+v", v)
+	}
+	w.Advance(3*time.Minute + time.Second)
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); v.Set {
+		t.Fatalf("not fallen back: %+v", v)
+	}
+	ev := w.EventsOf("settings_rolled_back")
+	if len(ev) != 1 || ev[0].Folder != "web" || !strings.Contains(ev[0].Fields["restored"], "folder.capacity") {
+		t.Fatalf("events %+v", ev)
+	}
+	if !strings.Contains(ev[0].What, "(the service did not come online within") {
+		t.Fatalf("the what does not name the short reason: %q", ev[0].What)
+	}
+	st := w.o.c.Status()
+	if v, ok := st.Folders["web"]["settings_rolled_back"]; !ok || v.Value != true {
+		t.Fatalf("status %+v", st.Folders["web"])
+	}
+}
+
+func TestAStartOptionWatchSurvivesAWardenRestart(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
+		map[string]any{"key": "folder.capacity", "value": "8", "folder": "web"}))
+	w.confirmInEntry(p)
+	w.Advance(time.Minute)
+	w.Restart()
+	w.Advance(2*time.Minute + time.Second)
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); v.Set {
+		t.Fatalf("not fallen back after the restart: %+v", v)
+	}
+}
+
+func TestBlacklistedStartOptionsAndSettingKeysAreRefused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "schema = 1\n\n[blacklist]\nflags = [\"--chrome\"]\nsettings = [\"model\"]\n")
+	r := w.Call(coretest.Terminal(), true, changes.OpSet,
+		changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--chrome"]`, Folder: "web"})
+	if r.OK || r.Error.Exit != 1 || r.Error.Code != "blacklisted" {
+		t.Fatalf("answer %+v", r)
+	}
+	r = w.Call(coretest.Terminal(), true, changes.OpClaudeSet, changes.ClaudeSetArgs{User: true, KeyPath: "model",
+		Value: []byte(`"opus"`)})
+	if r.OK || r.Error.Code != "blacklisted" {
+		t.Fatalf("answer %+v", r)
+	}
+	if len(w.EventsOf("change_refused")) != 2 {
+		t.Fatalf("refusals recorded: %d", len(w.EventsOf("change_refused")))
+	}
+	// A hand edit of Claude Code's files is not affected.
+	writeFile(t, w.Layout.UserSettings(), `{"model":"opus"}`)
+	w.Advance(10 * time.Second)
+	if readFile(t, w.Layout.UserSettings()) != `{"model":"opus"}` {
+		t.Fatal("a hand edit was touched")
+	}
+}
+
+func TestAValueTheKeyRefusesIsAUsageError(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	r := w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "soon"})
+	if r.OK || r.Error.Exit != 2 {
+		t.Fatalf("answer %+v", r)
+	}
+	r = w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "nope.key", Value: "1"})
+	if r.OK || r.Error.Exit != 2 {
+		t.Fatalf("answer %+v", r)
+	}
+	r = w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "folder.path", Value: "/x", Folder: "web"})
+	if r.OK || r.Error.Exit != 1 {
+		t.Fatalf("a path change: %+v", r)
+	}
+	_ = os.Remove
+	_ = filepath.Join
+}
+
+func TestTheEntrysStartModeIsAnEntryKeyAndDontAskSaysHowToConfirm(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
+		map[string]any{"key": "folder.permission_mode", "value": "dontAsk", "folder": "entry"}))
+	if !strings.Contains(p.Description, "entry.permission_mode") || !strings.Contains(p.Description, "confirmed only at a terminal") {
+		t.Fatalf("description:\n%s", p.Description)
+	}
+	w.confirmInEntry(p)
+	if v := keyEntryMode.Get(w.o.c.Settings()); v.V != "dontAsk" {
+		t.Fatalf("in force %+v", v)
+	}
+}
+
+func TestStartOptionsNestboxSetsOrTheVersionDoesNotAcceptAreRefused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	r := w.Call(coretest.Terminal(), true, changes.OpSet,
+		changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--settings=x"]`, Folder: "web"})
+	if r.OK || !strings.Contains(r.Error.Message, "permission") && !strings.Contains(r.Error.Message, "nestbox") {
+		t.Fatalf("an option nestbox sets: %+v", r)
+	}
+	r = w.Call(coretest.Terminal(), true, changes.OpSet,
+		changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--no-such-option"]`, Folder: "web"})
+	if r.OK || !strings.Contains(r.Error.Message, "does not accept --no-such-option") {
+		t.Fatalf("an option the version lacks: %+v", r)
+	}
+}
+
+// confirmCapacity confirms capacity 8 for web from the entry.
+func (w *world) confirmCapacity() {
+	w.T.Helper()
+	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
+		map[string]any{"key": "folder.capacity", "value": "8", "folder": "web"}))
+	w.confirmInEntry(p)
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); !v.Set || v.V != 8 {
+		w.T.Fatalf("not applied: %+v", v)
+	}
+}
+
+func TestNestboxsOwnRestartIsNotAFailedStartOfTheNewOptions(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	w.Settle()
+	w.confirmCapacity()
+	w.Settle()
+	w.Keeper.Exit("web", 1)
+	w.Settle()
+	w.Keeper.Exit("web", 1)
+	w.Settle()
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); !v.Set || len(w.EventsOf("settings_rolled_back")) != 0 {
+		t.Fatalf("two failed starts fell back: %+v", v)
+	}
+}
+
+func TestStartOptionsFallBackAfterThreeFailedStarts(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	w.Settle()
+	w.confirmCapacity()
+	for range 3 {
+		w.Settle()
+		w.Keeper.Exit("web", 1)
+	}
+	w.Settle()
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); v.Set {
+		t.Fatalf("not fallen back after three failed starts: %+v", v)
+	}
+	ev := w.EventsOf("settings_rolled_back")
+	if len(ev) != 1 || !strings.Contains(ev[0].Fields["reason"], "stopped 3 times") {
+		t.Fatalf("events %+v", ev)
+	}
+}
+
+func TestAStartOptionChangedByAConfirmedHandEditFallsBack(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	writeFile(t, w.Layout.FolderSettings(), w.folder+"capacity = 3\n")
+	w.Advance(6 * time.Second)
+	rec, _ := w.pendingEdit()
+	p := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpDisplay, change.IDArgs{ID: rec.ID}))
+	w.confirmByCode(p)
+	w.Advance(3*time.Minute + time.Second)
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); v.Set {
+		t.Fatalf("not fallen back: %+v", v)
+	}
+	if len(w.EventsOf("settings_rolled_back")) != 1 {
+		t.Fatal("no settings_rolled_back")
+	}
+}
+
+func TestTheRolledBackStatusIsRebuiltAtAWardenRestart(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	w.confirmCapacity()
+	w.Advance(3*time.Minute + time.Second)
+	w.Restart()
+	st := w.o.c.Status()
+	if v, ok := st.Folders["web"]["settings_rolled_back"]; !ok || v.Value != true {
+		t.Fatalf("status after the restart %+v", st.Folders["web"])
+	}
+}
+
+func TestTheFallBackEventCarriesTheEndOfTheServicesErrorOutput(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
+		map[string]any{"key": "folder.capacity", "value": "8", "folder": "web"}))
+	w.confirmInEntry(p)
+	w.Keeper.Output("web", "", "starting\n"+strings.Repeat("noise line that is long enough\n", 200)+
+		"error: --capacity 8 cannot run as root\n")
+	w.Advance(3*time.Minute + time.Second)
+	ev := w.EventsOf("settings_rolled_back")
+	if len(ev) != 1 {
+		t.Fatalf("events %+v", ev)
+	}
+	what := ev[0].What + " " + ev[0].Fields["output"]
+	if !strings.Contains(what, "cannot run as root") {
+		t.Fatalf("the event lacks the end of the error output: %+v", ev[0])
+	}
+	if strings.Contains(what, "starting") {
+		t.Fatalf("the event carries more than the end of the output: %q", what)
+	}
+}
+
+func TestTheFallBackEventIsRecordedWithoutOutputWhenTheKeeperDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
+		map[string]any{"key": "folder.capacity", "value": "8", "folder": "web"}))
+	w.confirmInEntry(p)
+	w.Keeper.Silent = true
+	w.Advance(3*time.Minute + time.Second)
+	if len(w.EventsOf("settings_rolled_back")) != 0 {
+		t.Fatal("the event was recorded before the wait for the output ended")
+	}
+	w.Advance(10 * time.Second)
+	ev := w.EventsOf("settings_rolled_back")
+	if len(ev) != 1 || ev[0].Fields["output"] != "" {
+		t.Fatalf("events %+v", ev)
+	}
+}
+
+func TestAnUnrecognizedStartOptionIsAcceptedWaitsForTheFolderToBeIdleAndThenSaysItIsInUse(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
+		map[string]any{"key": "folder.service.extra_flags", "value": `["--not-a-known-option"]`, "folder": "web", "now": false}))
+	if !p.NeedsConfirm || !strings.Contains(p.Description, "next restart") {
+		t.Fatalf("proposal %+v", p)
+	}
+	w.confirmInEntry(p)
+	if got := keyFlags.For(w.o.c.Settings(), "web"); len(got) != 1 || got[0] != "--not-a-known-option" {
+		t.Fatalf("in force %+v", got)
+	}
+	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	if s.Running == nil || !s.Running.PendingRestart || len(s.Running.Waiting) != 1 ||
+		!strings.Contains(renderSettings(t, s), "warning: web restarts when idle to take its new start options;") ||
+		!strings.Contains(renderSettings(t, s), "\nStart options until the restart: --capacity 0\n") {
+		t.Fatalf("while the folder is busy: running %+v notes %v", s.Running, s.Notes)
+	}
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	w.Settle()
+	s = w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	if s.Running == nil || s.Running.PendingRestart || len(s.Running.Waiting) != 0 {
+		t.Fatalf("after the restart: running %+v notes %v", s.Running, s.Notes)
+	}
+}
+
+// Runs the keeper was asked to end, for restarts other modules ordered, are
+// not failed starts of the new options, whatever status they ended with.
+func TestRunsTheKeeperWasAskedToEndAreNotFailedStartsOfTheNewOptions(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	w.Settle()
+	w.confirmCapacity()
+	w.Settle()
+	interrupted := 130
+	for i := range 3 {
+		w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateExited, ExitCode: &interrupted, Asked: true})
+		w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 9000 + i})
+		w.Settle()
+	}
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); !v.Set || len(w.EventsOf("settings_rolled_back")) != 0 {
+		t.Fatalf("asked-for ends counted as failed starts: %+v", v)
+	}
+}
+
+// The fall-back's restart carries the restart reason of start options.
+func TestTheFallBacksRestartIsRecordedAsAnApply(t *testing.T) {
+	t.Parallel()
+	var got []whenidle.Restarting
+	w := newWorldWith(t, "", &others{spec: true, restarts: &got})
+	w.Settle()
+	w.confirmCapacity()
+	for range 3 {
+		w.Settle()
+		w.Keeper.Exit("web", 1)
+	}
+	w.Settle()
+	if len(w.EventsOf("settings_rolled_back")) != 1 {
+		t.Fatal("not fallen back")
+	}
+	for _, r := range got {
+		if r.Reason != "apply" {
+			t.Fatalf("restart notified with reason %q, want apply: %+v", r.Reason, got)
+		}
+	}
+	if len(got) < 2 {
+		t.Fatalf("restarts notified %+v, want the change's and the fall-back's", got)
+	}
+}
+
+// The Claude Code update mode is the setting update.claude, changed by
+// settings set like any other: applied at once and recorded; a mode the key
+// does not take is a usage error.
+func TestTheUpdateModeIsTheSettingUpdateClaude(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "update.claude", Value: "off"}))
+	if p.NeedsConfirm || p.State != "applied" {
+		t.Fatalf("proposed %+v, want applied at once", p)
+	}
+	if v := keyUpdate.Get(w.o.c.Settings()); v != "off" {
+		t.Fatalf("update.claude is %q, want off", v)
+	}
+	if r := w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "update.claude", Value: "sometimes"}); r.OK ||
+		r.Error.Exit != api.ExitUsage {
+		t.Fatalf("a mode the key does not take: %+v", r)
+	}
+}
+
+func TestTheRolledBackMarkClearsWhenNewStartOptionsComeOnlineAndStaysCleared(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	w.confirmCapacity()
+	w.Advance(3*time.Minute + time.Second)
+	if v := w.o.c.Status().Folders["web"]["settings_rolled_back"]; v.Value != true {
+		t.Fatal("no mark after the fall-back")
+	}
+	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
+		map[string]any{"key": "folder.capacity", "value": "9", "folder": "web"}))
+	w.confirmInEntry(p)
+	w.o.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
+	w.Settle()
+	if v := w.o.c.Status().Folders["web"]["settings_rolled_back"]; v.Value != false {
+		t.Fatal("the mark stayed after the new options came online")
+	}
+	w.Restart()
+	if v := w.o.c.Status().Folders["web"]["settings_rolled_back"]; v.Value != false {
+		t.Fatal("the mark came back at a warden restart")
+	}
+}

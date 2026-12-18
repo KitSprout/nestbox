@@ -1,0 +1,34 @@
+# Checks the program's module and the standard library of the Go version
+# go/go.mod names against the Go vulnerability database. New entries arrive
+# without a change here, so it runs every week, and on demand. The tool
+# modules under tools/ have no dependencies and are not shipped.
+name: govulncheck
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # The Go version the releases are built with: the standard library's
+      # vulnerabilities are those of this version.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: govulncheck
+        working-directory: go
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

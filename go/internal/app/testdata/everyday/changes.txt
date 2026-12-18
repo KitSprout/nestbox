@@ -1,0 +1,6 @@
+$ nestbox changes
+ID        STATE    FOLDER  DESCRIPTION                               FROM
+chg-7K3M  pending  -       defaults.messaging.scope: host -> folder  studio/entry/1
+chg-P3QX  pending  web     folder.service.extra_flags: add --beta    studio/entry/1
+
+To answer one: nestbox changes confirm chg-7K3M

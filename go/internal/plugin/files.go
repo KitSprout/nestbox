@@ -1,0 +1,216 @@
+package plugin
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"nestbox/internal/fsx"
+)
+
+// What the plugin is called, and the names Claude Code derives from it.
+const (
+	// pluginName is the manifest's name; Claude Code names a plugin loaded
+	// through CLAUDE_CODE_PLUGIN_DIRS <name>@inline, and the service settings
+	// file enables it by that name.
+	pluginName = "nestbox"
+	// serverName is the tool process's key in .mcp.json; Claude Code names
+	// its tools mcp__plugin_<plugin>_<server>__<tool>.
+	serverName = "nestbox"
+	// Shell is the executable every hook entry runs: it turns any ending of
+	// the hook program but 0 into 1, so Claude Code never sees 2 (which it
+	// takes as "block").
+	Shell = "/bin/sh"
+	// shellLine is the shell's script. The executable and the event follow
+	// it as $0 and $1, so a path with spaces needs no quoting.
+	shellLine = `"$0" hook "$1" || exit 1`
+)
+
+// Claude Code's limits on a hook entry, in seconds.
+const (
+	hookTimeoutSeconds             = 5
+	hookTimeoutSessionStartSeconds = 10
+)
+
+// Modes of what the plugin writes: the plugin folder holds only text Claude
+// Code reads.
+const fileMode = 0o600
+
+// hookGroup is one group of hook entries the plugin registers: a Claude Code
+// hook event, which is also the hook program's argument.
+type hookGroup struct {
+	Event   string
+	Matcher string // "": every occurrence
+	Async   bool   // Claude Code does not wait for it
+	Seconds int
+}
+
+// hookGroups are the always-on hook events. No group decides or blocks
+// anything. The self-test event is not among them: only the warden runs it.
+var hookGroups = []hookGroup{
+	{Event: "SessionStart", Seconds: hookTimeoutSessionStartSeconds},
+	{Event: "UserPromptSubmit", Seconds: hookTimeoutSeconds},
+	{Event: "Stop", Seconds: hookTimeoutSeconds},
+	{Event: "StopFailure", Seconds: hookTimeoutSeconds},
+	{Event: "Interrupt", Seconds: hookTimeoutSeconds},
+	{Event: "SubagentStart", Seconds: hookTimeoutSeconds},
+	{Event: "SubagentStop", Seconds: hookTimeoutSeconds},
+	{Event: "Notification", Matcher: "permission_prompt|elicitation_dialog", Seconds: hookTimeoutSeconds},
+	{Event: "Notification", Matcher: "elicitation_complete|elicitation_response", Seconds: hookTimeoutSeconds},
+	{Event: "PreToolUse", Matcher: "*", Async: true, Seconds: hookTimeoutSeconds},
+	{Event: "ConfigChange", Seconds: hookTimeoutSeconds},
+	{Event: "SessionEnd", Seconds: hookTimeoutSeconds},
+}
+
+// HookEvents are the names of the hook events the plugin registers, once
+// each, in the order they are written.
+func HookEvents() []string {
+	var out []string
+	for _, g := range hookGroups {
+		if len(out) == 0 || out[len(out)-1] != g.Event {
+			out = append(out, g.Event)
+		}
+	}
+	return out
+}
+
+// HookArgs are the arguments the shell gets for one event's entry: the
+// script, then the executable and the event.
+func HookArgs(exe, event string) []string {
+	return []string{"-c", shellLine, exe, event}
+}
+
+// helpBody is the body of the help skill: what nestbox is, what can be done
+// from a session and where changes are made. It is loaded only when the
+// model uses the skill or the user runs /nestbox:help.
+//
+//go:embed files/help.md
+var helpBody string
+
+// The reference files beside the help skill: the events and the limits, as the
+// program's declarations give them (the reference documents of the same names
+// are the same text). The skill's body says when to read them; they cost
+// nothing until they are read. They are written by the test of the reference
+// documents, which also fails when they are out of date.
+var (
+	//go:embed files/events.md
+	helpEvents []byte
+	//go:embed files/limits.md
+	helpLimits []byte
+)
+
+// helpDescription is the skill's fixed cost in every session: its
+// one-line description.
+const helpDescription = "Show what nestbox is, what can be done from this session and where changes are made."
+
+type hookCommand struct {
+	Type    string   `json:"type"`
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+	Timeout int      `json:"timeout"`
+	Async   bool     `json:"async,omitempty"`
+}
+
+type hookEntry struct {
+	Matcher string        `json:"matcher,omitempty"`
+	Hooks   []hookCommand `json:"hooks"`
+}
+
+// files is every file of the plugin, relative to its folder, with the content
+// the executable exe of nestbox version gives it. The content depends on
+// those two alone.
+func files(exe, version string) (map[string][]byte, error) {
+	if !filepath.IsAbs(exe) {
+		return nil, fmt.Errorf("plugin: the executable %q is not an absolute path", exe)
+	}
+	if version == "" {
+		return nil, errors.New("plugin: no version given")
+	}
+	hooks := map[string][]hookEntry{}
+	for _, g := range hookGroups {
+		hooks[g.Event] = append(hooks[g.Event], hookEntry{Matcher: g.Matcher, Hooks: []hookCommand{{
+			Type: "command", Command: Shell, Args: HookArgs(exe, g.Event), Timeout: g.Seconds, Async: g.Async}}})
+	}
+	type server struct {
+		Command string   `json:"command"`
+		Args    []string `json:"args"`
+	}
+	docs := map[string]any{
+		".claude-plugin/plugin.json": map[string]string{"name": pluginName, "version": version,
+			"description": "nestbox's hooks and tool server; loaded only by services nestbox starts"},
+		"hooks/hooks.json": map[string]any{"hooks": hooks},
+		".mcp.json":        map[string]any{"mcpServers": map[string]server{serverName: {Command: exe, Args: []string{"mcp"}}}},
+	}
+	out := map[string][]byte{}
+	for rel, doc := range docs {
+		b, err := indentJSON(doc)
+		if err != nil {
+			return nil, fmt.Errorf("plugin: %s: %w", rel, err)
+		}
+		out[rel] = b
+	}
+	out["skills/help/SKILL.md"] = []byte("---\nname: help\ndescription: " + helpDescription + "\n---\n\n" + helpBody)
+	out["skills/help/events.md"] = helpEvents
+	out["skills/help/limits.md"] = helpLimits
+	return out, nil
+}
+
+// indentJSON writes v as indented JSON with a final newline, leaving <, > and
+// & as they are.
+func indentJSON(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+// Write puts the plugin of the executable exe of nestbox version into dir,
+// creating it. A file that already holds its content is left alone, so
+// writing again changes nothing. The signature is what install needs.
+func Write(dir, exe, version string) error {
+	want, err := files(exe, version)
+	if err != nil {
+		return err
+	}
+	for rel, content := range want {
+		p := filepath.Join(dir, rel)
+		if have, ok, err := fsx.ReadIfExists(p); err == nil && ok && bytes.Equal(have, content) {
+			continue
+		}
+		if err := fsx.EnsureDir(filepath.Dir(p)); err != nil {
+			return err
+		}
+		if err := fsx.WriteFile(p, content, fileMode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// InPlace reports whether dir holds every file Write would write for exe and
+// version, with that content.
+func InPlace(dir, exe, version string) bool {
+	want, err := files(exe, version)
+	if err != nil {
+		return false
+	}
+	for rel, content := range want {
+		have, ok, err := fsx.ReadIfExists(filepath.Join(dir, rel))
+		if err != nil || !ok || !bytes.Equal(have, content) {
+			return false
+		}
+	}
+	return true
+}
+
+// hookTimeout is Claude Code's limit on a hook entry, which the self-test
+// is held to as well.
+const hookTimeout = hookTimeoutSeconds * time.Second

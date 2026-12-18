@@ -1,0 +1,11 @@
+$ nestbox changes show chg-<id>
+ID:                   chg-<id>
+State:                pending
+Expires:              <time>
+Folder:               -
+Description:          defaults.messaging.scope: host -> folder
+Takes effect:         now
+From:                 studio/entry/1
+Created:              <time>
+Other messages read:  no
+[exit 0]

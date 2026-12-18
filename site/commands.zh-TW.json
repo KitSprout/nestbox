@@ -1,0 +1,1070 @@
+{
+  "backup/about": {
+    "en": "Backups of sessions and folders.",
+    "to": "對話與資料夾的備份。"
+  },
+  "backup/help": {
+    "en": "Show the backup state: the destination, the schedule, the retention and the last run.",
+    "to": "顯示備份狀態：目的地、排程、保留期間與上次執行。"
+  },
+  "backup/details/1": {
+    "en": "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out.",
+    "to": "備份包含資料夾對話的逐字紀錄和 Claude Code 的記憶檔，不含你的專案檔案。`backup.destination` 指定資料夾後，每天在 `backup.schedule` 的時間執行；主機關機時錯過的會補做。`folder.backup.exclude` 可以把某個資料夾排除在外。"
+  },
+  "backup/details/2": {
+    "en": "A run copies what changed and refers to earlier runs for the rest, so leave the run folders to nestbox: it deletes the old ones itself.",
+    "to": "每次執行只複製有變動的部分，其餘沿用先前的備份，所以備份的資料夾請留給 Nestbox 處理；舊的它會自己刪除。"
+  },
+  "backup/examples/1": {
+    "en": "See where backups go, when the next one runs and how the last one went.",
+    "to": "查看備份放在哪裡、下次何時執行、上次結果如何。"
+  },
+  "backup run/help": {
+    "en": "Run a backup now, without confirmation; nestbox backup shows its result.",
+    "to": "立刻執行一次備份，不需要確認；結果用 `nestbox backup` 查看。"
+  },
+  "backup run/examples/1": {
+    "en": "Back up now, outside the daily schedule.",
+    "to": "在每日排程之外立刻備份。"
+  },
+  "backup restore/help": {
+    "en": "Restore a session, or with --folder a folder, from the backups after confirmation; files in the way keep their content under their name with .pre-restore-<time> added, never overwritten.",
+    "to": "確認後從備份還原一個對話，或用 --folder 還原一個資料夾；擋在原位置的檔案會在檔名後面加上 .pre-restore-<time>，不會被覆寫。"
+  },
+  "backup restore/details/1": {
+    "en": "The newest intact copy of each file is used, and the question says how many files are written and how many of them replace one. A session in progress is not restored in place; use `--to` for it.",
+    "to": "每個檔案都使用最新的完整備份，確認時會說明要寫入幾個檔案、其中幾個會取代現有檔案。進行中的對話不會還原到原位置，請改用 `--to`。"
+  },
+  "backup restore/details/2": {
+    "en": "`nestbox changes revert` does not undo a restore; the renamed files are the way back.",
+    "to": "`nestbox changes revert` 不能還原這個動作；要退回，請用改過名的檔案。"
+  },
+  "backup restore/options/--folder <name>": {
+    "en": "restore this folder's sessions and memory",
+    "to": "還原這個資料夾的對話與記憶"
+  },
+  "backup restore/options/--to <path>": {
+    "en": "restore under this absolute path instead of the original place",
+    "to": "還原到這個絕對路徑底下，不放回原位置"
+  },
+  "backup restore/examples/1": {
+    "en": "Put one session's transcript back in its original place.",
+    "to": "把一個對話的逐字紀錄放回原位置。"
+  },
+  "backup restore/examples/2": {
+    "en": "Write a folder's sessions and memory under another path and leave the originals alone.",
+    "to": "把資料夾的對話與記憶寫到另一個路徑，原本的檔案不動。"
+  },
+  "blocked/about": {
+    "en": "Content kept of inputs nestbox refused.",
+    "to": "被 Nestbox 拒絕的輸入所保留的內容。"
+  },
+  "blocked/help": {
+    "en": "List the kept blocked items, newest first, without their content; 30 unless --limit says otherwise.",
+    "to": "列出保留下來的遭拒項目，最新的在前，不顯示內容；沒有指定 --limit 時列出 30 筆。"
+  },
+  "blocked/details/1": {
+    "en": "When the inbox refuses a session's message, its text is kept here so that you can read it. REASON says why it was refused: `scope` (the sender may not write there), `rate`, `size`, `capacity` (the inbox is full), `target_unknown` or `source`.",
+    "to": "收件夾拒絕對話寄來的訊息時，內容會保留在這裡讓你查看。REASON 是拒絕的原因：`scope`（寄件者不能寄到那裡）、`rate`（太頻繁）、`size`（太大）、`capacity`（收件夾已滿）、`target_unknown`（找不到收件對象）或 `source`（來源不允許）。"
+  },
+  "blocked/details/2": {
+    "en": "Items are deleted after `blocked.retention`; before that the oldest go first once all of them together pass `blocked.total_mb`.",
+    "to": "項目超過 `blocked.retention` 後刪除；在那之前，總大小超過 `blocked.total_mb` 時，從最舊的開始刪除。"
+  },
+  "blocked/list": {
+    "en": "A list with the columns ID, FROM, TO, TIME, REASON, SIZE; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, FROM, TO, TIME, REASON, SIZE；`-q` 只印出 id，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+  },
+  "blocked/options/--since <time>": {
+    "en": "only items from this time or this long ago",
+    "to": "只列出這個時間以後，或這段時間以內的項目"
+  },
+  "blocked/options/--until <time>": {
+    "en": "only items up to this time or this long ago",
+    "to": "只列出這個時間以前，或這段時間以前的項目"
+  },
+  "blocked/examples/1": {
+    "en": "List what was refused and kept.",
+    "to": "列出被拒絕並保留下來的項目。"
+  },
+  "blocked/examples/2": {
+    "en": "List at most ten items of the last seven days.",
+    "to": "列出最近七天的項目，最多十筆。"
+  },
+  "blocked read/help": {
+    "en": "Show one kept blocked item with its source, its text shown as data; the command needs a terminal of your own, and a session reads an item only through its tool, which asks you first.",
+    "to": "顯示一筆保留下來的遭拒項目與它的來源，內容只當成資料顯示；這個指令要在你自己的終端機執行，對話只能透過自己的工具讀取，而且會先問你。"
+  },
+  "blocked read/details/1": {
+    "en": "Of an item larger than `blocked.max_entry_kb` only the start is kept.",
+    "to": "項目大於 `blocked.max_entry_kb` 時，只保留開頭的部分。"
+  },
+  "blocked read/examples/1": {
+    "en": "Read one item with its sender, its target and the reason it was refused.",
+    "to": "查看一筆項目的內容、寄件者、收件對象與拒絕原因。"
+  },
+  "blocked delete/help": {
+    "en": "Delete one kept blocked item after confirmation.",
+    "to": "確認後刪除一筆保留下來的遭拒項目。"
+  },
+  "blocked delete/examples/1": {
+    "en": "Delete one item now instead of waiting for its retention to end.",
+    "to": "立刻刪除一筆項目，不等保留期間結束。"
+  },
+  "changes/about": {
+    "en": "Changes to settings and folders, and their confirmation.",
+    "to": "設定與資料夾的變更，以及變更的確認。"
+  },
+  "changes/help": {
+    "en": "List the changes waiting for your answer; --all adds the others with their state, newest first.",
+    "to": "列出等你回答的變更；加上 --all 也列出其他變更與狀態，最新的在前。"
+  },
+  "changes/details/1": {
+    "en": "A change waits here when it was asked for in an entry session, or when one of nestbox's settings files was edited by hand in a way that needs your confirmation. It expires after `changes.expiry`; one made by a hand edit stays until you answer it.",
+    "to": "從入口的對話提出的變更，或手動編輯 Nestbox 設定檔而需要你確認的變更，都會在這裡等候。超過 `changes.expiry` 就會過期；手動編輯產生的變更會一直等到你回答為止。"
+  },
+  "changes/details/2": {
+    "en": "STATE is pending, applying, applied, failed, rejected, expired or superseded (a newer change of the same thing replaced it).",
+    "to": "STATE 有 pending（等候回答）、applying（套用中）、applied（已套用）、failed（失敗）、rejected（已拒絕）、expired（已過期）或 superseded（已被同一項目的較新變更取代）。"
+  },
+  "changes/list": {
+    "en": "A list with the columns ID, STATE, FOLDER, DESCRIPTION, FROM; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, STATE, FOLDER, DESCRIPTION, FROM；`-q` 只印出 id，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+  },
+  "changes/options/--all": {
+    "en": "include the changes that are not pending",
+    "to": "也列出不在等候中的變更"
+  },
+  "changes/examples/1": {
+    "en": "List what waits for your answer.",
+    "to": "列出等你回答的變更。"
+  },
+  "changes/examples/2": {
+    "en": "List the last 100 changes in every state.",
+    "to": "列出最近 100 筆變更，不論狀態。"
+  },
+  "changes show/help": {
+    "en": "Show one recorded change and its state.",
+    "to": "顯示一筆變更紀錄與它的狀態。"
+  },
+  "changes show/examples/1": {
+    "en": "See what a change does, who asked for it, when it takes effect and its state.",
+    "to": "查看變更的內容、由誰提出、何時生效與目前狀態。"
+  },
+  "changes confirm/help": {
+    "en": "Show a pending change and confirm it when you answer yes.",
+    "to": "顯示一筆等候中的變更，你回答 yes 後就確認。"
+  },
+  "changes confirm/details/1": {
+    "en": "Any answer but yes leaves the change pending; `nestbox changes reject` ends it.",
+    "to": "回答 yes 以外的內容，變更都會繼續等候；要結束它，請用 `nestbox changes reject`。"
+  },
+  "changes confirm/examples/1": {
+    "en": "Read a pending change and apply it by answering y.",
+    "to": "閱讀一筆等候中的變更，回答 y 就套用。"
+  },
+  "changes reject/help": {
+    "en": "Reject a pending change.",
+    "to": "拒絕一筆等候中的變更。"
+  },
+  "changes reject/details/1": {
+    "en": "A confirmed change that keeps failing to apply is ended the same way: it is not tried again, and the steps already made stay.",
+    "to": "已確認但一直套用失敗的變更，也用同樣方式結束：不再重試，已經完成的步驟會保留。"
+  },
+  "changes reject/examples/1": {
+    "en": "Turn a pending change down, so that nothing is applied.",
+    "to": "拒絕一筆等候中的變更，什麼都不套用。"
+  },
+  "changes revert/help": {
+    "en": "Undo a recorded change by restoring the previous version.",
+    "to": "還原一筆已記錄的變更，恢復成變更前的內容。"
+  },
+  "changes revert/details/1": {
+    "en": "Settings, Claude Code settings, expiries and enabling or disabling a folder can be undone. Adding or removing a folder, a restore and a deletion cannot: add or remove the folder again instead.",
+    "to": "設定、Claude Code 設定、到期時間，以及資料夾的啟用與停用都可以還原。加入或移除資料夾、從備份還原與刪除則不行；資料夾請重新加入或移除。"
+  },
+  "changes revert/details/2": {
+    "en": "Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes.",
+    "to": "還原本身也是一筆變更：原本的變更需要確認時，還原也會先問你，並記下它還原的是哪一筆變更（id）。"
+  },
+  "changes revert/examples/1": {
+    "en": "Put back what an applied change replaced.",
+    "to": "恢復成變更套用前的內容。"
+  },
+  "diag/about": {
+    "en": "Timings and the report archive for a bug report.",
+    "to": "回報問題用的時間統計與報告封存檔。"
+  },
+  "diag perf/help": {
+    "en": "Show, from the timing records of the logs, how often nestbox answered requests, how often they failed, and the p50, p95, p99 and maximum time an answer took.",
+    "to": "依日誌的計時紀錄，顯示 Nestbox 回應要求的次數、失敗次數，以及回應時間的 p50、p95、p99 與最大值。"
+  },
+  "diag perf/details/1": {
+    "en": "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes hours and minutes (`48h`, `90m`), not days, or a time such as `2026-12-12 14:00`.",
+    "to": "它直接讀取日誌檔，所以 Nestbox 停止時也能用，最早可以查到日誌保留的範圍（`limits.log_retention`）。`--since` 接受時與分（`48h`、`90m`），不接受天數，也可以用時間，例如 `2026-12-12 14:00`。"
+  },
+  "diag perf/options/--since <duration>": {
+    "en": "only records from this long ago, or from a time",
+    "to": "只計入這段時間以內，或某個時間以後的紀錄"
+  },
+  "diag perf/options/--op <name>": {
+    "en": "only timing records of this name; core.request is the one nestbox writes",
+    "to": "只計入這個名稱的計時紀錄；Nestbox 寫入的是 core.request"
+  },
+  "diag perf/examples/1": {
+    "en": "See how fast nestbox answered its requests in the last day.",
+    "to": "查看 Nestbox 最近一天回應要求的速度。"
+  },
+  "diag bundle/help": {
+    "en": "Write one archive to the current folder for a bug report: the recent logs, the status, the versions, the events, the settings with secrets masked and the keeper's state.",
+    "to": "在目前的資料夾寫出一個回報問題用的封存檔，內含近期日誌、狀態、版本、事件、遮蔽機密後的設定，以及 keeper 的狀態。"
+  },
+  "diag bundle/details/1": {
+    "en": "The file is `nestbox-bundle-<time>.tar.gz`. Masked are the settings whose names hold a word such as token, password or secret, and the environment values in the keeper's state. The logs, the events and the status still hold folder names and paths, so look through the archive before you share it.",
+    "to": "檔名是 `nestbox-bundle-<time>.tar.gz`。名稱含有 token、password、secret 等字的設定，以及 keeper 狀態裡的環境變數值都會遮蔽。日誌、事件與狀態仍然含有資料夾名稱和路徑，分享前請先看過內容。"
+  },
+  "diag bundle/examples/1": {
+    "en": "Write the archive for a bug report into the current folder.",
+    "to": "在目前的資料夾寫出回報問題用的封存檔。"
+  },
+  "events/about": {
+    "en": "Open events and the record of earlier ones.",
+    "to": "未關閉的事件，以及先前事件的紀錄。"
+  },
+  "events/help": {
+    "en": "List the open events with their ids, newest first; --all adds the closed ones and the records.",
+    "to": "列出未關閉的事件與 id，最新的在前；加上 --all 也列出已關閉的事件與純紀錄。"
+  },
+  "events/details/1": {
+    "en": "An open event says what is wrong and what to do. Many close by themselves once the cause is gone; close the others with `nestbox events ack`. A record only tells what happened and needs nothing.",
+    "to": "未關閉的事件會說明哪裡有問題、該怎麼做。許多事件在原因消失後會自己關閉，其他的用 `nestbox events ack` 關閉。純紀錄只說明發生過什麼，不需要處理。"
+  },
+  "events/list": {
+    "en": "A list with the columns ID, CODE, FOLDER, STATE, CREATED, MESSAGE; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, CODE, FOLDER, STATE, CREATED, MESSAGE；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+  },
+  "events/options/--all": {
+    "en": "include closed events and records",
+    "to": "也列出已關閉的事件與純紀錄"
+  },
+  "events/examples/1": {
+    "en": "List what needs you now.",
+    "to": "列出現在需要你處理的事件。"
+  },
+  "events/examples/2": {
+    "en": "List the last 100 events, closed ones and records included.",
+    "to": "列出最近 100 筆事件，包含已關閉的與純紀錄。"
+  },
+  "events ack/help": {
+    "en": "Acknowledge an open event; it closes and the terminal is recorded as who acknowledged it.",
+    "to": "確認一個未關閉的事件；事件會關閉，並記錄是從終端機確認的。"
+  },
+  "events ack/details/1": {
+    "en": "For some events the acknowledgement is the answer: for `account_changed` it accepts the new account, and for `usage_read_spent` it lets the usage readings go on.",
+    "to": "有些事件的確認就是你的回答：確認 `account_changed` 表示接受新帳號，確認 `usage_read_spent` 表示讓用量讀取繼續。"
+  },
+  "events ack/examples/1": {
+    "en": "Close an event you have dealt with.",
+    "to": "關閉一個你已經處理好的事件。"
+  },
+  "folders/about": {
+    "en": "The listed folders: add, remove, enable, disable, restart and expire them, and their daily record.",
+    "to": "清單上的資料夾：加入、移除、啟用、停用、重啟、設定到期，以及每日紀錄。"
+  },
+  "folders/help": {
+    "en": "List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.",
+    "to": "列出主機入口與清單上的每個資料夾，含路徑、是否啟用、到期時間與訂閱內容。"
+  },
+  "folders/details/1": {
+    "en": "This is the list as you set it up; whether a folder's service is online is in `nestbox status`.",
+    "to": "這裡顯示的是你設定的清單；資料夾的服務是否在線，請看 `nestbox status`。"
+  },
+  "folders/list": {
+    "en": "A list with the columns FOLDER, PATH, STATE, EXPIRES, ON EXPIRY, SUBSCRIBE; `-q` prints only the folders, one per line.",
+    "to": "清單的欄位是 FOLDER, PATH, STATE, EXPIRES, ON EXPIRY, SUBSCRIBE；`-q` 只印出資料夾名稱，一行一個。"
+  },
+  "folders/examples/1": {
+    "en": "List every folder with its path, state and expiry.",
+    "to": "列出每個資料夾的路徑、狀態與到期時間。"
+  },
+  "folders/examples/2": {
+    "en": "Print only the names, for a script.",
+    "to": "只印出名稱，供腳本使用。"
+  },
+  "add/help": {
+    "en": "Add a folder to the list; its service starts and comes online.",
+    "to": "把資料夾加入清單；它的服務會啟動並上線。"
+  },
+  "add/details/1": {
+    "en": "Without `--name` the name comes from the folder's: lowercase letters, digits and hyphens, at most 24 characters, with `-2`, `-3` and so on when it is taken. The name of a removed folder is never given again, and a name cannot be changed later.",
+    "to": "沒有指定 `--name` 時，名稱取自資料夾：小寫字母、數字與連字號，最多 24 個字元，已被使用時加上 `-2`、`-3` 等。移除過的資料夾名稱不會再使用，名稱之後也不能更改。"
+  },
+  "add/details/2": {
+    "en": "Adding trusts the folder, or the whole git repository it belongs to: Claude Code started there runs its hooks and settings without asking. The command waits up to `folders.add_wait` for the service to come online; if that takes longer, the folder stays on the list and nestbox keeps trying.",
+    "to": "加入代表信任這個資料夾，或它所屬的整個 git 儲存庫：在那裡啟動的 Claude Code 會直接執行其中的 hook 與設定，不再詢問。指令最多等 `folders.add_wait`，讓服務上線；超過時資料夾仍在清單上，Nestbox 會繼續嘗試。"
+  },
+  "add/options/--name <name>": {
+    "en": "the name to use instead of the folder's own",
+    "to": "使用這個名稱，不用資料夾本身的名稱"
+  },
+  "add/options/--expires <time>": {
+    "en": "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d",
+    "to": "資料夾何時到期：主機時區的時間，例如 2026-12-31 18:00，或從現在起算的長度，例如 30d"
+  },
+  "add/options/--expire-action <action>": {
+    "en": "what happens at expiry: disable or remove",
+    "to": "到期時的動作：disable（停用）或 remove（移除）"
+  },
+  "add/examples/1": {
+    "en": "List a folder under its own name.",
+    "to": "用資料夾本身的名稱加入清單。"
+  },
+  "add/examples/2": {
+    "en": "List a folder under a name you choose and disable it after 30 days.",
+    "to": "用你選的名稱加入清單，並在 30 天後停用。"
+  },
+  "disable/help": {
+    "en": "Disable a folder: its service stops once the folder is idle, or at once with --now.",
+    "to": "停用資料夾：服務在資料夾閒置後停止，加上 --now 則立刻停止。"
+  },
+  "disable/details/1": {
+    "en": "The folder keeps its name and its settings. If it stays busy for more than four minutes, the command ends and the folder is disabled later, once it is idle.",
+    "to": "資料夾會保留名稱與設定。如果持續忙碌超過四分鐘，指令會先結束，等資料夾閒置後再停用。"
+  },
+  "disable/details/2": {
+    "en": "The folder's old sessions stay, but after about four hours without the service they cannot be continued.",
+    "to": "資料夾原有的對話會保留，但服務停止約四小時後就無法繼續。"
+  },
+  "disable/options/--now": {
+    "en": "stop at once, not when the folder is idle",
+    "to": "立刻停止，不等資料夾閒置"
+  },
+  "disable/examples/1": {
+    "en": "Stop a folder's service once the folder is idle.",
+    "to": "等資料夾閒置後停止它的服務。"
+  },
+  "disable/examples/2": {
+    "en": "Stop it at once, in the middle of a turn if need be.",
+    "to": "立刻停止，即使正在執行工作。"
+  },
+  "enable/help": {
+    "en": "Enable a disabled folder: its service starts again.",
+    "to": "啟用已停用的資料夾：它的服務會再次啟動。"
+  },
+  "enable/details/1": {
+    "en": "The command waits up to `folders.add_wait` for the service to come online. An expiry that has passed is cleared.",
+    "to": "指令最多等 `folders.add_wait`，讓服務上線。已經過了的到期時間會清除。"
+  },
+  "enable/examples/1": {
+    "en": "Start a disabled folder's service again.",
+    "to": "再次啟動已停用資料夾的服務。"
+  },
+  "remove/help": {
+    "en": "Remove a folder from the list: its service stops once the folder is idle, or at once with --now; its files on disk stay.",
+    "to": "把資料夾從清單移除：服務在資料夾閒置後停止，加上 --now 則立刻停止；磁碟上的檔案會保留。"
+  },
+  "remove/details/1": {
+    "en": "The folder's sessions stay in the Claude app until you archive them there. The trust nestbox wrote for the folder is taken back unless another listed folder uses it. The name is never given to another folder.",
+    "to": "資料夾的對話會留在 Claude App，直到你在那裡封存。Nestbox 為這個資料夾寫入的信任會收回，除非清單上有其他資料夾也在使用。這個名稱不會再給其他資料夾。"
+  },
+  "remove/options/--now": {
+    "en": "stop at once, not when the folder is idle",
+    "to": "立刻停止，不等資料夾閒置"
+  },
+  "remove/examples/1": {
+    "en": "Take a folder off the list once it is idle.",
+    "to": "等資料夾閒置後從清單移除。"
+  },
+  "remove/examples/2": {
+    "en": "Take it off at once, in the middle of a turn if need be.",
+    "to": "立刻移除，即使正在執行工作。"
+  },
+  "expire/help": {
+    "en": "Set or change a folder's expiry, or cancel it.",
+    "to": "設定或更改資料夾的到期時間，或取消到期。"
+  },
+  "expire/details/1": {
+    "en": "When the time has come and the folder is idle, it is disabled or removed without asking again; nothing on disk is deleted. A length of time is written in minutes, hours, days or weeks: `90m`, `12h`, `30d`, `2w`.",
+    "to": "時間到了而且資料夾閒置時，就會停用或移除，不再詢問；磁碟上的內容都不會刪除。時間長度以分、時、日或週表示：`90m`、`12h`、`30d`、`2w`。"
+  },
+  "expire/options/--cancel": {
+    "en": "cancel the expiry",
+    "to": "取消到期"
+  },
+  "expire/examples/1": {
+    "en": "Disable a folder in 30 days.",
+    "to": "在 30 天後停用資料夾。"
+  },
+  "expire/examples/2": {
+    "en": "Take a folder off the list at a set time, in the host's time zone.",
+    "to": "在指定時間把資料夾從清單移除，以主機的時區為準。"
+  },
+  "expire/examples/3": {
+    "en": "Cancel the expiry.",
+    "to": "取消到期。"
+  },
+  "restart/help": {
+    "en": "Restart a folder's service once the folder is idle, or at once with --now; --all first restarts nestbox's background process (the warden), which stops no service, then every enabled folder's service.",
+    "to": "等資料夾閒置後重啟它的服務，加上 --now 則立刻重啟；--all 會先重啟 Nestbox 的背景程序（warden），這一步不會停止任何服務，接著重啟每個已啟用資料夾的服務。"
+  },
+  "restart/details/1": {
+    "en": "The command does not wait: for a busy folder the restart follows later by itself. A disabled folder is not restarted; enable it instead.",
+    "to": "指令不會等待：資料夾忙碌時，稍後會自己重啟。已停用的資料夾不會重啟，請改用啟用。"
+  },
+  "restart/options/--all": {
+    "en": "restart nestbox's background process, then every enabled folder's service",
+    "to": "先重啟 Nestbox 的背景程序，再重啟每個已啟用資料夾的服務"
+  },
+  "restart/options/--now": {
+    "en": "restart at once, not when the folder is idle",
+    "to": "立刻重啟，不等資料夾閒置"
+  },
+  "restart/examples/1": {
+    "en": "Restart a folder's service once the folder is idle.",
+    "to": "等資料夾閒置後重啟它的服務。"
+  },
+  "restart/examples/2": {
+    "en": "Restart it at once, in the middle of a turn if need be.",
+    "to": "立刻重啟，即使正在執行工作。"
+  },
+  "restart/examples/3": {
+    "en": "Restart nestbox's background process, then every folder once it is idle.",
+    "to": "先重啟 Nestbox 的背景程序，再等每個資料夾閒置後重啟。"
+  },
+  "folders history/help": {
+    "en": "List the daily record per folder, newest first; 50 rows unless --limit says otherwise.",
+    "to": "列出每個資料夾的每日紀錄，最新的在前；沒有指定 --limit 時列出 50 列。"
+  },
+  "folders history/details/1": {
+    "en": "UNPLANNED counts the restarts after the service ended by itself or could not be reached. OFFLINE is the time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, counted apart from it.",
+    "to": "UNPLANNED 是服務自己結束或連不上而重啟的次數。OFFLINE 是資料夾不在線的時間；UNOBSERVED 是 Nestbox 或主機沒有執行的時間，兩者分開計算。"
+  },
+  "folders history/details/2": {
+    "en": "A day is kept for `folders.history_retention`, and `folders.history` turns the record off.",
+    "to": "每日紀錄保留 `folders.history_retention` 這麼久；`folders.history` 可以關閉紀錄。"
+  },
+  "folders history/list": {
+    "en": "A list with the columns DAY, FOLDER, RESTARTS, UNPLANNED, OFFLINE, UNOBSERVED, VERSIONS; `-q` prints only the folders, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 DAY, FOLDER, RESTARTS, UNPLANNED, OFFLINE, UNOBSERVED, VERSIONS；`-q` 只印出資料夾名稱，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
+  },
+  "folders history/options/--folder <name>": {
+    "en": "only this folder",
+    "to": "只列出這個資料夾"
+  },
+  "folders history/options/--since <time>": {
+    "en": "only days from this time or this long ago",
+    "to": "只列出這個時間以後，或這段時間以內的日期"
+  },
+  "folders history/options/--until <time>": {
+    "en": "only days up to this time or this long ago",
+    "to": "只列出這個時間以前，或這段時間以前的日期"
+  },
+  "folders history/examples/1": {
+    "en": "See how a folder did in the last seven days.",
+    "to": "查看資料夾最近七天的狀況。"
+  },
+  "folders history/examples/2": {
+    "en": "List every day since a date, for every folder.",
+    "to": "列出某個日期以後的每一天，包含所有資料夾。"
+  },
+  "inbox/about": {
+    "en": "The host's inbox: messages for its folders and sessions.",
+    "to": "主機的收件夾：給資料夾與對話的訊息。"
+  },
+  "inbox/help": {
+    "en": "List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.",
+    "to": "列出收件夾裡未處理的訊息與未關閉的待處理事件；加上 --all 也列出已結束的訊息，最新的在前。"
+  },
+  "inbox/details/1": {
+    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.",
+    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話處理它，或由你標記。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
+  },
+  "inbox/details/2": {
+    "en": "Ended messages are deleted after `inbox.finished_retention`.",
+    "to": "已結束的訊息超過 `inbox.finished_retention` 後刪除。"
+  },
+  "inbox/list": {
+    "en": "A list with the columns ID, STATE, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, STATE, FROM, TO, RECEIVED, CLAIMED BY, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+  },
+  "inbox/options/--folder <name>": {
+    "en": "only messages for this folder and its sessions",
+    "to": "只列出給這個資料夾與其中對話的訊息"
+  },
+  "inbox/options/--state <state>": {
+    "en": "only messages in this state: unread, read, in_progress, done, skipped or expired",
+    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、in_progress（處理中）、done（完成）、skipped（略過）或 expired（過期）"
+  },
+  "inbox/options/--all": {
+    "en": "include handled, skipped and expired messages",
+    "to": "也列出已處理、略過與過期的訊息"
+  },
+  "inbox/options/--since <time>": {
+    "en": "only messages received from this time or this long ago",
+    "to": "只列出這個時間以後，或這段時間以內收到的訊息"
+  },
+  "inbox/options/--until <time>": {
+    "en": "only messages received up to this time or this long ago",
+    "to": "只列出這個時間以前，或這段時間以前收到的訊息"
+  },
+  "inbox/examples/1": {
+    "en": "List the messages still to be handled, and the open events.",
+    "to": "列出還要處理的訊息與未關閉的事件。"
+  },
+  "inbox/examples/2": {
+    "en": "List what a folder has not read yet.",
+    "to": "列出某個資料夾還沒讀的訊息。"
+  },
+  "inbox/examples/3": {
+    "en": "List at most 100 entries, ended messages and closed events included.",
+    "to": "最多列出 100 筆，包含已結束的訊息與已關閉的事件。"
+  },
+  "inbox read/help": {
+    "en": "Show one message in full, with its state and history; reading it here changes nothing.",
+    "to": "顯示一則訊息的全文、狀態與歷史；在這裡讀取不會改變任何東西。"
+  },
+  "inbox read/examples/1": {
+    "en": "Read one message in full.",
+    "to": "閱讀一則訊息的全文。"
+  },
+  "inbox mark/help": {
+    "en": "Mark a message done, skipped or unread.",
+    "to": "把訊息標記為 done（完成）、skipped（略過）或 unread（未讀）。"
+  },
+  "inbox mark/details/1": {
+    "en": "A message that has expired cannot be marked, only deleted.",
+    "to": "過期的訊息不能標記，只能刪除。"
+  },
+  "inbox mark/examples/1": {
+    "en": "Close a message you have dealt with yourself.",
+    "to": "把你自己處理好的訊息標記為完成。"
+  },
+  "inbox mark/examples/2": {
+    "en": "Put a message back to be handled again.",
+    "to": "把訊息放回去，重新處理。"
+  },
+  "inbox delete/help": {
+    "en": "Delete a message from the inbox after confirmation.",
+    "to": "確認後從收件夾刪除一則訊息。"
+  },
+  "inbox delete/examples/1": {
+    "en": "Delete a message for good.",
+    "to": "永久刪除一則訊息。"
+  },
+  "install/about": {
+    "en": "Setting up and removing nestbox on this host.",
+    "to": "在這台主機安裝與移除 Nestbox。"
+  },
+  "install/help": {
+    "en": "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS) and nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel).",
+    "to": "在這台主機設定 Nestbox：放置程式、下載並驗證 Claude Code、檢查登入，並註冊系統服務。過程只會問登入，以及 --entry 指定的資料夾已經有 CLAUDE.md 時，要不要用入口自己的內容覆寫（預設不覆寫）。之後要更換入口的位置，只能先執行 nestbox uninstall 再重新安裝。已完成的步驟會略過，所以可以重複執行。安裝後可以選擇執行：`nestbox autostart on`（在 macOS 上開機啟動）與 `nestbox settings claude-set autoUpdatesChannel stable --user`（使用 Claude Code 的穩定通道）。"
+  },
+  "install/details/1": {
+    "en": "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.",
+    "to": "入口是 Nestbox 自己的資料夾：在 Claude App 裡，從它的對話提出資料夾與設定的變更。如果 `nestbox` 指令所在的資料夾不在你的 PATH 裡，安裝時會說明開新的終端機（Linux 上是重新登入）是否就能找到它，或要把哪一行加到哪個啟動檔。"
+  },
+  "install/options/--entry <path>": {
+    "en": "the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install",
+    "to": "入口工作資料夾的絕對路徑，取代資料位置旁的 nestbox-entry；只能在安裝時指定"
+  },
+  "install/examples/1": {
+    "en": "Set up nestbox on this host.",
+    "to": "在這台主機設定 Nestbox。"
+  },
+  "install/examples/2": {
+    "en": "Use a folder of your own for the entry and keep the CLAUDE.md it has.",
+    "to": "用你自己的資料夾當入口，並保留裡面的 CLAUDE.md。"
+  },
+  "autostart on/help": {
+    "en": "Start nestbox at boot on macOS: install the system service that starts it before anyone logs in; it asks for the administrator password. Elsewhere start at boot comes with the system service and nothing changes.",
+    "to": "在 macOS 上讓 Nestbox 開機啟動：安裝系統服務，在任何人登入前就啟動；會詢問管理員密碼。其他系統的系統服務已經包含開機啟動，不會有任何變更。"
+  },
+  "autostart on/details/1": {
+    "en": "On a Mac with an encrypted disk and no automatic login, someone must still unlock it after a reboot before nestbox can run.",
+    "to": "Mac 的磁碟有加密又沒有自動登入時，重開機後仍然要有人解鎖，Nestbox 才能執行。"
+  },
+  "autostart on/examples/1": {
+    "en": "Start the folders after a reboot before anyone logs in.",
+    "to": "重開機後，在任何人登入前就啟動資料夾。"
+  },
+  "autostart off/help": {
+    "en": "Stop starting nestbox at boot on macOS: remove the system service; it asks for the administrator password.",
+    "to": "在 macOS 上取消 Nestbox 的開機啟動：移除系統服務；會詢問管理員密碼。"
+  },
+  "autostart off/examples/1": {
+    "en": "Stop starting nestbox at boot.",
+    "to": "取消 Nestbox 的開機啟動。"
+  },
+  "uninstall/help": {
+    "en": "Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings and inbox stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.",
+    "to": "從這台主機移除 Nestbox：停止所有服務，移除它的系統服務與 nestbox 指令連結，並收回由 Nestbox 寫入的 Remote Control 同意與入口資料夾的信任；紀錄、設定與收件夾會保留，加上 --purge 則連同這些（資料位置）與入口的工作資料夾一起刪除。執行前會列出要做的事，並詢問 yes 或 no（預設 no）；登入不受影響。"
+  },
+  "uninstall/details/1": {
+    "en": "Your folders, their trust and your Claude Code settings stay in both cases.",
+    "to": "不論哪一種方式，你的資料夾、它們的信任與你的 Claude Code 設定都會保留。"
+  },
+  "uninstall/options/--purge": {
+    "en": "also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it)",
+    "to": "同時刪除資料位置與入口的工作資料夾（不是 Nestbox 建立的資料夾會保留，只移除 Nestbox 放進去的內容）"
+  },
+  "uninstall/examples/1": {
+    "en": "Remove nestbox and keep its data.",
+    "to": "移除 Nestbox，保留它的資料。"
+  },
+  "uninstall/examples/2": {
+    "en": "Remove nestbox together with its data and the entry's folder.",
+    "to": "移除 Nestbox，並刪除它的資料與入口資料夾。"
+  },
+  "login/about": {
+    "en": "The login the services use.",
+    "to": "服務使用的登入。"
+  },
+  "login/help": {
+    "en": "Show the login nestbox's services use: its state and the window in which it ends.",
+    "to": "顯示 Nestbox 的服務使用的登入：狀態，以及會在哪段時間內到期。"
+  },
+  "login/details/1": {
+    "en": "An event reminds you before the end, on the days `login.remind_days` lists.",
+    "to": "到期前，會依 `login.remind_days` 列出的天數用事件提醒你。"
+  },
+  "login/examples/1": {
+    "en": "See whether the login is valid and when it ends.",
+    "to": "查看登入是否有效、何時到期。"
+  },
+  "login renew/help": {
+    "en": "Renew the login in this terminal: open the URL shown, log in, and paste the code at the prompt.",
+    "to": "在這個終端機更新登入：打開顯示的網址登入，再把代碼貼到提示處。"
+  },
+  "login renew/details/1": {
+    "en": "It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login.",
+    "to": "透過 SSH 也可以使用：用任何裝置的瀏覽器打開網址即可。代碼要在 15 分鐘內輸入；沒有輸入代碼就按 Enter，原本的登入不變。更新後，每個執行中的服務會在閒置時重啟一次，改用新的登入。"
+  },
+  "login renew/details/2": {
+    "en": "If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it cannot be copied first.",
+    "to": "更新失敗時會放回原本的登入；登入存在 macOS 鑰匙圈時例外，因為無法事先複製。"
+  },
+  "login renew/examples/1": {
+    "en": "Log in again from this terminal.",
+    "to": "從這個終端機重新登入。"
+  },
+  "logs/about": {
+    "en": "The logs and the debug switch.",
+    "to": "日誌與除錯開關。"
+  },
+  "logs/help": {
+    "en": "Show the logs, one line for each record, oldest first, read from the files without the warden. --comp, --folder, --level (that level and above), --since (a duration back such as 2h, or a time) and --cid select records; without --since or --limit the newest 100 are shown, and timing records only with --comp. --debug turns debug records on for a component, folder:<name> or * for the time given with --for, beside the log.debug setting.",
+    "to": "顯示日誌，一筆紀錄一行，最舊的在前；直接讀取檔案，不經過 warden。用 --comp、--folder、--level（這個等級以上）、--since（往回算的長度，例如 2h，或某個時間）與 --cid 篩選紀錄；沒有 --since 或 --limit 時顯示最新的 100 筆，計時紀錄只有加上 --comp 才會顯示。--debug 對某個元件、folder:<name> 或 * 開啟除錯紀錄，維持 --for 指定的時間，與 log.debug 設定各自獨立。"
+  },
+  "logs/details/1": {
+    "en": "`--since` takes hours and minutes (`48h`, `90m`), not days, or a time. `--debug` and `--for` go together and take no other option. The records of one request share a `cid`, so `--cid` follows a request through the logs.",
+    "to": "`--since` 接受時與分（`48h`、`90m`）或時間，不接受天數。`--debug` 與 `--for` 要一起使用，不能搭配其他選項。同一個要求的紀錄有相同的 `cid`，所以用 `--cid` 可以在日誌裡追蹤一個要求。"
+  },
+  "logs/options/--comp <name>": {
+    "en": "only this component",
+    "to": "只顯示這個元件"
+  },
+  "logs/options/--folder <name>": {
+    "en": "only this folder",
+    "to": "只顯示這個資料夾"
+  },
+  "logs/options/--level <level>": {
+    "en": "this level and above: debug, info, warn, error",
+    "to": "這個等級以上：debug、info、warn、error"
+  },
+  "logs/options/--since <time>": {
+    "en": "records from a duration ago, or from a time",
+    "to": "這段時間以內，或某個時間以後的紀錄"
+  },
+  "logs/options/--limit <n>": {
+    "en": "the newest n records; 0 shows all; without it the newest 100, or all with --since",
+    "to": "最新的 n 筆紀錄；0 表示全部。沒有指定時顯示 100 筆，有 --since 時顯示全部"
+  },
+  "logs/options/--cid <id>": {
+    "en": "records of one correlation id",
+    "to": "同一個關聯 id 的紀錄"
+  },
+  "logs/options/--debug <selector>": {
+    "en": "turn debug records on for a component, folder:<name> or *",
+    "to": "對某個元件、folder:<name> 或 * 開啟除錯紀錄"
+  },
+  "logs/options/--for <duration>": {
+    "en": "how long the debug switch stays on, such as 10m",
+    "to": "除錯開關維持多久，例如 10m"
+  },
+  "logs/examples/1": {
+    "en": "Show the newest 100 records.",
+    "to": "顯示最新的 100 筆紀錄。"
+  },
+  "logs/examples/2": {
+    "en": "Show the warnings and errors of the last two hours.",
+    "to": "顯示最近兩小時的警告與錯誤。"
+  },
+  "logs/examples/3": {
+    "en": "Show a folder's records from a time on.",
+    "to": "顯示某個資料夾從某個時間起的紀錄。"
+  },
+  "logs/examples/4": {
+    "en": "Record a folder in more detail for ten minutes.",
+    "to": "在十分鐘內，更詳細地記錄一個資料夾。"
+  },
+  "sessions/about": {
+    "en": "Sessions of the services, current and earlier.",
+    "to": "服務的對話，包含目前與先前的。"
+  },
+  "sessions/help": {
+    "en": "List the active sessions, or show one; a search filter (--all, --since, --until, --title, --state) searches every session, newest first. CACHE is the time left before the session's prompt cache runs out, estimated from its transcript.",
+    "to": "列出進行中的對話，或顯示其中一個；使用搜尋條件（--all、--since、--until、--title、--state）時會搜尋所有對話，最新的在前。CACHE 是對話的提示快取還剩多久，依逐字紀錄估算。"
+  },
+  "sessions/details/1": {
+    "en": "STATE says what an active session is doing: working, waiting for you, background work or idle; it is unknown while the folder's service is not running. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.",
+    "to": "STATE 說明進行中的對話在做什麼：working（工作中）、waiting for you（等你回應）、background work（背景工作）或 idle（閒置）；資料夾的服務沒有執行時則是 unknown（未知）。CONTEXT 是上下文已使用的 token 數，知道上下文視窗大小時，括號內附上所占比例；第一次回覆前顯示 -。提示快取過期後，CACHE 顯示 cold。"
+  },
+  "sessions/list": {
+    "en": "A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE; `-q` prints only the addresses, one per line. With `--all` or `--since` or `--until` or `--title` or `--state` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE；`-q` 只印出位址，一行一個。使用 `--all`、`--since`、`--until`、`--title` 或 `--state` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+  },
+  "sessions/options/--folder <name>": {
+    "en": "only this folder's sessions",
+    "to": "只列出這個資料夾的對話"
+  },
+  "sessions/options/--all": {
+    "en": "search every state: ended, archived and removed folders' sessions too",
+    "to": "搜尋所有狀態，包含已結束、已封存，以及已移除資料夾的對話"
+  },
+  "sessions/options/--since <time>": {
+    "en": "only sessions whose last signal is from this time or this long ago",
+    "to": "只列出最後訊號在這個時間以後，或這段時間以內的對話"
+  },
+  "sessions/options/--until <time>": {
+    "en": "only sessions whose last signal is before this time",
+    "to": "只列出最後訊號在這個時間以前的對話"
+  },
+  "sessions/options/--title <words>": {
+    "en": "only sessions whose title has all these words",
+    "to": "只列出標題含有所有這些字的對話"
+  },
+  "sessions/options/--state <state>": {
+    "en": "only this state: active, ended, archived or folder_removed (repeat it for more)",
+    "to": "只列出這個狀態：active（進行中）、ended（已結束）、archived（已封存）或 folder_removed（資料夾已移除）；要列出多種時重複使用"
+  },
+  "sessions/examples/1": {
+    "en": "List the active sessions.",
+    "to": "列出進行中的對話。"
+  },
+  "sessions/examples/2": {
+    "en": "Show one session.",
+    "to": "顯示一個對話。"
+  },
+  "sessions/examples/3": {
+    "en": "Find a folder's sessions of the last seven days, ended ones included.",
+    "to": "找出某個資料夾最近七天的對話，包含已結束的。"
+  },
+  "sessions/examples/4": {
+    "en": "Search every session by a word of its title.",
+    "to": "用標題裡的字搜尋所有對話。"
+  },
+  "sessions history/help": {
+    "en": "List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt cache had left at the row's time.",
+    "to": "列出對話的歷史，最新的在前；沒有指定 --limit 時列出 50 列。對話的回合數、上下文、狀態、標題或模型與上一列不同時，就寫入新的一列；CACHE 是那一列的時間點，提示快取還剩多久。"
+  },
+  "sessions history/details/1": {
+    "en": "nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` turns the record off.",
+    "to": "Nestbox 每隔 `sessions.history_interval` 查看一次進行中的對話；兩次之間改變又變回來的不會記錄。紀錄保留 `sessions.history_retention` 這麼久；`sessions.history` 可以關閉紀錄。"
+  },
+  "sessions history/list": {
+    "en": "A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE; `-q` prints only the addresses, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE；`-q` 只印出位址，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
+  },
+  "sessions history/options/--folder <name>": {
+    "en": "only this folder's sessions",
+    "to": "只列出這個資料夾的對話"
+  },
+  "sessions history/options/--since <time>": {
+    "en": "only rows from this time or this long ago",
+    "to": "只列出這個時間以後，或這段時間以內的紀錄"
+  },
+  "sessions history/options/--until <time>": {
+    "en": "only rows up to this time or this long ago",
+    "to": "只列出這個時間以前，或這段時間以前的紀錄"
+  },
+  "sessions history/examples/1": {
+    "en": "See how the sessions changed over time.",
+    "to": "查看對話隨時間的變化。"
+  },
+  "sessions history/examples/2": {
+    "en": "Follow one session over the last day.",
+    "to": "追蹤一個對話最近一天的變化。"
+  },
+  "settings/about": {
+    "en": "nestbox settings, start options and Claude Code settings.",
+    "to": "Nestbox 設定、啟動選項與 Claude Code 設定。"
+  },
+  "settings/help": {
+    "en": "Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, --effective every key and rule in effect with its file.",
+    "to": "顯示主機的 Nestbox 設定，以及每個資料夾實際生效的權限模式、沙箱、模型與訊息設定；--folder 顯示一個資料夾的設定與每個值來自哪一層，--effective 顯示所有生效的設定與規則，以及所在的檔案。"
+  },
+  "settings/details/1": {
+    "en": "LEVEL names the place of a value: `user`, `shared` (the folder's `.claude/settings.json`), `local` (its `.claude/settings.local.json`), `service` (the file nestbox gives the service), `managed`, or `folder` for nestbox's own setting of the folder. `-` is the default.",
+    "to": "LEVEL 是值的來源：`user`、`shared`（資料夾的 `.claude/settings.json`）、`local`（資料夾的 `.claude/settings.local.json`）、`service`（Nestbox 給服務的檔案）、`managed`，或 `folder`（Nestbox 自己對這個資料夾的設定）。`-` 表示預設值。"
+  },
+  "settings/options/--folder <name>": {
+    "en": "the folder to show (entry for the entry); every folder when left out",
+    "to": "要顯示的資料夾（入口用 entry）；省略時顯示每個資料夾"
+  },
+  "settings/options/--effective": {
+    "en": "the settings in effect, combined",
+    "to": "合併後實際生效的設定"
+  },
+  "settings/examples/1": {
+    "en": "See the host's settings and what is in effect in each folder.",
+    "to": "查看主機的設定，以及每個資料夾實際生效的設定。"
+  },
+  "settings/examples/2": {
+    "en": "See one folder's settings and where each value comes from.",
+    "to": "查看一個資料夾的設定，以及每個值的來源。"
+  },
+  "settings/examples/3": {
+    "en": "List every key and rule in effect with the file it is in.",
+    "to": "列出所有生效的設定與規則，以及所在的檔案。"
+  },
+  "settings set/help": {
+    "en": "Change one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
+    "to": "更改一項 Nestbox 設定或啟動選項；啟動選項在服務下次重啟時生效，也就是資料夾閒置時，加上 --now 則立刻生效。Claude Code 的更新模式是 update.claude 這項設定。"
+  },
+  "settings set/details/1": {
+    "en": "`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.",
+    "to": "`nestbox settings keys` 列出所有設定、哪些需要確認，以及各自何時生效。文字直接寫（`30m`、`auto`），清單用方括號，項目加引號。"
+  },
+  "settings set/details/2": {
+    "en": "If a service fails to start three times with a new start option, or is not online within three minutes, the previous option is put back and the event `settings_rolled_back` says why.",
+    "to": "服務使用新的啟動選項後，如果連續三次啟動失敗，或三分鐘內沒有上線，就會放回原本的選項，並由事件 `settings_rolled_back` 說明原因。"
+  },
+  "settings set/options/--folder <name>": {
+    "en": "the folder whose setting it is (entry for the entry)",
+    "to": "要更改哪個資料夾的設定（入口用 entry）"
+  },
+  "settings set/options/--now": {
+    "en": "restart at once, not when the folder is idle",
+    "to": "立刻重啟，不等資料夾閒置"
+  },
+  "settings set/examples/1": {
+    "en": "Change a setting that asks for confirmation.",
+    "to": "更改一項需要確認的設定。"
+  },
+  "settings set/examples/2": {
+    "en": "Change a setting that is applied at once.",
+    "to": "更改一項直接套用的設定。"
+  },
+  "settings set/examples/3": {
+    "en": "Change a start option of one folder and restart its service now.",
+    "to": "更改一個資料夾的啟動選項，並立刻重啟它的服務。"
+  },
+  "settings set/examples/4": {
+    "en": "Bring the messages sent to a folder into its sessions.",
+    "to": "讓寄給資料夾的訊息送進它的對話。"
+  },
+  "settings set/examples/5": {
+    "en": "Put a setting back to its default.",
+    "to": "把設定改回預設值。"
+  },
+  "settings claude-set/help": {
+    "en": "Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local file (its shared file with --shared). Values and items are JSON; other text is a string.",
+    "to": "寫入一項 Claude Code 設定：寫入使用者設定、入口資料夾的檔案，或某個資料夾的本機檔案（加上 --shared 則是共用檔案）。值與項目使用 JSON；其他文字視為字串。"
+  },
+  "settings claude-set/details/1": {
+    "en": "It shows the file and the lines that change, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).",
+    "to": "它會顯示檔案與會變動的內容，詢問後才寫入。請指定一個位置（`--user`、`--entry` 或 `--folder`）和一個動作（一個值、`--remove`、`--add` 或 `--drop`）。"
+  },
+  "settings claude-set/details/2": {
+    "en": "The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered by `blacklist.settings` is never written.",
+    "to": "你自己啟動的對話，只要 Claude Code 會讀取那個檔案，也會套用這項設定。`blacklist.settings` 列出的設定一律不寫入。"
+  },
+  "settings claude-set/options/--user": {
+    "en": "the user settings",
+    "to": "使用者設定"
+  },
+  "settings claude-set/options/--entry": {
+    "en": "the entry folder's file",
+    "to": "入口資料夾的檔案"
+  },
+  "settings claude-set/options/--folder <name>": {
+    "en": "a listed folder's local file",
+    "to": "清單上某個資料夾的本機檔案"
+  },
+  "settings claude-set/options/--shared": {
+    "en": "the folder's shared file instead",
+    "to": "改用資料夾的共用檔案"
+  },
+  "settings claude-set/options/--remove": {
+    "en": "remove the key",
+    "to": "移除這項設定"
+  },
+  "settings claude-set/options/--add <item>": {
+    "en": "add an item to a list",
+    "to": "在清單中加入一個項目"
+  },
+  "settings claude-set/options/--drop <item>": {
+    "en": "remove an item from a list",
+    "to": "從清單中移除一個項目"
+  },
+  "settings claude-set/examples/1": {
+    "en": "Set the model in your user settings.",
+    "to": "在你的使用者設定裡指定模型。"
+  },
+  "settings claude-set/examples/2": {
+    "en": "Allow one command in one folder.",
+    "to": "在一個資料夾裡允許一個指令。"
+  },
+  "settings claude-set/examples/3": {
+    "en": "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies.",
+    "to": "從資料夾的檔案移除一項設定，改為採用其他層級的值（共用設定或使用者設定）。"
+  },
+  "settings keys/help": {
+    "en": "List every nestbox settings key with its default, scope, confirmation, effect and meaning.",
+    "to": "列出每一項 Nestbox 設定，含預設值、範圍、確認方式、生效時間與意義。"
+  },
+  "settings keys/list": {
+    "en": "A list with the columns KEY, DEFAULT, SCOPE, CONFIRM, EFFECT, MEANING; `-q` prints only the keys, one per line.",
+    "to": "清單的欄位是 KEY, DEFAULT, SCOPE, CONFIRM, EFFECT, MEANING；`-q` 只印出設定名稱，一行一個。"
+  },
+  "settings keys/examples/1": {
+    "en": "Find the key to set, with its default and meaning.",
+    "to": "找出要更改的設定，以及它的預設值與意義。"
+  },
+  "settings keys/examples/2": {
+    "en": "Print only the keys, for a search.",
+    "to": "只印出設定名稱，供搜尋使用。"
+  },
+  "status/about": {
+    "en": "The host, its folders and the events that need you.",
+    "to": "主機、資料夾，以及需要你處理的事件。"
+  },
+  "status/help": {
+    "en": "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json shows all, with where and when each was read); <name> shows one folder.",
+    "to": "顯示主機、每個資料夾，以及需要你處理的未關閉事件；-v 顯示完整狀態：列出每個值，正常的只計數不顯示（--json 全部顯示，並附上讀取的來源與時間）；<name> 顯示一個資料夾。"
+  },
+  "status/details/1": {
+    "en": "STATE is online, starting, down, disabled, missing (the path does not exist), needs_action (a cause only you can clear) or unknown (the state could not be read). REASON gives the cause in a few words, and EVENTS counts the folder's open events; `nestbox events` says what to do about them.",
+    "to": "STATE 有 online（在線）、starting（啟動中）、down（離線）、disabled（已停用）、missing（路徑不存在）、needs_action（原因只有你能排除）或 unknown（無法讀取狀態）。REASON 用幾個字說明原因，EVENTS 是資料夾未關閉事件的數量；該怎麼處理請看 `nestbox events`。"
+  },
+  "status/options/-v": {
+    "en": "the full status",
+    "to": "完整狀態"
+  },
+  "status/examples/1": {
+    "en": "See at a glance which folders are online and what needs you.",
+    "to": "一眼看出哪些資料夾在線、哪些事需要你處理。"
+  },
+  "status/examples/2": {
+    "en": "See the full status of one folder.",
+    "to": "查看一個資料夾的完整狀態。"
+  },
+  "time/about": {
+    "en": "The host time and zone.",
+    "to": "主機的時間與時區。"
+  },
+  "time/help": {
+    "en": "Show the host's current date, time and time zone.",
+    "to": "顯示主機目前的日期、時間與時區。"
+  },
+  "time/examples/1": {
+    "en": "See the clock and zone that schedules and times on this host follow.",
+    "to": "查看這台主機的排程與時間所依據的時鐘和時區。"
+  },
+  "update/about": {
+    "en": "Versions of Claude Code and nestbox, and updating them.",
+    "to": "Claude Code 與 Nestbox 的版本和更新。"
+  },
+  "update/help": {
+    "en": "Show the versions, the channel and the update state of Claude Code and nestbox.",
+    "to": "顯示 Claude Code 與 Nestbox 的版本、通道與更新狀態。"
+  },
+  "update/details/1": {
+    "en": "With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.",
+    "to": "`update.claude` 與 `update.nestbox` 設為 auto 時，每隔 `update.check_interval` 檢查一次新版本，驗證後自動採用；失敗的版本會退回。設為 off 時，只有執行 `nestbox update run` 才會更新。通道（latest 或 stable）是 Claude Code 自己的設定 `autoUpdatesChannel`。"
+  },
+  "update/examples/1": {
+    "en": "See which versions run and when they were last checked.",
+    "to": "查看正在使用的版本，以及上次檢查的時間。"
+  },
+  "update run/help": {
+    "en": "Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).",
+    "to": "立刻檢查並安裝 Claude Code 與 Nestbox 的更新。Claude Code 的更新模式是 update.claude 這項設定（`nestbox settings set update.claude auto|off`）。"
+  },
+  "update run/details/1": {
+    "en": "The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, when `update.restart` is now.",
+    "to": "檢查一開始，指令就會結束；結果顯示在 `nestbox update`，問題顯示在 `nestbox events`。服務在閒置後改用新的 Claude Code；`update.restart` 設為 now 時，則立刻逐一切換。"
+  },
+  "update run/examples/1": {
+    "en": "Check both programs now instead of waiting for the next check.",
+    "to": "立刻檢查兩個程式，不等下次檢查。"
+  },
+  "usage/about": {
+    "en": "The account usage, now and recorded.",
+    "to": "帳號用量，包含目前與記錄下來的。"
+  },
+  "usage/help": {
+    "en": "Show the account's usage: each quota's percent used and reset time, with when and from where it was read.",
+    "to": "顯示帳號的用量：每個額度已使用的百分比與重置時間，以及讀取的時間與來源。"
+  },
+  "usage/details/1": {
+    "en": "A reading starts Claude Code once and asks for its `/usage`, which normally spends no usage; if a reading does, readings stop until the `usage_read_spent` event is acknowledged. A reading less than 30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai login.",
+    "to": "每次讀取會啟動一次 Claude Code 並執行它的 `/usage`，通常不耗用量；如果耗了用量，就會停止讀取，直到你確認 `usage_read_spent` 事件。30 秒內的讀取結果會直接沿用。用量涵蓋整個帳號，不只這台主機，而且需要 claude.ai 登入。"
+  },
+  "usage/examples/1": {
+    "en": "See how much of each limit is used and when it resets.",
+    "to": "查看每個額度用了多少、何時重置。"
+  },
+  "usage history/help": {
+    "en": "List recorded usage readings, newest first; 50 unless --limit says otherwise.",
+    "to": "列出記錄下來的用量，最新的在前；沒有指定 --limit 時列出 50 筆。"
+  },
+  "usage history/details/1": {
+    "en": "Nothing is recorded until `usage.record` is true. From then on a reading is kept every `usage.interval`, for as long as `usage.retention` says.",
+    "to": "`usage.record` 設為 true 之前不會記錄。之後每隔 `usage.interval` 保留一筆，保留 `usage.retention` 這麼久。"
+  },
+  "usage history/list": {
+    "en": "A list with the columns ID, READ AT, TRIGGER, LOGIN, STATE, FIGURES; `-q` prints only the ids, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, READ AT, TRIGGER, LOGIN, STATE, FIGURES；`-q` 只印出 id，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
+  },
+  "usage history/options/--since <time>": {
+    "en": "only readings from this time or this long ago",
+    "to": "只列出這個時間以後，或這段時間以內的紀錄"
+  },
+  "usage history/options/--until <time>": {
+    "en": "only readings up to this time or this long ago",
+    "to": "只列出這個時間以前，或這段時間以前的紀錄"
+  },
+  "usage history/options/--kind <kind>": {
+    "en": "only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped",
+    "to": "只列出含有這種額度的紀錄，名稱與 --json 相同：five_hour、session、weekly_all、weekly_scoped"
+  },
+  "usage history/options/--login <login>": {
+    "en": "only this login, by the first digits of its id",
+    "to": "只列出這個登入，用它 id 的開頭幾碼指定"
+  },
+  "usage history/examples/1": {
+    "en": "List the readings of the last seven days.",
+    "to": "列出最近七天的紀錄。"
+  },
+  "usage history/examples/2": {
+    "en": "List the last 100 readings that have the weekly limit for all models.",
+    "to": "列出最近 100 筆含有所有模型每週額度的紀錄。"
+  },
+  "version/about": {
+    "en": "This program's version.",
+    "to": "這個程式的版本。"
+  },
+  "version/help": {
+    "en": "Print this program's version; with --json also whether this is the tests' own build.",
+    "to": "印出這個程式的版本；加上 --json 也顯示是否為測試專用的版本。"
+  },
+  "version/examples/1": {
+    "en": "Print the version, as a bug report asks for it.",
+    "to": "印出版本，供回報問題時使用。"
+  },
+  "version/examples/2": {
+    "en": "Print it for a script.",
+    "to": "印出供腳本使用的版本。"
+  }
+}

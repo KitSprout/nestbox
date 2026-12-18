@@ -1,0 +1,3 @@
+$ nestbox disable journal
+Disable journal (its service stops when it is idle)? [y/N] y
+journal is disabled.

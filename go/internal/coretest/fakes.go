@@ -1,0 +1,183 @@
+package coretest
+
+import (
+	"context"
+	"sync"
+	"syscall"
+
+	"nestbox/internal/claudecli"
+	"nestbox/internal/logx"
+	"nestbox/internal/proc"
+)
+
+// FakeProc is a process table for tests: processes are added by hand, and
+// signals are recorded instead of sent.
+type FakeProc struct {
+	mu      sync.Mutex
+	procs   map[int]proc.Info
+	signals []Sent
+}
+
+// Sent is one signal a test's code sent.
+type Sent struct {
+	PID   int
+	Group bool
+	Sig   syscall.Signal
+}
+
+// NewFakeProc returns an empty process table.
+func NewFakeProc() *FakeProc { return &FakeProc{procs: map[int]proc.Info{}} }
+
+// Add puts processes in the table.
+func (p *FakeProc) Add(infos ...proc.Info) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, i := range infos {
+		p.procs[i.PID] = i
+	}
+}
+
+// Remove takes a process out of the table.
+func (p *FakeProc) Remove(pid int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.procs, pid)
+}
+
+func (p *FakeProc) Get(pid int) (proc.Info, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	i, ok := p.procs[pid]
+	if !ok {
+		return proc.Info{}, proc.ErrNotFound
+	}
+	return i, nil
+}
+
+func (p *FakeProc) List() ([]proc.Info, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []proc.Info
+	for _, i := range p.procs {
+		i.Exe, i.Args = "", nil
+		out = append(out, i)
+	}
+	return out, nil
+}
+
+func (p *FakeProc) Signal(pid int, sig syscall.Signal) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.signals = append(p.signals, Sent{PID: pid, Sig: sig})
+	return nil
+}
+
+func (p *FakeProc) KillGroup(pgid int, sig syscall.Signal) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.signals = append(p.signals, Sent{PID: pgid, Group: true, Sig: sig})
+	return nil
+}
+
+// Signals lists the signals sent so far.
+func (p *FakeProc) Signals() []Sent {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]Sent(nil), p.signals...)
+}
+
+var _ proc.Proc = (*FakeProc)(nil)
+
+// FakeClaude is a Claude Code executable for component tests, answering from
+// its fields without running anything. For tests that must run an
+// executable, the fakeclaude package is the stand-in.
+type FakeClaude struct {
+	mu       sync.Mutex
+	exe      string
+	version  claudecli.Version
+	help     claudecli.Help
+	auth     claudecli.Auth
+	usage    claudecli.UsageResult
+	err      error
+	verified bool
+}
+
+// NewFakeClaude returns a logged-in Claude Code of the given version.
+func NewFakeClaude(version string) *FakeClaude {
+	v, _ := claudecli.ParseVersion(version)
+	return &FakeClaude{exe: "/fake/claude", version: v, auth: claudecli.Auth{LoggedIn: true,
+		Method: claudecli.MethodClaudeAI}, verified: true}
+}
+
+// SetVersion, SetAuth, SetHelp, SetUsage and SetError change its answers;
+// SetError makes every call fail with err (nil restores them).
+func (c *FakeClaude) SetVersion(v string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.version, _ = claudecli.ParseVersion(v)
+}
+
+func (c *FakeClaude) SetAuth(a claudecli.Auth) { c.mu.Lock(); c.auth = a; c.mu.Unlock() }
+func (c *FakeClaude) SetHelp(h claudecli.Help) { c.mu.Lock(); c.help = h; c.mu.Unlock() }
+func (c *FakeClaude) SetUsage(u claudecli.UsageResult) {
+	c.mu.Lock()
+	c.usage = u
+	c.mu.Unlock()
+}
+func (c *FakeClaude) SetError(err error) { c.mu.Lock(); c.err = err; c.mu.Unlock() }
+
+func (c *FakeClaude) Exe() string { return c.exe }
+
+func (c *FakeClaude) Version(context.Context) (claudecli.Version, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.version, c.err
+}
+
+func (c *FakeClaude) Help(context.Context) (claudecli.Help, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.help, c.err
+}
+
+func (c *FakeClaude) AuthStatus(context.Context) (claudecli.Auth, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.auth, c.err
+}
+
+func (c *FakeClaude) Verify(_ context.Context, want claudecli.Version) (claudecli.Verified, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return claudecli.Verified{}, c.err
+	}
+	if !c.verified || c.version != want {
+		return claudecli.Verified{}, claudecli.ErrUnverified
+	}
+	return claudecli.Verified{Version: c.version, Help: c.help}, nil
+}
+
+func (c *FakeClaude) Usage(context.Context, string) claudecli.UsageResult {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.usage
+}
+
+func (c *FakeClaude) StartLogin(context.Context) (claudecli.LoginSession, string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return nil, "", c.err
+	}
+	return fakeLogin{}, "https://claude.ai/login/fake", nil
+}
+
+type fakeLogin struct{}
+
+func (fakeLogin) Code(context.Context, logx.Secret) (claudecli.LoginResult, error) {
+	return claudecli.LoginResult{}, nil
+}
+func (fakeLogin) Close() {}
+
+var _ claudecli.Claude = (*FakeClaude)(nil)

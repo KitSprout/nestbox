@@ -1,0 +1,65 @@
+// Package whenidle holds the actions a module asks the core to carry out once
+// a folder is idle (Services().WhenIdle), the waiting actions the core keeps,
+// and the notification of a restart the core carries out.
+package whenidle
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// ActionKind is what a waiting action does.
+type ActionKind string
+
+const (
+	// Restart restarts the folder's service through the keeper, with its
+	// newly built spec when that changed.
+	Restart ActionKind = "restart"
+	// Stop stops the folder's service gracefully through the keeper.
+	Stop ActionKind = "stop"
+	// Apply runs the module's named callback, which puts new launch-spec
+	// inputs in place, then sends the folder's spec; a changed spec
+	// restarts the service, an unchanged one leaves it as it is.
+	Apply ActionKind = "apply"
+	// Callback runs the module's named callback.
+	Callback ActionKind = "callback"
+)
+
+// NotifyRestart is sent, with a Restarting, when the core carries out a
+// restart, or an apply whose new spec replaces the running service, just
+// before it goes to the keeper, and only when it starts a run: the module that
+// records why a service restarted learns the reason of a restart another
+// module ordered.
+const NotifyRestart = "restart"
+
+// Restarting is the data of NotifyRestart: the folder, the module that
+// ordered the restart and the reason it gave. Also holds the other restarts
+// that were due at the same time, oldest first: one restart of the service
+// carries them all out.
+type Restarting struct {
+	Folder, Module, Reason string
+	Also                   []Restarting
+}
+
+// Action is something to do once a folder is idle.
+type Action struct {
+	Kind   ActionKind
+	Reason string          // a restart reason, shown in status while it waits
+	Name   string          // the callback, for Apply and Callback
+	Data   json.RawMessage // handed to the callback
+	Now    bool            // carry it out at once
+	Module string          // set by the core
+}
+
+// Wait is an action waiting for its folder to be idle.
+type Wait struct {
+	Folder string
+	Action
+	Since time.Time
+}
+
+// Same reports whether w and a are the same action of the same module: a
+// newer one replaces the older one's reason and data.
+func (w Wait) Same(a Action) bool {
+	return w.Kind == a.Kind && w.Module == a.Module && w.Name == a.Name
+}

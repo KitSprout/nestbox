@@ -1,0 +1,3 @@
+$ nestbox enable journal
+Enable journal and start its service now? [y/N] y
+journal is online.

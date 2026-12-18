@@ -1,0 +1,821 @@
+package resources_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/clocktest"
+	"nestbox/internal/core"
+	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
+	"nestbox/internal/logx"
+	"nestbox/internal/proc"
+	"nestbox/internal/resources"
+	"nestbox/internal/settings"
+	"nestbox/internal/sysinfo"
+
+	"golang.org/x/sys/unix"
+)
+
+const mb = 1 << 20
+
+// probe stands beside the module under test: it reads the settings files at
+// start (the core does not yet), can read them again, listens to the sweep
+// notification and reads the status.
+type probe struct {
+	c      core.Core
+	sweeps []core.Sweep
+}
+
+func (*probe) Name() string       { return "probe" }
+func (*probe) Declare(*decl.Decl) {}
+func (p *probe) Start(c core.Core) error {
+	p.c = c
+	if _, err := c.SettingsFiles().Reload(); err != nil {
+		return err
+	}
+	c.On(core.OnNotify(core.NotifySweep, core.Report, func(d any) { p.sweeps = append(p.sweeps, d.(core.Sweep)) }))
+	return nil
+}
+
+type rig struct {
+	t     *testing.T
+	h     *coretest.Harness
+	p     *probe
+	sys   *sysinfo.Fixed
+	procs *coretest.FakeProc
+	mod   *resources.Module
+}
+
+type rigOpts struct {
+	limits  string // the lines of [limits]
+	extra   string // more text for host.toml
+	folders []string
+	before  func(lay layout.Layout)
+	logs    resources.Logs
+}
+
+func writeSettings(t testing.TB, lay layout.Layout, o rigOpts) {
+	t.Helper()
+	text := string(settings.NewFile(settings.HostFile))
+	if o.limits != "" {
+		text += "[limits]\n" + o.limits + "\n"
+	}
+	text += o.extra
+	if err := os.MkdirAll(filepath.Dir(lay.HostSettings()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lay.HostSettings(), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newRig(t *testing.T, o rigOpts) *rig {
+	t.Helper()
+	r := &rig{t: t, p: &probe{}, sys: &sysinfo.Fixed{}, procs: coretest.NewFakeProc()}
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 50 << 30})
+	r.sys.SetMemory(sysinfo.Memory{Total: 16 << 30, Available: 8 << 30})
+	opts := []resources.Option{resources.WithSysinfo(r.sys), resources.WithProc(r.procs)}
+	if o.logs.Sink != nil || o.logs.Levels != nil {
+		opts = append(opts, resources.WithLogs(o.logs))
+	}
+	r.mod = resources.New(opts...)
+	r.h = coretest.New(t, coretest.Options{Folders: o.folders, Before: func(lay layout.Layout) {
+		writeSettings(t, lay, o)
+		if o.before != nil {
+			o.before(lay)
+		}
+	}}, r.p, r.mod)
+	return r
+}
+
+// jump moves the clock by d in one step, so the timers run once (one recheck
+// and one sweep) however long the step: the harness runs each due timer and
+// its worker one by one, which a day of minutes would make slow.
+func (r *rig) jump(d time.Duration) {
+	r.t.Helper()
+	r.h.Settle()
+	r.h.Clock.Advance(d)
+	r.h.Settle()
+	r.h.Advance(time.Minute)
+}
+
+// reload writes the settings files again and has the warden read them.
+func (r *rig) reload(o rigOpts) {
+	r.t.Helper()
+	writeSettings(r.t, r.h.Layout, o)
+	if _, err := r.p.c.SettingsFiles().Reload(); err != nil {
+		r.t.Fatal(err)
+	}
+	r.h.Settle()
+}
+
+// file writes a file of size bytes whose time is age before the harness
+// clock.
+func file(t testing.TB, now time.Time, path string, size int, age time.Duration) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mod := now.Add(-age)
+	if err := os.Chtimes(path, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+func (r *rig) openOf(code string) int {
+	n := 0
+	for _, e := range r.h.EventsOf(code) {
+		if e.State == "open" {
+			n++
+		}
+	}
+	return n
+}
+
+func (r *rig) status() *statusdoc.Doc { return r.p.c.Status() }
+
+// lchtimes sets the time of a symbolic link itself.
+func lchtimes(path string, t time.Time) error {
+	ts := unix.NsecToTimespec(t.UnixNano())
+	return unix.UtimesNanoAt(unix.AT_FDCWD, path, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW)
+}
+
+// Scenarios.
+
+func TestLogsPastTheTotalCapAreDeletedOldestFirstAndTheCapIsToldOnce(t *testing.T) {
+	var logs string
+	var old, mid, newest, hooks string
+	r := newRig(t, rigOpts{limits: `log_total_mb = 1
+log_total_partition_pct = "off"
+log_retention = "off"
+log_file_mb = "off"`, before: func(lay layout.Layout) {
+		logs = lay.Logs()
+		old = filepath.Join(logs, "nests", "web", "session-1.jsonl")
+		mid = filepath.Join(logs, "nests", "web", "session-2.jsonl")
+		newest = filepath.Join(logs, "nests", "docs", "debug-3.log")
+		hooks = filepath.Join(logs, "hooks", "hooks-20261130.jsonl")
+		now := coretest.Start
+		file(t, now, old, 400<<10, 5*time.Hour)
+		file(t, now, mid, 400<<10, 3*time.Hour)
+		file(t, now, hooks, 400<<10, 2*time.Hour)
+		file(t, now, newest, 400<<10, 2*time.Minute)
+	}})
+	// 1.6 MB against a cap of 1 MB: the two oldest go, whatever the channel.
+	if exists(old) || exists(mid) {
+		t.Errorf("the oldest files are still there: %v %v", exists(old), exists(mid))
+	}
+	if !exists(hooks) || !exists(newest) {
+		t.Errorf("a newer file went: %v %v", exists(hooks), exists(newest))
+	}
+	if n := len(r.h.EventsOf("log_cap_reached")); n != 1 {
+		t.Fatalf("%d log_cap_reached events", n)
+	}
+	// The cap is reached again later: no second event inside a day.
+	file(t, r.h.Clock.Now(), filepath.Join(logs, "nests", "web", "debug.log"), 900<<10, 0)
+	r.jump(2 * time.Hour)
+	if exists(hooks) {
+		t.Error("the second overflow was not trimmed")
+	}
+	if n := len(r.h.EventsOf("log_cap_reached")); n != 1 {
+		t.Errorf("%d events after a second overflow within a day, want 1", n)
+	}
+	// After the interval it is told again, as a record of its own.
+	file(t, r.h.Clock.Now(), filepath.Join(logs, "nests", "web", "debug-4.log"), 1100<<10, 0)
+	r.jump(25 * time.Hour)
+	evs := r.h.EventsOf("log_cap_reached")
+	if len(evs) != 2 || evs[1].Started.Sub(evs[0].Started) < 24*time.Hour {
+		t.Errorf("a day later: %+v, want a second record", evs)
+	}
+}
+
+func TestTheTotalCapOfThePartitionShareAppliesWhenItIsTheSmaller(t *testing.T) {
+	var a, b string
+	r := newRig(t, rigOpts{limits: `log_total_mb = 500
+log_total_partition_pct = 10
+log_retention = "off"`, before: func(lay layout.Layout) {
+		a = filepath.Join(lay.Logs(), "nests", "a", "service.log")
+		b = filepath.Join(lay.Logs(), "nests", "b", "service.log")
+		file(t, coretest.Start, a, 600<<10, 4*time.Hour)
+		file(t, coretest.Start, b, 600<<10, 3*time.Hour)
+	}})
+	// The disk is 100 GB in the fixed reading; shrink it and sweep again.
+	r.sys.SetDisk(sysinfo.Disk{Total: 10 * mb, Free: 8 * mb}) // 10 percent of 10 MB is 1 MB
+	r.jump(time.Hour)
+	if exists(a) || !exists(b) {
+		t.Errorf("a %v b %v: the share of the partition did not cap", exists(a), exists(b))
+	}
+}
+
+func TestLogFilesPastTheRetentionAreDeletedWithClosedEventsAndRejectedFiles(t *testing.T) {
+	var oldLog, newLog, oldRejected, newRejected string
+	r := newRig(t, rigOpts{limits: `log_retention = "48h"`, before: func(lay layout.Layout) {
+		oldLog = filepath.Join(lay.Logs(), "hooks", "hooks-20261128.jsonl")
+		newLog = filepath.Join(lay.Logs(), "hooks", "hooks-20261201.jsonl")
+		oldRejected = filepath.Join(lay.Rejected(), "machine-1.toml")
+		newRejected = filepath.Join(lay.Rejected(), "machine-2.toml")
+		file(t, coretest.Start, oldLog, 100, 72*time.Hour)
+		file(t, coretest.Start, newLog, 100, time.Hour)
+		file(t, coretest.Start, oldRejected, 100, 72*time.Hour)
+		file(t, coretest.Start, newRejected, 100, time.Hour)
+	}})
+	if exists(oldLog) || exists(oldRejected) {
+		t.Errorf("past the retention and kept: log %v rejected %v", exists(oldLog), exists(oldRejected))
+	}
+	if !exists(newLog) || !exists(newRejected) {
+		t.Errorf("inside the retention and deleted: log %v rejected %v", exists(newLog), exists(newRejected))
+	}
+	// A closed event past the retention goes with them; an open one never.
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 1 << 30}) // 1 percent: disk_low opens
+	r.h.Advance(time.Minute)
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 50 << 30}) // and closes
+	r.h.Advance(time.Minute)
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 1 << 30}) // a second matter, still open
+	r.h.Advance(time.Minute)
+	if n := len(r.h.EventsOf("disk_low")); n != 2 {
+		t.Fatalf("%d disk_low events before the sweep, want 2", n)
+	}
+	r.jump(60 * time.Hour)
+	if last := r.p.sweeps[len(r.p.sweeps)-1]; last.LogRetention != 48*time.Hour {
+		t.Errorf("the sweep told the others a retention of %v", last.LogRetention)
+	}
+	events := r.h.EventsOf("disk_low")
+	if len(events) != 1 || events[0].State != "open" {
+		t.Fatalf("after the retention: %+v, want the open one only", events)
+	}
+}
+
+func TestACapTurnedOffTakesNoEffect(t *testing.T) {
+	var logs []string
+	r := newRig(t, rigOpts{limits: `log_file_mb = "off"
+log_retention = "off"
+log_total_mb = "off"
+log_total_partition_pct = "off"
+disk_free_pct = "off"
+memory_free_pct = "off"`, before: func(lay layout.Layout) {
+		for i, age := range []time.Duration{9000 * time.Hour, 5000 * time.Hour, time.Hour} {
+			p := filepath.Join(lay.Logs(), "nests", "web", "session-"+string(rune('a'+i))+".jsonl")
+			logs = append(logs, p)
+			file(t, coretest.Start, p, 3*mb, age)
+		}
+	}})
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 1 << 30})
+	r.sys.SetMemory(sysinfo.Memory{Total: 16 << 30, Available: 1 << 30})
+	r.jump(2 * time.Hour)
+	for _, p := range logs {
+		if fi, err := os.Stat(p); err != nil || fi.Size() != 3*mb {
+			t.Errorf("%s: %v %v", p, fi, err)
+		}
+	}
+	if rotated, _ := filepath.Glob(filepath.Join(r.h.Layout.Logs(), "nests", "web", "*-2*")); len(rotated) != 0 {
+		t.Errorf("rotated with the size cap off: %v", rotated)
+	}
+	for _, code := range []string{"disk_low", "memory_low", "log_cap_reached"} {
+		if n := len(r.h.EventsOf(code)); n != 0 {
+			t.Errorf("%d %s events with the cap off", n, code)
+		}
+	}
+	// The sweep still tells the others the retention is off.
+	if len(r.p.sweeps) == 0 || r.p.sweeps[len(r.p.sweeps)-1].LogRetention != 0 {
+		t.Errorf("sweeps told: %+v", r.p.sweeps)
+	}
+}
+
+func TestAFileOverTheSizeIsRotatedOnceAndItsCopyIsLeftAlone(t *testing.T) {
+	var path string
+	r := newRig(t, rigOpts{limits: `log_file_mb = 1
+log_total_mb = "off"
+log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
+		path = filepath.Join(lay.Logs(), "nests", "web", "debug.log")
+		file(t, coretest.Start, path, 3*mb, 0)
+	}})
+	copies, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "debug-*.log"))
+	if fi, err := os.Stat(path); err != nil || fi.Size() != 0 || len(copies) != 1 {
+		t.Fatalf("after the sweep: %v %v copies %v", fi, err, copies)
+	}
+	r.jump(3 * time.Hour)
+	again, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "debug-*.log"))
+	if len(again) != 1 {
+		t.Errorf("a rotated copy was rotated again: %v", again)
+	}
+}
+
+func TestAServiceLogInUseIsEmptiedAtTheCapNotDeleted(t *testing.T) {
+	var path, other string
+	newRig(t, rigOpts{limits: `log_total_mb = 1
+log_file_mb = "off"
+log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
+		path = filepath.Join(lay.Logs(), "nests", "web", "debug.log")
+		other = filepath.Join(lay.Logs(), "hooks", "tools-20261130.jsonl")
+		file(t, coretest.Start, path, 2*mb, time.Minute)
+		file(t, coretest.Start, other, 100<<10, 5*time.Hour)
+	}})
+	if fi, err := os.Stat(path); err != nil || fi.Size() != 0 {
+		t.Errorf("the log in use: %v %v", fi, err)
+	}
+	if exists(other) {
+		t.Error("the deletable file stayed while an open one was emptied")
+	}
+}
+
+func TestOnlyTheTemporaryEntriesAreDeletedAndNeverWhatALinkPointsTo(t *testing.T) {
+	var oldTmp, newTmp, busyTmp, link, userFile, record, version, logLink, nestFile string
+	newRig(t, rigOpts{limits: `log_retention = "48h"`, before: func(lay layout.Layout) {
+		now := coretest.Start
+		oldTmp = filepath.Join(lay.Tmp(), "download-1")
+		newTmp = filepath.Join(lay.Tmp(), "download-2")
+		file(t, now, filepath.Join(oldTmp, "part"), 100, 3*time.Hour)
+		if err := os.Chtimes(oldTmp, now.Add(-3*time.Hour), now.Add(-3*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		file(t, now, newTmp, 100, 5*time.Minute)
+		// A folder whose own time is old but that has a file written inside
+		// lately is still in use.
+		busyTmp = filepath.Join(lay.Tmp(), "download-3")
+		file(t, now, filepath.Join(busyTmp, "part"), 100, 10*time.Minute)
+		if err := os.Chtimes(busyTmp, now.Add(-5*time.Hour), now.Add(-5*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		user := t.TempDir()
+		userFile = filepath.Join(user, "notes.txt")
+		file(t, now, userFile, 100, 9000*time.Hour)
+		link = filepath.Join(lay.Tmp(), "link-to-notes")
+		if err := os.Symlink(userFile, link); err != nil {
+			t.Fatal(err)
+		}
+		old := now.Add(-4 * time.Hour)
+		_ = lchtimes(link, old)
+		record = filepath.Join(lay.ConfigDir, "projects", "web", "session.jsonl")
+		file(t, now, record, 100, 9000*time.Hour)
+		version = filepath.Join(lay.ClaudeVersions(), "2.0.1", "claude")
+		file(t, now, version, 100, 9000*time.Hour)
+		logLink = filepath.Join(lay.Logs(), "nests", "web", "debug.log")
+		if err := os.MkdirAll(filepath.Dir(logLink), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(userFile, logLink); err != nil {
+			t.Fatal(err)
+		}
+		_ = lchtimes(logLink, old)
+		nestFile = filepath.Join(lay.Nest("web"), "settings.json")
+		file(t, now, nestFile, 100, 9000*time.Hour)
+	}})
+	if exists(oldTmp) || exists(link) {
+		t.Errorf("old temporary entries stayed: %v %v", exists(oldTmp), exists(link))
+	}
+	if !exists(newTmp) || !exists(busyTmp) {
+		t.Errorf("a young temporary entry was deleted: %v %v", exists(newTmp), exists(busyTmp))
+	}
+	for name, p := range map[string]string{"the user's file": userFile, "a session record": record,
+		"a version": version, "a file under the nest folder": nestFile} {
+		if !exists(p) {
+			t.Errorf("%s was deleted", name)
+		}
+	}
+	if !exists(logLink) {
+		t.Error("a link among the logs was followed or removed")
+	}
+}
+
+// Disk and memory.
+
+func TestFreeDiskBelowTheLimitOpensOneEventBeforeItRunsOutAndClosesItWhenAbove(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 8 << 30}) // 8 percent, limit 10
+	r.h.Advance(time.Minute)
+	evs := r.h.EventsOf("disk_low")
+	if len(evs) != 1 || evs[0].State != "open" || evs[0].Fields["limit_pct"] != "10" {
+		t.Fatalf("events %+v", evs)
+	}
+	r.h.Advance(10 * time.Minute)
+	if n := len(r.h.EventsOf("disk_low")); n != 1 {
+		t.Fatalf("%d events after more readings, want one", n)
+	}
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 12 << 30})
+	r.h.Advance(time.Minute)
+	if r.openOf("disk_low") != 0 {
+		t.Fatal("the event stayed open above the limit")
+	}
+}
+
+func TestAnAcknowledgedDiskEventHoldsItsMatterUntilTheDiskIsAboveTheLimit(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 5 << 30})
+	r.h.Advance(time.Minute)
+	ev := r.h.EventsOf("disk_low")[0]
+	if err := r.p.c.Events().Ack(t.Context(), ev.ID, "terminal"); err != nil {
+		t.Fatal(err)
+	}
+	r.h.Advance(5 * time.Minute)
+	if n := len(r.h.EventsOf("disk_low")); n != 1 {
+		t.Fatalf("%d events: an acknowledged matter opened again", n)
+	}
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 30 << 30})
+	r.h.Advance(time.Minute)
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 4 << 30})
+	r.h.Advance(time.Minute)
+	if n := len(r.h.EventsOf("disk_low")); n != 2 {
+		t.Fatalf("%d events: the held matter was not released when the cause went", n)
+	}
+}
+
+func TestMemoryBelowTheLimitOpensTheEventOnlyAfterTheWindow(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	r.sys.SetMemory(sysinfo.Memory{Total: 16 << 30, Available: 1 << 30}) // a sixteenth of it
+	r.h.Advance(3 * time.Minute)
+	if len(r.h.EventsOf("memory_low")) != 0 {
+		t.Fatal("the event opened inside the window")
+	}
+	// A recovery inside the window starts it over.
+	r.sys.SetMemory(sysinfo.Memory{Total: 16 << 30, Available: 8 << 30})
+	r.h.Advance(time.Minute)
+	r.sys.SetMemory(sysinfo.Memory{Total: 16 << 30, Available: 1 << 30})
+	r.h.Advance(4 * time.Minute)
+	if len(r.h.EventsOf("memory_low")) != 0 {
+		t.Fatal("the window was not started again after a recovery")
+	}
+	r.h.Advance(2 * time.Minute)
+	if r.openOf("memory_low") != 1 {
+		t.Fatalf("events %+v", r.h.EventsOf("memory_low"))
+	}
+	r.h.Advance(20 * time.Minute)
+	if n := len(r.h.EventsOf("memory_low")); n != 1 {
+		t.Fatalf("%d events", n)
+	}
+	r.sys.SetMemory(sysinfo.Memory{Total: 16 << 30, Available: 8 << 30})
+	r.h.Advance(time.Minute)
+	if r.openOf("memory_low") != 0 {
+		t.Fatal("the event stayed open")
+	}
+}
+
+func TestTheOpenDiskAndMemoryEventsSurviveAWardenRestartAndCloseAfterIt(t *testing.T) {
+	r := newRig(t, rigOpts{limits: `memory_free_window = "off"`})
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 2 << 30})
+	r.sys.SetMemory(sysinfo.Memory{Total: 16 << 30, Available: 1 << 30})
+	r.h.Advance(time.Minute)
+	if r.openOf("disk_low") != 1 || r.openOf("memory_low") != 1 {
+		t.Fatal("the events did not open")
+	}
+	r.h.Restart()
+	r.h.Advance(5 * time.Minute)
+	if len(r.h.EventsOf("disk_low")) != 1 || len(r.h.EventsOf("memory_low")) != 1 {
+		t.Fatalf("a restart opened new events: %d %d", len(r.h.EventsOf("disk_low")), len(r.h.EventsOf("memory_low")))
+	}
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 50 << 30})
+	r.sys.SetMemory(sysinfo.Memory{Total: 16 << 30, Available: 8 << 30})
+	r.h.Advance(time.Minute)
+	if r.openOf("disk_low") != 0 || r.openOf("memory_low") != 0 {
+		t.Fatal("after a restart the events did not close when the cause was gone")
+	}
+}
+
+func TestADiskThatCannotBeReadOpensNothingAndIsLoggedOnce(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	r.sys.SetErr(os.ErrPermission)
+	r.h.Advance(10 * time.Minute)
+	if len(r.h.EventsOf("disk_low"))+len(r.h.EventsOf("memory_low")) != 0 {
+		t.Fatal("an event opened on no reading")
+	}
+	if n := len(r.h.Logs.Find("resources", "resources.observe", "host_unreadable", "")); n != 1 {
+		t.Fatalf("%d records of the failure, want one", n)
+	}
+}
+
+func TestDriveNearlyFullOpensTheEventAndTrimsTheLogsAtOnce(t *testing.T) {
+	var big, small string
+	r := newRig(t, rigOpts{limits: `log_total_mb = 1
+log_file_mb = "off"
+log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
+		big = filepath.Join(lay.Logs(), "nests", "web", "session-1.jsonl")
+		small = filepath.Join(lay.Logs(), "hooks", "hooks-20261201.jsonl")
+		file(t, coretest.Start, big, 600<<10, 3*time.Hour)
+		file(t, coretest.Start, small, 100<<10, time.Hour)
+	}})
+	// Within the cap at start. Logs then grow past it and the disk is 3 percent free.
+	file(t, r.h.Clock.Now(), filepath.Join(r.h.Layout.Logs(), "nests", "web", "session-2.jsonl"), 600<<10, 0)
+	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 3 << 30})
+	r.h.Advance(time.Minute) // a minute, not the hour: the low reading sweeps by itself
+	if r.openOf("disk_low") != 1 {
+		t.Fatal("no disk_low")
+	}
+	if exists(big) {
+		t.Error("the oldest log was not trimmed by the cap when the disk ran low")
+	}
+	// Nothing was written to the disk to get here: the figures were injected.
+}
+
+// Per-folder figures.
+
+func TestEachFoldersMemoryAndLogUseAreInTheStatus(t *testing.T) {
+	r := newRig(t, rigOpts{folders: []string{"web", "docs", "idle"}, before: func(lay layout.Layout) {
+		file(t, coretest.Start, filepath.Join(lay.NestLogs("web"), "debug.log"), 3*mb, 0)
+		file(t, coretest.Start, filepath.Join(lay.NestLogs("docs"), "debug.log"), mb/2, 0)
+		file(t, coretest.Start, filepath.Join(lay.Nest("docs"), "settings.json"), mb/2, 0)
+	}, limits: `log_file_mb = "off"`})
+	r.procs.Add(
+		proc.Info{PID: 100, PPID: 1, PGID: 100}, proc.Info{PID: 101, PPID: 100, PGID: 100},
+		proc.Info{PID: 200, PPID: 1, PGID: 200}, proc.Info{PID: 300, PPID: 1, PGID: 300})
+	r.sys.SetResident(map[int]int64{100: 300 * mb, 101: 50 * mb, 200: 120 * mb, 300: 999 * mb})
+	r.h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 100, PGID: 100})
+	r.h.Keeper.Report(ipc.ServiceProc{Folder: "docs", State: ipc.StateRunning, PID: 200, PGID: 200})
+	r.h.Keeper.Report(ipc.ServiceProc{Folder: "idle", State: ipc.StateStopped})
+	r.h.Advance(time.Minute)
+	doc := r.status()
+	want := map[string][2]any{"web": {int64(350), int64(3)}, "docs": {int64(120), int64(1)}, "idle": {int64(0), int64(0)}}
+	for folder, w := range want {
+		f := doc.Folders[folder]
+		if f["memory_mb"].Value != w[0] || f["logs_mb"].Value != w[1] {
+			t.Errorf("%s: memory %v logs %v, want %v and %v", folder, f["memory_mb"].Value, f["logs_mb"].Value, w[0], w[1])
+		}
+		if f["memory_mb"].Source == "" || f["logs_mb"].At.IsZero() {
+			t.Errorf("%s: a figure with no source or time", folder)
+		}
+	}
+}
+
+func TestAFigureThatCannotBeReadIsUnknownNeverAGuess(t *testing.T) {
+	r := newRig(t, rigOpts{folders: []string{"web", "fresh"}})
+	r.h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 100, PGID: 100})
+	r.h.Keeper.Report(ipc.ServiceProc{Folder: "fresh", State: ipc.StateStarting, PID: 400, PGID: 400})
+	r.procs.Add(proc.Info{PID: 100, PPID: 1, PGID: 100})
+	r.sys.SetErr(os.ErrPermission)
+	r.h.Advance(time.Minute)
+	doc := r.status()
+	for _, folder := range []string{"web", "fresh"} {
+		if v := doc.Folders[folder]["memory_mb"].Value; v != statusdoc.Unknown {
+			t.Errorf("%s memory %v, want unknown", folder, v)
+		}
+	}
+}
+
+func TestTheSizeOfClaudeCodesOwnFilesOutsideTheDataLocationIsShownAndLeftAlone(t *testing.T) {
+	var child, spawn string
+	r := newRig(t, rigOpts{limits: `log_retention = "48h"`, before: func(lay layout.Layout) {
+		child = filepath.Join(lay.ConfigDir, "child-logs", "c1", "copy.jsonl")
+		spawn = filepath.Join(lay.ConfigDir, "bridge-spawn", "s1", "work")
+		file(t, coretest.Start, child, 2*mb, 9000*time.Hour)
+		file(t, coretest.Start, spawn, mb, 9000*time.Hour)
+	}})
+	got, ok := r.status().Host["claude_logs_outside"]
+	if !ok {
+		t.Fatal("no claude_logs_outside")
+	}
+	v := got.Value.(map[string]any)
+	if v["bytes"] != int64(3*mb) || v["path"] != r.h.Layout.ConfigDir {
+		t.Errorf("claude_logs_outside %v", v)
+	}
+	if !exists(child) || !exists(spawn) {
+		t.Error("a file outside the data location was deleted")
+	}
+}
+
+// The size of Claude Code's files outside carries the cap nestbox's own logs
+// have as set, which the full status measures them against; none when off.
+func TestTheFilesOutsideCarryTheLogTotalCapAsSet(t *testing.T) {
+	for limits, want := range map[string]any{`log_retention = "48h"`: 500, "log_total_mb = 800": 800, `log_total_mb = "off"`: nil} {
+		r := newRig(t, rigOpts{limits: limits})
+		got, ok := r.status().Host["claude_logs_outside"]
+		if !ok {
+			t.Fatalf("%s: no claude_logs_outside", limits)
+		}
+		if v := got.Value.(map[string]any); v["limit_mb"] != want {
+			t.Errorf("%s: limit_mb %v, want %v", limits, v["limit_mb"], want)
+		}
+	}
+}
+
+// The debug switch, and the log file's settings.
+
+func TestTheDebugSwitchTurnsDebugOnForATimeAndEndsByItself(t *testing.T) {
+	levels := logx.NewLevels()
+	r := newRig(t, rigOpts{logs: resources.Logs{Levels: levels}})
+	now := r.h.Clock.Now()
+	if levels.Debug(now, "online", "") {
+		t.Fatal("debug was on")
+	}
+	resp := r.h.Call(coretest.Terminal(), false, resources.OpLogs, resources.DebugArgs{Selector: "online", For: "10m"})
+	if resp.Error != nil {
+		t.Fatalf("%+v", resp.Error)
+	}
+	if !levels.Debug(r.h.Clock.Now(), "online", "") || levels.Debug(r.h.Clock.Now(), "hook", "") {
+		t.Fatal("the switch did not select its component only")
+	}
+	b, err := os.ReadFile(r.h.Layout.LogDebug())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel, err := logx.DecodeSwitch(b)
+	if err != nil || len(sel) != 1 || sel[0].Selector != "online" || !sel[0].Until.Equal(now.Add(10*time.Minute)) {
+		t.Fatalf("the file holds %v %v", sel, err)
+	}
+	last, ok := r.h.Keeper.Last(ipc.TypeLogDebug)
+	if !ok || len(last.Debug) != 1 {
+		t.Fatalf("the keeper was told %+v", last)
+	}
+	// It survives a restart, and ends at its time.
+	r.h.Restart()
+	if !levels.Debug(r.h.Clock.Now(), "online", "") {
+		t.Fatal("the switch was lost at a restart")
+	}
+	r.h.Advance(11 * time.Minute)
+	if levels.Debug(r.h.Clock.Now(), "online", "") {
+		t.Fatal("the switch did not end")
+	}
+	b, _ = os.ReadFile(r.h.Layout.LogDebug())
+	if sel, _ := logx.DecodeSwitch(b); len(sel) != 0 {
+		t.Fatalf("the file still holds %v", sel)
+	}
+	last, _ = r.h.Keeper.Last(ipc.TypeLogDebug)
+	if len(last.Debug) != 0 {
+		t.Fatalf("the keeper was not told it ended: %+v", last)
+	}
+}
+
+// A command a session's shell runs (a caller of the class other) turns the
+// switch on at once: it is a query, no change is proposed and nothing waits for
+// a confirmation.
+func TestTheDebugSwitchFromASessionsCommandNeedsNoConfirmation(t *testing.T) {
+	levels := logx.NewLevels()
+	r := newRig(t, rigOpts{logs: resources.Logs{Levels: levels}})
+	resp := r.h.Call(coretest.Other(), false, resources.OpLogs, resources.DebugArgs{Selector: "online", For: "10m"})
+	if resp.Error != nil || !resp.OK {
+		t.Fatalf("%+v", resp)
+	}
+	if !levels.Debug(r.h.Clock.Now(), "online", "") {
+		t.Fatal("the switch is not on")
+	}
+	if recs, err := r.p.c.Changes().Records(); err != nil || len(recs) != 0 {
+		t.Fatalf("the switch recorded changes: %+v, %v", recs, err)
+	}
+}
+
+func TestTheDebugSwitchRefusesABadSelectorAndABadTime(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	for _, a := range []resources.DebugArgs{{Selector: "Not A Component", For: "5m"}, {Selector: "online", For: "soon"},
+		{Selector: "online", For: "-5m"}, {Selector: "folder:", For: "5m"}} {
+		if resp := r.h.Call(coretest.Terminal(), false, resources.OpLogs, a); resp.Error == nil {
+			t.Errorf("%+v was taken", a)
+		}
+	}
+	if exists(r.h.Layout.LogDebug()) {
+		t.Error("a refused switch wrote the file")
+	}
+}
+
+func TestTheSettingsSetTheLogFilesSizeAndTheDebugSelectors(t *testing.T) {
+	clk := r0Clock()
+	dir := t.TempDir()
+	sink, err := logx.OpenFile(filepath.Join(dir, "warden.jsonl"), clk, 10*mb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	levels := logx.NewLevels()
+	r := newRig(t, rigOpts{limits: `log_file_mb = 1`, extra: "[log]\ndebug = [\"online\", \"folder:web\"]\n",
+		logs: resources.Logs{Sink: sink, Levels: levels}})
+	now := r.h.Clock.Now()
+	if !levels.Debug(now, "online", "") || !levels.Debug(now, "x", "web") || levels.Debug(now, "hook", "") {
+		t.Error("the log.debug selectors are not in effect")
+	}
+	write := func() {
+		log := logx.New(sink, clk, levels, "core")
+		for range 30 {
+			log.Info("fill", "A record to fill the file.", "pad", strings.Repeat("x", 100<<10))
+		}
+	}
+	write() // 3 MB of records against 1 MB
+	if copies, _ := filepath.Glob(filepath.Join(dir, "warden-*.jsonl")); len(copies) == 0 {
+		t.Fatal("the file was not rotated at the size of the setting")
+	}
+	r.reload(rigOpts{limits: `log_file_mb = "off"`, extra: "[log]\ndebug = []\n"})
+	if levels.Debug(now, "online", "") {
+		t.Error("the selectors of a changed setting stayed")
+	}
+	before, _ := filepath.Glob(filepath.Join(dir, "warden-*.jsonl"))
+	write()
+	after, _ := filepath.Glob(filepath.Join(dir, "warden-*.jsonl"))
+	if len(after) != len(before) {
+		t.Errorf("rotated with the size cap off: %d copies became %d", len(before), len(after))
+	}
+}
+
+func TestFileBytesAndDebugSelectorsReadTheKeys(t *testing.T) {
+	var keys []decl.Key
+	for _, d := range core.Decls(resources.New()) {
+		keys = append(keys, d.Keys()...)
+	}
+	reg, err := settings.NewRegistry(keys...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, _ := reg.Parse(nil)
+	if resources.FileBytes(set) != 10*mb || len(resources.DebugSelectors(set)) != 0 {
+		t.Errorf("defaults: %d %v", resources.FileBytes(set), resources.DebugSelectors(set))
+	}
+	set, rep := reg.Parse(map[settings.File][]byte{settings.HostFile: []byte(
+		string(settings.NewFile(settings.HostFile)) + "[limits]\nlog_file_mb = \"off\"\n[log]\ndebug = [\"*\"]\n")})
+	if set == nil {
+		t.Fatal(rep.Problems)
+	}
+	if resources.FileBytes(set) != 0 || len(resources.DebugSelectors(set)) != 1 {
+		t.Errorf("set: %d %v", resources.FileBytes(set), resources.DebugSelectors(set))
+	}
+}
+
+func TestEveryDefaultOfTheLimitsIsTheReferencesAndEveryCapAcceptsOff(t *testing.T) {
+	var keys []decl.Key
+	for _, d := range core.Decls(resources.New()) {
+		keys = append(keys, d.Keys()...)
+	}
+	want := map[string]bool{"limits.log_file_mb": true, "limits.log_retention": true, "limits.log_total_mb": true,
+		"limits.log_total_partition_pct": true, "limits.disk_free_pct": true, "limits.memory_free_pct": true,
+		"limits.memory_free_window": true}
+	for _, k := range keys {
+		if want[k.Name()] {
+			delete(want, k.Name())
+			if !k.OffAllowed() {
+				t.Errorf("%s does not take off", k.Name())
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("not declared: %v", want)
+	}
+}
+
+func r0Clock() *clocktest.Fake { return clocktest.New(coretest.Start) }
+
+func TestAKeeperThatSaysHelloIsToldTheDebugSelectorsInEffect(t *testing.T) {
+	r := newRig(t, rigOpts{extra: "[log]\ndebug = [\"online\"]\n"})
+	r.h.Restart()
+	last, ok := r.h.Keeper.Last(ipc.TypeLogDebug)
+	if !ok || len(last.Debug) != 1 || last.Debug[0].Selector != "online" || !last.Debug[0].Until.IsZero() {
+		t.Fatalf("the keeper was told %+v", last)
+	}
+}
+
+func TestAChangedLogSizeReachesTheKeeperWithTheDebugSelectors(t *testing.T) {
+	r := newRig(t, rigOpts{limits: `log_file_mb = 1`})
+	r.reload(rigOpts{limits: `log_file_mb = 2`, extra: "[log]\ndebug = [\"online\"]\n"})
+	last, ok := r.h.Keeper.Last(ipc.TypeLogDebug)
+	if !ok || last.LogFileBytes == nil || *last.LogFileBytes != 2<<20 || len(last.Debug) != 1 {
+		t.Fatalf("the keeper was told %+v", last)
+	}
+}
+
+func TestAQuietRunningServicesDebugLogIsEmptiedAtTheCapNotDeleted(t *testing.T) {
+	r := newRig(t, rigOpts{folders: []string{"web"}, limits: `log_total_mb = 1
+log_file_mb = "off"
+log_total_partition_pct = "off"`})
+	path := filepath.Join(r.h.Layout.Logs(), "nests", "web", "debug.log")
+	other := filepath.Join(r.h.Layout.Logs(), "hooks", "tools-20261130.jsonl")
+	file(t, r.h.Clock.Now(), path, 2*mb, 5*time.Hour)
+	file(t, r.h.Clock.Now(), other, 100<<10, 6*time.Hour)
+	r.h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 4242})
+	r.jump(3 * time.Hour)
+	if fi, err := os.Stat(path); err != nil || fi.Size() != 0 {
+		t.Errorf("the debug log of a running service that was quiet for hours: %v %v", fi, err)
+	}
+	if exists(other) {
+		t.Error("the deletable file stayed")
+	}
+}
+
+func TestTheSweepLeavesTheWardensAndKeepersOwnLogsToTheirWriters(t *testing.T) {
+	var warden, keeper, other string
+	newRig(t, rigOpts{limits: `log_file_mb = 1
+log_total_mb = "off"
+log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
+		warden, keeper = lay.WardenLog(), lay.KeeperLog()
+		other = filepath.Join(lay.Logs(), "hooks", "tools-20261130.jsonl")
+		file(t, coretest.Start, warden, 3*mb, 0)
+		file(t, coretest.Start, keeper, 3*mb, 0)
+		file(t, coretest.Start, other, 3*mb, 0)
+	}})
+	for _, p := range []string{warden, keeper} {
+		if fi, err := os.Stat(p); err != nil || fi.Size() != 3*mb {
+			t.Errorf("%s was rotated or emptied by the sweep: %v %v", filepath.Base(p), fi, err)
+		}
+		if copies, _ := filepath.Glob(strings.TrimSuffix(p, ".jsonl") + "-*.jsonl"); len(copies) != 0 {
+			t.Errorf("copies of %s: %v", filepath.Base(p), copies)
+		}
+	}
+	if fi, err := os.Stat(other); err != nil || fi.Size() != 0 {
+		t.Errorf("another file over the size was not rotated: %v %v", fi, err)
+	}
+}

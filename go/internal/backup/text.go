@@ -1,0 +1,108 @@
+package backup
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"nestbox/internal/decl"
+	"nestbox/internal/textfmt"
+)
+
+// StateReply is nestbox backup: where, when and how the last run went.
+type StateReply struct {
+	Destination string     `json:"destination"`
+	Schedule    string     `json:"schedule"`
+	KeepCount   int        `json:"keep_count"`
+	KeepAge     string     `json:"keep_age"`
+	Running     bool       `json:"running"`
+	Next        time.Time  `json:"next_at,omitzero"`
+	Last        *runRecord `json:"last,omitempty"`
+}
+
+// RunReply is the answer of backup_now.
+type RunReply struct {
+	State   string     `json:"state"` // ok, started, busy
+	Message string     `json:"message"`
+	Run     *runRecord `json:"run,omitempty"`
+}
+
+// runText is a backup run's result in one line: where the backup is now,
+// or why there is none; home is written ~ in a path.
+func runText(r runRecord, home string) string {
+	switch r.Result {
+	case resultOK:
+		dir := filepath.Join(r.Destination, filepath.Dir(r.RunDir))
+		return fmt.Sprintf("Backup %s is in %s: %d %s, %d copied (%s).", filepath.Base(r.RunDir), textfmt.HomePath(dir, home),
+			r.Files, plural(r.Files, "file", "files"), r.Copied, textfmt.Size(r.Bytes))
+	case resultUnusable:
+		return "The backup destination cannot be used, so the backup was skipped: " + r.Message
+	}
+	return "The backup did not finish: " + r.Message
+}
+
+// stateText is nestbox backup as plain text.
+func stateText(r StateReply, home string) string {
+	var b strings.Builder
+	textfmt.New(&b, textfmt.Plain, 0).Fields(stateRows(r, home))
+	return b.String()
+}
+
+// stateRows are nestbox backup's Label: value lines.
+func stateRows(r StateReply, home string) [][2]string {
+	if r.Destination == "" {
+		return [][2]string{{"Destination", "not set in backup.destination; nothing is backed up"}}
+	}
+	keep := r.KeepAge
+	if d, err := time.ParseDuration(keep); err == nil {
+		keep = textfmt.Span(d)
+	}
+	rows := [][2]string{{"Destination", textfmt.HomePath(r.Destination, home)}, {"Schedule", "daily at " + r.Schedule},
+		{"Keeps", fmt.Sprintf("the newest %d runs and any younger than %s", r.KeepCount, keep)}}
+	if r.Running {
+		rows = append(rows, [2]string{"State", "a backup is under way"})
+	}
+	rows = append(rows, [2]string{"Next run", textfmt.Time(r.Next, time.Local)})
+	last := ""
+	if r.Last != nil {
+		last = textfmt.Time(r.Last.At, time.Local) + ": " + lowerFirst(runText(*r.Last, home))
+	}
+	return append(rows, [2]string{"Last run", last})
+}
+
+// lowerFirst writes a sentence's first letter in lower case, for a sentence
+// that follows a label's time.
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}
+
+func renderState(reply json.RawMessage, out decl.Out) error {
+	home, _ := os.UserHomeDir()
+	var r StateReply
+	if err := json.Unmarshal(reply, &r); err != nil || r.Schedule == "" {
+		// backup run answers with a run.
+		var run RunReply
+		if err2 := json.Unmarshal(reply, &run); err2 == nil && run.State != "" {
+			out.Line(0, 2, run.Message)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	out.Fields(stateRows(r, home))
+	return nil
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}

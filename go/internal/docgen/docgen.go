@@ -1,0 +1,475 @@
+// Package docgen writes the reference documents from the declarations: the
+// settings keys, event codes, tools, terminal commands, warden operations and
+// marked limits that every module declares. A test of the whole program compares
+// the files with the copies kept in the repository, so a changed declaration
+// cannot leave the documents behind. The product page's reference pages are
+// made from the documents (site/references.py), which holds them to one form.
+package docgen
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+
+	"nestbox/internal/decl"
+)
+
+// notice is the first line of every generated file.
+const notice = "<!-- This file is generated from the program's declarations; change the declaration, not this file. -->\n"
+
+// Expected reads an expected output by the name an example gives it.
+type Expected func(name string) (string, error)
+
+// output is what an example's command line prints, from its expected output,
+// or "" when it names none. A file that does not begin with the example's own
+// command line, or that holds nothing after it, is an error, so no reference
+// can show another command's output.
+func (read Expected) output(e decl.Example) (string, error) {
+	if e.Output == "" {
+		return "", nil
+	}
+	text, err := read(e.Output)
+	if err != nil {
+		return "", fmt.Errorf("the output of %q: %w", e.Line, err)
+	}
+	shown, ok := strings.CutPrefix(text, "$ "+e.Line+"\n")
+	if shown = strings.TrimRight(shown, "\n"); !ok || shown == "" {
+		return "", fmt.Errorf("the expected output %s is not one of %q", e.Output, e.Line)
+	}
+	return shown, nil
+}
+
+// Files returns the generated documents by file name, in the order the
+// declarations give their entries.
+func Files(decls []*decl.Decl, read Expected) (map[string]string, error) {
+	cmds, err := commands(decls, read)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{
+		"settings.md":   settings(decls),
+		"events.md":     eventCodes(decls),
+		"tools.md":      tools(decls),
+		"commands.md":   cmds,
+		"operations.md": operations(decls),
+		"limits.md":     limits(decls),
+	}, nil
+}
+
+// cell makes text safe inside a table cell.
+func cell(s string) string {
+	s = strings.ReplaceAll(s, "|", `\|`)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// prose is a declared sentence as Markdown: a <name> outside backquotes is
+// escaped, or a reader of the rendered page would not see it.
+func prose(s string) string {
+	parts := strings.Split(s, "`")
+	for i := 0; i < len(parts); i += 2 {
+		parts[i] = placeholder.ReplaceAllString(parts[i], `\<$1>`)
+	}
+	return strings.Join(parts, "`")
+}
+
+var placeholder = regexp.MustCompile(`<([a-z][a-z_-]*)>`)
+
+func mono(s string) string {
+	if s == "" {
+		return ""
+	}
+	return "`" + cell(s) + "`"
+}
+
+func table(b *strings.Builder, header []string, rows [][]string) {
+	b.WriteString("| " + strings.Join(header, " | ") + " |\n")
+	b.WriteString("|" + strings.Repeat(" --- |", len(header)) + "\n")
+	for _, r := range rows {
+		b.WriteString("| " + strings.Join(r, " | ") + " |\n")
+	}
+	b.WriteString("\n")
+}
+
+// partsSentence says, where a document first uses the words, what the
+// warden and the keeper are.
+const partsSentence = "nestbox runs as two background processes: the keeper, which starts the folders' services and " +
+	"keeps them running, and the warden, which answers commands and tools and does the rest of the work."
+
+func head(title, intro string) *strings.Builder {
+	var b strings.Builder
+	b.WriteString(notice)
+	fmt.Fprintf(&b, "\n# %s\n\n%s\n\n", title, intro)
+	return &b
+}
+
+// confirmation is the Cf column: C for a change that needs confirmation, A for
+// one applied at once; the suffix says when it takes effect (r at the next
+// restart, s at the next start, i when the folder is idle).
+func confirmation(k decl.Key) string {
+	suffix := map[decl.Effect]string{decl.Now: "", decl.AtRestart: "r", decl.AtNextStart: "s", decl.WhenIdle: "i"}[k.Effect()]
+	return k.Confirm().String() + suffix
+}
+
+func settings(decls []*decl.Decl) string {
+	b := head("Settings", "Every settings key with its default, values, scope, confirmation and meaning, grouped by the first word of "+
+		"its name. In the confirmation column C needs the user's confirmation and A is applied at once and recorded; a suffix "+
+		"says when it takes effect: r at the service's next restart, s at each service's next start, i when the folder is idle "+
+		"or at once on request; no suffix, at once.")
+	for _, g := range settingGroups(decls) {
+		fmt.Fprintf(b, "## %s\n\n%s\n\n", g.name, settingAbout[g.name])
+		var rows [][]string
+		for _, k := range g.keys {
+			meaning := prose(k.Doc())
+			if k.Reserved() != "" {
+				meaning += " Reserved: " + k.Reserved() + "."
+			}
+			rows = append(rows, []string{mono(k.Name()), mono(k.Default()), cell(k.Values()), k.Scope().String(), confirmation(k), cell(meaning)})
+		}
+		table(b, []string{"Key", "Default", "Values", "Scope", "Confirmation", "Meaning"}, rows)
+		for _, k := range g.keys {
+			if k.Details() == "" && len(k.Examples()) == 0 {
+				continue
+			}
+			fmt.Fprintf(b, "### `%s`\n\n", k.Name())
+			if k.Details() != "" {
+				fmt.Fprintf(b, "%s\n\n", prose(k.Details()))
+			}
+			examples(b, k.Examples(), nil)
+		}
+	}
+	fmt.Fprintf(b, "## Claude Code\n\n%s Claude Code's documentation has all of them: %s.\n\n", claudeAbout, claudeDocs)
+	for _, s := range claudeSettings {
+		fmt.Fprintf(b, "### `%s`\n\n%s\n\n```console\n$ %s\n```\n\n", s.key, s.doc, s.line())
+	}
+	return b.String()
+}
+
+// generalSettings is the group of the keys that share their first word with
+// no other key.
+const generalSettings = "general"
+
+// settingAbout says what each group of keys is for.
+var settingAbout = map[string]string{
+	generalSettings: "Settings of the host that belong to no larger group.",
+	"backup":        "Where backups of the sessions go, when they run and how long they are kept.",
+	"blacklist":     "What nestbox must never write or pass on, whoever asks for it.",
+	"blocked":       "How much is kept of the messages nestbox refused, and for how long. `nestbox blocked` lists them.",
+	"defaults":      "The values a folder and the entry have when they set none of their own.",
+	"entry":         "The entry's own values: the session from which you set up folders in the Claude app.",
+	"folder":        "One folder's own values. Set them with `--folder <name>`.",
+	"folders":       "How nestbox looks after the list of folders, and the daily record it keeps of them.",
+	"inbox":         "How much the host's inbox holds, and when status counts a message that is left lying.",
+	"limits":        "The caps on nestbox's own logs, and the free disk and memory below which you are told.",
+	"messaging":     "How much one session may send to others.",
+	"online":        "How soon a folder that is not online is restarted, and when you are told.",
+	"rules":         "Which folder gets a message sent without a target. They are in `rules.toml`.",
+	"runs":          "Keys reserved for one-shot runs, which nestbox does not have.",
+	"sessions":      "When a silent turn counts as ended, and the history kept of the sessions.",
+	"update":        "How new versions of Claude Code and nestbox are checked for and taken.",
+	"usage":         "The record of the account's usage.",
+}
+
+// keyGroup is the keys whose names share their first word, in the order they
+// are declared.
+type keyGroup struct {
+	name string
+	keys []decl.Key
+}
+
+// settingGroups lists the keys by the first word of their names, the general
+// ones first and by name.
+func settingGroups(decls []*decl.Decl) []keyGroup {
+	byWord := map[string][]decl.Key{}
+	for _, d := range decls {
+		for _, k := range d.Keys() {
+			word, _, _ := strings.Cut(k.Name(), ".")
+			byWord[word] = append(byWord[word], k)
+		}
+	}
+	general := keyGroup{name: generalSettings}
+	var out []keyGroup
+	for word, keys := range byWord {
+		if len(keys) == 1 {
+			general.keys = append(general.keys, keys[0])
+			continue
+		}
+		out = append(out, keyGroup{word, keys})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
+	if len(general.keys) == 0 {
+		return out
+	}
+	sort.Slice(general.keys, func(i, j int) bool { return general.keys[i].Name() < general.keys[j].Name() })
+	return append([]keyGroup{general}, out...)
+}
+
+// examples writes command lines, each under its description and, where
+// outputs has it, with what it prints.
+func examples(b *strings.Builder, list []decl.Example, outputs []string) {
+	if len(list) == 0 {
+		return
+	}
+	b.WriteString("```console\n")
+	for i, e := range list {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(b, "# %s\n$ %s\n", e.Doc, e.Line)
+		if i < len(outputs) && outputs[i] != "" {
+			fmt.Fprintf(b, "%s\n", outputs[i])
+		}
+	}
+	b.WriteString("```\n\n")
+}
+
+// eventGroup is the event codes of one kind.
+type eventGroup struct {
+	name, about string
+	codes       []eventCode
+}
+
+// eventCode is an event code with the module that declares it.
+type eventCode struct {
+	decl.Code
+	module string
+}
+
+// status is the event in a few words as status shows it while it is open,
+// with <name> in the place of a field's value; "" for a record.
+func (c eventCode) status() string {
+	if c.Kind() != decl.ActionEvent {
+		return ""
+	}
+	return fieldPart.ReplaceAllString(c.Brief(), "<$1>")
+}
+
+// fieldPart is the place of an event's field in a brief text.
+var fieldPart = regexp.MustCompile(`\{([a-z0-9_]+)\}`)
+
+// eventGroups lists the event codes by kind, those that need the user first,
+// each kind by name.
+func eventGroups(decls []*decl.Decl) []eventGroup {
+	groups := []eventGroup{
+		{name: decl.ActionEvent.String(), about: "These need you. Each stays in `nestbox events` until its cause is gone or you acknowledge it with `nestbox events ack`."},
+		{name: decl.RecordEvent.String(), about: "These only tell what happened and need nothing. `nestbox events --all` lists them."},
+	}
+	for _, d := range decls {
+		for _, c := range d.Codes() {
+			g := &groups[1]
+			if c.Kind() == decl.ActionEvent {
+				g = &groups[0]
+			}
+			owner := d.Module()
+			if c.Shared() {
+				owner = "shared (" + owner + ")"
+			}
+			g.codes = append(g.codes, eventCode{c, owner})
+		}
+	}
+	for _, g := range groups {
+		sort.Slice(g.codes, func(i, j int) bool { return g.codes[i].Name() < g.codes[j].Name() })
+	}
+	return groups
+}
+
+func eventCodes(decls []*decl.Decl) string {
+	b := head("Events", "Every event code: what it means, the messages it can show, with what to do after the colon, and the few "+
+		"words `nestbox status` has for it while it is open. `<name>` stands for a value of the event. In a session the tool "+
+		"`events_list` lists the open events and `event_ack` acknowledges one. "+partsSentence)
+	for _, g := range eventGroups(decls) {
+		fmt.Fprintf(b, "## %s\n\n%s\n\n", g.name, g.about)
+		for _, c := range g.codes {
+			fmt.Fprintf(b, "### `%s`\n\n%s\n\n", c.Name(), prose(c.Doc()))
+			for _, m := range c.Messages() {
+				fmt.Fprintf(b, "- Message: `%s`\n", m)
+			}
+			if s := c.status(); s != "" {
+				fmt.Fprintf(b, "- In status: `%s`\n", s)
+			}
+			fmt.Fprintf(b, "- Module: %s\n\n", c.module)
+		}
+	}
+	return b.String()
+}
+
+func tools(decls []*decl.Decl) string {
+	b := head("Session tools", "Every tool a session can call. Confirmation: none; propose, confirmation only for what is "+
+		"proposed; asks, Claude Code must always ask the user."+" "+partsSentence)
+	var rows [][]string
+	for _, d := range decls {
+		for _, t := range d.Tools() {
+			entry := ""
+			if t.EntryOnly {
+				entry = "entry only"
+			}
+			rows = append(rows, []string{mono(t.Name), t.Confirm.String(), entry, mono(t.Op), cell(t.Description)})
+		}
+	}
+	table(b, []string{"Tool", "Confirmation", "Where", "Operation", "Does"}, rows)
+	return b.String()
+}
+
+// kindsSentence says what the kinds of commands are and where they run.
+const kindsSentence = "A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code " +
+	"session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what " +
+	"it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or " +
+	"removes nestbox itself."
+
+func commands(decls []*decl.Decl, read Expected) (string, error) {
+	b := head("Terminal commands", "Every terminal command, grouped as the help groups them. Every command also takes `--json` and `--help`. "+
+		kindsSentence+" "+partsSentence)
+	for _, g := range commandGroups(decls) {
+		fmt.Fprintf(b, "## %s\n\n", g.name)
+		if g.about != "" {
+			fmt.Fprintf(b, "%s\n\n", prose(g.about))
+		}
+		for _, c := range g.commands {
+			fmt.Fprintf(b, "### `%s`\n\n%s\n\n", c.Synopsis, prose(strings.TrimSpace(c.Help)))
+			if c.Details != "" {
+				fmt.Fprintf(b, "%s\n\n", prose(c.Details))
+			}
+			fmt.Fprintf(b, "Kind: %s.\n\n", c.Kind)
+			if c.List != nil {
+				fmt.Fprintf(b, "%s\n\n", listLine(c.List))
+			}
+			if len(c.Flags) > 0 {
+				var rows [][]string
+				for _, f := range c.Flags {
+					rows = append(rows, []string{mono(optionForm(f)), cell(prose(f.Doc))})
+				}
+				table(b, []string{"Option", "Does"}, rows)
+			}
+			outputs := make([]string, len(c.Examples))
+			for i, e := range c.Examples {
+				var err error
+				if outputs[i], err = read.output(e); err != nil {
+					return "", err
+				}
+			}
+			examples(b, c.Examples, outputs)
+		}
+	}
+	return b.String(), nil
+}
+
+// group is the commands of one group, in the order they are declared.
+type group struct {
+	name, about string
+	commands    []decl.Command
+}
+
+// commandGroups lists the commands by group, the groups by name.
+func commandGroups(decls []*decl.Decl) []group {
+	byName := map[string]*group{}
+	var names []string
+	for _, d := range decls {
+		for _, c := range d.Commands() {
+			n := c.Group
+			if n == "" {
+				n = "other"
+			}
+			if byName[n] == nil {
+				byName[n] = &group{name: n}
+				names = append(names, n)
+			}
+			byName[n].commands = append(byName[n].commands, c)
+		}
+	}
+	sort.Strings(names)
+	out := make([]group, len(names))
+	for i, n := range names {
+		out[i] = *byName[n]
+		for _, d := range decls {
+			for _, noun := range d.Nouns() {
+				if noun.Name == n {
+					out[i].about = noun.About
+				}
+			}
+		}
+	}
+	return out
+}
+
+// optionForm is an option as it is typed: --name <value>, or -v.
+func optionForm(f decl.Flag) string {
+	name := "--" + f.Name
+	if f.Short {
+		name = "-" + f.Name
+	}
+	if f.Value != "" {
+		name += " <" + f.Value + ">"
+	}
+	return name
+}
+
+// listLine says what a command that prints a list takes of the shared options.
+func listLine(l *decl.List) string {
+	var cols []string
+	for _, c := range l.Columns {
+		cols = append(cols, c.Head)
+	}
+	key := l.Columns[0]
+	for _, c := range l.Columns {
+		if l.Key != "" && c.Field == l.Key {
+			key = c
+		}
+	}
+	noun := strings.ToLower(key.Head) + "s"
+	if strings.HasSuffix(key.Head, "S") {
+		noun = strings.ToLower(key.Head) + "es" // addresses
+	}
+	s := "A list with the columns " + strings.Join(cols, ", ") + "; `-q` prints only the " + noun + ", one per line."
+	if l.Limit > 0 && len(l.CutWith) > 0 {
+		opts := make([]string, len(l.CutWith))
+		for i, o := range l.CutWith {
+			opts[i] = "`--" + o + "`"
+		}
+		s += fmt.Sprintf(" With %s it keeps growing, so it shows %d rows unless `--limit <n>` or `--limit 0` says "+
+			"otherwise; JSON carries `truncated` and `total`.", strings.Join(opts, " or "), l.Limit)
+	} else if l.Limit > 0 {
+		s += fmt.Sprintf(" It keeps growing, so it shows %d rows unless `--limit <n>` or `--limit 0` says otherwise; "+
+			"JSON carries `truncated` and `total`.", l.Limit)
+	}
+	return s
+}
+
+func operations(decls []*decl.Decl) string {
+	b := head("Warden operations", "Every operation the warden serves over its local socket. "+partsSentence)
+	var rows [][]string
+	for _, d := range decls {
+		for _, o := range d.Ops() {
+			rows = append(rows, []string{mono(o.Name), o.Kind.String(), d.Module(), cell(o.Doc)})
+		}
+	}
+	table(b, []string{"Operation", "Kind", "Module", "Does"}, rows)
+	return b.String()
+}
+
+func limits(decls []*decl.Decl) string {
+	b := head("Limits", "Rules that cannot be met in some environments or with some Claude Code versions, and what holds instead. "+partsSentence)
+	var rows [][]string
+	for _, d := range decls {
+		for _, l := range d.Limits() {
+			where := strings.Join(l.Environments, ", ")
+			if where == "" {
+				where = "everywhere"
+			}
+			if l.AsRoot {
+				// The program lists the limit only while it runs as root.
+				if where == "everywhere" {
+					where = "only while running as root"
+				} else {
+					where += ", only while running as root"
+				}
+			}
+			text := l.Text
+			if l.ClaudeBelow != "" {
+				text += " (Claude Code below " + l.ClaudeBelow + ".)"
+			}
+			rows = append(rows, []string{mono(l.Name), where, cell(text)})
+		}
+	}
+	table(b, []string{"Limit", "Where", "Text"}, rows)
+	return b.String()
+}

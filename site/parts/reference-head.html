@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="{_lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{_title}</title>
+<meta name="description" content="{_description}">
+<link rel="icon" href="{_root}assets/favicon.ico" sizes="any">
+<link rel="icon" href="{_root}assets/nestbox-mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{_root}assets/apple-touch-icon.png">
+<link rel="alternate" hreflang="en" href="{_root}{_page}">
+<link rel="alternate" hreflang="zh-Hant" href="{_root}zh-TW/{_page}">
+<link rel="alternate" type="text/markdown" href="{_text}">
+<link rel="stylesheet" href="{_root}assets/site.css">
+<link rel="stylesheet" href="{_root}assets/reference.css">
+<script src="{_root}assets/site.js" defer></script>
+<script src="{_root}assets/reference.js" defer></script>
+</head>
+<body data-copied="{copy.copied}" data-selected="{copy.selected}">
+{part:header}
+<main class="w ref">
+<aside>
+<div class="filter" hidden><label for="filter">{reference.filter}</label><input id="filter" type="search" autocomplete="off" spellcheck="false" placeholder="{reference.filter-hint}"><p id="found" role="status" data-some="{reference.found}" data-none="{reference.found-none}"></p></div>
+<nav class="index" aria-label="{_heading}" lang="en">
+{_index}
+</nav>
+</aside>
+<div class="body">
+<h1>{_heading}</h1>
+<p class="lead">{_lead}</p>
+<p class="text"><a href="{_text}">{reference.text}</a></p>

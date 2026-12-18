@@ -1,0 +1,953 @@
+<!-- This file is generated from the program's declarations; change the declaration, not this file. -->
+
+# Settings
+
+Every settings key with its default, values, scope, confirmation and meaning, grouped by the first word of its name. In the confirmation column C needs the user's confirmation and A is applied at once and recorded; a suffix says when it takes effect: r at the service's next restart, s at each service's next start, i when the folder is idle or at once on request; no suffix, at once.
+
+## general
+
+Settings of the host that belong to no larger group.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `changes.expiry` | `"1d"` | a length of time | host | A | A pending change expires after this. |
+| `env.exclude` | `[]` | a list of texts | host | As | Names of variables the login shell gives that services do not get. |
+| `host_name` | `the hostname` | lowercase letters, digits and hyphens, at most 32 characters | host | As | This host's name in session addresses and in the app: lowercase letters, digits and hyphens, at most 32; earlier names still resolve. |
+| `log.debug` | `[]` | a list of texts | host | A | Components, folder:\<name> or * logged at debug level. |
+| `login.remind_days` | `[7, 3, 1]` | a list of whole numbers | host | A | How many days before the login's earlier end its one reminder opens or is updated, as a list. |
+| `protect.files` | `true` | `true` or `false` | host | Cs | On: every service's settings file keeps file tools from reading the login data and from changing files in the data location. Off: it carries no such rule. |
+| `system_service.restore` | `true` | `true` or `false` | host | A | Put back a missing or changed start-at-boot file; off: only record an event. |
+
+### `changes.expiry`
+
+A change that waits longer is marked expired and nothing is applied; ask for it again. A hand edit that waits for your answer does not expire.
+
+```console
+# Give yourself three days to answer.
+$ nestbox settings set changes.expiry 3d
+```
+
+### `env.exclude`
+
+A service starts with the variables your login shell gives. Name the ones Claude Code should not see. When a service does not register because of a variable, the event `folder_needs_action` names it.
+
+```console
+# Keep two variables from every service.
+$ nestbox settings set env.exclude '["GH_TOKEN", "AWS_PROFILE"]'
+```
+
+### `host_name`
+
+It is the first part of a session's address, such as `studio/notes/3`, and of a folder's name in the Claude app. nestbox reads it when it starts: run `nestbox restart --all` for a new name to count.
+
+```console
+# Name this host studio.
+$ nestbox settings set host_name studio
+```
+
+### `log.debug`
+
+An item is the name of a part of nestbox such as `warden` or `keeper`, `folder:<name>`, or `*` for everything. It stays on until you take it out; `nestbox logs --debug` does the same for a set time and ends by itself.
+
+```console
+# Record one folder in more detail.
+$ nestbox settings set log.debug '["folder:notes"]'
+```
+
+### `login.remind_days`
+
+On each of these days before the login ends, the event `login_expiring` opens or is updated. With an empty list there is no reminder.
+
+```console
+# Be reminded two weeks, one week and one day before.
+$ nestbox settings set login.remind_days '[14, 7, 1]'
+```
+
+### `protect.files`
+
+The rules are Claude Code permission rules, so they hold back its file tools. A command that a session runs is held back only by a sandbox.
+
+```console
+# Leave the rules out.
+$ nestbox settings set protect.files false
+```
+
+### `system_service.restore`
+
+The file is what starts nestbox with the host. The event `boot_file_changed` says what was found, whether the file is put back or not.
+
+```console
+# Only be told when the file changes.
+$ nestbox settings set system_service.restore false
+```
+
+## backup
+
+Where backups of the sessions go, when they run and how long they are kept.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `backup.destination` | `""` | an absolute path | host | C | The folder backups are written to; empty: no backup. |
+| `backup.schedule` | `"03:30"` | a time of day, HH:MM | host | A | The daily backup time, HH:MM in the host's local time. |
+| `backup.keep_count` | `14` | a whole number, at least 1 | host | A | The number of newest backup runs kept. |
+| `backup.keep_age` | `"90d"` | a length of time | host | A | Backup runs older than this are deleted once they are not among the newest kept. |
+
+### `backup.destination`
+
+Choose a folder on another disk, so that a backup is not lost together with the original. Each host writes to a folder of its own name there, so several hosts can share one destination. Create the folder first; nestbox does not.
+
+When the folder cannot be used, the run is skipped and the event `backup_destination_unusable` opens.
+
+```console
+# Start making backups.
+$ nestbox settings set backup.destination ~/backups
+
+# Stop making backups.
+$ nestbox settings set backup.destination ""
+```
+
+### `backup.schedule`
+
+A run missed while the host was off is made up for.
+
+```console
+# Back up at three in the morning.
+$ nestbox settings set backup.schedule 03:00
+```
+
+### `backup.keep_count`
+
+A run is deleted only when it is not among this many newest ones and also older than `backup.keep_age`.
+
+```console
+# Keep the 30 newest runs whatever their age.
+$ nestbox settings set backup.keep_count 30
+```
+
+### `backup.keep_age`
+
+The newest `backup.keep_count` runs stay whatever their age.
+
+```console
+# Keep every run for half a year.
+$ nestbox settings set backup.keep_age 180d
+```
+
+## blacklist
+
+What nestbox must never write or pass on, whoever asks for it.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `blacklist.settings` | `[]` | a list of texts | host | C | Claude Code setting key paths nestbox never writes; a hand edit of Claude Code's files is not affected. |
+| `blacklist.flags` | `[]` | a list of texts | host | C | Start options nestbox never passes to a service. |
+
+### `blacklist.settings`
+
+Write a key as `nestbox settings claude-set` takes it, such as `permissions.defaultMode`; it also covers the keys under it. A change of such a key is refused, whoever asks for it.
+
+```console
+# Keep nestbox from ever writing the default permission mode.
+$ nestbox settings set blacklist.settings '["permissions.defaultMode"]'
+```
+
+### `blacklist.flags`
+
+An option named here is refused in `folder.service.extra_flags` and `entry.extra_flags`, and left out at each service's next start; no restart is arranged. The change is refused while one of those two keys uses the option.
+
+```console
+# Never pass this option to a service.
+$ nestbox settings set blacklist.flags '["--verbose"]'
+```
+
+## blocked
+
+How much is kept of the messages nestbox refused, and for how long. `nestbox blocked` lists them.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `blocked.max_entry_kb` | `64` | a whole number, at least 1, or `off` | host | A | The largest kept blocked item in KB; a larger one keeps its start; off: no cap. |
+| `blocked.total_mb` | `100` | a whole number, at least 1, or `off` | host | A | The total of kept blocked content in MB; over it the oldest goes first; off: no cap. |
+| `blocked.retention` | `"30d"` | a length of time, at least 1h, or `off` | host | A | Kept blocked content is deleted after this; off: it is kept. |
+
+### `blocked.max_entry_kb`
+
+```console
+# Keep up to 256 KB of each refused message.
+$ nestbox settings set blocked.max_entry_kb 256
+```
+
+### `blocked.total_mb`
+
+```console
+# Keep at most 20 MB of refused messages.
+$ nestbox settings set blocked.total_mb 20
+```
+
+### `blocked.retention`
+
+```console
+# Keep refused messages for a week.
+$ nestbox settings set blocked.retention 7d
+```
+
+## defaults
+
+The values a folder and the entry have when they set none of their own.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `defaults.subscribe` | `[]` | a list of words or tables | host | A | The host default of folder.subscribe: what is brought into sessions. Empty: nothing. |
+| `defaults.capacity` | `unset` | a whole number, at least 1 | host | Cr | The host default of --capacity, the most sessions a service runs at once; unset: Claude Code's own. |
+| `defaults.spawn` | `unset` | `same-dir`, `worktree` or `session` | host | Cr | The host default of --spawn: same-dir, worktree or session; unset: Claude Code's own. |
+| `defaults.messaging.scope` | `"host"` | `host` or `folder` | host | C | The host default of folder.messaging.scope; the entry's sessions send under it. |
+| `defaults.messaging.scope_pairs` | `[]` | a list of words or tables | host | C | The host default of folder.messaging.scope_pairs. |
+
+### `defaults.subscribe`
+
+It counts for the entry and for every folder without a value of its own. `folder.subscribe` says what a list may hold.
+
+```console
+# Bring messages into the sessions of every folder.
+$ nestbox settings set defaults.subscribe '["messages"]'
+```
+
+### `defaults.capacity`
+
+It counts for the entry and for every folder without a value of its own. Claude Code's default is 32. Claude Code applies a capacity only in the spawn modes `same-dir` and `worktree`.
+
+```console
+# Let each service run at most eight sessions.
+$ nestbox settings set defaults.capacity 8
+```
+
+### `defaults.spawn`
+
+It counts for the entry and for every folder without a value of its own. `folder.spawn` says what each mode does.
+
+```console
+# Give new sessions a git worktree of their own in every folder.
+$ nestbox settings set defaults.spawn worktree
+```
+
+### `defaults.messaging.scope`
+
+It counts for every folder without a value of its own, and for the entry. `folder.messaging.scope` says what each value allows.
+
+```console
+# Let sessions write only to their own folder and the entry.
+$ nestbox settings set defaults.messaging.scope folder
+```
+
+### `defaults.messaging.scope_pairs`
+
+Each item is a table with `to`, the folder that may be written to, and `from`, the folder that may write. Without `from` it holds for every folder. The pairs count only where the scope is `folder`.
+
+```console
+# Let web's sessions also write to docs.
+$ nestbox settings set defaults.messaging.scope_pairs '[{from = "web", to = "docs"}]'
+```
+
+## entry
+
+The entry's own values: the session from which you set up folders in the Claude app.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `entry.subscribe` | `[defaults]` | a list of words or tables | entry | A | The entry's subscriptions, as folder.subscribe. |
+| `entry.permission_mode` | `unset` | a permission mode of Claude Code | entry | Cr | The entry's permission mode, as folder.permission_mode. |
+| `entry.capacity` | `[defaults]` | a whole number, at least 1 | entry | Cr | The entry's --capacity. |
+| `entry.spawn` | `[defaults]` | `same-dir`, `worktree` or `session` | entry | Cr | The entry's --spawn. |
+| `entry.extra_flags` | `[]` | a list of texts | entry | Cr | The entry's other start options, as folder.service.extra_flags. |
+| `entry.sender_only` | `false` | `true` or `false` | entry | A | On: what the entry's subscriptions bring in from other sessions is given as senders and counts; content only when asked. |
+| `entry.peer_messages` | `"request"` | `request` or `data` | entry | A | As folder.peer_messages, for the messages the entry receives. |
+
+### `entry.subscribe`
+
+`folder.subscribe` says what a list may hold.
+
+```console
+# Bring the entry's messages into it, and tell a new session of open events.
+$ nestbox settings set entry.subscribe '["messages", "events"]'
+```
+
+### `entry.permission_mode`
+
+`folder.permission_mode` says what it does. With `dontAsk` the entry cannot confirm changes any more; they are then confirmed in a terminal only.
+
+```console
+# Let new entry sessions edit files without asking.
+$ nestbox settings set entry.permission_mode acceptEdits
+```
+
+### `entry.capacity`
+
+See `folder.capacity`.
+
+```console
+# Let the entry run at most four sessions.
+$ nestbox settings set entry.capacity 4
+```
+
+### `entry.spawn`
+
+See `folder.spawn`.
+
+```console
+# Keep the entry's sessions in its one folder.
+$ nestbox settings set entry.spawn same-dir
+```
+
+### `entry.extra_flags`
+
+See `folder.service.extra_flags`.
+
+```console
+# Start the entry's service with one more option.
+$ nestbox settings set entry.extra_flags '["--verbose"]'
+```
+
+### `entry.sender_only`
+
+The entry can change the setup, so this keeps the text of other sessions out of it until it is asked for.
+
+```console
+# Show the entry who wrote, not what.
+$ nestbox settings set entry.sender_only true
+```
+
+### `entry.peer_messages`
+
+```console
+# Have the entry treat messages as information only.
+$ nestbox settings set entry.peer_messages data
+```
+
+## folder
+
+One folder's own values. Set them with `--folder <name>`.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `folder.subscribe` | `[defaults]` | a list of words or tables | folder | A | A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, when and do. |
+| `folder.short` | `required` | text | folder | C | The folder's short name, fixed once chosen; a direct edit never changes it. |
+| `folder.path` | `required` | an absolute path | folder | C | The folder's path; a direct edit never changes it. |
+| `folder.state` | `"enabled"` | `enabled` or `disabled` | folder | Ci | Whether the folder's service runs: enabled or disabled. |
+| `folder.expires` | `unset` | a table | folder | C | When the folder expires and what then happens: { at = <time with zone>, action = "disable" or "remove" }; absent for none. |
+| `folder.config_dir` | `unset` | text | folder | Cr | The Claude Code config folder of this folder's service. Reserved: one config folder per service, for several accounts. |
+| `folder.permission_mode` | `unset` | a permission mode of Claude Code | folder | Cr | The service's permission mode, as --permission-mode; unset: permissions.defaultMode in effect. |
+| `folder.capacity` | `[defaults]` | a whole number, at least 1 | folder | Cr | The service's --capacity. |
+| `folder.spawn` | `[defaults]` | `same-dir`, `worktree` or `session` | folder | Cr | The service's --spawn. |
+| `folder.service.extra_flags` | `[]` | a list of texts | folder | Cr | Other start options of the service, minus the blacklist and the options nestbox sets itself. |
+| `folder.backup.exclude` | `false` | `true` or `false` | folder | A | Leave the folder out of backups and summaries; its sessions are still listed. |
+| `folder.messaging.scope` | `[defaults]` | `host` or `folder` | folder | C | Where the folder's sessions may send: host, anywhere on this host; folder, only to their own folder, the entry and the scope pairs. |
+| `folder.messaging.scope_pairs` | `[defaults]` | a list of words or tables | folder | C | Extra {from, to} pairs of folders a folder restricted to itself may send between. |
+| `folder.peer_messages` | `"request"` | `request` or `data` | folder | A | How the folder's sessions are told to treat a message from another session: request, or data (information only). |
+
+### `folder.subscribe`
+
+`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at the session's next turn. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.
+
+A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (the next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).
+
+```console
+# Bring the messages for a folder and its sessions into them.
+$ nestbox settings set folder.subscribe '["messages"]' --folder notes
+
+# Give each new session the text of one event while it is open.
+$ nestbox settings set folder.subscribe '[{kind = "event", code = "disk_low", when = "start"}]' --folder notes
+```
+
+### `folder.short`
+
+It is set when the folder is added with `nestbox add`. For another name, remove the folder and add it again.
+
+### `folder.path`
+
+It is set when the folder is added with `nestbox add`. For another path, remove the folder and add the new one.
+
+### `folder.state`
+
+Change it with `nestbox enable` and `nestbox disable`.
+
+### `folder.expires`
+
+Set or cancel it with `nestbox expire`.
+
+### `folder.permission_mode`
+
+It is the mode new sessions start in; you can switch a session to another in the app. The modes are Claude Code's, such as `default`, `acceptEdits` or `plan`, and only one that the version in use knows is taken.
+
+Set here, it comes before `permissions.defaultMode` of Claude Code's own files.
+
+```console
+# Let new sessions of a folder edit files without asking.
+$ nestbox settings set folder.permission_mode acceptEdits --folder notes
+```
+
+### `folder.capacity`
+
+When a service is full, a new session cannot open and the event `session_open_failed` names the idle ones to close. Claude Code's default is 32. Claude Code applies a capacity only in the spawn modes `same-dir` and `worktree`.
+
+```console
+# Let a folder run at most four sessions at once.
+$ nestbox settings set folder.capacity 4 --folder notes
+```
+
+### `folder.spawn`
+
+It says where a new session works. With `same-dir` all sessions share the folder's files, so their edits can meet. With `worktree` each has a git worktree of its own, which needs a git repository. With `session` the service holds one session only.
+
+```console
+# Give each new session of a folder its own worktree.
+$ nestbox settings set folder.spawn worktree --folder notes
+```
+
+### `folder.service.extra_flags`
+
+Each word is an item of the list, as `claude remote-control` takes it. Refused are an option that the Claude Code version in use does not know, one in `blacklist.flags`, and one that nestbox sets itself, such as the name, the capacity or the permission mode; the refusal names the setting to use.
+
+```console
+# Start a folder's service with one more option.
+$ nestbox settings set folder.service.extra_flags '["--verbose"]' --folder notes
+```
+
+### `folder.backup.exclude`
+
+```console
+# Leave a folder out of the backups.
+$ nestbox settings set folder.backup.exclude true --folder notes
+```
+
+### `folder.messaging.scope`
+
+A message outside the scope is refused and kept, so that you can read it with `nestbox blocked`.
+
+```console
+# Let a folder's sessions write only to their own folder and the entry.
+$ nestbox settings set folder.messaging.scope folder --folder notes
+```
+
+### `folder.messaging.scope_pairs`
+
+Each item is a table with `to`, the folder that may also be written to. The pairs count only where `folder.messaging.scope` is `folder`.
+
+```console
+# Let a restricted folder also write to docs.
+$ nestbox settings set folder.messaging.scope_pairs '[{to = "docs"}]' --folder notes
+```
+
+### `folder.peer_messages`
+
+Each message comes with a note. With `request` it says that the message is another session's, not your consent, and is ordinary work within the folder's permissions. With `data` it says that the message is not a request to act.
+
+```console
+# Have a folder treat messages as information only.
+$ nestbox settings set folder.peer_messages data --folder notes
+```
+
+## folders
+
+How nestbox looks after the list of folders, and the daily record it keeps of them.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `folders.add_wait` | `"3m"` | a length of time, at least 1s | host | A | How long a new folder's add waits for its service to come online. |
+| `folders.missing_check` | `"1m"` | a length of time, at least 1s | host | A | How often the folders whose path is missing are looked at. |
+| `folders.history` | `true` | `true` or `false` | host | A | Keep one row per folder and local day: restarts, time not online and Claude Code versions. |
+| `folders.history_retention` | `"90d"` | a length of time, at least 1d, or `off` | host | A | The daily rows are deleted after this; off keeps them. |
+
+### `folders.add_wait`
+
+After it the command stops waiting; the folder stays on the list and nestbox keeps trying. `nestbox enable` waits as long.
+
+```console
+# Wait longer on a slow connection.
+$ nestbox settings set folders.add_wait 10m
+```
+
+### `folders.missing_check`
+
+A folder whose path is gone, for example on an unplugged disk, waits; its service starts again once the path is back.
+
+```console
+# Notice a returned disk within ten seconds.
+$ nestbox settings set folders.missing_check 10s
+```
+
+### `folders.history`
+
+`nestbox folders history` shows the rows.
+
+```console
+# Keep no daily record.
+$ nestbox settings set folders.history false
+```
+
+### `folders.history_retention`
+
+```console
+# Keep the daily record for a year.
+$ nestbox settings set folders.history_retention 365d
+```
+
+## inbox
+
+How much the host's inbox holds, and when status counts a message that is left lying.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `inbox.capacity` | `10000` | a whole number, at least 1 | host | A | The number of messages the inbox holds before it refuses writes from sessions. |
+| `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Handled, skipped and expired messages are deleted after this. |
+| `inbox.claim_warn_after` | `"1d"` | a length of time | host | A | A message claimed and unfinished this long is counted in status. |
+| `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message unread this long is counted in status, without its sender or content. |
+
+### `inbox.capacity`
+
+When it is full, ended messages make room first. When none is left, writes from sessions are refused and the event `inbox_full` opens.
+
+```console
+# Let the inbox hold twice as many messages.
+$ nestbox settings set inbox.capacity 20000
+```
+
+### `inbox.finished_retention`
+
+```console
+# Delete ended messages after a week.
+$ nestbox settings set inbox.finished_retention 7d
+```
+
+### `inbox.claim_warn_after`
+
+A session claims a message to work on it, so the count shows work that was taken up and not finished. `nestbox status` shows it.
+
+```console
+# Count a claimed message after six hours.
+$ nestbox settings set inbox.claim_warn_after 6h
+```
+
+### `inbox.unread_warn_after`
+
+`nestbox status` shows the count.
+
+```console
+# Count an unread message only after three days.
+$ nestbox settings set inbox.unread_warn_after 3d
+```
+
+## limits
+
+The caps on nestbox's own logs, and the free disk and memory below which you are told.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `limits.log_file_mb` | `10` | a whole number, at least 1, or `off` | host | A | Size in MB at which a log file is rotated; off: files are not rotated. |
+| `limits.log_retention` | `"30d"` | a length of time, at least 1h, or `off` | host | A | Logs, closed events, change records but the last confirmed copies, and rejected settings files are deleted after this; off: they are kept. |
+| `limits.log_total_mb` | `500` | a whole number, at least 1, or `off` | host | A | Total size in MB of all logs; the smaller of this and the share of the partition applies; off: no cap. |
+| `limits.log_total_partition_pct` | `20` | a whole number from 1 to 100, or `off` | host | A | Total size of all logs as a percent of the data location's partition; off: no cap. |
+| `limits.disk_free_pct` | `10` | a whole number from 1 to 100, or `off` | host | A | Free disk in percent below which the event disk_low opens; off: not watched. |
+| `limits.memory_free_pct` | `10` | a whole number from 1 to 100, or `off` | host | A | Free memory in percent below which, for the window, the event memory_low opens; off: not watched. |
+| `limits.memory_free_window` | `"5m"` | a length of time, at least 1s, or `off` | host | A | How long free memory stays below limits.memory_free_pct before memory_low opens; off: at once. |
+
+### `limits.log_file_mb`
+
+```console
+# Let a log file grow to 50 MB.
+$ nestbox settings set limits.log_file_mb 50
+```
+
+### `limits.log_retention`
+
+An event that is still open is never deleted.
+
+```console
+# Keep logs, closed events and change records for 90 days.
+$ nestbox settings set limits.log_retention 90d
+```
+
+### `limits.log_total_mb`
+
+Over the cap the oldest log files go first, and the event `log_cap_reached` records it, at most once a day.
+
+```console
+# Let all logs together take at most 200 MB.
+$ nestbox settings set limits.log_total_mb 200
+```
+
+### `limits.log_total_partition_pct`
+
+On a small disk this cap is reached before `limits.log_total_mb`.
+
+```console
+# Let the logs take at most a twentieth of the disk.
+$ nestbox settings set limits.log_total_partition_pct 5
+```
+
+### `limits.disk_free_pct`
+
+The disk is the one that holds nestbox's data. nestbox keeps running and trims its logs at once.
+
+```console
+# Be told only below five percent.
+$ nestbox settings set limits.disk_free_pct 5
+```
+
+### `limits.memory_free_pct`
+
+Nothing is stopped; `nestbox status -v` shows which folder uses how much.
+
+```console
+# Be told only below five percent.
+$ nestbox settings set limits.memory_free_pct 5
+```
+
+### `limits.memory_free_window`
+
+A longer time leaves out short peaks, such as a build.
+
+```console
+# Be told only when memory stays low for a quarter of an hour.
+$ nestbox settings set limits.memory_free_window 15m
+```
+
+## messaging
+
+How much one session may send to others.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `messaging.rate_per_minute` | `60` | a whole number, at least 1, or `off` | host | A | The messages one session may send per minute; off: no cap. |
+| `messaging.max_body_kb` | `64` | a whole number, at least 1, or `off` | host | A | The largest message body in kilobytes; off: no cap. Send a file's path for more. |
+
+### `messaging.rate_per_minute`
+
+A message over the cap is refused; the session is told to wait and send again.
+
+```console
+# Let a session send at most 20 messages a minute.
+$ nestbox settings set messaging.rate_per_minute 20
+```
+
+### `messaging.max_body_kb`
+
+```console
+# Allow messages of up to 256 KB.
+$ nestbox settings set messaging.max_body_kb 256
+```
+
+## online
+
+How soon a folder that is not online is restarted, and when you are told.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `online.restart_after` | `"3m"` | a length of time, at least 1s | host | A | A service unreachable this long while the probe of the backend succeeds is restarted once idle. |
+| `online.probe_interval` | `"1m"` | a length of time, at least 1s | host | A | The time between two probes of the backend. |
+| `online.recovery_grace` | `"1m"` | a length of time, at least 1s | host | A | A service not online this long after the network returns is restarted once idle. |
+| `online.down_event_after` | `"15m"` | a length of time, at least 1s | host | A | A folder down this long gets one folder_down event. |
+
+### `online.restart_after`
+
+The probe tells a broken service from a lost network. After a lost network `online.recovery_grace` counts instead.
+
+```console
+# Give a service ten minutes to reconnect by itself.
+$ nestbox settings set online.restart_after 10m
+```
+
+### `online.probe_interval`
+
+The backend is Anthropic's side of Remote Control. A shorter time notices a lost or returned network sooner.
+
+```console
+# Probe twice a minute.
+$ nestbox settings set online.probe_interval 30s
+```
+
+### `online.recovery_grace`
+
+```console
+# Give services three minutes to reconnect after the network returns.
+$ nestbox settings set online.recovery_grace 3m
+```
+
+### `online.down_event_after`
+
+nestbox keeps restarting the folder all the while; this decides only when the event is recorded.
+
+```console
+# Be told after five minutes.
+$ nestbox settings set online.down_event_after 5m
+```
+
+## rules
+
+Which folder gets a message sent without a target. They are in `rules.toml`.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `rules.schedule` | `[]` | a list of words or tables | rules | C | The [[schedule]] tables: timed triggers, each naming a folder and a task. Reserved: nestbox has no timed triggers; setting it is refused. |
+| `rules.schema` | `1` | a whole number, at least 1 | rules | C | The format version; the first line of every nestbox settings file. |
+| `rules.default_handler.untargeted` | `""` | a folder's short name | rules | C | The folder that handles messages sent with no target; empty: the entry. |
+| `rules.dispatch` | `unset` | a list of tables | rules | C | The [[dispatch]] rules: from, label and to; the first that matches an untargeted message names its folder. |
+
+### `rules.schema`
+
+nestbox writes it. Leave it as it is.
+
+### `rules.default_handler.untargeted`
+
+A message without a target goes to the first rule of `rules.dispatch` that matches, then to this folder, then to the entry.
+
+```console
+# Give such messages to notes.
+$ nestbox settings set rules.default_handler.untargeted notes
+```
+
+### `rules.dispatch`
+
+Each rule is a table. `to` is the folder that gets the message. `from` (a folder, a session's address or `nestbox`) and `label` narrow it, each one text or a list; what is left out matches everything. A rule whose folder is not listed is skipped, and the event `rules_disabled` names it.
+
+```console
+# Send messages labelled docs to the folder docs.
+$ nestbox settings set rules.dispatch '[{label = "docs", to = "docs"}]'
+```
+
+## runs
+
+Keys reserved for one-shot runs, which nestbox does not have.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `runs.timeout` | `"10m"` | a length of time | host | A | The time cap of a one-shot run. Reserved: nestbox has no one-shot runs; setting it is refused. |
+| `runs.max_cost_usd` | `1.0` | a number | host | A | The cost cap of a one-shot run, in US dollars. Reserved: nestbox has no one-shot runs; setting it is refused. |
+| `runs.per_folder` | `1` | a whole number | host | A | How many one-shot runs a folder has at a time. Reserved: nestbox has no one-shot runs; setting it is refused. |
+
+## sessions
+
+When a silent turn counts as ended, and the history kept of the sessions.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `sessions.turn_timeout` | `"6h"` | a length of time, at least 1m | host | A | A turn with no signal this long counts as ended, except while it waits for the user. |
+| `sessions.history` | `true` | `true` or `false` | host | A | Keep a row per active session at intervals when its turns, context, state, title or model changed. |
+| `sessions.history_interval` | `"10m"` | a length of time, at least 1m | host | A | The time between two looks of the sessions history; at least a minute. |
+| `sessions.history_retention` | `"90d"` | a length of time, at least 1d, or `off` | host | A | The sessions history's rows are deleted after this; off keeps them. |
+
+### `sessions.turn_timeout`
+
+Restarts and updates wait while a session works. This keeps a turn whose end was never reported from holding them up.
+
+```console
+# Allow turns that are silent for half a day.
+$ nestbox settings set sessions.turn_timeout 12h
+```
+
+### `sessions.history`
+
+`nestbox sessions history` shows the rows.
+
+```console
+# Keep no history of the sessions.
+$ nestbox settings set sessions.history false
+```
+
+### `sessions.history_interval`
+
+```console
+# Look every five minutes.
+$ nestbox settings set sessions.history_interval 5m
+```
+
+### `sessions.history_retention`
+
+```console
+# Keep the history for a month.
+$ nestbox settings set sessions.history_retention 30d
+```
+
+## update
+
+How new versions of Claude Code and nestbox are checked for and taken.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `update.check_interval` | `"1d"` | a length of time, at least 1m | host | A | Time between update checks, of Claude Code and of nestbox. |
+| `update.check_failed_after` | `"7d"` | a length of time, at least 1m | host | A | With no successful update check this long, status carries a warning mark and an event opens. |
+| `update.restart` | `"idle"` | `idle` or `now` | host | A | After an update of Claude Code or nestbox, services restart when idle (idle) or at once, one at a time (now). |
+| `update.switch_delayed_after` | `"7d"` | a length of time, at least 1m | host | A | A switch to a new Claude Code version, or a restart onto a new nestbox version, waiting this long on a busy folder gets one event. |
+| `update.claude` | `"auto"` | `auto` or `off` | host | A | Claude Code update mode: auto checks, verifies and switches to new versions; off changes nothing until asked. |
+| `update.nestbox` | `"auto"` | `auto` or `off` | host | A | nestbox's own update mode: auto checks and updates by itself; off only on update run. |
+
+### `update.check_interval`
+
+`nestbox update run` checks at once, whatever the interval.
+
+```console
+# Check four times a day.
+$ nestbox settings set update.check_interval 6h
+```
+
+### `update.check_failed_after`
+
+The events are `claude_check_failed` and `nestbox_check_failed`. The versions in use keep running meanwhile.
+
+```console
+# Be told after two days without a successful check.
+$ nestbox settings set update.check_failed_after 2d
+```
+
+### `update.restart`
+
+`now` does not wait for a turn in progress.
+
+```console
+# Move the services to a new version without waiting.
+$ nestbox settings set update.restart now
+```
+
+### `update.switch_delayed_after`
+
+The event is `version_switch_delayed`. The switch itself still waits for the folder to be idle.
+
+```console
+# Be told when a switch has waited for two days.
+$ nestbox settings set update.switch_delayed_after 2d
+```
+
+### `update.claude`
+
+A new version is verified before it is used, and the services go back to the earlier one when they fail on it. Which versions are offered is set in your Claude Code user settings: `autoUpdatesChannel` (latest or stable) and `minimumVersion`.
+
+```console
+# Update Claude Code only when you run nestbox update run.
+$ nestbox settings set update.claude off
+```
+
+### `update.nestbox`
+
+A new version runs on trial first, and the earlier one comes back when the trial fails.
+
+```console
+# Update nestbox only when you run nestbox update run.
+$ nestbox settings set update.nestbox off
+```
+
+## usage
+
+The record of the account's usage.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `usage.record` | `false` | `true` or `false` | host | A | Read the account's usage at intervals and keep the readings. |
+| `usage.interval` | `"10m"` | a length of time, at least 5m | host | A | The time between two recorded usage readings; at least five minutes. |
+| `usage.retention` | `"90d"` | a length of time, at least 1h, or `off` | host | A | Recorded usage readings are deleted after this; off keeps them. |
+| `usage.session_reads_per_hour` | `"off"` | a whole number, at least 1, or `off` | host | A | The most usage reads one session may start in an hour; later queries get the latest reading. |
+
+### `usage.record`
+
+Reading the usage normally spends none of it. `nestbox usage history` shows what was kept.
+
+```console
+# Start keeping the readings.
+$ nestbox settings set usage.record true
+```
+
+### `usage.interval`
+
+```console
+# Keep a reading every half hour.
+$ nestbox settings set usage.interval 30m
+```
+
+### `usage.retention`
+
+```console
+# Keep the readings for a year.
+$ nestbox settings set usage.retention 365d
+```
+
+### `usage.session_reads_per_hour`
+
+```console
+# Let a session start at most six readings an hour.
+$ nestbox settings set usage.session_reads_per_hour 6
+```
+
+## Claude Code
+
+nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings claude-set` writes one after showing you the lines that change; editing the file by hand does the same. `--user` writes your user settings, `--folder` a folder's local ones. Claude Code's documentation has all of them: https://code.claude.com/docs/en/settings-reference.
+
+### `model`
+
+The model new sessions start with: a short name such as `sonnet` or a full model name. You can still switch in a session.
+
+```console
+$ nestbox settings claude-set model sonnet --user
+```
+
+### `effortLevel`
+
+How much the model thinks in new sessions, such as `low` or `high`. In your user settings, newer models ignore it. In the same file, a level saved for one model comes before it.
+
+```console
+$ nestbox settings claude-set effortLevel high --folder notes
+```
+
+### `permissions.defaultMode`
+
+The permission mode new sessions start in. Claude Code takes `auto` and `bypassPermissions` not from a folder's files; set them in your user settings. For one folder's service, `folder.permission_mode` comes before it.
+
+```console
+$ nestbox settings claude-set permissions.defaultMode acceptEdits --folder notes
+```
+
+### `permissions.allow`
+
+The tool uses that run without asking. A change applies at once, also in running sessions.
+
+```console
+$ nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes
+```
+
+### `permissions.deny`
+
+The tool uses that are blocked, whatever else allows them. A change applies at once, also in running sessions.
+
+```console
+$ nestbox settings claude-set permissions.deny --add "Read(./.env)" --folder notes
+```
+
+### `sandbox.enabled`
+
+Runs Bash commands in a sandbox. Linux needs `bubblewrap` and `socat` for it; without them, commands run outside a sandbox. Without a sandbox, a session's commands can change every file your account can, nestbox's own included.
+
+```console
+$ nestbox settings claude-set sandbox.enabled true --folder notes
+```
+
+### `autoUpdatesChannel`
+
+Which releases of Claude Code nestbox takes: `latest`, or `stable`, which is usually about a week older. nestbox reads it from your user settings.
+
+```console
+$ nestbox settings claude-set autoUpdatesChannel stable --user
+```
+
+### `minimumVersion`
+
+The lowest version of Claude Code nestbox switches to. nestbox reads it from your user settings.
+
+```console
+$ nestbox settings claude-set minimumVersion 2.1.323 --user
+```
+
+### `disableRemoteControl`
+
+While this is `true`, no folder it covers can come online, and the event `folder_needs_action` names the file. The example removes it from your user settings.
+
+```console
+$ nestbox settings claude-set disableRemoteControl --remove --user
+```
+

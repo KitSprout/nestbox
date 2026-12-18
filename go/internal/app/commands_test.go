@@ -1,0 +1,233 @@
+package app
+
+import (
+	"bytes"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/backup"
+	"nestbox/internal/blocked"
+	"nestbox/internal/changes"
+	"nestbox/internal/cli"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/login"
+	"nestbox/internal/online"
+)
+
+// recordingClient answers every request with an empty object and keeps it.
+type recordingClient struct{ reqs []api.Request }
+
+func (c *recordingClient) Call(req api.Request) (api.Response, error) {
+	c.reqs = append(c.reqs, req)
+	return api.Reply(map[string]any{})
+}
+
+func runProgram(t *testing.T, args ...string) (int, string, string, []api.Request) {
+	t.Helper()
+	c := &recordingClient{}
+	var out, errOut bytes.Buffer
+	code := cli.Run(cli.Env{Decls: programDecls(), Client: c, Stdout: &out, Stderr: &errOut, Terminal: true, Zone: time.UTC}, args)
+	return code, out.String(), errOut.String(), c.reqs
+}
+
+// The commands moved to their new forms reach the operation the form names,
+// with the option or argument in the member the operation takes it from.
+func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
+	for _, c := range []struct {
+		args string
+		op   string
+		want map[string]any
+	}{
+		{"changes", coredecl.OpList, nil},
+		{"changes show chg-1", coredecl.OpShow, map[string]any{"id": "chg-1"}},
+		{"settings", changes.OpShow, nil},
+		{"settings --folder web --effective", changes.OpShow, map[string]any{"folder": "web", "effective": true}},
+		{"settings --folder entry", changes.OpShow, map[string]any{"folder": "entry"}},
+		{"settings set update.claude off", changes.OpSet, map[string]any{"key": "update.claude", "value": "off"}},
+		{"settings set start.mode plan --folder web --now", changes.OpSet,
+			map[string]any{"key": "start.mode", "value": "plan", "folder": "web", "now": true}},
+		{"settings claude-set permissions.deny Bash --folder web --shared", changes.OpClaudeSet,
+			map[string]any{"key_path": "permissions.deny", "value": "Bash", "folder": "web", "shared": true}},
+		{"restart notes --now", online.OpRestart, map[string]any{"folder": "notes", "now": true}},
+		{"update", coredecl.OpUpdate, nil},
+		{"update run", coredecl.OpUpdateNw, nil},
+		{"backup", backup.OpBackup, nil},
+		{"backup run", backup.OpBackupNow, nil},
+		{"backup restore abc --to /x", backup.OpRestore, map[string]any{"address_or_id": "abc", "to": "/x"}},
+		{"backup restore --folder web", backup.OpRestore, map[string]any{"folder": "web"}},
+		{"blocked --since 7d", blocked.OpList, map[string]any{"since": "7d", "limit": float64(30)}},
+		{"blocked read blk-1", blocked.OpRead, map[string]any{"id": "blk-1"}},
+		{"blocked delete blk-1", blocked.OpDelete, map[string]any{"id": "blk-1"}},
+		{"login", login.OpStatus, nil},
+	} {
+		code, out, errOut, reqs := runProgram(t, strings.Fields(c.args)...)
+		if code != 0 && len(reqs) == 0 {
+			t.Errorf("%s: exit %d, nothing sent: %s%s", c.args, code, out, errOut)
+			continue
+		}
+		if len(reqs) != 1 || reqs[0].Op != c.op {
+			t.Errorf("%s: sent %v, want one %s", c.args, reqs, c.op)
+			continue
+		}
+		var got map[string]any
+		if len(reqs[0].Args) > 0 {
+			_ = json.Unmarshal(reqs[0].Args, &got)
+		}
+		if len(got) != len(c.want) {
+			t.Errorf("%s: arguments %v, want %v", c.args, got, c.want)
+		}
+		for k, v := range c.want {
+			if got[k] != v {
+				t.Errorf("%s: argument %s is %v, want %v", c.args, k, got[k], v)
+			}
+		}
+	}
+}
+
+// Every removed form is answered by the line naming the new form and sends
+// nothing; the new form is a declared command, and the old one is not.
+func TestEveryRemovedFormIsAnsweredAndItsNewFormIsDeclared(t *testing.T) {
+	declared := map[string]bool{}
+	for _, d := range programDecls() {
+		for _, c := range d.Commands() {
+			declared[c.Name] = true
+		}
+	}
+	for _, f := range cli.RemovedForms() {
+		old := strings.Join(f.Words, " ")
+		if f.Flag == "" && !f.Arg && declared[old] {
+			t.Errorf("the removed form %q is still declared", old)
+		}
+		// The new form's command words are the leading words of its text.
+		words := strings.Fields(strings.TrimPrefix(f.Now, "nestbox "))
+		found := false
+		for n := len(words); n > 0 && !found; n-- {
+			found = declared[strings.Join(words[:n], " ")]
+		}
+		if !found {
+			t.Errorf("%q names the new form %q, which is no declared command", old, f.Now)
+		}
+	}
+	for _, args := range []string{"changes list", "changes status chg-1", "settings show", "settings --keys",
+		"set a.b c", "claude-set a b", "update --now", "update --mode off", "backup --now", "restore x", "login status"} {
+		code, out, errOut, reqs := runProgram(t, strings.Fields(args)...)
+		if code != api.ExitUsage || out != "" || len(reqs) != 0 || strings.Count(errOut, "\n") != 2 || !strings.Contains(errOut, "\nUsage: nestbox ") {
+			t.Errorf("%s: exit %d, out %q, err %q, %d requests", args, code, out, errOut, len(reqs))
+		}
+	}
+}
+
+func TestTheSettingsKeysListNeedsNoWardenAndHasNoOldFlag(t *testing.T) {
+	code, out, _, reqs := runProgram(t, "settings", "keys", "-q")
+	if code != 0 || len(reqs) != 0 || !strings.Contains(out, "update.claude\n") {
+		t.Errorf("exit %d, %d requests, output %q", code, len(reqs), out)
+	}
+	code, out, _, _ = runProgram(t, "settings", "keys")
+	if code != 0 || !strings.HasPrefix(out, "KEY") {
+		t.Errorf("the table: exit %d %q", code, out)
+	}
+}
+
+// cannedClient answers each operation with the reply it was given.
+type cannedClient map[string]string
+
+func (c cannedClient) Call(req api.Request) (api.Response, error) {
+	r, ok := c[req.Op]
+	if !ok {
+		return api.Reply(map[string]any{})
+	}
+	return api.Response{V: api.Version, OK: true, Data: json.RawMessage(r)}, nil
+}
+
+func runCanned(t *testing.T, c cannedClient, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code := cli.Run(cli.Env{Decls: programDecls(), Client: c, Stdout: &out, Stderr: &errOut, Terminal: true, Zone: time.UTC}, args)
+	return code, out.String(), errOut.String()
+}
+
+func TestTheFolderListsPrintTheirTablesWithTheShortNamesForQuiet(t *testing.T) {
+	c := cannedClient{
+		"folders": `{"folders":[{"short":"entry","path":"/e","state":"enabled","expires":null,"subscribe":["messages"]},` +
+			`{"short":"web","path":"/w","state":"enabled","expires":{"at":"2026-12-31T10:00:00Z","action":"disable"},` +
+			`"subscribe":["events",{"kind":"event","code":"disk_low"}]}]}`,
+		"folders_history": `{"days":[{"folder":"web","day":"2026-12-01","restarts":2,"unplanned_restarts":1,"offline_seconds":3725,` +
+			`"unobserved_seconds":0,"versions":["2.1.330","2.1.331"]}]}`,
+	}
+	code, out, _ := runCanned(t, c, "folders")
+	// Plain text has no padding: columns are two spaces apart.
+	want := "FOLDER  PATH  STATE  EXPIRES  ON EXPIRY  SUBSCRIBE\nentry  /e  enabled  -  -  messages\n" +
+		"web  /w  enabled  2026-12-31 10:00  disable  2 items\n"
+	if code != 0 || out != want {
+		t.Errorf("folders: exit %d\n%q\nwant\n%q", code, out, want)
+	}
+	if code, out, _ := runCanned(t, c, "folders", "-q"); code != 0 || out != "entry\nweb\n" {
+		t.Errorf("folders -q: %d %q", code, out)
+	}
+	code, out, _ = runCanned(t, c, "folders", "history", "--folder", "web")
+	if code != 0 || !strings.Contains(out, "2026-12-01  web  2  1  1h 2m  0s  2.1.330, 2.1.331\n") {
+		t.Errorf("folders history: exit %d %q", code, out)
+	}
+}
+
+func TestUsageHistoryIsCutAtFiftyRowsAndTellsTheRest(t *testing.T) {
+	var rows []string
+	for i := 1; i <= 55; i++ {
+		rows = append(rows, `{"id":`+strconv.Itoa(i)+`,"trigger":"record","login":"01234567","state":"ok","read_at":"2026-12-01T09:00:00Z","summary":"five_hour 42%"}`)
+	}
+	c := cannedClient{"usage_history": `{"records":[` + strings.Join(rows, ",") + `]}`}
+	code, out, errOut := runCanned(t, c, "usage", "history", "--kind", "five_hour")
+	if code != 0 || strings.Count(out, "\n") != 51 || errOut != "... 5 more (--limit 0 for all)\n" {
+		t.Errorf("exit %d, %d lines, stderr %q", code, strings.Count(out, "\n"), errOut)
+	}
+	if code, out, errOut := runCanned(t, c, "usage", "history", "--limit", "0"); code != 0 || strings.Count(out, "\n") != 56 || errOut != "" {
+		t.Errorf("--limit 0: exit %d, %d lines, stderr %q", code, strings.Count(out, "\n"), errOut)
+	}
+}
+
+// A recorded reading without figures shows its reason in words in the
+// text, as the usage command's failure line does; the JSON keeps the code.
+func TestUsageHistoryShowsAReasonInWordsAndItsJSONTheCode(t *testing.T) {
+	c := cannedClient{"usage_history": `{"records":[{"id":1,"trigger":"record","login":"01234567",` +
+		`"state":"unavailable","reason":"timeout","read_at":"2026-12-01T09:00:00Z","summary":"timeout"},` +
+		`{"id":2,"trigger":"record","login":"01234567","state":"unavailable","reason":"not_available",` +
+		`"read_at":"2026-12-01T09:10:00Z","summary":"not_available"}]}`}
+	code, out, _ := runCanned(t, c, "usage", "history", "--plain")
+	if code != 0 || !strings.Contains(out, "  unavailable  Claude Code did not answer in time\n") ||
+		!strings.Contains(out, "  unavailable  Claude Code gives no usage for this login\n") {
+		t.Errorf("text: exit %d\n%s", code, out)
+	}
+	if code, out, _ := runCanned(t, c, "usage", "history", "--json"); code != 0 || !strings.Contains(out, `"summary": "timeout"`) || strings.Contains(out, "in time") {
+		t.Errorf("json: exit %d\n%s", code, out)
+	}
+}
+
+// The program's help shows a new user how to add and manage a folder: the
+// everyday list has the folder commands, help all the folder list and the
+// expiry, add's help an example; uninstall's help says what it does and
+// what --purge adds.
+func TestTheHelpShowsTheFolderCommandsAndExplainsUninstall(t *testing.T) {
+	_, out, _, _ := runProgram(t, "help", "--plain")
+	for _, want := range []string{"  add <path>  ", "  remove <name>  ", "  enable <name>  ", "  disable <name>  ", "  restart <name>  "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the help lacks %q:\n%s", want, out)
+		}
+	}
+	_, out, _, _ = runProgram(t, "help", "all", "--plain")
+	for _, want := range []string{"\n  folders  ", "\n  expire <name> "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help all lacks %q:\n%s", want, out)
+		}
+	}
+	if _, out, _, _ = runProgram(t, "help", "add", "--plain"); !strings.Contains(out, "  nestbox add ~/") {
+		t.Errorf("add's help has no example:\n%s", out)
+	}
+	_, out, _, _ = runProgram(t, "help", "uninstall", "--plain")
+	if !strings.HasPrefix(out, "Remove nestbox from this host.\n") || !strings.Contains(out, "--purge  also delete") {
+		t.Errorf("uninstall's help:\n%s", out)
+	}
+}

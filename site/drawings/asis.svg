@@ -1,0 +1,27 @@
+<svg class="pic" viewBox="0 0 720 290" role="img" aria-label="{aria.asis}">
+<rect class="screen" x="8" y="16" width="440" height="258" rx="16"/>
+<line class="hl" x1="8" y1="66" x2="448" y2="66"/>
+<path class="bub" transform="translate(26 30) scale(1.05)" d="M5 0 h18 a5 5 0 0 1 5 5 v9 a5 5 0 0 1 -5 5 h-10 l-6 5 v-5 h-2 a5 5 0 0 1 -5 -5 v-9 a5 5 0 0 1 5 -5 z"/>
+<text class="lbl" x="68" y="48">Claude Code</text>
+<text x="28" y="98" style="font-size:15px">{asis.yours-as-you-set}</text>
+<rect class="card" x="28" y="114" width="192" height="60" rx="12"/>
+<text class="lbl" x="124" y="150" text-anchor="middle" style="font-size:15px">{asis.permission-mode}</text>
+<rect class="card" x="232" y="114" width="192" height="60" rx="12"/>
+<text class="lbl" x="328" y="150" text-anchor="middle" style="font-size:15px">{asis.sandbox}</text>
+<rect class="card" x="28" y="190" width="192" height="60" rx="12"/>
+<text class="lbl" x="124" y="226" text-anchor="middle" style="font-size:15px">{asis.environment}</text>
+<rect class="card" x="232" y="190" width="192" height="60" rx="12"/>
+<text class="lbl" x="328" y="226" text-anchor="middle" style="font-size:15px">{asis.start-options}</text>
+<path class="con" d="M448 145 H486"/>
+<circle class="joint" cx="448" cy="145" r="4"/>
+<rect class="blk" x="486" y="16" width="226" height="258" rx="14"/>
+<text class="onblk" x="504" y="52" style="font-weight:600">{asis.added-nestbox}</text>
+<rect class="rowblk" x="500" y="70" width="198" height="40" rx="9"/>
+<text class="onblk" x="514" y="95">{asis.tools}</text>
+<rect class="rowblk" x="500" y="118" width="198" height="40" rx="9"/>
+<text class="onblk" x="514" y="143">{asis.settings-file}</text>
+<rect class="rowblk" x="500" y="166" width="198" height="40" rx="9"/>
+<text class="onblk" x="514" y="191">{asis.version-switching}</text>
+<rect class="rowblk" x="500" y="214" width="198" height="40" rx="9"/>
+<text class="onblk" x="514" y="239">{asis.file-protection}</text>
+</svg>

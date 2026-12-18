@@ -1,0 +1,364 @@
+package setup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/claudecli"
+	"nestbox/internal/claudedist"
+	"nestbox/internal/clocktest"
+	"nestbox/internal/fakeclaude"
+	"nestbox/internal/fakerelease"
+	"nestbox/internal/layout"
+	"nestbox/internal/logx"
+	"nestbox/internal/store"
+	"nestbox/internal/sysservice"
+)
+
+func TestMain(m *testing.M) {
+	fakeclaude.RunIfAsked()
+	os.Exit(m.Run())
+}
+
+const claudeVersion = "2.1.327"
+
+// shell stands for the system service manager's commands: it records them and
+// answers like a manager that has the system service loaded once it was enabled or
+// bootstrapped.
+type shell struct {
+	mu     sync.Mutex
+	calls  []string
+	loaded bool
+	fail   map[string]error // by command-line prefix
+	sysDir string
+	// onLoad runs when the system service is loaded, that is started.
+	onLoad func()
+	// loadedFrom is the definition file the manager reports for the loaded
+	// system service; "": none named.
+	loadedFrom string
+}
+
+func (s *shell) run(_ context.Context, name string, args ...string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	line := strings.Join(append([]string{name}, args...), " ")
+	s.calls = append(s.calls, line)
+	for p, err := range s.fail {
+		if strings.HasPrefix(line, p) {
+			return nil, err
+		}
+	}
+	switch {
+	case strings.Contains(line, "is-enabled"), strings.Contains(line, "is-active"), strings.HasPrefix(line, "launchctl print"):
+		if !s.loaded {
+			return nil, &sysservice.ExitError{Code: 3}
+		}
+		if s.loadedFrom != "" && strings.HasPrefix(line, "launchctl print") {
+			return []byte("\tpath = " + s.loadedFrom + "\n"), nil
+		}
+	case strings.HasPrefix(line, "systemctl --user show -p FragmentPath"):
+		if s.loaded {
+			return []byte("FragmentPath=" + s.loadedFrom + "\n"), nil
+		}
+	case strings.Contains(line, "enable --now"), strings.HasPrefix(line, "launchctl bootstrap gui"), strings.HasPrefix(line, "launchctl bootstrap user"):
+		s.loaded = true
+		if s.onLoad != nil {
+			s.onLoad()
+		}
+	case strings.Contains(line, "disable --now"), strings.HasPrefix(line, "launchctl bootout user"):
+		s.loaded = false
+	case strings.HasPrefix(line, "sudo rm -f"):
+		_ = os.Remove(args[len(args)-1])
+	case strings.HasPrefix(line, "sudo /usr/bin/install"):
+		// stands for sudo install: copy the staged file into place
+		b, err := os.ReadFile(args[len(args)-2])
+		if err != nil {
+			return nil, err
+		}
+		return nil, os.WriteFile(args[len(args)-1], b, 0o644)
+	}
+	return nil, nil
+}
+
+func (s *shell) count(prefix string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, c := range s.calls {
+		if strings.HasPrefix(c, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// stubClaude is a Claude Code whose answers the test scripts. Verify and the
+// rest accept anything unless set.
+type stubClaude struct {
+	claudecli.Claude
+	exe      string
+	verify   error
+	statuses []claudecli.Auth // answers of AuthStatus in turn; the last repeats
+	authErr  error
+	session  *stubLogin
+	asked    int
+	onVerify func()
+}
+
+func (c *stubClaude) Exe() string { return c.exe }
+func (c *stubClaude) Verify(_ context.Context, v claudecli.Version) (claudecli.Verified, error) {
+	if c.onVerify != nil {
+		c.onVerify()
+	}
+	return claudecli.Verified{Version: v}, c.verify
+}
+func (c *stubClaude) AuthStatus(context.Context) (claudecli.Auth, error) {
+	if c.authErr != nil {
+		return claudecli.Auth{}, c.authErr
+	}
+	i := min(c.asked, len(c.statuses)-1)
+	c.asked++
+	return c.statuses[i], nil
+}
+func (c *stubClaude) StartLogin(context.Context) (claudecli.LoginSession, string, error) {
+	if c.session == nil {
+		return nil, "", errors.New("no login expected")
+	}
+	return c.session, c.session.url, nil
+}
+
+type stubLogin struct {
+	url    string
+	err    error
+	codes  []string
+	closed bool
+}
+
+func (l *stubLogin) Code(_ context.Context, code logx.Secret) (claudecli.LoginResult, error) {
+	l.codes = append(l.codes, code.Reveal())
+	return claudecli.LoginResult{}, l.err
+}
+func (l *stubLogin) Close() { l.closed = true }
+
+var (
+	loggedIn  = claudecli.Auth{LoggedIn: true, Method: claudecli.MethodClaudeAI}
+	loggedOut = claudecli.Auth{}
+)
+
+// host is one temporary host: its home, data location, release site,
+// system service manager and install configuration.
+type host struct {
+	t      *testing.T
+	home   string
+	lay    layout.Layout
+	clk    *clocktest.Fake
+	site   *fakerelease.ClaudeSite
+	sh     *shell
+	svc    *sysservice.Manager
+	self   string
+	out    *bytes.Buffer
+	warn   *bytes.Buffer
+	in     *bytes.Buffer
+	claude *stubClaude
+	warden *fakeWarden
+	cfg    Config
+}
+
+// goosOf is the system of an installation of env.
+func goosOf(env layout.Env) string {
+	if env == layout.MacOS {
+		return "darwin"
+	}
+	return "linux"
+}
+
+func newHost(t *testing.T, env layout.Env) *host {
+	t.Helper()
+	// a short path: the socket path of the data location has a length limit
+	home, err := os.MkdirTemp("/tmp", "nbset")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	// The Unraid plugin passes its data home and config folder in the
+	// environment; a test gives it places under its own home.
+	getenv := func(string) string { return "" }
+	if env == layout.Unraid {
+		getenv = func(k string) string {
+			switch k {
+			case "XDG_DATA_HOME":
+				return filepath.Join(home, "xdg")
+			case "CLAUDE_CONFIG_DIR":
+				return filepath.Join(home, ".claude")
+			}
+			return ""
+		}
+	}
+	lay, err := layout.New(env, home, getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := clocktest.New(time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC))
+	site := fakerelease.NewClaude(t)
+	site.SetChannel("latest", claudeVersion)
+	site.AddVersion(t, claudeVersion, "linux-x64", []byte("#!/bin/sh\necho stand-in\n"))
+	dist, err := claudedist.New(site.Config(t, lay, "linux-x64", clk, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &host{t: t, home: home, lay: lay, clk: clk, site: site, out: &bytes.Buffer{}, warn: &bytes.Buffer{}, in: &bytes.Buffer{}}
+	m.sh = &shell{sysDir: t.TempDir(), fail: map[string]error{}}
+	m.svc, err = sysservice.New(sysservice.Config{Layout: lay, Env: env, Run: m.sh.run, RunTTY: m.sh.run, UID: 501, SystemDir: m.sh.sysDir, AccountHome: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.self = filepath.Join(t.TempDir(), "nestbox-self")
+	m.setSelf("nestbox program, build 1")
+	m.claude = &stubClaude{statuses: []claudecli.Auth{loggedIn}}
+	m.cfg = Config{
+		Layout: lay, Out: m.out, Err: m.warn, Self: m.self, Version: "1.0.0", Reader: 1,
+		Environ: []string{"PATH=/usr/bin:/bin:" + filepath.Join(home, "bin"), "HOME=" + home},
+		User:    "tester", GOOS: goosOf(env), AddWait: 3 * time.Minute, Clock: clk, Platform: m.svc, Dist: dist,
+		Claude: func(exe string, _ []string) (claudecli.Claude, error) {
+			m.claude.exe = exe
+			return m.claude, nil
+		},
+	}
+	m.cfg.In = m.in
+	m.warden = &fakeWarden{states: []string{"online"}}
+	m.cfg.Warden = m.warden
+	return m
+}
+
+func (m *host) setSelf(content string) {
+	m.t.Helper()
+	if err := os.WriteFile(m.self, []byte(content), 0o755); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// run runs install and returns its error; the output so far is in m.out.
+func (m *host) run() error {
+	m.t.Helper()
+	m.out.Reset()
+	m.warn.Reset()
+	return Run(context.Background(), m.cfg)
+}
+
+func (m *host) mustRun() {
+	m.t.Helper()
+	if err := m.run(); err != nil {
+		m.t.Fatalf("install failed: %v\noutput:\n%s", err, m.out)
+	}
+}
+
+// rows reads the setup_steps rows with the given name prefix.
+func (m *host) rows(prefix string) map[string]string {
+	m.t.Helper()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Migrate(Module()); err != nil {
+		m.t.Fatal(err)
+	}
+	got, err := records{db: db, clk: m.clk}.list(context.Background(), prefix)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return got
+}
+
+func contains(t *testing.T, text, want string) {
+	t.Helper()
+	if !strings.Contains(text, want) {
+		t.Errorf("missing %q in:\n%s", want, text)
+	}
+}
+
+// replaceWithOtherSigner replaces the site's manifest of claudeVersion with
+// one signed by a key the install does not pin.
+func replaceWithOtherSigner(t *testing.T, m *host) {
+	t.Helper()
+	key := fakerelease.NewKey(t, "other")
+	m.site.AddVersionSignedBy(t, claudeVersion, "linux-x64", []byte("#!/bin/sh\necho other\n"), key)
+}
+
+// fakeWarden answers the status request with the entry in each of its states
+// in turn; the last repeats. A state "no warden" is a warden that is not
+// answering yet.
+type fakeWarden struct {
+	mu     sync.Mutex
+	states []string
+	reason string
+	calls  int
+	seen   chan struct{} // a value for each request, for a test that moves the clock
+}
+
+func (w *fakeWarden) looked() <-chan struct{} { return w.channel() }
+
+func (w *fakeWarden) channel() chan struct{} {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.seen == nil {
+		w.seen = make(chan struct{}, 4096)
+	}
+	return w.seen
+}
+
+func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	i := min(w.calls, len(w.states)-1)
+	w.calls++
+	if w.seen != nil {
+		select {
+		case w.seen <- struct{}{}:
+		default:
+		}
+	}
+	if w.states[i] == "no warden" {
+		return api.Response{}, api.ErrNoWarden
+	}
+	return api.Reply(map[string]any{"folders": []map[string]any{
+		{"short": "entry", "state": w.states[i], "reason": w.reason}}})
+}
+
+func (w *fakeWarden) asked() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.calls
+}
+
+// failingWarden answers every request with an error.
+type failingWarden struct {
+	err   error
+	calls atomic.Int32
+	seen  chan struct{}
+}
+
+func (w *failingWarden) looked() <-chan struct{} {
+	if w.seen == nil {
+		w.seen = make(chan struct{}, 4096)
+	}
+	return w.seen
+}
+
+func (w *failingWarden) Call(context.Context, api.Request) (api.Response, error) {
+	w.calls.Add(1)
+	select {
+	case w.seen <- struct{}{}:
+	default:
+	}
+	return api.Response{}, w.err
+}

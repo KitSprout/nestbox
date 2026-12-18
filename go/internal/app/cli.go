@@ -1,0 +1,113 @@
+package app
+
+import (
+	"fmt"
+	"io"
+	"os"
+
+	"nestbox/internal/api"
+	"nestbox/internal/backup"
+	"nestbox/internal/blocked"
+	"nestbox/internal/bootfile"
+	"nestbox/internal/changes"
+	"nestbox/internal/claudever"
+	"nestbox/internal/cli"
+	"nestbox/internal/core"
+	"nestbox/internal/decl"
+	"nestbox/internal/folders"
+	"nestbox/internal/inbox"
+	"nestbox/internal/launch"
+	"nestbox/internal/login"
+	"nestbox/internal/online"
+	"nestbox/internal/plugin"
+	"nestbox/internal/proc"
+	"nestbox/internal/resources"
+	"nestbox/internal/selfupdate"
+	"nestbox/internal/sessions"
+	"nestbox/internal/status"
+	"nestbox/internal/textfmt"
+	"nestbox/internal/usage"
+)
+
+// programDecls is every declaration of the program, which the command line
+// builds its commands from. A new module is added to the core's Decls here.
+func programDecls() []*decl.Decl { return core.Decls(programModules()...) }
+
+// Declarations is every declaration of the program, for the tests that
+// check the program's commands against what it declares.
+func Declarations() []*decl.Decl { return programDecls() }
+
+// modules are the feature modules of the program, one line each.
+func modules() []core.Module {
+	return []core.Module{
+		status.New(),
+		changes.New(), // before folders: the confirmed copies are in force when it reads the list
+		folders.New(),
+		launch.New(),
+		bootfile.New(),
+		sessions.New(),
+		claudever.New(),
+		selfupdate.New(),
+		online.New(),
+		plugin.New(),
+		login.New(),
+		usage.New(),
+		resources.New(),
+		backup.New(),
+		blocked.New(),
+		inbox.New(),
+	}
+}
+
+// runCLI runs a terminal command: nestbox <command>.
+func runCLI(args []string, stdout, stderr io.Writer) int {
+	return runCLIWith(os.Stdin, args, stdout, stderr)
+}
+
+// runCLIWith runs a terminal command that reads its answers from stdin.
+func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
+	lay, err := hostLayout()
+	if err != nil {
+		str := streamOf(stderr)
+		textfmt.New(stderr, str.Mode, str.Width).Diagnostic("error", fmt.Sprintf("The data location cannot be worked out: %v.", err))
+		return api.ExitError
+	}
+	return cli.Run(cli.Env{Decls: programDecls(), Client: cli.NewClient(lay), Stdin: stdin, Stdout: stdout,
+		Stderr: stderr, Terminal: cli.RealTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
+		Out: streamOf(stdout), Err: streamOf(stderr)}, args)
+}
+
+// streamOf decides how a command's output stream is laid out: styled only
+// when it is a terminal and nothing says an assistant or a plain environment
+// reads it, as wide as the window, else COLUMNS, else the default.
+func streamOf(w io.Writer) textfmt.Stream {
+	f, ok := w.(*os.File)
+	if !ok {
+		return textfmt.Stream{}
+	}
+	env := func(k string) string {
+		v, set := os.LookupEnv(k)
+		if set && v == "" && k == "NO_COLOR" {
+			return "set"
+		}
+		return v
+	}
+	if textfmt.ModeFor(proc.IsTerminal(f.Fd()), env, ancestorsHaveClaude) != textfmt.Styled {
+		return textfmt.Stream{}
+	}
+	return textfmt.Stream{Mode: textfmt.Styled, Width: textfmt.WidthFor(textfmt.Window(f.Fd()), env)}
+}
+
+// ancestorsHaveClaude says whether a Claude Code process is among the
+// command's ancestors: the backstop for an environment stripped of the
+// variables a session's shell has.
+func ancestorsHaveClaude() bool {
+	chain, _ := proc.Ancestors(proc.System(), os.Getpid())
+	uid := os.Getuid()
+	for _, a := range chain {
+		if proc.MayBeClaude(a, uid) {
+			return true
+		}
+	}
+	return false
+}

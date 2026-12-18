@@ -1,0 +1,18 @@
+package core
+
+// NotifySessionProcesses is sent by the module that keeps the
+// sessions after a look at the processes, with a SessionProcesses,
+// for each folder whose service runs, when what it saw changed: a module that
+// judges a service by its sessions sees one that sends no hook signal.
+const NotifySessionProcesses = "session_processes"
+
+// SessionProcesses is the data of NotifySessionProcesses: the
+// session processes under one folder's service.
+type SessionProcesses struct {
+	Folder string
+	// Running are the ids of the session processes, sorted.
+	Running []string
+	// Unsignalled are those of Running older than the age after which a
+	// process that never sent a hook signal counts as having none, sorted.
+	Unsignalled []string
+}

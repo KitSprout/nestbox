@@ -1,0 +1,275 @@
+// Package proc reads and controls processes: who is at the other end of a
+// local socket, a process's facts and ancestors, whether one of them is
+// Claude Code, process groups and signals, running a command on a
+// pseudo-terminal, reading the login shell's environment, and asking a new
+// terminal's shell where a command is.
+package proc
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Info describes one process. When its command line cannot be read (the
+// system shows it only to the process's own user; a process starting or
+// ending may not have one), ArgsErr says why and Args (and on macOS Exe) are
+// empty: empty then means unknown, not "runs nothing in particular". On
+// Linux Exe may also be empty for another user's process whose Args were
+// read.
+type Info struct {
+	PID, PPID, PGID, UID int
+	Start                time.Time
+	Exe                  string
+	Args                 []string
+	ArgsErr              error
+}
+
+// ErrNotFound means no process has that pid.
+var ErrNotFound = errors.New("process not found")
+
+// Proc is the process table and the signals nestbox sends. List returns
+// processes without Exe and Args. Tests give a fake.
+type Proc interface {
+	Get(pid int) (Info, error)
+	List() ([]Info, error)
+	Signal(pid int, sig syscall.Signal) error
+	KillGroup(pgid int, sig syscall.Signal) error
+}
+
+// System returns the operating system's process table.
+func System() Proc { return system{} }
+
+type system struct{}
+
+func (system) Get(pid int) (Info, error) { return get(pid) }
+func (system) List() ([]Info, error)     { return list() }
+
+// Signal sends sig to one process; a process already gone is not an error.
+func (system) Signal(pid int, sig syscall.Signal) error {
+	if pid <= 0 {
+		return errors.New("refusing to signal a pid of zero or less")
+	}
+	if err := syscall.Kill(pid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
+}
+
+// KillGroup sends sig to every process of group pgid; a group already gone
+// is not an error.
+func (system) KillGroup(pgid int, sig syscall.Signal) error {
+	if pgid <= 1 {
+		return errors.New("refusing to signal process group 1 or lower")
+	}
+	if err := syscall.Kill(-pgid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
+}
+
+// NewGroup returns attr (a new one when nil) set to start the command as the
+// leader of a new process group, so the group can be signalled as one.
+func NewGroup(attr *syscall.SysProcAttr) *syscall.SysProcAttr {
+	if attr == nil {
+		attr = &syscall.SysProcAttr{}
+	}
+	attr.Setpgid = true
+	return attr
+}
+
+// Ancestors returns pid's parent, grandparent and so on up to pid 1. It
+// stops at a loop, and returns what it found with the error at a parent it
+// cannot read.
+func Ancestors(p Proc, pid int) ([]Info, error) {
+	self, err := p.Get(pid)
+	if err != nil {
+		return nil, err
+	}
+	var out []Info
+	seen := map[int]bool{pid: true}
+	for next := self.PPID; next > 0 && !seen[next]; {
+		seen[next] = true
+		i, err := p.Get(next)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, i)
+		if next == 1 {
+			break
+		}
+		next = i.PPID
+	}
+	return out, nil
+}
+
+// Children returns the processes whose parent is pid, with Exe and Args.
+func Children(p Proc, pid int) ([]Info, error) {
+	all, err := p.List()
+	if err != nil {
+		return nil, err
+	}
+	var out []Info
+	for _, c := range all {
+		if c.PPID != pid {
+			continue
+		}
+		if full, err := p.Get(c.PID); err == nil {
+			out = append(out, full)
+		}
+	}
+	return out, nil
+}
+
+// Alive reports whether pid exists and started at start, so a pid the system
+// has given to another program is never taken for ours.
+func Alive(p Proc, pid int, start time.Time) bool {
+	if pid <= 0 {
+		return false
+	}
+	i, err := p.Get(pid)
+	return err == nil && SameStart(i.Start, start)
+}
+
+// SameStart reports whether two start times name the same process start; the
+// systems report them to the second.
+func SameStart(a, b time.Time) bool {
+	d := a.Sub(b)
+	return d > -time.Second && d < time.Second
+}
+
+// serviceIDArg is a session's backend id as Claude Code passes it.
+var backendIDArg = regexp.MustCompile(`^cse_[A-Za-z0-9_]+$`)
+
+// ServiceID returns the backend session id (cse_…) that follows
+// --session-id, as a separate argument, in a Claude Code session
+// process's command line, or "" when there is none of that shape.
+func BackendID(args []string) string {
+	for i, a := range args {
+		if a == "--session-id" && i+1 < len(args) && ValidBackendID(args[i+1]) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+// ValidServiceID tells whether id has the shape of a backend
+// session id.
+func ValidBackendID(id string) bool { return backendIDArg.MatchString(id) }
+
+// IsClaude reports whether the process is Claude Code: its executable is
+// named claude, lies under a Claude Code versions folder or Claude's remote
+// service folder, or it is node running the npm package or the CLI the Agent
+// SDK bundles.
+func IsClaude(i Info) bool {
+	names := []string{i.Exe}
+	if len(i.Args) > 0 {
+		names = append(names, i.Args[0])
+	}
+	for _, n := range names {
+		if n == "" {
+			continue
+		}
+		if b := filepath.Base(n); b == "claude" || b == "claude.exe" {
+			return true
+		}
+		if strings.Contains(n, "/claude/versions/") || strings.Contains(n, "/versions/claude/") ||
+			strings.Contains(n, "/.claude/remote/") {
+			return true
+		}
+	}
+	for idx, a := range i.Args {
+		if idx > 2 {
+			break
+		}
+		if strings.Contains(a, "@anthropic-ai/claude-code") || strings.Contains(a, "@anthropic-ai/claude-agent-sdk") {
+			return true
+		}
+	}
+	return false
+}
+
+// MayBeClaude is IsClaude for deciding whether a caller runs under Claude
+// Code: p is an ancestor of a caller running as user uid. An ancestor whose
+// command line could not be read counts as Claude Code when it runs as the
+// same user (or its user is unknown), and not when it runs as another user:
+// the system never shows another user's command line (launchd, login and
+// sshd run as root).
+func MayBeClaude(p Info, uid int) bool {
+	if p.ArgsErr == nil {
+		return IsClaude(p)
+	}
+	return p.UID < 0 || p.UID == uid
+}
+
+// loginShellCommand prints the environment, NUL-separated so values may hold
+// newlines.
+const loginShellCommand = "env -0"
+
+// LoginShellEnv runs shell as a login shell to print its environment and
+// returns the NAME=value entries. ctx bounds the run; the caller sets its
+// deadline on its clock.
+func LoginShellEnv(ctx context.Context, shell string) ([]string, error) {
+	if shell == "" {
+		return nil, errors.New("no login shell")
+	}
+	cmd := exec.CommandContext(ctx, shell, "-l", "-c", loginShellCommand)
+	cmd.SysProcAttr = NewGroup(nil)
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("login shell %s: %w", shell, err)
+	}
+	var env []string
+	for _, e := range bytes.Split(out, []byte{0}) {
+		if i := bytes.IndexByte(e, '='); i > 0 {
+			env = append(env, string(e))
+		}
+	}
+	return env, nil
+}
+
+// terminalLookWait bounds the wait for the shell's output once the shell has
+// ended or been stopped: a program its startup files left running may hold
+// the output open.
+const terminalLookWait = 500 * time.Millisecond
+
+// TerminalLookPath runs shell as a log-in or a macOS terminal starts it,
+// a login and interactive shell (`-l -i`, which bash, zsh, fish and the
+// POSIX shells take), and returns the path `command -v name` gives there; "" with an
+// error when none. The shell runs with env, no input, and in a session of
+// its own with no terminal, so its startup files cannot touch the caller's
+// terminal; what they print is passed over. ctx bounds the run; the caller
+// sets its deadline on its clock.
+func TerminalLookPath(ctx context.Context, shell string, env []string, name string) (string, error) {
+	if shell == "" {
+		return "", errors.New("no shell")
+	}
+	cmd := exec.CommandContext(ctx, shell, "-l", "-i", "-c", "command -v "+name)
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = terminalLookWait
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("shell %s: %w", shell, ctx.Err())
+	}
+	// the last line that is a path: startup files may print before it
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); filepath.IsAbs(l) {
+			return l, nil
+		}
+	}
+	if err == nil {
+		err = errors.New("no path was given")
+	}
+	return "", fmt.Errorf("shell %s: %w", shell, err)
+}

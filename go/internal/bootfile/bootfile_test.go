@@ -1,0 +1,376 @@
+package bootfile_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"nestbox/internal/bootfile"
+	"nestbox/internal/core"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/settings"
+	"nestbox/internal/store"
+	"nestbox/internal/sysservice"
+)
+
+// installTable stands in for install's part of the database: the table of
+// recorded steps, and a way to write rows into it.
+type installTable struct {
+	c          core.Core
+	restoreOff bool // system_service.restore is off at each start
+}
+
+func (*installTable) Name() string { return "install" }
+func (*installTable) Declare(d *decl.Decl) {
+	d.Table("setup_steps")
+	d.Migration(decl.Migration{Version: 1, SQL: `CREATE TABLE setup_steps (name TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)`})
+}
+func (i *installTable) Start(c core.Core) error {
+	i.c = c
+	if i.restoreOff {
+		c.SettingsFiles().Replace(restoreSettings(false))
+	}
+	return nil
+}
+
+func (i *installTable) put(t testing.TB, name, value string) {
+	t.Helper()
+	err := i.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps (name, value, at) VALUES (?, ?, 0)`, name, value)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fakeChecker answers the check from a map of states and records what is
+// put back.
+type fakeChecker struct {
+	mu       sync.Mutex
+	files    []sysservice.File
+	states   map[string]sysservice.State
+	restored []string
+	failWith error
+	checks   int
+	other    *sysservice.OtherInstall // the system service of this name is another install's
+	boot     bool                     // a separate boot system service exists (macOS)
+}
+
+func (f *fakeChecker) HasBootService() bool { return f.boot }
+
+func (f *fakeChecker) Definition() (string, string) { return "nestbox.service", unit }
+
+func (f *fakeChecker) OtherInstall(context.Context) (*sysservice.OtherInstall, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.other, nil
+}
+
+func (f *fakeChecker) Check(_ sysservice.Spec, rec sysservice.Recorded) ([]sysservice.Finding, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checks++
+	var out []sysservice.Finding
+	for _, file := range f.files {
+		if _, ok := rec[file.Path]; ok {
+			out = append(out, sysservice.Finding{File: file, State: f.states[file.Path]})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeChecker) Restore(_ context.Context, fi sysservice.Finding) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failWith != nil {
+		return f.failWith
+	}
+	f.restored = append(f.restored, fi.File.Path)
+	f.states[fi.File.Path] = sysservice.Match
+	return nil
+}
+
+type rig struct {
+	h   *coretest.Harness
+	in  *installTable
+	chk *fakeChecker
+}
+
+const unit = "/u/nestbox.service"
+
+func newRig(t *testing.T, record bool, files ...sysservice.File) *rig {
+	t.Helper()
+	chk := &fakeChecker{files: files, states: map[string]sysservice.State{}}
+	in := &installTable{}
+	h := coretest.New(t, coretest.Options{}, in, bootfile.New(bootfile.WithChecker(chk)))
+	r := &rig{h: h, in: in, chk: chk}
+	if record {
+		r.record(files...)
+	}
+	return r
+}
+
+// record writes the rows install writes, then lets the next check see them.
+func (r *rig) record(files ...sysservice.File) {
+	spec, _ := sysservice.EncodeSpec(sysservice.Spec{Exe: "/x/nestbox", Env: map[string]string{"PATH": "/bin"}, User: "u"})
+	r.in.put(r.h.T, sysservice.SpecRow, spec)
+	for _, f := range files {
+		r.in.put(r.h.T, sysservice.BootFileRow(f.Path), sysservice.Hash(f.Content))
+	}
+}
+
+func (r *rig) open() []events.Event {
+	var out []events.Event
+	for _, e := range r.h.EventsOf("boot_file_changed") {
+		if e.State == events.Open {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (r *rig) all() []events.Event { return r.h.EventsOf("boot_file_changed") }
+
+// restoreSettings is the settings as a host file with system_service.restore set.
+func restoreSettings(on bool) *settings.Set {
+	var keys []decl.Key
+	for _, d := range core.Decls(bootfile.New()) {
+		keys = append(keys, d.Keys()...)
+	}
+	reg, err := settings.NewRegistry(keys...)
+	if err != nil {
+		panic(err)
+	}
+	text := string(settings.NewFile(settings.HostFile)) + "[system_service]\nrestore = " + map[bool]string{true: "true", false: "false"}[on] + "\n"
+	set, rep := reg.Parse(map[settings.File][]byte{settings.HostFile: []byte(text)})
+	if set == nil {
+		panic(rep.Problems)
+	}
+	return set
+}
+
+// checkNow runs a check by starting the warden again, which checks at start.
+func (r *rig) checkNow() { r.h.Restart() }
+
+var unitFile = sysservice.File{Path: unit, Content: []byte("unit"), Restorable: true}
+var bootFile = sysservice.File{Path: "/s/nestbox.boot.plist", Content: []byte("boot"), Restorable: false}
+
+func TestAMissingFileIsPutBackAndTheEventClosesAtOnce(t *testing.T) {
+	r := newRig(t, true, unitFile)
+	r.chk.states[unit] = sysservice.Missing
+	r.checkNow()
+	if len(r.chk.restored) != 1 || r.chk.restored[0] != unit {
+		t.Fatalf("restored %v, want the unit put back", r.chk.restored)
+	}
+	evs := r.all()
+	if len(evs) != 1 || !strings.Contains(evs[0].What, "put it back") || len(r.open()) != 0 {
+		t.Fatalf("events %+v, want one told and closed event", evs)
+	}
+}
+
+func TestAChangedFileIsPutBackAgainAtALaterCheck(t *testing.T) {
+	r := newRig(t, true, unitFile)
+	r.chk.states[unit] = sysservice.Changed
+	r.checkNow()
+	r.chk.states[unit] = sysservice.Changed
+	r.checkNow()
+	if len(r.chk.restored) != 2 || len(r.all()) != 2 {
+		t.Fatalf("restored %v events %d, want a put back and an event each time", r.chk.restored, len(r.all()))
+	}
+}
+
+func TestWithRestoreOffAChangedFileIsLeftAndTheEventStaysOpenUntilItMatches(t *testing.T) {
+	r := newRig(t, true, unitFile)
+	r.in.restoreOff = true
+	r.chk.states[unit] = sysservice.Changed
+	r.checkNow()
+	evs := r.open()
+	if len(r.chk.restored) != 0 || len(evs) != 1 || !strings.Contains(evs[0].ToDo, "system_service.restore") ||
+		!strings.Contains(evs[0].What, "system_service.restore") {
+		t.Fatalf("restored %v events %+v, want the file left and one open event", r.chk.restored, evs)
+	}
+	r.chk.states[unit] = sysservice.Match
+	r.checkNow()
+	if len(r.open()) != 0 {
+		t.Fatal("the event stays open after the file matches again")
+	}
+}
+
+func TestAFileThatNeedsAdministratorRightsAsksForAutostartOnAndIsNeverPutBack(t *testing.T) {
+	r := newRig(t, true, bootFile)
+	r.chk.states[bootFile.Path] = sysservice.Missing
+	r.checkNow()
+	evs := r.open()
+	if len(r.chk.restored) != 0 || len(evs) != 1 || !strings.Contains(evs[0].ToDo, "nestbox autostart on") {
+		t.Fatalf("restored %v events %+v, want one open event that asks for nestbox autostart on", r.chk.restored, evs)
+	}
+}
+
+func TestAPutBackThatFailsAsksForInstall(t *testing.T) {
+	r := newRig(t, true, unitFile)
+	r.chk.failWith = errors.New("no systemctl")
+	r.chk.states[unit] = sysservice.Missing
+	r.checkNow()
+	evs := r.open()
+	if len(evs) != 1 || evs[0].Fields["error"] != "no systemctl" || !strings.Contains(evs[0].What, "could not be put back") || !strings.Contains(evs[0].ToDo, "nestbox install") {
+		t.Fatalf("events %+v, want an open event naming the failure", evs)
+	}
+}
+
+func TestTheFilesAreCheckedAtWardenStart(t *testing.T) {
+	r := newRig(t, false, unitFile)
+	r.chk.states[unit] = sysservice.Missing
+	r.record(unitFile)
+	r.h.Restart()
+	if len(r.chk.restored) != 1 {
+		t.Fatalf("restored %v, want the check at warden start to put the file back", r.chk.restored)
+	}
+}
+
+//gate:slow the fake clock passes an hour of the core's own timers, each settled
+func TestTheFilesAreCheckedAgainEveryHour(t *testing.T) {
+	r := newRig(t, true, unitFile)
+	r.h.Advance(time.Hour - time.Minute)
+	if r.chk.restored != nil {
+		t.Fatal("a check ran before the hour passed")
+	}
+	r.chk.states[unit] = sysservice.Missing
+	r.h.Advance(2 * time.Minute)
+	if len(r.chk.restored) != 1 {
+		t.Fatalf("restored %v, want the hourly check to put the file back", r.chk.restored)
+	}
+}
+
+func TestNothingIsCheckedBeforeInstallRecordedAnything(t *testing.T) {
+	r := newRig(t, false, unitFile)
+	r.checkNow()
+	if r.chk.checks != 0 {
+		t.Fatalf("%d checks, want none without the install records", r.chk.checks)
+	}
+}
+
+func TestAMatchingFileRaisesNothing(t *testing.T) {
+	r := newRig(t, true, unitFile)
+	r.checkNow()
+	if r.chk.checks == 0 || len(r.all()) != 0 {
+		t.Fatalf("checks %d events %d, want a check and no event", r.chk.checks, len(r.all()))
+	}
+}
+
+func TestTheStatusHasTheLinkAndTheBootFileState(t *testing.T) {
+	r := newRig(t, true, unitFile)
+	field := func(name string) map[string]any {
+		v, _ := r.in.c.Status().Host[name].Value.(map[string]any)
+		return v
+	}
+	if sc := field("link"); sc["state"] != "missing" || sc["path"] != r.h.Layout.Shortcut() {
+		t.Fatalf("shortcut %v, want the missing state of %s", sc, r.h.Layout.Shortcut())
+	}
+	if boot := field("start_at_boot"); boot["state"] != "not_checked" {
+		t.Fatalf("start_at_boot %v, want not_checked before any check", boot)
+	}
+	r.checkNow()
+	if boot := field("start_at_boot"); boot["state"] != "ok" {
+		t.Fatalf("start_at_boot %v, want ok after a check that found a match", boot)
+	}
+	if err := os.MkdirAll(filepath.Dir(r.h.Layout.Shortcut()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(r.h.Layout.Bin(), r.h.Layout.Shortcut()); err != nil {
+		t.Fatal(err)
+	}
+	r.chk.states[unit] = sysservice.Missing
+	r.checkNow()
+	if sc, boot := field("link"), field("start_at_boot"); sc["state"] != "ours" || boot["state"] != "put_back" {
+		t.Fatalf("shortcut %v boot %v, want ours and put_back", sc, boot)
+	}
+}
+
+func TestASystemServiceOfAnotherInstallIsReportedAndNothingIsPutBack(t *testing.T) {
+	r := newRig(t, true, unitFile)
+	r.chk.states[unit] = sysservice.Missing
+	r.chk.other = &sysservice.OtherInstall{Name: "nestbox.service", Definition: "/o/nestbox.service"}
+	r.checkNow()
+	evs := r.open()
+	if len(r.chk.restored) != 0 || len(evs) != 1 {
+		t.Fatalf("restored %v events %+v, want nothing put back and one open event", r.chk.restored, evs)
+	}
+	e := evs[0]
+	if e.Fields["outcome"] != "other_install" || e.Fields["other"] != "/o/nestbox.service" ||
+		e.Text() != "nestbox.service belongs to another nestbox install (/o/nestbox.service); nothing was put back." {
+		t.Fatalf("event %+v: %s", e.Fields, e.Text())
+	}
+	boot, _ := r.in.c.Status().Host["start_at_boot"].Value.(map[string]any)
+	if boot["state"] != "other_install" {
+		t.Fatalf("start_at_boot %v, want other_install", boot)
+	}
+	r.chk.other = nil
+	r.chk.states[unit] = sysservice.Match
+	r.checkNow()
+	if len(r.open()) != 0 {
+		t.Fatal("the event stays open once the system service is this install's again")
+	}
+}
+
+func TestTheStatusSaysWhetherTheSystemServiceStartsAtBoot(t *testing.T) {
+	when := func(r *rig) any {
+		v, _ := r.in.c.Status().Host["start_at_boot"].Value.(map[string]any)
+		return v["when"]
+	}
+	// Where start at boot comes with the system service.
+	r := newRig(t, true, unitFile)
+	r.checkNow()
+	if w := when(r); w != "boot" {
+		t.Fatalf("when %v, want boot where the system service starts at boot", w)
+	}
+	// A Mac without the boot system service: nothing starts it after a reboot.
+	r = newRig(t, false, unitFile, bootFile)
+	r.chk.boot = true
+	r.record(unitFile)
+	r.checkNow()
+	if w := when(r); w != "none" {
+		t.Fatalf("when %v, want none without the boot system service", w)
+	}
+	// After autostart on recorded and placed it: at boot.
+	r.record(bootFile)
+	r.checkNow()
+	if w := when(r); w != "boot" {
+		t.Fatalf("when %v, want boot with the boot system service in place", w)
+	}
+	// Its file gone: none again.
+	r.chk.states[bootFile.Path] = sysservice.Missing
+	r.checkNow()
+	if w := when(r); w != "none" {
+		t.Fatalf("when %v, want none once the boot system service's file is gone", w)
+	}
+}
+
+func TestTheStatusNamesTheSystemServiceAndItsDefinition(t *testing.T) {
+	r := newRig(t, true, unitFile)
+	v, _ := r.in.c.Status().Host["system_service"].Value.(map[string]any)
+	if v["name"] != "nestbox.service" || v["definition"] != unit {
+		t.Fatalf("system_service %v", v)
+	}
+}
+
+func TestTheBootLimitsAreDeclaredForMacOnly(t *testing.T) {
+	d := decl.New(bootfile.Name)
+	bootfile.New().Declare(d)
+	ls := d.Limits()
+	if len(ls) != 2 || !strings.Contains(ls[0].Text, "unlock") || !strings.Contains(ls[1].Text, "autostart on") {
+		t.Fatalf("limits %+v", ls)
+	}
+	for _, l := range ls {
+		if len(l.Environments) != 1 || l.Environments[0] != "macos" {
+			t.Errorf("%s holds in %v", l.Name, l.Environments)
+		}
+	}
+}

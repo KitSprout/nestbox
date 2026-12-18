@@ -1,0 +1,344 @@
+// Package coretest is the harness the core and every feature module test
+// against: the real core loop over a temporary data location and database,
+// with a fake clock, a fake keeper speaking the real keeper messages, a fake
+// process table, a fake Claude Code, log records kept as values, and helpers
+// that drive the loop deterministically: Settle runs it until it is quiet,
+// Advance moves the clock from one due timer to the next and settles after
+// each.
+package coretest
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/clocktest"
+	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/layout"
+	"nestbox/internal/logtest"
+	"nestbox/internal/logx"
+	"nestbox/internal/settings"
+)
+
+// startOf is the fake clock's first reading of a harness.
+func startOf(o Options) time.Time {
+	if o.Start.IsZero() {
+		return Start
+	}
+	return o.Start
+}
+
+// Start is the fake clock's first reading in every harness that sets no
+// other.
+var Start = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+// Options tune a harness.
+type Options struct {
+	// Version and Reader are the program's version and database reader
+	// version; defaults "1.0.0" and 1.
+	Version string
+	Reader  int
+	// NoKeeper runs the warden without a keeper.
+	NoKeeper bool
+	// Folders, when not nil, are made known (enabled) before the modules
+	// start, the entry always among them, through a small module of the
+	// harness that stands in for the folder list (and so owns the enabled
+	// fact).
+	Folders []string
+	// PluginProtocol is the warden's current plugin protocol; default the
+	// program's own.
+	PluginProtocol int
+	// Env is the kind of installation; default the platform's own.
+	Env layout.Env
+	// AsRoot makes the core take nestbox as running as root.
+	AsRoot bool
+	// Host is the host name; default "box".
+	Host string
+	// Start, when set, is the fake clock's first reading instead of Start.
+	Start time.Time
+	// Settings is the reading of the settings files the warden starts
+	// with; nil starts with every default.
+	Settings *settings.Set
+	// TimerScale multiplies the warden's own waits (core.Options.TimerScale).
+	TimerScale float64
+	// Socket serves the local socket; Serve answers its requests.
+	Socket bool
+	// KeeperPID is the keeper's pid the warden signals when it hangs.
+	KeeperPID int
+	// Before runs on the data location before the warden starts: to plant
+	// a damaged database, say.
+	Before func(layout.Layout)
+}
+
+// TempLayout is a data location in a fresh temporary folder, removed when
+// the test ends. The folder is short, so the socket's path fits.
+func TempLayout(t testing.TB) layout.Layout {
+	t.Helper()
+	home, err := os.MkdirTemp("/tmp", "nbcore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	lay, err := layout.New(layout.Linux, home, func(k string) string {
+		if k == "XDG_DATA_HOME" {
+			return filepath.Join(home, "d")
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lay
+}
+
+// Harness is one warden under test.
+type Harness struct {
+	T      testing.TB
+	list   *folderList
+	Clock  *clocktest.Fake
+	Layout layout.Layout
+	Logs   *logtest.Sink
+	Keeper *FakeKeeper
+	Proc   *FakeProc
+	Claude *FakeClaude
+	W      *core.Warden
+
+	o    Options
+	mods []core.Module
+}
+
+// New starts a warden over the modules on a fresh temporary data location
+// and settles it.
+func New(t testing.TB, o Options, mods ...core.Module) *Harness {
+	t.Helper()
+	lay := TempLayout(t)
+	if o.Before != nil {
+		o.Before(lay)
+	}
+	if o.Version == "" {
+		o.Version = "1.0.0"
+	}
+	if o.Reader == 0 {
+		o.Reader = 1
+	}
+	if o.Host == "" {
+		o.Host = "box"
+	}
+	h := &Harness{T: t, Clock: clocktest.New(startOf(o)), Layout: lay, Logs: &logtest.Sink{}, Proc: NewFakeProc(),
+		Claude: NewFakeClaude("2.1.330"), o: o, mods: mods}
+	if !o.NoKeeper {
+		h.Keeper = NewFakeKeeper(t)
+	}
+	h.start()
+	return h
+}
+
+func (h *Harness) start() {
+	h.T.Helper()
+	mods := h.mods
+	if h.o.Folders != nil {
+		h.list = &folderList{folders: append([]string{core.EntryFolder}, h.o.Folders...)}
+		mods = append([]core.Module{h.list},
+			mods...)
+	}
+	opts := core.Options{Layout: h.Layout, Version: h.o.Version, Reader: h.o.Reader, Host: h.o.Host, Env: h.o.Env, AsRoot: func() bool { return h.o.AsRoot }, PluginProtocol: h.o.PluginProtocol,
+		Clock: h.Clock, Log: logx.New(h.Logs, h.Clock, nil, "warden"), Proc: h.Proc, InlineWorkers: true,
+		KeeperPID: h.o.KeeperPID, Socket: h.o.Socket, UID: os.Getuid(), Settings: h.o.Settings, TimerScale: h.o.TimerScale}
+	if h.Keeper != nil {
+		opts.KeeperLink = h.Keeper
+	}
+	w, err := core.New(opts, mods...)
+	if err != nil {
+		h.T.Fatal(err)
+	}
+	if h.Keeper != nil {
+		h.Keeper.Attach(w)
+	}
+	if err := w.Start(h.T.Context()); err != nil {
+		h.T.Fatal(err)
+	}
+	h.W = w
+	h.T.Cleanup(func() { w.Close() })
+	h.Settle()
+}
+
+// Restart ends the warden and starts a new one over the same data location,
+// clock and keeper, as after a crash: the keeper keeps its desired state and
+// says hello, naming the specs it holds; the new warden says hello and
+// compares.
+func (h *Harness) Restart() {
+	h.T.Helper()
+	h.W.Close()
+	h.start()
+}
+
+// Settle runs the loop until nothing is queued.
+func (h *Harness) Settle() {
+	h.T.Helper()
+	for i := 0; i < 1000; i++ {
+		if h.W.RunPending() >= core.RunawayLimit {
+			h.T.Fatalf("the loop never became quiet: a timer is re-armed at a time already past, at %s",
+				h.Clock.Now().Format(time.RFC3339Nano))
+		}
+		if h.W.Quiet() {
+			return
+		}
+	}
+	h.T.Fatal("the loop did not become quiet")
+}
+
+// Advance moves the clock by d, stopping at each due timer on the way and
+// settling the loop there, so timers re-armed by handlers fire at their own
+// times.
+func (h *Harness) Advance(d time.Duration) {
+	h.AdvanceTo(h.Clock.Now().Add(d))
+}
+
+// AdvanceTo is Advance to a time.
+func (h *Harness) AdvanceTo(end time.Time) {
+	h.Settle()
+	for {
+		next, ok := h.Clock.Next()
+		if !ok || next.After(end) {
+			break
+		}
+		h.Clock.AdvanceTo(next)
+		h.Settle()
+	}
+	h.Clock.AdvanceTo(end)
+	h.Settle()
+}
+
+// Call sends a request as caller and settles; it returns the response.
+func (h *Harness) Call(c core.Caller, tty bool, op string, args any) api.Response {
+	h.T.Helper()
+	req, err := api.NewRequest(op, "", args)
+	if err != nil {
+		h.T.Fatal(err)
+	}
+	if c.Class == decl.Hook || c.Class == decl.ToolProcess {
+		req.PV = api.PluginProtocol
+	}
+	req.TTY = tty
+	var got *api.Response
+	h.W.Request(c, req, func(r api.Response) {
+		if got == nil {
+			got = &r
+		}
+	})
+	h.Settle()
+	if got == nil {
+		h.T.Fatalf("%s: no answer", op)
+	}
+	return *got
+}
+
+// Terminal is a terminal command's caller.
+func Terminal() core.Caller { return core.Caller{Class: decl.Terminal, PID: 4000, UID: os.Getuid()} }
+
+// Other is a command run by a session, or anything else.
+func Other() core.Caller { return core.Caller{Class: decl.Other, PID: 4001, UID: os.Getuid()} }
+
+// ToolOf is the tool process of a session in folder.
+func ToolOf(folder, session string) core.Caller {
+	return core.Caller{Class: decl.ToolProcess, PID: 4002, UID: os.Getuid(), Folder: folder, Session: session}
+}
+
+// HookOf is the hook program for event in a session of folder.
+func HookOf(folder, session, event string) core.Caller {
+	return core.Caller{Class: decl.Hook, PID: 4003, UID: os.Getuid(), Folder: folder, Session: session, Event: event}
+}
+
+// HandHookOf is the hook program of the session named session that the user opened
+// by hand, under no service, sending event.
+func HandHookOf(session, event string) core.Caller {
+	return core.Caller{Class: decl.Other, PID: 4004, UID: os.Getuid(), Session: session, Event: event, Hand: true}
+}
+
+// Tool calls a session tool as the tool process of a session in
+// folder.
+func (h *Harness) Tool(folder, session, tool string, args any) api.Response {
+	h.T.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		h.T.Fatal(err)
+	}
+	return h.Call(ToolOf(folder, session), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: tool, Args: raw})
+}
+
+// Signal sends a hook signal from a session in folder.
+func (h *Harness) Signal(folder, session, event string, payload any) {
+	h.T.Helper()
+	var raw json.RawMessage
+	if payload != nil {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			h.T.Fatal(err)
+		}
+		raw = b
+	}
+	r := h.Call(HookOf(folder, session, event), false, coredecl.OpSignal, coredecl.SignalArgs{Event: event, Payload: raw})
+	if !r.OK {
+		h.T.Fatalf("signal %s refused: %+v", event, r.Error)
+	}
+}
+
+// Decode reads a successful response's data into v, failing the test on an
+// error response.
+func (h *Harness) Decode(r api.Response, v any) {
+	h.T.Helper()
+	if err := r.DecodeData(v); err != nil {
+		h.T.Fatalf("response: %v", err)
+	}
+}
+
+// Events lists the events: the open ones, or with all every one.
+func (h *Harness) Events(all bool) []events.Event {
+	h.T.Helper()
+	list, err := h.W.Events().List(h.T.Context(), all)
+	if err != nil {
+		h.T.Fatal(err)
+	}
+	return list
+}
+
+// EventsOf lists the events of code, open or closed.
+func (h *Harness) EventsOf(code string) []events.Event {
+	var out []events.Event
+	for _, e := range h.Events(true) {
+		if e.Code == code {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// folderList is the harness's stand-in for the folder list: it makes its
+// folders known and enabled, as the folders module will.
+type folderList struct {
+	folders []string
+	c       core.Core
+}
+
+func (f *folderList) Name() string         { return "harness" }
+func (f *folderList) Declare(d *decl.Decl) {}
+func (f *folderList) Start(c core.Core) error {
+	f.c = c
+	for _, folder := range f.folders {
+		c.Publish(facts.SetEnabled(folder, true))
+	}
+	return nil
+}
+
+// SetEnabled makes a folder enabled or disabled, as the folders module does.
+func (h *Harness) SetEnabled(folder string, enabled bool) {
+	h.list.c.Publish(facts.SetEnabled(folder, enabled))
+	h.Settle()
+}

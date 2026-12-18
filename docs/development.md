@@ -1,0 +1,137 @@
+# Development
+
+How to build and check Nestbox from source, how the repository is laid out, and how releases are made. For using
+Nestbox, see the [README](../README.md).
+
+## Installing by hand
+
+1. From the [latest release](https://github.com/KitSprout/nestbox/releases/latest), download
+   `nestbox-<os>-<arch>` for this host (`darwin-arm64`, `darwin-amd64`, `linux-arm64` or `linux-amd64`) and
+   `SHA256SUMS`.
+2. Check the binary: `awk '$2 == "nestbox-<os>-<arch>"' SHA256SUMS` must print the same hash as
+   `shasum -a 256 nestbox-<os>-<arch>` (or `sha256sum`).
+3. `chmod +x nestbox-<os>-<arch>`. On macOS, a file downloaded with a browser carries a quarantine mark that
+   Gatekeeper refuses for an unsigned binary: remove it with `xattr -d com.apple.quarantine nestbox-<os>-<arch>`.
+4. Run `./nestbox-<os>-<arch> install` once, in a real terminal. The downloaded file may be deleted afterwards.
+
+## Building and checking
+
+Requirements: Go (the version `go/go.mod` names); for the Linux run of the checks, Docker.
+
+    cd go && go build -o ../build/nestbox .     # the program
+    cd tools/gate && go run . all              # every check on the whole tree
+    cd tools/gate && go run . auto             # every check, with only the tests the change selects
+    cd tools/gate && go run . all --linux      # the same again in a Linux container
+
+The gate is the judge of a change: it exits 0 only when every step passed (build and vet for both systems, import
+layers, no real-time calls outside the clock package, the declarations and the documents generated from them, log
+and public-text rules, the tests). Its steps are described in [tools/gate/README.md](../tools/gate/README.md).
+
+The reference documents in `docs/` (commands, settings, events, tools, operations, limits) are generated from the
+program's declarations, and the product page's reference pages are made from them; change the declaration, then
+regenerate:
+
+    cd go && NESTBOX_WRITE_DOCS=1 go test -count=1 ./internal/app -run TestTheReferenceDocumentsAreCurrent
+
+A command's declaration holds its one-sentence `Help`, which `--help` prints, and what only the documents and the page
+show: a description of each example and, where the sentence is not enough, `Details`. An example whose `Output` names a
+file of the everyday commands' expected outputs is shown on the page with that output; the file must begin with the
+example's own command line, or the test above fails. A settings key's declaration holds `Doc`, `Details` and `Example`
+in the same way; what the key takes is written from its type and its checks.
+
+## Expected outputs
+
+`go/internal/app/testdata/everyday/` holds the expected output of each everyday command, one command line and its
+output per file, as a person sees it at a terminal (escape codes left out, a typed answer after its question). Tests
+in several packages compare what the program prints with these files byte for byte, after putting back the values a
+test cannot fix (a temporary home, a drawn change id). They are written by hand: when a command's output changes on
+purpose, change its file in the same commit, and regenerate the documents when `docs/commands.md` shows it.
+
+`go/internal/app/testdata/views/` holds the expected output of the views of one item (`status -v`, `changes show`,
+`inbox read`, `blocked read`, `backup`, `login`) and of `help all`, as the integration layer's command capture writes
+them: the command line, the output with standard error's lines marked `2>`, and the exit code; temporary paths are
+`<home>`, drawn ids `<id>` and times `<time>`. To rewrite them from a run, then review the diff:
+
+    cd go && NESTBOX_INTEGRATION=1 NESTBOX_WRITE_VIEWS=1 go test -count=1 ./internal/app/integration \
+      -run TestEveryDeclaredCommandFormIsRunAndItsOutputKeepsTheRulesOfAllOutputs
+
+## The product page
+
+`site/` builds the product page and its reference pages (commands, events, settings) in English and Traditional
+Chinese with Python 3's standard library:
+
+- `index.html.tmpl` is the page, and `commands.html.tmpl`, `events.html.tmpl` and `settings.html.tmpl` are the
+  references, each for both languages: `{key}` is a text from the locale file, `{svg:name}` puts `drawings/name.svg`
+  inline, `{part:name}` the frame the references share from `parts/name.html`, and the names starting with `_` are
+  filled in by the build.
+- The reference pages hold what `docs/commands.md`, `docs/events.md` and `docs/settings.md` hold: `references.py` reads
+  the documents, and stops the build at a part of a form it does not know, so change it together with the generator
+  (`go/internal/docgen`). `assets/reference.css` and `assets/reference.js`
+  (the filter) belong to these pages alone.
+- The build copies the three documents beside the pages, joins them in `llms-full.txt` and writes `llms.txt`, which
+  lists them for a program that reads the site.
+- `commands.zh-TW.json`, `events.zh-TW.json` and `settings.zh-TW.json` hold the references' Chinese: for each place
+  (`changes.expiry/doc`, `backup run/examples/1`) the English (`en`) and its translation (`to`). When the English of a
+  place changed or has no translation, the Chinese page shows that sentence in English and the build names the place;
+  put the new English into `en` and translate it in `to`. The build also names a place no page uses any more: delete
+  it. What the program prints stays English; an event's message has its translation below it.
+- The few settings of Claude Code that the references explain are in `go/internal/docgen/claude.go`. The rest is a link
+  to Claude Code's documentation.
+- `content.json` and `content.zh-TW.json` hold every other sentence and drawing label under the same keys.
+  Change the same key in both; what is not built yet is shown only in a line tagged "Planned".
+- `drawings/` holds the drawings as SVG source; they take their colours, dark scheme and font from
+  `assets/site.css`, so they work only inside the page. `assets/` holds the style sheet, the copy buttons' script and
+  the fonts with their licences. The logo, the square mark and two icons are copied from `brand/` at build time.
+
+The build stops when the two locale files differ in keys, a token has no text, a key is used by no page, or a link
+from one page of the site to another has no target. `python3 tests/site/test_site.py` tests the build, also in CI. To build and preview, from the repository's root:
+
+    preview_dir=$(mktemp -d) &&
+      python3 site/build.py --output "$preview_dir" &&
+      python3 -m http.server -b 127.0.0.1 -d "$preview_dir" 8765
+
+then open `http://127.0.0.1:8765/` and `http://127.0.0.1:8765/zh-TW/`, and `commands/`, `events/` and `settings/`
+under each.
+
+## Layout
+
+- `go/`: the Go source (module `nestbox`) and its tests; `go/cmd/nestbox-release` makes the release signing key and
+  signs and verifies releases; `go/cmd/fakeclaude` is the stand-in Claude Code used by the tests.
+- `scripts/`: `release.sh` (starts a release), the release workflow's steps (`release-floor.sh`,
+  `release-build.sh`, `check-release.sh`, `release-publish.sh`) and `install.sh` (the first-install script).
+- `.github/workflows/release.yml`: builds, signs and publishes a release, then updates the product page and
+  `install.sh` on GitHub Pages.
+- `docs/`: the generated reference documents and this file.
+- `site/`: the product page and its reference pages.
+- `brand/`: the logo in its light, dark and scheme-following forms, the square mark and the web icons, used by the
+  READMEs and the product page.
+- `tools/`: the development gate (`tools/gate/`), the public-text guard (`check-public.sh`) and a live check on a
+  Mac (`tools/livecheck/`), run by hand.
+- `tests/release/`: script tests of the release tooling and of `install.sh`.
+- `tests/site/`: tests of the site's build.
+
+## Branches
+
+`main` is the reviewed line; changes arrive by pull request. It holds no binaries. Releases are built from commits
+on `main`; there is no release branch. Tags `vX.Y.Z` name the commit on `main` a release was built from; the release
+workflow creates them.
+
+## Releases
+
+A release is one act by the repository's owner: `scripts/release.sh X.Y.Z` in a clone checks that the version is a
+bare `X.Y.Z`, reads the full hash of `main`'s newest commit on GitHub and starts the release workflow with your `gh`
+login (`--dry-run` prints the command instead). The same can be done on the Actions page by running the release
+workflow with the version and the commit.
+
+The workflow checks that the version is greater than every `v*` tag and every release, drafts included, and that the
+commit is on `main`; builds the four binaries with the Go version `go/go.mod` names; writes `SHA256SUMS`; signs it
+with the release key kept as a secret of the `release` environment and verifies the signature with the public keys
+built into that commit; then creates a draft release, uploads the binaries, `SHA256SUMS` and `SHA256SUMS.sig`,
+publishes it as the latest release and checks that the tag points at the commit. Its last job publishes the product
+page and `install.sh`.
+
+If the release job fails before publishing, at most a draft is left, which no host sees: fix the problem on `main`
+and run the workflow again (it reuses the draft), or delete the draft. If only the page job fails, the release is out
+while the page and `install.sh` still serve the previous version: run that job again. If the published tag does not
+point at the built commit, the workflow fails: delete that release and publish the next version. Never create a
+release by hand on the Releases page.

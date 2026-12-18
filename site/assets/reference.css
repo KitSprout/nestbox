@@ -1,0 +1,64 @@
+/* The reference pages' own styles, on top of site.css. */
+.ref{display:grid;grid-template-columns:248px minmax(0,1fr);gap:56px;padding-top:48px;padding-bottom:104px}
+.ref aside{position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto;margin-left:-4px;padding:24px 4px}
+.ref .body{min-width:0;padding-top:20px}
+.ref .lead{max-width:34em}
+.ref .text{margin-top:12px;font-size:15px}
+.filter label{display:block;font-weight:600;font-size:15px}
+.filter input{width:100%;margin-top:8px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--page);color:var(--ink);font:400 15px/1.4 var(--sans)}
+.filter input:focus-visible{outline:2px solid var(--mark);outline-offset:1px}
+.filter input::placeholder{color:var(--sec);opacity:1}
+.filter p{font-size:14px;color:var(--sec);margin-top:6px;min-height:1.55em}
+.index{padding-top:8px}
+.index .ig{padding-top:14px}
+.index a{display:block;margin:0;padding:2px 0;font:400 14px/1.5 "Source Code Pro",ui-monospace,monospace;color:var(--sec);text-decoration:none}
+.index li a{font-size:13px;line-height:1.6;white-space:nowrap}
+.index .gn{font:600 14px/1.5 var(--sans);color:var(--ink)}
+.index a:hover{color:var(--accent);text-decoration:underline}
+.index ul{list-style:none;padding-left:12px;border-left:1px solid var(--hair)}
+.how{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 48px;margin-top:36px;padding:28px 32px;background:var(--tint);border-radius:14px}
+.how h2{font-size:19px;letter-spacing:0;white-space:normal}
+.how dl,.opts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 20px;margin-top:12px}
+.how dt,.how dd,.opts dt,.opts dd{margin:0}
+.how dt,.opts dt{font-size:14px}
+.how p{margin-top:12px;font-size:15px;color:var(--sec)}
+.how .note{grid-column:1 / -1;margin-top:16px;font-size:15px}
+.group{margin-top:72px}
+.group>h2{font-size:28px}
+.group .about{color:var(--sec);margin-top:6px;max-width:46em}
+.docs a{margin-right:14px}
+.entry>.cmd{margin-top:14px;font-size:13px}.entry>.cmd span{white-space:pre-wrap;overflow-wrap:anywhere}
+.entry{margin-top:28px;padding-top:28px;border-top:1px solid var(--hair);scroll-margin-top:0}
+.entry h3{display:flex;align-items:center;overflow-wrap:anywhere;gap:12px;font:500 19px/1.4 "Source Code Pro",ui-monospace,monospace}
+.entry h3 a{color:var(--ink);text-decoration:none}.entry h3 a:hover{text-decoration:underline}
+.kind{font:600 12px/1 var(--sans);color:var(--accent);border:1px solid var(--mark);border-radius:999px;padding:4px 9px}
+.syn{margin-top:10px;padding-left:2em;text-indent:-2em;color:var(--sec);font:400 14px/1.6 "Source Code Pro",ui-monospace,monospace;overflow-wrap:break-word}
+.does{margin-top:12px}
+.more-on{margin-top:10px;color:var(--sec);font-size:16px}
+.does,.more-on{max-width:46em}
+.name,.entry .cmd span.name{white-space:nowrap}
+.entry h4{margin-top:22px;font:600 15px/1.4 var(--sans)}
+.entry .opts{margin-top:8px}
+.ex{margin-top:12px}
+.ex p{font-size:15px;color:var(--sec)}
+.ex .cmd{margin-top:6px;font-size:13px}
+.ex .cmd span{white-space:pre-wrap;overflow-wrap:anywhere}
+.out{margin-top:6px;padding:14px 16px;background:var(--tint);border-radius:8px;overflow-x:auto;font:400 12.5px/1.55 "Source Code Pro",ui-monospace,monospace}
+.out:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+.says dd p+p{margin-top:8px;padding-top:8px;border-top:1px solid var(--hair)}
+.says dd p.in{margin-top:2px;padding-top:0;border-top:0;color:var(--sec)}
+.entry .facts,.entry .says{margin-top:16px}
+.facts dt{font:500 15px/1.55 var(--sans)}
+.entry:target h3 a{color:var(--accent);text-decoration:underline 2px var(--mark)}
+[hidden]{display:none!important}
+@media (max-width:900px){
+.ref{display:block;padding-top:8px;padding-bottom:64px}
+.ref aside{position:static;max-height:none;margin:0;padding:16px 0 0;overflow:visible}
+.index{display:flex;flex-wrap:wrap;gap:4px 16px}
+.index .ig{padding-top:0}.index ul{display:none}
+.ref h1{font-size:36px}
+.how{grid-template-columns:minmax(0,1fr);gap:24px;padding:20px}
+.how .note{margin-top:0}
+.opts{grid-template-columns:minmax(0,1fr);gap:2px}.opts dd{margin-bottom:10px}
+.entry h3{flex-wrap:wrap;font-size:17px}
+}

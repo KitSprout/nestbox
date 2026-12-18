@@ -1,0 +1,513 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Time budgets, in seconds, on the development Mac.
+const (
+	unitBudget          = 2.0   // one unit package's tests
+	unitRaceBudget      = 6.0   // the same with race
+	componentBudget     = 10.0  // one component package's tests
+	componentRaceBudget = 40.0  // the same with race
+	testBudget          = 1.0   // one top-level test without race, unless marked slow
+	totalBudget         = 90.0  // every selected unit and component test, without race
+	integrationBudget   = 300.0 // the integration layer, run by gate all only
+)
+
+// The integration layer: one package of black-box scenarios over the built
+// executables. Its tests skip unless integrationSwitch is set, so a plain go
+// test of the tree, and the gate's unit and component runs, pass over it;
+// gate all runs it once more with the switch, after the other tests.
+const (
+	integrationPkg    = "./internal/app/integration"
+	integrationSwitch = "NESTBOX_INTEGRATION=1"
+)
+
+// slowMark is the directive, in a test's doc comment, that lets the test run
+// longer than testBudget; the reason follows it on the same line.
+const slowMark = "//gate:slow"
+
+type testResult struct {
+	elapsed float64
+	failed  bool
+	output  []string
+}
+
+type pkgResult struct {
+	elapsed float64 // the tests' own time: see parseTestEvents
+	failed  bool
+	first   time.Time // the first event the test binary produced
+	output  []string  // output outside any test
+	tests   map[string]*testResult
+}
+
+type testRun struct {
+	pkgs  map[string]*pkgResult
+	build []string // build output
+	stray []string // lines that are not test events
+}
+
+// testEvent is one line of go test -json.
+type testEvent struct {
+	Action     string
+	Package    string
+	ImportPath string
+	Test       string
+	Elapsed    float64
+	Output     string
+	Time       time.Time
+}
+
+// parseTestEvents reads go test -json output; only top-level tests are kept,
+// since the budgets are per top-level test. A package's time is counted from
+// the first event its test binary produced to its result, so the time the
+// system takes to start a freshly built binary (on macOS a first-launch check
+// that grows with the machine's load) is not charged to the package's tests;
+// without timestamps it is the time go test reports.
+func parseTestEvents(r io.Reader) *testRun {
+	run := &testRun{pkgs: map[string]*pkgResult{}}
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 1<<20), 1<<24)
+	for sc.Scan() {
+		line := sc.Text()
+		var ev testEvent
+		if err := json.Unmarshal([]byte(line), &ev); err != nil || ev.Action == "" {
+			if strings.TrimSpace(line) != "" {
+				run.stray = append(run.stray, line)
+			}
+			continue
+		}
+		if ev.Action == "build-output" {
+			run.build = append(run.build, ev.Output)
+			continue
+		}
+		if ev.Package == "" {
+			continue
+		}
+		p := run.pkgs[ev.Package]
+		if p == nil {
+			p = &pkgResult{tests: map[string]*testResult{}}
+			run.pkgs[ev.Package] = p
+		}
+		if p.first.IsZero() && ev.Action != "start" && !ev.Time.IsZero() {
+			p.first = ev.Time
+		}
+		if ev.Test == "" {
+			switch ev.Action {
+			case "output":
+				p.output = append(p.output, ev.Output)
+			case "pass", "skip":
+				p.elapsed = ownTime(p, ev)
+			case "fail":
+				p.elapsed, p.failed = ownTime(p, ev), true
+			}
+			continue
+		}
+		top, _, sub := strings.Cut(ev.Test, "/")
+		t := p.tests[top]
+		if t == nil {
+			t = &testResult{}
+			p.tests[top] = t
+		}
+		switch {
+		case ev.Action == "output":
+			t.output = append(t.output, ev.Output)
+		case sub:
+		case ev.Action == "pass" || ev.Action == "skip":
+			t.elapsed = ev.Elapsed
+		case ev.Action == "fail":
+			t.elapsed, t.failed = ev.Elapsed, true
+		}
+	}
+	return run
+}
+
+// ownTime is a package's time at its result event ev: from the first event
+// of its test binary to ev, when both carry a time, else what go test
+// reported.
+func ownTime(p *pkgResult, ev testEvent) float64 {
+	if p.first.IsZero() || ev.Time.IsZero() || ev.Time.Before(p.first) {
+		return ev.Elapsed
+	}
+	return min(ev.Time.Sub(p.first).Seconds(), ev.Elapsed)
+}
+
+// packageClass says which budget a package's tests have: component for the
+// core, the feature modules, app, the keeper (its tests run real services and
+// wardens as processes), any package whose tests use the core harness, and any
+// package whose tests start the stand-in Claude Code (they import fakeclaude),
+// since starting a process takes time that follows the machine's load, and
+// the stand-in's own package for the same reason; unit for the rest.
+func packageClass(module string, p *listedPackage) string {
+	switch classify(module, p.ImportPath).kind {
+	case kindCore, kindFeature, kindApp, kindKeeper:
+		return "component"
+	}
+	if p.ImportPath == module+"/internal/fakeclaude" {
+		return "component" // its own tests start it as processes
+	}
+	for _, imp := range append(append([]string{}, p.TestImports...), p.XTestImports...) {
+		if imp == module+"/internal/coretest" || imp == module+"/internal/fakeclaude" {
+			return "component"
+		}
+	}
+	return "unit"
+}
+
+// testsTime is the sum of the packages' own times (see parseTestEvents): the
+// time the tests ran, without compiling, linking or starting the binaries.
+func testsTime(run *testRun) float64 {
+	total := 0.0
+	for _, p := range run.pkgs {
+		total += p.elapsed
+	}
+	return total
+}
+
+// budgetFinding is one budget a run broke: the text that fails the step, and
+// the parts the allowance for a loaded machine words its warning from.
+type budgetFinding struct {
+	pkg     string // the package; empty for the total
+	subject string // "the package P", "the test P T" or "the tests together"
+	took    float64
+	how     string // " alone" for a package run again by itself, " together" for the total
+	budget  float64
+	msg     string
+}
+
+// budgetProblems returns the text of every budget a run broke.
+func budgetProblems(run *testRun, classes map[string]string, slow map[string]map[string]string, race bool) []string {
+	var out []string
+	for _, f := range budgetFindings(run, classes, slow, race) {
+		out = append(out, f.msg)
+	}
+	return out
+}
+
+// budgetFindings returns every budget a run broke: each package's time by its
+// class, and without race each top-level test over testBudget that is not
+// marked slow and the packages' times together over totalBudget.
+func budgetFindings(run *testRun, classes map[string]string, slow map[string]map[string]string, race bool) []budgetFinding {
+	var out []budgetFinding
+	if !race {
+		if total := testsTime(run); total > totalBudget {
+			out = append(out, budgetFinding{"", "the tests", total, " together", totalBudget,
+				fmt.Sprintf("the tests took %.1fs together; the budget is %gs", total, totalBudget)})
+		}
+	}
+	for _, path := range sortedPkgs(run) {
+		p := run.pkgs[path]
+		class := classes[path]
+		budget := unitBudget
+		switch {
+		case class == "component" && race:
+			budget = componentRaceBudget
+		case class == "component":
+			budget = componentBudget
+		case race:
+			budget = unitRaceBudget
+		}
+		if class == "" {
+			class = "unit"
+		}
+		if p.elapsed > budget {
+			out = append(out, budgetFinding{path, "the package " + path, p.elapsed, " alone", budget,
+				fmt.Sprintf("%s took %.1fs; the %s budget is %gs%s", path, p.elapsed, class, budget, raceWord(race))})
+		}
+		if race {
+			continue
+		}
+		names := make([]string, 0, len(p.tests))
+		for n := range p.tests {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			if el := p.tests[n].elapsed; el > testBudget && slow[path][n] == "" {
+				out = append(out, budgetFinding{path, "the test " + path + " " + n, el, " alone", testBudget,
+					fmt.Sprintf("%s %s took %.1fs; a single test may take %gs unless its doc comment has %q with the reason",
+						path, n, el, testBudget, slowMark+" <reason>")})
+			}
+		}
+	}
+	return out
+}
+
+func raceWord(race bool) string {
+	if race {
+		return " with race"
+	}
+	return ""
+}
+
+func sortedPkgs(run *testRun) []string {
+	out := make([]string, 0, len(run.pkgs))
+	for p := range run.pkgs {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// slowMarksInFile returns the tests of one test file marked slow, with their
+// reasons, and a problem for each mark that gives no reason.
+func slowMarksInFile(name string, src []byte) (map[string]string, []string, error) {
+	f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, nil, err
+	}
+	marks := map[string]string{}
+	var problems []string
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Recv != nil || fd.Doc == nil || !strings.HasPrefix(fd.Name.Name, "Test") {
+			continue
+		}
+		for _, c := range fd.Doc.List {
+			reason, ok := strings.CutPrefix(c.Text, slowMark)
+			if !ok || (reason != "" && reason[0] != ' ') {
+				continue
+			}
+			if reason = strings.TrimSpace(reason); reason == "" {
+				problems = append(problems, fmt.Sprintf("%s: %s is marked slow without a reason", name, fd.Name.Name))
+				continue
+			}
+			marks[fd.Name.Name] = reason
+		}
+	}
+	return marks, problems, nil
+}
+
+// slowMarks reads the slow marks of every test file of the packages.
+func slowMarks(e *env, pkgs map[string]*listedPackage) (map[string]map[string]string, []string) {
+	all := map[string]map[string]string{}
+	var problems []string
+	for path, p := range pkgs {
+		files, _ := filepath.Glob(filepath.Join(p.Dir, "*_test.go"))
+		for _, f := range files {
+			src, err := os.ReadFile(f)
+			if err != nil {
+				problems = append(problems, err.Error())
+				continue
+			}
+			marks, probs, err := slowMarksInFile(rel(e, f), src)
+			if err != nil {
+				problems = append(problems, err.Error())
+				continue
+			}
+			problems = append(problems, probs...)
+			for n, reason := range marks {
+				if all[path] == nil {
+					all[path] = map[string]string{}
+				}
+				all[path][n] = reason
+			}
+		}
+	}
+	sort.Strings(problems)
+	return all, problems
+}
+
+// stepTests runs the selected unit and component tests without race (with
+// the per-package, per-test and total budgets), then with race on the race
+// selection (with the race budgets), then the gate's own tests when selected.
+// A nil selection is every package.
+func stepTests(e *env, r *report, sel *selection) {
+	module, pkgs, err := loadPackages(e)
+	if err != nil {
+		r.fail("%v", err)
+		return
+	}
+	classes := map[string]string{}
+	for path, p := range pkgs {
+		classes[path] = packageClass(module, p)
+	}
+	slow, problems := slowMarks(e, pkgs)
+	for _, p := range problems {
+		r.fail("%s", p)
+	}
+	plain, race, gateSelf := []string{"./..."}, []string{"./..."}, true
+	if sel != nil {
+		plain, race, gateSelf = sel.plain, sel.race, sel.gate
+		r.note("selected: %s", sel.why)
+	}
+	budget := func(msg string) {
+		if e.budgets {
+			r.fail("%s", msg)
+		} else {
+			r.warn("%s (reported only)", msg)
+		}
+	}
+	// judgeTimes reports the time problems of a run; only when no test or
+	// package has failed so far are the over-budget packages run again.
+	judgeTimes := func(run *testRun, race bool) int {
+		if !e.budgets {
+			for _, msg := range budgetProblems(run, classes, slow, race) {
+				budget(msg)
+			}
+			return 0
+		}
+		j := e.timeJudge(len(r.failures) == 0, func(path string) (*pkgResult, bool) {
+			again, ok := goTestAlone(e, r, path, race)
+			return again.pkgs[path], ok && again.pkgs[path] != nil
+		})
+		return j.judge(run, classes, slow, race, budget, func(m string) { r.warn("%s", m) })
+	}
+
+	if len(plain) > 0 {
+		t0 := time.Now()
+		run, ok := goTest(e, r, plain, false)
+		wall := time.Since(t0).Seconds()
+		if ok {
+			notJudged := judgeTimes(run, false)
+			r.note("without race: %s; the tests' own time %.1fs (budget %gs), %.1fs with building; time problems not judged: %d",
+				summarize(run), testsTime(run), totalBudget, wall, notJudged)
+		}
+	}
+	if len(race) > 0 {
+		t0 := time.Now()
+		run, ok := goTest(e, r, race, true)
+		if ok {
+			notJudged := judgeTimes(run, true)
+			r.note("with race: %s; the tests' own time %.1fs, %.1fs with building; time problems not judged: %d",
+				summarize(run), testsTime(run), time.Since(t0).Seconds(), notJudged)
+		}
+	}
+	if len(plain) == 0 && len(race) == 0 {
+		r.note("no program test selected")
+	}
+	if sel == nil {
+		stepIntegration(e, r, budget)
+	}
+	if gateSelf {
+		if _, err := os.Stat(filepath.Join(e.gateDir, "go.mod")); err == nil {
+			t0 := time.Now()
+			if out, err := e.command(e.gateDir, nil, "go", "test", "-count=1", "./..."); err != nil {
+				r.fail("the gate's own tests:%s", lastLines(out, 40))
+			} else {
+				r.note("the gate's own tests passed in %.1fs", time.Since(t0).Seconds())
+			}
+		}
+	}
+}
+
+// stepIntegration runs the integration layer, when the program has one,
+// with its own budget: the layer's own time, from the first event of its test
+// binary (so the executables it builds before its first scenario do not
+// count, like the compiling of every other package).
+func stepIntegration(e *env, r *report, budget func(string)) {
+	if _, err := os.Stat(filepath.Join(e.goDir, integrationPkg)); err != nil {
+		r.note("integration: no integration layer")
+		return
+	}
+	t0 := time.Now()
+	timeout := fmt.Sprintf("-timeout=%gs", 2*integrationBudget)
+	run, ok := goTestWith(e, r, []string{"test", "-count=1", "-json", timeout, integrationPkg},
+		[]string{integrationSwitch}, "in the integration layer")
+	if !ok {
+		return
+	}
+	if msg := integrationBudgetProblem(run); msg != "" {
+		budget(msg)
+	}
+	r.note("integration: %s; the layer's own time %.1fs (budget %gs), %.1fs with building", summarize(run),
+		testsTime(run), integrationBudget, time.Since(t0).Seconds())
+}
+
+// integrationBudgetProblem says how the integration layer broke its budget,
+// or "".
+func integrationBudgetProblem(run *testRun) string {
+	if total := testsTime(run); total > integrationBudget {
+		return fmt.Sprintf("the integration layer took %.1fs; its budget is %gs", total, integrationBudget)
+	}
+	return ""
+}
+
+// goTest runs go test -json on the packages and reports every failure. It
+// returns the parsed run and whether the run produced results to judge.
+func goTest(e *env, r *report, pkgs []string, race bool) (*testRun, bool) {
+	args := []string{"test", "-count=1", "-json"}
+	var extraEnv []string
+	label := "without race"
+	if race {
+		args = append(args, "-race")
+		extraEnv = raceEnv(os.Getenv("GORACE"))
+		label = "with race"
+	}
+	return goTestWith(e, r, append(args, pkgs...), extraEnv, label)
+}
+
+// goTestAlone runs one package's tests again, by itself, as goTest does.
+func goTestAlone(e *env, r *report, pkg string, race bool) (*testRun, bool) {
+	return goTest(e, r, []string{pkg}, race)
+}
+
+// goTestWith runs go with args (a go test -json command) and extra
+// environment variables, and reports every failure under label.
+func goTestWith(e *env, r *report, args, extraEnv []string, label string) (*testRun, bool) {
+	out, err := e.command(e.goDir, extraEnv, "go", args...)
+	run := parseTestEvents(strings.NewReader(out))
+	failed := false
+	for _, path := range sortedPkgs(run) {
+		p := run.pkgs[path]
+		if !p.failed {
+			continue
+		}
+		failed = true
+		names := make([]string, 0)
+		for n, t := range p.tests {
+			if t.failed {
+				names = append(names, n)
+			}
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			r.fail("%s %s failed %s:%s", path, n, label, lastLines(strings.Join(p.tests[n].output, ""), 15))
+		}
+		if len(names) == 0 {
+			r.fail("%s failed %s outside any test:%s", path, label,
+				lastLines(strings.Join(append(append([]string{}, run.build...), p.output...), ""), 20))
+		}
+	}
+	if err != nil && !failed {
+		r.fail("go test %s: %v:%s", label, err, lastLines(strings.Join(append(run.build, run.stray...), "\n"), 20))
+		return run, false
+	}
+	return run, len(run.pkgs) > 0
+}
+
+// raceEnv is the environment of the race run: the race runtime's sleep of a
+// second before a test binary exits is turned off, so it is not charged to
+// each package (a race found during a test fails that test before then); a
+// GORACE setting of the caller's comes after it and wins.
+func raceEnv(gorace string) []string {
+	return []string{"GORACE=" + strings.TrimSpace("atexit_sleep_ms=0 "+gorace)}
+}
+
+func summarize(run *testRun) string {
+	tests := 0
+	slowest, slowestEl := "", 0.0
+	for path, p := range run.pkgs {
+		tests += len(p.tests)
+		if p.elapsed > slowestEl {
+			slowest, slowestEl = path, p.elapsed
+		}
+	}
+	s := fmt.Sprintf("%d packages, %d tests", len(run.pkgs), tests)
+	if slowest != "" {
+		s += fmt.Sprintf(", slowest %s %.1fs", slowest, slowestEl)
+	}
+	return s
+}

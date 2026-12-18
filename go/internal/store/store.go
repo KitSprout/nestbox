@@ -1,0 +1,349 @@
+// Package store is nestbox's database: one SQLite file, state/nestbox.db,
+// opened through a pure-Go driver in WAL mode. Only the warden writes; the
+// hook and tool programs open it read-only while the warden is down. Each
+// module declares its own tables and forward-only migrations; the store runs
+// them and keeps one row per module in its own schema table, with the oldest
+// reader version allowed to use the file and the version that wrote it. A
+// program whose reader version is below a row's oldest reader neither reads
+// nor writes the database. The store also writes the daily copies and the
+// copy before each conversion, and recovers from a missing or damaged file
+// using the newest copy it can read. It creates no table of any feature.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	_ "modernc.org/sqlite" // registers the "sqlite" driver
+
+	"nestbox/internal/clock"
+	"nestbox/internal/decl"
+	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
+	"nestbox/internal/logx"
+)
+
+// Options are what the warden opens the database with.
+type Options struct {
+	// Reader is this program's reader version: the newest database form it
+	// understands. A database whose rows ask for a newer reader is refused.
+	Reader int
+	// Version is this program's version, recorded as the writer of the
+	// forms it creates.
+	Version string
+	Clock   clock.Clock  // nil: the real clock
+	Log     *logx.Logger // nil: no records
+	// AcceptOlder opens a database an earlier build wrote under other
+	// names, to be read as it is (uninstall reads what install wrote);
+	// nothing of it is converted. Without it such a database is an
+	// *OlderError.
+	AcceptOlder bool
+	// SettingsMayPrecede: settings files alone are no sign of an earlier
+	// start, so a missing database is a loss only when copies exist. Install
+	// opens the database before nestbox ever ran there, and a person may
+	// have written host.toml first (to set the host's name).
+	SettingsMayPrecede bool
+}
+
+// Module is one module's migrations, as its declarations list them.
+type Module struct {
+	Name       string
+	Migrations []decl.Migration
+}
+
+// DB is an open database.
+type DB struct {
+	sql      *sql.DB
+	path     string
+	backups  string
+	opts     Options
+	readOnly bool
+	rec      Recovery
+	existed  bool // the file held data when it was opened
+	copied   bool // the copy before a conversion is written for this opening
+	older    bool // written by an earlier build under other names; opened with AcceptOlder
+}
+
+// ErrMissing: the database file does not exist.
+var ErrMissing = errors.New("the database does not exist")
+
+// NewerError says the database was written for a newer reader than this
+// program: nothing of it is read or written.
+type NewerError struct {
+	Module    string // the module whose form needs the newer reader
+	WrittenBy string // the nestbox version that wrote that form
+	MinReader int    // the oldest reader version allowed
+	Reader    int    // this program's reader version
+}
+
+func (e *NewerError) Error() string {
+	return fmt.Sprintf("the database was written by nestbox %s for reader version %d or later, and this nestbox is reader version %d",
+		e.WrittenBy, e.MinReader, e.Reader)
+}
+
+// OlderError says the database was written by an earlier build under other
+// names: this program does not read it. Its text is the one line a person
+// is shown.
+type OlderError struct {
+	WrittenBy string // the nestbox version that last wrote the store's own form
+}
+
+func (e *OlderError) Error() string {
+	return "the data location was written by an earlier build of nestbox, which used other names; " +
+		"run 'nestbox uninstall --purge', then 'nestbox install'"
+}
+
+// RecoveryKind is what Open did about a missing or damaged file.
+type RecoveryKind int
+
+const (
+	NotRecovered RecoveryKind = iota // the file was fine, or this is the first start
+	Restored                         // the newest copy it could read was put in place
+	StartedEmpty                     // no copy could be read: a new, empty database
+)
+
+// Cause is why Open recovered.
+type Cause int
+
+const (
+	Corrupt Cause = iota + 1 // not a database, reported damaged, or its integrity check failed
+	Missing                  // gone while copies or nestbox's settings files exist
+)
+
+// Recovery reports what Open did. The warden records it as an event; the
+// store cannot, being below the events package.
+type Recovery struct {
+	Kind   RecoveryKind
+	Cause  Cause
+	From   string // the copy's file name, when restored
+	Reason string // what was wrong with a damaged file
+}
+
+// Open opens the database of lay for writing, as the warden does at start.
+// A damaged file is set aside and replaced by the newest copy it can read
+// (one written for a newer reader is skipped), or by an empty database; a
+// missing file likewise when copies or nestbox's settings files show this is
+// not a first start. A database written for a newer reader is returned as a
+// *NewerError and left untouched: no copy is used in its place. Any other
+// fault (no permission, a full disk, a busy file) is an error and nothing is
+// moved. The store's own table is created or converted before Open returns.
+func Open(lay layout.Layout, o Options) (*DB, error) {
+	if o.Clock == nil {
+		o.Clock = clock.Real()
+	}
+	path, backups := lay.DB(), lay.DBBackups()
+	if err := fsx.EnsureDir(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	if err := fsx.EnsureDir(backups); err != nil {
+		return nil, err
+	}
+	var rec Recovery
+	_, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if notFirstStart(lay, o.SettingsMayPrecede) {
+			if rec, err = restore(path, backups, o, Missing, nil); err != nil {
+				return nil, err
+			}
+		}
+	case err != nil:
+		return nil, err
+	default:
+		// SQLite consumes a damaged file's -wal and -shm while it opens and
+		// closes it, so they are linked aside first, to be kept beside the
+		// damaged copy.
+		side := linkSideFiles(path)
+		d, err := openWriter(path)
+		if err == nil {
+			if err = quickCheck(d); err != nil {
+				d.Close()
+			}
+		}
+		if err == nil {
+			dropSideLinks(side)
+			return finish(d, path, backups, o, rec)
+		}
+		if !damaged(err) {
+			dropSideLinks(side)
+			return nil, fmt.Errorf("database %s: %w", path, err)
+		}
+		if rec, err = restore(path, backups, o, Corrupt, side); err != nil {
+			return nil, err
+		}
+	}
+	d, err := openWriter(path)
+	if err != nil {
+		return nil, fmt.Errorf("database %s: %w", path, err)
+	}
+	return finish(d, path, backups, o, rec)
+}
+
+// finish checks the reader guard, then creates or converts the store's own
+// table and reports the recovery.
+func finish(s *sql.DB, path, backups string, o Options, rec Recovery) (*DB, error) {
+	d := &DB{sql: s, path: path, backups: backups, opts: o, rec: rec}
+	rows, err := readSchema(s)
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	var older *OlderError
+	if err := guard(rows, o.Reader); errors.As(err, &older) && o.AcceptOlder {
+		d.older = true
+	} else if err != nil {
+		s.Close()
+		if errors.As(err, &older) {
+			o.Log.Warn("store.open", "db_older_form", "the database was written by an earlier build under other names; it is left as it is",
+				"written_by", older.WrittenBy)
+		}
+		var ne *NewerError
+		if errors.As(err, &ne) {
+			o.Log.Warn("store.open", "db_newer_reader", "the database was written for a newer nestbox; it is left as it is",
+				"module", ne.Module, "written_by", ne.WrittenBy, "min_reader", ne.MinReader, "reader", ne.Reader)
+		}
+		return nil, err
+	}
+	d.existed = len(rows) > 0
+	if err := d.Migrate(); err != nil {
+		s.Close()
+		return nil, err
+	}
+	// SQLite creates the file and its -wal and -shm with the process's
+	// umask; nestbox's files are for its user only.
+	for _, f := range []string{path, path + "-wal", path + "-shm"} {
+		_ = os.Chmod(f, layout.FileMode)
+	}
+	switch rec.Kind {
+	case Restored:
+		o.Log.Warn("store.open", "db_restored", "the database was replaced by the newest copy that could be read",
+			"cause", rec.Cause.String(), "from", rec.From, "reason", rec.Reason)
+	case StartedEmpty:
+		o.Log.Warn("store.open", "db_started_empty", "no copy of the database could be read; it starts empty",
+			"cause", rec.Cause.String(), "reason", rec.Reason)
+	}
+	return d, nil
+}
+
+// notFirstStart: a missing database is a loss, not a first start, when
+// copies or nestbox's settings files exist; with copiesOnly, when copies do.
+func notFirstStart(lay layout.Layout, copiesOnly bool) bool {
+	if cs, _ := listCopies(lay.DBBackups()); len(cs) > 0 {
+		return true
+	}
+	if copiesOnly {
+		return false
+	}
+	for _, p := range []string{lay.HostSettings(), lay.FolderSettings(), lay.RulesSettings()} {
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func openWriter(path string) (*sql.DB, error) {
+	return openSQL("file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
+		"&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)")
+}
+
+func openSQL(dsn string) (*sql.DB, error) {
+	s, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	s.SetMaxOpenConns(1) // one connection: transactions are serialised
+	if err := s.Ping(); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// OpenReadOnly opens the database only for reading, as a hook does while the
+// warden is down. It creates, checks, restores and converts nothing: a
+// missing file is ErrMissing, a database written for a newer reader a
+// *NewerError, and the caller goes without what it wanted to read.
+func OpenReadOnly(path string, reader int) (*DB, error) {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s", ErrMissing, path)
+	} else if err != nil {
+		return nil, err
+	}
+	s, err := openSQL("file:" + path + "?mode=ro&_pragma=busy_timeout(1000)&_pragma=query_only(1)")
+	if err != nil {
+		return nil, fmt.Errorf("database %s (read-only): %w", path, err)
+	}
+	rows, err := readSchema(s)
+	if err == nil {
+		err = guard(rows, reader)
+	}
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	return &DB{sql: s, path: path, readOnly: true, opts: Options{Reader: reader, Clock: clock.Real()}}, nil
+}
+
+// Recovery is what Open did about a missing or damaged file.
+func (d *DB) Recovery() Recovery { return d.rec }
+
+// Tx is one transaction of the database. Its methods are those of *sql.Tx;
+// work that must happen only once the transaction is committed, such as
+// handing a new event to its outputs, is added with AfterCommit.
+type Tx struct {
+	*sql.Tx
+	after []func()
+}
+
+// AfterCommit adds f to run once the transaction has committed, after the
+// work added before it; on a rollback it never runs.
+func (t *Tx) AfterCommit(f func()) { t.after = append(t.after, f) }
+
+// Tx runs fn in one transaction, committed when fn returns nil and rolled
+// back otherwise, then runs the work fn added with AfterCommit. The database
+// has one connection, so a second Tx started inside fn waits for this one:
+// code that may run inside a transaction takes the caller's *Tx instead. On
+// a read-only handle every write fails.
+func (d *DB) Tx(ctx context.Context, fn func(*Tx) error) error {
+	stx, err := d.sql.BeginTx(ctx, &sql.TxOptions{ReadOnly: d.readOnly})
+	if err != nil {
+		return err
+	}
+	tx := &Tx{Tx: stx}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = stx.Rollback()
+		}
+	}()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := stx.Commit(); err != nil {
+		return err
+	}
+	committed = true
+	for _, f := range tx.after {
+		f()
+	}
+	return nil
+}
+
+// Close closes the database.
+func (d *DB) Close() error { return d.sql.Close() }
+
+func (c Cause) String() string {
+	switch c {
+	case Corrupt:
+		return "corrupt"
+	case Missing:
+		return "missing"
+	}
+	return fmt.Sprintf("Cause(%d)", int(c))
+}

@@ -1,0 +1,1040 @@
+<!-- This file is generated from the program's declarations; change the declaration, not this file. -->
+
+# Terminal commands
+
+Every terminal command, grouped as the help groups them. Every command also takes `--json` and `--help`. A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or removes nestbox itself. nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work.
+
+## backup
+
+Backups of sessions and folders.
+
+### `nestbox backup`
+
+Show the backup state: the destination, the schedule, the retention and the last run.
+
+A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out.
+
+A run copies what changed and refers to earlier runs for the rest, so leave the run folders to nestbox: it deletes the old ones itself.
+
+Kind: query.
+
+```console
+# See where backups go, when the next one runs and how the last one went.
+$ nestbox backup
+```
+
+### `nestbox backup run`
+
+Run a backup now, without confirmation; nestbox backup shows its result.
+
+Kind: action.
+
+```console
+# Back up now, outside the daily schedule.
+$ nestbox backup run
+```
+
+### `nestbox backup restore <address-or-id> | --folder <name> [--to <path>]`
+
+Restore a session, or with --folder a folder, from the backups after confirmation; files in the way keep their content under their name with .pre-restore-\<time> added, never overwritten.
+
+The newest intact copy of each file is used, and the question says how many files are written and how many of them replace one. A session in progress is not restored in place; use `--to` for it.
+
+`nestbox changes revert` does not undo a restore; the renamed files are the way back.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--folder <name>` | restore this folder's sessions and memory |
+| `--to <path>` | restore under this absolute path instead of the original place |
+
+```console
+# Put one session's transcript back in its original place.
+$ nestbox backup restore studio/notes/3
+
+# Write a folder's sessions and memory under another path and leave the originals alone.
+$ nestbox backup restore --folder notes --to ~/restored
+```
+
+## blocked
+
+Content kept of inputs nestbox refused.
+
+### `nestbox blocked [--since <time>] [--until <time>]`
+
+List the kept blocked items, newest first, without their content; 30 unless --limit says otherwise.
+
+When the inbox refuses a session's message, its text is kept here so that you can read it. REASON says why it was refused: `scope` (the sender may not write there), `rate`, `size`, `capacity` (the inbox is full), `target_unknown` or `source`.
+
+Items are deleted after `blocked.retention`; before that the oldest go first once all of them together pass `blocked.total_mb`.
+
+Kind: query.
+
+A list with the columns ID, FROM, TO, TIME, REASON, SIZE; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+
+| Option | Does |
+| --- | --- |
+| `--since <time>` | only items from this time or this long ago |
+| `--until <time>` | only items up to this time or this long ago |
+
+```console
+# List what was refused and kept.
+$ nestbox blocked
+
+# List at most ten items of the last seven days.
+$ nestbox blocked --since 7d --limit 10
+```
+
+### `nestbox blocked read <id>`
+
+Show one kept blocked item with its source, its text shown as data; the command needs a terminal of your own, and a session reads an item only through its tool, which asks you first.
+
+Of an item larger than `blocked.max_entry_kb` only the start is kept.
+
+Kind: read.
+
+```console
+# Read one item with its sender, its target and the reason it was refused.
+$ nestbox blocked read blk-1a2b3c4d
+```
+
+### `nestbox blocked delete <id>`
+
+Delete one kept blocked item after confirmation.
+
+Kind: change.
+
+```console
+# Delete one item now instead of waiting for its retention to end.
+$ nestbox blocked delete blk-1a2b3c4d
+```
+
+## changes
+
+Changes to settings and folders, and their confirmation.
+
+### `nestbox changes [--all]`
+
+List the changes waiting for your answer; --all adds the others with their state, newest first.
+
+A change waits here when it was asked for in an entry session, or when one of nestbox's settings files was edited by hand in a way that needs your confirmation. It expires after `changes.expiry`; one made by a hand edit stays until you answer it.
+
+STATE is pending, applying, applied, failed, rejected, expired or superseded (a newer change of the same thing replaced it).
+
+Kind: query.
+
+A list with the columns ID, STATE, FOLDER, DESCRIPTION, FROM; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+
+| Option | Does |
+| --- | --- |
+| `--all` | include the changes that are not pending |
+
+```console
+# List what waits for your answer.
+$ nestbox changes
+ID        STATE    FOLDER  DESCRIPTION                               FROM
+chg-7K3M  pending  -       defaults.messaging.scope: host -> folder  studio/entry/1
+chg-P3QX  pending  web     folder.service.extra_flags: add --beta    studio/entry/1
+
+To answer one: nestbox changes confirm chg-7K3M
+
+# List the last 100 changes in every state.
+$ nestbox changes --all --limit 100
+```
+
+### `nestbox changes show <id>`
+
+Show one recorded change and its state.
+
+Kind: query.
+
+```console
+# See what a change does, who asked for it, when it takes effect and its state.
+$ nestbox changes show chg-7K3M
+```
+
+### `nestbox changes confirm <id>`
+
+Show a pending change and confirm it when you answer yes.
+
+Any answer but yes leaves the change pending; `nestbox changes reject` ends it.
+
+Kind: confirm.
+
+```console
+# Read a pending change and apply it by answering y.
+$ nestbox changes confirm chg-7K3M
+Set defaults.messaging.scope from host to folder for the host now.
+Asked by studio/entry/1 at 2026-12-16 20:57; expires 2026-12-17 20:57.
+Continue? [y/N] y
+defaults.messaging.scope is folder.
+```
+
+### `nestbox changes reject <id>`
+
+Reject a pending change.
+
+A confirmed change that keeps failing to apply is ended the same way: it is not tried again, and the steps already made stay.
+
+Kind: confirm.
+
+```console
+# Turn a pending change down, so that nothing is applied.
+$ nestbox changes reject chg-7K3M
+```
+
+### `nestbox changes revert <id>`
+
+Undo a recorded change by restoring the previous version.
+
+Settings, Claude Code settings, expiries and enabling or disabling a folder can be undone. Adding or removing a folder, a restore and a deletion cannot: add or remove the folder again instead.
+
+Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes.
+
+Kind: change.
+
+```console
+# Put back what an applied change replaced.
+$ nestbox changes revert chg-7K3M
+```
+
+## diag
+
+Timings and the report archive for a bug report.
+
+### `nestbox diag perf [--since <duration>] [--op <name>]`
+
+Show, from the timing records of the logs, how often nestbox answered requests, how often they failed, and the p50, p95, p99 and maximum time an answer took.
+
+It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes hours and minutes (`48h`, `90m`), not days, or a time such as `2026-12-12 14:00`.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--since <duration>` | only records from this long ago, or from a time |
+| `--op <name>` | only timing records of this name; core.request is the one nestbox writes |
+
+```console
+# See how fast nestbox answered its requests in the last day.
+$ nestbox diag perf --since 24h
+```
+
+### `nestbox diag bundle`
+
+Write one archive to the current folder for a bug report: the recent logs, the status, the versions, the events, the settings with secrets masked and the keeper's state.
+
+The file is `nestbox-bundle-<time>.tar.gz`. Masked are the settings whose names hold a word such as token, password or secret, and the environment values in the keeper's state. The logs, the events and the status still hold folder names and paths, so look through the archive before you share it.
+
+Kind: query.
+
+```console
+# Write the archive for a bug report into the current folder.
+$ nestbox diag bundle
+```
+
+## events
+
+Open events and the record of earlier ones.
+
+### `nestbox events [--all]`
+
+List the open events with their ids, newest first; --all adds the closed ones and the records.
+
+An open event says what is wrong and what to do. Many close by themselves once the cause is gone; close the others with `nestbox events ack`. A record only tells what happened and needs nothing.
+
+Kind: query.
+
+A list with the columns ID, CODE, FOLDER, STATE, CREATED, MESSAGE; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+
+| Option | Does |
+| --- | --- |
+| `--all` | include closed events and records |
+
+```console
+# List what needs you now.
+$ nestbox events
+ID     CODE      FOLDER  STATE  CREATED           MESSAGE
+evt-1  disk_low  -       open   2026-12-16 20:57  Free disk 9.4% (limit 10%): free some space.
+
+When done: nestbox events ack evt-1
+
+# List the last 100 events, closed ones and records included.
+$ nestbox events --all --limit 100
+```
+
+### `nestbox events ack <id>`
+
+Acknowledge an open event; it closes and the terminal is recorded as who acknowledged it.
+
+For some events the acknowledgement is the answer: for `account_changed` it accepts the new account, and for `usage_read_spent` it lets the usage readings go on.
+
+Kind: action.
+
+```console
+# Close an event you have dealt with.
+$ nestbox events ack evt-1
+```
+
+## folders
+
+The listed folders: add, remove, enable, disable, restart and expire them, and their daily record.
+
+### `nestbox folders`
+
+List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.
+
+This is the list as you set it up; whether a folder's service is online is in `nestbox status`.
+
+Kind: query.
+
+A list with the columns FOLDER, PATH, STATE, EXPIRES, ON EXPIRY, SUBSCRIBE; `-q` prints only the folders, one per line.
+
+```console
+# List every folder with its path, state and expiry.
+$ nestbox folders
+
+# Print only the names, for a script.
+$ nestbox folders -q
+```
+
+### `nestbox add <path> [--name <name>] [--expires <time> --expire-action <action>]`
+
+Add a folder to the list; its service starts and comes online.
+
+Without `--name` the name comes from the folder's: lowercase letters, digits and hyphens, at most 24 characters, with `-2`, `-3` and so on when it is taken. The name of a removed folder is never given again, and a name cannot be changed later.
+
+Adding trusts the folder, or the whole git repository it belongs to: Claude Code started there runs its hooks and settings without asking. The command waits up to `folders.add_wait` for the service to come online; if that takes longer, the folder stays on the list and nestbox keeps trying.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--name <name>` | the name to use instead of the folder's own |
+| `--expires <time>` | when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d |
+| `--expire-action <action>` | what happens at expiry: disable or remove |
+
+```console
+# List a folder under its own name.
+$ nestbox add ~/git/journal
+Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
+Continue? [y/N] y
+journal is online as studio/journal in the Claude app.
+
+# List a folder under a name you choose and disable it after 30 days.
+$ nestbox add ~/git/site --name web --expires 30d --expire-action disable
+```
+
+### `nestbox disable <name> [--now]`
+
+Disable a folder: its service stops once the folder is idle, or at once with --now.
+
+The folder keeps its name and its settings. If it stays busy for more than four minutes, the command ends and the folder is disabled later, once it is idle.
+
+The folder's old sessions stay, but after about four hours without the service they cannot be continued.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--now` | stop at once, not when the folder is idle |
+
+```console
+# Stop a folder's service once the folder is idle.
+$ nestbox disable journal
+Disable journal (its service stops when it is idle)? [y/N] y
+journal is disabled.
+
+# Stop it at once, in the middle of a turn if need be.
+$ nestbox disable journal --now
+```
+
+### `nestbox enable <name>`
+
+Enable a disabled folder: its service starts again.
+
+The command waits up to `folders.add_wait` for the service to come online. An expiry that has passed is cleared.
+
+Kind: change.
+
+```console
+# Start a disabled folder's service again.
+$ nestbox enable journal
+Enable journal and start its service now? [y/N] y
+journal is online.
+```
+
+### `nestbox remove <name> [--now]`
+
+Remove a folder from the list: its service stops once the folder is idle, or at once with --now; its files on disk stay.
+
+The folder's sessions stay in the Claude app until you archive them there. The trust nestbox wrote for the folder is taken back unless another listed folder uses it. The name is never given to another folder.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--now` | stop at once, not when the folder is idle |
+
+```console
+# Take a folder off the list once it is idle.
+$ nestbox remove journal
+Remove journal from the list when it is idle. Nothing on disk is deleted; its trust is taken back.
+Continue? [y/N] y
+journal is removed.
+
+# Take it off at once, in the middle of a turn if need be.
+$ nestbox remove journal --now
+```
+
+### `nestbox expire <name> [<time> <action>] [--cancel]`
+
+Set or change a folder's expiry, or cancel it.
+
+When the time has come and the folder is idle, it is disabled or removed without asking again; nothing on disk is deleted. A length of time is written in minutes, hours, days or weeks: `90m`, `12h`, `30d`, `2w`.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--cancel` | cancel the expiry |
+
+```console
+# Disable a folder in 30 days.
+$ nestbox expire journal 30d disable
+
+# Take a folder off the list at a set time, in the host's time zone.
+$ nestbox expire journal "2026-12-31 18:00" remove
+
+# Cancel the expiry.
+$ nestbox expire journal --cancel
+```
+
+### `nestbox restart <name> | --all [--now]`
+
+Restart a folder's service once the folder is idle, or at once with --now; --all first restarts nestbox's background process (the warden), which stops no service, then every enabled folder's service.
+
+The command does not wait: for a busy folder the restart follows later by itself. A disabled folder is not restarted; enable it instead.
+
+Kind: action.
+
+| Option | Does |
+| --- | --- |
+| `--all` | restart nestbox's background process, then every enabled folder's service |
+| `--now` | restart at once, not when the folder is idle |
+
+```console
+# Restart a folder's service once the folder is idle.
+$ nestbox restart journal
+journal is restarting.
+
+# Restart it at once, in the middle of a turn if need be.
+$ nestbox restart journal --now
+
+# Restart nestbox's background process, then every folder once it is idle.
+$ nestbox restart --all
+```
+
+### `nestbox folders history [--folder <name>] [--since <time>] [--until <time>]`
+
+List the daily record per folder, newest first; 50 rows unless --limit says otherwise.
+
+UNPLANNED counts the restarts after the service ended by itself or could not be reached. OFFLINE is the time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, counted apart from it.
+
+A day is kept for `folders.history_retention`, and `folders.history` turns the record off.
+
+Kind: query.
+
+A list with the columns DAY, FOLDER, RESTARTS, UNPLANNED, OFFLINE, UNOBSERVED, VERSIONS; `-q` prints only the folders, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+
+| Option | Does |
+| --- | --- |
+| `--folder <name>` | only this folder |
+| `--since <time>` | only days from this time or this long ago |
+| `--until <time>` | only days up to this time or this long ago |
+
+```console
+# See how a folder did in the last seven days.
+$ nestbox folders history --folder journal --since 7d
+
+# List every day since a date, for every folder.
+$ nestbox folders history --since 2026-12-01 --limit 0
+```
+
+## inbox
+
+The host's inbox: messages for its folders and sessions.
+
+### `nestbox inbox [--folder <name>] [--state <state>] [--all] [--since <time>] [--until <time>]`
+
+List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.
+
+A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.
+
+Ended messages are deleted after `inbox.finished_retention`.
+
+Kind: query.
+
+A list with the columns ID, STATE, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+
+| Option | Does |
+| --- | --- |
+| `--folder <name>` | only messages for this folder and its sessions |
+| `--state <state>` | only messages in this state: unread, read, in_progress, done, skipped or expired |
+| `--all` | include handled, skipped and expired messages |
+| `--since <time>` | only messages received from this time or this long ago |
+| `--until <time>` | only messages received up to this time or this long ago |
+
+```console
+# List the messages still to be handled, and the open events.
+$ nestbox inbox
+
+# List what a folder has not read yet.
+$ nestbox inbox --folder notes --state unread
+
+# List at most 100 entries, ended messages and closed events included.
+$ nestbox inbox --all --limit 100
+```
+
+### `nestbox inbox read <id>`
+
+Show one message in full, with its state and history; reading it here changes nothing.
+
+Kind: query.
+
+```console
+# Read one message in full.
+$ nestbox inbox read msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y
+```
+
+### `nestbox inbox mark <id> <state>`
+
+Mark a message done, skipped or unread.
+
+A message that has expired cannot be marked, only deleted.
+
+Kind: query.
+
+```console
+# Close a message you have dealt with yourself.
+$ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y done
+
+# Put a message back to be handled again.
+$ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y unread
+```
+
+### `nestbox inbox delete <id>`
+
+Delete a message from the inbox after confirmation.
+
+Kind: change.
+
+```console
+# Delete a message for good.
+$ nestbox inbox delete msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y
+```
+
+## install
+
+Setting up and removing nestbox on this host.
+
+### `nestbox install [--entry <path>]`
+
+Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS) and nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel).
+
+The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.
+
+Kind: install.
+
+| Option | Does |
+| --- | --- |
+| `--entry <path>` | the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install |
+
+```console
+# Set up nestbox on this host.
+$ nestbox install
+Downloading Claude Code 2.1.345...
+nestbox is installed. The entry is online as studio/entry in the Claude app.
+Next: nestbox add <path>
+
+# Use a folder of your own for the entry and keep the CLAUDE.md it has.
+$ nestbox install --entry /work/nestbox-entry
+/work/nestbox-entry is not empty.
+Overwrite /work/nestbox-entry/CLAUDE.md with nestbox's entry text? [y/N] n
+Kept your CLAUDE.md; the entry runs without nestbox's text.
+Downloading Claude Code 2.1.345...
+nestbox is installed. The entry is online as studio/entry in the Claude app.
+Next: nestbox add <path>
+```
+
+### `nestbox autostart on`
+
+Start nestbox at boot on macOS: install the system service that starts it before anyone logs in; it asks for the administrator password. Elsewhere start at boot comes with the system service and nothing changes.
+
+On a Mac with an encrypted disk and no automatic login, someone must still unlock it after a reboot before nestbox can run.
+
+Kind: install.
+
+```console
+# Start the folders after a reboot before anyone logs in.
+$ nestbox autostart on
+```
+
+### `nestbox autostart off`
+
+Stop starting nestbox at boot on macOS: remove the system service; it asks for the administrator password.
+
+Kind: install.
+
+```console
+# Stop starting nestbox at boot.
+$ nestbox autostart off
+```
+
+### `nestbox uninstall [--purge]`
+
+Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings and inbox stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.
+
+Your folders, their trust and your Claude Code settings stay in both cases.
+
+Kind: install.
+
+| Option | Does |
+| --- | --- |
+| `--purge` | also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it) |
+
+```console
+# Remove nestbox and keep its data.
+$ nestbox uninstall
+Uninstall nestbox: stops 2 services and removes the nestbox command and its system service.
+Kept: your data (~/Library/Application Support/nestbox), the folders' trust, Claude Code settings.
+Continue? [y/N] y
+nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.
+
+# Remove nestbox together with its data and the entry's folder.
+$ nestbox uninstall --purge
+```
+
+## login
+
+The login the services use.
+
+### `nestbox login`
+
+Show the login nestbox's services use: its state and the window in which it ends.
+
+An event reminds you before the end, on the days `login.remind_days` lists.
+
+Kind: query.
+
+```console
+# See whether the login is valid and when it ends.
+$ nestbox login
+```
+
+### `nestbox login renew`
+
+Renew the login in this terminal: open the URL shown, log in, and paste the code at the prompt.
+
+It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login.
+
+If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it cannot be copied first.
+
+Kind: action.
+
+```console
+# Log in again from this terminal.
+$ nestbox login renew
+```
+
+## logs
+
+The logs and the debug switch.
+
+### `nestbox logs [--comp <name>] [--folder <name>] [--level <level>] [--since <time>] [--limit <n>] [--cid <id>] [--debug <selector> --for <duration>]`
+
+Show the logs, one line for each record, oldest first, read from the files without the warden. --comp, --folder, --level (that level and above), --since (a duration back such as 2h, or a time) and --cid select records; without --since or --limit the newest 100 are shown, and timing records only with --comp. --debug turns debug records on for a component, folder:\<name> or * for the time given with --for, beside the log.debug setting.
+
+`--since` takes hours and minutes (`48h`, `90m`), not days, or a time. `--debug` and `--for` go together and take no other option. The records of one request share a `cid`, so `--cid` follows a request through the logs.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--comp <name>` | only this component |
+| `--folder <name>` | only this folder |
+| `--level <level>` | this level and above: debug, info, warn, error |
+| `--since <time>` | records from a duration ago, or from a time |
+| `--limit <n>` | the newest n records; 0 shows all; without it the newest 100, or all with --since |
+| `--cid <id>` | records of one correlation id |
+| `--debug <selector>` | turn debug records on for a component, folder:\<name> or * |
+| `--for <duration>` | how long the debug switch stays on, such as 10m |
+
+```console
+# Show the newest 100 records.
+$ nestbox logs
+
+# Show the warnings and errors of the last two hours.
+$ nestbox logs --level warn --since 2h
+
+# Show a folder's records from a time on.
+$ nestbox logs --folder notes --since "2026-12-12 14:00"
+
+# Record a folder in more detail for ten minutes.
+$ nestbox logs --debug folder:notes --for 10m
+```
+
+## sessions
+
+Sessions of the services, current and earlier.
+
+### `nestbox sessions [<address-or-id>] [--folder <name>] [--all] [--since <time>] [--until <time>] [--title <words>] [--state <state>]`
+
+List the active sessions, or show one; a search filter (--all, --since, --until, --title, --state) searches every session, newest first. CACHE is the time left before the session's prompt cache runs out, estimated from its transcript.
+
+STATE says what an active session is doing: working, waiting for you, background work or idle; it is unknown while the folder's service is not running. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.
+
+Kind: query.
+
+A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE; `-q` prints only the addresses, one per line. With `--all` or `--since` or `--until` or `--title` or `--state` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+
+| Option | Does |
+| --- | --- |
+| `--folder <name>` | only this folder's sessions |
+| `--all` | search every state: ended, archived and removed folders' sessions too |
+| `--since <time>` | only sessions whose last signal is from this time or this long ago |
+| `--until <time>` | only sessions whose last signal is before this time |
+| `--title <words>` | only sessions whose title has all these words |
+| `--state <state>` | only this state: active, ended, archived or folder_removed (repeat it for more) |
+
+```console
+# List the active sessions.
+$ nestbox sessions
+ADDRESS           TITLE            STATE    CONTEXT       CACHE  LAST ACTIVE
+studio/entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
+studio/journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
+
+# Show one session.
+$ nestbox sessions studio/journal/1
+
+# Find a folder's sessions of the last seven days, ended ones included.
+$ nestbox sessions --folder notes --since 7d
+
+# Search every session by a word of its title.
+$ nestbox sessions --all --title release
+```
+
+### `nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]`
+
+List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt cache had left at the row's time.
+
+nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` turns the record off.
+
+Kind: query.
+
+A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE; `-q` prints only the addresses, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+
+| Option | Does |
+| --- | --- |
+| `--folder <name>` | only this folder's sessions |
+| `--since <time>` | only rows from this time or this long ago |
+| `--until <time>` | only rows up to this time or this long ago |
+
+```console
+# See how the sessions changed over time.
+$ nestbox sessions history
+READ AT           ADDRESS           TITLE              STATE  MODEL              CONTEXT       CACHE
+2026-12-16 21:10  studio/journal/1  journal/1 hello    ended  claude-test-model  45k           -
+2026-12-16 21:00  studio/journal/1  journal/1 hello    idle   claude-test-model  45k           -
+2026-12-16 20:50  studio/entry/1    entry/1 review...  idle   claude-haiku-5-5   102k (25.5%)  50m
+2026-12-16 20:40  studio/entry/1    -                  idle   -                  -             -
+2026-12-16 20:40  studio/journal/1  -                  idle   -                  -             -
+
+# Follow one session over the last day.
+$ nestbox sessions history studio/web/3 --since 1d
+```
+
+## settings
+
+nestbox settings, start options and Claude Code settings.
+
+### `nestbox settings [--folder <name>] [--effective]`
+
+Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, --effective every key and rule in effect with its file.
+
+LEVEL names the place of a value: `user`, `shared` (the folder's `.claude/settings.json`), `local` (its `.claude/settings.local.json`), `service` (the file nestbox gives the service), `managed`, or `folder` for nestbox's own setting of the folder. `-` is the default.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--folder <name>` | the folder to show (entry for the entry); every folder when left out |
+| `--effective` | the settings in effect, combined |
+
+```console
+# See the host's settings and what is in effect in each folder.
+$ nestbox settings
+host_name           = studio
+update.claude       = auto
+update.nestbox      = auto
+backup.destination  = -
+usage.record        = false
+protect.files       = true
+
+FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
+entry    default          off      opus    -          host       -
+journal  acceptEdits      off      sonnet  messages   folder     accept
+
+Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
+
+# See one folder's settings and where each value comes from.
+$ nestbox settings --folder journal
+journal  ~/git/journal  Claude Code 2.1.345
+
+KEY                      VALUE          LEVEL
+permissions.defaultMode  acceptEdits    local
+sandbox.enabled          false          -
+permissions.deny         3 rules        service, shared
+permissions.allow        2 rules        local
+model                    sonnet         shared
+enabledPlugins           4 plugins      user
+extraKnownMarketplaces   1 marketplace  user
+hooks                    1 hook         user
+modelSettings            1 key          user
+crossSessionInbound      accept         shared
+folder.subscribe         messages       folder
+folder.messaging.scope   folder         folder
+folder.peer_messages     request        -
+
+8 other keys; run 'nestbox settings --folder journal --effective' to list every key and rule with
+  its file.
+
+# List every key and rule in effect with the file it is in.
+$ nestbox settings --folder journal --effective
+```
+
+### `nestbox settings set <key> <value> [--folder <name>] [--now]`
+
+Change one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.
+
+`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.
+
+If a service fails to start three times with a new start option, or is not online within three minutes, the previous option is put back and the event `settings_rolled_back` says why.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--folder <name>` | the folder whose setting it is (entry for the entry) |
+| `--now` | restart at once, not when the folder is idle |
+
+```console
+# Change a setting that asks for confirmation.
+$ nestbox settings set backup.destination ~/backups
+Set backup.destination to ~/backups now (currently unset)? [y/N] y
+backup.destination is ~/backups.
+
+# Change a setting that is applied at once.
+$ nestbox settings set backup.schedule 03:00
+backup.schedule is 03:00.
+
+# Change a start option of one folder and restart its service now.
+$ nestbox settings set folder.capacity 4 --folder notes --now
+
+# Bring the messages sent to a folder into its sessions.
+$ nestbox settings set folder.subscribe '["messages"]' --folder notes
+
+# Put a setting back to its default.
+$ nestbox settings set usage.interval ""
+```
+
+### `nestbox settings claude-set <key_path> [<value>] [--user | --entry | --folder <name> [--shared]] [--remove | --add <item> | --drop <item>]`
+
+Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local file (its shared file with --shared). Values and items are JSON; other text is a string.
+
+It shows the file and the lines that change, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).
+
+The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered by `blacklist.settings` is never written.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--user` | the user settings |
+| `--entry` | the entry folder's file |
+| `--folder <name>` | a listed folder's local file |
+| `--shared` | the folder's shared file instead |
+| `--remove` | remove the key |
+| `--add <item>` | add an item to a list |
+| `--drop <item>` | remove an item from a list |
+
+```console
+# Set the model in your user settings.
+$ nestbox settings claude-set model sonnet --user
+
+# Allow one command in one folder.
+$ nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes
+
+# Remove a key from a folder's file, so that the value from another level (shared or user settings) applies.
+$ nestbox settings claude-set model --remove --folder notes
+```
+
+### `nestbox settings keys`
+
+List every nestbox settings key with its default, scope, confirmation, effect and meaning.
+
+Kind: query.
+
+A list with the columns KEY, DEFAULT, SCOPE, CONFIRM, EFFECT, MEANING; `-q` prints only the keys, one per line.
+
+```console
+# Find the key to set, with its default and meaning.
+$ nestbox settings keys
+
+# Print only the keys, for a search.
+$ nestbox settings keys -q
+```
+
+## status
+
+The host, its folders and the events that need you.
+
+### `nestbox status [<name>] [-v]`
+
+Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json shows all, with where and when each was read); \<name> shows one folder.
+
+STATE is online, starting, down, disabled, missing (the path does not exist), needs_action (a cause only you can clear) or unknown (the state could not be read). REASON gives the cause in a few words, and EVENTS counts the folder's open events; `nestbox events` says what to do about them.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `-v` | the full status |
+
+```console
+# See at a glance which folders are online and what needs you.
+$ nestbox status
+studio  online  nestbox 0.2.0  Claude Code 2.1.345  login valid  zone +08:00
+
+FOLDER   STATE   SESSIONS  LAST ACTIVE       EVENTS  REASON
+entry    online  1         2026-12-16 20:57  -       -
+journal  online  1         2026-12-16 20:41  -       -
+web      down    0         2026-12-15 18:02  2       exit 1 on 2.1.348
+docs     online  2         2026-12-16 20:30  1       service full
+
+CODE      MESSAGE
+disk_low  9.4% free (limit 10%)
+
+What to do: nestbox events
+2 pending changes; run 'nestbox changes' to answer them.
+
+# See the full status of one folder.
+$ nestbox status journal -v
+```
+
+## time
+
+The host time and zone.
+
+### `nestbox time`
+
+Show the host's current date, time and time zone.
+
+Kind: query.
+
+```console
+# See the clock and zone that schedules and times on this host follow.
+$ nestbox time
+```
+
+## update
+
+Versions of Claude Code and nestbox, and updating them.
+
+### `nestbox update`
+
+Show the versions, the channel and the update state of Claude Code and nestbox.
+
+With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.
+
+Kind: query.
+
+```console
+# See which versions run and when they were last checked.
+$ nestbox update
+```
+
+### `nestbox update run`
+
+Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).
+
+The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, when `update.restart` is now.
+
+Kind: action.
+
+```console
+# Check both programs now instead of waiting for the next check.
+$ nestbox update run
+```
+
+## usage
+
+The account usage, now and recorded.
+
+### `nestbox usage`
+
+Show the account's usage: each quota's percent used and reset time, with when and from where it was read.
+
+A reading starts Claude Code once and asks for its `/usage`, which normally spends no usage; if a reading does, readings stop until the `usage_read_spent` event is acknowledged. A reading less than 30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai login.
+
+Kind: query.
+
+```console
+# See how much of each limit is used and when it resets.
+$ nestbox usage
+```
+
+### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>]`
+
+List recorded usage readings, newest first; 50 unless --limit says otherwise.
+
+Nothing is recorded until `usage.record` is true. From then on a reading is kept every `usage.interval`, for as long as `usage.retention` says.
+
+Kind: query.
+
+A list with the columns ID, READ AT, TRIGGER, LOGIN, STATE, FIGURES; `-q` prints only the ids, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+
+| Option | Does |
+| --- | --- |
+| `--since <time>` | only readings from this time or this long ago |
+| `--until <time>` | only readings up to this time or this long ago |
+| `--kind <kind>` | only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped |
+| `--login <login>` | only this login, by the first digits of its id |
+
+```console
+# List the readings of the last seven days.
+$ nestbox usage history --since 7d
+
+# List the last 100 readings that have the weekly limit for all models.
+$ nestbox usage history --kind weekly_all --limit 100
+```
+
+## version
+
+This program's version.
+
+### `nestbox version [--json]`
+
+Print this program's version; with --json also whether this is the tests' own build.
+
+Kind: query.
+
+```console
+# Print the version, as a bug report asks for it.
+$ nestbox version
+
+# Print it for a script.
+$ nestbox version --json
+```
+

@@ -1,0 +1,239 @@
+package changes_test
+
+import (
+	"context"
+
+	"encoding/json"
+	"fmt"
+	"nestbox/internal/claudecli"
+	"nestbox/internal/fakeclaude"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/changes"
+	"nestbox/internal/core"
+	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/core/whenidle"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/layout"
+	"nestbox/internal/settings"
+	"nestbox/internal/store"
+)
+
+// The keys other modules declare, which the changes module writes: a stand-in
+// module declares them here, as the folder list and the launch module do.
+var (
+	keyPath     = settings.String("folder.path", "", decl.Folder, settings.Required(), settings.Doc("path"))
+	keyShort    = settings.String("folder.short", "", decl.Folder, settings.Required(), settings.Doc("short"))
+	keyMode     = settings.OptString("folder.permission_mode", decl.Folder, settings.Effect(decl.AtRestart), settings.Doc("mode"))
+	keyCapacity = settings.OptInt("folder.capacity", decl.Folder, settings.Effect(decl.AtRestart), settings.Doc("capacity"))
+	keyFlags    = settings.Strings("folder.service.extra_flags", []string{}, decl.Folder,
+		settings.Effect(decl.AtRestart), settings.Doc("flags"))
+	keyEntryMode = settings.OptString("entry.permission_mode", decl.Entry, settings.Effect(decl.AtRestart), settings.Doc("entry mode"))
+	keyBlackFl   = settings.Strings("blacklist.flags", []string{}, decl.Host, settings.Doc("blacklisted flags"))
+	keyInterval  = settings.Duration("usage.interval", "10m", decl.Host, settings.Confirm(decl.AtOnce), settings.Doc("interval"))
+	keyRetention = settings.Duration("limits.log_retention", "720h", decl.Host, settings.Confirm(decl.AtOnce), settings.Doc("retention"))
+	keyUpdate    = settings.String("update.claude", "auto", decl.Host, settings.OneOf("auto", "off"),
+		settings.Confirm(decl.AtOnce), settings.Doc("the Claude Code update mode"))
+	keyScope = settings.String("defaults.messaging.scope", "host", decl.Host, settings.OneOf("host", "folder"),
+		settings.Confirm(decl.Confirmed), settings.Doc("the host default of the messaging scope"))
+	keyFolderScope = settings.Inherit("folder.messaging.scope", decl.Folder, keyScope, settings.Doc("the messaging scope"))
+	keyFolderPeer  = settings.String("folder.peer_messages", "request", decl.Folder, settings.Doc("peer messages"))
+	keyEntryPeer   = settings.String("entry.peer_messages", "request", decl.Entry, settings.Doc("the entry's peer messages"))
+	keyNestboxUpd  = settings.String("update.nestbox", "auto", decl.Host, settings.OneOf("auto", "off"),
+		settings.Confirm(decl.AtOnce), settings.Doc("nestbox's own update mode"))
+)
+
+// others stands in for the modules that own those keys; it reads each, and
+// writes folders.toml through the core's one write as the folder list does.
+type others struct {
+	c      core.Core
+	listed []string // contents of the add and removal changes it was asked for
+	// spec gives each folder a launch spec carrying its capacity, so a
+	// changed capacity makes the fake keeper replace the running service.
+	spec bool
+	// restarts, when set, collects the restarts the core carries out.
+	restarts *[]whenidle.Restarting
+	// help, when set, is Claude Code's remote-control --help text instead
+	// of the stand-in's.
+	help string
+	// sessions, when set, are the recorded sessions, as the
+	// sessions module reads them.
+	sessions []core.SessionRecord
+	// noKey: the status says this build has no release key, as the
+	// self-update module says it.
+	noKey bool
+}
+
+func (o *others) Name() string { return "others" }
+func (o *others) Declare(d *decl.Decl) {
+	d.Key(keyPath, keyShort, keyMode, keyCapacity, keyFlags, keyEntryMode, keyBlackFl, keyInterval, keyRetention, keyUpdate, keyScope,
+		keyFolderScope, keyFolderPeer, keyEntryPeer)
+	if o.noKey {
+		d.Key(keyNestboxUpd)
+	}
+}
+func (o *others) Start(c core.Core) error {
+	o.c = c
+	if o.sessions != nil {
+		c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) { return o.sessions, nil }))
+	}
+	c.On(core.OnIdle("noop", func(string, json.RawMessage) {}))
+	if o.noKey {
+		c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
+			b.Host("nestbox_update", map[string]any{"mode": "off", "last_outcome": "no_key"}, "nestbox updates")
+		}))
+	}
+	if o.restarts != nil {
+		c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, func(d any) { *o.restarts = append(*o.restarts, d.(whenidle.Restarting)) }))
+	}
+	c.Publish(facts.SetClaudeVersion("web", "2.1.330"))
+	for _, k := range []string{"folder_add", "folder_remove"} {
+		c.Changes().Register(change.Kind{Name: k,
+			Plan: func(r change.PlanRequest) (change.Plan, error) {
+				return change.Plan{Target: k, Lock: k + string(r.Content)}, nil
+			},
+			Apply: func(a *change.Applying) { o.listed = append(o.listed, a.Change.Content); a.Done() }})
+	}
+	for _, f := range []string{core.EntryFolder, "web"} {
+		c.Publish(facts.SetBusy(facts.BusySessions, f, false))
+	}
+	if o.spec {
+		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
+			d.Exe, d.Cwd = "/c/claude", "/srv/"+folder
+			d.Args = []string{"remote-control", "--capacity", fmt.Sprint(keyCapacity.For(c.Settings(), folder).V)}
+		}))
+	}
+	return nil
+}
+
+// world is a warden with the changes module, a folder web whose path is a
+// temporary folder, and the stand-in.
+type world struct {
+	*coretest.Harness
+	o      *others
+	web    string
+	folder string // folders.toml as written at the start
+}
+
+const folders = "schema = 1\n\n[[folder]]\nshort = \"web\"\npath = %q\n"
+
+func newWorld(t *testing.T, host string) *world {
+	t.Helper()
+	return newWorldWith(t, host, &others{})
+}
+
+// newWorldWith is newWorld with the stand-in given.
+func newWorldWith(t *testing.T, host string, o *others) *world {
+	t.Helper()
+	return newWorldAt(t, host, o, time.Time{})
+}
+
+// newWorldAt is newWorldWith whose clock starts at start (the harness's own
+// start when zero).
+func newWorldAt(t *testing.T, host string, o *others, start time.Time) *world {
+	t.Helper()
+	web := t.TempDir()
+	w := &world{o: o, web: web}
+	w.folder = strings.Replace(folders, "%q", `"`+web+`"`, 1)
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}, Start: start, Before: func(l layout.Layout) {
+		writeFile(t, l.FolderSettings(), w.folder)
+		if host != "" {
+			writeFile(t, l.HostSettings(), host)
+		}
+	}}, w.o, changes.New(changes.WithManagedDir(filepath.Join(web, "managed")),
+		changes.WithHelp(func(context.Context, string) (claudecli.Help, error) {
+			if o.help != "" {
+				return claudecli.ParseHelp(o.help), nil
+			}
+			return claudecli.ParseHelp(fakeclaude.DefaultHelp()), nil
+		})))
+	w.Harness = h
+	return w
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, _ := os.ReadFile(path)
+	return string(b)
+}
+
+func (w *world) propose(caller core.Caller, kind string, content any) api.Response {
+	b, _ := json.Marshal(content)
+	if caller.Class == decl.ToolProcess {
+		return w.Tool(caller.Folder, caller.Session, coredecl.ToolPropose, change.ProposeArgs{Kind: kind, Content: b})
+	}
+	return w.Call(caller, true, coredecl.OpPropose, change.ProposeArgs{Kind: kind, Content: b})
+}
+
+func (w *world) proposed(r api.Response) change.Proposed {
+	w.T.Helper()
+	if !r.OK {
+		w.T.Fatalf("refused: %+v", r.Error)
+	}
+	var p change.Proposed
+	w.Decode(r, &p)
+	return p
+}
+
+// confirmInEntry confirms a pending change through confirm_change.
+func (w *world) confirmInEntry(p change.Proposed) change.StateReply {
+	w.T.Helper()
+	r := w.Tool(core.EntryFolder, "cse_e", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Description})
+	if !r.OK {
+		w.T.Fatalf("confirm refused: %+v", r.Error)
+	}
+	var st change.StateReply
+	w.Decode(r, &st)
+	return st
+}
+
+// confirmByCode confirms a change proposed from a terminal with a yes.
+func (w *world) confirmByCode(p change.Proposed) change.StateReply {
+	w.T.Helper()
+	r := w.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: p.ID})
+	if !r.OK {
+		w.T.Fatalf("confirm refused: %+v", r.Error)
+	}
+	var st change.StateReply
+	w.Decode(r, &st)
+	return st
+}
+
+func (w *world) record(id string) change.RecordReply {
+	var rec change.RecordReply
+	w.Decode(w.Call(coretest.Other(), false, coredecl.OpShow, change.IDArgs{ID: id}), &rec)
+	return rec
+}
+
+func (w *world) entry() core.Caller { return coretest.ToolOf(core.EntryFolder, "cse_e") }
+
+var _ = time.Second
+
+func settingsFolders() settings.File { return settings.FoldersFile }
+
+// appendFolder is the edit that lists one more folder.
+func appendFolder(short, path string) func([]byte) ([]byte, error) {
+	return func(src []byte) ([]byte, error) {
+		return settings.AppendFolder(src, []settings.Field{{Path: "short", Text: `"` + short + `"`},
+			{Path: "path", Text: `"` + path + `"`}})
+	}
+}

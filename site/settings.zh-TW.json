@@ -1,0 +1,1110 @@
+{
+  "general/about": {
+    "en": "Settings of the host that belong to no larger group.",
+    "to": "主機的設定中，不屬於其他較大分組的項目。"
+  },
+  "changes.expiry/doc": {
+    "en": "A pending change expires after this.",
+    "to": "等候中的變更超過這段時間就會過期。"
+  },
+  "changes.expiry/details/1": {
+    "en": "A change that waits longer is marked expired and nothing is applied; ask for it again. A hand edit that waits for your answer does not expire.",
+    "to": "超過時間的變更會標記為過期，什麼都不套用；需要的話請重新提出。手動編輯產生、等你回答的變更不會過期。"
+  },
+  "values/a length of time": {
+    "en": "a length of time",
+    "to": "時間長度"
+  },
+  "changes.expiry/examples/1": {
+    "en": "Give yourself three days to answer.",
+    "to": "給自己三天的時間回答。"
+  },
+  "env.exclude/doc": {
+    "en": "Names of variables the login shell gives that services do not get.",
+    "to": "登入 shell 提供、但不要給服務的變數名稱。"
+  },
+  "env.exclude/details/1": {
+    "en": "A service starts with the variables your login shell gives. Name the ones Claude Code should not see. When a service does not register because of a variable, the event `folder_needs_action` names it.",
+    "to": "服務啟動時會帶入你的登入 shell 提供的變數。請列出不想讓 Claude Code 看到的變數。服務因為某個變數而沒有完成註冊時，事件 `folder_needs_action` 會指出是哪一個。"
+  },
+  "values/a list of texts": {
+    "en": "a list of texts",
+    "to": "文字清單"
+  },
+  "env.exclude/examples/1": {
+    "en": "Keep two variables from every service.",
+    "to": "不把這兩個變數給任何服務。"
+  },
+  "host_name/doc": {
+    "en": "This host's name in session addresses and in the app: lowercase letters, digits and hyphens, at most 32; earlier names still resolve.",
+    "to": "這台主機在對話位址與 App 裡的名稱：小寫字母、數字與連字號，最多 32 個字元；先前的名稱仍然可以使用。"
+  },
+  "host_name/details/1": {
+    "en": "It is the first part of a session's address, such as `studio/notes/3`, and of a folder's name in the Claude app. nestbox reads it when it starts: run `nestbox restart --all` for a new name to count.",
+    "to": "它是對話位址的第一段，例如 `studio/notes/3`，也是資料夾在 Claude App 裡名稱的開頭。Nestbox 在啟動時讀取它：執行 `nestbox restart --all` 後，新名稱才會生效。"
+  },
+  "values/lowercase letters, digits and hyphens, at most 32 characters": {
+    "en": "lowercase letters, digits and hyphens, at most 32 characters",
+    "to": "小寫字母、數字與連字號，最多 32 個字元"
+  },
+  "host_name/examples/1": {
+    "en": "Name this host studio.",
+    "to": "把這台主機命名為 studio。"
+  },
+  "log.debug/doc": {
+    "en": "Components, folder:<name> or * logged at debug level.",
+    "to": "以 debug 等級記錄的元件、folder:<name> 或 *。"
+  },
+  "log.debug/details/1": {
+    "en": "An item is the name of a part of nestbox such as `warden` or `keeper`, `folder:<name>`, or `*` for everything. It stays on until you take it out; `nestbox logs --debug` does the same for a set time and ends by itself.",
+    "to": "每個項目是 Nestbox 某個元件的名稱，例如 `warden` 或 `keeper`，也可以是 `folder:<name>`，或代表全部的 `*`。它會一直開著，直到你移除；`nestbox logs --debug` 有相同的作用，但只維持指定的時間，之後自己結束。"
+  },
+  "log.debug/examples/1": {
+    "en": "Record one folder in more detail.",
+    "to": "更詳細地記錄一個資料夾。"
+  },
+  "login.remind_days/doc": {
+    "en": "How many days before the login's earlier end its one reminder opens or is updated, as a list.",
+    "to": "登入到期前幾天要提醒，用天數的清單表示；以登入最早可能到期的時間起算，每到一個天數就發出或更新同一個提醒。"
+  },
+  "login.remind_days/details/1": {
+    "en": "On each of these days before the login ends, the event `login_expiring` opens or is updated. With an empty list there is no reminder.",
+    "to": "登入到期前剩下清單裡的天數時，會產生或更新事件 `login_expiring`。清單是空的時候就不提醒。"
+  },
+  "values/a list of whole numbers": {
+    "en": "a list of whole numbers",
+    "to": "整數清單"
+  },
+  "login.remind_days/examples/1": {
+    "en": "Be reminded two weeks, one week and one day before.",
+    "to": "在到期前兩週、一週與一天提醒。"
+  },
+  "protect.files/doc": {
+    "en": "On: every service's settings file keeps file tools from reading the login data and from changing files in the data location. Off: it carries no such rule.",
+    "to": "開啟時，每個服務的設定檔都會阻止檔案工具讀取登入資料，也阻止它們更改資料位置裡的檔案。關閉時不加入這條規則。"
+  },
+  "protect.files/details/1": {
+    "en": "The rules are Claude Code permission rules, so they hold back its file tools. A command that a session runs is held back only by a sandbox.",
+    "to": "這些是 Claude Code 的權限規則，所以擋得住它的檔案工具。對話執行的指令，只有沙箱擋得住。"
+  },
+  "values/`true` or `false`": {
+    "en": "`true` or `false`",
+    "to": "`true` 或 `false`"
+  },
+  "protect.files/examples/1": {
+    "en": "Leave the rules out.",
+    "to": "不加入這些規則。"
+  },
+  "system_service.restore/doc": {
+    "en": "Put back a missing or changed start-at-boot file; off: only record an event.",
+    "to": "把遺失或被更改的開機啟動檔放回去；關閉時只記錄事件。"
+  },
+  "system_service.restore/details/1": {
+    "en": "The file is what starts nestbox with the host. The event `boot_file_changed` says what was found, whether the file is put back or not.",
+    "to": "這個檔案讓 Nestbox 隨主機啟動。不論有沒有放回，事件 `boot_file_changed` 都會說明發現了什麼。"
+  },
+  "system_service.restore/examples/1": {
+    "en": "Only be told when the file changes.",
+    "to": "檔案有變動時只通知。"
+  },
+  "backup/about": {
+    "en": "Where backups of the sessions go, when they run and how long they are kept.",
+    "to": "對話的備份放在哪裡、何時執行，以及保留多久。"
+  },
+  "backup.destination/doc": {
+    "en": "The folder backups are written to; empty: no backup.",
+    "to": "備份寫入的資料夾；空白表示不備份。"
+  },
+  "backup.destination/details/1": {
+    "en": "Choose a folder on another disk, so that a backup is not lost together with the original. Each host writes to a folder of its own name there, so several hosts can share one destination. Create the folder first; nestbox does not.",
+    "to": "請選擇另一顆磁碟上的資料夾，以免備份和原始檔案一起遺失。每台主機會寫到裡面以自己命名的資料夾，所以多台主機可以共用同一個目的地。請先建立這個資料夾，Nestbox 不會代為建立。"
+  },
+  "backup.destination/details/2": {
+    "en": "When the folder cannot be used, the run is skipped and the event `backup_destination_unusable` opens.",
+    "to": "資料夾無法使用時會略過那次備份，並產生事件 `backup_destination_unusable`。"
+  },
+  "values/an absolute path": {
+    "en": "an absolute path",
+    "to": "絕對路徑"
+  },
+  "backup.destination/examples/1": {
+    "en": "Start making backups.",
+    "to": "開始備份。"
+  },
+  "backup.destination/examples/2": {
+    "en": "Stop making backups.",
+    "to": "停止備份。"
+  },
+  "backup.schedule/doc": {
+    "en": "The daily backup time, HH:MM in the host's local time.",
+    "to": "每天備份的時間，格式是 HH:MM，以主機的當地時間為準。"
+  },
+  "backup.schedule/details/1": {
+    "en": "A run missed while the host was off is made up for.",
+    "to": "主機關機時錯過的備份會補做。"
+  },
+  "values/a time of day, HH:MM": {
+    "en": "a time of day, HH:MM",
+    "to": "一天中的時間，格式是 HH:MM"
+  },
+  "backup.schedule/examples/1": {
+    "en": "Back up at three in the morning.",
+    "to": "在凌晨三點備份。"
+  },
+  "backup.keep_count/doc": {
+    "en": "The number of newest backup runs kept.",
+    "to": "保留最新幾次的備份。"
+  },
+  "backup.keep_count/details/1": {
+    "en": "A run is deleted only when it is not among this many newest ones and also older than `backup.keep_age`.",
+    "to": "備份不在最新的這幾次之內，而且比 `backup.keep_age` 更舊，才會刪除。"
+  },
+  "values/a whole number, at least 1": {
+    "en": "a whole number, at least 1",
+    "to": "整數，至少是 1"
+  },
+  "backup.keep_count/examples/1": {
+    "en": "Keep the 30 newest runs whatever their age.",
+    "to": "保留最新的 30 次備份，不論多舊。"
+  },
+  "backup.keep_age/doc": {
+    "en": "Backup runs older than this are deleted once they are not among the newest kept.",
+    "to": "比這更舊的備份，不在最新保留的幾次之內時就會刪除。"
+  },
+  "backup.keep_age/details/1": {
+    "en": "The newest `backup.keep_count` runs stay whatever their age.",
+    "to": "最新的 `backup.keep_count` 次備份不論多舊都會保留。"
+  },
+  "backup.keep_age/examples/1": {
+    "en": "Keep every run for half a year.",
+    "to": "每次備份都保留半年。"
+  },
+  "blacklist/about": {
+    "en": "What nestbox must never write or pass on, whoever asks for it.",
+    "to": "不論由誰提出，Nestbox 都不能寫入或傳遞的內容。"
+  },
+  "blacklist.settings/doc": {
+    "en": "Claude Code setting key paths nestbox never writes; a hand edit of Claude Code's files is not affected.",
+    "to": "Nestbox 一律不寫入的 Claude Code 設定；手動編輯 Claude Code 的檔案不受影響。"
+  },
+  "blacklist.settings/details/1": {
+    "en": "Write a key as `nestbox settings claude-set` takes it, such as `permissions.defaultMode`; it also covers the keys under it. A change of such a key is refused, whoever asks for it.",
+    "to": "設定名稱的寫法與 `nestbox settings claude-set` 相同，例如 `permissions.defaultMode`；也包含它底下的所有設定。不論由誰提出，更改這些設定都會被拒絕。"
+  },
+  "blacklist.settings/examples/1": {
+    "en": "Keep nestbox from ever writing the default permission mode.",
+    "to": "不讓 Nestbox 寫入預設的權限模式。"
+  },
+  "blacklist.flags/doc": {
+    "en": "Start options nestbox never passes to a service.",
+    "to": "Nestbox 一律不傳給服務的啟動選項。"
+  },
+  "blacklist.flags/details/1": {
+    "en": "An option named here is refused in `folder.service.extra_flags` and `entry.extra_flags`, and left out at each service's next start; no restart is arranged. The change is refused while one of those two keys uses the option.",
+    "to": "列在這裡的選項，不能寫入 `folder.service.extra_flags` 與 `entry.extra_flags`，服務下次啟動時也不會帶入；Nestbox 不會為此安排重啟。這兩項設定正在使用某個選項時，不能把它列在這裡。"
+  },
+  "blacklist.flags/examples/1": {
+    "en": "Never pass this option to a service.",
+    "to": "一律不把這個選項傳給服務。"
+  },
+  "blocked/about": {
+    "en": "How much is kept of the messages nestbox refused, and for how long. `nestbox blocked` lists them.",
+    "to": "Nestbox 拒絕的訊息保留多少、保留多久。用 `nestbox blocked` 列出它們。"
+  },
+  "blocked.max_entry_kb/doc": {
+    "en": "The largest kept blocked item in KB; a larger one keeps its start; off: no cap.",
+    "to": "保留的單筆遭拒內容上限，單位是 KB；超過時只保留開頭；off 表示沒有上限。"
+  },
+  "values/a whole number, at least 1, or `off`": {
+    "en": "a whole number, at least 1, or `off`",
+    "to": "整數，至少是 1，或 `off`"
+  },
+  "blocked.max_entry_kb/examples/1": {
+    "en": "Keep up to 256 KB of each refused message.",
+    "to": "每則遭拒的訊息最多保留 256 KB。"
+  },
+  "blocked.total_mb/doc": {
+    "en": "The total of kept blocked content in MB; over it the oldest goes first; off: no cap.",
+    "to": "保留的遭拒內容總上限，單位是 MB；超過時從最舊的開始刪除；off 表示沒有上限。"
+  },
+  "blocked.total_mb/examples/1": {
+    "en": "Keep at most 20 MB of refused messages.",
+    "to": "遭拒的訊息總共最多保留 20 MB。"
+  },
+  "blocked.retention/doc": {
+    "en": "Kept blocked content is deleted after this; off: it is kept.",
+    "to": "保留的遭拒內容超過這段時間後刪除；off 表示一直保留。"
+  },
+  "values/a length of time, at least 1h, or `off`": {
+    "en": "a length of time, at least 1h, or `off`",
+    "to": "時間長度，至少是 1h，或 `off`"
+  },
+  "blocked.retention/examples/1": {
+    "en": "Keep refused messages for a week.",
+    "to": "遭拒的訊息保留一週。"
+  },
+  "defaults/about": {
+    "en": "The values a folder and the entry have when they set none of their own.",
+    "to": "資料夾與入口沒有自己的設定時使用的值。"
+  },
+  "defaults.subscribe/doc": {
+    "en": "The host default of folder.subscribe: what is brought into sessions. Empty: nothing.",
+    "to": "folder.subscribe 的主機預設值：哪些內容會送進對話。空白表示都不送。"
+  },
+  "defaults.subscribe/details/1": {
+    "en": "It counts for the entry and for every folder without a value of its own. `folder.subscribe` says what a list may hold.",
+    "to": "適用於入口，以及沒有自行設定的每個資料夾。清單可以包含的內容，請看 `folder.subscribe` 的說明。"
+  },
+  "values/a list of words or tables": {
+    "en": "a list of words or tables",
+    "to": "單字或表格的清單"
+  },
+  "defaults.subscribe/examples/1": {
+    "en": "Bring messages into the sessions of every folder.",
+    "to": "讓訊息送進每個資料夾的對話。"
+  },
+  "defaults.capacity/doc": {
+    "en": "The host default of --capacity, the most sessions a service runs at once; unset: Claude Code's own.",
+    "to": "--capacity 的主機預設值，也就是一個服務最多同時執行幾個對話；沒有設定時使用 Claude Code 自己的預設值。"
+  },
+  "defaults.capacity/details/1": {
+    "en": "It counts for the entry and for every folder without a value of its own. Claude Code's default is 32. Claude Code applies a capacity only in the spawn modes `same-dir` and `worktree`.",
+    "to": "適用於入口，以及沒有自行設定的每個資料夾。Claude Code 的預設值是 32。Claude Code 只在 spawn 模式 `same-dir` 與 `worktree` 套用這項上限。"
+  },
+  "defaults.capacity/examples/1": {
+    "en": "Let each service run at most eight sessions.",
+    "to": "每個服務最多執行八個對話。"
+  },
+  "defaults.spawn/doc": {
+    "en": "The host default of --spawn: same-dir, worktree or session; unset: Claude Code's own.",
+    "to": "--spawn 的主機預設值：same-dir、worktree 或 session；沒有設定時使用 Claude Code 自己的預設值。"
+  },
+  "defaults.spawn/details/1": {
+    "en": "It counts for the entry and for every folder without a value of its own. `folder.spawn` says what each mode does.",
+    "to": "適用於入口，以及沒有自行設定的每個資料夾。各個模式的作用，請看 `folder.spawn` 的說明。"
+  },
+  "values/`same-dir`, `worktree` or `session`": {
+    "en": "`same-dir`, `worktree` or `session`",
+    "to": "`same-dir`、`worktree` 或 `session`"
+  },
+  "defaults.spawn/examples/1": {
+    "en": "Give new sessions a git worktree of their own in every folder.",
+    "to": "每個資料夾的新對話都有自己的 git worktree。"
+  },
+  "defaults.messaging.scope/doc": {
+    "en": "The host default of folder.messaging.scope; the entry's sessions send under it.",
+    "to": "folder.messaging.scope 的主機預設值；入口的對話寄送訊息時也以它為準。"
+  },
+  "defaults.messaging.scope/details/1": {
+    "en": "It counts for every folder without a value of its own, and for the entry. `folder.messaging.scope` says what each value allows.",
+    "to": "適用於沒有自行設定的每個資料夾，以及入口。每個值允許的範圍，請看 `folder.messaging.scope` 的說明。"
+  },
+  "values/`host` or `folder`": {
+    "en": "`host` or `folder`",
+    "to": "`host` 或 `folder`"
+  },
+  "defaults.messaging.scope/examples/1": {
+    "en": "Let sessions write only to their own folder and the entry.",
+    "to": "讓對話只能寄給自己的資料夾與入口。"
+  },
+  "defaults.messaging.scope_pairs/doc": {
+    "en": "The host default of folder.messaging.scope_pairs.",
+    "to": "folder.messaging.scope_pairs 的主機預設值。"
+  },
+  "defaults.messaging.scope_pairs/details/1": {
+    "en": "Each item is a table with `to`, the folder that may be written to, and `from`, the folder that may write. Without `from` it holds for every folder. The pairs count only where the scope is `folder`.",
+    "to": "每個項目是一個表格，`to` 是可以寄往的資料夾，`from` 是可以寄送的資料夾。沒有 `from` 時適用於每個資料夾。只有範圍是 `folder` 時，這些配對才有作用。"
+  },
+  "defaults.messaging.scope_pairs/examples/1": {
+    "en": "Let web's sessions also write to docs.",
+    "to": "讓 web 的對話也能寄給 docs。"
+  },
+  "entry/about": {
+    "en": "The entry's own values: the session from which you set up folders in the Claude app.",
+    "to": "入口自己的值；入口是你在 Claude App 裡設定資料夾的對話。"
+  },
+  "entry.subscribe/doc": {
+    "en": "The entry's subscriptions, as folder.subscribe.",
+    "to": "入口的訂閱，寫法與 folder.subscribe 相同。"
+  },
+  "entry.subscribe/details/1": {
+    "en": "`folder.subscribe` says what a list may hold.",
+    "to": "清單可以包含的內容，請看 `folder.subscribe` 的說明。"
+  },
+  "entry.subscribe/examples/1": {
+    "en": "Bring the entry's messages into it, and tell a new session of open events.",
+    "to": "把入口的訊息送進對話，並讓新對話知道有哪些未關閉的事件。"
+  },
+  "entry.permission_mode/doc": {
+    "en": "The entry's permission mode, as folder.permission_mode.",
+    "to": "入口的權限模式，作用與 folder.permission_mode 相同。"
+  },
+  "entry.permission_mode/details/1": {
+    "en": "`folder.permission_mode` says what it does. With `dontAsk` the entry cannot confirm changes any more; they are then confirmed in a terminal only.",
+    "to": "作用請看 `folder.permission_mode` 的說明。設為 `dontAsk` 時，入口就不能再確認變更，只能在終端機確認。"
+  },
+  "values/a permission mode of Claude Code": {
+    "en": "a permission mode of Claude Code",
+    "to": "Claude Code 的權限模式"
+  },
+  "entry.permission_mode/examples/1": {
+    "en": "Let new entry sessions edit files without asking.",
+    "to": "讓入口的新對話編輯檔案時不必詢問。"
+  },
+  "entry.capacity/doc": {
+    "en": "The entry's --capacity.",
+    "to": "入口的 --capacity。"
+  },
+  "entry.capacity/details/1": {
+    "en": "See `folder.capacity`.",
+    "to": "請看 `folder.capacity`。"
+  },
+  "entry.capacity/examples/1": {
+    "en": "Let the entry run at most four sessions.",
+    "to": "讓入口最多執行四個對話。"
+  },
+  "entry.spawn/doc": {
+    "en": "The entry's --spawn.",
+    "to": "入口的 --spawn。"
+  },
+  "entry.spawn/details/1": {
+    "en": "See `folder.spawn`.",
+    "to": "請看 `folder.spawn`。"
+  },
+  "entry.spawn/examples/1": {
+    "en": "Keep the entry's sessions in its one folder.",
+    "to": "讓入口的對話都留在同一個資料夾。"
+  },
+  "entry.extra_flags/doc": {
+    "en": "The entry's other start options, as folder.service.extra_flags.",
+    "to": "入口的其他啟動選項，寫法與 folder.service.extra_flags 相同。"
+  },
+  "entry.extra_flags/details/1": {
+    "en": "See `folder.service.extra_flags`.",
+    "to": "請看 `folder.service.extra_flags`。"
+  },
+  "entry.extra_flags/examples/1": {
+    "en": "Start the entry's service with one more option.",
+    "to": "啟動入口的服務時，多加一個選項。"
+  },
+  "entry.sender_only/doc": {
+    "en": "On: what the entry's subscriptions bring in from other sessions is given as senders and counts; content only when asked.",
+    "to": "開啟時，入口訂閱收到的其他對話內容，只提供寄件者與數量；要求時才提供內容。"
+  },
+  "entry.sender_only/details/1": {
+    "en": "The entry can change the setup, so this keeps the text of other sessions out of it until it is asked for.",
+    "to": "入口可以更改設定，所以在要求之前，不讓其他對話的文字進入入口。"
+  },
+  "entry.sender_only/examples/1": {
+    "en": "Show the entry who wrote, not what.",
+    "to": "只讓入口知道是誰寄的，不顯示內容。"
+  },
+  "entry.peer_messages/doc": {
+    "en": "As folder.peer_messages, for the messages the entry receives.",
+    "to": "與 folder.peer_messages 相同，適用於入口收到的訊息。"
+  },
+  "values/`request` or `data`": {
+    "en": "`request` or `data`",
+    "to": "`request` 或 `data`"
+  },
+  "entry.peer_messages/examples/1": {
+    "en": "Have the entry treat messages as information only.",
+    "to": "讓入口只把訊息當成參考資訊。"
+  },
+  "folder/about": {
+    "en": "One folder's own values. Set them with `--folder <name>`.",
+    "to": "單一資料夾自己的值。用 `--folder <name>` 設定。"
+  },
+  "folder.subscribe/doc": {
+    "en": "A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, when and do.",
+    "to": "資料夾的訂閱：用單字 direct、messages 與 events，或含有 kind、from、label、code、when 與 do 的表格。"
+  },
+  "folder.subscribe/details/1": {
+    "en": "`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at the session's next turn. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.",
+    "to": "`direct` 送進直接寄給對話的訊息，`messages` 還包括寄給所屬資料夾的訊息，全文在對話的下一回合送進去。`events` 用一行告訴新對話有哪些未關閉的事件。送進去的內容會占用對話的上下文。"
+  },
+  "folder.subscribe/details/2": {
+    "en": "A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (the next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).",
+    "to": "用表格可以選得更細。`kind`（message、reply 或 event）、`from`（資料夾或對話）、`label` 與 `code`（事件的代碼）用來縮小範圍。`when` 是 `turn`（下一回合，預設值）或 `start`（新對話開始時）。`do` 是 `deliver`（全文，預設值）或 `notice`（一行通知）。"
+  },
+  "folder.subscribe/examples/1": {
+    "en": "Bring the messages for a folder and its sessions into them.",
+    "to": "把寄給資料夾與其中對話的訊息送進對話。"
+  },
+  "folder.subscribe/examples/2": {
+    "en": "Give each new session the text of one event while it is open.",
+    "to": "某個事件未關閉時，把它的內容提供給每個新對話。"
+  },
+  "folder.short/doc": {
+    "en": "The folder's short name, fixed once chosen; a direct edit never changes it.",
+    "to": "資料夾的短名稱，選定後就固定；直接編輯檔案不會改變它。"
+  },
+  "folder.short/details/1": {
+    "en": "It is set when the folder is added with `nestbox add`. For another name, remove the folder and add it again.",
+    "to": "用 `nestbox add` 加入資料夾時設定。要換名稱，請移除資料夾再重新加入。"
+  },
+  "values/text": {
+    "en": "text",
+    "to": "文字"
+  },
+  "folder.path/doc": {
+    "en": "The folder's path; a direct edit never changes it.",
+    "to": "資料夾的路徑；直接編輯檔案不會改變它。"
+  },
+  "folder.path/details/1": {
+    "en": "It is set when the folder is added with `nestbox add`. For another path, remove the folder and add the new one.",
+    "to": "用 `nestbox add` 加入資料夾時設定。要換路徑，請移除資料夾，再加入新的路徑。"
+  },
+  "folder.state/doc": {
+    "en": "Whether the folder's service runs: enabled or disabled.",
+    "to": "資料夾的服務是否執行：enabled（啟用）或 disabled（停用）。"
+  },
+  "folder.state/details/1": {
+    "en": "Change it with `nestbox enable` and `nestbox disable`.",
+    "to": "用 `nestbox enable` 與 `nestbox disable` 更改。"
+  },
+  "values/`enabled` or `disabled`": {
+    "en": "`enabled` or `disabled`",
+    "to": "`enabled` 或 `disabled`"
+  },
+  "folder.expires/doc": {
+    "en": "When the folder expires and what then happens: { at = <time with zone>, action = \"disable\" or \"remove\" }; absent for none.",
+    "to": "資料夾何時到期、到期時做什麼：{ at = <time with zone>, action = \"disable\" 或 \"remove\" }，其中 at 是含時區的時間；沒有這項設定表示不會到期。"
+  },
+  "folder.expires/details/1": {
+    "en": "Set or cancel it with `nestbox expire`.",
+    "to": "用 `nestbox expire` 設定或取消。"
+  },
+  "values/a table": {
+    "en": "a table",
+    "to": "表格"
+  },
+  "folder.permission_mode/doc": {
+    "en": "The service's permission mode, as --permission-mode; unset: permissions.defaultMode in effect.",
+    "to": "服務的權限模式，與 --permission-mode 相同；沒有設定時，使用生效中的 permissions.defaultMode。"
+  },
+  "folder.permission_mode/details/1": {
+    "en": "It is the mode new sessions start in; you can switch a session to another in the app. The modes are Claude Code's, such as `default`, `acceptEdits` or `plan`, and only one that the version in use knows is taken.",
+    "to": "這是新對話開始時的模式；你可以在 App 裡把對話切換成其他模式。可用的是 Claude Code 的模式，例如 `default`、`acceptEdits` 或 `plan`，而且必須是使用中的版本認得的。"
+  },
+  "folder.permission_mode/details/2": {
+    "en": "Set here, it comes before `permissions.defaultMode` of Claude Code's own files.",
+    "to": "在這裡設定時，優先於 Claude Code 自己檔案裡的 `permissions.defaultMode`。"
+  },
+  "folder.permission_mode/examples/1": {
+    "en": "Let new sessions of a folder edit files without asking.",
+    "to": "讓資料夾的新對話編輯檔案時不必詢問。"
+  },
+  "folder.capacity/doc": {
+    "en": "The service's --capacity.",
+    "to": "服務的 --capacity，也就是最多同時執行幾個對話。"
+  },
+  "folder.capacity/details/1": {
+    "en": "When a service is full, a new session cannot open and the event `session_open_failed` names the idle ones to close. Claude Code's default is 32. Claude Code applies a capacity only in the spawn modes `same-dir` and `worktree`.",
+    "to": "服務已滿時無法開啟新對話，事件 `session_open_failed` 會列出可以關閉的閒置對話。Claude Code 的預設值是 32。Claude Code 只在 spawn 模式 `same-dir` 與 `worktree` 套用這項上限。"
+  },
+  "folder.capacity/examples/1": {
+    "en": "Let a folder run at most four sessions at once.",
+    "to": "讓資料夾最多同時執行四個對話。"
+  },
+  "folder.spawn/doc": {
+    "en": "The service's --spawn.",
+    "to": "服務的 --spawn，也就是新對話的工作位置。"
+  },
+  "folder.spawn/details/1": {
+    "en": "It says where a new session works. With `same-dir` all sessions share the folder's files, so their edits can meet. With `worktree` each has a git worktree of its own, which needs a git repository. With `session` the service holds one session only.",
+    "to": "決定新對話在哪裡工作。`same-dir` 讓所有對話共用資料夾的檔案，所以編輯可能互相影響。`worktree` 讓每個對話都有自己的 git worktree，資料夾必須是 git 儲存庫。`session` 讓服務只有一個對話。"
+  },
+  "folder.spawn/examples/1": {
+    "en": "Give each new session of a folder its own worktree.",
+    "to": "讓資料夾的每個新對話都有自己的 worktree。"
+  },
+  "folder.service.extra_flags/doc": {
+    "en": "Other start options of the service, minus the blacklist and the options nestbox sets itself.",
+    "to": "服務的其他啟動選項，不含黑名單裡的選項與 Nestbox 自己設定的選項。"
+  },
+  "folder.service.extra_flags/details/1": {
+    "en": "Each word is an item of the list, as `claude remote-control` takes it. Refused are an option that the Claude Code version in use does not know, one in `blacklist.flags`, and one that nestbox sets itself, such as the name, the capacity or the permission mode; the refusal names the setting to use.",
+    "to": "清單的每個項目是一個單字，寫法與 `claude remote-control` 的參數相同。以下選項會被拒絕：使用中的 Claude Code 版本不認得的、列在 `blacklist.flags` 的，以及 Nestbox 自己設定的，例如名稱、對話數上限或權限模式；拒絕時會指出該用哪一項設定。"
+  },
+  "folder.service.extra_flags/examples/1": {
+    "en": "Start a folder's service with one more option.",
+    "to": "啟動資料夾的服務時，多加一個選項。"
+  },
+  "folder.backup.exclude/doc": {
+    "en": "Leave the folder out of backups and summaries; its sessions are still listed.",
+    "to": "備份與摘要不包含這個資料夾；它的對話仍然會列出。"
+  },
+  "folder.backup.exclude/examples/1": {
+    "en": "Leave a folder out of the backups.",
+    "to": "備份時排除一個資料夾。"
+  },
+  "folder.messaging.scope/doc": {
+    "en": "Where the folder's sessions may send: host, anywhere on this host; folder, only to their own folder, the entry and the scope pairs.",
+    "to": "資料夾的對話可以寄到哪裡：host 是這台主機上的任何地方；folder 只能寄給自己的資料夾、入口與 scope_pairs 列出的對象。"
+  },
+  "folder.messaging.scope/details/1": {
+    "en": "A message outside the scope is refused and kept, so that you can read it with `nestbox blocked`.",
+    "to": "超出範圍的訊息會被拒絕並保留，你可以用 `nestbox blocked` 查看。"
+  },
+  "folder.messaging.scope/examples/1": {
+    "en": "Let a folder's sessions write only to their own folder and the entry.",
+    "to": "讓資料夾的對話只能寄給自己的資料夾與入口。"
+  },
+  "folder.messaging.scope_pairs/doc": {
+    "en": "Extra {from, to} pairs of folders a folder restricted to itself may send between.",
+    "to": "範圍限制在自己的資料夾時，額外允許寄送的資料夾配對 {from, to}。"
+  },
+  "folder.messaging.scope_pairs/details/1": {
+    "en": "Each item is a table with `to`, the folder that may also be written to. The pairs count only where `folder.messaging.scope` is `folder`.",
+    "to": "每個項目是一個表格，`to` 是另外可以寄往的資料夾。只有 `folder.messaging.scope` 是 `folder` 時，這些配對才有作用。"
+  },
+  "folder.messaging.scope_pairs/examples/1": {
+    "en": "Let a restricted folder also write to docs.",
+    "to": "讓範圍受限的資料夾也能寄給 docs。"
+  },
+  "folder.peer_messages/doc": {
+    "en": "How the folder's sessions are told to treat a message from another session: request, or data (information only).",
+    "to": "告訴資料夾的對話如何看待其他對話寄來的訊息：request（當成要求），或 data（只當成資訊）。"
+  },
+  "folder.peer_messages/details/1": {
+    "en": "Each message comes with a note. With `request` it says that the message is another session's, not your consent, and is ordinary work within the folder's permissions. With `data` it says that the message is not a request to act.",
+    "to": "每則訊息都附有說明。`request` 會說明這是其他對話寄來的訊息，不代表你的同意，而是在資料夾權限內的一般工作。`data` 會說明這則訊息不是要求採取行動。"
+  },
+  "folder.peer_messages/examples/1": {
+    "en": "Have a folder treat messages as information only.",
+    "to": "讓資料夾只把訊息當成參考資訊。"
+  },
+  "folders/about": {
+    "en": "How nestbox looks after the list of folders, and the daily record it keeps of them.",
+    "to": "Nestbox 如何管理資料夾清單，以及為它們保留的每日紀錄。"
+  },
+  "folders.add_wait/doc": {
+    "en": "How long a new folder's add waits for its service to come online.",
+    "to": "加入新資料夾時，等待服務上線的時間。"
+  },
+  "folders.add_wait/details/1": {
+    "en": "After it the command stops waiting; the folder stays on the list and nestbox keeps trying. `nestbox enable` waits as long.",
+    "to": "超過後指令就不再等待；資料夾仍在清單上，Nestbox 會繼續嘗試。`nestbox enable` 的等待時間相同。"
+  },
+  "values/a length of time, at least 1s": {
+    "en": "a length of time, at least 1s",
+    "to": "時間長度，至少是 1s"
+  },
+  "folders.add_wait/examples/1": {
+    "en": "Wait longer on a slow connection.",
+    "to": "連線較慢時等久一點。"
+  },
+  "folders.missing_check/doc": {
+    "en": "How often the folders whose path is missing are looked at.",
+    "to": "每隔多久檢查一次路徑不存在的資料夾。"
+  },
+  "folders.missing_check/details/1": {
+    "en": "A folder whose path is gone, for example on an unplugged disk, waits; its service starts again once the path is back.",
+    "to": "路徑不見的資料夾會等待，例如磁碟被拔除時；路徑恢復後，服務會再次啟動。"
+  },
+  "folders.missing_check/examples/1": {
+    "en": "Notice a returned disk within ten seconds.",
+    "to": "磁碟重新接上後，十秒內就會發現。"
+  },
+  "folders.history/doc": {
+    "en": "Keep one row per folder and local day: restarts, time not online and Claude Code versions.",
+    "to": "每個資料夾每天（當地時間）保留一列紀錄：重啟次數、不在線的時間與 Claude Code 版本。"
+  },
+  "folders.history/details/1": {
+    "en": "`nestbox folders history` shows the rows.",
+    "to": "用 `nestbox folders history` 查看這些紀錄。"
+  },
+  "folders.history/examples/1": {
+    "en": "Keep no daily record.",
+    "to": "不保留每日紀錄。"
+  },
+  "folders.history_retention/doc": {
+    "en": "The daily rows are deleted after this; off keeps them.",
+    "to": "每日紀錄超過這段時間後刪除；off 表示一直保留。"
+  },
+  "values/a length of time, at least 1d, or `off`": {
+    "en": "a length of time, at least 1d, or `off`",
+    "to": "時間長度，至少是 1d，或 `off`"
+  },
+  "folders.history_retention/examples/1": {
+    "en": "Keep the daily record for a year.",
+    "to": "每日紀錄保留一年。"
+  },
+  "inbox/about": {
+    "en": "How much the host's inbox holds, and when status counts a message that is left lying.",
+    "to": "主機的收件夾可以容納多少訊息，以及訊息擱置多久會計入狀態。"
+  },
+  "inbox.capacity/doc": {
+    "en": "The number of messages the inbox holds before it refuses writes from sessions.",
+    "to": "收件夾可以容納的訊息數，達到後就不接受對話寄來的新訊息。"
+  },
+  "inbox.capacity/details/1": {
+    "en": "When it is full, ended messages make room first. When none is left, writes from sessions are refused and the event `inbox_full` opens.",
+    "to": "收件夾滿了時，會先刪除已結束的訊息騰出空間。沒有可以刪除的訊息時，就拒絕對話寄來的訊息，並產生事件 `inbox_full`。"
+  },
+  "inbox.capacity/examples/1": {
+    "en": "Let the inbox hold twice as many messages.",
+    "to": "讓收件夾可以容納兩倍的訊息。"
+  },
+  "inbox.finished_retention/doc": {
+    "en": "Handled, skipped and expired messages are deleted after this.",
+    "to": "已處理、略過與過期的訊息超過這段時間後刪除。"
+  },
+  "values/a length of time, at least 1h": {
+    "en": "a length of time, at least 1h",
+    "to": "時間長度，至少是 1h"
+  },
+  "inbox.finished_retention/examples/1": {
+    "en": "Delete ended messages after a week.",
+    "to": "已結束的訊息在一週後刪除。"
+  },
+  "inbox.claim_warn_after/doc": {
+    "en": "A message claimed and unfinished this long is counted in status.",
+    "to": "訊息被認領後這麼久仍未完成，就計入狀態。"
+  },
+  "inbox.claim_warn_after/details/1": {
+    "en": "A session claims a message to work on it, so the count shows work that was taken up and not finished. `nestbox status` shows it.",
+    "to": "對話會先認領訊息再處理，所以這個數字代表已經開始、但還沒完成的工作。`nestbox status` 會顯示它。"
+  },
+  "inbox.claim_warn_after/examples/1": {
+    "en": "Count a claimed message after six hours.",
+    "to": "訊息認領超過六小時就計入。"
+  },
+  "inbox.unread_warn_after/doc": {
+    "en": "A message unread this long is counted in status, without its sender or content.",
+    "to": "訊息這麼久沒有讀，就計入狀態，不顯示寄件者與內容。"
+  },
+  "inbox.unread_warn_after/details/1": {
+    "en": "`nestbox status` shows the count.",
+    "to": "`nestbox status` 會顯示這個數字。"
+  },
+  "inbox.unread_warn_after/examples/1": {
+    "en": "Count an unread message only after three days.",
+    "to": "訊息超過三天沒讀才計入。"
+  },
+  "limits/about": {
+    "en": "The caps on nestbox's own logs, and the free disk and memory below which you are told.",
+    "to": "Nestbox 自己日誌的上限，以及磁碟與記憶體的可用空間低於多少時通知你。"
+  },
+  "limits.log_file_mb/doc": {
+    "en": "Size in MB at which a log file is rotated; off: files are not rotated.",
+    "to": "日誌檔達到這個大小就換新檔，單位是 MB；off 表示不換檔。"
+  },
+  "limits.log_file_mb/examples/1": {
+    "en": "Let a log file grow to 50 MB.",
+    "to": "讓一個日誌檔最多 50 MB。"
+  },
+  "limits.log_retention/doc": {
+    "en": "Logs, closed events, change records but the last confirmed copies, and rejected settings files are deleted after this; off: they are kept.",
+    "to": "日誌、已關閉的事件、變更紀錄（上次確認的副本除外）與遭拒的設定檔，超過這段時間後刪除；off 表示一直保留。"
+  },
+  "limits.log_retention/details/1": {
+    "en": "An event that is still open is never deleted.",
+    "to": "未關閉的事件不會刪除。"
+  },
+  "limits.log_retention/examples/1": {
+    "en": "Keep logs, closed events and change records for 90 days.",
+    "to": "日誌、已關閉的事件與變更紀錄保留 90 天。"
+  },
+  "limits.log_total_mb/doc": {
+    "en": "Total size in MB of all logs; the smaller of this and the share of the partition applies; off: no cap.",
+    "to": "所有日誌的總上限，單位是 MB；與分割區比例的上限相比，以較小的為準；off 表示沒有上限。"
+  },
+  "limits.log_total_mb/details/1": {
+    "en": "Over the cap the oldest log files go first, and the event `log_cap_reached` records it, at most once a day.",
+    "to": "超過上限時從最舊的日誌檔開始刪除，並記錄事件 `log_cap_reached`，每天最多一次。"
+  },
+  "limits.log_total_mb/examples/1": {
+    "en": "Let all logs together take at most 200 MB.",
+    "to": "所有日誌合計最多使用 200 MB。"
+  },
+  "limits.log_total_partition_pct/doc": {
+    "en": "Total size of all logs as a percent of the data location's partition; off: no cap.",
+    "to": "所有日誌的總上限，以資料位置所在分割區的百分比表示；off 表示沒有上限。"
+  },
+  "limits.log_total_partition_pct/details/1": {
+    "en": "On a small disk this cap is reached before `limits.log_total_mb`.",
+    "to": "在較小的磁碟上，這個上限會比 `limits.log_total_mb` 先達到。"
+  },
+  "values/a whole number from 1 to 100, or `off`": {
+    "en": "a whole number from 1 to 100, or `off`",
+    "to": "1 到 100 的整數，或 `off`"
+  },
+  "limits.log_total_partition_pct/examples/1": {
+    "en": "Let the logs take at most a twentieth of the disk.",
+    "to": "讓日誌最多使用磁碟的二十分之一。"
+  },
+  "limits.disk_free_pct/doc": {
+    "en": "Free disk in percent below which the event disk_low opens; off: not watched.",
+    "to": "磁碟可用空間低於這個百分比時，產生事件 disk_low；off 表示不監看。"
+  },
+  "limits.disk_free_pct/details/1": {
+    "en": "The disk is the one that holds nestbox's data. nestbox keeps running and trims its logs at once.",
+    "to": "這裡指存放 Nestbox 資料的磁碟。Nestbox 會繼續執行，並立刻縮減日誌。"
+  },
+  "limits.disk_free_pct/examples/1": {
+    "en": "Be told only below five percent.",
+    "to": "低於百分之五才通知。"
+  },
+  "limits.memory_free_pct/doc": {
+    "en": "Free memory in percent below which, for the window, the event memory_low opens; off: not watched.",
+    "to": "可用記憶體持續低於這個百分比一段時間後，產生事件 memory_low；off 表示不監看。"
+  },
+  "limits.memory_free_pct/details/1": {
+    "en": "Nothing is stopped; `nestbox status -v` shows which folder uses how much.",
+    "to": "不會停止任何東西；`nestbox status -v` 顯示每個資料夾使用多少記憶體。"
+  },
+  "limits.memory_free_pct/examples/1": {
+    "en": "Be told only below five percent.",
+    "to": "低於百分之五才通知。"
+  },
+  "limits.memory_free_window/doc": {
+    "en": "How long free memory stays below limits.memory_free_pct before memory_low opens; off: at once.",
+    "to": "可用記憶體低於 limits.memory_free_pct 多久後，才產生事件 memory_low；off 表示立刻產生。"
+  },
+  "limits.memory_free_window/details/1": {
+    "en": "A longer time leaves out short peaks, such as a build.",
+    "to": "時間設長一點，可以忽略短暫的尖峰，例如編譯。"
+  },
+  "values/a length of time, at least 1s, or `off`": {
+    "en": "a length of time, at least 1s, or `off`",
+    "to": "時間長度，至少是 1s，或 `off`"
+  },
+  "limits.memory_free_window/examples/1": {
+    "en": "Be told only when memory stays low for a quarter of an hour.",
+    "to": "記憶體偏低持續一刻鐘才通知。"
+  },
+  "messaging/about": {
+    "en": "How much one session may send to others.",
+    "to": "一個對話可以寄多少訊息給其他對話。"
+  },
+  "messaging.rate_per_minute/doc": {
+    "en": "The messages one session may send per minute; off: no cap.",
+    "to": "一個對話每分鐘可以寄送的訊息數；off 表示沒有上限。"
+  },
+  "messaging.rate_per_minute/details/1": {
+    "en": "A message over the cap is refused; the session is told to wait and send again.",
+    "to": "超過上限的訊息會被拒絕；對話會收到通知，稍後再寄。"
+  },
+  "messaging.rate_per_minute/examples/1": {
+    "en": "Let a session send at most 20 messages a minute.",
+    "to": "讓一個對話每分鐘最多寄 20 則訊息。"
+  },
+  "messaging.max_body_kb/doc": {
+    "en": "The largest message body in kilobytes; off: no cap. Send a file's path for more.",
+    "to": "訊息內容的上限，單位是 KB；off 表示沒有上限。內容更大時，請改寄檔案的路徑。"
+  },
+  "messaging.max_body_kb/examples/1": {
+    "en": "Allow messages of up to 256 KB.",
+    "to": "允許最大 256 KB 的訊息。"
+  },
+  "online/about": {
+    "en": "How soon a folder that is not online is restarted, and when you are told.",
+    "to": "不在線的資料夾多久後重啟，以及何時通知你。"
+  },
+  "online.restart_after/doc": {
+    "en": "A service unreachable this long while the probe of the backend succeeds is restarted once idle.",
+    "to": "後端探測成功、但服務這麼久連不上時，會在閒置後重啟。"
+  },
+  "online.restart_after/details/1": {
+    "en": "The probe tells a broken service from a lost network. After a lost network `online.recovery_grace` counts instead.",
+    "to": "探測用來分辨是服務故障還是網路中斷。網路中斷之後，改以 `online.recovery_grace` 為準。"
+  },
+  "online.restart_after/examples/1": {
+    "en": "Give a service ten minutes to reconnect by itself.",
+    "to": "給服務十分鐘自己重新連線。"
+  },
+  "online.probe_interval/doc": {
+    "en": "The time between two probes of the backend.",
+    "to": "兩次後端探測的間隔。"
+  },
+  "online.probe_interval/details/1": {
+    "en": "The backend is Anthropic's side of Remote Control. A shorter time notices a lost or returned network sooner.",
+    "to": "後端是 Remote Control 在 Anthropic 的那一端。間隔越短，越快發現網路中斷或恢復。"
+  },
+  "online.probe_interval/examples/1": {
+    "en": "Probe twice a minute.",
+    "to": "每分鐘探測兩次。"
+  },
+  "online.recovery_grace/doc": {
+    "en": "A service not online this long after the network returns is restarted once idle.",
+    "to": "網路恢復後，服務這麼久仍未上線，就會在閒置後重啟。"
+  },
+  "online.recovery_grace/examples/1": {
+    "en": "Give services three minutes to reconnect after the network returns.",
+    "to": "網路恢復後，給服務三分鐘重新連線。"
+  },
+  "online.down_event_after/doc": {
+    "en": "A folder down this long gets one folder_down event.",
+    "to": "資料夾離線這麼久，就產生一個 folder_down 事件。"
+  },
+  "online.down_event_after/details/1": {
+    "en": "nestbox keeps restarting the folder all the while; this decides only when the event is recorded.",
+    "to": "這段期間 Nestbox 會持續重啟資料夾；這項設定只決定何時記錄事件。"
+  },
+  "online.down_event_after/examples/1": {
+    "en": "Be told after five minutes.",
+    "to": "五分鐘後通知。"
+  },
+  "rules/about": {
+    "en": "Which folder gets a message sent without a target. They are in `rules.toml`.",
+    "to": "沒有指定對象的訊息要交給哪個資料夾。這些設定在 `rules.toml`。"
+  },
+  "rules.schema/doc": {
+    "en": "The format version; the first line of every nestbox settings file.",
+    "to": "格式版本；Nestbox 每個設定檔的第一行。"
+  },
+  "rules.schema/details/1": {
+    "en": "nestbox writes it. Leave it as it is.",
+    "to": "由 Nestbox 寫入，請保持原樣。"
+  },
+  "rules.default_handler.untargeted/doc": {
+    "en": "The folder that handles messages sent with no target; empty: the entry.",
+    "to": "處理未指定對象訊息的資料夾；空白表示入口。"
+  },
+  "rules.default_handler.untargeted/details/1": {
+    "en": "A message without a target goes to the first rule of `rules.dispatch` that matches, then to this folder, then to the entry.",
+    "to": "沒有指定對象的訊息，先交給 `rules.dispatch` 中第一條符合的規則，再來是這個資料夾，最後是入口。"
+  },
+  "values/a folder's short name": {
+    "en": "a folder's short name",
+    "to": "資料夾的短名稱"
+  },
+  "rules.default_handler.untargeted/examples/1": {
+    "en": "Give such messages to notes.",
+    "to": "把這類訊息交給 notes。"
+  },
+  "rules.dispatch/doc": {
+    "en": "The [[dispatch]] rules: from, label and to; the first that matches an untargeted message names its folder.",
+    "to": "[[dispatch]] 規則：from、label 與 to；第一條符合未指定對象訊息的規則，決定交給哪個資料夾。"
+  },
+  "rules.dispatch/details/1": {
+    "en": "Each rule is a table. `to` is the folder that gets the message. `from` (a folder, a session's address or `nestbox`) and `label` narrow it, each one text or a list; what is left out matches everything. A rule whose folder is not listed is skipped, and the event `rules_disabled` names it.",
+    "to": "每條規則是一個表格。`to` 是收到訊息的資料夾。`from`（資料夾、對話的位址或 `nestbox`）與 `label` 用來縮小範圍，各自可以是一段文字或清單；省略的條件視為全部符合。規則指定的資料夾不在清單上時會略過，並由事件 `rules_disabled` 指出是哪一條。"
+  },
+  "values/a list of tables": {
+    "en": "a list of tables",
+    "to": "表格清單"
+  },
+  "rules.dispatch/examples/1": {
+    "en": "Send messages labelled docs to the folder docs.",
+    "to": "把標籤為 docs 的訊息交給資料夾 docs。"
+  },
+  "sessions/about": {
+    "en": "When a silent turn counts as ended, and the history kept of the sessions.",
+    "to": "沒有動靜的回合多久後視為結束，以及對話歷史的保留方式。"
+  },
+  "sessions.turn_timeout/doc": {
+    "en": "A turn with no signal this long counts as ended, except while it waits for the user.",
+    "to": "一個回合這麼久沒有訊號就視為結束，等待使用者回應時除外。"
+  },
+  "sessions.turn_timeout/details/1": {
+    "en": "Restarts and updates wait while a session works. This keeps a turn whose end was never reported from holding them up.",
+    "to": "對話工作時，重啟與更新都會等待。這項設定避免沒有回報結束的回合一直擋住它們。"
+  },
+  "values/a length of time, at least 1m": {
+    "en": "a length of time, at least 1m",
+    "to": "時間長度，至少是 1m"
+  },
+  "sessions.turn_timeout/examples/1": {
+    "en": "Allow turns that are silent for half a day.",
+    "to": "允許一個回合半天沒有動靜。"
+  },
+  "sessions.history/doc": {
+    "en": "Keep a row per active session at intervals when its turns, context, state, title or model changed.",
+    "to": "定期查看每個進行中的對話，回合數、上下文、狀態、標題或模型有改變時保留一列紀錄。"
+  },
+  "sessions.history/details/1": {
+    "en": "`nestbox sessions history` shows the rows.",
+    "to": "用 `nestbox sessions history` 查看這些紀錄。"
+  },
+  "sessions.history/examples/1": {
+    "en": "Keep no history of the sessions.",
+    "to": "不保留對話歷史。"
+  },
+  "sessions.history_interval/doc": {
+    "en": "The time between two looks of the sessions history; at least a minute.",
+    "to": "對話歷史兩次查看的間隔；至少一分鐘。"
+  },
+  "sessions.history_interval/examples/1": {
+    "en": "Look every five minutes.",
+    "to": "每五分鐘查看一次。"
+  },
+  "sessions.history_retention/doc": {
+    "en": "The sessions history's rows are deleted after this; off keeps them.",
+    "to": "對話歷史超過這段時間後刪除；off 表示一直保留。"
+  },
+  "sessions.history_retention/examples/1": {
+    "en": "Keep the history for a month.",
+    "to": "對話歷史保留一個月。"
+  },
+  "update/about": {
+    "en": "How new versions of Claude Code and nestbox are checked for and taken.",
+    "to": "如何檢查並採用 Claude Code 與 Nestbox 的新版本。"
+  },
+  "update.check_interval/doc": {
+    "en": "Time between update checks, of Claude Code and of nestbox.",
+    "to": "檢查 Claude Code 與 Nestbox 更新的間隔。"
+  },
+  "update.check_interval/details/1": {
+    "en": "`nestbox update run` checks at once, whatever the interval.",
+    "to": "不論間隔多久，`nestbox update run` 都會立刻檢查。"
+  },
+  "update.check_interval/examples/1": {
+    "en": "Check four times a day.",
+    "to": "每天檢查四次。"
+  },
+  "update.check_failed_after/doc": {
+    "en": "With no successful update check this long, status carries a warning mark and an event opens.",
+    "to": "這麼久沒有成功檢查更新時，狀態會顯示警告標記，並產生事件。"
+  },
+  "update.check_failed_after/details/1": {
+    "en": "The events are `claude_check_failed` and `nestbox_check_failed`. The versions in use keep running meanwhile.",
+    "to": "事件是 `claude_check_failed` 與 `nestbox_check_failed`。使用中的版本仍會繼續執行。"
+  },
+  "update.check_failed_after/examples/1": {
+    "en": "Be told after two days without a successful check.",
+    "to": "兩天沒有成功檢查就通知。"
+  },
+  "update.restart/doc": {
+    "en": "After an update of Claude Code or nestbox, services restart when idle (idle) or at once, one at a time (now).",
+    "to": "Claude Code 或 Nestbox 更新後，服務在閒置時重啟（idle），或立刻逐一重啟（now）。"
+  },
+  "update.restart/details/1": {
+    "en": "`now` does not wait for a turn in progress.",
+    "to": "`now` 不會等待進行中的工作。"
+  },
+  "values/`idle` or `now`": {
+    "en": "`idle` or `now`",
+    "to": "`idle` 或 `now`"
+  },
+  "update.restart/examples/1": {
+    "en": "Move the services to a new version without waiting.",
+    "to": "不等待，直接讓服務改用新版本。"
+  },
+  "update.switch_delayed_after/doc": {
+    "en": "A switch to a new Claude Code version, or a restart onto a new nestbox version, waiting this long on a busy folder gets one event.",
+    "to": "因為資料夾忙碌，切換到新版 Claude Code，或改用新版 Nestbox 的重啟，已經等待這麼久時，產生一個事件。"
+  },
+  "update.switch_delayed_after/details/1": {
+    "en": "The event is `version_switch_delayed`. The switch itself still waits for the folder to be idle.",
+    "to": "事件是 `version_switch_delayed`。切換本身仍然會等資料夾閒置。"
+  },
+  "update.switch_delayed_after/examples/1": {
+    "en": "Be told when a switch has waited for two days.",
+    "to": "切換等待超過兩天時通知。"
+  },
+  "update.claude/doc": {
+    "en": "Claude Code update mode: auto checks, verifies and switches to new versions; off changes nothing until asked.",
+    "to": "Claude Code 的更新模式：auto 會檢查、驗證並切換到新版本；off 在你要求之前不做任何變更。"
+  },
+  "update.claude/details/1": {
+    "en": "A new version is verified before it is used, and the services go back to the earlier one when they fail on it. Which versions are offered is set in your Claude Code user settings: `autoUpdatesChannel` (latest or stable) and `minimumVersion`.",
+    "to": "新版本驗證後才會使用；服務使用它失敗時會退回先前的版本。提供哪些版本，由你的 Claude Code 使用者設定決定：`autoUpdatesChannel`（latest 或 stable）與 `minimumVersion`。"
+  },
+  "values/`auto` or `off`": {
+    "en": "`auto` or `off`",
+    "to": "`auto` 或 `off`"
+  },
+  "update.claude/examples/1": {
+    "en": "Update Claude Code only when you run nestbox update run.",
+    "to": "只在你執行 `nestbox update run` 時更新 Claude Code。"
+  },
+  "update.nestbox/doc": {
+    "en": "nestbox's own update mode: auto checks and updates by itself; off only on update run.",
+    "to": "Nestbox 自己的更新模式：auto 會自己檢查並更新；off 只在執行 `nestbox update run` 時更新。"
+  },
+  "update.nestbox/details/1": {
+    "en": "A new version runs on trial first, and the earlier one comes back when the trial fails.",
+    "to": "新版本會先試用，沒有通過時就恢復先前的版本。"
+  },
+  "update.nestbox/examples/1": {
+    "en": "Update nestbox only when you run nestbox update run.",
+    "to": "只在你執行 `nestbox update run` 時更新 Nestbox。"
+  },
+  "usage/about": {
+    "en": "The record of the account's usage.",
+    "to": "帳號用量的紀錄。"
+  },
+  "usage.record/doc": {
+    "en": "Read the account's usage at intervals and keep the readings.",
+    "to": "定期讀取帳號的用量，並保留結果。"
+  },
+  "usage.record/details/1": {
+    "en": "Reading the usage normally spends none of it. `nestbox usage history` shows what was kept.",
+    "to": "讀取用量通常不會耗用量。`nestbox usage history` 顯示保留下來的紀錄。"
+  },
+  "usage.record/examples/1": {
+    "en": "Start keeping the readings.",
+    "to": "開始保留用量紀錄。"
+  },
+  "usage.interval/doc": {
+    "en": "The time between two recorded usage readings; at least five minutes.",
+    "to": "兩次用量紀錄的間隔；至少五分鐘。"
+  },
+  "values/a length of time, at least 5m": {
+    "en": "a length of time, at least 5m",
+    "to": "時間長度，至少是 5m"
+  },
+  "usage.interval/examples/1": {
+    "en": "Keep a reading every half hour.",
+    "to": "每半小時保留一筆。"
+  },
+  "usage.retention/doc": {
+    "en": "Recorded usage readings are deleted after this; off keeps them.",
+    "to": "用量紀錄超過這段時間後刪除；off 表示一直保留。"
+  },
+  "usage.retention/examples/1": {
+    "en": "Keep the readings for a year.",
+    "to": "用量紀錄保留一年。"
+  },
+  "usage.session_reads_per_hour/doc": {
+    "en": "The most usage reads one session may start in an hour; later queries get the latest reading.",
+    "to": "一個對話每小時最多可以讀取幾次用量；超過後會得到最近一次的結果。"
+  },
+  "usage.session_reads_per_hour/examples/1": {
+    "en": "Let a session start at most six readings an hour.",
+    "to": "讓一個對話每小時最多讀取六次。"
+  },
+  "Claude Code/about": {
+    "en": "nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings claude-set` writes one after showing you the lines that change; editing the file by hand does the same. `--user` writes your user settings, `--folder` a folder's local ones.",
+    "to": "Nestbox 把這些設定留在 Claude Code 自己的檔案裡，你自己啟動的對話也會套用。`nestbox settings claude-set` 會先顯示要改的內容再寫入，和手動編輯檔案的結果相同。`--user` 寫入你的使用者設定，`--folder` 寫入資料夾的本機設定。"
+  },
+  "model/doc": {
+    "en": "The model new sessions start with: a short name such as `sonnet` or a full model name. You can still switch in a session.",
+    "to": "新對話使用的模型：簡稱（例如 `sonnet`）或完整的模型名稱。對話中仍然可以切換。"
+  },
+  "effortLevel/doc": {
+    "en": "How much the model thinks in new sessions, such as `low` or `high`. In your user settings, newer models ignore it. In the same file, a level saved for one model comes before it.",
+    "to": "新對話中模型思考的程度，例如 `low` 或 `high`。寫在使用者設定裡時，較新的模型不會採用。同一個檔案裡，若某個模型另外存有程度，以該程度為準。"
+  },
+  "permissions.defaultMode/doc": {
+    "en": "The permission mode new sessions start in. Claude Code takes `auto` and `bypassPermissions` not from a folder's files; set them in your user settings. For one folder's service, `folder.permission_mode` comes before it.",
+    "to": "新對話開始時的權限模式。`auto` 與 `bypassPermissions` 寫在資料夾的檔案裡不會被 Claude Code 採用，請寫在使用者設定。資料夾的服務以 `folder.permission_mode` 優先。"
+  },
+  "permissions.allow/doc": {
+    "en": "The tool uses that run without asking. A change applies at once, also in running sessions.",
+    "to": "不必詢問就能執行的工具操作。變更立刻生效，執行中的對話也一樣。"
+  },
+  "permissions.deny/doc": {
+    "en": "The tool uses that are blocked, whatever else allows them. A change applies at once, also in running sessions.",
+    "to": "一律擋下的工具操作，即使其他規則允許。變更立刻生效，執行中的對話也一樣。"
+  },
+  "sandbox.enabled/doc": {
+    "en": "Runs Bash commands in a sandbox. Linux needs `bubblewrap` and `socat` for it; without them, commands run outside a sandbox. Without a sandbox, a session's commands can change every file your account can, nestbox's own included.",
+    "to": "在沙箱裡執行 Bash 指令。Linux 需要先安裝 `bubblewrap` 和 `socat`；缺少時，指令會在沙箱外執行。沒有沙箱時，對話執行的指令可以更改你的帳號能改的所有檔案，包括 Nestbox 自己的。"
+  },
+  "autoUpdatesChannel/doc": {
+    "en": "Which releases of Claude Code nestbox takes: `latest`, or `stable`, which is usually about a week older. nestbox reads it from your user settings.",
+    "to": "Nestbox 採用哪一種 Claude Code 版本：`latest`，或通常晚一週左右的 `stable`。Nestbox 從你的使用者設定讀取。"
+  },
+  "minimumVersion/doc": {
+    "en": "The lowest version of Claude Code nestbox switches to. nestbox reads it from your user settings.",
+    "to": "Nestbox 會切換到的最低 Claude Code 版本。Nestbox 從你的使用者設定讀取。"
+  },
+  "disableRemoteControl/doc": {
+    "en": "While this is `true`, no folder it covers can come online, and the event `folder_needs_action` names the file. The example removes it from your user settings.",
+    "to": "設為 `true` 時，受影響的資料夾都無法上線，事件 `folder_needs_action` 會指出是哪個檔案。下方的範例指令會把它從使用者設定移除。"
+  }
+}

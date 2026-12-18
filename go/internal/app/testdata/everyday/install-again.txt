@@ -1,0 +1,2 @@
+$ nestbox install
+nestbox is already installed. The entry is online.

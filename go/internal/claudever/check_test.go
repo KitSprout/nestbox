@@ -1,0 +1,429 @@
+package claudever
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/claudedist"
+	"nestbox/internal/clock"
+	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/layout"
+	"nestbox/internal/settings"
+	"nestbox/internal/store"
+	"nestbox/internal/sysservice"
+)
+
+// userSettings writes Claude Code's user settings file.
+func userSettings(t *testing.T, l layout.Layout, json string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(l.UserSettings()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.UserSettings(), []byte(json), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setUpdate replaces the settings in force with these lines of the
+// host file's [update] table.
+func (e *env) setUpdate(lines string) {
+	e.T.Helper()
+	reg, err := settings.NewRegistry(keySwitchDelayed, keyMode, coredecl.KeyCheckInterval, coredecl.KeyCheckFailedAfter)
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	text := string(settings.NewFile(settings.HostFile)) + "[update]\n" + lines
+	set, rep := reg.Parse(map[settings.File][]byte{settings.HostFile: []byte(text)})
+	if set == nil {
+		e.T.Fatalf("settings: %v", rep.Problems)
+	}
+	e.w.c.SettingsFiles().Replace(set)
+	e.Settle()
+}
+
+func (e *env) claudeUpdate() map[string]any {
+	u, _ := e.w.c.Status().Host["claude_update"].Value.(map[string]any)
+	return u
+}
+
+// fast is a short check interval and failure limit, so a test advances
+// the clock through few executable checks.
+const fast = "check_interval = \"1h\"\ncheck_failed_after = \"3h\"\n"
+
+func TestTheAutoModeChecksEveryIntervalWithoutBeingAsked(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.update = fast }})
+	e.publish(newV)
+	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Fatalf("switched before a check: %q", e.exeOf("a"))
+	}
+	e.Advance(time.Hour)
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+		t.Fatalf("a %q after the periodic check", e.exeOf("a"))
+	}
+	u := e.claudeUpdate()
+	if u["mode"] != "auto" || u["channel"] != "latest" || u["last_outcome"] != outcomeNew || u["last_check_at"] == "" {
+		t.Fatalf("claude_update %+v", u)
+	}
+}
+
+func TestTheOffModeChecksNothingUntilUpdateNow(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.update = fast + "claude = \"off\"\n" }})
+	e.publish(newV)
+	e.Advance(3 * time.Hour)
+	if e.site.Hits("/latest") != 0 || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Fatalf("off mode checked: hits %d a %q", e.site.Hits("/latest"), e.exeOf("a"))
+	}
+	e.updateNow()
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+		t.Fatalf("update now in off mode: a %q", e.exeOf("a"))
+	}
+}
+
+func TestSwitchingToOffStopsThePeriodicCheck(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.update = fast }})
+	hits := e.site.Hits("/latest")
+	e.setUpdate(fast + "claude = \"off\"\n")
+	e.publish(newV)
+	e.Advance(3 * time.Hour)
+	if e.site.Hits("/latest") != hits {
+		t.Fatalf("checked in off mode: %d hits", e.site.Hits("/latest")-hits)
+	}
+	e.setUpdate(fast)
+	e.Advance(time.Hour)
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+		t.Fatalf("back to auto: a %q", e.exeOf("a"))
+	}
+}
+
+func TestTheChannelFollowsAutoUpdatesChannelAndNothingBelowTheFloorIsTaken(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	// No autoUpdatesChannel: latest.
+	e.publish("2.1.331")
+	e.site.AddVersion(t, "2.1.332", platform, content("2.1.332"))
+	e.site.SetChannel("stable", "2.1.332")
+	e.site.AddVersion(t, "2.1.335", platform, content("2.1.335"))
+	e.site.SetChannel("latest", "2.1.335")
+	userSettings(t, e.Layout, `{"autoUpdatesChannel": "stable", "minimumVersion": "2.1.333"}`)
+	latest := e.site.Hits("/latest")
+	e.updateNow()
+	if e.claudeUpdate()["channel"] != "stable" || e.claudeUpdate()["last_outcome"] != outcomeBelowMin {
+		t.Fatalf("claude_update %+v", e.claudeUpdate())
+	}
+	if e.site.Hits("/2.1.332/manifest.json") != 0 || e.site.Hits("/latest") != latest {
+		t.Fatal("a version below minimumVersion, or the other channel, was fetched")
+	}
+	userSettings(t, e.Layout, `{"autoUpdatesChannel": "stable"}`)
+	e.updateNow()
+	if e.exeOf("a") != e.Layout.ClaudeExe("2.1.332") {
+		t.Fatalf("stable not followed: a %q", e.exeOf("a"))
+	}
+}
+
+func TestFailingChecksPastTheLimitOpenOneEventThatASuccessCloses(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.update = fast }})
+	// The site names no version on the channel: every check fails.
+	e.Advance(2 * time.Hour)
+	if e.claudeUpdate()["check_warning"] != false {
+		t.Fatalf("warning before the limit: %+v", e.claudeUpdate())
+	}
+	for i := 0; i < 2; i++ {
+		e.Advance(time.Hour)
+	}
+	open := func() int {
+		n := 0
+		for _, ev := range e.Events(false) {
+			if ev.Code == "claude_check_failed" && ev.Key == "box" {
+				n++
+			}
+		}
+		return n
+	}
+	if open() != 1 || e.claudeUpdate()["check_warning"] != true || e.claudeUpdate()["last_outcome"] != outcomeFailed {
+		t.Fatalf("open %d claude_update %+v", open(), e.claudeUpdate())
+	}
+	e.site.SetChannel("latest", oldV)
+	e.Advance(time.Hour)
+	if open() != 0 || e.claudeUpdate()["check_warning"] != false {
+		t.Fatalf("after a success: open %d claude_update %+v", open(), e.claudeUpdate())
+	}
+}
+
+func TestAHeldVersionIsRetriedOnlyAfterNestboxChanged(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.limited[newV] = true; w.update = fast }})
+	e.publish(newV)
+	e.updateNow()
+	e.Settle()
+	if e.versionState(newV) != "held" {
+		t.Fatalf("state %q", e.versionState(newV))
+	}
+	e.Advance(time.Hour)
+	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Fatal("a held version was retried by the same nestbox")
+	}
+	// Recorded as held by an older nestbox: the periodic check retries it.
+	if err := e.w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`UPDATE claudever_versions SET held_by = '0.9.0' WHERE version = ?`, newV)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Restart()
+	e.Keeper.Hello()
+	e.Advance(time.Hour)
+	if e.versionState(newV) != "held" || e.site.Hits("/"+newV+"/manifest.json") < 2 {
+		t.Fatalf("not retried: state %q hits %d", e.versionState(newV), e.site.Hits("/"+newV+"/manifest.json"))
+	}
+}
+
+func TestACanaryWhoseSessionSendsNoHookSignalHoldsTheVersion(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.publish(newV)
+	e.updateNow()
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+		t.Fatalf("a %q", e.exeOf("a"))
+	}
+	e.w.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "a",
+		Running: []string{"c1"}, Unsignalled: []string{"c1"}})
+	e.Settle()
+	e.Advance(onlineWait)
+	if e.versionState(newV) != "held" || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Fatalf("state %q a %q", e.versionState(newV), e.exeOf("a"))
+	}
+}
+
+func TestTheSweepDeletesOnlyVersionsNothingRunsOrStartsFrom(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{before: func(l layout.Layout) {
+		for _, v := range []string{"2.1.325", "2.1.328", "2.1.329"} {
+			plant(t, l, v, content(v))
+		}
+	}, world: func(w *world) {
+		w.rows = []string{`('2.1.329', 'verified', '', '', 0, 1)`, `('2.1.325', 'bad', 'not_online', '', 0, 0)`,
+			`('2.1.328', 'verified', '', '', 0, 1)`}
+	}})
+	// 2.1.329 is the previous usable version.
+	e.m.previous = "2.1.329"
+	e.m.saveState()
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	for v, want := range map[string]bool{oldV: true, "2.1.329": true, "2.1.328": false, "2.1.325": false} {
+		_, err := os.Stat(e.Layout.ClaudeExe(v))
+		if (err == nil) != want {
+			t.Errorf("%s present %v, want %v", v, err == nil, want)
+		}
+	}
+	if e.versionState("2.1.325") != "bad" || e.versionState("2.1.328") != "none" {
+		t.Fatalf("rows: bad %q verified %q", e.versionState("2.1.325"), e.versionState("2.1.328"))
+	}
+}
+
+func TestTheSweepLeavesTheInstallLockFileAloneAndNamesOnlyVersionsItDeleted(t *testing.T) {
+	t.Parallel()
+	var lock string
+	e := newEnv(t, setup{before: func(l layout.Layout) {
+		plant(t, l, "2.1.328", content("2.1.328"))
+		lock = filepath.Join(l.ClaudeVersions(), ".lock")
+		if err := os.WriteFile(lock, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}, world: func(w *world) {
+		w.rows = []string{`('2.1.328', 'verified', '', '', 0, 1)`}
+	}})
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	if _, err := os.Stat(lock); err != nil {
+		t.Errorf("the lock file: %v", err)
+	}
+	if _, err := os.Stat(e.Layout.ClaudeExe("2.1.328")); err == nil {
+		t.Errorf("2.1.328 was not deleted")
+	}
+	for _, r := range e.Logs.Records() {
+		if r.Msg == "unused Claude Code versions deleted" && strings.Contains(fmt.Sprint(r.Attrs), ".lock") {
+			t.Errorf("the log names the lock file as a version: %v", r.Attrs)
+		}
+	}
+}
+
+func TestTheSweepKeepsAVersionARunningServiceStillUses(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.busy["b"] = true }})
+	e.publish(newV)
+	e.updateNow()
+	e.Signal("a", "c1", "SessionStart", nil)
+	// b still runs the old version; the new one is tried on a and the entry.
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	for _, v := range []string{oldV, newV} {
+		if _, err := os.Stat(e.Layout.ClaudeExe(v)); err != nil {
+			t.Fatalf("%s deleted while in use: %v", v, err)
+		}
+	}
+}
+
+func TestAnUnreadableUserSettingsFileFallsBackToLatestAndTheCheckGoesOn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.publish(newV)
+	userSettings(t, e.Layout, `{"autoUpdatesChannel": "stable",`)
+	e.updateNow()
+	if e.claudeUpdate()["last_outcome"] == outcomeFailed || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+		t.Fatalf("claude_update %+v, a %q", e.claudeUpdate(), e.exeOf("a"))
+	}
+}
+
+func TestTheSweepLeavesAFolderAloneWhenADownloadStartsAfterItsKeepListWasTaken(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{before: func(l layout.Layout) { plant(t, l, "2.1.328", content("2.1.328")) }})
+	// The download begins after the sweep took its keep list and before its
+	// worker lists the folder.
+	e.m.sweepListed = func() { e.m.taking.Store(true) }
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	if _, err := os.Stat(e.Layout.ClaudeExe("2.1.328")); err != nil {
+		t.Fatalf("the sweep removed a folder while a download ran: %v", err)
+	}
+}
+
+// otherInstall starts, as install does in its own process, an install of v
+// into the warden's versions folder whose download waits until the returned
+// release is called; done gives its outcome. It returns once the install
+// holds the install lock and its partial folder exists.
+func otherInstall(t *testing.T, e *env, v string) (release func(), done <-chan error) {
+	t.Helper()
+	e.site.AddVersion(t, v, platform, content(v))
+	other, err := claudedist.New(e.site.Config(t, e.Layout, platform, clock.Real(), e.w.c.Log()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	man, err := other.Manifest(context.Background(), v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release = e.site.Hold("/" + v + "/" + platform + "/claude")
+	t.Cleanup(release)
+	ch := make(chan error, 1)
+	go func() {
+		_, err := other.Install(context.Background(), man)
+		ch <- err
+	}()
+	partial := filepath.Dir(e.Layout.ClaudeExe(v)) + ".partial"
+	rc := clock.Real()
+	for deadline := rc.Now().Add(10 * time.Second); ; _ = clock.Sleep(context.Background(), rc, 5*time.Millisecond) {
+		if _, err := os.Stat(partial); err == nil {
+			break
+		}
+		if rc.Now().After(deadline) {
+			t.Fatal("the other install never began its download")
+		}
+	}
+	return release, ch
+}
+
+func TestTheSweepLeavesAPartialFolderAnotherInstallIsDownloadingInto(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	release, done := otherInstall(t, e, "2.1.345")
+	partial := filepath.Dir(e.Layout.ClaudeExe("2.1.345")) + ".partial"
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	if _, err := os.Stat(partial); err != nil {
+		t.Fatalf("the sweep removed the folder another install was downloading into: %v", err)
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatalf("the other install: %v", err)
+	}
+	// With no install under way, a partial folder an install left behind
+	// goes at the next sweep.
+	if err := os.Mkdir(partial, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	if _, err := os.Stat(partial); err == nil {
+		t.Fatal("a partial folder left behind was kept")
+	}
+}
+
+// A rerun of install downloads a version newer than the one in use and
+// records it; install goes on using it (its login and entry steps) while the
+// warden runs the version in use. The sweep keeps the version install has
+// just recorded, and lets it go an hour later.
+func TestTheSweepKeepsTheVersionARerunOfInstallHasJustRecorded(t *testing.T) {
+	t.Parallel()
+	const installed = "2.1.345"
+	e := newEnv(t, setup{before: func(l layout.Layout) { plant(t, l, installed, content(installed)) }})
+	err := e.w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps VALUES (?, ?, ?)`, sysservice.ClaudeRow,
+			`{"version":"`+installed+`","sha256":"`+sum(content(installed))+`","channel":"latest"}`, e.w.c.Now().Unix())
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	if _, err := os.Stat(e.Layout.ClaudeExe(installed)); err != nil {
+		t.Fatalf("the sweep deleted the version install has just recorded: %v", err)
+	}
+	e.Advance(installKept + time.Minute)
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	if _, err := os.Stat(e.Layout.ClaudeExe(installed)); err == nil {
+		t.Fatal("the version install recorded long ago is still kept, though nothing runs it")
+	}
+}
+
+// The sweep takes the install lock before it reads what to keep, so an
+// install that records its version under the lock is either seen or still
+// holds the lock.
+func TestTheSweepTakesTheInstallLockBeforeItReadsWhatToKeep(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{before: func(l layout.Layout) { plant(t, l, "2.1.328", content("2.1.328")) }})
+	release, err := claudedist.Lock(e.Layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	release()
+	if _, err := os.Stat(e.Layout.ClaudeExe("2.1.328")); err != nil {
+		t.Fatal("the sweep deleted a version while an install held the lock")
+	}
+}
+
+func TestTheSweepLeavesTheVersionsAloneUntilTheVersionInstallVerifiedIsInUse(t *testing.T) {
+	t.Parallel()
+	// Install has put its version in place and not yet recorded it.
+	e := newEnv(t, setup{world: func(w *world) { w.noInst = true }})
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	if _, err := os.Stat(e.Layout.ClaudeExe(oldV)); err != nil {
+		t.Fatalf("the sweep removed the version install had just put in place: %v", err)
+	}
+	err := e.w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps VALUES (?, ?, 0)`, sysservice.ClaudeRow,
+			`{"version":"`+oldV+`","sha256":"`+sum(content(oldV))+`","channel":"latest"}`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Advance(time.Minute)
+	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Fatalf("a %q", e.exeOf("a"))
+	}
+}

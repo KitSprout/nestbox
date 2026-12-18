@@ -1,0 +1,122 @@
+package setup
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"nestbox/internal/ccsettings"
+	"nestbox/internal/claudecli"
+	"nestbox/internal/claudedist"
+	"nestbox/internal/sysservice"
+)
+
+// claudeRecord is the value of the claude step's row: the version install
+// verified and the executable's SHA-256 the signed manifest lists. Until the
+// version manager exists this is the one Claude Code version nestbox runs.
+type claudeRecord struct {
+	Version string `json:"version"`
+	Exe     string `json:"exe"`
+	SHA256  string `json:"sha256"`
+	Channel string `json:"channel"`
+}
+
+// followedChannel reads the channel Claude Code follows from the user
+// settings: autoUpdatesChannel, "latest" when absent. A file that cannot be
+// read, or a value that is neither "latest" nor "stable", fails the step:
+// install never guesses a channel.
+func followedChannel(ctx context.Context, st *state) (string, error) {
+	c, err := ccsettings.Read(ccsettings.File{Scope: ccsettings.User, Path: st.cfg.Layout.UserSettings()})
+	if err != nil {
+		return "", fmt.Errorf("reading %s: %w", st.cfg.Layout.UserSettings(), err)
+	}
+	if c.ParseErr != nil {
+		return "", fmt.Errorf("the update channel cannot be read: %w", c.ParseErr)
+	}
+	if !c.Exists {
+		return claudedist.ChannelLatest, nil
+	}
+	var doc struct {
+		Channel *string `json:"autoUpdatesChannel"`
+	}
+	if err := json.Unmarshal(c.Data, &doc); err != nil {
+		return "", fmt.Errorf("the update channel cannot be read from %s: %w", c.File.Path, err)
+	}
+	switch {
+	case doc.Channel == nil:
+		return claudedist.ChannelLatest, nil
+	case *doc.Channel == claudedist.ChannelLatest, *doc.Channel == claudedist.ChannelStable:
+		return *doc.Channel, nil
+	}
+	return "", fmt.Errorf("autoUpdatesChannel in %s is %q, which is neither latest nor stable", c.File.Path, *doc.Channel)
+}
+
+// claudeInPlace skips the step when its record names a version whose
+// executable is on disk; the version is kept for the login step.
+func claudeInPlace(ctx context.Context, st *state) (bool, error) {
+	v, ok, err := st.rec.get(ctx, sysservice.ClaudeRow)
+	if err != nil || !ok {
+		return false, err
+	}
+	var r claudeRecord
+	if json.Unmarshal([]byte(v), &r) != nil || r.Exe == "" || !fileExists(r.Exe) {
+		return false, nil
+	}
+	st.claudeVer, st.claudeExe = r.Version, r.Exe
+	return true, nil
+}
+
+// runClaude follows the channel, downloads the version's signed manifest and
+// executable, and verifies the executable in the background way (version,
+// service options, login fields). A channel that cannot be read, a manifest
+// that does not verify or an executable that fails verification stops the
+// step; it never falls back to an unverified version.
+func runClaude(ctx context.Context, st *state) error {
+	channel, err := followedChannel(ctx, st)
+	if err != nil {
+		return err
+	}
+	version, err := st.cfg.Dist.Channel(ctx, channel)
+	if err != nil {
+		return fmt.Errorf("reading the %s channel: %w", channel, err)
+	}
+	want, err := claudecli.ParseVersion(version)
+	if err != nil {
+		return fmt.Errorf("the %s channel names %q: %w", channel, version, err)
+	}
+	m, err := st.cfg.Dist.Manifest(ctx, version)
+	if err != nil {
+		return fmt.Errorf("the manifest of Claude Code %s: %w", version, err)
+	}
+	fmt.Fprintf(st.warn, "Downloading Claude Code %s...\n", version)
+	// The version is verified and recorded before the install lock goes: a
+	// running warden's sweep works under it and keeps the version install
+	// recorded, so it never deletes this one in between.
+	var r claudeRecord
+	placed := false
+	_, err = st.cfg.Dist.InstallThen(ctx, m, func(inst claudedist.Installed) error {
+		placed = true
+		c, err := st.cfg.Claude(inst.Exe, st.cfg.claudeEnv())
+		if err != nil {
+			return err
+		}
+		if _, err := c.Verify(ctx, want); err != nil {
+			if errors.Is(err, claudecli.ErrNoAnswer) {
+				return fmt.Errorf("Claude Code %s did not answer in time: %w", version, err)
+			}
+			return fmt.Errorf("Claude Code %s: %w", version, err)
+		}
+		r = claudeRecord{Version: want.String(), Exe: inst.Exe, SHA256: inst.SHA256, Channel: channel}
+		b, _ := json.Marshal(r)
+		return st.rec.put(ctx, sysservice.ClaudeRow, string(b))
+	})
+	if err != nil && !placed {
+		return fmt.Errorf("downloading Claude Code %s: %w", version, err)
+	}
+	if err != nil {
+		return err
+	}
+	st.claudeVer, st.claudeExe = r.Version, r.Exe
+	return nil
+}

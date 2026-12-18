@@ -1,0 +1,214 @@
+package launch_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"nestbox/internal/ccsettings"
+	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/whenidle"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
+	"nestbox/internal/launch"
+)
+
+// world is a warden with the launch module, a stand-in for the Claude Code
+// versions (which give every service its executable) and for the sessions
+// (which say when a folder is busy), and temporary places for the user's and
+// the managed settings files.
+type world struct {
+	t       *testing.T
+	h       *coretest.Harness
+	c       core.Core
+	root    string
+	locator ccsettings.Locator
+
+	mu       sync.Mutex
+	login    []string
+	loginErr error
+	reads    int
+	busy     map[string]bool
+}
+
+type standIn struct{ w *world }
+
+func (s standIn) Name() string       { return "standin" }
+func (s standIn) Declare(*decl.Decl) {}
+func (s standIn) Start(c core.Core) error {
+	s.w.c = c
+	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
+		d.Exe, d.Cwd = "/c/claude", s.w.project(folder)
+	}))
+	for _, f := range c.Facts().Folders() {
+		c.Publish(facts.SetBusy(facts.BusySessions, f, s.w.busy[f]))
+	}
+	return nil
+}
+
+func (w *world) project(folder string) string {
+	if folder == core.EntryFolder {
+		return w.c.Layout().Entry
+	}
+	p := filepath.Join(w.root, "projects", folder)
+	_ = os.MkdirAll(p, 0o755)
+	return p
+}
+
+var baseLogin = []string{"PATH=/usr/bin", "HOME=/home/u", "SSH_AUTH_SOCK=/tmp/agent", "EDITOR=vi"}
+
+func newWorld(t *testing.T, folders ...string) *world {
+	t.Helper()
+	return newWorldWith(t, folders, nil)
+}
+
+func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{t: t, root: root, busy: map[string]bool{}, login: baseLogin}
+	w.locator = ccsettings.Locator{UserSettings: filepath.Join(root, "user", "settings.json"),
+		ManagedDir: filepath.Join(root, "managed")}
+	if before != nil {
+		before(w)
+	}
+	mod := launch.New(
+		launch.WithLoginShell(func(ctx context.Context, shell string) ([]string, error) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.reads++
+			return w.login, w.loginErr
+		}),
+		launch.WithBaseEnv(func() []string { return []string{"PATH=/service/bin", "SHELL=/bin/zsh", "SERVICE=1"} }),
+		launch.WithLocator(w.locator))
+	w.h = coretest.New(t, coretest.Options{Folders: folders}, standIn{w}, mod)
+	return w
+}
+
+// writeSettings writes the host and folder lists and has the warden read
+// them, as a confirmed change will.
+func (w *world) writeSettings(host, foldersToml string) {
+	w.t.Helper()
+	l := w.h.Layout
+	for path, text := range map[string]string{l.HostSettings(): host, l.FolderSettings(): foldersToml} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			w.t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("schema = 1\n"+text), 0o600); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	if _, err := w.c.SettingsFiles().Reload(); err != nil {
+		w.t.Fatal(err)
+	}
+	w.c.Notify(core.NotifySettings, nil)
+	w.h.Settle()
+}
+
+func (w *world) spec(folder string) ipc.LaunchSpec {
+	w.t.Helper()
+	specs, _, _ := w.h.Keeper.State()
+	s, ok := specs[folder]
+	if !ok {
+		w.t.Fatalf("the keeper holds no spec of %s", folder)
+	}
+	return s
+}
+
+func (w *world) env(folder string) map[string]string {
+	m := map[string]string{}
+	for _, kv := range w.spec(folder).Env {
+		k, v, _ := strings.Cut(kv, "=")
+		m[k] = v
+	}
+	return m
+}
+
+func (w *world) file(folder string) map[string]any {
+	w.t.Helper()
+	b, err := os.ReadFile(w.h.Layout.NestSettings(folder))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		w.t.Fatalf("%v\n%s", err, b)
+	}
+	return m
+}
+
+func (w *world) fileText(path string) string {
+	b, _ := os.ReadFile(path)
+	return string(b)
+}
+
+func (w *world) denyRules(folder string) []any {
+	d, _ := w.file(folder)["permissions"].(map[string]any)["deny"].([]any)
+	return d
+}
+
+func (w *world) setBusy(folder string, busy bool) {
+	w.busy[folder] = busy
+	w.c.Publish(facts.SetBusy(facts.BusySessions, folder, busy))
+	w.h.Settle()
+}
+
+func (w *world) restartNow(folder string) {
+	w.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: "apply", Now: true})
+	w.h.Settle()
+}
+
+// writeRaw writes a settings file of Claude Code's.
+func writeRaw(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hasArg(args []string, a string) bool {
+	for _, x := range args {
+		if x == a {
+			return true
+		}
+	}
+	return false
+}
+
+func argAfter(args []string, a string) (string, bool) {
+	for i, x := range args {
+		if x == a && i+1 < len(args) {
+			return args[i+1], true
+		}
+	}
+	return "", false
+}
+
+// service is the keeper's report of a folder's service.
+func (w *world) service(folder string) ipc.ServiceProc {
+	w.t.Helper()
+	for _, s := range w.h.Keeper.Services() {
+		if s.Folder == folder {
+			return s
+		}
+	}
+	w.t.Fatalf("no service of %s", folder)
+	return ipc.ServiceProc{}
+}
+
+func (w *world) advance(d time.Duration) { w.h.Advance(d) }
+
+var errShell = errors.New("no shell")

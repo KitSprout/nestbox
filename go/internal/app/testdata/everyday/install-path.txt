@@ -1,0 +1,8 @@
+$ nestbox install
+Downloading Claude Code 2.1.345...
+nestbox is installed. The entry is online as studio/entry in the Claude app.
+
+~/.local/bin is not on PATH. To run nestbox by name, add this line to ~/.zshrc:
+  export PATH="$HOME/.local/bin:$PATH"
+Or run it as ~/.local/bin/nestbox.
+Next: ~/.local/bin/nestbox add <path>

@@ -1,0 +1,6 @@
+$ nestbox status
+studio  online  nestbox 0.2.0  Claude Code 2.1.345  login valid  zone +08:00
+
+FOLDER   STATE   SESSIONS  LAST ACTIVE       EVENTS  REASON
+entry    online  1         2026-12-16 20:57  -       -
+journal  online  1         2026-12-16 20:41  -       -

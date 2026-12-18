@@ -1,0 +1,13 @@
+$ nestbox settings
+host_name           = studio
+update.claude       = auto
+update.nestbox      = auto
+backup.destination  = -
+usage.record        = false
+protect.files       = true
+
+FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
+entry    default          off      opus    -          host       -
+journal  acceptEdits      off      sonnet  messages   folder     accept
+
+Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.

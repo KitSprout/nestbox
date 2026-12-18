@@ -1,0 +1,539 @@
+// Package ccsettings reads and writes Claude Code's own settings files as
+// nestbox uses them: which files apply to a folder or the entry, by level;
+// reading a key with its file; one change made a pure plan with the exact
+// difference to show for confirmation; applying a plan by the shared-file
+// rule so that only that value changes and the file stays valid JSON; and
+// the plan that reverts a recorded write. Managed settings are read, never
+// written.
+package ccsettings
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/fsx"
+	"nestbox/internal/logx"
+)
+
+// A settings file or folder that a write creates gets the modes a hand edit
+// gives under the usual umask; an existing file keeps its own mode.
+const (
+	newFileMode = 0o644
+	newDirMode  = 0o755
+)
+
+// diffContext is the number of unchanged lines shown around a change.
+const diffContext = 2
+
+// Reason codes of the refusals, for the log and for the caller's event.
+const (
+	codeManaged   = "settings_managed"
+	codeNotTarget = "settings_not_target"
+	codeNotJSON   = "settings_not_json"
+	codeNotObject = "settings_not_object"
+	codeNotList   = "settings_not_list"
+	codeNoChange  = "settings_no_change"
+	codeStale     = "settings_value_changed"
+	codeBadPath   = "settings_bad_path"
+	codeBadValue  = "settings_bad_value"
+	codeBadOp     = "settings_bad_op"
+	codeWrongFile = "settings_wrong_file"
+)
+
+var (
+	// ErrNotJSON: the settings file does not parse as JSON; it is left as it
+	// is. The same error as fsx's, so either name matches.
+	ErrNotJSON = fsx.ErrNotJSON
+	// ErrNotObject: the file, or a value on the key path, is not a JSON
+	// object.
+	ErrNotObject = errors.New("not a JSON object")
+	// ErrNotList: a list operation on a value that is not a list.
+	ErrNotList = errors.New("the value is not a list")
+	// ErrNoChange: the change would leave the file as it is.
+	ErrNoChange = errors.New("the setting already has that value")
+	// ErrStale: the value at the key path changed since the plan was made.
+	ErrStale = errors.New("the value changed since the change was shown")
+	// ErrBadPath, ErrBadValue, ErrBadOp: a malformed change.
+	ErrBadPath  = errors.New("invalid key path")
+	ErrBadValue = errors.New("the value is not valid JSON")
+	ErrBadOp    = errors.New("unknown operation")
+	// ErrWrongFile: a revert read against a file other than the record's.
+	ErrWrongFile = errors.New("the record is of another file")
+)
+
+// Path is a key path: the keys from the file's top object down.
+type Path []string
+
+// ParsePath splits a dotted key path such as "permissions.defaultMode".
+func ParsePath(s string) (Path, error) {
+	p := Path(strings.Split(s, "."))
+	if err := p.check(); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (p Path) check() error {
+	if len(p) == 0 {
+		return logx.Code(ErrBadPath, codeBadPath)
+	}
+	for _, k := range p {
+		if k == "" {
+			return logx.Code(fmt.Errorf("%q: %w", p.String(), ErrBadPath), codeBadPath)
+		}
+	}
+	return nil
+}
+
+func (p Path) String() string { return strings.Join(p, ".") }
+
+// Value is the value at a key path, or its absence.
+type Value struct {
+	Present bool
+	Raw     json.RawMessage
+}
+
+// Equal compares two values as JSON, ignoring spacing and key order.
+func (v Value) Equal(w Value) bool {
+	if v.Present != w.Present {
+		return false
+	}
+	return !v.Present || jsonEqual(v.Raw, w.Raw)
+}
+
+type valueJSON struct {
+	Present bool            `json:"present"`
+	Value   json.RawMessage `json:"value,omitempty"`
+}
+
+func (v Value) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	if v.Present {
+		if err := json.Compact(&buf, v.Raw); err != nil {
+			return nil, err
+		}
+	}
+	return json.Marshal(valueJSON{Present: v.Present, Value: buf.Bytes()})
+}
+
+func (v *Value) UnmarshalJSON(b []byte) error {
+	var j valueJSON
+	if err := json.Unmarshal(b, &j); err != nil {
+		return err
+	}
+	*v = Value{Present: j.Present, Raw: j.Value}
+	return nil
+}
+
+func jsonEqual(a, b []byte) bool {
+	decode := func(raw []byte) (any, error) {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		var v any
+		err := dec.Decode(&v)
+		return v, err
+	}
+	va, err1 := decode(a)
+	vb, err2 := decode(b)
+	return err1 == nil && err2 == nil && reflect.DeepEqual(normalNumbers(va), normalNumbers(vb))
+}
+
+// normalNumbers makes 1 and 1.0 the same number.
+func normalNumbers(v any) any {
+	switch t := v.(type) {
+	case json.Number:
+		if f, err := strconv.ParseFloat(string(t), 64); err == nil {
+			return f
+		}
+		return string(t)
+	case []any:
+		for i := range t {
+			t[i] = normalNumbers(t[i])
+		}
+	case map[string]any:
+		for k := range t {
+			t[k] = normalNumbers(t[k])
+		}
+	}
+	return v
+}
+
+// Content is one settings file as read.
+type Content struct {
+	File     File
+	Exists   bool
+	Data     []byte
+	ParseErr error // set when the file exists and does not parse as JSON
+	ReadErr  error // set when the file exists and could not be read (ReadAll)
+}
+
+// Read reads a settings file. A missing file is no error; one that does not
+// parse is returned with ParseErr; an error is a file that cannot be read.
+func Read(f File) (Content, error) {
+	data, ok, err := fsx.ReadIfExists(f.Path)
+	if err != nil {
+		return Content{File: f}, err
+	}
+	c := Content{File: f, Exists: ok, Data: data}
+	if ok && !json.Valid(data) {
+		c.ParseErr = logx.Code(fmt.Errorf("%s: %w", f.Path, ErrNotJSON), codeNotJSON)
+	}
+	return c, nil
+}
+
+// doc parses the content; a missing file is an empty object.
+func (c Content) doc() (*doc, error) {
+	if c.ParseErr != nil {
+		return nil, c.ParseErr
+	}
+	if c.Exists && !json.Valid(c.Data) {
+		return nil, logx.Code(fmt.Errorf("%s: %w", c.File.Path, ErrNotJSON), codeNotJSON)
+	}
+	var d *doc
+	if c.Exists {
+		d = newDoc(c.Data)
+	} else {
+		d = newDoc(nil)
+	}
+	if d.root.kind != '{' {
+		return nil, logx.Code(fmt.Errorf("%s: the file is %w", c.File.Path, ErrNotObject), codeNotObject)
+	}
+	return d, nil
+}
+
+// Get reads the value at a key path; a path through a value that is not an
+// object is absent.
+func (c Content) Get(p Path) (Value, error) {
+	if err := p.check(); err != nil {
+		return Value{}, err
+	}
+	d, err := c.doc()
+	if err != nil {
+		return Value{}, err
+	}
+	return d.get(p), nil
+}
+
+func (d *doc) get(p Path) Value {
+	_, _, val, _ := d.lookup(p)
+	if val == nil {
+		return Value{}
+	}
+	return Value{Present: true, Raw: json.RawMessage(d.b[val.start:val.end])}
+}
+
+// Op is the one operation of a change.
+type Op int
+
+const (
+	OpSet        Op = iota + 1 // set the key to Value
+	OpRemove                   // remove the key
+	OpAddItem                  // add Value to the list at the key, creating the list
+	OpRemoveItem               // remove every item equal to Value from the list at the key
+)
+
+func (o Op) String() string {
+	switch o {
+	case OpSet:
+		return "set"
+	case OpRemove:
+		return "remove"
+	case OpAddItem:
+		return "add"
+	case OpRemoveItem:
+		return "remove-item"
+	}
+	return fmt.Sprintf("Op(%d)", int(o))
+}
+
+// Change is one Claude Code setting change: a key path and one operation.
+type Change struct {
+	Path  Path
+	Op    Op
+	Value json.RawMessage // the value set, or the list item; unused for OpRemove
+}
+
+// Write is a planned change of one settings file: what the confirmation
+// shows and what Apply carries out.
+type Write struct {
+	File    File
+	Path    Path
+	Op      Op
+	Value   json.RawMessage
+	Before  Value // the whole value at the key path before
+	After   Value // and after
+	Creates bool  // the file does not exist and is created
+	Diff    string
+	// NoEffect, when set, says why the value written has no effect in this
+	// file (permissions.defaultMode auto or bypassPermissions outside the
+	// user settings).
+	NoEffect string
+}
+
+// Plan makes the write of one change to the file read as c. It touches no
+// file. Refused: managed settings and any file but the user, local and
+// shared files; a file that does not parse or is not an object; a malformed
+// change; a change that would leave the file as it is.
+func Plan(c Content, ch Change) (Write, error) {
+	switch c.File.Scope {
+	case Managed:
+		return Write{}, logx.Code(fmt.Errorf("%s: %w", c.File.Path, ErrManaged), codeManaged)
+	case User, Local, Shared:
+	default:
+		return Write{}, logx.Code(fmt.Errorf("%s (%v): %w", c.File.Path, c.File.Scope, ErrNotTarget), codeNotTarget)
+	}
+	if err := ch.check(); err != nil {
+		return Write{}, err
+	}
+	d, err := c.doc()
+	if err != nil {
+		return Write{}, err
+	}
+	w := Write{File: c.File, Path: ch.Path, Op: ch.Op, Value: ch.Value, Before: d.get(ch.Path), Creates: !c.Exists}
+	if ch.Op == OpAddItem && containsItem(w.Before, ch.Value) {
+		return Write{}, noChange(ch)
+	}
+	next, err := edit(d, ch)
+	if err != nil {
+		return Write{}, err
+	}
+	w.After = newDoc(next).get(ch.Path)
+	if w.Before.Equal(w.After) {
+		return Write{}, noChange(ch)
+	}
+	w.Diff = diff(c.Data, next)
+	w.NoEffect = noEffect(c.File.Scope, ch.Path, w.After)
+	return w, nil
+}
+
+func noChange(ch Change) error {
+	return logx.Code(fmt.Errorf("%s: %w", ch.Path, ErrNoChange), codeNoChange)
+}
+
+func (ch Change) check() error {
+	if err := ch.Path.check(); err != nil {
+		return err
+	}
+	switch ch.Op {
+	case OpRemove:
+		return nil
+	case OpSet, OpAddItem, OpRemoveItem:
+		if !json.Valid(ch.Value) {
+			return logx.Code(fmt.Errorf("%s: %w", ch.Path, ErrBadValue), codeBadValue)
+		}
+		return nil
+	}
+	return logx.Code(fmt.Errorf("%v: %w", ch.Op, ErrBadOp), codeBadOp)
+}
+
+func containsItem(list Value, item json.RawMessage) bool {
+	if !list.Present {
+		return false
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(list.Raw, &items) != nil {
+		return false
+	}
+	for _, it := range items {
+		if jsonEqual(it, item) {
+			return true
+		}
+	}
+	return false
+}
+
+// edit applies a change to a parsed text and returns the new text.
+func edit(d *doc, ch Change) ([]byte, error) {
+	var out []byte
+	var err error
+	switch ch.Op {
+	case OpSet:
+		out, err = d.set(ch.Path, ch.Value)
+	case OpRemove:
+		out = d.remove(ch.Path)
+	case OpAddItem:
+		out, err = d.addItem(ch.Path, ch.Value)
+	case OpRemoveItem:
+		out, err = d.removeItem(ch.Path, ch.Value)
+	}
+	switch {
+	case errors.Is(err, ErrNotObject):
+		return nil, logx.Code(fmt.Errorf("%s: a value on the key path is %w", ch.Path, err), codeNotObject)
+	case errors.Is(err, ErrNotList):
+		return nil, logx.Code(fmt.Errorf("%s: %w", ch.Path, err), codeNotList)
+	}
+	return out, err
+}
+
+// noEffect: auto and bypassPermissions as permissions.defaultMode take
+// effect only from the user settings.
+func noEffect(scope Scope, p Path, after Value) string {
+	if scope == User || p.String() != "permissions.defaultMode" || !after.Present {
+		return ""
+	}
+	var mode string
+	if json.Unmarshal(after.Raw, &mode) != nil {
+		return ""
+	}
+	if mode == "auto" || mode == "bypassPermissions" {
+		return "Claude Code takes the " + mode + " mode as the default only from the user settings; in this file it has no effect"
+	}
+	return ""
+}
+
+// Apply carries out a write by the shared-file rule: the file is read
+// again, the change is made on what it holds now, only that value changes,
+// and the file is replaced in one step keeping its permissions. Refused,
+// with nothing written: the value at the key path is no longer the one the
+// plan showed; the file no longer parses or is not an object; the file kept
+// changing.
+func Apply(ctx context.Context, clk clock.Clock, log *logx.Logger, w Write) error {
+	if _, err := os.Stat(filepath.Dir(w.File.Path)); err != nil {
+		if err := os.MkdirAll(filepath.Dir(w.File.Path), newDirMode); err != nil {
+			return err
+		}
+	}
+	ch := Change{Path: w.Path, Op: w.Op, Value: w.Value}
+	// already is decided by the last reading of the file, the one whose
+	// result counts.
+	already := false
+	err := fsx.UpdateShared(ctx, clk, w.File.Path, func(old []byte, exists bool) ([]byte, error) {
+		already = false
+		d, err := Content{File: w.File, Exists: exists, Data: old}.doc()
+		if err != nil {
+			return nil, err
+		}
+		cur := d.get(w.Path)
+		if cur.Equal(w.After) {
+			// The key holds the value written already: another writer
+			// replaced the file after this write and kept it, or set the
+			// same value. Nothing is left to write.
+			already = true
+			return old, nil
+		}
+		if !cur.Equal(w.Before) {
+			return nil, logx.Code(fmt.Errorf("%s in %s: %w", w.Path, w.File.Path, ErrStale), codeStale)
+		}
+		return edit(d, ch)
+	}, fsx.SharedOptions{JSON: true, NewMode: newFileMode})
+	if err != nil {
+		return err
+	}
+	msg := "Claude Code setting written"
+	if already {
+		msg = "Claude Code setting already in the file; nothing written"
+	}
+	log.Info("settings_write", msg, "file", w.File.Path, "scope", w.File.Scope.String(),
+		"key", w.Path.String(), "change", w.Op.String())
+	return nil
+}
+
+// Record is what is kept of an applied write: the file, the key path, the
+// value before and the value written.
+type Record struct {
+	File    string `json:"file"`
+	Path    Path   `json:"key"`
+	Before  Value  `json:"before"`
+	Written Value  `json:"written"`
+}
+
+// Record is the record of the write once applied.
+func (w Write) Record() Record {
+	return Record{File: w.File.Path, Path: w.Path, Before: w.Before, Written: w.After}
+}
+
+// Reversal is the plan that reverts a recorded write. When Changed, the
+// value at the key path is no longer the one written: Present is shown
+// beside the recorded value before, and Write is carried out only if the
+// user chooses the recorded one.
+type Reversal struct {
+	Write   Write
+	Changed bool
+	Present Value
+}
+
+// Revert plans writing back the recorded value before (removing the key
+// where it was absent) to the file read as c.
+func Revert(c Content, r Record) (Reversal, error) {
+	if filepath.Clean(c.File.Path) != filepath.Clean(r.File) {
+		return Reversal{}, logx.Code(fmt.Errorf("%s, not %s: %w", r.File, c.File.Path, ErrWrongFile), codeWrongFile)
+	}
+	present, err := c.Get(r.Path)
+	if err != nil {
+		return Reversal{}, err
+	}
+	ch := Change{Path: r.Path, Op: OpRemove}
+	if r.Before.Present {
+		ch = Change{Path: r.Path, Op: OpSet, Value: r.Before.Raw}
+	}
+	w, err := Plan(c, ch)
+	if err != nil {
+		return Reversal{}, err
+	}
+	return Reversal{Write: w, Changed: !present.Equal(r.Written), Present: present}, nil
+}
+
+// Blocked returns the entry of a blacklist of key paths that covers p: the
+// entry itself, a key above it, or a key below it (writing a key would
+// replace what is below it).
+func Blocked(p Path, blacklist []string) (string, bool) {
+	for _, e := range blacklist {
+		ep := strings.Split(e, ".")
+		n := min(len(ep), len(p))
+		if n > 0 && reflect.DeepEqual([]string(p[:n]), ep[:n]) {
+			return e, true
+		}
+	}
+	return "", false
+}
+
+// diff is the change from old to next as the lines of one stretch, removed
+// lines marked "-", added ones "+", with a little context; every edit splices
+// one stretch of the text. It carries no headers: the file is named beside it.
+func diff(old, next []byte) string {
+	a, b := lines(old), lines(next)
+	p := 0
+	for p < len(a) && p < len(b) && a[p] == b[p] {
+		p++
+	}
+	s := 0
+	for s < len(a)-p && s < len(b)-p && a[len(a)-1-s] == b[len(b)-1-s] {
+		s++
+	}
+	from := max(0, p-diffContext)
+	toA := min(len(a), len(a)-s+diffContext)
+	var sb strings.Builder
+	for i := from; i < p; i++ {
+		sb.WriteString(" " + a[i] + "\n")
+	}
+	for i := p; i < len(a)-s; i++ {
+		sb.WriteString("-" + a[i] + "\n")
+	}
+	for i := p; i < len(b)-s; i++ {
+		sb.WriteString("+" + b[i] + "\n")
+	}
+	for i := len(a) - s; i < toA; i++ {
+		sb.WriteString(" " + a[i] + "\n")
+	}
+	return sb.String()
+}
+
+func lines(b []byte) []string {
+	if len(b) == 0 {
+		return nil
+	}
+	out := strings.Split(string(b), "\n")
+	if out[len(out)-1] == "" {
+		out = out[:len(out)-1]
+	}
+	return out
+}

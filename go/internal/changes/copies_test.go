@@ -1,0 +1,262 @@
+package changes_test
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/changes"
+	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/coretest"
+	"nestbox/internal/events"
+)
+
+// pendingEdit is the one pending direct edit, if any.
+func (w *world) pendingEdit() (change.RecordReply, bool) {
+	var l change.ListReply
+	w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, map[string]bool{"all": true}), &l)
+	for _, c := range l.Changes {
+		if c.Kind == changes.KindDirectEdit && c.State == "pending" {
+			return c, true
+		}
+	}
+	return change.RecordReply{}, false
+}
+
+func TestAHandEditNeedingConfirmationIsHeldPendingAndNotApplied(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	edited := w.folder + "permission_mode = \"plan\"\n"
+	writeFile(t, w.Layout.FolderSettings(), edited)
+	w.Advance(6 * time.Second)
+	rec, ok := w.pendingEdit()
+	if !ok || rec.Source != "a direct edit" || !strings.Contains(rec.Description, "permission_mode") {
+		t.Fatalf("no pending direct edit: %+v", rec)
+	}
+	if keyMode.For(w.o.c.Settings(), "web").Set {
+		t.Fatal("the edit was applied")
+	}
+	if len(w.EventsOf("unconfirmed_change_detected")) != 1 {
+		t.Fatal("no event")
+	}
+	w.Advance(30 * time.Second)
+	if len(w.EventsOf("unconfirmed_change_detected")) != 1 {
+		t.Fatal("the same edit was taken up again")
+	}
+	// Rejected: the file is put back byte for byte, the edit kept.
+	w.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: rec.ID})
+	if readFile(t, w.Layout.FolderSettings()) != w.folder {
+		t.Fatalf("not put back:\n%s", readFile(t, w.Layout.FolderSettings()))
+	}
+	saved, _ := os.ReadDir(w.Layout.Rejected())
+	if len(saved) != 1 {
+		t.Fatalf("rejected content kept: %d", len(saved))
+	}
+	if ev := w.Events(false); len(filterCode(ev, "unconfirmed_change_detected")) != 0 {
+		t.Fatal("the event is still open")
+	}
+}
+
+func TestAConfirmedHandEditIsAppliedAndRestartsWhenIdle(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	writeFile(t, w.Layout.FolderSettings(), w.folder+"capacity = 3\n")
+	w.Advance(6 * time.Second)
+	rec, _ := w.pendingEdit()
+	p := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpDisplay, change.IDArgs{ID: rec.ID}))
+	w.confirmByCode(p)
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); !v.Set || v.V != 3 {
+		t.Fatalf("not applied: %+v", v)
+	}
+	w.Advance(6 * time.Second)
+	if _, ok := w.pendingEdit(); ok {
+		t.Fatal("the confirmed edit is pending again")
+	}
+}
+
+func TestAHandEditOfSettingsAppliedAtOnceIsAppliedAndRecorded(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[limits]\nlog_retention = \"48h\"\n")
+	w.Advance(6 * time.Second)
+	if keyRetention.Get(w.o.c.Settings()) != 48*time.Hour {
+		t.Fatal("not applied")
+	}
+	var l change.ListReply
+	w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, map[string]bool{"all": true}), &l)
+	if len(l.Changes) == 0 || l.Changes[0].Kind != changes.KindDirectEdit || l.Changes[0].State != "applied" ||
+		l.Changes[0].New != `"48h"` {
+		t.Fatalf("record %+v", l.Changes)
+	}
+	if len(w.EventsOf("unconfirmed_change_detected")) != 0 {
+		t.Fatal("an event for a setting applied at once")
+	}
+	r := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: l.Changes[0].ID}))
+	if r.State != "applied" || keyRetention.Get(w.o.c.Settings()) != 720*time.Hour {
+		t.Fatalf("revert %+v", r)
+	}
+}
+
+func TestAMalformedSettingsFileOpensConfigInvalidAndTheCopyStays(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "schema = 1\n[usage]\ninterval = \"20m\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[usage\n")
+	w.Advance(6 * time.Second)
+	if len(filterCode(w.Events(false), "config_invalid")) != 1 || keyInterval.Get(w.o.c.Settings()) != 20*time.Minute {
+		t.Fatal("no config_invalid, or the copy left force")
+	}
+	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[usage]\ninterval = \"20m\"\n")
+	w.Advance(6 * time.Second)
+	if len(filterCode(w.Events(false), "config_invalid")) != 0 {
+		t.Fatal("still open after the fix")
+	}
+}
+
+func TestAHandEditOfAFoldersShortNameIsRefusedOnceAndLeftAsWritten(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	renamed := strings.Replace(w.folder, `"web"`, `"www"`, 1)
+	writeFile(t, w.Layout.FolderSettings(), renamed)
+	w.Advance(16 * time.Second)
+	if readFile(t, w.Layout.FolderSettings()) != renamed {
+		t.Fatal("the file was put back without the user's word")
+	}
+	if n := len(w.EventsOf("change_refused")); n != 1 {
+		t.Fatalf("refusals recorded: %d", n)
+	}
+	if !w.o.c.Settings().HasFolder("web") {
+		t.Fatal("the rename took effect")
+	}
+}
+
+func TestAHandAddedFolderEntryIsPendingAndOnConfirmationGoesThroughTheFoldersAdd(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	writeFile(t, w.Layout.FolderSettings(), w.folder+"\n[[folder]]\nshort = \"api\"\npath = \"/srv/api\"\n")
+	w.Advance(6 * time.Second)
+	rec, ok := w.pendingEdit()
+	if !ok || !strings.Contains(rec.Description, "add folder api at /srv/api") {
+		t.Fatalf("not pending: %+v", rec)
+	}
+	if w.o.c.Settings().HasFolder("api") {
+		t.Fatal("applied before confirmation")
+	}
+	p := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpDisplay, change.IDArgs{ID: rec.ID}))
+	w.confirmByCode(p)
+	if len(w.o.listed) != 1 || !strings.Contains(w.o.listed[0], `"path":"/srv/api"`) ||
+		!strings.Contains(w.o.listed[0], `"source":"direct_edit:`+rec.ID+`"`) {
+		t.Fatalf("the folders add was not asked for: %v", w.o.listed)
+	}
+	if !w.o.c.Settings().HasFolder("api") {
+		t.Fatal("the confirmed copy lacks the entry")
+	}
+}
+
+func TestAHandRemovedFolderEntryIsPendingAndOnConfirmationGoesThroughTheFoldersRemoval(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	writeFile(t, w.Layout.FolderSettings(), "schema = 1\n")
+	w.Advance(6 * time.Second)
+	rec, ok := w.pendingEdit()
+	if !ok || !strings.Contains(rec.Description, "remove folder web") {
+		t.Fatalf("not pending: %+v", rec)
+	}
+	w.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: rec.ID})
+	if !strings.Contains(readFile(t, w.Layout.FolderSettings()), "web") {
+		t.Fatal("rejecting did not put the entry back")
+	}
+	writeFile(t, w.Layout.FolderSettings(), "schema = 1\n")
+	w.Advance(6 * time.Second)
+	rec, _ = w.pendingEdit()
+	p := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpDisplay, change.IDArgs{ID: rec.ID}))
+	w.confirmByCode(p)
+	if len(w.o.listed) != 1 || !strings.Contains(w.o.listed[0], `"short":"web"`) {
+		t.Fatalf("the folders removal was not asked for: %v", w.o.listed)
+	}
+}
+
+func TestAPendingDirectEditSurvivesAWardenRestartAndIsNotProposedTwice(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	writeFile(t, w.Layout.FolderSettings(), w.folder+"capacity = 3\n")
+	w.Advance(6 * time.Second)
+	first, _ := w.pendingEdit()
+	w.Restart()
+	w.Advance(6 * time.Second)
+	again, ok := w.pendingEdit()
+	if !ok || again.ID != first.ID {
+		t.Fatalf("after the restart: %+v", again)
+	}
+	if keyCapacity.For(w.o.c.Settings(), "web").Set {
+		t.Fatal("the restart took up the unconfirmed edit")
+	}
+	writeFile(t, w.Layout.FolderSettings(), w.folder)
+	w.Advance(6 * time.Second)
+	if _, ok := w.pendingEdit(); ok {
+		t.Fatal("an edit put back by hand is still pending")
+	}
+}
+
+func TestAModulesConfirmedWriteIsNotADirectEdit(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	if _, err := w.o.c.SettingsFiles().Edit(settingsFolders(), appendFolder("api", w.web+"/api")); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(6 * time.Second)
+	if _, ok := w.pendingEdit(); ok || !w.o.c.Settings().HasFolder("api") {
+		t.Fatal("a module's write was taken for a direct edit")
+	}
+}
+
+func filterCode(ev []events.Event, code string) []events.Event {
+	var out []events.Event
+	for _, e := range ev {
+		if e.Code == code {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func TestAFileMadeByHandAfterTheFirstStartIsADirectEditAcrossARestart(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[entry]\npermission_mode = \"plan\"\n")
+	w.Advance(6 * time.Second)
+	first, ok := w.pendingEdit()
+	if !ok {
+		t.Fatal("not held pending")
+	}
+	w.Restart()
+	w.Advance(6 * time.Second)
+	if again, ok := w.pendingEdit(); !ok || again.ID != first.ID || keyEntryMode.Get(w.o.c.Settings()).Set {
+		t.Fatalf("after the restart: %+v", again)
+	}
+}
+
+func TestAModuleWriteDuringAPendingHandEditKeepsItsIDAndBothChanges(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	writeFile(t, w.Layout.FolderSettings(), w.folder+"capacity = 3\n")
+	w.Advance(6 * time.Second)
+	first, _ := w.pendingEdit()
+	if _, err := w.o.c.SettingsFiles().Edit(settingsFolders(), appendFolder("api", w.web+"/api")); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(12 * time.Second)
+	again, ok := w.pendingEdit()
+	if !ok || again.ID != first.ID {
+		t.Fatalf("the pending edit was proposed again: %+v", again)
+	}
+	if keyCapacity.For(w.o.c.Settings(), "web").Set || !w.o.c.Settings().HasFolder("api") {
+		t.Fatal("the module write or the pending edit is wrong in force")
+	}
+	p := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpDisplay, change.IDArgs{ID: first.ID}))
+	w.confirmByCode(p)
+	if !keyCapacity.For(w.o.c.Settings(), "web").Set || !w.o.c.Settings().HasFolder("api") {
+		t.Fatalf("confirming lost one of the changes:\n%s", readFile(t, w.Layout.FolderSettings()))
+	}
+}

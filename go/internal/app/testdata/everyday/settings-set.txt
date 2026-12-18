@@ -1,0 +1,3 @@
+$ nestbox settings set backup.destination ~/backups
+Set backup.destination to ~/backups now (currently unset)? [y/N] y
+backup.destination is ~/backups.

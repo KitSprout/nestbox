@@ -1,0 +1,353 @@
+// Package coredecl holds the core's own declarations: its settings keys, its
+// operations, tools and commands with their arguments and replies, its tables
+// and its stated limits. The core registers them; modules and tests name the
+// operations and tools through these constants.
+package coredecl
+
+import (
+	"encoding/json"
+	"time"
+
+	"nestbox/internal/core/change"
+	"nestbox/internal/decl"
+	"nestbox/internal/settings"
+)
+
+// KeyChangeExpiry is how long a pending change waits for its confirmation.
+var KeyChangeExpiry = settings.Duration("changes.expiry", "24h", decl.Host,
+	settings.Confirm(decl.AtOnce), settings.Doc("A pending change expires after this."),
+	settings.Details("A change that waits longer is marked expired and nothing is applied; ask for it again. A hand edit "+
+		"that waits for your answer does not expire."),
+	settings.Example("3d", "Give yourself three days to answer."))
+
+// The update keys shared by Claude Code's updates and nestbox's own, declared
+// here so both modules read one key.
+var (
+	KeyCheckInterval = settings.Duration("update.check_interval", "24h", decl.Host,
+		settings.Confirm(decl.AtOnce), settings.Min(time.Minute),
+		settings.Doc("Time between update checks, of Claude Code and of nestbox."),
+		settings.Details("`nestbox update run` checks at once, whatever the interval."),
+		settings.Example("6h", "Check four times a day."))
+	KeyCheckFailedAfter = settings.Duration("update.check_failed_after", "168h", decl.Host,
+		settings.Confirm(decl.AtOnce), settings.Min(time.Minute),
+		settings.Doc("With no successful update check this long, status carries a warning mark and an event opens."),
+		settings.Details("The events are `claude_check_failed` and `nestbox_check_failed`. The versions in use keep running "+
+			"meanwhile."),
+		settings.Example("2d", "Be told after two days without a successful check."))
+	// KeyRestart is the one switch for every restart an update causes.
+	KeyRestart = settings.String("update.restart", RestartIdle, decl.Host, settings.OneOf(RestartIdle, RestartNow),
+		settings.Confirm(decl.AtOnce),
+		settings.Doc("After an update of Claude Code or nestbox, services restart when idle (idle) or at once, one at a time (now)."),
+		settings.Details("`now` does not wait for a turn in progress."),
+		settings.Example("now", "Move the services to a new version without waiting."))
+)
+
+// Reserved keys, of one-shot runs and timed triggers, which nestbox does not
+// have: each is declared, has no effect and is refused as reserved.
+var (
+	KeyRunsTimeout = settings.Duration("runs.timeout", "10m", decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nestbox has no one-shot runs; setting it is refused"),
+		settings.Doc("The time cap of a one-shot run."))
+	KeyRunsMaxCost = settings.Float("runs.max_cost_usd", 1, decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nestbox has no one-shot runs; setting it is refused"),
+		settings.Doc("The cost cap of a one-shot run, in US dollars."))
+	KeyRunsPerFolder = settings.Int("runs.per_folder", 1, decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nestbox has no one-shot runs; setting it is refused"),
+		settings.Doc("How many one-shot runs a folder has at a time."))
+	KeySchedule = settings.Items("rules.schedule", []any{}, decl.Rules,
+		settings.Reserved("nestbox has no timed triggers; setting it is refused"),
+		settings.Doc("The [[schedule]] tables: timed triggers, each naming a folder and a task."))
+)
+
+// The values of KeyRestart.
+const (
+	RestartIdle = "idle"
+	RestartNow  = "now"
+)
+
+// Operation names of the core.
+const (
+	OpPropose  = "change_propose"
+	OpConfirm  = "change_confirm"
+	OpReject   = "change_reject"
+	OpRevert   = "change_revert"
+	OpDisplay  = "change_display"
+	OpList     = "change_list"
+	OpShow     = "change_show"
+	OpStatus   = "change_status"
+	OpUpdate   = "update"
+	OpUpdateNw = "update_now"
+	OpToolCall = "tool_call"
+	OpSignal   = "hook_signal"
+)
+
+// Tool names of the core.
+const (
+	ToolPropose     = "propose_change"
+	ToolConfirm     = "confirm_change"
+	ToolReject      = "reject_change"
+	ToolCheckUpdate = "check_update"
+)
+
+// SignalArgs are the arguments of a hook signal. ID is the hook's own id
+// for it, which a spooled copy of the same signal carries too.
+type SignalArgs struct {
+	Event   string          `json:"event"`
+	ID      string          `json:"id,omitempty"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+// ToolCallArgs are the arguments of a tool call.
+type ToolCallArgs struct {
+	Name string          `json:"name"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+// UpdatePart is one module's answer to an update request.
+type UpdatePart struct {
+	Module string `json:"module"`
+	Text   string `json:"text"`
+	// Key and State, when the module has them, are the part's stable
+	// fields: the name it goes by in the JSON form and what it holds.
+	Key   string `json:"key,omitempty"`
+	State any    `json:"state,omitempty"`
+	// Row, when the module has one, is the part as a row of the update
+	// table; the JSON form of the command gives State instead.
+	Row *UpdateRow `json:"row,omitempty"`
+}
+
+// UpdateRow is one program in the update table.
+type UpdateRow struct {
+	Program   string    `json:"program"`
+	Version   string    `json:"version"`
+	Channel   string    `json:"channel,omitempty"`
+	Mode      string    `json:"mode"`
+	LastCheck time.Time `json:"last_check,omitzero"`
+	// State is how its updates stand, a few words.
+	State string `json:"state"`
+}
+
+// UpdateReply is the answer of update and update_now.
+type UpdateReply struct {
+	Parts []UpdatePart `json:"parts"`
+}
+
+var ops = []decl.Op{
+	{Name: OpPropose, Kind: decl.Change, Args: change.ProposeArgs{}, Reply: change.Proposed{},
+		Doc: "Propose a nestbox change, or apply one that needs no confirmation."},
+	{Name: OpConfirm, Kind: decl.Change, Args: change.ConfirmArgs{}, Reply: change.StateReply{},
+		Doc: "Confirm a pending change: with its description from the entry, with the code from a terminal."},
+	{Name: OpReject, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.StateReply{},
+		Doc: "Withdraw or reject a pending change."},
+	{Name: OpRevert, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.Proposed{},
+		Doc: "Undo a recorded change, by proposing the previous version."},
+	{Name: OpDisplay, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.Proposed{},
+		Doc: "Show a pending change to a terminal that asks the yes/no question about it."},
+	{Name: OpList, Kind: decl.Query, Args: change.ListArgs{}, Reply: change.ListReply{},
+		Doc: "List the changes waiting for the user, or with all every recorded change, newest first."},
+	{Name: OpShow, Kind: decl.Query, Args: change.IDArgs{}, Reply: change.RecordReply{},
+		Doc: "Show one recorded change."},
+	{Name: OpStatus, Kind: decl.Query, Args: change.IDArgs{}, Reply: change.StateReply{},
+		Doc: "Read a change's state, as recorded, without asking again."},
+	{Name: OpUpdate, Kind: decl.Query, Args: struct{}{}, Reply: UpdateReply{},
+		Doc: "Show the versions, the channel and the update state of Claude Code and nestbox."},
+	{Name: OpUpdateNw, Kind: decl.Action, Args: struct{}{}, Reply: UpdateReply{},
+		Doc: "Check for and start updates of Claude Code and nestbox now."},
+	{Name: OpToolCall, Kind: decl.ToolCall, Args: ToolCallArgs{}, Reply: json.RawMessage{},
+		Doc: "Carry out one call of a session tool."},
+	{Name: OpSignal, Kind: decl.HookRequest, Args: SignalArgs{}, Reply: struct{}{},
+		Doc: "Take one hook signal; it is acknowledged when it is queued."},
+}
+
+var tools = []decl.Tool{
+	{Name: ToolPropose, Op: OpPropose, Confirm: decl.Propose, EntryOnly: true,
+		Description: "Propose a nestbox change, or apply one that needs no confirmation.",
+		Schema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string"},` +
+			`"content":{"type":"object"}},"required":["kind","content"]}`)},
+	{Name: ToolConfirm, Op: OpConfirm, Confirm: decl.Asks, EntryOnly: true,
+		Description: "Confirm a pending nestbox change by its id and the description it was proposed with.",
+		Schema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
+			`"description":{"type":"string"}},"required":["id","description"]}`)},
+	{Name: ToolReject, Op: OpReject, Confirm: decl.NoConfirm, EntryOnly: true,
+		Description: "Withdraw or reject a pending nestbox change by its id.",
+		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
+	{Name: ToolCheckUpdate, Op: OpUpdateNw, Confirm: decl.NoConfirm,
+		Description: "Check for and start updates of Claude Code and nestbox now; results come later in status and events.",
+		Schema:      json.RawMessage(`{"type":"object","properties":{}}`)},
+}
+
+var commands = []decl.Command{
+	{Name: "changes", Brief: "list changes waiting for your answer",
+		Examples: []decl.Example{
+			{Line: "nestbox changes", Doc: "List what waits for your answer.", Output: "changes"},
+			{Line: "nestbox changes --all --limit 100", Doc: "List the last 100 changes in every state."},
+		},
+		Details: "A change waits here when it was asked for in an entry session, or when one of nestbox's settings files " +
+			"was edited by hand in a way that needs your confirmation. It expires after `changes.expiry`; one made " +
+			"by a hand edit stays until you answer it.\n\n" +
+			"STATE is pending, applying, applied, failed, rejected, expired or superseded (a newer change of the " +
+			"same thing replaced it).",
+		Synopsis: "nestbox changes [--all]", Kind: decl.CommandQuery, Op: OpList, Group: "changes",
+		Help:  "List the changes waiting for your answer; --all adds the others with their state, newest first.",
+		Flags: []decl.Flag{{Name: "all", Doc: "include the changes that are not pending"}},
+		List: &decl.List{Rows: "changes", Limit: 30, Empty: "No pending changes.", EmptyFiltered: "No changes are recorded.",
+			Footer:     "To answer one: nestbox changes confirm <id>",
+			FooterWhen: map[string]string{"state": "pending"},
+			Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"}, {Head: "FOLDER", Field: "folder"},
+				{Head: "DESCRIPTION", Field: "what", Sentence: true, Note: "reverted_by", NoteLabel: "reverted by"},
+				{Head: "FROM", Field: "source", Key: true}}}},
+	{Name: "changes show", Brief: "show one change and its state",
+		Examples: []decl.Example{
+			{Line: "nestbox changes show chg-7K3M", Doc: "See what a change does, who asked for it, when it takes effect and its state."},
+		},
+		Synopsis: "nestbox changes show <id>", Kind: decl.CommandQuery, Op: OpShow,
+		Group: "changes", Help: "Show one recorded change and its state.", Render: renderJSON},
+	{Name: "changes confirm", Brief: "confirm a pending change",
+		Examples: []decl.Example{
+			{Line: "nestbox changes confirm chg-7K3M", Doc: "Read a pending change and apply it by answering y.", Output: "changes-confirm"},
+		},
+		Details:  "Any answer but yes leaves the change pending; `nestbox changes reject` ends it.",
+		Synopsis: "nestbox changes confirm <id>", Kind: decl.CommandConfirm, Op: OpConfirm,
+		Group: "changes", Render: renderJSON,
+		Help: "Show a pending change and confirm it when you answer yes."},
+	{Name: "changes reject", Brief: "reject a pending change, or end a stalled one",
+		Examples: []decl.Example{
+			{Line: "nestbox changes reject chg-7K3M", Doc: "Turn a pending change down, so that nothing is applied."},
+		},
+		Details: "A confirmed change that keeps failing to apply is ended the same way: it is not tried again, and the " +
+			"steps already made stay.",
+		Synopsis: "nestbox changes reject <id>", Kind: decl.CommandConfirm, Op: OpReject,
+		Group: "changes", Help: "Reject a pending change.", Render: renderJSON},
+	{Name: "changes revert", Brief: "undo a recorded change",
+		Examples: []decl.Example{
+			{Line: "nestbox changes revert chg-7K3M", Doc: "Put back what an applied change replaced."},
+		},
+		Details: "Settings, Claude Code settings, expiries and enabling or disabling a folder can be undone. Adding or " +
+			"removing a folder, a restore and a deletion cannot: add or remove the folder again instead.\n\n" +
+			"Undoing is a change of its own: it asks first where the original did, and is recorded with the id of " +
+			"the change it undoes.",
+		Synopsis: "nestbox changes revert <id>", Kind: decl.CommandChange, Op: OpRevert,
+		Group: "changes", Help: "Undo a recorded change by restoring the previous version.", Render: renderJSON},
+	{Name: "update", Brief: "show versions, channel and update state",
+		Examples: []decl.Example{
+			{Line: "nestbox update", Doc: "See which versions run and when they were last checked."},
+		},
+		Details: "With `update.claude` and `update.nestbox` on auto, a new version is checked for every " +
+			"`update.check_interval`, verified, and taken by itself; a version that fails is rolled back. Set to " +
+			"off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's " +
+			"own setting `autoUpdatesChannel`.",
+		Synopsis: "nestbox update", Kind: decl.CommandQuery, Op: OpUpdate, Group: "update",
+		Render: renderJSON, Help: "Show the versions, the channel and the update state of Claude Code and nestbox."},
+	{Name: "update run", Brief: "check and update Claude Code and nestbox now",
+		Examples: []decl.Example{
+			{Line: "nestbox update run", Doc: "Check both programs now instead of waiting for the next check."},
+		},
+		Details: "The command returns once the checks have started; the result shows in `nestbox update`, and a problem " +
+			"in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a " +
+			"time, when `update.restart` is now.",
+		Synopsis: "nestbox update run", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",
+		Render: renderJSON, Help: "Check for updates of Claude Code and nestbox and install them now. The Claude Code " +
+			"update mode is the setting update.claude (nestbox settings set update.claude auto|off)."},
+}
+
+// migrations create the core's tables: the recorded changes, the holds and
+// the actions waiting for idle.
+var migrations = []decl.Migration{
+	{Version: 1, SQL: `
+CREATE TABLE changes (
+	id TEXT PRIMARY KEY,
+	kind TEXT NOT NULL,
+	target TEXT NOT NULL,
+	lock TEXT NOT NULL,
+	content TEXT NOT NULL,
+	description TEXT NOT NULL,
+	description_hash TEXT NOT NULL,
+	source TEXT NOT NULL,
+	asked_by TEXT NOT NULL,
+	needs_confirm INTEGER NOT NULL,
+	state TEXT NOT NULL,
+	reason TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL,
+	expires_at INTEGER NOT NULL DEFAULT 0,
+	decided_at INTEGER NOT NULL DEFAULT 0,
+	applied_at INTEGER NOT NULL DEFAULT 0,
+	confirmed_by TEXT NOT NULL DEFAULT '',
+	progress TEXT NOT NULL DEFAULT '',
+	failures INTEGER NOT NULL DEFAULT 0,
+	next_try_at INTEGER NOT NULL DEFAULT 0,
+	code_shown TEXT NOT NULL DEFAULT '',
+	code_tries INTEGER NOT NULL DEFAULT 0,
+	old_value TEXT NOT NULL DEFAULT '',
+	new_value TEXT NOT NULL DEFAULT '',
+	details TEXT NOT NULL DEFAULT '{}',
+	revert_of TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX changes_state ON changes(state);
+CREATE TABLE holds (
+	folder TEXT NOT NULL,
+	module TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	since INTEGER NOT NULL,
+	PRIMARY KEY (folder, module, reason)
+);
+CREATE TABLE waits (
+	folder TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	module TEXT NOT NULL,
+	name TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	data TEXT NOT NULL DEFAULT '',
+	since INTEGER NOT NULL,
+	PRIMARY KEY (folder, kind, module, name)
+);`},
+	// A terminal asks a yes/no question about a short statement of the
+	// change; no code is shown or typed.
+	{Version: 2, SQL: `
+ALTER TABLE changes ADD COLUMN statement TEXT NOT NULL DEFAULT '';
+ALTER TABLE changes DROP COLUMN code_shown;
+ALTER TABLE changes DROP COLUMN code_tries;`},
+	// A change made at a terminal is from "terminal"; earlier builds wrote
+	// "the terminal".
+	{Version: 3, SQL: `UPDATE changes SET source = 'terminal' WHERE source = 'the terminal';`},
+}
+
+// limits are the stated limits of confirmation.
+var limits = []decl.Limit{
+	{Name: "commands_bypass_confirmation",
+		Text: "Without a sandbox in effect, or where nestbox runs as root (as with its Home Assistant and Unraid service backends), a session's " +
+			"commands can edit nestbox's files or pose as another caller; such an edit is held as a pending " +
+			"change, and status shows the bypass mark."},
+	{Name: "dontask_entry_confirms_by_terminal",
+		Text: "An entry started in dontAsk mode cannot use confirm_change, which Claude Code denies in that " +
+			"mode; such an entry's changes are confirmed only at a terminal."},
+}
+
+// Declare adds the core's operations, tools, commands, tables, migrations,
+// keys and limits to d; the core adds its event codes.
+func Declare(d *decl.Decl) {
+	d.Noun("changes", "Changes to settings and folders, and their confirmation.")
+	d.Noun("update", "Versions of Claude Code and nestbox, and updating them.")
+	d.Op(ops...)
+	d.Tool(tools...)
+	d.Command(commands...)
+	d.Table("changes", "holds", "waits")
+	d.Migration(migrations...)
+	d.Key(KeyChangeExpiry, KeyCheckInterval, KeyCheckFailedAfter, KeyRestart,
+		KeyRunsTimeout, KeyRunsMaxCost, KeyRunsPerFolder, KeySchedule)
+	d.Limit(limits...)
+}
+
+// renderJSON prints a reply as indented JSON; the command-line front end
+// gives the core's commands their text form.
+func renderJSON(reply json.RawMessage, out decl.Out) error {
+	var v any
+	if err := json.Unmarshal(reply, &v); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	out.Verbatim(string(b))
+	return nil
+}

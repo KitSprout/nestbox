@@ -1,0 +1,252 @@
+#!/bin/sh
+# Script test of the release tooling: scripts/release.sh (starts the release
+# workflow), scripts/release-floor.sh (the version floor),
+# scripts/release-build.sh with scripts/check-release.sh (the build and its
+# checks), and scripts/release-publish.sh (the
+# draft, the upload, the publish and the tag check). It cross-builds the four
+# executables once, so it is kept out of the gate: run it by hand
+# (tests/release/test-release.sh) and note the time.
+#
+# Everything happens in a scratch repository under a temporary folder (a bare
+# "origin" and a working clone); this worktree is only the source that is
+# copied. HOME and git's configuration are replaced so that the user's git
+# configuration never runs; gh is a stub that keeps releases in a folder.
+# Nothing reaches a network.
+set -eu
+case $0 in */*) me=${0%/*} ;; *) me=. ;; esac
+src=$(cd "$me/../.." && pwd)
+
+# Keep the real Go caches before HOME is replaced.
+GOCACHE=$(go env GOCACHE)
+GOMODCACHE=$(go env GOMODCACHE)
+GOENV=$(go env GOENV)
+GOPATH=$(go env GOPATH)
+export GOCACHE GOMODCACHE GOENV GOPATH
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home" GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+mkdir -p "$HOME" "$tmp/bin"
+: >"$GIT_CONFIG_GLOBAL"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+
+# The gh stub. Releases live in $GH_STUB/rel/<tag>/ (draft, target, assets/);
+# a published release's tag is $GH_STUB/tags/<tag> (its commit, or
+# $GH_STUB_TAG_SHA when set, to fake a mismatch). Every call is logged.
+export GH_STUB="$tmp/gh"
+mkdir -p "$GH_STUB/rel" "$GH_STUB/tags"
+cat >"$tmp/bin/gh" <<'EOF'
+#!/bin/sh
+st=$GH_STUB
+printf '%s\n' "$*" >>"$st/log"
+jsonf=
+case "$1 $2" in
+"workflow run")
+	shift 2
+	for a in "$@"; do printf '%s\n' "$a"; done >"$st/workflow.args"
+	exit 0 ;;
+"release view")
+	tag=$3; d=$st/rel/$tag
+	[ -d "$d" ] || { echo "release not found" >&2; exit 1; }
+	shift 3
+	while [ $# -gt 0 ]; do case $1 in --json) jsonf=$2; shift ;; esac; shift; done
+	case $jsonf in
+	isDraft) cat "$d/draft" ;;
+	assets) ls "$d/assets" ;;
+	*) echo "stub: --json $jsonf" >&2; exit 2 ;;
+	esac
+	exit 0 ;;
+"release create")
+	tag=$3; d=$st/rel/$tag; shift 3
+	[ -d "$d" ] && { echo "release exists" >&2; exit 1; }
+	draft=false target=
+	while [ $# -gt 0 ]; do case $1 in --draft) draft=true ;; --target) target=$2; shift ;; --title|--notes) shift ;; esac; shift; done
+	mkdir -p "$d/assets"; echo "$draft" >"$d/draft"; echo "$target" >"$d/target"
+	exit 0 ;;
+"release edit")
+	tag=$3; d=$st/rel/$tag; shift 3
+	[ -d "$d" ] || { echo "release not found" >&2; exit 1; }
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--target) echo "$2" >"$d/target"; shift ;;
+		--draft=false)
+			echo false >"$d/draft"; echo "${GH_STUB_TAG_SHA:-$(cat "$d/target")}" >"$st/tags/$tag" ;;
+		--latest) echo "$tag" >"$st/latest" ;;
+		esac
+		shift
+	done
+	exit 0 ;;
+"release upload")
+	tag=$3; d=$st/rel/$tag; shift 3
+	[ -d "$d" ] || { echo "release not found" >&2; exit 1; }
+	[ "$(cat "$d/draft")" = true ] || { echo "stub: upload to a published release" >&2; exit 1; }
+	for f in "$@"; do case $f in --clobber) ;; *) cp "$f" "$d/assets/" ;; esac; done
+	exit 0 ;;
+"release delete-asset")
+	rm -f "$st/rel/$3/assets/$4"; exit 0 ;;
+"api repos/"*)
+	case $2 in
+	*/git/ref/tags/*) t=${2##*/}; [ -f "$st/tags/$t" ] || exit 1; cat "$st/tags/$t"; exit 0 ;;
+	esac ;;
+esac
+echo "stub: unhandled gh $*" >&2
+exit 2
+EOF
+chmod 755 "$tmp/bin/gh"
+PATH="$tmp/bin:$PATH"
+
+pass=0
+failn=0
+ok() { pass=$((pass + 1)); echo "ok   $1"; }
+bad() { failn=$((failn + 1)); echo "FAIL $1" >&2; }
+# expect_ok <name> <cmd...>
+expect_ok() {
+	n=$1
+	shift
+	if "$@" >"$tmp/out" 2>&1; then ok "$n"; else bad "$n (exit $?): $(tail -3 "$tmp/out" | tr '\n' ' ')"; fi
+}
+# expect_fail <name> <message substring> <cmd...>
+expect_fail() {
+	n=$1
+	want=$2
+	shift 2
+	if "$@" >"$tmp/out" 2>&1; then
+		bad "$n (succeeded, wanted a refusal)"
+	elif grep -qF -- "$want" "$tmp/out"; then
+		ok "$n"
+	else
+		bad "$n (refused for another reason: $(tail -2 "$tmp/out" | tr '\n' ' '))"
+	fi
+}
+
+origin="$tmp/origin.git"
+w="$tmp/work"
+git init -q --bare "$origin"
+git init -q -b main "$w"
+# origin as written is a github.com URL (release.sh reads it for gh's
+# --repo); git reaches the scratch repository through insteadOf.
+git config --global url."file://$origin".insteadOf https://github.com/test/nestbox.git
+git -C "$w" remote add origin https://github.com/test/nestbox.git
+mkdir -p "$w/go"
+(cd "$src/go" && tar -cf - --exclude='*.test' .) | (cd "$w/go" && tar -xf -)
+mkdir -p "$w/scripts"
+cp "$src"/scripts/*.sh "$w/scripts/"
+cd "$w"
+git add -A
+git commit -q -m base
+git push -q origin main
+main0=$(git rev-parse HEAD)
+
+rs="sh scripts/release.sh"
+fl="sh scripts/release-floor.sh"
+rb="sh scripts/release-build.sh"
+rp="sh scripts/release-publish.sh"
+
+echo "== release.sh (starts the workflow; gh stubbed)"
+expect_fail "release.sh: a missing version" "usage" $rs
+expect_fail "release.sh: v1.2.3" "X.Y.Z" $rs v1.2.3
+expect_fail "release.sh: 1.2" "X.Y.Z" $rs 1.2
+expect_fail "release.sh: 1.2.3-rc1" "X.Y.Z" $rs 1.2.3-rc1
+expect_ok "release.sh --dry-run 1.2.3" $rs --dry-run 1.2.3
+grep -qxF "gh workflow run release.yml --repo test/nestbox -f version=1.2.3 -f commit=$main0" "$tmp/out" &&
+	ok "--dry-run prints the gh workflow run line with main's full hash" || bad "--dry-run output: $(tail -2 "$tmp/out" | tr '\n' ' ')"
+[ ! -e "$GH_STUB/workflow.args" ] && ok "--dry-run ran no gh" || bad "--dry-run ran gh"
+# A local commit not pushed: the hash is origin's main as it is now.
+git commit -q --allow-empty -m local-only
+expect_ok "release.sh 1.2.3" $rs 1.2.3
+[ "$(tr '\n' ' ' <"$GH_STUB/workflow.args")" = "release.yml --repo test/nestbox -f version=1.2.3 -f commit=$main0 " ] &&
+	ok "gh workflow run with origin's main, not a local commit" || bad "gh args: $(tr '\n' ' ' <"$GH_STUB/workflow.args")"
+git reset -q --hard "$main0"
+git remote set-url origin "$origin"
+expect_fail "release.sh: origin not on github.com" "not a github.com repository" $rs 1.2.3
+git remote set-url origin https://github.com/test/nestbox.git
+
+echo "== release-floor.sh"
+printf 'v1.0.0\nv1.1.0\nrelease/v9.9.9\nsomething\n' >"$tmp/tags"
+printf 'v1.0.0 false\nv1.1.0 false\n' >"$tmp/rels"
+expect_ok "floor: 1.2.0 above every tag and release" $fl 1.2.0 "$tmp/tags" "$tmp/rels"
+expect_fail "floor: equal to a tag" "not greater" $fl 1.1.0 "$tmp/tags" "$tmp/rels"
+expect_fail "floor: lower" "not greater" $fl 1.0.5 "$tmp/tags" "$tmp/rels"
+printf 'v1.0.0 false\nv1.1.0 false\nv1.2.0 true\n' >"$tmp/rels"
+expect_ok "floor: a draft of the same tag (a failed run) is allowed" $fl 1.2.0 "$tmp/tags" "$tmp/rels"
+printf 'v1.0.0 false\nv1.1.0 false\nv1.3.0 true\n' >"$tmp/rels"
+expect_fail "floor: another draft counts" "not greater" $fl 1.2.0 "$tmp/tags" "$tmp/rels"
+printf 'v1.0.0 false\n' >"$tmp/rels"
+expect_fail "floor: a deleted release's tag still counts" "not greater" $fl 1.1.0 "$tmp/tags" "$tmp/rels"
+expect_fail "floor: a bad version" "X.Y.Z" $fl v1.2.0 "$tmp/tags" "$tmp/rels"
+
+echo "== release-build.sh and check-release.sh (one cross-build)"
+out="$tmp/out-1.2.3"
+expect_fail "release-build.sh: no argument" "usage" $rb
+expect_fail "release-build.sh: v1.2.3" "X.Y.Z" $rb v1.2.3 "$out"
+expect_ok "release-build.sh 1.2.3" $rb 1.2.3 "$out"
+[ "$(wc -l <"$out/SHA256SUMS" | tr -d ' ')" = 4 ] && ok "SHA256SUMS has four lines" || bad "SHA256SUMS: $(cat "$out/SHA256SUMS")"
+awk 'NF != 2 || $2 ~ /\// { exit 1 }' "$out/SHA256SUMS" && ok "SHA256SUMS names carry no path" || bad "SHA256SUMS: $(cat "$out/SHA256SUMS")"
+(cd "$out" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1) && ok "SHA256SUMS matches the binaries" || bad "SHA256SUMS does not match"
+[ "$(ls "$out" | wc -l | tr -d ' ')" = 5 ] && ok "out holds the four binaries and SHA256SUMS" || bad "out holds $(ls "$out" | tr '\n' ' ')"
+[ -z "$(git status --porcelain)" ] && ok "the build changed nothing in the tree" || bad "tree changed: $(git status --porcelain | head -3)"
+
+chk="sh scripts/check-release.sh"
+head=$(git rev-parse HEAD)
+expect_ok "check-release.sh accepts the build" $chk "$out" 1.2.3 "$head"
+expect_fail "check-release.sh: another version" "prints" $chk "$out" 1.2.4 "$head"
+expect_fail "check-release.sh: another commit" "commit" $chk "$out" 1.2.3 0000000000000000000000000000000000000000
+cp -R "$out" "$tmp/o2"
+rm "$tmp/o2/nestbox-darwin-amd64"
+expect_fail "check-release.sh: a missing binary" "missing" $chk "$tmp/o2" 1.2.3 "$head"
+rm -rf "$tmp/o2"
+cp -R "$out" "$tmp/o2"
+chmod 644 "$tmp/o2/nestbox-linux-arm64"
+expect_fail "check-release.sh: a wrong mode" "0755" $chk "$tmp/o2" 1.2.3 "$head"
+chmod 755 "$tmp/o2/nestbox-linux-arm64"
+# The tests' own build in place of this host's executable.
+case $(uname -m) in x86_64 | amd64) harch=amd64 ;; *) harch=arm64 ;; esac
+hbin="$tmp/o2/nestbox-$(uname -s | tr 'A-Z' 'a-z')-$harch"
+(cd go && go build -buildvcs=true -ldflags "-X nestbox/internal/app.version=1.2.3 -X nestbox/internal/app.testBuild=1" -o "$hbin" .)
+expect_fail "check-release.sh: the tests' own build" "test switch" $chk "$tmp/o2" 1.2.3 "$head"
+rm -rf "$tmp/o2"
+echo '// changed after the build' >>go/main.go
+git commit -q -am "a later commit"
+expect_fail "check-release.sh: executables of an earlier commit" "not from this source" $chk "$out" 1.2.3 "$(git rev-parse HEAD)"
+git reset -q --hard "$head"
+expect_fail "release-build.sh: changes not committed" "not committed" sh -c "echo '// x' >>go/main.go && $rb 1.2.4 $tmp/out-x"
+git checkout -q -- go/main.go
+
+echo "== release-publish.sh (gh stubbed)"
+printf 'ed25519 0123456789abcdef AAAA\n' >"$out/SHA256SUMS.sig"
+export GH_REPO=test/nestbox
+c1=1111111111111111111111111111111111111111
+c2=2222222222222222222222222222222222222222
+expect_ok "publish 1.2.3: a fresh draft" $rp 1.2.3 "$c1" "$out"
+d=$GH_STUB/rel/v1.2.3
+grep -q 'release create v1.2.3 .*--draft' "$GH_STUB/log" && ok "created as a draft" || bad "log: $(tail -5 "$GH_STUB/log" | tr '\n' ' ')"
+[ "$(cat "$d/draft")" = false ] && ok "published" || bad "still a draft"
+[ "$(cat "$GH_STUB/latest" 2>/dev/null)" = v1.2.3 ] && ok "marked latest" || bad "not latest"
+[ "$(ls "$d/assets" | wc -l | tr -d ' ')" = 6 ] && ok "six assets" || bad "assets: $(ls "$d/assets" | tr '\n' ' ')"
+[ "$(cat "$GH_STUB/tags/v1.2.3")" = "$c1" ] && ok "the tag names the commit" || bad "tag $(cat "$GH_STUB/tags/v1.2.3")"
+expect_fail "publish 1.2.3 again: already published" "published" $rp 1.2.3 "$c1" "$out"
+
+# A failed run left a draft with an old target and an extra asset: reused.
+mkdir -p "$GH_STUB/rel/v1.3.0/assets"
+echo true >"$GH_STUB/rel/v1.3.0/draft"
+echo "$c1" >"$GH_STUB/rel/v1.3.0/target"
+echo old >"$GH_STUB/rel/v1.3.0/assets/SHA256SUMS"
+echo stray >"$GH_STUB/rel/v1.3.0/assets/stray.txt"
+: >"$GH_STUB/log"
+expect_ok "publish 1.3.0: reuses the draft" $rp 1.3.0 "$c2" "$out"
+grep -q 'release create' "$GH_STUB/log" && bad "a second release was created" || ok "no new release created"
+[ "$(cat "$GH_STUB/rel/v1.3.0/target")" = "$c2" ] && ok "the draft's target changed" || bad "target $(cat "$GH_STUB/rel/v1.3.0/target")"
+[ ! -e "$GH_STUB/rel/v1.3.0/assets/stray.txt" ] && ok "a stray asset removed" || bad "stray asset kept"
+cmp -s "$GH_STUB/rel/v1.3.0/assets/SHA256SUMS" "$out/SHA256SUMS" && ok "assets replaced" || bad "SHA256SUMS not replaced"
+[ "$(cat "$GH_STUB/tags/v1.3.0")" = "$c2" ] && ok "the reused draft's tag names the new commit" || bad "tag $(cat "$GH_STUB/tags/v1.3.0")"
+
+# The published tag names another commit: a loud failure.
+export GH_STUB_TAG_SHA=3333333333333333333333333333333333333333
+expect_fail "publish 1.4.0: the tag names another commit" "does not point at" $rp 1.4.0 "$c2" "$out"
+unset GH_STUB_TAG_SHA
+expect_fail "publish: a short commit" "full" $rp 1.5.0 1234567 "$out"
+mkdir "$tmp/empty"
+expect_fail "publish: missing files" "missing" $rp 1.5.0 "$c2" "$tmp/empty"
+[ ! -d "$GH_STUB/rel/v1.5.0" ] && ok "nothing created for a refused publish" || bad "a release was created"
+
+echo "$pass passed, $failn failed"
+[ "$failn" = 0 ]

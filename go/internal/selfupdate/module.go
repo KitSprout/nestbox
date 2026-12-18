@@ -1,0 +1,517 @@
+// Package selfupdate is the warden's module for nestbox's own updates: it
+// checks the signed releases, places a verified new version, asks the keeper
+// to trial it as the warden and then as the keeper, moves bin/nestbox once
+// the new keeper is healthy, restarts each service onto the new plugin when it
+// is idle, repairs the versions the host relies on, and deletes the
+// versions nothing needs. Downloads and file checks run in workers and touch
+// no database.
+package selfupdate
+
+import (
+	"context"
+	"crypto/ed25519"
+	"database/sql"
+	"errors"
+	"net/http"
+	"time"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/layout"
+	"nestbox/internal/releases"
+	"nestbox/internal/settings"
+	"nestbox/internal/store"
+)
+
+// Name is the module's name; its tables are prefixed with it.
+const Name = "selfupdate"
+
+// The fixed values of nestbox's own updates.
+const (
+	// releaseCheckRetry is the retry of an unfinished release check.
+	releaseCheckRetry = time.Hour
+	// repairCheckInterval is the time between checks of the executables the
+	// host relies on, and the retry of an unfinished repair.
+	repairCheckInterval = time.Hour
+	// repairRetryAfter is the retry of a repair whose download did not match.
+	repairRetryAfter = 24 * time.Hour
+	// keeperUpdateDelayedAfter is how long a new keeper may wait for every
+	// folder to be idle before an event says so.
+	keeperUpdateDelayedAfter = 7 * 24 * time.Hour
+	// versionRunTimeout bounds the run of a new executable that reads its
+	// version (the system holds the first start of a new file a moment).
+	versionRunTimeout = 30 * time.Second
+)
+
+const (
+	modeAuto = "auto"
+	modeOff  = "off"
+	// reasonUpdate is the restart reason of a service moving to the plugin
+	// of the new version.
+	reasonUpdate = "nestbox_update"
+)
+
+var keyMode = settings.String("update.nestbox", modeAuto, decl.Host, settings.OneOf(modeAuto, modeOff),
+	settings.Confirm(decl.AtOnce),
+	settings.Doc("nestbox's own update mode: auto checks and updates by itself; off only on update run."),
+	settings.Details("A new version runs on trial first, and the earlier one comes back when the trial fails."),
+	settings.Example("off", "Update nestbox only when you run nestbox update run."))
+
+var (
+	codeCheckFailed = events.Define("nestbox_check_failed", events.Action, events.Brief("update check failing"),
+		events.Says("", "No successful nestbox update check since {since:time}.", "Check the connection to github.com."),
+		events.Doc("No check for a new nestbox version has succeeded for update.check_failed_after; a success closes it."))
+	codeRolledBack = events.Define("nestbox_rolled_back", events.Record, events.Brief("rolled back from {version}"),
+		events.Says("", "nestbox {version} failed its trial ({detail}); the previous version runs again.", ""),
+		events.Doc("A new nestbox version failed its trial and the previous one runs again."))
+	codeKeeperDelayed = events.Define("keeper_update_delayed", events.Action, events.Brief("keeper update waiting"),
+		events.Says("", "The new keeper of nestbox {version} has waited since {since:time} for every folder to be idle.",
+			"Leave them idle a moment, or restart nestbox's system service, which 'nestbox status -v' names."),
+		events.Doc("A new keeper has waited long for every folder to be idle. Only the update waits, and nothing else stops; the old keeper keeps running and is switched once every folder is idle (or the system service is restarted), which closes it."))
+	codeFileRefused = events.Define("warden_file_refused", events.Action, events.Brief("{version} refused: {check}"),
+		events.Says("", "The keeper refused nestbox {version}'s warden file ({detail}).",
+			"Check its owner and mode under versions/nestbox."),
+		events.Doc("The keeper refused a new warden file and kept another executable running meanwhile, so nothing stops and the update does not proceed; the event names the failed check. It closes once that version is the one running."))
+	codeDamaged = events.Define("nestbox_damaged", events.Action, events.Brief("nestbox {version} damaged"),
+		events.Says("", "nestbox {version}'s executable is damaged ({why}) and its repair is retried.",
+			"If this stays, download nestbox again and run its 'install'."),
+		events.Doc("A nestbox version the host relies on is damaged and could not be repaired yet; nestbox tries again and closes the event once it is repaired."))
+	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
+		events.Says("", "nestbox {version} was not used ({reason}).", ""),
+		events.Doc("A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays."))
+)
+
+var migrations = []decl.Migration{{Version: 1, SQL: `
+CREATE TABLE selfupdate_versions (
+	version TEXT PRIMARY KEY,
+	state TEXT NOT NULL,
+	reason TEXT NOT NULL DEFAULT '',
+	sha256 TEXT NOT NULL DEFAULT '',
+	placed_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE selfupdate_state (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	last_check_at INTEGER NOT NULL DEFAULT 0,
+	last_outcome TEXT NOT NULL DEFAULT '',
+	last_success_at INTEGER NOT NULL DEFAULT 0,
+	failing_since INTEGER NOT NULL DEFAULT 0,
+	warden_version TEXT NOT NULL DEFAULT '',
+	updated_at INTEGER NOT NULL DEFAULT 0,
+	prev_warden TEXT NOT NULL DEFAULT '',
+	keeper_wait_since INTEGER NOT NULL DEFAULT 0,
+	previous_bin TEXT NOT NULL DEFAULT '',
+	forced TEXT NOT NULL DEFAULT ''
+);`}}
+
+// The states of a version in selfupdate_versions.
+const (
+	statePlaced  = "placed"  // verified and placed; its SHA-256 recorded
+	stateBad     = "bad"     // failed its trial; never tried again
+	stateRefused = "refused" // failed verification; not fetched again
+)
+
+// Outcomes of a check, as status shows them.
+const (
+	outcomeCurrent = "current" // no newer release
+	outcomeNew     = "new"     // a newer version was placed and its trial asked
+	outcomeRefused = "refused" // the newest release failed verification
+	outcomeFailed  = "failed"  // the site could not be read
+	outcomeBad     = "bad"     // the newest release failed its trial before
+	// outcomeNoKey: the build has no release key, so it does not check.
+	outcomeNoKey = "no_key"
+)
+
+// Option tunes the module.
+type Option func(*Module)
+
+// WithSite replaces the official release site: base serves both the API
+// and the downloads, repo names the repository, key is the one trusted key,
+// and plain http is allowed. The application passes it only in the tests'
+// own build.
+func WithSite(base, repo string, key ed25519.PublicKey, client *http.Client) Option {
+	return func(m *Module) {
+		m.site = releases.Config{Repo: repo, APIBase: base, DownloadBase: base, Keys: []ed25519.PublicKey{key},
+			AllowHTTP: true, HTTP: client}
+	}
+}
+
+// WithoutKeys trusts no release key, so nestbox does not check for its
+// updates, as a build without a key. The application passes it in the
+// tests' own build when no stand-in site is named, so a test never reaches
+// the official site.
+func WithoutKeys() Option {
+	return func(m *Module) { m.site.Keys = []ed25519.PublicKey{} }
+}
+
+// Module is nestbox's own updates.
+type Module struct {
+	c    core.Core
+	site releases.Config
+	src  *releases.Source
+
+	vers map[string]*version
+	st   state
+
+	checking, repairing  bool
+	trialRefused         bool // the keeper refused the last warden trial; the next check comes after releaseCheckRetry
+	checkTimer           *core.Timer
+	warnTimer, waitTimer *core.Timer
+	warned               bool
+	keeperAsked          bool
+	keeperRetry          bool // the next upgrade_keeper asks the keeper to forget its bad list
+	// readVer runs a new executable to read its version; tests replace it.
+	readVer func(ctx context.Context, clk clock.Clock, exe, want string) error
+	ordered map[string]int // folder -> the service pid whose idle restart was ordered
+	// orderedNow is the same for a restart ordered at once; a waiting idle
+	// restart does not stop the one at once.
+	orderedNow map[string]int
+	// moving is the folder restarted at once whose return is awaited, with
+	// the process it replaced and when; moveTimer ends the wait.
+	moving    string
+	movingPID int
+	movingAt  time.Time
+	moveTimer *core.Timer
+}
+
+type version struct {
+	State, Reason, SHA string
+	PlacedAt           time.Time
+}
+
+// state is the module's row of selfupdate_state.
+type state struct {
+	LastCheck, LastSuccess, FailingSince time.Time
+	Outcome                              string
+	// WardenVersion is the warden version that last ran; a new one orders
+	// the idle plugin restarts.
+	WardenVersion string
+	// UpdatedAt is when WardenVersion began to run: services started before
+	// it run the previous version's plugin until their idle restart.
+	UpdatedAt time.Time
+	// PrevWarden is the warden version before WardenVersion, whose plugin
+	// those services still use.
+	PrevWarden string
+	// KeeperWaitSince is when the new keeper began waiting for all idle.
+	KeeperWaitSince time.Time
+	// PreviousBin is the version bin/nestbox named before it last moved.
+	PreviousBin string
+	// Forced is the version update now asked for, which completes in off
+	// mode too.
+	Forced string
+}
+
+// New returns the module.
+func New(opts ...Option) *Module {
+	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readVer: readVersion}
+	for _, o := range opts {
+		o(m)
+	}
+	return m
+}
+
+// Name is the module's name.
+func (*Module) Name() string { return Name }
+
+// Declare lists the module's declarations.
+func (*Module) Declare(d *decl.Decl) {
+	d.Key(keyMode)
+	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused)
+	d.Table("selfupdate_versions", "selfupdate_state")
+	d.Migration(migrations...)
+	d.Limit(limits...)
+}
+
+// limits are the module's stated limits.
+var limits = []decl.Limit{
+	{Name: "release_signature_relies_on_repository_host",
+		Text: "A release is signed by the release workflow of the repository host, so anyone who can write to " +
+			"the repository can have a version signed; a signed bad version stays valid until a newer one " +
+			"replaces it, and a host can be held on an old version when nothing new is published. The first " +
+			"install relies on where nestbox was obtained."},
+	{Name: "keeper_update_all_offline",
+		Text: "A new keeper takes every folder briefly offline together: it waits until every folder is idle, or " +
+			"goes at once when update.restart is now."},
+	{Name: "platform_restarts_everything", Environments: []string{"ha-addon"},
+		Text: "In the Home Assistant add-on the platform installs nestbox's updates and decides when; each update " +
+			"restarts everything, so every folder goes briefly offline together."},
+}
+
+// Start loads the stored state and registers the module's parts.
+func (m *Module) Start(c core.Core) error {
+	m.c = c
+	if err := m.load(); err != nil {
+		return err
+	}
+	cfg := m.site
+	if cfg.Keys == nil {
+		keys, err := releases.BuiltinKeys()
+		if err != nil {
+			return err
+		}
+		cfg.Keys = keys
+	}
+	cfg.Clock, cfg.Log = c.Clock(), c.Log()
+	if len(cfg.Keys) == 0 {
+		// Every release would be refused as unsigned: nothing is checked.
+		c.Log().Info("selfupdate.start", "no release key is built into this program; nestbox does not check for its updates")
+	} else if src, err := releases.New(cfg); err != nil {
+		c.Log().WarnErr("selfupdate.start", err, "the release site cannot be used; no update until restart")
+	} else {
+		m.src = src
+	}
+	c.Contribute(core.StatusPart(m.status))
+	c.On(core.OnUpdate(m.update))
+	c.On(core.OnKeeper(m.keeperMessage))
+	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.scheduleCheck() }))
+	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.sweep() }))
+	c.On(core.OnFact(facts.FactBusy, core.Act, func(facts.Change) { m.advance() }))
+	c.On(core.OnFact(facts.FactService, core.Act, func(facts.Change) { m.advance() }))
+	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.advance() }))
+	c.On(core.OnFact(facts.FactOnline, core.Act, func(facts.Change) { m.advance() }))
+	c.On(core.OnFact(facts.FactRestartBlock, core.Act, func(facts.Change) { m.advance() }))
+	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.advance() }))
+	// A hook program that stops running may be a damaged executable.
+	c.On(core.OnFact(facts.FactPluginHealthy, core.Act, func(ch facts.Change) {
+		if ok, _ := ch.New.(bool); !ok {
+			m.repairCheck()
+		}
+	}))
+	m.newWarden()
+	c.At(c.Now(), core.Act, "selfupdate.repair", m.repairCheck)
+	m.scheduleCheck()
+	return nil
+}
+
+func (m *Module) off() bool { return keyMode.Get(m.c.Settings()) == modeOff }
+
+// platform says whether the platform's package installs nestbox's updates
+// (the Home Assistant add-on): nestbox then checks, places and trials
+// nothing of its own.
+func (m *Module) platform() bool { return m.c.Environment() == layout.HAAddon.String() }
+
+// forced says whether update now asked for the running version or a newer
+// one, so the rest of the update goes on in off mode.
+func (m *Module) forced() bool {
+	return m.st.Forced != "" && releases.Compare(m.st.Forced, m.c.Version()) >= 0
+}
+
+func unix(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+func fromUnix(s int64) time.Time {
+	if s == 0 {
+		return time.Time{}
+	}
+	return time.Unix(s, 0).UTC()
+}
+
+func (m *Module) load() error {
+	return m.c.Tx(func(tx *store.Tx) error {
+		var lc, ls, fs, kw, ua int64
+		err := tx.QueryRow(`SELECT last_check_at, last_outcome, last_success_at, failing_since, warden_version,
+			updated_at, prev_warden, keeper_wait_since, previous_bin, forced FROM selfupdate_state WHERE id = 1`).
+			Scan(&lc, &m.st.Outcome, &ls, &fs, &m.st.WardenVersion, &ua, &m.st.PrevWarden, &kw, &m.st.PreviousBin, &m.st.Forced)
+		m.st.UpdatedAt = fromUnix(ua)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		m.st.LastCheck, m.st.LastSuccess, m.st.FailingSince, m.st.KeeperWaitSince = fromUnix(lc), fromUnix(ls), fromUnix(fs), fromUnix(kw)
+		rows, err := tx.Query(`SELECT version, state, reason, sha256, placed_at FROM selfupdate_versions`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var v version
+			var name string
+			var at int64
+			if err := rows.Scan(&name, &v.State, &v.Reason, &v.SHA, &at); err != nil {
+				return err
+			}
+			v.PlacedAt = fromUnix(at)
+			m.vers[name] = &v
+		}
+		return rows.Err()
+	})
+}
+
+func (m *Module) saveState() {
+	s := m.st
+	err := m.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT INTO selfupdate_state (id, last_check_at, last_outcome, last_success_at, failing_since,
+			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced)
+			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET last_check_at = excluded.last_check_at, last_outcome = excluded.last_outcome,
+			last_success_at = excluded.last_success_at, failing_since = excluded.failing_since,
+			warden_version = excluded.warden_version, updated_at = excluded.updated_at, prev_warden = excluded.prev_warden,
+			keeper_wait_since = excluded.keeper_wait_since, previous_bin = excluded.previous_bin, forced = excluded.forced`,
+			unix(s.LastCheck), s.Outcome, unix(s.LastSuccess), unix(s.FailingSince), s.WardenVersion, unix(s.UpdatedAt), s.PrevWarden,
+			unix(s.KeeperWaitSince), s.PreviousBin, s.Forced)
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("selfupdate.save", err, "the update state could not be stored")
+	}
+}
+
+func (m *Module) saveVersion(name string) {
+	v := m.vers[name]
+	err := m.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT INTO selfupdate_versions (version, state, reason, sha256, placed_at) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (version) DO UPDATE SET state = excluded.state, reason = excluded.reason,
+			sha256 = excluded.sha256, placed_at = excluded.placed_at`, name, v.State, v.Reason, v.SHA, unix(v.PlacedAt))
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("selfupdate.save", err, "a version's record could not be stored", "version", name)
+	}
+}
+
+func (m *Module) setVersion(name, st, reason, sha string) {
+	v := m.vers[name]
+	if v == nil {
+		v = &version{}
+		m.vers[name] = v
+	}
+	v.State, v.Reason = st, reason
+	if sha != "" {
+		v.SHA, v.PlacedAt = sha, m.c.Now()
+	}
+	m.saveVersion(name)
+}
+
+// status gives host.nestbox_update.
+func (m *Module) status(b *statusdoc.Builder) {
+	b.Host("nestbox_update", m.updateState(), "nestbox updates")
+}
+
+// updateState is host.nestbox_update.
+// A build without a release key does not check, whatever the mode says, so
+// its mode is off and its outcome no_key.
+func (m *Module) updateState() map[string]any {
+	mode, outcome := m.mode(), m.st.Outcome
+	if m.noChecks() == noChecksKey {
+		outcome = outcomeNoKey
+	}
+	return map[string]any{"mode": mode, "last_check_at": stamp(m.st.LastCheck),
+		"last_outcome": outcome, "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning()}
+}
+
+// mode is the update mode in effect: off on a build without a release key.
+func (m *Module) mode() string {
+	if m.noChecks() == noChecksKey {
+		return modeOff
+	}
+	return keyMode.Get(m.c.Settings())
+}
+
+func stamp(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+// update answers the update request: its state, or update now.
+func (m *Module) update(r *core.UpdateRequest) {
+	if !r.Now {
+		state := m.updateState()
+		state["version"] = m.c.Version()
+		if why := m.noChecks(); why != "" {
+			state["checks"] = why
+		}
+		text, last := "nestbox "+m.c.Version()+"; update mode "+m.mode()+", "+m.checkText()+".", m.st.LastCheck
+		if m.noChecks() == noChecksKey {
+			last = time.Time{}
+		}
+		r.AnswerRow(Name, "nestbox", text, state, coredecl.UpdateRow{Program: "nestbox", Version: m.c.Version(),
+			Mode: m.mode(), LastCheck: last, State: m.stateWords()})
+		return
+	}
+	switch why := m.noChecks(); why {
+	case noChecksPlatform:
+		r.AnswerState(Name, "nestbox", "nestbox is not checked (the platform installs its updates).",
+			map[string]any{"checking": false, "reason": why})
+		return
+	case noChecksKey:
+		r.AnswerState(Name, "nestbox", "nestbox is not checked (this build has no release key).",
+			map[string]any{"checking": false, "reason": why})
+		return
+	}
+	if !m.check(true) {
+		r.AnswerState(Name, "nestbox", "nestbox is already being checked.",
+			map[string]any{"checking": true, "started": false})
+		return
+	}
+	r.AnswerState(Name, "nestbox", "nestbox is being checked for a new version.", map[string]any{"checking": true, "started": true})
+}
+
+// noKeyWords say that a build without a release key does not check.
+const noKeyWords = "no checks: this build has no release key"
+
+// Why this nestbox does not check for its updates: the platform installs
+// them, or the build has no release key; "" when it checks.
+const (
+	noChecksPlatform = "platform_updates"
+	noChecksKey      = "no_release_key"
+)
+
+func (m *Module) noChecks() string {
+	switch {
+	case m.platform():
+		return noChecksPlatform
+	case m.src == nil:
+		return noChecksKey
+	}
+	return ""
+}
+
+// stateWords is how nestbox's updates stand in a few words: why there are
+// no checks, else the last check's outcome.
+func (m *Module) stateWords() string {
+	switch m.noChecks() {
+	case noChecksPlatform:
+		return "updates come from the platform"
+	case noChecksKey:
+		return noKeyWords
+	}
+	if m.st.LastCheck.IsZero() {
+		return "not checked yet"
+	}
+	if w, ok := outcomeWords[m.st.Outcome]; ok {
+		return w
+	}
+	return m.st.Outcome
+}
+
+// outcomeWords write a check's outcome in words; the JSON keeps the codes.
+var outcomeWords = map[string]string{outcomeCurrent: "up to date", outcomeNew: "new version placed",
+	outcomeRefused: "newest release refused", outcomeFailed: "check failed", outcomeBad: "newest release failed its trial"}
+
+// checkText says how the checks stand, in words: why there are none, or
+// the last one.
+func (m *Module) checkText() string {
+	switch m.noChecks() {
+	case noChecksPlatform:
+		return "updates come from the platform"
+	case noChecksKey:
+		return noKeyWords
+	}
+	if m.st.LastCheck.IsZero() {
+		return "not checked yet"
+	}
+	s := "last check " + m.st.LastCheck.Local().Format("2006-01-02 15:04")
+	if m.st.Outcome != "" {
+		s += " (" + m.st.Outcome + ")"
+	}
+	return s
+}

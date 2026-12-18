@@ -1,0 +1,415 @@
+package socket
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/clocktest"
+	"nestbox/internal/decl"
+	"nestbox/internal/logtest"
+	"nestbox/internal/logx"
+	"nestbox/internal/proc"
+)
+
+const data = "/data/nestbox"
+
+var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+// A process tree: launchd (1) -> keeper (10) -> services 20 (entry) and 30
+// (web) -> sessions 21 and 31 -> tool processes, hook shells, hooks.
+func procs(uid int) map[int]proc.Info {
+	nb := data + "/versions/nestbox/1.0.0/nestbox"
+	claude := data + "/versions/claude/2.1.330/claude"
+	return map[int]proc.Info{
+		1:  {PID: 1, UID: 0, ArgsErr: errors.New("hidden")},
+		10: {PID: 10, PPID: 1, UID: uid, Exe: data + "/bin/nestbox", Args: []string{"nestbox", "keeper"}},
+		20: {PID: 20, PPID: 10, UID: uid, Exe: claude, Args: []string{"claude", "remote-control"}, Start: t0},
+		21: {PID: 21, PPID: 20, UID: uid, Exe: claude, Args: []string{"claude", "--session-id", "cse_01ABCDEFGHJKMNPQRSTVWXYZ01"}},
+		22: {PID: 22, PPID: 21, UID: uid, Exe: nb, Args: []string{"nestbox", "mcp"}},
+		23: {PID: 23, PPID: 21, UID: uid, Exe: "/bin/sh", Args: []string{"/bin/sh", "-c", "nestbox hook Stop"}},
+		24: {PID: 24, PPID: 23, UID: uid, Exe: nb, Args: []string{"nestbox", "hook", "Stop"}},
+		25: {PID: 25, PPID: 21, UID: uid, Exe: "/bin/zsh", Args: []string{"zsh"}},
+		26: {PID: 26, PPID: 25, UID: uid, Exe: "/usr/local/bin/nestbox", Args: []string{"nestbox", "set", "x", "y"}},
+		30: {PID: 30, PPID: 10, UID: uid, Exe: claude, Args: []string{"claude", "remote-control"}, Start: t0},
+		31: {PID: 31, PPID: 30, UID: uid, Exe: claude, Args: []string{"claude"}},
+		32: {PID: 32, PPID: 31, UID: uid, Exe: nb, Args: []string{"nestbox", "mcp"}},
+		40: {PID: 40, PPID: 1, UID: 0, ArgsErr: errors.New("hidden")}, // sshd
+		41: {PID: 41, PPID: 40, UID: uid, Exe: "/bin/zsh", Args: []string{"-zsh"}},
+		42: {PID: 42, PPID: 41, UID: uid, Exe: "/usr/local/bin/nestbox", Args: []string{"nestbox", "set", "x", "y"}},
+		50: {PID: 50, PPID: 1, UID: uid, ArgsErr: errors.New("gone")}, // unreadable, same user
+		51: {PID: 51, PPID: 50, UID: uid, Exe: "/usr/local/bin/nestbox", Args: []string{"nestbox", "status"}},
+		60: {PID: 60, PPID: 1, UID: uid, Exe: "/usr/bin/tmux", Args: []string{"tmux"}},
+		61: {PID: 61, PPID: 60, UID: uid, Exe: nb, Args: []string{"nestbox", "mcp"}}, // not under a service
+		62: {PID: 62, PPID: 60, UID: uid, Exe: claude, Args: []string{"claude"}},     // opened by hand
+		63: {PID: 63, PPID: 62, UID: uid, Exe: "/bin/sh", Args: []string{"/bin/sh", "-c", "nestbox hook Stop"}},
+		64: {PID: 64, PPID: 63, UID: uid, Exe: nb, Args: []string{"nestbox", "hook", "Stop"}},
+		65: {PID: 65, PPID: 62, UID: uid, Exe: nb, Args: []string{"nestbox", "mcp"}},
+	}
+}
+
+func chain(m map[int]proc.Info, pid int) []proc.Info {
+	var out []proc.Info
+	for pid != 0 {
+		p, ok := m[pid]
+		if !ok {
+			break
+		}
+		out = append(out, p)
+		if pid == 1 {
+			break
+		}
+		pid = p.PPID
+	}
+	return out
+}
+
+func held(pid int, start time.Time) (string, bool) {
+	switch pid {
+	case 20:
+		return "entry", true
+	case 30:
+		return "web", true
+	}
+	return "", false
+}
+
+func TestCallersAreClassifiedFromTheirAncestry(t *testing.T) {
+	const uid = 501
+	m := procs(uid)
+	cases := []struct {
+		pid     int
+		class   decl.Class
+		folder  string
+		session string
+		event   string
+	}{
+		{22, decl.ToolProcess, "entry", "cse_01ABCDEFGHJKMNPQRSTVWXYZ01", ""},
+		{24, decl.Hook, "entry", "cse_01ABCDEFGHJKMNPQRSTVWXYZ01", "Stop"},
+		{32, decl.ToolProcess, "web", "pid:31", ""},
+		{26, decl.Other, "", "", ""},    // nestbox run by a session's shell
+		{42, decl.Terminal, "", "", ""}, // a person over ssh: the root ancestors cannot be read
+		{51, decl.Other, "", "", ""},    // an unreadable ancestor of the same user may be Claude Code
+		{61, decl.Other, "", "", ""},    // nestbox mcp outside any service
+	}
+	for _, c := range cases {
+		got := Classify(chain(m, c.pid), uid, data, held, 10)
+		if got.Class != c.class || got.Folder != c.folder || got.Session != c.session || got.Event != c.event {
+			t.Errorf("pid %d: %+v", c.pid, got)
+		}
+	}
+	if got := Classify(chain(m, 61), uid, data, held, 10); got.Why == "" {
+		t.Error("no reason for a nestbox mcp that was not taken for a tool process")
+	}
+	if got := Classify(chain(m, 22), uid, data, nil, 10); got.Class == decl.ToolProcess {
+		t.Error("with no service held nothing is a tool process")
+	}
+}
+
+func TestAHookOfASessionOpenedByHandIsMarkedButNotTakenForAHook(t *testing.T) {
+	const uid = 501
+	m := procs(uid)
+	got := Classify(chain(m, 64), uid, data, held, 10)
+	if got.Class != decl.Other || !got.Hand || got.Session != "pid:62" || got.Event != "Stop" || got.Folder != "" {
+		t.Fatalf("hook: %+v", got)
+	}
+	if got := Classify(chain(m, 65), uid, data, held, 10); got.Hand || got.Class != decl.Other {
+		t.Fatalf("tool process: %+v", got)
+	}
+	if got := Classify(chain(m, 24), uid, data, held, 10); got.Hand {
+		t.Fatalf("service hook: %+v", got)
+	}
+	if got := Classify(chain(m, 64), uid, data, nil, 10); !got.Hand {
+		t.Fatalf("no service held: %+v", got)
+	}
+	o := m[62]
+	o.UID = 502
+	m[62] = o
+	if got := Classify(chain(m, 64), uid, data, held, 10); got.Hand {
+		t.Fatalf("another user's session: %+v", got)
+	}
+}
+
+// A service the keeper has just started, whose state the warden has not
+// handled yet: a hook or a tool process under it is not placed, and is
+// never taken for a session opened by hand.
+func TestAHookUnderAServiceTheKeeperStartedButTheWardenDoesNotHoldYetIsAskedToComeBack(t *testing.T) {
+	const uid = 501
+	m := procs(uid)
+	nb := data + "/versions/nestbox/1.0.0/nestbox"
+	claude := data + "/versions/claude/2.1.330/claude"
+	m[70] = proc.Info{PID: 70, PPID: 10, UID: uid, Exe: claude, Args: []string{"claude", "remote-control"}, Start: t0}
+	m[71] = proc.Info{PID: 71, PPID: 70, UID: uid, Exe: claude, Args: []string{"claude", "--session-id", "cse_02"}}
+	m[72] = proc.Info{PID: 72, PPID: 71, UID: uid, Exe: nb, Args: []string{"nestbox", "mcp"}}
+	m[73] = proc.Info{PID: 73, PPID: 71, UID: uid, Exe: "/bin/sh", Args: []string{"/bin/sh", "-c", "x"}}
+	m[74] = proc.Info{PID: 74, PPID: 73, UID: uid, Exe: nb, Args: []string{"nestbox", "hook", "SessionStart"}}
+	for _, pid := range []int{74, 72} {
+		got := Classify(chain(m, pid), uid, data, held, 10)
+		if got.Hand || got.Class != decl.Other || got.Why != WhyServicesUnknown || got.Folder != "" {
+			t.Fatalf("pid %d: %+v", pid, got)
+		}
+	}
+	// Without knowing the keeper the hook stays one opened by hand.
+	if got := Classify(chain(m, 74), uid, data, held, 0); !got.Hand {
+		t.Fatalf("keeper not known: %+v", got)
+	}
+	// A service of another user under the keeper's pid places nothing.
+	s := m[70]
+	s.UID = 502
+	m[70] = s
+	if got := Classify(chain(m, 74), uid, data, held, 10); got.Why == WhyServicesUnknown {
+		t.Fatalf("another user's service: %+v", got)
+	}
+}
+
+func TestAnotherUsersProcessCannotPoseAsAToolProcess(t *testing.T) {
+	m := procs(501)
+	c := m[21]
+	c.UID = 502
+	m[21] = c
+	if got := Classify(chain(m, 22), 501, data, held, 10); got.Class == decl.ToolProcess {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestTheSocketAnswersItsUserAndRefusesOthers(t *testing.T) {
+	dir, err := os.MkdirTemp("", "nbsock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "w.sock")
+	var peerUID atomic.Int64
+	peerUID.Store(501)
+	s, err := Listen(path, Options{Proc: fakeProc(procs(501)), UID: 501, Data: data, Held: held,
+		Peer: func(net.Conn) (int, int, error) { return 42, int(peerUID.Load()), nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("socket mode %v %v", fi.Mode(), err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Serve(ctx, func(c Caller, req api.Request, reply func(api.Response)) {
+			r, _ := api.Reply(map[string]string{"class": c.Class.String(), "op": req.Op})
+			reply(r)
+		})
+	}()
+	call := func() api.Response {
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		req, _ := api.NewRequest("status", "", nil)
+		r, err := api.Call(conn, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	var got map[string]string
+	if err := call().DecodeData(&got); err != nil || got["class"] != "terminal" || got["op"] != "status" {
+		t.Fatalf("got %v %v", got, err)
+	}
+	peerUID.Store(502)
+	if r := call(); r.OK || r.Error.Code != api.CodeNotAllowed {
+		t.Fatalf("another user: %+v", r)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+type fakeProc map[int]proc.Info
+
+func (f fakeProc) Get(pid int) (proc.Info, error) {
+	p, ok := f[pid]
+	if !ok {
+		return proc.Info{}, proc.ErrNotFound
+	}
+	return p, nil
+}
+func (f fakeProc) List() ([]proc.Info, error)          { return nil, nil }
+func (f fakeProc) Signal(int, syscall.Signal) error    { return nil }
+func (f fakeProc) KillGroup(int, syscall.Signal) error { return nil }
+
+// Each request is identified against the services the warden knows when it
+// arrives, so a tool process that connected while the warden did not know its
+// service yet is taken for one on its next request. Until then it is no
+// terminal and no session: other, with the reason that the warden does
+// not know its services yet.
+func TestEachRequestIsIdentifiedAgainstTheServicesKnownThen(t *testing.T) {
+	dir, err := os.MkdirTemp("", "nbsock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "w.sock")
+	var known atomic.Bool
+	s, err := Listen(path, Options{Proc: fakeProc(procs(501)), UID: 501, Data: data,
+		Held: func(pid int, start time.Time) (string, bool) {
+			if !known.Load() {
+				return "", false
+			}
+			return held(pid, start)
+		},
+		Ready: known.Load,
+		Peer:  func(net.Conn) (int, int, error) { return 32, 501, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Serve(ctx, func(c Caller, req api.Request, reply func(api.Response)) {
+		r, _ := api.Reply(map[string]string{"class": c.Class.String(), "folder": c.Folder, "why": c.Why})
+		reply(r)
+	})
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ask := func() map[string]string {
+		req, _ := api.NewRequest("tool_call", "", nil)
+		r, err := api.Call(conn, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]string
+		if err := r.DecodeData(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := ask(); got["class"] != "other" || got["why"] != WhyServicesUnknown {
+		t.Fatalf("before the services are known: %v", got)
+	}
+	known.Store(true)
+	if got := ask(); got["class"] != "tool" || got["folder"] != "web" {
+		t.Fatalf("on the same connection once they are known: %v", got)
+	}
+}
+
+// failingListener fails its first Accepts with err, then accepts.
+type failingListener struct {
+	net.Listener
+	fails atomic.Int32
+	err   error
+}
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	if l.fails.Add(-1) >= 0 {
+		return nil, l.err
+	}
+	return l.Listener.Accept()
+}
+
+// An Accept that fails for another reason than the listener being closed
+// (too many open files, say) does not end the socket: it is logged once per
+// kind of failure and tried again after a short wait that doubles.
+func TestAFailedAcceptIsRetried(t *testing.T) {
+	dir, err := os.MkdirTemp("", "nbsock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "w.sock")
+	clk := clocktest.New(t0)
+	sink := &logtest.Sink{}
+	s, err := Listen(path, Options{Proc: fakeProc(procs(501)), UID: 501, Data: data, Held: held, Clock: clk,
+		Log:  logx.New(sink, clk, nil, "warden"),
+		Peer: func(net.Conn) (int, int, error) { return 42, 501, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fl := &failingListener{Listener: s.ln, err: &net.OpError{Op: "accept", Net: "unix", Err: syscall.EMFILE}}
+	fl.fails.Store(2)
+	s.ln = fl
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Serve(ctx, func(c Caller, req api.Request, reply func(api.Response)) {
+			r, _ := api.Reply(map[string]string{"class": c.Class.String()})
+			reply(r)
+		})
+	}()
+	clk.BlockUntil(1)
+	clk.Advance(acceptRetryFirst)
+	clk.BlockUntil(1)
+	clk.Advance(2 * acceptRetryFirst)
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := api.NewRequest("status", "", nil)
+	if r, err := api.Call(conn, req); err != nil || !r.OK {
+		t.Fatalf("after the failed accepts: %+v %v", r, err)
+	}
+	conn.Close()
+	if n := len(sink.Find("warden", "core.socket", "accept_failed", "")); n != 1 {
+		t.Fatalf("%d records of the failed accepts, want 1:\n%+v", n, sink.Records())
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// orderConn is a connection that holds one request to read and records
+// whether it was read before anything was written.
+type orderConn struct {
+	net.Conn
+	in            []byte
+	read, written bool
+	writeFirst    bool
+}
+
+func (c *orderConn) Read(p []byte) (int, error) {
+	if len(c.in) == 0 {
+		return 0, io.EOF
+	}
+	c.read = true
+	n := copy(p, c.in)
+	c.in = c.in[n:]
+	return n, nil
+}
+
+func (c *orderConn) Write(p []byte) (int, error) {
+	if !c.read && !c.written {
+		c.writeFirst = true
+	}
+	c.written = true
+	return len(p), nil
+}
+
+func (c *orderConn) Close() error { return nil }
+
+// A caller of another user is refused only after its request was read: a
+// refusal written and the connection closed before that would make the
+// caller's own write fail, and the caller would never see the refusal.
+func TestARefusalIsWrittenOnlyAfterTheRequestWasRead(t *testing.T) {
+	var buf bytes.Buffer
+	req, _ := api.NewRequest("status", "", nil)
+	if err := api.WriteMessage(&buf, req); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{o: Options{UID: 501, Peer: func(net.Conn) (int, int, error) { return 42, 502, nil }}}
+	c := &orderConn{in: buf.Bytes()}
+	s.serveConn(c, func(Caller, api.Request, func(api.Response)) { t.Fatal("another user's request was handled") })
+	if !c.written || c.writeFirst {
+		t.Fatalf("written %v, before the request was read %v", c.written, c.writeFirst)
+	}
+}

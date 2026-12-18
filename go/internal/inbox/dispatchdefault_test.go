@@ -1,0 +1,11 @@
+package inbox
+
+import "testing"
+
+// With no [[dispatch]] rule the key is unset, which a table shows as "-",
+// the one form of an empty value.
+func TestTheDispatchRulesDefaultIsUnset(t *testing.T) {
+	if got := keyDispatch.Default(); got != "unset" {
+		t.Errorf("the default reads %q", got)
+	}
+}

@@ -1,0 +1,90 @@
+package folders_test
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"testing"
+
+	"nestbox/internal/core"
+	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/folders"
+)
+
+// editKind stands in for the kind of a confirmed direct edit: its apply
+// carries out the folder-list part through the folders module's own add and
+// removal, as the warden's own proposal.
+type editKind struct {
+	c     core.Core
+	props []change.Proposed
+}
+
+func (e *editKind) Name() string       { return "editor" }
+func (e *editKind) Declare(*decl.Decl) {}
+func (e *editKind) Start(c core.Core) error {
+	e.c = c
+	c.Changes().Register(change.Kind{Name: "direct_edit",
+		Plan: func(change.PlanRequest) (change.Plan, error) {
+			return change.Plan{Target: "folders.toml", Lock: "edit"}, nil
+		},
+		Apply: func(a *change.Applying) {
+			var x struct {
+				Kind string
+				Body json.RawMessage
+			}
+			_ = json.Unmarshal([]byte(a.Change.Content), &x)
+			var m map[string]any
+			_ = json.Unmarshal(x.Body, &m)
+			m["source"] = "direct_edit:" + a.Change.ID
+			b, _ := json.Marshal(m)
+			p, err := c.Changes().Propose(change.Proposal{Kind: x.Kind, Content: b})
+			if err != nil {
+				a.Refuse(err)
+				return
+			}
+			e.props = append(e.props, p)
+			a.Done()
+		}})
+	return nil
+}
+
+func TestAConfirmedDirectEditAddsAndRemovesThroughTheFoldersOwnSteps(t *testing.T) {
+	t.Parallel()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	w := &world{t: t, projects: root, served: map[string]bool{}, impact: map[string][]string{}, busy: map[string]bool{}}
+	w.mod = folders.New(folders.WithServed(func(p string) bool { return w.served[p] }))
+	ed := &editKind{}
+	w.h = coretest.New(t, coretest.Options{}, w.mod, standIn{w}, onlineModule{w}, ed)
+	dir := w.dir("api")
+	body, _ := json.Marshal(folders.AddContent{Path: dir, Short: "api"})
+	content, _ := json.Marshal(map[string]any{"Kind": folders.KindAdd, "Body": json.RawMessage(body)})
+	if _, err := ed.c.Changes().Propose(change.Proposal{Kind: "direct_edit", Content: content}); err != nil {
+		t.Fatal(err)
+	}
+	w.advance(0)
+	if len(ed.props) != 1 || ed.props[0].NeedsConfirm {
+		t.Fatalf("the add asked for a second confirmation: %+v", ed.props)
+	}
+	if !w.c.Settings().HasFolder("api") {
+		t.Fatalf("not listed:\n%s", w.foldersToml())
+	}
+	body, _ = json.Marshal(folders.RemoveContent{Short: "api"})
+	content, _ = json.Marshal(map[string]any{"Kind": folders.KindRemove, "Body": json.RawMessage(body)})
+	if _, err := ed.c.Changes().Propose(change.Proposal{Kind: "direct_edit", Content: content}); err != nil {
+		t.Fatal(err)
+	}
+	w.advance(0)
+	if len(ed.props) != 2 || ed.props[1].NeedsConfirm {
+		t.Fatalf("the removal asked for a second confirmation: %+v", ed.props)
+	}
+	// The same source from a terminal counts for nothing.
+	body, _ = json.Marshal(folders.AddContent{Path: w.dir("web"), Source: "direct_edit:" + ed.props[0].ID})
+	r := w.h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: folders.KindAdd, Content: body})
+	var p change.Proposed
+	w.h.Decode(r, &p)
+	if !r.OK || !p.NeedsConfirm {
+		t.Fatal("a terminal's add skipped the confirmation")
+	}
+}

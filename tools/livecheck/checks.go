@@ -1,0 +1,127 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+// The words nestbox's own text does not use. A quoted part of a line (text
+// in double quotes, or after "said: ", which is how the program quotes
+// another program's words) and the phrase "machine-readable" are not read.
+var (
+	bannedWord  = regexp.MustCompile(`(?i)\b(conversations?|machines?|servers?)\b`)
+	quotedPart  = regexp.MustCompile(`"[^"]*"|“[^”]*”`)
+	saidPart    = regexp.MustCompile(`(?i)\bsaid: .*$`)
+	allowPhrase = regexp.MustCompile(`(?i)\bmachine-readable\b`)
+	escapeCode  = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]|\x1b\\][^\x07]*\x07")
+)
+
+// stripEscapes removes terminal escape codes and carriage returns.
+func stripEscapes(s string) string {
+	return strings.ReplaceAll(escapeCode.ReplaceAllString(s, ""), "\r", "")
+}
+
+// wordProblems finds the banned words in a command's output.
+func wordProblems(stream, text string) []string {
+	var out []string
+	for i, l := range strings.Split(stripEscapes(text), "\n") {
+		read := allowPhrase.ReplaceAllString(l, "")
+		read = saidPart.ReplaceAllString(quotedPart.ReplaceAllString(read, ""), "")
+		if w := bannedWord.FindAllString(read, -1); len(w) > 0 {
+			out = append(out, fmt.Sprintf("%s line %d uses %q: %s", stream, i+1, strings.Join(w, ", "), l))
+		}
+	}
+	return out
+}
+
+// diagnostic is a line of the error diagnostic form, one line by design
+// that the terminal wraps.
+var diagnostic = regexp.MustCompile(`^(error|warning): `)
+
+// widthProblems holds a command's output to the layout rules of its form.
+// Plain form (not a terminal) is never cut or wrapped, so it has no width,
+// but carries no escape code. On a terminal of a given width every line
+// fits it, the one-line diagnostics aside.
+func widthProblems(stream, text string, terminal bool, columns int) []string {
+	var out []string
+	if !terminal {
+		if escapeCode.MatchString(text) {
+			out = append(out, stream+" in plain form carries terminal escape codes")
+		}
+		return out
+	}
+	for i, l := range strings.Split(stripEscapes(text), "\n") {
+		if n := utf8.RuneCountInString(l); n > columns && !diagnostic.MatchString(l) {
+			out = append(out, fmt.Sprintf("%s line %d is %d columns wide on a terminal of %d: %s", stream, i+1, n, columns, l))
+		}
+	}
+	return out
+}
+
+// exitProblem checks a command's exit code.
+func exitProblem(r Result, want int) []string {
+	if r.Problem != "" {
+		return []string{"the command did not end by itself: " + r.Problem}
+	}
+	if r.Code != want {
+		return []string{fmt.Sprintf("exit code %d, expected %d", r.Code, want)}
+	}
+	return nil
+}
+
+// statusDoc is the part of status --json the run reads.
+type statusDoc struct {
+	Host struct {
+		Name          string `json:"name"`
+		SystemService struct {
+			Name       string `json:"name"`
+			Definition string `json:"definition"`
+		} `json:"system_service"`
+	} `json:"host"`
+	Folders []map[string]any `json:"folders"`
+	Events  []struct {
+		ID     any    `json:"id"`
+		Code   string `json:"code"`
+		Folder string `json:"folder"`
+		State  string `json:"state"`
+		Text   string `json:"text"`
+	} `json:"events"`
+}
+
+func parseStatus(s string) (statusDoc, error) {
+	var d statusDoc
+	err := json.Unmarshal([]byte(s), &d)
+	return d, err
+}
+
+// folderState is a folder's state, "" when it is not listed.
+func (d statusDoc) folderState(short string) string {
+	for _, f := range d.Folders {
+		if f["short"] == short {
+			s, _ := f["state"].(string)
+			if s == "" {
+				return "unknown"
+			}
+			return s
+		}
+	}
+	return ""
+}
+
+// unexpectedEvents lists the open events whose code is not allowed.
+func (d statusDoc) unexpectedEvents(allowed []string) []string {
+	ok := map[string]bool{}
+	for _, c := range allowed {
+		ok[c] = true
+	}
+	var out []string
+	for _, e := range d.Events {
+		if e.State == "open" && !ok[e.Code] {
+			out = append(out, fmt.Sprintf("open event %v %s (folder %s): %s", e.ID, e.Code, orNone(e.Folder), e.Text))
+		}
+	}
+	return out
+}

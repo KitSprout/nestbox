@@ -1,0 +1,2 @@
+$ nestbox restart lantsk
+error: no folder named "lantsk"; run 'nestbox status' to list folders

@@ -1,0 +1,7 @@
+$ nestbox backup
+Destination:  ~/backups
+Schedule:     daily at 03:30
+Keeps:        the newest 14 runs and any younger than 90d
+Next run:     <time>
+Last run:     -
+[exit 0]

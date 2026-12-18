@@ -1,0 +1,5 @@
+$ nestbox events
+ID     CODE      FOLDER  STATE  CREATED           MESSAGE
+evt-1  disk_low  -       open   2026-12-16 20:57  Free disk 9.4% (limit 10%): free some space.
+
+When done: nestbox events ack evt-1

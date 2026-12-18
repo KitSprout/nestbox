@@ -1,0 +1,198 @@
+package usage
+
+import (
+	"encoding/json"
+	"time"
+
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/settings"
+)
+
+// Name is the module's name; its tables are prefixed with it.
+const Name = "usage"
+
+// Fixed values.
+const (
+	// readTimeout is the limit of one usage read; Claude Code's own start is
+	// bounded by the same value inside claudecli.
+	readTimeout = 20 * time.Second
+	// reuseWithin is how old a successful or rate-limited read may be to
+	// answer a direct query instead of a new read.
+	reuseWithin = 30 * time.Second
+	// intervalFloor is the smallest recording interval.
+	intervalFloor = 5 * time.Minute
+	// historyRows is the number of rows usage_history returns without a limit;
+	// historyMaxRows is the largest limit.
+	historyRows    = 50
+	historyMaxRows = 500
+	// capWindow is the span the per-session cap counts reads over.
+	capWindow = time.Hour
+	// accountMaxAge is how long the account read through Claude Code is kept
+	// before the next read asks again.
+	accountMaxAge = time.Hour
+	// workerTimeout bounds the worker of one read: the account check, then the
+	// read itself, each limited by Claude Code's own command limits.
+	workerTimeout = readTimeout + 40*time.Second
+	// schema is the version of every structured reply.
+	schema = 1
+)
+
+// Settings keys of reading and recording usage.
+var (
+	keyRecord = settings.Bool("usage.record", false, decl.Host,
+		settings.Confirm(decl.AtOnce),
+		settings.Doc("Read the account's usage at intervals and keep the readings."),
+		settings.Details("Reading the usage normally spends none of it. `nestbox usage history` shows what was kept."),
+		settings.Example("true", "Start keeping the readings."))
+	keyInterval = settings.Duration("usage.interval", "10m", decl.Host,
+		settings.Confirm(decl.AtOnce), settings.Min(intervalFloor),
+		settings.Doc("The time between two recorded usage readings; at least five minutes."),
+		settings.Example("30m", "Keep a reading every half hour."))
+	keyRetention = settings.DurationOrOff("usage.retention", "2160h", decl.Host,
+		settings.Confirm(decl.AtOnce), settings.Min(time.Hour),
+		settings.Doc("Recorded usage readings are deleted after this; off keeps them."),
+		settings.Example("365d", "Keep the readings for a year."))
+	keyReadsPerHour = settings.IntOrOff("usage.session_reads_per_hour", settings.Off[int](), decl.Host,
+		settings.Confirm(decl.AtOnce), settings.Min(1), settings.DefaultText(`"off"`),
+		settings.Doc("The most usage reads one session may start in an hour; later queries get the latest reading."),
+		settings.Example("6", "Let a session start at most six readings an hour."))
+)
+
+// Event code of a read that spent usage.
+var codeReadSpent = events.Define("usage_read_spent", events.Action, events.Brief("usage read spent usage"),
+	events.Says("", "Reading usage spent usage itself (Claude Code {claude_version}), so nestbox stopped reading it.", "Acknowledge this to read again."),
+	events.Doc("A usage read ran a model turn or cost something, so reading stopped; it resumes with a new Claude Code version or once the event is acknowledged."))
+
+// Operation names, and the tools of the same names.
+const (
+	OpUsage   = "usage"
+	OpHistory = "usage_history"
+	OpTime    = "time"
+)
+
+// NoArgs are the arguments of the queries that take none.
+type NoArgs struct{}
+
+// HistoryArgs select recorded readings. Since and Until are a time (RFC 3339
+// or a date) or a duration back from now; Kind is a quota kind, Login the
+// first digits of the account's hash; Limit is the number of records, from 1.
+type HistoryArgs struct {
+	Since string `json:"since,omitempty"`
+	Until string `json:"until,omitempty"`
+	Kind  string `json:"kind,omitempty"`
+	Login string `json:"login,omitempty"`
+	Limit int    `json:"limit,omitempty"`
+}
+
+var limits = []decl.Limit{
+	{Name: "usage_experimental",
+		Text: "Claude Code's /usage result is experimental and may change; other kinds of login than claude.ai cannot be read."},
+	{Name: "usage_figures_old",
+		Text: "Under rate limiting a usage figure may be up to about an hour old."},
+	{Name: "usage_read_starts_claude",
+		Text: "Each usage read is one Claude Code start; it may leave an empty folder in the config folder and runs none of your hooks and plugins."},
+	{Name: "usage_whole_account",
+		Text: "Usage is the whole account's; several hosts that record read separately."},
+	{Name: "usage_gaps_while_down",
+		Text: "While the host sleeps or nestbox is down nothing is recorded; the history shows the gap."},
+	{Name: "usage_read_spent_stops_reading",
+		Text: "A read that spent usage stops the reading: an event that needs you is recorded, and reading " +
+			"resumes when it is acknowledged or another Claude Code version is in use."},
+}
+
+var migrations = []decl.Migration{
+	{Version: 1, SQL: `
+CREATE TABLE usage_reads (
+	id INTEGER PRIMARY KEY,
+	read_at INTEGER NOT NULL,
+	trigger_kind TEXT NOT NULL,
+	ok INTEGER NOT NULL,
+	reason TEXT NOT NULL DEFAULT '',
+	source TEXT NOT NULL DEFAULT '',
+	login TEXT NOT NULL DEFAULT '',
+	cached_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX usage_reads_at ON usage_reads (read_at);
+CREATE TABLE usage_quotas (
+	read_id INTEGER NOT NULL REFERENCES usage_reads (id) ON DELETE CASCADE,
+	pos INTEGER NOT NULL,
+	kind TEXT NOT NULL DEFAULT '',
+	scope TEXT NOT NULL DEFAULT '',
+	percent REAL,
+	resets_at INTEGER,
+	severity TEXT NOT NULL DEFAULT '',
+	raw TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (read_id, pos)
+);`},
+}
+
+var schemaObject = json.RawMessage(`{"type":"object","properties":{}}`)
+
+// Declare lists the module's declarations.
+func (*Module) Declare(d *decl.Decl) {
+	d.Noun("usage", "The account usage, now and recorded.")
+	d.Noun("time", "The host time and zone.")
+	d.Key(keyRecord, keyInterval, keyRetention, keyReadsPerHour)
+	d.Code(codeReadSpent)
+	d.Op(
+		decl.Op{Name: OpUsage, Kind: decl.Query, Args: NoArgs{}, Reply: UsageReply{},
+			Doc: "Read the account's usage through Claude Code, or reuse a reading under thirty seconds old; spends no usage."},
+		decl.Op{Name: OpHistory, Kind: decl.Query, Args: HistoryArgs{}, Reply: HistoryReply{},
+			Doc: "List recorded usage readings, newest first, by time range, login and quota kind."},
+		decl.Op{Name: OpTime, Kind: decl.Query, Args: NoArgs{}, Reply: TimeReply{},
+			Doc: "Give the host's current date, time and time zone."},
+	)
+	d.Tool(
+		decl.Tool{Name: OpUsage, Op: OpUsage, Confirm: decl.NoConfirm, Schema: schemaObject,
+			Description: "Show the account's usage: each quota's percent used and reset time, from Claude Code."},
+		decl.Tool{Name: OpHistory, Op: OpHistory, Confirm: decl.NoConfirm,
+			Description: "List recorded usage readings, newest first, optionally by since, until, kind, login and limit.",
+			Schema: json.RawMessage(`{"type":"object","properties":{"since":{"type":"string"},"until":{"type":"string"},` +
+				`"kind":{"type":"string"},"login":{"type":"string"},"limit":{"type":"integer"}}}`)},
+	)
+	d.Command(
+		decl.Command{Name: "usage", Brief: "show the account's usage",
+			Examples: []decl.Example{
+				{Line: "nestbox usage", Doc: "See how much of each limit is used and when it resets."},
+			},
+			Details: "A reading starts Claude Code once and asks for its `/usage`, which normally spends no usage; if a reading " +
+				"does, readings stop until the `usage_read_spent` event is acknowledged. A reading less than " +
+				"30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai " +
+				"login.",
+			Synopsis: "nestbox usage", Kind: decl.CommandQuery, Op: OpUsage,
+			Group: "usage", Render: renderUsage, Waiting: "Asking Claude Code for the usage...",
+			Help: "Show the account's usage: each quota's percent used and reset time, with when and from where it was read."},
+		decl.Command{Name: "usage history", Brief: "list recorded usage",
+			Examples: []decl.Example{
+				{Line: "nestbox usage history --since 7d", Doc: "List the readings of the last seven days."},
+				{Line: "nestbox usage history --kind weekly_all --limit 100", Doc: "List the last 100 readings that have the weekly limit for all models."},
+			},
+			Details: "Nothing is recorded until `usage.record` is true. From then on a reading is kept every " +
+				"`usage.interval`, for as long as `usage.retention` says.",
+			Synopsis: "nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>]",
+			Kind:     decl.CommandQuery, Op: OpHistory, Group: "usage",
+			Help: "List recorded usage readings, newest first; 50 unless --limit says otherwise.",
+			Flags: []decl.Flag{
+				{Name: "since", Value: "time", Doc: "only readings from this time or this long ago"},
+				{Name: "until", Value: "time", Doc: "only readings up to this time or this long ago"},
+				{Name: "kind", Value: "kind", Doc: "only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped"},
+				{Name: "login", Value: "login", Doc: "only this login, by the first digits of its id"}},
+			List: &decl.List{Rows: "records", Key: "id", Limit: historyRows, LimitArg: true, Empty: "No usage records.",
+				EmptyBecause: []decl.EmptyReason{{Member: "recording.on", Value: "false",
+					Line: "No usage records: recording is off; usage.record turns it on."}},
+				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "READ AT", Field: "read_at", Time: true},
+					{Head: "TRIGGER", Field: "trigger"}, {Head: "LOGIN", Field: "login"}, {Head: "STATE", Field: "state"},
+					{Head: "FIGURES", Field: "summary", Words: reasonWords}}}},
+		decl.Command{Name: "time", Brief: "show the host's time and zone",
+			Examples: []decl.Example{
+				{Line: "nestbox time", Doc: "See the clock and zone that schedules and times on this host follow."},
+			},
+			Synopsis: "nestbox time", Kind: decl.CommandQuery, Op: OpTime,
+			Group: "time", Render: renderTime,
+			Help: "Show the host's current date, time and time zone."},
+	)
+	d.Table("usage_reads", "usage_quotas")
+	d.Migration(migrations...)
+	d.Limit(limits...)
+}

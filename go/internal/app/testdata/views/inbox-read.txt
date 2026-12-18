@@ -1,0 +1,9 @@
+$ nestbox inbox read msg-<id>
+ID:        msg-<id>
+State:     unread
+From:      studio/docs/1
+To:        studio/web/1
+Received:  <time>
+
+a third message, to delete
+[exit 0]

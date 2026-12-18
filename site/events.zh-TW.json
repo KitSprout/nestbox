@@ -1,0 +1,626 @@
+{
+  "action/about": {
+    "en": "These need you. Each stays in `nestbox events` until its cause is gone or you acknowledge it with `nestbox events ack`.",
+    "to": "這些事件需要你處理。每個事件都會留在 `nestbox events`，直到原因消失，或你用 `nestbox events ack` 確認這個事件。"
+  },
+  "account_changed/doc": {
+    "en": "The logged-in account differs from the one recorded; the services use the new account from their next start, and nothing stops now. Acknowledge it if the change is intended, which records the new account; otherwise run nestbox login renew. It closes when acknowledged or when the recorded account is logged in again.",
+    "to": "目前登入的帳號與記錄的不同；服務下次啟動時改用新帳號，現在不會停止任何東西。如果是你要的變更，請確認這個事件，新帳號就會記錄下來；如果不是，請執行 `nestbox login renew`。確認後，或重新登入原本記錄的帳號後，事件就會關閉。"
+  },
+  "account_changed/messages/1": {
+    "en": "Logged in to a different account; the services use it from their next start: if intended, acknowledge this; otherwise run 'nestbox login renew' to log in again.",
+    "to": "已登入不同的帳號；服務下次啟動時會改用它。如果是你要的，請確認這個事件；如果不是，執行 `nestbox login renew` 重新登入。"
+  },
+  "account_changed/status": {
+    "en": "account changed",
+    "to": "帳號已變更"
+  },
+  "backup_destination_unusable/doc": {
+    "en": "The backup destination cannot be used, so a backup was skipped; the next backup goes on by itself and a working one closes the event, and the error is in its error field. If this host's earlier backups there were removed on purpose, create the folder <destination>/<host> again.",
+    "to": "備份目的地無法使用，所以略過了一次備份；下次備份會照常進行，成功後事件就會關閉，錯誤內容在事件的 error 欄位。如果是你刻意移除這台主機先前的備份，請重新建立資料夾 `<destination>/<host>`。"
+  },
+  "backup_destination_unusable/messages/1": {
+    "en": "Backup skipped, <destination> cannot be used: check that it exists, is mounted and can be written.",
+    "to": "已略過備份，無法使用 <destination>：請檢查它是否存在、已掛載而且可以寫入。"
+  },
+  "backup_destination_unusable/status": {
+    "en": "backup destination unusable",
+    "to": "備份目的地無法使用"
+  },
+  "backup_retention_failed/doc": {
+    "en": "A backup run's manifest cannot be read, so that run is no restore point and its folder is left as it is; do not delete or move it, because newer runs may name copies in it. Repair the manifest, for example from a copy kept elsewhere; the event closes once it reads again or the folder is gone.",
+    "to": "某次備份的清單檔（manifest）無法讀取，所以不能從那次備份還原，它的資料夾會保持原狀；請不要刪除或移動，因為較新的備份可能會用到裡面的檔案。請修復清單檔，例如使用存放在別處的副本；清單檔恢復可讀，或資料夾不在了，事件就會關閉。"
+  },
+  "backup_retention_failed/messages/1": {
+    "en": "Backup run <run_folder> has an unreadable manifest and cannot be restored: repair its manifest, and keep its folder, since newer runs may name copies in it.",
+    "to": "備份 <run_folder> 的清單檔無法讀取，不能還原：請修復清單檔並保留資料夾，因為較新的備份可能會用到裡面的檔案。"
+  },
+  "backup_retention_failed/status": {
+    "en": "backup run unreadable",
+    "to": "有一次備份無法讀取"
+  },
+  "boot_file_changed/doc": {
+    "en": "A start-at-boot file is missing or differs from what install wrote; the event says whether it was put back (it closes at once), left (system_service.restore is off) or could not be put back (the error is in its error field). While it is left or not put back, the host may not start its services after a reboot. When the system service of this install's name is loaded from another install's definition file, nothing is checked or put back and the event says so. It closes when the file is right again, after nestbox autostart on (the macOS boot system service), nestbox install or with system_service.restore on.",
+    "to": "開機啟動檔遺失，或與安裝時寫入的內容不同；事件會說明是已經放回（事件立刻關閉）、沒有處理（system_service.restore 已關閉），還是無法放回（錯誤內容在 error 欄位）。沒有處理或無法放回時，主機重開機後可能不會啟動服務。如果與這個安裝同名的系統服務，是從另一個安裝的定義檔載入的，就不會檢查或放回，事件也會說明。檔案恢復正確後事件就會關閉：執行 `nestbox autostart on`（macOS 的開機系統服務）或 `nestbox install`，或開啟 system_service.restore。"
+  },
+  "boot_file_changed/messages/1": {
+    "en": "The start-at-boot file <path> was <how>; nestbox put it back.",
+    "to": "開機啟動檔 <path> 的狀況是 <how>；Nestbox 已經放回。"
+  },
+  "boot_file_changed/messages/2": {
+    "en": "The start-at-boot file <path> is <how>; system_service.restore is off: turn system_service.restore on to have nestbox put it back, or run 'nestbox install' to put it back now.",
+    "to": "開機啟動檔 <path> 的狀況是 <how>；system_service.restore 已關閉：開啟 system_service.restore 讓 Nestbox 放回，或執行 `nestbox install` 立刻放回。"
+  },
+  "boot_file_changed/messages/3": {
+    "en": "The start-at-boot file <path> is <how> and could not be put back: run 'nestbox install' to put it back.",
+    "to": "開機啟動檔 <path> 的狀況是 <how>，而且無法放回：執行 `nestbox install` 放回。"
+  },
+  "boot_file_changed/messages/4": {
+    "en": "The start-at-boot file <path> is <how> and could not be put back: run 'nestbox autostart on' to put it back.",
+    "to": "開機啟動檔 <path> 的狀況是 <how>，而且無法放回：執行 `nestbox autostart on` 放回。"
+  },
+  "boot_file_changed/messages/5": {
+    "en": "<name> belongs to another nestbox install (<other>); nothing was put back.",
+    "to": "<name> 屬於另一個 Nestbox 安裝（<other>）；沒有放回任何東西。"
+  },
+  "boot_file_changed/status": {
+    "en": "boot file changed",
+    "to": "開機啟動檔有變動"
+  },
+  "change_apply_stalled/doc": {
+    "en": "A confirmed change failed to apply several times, so it is not in effect yet; nestbox keeps retrying from the failed step, and the error of the last try is in the event's error field. It closes once the change is applied; nestbox changes reject ends the change instead.",
+    "to": "已確認的變更多次套用失敗，所以還沒有生效；Nestbox 會從失敗的步驟繼續重試，最近一次的錯誤在事件的 error 欄位。變更套用後事件就會關閉；也可以用 `nestbox changes reject` 結束這筆變更。"
+  },
+  "change_apply_stalled/messages/1": {
+    "en": "<change> failed to apply <failures> times: run 'nestbox changes show <change>' to see why.",
+    "to": "<change> 已經套用失敗 <failures> 次：執行 `nestbox changes show <change>` 查看原因。"
+  },
+  "change_apply_stalled/status": {
+    "en": "change <change> stalled",
+    "to": "變更 <change> 停滯"
+  },
+  "claude_check_failed/doc": {
+    "en": "A Claude Code release could not be used (its signature, size or SHA-256 is wrong), or no update check has succeeded for a long time; nestbox keeps checking. The first kind closes when acknowledged, the second with a successful check.",
+    "to": "某個 Claude Code 版本無法使用（簽章、大小或 SHA-256 不符），或很久沒有成功檢查更新；Nestbox 會繼續檢查。第一種在你確認這個事件後關閉，第二種在檢查成功後關閉。"
+  },
+  "claude_check_failed/messages/1": {
+    "en": "No successful Claude Code update check since <since>: check the connection to downloads.claude.ai.",
+    "to": "從 <since> 起都沒有成功檢查 Claude Code 更新：請檢查能否連線到 downloads.claude.ai。"
+  },
+  "claude_check_failed/messages/2": {
+    "en": "Claude Code <version> was not used because its release content is wrong: acknowledge this; nestbox keeps checking for a newer one.",
+    "to": "沒有採用 Claude Code <version>，因為發布的內容不正確：請確認這個事件；Nestbox 會繼續檢查更新的版本。"
+  },
+  "claude_check_failed/status": {
+    "en": "Claude Code update failing",
+    "to": "Claude Code 更新失敗"
+  },
+  "claude_unavailable/doc": {
+    "en": "No usable Claude Code executable, or the one in use is below the minimum version, so the services on it do not start. A damaged or missing one is repaired by nestbox, which keeps trying; one below the minimum is not repaired and needs a newer version, which the next update check installs when updates are automatic and nestbox update run installs at once. It closes when a usable executable is in place.",
+    "to": "沒有可用的 Claude Code 執行檔，或使用中的版本低於最低版本，所以使用它的服務不會啟動。損壞或遺失時，Nestbox 會持續嘗試修復；低於最低版本時不會修復，需要較新的版本：自動更新時由下次檢查安裝，執行 `nestbox update run` 則立刻安裝。有可用的執行檔後，事件就會關閉。"
+  },
+  "claude_unavailable/messages/1": {
+    "en": "Claude Code <version> is below the minimum <minimum>, so no service starts: run 'nestbox update run' to take a newer version.",
+    "to": "Claude Code <version> 低於最低版本 <minimum>，所以服務都不會啟動：執行 `nestbox update run` 取得較新的版本。"
+  },
+  "claude_unavailable/messages/2": {
+    "en": "Claude Code <version> cannot run and its repair is retried: run 'nestbox update run' to take a newer version, or wait.",
+    "to": "Claude Code <version> 無法執行，正在重試修復：執行 `nestbox update run` 取得較新的版本，或等待修復。"
+  },
+  "claude_unavailable/status": {
+    "en": "no usable Claude Code",
+    "to": "沒有可用的 Claude Code"
+  },
+  "config_invalid/doc": {
+    "en": "A nestbox settings file does not read; the last confirmed copy stays in force, so the edit is ignored. Fix the file, or put the confirmed copy back over it (the copy is the file of the same name in state/confirmed under the data location). It closes when the file reads again.",
+    "to": "Nestbox 的某個設定檔無法讀取；上次確認的副本繼續生效，這次編輯會忽略。請修正檔案，或用確認過的副本覆寫它（副本是資料位置下 state/confirmed 裡的同名檔案）。檔案恢復可讀後，事件就會關閉。"
+  },
+  "config_invalid/messages/1": {
+    "en": "<file> cannot be read (<problems>); the last good copy stays in force: fix <path>.",
+    "to": "無法讀取 <file>（<problems>）；上一份正確的副本繼續生效：請修正 <path>。"
+  },
+  "config_invalid/status": {
+    "en": "settings file invalid",
+    "to": "設定檔無效"
+  },
+  "disk_low/doc": {
+    "en": "Free disk on the data location's partition is below limits.disk_free_pct; nestbox goes on, and the oldest logs are deleted by their caps meanwhile. It closes by itself once free disk is back above the limit.",
+    "to": "資料位置所在分割區的可用空間低於 limits.disk_free_pct；Nestbox 會繼續執行，同時依日誌的上限刪除最舊的日誌。可用空間回到 limits.disk_free_pct 以上後，事件會自己關閉。"
+  },
+  "disk_low/messages/1": {
+    "en": "Free disk <free_pct>% (limit <limit_pct>%): free some space.",
+    "to": "磁碟可用空間 <free_pct>%（下限 <limit_pct>%）：請釋出一些空間。"
+  },
+  "disk_low/status": {
+    "en": "<free_pct>% free (limit <limit_pct>%)",
+    "to": "可用 <free_pct>%（下限 <limit_pct>%）"
+  },
+  "folder_down/doc": {
+    "en": "A folder has not been online for longer than online.down_event_after; nestbox keeps trying, and the event closes once it is online again.",
+    "to": "資料夾不在線的時間超過 online.down_event_after；Nestbox 會繼續嘗試，資料夾重新上線後事件就會關閉。"
+  },
+  "folder_down/messages/1": {
+    "en": "Not online since <since> (<how>); nestbox keeps restarting it.",
+    "to": "從 <since> 起不在線（<how>）；Nestbox 會持續重啟它。"
+  },
+  "folder_down/messages/2": {
+    "en": "Not online since <since> (<how>, last output \"<output>\"); nestbox keeps restarting it.",
+    "to": "從 <since> 起不在線（<how>，最後的輸出是「<output>」）；Nestbox 會持續重啟它。"
+  },
+  "folder_down/messages/3": {
+    "en": "Not online since <since> (<how>, no output); nestbox keeps restarting it.",
+    "to": "從 <since> 起不在線（<how>，沒有輸出）；Nestbox 會持續重啟它。"
+  },
+  "folder_down/messages/4": {
+    "en": "Not online since <since> (no network); nestbox restarts it once the network is back.",
+    "to": "從 <since> 起不在線（沒有網路）；網路恢復後 Nestbox 會重啟它。"
+  },
+  "folder_down/status": {
+    "en": "down: <how>",
+    "to": "離線：<how>"
+  },
+  "folder_missing/doc": {
+    "en": "A folder's path does not exist; its service waits and starts again by itself once the path returns, so nothing is needed in that case.",
+    "to": "資料夾的路徑不存在；它的服務會等待，路徑恢復後會自己再次啟動，那時不需要處理。"
+  },
+  "folder_missing/messages/1": {
+    "en": "<path> does not exist: restore it, or run 'nestbox remove <folder>'.",
+    "to": "<path> 不存在：請恢復它，或執行 `nestbox remove <folder>`。"
+  },
+  "folder_missing/status": {
+    "en": "path missing",
+    "to": "路徑不存在"
+  },
+  "folder_needs_action/doc": {
+    "en": "A folder's service needs a person: a cause nestbox cannot clear by itself (login, Remote Control, trust, an expiry that cannot be carried out, an unusable Claude Code). The folder comes back online by itself once the cause is gone, except that a refused trust and a variable in the environment need nestbox restart <name>; an expiry that cannot be carried out is tried again every minute, so nothing more is needed after fixing its cause; the event's fields name the cause.",
+    "to": "資料夾的服務需要你處理，原因是 Nestbox 無法自己排除的（登入、Remote Control、信任、無法執行的到期動作，或無法使用的 Claude Code）。原因消失後資料夾會自己重新上線，但信任遭拒與環境變數的問題需要執行 `nestbox restart <name>`；無法執行的到期動作每分鐘會再試一次，排除原因後不需要再做什麼；事件的欄位會指出原因。"
+  },
+  "folder_needs_action/messages/1": {
+    "en": "Needs a person (<reason>).",
+    "to": "需要你處理（<reason>）。"
+  },
+  "folder_needs_action/messages/2": {
+    "en": "Remote Control is turned off for this account: turn it on for the account, or ask its administrator.",
+    "to": "這個帳號的 Remote Control 已關閉：請為帳號開啟，或詢問帳號的管理員。"
+  },
+  "folder_needs_action/messages/3": {
+    "en": "disableRemoteControl is true in <detail>: remove it from that file or set it to false.",
+    "to": "<detail> 裡的 disableRemoteControl 是 true：請從檔案中移除，或改成 false。"
+  },
+  "folder_needs_action/messages/4": {
+    "en": "The Remote Control sign-in was refused (<detail>): run 'nestbox login renew' from a trusted device, or ask the organization's administrator.",
+    "to": "Remote Control 拒絕登入（<detail>）：在受信任的裝置上執行 `nestbox login renew`，或詢問組織的管理員。"
+  },
+  "folder_needs_action/messages/5": {
+    "en": "The service did not register; <variable> in its environment is the likely cause: remove <variable>, or add it to env.exclude, then run 'nestbox restart <folder>'.",
+    "to": "服務沒有完成註冊；可能是環境中的 <variable> 造成：請移除 <variable>，或把它加入 env.exclude，再執行 `nestbox restart <folder>`。"
+  },
+  "folder_needs_action/messages/6": {
+    "en": "The service did not register; <variable>, set in <source>, is the likely cause: remove <variable> there, or add it to env.exclude if the login shell sets it, then run 'nestbox restart <folder>'.",
+    "to": "服務沒有完成註冊；可能是 <source> 設定的 <variable> 造成：請在那裡移除 <variable>，如果是登入 shell 設定的，也可以加入 env.exclude，再執行 `nestbox restart <folder>`。"
+  },
+  "folder_needs_action/messages/7": {
+    "en": "Claude Code refused the trust nestbox wrote for the folder: run 'claude' in the folder once to accept it, then 'nestbox restart <folder>'.",
+    "to": "Claude Code 沒有接受 Nestbox 為這個資料夾寫入的信任：在資料夾裡執行一次 `claude` 並接受信任，再執行 `nestbox restart <folder>`。"
+  },
+  "folder_needs_action/messages/8": {
+    "en": "Its expiry has passed, but it cannot be <action> (<error>): fix that, or run 'nestbox expire <folder> --cancel'.",
+    "to": "已經到期，但無法執行到期動作 <action>（<error>）：請排除這個問題，或執行 `nestbox expire <folder> --cancel`。"
+  },
+  "folder_needs_action/messages/9": {
+    "en": "Claude Code <version> cannot run here and its repair is retried: run 'nestbox update run' to take a newer version, or wait.",
+    "to": "Claude Code <version> 無法在這裡執行，正在重試修復：執行 `nestbox update run` 取得較新的版本，或等待修復。"
+  },
+  "folder_needs_action/status": {
+    "en": "<reason>",
+    "to": "以幾個字說明原因"
+  },
+  "folder_new_computer/doc": {
+    "en": "A folder's service registered as a different computer; its old sessions stay under the old one in the app and the new one starts empty. Archive the old ones in the Claude app if they are not wanted; it closes when acknowledged or when the folder is removed.",
+    "to": "資料夾的服務註冊成另一台電腦；舊對話留在 App 裡原本那一台底下，新的那一台從空白開始。不需要的舊對話請在 Claude App 封存；確認事件或移除資料夾後，事件就會關閉。"
+  },
+  "folder_new_computer/messages/1": {
+    "en": "The service registered as a different computer; its earlier sessions stay under the old one in the app: archive them there if they are not wanted, then acknowledge this.",
+    "to": "服務註冊成另一台電腦；先前的對話留在 App 裡原本那一台底下：不需要的話請在那裡封存，再確認這個事件。"
+  },
+  "folder_new_computer/status": {
+    "en": "new computer",
+    "to": "註冊成新電腦"
+  },
+  "hook_broken/doc": {
+    "en": "A service's hook program does not run; its sessions keep working as plain Claude Code, but nestbox's events, messages and busy tracking do not reach them. nestbox checks every minute and closes it when the hook program runs again; restarting the folder loads its plugin anew.",
+    "to": "服務的 hook 程式沒有執行；它的對話仍然是一般的 Claude Code，可以繼續使用，但收不到 Nestbox 的事件與訊息，忙碌狀態也無法追蹤。Nestbox 每分鐘檢查一次，hook 程式恢復執行後就關閉事件；重啟資料夾會重新載入它的 plugin。"
+  },
+  "hook_broken/messages/1": {
+    "en": "The hook program does not run (<why>), so events and messages do not reach its sessions: run 'nestbox restart <folder>' to start it again.",
+    "to": "hook 程式沒有執行（<why>），所以事件與訊息送不到它的對話：執行 `nestbox restart <folder>` 重新啟動。"
+  },
+  "hook_broken/status": {
+    "en": "hook broken",
+    "to": "hook 故障"
+  },
+  "inbox_full/doc": {
+    "en": "The inbox holds inbox.capacity messages and refuses new ones from sessions, so sessions cannot send until room is made; it closes once the inbox holds fewer.",
+    "to": "收件夾已有 inbox.capacity 則訊息，不再接受對話寄來的新訊息，所以在騰出空間之前，對話無法寄送；訊息減少後事件就會關閉。"
+  },
+  "inbox_full/messages/1": {
+    "en": "The inbox is full (<capacity> messages) and refuses new ones from sessions: run 'nestbox inbox' to handle some, or raise inbox.capacity.",
+    "to": "收件夾已滿（<capacity> 則訊息），不接受對話寄來的新訊息：執行 `nestbox inbox` 處理一些訊息，或調高 inbox.capacity。"
+  },
+  "inbox_full/status": {
+    "en": "inbox full",
+    "to": "收件夾已滿"
+  },
+  "keeper_unresponsive/doc": {
+    "en": "The keeper does not answer the warden's health checks, so nothing restarts the warden if it fails; nestbox restarts the keeper once every folder is idle.",
+    "to": "keeper 沒有回應 warden 的健康檢查，所以 warden 故障時沒有程序會重啟它；所有資料夾都閒置後，Nestbox 會重啟 keeper。"
+  },
+  "keeper_unresponsive/messages/1": {
+    "en": "The keeper is not answering: if this stays, restart nestbox's system service, which 'nestbox status -v' names.",
+    "to": "keeper 沒有回應：如果一直如此，請重啟 Nestbox 的系統服務，名稱可以用 `nestbox status -v` 查看。"
+  },
+  "keeper_unresponsive/status": {
+    "en": "keeper not answering",
+    "to": "keeper 沒有回應"
+  },
+  "keeper_update_delayed/doc": {
+    "en": "A new keeper has waited long for every folder to be idle. Only the update waits, and nothing else stops; the old keeper keeps running and is switched once every folder is idle (or the system service is restarted), which closes it.",
+    "to": "新的 keeper 已經等了很久，還沒等到所有資料夾都閒置。等待的只有更新，其他都照常運作；舊的 keeper 會繼續執行，所有資料夾都閒置後（或系統服務重啟後）就會換成新的，事件也會關閉。"
+  },
+  "keeper_update_delayed/messages/1": {
+    "en": "The new keeper of nestbox <version> has waited since <since> for every folder to be idle: leave them idle a moment, or restart nestbox's system service, which 'nestbox status -v' names.",
+    "to": "Nestbox <version> 的新 keeper 從 <since> 起一直在等所有資料夾閒置：請讓資料夾閒置片刻，或重啟 Nestbox 的系統服務，名稱可以用 `nestbox status -v` 查看。"
+  },
+  "keeper_update_delayed/status": {
+    "en": "keeper update waiting",
+    "to": "keeper 等待更新"
+  },
+  "login_expiring/doc": {
+    "en": "The login nestbox's services use ends soon; one event, updated at each of login.remind_days, closed once renewed; logins on other hosts are reminded separately.",
+    "to": "Nestbox 的服務使用的登入即將到期；只有一個事件，在 login.remind_days 的每個天數更新，更新登入後關閉；其他主機上的登入會分別提醒。"
+  },
+  "login_expiring/messages/1": {
+    "en": "The login ends between <earlier> and <later>: run 'nestbox login renew' to renew it.",
+    "to": "登入會在 <earlier> 到 <later> 之間到期：執行 `nestbox login renew` 更新登入。"
+  },
+  "login_expiring/status": {
+    "en": "login ends soon",
+    "to": "登入即將到期"
+  },
+  "login_invalid/doc": {
+    "en": "The login cannot be used for Remote Control; every service is held and comes back online by itself once the login is valid again, which nestbox login renew does.",
+    "to": "這個登入無法用於 Remote Control；所有服務都會暫停，用 `nestbox login renew` 讓登入恢復有效後，會自己重新上線。"
+  },
+  "login_invalid/messages/1": {
+    "en": "The login cannot be used for Remote Control (<why>), so no folder can come online: run 'nestbox login renew' to log in again.",
+    "to": "這個登入無法用於 Remote Control（<why>），所以資料夾都無法上線：執行 `nestbox login renew` 重新登入。"
+  },
+  "login_invalid/status": {
+    "en": "login invalid",
+    "to": "登入無效"
+  },
+  "memory_low/doc": {
+    "en": "Free memory has been below limits.memory_free_pct for limits.memory_free_window; nothing is stopped, and nestbox status -v shows each folder's memory use. It closes by itself once free memory is back above the limit.",
+    "to": "可用記憶體低於 limits.memory_free_pct，而且持續了 limits.memory_free_window；不會停止任何東西，`nestbox status -v` 顯示每個資料夾的記憶體用量。可用記憶體回到 limits.memory_free_pct 以上後，事件會自己關閉。"
+  },
+  "memory_low/messages/1": {
+    "en": "Free memory <free_pct>% for <window> (limit <limit_pct>%): close sessions or programs you do not use.",
+    "to": "可用記憶體 <free_pct>%，已持續 <window>（下限 <limit_pct>%）：請關閉不使用的對話或程式。"
+  },
+  "memory_low/status": {
+    "en": "memory <free_pct>% free (limit <limit_pct>%)",
+    "to": "記憶體可用 <free_pct>%（下限 <limit_pct>%）"
+  },
+  "nestbox_check_failed/doc": {
+    "en": "No check for a new nestbox version has succeeded for update.check_failed_after; a success closes it.",
+    "to": "超過 update.check_failed_after 都沒有成功檢查 Nestbox 新版本；檢查成功後事件就會關閉。"
+  },
+  "nestbox_check_failed/messages/1": {
+    "en": "No successful nestbox update check since <since>: check the connection to github.com.",
+    "to": "從 <since> 起都沒有成功檢查 Nestbox 更新：請檢查能否連線到 github.com。"
+  },
+  "nestbox_check_failed/status": {
+    "en": "update check failing",
+    "to": "檢查更新失敗"
+  },
+  "nestbox_damaged/doc": {
+    "en": "A nestbox version the host relies on is damaged and could not be repaired yet; nestbox tries again and closes the event once it is repaired.",
+    "to": "主機需要的某個 Nestbox 版本已損壞，還沒有修復；Nestbox 會再嘗試，修復後關閉事件。"
+  },
+  "nestbox_damaged/messages/1": {
+    "en": "nestbox <version>'s executable is damaged (<why>) and its repair is retried: if this stays, download nestbox again and run its 'install'.",
+    "to": "Nestbox <version> 的執行檔已損壞（<why>），正在重試修復：如果一直如此，請重新下載 Nestbox，並執行它的 `install`。"
+  },
+  "nestbox_damaged/status": {
+    "en": "nestbox <version> damaged",
+    "to": "Nestbox <version> 已損壞"
+  },
+  "rules_disabled/doc": {
+    "en": "An inbox rule names a folder that is not listed, so it is skipped; acknowledge it once the rules are changed.",
+    "to": "收件夾的某條規則指定了不在清單上的資料夾，所以略過這條規則；修改規則後請確認這個事件。"
+  },
+  "rules_disabled/messages/1": {
+    "en": "Inbox rule <rule> names folder <folder>, which is not listed, so it is skipped: change it in config/rules.toml, then acknowledge this.",
+    "to": "收件夾規則 <rule> 指定的資料夾 <folder> 不在清單上，所以略過：請在 config/rules.toml 修改，再確認這個事件。"
+  },
+  "rules_disabled/status": {
+    "en": "rule <rule> off",
+    "to": "規則 <rule> 已略過"
+  },
+  "session_open_failed/doc": {
+    "en": "A new session could not open or failed after starting (service full, cannot start); the text gives the cause, the session's own last error where its debug log has one, else the service's line; the log line is in the event's line field and the debug log in its log field; for a full service the to-do names the longest-idle sessions. The exit of a session the backend archived, such as an earlier one it refused to resume, is not one. nestbox closes no session itself; the event closes once a new session of the folder opens, and none is raised when one opened after the failure.",
+    "to": "新對話無法開啟，或開始後失敗（服務已滿、無法啟動）；訊息會說明原因：對話的除錯日誌裡有錯誤時用最後一個錯誤，沒有時用服務輸出的那一行；日誌內容在事件的 line 欄位，除錯日誌在 log 欄位；服務已滿時，處理方式會列出閒置最久的對話。後端已封存的對話結束，例如拒絕接續的舊對話，不算在內。Nestbox 不會自己關閉對話；資料夾成功開啟新對話後，事件就會關閉；失敗後已經開過新對話的話，就不會產生事件。"
+  },
+  "session_open_failed/messages/1": {
+    "en": "Could not start (<cause>).",
+    "to": "無法啟動（<cause>）。"
+  },
+  "session_open_failed/messages/2": {
+    "en": "Could not start (workspace not trusted): run 'claude' in the folder once to accept it.",
+    "to": "無法啟動（工作區未受信任）：在資料夾裡執行一次 `claude` 並接受信任。"
+  },
+  "session_open_failed/messages/3": {
+    "en": "Service full, a new session could not open: close idle sessions, such as <idle>.",
+    "to": "服務已滿，無法開啟新對話：請關閉閒置的對話，例如 <idle>。"
+  },
+  "session_open_failed/messages/4": {
+    "en": "Service full, a new session could not open: close idle sessions in the Claude app.",
+    "to": "服務已滿，無法開啟新對話：請在 Claude App 關閉閒置的對話。"
+  },
+  "session_open_failed/status": {
+    "en": "<state>",
+    "to": "以幾個字說明狀況"
+  },
+  "state_restored/doc": {
+    "en": "The database was damaged or missing at start; nestbox went on with the newest copy it could read, or with an empty one. Folders, settings changes or events recorded since that copy (all of them with an empty one) may be missing, so the folder list and recent changes are worth a look; it closes when acknowledged.",
+    "to": "啟動時資料庫損壞或遺失；Nestbox 改用能讀取的最新副本，或從空白資料庫開始。那份副本之後記錄的資料夾、設定變更與事件可能不見（從空白開始時則是全部），所以請看一下資料夾清單與最近的變更；你確認這個事件後，它才會關閉。"
+  },
+  "state_restored/messages/1": {
+    "en": "Database missing, started empty: check the folder list and recent changes.",
+    "to": "資料庫遺失，從空白開始：請檢查資料夾清單與最近的變更。"
+  },
+  "state_restored/messages/2": {
+    "en": "Database damaged, started empty: check the folder list and recent changes.",
+    "to": "資料庫損壞，從空白開始：請檢查資料夾清單與最近的變更。"
+  },
+  "state_restored/messages/3": {
+    "en": "Database damaged (<reason>), started empty: check the folder list and recent changes.",
+    "to": "資料庫損壞（<reason>），從空白開始：請檢查資料夾清單與最近的變更。"
+  },
+  "state_restored/messages/4": {
+    "en": "Database <cause>, restored from the copy <from>: check the folder list and recent changes.",
+    "to": "資料庫的問題是 <cause>，已從副本 <from> 還原：請檢查資料夾清單與最近的變更。"
+  },
+  "state_restored/status": {
+    "en": "database restored",
+    "to": "資料庫已還原"
+  },
+  "trust_revoke_failed/doc": {
+    "en": "The trust nestbox wrote for a removed folder could not be taken back; nestbox tries again at each start, and the error is in the event's error field. What is left is a trust entry in Claude Code's global file, which does no harm. It closes when the entry is taken back or when acknowledged.",
+    "to": "無法收回 Nestbox 為已移除資料夾寫入的信任；Nestbox 每次啟動時會再嘗試，錯誤內容在事件的 error 欄位。留下的只是 Claude Code 全域檔案裡的一筆信任紀錄，沒有害處。信任收回後，或你確認這個事件後，事件就會關閉。"
+  },
+  "trust_revoke_failed/messages/1": {
+    "en": "The trust for <key> was not taken back (<path> is not valid JSON): fix the file, or acknowledge this to leave the trust.",
+    "to": "沒有收回 <key> 的信任（<path> 不是有效的 JSON）：請修正檔案，或確認這個事件，保留信任。"
+  },
+  "trust_revoke_failed/messages/2": {
+    "en": "The trust for <key> was not taken back (<path> could not be changed): fix the file, or acknowledge this to leave the trust.",
+    "to": "沒有收回 <key> 的信任（無法更改 <path>）：請修正檔案，或確認這個事件，保留信任。"
+  },
+  "trust_revoke_failed/status": {
+    "en": "trust not taken back",
+    "to": "信任沒有收回"
+  },
+  "unconfirmed_change_detected/doc": {
+    "en": "A nestbox config file was edited directly with a change that needs confirmation: it is not applied and waits as a change, which closes when confirmed or rejected. The event closes with it, when acknowledged, or when the file is put back by hand.",
+    "to": "Nestbox 的設定檔被直接編輯，而且其中的變更需要確認：它不會套用，而是成為等候中的變更，確認或拒絕後就會結束。變更結束、你確認這個事件，或手動把檔案改回去後，事件就會關閉。"
+  },
+  "unconfirmed_change_detected/messages/1": {
+    "en": "<file> was edited by hand and waits as <change>: run 'nestbox changes confirm <change>' to keep the edit, or 'nestbox changes reject <change>' to put the file back.",
+    "to": "<file> 被手動編輯，成為等候中的變更 <change>：執行 `nestbox changes confirm <change>` 保留編輯，或執行 `nestbox changes reject <change>` 恢復檔案。"
+  },
+  "unconfirmed_change_detected/status": {
+    "en": "edit waits as <change>",
+    "to": "編輯等候確認，變更 <change>"
+  },
+  "usage_read_spent/doc": {
+    "en": "A usage read ran a model turn or cost something, so reading stopped; it resumes with a new Claude Code version or once the event is acknowledged.",
+    "to": "讀取用量時執行了一次模型，或產生了費用，所以停止讀取；Claude Code 有新版本，或你確認事件後，就會恢復。"
+  },
+  "usage_read_spent/messages/1": {
+    "en": "Reading usage spent usage itself (Claude Code <claude_version>), so nestbox stopped reading it: acknowledge this to read again.",
+    "to": "讀取用量本身耗了用量（Claude Code <claude_version>），所以 Nestbox 停止讀取：確認這個事件就會恢復讀取。"
+  },
+  "usage_read_spent/status": {
+    "en": "usage read spent usage",
+    "to": "讀取用量耗了用量"
+  },
+  "version_switch_delayed/doc": {
+    "en": "A folder has been busy so long that its switch to a new Claude Code version or to the new nestbox plugin still waits; it closes once switched. nestbox restart <name> alone waits for the folder to be idle again, so use --now when the work can stop.",
+    "to": "資料夾忙碌太久，切換到新版 Claude Code 或新版 Nestbox plugin 的動作還在等待；切換後事件就會關閉。單獨執行 `nestbox restart <name>` 也會等資料夾閒置，所以工作可以中斷時請加上 `--now`。"
+  },
+  "version_switch_delayed/messages/1": {
+    "en": "Busy, so its switch to Claude Code <version> waits: if its work can stop, run 'nestbox restart <folder> --now' to switch now.",
+    "to": "忙碌中，切換到 Claude Code <version> 的動作正在等待：工作可以中斷時，執行 `nestbox restart <folder> --now` 立刻切換。"
+  },
+  "version_switch_delayed/messages/2": {
+    "en": "Busy, so its restart onto the new nestbox version waits: if its work can stop, run 'nestbox restart <folder> --now' to switch now.",
+    "to": "忙碌中，改用新版 Nestbox 的重啟正在等待：工作可以中斷時，執行 `nestbox restart <folder> --now` 立刻切換。"
+  },
+  "version_switch_delayed/messages/3": {
+    "en": "Busy, so its switch to Claude Code <version> and its restart onto the new nestbox version wait: if its work can stop, run 'nestbox restart <folder> --now' to switch now.",
+    "to": "忙碌中，切換到 Claude Code <version> 與改用新版 Nestbox 的重啟都在等待：工作可以中斷時，執行 `nestbox restart <folder> --now` 立刻切換。"
+  },
+  "version_switch_delayed/status": {
+    "en": "switch waiting",
+    "to": "等待切換"
+  },
+  "warden_file_refused/doc": {
+    "en": "The keeper refused a new warden file and kept another executable running meanwhile, so nothing stops and the update does not proceed; the event names the failed check. It closes once that version is the one running.",
+    "to": "keeper 拒絕了新的 warden 檔案，期間由另一個執行檔繼續執行，所以不會停止任何東西，但更新也不會進行；事件會指出沒有通過的檢查。那個版本開始執行後，事件就會關閉。"
+  },
+  "warden_file_refused/messages/1": {
+    "en": "The keeper refused nestbox <version>'s warden file (<detail>): check its owner and mode under versions/nestbox.",
+    "to": "keeper 拒絕了 Nestbox <version> 的 warden 檔案（<detail>）：請檢查 versions/nestbox 底下這個檔案的擁有者與權限。"
+  },
+  "warden_file_refused/status": {
+    "en": "<version> refused: <check>",
+    "to": "拒絕 <version>：<check>"
+  },
+  "record/about": {
+    "en": "These only tell what happened and need nothing. `nestbox events --all` lists them.",
+    "to": "這些只說明發生過什麼，不需要處理。`nestbox events --all` 會列出它們。"
+  },
+  "blocked_access_refused/doc": {
+    "en": "A read of kept blocked content was refused because it did not come from a terminal.",
+    "to": "讀取保留的遭拒內容時被拒絕，因為要求不是來自終端機。"
+  },
+  "blocked_access_refused/messages/1": {
+    "en": "A read of kept blocked content was refused: not from a terminal of your own.",
+    "to": "讀取保留的遭拒內容時被拒絕：不是來自你自己的終端機。"
+  },
+  "blocked_cap_reached/doc": {
+    "en": "The total cap of kept blocked content was reached, so the oldest items were deleted.",
+    "to": "保留的遭拒內容達到總上限，所以刪除了最舊的項目。"
+  },
+  "blocked_cap_reached/messages/1": {
+    "en": "Kept blocked content reached its cap of <cap_mb> MB; the oldest items were deleted.",
+    "to": "保留的遭拒內容達到 <cap_mb> MB 的上限；已刪除最舊的項目。"
+  },
+  "change_refused/doc": {
+    "en": "A request for a nestbox change was refused, for its caller or for its content; the reason code is in the text and the refusal message in the event's message field.",
+    "to": "Nestbox 拒絕了一個變更要求，原因是提出者或內容；訊息裡有原因代碼，拒絕的說明在事件的 message 欄位。"
+  },
+  "change_refused/messages/1": {
+    "en": "<subject> refused for session <session> (<reason>).",
+    "to": "拒絕了對話 <session> 的 <subject>（<reason>）。"
+  },
+  "change_refused/messages/2": {
+    "en": "<subject> refused for session <session>: a session may not do this.",
+    "to": "拒絕了對話 <session> 的 <subject>：對話不能這樣做。"
+  },
+  "change_refused/messages/3": {
+    "en": "<subject> refused at a terminal (<reason>).",
+    "to": "拒絕了從終端機提出的 <subject>（<reason>）。"
+  },
+  "change_refused/messages/4": {
+    "en": "<subject> refused: not from a terminal of your own.",
+    "to": "拒絕了 <subject>：不是來自你自己的終端機。"
+  },
+  "change_refused/messages/5": {
+    "en": "<subject> refused: not from a terminal of your own (<reason>).",
+    "to": "拒絕了 <subject>：不是來自你自己的終端機（<reason>）。"
+  },
+  "claude_repaired/doc": {
+    "en": "A missing or damaged Claude Code executable was repaired, and how. When it could not be repaired, the record says so and that the services move to another version, each once it is idle.",
+    "to": "遺失或損壞的 Claude Code 執行檔已修復，並記下修復方式。無法修復時，紀錄會說明這一點，並說明服務會在各自閒置後改用另一個版本。"
+  },
+  "claude_repaired/messages/1": {
+    "en": "Claude Code <version> was repaired (<how>).",
+    "to": "Claude Code <version> 已修復（<how>）。"
+  },
+  "claude_repaired/messages/2": {
+    "en": "Claude Code <version> could not be repaired; the services move to <to>, each once idle.",
+    "to": "Claude Code <version> 無法修復；服務會在各自閒置後改用 <to>。"
+  },
+  "first_enable_done/doc": {
+    "en": "Setup is complete: the host entry is online for the first time.",
+    "to": "設定完成：主機入口第一次上線。"
+  },
+  "first_enable_done/messages/1": {
+    "en": "Setup complete.",
+    "to": "設定完成。"
+  },
+  "folder_expired/doc": {
+    "en": "A folder's expiry passed and its disable or removal was carried out; this is a record, nothing is needed.",
+    "to": "資料夾已到期，並完成停用或移除；這只是紀錄，不需要處理。"
+  },
+  "folder_expired/messages/1": {
+    "en": "Expired and removed; nothing on disk was deleted.",
+    "to": "已到期並移除；磁碟上沒有刪除任何東西。"
+  },
+  "folder_expired/messages/2": {
+    "en": "Expired and removed; nothing on disk was deleted; affected: <affected>.",
+    "to": "已到期並移除；磁碟上沒有刪除任何東西；受影響的有：<affected>。"
+  },
+  "folder_expired/messages/3": {
+    "en": "Expired and disabled; nothing on disk was changed.",
+    "to": "已到期並停用；磁碟上沒有任何變更。"
+  },
+  "folder_recovered/doc": {
+    "en": "A folder that was down is online again.",
+    "to": "先前離線的資料夾已重新上線。"
+  },
+  "folder_recovered/messages/1": {
+    "en": "Online again.",
+    "to": "已重新上線。"
+  },
+  "hook_recovered/doc": {
+    "en": "A service's hook program runs again.",
+    "to": "服務的 hook 程式已恢復執行。"
+  },
+  "hook_recovered/messages/1": {
+    "en": "The hook program runs again (<how>).",
+    "to": "hook 程式已恢復執行（<how>）。"
+  },
+  "log_cap_reached/doc": {
+    "en": "The logs reached their total cap and the oldest files were deleted; told at most once a day.",
+    "to": "日誌達到總上限，最舊的檔案已刪除；每天最多提醒一次。"
+  },
+  "log_cap_reached/messages/1": {
+    "en": "The logs reached their total cap; the oldest <deleted> files were deleted and <emptied> emptied.",
+    "to": "日誌達到總上限；已刪除最舊的 <deleted> 個檔案，並清空 <emptied> 個。"
+  },
+  "message_rejected/doc": {
+    "en": "A message was refused at the inbox: out of scope, over the rate or size cap, the inbox full, or an unknown target.",
+    "to": "收件夾拒絕了一則訊息：不在允許範圍、超過頻率或大小上限、收件夾已滿，或收件對象不明。"
+  },
+  "message_rejected/messages/1": {
+    "en": "Message from <sender> to <target> refused (<reason>).",
+    "to": "拒絕了 <sender> 寄給 <target> 的訊息（<reason>）。"
+  },
+  "nestbox_rolled_back/doc": {
+    "en": "A new nestbox version failed its trial and the previous one runs again.",
+    "to": "新版 Nestbox 沒有通過試用，已恢復執行先前的版本。"
+  },
+  "nestbox_rolled_back/messages/1": {
+    "en": "nestbox <version> failed its trial (<detail>); the previous version runs again.",
+    "to": "Nestbox <version> 沒有通過試用（<detail>）；已恢復執行先前的版本。"
+  },
+  "nestbox_update_refused/doc": {
+    "en": "A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays.",
+    "to": "某個 Nestbox 版本沒有通過驗證（簽章、檢查碼、大小或版本），所以沒有採用；每個版本只記錄一次，使用中的版本不變。"
+  },
+  "nestbox_update_refused/messages/1": {
+    "en": "nestbox <version> was not used (<reason>).",
+    "to": "沒有採用 Nestbox <version>（<reason>）。"
+  },
+  "service_settings_restored/doc": {
+    "en": "A folder's service settings file was changed, probably by a command in a session, and nestbox put the written file back; the service restarts when its folder is idle.",
+    "to": "資料夾的服務設定檔被更改，可能是對話裡的指令造成，Nestbox 已恢復成原本寫入的檔案；服務會在資料夾閒置時重啟。"
+  },
+  "service_settings_restored/messages/1": {
+    "en": "The service settings file was changed; nestbox put it back.",
+    "to": "服務設定檔被更改；Nestbox 已恢復。"
+  },
+  "settings_rolled_back/doc": {
+    "en": "A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields.",
+    "to": "服務使用新的啟動選項後沒有上線，已放回上次可用的選項；原因、放回的設定與服務最後的輸出都在事件的欄位裡。"
+  },
+  "settings_rolled_back/messages/1": {
+    "en": "Failed to start with the options of <change> (<reason>); the previous ones were restored: run 'nestbox changes show <change>' to see what it set.",
+    "to": "使用 <change> 的選項啟動失敗（<reason>）；已放回先前的選項：執行 `nestbox changes show <change>` 查看它設定了什麼。"
+  },
+  "settings_rolled_back/messages/2": {
+    "en": "Failed to start with the options of <change> (<reason>, last output \"<last_output>\"); the previous ones were restored: run 'nestbox changes show <change>' to see what it set.",
+    "to": "使用 <change> 的選項啟動失敗（<reason>，最後的輸出是「<last_output>」）；已放回先前的選項：執行 `nestbox changes show <change>` 查看它設定了什麼。"
+  },
+  "version_rolled_back/doc": {
+    "en": "A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update run tries it once more.",
+    "to": "切換到新版 Claude Code 失敗，服務已退回先前的版本；失敗的版本不會自己再試，但執行 `nestbox update run` 會再試一次。"
+  },
+  "version_rolled_back/messages/1": {
+    "en": "Claude Code <version> failed (<reason>); the services went back to <to>.",
+    "to": "Claude Code <version> 失敗（<reason>）；服務已退回 <to>。"
+  }
+}

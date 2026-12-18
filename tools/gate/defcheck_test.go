@@ -1,0 +1,419 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+// stubPackages are small stand-ins for the program's declaration packages,
+// with the shapes the definitions and logging steps read.
+var stubPackages = map[string]string{
+	"go/go.mod": fixtureGoMod,
+	"go/internal/decl/decl.go": `package decl
+
+type EventKind int
+
+const (
+	ActionEvent EventKind = iota + 1
+	InfoEvent
+	RecordEvent
+)
+
+type OpKind int
+
+const (
+	Query OpKind = iota + 1
+	Change
+)
+
+type Key interface{}
+
+type Code interface{}
+
+type Op struct {
+	Name string
+	Kind OpKind
+}
+
+type Tool struct{ Name, Description, Op string }
+
+type Command struct{ Name, Op string }
+
+type Migration struct {
+	Version int
+	SQL     string
+}
+
+type Decl struct{}
+
+func (d *Decl) Key(k ...Key)             {}
+func (d *Decl) Code(c ...Code)           {}
+func (d *Decl) Table(names ...string)    {}
+func (d *Decl) Migration(m ...Migration) {}
+`,
+	"go/internal/settings/settings.go": `package settings
+
+type Set struct{}
+
+type Option func()
+
+type Key[T any] struct{ v T }
+
+func (k *Key[T]) Get(*Set) T                           { return k.v }
+func (k *Key[T]) For(*Set, string) T                   { return k.v }
+func (k *Key[T]) DefaultFrom(string, func() T) *Key[T] { return k }
+func (k *Key[T]) decode(any) T                         { return k.v }
+
+func Duration(name, def string, opts ...Option) *Key[int]   { return &Key[int]{} }
+func Table[T any](name string, def T, opts ...Option) *Key[T] { return &Key[T]{} }
+func Doc(string) Option                                     { return nil }
+func Reserved(string) Option                                { return nil }
+
+// Its own key, read through another method while parsing.
+var schemaKey = Duration("rules.schema", "1", Doc("The format version."))
+
+func parse(raw any) int { return schemaKey.decode(raw) }
+
+// Keys is the package's own keys, for the registry.
+func Keys() []*Key[int] { return []*Key[int]{schemaKey} }
+`,
+	"go/internal/events/events.go": `package events
+
+import "nestbox/internal/decl"
+
+const (
+	Action = decl.ActionEvent
+	Info   = decl.InfoEvent
+	Record = decl.RecordEvent
+)
+
+type Code struct{}
+
+type Option func()
+
+func Define(name string, kind decl.EventKind, opts ...Option) *Code { return &Code{} }
+func Doc(string) Option                                            { return nil }
+func Shared() Option                                               { return nil }
+
+type Store struct{}
+
+func (s *Store) Emit(c *Code, what string) {}
+
+var CodeRefused = Define("change_refused", Record, Doc("A change was refused."), Shared())
+
+var shared = []*Code{CodeRefused}
+
+func Declare(d *decl.Decl) {
+	for _, c := range shared {
+		d.Code(c)
+	}
+}
+`,
+	"go/internal/core/core.go": `package core
+
+import (
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+)
+
+// The core emits through its own method, which counts as emitting.
+type Warden struct{ st *events.Store }
+
+func (w *Warden) Emit(c *events.Code, what string) { w.st.Emit(c, what) }
+
+var codeKeeper = events.Define("keeper_unresponsive", events.Action, events.Doc("The keeper does not answer."))
+
+func Declare(d *decl.Decl) { d.Code(codeKeeper) }
+
+func check(w *Warden) { w.Emit(codeKeeper, "x") }
+`,
+	"go/internal/core/change/change.go": `package change
+
+import (
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+)
+
+// A core sub-package emits through its host's method, which counts too.
+type Host interface{ Emit(c *events.Code, what string) }
+
+var CodeStalled = events.Define("change_apply_stalled", events.Action, events.Doc("A change failed to apply."))
+
+func Declare(d *decl.Decl) { d.Code(CodeStalled) }
+
+func fail(h Host) { h.Emit(CodeStalled, "x") }
+`,
+	"go/internal/logx/logx.go": `package logx
+
+type Logger struct{}
+
+func (l *Logger) Info(op, msg string, args ...any)                    {}
+func (l *Logger) Warn(op, code, msg string, args ...any)              {}
+func (l *Logger) WarnErr(op string, err error, msg string, args ...any) {}
+
+func Code(err error, code string) error { return err }
+
+type Level int
+
+const (
+	Debug Level = iota + 1
+	Info
+	Warn
+	Error
+)
+
+type Record struct {
+	Level Level
+	Op    string
+	Msg   string
+	Code  string
+}
+`,
+}
+
+// cleanModule is a feature module that declares one of everything and uses
+// each as the rules ask.
+const cleanModule = `package folders
+
+import (
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/settings"
+)
+
+var (
+	keyMissing = settings.Duration("folders.missing_check", "60s", settings.Doc("Check interval of a missing path."))
+	keyName    = settings.Table("machine_name", "", settings.Doc("The machine's name.")).DefaultFrom("hostname", nil)
+	keyRuns    = settings.Duration("runs.timeout", "10m", settings.Reserved("no one-shot runs"), settings.Doc("Run cap."))
+	codeMissing = events.Define("folder_missing", events.Action, events.Doc("A folder's path is gone."))
+)
+
+var migrations = []decl.Migration{
+	{Version: 1, SQL: "CREATE TABLE folders_names (short TEXT PRIMARY KEY)"},
+}
+
+func Declare(d *decl.Decl) {
+	d.Table("folders_names")
+	d.Migration(migrations...)
+	d.Key(keyMissing, keyName, keyRuns)
+	d.Code(codeMissing)
+}
+
+var ops = []decl.Op{{Name: "folder_add", Kind: decl.Query}}
+
+var tools = []decl.Tool{{Name: "add_folder", Description: "Add a folder to the list.", Op: "folder_add"}}
+
+var commands = []decl.Command{{Name: "add", Op: "folder_add"}, {Name: "version"}}
+
+func check(s *settings.Set, st *events.Store) {
+	_ = keyMissing.Get(s)
+	_ = keyName.For(s, "web")
+	st.Emit(codeMissing, "gone")
+	st.Emit(events.CodeRefused, "refused")
+}
+`
+
+func withStubs(files map[string]string) map[string]string {
+	all := map[string]string{}
+	for k, v := range stubPackages {
+		all[k] = v
+	}
+	for k, v := range files {
+		all[k] = v
+	}
+	return all
+}
+
+func definitionProblems(t *testing.T, files map[string]string) []string {
+	t.Helper()
+	e := fixture(t, withStubs(files))
+	tm, err := loadTyped(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems, _ := checkDefinitions(e, tm)
+	return problems
+}
+
+func wantProblem(t *testing.T, problems []string, parts ...string) {
+	t.Helper()
+	for _, p := range problems {
+		all := true
+		for _, part := range parts {
+			all = all && strings.Contains(p, part)
+		}
+		if all {
+			return
+		}
+	}
+	t.Errorf("no problem containing %q in:\n  %s", parts, strings.Join(problems, "\n  "))
+}
+
+func TestDefinitionsOfACleanModulePass(t *testing.T) {
+	if p := definitionProblems(t, map[string]string{"go/internal/folders/folders.go": cleanModule}); len(p) > 0 {
+		t.Errorf("problems on a clean module:\n  %s", strings.Join(p, "\n  "))
+	}
+}
+
+func TestDefinitionsStepFindsPlantedViolations(t *testing.T) {
+	problems := definitionProblems(t, map[string]string{
+		"go/internal/folders/folders.go": cleanModule,
+		"go/internal/online/online.go": `package online
+
+import (
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/settings"
+)
+
+var (
+	keyAgain    = settings.Duration("folders.missing_check", "60s", settings.Doc("Declared a second time."))
+	keyUnread   = settings.Duration("online.restart_after", "180s", settings.Doc("Never read."))
+	keyBadName  = settings.Duration("Online.Probe", "60s", settings.Doc("A bad name."))
+	keyNoDoc    = settings.Duration("online.probe_interval", "60s")
+	keyReserved = settings.Duration("online.later", "1s", settings.Reserved("later"), settings.Doc("Not allowed."))
+	keyTestOnly = settings.Duration("online.recovery_grace", "60s", settings.Doc("Read only by a test."))
+	keyLinux    = settings.Duration("online.down_event_after", "15m", settings.Doc("Read in a linux file."))
+	name        = "online.dynamic"
+	keyDynamic  = settings.Duration(name, "1s", settings.Doc("A name in a variable."))
+	codeSilent  = events.Define("folder_down", events.Action, events.Doc("Never emitted."))
+	codeShared  = events.Define("folder_needs_action", events.Action, events.Doc("Shared."), events.Shared())
+	codeKind    = events.Define("folder_recovered", kind, events.Doc("Kind in a variable."))
+	kind        = events.Info
+	keyUngiven  = settings.Duration("online.ungiven", "1s", settings.Doc("Read, never given to its declaration."))
+	codeUngiven = events.Define("folder_expired", events.Info, events.Doc("Emitted, never given to its declaration."))
+	codeFake    = events.Define("hook_broken", events.Action, events.Doc("Passed only to a function named Emit."))
+)
+
+var migrations = []decl.Migration{
+	{Version: 1, SQL: "CREATE TABLE online_runtime (short TEXT); CREATE TABLE IF NOT EXISTS online_extra (x TEXT)"},
+	{Version: 2, SQL: "CREATE TABLE folders_names (short TEXT)"},
+	{Version: 3, SQL: "CREATE TEMP TABLE online_temp (x TEXT); CREATE VIRTUAL TABLE IF NOT EXISTS online_fts USING fts5(x);" +
+		" ALTER TABLE online_runtime RENAME TO online_renamed; CREATE TABLE main.online_schema (x TEXT)"},
+}
+
+func Declare(d *decl.Decl) {
+	d.Table("online_runtime", "online_ghost", "folders_names", "Bad-Table")
+	d.Migration(migrations...)
+	d.Key(keyAgain, keyUnread, keyBadName, keyNoDoc, keyReserved, keyTestOnly, keyLinux, keyDynamic)
+	d.Code(codeSilent, codeShared, codeKind, codeFake)
+}
+
+// Emit is not the events store's: what it is given is not emitted.
+func Emit(...any) {}
+
+var ops = []decl.Op{{Name: "folder_add", Kind: decl.Query}, {Name: "restart"}, {Name: name, Kind: decl.Query},
+	{Name: "plant_op", Kind: 0}, {Name: "plant_change", Kind: decl.Change}}
+
+var tools = []decl.Tool{
+	{Name: "restart_folder", Description: "restart a folder. Then wait.", Op: "restart"},
+	{Name: "list_things", Description: "Lists things? Then more.", Op: "restart"},
+	{Name: "probe", Description: "Probe the network.", Op: "not_declared"},
+	{Name: "Bad-Tool", Description: "Do something.", Op: "restart"},
+}
+
+var commands = []decl.Command{{Name: "Restart Now", Op: "restart"}, {Name: "probe", Op: "missing_op"}}
+
+func use(s *settings.Set, st *events.Store) {
+	local := settings.Duration("online.local", "1s", settings.Doc("Declared in a function."))
+	_ = local.Get(s)
+	_ = keyAgain.Get(s)
+	_ = keyBadName.Get(s)
+	_ = keyNoDoc.Get(s)
+	_ = keyDynamic.Get(s)
+	st.Emit(codeShared, "x")
+	st.Emit(codeKind, "x")
+	_ = keyUngiven.Get(s)
+	st.Emit(codeUngiven, "x")
+	Emit(codeFake)
+}
+`,
+		"go/internal/online/online_linux.go": `package online
+
+import "nestbox/internal/settings"
+
+func linuxOnly(s *settings.Set) { _ = keyLinux.Get(s) }
+`,
+		"go/internal/online/online_test.go": `package online
+
+import (
+	"testing"
+
+	"nestbox/internal/settings"
+)
+
+func TestRead(t *testing.T) { _ = keyTestOnly.Get(&settings.Set{}) }
+`,
+		"go/internal/events/own.go": `package events
+
+var codeOwn = Define("state_restored", Action, Doc("Not shared."))
+
+func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
+`,
+	})
+	for _, want := range [][]string{
+		{"online.go", `settings key "folders.missing_check" is declared again`},
+		{"online.go", `settings key "online.restart_after" is never read`},
+		{"online.go", `settings key "online.recovery_grace" is never read`},
+		{"online.go", `"Online.Probe" is not a dotted lowercase name`},
+		{"online.go", `"online.probe_interval" has no Doc`},
+		{"online.go", `"online.later" is marked reserved`},
+		{"online.go", "the settings key's name is not a constant"},
+		{"online.go", "settings key declared outside a package-level variable"},
+		{"online.go", `event code "folder_down" is never passed to the events store's or the core's Emit`},
+		{"online.go", `"folder_needs_action" is marked shared`},
+		{"online.go", `event code "folder_recovered": the kind is not a constant`},
+		{"own.go", `"state_restored" is defined in the events package without being marked shared`},
+		{"online.go", `operation "folder_add" is declared again`},
+		{"online.go", `operation "restart": no constant kind`},
+		{"online.go", "the operation's name is not a constant"},
+		{"online.go", `tool "restart_folder": the description must be one sentence`},
+		{"online.go", `tool "probe" calls operation "not_declared", which is not declared`},
+		{"online.go", `tool "Bad-Tool" is not a lowercase name`},
+		{"online.go", `command "Restart Now" is not lowercase words`},
+		{"online.go", `command "probe" calls operation "missing_op"`},
+		{"online.go", `table "online_ghost" is declared, and no migration`},
+		{"online.go", `creates table "online_extra"`, "does not declare it"},
+		{`table "folders_names" is created by the migrations of more than one package`},
+		{"online.go", `table "folders_names" is declared again`},
+		{"online.go", `table "Bad-Table" is not a lowercase name`},
+		{"online.go", `settings key "online.ungiven" is never given to its declaration with Decl.Key`},
+		{"online.go", `event code "folder_expired" is never given to its declaration with Decl.Code`},
+		{"online.go", `event code "hook_broken" is never passed to the events store's or the core's Emit`},
+		{"online.go", `operation "plant_op": the kind 0 is none of the declared operation kinds`},
+		{"online.go", `tool "list_things": the description must be one sentence`},
+		{"online.go", `creates table "online_temp"`, "does not declare it"},
+		{"online.go", `creates table "online_fts"`, "does not declare it"},
+		{"online.go", `creates table "online_renamed"`, "does not declare it"},
+		{"online.go", `creates table "online_schema"`, "does not declare it"},
+	} {
+		wantProblem(t, problems, want...)
+	}
+	// What follows the rules is not reported: names anywhere in a problem,
+	// the clean module's file as the place of a problem.
+	for _, p := range problems {
+		for _, clean := range []string{`"online.down_event_after"`, `"runs.timeout"`, `"rules.schema"`, `"change_refused"`,
+			`"keeper_unresponsive"`, `"change_apply_stalled"`, `"plant_change"`} {
+			if strings.Contains(p, clean) {
+				t.Errorf("a problem reported for %s, which follows the rules: %s", clean, p)
+			}
+		}
+		if strings.Contains(strings.SplitN(p, ": ", 2)[0], "folders.go") {
+			t.Errorf("a problem reported in the clean module: %s", p)
+		}
+	}
+}
+
+func TestDefinitionsStepReportsThroughTheGate(t *testing.T) {
+	e := fixture(t, withStubs(map[string]string{"go/internal/folders/folders.go": strings.Replace(cleanModule,
+		"_ = keyMissing.Get(s)", "", 1)}))
+	var r report
+	stepDefinitions(e, &r)
+	wantFailure(t, &r, "folders.go", `"folders.missing_check" is never read`)
+	if len(r.failures) != 1 {
+		t.Errorf("failures: %q", r.failures)
+	}
+	if len(r.notes) != 1 || !strings.Contains(r.notes[0], "4 settings keys") {
+		t.Errorf("notes: %q", r.notes)
+	}
+}

@@ -1,0 +1,42 @@
+$ nestbox status -v
+studio  online  nestbox 0.0.0-dev  Claude Code 2.1.330  login valid  zone +08:00
+
+Host, read <time>
+  keeper:            running since <time>
+  backup:            destination ~/backups
+  blocked:           1 item, <size>, oldest <time>
+  claude_code:       2.1.330 ok
+  claude_update:     auto, channel latest; last check <time> found no new version
+  entry_sender_only: off
+  link:              missing: ~/.local/bin/nestbox
+  logins:            valid, expiry unknown
+  nestbox_update:    off: this build has no release key, so no update checks
+  start_at_boot:     not checked, system service <name>
+  usage_recording:   off
+  3 values at their normal state are not shown.
+
+entry, read <time>
+  sandbox:   off: commands can edit nestbox's files
+  session:   studio/entry/1  working, last signal <time>
+  <n> values at their normal state are not shown.
+
+docs, read <time>
+  sandbox:   on, from ~/docs/.claude/settings.json
+  session:   studio/docs/1  idle, last signal <time>
+  <n> values at their normal state are not shown.
+
+web, read <time>
+  sandbox:   off: commands can edit nestbox's files
+  session:   studio/web/1  idle, last signal <time>
+  <n> values at their normal state are not shown.
+
+ID  CODE  FOLDER  STATE  CREATED  MESSAGE
+evt-6  nestbox_check_failed  -  open  <time>  No successful nestbox update check since <time>: check the connection to github.com.
+evt-5  backup_retention_failed  -  open  <time>  Backup run ~/backups/nestbox-2026-12-17-080000 has an unreadable manifest and cannot be restored: repair its manifest, and keep its folder, since newer runs may name copies in it.
+evt-4  hook_broken  docs  open  <time>  The hook program does not run (its self-test failed 3 times), so events and messages do not reach its sessions: run 'nestbox restart docs' to start it again.
+evt-3  folder_down  docs  open  <time>  Not online since <time> (exit 1, last output "Error: Remote Control could not reach the service host"); nestbox keeps restarting it.
+evt-2  session_open_failed  web  open  <time>  Could not start (Bridge session failed: Process exited with error).
+2> 
+2> <n> limits apply; run 'nestbox status --json' to list them.
+2> 3 pending changes; run 'nestbox changes' to answer them.
+[exit 0]

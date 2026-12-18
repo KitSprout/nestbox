@@ -1,0 +1,237 @@
+package usage_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/claudecli"
+	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/store"
+	"nestbox/internal/usage"
+)
+
+func TestARecordedReadComesEveryIntervalAndAFailureKeepsItsReason(t *testing.T) {
+	w, h := newWorld(t)
+	w.record(h, "10m")
+	if w.count() != 1 {
+		t.Fatalf("recording on reads at once: %d", w.count())
+	}
+	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonTimeout})
+	h.Advance(10 * time.Minute)
+	w.SetUsage(good(50))
+	h.Advance(10 * time.Minute)
+	if w.count() != 3 {
+		t.Fatalf("one read per interval: %d", w.count())
+	}
+	rec := history(t, h, usage.HistoryArgs{})
+	if len(rec.Records) != 3 || !rec.Recording.On || rec.Recording.Interval != "10m" || rec.Recording.Retention != "2160h" ||
+		rec.Recording.SessionReadsPerHour != "off" {
+		t.Fatalf("%+v", rec)
+	}
+	newest, middle := rec.Records[0], rec.Records[1]
+	if newest.Trigger != "record" || newest.State != "ok" || *newest.Quotas[0].Percent != 50 {
+		t.Fatalf("newest first: %+v", newest)
+	}
+	if middle.State != "unavailable" || *middle.Reason != "timeout" || len(middle.Quotas) != 0 {
+		t.Fatalf("a failure is recorded with its reason: %+v", middle)
+	}
+	if newest.Login == nil || *newest.Login != "01234567" {
+		t.Fatalf("login %v", newest.Login)
+	}
+}
+
+func TestADirectReadThatReadsIsRecordedAsDirectAndAReusedOneAddsNothing(t *testing.T) {
+	w, h := newWorld(t)
+	w.record(h, "10m")
+	h.Advance(3 * time.Minute)
+	query(t, h)
+	query(t, h) // reused
+	rec := history(t, h, usage.HistoryArgs{})
+	if len(rec.Records) != 2 || rec.Records[0].Trigger != "direct" || rec.Records[1].Trigger != "record" {
+		t.Fatalf("%+v", rec.Records)
+	}
+	// The interval is counted from the last recorded read, not from the direct one.
+	h.Advance(7 * time.Minute)
+	if got := history(t, h, usage.HistoryArgs{}); len(got.Records) != 3 {
+		t.Fatalf("%d records", len(got.Records))
+	}
+}
+
+func TestTurningRecordingOffAddsNothingKeepsOldRecordsAndLeavesDirectQueries(t *testing.T) {
+	w, h := newWorld(t)
+	w.record(h, "10m")
+	h.Advance(10 * time.Minute)
+	w.settings(h, "[usage]\nrecord = false\n")
+	h.Advance(2 * time.Hour)
+	if w.count() != 2 {
+		t.Fatalf("reads %d: none while recording is off", w.count())
+	}
+	query(t, h)
+	rec := history(t, h, usage.HistoryArgs{})
+	if len(rec.Records) != 2 || rec.Recording.On || w.count() != 3 {
+		t.Fatalf("old records stay, a direct query still reads and is not recorded: %+v reads %d", rec, w.count())
+	}
+}
+
+func TestARecordingIntervalBelowTheFloorIsRefused(t *testing.T) {
+	w, h := newWorld(t)
+	path := h.Layout.HostSettings()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	must(t, os.WriteFile(path, []byte("schema = 1\n[usage]\ninterval = \"4m\"\n"), 0o600))
+	if _, err := w.c.SettingsFiles().Reload(); err == nil || !strings.Contains(err.Error(), "usage.interval") {
+		t.Fatalf("a recording interval under five minutes is refused: %v", err)
+	}
+}
+
+func TestRecordingKeepsItsScheduleAcrossAWardenRestart(t *testing.T) {
+	w, h := newWorld(t)
+	w.record(h, "10m")
+	h.Advance(4 * time.Minute)
+	h.Restart()
+	if w.count() != 1 {
+		t.Fatalf("a restart four minutes after a read does not read again: %d", w.count())
+	}
+	h.Advance(5 * time.Minute)
+	if w.count() != 1 {
+		t.Fatalf("not yet due: %d", w.count())
+	}
+	h.Advance(time.Minute)
+	if w.count() != 2 {
+		t.Fatalf("due ten minutes after the last record: %d", w.count())
+	}
+	if got := history(t, h, usage.HistoryArgs{}); len(got.Records) != 2 {
+		t.Fatalf("records survive the restart: %d", len(got.Records))
+	}
+}
+
+func TestARecordedReadThatCannotStartIsRecordedWithItsReason(t *testing.T) {
+	w, h := newWorld(t)
+	w.c.Publish(facts.SetLogin(false))
+	w.record(h, "10m")
+	rec := history(t, h, usage.HistoryArgs{})
+	if w.count() != 0 || len(rec.Records) != 1 || *rec.Records[0].Reason != "login_invalid" || rec.Records[0].Trigger != "record" {
+		t.Fatalf("reads %d, records %+v", w.count(), rec.Records)
+	}
+}
+
+func TestARecordingReadThatComesDuringADirectReadFollowsIt(t *testing.T) {
+	w, h := newWorld(t)
+	w.record(h, "10m")
+	h.Advance(9*time.Minute + 59*time.Second)
+	// A direct query and the interval's read fall at the same moment.
+	req, _ := newRequest(t, usage.OpUsage)
+	h.W.Request(coretestTerminal(), req, func(apiResponse) {})
+	h.Advance(time.Second)
+	rec := history(t, h, usage.HistoryArgs{})
+	kinds := map[string]int{}
+	for _, r := range rec.Records {
+		kinds[r.Trigger]++
+	}
+	if kinds["record"] != 2 || kinds["direct"] != 1 {
+		t.Fatalf("%v", kinds)
+	}
+}
+
+func TestStatusGivesTheRecordingStateAndTheLastRecordTime(t *testing.T) {
+	w, h := newWorld(t)
+	got := statusField(t, w)
+	if got["on"] != false || got["interval"] != "10m" || got["last_record_at"] != nil {
+		t.Fatalf("%v", got)
+	}
+	w.record(h, "15m")
+	h.Advance(time.Minute)
+	got = statusField(t, w)
+	if got["on"] != true || got["interval"] != "15m" || got["last_record_at"] == nil {
+		t.Fatalf("%v", got)
+	}
+	h.Restart()
+	if got := statusField(t, w); got["last_record_at"] == nil {
+		t.Fatalf("the last record time is read back after a restart: %v", got)
+	}
+}
+
+func TestUsageIsNeverReadToRefreshTheStatusOrWithRecordingOff(t *testing.T) {
+	w, h := newWorld(t)
+	h.Advance(3 * time.Hour)
+	_ = w.c.Status()
+	h.Advance(time.Hour)
+	if w.count() != 0 {
+		t.Fatalf("reads %d: usage is read only for a direct query and while recording", w.count())
+	}
+}
+
+func TestTheMarkedLimitsOfReadingUsageAreDeclared(t *testing.T) {
+	w, _ := newWorld(t)
+	have := map[string]bool{}
+	for _, l := range w.c.Limits() {
+		have[l.Name] = true
+	}
+	for _, name := range []string{"usage_experimental", "usage_figures_old", "usage_read_starts_claude", "usage_whole_account", "usage_gaps_while_down"} {
+		if !have[name] {
+			t.Fatalf("limit %s is not declared: %v", name, have)
+		}
+	}
+}
+
+func TestTheSweepDeletesReadsOlderThanTheRetentionAndKeepsTheRest(t *testing.T) {
+	w, h := newWorld(t)
+	w.settings(h, "[usage]\nrecord = true\ninterval = \"10m\"\nretention = \"1h\"\n")
+	h.Advance(3 * time.Hour)
+	before := len(history(t, h, usage.HistoryArgs{}).Records)
+	if before < 18 {
+		t.Fatalf("%d records before the sweep", before)
+	}
+	w.c.Notify(core.NotifySweep, core.Sweep{At: h.Clock.Now()})
+	h.Settle()
+	got := history(t, h, usage.HistoryArgs{}).Records
+	if len(got) == 0 || len(got) > 7 {
+		t.Fatalf("%d records after the sweep, want the last hour's", len(got))
+	}
+	// The quotas of the deleted reads went with them.
+	var n int
+	err := w.c.Tx(func(tx *store.Tx) error {
+		return tx.QueryRow(`SELECT count(*) FROM usage_quotas`).Scan(&n)
+	})
+	if err != nil || n != len(got) {
+		t.Fatalf("%d quotas for %d reads (%v)", n, len(got), err)
+	}
+}
+
+func TestTheSweepKeepsEveryReadWhileTheRetentionIsOff(t *testing.T) {
+	w, h := newWorld(t)
+	w.settings(h, "[usage]\nrecord = true\ninterval = \"10m\"\nretention = \"off\"\n")
+	h.Advance(3 * time.Hour)
+	before := len(history(t, h, usage.HistoryArgs{}).Records)
+	w.c.Notify(core.NotifySweep, core.Sweep{At: h.Clock.Now()})
+	h.Settle()
+	if after := len(history(t, h, usage.HistoryArgs{}).Records); after != before {
+		t.Fatalf("%d records before, %d after", before, after)
+	}
+}
+
+// While the backend cannot be reached Claude Code is not started: the timed
+// record and a read on request say so with their own reason, and a read
+// starts again once the backend answers.
+func TestNoReadStartsWhileTheBackendCannotBeReached(t *testing.T) {
+	w, h := newWorld(t)
+	w.c.Publish(facts.SetNetwork(false))
+	w.record(h, "10m")
+	rec := history(t, h, usage.HistoryArgs{})
+	if w.count() != 0 || len(rec.Records) != 1 || *rec.Records[0].Reason != "unreachable" {
+		t.Fatalf("reads %d, records %+v", w.count(), rec.Records)
+	}
+	if l := query(t, h).Logins[0]; l.Reason == nil || *l.Reason != "unreachable" || w.count() != 0 {
+		t.Fatalf("a read on request %+v, reads %d", l, w.count())
+	}
+	w.c.Publish(facts.SetNetwork(true))
+	h.Advance(10 * time.Minute)
+	if w.count() != 1 {
+		t.Fatalf("no read once the backend answers: %d", w.count())
+	}
+}

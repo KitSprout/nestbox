@@ -1,0 +1,707 @@
+package changes
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"nestbox/internal/claudecli"
+	"nestbox/internal/core"
+	"nestbox/internal/core/change"
+	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/core/whenidle"
+	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/ipc"
+	"nestbox/internal/settings"
+	"nestbox/internal/store"
+)
+
+// callbackApplied is the waiting action of a start-option change: it runs
+// when the folder is idle, just before the folder's new spec is sent.
+const callbackApplied = "applied"
+
+// settingContent is the content of a nestbox setting change.
+type settingContent struct {
+	Key    string `json:"key"`
+	Value  string `json:"value"` // as typed: TOML text, or plain text as a string; "" removes it
+	Folder string `json:"folder,omitempty"`
+	Now    bool   `json:"now,omitempty"`
+	Unset  bool   `json:"unset,omitempty"` // remove the key, so it takes its default again
+}
+
+func setContent(a SetArgs) settingContent {
+	return settingContent{Key: a.Key, Value: a.Value, Folder: a.Folder, Now: a.Now}
+}
+
+// target is where a setting is written: its file, the folder's entry and its
+// path there.
+type target struct {
+	key     decl.Key
+	file    settings.File
+	folder  string // short name in folders.toml; "" for host.toml and rules.toml
+	path    string
+	service string // the folder whose service it applies to: a short name, the entry, or "" for every folder
+}
+
+func fileOfScope(s decl.Scope) settings.File {
+	switch s {
+	case decl.Folder:
+		return settings.FoldersFile
+	case decl.Rules:
+		return settings.RulesFile
+	}
+	return settings.HostFile
+}
+
+// resolve finds the key and where it is written. A folder key with the
+// entry as folder is the entry's key of the same name.
+func (m *Module) resolve(sc settingContent) (target, error) {
+	name := sc.Key
+	if sc.Folder == core.EntryFolder && strings.HasPrefix(name, "folder.") {
+		name = "entry." + strings.TrimPrefix(name, "folder.")
+	}
+	k, ok := m.keyNamed(name)
+	if !ok {
+		return target{}, usage(fmt.Sprintf("nestbox has no setting %s; run 'nestbox settings keys' to list settings.", sc.Key))
+	}
+	if k.Reserved() != "" {
+		return target{}, usage(name + " " + settings.ReservedReason + ".")
+	}
+	t := target{key: k, file: fileOfScope(k.Scope()), path: name}
+	switch k.Scope() {
+	case decl.Folder:
+		if sc.Folder == "" {
+			return target{}, usage(fmt.Sprintf("%s is a folder's setting; name the folder with --folder.", name))
+		}
+		if !m.c.Settings().HasFolder(sc.Folder) {
+			return target{}, usage(fmt.Sprintf("There is no listed folder %s.", sc.Folder))
+		}
+		t.folder, t.service, t.path = sc.Folder, sc.Folder, strings.TrimPrefix(name, "folder.")
+		if name == "folder.short" || name == "folder.path" {
+			return target{}, change.Refuse("not_allowed", fmt.Sprintf("A folder's %s cannot be changed; remove and add "+
+				"the folder instead.", t.path))
+		}
+	case decl.Entry:
+		t.service = core.EntryFolder
+	case decl.Rules:
+		t.path = strings.TrimPrefix(name, "rules.")
+	default:
+		if sc.Folder != "" && sc.Folder != core.EntryFolder {
+			return target{}, usage(fmt.Sprintf("%s is a host setting; leave --folder out.", name))
+		}
+	}
+	return t, nil
+}
+
+// edit is the change of the file's text.
+func (t target) edit(text string) func([]byte) ([]byte, error) {
+	return func(src []byte) ([]byte, error) { return settings.SetText(src, t.file, t.folder, t.path, text) }
+}
+
+// planSetting plans one nestbox setting or start option: the value is
+// checked against its key and the whole files against every check, the
+// blacklist of start options included.
+func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
+	var sc settingContent
+	if err := json.Unmarshal(r.Content, &sc); err != nil {
+		return change.Plan{}, usage("The content of a setting change does not read: " + err.Error())
+	}
+	t, err := m.resolve(sc)
+	if err != nil {
+		return change.Plan{}, err
+	}
+	text := ""
+	if !sc.Unset && sc.Value != "" {
+		if text, err = settings.ParseText(t.key, sc.Value); err != nil {
+			return change.Plan{}, usage(err.Error())
+		}
+	}
+	cur := m.c.Settings()
+	raw, _ := m.copies.rawWith(t.file, nil)
+	base, ok := m.copies.Confirmed(t.file)
+	if !ok {
+		base = settings.NewFile(t.file)
+	}
+	out, err := t.edit(text)(base)
+	if err != nil {
+		return change.Plan{}, usage(err.Error())
+	}
+	raw[t.file] = out
+	next, rep := m.c.SettingsFiles().Registry().Parse(raw)
+	if next == nil {
+		return change.Plan{}, change.Refuse("change_invalid", "The change is refused: "+problemsText(rep.Problems))
+	}
+	if problems := m.startOptionProblems(next, t.service); len(problems) > 0 && t.key.Effect() == decl.AtRestart ||
+		len(problems) > 0 && strings.HasPrefix(t.key.Name(), "blacklist.") {
+		return change.Plan{}, change.Refuse("blacklisted", strings.Join(problems, " "))
+	}
+	old := valueText(t.key, cur, t.folder)
+	now := valueText(t.key, next, t.folder)
+	if old == now && r.RevertOf == "" {
+		return change.Plan{}, usage(fmt.Sprintf("%s is %s already.", t.key.Name(), orDefault(old)))
+	}
+	targetText := "the host"
+	switch {
+	case t.folder != "":
+		targetText = "folder " + t.folder
+	case t.service == core.EntryFolder:
+		targetText = "the entry"
+	}
+	timing := effectText(t.key.Effect(), sc.Now)
+	p := change.Plan{Target: targetText, Change: t.key.Name() + ": " + changeWords(old, now),
+		Sentence: settingSentence(t, targetText, old, now, timing, r.Caller.Class == decl.Terminal),
+		Timing:   timing, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
+		Lock: fmt.Sprintf("setting:%s:%s:%s", t.file.Name(), t.folder, t.path), Old: old, New: now}
+	if strings.HasSuffix(t.key.Name(), "permission_mode") {
+		p.Notes = append(p.Notes, "It reaches sessions created afterwards; the app's own mode is not changed.")
+		if now == `"dontAsk"` && t.service == core.EntryFolder {
+			p.Notes = append(p.Notes, "In dontAsk mode the entry cannot use confirm_change; changes are confirmed "+
+				"only at a terminal.")
+		}
+		p.Lines = p.Notes
+	}
+	return p, nil
+}
+
+// settingSentence is what a terminal is asked about a setting: at the
+// terminal that typed it, a question of one line ("Set backup.destination
+// to ~/backups (was unset), at once?"); for a change asked elsewhere, the
+// statement with its target ("Set defaults.messaging.scope from host to
+// folder, for the host, at once.").
+func settingSentence(t target, targetText, old, now, timing string, terminal bool) string {
+	if terminal {
+		where := ""
+		if t.folder != "" {
+			where = " for " + t.folder
+		}
+		return fmt.Sprintf("Set %s to %s%s %s (currently %s)?", t.key.Name(), personValue(now), where, timing, personValue(old))
+	}
+	return fmt.Sprintf("Set %s from %s to %s for %s %s.", t.key.Name(), personValue(old), personValue(now), targetText, timing)
+}
+
+// settingOutcome is what is true of a setting once its change is applied:
+// "backup.destination is ~/backups.", "folder.subscribe is [messages] for
+// docs.".
+func settingOutcome(r confirm.Record) string {
+	var sc settingContent
+	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Key == "" {
+		return ""
+	}
+	of := ""
+	if short, ok := strings.CutPrefix(r.Target, "folder "); ok {
+		of = " for " + short
+	}
+	return fmt.Sprintf("%s is %s%s.", sc.Key, personValue(r.New), of)
+}
+
+func orDefault(s string) string {
+	if s == "" {
+		return "(default)"
+	}
+	return s
+}
+
+// effectText says when a key's change takes effect.
+func effectText(e decl.Effect, now bool) string {
+	switch e {
+	case decl.AtRestart:
+		if now {
+			return "now: the service restarts at once"
+		}
+		return "at the service's next restart, which nestbox arranges when the folder is idle"
+	case decl.AtNextStart:
+		return "at each service's next start; no restart is arranged"
+	case decl.WhenIdle:
+		return "when the folder is idle"
+	}
+	return "now"
+}
+
+// timingOf says when a set of changes takes effect: the latest of them.
+func timingOf(d []settings.Change) string {
+	worst := decl.Now
+	for _, c := range d {
+		if c.Key == nil {
+			return "start options this version does not recognise take effect after a restart"
+		}
+		if c.Key.Effect() > worst {
+			worst = c.Key.Effect()
+		}
+	}
+	return effectText(worst, false)
+}
+
+// startOptionProblems are the checks of start options before a change is
+// applied, for each service the new settings reach: an option nestbox sets
+// itself, an option in blacklist.flags, an option or mode the service's Claude
+// Code version does not accept (when its help has been read).
+func (m *Module) startOptionProblems(set *settings.Set, service string) []string {
+	black := m.stringsOf("blacklist.flags", set, "")
+	var services []string
+	switch service {
+	case "":
+		services = append(set.Folders(), core.EntryFolder)
+	default:
+		services = []string{service}
+	}
+	var out []string
+	for _, s := range services {
+		o := claudecli.StartOptions{Entry: s == core.EntryFolder}
+		if o.Entry {
+			o.ExtraFlags = m.stringsOf("entry.extra_flags", set, "")
+			o.Mode = m.modeIn(set, "entry.permission_mode", "")
+		} else {
+			o.ExtraFlags = m.stringsOf("folder.service.extra_flags", set, s)
+			o.Mode = m.modeIn(set, "folder.permission_mode", s)
+		}
+		for _, p := range claudecli.CheckStartOptions(o, black, m.helpFor(s)) {
+			out = append(out, fmt.Sprintf("%s: %s.", s, p))
+		}
+	}
+	return out
+}
+
+// modeIn is a start mode key's value in set, without quotes.
+func (m *Module) modeIn(set *settings.Set, name, short string) string {
+	k, ok := m.keyNamed(name)
+	if !ok {
+		return ""
+	}
+	return strings.Trim(valueText(k, set, short), `"`)
+}
+
+// applySetting writes the setting through the core's one settings write and
+// arranges what its effect needs.
+func (m *Module) applySetting(a *change.Applying) {
+	var sc settingContent
+	_ = json.Unmarshal([]byte(a.Change.Content), &sc)
+	t, err := m.resolve(sc)
+	if err != nil {
+		a.Refuse(err)
+		return
+	}
+	text := ""
+	if !sc.Unset && sc.Value != "" {
+		if text, err = settings.ParseText(t.key, sc.Value); err != nil {
+			a.Refuse(err)
+			return
+		}
+	}
+	before := m.c.Settings()
+	m.copies.lastID = a.Change.ID
+	_, err = m.c.SettingsFiles().Edit(t.file, t.edit(text))
+	m.copies.lastID = ""
+	if err != nil {
+		a.Fail(err)
+		return
+	}
+	m.effects(m.c.SettingsFiles().Registry().Diff(before, m.c.Settings()), a.Change.ID, sc.Now)
+	a.Done()
+}
+
+// revertSetting is the change that puts back the value before.
+func revertSetting(r confirm.Record) (json.RawMessage, error) {
+	var sc settingContent
+	if err := json.Unmarshal([]byte(r.Content), &sc); err != nil {
+		return nil, err
+	}
+	sc.Value, sc.Unset, sc.Now = r.Old, r.Old == "", false
+	return json.Marshal(sc)
+}
+
+// effects arranges what applied settings need: a start option restarts its
+// service when the folder is idle (every service for a host default), with
+// the fall-back watched; other keys apply as their modules read them.
+func (m *Module) effects(d []settings.Change, changeID string, now bool) {
+	services := map[string]bool{}
+	for _, c := range d {
+		if c.Key != nil && c.Key.Effect() != decl.AtRestart {
+			continue
+		}
+		switch {
+		case c.Folder != "":
+			services[c.Folder] = true
+		case c.Key != nil && c.Key.Scope() == decl.Entry:
+			services[core.EntryFolder] = true
+		case c.File == settings.HostFile:
+			for _, f := range m.c.Facts().Folders() {
+				services[f] = true
+			}
+		}
+	}
+	for f := range services {
+		data, _ := json.Marshal(appliedData{Change: changeID, Previous: m.previousOptions(changeID, f)})
+		m.c.Services().WhenIdle(f, whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Data: data, Now: now})
+	}
+}
+
+// restartApply is the restart reason of start options, their fall-back
+// included.
+const restartApply = "apply"
+
+// appliedData is handed to the waiting action of a start-option change.
+type appliedData struct {
+	Change   string            `json:"change"`
+	Previous map[string]string `json:"previous"` // key -> TOML text before ("" unset)
+}
+
+// previousOptions are the folder's start options before the change, as the
+// change recorded them.
+func (m *Module) previousOptions(changeID, folder string) map[string]string {
+	out := map[string]string{}
+	recs, _ := m.c.Changes().Records()
+	for _, r := range recs {
+		if r.ID != changeID {
+			continue
+		}
+		switch r.Kind {
+		case KindSetting:
+			var sc settingContent
+			_ = json.Unmarshal([]byte(r.Content), &sc)
+			if t, err := m.resolve(sc); err == nil && (t.service == folder || t.service == "") {
+				out[t.key.Name()] = r.Old
+			}
+		case KindDirectEdit:
+			// A direct edit (or its revert) recorded each key it changed.
+			var d directDetails
+			_ = json.Unmarshal([]byte(r.Details), &d)
+			for _, kc := range d.Keys {
+				if m.optionOf(kc, folder) {
+					out[kc.Name] = kc.Old
+				}
+			}
+		}
+	}
+	return out
+}
+
+// optionOf reports whether a key a direct edit changed is a start option of
+// folder's service.
+func (m *Module) optionOf(kc keyChange, folder string) bool {
+	k, ok := m.keyNamed(kc.Name)
+	if !ok || k.Effect() != decl.AtRestart {
+		return false
+	}
+	switch k.Scope() {
+	case decl.Folder:
+		return kc.Folder == folder
+	case decl.Entry:
+		return folder == core.EntryFolder
+	case decl.Host:
+		return true
+	}
+	return false
+}
+
+// apply is a start-option change whose service is watched after its restart.
+type apply struct {
+	Change    string
+	Previous  map[string]string
+	Restarted time.Time
+	Tries     int
+	// started is set once a run of the service began after the watch did:
+	// the end of the run the new options replaced is not a failed try, and
+	// one failed run counts once (its exit, not the backoff that follows).
+	started bool
+	timer   *core.Timer
+}
+
+// onApplied runs when the folder is idle and its new spec is about to go
+// out: the fall-back watch starts.
+func (m *Module) onApplied(folder string, data json.RawMessage) {
+	var d appliedData
+	_ = json.Unmarshal(data, &d)
+	if len(d.Previous) == 0 {
+		return
+	}
+	ap := apply{Change: d.Change, Previous: d.Previous, Restarted: m.c.Now()}
+	m.saveApply(folder, ap)
+	m.watch(folder, ap)
+}
+
+func (m *Module) watch(folder string, ap apply) {
+	if old, ok := m.applies[folder]; ok && old.timer != nil {
+		old.timer.Stop()
+	}
+	ap.timer = m.c.At(ap.Restarted.Add(onlineWait), core.Judge, "changes_online_wait", func() {
+		if cur, ok := m.applies[folder]; ok && cur.Change == ap.Change {
+			if m.c.Facts().Online(folder).State == "online" {
+				m.endWatch(folder, cur)
+				return
+			}
+			m.fallBack(folder, "the service did not come online within "+onlineWait.String())
+		}
+	})
+	m.applies[folder] = ap
+}
+
+// onOnline ends the watch when the service came online with its new options.
+func (m *Module) onOnline(ch facts.Change) {
+	v, ok := ch.New.(facts.Verdict)
+	if !ok || v.State != "online" {
+		return
+	}
+	if ap, ok := m.applies[ch.Key]; ok {
+		m.endWatch(ch.Key, ap)
+	}
+}
+
+// onService counts failed starts of a watched service.
+func (m *Module) onService(ch facts.Change) {
+	sp, ok := ch.New.(ipc.ServiceProc)
+	if !ok {
+		return
+	}
+	ap, ok := m.applies[ch.Key]
+	if !ok {
+		return
+	}
+	switch {
+	case sp.State == ipc.StateRunning:
+		ap.started = true
+		m.applies[ch.Key] = ap
+		return
+	case sp.State != ipc.StateExited || !ap.started:
+		return
+	}
+	ap.started = false
+	m.applies[ch.Key] = ap
+	if !failedRun(sp) {
+		return // a run the keeper was asked to end, for a restart another module asked for
+	}
+	ap.Tries++
+	m.applies[ch.Key] = ap
+	m.saveApply(ch.Key, ap)
+	if ap.Tries >= fallbackTries {
+		why := fmt.Sprintf("the service stopped %d times", ap.Tries)
+		if sp.ExitCode != nil {
+			why += fmt.Sprintf(", last exit status %d", *sp.ExitCode)
+		}
+		m.fallBack(ch.Key, why)
+	}
+}
+
+// failedRun reports whether an ended run failed, as Claude Code's exits are
+// judged: a run the keeper was asked to end, or that the interrupt nestbox
+// stops a service with ended (a keeper of an earlier build does not say it was
+// asked), was interrupted; a run that a signal ended counts as a non-zero
+// exit.
+func failedRun(sp ipc.ServiceProc) bool {
+	code := 0
+	switch {
+	case sp.ExitCode != nil:
+		code = *sp.ExitCode
+	case sp.Signal != "":
+		code = -1
+	}
+	return claudecli.FailedExit(code, sp.Asked || sp.Signal == "interrupt")
+}
+
+func (m *Module) endWatch(folder string, ap apply) {
+	if ap.timer != nil {
+		ap.timer.Stop()
+	}
+	delete(m.applies, folder)
+	delete(m.rolledBack, folder) // new start options ran; a fall-back puts its own mark after this
+	_ = m.c.Tx(func(tx *store.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM changes_fallen WHERE folder = ?`, folder); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM changes_applies WHERE folder = ?`, folder)
+		return err
+	})
+}
+
+// fallBack puts back the start options that last worked, restarts the
+// service with them and records settings_rolled_back.
+func (m *Module) fallBack(folder, why string) {
+	ap, ok := m.applies[folder]
+	if !ok {
+		return
+	}
+	m.endWatch(folder, ap)
+	set := m.c.Settings()
+	var put []string
+	for name, text := range ap.Previous {
+		k, ok := m.keyNamed(name)
+		if !ok {
+			continue
+		}
+		t := target{key: k, file: fileOfScope(k.Scope()), path: name}
+		if k.Scope() == decl.Folder {
+			if !set.HasFolder(folder) {
+				continue
+			}
+			t.folder, t.path = folder, strings.TrimPrefix(name, "folder.")
+		}
+		if _, err := m.c.SettingsFiles().Edit(t.file, t.edit(text)); err != nil {
+			m.c.Log().Warn("changes", "fallback_failed", "start options could not fall back", "folder", folder, "key", name, "err", err)
+			continue
+		}
+		put = append(put, fmt.Sprintf("%s = %s", name, orDefault(text)))
+	}
+	slices.Sort(put)
+	m.rolledBack[folder] = m.c.Now()
+	_ = m.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT INTO changes_fallen (folder, at) VALUES (?, ?)
+			ON CONFLICT (folder) DO UPDATE SET at = excluded.at`, folder, m.c.Now().UTC().Format(time.RFC3339Nano))
+		return err
+	})
+	m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Now: true})
+	// The event carries the end of the service's last output, which the keeper
+	// holds; it is recorded without it if the keeper does not answer in time.
+	recorded := false
+	record := func(tail string) {
+		if recorded {
+			return
+		}
+		recorded = true
+		fields := map[string]string{"change": ap.Change, "reason": why, "restored": strings.Join(put, ", ")}
+		form := ""
+		if tail != "" {
+			fields["output"] = tail
+			if l := lastLine(tail); l != "" {
+				form, fields["last_output"] = formOutput, l
+			}
+		}
+		m.c.Emit(codeRolledBack, events.Occurrence{Folder: folder, Key: ap.Change, Form: form, Fields: fields})
+	}
+	m.c.At(m.c.Now().Add(outputWait), core.Observe, "changes_rolled_back_event", func() { record("") })
+	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Folder: folder}, func(out ipc.Message) {
+		record(outputEnd(out))
+	})
+}
+
+// outputWait is how long the fall-back event waits for the keeper's output
+// before it is recorded without it.
+const outputWait = 5 * time.Second
+
+// outputTailBytes is how much of the end of a service's last output the
+// fall-back event carries.
+const outputTailBytes = 1000
+
+// outputEnd is the end of the last run's output in an output message:
+// standard error when it has any, else standard output, cut at a line.
+func outputEnd(out ipc.Message) string {
+	stdout, stderr := out.Stdout, out.Stderr
+	if n := len(out.Runs); n > 0 {
+		last := out.Runs[n-1]
+		stdout = stdout[min(max(last.Stdout, 0), len(stdout)):]
+		stderr = stderr[min(max(last.Stderr, 0), len(stderr)):]
+	}
+	text := strings.TrimSpace(string(stderr))
+	if text == "" {
+		text = strings.TrimSpace(string(stdout))
+	}
+	if len(text) > outputTailBytes {
+		text = text[len(text)-outputTailBytes:]
+		if i := strings.IndexByte(text, '\n'); i >= 0 {
+			text = text[i+1:]
+		}
+	}
+	return text
+}
+
+// loadApplies takes up the watches a previous warden left.
+func (m *Module) loadApplies() error {
+	var rows []struct {
+		folder string
+		ap     apply
+	}
+	err := m.c.Tx(func(tx *store.Tx) error {
+		q, err := tx.Query(`SELECT folder, change_id, previous, restarted_at, tries FROM changes_applies`)
+		if err != nil {
+			return err
+		}
+		defer q.Close()
+		for q.Next() {
+			var folder, id, prev, at string
+			var tries int
+			if err := q.Scan(&folder, &id, &prev, &at, &tries); err != nil {
+				return err
+			}
+			// After a warden restart the replaced run ended long since; the
+			// run going now is the new options'.
+			ap := apply{Change: id, Tries: tries, started: true}
+			_ = json.Unmarshal([]byte(prev), &ap.Previous)
+			ap.Restarted, _ = time.Parse(time.RFC3339Nano, at)
+			rows = append(rows, struct {
+				folder string
+				ap     apply
+			}{folder, ap})
+		}
+		return q.Err()
+	})
+	for _, r := range rows {
+		m.watch(r.folder, r.ap)
+	}
+	return err
+}
+
+func (m *Module) saveApply(folder string, ap apply) {
+	prev, _ := json.Marshal(ap.Previous)
+	_ = m.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT INTO changes_applies (folder, change_id, previous, restarted_at, tries)
+			VALUES (?, ?, ?, ?, ?) ON CONFLICT (folder) DO UPDATE SET change_id = excluded.change_id,
+			previous = excluded.previous, restarted_at = excluded.restarted_at, tries = excluded.tries`,
+			folder, ap.Change, string(prev), ap.Restarted.UTC().Format(time.RFC3339Nano), ap.Tries)
+		return err
+	})
+}
+
+// loadRolledBack reads the folders whose start options are fallen back, so a
+// warden restart keeps the mark until new start options come online.
+func (m *Module) loadRolledBack() {
+	_ = m.c.Tx(func(tx *store.Tx) error {
+		q, err := tx.Query(`SELECT folder, at FROM changes_fallen`)
+		if err != nil {
+			return err
+		}
+		defer q.Close()
+		for q.Next() {
+			var folder, at string
+			if err := q.Scan(&folder, &at); err != nil {
+				return err
+			}
+			t, _ := time.Parse(time.RFC3339Nano, at)
+			m.rolledBack[folder] = t
+		}
+		return q.Err()
+	})
+}
+
+// status gives folder.settings_rolled_back for a folder whose start options
+// fell back; the mark stays until new start options come online.
+func (m *Module) status(b *statusdoc.Builder) {
+	for _, f := range m.c.Facts().Folders() {
+		if _, ok := m.rolledBack[f]; !ok {
+			b.Folder(f, "settings_rolled_back", false, "the start options' fall-back")
+		}
+	}
+	for f, at := range m.rolledBack {
+		b.FolderAt(f, "settings_rolled_back", true, "the start options' fall-back", at)
+	}
+}
+
+// lastLineMax bounds the line of a service's output an event quotes.
+const lastLineMax = 300
+
+// lastLine is the last line of an output that holds text, as an event quotes
+// it; "" when none.
+func lastLine(output string) string {
+	lines := strings.Split(output, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.Join(strings.Fields(lines[i]), " "); l != "" {
+			if r := []rune(l); len(r) > lastLineMax {
+				l = string(r[:lastLineMax-1]) + "…"
+			}
+			return l
+		}
+	}
+	return ""
+}

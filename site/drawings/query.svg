@@ -1,0 +1,73 @@
+<svg class="pic" viewBox="0 0 720 376" role="img" aria-label="{aria.query}">
+<path class="dev" style="fill:none" d="M91.2 246 v24 M116.8 246 v24 M60.8 270 h86.4" stroke-linecap="round"/>
+<rect class="screen" x="8" y="74" width="192" height="172" rx="14"/>
+<rect class="card" x="20" y="92" width="168" height="40" rx="9"/>
+<path class="foldtab" d="M30 102.2 a2.4 2.4 0 0 1 2.4 -2.4 h8 l3.2 3.2 h-13.6 z"/>
+<rect class="fold" x="30" y="103" width="27.2" height="17.6" rx="2.8"/>
+<text class="lbl" x="66" y="118" style="font-size:15px">api</text>
+<circle class="run2" cx="170" cy="112" r="6"/>
+<rect class="card" x="20" y="140" width="168" height="40" rx="9"/>
+<path class="foldtab" d="M30 150.2 a2.4 2.4 0 0 1 2.4 -2.4 h8 l3.2 3.2 h-13.6 z"/>
+<rect class="fold" x="30" y="151" width="27.2" height="17.6" rx="2.8"/>
+<text class="lbl" x="66" y="166" style="font-size:15px">site</text>
+<circle class="off" cx="170" cy="160" r="5.5"/>
+<rect class="card" x="20" y="188" width="168" height="40" rx="9"/>
+<path class="foldtab" d="M30 198.2 a2.4 2.4 0 0 1 2.4 -2.4 h8 l3.2 3.2 h-13.6 z"/>
+<rect class="fold" x="30" y="199" width="27.2" height="17.6" rx="2.8"/>
+<text class="lbl" x="66" y="214" style="font-size:15px">notes</text>
+<circle class="run2" cx="170" cy="208" r="6"/>
+<text x="104" y="304" text-anchor="middle">{setup.your-computer}</text>
+<path class="con" d="M200 160 C232 160 224 98 256 98"/>
+<path class="con" d="M476 98 H492"/>
+<path class="con" d="M200 160 C232 160 224 278 256 278"/>
+<path class="con" d="M476 278 H492"/>
+<rect class="card" x="256" y="16" width="220" height="164" rx="12"/>
+<text class="lbl" x="272" y="46">{query.settings}</text>
+<text class="cap" x="272" y="162">nestbox settings</text>
+<rect class="card" x="492" y="16" width="220" height="164" rx="12"/>
+<text class="lbl" x="508" y="46">{query.usage}</text>
+<text class="cap" x="508" y="162">nestbox usage</text>
+<rect class="card" x="256" y="196" width="220" height="164" rx="12"/>
+<text class="lbl" x="272" y="226">{query.context}</text>
+<text class="cap" x="272" y="342">nestbox sessions</text>
+<rect class="card" x="492" y="196" width="220" height="164" rx="12"/>
+<text class="lbl" x="508" y="226">{query.history}</text>
+<text class="cap" x="508" y="342">nestbox folders history</text>
+<rect class="track" x="272" y="68" width="92" height="12" rx="4" style="opacity:1"/>
+<rect class="track" x="282" y="84" width="92" height="12" rx="4" style="opacity:0.75"/>
+<rect class="track" x="292" y="100" width="92" height="12" rx="4" style="opacity:0.5"/>
+<text x="441" y="74" text-anchor="middle" style="font-size:13px">{query.effect}</text>
+<rect x="418" y="82" width="46" height="28" rx="14" style="fill:var(--page);stroke:var(--ink);stroke-width:2"/>
+<text class="lbl" x="441" y="101" text-anchor="middle" style="font-size:14px">auto</text>
+<rect class="track" x="508" y="66" width="188" height="12" rx="6"/>
+<rect class="fillb" x="508" y="66" width="118" height="12" rx="6"/>
+<rect class="track" x="508" y="120" width="12" height="14" rx="3"/>
+<rect class="track" x="527" y="112" width="12" height="22" rx="3"/>
+<rect class="track" x="546" y="116" width="12" height="18" rx="3"/>
+<rect class="track" x="565" y="104" width="12" height="30" rx="3"/>
+<rect class="track" x="584" y="108" width="12" height="26" rx="3"/>
+<rect class="track" x="603" y="96" width="12" height="38" rx="3"/>
+<rect class="track" x="622" y="110" width="12" height="24" rx="3"/>
+<rect class="track" x="641" y="100" width="12" height="34" rx="3"/>
+<rect class="track" x="660" y="90" width="12" height="44" rx="3"/>
+<rect class="track" x="679" y="104" width="12" height="30" rx="3"/>
+<path class="bub" transform="translate(272 242) scale(0.62)" d="M5 0 h18 a5 5 0 0 1 5 5 v9 a5 5 0 0 1 -5 5 h-10 l-6 5 v-5 h-2 a5 5 0 0 1 -5 -5 v-9 a5 5 0 0 1 5 -5 z"/>
+<rect class="track" x="300" y="246" width="160" height="10" rx="5"/>
+<rect class="fillb" x="300" y="246" width="112" height="10" rx="5"/>
+<path class="bub" transform="translate(272 268) scale(0.62)" d="M5 0 h18 a5 5 0 0 1 5 5 v9 a5 5 0 0 1 -5 5 h-10 l-6 5 v-5 h-2 a5 5 0 0 1 -5 -5 v-9 a5 5 0 0 1 5 -5 z"/>
+<rect class="track" x="300" y="272" width="160" height="10" rx="5"/>
+<rect class="fillb" x="300" y="272" width="46" height="10" rx="5"/>
+<path class="bub" transform="translate(272 294) scale(0.62)" d="M5 0 h18 a5 5 0 0 1 5 5 v9 a5 5 0 0 1 -5 5 h-10 l-6 5 v-5 h-2 a5 5 0 0 1 -5 -5 v-9 a5 5 0 0 1 5 -5 z"/>
+<rect class="track" x="300" y="298" width="160" height="10" rx="5"/>
+<rect class="fillb" x="300" y="298" width="78" height="10" rx="5"/>
+<rect class="track" x="508" y="244" width="22" height="44" rx="5" style="opacity:.6"/>
+<rect class="track" x="535" y="244" width="22" height="44" rx="5" style="opacity:.6"/>
+<rect class="track" x="562" y="244" width="22" height="44" rx="5" style="opacity:.6"/>
+<circle class="fillb" cx="573" cy="266" r="5"/>
+<rect class="track" x="589" y="244" width="22" height="44" rx="5" style="opacity:.6"/>
+<rect class="track" x="616" y="244" width="22" height="44" rx="5" style="opacity:.6"/>
+<rect class="track" x="643" y="244" width="22" height="44" rx="5" style="opacity:.6"/>
+<circle class="fillb" cx="654" cy="266" r="5"/>
+<rect class="track" x="670" y="244" width="22" height="44" rx="5" style="opacity:.6"/>
+<text x="508" y="310" style="font-size:13px">{query.restarts-day-day}</text>
+</svg>

@@ -1,0 +1,132 @@
+# Releases a nestbox version as signed GitHub Release assets, then updates
+# the product page and install.sh on GitHub Pages. Started by
+# scripts/release.sh (gh workflow run) or by hand on the Actions page, with
+# the bare version and the full hash of a commit on main.
+#
+# One job builds and publishes: the version floor (above every v* tag and
+# every release, drafts included, except a draft of this very tag left by a
+# failed run), the commit check, the build of the four executables from that
+# commit (one build variant, the version set at link time), SHA256SUMS, the
+# signature (the private key only in that step's
+# environment) and its check with the public keys built into that commit,
+# then the draft, the upload, the publish and the check that the tag points
+# at the commit. A failed run leaves at most a draft, which no machine sees
+# and which a re-run reuses. A second job publishes the page.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version to release: a bare X.Y.Z"
+        required: true
+        type: string
+      commit:
+        description: "The full 40-character hash of the commit on main to build"
+        required: true
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    # check-release.sh runs this host's executable: ubuntu-latest is linux on
+    # amd64, so it runs nestbox-linux-amd64.
+    runs-on: ubuntu-latest
+    # The signing key is a secret of this environment, whose branch rule
+    # allows main only.
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      COMMIT: ${{ inputs.commit }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The Go that setup-go installs, never another one go.mod asks for.
+      GOTOOLCHAIN: local
+    steps:
+      - name: Check the inputs' shape
+        run: |
+          printf '%s\n' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || { echo "version $VERSION is not a bare X.Y.Z"; exit 1; }
+          printf '%s\n' "$COMMIT" | grep -Eq '^[0-9a-f]{40}$' || { echo "commit $COMMIT is not a full hash"; exit 1; }
+
+      - name: Check out main with all history
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check the version floor
+        run: |
+          gh api --paginate "repos/$GH_REPO/tags" --jq '.[].name' >"$RUNNER_TEMP/tags"
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | "\(.tag_name) \(.draft)"' >"$RUNNER_TEMP/releases"
+          sh scripts/release-floor.sh "$VERSION" "$RUNNER_TEMP/tags" "$RUNNER_TEMP/releases"
+
+      - name: Check that the commit is on main and check it out
+        run: |
+          git merge-base --is-ancestor "$COMMIT" origin/main || { echo "commit $COMMIT is not on main"; exit 1; }
+          git checkout -q "$COMMIT"
+
+      - name: Install the Go version go/go.mod names
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache: false
+
+      - name: Build and check the executables, write SHA256SUMS
+        run: sh scripts/release-build.sh "$VERSION" "$RUNNER_TEMP/out"
+
+      - name: Sign SHA256SUMS
+        env:
+          NESTBOX_RELEASE_SIGNING_KEY: ${{ secrets.NESTBOX_RELEASE_SIGNING_KEY }}
+        run: |
+          cd go
+          go run ./cmd/nestbox-release sign --version "$VERSION" --sums "$RUNNER_TEMP/out/SHA256SUMS" --out "$RUNNER_TEMP/out/SHA256SUMS.sig"
+
+      - name: Verify the signature with the keys built into this commit
+        run: |
+          cd go
+          go run ./cmd/nestbox-release verify --version "$VERSION" --sums "$RUNNER_TEMP/out/SHA256SUMS" --sig "$RUNNER_TEMP/out/SHA256SUMS.sig"
+
+      - name: Draft, upload, publish and check the tag
+        run: sh scripts/release-publish.sh "$VERSION" "$COMMIT" "$RUNNER_TEMP/out"
+
+  pages:
+    needs: release
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    # contents: read lets the checkout read the repository whatever its
+    # visibility.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Check out the released commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+
+      - name: Build the page and install.sh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 site/build.py --output "$RUNNER_TEMP/site"
+          sed "s/@VERSION@/$VERSION/g" scripts/install.sh >"$RUNNER_TEMP/site/install.sh"
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/site
+
+      - id: deploy
+        uses: actions/deploy-pages@v5
