@@ -11,12 +11,19 @@
 // stops reading until the Claude Code in use changes or the event it opens
 // is acknowledged; the event itself is the record of that stop, so a warden
 // restart stops the same way.
+//
+// An interval read that fails for the same reason and login as the newest
+// recorded one is neither recorded nor logged again, so a host whose usage
+// cannot be read keeps one record of why until the outcome changes. An
+// interval read waits for a launch spec rather than recording that none is
+// known yet, as at a warden's start before the keeper has said what it holds.
 package usage
 
 import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"nestbox/internal/claudecli"
@@ -62,6 +69,10 @@ type Module struct {
 	base         time.Time // when the last interval read began
 	lastRecordAt time.Time // when the newest interval read was recorded
 	pending      bool      // an interval read waits for the read under way
+	waitSpec     bool      // an interval read waits for a launch spec
+	// lastFailure is the reason and login of the newest interval reading when
+	// it failed, "" when it read or there is none.
+	lastFailure string
 }
 
 // waiter is a query that waits for the read under way.
@@ -106,11 +117,16 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.arm() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	// A new Claude Code ends the stop after a read that spent usage.
-	c.On(core.OnFact(facts.FactSpec, core.Judge, func(facts.Change) { m.stopped() }))
+	c.On(core.OnFact(facts.FactSpec, core.Judge, func(facts.Change) { m.stopped(); m.specKnown() }))
 	c.On(core.OnFact(facts.FactClaudeVersion, core.Judge, func(facts.Change) { m.stopped() }))
-	err := c.Tx(func(tx *store.Tx) (err error) { m.lastRecordAt, err = lastRecorded(tx); return })
+	var last reading
+	var found bool
+	err := c.Tx(func(tx *store.Tx) (err error) { last, found, err = newestRecorded(tx); return })
 	if err != nil {
 		c.Log().WarnErr("usage.start", logx.Code(err, "db_read"), "the recorded usage could not be read")
+	}
+	if found {
+		m.lastRecordAt, m.lastFailure = last.ReadAt, failureOf(last)
 	}
 	m.base = m.lastRecordAt
 	m.arm()
@@ -327,8 +343,10 @@ func (m *Module) start(trigger string, w *waiter) {
 	exe, env, _ := m.target()
 	cl, err := m.newClaude(m.c, exe, env)
 	if err != nil {
-		m.c.Log().WarnErr("usage.read", logx.Code(err, reasonClaudeUnavailable), "Claude Code could not be set up for a usage read")
 		r := m.notRead(reasonClaudeUnavailable)
+		if !m.repeated(trigger, r) {
+			m.c.Log().WarnErr("usage.read", logx.Code(err, reasonClaudeUnavailable), "Claude Code could not be set up for a usage read")
+		}
 		m.storeIfRecording(trigger, r, trigger == triggerRecord)
 		if w != nil {
 			m.answer(w.call, r, "")
@@ -377,7 +395,9 @@ func (m *Module) finish(out readOut, err error) {
 		l := rd
 		m.latest = &l
 	}
-	m.logResult(fl.trigger, rd)
+	if !m.repeated(fl.trigger, rd) {
+		m.logResult(fl.trigger, rd)
+	}
 	if res.Reason == claudecli.ReasonSpentUsage {
 		m.recordSpent(rd)
 	}
@@ -438,11 +458,27 @@ func orUnknown(s string) string {
 	return s
 }
 
-// storeIfRecording keeps a reading while recording is on; ran says whether a
-// read took place (a read that did not start is kept only for an interval
-// read, so the history shows why a recorded moment is empty).
+// failureOf is the reason and login of a reading that failed, "" for one
+// that read.
+func failureOf(r reading) string {
+	if r.OK {
+		return ""
+	}
+	return r.Reason + " " + strings.ToLower(r.Account)
+}
+
+// repeated reports whether r is an interval reading that failed as the newest
+// recorded one did: it adds nothing to the history or the log.
+func (m *Module) repeated(trigger string, r reading) bool {
+	return trigger == triggerRecord && !r.OK && failureOf(r) == m.lastFailure
+}
+
+// storeIfRecording keeps a reading while recording is on; keep says whether
+// it is kept at all (a read that did not start is kept only for an interval
+// read, so the history shows why a recorded moment is empty). An interval
+// reading that repeats the newest recorded failure is not kept again.
 func (m *Module) storeIfRecording(trigger string, r reading, keep bool) {
-	if !keep || !keyRecord.Get(m.c.Settings()) {
+	if !keep || !keyRecord.Get(m.c.Settings()) || m.repeated(trigger, r) {
 		return
 	}
 	err := m.c.Tx(func(tx *store.Tx) error {
@@ -454,13 +490,17 @@ func (m *Module) storeIfRecording(trigger string, r reading, keep bool) {
 		return
 	}
 	if trigger == triggerRecord {
-		m.lastRecordAt = r.ReadAt
+		m.lastRecordAt, m.lastFailure = r.ReadAt, failureOf(r)
 	}
 }
 
 // beginRecord starts an interval read; one that cannot start is recorded with
-// its reason.
+// its reason. While no launch spec is known it waits for one.
 func (m *Module) beginRecord() {
+	if _, _, ok := m.target(); !ok {
+		m.waitSpec = true
+		return
+	}
 	if r, no := m.beforeReuse(); no {
 		m.storeIfRecording(triggerRecord, r, true)
 		return
@@ -470,6 +510,22 @@ func (m *Module) beginRecord() {
 		return
 	}
 	m.start(triggerRecord, nil)
+}
+
+// specKnown starts the interval read that waited for a launch spec.
+func (m *Module) specKnown() {
+	if !m.waitSpec || !keyRecord.Get(m.c.Settings()) {
+		return
+	}
+	if _, _, ok := m.target(); !ok {
+		return
+	}
+	m.waitSpec = false
+	if m.flight != nil {
+		m.pending = true
+		return
+	}
+	m.beginRecord()
 }
 
 // arm sets the timer of the next interval read from the settings and the

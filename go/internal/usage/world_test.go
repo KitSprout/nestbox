@@ -57,8 +57,11 @@ type world struct {
 	c     core.Core
 	exe   string
 	noExe bool
-	login *bool  // when set, the login fact
-	reads []bool // the usage-read notifications, in order
+	login *bool // when set, the login fact
+	// hostText, when set, is written to host.toml at the first start, before
+	// the settings are read.
+	hostText string
+	reads    []bool // the usage-read notifications, in order
 	claude
 }
 
@@ -76,15 +79,33 @@ func (w *world) Start(c core.Core) error {
 		c.Publish(facts.SetLogin(*w.login))
 	}
 	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, func(data any) { w.reads = append(w.reads, data.(bool)) }))
+	if path := c.Layout().HostSettings(); w.hostText != "" {
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				w.t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("schema = 1\n"+w.hostText), 0o600); err != nil {
+				w.t.Fatal(err)
+			}
+		}
+	}
 	// The module that keeps the confirmed copies reads the files at start.
 	_, _ = c.SettingsFiles().Reload()
 	return nil
 }
 
-// newWorld starts a warden over the usage module and the world.
+// newWorld starts a warden over the usage module and the world, with
+// recording turned off so that only what a test asks for reads.
 func newWorld(t *testing.T) (*world, *coretest.Harness) {
 	t.Helper()
-	w := &world{t: t, exe: testExe}
+	return newWorldWith(t, "[usage]\nrecord = false\n")
+}
+
+// newWorldWith starts the warden with hostText as host.toml; "" leaves every
+// setting at its default.
+func newWorldWith(t *testing.T, hostText string) (*world, *coretest.Harness) {
+	t.Helper()
+	w := &world{t: t, exe: testExe, hostText: hostText}
 	w.claude.FakeClaude = coretest.NewFakeClaude("2.1.330")
 	w.claude.FakeClaude.SetUsage(good(42))
 	w.claude.FakeClaude.SetAuth(claudecli.Auth{LoggedIn: true, Method: claudecli.MethodClaudeAI,

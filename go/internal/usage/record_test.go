@@ -235,3 +235,50 @@ func TestNoReadStartsWhileTheBackendCannotBeReached(t *testing.T) {
 		t.Fatalf("no read once the backend answers: %d", w.count())
 	}
 }
+
+// A host whose usage cannot be read keeps one record of why, not one every
+// interval; a change of the reason, or a good read, is recorded again.
+func TestARepeatedRecordedFailureIsRecordedOnceUntilTheOutcomeChanges(t *testing.T) {
+	w, h := newWorld(t)
+	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonNotAvailable})
+	w.record(h, "10m")
+	h.Advance(time.Hour)
+	reasons := func() []string {
+		var out []string
+		for _, r := range history(t, h, usage.HistoryArgs{}).Records {
+			if r.Reason == nil {
+				out = append(out, r.State)
+			} else {
+				out = append(out, *r.Reason)
+			}
+		}
+		return out
+	}
+	if got := reasons(); w.count() != 7 || len(got) != 1 || got[0] != "not_available" {
+		t.Fatalf("reads %d, records %v", w.count(), got)
+	}
+	h.Restart()
+	h.Advance(10 * time.Minute)
+	if got := reasons(); len(got) != 1 {
+		t.Fatalf("a restart remembers the recorded failure: %v", got)
+	}
+	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonTimeout})
+	h.Advance(20 * time.Minute)
+	w.SetUsage(good(30))
+	h.Advance(10 * time.Minute)
+	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonNotAvailable})
+	h.Advance(20 * time.Minute)
+	if got := strings.Join(reasons(), ","); got != "not_available,ok,timeout,not_available" {
+		t.Fatalf("records newest first: %s", got)
+	}
+}
+
+func TestARepeatedRecordedFailureIsLoggedOnce(t *testing.T) {
+	w, h := newWorld(t)
+	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonTimeout})
+	w.record(h, "10m")
+	h.Advance(time.Hour)
+	if n := len(h.Logs.Find("", "usage.read", "timeout", "")); n != 1 {
+		t.Fatalf("%d log lines for seven failed reads of the same reason", n)
+	}
+}
