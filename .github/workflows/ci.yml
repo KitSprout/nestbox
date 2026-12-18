@@ -3,9 +3,11 @@
 #
 # The checks job runs the gate's whole-tree steps on Linux; their build step
 # vets and builds for darwin and linux both. The test job runs the tests on
-# Linux and on macOS, beside each other: macOS is the platform with launchd
-# and the pseudo-terminal code, and its run takes minutes, so it is part of
-# every pull request rather than a separate workflow.
+# Linux and, beside them, on macOS, the platform with launchd and the
+# pseudo-terminal code. macOS runs on a pull request into main (the version's
+# one), a push to main and a manual run; a pull request into a version's
+# branch runs Linux only, since macOS runners often wait several minutes to
+# start, and a macOS-only failure is then found on the version's pull request.
 #
 # Left to the gate on a developer's machine: the tests step's time budgets,
 # which are set for the development Mac and judge a runner's speed rather
@@ -35,10 +37,10 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  # Decides whether the test job runs. It is skipped when every changed file
-  # is one that no test reads: the root documents, brand/, site/ (built and
-  # tested by the checks job) and the pull request and release-notes
-  # templates. Any other path, a new one included, runs the tests; so do a
+  # Decides whether the test job runs, and on which systems. It is skipped
+  # when every changed file is one that no test reads: the root documents,
+  # brand/, site/ (built and tested by the checks job) and the pull request
+  # and release-notes templates. Any other path, a new one included, runs the tests; so do a
   # workflow_dispatch and a range git cannot read. The test job is skipped by
   # its condition rather than by a paths filter on the workflow, so a required
   # check of it reports as passed instead of waiting.
@@ -47,6 +49,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      os: ${{ steps.diff.outputs.os }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,6 +60,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           code=true
           if [ "$EVENT" != workflow_dispatch ] && files=$(git diff --name-only "$BASE...$HEAD" 2>/dev/null) && [ -n "$files" ]; then
@@ -67,6 +71,13 @@ jobs:
           printf '%s\n' "$files" | sed 's/^/  /'
           echo "tests run: $code"
           echo "code=$code" >>"$GITHUB_OUTPUT"
+          if [ "$EVENT" = pull_request ] && [ "$BASE_REF" != main ]; then
+            os='["ubuntu-latest"]'
+          else
+            os='["ubuntu-latest","macos-latest"]'
+          fi
+          echo "tests on: $os"
+          echo "os=$os" >>"$GITHUB_OUTPUT"
 
   # timeout-minutes: about five times the job's run on the development Mac,
   # and more than go test's own -timeout, so that a hung test is reported by
@@ -137,7 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.os) }}
         suite: [unit, integration]
     name: ${{ matrix.suite }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

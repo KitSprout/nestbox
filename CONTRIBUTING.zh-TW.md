@@ -40,7 +40,7 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 ### GitHub Actions 跑什麼
 
 每個合併進 `main` 或 `feat/<版本>` 分支的 pull request，與每次推送到 `main`：在 Linux 上跑 gate 的 `build`、`imports`、`time`、`definitions`、
-`logging`、`text` 步驟、gate 自己的測試與網站建置的測試；在 Linux 與 macOS 上跑開啟 race 的單元測試、整合層，以及 livecheck 自己的測試；改動的檔案若全是根目錄文件（README、CONTRIBUTING、SECURITY、LICENSE）、`brand/` 或 `site/` 底下的檔案、
+`logging`、`text` 步驟、gate 自己的測試與網站建置的測試；在 Linux 上跑開啟 race 的單元測試、整合層，以及 livecheck 自己的測試，合併進 `main` 的 pull request 與推送到 `main` 時也在 macOS 上跑；改動的檔案若全是根目錄文件（README、CONTRIBUTING、SECURITY、LICENSE）、`brand/` 或 `site/` 底下的檔案、
 或 `.github/` 的範本，這幾項測試就略過。
 gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機設定的；Linux 容器那一輪留給 gate。`govulncheck` 每週檢查一次程式的
 模組。
