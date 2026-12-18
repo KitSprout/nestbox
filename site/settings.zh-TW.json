@@ -1036,8 +1036,8 @@
     "to": "讀取用量通常不會耗用量。`nestbox usage history` 顯示保留下來的紀錄。"
   },
   "usage.record/examples/1": {
-    "en": "Start keeping the readings.",
-    "to": "開始保留用量紀錄。"
+    "en": "Stop keeping the readings.",
+    "to": "停止保留用量紀錄。"
   },
   "usage.interval/doc": {
     "en": "The time between two recorded usage readings; at least five minutes.",

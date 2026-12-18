@@ -100,9 +100,10 @@ func TestARecordedReadDuringTheStopIsRecordedWithItsReasonAndReadsNothing(t *tes
 	w, h := newWorld(t)
 	spend(w)
 	w.record(h, "10m")
-	h.Advance(10 * time.Minute)
+	h.Advance(30 * time.Minute)
+	// The stop repeats the reason of the read that spent usage: one record.
 	rec := history(t, h, usage.HistoryArgs{})
-	if w.count() != 1 || len(rec.Records) != 2 || *rec.Records[0].Reason != "spent_usage" || *rec.Records[1].Reason != "spent_usage" {
+	if w.count() != 1 || len(rec.Records) != 1 || *rec.Records[0].Reason != "spent_usage" {
 		t.Fatalf("reads %d records %+v", w.count(), rec.Records)
 	}
 }

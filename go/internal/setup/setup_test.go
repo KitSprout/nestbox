@@ -725,3 +725,22 @@ func TestARestartRequestEndedWithTheSystemServiceIsNoFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestAStoppedStepSaysToRunInstallAgainOnce(t *testing.T) {
+	t.Parallel()
+	s := step{name: stepLogin, text: "checking the login"}
+	for _, inner := range []error{
+		errors.New("no login code was entered; run nestbox install again"),
+		errors.New("loading the startup entry failed: the settings are already written; run install again once the problem is solved"),
+		errors.New("the disk is full"),
+		errors.New("the package could not install again over the old one"),
+	} {
+		msg := stoppedAt(s, inner).Error()
+		low := strings.ToLower(msg)
+		if n := strings.Count(low, "run nestbox install again") + strings.Count(low, "run install again"); n != 1 {
+			t.Errorf("%q says to run install again %d times", msg, n)
+		}
+		contains(t, msg, `install stopped at the step "checking the login" (login)`)
+		contains(t, msg, "steps already done are skipped")
+	}
+}
