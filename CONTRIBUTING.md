@@ -8,8 +8,9 @@ repeating it.
 
 ## Before you start
 
-- **One change per pull request**, on a branch of its own, into `main`. The owner reviews and merges; a merge
-  releases nothing.
+- **One change per pull request**, on a branch of its own, into the next version's branch `feat/<version>` (for
+  example `feat/0.2.1`), which goes into `main` by one pull request when the version is complete. The owner reviews
+  and merges; a merge releases nothing.
 - **Open an issue first** for a new command, option, setting or change of behaviour, so the form can be agreed before
   the code.
 - **A bug report** names `nestbox version`, the operating system, the Claude Code version, the command run, what it
@@ -45,9 +46,10 @@ needed for a pull request.
 
 ### What GitHub Actions runs
 
-On every pull request into `main` and every push to `main`: the gate's `build`, `imports`, `time`, `definitions`,
+On every pull request into `main` or a `feat/<version>` branch and every push to `main`: the gate's `build`, `imports`, `time`, `definitions`,
 `logging` and `text` steps, the gate's own tests and the site build's tests on Linux; the unit tests with race, the integration layer and the
-live check's own tests on Linux and on macOS. The time budgets of the gate's `tests` step are not judged there, since
+live check's own tests on Linux and on macOS, unless every changed file is a root document (README, CONTRIBUTING,
+SECURITY, LICENSE), under `brand/` or `site/`, or a `.github/` template. The time budgets of the gate's `tests` step are not judged there, since
 they are set for a development machine, and the Linux container run is left to the gate. `govulncheck` checks the
 program's module every week.
 

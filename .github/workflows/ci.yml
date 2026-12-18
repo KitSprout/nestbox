@@ -1,4 +1,5 @@
-# Checks every pull request into main and every push to main.
+# Checks every pull request into main or into a version's branch (feat/<version>),
+# and every push to main.
 #
 # The checks job runs the gate's whole-tree steps on Linux; their build step
 # vets and builds for darwin and linux both. The test job runs the tests on
@@ -17,7 +18,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/**']
   push:
     branches: [main]
   workflow_dispatch:

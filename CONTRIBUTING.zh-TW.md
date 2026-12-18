@@ -7,7 +7,8 @@
 
 ## 開始之前
 
-- **一個 pull request 一項變更**，各自一個分支，合併進 `main`。由擁有者審查與合併；合併不會發行任何版本。
+- **一個 pull request 一項變更**，各自一個分支，合併進下一版的分支 `feat/<版本>`（例如 `feat/0.2.1`）；該版完成後，再以一個
+  pull request 合併進 `main`。由擁有者審查與合併；合併不會發行任何版本。
 - **先開 issue**：新的指令、選項、設定或行為變更，先在 issue 裡談定形式，再寫程式。
 - **回報錯誤**時寫出 `nestbox version`、作業系統、Claude Code 版本、執行的指令、它印出的內容與預期的結果。有幫助時貼上
   `nestbox status -v` 或 `nestbox events`，主機名稱、資料夾名稱與路徑換成虛構的。
@@ -38,8 +39,9 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 
 ### GitHub Actions 跑什麼
 
-每個合併進 `main` 的 pull request 與每次推送到 `main`：在 Linux 上跑 gate 的 `build`、`imports`、`time`、`definitions`、
-`logging`、`text` 步驟、gate 自己的測試與網站建置的測試；在 Linux 與 macOS 上跑開啟 race 的單元測試、整合層，以及 livecheck 自己的測試。
+每個合併進 `main` 或 `feat/<版本>` 分支的 pull request，與每次推送到 `main`：在 Linux 上跑 gate 的 `build`、`imports`、`time`、`definitions`、
+`logging`、`text` 步驟、gate 自己的測試與網站建置的測試；在 Linux 與 macOS 上跑開啟 race 的單元測試、整合層，以及 livecheck 自己的測試；改動的檔案若全是根目錄文件（README、CONTRIBUTING、SECURITY、LICENSE）、`brand/` 或 `site/` 底下的檔案、
+或 `.github/` 的範本，這幾項測試就略過。
 gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機設定的；Linux 容器那一輪留給 gate。`govulncheck` 每週檢查一次程式的
 模組。
 

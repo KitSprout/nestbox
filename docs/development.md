@@ -112,9 +112,11 @@ under each.
 
 ## Branches
 
-`main` is the reviewed line; changes arrive by pull request. It holds no binaries. Releases are built from commits
-on `main`; there is no release branch. Tags `vX.Y.Z` name the commit on `main` a release was built from; the release
-workflow creates them.
+`main` is the reviewed line; it holds no binaries. Each version is gathered on its own branch, `feat/<version>`
+(for example `feat/0.2.1`), made from `main`: every change is a pull request into it, and the version goes into
+`main` by one pull request once it is complete. Releases are built from commits on `main`. Tags `vX.Y.Z` name the
+commit on `main` a release was built from; the release workflow creates them. A pull request's branch is deleted
+automatically when the request is merged.
 
 ## Releases
 
