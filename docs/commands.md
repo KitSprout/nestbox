@@ -779,7 +779,7 @@ host_name           = studio
 update.claude       = auto
 update.nestbox      = auto
 backup.destination  = -
-usage.record        = false
+usage.record        = true
 protect.files       = true
 
 FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
@@ -999,7 +999,7 @@ $ nestbox usage
 
 List recorded usage readings, newest first; 50 unless --limit says otherwise.
 
-Nothing is recorded until `usage.record` is true. From then on a reading is kept every `usage.interval`, for as long as `usage.retention` says.
+While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. A failure that repeats the newest recorded one is kept once, until the outcome changes.
 
 Kind: query.
 

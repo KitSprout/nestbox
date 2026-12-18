@@ -174,17 +174,13 @@ func deleteReadsBefore(tx *store.Tx, before time.Time) error {
 	return err
 }
 
-// lastRecorded is the time of the newest read recorded by the interval; zero
-// when there is none.
-func lastRecorded(tx *store.Tx) (time.Time, error) {
-	var at sql.NullInt64
-	if err := tx.QueryRow(`SELECT max(read_at) FROM usage_reads WHERE trigger_kind = ?`, triggerRecord).Scan(&at); err != nil {
-		return time.Time{}, err
+// newestRecorded is the newest read recorded by the interval, or false.
+func newestRecorded(tx *store.Tx) (reading, bool, error) {
+	got, _, err := queryReads(tx, historyQuery{Trigger: triggerRecord, Limit: 1})
+	if err != nil || len(got) == 0 {
+		return reading{}, false, err
 	}
-	if !at.Valid {
-		return time.Time{}, nil
-	}
-	return fromMs(at.Int64), nil
+	return got[0].reading, true, nil
 }
 
 // newestRead is the newest recorded reading of any trigger, or false.

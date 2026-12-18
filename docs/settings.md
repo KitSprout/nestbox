@@ -840,7 +840,7 @@ The record of the account's usage.
 
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `usage.record` | `false` | `true` or `false` | host | A | Read the account's usage at intervals and keep the readings. |
+| `usage.record` | `true` | `true` or `false` | host | A | Read the account's usage at intervals and keep the readings. |
 | `usage.interval` | `"10m"` | a length of time, at least 5m | host | A | The time between two recorded usage readings; at least five minutes. |
 | `usage.retention` | `"90d"` | a length of time, at least 1h, or `off` | host | A | Recorded usage readings are deleted after this; off keeps them. |
 | `usage.session_reads_per_hour` | `"off"` | a whole number, at least 1, or `off` | host | A | The most usage reads one session may start in an hour; later queries get the latest reading. |
@@ -850,8 +850,8 @@ The record of the account's usage.
 Reading the usage normally spends none of it. `nestbox usage history` shows what was kept.
 
 ```console
-# Start keeping the readings.
-$ nestbox settings set usage.record true
+# Stop keeping the readings.
+$ nestbox settings set usage.record false
 ```
 
 ### `usage.interval`

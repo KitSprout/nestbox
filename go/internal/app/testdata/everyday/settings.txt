@@ -3,7 +3,7 @@ host_name           = studio
 update.claude       = auto
 update.nestbox      = auto
 backup.destination  = -
-usage.record        = false
+usage.record        = true
 protect.files       = true
 
 FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND

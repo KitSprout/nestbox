@@ -45,7 +45,7 @@
   "query.rules-start-mode-effect": "the rules and start mode in effect, and where each comes from",
   "query.sandbox-effect-each-folder": "the sandbox in effect and each folder's resource use",
   "query.each-limit-use-reset": "each limit's use and reset time",
-  "query.history-once-you-turn": "its history, once you turn recording on",
+  "query.history-every-interval": "its history, recorded every 10 minutes",
   "query.every-active-session-your": "every active session in your folders, with its address and context use, without opening it",
   "query.each-folder-day-restarts": "each folder's day: restarts, time offline, version",
   "query.closed-events": "closed events",
