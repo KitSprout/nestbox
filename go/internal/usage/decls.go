@@ -169,8 +169,8 @@ func (*Module) Declare(d *decl.Decl) {
 				{Line: "nestbox usage history --kind weekly_all --limit 100", Doc: "List the last 100 readings that have the weekly limit for all models."},
 			},
 			Details: "While `usage.record` is true, as it is by default, a reading is kept every " +
-				"`usage.interval`, for as long as `usage.retention` says. A failure that repeats the newest " +
-				"recorded one is kept once, until the outcome changes.",
+				"`usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the " +
+				"newest recorded interval reading did (the same reason and login) is kept once, until the outcome changes.",
 			Synopsis: "nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>]",
 			Kind:     decl.CommandQuery, Op: OpHistory, Group: "usage",
 			Help: "List recorded usage readings, newest first; 50 unless --limit says otherwise.",

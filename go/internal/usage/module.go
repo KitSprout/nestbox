@@ -142,9 +142,16 @@ func (m *Module) sweep(data any) {
 	if !ok || ret.Off {
 		return
 	}
-	err := m.c.Tx(func(tx *store.Tx) error { return deleteReadsBefore(tx, s.At.Add(-ret.V)) })
+	before := s.At.Add(-ret.V)
+	err := m.c.Tx(func(tx *store.Tx) error { return deleteReadsBefore(tx, before) })
 	if err != nil {
 		m.c.Log().WarnErr("usage.sweep", logx.Code(err, "db_write"), "old usage readings could not be deleted")
+		return
+	}
+	// The newest interval reading is gone with the old ones: a failure that
+	// repeats it is recorded again, so the history keeps why reading fails.
+	if m.lastRecordAt.Before(before) {
+		m.lastFailure = ""
 	}
 }
 
@@ -382,7 +389,6 @@ func (m *Module) finish(out readOut, err error) {
 			reason = claudecli.ReasonTimeout
 		}
 		res = claudecli.UsageResult{Reason: reason}
-		m.c.Log().WarnErr("usage.read", logx.Code(err, reason), "the usage read did not finish")
 	}
 	if res.ReadAt.IsZero() {
 		res.ReadAt = now
@@ -391,6 +397,9 @@ func (m *Module) finish(out readOut, err error) {
 		m.account, m.accountAt = out.account, now
 	}
 	rd := reading{UsageResult: res, Account: m.account}
+	if err != nil && !m.repeated(fl.trigger, rd) {
+		m.c.Log().WarnErr("usage.read", logx.Code(err, res.Reason), "the usage read did not finish")
+	}
 	if !out.notStarted {
 		l := rd
 		m.latest = &l

@@ -302,3 +302,25 @@ func TestARepeatedRecordedFailureIsLoggedOnce(t *testing.T) {
 		t.Fatalf("%d log lines for seven failed reads of the same reason", n)
 	}
 }
+
+// Once the sweep has deleted the recorded failure, the same failure is
+// recorded again, so the history keeps why reading fails.
+func TestARepeatedFailureIsRecordedAgainOnceTheSweepDeletedIt(t *testing.T) {
+	w, h := newWorld(t)
+	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonNotAvailable})
+	w.settings(h, "[usage]\nrecord = true\ninterval = \"10m\"\nretention = \"1h\"\n")
+	h.Advance(2 * time.Hour)
+	if n := len(history(t, h, usage.HistoryArgs{}).Records); n != 1 {
+		t.Fatalf("%d records before the sweep", n)
+	}
+	w.c.Notify(core.NotifySweep, core.Sweep{At: h.Clock.Now()})
+	h.Settle()
+	if n := len(history(t, h, usage.HistoryArgs{}).Records); n != 0 {
+		t.Fatalf("%d records after the sweep", n)
+	}
+	h.Advance(10 * time.Minute)
+	got := history(t, h, usage.HistoryArgs{}).Records
+	if len(got) != 1 || got[0].Reason == nil || *got[0].Reason != "not_available" {
+		t.Fatalf("the failure recorded again: %+v", got)
+	}
+}
