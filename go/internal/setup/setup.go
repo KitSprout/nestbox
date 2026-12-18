@@ -303,8 +303,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			if ctx.Err() != nil {
 				return fmt.Errorf("install was interrupted at the step \"%s\"; run nestbox install again, steps already done are skipped", s.text)
 			}
-			return fmt.Errorf("install stopped at the step \"%s\" (%s): %w. Fix the problem and run nestbox install again; steps already done are skipped",
-				s.text, s.name, err)
+			return stoppedAt(s, err)
 		}
 	}
 	cfg.Log.Info("install.end", "install finished")
@@ -515,4 +514,14 @@ func (c Config) claudeEnv() []string {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// stoppedAt is the error of a failed step. A step's own error that already
+// says to run install again is not followed by the same advice twice.
+func stoppedAt(s step, err error) error {
+	if strings.Contains(err.Error(), "nestbox install again") {
+		return fmt.Errorf("install stopped at the step \"%s\" (%s): %w; steps already done are skipped", s.text, s.name, err)
+	}
+	return fmt.Errorf("install stopped at the step \"%s\" (%s): %w. Fix the problem and run nestbox install again; steps already done are skipped",
+		s.text, s.name, err)
 }
