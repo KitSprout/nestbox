@@ -1020,8 +1020,8 @@
     "to": "列出記錄下來的用量，最新的在前；沒有指定 --limit 時列出 50 筆。"
   },
   "usage history/details/1": {
-    "en": "Nothing is recorded until `usage.record` is true. From then on a reading is kept every `usage.interval`, for as long as `usage.retention` says.",
-    "to": "`usage.record` 設為 true 之前不會記錄。之後每隔 `usage.interval` 保留一筆，保留 `usage.retention` 這麼久。"
+    "en": "While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. A failure that repeats the newest recorded one is kept once, until the outcome changes.",
+    "to": "`usage.record` 為 true 時（預設如此），每隔 `usage.interval` 保留一筆，保留 `usage.retention` 這麼久。與最新一筆紀錄相同的失敗只保留一次，直到結果改變。"
   },
   "usage history/list": {
     "en": "A list with the columns ID, READ AT, TRIGGER, LOGIN, STATE, FIGURES; `-q` prints only the ids, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",

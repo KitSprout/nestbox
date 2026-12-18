@@ -45,7 +45,7 @@
   "query.rules-start-mode-effect": "實際生效的規則與起始模式，以及各自的出處",
   "query.sandbox-effect-each-folder": "沙箱是否在作用，以及每個資料夾的資源用量",
   "query.each-limit-use-reset": "每個額度的用量與重置時間",
-  "query.history-once-you-turn": "用量的歷史（要先開啟記錄）",
+  "query.history-every-interval": "用量的歷史，每 10 分鐘記錄一次",
   "query.every-active-session-your": "清單上資料夾裡每個進行中的對話，含位址與上下文用量，不必打開就看得到",
   "query.each-folder-day-restarts": "每個資料夾的每日紀錄：重啟次數、不在線時間、版本",
   "query.closed-events": "已關閉的事件",
