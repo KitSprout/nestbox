@@ -517,9 +517,10 @@ func fileExists(path string) bool {
 }
 
 // stoppedAt is the error of a failed step. A step's own error that already
-// says to run install again is not followed by the same advice twice.
+// says to run install again (setup's own steps, or launchd's "run install
+// again") is not followed by the same advice twice; the test lists those texts.
 func stoppedAt(s step, err error) error {
-	if strings.Contains(err.Error(), "nestbox install again") {
+	if strings.Contains(strings.ToLower(err.Error()), "install again") {
 		return fmt.Errorf("install stopped at the step \"%s\" (%s): %w; steps already done are skipped", s.text, s.name, err)
 	}
 	return fmt.Errorf("install stopped at the step \"%s\" (%s): %w. Fix the problem and run nestbox install again; steps already done are skipped",
