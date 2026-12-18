@@ -28,6 +28,7 @@ const (
 	patHeartFailed = "CCRClient: Heartbeat failed"
 	patNoResponse  = "SSETransport: No response within"
 	patConnError   = "SSETransport: Connection error"
+	patStreamUp    = "SSETransport: Connected"
 )
 
 // sessionLog names a session's debug log beside the service's.
@@ -38,10 +39,12 @@ const debugTail = 1 << 20
 
 // debugSignals is what the debug logs say about a service's current run.
 type debugSignals struct {
-	Readable      bool      // the service's log has a stamped line of this run
-	Registered    bool      // the run registered with the backend
-	EnvID         string    // the environment id it registered as
-	LastFailure   time.Time // the newest failure line, service's or a counted session's
+	Readable   bool   // the service's log has a stamped line of this run
+	Registered bool   // the run registered with the backend
+	EnvID      string // the environment id it registered as
+	// LastFailure is the newest failure line, the service's or a counted
+	// session's, that nothing after it shows to be over.
+	LastFailure   time.Time
 	LastHeartbeat time.Time // the newest session heartbeat
 	Owing         bool      // a counted session exists, old enough to send heartbeats
 	// CutSince: the run's connection left the connected state then and has
@@ -116,8 +119,9 @@ func lines(b []byte, fn func(debugLine)) {
 }
 
 // scanServiceLog reads the service's debug log for the lines of the run that
-// started at since.
+// started at since. Its failure line counts until its connection is back.
 func scanServiceLog(b []byte, since time.Time, s *debugSignals) {
+	var failed time.Time
 	lines(b, func(l debugLine) {
 		if l.At.Before(since) {
 			return
@@ -132,7 +136,7 @@ func scanServiceLog(b []byte, since time.Time, s *debugSignals) {
 			}
 			s.EnvID = id
 		case strings.HasPrefix(l.Msg, patServiceFailed):
-			s.LastFailure = later(s.LastFailure, l.At)
+			failed = l.At
 		case strings.HasPrefix(l.Msg, patAuthFailed):
 			s.Reason = reasonLoginInvalid
 		case strings.HasPrefix(l.Msg, patWatch):
@@ -140,7 +144,7 @@ func scanServiceLog(b []byte, since time.Time, s *debugSignals) {
 			switch {
 			case !ok:
 			case strings.HasPrefix(to, "connected"):
-				s.CutSince = time.Time{}
+				s.CutSince, failed = time.Time{}, time.Time{}
 			case from == "connected" && s.CutSince.IsZero():
 				s.CutSince = l.At
 			}
@@ -150,15 +154,18 @@ func scanServiceLog(b []byte, since time.Time, s *debugSignals) {
 			}
 		}
 	})
+	s.LastFailure = later(s.LastFailure, failed)
 }
 
 // scanSessionLog reads one session's debug log. A session younger
 // than youngProcessAge is not counted: its failures and its missing
-// heartbeats say nothing yet.
+// heartbeats say nothing yet. A failed heartbeat counts until the session's
+// next one goes out, a failure of its stream until the stream connects again;
+// neither says anything of the other, nor of another session.
 func scanSessionLog(b []byte, since, now time.Time, s *debugSignals) {
 	var first time.Time
-	var fails []time.Time
-	var beat time.Time
+	var beat, beatFailed, streamFailed time.Time
+	old := func(at time.Time) bool { return at.Sub(first) >= youngProcessAge }
 	lines(b, func(l debugLine) {
 		if l.At.Before(since) {
 			return
@@ -168,10 +175,17 @@ func scanSessionLog(b []byte, since, now time.Time, s *debugSignals) {
 		}
 		switch {
 		case strings.HasPrefix(l.Msg, patHeartbeat):
-			beat = later(beat, l.At)
-		case strings.HasPrefix(l.Msg, patHeartFailed), strings.HasPrefix(l.Msg, patNoResponse),
-			strings.HasPrefix(l.Msg, patConnError):
-			fails = append(fails, l.At)
+			beat, beatFailed = later(beat, l.At), time.Time{}
+		case strings.HasPrefix(l.Msg, patStreamUp):
+			streamFailed = time.Time{}
+		case strings.HasPrefix(l.Msg, patHeartFailed):
+			if old(l.At) {
+				beatFailed = l.At
+			}
+		case strings.HasPrefix(l.Msg, patNoResponse), strings.HasPrefix(l.Msg, patConnError):
+			if old(l.At) {
+				streamFailed = l.At
+			}
 		}
 	})
 	s.LastHeartbeat = later(s.LastHeartbeat, beat)
@@ -179,11 +193,7 @@ func scanSessionLog(b []byte, since, now time.Time, s *debugSignals) {
 		return
 	}
 	s.Owing = true
-	for _, f := range fails {
-		if f.Sub(first) >= youngProcessAge {
-			s.LastFailure = later(s.LastFailure, f)
-		}
-	}
+	s.LastFailure = later(s.LastFailure, later(beatFailed, streamFailed))
 }
 
 // readDebug reads the service's debug log and the sessions' beside it,
