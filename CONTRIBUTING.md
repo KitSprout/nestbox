@@ -48,7 +48,8 @@ needed for a pull request.
 
 On every pull request into `main` or a `feat/<version>` branch and every push to `main`: the gate's `build`, `imports`, `time`, `definitions`,
 `logging` and `text` steps, the gate's own tests and the site build's tests on Linux; the unit tests with race, the integration layer and the
-live check's own tests on Linux and on macOS. The time budgets of the gate's `tests` step are not judged there, since
+live check's own tests on Linux and on macOS, unless every changed file is a root document (README, CONTRIBUTING,
+SECURITY, LICENSE), under `brand/` or `site/`, or a `.github/` template. The time budgets of the gate's `tests` step are not judged there, since
 they are set for a development machine, and the Linux container run is left to the gate. `govulncheck` checks the
 program's module every week.
 
