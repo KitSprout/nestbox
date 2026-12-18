@@ -236,6 +236,26 @@ func TestNoReadStartsWhileTheBackendCannotBeReached(t *testing.T) {
 	}
 }
 
+func TestRecordingIsOnByDefaultAndWaitsForTheLaunchSpec(t *testing.T) {
+	w, h := newWorldWith(t, "")
+	rec := history(t, h, usage.HistoryArgs{})
+	if !rec.Recording.On || w.count() != 1 || len(rec.Records) != 1 || rec.Records[0].State != "ok" {
+		t.Fatalf("recording is on by default and its first read waits for the spec: reads %d, %+v", w.count(), rec)
+	}
+	h.Advance(10 * time.Minute)
+	if w.count() != 2 {
+		t.Fatalf("reads %d", w.count())
+	}
+}
+
+func TestAHostThatSetRecordingOffKeepsItOff(t *testing.T) {
+	w, h := newWorldWith(t, "[usage]\nrecord = false\n")
+	h.Advance(time.Hour)
+	if rec := history(t, h, usage.HistoryArgs{}); rec.Recording.On || w.count() != 0 || len(rec.Records) != 0 {
+		t.Fatalf("reads %d, %+v", w.count(), rec)
+	}
+}
+
 // A host whose usage cannot be read keeps one record of why, not one every
 // interval; a change of the reason, or a good read, is recorded again.
 func TestARepeatedRecordedFailureIsRecordedOnceUntilTheOutcomeChanges(t *testing.T) {

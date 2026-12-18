@@ -40,11 +40,11 @@ const (
 
 // Settings keys of reading and recording usage.
 var (
-	keyRecord = settings.Bool("usage.record", false, decl.Host,
+	keyRecord = settings.Bool("usage.record", true, decl.Host,
 		settings.Confirm(decl.AtOnce),
 		settings.Doc("Read the account's usage at intervals and keep the readings."),
 		settings.Details("Reading the usage normally spends none of it. `nestbox usage history` shows what was kept."),
-		settings.Example("true", "Start keeping the readings."))
+		settings.Example("false", "Stop keeping the readings."))
 	keyInterval = settings.Duration("usage.interval", "10m", decl.Host,
 		settings.Confirm(decl.AtOnce), settings.Min(intervalFloor),
 		settings.Doc("The time between two recorded usage readings; at least five minutes."),
@@ -168,8 +168,9 @@ func (*Module) Declare(d *decl.Decl) {
 				{Line: "nestbox usage history --since 7d", Doc: "List the readings of the last seven days."},
 				{Line: "nestbox usage history --kind weekly_all --limit 100", Doc: "List the last 100 readings that have the weekly limit for all models."},
 			},
-			Details: "Nothing is recorded until `usage.record` is true. From then on a reading is kept every " +
-				"`usage.interval`, for as long as `usage.retention` says.",
+			Details: "While `usage.record` is true, as it is by default, a reading is kept every " +
+				"`usage.interval`, for as long as `usage.retention` says. A failure that repeats the newest " +
+				"recorded one is kept once, until the outcome changes.",
 			Synopsis: "nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>]",
 			Kind:     decl.CommandQuery, Op: OpHistory, Group: "usage",
 			Help: "List recorded usage readings, newest first; 50 unless --limit says otherwise.",

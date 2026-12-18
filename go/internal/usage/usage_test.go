@@ -134,7 +134,7 @@ func TestASessionsCapIsOffByDefaultSoEveryQueryPastTheReuseReads(t *testing.T) {
 
 func TestASessionAtItsCapGetsTheLatestReadingAndAnotherStillReads(t *testing.T) {
 	w, h := newWorld(t)
-	w.settings(h, "[usage]\nsession_reads_per_hour = 12\n")
+	w.settings(h, "[usage]\nrecord = false\nsession_reads_per_hour = 12\n")
 	for i := 0; i < 12; i++ {
 		toolQuery(t, h, "entry", "session-a")
 		h.Advance(31 * time.Second)
@@ -236,7 +236,7 @@ func TestAReadWorkerThatEndsInAnErrorIsAFailedRead(t *testing.T) {
 
 func TestAQueryThatJoinsARunningReadAtItsCapGetsItMarkedReused(t *testing.T) {
 	w, h := newWorld(t)
-	w.settings(h, "[usage]\nsession_reads_per_hour = 1\n")
+	w.settings(h, "[usage]\nrecord = false\nsession_reads_per_hour = 1\n")
 	toolQuery(t, h, "entry", "session-a") // session-a's one read
 	h.Advance(time.Minute)
 	got := map[string]string{}
