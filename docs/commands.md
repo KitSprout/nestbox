@@ -999,7 +999,7 @@ $ nestbox usage
 
 List recorded usage readings, newest first; 50 unless --limit says otherwise.
 
-While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. A failure that repeats the newest recorded one is kept once, until the outcome changes.
+While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and login) is kept once, until the outcome changes.
 
 Kind: query.
 

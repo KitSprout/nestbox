@@ -733,9 +733,11 @@ func TestAStoppedStepSaysToRunInstallAgainOnce(t *testing.T) {
 		errors.New("no login code was entered; run nestbox install again"),
 		errors.New("loading the startup entry failed: the settings are already written; run install again once the problem is solved"),
 		errors.New("the disk is full"),
+		errors.New("the package could not install again over the old one"),
 	} {
 		msg := stoppedAt(s, inner).Error()
-		if n := strings.Count(strings.ToLower(msg), "install again"); n != 1 {
+		low := strings.ToLower(msg)
+		if n := strings.Count(low, "run nestbox install again") + strings.Count(low, "run install again"); n != 1 {
 			t.Errorf("%q says to run install again %d times", msg, n)
 		}
 		contains(t, msg, `install stopped at the step "checking the login" (login)`)
