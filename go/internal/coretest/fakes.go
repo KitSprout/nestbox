@@ -51,6 +51,9 @@ func (p *FakeProc) Get(pid int) (proc.Info, error) {
 	if !ok {
 		return proc.Info{}, proc.ErrNotFound
 	}
+	if i.Run == "" {
+		i.Run = i.Start.String()
+	}
 	return i, nil
 }
 

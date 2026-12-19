@@ -27,9 +27,12 @@ import (
 type Info struct {
 	PID, PPID, PGID, UID int
 	Start                time.Time
-	Exe                  string
-	Args                 []string
-	ArgsErr              error
+	// Run names this start of the process, also after the host's clock was
+	// set, which moves Start on Linux; "" when it cannot be read.
+	Run     string
+	Exe     string
+	Args    []string
+	ArgsErr error
 }
 
 // ErrNotFound means no process has that pid.

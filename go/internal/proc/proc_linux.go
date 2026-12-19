@@ -26,6 +26,12 @@ var (
 	bootTime time.Time
 )
 
+// bootID names the host's boot; "" when it cannot be read.
+var bootID = sync.OnceValue(func() string {
+	b, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	return strings.TrimSpace(string(b))
+})
+
 func boot() time.Time {
 	bootOnce.Do(func() {
 		b, err := os.ReadFile("/proc/stat")
@@ -68,7 +74,7 @@ func stat(pid int) (Info, error) {
 	pgid, _ := strconv.Atoi(f[2])
 	ticks, _ := strconv.ParseInt(f[19], 10, 64)
 	start := boot().Add(time.Duration(ticks) * time.Second / clockTicks)
-	return Info{PID: pid, PPID: ppid, PGID: pgid, Start: start, UID: uidOf(pid)}, nil
+	return Info{PID: pid, PPID: ppid, PGID: pgid, Start: start, Run: bootID() + ":" + f[19], UID: uidOf(pid)}, nil
 }
 
 func uidOf(pid int) int {

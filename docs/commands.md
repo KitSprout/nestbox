@@ -207,7 +207,7 @@ Claude Code in your own terminal.
 
 Open Claude Code in the current folder, in the version nestbox verified and with Remote Control on. The folder, or one above it, must be listed; nestbox add lists it.
 
-Every argument goes to Claude Code as you type it, `--json` and `--plain` too. Only `--help` as the first one is nestbox's own; `nestbox claude -- --help` shows Claude Code's.
+Every argument goes to Claude Code as you type it, `--json` and `--plain` too. Only `--help` or `-h` as the first one is nestbox's own; `nestbox claude -- --help` shows Claude Code's.
 
 `claude.remote_control` turns Remote Control off for these sessions. It is also left out with `-p` and for Claude Code's own commands, such as `mcp` and `doctor`.
 

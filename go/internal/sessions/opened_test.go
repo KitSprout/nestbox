@@ -6,6 +6,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/proc"
 	"nestbox/internal/sessions"
@@ -122,8 +123,8 @@ func TestTheVersionAnOpenedSessionRunsIsToldToTheOtherModules(t *testing.T) {
 }
 
 // claudeProc is the opened session's process once it became Claude Code.
-func (w *world) claudeProc(pid int, start time.Time) {
-	w.proc.Add(proc.Info{PID: pid, PPID: 1, Start: start, Exe: "/d/versions/claude/2.1.330/claude", Args: []string{"/d/versions/claude/2.1.330/claude"}})
+func (w *world) claudeProc(pid int, start time.Time, run string) {
+	w.proc.Add(proc.Info{PID: pid, PPID: 1, Start: start, Run: run, Exe: "/d/versions/claude/2.1.330/claude", Args: []string{"/d/versions/claude/2.1.330/claude"}})
 }
 
 // On Linux a process's start is worked out from the boot time, which moves
@@ -133,7 +134,7 @@ func TestAnOpenedSessionStaysActiveWhenTheClockWasSet(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.336", nil)
 	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.330"})
-	w.claudeProc(900, coretest.Start.Add(3*time.Hour))
+	w.claudeProc(900, coretest.Start.Add(3*time.Hour), coretest.Start.String())
 	w.Restart()
 	w.Advance(time.Minute)
 	if s := w.stateOf("local-1"); s != "active" {
@@ -167,7 +168,7 @@ func TestAnOpenedSessionHoldsItsVersionWhileItRunsAlsoOnceItsFolderIsRemoved(t *
 	t.Parallel()
 	w := newWorld(t, "2.1.336", nil)
 	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/docs", SessionID: "local-1", Version: "2.1.330"})
-	w.claudeProc(900, coretest.Start)
+	w.claudeProc(900, coretest.Start, "")
 	w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "docs", Path: "/srv/docs"})
 	w.Settle()
 	if v := w.versionHeld("local-1"); v != "2.1.330" {
@@ -185,5 +186,34 @@ func TestAnOpenedSessionHoldsItsVersionWhileItRunsAlsoOnceItsFolderIsRemoved(t *
 	}
 	if s := w.stateOf("local-1"); s != "folder_removed" {
 		t.Fatalf("state %s", s)
+	}
+}
+
+// Process ids come round again, after a reboot above all: another Claude Code
+// with the session's id is not the session.
+func TestAnOpenedSessionEndsWhenAnotherClaudeCodeHasItsProcessID(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.336", nil)
+	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.330"})
+	w.claudeProc(900, coretest.Start.Add(time.Hour), "another start")
+	w.Restart()
+	w.Advance(time.Minute)
+	if s := w.stateOf("local-1"); s != "ended" {
+		t.Fatalf("the session is %s", s)
+	}
+}
+
+func TestAHookFromAnotherProcessTakesTheOpenedSessionsVersionAway(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.336", nil)
+	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.330"})
+	w.proc.Add(proc.Info{PID: 901, PPID: 1, Start: coretest.Start, Args: []string{"claude", "--resume", "local-1"}})
+	if r := w.Call(coretest.HandHookOf("pid:901", "SessionStart"), false, coredecl.OpSignal,
+		coredecl.SignalArgs{Payload: []byte(`{"session_id":"local-1","cwd":"/srv/web"}`)}); !r.OK {
+		t.Fatalf("the hook: %+v", r.Error)
+	}
+	w.Settle()
+	if v := w.versionHeld("local-1"); v != "" {
+		t.Fatalf("resumed outside nestbox it holds %q", v)
 	}
 }

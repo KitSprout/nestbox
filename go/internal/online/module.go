@@ -1164,6 +1164,9 @@ func (m *Module) order(folder, reason string, now bool, data json.RawMessage) {
 		if s.pending == "" {
 			// A run that started by itself since then took the reason.
 			s.pending = restartRequested
+			if s.lastRestart.Reason == restartRequested {
+				s.pendingBy = s.lastRestart.By
+			}
 			m.save(folder)
 		}
 		return

@@ -75,14 +75,14 @@ func (m *Module) listOpened(call *core.Call) {
 		if id != byProcess {
 			cv.localID = id
 		}
-		cv.tr.HandPID, cv.tr.HandStart, cv.tr.HandClaude = info.PID, info.Start, a.Version
+		cv.tr.HandPID, cv.tr.HandRun, cv.tr.HandClaude = info.PID, info.Run, a.Version
 		return saveSession(tx, cv, now)
 	})
 	if err != nil {
 		call.FailErr(logx.Code(err, "session_save_failed"))
 		return
 	}
-	m.handPIDs[id] = handProcess{info.PID, info.Start}
+	m.handPIDs[id] = handProcess{info.PID, info.Run}
 	m.c.Log().Info("sessions.register", "a session nestbox claude opens registered", "session", id, "folder", folder)
 	call.Reply(OpenedReply{ID: id, Folder: folder})
 }

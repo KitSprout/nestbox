@@ -558,6 +558,11 @@ func DurationOrZero(name, def string, scope decl.Scope, opts ...Option) *Key[tim
 		if raw == "0" || raw == int64(0) {
 			return 0, nil
 		}
+		if s, ok := raw.(string); ok {
+			if d, err := ParseDuration(s); err == nil && d == 0 { // "0s"
+				return 0, nil
+			}
+		}
 		return decode(raw)
 	}
 	c.encode = func(d time.Duration) any {

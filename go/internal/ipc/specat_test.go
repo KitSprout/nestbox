@@ -11,10 +11,10 @@ func TestSpecAtIsTheDeepestFolderThatHoldsThePlace(t *testing.T) {
 			t.Errorf("%s: %q, want %q", dir, s.Folder, want)
 		}
 	}
-	if s, _ := SpecAt(specs, "/link", "/srv/web/src"); s.Folder != "web" {
+	if s, ok := SpecAt(specs, "/link", "/srv/web/src"); !ok || s.Folder != "web" {
 		t.Errorf("a link's target: %q", s.Folder)
 	}
-	if s, _ := SpecAt([]LaunchSpec{{Folder: "all", Cwd: "/"}}, "/x"); s.Folder != "all" {
+	if s, ok := SpecAt([]LaunchSpec{{Folder: "all", Cwd: "/"}}, "/x"); !ok || s.Folder != "all" {
 		t.Errorf("under the root: %q", s.Folder)
 	}
 }

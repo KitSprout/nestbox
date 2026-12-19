@@ -129,7 +129,7 @@ func (m *Module) Start(c core.Core) error {
 				// record is kept, as when it is registered while the warden
 				// runs; the process check keeps its process.
 				if cv.tr.HandPID != 0 {
-					m.handPIDs[cv.id] = handProcess{cv.tr.HandPID, cv.tr.HandStart}
+					m.handPIDs[cv.id] = handProcess{cv.tr.HandPID, cv.tr.HandRun}
 				}
 				continue
 			}
@@ -144,7 +144,7 @@ func (m *Module) Start(c core.Core) error {
 		// A session whose folder was removed goes on running.
 		cs, err = loadSessions(tx, stateFolderRemoved)
 		for _, cv := range cs {
-			if hand := (handProcess{cv.tr.HandPID, cv.tr.HandStart}); cv.kind == kindHand && hand.pid != 0 && !hand.gone(m.proc) {
+			if hand := (handProcess{cv.tr.HandPID, cv.tr.HandRun}); cv.kind == kindHand && hand.pid != 0 && !hand.gone(m.proc) {
 				m.handPIDs[cv.id] = hand
 			}
 		}

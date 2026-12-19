@@ -238,6 +238,9 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	}
 	if older := out.Outcome == outcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && !older &&
 		out.Outcome != outcomeRefused && out.Outcome != outcomeBad {
+		if err != nil {
+			asked = coredecl.UpdateArgs{} // no update started for them
+		}
 		m.giveOpts(out.Version, asked)
 	}
 	switch {

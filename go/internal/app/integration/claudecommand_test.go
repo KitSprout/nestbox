@@ -33,7 +33,9 @@ func (m *host) handSessions() []map[string]any {
 	var doc struct {
 		Sessions []map[string]any `json:"sessions"`
 	}
-	_ = json.Unmarshal([]byte(r.stdout), &doc)
+	if err := json.Unmarshal([]byte(r.stdout), &doc); r.code != 0 || err != nil {
+		m.t.Fatalf("sessions: %v\n%s", err, r)
+	}
 	return slices.DeleteFunc(doc.Sessions, func(s map[string]any) bool { return s["kind"] != "manual" })
 }
 

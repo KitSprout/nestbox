@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/logx"
@@ -83,10 +82,10 @@ func (m *Module) onHandSignal(s core.Signal) {
 		cv.localID = str(in.SessionID)
 		if pid, err := strconv.Atoi(strings.TrimPrefix(s.Session, "pid:")); err == nil && strings.HasPrefix(s.Session, "pid:") {
 			if cv.tr.HandPID != pid {
-				cv.tr.HandPID, cv.tr.HandStart = pid, time.Time{}
+				cv.tr.HandPID, cv.tr.HandRun, cv.tr.HandClaude = pid, "", ""
 			}
 		}
-		hand, active = handProcess{cv.tr.HandPID, cv.tr.HandStart}, cv.state == stateActive
+		hand, active = handProcess{cv.tr.HandPID, cv.tr.HandRun}, cv.state == stateActive
 		return saveSession(tx, cv, now)
 	})
 	if err == nil {
@@ -102,23 +101,21 @@ func (m *Module) onHandSignal(s core.Signal) {
 	}
 }
 
-// handProcess is the process of a session opened by hand: its id, and its
-// start when it is known.
+// handProcess is the process of a session opened by hand: its id, and the
+// name of its start when it is known.
 type handProcess struct {
-	pid   int
-	start time.Time
+	pid int
+	run string
 }
 
 // gone says whether the process is no more: none has its id, or another one
-// was given it since. A start that differs does not tell alone: on Linux it
-// is worked out from the boot time, which moves when the clock is set, so a
-// Claude Code with that id still counts as the session.
+// was given it since.
 func (h handProcess) gone(p proc.Proc) bool {
 	info, err := p.Get(h.pid)
 	if err != nil {
 		return errors.Is(err, proc.ErrNotFound)
 	}
-	return !h.start.IsZero() && !proc.SameStart(info.Start, h.start) && !proc.IsClaude(info)
+	return h.run != "" && info.Run != "" && info.Run != h.run
 }
 
 // endDeadHand ends the sessions opened by hand whose process is gone
