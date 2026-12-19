@@ -269,6 +269,9 @@ type host struct {
 	// termAnswer is what a command on a terminal is answered ("y" when
 	// empty).
 	termAnswer string
+	// termDir is the folder a command on a terminal runs in; the home when
+	// empty.
+	termDir string
 
 	mu            sync.Mutex
 	systemService *exec.Cmd

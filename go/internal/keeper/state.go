@@ -130,3 +130,10 @@ func saveState(path string, st State) error {
 	}
 	return fsx.WriteFile(path, append(b, '\n'), layout.FileMode)
 }
+
+// ReadSpecs reads the launch specs the keeper's state file holds, for a
+// command that has to do without the warden.
+func ReadSpecs(path string) ([]ipc.LaunchSpec, error) {
+	st, err := loadState(path)
+	return st.Desired.Specs, err
+}

@@ -28,6 +28,9 @@ func (m *Module) activity(cv *session) string {
 	if cv.state != stateActive {
 		return ""
 	}
+	if cv.kind == kindHand {
+		return cv.tr.Activity // under no service
+	}
 	// While the folder's service is not running nothing can be continued:
 	// the lists show no activity until it is back.
 	if s, ok := m.c.Facts().Service(cv.folder); ok && s.State != ipc.StateRunning {

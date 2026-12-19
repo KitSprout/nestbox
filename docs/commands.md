@@ -2,7 +2,7 @@
 
 # Terminal commands
 
-Every terminal command, grouped as the help groups them. Every command also takes `--json` and `--help`. A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or removes nestbox itself. nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work.
+Every terminal command, grouped as the help groups them. Every command takes `--help`, and all but `nestbox claude` take `--json`. A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or removes nestbox itself. nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work.
 
 ## backup
 
@@ -197,6 +197,35 @@ Kind: change.
 ```console
 # Put back what an applied change replaced.
 $ nestbox changes revert chg-7K3M
+```
+
+## claude
+
+Claude Code in your own terminal.
+
+### `nestbox claude [<argument>...]`
+
+Open Claude Code in the current folder, in the version nestbox verified and with Remote Control on. The folder, or one above it, must be listed; nestbox add lists it.
+
+Every argument goes to Claude Code as you type it, `--json` and `--plain` too. Only `--help` as the first one is nestbox's own; `nestbox claude -- --help` shows Claude Code's.
+
+`claude.remote_control` turns Remote Control off for these sessions. It is also left out with `-p` and for Claude Code's own commands, such as `mcp` and `doctor`.
+
+`nestbox sessions` lists the session until you close it. It has none of nestbox's tools, and it does not keep the folder's service from restarting.
+
+While nestbox is not running the command still opens Claude Code, so you can use it to find out why.
+
+Kind: action.
+
+```console
+# Open Claude Code in the current folder.
+$ nestbox claude
+
+# Go on with the folder's latest conversation.
+$ nestbox claude --continue
+
+# Run one of Claude Code's own commands.
+$ nestbox claude mcp list
 ```
 
 ## diag

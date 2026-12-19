@@ -128,11 +128,12 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
 | [`nestbox remove <name>`](docs/commands.md#nestbox-remove-name---now) | take a folder off the list; its files stay |
 | [`nestbox restart <name>`](docs/commands.md#nestbox-restart-name----all---now) | restart a folder's service once it is idle |
 | [`nestbox sessions`](docs/commands.md#sessions) | every active session, with its context use |
+| [`nestbox claude`](docs/commands.md#claude) | open Claude Code in this terminal, in a listed folder, with Remote Control on |
 | [`nestbox events`](docs/commands.md#nestbox-events---all) | what needs you |
 | [`nestbox changes`](docs/commands.md#nestbox-changes---all) | changes waiting for your answer |
 | [`nestbox settings`](docs/commands.md#settings) | the settings, and `settings set` to change one |
 
-Every command also takes `--json` and `--help`; `nestbox help` lists the everyday commands and `nestbox help all` the others.
+Every command takes `--help`, and all but `nestbox claude` take `--json`; `nestbox help` lists the everyday commands and `nestbox help all` the others.
 
 ## In a session
 

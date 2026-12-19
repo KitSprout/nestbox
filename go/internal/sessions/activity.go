@@ -52,6 +52,11 @@ type track struct {
 	// HandPID is the process of a session opened by hand, whose end
 	// without a signal is seen by its absence.
 	HandPID int `json:",omitempty"`
+	// HandStart is that process's start, known for a session nestbox
+	// claude opened: another process given the same id later is not it.
+	// HandClaude is the Claude Code version it runs.
+	HandStart  time.Time `json:",omitzero"`
+	HandClaude string    `json:",omitempty"`
 	// Context is the latest context size read from the transcript; the
 	// read was made for the turn that began at ContextFor, so a turn's end
 	// is read once.

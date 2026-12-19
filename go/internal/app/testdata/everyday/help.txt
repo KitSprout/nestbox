@@ -17,5 +17,5 @@ Commands:
   settings                    show settings
   settings set <key> <value>  change a setting
 
-Run 'nestbox help all' for the other commands (update, login, usage, logs, diag, backup, inbox, blocked, install).
+Run 'nestbox help all' for the other commands (claude, update, login, usage, logs, diag, backup, inbox, blocked, install).
 Run 'nestbox help <command>' for more about a command.

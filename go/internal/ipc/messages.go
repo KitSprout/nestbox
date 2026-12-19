@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -160,6 +162,28 @@ type LaunchSpec struct {
 	StopGrace  Duration      `json:"stop_grace"`
 	StartDelay Duration      `json:"start_delay"`
 	SpecID     string        `json:"spec_id"`
+}
+
+// SpecAt is the spec of the service whose folder holds one of dirs, the
+// deepest one when folders lie inside each other; false when none does. dirs
+// are the ways one place is written: as given, and with its links resolved.
+func SpecAt(specs []LaunchSpec, dirs ...string) (LaunchSpec, bool) {
+	var best LaunchSpec
+	found := false
+	for _, s := range specs {
+		if s.Cwd == "" {
+			continue
+		}
+		root := filepath.Clean(s.Cwd)
+		inside := strings.TrimSuffix(root, string(filepath.Separator)) + string(filepath.Separator)
+		for _, d := range dirs {
+			d = filepath.Clean(d)
+			if (d == root || strings.HasPrefix(d, inside)) && (!found || len(root) > len(filepath.Clean(best.Cwd))) {
+				best, found = s, true
+			}
+		}
+	}
+	return best, found
 }
 
 // ComputeID is the SHA-256 of the spec's content without SpecID and

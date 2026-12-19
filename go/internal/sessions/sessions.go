@@ -51,9 +51,10 @@ type Module struct {
 	spoolBusy bool // a spool read is under way
 	procBusy  bool // a process scan is under way
 	rescan    bool // another scan was asked for while one ran
-	// handPIDs are the processes of the active sessions opened by
-	// hand, by session; a scan looks only at these.
-	handPIDs map[string]int
+	// handPIDs are the processes of the sessions opened by hand that still
+	// run, by session, a removed folder's included; a scan looks only at
+	// these.
+	handPIDs map[string]handProcess
 	recheck  *core.Timer
 	// quietScan is a process scan armed for the moment a turn or wait has
 	// gone idleDetectBound without a signal, when its copy may show an
@@ -112,7 +113,7 @@ func (m *Module) Start(c core.Core) error {
 	m.spoolRead, m.checked, m.spoolFails, m.spoolBusy, m.procBusy, m.recheck = false, false, 0, false, false, nil
 	m.quietScan, m.quietScanAt = nil, time.Time{}
 	m.sessions = map[string]*session{}
-	m.handPIDs = map[string]int{}
+	m.handPIDs = map[string]handProcess{}
 	m.unregistered = map[string]bool{}
 	m.running = map[string]bool{}
 	m.rescan, m.logs, m.seen, m.notices = false, map[string]*files.ServiceLog{}, map[string]known{}, map[string]ProcessesNotice{}
@@ -128,13 +129,23 @@ func (m *Module) Start(c core.Core) error {
 				// record is kept, as when it is registered while the warden
 				// runs; the process check keeps its process.
 				if cv.tr.HandPID != 0 {
-					m.handPIDs[cv.id] = cv.tr.HandPID
+					m.handPIDs[cv.id] = handProcess{cv.tr.HandPID, cv.tr.HandStart}
 				}
 				continue
 			}
 			m.sessions[cv.id] = cv
 			if cv.created.After(m.openedAt[cv.folder]) {
 				m.openedAt[cv.folder] = cv.created
+			}
+		}
+		if err != nil {
+			return err
+		}
+		// A session whose folder was removed goes on running.
+		cs, err = loadSessions(tx, stateFolderRemoved)
+		for _, cv := range cs {
+			if hand := (handProcess{cv.tr.HandPID, cv.tr.HandStart}); cv.kind == kindHand && hand.pid != 0 && !hand.gone(m.proc) {
+				m.handPIDs[cv.id] = hand
 			}
 		}
 		return err
@@ -151,8 +162,9 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnFact(facts.FactPluginHealthy, core.Judge, func(facts.Change) { m.judge() }))
 	c.On(core.OnFact(facts.FactKeeper, core.Observe, func(facts.Change) { m.readSpool() }))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Observe, m.onFolderRemoved))
-	c.Contribute(core.SessionReader(readRecords))
+	c.Contribute(core.SessionReader(m.readRecords))
 	c.Handle(OpList, m.list)
+	c.Handle(OpOpened, m.listOpened)
 	c.Handle(OpWhoami, m.whoami)
 	c.Handle(OpHistory, m.history)
 	c.Contribute(core.StatusPart(m.status))

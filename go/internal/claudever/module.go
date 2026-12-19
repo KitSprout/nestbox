@@ -230,7 +230,11 @@ func (*Module) Name() string { return Name }
 
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
-	d.Key(keySwitchDelayed, keyMode)
+	d.Key(keySwitchDelayed, keyMode, keyRemoteControl)
+	d.Noun("claude", "Claude Code in your own terminal.")
+	d.Op(decl.Op{Name: OpHere, Kind: decl.Query, Args: HereArgs{}, Reply: HereReply{},
+		Doc: "Say which listed folder holds a place and which Claude Code nestbox claude opens there."})
+	d.Command(commandClaude)
 	d.Code(codeRolledBack, codeSwitchDelayed, codeCheckFailed, codeUnavailable, codeRepaired)
 	d.Table("claudever_versions", "claudever_state")
 	d.Migration(migrations...)
@@ -265,6 +269,7 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.Contribute(core.SpecPart(m.spec))
 	c.Contribute(core.StatusPart(m.status))
+	c.Handle(OpHere, m.here)
 	c.On(core.OnUpdate(m.update))
 	c.On(core.OnIdle(idleSwitch, func(folder string, _ json.RawMessage) { m.applied(rollout.SwitchApplied, folder) }))
 	c.On(core.OnIdle(idleReturn, func(folder string, _ json.RawMessage) { m.applied(rollout.ReturnApplied, folder) }))
