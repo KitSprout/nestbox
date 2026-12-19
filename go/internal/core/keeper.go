@@ -130,6 +130,15 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 }
 
 func (w *Warden) serviceState(s ipc.ServiceProc) {
+	// The service is known by its pid and start, which the warden reads
+	// itself for a child of the keeper: on Linux a start is worked out from the
+	// boot time, which moves when the clock is set, so a keeper and a warden
+	// started at different times read different ones for the same process.
+	if s.State == ipc.StateRunning && s.PID > 0 && w.o.KeeperPID > 0 {
+		if p, err := w.o.Proc.Get(s.PID); err == nil && p.PPID == w.o.KeeperPID && !p.Start.IsZero() {
+			s.Start = p.Start
+		}
+	}
 	w.changed(w.facts.Set(facts.FactService, s.Folder, s))
 }
 

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core/coredecl"
@@ -172,4 +173,26 @@ func TestAHookOfASessionOpenedByHandOverTheSocketIsStillRecordedAsManual(t *test
 	if len(got) != 1 || got[0].Kind != "manual" || got[0].Folder != "web" {
 		t.Fatalf("listed: %+v", got)
 	}
+}
+
+// On Linux a process's start is worked out from the boot time, which moves
+// when the host's clock is set. A keeper that has run since before that gives
+// its services' starts by the old one, a warden started after it reads the
+// new one, and the service is the same all the same.
+func TestAServiceIsKnownToAWardenStartedAfterTheClockWasSet(t *testing.T) {
+	t.Parallel()
+	w := socketWorld(t)
+	w.hookUnder(500, keeperPID, "cse_a", "SessionStart")
+	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 500, Start: coretest.Start.Add(-3 * time.Hour)})
+	w.Settle()
+	payload := json.RawMessage(`{"session_id":"local-9","cwd":"/srv/web","hook_event_name":"SessionStart","source":"startup"}`)
+	if r := w.socketSignal(coredecl.SignalArgs{Event: "SessionStart", ID: "sig-a", Payload: payload}); !r.OK {
+		t.Fatalf("the hook was refused: %+v", r.Error)
+	}
+	for _, e := range w.list(true) {
+		if e.ID == "cse_a" && e.Kind != "manual" && e.Folder == "web" {
+			return
+		}
+	}
+	t.Fatalf("the service's session is not known as its own: %+v", w.list(true))
 }
