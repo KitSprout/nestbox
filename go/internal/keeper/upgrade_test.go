@@ -1314,3 +1314,47 @@ func TestARetryForgetsTheVersionOnTheBadList(t *testing.T) {
 		t.Fatalf("saved bad list %v", got)
 	}
 }
+
+// With a trial time of zero the new warden is the known-good one at its
+// hello; the hello is still waited for.
+func TestAWardenTrialOfNoTimeEndsAtTheHello(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	fw := placeWarden(t, l, "0.2.0")
+	h := startHarness(t, l)
+	h.hello()
+	zero := ipc.Duration(0)
+	if r := h.request(ipc.Message{Type: ipc.TypeUpgradeWarden, ID: "u", Exe: fw.exe, Version: "0.2.0", TrialTime: &zero}); !r.OK {
+		t.Fatalf("upgrade refused: %s", r.Error)
+	}
+	waitLaunches(t, fw.launches, 1)
+	h.keeperHello()
+	if st := readState(t, l); knownGood(st).Version == "0.2.0" || trialOf(st) == nil {
+		t.Fatalf("known-good before its hello: %+v", st.WardenVersions)
+	}
+	h.sayHello("warden", "0.2.0")
+	waitStateFile(t, h.layout, "the new warden known-good", func(st State) bool {
+		return knownGood(st).Version == "0.2.0" && trialOf(st) == nil
+	})
+}
+
+func TestAWardenTrialTellsWhenItEnds(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	fw := placeWarden(t, l, "0.2.0")
+	h := startHarness(t, l)
+	h.hello()
+	two := ipc.Duration(2 * time.Minute)
+	if r := h.request(ipc.Message{Type: ipc.TypeUpgradeWarden, ID: "u", Exe: fw.exe, Version: "0.2.0", TrialTime: &two}); !r.OK {
+		t.Fatalf("upgrade refused: %s", r.Error)
+	}
+	waitLaunches(t, fw.launches, 1)
+	h.keeperHello()
+	h.sayHello("warden", "0.2.0")
+	h.waitTrialHello("0.2.0", 1)
+	if r := h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"}); !r.WardenTrialEnds.Equal(h.clk.Now().Add(2 * time.Minute)) {
+		t.Fatalf("ends %s", r.WardenTrialEnds)
+	}
+	h.clk.Advance(2 * time.Minute)
+	waitStateFile(t, h.layout, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" })
+}

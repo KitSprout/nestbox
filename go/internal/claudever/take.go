@@ -25,6 +25,15 @@ func (m *Module) update(r *core.UpdateRequest) {
 			Channel: m.channelShown(), Mode: keyMode.Get(m.c.Settings()), LastCheck: m.chk.lastAt, State: m.stateWords()})
 		return
 	}
+	if r.Args.Now {
+		if m.ro.Over() {
+			m.takeNow = true
+		} else {
+			m.ro.Now = true
+			m.saveState()
+			defer m.advance()
+		}
+	}
 	if !m.check(true) {
 		r.AnswerState(Name, "claude", "Claude Code is already being checked.",
 			map[string]any{"checking": true, "started": false, "channel": m.channelShown()})
@@ -170,6 +179,8 @@ func (m *Module) fetch(ctx context.Context, want claudecli.Version) (fetched, er
 // fetched records the download's outcome and starts the rollout of a
 // verified version.
 func (m *Module) fetched(name string, r fetched, err error) {
+	now := m.takeNow
+	m.takeNow = false
 	switch {
 	case err == nil:
 	case claudedist.KindOf(err) == claudedist.Content && !errors.Is(err, claudecli.ErrUnverified):
@@ -197,6 +208,7 @@ func (m *Module) fetched(name string, r fetched, err error) {
 	v.SHA, v.VerifiedAt = r.inst.SHA256, m.c.Now()
 	m.setVersion(name, rollout.StateVerified, "")
 	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true
+	m.ro.Now = now
 	m.saveState()
 	m.c.Log().Info("claudever.rollout", "rollout begins", "version", name, "from", m.active)
 	m.advance()

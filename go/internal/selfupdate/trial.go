@@ -149,9 +149,80 @@ func (m *Module) staleService(folder string) int {
 }
 
 // immediate says services restart without waiting for idle: update.restart is
-// now and no job that a restart would cut short is under way.
+// now, or update now said so for the running version, and no job that a
+// restart would cut short is under way.
 func (m *Module) immediate() bool {
-	return coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow && !m.c.Facts().RestartBlocked()
+	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.optsFor(m.c.Version()).Now) &&
+		!m.c.Facts().RestartBlocked()
+}
+
+// askUpdate keeps update now's options for the check that answers it, one
+// already under way included.
+func (m *Module) askUpdate(a coredecl.UpdateArgs) {
+	if m.asked == nil {
+		m.asked = &coredecl.UpdateArgs{}
+	}
+	m.asked.Now, m.asked.NoTrial = m.asked.Now || a.Now, m.asked.NoTrial || a.NoTrial
+}
+
+// optsFor are the options update now gave for version v; none for another
+// version, so they end with the update they were given for.
+func (m *Module) optsFor(v string) coredecl.UpdateArgs {
+	if m.st.Forced != v {
+		return coredecl.UpdateArgs{}
+	}
+	return m.st.Opts
+}
+
+// trialTime is how long version v runs on trial, as the keeper is told.
+func (m *Module) trialTime(v string) *ipc.Duration {
+	d := ipc.Duration(keyTrial.Get(m.c.Settings()))
+	if m.optsFor(v).NoTrial {
+		d = 0
+	}
+	return &d
+}
+
+// switching is the version nestbox is moving to and when that should be
+// done: from the new warden's start until bin/nestbox points at its version.
+// to is "" when nothing is under way, done is zero while the new keeper waits
+// for every folder to be idle.
+func (m *Module) switching() (to string, done time.Time) {
+	v := m.c.Version()
+	bin, _ := os.Readlink(m.c.Layout().Bin())
+	if old := versionOf(bin); m.platform() || !releases.ValidVersion(v) || !releases.ValidVersion(old) ||
+		releases.Compare(v, old) <= 0 || !m.mayProceed() {
+		return "", time.Time{}
+	}
+	if x := m.vers[v]; x != nil && x.State == stateBad {
+		return "", time.Time{}
+	}
+	k := m.c.Facts().Keeper()
+	trial := time.Duration(*m.trialTime(v))
+	switch t := k.Trial; {
+	case k.KnownGoodWarden != v:
+		ends := k.WardenTrialEnds
+		if ends.IsZero() {
+			ends = m.st.UpdatedAt.Add(trialUnknown)
+		}
+		return v, ends.Add(trial)
+	case t != nil && t.Version == v && k.Version == v:
+		if t.Ends.IsZero() {
+			return v, m.c.Now()
+		}
+		return v, t.Ends
+	case m.keeperAsked:
+		return v, m.c.Now().Add(trial)
+	}
+	return v, time.Time{}
+}
+
+// switchWords say a switch under way, for the update table.
+func switchWords(done time.Time) string {
+	if done.IsZero() {
+		return "switching, waiting for idle folders"
+	}
+	return "switching, done about " + done.Local().Format("15:04")
 }
 
 // restartWait is how long a restarted service has to come online before the
@@ -233,7 +304,8 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 	m.keeperRetry = false
 	m.c.Log().Info("selfupdate.upgrade", "every folder is idle: asking the keeper to trial the new keeper", "version", v,
 		"keeper", k.Version)
-	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeKeeper, Exe: m.c.Layout().NestboxExe(v), Version: v, Retry: retry},
+	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeKeeper, Exe: m.c.Layout().NestboxExe(v), Version: v, Retry: retry,
+		TrialTime: m.trialTime(v)},
 		func(r ipc.Message) {
 			if r.Error != "" {
 				m.c.Log().Warn("selfupdate.upgrade", "keeper_refused", "the keeper refused the keeper trial",

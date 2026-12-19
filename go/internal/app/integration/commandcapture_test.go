@@ -185,6 +185,7 @@ func capTable() []capForm {
 			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour", "--login", "ab"))},
 		{name: "update", runs: both("update")},
 		{name: "update run", runs: []capRun{term("update", "run"), term("update", "run", "--json"),
+			term("update", "run", "--now", "--no-trial"),
 			failing([]int{exitNotHere}, "update", "run")}},
 		{name: "version", runs: join(both("version"))},
 		{name: "backup", runs: both("backup")},

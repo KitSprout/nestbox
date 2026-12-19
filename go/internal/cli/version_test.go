@@ -1,0 +1,50 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/decl"
+)
+
+// updateClient answers update with the nestbox part's state.
+type updateClient string
+
+func (c updateClient) Call(api.Request) (api.Response, error) {
+	if c == "" {
+		return api.Response{}, &api.Error{Code: "warden_down", Exit: api.ExitWardenDown}
+	}
+	return api.Response{OK: true, Data: json.RawMessage(`{"parts":[{"module":"selfupdate","key":"nestbox","state":` + string(c) + `}]}`)}, nil
+}
+
+func versionDecls() []*decl.Decl {
+	d := decl.New("app")
+	d.Command(decl.Command{Name: "version", Brief: "show nestbox's version", Synopsis: "nestbox version [--json]",
+		Kind: decl.CommandQuery, NoFields: true})
+	return []*decl.Decl{d}
+}
+
+func TestVersionTellsOfASwitchToANewerVersionOnly(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, state, own, want string
+	}{
+		{"on trial", `{"switching_to":"0.2.3","switching_done_at":"2026-12-19T14:20:00Z"}`, "0.2.2", "nestbox 0.2.2 (0.2.3 switching, done about 14:20)\n"},
+		{"waiting", `{"switching_to":"0.2.3","switching_done_at":""}`, "0.2.2", "nestbox 0.2.2 (0.2.3 switching, waiting for idle folders)\n"},
+		{"none", `{"switching_to":"","switching_done_at":""}`, "0.2.2", "nestbox 0.2.2\n"},
+		{"an older warden", `{"mode":"auto"}`, "0.2.2", "nestbox 0.2.2\n"},
+		{"the new version itself", `{"switching_to":"0.2.3","switching_done_at":""}`, "0.2.3", "nestbox 0.2.3\n"},
+		{"a newer one", `{"switching_to":"0.2.3","switching_done_at":""}`, "0.2.4", "nestbox 0.2.4\n"},
+		{"no warden", "", "0.2.2", "nestbox 0.2.2\n"},
+	} {
+		var out, errb bytes.Buffer
+		code := Run(Env{Decls: versionDecls(), Client: updateClient(c.state), Stdout: &out, Stderr: &errb, Zone: time.UTC,
+			Version: c.own}, []string{"version"})
+		if code != 0 || out.String() != c.want || errb.Len() != 0 {
+			t.Errorf("%s: exit %d, %q, %q; want %q", c.name, code, out.String(), errb.String(), c.want)
+		}
+	}
+}

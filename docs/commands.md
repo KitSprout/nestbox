@@ -965,17 +965,25 @@ Kind: query.
 $ nestbox update
 ```
 
-### `nestbox update run`
+### `nestbox update run [--now] [--no-trial]`
 
 Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).
 
-The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, when `update.restart` is now.
+The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.
 
 Kind: action.
+
+| Option | Does |
+| --- | --- |
+| `--now` | do not wait for the folders to be idle, as with update.restart now |
+| `--no-trial` | do not wait for a new nestbox to prove itself, as with update.trial 0 |
 
 ```console
 # Check both programs now instead of waiting for the next check.
 $ nestbox update run
+
+# Take a new version as fast as it goes, interrupting turns in progress.
+$ nestbox update run --now --no-trial
 ```
 
 ## usage

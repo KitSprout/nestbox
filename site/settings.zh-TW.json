@@ -15,6 +15,10 @@
     "en": "a length of time",
     "to": "時間長度"
   },
+  "values/a duration of at least 1m, or 0 for no trial": {
+    "en": "a duration of at least 1m, or 0 for no trial",
+    "to": "至少 1m 的時間長度，或 0 表示沒有試用期"
+  },
   "changes.expiry/examples/1": {
     "en": "Give yourself three days to answer.",
     "to": "給自己三天的時間回答。"
@@ -982,6 +986,22 @@
   "update.restart/examples/1": {
     "en": "Move the services to a new version without waiting.",
     "to": "不等待，直接讓服務改用新版本。"
+  },
+  "update.trial/doc": {
+    "en": "How long a new nestbox must run well before it replaces the old one; 0 does not wait.",
+    "to": "新版 Nestbox 要正常執行多久才取代舊版；0 表示不等待。"
+  },
+  "update.trial/details/1": {
+    "en": "An update has two such waits, for the background process and then for the program that keeps the services running. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.",
+    "to": "一次更新有兩段這樣的等待：先是背景程序，再來是維持服務執行的程式。新版在這段時間內失敗，就換回先前的版本。設為 0 時，無法啟動的版本仍會換回，啟動後才發生的失敗則不會。變更從下一次試用期開始生效。"
+  },
+  "update.trial/examples/1": {
+    "en": "Take a new version after about two minutes.",
+    "to": "大約兩分鐘後換到新版本。"
+  },
+  "update.trial/examples/2": {
+    "en": "Do not wait for a new version to prove itself.",
+    "to": "不等新版本通過試用期。"
   },
   "update.switch_delayed_after/doc": {
     "en": "A switch to a new Claude Code version, or a restart onto a new nestbox version, waiting this long on a busy folder gets one event.",

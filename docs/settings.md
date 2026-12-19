@@ -779,6 +779,7 @@ How new versions of Claude Code and nestbox are checked for and taken.
 | `update.switch_delayed_after` | `"7d"` | a length of time, at least 1m | host | A | A switch to a new Claude Code version, or a restart onto a new nestbox version, waiting this long on a busy folder gets one event. |
 | `update.claude` | `"auto"` | `auto` or `off` | host | A | Claude Code update mode: auto checks, verifies and switches to new versions; off changes nothing until asked. |
 | `update.nestbox` | `"auto"` | `auto` or `off` | host | A | nestbox's own update mode: auto checks and updates by itself; off only on update run. |
+| `update.trial` | `"10m"` | a duration of at least 1m, or 0 for no trial | host | A | How long a new nestbox must run well before it replaces the old one; 0 does not wait. |
 
 ### `update.check_interval`
 
@@ -832,6 +833,18 @@ A new version runs on trial first, and the earlier one comes back when the trial
 ```console
 # Update nestbox only when you run nestbox update run.
 $ nestbox settings set update.nestbox off
+```
+
+### `update.trial`
+
+An update has two such waits, for the background process and then for the program that keeps the services running. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.
+
+```console
+# Take a new version after about two minutes.
+$ nestbox settings set update.trial 1m
+
+# Do not wait for a new version to prove itself.
+$ nestbox settings set update.trial 0
 ```
 
 ## usage

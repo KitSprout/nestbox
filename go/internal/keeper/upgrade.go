@@ -39,7 +39,8 @@ const (
 	// wardenHelloTimeout is how long a warden on trial has for its hello.
 	wardenHelloTimeout = 60 * time.Second
 	// knownGoodAfter is the running time that makes a new warden known-good,
-	// and the answering time that makes a new keeper healthy.
+	// and the answering time that makes a new keeper healthy, when the warden
+	// that asked for the trial gave none (trialTime).
 	knownGoodAfter = 10 * time.Minute
 )
 
@@ -47,9 +48,36 @@ const (
 // nominal durations, whatever TimerScale is).
 var (
 	failNoHello = fmt.Sprintf("no hello within %ds", int(wardenHelloTimeout/time.Second))
-	failEnded   = fmt.Sprintf("ended within %dm of its start", int(knownGoodAfter/time.Minute))
 	failRestart = "ended by a keeper restart"
 )
+
+// failEnded is why a start that ended inside its trial time failed.
+func failEnded(trial time.Duration) string {
+	if trial%time.Minute == 0 {
+		return fmt.Sprintf("ended within %dm of its start", int(trial/time.Minute))
+	}
+	return fmt.Sprintf("ended within %s of its start", trial)
+}
+
+// trialTime is how long a new version must run well: the time recorded with
+// its trial, knownGoodAfter when none is. Zero is no such wait; the start
+// check (a hello, an answered health) stays.
+func trialTime(recorded *ipc.Duration) time.Duration {
+	if recorded == nil {
+		return knownGoodAfter
+	}
+	return max(time.Duration(*recorded), 0)
+}
+
+// wardenTrialEnds is when the warden on trial becomes known-good if its
+// start runs on; zero with no trial running.
+func (k *keeper) wardenTrialEnds() time.Time {
+	t := k.trial()
+	if t == nil || k.up.stoppingOld || k.wardenExit == nil {
+		return time.Time{}
+	}
+	return k.wardenStart.Add(scaled(trialTime(t.TrialTime), k.cfg.TimerScale))
+}
 
 // upgrade is the part of a warden upgrade in progress kept only in memory; the
 // trial itself (executable, version, starts, failures) is in the state file.
@@ -378,7 +406,7 @@ func (k *keeper) onUpgradeWarden(m ipc.Message, ack func(error)) {
 		return
 	}
 	ack(nil)
-	k.versions().Trial = &WardenTrial{Exe: exe, Version: m.Version}
+	k.versions().Trial = &WardenTrial{Exe: exe, Version: m.Version, TrialTime: m.TrialTime}
 	k.save()
 	if k.wardenExit == nil { // no warden process: cannot happen, the request came from one
 		log.Info("warden.upgrade", "Upgrading the warden; no warden runs.", "from", k.knownGood().Version)
@@ -523,11 +551,15 @@ func (k *keeper) trialHello(m ipc.Message) bool {
 	if k.up.wait != nil {
 		k.up.wait.Stop()
 	}
-	stable := scaled(knownGoodAfter, k.cfg.TimerScale)
+	stable := scaled(trialTime(t.TrialTime), k.cfg.TimerScale)
 	left := max(stable-k.clk.Now().Sub(k.wardenStart), 0)
 	k.up.wait = k.clk.NewTimer(left)
 	k.log.Info("warden.trial.hello", "The warden on trial said hello; it becomes known-good once this start has run long enough.",
 		"version", t.Version, "start", t.Attempts, "of", trialFailLimit, "stable_after", stable, "left", left)
+	if left == 0 {
+		k.up.wait.Stop()
+		k.onTrialWait()
+	}
 	return true
 }
 
@@ -553,10 +585,11 @@ func (k *keeper) onWardenExited(err error) {
 			"version", t.Version, "start", t.Attempts, "of", trialFailLimit)
 		k.startWarden()
 	case k.trial() != nil:
+		trial := trialTime(k.trial().TrialTime)
 		switch {
 		case k.up.proven:
-			k.trialStartFailed(failEnded, "ended_early", fmt.Errorf("ended %s after its start, inside the %s it must run: %s",
-				k.clk.Now().Sub(k.wardenStart), scaled(knownGoodAfter, k.cfg.TimerScale), exitErrText(err)))
+			k.trialStartFailed(failEnded(trial), "ended_early", fmt.Errorf("ended %s after its start, inside the %s it must run: %s",
+				k.clk.Now().Sub(k.wardenStart), scaled(trial, k.cfg.TimerScale), exitErrText(err)))
 		case k.up.ending:
 			k.trialStartFailed(failNoHello, "no_hello", fmt.Errorf("no hello within %s", scaled(wardenHelloTimeout, k.cfg.TimerScale)))
 		default:

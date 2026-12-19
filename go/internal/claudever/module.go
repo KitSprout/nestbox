@@ -171,6 +171,7 @@ type Module struct {
 	ro                        rollout.State
 	resumed                   bool
 	taking                    atomic.Bool // a check or a download is in progress; the sweep's worker reads it
+	takeNow                   bool        // update now said not to wait for idle, for the version being taken
 	sweepListed               func()      // a test's hook: the sweep's worker has listed the folder
 	timer                     *core.Timer
 	delayTimer                *core.Timer
@@ -576,7 +577,7 @@ func damageSign(p ipc.ServiceProc) bool {
 func (m *Module) observe() rollout.Obs {
 	f := m.c.Facts()
 	o := rollout.Obs{Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings()),
-		Immediate: coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow && !m.c.Facts().RestartBlocked()}
+		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !m.c.Facts().RestartBlocked()}
 	for _, name := range f.Folders() {
 		if en, _ := f.Enabled(name); !en {
 			continue

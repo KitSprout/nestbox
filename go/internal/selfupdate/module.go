@@ -40,6 +40,11 @@ const (
 	repairCheckInterval = time.Hour
 	// repairRetryAfter is the retry of a repair whose download did not match.
 	repairRetryAfter = 24 * time.Hour
+	// trialUnknown is the trial time of a keeper that does not say when its
+	// trial ends.
+	trialUnknown = 10 * time.Minute
+	// trialMin is the shortest trial besides none.
+	trialMin = time.Minute
 	// keeperUpdateDelayedAfter is how long a new keeper may wait for every
 	// folder to be idle before an event says so.
 	keeperUpdateDelayedAfter = 7 * 24 * time.Hour
@@ -61,6 +66,23 @@ var keyMode = settings.String("update.nestbox", modeAuto, decl.Host, settings.On
 	settings.Doc("nestbox's own update mode: auto checks and updates by itself; off only on update run."),
 	settings.Details("A new version runs on trial first, and the earlier one comes back when the trial fails."),
 	settings.Example("off", "Update nestbox only when you run nestbox update run."))
+
+// keyTrial is how long a new version runs on trial, as the warden and then
+// as the keeper.
+var keyTrial = settings.DurationOrZero("update.trial", "10m", decl.Host, settings.Confirm(decl.AtOnce),
+	settings.Valid(func(d time.Duration) error {
+		if d != 0 && d < trialMin {
+			return errors.New("must be 0 or at least 1m")
+		}
+		return nil
+	}),
+	settings.Takes("a duration of at least 1m, or 0 for no trial"),
+	settings.Doc("How long a new nestbox must run well before it replaces the old one; 0 does not wait."),
+	settings.Details("An update has two such waits, for the background process and then for the program that keeps the "+
+		"services running. The earlier version comes back when the new one fails within its time. At 0 a version that "+
+		"does not start still goes back, and a failure after its start does not. A change counts from the next trial."),
+	settings.Example("1m", "Take a new version after about two minutes."),
+	settings.Example("0", "Do not wait for a new version to prove itself."))
 
 var (
 	codeCheckFailed = events.Define("nestbox_check_failed", events.Action, events.Brief("update check failing"),
@@ -106,7 +128,9 @@ CREATE TABLE selfupdate_state (
 	keeper_wait_since INTEGER NOT NULL DEFAULT 0,
 	previous_bin TEXT NOT NULL DEFAULT '',
 	forced TEXT NOT NULL DEFAULT ''
-);`}}
+);`}, {Version: 2, SQL: `
+ALTER TABLE selfupdate_state ADD COLUMN forced_now INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE selfupdate_state ADD COLUMN forced_no_trial INTEGER NOT NULL DEFAULT 0;`}}
 
 // The states of a version in selfupdate_versions.
 const (
@@ -163,7 +187,8 @@ type Module struct {
 	warnTimer, waitTimer *core.Timer
 	warned               bool
 	keeperAsked          bool
-	keeperRetry          bool // the next upgrade_keeper asks the keeper to forget its bad list
+	asked                *coredecl.UpdateArgs // update now's options, until the check under way ends
+	keeperRetry          bool                 // the next upgrade_keeper asks the keeper to forget its bad list
 	// readVer runs a new executable to read its version; tests replace it.
 	readVer func(ctx context.Context, clk clock.Clock, exe, want string) error
 	ordered map[string]int // folder -> the service pid whose idle restart was ordered
@@ -203,6 +228,8 @@ type state struct {
 	// Forced is the version update now asked for, which completes in off
 	// mode too.
 	Forced string
+	// Opts are the options update now gave for Forced.
+	Opts coredecl.UpdateArgs
 }
 
 // New returns the module.
@@ -219,7 +246,7 @@ func (*Module) Name() string { return Name }
 
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
-	d.Key(keyMode)
+	d.Key(keyMode, keyTrial)
 	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused)
 	d.Table("selfupdate_versions", "selfupdate_state")
 	d.Migration(migrations...)
@@ -318,8 +345,10 @@ func (m *Module) load() error {
 	return m.c.Tx(func(tx *store.Tx) error {
 		var lc, ls, fs, kw, ua int64
 		err := tx.QueryRow(`SELECT last_check_at, last_outcome, last_success_at, failing_since, warden_version,
-			updated_at, prev_warden, keeper_wait_since, previous_bin, forced FROM selfupdate_state WHERE id = 1`).
-			Scan(&lc, &m.st.Outcome, &ls, &fs, &m.st.WardenVersion, &ua, &m.st.PrevWarden, &kw, &m.st.PreviousBin, &m.st.Forced)
+			updated_at, prev_warden, keeper_wait_since, previous_bin, forced,
+			forced_now, forced_no_trial FROM selfupdate_state WHERE id = 1`).
+			Scan(&lc, &m.st.Outcome, &ls, &fs, &m.st.WardenVersion, &ua, &m.st.PrevWarden, &kw, &m.st.PreviousBin, &m.st.Forced,
+				&m.st.Opts.Now, &m.st.Opts.NoTrial)
 		m.st.UpdatedAt = fromUnix(ua)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -348,14 +377,15 @@ func (m *Module) saveState() {
 	s := m.st
 	err := m.c.Tx(func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT INTO selfupdate_state (id, last_check_at, last_outcome, last_success_at, failing_since,
-			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced, forced_now, forced_no_trial)
+			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET last_check_at = excluded.last_check_at, last_outcome = excluded.last_outcome,
 			last_success_at = excluded.last_success_at, failing_since = excluded.failing_since,
 			warden_version = excluded.warden_version, updated_at = excluded.updated_at, prev_warden = excluded.prev_warden,
-			keeper_wait_since = excluded.keeper_wait_since, previous_bin = excluded.previous_bin, forced = excluded.forced`,
+			keeper_wait_since = excluded.keeper_wait_since, previous_bin = excluded.previous_bin, forced = excluded.forced,
+			forced_now = excluded.forced_now, forced_no_trial = excluded.forced_no_trial`,
 			unix(s.LastCheck), s.Outcome, unix(s.LastSuccess), unix(s.FailingSince), s.WardenVersion, unix(s.UpdatedAt), s.PrevWarden,
-			unix(s.KeeperWaitSince), s.PreviousBin, s.Forced)
+			unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial)
 		return err
 	})
 	if err != nil {
@@ -402,8 +432,10 @@ func (m *Module) updateState() map[string]any {
 	if m.noChecks() == noChecksKey {
 		outcome = outcomeNoKey
 	}
+	to, done := m.switching()
 	return map[string]any{"mode": mode, "last_check_at": stamp(m.st.LastCheck),
-		"last_outcome": outcome, "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning()}
+		"last_outcome": outcome, "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning(),
+		"switching_to": to, "switching_done_at": stamp(done)}
 }
 
 // mode is the update mode in effect: off on a build without a release key.
@@ -447,6 +479,7 @@ func (m *Module) update(r *core.UpdateRequest) {
 			map[string]any{"checking": false, "reason": why})
 		return
 	}
+	m.askUpdate(r.Args)
 	if !m.check(true) {
 		r.AnswerState(Name, "nestbox", "nestbox is already being checked.",
 			map[string]any{"checking": true, "started": false})
@@ -483,6 +516,9 @@ func (m *Module) stateWords() string {
 		return "updates come from the platform"
 	case noChecksKey:
 		return noKeyWords
+	}
+	if to, done := m.switching(); to != "" {
+		return switchWords(done)
 	}
 	if m.st.LastCheck.IsZero() {
 		return "not checked yet"
