@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/claudever/rollout"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
@@ -87,6 +88,9 @@ func TestANewVersionRollsOutOneIdleFolderAtATime(t *testing.T) {
 	if len(e.EventsOf("version_rolled_back")) != 0 {
 		t.Fatal("rolled back")
 	}
+	if got := e.m.stateWords(); got != "up to date" {
+		t.Errorf("the update list once the version found is in use: %q", got)
+	}
 }
 
 func TestAVersionThatCannotConnectRollsBackAndIsNeverRetried(t *testing.T) {
@@ -104,11 +108,46 @@ func TestAVersionThatCannotConnectRollsBackAndIsNeverRetried(t *testing.T) {
 	if n := len(e.EventsOf("version_rolled_back")); n != 1 || e.versionState(newV) != "bad" {
 		t.Fatalf("events %d state %q", n, e.versionState(newV))
 	}
+	if got := e.m.stateWords(); got != "newest version failed its trial" {
+		t.Errorf("the update list after the rollback: %q", got)
+	}
 	// Checks by themselves pass it by.
 	hits := e.site.Hits("/" + newV + "/manifest.json")
 	e.Advance(25 * time.Hour)
 	if e.site.Hits("/"+newV+"/manifest.json") != hits || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Fatal("a bad version was tried again by itself")
+	}
+	if got := e.m.stateWords(); got != "newest version failed its trial" {
+		t.Errorf("the update list a day after the rollback: %q", got)
+	}
+}
+
+func TestTheUpdateListSaysWhatBecameOfTheVersionFound(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.m.vers["9.9.9"] = &version{State: rollout.StateBad} // an older finding, withdrawn since
+	e.m.chk.lastAt, e.m.chk.outcome, e.m.chk.found = e.Clock.Now(), outcomeNew, newV
+	for _, c := range []struct {
+		v    *version
+		want string
+	}{
+		{nil, "download failed"},
+		{&version{State: stateDownloading}, "a new version found"},
+		{&version{State: rollout.StateHeld}, "newest version rolled back"},
+		{&version{State: rollout.StateBad, Reason: reasonUnverified}, "newest version refused"},
+		{&version{State: rollout.StateBad, Reason: "down"}, "newest version failed its trial"},
+	} {
+		delete(e.m.vers, newV)
+		if c.v != nil {
+			e.m.vers[newV] = c.v
+		}
+		if got := e.m.stateWords(); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.v, got, c.want)
+		}
+	}
+	e.m.chk.found = oldV
+	if got := e.m.stateWords(); got != "up to date" {
+		t.Errorf("the version in use found: %q", got)
 	}
 }
 

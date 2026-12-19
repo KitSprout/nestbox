@@ -130,7 +130,8 @@ CREATE TABLE selfupdate_state (
 	forced TEXT NOT NULL DEFAULT ''
 );`}, {Version: 2, SQL: `
 ALTER TABLE selfupdate_state ADD COLUMN forced_now INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE selfupdate_state ADD COLUMN forced_no_trial INTEGER NOT NULL DEFAULT 0;`}}
+ALTER TABLE selfupdate_state ADD COLUMN forced_no_trial INTEGER NOT NULL DEFAULT 0;`}, {Version: 3, SQL: `
+ALTER TABLE selfupdate_state ADD COLUMN last_found TEXT NOT NULL DEFAULT '';`}}
 
 // The states of a version in selfupdate_versions.
 const (
@@ -212,6 +213,8 @@ type version struct {
 type state struct {
 	LastCheck, LastSuccess, FailingSince time.Time
 	Outcome                              string
+	// Found is the version the last check that reached the site read.
+	Found string
 	// WardenVersion is the warden version that last ran; a new one orders
 	// the idle plugin restarts.
 	WardenVersion string
@@ -346,9 +349,9 @@ func (m *Module) load() error {
 		var lc, ls, fs, kw, ua int64
 		err := tx.QueryRow(`SELECT last_check_at, last_outcome, last_success_at, failing_since, warden_version,
 			updated_at, prev_warden, keeper_wait_since, previous_bin, forced,
-			forced_now, forced_no_trial FROM selfupdate_state WHERE id = 1`).
+			forced_now, forced_no_trial, last_found FROM selfupdate_state WHERE id = 1`).
 			Scan(&lc, &m.st.Outcome, &ls, &fs, &m.st.WardenVersion, &ua, &m.st.PrevWarden, &kw, &m.st.PreviousBin, &m.st.Forced,
-				&m.st.Opts.Now, &m.st.Opts.NoTrial)
+				&m.st.Opts.Now, &m.st.Opts.NoTrial, &m.st.Found)
 		m.st.UpdatedAt = fromUnix(ua)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -377,15 +380,15 @@ func (m *Module) saveState() {
 	s := m.st
 	err := m.c.Tx(func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT INTO selfupdate_state (id, last_check_at, last_outcome, last_success_at, failing_since,
-			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced, forced_now, forced_no_trial)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced, forced_now, forced_no_trial, last_found)
+			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET last_check_at = excluded.last_check_at, last_outcome = excluded.last_outcome,
 			last_success_at = excluded.last_success_at, failing_since = excluded.failing_since,
 			warden_version = excluded.warden_version, updated_at = excluded.updated_at, prev_warden = excluded.prev_warden,
 			keeper_wait_since = excluded.keeper_wait_since, previous_bin = excluded.previous_bin, forced = excluded.forced,
-			forced_now = excluded.forced_now, forced_no_trial = excluded.forced_no_trial`,
+			forced_now = excluded.forced_now, forced_no_trial = excluded.forced_no_trial, last_found = excluded.last_found`,
 			unix(s.LastCheck), s.Outcome, unix(s.LastSuccess), unix(s.FailingSince), s.WardenVersion, unix(s.UpdatedAt), s.PrevWarden,
-			unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial)
+			unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial, s.Found)
 		return err
 	})
 	if err != nil {
@@ -524,10 +527,31 @@ func (m *Module) stateWords() string {
 	if m.st.LastCheck.IsZero() {
 		return "not checked yet"
 	}
-	if w, ok := outcomeWords[m.st.Outcome]; ok {
+	outcome := m.outcomeNow()
+	if w, ok := outcomeWords[outcome]; ok {
 		return w
 	}
-	return m.st.Outcome
+	return outcome
+}
+
+// outcomeNow is the last check's outcome as it stands by now: the version it
+// found may since have become the running one, or failed its trial. A check
+// of an earlier nestbox kept no version: it found the one that runs now.
+func (m *Module) outcomeNow() string {
+	if m.st.Outcome != outcomeNew {
+		return m.st.Outcome
+	}
+	found := m.st.Found
+	if found == "" {
+		found = m.c.Version()
+	}
+	if v := m.vers[found]; v != nil && v.State == stateBad {
+		return outcomeBad
+	}
+	if releases.Compare(found, m.c.Version()) <= 0 {
+		return outcomeCurrent
+	}
+	return outcomeNew
 }
 
 // outcomeWords write a check's outcome in words; the JSON keeps the codes.
