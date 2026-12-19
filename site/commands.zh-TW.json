@@ -212,6 +212,10 @@
     "to": "在你關閉對話之前，`nestbox sessions` 會列出它。這個對話沒有 Nestbox 的工具，也不會讓資料夾的服務延後重新啟動。"
   },
   "claude/details/4": {
+    "en": "When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's is the only Claude Code, type `nestbox claude --resume <id>`.",
+    "to": "Claude Code 結束時會顯示接續這個對話的指令 `claude --resume <id>`。如果這台主機只有 Nestbox 安裝的 Claude Code，請改用 `nestbox claude --resume <id>`。"
+  },
+  "claude/details/5": {
     "en": "While nestbox is not running the command still opens Claude Code, so you can use it to find out why.",
     "to": "Nestbox 沒有執行時，這個指令仍會開啟 Claude Code，你可以用它找出原因。"
   },
