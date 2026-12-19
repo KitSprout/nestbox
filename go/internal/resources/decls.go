@@ -150,7 +150,7 @@ var commands = []decl.Command{
 			{Line: `nestbox logs --folder notes --since "2026-12-12 14:00"`, Doc: "Show a folder's records from a time on."},
 			{Line: "nestbox logs --debug folder:notes --for 10m", Doc: "Record a folder in more detail for ten minutes."},
 		},
-		Details: "`--since` takes hours and minutes (`48h`, `90m`), not days, or a time. `--debug` and `--for` go " +
+		Details: "`--since` takes a time, or a duration such as `90m`, `48h` or `7d`. `--debug` and `--for` go " +
 			"together and take no other option. The records of one request share a `cid`, so `--cid` follows a " +
 			"request through the logs.",
 		Kind: decl.CommandQuery, Op: OpLogs, Group: "logs",
@@ -174,7 +174,7 @@ var commands = []decl.Command{
 			{Line: "nestbox diag perf --since 24h", Doc: "See how fast nestbox answered its requests in the last day."},
 		},
 		Details: "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept " +
-			"(`limits.log_retention`). `--since` takes hours and minutes (`48h`, `90m`), not days, or a time such as " +
+			"(`limits.log_retention`). `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as " +
 			"`2026-12-12 14:00`.",
 		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag perf [--since <duration>] [--op <name>]",
 		Help: "Show, from the timing records of the logs, how often nestbox answered requests, how often they failed, " +

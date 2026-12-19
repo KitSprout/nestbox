@@ -212,6 +212,10 @@
     "to": "在你關閉對話之前，`nestbox sessions` 會列出它。這個對話沒有 Nestbox 的工具，也不會讓資料夾的服務延後重新啟動。"
   },
   "claude/details/4": {
+    "en": "When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's is the only Claude Code, type `nestbox claude --resume <id>`.",
+    "to": "Claude Code 結束時會顯示接續這個對話的指令 `claude --resume <id>`。如果這台主機只有 Nestbox 安裝的 Claude Code，請改用 `nestbox claude --resume <id>`。"
+  },
+  "claude/details/5": {
     "en": "While nestbox is not running the command still opens Claude Code, so you can use it to find out why.",
     "to": "Nestbox 沒有執行時，這個指令仍會開啟 Claude Code，你可以用它找出原因。"
   },
@@ -236,8 +240,8 @@
     "to": "依日誌的計時紀錄，顯示 Nestbox 回應要求的次數、失敗次數，以及回應時間的 p50、p95、p99 與最大值。"
   },
   "diag perf/details/1": {
-    "en": "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes hours and minutes (`48h`, `90m`), not days, or a time such as `2026-12-12 14:00`.",
-    "to": "它直接讀取日誌檔，所以 Nestbox 停止時也能用，最早可以查到日誌保留的範圍（`limits.log_retention`）。`--since` 接受時與分（`48h`、`90m`），不接受天數，也可以用時間，例如 `2026-12-12 14:00`。"
+    "en": "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as `2026-12-12 14:00`.",
+    "to": "它直接讀取日誌檔，所以 Nestbox 停止時也能用，最早可以查到日誌保留的範圍（`limits.log_retention`）。`--since` 可以用多久以前（例如 `90m`、`48h`、`7d`），也可以用時間，例如 `2026-12-12 14:00`。"
   },
   "diag perf/options/--since <duration>": {
     "en": "only records from this long ago, or from a time",
@@ -503,6 +507,42 @@
     "en": "List every day since a date, for every folder.",
     "to": "列出某個日期以後的每一天，包含所有資料夾。"
   },
+  "folders states/help": {
+    "en": "List when each folder came online, went offline or changed otherwise, newest first; 50 rows unless --limit says otherwise.",
+    "to": "列出每個資料夾何時上線、離線或有其他變化，最新的在前；沒有指定 --limit 時列出 50 列。"
+  },
+  "folders states/details/1": {
+    "en": "Each row is a stretch of one folder in one state, up to the folder's next row; UNTIL is empty for the state now. STATE is as `nestbox status` shows it, or `unobserved` while the host or nestbox was not running for more than three minutes or the record was off, or `removed` once the folder was taken off the list.",
+    "to": "每一列是一個資料夾維持同一個狀態的一段時間，直到它的下一列為止；目前的狀態沒有 UNTIL。STATE 與 `nestbox status` 顯示的相同；主機或 Nestbox 超過三分鐘沒有執行，或紀錄關閉時是 `unobserved`，資料夾移出清單後是 `removed`。"
+  },
+  "folders states/details/2": {
+    "en": "The record is kept with the daily one: for `folders.history_retention`, and while `folders.history` is on.",
+    "to": "這份紀錄跟每日紀錄一起保留：保留 `folders.history_retention` 這麼久，`folders.history` 開啟時才記錄。"
+  },
+  "folders states/list": {
+    "en": "A list with the columns FROM, UNTIL, FOLDER, STATE, REASON; `-q` prints only the folders, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 FROM, UNTIL, FOLDER, STATE, REASON；`-q` 只印出資料夾名稱，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
+  },
+  "folders states/options/--folder <name>": {
+    "en": "only this folder",
+    "to": "只列出這個資料夾"
+  },
+  "folders states/options/--since <time>": {
+    "en": "only states that lasted into this time or this long ago",
+    "to": "只列出持續到這個時間以後，或這段時間以內的狀態"
+  },
+  "folders states/options/--until <time>": {
+    "en": "only states that began up to this time or this long ago",
+    "to": "只列出在這個時間以前，或這段時間以前開始的狀態"
+  },
+  "folders states/examples/1": {
+    "en": "See when a folder was offline in the last seven days, and why.",
+    "to": "查看資料夾最近七天何時離線，以及原因。"
+  },
+  "folders states/examples/2": {
+    "en": "Give a program every change since a date.",
+    "to": "把某個日期以後的每次變化交給程式使用。"
+  },
   "inbox/about": {
     "en": "The host's inbox: messages for its folders and sessions.",
     "to": "主機的收件夾：給資料夾與對話的訊息。"
@@ -692,8 +732,8 @@
     "to": "顯示日誌，一筆紀錄一行，最舊的在前；直接讀取檔案，不經過 warden。用 --comp、--folder、--level（這個等級以上）、--since（往回算的長度，例如 2h，或某個時間）與 --cid 篩選紀錄；沒有 --since 或 --limit 時顯示最新的 100 筆，計時紀錄只有加上 --comp 才會顯示。--debug 對某個元件、folder:<name> 或 * 開啟除錯紀錄，維持 --for 指定的時間，與 log.debug 設定各自獨立。"
   },
   "logs/details/1": {
-    "en": "`--since` takes hours and minutes (`48h`, `90m`), not days, or a time. `--debug` and `--for` go together and take no other option. The records of one request share a `cid`, so `--cid` follows a request through the logs.",
-    "to": "`--since` 接受時與分（`48h`、`90m`）或時間，不接受天數。`--debug` 與 `--for` 要一起使用，不能搭配其他選項。同一個要求的紀錄有相同的 `cid`，所以用 `--cid` 可以在日誌裡追蹤一個要求。"
+    "en": "`--since` takes a time, or a duration such as `90m`, `48h` or `7d`. `--debug` and `--for` go together and take no other option. The records of one request share a `cid`, so `--cid` follows a request through the logs.",
+    "to": "`--since` 可以用時間，或多久以前（例如 `90m`、`48h`、`7d`）。`--debug` 與 `--for` 要一起使用，不能搭配其他選項。同一個要求的紀錄有相同的 `cid`，所以用 `--cid` 可以在日誌裡追蹤一個要求。"
   },
   "logs/options/--comp <name>": {
     "en": "only this component",

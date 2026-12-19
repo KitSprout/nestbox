@@ -624,28 +624,28 @@
     "to": "磁碟重新接上後，十秒內就會發現。"
   },
   "folders.history/doc": {
-    "en": "Keep one row per folder and local day: restarts, time not online and Claude Code versions.",
-    "to": "每個資料夾每天（當地時間）保留一列紀錄：重啟次數、不在線的時間與 Claude Code 版本。"
+    "en": "Keep one row per folder and local day (restarts, time not online and Claude Code versions), and one for each change of a folder's state.",
+    "to": "每個資料夾每天（當地時間）保留一列紀錄（重啟次數、不在線的時間與 Claude Code 版本），資料夾的狀態每次改變也記一列。"
   },
   "folders.history/details/1": {
-    "en": "`nestbox folders history` shows the rows.",
-    "to": "用 `nestbox folders history` 查看這些紀錄。"
+    "en": "`nestbox folders history` shows the days and `nestbox folders states` the changes.",
+    "to": "用 `nestbox folders history` 查看每日紀錄，用 `nestbox folders states` 查看狀態的變化。"
   },
   "folders.history/examples/1": {
-    "en": "Keep no daily record.",
-    "to": "不保留每日紀錄。"
+    "en": "Keep neither record.",
+    "to": "兩種紀錄都不保留。"
   },
   "folders.history_retention/doc": {
-    "en": "The daily rows are deleted after this; off keeps them.",
-    "to": "每日紀錄超過這段時間後刪除；off 表示一直保留。"
+    "en": "The rows of the daily and the state record are deleted after this; off keeps them.",
+    "to": "每日紀錄與狀態紀錄超過這段時間後刪除；off 表示一直保留。"
   },
   "values/a length of time, at least 1d, or `off`": {
     "en": "a length of time, at least 1d, or `off`",
     "to": "時間長度，至少是 1d，或 `off`"
   },
   "folders.history_retention/examples/1": {
-    "en": "Keep the daily record for a year.",
-    "to": "每日紀錄保留一年。"
+    "en": "Keep both records for a year.",
+    "to": "兩種紀錄都保留一年。"
   },
   "inbox/about": {
     "en": "How much the host's inbox holds, and when status counts a message that is left lying.",

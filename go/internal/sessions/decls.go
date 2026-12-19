@@ -114,22 +114,22 @@ type ListArgs struct {
 
 // Entry is one session as listed.
 type Entry struct {
-	ID           string    `json:"id"`
-	Address      string    `json:"address,omitempty"`
-	Title        string    `json:"title,omitempty"`
-	Folder       string    `json:"folder"`
-	Kind         string    `json:"kind"`
-	State        string    `json:"state"`
-	Activity     string    `json:"activity"`
-	LastSignalAt time.Time `json:"last_signal_at,omitzero"`
+	ID           string    `json:"id" doc:"the session's id, which it keeps"`
+	Address      string    `json:"address,omitempty" doc:"host/folder/number" is:"text or null"`
+	Title        string    `json:"title,omitempty" doc:"its title" is:"text or null"`
+	Folder       string    `json:"folder" doc:"its folder's short name"`
+	Kind         string    `json:"kind" doc:"service (a Remote Control session) or manual (opened with nestbox claude)"`
+	State        string    `json:"state" doc:"active, ended, archived or folder_removed"`
+	Activity     string    `json:"activity" doc:"what an active session does: turn (working), waiting (for you), background, idle or unknown"`
+	LastSignalAt time.Time `json:"last_signal_at,omitzero" doc:"when it last told of itself" is:"time or null"`
 	// What the record keeps (the stored figures, no transcript is read):
 	// the start, the end time (null while active), the number of turns, and
 	// the model and context at the last turn's end or last whoami.
-	StartedAt time.Time   `json:"started_at"`
-	EndedAt   *time.Time  `json:"ended_at"`
-	Turns     int         `json:"turns"`
-	Model     string      `json:"model,omitempty"`
-	Context   *ContextUse `json:"context"`
+	StartedAt time.Time   `json:"started_at" doc:"when it started"`
+	EndedAt   *time.Time  `json:"ended_at" doc:"when it ended"`
+	Turns     int         `json:"turns" doc:"how many turns it has had"`
+	Model     string      `json:"model,omitempty" doc:"the model of its last reply" is:"text or null"`
+	Context   *ContextUse `json:"context" doc:"its context use; null before the first reply"`
 }
 
 // MarshalJSON writes a value not known as null: the address, the title, the
@@ -158,12 +158,12 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 // ListReply is the list and the search. Truncated and Total tell a search
 // cut at its limit.
 type ListReply struct {
-	Schema     int       `json:"schema"`
-	Host       string    `json:"host"`
-	ObservedAt time.Time `json:"observed_at"`
-	Truncated  bool      `json:"truncated"`
-	Total      int       `json:"total"`
-	Sessions   []Entry   `json:"sessions"`
+	Schema     int       `json:"schema" doc:"the version of this answer's form"`
+	Host       string    `json:"host" doc:"this host's name"`
+	ObservedAt time.Time `json:"observed_at" doc:"when this was read"`
+	Truncated  bool      `json:"truncated" doc:"whether rows were left out at the limit"`
+	Total      int       `json:"total" doc:"how many rows match, those left out included"`
+	Sessions   []Entry   `json:"sessions" doc:"the sessions"`
 }
 
 // IdentitySchema is the version of the identity's form.
@@ -289,7 +289,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string"},"folder":{"type":"string"},` +
 				`"since":{"type":"string"},"until":{"type":"string"},"limit":{"type":"integer"}}}`)},
 	)
-	d.Command(decl.Command{Name: "sessions", Brief: "list sessions",
+	d.Command(decl.Command{Name: "sessions", JSON: ListReply{}, Brief: "list sessions",
 		Examples: []decl.Example{
 			{Line: "nestbox sessions", Doc: "List the active sessions.", Output: "sessions"},
 			{Line: "nestbox sessions studio/journal/1", Doc: "Show one session."},
@@ -317,7 +317,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
 				{Head: "CACHE", Field: "context.cache_until", Left: true, Past: "cold"},
 				{Head: "LAST ACTIVE", Field: "last_signal_at", Time: true}}}})
-	d.Command(decl.Command{Name: "sessions history", Brief: "list the sessions history",
+	d.Command(decl.Command{Name: "sessions history", JSON: HistoryReply{}, Brief: "list the sessions history",
 
 		Examples: []decl.Example{
 			{Line: "nestbox sessions history", Doc: "See how the sessions changed over time.", Output: "sessions-history-100"},

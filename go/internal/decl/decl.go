@@ -376,6 +376,11 @@ type Command struct {
 	List *List
 	// NoFields says the command takes no --fields (a whole-state reply).
 	NoFields bool
+	// JSON, when set, is the documented form of the command's JSON: a value
+	// whose type's fields carry a doc tag each. Its fields are only added to
+	// while the answer's schema stays the same. A command without one has
+	// JSON whose form may change.
+	JSON any
 	// JSONArg is the member of the operation's arguments that --json sets to
 	// true, for a command whose JSON form is the full reply and whose text
 	// form is a shorter view of it (status -v).

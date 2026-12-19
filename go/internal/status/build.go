@@ -52,7 +52,7 @@ func (s *section) set(name string, v any, source string, at time.Time) {
 func Build(c core.Core) Doc {
 	now := c.Now().UTC()
 	given := c.Status()
-	doc := Doc{Host: map[string]any{}, Sources: map[string]Source{}, Folders: []map[string]any{}}
+	doc := Doc{Schema: SchemaVersion, Host: map[string]any{}, Sources: map[string]Source{}, Folders: []map[string]any{}}
 
 	for _, folder := range folderNames(c, given) {
 		s := &section{prefix: "folders." + folder, fields: map[string]any{}, doc: &doc}
@@ -248,7 +248,7 @@ func onlyFolder(d Doc, short string) Doc {
 	if short == "" {
 		return d
 	}
-	out := Doc{Host: d.Host, Folders: []map[string]any{}, Events: []EventItem{}, Sources: map[string]Source{}}
+	out := Doc{Schema: d.Schema, Host: d.Host, Folders: []map[string]any{}, Events: []EventItem{}, Sources: map[string]Source{}}
 	for _, f := range d.Folders {
 		if f["short"] == short {
 			out.Folders = append(out.Folders, f)

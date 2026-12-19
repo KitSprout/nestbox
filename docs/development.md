@@ -27,11 +27,15 @@ The gate is the judge of a change: it exits 0 only when every step passed (build
 layers, no real-time calls outside the clock package, the declarations and the documents generated from them, log
 and public-text rules, the tests). Its steps are described in [tools/gate/README.md](../tools/gate/README.md).
 
-The reference documents in `docs/` (commands, settings, events, tools, operations, limits) are generated from the
+The reference documents in `docs/` (commands, settings, events, tools, JSON, operations, limits) are generated from the
 program's declarations, and the product page's reference pages are made from them; change the declaration, then
 regenerate:
 
     cd go && NESTBOX_WRITE_DOCS=1 go test -count=1 ./internal/app -run TestTheReferenceDocumentsAreCurrent
+
+`docs/json.md` is what other programs rely on: each query's `JSON` names the type of its answer, whose fields carry a
+`doc` tag each. A listed field keeps its name, type and meaning while the answer's `schema` stays the same; a change
+that breaks one raises that number. The integration layer holds every command's real answer to the document.
 
 A command's declaration holds its one-sentence `Help`, which `--help` prints, and what only the documents and the page
 show: a description of each example and, where the sentence is not enough, `Details`. An example whose `Output` names a
@@ -97,7 +101,7 @@ under each.
 
 - `go/`: the Go source (module `nestbox`) and its tests; `go/cmd/nestbox-release` makes the release signing key and
   signs and verifies releases; `go/cmd/fakeclaude` is the stand-in Claude Code used by the tests.
-- `scripts/`: `release.sh` (starts a release), the release workflow's steps (`release-floor.sh`,
+- `scripts/`: `release.sh` (starts a release), the release workflow's steps (`release-floor.sh`, `release-notes.sh`,
   `release-build.sh`, `check-release.sh`, `release-publish.sh`) and `install.sh` (the first-install script).
 - `.github/workflows/release.yml`: builds, signs and publishes a release, then updates the product page and
   `install.sh` on GitHub Pages.
@@ -122,13 +126,15 @@ repository is deleted automatically when the request is merged; a fork's branch 
 
 A release is one act by the repository's owner: `scripts/release.sh X.Y.Z` in a clone checks that the version is a
 bare `X.Y.Z`, reads the full hash of `main`'s newest commit on GitHub and starts the release workflow with your `gh`
-login (`--dry-run` prints the command instead). The same can be done on the Actions page by running the release
-workflow with the version and the commit.
+login (`--dry-run` prints the command instead). `--notes <file>` gives the release's text: a filled-in copy of
+`.github/release-notes-template.md`, refused while it holds one of the template's comments or placeholders. Without it
+the release has a one-line note. The same can be done on the Actions page by running the release workflow with the
+version and the commit; the text is one line there, so a release with notes is started with the script.
 
 The workflow checks that the version is greater than every `v*` tag and every release, drafts included, and that the
 commit is on `main`; builds the four binaries with the Go version `go/go.mod` names; writes `SHA256SUMS`; signs it
 with the release key kept as a secret of the `release` environment and verifies the signature with the public keys
-built into that commit; then creates a draft release, uploads the binaries, `SHA256SUMS` and `SHA256SUMS.sig`,
+built into that commit; then creates a draft release titled "Nestbox vX.Y.Z", uploads the binaries, `SHA256SUMS` and `SHA256SUMS.sig`,
 publishes it as the latest release and checks that the tag points at the commit. Its last job publishes the product
 page and `install.sh`.
 

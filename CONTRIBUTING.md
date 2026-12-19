@@ -49,7 +49,8 @@ needed for a pull request.
 On every pull request into `main` or a `feat/<version>` branch and every push to `main`: the gate's `build`, `imports`, `time`, `definitions`,
 `logging` and `text` steps, the gate's own tests and the site build's tests on Linux; the unit tests with race, the integration layer and the
 live check's own tests on Linux, and on macOS too for a pull request into `main` and a push to `main`, unless every changed file is a root document (README, CONTRIBUTING,
-SECURITY, LICENSE), under `brand/` or `site/`, or a `.github/` template. The time budgets of the gate's `tests` step are not judged there, since
+SECURITY, LICENSE), under `brand/` or `site/`, or the pull request template; and, on Linux under the same condition, the release and install
+scripts' tests. The time budgets of the gate's `tests` step are not judged there, since
 they are set for a development machine, and the Linux container run is left to the gate. `govulncheck` checks the
 program's module every week.
 
@@ -60,8 +61,8 @@ Update everything the change reaches in the same pull request:
 - **Tests.** A change of behaviour comes with the test that shows it. Tests take a clock instead of the real time
   (the gate's `time` step), and a test that starts processes uses the stand-in Claude Code (`go/internal/fakeclaude`,
   `go/cmd/fakeclaude`), never a real one.
-- **The reference documents** in `docs/` (`commands.md`, `settings.md`, `events.md`, `tools.md`, `operations.md`,
-  `limits.md`) are generated from the program's declarations and are not edited by hand. The product page's reference
+- **The reference documents** in `docs/` (`commands.md`, `settings.md`, `events.md`, `tools.md`, `json.md`,
+  `operations.md`, `limits.md`) are generated from the program's declarations and are not edited by hand. The product page's reference
   pages are made from the first three. Change the declaration in `go/`, then regenerate them and review the diff:
 
       cd go && NESTBOX_WRITE_DOCS=1 go test -count=1 ./internal/app -run TestTheReferenceDocumentsAreCurrent

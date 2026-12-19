@@ -130,7 +130,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Description: "Run a backup of the sessions' records now; nestbox backup shows its result."},
 	)
 	d.Command(
-		decl.Command{Name: "backup", Brief: "show the backup state",
+		decl.Command{Name: "backup", JSON: StateReply{}, Brief: "show the backup state",
 			Examples: []decl.Example{
 				{Line: "nestbox backup", Doc: "See where backups go, when the next one runs and how the last one went."},
 			},

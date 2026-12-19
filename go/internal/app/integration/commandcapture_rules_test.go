@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/docgen"
 )
 
 // capture collects what the scenario ran, for the file the capture variable
@@ -319,6 +320,21 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 			}
 			if err := json.Unmarshal([]byte(out), &e); err != nil || e.Error == nil || e.Error.Message == "" || e.Error.Exit != res.code {
 				bad("an error with --json is not the JSON error object (message, exit %d)", res.code)
+			}
+		}
+		// Rule: an answer that is an object has its schema, and one whose
+		// form docs/json.md documents has each documented field, of its
+		// type, unless --fields chose others.
+		if res.code == 0 && strings.HasPrefix(out, "{") && json.Valid([]byte(out)) && !slices.Contains(args, "--fields") &&
+			!strings.HasPrefix(strings.Join(args, " "), "logs") {
+			var doc map[string]any
+			if _ = json.Unmarshal([]byte(out), &doc); doc["schema"] == nil {
+				bad("the JSON has no schema")
+			}
+			if c != nil && c.JSON != nil {
+				if err := docgen.CheckJSON(*c, []byte(out)); err != nil {
+					bad("not as docs/json.md says: %v", err)
+				}
 			}
 		}
 	}

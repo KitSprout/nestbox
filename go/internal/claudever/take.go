@@ -96,10 +96,34 @@ func (m *Module) stateWords() string {
 	if m.chk.lastAt.IsZero() {
 		return "not checked yet"
 	}
-	if w, ok := outcomeWords[m.chk.outcome]; ok {
-		return w
+	return m.outcomeText()
+}
+
+// outcomeText is the last check's outcome in words as it stands by now: the
+// version it found may since have become the one in use, or not have made it.
+func (m *Module) outcomeText() string {
+	words, ok := outcomeWords[m.chk.outcome]
+	if !ok {
+		words = m.chk.outcome
 	}
-	return m.chk.outcome
+	found, err := claudecli.ParseVersion(m.chk.found)
+	if err != nil || m.chk.outcome != outcomeNew && m.chk.outcome != outcomeUpToDate {
+		return words
+	}
+	if cur, err := claudecli.ParseVersion(m.active); err == nil && !cur.Less(found) {
+		return outcomeWords[outcomeUpToDate]
+	}
+	switch v := m.vers[m.chk.found]; {
+	case v == nil:
+		return "download failed"
+	case v.State == rollout.StateHeld:
+		return "newest version rolled back"
+	case v.State == rollout.StateBad && v.Reason == reasonUnverified:
+		return "newest version refused"
+	case v.State == rollout.StateBad:
+		return "newest version failed its trial"
+	}
+	return outcomeWords[outcomeNew]
 }
 
 // stageShort writes a rollout's stage after the version switched to.

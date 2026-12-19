@@ -39,35 +39,35 @@ type HistoryArgs struct {
 // it. Context is null while the session had no model reply; its cache end
 // is given only for a row of an active session.
 type HistoryRecord struct {
-	ReadAt   time.Time   `json:"read_at"`
-	ID       string      `json:"id"`
-	Address  *string     `json:"address"`
-	Title    *string     `json:"title"`
-	Folder   string      `json:"folder"`
-	State    string      `json:"state"`
-	Activity string      `json:"activity"`
-	Turns    int         `json:"turns"`
-	Model    *string     `json:"model"`
-	Context  *ContextUse `json:"context"`
+	ReadAt   time.Time   `json:"read_at" doc:"when the row was written"`
+	ID       string      `json:"id" doc:"the session's id"`
+	Address  *string     `json:"address" doc:"its address"`
+	Title    *string     `json:"title" doc:"its title"`
+	Folder   string      `json:"folder" doc:"its folder's short name"`
+	State    string      `json:"state" doc:"as in nestbox sessions"`
+	Activity string      `json:"activity" doc:"as in nestbox sessions"`
+	Turns    int         `json:"turns" doc:"how many turns it had had"`
+	Model    *string     `json:"model" doc:"the model of its last reply"`
+	Context  *ContextUse `json:"context" doc:"its context use then"`
 }
 
 // HistoryRecording is the history's settings as a reply states them:
 // whether it is on, its interval and how long rows are kept ("off" keeps
 // them).
 type HistoryRecording struct {
-	On        bool   `json:"on"`
-	Interval  string `json:"interval"`
-	Retention string `json:"retention"`
+	On        bool   `json:"on" doc:"whether rows are written"`
+	Interval  string `json:"interval" doc:"the time between two looks"`
+	Retention string `json:"retention" doc:"how long rows are kept, or off"`
 }
 
 // HistoryReply is the sessions history, newest first.
 type HistoryReply struct {
-	Schema    int              `json:"schema"`
-	Host      string           `json:"host"`
-	Truncated bool             `json:"truncated"`
-	Total     int              `json:"total"`
-	Records   []HistoryRecord  `json:"records"`
-	Recording HistoryRecording `json:"recording"`
+	Schema    int              `json:"schema" doc:"the version of this answer's form"`
+	Host      string           `json:"host" doc:"this host's name"`
+	Truncated bool             `json:"truncated" doc:"whether rows were left out at the limit"`
+	Total     int              `json:"total" doc:"how many rows match, those left out included"`
+	Records   []HistoryRecord  `json:"records" doc:"the rows, newest first"`
+	Recording HistoryRecording `json:"recording" doc:"the settings of this record"`
 }
 
 // histMark is what a row is compared by: a new row is written only when

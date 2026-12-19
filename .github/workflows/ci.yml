@@ -2,7 +2,8 @@
 # and every push to main.
 #
 # The checks job runs the gate's whole-tree steps on Linux; their build step
-# vets and builds for darwin and linux both. The test job runs the tests on
+# vets and builds for darwin and linux both. The release-scripts job tests
+# the release and install scripts on Linux. The test job runs the tests on
 # Linux and, beside them, on macOS, the platform with launchd and the
 # pseudo-terminal code. macOS runs on a pull request into main (the version's
 # one), a push to main and a manual run; a pull request into a version's
@@ -37,13 +38,14 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  # Decides whether the test job runs, and on which systems. It is skipped
-  # when every changed file is one that no test reads: the root documents,
-  # brand/, site/ (built and tested by the checks job) and the pull request
-  # and release-notes templates. Any other path, a new one included, runs the tests; so do a
-  # workflow_dispatch and a range git cannot read. The test job is skipped by
-  # its condition rather than by a paths filter on the workflow, so a required
-  # check of it reports as passed instead of waiting.
+  # Decides whether the test and release-scripts jobs run, and on which
+  # systems the test job does. They are skipped when every changed file is one
+  # that none of their tests reads: the root documents, brand/, site/ (built
+  # and tested by the checks job) and the pull request template. Any other
+  # path, a new one included, runs the tests; so do a workflow_dispatch and a
+  # range git cannot read. The jobs are skipped by their condition rather than
+  # by a paths filter on the workflow, so a required check of one reports as
+  # passed instead of waiting.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -64,7 +66,7 @@ jobs:
         run: |
           code=true
           if [ "$EVENT" != workflow_dispatch ] && files=$(git diff --name-only "$BASE...$HEAD" 2>/dev/null) && [ -n "$files" ]; then
-            if ! printf '%s\n' "$files" | grep -Ev '^(README(\.zh-TW)?\.md|CONTRIBUTING(\.zh-TW)?\.md|SECURITY\.md|LICENSE|brand/.*|site/.*|\.github/[^/]*\.md)$' >/dev/null; then
+            if ! printf '%s\n' "$files" | grep -Ev '^(README(\.zh-TW)?\.md|CONTRIBUTING(\.zh-TW)?\.md|SECURITY\.md|LICENSE|brand/.*|site/.*|\.github/pull_request_template\.md)$' >/dev/null; then
               code=false
             fi
           fi
@@ -139,6 +141,27 @@ jobs:
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then echo "not formatted with gofmt:"; echo "$unformatted"; exit 1; fi
           go vet ./...
+
+  # The release and install scripts against stand-ins of gh, curl and wget;
+  # it builds the four executables. Nothing is published.
+  release-scripts:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: The release scripts' tests
+        run: sh tests/release/test-release.sh
+
+      - name: The install script's tests
+        run: sh tests/release/test-install.sh
 
   # The unit tests and the integration layer run side by side on each system,
   # so a pull request waits for the slower of the two, not for their sum.

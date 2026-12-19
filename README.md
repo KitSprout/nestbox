@@ -152,6 +152,7 @@ The commands, settings and events are also on the [website](https://kitsprout.gi
 
 - [Commands](docs/commands.md): every terminal command, with its options and examples.
 - [Settings](docs/settings.md): every settings key, with its default, values and meaning.
+- [JSON](docs/json.md): what another program can read from Nestbox with `--json`, field by field.
 - [Tools](docs/tools.md): every tool a session can call, and which need confirmation.
 - [Events](docs/events.md): every event code, and what to do about those that need you.
 - [Limits](docs/limits.md): what cannot hold in some environments or Claude Code versions, and what holds instead.

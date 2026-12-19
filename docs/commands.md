@@ -213,6 +213,8 @@ Every argument goes to Claude Code as you type it, `--json` and `--plain` too. O
 
 `nestbox sessions` lists the session until you close it. It has none of nestbox's tools, and it does not keep the folder's service from restarting.
 
+When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's is the only Claude Code, type `nestbox claude --resume <id>`.
+
 While nestbox is not running the command still opens Claude Code, so you can use it to find out why.
 
 Kind: action.
@@ -236,7 +238,7 @@ Timings and the report archive for a bug report.
 
 Show, from the timing records of the logs, how often nestbox answered requests, how often they failed, and the p50, p95, p99 and maximum time an answer took.
 
-It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes hours and minutes (`48h`, `90m`), not days, or a time such as `2026-12-12 14:00`.
+It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as `2026-12-12 14:00`.
 
 Kind: query.
 
@@ -491,6 +493,32 @@ $ nestbox folders history --folder journal --since 7d
 $ nestbox folders history --since 2026-12-01 --limit 0
 ```
 
+### `nestbox folders states [--folder <name>] [--since <time>] [--until <time>]`
+
+List when each folder came online, went offline or changed otherwise, newest first; 50 rows unless --limit says otherwise.
+
+Each row is a stretch of one folder in one state, up to the folder's next row; UNTIL is empty for the state now. STATE is as `nestbox status` shows it, or `unobserved` while the host or nestbox was not running for more than three minutes or the record was off, or `removed` once the folder was taken off the list.
+
+The record is kept with the daily one: for `folders.history_retention`, and while `folders.history` is on.
+
+Kind: query.
+
+A list with the columns FROM, UNTIL, FOLDER, STATE, REASON; `-q` prints only the folders, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+
+| Option | Does |
+| --- | --- |
+| `--folder <name>` | only this folder |
+| `--since <time>` | only states that lasted into this time or this long ago |
+| `--until <time>` | only states that began up to this time or this long ago |
+
+```console
+# See when a folder was offline in the last seven days, and why.
+$ nestbox folders states --folder journal --since 7d
+
+# Give a program every change since a date.
+$ nestbox folders states --since 2026-12-01 --limit 0 --json
+```
+
 ## inbox
 
 The host's inbox: messages for its folders and sessions.
@@ -685,7 +713,7 @@ The logs and the debug switch.
 
 Show the logs, one line for each record, oldest first, read from the files without the warden. --comp, --folder, --level (that level and above), --since (a duration back such as 2h, or a time) and --cid select records; without --since or --limit the newest 100 are shown, and timing records only with --comp. --debug turns debug records on for a component, folder:\<name> or * for the time given with --for, beside the log.debug setting.
 
-`--since` takes hours and minutes (`48h`, `90m`), not days, or a time. `--debug` and `--for` go together and take no other option. The records of one request share a `cid`, so `--cid` follows a request through the logs.
+`--since` takes a time, or a duration such as `90m`, `48h` or `7d`. `--debug` and `--for` go together and take no other option. The records of one request share a `cid`, so `--cid` follows a request through the logs.
 
 Kind: query.
 

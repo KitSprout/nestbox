@@ -59,31 +59,31 @@ type HistoryArgs struct {
 
 // HistoryReply is the daily record, newest day first.
 type HistoryReply struct {
-	Schema    int       `json:"schema"`
-	Host      string    `json:"host"`
-	Truncated bool      `json:"truncated"`
-	Total     int       `json:"total"`
-	Recording Recording `json:"recording"`
-	Days      []DayRow  `json:"days"`
+	Schema    int       `json:"schema" doc:"the version of this answer's form"`
+	Host      string    `json:"host" doc:"this host's name"`
+	Truncated bool      `json:"truncated" doc:"whether rows were left out at the limit"`
+	Total     int       `json:"total" doc:"how many rows match, those left out included"`
+	Recording Recording `json:"recording" doc:"the settings of this record"`
+	Days      []DayRow  `json:"days" doc:"the rows, newest day first"`
 }
 
 // Recording is the record's settings: whether it is on and how long rows are
 // kept ("off" keeps them).
 type Recording struct {
-	On        bool   `json:"on"`
-	Retention string `json:"retention"`
+	On        bool   `json:"on" doc:"whether the record is kept"`
+	Retention string `json:"retention" doc:"how long rows are kept, or off"`
 }
 
 // DayRow is one folder's day. Unplanned restarts are those of a service that
 // ended by itself (exited) or was restarted for being unreachable (offline).
 type DayRow struct {
-	Folder            string   `json:"folder"`
-	Day               string   `json:"day"`
-	Restarts          int      `json:"restarts"`
-	UnplannedRestarts int      `json:"unplanned_restarts"`
-	OfflineSeconds    int64    `json:"offline_seconds"`
-	UnobservedSeconds int64    `json:"unobserved_seconds"`
-	Versions          []string `json:"versions"`
+	Folder            string   `json:"folder" doc:"the folder's short name"`
+	Day               string   `json:"day" doc:"the day in the host's time zone, as 2026-12-31"`
+	Restarts          int      `json:"restarts" doc:"the service's restarts"`
+	UnplannedRestarts int      `json:"unplanned_restarts" doc:"those after the service ended by itself or could not be reached"`
+	OfflineSeconds    int64    `json:"offline_seconds" doc:"the time not online"`
+	UnobservedSeconds int64    `json:"unobserved_seconds" doc:"the time the host or nestbox was not running, not in offline_seconds"`
+	Versions          []string `json:"versions" doc:"the Claude Code versions that ran"`
 }
 
 // WithLocation sets the time zone whose midnight ends a day; the default is
@@ -163,6 +163,8 @@ type dayTrack struct {
 	online  bool
 	version string
 	gapFrom time.Time // an earlier warden's last look, until this warden's first
+	kept    stateKept // the state record's last row
+	gone    bool      // with the record off: the folder was not listed at the last look
 }
 
 func (m *Module) track(folder string) *dayTrack {
@@ -193,8 +195,14 @@ func (m *Module) startDaily() {
 				return err
 			}
 			m.track(folder).gapFrom = time.UnixMilli(at)
+			if t := time.UnixMilli(at); t.After(m.lookedTo) {
+				m.lookedTo = t
+			}
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return m.loadStates(tx)
 	})
 	if err != nil {
 		m.c.Log().WarnErr("online.daily", logx.Code(err, "db_read"), "the daily record could not be read")
@@ -233,7 +241,7 @@ func (m *Module) settleAll() {
 			continue
 		}
 		m.settle(folder)
-		if !t.en && t.gapFrom.IsZero() {
+		if !t.en && t.gapFrom.IsZero() && (t.kept.State == "" || t.kept.State == stateRemoved) {
 			delete(m.day, folder) // closed and gone: nothing left to look at
 		}
 	}
@@ -250,7 +258,8 @@ func (m *Module) look(folder string) (en, online bool, version string) {
 func (m *Module) settleIfChanged(folder string) {
 	t := m.track(folder)
 	en, online, version := m.look(folder)
-	if t.open && recordingOn(m) && t.en == en && t.online == online && t.version == version {
+	if s := m.stateNow(folder, t); t.open && recordingOn(m) && t.en == en && t.online == online && t.version == version &&
+		(s == t.kept || s.State == "") {
 		return
 	}
 	m.settle(folder)
@@ -277,9 +286,15 @@ func (m *Module) settle(folder string) {
 	running := srv.State == ipc.StateRunning
 	if !m.recording() {
 		if t.open || !t.gapFrom.IsZero() {
-			m.closeRows(folder)
+			m.closeRows(folder, t)
 		}
-		*t = dayTrack{}
+		// A folder that left the list meanwhile ends its record too; at the
+		// second look, since just after a start the list may not be read yet.
+		_, known := m.c.Facts().Enabled(folder)
+		if off := (stateKept{State: stateRemoved}); !known && t.gone && t.kept.State != "" && t.kept != off {
+			m.endStates(folder, t, off)
+		}
+		*t = dayTrack{kept: t.kept, gone: !known}
 		return
 	}
 	type add struct {
@@ -311,7 +326,18 @@ func (m *Module) settle(folder string) {
 		spread(t.gapFrom, false, true)
 	}
 	closing := !en && (t.open && t.en || !t.gapFrom.IsZero())
+	unseenFrom := t.last
+	if !t.open {
+		if unseenFrom = t.gapFrom; unseenFrom.IsZero() {
+			unseenFrom = m.lookedTo // a disabled folder has no time of its own
+		}
+	}
+	kept := t.kept
+	changes := stateRows(kept, m.stateNow(folder, t), unseenFrom, now)
 	err := m.c.Tx(func(tx *store.Tx) error {
+		if err := writeStates(tx, folder, changes); err != nil {
+			return err
+		}
 		for _, a := range adds {
 			if err := addToDay(tx, folder, a.span, a.d); err != nil {
 				return err
@@ -334,7 +360,10 @@ func (m *Module) settle(folder string) {
 			"folder", folder)
 		return
 	}
-	*t = dayTrack{open: true, last: now, en: en, online: online, version: version}
+	if n := len(changes); n > 0 {
+		kept = changes[n-1].stateKept
+	}
+	*t = dayTrack{open: true, last: now, en: en, online: online, version: version, kept: kept}
 }
 
 // countRestart adds one restart to the day it happened in.
@@ -357,11 +386,25 @@ func (m *Module) countRestart(folder, reason string) {
 	}
 }
 
-func (m *Module) closeRows(folder string) {
-	err := m.c.Tx(func(tx *store.Tx) error { return closeFolderRows(tx, folder) })
-	if err != nil {
+// closeRows ends the folder's records when they are turned off: from now on
+// nobody watches.
+func (m *Module) closeRows(folder string, t *dayTrack) {
+	if off := (stateKept{State: stateUnobserved}); t.kept.State != "" && t.kept != off {
+		m.endStates(folder, t, off)
+	}
+	if err := m.c.Tx(func(tx *store.Tx) error { return closeFolderRows(tx, folder) }); err != nil {
 		m.c.Log().WarnErr("online.daily", logx.Code(err, "db_write"), "the daily record could not be closed", "folder", folder)
 	}
+}
+
+// endStates writes the last row of a folder's state record for now.
+func (m *Module) endStates(folder string, t *dayTrack, s stateKept) {
+	err := m.c.Tx(func(tx *store.Tx) error { return writeStates(tx, folder, []stateChange{{m.c.Now(), s}}) })
+	if err != nil {
+		m.c.Log().WarnErr("online.states", logx.Code(err, "db_write"), "the state record could not be written", "folder", folder)
+		return
+	}
+	t.kept = s
 }
 
 func closeFolderRows(tx *store.Tx, folder string) error {
@@ -407,8 +450,11 @@ func (m *Module) sweepDaily(data any) {
 		return
 	}
 	err := m.c.Tx(func(tx *store.Tx) error {
-		_, err := tx.Exec(`DELETE FROM online_daily WHERE day_end < ?`, s.At.Add(-ret.V).UnixMilli())
-		return err
+		before := s.At.Add(-ret.V)
+		if _, err := tx.Exec(`DELETE FROM online_daily WHERE day_end < ?`, before.UnixMilli()); err != nil {
+			return err
+		}
+		return sweepStates(tx, before)
 	})
 	if err != nil {
 		m.c.Log().WarnErr("online.sweep", logx.Code(err, "db_write"), "old daily rows could not be deleted")

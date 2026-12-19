@@ -284,9 +284,9 @@ type DeliveredArgs struct {
 
 // ListReply is the list of messages.
 type ListReply struct {
-	Messages  []Row `json:"messages"`
-	Total     int   `json:"total"`
-	Truncated bool  `json:"truncated,omitempty"`
+	Messages  []Row `json:"messages" doc:"the messages and events, newest first"`
+	Total     int   `json:"total" doc:"how many rows match, those left out included"`
+	Truncated bool  `json:"truncated,omitempty" doc:"whether rows were left out at the limit"`
 }
 
 // MarkReply is a message's state after a mark, a claim or a read.
@@ -416,7 +416,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Description: "Remove items of this session's own inbox subscription, or all of them without items."},
 	)
 	d.Command(
-		decl.Command{Name: "inbox", Brief: "list unhandled messages",
+		decl.Command{Name: "inbox", JSON: ListReply{}, Brief: "list unhandled messages",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox", Doc: "List the messages still to be handled, and the open events."},
 				{Line: "nestbox inbox --folder notes --state unread", Doc: "List what a folder has not read yet."},

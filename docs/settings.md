@@ -464,8 +464,8 @@ How nestbox looks after the list of folders, and the daily record it keeps of th
 | --- | --- | --- | --- | --- | --- |
 | `folders.add_wait` | `"3m"` | a length of time, at least 1s | host | A | How long a new folder's add waits for its service to come online. |
 | `folders.missing_check` | `"1m"` | a length of time, at least 1s | host | A | How often the folders whose path is missing are looked at. |
-| `folders.history` | `true` | `true` or `false` | host | A | Keep one row per folder and local day: restarts, time not online and Claude Code versions. |
-| `folders.history_retention` | `"90d"` | a length of time, at least 1d, or `off` | host | A | The daily rows are deleted after this; off keeps them. |
+| `folders.history` | `true` | `true` or `false` | host | A | Keep one row per folder and local day (restarts, time not online and Claude Code versions), and one for each change of a folder's state. |
+| `folders.history_retention` | `"90d"` | a length of time, at least 1d, or `off` | host | A | The rows of the daily and the state record are deleted after this; off keeps them. |
 
 ### `folders.add_wait`
 
@@ -487,17 +487,17 @@ $ nestbox settings set folders.missing_check 10s
 
 ### `folders.history`
 
-`nestbox folders history` shows the rows.
+`nestbox folders history` shows the days and `nestbox folders states` the changes.
 
 ```console
-# Keep no daily record.
+# Keep neither record.
 $ nestbox settings set folders.history false
 ```
 
 ### `folders.history_retention`
 
 ```console
-# Keep the daily record for a year.
+# Keep both records for a year.
 $ nestbox settings set folders.history_retention 365d
 ```
 

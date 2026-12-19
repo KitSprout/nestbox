@@ -132,7 +132,8 @@ ALTER TABLE claudever_state ADD COLUMN last_outcome TEXT NOT NULL DEFAULT '';
 ALTER TABLE claudever_state ADD COLUMN last_success_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE claudever_state ADD COLUMN failing_since INTEGER NOT NULL DEFAULT 0;`}, {Version: 3, SQL: `
 ALTER TABLE claudever_versions ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE claudever_versions ADD COLUMN asked_now INTEGER NOT NULL DEFAULT 0;`}}
+ALTER TABLE claudever_versions ADD COLUMN asked_now INTEGER NOT NULL DEFAULT 0;`}, {Version: 4, SQL: `
+ALTER TABLE claudever_state ADD COLUMN last_found TEXT NOT NULL DEFAULT '';`}}
 
 // Option tunes the module, for tests.
 type Option func(*Module)
@@ -427,12 +428,12 @@ func (m *Module) saveState() {
 	}
 	m.write(func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT INTO claudever_state (id, channel, active, previous, rollout, last_check_at,
-			last_outcome, last_success_at, failing_since) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+			last_outcome, last_success_at, failing_since, last_found) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET channel = excluded.channel, active = excluded.active,
 			previous = excluded.previous, rollout = excluded.rollout, last_check_at = excluded.last_check_at,
 			last_outcome = excluded.last_outcome, last_success_at = excluded.last_success_at,
-			failing_since = excluded.failing_since`, m.channel, m.active, m.previous, ro, millis(m.chk.lastAt),
-			m.chk.outcome, millis(m.chk.lastSuccess), millis(m.chk.failingSince))
+			failing_since = excluded.failing_since, last_found = excluded.last_found`, m.channel, m.active, m.previous, ro, millis(m.chk.lastAt),
+			m.chk.outcome, millis(m.chk.lastSuccess), millis(m.chk.failingSince), m.chk.found)
 		return err
 	})
 }

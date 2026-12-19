@@ -19,25 +19,25 @@ import (
 
 // EntryOut is one kept item in a reply; the content is not in it.
 type EntryOut struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"`
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Time   string `json:"time"`
-	Reason string `json:"reason"`
-	Size   int    `json:"size"`
+	ID     string `json:"id" doc:"the item, as nestbox blocked read takes it"`
+	Kind   string `json:"kind" doc:"what it was, such as message"`
+	From   string `json:"from" doc:"who sent it"`
+	To     string `json:"to" doc:"whom it was for"`
+	Time   string `json:"time" doc:"when it was refused" is:"time"`
+	Reason string `json:"reason" doc:"why, as a code"`
+	Size   int    `json:"size" doc:"its size in bytes"`
 	// ContentTruncated says only the start of the content is kept; the
 	// list's own truncated says the list is cut.
-	ContentTruncated bool `json:"content_truncated"`
+	ContentTruncated bool `json:"content_truncated" doc:"whether only the start of its text is kept"`
 }
 
 // ListReply is the answer of a list.
 type ListReply struct {
-	Schema    int        `json:"schema"`
-	Host      string     `json:"host"`
-	Truncated bool       `json:"truncated"`
-	Total     int        `json:"total"`
-	Entries   []EntryOut `json:"entries"`
+	Schema    int        `json:"schema" doc:"the version of this answer's form"`
+	Host      string     `json:"host" doc:"this host's name"`
+	Truncated bool       `json:"truncated" doc:"whether rows were left out at the limit"`
+	Total     int        `json:"total" doc:"how many rows match, those left out included"`
+	Entries   []EntryOut `json:"entries" doc:"the kept items, newest first"`
 }
 
 // ReadReply is one kept item with its content.

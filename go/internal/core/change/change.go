@@ -258,42 +258,42 @@ type (
 		Outcome string `json:"outcome,omitempty"`
 	}
 	RecordReply struct {
-		ID          string `json:"id"`
-		Kind        string `json:"kind"`
-		Target      string `json:"target"`
-		State       string `json:"state"`
-		Reason      string `json:"reason,omitempty"`
-		Description string `json:"description"`
+		ID          string `json:"id" doc:"the change, as nestbox changes show takes it"`
+		Kind        string `json:"kind" doc:"what sort of change it is, such as setting or folder_add"`
+		Target      string `json:"target" doc:"what it changes: a setting, a folder or a file"`
+		State       string `json:"state" doc:"pending, applying, applied, failed, rejected, expired or superseded"`
+		Reason      string `json:"reason,omitempty" doc:"why it failed or ended"`
+		Description string `json:"description" doc:"the whole description a confirmation shows"`
 		// What is the change in one line, the first of the description's
 		// Change, so a list says what each change does.
-		What string `json:"what"`
+		What string `json:"what" doc:"the change in one line"`
 		// Folder is the folder the change is for, "" for the host.
-		Folder      string `json:"folder,omitempty"`
-		Source      string `json:"source"`
-		AskedBy     string `json:"asked_by"`
-		ConfirmedBy string `json:"confirmed_by,omitempty"`
+		Folder      string `json:"folder,omitempty" doc:"the folder it is for; absent for the host"`
+		Source      string `json:"source" doc:"where it was asked for"`
+		AskedBy     string `json:"asked_by" doc:"who asked: the terminal or a session"`
+		ConfirmedBy string `json:"confirmed_by,omitempty" doc:"who confirmed or rejected it"`
 		// ConfirmedByAddress is the address of the session that confirmed
 		// or rejected the change, when a session did and its address is
 		// known.
-		ConfirmedByAddress string    `json:"confirmed_by_address,omitempty"`
-		Created            time.Time `json:"created_at"`
-		Decided            time.Time `json:"decided_at,omitzero"`
-		Applied            time.Time `json:"applied_at,omitzero"`
-		Old                string    `json:"old,omitempty"`
-		New                string    `json:"new,omitempty"`
-		RevertOf           string    `json:"revert_of,omitempty"`
+		ConfirmedByAddress string    `json:"confirmed_by_address,omitempty" doc:"that session's address, when one did"`
+		Created            time.Time `json:"created_at" doc:"when it was asked for"`
+		Decided            time.Time `json:"decided_at,omitzero" doc:"when it was confirmed or rejected"`
+		Applied            time.Time `json:"applied_at,omitzero" doc:"when it was applied"`
+		Old                string    `json:"old,omitempty" doc:"the value before"`
+		New                string    `json:"new,omitempty" doc:"the value after"`
+		RevertOf           string    `json:"revert_of,omitempty" doc:"the change this one undoes"`
 		// RevertedBy is the applied change that undid this one; its own
 		// state stays as recorded.
-		RevertedBy string `json:"reverted_by,omitempty"`
+		RevertedBy string `json:"reverted_by,omitempty" doc:"the change that undid this one"`
 		// Expires is when a pending change expires; absent for one that
 		// never does (a direct edit) and once it is no longer pending.
-		Expires time.Time `json:"expires_at,omitzero"`
+		Expires time.Time `json:"expires_at,omitzero" doc:"when it expires unanswered, while it is pending"`
 	}
 	ListArgs struct {
 		All bool `json:"all,omitempty"`
 	}
 	ListReply struct {
-		Changes []RecordReply `json:"changes"`
+		Changes []RecordReply `json:"changes" doc:"the changes, newest first"`
 	}
 )
 

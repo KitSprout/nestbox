@@ -42,6 +42,10 @@ const (
 	// that shows it is over, keeps a service from being online; it is also
 	// how old the newest heartbeat may be before the heartbeats count as stale.
 	failureLineWindow = 3 * time.Minute
+	// staleLogAfter is how old the newest heartbeat must be before the log
+	// says so. An idle session sends one about every five minutes, so an age
+	// past failureLineWindow alone is nothing unusual.
+	staleLogAfter = 10 * time.Minute
 	// youngProcessAge: sessions younger than this are not counted.
 	youngProcessAge = 60 * time.Second
 	// trialStartInterval spaces the trial starts of a held folder whose

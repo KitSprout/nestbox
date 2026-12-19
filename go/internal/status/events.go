@@ -12,27 +12,27 @@ import (
 // EventItem is one event as status, `nestbox events` and the events tool
 // give it. An event of a code this version does not know is given as stored.
 type EventItem struct {
-	ID     EventID `json:"id"`
-	Code   string  `json:"code"`
-	Kind   string  `json:"kind"` // action, record or unknown
-	Known  bool    `json:"known"`
-	Host   string  `json:"host"`
-	Folder string  `json:"folder"`
-	What   string  `json:"what"`
-	ToDo   string  `json:"todo"`
+	ID     EventID `json:"id" doc:"the event, as nestbox events ack takes it"`
+	Code   string  `json:"code" doc:"what happened; docs/events.md lists the codes"`
+	Kind   string  `json:"kind" doc:"action (it needs you), record, or unknown for a code this version does not have"` // action, record or unknown
+	Known  bool    `json:"known" doc:"whether this version has the code"`
+	Host   string  `json:"host" doc:"this host's name"`
+	Folder string  `json:"folder" doc:"the folder it is about; empty for the host"`
+	What   string  `json:"what" doc:"what happened, as a sentence"`
+	ToDo   string  `json:"todo" doc:"what to do, as a sentence; empty when nothing"`
 	// Brief is the event's state in a few words; Text its two sentences as
 	// one line.
-	Brief    string     `json:"brief"`
-	Text     string     `json:"text"`
-	NeedsYou bool       `json:"needs_user"`
-	State    string     `json:"state"` // open, resolved or acknowledged; empty for a record
-	Started  time.Time  `json:"started_at"`
-	Updated  time.Time  `json:"updated_at"`
-	Ended    *time.Time `json:"ended_at"`
-	MarkedBy string     `json:"marked_by"`
+	Brief    string     `json:"brief" doc:"the event in a few words"`
+	Text     string     `json:"text" doc:"what and todo as one line"`
+	NeedsYou bool       `json:"needs_user" doc:"whether it waits for you now"`
+	State    string     `json:"state" doc:"open, resolved or acknowledged; empty for a record"` // open, resolved or acknowledged; empty for a record
+	Started  time.Time  `json:"started_at" doc:"when it began"`
+	Updated  time.Time  `json:"updated_at" doc:"when it last changed"`
+	Ended    *time.Time `json:"ended_at" doc:"when it was closed"`
+	MarkedBy string     `json:"marked_by" doc:"who acknowledged it"`
 	// MarkedByAddress is the address of the session that marked the event
 	// handled, when a session did and its address is known.
-	MarkedByAddress string `json:"marked_by_address,omitempty"`
+	MarkedByAddress string `json:"marked_by_address,omitempty" doc:"that session's address, when a session did"`
 }
 
 // withAddresses adds the address of each session that marked an event

@@ -25,6 +25,10 @@ on:
         description: "The full 40-character hash of the commit on main to build"
         required: true
         type: string
+      notes:
+        description: "The release's text, which scripts/release.sh --notes fills in; empty for a one-line note"
+        required: false
+        type: string
 
 concurrency:
   group: release
@@ -95,7 +99,15 @@ jobs:
           go run ./cmd/nestbox-release verify --version "$VERSION" --sums "$RUNNER_TEMP/out/SHA256SUMS" --sig "$RUNNER_TEMP/out/SHA256SUMS.sig"
 
       - name: Draft, upload, publish and check the tag
-        run: sh scripts/release-publish.sh "$VERSION" "$COMMIT" "$RUNNER_TEMP/out"
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -- "$VERSION" "$COMMIT" "$RUNNER_TEMP/out"
+          if [ -n "$NOTES" ]; then
+            printf '%s\n' "$NOTES" >"$RUNNER_TEMP/notes.md"
+            set -- "$@" "$RUNNER_TEMP/notes.md"
+          fi
+          sh scripts/release-publish.sh "$@"
 
   pages:
     needs: release

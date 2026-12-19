@@ -82,7 +82,7 @@ const eventsCut = 30
 
 // EventsReply is the events listing.
 type EventsReply struct {
-	Events []EventItem `json:"events"`
+	Events []EventItem `json:"events" doc:"the events, newest first"`
 }
 
 // AckArgs name the open event to mark handled.
@@ -137,7 +137,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":["integer","string"],"description":"An event's id, as listed: evt-5."}},"required":["id"]}`)},
 	)
 	d.Command(
-		decl.Command{Name: "status", Brief: "show the host, its folders and what needs attention",
+		decl.Command{Name: "status", JSON: jsonForm{}, Brief: "show the host, its folders and what needs attention",
 			Examples: []decl.Example{
 				{Line: "nestbox status", Doc: "See at a glance which folders are online and what needs you.", Output: "status"},
 				{Line: "nestbox status journal -v", Doc: "See the full status of one folder."},
@@ -149,7 +149,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Group: statusGroup, Render: renderStatus, NoFields: true, JSONArg: "verbose",
 			Help:  "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json shows all, with where and when each was read); <name> shows one folder.",
 			Flags: []decl.Flag{{Name: "v", Short: true, Field: "verbose", Doc: "the full status"}}},
-		decl.Command{Name: "events", Brief: "list open events",
+		decl.Command{Name: "events", JSON: EventsReply{}, Brief: "list open events",
 			Examples: []decl.Example{
 				{Line: "nestbox events", Doc: "List what needs you now.", Output: "events"},
 				{Line: "nestbox events --all --limit 100", Doc: "List the last 100 events, closed ones and records included."},
