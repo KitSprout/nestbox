@@ -1277,3 +1277,18 @@ func TestAKeeperTrialTellsWhenItEnds(t *testing.T) {
 	h.clk.Advance(3 * time.Minute)
 	h.healthTrial("h2", info("0.2.0", 1, 0, true))
 }
+
+func TestUpgradeKeeperKeepsTheTrialsTimeItWasGiven(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	nk := placeWarden(t, l, "0.2.0")
+	h := startHarnessWith(t, l, func(c *Config) { c.Exec = func(string, []string, []string) error { return nil } })
+	h.hello()
+	zero := ipc.Duration(0)
+	if r := h.request(ipc.Message{Type: ipc.TypeUpgradeKeeper, ID: "u", Exe: nk.exe, Version: "0.2.0", TrialTime: &zero}); !r.OK {
+		t.Fatalf("upgrade_keeper: %+v", r)
+	}
+	if tr := readState(t, l).KeeperTrial; tr == nil || tr.TrialTime == nil || *tr.TrialTime != 0 {
+		t.Fatalf("the trial's record %+v", tr)
+	}
+}

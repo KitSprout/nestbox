@@ -47,7 +47,7 @@ func (m *Module) keep() map[string]bool {
 		}
 	}
 	for name, v := range m.vers {
-		if v.State == "downloading" || v.State == rollout.StateCanary {
+		if v.State == stateDownloading || v.State == rollout.StateCanary {
 			add(name)
 		}
 	}

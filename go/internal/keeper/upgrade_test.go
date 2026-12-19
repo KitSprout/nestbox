@@ -1358,3 +1358,29 @@ func TestAWardenTrialTellsWhenItEnds(t *testing.T) {
 	h.clk.Advance(2 * time.Minute)
 	waitStateFile(t, h.layout, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" })
 }
+
+// The trial's time is kept with the trial, so the next keeper goes on with it.
+//
+//gate:slow starts the keeper twice over real wardens
+func TestATrialsTimeHoldsAcrossAKeeperRestart(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	fw := placeWarden(t, l, "0.2.0")
+	h := startHarness(t, l)
+	h.hello()
+	two := ipc.Duration(2 * time.Minute)
+	if r := h.request(ipc.Message{Type: ipc.TypeUpgradeWarden, ID: "u", Exe: fw.exe, Version: "0.2.0", TrialTime: &two}); !r.OK {
+		t.Fatalf("upgrade refused: %s", r.Error)
+	}
+	waitLaunches(t, fw.launches, 1)
+	h.keeperHello()
+	h.waitTrialStart(1)
+	h.stop()
+	h2 := startHarness(t, l)
+	waitLaunches(t, fw.launches, 2)
+	h2.keeperHello()
+	h2.sayHello("warden", "0.2.0")
+	h2.waitTrialHello("0.2.0", 2)
+	h2.clk.Advance(2 * time.Minute)
+	waitStateFile(t, l, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" })
+}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/decl"
 )
 
@@ -46,5 +47,26 @@ func TestVersionTellsOfASwitchToANewerVersionOnly(t *testing.T) {
 		if code != 0 || out.String() != c.want || errb.Len() != 0 {
 			t.Errorf("%s: exit %d, %q, %q; want %q", c.name, code, out.String(), errb.String(), c.want)
 		}
+	}
+}
+
+// silentClient never answers.
+type silentClient struct{}
+
+func (silentClient) Call(api.Request) (api.Response, error) { select {} }
+
+func TestVersionDoesNotWaitForAWardenThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	clk := clocktest.New(time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
+	var out bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Env{Decls: versionDecls(), Client: silentClient{}, Stdout: &out, Stderr: &bytes.Buffer{}, Clock: clk,
+			Version: "0.2.2"}, []string{"version"})
+	}()
+	clk.BlockUntil(1)
+	clk.Advance(versionAskTimeout)
+	if code := <-done; code != 0 || out.String() != "nestbox 0.2.2\n" {
+		t.Fatalf("exit %d, %q", code, out.String())
 	}
 }

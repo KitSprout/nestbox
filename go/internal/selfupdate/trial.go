@@ -3,6 +3,7 @@ package selfupdate
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +54,9 @@ func (m *Module) record(r ipc.Record) {
 	case ipc.RecordRolledBack:
 		if releases.ValidVersion(r.Version) {
 			m.setVersion(r.Version, stateBad, r.Detail, "")
+		}
+		if r.Version == m.st.Forced {
+			m.endOpts()
 		}
 		m.c.Log().Info("selfupdate.rollback", "a new nestbox version failed its trial and was rolled back",
 			"version", r.Version, "detail", r.Detail)
@@ -135,6 +139,23 @@ func (m *Module) advance() {
 		}
 	}
 	m.keeperUpgrade(k)
+	if bin, _ := os.Readlink(m.c.Layout().Bin()); m.st.Forced == v && k.Version == v && versionOf(bin) == v && !m.anyStale() {
+		m.endOpts()
+	}
+}
+
+// anyStale says whether some service still runs the previous plugin.
+func (m *Module) anyStale() bool {
+	return slices.ContainsFunc(m.c.Facts().Folders(), func(f string) bool { return m.staleService(f) != 0 })
+}
+
+// endOpts drops update now's options: the update they were given for is
+// complete or rolled back.
+func (m *Module) endOpts() {
+	if m.st.Opts != (coredecl.UpdateArgs{}) {
+		m.st.Opts = coredecl.UpdateArgs{}
+		m.saveState()
+	}
 }
 
 // staleService is the process id of the folder's running service when it
@@ -165,6 +186,40 @@ func (m *Module) askUpdate(a coredecl.UpdateArgs) {
 	m.asked.Now, m.asked.NoTrial = m.asked.Now || a.Now, m.asked.NoTrial || a.NoTrial
 }
 
+// hurryWaiting gives update now's options to the update the running version
+// is still in, whatever the check that follows finds.
+func (m *Module) hurryWaiting(a coredecl.UpdateArgs) {
+	v := m.c.Version()
+	if a == (coredecl.UpdateArgs{}) || !m.newerThanBin() && !m.anyStale() {
+		return
+	}
+	if x := m.vers[v]; x != nil && x.State == stateBad {
+		return // tried again only by a check that says so
+	}
+	m.giveOpts(v, a)
+	m.saveState()
+	m.advance()
+}
+
+// giveOpts records that update now asked for version v with options a, which
+// add to those given for it before.
+func (m *Module) giveOpts(v string, a coredecl.UpdateArgs) {
+	if m.st.Forced != v {
+		m.st.Opts = coredecl.UpdateArgs{}
+	}
+	m.st.Forced = v
+	m.st.Opts.Now, m.st.Opts.NoTrial = m.st.Opts.Now || a.Now, m.st.Opts.NoTrial || a.NoTrial
+}
+
+// newerThanBin says whether bin/nestbox still names a version before the
+// running one, as it does until the new keeper's trial is stable.
+func (m *Module) newerThanBin() bool {
+	v := m.c.Version()
+	bin, _ := os.Readlink(m.c.Layout().Bin())
+	old := versionOf(bin)
+	return !m.platform() && releases.ValidVersion(v) && releases.ValidVersion(old) && releases.Compare(v, old) > 0
+}
+
 // optsFor are the options update now gave for version v; none for another
 // version, so they end with the update they were given for.
 func (m *Module) optsFor(v string) coredecl.UpdateArgs {
@@ -189,9 +244,7 @@ func (m *Module) trialTime(v string) *ipc.Duration {
 // for every folder to be idle.
 func (m *Module) switching() (to string, done time.Time) {
 	v := m.c.Version()
-	bin, _ := os.Readlink(m.c.Layout().Bin())
-	if old := versionOf(bin); m.platform() || !releases.ValidVersion(v) || !releases.ValidVersion(old) ||
-		releases.Compare(v, old) <= 0 || !m.mayProceed() {
+	if !m.newerThanBin() || !m.mayProceed() {
 		return "", time.Time{}
 	}
 	if x := m.vers[v]; x != nil && x.State == stateBad {
@@ -201,11 +254,12 @@ func (m *Module) switching() (to string, done time.Time) {
 	trial := time.Duration(*m.trialTime(v))
 	switch t := k.Trial; {
 	case k.KnownGoodWarden != v:
-		ends := k.WardenTrialEnds
-		if ends.IsZero() {
-			ends = m.st.UpdatedAt.Add(trialUnknown)
+		if k.WardenTrialEnds.IsZero() {
+			// A keeper that says no end knows no other time than trialUnknown,
+			// for this trial and for the one it gives the new keeper.
+			return v, m.st.UpdatedAt.Add(2 * trialUnknown)
 		}
-		return v, ends.Add(trial)
+		return v, k.WardenTrialEnds.Add(trial)
 	case t != nil && t.Version == v && k.Version == v:
 		if t.Ends.IsZero() {
 			return v, m.c.Now()

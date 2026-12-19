@@ -61,7 +61,7 @@ func (m *Module) checkFiles() {
 	inUse := m.inUse()
 	var ts []target
 	for name, v := range m.vers {
-		if v.State == "downloading" || v.State == rollout.StateBad && !slices.Contains(inUse, name) {
+		if v.State == stateDownloading || v.State == rollout.StateBad && !slices.Contains(inUse, name) {
 			continue
 		}
 		ts = append(ts, target{Version: name, Exe: m.c.Layout().ClaudeExe(name), Link: m.c.Layout().ClaudeLink(name),

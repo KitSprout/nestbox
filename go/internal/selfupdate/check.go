@@ -236,15 +236,9 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	if m.asked != nil {
 		asked, requested, m.asked = *m.asked, true, nil
 	}
-	if requested && out.Version != "" && out.Outcome != outcomeRefused && out.Outcome != outcomeBad {
-		if m.st.Forced != out.Version {
-			m.st.Opts = coredecl.UpdateArgs{}
-		}
-		m.st.Forced = out.Version
-		m.st.Opts.Now, m.st.Opts.NoTrial = m.st.Opts.Now || asked.Now, m.st.Opts.NoTrial || asked.NoTrial
-		if out.Outcome == outcomeCurrent && asked != (coredecl.UpdateArgs{}) {
-			defer m.advance() // the options are for what waits already
-		}
+	if older := out.Outcome == outcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && !older &&
+		out.Outcome != outcomeRefused && out.Outcome != outcomeBad {
+		m.giveOpts(out.Version, asked)
 	}
 	switch {
 	case out.Refused != nil:

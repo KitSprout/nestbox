@@ -262,7 +262,7 @@ var limits = []decl.Limit{
 			"install relies on where nestbox was obtained."},
 	{Name: "keeper_update_all_offline",
 		Text: "A new keeper takes every folder briefly offline together: it waits until every folder is idle, or " +
-			"goes at once when update.restart is now."},
+			"goes at once when update.restart is now or update run says --now."},
 	{Name: "platform_restarts_everything", Environments: []string{"ha-addon"},
 		Text: "In the Home Assistant add-on the platform installs nestbox's updates and decides when; each update " +
 			"restarts everything, so every folder goes briefly offline together."},
@@ -480,6 +480,7 @@ func (m *Module) update(r *core.UpdateRequest) {
 		return
 	}
 	m.askUpdate(r.Args)
+	m.hurryWaiting(r.Args)
 	if !m.check(true) {
 		r.AnswerState(Name, "nestbox", "nestbox is already being checked.",
 			map[string]any{"checking": true, "started": false})
