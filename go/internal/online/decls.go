@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
+	"nestbox/internal/textfmt"
 )
 
 // Name is the module's name; its table is prefixed with it.
@@ -38,13 +39,13 @@ var (
 		settings.Example("5m", "Be told after five minutes."))
 	keyHistory = settings.Bool("folders.history", true, decl.Host,
 		settings.Confirm(decl.AtOnce),
-		settings.Doc("Keep one row per folder and local day: restarts, time not online and Claude Code versions."),
-		settings.Details("`nestbox folders history` shows the rows."),
-		settings.Example("false", "Keep no daily record."))
+		settings.Doc("Keep one row per folder and local day (restarts, time not online and Claude Code versions), and one for each change of a folder's state."),
+		settings.Details("`nestbox folders history` shows the days and `nestbox folders states` the changes."),
+		settings.Example("false", "Keep neither record."))
 	keyHistoryRetention = settings.DurationOrOff("folders.history_retention", "2160h", decl.Host,
 		settings.Confirm(decl.AtOnce), settings.Min(24*time.Hour),
-		settings.Doc("The daily rows are deleted after this; off keeps them."),
-		settings.Example("365d", "Keep the daily record for a year."))
+		settings.Doc("The rows of the daily and the state record are deleted after this; off keeps them."),
+		settings.Example("365d", "Keep both records for a year."))
 )
 
 // formOutput is the wording of folder_down that quotes the last line its
@@ -197,6 +198,17 @@ CREATE INDEX online_daily_start ON online_daily (day_start);`},
 	// warden restart does not start the count again.
 	{Version: 5, SQL: `
 ALTER TABLE online_runtime ADD COLUMN cut_from INTEGER NOT NULL DEFAULT 0;`},
+	// The state record: a row where a folder's state begins, which holds
+	// until the folder's next row.
+	{Version: 6, SQL: `
+CREATE TABLE online_states (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	folder TEXT NOT NULL,
+	at INTEGER NOT NULL,
+	state TEXT NOT NULL,
+	reason TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX online_states_folder ON online_states (folder, id);`},
 }
 
 // Declare lists the module's declarations.
@@ -251,7 +263,29 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "OFFLINE", Field: "offline_seconds", Seconds: true},
 				{Head: "UNOBSERVED", Field: "unobserved_seconds", Seconds: true},
 				{Head: "VERSIONS", Field: "versions"}}}})
-	d.Table("online_runtime", "online_daily")
+	d.Op(decl.Op{Name: OpStates, Kind: decl.Query, Args: StatesArgs{}, Reply: StatesReply{},
+		Doc: "List when each folder's state changed, newest first: the state, its reason, from when and until when; a time nobody watched is listed as unobserved."})
+	d.Command(decl.Command{Name: "folders states", Brief: "list when folders came online or went offline",
+		Examples: []decl.Example{
+			{Line: "nestbox folders states --folder journal --since 7d", Doc: "See when a folder was offline in the last seven days, and why."},
+			{Line: "nestbox folders states --since 2026-12-01 --limit 0 --json", Doc: "Give a program every change since a date."},
+		},
+		Details: "Each row is a stretch of one folder in one state, up to the folder's next row; UNTIL is empty for the " +
+			"state now. STATE is as `nestbox status` shows it, or `unobserved` while the host or nestbox was not running " +
+			"for more than three minutes, or `removed` once the folder was taken off the list.\n\n" +
+			"The record is kept with the daily one: for `folders.history_retention`, and while `folders.history` is on.",
+		Kind: decl.CommandQuery, Op: OpStates, Group: "folders",
+		Synopsis: "nestbox folders states [--folder <name>] [--since <time>] [--until <time>]",
+		Help:     "List when each folder came online, went offline or changed otherwise, newest first; 50 rows unless --limit says otherwise.",
+		Flags: []decl.Flag{
+			{Name: "folder", Value: "name", Doc: "only this folder"},
+			{Name: "since", Value: "time", Doc: "only states that lasted into this time or this long ago"},
+			{Name: "until", Value: "time", Doc: "only states that began up to this time or this long ago"}},
+		List: &decl.List{Rows: "states", Limit: fixedStatesRows, LimitArg: true, Key: "folder", Empty: "No state record matches.",
+			Columns: []decl.Column{{Head: "FROM", Field: "from", Time: true}, {Head: "UNTIL", Field: "until", Time: true},
+				{Head: "FOLDER", Field: "folder", Key: true}, {Head: "STATE", Field: "state"},
+				{Head: "REASON", Field: "reason", Words: textfmt.StateReasons}}}})
+	d.Table("online_runtime", "online_daily", "online_states")
 	d.Migration(migrations...)
 	d.Limit(limits...)
 }

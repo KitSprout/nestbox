@@ -1,0 +1,223 @@
+package online
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"nestbox/internal/core"
+	"nestbox/internal/store"
+)
+
+// The state record keeps when each folder's state changed, beside the daily
+// record and under its settings: one row where a state begins, which holds
+// until the folder's next row. A time nobody watched is a state of its own.
+
+const (
+	// OpStates is the query of the state record.
+	OpStates = "folders_states"
+	// fixedStatesRows is the number of rows the command shows without a limit.
+	fixedStatesRows = 50
+	// statesSchema is the version of the query's reply.
+	statesSchema = 1
+)
+
+// The states of the record beside the online verdict's own.
+const (
+	// stateDisabled: the folder is listed and disabled.
+	stateDisabled = "disabled"
+	// stateRemoved: the folder was taken off the list.
+	stateRemoved = "removed"
+	// stateUnobserved: the host or nestbox was not running, or the record
+	// was off.
+	stateUnobserved = "unobserved"
+)
+
+// StatesArgs select rows, as HistoryArgs do; a stretch is in when it
+// overlaps the range.
+type StatesArgs struct {
+	Folder string `json:"folder,omitempty"`
+	Since  string `json:"since,omitempty"`
+	Until  string `json:"until,omitempty"`
+	Limit  *int   `json:"limit,omitempty"`
+}
+
+// StatesReply is the state record, the newest stretch first.
+type StatesReply struct {
+	Schema    int        `json:"schema"`
+	Host      string     `json:"host"`
+	Truncated bool       `json:"truncated"`
+	Total     int        `json:"total"`
+	Recording Recording  `json:"recording"`
+	States    []StateRow `json:"states"`
+}
+
+// StateRow is a stretch of one folder in one state.
+type StateRow struct {
+	Folder string     `json:"folder"`
+	State  string     `json:"state"`
+	Reason *string    `json:"reason"`
+	From   time.Time  `json:"from"`
+	Until  *time.Time `json:"until"`
+}
+
+// stateKept is a state and its reason code.
+type stateKept struct{ State, Reason string }
+
+// stateNow is the folder's state as the record keeps it; the zero value
+// while it is not known yet, as just after a warden's start.
+func (m *Module) stateNow(folder string, t *dayTrack) stateKept {
+	en, known := m.c.Facts().Enabled(folder)
+	v := m.c.Facts().Online(folder)
+	switch {
+	case !known && t.kept.State == "", !known && !t.open:
+		return stateKept{}
+	case !known:
+		return stateKept{State: stateRemoved}
+	case !en:
+		return stateKept{State: stateDisabled}
+	case v.State == StateOnline, v.State == StateStarting, v.State == StateDown, v.State == StateNeedsAction:
+		return stateKept{v.State, v.Reason}
+	}
+	return stateKept{}
+}
+
+// stateRows are the rows to add now: the time not watched since from, when
+// it was long enough to count, and the state now when it is another one than
+// the last row's.
+func stateRows(kept, now stateKept, from, at time.Time) []stateChange {
+	var out []stateChange
+	if !from.IsZero() && kept.State != "" && kept.State != stateUnobserved && at.Sub(from) > unseenAfter {
+		kept = stateKept{State: stateUnobserved}
+		out = append(out, stateChange{from, kept})
+	}
+	if now.State != "" && now != kept {
+		out = append(out, stateChange{at, now})
+	}
+	return out
+}
+
+type stateChange struct {
+	at time.Time
+	stateKept
+}
+
+// writeStates adds rows to the folder's record.
+func writeStates(tx *store.Tx, folder string, rows []stateChange) error {
+	for _, r := range rows {
+		if _, err := tx.Exec(`INSERT INTO online_states (folder, at, state, reason) VALUES (?, ?, ?, ?)`,
+			folder, r.at.UnixMilli(), r.State, r.Reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// loadStates reads each folder's last row.
+func (m *Module) loadStates(tx *store.Tx) error {
+	rows, err := tx.Query(`SELECT folder, state, reason FROM online_states
+		WHERE id IN (SELECT MAX(id) FROM online_states GROUP BY folder)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var folder string
+		var s stateKept
+		if err := rows.Scan(&folder, &s.State, &s.Reason); err != nil {
+			return err
+		}
+		if s.State != stateRemoved {
+			m.track(folder).kept = s
+		}
+	}
+	return rows.Err()
+}
+
+// sweepStates deletes the stretches that ended before the time, and a
+// removed folder's last row with them.
+func sweepStates(tx *store.Tx, before time.Time) error {
+	_, err := tx.Exec(`DELETE FROM online_states WHERE at < ?1 AND (state = ?2 OR EXISTS (
+		SELECT 1 FROM online_states n WHERE n.folder = online_states.folder AND n.id > online_states.id AND n.at < ?1))`,
+		before.UnixMilli(), stateRemoved)
+	return err
+}
+
+// statesOp answers the state record.
+func (m *Module) statesOp(call *core.Call) {
+	var a StatesArgs
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	now, loc := m.c.Now(), m.location()
+	where, args := []string{"1 = 1"}, []any{}
+	if a.Folder != "" {
+		where, args = append(where, "folder = ?"), append(args, a.Folder)
+	}
+	if a.Since != "" {
+		t, err := historyTime(a.Since, now, loc)
+		if err != nil {
+			badArgs(call, "since: %v", err)
+			return
+		}
+		where, args = append(where, "(until IS NULL OR until > ?)"), append(args, t.UnixMilli())
+	}
+	if a.Until != "" {
+		t, err := historyTime(a.Until, now, loc)
+		if err != nil {
+			badArgs(call, "until: %v", err)
+			return
+		}
+		where, args = append(where, "at <= ?"), append(args, t.UnixMilli())
+	}
+	limit := 0 // no cap
+	if a.Limit != nil {
+		if limit = *a.Limit; limit < 0 {
+			badArgs(call, "limit: must be 0 or more")
+			return
+		}
+	}
+	m.settleAll()
+	rep := StatesReply{Schema: statesSchema, Host: m.c.Host(), States: []StateRow{}, Recording: m.recordingState()}
+	from := ` FROM (SELECT id, folder, state, reason, at, LEAD(at) OVER (PARTITION BY folder ORDER BY id) AS until
+		FROM online_states) WHERE ` + strings.Join(where, " AND ")
+	err := m.c.Tx(func(tx *store.Tx) error {
+		if err := tx.QueryRow(`SELECT count(*)`+from, args...).Scan(&rep.Total); err != nil {
+			return err
+		}
+		q, qargs := `SELECT folder, state, reason, at, until`+from+` ORDER BY at DESC, id DESC`, args
+		if limit > 0 {
+			q, qargs = q+` LIMIT ?`, append(slices.Clone(args), limit)
+		}
+		rows, err := tx.Query(q, qargs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r StateRow
+			var reason string
+			var at int64
+			var until *int64
+			if err := rows.Scan(&r.Folder, &r.State, &reason, &at, &until); err != nil {
+				return err
+			}
+			if r.From = time.UnixMilli(at).UTC(); reason != "" {
+				r.Reason = &reason
+			}
+			if until != nil {
+				t := time.UnixMilli(*until).UTC()
+				r.Until = &t
+			}
+			rep.States = append(rep.States, r)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		call.FailErr(err)
+		return
+	}
+	rep.Truncated = limit > 0 && rep.Total > len(rep.States)
+	call.Reply(rep)
+}

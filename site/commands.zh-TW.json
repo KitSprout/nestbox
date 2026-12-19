@@ -507,6 +507,42 @@
     "en": "List every day since a date, for every folder.",
     "to": "列出某個日期以後的每一天，包含所有資料夾。"
   },
+  "folders states/help": {
+    "en": "List when each folder came online, went offline or changed otherwise, newest first; 50 rows unless --limit says otherwise.",
+    "to": "列出每個資料夾何時上線、離線或有其他變化，最新的在前；沒有指定 --limit 時列出 50 列。"
+  },
+  "folders states/details/1": {
+    "en": "Each row is a stretch of one folder in one state, up to the folder's next row; UNTIL is empty for the state now. STATE is as `nestbox status` shows it, or `unobserved` while the host or nestbox was not running for more than three minutes, or `removed` once the folder was taken off the list.",
+    "to": "每一列是一個資料夾維持同一個狀態的一段時間，直到它的下一列為止；目前的狀態沒有 UNTIL。STATE 與 `nestbox status` 顯示的相同；主機或 Nestbox 超過三分鐘沒有執行時是 `unobserved`，資料夾移出清單後是 `removed`。"
+  },
+  "folders states/details/2": {
+    "en": "The record is kept with the daily one: for `folders.history_retention`, and while `folders.history` is on.",
+    "to": "這份紀錄跟每日紀錄一起保留：保留 `folders.history_retention` 這麼久，`folders.history` 開啟時才記錄。"
+  },
+  "folders states/list": {
+    "en": "A list with the columns FROM, UNTIL, FOLDER, STATE, REASON; `-q` prints only the folders, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 FROM, UNTIL, FOLDER, STATE, REASON；`-q` 只印出資料夾名稱，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
+  },
+  "folders states/options/--folder <name>": {
+    "en": "only this folder",
+    "to": "只列出這個資料夾"
+  },
+  "folders states/options/--since <time>": {
+    "en": "only states that lasted into this time or this long ago",
+    "to": "只列出持續到這個時間以後，或這段時間以內的狀態"
+  },
+  "folders states/options/--until <time>": {
+    "en": "only states that began up to this time or this long ago",
+    "to": "只列出在這個時間以前，或這段時間以前開始的狀態"
+  },
+  "folders states/examples/1": {
+    "en": "See when a folder was offline in the last seven days, and why.",
+    "to": "查看資料夾最近七天何時離線，以及原因。"
+  },
+  "folders states/examples/2": {
+    "en": "Give a program every change since a date.",
+    "to": "把某個日期以後的每次變化交給程式使用。"
+  },
   "inbox/about": {
     "en": "The host's inbox: messages for its folders and sessions.",
     "to": "主機的收件夾：給資料夾與對話的訊息。"

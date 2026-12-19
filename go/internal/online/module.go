@@ -238,6 +238,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Handle(OpRestart, m.restart)
 	c.Handle(OpHistory, m.historyOp)
+	c.Handle(OpStates, m.statesOp)
 	c.On(core.OnFact(facts.FactService, core.Observe, m.onService))
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, m.onEnabled))
 	c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, m.onRestarting))

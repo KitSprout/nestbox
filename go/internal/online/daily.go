@@ -163,6 +163,7 @@ type dayTrack struct {
 	online  bool
 	version string
 	gapFrom time.Time // an earlier warden's last look, until this warden's first
+	kept    stateKept // the state record's last row
 }
 
 func (m *Module) track(folder string) *dayTrack {
@@ -194,7 +195,10 @@ func (m *Module) startDaily() {
 			}
 			m.track(folder).gapFrom = time.UnixMilli(at)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return m.loadStates(tx)
 	})
 	if err != nil {
 		m.c.Log().WarnErr("online.daily", logx.Code(err, "db_read"), "the daily record could not be read")
@@ -250,7 +254,8 @@ func (m *Module) look(folder string) (en, online bool, version string) {
 func (m *Module) settleIfChanged(folder string) {
 	t := m.track(folder)
 	en, online, version := m.look(folder)
-	if t.open && recordingOn(m) && t.en == en && t.online == online && t.version == version {
+	if s := m.stateNow(folder, t); t.open && recordingOn(m) && t.en == en && t.online == online && t.version == version &&
+		(s == t.kept || s.State == "") {
 		return
 	}
 	m.settle(folder)
@@ -277,9 +282,9 @@ func (m *Module) settle(folder string) {
 	running := srv.State == ipc.StateRunning
 	if !m.recording() {
 		if t.open || !t.gapFrom.IsZero() {
-			m.closeRows(folder)
+			m.closeRows(folder, t)
 		}
-		*t = dayTrack{}
+		*t = dayTrack{kept: t.kept}
 		return
 	}
 	type add struct {
@@ -311,7 +316,16 @@ func (m *Module) settle(folder string) {
 		spread(t.gapFrom, false, true)
 	}
 	closing := !en && (t.open && t.en || !t.gapFrom.IsZero())
+	unseenFrom := t.gapFrom
+	if t.open {
+		unseenFrom = t.last
+	}
+	kept := t.kept
+	changes := stateRows(kept, m.stateNow(folder, t), unseenFrom, now)
 	err := m.c.Tx(func(tx *store.Tx) error {
+		if err := writeStates(tx, folder, changes); err != nil {
+			return err
+		}
 		for _, a := range adds {
 			if err := addToDay(tx, folder, a.span, a.d); err != nil {
 				return err
@@ -334,7 +348,10 @@ func (m *Module) settle(folder string) {
 			"folder", folder)
 		return
 	}
-	*t = dayTrack{open: true, last: now, en: en, online: online, version: version}
+	if n := len(changes); n > 0 {
+		kept = changes[n-1].stateKept
+	}
+	*t = dayTrack{open: true, last: now, en: en, online: online, version: version, kept: kept}
 }
 
 // countRestart adds one restart to the day it happened in.
@@ -357,10 +374,25 @@ func (m *Module) countRestart(folder, reason string) {
 	}
 }
 
-func (m *Module) closeRows(folder string) {
-	err := m.c.Tx(func(tx *store.Tx) error { return closeFolderRows(tx, folder) })
+// closeRows ends the folder's records when they are turned off: from now on
+// nobody watches.
+func (m *Module) closeRows(folder string, t *dayTrack) {
+	var rows []stateChange
+	if off := (stateKept{State: stateUnobserved}); t.kept.State != "" && t.kept != off {
+		rows = []stateChange{{m.c.Now(), off}}
+	}
+	err := m.c.Tx(func(tx *store.Tx) error {
+		if err := writeStates(tx, folder, rows); err != nil {
+			return err
+		}
+		return closeFolderRows(tx, folder)
+	})
 	if err != nil {
 		m.c.Log().WarnErr("online.daily", logx.Code(err, "db_write"), "the daily record could not be closed", "folder", folder)
+		return
+	}
+	if len(rows) > 0 {
+		t.kept = rows[0].stateKept
 	}
 }
 
@@ -407,8 +439,11 @@ func (m *Module) sweepDaily(data any) {
 		return
 	}
 	err := m.c.Tx(func(tx *store.Tx) error {
-		_, err := tx.Exec(`DELETE FROM online_daily WHERE day_end < ?`, s.At.Add(-ret.V).UnixMilli())
-		return err
+		before := s.At.Add(-ret.V)
+		if _, err := tx.Exec(`DELETE FROM online_daily WHERE day_end < ?`, before.UnixMilli()); err != nil {
+			return err
+		}
+		return sweepStates(tx, before)
 	})
 	if err != nil {
 		m.c.Log().WarnErr("online.sweep", logx.Code(err, "db_write"), "old daily rows could not be deleted")
