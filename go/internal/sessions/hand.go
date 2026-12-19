@@ -3,12 +3,11 @@ package sessions
 import (
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"nestbox/internal/core"
-	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/store"
@@ -33,7 +32,7 @@ func (m *Module) onHandSignal(s core.Signal) {
 		_ = json.Unmarshal(s.Payload, &in)
 	}
 	str := func(v any) string { t, _ := v.(string); return t }
-	folder := m.folderOf(str(in.Cwd))
+	folder := core.FolderAt(m.c, str(in.Cwd))
 	if folder == "" {
 		return
 	}
@@ -45,7 +44,7 @@ func (m *Module) onHandSignal(s core.Signal) {
 		return
 	}
 	now := m.c.Now()
-	handPID, active := 0, false
+	hand, active := handProcess{}, false
 	err := m.c.Tx(func(tx *store.Tx) error {
 		cv, err := loadSession(tx, id)
 		if err != nil {
@@ -83,14 +82,16 @@ func (m *Module) onHandSignal(s core.Signal) {
 		}
 		cv.localID = str(in.SessionID)
 		if pid, err := strconv.Atoi(strings.TrimPrefix(s.Session, "pid:")); err == nil && strings.HasPrefix(s.Session, "pid:") {
-			cv.tr.HandPID = pid
+			if cv.tr.HandPID != pid {
+				cv.tr.HandPID, cv.tr.HandStart = pid, time.Time{}
+			}
 		}
-		handPID, active = cv.tr.HandPID, cv.state == stateActive
+		hand, active = handProcess{cv.tr.HandPID, cv.tr.HandStart}, cv.state == stateActive
 		return saveSession(tx, cv, now)
 	})
 	if err == nil {
-		if active && handPID != 0 {
-			m.handPIDs[id] = handPID
+		if active && hand.pid != 0 {
+			m.handPIDs[id] = hand
 		} else {
 			delete(m.handPIDs, id)
 		}
@@ -101,30 +102,23 @@ func (m *Module) onHandSignal(s core.Signal) {
 	}
 }
 
-// folderOf is the listed folder whose path holds dir (the deepest one), from
-// the launch specifications the keeper holds; "" when none does.
-func (m *Module) folderOf(dir string) string {
-	if dir == "" {
-		return ""
+// handProcess is the process of a session opened by hand: its id, and its
+// start when it is known.
+type handProcess struct {
+	pid   int
+	start time.Time
+}
+
+// gone says whether the process is no more: none has its id, or another one
+// was given it since. A start that differs does not tell alone: on Linux it
+// is worked out from the boot time, which moves when the clock is set, so a
+// Claude Code with that id still counts as the session.
+func (h handProcess) gone(p proc.Proc) bool {
+	info, err := p.Get(h.pid)
+	if err != nil {
+		return errors.Is(err, proc.ErrNotFound)
 	}
-	dirs := []string{filepath.Clean(dir)}
-	if r, err := fsx.RealPath(dir); err == nil && r != dirs[0] {
-		dirs = append(dirs, r)
-	}
-	best, bestLen := "", -1
-	for _, f := range m.c.Facts().Folders() {
-		sp, ok := m.c.Facts().Spec(f)
-		if !ok || sp.Cwd == "" {
-			continue
-		}
-		root := filepath.Clean(sp.Cwd)
-		for _, d := range dirs {
-			if (d == root || strings.HasPrefix(d, root+string(filepath.Separator))) && len(root) > bestLen {
-				best, bestLen = f, len(root)
-			}
-		}
-	}
-	return best
+	return !h.start.IsZero() && !proc.SameStart(info.Start, h.start) && !proc.IsClaude(info)
 }
 
 // endDeadHand ends the sessions opened by hand whose process is gone
@@ -132,8 +126,8 @@ func (m *Module) folderOf(dir string) string {
 // are looked at, and the record is read only when one of them is gone.
 func (m *Module) endDeadHand() {
 	var dead []string
-	for id, pid := range m.handPIDs {
-		if _, gone := m.proc.Get(pid); errors.Is(gone, proc.ErrNotFound) {
+	for id, hand := range m.handPIDs {
+		if hand.gone(m.proc) {
 			dead = append(dead, id)
 		}
 	}

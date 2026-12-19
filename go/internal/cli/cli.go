@@ -80,6 +80,16 @@ type Env struct {
 	// shows the error it returns. With opts.JSON it gives back its result
 	// line, which the command line prints as JSON.
 	Setup func(name string, opts SetupOptions) (code int, result string, err error)
+	// Getwd, Environ and Exec are the current folder, the environment and
+	// the call that makes this process another program, which returns only
+	// when it fails, for nestbox claude; without Exec it opens nothing, and
+	// the other two are the process's own when nil.
+	Getwd   func() (string, error)
+	Environ func() []string
+	Exec    func(exe string, argv, env []string) error
+	// Offline reads what nestbox claude goes by when the warden does not
+	// answer.
+	Offline func() (Offline, error)
 	// OutDir is where diag bundle writes its archive; empty: the current
 	// folder.
 	OutDir string
@@ -255,6 +265,16 @@ func (r *run) dispatchWith(args, shared []string) int {
 		}
 		r.json = slices.Contains(args, "--json") || slices.Contains(shared, "--json")
 		return r.usage(nil, "unknown option %q", args[0])
+	}
+	if c.PassArgs {
+		// What follows the command is another program's; nestbox's own answer,
+		// when it does not start that, follows the options before the word.
+		r.json = slices.Contains(shared, "--json")
+		if len(rest) == 0 || rest[0] != "--help" && rest[0] != "-h" {
+			r.cmd = c
+			return runClaude(r, rest)
+		}
+		rest = rest[:1]
 	}
 	return r.runCommand(c, append(shared, rest...))
 }

@@ -11,6 +11,7 @@ Settings of the host that belong to no larger group.
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `changes.expiry` | `"1d"` | a length of time | host | A | A pending change expires after this. |
+| `claude.remote_control` | `true` | `true` or `false` | host | A | Open Claude Code with Remote Control on when you run `nestbox claude`. |
 | `env.exclude` | `[]` | a list of texts | host | As | Names of variables the login shell gives that services do not get. |
 | `host_name` | `the hostname` | lowercase letters, digits and hyphens, at most 32 characters | host | As | This host's name in session addresses and in the app: lowercase letters, digits and hyphens, at most 32; earlier names still resolve. |
 | `log.debug` | `[]` | a list of texts | host | A | Components, folder:\<name> or * logged at debug level. |
@@ -25,6 +26,15 @@ A change that waits longer is marked expired and nothing is applied; ask for it 
 ```console
 # Give yourself three days to answer.
 $ nestbox settings set changes.expiry 3d
+```
+
+### `claude.remote_control`
+
+With it on, the session you open in the terminal is also in the Claude app. It says nothing about a `claude` you run yourself; Claude Code's own setting `remoteControlAtStartup` does.
+
+```console
+# Open sessions that stay in the terminal.
+$ nestbox settings set claude.remote_control false
 ```
 
 ### `env.exclude`

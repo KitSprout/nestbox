@@ -81,7 +81,7 @@ var everydayHelp = []string{
 	"  settings                    show settings",
 	"  settings set <key> <value>  change a setting",
 	"",
-	"Run 'nestbox help all' for the other commands (update, login, usage, logs, diag, backup, inbox, blocked, install).",
+	"Run 'nestbox help all' for the other commands (claude, update, login, usage, logs, diag, backup, inbox, blocked, install).",
 	"Run 'nestbox help <command>' for more about a command.",
 }
 
@@ -129,7 +129,7 @@ func (r *run) allList() {
 // allOrder is the order of help all by a command's first word: the
 // folders, the sessions history, the changes and settings, the versions, the login and usage, the
 // diagnostics, the backup, the messages, the setup.
-var allOrder = []string{"folders", "expire", "sessions", "changes", "settings", "update", "login", "usage", "time", "logs", "diag",
+var allOrder = []string{"folders", "expire", "sessions", "claude", "changes", "settings", "update", "login", "usage", "time", "logs", "diag",
 	"backup", "inbox", "blocked", "install", "uninstall", "autostart", "version"}
 
 func allRank(c command) int {
@@ -236,6 +236,7 @@ var argDocs = map[string]string{
 	"<time>":          "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d",
 	"<action>":        "what happens at expiry: disable or remove",
 	"<address-or-id>": "a session's address or id",
+	"<argument>":      "an argument for Claude Code, passed on as it is",
 	"<state>":         "done, skipped or unread",
 	"<key_path>":      "a Claude Code setting's key path, such as permissions.allow",
 	"status <name>":   "one folder: the host line and that folder's row",
@@ -295,7 +296,11 @@ func (r *run) commandHelp(c command) int {
 	if takesFields(c.Command) {
 		opts = append(opts, [2]string{"--fields <a,b,c>", "only these fields; with --json"})
 	}
-	opts = append(opts, sharedOptions...)
+	if c.PassArgs {
+		opts = append(opts, [2]string{"-h, --help", "usage and examples, as the first argument"})
+	} else {
+		opts = append(opts, sharedOptions...)
+	}
 	o.Blank()
 	o.Heading("Options:")
 	o.Entries(2, opts)

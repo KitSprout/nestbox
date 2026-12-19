@@ -23,6 +23,18 @@
     "en": "Give yourself three days to answer.",
     "to": "給自己三天的時間回答。"
   },
+  "claude.remote_control/doc": {
+    "en": "Open Claude Code with Remote Control on when you run `nestbox claude`.",
+    "to": "執行 `nestbox claude` 時，開啟 Claude Code 並啟用 Remote Control。"
+  },
+  "claude.remote_control/details/1": {
+    "en": "With it on, the session you open in the terminal is also in the Claude app. It says nothing about a `claude` you run yourself; Claude Code's own setting `remoteControlAtStartup` does.",
+    "to": "開啟時，在終端機開的對話也會出現在 Claude app。它不影響你自己執行的 `claude`；那由 Claude Code 自己的設定 `remoteControlAtStartup` 決定。"
+  },
+  "claude.remote_control/examples/1": {
+    "en": "Open sessions that stay in the terminal.",
+    "to": "開啟只留在終端機裡的對話。"
+  },
   "env.exclude/doc": {
     "en": "Names of variables the login shell gives that services do not get.",
     "to": "登入 shell 提供、但不要給服務的變數名稱。"

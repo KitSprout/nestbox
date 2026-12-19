@@ -58,6 +58,8 @@ type world struct {
 	// list, when set, makes the world the folder list (so a test can remove
 	// a folder) instead of the harness.
 	list []string
+	// cwd gives every folder but c the path /srv/<name> in its launch spec.
+	cwd bool
 }
 
 func newWorld() *world {
@@ -72,6 +74,13 @@ func (w *world) Declare(d *decl.Decl) {
 }
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	if w.cwd {
+		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
+			if folder != "c" {
+				d.Cwd = "/srv/" + folder
+			}
+		}))
+	}
 	for _, f := range w.list {
 		c.Publish(facts.SetEnabled(f, true))
 	}

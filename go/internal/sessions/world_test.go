@@ -49,6 +49,7 @@ type world struct {
 	t    *testing.T
 	proc *coretest.FakeProc
 	c    core.Core
+	v    *versions // its c is the handle of the newest start
 }
 
 const servicePID = 500
@@ -77,7 +78,7 @@ func newWorldFull(t *testing.T, claude, mode string, env []string, before func(l
 		}
 	}},
 		v, sessions.New(sessions.WithProc(p)))
-	w := &world{Harness: h, t: t, proc: p, c: v.c}
+	w := &world{Harness: h, t: t, proc: p, c: v.c, v: v}
 	// A short turn timeout keeps the tests' clock walks short.
 	os.MkdirAll(filepath.Dir(h.Layout.HostSettings()), 0o700)
 	if err := os.WriteFile(h.Layout.HostSettings(), []byte("schema = 1\nsessions.turn_timeout = \"2m\"\n"), 0o600); err != nil {

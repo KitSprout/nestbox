@@ -387,6 +387,10 @@ type Command struct {
 	// prints on standard error at a person's terminal while it waits, what
 	// it waits for ending in "..." ("Asking Claude Code for the usage...").
 	Waiting string
+	// PassArgs says every word after the command goes to the program it runs
+	// as it is given: nestbox reads only --help or -h as the first one, and
+	// its shared options do not apply.
+	PassArgs bool
 }
 
 // Example is one command line that shows a command in use.

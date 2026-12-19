@@ -2,7 +2,8 @@
 // nestbox's tests. It imitates the parts nestbox runs: --version,
 // remote-control --help, remote-control as a service, auth status (--json and
 // --text), auth login on a terminal, and print mode with stream-json input
-// answering /usage. Tests
+// answering /usage, and a session opened in a terminal as a process that only
+// stays. Tests
 // that need more of Claude Code add keys to Control and modes here.
 //
 // Two ways run it: cmd/fakeclaude is a thin executable around Main, for
@@ -94,6 +95,9 @@ type Control struct {
 	// (a downloaded one, versions/claude/<version>/claude): that copy
 	// reports the version as its own and takes the service shape listed for it.
 	Versions map[string]Service `json:"versions,omitempty"`
+	// OpenWhile is a file: a session opened in a terminal stays while it
+	// exists; empty ends it at once.
+	OpenWhile string `json:"open_while,omitempty"`
 	// RecordDir: each run writes <command>-<pid>.json there (a Record).
 	RecordDir string `json:"record_dir,omitempty"`
 }
@@ -227,6 +231,14 @@ func Main() {
 		begin(c, "service", args, "")
 		refuseOptions(checkOptions(effectiveHelp(c), args[1:]))
 		serve(c, args)
+	case has(args, "--remote-control") || has(args, "--session-id"):
+		begin(c, "interactive", args, "")
+		for c.OpenWhile != "" {
+			if _, err := os.Stat(c.OpenWhile); err != nil {
+				break
+			}
+			_ = clock.Sleep(context.Background(), clock.Real(), 20*time.Millisecond)
+		}
 	default:
 		fmt.Fprintf(os.Stderr, "fakeclaude: unsupported arguments %q\n", args)
 		os.Exit(2)

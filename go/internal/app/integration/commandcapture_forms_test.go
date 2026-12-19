@@ -163,7 +163,7 @@ func namedCommands(declared map[string]decl.Command, text string) []string {
 				continue
 			}
 			flag := strings.TrimLeft(w, "-")
-			ok := slices.Contains(sharedFlags, flag)
+			ok := slices.Contains(sharedFlags, flag) || c.PassArgs // another program's options
 			for _, f := range c.Flags {
 				ok = ok || f.Name == flag
 			}

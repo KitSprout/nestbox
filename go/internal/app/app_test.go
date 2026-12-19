@@ -277,14 +277,15 @@ func TestInstallAndUninstallAnswerUsageErrorsInTheFormOfEveryCommandAndHelpLists
 	}
 }
 
-// Every command's help lists --json, the one option every command takes.
+// Every command's help lists --json, but that of a command whose words all go
+// to another program.
 func TestEveryCommandsHelpListsJSON(t *testing.T) {
 	for _, d := range programDecls() {
 		for _, c := range d.Commands() {
 			var out, errOut bytes.Buffer
 			if code := Main(append(strings.Fields(c.Name), "--help"), &out, &errOut); code != 0 ||
-				!strings.Contains(out.String(), "\n  --json") {
-				t.Errorf("%s --help: exit %d, lists no --json:\n%s", c.Name, code, out.String())
+				strings.Contains(out.String(), "\n  --json") == c.PassArgs {
+				t.Errorf("%s --help: exit %d, --json listed wrongly:\n%s", c.Name, code, out.String())
 			}
 		}
 	}
