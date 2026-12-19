@@ -27,11 +27,15 @@ The gate is the judge of a change: it exits 0 only when every step passed (build
 layers, no real-time calls outside the clock package, the declarations and the documents generated from them, log
 and public-text rules, the tests). Its steps are described in [tools/gate/README.md](../tools/gate/README.md).
 
-The reference documents in `docs/` (commands, settings, events, tools, operations, limits) are generated from the
+The reference documents in `docs/` (commands, settings, events, tools, JSON, operations, limits) are generated from the
 program's declarations, and the product page's reference pages are made from them; change the declaration, then
 regenerate:
 
     cd go && NESTBOX_WRITE_DOCS=1 go test -count=1 ./internal/app -run TestTheReferenceDocumentsAreCurrent
+
+`docs/json.md` is what other programs rely on: each query's `JSON` names the type of its answer, whose fields carry a
+`doc` tag each. A listed field keeps its name, type and meaning while the answer's `schema` stays the same; a change
+that breaks one raises that number. The integration layer holds every command's real answer to the document.
 
 A command's declaration holds its one-sentence `Help`, which `--help` prints, and what only the documents and the page
 show: a description of each example and, where the sentence is not enough, `Details`. An example whose `Output` names a

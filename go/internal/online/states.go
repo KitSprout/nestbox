@@ -44,21 +44,21 @@ type StatesArgs struct {
 
 // StatesReply is the state record, the newest stretch first.
 type StatesReply struct {
-	Schema    int        `json:"schema"`
-	Host      string     `json:"host"`
-	Truncated bool       `json:"truncated"`
-	Total     int        `json:"total"`
-	Recording Recording  `json:"recording"`
-	States    []StateRow `json:"states"`
+	Schema    int        `json:"schema" doc:"the version of this answer's form"`
+	Host      string     `json:"host" doc:"this host's name"`
+	Truncated bool       `json:"truncated" doc:"whether rows were left out at the limit"`
+	Total     int        `json:"total" doc:"how many rows match, those left out included"`
+	Recording Recording  `json:"recording" doc:"the settings of this record"`
+	States    []StateRow `json:"states" doc:"the stretches, the latest first"`
 }
 
 // StateRow is a stretch of one folder in one state.
 type StateRow struct {
-	Folder string     `json:"folder"`
-	State  string     `json:"state"`
-	Reason *string    `json:"reason"`
-	From   time.Time  `json:"from"`
-	Until  *time.Time `json:"until"`
+	Folder string     `json:"folder" doc:"the folder's short name"`
+	State  string     `json:"state" doc:"online, starting, down, needs_action, disabled, removed, or unobserved while the host or nestbox was not running"`
+	Reason *string    `json:"reason" doc:"why, as a code such as unreachable or login_invalid, or as exit 1"`
+	From   time.Time  `json:"from" doc:"when the state began"`
+	Until  *time.Time `json:"until" doc:"when it ended, which is the next stretch's from; null for the state now"`
 }
 
 // stateKept is a state and its reason code.

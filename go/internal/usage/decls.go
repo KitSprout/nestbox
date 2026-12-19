@@ -152,7 +152,7 @@ func (*Module) Declare(d *decl.Decl) {
 				`"kind":{"type":"string"},"login":{"type":"string"},"limit":{"type":"integer"}}}`)},
 	)
 	d.Command(
-		decl.Command{Name: "usage", Brief: "show the account's usage",
+		decl.Command{Name: "usage", JSON: UsageReply{}, Brief: "show the account's usage",
 			Examples: []decl.Example{
 				{Line: "nestbox usage", Doc: "See how much of each limit is used and when it resets."},
 			},
@@ -163,7 +163,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Synopsis: "nestbox usage", Kind: decl.CommandQuery, Op: OpUsage,
 			Group: "usage", Render: renderUsage, Waiting: "Asking Claude Code for the usage...",
 			Help: "Show the account's usage: each quota's percent used and reset time, with when and from where it was read."},
-		decl.Command{Name: "usage history", Brief: "list recorded usage",
+		decl.Command{Name: "usage history", JSON: HistoryReply{}, Brief: "list recorded usage",
 			Examples: []decl.Example{
 				{Line: "nestbox usage history --since 7d", Doc: "List the readings of the last seven days."},
 				{Line: "nestbox usage history --kind weekly_all --limit 100", Doc: "List the last 100 readings that have the weekly limit for all models."},
@@ -185,7 +185,7 @@ func (*Module) Declare(d *decl.Decl) {
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "READ AT", Field: "read_at", Time: true},
 					{Head: "TRIGGER", Field: "trigger"}, {Head: "LOGIN", Field: "login"}, {Head: "STATE", Field: "state"},
 					{Head: "FIGURES", Field: "summary", Words: reasonWords}}}},
-		decl.Command{Name: "time", Brief: "show the host's time and zone",
+		decl.Command{Name: "time", JSON: TimeReply{}, Brief: "show the host's time and zone",
 			Examples: []decl.Example{
 				{Line: "nestbox time", Doc: "See the clock and zone that schedules and times on this host follow."},
 			},

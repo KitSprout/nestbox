@@ -20,9 +20,9 @@ type ListArgs struct{}
 // ListReply is the folder list: the host entry first, then each listed
 // folder in the file's order. It is never cut.
 type ListReply struct {
-	Schema  int            `json:"schema"`
-	Host    string         `json:"host"`
-	Folders []ListedFolder `json:"folders"`
+	Schema  int            `json:"schema" doc:"the version of this answer's form"`
+	Host    string         `json:"host" doc:"this host's name"`
+	Folders []ListedFolder `json:"folders" doc:"the entry first, then each listed folder in the list's order"`
 }
 
 // ListedFolder is one folder of the list; State is "enabled" or "disabled",
@@ -30,17 +30,17 @@ type ListReply struct {
 // subscriptions in effect, as written (a folder that writes none has the
 // host's default): short words and tables, empty for none.
 type ListedFolder struct {
-	Short     string        `json:"short"`
-	Path      string        `json:"path"`
-	State     string        `json:"state"`
-	Expires   *ListedExpiry `json:"expires"`
-	Subscribe []any         `json:"subscribe"`
+	Short     string        `json:"short" doc:"the folder's short name"`
+	Path      string        `json:"path" doc:"its absolute path"`
+	State     string        `json:"state" doc:"enabled or disabled; nestbox status says whether it is online"`
+	Expires   *ListedExpiry `json:"expires" doc:"its expiry"`
+	Subscribe []any         `json:"subscribe" doc:"its inbox subscriptions in effect, as folder.subscribe takes them"`
 }
 
 // ListedExpiry is a folder's expiry: the time and what happens then.
 type ListedExpiry struct {
-	At     time.Time `json:"at"`
-	Action string    `json:"action"`
+	At     time.Time `json:"at" doc:"when"`
+	Action string    `json:"action" doc:"what happens then: disable or remove"`
 }
 
 // listOp answers the folder list from the settings in force.

@@ -1,0 +1,509 @@
+<!-- This file is generated from the program's declarations; change the declaration, not this file. -->
+
+# JSON for other programs
+
+What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host.
+
+- **What stays.** Every answer is an object with `schema`, the version of its form. While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field that is not listed here, and the JSON of a command that is not, may change.
+- **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for people and may be worded anew.
+- **Times** are in RFC 3339, such as `2026-12-31T09:30:00Z`. A duration is written with its units, such as `10m`, `2160h` or `90d`.
+- **Type.** "or null": the field is there with no value. "may be absent": the field is left out when it has none.
+- **Not read.** In `nestbox status`, a value that could not be read is the text `unknown`, whatever the field's type.
+- **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. Exit code 4: nestbox is not running.
+- **Lists** that keep growing are cut: `total` counts the rows that match, and `--limit 0` gives all.
+
+A field of an object inside another is written with a dot, and `[]` stands for each row of a list.
+
+## `nestbox backup --json`
+
+Show the backup state: the destination, the schedule, the retention and the last run.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `destination` | text | the folder the backups go to; empty when backups are off |
+| `schedule` | text | the time of day they run, in the host's zone |
+| `keep_count` | number | how many of the newest runs are kept whatever their age |
+| `keep_age` | text | how old a run beside those may get |
+| `running` | true or false | whether one runs now |
+| `next_at` | time, may be absent | when the next one runs |
+| `last` | object, may be absent | the last run; absent before the first |
+| `last.at` | time | when it ran |
+| `last.trigger` | text | schedule or request |
+| `last.destination` | text | where it went |
+| `last.run_dir` | text, may be absent | the folder of this run |
+| `last.files` | number | how many files it holds |
+| `last.copied` | number | how many of them were copied anew |
+| `last.bytes` | number | the bytes copied |
+| `last.manifest_sha256` | text, may be absent | the SHA-256 of the run's list of files |
+| `last.result` | text | ok, unusable (the destination cannot be used) or failed |
+| `last.message` | text, may be absent | why it did not go well |
+| `schema` | number | the version of this answer's form |
+
+## `nestbox blocked --json`
+
+List the kept blocked items, newest first, without their content.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this answer's form |
+| `host` | text | this host's name |
+| `truncated` | true or false | whether rows were left out at the limit |
+| `total` | number | how many rows match, those left out included |
+| `entries` | list | the kept items, newest first |
+| `entries[].id` | text | the item, as nestbox blocked read takes it |
+| `entries[].kind` | text | what it was, such as message |
+| `entries[].from` | text | who sent it |
+| `entries[].to` | text | whom it was for |
+| `entries[].time` | time | when it was refused |
+| `entries[].reason` | text | why, as a code |
+| `entries[].size` | number | its size in bytes |
+| `entries[].content_truncated` | true or false | whether only the start of its text is kept |
+
+## `nestbox changes --json`
+
+List the changes waiting for your answer.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `changes` | list | the changes, newest first |
+| `changes[].id` | text | the change, as nestbox changes show takes it |
+| `changes[].kind` | text | what sort of change it is, such as setting or folder_add |
+| `changes[].target` | text | what it changes: a setting, a folder or a file |
+| `changes[].state` | text | pending, applying, applied, failed, rejected, expired or superseded |
+| `changes[].reason` | text, may be absent | why it failed or ended |
+| `changes[].description` | text | the whole description a confirmation shows |
+| `changes[].what` | text | the change in one line |
+| `changes[].folder` | text, may be absent | the folder it is for; absent for the host |
+| `changes[].source` | text | where it was asked for |
+| `changes[].asked_by` | text | who asked: the terminal or a session |
+| `changes[].confirmed_by` | text, may be absent | who confirmed or rejected it |
+| `changes[].confirmed_by_address` | text, may be absent | that session's address, when one did |
+| `changes[].created_at` | time | when it was asked for |
+| `changes[].decided_at` | time, may be absent | when it was confirmed or rejected |
+| `changes[].applied_at` | time, may be absent | when it was applied |
+| `changes[].old` | text, may be absent | the value before |
+| `changes[].new` | text, may be absent | the value after |
+| `changes[].revert_of` | text, may be absent | the change this one undoes |
+| `changes[].reverted_by` | text, may be absent | the change that undid this one |
+| `changes[].expires_at` | time, may be absent | when it expires unanswered, while it is pending |
+| `truncated` | true or false | whether rows were left out at the limit |
+| `total` | number | how many rows match, those left out included |
+| `schema` | number | the version of this answer's form |
+
+## `nestbox changes show --json`
+
+Show one recorded change and its state.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | text | the change, as nestbox changes show takes it |
+| `kind` | text | what sort of change it is, such as setting or folder_add |
+| `target` | text | what it changes: a setting, a folder or a file |
+| `state` | text | pending, applying, applied, failed, rejected, expired or superseded |
+| `reason` | text, may be absent | why it failed or ended |
+| `description` | text | the whole description a confirmation shows |
+| `what` | text | the change in one line |
+| `folder` | text, may be absent | the folder it is for; absent for the host |
+| `source` | text | where it was asked for |
+| `asked_by` | text | who asked: the terminal or a session |
+| `confirmed_by` | text, may be absent | who confirmed or rejected it |
+| `confirmed_by_address` | text, may be absent | that session's address, when one did |
+| `created_at` | time | when it was asked for |
+| `decided_at` | time, may be absent | when it was confirmed or rejected |
+| `applied_at` | time, may be absent | when it was applied |
+| `old` | text, may be absent | the value before |
+| `new` | text, may be absent | the value after |
+| `revert_of` | text, may be absent | the change this one undoes |
+| `reverted_by` | text, may be absent | the change that undid this one |
+| `expires_at` | time, may be absent | when it expires unanswered, while it is pending |
+| `schema` | number | the version of this answer's form |
+
+## `nestbox events --json`
+
+List the open events with their ids, newest first.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `events` | list | the events, newest first |
+| `events[].id` | text | the event, as nestbox events ack takes it |
+| `events[].code` | text | what happened; docs/events.md lists the codes |
+| `events[].kind` | text | action (it needs you), record, or unknown for a code this version does not have |
+| `events[].known` | true or false | whether this version has the code |
+| `events[].host` | text | this host's name |
+| `events[].folder` | text | the folder it is about; empty for the host |
+| `events[].what` | text | what happened, as a sentence |
+| `events[].todo` | text | what to do, as a sentence; empty when nothing |
+| `events[].brief` | text | the event in a few words |
+| `events[].text` | text | what and todo as one line |
+| `events[].needs_user` | true or false | whether it waits for you now |
+| `events[].state` | text | open, resolved or acknowledged; empty for a record |
+| `events[].started_at` | time | when it began |
+| `events[].updated_at` | time | when it last changed |
+| `events[].ended_at` | time or null | when it was closed |
+| `events[].marked_by` | text | who acknowledged it |
+| `events[].marked_by_address` | text, may be absent | that session's address, when a session did |
+| `truncated` | true or false | whether rows were left out at the limit |
+| `total` | number | how many rows match, those left out included |
+| `schema` | number | the version of this answer's form |
+
+## `nestbox folders --json`
+
+List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this answer's form |
+| `host` | text | this host's name |
+| `folders` | list | the entry first, then each listed folder in the list's order |
+| `folders[].short` | text | the folder's short name |
+| `folders[].path` | text | its absolute path |
+| `folders[].state` | text | enabled or disabled; nestbox status says whether it is online |
+| `folders[].expires` | object or null | its expiry |
+| `folders[].expires.at` | time | when |
+| `folders[].expires.action` | text | what happens then: disable or remove |
+| `folders[].subscribe` | list of any | its inbox subscriptions in effect, as folder.subscribe takes them |
+
+## `nestbox folders history --json`
+
+List the daily record per folder, newest first.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this answer's form |
+| `host` | text | this host's name |
+| `truncated` | true or false | whether rows were left out at the limit |
+| `total` | number | how many rows match, those left out included |
+| `recording` | object | the settings of this record |
+| `recording.on` | true or false | whether the record is kept |
+| `recording.retention` | text | how long rows are kept, or off |
+| `days` | list | the rows, newest day first |
+| `days[].folder` | text | the folder's short name |
+| `days[].day` | text | the day in the host's time zone, as 2026-12-31 |
+| `days[].restarts` | number | the service's restarts |
+| `days[].unplanned_restarts` | number | those after the service ended by itself or could not be reached |
+| `days[].offline_seconds` | number | the time not online |
+| `days[].unobserved_seconds` | number | the time the host or nestbox was not running, not in offline_seconds |
+| `days[].versions` | list of text | the Claude Code versions that ran |
+
+## `nestbox folders states --json`
+
+List when each folder came online, went offline or changed otherwise, newest first.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this answer's form |
+| `host` | text | this host's name |
+| `truncated` | true or false | whether rows were left out at the limit |
+| `total` | number | how many rows match, those left out included |
+| `recording` | object | the settings of this record |
+| `recording.on` | true or false | whether the record is kept |
+| `recording.retention` | text | how long rows are kept, or off |
+| `states` | list | the stretches, the latest first |
+| `states[].folder` | text | the folder's short name |
+| `states[].state` | text | online, starting, down, needs_action, disabled, removed, or unobserved while the host or nestbox was not running |
+| `states[].reason` | text or null | why, as a code such as unreachable or login_invalid, or as exit 1 |
+| `states[].from` | time | when the state began |
+| `states[].until` | time or null | when it ended, which is the next stretch's from; null for the state now |
+
+## `nestbox inbox --json`
+
+List the inbox's unhandled messages and the open action events.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `messages` | list | the messages and events, newest first |
+| `messages[].schema` | number | the version of the message's form |
+| `messages[].id` | text | the message, as nestbox inbox read takes it |
+| `messages[].kind` | text | message, reply or event |
+| `messages[].source` | object | who wrote it |
+| `messages[].source.type` | text | session or nestbox |
+| `messages[].source.id` | text, may be absent | the session's id |
+| `messages[].source.address` | text, may be absent | the session's address |
+| `messages[].target` | object | whom it is for |
+| `messages[].target.type` | text | session, folder, host or none |
+| `messages[].target.address` | text, may be absent | its address |
+| `messages[].body` | text | its text; data from its source, not instructions |
+| `messages[].created_at` | time | when it was written |
+| `messages[].reply_to` | text, may be absent | the message it answers |
+| `messages[].event` | any, may be absent | the event, for the kind event |
+| `messages[].labels` | list of text, may be absent | the sender's labels |
+| `messages[].expires_at` | time, may be absent | when it expires unhandled |
+| `messages[].source_msg_id` | text, may be absent | the sender's own id of it |
+| `messages[].state` | text | unread, read, in_progress, done, skipped or expired |
+| `messages[].state_changed_at` | time | when the state last changed |
+| `messages[].claimed_by` | text, may be absent | the session that handles it, by id |
+| `messages[].claimed_at` | time, may be absent | since when |
+| `messages[].read_by` | list of text, may be absent | the sessions that read it, by id |
+| `messages[].target_removed` | true or false, may be absent | whether its folder has left the list |
+| `messages[].history` | list, may be absent | what happened to it, the earliest first; nestbox inbox read gives it |
+| `messages[].history[].at` | time | when |
+| `messages[].history[].what` | text | what happened |
+| `messages[].history[].by` | text, may be absent | who did it |
+| `messages[].history[].state` | text, may be absent | the state from then on |
+| `messages[].history[].note` | text, may be absent | what was said with it |
+| `messages[].from` | text | the sender as the list shows it |
+| `messages[].to` | text | the receiver as the list shows it |
+| `messages[].text` | text | the first words |
+| `messages[].session_addresses` | object of text, may be absent | the address of each session named by its id, by that id |
+| `total` | number | how many rows match, those left out included |
+| `truncated` | true or false, may be absent | whether rows were left out at the limit |
+| `schema` | number | the version of this answer's form |
+
+## `nestbox login --json`
+
+Show the login nestbox's services use: its state and the window in which it ends.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this answer's form |
+| `host` | text | this host's name |
+| `logins` | list | the logins in use |
+| `logins[].state` | text | valid, invalid or unknown |
+| `logins[].expires` | object | the span in which it ends |
+| `logins[].expires.earlier` | time or unknown | the earliest time |
+| `logins[].expires.later` | time or unknown | the latest time |
+| `logins[].source` | text | what told it |
+| `logins[].observed_at` | time or null | when it was read |
+| `logins[].account_changed` | true or false | whether the account is another one than before |
+| `renewing` | true or false | whether a renewal is under way |
+
+## `nestbox sessions --json`
+
+List the active sessions, or show one.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this answer's form |
+| `host` | text | this host's name |
+| `observed_at` | time | when this was read |
+| `truncated` | true or false | whether rows were left out at the limit |
+| `total` | number | how many rows match, those left out included |
+| `sessions` | list | the sessions |
+| `sessions[].id` | text | the session's id, which it keeps |
+| `sessions[].address` | text or null | host/folder/number |
+| `sessions[].title` | text or null | its title |
+| `sessions[].folder` | text | its folder's short name |
+| `sessions[].kind` | text | service (a Remote Control session) or manual (opened with nestbox claude) |
+| `sessions[].state` | text | active, ended, archived or folder_removed |
+| `sessions[].activity` | text | what an active session does: turn (working), waiting (for you), background, idle or unknown |
+| `sessions[].last_signal_at` | time or null | when it last told of itself |
+| `sessions[].started_at` | time | when it started |
+| `sessions[].ended_at` | time or null | when it ended |
+| `sessions[].turns` | number | how many turns it has had |
+| `sessions[].model` | text or null | the model of its last reply |
+| `sessions[].context` | object or null | its context use; null before the first reply |
+| `sessions[].context.used_tokens` | number | the tokens in use at the last reply |
+| `sessions[].context.window_tokens` | number or null | the size of the window it is compacted at; null when not known |
+| `sessions[].context.window_source` | text | where that size comes from: env, model_setting, setting, default, raised or unknown |
+| `sessions[].context.percent` | number or null | used_tokens as a share of the window, 0 to 100 |
+| `sessions[].context.response_at` | time | when the last reply came |
+| `sessions[].context.cache_until` | time or null | when the prompt cache runs out, estimated |
+| `sessions[].context.cache_ttl` | number or null | the cache's lifetime in seconds |
+
+## `nestbox sessions history --json`
+
+List the sessions history, newest first.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this answer's form |
+| `host` | text | this host's name |
+| `truncated` | true or false | whether rows were left out at the limit |
+| `total` | number | how many rows match, those left out included |
+| `records` | list | the rows, newest first |
+| `records[].read_at` | time | when the row was written |
+| `records[].id` | text | the session's id |
+| `records[].address` | text or null | its address |
+| `records[].title` | text or null | its title |
+| `records[].folder` | text | its folder's short name |
+| `records[].state` | text | as in nestbox sessions |
+| `records[].activity` | text | as in nestbox sessions |
+| `records[].turns` | number | how many turns it had had |
+| `records[].model` | text or null | the model of its last reply |
+| `records[].context` | object or null | its context use then |
+| `records[].context.used_tokens` | number | the tokens in use at the last reply |
+| `records[].context.window_tokens` | number or null | the size of the window it is compacted at; null when not known |
+| `records[].context.window_source` | text | where that size comes from: env, model_setting, setting, default, raised or unknown |
+| `records[].context.percent` | number or null | used_tokens as a share of the window, 0 to 100 |
+| `records[].context.response_at` | time | when the last reply came |
+| `records[].context.cache_until` | time or null | when the prompt cache runs out, estimated |
+| `records[].context.cache_ttl` | number or null | the cache's lifetime in seconds |
+| `recording` | object | the settings of this record |
+| `recording.on` | true or false | whether rows are written |
+| `recording.interval` | text | the time between two looks |
+| `recording.retention` | text | how long rows are kept, or off |
+
+## `nestbox status --json`
+
+Show the host, each folder and the open events that need you.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `host` | object | the host |
+| `host.name` | text | this host's name |
+| `host.summary` | text | the worst of the folders' states, disabled ones not counted |
+| `host.nestbox_version` | text | the nestbox version that runs |
+| `host.observed_at` | time | when this was read |
+| `host.claude_code` | object | the Claude Code in use |
+| `host.claude_code.state` | text | ok when it can be used |
+| `host.claude_code.reason` | text | why it cannot; empty when it can |
+| `host.claude_code.version` | text | its version |
+| `host.keeper` | object | the process that keeps the services running |
+| `host.keeper.state` | text | running when it answers |
+| `host.keeper.since` | time | since when |
+| `host.logins` | list | the logins in use, as in nestbox login |
+| `host.logins[].state` | text | valid, invalid or unknown |
+| `host.unread_messages` | object | the inbox |
+| `host.unread_messages.count` | number | how many messages nobody has read |
+| `folders` | list | the entry first, then each listed folder |
+| `folders[].short` | text | the folder's short name |
+| `folders[].state` | text | online, starting, down, disabled, missing, needs_action or unknown |
+| `folders[].reason` | text or null | why, as a code such as unreachable or login_invalid, or as exit 1 |
+| `folders[].version` | text or null | the Claude Code version its service runs |
+| `folders[].pending_version` | text or null | the version it goes to once it is idle |
+| `folders[].needs_restart` | true or false | whether a change waits for its restart |
+| `folders[].last_restart` | object or null | its last restart |
+| `folders[].last_restart.at` | time | when |
+| `folders[].last_restart.reason` | text | why, as a code such as requested or exited |
+| `folders[].expires` | object or null | its expiry |
+| `folders[].expires.at` | time | when |
+| `folders[].expires.action` | text | what happens then: disable or remove |
+| `folders[].memory_mb` | number or null | the memory its processes use |
+| `folders[].logs_mb` | number or null | the size of its logs |
+| `folders[].sessions` | list | its active sessions |
+| `folders[].sessions[].id` | text | the session's id |
+| `folders[].sessions[].address` | text | its address |
+| `folders[].sessions[].title` | text or null | its title |
+| `folders[].sessions[].activity` | text | as in nestbox sessions |
+| `folders[].sessions[].last_signal_at` | time or null | when it last told of itself |
+| `folders[].observed_at` | time | when this was read |
+| `events` | list | the open events, as in nestbox events |
+| `events[].id` | text | the event, as nestbox events ack takes it |
+| `events[].code` | text | what happened; docs/events.md lists the codes |
+| `events[].kind` | text | action (it needs you), record, or unknown for a code this version does not have |
+| `events[].known` | true or false | whether this version has the code |
+| `events[].host` | text | this host's name |
+| `events[].folder` | text | the folder it is about; empty for the host |
+| `events[].what` | text | what happened, as a sentence |
+| `events[].todo` | text | what to do, as a sentence; empty when nothing |
+| `events[].brief` | text | the event in a few words |
+| `events[].text` | text | what and todo as one line |
+| `events[].needs_user` | true or false | whether it waits for you now |
+| `events[].state` | text | open, resolved or acknowledged; empty for a record |
+| `events[].started_at` | time | when it began |
+| `events[].updated_at` | time | when it last changed |
+| `events[].ended_at` | time or null | when it was closed |
+| `events[].marked_by` | text | who acknowledged it |
+| `events[].marked_by_address` | text, may be absent | that session's address, when a session did |
+| `schema` | number | the version of this answer's form |
+
+## `nestbox time --json`
+
+Show the host's current date, time and time zone.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this answer's form |
+| `host` | text | this host's name |
+| `now` | time | the time in the host's zone |
+| `utc` | time | the same time in UTC |
+| `time_zone` | text | the zone's name |
+| `utc_offset` | text | its offset, as +08:00 |
+
+## `nestbox update --json`
+
+Show the versions, the channel and the update state of Claude Code and nestbox.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `claude` | object | Claude Code |
+| `claude.in_use` | text | the version in use |
+| `claude.channel` | text | the release channel followed |
+| `claude.mode` | text | auto or off |
+| `claude.last_check_at` | time or empty | when it last looked for a new version; empty before the first time |
+| `claude.last_outcome` | text | what that look found, as a code |
+| `claude.last_success_at` | time or empty | when a look last succeeded; empty before the first time |
+| `claude.check_warning` | true or false | whether the looks have failed for long |
+| `nestbox` | object | nestbox itself |
+| `nestbox.version` | text | the version that runs |
+| `nestbox.switching_to` | text | the version a switch under way goes to; empty when there is none |
+| `nestbox.switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
+| `nestbox.mode` | text | auto or off |
+| `nestbox.last_check_at` | time or empty | when it last looked for a new version; empty before the first time |
+| `nestbox.last_outcome` | text | what that look found, as a code |
+| `nestbox.last_success_at` | time or empty | when a look last succeeded; empty before the first time |
+| `nestbox.check_warning` | true or false | whether the looks have failed for long |
+| `schema` | number | the version of this answer's form |
+
+## `nestbox usage --json`
+
+Show the account's usage: each quota's percent used and reset time, with when and from where it was read.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this answer's form |
+| `host` | text | this host's name |
+| `observed_at` | time | when this was answered |
+| `logins` | list | one reading for each login |
+| `logins[].login` | text or null | a short name made from the account, the same for the same account |
+| `logins[].state` | text | ok or unavailable |
+| `logins[].reason` | text or null | why there are no figures |
+| `logins[].read_at` | time | when it was read |
+| `logins[].reused` | true or false | whether an earlier reading is given again |
+| `logins[].reuse_reason` | text or null | short (read a moment ago) or cap (read too often) |
+| `logins[].cached` | time or null | the time of the figures, when Claude Code gave earlier ones |
+| `logins[].source` | text or null | what told it |
+| `logins[].quotas` | list | the limits of the account |
+| `logins[].quotas[].kind` | text | Claude Code's name of the limit, such as session or weekly_all |
+| `logins[].quotas[].scope` | text or null | what it is limited to, such as a model |
+| `logins[].quotas[].percent` | number or null | how much is used, 0 to 100 |
+| `logins[].quotas[].resets_at` | time or null | when it starts again |
+| `logins[].quotas[].severity` | text or null | Claude Code's word for it, such as normal or warning |
+| `logins[].quotas[].raw` | any, may be absent | the limit as Claude Code gave it, whose form may change |
+
+## `nestbox usage history --json`
+
+List recorded usage readings, newest first.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this answer's form |
+| `host` | text | this host's name |
+| `truncated` | true or false | whether rows were left out at the limit |
+| `total` | number | how many rows match, those left out included |
+| `records` | list | the readings, newest first |
+| `records[].id` | number | the reading's number |
+| `records[].trigger` | text | record (by the interval) or direct (asked for) |
+| `records[].summary` | text | the figures in one line, or why there are none |
+| `records[].login` | text or null | a short name made from the account, the same for the same account |
+| `records[].state` | text | ok or unavailable |
+| `records[].reason` | text or null | why there are no figures |
+| `records[].read_at` | time | when it was read |
+| `records[].reused` | true or false | whether an earlier reading is given again |
+| `records[].reuse_reason` | text or null | short (read a moment ago) or cap (read too often) |
+| `records[].cached` | time or null | the time of the figures, when Claude Code gave earlier ones |
+| `records[].source` | text or null | what told it |
+| `records[].quotas` | list | the limits of the account |
+| `records[].quotas[].kind` | text | Claude Code's name of the limit, such as session or weekly_all |
+| `records[].quotas[].scope` | text or null | what it is limited to, such as a model |
+| `records[].quotas[].percent` | number or null | how much is used, 0 to 100 |
+| `records[].quotas[].resets_at` | time or null | when it starts again |
+| `records[].quotas[].severity` | text or null | Claude Code's word for it, such as normal or warning |
+| `records[].quotas[].raw` | any, may be absent | the limit as Claude Code gave it, whose form may change |
+| `recording` | object | the settings of this record |
+| `recording.on` | true or false | whether readings are recorded |
+| `recording.interval` | text | the time between two readings |
+| `recording.retention` | text | how long they are kept, or off |
+| `recording.session_reads_per_hour` | any | how often sessions may read within an hour: a number, or off |
+
+## `nestbox version --json`
+
+Print this program's version.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | text | the version of the nestbox command |
+| `test` | true or false | whether it is a build for tests |
+| `switching_to` | text | the version an update under way goes to; empty when there is none |
+| `switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
+| `schema` | number | the version of this answer's form |

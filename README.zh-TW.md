@@ -152,6 +152,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 
 - [指令（英文）](docs/commands.md)：每個終端機指令，以及它的選項與範例。
 - [設定（英文）](docs/settings.md)：每個設定鍵，以及它的預設值、可用的值與意義。
+- [JSON（英文）](docs/json.md)：其他程式用 `--json` 能從 Nestbox 讀到的內容，逐項說明。
 - [工具（英文）](docs/tools.md)：對話能呼叫的每個工具，以及哪些需要確認。
 - [事件（英文）](docs/events.md)：每個事件代碼，以及需要你處理的該怎麼做。
 - [限制（英文）](docs/limits.md)：在某些環境或 Claude Code 版本做不到的事，以及改用的做法。

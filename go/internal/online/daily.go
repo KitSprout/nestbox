@@ -59,31 +59,31 @@ type HistoryArgs struct {
 
 // HistoryReply is the daily record, newest day first.
 type HistoryReply struct {
-	Schema    int       `json:"schema"`
-	Host      string    `json:"host"`
-	Truncated bool      `json:"truncated"`
-	Total     int       `json:"total"`
-	Recording Recording `json:"recording"`
-	Days      []DayRow  `json:"days"`
+	Schema    int       `json:"schema" doc:"the version of this answer's form"`
+	Host      string    `json:"host" doc:"this host's name"`
+	Truncated bool      `json:"truncated" doc:"whether rows were left out at the limit"`
+	Total     int       `json:"total" doc:"how many rows match, those left out included"`
+	Recording Recording `json:"recording" doc:"the settings of this record"`
+	Days      []DayRow  `json:"days" doc:"the rows, newest day first"`
 }
 
 // Recording is the record's settings: whether it is on and how long rows are
 // kept ("off" keeps them).
 type Recording struct {
-	On        bool   `json:"on"`
-	Retention string `json:"retention"`
+	On        bool   `json:"on" doc:"whether the record is kept"`
+	Retention string `json:"retention" doc:"how long rows are kept, or off"`
 }
 
 // DayRow is one folder's day. Unplanned restarts are those of a service that
 // ended by itself (exited) or was restarted for being unreachable (offline).
 type DayRow struct {
-	Folder            string   `json:"folder"`
-	Day               string   `json:"day"`
-	Restarts          int      `json:"restarts"`
-	UnplannedRestarts int      `json:"unplanned_restarts"`
-	OfflineSeconds    int64    `json:"offline_seconds"`
-	UnobservedSeconds int64    `json:"unobserved_seconds"`
-	Versions          []string `json:"versions"`
+	Folder            string   `json:"folder" doc:"the folder's short name"`
+	Day               string   `json:"day" doc:"the day in the host's time zone, as 2026-12-31"`
+	Restarts          int      `json:"restarts" doc:"the service's restarts"`
+	UnplannedRestarts int      `json:"unplanned_restarts" doc:"those after the service ended by itself or could not be reached"`
+	OfflineSeconds    int64    `json:"offline_seconds" doc:"the time not online"`
+	UnobservedSeconds int64    `json:"unobserved_seconds" doc:"the time the host or nestbox was not running, not in offline_seconds"`
+	Versions          []string `json:"versions" doc:"the Claude Code versions that ran"`
 }
 
 // WithLocation sets the time zone whose midnight ends a day; the default is

@@ -41,6 +41,7 @@ var severity = []string{StateNeedsAction, StateUnknown, StateDown, StateMissing,
 // fields the reference names (host.* and folder.*); Sources tells, for
 // each value, where it was read from and when.
 type Doc struct {
+	Schema  int               `json:"schema"`
 	Host    map[string]any    `json:"host"`
 	Folders []map[string]any  `json:"folders"`
 	Events  []EventItem       `json:"events"`
