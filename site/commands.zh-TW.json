@@ -512,8 +512,8 @@
     "to": "列出每個資料夾何時上線、離線或有其他變化，最新的在前；沒有指定 --limit 時列出 50 列。"
   },
   "folders states/details/1": {
-    "en": "Each row is a stretch of one folder in one state, up to the folder's next row; UNTIL is empty for the state now. STATE is as `nestbox status` shows it, or `unobserved` while the host or nestbox was not running for more than three minutes, or `removed` once the folder was taken off the list.",
-    "to": "每一列是一個資料夾維持同一個狀態的一段時間，直到它的下一列為止；目前的狀態沒有 UNTIL。STATE 與 `nestbox status` 顯示的相同；主機或 Nestbox 超過三分鐘沒有執行時是 `unobserved`，資料夾移出清單後是 `removed`。"
+    "en": "Each row is a stretch of one folder in one state, up to the folder's next row; UNTIL is empty for the state now. STATE is as `nestbox status` shows it, or `unobserved` while the host or nestbox was not running for more than three minutes or the record was off, or `removed` once the folder was taken off the list.",
+    "to": "每一列是一個資料夾維持同一個狀態的一段時間，直到它的下一列為止；目前的狀態沒有 UNTIL。STATE 與 `nestbox status` 顯示的相同；主機或 Nestbox 超過三分鐘沒有執行，或紀錄關閉時是 `unobserved`，資料夾移出清單後是 `removed`。"
   },
   "folders states/details/2": {
     "en": "The record is kept with the daily one: for `folders.history_retention`, and while `folders.history` is on.",

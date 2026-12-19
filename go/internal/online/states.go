@@ -31,6 +31,8 @@ const (
 	// stateUnobserved: the host or nestbox was not running, or the record
 	// was off.
 	stateUnobserved = "unobserved"
+	// stateMissing: the folder's path does not exist, as status shows it.
+	stateMissing = "missing"
 )
 
 // StatesArgs select rows, as HistoryArgs do; a stretch is in when it
@@ -55,7 +57,7 @@ type StatesReply struct {
 // StateRow is a stretch of one folder in one state.
 type StateRow struct {
 	Folder string     `json:"folder" doc:"the folder's short name"`
-	State  string     `json:"state" doc:"online, starting, down, needs_action, disabled, removed, or unobserved while the host or nestbox was not running"`
+	State  string     `json:"state" doc:"as in nestbox status, or removed once off the list, or unobserved while the host or nestbox was not running or the record was off"`
 	Reason *string    `json:"reason" doc:"why, as a code such as unreachable or login_invalid, or as exit 1"`
 	From   time.Time  `json:"from" doc:"when the state began"`
 	Until  *time.Time `json:"until" doc:"when it ended, which is the next stretch's from; null for the state now"`
@@ -76,6 +78,8 @@ func (m *Module) stateNow(folder string, t *dayTrack) stateKept {
 		return stateKept{State: stateRemoved}
 	case !en:
 		return stateKept{State: stateDisabled}
+	case !m.c.Facts().PathPresent(folder):
+		return stateKept{State: stateMissing}
 	case v.State == StateOnline, v.State == StateStarting, v.State == StateDown, v.State == StateNeedsAction:
 		return stateKept{v.State, v.Reason}
 	}
@@ -83,13 +87,13 @@ func (m *Module) stateNow(folder string, t *dayTrack) stateKept {
 }
 
 // stateRows are the rows to add now: the time not watched since from, when
-// it was long enough to count, and the state now when it is another one than
-// the last row's.
+// it was long enough to count, or the state now when it is another one than
+// the last row's. After a time not watched the state known is the one from
+// before it, so the state now waits for the next look.
 func stateRows(kept, now stateKept, from, at time.Time) []stateChange {
 	var out []stateChange
 	if !from.IsZero() && kept.State != "" && kept.State != stateUnobserved && at.Sub(from) > unseenAfter {
-		kept = stateKept{State: stateUnobserved}
-		out = append(out, stateChange{from, kept})
+		return []stateChange{{from, stateKept{State: stateUnobserved}}}
 	}
 	if now.State != "" && now != kept {
 		out = append(out, stateChange{at, now})
@@ -102,10 +106,12 @@ type stateChange struct {
 	stateKept
 }
 
-// writeStates adds rows to the folder's record.
+// writeStates adds rows to the folder's record. None begins before the one
+// before it, as it would after the host's clock was set back.
 func writeStates(tx *store.Tx, folder string, rows []stateChange) error {
 	for _, r := range rows {
-		if _, err := tx.Exec(`INSERT INTO online_states (folder, at, state, reason) VALUES (?, ?, ?, ?)`,
+		if _, err := tx.Exec(`INSERT INTO online_states (folder, at, state, reason)
+			SELECT ?1, MAX(?2, COALESCE((SELECT MAX(at) FROM online_states WHERE folder = ?1), 0)), ?3, ?4`,
 			folder, r.at.UnixMilli(), r.State, r.Reason); err != nil {
 			return err
 		}

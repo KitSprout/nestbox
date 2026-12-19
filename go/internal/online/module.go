@@ -108,8 +108,9 @@ type Module struct {
 	probe func(ctx context.Context, proxy string) error
 	scale float64 // WithTimerScale; zero is 1
 
-	loc *time.Location // WithLocation; nil is the local zone
-	day map[string]*dayTrack
+	loc      *time.Location // WithLocation; nil is the local zone
+	day      map[string]*dayTrack
+	lookedTo time.Time // an earlier warden's last look at any folder
 
 	probeState   probeState
 	probeRunning bool

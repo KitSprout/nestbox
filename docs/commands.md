@@ -497,7 +497,7 @@ $ nestbox folders history --since 2026-12-01 --limit 0
 
 List when each folder came online, went offline or changed otherwise, newest first; 50 rows unless --limit says otherwise.
 
-Each row is a stretch of one folder in one state, up to the folder's next row; UNTIL is empty for the state now. STATE is as `nestbox status` shows it, or `unobserved` while the host or nestbox was not running for more than three minutes, or `removed` once the folder was taken off the list.
+Each row is a stretch of one folder in one state, up to the folder's next row; UNTIL is empty for the state now. STATE is as `nestbox status` shows it, or `unobserved` while the host or nestbox was not running for more than three minutes or the record was off, or `removed` once the folder was taken off the list.
 
 The record is kept with the daily one: for `folders.history_retention`, and while `folders.history` is on.
 

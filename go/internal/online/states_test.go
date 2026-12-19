@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
+	"nestbox/internal/store"
 )
 
 func (f *dayFixture) states(args StatesArgs) StatesReply {
@@ -156,5 +157,121 @@ func TestTheStatesStopWithTheRecordAndOldOnesAreDeleted(t *testing.T) {
 	f.sweepAt(f.h.Clock.Now().Add(91 * 24 * time.Hour))
 	if r := f.states(StatesArgs{Folder: "a"}); line(r) != "online" || r.States[0].Until != nil {
 		t.Fatalf("after the retention: %+v", r.States)
+	}
+}
+
+// sane checks that one state, the first, is the one now, and that no stretch
+// ends before it begins.
+func (f *dayFixture) sane(what string) {
+	f.t.Helper()
+	open := 0
+	for i, s := range f.states(StatesArgs{Folder: "a"}).States {
+		if s.Until == nil {
+			if open++; i != 0 {
+				f.t.Errorf("%s: the state now is row %d", what, i)
+			}
+		} else if s.Until.Before(s.From) {
+			f.t.Errorf("%s: %s from %v until %v", what, s.State, s.From, s.Until)
+		}
+	}
+	if open != 1 {
+		f.t.Errorf("%s: %d states now", what, open)
+	}
+}
+
+func TestAClockSetBackLeavesNoStretchThatEndsBeforeItBegins(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	f.online("a")
+	f.h.Advance(30 * time.Minute)
+	// The rows were written by a clock an hour ahead of the one now.
+	if err := f.w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`UPDATE online_states SET at = at + 3600000`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.net.down = true
+	f.h.Advance(5 * time.Minute)
+	f.net.down = false
+	f.connect("a")
+	f.h.Advance(5 * time.Minute)
+	if got := line(f.states(StatesArgs{Folder: "a"})); got != "online down/unreachable online starting" {
+		t.Errorf("states %q", got)
+	}
+	f.sane("the clock set back")
+}
+
+func TestADisabledFolderHasTheTimeNobodyWatchedToo(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC, "a")
+	f.h.Advance(5 * time.Minute)
+	f.h.W.Close()
+	f.h.Clock.Advance(48 * time.Hour)
+	f.h.Restart()
+	f.h.Advance(5 * time.Minute)
+	if got := line(f.states(StatesArgs{Folder: "a"})); got != "disabled unobserved disabled" {
+		t.Fatalf("states %q", got)
+	}
+	f.sane("stopped for two days")
+}
+
+func TestAFolderRemovedWhileTheRecordIsOffEndsItsRecord(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	f.online("a")
+	f.h.Advance(5 * time.Minute)
+	f.writeSettings("[folders]\nhistory = false\n")
+	f.h.Advance(2 * time.Minute)
+	f.sw.c.Publish(facts.RemoveFolder("a"))
+	f.h.Advance(5 * time.Minute)
+	if got := line(f.states(StatesArgs{Folder: "a"})); got != "removed unobserved online starting" {
+		t.Fatalf("states %q", got)
+	}
+	f.sweepAt(f.h.Clock.Now().Add(500 * 24 * time.Hour))
+	if r := f.states(StatesArgs{Folder: "a"}); len(r.States) != 0 {
+		t.Fatalf("after the retention: %+v", r.States)
+	}
+}
+
+func TestAWakeWithNoNetworkIsNotOnline(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	f.online("a")
+	f.h.Advance(5 * time.Minute)
+	f.net.down = true
+	f.h.Clock.Advance(2 * time.Hour)
+	f.h.Settle()
+	f.h.Advance(5 * time.Minute)
+	if got := line(f.states(StatesArgs{Folder: "a"})); got != "down/unreachable unobserved online starting" {
+		t.Fatalf("states %q", got)
+	}
+	f.sane("a wake")
+}
+
+func TestAWardenReplacedWhileAFolderIsDownAddsNoRow(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	f.online("a")
+	f.h.Advance(5 * time.Minute)
+	f.net.down = true
+	f.h.Advance(5 * time.Minute)
+	before := line(f.states(StatesArgs{Folder: "a"}))
+	f.h.Restart()
+	f.h.Advance(2 * time.Minute)
+	if got := line(f.states(StatesArgs{Folder: "a"})); got != before || !strings.HasPrefix(got, "down/") {
+		t.Fatalf("before %q, after %q", before, got)
+	}
+}
+
+func TestAMissingPathIsNamedAsStatusNamesIt(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	f.online("a")
+	f.h.Advance(5 * time.Minute)
+	f.sw.c.Publish(facts.SetPathPresent("a", false))
+	f.h.Advance(2 * time.Minute)
+	if got := line(f.states(StatesArgs{Folder: "a"})); got != "missing online starting" {
+		t.Fatalf("states %q", got)
 	}
 }

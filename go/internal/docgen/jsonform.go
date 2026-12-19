@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,7 +15,7 @@ import (
 const jsonIntro = "What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no " +
 	"terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. " +
 	"It runs as the user nestbox runs as, on the same host.\n\n" +
-	"- **What stays.** Every answer is an object with `schema`, the version of its form. While that number stays the same, a " +
+	"- **What stays.** Every answer is an object with `schema`, the version of its form (with `--fields`, name it to get it). While that number stays the same, a " +
 	"field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field " +
 	"that is not listed here, and the JSON of a command that is not, may change.\n" +
 	"- **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for " +
@@ -23,7 +24,7 @@ const jsonIntro = "What another program reads from nestbox: the JSON of the quer
 	"- **Type.** \"or null\": the field is there with no value. \"may be absent\": the field is left out when it has none.\n" +
 	"- **Not read.** In `nestbox status`, a value that could not be read is the text `unknown`, whatever the field's type.\n" +
 	"- **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. " +
-	"Exit code 4: nestbox is not running.\n" +
+	"Exit code 4: nestbox is not running, not installed, or did not answer.\n" +
 	"- **Lists** that keep growing are cut: `total` counts the rows that match, and `--limit 0` gives all.\n\n" +
 	"A field of an object inside another is written with a dot, and `[]` stands for each row of a list."
 
@@ -275,8 +276,9 @@ func holds(v any, kind string) bool {
 		_, ok := v.(bool)
 		return ok
 	case strings.HasPrefix(kind, "list"):
-		_, ok := v.([]any)
-		return ok
+		list, ok := v.([]any)
+		of, typed := strings.CutPrefix(kind, "list of ")
+		return ok && (!typed || !slices.ContainsFunc(list, func(x any) bool { return !holds(x, of) }))
 	}
 	_, ok := v.(map[string]any)
 	return ok

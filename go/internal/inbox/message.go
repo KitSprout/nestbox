@@ -73,7 +73,7 @@ const (
 // Status is what the inbox keeps beside a message: its state, who claimed and
 // read it, the sessions given a notice of it, and its history.
 type Status struct {
-	State          string    `json:"state" doc:"unread, read, in_progress, done, skipped or expired"`
+	State          string    `json:"state" doc:"unread, read, in_progress, done, skipped or expired; for an event its own, such as open"`
 	StateChangedAt time.Time `json:"state_changed_at" doc:"when the state last changed"`
 	// UnreadSince is when it last became unread or was handed over.
 	UnreadSince   time.Time `json:"-"`

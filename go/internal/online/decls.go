@@ -272,7 +272,7 @@ func (*Module) Declare(d *decl.Decl) {
 		},
 		Details: "Each row is a stretch of one folder in one state, up to the folder's next row; UNTIL is empty for the " +
 			"state now. STATE is as `nestbox status` shows it, or `unobserved` while the host or nestbox was not running " +
-			"for more than three minutes, or `removed` once the folder was taken off the list.\n\n" +
+			"for more than three minutes or the record was off, or `removed` once the folder was taken off the list.\n\n" +
 			"The record is kept with the daily one: for `folders.history_retention`, and while `folders.history` is on.",
 		Kind: decl.CommandQuery, Op: OpStates, Group: "folders",
 		Synopsis: "nestbox folders states [--folder <name>] [--since <time>] [--until <time>]",

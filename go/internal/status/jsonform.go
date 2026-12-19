@@ -19,7 +19,7 @@ type hostForm struct {
 	ClaudeCode claudeForm  `json:"claude_code" doc:"the Claude Code in use"`
 	Keeper     keeperForm  `json:"keeper" doc:"the process that keeps the services running"`
 	Logins     []loginForm `json:"logins" doc:"the logins in use, as in nestbox login"`
-	Unread     unreadForm  `json:"unread_messages" doc:"the inbox"`
+	Unread     unreadForm  `json:"unread_messages" doc:"messages left lying in the inbox"`
 }
 
 type claudeForm struct {
@@ -29,8 +29,8 @@ type claudeForm struct {
 }
 
 type keeperForm struct {
-	State string    `json:"state" doc:"running when it answers"`
-	Since time.Time `json:"since" doc:"since when"`
+	State string     `json:"state" doc:"running when it answers"`
+	Since *time.Time `json:"since" doc:"since when; null until it has answered"`
 }
 
 type loginForm struct {
@@ -38,7 +38,7 @@ type loginForm struct {
 }
 
 type unreadForm struct {
-	Count int `json:"count" doc:"how many messages nobody has read"`
+	Count int `json:"count" doc:"how many messages have been unread for longer than inbox.unread_warn_after"`
 }
 
 type folderForm struct {

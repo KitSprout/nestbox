@@ -4,12 +4,12 @@
 
 What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host.
 
-- **What stays.** Every answer is an object with `schema`, the version of its form. While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field that is not listed here, and the JSON of a command that is not, may change.
+- **What stays.** Every answer is an object with `schema`, the version of its form (with `--fields`, name it to get it). While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field that is not listed here, and the JSON of a command that is not, may change.
 - **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for people and may be worded anew.
 - **Times** are in RFC 3339, such as `2026-12-31T09:30:00Z`. A duration is written with its units, such as `10m`, `2160h` or `90d`.
 - **Type.** "or null": the field is there with no value. "may be absent": the field is left out when it has none.
 - **Not read.** In `nestbox status`, a value that could not be read is the text `unknown`, whatever the field's type.
-- **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. Exit code 4: nestbox is not running.
+- **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. Exit code 4: nestbox is not running, not installed, or did not answer.
 - **Lists** that keep growing are cut: `total` counts the rows that match, and `--limit 0` gives all.
 
 A field of an object inside another is written with a dot, and `[]` stands for each row of a list.
@@ -200,7 +200,7 @@ List when each folder came online, went offline or changed otherwise, newest fir
 | `recording.retention` | text | how long rows are kept, or off |
 | `states` | list | the stretches, the latest first |
 | `states[].folder` | text | the folder's short name |
-| `states[].state` | text | online, starting, down, needs_action, disabled, removed, or unobserved while the host or nestbox was not running |
+| `states[].state` | text | as in nestbox status, or removed once off the list, or unobserved while the host or nestbox was not running or the record was off |
 | `states[].reason` | text or null | why, as a code such as unreachable or login_invalid, or as exit 1 |
 | `states[].from` | time | when the state began |
 | `states[].until` | time or null | when it ended, which is the next stretch's from; null for the state now |
@@ -229,7 +229,7 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].labels` | list of text, may be absent | the sender's labels |
 | `messages[].expires_at` | time, may be absent | when it expires unhandled |
 | `messages[].source_msg_id` | text, may be absent | the sender's own id of it |
-| `messages[].state` | text | unread, read, in_progress, done, skipped or expired |
+| `messages[].state` | text | unread, read, in_progress, done, skipped or expired; for an event its own, such as open |
 | `messages[].state_changed_at` | time | when the state last changed |
 | `messages[].claimed_by` | text, may be absent | the session that handles it, by id |
 | `messages[].claimed_at` | time, may be absent | since when |
@@ -350,11 +350,11 @@ Show the host, each folder and the open events that need you.
 | `host.claude_code.version` | text | its version |
 | `host.keeper` | object | the process that keeps the services running |
 | `host.keeper.state` | text | running when it answers |
-| `host.keeper.since` | time | since when |
+| `host.keeper.since` | time or null | since when; null until it has answered |
 | `host.logins` | list | the logins in use, as in nestbox login |
 | `host.logins[].state` | text | valid, invalid or unknown |
-| `host.unread_messages` | object | the inbox |
-| `host.unread_messages.count` | number | how many messages nobody has read |
+| `host.unread_messages` | object | messages left lying in the inbox |
+| `host.unread_messages.count` | number | how many messages have been unread for longer than inbox.unread_warn_after |
 | `folders` | list | the entry first, then each listed folder |
 | `folders[].short` | text | the folder's short name |
 | `folders[].state` | text | online, starting, down, disabled, missing, needs_action or unknown |
