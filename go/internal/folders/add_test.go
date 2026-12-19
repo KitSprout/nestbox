@@ -147,7 +147,8 @@ func TestAProposedAddTakesTheNameOfTheCommandAndRefusesAFieldItDoesNotHave(t *te
 	if r = propose(folders.KindAdd, `{"path":"`+web+`","name":"site","short":"web"}`); r.OK || r.Error.Code != "bad_content" {
 		t.Errorf("two names: %+v", r)
 	}
-	for _, c := range []string{`{"path":"` + web + `","short_name":"site"}`, `{"path":"` + web + `","expires":{"at":"1d","then":"remove"}}`} {
+	for _, c := range []string{`{"path":"` + web + `","short_name":"site"}`, `{"path":"` + web + `","expires":{"at":"1d","then":"remove"}}`,
+		`{"path":"` + web + `","Source":"direct_edit:chg-1"}`} {
 		r = propose(folders.KindAdd, c)
 		if r.OK || r.Error.Code != api.CodeBadArgs || !strings.Contains(r.Error.Message, "path, short, name, expires (at, action).") {
 			t.Errorf("%s: %+v", c, r.Error)

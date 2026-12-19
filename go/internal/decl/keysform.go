@@ -8,7 +8,7 @@ type KeysForm struct {
 // KeyRow is one settings key in that answer.
 type KeyRow struct {
 	Name         string `json:"name" doc:"the key, as nestbox settings set takes it"`
-	Default      string `json:"default" doc:"its default as written in a settings file; in square brackets, where it comes from"`
+	Default      string `json:"default" doc:"its default as a settings file writes it, or in words: unset, required, the hostname, or [defaults] for the value of the key under defaults"`
 	Scope        string `json:"scope" doc:"whose setting it is: host, folder, entry or rules"`
 	Confirmation string `json:"confirmation" doc:"C when a change asks for confirmation, A when it is applied at once"`
 	Effect       string `json:"effect" doc:"when a change takes effect: now, r (the service's next restart), s (each service's next start) or i (when the folder is idle)"`

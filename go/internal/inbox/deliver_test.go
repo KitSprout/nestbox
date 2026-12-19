@@ -329,3 +329,18 @@ func TestTheSendersTitleIsShownQuotedBesideItsAddress(t *testing.T) {
 		t.Errorf("from %q, title %q", row.From, row.FromTitle)
 	}
 }
+
+func TestATitleDoesNotKeepAMessageFromBeingGivenAtTheStart(t *testing.T) {
+	w := newWorld(t, opt{folders: strings.Replace(subscribeMessages, `"messages"`, `{ kind = "message", when = "start" }`, 1)})
+	w.open("s", "web", "1")
+	w.title("s", strings.Repeat("\U000e0001", 60))
+	for i, n := range []int{1000, 1400, 1500, 3000} {
+		id := w.mustSend("s", "notes", strings.Repeat("a line\n", n/7))
+		session := fmt.Sprintf("n%d", i)
+		w.open(session, "notes", fmt.Sprint(i+1))
+		if got := w.text("notes", session, "SessionStart"); !strings.Contains(got, "[nestbox message "+id+" from box/web/1 ") {
+			t.Errorf("a body of %d characters was not given: %q", n, got)
+		}
+		w.ack("notes", session)
+	}
+}

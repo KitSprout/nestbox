@@ -4,7 +4,7 @@
 
 What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host.
 
-- **What stays.** Every answer listed here is an object with `schema`, the version of its form (`logs` gives one object a line, with `v`). `--fields` picks the fields of the rows of a list, and leaves the rest of the answer as it is; in an answer that is not a list it picks from the whole, so name `schema` there to get it. While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field that is not listed here, and the JSON of a command that is not, may change.
+- **What stays.** Every answer listed here is an object with `schema`, the version of its form (`logs` gives one object a line, with `v`). `--fields`, where the command takes it, picks the fields of the rows of a list, and leaves the rest of the answer as it is; in an answer that is not a list it picks from the whole, so name `schema` there to get it. While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field that is not listed here, and the JSON of a command that is not, may change.
 - **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for people and may be worded anew.
 - **Times** are in RFC 3339, such as `2026-12-31T09:30:00Z`. A duration is written with its units, such as `10m`, `2160h` or `90d`.
 - **Type.** "or null": the field is there with no value. "may be absent": the field is left out when it has none.
@@ -272,7 +272,7 @@ Show the login nestbox's services use: its state and the window in which it ends
 
 Show the logs, one line for each record, oldest first, read from the files without the warden.
 
-One object for each record, on a line of its own, the oldest first; nothing is printed when no record matches. A record has its version in `v` in place of `schema`. Its other fields are details of what it tells and may change. How many records the limit left out is said on standard error. With `--debug` the answer is another, which is not listed here.
+One object for each record, on a line of its own, the oldest first; nothing is printed when no record matches. A record has its version in `v` in place of `schema`, so name `v` in `--fields` to keep it. Its other fields are details of what it tells and may change. How many records the limit left out is said on standard error. With `--debug` the answer is another, which is not listed here.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -368,12 +368,12 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `nestbox` | list | nestbox's own settings that apply there |
 | `nestbox[].key` | text | the key |
 | `nestbox[].value` | text | its value as a settings file writes it; empty when it has none |
-| `nestbox[].set` | true or false | whether it is another value than the default |
+| `nestbox[].set` | true or false | whether a settings file of nestbox sets it, the defaults of the folders included |
 | `nestbox[].scope` | text, may be absent | whose setting it is: host, folder, entry or rules |
 | `nestbox[].note` | text, may be absent | why the value does not take effect |
 | `claude_version` | text, may be absent | the Claude Code version the folder's service runs |
 | `running` | object, may be absent | what the folder's running service uses |
-| `running.args` | list of text, may be absent | the arguments it was started with |
+| `running.args` | list of text, may be absent | the arguments nestbox starts it with; while new_start_options is true and until_restart is absent, those of the next start |
 | `running.pending_restart` | true or false | whether a change waits for its restart |
 | `running.waiting` | list of text, may be absent | what the restart waits for |
 | `running.new_start_options` | true or false, may be absent | whether that restart takes new start options |
@@ -381,7 +381,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `files` | list, may be absent | for one folder, the Claude Code settings files and what each sets |
 | `files[].path` | text | the file |
 | `files[].level` | text | its level, such as user, shared, local, service or managed |
-| `files[].state` | text | read or absent, or why it was left out |
+| `files[].state` | text | read, absent, unknown when it could not be read, or why it was left out |
 | `files[].settings` | list, may be absent | what it sets |
 | `files[].settings[].heading` | text | the group it is shown under |
 | `files[].settings[].key` | text | the key path, or permissions.deny, ask or allow for a rule; empty in effective.deny, ask and allow |
@@ -417,22 +417,22 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `effective.temporary_mode_note` | text | a remark on the mode, for a person |
 | `effective.sandbox` | object | the sandbox in effect |
 | `effective.sandbox.in_effect` | true or false | whether it is on |
-| `effective.sandbox.source` | text, may be absent | the level it comes from |
+| `effective.sandbox.source` | text, may be absent | the file it comes from |
 | `effective.sandbox.can_bypass_confirmation` | true or false | whether commands can edit nestbox's files |
 | `effective.sandbox.unknown` | true or false, may be absent | whether managed settings could not be read |
 | `notes` | list of text, may be absent | remarks for a person |
 | `folders` | list, may be absent | for the host, the main values in effect in the entry and each folder |
 | `folders[].folder` | text | the folder's short name; entry for the entry |
-| `folders[].permission_mode` | text | the permission mode a new session starts in |
+| `folders[].permission_mode` | text | the permission mode a new session starts in; unknown when a settings file that could set it cannot be read |
 | `folders[].sandbox` | text | on, off or unknown |
-| `folders[].model` | text | the model set; empty when none is |
+| `folders[].model` | text | the model set; empty when none is; unknown when a settings file that could set it cannot be read |
 | `folders[].subscribe` | any | its subscriptions, a list as folder.subscribe takes it |
 | `folders[].messaging` | text | its messaging scope |
-| `folders[].inbound` | text | Claude Code's crossSessionInbound; empty when not set |
+| `folders[].inbound` | text | Claude Code's crossSessionInbound; empty when not set; unknown when a settings file that could set it cannot be read |
 | `path` | text, may be absent | the folder's path |
 | `rows` | list, may be absent | for one folder, its main keys with the levels each value comes from |
 | `rows[].key` | text | the key |
-| `rows[].value` | text | its value in effect as shown, a list or an object as a count; empty when no level sets it |
+| `rows[].value` | text | its value in effect as shown, a list or an object as a count; empty when no level sets it; unknown when a settings file that could set it cannot be read |
 | `rows[].levels` | list of text | the levels it comes from, the highest first |
 | `other_keys` | number, may be absent | how many further keys some level sets |
 | `warnings` | list of text, may be absent | conditions to look at first, for a person |
@@ -447,7 +447,7 @@ List every nestbox settings key with its default, scope, confirmation, effect an
 | --- | --- | --- |
 | `keys` | list | every settings key |
 | `keys[].name` | text | the key, as nestbox settings set takes it |
-| `keys[].default` | text | its default as written in a settings file; in square brackets, where it comes from |
+| `keys[].default` | text | its default as a settings file writes it, or in words: unset, required, the hostname, or [defaults] for the value of the key under defaults |
 | `keys[].scope` | text | whose setting it is: host, folder, entry or rules |
 | `keys[].confirmation` | text | C when a change asks for confirmation, A when it is applied at once |
 | `keys[].effect` | text | when a change takes effect: now, r (the service's next restart), s (each service's next start) or i (when the folder is idle) |

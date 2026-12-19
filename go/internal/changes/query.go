@@ -10,7 +10,6 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
-	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
 )
 
@@ -91,7 +90,7 @@ type Shown struct {
 type NestboxValue struct {
 	Key   string `json:"key" doc:"the key"`
 	Value string `json:"value" doc:"its value as a settings file writes it; empty when it has none"`
-	Set   bool   `json:"set" doc:"whether it is another value than the default"` // written in a file, not the default
+	Set   bool   `json:"set" doc:"whether a settings file of nestbox sets it, the defaults of the folders included"` // written in a file, not the default
 	// Scope is the key's scope: host, folder, entry or rules.
 	Scope string `json:"scope,omitempty" doc:"whose setting it is: host, folder, entry or rules"`
 	// Note says why the value does not take effect; "" when it does.
@@ -100,7 +99,7 @@ type NestboxValue struct {
 
 // Running is what the running service uses beside what the list says.
 type Running struct {
-	Args           []string `json:"args,omitempty" doc:"the arguments it was started with"`
+	Args           []string `json:"args,omitempty" doc:"the arguments nestbox starts it with; while new_start_options is true and until_restart is absent, those of the next start"`
 	PendingRestart bool     `json:"pending_restart" doc:"whether a change waits for its restart"`
 	Waiting        []string `json:"waiting,omitempty" doc:"what the restart waits for"`
 	// NewOptions: the restart that waits takes new start options.
@@ -114,7 +113,7 @@ type Running struct {
 type FileSettings struct {
 	Path     string         `json:"path" doc:"the file"`
 	Level    string         `json:"level" doc:"its level, such as user, shared, local, service or managed"`
-	State    string         `json:"state" doc:"read or absent, or why it was left out"`
+	State    string         `json:"state" doc:"read, absent, unknown when it could not be read, or why it was left out"`
 	Settings []ShownSetting `json:"settings,omitempty" doc:"what it sets"`
 }
 
@@ -145,7 +144,7 @@ type Effective struct {
 // SandboxShown is the sandbox in effect and the bypass mark.
 type SandboxShown struct {
 	InEffect  bool   `json:"in_effect" doc:"whether it is on"`
-	Source    string `json:"source,omitempty" doc:"the level it comes from"`
+	Source    string `json:"source,omitempty" doc:"the file it comes from"`
 	CanBypass bool   `json:"can_bypass_confirmation" doc:"whether commands can edit nestbox's files"`
 	Unknown   bool   `json:"unknown,omitempty" doc:"whether managed settings could not be read"`
 }
@@ -230,7 +229,7 @@ func (m *Module) overview() (Shown, error) {
 			}
 			v := valueText(k, set, "")
 			out.Nestbox = append(out.Nestbox, NestboxValue{Key: k.Name(), Value: v,
-				Set: v != "" && settings.SpanQuoted(v) != k.Default(), Scope: k.Scope().String(), Note: m.noteOf(k.Name())})
+				Set: writtenAt(k, set, "") != nil, Scope: k.Scope().String(), Note: m.noteOf(k.Name())})
 		}
 	}
 	slices.SortFunc(out.Nestbox, func(x, y NestboxValue) int { return strings.Compare(x.Key, y.Key) })
@@ -275,17 +274,16 @@ func (m *Module) shown(short string, effective bool) (Shown, error) {
 			if k.Reserved() != "" {
 				continue
 			}
-			var v string
+			in := ""
 			switch {
 			case k.Scope() == decl.Folder && short != core.EntryFolder:
-				v = valueText(k, set, short)
+				in = short
 			case k.Scope() == decl.Entry && short == core.EntryFolder, k.Scope() == decl.Host:
-				v = valueText(k, set, "")
 			default:
 				continue
 			}
-			out.Nestbox = append(out.Nestbox, NestboxValue{Key: k.Name(), Value: v,
-				Set: v != "" && settings.SpanQuoted(v) != k.Default(), Scope: k.Scope().String()})
+			out.Nestbox = append(out.Nestbox, NestboxValue{Key: k.Name(), Value: valueText(k, set, in),
+				Set: writtenAt(k, set, in) != nil, Scope: k.Scope().String()})
 		}
 	}
 	slices.SortFunc(out.Nestbox, func(x, y NestboxValue) int { return strings.Compare(x.Key, y.Key) })

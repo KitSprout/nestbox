@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/events"
+	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -156,7 +157,12 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int)
 		if over := utf8.RuneCountInString(s) + 1 + tail - room; over > 0 {
 			// Cut the body further so the message and the count fit, unless
 			// that leaves too little of it to be worth giving.
-			if max := turnTextPerMessage - over; max >= minBodyShown {
+			max := turnTextPerMessage - over
+			if n := utf8.RuneCountInString(r.Body); n <= turnTextPerMessage {
+				// The body is whole until now: the cut adds its own line.
+				max = n - over - utf8.RuneCountInString(messaging.CutLine(r.ID))
+			}
+			if max >= minBodyShown {
 				s = m.present(r.Message, title, folder, max)
 			}
 		}

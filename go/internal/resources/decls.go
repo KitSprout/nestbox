@@ -154,7 +154,7 @@ var commands = []decl.Command{
 			"together and take no other option. The records of one request share a `cid`, so `--cid` follows a " +
 			"request through the logs.",
 		JSONNote: "One object for each record, on a line of its own, the oldest first; nothing is printed when no record " +
-			"matches. A record has its version in `v` in place of `schema`. Its other fields are details of what it " +
+			"matches. A record has its version in `v` in place of `schema`, so name `v` in `--fields` to keep it. Its other fields are details of what it " +
 			"tells and may change. How many records the limit left out is said on standard error. With `--debug` the " +
 			"answer is another, which is not listed here.",
 		Kind: decl.CommandQuery, Op: OpLogs, Group: "logs",
@@ -195,7 +195,7 @@ var commands = []decl.Command{
 		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag bundle",
 		Help: "Write one archive to the current folder for a bug report: the recent logs, the status, the versions, " +
 			"the events, the settings with secrets masked and the keeper's state."},
-	{Name: "settings keys", JSON: decl.KeysForm{}, Brief: "list every settings key", NoFields: true,
+	{Name: "settings keys", JSON: decl.KeysForm{}, Brief: "list every settings key",
 		Examples: []decl.Example{
 			{Line: "nestbox settings keys", Doc: "Find the key to set, with its default and meaning."},
 			{Line: "nestbox settings keys -q", Doc: "Print only the keys, for a search."},

@@ -39,16 +39,16 @@ var hostKeys = []string{"host_name", "update.claude", "update.nestbox", "backup.
 // no level sets; "unknown" one a level that could set it cannot be read.
 type FolderRow struct {
 	Folder         string `json:"folder" doc:"the folder's short name; entry for the entry"`
-	PermissionMode string `json:"permission_mode" doc:"the permission mode a new session starts in"`
+	PermissionMode string `json:"permission_mode" doc:"the permission mode a new session starts in; unknown when a settings file that could set it cannot be read"`
 	Sandbox        string `json:"sandbox" doc:"on, off or unknown"` // on, off or unknown
-	Model          string `json:"model" doc:"the model set; empty when none is"`
+	Model          string `json:"model" doc:"the model set; empty when none is; unknown when a settings file that could set it cannot be read"`
 	// Subscribe is the folder's subscription list (the entry's for the
 	// entry), as the settings hold it.
 	Subscribe json.RawMessage `json:"subscribe" doc:"its subscriptions, a list as folder.subscribe takes it"`
 	// Messaging is the folder's messaging scope; the entry sends under the
 	// host's.
 	Messaging string `json:"messaging" doc:"its messaging scope"`
-	Inbound   string `json:"inbound" doc:"Claude Code's crossSessionInbound; empty when not set"` // crossSessionInbound
+	Inbound   string `json:"inbound" doc:"Claude Code's crossSessionInbound; empty when not set; unknown when a settings file that could set it cannot be read"` // crossSessionInbound
 }
 
 // KeyRow is one key of a folder's screen: its value in effect as shown (a
@@ -56,7 +56,7 @@ type FolderRow struct {
 // the levels it comes from, highest first (none when no level sets it).
 type KeyRow struct {
 	Key    string   `json:"key" doc:"the key"`
-	Value  string   `json:"value" doc:"its value in effect as shown, a list or an object as a count; empty when no level sets it"`
+	Value  string   `json:"value" doc:"its value in effect as shown, a list or an object as a count; empty when no level sets it; unknown when a settings file that could set it cannot be read"`
 	Levels []string `json:"levels" doc:"the levels it comes from, the highest first"`
 }
 
