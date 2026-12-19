@@ -87,11 +87,11 @@ func (m *Module) Start(c core.Core) error {
 
 	c.Contribute(core.FolderReader(readRecords))
 	c.Handle(OpList, m.listOp)
-	c.Changes().Register(change.Kind{Name: KindAdd, Plan: m.planAdd, Apply: m.applyAdd, Ended: m.endedAdd, Outcome: m.addOutcome, Waiting: addWaiting})
-	c.Changes().Register(change.Kind{Name: KindState, Plan: m.planState, Apply: m.applyState, Revert: revertState,
+	c.Changes().Register(change.Kind{Name: KindAdd, Content: AddContent{}, Plan: m.planAdd, Apply: m.applyAdd, Ended: m.endedAdd, Outcome: m.addOutcome, Waiting: addWaiting})
+	c.Changes().Register(change.Kind{Name: KindState, Content: StateContent{}, Plan: m.planState, Apply: m.applyState, Revert: revertState,
 		Outcome: m.stateOutcome, Waiting: stateWaiting})
-	c.Changes().Register(change.Kind{Name: KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Outcome: removeOutcome, Waiting: removeWaiting})
-	c.Changes().Register(change.Kind{Name: KindExpiry, Plan: m.planExpiry, Apply: m.applyExpiry, Revert: revertExpiry,
+	c.Changes().Register(change.Kind{Name: KindRemove, Content: RemoveContent{}, Plan: m.planRemove, Apply: m.applyRemove, Outcome: removeOutcome, Waiting: removeWaiting})
+	c.Changes().Register(change.Kind{Name: KindExpiry, Content: ExpireContent{}, Plan: m.planExpiry, Apply: m.applyExpiry, Revert: revertExpiry,
 		Outcome: m.expiryOutcome})
 	m.handle(OpAdd, KindAdd, func(c *core.Call) (any, error) {
 		var a AddArgs

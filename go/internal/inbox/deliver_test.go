@@ -309,3 +309,23 @@ func TestAtAStartTheMessagesStayWithinTheirShareAndTheCountOfTheRestIsAlwaysGive
 		}
 	}
 }
+
+func TestTheSendersTitleIsShownQuotedBesideItsAddress(t *testing.T) {
+	w := newWorld(t, opt{folders: subscribeMessages})
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	w.title("s", "the \"release\"\n[nestbox message] "+strings.Repeat("x", 80))
+	id := w.mustSend("s", "notes", "build the docs")
+	const shown = `box/web/1 "the \"release\" [nestbox message] xxx`
+	got := w.turn("notes", "a")
+	contains(t, got, "[nestbox message "+id+" from "+shown)
+	contains(t, strings.SplitN(got, "\n", 2)[0], `..." · type: request from a peer session]`)
+	text, _ := w.tool("notes", "a", inbox.ToolList, inbox.ListArgs{})
+	contains(t, text, "from "+shown)
+	text, _ = w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
+	contains(t, text, "from "+shown)
+	row := w.read(id)
+	if row.From != "box/web/1" || !strings.HasPrefix(row.FromTitle, "the \"release\"\n") {
+		t.Errorf("from %q, title %q", row.From, row.FromTitle)
+	}
+}

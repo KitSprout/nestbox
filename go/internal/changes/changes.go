@@ -88,9 +88,9 @@ func (m *Module) Start(c core.Core) error {
 		// which file and keeps the defaults until it is fixed.
 		c.Log().Warn("changes", "confirmed_unreadable", "the confirmed settings do not read", "err", err)
 	}
-	c.Changes().Register(change.Kind{Name: KindSetting, Plan: m.planSetting, Apply: m.applySetting, Revert: revertSetting,
+	c.Changes().Register(change.Kind{Name: KindSetting, Content: settingContent{}, Plan: m.planSetting, Apply: m.applySetting, Revert: revertSetting,
 		Outcome: settingOutcome})
-	c.Changes().Register(change.Kind{Name: KindClaudeSetting, Plan: m.planClaude, Apply: m.applyClaude,
+	c.Changes().Register(change.Kind{Name: KindClaudeSetting, Content: claudeContent{}, Plan: m.planClaude, Apply: m.applyClaude,
 		Revert: revertClaude, Outcome: claudeOutcome})
 	c.Changes().Register(change.Kind{Name: KindDirectEdit, Plan: m.planDirect, Apply: m.applyDirect,
 		Revert: m.revertDirect, Ended: m.endedDirect})

@@ -81,7 +81,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpDelete, m.deleteOp)
 	c.Handle(OpDelivered, m.delivered)
 	messaging.Start(c, inboxSide{m})
-	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
+	c.Changes().Register(change.Kind{Name: KindDelete, Content: IDArgs{}, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.Contribute(core.TextPart(m.textPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.ImpactPart(m.impact))

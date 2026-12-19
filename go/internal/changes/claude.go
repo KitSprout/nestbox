@@ -27,7 +27,7 @@ type claudeContent struct {
 	Path   string             `json:"key_path"`
 	Op     string             `json:"op"` // set, remove, add, drop
 	Value  json.RawMessage    `json:"value,omitempty"`
-	Revert *ccsettings.Record `json:"revert,omitempty"`
+	Revert *ccsettings.Record `json:"revert,omitempty" set:"nestbox"`
 }
 
 // claudeContentOf turns the command's arguments into the content.

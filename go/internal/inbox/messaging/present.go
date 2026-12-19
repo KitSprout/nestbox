@@ -10,12 +10,29 @@ import (
 )
 
 // Header is what nestbox says about a message it brings in: its id, who sent
-// it as the operating system or nestbox proved it, and whether it is data
-// (information only) or a request from a peer session.
+// it as the operating system or nestbox proved it, the title its session has,
+// and whether it is data (information only) or a request from a peer session.
 type Header struct {
-	ID   string
-	From string
-	Data bool
+	ID    string
+	From  string
+	Title string
+	Data  bool
+}
+
+// titleMax is how many characters of a session's title a text shows.
+const titleMax = 60
+
+// SenderText is a message's sender for a text: its address and, quoted since the
+// session chose it, its title.
+func SenderText(from, title string) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if title == "" {
+		return from
+	}
+	if r := []rune(title); len(r) > titleMax {
+		title = string(r[:titleMax]) + "..."
+	}
+	return fmt.Sprintf("%s %q", from, title)
 }
 
 // peerNote is the fixed note that follows the header of a peer request, as
@@ -45,7 +62,7 @@ func Present(h Header, body string, max int) string {
 	if h.Data {
 		typ, note = "data", dataNote
 	}
-	head := fmt.Sprintf("[nestbox message %s from %s · type: %s]", h.ID, h.From, typ)
+	head := fmt.Sprintf("[nestbox message %s from %s · type: %s]", h.ID, SenderText(h.From, h.Title), typ)
 	cut := ""
 	if utf8.RuneCountInString(body) > max {
 		body = string([]rune(body)[:max])

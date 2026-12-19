@@ -142,8 +142,13 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int)
 		}
 	}
 	var given []string
+	var titles map[string]string
+	if len(full) > 0 {
+		_, titles = core.SessionNames(m.c, tx)
+	}
 	for i, r := range full {
-		s := m.present(r.Message, folder, turnTextPerMessage)
+		title := titles[r.Source.ID]
+		s := m.present(r.Message, title, folder, turnTextPerMessage)
 		tail := 0
 		if rest := len(full) - i - 1; rest > 0 {
 			tail = utf8.RuneCountInString(moreLine(rest)) + 1
@@ -152,7 +157,7 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int)
 			// Cut the body further so the message and the count fit, unless
 			// that leaves too little of it to be worth giving.
 			if max := turnTextPerMessage - over; max >= minBodyShown {
-				s = m.present(r.Message, folder, max)
+				s = m.present(r.Message, title, folder, max)
 			}
 		}
 		if utf8.RuneCountInString(s)+1+tail > room {

@@ -81,18 +81,29 @@ func Folders(c Core, tx *store.Tx) (FolderRecords, error) {
 // that has an address to that address; empty when no module keeps the
 // sessions' records.
 func SessionAddresses(c Core, tx *store.Tx) map[string]string {
-	out := map[string]string{}
+	addresses, _ := SessionNames(c, tx)
+	return addresses
+}
+
+// SessionNames is SessionAddresses with a second map of the same sessions'
+// titles, for those that have one.
+func SessionNames(c Core, tx *store.Tx) (addresses, titles map[string]string) {
+	addresses, titles = map[string]string{}, map[string]string{}
 	recs, _ := Sessions(c, tx)
 	for _, r := range recs {
-		if r.Address == "" {
-			continue
-		}
-		out[r.ID] = r.Address
-		if r.LocalID != "" {
-			out[r.LocalID] = r.Address
+		for _, id := range []string{r.ID, r.LocalID} {
+			if id == "" {
+				continue
+			}
+			if r.Address != "" {
+				addresses[id] = r.Address
+			}
+			if r.Title != "" {
+				titles[id] = r.Title
+			}
 		}
 	}
-	return out
+	return addresses, titles
 }
 
 // SessionName is how a text names a session: its address, or, when none is
