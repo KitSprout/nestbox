@@ -985,6 +985,7 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 		}
 		s.notOnline, s.downEmitted, s.offline, s.ordered, s.recovering = time.Time{}, false, time.Time{}, false, false
 		s.netTrial = false
+		m.dropRestart(folder)
 		s.lastOutput, s.outputLogged, s.lastEnd = "", false, ""
 		s.seen = now
 		if changed {
@@ -1101,6 +1102,31 @@ func (m *Module) policy(folder string, v facts.Verdict, p *ipc.ServiceProc) {
 	}
 }
 
+// waitingRestart is the reason of the module's restart that waits for the
+// folder to be idle; "" when none waits.
+func (m *Module) waitingRestart(folder string) string {
+	for _, w := range m.c.Services().Waits(folder) {
+		if w.Module == Name && w.Kind == whenidle.Restart {
+			return w.Reason
+		}
+	}
+	return ""
+}
+
+// dropRestart drops the restart that waits because the folder's service was
+// unreachable: it is back online by itself. One somebody asked for stays.
+func (m *Module) dropRestart(folder string) {
+	reason := m.waitingRestart(folder)
+	if reason != restartOffline && reason != restartNetworkRecovered {
+		return
+	}
+	m.c.Services().CancelWait(folder, whenidle.Restart, "")
+	m.state(folder).pending = ""
+	m.save(folder)
+	m.c.Log().Info("online.restart", "the waiting restart is dropped: the service is back online", "folder", folder,
+		"reason", reason)
+}
+
 // onRestarting takes the reason of a restart another module ordered, as the
 // core carries it out, so the restart is recorded with it and not as an exit
 // nobody arranged.
@@ -1129,9 +1155,19 @@ func (m *Module) onRestarting(data any) {
 	m.save(r.Folder)
 }
 
-// order restarts the folder's service once it is idle, or at once.
+// order restarts the folder's service once it is idle, or at once. A restart
+// somebody asked for that already waits stands for one of the module's own:
+// it keeps its reason and who asked.
 func (m *Module) order(folder, reason string, now bool, data json.RawMessage) {
 	s := m.state(folder)
+	if reason != restartRequested && !now && m.waitingRestart(folder) == restartRequested {
+		if s.pending == "" {
+			// A run that started by itself since then took the reason.
+			s.pending = restartRequested
+			m.save(folder)
+		}
+		return
+	}
 	s.pending = reason
 	if reason != restartRequested {
 		s.pendingBy = ""

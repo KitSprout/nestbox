@@ -143,6 +143,142 @@ func TestAnUnreachableServiceIsRestartedWhenIdleNotDuringATurn(t *testing.T) {
 	}
 }
 
+// A connection reset leaves failed heartbeats in a session's log and the next
+// ones go out: the folder was never unreachable, and its service, with the
+// conversation in it, is left alone.
+func TestAFailedHeartbeatFollowedByGoodOnesNeitherTakesTheFolderDownNorRestartsIt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	f.h.Advance(minutes(2))
+	pid := f.service("a").PID
+	session := filepath.Join(filepath.Dir(f.h.Layout.NestDebugLog("a")), "debug-cse_abc.log")
+	if err := os.MkdirAll(filepath.Dir(session), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := f.h.Clock.Now()
+	log := stamp(now.Add(-100*time.Second), "DEBUG", "spawned") +
+		stamp(now.Add(-30*time.Second), "ERROR", patHeartFailed+": ECONNRESET") +
+		stamp(now.Add(-10*time.Second), "ERROR", patHeartFailed+": ECONNRESET")
+	for i := 0; i < 20; i++ {
+		log += stamp(f.h.Clock.Now(), "DEBUG", patHeartbeat)
+		if err := os.WriteFile(session, []byte(log), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(session, f.h.Clock.Now(), f.h.Clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		f.h.Advance(signalInterval)
+		f.wantState("a", StateOnline, "")
+	}
+	if f.service("a").PID != pid {
+		t.Fatal("restarted")
+	}
+}
+
+func TestARestartForAnUnreachableServiceIsDroppedWhenItIsBackBeforeTheTurnEnds(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	pid := f.service("a").PID
+	f.w.busy("a")
+	f.reconnecting("a", "")
+	f.h.Advance(minutes(5))
+	if len(f.h.W.Waits("a")) != 1 {
+		t.Fatalf("waits %+v", f.h.W.Waits("a"))
+	}
+	f.h.Keeper.Output("a", "[10:00:00] Reconnected after 3s\n", "")
+	f.h.Advance(signalInterval)
+	f.wantState("a", StateOnline, "")
+	f.w.idle("a")
+	f.h.Settle()
+	if f.service("a").PID != pid {
+		t.Fatal("a service back online was restarted")
+	}
+}
+
+func TestARestartAskedForStillHappensWhenTheServiceWasUnreachableForAWhile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	pid := f.service("a").PID
+	f.w.busy("a")
+	if r := f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"}); !r.OK {
+		t.Fatalf("restart %+v", r)
+	}
+	f.reconnecting("a", "")
+	f.h.Advance(minutes(5))
+	f.h.Keeper.Output("a", "[10:00:00] Reconnected after 3s\n", "")
+	f.h.Advance(signalInterval)
+	f.w.idle("a")
+	f.h.Settle()
+	if f.service("a").PID == pid {
+		t.Fatal("the restart asked for was lost")
+	}
+	if lr := f.m.state("a").lastRestart; lr.Reason != restartRequested || lr.By != "terminal" {
+		t.Fatalf("last restart %+v", lr)
+	}
+}
+
+func TestARestartAskedForStillHappensWhenTheNetworkWasGoneForAWhile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	pid := f.service("a").PID
+	f.w.busy("a")
+	if r := f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"}); !r.OK {
+		t.Fatalf("restart %+v", r)
+	}
+	f.net.down = true
+	f.reconnecting("a", "")
+	f.h.Advance(minutes(3))
+	f.net.down = false
+	f.h.Advance(minutes(3))
+	f.wantState("a", StateDown, reasonUnreachable)
+	f.h.Keeper.Output("a", "[10:00:00] Reconnected after 3s\n", "")
+	f.h.Advance(signalInterval)
+	f.wantState("a", StateOnline, "")
+	f.w.idle("a")
+	f.h.Settle()
+	if f.service("a").PID == pid {
+		t.Fatal("the restart asked for was lost")
+	}
+	if lr := f.m.state("a").lastRestart; lr.Reason != restartRequested || lr.By != "terminal" {
+		t.Fatalf("last restart %+v", lr)
+	}
+}
+
+// The service crashes while the restart asked for waits: the keeper's new run
+// takes the recorded reason, and the restart that still waits is recorded as
+// asked for all the same, not as an exit nobody arranged.
+func TestARestartAskedForIsRecordedAsThatAfterACrashAndAnUnreachableRun(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	f.w.busy("a")
+	if r := f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"}); !r.OK {
+		t.Fatalf("restart %+v", r)
+	}
+	f.h.Keeper.Exit("a", 1)
+	f.h.Advance(signalInterval)
+	f.w.busy("a")
+	f.online("a")
+	pid := f.service("a").PID
+	if len(f.h.W.Waits("a")) != 1 {
+		t.Fatalf("waits %+v", f.h.W.Waits("a"))
+	}
+	f.reconnecting("a", "")
+	f.h.Advance(minutes(5))
+	f.w.idle("a")
+	f.h.Settle()
+	if f.service("a").PID == pid {
+		t.Fatal("not restarted once idle")
+	}
+	if lr := f.m.state("a").lastRestart; lr.Reason != restartRequested {
+		t.Fatalf("last restart %+v", lr)
+	}
+}
+
 func TestWhileTheNetworkIsDownNothingRestartsAndAfterItReturnsServicesAreRestarted(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
