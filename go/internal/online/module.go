@@ -108,8 +108,9 @@ type Module struct {
 	probe func(ctx context.Context, proxy string) error
 	scale float64 // WithTimerScale; zero is 1
 
-	loc *time.Location // WithLocation; nil is the local zone
-	day map[string]*dayTrack
+	loc      *time.Location // WithLocation; nil is the local zone
+	day      map[string]*dayTrack
+	lookedTo time.Time // an earlier warden's last look at any folder
 
 	probeState   probeState
 	probeRunning bool
@@ -238,6 +239,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Handle(OpRestart, m.restart)
 	c.Handle(OpHistory, m.historyOp)
+	c.Handle(OpStates, m.statesOp)
 	c.On(core.OnFact(facts.FactService, core.Observe, m.onService))
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, m.onEnabled))
 	c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, m.onRestarting))
@@ -774,8 +776,8 @@ func (m *Module) noteEndedRunLog(folder string, s *folderState, pid int, since t
 }
 
 // noteHeartbeat logs the stretches of stale session heartbeats of the
-// folder's run: one line when a stretch begins and one when the heartbeat is
-// back, not one per look. A stale heartbeat has no part in the verdict. A
+// folder's run, those past staleLogAfter: one line when a stretch begins and
+// one when the heartbeat is back, not one per look. A stale heartbeat has no part in the verdict. A
 // stretch ends with no line once no session owes a heartbeat any more or
 // with its run; a log that cannot be read leaves it as it was.
 func (m *Module) noteHeartbeat(folder string, s *folderState, dbg debugSignals) {
@@ -786,7 +788,7 @@ func (m *Module) noteHeartbeat(folder string, s *folderState, dbg debugSignals) 
 		return
 	}
 	now := m.c.Now()
-	stale := dbg.Owing && (dbg.LastHeartbeat.IsZero() || now.Sub(dbg.LastHeartbeat) > failureLineWindow)
+	stale := dbg.Owing && (dbg.LastHeartbeat.IsZero() || now.Sub(dbg.LastHeartbeat) > staleLogAfter)
 	switch {
 	case stale && s.staleSince.IsZero():
 		s.staleSince = now

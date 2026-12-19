@@ -156,7 +156,7 @@
   "commands-page.reading-value": "a value you fill in; <code>&lt;name&gt;</code> is a folder's short name, except after <code>--comp</code> (a component) and <code>--op</code> (a kind of timing record)",
   "commands-page.reading-optional": "a part you may leave out",
   "commands-page.reading-either": "one or the other",
-  "commands-page.reading-time": "a date such as <code>2026-12-31</code>, or a time back from now such as <code>24h</code> or <code>7d</code>; <code>logs</code> takes hours (<code>168h</code>), not days",
+  "commands-page.reading-time": "a date such as <code>2026-12-31</code>, or a time back from now such as <code>24h</code> or <code>7d</code>",
   "commands-page.kinds": "Kinds of commands",
   "commands-page.kind-query": "runs anywhere: a terminal, a script or a Claude Code session; a few also mark or write something small",
   "commands-page.kind-read": "shows kept content; this kind and those below need a terminal of your own",

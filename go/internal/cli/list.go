@@ -156,6 +156,9 @@ func (r *run) listJSON(l *decl.List, obj map[string]json.RawMessage, rows []map[
 			obj["truncated"], _ = json.Marshal(truncated)
 			obj["total"], _ = json.Marshal(total)
 		}
+		if _, ok := obj["schema"]; !ok {
+			obj["schema"], _ = json.Marshal(answerSchema)
+		}
 		out = obj
 	}
 	return r.emitJSON(out)

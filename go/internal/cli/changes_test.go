@@ -167,7 +167,7 @@ func TestSampleModuleCommandsRenderThroughTheirOwnRenderers(t *testing.T) {
 	if res = w.run(false, nil, "sample", "show", "none"); res.out != "" || res.code != 0 {
 		t.Errorf("show of an absent target: %+v", res)
 	}
-	if res = w.run(false, nil, "sample", "show", "--json"); strings.TrimSpace(res.out) != `{"web":"one"}` {
+	if res = w.run(false, nil, "sample", "show", "--json"); strings.TrimSpace(res.out) != `{"schema":1,"web":"one"}` {
 		t.Errorf("show --json: %q", res.out)
 	}
 }

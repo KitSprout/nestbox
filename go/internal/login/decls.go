@@ -108,25 +108,25 @@ type CodeArgs struct {
 // Window is the span in which a login ends, as Claude Code gives it; each end
 // is a time or "unknown".
 type Window struct {
-	Earlier string `json:"earlier"`
-	Later   string `json:"later"`
+	Earlier string `json:"earlier" doc:"the earliest time" is:"time or unknown"`
+	Later   string `json:"later" doc:"the latest time" is:"time or unknown"`
 }
 
 // Entry is one login in use, as status shows it in host.logins.
 type Entry struct {
-	State          string  `json:"state"`
-	Expires        Window  `json:"expires"`
-	Source         string  `json:"source"`
-	ObservedAt     *string `json:"observed_at"`
-	AccountChanged bool    `json:"account_changed"`
+	State          string  `json:"state" doc:"valid, invalid or unknown"`
+	Expires        Window  `json:"expires" doc:"the span in which it ends"`
+	Source         string  `json:"source" doc:"what told it"`
+	ObservedAt     *string `json:"observed_at" doc:"when it was read" is:"time"`
+	AccountChanged bool    `json:"account_changed" doc:"whether the account is another one than before"`
 }
 
 // StatusReply is the login query's answer.
 type StatusReply struct {
-	Schema   int     `json:"schema"`
-	Host     string  `json:"host"`
-	Logins   []Entry `json:"logins"`
-	Renewing bool    `json:"renewing"`
+	Schema   int     `json:"schema" doc:"the version of this answer's form"`
+	Host     string  `json:"host" doc:"this host's name"`
+	Logins   []Entry `json:"logins" doc:"the logins in use"`
+	Renewing bool    `json:"renewing" doc:"whether a renewal is under way"`
 }
 
 // StartReply is a started renewal: the URL to log in at and until when its
@@ -218,7 +218,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      json.RawMessage(`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`)},
 	)
 	d.Command(
-		decl.Command{Name: "login", Brief: "show the login state",
+		decl.Command{Name: "login", JSON: StatusReply{}, Brief: "show the login state",
 			Examples: []decl.Example{
 				{Line: "nestbox login", Doc: "See whether the login is valid and when it ends."},
 			},

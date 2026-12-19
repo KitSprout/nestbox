@@ -30,17 +30,17 @@ const (
 // ContextUse is a session's context at its last model reply. The window
 // is null with the source "unknown" when the model is not in the table.
 type ContextUse struct {
-	UsedTokens   int64     `json:"used_tokens"`
-	WindowTokens *int64    `json:"window_tokens"`
-	WindowSource string    `json:"window_source"`
-	Percent      *float64  `json:"percent"`
-	ResponseAt   time.Time `json:"response_at"`
+	UsedTokens   int64     `json:"used_tokens" doc:"the tokens in use at the last reply"`
+	WindowTokens *int64    `json:"window_tokens" doc:"the size of the window it is compacted at; null when not known"`
+	WindowSource string    `json:"window_source" doc:"where that size comes from: env, model_setting, setting, default, raised or unknown"`
+	Percent      *float64  `json:"percent" doc:"used_tokens as a share of the window, 0 to 100"`
+	ResponseAt   time.Time `json:"response_at" doc:"when the last reply came"`
 	// CacheUntil is when the prompt cache runs out, estimated from the
 	// local records: the last reply's time and the lifetime in use
 	// (CacheTTL, in seconds). Null when the lifetime is unknown or the
 	// session is not active.
-	CacheUntil *time.Time `json:"cache_until"`
-	CacheTTL   *int64     `json:"cache_ttl"`
+	CacheUntil *time.Time `json:"cache_until" doc:"when the prompt cache runs out, estimated"`
+	CacheTTL   *int64     `json:"cache_ttl" doc:"the cache's lifetime in seconds"`
 }
 
 // contextText is the context as the sessions tables write it: the tokens in

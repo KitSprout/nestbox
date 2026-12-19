@@ -6,6 +6,7 @@ Usage: nestbox <command> [options]
 Commands:
   folders  list folders with path, state, expiry and subscriptions
   folders history  list the daily record per folder
+  folders states  list when folders came online or went offline
   expire <name> [<time> <action>]  set or cancel a folder's expiry
   sessions history [<address-or-id>]  list the sessions history
   claude [<argument>...]  open Claude Code here

@@ -15,16 +15,16 @@ func fromMs(v int64) time.Time { return time.UnixMilli(v).UTC() }
 
 // runRecord is one row of backup_runs.
 type runRecord struct {
-	At             time.Time `json:"at"`
-	Trigger        string    `json:"trigger"`
-	Destination    string    `json:"destination"`
-	RunDir         string    `json:"run_dir,omitempty"`
-	Files          int       `json:"files"`
-	Copied         int       `json:"copied"`
-	Bytes          int64     `json:"bytes"`
-	ManifestSHA256 string    `json:"manifest_sha256,omitempty"`
-	Result         string    `json:"result"`
-	Message        string    `json:"message,omitempty"`
+	At             time.Time `json:"at" doc:"when it ran"`
+	Trigger        string    `json:"trigger" doc:"schedule or request"`
+	Destination    string    `json:"destination" doc:"where it went"`
+	RunDir         string    `json:"run_dir,omitempty" doc:"the folder of this run"`
+	Files          int       `json:"files" doc:"how many files it holds"`
+	Copied         int       `json:"copied" doc:"how many of them were copied anew"`
+	Bytes          int64     `json:"bytes" doc:"the bytes copied"`
+	ManifestSHA256 string    `json:"manifest_sha256,omitempty" doc:"the SHA-256 of the run's list of files"`
+	Result         string    `json:"result" doc:"ok, unusable (the destination cannot be used) or failed"`
+	Message        string    `json:"message,omitempty" doc:"why it did not go well"`
 }
 
 func insertRun(tx *store.Tx, r runRecord) error {

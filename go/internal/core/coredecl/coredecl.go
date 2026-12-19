@@ -184,7 +184,7 @@ var tools = []decl.Tool{
 }
 
 var commands = []decl.Command{
-	{Name: "changes", Brief: "list changes waiting for your answer",
+	{Name: "changes", JSON: change.ListReply{}, Brief: "list changes waiting for your answer",
 		Examples: []decl.Example{
 			{Line: "nestbox changes", Doc: "List what waits for your answer.", Output: "changes"},
 			{Line: "nestbox changes --all --limit 100", Doc: "List the last 100 changes in every state."},
@@ -203,7 +203,7 @@ var commands = []decl.Command{
 			Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"}, {Head: "FOLDER", Field: "folder"},
 				{Head: "DESCRIPTION", Field: "what", Sentence: true, Note: "reverted_by", NoteLabel: "reverted by"},
 				{Head: "FROM", Field: "source", Key: true}}}},
-	{Name: "changes show", Brief: "show one change and its state",
+	{Name: "changes show", JSON: change.RecordReply{}, Brief: "show one change and its state",
 		Examples: []decl.Example{
 			{Line: "nestbox changes show chg-7K3M", Doc: "See what a change does, who asked for it, when it takes effect and its state."},
 		},
@@ -235,7 +235,7 @@ var commands = []decl.Command{
 			"the change it undoes.",
 		Synopsis: "nestbox changes revert <id>", Kind: decl.CommandChange, Op: OpRevert,
 		Group: "changes", Help: "Undo a recorded change by restoring the previous version.", Render: renderJSON},
-	{Name: "update", Brief: "show versions, channel and update state",
+	{Name: "update", JSON: UpdateForm{}, Brief: "show versions, channel and update state",
 		Examples: []decl.Example{
 			{Line: "nestbox update", Doc: "See which versions run and when they were last checked."},
 		},

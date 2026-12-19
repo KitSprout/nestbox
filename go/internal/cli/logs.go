@@ -14,6 +14,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
 )
 
@@ -57,9 +58,9 @@ func (f logFilter) keep(r logx.Record) bool {
 	return true
 }
 
-// since reads a --since value: a duration back from now, or a time.
+// since reads a --since value: a duration back from now, days included, or a time.
 func since(text string, now time.Time, zone *time.Location) (time.Time, error) {
-	if d, err := time.ParseDuration(text); err == nil && d >= 0 {
+	if d, err := settings.ParseDuration(text); err == nil && d >= 0 {
 		return now.Add(-d), nil
 	}
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02"} {
@@ -67,7 +68,7 @@ func since(text string, now time.Time, zone *time.Location) (time.Time, error) {
 			return t, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("%q is not a duration such as 2h or a time such as 2026-12-12 14:00", text)
+	return time.Time{}, fmt.Errorf("%q is not a duration such as 2h or 7d, or a time such as 2026-12-12 14:00", text)
 }
 
 // logSource is one log file read from its start, record by record.

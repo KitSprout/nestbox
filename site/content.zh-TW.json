@@ -156,7 +156,7 @@
   "commands-page.reading-value": "由你填入的值；<code>&lt;name&gt;</code> 是資料夾的短名稱，但 <code>--comp</code>（元件）與 <code>--op</code>（計時紀錄的種類）後面的不是",
   "commands-page.reading-optional": "可以省略的部分",
   "commands-page.reading-either": "兩者擇一",
-  "commands-page.reading-time": "日期，例如 <code>2026-12-31</code>；或從現在往回算的時間，例如 <code>24h</code>、<code>7d</code>。<code>logs</code> 要用小時表示（例如 <code>168h</code>），不接受天數",
+  "commands-page.reading-time": "日期，例如 <code>2026-12-31</code>；或從現在往回算的時間，例如 <code>24h</code>、<code>7d</code>",
   "commands-page.kinds": "指令的種類",
   "commands-page.kind-query": "在哪裡都能執行：終端機、腳本或 Claude Code 的對話；少數也會標記狀態或寫入少量資料",
   "commands-page.kind-read": "顯示保留的內容；這一類和以下各類都要在你自己的終端機執行",

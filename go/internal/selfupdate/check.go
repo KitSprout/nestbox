@@ -230,6 +230,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 			"kind", string(releases.KindOf(err)))
 	} else {
 		m.st.Outcome, m.st.LastSuccess, m.st.FailingSince = out.Outcome, now, time.Time{}
+		m.st.Found = out.Version
 		m.c.Log().Info("selfupdate.check", "nestbox release check", "outcome", out.Outcome, "version", out.Version)
 	}
 	asked := coredecl.UpdateArgs{}

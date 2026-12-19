@@ -1,0 +1,18 @@
+package textfmt
+
+// StateReasons are the reason codes of a folder's state in a few words;
+// "exit <n>" and "signal <s>" read as they are.
+var StateReasons = map[string]string{
+	"login_invalid":           "login invalid",
+	"claude_unavailable":      "no usable Claude Code",
+	"remote_control_disabled": "Remote Control off",
+	"remote_control_env":      "Remote Control off by a variable",
+	"trust_refused":           "trust refused",
+	"expired":                 "expired",
+	"path_missing":            "path missing",
+	"stopped":                 "stopped",
+	"unreachable":             "unreachable",
+	"not_online_after_start":  "not online after start",
+	"cannot_register":         "cannot register",
+	"claude_repairing":        "Claude Code repairing",
+}

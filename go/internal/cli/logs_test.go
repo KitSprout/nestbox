@@ -132,6 +132,7 @@ func TestLogsFiltersByComponentFolderLevelAndCorrelationId(t *testing.T) {
 		{[]string{"logs", "--level", "error"}, []string{"  failed"}},
 		{[]string{"logs", "--cid", "CID1"}, []string{"  restarting"}},
 		{[]string{"logs", "--since", "35m"}, []string{"  restarting", "  tick", "  failed"}},
+		{[]string{"logs", "--since", "1d"}, []string{"  before the rotation", "  started", "  spawned", "  restarting", "  tick", "  failed"}},
 		{[]string{"logs", "--since", "2026-12-12T11:25:00Z"}, []string{"  restarting", "  tick", "  failed"}},
 		{[]string{"logs", "--comp", "online", "--level", "error"}, []string{"  failed"}},
 	}

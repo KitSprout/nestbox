@@ -217,7 +217,7 @@ var ops = []decl.Op{
 }
 
 var commands = []decl.Command{
-	{Name: "folders", Brief: "list folders with path, state, expiry and subscriptions",
+	{Name: "folders", JSON: ListReply{}, Brief: "list folders with path, state, expiry and subscriptions",
 		Examples: []decl.Example{
 			{Line: "nestbox folders", Doc: "List every folder with its path, state and expiry."},
 			{Line: "nestbox folders -q", Doc: "Print only the names, for a script."},
