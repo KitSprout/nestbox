@@ -418,6 +418,21 @@ func TestLoginShellFailures(t *testing.T) {
 	}
 }
 
+// A system's login message may name a file at the start of a line, as Ubuntu's
+// does ("... please create the", then "<home>/.hushlogin file."): that is not
+// where the name looked for is.
+func TestTerminalLookPathPassesOverAPathTheLoginMessageNames(t *testing.T) {
+	home := t.TempDir()
+	profile := "echo 'To disable this message please create the'\necho \"$HOME/.hushlogin file.\"\n"
+	if err := os.WriteFile(filepath.Join(home, ".profile"), []byte(profile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	if got, err := TerminalLookPath(context.Background(), "/bin/sh", env, "nbprobe"); got != "" || err == nil {
+		t.Errorf("a name that is not on PATH: %q, %v", got, err)
+	}
+}
+
 // The shell is started as a log-in starts it: its own startup file
 // may put a folder on PATH that the given environment does not have.
 func TestTerminalLookPathFindsANameTheShellsStartupPutsOnPath(t *testing.T) {
