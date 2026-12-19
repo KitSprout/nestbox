@@ -176,7 +176,13 @@ func TestStaleHeartbeatsAreLoggedOnceWhenTheyBeginAndOnceWhenTheyAreBack(t *test
 	if lines() != 0 {
 		t.Fatalf("a fresh heartbeat logged: %d", lines())
 	}
-	f.h.Clock.Advance(failureLineWindow + time.Second)
+	// An idle session's heartbeats come about five minutes apart.
+	f.h.Clock.Advance(failureLineWindow + 3*time.Minute)
+	f.m.noteHeartbeat("a", s, debugSignals{Readable: true, Owing: true, LastHeartbeat: beat})
+	if lines() != 0 {
+		t.Fatalf("an idle session's usual gap logged: %d", lines())
+	}
+	f.h.Clock.Advance(staleLogAfter)
 	for i := 0; i < 3; i++ {
 		f.m.noteHeartbeat("a", s, debugSignals{Readable: true, Owing: true, LastHeartbeat: beat})
 	}

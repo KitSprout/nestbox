@@ -213,6 +213,8 @@ Every argument goes to Claude Code as you type it, `--json` and `--plain` too. O
 
 `nestbox sessions` lists the session until you close it. It has none of nestbox's tools, and it does not keep the folder's service from restarting.
 
+When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's is the only Claude Code, type `nestbox claude --resume <id>`.
+
 While nestbox is not running the command still opens Claude Code, so you can use it to find out why.
 
 Kind: action.
@@ -236,7 +238,7 @@ Timings and the report archive for a bug report.
 
 Show, from the timing records of the logs, how often nestbox answered requests, how often they failed, and the p50, p95, p99 and maximum time an answer took.
 
-It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes hours and minutes (`48h`, `90m`), not days, or a time such as `2026-12-12 14:00`.
+It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as `2026-12-12 14:00`.
 
 Kind: query.
 
@@ -685,7 +687,7 @@ The logs and the debug switch.
 
 Show the logs, one line for each record, oldest first, read from the files without the warden. --comp, --folder, --level (that level and above), --since (a duration back such as 2h, or a time) and --cid select records; without --since or --limit the newest 100 are shown, and timing records only with --comp. --debug turns debug records on for a component, folder:\<name> or * for the time given with --for, beside the log.debug setting.
 
-`--since` takes hours and minutes (`48h`, `90m`), not days, or a time. `--debug` and `--for` go together and take no other option. The records of one request share a `cid`, so `--cid` follows a request through the logs.
+`--since` takes a time, or a duration such as `90m`, `48h` or `7d`. `--debug` and `--for` go together and take no other option. The records of one request share a `cid`, so `--cid` follows a request through the logs.
 
 Kind: query.
 

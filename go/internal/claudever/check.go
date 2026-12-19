@@ -50,6 +50,7 @@ var (
 type checks struct {
 	lastAt, lastSuccess, failingSince time.Time
 	outcome                           string
+	found                             string // the version the last check that reached the site read
 	timer                             *core.Timer
 	warned                            bool
 	warnTimer                         *core.Timer
@@ -161,6 +162,7 @@ func (m *Module) checkDone(r release, err error, requested bool) {
 			"channel", r.Channel)
 	} else {
 		m.chk.lastSuccess, m.chk.failingSince = now, time.Time{}
+		m.chk.found = r.Version
 		m.chk.outcome = m.take(r.Version, r.Minimum, requested)
 		// A check that reached the site says the network is back: a repair
 		// waiting for its next try runs now.
@@ -251,8 +253,8 @@ func (m *Module) checkSummary() map[string]any {
 // loadChecks reads what the state row keeps of the checks.
 func (m *Module) loadChecks(tx *store.Tx) error {
 	var last, success, failing int64
-	err := tx.QueryRow(`SELECT last_check_at, last_outcome, last_success_at, failing_since FROM claudever_state
-		WHERE id = 1`).Scan(&last, &m.chk.outcome, &success, &failing)
+	err := tx.QueryRow(`SELECT last_check_at, last_outcome, last_success_at, failing_since, last_found FROM claudever_state
+		WHERE id = 1`).Scan(&last, &m.chk.outcome, &success, &failing, &m.chk.found)
 	if err != nil {
 		return nil // no row yet
 	}

@@ -1,4 +1,4 @@
-<!-- Title: Nestbox vX.Y.Z. The release workflow publishes the release with a one-line note; replace that note with this text, filled in. Delete every comment, and every change section left empty, before saving. -->
+<!-- Title: Nestbox vX.Y.Z. The release workflow sets it. Fill in a copy of this text and give it to scripts/release.sh with --notes. Delete every comment, and every change section left empty; the script refuses a file that still holds a comment or a placeholder. -->
 
 Released YYYY-MM-DD.
 

@@ -212,6 +212,10 @@
     "to": "在你關閉對話之前，`nestbox sessions` 會列出它。這個對話沒有 Nestbox 的工具，也不會讓資料夾的服務延後重新啟動。"
   },
   "claude/details/4": {
+    "en": "When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's is the only Claude Code, type `nestbox claude --resume <id>`.",
+    "to": "Claude Code 結束時會顯示接續這個對話的指令 `claude --resume <id>`。如果這台主機只有 Nestbox 安裝的 Claude Code，請改用 `nestbox claude --resume <id>`。"
+  },
+  "claude/details/5": {
     "en": "While nestbox is not running the command still opens Claude Code, so you can use it to find out why.",
     "to": "Nestbox 沒有執行時，這個指令仍會開啟 Claude Code，你可以用它找出原因。"
   },
@@ -236,8 +240,8 @@
     "to": "依日誌的計時紀錄，顯示 Nestbox 回應要求的次數、失敗次數，以及回應時間的 p50、p95、p99 與最大值。"
   },
   "diag perf/details/1": {
-    "en": "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes hours and minutes (`48h`, `90m`), not days, or a time such as `2026-12-12 14:00`.",
-    "to": "它直接讀取日誌檔，所以 Nestbox 停止時也能用，最早可以查到日誌保留的範圍（`limits.log_retention`）。`--since` 接受時與分（`48h`、`90m`），不接受天數，也可以用時間，例如 `2026-12-12 14:00`。"
+    "en": "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as `2026-12-12 14:00`.",
+    "to": "它直接讀取日誌檔，所以 Nestbox 停止時也能用，最早可以查到日誌保留的範圍（`limits.log_retention`）。`--since` 可以用多久以前（例如 `90m`、`48h`、`7d`），也可以用時間，例如 `2026-12-12 14:00`。"
   },
   "diag perf/options/--since <duration>": {
     "en": "only records from this long ago, or from a time",
@@ -692,8 +696,8 @@
     "to": "顯示日誌，一筆紀錄一行，最舊的在前；直接讀取檔案，不經過 warden。用 --comp、--folder、--level（這個等級以上）、--since（往回算的長度，例如 2h，或某個時間）與 --cid 篩選紀錄；沒有 --since 或 --limit 時顯示最新的 100 筆，計時紀錄只有加上 --comp 才會顯示。--debug 對某個元件、folder:<name> 或 * 開啟除錯紀錄，維持 --for 指定的時間，與 log.debug 設定各自獨立。"
   },
   "logs/details/1": {
-    "en": "`--since` takes hours and minutes (`48h`, `90m`), not days, or a time. `--debug` and `--for` go together and take no other option. The records of one request share a `cid`, so `--cid` follows a request through the logs.",
-    "to": "`--since` 接受時與分（`48h`、`90m`）或時間，不接受天數。`--debug` 與 `--for` 要一起使用，不能搭配其他選項。同一個要求的紀錄有相同的 `cid`，所以用 `--cid` 可以在日誌裡追蹤一個要求。"
+    "en": "`--since` takes a time, or a duration such as `90m`, `48h` or `7d`. `--debug` and `--for` go together and take no other option. The records of one request share a `cid`, so `--cid` follows a request through the logs.",
+    "to": "`--since` 可以用時間，或多久以前（例如 `90m`、`48h`、`7d`）。`--debug` 與 `--for` 要一起使用，不能搭配其他選項。同一個要求的紀錄有相同的 `cid`，所以用 `--cid` 可以在日誌裡追蹤一個要求。"
   },
   "logs/options/--comp <name>": {
     "en": "only this component",

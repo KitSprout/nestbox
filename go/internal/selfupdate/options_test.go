@@ -134,6 +134,43 @@ func TestASwitchIsShownWithItsEndUntilBinMoves(t *testing.T) {
 	}
 }
 
+// The last check found the version that runs by now: the update list no longer
+// says that it was placed.
+func TestAfterASwitchTheUpdateListSaysUpToDate(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ running, found, state, want string }{
+		{"1.1.0", "1.1.0", statePlaced, "up to date"},
+		{"1.1.0", "", "", "up to date"}, // recorded by the nestbox before this one
+		{"1.1.0", "1.2.0", statePlaced, "new version placed"},
+		{"1.1.0", "1.2.0", stateBad, "newest release failed its trial"},
+		{"dev", "1.2.0", statePlaced, "new version placed"},
+	} {
+		e := newEnv(t, setup{version: c.running})
+		e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), outcomeNew, c.found
+		e.m.setVersion("9.9.9", stateBad, "warden", "") // an older finding, withdrawn since
+		if c.found != "" {
+			e.m.setVersion(c.found, c.state, "", "aa")
+		}
+		if got := e.switchText(); got != c.want {
+			t.Errorf("%+v: %q", c, got)
+		}
+		if u := e.nestboxUpdate(); u["last_outcome"] != outcomeNew {
+			t.Errorf("the JSON keeps what the check found: %v", u["last_outcome"])
+		}
+	}
+}
+
+func TestTheVersionACheckFoundOutlastsTheWarden(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateNow()
+	e.m.st = state{}
+	if err := e.m.load(); err != nil || e.m.st.Found != "1.1.0" {
+		t.Fatalf("found %q, %v", e.m.st.Found, err)
+	}
+}
+
 func TestAVersionListedBadIsNoSwitch(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.1.0"})
