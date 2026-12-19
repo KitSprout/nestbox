@@ -317,7 +317,7 @@ const kindsSentence = "A command's kind says where it runs. A query runs anywher
 	"removes nestbox itself."
 
 func commands(decls []*decl.Decl, read Expected) (string, error) {
-	b := head("Terminal commands", "Every terminal command, grouped as the help groups them. Every command also takes `--json` and `--help`. "+
+	b := head("Terminal commands", "Every terminal command, grouped as the help groups them. Every command takes `--help`, and all but `nestbox claude` take `--json`. "+
 		kindsSentence+" "+partsSentence)
 	for _, g := range commandGroups(decls) {
 		fmt.Fprintf(b, "## %s\n\n", g.name)

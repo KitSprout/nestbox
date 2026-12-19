@@ -2,8 +2,11 @@ package core
 
 import (
 	"errors"
+	"slices"
 	"time"
 
+	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
 
@@ -22,8 +25,12 @@ type SessionRecord struct {
 	State      string
 	Active     bool
 	Transcript string // the transcript file's path; "" when not known
-	Created    time.Time
-	Updated    time.Time
+	// Claude is the Claude Code version a session nestbox claude opened
+	// runs, as long as its process does, whatever its state; "" for every
+	// other one, whose service names its version.
+	Claude  string
+	Created time.Time
+	Updated time.Time
 }
 
 // KnownFolder is a short name the folders module has given, listed or
@@ -98,4 +105,37 @@ func SessionName(addresses map[string]string, id, folder string) string {
 		return "session " + id + " in " + folder
 	}
 	return "session " + id
+}
+
+// FolderAt is the listed folder whose path holds dir (the deepest one),
+// disabled ones included; "" when none does. The paths are those of the
+// folders' records and of the launch specs the keeper holds: the entry is only
+// in the second, a folder without a spec yet only in the first.
+func FolderAt(c Core, dir string) string {
+	if dir == "" {
+		return ""
+	}
+	dirs := []string{dir}
+	if r, err := fsx.RealPath(dir); err == nil {
+		dirs = append(dirs, r)
+	}
+	var places []ipc.LaunchSpec
+	listed := c.Facts().Folders()
+	for _, f := range listed {
+		if sp, ok := c.Facts().Spec(f); ok {
+			places = append(places, ipc.LaunchSpec{Folder: f, Cwd: sp.Cwd})
+		}
+	}
+	// Without the records the specs alone answer.
+	_ = c.Tx(func(tx *store.Tx) error {
+		recs, err := Folders(c, tx)
+		for _, k := range recs.Known {
+			if slices.Contains(listed, k.Short) {
+				places = append(places, ipc.LaunchSpec{Folder: k.Short, Cwd: k.Path})
+			}
+		}
+		return err
+	})
+	sp, _ := ipc.SpecAt(places, dirs...)
+	return sp.Folder
 }

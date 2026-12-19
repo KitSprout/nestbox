@@ -166,6 +166,9 @@ func (m *Module) checkDone(r release, err error, requested bool) {
 		// waiting for its next try runs now.
 		m.networkBack()
 	}
+	if !m.taking.Load() {
+		m.takeNow = false // nothing new is being taken
+	}
 	m.saveState()
 	m.scheduleCheck()
 }

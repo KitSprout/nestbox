@@ -549,6 +549,36 @@ func Duration(name, def string, scope decl.Scope, opts ...Option) *Key[time.Dura
 	return k
 }
 
+// DurationOrZero is a duration that may also be 0, written as a number or a
+// text, for a wait that can be turned off. A bound is a Valid check that lets 0 by.
+func DurationOrZero(name, def string, scope decl.Scope, opts ...Option) *Key[time.Duration] {
+	c := durationCodec()
+	decode, encode := c.decode, c.encode
+	c.decode = func(raw any) (time.Duration, error) {
+		if raw == "0" || raw == int64(0) {
+			return 0, nil
+		}
+		if s, ok := raw.(string); ok {
+			if d, err := ParseDuration(s); err == nil && d == 0 { // "0s"
+				return 0, nil
+			}
+		}
+		return decode(raw)
+	}
+	c.encode = func(d time.Duration) any {
+		if d == 0 {
+			return "0"
+		}
+		return encode(d)
+	}
+	return newKey[time.Duration, time.Duration](name, mustDuration(name, def), scope, c,
+		append([]Option{func(b *base) {
+			if b.defText == "" {
+				b.defText = quote(formatDuration(mustDuration(name, def)))
+			}
+		}}, opts...))
+}
+
 // Strings is a list of texts; a free-form list (extra start options, the
 // blacklists) is not checked item by item unless the declaration asks.
 func Strings(name string, def []string, scope decl.Scope, opts ...Option) *Key[[]string] {

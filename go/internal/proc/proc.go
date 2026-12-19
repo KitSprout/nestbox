@@ -27,9 +27,12 @@ import (
 type Info struct {
 	PID, PPID, PGID, UID int
 	Start                time.Time
-	Exe                  string
-	Args                 []string
-	ArgsErr              error
+	// Run names this start of the process, also after the host's clock was
+	// set, which moves Start on Linux; "" when it cannot be read.
+	Run     string
+	Exe     string
+	Args    []string
+	ArgsErr error
 }
 
 // ErrNotFound means no process has that pid.
@@ -261,10 +264,11 @@ func TerminalLookPath(ctx context.Context, shell string, env []string, name stri
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("shell %s: %w", shell, ctx.Err())
 	}
-	// the last line that is a path: startup files may print before it
+	// the last line that is a path to the name: startup files may print
+	// before it, paths of their own too
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		if l := strings.TrimSpace(lines[i]); filepath.IsAbs(l) {
+		if l := strings.TrimSpace(lines[i]); filepath.IsAbs(l) && filepath.Base(l) == name {
 			return l, nil
 		}
 	}

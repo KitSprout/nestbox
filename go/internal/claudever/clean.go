@@ -15,16 +15,18 @@ import (
 	"nestbox/internal/claudever/rollout"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/logx"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
 
 // keep lists the versions whose files stay: the one in use, the previous
 // usable one, the rollout's, any a launch spec or a running service names,
-// and any being downloaded or tried. A service restart, a crash restart or a
-// start ordered meanwhile starts from one of these, so removing any other
-// cannot kill a starting process (on macOS a start whose file loses the
-// link it was opened by is killed by the system).
+// and any being downloaded or tried; sweep adds those byHand lists. A
+// service restart, a crash restart or a start ordered meanwhile starts from
+// one of these, so removing any other cannot kill a starting process (on
+// macOS a start whose file loses the link it was opened by is killed by the
+// system).
 func (m *Module) keep() map[string]bool {
 	keep := map[string]bool{}
 	add := func(v string) {
@@ -47,11 +49,29 @@ func (m *Module) keep() map[string]bool {
 		}
 	}
 	for name, v := range m.vers {
-		if v.State == "downloading" || v.State == rollout.StateCanary {
+		if v.State == stateDownloading || v.State == rollout.StateCanary {
 			add(name)
 		}
 	}
 	return keep
+}
+
+// byHand lists the versions that sessions nestbox claude opened run.
+func (m *Module) byHand() ([]string, error) {
+	var out []string
+	err := m.c.Tx(func(tx *store.Tx) error {
+		recs, err := core.Sessions(m.c, tx)
+		for _, r := range recs {
+			if r.Claude != "" {
+				out = append(out, r.Claude)
+			}
+		}
+		return err
+	})
+	if errors.Is(err, core.ErrNoReader) {
+		err = nil
+	}
+	return out, err
 }
 
 // installKept is how long the version install recorded is kept though the
@@ -114,6 +134,15 @@ func (m *Module) sweep(any) {
 		return
 	}
 	keep := m.keep()
+	byHand, err := m.byHand()
+	if err != nil {
+		release()
+		m.c.Log().WarnErr("claudever.sweep", logx.Code(err, "db_read"), "the sessions opened by hand could not be read; nothing is deleted")
+		return
+	}
+	for _, v := range byHand {
+		keep[v] = true
+	}
 	if v := m.installRecorded(); v != "" {
 		keep[v] = true
 	}

@@ -24,6 +24,7 @@ func fromKinfo(kp *unix.KinfoProc) Info {
 		PGID:  int(kp.Eproc.Pgid),
 		UID:   int(kp.Eproc.Ucred.Uid),
 		Start: time.Unix(int64(kp.Proc.P_starttime.Sec), int64(kp.Proc.P_starttime.Usec)*1000),
+		Run:   fmt.Sprintf("%d.%06d", kp.Proc.P_starttime.Sec, kp.Proc.P_starttime.Usec),
 	}
 }
 

@@ -351,7 +351,7 @@ func (k *keeper) launchWarden(exe string) (int, error) {
 		services = append(services, k.procsS[f])
 	}
 	k.write(ipc.Message{Type: ipc.TypeHello, Versions: []int{ipc.ProtocolVersion}, Program: "keeper", Version: k.cfg.Version,
-		KnownGoodWarden: k.knownGood().Version, KeeperTrial: k.keeperTrialInfo(), Specs: slices.Clone(k.st.Desired.Specs),
+		KnownGoodWarden: k.knownGood().Version, KeeperTrial: k.keeperTrialInfo(), WardenTrialEnds: k.wardenTrialEnds(), Specs: slices.Clone(k.st.Desired.Specs),
 		Services: services})
 	k.log.Info("warden.start", "The warden started.", "pid", pid, "exe", exe)
 	return pid, nil
@@ -579,7 +579,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 		// warden has the reply.
 		k.healthAnswered.Store(true)
 		k.write(ipc.Message{Type: ipc.TypeHealthReply, ID: m.ID, CID: m.CID, Version: k.cfg.Version, Services: services,
-			KnownGoodWarden: k.knownGood().Version, KeeperTrial: k.keeperTrialInfo()})
+			KnownGoodWarden: k.knownGood().Version, KeeperTrial: k.keeperTrialInfo(), WardenTrialEnds: k.wardenTrialEnds()})
 	case ipc.TypeLogDebug:
 		ack(k.onLogDebug(m.Debug, m.LogFileBytes))
 	case ipc.TypeUpgradeWarden:

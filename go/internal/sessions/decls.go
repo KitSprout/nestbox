@@ -268,6 +268,8 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "List the sessions history, newest first: a row per session and look whose turns, context, state, title or model changed, by session, folder and time range."},
 		decl.Op{Name: OpWhoami, Kind: decl.Query, Reply: Identity{},
 			Doc: "Give the calling session its id, address, title, host, folder, model, start, turns, context use, transcript path and the host's date, time and time zone."},
+		decl.Op{Name: OpOpened, Kind: decl.Action, Args: OpenedArgs{}, Reply: OpenedReply{},
+			Doc: "List the session the calling nestbox claude is about to open, known by its process until that ends."},
 	)
 	d.Tool(
 		decl.Tool{Name: ToolWhoami, Op: OpWhoami, Confirm: decl.NoConfirm, Schema: emptySchema,

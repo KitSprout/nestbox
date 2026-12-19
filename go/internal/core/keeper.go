@@ -25,10 +25,21 @@ type keeperState struct {
 	health    keeperlink.Health
 	lastState *ipc.Message // the last set_state sent
 	helloSeen bool
+	// said: this warden's hello went to the keeper. A warden on trial is
+	// refused everything before it, so nothing goes earlier: early holds
+	// what was to be sent meanwhile, in order.
+	said  bool
+	early []earlyMessage
 	// swap marks the folders whose newly built spec goes to the keeper
 	// with the next desired state although their service runs: a restart or
 	// an apply is being carried out for them.
 	swap map[string]bool
+}
+
+// earlyMessage is a message to the keeper that waits for the hello.
+type earlyMessage struct {
+	m    ipc.Message
+	done func(ipc.Message)
 }
 
 // SpecDraft is one service's launch spec while the contributors fill it in.
@@ -54,12 +65,16 @@ type SpecDraft struct {
 type SpecContributor func(folder string, d *SpecDraft)
 
 // sendKeeper sends a message to the keeper, answering done with its ack or
-// output.
+// output. Before this warden's hello it waits for it.
 func (w *Warden) sendKeeper(m ipc.Message, done func(ipc.Message)) {
 	if w.o.KeeperLink == nil {
 		if done != nil {
 			done(ipc.Message{Type: ipc.TypeAck, Error: "no keeper"})
 		}
+		return
+	}
+	if !w.keeper.said && m.Type != ipc.TypeHello {
+		w.keeper.early = append(w.keeper.early, earlyMessage{m, done})
 		return
 	}
 	if w.keeper.link == nil {
@@ -74,6 +89,15 @@ func (w *Warden) sendKeeper(m ipc.Message, done func(ipc.Message)) {
 func (w *Warden) sayHello() {
 	w.sendKeeper(ipc.Message{Type: ipc.TypeHello, Program: "warden", Version: w.o.Version,
 		Versions: []int{ipc.ProtocolVersion}}, nil)
+	w.keeper.said = true
+	early := w.keeper.early
+	w.keeper.early = nil
+	for _, e := range early {
+		w.sendKeeper(e.m, e.done)
+	}
+	for folder := range w.waits {
+		w.checkIdle(folder)
+	}
 }
 
 // KeeperMessage queues a message from the keeper for the loop; any goroutine
@@ -90,6 +114,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		defer w.helloIfReady()
 		w.setKeeperInfo(func(i *facts.KeeperInfo) {
 			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
+			i.WardenTrialEnds = m.WardenTrialEnds
 		})
 		w.markResponsive()
 		w.keeperSpecs(m.Specs)
@@ -107,6 +132,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		k.health.HealthAnswered()
 		w.setKeeperInfo(func(i *facts.KeeperInfo) {
 			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
+			i.WardenTrialEnds = m.WardenTrialEnds
 		})
 		w.markResponsive()
 		for _, s := range m.Services {
@@ -130,6 +156,15 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 }
 
 func (w *Warden) serviceState(s ipc.ServiceProc) {
+	// The service is known by its pid and start, which the warden reads
+	// itself for a child of the keeper: on Linux a start is worked out from the
+	// boot time, which moves when the clock is set, so a keeper and a warden
+	// started at different times read different ones for the same process.
+	if s.State == ipc.StateRunning && s.PID > 0 && w.o.KeeperPID > 0 {
+		if p, err := w.o.Proc.Get(s.PID); err == nil && p.PPID == w.o.KeeperPID && !p.Start.IsZero() {
+			s.Start = p.Start
+		}
+	}
 	w.changed(w.facts.Set(facts.FactService, s.Folder, s))
 }
 
@@ -158,6 +193,11 @@ func (w *Warden) markResponsive() {
 // starts it again.
 func (w *Warden) healthCheck() {
 	k := &w.keeper
+	if !k.said {
+		// A request kept back for the hello would read as unanswered.
+		w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, "keeper_health", w.healthCheck)
+		return
+	}
 	if k.health.Check() {
 		w.setKeeperInfo(func(i *facts.KeeperInfo) { i.State, i.Since = facts.KeeperUnresponsive, w.clk.Now() })
 		w.log.Warn("core.keeper", "keeper_unresponsive", "the keeper did not answer a health check")

@@ -142,6 +142,10 @@ func capTable() []capForm {
 			[]capRun{lazy(func(s *capStage) []string { return []string{"sessions", s.entryAddr} }),
 				lazy(func(s *capStage) []string { return []string{"sessions", s.entryAddr, "--json"} }),
 				plain("sessions", "-q")})},
+		// The home is in no listed folder, so it opens nothing; a scenario of
+		// its own opens one.
+		{name: "claude", runs: []capRun{failing([]int{exitError}, "claude"), failing([]int{exitError}, "--json", "claude"),
+			plain("claude", "--help")}},
 		{name: "sessions history", runs: join(both("sessions", "history"),
 			both("sessions", "history", "--folder", "web", "--since", "1d", "--until", "1m"),
 			[]capRun{lazy(func(s *capStage) []string { return []string{"sessions", "history", s.entryAddr} }),
@@ -185,6 +189,7 @@ func capTable() []capForm {
 			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour", "--login", "ab"))},
 		{name: "update", runs: both("update")},
 		{name: "update run", runs: []capRun{term("update", "run"), term("update", "run", "--json"),
+			term("update", "run", "--now", "--no-trial"),
 			failing([]int{exitNotHere}, "update", "run")}},
 		{name: "version", runs: join(both("version"))},
 		{name: "backup", runs: both("backup")},

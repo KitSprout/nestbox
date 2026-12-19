@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -89,6 +91,10 @@ type Message struct {
 	// Retry, on upgrade_warden and upgrade_keeper: the user asked for the version once more, so
 	// the keeper takes it off its bad list before the checks.
 	Retry bool `json:"retry,omitempty"`
+	// TrialTime, on upgrade_warden and upgrade_keeper: how long the new
+	// version must run well; zero turns that wait off. Absent (a warden older
+	// than the field) is the keeper's own ten minutes.
+	TrialTime *Duration `json:"trial_time,omitempty"`
 
 	// set_state: the whole desired state; the keeper's hello: the specs it
 	// holds.
@@ -117,6 +123,9 @@ type Message struct {
 	// hello and health_reply from the keeper.
 	KnownGoodWarden string       `json:"known_good_warden,omitempty"`
 	KeeperTrial     *KeeperTrial `json:"keeper_trial,omitempty"`
+	// WardenTrialEnds is when the warden on trial becomes known-good if it
+	// runs on; zero with no trial, or from a keeper older than the field.
+	WardenTrialEnds time.Time `json:"warden_trial_ends,omitzero"`
 
 	// pending_records.
 	Records []Record `json:"records,omitempty"`
@@ -153,6 +162,28 @@ type LaunchSpec struct {
 	StopGrace  Duration      `json:"stop_grace"`
 	StartDelay Duration      `json:"start_delay"`
 	SpecID     string        `json:"spec_id"`
+}
+
+// SpecAt is the spec of the service whose folder holds one of dirs, the
+// deepest one when folders lie inside each other; false when none does. dirs
+// are the ways one place is written: as given, and with its links resolved.
+func SpecAt(specs []LaunchSpec, dirs ...string) (LaunchSpec, bool) {
+	var best LaunchSpec
+	found := false
+	for _, s := range specs {
+		if s.Cwd == "" {
+			continue
+		}
+		root := filepath.Clean(s.Cwd)
+		inside := strings.TrimSuffix(root, string(filepath.Separator)) + string(filepath.Separator)
+		for _, d := range dirs {
+			d = filepath.Clean(d)
+			if (d == root || strings.HasPrefix(d, inside)) && (!found || len(root) > len(filepath.Clean(best.Cwd))) {
+				best, found = s, true
+			}
+		}
+	}
+	return best, found
 }
 
 // ComputeID is the SHA-256 of the spec's content without SpecID and
@@ -245,6 +276,9 @@ type KeeperTrial struct {
 	Attempts int    `json:"attempts"`
 	Failures int    `json:"failures"`
 	Stable   bool   `json:"stable"`
+	// Ends is when the keeper on trial is healthy if it goes on answering;
+	// zero once it is, or from a keeper older than the field.
+	Ends time.Time `json:"ends,omitzero"`
 }
 
 // Record is something the keeper noted while the warden was away.

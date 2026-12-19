@@ -178,8 +178,9 @@ func pruneSignals(tx *store.Tx) error {
 
 // readRecords reads every recorded session for the other modules, as
 // the core's session reader.
-func readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
-	rows, err := tx.Query(`SELECT id, local_id, address, folder, title, kind, state, transcript, created, updated FROM sessions`)
+func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
+	rows, err := tx.Query(`SELECT id, local_id, address, folder, title, kind, state, transcript,
+		COALESCE(json_extract(track, '$.HandClaude'), ''), created, updated FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
@@ -188,10 +189,13 @@ func readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 	for rows.Next() {
 		var r core.SessionRecord
 		var c, u int64
-		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &c, &u); err != nil {
+		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &c, &u); err != nil {
 			return nil, err
 		}
 		r.Active = r.State == stateActive
+		if _, runs := m.handPIDs[r.ID]; !runs {
+			r.Claude = ""
+		}
 		r.Created, r.Updated = time.UnixMilli(c).UTC(), time.UnixMilli(u).UTC()
 		out = append(out, r)
 	}

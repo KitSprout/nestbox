@@ -274,6 +274,9 @@ func (w *Warden) folderIdle(folder string) {
 	if w.exiting || w.facts.Busy(folder) {
 		return
 	}
+	if w.o.KeeperLink != nil && !w.keeper.said {
+		return // kept in the database until the keeper takes messages
+	}
 	var run, keep []whenidle.Wait
 	for _, wt := range w.waits[folder] {
 		if w.heldRunning(folder) && (wt.Kind == whenidle.Restart || wt.Kind == whenidle.Apply) {

@@ -77,7 +77,15 @@ func (k *keeper) keeperTrialInfo() *ipc.KeeperTrial {
 	if t == nil {
 		return nil
 	}
-	return &ipc.KeeperTrial{Version: t.Version, Attempts: t.Attempts, Failures: len(t.Failures), Stable: t.Stable}
+	info := &ipc.KeeperTrial{Version: t.Version, Attempts: t.Attempts, Failures: len(t.Failures), Stable: t.Stable}
+	if t.Version == k.cfg.Version && !t.Stable {
+		from := k.healthFrom
+		if from.IsZero() {
+			from = k.clk.Now()
+		}
+		info.Ends = from.Add(scaled(trialTime(t.TrialTime), k.cfg.TimerScale))
+	}
+	return info
 }
 
 // binIsOwn says whether bin/nestbox, which the system service manager starts,
@@ -137,7 +145,7 @@ func (k *keeper) settleKeeperTrial() error {
 			return nil
 		}
 		k.log.Info("keeper.trial", "This keeper is the new keeper on trial; healthy once it has answered the warden's health long enough.",
-			"version", own, "attempt", t.Attempts, "failed_before", len(t.Failures), "healthy_after", scaled(knownGoodAfter, k.cfg.TimerScale))
+			"version", own, "attempt", t.Attempts, "failed_before", len(t.Failures), "healthy_after", scaled(trialTime(t.TrialTime), k.cfg.TimerScale))
 	case t.From == own:
 		if t.Stable {
 			k.log.Info("keeper.trial", "The new keeper was healthy in its trial and ended before bin/nestbox pointed at it: not counted.", "version", t.Version, "attempt", t.Attempts)
@@ -280,11 +288,13 @@ func (k *keeper) keeperTrialHealth() {
 	if t.Stable {
 		return
 	}
-	now, stable := k.clk.Now(), scaled(knownGoodAfter, k.cfg.TimerScale)
+	now, stable := k.clk.Now(), scaled(trialTime(t.TrialTime), k.cfg.TimerScale)
 	if k.healthFrom.IsZero() {
 		k.healthFrom = now
 		k.log.Info("keeper.trial.health", "The new keeper on trial answered its first health.", "version", t.Version, "healthy_after", stable)
-		return
+		if stable > 0 {
+			return
+		}
 	}
 	if now.Sub(k.healthFrom) < stable {
 		return
@@ -313,7 +323,7 @@ func (k *keeper) onUpgradeKeeper(m ipc.Message, ack func(error)) {
 		return
 	}
 	prev := k.st.KeeperTrial
-	t := &KeeperTrial{Version: m.Version}
+	t := &KeeperTrial{Version: m.Version, TrialTime: m.TrialTime}
 	goesOn := prev != nil && prev.Version == m.Version && !prev.Stable
 	if goesOn {
 		t.Attempts, t.Failures = prev.Attempts, slices.Clone(prev.Failures)

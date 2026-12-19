@@ -90,6 +90,9 @@ func (m *host) onTerminal(args ...string) (string, int) {
 	cmd := exec.CommandContext(ctx, "/bin/sh", append([]string{"-c", line, m.p.executable()}, args...)...)
 	cmd.Env = append(append(append(m.p.env(m.home), "NESTBOX_TEST_APPLY_FOLLOW_SCALE=0.05"), m.cmdEnv...), m.termEnv...)
 	cmd.Dir = m.home
+	if m.termDir != "" {
+		cmd.Dir = m.termDir
+	}
 	tty, err := proc.StartPTY(cmd)
 	if err != nil {
 		m.t.Fatalf("nestbox %s on a terminal: %v", strings.Join(args, " "), err)

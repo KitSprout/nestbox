@@ -117,8 +117,10 @@ func TestTheDetailsNameOnlyWhatExists(t *testing.T) {
 	var names, keys, codes []string
 	details := map[string]string{}
 	flags := map[string][]decl.Flag{}
+	passes := map[string]bool{} // commands whose words are another program's
 	for _, c := range allCommands() {
 		names = append(names, c.Name)
+		passes["nestbox "+c.Name] = c.PassArgs
 		details["nestbox "+c.Name], flags["nestbox "+c.Name] = c.Details, c.Flags
 	}
 	groups := map[string]bool{}
@@ -149,11 +151,11 @@ func TestTheDetailsNameOnlyWhatExists(t *testing.T) {
 				cmd, opts, _ := strings.Cut(strings.TrimPrefix(w, "nestbox "), " -")
 				if !slices.Contains(names, cmd) {
 					t.Errorf("%s: there is no command %q", of, w)
-				} else if opts != "" && !slices.ContainsFunc(flags["nestbox "+cmd], func(f decl.Flag) bool { return strings.TrimPrefix(opts, "-") == f.Name }) {
+				} else if opts != "" && !passes["nestbox "+cmd] && !slices.ContainsFunc(flags["nestbox "+cmd], func(f decl.Flag) bool { return strings.TrimPrefix(opts, "-") == f.Name }) {
 					t.Errorf("%s: %q has an option the command lacks", of, w)
 				}
 			case strings.HasPrefix(w, "--"):
-				if !slices.ContainsFunc(flags[of], func(f decl.Flag) bool { return "--"+f.Name == w }) {
+				if !passes[of] && !slices.ContainsFunc(flags[of], func(f decl.Flag) bool { return "--"+f.Name == w }) {
 					t.Errorf("%s has no option %s", of, w)
 				}
 			case strings.HasSuffix(w, ".toml"):

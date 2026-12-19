@@ -161,3 +161,45 @@ func TestAConnectedStatusLineWinsOverAFailureLine(t *testing.T) {
 		t.Fatal("not cut off by a Reconnecting line")
 	}
 }
+
+// A failure line counts only until the same thing is seen working again: a
+// session's heartbeat by its next heartbeat, its stream by the stream's next
+// connection, the service's own heartbeat by its connection coming back.
+func TestAFailureLineCountsOnlyUntilTheSameThingWorksAgain(t *testing.T) {
+	t.Parallel()
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	spawned := stamp(at(0), "DEBUG", "spawned")
+	cases := []struct {
+		name     string
+		service  string
+		sessions []string
+		want     time.Time
+	}{
+		{"a heartbeat after the failed ones", "", []string{spawned + stamp(at(5), "ERROR", patHeartFailed+": ECONNRESET") +
+			stamp(at(6), "ERROR", patHeartFailed+": ECONNRESET") + stamp(at(7), "DEBUG", patHeartbeat)}, time.Time{}},
+		{"a heartbeat failing again", "", []string{spawned + stamp(at(5), "ERROR", patHeartFailed) +
+			stamp(at(6), "DEBUG", patHeartbeat) + stamp(at(7), "ERROR", patHeartFailed)}, at(7)},
+		{"a stream connected again", "", []string{spawned + stamp(at(5), "ERROR", patConnError+": reset") +
+			stamp(at(6), "ERROR", patNoResponse+" 30s") + stamp(at(7), "DEBUG", "SSETransport: Connected")}, time.Time{}},
+		{"a stream still failing while the heartbeats go out", "", []string{spawned + stamp(at(5), "ERROR", patConnError) +
+			stamp(at(6), "DEBUG", patHeartbeat)}, at(5)},
+		{"a failed heartbeat and a stream connected again", "", []string{spawned + stamp(at(5), "ERROR", patHeartFailed) +
+			stamp(at(6), "DEBUG", "SSETransport: Connected")}, at(5)},
+		{"another session's heartbeats", "", []string{spawned + stamp(at(5), "ERROR", patHeartFailed),
+			spawned + stamp(at(6), "DEBUG", patHeartbeat)}, at(5)},
+		{"the service connected again", stamp(at(5), "DEBUG", patServiceFailed+" for sessionId=x") +
+			stamp(at(6), "DEBUG", patWatch+"connecting -> connected"), nil, time.Time{}},
+		{"the service failing after it connected", stamp(at(5), "DEBUG", patWatch+"connecting -> connected") +
+			stamp(at(6), "DEBUG", patServiceFailed+" for sessionId=x"), nil, at(6)},
+	}
+	for _, c := range cases {
+		var s debugSignals
+		scanServiceLog([]byte(c.service), t0, &s)
+		for _, l := range c.sessions {
+			scanSessionLog([]byte(l), t0, at(8), &s)
+		}
+		if !s.LastFailure.Equal(c.want) {
+			t.Errorf("%s: last failure %s, want %s", c.name, s.LastFailure, c.want)
+		}
+	}
+}

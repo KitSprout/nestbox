@@ -76,6 +76,9 @@ type WardenTrial struct {
 	Version  string   `json:"version"`
 	Attempts int      `json:"attempts"`
 	Failures []string `json:"failures,omitempty"`
+	// TrialTime is how long a start must run; absent (written by an older
+	// keeper, or asked for by an older warden) is knownGoodAfter.
+	TrialTime *ipc.Duration `json:"trial_time,omitempty"`
 }
 
 // KeeperTrial is a new keeper on trial: the keeper From replaced itself with
@@ -93,6 +96,8 @@ type KeeperTrial struct {
 	Failures []string  `json:"failures,omitempty"`
 	Stable   bool      `json:"stable,omitempty"`
 	Ended    string    `json:"ended,omitempty"`
+	// TrialTime is how long it must answer health, as WardenTrial's.
+	TrialTime *ipc.Duration `json:"trial_time,omitempty"`
 }
 
 func emptyState() State { return State{Schema: StateSchema, Services: map[string]ProcRef{}} }
@@ -124,4 +129,11 @@ func saveState(path string, st State) error {
 		return err
 	}
 	return fsx.WriteFile(path, append(b, '\n'), layout.FileMode)
+}
+
+// ReadSpecs reads the launch specs the keeper's state file holds, for a
+// command that has to do without the warden.
+func ReadSpecs(path string) ([]ipc.LaunchSpec, error) {
+	st, err := loadState(path)
+	return st.Desired.Specs, err
 }

@@ -38,9 +38,9 @@ const (
 	signalInterval = 30 * time.Second
 	// onlineWait is how long a started service may take to register.
 	onlineWait = 3 * time.Minute
-	// failureLineWindow: a failure line this recent keeps a service from
-	// being online; it is also how old the newest heartbeat may be before
-	// the heartbeats count as stale.
+	// failureLineWindow: a failure line this recent, with nothing after it
+	// that shows it is over, keeps a service from being online; it is also
+	// how old the newest heartbeat may be before the heartbeats count as stale.
 	failureLineWindow = 3 * time.Minute
 	// youngProcessAge: sessions younger than this are not counted.
 	youngProcessAge = 60 * time.Second
@@ -137,9 +137,9 @@ func disconnectedFor(text string) (time.Duration, bool) {
 
 // judge applies the online rule to a running service: online when it
 // registered, the probe succeeds, its status line is neither reconnecting
-// nor given up, no failure line is younger than failureLineWindow, and,
-// while the heartbeats are stale, no failure line is newer than every
-// heartbeat. Stale heartbeats alone never make it offline. A run that has
+// nor given up, no failure line still standing (debugSignals.LastFailure) is
+// younger than failureLineWindow, and, while the heartbeats are stale, none is
+// newer than every heartbeat. Stale heartbeats alone never make it offline. A run that has
 // not registered is starting for onlineWait, then down; unless nothing of its
 // text can be read while the probe answers, when it is online and limited.
 func judge(in inputs) judgement {

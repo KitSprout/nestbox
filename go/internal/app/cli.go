@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"syscall"
 
 	"nestbox/internal/api"
 	"nestbox/internal/backup"
@@ -16,7 +17,9 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
+	"nestbox/internal/keeper"
 	"nestbox/internal/launch"
+	"nestbox/internal/layout"
 	"nestbox/internal/login"
 	"nestbox/internal/online"
 	"nestbox/internal/plugin"
@@ -74,7 +77,23 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 	}
 	return cli.Run(cli.Env{Decls: programDecls(), Client: cli.NewClient(lay), Stdin: stdin, Stdout: stdout,
 		Stderr: stderr, Terminal: cli.RealTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
+		Exec: syscall.Exec, Offline: func() (cli.Offline, error) { return offline(lay) },
 		Out: streamOf(stdout), Err: streamOf(stderr)}, args)
+}
+
+// offline reads what nestbox claude goes by when the warden does not answer:
+// the keeper's launch specs and the confirmed settings, whose defaults count
+// when they cannot be read.
+func offline(lay layout.Layout) (cli.Offline, error) {
+	specs, err := keeper.ReadSpecs(lay.KeeperState())
+	if err != nil {
+		return cli.Offline{}, err
+	}
+	o := cli.Offline{Specs: specs, RemoteControl: true}
+	if set := settingsOrDefaults(lay, nil); set != nil {
+		o.RemoteControl = claudever.RemoteControl(set)
+	}
+	return o, nil
 }
 
 // streamOf decides how a command's output stream is laid out: styled only

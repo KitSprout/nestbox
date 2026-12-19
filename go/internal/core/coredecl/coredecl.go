@@ -127,6 +127,13 @@ type UpdateRow struct {
 	State string `json:"state"`
 }
 
+// UpdateArgs are the options of update_now, for the updates it starts or
+// finds waiting.
+type UpdateArgs struct {
+	Now     bool `json:"now,omitempty"`      // do not wait for idle, as update.restart now
+	NoTrial bool `json:"no_trial,omitempty"` // as update.trial 0
+}
+
 // UpdateReply is the answer of update and update_now.
 type UpdateReply struct {
 	Parts []UpdatePart `json:"parts"`
@@ -151,7 +158,7 @@ var ops = []decl.Op{
 		Doc: "Read a change's state, as recorded, without asking again."},
 	{Name: OpUpdate, Kind: decl.Query, Args: struct{}{}, Reply: UpdateReply{},
 		Doc: "Show the versions, the channel and the update state of Claude Code and nestbox."},
-	{Name: OpUpdateNw, Kind: decl.Action, Args: struct{}{}, Reply: UpdateReply{},
+	{Name: OpUpdateNw, Kind: decl.Action, Args: UpdateArgs{}, Reply: UpdateReply{},
 		Doc: "Check for and start updates of Claude Code and nestbox now."},
 	{Name: OpToolCall, Kind: decl.ToolCall, Args: ToolCallArgs{}, Reply: json.RawMessage{},
 		Doc: "Carry out one call of a session tool."},
@@ -241,11 +248,16 @@ var commands = []decl.Command{
 	{Name: "update run", Brief: "check and update Claude Code and nestbox now",
 		Examples: []decl.Example{
 			{Line: "nestbox update run", Doc: "Check both programs now instead of waiting for the next check."},
+			{Line: "nestbox update run --now --no-trial", Doc: "Take a new version as fast as it goes, interrupting turns in progress."},
 		},
 		Details: "The command returns once the checks have started; the result shows in `nestbox update`, and a problem " +
 			"in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a " +
-			"time, when `update.restart` is now.",
-		Synopsis: "nestbox update run", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",
+			"time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds " +
+			"waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is " +
+			"tried on one folder first all the same.",
+		Flags: []decl.Flag{{Name: "now", Doc: "do not wait for the folders to be idle, as with update.restart now"},
+			{Name: "no-trial", Doc: "do not wait for a new nestbox to prove itself, as with update.trial 0"}},
+		Synopsis: "nestbox update run [--now] [--no-trial]", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",
 		Render: renderJSON, Help: "Check for updates of Claude Code and nestbox and install them now. The Claude Code " +
 			"update mode is the setting update.claude (nestbox settings set update.claude auto|off)."},
 }

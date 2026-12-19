@@ -128,11 +128,12 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 | [`nestbox remove <name>`](docs/commands.md#nestbox-remove-name---now) | 把資料夾移出清單；它的檔案保留 |
 | [`nestbox restart <name>`](docs/commands.md#nestbox-restart-name----all---now) | 等資料夾閒置後重啟它的服務 |
 | [`nestbox sessions`](docs/commands.md#sessions) | 每個進行中的對話，以及它的上下文用量 |
+| [`nestbox claude`](docs/commands.md#claude) | 在清單內的資料夾，用這個終端機開啟 Claude Code，並開啟 Remote Control |
 | [`nestbox events`](docs/commands.md#nestbox-events---all) | 需要你處理的事 |
 | [`nestbox changes`](docs/commands.md#nestbox-changes---all) | 等你回答的變更 |
 | [`nestbox settings`](docs/commands.md#settings) | 設定；用 `settings set` 修改其中一項 |
 
-每個指令也都接受 `--json` 和 `--help`；`nestbox help` 列出日常指令，`nestbox help all` 列出其他指令。
+每個指令都接受 `--help`，除了 `nestbox claude` 也都接受 `--json`；`nestbox help` 列出日常指令，`nestbox help all` 列出其他指令。
 
 ## 在對話裡
 

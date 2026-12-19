@@ -191,6 +191,42 @@
     "en": "Put back what an applied change replaced.",
     "to": "恢復成變更套用前的內容。"
   },
+  "claude/about": {
+    "en": "Claude Code in your own terminal.",
+    "to": "在你自己的終端機裡使用 Claude Code。"
+  },
+  "claude/help": {
+    "en": "Open Claude Code in the current folder, in the version nestbox verified and with Remote Control on. The folder, or one above it, must be listed; nestbox add lists it.",
+    "to": "在目前的資料夾開啟 Claude Code，使用 Nestbox 驗證過的版本，並開啟 Remote Control。這個資料夾或它的上層資料夾必須已列入清單；用 `nestbox add` 加入。"
+  },
+  "claude/details/1": {
+    "en": "Every argument goes to Claude Code as you type it, `--json` and `--plain` too. Only `--help` or `-h` as the first one is nestbox's own; `nestbox claude -- --help` shows Claude Code's.",
+    "to": "所有參數都照你輸入的內容交給 Claude Code，`--json` 和 `--plain` 也一樣。只有第一個參數是 `--help` 或 `-h` 時才由 Nestbox 處理；`nestbox claude -- --help` 顯示 Claude Code 自己的說明。"
+  },
+  "claude/details/2": {
+    "en": "`claude.remote_control` turns Remote Control off for these sessions. It is also left out with `-p` and for Claude Code's own commands, such as `mcp` and `doctor`.",
+    "to": "`claude.remote_control` 可以關閉這類對話的 Remote Control。使用 `-p`，或執行 Claude Code 自己的指令（例如 `mcp`、`doctor`）時，也不會開啟。"
+  },
+  "claude/details/3": {
+    "en": "`nestbox sessions` lists the session until you close it. It has none of nestbox's tools, and it does not keep the folder's service from restarting.",
+    "to": "在你關閉對話之前，`nestbox sessions` 會列出它。這個對話沒有 Nestbox 的工具，也不會讓資料夾的服務延後重新啟動。"
+  },
+  "claude/details/4": {
+    "en": "While nestbox is not running the command still opens Claude Code, so you can use it to find out why.",
+    "to": "Nestbox 沒有執行時，這個指令仍會開啟 Claude Code，你可以用它找出原因。"
+  },
+  "claude/examples/1": {
+    "en": "Open Claude Code in the current folder.",
+    "to": "在目前的資料夾開啟 Claude Code。"
+  },
+  "claude/examples/2": {
+    "en": "Go on with the folder's latest conversation.",
+    "to": "接續這個資料夾最近的對話。"
+  },
+  "claude/examples/3": {
+    "en": "Run one of Claude Code's own commands.",
+    "to": "執行 Claude Code 自己的指令。"
+  },
   "diag/about": {
     "en": "Timings and the report archive for a bug report.",
     "to": "回報問題用的時間統計與報告封存檔。"
@@ -992,12 +1028,24 @@
     "to": "立刻檢查並安裝 Claude Code 與 Nestbox 的更新。Claude Code 的更新模式是 update.claude 這項設定（`nestbox settings set update.claude auto|off`）。"
   },
   "update run/details/1": {
-    "en": "The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, when `update.restart` is now.",
-    "to": "檢查一開始，指令就會結束；結果顯示在 `nestbox update`，問題顯示在 `nestbox events`。服務在閒置後改用新的 Claude Code；`update.restart` 設為 now 時，則立刻逐一切換。"
+    "en": "The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.",
+    "to": "檢查一開始，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。服務會在閒置時換到新的 Claude Code；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。"
+  },
+  "update run/options/--now": {
+    "en": "do not wait for the folders to be idle, as with update.restart now",
+    "to": "不等資料夾閒置，與 update.restart 設為 now 相同"
+  },
+  "update run/options/--no-trial": {
+    "en": "do not wait for a new nestbox to prove itself, as with update.trial 0",
+    "to": "不等新版 Nestbox 通過試用期，與 update.trial 設為 0 相同"
   },
   "update run/examples/1": {
     "en": "Check both programs now instead of waiting for the next check.",
     "to": "立刻檢查兩個程式，不等下次檢查。"
+  },
+  "update run/examples/2": {
+    "en": "Take a new version as fast as it goes, interrupting turns in progress.",
+    "to": "以最快的速度換到新版本，會中斷進行中的工作。"
   },
   "usage/about": {
     "en": "The account usage, now and recorded.",

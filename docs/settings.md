@@ -11,6 +11,7 @@ Settings of the host that belong to no larger group.
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `changes.expiry` | `"1d"` | a length of time | host | A | A pending change expires after this. |
+| `claude.remote_control` | `true` | `true` or `false` | host | A | Open Claude Code with Remote Control on when you run `nestbox claude`. |
 | `env.exclude` | `[]` | a list of texts | host | As | Names of variables the login shell gives that services do not get. |
 | `host_name` | `the hostname` | lowercase letters, digits and hyphens, at most 32 characters | host | As | This host's name in session addresses and in the app: lowercase letters, digits and hyphens, at most 32; earlier names still resolve. |
 | `log.debug` | `[]` | a list of texts | host | A | Components, folder:\<name> or * logged at debug level. |
@@ -25,6 +26,15 @@ A change that waits longer is marked expired and nothing is applied; ask for it 
 ```console
 # Give yourself three days to answer.
 $ nestbox settings set changes.expiry 3d
+```
+
+### `claude.remote_control`
+
+With it on, the session you open in the terminal is also in the Claude app. It says nothing about a `claude` you run yourself; Claude Code's own setting `remoteControlAtStartup` does.
+
+```console
+# Open sessions that stay in the terminal.
+$ nestbox settings set claude.remote_control false
 ```
 
 ### `env.exclude`
@@ -779,6 +789,7 @@ How new versions of Claude Code and nestbox are checked for and taken.
 | `update.switch_delayed_after` | `"7d"` | a length of time, at least 1m | host | A | A switch to a new Claude Code version, or a restart onto a new nestbox version, waiting this long on a busy folder gets one event. |
 | `update.claude` | `"auto"` | `auto` or `off` | host | A | Claude Code update mode: auto checks, verifies and switches to new versions; off changes nothing until asked. |
 | `update.nestbox` | `"auto"` | `auto` or `off` | host | A | nestbox's own update mode: auto checks and updates by itself; off only on update run. |
+| `update.trial` | `"10m"` | a duration of at least 1m, or 0 for no trial | host | A | How long a new nestbox must run well before it replaces the old one; 0 does not wait. |
 
 ### `update.check_interval`
 
@@ -832,6 +843,18 @@ A new version runs on trial first, and the earlier one comes back when the trial
 ```console
 # Update nestbox only when you run nestbox update run.
 $ nestbox settings set update.nestbox off
+```
+
+### `update.trial`
+
+An update has two such waits, for the background process and then for the program that keeps the services running. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.
+
+```console
+# Take a new version after about two minutes.
+$ nestbox settings set update.trial 1m
+
+# Do not wait for a new version to prove itself.
+$ nestbox settings set update.trial 0
 ```
 
 ## usage
