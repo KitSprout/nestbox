@@ -1,11 +1,12 @@
 #!/bin/sh
 # Script test of the release tooling: scripts/release.sh (starts the release
 # workflow), scripts/release-floor.sh (the version floor),
+# scripts/release-notes.sh (the check of the release's text),
 # scripts/release-build.sh with scripts/check-release.sh (the build and its
 # checks), and scripts/release-publish.sh (the
 # draft, the upload, the publish and the tag check). It cross-builds the four
-# executables once, so it is kept out of the gate: run it by hand
-# (tests/release/test-release.sh) and note the time.
+# executables once, so it is kept out of the gate: CI runs it, and it is run
+# by hand (tests/release/test-release.sh) when scripts/ changes.
 #
 # Everything happens in a scratch repository under a temporary folder (a bare
 # "origin" and a working clone); this worktree is only the source that is
@@ -58,9 +59,17 @@ case "$1 $2" in
 "release create")
 	tag=$3; d=$st/rel/$tag; shift 3
 	[ -d "$d" ] && { echo "release exists" >&2; exit 1; }
-	draft=false target=
-	while [ $# -gt 0 ]; do case $1 in --draft) draft=true ;; --target) target=$2; shift ;; --title|--notes) shift ;; esac; shift; done
-	mkdir -p "$d/assets"; echo "$draft" >"$d/draft"; echo "$target" >"$d/target"
+	mkdir -p "$d/assets"; echo false >"$d/draft"
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--draft) echo true >"$d/draft" ;;
+		--target) echo "$2" >"$d/target"; shift ;;
+		--title) echo "$2" >"$d/title"; shift ;;
+		--notes) echo "$2" >"$d/notes"; shift ;;
+		--notes-file) cat "$2" >"$d/notes"; shift ;;
+		esac
+		shift
+	done
 	exit 0 ;;
 "release edit")
 	tag=$3; d=$st/rel/$tag; shift 3
@@ -68,6 +77,9 @@ case "$1 $2" in
 	while [ $# -gt 0 ]; do
 		case $1 in
 		--target) echo "$2" >"$d/target"; shift ;;
+		--title) echo "$2" >"$d/title"; shift ;;
+		--notes) echo "$2" >"$d/notes"; shift ;;
+		--notes-file) cat "$2" >"$d/notes"; shift ;;
 		--draft=false)
 			echo false >"$d/draft"; echo "${GH_STUB_TAG_SHA:-$(cat "$d/target")}" >"$st/tags/$tag" ;;
 		--latest) echo "$tag" >"$st/latest" ;;
@@ -156,6 +168,27 @@ expect_ok "release.sh 1.2.3" $rs 1.2.3
 [ "$(tr '\n' ' ' <"$GH_STUB/workflow.args")" = "release.yml --repo test/nestbox -f version=1.2.3 -f commit=$main0 " ] &&
 	ok "gh workflow run with origin's main, not a local commit" || bad "gh args: $(tr '\n' ' ' <"$GH_STUB/workflow.args")"
 git reset -q --hard "$main0"
+# The release notes go to the workflow as a file; a template not filled in is
+# refused before anything starts.
+notes="$tmp/the notes.md"
+printf 'Released 2026-01-02.\n\n## Added\n\n- A "quoted" $thing with `code` and 100%%.\n' >"$notes"
+expect_ok "release.sh --dry-run --notes" $rs --dry-run --notes "$notes" 1.2.3
+grep -qxF "gh workflow run release.yml --repo test/nestbox -f version=1.2.3 -f commit=$main0 -F 'notes=@$notes'" "$tmp/out" &&
+	ok "--dry-run names the notes file" || bad "--dry-run output: $(tail -2 "$tmp/out" | tr '\n' ' ')"
+expect_ok "release.sh --notes" $rs --notes "$notes" 1.2.3
+[ "$(tr '\n' ' ' <"$GH_STUB/workflow.args")" = "release.yml --repo test/nestbox -f version=1.2.3 -f commit=$main0 -F notes=@$notes " ] &&
+	ok "gh workflow run with the notes file" || bad "gh args: $(tr '\n' ' ' <"$GH_STUB/workflow.args")"
+rm "$GH_STUB/workflow.args"
+expect_fail "release.sh: --notes without a file" "usage" $rs --notes
+expect_fail "release.sh: a notes file that does not exist" "cannot read" $rs --notes "$tmp/none.md" 1.2.3
+: >"$tmp/empty.md"
+expect_fail "release.sh: empty notes" "empty" $rs --notes "$tmp/empty.md" 1.2.3
+expect_fail "release.sh: the template as it is" "not filled in" $rs --notes "$src/.github/release-notes-template.md" 1.2.3
+printf 'Nestbox vX.Y.Z\n' >"$tmp/half.md"
+expect_fail "release.sh: a placeholder left in the notes" "not filled in" $rs --notes "$tmp/half.md" 1.2.3
+head -c 60001 /dev/zero | tr '\0' a >"$tmp/long.md"
+expect_fail "release.sh: notes too long for the workflow" "60000" $rs --notes "$tmp/long.md" 1.2.3
+[ ! -e "$GH_STUB/workflow.args" ] && ok "refused notes started nothing" || bad "a refused release started the workflow"
 git remote set-url origin "$origin"
 expect_fail "release.sh: origin not on github.com" "not a github.com repository" $rs 1.2.3
 git remote set-url origin https://github.com/test/nestbox.git
@@ -219,6 +252,8 @@ c2=2222222222222222222222222222222222222222
 expect_ok "publish 1.2.3: a fresh draft" $rp 1.2.3 "$c1" "$out"
 d=$GH_STUB/rel/v1.2.3
 grep -q 'release create v1.2.3 .*--draft' "$GH_STUB/log" && ok "created as a draft" || bad "log: $(tail -5 "$GH_STUB/log" | tr '\n' ' ')"
+[ "$(cat "$d/title")" = "Nestbox v1.2.3" ] && ok "titled Nestbox v1.2.3" || bad "title $(cat "$d/title")"
+[ "$(cat "$d/notes")" = "Nestbox v1.2.3, built by the release workflow from $c1." ] && ok "a one-line note without a notes file" || bad "notes $(cat "$d/notes")"
 [ "$(cat "$d/draft")" = false ] && ok "published" || bad "still a draft"
 [ "$(cat "$GH_STUB/latest" 2>/dev/null)" = v1.2.3 ] && ok "marked latest" || bad "not latest"
 [ "$(ls "$d/assets" | wc -l | tr -d ' ')" = 6 ] && ok "six assets" || bad "assets: $(ls "$d/assets" | tr '\n' ' ')"
@@ -229,15 +264,24 @@ expect_fail "publish 1.2.3 again: already published" "published" $rp 1.2.3 "$c1"
 mkdir -p "$GH_STUB/rel/v1.3.0/assets"
 echo true >"$GH_STUB/rel/v1.3.0/draft"
 echo "$c1" >"$GH_STUB/rel/v1.3.0/target"
+echo "an old title" >"$GH_STUB/rel/v1.3.0/title"
+echo "old notes" >"$GH_STUB/rel/v1.3.0/notes"
 echo old >"$GH_STUB/rel/v1.3.0/assets/SHA256SUMS"
 echo stray >"$GH_STUB/rel/v1.3.0/assets/stray.txt"
 : >"$GH_STUB/log"
-expect_ok "publish 1.3.0: reuses the draft" $rp 1.3.0 "$c2" "$out"
+expect_ok "publish 1.3.0: reuses the draft" $rp 1.3.0 "$c2" "$out" "$notes"
 grep -q 'release create' "$GH_STUB/log" && bad "a second release was created" || ok "no new release created"
 [ "$(cat "$GH_STUB/rel/v1.3.0/target")" = "$c2" ] && ok "the draft's target changed" || bad "target $(cat "$GH_STUB/rel/v1.3.0/target")"
+[ "$(cat "$GH_STUB/rel/v1.3.0/title")" = "Nestbox v1.3.0" ] && ok "the draft's title set" || bad "title $(cat "$GH_STUB/rel/v1.3.0/title")"
+cmp -s "$GH_STUB/rel/v1.3.0/notes" "$notes" && ok "the draft's notes replaced by the file" || bad "notes $(cat "$GH_STUB/rel/v1.3.0/notes")"
 [ ! -e "$GH_STUB/rel/v1.3.0/assets/stray.txt" ] && ok "a stray asset removed" || bad "stray asset kept"
 cmp -s "$GH_STUB/rel/v1.3.0/assets/SHA256SUMS" "$out/SHA256SUMS" && ok "assets replaced" || bad "SHA256SUMS not replaced"
 [ "$(cat "$GH_STUB/tags/v1.3.0")" = "$c2" ] && ok "the reused draft's tag names the new commit" || bad "tag $(cat "$GH_STUB/tags/v1.3.0")"
+
+expect_ok "publish 1.3.1 with a notes file" $rp 1.3.1 "$c2" "$out" "$notes"
+cmp -s "$GH_STUB/rel/v1.3.1/notes" "$notes" && ok "a new release with the file's notes" || bad "notes $(cat "$GH_STUB/rel/v1.3.1/notes")"
+expect_fail "publish: a notes file that does not exist" "cannot read" $rp 1.3.2 "$c2" "$out" "$tmp/none.md"
+expect_fail "publish: the template as it is" "not filled in" $rp 1.3.2 "$c2" "$out" "$src/.github/release-notes-template.md"
 
 # The published tag names another commit: a loud failure.
 export GH_STUB_TAG_SHA=3333333333333333333333333333333333333333
