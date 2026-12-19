@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/textfmt"
 )
 
@@ -841,14 +842,66 @@ func runVersion(r *run, c command, p parsed) int {
 	if len(p.args) > 0 {
 		return r.usage(&c, "unexpected argument %q", p.args[0])
 	}
+	to, done := r.switching()
 	if r.json {
 		return r.emitJSON(struct {
 			Version string `json:"version"`
 			Test    bool   `json:"test"`
-		}{r.env.Version, r.env.TestBuild})
+			To      string `json:"switching_to"`
+			Done    string `json:"switching_done_at"`
+		}{r.env.Version, r.env.TestBuild, to, done})
 	}
-	r.out.Line(0, 0, "nestbox "+r.env.Version)
+	line := "nestbox " + r.env.Version
+	if to != "" {
+		line += " (" + to + " switching, "
+		if at, err := time.Parse(time.RFC3339, done); err == nil {
+			line += "done about " + at.In(r.zone).Format("15:04") + ")"
+		} else {
+			line += "waiting for idle folders)"
+		}
+	}
+	r.out.Line(0, 0, line)
 	return api.ExitOK
+}
+
+// versionAskTimeout is how long the version command waits for the warden to
+// say whether a switch is under way.
+const versionAskTimeout = time.Second
+
+// switching asks the warden which newer version this host is switching to
+// and when that should be done, as update reports them; "" when none, when
+// the warden does not answer in time, or when this program is that version.
+func (r *run) switching() (to, done string) {
+	if r.env.Client == nil || !releases.ValidVersion(r.env.Version) {
+		return "", ""
+	}
+	type answer struct{ To, Done string }
+	got := make(chan answer, 1)
+	go func() {
+		var a answer
+		defer func() { got <- a }()
+		resp, err := r.call("update", struct{}{})
+		if err != nil || !resp.OK {
+			return
+		}
+		var parts map[string]struct {
+			To   string `json:"switching_to"`
+			Done string `json:"switching_done_at"`
+		}
+		if json.Unmarshal(updateFields(resp.Data), &parts) == nil {
+			a = answer{parts["nestbox"].To, parts["nestbox"].Done}
+		}
+	}()
+	t := r.env.Clock.NewTimer(versionAskTimeout)
+	defer t.Stop()
+	select {
+	case a := <-got:
+		if releases.ValidVersion(a.To) && releases.Compare(a.To, r.env.Version) > 0 {
+			return a.To, a.Done
+		}
+	case <-t.C():
+	}
+	return "", ""
 }
 
 // SetupOptions are the options of install and uninstall.

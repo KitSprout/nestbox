@@ -71,6 +71,7 @@ type KeeperInfo struct {
 	Version         string
 	KnownGoodWarden string
 	Trial           *ipc.KeeperTrial
+	WardenTrialEnds time.Time // when the warden on trial becomes known-good; zero when not known
 }
 
 // Keeper states as the warden sees them.
@@ -146,7 +147,7 @@ func equalFact(a, b any) bool {
 	case KeeperInfo:
 		y, ok := b.(KeeperInfo)
 		return ok && x.State == y.State && x.Version == y.Version && x.KnownGoodWarden == y.KnownGoodWarden &&
-			x.Since.Equal(y.Since) && x.Trial == nil && y.Trial == nil
+			x.Since.Equal(y.Since) && x.WardenTrialEnds.Equal(y.WardenTrialEnds) && x.Trial == nil && y.Trial == nil
 	}
 	return a == b
 }

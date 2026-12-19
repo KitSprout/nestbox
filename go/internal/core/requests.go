@@ -147,7 +147,9 @@ type Signal struct {
 // says what it reports (r.Now false) or what it started (r.Now true), once,
 // maybe later.
 type UpdateRequest struct {
-	Now     bool
+	Now bool
+	// Args are the options of update now.
+	Args    coredecl.UpdateArgs
 	pending int
 	parts   []coredecl.UpdatePart
 	done    func([]coredecl.UpdatePart)
@@ -434,7 +436,11 @@ const signalIDsKept = 4096
 
 // update asks every subscriber for its part and answers when all have.
 func (w *Warden) update(call *Call, now bool) {
-	r := &UpdateRequest{Now: now, pending: len(w.updateSubs), done: func(p []coredecl.UpdatePart) {
+	var args coredecl.UpdateArgs
+	if now && !call.decode(&args) {
+		return
+	}
+	r := &UpdateRequest{Now: now, Args: args, pending: len(w.updateSubs), done: func(p []coredecl.UpdatePart) {
 		sort.SliceStable(p, func(i, j int) bool { return p[i].Module < p[j].Module })
 		call.Reply(coredecl.UpdateReply{Parts: p})
 	}}

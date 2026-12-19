@@ -34,3 +34,59 @@ func TestUpdateNowAnswersStableFieldsUnderClaude(t *testing.T) {
 		t.Errorf("the fields: %+v", u.Parts[0].State)
 	}
 }
+
+// update run --now switches a busy folder too, for the version it takes or
+// finds being taken, and leaves the setting as it is.
+func TestUpdateRunNowDoesNotWaitForABusyFolder(t *testing.T) {
+	t.Parallel()
+	for name, first := range map[string]bool{"a version it takes": false, "a rollout that waits": true} {
+		e := newEnv(t, setup{world: func(w *world) { w.busy["b"] = true }})
+		e.publish(newV)
+		if first {
+			e.updateNow()
+			e.Signal("a", "c1", "SessionStart", nil)
+			if e.exeOf("b") != e.Layout.ClaudeExe(oldV) {
+				t.Fatalf("%s: b %q", name, e.exeOf("b"))
+			}
+		}
+		if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
+			t.Fatalf("%s: %+v", name, r.Error)
+		}
+		e.Settle()
+		for _, f := range []string{"a", "b"} {
+			e.Signal(f, "c-"+f, "SessionStart", nil)
+			e.Settle()
+		}
+		if e.exeOf("b") != e.Layout.ClaudeExe(newV) {
+			t.Errorf("%s: the busy folder still waits: %+v", name, e.m.ro)
+		}
+	}
+}
+
+// nestbox's own update may replace the warden while it downloads the Claude
+// Code version update run --now asked for: the next warden takes it up at
+// once, still without waiting for idle, in off mode too.
+func TestAVersionAskedForIsTakenUpByTheNextWardenWithItsOptions(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.busy["b"], w.update = true, "claude = \"off\"\n" }})
+	e.publish(newV)
+	e.m.setVersion(newV, stateDownloading, "")
+	e.m.taking.Store(true)
+	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	// The next warden is another process: it has what is stored only.
+	e.m.vers, e.m.takeNow = map[string]*version{}, false
+	e.m.taking.Store(false)
+	e.Restart()
+	for _, f := range []string{"a", "b"} {
+		e.Signal(f, "c-"+f, "SessionStart", nil)
+		e.Settle()
+	}
+	if e.exeOf("b") != e.Layout.ClaudeExe(newV) {
+		t.Fatalf("the busy folder runs %q; rollout %+v, version %+v", e.exeOf("b"), e.m.ro, e.m.vers[newV])
+	}
+	if v := e.m.vers[newV]; v.Asked || v.Now {
+		t.Fatalf("the options stay with the version taken: %+v", v)
+	}
+}

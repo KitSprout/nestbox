@@ -1,0 +1,262 @@
+package selfupdate
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
+)
+
+// binAt points bin/nestbox at version v.
+func (e *env) binAt(v string) {
+	e.T.Helper()
+	if err := os.MkdirAll(filepath.Dir(e.Layout.Bin()), 0o700); err != nil {
+		e.T.Fatal(err)
+	}
+	if err := os.Symlink(e.Layout.NestboxExe(v), e.Layout.Bin()); err != nil {
+		e.T.Fatal(err)
+	}
+}
+
+func (e *env) updateRun(a coredecl.UpdateArgs) {
+	e.T.Helper()
+	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, a); !r.OK {
+		e.T.Fatalf("update run: %+v", r.Error)
+	}
+	e.Settle()
+}
+
+func trialOf(m ipc.Message) string {
+	if m.TrialTime == nil {
+		return "none"
+	}
+	return time.Duration(*m.TrialTime).String()
+}
+
+func TestTheTrialsTimeIsGivenToTheKeeperWithEachTrial(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateNow()
+	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) != 1 || trialOf(up[0]) != "10m0s" {
+		t.Fatalf("upgrade_warden %+v", up)
+	}
+	n := newEnv(t, setup{})
+	n.site.Publish("1.1.0", script("1.1.0"))
+	n.updateRun(coredecl.UpdateArgs{NoTrial: true})
+	if up := n.upgrades(ipc.TypeUpgradeWarden); len(up) != 1 || trialOf(up[0]) != "0s" {
+		t.Fatalf("with no trial: upgrade_warden %+v", up)
+	}
+}
+
+// The options stay for the version they were given for across the warden's
+// replacement, and the next version has none.
+func TestUpdateRunsOptionsHoldForItsVersionOnly(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
+	e.m.st = state{}
+	if err := e.m.load(); err != nil {
+		t.Fatal(err)
+	}
+	if o := e.m.optsFor("1.1.0"); !o.Now || !o.NoTrial {
+		t.Fatalf("after a restart: %+v", o)
+	}
+	if o := e.m.optsFor("1.2.0"); o.Now || o.NoTrial {
+		t.Fatalf("another version: %+v", o)
+	}
+}
+
+func TestUpdateRunNowAndNoTrialReachAnUpdateThatAlreadyWaits(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0"})
+	e.binAt("1.0.0")
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
+	e.health("1.0.0", "1.1.0", nil)
+	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
+		t.Fatal("asked while a folder is busy")
+	}
+	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
+	if up := e.upgrades(ipc.TypeUpgradeKeeper); len(up) != 1 || trialOf(up[0]) != "0s" {
+		t.Fatalf("upgrade_keeper %+v", up)
+	}
+}
+
+func (e *env) switchText() string {
+	var u coredecl.UpdateReply
+	e.Decode(e.Call(coretest.Terminal(), false, coredecl.OpUpdate, nil), &u)
+	for _, p := range u.Parts {
+		if p.Row != nil {
+			return p.Row.State
+		}
+	}
+	return ""
+}
+
+func TestASwitchIsShownWithItsEndUntilBinMoves(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0"})
+	e.binAt("1.0.0")
+	at := func(d time.Duration) string {
+		return "switching, done about " + e.Clock.Now().Add(d).Local().Format("15:04")
+	}
+	e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHealthReply, Version: "1.0.0", KnownGoodWarden: "1.0.0",
+		WardenTrialEnds: e.Clock.Now().Add(4 * time.Minute)})
+	e.Settle()
+	if got := e.switchText(); got != at(14*time.Minute) {
+		t.Errorf("the warden's trial: %q, want %q", got, at(14*time.Minute))
+	}
+	if u := e.nestboxUpdate(); u["switching_to"] != "1.1.0" || u["switching_done_at"] == "" {
+		t.Errorf("fields %v", u)
+	}
+	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
+	e.health("1.0.0", "1.1.0", nil)
+	if got := e.switchText(); got != "switching, waiting for idle folders" {
+		t.Errorf("waiting for idle: %q", got)
+	}
+	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Ends: e.Clock.Now().Add(7 * time.Minute)})
+	if got := e.switchText(); got != at(7*time.Minute) {
+		t.Errorf("the keeper's trial: %q, want %q", got, at(7*time.Minute))
+	}
+	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Stable: true})
+	if got := e.switchText(); strings.Contains(got, "switching") {
+		t.Errorf("after bin moved: %q", got)
+	}
+}
+
+func TestAVersionListedBadIsNoSwitch(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0"})
+	e.binAt("1.0.0")
+	e.health("1.0.0", "1.1.0", nil)
+	e.m.setVersion("1.1.0", stateBad, "keeper", "")
+	if to, _ := e.m.switching(); to != "" {
+		t.Fatalf("switching to %s", to)
+	}
+}
+
+// The check of a new version reads its name and version only: the line may
+// go on with a switch under way.
+func TestANewVersionThatTellsOfASwitchIsStillThatVersion(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	exe := filepath.Join(t.TempDir(), "nestbox")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\necho 'nestbox 1.2.0 (1.3.0 switching, done about 14:20)'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := readVersion(t.Context(), e.Clock, exe, "1.2.0"); err != nil {
+		t.Error(err)
+	}
+	if err := readVersion(t.Context(), e.Clock, exe, "1.3.0"); err == nil {
+		t.Error("taken for another version")
+	}
+}
+
+// rolledBack has the keeper report that version v failed its trial.
+func (e *env) rolledBack(v string) {
+	e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypePendingRecords,
+		Records: []ipc.Record{{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: v, Detail: "ended"}}})
+	e.Settle()
+}
+
+func TestUpdateRunsOptionsEndWhenTheVersionIsRolledBack(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
+	e.rolledBack("1.1.0")
+	e.updateNow()
+	up := e.upgrades(ipc.TypeUpgradeWarden)
+	if len(up) != 2 || !up[1].Retry || trialOf(up[1]) != "10m0s" {
+		t.Fatalf("a plain update run after the rollback: %+v", up)
+	}
+	if o := e.m.optsFor("1.1.0"); o != (coredecl.UpdateArgs{}) {
+		t.Fatalf("options %+v", o)
+	}
+}
+
+func TestUpdateRunsOptionsEndWhenAnotherVersionIsTakenOrTheirsIsComplete(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
+	e.site.Publish("1.2.0", script("1.2.0"))
+	e.updateNow()
+	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) != 2 || up[1].Version != "1.2.0" || trialOf(up[1]) != "10m0s" {
+		t.Fatalf("the next version: %+v", up)
+	}
+
+	n := newEnv(t, setup{version: "1.1.0"})
+	n.binAt("1.0.0")
+	n.m.st.Forced, n.m.st.Opts = "1.1.0", coredecl.UpdateArgs{Now: true, NoTrial: true}
+	n.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Stable: true})
+	if o := n.m.st.Opts; o != (coredecl.UpdateArgs{}) {
+		t.Fatalf("once complete: %+v", o)
+	}
+}
+
+// What the release check finds, or that it finds nothing, makes no difference
+// to an update that already waits.
+func TestUpdateRunsOptionsReachAWaitingUpdateWhateverTheCheckFinds(t *testing.T) {
+	t.Parallel()
+	for name, site := range map[string]func(e *env){
+		"no release":       func(e *env) {},
+		"an older release": func(e *env) { e.site.Publish("1.0.0", script("1.0.0")) },
+		"a bad release": func(e *env) {
+			e.site.Publish("1.2.0", script("1.2.0"))
+			e.m.setVersion("1.2.0", stateRefused, "signature", "")
+		},
+		"a check under way": func(e *env) { e.m.checking = true },
+	} {
+		e := newEnv(t, setup{version: "1.1.0"})
+		e.binAt("1.0.0")
+		site(e)
+		e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
+		e.health("1.0.0", "1.1.0", nil)
+		e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
+		if up := e.upgrades(ipc.TypeUpgradeKeeper); len(up) != 1 || trialOf(up[0]) != "0s" {
+			t.Errorf("%s: upgrade_keeper %+v", name, up)
+		}
+		if o := e.m.optsFor("1.1.0"); !o.Now || !o.NoTrial {
+			t.Errorf("%s: the options went before the update was complete", name)
+		}
+	}
+}
+
+// A keeper older than the trial's time says no end and gives the new keeper
+// ten minutes whatever the setting.
+func TestWithAKeeperOlderThanTheTrialsTimeBothTrialsCountAsTenMinutes(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0"})
+	e.binAt("1.0.0")
+	e.w.set("trial = \"1m\"")
+	e.m.st.UpdatedAt = e.Clock.Now()
+	e.health("1.0.0", "1.0.0", nil)
+	want := "switching, done about " + e.Clock.Now().Add(20*time.Minute).Local().Format("15:04")
+	if got := e.switchText(); got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+func TestInOffModeASwitchNobodyAskedForIsNotShown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0"})
+	e.binAt("1.0.0")
+	e.w.set("nestbox = \"off\"")
+	e.health("1.0.0", "1.1.0", nil)
+	if got := e.switchText(); strings.Contains(got, "switching") {
+		t.Errorf("%q", got)
+	}
+	e.m.st.Forced = "1.1.0"
+	if got := e.switchText(); !strings.Contains(got, "switching") {
+		t.Errorf("asked for: %q", got)
+	}
+}

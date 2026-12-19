@@ -130,7 +130,9 @@ ALTER TABLE claudever_versions ADD COLUMN held_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE claudever_state ADD COLUMN last_check_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE claudever_state ADD COLUMN last_outcome TEXT NOT NULL DEFAULT '';
 ALTER TABLE claudever_state ADD COLUMN last_success_at INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE claudever_state ADD COLUMN failing_since INTEGER NOT NULL DEFAULT 0;`}}
+ALTER TABLE claudever_state ADD COLUMN failing_since INTEGER NOT NULL DEFAULT 0;`}, {Version: 3, SQL: `
+ALTER TABLE claudever_versions ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE claudever_versions ADD COLUMN asked_now INTEGER NOT NULL DEFAULT 0;`}}
 
 // Option tunes the module, for tests.
 type Option func(*Module)
@@ -171,6 +173,7 @@ type Module struct {
 	ro                        rollout.State
 	resumed                   bool
 	taking                    atomic.Bool // a check or a download is in progress; the sweep's worker reads it
+	takeNow                   bool        // update now said not to wait for idle, for the version being taken
 	sweepListed               func()      // a test's hook: the sweep's worker has listed the folder
 	timer                     *core.Timer
 	delayTimer                *core.Timer
@@ -201,7 +204,13 @@ type version struct {
 	// HeldBy is the nestbox version that held the version; a held version
 	// is retried once nestbox changed.
 	HeldBy string
+	// Asked and Now say, while the version is being downloaded, that update
+	// now asked for it and said not to wait for idle.
+	Asked, Now bool
 }
+
+// stateDownloading is a version being downloaded and verified.
+const stateDownloading = "downloading"
 
 // New returns the module.
 func New(opts ...Option) *Module {
@@ -285,6 +294,14 @@ func (m *Module) Start(c core.Core) error {
 			m.advance()
 		}))
 	}
+	for _, v := range m.vers {
+		if v.State == stateDownloading && v.Asked {
+			// The warden before was replaced, as by nestbox's own update, while
+			// it took the version the user asked for.
+			c.At(c.Now(), core.Act, "claudever.asked", func() { m.check(true) })
+			break
+		}
+	}
 	c.At(c.Now(), core.Act, "claudever.check", m.checkFiles)
 	c.At(c.Now(), core.Act, "claudever.delay", m.tellDelays)
 	m.keepLinks()
@@ -340,7 +357,8 @@ func (m *Module) load() error {
 		if err := m.loadChecks(tx); err != nil {
 			return err
 		}
-		rows, err := tx.Query(`SELECT version, state, reason, sha256, verified_at, ran_here, held_by FROM claudever_versions`)
+		rows, err := tx.Query(`SELECT version, state, reason, sha256, verified_at, ran_here, held_by, asked, asked_now
+			FROM claudever_versions`)
 		if err != nil {
 			return err
 		}
@@ -349,7 +367,7 @@ func (m *Module) load() error {
 			var v version
 			var name string
 			var at int64
-			if err := rows.Scan(&name, &v.State, &v.Reason, &v.SHA, &at, &v.RanHere, &v.HeldBy); err != nil {
+			if err := rows.Scan(&name, &v.State, &v.Reason, &v.SHA, &at, &v.RanHere, &v.HeldBy, &v.Asked, &v.Now); err != nil {
 				return err
 			}
 			if at != 0 {
@@ -428,11 +446,12 @@ func (m *Module) saveVersion(name string) {
 		at = v.VerifiedAt.UnixMilli()
 	}
 	m.write(func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT INTO claudever_versions (version, state, reason, sha256, verified_at, ran_here, held_by)
-			VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (version) DO UPDATE SET state = excluded.state,
+		_, err := tx.Exec(`INSERT INTO claudever_versions (version, state, reason, sha256, verified_at, ran_here, held_by,
+			asked, asked_now) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (version) DO UPDATE SET state = excluded.state,
 			reason = excluded.reason, sha256 = excluded.sha256, verified_at = excluded.verified_at,
-			ran_here = excluded.ran_here, held_by = excluded.held_by`, name, v.State, v.Reason, v.SHA, at, v.RanHere,
-			v.HeldBy)
+			ran_here = excluded.ran_here, held_by = excluded.held_by, asked = excluded.asked,
+			asked_now = excluded.asked_now`, name, v.State, v.Reason, v.SHA, at, v.RanHere,
+			v.HeldBy, v.Asked, v.Now)
 		return err
 	})
 }
@@ -576,7 +595,7 @@ func damageSign(p ipc.ServiceProc) bool {
 func (m *Module) observe() rollout.Obs {
 	f := m.c.Facts()
 	o := rollout.Obs{Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings()),
-		Immediate: coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow && !m.c.Facts().RestartBlocked()}
+		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !m.c.Facts().RestartBlocked()}
 	for _, name := range f.Folders() {
 		if en, _ := f.Enabled(name); !en {
 			continue

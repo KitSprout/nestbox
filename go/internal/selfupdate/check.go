@@ -194,7 +194,10 @@ func readVersion(ctx context.Context, clk clock.Clock, exe, want string) error {
 	if err != nil {
 		return fmt.Errorf("%s version: %w", exe, err)
 	}
-	if got := strings.TrimSpace(string(out)); got != "nestbox "+want {
+	// Only the program and its version count: what else the line says (a
+	// switch under way) is for a person.
+	got := strings.TrimSpace(string(out))
+	if w := strings.Fields(got); len(w) < 2 || w[0] != "nestbox" || w[1] != want {
 		return fmt.Errorf("%w: %s says %q, not nestbox %s", errOtherVersion, exe, got, want)
 	}
 	return nil
@@ -229,8 +232,13 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		m.st.Outcome, m.st.LastSuccess, m.st.FailingSince = out.Outcome, now, time.Time{}
 		m.c.Log().Info("selfupdate.check", "nestbox release check", "outcome", out.Outcome, "version", out.Version)
 	}
-	if requested && out.Version != "" && out.Outcome != outcomeRefused && out.Outcome != outcomeBad {
-		m.st.Forced = out.Version
+	asked := coredecl.UpdateArgs{}
+	if m.asked != nil {
+		asked, requested, m.asked = *m.asked, true, nil
+	}
+	if older := out.Outcome == outcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && !older &&
+		out.Outcome != outcomeRefused && out.Outcome != outcomeBad {
+		m.giveOpts(out.Version, asked)
 	}
 	switch {
 	case out.Refused != nil:
@@ -257,7 +265,8 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 func (m *Module) upgradeWarden(v string, retry bool) {
 	exe := m.c.Layout().NestboxExe(v)
 	m.c.Log().Info("selfupdate.upgrade", "asking the keeper to trial a new warden", "version", v)
-	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeWarden, Exe: exe, Version: v, Retry: retry}, func(r ipc.Message) {
+	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeWarden, Exe: exe, Version: v, Retry: retry,
+		TrialTime: m.trialTime(v)}, func(r ipc.Message) {
 		if r.Error != "" {
 			m.c.Log().Warn("selfupdate.upgrade", "warden_refused", "the keeper refused the warden trial",
 				"version", v, "error", r.Error)

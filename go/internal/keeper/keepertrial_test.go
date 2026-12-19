@@ -84,10 +84,20 @@ func (h *harness) upgradeKeeper(id, exe, version string) ipc.Message {
 func (h *harness) healthTrial(id string, want *ipc.KeeperTrial) ipc.Message {
 	h.t.Helper()
 	r := h.request(ipc.Message{Type: ipc.TypeHealth, ID: id})
-	if r.Type != ipc.TypeHealthReply || !reflect.DeepEqual(r.KeeperTrial, want) {
+	if r.Type != ipc.TypeHealthReply || !reflect.DeepEqual(noEnds(r.KeeperTrial), want) {
 		h.t.Fatalf("health %s: %+v (keeper trial %+v), want a health_reply with keeper trial %+v; log:\n%s", id, r, r.KeeperTrial, want, h.logText())
 	}
 	return r
+}
+
+// noEnds is a reported trial without when it ends, which its own test reads.
+func noEnds(t *ipc.KeeperTrial) *ipc.KeeperTrial {
+	if t == nil {
+		return nil
+	}
+	c := *t
+	c.Ends = time.Time{}
+	return &c
 }
 
 func info(ver string, attempts, failures int, stable bool) *ipc.KeeperTrial {
@@ -125,7 +135,7 @@ func TestKeeperTrialExecs(t *testing.T) {
 		t.Fatalf("upgrade_keeper: %+v", r)
 	}
 	m := h.hello() // from the new keeper, to the warden it started
-	if m.Program != "keeper" || m.Version != "0.2.0" || !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 1, 0, false)) {
+	if m.Program != "keeper" || m.Version != "0.2.0" || !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 0, false)) {
 		t.Fatalf("the new keeper's hello: %+v (keeper trial %+v)", m, m.KeeperTrial)
 	}
 	// Its first health at once (its watchdog ends it without one); its 10
@@ -206,7 +216,7 @@ func TestTrialFailureCountsAndMarksBad(t *testing.T) {
 		}
 		st := readState(t, l)
 		if n < 3 {
-			if !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", n, n, false)) {
+			if !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", n, n, false)) {
 				t.Fatalf("attempt %d: hello's keeper trial %+v", n, m.KeeperTrial)
 			}
 			if tr := st.KeeperTrial; tr == nil || tr.Attempts != n || len(tr.Failures) != n || tr.Failures[n-1] != "ended before stable" {
@@ -289,7 +299,7 @@ func TestKeeperExecFailureExitsAndCounts(t *testing.T) {
 		t.Fatalf("keeper trial as the failed keeper left it: %+v", tr)
 	}
 	svc.start()
-	if m := h.hello(); m.Version != harnessVersion || !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 1, 1, false)) {
+	if m := h.hello(); m.Version != harnessVersion || !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 1, false)) {
 		t.Fatalf("the known-good keeper's hello: %+v (keeper trial %+v)", m, m.KeeperTrial)
 	}
 	tr := readState(t, l).KeeperTrial
@@ -337,7 +347,7 @@ func TestTrialKeeperKilledCounts(t *testing.T) {
 	}
 	h.drainEvents()
 	svc.start()
-	if m := h.hello(); m.Version != harnessVersion || !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 1, 1, false)) {
+	if m := h.hello(); m.Version != harnessVersion || !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 1, false)) {
 		t.Fatalf("the known-good keeper's hello: %+v (keeper trial %+v)", m, m.KeeperTrial)
 	}
 	if alive(a2) {
@@ -387,7 +397,7 @@ func TestTrialKeeperWithoutHealthExitsForReal(t *testing.T) {
 		m = h.keeperHello()
 	}
 	h.send(ipc.Message{Type: ipc.TypeHello, Versions: []int{ipc.ProtocolVersion}, Program: "warden", Version: "test"})
-	if m.Version != harnessVersion || !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 1, 1, false)) {
+	if m.Version != harnessVersion || !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 1, false)) {
 		t.Fatalf("the known-good keeper's hello: %+v (keeper trial %+v)", m, m.KeeperTrial)
 	}
 	h.waitState("a", ipc.StateRunning)
@@ -680,7 +690,7 @@ func TestTrialKeeperStartsKnownGoodWarden(t *testing.T) {
 	if len(h.findRecords("warden.start", nil)) != 1 {
 		t.Fatalf("the warden was started more than once:\n%s", h.logText())
 	}
-	if m.Version != "0.2.0" || !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 1, 0, false)) {
+	if m.Version != "0.2.0" || !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 0, false)) {
 		t.Fatalf("hello %+v (keeper trial %+v)", m, m.KeeperTrial)
 	}
 	st := readState(t, l)
@@ -722,7 +732,7 @@ func TestTrialStableReported(t *testing.T) {
 	nk := placeWarden(t, l, "0.2.0")
 	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1})
 	h := trialKeeper(t, l, nk.exe, "0.2.0", 0.5)
-	if m := h.hello(); !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 1, 0, false)) {
+	if m := h.hello(); !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 0, false)) {
 		t.Fatalf("hello's keeper trial %+v", m.KeeperTrial)
 	}
 	// Before the first health: not counted. (Less than the watchdog's scaled
@@ -767,7 +777,7 @@ func TestStableKeeperTrialNotCounted(t *testing.T) {
 	h2 := startHarnessWith(t, l, func(c *Config) {
 		c.Exec = func(string, []string, []string) error { execs.Add(1); return nil }
 	})
-	if m := h2.hello(); !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 2, 1, true)) {
+	if m := h2.hello(); !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 2, 1, true)) {
 		t.Fatalf("the known-good keeper's hello: keeper trial %+v", m.KeeperTrial)
 	}
 	st := readState(t, l)
@@ -860,7 +870,7 @@ func TestKeeperRebootInsideTrialCounts(t *testing.T) {
 	h.stop() // inside the 10 minutes
 
 	h2 := startHarness(t, l)
-	if m := h2.hello(); !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 1, 1, false)) {
+	if m := h2.hello(); !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 1, false)) {
 		t.Fatalf("the known-good keeper's hello: keeper trial %+v", m.KeeperTrial)
 	}
 	st := readState(t, l)
@@ -877,7 +887,7 @@ func TestKeeperRebootInsideTrialCounts(t *testing.T) {
 	h3 := startHarnessWith(t, l, func(c *Config) {
 		c.Exec = func(string, []string, []string) error { execs.Add(1); return nil }
 	})
-	if m := h3.hello(); !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 1, 1, false)) {
+	if m := h3.hello(); !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 1, false)) {
 		t.Fatalf("a later start's hello: keeper trial %+v, want it counted once", m.KeeperTrial)
 	}
 	if r := h3.upgradeKeeper("u", nk.exe, "0.2.0"); !r.OK {
@@ -1017,7 +1027,7 @@ func TestTrialKeeperWithoutHealthExits(t *testing.T) {
 	h.stop() // the process is gone (here the in-process keeper is stopped)
 
 	h2 := startHarness(t, l) // bin/nestbox: the known-good keeper
-	if m := h2.hello(); !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 1, 1, false)) {
+	if m := h2.hello(); !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 1, false)) {
 		t.Fatalf("the known-good keeper's hello: keeper trial %+v, want the attempt counted", m.KeeperTrial)
 	}
 	if got := readState(t, l).KeeperTrial; got == nil || !reflect.DeepEqual(got.Failures, []string{"ended before stable"}) {
@@ -1133,7 +1143,7 @@ func TestTrialKeeperVersionMismatchExits(t *testing.T) {
 	}
 	h.stop()
 	h2 := startHarness(t, l) // bin/nestbox: the known-good keeper
-	if m := h2.hello(); !reflect.DeepEqual(m.KeeperTrial, info("0.2.0", 1, 1, false)) {
+	if m := h2.hello(); !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 1, false)) {
 		t.Fatalf("the known-good keeper's hello: keeper trial %+v", m.KeeperTrial)
 	}
 	if tr := readState(t, l).KeeperTrial; tr == nil || len(tr.Failures) != 1 || !strings.HasPrefix(tr.Failures[0], "version mismatch") {
@@ -1234,5 +1244,51 @@ func TestUpgradeKeeperRetryForgetsTheBadVersion(t *testing.T) {
 	}
 	if st := readState(t, l); st.KeeperTrial == nil || st.KeeperTrial.Version != "0.3.0" || slices.Contains(badOf(st), "0.3.0") {
 		t.Fatalf("after the retry: trial %+v, bad %v", st.KeeperTrial, badOf(st))
+	}
+}
+
+// A trial time of zero waits for nothing but the first answered health; a
+// record without one keeps the ten minutes.
+func TestAKeeperTrialOfNoTimeIsStableAtItsFirstHealth(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	nk := placeWarden(t, l, "0.2.0")
+	zero := ipc.Duration(0)
+	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, TrialTime: &zero})
+	h := trialKeeper(t, l, nk.exe, "0.2.0", 0)
+	if m := h.hello(); m.KeeperTrial == nil || m.KeeperTrial.Stable {
+		t.Fatalf("hello's keeper trial %+v", m.KeeperTrial)
+	}
+	h.healthTrial("h1", info("0.2.0", 1, 0, true))
+}
+
+func TestAKeeperTrialTellsWhenItEnds(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	nk := placeWarden(t, l, "0.2.0")
+	three := ipc.Duration(3 * time.Minute)
+	writeKeeperTrial(t, l, KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Attempts: 1, TrialTime: &three})
+	h := trialKeeper(t, l, nk.exe, "0.2.0", 0)
+	h.hello()
+	r := h.healthTrial("h1", info("0.2.0", 1, 0, false))
+	if want := h.clk.Now().Add(3 * time.Minute); !r.KeeperTrial.Ends.Equal(want) {
+		t.Fatalf("ends %s, want %s", r.KeeperTrial.Ends, want)
+	}
+	h.clk.Advance(3 * time.Minute)
+	h.healthTrial("h2", info("0.2.0", 1, 0, true))
+}
+
+func TestUpgradeKeeperKeepsTheTrialsTimeItWasGiven(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	nk := placeWarden(t, l, "0.2.0")
+	h := startHarnessWith(t, l, func(c *Config) { c.Exec = func(string, []string, []string) error { return nil } })
+	h.hello()
+	zero := ipc.Duration(0)
+	if r := h.request(ipc.Message{Type: ipc.TypeUpgradeKeeper, ID: "u", Exe: nk.exe, Version: "0.2.0", TrialTime: &zero}); !r.OK {
+		t.Fatalf("upgrade_keeper: %+v", r)
+	}
+	if tr := readState(t, l).KeeperTrial; tr == nil || tr.TrialTime == nil || *tr.TrialTime != 0 {
+		t.Fatalf("the trial's record %+v", tr)
 	}
 }

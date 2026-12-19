@@ -25,6 +25,21 @@ func (m *Module) update(r *core.UpdateRequest) {
 			Channel: m.channelShown(), Mode: keyMode.Get(m.c.Settings()), LastCheck: m.chk.lastAt, State: m.stateWords()})
 		return
 	}
+	for name, v := range m.vers {
+		if v.State == stateDownloading {
+			v.Asked, v.Now = true, v.Now || r.Args.Now
+			m.saveVersion(name)
+		}
+	}
+	if r.Args.Now {
+		if m.ro.Over() {
+			m.takeNow = true
+		} else {
+			m.ro.Now = true
+			m.saveState()
+			defer m.advance()
+		}
+	}
 	if !m.check(true) {
 		r.AnswerState(Name, "claude", "Claude Code is already being checked.",
 			map[string]any{"checking": true, "started": false, "channel": m.channelShown()})
@@ -136,7 +151,12 @@ func (m *Module) take(name, minimum string, requested bool) string {
 		return outcomeNew
 	}
 	m.taking.Store(true)
-	m.setVersion(name, "downloading", "")
+	if m.vers[name] == nil {
+		m.vers[name] = &version{}
+	}
+	v := m.vers[name]
+	v.Asked, v.Now = v.Asked || requested, v.Now || m.takeNow
+	m.setVersion(name, stateDownloading, "")
 	core.Go(m.c, "claudever.download", 0, want, m.fetch, func(r fetched, err error) {
 		m.taking.Store(false)
 		m.fetched(name, r, err)
@@ -170,6 +190,10 @@ func (m *Module) fetch(ctx context.Context, want claudecli.Version) (fetched, er
 // fetched records the download's outcome and starts the rollout of a
 // verified version.
 func (m *Module) fetched(name string, r fetched, err error) {
+	m.takeNow = false
+	v := m.vers[name]
+	now := v.Now
+	v.Asked, v.Now = false, false
 	switch {
 	case err == nil:
 	case claudedist.KindOf(err) == claudedist.Content && !errors.Is(err, claudecli.ErrUnverified):
@@ -193,10 +217,10 @@ func (m *Module) fetched(name string, r fetched, err error) {
 		m.saveVersion(name)
 		return
 	}
-	v := m.vers[name]
 	v.SHA, v.VerifiedAt = r.inst.SHA256, m.c.Now()
 	m.setVersion(name, rollout.StateVerified, "")
 	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true
+	m.ro.Now = now
 	m.saveState()
 	m.c.Log().Info("claudever.rollout", "rollout begins", "version", name, "from", m.active)
 	m.advance()

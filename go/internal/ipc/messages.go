@@ -89,6 +89,10 @@ type Message struct {
 	// Retry, on upgrade_warden and upgrade_keeper: the user asked for the version once more, so
 	// the keeper takes it off its bad list before the checks.
 	Retry bool `json:"retry,omitempty"`
+	// TrialTime, on upgrade_warden and upgrade_keeper: how long the new
+	// version must run well; zero turns that wait off. Absent (a warden older
+	// than the field) is the keeper's own ten minutes.
+	TrialTime *Duration `json:"trial_time,omitempty"`
 
 	// set_state: the whole desired state; the keeper's hello: the specs it
 	// holds.
@@ -117,6 +121,9 @@ type Message struct {
 	// hello and health_reply from the keeper.
 	KnownGoodWarden string       `json:"known_good_warden,omitempty"`
 	KeeperTrial     *KeeperTrial `json:"keeper_trial,omitempty"`
+	// WardenTrialEnds is when the warden on trial becomes known-good if it
+	// runs on; zero with no trial, or from a keeper older than the field.
+	WardenTrialEnds time.Time `json:"warden_trial_ends,omitzero"`
 
 	// pending_records.
 	Records []Record `json:"records,omitempty"`
@@ -245,6 +252,9 @@ type KeeperTrial struct {
 	Attempts int    `json:"attempts"`
 	Failures int    `json:"failures"`
 	Stable   bool   `json:"stable"`
+	// Ends is when the keeper on trial is healthy if it goes on answering;
+	// zero once it is, or from a keeper older than the field.
+	Ends time.Time `json:"ends,omitzero"`
 }
 
 // Record is something the keeper noted while the warden was away.

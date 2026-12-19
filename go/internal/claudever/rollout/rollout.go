@@ -65,6 +65,8 @@ type State struct {
 	// Forced says Moving's switch was ordered to be carried out at once,
 	// not once idle.
 	Forced bool `json:"forced,omitempty"`
+	// Now says the user asked for this version without waiting for idle.
+	Now bool `json:"now,omitempty"`
 }
 
 // New begins moving the services from previous onto version.
