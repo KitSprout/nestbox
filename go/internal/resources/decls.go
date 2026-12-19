@@ -143,7 +143,7 @@ func (*Module) Declare(d *decl.Decl) {
 // (logs without --debug, diag perf, diag bundle) are run by the command line
 // itself, which needs no warden; logs --debug calls OpLogs.
 var commands = []decl.Command{
-	{Name: "logs", Brief: "show log records",
+	{Name: "logs", JSON: logx.RecordForm{}, JSONLines: true, Brief: "show log records",
 		Examples: []decl.Example{
 			{Line: "nestbox logs", Doc: "Show the newest 100 records."},
 			{Line: "nestbox logs --level warn --since 2h", Doc: "Show the warnings and errors of the last two hours."},
@@ -153,6 +153,10 @@ var commands = []decl.Command{
 		Details: "`--since` takes a time, or a duration such as `90m`, `48h` or `7d`. `--debug` and `--for` go " +
 			"together and take no other option. The records of one request share a `cid`, so `--cid` follows a " +
 			"request through the logs.",
+		JSONNote: "One object for each record, on a line of its own, the oldest first; nothing is printed when no record " +
+			"matches. A record has its version in `v` in place of `schema`. Its other fields are details of what it " +
+			"tells and may change. How many records the limit left out is said on standard error. With `--debug` the " +
+			"answer is another, which is not listed here.",
 		Kind: decl.CommandQuery, Op: OpLogs, Group: "logs",
 		Synopsis: "nestbox logs [--comp <name>] [--folder <name>] [--level <level>] [--since <time>] [--limit <n>] [--cid <id>] " +
 			"[--debug <selector> --for <duration>]",
@@ -191,14 +195,14 @@ var commands = []decl.Command{
 		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag bundle",
 		Help: "Write one archive to the current folder for a bug report: the recent logs, the status, the versions, " +
 			"the events, the settings with secrets masked and the keeper's state."},
-	{Name: "settings keys", Brief: "list every settings key", NoFields: true,
+	{Name: "settings keys", JSON: decl.KeysForm{}, Brief: "list every settings key", NoFields: true,
 		Examples: []decl.Example{
 			{Line: "nestbox settings keys", Doc: "Find the key to set, with its default and meaning."},
 			{Line: "nestbox settings keys -q", Doc: "Print only the keys, for a search."},
 		},
 		Kind: decl.CommandQuery, Group: "settings", Synopsis: "nestbox settings keys",
 		Help: "List every nestbox settings key with its default, scope, confirmation, effect and meaning.",
-		List: &decl.List{Key: "name", Columns: []decl.Column{{Head: "KEY", Field: "name"},
+		List: &decl.List{Rows: "keys", Key: "name", Columns: []decl.Column{{Head: "KEY", Field: "name"},
 			{Head: "DEFAULT", Field: "default", Key: true, Setting: true}, {Head: "SCOPE", Field: "scope"},
 			{Head: "CONFIRM", Field: "confirmation", Words: confirmWords}, {Head: "EFFECT", Field: "effect", Words: effectWords},
 			{Head: "MEANING", Field: "description", Sentence: true, Note: "reserved", NoteLabel: "Reserved"}}}},

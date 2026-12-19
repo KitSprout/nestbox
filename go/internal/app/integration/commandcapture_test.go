@@ -296,7 +296,7 @@ func capFinal() []capRun {
 		plain("blocked"), plain("sessions", "--all"),
 		plain("help"), plain("help", "all"), plain("help", "folders"), plain("help", "install"), plain("--help"), plain("status", "--help"),
 		plain("settings", "set", "--help"),
-		failing([]int{exitUsage}), failing([]int{exitUsage}, "bogus"), failing([]int{exitUsage}, "bogus", "--json"),
+		plain(), failing([]int{exitUsage}, "bogus"), failing([]int{exitUsage}, "bogus", "--json"),
 		failing([]int{exitUsage}, "status", "--bogus"), failing([]int{exitUsage}, "status", "--bogus", "--json"),
 		failing([]int{exitUsage}, "events", "ack"),
 	}

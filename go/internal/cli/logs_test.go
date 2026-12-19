@@ -188,6 +188,16 @@ func TestLogsSkipsLinesItCannotRead(t *testing.T) {
 	}
 }
 
+func TestLogsJSONKeepsOnlyTheFieldsNamed(t *testing.T) {
+	w := newLogWorld(t)
+	w.seed()
+	res := w.run(nil, "logs", "--json", "--limit", "1", "--fields", "lvl,msg,none")
+	var got map[string]any
+	if err := json.Unmarshal([]byte(res.out), &got); err != nil || len(got) != 2 || got["lvl"] == nil || got["msg"] == nil {
+		t.Errorf("%v %q", err, res.out)
+	}
+}
+
 func TestLogsWithNoRecordSaysSoAndItsJSONIsEmpty(t *testing.T) {
 	l, _ := layout.New(layout.Linux, t.TempDir(), func(string) string { return "" })
 	var out, errOut safeBuffer

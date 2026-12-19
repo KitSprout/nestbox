@@ -13,6 +13,9 @@ import (
 // aboutNestbox is the line at the head of the program's help.
 const aboutNestbox = "nestbox keeps a Claude Code Remote Control service running for each folder you list."
 
+// onTheWeb is the last line of the program's help and of help all.
+const onTheWeb = "Every command on the web: https://kitsprout.github.io/nestbox/commands/"
+
 // sharedOptions are the options every command takes.
 var sharedOptions = [][2]string{
 	{"--json", "machine-readable output"},
@@ -83,6 +86,7 @@ var everydayHelp = []string{
 	"",
 	"Run 'nestbox help all' for the other commands (claude, update, login, usage, logs, diag, backup, inbox, blocked, install).",
 	"Run 'nestbox help <command>' for more about a command.",
+	onTheWeb,
 }
 
 // everyday prints the help of the program.
@@ -124,6 +128,7 @@ func (r *run) allList() {
 	o.Blank()
 	o.Line(0, 0, "Run 'nestbox help' for the everyday commands.")
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
+	o.Verbatim(onTheWeb)
 }
 
 // allOrder is the order of help all by a command's first word: the
