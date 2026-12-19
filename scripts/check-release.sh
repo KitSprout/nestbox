@@ -49,6 +49,11 @@ hostbin=$dir/nestbox-$os-$arch
 printed=$("$hostbin" version) || fail "$hostbin version failed"
 [ "$printed" = "nestbox $version" ] || fail "the host executable prints \"$printed\", not nestbox $version"
 js=$("$hostbin" version --json) || fail "$hostbin version --json failed"
-[ "$js" = "{\"version\":\"$version\",\"test\":false}" ] || fail "the host executable reports $js: the test switch is on or the version differs"
+# The object starts with these two fields; fields added after them are not
+# judged here.
+case $js in
+"{\"version\":\"$version\",\"test\":false}" | "{\"version\":\"$version\",\"test\":false,"*) ;;
+*) fail "the host executable reports $js: the test switch is on or the version differs" ;;
+esac
 
 echo "check-release.sh: $dir is a good build of $version from $commit" >&2
