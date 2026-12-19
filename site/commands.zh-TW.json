@@ -200,8 +200,8 @@
     "to": "在目前的資料夾開啟 Claude Code，使用 Nestbox 驗證過的版本，並開啟 Remote Control。這個資料夾或它的上層資料夾必須已列入清單；用 `nestbox add` 加入。"
   },
   "claude/details/1": {
-    "en": "Every argument goes to Claude Code as you type it, `--json` and `--plain` too. Only `--help` as the first one is nestbox's own; `nestbox claude -- --help` shows Claude Code's.",
-    "to": "所有參數都照你輸入的內容交給 Claude Code，`--json` 和 `--plain` 也一樣。只有第一個參數是 `--help` 時才由 Nestbox 處理；`nestbox claude -- --help` 顯示 Claude Code 自己的說明。"
+    "en": "Every argument goes to Claude Code as you type it, `--json` and `--plain` too. Only `--help` or `-h` as the first one is nestbox's own; `nestbox claude -- --help` shows Claude Code's.",
+    "to": "所有參數都照你輸入的內容交給 Claude Code，`--json` 和 `--plain` 也一樣。只有第一個參數是 `--help` 或 `-h` 時才由 Nestbox 處理；`nestbox claude -- --help` 顯示 Claude Code 自己的說明。"
   },
   "claude/details/2": {
     "en": "`claude.remote_control` turns Remote Control off for these sessions. It is also left out with `-p` and for Claude Code's own commands, such as `mcp` and `doctor`.",

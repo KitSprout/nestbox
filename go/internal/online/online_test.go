@@ -274,7 +274,7 @@ func TestARestartAskedForIsRecordedAsThatAfterACrashAndAnUnreachableRun(t *testi
 	if f.service("a").PID == pid {
 		t.Fatal("not restarted once idle")
 	}
-	if lr := f.m.state("a").lastRestart; lr.Reason != restartRequested {
+	if lr := f.m.state("a").lastRestart; lr.Reason != restartRequested || lr.By != "terminal" {
 		t.Fatalf("last restart %+v", lr)
 	}
 }

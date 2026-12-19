@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/settings"
 )
 
 // binAt points bin/nestbox at version v.
@@ -258,5 +260,35 @@ func TestInOffModeASwitchNobodyAskedForIsNotShown(t *testing.T) {
 	e.m.st.Forced = "1.1.0"
 	if got := e.switchText(); !strings.Contains(got, "switching") {
 		t.Errorf("asked for: %q", got)
+	}
+}
+
+// A check that fails starts no update: a later one by itself has the trial
+// and waits for idle.
+func TestTheOptionsOfAFailedCheckDoNotReachALaterUpdate(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	asked := coredecl.UpdateArgs{Now: true, NoTrial: true}
+	e.m.asked = &asked
+	e.m.checkDone(checkOut{Version: "1.1.0"}, errors.New("the download broke off"), false)
+	if o := e.m.optsFor("1.1.0"); o.Now || o.NoTrial {
+		t.Fatalf("after the failed check: %+v", o)
+	}
+	if e.m.st.Forced != "1.1.0" {
+		t.Fatalf("the version asked for is %q", e.m.st.Forced)
+	}
+}
+
+func TestNoTrialIsWrittenAsAnyZeroTime(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{"0", "0s", "0m"} {
+		if got, err := settings.ParseText(keyTrial, v); err != nil || got != `"0"` {
+			t.Errorf("%s: %s, %v", v, got, err)
+		}
+	}
+	for _, v := range []string{"59s", "-1m"} {
+		if _, err := settings.ParseText(keyTrial, v); err == nil {
+			t.Errorf("%s is taken", v)
+		}
 	}
 }

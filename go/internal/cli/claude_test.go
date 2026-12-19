@@ -248,7 +248,11 @@ func TestNestboxClaudeGoesRoundAWardenThatDoesNotAnswer(t *testing.T) {
 		o := &opening{here: answer("web", exe), off: Offline{Specs: specs}, hangs: op, hung: make(chan struct{}), clk: clk}
 		done := make(chan string, 1)
 		go func() { _, _, errb := o.run("/srv/web", "claude"); done <- errb }()
-		<-o.hung
+		select {
+		case <-o.hung:
+		case errb := <-done:
+			t.Fatalf("%s was never asked: %s", op, errb)
+		}
 		clk.BlockUntil(1)
 		clk.Advance(claudeTimeout)
 		errb := <-done
