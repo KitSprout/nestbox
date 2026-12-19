@@ -24,12 +24,19 @@ import (
 type switcher struct {
 	c       core.Core
 	enabled map[string]bool
+	// reread has the settings files read at a start, as the program does.
+	reread bool
 }
 
 func (s *switcher) Name() string       { return "switcher" }
 func (s *switcher) Declare(*decl.Decl) {}
 func (s *switcher) Start(c core.Core) error {
 	s.c = c
+	if s.reread {
+		if _, err := c.SettingsFiles().Reload(); err != nil {
+			return err
+		}
+	}
 	for f, en := range s.enabled {
 		c.Publish(facts.SetEnabled(f, en))
 	}

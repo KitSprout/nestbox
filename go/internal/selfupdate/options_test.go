@@ -143,6 +143,7 @@ func TestAfterASwitchTheUpdateListSaysUpToDate(t *testing.T) {
 		{"1.1.0", "", "", "up to date"}, // recorded by the nestbox before this one
 		{"1.1.0", "1.2.0", statePlaced, "new version placed"},
 		{"1.1.0", "1.2.0", stateBad, "newest release failed its trial"},
+		{"1.3.0", "1.2.0", stateBad, "up to date"}, // a newer one was installed since
 		{"dev", "1.2.0", statePlaced, "new version placed"},
 	} {
 		e := newEnv(t, setup{version: c.running})

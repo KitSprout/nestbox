@@ -33,7 +33,7 @@ type ContextUse struct {
 	UsedTokens   int64     `json:"used_tokens" doc:"the tokens in use at the last reply"`
 	WindowTokens *int64    `json:"window_tokens" doc:"the size of the window it is compacted at; null when not known"`
 	WindowSource string    `json:"window_source" doc:"where that size comes from: env, model_setting, setting, default, raised or unknown"`
-	Percent      *float64  `json:"percent" doc:"used_tokens as a share of the window, 0 to 100"`
+	Percent      *float64  `json:"percent" doc:"used_tokens as a percentage of the window; above 100 when more is in use than the window set"`
 	ResponseAt   time.Time `json:"response_at" doc:"when the last reply came"`
 	// CacheUntil is when the prompt cache runs out, estimated from the
 	// local records: the last reply's time and the lifetime in use

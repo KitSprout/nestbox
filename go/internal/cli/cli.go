@@ -869,11 +869,10 @@ var locals = map[string]func(*run, command, parsed) int{
 // VersionForm is the answer of nestbox version --json. The release's check
 // reads its first two members in this order.
 type VersionForm struct {
-	Version         string `json:"version" doc:"the version of the nestbox command"`
-	Test            bool   `json:"test" doc:"whether it is a build for tests"`
-	SwitchingTo     string `json:"switching_to" doc:"the version an update under way goes to; empty when there is none"`
-	SwitchingDoneAt string `json:"switching_done_at" doc:"when that switch should end; empty while it waits for idle folders" is:"time or empty"`
-	Schema          int    `json:"schema" doc:"the version of this answer's form"`
+	Version string `json:"version" doc:"the version of the nestbox command"`
+	Test    bool   `json:"test" doc:"whether it is a build for tests"`
+	api.SwitchForm
+	Schema int `json:"schema" doc:"the version of this answer's form"`
 }
 
 // runVersion prints this program's version, or with --json the version and
@@ -884,8 +883,8 @@ func runVersion(r *run, c command, p parsed) int {
 	}
 	to, done := r.switching()
 	if r.json {
-		return r.emitJSON(VersionForm{Version: r.env.Version, Test: r.env.TestBuild, SwitchingTo: to,
-			SwitchingDoneAt: done, Schema: answerSchema})
+		return r.emitJSON(VersionForm{Version: r.env.Version, Test: r.env.TestBuild,
+			SwitchForm: api.SwitchForm{SwitchingTo: to, SwitchingDoneAt: done}, Schema: answerSchema})
 	}
 	line := "nestbox " + r.env.Version
 	if to != "" {

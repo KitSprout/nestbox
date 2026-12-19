@@ -68,7 +68,7 @@ var commandClaude = decl.Command{Name: "claude", Brief: "open Claude Code here",
 		"`nestbox sessions` lists the session until you close it. It has none of nestbox's tools, and it does not keep the " +
 		"folder's service from restarting.\n\n" +
 		"When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's " +
-		"is the only Claude Code, type `nestbox claude --resume <id>`.\n\n" +
+		"Claude Code is the only one, type `nestbox claude --resume <id>`.\n\n" +
 		"While nestbox is not running the command still opens Claude Code, so you can use it to find out why.",
 	Examples: []decl.Example{
 		{Line: "nestbox claude", Doc: "Open Claude Code in the current folder."},

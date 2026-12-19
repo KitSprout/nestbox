@@ -213,7 +213,7 @@ Every argument goes to Claude Code as you type it, `--json` and `--plain` too. O
 
 `nestbox sessions` lists the session until you close it. It has none of nestbox's tools, and it does not keep the folder's service from restarting.
 
-When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's is the only Claude Code, type `nestbox claude --resume <id>`.
+When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's Claude Code is the only one, type `nestbox claude --resume <id>`.
 
 While nestbox is not running the command still opens Claude Code, so you can use it to find out why.
 

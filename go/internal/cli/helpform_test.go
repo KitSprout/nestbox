@@ -40,7 +40,8 @@ func TestACommandsHelpMarksTheCommandsUnderItThatTakeOptions(t *testing.T) {
 	res := runWith(t, nil, []*decl.Decl{d}, false, nil, nil, "things", "--help")
 	contains(t, "help", res.out, "\n  things  do things\n", "\n  things run <id> [options]  ", "\n  things stop  do things stop\n",
 		"\n\nRun 'nestbox help <command>' for more about a command.\n")
-	if res = runWith(t, nil, []*decl.Decl{d}, false, nil, nil, "things", "stop", "--help"); strings.Contains(res.out, "nestbox help <command>") {
-		t.Errorf("a command that heads none points at others:\n%s", res.out)
+	if res = runWith(t, nil, []*decl.Decl{d}, false, nil, nil, "things", "stop", "--help"); res.code != 0 ||
+		!strings.Contains(res.out, "Usage: nestbox things stop\n") || strings.Contains(res.out, "nestbox help <command>") {
+		t.Errorf("a command that heads none gives its own help and points at no others: exit %d\n%s", res.code, res.out)
 	}
 }
