@@ -36,6 +36,9 @@ var (
 const (
 	outcomeUpToDate = "up_to_date"
 	outcomeNew      = "new_version"
+	// outcomeWaits: a newer version, not fetched while another one is being
+	// switched to; the next check takes it.
+	outcomeWaits    = "new_version_waits"
 	outcomeBelowMin = "below_minimum"
 	outcomeFailed   = "failed"
 )

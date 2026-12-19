@@ -1,6 +1,8 @@
 package online
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -231,6 +233,43 @@ func TestAFolderRemovedWhileTheRecordIsOffEndsItsRecord(t *testing.T) {
 	f.sweepAt(f.h.Clock.Now().Add(500 * 24 * time.Hour))
 	if r := f.states(StatesArgs{Folder: "a"}); len(r.States) != 0 {
 		t.Fatalf("after the retention: %+v", r.States)
+	}
+}
+
+func TestARecordTurnedOffWhileNestboxWasStoppedEndsAtTheLastLook(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		disabled []string
+		want     string
+	}{
+		{nil, "unobserved online starting"},
+		{[]string{"a"}, "unobserved disabled"},
+	} {
+		f := newDay(t, time.UTC, c.disabled...)
+		if c.disabled == nil {
+			f.online("a")
+		}
+		f.h.Advance(5 * time.Minute)
+		last := f.h.Clock.Now()
+		f.h.W.Close()
+		if err := os.MkdirAll(filepath.Dir(f.h.Layout.HostSettings()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f.h.Layout.HostSettings(), []byte("schema = 1\n[folders]\nhistory = false\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.sw.reread = true
+		f.h.Clock.Advance(48 * time.Hour)
+		f.h.Restart()
+		f.h.Advance(5 * time.Minute)
+		r := f.states(StatesArgs{Folder: "a"})
+		if got := line(r); got != c.want || r.Recording.On {
+			t.Errorf("states %q, want %q (recording %v)", got, c.want, r.Recording.On)
+			continue
+		}
+		if d := r.States[0].From.Sub(last); d > time.Minute || d < -time.Minute {
+			t.Errorf("%s: unobserved from %v, want about %v", c.want, r.States[0].From, last)
+		}
 	}
 }
 

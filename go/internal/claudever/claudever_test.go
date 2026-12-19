@@ -145,6 +145,15 @@ func TestTheUpdateListSaysWhatBecameOfTheVersionFound(t *testing.T) {
 			t.Errorf("%+v: %q, want %q", c.v, got, c.want)
 		}
 	}
+	// Found while another version was being switched to: not fetched, so
+	// nothing failed.
+	delete(e.m.vers, newV)
+	e.m.ro = rollout.New("9.9.9", oldV, e.Clock.Now())
+	e.m.chk.outcome = e.m.take(newV, "", false)
+	e.m.ro = rollout.State{}
+	if got := e.m.stateWords(); got != "a new version found" {
+		t.Errorf("a version found during a switch: %q", got)
+	}
 	e.m.chk.found = oldV
 	if got := e.m.stateWords(); got != "up to date" {
 		t.Errorf("the version in use found: %q", got)

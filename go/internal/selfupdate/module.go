@@ -545,11 +545,11 @@ func (m *Module) outcomeNow() string {
 	if found == "" {
 		found = m.c.Version()
 	}
-	if v := m.vers[found]; v != nil && v.State == stateBad {
-		return outcomeBad
-	}
 	if releases.Compare(found, m.c.Version()) <= 0 {
 		return outcomeCurrent
+	}
+	if v := m.vers[found]; v != nil && v.State == stateBad {
+		return outcomeBad
 	}
 	return outcomeNew
 }

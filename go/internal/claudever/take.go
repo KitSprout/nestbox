@@ -107,13 +107,15 @@ func (m *Module) outcomeText() string {
 		words = m.chk.outcome
 	}
 	found, err := claudecli.ParseVersion(m.chk.found)
-	if err != nil || m.chk.outcome != outcomeNew && m.chk.outcome != outcomeUpToDate {
+	if err != nil || m.chk.outcome != outcomeNew && m.chk.outcome != outcomeWaits && m.chk.outcome != outcomeUpToDate {
 		return words
 	}
 	if cur, err := claudecli.ParseVersion(m.active); err == nil && !cur.Less(found) {
 		return outcomeWords[outcomeUpToDate]
 	}
 	switch v := m.vers[m.chk.found]; {
+	case v == nil && m.chk.outcome == outcomeWaits:
+		return words
 	case v == nil:
 		return "download failed"
 	case v.State == rollout.StateHeld:
@@ -133,7 +135,8 @@ var stageShort = map[string]string{"canary": "one folder first", "rollout": "eve
 // in words; the JSON keeps the codes.
 var (
 	outcomeWords = map[string]string{"up_to_date": "up to date", "new_version": "a new version found",
-		"below_minimum": "below the minimum", "failed": "failed"}
+		"new_version_waits": "a new version found",
+		"below_minimum":     "below the minimum", "failed": "failed"}
 	stageWords = map[string]string{"canary": "tried on one folder first", "rollout": "on every folder", "rollback": "rolling back"}
 )
 
@@ -172,7 +175,7 @@ func (m *Module) take(name, minimum string, requested bool) string {
 		return outcomeUpToDate
 	}
 	if !m.ro.Over() || m.taking.Load() {
-		return outcomeNew
+		return outcomeWaits
 	}
 	m.taking.Store(true)
 	if m.vers[name] == nil {

@@ -4,7 +4,7 @@
 
 What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host.
 
-- **What stays.** Every answer is an object with `schema`, the version of its form (with `--fields`, name it to get it). While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field that is not listed here, and the JSON of a command that is not, may change.
+- **What stays.** Every answer listed here is an object with `schema`, the version of its form. `--fields` picks the fields of the rows of a list, and leaves the rest of the answer as it is; in an answer that is not a list it picks from the whole, so name `schema` there to get it. While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field that is not listed here, and the JSON of a command that is not, may change.
 - **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for people and may be worded anew.
 - **Times** are in RFC 3339, such as `2026-12-31T09:30:00Z`. A duration is written with its units, such as `10m`, `2160h` or `90d`.
 - **Type.** "or null": the field is there with no value. "may be absent": the field is left out when it has none.
@@ -295,7 +295,7 @@ List the active sessions, or show one.
 | `sessions[].context.used_tokens` | number | the tokens in use at the last reply |
 | `sessions[].context.window_tokens` | number or null | the size of the window it is compacted at; null when not known |
 | `sessions[].context.window_source` | text | where that size comes from: env, model_setting, setting, default, raised or unknown |
-| `sessions[].context.percent` | number or null | used_tokens as a share of the window, 0 to 100 |
+| `sessions[].context.percent` | number or null | used_tokens as a percentage of the window; above 100 when more is in use than the window set |
 | `sessions[].context.response_at` | time | when the last reply came |
 | `sessions[].context.cache_until` | time or null | when the prompt cache runs out, estimated |
 | `sessions[].context.cache_ttl` | number or null | the cache's lifetime in seconds |
@@ -324,13 +324,13 @@ List the sessions history, newest first.
 | `records[].context.used_tokens` | number | the tokens in use at the last reply |
 | `records[].context.window_tokens` | number or null | the size of the window it is compacted at; null when not known |
 | `records[].context.window_source` | text | where that size comes from: env, model_setting, setting, default, raised or unknown |
-| `records[].context.percent` | number or null | used_tokens as a share of the window, 0 to 100 |
+| `records[].context.percent` | number or null | used_tokens as a percentage of the window; above 100 when more is in use than the window set |
 | `records[].context.response_at` | time | when the last reply came |
 | `records[].context.cache_until` | time or null | when the prompt cache runs out, estimated |
 | `records[].context.cache_ttl` | number or null | the cache's lifetime in seconds |
 | `recording` | object | the settings of this record |
 | `recording.on` | true or false | whether rows are written |
-| `recording.interval` | text | the time between two looks |
+| `recording.interval` | text | how often the active sessions are checked for changes |
 | `recording.retention` | text | how long rows are kept, or off |
 
 ## `nestbox status --json`
@@ -420,19 +420,19 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `claude.in_use` | text | the version in use |
 | `claude.channel` | text | the release channel followed |
 | `claude.mode` | text | auto or off |
-| `claude.last_check_at` | time or empty | when it last looked for a new version; empty before the first time |
-| `claude.last_outcome` | text | what that look found, as a code |
-| `claude.last_success_at` | time or empty | when a look last succeeded; empty before the first time |
-| `claude.check_warning` | true or false | whether the looks have failed for long |
+| `claude.last_check_at` | time or empty | when it last checked for a new version; empty before the first time |
+| `claude.last_outcome` | text | what that check found, as a code |
+| `claude.last_success_at` | time or empty | when a check last succeeded; empty before the first time |
+| `claude.check_warning` | true or false | whether the checks have failed for long |
 | `nestbox` | object | nestbox itself |
 | `nestbox.version` | text | the version that runs |
 | `nestbox.switching_to` | text | the version a switch under way goes to; empty when there is none |
 | `nestbox.switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
 | `nestbox.mode` | text | auto or off |
-| `nestbox.last_check_at` | time or empty | when it last looked for a new version; empty before the first time |
-| `nestbox.last_outcome` | text | what that look found, as a code |
-| `nestbox.last_success_at` | time or empty | when a look last succeeded; empty before the first time |
-| `nestbox.check_warning` | true or false | whether the looks have failed for long |
+| `nestbox.last_check_at` | time or empty | when it last checked for a new version; empty before the first time |
+| `nestbox.last_outcome` | text | what that check found, as a code |
+| `nestbox.last_success_at` | time or empty | when a check last succeeded; empty before the first time |
+| `nestbox.check_warning` | true or false | whether the checks have failed for long |
 | `schema` | number | the version of this answer's form |
 
 ## `nestbox usage --json`
@@ -504,6 +504,6 @@ Print this program's version.
 | --- | --- | --- |
 | `version` | text | the version of the nestbox command |
 | `test` | true or false | whether it is a build for tests |
-| `switching_to` | text | the version an update under way goes to; empty when there is none |
+| `switching_to` | text | the version a switch under way goes to; empty when there is none |
 | `switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
 | `schema` | number | the version of this answer's form |

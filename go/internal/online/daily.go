@@ -285,14 +285,14 @@ func (m *Module) settle(folder string) {
 	srv, _ := m.c.Facts().Service(folder)
 	running := srv.State == ipc.StateRunning
 	if !m.recording() {
-		if t.open || !t.gapFrom.IsZero() {
+		if t.open || !t.gapFrom.IsZero() || t.kept.State != "" && t.kept.State != stateUnobserved && t.kept.State != stateRemoved {
 			m.closeRows(folder, t)
 		}
 		// A folder that left the list meanwhile ends its record too; at the
 		// second look, since just after a start the list may not be read yet.
 		_, known := m.c.Facts().Enabled(folder)
 		if off := (stateKept{State: stateRemoved}); !known && t.gone && t.kept.State != "" && t.kept != off {
-			m.endStates(folder, t, off)
+			m.endStates(folder, t, off, m.c.Now())
 		}
 		*t = dayTrack{kept: t.kept, gone: !known}
 		return
@@ -326,14 +326,8 @@ func (m *Module) settle(folder string) {
 		spread(t.gapFrom, false, true)
 	}
 	closing := !en && (t.open && t.en || !t.gapFrom.IsZero())
-	unseenFrom := t.last
-	if !t.open {
-		if unseenFrom = t.gapFrom; unseenFrom.IsZero() {
-			unseenFrom = m.lookedTo // a disabled folder has no time of its own
-		}
-	}
 	kept := t.kept
-	changes := stateRows(kept, m.stateNow(folder, t), unseenFrom, now)
+	changes := stateRows(kept, m.stateNow(folder, t), m.lastLook(t), now)
 	err := m.c.Tx(func(tx *store.Tx) error {
 		if err := writeStates(tx, folder, changes); err != nil {
 			return err
@@ -366,6 +360,18 @@ func (m *Module) settle(folder string) {
 	*t = dayTrack{open: true, last: now, en: en, online: online, version: version, kept: kept}
 }
 
+// lastLook is when the folder was last looked at, by an earlier warden when
+// this one has not yet; zero when nobody did.
+func (m *Module) lastLook(t *dayTrack) time.Time {
+	switch {
+	case t.open:
+		return t.last
+	case !t.gapFrom.IsZero():
+		return t.gapFrom
+	}
+	return m.lookedTo // a disabled folder has no time of its own
+}
+
 // countRestart adds one restart to the day it happened in.
 func (m *Module) countRestart(folder, reason string) {
 	if !m.recording() {
@@ -387,19 +393,24 @@ func (m *Module) countRestart(folder, reason string) {
 }
 
 // closeRows ends the folder's records when they are turned off: from now on
-// nobody watches.
+// nobody watches, or from the last look when that is long ago.
 func (m *Module) closeRows(folder string, t *dayTrack) {
 	if off := (stateKept{State: stateUnobserved}); t.kept.State != "" && t.kept != off {
-		m.endStates(folder, t, off)
+		at := m.c.Now()
+		if last := m.lastLook(t); !last.IsZero() && at.Sub(last) > unseenAfter {
+			at = last
+		}
+		m.endStates(folder, t, off, at)
 	}
 	if err := m.c.Tx(func(tx *store.Tx) error { return closeFolderRows(tx, folder) }); err != nil {
 		m.c.Log().WarnErr("online.daily", logx.Code(err, "db_write"), "the daily record could not be closed", "folder", folder)
 	}
 }
 
-// endStates writes the last row of a folder's state record for now.
-func (m *Module) endStates(folder string, t *dayTrack, s stateKept) {
-	err := m.c.Tx(func(tx *store.Tx) error { return writeStates(tx, folder, []stateChange{{m.c.Now(), s}}) })
+// endStates writes the last row of a folder's state record for now, which
+// begins at the time given.
+func (m *Module) endStates(folder string, t *dayTrack, s stateKept, at time.Time) {
+	err := m.c.Tx(func(tx *store.Tx) error { return writeStates(tx, folder, []stateChange{{at, s}}) })
 	if err != nil {
 		m.c.Log().WarnErr("online.states", logx.Code(err, "db_write"), "the state record could not be written", "folder", folder)
 		return

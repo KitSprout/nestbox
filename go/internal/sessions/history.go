@@ -56,7 +56,7 @@ type HistoryRecord struct {
 // them).
 type HistoryRecording struct {
 	On        bool   `json:"on" doc:"whether rows are written"`
-	Interval  string `json:"interval" doc:"the time between two looks"`
+	Interval  string `json:"interval" doc:"how often the active sessions are checked for changes"`
 	Retention string `json:"retention" doc:"how long rows are kept, or off"`
 }
 

@@ -15,7 +15,7 @@ import (
 const jsonIntro = "What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no " +
 	"terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. " +
 	"It runs as the user nestbox runs as, on the same host.\n\n" +
-	"- **What stays.** Every answer is an object with `schema`, the version of its form (with `--fields`, name it to get it). While that number stays the same, a " +
+	"- **What stays.** Every answer listed here is an object with `schema`, the version of its form. `--fields` picks the fields of the rows of a list, and leaves the rest of the answer as it is; in an answer that is not a list it picks from the whole, so name `schema` there to get it. While that number stays the same, a " +
 	"field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field " +
 	"that is not listed here, and the JSON of a command that is not, may change.\n" +
 	"- **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for " +
