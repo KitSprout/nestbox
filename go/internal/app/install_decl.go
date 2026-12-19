@@ -1,6 +1,7 @@
 package app
 
 import (
+	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/setup"
@@ -19,7 +20,7 @@ func (installModule) Declare(d *decl.Decl) {
 	d.Noun("install", "Setting up and removing nestbox on this host.")
 	setup.Declare(d)
 	d.Noun("version", "This program's version.")
-	d.Command(decl.Command{Name: "version", Brief: "show nestbox's version",
+	d.Command(decl.Command{Name: "version", JSON: cli.VersionForm{}, Brief: "show nestbox's version",
 		Examples: []decl.Example{
 			{Line: "nestbox version", Doc: "Print the version, as a bug report asks for it."},
 			{Line: "nestbox version --json", Doc: "Print it for a script."},

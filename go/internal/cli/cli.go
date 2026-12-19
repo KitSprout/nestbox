@@ -724,8 +724,13 @@ func (r *run) marshal(v any) ([]byte, error) {
 	return json.Marshal(v)
 }
 
-// printJSON prints data as JSON, keeping only the members --fields names; no
-// data is an empty object.
+// answerSchema is the version of the JSON of an answer that gives none of its
+// own. It goes up when a member is taken out or changes its meaning; a new
+// member leaves it as it is.
+const answerSchema = 1
+
+// printJSON prints data as JSON with its "schema", keeping only the members
+// --fields names; no data is an empty object.
 func (r *run) printJSON(data json.RawMessage) int {
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
@@ -735,14 +740,19 @@ func (r *run) printJSON(data json.RawMessage) int {
 		r.errf("The reply could not be shown: %v.", err)
 		return api.ExitError
 	}
-	if m, ok := v.(map[string]any); ok && len(r.fields) > 0 {
-		kept := map[string]any{}
-		for _, f := range r.fields {
-			if x, ok := m[f]; ok {
-				kept[f] = x
-			}
+	if m, ok := v.(map[string]any); ok {
+		if _, ok := m["schema"]; !ok {
+			m["schema"] = answerSchema
 		}
-		v = kept
+		if len(r.fields) > 0 {
+			kept := map[string]any{}
+			for _, f := range r.fields {
+				if x, ok := m[f]; ok {
+					kept[f] = x
+				}
+			}
+			v = kept
+		}
 	}
 	return r.emitJSON(v)
 }
@@ -856,6 +866,16 @@ var locals = map[string]func(*run, command, parsed) int{
 	"diag bundle":   runBundle,
 }
 
+// VersionForm is the answer of nestbox version --json. The release's check
+// reads its first two members in this order.
+type VersionForm struct {
+	Version         string `json:"version" doc:"the version of the nestbox command"`
+	Test            bool   `json:"test" doc:"whether it is a build for tests"`
+	SwitchingTo     string `json:"switching_to" doc:"the version an update under way goes to; empty when there is none"`
+	SwitchingDoneAt string `json:"switching_done_at" doc:"when that switch should end; empty while it waits for idle folders" is:"time or empty"`
+	Schema          int    `json:"schema" doc:"the version of this answer's form"`
+}
+
 // runVersion prints this program's version, or with --json the version and
 // whether this is the tests' own build.
 func runVersion(r *run, c command, p parsed) int {
@@ -864,12 +884,8 @@ func runVersion(r *run, c command, p parsed) int {
 	}
 	to, done := r.switching()
 	if r.json {
-		return r.emitJSON(struct {
-			Version string `json:"version"`
-			Test    bool   `json:"test"`
-			To      string `json:"switching_to"`
-			Done    string `json:"switching_done_at"`
-		}{r.env.Version, r.env.TestBuild, to, done})
+		return r.emitJSON(VersionForm{Version: r.env.Version, Test: r.env.TestBuild, SwitchingTo: to,
+			SwitchingDoneAt: done, Schema: answerSchema})
 	}
 	line := "nestbox " + r.env.Version
 	if to != "" {

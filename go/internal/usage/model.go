@@ -39,72 +39,72 @@ type reading struct {
 
 // QuotaOut is one quota in a reply; a value Claude Code does not give is null.
 type QuotaOut struct {
-	Kind     string          `json:"kind"`
-	Scope    *string         `json:"scope"`
-	Percent  *float64        `json:"percent"`
-	ResetsAt *string         `json:"resets_at"`
-	Severity *string         `json:"severity"`
-	Raw      json.RawMessage `json:"raw,omitempty"`
+	Kind     string          `json:"kind" doc:"Claude Code's name of the limit, such as session or weekly_all"`
+	Scope    *string         `json:"scope" doc:"what it is limited to, such as a model"`
+	Percent  *float64        `json:"percent" doc:"how much is used, 0 to 100"`
+	ResetsAt *string         `json:"resets_at" doc:"when it starts again" is:"time"`
+	Severity *string         `json:"severity" doc:"Claude Code's word for it, such as normal or warning"`
+	Raw      json.RawMessage `json:"raw,omitempty" doc:"the limit as Claude Code gave it, whose form may change"`
 }
 
 // LoginOut is the reading of one login in a reply.
 type LoginOut struct {
-	Login       *string    `json:"login"`
-	State       string     `json:"state"`
-	Reason      *string    `json:"reason"`
-	ReadAt      string     `json:"read_at"`
-	Reused      bool       `json:"reused"`
-	ReuseReason *string    `json:"reuse_reason"`
-	Cached      *string    `json:"cached"`
-	Source      *string    `json:"source"`
-	Quotas      []QuotaOut `json:"quotas"`
+	Login       *string    `json:"login" doc:"a short name made from the account, the same for the same account"`
+	State       string     `json:"state" doc:"ok or unavailable"`
+	Reason      *string    `json:"reason" doc:"why there are no figures"`
+	ReadAt      string     `json:"read_at" doc:"when it was read" is:"time"`
+	Reused      bool       `json:"reused" doc:"whether an earlier reading is given again"`
+	ReuseReason *string    `json:"reuse_reason" doc:"short (read a moment ago) or cap (read too often)"`
+	Cached      *string    `json:"cached" doc:"the time of the figures, when Claude Code gave earlier ones" is:"time"`
+	Source      *string    `json:"source" doc:"what told it"`
+	Quotas      []QuotaOut `json:"quotas" doc:"the limits of the account"`
 }
 
 // UsageReply is the answer to a usage query.
 type UsageReply struct {
-	Schema     int        `json:"schema"`
-	Host       string     `json:"host"`
-	ObservedAt string     `json:"observed_at"`
-	Logins     []LoginOut `json:"logins"`
+	Schema     int        `json:"schema" doc:"the version of this answer's form"`
+	Host       string     `json:"host" doc:"this host's name"`
+	ObservedAt string     `json:"observed_at" doc:"when this was answered" is:"time"`
+	Logins     []LoginOut `json:"logins" doc:"one reading for each login"`
 }
 
 // Record is one recorded reading: the login's shape with its id and trigger.
 type Record struct {
-	ID      int64  `json:"id"`
-	Trigger string `json:"trigger"`
+	ID      int64  `json:"id" doc:"the reading's number"`
+	Trigger string `json:"trigger" doc:"record (by the interval) or direct (asked for)"`
 	// Summary is the figures in one line (each quota's percent), or the
 	// reason there are none.
-	Summary string `json:"summary"`
+	Summary string `json:"summary" doc:"the figures in one line, or why there are none"`
 	LoginOut
 }
 
 // Recording is the recording's settings as a reply states them;
 // SessionReadsPerHour is a number, or "off".
 type Recording struct {
-	On                  bool   `json:"on"`
-	Interval            string `json:"interval"`
-	Retention           string `json:"retention"`
-	SessionReadsPerHour any    `json:"session_reads_per_hour"`
+	On                  bool   `json:"on" doc:"whether readings are recorded"`
+	Interval            string `json:"interval" doc:"the time between two readings"`
+	Retention           string `json:"retention" doc:"how long they are kept, or off"`
+	SessionReadsPerHour any    `json:"session_reads_per_hour" doc:"how often sessions may read within an hour: a number, or off"`
 }
 
 // HistoryReply is the answer to a history query.
 type HistoryReply struct {
-	Schema    int       `json:"schema"`
-	Host      string    `json:"host"`
-	Truncated bool      `json:"truncated"`
-	Total     int       `json:"total"`
-	Records   []Record  `json:"records"`
-	Recording Recording `json:"recording"`
+	Schema    int       `json:"schema" doc:"the version of this answer's form"`
+	Host      string    `json:"host" doc:"this host's name"`
+	Truncated bool      `json:"truncated" doc:"whether rows were left out at the limit"`
+	Total     int       `json:"total" doc:"how many rows match, those left out included"`
+	Records   []Record  `json:"records" doc:"the readings, newest first"`
+	Recording Recording `json:"recording" doc:"the settings of this record"`
 }
 
 // TimeReply is the answer to a time query.
 type TimeReply struct {
-	Schema    int    `json:"schema"`
-	Host      string `json:"host"`
-	Now       string `json:"now"`
-	UTC       string `json:"utc"`
-	TimeZone  string `json:"time_zone"`
-	UTCOffset string `json:"utc_offset"`
+	Schema    int    `json:"schema" doc:"the version of this answer's form"`
+	Host      string `json:"host" doc:"this host's name"`
+	Now       string `json:"now" doc:"the time in the host's zone" is:"time"`
+	UTC       string `json:"utc" doc:"the same time in UTC" is:"time"`
+	TimeZone  string `json:"time_zone" doc:"the zone's name"`
+	UTCOffset string `json:"utc_offset" doc:"its offset, as +08:00"`
 }
 
 func strOrNull(s string) *string {

@@ -137,6 +137,8 @@ func capTable() []capForm {
 		{name: "folders", runs: join(both("folders"), []capRun{plain("folders", "-q")})},
 		{name: "folders history", runs: join(both("folders", "history"),
 			both("folders", "history", "--folder", "web", "--since", "7d", "--until", "1h"))},
+		{name: "folders states", runs: join(both("folders", "states"),
+			both("folders", "states", "--folder", "web", "--since", "7d", "--until", "1m"))},
 		{name: "sessions", runs: join(both("sessions"), both("sessions", "--folder", "web"),
 			both("sessions", "--all"), both("sessions", "--since", "1d", "--until", "1h", "--title", "hi", "--state", "active"),
 			[]capRun{lazy(func(s *capStage) []string { return []string{"sessions", s.entryAddr} }),

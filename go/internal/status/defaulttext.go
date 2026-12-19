@@ -401,7 +401,7 @@ func explains(state, code string) bool { return slices.Contains(stateEvents[stat
 // "trust refused", "starting"; "" for an online folder with no reason.
 func stateWhy(state, reason string) string {
 	if reason != "" {
-		if w, ok := reasonWhy[reason]; ok {
+		if w, ok := textfmt.StateReasons[reason]; ok {
 			return w
 		}
 		return strings.ReplaceAll(reason, "_", " ")
@@ -417,23 +417,6 @@ func stateWhy(state, reason string) string {
 		return "needs you"
 	}
 	return state
-}
-
-// reasonWhy are the reason codes in a few words; "exit <n>" and "signal
-// <s>" read as they are.
-var reasonWhy = map[string]string{
-	"login_invalid":           "login invalid",
-	"claude_unavailable":      "no usable " + claudeName,
-	"remote_control_disabled": "Remote Control off",
-	"remote_control_env":      "Remote Control off by a variable",
-	"trust_refused":           "trust refused",
-	"expired":                 "expired",
-	"path_missing":            "path missing",
-	"stopped":                 "stopped",
-	"unreachable":             "unreachable",
-	"not_online_after_start":  "not online after start",
-	"cannot_register":         "cannot register",
-	"claude_repairing":        claudeName + " repairing",
 }
 
 func is(v any) bool {

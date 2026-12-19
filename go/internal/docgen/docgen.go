@@ -1,6 +1,6 @@
 // Package docgen writes the reference documents from the declarations: the
-// settings keys, event codes, tools, terminal commands, warden operations and
-// marked limits that every module declares. A test of the whole program compares
+// settings keys, event codes, tools, terminal commands, the JSON of the queries,
+// warden operations and marked limits that every module declares. A test of the whole program compares
 // the files with the copies kept in the repository, so a changed declaration
 // cannot leave the documents behind. The product page's reference pages are
 // made from the documents (site/references.py), which holds them to one form.
@@ -47,6 +47,10 @@ func Files(decls []*decl.Decl, read Expected) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	js, err := jsonForms(decls)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]string{
 		"settings.md":   settings(decls),
 		"events.md":     eventCodes(decls),
@@ -54,6 +58,7 @@ func Files(decls []*decl.Decl, read Expected) (map[string]string, error) {
 		"commands.md":   cmds,
 		"operations.md": operations(decls),
 		"limits.md":     limits(decls),
+		"json.md":       js,
 	}, nil
 }
 

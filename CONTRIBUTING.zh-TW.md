@@ -51,7 +51,7 @@ gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機�
 
 - **測試。** 行為變更要附上顯示它的測試。測試用注入的時鐘，不用真實時間（gate 的 `time` 步驟）；會啟動行程的測試用替身
   Claude Code（`go/internal/fakeclaude`、`go/cmd/fakeclaude`），從不用真的。
-- **參考文件**：`docs/` 裡的 `commands.md`、`settings.md`、`events.md`、`tools.md`、`operations.md`、`limits.md`
+- **參考文件**：`docs/` 裡的 `commands.md`、`settings.md`、`events.md`、`tools.md`、`json.md`、`operations.md`、`limits.md`
   由程式的宣告產生，不要手動編輯；產品頁的指令、設定與事件頁由其中三份轉換而成。改 `go/` 裡的宣告，再重新產生並檢查差異：
 
       cd go && NESTBOX_WRITE_DOCS=1 go test -count=1 ./internal/app -run TestTheReferenceDocumentsAreCurrent
