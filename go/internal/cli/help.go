@@ -148,13 +148,23 @@ func (r *run) nounHelp(name string, group []command) {
 	o.Line(0, 7, "Usage: nestbox "+name+" <command> [options]")
 	o.Blank()
 	o.Heading("Commands:")
-	var rows [][2]string
-	for _, c := range group {
-		rows = append(rows, [2]string{shortForm(c), c.Brief})
-	}
-	o.Entries(2, rows)
+	o.Entries(2, commandRows(group, ""))
 	o.Blank()
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
+}
+
+// commandRows are the commands under a word, one line each. One that takes
+// options of its own is marked, but for the command whose help this is.
+func commandRows(group []command, own string) [][2]string {
+	var rows [][2]string
+	for _, c := range group {
+		form := shortForm(c)
+		if c.Name != own && len(c.Flags) > 0 {
+			form += " [options]"
+		}
+		rows = append(rows, [2]string{form, c.Brief})
+	}
+	return rows
 }
 
 // aboutLine is a sentence as the first line of a help: capitalised, with
@@ -254,13 +264,9 @@ func (r *run) commandHelp(c command) int {
 	o.Blank()
 	o.Line(0, 7, "Usage: nestbox "+usageLine(c))
 	if verbs := r.t.under(c.words); len(verbs) > 1 {
-		var rows [][2]string
-		for _, v := range verbs {
-			rows = append(rows, [2]string{shortForm(v), v.Brief})
-		}
 		o.Blank()
 		o.Heading("Commands:")
-		o.Entries(2, rows)
+		o.Entries(2, commandRows(verbs, c.Name))
 	}
 	var args [][2]string
 	for _, p := range positionals(c.Command) {
@@ -310,6 +316,10 @@ func (r *run) commandHelp(c command) int {
 		for _, e := range c.Examples {
 			o.Verbatim("  " + e.Line)
 		}
+	}
+	if len(r.t.under(c.words)) > 1 {
+		o.Blank()
+		o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
 	}
 	return api.ExitOK
 }
