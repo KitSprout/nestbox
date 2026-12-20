@@ -1,13 +1,15 @@
 // Package extensions is the feature module of nestbox's extensions: programs
 // of their own that add commands. It declares the commands that manage them,
-// which the command line runs itself without the warden. What an extension is
-// and how it runs is in the foundation package extension.
+// which the command line runs itself without the warden, and tells the tool
+// process which folder's session calls. What an extension is and how it runs
+// is in the foundation package extension.
 package extensions
 
 import (
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/store"
 )
 
 // Name is the module's name.
@@ -23,6 +25,8 @@ func (*Module) Name() string { return Name }
 
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
+	d.Op(decl.Op{Name: extension.OpCaller, Kind: decl.ToolCall, Args: extension.CallerArgs{}, Reply: extension.CallerReply{},
+		Doc: "Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action."})
 	d.Command(decl.Command{Name: "extensions", Brief: "list the installed extensions",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions", Doc: "List the installed extensions and whether each can be used."},
@@ -82,4 +86,21 @@ func (*Module) Declare(d *decl.Decl) {
 			"rest can be installed. An unknown field anywhere else is a problem."})
 }
 
-func (*Module) Start(core.Core) error { return nil }
+// Start serves the tool process's question who its session is.
+func (*Module) Start(c core.Core) error {
+	c.Handle(extension.OpCaller, func(call *core.Call) {
+		var a extension.CallerArgs
+		if err := call.Args(&a); err != nil {
+			call.FailErr(err)
+			return
+		}
+		r := extension.CallerReply{Folder: call.Caller.Folder,
+			Allowed: extension.AllowedFor(c.Layout(), a.Extension, a.Command).In(call.Caller.Folder)}
+		_ = c.Tx(func(tx *store.Tx) error {
+			r.Session = core.SessionAddresses(c, tx)[call.Caller.Session]
+			return nil
+		})
+		call.Reply(r)
+	})
+	return nil
+}

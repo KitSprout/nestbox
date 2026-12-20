@@ -94,6 +94,18 @@ func Open(lay layout.Layout, h Host, name string) (*Installed, error) {
 	return x, nil
 }
 
+// AllowedFor is what the user allowed for an installed extension's command,
+// read from its record alone.
+func AllowedFor(lay layout.Layout, name, command string) Allowed {
+	var r Record
+	if CheckName(name) == nil {
+		if b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name)); ok && err == nil {
+			_ = json.Unmarshal(b, &r)
+		}
+	}
+	return r.Allowed[command]
+}
+
 // look reads the manifest and finds what keeps the extension from running.
 func (x *Installed) look(h Host) {
 	if _, err := os.Stat(x.Dir); err != nil {

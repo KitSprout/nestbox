@@ -66,4 +66,5 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `send` | action | inbox | Send a message to a folder, a session or the host; the answer gives its id and whether the receiver subscribes. |
 | `reply` | action | inbox | Reply to a message this session was sent or handled; the reply goes to the sender's inbox, linked to it. |
 | `sent_status` | query | inbox | Give the state of the messages this session sent. |
+| `extension_caller` | tool | extensions | Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action. |
 
