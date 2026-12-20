@@ -853,6 +853,8 @@ var locals = map[string]func(*run, command, parsed) int{
 	"logs":          runLogs,
 	"diag perf":     runPerf,
 	"diag bundle":   runBundle,
+
+	"extensions check": runExtensionsCheck,
 }
 
 // VersionForm is the answer of nestbox version --json. The release's check

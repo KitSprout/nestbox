@@ -154,9 +154,9 @@ func (r *run) allList() {
 
 // allOrder is the order of help all by a command's first word: the
 // folders, the sessions history, the changes and settings, the versions, the login and usage, the
-// diagnostics, the backup, the messages, the setup.
+// diagnostics, the backup, the messages, the extensions, the setup.
 var allOrder = []string{"folders", "expire", "sessions", "claude", "changes", "settings", "update", "login", "usage", "time", "logs", "diag",
-	"backup", "inbox", "blocked", "install", "uninstall", "autostart", "version"}
+	"backup", "inbox", "blocked", "extensions", "install", "uninstall", "autostart", "version"}
 
 func allRank(c command) int {
 	if i := slices.Index(allOrder, c.words[0]); i >= 0 {
@@ -264,18 +264,19 @@ func firstSentence(s string) string {
 // argDocs say what each positional argument of a synopsis is; a command's
 // own meaning of one is keyed by the command's name and the argument.
 var argDocs = map[string]string{
-	"<name>":          "a folder's short name",
-	"<path>":          "the folder's path",
-	"<id>":            "the id its list shows",
-	"<key>":           "a key of 'nestbox settings keys'",
-	"<value>":         "the new value",
-	"<time>":          "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d",
-	"<action>":        "what happens at expiry: disable or remove",
-	"<address-or-id>": "a session's address or id",
-	"<argument>":      "an argument for Claude Code, passed on as it is",
-	"<state>":         "done, skipped or unread",
-	"<key_path>":      "a Claude Code setting's key path, such as permissions.allow",
-	"status <name>":   "one folder: the host line and that folder's row",
+	"<name>":                  "a folder's short name",
+	"<path>":                  "the folder's path",
+	"<id>":                    "the id its list shows",
+	"<key>":                   "a key of 'nestbox settings keys'",
+	"<value>":                 "the new value",
+	"<time>":                  "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d",
+	"<action>":                "what happens at expiry: disable or remove",
+	"<address-or-id>":         "a session's address or id",
+	"<argument>":              "an argument for Claude Code, passed on as it is",
+	"<state>":                 "done, skipped or unread",
+	"<key_path>":              "a Claude Code setting's key path, such as permissions.allow",
+	"extensions check <path>": "the extension's folder",
+	"status <name>":           "one folder: the host line and that folder's row",
 }
 
 // commandHelp prints one command: what it does, its form, the commands it

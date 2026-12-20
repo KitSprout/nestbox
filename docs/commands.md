@@ -308,6 +308,23 @@ Kind: action.
 $ nestbox events ack evt-1
 ```
 
+## extensions
+
+Extensions: programs of their own that add commands to nestbox.
+
+### `nestbox extensions check <path>`
+
+Check the extension in a folder: its nestbox-extension.json, the files its commands run and what it needs of this host. Nothing of it is run or installed. The exit code is 1 when it cannot be installed.
+
+A command that uses something this version of nestbox does not know is turned off with a warning, and the rest can be installed. An unknown field anywhere else is a problem.
+
+Kind: query.
+
+```console
+# Check the extension in the folder notes.
+$ nestbox extensions check ./notes
+```
+
 ## folders
 
 The listed folders: add, remove, enable, disable, restart and expire them, and their daily record.

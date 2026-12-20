@@ -21,11 +21,11 @@ var (
 		"fsx": 3, "proc": 3,
 		"settings": 4, "store": 4, "ccsettings": 4, "sysservice": 4, "sysinfo": 4,
 		"claudecli": 4, "claudedist": 4, "releases": 4, "textfmt": 4,
-		"events": 5,
+		"events": 5, "extension": 5,
 	}
 	featureModules = set("folders", "online", "launch", "changes", "sessions", "plugin", "status",
 		"bootfile", "claudever", "selfupdate", "login", "usage", "resources", "backup", "inbox", "blocked",
-		"runs", "triggers", "sources", "summaries")
+		"extensions", "runs", "triggers", "sources", "summaries")
 	frontEnds   = set("cli", "hook", "mcp", "setup")
 	testSupport = set("coretest", "clitest", "clocktest", "logtest", "fakerelease", "fakeclaude")
 	// keeperDenied: the keeper touches no database.
