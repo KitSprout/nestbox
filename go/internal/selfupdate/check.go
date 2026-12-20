@@ -125,21 +125,24 @@ func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
 	if err != nil {
 		return checkOut{Version: r.Version}, err
 	}
-	if names := clashes(ctx, in, in.lay.NestboxExe(r.Version)); len(names) > 0 {
+	names, err := clashes(ctx, in, in.lay.NestboxExe(r.Version))
+	if err != nil { // it waits, kept placed, until its names can be read
+		return checkOut{Version: r.Version, SHA: sha}, fmt.Errorf("nestbox %s waits, its command names could not be read: %w", r.Version, err)
+	}
+	if len(names) > 0 {
 		return checkOut{Version: r.Version, SHA: sha, Outcome: outcomeClash, Clashes: names}, nil
 	}
 	return checkOut{Version: r.Version, SHA: sha, Outcome: outcomeNew}, nil
 }
 
 // clashes are the installed extensions named as one of the commands of the
-// executable exe; none when its words cannot be read, which is logged by
-// the caller's outcome only.
-func clashes(ctx context.Context, in checkIn, exe string) []string {
+// executable exe; an error when its words cannot be read.
+func clashes(ctx context.Context, in checkIn, exe string) ([]string, error) {
 	words, err := in.readWords(ctx, in.clk, exe)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return extension.Clashes(in.lay, words)
+	return extension.Clashes(in.lay, words), nil
 }
 
 // readWords runs exe version --json and reads the first words of its
@@ -292,7 +295,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		asked, requested, m.asked = *m.asked, true, nil
 	}
 	if older := out.Outcome == outcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && !older &&
-		out.Outcome != outcomeRefused && out.Outcome != outcomeBad {
+		out.Outcome != outcomeRefused && out.Outcome != outcomeBad && out.Outcome != outcomeClash {
 		if err != nil {
 			asked = coredecl.UpdateArgs{} // no update started for them
 		}
@@ -306,6 +309,9 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		m.setVersion(out.Version, stateRefused, out.Refused.Reason, "")
 		m.c.Emit(codeRefused, events.Occurrence{Key: out.Version,
 			Fields: map[string]string{"version": out.Version, "reason": out.Refused.Reason}})
+	case out.SHA != "" && (err != nil || out.Outcome == outcomeClash):
+		// Kept placed, so that it is not fetched again, but not tried.
+		m.setVersion(out.Version, statePlaced, "", out.SHA)
 	case out.Outcome == outcomeNew:
 		retry := requested && m.vers[out.Version] != nil && m.vers[out.Version].State == stateBad
 		m.setVersion(out.Version, statePlaced, "", out.SHA)

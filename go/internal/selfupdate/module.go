@@ -328,8 +328,14 @@ func (m *Module) Start(c core.Core) error {
 			if err != nil {
 				return nil, err
 			}
-			return clashes(ctx, in, exe), nil
-		}, func(names []string, err error) { m.judgeClash(c.Version(), names) })
+			return clashes(ctx, in, exe)
+		}, func(names []string, err error) {
+			if err != nil { // the event stays as it is
+				c.Log().WarnErr("selfupdate.names", err, "the names of nestbox's own commands could not be read")
+				return
+			}
+			m.judgeClash(c.Version(), names)
+		})
 	}
 	m.scheduleCheck()
 	return nil
