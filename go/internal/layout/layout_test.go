@@ -154,6 +154,7 @@ func TestPathsOfTheDataLocation(t *testing.T) {
 		l.NestboxDir("1.0.0"):           "/d/versions/nestbox/1.0.0",
 		l.NestboxExe("1.0.0"):           "/d/versions/nestbox/1.0.0/nestbox",
 		l.NestboxPlugin("1.0.0"):        "/d/versions/nestbox/1.0.0/plugin",
+		l.NestboxInstalledSum("1.0.0"):  "/d/versions/nestbox/1.0.0/installed.sha256",
 		l.Logs():                        "/d/logs",
 		l.WardenLog():                   "/d/logs/warden.jsonl",
 		l.KeeperLog():                   "/d/logs/keeper.jsonl",
