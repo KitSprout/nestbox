@@ -1,9 +1,11 @@
 // Package extask asks a person at a terminal what an extension needs to
-// know: its settings, and which sessions may run its actions.
+// know, its settings and what Claude may run, in one menu; and asks a yes
+// or no.
 package extask
 
 import (
-	"fmt"
+	"bufio"
+	"io"
 	"slices"
 	"strings"
 
@@ -28,213 +30,432 @@ type Asker struct {
 	Dir      string // where a relative path starts
 	// Folders are the short names of the listed folders; nil: not known.
 	Folders []string
+	// Keys are the keys pressed, one at a time, and Screen where the menu
+	// is drawn.
+	Keys   io.Reader
+	Screen *textfmt.Screen
 }
 
-// All asks an extension's settings and which sessions may run its
-// actions; x, when not nil, is the installed extension whose present values
-// are the defaults. False: the input ended or was interrupted.
-func (k Asker) All(name string, m *extension.Manifest, x *extension.Installed) (Answers, bool) {
-	a := Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}}
-	o := k.Out
-	if len(m.Settings) > 0 {
-		o.Blank()
-		o.Heading("Settings")
-	}
+// Claude may run an action in every conversation; what adding gives.
+var everywhere = extension.Allowed{All: true, ByHand: true}
+
+// Defaults are the answers of an extension added without changing
+// anything; missing are the questions of the settings that have no value
+// then.
+func (k Asker) Defaults(m *extension.Manifest) (a Answers, missing []string) {
+	a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}}
 	for _, s := range m.Settings {
-		now, has := "", false
 		switch {
-		case x != nil:
-			now, has = x.Value(s)
 		case s.Default != nil:
-			now, has = *s.Default, true
-		}
-		v, given, ok := k.setting(s, now, has)
-		if !ok {
-			return a, false
-		}
-		if given {
-			a.Settings[s.Key] = v
+			a.Settings[s.Key] = s.Full(*s.Default, k.Home, k.Dir)
+		case s.Type == extension.TypeSwitch:
+			a.Settings[s.Key] = extension.Off
+		case !s.Optional:
+			missing = append(missing, s.Ask)
 		}
 	}
-	var actions []string
+	for _, c := range actions(m) {
+		a.Allowed[c.Name] = everywhere
+	}
+	return a, missing
+}
+
+// actions are the commands Claude may be let run.
+func actions(m *extension.Manifest) []extension.Command {
+	var out []extension.Command
 	for _, c := range m.Commands {
 		if c.Kind == extension.Action && c.Disabled == "" {
-			actions = append(actions, c.Name)
+			out = append(out, c)
 		}
 	}
-	if len(actions) == 0 {
-		return a, true
-	}
-	o.Blank()
-	before := map[string]extension.Allowed{}
-	if x != nil {
-		before = x.Record.Allowed
-	}
-	return a, k.allowed(name, actions, before, a.Allowed)
+	return out
 }
 
-// prompt asks for one line; false at the end of the input or an interrupt.
-func (k Asker) prompt(text string) (string, bool) {
-	k.Out.Prompt(text + " ")
-	line, ok := k.ReadLine()
-	if !ok {
-		k.Out.Break()
-		return "", false
+// Rows are the answers as a label and a value each, as the menu shows them.
+func (k Asker) Rows(m *extension.Manifest, a Answers) [][2]string {
+	var rows [][2]string
+	for _, s := range m.Settings {
+		v, ok := a.Settings[s.Key]
+		rows = append(rows, [2]string{s.Ask, k.valueText(s, v, ok)})
 	}
-	return strings.TrimSpace(line), true
+	for _, c := range actions(m) {
+		rows = append(rows, [2]string{"Claude can " + c.Brief, claudeText(a.Allowed[c.Name])})
+	}
+	return rows
 }
 
-// Yes asks a yes or no question; anything that is neither is the default.
-func (k Asker) Yes(question string, def bool) bool {
-	v, ok := k.yesNo(question, def)
-	return ok && v
-}
-
-func (k Asker) yesNo(question string, def bool) (value, ok bool) {
-	hint := " [y/N]"
-	if def {
-		hint = " [Y/n]"
-	}
-	line, ok := k.prompt(question + hint)
+func (k Asker) valueText(s extension.Setting, v string, ok bool) string {
 	switch {
+	case !ok && s.Optional:
+		return "none"
 	case !ok:
-		return false, false
-	case def:
-		return !slices.Contains([]string{"n", "no"}, strings.ToLower(line)), true
+		return "needs a value"
+	case s.Type == extension.TypeSwitch && v == extension.On:
+		return "yes"
+	case s.Type == extension.TypeSwitch:
+		return "no"
 	}
-	return api.IsYes(line), true
+	return textfmt.HomePath(v, k.Home)
 }
 
-// setting asks one setting until its answer fits. An empty answer keeps
-// the value shown; given says the setting has a value afterwards.
-func (k Asker) setting(s extension.Setting, now string, has bool) (value string, given, ok bool) {
-	if s.Type == extension.TypeSwitch {
-		on, ok := k.yesNo("  "+s.Ask, has && now == extension.On)
-		return map[bool]string{true: extension.On, false: extension.Off}[on], ok, ok
-	}
-	ask := "  " + s.Ask
-	if len(s.Choices) > 0 {
-		ask += " (" + strings.Join(s.Choices, ", ") + ")"
-	}
-	switch {
-	case has && s.Optional && s.Default == nil:
-		ask += " [" + textfmt.HomePath(now, k.Home) + ", - for none]"
-	case has:
-		ask += " [" + textfmt.HomePath(now, k.Home) + "]"
-	case s.Optional:
-		ask += " [none]"
-	}
-	for {
-		line, ok := k.prompt(ask + ":")
-		switch {
-		case !ok:
-			return "", false, false
-		case line == "" && has:
-			return s.Full(now, k.Home, k.Dir), true, true
-		case s.Optional && (line == "" || line == "-" && has):
-			return "", false, true
-		case line == "":
-			k.Out.Line(2, 4, "It needs a value.")
-			continue
-		}
-		if err := s.Check(line); err != nil {
-			k.Out.Line(2, 4, sentence(err.Error()))
-			continue
-		}
-		return s.Full(line, k.Home, k.Dir), true, true
-	}
-}
-
-// allowed asks which sessions may run the extension's actions: one
-// question for all of them, or one for each when the user asks for that.
-func (k Asker) allowed(name string, actions []string, before, out map[string]extension.Allowed) bool {
-	if len(actions) > 1 {
-		same := true
-		for _, a := range actions[1:] {
-			same = same && allowedText(before[a]) == allowedText(before[actions[0]]) && before[a].ByHand == before[actions[0]].ByHand
-		}
-		def := "each"
-		if same {
-			def = allowedText(before[actions[0]])
-		}
-		o := k.Out
-		o.Line(0, 2, fmt.Sprintf("Let sessions run the actions of %s: %s?", name, strings.Join(actions, ", ")))
-		allowed, each, ok := k.sessions("(no, all, folder names, or each to be asked one by one)", def, true)
-		if !ok {
-			return false
-		}
-		if !each {
-			if allowed.ByHand, ok = k.yesNo(byHandQuestion, same && before[actions[0]].ByHand); !ok {
-				return false
-			}
-			for _, a := range actions {
-				out[a] = allowed
-			}
-			return true
-		}
-	}
-	for _, a := range actions {
-		allowed, _, ok := k.sessions(fmt.Sprintf("Let sessions run '%s %s'? (no, all, or folder names)", name, a), allowedText(before[a]), false)
-		if !ok {
-			return false
-		}
-		if allowed.ByHand, ok = k.yesNo(byHandQuestion, before[a].ByHand); !ok {
-			return false
-		}
-		out[a] = allowed
-	}
-	return true
-}
-
-const byHandQuestion = "Also sessions you open yourself with 'claude'?"
-
-func allowedText(a extension.Allowed) string {
+func claudeText(a extension.Allowed) string {
 	switch {
 	case a.All:
-		return "all"
+		return "yes"
 	case len(a.Folders) > 0:
-		return strings.Join(a.Folders, ", ")
+		return "only in " + strings.Join(a.Folders, ", ")
 	}
 	return "no"
 }
 
-// sessions asks for no, all or folder names until the answer fits.
-func (k Asker) sessions(question, def string, orEach bool) (a extension.Allowed, each, ok bool) {
+// Yes asks a yes or no question; anything else is no, as is the end of the
+// input or an interrupt.
+func (k Asker) Yes(question string) bool {
+	k.Out.Prompt(question + " [y/N] ")
+	line, ok := k.ReadLine()
+	if !ok {
+		k.Out.Break()
+	}
+	return ok && api.IsYes(strings.TrimSpace(line))
+}
+
+// Menu shows an extension's settings and what Claude may run in one menu
+// and gives what the user chose. x, when not nil, is the installed
+// extension, whose present values the menu starts with and which it saves;
+// else it adds, starting on the row that adds with the defaults. False: the
+// user cancelled, or the keys ended.
+func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) (Answers, bool) {
+	n := &menu{k: k, m: m, x: x, keys: bufio.NewReader(k.Keys)}
+	n.a, _ = k.Defaults(m)
+	if x != nil {
+		n.a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}}
+		for _, s := range m.Settings {
+			if v, ok := x.Value(s); ok {
+				n.a.Settings[s.Key] = v
+			}
+		}
+		for _, c := range actions(m) {
+			n.a.Allowed[c.Name] = x.Record.Allowed[c.Name]
+		}
+	}
+	defer k.Screen.Close()
+	return n.a, n.main(name)
+}
+
+// menu is one menu being shown.
+type menu struct {
+	k       Asker
+	m       *extension.Manifest
+	x       *extension.Installed
+	a       Answers
+	keys    *bufio.Reader
+	stopped bool // Ctrl-C or the end of the keys
+}
+
+const (
+	keyUp    = "up"
+	keyDown  = "down"
+	keyEnter = "enter"
+	keyEsc   = "esc"
+	keyBack  = "back"
+	keySpace = " "
+
+	mainHint = "↑↓ move · Enter change or choose · Esc cancel"
+	pickHint = "↑↓ move · Enter choose · Esc back"
+	tickHint = "↑↓ move · Space tick · Enter done · Esc back"
+)
+
+// key is the next key pressed: a name above or the character typed; ""
+// for a key that does nothing. At Ctrl-C or the end of the keys the menu
+// stops, and every key after is Esc.
+func (n *menu) key() string {
+	if n.stopped {
+		return keyEsc
+	}
+	r, _, err := n.keys.ReadRune()
+	if err != nil || r == 0x03 || r == 0x04 {
+		n.stopped = true
+		return keyEsc
+	}
+	switch r {
+	case '\r', '\n':
+		return keyEnter
+	case '\t':
+		return keyDown
+	case 0x7f, 0x08:
+		return keyBack
+	case 0x1b:
+		if n.keys.Buffered() == 0 {
+			return keyEsc
+		}
+		return n.sequence()
+	}
+	if r < 0x20 {
+		return ""
+	}
+	return string(r)
+}
+
+// sequence reads the rest of a key sent as an escape sequence.
+func (n *menu) sequence() string {
+	b, err := n.keys.ReadByte()
+	if err != nil || b != '[' && b != 'O' {
+		return ""
+	}
 	for {
-		line, ok := k.prompt(question + " [" + def + "]:")
-		if !ok {
-			return a, false, false
+		c, err := n.keys.ReadByte()
+		switch {
+		case err != nil:
+			return ""
+		case c >= 0x40 && c <= 0x7e:
+			return map[byte]string{'A': keyUp, 'B': keyDown}[c]
 		}
-		if line == "" {
-			line = def
-		}
-		switch strings.ToLower(line) {
-		case "no", "n":
-			return a, false, true
-		case "all":
-			return extension.Allowed{All: true}, false, true
-		case "each":
-			if orEach {
-				return a, true, true
-			}
-		}
-		var names []string
-		wrong := ""
-		for _, w := range strings.FieldsFunc(line, func(c rune) bool { return c == ',' || c == ' ' }) {
-			switch {
-			case k.Folders != nil && !slices.Contains(k.Folders, w):
-				wrong = w
-			case !slices.Contains(names, w):
-				names = append(names, w)
-			}
-		}
-		if wrong != "" || len(names) == 0 {
-			k.Out.Line(2, 4, fmt.Sprintf("No folder named %q; the folders are %s.", wrong, strings.Join(k.Folders, ", ")))
-			continue
-		}
-		return extension.Allowed{Folders: names}, false, true
 	}
 }
 
-// sentence is a reason as a sentence of its own.
-func sentence(s string) string { return strings.ToUpper(s[:1]) + s[1:] + "." }
+func row(on bool, label, value string) textfmt.MenuLine {
+	return textfmt.MenuLine{Kind: textfmt.MenuRow, On: on, Label: label, Value: value}
+}
+
+func line(kind textfmt.LineKind, text string) textfmt.MenuLine {
+	return textfmt.MenuLine{Kind: kind, Label: text}
+}
+
+// main runs the menu's first screen; true when the user chose to add or
+// save.
+func (n *menu) main(name string) bool {
+	acts := actions(n.m)
+	rows := len(n.m.Settings) + len(acts)
+	done, cur := "Save", 0
+	if n.x == nil {
+		done, cur = "Add "+name, rows
+	}
+	note := ""
+	for {
+		var lines []textfmt.MenuLine
+		for i, s := range n.m.Settings {
+			v, ok := n.a.Settings[s.Key]
+			lines = append(lines, row(cur == i, s.Ask, n.k.valueText(s, v, ok)))
+		}
+		for i, c := range acts {
+			lines = append(lines, row(cur == len(n.m.Settings)+i, "Claude can "+c.Brief, claudeText(n.a.Allowed[c.Name])))
+		}
+		if note != "" {
+			lines = append(lines, line(textfmt.MenuBlank, ""), line(textfmt.MenuNote, note))
+		}
+		lines = append(lines, line(textfmt.MenuBlank, ""), row(cur == rows, done, ""), row(cur == rows+1, "Cancel", ""),
+			line(textfmt.MenuBlank, ""), line(textfmt.MenuHint, mainHint))
+		n.k.Screen.Draw(lines)
+		note = ""
+		switch n.key() {
+		case keyUp:
+			cur = (cur + rows + 1) % (rows + 2)
+		case keyDown:
+			cur = (cur + 1) % (rows + 2)
+		case keyEsc:
+			return false
+		case keyEnter, keySpace:
+			switch {
+			case cur < len(n.m.Settings):
+				n.setting(n.m.Settings[cur])
+			case cur < rows:
+				n.claude(acts[cur-len(n.m.Settings)])
+			case cur == rows:
+				if i := n.firstMissing(); i >= 0 {
+					note, cur = n.m.Settings[i].Ask+" needs a value first.", i
+					continue
+				}
+				return true
+			default:
+				return false
+			}
+			if n.stopped {
+				return false
+			}
+		}
+	}
+}
+
+// firstMissing is the first setting that needs a value and has none; -1:
+// none.
+func (n *menu) firstMissing() int {
+	return slices.IndexFunc(n.m.Settings, func(s extension.Setting) bool {
+		_, ok := n.a.Settings[s.Key]
+		return !ok && !s.Optional
+	})
+}
+
+// setting changes one setting: a switch turns over, choices are picked
+// from, any other value is typed.
+func (n *menu) setting(s extension.Setting) {
+	v, has := n.a.Settings[s.Key]
+	switch {
+	case s.Type == extension.TypeSwitch:
+		n.a.Settings[s.Key] = map[bool]string{true: extension.Off, false: extension.On}[v == extension.On]
+	case len(s.Choices) > 0:
+		items := slices.Clone(s.Choices)
+		if s.Optional {
+			items = append(items, "none")
+		}
+		cur := slices.Index(items, v)
+		if !has && s.Optional {
+			cur = len(items) - 1
+		}
+		i, ok := n.pick(s.Ask, items, max(cur, 0))
+		switch {
+		case !ok:
+		case i == len(s.Choices):
+			delete(n.a.Settings, s.Key)
+		default:
+			n.a.Settings[s.Key] = s.Choices[i]
+		}
+	default:
+		n.edit(s, v, has)
+	}
+}
+
+// edit has a value typed, until it fits or the user goes back.
+func (n *menu) edit(s extension.Setting, v string, has bool) {
+	text := ""
+	if has {
+		text = textfmt.HomePath(v, n.k.Home)
+	}
+	moved := ""
+	if s.Type == extension.TypePath && n.x != nil && has {
+		moved = "Files already in " + text + " stay there; they are not moved."
+	}
+	hint := "type · Enter done · Esc back"
+	if s.Optional {
+		hint = "type · Enter done, empty for none · Esc back"
+	}
+	wrong := ""
+	for {
+		lines := []textfmt.MenuLine{line(textfmt.MenuTitle, s.Ask), line(textfmt.MenuBlank, ""),
+			{Kind: textfmt.MenuInput, On: true, Label: text}}
+		for _, t := range []string{wrong, moved} {
+			if t != "" {
+				lines = append(lines, line(textfmt.MenuBlank, ""), line(textfmt.MenuNote, t))
+			}
+		}
+		n.k.Screen.Draw(append(lines, line(textfmt.MenuBlank, ""), line(textfmt.MenuHint, hint)))
+		wrong = ""
+		switch k := n.key(); k {
+		case keyEsc:
+			return
+		case keyBack:
+			if r := []rune(text); len(r) > 0 {
+				text = string(r[:len(r)-1])
+			}
+		case keyEnter:
+			typed := strings.TrimSpace(text)
+			if typed == "" && s.Optional {
+				delete(n.a.Settings, s.Key)
+				return
+			}
+			if typed == "" {
+				wrong = "It needs a value."
+				continue
+			}
+			if err := s.Check(typed); err != nil {
+				wrong = strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
+				continue
+			}
+			n.a.Settings[s.Key] = s.Full(typed, n.k.Home, n.k.Dir)
+			return
+		case keyUp, keyDown, "":
+		default:
+			text += k
+		}
+	}
+}
+
+// pick has one of items chosen; false when the user goes back.
+func (n *menu) pick(title string, items []string, cur int) (int, bool) {
+	for {
+		lines := []textfmt.MenuLine{line(textfmt.MenuTitle, title), line(textfmt.MenuBlank, "")}
+		for i, t := range items {
+			lines = append(lines, row(i == cur, t, ""))
+		}
+		n.k.Screen.Draw(append(lines, line(textfmt.MenuBlank, ""), line(textfmt.MenuHint, pickHint)))
+		switch n.key() {
+		case keyUp:
+			cur = (cur + len(items) - 1) % len(items)
+		case keyDown:
+			cur = (cur + 1) % len(items)
+		case keyEnter, keySpace:
+			return cur, true
+		case keyEsc:
+			return 0, false
+		}
+	}
+}
+
+// claude chooses where Claude may run one action.
+func (n *menu) claude(c extension.Command) {
+	const yes, some, no = "Yes, in every conversation", "Only in some folders", "No"
+	items := []string{yes, some, no}
+	if len(n.k.Folders) == 0 {
+		items = []string{yes, no}
+	}
+	now := n.a.Allowed[c.Name]
+	cur := len(items) - 1
+	switch {
+	case now.All:
+		cur = 0
+	case len(now.Folders) > 0 && len(n.k.Folders) > 0:
+		cur = 1
+	}
+	i, ok := n.pick("Can Claude "+c.Brief+"?", items, cur)
+	switch {
+	case !ok:
+	case items[i] == yes:
+		n.a.Allowed[c.Name] = everywhere
+	case items[i] == no:
+		n.a.Allowed[c.Name] = extension.Allowed{}
+	default:
+		if folders, ok := n.tick("In which folders can Claude "+c.Brief+"?", now.Folders); ok {
+			n.a.Allowed[c.Name] = extension.Allowed{Folders: folders}
+		}
+	}
+}
+
+// tick has some of the folders ticked; false when the user goes back.
+func (n *menu) tick(title string, ticked []string) ([]string, bool) {
+	names := n.k.Folders
+	on := map[string]bool{}
+	for _, f := range ticked {
+		on[f] = true
+	}
+	cur, note := 0, ""
+	for {
+		lines := []textfmt.MenuLine{line(textfmt.MenuTitle, title), line(textfmt.MenuBlank, "")}
+		for i, f := range names {
+			box := "[ ] "
+			if on[f] {
+				box = "[x] "
+			}
+			lines = append(lines, row(i == cur, box+f, ""))
+		}
+		if note != "" {
+			lines = append(lines, line(textfmt.MenuBlank, ""), line(textfmt.MenuNote, note))
+		}
+		n.k.Screen.Draw(append(lines, line(textfmt.MenuBlank, ""), line(textfmt.MenuHint, tickHint)))
+		note = ""
+		switch n.key() {
+		case keyUp:
+			cur = (cur + len(names) - 1) % len(names)
+		case keyDown:
+			cur = (cur + 1) % len(names)
+		case keySpace:
+			on[names[cur]] = !on[names[cur]]
+		case keyEnter:
+			out := slices.DeleteFunc(slices.Clone(names), func(f string) bool { return !on[f] })
+			if len(out) > 0 {
+				return out, true
+			}
+			note = "Tick a folder with Space first, or press Esc to go back."
+		case keyEsc:
+			return nil, false
+		}
+	}
+}

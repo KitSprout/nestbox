@@ -329,9 +329,9 @@ $ nestbox extensions
 
 ### `nestbox extensions add <path> [--as <name>]`
 
-Add an extension: show what it is, what it runs and what it needs, ask for its settings and which sessions may run its actions, then ask yes or no. Nothing is written before the yes. It runs in its folder, so a change there takes effect at once.
+Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. It runs in its folder, so a change there takes effect at once.
 
-An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Its queries can be run by every session; an action only by the sessions of the folders you name, and by sessions you open yourself with `claude` only when you allow that too. It needs a terminal of your own.
+An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.
 
 Kind: change.
 
@@ -349,18 +349,18 @@ $ nestbox extensions add ./notes --as work-notes
 
 ### `nestbox extensions set <name>`
 
-Ask an extension's settings again and which sessions may run its actions, each with its present value, which Enter keeps; then ask yes or no. It needs a terminal of your own.
+Show the menu of an extension's settings and of what Claude may run, with their present values; Enter on its Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a terminal of your own.
 
 Kind: change.
 
 ```console
-# Go through the settings of notes; Enter keeps a value.
+# Change the settings of notes in a menu.
 $ nestbox extensions set notes
 ```
 
 ### `nestbox extensions remove <name>`
 
-Remove an extension after a yes or no: its commands, settings and what sessions may run go. The data nestbox keeps for it stays and is used again when it is added under the same name; a folder it runs in is not touched.
+Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name; a folder it runs in is not touched.
 
 Kind: change.
 

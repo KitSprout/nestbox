@@ -160,7 +160,7 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 		return ok(t, extension.CallerReply{Allowed: allowed, Folder: "web", Session: "studio/web/2"}), true
 	})
 	if text, isError := k.call("ext_demo_issue_add", `{"n": 1}`); !isError ||
-		text != "'nestbox demo issue add' is not allowed from a session; run 'nestbox extensions set demo' in a terminal to allow it." {
+		text != "'nestbox demo issue add' is not allowed for Claude here; run 'nestbox extensions set demo' in a terminal to allow it." {
 		t.Errorf("an action not allowed: %s", text)
 	}
 	allowed = true

@@ -275,7 +275,7 @@ func exitCode(cmd *exec.Cmd, err error) int {
 // NotAllowed is the refusal of an action a session runs without the user
 // having allowed it.
 func NotAllowed(name, command string) string {
-	return fmt.Sprintf("'nestbox %s %s' is not allowed from a session; run 'nestbox extensions set %s' in a terminal to allow it",
+	return fmt.Sprintf("'nestbox %s %s' is not allowed for Claude here; run 'nestbox extensions set %s' in a terminal to allow it",
 		name, command, name)
 }
 

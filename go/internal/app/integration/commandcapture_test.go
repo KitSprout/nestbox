@@ -105,10 +105,17 @@ func atWidths(args ...string) []capRun {
 	return out
 }
 
-// answers are the lines typed at a command's questions.
+// answers are the lines typed at a command's questions; in a menu each
+// line ends with Enter, and so does the last.
 func answers(lines ...string) func(*capRun) {
 	return func(r *capRun) { r.answer = strings.Join(lines, "\n") }
 }
+
+// The arrow keys, as a terminal sends them to a menu.
+const (
+	menuUp   = "\x1b[A"
+	menuDown = "\x1b[B"
+)
 
 func onTerm(r *capRun)     { r.term = true }
 func mayBeEmpty(r *capRun) { r.empty = true }
@@ -208,8 +215,9 @@ func capTable() []capForm {
 			term("update", "run", "--now", "--no-trial"),
 			failing([]int{exitNotHere}, "update", "run")}},
 		{name: "extensions add", runs: []capRun{
-			lazy(fixed("extensions", "add", exampleDir()), onTerm, answers("", "", "", "y")),
-			lazy(fixed("extensions", "add", exampleDir(), "--as", "work-notes"), onTerm, answers("~/work", "all", "y", "y")),
+			lazy(fixed("extensions", "add", exampleDir()), onTerm, answers("")), // the defaults: Enter on Add
+			lazy(fixed("extensions", "add", exampleDir(), "--as", "work-notes"), onTerm,
+				answers(menuUp+menuUp, strings.Repeat("\x7f", len("~/notes"))+"~/work", menuDown+menuDown)),
 			termExit([]int{exitError}, "extensions", "add", exampleDir()),
 			termExit([]int{exitUsage}, "extensions", "add", "notes"),
 			failing([]int{exitNotHere}, "extensions", "add", exampleDir(), "--json")}},
@@ -219,7 +227,7 @@ func capTable() []capForm {
 			plain("notes", "show", "one", "--json"), failing([]int{exitError}, "notes", "show", "two"),
 			failing([]int{exitError}, "notes", "show", "two", "--json"), failing([]int{exitUsage}, "notes", "shout")})},
 		{name: "extensions set", runs: []capRun{
-			lazy(fixed("extensions", "set", "notes"), onTerm, answers("", "web, docs", "", "y")),
+			lazy(fixed("extensions", "set", "notes"), onTerm, answers(menuDown, menuDown, menuDown+" "+menuDown+" ", menuDown)),
 			failing([]int{exitNotHere}, "extensions", "set", "notes", "--json"),
 			termExit([]int{exitError}, "extensions", "set", "nosuch")}},
 		{name: "extensions remove", runs: []capRun{term("extensions", "remove", "notes"),

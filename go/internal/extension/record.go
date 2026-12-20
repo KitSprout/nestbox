@@ -46,7 +46,7 @@ type Record struct {
 	Version string `json:"version,omitempty"` // the version that runs; "" for a folder's
 	// Settings are the values the user gave, by key.
 	Settings map[string]string `json:"settings"`
-	// Allowed is what sessions may run, by the action's name.
+	// Allowed is what Claude may run, by the action's name.
 	Allowed map[string]Allowed `json:"allowed"`
 	Added   time.Time          `json:"added"`
 }

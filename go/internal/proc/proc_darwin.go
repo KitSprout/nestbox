@@ -135,8 +135,11 @@ func Cwd(pid int) (string, error) {
 	return "", fmt.Errorf("pid %d: no working folder reported", pid)
 }
 
+// The requests that read and set a terminal's state.
+const getTermios, setTermios = unix.TIOCGETA, unix.TIOCSETA
+
 // IsTerminal reports whether fd is a terminal.
 func IsTerminal(fd uintptr) bool {
-	_, err := unix.IoctlGetTermios(int(fd), unix.TIOCGETA)
+	_, err := unix.IoctlGetTermios(int(fd), getTermios)
 	return err == nil
 }
