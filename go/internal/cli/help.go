@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 )
 
 // aboutNestbox is the line at the head of the program's help.
@@ -35,6 +36,11 @@ func (r *run) help(args []string) int {
 		return api.ExitOK
 	}
 	asked := args[:words]
+	if _, _, own := r.t.find(asked); !own && len(r.t.under(asked)) == 0 {
+		if x := r.installed(asked[0]); x != nil && x.Manifest == nil {
+			return r.extensionProblem(x)
+		}
+	}
 	if len(asked) == 1 && asked[0] == "all" {
 		r.allList()
 		return api.ExitOK
@@ -95,6 +101,13 @@ func (r *run) everyday() {
 		r.out.Verbatim(l)
 	}
 	o := r.out
+	if list := r.extensions(); len(list) > 0 {
+		o.Blank()
+		o.Verbatim("Extensions:")
+		for _, row := range extensionRows(list) {
+			o.Verbatim(fmt.Sprintf("  %-26s  %s", row[0], row[1]))
+		}
+	}
 	o.Blank()
 	o.Heading("Others, listed by 'nestbox help all':")
 	o.Line(2, 2, strings.Join(r.otherWords(), ", "))
@@ -120,7 +133,7 @@ func (r *run) otherWords() []string {
 func (r *run) others() []command {
 	var others []command
 	for _, c := range r.t.cmds {
-		if !slices.Contains(everydayNames, c.Name) {
+		if c.ext == nil && !slices.Contains(everydayNames, c.Name) {
 			others = append(others, c)
 		}
 	}
@@ -146,6 +159,14 @@ func (r *run) allList() {
 		rows = append(rows, [2]string{shortForm(c), c.Brief})
 	}
 	o.Entries(2, rows)
+	for _, x := range r.extensions() {
+		o.Blank()
+		row := extensionRows([]*extension.Installed{x})[0]
+		o.Heading("Extension " + row[0] + ": " + row[1])
+		if x.Manifest != nil {
+			o.Entries(2, commandRows(r.t.under([]string{x.Name}), ""))
+		}
+	}
 	o.Blank()
 	o.Line(0, 0, "Run 'nestbox help' for the everyday commands.")
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
@@ -188,7 +209,11 @@ func commandRows(group []command, own string) [][2]string {
 		if c.Name != own && len(c.Flags) > 0 {
 			form += " [options]"
 		}
-		rows = append(rows, [2]string{form, c.Brief})
+		brief := c.Brief
+		if c.extCommand.Disabled != "" {
+			brief += " (turned off: it needs a newer nestbox)"
+		}
+		rows = append(rows, [2]string{form, brief})
 	}
 	return rows
 }
@@ -288,6 +313,12 @@ func (r *run) commandHelp(c command) int {
 		about = firstSentence(c.Help)
 	}
 	o.Line(0, 0, aboutLine(about))
+	if c.ext != nil && c.Help != "" {
+		o.Blank()
+		for _, l := range strings.Split(c.Help, "\n") {
+			o.Line(0, 0, l)
+		}
+	}
 	o.Blank()
 	o.Line(0, 7, "Usage: nestbox "+usageLine(c))
 	if verbs := r.t.under(c.words); len(verbs) > 1 {
@@ -301,6 +332,9 @@ func (r *run) commandHelp(c command) int {
 		doc := argDocs[c.Name+" "+name]
 		if doc == "" {
 			doc = argDocs[name]
+		}
+		if c.ext != nil {
+			doc = c.argDocs[name]
 		}
 		args = append(args, [2]string{shownForm(name), doc})
 	}

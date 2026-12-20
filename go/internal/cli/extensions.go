@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,11 +35,7 @@ func (r *run) builtinWords() []string {
 // localPath is a path the user typed as a whole path: ~ is the home folder
 // and a relative one starts at the current folder.
 func (r *run) localPath(p string) (string, error) {
-	getwd := r.env.Getwd
-	if getwd == nil {
-		getwd = os.Getwd
-	}
-	dir, err := getwd()
+	dir, err := r.getwd()
 	if err != nil && !filepath.IsAbs(p) {
 		return "", err
 	}
