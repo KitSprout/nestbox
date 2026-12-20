@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"nestbox/internal/layout"
@@ -163,6 +164,37 @@ func TestAnUpdateKeepsOnePreviousVersionAndItsData(t *testing.T) {
 	}
 	if x, err := Open(lay, ThisHost("0.3.0"), "xx"); err != nil || x.Record.Version != "1.2.0" || x.Record.Previous != "1.1.0" {
 		t.Errorf("the record: %+v %v", x, err)
+	}
+}
+
+func TestAFailedCopyKeepsTheDataBeforeTheUpdate(t *testing.T) {
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	data, prev := lay.ExtensionData("xx"), lay.ExtensionDataPrev("xx")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "n"), []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Advance(lay, "xx", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0"}, "1.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(data, "pipe"), 0o600); err != nil { // a pipe is not copied
+		t.Skip(err)
+	}
+	if _, err := Advance(lay, "xx", rec, "1.2.0"); err == nil {
+		t.Fatal("the copy did not fail")
+	}
+	if b, err := os.ReadFile(filepath.Join(prev, "n")); err != nil || string(b) != "one" {
+		t.Errorf("data.prev: %q %v", b, err)
+	}
+	if x, err := Open(lay, ThisHost("0.3.0"), "xx"); err != nil || x.Record.Version != "1.1.0" || x.Record.Previous != "1.0.0" {
+		t.Errorf("the record: %+v %v", x, err)
+	}
+	if entries, _ := os.ReadDir(lay.Extension("xx")); len(entries) != 3 {
+		t.Errorf("something is left: %v", entries)
 	}
 }
 
