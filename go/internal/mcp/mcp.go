@@ -26,6 +26,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 )
@@ -41,6 +42,9 @@ type Env struct {
 	Stdout  io.Writer
 	Stderr  io.Writer // nil: discarded
 	PID     int       // this process, for the trace
+	// Folders are the short names of the listed folders, for the commands of
+	// extensions that take one; nil: not known.
+	Folders func() []string
 }
 
 // protocolVersions are the MCP versions this server knows, oldest first: the
@@ -71,7 +75,8 @@ const (
 // Run serves until the input ends or ctx ends, and returns 0 whatever
 // happened: any other exit code would only make Claude Code count the tool
 // process as failed. Calls still waiting for the warden when the input ends
-// are waited for, until ctx ends.
+// are waited for, until ctx ends; a program of an extension still running a
+// moment later is ended.
 func Run(ctx context.Context, env Env) (code int) {
 	errw := env.Stderr
 	if errw == nil {
@@ -86,7 +91,11 @@ func Run(ctx context.Context, env Env) (code int) {
 		}
 		code = 0
 	}()
-	s := &server{env: env, errw: errw, relay: relay{lay: env.Layout, clk: env.Clock}, tools: toolsFor(env.Decls, env.Role)}
+	s := &server{env: env, errw: errw, relay: relay{lay: env.Layout, clk: env.Clock}, tools: toolsFor(env.Decls, env.Role),
+		running: map[string]context.CancelFunc{}}
+	watching, stop := context.WithCancel(ctx)
+	defer stop()
+	go s.watch(watching)
 
 	lines := make(chan []byte)
 	ended := make(chan struct{})
@@ -96,6 +105,8 @@ func Run(ctx context.Context, env Env) (code int) {
 		select {
 		case line, ok := <-lines:
 			if !ok {
+				t := s.env.Clock.AfterFunc(extension.StopGrace, s.endAll)
+				defer t.Stop()
 				s.wg.Wait()
 				return 0
 			}
@@ -114,6 +125,10 @@ type server struct {
 
 	outMu sync.Mutex // replies go out one at a time
 	wg    sync.WaitGroup
+
+	runMu   sync.Mutex
+	running map[string]context.CancelFunc // the extensions' calls, by request id
+	ended   bool                          // the input ended
 }
 
 // read sends each line of the input to lines, nil for a line over maxLine,
@@ -216,6 +231,10 @@ func (s *server) handle(ctx context.Context, line []byte) {
 		s.fail(nullID, codeParse, "could not parse the JSON")
 		return
 	}
+	if m.Method == "notifications/cancelled" {
+		s.cancelled(m.Params)
+		return
+	}
 	if m.Method == "" || len(m.ID) == 0 || bytes.Equal(m.ID, nullID) {
 		return
 	}
@@ -227,13 +246,14 @@ func (s *server) handle(ctx context.Context, line []byte) {
 		_ = json.Unmarshal(m.Params, &p)
 		s.reply(m.ID, map[string]any{
 			"protocolVersion": protocolFor(p.ProtocolVersion),
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo":      map[string]any{"name": "nestbox", "version": s.env.Version},
 		})
 	case "ping":
 		s.reply(m.ID, struct{}{})
 	case "tools/list":
-		s.reply(m.ID, map[string]any{"tools": s.tools})
+		tools, _ := s.list()
+		s.reply(m.ID, map[string]any{"tools": tools})
 	case "tools/call":
 		s.wg.Add(1)
 		go func() {
@@ -264,7 +284,19 @@ func (s *server) call(ctx context.Context, m message) {
 	}
 	start := s.env.Clock.Now()
 	cid := s.relay.cid()
-	res := s.relay.call(ctx, cid, p.Name, p.Arguments)
+	var res result
+	if isExtensionTool(p.Name) {
+		ectx, end := s.begin(ctx, m.ID)
+		res = s.callExtension(ectx, cid, p.Name, p.Arguments)
+		gone := ectx.Err() != nil
+		end()
+		if gone { // cancelled: no answer is waited for
+			s.trace(start, cid, p.Name, res)
+			return
+		}
+	} else {
+		res = s.relay.call(ctx, cid, p.Name, p.Arguments)
+	}
 	out := map[string]any{"content": []map[string]string{{"type": "text", "text": res.text}}, "isError": res.isError}
 	if len(res.structured) > 0 && !res.isError {
 		out["structuredContent"] = res.structured

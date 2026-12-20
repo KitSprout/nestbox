@@ -132,5 +132,5 @@ func MCP(stdin io.Reader, stdout, stderr io.Writer, e env, getenv func(string) s
 		role = mcp.RoleEntry
 	}
 	return mcp.Run(ctx, mcp.Env{Decls: programDecls(), Layout: lay, Role: role, Version: version, Stdin: stdin,
-		Stdout: stdout, Stderr: stderr, PID: os.Getpid()})
+		Stdout: stdout, Stderr: stderr, PID: os.Getpid(), Folders: func() []string { return folderNames(lay) }})
 }
