@@ -56,7 +56,7 @@ type FolderRow struct {
 // the levels it comes from, highest first (none when no level sets it).
 type KeyRow struct {
 	Key    string   `json:"key" doc:"the key"`
-	Value  string   `json:"value" doc:"its value in effect as shown, a list or an object as a count; empty when no level sets it; unknown when a settings file that could set it cannot be read"`
+	Value  string   `json:"value" doc:"its value in effect as shown, a list or an object as a count; when no level sets it, what Claude Code then does, such as default, false or 0 rules, or empty; unknown when a settings file that could set it cannot be read"`
 	Levels []string `json:"levels" doc:"the levels it comes from, the highest first"`
 }
 
