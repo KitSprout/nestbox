@@ -69,11 +69,12 @@ func (*Module) Declare(d *decl.Decl) {
 		},
 		Synopsis: "nestbox extensions update [<name>] [--back]",
 		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
-		Flags: []decl.Flag{{Name: "back", Doc: "go back to the version before the last update, with its data as it was then"}},
+		Flags: []decl.Flag{{Name: "back", Doc: "with an extension's name: go back to the version before the last update, with its data as it was then"}},
 		Help: "Fetch the highest version tag of an extension added from an address and switch to it when it passes the " +
 			"check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. " +
-			"The data is copied first, so --back returns the previous version with its data as it was. One added from a " +
-			"folder runs in place and is not updated. It needs a terminal of your own."})
+			"The data is copied first, so --back returns the previous version with its data as it was; the newer " +
+			"version's data is then the copy, which the next update replaces. One added from a folder runs in place and " +
+			"is not updated. It needs a terminal of your own."})
 	d.Command(decl.Command{Name: "extensions set", Brief: "change an extension's settings and what Claude may run",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions set notes", Doc: "Change the settings of notes in a menu."},
@@ -90,7 +91,8 @@ func (*Module) Declare(d *decl.Decl) {
 		Synopsis: "nestbox extensions remove <name>",
 		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
 		Help: "Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox " +
-			"keeps for it stays and is used again when it is added under the same name; a folder it runs in is not touched."})
+			"keeps for it stays and is used again when it is added under the same name, but not the copy of it from before " +
+			"its last update; a folder it runs in is not touched."})
 	d.Command(decl.Command{Name: "extensions check", Brief: "check an extension you are writing",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions check ./notes", Doc: "Check the extension in the folder notes."},

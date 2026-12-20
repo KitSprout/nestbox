@@ -352,13 +352,13 @@ $ nestbox extensions add https://github.com/someone/nestbox-weather
 
 ### `nestbox extensions update [<name>] [--back]`
 
-Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was. One added from a folder runs in place and is not updated. It needs a terminal of your own.
+Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place and is not updated. It needs a terminal of your own.
 
 Kind: change.
 
 | Option | Does |
 | --- | --- |
-| `--back` | go back to the version before the last update, with its data as it was then |
+| `--back` | with an extension's name: go back to the version before the last update, with its data as it was then |
 
 ```console
 # Update every extension added from an address.
@@ -381,7 +381,7 @@ $ nestbox extensions set notes
 
 ### `nestbox extensions remove <name>`
 
-Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name; a folder it runs in is not touched.
+Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched.
 
 Kind: change.
 
