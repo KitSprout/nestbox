@@ -3,6 +3,8 @@ package setup
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -44,7 +46,9 @@ func sameContent(a, b string) (bool, error) {
 // link and deletes the unused versions.
 const versionsLockWait = 30 * time.Second
 
-// runCopy copies the running executable to versions/nestbox/<version>/, writes
+// runCopy copies the running executable to versions/nestbox/<version>/ with its
+// SHA-256 beside it, by which the warden's check of the executables knows
+// another build of the same version from a damaged one, writes
 // that version's plugin beside it when a writer is given, and only then moves
 // the link bin/nestbox, which the system service starts, to the copy. It does
 // so under the lock of the versions folder: a running warden's sweep keeps
@@ -75,6 +79,12 @@ func runCopy(ctx context.Context, st *state) error {
 	st.binChanged = old == "" || !bytes.Equal(before, src)
 	if same, err := fsx.SameFile(st.cfg.Self, dest); err != nil || !same {
 		if err := fsx.EnsureDir(lay.NestboxDir(st.cfg.Version)); err != nil {
+			return err
+		}
+		// Written first, so a running warden's check that meets the new
+		// executable already finds its SHA-256.
+		sum := sha256.Sum256(src)
+		if err := fsx.WriteFile(lay.NestboxInstalledSum(st.cfg.Version), []byte(hex.EncodeToString(sum[:])), 0o644); err != nil {
 			return err
 		}
 		if err := fsx.WriteFile(dest, src, 0o755); err != nil {

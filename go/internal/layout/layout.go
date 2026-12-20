@@ -315,6 +315,12 @@ func (l Layout) NestboxPlugin(version string) string {
 	return l.data("versions", "nestbox", version, "plugin")
 }
 
+// NestboxInstalledSum is the file in which install keeps the SHA-256 of the
+// executable it placed as this version.
+func (l Layout) NestboxInstalledSum(version string) string {
+	return l.data("versions", "nestbox", version, "installed.sha256")
+}
+
 // Logs.
 func (l Layout) Logs() string                     { return l.data("logs") }
 func (l Layout) WardenLog() string                { return l.data("logs", "warden.jsonl") }

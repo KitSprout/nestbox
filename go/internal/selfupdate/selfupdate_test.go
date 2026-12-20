@@ -529,6 +529,39 @@ func TestADamagedRunningExecutableIsFetchedAgainAndUsedOnceItsSHA256Matches(t *t
 	}
 }
 
+func TestAnotherBuildInstalledAsTheSameVersionIsNotDamaged(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	exe, sum := e.Layout.NestboxExe("1.0.0"), e.Layout.NestboxInstalledSum("1.0.0")
+	write := func(path string, b []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := []byte("build 1"), []byte("build 2")
+	write(exe, first)
+	e.Advance(repairCheckInterval) // first sight records the SHA-256
+	write(exe, second)
+	e.Advance(repairCheckInterval)
+	if e.open("nestbox_damaged") != 1 {
+		t.Fatal("other bytes that install did not place opened no event")
+	}
+	write(sum, []byte(shaOf(second)))
+	e.Advance(repairCheckInterval)
+	if v := e.m.vers["1.0.0"]; v == nil || v.SHA != shaOf(second) || e.open("nestbox_damaged") != 0 {
+		t.Fatalf("after install placed them: record %+v, damaged open %d", v, e.open("nestbox_damaged"))
+	}
+	write(exe, []byte("broken"))
+	e.Advance(repairCheckInterval)
+	if e.open("nestbox_damaged") != 1 {
+		t.Fatal("a damaged executable that install placed opened no event")
+	}
+}
+
 func TestTheSweepDeletesOnlyVersionsNothingNeeds(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.1.0"})
