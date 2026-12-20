@@ -117,7 +117,7 @@ type Row struct {
 	Status
 	From string `json:"from" doc:"the sender as the list shows it"`
 	// FromTitle is the sending session's title as it is now.
-	FromTitle string `json:"from_title,omitempty" doc:"the title of the sending session; chosen there, so it proves nothing"`
+	FromTitle string `json:"from_title,omitempty" doc:"the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing"`
 	To        string `json:"to" doc:"the receiver as the list shows it"`
 	Text      string `json:"text" doc:"the first words"`
 	// SessionAddresses gives the address of each session the status

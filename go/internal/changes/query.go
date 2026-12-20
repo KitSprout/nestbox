@@ -63,7 +63,7 @@ func headingOf(path string) string {
 type Shown struct {
 	// Scope is "host" for the settings query with no folder named: the
 	// host's nestbox settings alone.
-	Scope         string         `json:"scope,omitempty" doc:"host for the answer about the whole host, which is the one without --folder and --effective"`
+	Scope         string         `json:"scope,omitempty" doc:"host for the answer about the whole host; absent in the one about one folder: that of --folder, of the session that asks, or the entry with --effective alone"`
 	Folder        string         `json:"folder" doc:"the folder it is about; entry in the answer about the host"`
 	Nestbox       []NestboxValue `json:"nestbox" doc:"nestbox's own settings that apply there"`
 	ClaudeVersion string         `json:"claude_version,omitempty" doc:"the Claude Code version the folder's service runs"`
@@ -89,7 +89,7 @@ type Shown struct {
 // NestboxValue is one of nestbox's settings as it applies to the folder.
 type NestboxValue struct {
 	Key   string `json:"key" doc:"the key"`
-	Value string `json:"value" doc:"its value as a settings file writes it; empty when it has none"`
+	Value string `json:"value" doc:"its value in effect as a settings file writes it, the default when no file sets it; empty when it has none"`
 	Set   bool   `json:"set" doc:"whether a settings file of nestbox sets it, the defaults of the folders included"` // written in a file, not the default
 	// Scope is the key's scope: host, folder, entry or rules.
 	Scope string `json:"scope,omitempty" doc:"whose setting it is: host, folder, entry or rules"`
@@ -120,7 +120,7 @@ type FileSettings struct {
 // ShownSetting is one key or rule of a file, with its display heading.
 type ShownSetting struct {
 	Heading string          `json:"heading" doc:"the group it is shown under"`
-	Path    string          `json:"key" doc:"the key path, or permissions.deny, ask or allow for a rule; empty in effective.deny, ask and allow"`
+	Path    string          `json:"key" doc:"the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value"`
 	Value   json.RawMessage `json:"value" doc:"its value, as Claude Code's file has it"`
 	File    string          `json:"file,omitempty" doc:"the file it comes from"`
 }

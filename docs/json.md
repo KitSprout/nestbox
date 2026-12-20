@@ -4,7 +4,7 @@
 
 What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host.
 
-- **What stays.** Every answer listed here is an object with `schema`, the version of its form (`logs` gives one object a line, with `v`). `--fields`, where the command takes it, picks the fields of the rows of a list, and leaves the rest of the answer as it is; in an answer that is not a list it picks from the whole, so name `schema` there to get it. While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field that is not listed here, and the JSON of a command that is not, may change.
+- **What stays.** Every answer listed here is an object with `schema`, the version of its form (`logs` gives one object a line, with `v`). `--fields`, where the command takes it, picks the fields of the rows of a list, and leaves the rest of the answer as it is; in an answer that is not a list it picks from the whole, so name `schema` (in `logs`, `v`) there to get it. While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field that is not listed here, and the JSON of a command that is not, may change.
 - **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for people and may be worded anew.
 - **Times** are in RFC 3339, such as `2026-12-31T09:30:00Z`. A duration is written with its units, such as `10m`, `2160h` or `90d`.
 - **Type.** "or null": the field is there with no value. "may be absent": the field is left out when it has none.
@@ -242,7 +242,7 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].history[].state` | text, may be absent | the state from then on |
 | `messages[].history[].note` | text, may be absent | what was said with it |
 | `messages[].from` | text | the sender as the list shows it |
-| `messages[].from_title` | text, may be absent | the title of the sending session; chosen there, so it proves nothing |
+| `messages[].from_title` | text, may be absent | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
 | `messages[].to` | text | the receiver as the list shows it |
 | `messages[].text` | text | the first words |
 | `messages[].session_addresses` | object of text, may be absent | the address of each session named by its id, by that id |
@@ -363,11 +363,11 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `scope` | text, may be absent | host for the answer about the whole host, which is the one without --folder and --effective |
+| `scope` | text, may be absent | host for the answer about the whole host; absent in the one about one folder: that of --folder, of the session that asks, or the entry with --effective alone |
 | `folder` | text | the folder it is about; entry in the answer about the host |
 | `nestbox` | list | nestbox's own settings that apply there |
 | `nestbox[].key` | text | the key |
-| `nestbox[].value` | text | its value as a settings file writes it; empty when it has none |
+| `nestbox[].value` | text | its value in effect as a settings file writes it, the default when no file sets it; empty when it has none |
 | `nestbox[].set` | true or false | whether a settings file of nestbox sets it, the defaults of the folders included |
 | `nestbox[].scope` | text, may be absent | whose setting it is: host, folder, entry or rules |
 | `nestbox[].note` | text, may be absent | why the value does not take effect |
@@ -384,28 +384,28 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `files[].state` | text | read, absent, unknown when it could not be read, or why it was left out |
 | `files[].settings` | list, may be absent | what it sets |
 | `files[].settings[].heading` | text | the group it is shown under |
-| `files[].settings[].key` | text | the key path, or permissions.deny, ask or allow for a rule; empty in effective.deny, ask and allow |
+| `files[].settings[].key` | text | the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value |
 | `files[].settings[].value` | any | its value, as Claude Code's file has it |
 | `files[].settings[].file` | text, may be absent | the file it comes from |
 | `effective` | object, may be absent | with --effective, the Claude Code settings in effect |
 | `effective.settings` | list | the keys |
 | `effective.settings[].heading` | text | the group it is shown under |
-| `effective.settings[].key` | text | the key path, or permissions.deny, ask or allow for a rule; empty in effective.deny, ask and allow |
+| `effective.settings[].key` | text | the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value |
 | `effective.settings[].value` | any | its value, as Claude Code's file has it |
 | `effective.settings[].file` | text, may be absent | the file it comes from |
 | `effective.deny` | list | the deny rules |
 | `effective.deny[].heading` | text | the group it is shown under |
-| `effective.deny[].key` | text | the key path, or permissions.deny, ask or allow for a rule; empty in effective.deny, ask and allow |
+| `effective.deny[].key` | text | the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value |
 | `effective.deny[].value` | any | its value, as Claude Code's file has it |
 | `effective.deny[].file` | text, may be absent | the file it comes from |
 | `effective.ask` | list | the ask rules |
 | `effective.ask[].heading` | text | the group it is shown under |
-| `effective.ask[].key` | text | the key path, or permissions.deny, ask or allow for a rule; empty in effective.deny, ask and allow |
+| `effective.ask[].key` | text | the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value |
 | `effective.ask[].value` | any | its value, as Claude Code's file has it |
 | `effective.ask[].file` | text, may be absent | the file it comes from |
 | `effective.allow` | list | the allow rules |
 | `effective.allow[].heading` | text | the group it is shown under |
-| `effective.allow[].key` | text | the key path, or permissions.deny, ask or allow for a rule; empty in effective.deny, ask and allow |
+| `effective.allow[].key` | text | the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value |
 | `effective.allow[].value` | any | its value, as Claude Code's file has it |
 | `effective.allow[].file` | text, may be absent | the file it comes from |
 | `effective.mode` | text | the permission mode a new session starts in |
@@ -432,7 +432,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `path` | text, may be absent | the folder's path |
 | `rows` | list, may be absent | for one folder, its main keys with the levels each value comes from |
 | `rows[].key` | text | the key |
-| `rows[].value` | text | its value in effect as shown, a list or an object as a count; empty when no level sets it; unknown when a settings file that could set it cannot be read |
+| `rows[].value` | text | its value in effect as shown, a list or an object as a count; when no level sets it, what Claude Code then does, such as default, false or 0 rules, or empty; unknown when a settings file that could set it cannot be read |
 | `rows[].levels` | list of text | the levels it comes from, the highest first |
 | `other_keys` | number, may be absent | how many further keys some level sets |
 | `warnings` | list of text, may be absent | conditions to look at first, for a person |

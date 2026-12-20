@@ -10,8 +10,8 @@ import (
 	"nestbox/internal/decl"
 )
 
-// CheckContentFields holds the text of the tool that proposes to the fields a
-// kind of change takes: each must be named there, but for those in but.
+// CheckContentFields checks that the text of the proposing tool names every
+// field a kind of change takes, except those listed in but.
 func CheckContentFields(t *testing.T, h *Harness, kind string, but ...string) {
 	t.Helper()
 	r := h.Tool("entry", "c1", coredecl.ToolPropose, change.ProposeArgs{Kind: kind, Content: []byte(`{"no_such_field":1}`)})
