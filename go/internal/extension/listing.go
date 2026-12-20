@@ -24,7 +24,8 @@ type Listed struct {
 // SettingValue is one setting with its value in force.
 type SettingValue struct {
 	Key   string  `json:"key" doc:"its name"`
-	Value *string `json:"value" doc:"its value; 1 or 0 for a yes or no question"`
+	Value *string `json:"value" doc:"its value; 1 or 0 for a yes or no question; null for a secret"`
+	Set   *bool   `json:"set,omitempty" doc:"for a secret, whether it has a value, which is never shown"`
 }
 
 // ListedCommand is one command as its manifest declares it.
@@ -66,7 +67,11 @@ func (x *Installed) listed(h Host) Listed {
 	e.Version, e.Description = x.Manifest.Version, x.Manifest.Brief
 	for _, s := range x.Manifest.Settings {
 		v := SettingValue{Key: s.Key}
-		if text, ok := x.Value(s); ok {
+		text, ok := x.Value(s)
+		switch {
+		case s.Secret:
+			v.Set = &ok
+		case ok:
 			v.Value = &text
 		}
 		e.Settings = append(e.Settings, v)

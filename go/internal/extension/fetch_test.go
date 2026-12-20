@@ -180,3 +180,21 @@ func TestCarryDropsWhatTheOtherVersionHasNot(t *testing.T) {
 		t.Errorf("carried: %+v", rec)
 	}
 }
+
+func TestASecretIsATextWithoutDefaultOrChoices(t *testing.T) {
+	for more, ok := range map[string]bool{
+		``:                        true,
+		`, "optional": true`:      true,
+		`, "default": "x"`:        false,
+		`, "choices": ["a", "b"]`: false,
+		`, "type": "number"`:      false,
+		`, "type": "path"`:        false,
+	} {
+		_, err := Parse([]byte(`{"interface": 1, "name": "cc", "version": "1.0.0", "brief": "b",
+			"settings": [{"key": "k", "ask": "k", "secret": true`+more+`}],
+			"commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]}`), "0.3.0")
+		if (err == nil) != ok {
+			t.Errorf("%s: %v", more, err)
+		}
+	}
+}

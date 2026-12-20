@@ -127,7 +127,7 @@ func runExtensionsAdd(r *run, c command, p parsed) int {
 			return r.extensionFailed(name+" was not added", err)
 		}
 	}
-	if err := extension.Save(r.env.Layout, name, rec); err != nil {
+	if err := extension.SaveWith(r.env.Layout, name, rec, m); err != nil {
 		return r.extensionFailed(name+" was not added", errors.Join(err, extension.Remove(r.env.Layout, name)))
 	}
 	r.extensionLog("extension.add", "an extension was added", name, "source", src.Address, "version", m.Version)
@@ -184,47 +184,13 @@ func (r *run) nameTaken(name string) string {
 
 // describeExtension shows what an extension is before anything is asked.
 func (r *run) describeExtension(name string, src extension.Source, rep extension.Report) {
-	m, o := rep.Manifest, r.prose()
-	title := m.Name + " " + m.Version
-	if name != m.Name {
-		title += ", added as " + name
-	}
-	o.Heading(title)
-	o.Line(2, 4, strings.ToUpper(m.Brief[:1])+m.Brief[1:])
-	if src.Kind == extension.FromFolder {
-		o.Line(2, 9, "From:  "+r.home(src.Address)+" (runs in place)")
-	} else {
-		o.Line(2, 9, "From:  "+src.Address+", tag v"+m.Version)
-	}
-	o.Line(2, 9, "Runs:  "+strings.Join(m.Programs(), ", ")+", as your user")
-	if len(m.Needs.Programs) > 0 {
-		o.Line(2, 9, "Needs: "+strings.Join(m.Needs.Programs, ", "))
-	}
+	data := ""
 	if extension.Data(r.env.Layout, name) {
-		o.Line(2, 9, "Data:  kept from before in "+r.home(r.env.Layout.ExtensionData(name))+", used again")
+		data = r.home(r.env.Layout.ExtensionData(name))
 	}
-	o.Blank()
-	o.Heading("Commands")
-	x := &extension.Installed{Name: name, Manifest: m}
-	var rows [][2]string
-	for _, c := range m.Commands {
-		if c.Name == "" {
-			continue
-		}
-		brief := c.Brief
-		switch {
-		case c.Disabled != "":
-			brief += " (turned off: it needs a newer nestbox)"
-		case c.Kind == extension.Action:
-			brief += " (you choose below whether Claude may)"
-		case c.Kind == extension.Change:
-			brief += " (only you, in a terminal)"
-		}
-		rows = append(rows, [2]string{shortForm(extensionCommand(x, c)), brief})
-	}
-	o.Entries(2, rows)
-	o.Blank()
-	o.Line(0, 0, "Permissions: none needed")
+	x := &extension.Installed{Name: name, Manifest: rep.Manifest}
+	extask.Describe(r.prose(), name, src, rep.Manifest, r.home(src.Address), data,
+		func(c extension.Command) string { return shortForm(extensionCommand(x, c)) })
 }
 
 // extensionMenu shows the menu of an extension's settings and of what
@@ -335,7 +301,7 @@ func runExtensionsSet(r *run, c command, p parsed) int {
 	}
 	rec := now.Record
 	rec.Settings, rec.Allowed = a.Settings, a.Allowed
-	if err := extension.Save(r.env.Layout, x.Name, rec); err != nil {
+	if err := extension.SaveWith(r.env.Layout, x.Name, rec, m); err != nil {
 		return r.extensionFailed(x.Name+" was not changed", err)
 	}
 	r.extensionLog("extension.set", "an extension's settings were changed", x.Name)

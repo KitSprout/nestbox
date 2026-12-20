@@ -164,7 +164,8 @@ The commands are given with their arguments, options and columns, so that anothe
 | `extensions[].in_place` | true or false | whether it runs in a folder of the user's, so that changes there take effect at once |
 | `extensions[].settings` | list | its settings |
 | `extensions[].settings[].key` | text | its name |
-| `extensions[].settings[].value` | text or null | its value; 1 or 0 for a yes or no question |
+| `extensions[].settings[].value` | text or null | its value; 1 or 0 for a yes or no question; null for a secret |
+| `extensions[].settings[].set` | true or false, may be absent | for a secret, whether it has a value, which is never shown |
 | `extensions[].commands` | list | its commands |
 | `extensions[].commands[].name` | text | its words after the extension's name |
 | `extensions[].commands[].kind` | text | query (reads), action (does something) or change (changes the extension itself) |

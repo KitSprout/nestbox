@@ -80,6 +80,7 @@ type Setting struct {
 	Default  *string  `json:"default,omitempty" doc:"the value without an answer"`
 	Optional bool     `json:"optional" doc:"whether it may stay without a value"`
 	Choices  []string `json:"choices,omitempty" doc:"the values it takes, when only these"`
+	Secret   bool     `json:"secret,omitempty" doc:"whether it is kept apart and never shown, as a password"`
 }
 
 // Arg is one positional argument of a command.
@@ -405,7 +406,7 @@ func (p *parser) choices(raw json.RawMessage, typ, where string) []string {
 
 func (p *parser) setting(raw json.RawMessage, i int) Setting {
 	where := fmt.Sprintf("setting %d", i+1)
-	m, unknown := p.object(raw, where, "key", "ask", "type", "default", "optional", "choices")
+	m, unknown := p.object(raw, where, "key", "ask", "type", "default", "optional", "choices", "secret")
 	if m == nil {
 		return Setting{}
 	}
@@ -428,6 +429,13 @@ func (p *parser) setting(raw json.RawMessage, i int) Setting {
 	}
 	s.Optional = p.flag(m["optional"], "optional of "+where)
 	s.Choices = p.choices(m["choices"], s.Type, where)
+	if s.Secret = p.flag(m["secret"], "secret of "+where); s.Secret {
+		_, hasDefault := m["default"]
+		if s.Type != TypeText || hasDefault || len(s.Choices) > 0 {
+			p.bad("%s is a secret: a text without a default or choices", where)
+			return s
+		}
+	}
 	if d, ok := m["default"]; ok {
 		var on bool
 		v, isScalar := scalar(d)
