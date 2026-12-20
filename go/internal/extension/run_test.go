@@ -161,7 +161,8 @@ func TestBindNamesWhatIsWrong(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]string{"3h": "2026-12-20T09:00:00Z", "2w": "2026-12-06T12:00:00Z", "2026-12-01": "2026-11-30T16:00:00Z",
-		"2026-12-01 18:00": "2026-12-01T10:00:00Z", "2026-12-01T18:00:00+01:00": "2026-12-01T17:00:00Z"} {
+		"2026-12-01 18:00": "2026-12-01T10:00:00Z", "2026-12-01 18:00:30": "2026-12-01T10:00:30Z",
+		"2026-12-01T18:00:30": "2026-12-01T10:00:30Z", "2026-12-01T18:00:00+01:00": "2026-12-01T17:00:00Z"} {
 		v, err := c.Bind(map[string]string{"until": text}, []string{"1"}, Places{Now: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), Zone: time.FixedZone("", 8*3600)})
 		if err != nil || v.Flags["until"] != want {
 			t.Errorf("%s is %s (%v), want %s", text, v.Flags["until"], err, want)

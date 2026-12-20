@@ -104,7 +104,7 @@ func (at Places) time(text string) (string, error) {
 	if zone == nil {
 		zone = time.Local
 	}
-	for _, form := range []string{"2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02"} {
+	for _, form := range []string{"2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02"} {
 		if t, err := time.ParseInLocation(form, text, zone); err == nil {
 			return utc(t)
 		}
