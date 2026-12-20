@@ -161,6 +161,9 @@ var (
 	nameForm   = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	fieldForm  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
 	numberForm = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+	// jsonNumber is a number as JSON writes it, which a number's choice is
+	// in a tool's schema: no leading zero.
+	jsonNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 	// newer is a placeholder of run this nestbox does not fill yet.
 	newer = regexp.MustCompile(`\{(bin|settings\.[^}]*)\}`)
 )
@@ -270,6 +273,9 @@ func (p *parser) texts(raw json.RawMessage, where string) []string {
 
 // scalar is a text or a number as text.
 func scalar(raw json.RawMessage) (string, bool) {
+	if isNull(raw) {
+		return "", false
+	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s, true
@@ -280,6 +286,9 @@ func scalar(raw json.RawMessage) (string, bool) {
 	}
 	return "", false
 }
+
+// isNull says whether raw is JSON's null, which no value is.
+func isNull(raw json.RawMessage) bool { return string(bytes.TrimSpace(raw)) == "null" }
 
 // name reads the name of a setting, an argument or an option.
 func (p *parser) name(raw json.RawMessage, where string) string {
@@ -384,6 +393,11 @@ func (p *parser) needs(raw json.RawMessage) Needs {
 		}
 	}
 	n.Platforms = p.texts(m["platforms"], "needs.platforms")
+	for _, s := range n.Platforms {
+		if s != "linux" && s != "macos" {
+			p.bad("needs.platforms: %q is not linux or macos", s)
+		}
+	}
 	return n
 }
 
@@ -392,7 +406,7 @@ func (p *parser) choices(raw json.RawMessage, typ, where string) []string {
 	var out []string
 	for _, r := range p.list(raw, "the choices of "+where) {
 		s, ok := scalar(r)
-		if !ok || s == "" || checkValue(typ, nil, s) != nil {
+		if !ok || s == "" || checkValue(typ, nil, s) != nil || typ == TypeNumber && !jsonNumber.MatchString(s) {
 			p.bad("a choice of %s is no %s", where, typ)
 			continue
 		}
@@ -440,7 +454,7 @@ func (p *parser) setting(raw json.RawMessage, i int) Setting {
 		var on bool
 		v, isScalar := scalar(d)
 		switch {
-		case s.Type == TypeSwitch && json.Unmarshal(d, &on) == nil:
+		case s.Type == TypeSwitch && !isNull(d) && json.Unmarshal(d, &on) == nil:
 			v = map[bool]string{true: On, false: Off}[on]
 		case s.Type == TypeSwitch:
 			p.bad("the default of %s must be true or false", where)

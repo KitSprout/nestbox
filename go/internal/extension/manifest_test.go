@@ -13,7 +13,7 @@ import (
 // full is a manifest that uses every field.
 const full = `{
   "interface": 1, "name": "notes", "version": "1.0.0", "brief": "keep short notes", "x-home": {"any": 1},
-  "needs": {"nestbox": "0.3.0", "programs": ["sh"], "platforms": ["macos", "linux", "plan9"]},
+  "needs": {"nestbox": "0.3.0", "programs": ["sh"], "platforms": ["macos", "linux"]},
   "settings": [
     {"key": "dir", "ask": "Where?", "type": "path", "default": "~/notes"},
     {"key": "port", "ask": "Port", "type": "number", "default": 8420},
@@ -71,6 +71,9 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"setting type", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "colour"}]`), `"colour" is not known`},
 		{"setting twice", top(`"brief": "b", "settings": [{"key": "a", "ask": "A"}, {"key": "a", "ask": "A"}]`), "there twice"},
 		{"default", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "number", "default": "x"}]`), "not a number"},
+		{"null default", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "switch", "default": null}]`), "must be true or false"},
+		{"leading zero", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "number", "choices": ["01", 2]}]`), "is no number"},
+		{"platform", top(`"brief": "b", "needs": {"platforms": ["darwin"]}`), `"darwin" is not linux or macos`},
 		{"default of the choices", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "choices": ["x"], "default": "y"}]`), "none of x"},
 		{"no commands", `{"interface": 1, "name": "notes", "version": "1.0.0", "brief": "b"}`, "no command"},
 		{"command name", strings.Replace(with(""), `"list"`, `"a b c"`, 1), "one or two words"},

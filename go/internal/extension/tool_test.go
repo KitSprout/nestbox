@@ -10,3 +10,13 @@ func TestABriefIsCapitalisedWhateverItsFirstLetter(t *testing.T) {
 		}
 	}
 }
+
+func TestNullIsNoValueOfAList(t *testing.T) {
+	c := Command{Name: "add", Args: []Arg{{Name: "words", Brief: "text", Many: true}}}
+	if _, args, err := c.FromJSON([]byte(`{"words": ["a", null]}`)); err == nil {
+		t.Errorf("taken as %q", args)
+	}
+	if _, args, err := c.FromJSON([]byte(`{"words": ["a", 2]}`)); err != nil || len(args) != 2 || args[1] != "2" {
+		t.Errorf("%q %v", args, err)
+	}
+}
