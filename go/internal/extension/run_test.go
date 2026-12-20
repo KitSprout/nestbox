@@ -107,7 +107,7 @@ func TestTheExampleKeepsNotes(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"../x", "", ".x", "a\tb"} {
-		if res := do("add", map[string]string{"title": bad}, "x"); bad != "" && (res.Code != 1 || res.Reason() == "") {
+		if res := do("add", map[string]string{"title": bad}, "x"); res.Code != 2 || res.Reason() == "" {
 			t.Errorf("the name %q: %+v", bad, res)
 		}
 	}
