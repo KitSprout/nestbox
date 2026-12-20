@@ -85,20 +85,11 @@ func runExtensionsCheck(r *run, c command, p parsed) int {
 	for _, w := range f.Warnings {
 		r.errOut.Diagnostic("warning", w)
 	}
-	switch {
-	case f.OK:
+	if f.OK {
 		r.say("%s can be installed.", what)
 		return api.ExitOK
-	case len(f.Problems) == 1:
-		r.errf("%s", f.Error.Message)
-	default:
-		r.say("%s has %d problems:", what, len(f.Problems))
-		for _, s := range f.Problems {
-			r.out.Line(2, 4, s)
-		}
-		r.errf("%s cannot be installed", what)
 	}
-	return api.ExitError
+	return r.notInstallable(what, rep)
 }
 
 // oneArgument checks that a command run here was given its one argument.

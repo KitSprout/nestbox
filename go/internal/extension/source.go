@@ -1,0 +1,71 @@
+package extension
+
+import (
+	"context"
+	"errors"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
+)
+
+// official is where an extension given by its name alone is kept.
+const official = "https://github.com/KitSprout/nestbox-"
+
+var (
+	schemeForm = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://`)
+	scpForm    = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+:.`)
+)
+
+// SourceOf reads what the user names to add: an address with a scheme or as
+// user@host:path, a local folder (it holds a slash or starts with . or ~),
+// or the name of one of nestbox's own extensions.
+func SourceOf(text, home, dir string) Source {
+	switch {
+	case schemeForm.MatchString(text), scpForm.MatchString(text):
+		return Source{Kind: FromGit, Address: text}
+	case strings.Contains(text, "/"), strings.HasPrefix(text, "."), strings.HasPrefix(text, "~"):
+		return Source{Kind: FromFolder, Address: FullPath(text, home, dir)}
+	}
+	return Source{Kind: FromGit, Address: official + text}
+}
+
+// lockWait is how long a change of the extensions waits for another one.
+const lockWait = 2 * time.Second
+
+// Lock keeps other changes of the installed extensions out until release.
+func Lock(lay layout.Layout, clk clock.Clock) (release func(), err error) {
+	if err := fsx.EnsureDir(lay.Extensions()); err != nil {
+		return nil, err
+	}
+	release, err = fsx.LockWithin(context.Background(), clk, lay.ExtensionsLock(), lockWait)
+	if errors.Is(err, fsx.ErrLocked) {
+		return nil, errors.New("another command is changing the extensions; try again in a moment")
+	}
+	return release, err
+}
+
+// Data says whether data of an extension of this name is kept.
+func Data(lay layout.Layout, name string) bool {
+	entries, err := os.ReadDir(lay.ExtensionData(name))
+	return err == nil && len(entries) > 0
+}
+
+// Remove takes an extension away: its record first, so that its commands are
+// gone at once, then its code, its secret settings and, when there is
+// nothing in it, its folder. Its data is kept.
+func Remove(lay layout.Layout, name string) error {
+	if err := os.Remove(lay.ExtensionRecord(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	err := errors.Join(os.RemoveAll(lay.ExtensionSecrets(name)), os.RemoveAll(lay.ExtensionVersion(name, "")),
+		os.RemoveAll(lay.ExtensionDataPrev(name)))
+	if !Data(lay, name) {
+		err = errors.Join(err, os.RemoveAll(lay.Extension(name)))
+	}
+	return err
+}

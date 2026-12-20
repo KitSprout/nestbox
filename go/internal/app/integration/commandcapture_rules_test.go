@@ -224,6 +224,11 @@ func (s *capStage) runChecked(cp *capture, c *decl.Command, r capRun) {
 		s.m.termEnv = []string{"COLUMNS=" + r.columns}
 		defer func() { s.m.termEnv = old }()
 	}
+	if r.answer != "" {
+		old := s.m.termAnswer
+		s.m.termAnswer = r.answer
+		defer func() { s.m.termAnswer = old }()
+	}
 	var res result
 	if r.term {
 		out, code := s.m.onTerminal(args...)

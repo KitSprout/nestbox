@@ -212,11 +212,8 @@ func (r *run) mayRun(c command, session bool) *api.Error {
 			return nil
 		}
 		return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed, Message: extension.NotAllowed(c.ext.Name, c.extCommand.Name)}
-	case session || !r.env.Terminal:
-		return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed,
-			Message: "N" + decl.NotOwnTerminal[1:] + "; run it in your own terminal on the host."}
 	}
-	return nil
+	return r.ownTerminal()
 }
 
 func (r *run) startExtension(c command, values extension.Values, dir string, session bool) int {

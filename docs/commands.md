@@ -312,6 +312,63 @@ $ nestbox events ack evt-1
 
 Extensions: programs of their own that add commands to nestbox.
 
+### `nestbox extensions`
+
+List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
+
+The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value) or when a command is turned off because it needs a newer nestbox; the reason says which.
+
+Kind: query.
+
+A list with the columns NAME, VERSION, STATE, REASON, DESCRIPTION; `-q` prints only the names, one per line.
+
+```console
+# List the installed extensions and whether each can be used.
+$ nestbox extensions
+```
+
+### `nestbox extensions add <path> [--as <name>]`
+
+Add an extension: show what it is, what it runs and what it needs, ask for its settings and which sessions may run its actions, then ask yes or no. Nothing is written before the yes. It runs in its folder, so a change there takes effect at once.
+
+An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Its queries can be run by every session; an action only by the sessions of the folders you name, and by sessions you open yourself with `claude` only when you allow that too. It needs a terminal of your own.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--as <name>` | the name its commands start with, instead of its own |
+
+```console
+# Add the extension in the folder notes.
+$ nestbox extensions add ./notes
+
+# Add it under another name, beside the first one.
+$ nestbox extensions add ./notes --as work-notes
+```
+
+### `nestbox extensions set <name>`
+
+Ask an extension's settings again and which sessions may run its actions, each with its present value, which Enter keeps; then ask yes or no. It needs a terminal of your own.
+
+Kind: change.
+
+```console
+# Go through the settings of notes; Enter keeps a value.
+$ nestbox extensions set notes
+```
+
+### `nestbox extensions remove <name>`
+
+Remove an extension after a yes or no: its commands, settings and what sessions may run go. The data nestbox keeps for it stays and is used again when it is added under the same name; a folder it runs in is not touched.
+
+Kind: change.
+
+```console
+# Remove notes.
+$ nestbox extensions remove notes
+```
+
 ### `nestbox extensions check <path>`
 
 Check the extension in a folder: its nestbox-extension.json, the files its commands run and what it needs of this host. Nothing of it is run or installed. The exit code is 1 when it cannot be installed.

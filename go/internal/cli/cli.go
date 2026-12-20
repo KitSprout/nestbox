@@ -8,6 +8,7 @@
 package cli
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -134,6 +135,7 @@ type run struct {
 	zone     *time.Location
 	// cmd is the command being run.
 	cmd  command
+	in   *bufio.Reader // what is typed at the questions of one command
 	sig  <-chan os.Signal
 	stop func()
 }
@@ -865,7 +867,11 @@ var locals = map[string]func(*run, command, parsed) int{
 	"diag perf":     runPerf,
 	"diag bundle":   runBundle,
 
-	"extensions check": runExtensionsCheck,
+	"extensions":        runExtensions,
+	"extensions add":    runExtensionsAdd,
+	"extensions set":    runExtensionsSet,
+	"extensions remove": runExtensionsRemove,
+	"extensions check":  runExtensionsCheck,
 }
 
 // VersionForm is the answer of nestbox version --json. The release's check

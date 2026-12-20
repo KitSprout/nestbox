@@ -17,6 +17,13 @@ import (
 func extensionDecls() []*decl.Decl {
 	d := decl.New("extensions")
 	d.Command(decl.Command{Name: "extensions check", Synopsis: "nestbox extensions check <path>", Kind: decl.CommandQuery, NoFields: true})
+	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions", Kind: decl.CommandQuery, List: &decl.List{Rows: "extensions",
+		Empty: "No extensions installed.", Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"},
+			{Head: "STATE", Field: "state"}, {Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
+	d.Command(decl.Command{Name: "extensions add", Synopsis: "nestbox extensions add <path> [--as <name>]", Kind: decl.CommandChange,
+		Flags: []decl.Flag{{Name: "as", Value: "name"}}, Cancelled: "Not added."})
+	d.Command(decl.Command{Name: "extensions set", Synopsis: "nestbox extensions set <name>", Kind: decl.CommandChange})
+	d.Command(decl.Command{Name: "extensions remove", Synopsis: "nestbox extensions remove <name>", Kind: decl.CommandChange, Cancelled: "Not removed."})
 	d.Command(decl.Command{Name: "status", Synopsis: "nestbox status", Kind: decl.CommandQuery})
 	return []*decl.Decl{d}
 }
@@ -79,5 +86,158 @@ func TestExtensionsCheckSaysWhatIsWrong(t *testing.T) {
 	var f checkForm
 	if err := json.Unmarshal([]byte(out), &f); err != nil || code != 1 || f.OK || f.Error == nil || f.Name != "set" || len(f.Warnings) != 1 {
 		t.Errorf("as JSON: %d %s", code, out)
+	}
+}
+
+// manage runs a command that asks, with the lines typed at its questions.
+func manage(env Env, typed []string, args ...string) (int, string, string) {
+	env.Stdin = strings.NewReader(strings.Join(typed, "\n") + "\n")
+	env.Folders = func() []string { return []string{"entry", "web", "docs"} }
+	return runDemo(env, args...)
+}
+
+const askingManifest = `{"interface": 1, "name": "asks", "version": "1.2.3", "brief": "ask for things", "needs": {"programs": ["sh"]},
+	"settings": [{"key": "dir", "ask": "Where", "type": "path"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
+		{"key": "lan", "ask": "Open it?", "type": "switch"}, {"key": "mode", "ask": "Mode", "choices": ["a", "b"], "optional": true}],
+	"commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]},
+		{"name": "put", "kind": "action", "brief": "put", "run": ["sh", "-c", "echo \"$NESTBOX_EXT_SET_DIR $NESTBOX_EXT_SET_PORT $NESTBOX_EXT_SET_LAN ${NESTBOX_EXT_SET_MODE-none}\""]},
+		{"name": "drop", "kind": "action", "brief": "drop", "run": ["sh"]}]}`
+
+func TestAddAsksThenInstalls(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	writeExtension(t, home, "asks", askingManifest, nil)
+
+	// Nothing is written before the yes.
+	for name, typed := range map[string][]string{"no": {"~/x", "", "", "", "", "", ""}, "ended": {"~/x", ""}} {
+		if code, out, _ := manage(env, typed, "extensions", "add", "./asks"); code != 0 || !strings.HasSuffix(out, "Not added.\n") {
+			t.Errorf("%s: %d\n%s", name, code, out)
+		}
+		if _, err := os.Stat(env.Layout.Extension("asks")); !os.IsNotExist(err) {
+			t.Errorf("%s: something was written", name)
+		}
+	}
+	code, out, _ := manage(env, []string{"", "my things", "x", "8080", "y", "c", "a", "shop", "web docs", "y", "y"}, "extensions", "add", "./asks")
+	want := `asks 1.2.3
+  Ask for things
+  From:  ~/asks (runs in place)
+  Runs:  sh, as your user
+  Needs: sh
+
+Commands
+  asks see  see
+  asks put  put (sessions: only if you allow it)
+  asks drop  drop (sessions: only if you allow it)
+
+Permissions: none needed
+
+Settings
+  Where:   It needs a value.
+  Where:   Port [80]:   "x" is not a number.
+  Port [80]:   Open it? [y/N]   Mode (a, b) [none]:   "c" is none of a, b.
+  Mode (a, b) [none]: 
+Let sessions run the actions of asks: put, drop?
+(no, all, folder names, or each to be asked one by one) [no]:   No folder named "shop"; the folders are entry, web, docs.
+(no, all, folder names, or each to be asked one by one) [no]: Also sessions you open yourself with 'claude'? [y/N] Add asks? [y/N] asks was added; run 'nestbox help asks' to see its commands.
+`
+	if code != 0 || out != want {
+		t.Errorf("add: %d\n%s\nwant\n%s", code, out, want)
+	}
+	if _, out, _ := runDemo(env, "asks", "put"); out != home+"/my things 8080 1 a\n" {
+		t.Errorf("the settings reach the program as %q", out)
+	}
+	x, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "asks")
+	if err != nil || !x.Record.Allowed["drop"].In("docs") || x.Record.Allowed["put"].In("entry") || !x.Record.Allowed["put"].ByHand {
+		t.Errorf("allowed: %+v %v", x.Record.Allowed, err)
+	}
+
+	// set keeps what Enter is pressed at; an optional value can go.
+	code, out, _ = manage(env, []string{"", "", "", "-", "each", "", "", "no", "n", "y"}, "extensions", "set", "asks")
+	if code != 0 || !strings.HasSuffix(out, "Change asks? [y/N] asks was changed.\n") {
+		t.Errorf("set: %d\n%s", code, out)
+	}
+	if _, out, _ := runDemo(env, "asks", "put"); out != home+"/my things 8080 1 none\n" {
+		t.Errorf("after set the settings reach the program as %q", out)
+	}
+	x, _ = extension.Open(env.Layout, extension.ThisHost("0.3.0"), "asks")
+	if !x.Record.Allowed["put"].In("web") || x.Record.Allowed["drop"].In("web") || x.Record.Allowed["drop"].ByHand {
+		t.Errorf("after set allowed: %+v", x.Record.Allowed)
+	}
+}
+
+func TestAddRefusesWhatCannotBeInstalled(t *testing.T) {
+	env := demo(t, nil)
+	writeExtension(t, env.Layout.Home, "empty", `{"interface": 1}`, nil)
+	for _, c := range []struct {
+		args, errOut string
+		code         int
+	}{
+		{"./demo", `error: an extension named "demo" is already installed; run 'nestbox extensions add ./demo --as <name>' to give it another name`, 1},
+		{"./demo --as status", `error: "status" is a word of nestbox's own; run`, 1},
+		{"./demo --as context", `error: "context" is a word of nestbox's own; run`, 1},
+		{"./demo --as schedule", `error: "schedule" is a word of nestbox's own; run`, 1},
+		{"./demo --as Demo", `error: option --as: "Demo" is not a name for an extension`, 2},
+		{"./empty", "error: ~/empty cannot be installed", 1},
+		{"./nothing", "error: ~/nothing cannot be installed: there is no nestbox-extension.json", 1},
+	} {
+		if code, _, errOut := manage(env, nil, append([]string{"extensions", "add"}, strings.Fields(c.args)...)...); code != c.code || !strings.HasPrefix(errOut, c.errOut) {
+			t.Errorf("%s: %d %s", c.args, code, errOut)
+		}
+	}
+	for _, args := range []string{"add ./demo --as two", "set demo", "remove demo"} {
+		env.Terminal, env.FromClaude = true, func() bool { return true }
+		if code, _, errOut := manage(env, []string{"y", "y", "y"}, append([]string{"extensions"}, strings.Fields(args)...)...); code != 3 || !strings.HasPrefix(errOut, "error: not from a terminal of your own") {
+			t.Errorf("%s from a session: %d %s", args, code, errOut)
+		}
+	}
+}
+
+func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
+	env := demo(t, nil)
+	if code, out, _ := manage(env, []string{"all", "", "y"}, "extensions", "add", "./demo", "--as", "demo-two"); code != 0 ||
+		!strings.HasPrefix(out, "demo 1.0.0, added as demo-two\n") {
+		t.Fatalf("add --as: %d\n%s", code, out)
+	}
+	if code, out, _ := runDemo(env, "demo-two", "say", "hi"); code != 0 || out != "user says hi\n" {
+		t.Errorf("the second one: %d %s", code, out)
+	}
+	data := env.Layout.ExtensionData("demo-two")
+	if err := os.WriteFile(filepath.Join(data, "kept"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runDemo(env, "extensions"); code != 0 || out != "NAME  VERSION  STATE  REASON  DESCRIPTION\n"+
+		"demo  1.0.0  problem  \"watch\" is turned off: the field \"stream\" is not known to this version of nestbox; a newer one may know it  show a thing\n"+
+		"demo-two  1.0.0  problem  \"watch\" is turned off: the field \"stream\" is not known to this version of nestbox; a newer one may know it  show a thing\n" {
+		t.Errorf("the list: %d\n%s", code, out)
+	}
+	_, out, _ := runDemo(env, "extensions", "--json")
+	var l struct{ extension.Listing }
+	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Extensions) != 2 || !l.Extensions[1].Commands[2].Sessions.All || l.Extensions[0].Commands[2].Sessions.All {
+		t.Errorf("as JSON: %v\n%s", err, out)
+	}
+
+	if code, out, _ := manage(env, []string{"n"}, "extensions", "remove", "demo-two"); code != 0 || !strings.HasSuffix(out, "Not removed.\n") {
+		t.Errorf("remove, no: %d %s", code, out)
+	}
+	if code, out, _ := manage(env, []string{"y"}, "extensions", "remove", "demo-two"); code != 0 ||
+		out != "Remove demo-two? Its data is kept in ~/data/extensions/demo-two/data. [y/N] demo-two was removed; its data is kept in ~/data/extensions/demo-two/data.\n" {
+		t.Errorf("remove: %d %s", code, out)
+	}
+	if code, _, errOut := runDemo(env, "demo-two", "say", "hi"); code != 2 || !strings.Contains(errOut, `unknown command "demo-two say hi"`) {
+		t.Errorf("a removed extension's command: %d %s", code, errOut)
+	}
+	if _, out, _ := manage(env, []string{"", "", "n"}, "extensions", "add", "./demo", "--as", "demo-two"); !strings.Contains(out, "kept from before in ~/data/extensions/demo-two/data, used again") {
+		t.Errorf("added again:\n%s", out)
+	}
+	// With --json the questions go to standard error.
+	if code, out, errOut := manage(env, []string{"", "", "y"}, "extensions", "set", "demo", "--json"); code != 0 || !strings.Contains(errOut, "Change demo? [y/N]") ||
+		!json.Valid([]byte(out)) || !strings.Contains(out, `"message": "demo was changed."`) {
+		t.Errorf("set --json: %d %s%s", code, out, errOut)
+	}
+	if code, out, _ := manage(env, []string{"y"}, "extensions", "remove", "demo"); code != 0 || out != "Remove demo? [y/N] demo was removed.\n" {
+		t.Errorf("remove without data: %d %s", code, out)
+	}
+	if _, err := os.Stat(env.Layout.Extension("demo")); !os.IsNotExist(err) {
+		t.Errorf("the folder of an extension without data stays: %v", err)
 	}
 }
