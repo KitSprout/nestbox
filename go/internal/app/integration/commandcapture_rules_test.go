@@ -325,8 +325,16 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 		// Rule: an answer that is an object has its schema, and one whose
 		// form docs/json.md documents has each documented field, of its
 		// type, unless --fields chose others.
-		if res.code == 0 && strings.HasPrefix(out, "{") && json.Valid([]byte(out)) &&
-			!slices.ContainsFunc(args, func(a string) bool { return a == "--fields" || strings.HasPrefix(a, "--fields=") }) &&
+		chosen := slices.ContainsFunc(args, func(a string) bool { return a == "--fields" || strings.HasPrefix(a, "--fields=") })
+		if c != nil && c.JSONLines && res.code == 0 && out != "" && !chosen && !slices.Contains(args, "--debug") {
+			for _, l := range strings.Split(out, "\n") {
+				if err := docgen.CheckJSON(*c, []byte(l)); err != nil {
+					bad("a line not as docs/json.md says: %v", err)
+					break
+				}
+			}
+		}
+		if res.code == 0 && strings.HasPrefix(out, "{") && json.Valid([]byte(out)) && !chosen &&
 			!strings.HasPrefix(strings.Join(args, " "), "logs") {
 			var doc map[string]any
 			if _ = json.Unmarshal([]byte(out), &doc); doc["schema"] == nil {

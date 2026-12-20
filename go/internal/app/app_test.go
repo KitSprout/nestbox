@@ -72,7 +72,7 @@ func TestVersionJSONSaysWhetherThisIsTheTestsOwnBuild(t *testing.T) {
 }
 
 func TestUnknownArgumentsAreAUsageError(t *testing.T) {
-	for _, args := range [][]string{nil, {"nope"}, {"version", "extra"}, {"version", "--json", "x"}} {
+	for _, args := range [][]string{{"nope"}, {"version", "extra"}, {"version", "--json", "x"}} {
 		var out, errOut bytes.Buffer
 		if code := Main(args, &out, &errOut); code != 2 {
 			t.Errorf("Main(%q) exit code %d, want 2", args, code)

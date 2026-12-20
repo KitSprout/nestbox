@@ -15,7 +15,7 @@ import (
 const jsonIntro = "What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no " +
 	"terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. " +
 	"It runs as the user nestbox runs as, on the same host.\n\n" +
-	"- **What stays.** Every answer listed here is an object with `schema`, the version of its form. `--fields` picks the fields of the rows of a list, and leaves the rest of the answer as it is; in an answer that is not a list it picks from the whole, so name `schema` there to get it. While that number stays the same, a " +
+	"- **What stays.** Every answer listed here is an object with `schema`, the version of its form (`logs` gives one object a line, with `v`). `--fields`, where the command takes it, picks the fields of the rows of a list, and leaves the rest of the answer as it is; in an answer that is not a list it picks from the whole, so name `schema` (in `logs`, `v`) there to get it. While that number stays the same, a " +
 	"field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A field " +
 	"that is not listed here, and the JSON of a command that is not, may change.\n" +
 	"- **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for " +
@@ -42,6 +42,9 @@ func jsonForms(decls []*decl.Decl) (string, error) {
 				return "", err
 			}
 			fmt.Fprintf(b, "## `nestbox %s --json`\n\n%s\n\n", c.Name, prose(firstSentence(c.Help)))
+			if c.JSONNote != "" {
+				fmt.Fprintf(b, "%s\n\n", prose(c.JSONNote))
+			}
 			table(b, []string{"Field", "Type", "Meaning"}, f.rows)
 		}
 	}
@@ -80,7 +83,7 @@ func formOf(c decl.Command) (*form, error) {
 	cut := c.List != nil && c.List.Limit > 0
 	f.shared("truncated", "true or false", "whether rows were left out at the limit", cut)
 	f.shared("total", "number", "how many rows match, those left out included", cut)
-	f.shared("schema", "number", "the version of this answer's form", true)
+	f.shared("schema", "number", "the version of this answer's form", !c.JSONLines)
 	return f, nil
 }
 
@@ -187,8 +190,9 @@ func kindOf(t reflect.Type) (string, reflect.Type) {
 	return "number", nil
 }
 
-// CheckJSON says which documented fields an answer of the command does not
-// give as the document says; nil when it gives them all.
+// CheckJSON says which documented fields an answer of the command, or one line
+// of it when it prints an object a line, does not give as the document says;
+// nil when it gives them all.
 func CheckJSON(c decl.Command, answer []byte) error {
 	f, err := formOf(c)
 	if err != nil {

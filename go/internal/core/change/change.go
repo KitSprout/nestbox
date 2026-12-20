@@ -7,9 +7,11 @@
 package change
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,6 +69,12 @@ type Timer interface{ Stop() bool }
 // its retries.
 type Kind struct {
 	Name string
+	// Content, when set, is a value of the type Plan reads the content
+	// into: a proposal with a field that type does not have is refused, so
+	// nothing that was asked for is dropped unsaid. A field with the tag
+	// set:"nestbox" is nestbox's own: only its own proposals and reverts
+	// may have it.
+	Content any
 	// Plan computes what the content would do. It runs in the loop and
 	// reads only the database and the facts. An error made with Refuse is
 	// a refusal for the content, recorded as change_refused.
@@ -407,6 +415,69 @@ func (s *Service) sourceOf(c Caller) string {
 	return c.String()
 }
 
+// unknownField refuses a content with a field its kind does not have, or one
+// that only nestbox writes, naming those a proposer writes.
+func unknownField(k Kind, p Proposal) error {
+	if k.Content == nil {
+		return nil
+	}
+	t := reflect.TypeOf(k.Content)
+	d := json.NewDecoder(bytes.NewReader(p.Content))
+	d.DisallowUnknownFields()
+	name := ""
+	if err := d.Decode(reflect.New(t).Interface()); err != nil {
+		_, name, _ = strings.Cut(err.Error(), "unknown field ")
+	} else if p.Caller.Class != 0 && p.RevertOf == "" {
+		name = ownField(t, p.Content)
+	}
+	if name == "" {
+		return nil // right, or not read at all, which the kind's Plan says
+	}
+	return &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
+		Message: fmt.Sprintf("A change of kind %s has no field %s; its fields are %s.", k.Name, name, strings.Join(fieldsOf(t), ", "))}
+}
+
+// ownField is a field of the content, quoted, that only nestbox writes.
+func ownField(t reflect.Type, content json.RawMessage) string {
+	var given map[string]json.RawMessage
+	_ = json.Unmarshal(content, &given)
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if f.Tag.Get("set") != "nestbox" {
+			continue
+		}
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		for g := range given {
+			if strings.EqualFold(g, name) {
+				return strconv.Quote(g)
+			}
+		}
+	}
+	return ""
+}
+
+// fieldsOf are the names of the fields a proposer writes, those of a part in
+// brackets after it.
+func fieldsOf(t reflect.Type) []string {
+	var out []string
+	for i := range t.NumField() {
+		f := t.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "" || name == "-" || f.Tag.Get("set") == "nestbox" {
+			continue
+		}
+		inner := f.Type
+		if inner.Kind() == reflect.Pointer {
+			inner = inner.Elem()
+		}
+		if inner.Kind() == reflect.Struct {
+			name += " (" + strings.Join(fieldsOf(inner), ", ") + ")"
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
 // Propose submits a change: one that needs a confirmation is kept pending,
 // any other applied at once and recorded.
 func (s *Service) Propose(p Proposal) (Proposed, error) {
@@ -414,6 +485,9 @@ func (s *Service) Propose(p Proposal) (Proposed, error) {
 	if !ok {
 		return Proposed{}, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
 			Message: fmt.Sprintf("nestbox has no change kind %q.", p.Kind)}
+	}
+	if err := unknownField(k, p); err != nil {
+		return Proposed{}, err
 	}
 	plan, err := k.Plan(PlanRequest{Content: p.Content, Caller: p.Caller, RevertOf: p.RevertOf})
 	if err != nil {

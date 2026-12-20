@@ -121,6 +121,15 @@ func (w *world) open(id, folder string, seq string) {
 	w.h.Settle()
 }
 
+// title gives a recorded session a title.
+func (w *world) title(id, title string) {
+	for i := range w.sessions {
+		if w.sessions[i].ID == id {
+			w.sessions[i].Title = title
+		}
+	}
+}
+
 // end marks a session archived, as sessions does.
 func (w *world) end(id string) {
 	for i := range w.sessions {

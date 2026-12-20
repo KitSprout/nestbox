@@ -116,12 +116,17 @@ type Row struct {
 	Message
 	Status
 	From string `json:"from" doc:"the sender as the list shows it"`
-	To   string `json:"to" doc:"the receiver as the list shows it"`
-	Text string `json:"text" doc:"the first words"`
+	// FromTitle is the sending session's title as it is now.
+	FromTitle string `json:"from_title,omitempty" doc:"the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing"`
+	To        string `json:"to" doc:"the receiver as the list shows it"`
+	Text      string `json:"text" doc:"the first words"`
 	// SessionAddresses gives the address of each session the status
 	// names by its id (claimed_by, read_by, the history's by), when known.
 	SessionAddresses map[string]string `json:"session_addresses,omitempty" doc:"the address of each session named by its id, by that id"`
 }
+
+// sender is the sender with its session's title, for a text.
+func (r Row) sender() string { return messaging.SenderText(r.From, r.FromTitle) }
 
 // sessionName names a session the status records by its id: its address,
 // or "session <id>" when none is known.
@@ -140,6 +145,13 @@ func (r Row) stepBy(s Step) string {
 		return s.By
 	}
 	return r.sessionName(s.By)
+}
+
+// withNames adds the sender's title and the addresses of the sessions the
+// status names.
+func (r Row) withNames(addresses, titles map[string]string) Row {
+	r.FromTitle = titles[r.Source.ID]
+	return r.withAddresses(addresses)
 }
 
 // withAddresses adds the addresses of the sessions the status names.
@@ -213,12 +225,12 @@ func toText(m Message) string {
 }
 
 // present is how a message is brought into a session of folder in
-// full: nestbox's header and note, then the body, cut to max characters. A
+// full: nestbox's header, with the title of the sending session, and note, then the body, cut to max characters. A
 // message from a program or nestbox is data, one from another session
 // a peer request unless the receiver's peer_messages says data.
-func (m *Module) present(msg Message, folder string, max int) string {
+func (m *Module) present(msg Message, title, folder string, max int) string {
 	data := msg.Source.Type != SourceSession || messaging.DataFor(m.c.Settings(), folder)
-	return messaging.Present(messaging.Header{ID: msg.ID, From: fromText(msg), Data: data}, msg.Body, max)
+	return messaging.Present(messaging.Header{ID: msg.ID, From: fromText(msg), Title: title, Data: data}, msg.Body, max)
 }
 
 // oneLine is the text whole on one line, its line breaks and runs of

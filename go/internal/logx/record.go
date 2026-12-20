@@ -104,6 +104,25 @@ func (r Record) Attr(key string) string {
 var fieldNames = map[string]bool{"v": true, "t": true, "lvl": true, "comp": true, "op": true, "msg": true,
 	"cid": true, "folder": true, "session": true, "pid": true, "code": true, "err": true, "dur_ms": true, "kind": true}
 
+// RecordForm is the documented form of a record as a line of JSON: the
+// record's own fields. Its attributes follow them and are not documented.
+type RecordForm struct {
+	V       int       `json:"v" doc:"the version of the record's form"`
+	T       time.Time `json:"t" doc:"when it was written"`
+	Level   string    `json:"lvl" doc:"debug, info, warn or error"`
+	Comp    string    `json:"comp" doc:"the part of nestbox that wrote it"`
+	Op      string    `json:"op" doc:"the operation or step"`
+	Msg     string    `json:"msg" doc:"what happened, a short sentence"`
+	CID     string    `json:"cid,omitempty" doc:"the request it belongs to, as --cid takes it"`
+	Folder  string    `json:"folder,omitempty" doc:"the folder's short name"`
+	Session string    `json:"session,omitempty" doc:"the session's id"`
+	PID     int       `json:"pid,omitempty" doc:"the process it is about"`
+	Code    string    `json:"code,omitempty" doc:"the reason as a code, on a warning or an error"`
+	Err     string    `json:"err,omitempty" doc:"the error's text"`
+	DurMS   int64     `json:"dur_ms,omitempty" doc:"how long it took, in milliseconds"`
+	Kind    string    `json:"kind,omitempty" doc:"span for a timing record"`
+}
+
 // Encode returns r as one JSON line, its fields in a fixed order.
 func Encode(r Record) []byte {
 	var b bytes.Buffer

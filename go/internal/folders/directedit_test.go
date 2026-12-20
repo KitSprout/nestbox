@@ -3,6 +3,7 @@ package folders_test
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"nestbox/internal/core"
@@ -79,12 +80,10 @@ func TestAConfirmedDirectEditAddsAndRemovesThroughTheFoldersOwnSteps(t *testing.
 	if len(ed.props) != 2 || ed.props[1].NeedsConfirm {
 		t.Fatalf("the removal asked for a second confirmation: %+v", ed.props)
 	}
-	// The same source from a terminal counts for nothing.
+	// The same source from a terminal is refused.
 	body, _ = json.Marshal(folders.AddContent{Path: w.dir("web"), Source: "direct_edit:" + ed.props[0].ID})
 	r := w.h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: folders.KindAdd, Content: body})
-	var p change.Proposed
-	w.h.Decode(r, &p)
-	if !r.OK || !p.NeedsConfirm {
-		t.Fatal("a terminal's add skipped the confirmation")
+	if r.OK || !strings.Contains(r.Error.Message, `no field "source"`) {
+		t.Fatalf("a terminal's add with a source: %+v", r)
 	}
 }

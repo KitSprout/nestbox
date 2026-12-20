@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/logx"
 	"nestbox/internal/textfmt"
@@ -25,12 +26,14 @@ type ExpiryContent struct {
 
 // AddContent is the content of the change that adds a folder.
 type AddContent struct {
-	Path    string         `json:"path"`
-	Short   string         `json:"short,omitempty"`
+	Path  string `json:"path"`
+	Short string `json:"short,omitempty"`
+	// Name is Short as the command's --name calls it.
+	Name    string         `json:"name,omitempty"`
 	Expires *ExpiryContent `json:"expires,omitempty"`
 	// Source is set by the warden only, for an add that carries out a
 	// confirmed direct edit of folders.toml.
-	Source string `json:"source,omitempty"`
+	Source string `json:"source,omitempty" set:"nestbox"`
 }
 
 // addDetails is what the plan decided and the apply follows: the resolved
@@ -87,6 +90,12 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	if err := json.Unmarshal(r.Content, &ac); err != nil || ac.Path == "" {
 		return change.Plan{}, refuse("bad_content", "Adding a folder needs its path.")
 	}
+	switch {
+	case ac.Short == "":
+		ac.Short = ac.Name
+	case ac.Name != "" && ac.Name != ac.Short:
+		return change.Plan{}, refuse("bad_content", "name and short are the same field of an add; give one of them.")
+	}
 	exp, err := m.resolveExpiry(ac.Expires)
 	if err != nil {
 		return change.Plan{}, err
@@ -135,7 +144,11 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	if refusal != nil {
 		return change.Plan{}, refusal
 	}
-	wait := shortDuration(keyAddWait.Get(m.c.Settings()))
+	// The command waits for the service; a session's tools answer at once.
+	timing := fmt.Sprintf("now; waits up to %s for the service to come online", shortDuration(keyAddWait.Get(m.c.Settings())))
+	if r.Caller.Class == decl.ToolProcess {
+		timing = "now; confirm_change does not wait for the service to come online, 'nestbox status' shows when it is"
+	}
 	notes := m.addNotes(d, key, real)
 	shown := m.homeShort(real)
 	sentence := fmt.Sprintf("Add %s as %s and start its service; this trusts %s.", shown, d.Short, m.trustReach(d, key, real))
@@ -154,7 +167,7 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	p := change.Plan{
 		Target:   "folder " + d.Short,
 		Change:   "add " + shown,
-		Timing:   fmt.Sprintf("now; waits up to %s for the service to come online", wait),
+		Timing:   timing,
 		Affected: nil,
 		Notes:    notes,
 		Sentence: sentence,

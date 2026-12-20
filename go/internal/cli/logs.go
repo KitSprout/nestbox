@@ -265,7 +265,7 @@ func runLogs(r *run, c command, p parsed) int {
 	}
 	for _, k := range tail {
 		if r.json {
-			fmt.Fprintf(r.env.Stdout, "%s\n", k.raw)
+			fmt.Fprintf(r.env.Stdout, "%s\n", r.chosenFields(k.raw))
 		} else {
 			r.out.Verbatim(logLine(k.rec, r.zone))
 		}
@@ -274,6 +274,16 @@ func runLogs(r *run, c command, p parsed) int {
 		r.note("... %d more (--limit 0 for all)", total-len(tail))
 	}
 	return api.ExitOK
+}
+
+// chosenFields is a record's line with only the fields --fields names.
+func (r *run) chosenFields(raw []byte) []byte {
+	var m map[string]json.RawMessage
+	if len(r.fields) == 0 || json.Unmarshal(raw, &m) != nil {
+		return raw
+	}
+	b, _ := json.Marshal(r.onlyFields(m))
+	return b
 }
 
 func last(v []string) string {

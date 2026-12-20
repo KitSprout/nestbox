@@ -381,6 +381,13 @@ type Command struct {
 	// while the answer's schema stays the same. A command without one has
 	// JSON whose form may change.
 	JSON any
+	// JSONLines says the command prints one object of the form JSON for each
+	// line, and its lines have a version of their own in place of "schema";
+	// an option that makes it answer otherwise (logs --debug) is told in
+	// JSONNote.
+	// JSONNote, when set, is what its document says beside the fields.
+	JSONLines bool
+	JSONNote  string
 	// JSONArg is the member of the operation's arguments that --json sets to
 	// true, for a command whose JSON form is the full reply and whose text
 	// form is a shorter view of it (status -v).

@@ -244,7 +244,7 @@ func (r *run) dispatchWith(args, shared []string) int {
 		words++
 	}
 	if len(args) == 0 {
-		return r.usage(nil, "no command given")
+		return r.help(nil)
 	}
 	if f, ok := movedTo(args); ok {
 		r.json = slices.Contains(args, "--json") || slices.Contains(shared, "--json")
@@ -828,28 +828,17 @@ func oneLineChange(desc string) (string, []string) {
 	return line + ".", notes
 }
 
-// keyRow is one declared settings key as a command with no operation gets it.
-type keyRow struct {
-	Name         string `json:"name"`
-	Default      string `json:"default"`
-	Scope        string `json:"scope"`
-	Confirmation string `json:"confirmation"`
-	Effect       string `json:"effect"`
-	Description  string `json:"description"`
-	Reserved     string `json:"reserved,omitempty"`
-}
-
-// declaredKeys lists the settings keys every module declares, as a JSON array
-// in the order of the declarations, for the commands that run without a warden.
+// declaredKeys lists the settings keys every module declares, in the order of
+// the declarations, for the commands that run without a warden.
 func declaredKeys(decls []*decl.Decl) json.RawMessage {
-	rows := []keyRow{}
+	rows := []decl.KeyRow{}
 	for _, d := range decls {
 		for _, k := range d.Keys() {
-			rows = append(rows, keyRow{Name: k.Name(), Default: k.Default(), Scope: k.Scope().String(),
+			rows = append(rows, decl.KeyRow{Name: k.Name(), Default: k.Default(), Scope: k.Scope().String(),
 				Confirmation: k.Confirm().String(), Effect: k.Effect().String(), Description: k.Doc(), Reserved: k.Reserved()})
 		}
 	}
-	b, _ := json.Marshal(rows)
+	b, _ := json.Marshal(decl.KeysForm{Keys: rows})
 	return b
 }
 
