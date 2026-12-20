@@ -61,6 +61,10 @@ Update everything the change reaches in the same pull request:
 - **Tests.** A change of behaviour comes with the test that shows it. Tests take a clock instead of the real time
   (the gate's `time` step), and a test that starts processes uses the stand-in Claude Code (`go/internal/fakeclaude`,
   `go/cmd/fakeclaude`), never a real one.
+- **The help**, when a command is added, renamed, removed or takes another option. `nestbox help all` and a command's
+  own help follow its declaration; written by hand in `go/internal/cli/help.go` are the everyday list, the order of
+  `help all` (`allOrder`) and the meanings of the arguments (`argDocs`). `TestTheHelpFollowsEveryDeclaredCommand`, which
+  the gate and GitHub Actions run, fails when a command is missing there, has no example, or its form and its options differ.
 - **The reference documents** in `docs/` (`commands.md`, `settings.md`, `events.md`, `tools.md`, `json.md`,
   `operations.md`, `limits.md`) are generated from the program's declarations and are not edited by hand. The product page's reference
   pages are made from the first three. Change the declaration in `go/`, then regenerate them and review the diff:

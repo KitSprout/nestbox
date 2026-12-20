@@ -17,6 +17,8 @@ Commands:
   settings                    show settings
   settings set <key> <value>  change a setting
 
-Run 'nestbox help all' for the other commands (claude, update, login, usage, logs, diag, backup, inbox, blocked, install).
+Others, listed by 'nestbox help all':
+  folders, expire, claude, update, login, usage, time, logs, diag, backup, inbox, blocked, install, uninstall, autostart, version
+
 Run 'nestbox help <command>' for more about a command.
 Every command on the web: https://kitsprout.github.io/nestbox/commands/

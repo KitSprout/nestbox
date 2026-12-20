@@ -64,7 +64,7 @@ func (r *run) aboutNoun(name string, group []command) string {
 }
 
 // everydayHelp is the help of the program: the everyday commands, one line
-// each, and where the others are.
+// each. A test holds it to the declared commands.
 var everydayHelp = []string{
 	aboutNestbox,
 	"",
@@ -83,10 +83,6 @@ var everydayHelp = []string{
 	"  changes                     list changes waiting for your answer",
 	"  settings                    show settings",
 	"  settings set <key> <value>  change a setting",
-	"",
-	"Run 'nestbox help all' for the other commands (claude, update, login, usage, logs, diag, backup, inbox, blocked, install).",
-	"Run 'nestbox help <command>' for more about a command.",
-	onTheWeb,
 }
 
 // everyday prints the help of the program.
@@ -98,6 +94,38 @@ func (r *run) everyday() {
 		}
 		r.out.Verbatim(l)
 	}
+	o := r.out
+	o.Blank()
+	o.Heading("Others, listed by 'nestbox help all':")
+	o.Line(2, 2, strings.Join(r.otherWords(), ", "))
+	o.Blank()
+	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
+	o.Verbatim(onTheWeb)
+}
+
+// otherWords are the first words of the commands help all lists, in its
+// order, without those the program's help shows already.
+func (r *run) otherWords() []string {
+	var words []string
+	for _, c := range r.others() {
+		w := c.words[0]
+		if !slices.Contains(everydayNames, w) && !slices.Contains(words, w) {
+			words = append(words, w)
+		}
+	}
+	return words
+}
+
+// others are the commands outside the program's help, in the order of help all.
+func (r *run) others() []command {
+	var others []command
+	for _, c := range r.t.cmds {
+		if !slices.Contains(everydayNames, c.Name) {
+			others = append(others, c)
+		}
+	}
+	slices.SortStableFunc(others, func(a, b command) int { return allRank(a) - allRank(b) })
+	return others
 }
 
 // everydayNames are the commands the program's help lists.
@@ -113,15 +141,8 @@ func (r *run) allList() {
 	o.Line(0, 7, "Usage: nestbox <command> [options]")
 	o.Blank()
 	o.Heading("Commands:")
-	var others []command
-	for _, c := range r.t.cmds {
-		if !slices.Contains(everydayNames, c.Name) {
-			others = append(others, c)
-		}
-	}
-	slices.SortStableFunc(others, func(a, b command) int { return allRank(a) - allRank(b) })
 	var rows [][2]string
-	for _, c := range others {
+	for _, c := range r.others() {
 		rows = append(rows, [2]string{shortForm(c), c.Brief})
 	}
 	o.Entries(2, rows)
