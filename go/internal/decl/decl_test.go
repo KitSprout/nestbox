@@ -41,7 +41,7 @@ func sample(module string) *Decl {
 	d.Key(testKey{"usage.interval", Host})
 	d.Code(testCode{"folder_down"})
 	d.Op(Op{Name: "status", Kind: Query, Reply: statusReply{}, Doc: "The host's status."})
-	d.Tool(Tool{Name: "status", Op: "status", Description: "Show the host's status.",
+	d.Tool(Tool{Name: "status", Op: "status", Description: "Show the host's status.", Group: "status",
 		Schema: json.RawMessage(`{"type":"object"}`)})
 	d.Command(Command{Name: "status", Synopsis: "nestbox status [--json]", Kind: CommandQuery, Op: "status",
 		Flags: []Flag{{Name: "verbose", Short: false, Doc: "Print more."}}, Examples: []Example{{Line: "nestbox status", Doc: "Show it."}},
@@ -111,6 +111,7 @@ func TestCheckFindsBadShapesAndDanglingReferences(t *testing.T) {
 		`tool "show": the description must be one sentence`,
 		`tool "list": the description must be one sentence`,
 		`tool "ask": the description must be one sentence`,
+		`tool "show": no group, or a group that is not a lowercase name`,
 		`command "status": operation "missing_op" is not declared`,
 		`bad: migration versions must rise from 1`,
 	} {
@@ -191,9 +192,9 @@ func TestCheckRequiresAToolOfAChangeOperationToBeEntryOnly(t *testing.T) {
 	d := New("m")
 	d.Op(Op{Name: "set", Kind: Change}, Op{Name: "show", Kind: Query})
 	d.Tool(
-		Tool{Name: "set_open", Op: "set", Description: "Set a value."},
-		Tool{Name: "set_entry", Op: "set", Description: "Set a value from the entry.", EntryOnly: true},
-		Tool{Name: "show_open", Op: "show", Description: "Show a value."},
+		Tool{Name: "set_open", Op: "set", Description: "Set a value.", Group: "values"},
+		Tool{Name: "set_entry", Op: "set", Description: "Set a value from the entry.", EntryOnly: true, Group: "values"},
+		Tool{Name: "show_open", Op: "show", Description: "Show a value.", Group: "values"},
 	)
 	got := joined(Check(d))
 	if !strings.Contains(got, `tool "set_open": a tool of the change operation "set" must be entry-only`) {

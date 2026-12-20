@@ -398,21 +398,21 @@ func (*Module) Declare(d *decl.Decl) {
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
 	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, when and do.","items":{}}}}`)
 	d.Tool(
-		decl.Tool{Name: ToolList, Op: OpList, Confirm: decl.NoConfirm, Schema: listSchema,
+		decl.Tool{Name: ToolList, Op: OpList, Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema,
 			Description: "List the inbox's unhandled messages for this folder, or another folder's, with their ids, senders and first words."},
-		decl.Tool{Name: OpRead, Op: OpRead, Confirm: decl.NoConfirm, Schema: idSchema,
+		decl.Tool{Name: OpRead, Op: OpRead, Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
 			Description: "Read one inbox message in full by its id; an unread one becomes read by this session."},
-		decl.Tool{Name: OpClaim, Op: OpClaim, Confirm: decl.NoConfirm, Schema: idSchema,
+		decl.Tool{Name: OpClaim, Op: OpClaim, Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
 			Description: "Claim an inbox message so this session handles it; mark it done or skipped when finished."},
-		decl.Tool{Name: OpMark, Op: OpMark, Confirm: decl.NoConfirm,
+		decl.Tool{Name: OpMark, Op: OpMark, Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"state":{"type":"string","enum":["done","skipped","unread"]}},"required":["id","state"]}`),
 			Description: "Mark an inbox message done, skipped or unread."},
-		decl.Tool{Name: OpReassign, Op: OpReassign, Confirm: decl.NoConfirm,
+		decl.Tool{Name: OpReassign, Op: OpReassign, Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"to":{"type":"string","description":"A folder's short name or a session's address or id."}},"required":["id","to"]}`),
 			Description: "Hand an inbox message over to another folder or session."},
-		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, Confirm: decl.NoConfirm, Schema: itemsSchema,
+		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
 			Description: "Subscribe this session to inbox messages or events, beside its folder's subscription, when the user asks."},
-		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, Confirm: decl.NoConfirm, Schema: itemsSchema,
+		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
 			Description: "Remove items of this session's own inbox subscription, or all of them without items."},
 	)
 	d.Command(

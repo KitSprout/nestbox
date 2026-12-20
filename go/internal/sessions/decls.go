@@ -272,19 +272,19 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "List the session the calling nestbox claude is about to open, known by its process until that ends."},
 	)
 	d.Tool(
-		decl.Tool{Name: ToolWhoami, Op: OpWhoami, Confirm: decl.NoConfirm, Schema: emptySchema,
+		decl.Tool{Name: ToolWhoami, Op: OpWhoami, Confirm: decl.NoConfirm, Group: commandGroup, Schema: emptySchema,
 			Description: "Show this session's id, address, title, host, folder, model, start time, context use and transcript path, and the host's date, time and time zone."},
-		decl.Tool{Name: ToolList, Op: OpList, Confirm: decl.NoConfirm,
+		decl.Tool{Name: ToolList, Op: OpList, Confirm: decl.NoConfirm, Group: commandGroup,
 			Description: "List the sessions that are active on this host with address, title, state, activity and context use; address_or_id shows one.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},` +
 				`"address_or_id":{"type":"string"}}}`)},
-		decl.Tool{Name: ToolSearch, Op: OpList, Confirm: decl.NoConfirm,
+		decl.Tool{Name: ToolSearch, Op: OpList, Confirm: decl.NoConfirm, Group: commandGroup,
 			Description: "Search the sessions of this host, ended, archived and removed folders' ones included, by folder, time of last signal, state and title words.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},"since":{"type":"string"},` +
 				`"until":{"type":"string"},"state":{"type":"array","items":{"type":"string","enum":` +
 				`["active","ended","archived","folder_removed"]}},"title":{"type":"string"},` +
 				`"limit":{"type":"integer","minimum":1,"maximum":500}}}`)},
-		decl.Tool{Name: ToolHistory, Op: OpHistory, Confirm: decl.NoConfirm,
+		decl.Tool{Name: ToolHistory, Op: OpHistory, Confirm: decl.NoConfirm, Group: commandGroup,
 			Description: "List the sessions history, newest first: each session's state, model and context use over time, optionally by address_or_id, folder, since, until and limit.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string"},"folder":{"type":"string"},` +
 				`"since":{"type":"string"},"until":{"type":"string"},"limit":{"type":"integer"}}}`)},

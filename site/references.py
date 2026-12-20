@@ -1,4 +1,5 @@
-"""Read the reference documents, docs/commands.md, docs/events.md and docs/settings.md, for the pages made from them.
+"""Read the reference documents, docs/commands.md, docs/events.md, docs/settings.md and docs/mcp.md, for the pages made
+from them.
 
 The program's tests write the documents in one fixed form. A part this reader does not know is an error, so nothing a
 document says can be missing from its page without the build saying so."""
@@ -9,6 +10,9 @@ ENTRY = re.compile(r"### `(.+)`")
 EXAMPLE = re.compile(r"(?:\A|\n\n)# ([^\n]+)\n\$ (nestbox [^\n]+)")
 CELLS = re.compile(r"(?<!\\)\|")
 CLAUDE = "Claude Code"
+# What leads a tool's table of kinds, and one parameter as the list of a tool's parameters writes it.
+TOOL_KINDS = "Each kind takes these fields in `content`; another field is refused."
+PARAM = re.compile(r"`([a-z_]+)`( \(required\))?")
 
 
 def plain(text):
@@ -158,11 +162,54 @@ def settings(text):
     return groups, claude
 
 
+def tool(name, parts):
+    if not parts or parts[0].startswith("- "):
+        raise ValueError(f"{name}: no description")
+    out = {"name": name, "doc": plain(parts[0]), "confirm": "", "entry_only": False, "params": []}
+    for part in parts[1:]:
+        if part.startswith("- "):
+            for line in part.split("\n"):
+                label, _, value = line.removeprefix("- ").partition(": ")
+                if label == "Confirmation":
+                    out["confirm"] = value
+                elif label == "Where" and value == "entry only":
+                    out["entry_only"] = True
+                elif label == "Operation":
+                    out["op"] = code_word(value)
+                elif label == "Parameters":
+                    found = PARAM.findall(value)
+                    if value != "none" and ", ".join(f"`{n}`{r}" for n, r in found) != value:
+                        raise unknown(name, line)
+                    out["params"] = [{"name": n, "required": bool(r)} for n, r in found]
+                else:
+                    raise unknown(name, line)
+        elif part == TOOL_KINDS:
+            continue
+        elif part.startswith("| Kind |"):
+            out["kinds"] = [{"kind": code_word(k), "fields": f} for k, f in table(part, ["Kind", "Fields"])]
+        else:
+            raise unknown(name, part)
+    if out["confirm"] not in ("none", "propose", "asks"):
+        raise ValueError(f"{name}: no confirmation")
+    return out
+
+
+def mcp(text):
+    """The groups of tools, each without a text of its own."""
+    groups = []
+    for name, before, entries in sections(text):
+        if before:
+            raise unknown(name, before[0])
+        groups.append({"name": name, "mcp": [tool(*e) for e in entries]})
+    return groups
+
+
 def read(docs):
-    """What the three documents in the folder docs hold."""
-    text = {name: (docs / f"{name}.md").read_text(encoding="utf-8") for name in ("commands", "events", "settings")}
+    """What the four documents in the folder docs hold."""
+    text = {name: (docs / f"{name}.md").read_text(encoding="utf-8") for name in ("commands", "events", "settings", "mcp")}
     out = {name: [{"name": group, "about": plain(before[0]), name: [read_entry(*e) for e in entries]}
                   for group, before, entries in sections(text[name])]
            for name, read_entry in (("commands", command), ("events", event))}
     out["settings"], out["claude"] = settings(text["settings"])
+    out["mcp"] = mcp(text["mcp"])
     return out

@@ -54,8 +54,8 @@ gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機�
 - **help**：新增、改名、移除指令，或選項有變時更新。`nestbox help all` 和各指令自己的 help 跟著宣告走；`go/internal/cli/help.go`
   裡手寫的是日常指令清單、`help all` 的順序（`allOrder`）和引數的說明（`argDocs`）。gate 和 GitHub Actions 都會跑的
   `TestTheHelpFollowsEveryDeclaredCommand`，在指令漏列、沒有範例、或指令形式與選項不一致時會失敗。
-- **參考文件**：`docs/` 裡的 `commands.md`、`settings.md`、`events.md`、`tools.md`、`json.md`、`operations.md`、`limits.md`
-  由程式的宣告產生，不要手動編輯；產品頁的指令、設定與事件頁由其中三份轉換而成。改 `go/` 裡的宣告，再重新產生並檢查差異：
+- **參考文件**：`docs/` 裡的 `commands.md`、`settings.md`、`events.md`、`mcp.md`、`json.md`、`operations.md`、`limits.md`
+  由程式的宣告產生，不要手動編輯；產品頁的指令、設定、事件與 MCP 頁由其中四份轉換而成。改 `go/` 裡的宣告，再重新產生並檢查差異：
 
       cd go && NESTBOX_WRITE_DOCS=1 go test -count=1 ./internal/app -run TestTheReferenceDocumentsAreCurrent
 

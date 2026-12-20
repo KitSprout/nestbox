@@ -62,3 +62,6 @@
 .opts{grid-template-columns:minmax(0,1fr);gap:2px}.opts dd{margin-bottom:10px}
 .entry h3{flex-wrap:wrap;font-size:17px}
 }
+.kind.only{border-style:dashed}
+.params{margin-top:10px;color:var(--sec);font-size:15px}.params code{color:var(--ink)}.params .req{margin-left:5px;font-size:12px}
+.entry .sub{margin-top:12px;font-size:15px}.kinds dt{font-family:"Source Code Pro",ui-monospace,monospace}

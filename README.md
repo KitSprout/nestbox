@@ -137,7 +137,7 @@ Every command takes `--help`, and all but `nestbox claude` take `--json`; `nestb
 
 ## In a session
 
-- Every session Nestbox starts has its [tools](docs/tools.md): status, events, settings, sessions, usage and the inbox.
+- Every session Nestbox starts has its [MCP tools](https://kitsprout.github.io/nestbox/mcp/): status, events, settings, sessions, usage and the inbox.
 - Only the entry, or a terminal, can propose a change to the setup; in a session, Claude Code asks you before one is confirmed.
 - At a terminal, `nestbox changes confirm <id>` confirms a change and `nestbox changes revert <id>` undoes an applied one.
 
@@ -148,12 +148,12 @@ Your folders, their trust, your Claude Code settings and your login stay.
 
 ## Documentation
 
-The commands, settings and events are also on the [website](https://kitsprout.github.io/nestbox/commands/), with a filter.
+The commands, settings, events and MCP tools are also on the [website](https://kitsprout.github.io/nestbox/commands/), with a filter.
 
 - [Commands](docs/commands.md): every terminal command, with its options and examples.
 - [Settings](docs/settings.md): every settings key, with its default, values and meaning.
 - [JSON](docs/json.md): what another program can read from Nestbox with `--json`, field by field.
-- [Tools](docs/tools.md): every tool a session can call, and which need confirmation.
+- [MCP](docs/mcp.md): every MCP tool a session can call, with its confirmation and parameters.
 - [Events](docs/events.md): every event code, and what to do about those that need you.
 - [Limits](docs/limits.md): what cannot hold in some environments or Claude Code versions, and what holds instead.
 - [Operations](docs/operations.md): every operation behind the commands and tools.

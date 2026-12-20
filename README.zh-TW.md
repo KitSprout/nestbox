@@ -137,7 +137,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 
 ## 在對話裡
 
-- Nestbox 開的每個對話都有它的[工具（英文）](docs/tools.md)：狀態、事件、設定、對話、用量與收件匣。
+- Nestbox 開的每個對話都有它的 [MCP 工具](https://kitsprout.github.io/nestbox/zh-TW/mcp/)：狀態、事件、設定、對話、用量與收件匣。
 - 只有主機入口或終端機能提出設定的變更；在對話裡，Claude Code 會在確認前先問你。
 - 在終端機上，`nestbox changes confirm <id>` 確認一項變更，`nestbox changes revert <id>` 還原一項已套用的變更。
 
@@ -148,12 +148,12 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 
 ## 文件
 
-指令、設定與事件也放在[網站](https://kitsprout.github.io/nestbox/zh-TW/commands/)上，可以篩選查詢。
+指令、設定、事件與 MCP 工具也放在[網站](https://kitsprout.github.io/nestbox/zh-TW/commands/)上，可以篩選查詢。
 
 - [指令（英文）](docs/commands.md)：每個終端機指令，以及它的選項與範例。
 - [設定（英文）](docs/settings.md)：每個設定鍵，以及它的預設值、可用的值與意義。
 - [JSON（英文）](docs/json.md)：其他程式用 `--json` 能從 Nestbox 讀到的內容，逐項說明。
-- [工具（英文）](docs/tools.md)：對話能呼叫的每個工具，以及哪些需要確認。
+- [MCP（英文）](docs/mcp.md)：對話能呼叫的每個 MCP 工具，以及確認方式與參數。
 - [事件（英文）](docs/events.md)：每個事件代碼，以及需要你處理的該怎麼做。
 - [限制（英文）](docs/limits.md)：在某些環境或 Claude Code 版本做不到的事，以及改用的做法。
 - [內部操作（英文）](docs/operations.md)：指令與工具背後的每項操作。
