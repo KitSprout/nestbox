@@ -3,6 +3,7 @@ package extension
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -33,6 +34,17 @@ func SourceOf(text, home, dir string) Source {
 		return Source{Kind: FromFolder, Address: FullPath(text, home, dir)}
 	}
 	return Source{Kind: FromGit, Address: official + text}
+}
+
+// Shown is the address as logs and listings show it: an https address
+// without what it may carry to sign in, a token or a name and password before
+// the host.
+func (s Source) Shown() string {
+	if u, err := url.Parse(s.Address); err == nil && s.Kind == FromGit && u.User != nil && (u.Scheme == "https" || u.Scheme == "http") {
+		u.User = nil
+		return u.String()
+	}
+	return s.Address
 }
 
 // lockWait is how long a change of the extensions waits for another one.

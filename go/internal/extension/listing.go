@@ -58,7 +58,7 @@ func ListAll(lay layout.Layout, h Host) Listing {
 }
 
 func (x *Installed) listed(h Host) Listed {
-	e := Listed{Name: x.Name, Source: x.Record.Source.Address, InPlace: x.Record.Source.Kind == FromFolder,
+	e := Listed{Name: x.Name, Source: x.Record.Source.Shown(), InPlace: x.Record.Source.Kind == FromFolder,
 		Settings: []SettingValue{}, Commands: []ListedCommand{}}
 	e.State, e.Reason = x.State(h)
 	if x.Manifest == nil {

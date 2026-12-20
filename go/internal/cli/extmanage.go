@@ -130,7 +130,7 @@ func runExtensionsAdd(r *run, c command, p parsed) int {
 	if err := extension.SaveWith(r.env.Layout, name, rec, m); err != nil {
 		return r.extensionFailed(name+" was not added", errors.Join(err, extension.Remove(r.env.Layout, name)))
 	}
-	r.extensionLog("extension.add", "an extension was added", name, "source", src.Address, "version", m.Version)
+	r.extensionLog("extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
 	return r.result("%s was added; run 'nestbox help %s' to see its commands.", name, name)
 }
 

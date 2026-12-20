@@ -252,3 +252,17 @@ func TestTheTagIsFetchedNotABranchOfTheSameName(t *testing.T) {
 		t.Errorf("fetched the branch: %q", got)
 	}
 }
+
+func TestAnAddressIsShownWithoutWhatItSignsInWith(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://tok@example.com/you/nestbox-x":        "https://example.com/you/nestbox-x",
+		"https://you:pw@example.com/you/nestbox-x.git": "https://example.com/you/nestbox-x.git",
+		"https://example.com/you/nestbox-x":            "https://example.com/you/nestbox-x",
+		"git@example.com:you/nestbox-x.git":            "git@example.com:you/nestbox-x.git",
+		"ssh://git@example.com/you/nestbox-x":          "ssh://git@example.com/you/nestbox-x",
+	} {
+		if got := SourceOf(address, "/Users/you", "/Users/you").Shown(); got != want {
+			t.Errorf("%s: %s", address, got)
+		}
+	}
+}
