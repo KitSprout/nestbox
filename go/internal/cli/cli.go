@@ -96,6 +96,10 @@ type Env struct {
 	// commands of extensions; nil: no, and not known.
 	FromClaude func() bool
 	Folders    func() []string
+	// KeysMode makes the terminal hand over each key as it is pressed, for a
+	// menu, and gives the call that puts it back; nil, or an error: this
+	// terminal cannot show a menu.
+	KeysMode func() (restore func(), err error)
 	// OutDir is where diag bundle writes its archive; empty: the current
 	// folder.
 	OutDir string

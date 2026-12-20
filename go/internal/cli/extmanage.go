@@ -53,9 +53,10 @@ func (r *run) extensionLog(op, message, name string, attrs ...any) {
 	logx.New(sink, r.env.Clock, logx.NewLevels(), "extensions").Info(op, message, append([]any{"extension", name}, attrs...)...)
 }
 
-// runExtensionsAdd adds an extension: it shows what it is, asks its
-// settings and which sessions may run its actions, then one yes or no.
-// Nothing is written before the yes.
+// runExtensionsAdd adds an extension: it shows what it is, then the menu of
+// its settings and of what Claude may run, which adds it from its row. A
+// terminal that cannot show the menu asks one yes or no with the defaults.
+// Nothing is written before.
 func runExtensionsAdd(r *run, c command, p parsed) int {
 	if code, ok := r.oneArgument(c, p); !ok {
 		return code
@@ -87,11 +88,21 @@ func runExtensionsAdd(r *run, c command, p parsed) int {
 		return r.printError(&api.Error{Code: "name_taken", Exit: api.ExitError,
 			Message: why + "; run 'nestbox extensions add " + typedPath(p.args[0]) + " --as <name>' to give it another name"})
 	}
-	r.hear()
 	r.describeExtension(name, src, rep)
 	ask := r.asker(dir)
-	a, ok := ask.All(name, m, nil)
-	if !ok || !ask.Yes(fmt.Sprintf("Add %s?", name), false) {
+	a, ok, shown := r.extensionMenu(ask, name, m, nil)
+	if !shown {
+		var missing []string
+		if a, missing = ask.Defaults(m); len(missing) > 0 {
+			return r.noMenu(fmt.Sprintf("%s needs a value for %q, which is given in a menu", name, missing[0]), "extensions add "+typedPath(p.args[0]))
+		}
+		r.prose().Blank()
+		r.prose().Fields(ask.Rows(m, a))
+		r.prose().Blank()
+		r.hear()
+		ok = ask.Yes(fmt.Sprintf("Add %s with these settings?", name))
+	}
+	if !ok {
 		r.say("%s", r.cancelled())
 		return api.ExitOK
 	}
@@ -189,7 +200,7 @@ func (r *run) describeExtension(name string, src extension.Source, rep extension
 		case c.Disabled != "":
 			brief += " (turned off: it needs a newer nestbox)"
 		case c.Kind == extension.Action:
-			brief += " (sessions: only if you allow it)"
+			brief += " (you choose below whether Claude may)"
 		case c.Kind == extension.Change:
 			brief += " (only you, in a terminal)"
 		}
@@ -198,6 +209,39 @@ func (r *run) describeExtension(name string, src extension.Source, rep extension
 	o.Entries(2, rows)
 	o.Blank()
 	o.Line(0, 0, "Permissions: none needed")
+}
+
+// extensionMenu shows the menu of an extension's settings and of what
+// Claude may run, when the terminal can show it, and prints what was chosen;
+// x is the installed extension, nil when it is added. shown: false when the
+// terminal cannot show it.
+func (r *run) extensionMenu(ask extask.Asker, name string, m *extension.Manifest, x *extension.Installed) (a extask.Answers, ok, shown bool) {
+	if r.env.KeysMode == nil {
+		return a, false, false
+	}
+	restore, err := r.env.KeysMode()
+	if err != nil {
+		return a, false, false
+	}
+	r.prose().Blank()
+	screen := textfmt.NewScreen(r.env.Stdout, r.env.Out.Width)
+	if r.json { // standard output holds the answer alone
+		screen = textfmt.NewScreen(r.env.Stderr, r.env.Err.Width)
+	}
+	ask.Keys, ask.Screen = r.env.Stdin, screen
+	a, ok = ask.Menu(name, m, x)
+	restore()
+	if ok {
+		r.prose().Fields(ask.Rows(m, a))
+		r.prose().Blank()
+	}
+	return a, ok, true
+}
+
+// noMenu refuses a command whose terminal cannot show its menu.
+func (r *run) noMenu(why, command string) int {
+	return r.printError(&api.Error{Code: "no_menu", Exit: api.ExitError,
+		Message: why + ", and this terminal cannot show one; run 'nestbox " + command + "' in a terminal window"})
 }
 
 // asker asks questions where this command writes its own words.
@@ -222,8 +266,9 @@ func (r *run) openExtension(name string) (*extension.Installed, *api.Error) {
 	return x, nil
 }
 
-// runExtensionsSet asks an installed extension's settings and what sessions
-// may run again, with the present values as the defaults.
+// runExtensionsSet shows the menu of an installed extension's settings and
+// of what Claude may run, with the present values, which saves from its
+// row.
 func runExtensionsSet(r *run, c command, p parsed) int {
 	if code, ok := r.oneArgument(c, p); !ok {
 		return code
@@ -246,7 +291,6 @@ func runExtensionsSet(r *run, c command, p parsed) int {
 	if len(m.Settings) == 0 && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
 		return r.result("%s has nothing to set.", x.Name)
 	}
-	r.hear()
 	r.prose().Heading(x.Name + ": " + m.Brief)
 	// A folder no longer listed is left out of what is shown and kept.
 	if r.env.Folders != nil {
@@ -256,9 +300,11 @@ func runExtensionsSet(r *run, c command, p parsed) int {
 			x.Record.Allowed[a] = al
 		}
 	}
-	ask := r.asker(dir)
-	a, ok := ask.All(x.Name, m, x)
-	if !ok || !ask.Yes(fmt.Sprintf("Change %s?", x.Name), false) {
+	a, ok, shown := r.extensionMenu(r.asker(dir), x.Name, m, x)
+	switch {
+	case !shown:
+		return r.noMenu("the settings of "+x.Name+" are changed in a menu", "extensions set "+x.Name)
+	case !ok:
 		r.say("%s", r.cancelled())
 		return api.ExitOK
 	}
@@ -301,7 +347,7 @@ func runExtensionsRemove(r *run, c command, p parsed) int {
 		ask += " " + strings.ToUpper(kept[:1]) + kept[1:] + "."
 	}
 	r.hear()
-	if !r.asker("").Yes(ask, false) {
+	if !r.asker("").Yes(ask) {
 		r.say("%s", r.cancelled())
 		return api.ExitOK
 	}

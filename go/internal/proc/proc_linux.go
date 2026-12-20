@@ -162,8 +162,11 @@ func Cwd(pid int) (string, error) {
 	return os.Readlink(filepath.Join("/proc", strconv.Itoa(pid), "cwd"))
 }
 
+// The requests that read and set a terminal's state.
+const getTermios, setTermios = unix.TCGETS, unix.TCSETS
+
 // IsTerminal reports whether fd is a terminal.
 func IsTerminal(fd uintptr) bool {
-	_, err := unix.IoctlGetTermios(int(fd), unix.TCGETS)
+	_, err := unix.IoctlGetTermios(int(fd), getTermios)
 	return err == nil
 }

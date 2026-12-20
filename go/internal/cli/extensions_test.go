@@ -89,12 +89,28 @@ func TestExtensionsCheckSaysWhatIsWrong(t *testing.T) {
 	}
 }
 
-// manage runs a command that asks, with the lines typed at its questions.
+// manage runs a command that asks, with the lines typed at its yes or no,
+// on a terminal that cannot show a menu.
 func manage(env Env, typed []string, args ...string) (int, string, string) {
 	env.Stdin = strings.NewReader(strings.Join(typed, "\n") + "\n")
 	env.Folders = func() []string { return []string{"entry", "web", "docs"} }
 	return runDemo(env, args...)
 }
+
+// inMenu runs a command that shows a menu, with the keys pressed in it.
+func inMenu(env Env, keys string, args ...string) (int, string, string) {
+	env.Stdin = strings.NewReader(keys)
+	env.Folders = func() []string { return []string{"entry", "web", "docs"} }
+	env.KeysMode = func() (func(), error) { return func() {}, nil }
+	return runDemo(env, args...)
+}
+
+const (
+	up    = "\x1b[A"
+	down  = "\x1b[B"
+	enter = "\r"
+	esc   = "\x1b"
+)
 
 const askingManifest = `{"interface": 1, "name": "asks", "version": "1.2.3", "brief": "ask for things", "needs": {"programs": ["sh"]},
 	"settings": [{"key": "dir", "ask": "Where", "type": "path"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
@@ -103,21 +119,25 @@ const askingManifest = `{"interface": 1, "name": "asks", "version": "1.2.3", "br
 		{"name": "put", "kind": "action", "brief": "put", "run": ["sh", "-c", "echo \"$NESTBOX_EXT_SET_DIR $NESTBOX_EXT_SET_PORT $NESTBOX_EXT_SET_LAN ${NESTBOX_EXT_SET_MODE-none}\""]},
 		{"name": "drop", "kind": "action", "brief": "drop", "run": ["sh"]}]}`
 
-func TestAddAsksThenInstalls(t *testing.T) {
+func TestAddShowsAMenuThenInstalls(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
 	writeExtension(t, home, "asks", askingManifest, nil)
 
-	// Nothing is written before the yes.
-	for name, typed := range map[string][]string{"no": {"~/x", "", "", "", "", "", ""}, "ended": {"~/x", ""}} {
-		if code, out, _ := manage(env, typed, "extensions", "add", "./asks"); code != 0 || !strings.HasSuffix(out, "Not added.\n") {
+	// Nothing is written before the menu's Add.
+	for name, keys := range map[string]string{"esc": esc, "ended": "", "cancel": down + enter} {
+		if code, out, _ := inMenu(env, keys, "extensions", "add", "./asks"); code != 0 || !strings.HasSuffix(out, "Not added.\n") {
 			t.Errorf("%s: %d\n%s", name, code, out)
 		}
 		if _, err := os.Stat(env.Layout.Extension("asks")); !os.IsNotExist(err) {
 			t.Errorf("%s: something was written", name)
 		}
 	}
-	code, out, _ := manage(env, []string{"", "my things", "x", "8080", "y", "c", "a", "shop", "web docs", "y", "y"}, "extensions", "add", "./asks")
+	keys := enter + enter + "my things" + enter + // Add without Where goes to it; then it is typed
+		down + enter + "\x7f\x7f8080" + enter + down + enter + down + enter + down + enter + // port, lan on, mode a
+		down + enter + down + enter + down + " " + down + " " + enter + // put: only in web and docs
+		down + down + enter // Add
+	code, out, _ := inMenu(env, keys, "extensions", "add", "./asks")
 	want := `asks 1.2.3
   Ask for things
   From:  ~/asks (runs in place)
@@ -126,42 +146,59 @@ func TestAddAsksThenInstalls(t *testing.T) {
 
 Commands
   asks see  see
-  asks put  put (sessions: only if you allow it)
-  asks drop  drop (sessions: only if you allow it)
+  asks put  put (you choose below whether Claude may)
+  asks drop  drop (you choose below whether Claude may)
 
 Permissions: none needed
 
-Settings
-  Where:   It needs a value.
-  Where:   Port [80]:   "x" is not a number.
-  Port [80]:   Open it? [y/N]   Mode (a, b) [none]:   "c" is none of a, b.
-  Mode (a, b) [none]: 
-Let sessions run the actions of asks: put, drop?
-(no, all, folder names, or each to be asked one by one) [no]:   No folder named "shop"; the folders are entry, web, docs.
-(no, all, folder names, or each to be asked one by one) [no]: Also sessions you open yourself with 'claude'? [y/N] Add asks? [y/N] asks was added; run 'nestbox help asks' to see its commands.
 `
-	if code != 0 || out != want {
-		t.Errorf("add: %d\n%s\nwant\n%s", code, out, want)
+	summary := `Where:            ~/my things
+Port:             8080
+Open it?:         yes
+Mode:             a
+Claude can put:   only in web, docs
+Claude can drop:  yes
+
+asks was added; run 'nestbox help asks' to see its commands.
+`
+	if code != 0 || !strings.HasPrefix(out, want) || !strings.HasSuffix(out, summary) || !strings.Contains(out, "\x1b[?25h") {
+		t.Errorf("add: %d\n%q\nwant\n%s...%s", code, out, want, summary)
 	}
 	if _, out, _ := runDemo(env, "asks", "put"); out != home+"/my things 8080 1 a\n" {
 		t.Errorf("the settings reach the program as %q", out)
 	}
 	x, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "asks")
-	if err != nil || !x.Record.Allowed["drop"].In("docs") || x.Record.Allowed["put"].In("entry") || !x.Record.Allowed["put"].ByHand {
+	if err != nil || !x.Record.Allowed["put"].In("docs") || x.Record.Allowed["put"].In("entry") || x.Record.Allowed["put"].ByHand ||
+		!x.Record.Allowed["drop"].All || !x.Record.Allowed["drop"].ByHand {
 		t.Errorf("allowed: %+v %v", x.Record.Allowed, err)
 	}
 
-	// set keeps what Enter is pressed at; an optional value can go.
-	code, out, _ = manage(env, []string{"", "", "", "-", "each", "", "", "no", "n", "y"}, "extensions", "set", "asks")
-	if code != 0 || !strings.HasSuffix(out, "Change asks? [y/N] asks was changed.\n") {
+	// set starts with the present values; an optional value can go.
+	keys = down + down + down + enter + down + down + enter + // mode: none
+		down + down + enter + down + down + enter + // drop: no
+		down + enter // Save
+	if code, out, _ := inMenu(env, keys, "extensions", "set", "asks"); code != 0 || !strings.HasSuffix(out, "Claude can drop:  no\n\nasks was changed.\n") {
 		t.Errorf("set: %d\n%s", code, out)
 	}
 	if _, out, _ := runDemo(env, "asks", "put"); out != home+"/my things 8080 1 none\n" {
 		t.Errorf("after set the settings reach the program as %q", out)
 	}
 	x, _ = extension.Open(env.Layout, extension.ThisHost("0.3.0"), "asks")
-	if !x.Record.Allowed["put"].In("web") || x.Record.Allowed["drop"].In("web") || x.Record.Allowed["drop"].ByHand {
+	if !x.Record.Allowed["put"].In("web") || x.Record.Allowed["drop"].All || x.Record.Allowed["drop"].ByHand {
 		t.Errorf("after set allowed: %+v", x.Record.Allowed)
+	}
+	if code, out, _ := inMenu(env, esc, "extensions", "set", "asks"); code != 0 || !strings.HasSuffix(out, "Nothing was changed.\n") {
+		t.Errorf("set, cancelled: %d\n%s", code, out)
+	}
+
+	// Without a menu, a setting without a default cannot be given, and set
+	// has nothing to ask.
+	if code, _, errOut := manage(env, []string{"y"}, "extensions", "add", "./asks", "--as", "other"); code != 1 ||
+		errOut != "error: other needs a value for \"Where\", which is given in a menu, and this terminal cannot show one; run 'nestbox extensions add ./asks' in a terminal window\n" {
+		t.Errorf("add without a menu: %d %q", code, errOut)
+	}
+	if code, _, errOut := manage(env, []string{"y"}, "extensions", "set", "asks"); code != 1 || !strings.Contains(errOut, "error: the settings of asks are changed in a menu, and this terminal cannot show one;") {
+		t.Errorf("set without a menu: %d %q", code, errOut)
 	}
 }
 
@@ -194,8 +231,8 @@ func TestAddRefusesWhatCannotBeInstalled(t *testing.T) {
 
 func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 	env := demo(t, nil)
-	if code, out, _ := manage(env, []string{"all", "", "y"}, "extensions", "add", "./demo", "--as", "demo-two"); code != 0 ||
-		!strings.HasPrefix(out, "demo 1.0.0, added as demo-two\n") {
+	if code, out, _ := manage(env, []string{"y"}, "extensions", "add", "./demo", "--as", "demo-two"); code != 0 ||
+		!strings.HasPrefix(out, "demo 1.0.0, added as demo-two\n") || !strings.Contains(out, "\nClaude can say something:  yes\n\nAdd demo-two with these settings? [y/N] demo-two was added") {
 		t.Fatalf("add --as: %d\n%s", code, out)
 	}
 	if code, out, _ := runDemo(env, "demo-two", "say", "hi"); code != 0 || out != "user says hi\n" {
@@ -226,11 +263,12 @@ func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 	if code, _, errOut := runDemo(env, "demo-two", "say", "hi"); code != 2 || !strings.Contains(errOut, `unknown command "demo-two say hi"`) {
 		t.Errorf("a removed extension's command: %d %s", code, errOut)
 	}
-	if _, out, _ := manage(env, []string{"", "", "n"}, "extensions", "add", "./demo", "--as", "demo-two"); !strings.Contains(out, "kept from before in ~/data/extensions/demo-two/data, used again") {
+	if _, out, _ := manage(env, []string{"n"}, "extensions", "add", "./demo", "--as", "demo-two"); !strings.Contains(out, "kept from before in ~/data/extensions/demo-two/data, used again") ||
+		!strings.HasSuffix(out, "Not added.\n") {
 		t.Errorf("added again:\n%s", out)
 	}
-	// With --json the questions go to standard error.
-	if code, out, errOut := manage(env, []string{"", "", "y"}, "extensions", "set", "demo", "--json"); code != 0 || !strings.Contains(errOut, "Change demo? [y/N]") ||
+	// With --json the menu goes to standard error.
+	if code, out, errOut := inMenu(env, up+up+enter, "extensions", "set", "demo", "--json"); code != 0 || !strings.Contains(errOut, "Save") ||
 		!json.Valid([]byte(out)) || !strings.Contains(out, `"message": "demo was changed."`) {
 		t.Errorf("set --json: %d %s%s", code, out, errOut)
 	}

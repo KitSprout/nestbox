@@ -37,7 +37,10 @@ func TestAnExtensionsActionRunsOnlyInTheFoldersTheUserNamed(t *testing.T) {
 
 	settings := filepath.Join(m.home, ".claude", "settings.json")
 	before, _ := os.ReadFile(settings)
-	m.termAnswer = "~/my notes\nweb\n\ny"
+	// In the menu: the folder of the notes typed anew, then Claude let add
+	// notes only in web's sessions; the Enter typed last adds it.
+	m.termAnswer = menuUp + menuUp + "\r" + strings.Repeat("\x7f", len("~/notes")) + "~/my notes\r" +
+		menuDown + "\r" + menuDown + "\r" + menuDown + " \r" + menuDown
 	if out, code := m.onTerminal("extensions", "add", exampleDir()); code != 0 || !strings.Contains(out, "notes was added") {
 		t.Fatalf("add: exit %d\n%s", code, out)
 	}

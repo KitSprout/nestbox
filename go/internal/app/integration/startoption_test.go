@@ -54,7 +54,8 @@ func (m *host) waitEntryOnline(what string, cond func(map[string]any) bool) {
 
 // questionPrompt is the end of the yes/no question a terminal change asks, or
 // of a question with a value shown.
-var questionPrompt = regexp.MustCompile(`\[y/N\] |\]: $`)
+// questionPrompt ends a question, or the key line of a menu.
+var questionPrompt = regexp.MustCompile(`\[y/N\] |\]: $|Esc cancel\x1b\[22m\r*\n$`)
 
 // confirmAtTerminal runs a change command on a pseudo-terminal, as a person
 // at the host does, and answers yes to the question it asks. It returns the

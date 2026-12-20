@@ -1,6 +1,8 @@
 package proc
 
 import (
+	"golang.org/x/sys/unix"
+
 	"bufio"
 	"context"
 	"errors"
@@ -369,6 +371,44 @@ func TestIsTerminal(t *testing.T) {
 	defer slave.Close()
 	if !IsTerminal(slave.Fd()) {
 		t.Fatal("a pseudo-terminal reported as no terminal")
+	}
+}
+
+func TestKeysModeHandsOverEachKeyAndRestores(t *testing.T) {
+	master, slave, err := OpenPTY()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer slave.Close()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if _, err := KeysMode(r.Fd()); err == nil {
+		t.Error("a pipe was put into keys mode")
+	}
+	before, _ := unix.IoctlGetTermios(int(slave.Fd()), getTermios)
+	restore, err := KeysMode(slave.Fd())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := unix.IoctlGetTermios(int(slave.Fd()), getTermios)
+	if in.Lflag&(unix.ICANON|unix.ECHO|unix.ISIG) != 0 || in.Oflag != before.Oflag {
+		t.Errorf("in keys mode: lflag %#x oflag %#x, before %#x", in.Lflag, in.Oflag, before.Oflag)
+	}
+	if _, err := master.Write([]byte("\x03")); err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 8)
+	if n, err := slave.Read(b); err != nil || string(b[:n]) != "\x03" {
+		t.Errorf("Ctrl-C reads as %q %v", b[:n], err)
+	}
+	restore()
+	if after, _ := unix.IoctlGetTermios(int(slave.Fd()), getTermios); *after != *before {
+		t.Errorf("not restored: %+v, was %+v", after, before)
 	}
 }
 

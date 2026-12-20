@@ -95,7 +95,7 @@ func TestAnExtensionsCommandsRunLikeNestboxsOwn(t *testing.T) {
 }
 
 func TestWhoMayRunAnExtensionsCommand(t *testing.T) {
-	refused := "error: 'nestbox demo say' is not allowed from a session; run 'nestbox extensions set demo' in a terminal to allow it\n"
+	refused := "error: 'nestbox demo say' is not allowed for Claude here; run 'nestbox extensions set demo' in a terminal to allow it\n"
 	noTerminal := "error: not from a terminal of your own; run it in your own terminal on the host\n"
 	for _, c := range []struct {
 		name              string
