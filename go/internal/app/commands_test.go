@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -229,5 +230,27 @@ func TestTheHelpShowsTheFolderCommandsAndExplainsUninstall(t *testing.T) {
 	_, out, _, _ = runProgram(t, "help", "uninstall", "--plain")
 	if !strings.HasPrefix(out, "Remove nestbox from this host.\n") || !strings.Contains(out, "--purge  also delete") {
 		t.Errorf("uninstall's help:\n%s", out)
+	}
+}
+
+// Every declared command has its line in the help, once, and what the help
+// holds by hand follows the declarations.
+func TestTheHelpFollowsEveryDeclaredCommand(t *testing.T) {
+	for _, p := range cli.HelpProblems(programDecls()) {
+		t.Error(p)
+	}
+	_, everyday, _, _ := runProgram(t, "help", "--plain")
+	_, all, _, _ := runProgram(t, "help", "all", "--plain")
+	for _, d := range programDecls() {
+		for _, c := range d.Commands() {
+			line := regexp.MustCompile(`(?m)^  ` + regexp.QuoteMeta(c.Name) + `( [<\[].*)?  +` + regexp.QuoteMeta(c.Brief) + `$`)
+			if n := len(line.FindAllString(everyday, -1)) + len(line.FindAllString(all, -1)); n != 1 {
+				t.Errorf("%s has %d lines in help and help all together, want 1", c.Name, n)
+			}
+			word, _, _ := strings.Cut(c.Name, " ")
+			if !regexp.MustCompile(`(?m)^  (.*, )?` + word + `\b`).MatchString(everyday) {
+				t.Errorf("the help does not name %s", word)
+			}
+		}
 	}
 }

@@ -189,7 +189,7 @@ func TestHelpAllListsTheCommandsOutsideTheEverydayListAndACommandsHelpHasTheOneS
 	if res.code != 0 || len(rec.reqs) != 0 {
 		t.Fatalf("exit %d, %d requests", res.code, len(rec.reqs))
 	}
-	contains(t, "help", res.out, "Usage: nestbox <command> [options]\n", "  status  ", "Run 'nestbox help all' for the other commands")
+	contains(t, "help", res.out, "Usage: nestbox <command> [options]\n", "  status  ", "Others, listed by 'nestbox help all':\n  ")
 	res, _ = runSynth(t, "help", "all")
 	contains(t, "help all", res.out, "The commands outside the everyday list.\n\nUsage: nestbox <command> [options]\n\nCommands:\n",
 		"  count <name> [<n>]", "  plain", "\nRun 'nestbox help' for the everyday commands.\nRun 'nestbox help <command>' for more about a command.\n")
