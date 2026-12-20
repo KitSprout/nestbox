@@ -16,8 +16,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-REFERENCES = ("commands", "events", "settings")
-PAGES = [lang + page for lang in ("", "zh-TW/") for page in ("", "commands/", "events/", "settings/")]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "site"))
+import build as site  # noqa: E402  the build's own list of pages
+
+REFERENCES = site.REFERENCES
+PAGES = [lang + page for lang in ("", "zh-TW/") for page in ("",) + tuple(name + "/" for name in REFERENCES)]
 
 
 def build(root, out):
@@ -65,6 +69,24 @@ class Built(unittest.TestCase):
             text = (ROOT / "docs" / f"{name}.md").read_text(encoding="utf-8")
             self.assertEqual((self.out / f"{name}.md").read_text(encoding="utf-8"), text)
             self.assertIn(text.strip(), whole)
+
+
+    def test_the_mcp_page_shows_each_tool_with_its_confirmation_parameters_and_kinds(self):
+        keys = ("mcp-page.confirm-propose", "mcp-page.entry-only", "mcp-page.required", "mcp-page.no-parameters")
+        for lang, text in (("", "content.json"), ("zh-TW/", "content.zh-TW.json")):
+            held = json.loads((ROOT / "site" / text).read_text(encoding="utf-8"))
+            words = [held[key] for key in keys]
+            page = self.pages[lang + "mcp/"]
+            tools = (ROOT / "docs" / "mcp.md").read_text(encoding="utf-8").count("\n### `")
+            self.assertEqual(page.count('<article class="entry"'), tools, lang)
+            propose = re.search(r'<article class="entry" id="propose_change".*?</article>', page, re.S)[0]
+            for word in words[:3]:
+                self.assertIn(word, propose, lang)
+            self.assertIn("<code>kind</code>", propose)
+            self.assertIn("<dt>blocked_delete</dt>", propose)
+            backup = re.search(r'<article class="entry" id="backup_now".*?</article>', page, re.S)[0]
+            self.assertIn(words[3], backup, lang)
+        self.assertIn("mcp/", (self.out / "index.html").read_text(encoding="utf-8"))
 
 
 class Translations(unittest.TestCase):
@@ -127,6 +149,12 @@ class Changed(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("a part of no known form", done.stderr)
         self.assertFalse(self.out.exists())
+
+    def test_the_build_stops_at_a_part_of_the_mcp_document_it_does_not_know(self):
+        self.change("docs/mcp.md", "- Operation: ", "- Calls: ")
+        done = build(self.root, self.out)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("a part of no known form", done.stderr)
 
     def test_the_build_stops_at_a_link_to_nothing(self):
         self.change("site/index.html.tmpl", "commands/#status", "commands/#no-such-command")

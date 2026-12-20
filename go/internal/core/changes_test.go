@@ -532,7 +532,7 @@ func TestAnApplyThatEndsLaterKeepsTheNextOfItsLockWaiting(t *testing.T) {
 func TestAChangeToolIsRefusedOutsideTheEntry(t *testing.T) {
 	k := newModeKind()
 	k.declare = func(d *decl.Decl) {
-		d.Tool(decl.Tool{Name: "set_mode", Op: coredecl.OpPropose, Confirm: decl.Propose, EntryOnly: true,
+		d.Tool(decl.Tool{Name: "set_mode", Op: coredecl.OpPropose, Confirm: decl.Propose, EntryOnly: true, Group: "changes",
 			Description: "Propose a start mode.", Schema: json.RawMessage(`{"type":"object"}`)})
 	}
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)

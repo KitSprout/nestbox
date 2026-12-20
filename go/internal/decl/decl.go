@@ -169,7 +169,19 @@ type Tool struct {
 	Op          string // the operation it calls
 	Schema      json.RawMessage
 	Confirm     ToolConfirm
-	EntryOnly   bool // listed only in the entry's sessions
+	EntryOnly   bool   // listed only in the entry's sessions
+	Group       string // the commands' group it is listed under in the documents
+
+	// Kinds is, for a tool whose content parameter depends on its kind
+	// parameter, each kind with the fields of content it takes.
+	Kinds []ToolKind
+}
+
+// ToolKind is one value of a tool's kind parameter and, in words, the fields
+// the tool's content parameter then takes.
+type ToolKind struct {
+	Name   string
+	Fields string
 }
 
 // Flag is one option of a command.
@@ -493,7 +505,8 @@ var (
 // Check returns every problem of a set of modules' declarations: a name
 // declared twice (in one module or across modules), a module declared twice,
 // a name of the wrong shape, a tool or command calling an undeclared
-// operation, a tool description that is not one sentence, and migration
+// operation, a tool description that is not one sentence, a tool without a
+// group, and migration
 // versions that do not rise 1, 2, 3 and so on.
 func Check(decls ...*Decl) []error {
 	var errs []error
@@ -554,6 +567,9 @@ func Check(decls ...*Decl) []error {
 			}
 			if !oneSentence(t.Description) {
 				bad("tool %q: the description must be one sentence starting with a capital letter", t.Name)
+			}
+			if !wordName.MatchString(t.Group) {
+				bad("tool %q: no group, or a group that is not a lowercase name", t.Name)
 			}
 		}
 		for _, c := range d.commands {

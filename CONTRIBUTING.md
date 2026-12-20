@@ -65,9 +65,9 @@ Update everything the change reaches in the same pull request:
   own help follow its declaration; written by hand in `go/internal/cli/help.go` are the everyday list, the order of
   `help all` (`allOrder`) and the meanings of the arguments (`argDocs`). `TestTheHelpFollowsEveryDeclaredCommand`, which
   the gate and GitHub Actions run, fails when a command is missing there, has no example, or its form and its options differ.
-- **The reference documents** in `docs/` (`commands.md`, `settings.md`, `events.md`, `tools.md`, `json.md`,
+- **The reference documents** in `docs/` (`commands.md`, `settings.md`, `events.md`, `mcp.md`, `json.md`,
   `operations.md`, `limits.md`) are generated from the program's declarations and are not edited by hand. The product page's reference
-  pages are made from the first three. Change the declaration in `go/`, then regenerate them and review the diff:
+  pages are made from the first four. Change the declaration in `go/`, then regenerate them and review the diff:
 
       cd go && NESTBOX_WRITE_DOCS=1 go test -count=1 ./internal/app -run TestTheReferenceDocumentsAreCurrent
 

@@ -52,8 +52,9 @@ func toolsFor(decls []*decl.Decl, role string) []listed {
 			}
 			l := listed{Name: t.Name, Description: t.Description, InputSchema: schema}
 			if t.Confirm == decl.Asks {
-				// Claude Code asks the user before every use of the tool, in
-				// every mode but dontAsk.
+				// Claude Code asks the user before every use of the tool, and
+				// an allow rule does not skip it; dontAsk mode, and a -p run
+				// with no one to answer, deny the call.
 				l.Meta = map[string]bool{metaUserInteraction: true}
 			}
 			out = append(out, l)

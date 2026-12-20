@@ -211,9 +211,9 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "End the renewal that waits for its code, when whoever started it gives none; the earlier login stays."},
 	)
 	d.Tool(
-		decl.Tool{Name: OpRenewStart, Op: OpRenewStart, Confirm: decl.NoConfirm, Schema: schemaObject,
+		decl.Tool{Name: OpRenewStart, Op: OpRenewStart, Confirm: decl.NoConfirm, Group: "login", Schema: schemaObject,
 			Description: "Start renewing the host's Claude login and get the URL to log in at in a browser."},
-		decl.Tool{Name: OpRenewCode, Op: OpRenewCode, Confirm: decl.NoConfirm,
+		decl.Tool{Name: OpRenewCode, Op: OpRenewCode, Confirm: decl.NoConfirm, Group: "login",
 			Description: "Finish renewing the host's Claude login with the code the login page showed.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`)},
 	)
