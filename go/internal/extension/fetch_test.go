@@ -5,10 +5,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
 )
 
@@ -264,5 +268,46 @@ func TestAnAddressIsShownWithoutWhatItSignsInWith(t *testing.T) {
 		if got := SourceOf(address, "/Users/you", "/Users/you").Shown(); got != want {
 			t.Errorf("%s: %s", address, got)
 		}
+	}
+}
+
+func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	pid, git := filepath.Join(home, "pid"), filepath.Join(home, "git")
+	if err := syscall.Mkfifo(pid, 0o600); err != nil {
+		t.Skip(err)
+	}
+	// A git that starts a program of its own, says which, and never ends.
+	script := "#!/bin/sh\nsleep 60 &\necho $! > " + pid + "\nexec sleep 60\n"
+	if err := os.WriteFile(git, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	clk := clocktest.New(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))
+	g := Git{Env: gitEnv(home), Clock: clk, LookPath: func(string) (string, error) { return git, nil }}
+	done := make(chan Report)
+	go func() {
+		_, rep := g.Get(lay, "https://example.com/you/nestbox-x", "1.0.0", ThisHost("0.3.0"))
+		done <- rep
+	}()
+	b, err := os.ReadFile(pid) // once git runs
+	child, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || child <= 0 {
+		t.Fatalf("%q %v", b, err)
+	}
+	clk.BlockUntil(1)
+	start := clock.Real().Now()
+	clk.Advance(fetchLimit)
+	rep := <-done
+	// The program git started holds git's output open: had it stayed, Get
+	// would have waited out gitStopWait.
+	if waited := clock.Real().Now().Sub(start); waited >= gitStopWait {
+		t.Errorf("the program git started was not ended; Get waited %v", waited)
+	}
+	if len(rep.Problems) != 1 || !strings.Contains(rep.Problems[0], "did not finish within 10 minutes") {
+		t.Errorf("report: %v", rep.Problems)
+	}
+	if entries, _ := os.ReadDir(lay.Extensions()); len(entries) != 0 {
+		t.Errorf("something is left: %v", entries)
 	}
 }

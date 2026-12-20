@@ -18,7 +18,7 @@ func (r *run) fetch(address, version string) (*extension.Fetched, extension.Repo
 	if environ == nil {
 		environ = os.Environ
 	}
-	return extension.Git{Env: environ()}.Get(r.env.Layout, address, version, r.extensionHost())
+	return extension.Git{Env: environ(), Clock: r.env.Clock}.Get(r.env.Layout, address, version, r.extensionHost())
 }
 
 // runExtensionsUpdate updates one extension, or every one, to its latest
