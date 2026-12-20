@@ -676,6 +676,7 @@ Print this program's version.
 | --- | --- | --- |
 | `version` | text | the version of the nestbox command |
 | `test` | true or false | whether it is a build for tests |
+| `words` | list of text | the first words of its own commands, the earlier ones included |
 | `switching_to` | text | the version a switch under way goes to; empty when there is none |
 | `switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
 | `schema` | number | the version of this answer's form |

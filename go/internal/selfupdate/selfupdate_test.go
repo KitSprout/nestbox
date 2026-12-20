@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -113,6 +114,7 @@ func newEnv(t *testing.T, s setup) *env {
 	}
 	m := New(WithSite(site.URL, fakerelease.NestboxRepo, site.Pub, site.Client()))
 	m.readVer = fakeReadVer
+	m.readWords = func(context.Context, clock.Clock, string) ([]string, error) { return []string{"status", "notes"}, nil }
 	w := &world{update: s.update, plugin: s.plugin}
 	folders := s.folders
 	if folders == nil {
@@ -843,5 +845,27 @@ func TestUpdateNowRetriesAKeeperVersionThatFailedItsTrial(t *testing.T) {
 	up := e.upgrades(ipc.TypeUpgradeKeeper)
 	if len(up) != 1 || !up[0].Retry || up[0].Version != "1.1.0" {
 		t.Fatalf("upgrade_keeper %+v", up)
+	}
+}
+
+func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRenamed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateNow()
+	e.Settle()
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != outcomeClash {
+		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
+	}
+	if err := extension.Remove(e.Layout, "notes"); err != nil {
+		t.Fatal(err)
+	}
+	e.updateNow()
+	e.Settle()
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 {
+		t.Fatalf("after the removal: %d upgrades, %d open", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"))
 	}
 }

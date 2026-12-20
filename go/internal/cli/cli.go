@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -884,6 +885,9 @@ var locals = map[string]func(*run, command, parsed) int{
 type VersionForm struct {
 	Version string `json:"version" doc:"the version of the nestbox command"`
 	Test    bool   `json:"test" doc:"whether it is a build for tests"`
+	// Words let a nestbox that would switch to this one check them against
+	// the installed extensions' names first.
+	Words []string `json:"words" doc:"the first words of its own commands, the earlier ones included"`
 	api.SwitchForm
 	Schema int `json:"schema" doc:"the version of this answer's form"`
 }
@@ -896,7 +900,7 @@ func runVersion(r *run, c command, p parsed) int {
 	}
 	to, done := r.switching()
 	if r.json {
-		return r.emitJSON(VersionForm{Version: r.env.Version, Test: r.env.TestBuild,
+		return r.emitJSON(VersionForm{Version: r.env.Version, Test: r.env.TestBuild, Words: r.builtinWords(),
 			SwitchForm: api.SwitchForm{SwitchingTo: to, SwitchingDoneAt: done}, Schema: answerSchema})
 	}
 	line := "nestbox " + r.env.Version
@@ -978,6 +982,11 @@ func runSetup(r *run, c command, p parsed) int {
 		return api.ExitError
 	}
 	opts.JSON = r.json
+	if names := extension.Clashes(r.env.Layout, r.builtinWords()); c.Name == "install" && len(names) > 0 {
+		return r.printError(&api.Error{Code: "extension_name_clash", Exit: api.ExitError, Message: fmt.Sprintf("nestbox %s has a command "+
+			"of its own named %s, which an installed extension is named; run 'nestbox extensions remove %[2]s', then add it again with "+
+			"--as <name>, before installing it", r.env.Version, names[0])})
+	}
 	code, result, err := r.env.Setup(c.Name, opts)
 	switch {
 	case err != nil && r.json:
