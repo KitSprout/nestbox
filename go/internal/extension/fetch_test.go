@@ -1,0 +1,182 @@
+package extension
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"nestbox/internal/layout"
+)
+
+// gitEnv is an environment in which git reads no configuration of the
+// user's.
+func gitEnv(home string) []string {
+	return []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
+}
+
+// gitRepo makes a repository in dir that tags each version of an
+// extension; files are written before each tag, name to content.
+func gitRepo(t *testing.T, dir string, versions ...map[string]string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Env = dir, gitEnv(dir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "--quiet")
+	for _, files := range versions {
+		for name, text := range files {
+			if name == "tag" {
+				continue
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		git("add", "--all")
+		git("commit", "--quiet", "--allow-empty", "-m", "a version")
+		if files["tag"] != "" {
+			git("tag", files["tag"])
+		}
+	}
+}
+
+func manifestOf(version string) string {
+	return `{"interface": 1, "name": "fetched", "version": "` + version + `", "brief": "b",
+		"commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["./go"]}]}`
+}
+
+func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
+	home := t.TempDir()
+	repo := filepath.Join(home, "repo")
+	gitRepo(t, repo,
+		map[string]string{File: manifestOf("1.2.0"), "go": "#!/bin/sh\n", "tag": "v1.2.0"},
+		map[string]string{File: manifestOf("1.10.0"), "tag": "v1.10.0"},
+		map[string]string{File: manifestOf("1.9.0"), "tag": "v1.9.0"},
+		map[string]string{File: manifestOf("3.0"), "tag": "v3.0"},
+		map[string]string{"tag": "latest"})
+	g := Git{Env: gitEnv(home)}
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	f, rep := g.Get(lay, "file://"+repo, "", ThisHost("0.3.0"))
+	if f == nil || !rep.OK() || f.Version != "1.10.0" || rep.Manifest.Version != "1.10.0" {
+		t.Fatalf("got %+v %+v", f, rep)
+	}
+	if _, err := os.Stat(filepath.Join(f.Dir, ".git")); !os.IsNotExist(err) {
+		t.Errorf("its history was kept: %v", err)
+	}
+	if err := f.Place(lay, "fetched"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(lay.ExtensionVersion("fetched", "1.10.0"), "go")); err != nil {
+		t.Errorf("not placed: %v", err)
+	}
+	if entries, _ := os.ReadDir(lay.Extensions()); len(entries) != 1 {
+		t.Errorf("something is left beside it: %v", entries)
+	}
+
+	// A version asked for by name; one whose manifest says another.
+	if f, rep := g.Get(lay, "file://"+repo, "1.9.0", ThisHost("0.3.0")); f == nil || !rep.OK() {
+		t.Errorf("1.9.0: %+v", rep)
+	} else {
+		f.Discard()
+	}
+	gitRepo(t, filepath.Join(home, "wrong"), map[string]string{File: manifestOf("1.0.0"), "go": "#!/bin/sh\n", "tag": "v1.0.1"})
+	f, rep = g.Get(lay, "file://"+filepath.Join(home, "wrong"), "", ThisHost("0.3.0"))
+	if f == nil || rep.OK() || rep.Problems[0] != "its manifest says version 1.0.0, its tag v1.0.1" {
+		t.Errorf("a tag and a manifest that differ: %+v", rep)
+	}
+	f.Discard()
+}
+
+func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
+	home := t.TempDir()
+	gitRepo(t, filepath.Join(home, "untagged"), map[string]string{File: manifestOf("1.0.0"), "tag": "v1"})
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	g := Git{Env: gitEnv(home)}
+	address := "file://" + filepath.Join(home, "untagged")
+	if _, rep := g.Get(lay, address, "", ThisHost("0.3.0")); len(rep.Problems) != 1 ||
+		rep.Problems[0] != address+" has no tag that names a version, as v1.0.0" {
+		t.Errorf("no version tag: %+v", rep)
+	}
+	if _, rep := g.Get(lay, "file://"+filepath.Join(home, "none"), "", ThisHost("0.3.0")); len(rep.Problems) != 1 ||
+		!strings.HasPrefix(rep.Problems[0], "git ls-remote failed: ") {
+		t.Errorf("no repository: %+v", rep)
+	}
+	g.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	if _, err := g.Latest(t.Context(), address); !errors.Is(err, ErrNoGit) {
+		t.Errorf("without git: %v", err)
+	}
+	if entries, _ := os.ReadDir(lay.Extensions()); len(entries) != 0 {
+		t.Errorf("something is left: %v", entries)
+	}
+}
+
+func TestAnUpdateKeepsOnePreviousVersionAndItsData(t *testing.T) {
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(path string) string { b, _ := os.ReadFile(path); return string(b) }
+	for _, v := range []string{"1.0.0", "1.1.0", "1.2.0"} {
+		write(filepath.Join(lay.ExtensionVersion("xx", v), File), v)
+	}
+	rec := Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0"}
+	write(filepath.Join(lay.ExtensionData("xx"), "n"), "one")
+	rec, err := Advance(lay, "xx", rec, "1.1.0")
+	if err != nil || rec.Version != "1.1.0" || rec.Previous != "1.0.0" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "one" {
+		t.Fatalf("advance: %+v %v", rec, err)
+	}
+	write(filepath.Join(lay.ExtensionData("xx"), "n"), "two")
+	if rec, err = Advance(lay, "xx", rec, "1.2.0"); err != nil || rec.Previous != "1.1.0" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "two" {
+		t.Fatalf("advance again: %+v %v", rec, err)
+	}
+	if _, err := os.Stat(lay.ExtensionVersion("xx", "1.0.0")); !os.IsNotExist(err) {
+		t.Errorf("the version before the previous one stays: %v", err)
+	}
+	write(filepath.Join(lay.ExtensionData("xx"), "n"), "three")
+	if rec, err = Back(lay, "xx", rec); err != nil || rec.Version != "1.1.0" || rec.Previous != "1.2.0" ||
+		read(filepath.Join(lay.ExtensionData("xx"), "n")) != "two" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "three" {
+		t.Fatalf("back: %+v %v", rec, err)
+	}
+	if rec, err = Back(lay, "xx", rec); err != nil || rec.Version != "1.2.0" || read(filepath.Join(lay.ExtensionData("xx"), "n")) != "three" {
+		t.Errorf("back again: %+v %v", rec, err)
+	}
+	if x, err := Open(lay, ThisHost("0.3.0"), "xx"); err != nil || x.Record.Version != "1.2.0" || x.Record.Previous != "1.1.0" {
+		t.Errorf("the record: %+v %v", x, err)
+	}
+}
+
+func TestCarryDropsWhatTheOtherVersionHasNot(t *testing.T) {
+	m, err := Parse([]byte(`{"interface": 1, "name": "cc", "version": "2.0.0", "brief": "b",
+		"settings": [{"key": "kept", "ask": "k"}],
+		"commands": [{"name": "act", "kind": "action", "brief": "b", "run": ["sh"]},
+			{"name": "now-query", "kind": "query", "brief": "b", "run": ["sh"]}]}`), "0.3.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := Carry(Record{Settings: map[string]string{"kept": "1", "gone": "2"},
+		Allowed: map[string]Allowed{"act": {All: true}, "now-query": {All: true}, "gone": {All: true}}}, m)
+	if len(rec.Settings) != 1 || rec.Settings["kept"] != "1" || len(rec.Allowed) != 1 || !rec.Allowed["act"].All {
+		t.Errorf("carried: %+v", rec)
+	}
+}

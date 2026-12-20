@@ -48,17 +48,32 @@ func (*Module) Declare(d *decl.Decl) {
 		Examples: []decl.Example{
 			{Line: "nestbox extensions add ./notes", Doc: "Add the extension in the folder notes."},
 			{Line: "nestbox extensions add ./notes --as work-notes", Doc: "Add it under another name, beside the first one."},
+			{Line: "nestbox extensions add https://github.com/someone/nestbox-weather", Doc: "Add the latest version of an extension from its repository."},
 		},
-		Synopsis: "nestbox extensions add <path> [--as <name>]",
+		Synopsis: "nestbox extensions add <source> [--as <name>]",
 		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
 		Flags: []decl.Flag{{Name: "as", Value: "name", Doc: "the name its commands start with, instead of its own"}},
 		Help: "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what " +
-			"Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. It runs in " +
-			"its folder, so a change there takes effect at once.",
+			"Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from " +
+			"a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its " +
+			"highest version tag (v1.2.0), and a name alone is one of nestbox's own extensions.",
 		Details: "An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. " +
 			"Claude can always run its queries, and its actions in every conversation unless you choose no, or only some " +
 			"folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with " +
 			"the defaults."})
+	d.Command(decl.Command{Name: "extensions update", Brief: "update extensions to their latest version, or take one back",
+		Cancelled: "Not updated.",
+		Examples: []decl.Example{
+			{Line: "nestbox extensions update", Doc: "Update every extension added from an address."},
+			{Line: "nestbox extensions update notes --back", Doc: "Take notes back to its version before the last update."},
+		},
+		Synopsis: "nestbox extensions update [<name>] [--back]",
+		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
+		Flags: []decl.Flag{{Name: "back", Doc: "go back to the version before the last update, with its data as it was then"}},
+		Help: "Fetch the highest version tag of an extension added from an address and switch to it when it passes the " +
+			"check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. " +
+			"The data is copied first, so --back returns the previous version with its data as it was. One added from a " +
+			"folder runs in place and is not updated. It needs a terminal of your own."})
 	d.Command(decl.Command{Name: "extensions set", Brief: "change an extension's settings and what Claude may run",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions set notes", Doc: "Change the settings of notes in a menu."},

@@ -69,10 +69,16 @@ func runExtensionsAdd(r *run, c command, p parsed) int {
 		return r.extensionFailed("The current folder cannot be read", err)
 	}
 	src := extension.SourceOf(p.args[0], r.env.Layout.Home, dir)
-	if src.Kind != extension.FromFolder {
-		return r.usage(&c, "only a folder can be added; write one as ./%s", p.args[0])
+	var f *extension.Fetched
+	var rep extension.Report
+	if src.Kind == extension.FromGit {
+		if f, rep = r.fetch(src.Address, ""); f == nil {
+			return r.notInstallable(src.Address, rep)
+		}
+		defer f.Discard()
+	} else {
+		rep = extension.Check(src.Address, r.extensionHost())
 	}
-	rep := extension.Check(src.Address, r.extensionHost())
 	if !rep.OK() {
 		return r.notInstallable(r.home(src.Address), rep)
 	}
@@ -114,9 +120,15 @@ func runExtensionsAdd(r *run, c command, p parsed) int {
 	if why := r.nameTaken(name); why != "" { // added by another terminal meanwhile
 		return r.printError(&api.Error{Code: "name_taken", Exit: api.ExitError, Message: why})
 	}
-	if err := extension.Save(r.env.Layout, name, extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed,
-		Added: r.env.Clock.Now().UTC()}); err != nil {
-		return r.extensionFailed(name+" was not added", err)
+	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Added: r.env.Clock.Now().UTC()}
+	if f != nil {
+		rec.Version = f.Version
+		if err := f.Place(r.env.Layout, name); err != nil {
+			return r.extensionFailed(name+" was not added", err)
+		}
+	}
+	if err := extension.Save(r.env.Layout, name, rec); err != nil {
+		return r.extensionFailed(name+" was not added", errors.Join(err, extension.Remove(r.env.Layout, name)))
 	}
 	r.extensionLog("extension.add", "an extension was added", name, "source", src.Address, "version", m.Version)
 	return r.result("%s was added; run 'nestbox help %s' to see its commands.", name, name)
@@ -179,7 +191,11 @@ func (r *run) describeExtension(name string, src extension.Source, rep extension
 	}
 	o.Heading(title)
 	o.Line(2, 4, strings.ToUpper(m.Brief[:1])+m.Brief[1:])
-	o.Line(2, 9, "From:  "+r.home(src.Address)+" (runs in place)")
+	if src.Kind == extension.FromFolder {
+		o.Line(2, 9, "From:  "+r.home(src.Address)+" (runs in place)")
+	} else {
+		o.Line(2, 9, "From:  "+src.Address+", tag v"+m.Version)
+	}
 	o.Line(2, 9, "Runs:  "+strings.Join(m.Programs(), ", ")+", as your user")
 	if len(m.Needs.Programs) > 0 {
 		o.Line(2, 9, "Needs: "+strings.Join(m.Needs.Programs, ", "))

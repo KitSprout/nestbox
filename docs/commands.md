@@ -327,9 +327,9 @@ A list with the columns NAME, VERSION, STATE, REASON, DESCRIPTION; `-q` prints o
 $ nestbox extensions
 ```
 
-### `nestbox extensions add <path> [--as <name>]`
+### `nestbox extensions add <source> [--as <name>]`
 
-Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. It runs in its folder, so a change there takes effect at once.
+Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0), and a name alone is one of nestbox's own extensions.
 
 An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.
 
@@ -345,6 +345,27 @@ $ nestbox extensions add ./notes
 
 # Add it under another name, beside the first one.
 $ nestbox extensions add ./notes --as work-notes
+
+# Add the latest version of an extension from its repository.
+$ nestbox extensions add https://github.com/someone/nestbox-weather
+```
+
+### `nestbox extensions update [<name>] [--back]`
+
+Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was. One added from a folder runs in place and is not updated. It needs a terminal of your own.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--back` | go back to the version before the last update, with its data as it was then |
+
+```console
+# Update every extension added from an address.
+$ nestbox extensions update
+
+# Take notes back to its version before the last update.
+$ nestbox extensions update notes --back
 ```
 
 ### `nestbox extensions set <name>`

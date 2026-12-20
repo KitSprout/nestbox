@@ -22,6 +22,8 @@ func extensionDecls() []*decl.Decl {
 			{Head: "STATE", Field: "state"}, {Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions add", Synopsis: "nestbox extensions add <path> [--as <name>]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "as", Value: "name"}}, Cancelled: "Not added."})
+	d.Command(decl.Command{Name: "extensions update", Synopsis: "nestbox extensions update [<name>] [--back]", Kind: decl.CommandChange,
+		Flags: []decl.Flag{{Name: "back"}}, Cancelled: "Not updated."})
 	d.Command(decl.Command{Name: "extensions set", Synopsis: "nestbox extensions set <name>", Kind: decl.CommandChange})
 	d.Command(decl.Command{Name: "extensions remove", Synopsis: "nestbox extensions remove <name>", Kind: decl.CommandChange, Cancelled: "Not removed."})
 	d.Command(decl.Command{Name: "status", Synopsis: "nestbox status", Kind: decl.CommandQuery})

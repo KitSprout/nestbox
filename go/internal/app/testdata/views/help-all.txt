@@ -37,7 +37,8 @@ Commands:
   blocked read <id>  show one kept blocked item
   blocked delete <id>  delete kept blocked content
   extensions  list the installed extensions
-  extensions add <path>  add an extension
+  extensions add <source>  add an extension
+  extensions update [<name>]  update extensions to their latest version, or take one back
   extensions set <name>  change an extension's settings and what Claude may run
   extensions remove <name>  remove an extension and keep its data
   extensions check <path>  check an extension you are writing

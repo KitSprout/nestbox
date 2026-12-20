@@ -34,10 +34,14 @@ type Asker struct {
 	// is drawn.
 	Keys   io.Reader
 	Screen *textfmt.Screen
+	// Done, when not "", names the row that ends the menu of an installed
+	// extension, which then starts on it.
+	Done string
 }
 
-// Claude may run an action in every conversation; what adding gives.
-var everywhere = extension.Allowed{All: true, ByHand: true}
+// Everywhere lets Claude run an action in every conversation; what adding
+// gives.
+var Everywhere = extension.Allowed{All: true, ByHand: true}
 
 // Defaults are the answers of an extension added without changing
 // anything; missing are the questions of the settings that have no value
@@ -55,7 +59,7 @@ func (k Asker) Defaults(m *extension.Manifest) (a Answers, missing []string) {
 		}
 	}
 	for _, c := range actions(m) {
-		a.Allowed[c.Name] = everywhere
+		a.Allowed[c.Name] = Everywhere
 	}
 	return a, missing
 }
@@ -227,8 +231,11 @@ func (n *menu) main(name string) bool {
 	acts := actions(n.m)
 	rows := len(n.m.Settings) + len(acts)
 	done, cur := "Save", 0
-	if n.x == nil {
+	switch {
+	case n.x == nil:
 		done, cur = "Add "+name, rows
+	case n.k.Done != "":
+		done, cur = n.k.Done, rows
 	}
 	note := ""
 	for {
@@ -409,7 +416,7 @@ func (n *menu) claude(c extension.Command) {
 	switch {
 	case !ok:
 	case items[i] == yes:
-		n.a.Allowed[c.Name] = everywhere
+		n.a.Allowed[c.Name] = Everywhere
 	case items[i] == no:
 		n.a.Allowed[c.Name] = extension.Allowed{}
 	default:
@@ -458,4 +465,30 @@ func (n *menu) tick(title string, ticked []string) ([]string, bool) {
 			return nil, false
 		}
 	}
+}
+
+// Carry carries the settings and what Claude may run of the installed
+// extension x over to the manifest m of another version: rec, with every
+// action m adds allowed as adding does, y the extension as it would be, now
+// the values then. asks: m adds an action or a setting without a value;
+// missing is the question of the first such setting.
+func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record, y *extension.Installed, now Answers, missing string, asks bool) {
+	rec = extension.Carry(x.Record, m)
+	for _, c := range actions(m) {
+		if _, known := rec.Allowed[c.Name]; !known {
+			rec.Allowed[c.Name], asks = Everywhere, true
+		}
+	}
+	y = x.With(m, rec)
+	now = Answers{Settings: map[string]string{}, Allowed: rec.Allowed}
+	for _, s := range m.Settings {
+		v, ok := y.Value(s)
+		switch {
+		case ok:
+			now.Settings[s.Key] = v
+		case !s.Optional && missing == "":
+			asks, missing = true, s.Ask
+		}
+	}
+	return rec, y, now, missing, asks
 }

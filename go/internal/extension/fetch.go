@@ -1,0 +1,201 @@
+package extension
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
+)
+
+// versionTag is the form of a tag that names a version.
+var versionTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// Fetched is a version of an extension fetched from its repository, in a
+// folder of its own under the extensions' that the caller places or
+// removes.
+type Fetched struct {
+	Version string // as its tag names it, without the v
+	Dir     string // its code
+	tmp     string
+}
+
+// Discard removes what was fetched and is not placed.
+func (f Fetched) Discard() { _ = os.RemoveAll(f.tmp) }
+
+// Git runs the git program for fetching; env is the user's environment, so
+// that a private repository works with the user's own access.
+type Git struct {
+	Env []string
+	// LookPath finds a program in PATH.
+	LookPath func(name string) (string, error)
+}
+
+// ErrNoGit says the git program is missing.
+var ErrNoGit = errors.New("the program git is needed to fetch an extension from an address; install it and try again")
+
+// Latest is the highest version the repository at address names by a tag
+// vX.Y.Z, without the v.
+func (g Git) Latest(ctx context.Context, address string) (string, error) {
+	out, err := g.run(ctx, "", "ls-remote", "--tags", "--refs", "--", address)
+	if err != nil {
+		return "", err
+	}
+	best, bestKey := "", [3]int{-1}
+	for _, line := range strings.Split(out, "\n") {
+		_, ref, ok := strings.Cut(line, "\t")
+		tag, isTag := strings.CutPrefix(strings.TrimSpace(ref), "refs/tags/")
+		if !ok || !isTag {
+			continue
+		}
+		if key, ok := versionKey(tag); ok && later(key, bestKey) {
+			best, bestKey = tag[1:], key
+		}
+	}
+	if best == "" {
+		return "", fmt.Errorf("%s has no tag that names a version, as v1.0.0", address)
+	}
+	return best, nil
+}
+
+// Fetch gets version of the repository at address into a new folder under
+// the extensions' folder.
+func (g Git) Fetch(ctx context.Context, lay layout.Layout, address, version string) (Fetched, error) {
+	if err := fsx.EnsureDir(lay.Extensions()); err != nil {
+		return Fetched{}, err
+	}
+	tmp, err := os.MkdirTemp(lay.Extensions(), ".fetch-")
+	if err != nil {
+		return Fetched{}, err
+	}
+	f := Fetched{Version: version, Dir: filepath.Join(tmp, "code"), tmp: tmp}
+	if _, err := g.run(ctx, "", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1",
+		"--branch", "v"+version, "--", address, f.Dir); err != nil {
+		f.Discard()
+		return Fetched{}, err
+	}
+	if err := os.RemoveAll(filepath.Join(f.Dir, ".git")); err != nil {
+		f.Discard()
+		return Fetched{}, err
+	}
+	return f, nil
+}
+
+// Place makes what was fetched the code of version of the extension name,
+// replacing a folder of that version left from before.
+func (f Fetched) Place(lay layout.Layout, name string) error {
+	to := lay.ExtensionVersion(name, f.Version)
+	if err := fsx.EnsureDir(filepath.Dir(to)); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(to); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Dir, to); err != nil {
+		return err
+	}
+	f.Discard()
+	return nil
+}
+
+// run runs git and gives its output; the error holds the last line it
+// wrote on its error output.
+func (g Git) run(ctx context.Context, dir string, args ...string) (string, error) {
+	look := g.LookPath
+	if look == nil {
+		look = exec.LookPath
+	}
+	path, err := look("git")
+	if err != nil {
+		return "", ErrNoGit
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
+	// A repository that is missing or needs a login git does not have
+	// fails at once, instead of asking for a user name.
+	cmd.Dir, cmd.Env = dir, append(g.env(), "GIT_TERMINAL_PROMPT=0")
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		lines := strings.Split(strings.TrimSpace(errOut.String()), "\n")
+		why := strings.TrimSpace(lines[len(lines)-1])
+		switch {
+		case strings.Contains(why, "terminal prompts disabled"):
+			why = "the repository does not exist, or reading it needs a login git does not have"
+		case why == "":
+			why = err.Error()
+		}
+		return "", fmt.Errorf("git %s failed: %s", args[0], why)
+	}
+	return out.String(), nil
+}
+
+func (g Git) env() []string {
+	if g.Env == nil {
+		return os.Environ()
+	}
+	return slices.Clone(g.Env)
+}
+
+// versionKey reads a tag vX.Y.Z.
+func versionKey(tag string) ([3]int, bool) {
+	m := versionTag.FindStringSubmatch(tag)
+	if m == nil {
+		return [3]int{}, false
+	}
+	var k [3]int
+	for i := range k {
+		n, err := strconv.Atoi(m[i+1])
+		if err != nil {
+			return [3]int{}, false
+		}
+		k[i] = n
+	}
+	return k, true
+}
+
+func later(a, b [3]int) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return false
+}
+
+// Check checks what was fetched as Check does, and that its manifest names
+// the version its tag does.
+func (f Fetched) Check(h Host) Report {
+	r := Check(f.Dir, h)
+	if r.Manifest != nil && r.Manifest.Version != f.Version {
+		r.Problems = append(r.Problems, fmt.Sprintf("its manifest says version %s, its tag v%s", r.Manifest.Version, f.Version))
+	}
+	return r
+}
+
+// Get fetches a version of the extension at address, the highest when
+// version is "", and checks it; nil, with the reason in the report, when it
+// cannot be fetched.
+func (g Git) Get(lay layout.Layout, address, version string, h Host) (*Fetched, Report) {
+	ctx := context.Background()
+	var err error
+	if version == "" {
+		version, err = g.Latest(ctx, address)
+	}
+	var f Fetched
+	if err == nil {
+		f, err = g.Fetch(ctx, lay, address, version)
+	}
+	if err != nil {
+		return nil, Report{Problems: []string{err.Error()}}
+	}
+	return &f, f.Check(h)
+}
