@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"nestbox/internal/api"
 	"nestbox/internal/decl"
@@ -243,12 +245,17 @@ func (r *run) startExtension(c command, values extension.Values, dir string, ses
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r.hear()
+	term := make(chan os.Signal, 1) // as from timeout or cron: the program would outlive nestbox
+	signal.Notify(term, syscall.SIGTERM)
+	defer signal.Stop(term)
 	go func() {
 		// At a terminal the program hears Ctrl+C itself; nestbox only waits.
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-term:
+				cancel()
 			case <-r.sig:
 				if do.Apart {
 					cancel()

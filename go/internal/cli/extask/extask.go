@@ -523,7 +523,7 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 		title += ", added as " + name
 	}
 	o.Heading(title)
-	o.Line(2, 4, strings.ToUpper(m.Brief[:1])+m.Brief[1:])
+	o.Line(2, 4, extension.Capital(m.Brief))
 	if src.Kind == extension.FromFolder {
 		o.Line(2, 9, "From:  "+from+" (runs in place)")
 	} else {

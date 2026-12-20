@@ -4,10 +4,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ToolPrefix starts the name of every tool made from an extension's command.
 const ToolPrefix = "ext_"
+
+// Capital writes a brief with its first letter in capitals, whatever the
+// script: a brief may start with a letter of more than one byte.
+func Capital(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if n == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[n:]
+}
 
 // Tool is one command of an extension as a tool of a session.
 type Tool struct {
@@ -29,7 +41,7 @@ func (x *Installed) Tools() []Tool {
 		if c.Disabled != "" || c.Kind == Change {
 			continue
 		}
-		about := strings.ToUpper(c.Brief[:1]) + c.Brief[1:] + " (" + x.Name + ": " + x.Manifest.Brief + ")."
+		about := Capital(c.Brief) + " (" + x.Name + ": " + x.Manifest.Brief + ")."
 		if c.Help != "" {
 			about += " " + c.Help
 		}

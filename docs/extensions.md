@@ -58,7 +58,7 @@ A field whose name starts with `x-` is your own note, and Nestbox ignores it. An
 Each `{key, ask, type?, default?, optional?, choices?, secret?}`:
 
 - `ask` is the question shown in the menu of `nestbox extensions add` and `set`.
-- `type` is `text` (the default), `number`, `path` or `switch` (yes or no; off unless `default` is `"true"`). A path is kept absolute: `~` and a relative path are resolved when it is set.
+- `type` is `text` (the default), `number`, `path` or `switch` (yes or no; off unless `default` is `true`). A path is kept absolute: `~` and a relative path are resolved when it is set.
 - A setting without a `default` must be answered at install, unless it is `optional`.
 - `secret: true` keeps the value apart, in a file only the user can read, and never shows it: not in the menu, the logs, `--json` or backups. Use it for passwords and tokens.
 
@@ -81,7 +81,7 @@ At install the user chooses, for each action, whether Claude may run it: in ever
 
 ## Running
 
-`run` is the program and its first words, started without a shell. `./` at the start of an item names the extension's folder; a first item without a path is looked up in PATH. Nestbox appends the options given, as `--<name> <value>`, then `--`, then the arguments, a path made absolute. The working folder is the caller's, and the program gets no input.
+`run` is the program and its first words, started without a shell. `./` at the start of an item names the extension's folder; a first item without a path is looked up in PATH. Nestbox appends the options given, as `--<name> <value>`, then `--`, then the arguments, a path made absolute. The working folder is the caller's. In a tool call the program gets no input; at a terminal it reads the terminal, so an action can ask a question.
 
 It also gets everything in variables, so a short script need not read its arguments at all:
 
@@ -109,7 +109,7 @@ A command with `output` gives rows, and Nestbox lays them out:
 - A missing or null value, or an empty tab value in a column that is not text, shows as `-`.
 - `nestbox <name> <command> --json` gives `{schema, rows}` with numbers as numbers; `-q` prints only the first column.
 
-A command without `output` prints as it likes; with `--json` its output comes as `{schema, text}`. Output that does not fit its declaration is an error naming what is wrong.
+A command without `output` prints as it likes; with `--json` the output of a query or an action comes as `{schema, text}`. Output that does not fit its declaration is an error naming what is wrong.
 
 ## Publishing
 

@@ -157,3 +157,24 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 		t.Errorf("after remove, beside its data: %v", entries)
 	}
 }
+
+func TestAnUpdateNeverStepsBackToAnEarlierTag(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	env.Environ = func() []string { return testGitEnv(home) }
+	repo := filepath.Join(home, "repo")
+	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
+	tagged(t, repo, "1.1.0", map[string]string{extension.File: fetchedManifest("1.1.0", "", "")})
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+repo); code != 0 {
+		t.Fatalf("add: %d\n%s%s", code, out, errOut)
+	}
+	drop := exec.Command("git", "tag", "-d", "v1.1.0")
+	drop.Dir, drop.Env = repo, testGitEnv(repo)
+	if out, err := drop.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if code, _, errOut := manage(env, nil, "extensions", "update", "fetched"); code != 1 || errOut !=
+		"error: fetched stays at version 1.1.0: the highest version tag of its repository is v1.0.0, an earlier one\n" {
+		t.Errorf("stepped back: %d %q", code, errOut)
+	}
+}

@@ -92,6 +92,9 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 		if f != nil && to == from {
 			return fmt.Sprintf("%s is up to date (version %s).", name, from), nil
 		}
+		if f != nil && extension.Earlier(to, from) { // a tag was deleted: no quiet step back
+			return "", fail("%s stays at version %s: the highest version tag of its repository is v%s, an earlier one", name, from, to)
+		}
 	}
 	if !rep.OK() {
 		return "", fail("%s stays at version %s: %s", name, from, strings.Join(rep.Problems, "; "))

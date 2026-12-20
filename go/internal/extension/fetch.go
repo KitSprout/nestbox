@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
@@ -78,10 +79,14 @@ func (g Git) Fetch(ctx context.Context, lay layout.Layout, address, version stri
 		return Fetched{}, err
 	}
 	f := Fetched{Version: version, Dir: filepath.Join(tmp, "code"), tmp: tmp}
-	if _, err := g.run(ctx, "", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1",
-		"--branch", "v"+version, "--", address, f.Dir); err != nil {
-		f.Discard()
-		return Fetched{}, err
+	// The tag itself, not a branch that happens to have its name.
+	tag := "refs/tags/v" + version
+	for _, args := range [][]string{{"init", "--quiet", f.Dir}, {"-C", f.Dir, "fetch", "--quiet", "--depth", "1", "--", address, tag + ":" + tag},
+		{"-C", f.Dir, "-c", "advice.detachedHead=false", "checkout", "--quiet", tag}} {
+		if _, err := g.run(ctx, "", args...); err != nil {
+			f.Discard()
+			return Fetched{}, err
+		}
 	}
 	if err := os.RemoveAll(filepath.Join(f.Dir, ".git")); err != nil {
 		f.Discard()
@@ -120,8 +125,10 @@ func (g Git) run(ctx context.Context, dir string, args ...string) (string, error
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	// A repository that is missing or needs a login git does not have
-	// fails at once, instead of asking for a user name.
+	// fails at once, instead of asking for a user name; without a terminal
+	// of its own, ssh cannot ask for a passphrase or a host key either.
 	cmd.Dir, cmd.Env = dir, append(g.env(), "GIT_TERMINAL_PROMPT=0")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
@@ -133,7 +140,11 @@ func (g Git) run(ctx context.Context, dir string, args ...string) (string, error
 		case why == "":
 			why = err.Error()
 		}
-		return "", fmt.Errorf("git %s failed: %s", args[0], why)
+		what := args[0]
+		for i := 0; i < len(args) && strings.HasPrefix(what, "-"); i += 2 { // past -C <dir> and -c <setting>
+			what = args[min(i+2, len(args)-1)]
+		}
+		return "", fmt.Errorf("git %s failed: %s", what, why)
 	}
 	return out.String(), nil
 }
@@ -160,6 +171,14 @@ func versionKey(tag string) ([3]int, bool) {
 		k[i] = n
 	}
 	return k, true
+}
+
+// Earlier reports whether version a (as 1.2.0) comes before version b; a
+// version that cannot be read comes before none.
+func Earlier(a, b string) bool {
+	ka, okA := versionKey("v" + a)
+	kb, okB := versionKey("v" + b)
+	return okA && okB && later(kb, ka)
 }
 
 func later(a, b [3]int) bool {
