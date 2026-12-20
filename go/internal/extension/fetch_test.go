@@ -103,7 +103,9 @@ func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
 	if f == nil || rep.OK() || rep.Problems[0] != "its manifest says version 1.0.0, its tag v1.0.1" {
 		t.Errorf("a tag and a manifest that differ: %+v", rep)
 	}
-	f.Discard()
+	if f != nil {
+		f.Discard()
+	}
 }
 
 func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
