@@ -525,6 +525,9 @@ func (p *parser) command(raw json.RawMessage, i int) Command {
 		if err != nil || d <= 0 {
 			p.bad("the timeout of %s must be a duration, such as 30s or 5m", where)
 		}
+		if c.Kind != Query {
+			p.bad("%s has a timeout, which only a query takes", where)
+		}
 		c.Timeout = d
 	}
 	if why := p.arguments(&c, m, where); why != "" {

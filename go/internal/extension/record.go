@@ -1,0 +1,191 @@
+package extension
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"time"
+
+	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
+)
+
+// Kinds of a source.
+const (
+	FromFolder = "folder" // runs in a folder of the user's
+	FromGit    = "git"    // a version fetched from a repository
+)
+
+// Source is where an extension came from.
+type Source struct {
+	Kind    string `json:"kind"`
+	Address string `json:"address"` // the folder's path or the repository's address
+}
+
+// Allowed is what the user allowed for one action.
+type Allowed struct {
+	// All lets the service sessions of every folder run it, Folders those of
+	// the folders named.
+	All     bool     `json:"all,omitempty"`
+	Folders []string `json:"folders,omitempty"`
+	// ByHand lets sessions the user opens with claude run it by its command.
+	ByHand bool `json:"by_hand,omitempty"`
+}
+
+// In says whether a service session of folder may run the action.
+func (a Allowed) In(folder string) bool {
+	return folder != "" && (a.All || slices.Contains(a.Folders, folder))
+}
+
+// Record is what nestbox keeps of an installed extension.
+type Record struct {
+	V       int    `json:"v"`
+	Source  Source `json:"source"`
+	Version string `json:"version,omitempty"` // the version that runs; "" for a folder's
+	// Settings are the values the user gave, by key.
+	Settings map[string]string `json:"settings"`
+	// Allowed is what sessions may run, by the action's name.
+	Allowed map[string]Allowed `json:"allowed"`
+	Added   time.Time          `json:"added"`
+}
+
+const recordForm = 1
+
+// Installed is one installed extension.
+type Installed struct {
+	Name     string // as it is installed
+	Record   Record
+	Dir      string    // where its manifest and code are
+	Manifest *Manifest // nil when it cannot be read
+	// Problem is why none of its commands runs: the record or the manifest
+	// cannot be read, something it needs is missing, or a setting has no
+	// value. Fix is what to do about it, "" when the problem says so.
+	Problem, Fix string
+	lay          layout.Layout
+}
+
+// ErrNotInstalled says no extension has the name.
+var ErrNotInstalled = errors.New("no extension has this name")
+
+// Open reads the installed extension name. The error is ErrNotInstalled or
+// nil: one that is broken is returned with its Problem.
+func Open(lay layout.Layout, h Host, name string) (*Installed, error) {
+	if CheckName(name) != nil {
+		return nil, ErrNotInstalled
+	}
+	b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name))
+	if err == nil && !ok {
+		return nil, ErrNotInstalled
+	}
+	x := &Installed{Name: name, lay: lay}
+	if err == nil {
+		err = json.Unmarshal(b, &x.Record)
+	}
+	if err != nil || x.Record.V > recordForm {
+		x.Problem = fmt.Sprintf("its record %s cannot be read", lay.ExtensionRecord(name))
+		return x, nil
+	}
+	if x.Dir = x.Record.Source.Address; x.Record.Source.Kind != FromFolder {
+		x.Dir = lay.ExtensionVersion(name, x.Record.Version)
+	}
+	x.look(h)
+	return x, nil
+}
+
+// look reads the manifest and finds what keeps the extension from running.
+func (x *Installed) look(h Host) {
+	if _, err := os.Stat(x.Dir); err != nil {
+		x.Problem = fmt.Sprintf("its folder %s is missing", x.Dir)
+		return
+	}
+	m, err := Load(x.Dir, h)
+	if err != nil {
+		x.Problem = err.Error()
+		return
+	}
+	x.Manifest = m
+	if un := m.Unmet(h); len(un) > 0 {
+		x.Problem = un[0]
+		return
+	}
+	for _, s := range m.Settings {
+		if _, ok := x.Value(s); !ok && !s.Optional {
+			x.Problem = fmt.Sprintf("the setting %q has no value", s.Key)
+			x.Fix = fmt.Sprintf("run 'nestbox extensions set %s'", x.Name)
+			return
+		}
+	}
+}
+
+// State is ok, or problem with its reason: one that keeps every command from
+// running, a program that is missing, or commands that are turned off.
+func (x *Installed) State(h Host) (state, reason string) {
+	switch {
+	case x.Problem != "" && x.Fix != "":
+		return "problem", x.Problem + "; " + x.Fix
+	case x.Problem != "":
+		return "problem", x.Problem
+	}
+	r := Check(x.Dir, h)
+	for _, why := range append(r.Problems, r.Warnings...) {
+		return "problem", why
+	}
+	return "ok", ""
+}
+
+// Value is a setting's value in force: the one the user gave, else the
+// default; false when it has none. A value given that the manifest no longer
+// takes counts as none.
+func (x *Installed) Value(s Setting) (string, bool) {
+	if v, ok := x.Record.Settings[s.Key]; ok && checkValue(s.Type, s.Choices, v) == nil {
+		return v, true
+	}
+	if s.Default != nil {
+		return s.Full(*s.Default, x.lay.Home, x.lay.Home), true
+	}
+	if s.Type == TypeSwitch {
+		return Off, true
+	}
+	return "", false
+}
+
+// Full is a value of the setting as it is kept: a path made whole.
+func (s Setting) Full(value, home, dir string) string {
+	if s.Type == TypePath {
+		return FullPath(value, home, dir)
+	}
+	return value
+}
+
+// Check says why value, as it is typed, is none of the setting's.
+func (s Setting) Check(value string) error { return checkValue(s.Type, s.Choices, value) }
+
+// Save writes the extension's record.
+func Save(lay layout.Layout, name string, r Record) error {
+	r.V = recordForm
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := fsx.EnsureDir(lay.Extension(name)); err != nil {
+		return err
+	}
+	return fsx.WriteFile(lay.ExtensionRecord(name), append(b, '\n'), layout.FileMode)
+}
+
+// List reads every installed extension, by name.
+func List(lay layout.Layout, h Host) []*Installed {
+	entries, err := os.ReadDir(lay.Extensions())
+	if err != nil {
+		return nil
+	}
+	var out []*Installed
+	for _, e := range entries {
+		if x, err := Open(lay, h, e.Name()); err == nil {
+			out = append(out, x)
+		}
+	}
+	return out
+}

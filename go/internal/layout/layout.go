@@ -214,7 +214,7 @@ func (l Layout) Dirs() []string {
 		l.data("bin"),
 		l.data("config"), l.Rejected(), l.Removed(),
 		l.data("state"), l.DBBackups(), l.Confirmed(), l.ClaudeLinks(),
-		l.Secrets(),
+		l.Secrets(), l.Extensions(),
 		l.data("run"), l.data("run", "nests"), l.Spool(), l.UsageDir(), l.Tmp(),
 		l.data("versions"), l.ClaudeVersions(), l.NestboxVersions(),
 		l.Logs(), l.data("logs", "nests"), l.HookLogs(),
@@ -256,6 +256,21 @@ func (l Layout) ClaudeLink(version string) string { return l.data("state", "clau
 func (l Layout) Secrets() string        { return l.data("secrets") }
 func (l Layout) SecretsBlocked() string { return l.data("secrets", "blocked") }
 func (l Layout) SecretsSources() string { return l.data("secrets", "sources") }
+
+// Extensions holds the installed extensions, a folder each, named as it is
+// installed: its record, the code of each version kept (none for one that
+// runs from a folder of the user's), its data, and its data as it was before
+// the last update. Its secret settings are apart, under Secrets.
+func (l Layout) Extensions() string              { return l.data("extensions") }
+func (l Layout) ExtensionsLock() string          { return l.data("extensions", ".lock") }
+func (l Layout) Extension(name string) string    { return l.data("extensions", name) }
+func (l Layout) ExtensionRecord(n string) string { return l.data("extensions", n, "record.json") }
+func (l Layout) ExtensionVersion(name, version string) string {
+	return l.data("extensions", name, "versions", version)
+}
+func (l Layout) ExtensionData(name string) string     { return l.data("extensions", name, "data") }
+func (l Layout) ExtensionDataPrev(name string) string { return l.data("extensions", name, "data.prev") }
+func (l Layout) ExtensionSecrets(name string) string  { return l.data("secrets", "extensions", name) }
 
 // Run-time files.
 func (l Layout) Socket() string      { return l.data("run", "warden.sock") }

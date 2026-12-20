@@ -90,6 +90,11 @@ type Env struct {
 	// Offline reads what nestbox claude goes by when the warden does not
 	// answer.
 	Offline func() (Offline, error)
+	// FromClaude says whether a Claude Code process is among this command's
+	// ancestors, and Folders the short names of the listed folders, for the
+	// commands of extensions; nil: no, and not known.
+	FromClaude func() bool
+	Folders    func() []string
 	// OutDir is where diag bundle writes its archive; empty: the current
 	// folder.
 	OutDir string
@@ -258,6 +263,9 @@ func (r *run) dispatchWith(args, shared []string) int {
 		case words > 0:
 			// A command line that names no command still answers in the form asked for.
 			r.json = slices.Contains(args, "--json") || slices.Contains(shared, "--json")
+			if x := r.installed(args[0]); x != nil {
+				return r.dispatchExtension(x, args, shared)
+			}
 			if group := r.t.under(args[:words]); len(group) > 0 {
 				return r.groupUsage(args[:words], group)
 			}
@@ -538,13 +546,16 @@ func (r *run) runCommand(c command, rest []string) int {
 	if r.quiet && r.json {
 		return r.usage(&c, "-q and --json cannot be used together")
 	}
-	if len(c.pos) == 0 && len(p.args) > 0 {
+	if c.ext == nil && len(c.pos) == 0 && len(p.args) > 0 {
 		if f, ok := movedArg(c.Name); ok {
 			return r.removed(f)
 		}
 		if _, local := locals[c.Name]; !local {
 			return r.usage(&c, "unknown command %q", c.Name+" "+p.args[0])
 		}
+	}
+	if c.ext != nil {
+		return r.runExtension(c, p)
 	}
 	if h, ok := locals[c.Name]; ok {
 		return h(r, c, p)

@@ -58,7 +58,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     declared by the same package, every declared table is created by one of its package's migrations, and no table
     is created by two packages.
 
-  It cannot see: a name built at run time (such a declaration fails, so names stay constants); whether each
+  It cannot see: a name built at run time (such a declaration fails, so names stay constants; the commands of an
+  installed extension, which `cli` makes while the program runs, are none of its declarations); whether each
   operation has exactly one handler and each handler a declaration (the registry test of `app` checks that once
   modules register handlers); whether the declared names match the reference documents (the generated reference
   is compared with them); fixed values, which are plain constants with no declaration form; a key read or a code

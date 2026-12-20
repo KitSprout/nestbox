@@ -9,7 +9,7 @@ set -eu
 dir=$NESTBOX_EXT_SET_DIR
 
 fail() {
-  printf '%s\n' "$1" >&2
+  printf 'error: %s\n' "$1" >&2
   exit 1
 }
 

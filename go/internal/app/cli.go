@@ -80,7 +80,22 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 	return cli.Run(cli.Env{Decls: programDecls(), Client: cli.NewClient(lay), Stdin: stdin, Stdout: stdout,
 		Stderr: stderr, Terminal: cli.RealTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
 		Exec: syscall.Exec, Offline: func() (cli.Offline, error) { return offline(lay) },
+		FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) },
 		Out: streamOf(stdout), Err: streamOf(stderr)}, args)
+}
+
+// folderNames are the short names of the folders the confirmed settings list,
+// the entry among them.
+func folderNames(lay layout.Layout) []string {
+	names := []string{core.EntryFolder}
+	if set := settingsOrDefaults(lay, nil); set != nil {
+		for _, f := range set.Folders() {
+			if f != core.EntryFolder {
+				names = append(names, f)
+			}
+		}
+	}
+	return names
 }
 
 // offline reads what nestbox claude goes by when the warden does not answer:

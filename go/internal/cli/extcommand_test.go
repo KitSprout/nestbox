@@ -1,0 +1,164 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/extension"
+	"nestbox/internal/layout"
+)
+
+const demoManifest = `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "show a thing", "commands": [
+	{"name": "list", "kind": "query", "brief": "list things", "run": ["./demo.sh", "list"],
+	 "flags": [{"name": "all", "type": "switch", "brief": "every thing"}, {"name": "kind", "brief": "only these", "choices": ["red", "blue"]}],
+	 "output": {"format": "tab", "columns": ["name", {"field": "size", "as": "bytes"}, {"field": "at", "as": "time"}]}},
+	{"name": "bad", "kind": "query", "brief": "print a bad row", "run": ["./demo.sh", "bad"],
+	 "output": {"format": "tab", "columns": ["name", "size"]}},
+	{"name": "say", "kind": "action", "brief": "say something", "help": "Says it at once.\nTwice if need be.", "run": ["./demo.sh", "say"],
+	 "args": [{"name": "text", "brief": "what to say"}], "examples": ["say hello"]},
+	{"name": "log in", "kind": "change", "brief": "log in", "run": ["./demo.sh", "login"]},
+	{"name": "watch", "kind": "query", "brief": "watch it", "run": ["./demo.sh"], "stream": true}]}`
+
+const demoScript = `#!/bin/sh
+case $1 in
+list) [ "$NESTBOX_EXT_ARG_ALL" = 1 ] || { [ "$NESTBOX_EXT_ARG_KIND" = blue ] && echo "error: blue is out" >&2 && exit 6; exit 0; }
+  printf 'one\t1536\t2026-12-20T01:02:03Z\ntwo\t\t\n' ;;
+bad) echo one ;;
+say) echo "$NESTBOX_EXT_CALLER says $NESTBOX_EXT_ARG_TEXT" ;;
+login) read -r name; echo "Hello $name" ;;
+esac
+`
+
+// demo installs the demonstration extension in a home folder and gives the
+// environment its commands run in.
+func demo(t *testing.T, allowed map[string]extension.Allowed) Env {
+	t.Helper()
+	home := t.TempDir()
+	writeExtension(t, home, "demo", demoManifest, map[string]string{"demo.sh": demoScript})
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	if err := extension.Save(lay, "demo", extension.Record{Allowed: allowed,
+		Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
+		t.Fatal(err)
+	}
+	return Env{Decls: extensionDecls(), Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600),
+		Getwd: func() (string, error) { return home, nil }, Signals: func() (<-chan os.Signal, func()) { return make(chan os.Signal), func() {} }}
+}
+
+func runDemo(env Env, args ...string) (int, string, string) {
+	var o, e strings.Builder
+	env.Stdout, env.Stderr = &o, &e
+	code := Run(env, args)
+	return code, o.String(), e.String()
+}
+
+func TestAnExtensionsCommandsRunLikeNestboxsOwn(t *testing.T) {
+	env := demo(t, nil)
+	for _, c := range []struct {
+		args, out, errOut string
+		code              int
+	}{
+		{"demo list --all", "NAME  SIZE  AT\none  1.5 KB  2026-12-20 09:02\ntwo  -  -\n", "", 0},
+		{"demo list", "", "No rows.\n", 0},
+		{"demo list --all -q", "one\ntwo\n", "", 0},
+		{"demo list --all --json", `{"rows":[{"at":"2026-12-20T01:02:03Z","name":"one","size":1536},{"at":null,"name":"two","size":null}],"schema":1}`, "", 0},
+		{"demo list --all --json --fields name", `{"rows":[{"name":"one"},{"name":"two"}],"schema":1}`, "", 0},
+		{"--json demo list --kind blue", `{"error":{"code":"extension_failed","message":"blue is out","exit":6}}`, "", 6},
+		{"demo list --kind blue", "", "error: blue is out\n", 6},
+		{"demo list --kind green", "", "error: option --kind: \"green\" is none of red, blue\nUsage: nestbox demo list [--all] [--kind <kind>]\n", 2},
+		{"demo list --kind red --kind blue", "", "error: option --kind is given twice\nUsage: nestbox demo list [--all] [--kind <kind>]\n", 2},
+		{"demo bad", "", "error: 'nestbox demo bad' printed what its extension does not declare: line 1 has 1 value, not 2\n", 1},
+		{"demo say hello", "user says hello\n", "", 0},
+		{"demo say hello --json", `{"schema":1,"text":"user says hello\n"}`, "", 0},
+		{"demo say", "", "error: missing <text>\nUsage: nestbox demo say <text>\n", 2},
+		{"demo log in", "Hello Dana\n", "", 0},
+		{"demo shout", "", "error: unknown command \"demo shout\"\nUsage: nestbox demo <command> [options]\n", 2},
+	} {
+		env.Stdin = strings.NewReader("Dana\n")
+		code, out, errOut := runDemo(env, strings.Fields(c.args)...)
+		var b bytes.Buffer
+		if strings.Contains(c.args, "--json") && json.Compact(&b, []byte(out)) == nil {
+			out = b.String() // a terminal's JSON is indented
+		}
+		if code != c.code || out != c.out || errOut != c.errOut {
+			t.Errorf("%s: exit %d\n%s%s\nwant %d\n%s%s", c.args, code, out, errOut, c.code, c.out, c.errOut)
+		}
+	}
+	code, _, errOut := runDemo(env, "demo", "watch")
+	if code != 1 || !strings.HasPrefix(errOut, `error: 'nestbox demo watch' is turned off: the field "stream" is not known`) {
+		t.Errorf("a command of a newer form: %d %s", code, errOut)
+	}
+}
+
+func TestWhoMayRunAnExtensionsCommand(t *testing.T) {
+	refused := "error: 'nestbox demo say' is not allowed from a session; run 'nestbox extensions set demo' in a terminal to allow it\n"
+	noTerminal := "error: not from a terminal of your own; run it in your own terminal on the host\n"
+	for _, c := range []struct {
+		name              string
+		terminal, session bool
+		allowed           extension.Allowed
+		args, out, errOut string
+		code              int
+	}{
+		{"a script's query", false, false, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
+		{"a script's action", false, false, extension.Allowed{}, "demo say x", "", noTerminal, 3},
+		{"a session's query", false, true, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
+		{"a session's action", true, true, extension.Allowed{}, "demo say x", "", refused, 3},
+		{"allowed to service sessions", false, true, extension.Allowed{All: true}, "demo say x", "", refused, 3},
+		{"allowed by hand", false, true, extension.Allowed{ByHand: true}, "demo say x", "session says x\n", "", 0},
+		{"a session's change", true, true, extension.Allowed{ByHand: true}, "demo log in", "", noTerminal, 3},
+	} {
+		env := demo(t, map[string]extension.Allowed{"say": c.allowed, "log in": c.allowed})
+		env.Terminal, env.FromClaude = c.terminal, func() bool { return c.session }
+		if code, out, errOut := runDemo(env, strings.Fields(c.args)...); code != c.code || out != c.out || errOut != c.errOut {
+			t.Errorf("%s: exit %d %q %q, want %d %q %q", c.name, code, out, errOut, c.code, c.out, c.errOut)
+		}
+	}
+}
+
+func TestTheHelpGrowsWithAnExtension(t *testing.T) {
+	env := demo(t, nil)
+	_, out, _ := runDemo(env, "help")
+	if want := "\n\nExtensions:\n  demo                        show a thing\n\nOthers"; !strings.Contains(out, want) {
+		t.Errorf("help:\n%s", out)
+	}
+	_, out, _ = runDemo(env, "help", "demo", "say")
+	for _, want := range []string{"Say something.\n\nSays it at once.\nTwice if need be.\n", "Usage: nestbox demo say <text>\n", "<text>  what to say", "nestbox demo say hello"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the command's help lacks %q:\n%s", want, out)
+		}
+	}
+	for _, args := range [][]string{{"help", "demo"}, {"demo"}, {"demo", "--help"}} {
+		code, out, _ := runDemo(env, args...)
+		if code != 0 || !strings.HasPrefix(out, "Show a thing.\n\nUsage: nestbox demo <command> [options]\n") ||
+			!strings.Contains(out, "demo watch  watch it (turned off: it needs a newer nestbox)") {
+			t.Errorf("%v: %d\n%s", args, code, out)
+		}
+	}
+	_, out, _ = runDemo(env, "help", "all")
+	if !strings.Contains(out, "Extension demo: show a thing\n  demo list [options]  list things\n") {
+		t.Errorf("help all:\n%s", out)
+	}
+
+	// A broken manifest shows in its line only.
+	if err := os.WriteFile(filepath.Join(env.Layout.Home, "demo", extension.File), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runDemo(env, "help"); code != 0 || !strings.Contains(out, "  demo                        problem; run 'nestbox extensions' to see it\n") {
+		t.Errorf("help with a broken extension: %d\n%s", code, out)
+	}
+	for _, args := range [][]string{{"demo", "list"}, {"demo"}, {"help", "demo"}} {
+		if code, _, errOut := runDemo(env, args...); code != 1 || !strings.HasPrefix(errOut, "error: demo cannot be used: nestbox-extension.json is not valid JSON") {
+			t.Errorf("%v: %d %s", args, code, errOut)
+		}
+	}
+	code, out, _ := runDemo(env, "demo", "list", "--json")
+	var e struct{ Error struct{ Code string } }
+	if json.Unmarshal([]byte(out), &e) != nil || code != 1 || e.Error.Code != "extension_unusable" {
+		t.Errorf("as JSON: %d %s", code, out)
+	}
+}
