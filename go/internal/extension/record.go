@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -152,8 +153,14 @@ func (x *Installed) State(h Host) (state, reason string) {
 
 // Value is a setting's value in force: the one the user gave, else the
 // default; false when it has none. A value given that the manifest no longer
-// takes counts as none.
+// takes counts as none. A secret's is the path of the file that holds it,
+// false while the file is missing or empty.
 func (x *Installed) Value(s Setting) (string, bool) {
+	if s.Secret {
+		path := x.SecretFile(s.Key)
+		info, err := os.Stat(path)
+		return path, err == nil && info.Size() > 0
+	}
 	if v, ok := x.Record.Settings[s.Key]; ok && checkValue(s.Type, s.Choices, v) == nil {
 		return v, true
 	}
@@ -211,4 +218,53 @@ func (x *Installed) With(m *Manifest, rec Record) *Installed {
 	y := *x
 	y.Manifest, y.Record, y.Problem, y.Fix = m, rec, "", ""
 	return &y
+}
+
+// SecretFile is the file that holds the secret setting key.
+func (x *Installed) SecretFile(key string) string {
+	return filepath.Join(x.lay.ExtensionSecrets(x.Name), key)
+}
+
+// KeptSecret stands, among the values given, for a secret that keeps the
+// value it has.
+const KeptSecret = "\x00kept"
+
+// SaveSecrets writes the secrets among settings, the values given by key,
+// each to a file of its own that only the user can read, and gives the
+// other values. A secret not given, or given as KeptSecret, is not touched.
+func SaveSecrets(lay layout.Layout, name string, m *Manifest, settings map[string]string) (map[string]string, error) {
+	out := map[string]string{}
+	for k, v := range settings {
+		out[k] = v
+	}
+	dir := lay.ExtensionSecrets(name)
+	for _, s := range m.Settings {
+		if !s.Secret {
+			continue
+		}
+		v, given := out[s.Key]
+		delete(out, s.Key)
+		path := filepath.Join(dir, s.Key)
+		if !given || v == KeptSecret {
+			continue
+		}
+		if err := fsx.EnsureDir(dir); err != nil {
+			return nil, err
+		}
+		if err := fsx.WriteFile(path, []byte(v), layout.FileMode); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// SaveWith writes the extension's record with the manifest m, its secret
+// settings apart (SaveSecrets).
+func SaveWith(lay layout.Layout, name string, rec Record, m *Manifest) error {
+	settings, err := SaveSecrets(lay, name, m, rec.Settings)
+	if err != nil {
+		return err
+	}
+	rec.Settings = settings
+	return Save(lay, name, rec)
 }

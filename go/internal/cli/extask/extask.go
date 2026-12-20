@@ -94,6 +94,8 @@ func (k Asker) valueText(s extension.Setting, v string, ok bool) string {
 		return "none"
 	case !ok:
 		return "needs a value"
+	case s.Secret:
+		return "set, not shown"
 	case s.Type == extension.TypeSwitch && v == extension.On:
 		return "yes"
 	case s.Type == extension.TypeSwitch:
@@ -136,6 +138,9 @@ func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) 
 		for _, s := range m.Settings {
 			if v, ok := x.Value(s); ok {
 				n.a.Settings[s.Key] = v
+				if s.Secret {
+					n.a.Settings[s.Key] = extension.KeptSecret
+				}
 			}
 		}
 		for _, c := range actions(m) {
@@ -324,7 +329,7 @@ func (n *menu) setting(s extension.Setting) {
 // edit has a value typed, until it fits or the user goes back.
 func (n *menu) edit(s extension.Setting, v string, has bool) {
 	text := ""
-	if has {
+	if has && !s.Secret {
 		text = textfmt.HomePath(v, n.k.Home)
 	}
 	moved := ""
@@ -332,13 +337,22 @@ func (n *menu) edit(s extension.Setting, v string, has bool) {
 		moved = "Files already in " + text + " stay there; they are not moved."
 	}
 	hint := "type · Enter done · Esc back"
-	if s.Optional {
+	switch {
+	case s.Secret && has:
+		hint = "type, not shown · Enter done, empty keeps it · Esc back"
+	case s.Secret:
+		hint = "type, not shown · Enter done · Esc back"
+	case s.Optional:
 		hint = "type · Enter done, empty for none · Esc back"
 	}
 	wrong := ""
 	for {
+		shown := text
+		if s.Secret {
+			shown = strings.Repeat("•", len([]rune(text)))
+		}
 		lines := []textfmt.MenuLine{line(textfmt.MenuTitle, s.Ask), line(textfmt.MenuBlank, ""),
-			{Kind: textfmt.MenuInput, On: true, Label: text}}
+			{Kind: textfmt.MenuInput, On: true, Label: shown}}
 		for _, t := range []string{wrong, moved} {
 			if t != "" {
 				lines = append(lines, line(textfmt.MenuBlank, ""), line(textfmt.MenuNote, t))
@@ -355,6 +369,9 @@ func (n *menu) edit(s extension.Setting, v string, has bool) {
 			}
 		case keyEnter:
 			typed := strings.TrimSpace(text)
+			if typed == "" && s.Secret && has {
+				return
+			}
 			if typed == "" && s.Optional {
 				delete(n.a.Settings, s.Key)
 				return
@@ -484,6 +501,8 @@ func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record,
 	for _, s := range m.Settings {
 		v, ok := y.Value(s)
 		switch {
+		case ok && s.Secret:
+			now.Settings[s.Key] = extension.KeptSecret
 		case ok:
 			now.Settings[s.Key] = v
 		case !s.Optional && missing == "":
@@ -491,4 +510,51 @@ func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record,
 		}
 	}
 	return rec, y, now, missing, asks
+}
+
+// Describe shows what an extension is before anything is asked: name, as
+// it is added under name, from src, written for a person as from; data is
+// where its data kept from before is, "" when none is; form is a command's
+// form.
+func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Manifest, from, data string,
+	form func(extension.Command) string) {
+	title := m.Name + " " + m.Version
+	if name != m.Name {
+		title += ", added as " + name
+	}
+	o.Heading(title)
+	o.Line(2, 4, strings.ToUpper(m.Brief[:1])+m.Brief[1:])
+	if src.Kind == extension.FromFolder {
+		o.Line(2, 9, "From:  "+from+" (runs in place)")
+	} else {
+		o.Line(2, 9, "From:  "+from+", tag v"+m.Version)
+	}
+	o.Line(2, 9, "Runs:  "+strings.Join(m.Programs(), ", ")+", as your user")
+	if len(m.Needs.Programs) > 0 {
+		o.Line(2, 9, "Needs: "+strings.Join(m.Needs.Programs, ", "))
+	}
+	if data != "" {
+		o.Line(2, 9, "Data:  kept from before in "+data+", used again")
+	}
+	o.Blank()
+	o.Heading("Commands")
+	var rows [][2]string
+	for _, c := range m.Commands {
+		if c.Name == "" {
+			continue
+		}
+		brief := c.Brief
+		switch {
+		case c.Disabled != "":
+			brief += " (turned off: it needs a newer nestbox)"
+		case c.Kind == extension.Action:
+			brief += " (you choose below whether Claude may)"
+		case c.Kind == extension.Change:
+			brief += " (only you, in a terminal)"
+		}
+		rows = append(rows, [2]string{form(c), brief})
+	}
+	o.Entries(2, rows)
+	o.Blank()
+	o.Line(0, 0, "Permissions: none needed")
 }

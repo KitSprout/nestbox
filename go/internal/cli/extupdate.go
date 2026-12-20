@@ -111,6 +111,9 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 	if now, e := r.openExtension(name); e != nil || now.Record.Version != from {
 		return "", fail("%s was changed by another command meanwhile; try again", name)
 	}
+	if rec.Settings, err = extension.SaveSecrets(r.env.Layout, name, rep.Manifest, rec.Settings); err != nil {
+		return "", fail("%s stays at version %s: %v", name, from, err)
+	}
 	if back {
 		_, err = extension.Back(r.env.Layout, name, rec)
 	} else if err = f.Place(r.env.Layout, name); err == nil {

@@ -142,7 +142,9 @@ func (r Run) Env() []string {
 		set("SESSION", r.Session)
 	}
 	for _, s := range r.Ext.Manifest.Settings {
-		if v, ok := r.Ext.Value(s); ok {
+		if v, ok := r.Ext.Value(s); s.Secret {
+			set("SECRET_"+s.Key, v) // a program may write a token it obtains there
+		} else if ok {
 			set("SET_"+s.Key, v)
 		}
 	}
@@ -177,6 +179,11 @@ func (k *kept) Write(p []byte) (int, error) {
 func (r Run) Do(ctx context.Context) (Result, error) {
 	if err := fsx.EnsureDir(r.Ext.lay.ExtensionData(r.Ext.Name)); err != nil {
 		return Result{Code: 1}, err
+	}
+	if slices.ContainsFunc(r.Ext.Manifest.Settings, func(s Setting) bool { return s.Secret }) {
+		if err := fsx.EnsureDir(r.Ext.lay.ExtensionSecrets(r.Ext.Name)); err != nil {
+			return Result{Code: 1}, err
+		}
 	}
 	var out, errs kept
 	args := r.Args()
