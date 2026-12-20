@@ -68,8 +68,9 @@ func runExtensionsCheck(r *run, c command, p parsed) int {
 	f := checkForm{OK: rep.OK(), Problems: append([]string{}, rep.Problems...), Warnings: append([]string{}, rep.Warnings...), Schema: answerSchema}
 	if m := rep.Manifest; m != nil {
 		f.Name, f.Version, what = m.Name, m.Version, m.Name+" "+m.Version
-		if extension.Reserved(m.Name, r.builtinWords()) {
-			f.Warnings = append(f.Warnings, fmt.Sprintf("%q is a word of nestbox's own, so it is added with --as <name>", m.Name))
+		x, err := extension.Open(r.env.Layout, r.extensionHost(), m.Name) // the author's own, added in place, takes no warning
+		if why := r.nameTaken(m.Name); why != "" && (err != nil || x.Record.Source.Address != dir) {
+			f.Warnings = append(f.Warnings, why+", so it is added with --as <name>")
 		}
 	}
 	if !f.OK {

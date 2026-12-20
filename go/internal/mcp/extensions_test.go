@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,7 +35,7 @@ const toolScript = `#!/bin/sh
 case $1 in
 list) [ -z "$NESTBOX_EXT_ARG_ALL" ] || printf 'one\t12\n' ;;
 add) shift 2; echo "$NESTBOX_EXT_CALLER of $NESTBOX_EXT_FOLDER, $NESTBOX_EXT_SESSION: $*"; [ "$1" != 9 ] || { echo "error: nine is too many" >&2; exit 1; } ;;
-hang) touch "$NESTBOX_EXT_DATA/up"; exec sleep 60 ;;
+hang) echo $$ >"$NESTBOX_EXT_DATA/up"; exec sleep 60 ;;
 esac
 `
 
@@ -199,4 +202,40 @@ func TestACancelledCallEndsItsProgram(t *testing.T) {
 	k.say(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}}`)
 	k.in.Close() // Run returns only once the call has ended
 	<-k.end
+}
+
+func TestAServerEndedByASignalEndsTheProgramsItRuns(t *testing.T) {
+	lay := toolLayout(t)
+	addDemo(t, lay)
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	go io.Copy(io.Discard, outR)
+	ctx, signalled := context.WithCancel(context.Background())
+	end := make(chan struct{})
+	go func() {
+		Run(ctx, Env{Layout: lay, Role: RoleFolder, Version: "0.3.0", Clock: clock.Real(), Stdin: inR, Stdout: outW})
+		close(end)
+	}()
+	t.Cleanup(func() { inW.Close(); outW.Close() })
+	if _, err := io.WriteString(inW, callLine(5, "ext_demo_hang", `{}`)+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	up := filepath.Join(lay.ExtensionData("demo"), "up")
+	var pid int
+	for range 1000 {
+		if b, err := os.ReadFile(up); err == nil && strings.HasSuffix(string(b), "\n") {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+			break
+		}
+		_ = clock.Sleep(context.Background(), clock.Real(), 2*time.Millisecond)
+	}
+	if pid == 0 {
+		t.Fatal("the program did not start")
+	}
+	signalled()
+	<-end
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("the program %d still runs after the server ended: %v", pid, err)
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
 }

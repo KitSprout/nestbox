@@ -198,3 +198,25 @@ func TestASecretIsATextWithoutDefaultOrChoices(t *testing.T) {
 		}
 	}
 }
+
+func TestTheTagIsFetchedNotABranchOfTheSameName(t *testing.T) {
+	home := t.TempDir()
+	repo := filepath.Join(home, "repo")
+	gitRepo(t, repo, map[string]string{File: manifestOf("1.0.0"), "go": "#!/bin/sh\n", "tag": "v1.0.0"})
+	branch := exec.Command("git", "checkout", "--quiet", "-b", "v1.0.0")
+	branch.Dir, branch.Env = repo, gitEnv(repo)
+	if out, err := branch.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	gitRepo(t, repo, map[string]string{"go": "#!/bin/sh\necho branch\n"})
+	g := Git{Env: gitEnv(home)}
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	f, err := g.Fetch(t.Context(), lay, "file://"+repo, "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Discard()
+	if got, _ := os.ReadFile(filepath.Join(f.Dir, "go")); string(got) != "#!/bin/sh\n" {
+		t.Errorf("fetched the branch: %q", got)
+	}
+}

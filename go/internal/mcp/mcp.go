@@ -112,6 +112,17 @@ func Run(ctx context.Context, env Env) (code int) {
 			}
 			s.handle(ctx, line)
 		case <-ctx.Done():
+			// Claude Code ends the server with a signal: the extensions'
+			// programs run in groups of their own and would outlive it.
+			s.endAll()
+			done := make(chan struct{})
+			go func() { s.wg.Wait(); close(done) }()
+			t := s.env.Clock.NewTimer(2 * extension.StopGrace)
+			defer t.Stop()
+			select {
+			case <-done:
+			case <-t.C():
+			}
 			return 0
 		}
 	}

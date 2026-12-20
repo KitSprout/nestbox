@@ -289,3 +289,15 @@ func installDecl() *decl.Decl {
 	d.Command(decl.Command{Name: "version", Synopsis: "nestbox version", Kind: decl.CommandQuery})
 	return d
 }
+
+func TestExtensionsCheckWarnsOfANameAnotherExtensionHas(t *testing.T) {
+	env := demo(t, nil)
+	writeExtension(t, env.Layout.Home, "copy", demoManifest, map[string]string{"demo.sh": demoScript})
+	if code, out, errOut := runDemo(env, "extensions", "check", "copy"); code != 0 || out != "demo 1.0.0 can be installed.\n" ||
+		!strings.HasSuffix(errOut, "\nwarning: an extension named \"demo\" is already installed, so it is added with --as <name>\n") {
+		t.Errorf("another folder: %d %q %q", code, out, errOut)
+	}
+	if code, _, errOut := runDemo(env, "extensions", "check", "demo"); code != 0 || strings.Contains(errOut, "already installed") {
+		t.Errorf("the folder it runs from: %d %q", code, errOut)
+	}
+}
