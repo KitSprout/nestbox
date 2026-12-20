@@ -79,3 +79,27 @@ func TestASecretSettingIsNeverShownAndKeptApart(t *testing.T) {
 		t.Errorf("its secrets stay: %v", err)
 	}
 }
+
+func TestInstallStopsWhenAnExtensionHasTheNameOfOneOfItsCommands(t *testing.T) {
+	env := demo(t, nil)
+	env.Decls = append(env.Decls, installDecl())
+	ran := false
+	env.Setup = func(string, SetupOptions) (int, string, error) { ran = true; return 0, "done", nil }
+	if _, out, _ := runDemo(env, "version", "--json"); !strings.Contains(out, `"status"`) || !strings.Contains(out, `"words"`) {
+		t.Errorf("version --json: %s", out)
+	}
+	if err := extension.Save(env.Layout, "status", extension.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runDemo(env, "install")
+	if code != 1 || ran || errOut != "error: nestbox 0.3.0 has a command of its own named status, which an installed extension is named; "+
+		"run 'nestbox extensions remove status', then add it again with --as <name>, before installing it\n" {
+		t.Errorf("install: %d %v %q", code, ran, errOut)
+	}
+	if err := extension.Remove(env.Layout, "status"); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := runDemo(env, "install"); code != 0 || !ran {
+		t.Errorf("install without a clash: %d %v", code, ran)
+	}
+}

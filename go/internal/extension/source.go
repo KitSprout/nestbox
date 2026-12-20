@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,4 +69,17 @@ func Remove(lay layout.Layout, name string) error {
 		err = errors.Join(err, os.RemoveAll(lay.Extension(name)))
 	}
 	return err
+}
+
+// Clashes are the names of the installed extensions that are among words,
+// the first words of a nestbox's own commands.
+func Clashes(lay layout.Layout, words []string) []string {
+	var out []string
+	for _, w := range words {
+		if _, err := os.Stat(lay.ExtensionRecord(w)); err == nil && CheckName(w) == nil && !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

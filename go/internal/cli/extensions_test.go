@@ -281,3 +281,11 @@ func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 		t.Errorf("the folder of an extension without data stays: %v", err)
 	}
 }
+
+// installDecl declares install and version as their modules do.
+func installDecl() *decl.Decl {
+	d := decl.New("setup")
+	d.Command(decl.Command{Name: "install", Synopsis: "nestbox install", Kind: decl.CommandChange})
+	d.Command(decl.Command{Name: "version", Synopsis: "nestbox version", Kind: decl.CommandQuery})
+	return d
+}
