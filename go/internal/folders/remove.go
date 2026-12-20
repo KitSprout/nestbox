@@ -19,7 +19,7 @@ import (
 // removes it at once, not when the folder is idle.
 type RemoveContent struct {
 	Short  string `json:"short"`
-	Source string `json:"source,omitempty"`
+	Source string `json:"source,omitempty" set:"nestbox"`
 	Now    bool   `json:"now,omitempty"`
 }
 

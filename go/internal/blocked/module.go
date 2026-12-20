@@ -71,7 +71,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpList, m.listOp)
 	c.Handle(OpRead, m.readOp)
 	c.Handle(OpDelete, m.deleteOp)
-	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
+	c.Changes().Register(change.Kind{Name: KindDelete, Content: deleteContent{}, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.Contribute(core.KeepPart(m.keep))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))

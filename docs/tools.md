@@ -7,7 +7,7 @@ Every tool a session can call. Confirmation: none; propose, confirmation only fo
 | Tool | Confirmation | Where | Operation | Does |
 | --- | --- | --- | --- | --- |
 | `propose_change` | propose | entry only | `change_propose` | Propose a nestbox change, or apply one that needs no confirmation. |
-| `confirm_change` | asks | entry only | `change_confirm` | Confirm a pending nestbox change by its id and the description it was proposed with. |
+| `confirm_change` | asks | entry only | `change_confirm` | Confirm a pending nestbox change by its id and the description it was proposed with; it answers at once, and status shows when an added folder's service is online. |
 | `reject_change` | none | entry only | `change_reject` | Withdraw or reject a pending nestbox change by its id. |
 | `check_update` | none |  | `update_now` | Check for and start updates of Claude Code and nestbox now; results come later in status and events. |
 | `status` | none |  | `status` | Show the status of this host at a glance: each folder's state and sessions, and the open events that need the user; with verbose, the full status; with folder, one folder. |

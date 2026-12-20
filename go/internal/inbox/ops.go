@@ -99,7 +99,7 @@ func (m *Module) listOp(call *core.Call) {
 	}
 	var list []record
 	var open []events.Event
-	var addresses map[string]string
+	var addresses, titles map[string]string
 	err = m.c.Tx(func(tx *store.Tx) error {
 		var w string
 		var args []any
@@ -127,7 +127,7 @@ func (m *Module) listOp(call *core.Call) {
 		if list, err = query(tx, w, args...); err != nil {
 			return err
 		}
-		addresses = core.SessionAddresses(m.c, tx)
+		addresses, titles = core.SessionNames(m.c, tx)
 		if a.State == "" {
 			// --all lists the ended action events too, as it does the
 			// ended messages.
@@ -149,7 +149,7 @@ func (m *Module) listOp(call *core.Call) {
 		rows = append(rows, eventRow(e, m.c.Host()))
 	}
 	for _, r := range list {
-		rows = append(rows, listRow(r).withAddresses(addresses))
+		rows = append(rows, listRow(r).withNames(addresses, titles))
 	}
 	if a.All {
 		slices.Reverse(rows)
@@ -196,7 +196,7 @@ func listText(r ListReply) string {
 		if row.ClaimedBy != "" {
 			claimed = ", claimed by " + row.sessionName(row.ClaimedBy)
 		}
-		fmt.Fprintf(&b, "%s [%s] from %s to %s at %s%s: %s\n", row.ID, row.State, row.From, row.To,
+		fmt.Fprintf(&b, "%s [%s] from %s to %s at %s%s: %s\n", row.ID, row.State, row.sender(), row.To,
 			textfmt.Time(row.CreatedAt, time.Local), claimed, row.Text)
 	}
 	if r.Truncated {
@@ -208,7 +208,7 @@ func listText(r ListReply) string {
 // fullText is one message as text, for a tool's call.
 func fullText(row Row) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s, %s, state %s\nfrom %s to %s, received %s\n", row.ID, row.Kind, row.State, row.From, row.To,
+	fmt.Fprintf(&b, "%s, %s, state %s\nfrom %s to %s, received %s\n", row.ID, row.Kind, row.State, row.sender(), row.To,
 		textfmt.Time(row.CreatedAt, time.Local))
 	if len(row.Labels) > 0 {
 		fmt.Fprintf(&b, "labels: %s\n", strings.Join(row.Labels, ", "))
@@ -285,11 +285,12 @@ func (m *Module) readOp(call *core.Call) {
 	m.answer(call, m.named(rowOf(r)))
 }
 
-// named is the row with the addresses of the sessions its status names.
+// named is the row with its sender's title and the addresses of the sessions
+// its status names.
 func (m *Module) named(row Row) Row {
-	var addresses map[string]string
-	_ = m.c.Tx(func(tx *store.Tx) error { addresses = core.SessionAddresses(m.c, tx); return nil })
-	return row.withAddresses(addresses)
+	var addresses, titles map[string]string
+	_ = m.c.Tx(func(tx *store.Tx) error { addresses, titles = core.SessionNames(m.c, tx); return nil })
+	return row.withNames(addresses, titles)
 }
 
 // forSession says whether the message is for the session: it is
@@ -609,7 +610,7 @@ func renderRead(reply json.RawMessage, out decl.Out) error {
 	if err := json.Unmarshal(reply, &r); err != nil {
 		return err
 	}
-	rows := [][2]string{{"ID", r.ID}, {"State", r.State}, {"From", r.From}, {"To", r.To},
+	rows := [][2]string{{"ID", r.ID}, {"State", r.State}, {"From", r.sender()}, {"To", r.To},
 		{"Received", textfmt.Time(r.CreatedAt, time.Local)}}
 	optional := func(label, v string) {
 		if v != "" {

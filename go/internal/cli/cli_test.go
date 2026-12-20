@@ -138,7 +138,6 @@ func TestUsageErrorsExitTwoAndSendNothing(t *testing.T) {
 		{[]string{"count", "a", "-x"}, "unknown option -x"},
 		{[]string{"count", "a", "--mode"}, "needs a value"},
 		{[]string{"count", "a", "--now=1"}, "takes no value"},
-		{nil, "Usage: nestbox"},
 	}
 	for _, c := range cases {
 		res, rec := runSynth(t, c.args...)
@@ -332,13 +331,17 @@ func TestACommandWithNoOperationGetsTheDeclaredKeys(t *testing.T) {
 	d := decl.New("keys")
 	d.Key(fakeKey{"usage.interval"}, fakeKey{"usage.record"})
 	d.Command(decl.Command{Name: "settings keys", Synopsis: "nestbox settings keys", Kind: decl.CommandQuery, Group: "g",
-		Help: "List the keys.", List: &decl.List{Key: "name", Columns: []decl.Column{{Head: "KEY", Field: "name"},
+		Help: "List the keys.", List: &decl.List{Rows: "keys", Key: "name", Columns: []decl.Column{{Head: "KEY", Field: "name"},
 			{Head: "DEFAULT", Field: "default"}, {Head: "MEANING", Field: "description"}}}})
 	res := runWith(t, &recorder{}, []*decl.Decl{d}, true, nil, nil, "settings", "keys", "--json")
-	var rows []map[string]string
-	if err := json.Unmarshal([]byte(res.out), &rows); err != nil || len(rows) != 2 {
+	var answer struct {
+		Schema int
+		Keys   []map[string]string
+	}
+	if err := json.Unmarshal([]byte(res.out), &answer); err != nil || len(answer.Keys) != 2 || answer.Schema != 1 {
 		t.Fatalf("%v %q", err, res.out)
 	}
+	rows := answer.Keys
 	want := map[string]string{"name": "usage.interval", "default": "10m", "scope": "host", "confirmation": "A", "effect": "now", "description": "A thing."}
 	for k, v := range want {
 		if rows[0][k] != v {
@@ -356,11 +359,24 @@ func TestACommandWithNoOperationGetsTheDeclaredKeys(t *testing.T) {
 	}
 }
 
-func TestNestboxAloneIsAUsageErrorOfTwoLines(t *testing.T) {
+func TestNestboxAlonePrintsTheHelp(t *testing.T) {
 	w := newWarden(t)
-	res := w.run(false, nil)
-	if res.code != api.ExitUsage || res.err != "error: no command given\nUsage: nestbox <command> [options]\n" || res.out != "" {
+	res, help := w.run(false, nil), w.run(false, nil, "help")
+	if res.code != api.ExitOK || res.err != "" || res.out != help.out || !strings.Contains(res.out, "Usage: nestbox <command>") {
 		t.Errorf("%+v", res)
+	}
+}
+
+func TestOnlyTheProgramsOwnHelpNamesThePageOfTheCommands(t *testing.T) {
+	w := newWarden(t)
+	const link = "https://kitsprout.github.io/nestbox/commands/\n"
+	for _, args := range [][]string{{"help"}, {"help", "all"}} {
+		if res := w.run(false, nil, args...); !strings.HasSuffix(res.out, link) {
+			t.Errorf("%v does not end with the link: %q", args, res.out)
+		}
+	}
+	if res := w.run(false, nil, "help", "changes"); res.code != api.ExitOK || strings.Contains(res.out, "https://") {
+		t.Errorf("a command's help: %+v", res)
 	}
 }
 
@@ -373,7 +389,6 @@ func TestEveryUsageErrorIsItsErrorLineAndOneUsageLine(t *testing.T) {
 		args       []string
 		err, usage string
 	}{
-		{nil, "error: no command given", "Usage: nestbox <command> [options]"},
 		{[]string{"bogus"}, `error: unknown command "bogus"`, "Usage: nestbox <command> [options]"},
 		{[]string{"--bogus"}, `error: unknown option "--bogus"`, "Usage: nestbox <command> [options]"},
 		{[]string{"inbox"}, `error: "inbox" needs a command`, "Usage: nestbox inbox list; nestbox inbox read <id>"},

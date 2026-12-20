@@ -33,7 +33,7 @@ type StateContent struct {
 	Short  string `json:"short"`
 	State  string `json:"state"`
 	Now    bool   `json:"now,omitempty"`
-	Source string `json:"source,omitempty"`
+	Source string `json:"source,omitempty" set:"nestbox"`
 }
 
 // stateDetails is recorded with a change that disables or enables: the

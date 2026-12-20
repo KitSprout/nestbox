@@ -116,7 +116,7 @@ var tools = []decl.Tool{
 }
 
 var commands = []decl.Command{
-	{Name: "settings", Brief: "show settings",
+	{Name: "settings", JSON: Shown{}, Brief: "show settings",
 		Examples: []decl.Example{
 			{Line: "nestbox settings", Doc: "See the host's settings and what is in effect in each folder.", Output: "settings"},
 			{Line: "nestbox settings --folder journal", Doc: "See one folder's settings and where each value comes from.", Output: "settings-folder"},
