@@ -622,5 +622,17 @@
   "version_rolled_back/messages/1": {
     "en": "Claude Code <version> failed (<reason>); the services went back to <to>.",
     "to": "Claude Code <version> 失敗（<reason>）；服務已退回 <to>。"
+  },
+  "extension_name_clash/doc": {
+    "en": "A new nestbox version has a top-level word that an installed extension is named. An update does not switch to it, so that a script's 'nestbox <name> ...' never runs another command; where the platform updates nestbox, its own command wins. It closes once no extension has such a name.",
+    "to": "新版 Nestbox 有一個頂層指令，和某個已安裝的擴充功能同名。更新不會切換到這個版本，這樣腳本裡的 'nestbox <name> ...' 就不會執行到另一個指令；由平台負責更新 Nestbox 的地方，則以 Nestbox 自己的指令為準。沒有擴充功能再用這種名稱時，事件就會關閉。"
+  },
+  "extension_name_clash/messages/1": {
+    "en": "nestbox <version> has a command of its own named <extension>, which an installed extension is named: run 'nestbox extensions remove <extension>', then add it again with --as <name>.",
+    "to": "nestbox <version> 有一個自己的指令叫 <extension>，和某個已安裝的擴充功能同名：請執行 'nestbox extensions remove <extension>'，再用 --as <name> 重新加入。"
+  },
+  "extension_name_clash/status": {
+    "en": "<version> waits for <extension>",
+    "to": "<version> 等候 <extension>"
   }
 }

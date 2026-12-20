@@ -218,7 +218,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 	if opt.Purge {
 		plan.kept = "Kept: " + keptRest
 		deletes = st.tilde(lay.Data) + " and the entry folder " + st.tilde(entry.Path)
-		text := "delete the data location " + lay.Data + " and the entry's working folder " + entry.Path + " (the records, settings and inbox go)"
+		text := "delete the data location " + lay.Data + " and the entry's working folder " + entry.Path + " (the records, settings, inbox and extensions go)"
 		if !entry.Created {
 			var own []string
 			for _, f := range ownEntryFiles(entry) {
@@ -226,7 +226,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 					own = append(own, f)
 				}
 			}
-			text = "delete the data location " + lay.Data + " (the records, settings and inbox go); keep the entry's working folder " +
+			text = "delete the data location " + lay.Data + " (the records, settings, inbox and extensions go); keep the entry's working folder " +
 				entry.Path + ", which nestbox did not create"
 			if len(own) > 0 {
 				text += ", removing only what nestbox put in it (" + strings.Join(own, ", ") + ")"

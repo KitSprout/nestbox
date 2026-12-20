@@ -41,6 +41,7 @@ Remote Control lets you use a Claude Code session on your computer from the Clau
 - **The entry sets up the other folders**: add, disable, expire or remove them from your phone.
 - **One command each for the whole host**: settings in effect, usage, sessions and their context use.
 - **One inbox on the host**: a task sent to a folder waits there until a session reads it or the folder subscribes.
+- **Commands of your own**: an [extension](docs/extensions.md) adds commands to Nestbox and tools to its sessions.
 
 ## What it is not
 
@@ -132,18 +133,20 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
 | [`nestbox events`](docs/commands.md#nestbox-events---all) | what needs you |
 | [`nestbox changes`](docs/commands.md#nestbox-changes---all) | changes waiting for your answer |
 | [`nestbox settings`](docs/commands.md#settings) | the settings, and `settings set` to change one |
+| [`nestbox extensions`](docs/commands.md#extensions) | the installed extensions, and `extensions add` to add one |
 
 Every command takes `--help`, and all but `nestbox claude` take `--json`; `nestbox help` lists the everyday commands and `nestbox help all` the others.
 
 ## In a session
 
 - Every session Nestbox starts has its [MCP tools](https://kitsprout.github.io/nestbox/mcp/): status, events, settings, sessions, usage and the inbox.
+- An extension's queries are tools there too, and its actions where you allow them.
 - Only the entry, or a terminal, can propose a change to the setup; in a session, Claude Code asks you before one is confirmed.
 - At a terminal, `nestbox changes confirm <id>` confirms a change and `nestbox changes revert <id>` undoes an applied one.
 
 ## Uninstall
 
-[`nestbox uninstall`](docs/commands.md#nestbox-uninstall---purge) stops every service, takes back the Remote Control consent and entry trust it wrote, and keeps Nestbox's data; `--purge` also deletes it and the entry's folder (one that existed before keeps all but Nestbox's files).
+[`nestbox uninstall`](docs/commands.md#nestbox-uninstall---purge) stops every service, takes back the Remote Control consent and entry trust it wrote, and keeps Nestbox's data, its extensions included; `--purge` also deletes it and the entry's folder (one that existed before keeps all but Nestbox's files).
 Your folders, their trust, your Claude Code settings and your login stay.
 
 ## Documentation
@@ -155,6 +158,7 @@ The commands, settings, events and MCP tools are also on the [website](https://k
 - [JSON](docs/json.md): what another program can read from Nestbox with `--json`, field by field.
 - [MCP](docs/mcp.md): every MCP tool a session can call, with its confirmation and parameters.
 - [Events](docs/events.md): every event code, and what to do about those that need you.
+- [Extensions](docs/extensions.md): writing an extension of your own: its manifest, how it runs and how to publish it.
 - [Limits](docs/limits.md): what cannot hold in some environments or Claude Code versions, and what holds instead.
 - [Operations](docs/operations.md): every operation behind the commands and tools.
 - [Development](docs/development.md): installing by hand, building from source, the layout and releases.

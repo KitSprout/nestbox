@@ -672,8 +672,8 @@
     "to": "取消 Nestbox 的開機啟動。"
   },
   "uninstall/help": {
-    "en": "Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings and inbox stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.",
-    "to": "從這台主機移除 Nestbox：停止所有服務，移除它的系統服務與 nestbox 指令連結，並收回由 Nestbox 寫入的 Remote Control 同意與入口資料夾的信任；紀錄、設定與收件夾會保留，加上 --purge 則連同這些（資料位置）與入口的工作資料夾一起刪除。執行前會列出要做的事，並詢問 yes 或 no（預設 no）；登入不受影響。"
+    "en": "Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings, inbox and extensions stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.",
+    "to": "從這台主機移除 Nestbox：停止所有服務，移除它的系統服務與 nestbox 指令連結，並收回由 Nestbox 寫入的 Remote Control 同意與入口資料夾的信任；紀錄、設定、收件夾與擴充功能會保留，加上 --purge 則連同這些（資料位置）與入口的工作資料夾一起刪除。執行前會列出要做的事，並詢問 yes 或 no（預設 no）；登入不受影響。"
   },
   "uninstall/details/1": {
     "en": "Your folders, their trust and your Claude Code settings stay in both cases.",
@@ -1154,5 +1154,93 @@
   "version/examples/2": {
     "en": "Print it for a script.",
     "to": "印出供腳本使用的版本。"
+  },
+  "extensions/about": {
+    "en": "Extensions: programs of their own that add commands to nestbox.",
+    "to": "擴充功能：自成一體、為 Nestbox 增加指令的程式。"
+  },
+  "extensions/help": {
+    "en": "List the installed extensions: programs of their own that add commands, run as nestbox <name> <command>. nestbox help <name> shows the commands of one.",
+    "to": "列出已安裝的擴充功能：自成一體、為 Nestbox 增加指令的程式，用 nestbox <name> <command> 執行。nestbox help <name> 顯示其中一個的指令。"
+  },
+  "extensions/details/1": {
+    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value) or when a command is turned off because it needs a newer nestbox; the reason says which.",
+    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值），或某個指令因為需要較新的 Nestbox 而關閉時，狀態是 `problem`；原因欄會說明是哪一種。"
+  },
+  "extensions/list": {
+    "en": "A list with the columns NAME, VERSION, STATE, REASON, DESCRIPTION; `-q` prints only the names, one per line.",
+    "to": "清單的欄位是 NAME, VERSION, STATE, REASON, DESCRIPTION；`-q` 只印出名稱，一行一個。"
+  },
+  "extensions/examples/1": {
+    "en": "List the installed extensions and whether each can be used.",
+    "to": "列出已安裝的擴充功能，以及各自能不能使用。"
+  },
+  "extensions add/help": {
+    "en": "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0), and a name alone is one of nestbox's own extensions.",
+    "to": "加入擴充功能：先顯示它是什麼、會執行什麼、需要什麼，再列出它的設定與 Claude 可以執行哪些動作的選單，附上預設值；在「Add」那一列按 Enter，就照顯示的內容加入。在這之前什麼都不會寫入。從資料夾加入的直接在那裡執行，所以修改會立刻生效；從網址加入的，會用 git 抓取最高的版本標籤（例如 v1.2.0）；只給名稱時，是 Nestbox 自己的擴充功能之一。"
+  },
+  "extensions add/details/1": {
+    "en": "An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.",
+    "to": "擴充功能以你的使用者身分執行，Nestbox 只檢查它的說明檔，不檢查其他內容：只加入你信任的。Claude 隨時可以執行它的查詢；它的動作則在每個對話都能執行，除非你在選單裡選「否」或「只在某些資料夾」。這個指令要在你自己的終端機執行；無法顯示選單的終端機，會帶著預設值問一次 yes 或 no。"
+  },
+  "extensions add/options/--as <name>": {
+    "en": "the name its commands start with, instead of its own",
+    "to": "指令開頭用的名稱，取代它自己的名稱"
+  },
+  "extensions add/examples/1": {
+    "en": "Add the extension in the folder notes.",
+    "to": "加入資料夾 notes 裡的擴充功能。"
+  },
+  "extensions add/examples/2": {
+    "en": "Add it under another name, beside the first one.",
+    "to": "用另一個名稱加入，和第一個並存。"
+  },
+  "extensions add/examples/3": {
+    "en": "Add the latest version of an extension from its repository.",
+    "to": "從程式庫加入擴充功能的最新版本。"
+  },
+  "extensions update/help": {
+    "en": "Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was. One added from a folder runs in place and is not updated. It needs a terminal of your own.",
+    "to": "抓取從網址加入的擴充功能的最高版本標籤，通過檢查後就切換過去；設定和 Claude 可以執行的動作都會沿用，選單只問新版本新增的部分。資料會先複製一份，所以 --back 可以回到上一版，資料也回到當時的樣子。從資料夾加入的直接在原處執行，不會更新。這個指令要在你自己的終端機執行。"
+  },
+  "extensions update/options/--back": {
+    "en": "go back to the version before the last update, with its data as it was then",
+    "to": "回到上次更新前的版本，資料也回到當時的樣子"
+  },
+  "extensions update/examples/1": {
+    "en": "Update every extension added from an address.",
+    "to": "更新所有從網址加入的擴充功能。"
+  },
+  "extensions update/examples/2": {
+    "en": "Take notes back to its version before the last update.",
+    "to": "把 notes 退回上次更新前的版本。"
+  },
+  "extensions set/help": {
+    "en": "Show the menu of an extension's settings and of what Claude may run, with their present values; Enter on its Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a terminal of your own.",
+    "to": "顯示擴充功能的設定與 Claude 可以執行哪些動作的選單，附上目前的值；在「Save」那一列按 Enter 就保存修改。在這裡改了資料夾，舊資料夾裡已有的檔案不會搬過去。這個指令要在你自己的終端機執行。"
+  },
+  "extensions set/examples/1": {
+    "en": "Change the settings of notes in a menu.",
+    "to": "用選單修改 notes 的設定。"
+  },
+  "extensions remove/help": {
+    "en": "Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name; a folder it runs in is not touched.",
+    "to": "回答 yes 或 no 後移除擴充功能：它的指令、設定以及 Claude 可以執行的動作都會移除。Nestbox 替它保存的資料會留著，用同一個名稱再加入時會繼續使用；它所在的資料夾不會被動到。"
+  },
+  "extensions remove/examples/1": {
+    "en": "Remove notes.",
+    "to": "移除 notes。"
+  },
+  "extensions check/help": {
+    "en": "Check the extension in a folder: its nestbox-extension.json, the files its commands run and what it needs of this host. Nothing of it is run or installed. The exit code is 1 when it cannot be installed.",
+    "to": "檢查資料夾裡的擴充功能：它的 nestbox-extension.json、指令會執行的檔案，以及它對這台主機的需求。它的任何部分都不會執行或安裝。無法安裝時結束代碼是 1。"
+  },
+  "extensions check/details/1": {
+    "en": "A command that uses something this version of nestbox does not know is turned off with a warning, and the rest can be installed. An unknown field anywhere else is a problem.",
+    "to": "指令用到這個版本的 Nestbox 不認得的東西時，那個指令會關閉並提出警告，其餘的仍可安裝。其他地方出現不認得的欄位則算是問題。"
+  },
+  "extensions check/examples/1": {
+    "en": "Check the extension in the folder notes.",
+    "to": "檢查資料夾 notes 裡的擴充功能。"
   }
 }
