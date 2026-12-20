@@ -746,7 +746,7 @@ $ nestbox autostart off
 
 ### `nestbox uninstall [--purge]`
 
-Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings and inbox stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.
+Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings, inbox and extensions stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.
 
 Your folders, their trust and your Claude Code settings stay in both cases.
 

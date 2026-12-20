@@ -81,6 +81,8 @@ Update everything the change reaches in the same pull request:
   page build names each sentence whose English changed. If you cannot write Chinese, change the English and say so in
   the pull request.
 - **`docs/development.md`**, written by hand, when the layout, the build or the release changes.
+- **`docs/extensions.md`**, written by hand, when what an extension's manifest holds, how it runs or how it is published
+  changes.
 
 ## Public text
 
