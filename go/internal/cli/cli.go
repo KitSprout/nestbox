@@ -873,6 +873,7 @@ var locals = map[string]func(*run, command, parsed) int{
 
 	"extensions":        runExtensions,
 	"extensions add":    runExtensionsAdd,
+	"extensions update": runExtensionsUpdate,
 	"extensions set":    runExtensionsSet,
 	"extensions remove": runExtensionsRemove,
 	"extensions check":  runExtensionsCheck,

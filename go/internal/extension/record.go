@@ -44,6 +44,9 @@ type Record struct {
 	V       int    `json:"v"`
 	Source  Source `json:"source"`
 	Version string `json:"version,omitempty"` // the version that runs; "" for a folder's
+	// Previous is the version before the last update, which --back makes
+	// current again; "" when there is none.
+	Previous string `json:"previous,omitempty"`
 	// Settings are the values the user gave, by key.
 	Settings map[string]string `json:"settings"`
 	// Allowed is what Claude may run, by the action's name.
@@ -200,4 +203,12 @@ func List(lay layout.Layout, h Host) []*Installed {
 		}
 	}
 	return out
+}
+
+// With is the extension as it would be with the manifest m and the record
+// rec, as for another version.
+func (x *Installed) With(m *Manifest, rec Record) *Installed {
+	y := *x
+	y.Manifest, y.Record, y.Problem, y.Fix = m, rec, "", ""
+	return &y
 }
