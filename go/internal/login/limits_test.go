@@ -25,6 +25,8 @@ func declaredLimits(t *testing.T) map[string]decl.Limit {
 
 // With a login that has expired, or is about to, nestbox starts no login of
 // its own: only a person starting a renewal does, and the code is theirs.
+//
+//gate:slow it moves the clock through a day and more of the login's checks, each run as the service runs it; the time follows the host's load
 func TestNestboxNeverStartsALoginWithoutAPerson(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "web")
