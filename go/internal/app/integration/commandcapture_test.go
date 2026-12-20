@@ -71,6 +71,12 @@ func termExit(codes []int, args ...string) capRun {
 	return capRun{args: fixed(args...), term: true, exit: codes}
 }
 
+// exampleDir is the example extension of the repository.
+func exampleDir() string {
+	dir, _ := filepath.Abs("../../../../examples/notes")
+	return dir
+}
+
 // both is a read-only run in the plain form and in its --json form.
 func both(args ...string) []capRun {
 	return []capRun{plain(args...), plain(append(slices.Clone(args), "--json")...)}
@@ -193,6 +199,9 @@ func capTable() []capForm {
 		{name: "update run", runs: []capRun{term("update", "run"), term("update", "run", "--json"),
 			term("update", "run", "--now", "--no-trial"),
 			failing([]int{exitNotHere}, "update", "run")}},
+		{name: "extensions check", runs: join(both("extensions", "check", exampleDir()), []capRun{
+			failing([]int{1}, "extensions", "check", "."), failing([]int{1}, "extensions", "check", ".", "--json"),
+			failing([]int{2}, "extensions", "check")})},
 		{name: "version", runs: join(both("version"))},
 		{name: "backup", runs: both("backup")},
 

@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/extensions"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
 	"nestbox/internal/keeper"
@@ -59,6 +60,7 @@ func modules() []core.Module {
 		backup.New(),
 		blocked.New(),
 		inbox.New(),
+		extensions.New(),
 	}
 }
 

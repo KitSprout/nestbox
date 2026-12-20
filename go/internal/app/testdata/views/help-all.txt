@@ -36,6 +36,7 @@ Commands:
   blocked  list kept blocked content
   blocked read <id>  show one kept blocked item
   blocked delete <id>  delete kept blocked content
+  extensions check <path>  check an extension you are writing
   install  set up nestbox on this host
   uninstall  remove nestbox from this host
   autostart on  start nestbox at boot
