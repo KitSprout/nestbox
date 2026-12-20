@@ -7,6 +7,7 @@ package extensions
 import (
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 )
 
 // Name is the module's name.
@@ -22,6 +23,53 @@ func (*Module) Name() string { return Name }
 
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
+	d.Command(decl.Command{Name: "extensions", Brief: "list the installed extensions",
+		Examples: []decl.Example{
+			{Line: "nestbox extensions", Doc: "List the installed extensions and whether each can be used."},
+		},
+		Synopsis: "nestbox extensions",
+		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Listing{},
+		JSONNote: "The commands are given with their arguments, options and columns, so that another program can offer " +
+			"their queries and lay out the rows: `nestbox <name> <command> --json` answers with `rows`, each row holding " +
+			"the columns, or, for a command without `output`, with `text`.",
+		Help: "List the installed extensions: programs of their own that add commands, run as nestbox <name> <command>. " +
+			"nestbox help <name> shows the commands of one.",
+		Details: "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its " +
+			"manifest cannot be read, a setting has no value) or when a command is turned off because it needs a newer " +
+			"nestbox; the reason says which.",
+		List: &decl.List{Rows: "extensions", Empty: "No extensions installed.", Columns: []decl.Column{
+			{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"}, {Head: "STATE", Field: "state"},
+			{Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
+	d.Command(decl.Command{Name: "extensions add", Brief: "add an extension", Cancelled: "Not added.",
+		Examples: []decl.Example{
+			{Line: "nestbox extensions add ./notes", Doc: "Add the extension in the folder notes."},
+			{Line: "nestbox extensions add ./notes --as work-notes", Doc: "Add it under another name, beside the first one."},
+		},
+		Synopsis: "nestbox extensions add <path> [--as <name>]",
+		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
+		Flags: []decl.Flag{{Name: "as", Value: "name", Doc: "the name its commands start with, instead of its own"}},
+		Help: "Add an extension: show what it is, what it runs and what it needs, ask for its settings and which sessions may " +
+			"run its actions, then ask yes or no. Nothing is written before the yes. It runs in its folder, so a change there " +
+			"takes effect at once.",
+		Details: "An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. " +
+			"Its queries can be run by every session; an action only by the sessions of the folders you name, and by sessions " +
+			"you open yourself with `claude` only when you allow that too. It needs a terminal of your own."})
+	d.Command(decl.Command{Name: "extensions set", Brief: "change an extension's settings and what sessions may run",
+		Examples: []decl.Example{
+			{Line: "nestbox extensions set notes", Doc: "Go through the settings of notes; Enter keeps a value."},
+		},
+		Synopsis: "nestbox extensions set <name>",
+		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
+		Help: "Ask an extension's settings again and which sessions may run its actions, each with its present value, which " +
+			"Enter keeps; then ask yes or no. It needs a terminal of your own."})
+	d.Command(decl.Command{Name: "extensions remove", Brief: "remove an extension and keep its data", Cancelled: "Not removed.",
+		Examples: []decl.Example{
+			{Line: "nestbox extensions remove notes", Doc: "Remove notes."},
+		},
+		Synopsis: "nestbox extensions remove <name>",
+		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
+		Help: "Remove an extension after a yes or no: its commands, settings and what sessions may run go. The data nestbox " +
+			"keeps for it stays and is used again when it is added under the same name; a folder it runs in is not touched."})
 	d.Command(decl.Command{Name: "extensions check", Brief: "check an extension you are writing",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions check ./notes", Doc: "Check the extension in the folder notes."},

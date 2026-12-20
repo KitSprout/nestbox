@@ -146,6 +146,55 @@ List the open events with their ids, newest first.
 | `total` | number | how many rows match, those left out included |
 | `schema` | number | the version of this answer's form |
 
+## `nestbox extensions --json`
+
+List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>.
+
+The commands are given with their arguments, options and columns, so that another program can offer their queries and lay out the rows: `nestbox <name> <command> --json` answers with `rows`, each row holding the columns, or, for a command without `output`, with `text`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `extensions` | list | the installed extensions, by name |
+| `extensions[].name` | text | the name it is installed under, the first word of its commands |
+| `extensions[].version` | text | its version, empty when its manifest cannot be read |
+| `extensions[].state` | text | ok, or problem |
+| `extensions[].reason` | text | what is wrong, empty when nothing is |
+| `extensions[].description` | text | what it is for, in one line |
+| `extensions[].source` | text | the folder it runs in or the address it was fetched from |
+| `extensions[].in_place` | true or false | whether it runs in a folder of the user's, so that changes there take effect at once |
+| `extensions[].settings` | list | its settings |
+| `extensions[].settings[].key` | text | its name |
+| `extensions[].settings[].value` | text or null | its value; 1 or 0 for a yes or no question |
+| `extensions[].commands` | list | its commands |
+| `extensions[].commands[].name` | text | its words after the extension's name |
+| `extensions[].commands[].kind` | text | query (reads), action (does something) or change (changes the extension itself) |
+| `extensions[].commands[].brief` | text | what it does, in one line |
+| `extensions[].commands[].help` | text | more about it, empty when there is none |
+| `extensions[].commands[].disabled` | text | why this version of nestbox does not run it, empty when it does |
+| `extensions[].commands[].args` | list | its arguments, in order |
+| `extensions[].commands[].args[].name` | text | its name |
+| `extensions[].commands[].args[].brief` | text | what it is |
+| `extensions[].commands[].args[].type` | text | text, number or path |
+| `extensions[].commands[].args[].choices` | list of text, may be absent | the values it takes, when only these |
+| `extensions[].commands[].args[].optional` | true or false | whether it may be left out |
+| `extensions[].commands[].args[].many` | true or false | whether it takes every word that is left |
+| `extensions[].commands[].flags` | list | its options |
+| `extensions[].commands[].flags[].name` | text | its name, without the dashes |
+| `extensions[].commands[].flags[].brief` | text | what it does |
+| `extensions[].commands[].flags[].type` | text | text, number, path or switch |
+| `extensions[].commands[].flags[].choices` | list of text, may be absent | the values it takes, when only these |
+| `extensions[].commands[].output` | object or null | the form of its rows, for a command that gives rows |
+| `extensions[].commands[].output.format` | text | how the program writes its rows: json or tab |
+| `extensions[].commands[].output.columns` | list | the columns |
+| `extensions[].commands[].output.columns[].field` | text | the member of a row |
+| `extensions[].commands[].output.columns[].head` | text | its heading in a table |
+| `extensions[].commands[].output.columns[].as` | text | text, number, bytes, seconds or time |
+| `extensions[].commands[].sessions` | object or null | for an action, which sessions the user lets run it |
+| `extensions[].commands[].sessions.all` | true or false | whether service sessions of every folder may |
+| `extensions[].commands[].sessions.folders` | list of text | the folders whose service sessions may, when not all |
+| `extensions[].commands[].sessions.by_hand` | true or false | whether sessions the user opens with claude may |
+| `schema` | number | the version of this answer's form |
+
 ## `nestbox folders --json`
 
 List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.
