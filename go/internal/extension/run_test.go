@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -181,8 +183,25 @@ func TestTheExitCodesOfAProgram(t *testing.T) {
 // A query past its time, and a run whose caller is gone, end with what they
 // started.
 func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
-	x := script(t, "sleep 60 &\necho $! > \"$NESTBOX_EXT_DATA/child\"\ntouch \"$NESTBOX_EXT_DATA/up\"\nwait\n", "")
+	// The program it starts leaves the run's output alone, so that only its
+	// end, not the output kept open, ends the run.
+	x := script(t, "sleep 60 >/dev/null 2>&1 &\necho $! > \"$NESTBOX_EXT_DATA/child\"\ntouch \"$NESTBOX_EXT_DATA/up\"\nwait\n", "")
 	up := x.lay.ExtensionData("demo") + "/up"
+	childEnded := func(t *testing.T) {
+		b, err := os.ReadFile(x.lay.ExtensionData("demo") + "/child")
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil || pid <= 0 {
+			t.Fatalf("the child: %q %v", b, err)
+		}
+		for range 400 { // until the system has reaped it
+			if syscall.Kill(pid, 0) != nil {
+				return
+			}
+			_ = clock.Sleep(context.Background(), clock.Real(), 5*time.Millisecond)
+		}
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Errorf("the program the script started still runs")
+	}
 	started := func() {
 		for range 500 {
 			if _, err := os.Stat(up); err == nil {
@@ -203,6 +222,7 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 		if res := <-got; !res.TimedOut || res.Code != 1 {
 			t.Errorf("%+v", res)
 		}
+		childEnded(t)
 	})
 	_ = os.Remove(up)
 	t.Run("stopped", func(t *testing.T) {
@@ -214,6 +234,7 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 		if res := <-got; !res.Stopped || res.Code != 1 {
 			t.Errorf("%+v", res)
 		}
+		childEnded(t)
 	})
 }
 
