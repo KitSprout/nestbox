@@ -120,6 +120,7 @@ func TestAnExtensionsCommandsAreToolsOfAnOpenSession(t *testing.T) {
 		t.Errorf("tools before: %v", names)
 	}
 	addDemo(t, lay)
+	clk.BlockUntil(1) // the watch's ticker
 	clk.Advance(extensionsRecheck)
 	if m := k.hear(); m["method"] != "notifications/tools/list_changed" {
 		t.Fatalf("after the add: %v", m)
