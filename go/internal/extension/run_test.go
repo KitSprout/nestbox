@@ -239,7 +239,7 @@ func TestRowsOfBothFormats(t *testing.T) {
 		}
 	}
 	for in, want := range map[string]string{"{}": "it is not a JSON array", "null": "it is not a JSON array", "no": "it is not a JSON array",
-		`[{"size":"12"}]`: "row 1, size", `[{"name":{}}]`: "row 1, name"} {
+		`[{"size":"12"}]`: "row 1, size", `[null]`: "row 1 is null", `[{"name":{}}]`: "row 1, name"} {
 		if _, err := (&Output{Format: FormatJSON, Columns: cols}).Read([]byte(in)); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%q: %v, want %s", in, err, want)
 		}
