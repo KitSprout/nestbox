@@ -223,7 +223,7 @@ func capTable() []capForm {
 			failing([]int{exitNotHere}, "extensions", "add", exampleDir(), "--json")}},
 		{name: "extensions", runs: join(both("extensions"), []capRun{plain("extensions", "-q"), plain("notes", "list"),
 			plain("notes", "list", "--json"), plain("help"),
-			plain("notes", "add", "x"), term("notes", "add", "x", "--title", "one"), // added with Claude let run it everywhere
+			failing([]int{exitNotHere}, "notes", "add", "x"), term("notes", "add", "x", "--title", "one"),
 			plain("notes", "show", "one", "--json"), failing([]int{exitError}, "notes", "show", "two"),
 			failing([]int{exitError}, "notes", "show", "two", "--json"), failing([]int{exitUsage}, "notes", "shout")})},
 		{name: "extensions set", runs: []capRun{
