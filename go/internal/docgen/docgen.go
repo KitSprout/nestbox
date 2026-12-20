@@ -309,14 +309,19 @@ func eventCodes(decls []*decl.Decl) string {
 // and why a session may lack one.
 const mcpIntro = "MCP (Model Context Protocol) is how Claude Code calls tools outside it. nestbox's plugin adds one MCP " +
 	"server, `nestbox mcp`, to every session nestbox starts; these are its tools, grouped as the commands are. In a " +
-	"session a tool is named `mcp__plugin_nestbox_nestbox__<tool>`. Confirmation: none, nestbox allows the tool in the " +
-	"sessions it starts, so a call does not ask; propose, the same, and only what is proposed waits for your " +
-	"confirmation; asks, Claude Code asks before every call, an allow rule does not skip it, and dontAsk mode or a `-p` " +
-	"run denies it (the limit `dontask_entry_confirms_by_terminal`). Entry only: listed only in the entry session, the " +
+	"session a tool is named `mcp__plugin_nestbox_nestbox__<tool>`. Entry only: listed only in the entry session, the " +
 	"one of the host's entry folder, and refused anywhere else. A deny rule in a folder's Claude Code settings turns " +
 	"tools off there; `nestbox settings --effective` shows the rules in effect. An installed extension adds tools " +
 	"named `ext_<extension>_<command>`, for its queries and actions only: `nestbox extensions` lists the extensions, " +
 	"one rule allows their tools, and they are not listed here."
+
+// mcpConfirmations says what each confirmation of a tool means; it follows
+// the introduction, in the same block.
+const mcpConfirmations = "Each tool has one of three confirmations:\n" +
+	"- none: nestbox allows the tool in the sessions it starts, so a call does not ask.\n" +
+	"- propose: allowed as none is, and only what the tool proposes waits for your confirmation.\n" +
+	"- asks: Claude Code asks before every call. An allow rule does not skip it, and dontAsk mode or a `-p` run denies " +
+	"it (the limit `dontask_entry_confirms_by_terminal`)."
 
 // toolKindsSentence leads the table of a tool's kinds.
 const toolKindsSentence = "Each kind takes these fields in `content`; another field is refused."
@@ -367,7 +372,7 @@ func params(schema json.RawMessage) ([]param, error) {
 // under the commands' groups, the groups by name. A tool whose group no
 // command has is an error, so the two documents group alike.
 func mcpTools(decls []*decl.Decl) (string, error) {
-	b := head("MCP tools", mcpIntro+" "+partsSentence)
+	b := head("MCP tools", mcpIntro+" "+partsSentence+" "+mcpConfirmations)
 	groups := map[string]bool{}
 	for _, g := range commandGroups(decls) {
 		groups[g.name] = true
@@ -420,7 +425,7 @@ func mcpTools(decls []*decl.Decl) (string, error) {
 			}
 		}
 	}
-	return b.String(), nil
+	return strings.TrimRight(b.String(), "\n") + "\n", nil
 }
 
 // kindsSentence says what the kinds of commands are and where they run.
