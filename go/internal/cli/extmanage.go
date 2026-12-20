@@ -206,9 +206,9 @@ func (r *run) extensionMenu(ask extask.Asker, name string, m *extension.Manifest
 		return a, false, false
 	}
 	r.prose().Blank()
-	screen := textfmt.NewScreen(r.env.Stdout, r.env.Out.Width)
+	screen := textfmt.NewScreenFor(r.env.Stdout, r.env.Out.Width, r.env.Out.Mode)
 	if r.json { // standard output holds the answer alone
-		screen = textfmt.NewScreen(r.env.Stderr, r.env.Err.Width)
+		screen = textfmt.NewScreenFor(r.env.Stderr, r.env.Err.Width, r.env.Err.Mode)
 	}
 	ask.Keys, ask.Screen = r.env.Stdin, screen
 	a, ok = ask.Menu(name, m, x)
