@@ -276,7 +276,7 @@ func TestDiagPerfSummarisesEachOperationsTimings(t *testing.T) {
 	one := w.run(nil, "diag", "perf", "--op", "rollout.switch")
 	lacks(t, "one op", one.out, "req.status")
 	js := w.run(nil, "diag", "perf", "--json", "--since", "2h")
-	var rows []PerfRow
+	var rows []logx.PerfRow
 	if err := json.Unmarshal([]byte(js.out), &rows); err != nil || len(rows) != 2 || rows[0].Op != "req.status" || rows[0].Count != 100 || rows[0].Failures != 10 {
 		t.Fatalf("%v %+v", err, rows)
 	}
@@ -287,13 +287,6 @@ func TestDiagPerfWithNoTimingsSaysSo(t *testing.T) {
 	res := w.run(nil, "diag", "perf")
 	if res.code != 0 || !strings.Contains(res.out, "No timing records") {
 		t.Fatalf("%+v", res)
-	}
-}
-
-func TestPercentileIsTheNearestRank(t *testing.T) {
-	d := []time.Duration{1, 2, 3, 4}
-	if percentile(d, 50) != 2 || percentile(d, 95) != 4 || percentile(d, 25) != 1 || percentile(d[:1], 99) != 1 {
-		t.Error("percentile")
 	}
 }
 

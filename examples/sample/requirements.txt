@@ -1,0 +1,8 @@
+python-dateutil==3.0.0 ; python_full_version < '3.11'
+    # via nestbox-sample
+python-dateutil==4.0.0 ; python_full_version >= '3.11'
+    # via nestbox-sample
+six==1.17.0 ; python_full_version < '3.11'
+    # via python-dateutil
+tzdata==2026.6
+    # via python-dateutil

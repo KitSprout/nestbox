@@ -187,3 +187,19 @@ func TestTheExampleCanBeInstalled(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+// pythonExample is the example of an extension that needs packages.
+const pythonExample = "../../../examples/sample"
+
+func TestThePythonExampleCanBeInstalledWithUvOrPip(t *testing.T) {
+	for _, c := range []struct{ programs, want string }{{"uv python3", "uv"}, {"python3", "pip"}, {"", ""}} {
+		r := Check(pythonExample, host(strings.Fields(c.programs)...))
+		got := ""
+		if r.Environment != nil {
+			got = r.Environment.Name
+		}
+		if got != c.want || r.OK() != (c.want != "") || len(r.Warnings) > 0 {
+			t.Errorf("with %q: %q %+v", c.programs, got, r)
+		}
+	}
+}

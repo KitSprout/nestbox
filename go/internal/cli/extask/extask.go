@@ -516,10 +516,10 @@ func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record,
 }
 
 // Describe shows what an extension is before anything is asked: name, as
-// it is added under name, from src, written for a person as from; data is
-// where its data kept from before is, "" when none is; form is a command's
-// form.
-func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Manifest, from, data string,
+// it is added under name, from src, written for a person as from; prep is
+// the entry of its environment tried first, nil when none; data is where its
+// data kept from before is, "" when none is; form is a command's form.
+func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Manifest, prep *extension.Environment, from, data string,
 	form func(extension.Command) string) {
 	title := m.Name + " " + m.Version
 	if name != m.Name {
@@ -535,6 +535,9 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 	o.Line(2, 9, "Runs:  "+strings.Join(m.Programs(), ", ")+", as your user")
 	if len(m.Needs.Programs) > 0 {
 		o.Line(2, 9, "Needs: "+strings.Join(m.Needs.Programs, ", "))
+	}
+	if prep != nil && len(prep.Setup) > 0 {
+		o.Line(2, 12, "Prepares: "+prep.Name+", running "+strings.Join(prep.Setup, " "))
 	}
 	if data != "" {
 		o.Line(2, 9, "Data:  kept from before in "+data+", used again")

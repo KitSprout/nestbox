@@ -91,12 +91,15 @@ func (c Command) Limit() time.Duration {
 }
 
 // Args is the command line of the run: the program, its first words, the
-// options and, after --, the arguments.
+// options and, after --, the arguments. A program without a path is found in
+// the environment's path first.
 func (r Run) Args() []string {
 	var out []string
-	for _, w := range r.Command.Run {
+	for i, w := range r.Command.Run {
 		if strings.HasPrefix(w, "./") {
 			w = filepath.Join(r.Ext.Dir, w)
+		} else if p := inDirs(w, r.Ext.Env.Dirs(r.Ext.Dir)); i == 0 && !strings.Contains(w, "/") && p != "" {
+			w = p
 		}
 		out = append(out, w)
 	}
@@ -119,8 +122,8 @@ func (r Run) Args() []string {
 // envPrefix starts every variable a program gets from nestbox.
 const envPrefix = "NESTBOX_EXT_"
 
-// Env is the environment of the run: the caller's, and what nestbox tells
-// the program.
+// Env is the environment of the run: the caller's, with the environment's
+// path first in PATH, and what nestbox tells the program.
 func (r Run) Env() []string {
 	var out []string
 	for _, kv := range r.Environ {
@@ -128,6 +131,7 @@ func (r Run) Env() []string {
 			out = append(out, kv)
 		}
 	}
+	out = FirstInPath(out, r.Ext.Env.Dirs(r.Ext.Dir))
 	set := func(name, value string) {
 		out = append(out, envPrefix+strings.ToUpper(strings.ReplaceAll(name, "-", "_"))+"="+value)
 	}
@@ -157,6 +161,25 @@ func (r Run) Env() []string {
 		set("ARG_"+name, v)
 	}
 	return out
+}
+
+// FirstInPath is environ with dirs put first in its PATH.
+func FirstInPath(environ, dirs []string) []string {
+	if len(dirs) == 0 {
+		return environ
+	}
+	out := slices.Clone(environ)
+	front := strings.Join(dirs, string(os.PathListSeparator))
+	for i, kv := range out {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			if v != "" {
+				front += string(os.PathListSeparator) + v
+			}
+			out[i] = "PATH=" + front
+			return out
+		}
+	}
+	return append(out, "PATH="+front)
 }
 
 // kept keeps up to outputMax of what is written and drops the rest.

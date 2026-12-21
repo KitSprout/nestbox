@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -63,6 +64,44 @@ type Manifest struct {
 	Needs    Needs     `json:"needs"`
 	Settings []Setting `json:"settings"`
 	Commands []Command `json:"commands"`
+	// Environment is what the commands are run with, each a way to prepare
+	// it, in the author's order; none: they run as they are.
+	Environment []Environment `json:"environment"`
+}
+
+// Environment is one way to prepare what an extension's commands need, such
+// as their packages. Nestbox knows no tool: it runs Setup and puts Path first
+// in PATH.
+type Environment struct {
+	Name  string   `json:"name"`
+	Needs []string `json:"needs,omitempty"` // programs looked up in PATH
+	// Setup prepares it, run in the extension's folder with no shell; none:
+	// nothing to run.
+	Setup []string `json:"setup,omitempty"`
+	// Path are folders of the extension's, first in PATH when a command runs.
+	Path []string `json:"path,omitempty"`
+}
+
+// Env finds an entry of the environment by its name.
+func (m *Manifest) Env(name string) *Environment {
+	for i := range m.Environment {
+		if m.Environment[i].Name == name {
+			return &m.Environment[i]
+		}
+	}
+	return nil
+}
+
+// Dirs are the entry's Path made whole, in dir.
+func (e *Environment) Dirs(dir string) []string {
+	if e == nil {
+		return nil
+	}
+	var out []string
+	for _, p := range e.Path {
+		out = append(out, filepath.Join(dir, p))
+	}
+	return out
 }
 
 // Needs is what an extension needs of the host.
@@ -317,7 +356,7 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 		p.bad("%s is not valid JSON: line %d: %v", File, line, err)
 		return nil
 	}
-	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "needs", "settings", "commands")
+	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "needs", "settings", "commands", "environment")
 	if top == nil {
 		return nil
 	}
@@ -363,6 +402,9 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 		}
 		m.Commands = append(m.Commands, c)
 	}
+	if raw, ok := top["environment"]; ok {
+		m.Environment = p.environment(raw)
+	}
 	if len(m.Commands) == 0 && len(p.problems) == 0 {
 		p.bad("there is no command")
 	}
@@ -401,6 +443,55 @@ func (p *parser) needs(raw json.RawMessage) Needs {
 		}
 	}
 	return n
+}
+
+// environment reads the ways to prepare an extension's environment.
+func (p *parser) environment(raw json.RawMessage) []Environment {
+	var out []Environment
+	n := len(p.problems)
+	list := p.list(raw, "environment")
+	if len(list) == 0 && len(p.problems) == n {
+		p.bad("environment must hold at least one entry")
+	}
+	for i, r := range list {
+		where := fmt.Sprintf("environment entry %d", i+1)
+		m, unknown := p.object(r, where, "name", "needs", "setup", "path")
+		if m == nil {
+			continue
+		}
+		e := Environment{Name: p.name(m["name"], where)}
+		if e.Name != "" {
+			where = fmt.Sprintf("environment entry %q", e.Name)
+		}
+		for _, k := range unknown {
+			p.bad("%s: %s", where, notKnown(fmt.Sprintf("the field %q", k)))
+		}
+		if slices.ContainsFunc(out, func(o Environment) bool { return o.Name == e.Name }) && e.Name != "" {
+			p.bad("environment entry %q is there twice", e.Name)
+		}
+		e.Needs = p.texts(m["needs"], "needs of "+where)
+		for _, s := range e.Needs {
+			if strings.ContainsAny(s, "/ ") {
+				p.bad("needs of %s: %q is not a program's name", where, s)
+			}
+		}
+		if raw, ok := m["setup"]; ok {
+			if e.Setup = p.texts(raw, "setup of "+where); len(e.Setup) == 0 {
+				p.bad("setup of %s must name a program", where)
+			}
+			if slices.ContainsFunc(e.Setup, func(w string) bool { return strings.ContainsRune(w, 0) }) {
+				p.bad("setup of %s holds a zero byte", where)
+			}
+		}
+		e.Path = p.texts(m["path"], "path of "+where)
+		for _, d := range e.Path {
+			if c := filepath.Clean(d); filepath.IsAbs(d) || c == ".." || strings.HasPrefix(c, "../") || strings.HasPrefix(d, "~") {
+				p.bad("path of %s: %q is not a folder inside the extension's", where, d)
+			}
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // choices reads the values a setting, an argument or an option takes.

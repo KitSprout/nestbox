@@ -50,14 +50,92 @@ type Report struct {
 	// Problems keep it from being installed; Warnings do not.
 	Problems []string
 	Warnings []string
+	// Environment is the entry of the manifest's environment that is tried
+	// first (Check) or that is used (CheckPrepared); nil when there is none.
+	Environment *Environment
 }
 
 // OK says whether the extension can be installed.
 func (r Report) OK() bool { return len(r.Problems) == 0 }
 
-// Check checks the extension in dir: its manifest, the files its commands
-// run and what it needs of the host. Nothing of it is run.
+// Check checks the extension in dir before it is installed: its manifest,
+// the files its commands run and what it needs of the host. With an
+// environment, the first entry whose programs are there is the one tried
+// first; one without a setup is looked at with its path, and passed over when
+// a command's program is not found. Nothing of it is run.
 func Check(dir string, h Host) Report {
+	r := load(dir, h)
+	if r.Manifest == nil {
+		return r
+	}
+	m := r.Manifest
+	if len(m.Environment) == 0 {
+		r.Problems = append(r.Problems, m.targets(dir, h, nil)...)
+		return r
+	}
+	var why []string
+	for i := range m.Environment {
+		e := &m.Environment[i]
+		if miss := e.Unmet(h); miss != "" {
+			why = append(why, e.Name+": "+miss)
+			continue
+		}
+		if len(e.Setup) == 0 {
+			if t := m.targets(dir, h, e.Dirs(dir)); len(t) > 0 {
+				why = append(why, e.Name+": "+t[0])
+				continue
+			}
+		}
+		r.Environment = e
+		return r
+	}
+	r.Problems = append(r.Problems, "no environment can be prepared: "+strings.Join(why, "; "))
+	return r
+}
+
+// CheckPrepared checks the extension in dir as it was prepared with the
+// entry env of its environment, as it is installed: the entry is still
+// there, its folders too, and the commands' programs are found with it.
+func CheckPrepared(dir string, h Host, env string) Report {
+	r := load(dir, h)
+	if r.Manifest == nil {
+		return r
+	}
+	var dirs []string
+	if len(r.Manifest.Environment) > 0 {
+		if r.Environment = r.Manifest.Prepared(dir, env); r.Environment == nil {
+			r.Problems = append(r.Problems, EnvMissing)
+			return r
+		}
+		dirs = r.Environment.Dirs(dir)
+	}
+	r.Problems = append(r.Problems, r.Manifest.targets(dir, h, dirs)...)
+	return r
+}
+
+// EnvMissing is the problem of an extension whose environment is not
+// prepared, or no longer whole.
+const EnvMissing = "its environment is missing"
+
+// Prepared is the entry env of the manifest's environment as it was
+// prepared in dir; nil when the manifest no longer has it or a folder of its
+// path is gone.
+func (m *Manifest) Prepared(dir, env string) *Environment {
+	e := m.Env(env)
+	if e == nil {
+		return nil
+	}
+	for _, d := range e.Dirs(dir) {
+		if fi, err := os.Stat(d); err != nil || !fi.IsDir() {
+			return nil
+		}
+	}
+	return e
+}
+
+// load reads the manifest in dir into a report, with what it needs of the
+// host and the commands that are turned off.
+func load(dir string, h Host) Report {
 	m, err := Load(dir, h)
 	if err != nil {
 		var me *ManifestError
@@ -74,15 +152,49 @@ func Check(dir string, h Host) Report {
 				name = fmt.Sprintf("%q", c.Name)
 			}
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s is turned off: %s", name, c.Disabled))
-			continue
-		}
-		for _, w := range filesOf(c, dir, h) {
-			if !slices.Contains(r.Problems, w) {
-				r.Problems = append(r.Problems, w)
-			}
 		}
 	}
 	return r
+}
+
+// targets names the files the commands run that are missing or cannot be
+// run, a program without a path looked up in dirs first, then in PATH.
+func (m *Manifest) targets(dir string, h Host, dirs []string) []string {
+	var out []string
+	for _, c := range m.Commands {
+		if c.Disabled != "" {
+			continue
+		}
+		for _, w := range filesOf(c, dir, h, dirs) {
+			if !slices.Contains(out, w) {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
+
+// Unmet is the first program the entry needs that is not in PATH, as it is
+// told; "" when there is none.
+func (e *Environment) Unmet(h Host) string {
+	for _, p := range e.Needs {
+		if _, err := h.LookPath(p); err != nil {
+			return fmt.Sprintf("needs the program %q, which is not in PATH", p)
+		}
+	}
+	return ""
+}
+
+// inDirs finds the program name in the first of dirs that has it as an
+// executable file; "" when none does.
+func inDirs(name string, dirs []string) string {
+	for _, d := range dirs {
+		p := filepath.Join(d, name)
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return ""
 }
 
 // Unmet is what the extension needs and this host does not have.
@@ -103,7 +215,7 @@ func (m *Manifest) Unmet(h Host) []string {
 }
 
 // filesOf names the files a command runs that are missing or cannot be run.
-func filesOf(c Command, dir string, h Host) []string {
+func filesOf(c Command, dir string, h Host, dirs []string) []string {
 	var out []string
 	for i, w := range c.Run {
 		switch {
@@ -120,6 +232,7 @@ func filesOf(c Command, dir string, h Host) []string {
 			if fi, err := os.Stat(w); err != nil || !fi.Mode().IsRegular() || fi.Mode()&0o111 == 0 {
 				out = append(out, fmt.Sprintf("%s is missing or cannot be run", w))
 			}
+		case inDirs(w, dirs) != "":
 		default:
 			if _, err := h.LookPath(w); err != nil {
 				out = append(out, fmt.Sprintf("the program %q is not in PATH", w))

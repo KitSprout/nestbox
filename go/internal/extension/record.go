@@ -48,6 +48,10 @@ type Record struct {
 	// Previous is the version before the last update, which --back makes
 	// current again; "" when there is none.
 	Previous string `json:"previous,omitempty"`
+	// Environment is the entry of the manifest's environment the version was
+	// prepared with, PreviousEnvironment the previous version's; "" when none.
+	Environment         string `json:"environment,omitempty"`
+	PreviousEnvironment string `json:"previous_environment,omitempty"`
 	// Settings are the values the user gave, by key.
 	Settings map[string]string `json:"settings"`
 	// Allowed is what Claude may run, by the action's name.
@@ -63,6 +67,9 @@ type Installed struct {
 	Record   Record
 	Dir      string    // where its manifest and code are
 	Manifest *Manifest // nil when it cannot be read
+	// Env is the entry of the manifest's environment its commands run with;
+	// nil when there is none.
+	Env *Environment
 	// Problem is why none of its commands runs: the record or the manifest
 	// cannot be read, something it needs is missing, or a setting has no
 	// value. Fix is what to do about it, "" when the problem says so.
@@ -126,6 +133,12 @@ func (x *Installed) look(h Host) {
 		x.Problem = un[0]
 		return
 	}
+	if len(m.Environment) > 0 {
+		if x.Env = m.Prepared(x.Dir, x.Record.Environment); x.Env == nil {
+			x.Problem, x.Fix = EnvMissing, fmt.Sprintf("run 'nestbox extensions update %s'", x.Name)
+			return
+		}
+	}
 	for _, s := range m.Settings {
 		if _, ok := x.Value(s); !ok && !s.Optional {
 			x.Problem = fmt.Sprintf("the setting %q has no value", s.Key)
@@ -144,7 +157,7 @@ func (x *Installed) State(h Host) (state, reason string) {
 	case x.Problem != "":
 		return "problem", x.Problem
 	}
-	r := Check(x.Dir, h)
+	r := CheckPrepared(x.Dir, h, x.Record.Environment)
 	for _, why := range append(r.Problems, r.Warnings...) {
 		return "problem", why
 	}
@@ -216,7 +229,7 @@ func List(lay layout.Layout, h Host) []*Installed {
 // rec, as for another version.
 func (x *Installed) With(m *Manifest, rec Record) *Installed {
 	y := *x
-	y.Manifest, y.Record, y.Problem, y.Fix = m, rec, "", ""
+	y.Manifest, y.Record, y.Problem, y.Fix, y.Env = m, rec, "", "", m.Env(rec.Environment)
 	return &y
 }
 

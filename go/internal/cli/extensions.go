@@ -44,13 +44,16 @@ func (r *run) localPath(p string) (string, error) {
 
 // checkForm is the answer of nestbox extensions check --json.
 type checkForm struct {
-	Name     string     `json:"name"`
-	Version  string     `json:"version"`
-	OK       bool       `json:"ok"`
-	Problems []string   `json:"problems"`
-	Warnings []string   `json:"warnings"`
-	Error    *api.Error `json:"error,omitempty"`
-	Schema   int        `json:"schema"`
+	Name     string   `json:"name"`
+	Version  string   `json:"version"`
+	OK       bool     `json:"ok"`
+	Problems []string `json:"problems"`
+	Warnings []string `json:"warnings"`
+	// Environment is the entry of its environment tried first; "" when it
+	// has none.
+	Environment string     `json:"environment,omitempty"`
+	Error       *api.Error `json:"error,omitempty"`
+	Schema      int        `json:"schema"`
 }
 
 // runExtensionsCheck checks the extension in a folder for its author.
@@ -66,6 +69,9 @@ func runExtensionsCheck(r *run, c command, p parsed) int {
 	rep := extension.Check(dir, r.extensionHost())
 	what := textfmt.HomePath(dir, r.env.Layout.Home)
 	f := checkForm{OK: rep.OK(), Problems: append([]string{}, rep.Problems...), Warnings: append([]string{}, rep.Warnings...), Schema: answerSchema}
+	if rep.Environment != nil {
+		f.Environment = rep.Environment.Name
+	}
 	if m := rep.Manifest; m != nil {
 		f.Name, f.Version, what = m.Name, m.Version, m.Name+" "+m.Version
 		x, err := extension.Open(r.env.Layout, r.extensionHost(), m.Name) // the author's own, added in place, takes no warning
@@ -87,7 +93,7 @@ func runExtensionsCheck(r *run, c command, p parsed) int {
 		r.errOut.Diagnostic("warning", w)
 	}
 	if f.OK {
-		r.say("%s can be installed.", what)
+		r.say("%s can be installed%s.", what, map[bool]string{true: "; its environment is prepared with " + f.Environment + " first"}[f.Environment != ""])
 		return api.ExitOK
 	}
 	return r.notInstallable(what, rep)

@@ -684,7 +684,16 @@ func (r *run) printError(e *api.Error) int {
 		fmt.Fprintf(r.env.Stdout, "%s\n", b)
 		return code
 	}
-	r.errf("%s", e.Error())
+	// A message of several lines, as the reasons of a preparation, keeps
+	// them under its first.
+	first, rest, _ := strings.Cut(e.Error(), "\n")
+	r.errf("%s", first)
+	for line := range strings.SplitSeq(rest, "\n") {
+		if text := strings.TrimLeft(line, " "); text != "" {
+			n := len(line) - len(text)
+			r.errOut.Line(n, n, text)
+		}
+	}
 	if e.Usage != "" {
 		r.note("Usage: %s", e.Usage)
 	}

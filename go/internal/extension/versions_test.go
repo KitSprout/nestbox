@@ -28,7 +28,7 @@ func loopedData(t *testing.T) layout.Layout {
 
 func TestAnUpdateStopsWhenTheDataCannotBeRead(t *testing.T) {
 	lay := loopedData(t)
-	if _, err := Advance(lay, "x", Record{Version: "1.0.0"}, "1.1.0"); err == nil {
+	if _, err := Advance(lay, "x", Record{Version: "1.0.0"}, "1.1.0", ""); err == nil {
 		t.Fatal("advanced over data it could not read")
 	}
 	if _, err := os.Stat(filepath.Join(lay.ExtensionDataPrev("x"), "kept")); err != nil {
