@@ -122,6 +122,16 @@ func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
 		!strings.HasPrefix(rep.Problems[0], "git ls-remote failed: ") {
 		t.Errorf("no repository: %+v", rep)
 	}
+	// A git that names the address it could not reach, token and all.
+	git := filepath.Join(home, "git")
+	if err := os.WriteFile(git, []byte("#!/bin/sh\necho \"fatal: unable to access '$5': not found\" >&2\nexit 128\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	g.LookPath = func(string) (string, error) { return git, nil }
+	if _, rep := g.Get(lay, "https://tok@example.com/you/nestbox-x", "", ThisHost("0.3.0")); len(rep.Problems) != 1 ||
+		strings.Contains(rep.Problems[0], "tok") || !strings.Contains(rep.Problems[0], "https://example.com/you/nestbox-x") {
+		t.Errorf("the token is shown: %+v", rep)
+	}
 	g.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
 	if _, err := g.Latest(t.Context(), address); !errors.Is(err, ErrNoGit) {
 		t.Errorf("without git: %v", err)
