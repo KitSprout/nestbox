@@ -29,8 +29,8 @@ func TestMaskSecretsFailsRatherThanKeepAPartOfASecret(t *testing.T) {
 		"an open list":    "secret = [\"a\",\n",
 		"a line too long": "token = \"t\"\nnote = \"" + strings.Repeat("x", 2<<20) + "\"\npassword = \"p\"\n",
 	} {
-		if got, err := MaskSecrets(in); err == nil {
-			t.Errorf("%s: no error, got %.80q", name, got)
+		if got, err := MaskSecrets(in); err == nil || got != "" {
+			t.Errorf("%s: %v, got %.80q", name, err, got)
 		}
 	}
 }
