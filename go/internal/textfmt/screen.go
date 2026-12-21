@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -74,6 +75,10 @@ var sgr = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 // Draw replaces what was drawn with lines; the labels of rows with a value
 // are padded to the widest such label, with two spaces after it.
 func (s *Screen) Draw(lines []MenuLine) {
+	lines = slices.Clone(lines)
+	for i := range lines { // a value from an extension never moves the cursor
+		lines[i].Label, lines[i].Value = clean(lines[i].Label), clean(lines[i].Value)
+	}
 	col := 0
 	for _, l := range lines {
 		if l.Kind == MenuRow && l.Value != "" {
