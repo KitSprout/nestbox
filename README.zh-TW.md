@@ -159,6 +159,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 - [MCP（英文）](docs/mcp.md)：對話能呼叫的每個 MCP 工具，以及確認方式與參數。
 - [事件（英文）](docs/events.md)：每個事件代碼，以及需要你處理的該怎麼做。
 - [擴充功能（英文）](docs/extensions.md)：自己寫擴充功能：說明檔、執行方式與發布方法。
+- [設計擴充功能（英文）](docs/extension-design.md)：指令怎麼分、輸出什麼，以及被 Claude 呼叫時該怎麼表現。
 - [限制（英文）](docs/limits.md)：在某些環境或 Claude Code 版本做不到的事，以及改用的做法。
 - [內部操作（英文）](docs/operations.md)：指令與工具背後的每項操作。
 - [開發（英文）](docs/development.md)：手動安裝、從原始碼建置、儲存庫結構與發行。

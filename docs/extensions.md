@@ -2,7 +2,7 @@
 
 An extension is a program of your own that adds commands to Nestbox: `nestbox <name> <command>`. Nestbox shows its commands in `nestbox help`, checks their arguments, lays out their rows as a table or as JSON, and offers them to Claude Code sessions as MCP tools. It needs a manifest, `nestbox-extension.json`, and the program the manifest names: a shell script, or any other program that can run on its own.
 
-[`examples/notes`](../examples/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes.
+[`examples/notes`](../examples/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
 
 ## Try it
 

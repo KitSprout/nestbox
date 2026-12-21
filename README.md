@@ -159,6 +159,7 @@ The commands, settings, events and MCP tools are also on the [website](https://k
 - [MCP](docs/mcp.md): every MCP tool a session can call, with its confirmation and parameters.
 - [Events](docs/events.md): every event code, and what to do about those that need you.
 - [Extensions](docs/extensions.md): writing an extension of your own: its manifest, how it runs and how to publish it.
+- [Designing an extension](docs/extension-design.md): what to make a command, what to print, and how it behaves when Claude calls it.
 - [Limits](docs/limits.md): what cannot hold in some environments or Claude Code versions, and what holds instead.
 - [Operations](docs/operations.md): every operation behind the commands and tools.
 - [Development](docs/development.md): installing by hand, building from source, the layout and releases.

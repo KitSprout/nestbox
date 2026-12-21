@@ -1,0 +1,103 @@
+# Designing an extension
+
+[Writing an extension](extensions.md) describes every field of the manifest. This page is about the choices around
+them: what to make a command, what to print, and how an extension behaves when Claude Code calls it as well as when
+you type it. [`examples/notes`](../examples/notes) follows all of it and is the place to start.
+
+## Start small
+
+An extension can be one shell script and one manifest. Copy `examples/notes`, change the names, and add it from its
+folder:
+
+```console
+$ nestbox extensions check .   # the manifest, its names and its files
+$ nestbox extensions add .     # runs in place: an edit takes effect at the next call
+```
+
+Add commands one at a time, and try each from a terminal, with `--json`, and from a Claude Code session before the
+next.
+
+## Commands
+
+**Pick the kind by what the command does, not by who calls it.**
+
+- A `query` only reads. Every session may call it without asking anyone, so it must change nothing, and it should
+  answer within its time limit (two minutes unless `timeout` says otherwise).
+- An `action` changes something outside the extension: writes a file, sends a message, switches a device. The user
+  decides where Claude may run it. Keep each action one step whose result is clear, so the user can allow it with
+  confidence.
+- A `change` changes the extension itself and needs a person: logging in, a setup that asks questions. It runs only
+  in a terminal and is never a tool.
+
+**Arguments and options.** What the command cannot do without is an argument; what refines it is an option. Give
+`type: "path"` to anything that names a file, so a relative path is resolved against the caller's folder, and
+`choices` to anything with a fixed set of values: Claude sees them in the tool's fields and the terminal checks them.
+
+**Briefs are read by Claude.** A tool's description is the command's brief, then the extension's brief, then its
+`help`. A session picks a tool by that text alone, so say what the command does and what it returns, in plain words:
+`list notes, newest first` rather than `notes`. Put conditions and limits in `help`.
+
+**Names** are short and plain: `list`, `show <name>`, `add <text>`. A second word groups commands of one kind:
+`device list`, `device on`.
+
+## Output
+
+- Give a command that returns rows an `output`. One declaration gives a table at the terminal, `--json` for scripts
+  and the same rows to Claude, and `-q` the first column for a shell pipe.
+- `tab` is the easiest from a shell script. Use `json` when a value may hold a tab or a line break.
+- Show few columns. Mark sizes, durations and times with `as`, so they print readably; in JSON sizes and durations
+  stay numbers and times are RFC 3339 in UTC.
+- Write times as RFC 3339 with an offset; UTC (`2026-12-01T08:00:00Z`) is the plainest.
+- A command whose answer is free text, such as a file's content, leaves `output` out.
+- Standard output holds the result only. Messages go to standard error. It is shown at a terminal; in a tool call or
+  with `--json` it is kept back, and only when the command fails does all of it become the reason. Print progress only
+  when standard error is a terminal.
+
+## When Claude calls it
+
+The same program runs from a terminal and from a session. In a session:
+
+- **There is no input.** A program that asks a question gets nothing and must not wait for an answer. Take what it
+  needs as arguments or settings, and leave questions to a `change`. `NESTBOX_EXT_CALLER` is `user` or `session`.
+- **The working folder is the caller's.** Find your own files through `NESTBOX_EXT_DIR` and keep data in
+  `NESTBOX_EXT_DATA`; never rely on the current folder.
+- **The environment is the caller's**, the session's or the shell's, with Nestbox's variables added. Do not depend on
+  what a user happens to have set, and in Python run with `-I` when the script uses only the standard library.
+- **A failure is read from standard error.** In a tool call Claude gets only that text, not the code, so say there
+  what went wrong and what to do: which value is wrong, or to try later. Scripts and a session's shell also get the
+  code: `2` for a wrong argument or value, `6` when the outside cannot be reached, `7` to try later, `1` for any other
+  error.
+- **A call can be cancelled.** Ctrl+C at a terminal, or a cancelled tool call, interrupts the program; leave nothing
+  half-written.
+
+## Settings and secrets
+
+- Ask only what cannot have a default, and give every other setting one, so a single Enter adds the extension.
+- A folder of the user's own, like the notes' folder, is a `path` setting. What only the extension reads belongs in
+  its data folder, which is kept across updates and copied before each one.
+- Passwords and tokens are `secret`. The program reads the file named by `NESTBOX_EXT_SECRET_<KEY>`, may write a
+  token it obtains there, and never prints it.
+
+## Programs and packages
+
+- A shell script needs nothing more. Any other program the commands use is named in `needs.programs`, and an
+  interpreter is called in `run`: `["python3", "./main.py"]`. Only the first item must be executable.
+- Nestbox installs no packages. A Python program that needs some can carry them as inline script metadata and run
+  through uv: `needs.programs` `["uv"]`, `run` `["uv", "run", "--script", "./main.py"]`. uv fetches them at the first
+  run and keeps them in its cache. Its own failures (no Python found, for one) end with `2`, which a script reads as a
+  wrong argument.
+
+## Versions and updates
+
+- Tag each version `vX.Y.Z`, equal to the manifest's `version`, and set `needs.nestbox` to the lowest Nestbox it
+  needs.
+- An update keeps the settings and the user's choices for actions. A new action or a new setting without a default is
+  asked; a command renamed or turned into another kind loses its choice. Keep command names stable.
+- The data folder is copied before an update, and `--back` brings the copy back with the previous version. A new
+  version that changes its data's form should still read the old form, or convert it on its first run.
+
+## What an extension cannot do
+
+An extension adds commands; it does not change Nestbox's own. In this version it has no background service, no status
+of its own in `nestbox extensions`, no page of its own, does not send messages to sessions, and Nestbox prepares no packages or
+compiled programs for it.
