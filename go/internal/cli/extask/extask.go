@@ -330,6 +330,9 @@ func (n *menu) setting(s extension.Setting) {
 func (n *menu) edit(s extension.Setting, v string, has bool) {
 	text := ""
 	if has && !s.Secret {
+		text = v
+	}
+	if has && s.Type == extension.TypePath { // a path is shown as it can be typed again
 		text = textfmt.HomePath(v, n.k.Home)
 	}
 	moved := ""

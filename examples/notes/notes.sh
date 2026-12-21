@@ -2,15 +2,15 @@
 # Keeps each note as a text file in one folder. nestbox starts this script
 # with the command as its first word and gives the settings, arguments and
 # options in variables that start with NESTBOX_EXT_, so it reads no options
-# itself. It exits with 0 when done and 1 on an error, whose reason goes to
-# standard error.
+# itself. It exits with 0 when done, 2 for a name or title it cannot take
+# and 1 on another error, whose reason goes to standard error.
 set -eu
 
 dir=$NESTBOX_EXT_SET_DIR
 
 fail() {
   printf 'error: %s\n' "$1" >&2
-  exit 1
+  exit "${2:-1}"
 }
 
 # modified prints a file's time as RFC 3339 in UTC: GNU date takes a file
@@ -23,7 +23,7 @@ modified() {
 # file prints where the note with a name is kept.
 file() {
   case $1 in
-  '' | .* | */*) fail "\"$1\" cannot be a note's name: it is empty, starts with a dot or holds a slash" ;;
+  '' | .* | */*) fail "\"$1\" cannot be a note's name: it is empty, starts with a dot or holds a slash" 2 ;;
   esac
   printf '%s/%s.txt' "$dir" "$1"
 }
@@ -43,9 +43,10 @@ show)
   cat "$f"
   ;;
 add)
-  title=${NESTBOX_EXT_ARG_TITLE:-$(date +%Y%m%d-%H%M%S)}
+  # Without --title the note is named by the time; --title '' is no name.
+  title=${NESTBOX_EXT_ARG_TITLE-$(date +%Y%m%d-%H%M%S)}
   case $title in
-  *[[:cntrl:]]*) fail "a note's name is one line without tabs" ;;
+  *[[:cntrl:]]*) fail "a note's name is one line without tabs" 2 ;;
   esac
   f=$(file "$title")
   [ ! -e "$f" ] || fail "there is already a note named \"$title\""

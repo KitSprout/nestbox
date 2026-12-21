@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -107,7 +109,7 @@ func TestTheExampleKeepsNotes(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"../x", "", ".x", "a\tb"} {
-		if res := do("add", map[string]string{"title": bad}, "x"); bad != "" && (res.Code != 1 || res.Reason() == "") {
+		if res := do("add", map[string]string{"title": bad}, "x"); res.Code != 2 || res.Reason() == "" {
 			t.Errorf("the name %q: %+v", bad, res)
 		}
 	}
@@ -161,7 +163,8 @@ func TestBindNamesWhatIsWrong(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]string{"3h": "2026-12-20T09:00:00Z", "2w": "2026-12-06T12:00:00Z", "2026-12-01": "2026-11-30T16:00:00Z",
-		"2026-12-01 18:00": "2026-12-01T10:00:00Z", "2026-12-01T18:00:00+01:00": "2026-12-01T17:00:00Z"} {
+		"2026-12-01 18:00": "2026-12-01T10:00:00Z", "2026-12-01 18:00:30": "2026-12-01T10:00:30Z",
+		"2026-12-01T18:00:30": "2026-12-01T10:00:30Z", "2026-12-01T18:00:00+01:00": "2026-12-01T17:00:00Z"} {
 		v, err := c.Bind(map[string]string{"until": text}, []string{"1"}, Places{Now: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), Zone: time.FixedZone("", 8*3600)})
 		if err != nil || v.Flags["until"] != want {
 			t.Errorf("%s is %s (%v), want %s", text, v.Flags["until"], err, want)
@@ -180,8 +183,25 @@ func TestTheExitCodesOfAProgram(t *testing.T) {
 // A query past its time, and a run whose caller is gone, end with what they
 // started.
 func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
-	x := script(t, "sleep 60 &\necho $! > \"$NESTBOX_EXT_DATA/child\"\ntouch \"$NESTBOX_EXT_DATA/up\"\nwait\n", "")
+	// The program it starts leaves the run's output alone, so that only its
+	// end, not the output kept open, ends the run.
+	x := script(t, "sleep 60 >/dev/null 2>&1 &\necho $! > \"$NESTBOX_EXT_DATA/child\"\ntouch \"$NESTBOX_EXT_DATA/up\"\nwait\n", "")
 	up := x.lay.ExtensionData("demo") + "/up"
+	childEnded := func(t *testing.T) {
+		b, err := os.ReadFile(x.lay.ExtensionData("demo") + "/child")
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil || pid <= 0 {
+			t.Fatalf("the child: %q %v", b, err)
+		}
+		for range 400 { // until the system has reaped it
+			if syscall.Kill(pid, 0) != nil {
+				return
+			}
+			_ = clock.Sleep(context.Background(), clock.Real(), 5*time.Millisecond)
+		}
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Errorf("the program the script started still runs")
+	}
 	started := func() {
 		for range 500 {
 			if _, err := os.Stat(up); err == nil {
@@ -202,6 +222,7 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 		if res := <-got; !res.TimedOut || res.Code != 1 {
 			t.Errorf("%+v", res)
 		}
+		childEnded(t)
 	})
 	_ = os.Remove(up)
 	t.Run("stopped", func(t *testing.T) {
@@ -213,6 +234,7 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 		if res := <-got; !res.Stopped || res.Code != 1 {
 			t.Errorf("%+v", res)
 		}
+		childEnded(t)
 	})
 }
 
@@ -239,7 +261,7 @@ func TestRowsOfBothFormats(t *testing.T) {
 		}
 	}
 	for in, want := range map[string]string{"{}": "it is not a JSON array", "null": "it is not a JSON array", "no": "it is not a JSON array",
-		`[{"size":"12"}]`: "row 1, size", `[{"name":{}}]`: "row 1, name"} {
+		`[{"size":"12"}]`: "row 1, size", `[null]`: "row 1 is null", `[{"name":{}}]`: "row 1, name"} {
 		if _, err := (&Output{Format: FormatJSON, Columns: cols}).Read([]byte(in)); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%q: %v, want %s", in, err, want)
 		}

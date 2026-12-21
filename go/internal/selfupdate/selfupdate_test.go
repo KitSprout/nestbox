@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -867,5 +868,28 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 	e.Settle()
 	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 {
 		t.Fatalf("after the removal: %d upgrades, %d open", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"))
+	}
+}
+
+func TestANewVersionWhoseNamesCannotBeReadIsTriedAndTheClashStaysOpen(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateRun(coredecl.UpdateArgs{NoTrial: true})
+	e.Settle()
+	if e.open("extension_name_clash") != 1 || e.m.optsFor("1.1.0").NoTrial {
+		t.Fatalf("with a clash: %d open, %+v", e.open("extension_name_clash"), e.m.optsFor("1.1.0"))
+	}
+	e.m.readWords = func(context.Context, clock.Clock, string) ([]string, error) { return nil, errors.New("no") }
+	e.updateNow()
+	e.Settle()
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != outcomeNew {
+		t.Fatalf("names not read: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
+	}
+	if v := e.m.vers["1.1.0"]; v == nil || v.State != statePlaced {
+		t.Errorf("the version is %+v", v)
 	}
 }

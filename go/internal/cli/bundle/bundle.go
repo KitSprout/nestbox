@@ -9,6 +9,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -39,18 +40,26 @@ const (
 )
 
 // secretKey matches a settings key whose value is a secret.
-var secretKey = regexp.MustCompile(`(?i)token|password|secret|authorization|cookie|api_?key|credential`)
+var secretKey = regexp.MustCompile(`(?i)token|password|secret|authorization|cookie|api[_-]?key|credential`)
 
 // MaskSecrets returns a settings file's text with the value of every key that
-// names a secret replaced, a value that runs over several lines included.
-func MaskSecrets(text string) string {
+// names a secret replaced, a value that runs over several lines included. A
+// text it cannot read to the end, or that ends inside a secret's value, is an
+// error, so that no part of a secret is kept.
+func MaskSecrets(text string) (string, error) {
 	var out strings.Builder
 	sc := bufio.NewScanner(strings.NewReader(text))
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	open := 0 // brackets left open by a masked multi-line value
+	open, closer := 0, "" // brackets or the quotes left open by a masked multi-line value
 	for sc.Scan() {
 		line := sc.Text()
-		if open > 0 {
+		switch {
+		case closer != "":
+			if strings.Contains(line, closer) {
+				closer = ""
+			}
+			continue
+		case open > 0:
 			open += bracketBalance(line)
 			continue
 		}
@@ -58,7 +67,13 @@ func MaskSecrets(text string) string {
 		trimmed := strings.TrimSpace(key)
 		if ok && !strings.HasPrefix(trimmed, "#") && secretKey.MatchString(trimmed) {
 			fmt.Fprintf(&out, "%s= %q\n", key, maskedValue)
-			if bal := bracketBalance(val); bal > 0 {
+			v := strings.TrimSpace(val)
+			for _, q := range []string{`"""`, `'''`} {
+				if strings.HasPrefix(v, q) && !strings.Contains(v[len(q):], q) {
+					closer = q
+				}
+			}
+			if bal := bracketBalance(val); closer == "" && bal > 0 {
 				open = bal
 			}
 			continue
@@ -66,7 +81,13 @@ func MaskSecrets(text string) string {
 		out.WriteString(line)
 		out.WriteByte('\n')
 	}
-	return out.String()
+	if err := sc.Err(); err != nil {
+		return "", err
+	}
+	if open > 0 || closer != "" {
+		return "", errors.New("a secret's value does not end")
+	}
+	return out.String(), nil
 }
 
 // bracketBalance counts the brackets and braces a line opens minus those it
@@ -208,7 +229,7 @@ func Gather(src Source) ([]Entry, []string) {
 			add(name, b, now)
 		}
 	}
-	settingsMask := func(b []byte) ([]byte, error) { return []byte(MaskSecrets(string(b))), nil }
+	settingsMask := func(b []byte) ([]byte, error) { t, err := MaskSecrets(string(b)); return []byte(t), err }
 	file("status.json", lay.StatusJSON(), nil)
 	file("keeper-state.json", lay.KeeperState(), maskEnv)
 	file("settings/host.toml", lay.HostSettings(), settingsMask)

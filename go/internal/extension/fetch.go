@@ -7,13 +7,16 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 )
@@ -39,7 +42,16 @@ type Git struct {
 	Env []string
 	// LookPath finds a program in PATH.
 	LookPath func(name string) (string, error)
+	// Clock bounds a fetch; nil is the real one.
+	Clock clock.Clock
 }
+
+// fetchLimit is how long Get waits for git; gitStopWait how long a git that
+// was ended may keep its output open.
+const (
+	fetchLimit  = 10 * time.Minute
+	gitStopWait = 5 * time.Second
+)
 
 // ErrNoGit says the git program is missing.
 var ErrNoGit = errors.New("the program git is needed to fetch an extension from an address; install it and try again")
@@ -129,9 +141,17 @@ func (g Git) run(ctx context.Context, dir string, args ...string) (string, error
 	// of its own, ssh cannot ask for a passphrase or a host key either.
 	cmd.Dir, cmd.Env = dir, append(g.env(), "GIT_TERMINAL_PROMPT=0")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// Ended, git is ended with what it started, its session of its own.
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = gitStopWait
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Errorf("git did not finish within %d minutes", int(fetchLimit.Minutes()))
+		} else if ctx.Err() != nil {
+			return "", errors.New("the fetch was stopped")
+		}
 		lines := strings.Split(strings.TrimSpace(errOut.String()), "\n")
 		why := strings.TrimSpace(lines[len(lines)-1])
 		switch {
@@ -204,7 +224,16 @@ func (f Fetched) Check(h Host) Report {
 // version is "", and checks it; nil, with the reason in the report, when it
 // cannot be fetched.
 func (g Git) Get(lay layout.Layout, address, version string, h Host) (*Fetched, Report) {
-	ctx := context.Background()
+	// Ctrl+C or a stalled remote ends git and what it fetched, not nestbox
+	// alone, which would leave them behind.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	clk := g.Clock
+	if clk == nil {
+		clk = clock.Real()
+	}
+	ctx, cancel := clock.WithTimeout(ctx, clk, fetchLimit)
+	defer cancel()
 	var err error
 	if version == "" {
 		version, err = g.Latest(ctx, address)

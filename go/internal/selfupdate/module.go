@@ -106,7 +106,7 @@ var (
 		events.Doc("A nestbox version the host relies on is damaged and could not be repaired yet; nestbox tries again and closes the event once it is repaired."))
 	codeNameClash = events.Define("extension_name_clash", events.Action, events.Brief("{version} waits for {extension}"),
 		events.Says("", "nestbox {version} has a command of its own named {extension}, which an installed extension is named.",
-			"Run 'nestbox extensions remove {extension}', then add it again with --as <name>."),
+			"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
 		events.Doc("A new nestbox version has a top-level word that an installed extension is named. An update does not switch to it, so that a script's 'nestbox <name> ...' never runs another command; where the platform updates nestbox, its own command wins. It closes once no extension has such a name."))
 	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
 		events.Says("", "nestbox {version} was not used ({reason}).", ""),
@@ -328,8 +328,14 @@ func (m *Module) Start(c core.Core) error {
 			if err != nil {
 				return nil, err
 			}
-			return clashes(ctx, in, exe), nil
-		}, func(names []string, err error) { m.judgeClash(c.Version(), names) })
+			return clashes(ctx, in, exe)
+		}, func(names []string, err error) {
+			if err != nil { // the event stays as it is
+				c.Log().WarnErr("selfupdate.names", err, "the names of nestbox's own commands could not be read")
+				return
+			}
+			m.judgeClash(c.Version(), names)
+		})
 	}
 	m.scheduleCheck()
 	return nil

@@ -130,7 +130,7 @@ func runExtensionsAdd(r *run, c command, p parsed) int {
 	if err := extension.SaveWith(r.env.Layout, name, rec, m); err != nil {
 		return r.extensionFailed(name+" was not added", errors.Join(err, extension.Remove(r.env.Layout, name)))
 	}
-	r.extensionLog("extension.add", "an extension was added", name, "source", src.Address, "version", m.Version)
+	r.extensionLog("extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
 	return r.result("%s was added; run 'nestbox help %s' to see its commands.", name, name)
 }
 
@@ -206,9 +206,9 @@ func (r *run) extensionMenu(ask extask.Asker, name string, m *extension.Manifest
 		return a, false, false
 	}
 	r.prose().Blank()
-	screen := textfmt.NewScreen(r.env.Stdout, r.env.Out.Width)
+	screen := textfmt.NewScreenFor(r.env.Stdout, r.env.Out.Width, r.env.Out.Mode)
 	if r.json { // standard output holds the answer alone
-		screen = textfmt.NewScreen(r.env.Stderr, r.env.Err.Width)
+		screen = textfmt.NewScreenFor(r.env.Stderr, r.env.Err.Width, r.env.Err.Mode)
 	}
 	ask.Keys, ask.Screen = r.env.Stdin, screen
 	a, ok = ask.Menu(name, m, x)

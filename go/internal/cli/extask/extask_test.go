@@ -136,3 +136,13 @@ func TestDefaultsSayWhatHasNoValue(t *testing.T) {
 		t.Errorf("rows %v", rows)
 	}
 }
+
+func TestAnUnchangedTextIsKeptAsItWasEvenWhenItLooksLikeAPath(t *testing.T) {
+	m := manifest(t, `{"key": "title", "ask": "Title", "default": "x"}`)
+	x := &extension.Installed{Name: "notes", Manifest: m, Record: extension.Record{
+		Settings: map[string]string{"title": "/home/u/a"}, Allowed: map[string]extension.Allowed{}}}
+	a, ok, _, _ := show(t, m, x, enter+enter+down+down+enter)
+	if !ok || a.Settings["title"] != "/home/u/a" {
+		t.Errorf("%v %+v", ok, a.Settings)
+	}
+}

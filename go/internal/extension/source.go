@@ -3,6 +3,7 @@ package extension
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -35,6 +36,17 @@ func SourceOf(text, home, dir string) Source {
 	return Source{Kind: FromGit, Address: official + text}
 }
 
+// Shown is the address as logs and listings show it: an https address
+// without what it may carry to sign in, a token or a name and password before
+// the host.
+func (s Source) Shown() string {
+	if u, err := url.Parse(s.Address); err == nil && s.Kind == FromGit && u.User != nil && (u.Scheme == "https" || u.Scheme == "http") {
+		u.User = nil
+		return u.String()
+	}
+	return s.Address
+}
+
 // lockWait is how long a change of the extensions waits for another one.
 const lockWait = 2 * time.Second
 
@@ -57,8 +69,9 @@ func Data(lay layout.Layout, name string) bool {
 }
 
 // Remove takes an extension away: its record first, so that its commands are
-// gone at once, then its code, its secret settings and, when there is
-// nothing in it, its folder. Its data is kept.
+// gone at once, then its code, its secret settings, the copy of its data
+// from before its last update (data.prev) and, when there is nothing in it,
+// its folder. Its data is kept.
 func Remove(lay layout.Layout, name string) error {
 	if err := os.Remove(lay.ExtensionRecord(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

@@ -5,9 +5,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
+	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
 )
 
@@ -98,7 +103,9 @@ func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
 	if f == nil || rep.OK() || rep.Problems[0] != "its manifest says version 1.0.0, its tag v1.0.1" {
 		t.Errorf("a tag and a manifest that differ: %+v", rep)
 	}
-	f.Discard()
+	if f != nil {
+		f.Discard()
+	}
 }
 
 func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
@@ -166,6 +173,37 @@ func TestAnUpdateKeepsOnePreviousVersionAndItsData(t *testing.T) {
 	}
 }
 
+func TestAFailedCopyKeepsTheDataBeforeTheUpdate(t *testing.T) {
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	data, prev := lay.ExtensionData("xx"), lay.ExtensionDataPrev("xx")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "n"), []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Advance(lay, "xx", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0"}, "1.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(data, "pipe"), 0o600); err != nil { // a pipe is not copied
+		t.Skip(err)
+	}
+	if _, err := Advance(lay, "xx", rec, "1.2.0"); err == nil {
+		t.Fatal("the copy did not fail")
+	}
+	if b, err := os.ReadFile(filepath.Join(prev, "n")); err != nil || string(b) != "one" {
+		t.Errorf("data.prev: %q %v", b, err)
+	}
+	if x, err := Open(lay, ThisHost("0.3.0"), "xx"); err != nil || x.Record.Version != "1.1.0" || x.Record.Previous != "1.0.0" {
+		t.Errorf("the record: %+v %v", x, err)
+	}
+	if entries, _ := os.ReadDir(lay.Extension("xx")); len(entries) != 3 {
+		t.Errorf("something is left: %v", entries)
+	}
+}
+
 func TestCarryDropsWhatTheOtherVersionHasNot(t *testing.T) {
 	m, err := Parse([]byte(`{"interface": 1, "name": "cc", "version": "2.0.0", "brief": "b",
 		"settings": [{"key": "kept", "ask": "k"}],
@@ -218,5 +256,60 @@ func TestTheTagIsFetchedNotABranchOfTheSameName(t *testing.T) {
 	defer f.Discard()
 	if got, _ := os.ReadFile(filepath.Join(f.Dir, "go")); string(got) != "#!/bin/sh\n" {
 		t.Errorf("fetched the branch: %q", got)
+	}
+}
+
+func TestAnAddressIsShownWithoutWhatItSignsInWith(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://tok@example.com/you/nestbox-x":        "https://example.com/you/nestbox-x",
+		"https://you:pw@example.com/you/nestbox-x.git": "https://example.com/you/nestbox-x.git",
+		"https://example.com/you/nestbox-x":            "https://example.com/you/nestbox-x",
+		"git@example.com:you/nestbox-x.git":            "git@example.com:you/nestbox-x.git",
+		"ssh://git@example.com/you/nestbox-x":          "ssh://git@example.com/you/nestbox-x",
+	} {
+		if got := SourceOf(address, "/Users/you", "/Users/you").Shown(); got != want {
+			t.Errorf("%s: %s", address, got)
+		}
+	}
+}
+
+func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	pid, git := filepath.Join(home, "pid"), filepath.Join(home, "git")
+	if err := syscall.Mkfifo(pid, 0o600); err != nil {
+		t.Skip(err)
+	}
+	// A git that starts a program of its own, says which, and never ends.
+	script := "#!/bin/sh\nsleep 60 &\necho $! > " + pid + "\nexec sleep 60\n"
+	if err := os.WriteFile(git, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	clk := clocktest.New(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))
+	g := Git{Env: gitEnv(home), Clock: clk, LookPath: func(string) (string, error) { return git, nil }}
+	done := make(chan Report)
+	go func() {
+		_, rep := g.Get(lay, "https://example.com/you/nestbox-x", "1.0.0", ThisHost("0.3.0"))
+		done <- rep
+	}()
+	b, err := os.ReadFile(pid) // once git runs
+	child, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || child <= 0 {
+		t.Fatalf("%q %v", b, err)
+	}
+	clk.BlockUntil(1)
+	start := clock.Real().Now()
+	clk.Advance(fetchLimit)
+	rep := <-done
+	// The program git started holds git's output open: had it stayed, Get
+	// would have waited out gitStopWait.
+	if waited := clock.Real().Now().Sub(start); waited >= gitStopWait {
+		t.Errorf("the program git started was not ended; Get waited %v", waited)
+	}
+	if len(rep.Problems) != 1 || !strings.Contains(rep.Problems[0], "did not finish within 10 minutes") {
+		t.Errorf("report: %v", rep.Problems)
+	}
+	if entries, _ := os.ReadDir(lay.Extensions()); len(entries) != 0 {
+		t.Errorf("something is left: %v", entries)
 	}
 }

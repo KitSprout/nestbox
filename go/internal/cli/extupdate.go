@@ -18,7 +18,7 @@ func (r *run) fetch(address, version string) (*extension.Fetched, extension.Repo
 	if environ == nil {
 		environ = os.Environ
 	}
-	return extension.Git{Env: environ()}.Get(r.env.Layout, address, version, r.extensionHost())
+	return extension.Git{Env: environ(), Clock: r.env.Clock}.Get(r.env.Layout, address, version, r.extensionHost())
 }
 
 // runExtensionsUpdate updates one extension, or every one, to its latest
@@ -114,12 +114,15 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 	if now, e := r.openExtension(name); e != nil || now.Record.Version != from {
 		return "", fail("%s was changed by another command meanwhile; try again", name)
 	}
-	if rec.Settings, err = extension.SaveSecrets(r.env.Layout, name, rep.Manifest, rec.Settings); err != nil {
-		return "", fail("%s stays at version %s: %v", name, from, err)
+	if !back { // the new secrets are written only once the version is in place
+		err = f.Place(r.env.Layout, name)
 	}
-	if back {
+	if err == nil {
+		rec.Settings, err = extension.SaveSecrets(r.env.Layout, name, rep.Manifest, rec.Settings)
+	}
+	if err == nil && back {
 		_, err = extension.Back(r.env.Layout, name, rec)
-	} else if err = f.Place(r.env.Layout, name); err == nil {
+	} else if err == nil {
 		_, err = extension.Advance(r.env.Layout, name, rec, to)
 	}
 	if err != nil {

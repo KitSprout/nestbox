@@ -9,29 +9,40 @@ import (
 )
 
 // Advance makes version, placed beside the one that runs, the extension's
-// current one: its data is copied to data.prev first, then the record is
-// switched with rec's settings and ticks, then the version before the one
-// that ran is removed. One previous version and one data.prev are kept.
+// current one: its data is copied beside data.prev first and takes its place
+// only once whole, then the record is switched with rec's settings and
+// ticks, then the version before the one that ran is removed. One previous
+// version and one data.prev are kept; if a step fails, the data.prev there
+// was stays.
 func Advance(lay layout.Layout, name string, rec Record, version string) (Record, error) {
 	prev := lay.ExtensionDataPrev(name)
-	if err := os.RemoveAll(prev); err != nil {
+	fresh, old := prev+".new", prev+".old"
+	if err := errors.Join(os.RemoveAll(fresh), os.RemoveAll(old)); err != nil {
 		return rec, err
 	}
 	data := lay.ExtensionData(name)
 	if _, err := os.Stat(data); err == nil {
-		if err := os.CopyFS(prev, os.DirFS(data)); err != nil {
-			return rec, errors.Join(err, os.RemoveAll(prev))
+		if err := os.CopyFS(fresh, os.DirFS(data)); err != nil {
+			return rec, errors.Join(err, os.RemoveAll(fresh))
 		}
 	}
-	older := rec.Previous
-	rec.Previous, rec.Version = rec.Version, version
-	if err := Save(lay, name, rec); err != nil {
-		return rec, err
+	if err := renameIfThere(prev, old); err != nil {
+		return rec, errors.Join(err, os.RemoveAll(fresh))
 	}
-	if older != "" && older != rec.Version && older != rec.Previous {
+	if err := renameIfThere(fresh, prev); err != nil {
+		return rec, errors.Join(err, os.RemoveAll(fresh), renameIfThere(old, prev))
+	}
+	older := rec.Previous
+	next := rec
+	next.Previous, next.Version = rec.Version, version
+	if err := Save(lay, name, next); err != nil {
+		return rec, errors.Join(err, os.RemoveAll(prev), renameIfThere(old, prev))
+	}
+	_ = os.RemoveAll(old) // only space is lost if it stays
+	if older != "" && older != next.Version && older != next.Previous {
 		_ = os.RemoveAll(lay.ExtensionVersion(name, older)) // only space is lost if it stays
 	}
-	return rec, nil
+	return next, nil
 }
 
 // Back makes the previous version and data.prev current again, and the

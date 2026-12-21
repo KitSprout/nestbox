@@ -112,6 +112,9 @@ func (o *Output) json(b []byte) ([]Row, error) {
 	}
 	rows := []Row{}
 	for i, raw := range raws {
+		if raw == nil {
+			return nil, fmt.Errorf("row %d is null, not an object", i+1)
+		}
 		row := Row{}
 		for _, c := range o.Columns {
 			v, err := c.fromJSON(raw[c.Field])

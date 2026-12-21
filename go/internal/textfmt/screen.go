@@ -3,6 +3,7 @@ package textfmt
 import (
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 )
 
@@ -44,9 +45,10 @@ const (
 // replaces the lines drawn before. Lines are cut at the window, so the
 // count of lines to replace stays right.
 type Screen struct {
-	w     io.Writer
-	width int
-	drawn int
+	w      io.Writer
+	width  int
+	drawn  int
+	styles bool
 }
 
 // NewScreen returns the screen of a terminal of the given number of
@@ -55,8 +57,19 @@ func NewScreen(w io.Writer, width int) *Screen {
 	if width <= 0 {
 		width = DefaultWidth
 	}
-	return &Screen{w: w, width: width}
+	return &Screen{w: w, width: width, styles: true}
 }
+
+// NewScreenFor is NewScreen for text of the mode: Plain, as under NO_COLOR,
+// draws the menu without colour or bold.
+func NewScreenFor(w io.Writer, width int, mode Mode) *Screen {
+	s := NewScreen(w, width)
+	s.styles = mode == Styled
+	return s
+}
+
+// sgr is an escape code that sets colour or weight.
+var sgr = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 // Draw replaces what was drawn with lines; the labels of rows with a value
 // are padded to the widest such label, with two spaces after it.
@@ -82,6 +95,13 @@ func (s *Screen) Draw(lines []MenuLine) {
 
 // line is one line with its styles, cut at the window.
 func (s *Screen) line(l MenuLine, col int) string {
+	if !s.styles {
+		return sgr.ReplaceAllString(s.styled(l, col), "")
+	}
+	return s.styled(l, col)
+}
+
+func (s *Screen) styled(l MenuLine, col int) string {
 	avail := s.width - 1
 	switch l.Kind {
 	case MenuTitle:

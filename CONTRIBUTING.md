@@ -38,7 +38,7 @@ Other checks, when their part changes:
 | Part | Check |
 | --- | --- |
 | `scripts/` (release and install scripts) | `sh tests/release/test-release.sh` and `sh tests/release/test-install.sh` |
-| `site/`, or the form of `docs/commands.md`, `events.md` or `settings.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
+| `site/`, or the form of `docs/commands.md`, `events.md`, `settings.md` or `mcp.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 
 `tools/livecheck/` is also a live check on a Mac against the real Claude Code and launchd, run by hand; it is not
@@ -77,9 +77,9 @@ Update everything the change reaches in the same pull request:
   [docs/development.md](docs/development.md#expected-outputs).
 - **The READMEs and the product page.** `README.md` and `README.zh-TW.md` change together, at the same place, with the
   same commands, options and paths; so do the page's `site/content.json` and `site/content.zh-TW.json`. The
-  Chinese of the reference pages is in `site/commands.zh-TW.json`, `events.zh-TW.json` and `settings.zh-TW.json`; the
-  page build names each sentence whose English changed. If you cannot write Chinese, change the English and say so in
-  the pull request.
+  Chinese of the reference pages is in `site/commands.zh-TW.json`, `events.zh-TW.json`, `settings.zh-TW.json` and
+  `mcp.zh-TW.json`; the page build names each sentence whose English changed. If you cannot write Chinese, change the
+  English and say so in the pull request.
 - **`docs/development.md`**, written by hand, when the layout, the build or the release changes.
 - **`docs/extensions.md`**, written by hand, when what an extension's manifest holds, how it runs or how it is published
   changes.
