@@ -157,6 +157,7 @@ func TestBindNamesWhatIsWrong(t *testing.T) {
 		{map[string]string{"folder": "shop"}, []string{"1"}, `option --folder: no folder named "shop"`},
 		{map[string]string{"until": "soon"}, []string{"1"}, `option --until: "soon" is not a time`},
 		{map[string]string{"x": ""}, []string{"1"}, "unknown option --x"},
+		{map[string]string{"y": "", "x": ""}, []string{"1"}, "unknown option --x"}, // the first by name, each time
 	} {
 		if _, err := c.Bind(b.flags, b.args, Places{Folders: []string{"web"}}); err == nil || !strings.HasPrefix(err.Error(), b.want) {
 			t.Errorf("%v %v: %v, want %s", b.flags, b.args, err, b.want)
@@ -259,6 +260,10 @@ func TestRowsOfBothFormats(t *testing.T) {
 		if _, err := (&Output{Format: FormatTab, Columns: cols}).Read([]byte(in)); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%q: %v, want %s", in, err, want)
 		}
+	}
+	if _, err := (&Output{Format: FormatTab, Columns: []Column{{Field: "n", As: AsNumber}}}).Read([]byte("null\n")); err == nil ||
+		err.Error() != `line 1, n: "null" is not a number` {
+		t.Errorf("null in a number column: %v", err)
 	}
 	for in, want := range map[string]string{"{}": "it is not a JSON array", "null": "it is not a JSON array", "no": "it is not a JSON array",
 		`[{"size":"12"}]`: "row 1, size", `[null]`: "row 1 is null", `[{"name":{}}]`: "row 1, name"} {

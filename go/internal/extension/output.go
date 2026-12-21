@@ -68,7 +68,7 @@ func (c Column) fromText(s string) (json.RawMessage, error) {
 // number is a number as the column's type: sizes and seconds are whole.
 func (c Column) number(s string) (json.RawMessage, error) {
 	var n json.Number
-	if err := json.Unmarshal([]byte(s), &n); err != nil || strings.HasPrefix(s, `"`) {
+	if err := json.Unmarshal([]byte(s), &n); err != nil || n == "" || strings.HasPrefix(s, `"`) { // "" from null
 		return nil, fmt.Errorf("%q is not a number", s)
 	}
 	if c.As != AsNumber {

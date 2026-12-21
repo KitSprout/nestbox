@@ -2,6 +2,7 @@ package extension
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,7 +31,8 @@ type Places struct {
 // as it was given. Its error names the argument or option.
 func (c Command) Bind(flags map[string]string, args []string, at Places) (Values, error) {
 	v := Values{Flags: map[string]string{}, Args: []string{}}
-	for name, text := range flags {
+	for _, name := range slices.Sorted(maps.Keys(flags)) { // the same error each time
+		text := flags[name]
 		i := slices.IndexFunc(c.Flags, func(f Flag) bool { return f.Name == name })
 		if i < 0 {
 			return v, fmt.Errorf("unknown option --%s", name)
