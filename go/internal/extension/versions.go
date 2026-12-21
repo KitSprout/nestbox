@@ -25,6 +25,8 @@ func Advance(lay layout.Layout, name string, rec Record, version string) (Record
 		if err := os.CopyFS(fresh, os.DirFS(data)); err != nil {
 			return rec, errors.Join(err, os.RemoveAll(fresh))
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return rec, err
 	}
 	if err := renameIfThere(prev, old); err != nil {
 		return rec, errors.Join(err, os.RemoveAll(fresh))
@@ -59,8 +61,8 @@ func Back(lay layout.Layout, name string, rec Record) (Record, error) {
 	if err := renameIfThere(prev, data); err != nil {
 		return rec, errors.Join(err, renameIfThere(swap, data))
 	}
-	if err := renameIfThere(swap, prev); err != nil {
-		return rec, err
+	if err := renameIfThere(swap, prev); err != nil { // put both back
+		return rec, errors.Join(err, renameIfThere(data, prev), renameIfThere(swap, data))
 	}
 	rec.Version, rec.Previous = rec.Previous, rec.Version
 	if err := Save(lay, name, rec); err != nil { // the data as it was
