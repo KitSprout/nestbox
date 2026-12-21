@@ -34,7 +34,8 @@ list)
   # columns in the manifest.
   for f in "$dir"/*.txt; do
     [ -f "$f" ] || continue
-    printf '%s\t%s\t%s\n' "$(basename "$f" .txt)" "$(($(wc -c <"$f")))" "$(modified "$f")"
+    size=$(wc -c <"$f") || fail "the note \"$(basename "$f" .txt)\" cannot be read"
+    printf '%s\t%s\t%s\n' "$(basename "$f" .txt)" "$((size))" "$(modified "$f")"
   done
   ;;
 show)
@@ -49,7 +50,7 @@ add)
   *[[:cntrl:]]*) fail "a note's name is one line without tabs" 2 ;;
   esac
   f=$(file "$title")
-  [ ! -e "$f" ] || fail "there is already a note named \"$title\""
+  [ ! -e "$f" ] && [ ! -L "$f" ] || fail "there is already a note named \"$title\""
   mkdir -p "$dir"
   printf '%s\n' "$NESTBOX_EXT_ARG_TEXT" >"$f"
   printf 'Added %s.\n' "$title"
