@@ -528,3 +528,11 @@ func TestAPlainScreenDrawsTheMenuWithoutColourOrBold(t *testing.T) {
 		t.Errorf("%q", out)
 	}
 }
+
+func TestAMenuValueCannotMoveTheCursor(t *testing.T) {
+	var b strings.Builder
+	NewScreenFor(&b, 40, Styled).Draw([]MenuLine{{Kind: MenuRow, Label: "Mode\x1b[2J", Value: "a\x1b[1;1Hb\nc"}})
+	if out := b.String(); strings.Contains(out, "\x1b[2J") || strings.Contains(out, "\x1b[1;1H") || !strings.Contains(out, "a?[1;1Hb c") {
+		t.Errorf("%q", out)
+	}
+}

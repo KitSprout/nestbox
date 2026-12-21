@@ -247,7 +247,7 @@ func (p *parser) text(raw json.RawMessage, where string) string {
 
 func (p *parser) flag(raw json.RawMessage, where string) bool {
 	var b bool
-	if len(raw) > 0 && json.Unmarshal(raw, &b) != nil {
+	if len(raw) > 0 && (json.Unmarshal(raw, &b) != nil || string(raw) == "null") {
 		p.bad("%s must be true or false", where)
 	}
 	return b

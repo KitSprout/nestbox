@@ -149,6 +149,14 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 			t.Errorf("%s: %q", args, errOut)
 		}
 	}
+	// One that runs in place with a manifest that cannot be read says so.
+	if err := os.WriteFile(filepath.Join(env.Layout.Home, "demo", extension.File), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := manage(env, nil, "extensions", "update", "demo"); code != 1 || out != "" ||
+		!strings.HasPrefix(errOut, "error: demo cannot be used: ") {
+		t.Errorf("a manifest that cannot be read: %d %q %q", code, out, errOut)
+	}
 
 	if code, out, _ := manage(env, []string{"y"}, "extensions", "remove", "fetched"); code != 0 || !strings.Contains(out, "fetched was removed") {
 		t.Errorf("remove: %d %q", code, out)

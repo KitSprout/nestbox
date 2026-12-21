@@ -242,8 +242,9 @@ func (g Git) Get(lay layout.Layout, address, version string, h Host) (*Fetched, 
 	if err == nil {
 		f, err = g.Fetch(ctx, lay, address, version)
 	}
-	if err != nil {
-		return nil, Report{Problems: []string{err.Error()}}
+	if err != nil { // git may name the address, token and all
+		why := strings.ReplaceAll(err.Error(), address, Source{Kind: FromGit, Address: address}.Shown())
+		return nil, Report{Problems: []string{why}}
 	}
 	return &f, f.Check(h)
 }

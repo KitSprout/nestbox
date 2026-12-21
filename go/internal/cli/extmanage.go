@@ -73,14 +73,14 @@ func runExtensionsAdd(r *run, c command, p parsed) int {
 	var rep extension.Report
 	if src.Kind == extension.FromGit {
 		if f, rep = r.fetch(src.Address, ""); f == nil {
-			return r.notInstallable(src.Address, rep)
+			return r.notInstallable(src.Shown(), rep)
 		}
 		defer f.Discard()
 	} else {
 		rep = extension.Check(src.Address, r.extensionHost())
 	}
 	if !rep.OK() {
-		return r.notInstallable(r.home(src.Address), rep)
+		return r.notInstallable(r.home(src.Shown()), rep)
 	}
 	m := rep.Manifest
 	name := m.Name
@@ -189,7 +189,7 @@ func (r *run) describeExtension(name string, src extension.Source, rep extension
 		data = r.home(r.env.Layout.ExtensionData(name))
 	}
 	x := &extension.Installed{Name: name, Manifest: rep.Manifest}
-	extask.Describe(r.prose(), name, src, rep.Manifest, r.home(src.Address), data,
+	extask.Describe(r.prose(), name, src, rep.Manifest, r.home(src.Shown()), data,
 		func(c extension.Command) string { return shortForm(extensionCommand(x, c)) })
 }
 

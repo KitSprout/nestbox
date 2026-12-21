@@ -71,6 +71,7 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"setting type", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "colour"}]`), `"colour" is not known`},
 		{"setting twice", top(`"brief": "b", "settings": [{"key": "a", "ask": "A"}, {"key": "a", "ask": "A"}]`), "there twice"},
 		{"default", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "number", "default": "x"}]`), "not a number"},
+		{"null switch", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "secret": null}]`), `secret of setting "a" must be true or false`},
 		{"null default", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "switch", "default": null}]`), "must be true or false"},
 		{"leading zero", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "number", "choices": ["01", 2]}]`), "is no number"},
 		{"platform", top(`"brief": "b", "needs": {"platforms": ["darwin"]}`), `"darwin" is not linux or macos`},

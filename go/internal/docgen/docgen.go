@@ -309,8 +309,8 @@ func eventCodes(decls []*decl.Decl) string {
 // and why a session may lack one.
 const mcpIntro = "MCP (Model Context Protocol) is how Claude Code calls tools outside it. nestbox's plugin adds one MCP " +
 	"server, `nestbox mcp`, to every session nestbox starts; these are its tools, grouped as the commands are. In a " +
-	"session a tool is named `mcp__plugin_nestbox_nestbox__<tool>`. Entry only: listed only in the entry session, the " +
-	"one of the host's entry folder, and refused anywhere else. A deny rule in a folder's Claude Code settings turns " +
+	"session a tool is named `mcp__plugin_nestbox_nestbox__<tool>`. A tool whose Where is entry only is listed only " +
+	"in the entry session, the one of the host's entry folder, and refused anywhere else. A deny rule in a folder's Claude Code settings turns " +
 	"tools off there; `nestbox settings --effective` shows the rules in effect. An installed extension adds tools " +
 	"named `ext_<extension>_<command>`, for its queries and actions only: `nestbox extensions` lists the extensions, " +
 	"one rule allows their tools, and they are not listed here."

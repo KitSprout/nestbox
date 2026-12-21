@@ -194,13 +194,30 @@ func TestACancelledCallEndsItsProgram(t *testing.T) {
 	k := startTalk(t, lay, clock.Real())
 	k.say(callLine(5, "ext_demo_hang", `{}`))
 	up := filepath.Join(lay.ExtensionData("demo"), "up")
+	var pid int
 	for range 1000 {
-		if _, err := os.Stat(up); err == nil {
+		if b, err := os.ReadFile(up); err == nil && strings.HasSuffix(string(b), "\n") {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 			break
 		}
 		_ = clock.Sleep(context.Background(), clock.Real(), 2*time.Millisecond)
 	}
+	if pid == 0 {
+		t.Fatal("the program did not start")
+	}
 	k.say(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}}`)
+	// The cancel alone ends it: the server's input stays open meanwhile.
+	ended := false
+	for range 2500 {
+		if ended = errors.Is(syscall.Kill(pid, 0), syscall.ESRCH); ended {
+			break
+		}
+		_ = clock.Sleep(context.Background(), clock.Real(), 2*time.Millisecond)
+	}
+	if !ended {
+		t.Errorf("the program %d still runs after the cancel", pid)
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
 	k.in.Close() // Run returns only once the call has ended
 	<-k.end
 }

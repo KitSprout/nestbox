@@ -57,16 +57,18 @@ func TestASecretSettingIsNeverShownAndKeptApart(t *testing.T) {
 	}
 
 	// set keeps it on an empty Enter, and replaces it when one is typed.
-	if code, out, _ := inMenu(env, down+enter+enter+down+enter, "extensions", "set", "keeps"); code != 0 || !strings.HasSuffix(out, "keeps was changed.\n") {
+	if code, out, errOut := inMenu(env, down+enter+enter+down+enter, "extensions", "set", "keeps"); code != 0 || !strings.HasSuffix(out, "keeps was changed.\n") ||
+		strings.Contains(out+errOut, secret) {
 		t.Errorf("set, kept: %d\n%s", code, out)
 	}
 	if _, out, _ := runDemo(env, "keeps", "show"); out != "me unset "+secret+"\n" {
 		t.Errorf("after an empty Enter: %q", out)
 	}
-	if code, out, _ := inMenu(env, down+enter+"new"+enter+down+enter, "extensions", "set", "keeps"); code != 0 || strings.Contains(out, "new\n") {
+	if code, out, errOut := inMenu(env, down+enter+"new-token"+enter+down+enter, "extensions", "set", "keeps"); code != 0 ||
+		!strings.HasSuffix(out, "keeps was changed.\n") || strings.Contains(out+errOut, "new-token") {
 		t.Errorf("set, changed: %d\n%s", code, out)
 	}
-	if _, out, _ := runDemo(env, "keeps", "show"); out != "me unset new\n" {
+	if _, out, _ := runDemo(env, "keeps", "show"); out != "me unset new-token\n" {
 		t.Errorf("after a new one: %q", out)
 	}
 
