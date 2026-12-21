@@ -55,7 +55,7 @@ func counted(n int, noun string) string {
 
 // fromText is a value of a tab row as the column's type.
 func (c Column) fromText(s string) (json.RawMessage, error) {
-	if s == "" && c.As != AsText {
+	if strings.TrimSpace(s) == "" && c.As != AsText { // only spaces is empty too
 		return null, nil
 	}
 	switch c.As {

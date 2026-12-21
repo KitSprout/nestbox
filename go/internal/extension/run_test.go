@@ -1,8 +1,10 @@
 package extension
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -122,7 +124,7 @@ func TestTheExampleKeepsNotes(t *testing.T) {
 }
 
 func TestTheProgramGetsItsArgumentsInOneOrder(t *testing.T) {
-	x := script(t, `printf '%s|' "$@"; printf '\n%s|%s|%s|%s|%s|%s' "$NESTBOX_EXT_ARG_TO" "$NESTBOX_EXT_ARG_ALL" "${NESTBOX_EXT_ARG_WORDS-unset}" "$NESTBOX_EXT_CALLER" "$NESTBOX_EXT_NAME" "${NESTBOX_EXT_FOLDER-none}"; pwd >&2`,
+	x := script(t, `printf '%s|' "$@"; printf '\n%s|%s|%s|%s|%s|%s' "$NESTBOX_EXT_ARG_TO" "$NESTBOX_EXT_ARG_ALL" "${NESTBOX_EXT_ARG_WORDS-unset}" "$NESTBOX_EXT_CALLER" "$NESTBOX_EXT_NAME" "${NESTBOX_EXT_FOLDER-none}"; pwd -P >&2`,
 		`, "args": [{"name": "n", "brief": "b", "type": "number"}, {"name": "words", "brief": "b", "optional": true, "many": true}],
 		"flags": [{"name": "to", "brief": "b", "type": "path"}, {"name": "all", "brief": "b", "type": "switch"}, {"name": "since", "brief": "b"}]`)
 	c := x.Manifest.Commands[0]
@@ -137,8 +139,9 @@ func TestTheProgramGetsItsArgumentsInOneOrder(t *testing.T) {
 	r.Environ = append(r.Environ, "NESTBOX_EXT_FOLDER=forged")
 	res, err := r.Do(context.Background())
 	want := "first|--to|/h/a b|--all|--since|2026-12-18T12:00:00Z|--|5|--x|~/y|\n/h/a b|1|unset|user|demo|none"
-	if err != nil || string(res.Stdout) != want {
-		t.Errorf("%v\n%s\nwant\n%s", err, res.Stdout, want)
+	dir, _ := filepath.EvalSymlinks(x.Dir) // the folder it runs in, as pwd -P prints it
+	if err != nil || string(res.Stdout) != want || res.Code != 0 || res.Stderr != dir+"\n" {
+		t.Errorf("%v code %d\n%s\nwant\n%s\nstderr %q, want %q", err, res.Code, res.Stdout, want, res.Stderr, dir+"\n")
 	}
 }
 
@@ -194,8 +197,8 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 		if err != nil || pid <= 0 {
 			t.Fatalf("the child: %q %v", b, err)
 		}
-		for range 400 { // until the system has reaped it
-			if syscall.Kill(pid, 0) != nil {
+		for range 400 { // until it has ended: reaped, or a zombie no one reaps
+			if syscall.Kill(pid, 0) != nil || zombie(pid) {
 				return
 			}
 			_ = clock.Sleep(context.Background(), clock.Real(), 5*time.Millisecond)
@@ -247,6 +250,7 @@ func TestRowsOfBothFormats(t *testing.T) {
 		in string
 	}{
 		{Output{Format: FormatTab, Columns: cols}, "a b\t12\t2026-12-20T09:00:00+08:00\n\t\t\n"},
+		{Output{Format: FormatTab, Columns: cols}, "a b\t12\t2026-12-20T09:00:00+08:00\n\t \t  \n"}, // only spaces: empty too
 		{Output{Format: FormatJSON, Columns: cols}, `[{"name":"a b","size":12,"at":"2026-12-20T09:00:00+08:00","more":1},{"name":"","size":null}]`},
 		{Output{Format: FormatJSON, Rows: "items", Columns: cols}, `{"items":[{"name":"a b","size":12,"at":"2026-12-20T01:00:00Z"},{"name":""}]}`},
 	} {
@@ -299,4 +303,16 @@ func TestWhatKeepsAnInstalledExtensionFromRunning(t *testing.T) {
 	if len(list) != 1 || !slices.Contains([]string{"a1"}, list[0].Name) {
 		t.Errorf("the list is %v", list)
 	}
+}
+
+// zombie says whether pid has exited and waits to be reaped, as a process
+// orphaned in a container whose first process reaps nothing does forever.
+// Only Linux shows it here (in /proc); on macOS launchd reaps orphans.
+func zombie(pid int) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return false
+	}
+	i := bytes.LastIndexByte(b, ')') // the command name may hold spaces and parentheses
+	return i >= 0 && i+2 < len(b) && b[i+2] == 'Z'
 }
