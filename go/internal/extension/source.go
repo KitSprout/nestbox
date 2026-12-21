@@ -44,6 +44,21 @@ func (s Source) Shown() string {
 		u.User = nil
 		return u.String()
 	}
+	if s.Kind == FromGit { // an address url.Parse refuses: cut the sign-in part by hand
+		for _, scheme := range []string{"https://", "http://"} {
+			rest, ok := strings.CutPrefix(s.Address, scheme)
+			if !ok {
+				continue
+			}
+			end := strings.IndexAny(rest, "/?#")
+			if end < 0 {
+				end = len(rest)
+			}
+			if at := strings.LastIndex(rest[:end], "@"); at >= 0 {
+				return scheme + rest[at+1:]
+			}
+		}
+	}
 	return s.Address
 }
 
@@ -62,10 +77,14 @@ func Lock(lay layout.Layout, clk clock.Clock) (release func(), err error) {
 	return release, err
 }
 
-// Data says whether data of an extension of this name is kept.
+// Data says whether data of an extension of this name is kept. A folder
+// that cannot be read counts as kept, so it is never removed.
 func Data(lay layout.Layout, name string) bool {
 	entries, err := os.ReadDir(lay.ExtensionData(name))
-	return err == nil && len(entries) > 0
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	return len(entries) > 0
 }
 
 // Remove takes an extension away: its record first, so that its commands are
