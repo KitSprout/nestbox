@@ -656,6 +656,11 @@ func (p *parser) run(c *Command, raw json.RawMessage, where string) (unknownPart
 		p.bad("%s has no run, the list of the program and its first arguments", where)
 		return ""
 	}
+	var parts []json.RawMessage
+	if json.Unmarshal(raw, &parts) == nil && slices.ContainsFunc(parts, isNull) { // null decodes as ""
+		p.bad("each of run of %s must be text", where)
+		return ""
+	}
 	for _, w := range words {
 		if x := newer.FindString(w); x != "" {
 			return fmt.Sprintf("%s in run", x)

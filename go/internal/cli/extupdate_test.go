@@ -93,8 +93,8 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 		out != "fetched was updated from version 1.0.0 to 1.1.0; 'nestbox extensions update fetched --back' goes back.\n" {
 		t.Errorf("update: %d %q", code, out)
 	}
-	if _, out, _ := runDemo(env, "fetched", "go"); out != "1.1.0\nfirst\n" {
-		t.Errorf("after the update: %q", out)
+	if code, out, _ := runDemo(env, "fetched", "go"); code != 0 || out != "1.1.0\nfirst\n" {
+		t.Errorf("after the update: %d %q", code, out)
 	}
 
 	// A new action and a new setting without a value are asked; without a
@@ -138,8 +138,8 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 		out != "fetched went back from version 1.2.0 to 1.1.0, with its data as it was.\n" {
 		t.Errorf("back: %d %q", code, out)
 	}
-	if _, out, _ := runDemo(env, "fetched", "go"); out != "1.1.0\nfirst\n" {
-		t.Errorf("after going back: %q", out)
+	if code, out, _ := runDemo(env, "fetched", "go"); code != 0 || out != "1.1.0\nfirst\n" {
+		t.Errorf("after going back: %d %q", code, out)
 	}
 
 	// One that runs in place is not updated; every one is tried.

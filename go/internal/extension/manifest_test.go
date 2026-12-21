@@ -90,6 +90,7 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"many first", with(`, "args": [{"name": "a", "brief": "b", "many": true}, {"name": "c", "brief": "b"}]`), "only the last"},
 		{"run", strings.Replace(with(""), `["sh"]`, `["bin/x"]`, 1), "written ./bin/x"},
 		{"no run", strings.Replace(with(""), `["sh"]`, `[]`, 1), "has no run"},
+		{"null in run", strings.Replace(with(""), `["sh"]`, `["sh", null]`, 1), "each of run of command \"list\" must be text"},
 		{"columns", with(`, "output": {}`), "without columns"},
 		{"rows of tab", with(`, "output": {"format": "tab", "rows": "a", "columns": ["a"]}`), "does not go with the format tab"},
 		{"timeout", with(`, "timeout": "soon"`), "such as 30s"},
