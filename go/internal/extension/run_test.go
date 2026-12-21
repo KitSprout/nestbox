@@ -250,6 +250,7 @@ func TestRowsOfBothFormats(t *testing.T) {
 		in string
 	}{
 		{Output{Format: FormatTab, Columns: cols}, "a b\t12\t2026-12-20T09:00:00+08:00\n\t\t\n"},
+		{Output{Format: FormatTab, Columns: cols}, "a b\t12\t2026-12-20T09:00:00+08:00\n\t \t  \n"}, // only spaces: empty too
 		{Output{Format: FormatJSON, Columns: cols}, `[{"name":"a b","size":12,"at":"2026-12-20T09:00:00+08:00","more":1},{"name":"","size":null}]`},
 		{Output{Format: FormatJSON, Rows: "items", Columns: cols}, `{"items":[{"name":"a b","size":12,"at":"2026-12-20T01:00:00Z"},{"name":""}]}`},
 	} {
