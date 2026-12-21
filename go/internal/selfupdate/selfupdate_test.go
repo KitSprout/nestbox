@@ -871,7 +871,7 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 	}
 }
 
-func TestANewVersionWhoseNamesCannotBeReadWaitsPlacedAndTheClashStaysOpen(t *testing.T) {
+func TestANewVersionWhoseNamesCannotBeReadIsTriedAndTheClashStaysOpen(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
 	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
@@ -886,7 +886,7 @@ func TestANewVersionWhoseNamesCannotBeReadWaitsPlacedAndTheClashStaysOpen(t *tes
 	e.m.readWords = func(context.Context, clock.Clock, string) ([]string, error) { return nil, errors.New("no") }
 	e.updateNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != outcomeFailed {
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != outcomeNew {
 		t.Fatalf("names not read: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
 	}
 	if v := e.m.vers["1.1.0"]; v == nil || v.State != statePlaced {

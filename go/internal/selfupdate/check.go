@@ -67,6 +67,7 @@ type checkOut struct {
 	Version, SHA, Outcome string
 	Refused               *releases.RefusedError
 	Clashes               []string // installed extensions named as one of its commands
+	NamesErr              error    // its command names could not be read; it is tried all the same
 }
 
 // check asks the site for the highest release and places it when it is
@@ -126,8 +127,8 @@ func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
 		return checkOut{Version: r.Version}, err
 	}
 	names, err := clashes(ctx, in, in.lay.NestboxExe(r.Version))
-	if err != nil { // it waits, kept placed, until its names can be read
-		return checkOut{Version: r.Version, SHA: sha}, fmt.Errorf("nestbox %s waits, its command names could not be read: %w", r.Version, err)
+	if err != nil { // tried as before: a version that cannot answer is rolled back by its trial
+		return checkOut{Version: r.Version, SHA: sha, Outcome: outcomeNew, NamesErr: err}, nil
 	}
 	if len(names) > 0 {
 		return checkOut{Version: r.Version, SHA: sha, Outcome: outcomeClash, Clashes: names}, nil
@@ -301,7 +302,10 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		}
 		m.giveOpts(out.Version, asked)
 	}
-	if err == nil && !m.platform() {
+	if out.NamesErr != nil { // the event stays as it is
+		m.c.Log().WarnErr("selfupdate.names", out.NamesErr, "the command names of a new nestbox could not be read; it is tried all the same",
+			"version", out.Version)
+	} else if err == nil && !m.platform() {
 		m.judgeClash(out.Version, out.Clashes)
 	}
 	switch {
@@ -309,7 +313,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		m.setVersion(out.Version, stateRefused, out.Refused.Reason, "")
 		m.c.Emit(codeRefused, events.Occurrence{Key: out.Version,
 			Fields: map[string]string{"version": out.Version, "reason": out.Refused.Reason}})
-	case out.SHA != "" && (err != nil || out.Outcome == outcomeClash):
+	case out.Outcome == outcomeClash:
 		// Kept placed, so that it is not fetched again, but not tried.
 		m.setVersion(out.Version, statePlaced, "", out.SHA)
 	case out.Outcome == outcomeNew:
