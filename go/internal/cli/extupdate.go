@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -77,7 +78,11 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 		if back {
 			return "", fail("%s runs in place from %s and has no previous version", name, r.home(x.Record.Source.Address))
 		}
-		return fmt.Sprintf("%s runs in place from %s; a change there takes effect at once.", name, r.home(x.Record.Source.Address)), nil
+		said := fmt.Sprintf("%s runs in place from %s; a change there takes effect at once", name, r.home(x.Record.Source.Address))
+		if len(x.Manifest.Environment) == 0 {
+			return said + ".", nil
+		}
+		return r.prepareAgain(x, said)
 	}
 	from, to := x.Record.Version, x.Record.Previous
 	var rep extension.Report
@@ -85,12 +90,15 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 	switch {
 	case back && to == "":
 		return "", fail("%s has no previous version to go back to", name)
-	case back:
-		rep = extension.Check(r.env.Layout.ExtensionVersion(name, to), r.extensionHost())
+	case back: // it was prepared, and is not prepared again
+		rep = extension.CheckPrepared(r.env.Layout.ExtensionVersion(name, to), r.extensionHost(), x.Record.PreviousEnvironment)
 	default:
 		if f, rep = r.fetch(x.Record.Source.Address, ""); f != nil {
 			defer f.Discard()
 			to = f.Version
+		}
+		if f != nil && to == from && x.Problem == extension.EnvMissing && x.Manifest != nil {
+			return r.prepareAgain(x, fmt.Sprintf("%s is up to date (version %s)", name, from))
 		}
 		if f != nil && to == from {
 			return fmt.Sprintf("%s is up to date (version %s).", name, from), nil
@@ -109,26 +117,11 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 	case !ok:
 		return r.cancelled(), nil
 	}
-	release, err := extension.Lock(r.env.Layout, r.env.Clock)
-	if err != nil {
-		return "", fail("%s was not changed: %v", name, err)
-	}
-	defer release()
-	if now, e := r.openExtension(name); e != nil || now.Record.Version != from {
-		return "", fail("%s was changed by another command meanwhile; try again", name)
-	}
-	if !back { // the new secrets are written only once the version is in place
-		err = f.Place(r.env.Layout, name)
-	}
-	if err == nil {
-		rec.Settings, err = extension.SaveSecrets(r.env.Layout, name, rep.Manifest, rec.Settings)
-	}
-	if err == nil && back {
-		_, err = extension.Back(r.env.Layout, name, rec)
-	} else if err == nil {
-		_, err = extension.Advance(r.env.Layout, name, rec, to)
-	}
-	if err != nil {
+	if err := r.steps().Update(name, rec, rep.Manifest, from, f); err != nil {
+		var np *extension.NotPrepared
+		if errors.As(err, &np) {
+			return "", fail("%s stays at version %s: version %s: %s", name, from, to, err.Error())
+		}
 		return "", fail("%s stays at version %s: %v", name, from, err)
 	}
 	r.extensionLog("extension.update", "an extension's version was changed", name, "from", from, "to", to)
@@ -136,6 +129,21 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 		return fmt.Sprintf("%s went back from version %s to %s, with its data as it was.", name, from, to), nil
 	}
 	return fmt.Sprintf("%s was updated from version %s to %s; 'nestbox extensions update %s --back' goes back.", name, from, to, name), nil
+}
+
+// prepareAgain prepares an installed extension again where it is, and says
+// so after said.
+func (r *run) prepareAgain(x *extension.Installed, said string) (string, *api.Error) {
+	env, err := r.steps().PrepareAgain(x)
+	var np *extension.NotPrepared
+	switch {
+	case errors.As(err, &np):
+		return "", &api.Error{Code: codeExtension, Exit: api.ExitError, Message: said + "; its environment was not prepared: " + err.Error()}
+	case err != nil:
+		return "", &api.Error{Code: codeExtension, Exit: api.ExitError, Message: fmt.Sprintf("%s was not changed: %v", x.Name, err)}
+	}
+	r.extensionLog("extension.prepare", "an extension's environment was prepared", x.Name, "environment", env)
+	return fmt.Sprintf("%s; its environment was prepared with %s.", said, env), nil
 }
 
 // askNew carries the settings and what Claude may run over to the manifest

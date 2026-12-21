@@ -159,12 +159,12 @@ func TestAnUpdateKeepsOnePreviousVersionAndItsData(t *testing.T) {
 	}
 	rec := Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0"}
 	write(filepath.Join(lay.ExtensionData("xx"), "n"), "one")
-	rec, err := Advance(lay, "xx", rec, "1.1.0")
-	if err != nil || rec.Version != "1.1.0" || rec.Previous != "1.0.0" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "one" {
+	rec, err := Advance(lay, "xx", rec, "1.1.0", "uv")
+	if err != nil || rec.Version != "1.1.0" || rec.Previous != "1.0.0" || rec.Environment != "uv" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "one" {
 		t.Fatalf("advance: %+v %v", rec, err)
 	}
 	write(filepath.Join(lay.ExtensionData("xx"), "n"), "two")
-	if rec, err = Advance(lay, "xx", rec, "1.2.0"); err != nil || rec.Previous != "1.1.0" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "two" {
+	if rec, err = Advance(lay, "xx", rec, "1.2.0", "pip"); err != nil || rec.Previous != "1.1.0" || rec.PreviousEnvironment != "uv" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "two" {
 		t.Fatalf("advance again: %+v %v", rec, err)
 	}
 	if _, err := os.Stat(lay.ExtensionVersion("xx", "1.0.0")); !os.IsNotExist(err) {
@@ -172,6 +172,7 @@ func TestAnUpdateKeepsOnePreviousVersionAndItsData(t *testing.T) {
 	}
 	write(filepath.Join(lay.ExtensionData("xx"), "n"), "three")
 	if rec, err = Back(lay, "xx", rec); err != nil || rec.Version != "1.1.0" || rec.Previous != "1.2.0" ||
+		rec.Environment != "uv" || rec.PreviousEnvironment != "pip" ||
 		read(filepath.Join(lay.ExtensionData("xx"), "n")) != "two" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "three" {
 		t.Fatalf("back: %+v %v", rec, err)
 	}
@@ -193,14 +194,14 @@ func TestAFailedCopyKeepsTheDataBeforeTheUpdate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(data, "n"), []byte("one"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rec, err := Advance(lay, "xx", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0"}, "1.1.0")
+	rec, err := Advance(lay, "xx", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0"}, "1.1.0", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := syscall.Mkfifo(filepath.Join(data, "pipe"), 0o600); err != nil { // a pipe is not copied
 		t.Skip(err)
 	}
-	if _, err := Advance(lay, "xx", rec, "1.2.0"); err == nil {
+	if _, err := Advance(lay, "xx", rec, "1.2.0", ""); err == nil {
 		t.Fatal("the copy did not fail")
 	}
 	if b, err := os.ReadFile(filepath.Join(prev, "n")); err != nil || string(b) != "one" {

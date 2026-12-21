@@ -2,7 +2,7 @@
 
 An extension is a program of your own that adds commands to Nestbox: `nestbox <name> <command>`. Nestbox shows its commands in `nestbox help`, checks their arguments, lays out their rows as a table or as JSON, and offers them to Claude Code sessions as MCP tools. It needs a manifest, `nestbox-extension.json`, and the program the manifest names: a shell script, or any other program that can run on its own.
 
-[`examples/notes`](../examples/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
+[`examples/notes`](../examples/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/sample`](../examples/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
 
 ## Try it
 
@@ -48,6 +48,7 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 | `needs` | optional: `nestbox`, the lowest version; `programs`, names that must be found in PATH; `platforms`, of `linux` and `macos`, left out for every one |
 | `settings` | optional: what the user is asked at install (below) |
 | `commands` | its commands (below), at least one |
+| `environment` | optional: how to prepare what its commands need, such as packages ([Environment](#environment)) |
 
 A field whose name starts with `x-` is your own note, and Nestbox ignores it. Any other field it does not know refuses the install; in a command, it disables only that command, with a message that a newer Nestbox may know it. Fields are only added within one `interface` number, so a manifest written for this version keeps working.
 
@@ -99,6 +100,39 @@ It also gets everything in variables, so a short script need not read its argume
 Names are in capitals, hyphens as `_`: the setting `api-key` is `NESTBOX_EXT_SET_API_KEY`.
 
 **Exit codes**: 0 done; 1 error; 2 a wrong argument or value; 3 not allowed here; 6 the outside could not be reached; 7 try later. Any other code, or an end by a signal, counts as 1. Write the reason to standard error, which Nestbox passes on. After a code other than 0 no rows are shown.
+
+## Environment
+
+A program that needs packages, or a build, says how to prepare them in `environment`: a list of ways, in the order you prefer.
+
+```json
+"environment": [
+  { "name": "uv",  "needs": ["uv"],      "setup": ["uv", "sync", "--locked", "--no-dev", "--inexact", "--compile-bytecode"], "path": [".venv/bin"] },
+  { "name": "pip", "needs": ["python3"], "setup": ["sh", "-c", "test -d .venv || python3 -m venv .venv; .venv/bin/python -m pip install --cache-dir \"$XDG_CACHE_HOME/pip\" -r requirements.txt"], "path": [".venv/bin"] }
+]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | its name, shown when it is added and kept with the extension; written as a setting's key |
+| `needs` | optional: programs it needs in PATH, a list of names |
+| `setup` | optional: the command that prepares it, started without a shell (write `sh -c` for one), in the extension's folder |
+| `path` | optional: folders of the extension's, put first in PATH when a command runs |
+
+When the extension is added, and at every update, Nestbox tries the ways in order: one whose programs are not in PATH is passed over; its `setup` runs, and if it fails the next is tried; then every command's program must be found, first in its `path`, then in PATH. The first that passes is used. If none does, nothing is added, or an update keeps the version in use, and every way's reason is shown with the last lines its setup printed. Nestbox knows no tool; it only runs what is written here.
+
+- `setup` runs in the version's own folder, or in your folder for an extension added from one, so `.venv`, `node_modules` and the like stay with the version. Its output goes to standard error, and it has no time limit; Ctrl+C stops the add or the update.
+- `XDG_CACHE_HOME` and `XDG_DATA_HOME` point to folders shared by all extensions, where tools that follow them keep what they download: uv's cache and the Python it fetches, pip's cache on Linux. Give another tool those places on its own command line, as the pip line above does.
+- A way with only a name, as `{ "name": "plain" }`, prepares nothing: it passes whenever the programs are found, the system's `python` included, so an extension that needs packages does not end with it.
+- An extension whose environment is gone (`.venv` deleted, the way renamed) does not run, and `nestbox extensions` shows the problem until `nestbox extensions update <name>` prepares it again. In your own folder, `update` prepares it again each time; a change of code takes effect at once, a change of packages at the next `update`.
+- `--back` prepares nothing: the previous version kept its environment.
+
+Other languages, as examples:
+
+| For | `needs` | `setup` | `path` |
+| --- | --- | --- | --- |
+| Node.js | `["npm", "node"]` | `["sh", "-c", "npm ci --omit=dev --cache \"$XDG_CACHE_HOME/npm\""]` | none; `run` is `["node", "./main.js"]` |
+| Rust, built at install | `["cargo"]` | `["sh", "-c", "CARGO_HOME=\"$XDG_DATA_HOME/cargo\" cargo build --release --locked"]` | `["target/release"]` |
 
 ## Output
 

@@ -112,23 +112,23 @@ func runExtensionsAdd(r *run, c command, p parsed) int {
 		r.say("%s", r.cancelled())
 		return api.ExitOK
 	}
-	release, err := extension.Lock(r.env.Layout, r.env.Clock)
-	if err != nil {
-		return r.extensionFailed(name+" was not added", err)
-	}
-	defer release()
-	if why := r.nameTaken(name); why != "" { // added by another terminal meanwhile
-		return r.printError(&api.Error{Code: "name_taken", Exit: api.ExitError, Message: why})
-	}
 	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Added: r.env.Clock.Now().UTC()}
-	if f != nil {
-		rec.Version = f.Version
-		if err := f.Place(r.env.Layout, name); err != nil {
-			return r.extensionFailed(name+" was not added", err)
+	taken := ""
+	err = r.steps().Install(name, rec, m, f, func() error {
+		if taken = r.nameTaken(name); taken != "" { // added by another terminal meanwhile
+			return errors.New(taken)
 		}
-	}
-	if err := extension.SaveWith(r.env.Layout, name, rec, m); err != nil {
-		return r.extensionFailed(name+" was not added", errors.Join(err, extension.Remove(r.env.Layout, name)))
+		return nil
+	})
+	var np *extension.NotPrepared
+	switch {
+	case taken != "":
+		return r.printError(&api.Error{Code: "name_taken", Exit: api.ExitError, Message: taken})
+	case errors.As(err, &np):
+		return r.printError(&api.Error{Code: "extension_unusable", Exit: api.ExitError,
+			Message: fmt.Sprintf("%s cannot be installed: %s", name, err.Error())})
+	case err != nil:
+		return r.extensionFailed(name+" was not added", err)
 	}
 	r.extensionLog("extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
 	return r.result("%s was added; run 'nestbox help %s' to see its commands.", name, name)
@@ -189,7 +189,7 @@ func (r *run) describeExtension(name string, src extension.Source, rep extension
 		data = r.home(r.env.Layout.ExtensionData(name))
 	}
 	x := &extension.Installed{Name: name, Manifest: rep.Manifest}
-	extask.Describe(r.prose(), name, src, rep.Manifest, r.home(src.Shown()), data,
+	extask.Describe(r.prose(), name, src, rep.Manifest, rep.Environment, r.home(src.Shown()), data,
 		func(c extension.Command) string { return shortForm(extensionCommand(x, c)) })
 }
 
@@ -333,6 +333,11 @@ func runExtensionsRemove(r *run, c command, p parsed) int {
 		r.say("%s", r.cancelled())
 		return api.ExitOK
 	}
+	unlock, err := extension.TryLockExtension(r.env.Layout, x.Name)
+	if err != nil {
+		return r.printError(&api.Error{Code: codeExtension, Exit: api.ExitError, Message: err.Error()})
+	}
+	defer unlock()
 	release, err := extension.Lock(r.env.Layout, r.env.Clock)
 	if err != nil {
 		return r.extensionFailed(x.Name+" was not removed", err)

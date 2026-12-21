@@ -1,0 +1,195 @@
+package extension
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/layout"
+	"nestbox/internal/textfmt"
+)
+
+// Steps add, update and prepare again an installed extension. Each holds the
+// extension's own lock throughout, so that two of them never prepare it at
+// once, and the extensions' lock only while it places code or writes the
+// record: a preparation may take minutes, and other extensions are not kept
+// waiting meanwhile.
+type Steps struct {
+	Lay     layout.Layout
+	Clock   clock.Clock
+	Host    Host
+	Environ []string // the user's environment, for a setup
+	// Out gets a setup's output and the lines that say what is prepared,
+	// where they wait: standard error, so that an answer in JSON stays alone.
+	Out io.Writer
+}
+
+// prepare prepares the extension name in dir with m, as Prepare does; an
+// interrupt or a hang-up ends it and tries no other entry.
+func (s Steps) prepare(name string, m *Manifest, dir string) (string, error) {
+	if len(m.Environment) == 0 {
+		return "", nil
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	fmt.Fprintf(s.Out, "Preparing %s in %s:\n", name, textfmt.HomePath(dir, s.Lay.Home))
+	env, err := Prepare(ctx, s.Lay, m, dir, s.Host, s.Environ, s.Out)
+	if err != nil {
+		return "", &NotPrepared{err}
+	}
+	fmt.Fprintf(s.Out, "Prepared with %s.\n", env)
+	return env, nil
+}
+
+// NotPrepared is the error of a step whose preparation failed.
+type NotPrepared struct{ Err error }
+
+func (e *NotPrepared) Error() string {
+	if errors.Is(e.Err, ErrCancelled) {
+		return "the preparation was interrupted"
+	}
+	return e.Err.Error()
+}
+func (e *NotPrepared) Unwrap() error { return e.Err }
+
+// ErrChanged says the extension was changed by another command meanwhile.
+var ErrChanged = errors.New("it was changed by another command meanwhile; try again")
+
+// locked runs do under the extensions' lock.
+func (s Steps) locked(do func() error) error {
+	release, err := Lock(s.Lay, s.Clock)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return do()
+}
+
+func (s Steps) own(name string) (func(), error) {
+	return LockExtension(context.Background(), s.Lay, s.Clock, name, func() {
+		fmt.Fprintf(s.Out, "Waiting for another command that prepares %s...\n", name)
+	})
+}
+
+// Install adds the extension name with the record rec and the manifest m:
+// it places what was fetched (f nil: it runs in the folder rec names),
+// prepares it and writes its record. free says why the name cannot be
+// used, and is asked again once the lock is held. A failed preparation
+// removes what was placed, never a folder of the user's.
+func (s Steps) Install(name string, rec Record, m *Manifest, f *Fetched, free func() error) error {
+	unlock, err := s.own(name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	at := rec.Source.Address
+	if err := s.locked(func() error {
+		if err := free(); err != nil || f == nil {
+			return err
+		}
+		rec.Version, at = f.Version, s.Lay.ExtensionVersion(name, f.Version)
+		return f.Place(s.Lay, name)
+	}); err != nil {
+		return err
+	}
+	if rec.Environment, err = s.prepare(name, m, at); err != nil {
+		_ = s.locked(func() error { return Remove(s.Lay, name) })
+		return err
+	}
+	return s.locked(func() error {
+		if err := SaveWith(s.Lay, name, rec, m); err != nil {
+			return errors.Join(err, Remove(s.Lay, name))
+		}
+		return nil
+	})
+}
+
+// Update makes version, fetched as f, the extension's current one, with
+// the record rec and the manifest m; f nil takes it back to its previous
+// version, which keeps the environment it was prepared with. A new version
+// is prepared in its own folder, so the one in use runs on meanwhile and
+// stays when the preparation fails. from is the version in use, which no
+// other command may have changed.
+func (s Steps) Update(name string, rec Record, m *Manifest, from string, f *Fetched) error {
+	unlock, err := s.own(name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	unchanged := func() error {
+		if b, err := os.ReadFile(s.Lay.ExtensionRecord(name)); err != nil || recordVersion(b) != from {
+			return ErrChanged
+		}
+		return nil
+	}
+	env := rec.PreviousEnvironment
+	if f != nil {
+		if err := s.locked(func() error { return errors.Join(unchanged(), f.Place(s.Lay, name)) }); err != nil {
+			return err
+		}
+		at := s.Lay.ExtensionVersion(name, f.Version)
+		if env, err = s.prepare(name, m, at); err != nil {
+			_ = os.RemoveAll(at)
+			return err
+		}
+	}
+	return s.locked(func() error {
+		if err := unchanged(); err != nil {
+			return err
+		}
+		// The new secrets are written only once the version is in place.
+		settings, err := SaveSecrets(s.Lay, name, m, rec.Settings)
+		if err != nil {
+			return err
+		}
+		rec.Settings = settings
+		if f == nil {
+			_, err = Back(s.Lay, name, rec)
+		} else {
+			_, err = Advance(s.Lay, name, rec, f.Version, env)
+		}
+		return err
+	})
+}
+
+// PrepareAgain prepares the installed extension x again where it is and
+// gives the entry of its environment that was prepared.
+func (s Steps) PrepareAgain(x *Installed) (string, error) {
+	unlock, err := s.own(x.Name)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	env, err := s.prepare(x.Name, x.Manifest, x.Dir)
+	if err != nil {
+		return "", err
+	}
+	return env, s.locked(func() error {
+		b, err := os.ReadFile(s.Lay.ExtensionRecord(x.Name))
+		if err != nil || recordVersion(b) != x.Record.Version {
+			return ErrChanged
+		}
+		rec := x.Record
+		if err := json.Unmarshal(b, &rec); err != nil {
+			return err
+		}
+		rec.Environment = env
+		return Save(s.Lay, x.Name, rec)
+	})
+}
+
+// recordVersion is the version a record names; one no version is when it
+// cannot be read.
+func recordVersion(b []byte) string {
+	var r Record
+	if json.Unmarshal(b, &r) != nil {
+		return "\x00"
+	}
+	return r.Version
+}

@@ -1,0 +1,5 @@
+[project]
+name = "nestbox-sample"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = ["python-dateutil>=2.9"]

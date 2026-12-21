@@ -13,8 +13,8 @@ import (
 // only once whole, then the record is switched with rec's settings and
 // ticks, then the version before the one that ran is removed. One previous
 // version and one data.prev are kept; if a step fails, the data.prev there
-// was stays.
-func Advance(lay layout.Layout, name string, rec Record, version string) (Record, error) {
+// was stays. env is the entry of the environment version was prepared with.
+func Advance(lay layout.Layout, name string, rec Record, version, env string) (Record, error) {
 	prev := lay.ExtensionDataPrev(name)
 	fresh, old := prev+".new", prev+".old"
 	if err := errors.Join(os.RemoveAll(fresh), os.RemoveAll(old)); err != nil {
@@ -37,6 +37,7 @@ func Advance(lay layout.Layout, name string, rec Record, version string) (Record
 	older := rec.Previous
 	next := rec
 	next.Previous, next.Version = rec.Version, version
+	next.PreviousEnvironment, next.Environment = rec.Environment, env
 	if err := Save(lay, name, next); err != nil {
 		return rec, errors.Join(err, os.RemoveAll(prev), renameIfThere(old, prev))
 	}
@@ -65,6 +66,7 @@ func Back(lay layout.Layout, name string, rec Record) (Record, error) {
 		return rec, errors.Join(err, renameIfThere(data, prev), renameIfThere(swap, data))
 	}
 	rec.Version, rec.Previous = rec.Previous, rec.Version
+	rec.Environment, rec.PreviousEnvironment = rec.PreviousEnvironment, rec.Environment
 	if err := Save(lay, name, rec); err != nil { // the data as it was
 		return rec, errors.Join(err, renameIfThere(data, swap), renameIfThere(prev, data), renameIfThere(swap, prev))
 	}

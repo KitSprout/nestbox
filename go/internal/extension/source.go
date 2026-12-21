@@ -89,14 +89,14 @@ func Data(lay layout.Layout, name string) bool {
 
 // Remove takes an extension away: its record first, so that its commands are
 // gone at once, then its code, its secret settings, the copy of its data
-// from before its last update (data.prev) and, when there is nothing in it,
-// its folder. Its data is kept.
+// from before its last update (data.prev), its lock and, when there is
+// nothing in it, its folder. Its data is kept.
 func Remove(lay layout.Layout, name string) error {
 	if err := os.Remove(lay.ExtensionRecord(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	err := errors.Join(os.RemoveAll(lay.ExtensionSecrets(name)), os.RemoveAll(lay.ExtensionVersion(name, "")),
-		os.RemoveAll(lay.ExtensionDataPrev(name)))
+		os.RemoveAll(lay.ExtensionDataPrev(name)), os.RemoveAll(lay.ExtensionLock(name)))
 	if !Data(lay, name) {
 		err = errors.Join(err, os.RemoveAll(lay.Extension(name)))
 	}

@@ -81,11 +81,14 @@ The same program runs from a terminal and from a session. In a session:
 ## Programs and packages
 
 - A shell script needs nothing more. Any other program the commands use is named in `needs.programs`, and an
-  interpreter is called in `run`: `["python3", "./main.py"]`. Only the first item must be executable.
-- Nestbox installs no packages. A Python program that needs some can carry them as inline script metadata and run
-  through uv: `needs.programs` `["uv"]`, `run` `["uv", "run", "--script", "./main.py"]`. uv fetches them at the first
-  run and keeps them in its cache. Its own failures (no Python found, for one) end with `2`, which a script reads as a
-  wrong argument.
+  interpreter is called in `run`: `["python", "./main.py"]`. Only the first item must be executable.
+- A program that needs packages, or a build, names how to prepare them in `environment`
+  ([Environment](extensions.md#environment)). List more than one way when you can, as
+  [`examples/sample`](../examples/sample) lists uv, then pip, so it installs on a host without uv.
+- Lock the versions (`uv.lock`, `package-lock.json`, `Cargo.lock`) and use the tool's locked install, so every host
+  gets what you tested.
+- In your own folder, `setup` runs in it: choose options that keep your development packages, such as uv's
+  `--inexact`.
 
 ## Versions and updates
 
@@ -99,5 +102,4 @@ The same program runs from a terminal and from a session. In a session:
 ## What an extension cannot do
 
 An extension adds commands; it does not change Nestbox's own. In this version it has no background service, no status
-of its own in `nestbox extensions`, no page of its own, does not send messages to sessions, and Nestbox prepares no packages or
-compiled programs for it.
+of its own in `nestbox extensions`, no page of its own, and does not send messages to sessions.
