@@ -234,7 +234,7 @@ func (p *parser) text(raw json.RawMessage, where string) string {
 		return ""
 	}
 	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
+	if err := json.Unmarshal(raw, &s); err != nil || isNull(raw) {
 		p.bad("%s must be text", where)
 		return ""
 	}
@@ -255,7 +255,7 @@ func (p *parser) flag(raw json.RawMessage, where string) bool {
 
 func (p *parser) list(raw json.RawMessage, where string) []json.RawMessage {
 	var l []json.RawMessage
-	if len(raw) > 0 && json.Unmarshal(raw, &l) != nil {
+	if len(raw) > 0 && (json.Unmarshal(raw, &l) != nil || isNull(raw)) {
 		p.bad("%s must be a list", where)
 	}
 	return l
@@ -266,6 +266,8 @@ func (p *parser) texts(raw json.RawMessage, where string) []string {
 	for _, r := range p.list(raw, where) {
 		if s := p.text(r, "each of "+where); s != "" {
 			out = append(out, s)
+		} else if string(bytes.TrimSpace(r)) == `""` {
+			p.bad("each of %s must not be empty", where)
 		}
 	}
 	return out
