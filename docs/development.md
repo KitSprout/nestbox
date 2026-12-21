@@ -105,7 +105,8 @@ under each.
   `release-build.sh`, `check-release.sh`, `release-publish.sh`) and `install.sh` (the first-install script).
 - `.github/workflows/release.yml`: builds, signs and publishes a release, then updates the product page and
   `install.sh` on GitHub Pages.
-- `docs/`: the generated reference documents, this file and `extensions.md`, the guide for writing an extension.
+- `docs/`: the generated reference documents, this file, `extensions.md`, the guide for writing an extension, and
+  `extension-design.md`, the choices around it.
 - `site/`: the product page and its reference pages.
 - `brand/`: the logo in its light, dark and scheme-following forms, the square mark and the web icons, used by the
   READMEs and the product page.
