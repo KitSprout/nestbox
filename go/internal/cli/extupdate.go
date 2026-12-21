@@ -71,6 +71,9 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 		return &api.Error{Code: codeExtension, Exit: api.ExitError, Message: fmt.Sprintf(format, a...)}
 	}
 	if x.Record.Source.Kind == extension.FromFolder {
+		if x.Manifest == nil {
+			return "", fail("%s cannot be used: %s", name, strings.TrimSuffix(x.Problem+"; "+x.Fix, "; "))
+		}
 		if back {
 			return "", fail("%s runs in place from %s and has no previous version", name, r.home(x.Record.Source.Address))
 		}
