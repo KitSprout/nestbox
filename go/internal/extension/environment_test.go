@@ -170,3 +170,30 @@ func TestEachEntryIsTriedInTurn(t *testing.T) {
 		t.Errorf("interrupted: %v", err)
 	}
 }
+
+// An update that waited for another one finds the version changed and
+// places nothing over the folder now in use.
+func TestAnUpdateOfAVersionChangedMeanwhilePlacesNothing(t *testing.T) {
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	if err := Save(lay, "demo", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.1.0", Previous: "1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	inUse := filepath.Join(lay.ExtensionVersion("demo", "1.1.0"), "in-use")
+	if err := os.MkdirAll(inUse, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fetched := t.TempDir()
+	m, err := Parse([]byte(withEnv(`[{"name": "plain"}]`)), "0.3.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Steps{Lay: lay, Clock: clock.Real(), Host: ThisHost("0.3.0"), Out: &strings.Builder{}}
+	err = s.Update("demo", Record{Version: "1.0.0"}, m, "1.0.0", &Fetched{Version: "1.1.0", Dir: fetched})
+	if !errors.Is(err, ErrChanged) {
+		t.Errorf("update: %v", err)
+	}
+	if _, err := os.Stat(inUse); err != nil {
+		t.Errorf("the folder in use was replaced: %v", err)
+	}
+}

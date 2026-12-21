@@ -34,6 +34,17 @@ func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAg
 	address := "file://" + repo
 	tagged(t, repo, "1.0.0", map[string]string{extension.File: envManifest("1.0.0", failing+", "+making)})
 
+	// One that cannot be prepared is not added, and what was fetched goes.
+	other := filepath.Join(home, "other")
+	tagged(t, other, "1.0.0", map[string]string{extension.File: envManifest("1.0.0", failing)})
+	if code, _, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+other); code != 1 ||
+		!strings.Contains(errOut, "fetched cannot be installed: no environment could be prepared") {
+		t.Errorf("an add that cannot be prepared: %d %q", code, errOut)
+	}
+	if _, err := os.Stat(env.Layout.Extension("fetched")); !os.IsNotExist(err) {
+		t.Errorf("what was fetched stays: %v", err)
+	}
+
 	code, out, errOut := manage(env, []string{"y"}, "extensions", "add", address)
 	if code != 0 || !strings.Contains(out, "  Prepares: broken, running sh -c echo one; echo two; exit 3\n") ||
 		!strings.Contains(errOut, "one\ntwo\n") || !strings.Contains(errOut, "Prepared with made.") {

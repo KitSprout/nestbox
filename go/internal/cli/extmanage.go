@@ -290,6 +290,11 @@ func runExtensionsSet(r *run, c command, p parsed) int {
 		r.say("%s", r.cancelled())
 		return api.ExitOK
 	}
+	unlock, err := extension.TryLockExtension(r.env.Layout, x.Name) // an update being prepared would write over it
+	if err != nil {
+		return r.printError(&api.Error{Code: codeExtension, Exit: api.ExitError, Message: err.Error()})
+	}
+	defer unlock()
 	release, err := extension.Lock(r.env.Layout, r.env.Clock)
 	if err != nil {
 		return r.extensionFailed(x.Name+" was not changed", err)

@@ -130,7 +130,12 @@ func (s Steps) Update(name string, rec Record, m *Manifest, from string, f *Fetc
 	}
 	env := rec.PreviousEnvironment
 	if f != nil {
-		if err := s.locked(func() error { return errors.Join(unchanged(), f.Place(s.Lay, name)) }); err != nil {
+		if err := s.locked(func() error {
+			if err := unchanged(); err != nil {
+				return err
+			}
+			return f.Place(s.Lay, name)
+		}); err != nil {
 			return err
 		}
 		at := s.Lay.ExtensionVersion(name, f.Version)
@@ -175,7 +180,7 @@ func (s Steps) PrepareAgain(x *Installed) (string, error) {
 		if err != nil || recordVersion(b) != x.Record.Version {
 			return ErrChanged
 		}
-		rec := x.Record
+		var rec Record
 		if err := json.Unmarshal(b, &rec); err != nil {
 			return err
 		}
