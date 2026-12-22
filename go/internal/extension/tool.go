@@ -53,16 +53,19 @@ func (x *Installed) Tools() []Tool {
 }
 
 // units is the sentence of a tool's description that says which fields of
-// its rows are seconds or bytes, which a bare number does not show; "" when
-// none is.
+// its rows are seconds or bytes, which a bare number does not show, and which
+// a time, given in UTC; "" when none is.
 func (c Command) units() string {
 	if c.Output == nil {
 		return ""
 	}
 	var parts []string
 	for _, col := range c.Output.Columns {
-		if col.As == AsSeconds || col.As == AsBytes {
+		switch col.As {
+		case AsSeconds, AsBytes:
 			parts = append(parts, "`"+col.Field+"` in "+col.As)
+		case AsTime:
+			parts = append(parts, "`"+col.Field+"` as a time in UTC")
 		}
 	}
 	switch len(parts) {

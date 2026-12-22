@@ -117,8 +117,8 @@ The same program runs from a terminal and from a session. In a session:
   code: `2` for a wrong argument or value, `6` when the outside cannot be reached, `7` to try later, `1` for any other
   error.
 - **A number comes without its unit.** A tool's answer is the rows as JSON, so `"age": 85` is all Claude sees. For a
-  column that is `as` `seconds` or `bytes` Nestbox adds the unit to the tool's description; any other number's unit
-  belongs in the command's `brief` or `help`, or in the field's name.
+  column that is `as` `seconds` or `bytes` Nestbox adds the unit to the tool's description, and says of a `time` that it
+  is in UTC; any other number's unit belongs in the command's `brief` or `help`, or in the field's name.
 - **A call can be cancelled.** Ctrl+C at a terminal, or a cancelled tool call, interrupts the program; leave nothing
   half-written.
 

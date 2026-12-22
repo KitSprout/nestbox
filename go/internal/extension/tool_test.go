@@ -21,7 +21,7 @@ func TestNullIsNoValueOfAList(t *testing.T) {
 	}
 }
 
-func TestAToolsDescriptionSaysWhichFieldsAreSecondsOrBytes(t *testing.T) {
+func TestAToolsDescriptionSaysWhichFieldsAreSecondsBytesOrATime(t *testing.T) {
 	cols := func(as ...string) *Output {
 		o := &Output{}
 		for i, a := range as {
@@ -30,15 +30,15 @@ func TestAToolsDescriptionSaysWhichFieldsAreSecondsOrBytes(t *testing.T) {
 		return o
 	}
 	x := &Installed{Name: "demo", Manifest: &Manifest{Brief: "show things", Commands: []Command{
-		{Name: "none", Kind: Query, Brief: "list them", Output: cols(AsText, AsNumber, AsTime)},
+		{Name: "none", Kind: Query, Brief: "list them", Output: cols(AsText, AsNumber)},
 		{Name: "one", Kind: Query, Brief: "list them", Help: "More.", Output: cols(AsText, AsSeconds)},
-		{Name: "three", Kind: Query, Brief: "list them", Output: cols(AsBytes, AsSeconds, AsText, AsBytes)},
+		{Name: "three", Kind: Query, Brief: "list them", Output: cols(AsBytes, AsSeconds, AsText, AsTime)},
 		{Name: "text", Kind: Action, Brief: "do it"},
 	}}}
 	want := []string{
 		"List them (demo: show things).",
 		"List them (demo: show things). More. Its rows give `b` in seconds.",
-		"List them (demo: show things). Its rows give `a` in bytes, `b` in seconds and `d` in bytes.",
+		"List them (demo: show things). Its rows give `a` in bytes, `b` in seconds and `d` as a time in UTC.",
 		"Do it (demo: show things).",
 	}
 	tools := x.Tools()
