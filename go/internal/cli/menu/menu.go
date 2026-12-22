@@ -136,12 +136,12 @@ func Line(kind textfmt.LineKind, text string) textfmt.MenuLine {
 	return textfmt.MenuLine{Kind: kind, Label: text}
 }
 
-// Foot is the end of a page: each text that is not empty, under a blank line,
+// Foot is the end of a page: each text that is not empty or keeps its lines, under a blank line,
 // then the keys.
 func Foot(hint string, texts ...textfmt.MenuLine) []textfmt.MenuLine {
 	var out []textfmt.MenuLine
 	for _, t := range texts {
-		if t.Label != "" {
+		if t.Label != "" || t.Least > 0 {
 			out = append(out, textfmt.MenuLine{}, t)
 		}
 	}

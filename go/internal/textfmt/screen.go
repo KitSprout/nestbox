@@ -42,6 +42,9 @@ type MenuLine struct {
 	// comes from; Changed marks a value the user changed.
 	Note    string
 	Changed bool
+	// Least is how many lines a wrapped text takes at least, so that the
+	// lines around it stay in place.
+	Least int
 }
 
 // Page is a menu's lines: Top and Foot stay in sight, List scrolls when
@@ -230,10 +233,11 @@ func (s *Screen) columnsOf(p Page) columns {
 		}
 	}
 	if c.note > 0 {
-		c.value = min(c.value, s.width-1-len("  ")-c.label-2-2-c.note)
-		if c.value < valueLeast {
+		room := s.width - 1 - len("  ") - c.label - 2 - 2 - c.note
+		if room < min(c.value, valueLeast) {
 			c.value, c.note = 0, 0
 		}
+		c.value = min(c.value, room)
 	}
 	return c
 }
@@ -247,12 +251,16 @@ func (s *Screen) lay(lines []MenuLine, c columns) []laid {
 			out = append(out, laid{kind: l.Kind, on: l.On, text: s.styled(l, c)})
 			continue
 		}
-		for _, t := range wrap(l.Label, 2, 2, min(s.width-1, WrapMax)) {
+		wrapped := wrap(l.Label, 2, 2, min(s.width-1, WrapMax))
+		for _, t := range wrapped {
 			t = "  " + cut(t, s.width-3)
 			if l.Kind == MenuAbout {
 				t = dim + t + reset
 			}
 			out = append(out, laid{kind: l.Kind, text: t})
+		}
+		for n := len(wrapped); n < l.Least; n++ {
+			out = append(out, laid{kind: l.Kind})
 		}
 	}
 	return out

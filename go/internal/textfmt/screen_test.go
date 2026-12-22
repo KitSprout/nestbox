@@ -138,3 +138,15 @@ func TestARowSaysWhereItsValueComesFromInAColumnOfItsOwn(t *testing.T) {
 		t.Errorf("\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestTheColumnOfNotesStaysBesideShortValues(t *testing.T) {
+	var b strings.Builder
+	page := Page{List: []MenuLine{{Kind: MenuRow, On: true, Label: "update.claude", Value: "auto", Note: "(default)"}}}
+	if got := frame(NewScreen(&b, 50), &b, page)[0]; got != "❯ update.claude  auto  (default)" {
+		t.Errorf("%q", got)
+	}
+	b.Reset()
+	if got := frame(NewScreen(&b, 30), &b, page)[0]; got != "❯ update.claude  auto" {
+		t.Errorf("with no room for it: %q", got)
+	}
+}

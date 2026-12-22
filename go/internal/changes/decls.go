@@ -58,6 +58,7 @@ const (
 	OpClaudeSet = "claude_set"
 	OpSave      = "settings_save"
 	OpShow      = "settings_show"
+	OpMenu      = "settings_menu"
 	ToolShow    = "show_settings"
 )
 
@@ -110,6 +111,8 @@ var ops = []decl.Op{
 		Doc: "Propose several settings, nestbox's own and Claude Code's, as one change."},
 	{Name: OpShow, Kind: decl.Query, Args: ShowArgs{}, Reply: Shown{},
 		Doc: "Show a service's nestbox settings, start options and Claude Code settings by file, or in effect."},
+	{Name: OpMenu, Kind: decl.Query, Args: struct{}{}, Reply: Menu{},
+		Doc: "Give the settings as the settings menu shows them: each with its value, where that comes from and how it is given."},
 }
 
 var tools = []decl.Tool{
@@ -137,24 +140,29 @@ var commands = []decl.Command{
 		Flags: []decl.Flag{{Name: "folder", Value: "name",
 			Doc: "the folder to show (entry for the entry); every folder when left out"},
 			{Name: "effective", Doc: "the settings in effect, combined"}}},
-	{Name: "settings set", Brief: "change a setting", NoFields: true, Cancelled: "Not set.",
+	{Name: "settings set", Brief: "change settings, in a menu or by key", NoFields: true, Cancelled: "Not set.",
 		Examples: []decl.Example{
+			{Line: "nestbox settings set", Doc: "See and change every setting in a menu."},
+			{Line: "nestbox settings set --folder notes", Doc: "Open the menu on the settings of one folder, its model and sandbox among them."},
 			{Line: "nestbox settings set backup.destination ~/backups", Doc: "Change a setting that asks for confirmation.", Output: "settings-set"},
 			{Line: "nestbox settings set backup.schedule 03:00", Doc: "Change a setting that is applied at once.", Output: "settings-set-schedule"},
 			{Line: "nestbox settings set folder.capacity 4 --folder notes --now", Doc: "Change a start option of one folder and restart its service now."},
 			{Line: `nestbox settings set folder.subscribe '["messages"]' --folder notes`, Doc: "Bring the messages sent to a folder into its sessions."},
 			{Line: `nestbox settings set usage.interval ""`, Doc: "Put a setting back to its default."},
 		},
-		Details: "`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. " +
+		Details: "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is " +
+			"for. Typing searches them. Nothing is changed until you save: the menu then lists what changes and when it takes " +
+			"effect, and all of it is one change, confirmed once and reverted together. The menu needs a terminal of your own.\n\n" +
+			"`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. " +
 			"Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.\n\n" +
 			"If a service fails to start three times with a new start option, or is not online within three minutes, " +
 			"the previous option is put back and the event `settings_rolled_back` says why.",
-		Synopsis: "nestbox settings set <key> <value> [--folder <name>] [--now]",
+		Synopsis: "nestbox settings set [<key> <value>] [--folder <name>] [--now]",
 		Kind:     decl.CommandChange, Op: OpSet, Group: "settings",
-		Help: "Change one nestbox setting or start option; a start option applies at the service's next restart, " +
+		Help: "Change settings in a menu or, with a key, one nestbox setting or start option; a start option applies at the service's next restart, " +
 			"when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
 		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "the folder whose setting it is (entry for the entry)"},
-			{Name: "now", Doc: "restart at once, not when the folder is idle"}}},
+			{Name: "now", Doc: "with a key: restart at once, not when the folder is idle"}}},
 	{Name: "settings claude-set", Brief: "write one Claude Code setting", NoFields: true,
 		Examples: []decl.Example{
 			{Line: "nestbox settings claude-set model sonnet --user", Doc: "Set the model in your user settings."},

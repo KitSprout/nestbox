@@ -49,7 +49,7 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	if code, ok := r.OneArgument(c, p); !ok {
 		return code
 	}
-	if e := ownTerminal(r); e != nil {
+	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
 	dir, err := r.Env.Getwd()
@@ -244,7 +244,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	if code, ok := r.OneArgument(c, p); !ok {
 		return code
 	}
-	if e := ownTerminal(r); e != nil {
+	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
 	x, e := open(r, p.Args[0])
@@ -311,7 +311,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 	if code, ok := r.OneArgument(c, p); !ok {
 		return code
 	}
-	if e := ownTerminal(r); e != nil {
+	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
 	x, e := open(r, p.Args[0])

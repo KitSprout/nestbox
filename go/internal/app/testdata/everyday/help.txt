@@ -15,7 +15,7 @@ Commands:
   sessions                    list sessions
   changes                     list changes waiting for your answer
   settings                    show settings
-  settings set <key> <value>  change a setting
+  settings set                change settings, in a menu or by key
 
 Others, listed by 'nestbox help all':
   folders, expire, claude, update, login, usage, time, logs, diag, backup, inbox, blocked, extensions, install, uninstall, autostart, version

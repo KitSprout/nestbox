@@ -23,7 +23,9 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `event_ack` | action | status | Acknowledge an open event; who acknowledged it is recorded. |
 | `setting_set` | change | changes | Propose one nestbox setting or start option, or apply one that needs no confirmation. |
 | `claude_set` | change | changes | Propose writing one Claude Code setting into the file it belongs in. |
+| `settings_save` | change | changes | Propose several settings, nestbox's own and Claude Code's, as one change. |
 | `settings_show` | query | changes | Show a service's nestbox settings, start options and Claude Code settings by file, or in effect. |
+| `settings_menu` | query | changes | Give the settings as the settings menu shows them: each with its value, where that comes from and how it is given. |
 | `folders` | query | folders | List the host entry and each listed folder: short name, path, enabled or disabled, and expiry. |
 | `folder_add` | change | folders | Propose adding a folder to the list: its path, a short name and an expiry. |
 | `folder_disable` | change | folders | Propose disabling a folder: its service stops and stays stopped. |

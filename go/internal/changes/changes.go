@@ -117,6 +117,7 @@ func (m *Module) Start(c core.Core) error {
 	})
 	c.Handle(OpSave, m.save)
 	c.Handle(OpShow, m.show)
+	c.Handle(OpMenu, m.menu)
 	if err := m.loadApplies(); err != nil {
 		return err
 	}

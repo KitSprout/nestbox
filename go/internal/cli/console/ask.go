@@ -1,6 +1,7 @@
 package console
 
 import (
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -58,6 +59,31 @@ func (r *Run) ReadLine() (string, bool) {
 		return strings.TrimSuffix(g.line, "\n"), true
 	case <-r.Sig:
 		return "", false
+	}
+}
+
+// Keys gives the keys pressed in a menu, which end with a signal the command
+// hears.
+func (r *Run) Keys() io.Reader { return keys{r} }
+
+type keys struct{ r *Run }
+
+func (k keys) Read(p []byte) (int, error) {
+	type read struct {
+		text []byte
+		err  error
+	}
+	got := make(chan read, 1)
+	go func() { // left blocked if a signal comes first: the command ends soon after
+		b := make([]byte, len(p))
+		n, err := k.r.Env.Stdin.Read(b)
+		got <- read{b[:n], err}
+	}()
+	select {
+	case g := <-got:
+		return copy(p, g.text), g.err
+	case <-k.r.Sig:
+		return 0, io.EOF
 	}
 }
 
