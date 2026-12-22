@@ -3,6 +3,7 @@ package changes
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -335,7 +336,17 @@ func (m *Module) effects(d []settings.Change, changeID string, now bool) {
 		}
 	}
 	for f := range services {
-		data, _ := json.Marshal(appliedData{Change: changeID, Previous: m.previousOptions(changeID, f)})
+		previous := m.previousOptions(changeID, f)
+		for _, wt := range m.c.Services().Waits(f) {
+			// The action replaces one still waiting, whose options never ran:
+			// the values before that one are the ones that worked.
+			if wt.Kind == whenidle.Apply && wt.Module == Name && wt.Name == callbackApplied {
+				var waiting appliedData
+				_ = json.Unmarshal(wt.Data, &waiting)
+				maps.Copy(previous, waiting.Previous)
+			}
+		}
+		data, _ := json.Marshal(appliedData{Change: changeID, Previous: previous})
 		m.c.Services().WhenIdle(f, whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Data: data, Now: now})
 	}
 }
@@ -347,7 +358,7 @@ const restartApply = "apply"
 // appliedData is handed to the waiting action of a start-option change.
 type appliedData struct {
 	Change   string            `json:"change"`
-	Previous map[string]string `json:"previous"` // key -> TOML text before ("" unset)
+	Previous map[string]string `json:"previous"` // key -> TOML text that last worked ("" unset)
 }
 
 // previousOptions are the folder's start options before the change, as the
@@ -418,6 +429,9 @@ func (m *Module) onApplied(folder string, data json.RawMessage) {
 	_ = json.Unmarshal(data, &d)
 	if len(d.Previous) == 0 {
 		return
+	}
+	if watched, ok := m.applies[folder]; ok { // its options have not come online: put back with these
+		maps.Copy(d.Previous, watched.Previous)
 	}
 	ap := apply{Change: d.Change, Previous: d.Previous, Restarted: m.c.Now()}
 	m.saveApply(folder, ap)

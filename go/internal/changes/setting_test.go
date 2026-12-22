@@ -453,3 +453,52 @@ func TestTheRolledBackMarkClearsWhenNewStartOptionsComeOnlineAndStaysCleared(t *
 		t.Fatal("the mark came back at a warden restart")
 	}
 }
+
+// setInEntry changes start options of the folder web in turn, each confirmed.
+func (w *world) setInEntry(now bool, options ...[2]string) {
+	w.T.Helper()
+	for _, o := range options {
+		w.confirmInEntry(w.proposed(w.propose(w.entry(), changes.KindSetting,
+			map[string]any{"key": o[0], "value": o[1], "folder": "web", "now": now})))
+	}
+}
+
+// putBack checks that none of the start options is in web's settings any more.
+func (w *world) putBack(options ...string) {
+	w.T.Helper()
+	file := readFile(w.T.(*testing.T), w.Layout.FolderSettings())
+	for _, o := range options {
+		if strings.Contains(file, o) {
+			w.T.Errorf("%s was not put back:\n%s", o, file)
+		}
+	}
+}
+
+func TestStartOptionsChangedWhileTheFolderIsBusyAllFallBack(t *testing.T) {
+	w := newWorldWith(t, "", &others{spec: true})
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	w.setInEntry(false, [2]string{"folder.capacity", "8"}, [2]string{"folder.permission_mode", "plan"})
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	w.Settle()
+	w.Advance(3*time.Minute + time.Second)
+	w.putBack("capacity", "permission_mode")
+}
+
+func TestAStartOptionChangedTwiceWhileBusyFallsBackToTheOneThatWorked(t *testing.T) {
+	w := newWorldWith(t, "", &others{spec: true})
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	w.setInEntry(false, [2]string{"folder.capacity", "8"}, [2]string{"folder.capacity", "9"})
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	w.Settle()
+	w.Advance(3*time.Minute + time.Second)
+	w.putBack("capacity")
+}
+
+func TestAStartOptionChangedBeforeTheOneBeforeCameOnlineFallsBackWithIt(t *testing.T) {
+	w := newWorldWith(t, "", &others{spec: true})
+	w.setInEntry(true, [2]string{"folder.capacity", "8"})
+	w.Advance(time.Minute)
+	w.setInEntry(true, [2]string{"folder.permission_mode", "plan"})
+	w.Advance(3*time.Minute + time.Second)
+	w.putBack("capacity", "permission_mode")
+}
