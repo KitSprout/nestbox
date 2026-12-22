@@ -49,8 +49,8 @@ is.
 `docs/commands.md` of both examples is such a document: what the extension is, a table of its settings, and for each
 command its form, its kind, its arguments and options, and examples with what they print. So that neither falls behind
 the other, the test of `sample` compares it with the manifest; that of `notes`, a few lines of shell, checks that it has
-every name of the manifest. The [examples page](https://kitsprout.github.io/nestbox/examples/)
-is made from these files.
+every name of the manifest. For an extension on [the list](extensions.md#the-list-of-extensions), the website's page of
+it is made from this file at its highest version tag, so keep it in this form and at `docs/commands.md`.
 
 ## A program of its own
 

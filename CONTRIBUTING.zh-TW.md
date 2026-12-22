@@ -68,7 +68,7 @@ gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機�
   `NESTBOX_WRITE_VIEWS=1` 從一次執行重新寫出。兩者都寫在 [docs/development.md](docs/development.md#expected-outputs)。
 - **README 與產品頁。** `README.md` 與 `README.zh-TW.md` 一起改，改在同一處，用同樣的指令、選項與路徑；產品頁的
   `site/content.json` 與 `site/content.zh-TW.json` 也一樣。參考頁的中文在 `site/` 的 `commands.zh-TW.json`、`events.zh-TW.json`、
-  `settings.zh-TW.json`、`mcp.zh-TW.json` 與 `examples.zh-TW.json`；英文有變動的句子，建置網頁時會列出來。不會寫中文的話，改英文，並在 pull request 裡說明。
+  `settings.zh-TW.json` 與 `mcp.zh-TW.json`；英文有變動的句子，建置網頁時會列出來。不會寫中文的話，改英文，並在 pull request 裡說明。
 - **`docs/development.md`** 是手寫的，結構、建置或發行方式改變時更新它。
 - **`docs/extensions.md`** 和 **`docs/extension-design.md`** 是手寫的，擴充功能說明檔的內容、執行方式或發布方式改變時更新它。
 - **範例擴充功能的 `docs/commands.md`** 是手寫的，它的指令或設定改變時更新它。

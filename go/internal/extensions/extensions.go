@@ -56,11 +56,21 @@ func (*Module) Declare(d *decl.Decl) {
 		Help: "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what " +
 			"Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from " +
 			"a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its " +
-			"highest version tag (v1.2.0), and a name alone is one of nestbox's own extensions.",
+			"highest version tag (v1.2.0); a name alone is one that nestbox extensions available lists.",
 		Details: "An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. " +
 			"Claude can always run its queries, and its actions in every conversation unless you choose no, or only some " +
 			"folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with " +
 			"the defaults."})
+	d.Command(decl.Command{Name: "extensions available", Brief: "list the extensions that can be added by name",
+		Examples: []decl.Example{
+			{Line: "nestbox extensions available", Doc: "List the extensions that nestbox extensions add takes by name."},
+		},
+		Synopsis: "nestbox extensions available",
+		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Available{},
+		Help: "List the extensions this version of nestbox adds by name, each with what it is for. The list only points to " +
+			"each one's own repository; any other extension is added by its address or its folder.",
+		List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{
+			{Head: "NAME", Field: "name"}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions update", Brief: "update extensions to their latest version, or take one back",
 		Cancelled: "Not updated.",
 		Examples: []decl.Example{

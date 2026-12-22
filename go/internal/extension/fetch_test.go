@@ -279,7 +279,8 @@ func TestAnAddressIsShownWithoutWhatItSignsInWith(t *testing.T) {
 		"ssh://git@example.com/you/nestbox-x":          "ssh://git@example.com/you/nestbox-x",
 		"https://to%zz@example.com/you/nestbox-x":      "https://example.com/you/nestbox-x", // url.Parse refuses it
 	} {
-		if got := SourceOf(address, "/Users/you", "/Users/you").Shown(); got != want {
+		src, _ := SourceOf(address, "/Users/you", "/Users/you")
+		if got := src.Shown(); got != want {
 			t.Errorf("%s: %s", address, got)
 		}
 	}

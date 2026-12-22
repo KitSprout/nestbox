@@ -265,12 +265,13 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"diag perf":     logcmd.Perf,
 	"diag bundle":   logcmd.Bundle,
 
-	"extensions":        extcmd.List,
-	"extensions add":    extcmd.Add,
-	"extensions update": extcmd.Update,
-	"extensions set":    extcmd.Set,
-	"extensions remove": extcmd.Remove,
-	"extensions check":  extcmd.Check,
+	"extensions":           extcmd.List,
+	"extensions add":       extcmd.Add,
+	"extensions available": extcmd.Available,
+	"extensions update":    extcmd.Update,
+	"extensions set":       extcmd.Set,
+	"extensions remove":    extcmd.Remove,
+	"extensions check":     extcmd.Check,
 }
 
 // show prints a successful reply: as JSON with --json, else as the

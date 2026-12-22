@@ -165,6 +165,17 @@ $ nestbox extensions update weather --back   # back to the version before, with 
 
 Nestbox fetches it with the `git` program, so a private repository works with the user's own access. An update keeps the settings and choices, and asks only for what is new; one that fails the check leaves the old version in use.
 
+### The list of extensions
+
+Nestbox carries a list of extensions that are added by name, without their address:
+
+```console
+$ nestbox extensions available       # the names, each with what it is for
+$ nestbox extensions add weather     # a name from the list
+```
+
+The list is [`go/internal/extension/available.json`](../go/internal/extension/available.json). It only points: each entry has a `name`, the https address of the extension's public `repository`, and a one-line `brief`. It holds no version and no code; a name is fetched from its repository at its highest tag like any address. To have an extension listed, open a pull request that adds its entry, in the order of the names; the `name` is the one in its manifest. The list is part of the program, so an entry takes effect with the next release of Nestbox. An extension that is not listed is added by its address.
+
 ## Where it shows
 
 - `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands and where its documentation is (`docs`), which is also shown before it is added.
