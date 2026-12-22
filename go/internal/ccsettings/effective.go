@@ -94,6 +94,10 @@ type Effective struct {
 	Lists    []List    // sorted by path; the permission rules are in Rules
 	Rules    Rules
 	Mode     Mode
+	// InboundIgnored is a crossSessionInbound in a file of the folder that
+	// is no stricter than what the higher levels and the user settings give,
+	// which Claude Code does not honour from there: shown, without effect.
+	InboundIgnored *IgnoredMode
 
 	managedErr error
 }
@@ -195,6 +199,7 @@ func Combine(files []Content, managedErr error, startMode string) Effective {
 		e.Levels = append(e.Levels, l)
 	}
 	settings := map[string]Setting{}
+	var inbound []Setting
 	lists := map[string]*List{}
 	seen := map[string]map[string]bool{}
 	rules := map[string]*[]Rule{"deny": &e.Rules.Deny, "ask": &e.Rules.Ask, "allow": &e.Rules.Allow}
@@ -236,10 +241,19 @@ func Combine(files []Content, managedErr error, startMode string) Effective {
 				}
 				return
 			}
+			if path == inboundKey {
+				inbound = append(inbound, Setting{Path: path, Value: v, File: p.file})
+				return
+			}
 			if _, ok := settings[path]; !ok {
 				settings[path] = Setting{Path: path, Value: v, File: p.file}
 			}
 		})
+	}
+	if s, ignored, ok := inboundOf(inbound); ok {
+		settings[inboundKey], e.InboundIgnored = s, ignored
+	} else {
+		e.InboundIgnored = ignored
 	}
 	for _, s := range settings {
 		e.Settings = append(e.Settings, s)

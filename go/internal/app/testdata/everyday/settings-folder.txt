@@ -1,4 +1,6 @@
 $ nestbox settings --folder journal
+warning: crossSessionInbound accept in ~/git/journal/.claude/settings.json has no effect; a folder's
+  own files can only make it stricter
 journal  ~/git/journal  Claude Code 2.1.345
 
 KEY                      VALUE          LEVEL
@@ -11,7 +13,7 @@ enabledPlugins           4 plugins      user
 extraKnownMarketplaces   1 marketplace  user
 hooks                    1 hook         user
 modelSettings            1 key          user
-crossSessionInbound      accept         shared
+crossSessionInbound      -              -
 folder.subscribe         messages       folder
 folder.messaging.scope   folder         folder
 folder.peer_messages     request        -
