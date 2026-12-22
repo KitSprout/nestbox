@@ -33,9 +33,10 @@ tests/                    its tests
 - `run` names the program from the root: `["./src/notes.sh", "list"]`.
 - Package files stay at the root, where their tools look for them: `pyproject.toml` with `uv.lock`, `package.json`
   with `package-lock.json`, `Cargo.toml` with `Cargo.lock`.
-- Nestbox itself needs only the manifest at the root and the files `run` names; the rest is a convention, so that a
-  reader finds the same things in the same places.
-- What the program writes goes to its data folder, never among these files: an update brings a new copy of them.
+- Nestbox itself needs only the manifest at the root, the files `run` names and what a `setup` reads, such as the
+  package files; the rest is a convention, so that a reader finds the same things in the same places.
+- What the program writes goes to its data folder, never among these files: an update of an extension fetched from a
+  repository brings a new copy of them.
 
 ## A program of its own
 

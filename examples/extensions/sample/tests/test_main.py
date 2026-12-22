@@ -69,6 +69,7 @@ class Sample(unittest.TestCase):
         for lines in "-3", "2.5", "nan", "many":
             self.assertIn("whole number", self.run_it("show", "--", name, lines, code=2))
         self.assertIn("the setting keep must be a whole number", self.run_it("list", code=2, keep="-3"))
+        self.assertEqual(len(self.entries("--all", keep="-3")), 1)  # which does not use the setting
         self.assertIn("is not a time", self.run_it("list", "--since", "soon", code=2))
         self.assertIn("cannot be an entry's name", self.run_it("show", "../x", code=2))
         self.assertIn("nothing to write", self.run_it("add", code=2))

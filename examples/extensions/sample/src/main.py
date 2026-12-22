@@ -59,7 +59,7 @@ def moment(value):
 
 def list_entries(args):
     try:
-        keep = whole(setting("keep"))
+        keep = None if args.all else whole(setting("keep"))
     except argparse.ArgumentTypeError as e:
         fail(f"the setting keep {e}", 2)
     now = datetime.now(timezone.utc)
@@ -75,7 +75,7 @@ def list_entries(args):
             "modified": modified.strftime("%Y-%m-%dT%H:%M:%SZ"),
         })
     rows.sort(key=lambda r: (r["modified"], r["name"]), reverse=setting("sort") == "newest")
-    print(json.dumps({"entries": rows if args.all else rows[:keep]}))
+    print(json.dumps({"entries": rows[:keep]}))
 
 
 def show(args):

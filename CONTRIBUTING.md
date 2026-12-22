@@ -40,7 +40,7 @@ Other checks, when their part changes:
 | `scripts/` (release and install scripts) | `sh tests/release/test-release.sh` and `sh tests/release/test-install.sh` |
 | `site/`, or the form of `docs/commands.md`, `events.md`, `settings.md` or `mcp.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
-| `examples/extensions/` | `sh tests/test.sh` in `notes/`; `uv run python -m unittest discover tests` in `sample/` |
+| `examples/extensions/` | `sh tests/test.sh` in `notes/`; `uv run python -m unittest discover tests` in `sample/`, or without uv `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
 
 `tools/livecheck/` is also a live check on a Mac against the real Claude Code and launchd, run by hand; it is not
 needed for a pull request.
