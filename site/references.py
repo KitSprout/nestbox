@@ -1,9 +1,8 @@
-"""Read the reference documents, docs/commands.md, docs/events.md, docs/settings.md and docs/mcp.md, and an extension's
-own document, docs/commands.md in its repository, for the pages made from them.
+"""Read the reference documents, docs/commands.md, docs/events.md, docs/settings.md and docs/mcp.md, for the pages
+made from them.
 
-The program's tests write the first four in one fixed form; an extension's is written by hand in the form of
-docs/commands.md. A part this reader does not know is an error, so nothing a document says can be missing from its page
-without the build saying so."""
+The program's tests write the documents in one fixed form. A part this reader does not know is an error, so nothing a
+document says can be missing from its page without the build saying so."""
 
 import re
 
@@ -100,9 +99,7 @@ def command(synopsis, parts):
     if texts[1:]:
         out["details"] = texts[1:]
     for part in parts[kind + 1:]:
-        if part.startswith("| Argument"):
-            out["arguments"] = [{"form": code_word(form), "doc": doc} for form, doc in table(part, ["Argument", "Is"])]
-        elif part.startswith("| Option"):
+        if part.startswith("| Option"):
             out["options"] = [{"form": code_word(form), "doc": doc} for form, doc in table(part, ["Option", "Does"])]
         elif part.startswith("```"):
             out["examples"] = examples(part)
@@ -205,28 +202,6 @@ def mcp(text):
             raise unknown(name, before[0])
         groups.append({"name": name, "mcp": [tool(*e) for e in entries]})
     return groups
-
-
-def extension(folder, name):
-    """An extension's document, docs/commands.md in its folder: what it is, its settings and its commands."""
-    text = (folder / "docs" / "commands.md").read_text(encoding="utf-8")
-    title, about = blocks(text)[:2]
-    if title != f"# {name}" or about.startswith("#"):
-        raise ValueError(f"{name}: the document starts with {title[:60]}, not its name and what it is")
-    out, parts = {"name": name, "about": plain(about), "settings": [], "text": text}, sections(text)
-    if len({part for part, *_ in parts}) < len(parts):
-        raise ValueError(f"{name}: a section is there twice")
-    for part, before, entries in parts:
-        if part == "Settings" and len(before) == 1 and not entries:
-            out["settings"] = [{"key": code_word(key), "takes": takes, "default": default, "doc": doc}
-                               for key, takes, default, doc in table(before[0], ["Setting", "Takes", "Default", "Meaning"])]
-        elif part == "Commands" and not before and entries:
-            out["extensions"] = [command(*e) for e in entries]
-        else:
-            raise ValueError(f"{name}: a section of no known form: {part}")
-    if "extensions" not in out:
-        raise ValueError(f"{name}: no commands")
-    return out
 
 
 def read(docs):

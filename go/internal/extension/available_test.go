@@ -20,11 +20,11 @@ func TestTheListOfExtensionsIsRight(t *testing.T) {
 func TestAListOfExtensionsIsReadAndChecked(t *testing.T) {
 	a, err := ParseAvailable([]byte(`{"format": 1, "later": true, "extensions": [
 		{"name": "alpha", "repository": "https://example.com/you/nestbox-alpha", "brief": "The first.", "later": 1},
-		{"name": "beta", "repository": "https://example.com/you/beta", "brief": "The second."}]}`))
+		{"name": "beta", "repository": "https://example.com/you/beta", "homepage": "https://beta.example.com/@you", "brief": "The second."}]}`))
 	if err != nil || len(a.Extensions) != 2 || strings.Join(a.Names(), " ") != "alpha beta" {
 		t.Fatalf("%+v %v", a, err)
 	}
-	if e, ok := a.Find("beta"); !ok || e.Repository != "https://example.com/you/beta" || e.Description != "The second." {
+	if e, ok := a.Find("beta"); !ok || e.Repository != "https://example.com/you/beta" || e.Homepage != "https://beta.example.com/@you" || e.Description != "The second." {
 		t.Errorf("beta: %+v %v", e, ok)
 	}
 	if _, ok := a.Find("gamma"); ok {
@@ -35,6 +35,8 @@ func TestAListOfExtensionsIsReadAndChecked(t *testing.T) {
 		`{"format": 1, "extensions": [{"name": "Bad", "repository": "https://example.com/x", "brief": "b"}]}`:                                                                       "is not a name for an extension",
 		`{"format": 1, "extensions": [{"name": "one", "repository": "git@example.com:you/x", "brief": "b"}]}`:                                                                       "repository is the https address",
 		`{"format": 1, "extensions": [{"name": "one", "repository": "https://tok@example.com/x", "brief": "b"}]}`:                                                                   "repository is the https address",
+		`{"format": 1, "extensions": [{"name": "one", "repository": "https://example.com/x", "homepage": "http://example.com", "brief": "b"}]}`:                                     "homepage is an https address",
+		`{"format": 1, "extensions": [{"name": "one", "repository": "https://example.com/x", "homepage": "https://a:b@example.com", "brief": "b"}]}`:                                "homepage is an https address",
 		`{"format": 1, "extensions": [{"name": "one", "repository": "https://example.com/x", "brief": ""}]}`:                                                                        "brief is one line",
 		`{"format": 1, "extensions": [{"name": "one", "repository": "https://example.com/x", "brief": "b"}, {"name": "one", "repository": "https://example.com/x", "brief": "b"}]}`: "in the order of their names",
 		`{"format": 1, "extensions": [{"name": "two", "repository": "https://example.com/x", "brief": "b"}, {"name": "one", "repository": "https://example.com/x", "brief": "b"}]}`: "in the order of their names",

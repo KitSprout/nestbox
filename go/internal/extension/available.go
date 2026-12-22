@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 )
 
 // availableFile is the list of the extensions that can be added by name: it
 // only points to each one's own repository. An entry is added by a change to
-// this file; the site's Extensions pages are made from it too.
+// this file, by hand; the site's Extensions page is made from it too.
 //
 //go:embed available.json
 var availableFile []byte
@@ -25,6 +26,7 @@ type Available struct {
 type Offered struct {
 	Name        string `json:"name" doc:"the name it is added by"`
 	Repository  string `json:"repository" doc:"the address of its repository"`
+	Homepage    string `json:"homepage" doc:"the address of its own page; empty when it names none"`
 	Description string `json:"description" doc:"what it is for, in one line"`
 }
 
@@ -39,6 +41,7 @@ func ParseAvailable(b []byte) (Available, error) {
 		Extensions []struct {
 			Name       string `json:"name"`
 			Repository string `json:"repository"`
+			Homepage   string `json:"homepage"`
 			Brief      string `json:"brief"`
 		} `json:"extensions"`
 	}
@@ -58,13 +61,16 @@ func ParseAvailable(b []byte) (Available, error) {
 		if !strings.HasPrefix(e.Repository, "https://") || strings.ContainsAny(e.Repository, "@ \t\n") {
 			problems = append(problems, fmt.Errorf("%s: repository is the https address of a public repository", where))
 		}
+		if u, err := url.Parse(e.Homepage); e.Homepage != "" && (err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(e.Homepage, " \t\n")) {
+			problems = append(problems, fmt.Errorf("%s: homepage is an https address, without a name or a password in it", where))
+		}
 		if strings.TrimSpace(e.Brief) != e.Brief || e.Brief == "" || strings.ContainsAny(e.Brief, "\n\t") {
 			problems = append(problems, fmt.Errorf("%s: brief is one line", where))
 		}
 		if i > 0 && file.Extensions[i-1].Name >= e.Name {
 			problems = append(problems, fmt.Errorf("%s: the entries are in the order of their names, each name once", where))
 		}
-		a.Extensions = append(a.Extensions, Offered{Name: e.Name, Repository: e.Repository, Description: e.Brief})
+		a.Extensions = append(a.Extensions, Offered{Name: e.Name, Repository: e.Repository, Homepage: e.Homepage, Description: e.Brief})
 	}
 	return a, errors.Join(problems...)
 }

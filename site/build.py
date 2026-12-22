@@ -13,23 +13,17 @@ English changed since, or that has no Chinese, is shown in English, and the buil
 beside the pages as they are, llms-full.txt holds all of them in one, and llms.txt lists them for a program that reads
 the site.
 
-The list of extensions (go/internal/extension/available.json, or --list) gives extensions/, the list, and
-extensions/<name>/, a page for each entry, made from the manifest and docs/commands.md in the extension's own repository
-at its highest version tag, which git fetches (or from the folder <name> under --extensions). What an extension's own
-document says is shown in English in both languages. An entry whose files cannot be had or read is named and shown
-with what the list holds only; with an empty list there are no such pages and no link to them.
-Only the Python standard library is used, and git for an extension's repository."""
+The list of extensions (go/internal/extension/available.json, or --list) gives extensions/, whose entries lead to the page
+each extension provides: its homepage, else its repository. With an empty list there is no such page and no link to it.
+Only the Python standard library is used."""
 
 import argparse
 import html
 import json
-import os
 import posixpath
 import re
 import shutil
-import subprocess
 import sys
-import tempfile
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -51,10 +45,8 @@ PAGES = (
     ("mcp.html.tmpl", "mcp"),
 )
 REFERENCES = tuple(folder for _, folder in PAGES if folder)
-EXTENSIONS = "extensions"  # the folder of the list of extensions and of each one's page
+EXTENSIONS = "extensions"  # the folder of the list of extensions
 LIST = ROOT / "go" / "internal" / "extension" / "available.json"
-MANIFEST = "nestbox-extension.json"
-VERSION_TAG = re.compile(r"refs/tags/v(\d+)\.(\d+)\.(\d+)$", re.M)
 SITE = "https://kitsprout.github.io/nestbox/"
 README = "https://raw.githubusercontent.com/KitSprout/nestbox/main/README.md"
 # Claude Code's own documentation, by page language; a setting's anchor there is its name in lower case, dots as hyphens.
@@ -181,11 +173,9 @@ def render(template, text, fixed, used):
     return page, anchors
 
 
-def check_links(pages, files):
-    """Every link from one page of the site to another names a page, or one of the other files served, that exists, and an
-    anchor it has."""
+def check_links(pages):
+    """Every link from one page of the site to another names a page that exists and an anchor it has."""
     ids = {folder.as_posix(): anchors.ids for folder, _, anchors in pages} | {name + ".md": set() for name in REFERENCES}
-    ids |= {name: set() for name in files}
     for folder, _, anchors in pages:
         for href in anchors.others:
             path, _, target = href.partition("#")
@@ -207,14 +197,13 @@ class Reference:
     """One reference page in one language: the entries as declared, marked English where they have no translation, and the
     frame's words around them."""
 
-    def __init__(self, data, page, text, lang, used, translation=None, up="../"):
-        self.translation, self.also, self.up = translation, [], up
+    def __init__(self, data, page, text, lang, used, translation=None):
+        self.translation, self.also = translation, []
         self.data, self.page, self.text, self.lang, self.used = data, page, text, lang, used
         self.icon = (SOURCE / "drawings" / "copy-icon.svg").read_text(encoding="utf-8").strip()
         self.commands = {c["name"] for g in data["commands"] for c in g["commands"]}
         self.events = {e["code"] for g in data["events"] for e in g["events"]}
         self.settings = {k["key"] for g in data["settings"] for k in g["settings"]}
-        self.own = {c["name"] for x in data.get(EXTENSIONS, []) for c in x[EXTENSIONS]}  # an extension's page: its commands
         self.claude = {c["key"] for c in data["claude"]["settings"]}
         self.entry = None  # the name of the entry being written, which does not link to itself
 
@@ -228,7 +217,7 @@ class Reference:
     def link(self, page, name, shown):
         if page == self.page and name == self.entry:
             return shown
-        return f'<a href="{"" if page == self.page else self.up + page + "/"}#{anchor(name)}">{shown}</a>'
+        return f'<a href="{"" if page == self.page else "../" + page + "/"}#{anchor(name)}">{shown}</a>'
 
     def code(self, shown):
         """Code words, linked to the entry of the command, event or setting they name."""
@@ -238,8 +227,6 @@ class Reference:
             for n in range(len(words), 0, -1):
                 if " ".join(words[:n]) in self.commands:
                     return self.link("commands", " ".join(words[:n]), shown)
-            if " ".join(words[:2]) in self.own:
-                return self.link(self.page, " ".join(words[:2]), shown)
         if plain in self.settings or plain in self.claude:
             return self.link("settings", plain, shown)
         if plain in self.events:
@@ -284,11 +271,10 @@ class Reference:
         out += self.details(c["name"], c)
         if "list" in c:
             out.append(self.told(c["name"] + "/list", c["list"], attributes=' class="more-on"', also=False))
-        for part in ("arguments", "options"):
-            if part in c:
-                rows = "".join(f'<dt>{escaped(o["form"])}</dt>{self.told("/".join((c["name"], part, o["form"])), o["doc"], "dd")}'
-                               for o in c[part])
-                out.append(f'<h4>{self.frame("commands-page." + part)}</h4><dl class="opts">{rows}</dl>')
+        if "options" in c:
+            rows = "".join(f'<dt>{escaped(o["form"])}</dt>{self.told(c["name"] + "/options/" + o["form"], o["doc"], "dd")}'
+                           for o in c["options"])
+            out.append(f'<h4>{self.frame("commands-page.options")}</h4><dl class="opts">{rows}</dl>')
         out.append(f'<h4>{self.frame("reference.examples")}</h4>')
         return out + self.examples(c["name"], c)
 
@@ -308,25 +294,6 @@ class Reference:
         shown = OPTION.sub(r'<span class="name">\1</span>', escaped(text))
         return (f'<div class="cmd"><span>{shown}</span>'
                 f'<button type="button" hidden aria-label="{self.word("aria.copy-command")}">{self.icon}</button></div>')
-
-    def extension_settings(self, x):
-        """An extension's version and links, how it is added, and its settings."""
-        name, rows = x["name"], []
-        for k in x["settings"]:
-            facts = [self.told("values/" + k["takes"], k["takes"], "span")]
-            if k["default"]:
-                facts.append(f'{self.frame("extension-page.default")} {self.told("values/" + k["default"], k["default"], "span")}')
-            rows.append(f'<dt>{escaped(k["key"])}</dt><dd>{self.told("/".join((name, "settings", k["key"])), k["doc"], "span")}'
-                        f'<br><small>{self.word("extension-page.separator").join(facts)}</small></dd>')
-        links = [f'{self.word("extension-page.version")} {escaped(x["version"])}',
-                 f'<a href="{escaped(x["repository"])}">{self.word("extensions-page.repository")}</a>']
-        if x["docs"]:
-            links.append(f'<a href="{escaped(x["docs"])}">{self.word("extension-page.docs")}</a>')
-        out = [f'<p class="about meta" lang="{self.lang}">{" · ".join(links)}</p>',
-               f'<div class="asks">{self.line("nestbox extensions add " + name)}']
-        if rows:
-            out.append(f'<h3>{self.frame("extension-page.settings")}</h3><dl class="opts">{"".join(rows)}</dl>')
-        return out + ["</div>"]
 
     def event(self, e, kind):
         out = self.head(e["code"], e["code"], kind)
@@ -404,15 +371,11 @@ class Reference:
         for g in self.data[self.page]:
             name, names = g["name"], []
             self.entry = None
-            if self.page == EXTENSIONS:  # the page is the extension's own: its name and what it is stand at its top
-                entries.append(f'<section class="group own" id="group-{name}">')
-                entries += self.extension_settings(g)
-            else:
-                entries.append(f'<section class="group" id="group-{name}"><h2>{escaped(name)}</h2>')
-                if "about" in g:
-                    entries.append(self.told(name + "/about", g["about"], attributes=' class="about"'))
+            entries.append(f'<section class="group" id="group-{name}"><h2>{escaped(name)}</h2>')
+            if "about" in g:
+                entries.append(self.told(name + "/about", g["about"], attributes=' class="about"'))
             for item in g[self.page]:
-                if self.page in ("commands", EXTENSIONS):
+                if self.page == "commands":
                     item = self.command(item)
                 elif self.page == "events":
                     item = self.event(item, name)
@@ -423,15 +386,10 @@ class Reference:
                 entries += self.closed(item)
                 names.append(self.entry)
             entries.append("</section>")
-            # Under its group a key, or an extension's command, is listed without the group's word, which would push
-            # long names over the line.
-            word = name + (" " if self.page == EXTENSIONS else ".")
-            links = "".join(f'<li><a href="#{anchor(n)}" title="{escaped(n)}">{escaped(n.removeprefix(word))}</a></li>'
+            # Under its group a key is listed without the group's word, which would push long names over the line.
+            links = "".join(f'<li><a href="#{anchor(n)}" title="{escaped(n)}">{escaped(n.removeprefix(name + "."))}</a></li>'
                             for n in names)
-            top = f'<a class="gn" href="#group-{name}">{escaped(name)}</a>'
-            if self.page == EXTENSIONS:
-                top = f'<a class="gn" href="../" lang="{self.lang}">← {self.word("extensions-page.heading")}</a>'
-            index.append(f'<div class="ig">{top}<ul>{links}</ul></div>')
+            index.append(f'<div class="ig"><a class="gn" href="#group-{name}">{escaped(name)}</a><ul>{links}</ul></div>')
         if self.page == "settings":
             entries += self.claude_settings()
             links = "".join(f'<li><a href="#{c["key"]}">{c["key"]}</a></li>' for c in self.data["claude"]["settings"])
@@ -458,45 +416,8 @@ def listed(path):
     held = json.loads(path.read_text(encoding="utf-8"))
     if held.get("format") != 1:
         raise ValueError(f"{path.name}: format {held.get('format')} is not known")
-    return [{"name": e["name"], "repository": e["repository"], "brief": e["brief"]} for e in held["extensions"]]
-
-
-def fetched(entry, into):
-    """An extension's files at its highest version tag, the one nestbox extensions add takes, in the folder into."""
-    env = os.environ | {"GIT_TERMINAL_PROMPT": "0"}
-    tags = subprocess.run(["git", "ls-remote", "--tags", "--refs", entry["repository"]], capture_output=True, text=True,
-                          env=env, timeout=60, check=True).stdout
-    versions = sorted(tuple(int(n) for n in found.groups()) for found in VERSION_TAG.finditer(tags))
-    if not versions:
-        raise ValueError("it has no version tag")
-    subprocess.run(["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch",
-                    "v%d.%d.%d" % versions[-1], entry["repository"], str(into)], capture_output=True, env=env, timeout=120, check=True)
-    return into
-
-
-def extension(entry, folder):
-    """What an extension's page shows, from the manifest and the document in its folder."""
-    manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
-    if manifest.get("name") != entry["name"]:
-        raise ValueError(f"its manifest names it {manifest.get('name')}")
-    docs = manifest.get("docs", "")
-    return entry | references.extension(folder, entry["name"]) | {
-        "version": str(manifest["version"]), "docs": docs if re.match(r"https?://", docs) else ""}
-
-
-def extensions(entries, local):
-    """Each entry of the list with what its page shows; an entry whose files cannot be had or read keeps what the list
-    holds, and is named."""
-    out = []
-    with tempfile.TemporaryDirectory() as work:
-        for entry in entries:
-            try:
-                folder = local / entry["name"] if local else fetched(entry, Path(work) / entry["name"])
-                out.append(extension(entry, folder))
-            except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
-                print(f"{entry['name']}: shown without its page: {error}", file=sys.stderr)
-                out.append(entry)
-    return out
+    return [{"name": e["name"], "repository": e["repository"], "homepage": e.get("homepage", ""), "brief": e["brief"]}
+            for e in held["extensions"]]
 
 
 def llms_txt(text):
@@ -514,44 +435,39 @@ def list_page(found, text, lang, icon, used):
         return text[key]
     index, cards = [], []
     for x in found:
-        name, about = escaped(x["name"]), escaped(x["brief"])
+        name = escaped(x["name"])
         add = (f'<div class="cmd"><span>nestbox extensions add {name}</span>'
                f'<button type="button" hidden aria-label="{word("aria.copy-command")}">{icon}</button></div>')
-        links = [f'<a href="{escaped(x["repository"])}" lang="{lang}">{word("extensions-page.repository")}</a>']
-        shown = name
-        if "version" in x:  # it has a page of its own
-            shown = f'<a href="{name}/">{name}</a><small>{escaped(x["version"])}</small>'
-            links.insert(0, f'<a href="{name}/" lang="{lang}">{word("extensions-page.commands")}</a>')
-            index.append(f'<li><a href="{name}/">{name}</a></li>')
-        else:
-            index.append(f'<li><a href="#{name}">{name}</a></li>')
-        cards.append(f'<li id="{name}"><h2>{shown}</h2><p>{about}</p>{add}<p class="links">{" · ".join(links)}</p></li>')
+        links = [f'<a href="{escaped(x[key])}" lang="{lang}">{word("extensions-page." + key)}</a>'
+                 for key in ("homepage", "repository") if x[key]]
+        index.append(f'<li><a href="#{name}">{name}</a></li>')
+        cards.append(f'<li id="{name}"><h2><a href="{escaped(x["homepage"] or x["repository"])}">{name}</a></h2>'
+                     f'<p>{escaped(x["brief"])}</p>{add}<p class="links">{" · ".join(links)}</p></li>')
     return "".join(index), "\n".join(cards)
 
 
-def build(out, list_file=LIST, local=None):
+def build(out, list_file=LIST):
     data = references.read(ROOT / "docs")
-    found = extensions(listed(list_file), local)
+    found = listed(list_file)
     texts = load_text()
     icon = (SOURCE / "drawings" / "copy-icon.svg").read_text(encoding="utf-8").strip()
     pages, used = [], {"llms.summary", "llms.readme", "llms.full", "llms.full-about"}
-    # The extensions' pages are made only when one is listed, and their words are kept for then.
-    used |= {key for key in texts[0] if key.startswith(("extensions-page.", "extension-page."))} | {"commands-page.arguments"}
+    # The page of the extensions is made only when one is listed, and its words are kept for then.
+    used |= {key for key in texts[0] if key.startswith("extensions-page.")}
 
-    def frame(folder, lang, root, page_folder, marked):
+    def frame(folder, lang, root, page_folder):
         """The tokens every page fills: where it is, its other language and the header's links."""
-        depth = page_folder.count("/") + 1 if page_folder else 0
         other = LANGUAGES[1] if folder == "" else LANGUAGES[0]
-        root += "../" * depth
+        home = "../" if page_folder else "./"
+        root += "../" if page_folder else ""
         path = "/".join(p for p in (other[1], page_folder) if p)
-        home = "../" * depth or "./"
         return {"_lang": lang, "_root": root, "_other": root + (path + "/" if path else ""), "_other_lang": other[2],
-                "_home": home, "_pages": header_links(texts[0 if folder == "" else 1], marked, home, used, found)}
+                "_home": home, "_pages": header_links(texts[0 if folder == "" else 1], page_folder, home, used, found)}
 
     for template_name, page_folder in PAGES:
         template = (SOURCE / template_name).read_text(encoding="utf-8")
         for (_, folder, lang, root), text in zip(LANGUAGES, texts):
-            fixed = frame(folder, lang, root, page_folder, page_folder)
+            fixed = frame(folder, lang, root, page_folder)
             if page_folder:
                 translation = Translation(page_folder, folder, lang) if folder else None
                 reference = Reference(data, page_folder, text, lang, used, translation)
@@ -563,28 +479,14 @@ def build(out, list_file=LIST, local=None):
                     translation.report()
             page, anchors = render(template, text, fixed, used)
             pages.append((Path(folder) / page_folder, page, anchors))
-    own = [x for x in found if "version" in x]
     if found:
         template = (SOURCE / "extensions.html.tmpl").read_text(encoding="utf-8")
         for (_, folder, lang, root), text in zip(LANGUAGES, texts):
-            fixed = frame(folder, lang, root, EXTENSIONS, EXTENSIONS) | {"_page": EXTENSIONS + "/"}
+            fixed = frame(folder, lang, root, EXTENSIONS) | {"_page": EXTENSIONS + "/"}
             fixed["_index"], fixed["_cards"] = list_page(found, text, lang, icon, used)
             page, anchors = render(template, text, fixed, used)
             pages.append((Path(folder) / EXTENSIONS, page, anchors))
-    template = (SOURCE / "extension.html.tmpl").read_text(encoding="utf-8")
-    for x in own:
-        page_folder = f"{EXTENSIONS}/{x['name']}"
-        for (_, folder, lang, root), text in zip(LANGUAGES, texts):
-            fixed = frame(folder, lang, root, page_folder, EXTENSIONS)
-            reference = Reference(data | {EXTENSIONS: [x]}, EXTENSIONS, text, lang, used, up="../../")
-            fixed |= {"_page": page_folder + "/", "_text": f"{fixed['_root']}{page_folder}.md", "_heading": escaped(x["name"]),
-                      "_title": escaped(x["name"]) + text["extension-page.title-after"],
-                      "_description": html.escape(x["about"], quote=True).replace("{", "&#123;").replace("}", "&#125;"),
-                      "_lead": reference.prose(x["about"])}
-            fixed["_index"], fixed["_entries"] = reference.render()
-            page, anchors = render(template, text, fixed, used)
-            pages.append((Path(folder) / page_folder, page, anchors))
-    check_links(pages, {f"{EXTENSIONS}/{x['name']}.md" for x in own})
+    check_links(pages)
     unused = set(texts[0]) - used
     if unused:
         raise ValueError(f"keys no page uses: {', '.join(sorted(unused))}")
@@ -600,22 +502,18 @@ def build(out, list_file=LIST, local=None):
     for folder, page, _ in pages:
         (out / folder).mkdir(parents=True, exist_ok=True)
         (out / folder / "index.html").write_text(page, encoding="utf-8")
-    for x in own:
-        (out / EXTENSIONS / f"{x['name']}.md").write_text(x["text"], encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", required=True, type=Path, help="new or empty output directory")
     parser.add_argument("--list", type=Path, default=LIST, help="the list of extensions, in place of the program's own")
-    parser.add_argument("--extensions", type=Path, help="a folder that holds each listed extension under its name, "
-                        "read in place of its repository")
     args = parser.parse_args()
     out = args.output
     try:
         if out.exists() and (not out.is_dir() or any(out.iterdir())):
             raise ValueError("output must be a new or empty directory")
-        build(out, args.list, args.extensions)
+        build(out, args.list)
     except (KeyError, OSError, ValueError) as error:
         parser.exit(1, f"build: {error}\n")
     print(out.resolve() / "index.html")

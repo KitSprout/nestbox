@@ -206,6 +206,7 @@ List the extensions this version of nestbox adds by name, each with what it is f
 | `extensions` | list | the extensions that can be added by name, by name |
 | `extensions[].name` | text | the name it is added by |
 | `extensions[].repository` | text | the address of its repository |
+| `extensions[].homepage` | text | the address of its own page; empty when it names none |
 | `extensions[].description` | text | what it is for, in one line |
 | `schema` | number | the version of this answer's form |
 

@@ -61,8 +61,8 @@ them: the command line, the output with standard error's lines marked `2>`, and 
 
 ## The product page
 
-`site/` builds the product page and its reference pages (commands, events, settings, MCP tools) and the pages of the listed extensions in English and Traditional
-Chinese with Python 3's standard library:
+`site/` builds the product page and its reference pages (commands, events, settings, MCP tools) and the page of the
+listed extensions in English and Traditional Chinese with Python 3's standard library:
 
 - `index.html.tmpl` is the page, and `commands.html.tmpl`, `events.html.tmpl`, `settings.html.tmpl`, `mcp.html.tmpl`
   are the references, each for both languages: `{key}` is a text from the locale file, `{svg:name}` puts `drawings/name.svg`
@@ -72,15 +72,10 @@ Chinese with Python 3's standard library:
   the documents, and stops the build at a part of a form it does not know, so change it together with the generator
   (`go/internal/docgen`). `assets/reference.css` and `assets/reference.js`
   (the filter) belong to these pages alone.
-- The extensions' pages are made from the list of extensions, `go/internal/extension/available.json`, the file the
-  program is built with: `extensions.html.tmpl` is the list and `extension.html.tmpl` the page of one. For each entry
-  the build fetches the extension's repository with `git` at its highest version tag, the one `nestbox extensions add`
-  takes, and reads its manifest and its `docs/commands.md`. That file is written by hand, in the form of
-  `docs/commands.md`: a table of the settings, then each command with tables of its arguments and options and its
-  examples; it is shown in English in both languages. An entry whose files cannot be fetched or read is named by the
-  build and shown on the list with what the list holds, without a page; with an empty list there are no such pages
-  and no link to them. `--list <file>` takes another list, and `--extensions <folder>` reads each extension from the
-  folder of its name there in place of its repository: the site's tests use both, with the example extensions.
+- `extensions.html.tmpl` is the page of the listed extensions, made from `go/internal/extension/available.json`, the
+  file the program is built with. Each entry leads to the page the extension provides, its `homepage` or else its
+  `repository`; the build makes none for it and fetches nothing. With an empty list there is no such page and no link
+  to it. `--list <file>` takes another list, as the site's tests do.
 - The build copies the documents beside the pages, joins those of the references in `llms-full.txt` and writes `llms.txt`, which
   lists them for a program that reads the site.
 - `commands.zh-TW.json`, `events.zh-TW.json`, `settings.zh-TW.json` and `mcp.zh-TW.json` hold the references' Chinese: for each place

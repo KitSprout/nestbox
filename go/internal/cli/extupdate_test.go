@@ -219,6 +219,7 @@ func TestAnExtensionIsAddedByItsNameOnTheList(t *testing.T) {
 	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
 	tagged(t, other, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
 
+	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{}})()
 	if code, out, errOut := manage(env, nil, "extensions", "available"); code != 0 || out != "" || errOut != "No extensions listed.\n" {
 		t.Errorf("an empty list: %d %q %q", code, out, errOut)
 	}
@@ -228,14 +229,14 @@ func TestAnExtensionIsAddedByItsNameOnTheList(t *testing.T) {
 	}
 
 	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{
-		{Name: "fetched", Repository: "file://" + repo, Description: "Fetched from a repository."},
+		{Name: "fetched", Repository: "file://" + repo, Homepage: "https://fetched.example.com/", Description: "Fetched from a repository."},
 		{Name: "renamed", Repository: "file://" + other, Description: "Listed under another name."}}})()
 	if code, out, errOut := manage(env, nil, "extensions", "available"); code != 0 || errOut != "" ||
 		out != "NAME  DESCRIPTION\nfetched  Fetched from a repository.\nrenamed  Listed under another name.\n" {
 		t.Errorf("the list: %d %q %q", code, out, errOut)
 	}
 	if code, out, _ := manage(env, nil, "extensions", "available", "--json"); code != 0 ||
-		!strings.Contains(out, `"repository": "file://`+repo+`"`) || !strings.Contains(out, `"name": "fetched"`) {
+		!strings.Contains(out, `"repository": "file://`+repo+`"`) || !strings.Contains(out, `"homepage": "https://fetched.example.com/"`) || !strings.Contains(out, `"name": "fetched"`) {
 		t.Errorf("the list as JSON: %d %s", code, out)
 	}
 	if code, _, errOut := manage(env, nil, "extensions", "add", "weather"); code != 1 || !strings.HasPrefix(errOut,
