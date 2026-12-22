@@ -109,16 +109,17 @@ func (c *CLI) StartLogin(ctx context.Context) (LoginSession, string, error) {
 	cmd.Env = c.env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
-	err = cmd.Start()
-	slave.Close() // the command holds its own copies
-	if err != nil {
-		master.Close()
+	if err := cmd.Start(); err != nil {
+		closeAll(master, slave)
 		return nil, "", fmt.Errorf("auth login: %w: %w", ErrStart, err)
 	}
 	l := &Login{c: c, cmd: cmd, master: master, done: make(chan struct{}), found: make(chan struct{}), readDone: make(chan struct{})}
 	go l.read()
 	go func() {
 		l.err = cmd.Wait()
+		// Held until the command ended: macOS drops what is still unread
+		// soon after the terminal's last holder closes it.
+		slave.Close()
 		close(l.done)
 	}()
 	select {
