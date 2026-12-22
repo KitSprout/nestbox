@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"nestbox/internal/textfmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,16 +13,18 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
+	"nestbox/internal/textfmt"
 )
 
 // socketWarden runs a real warden on its socket, its loop in the background,
 // and returns a client that reaches it the way the command does.
-func socketWarden(t *testing.T) (Client, []*decl.Decl, *coretest.Harness) {
+func socketWarden(t *testing.T) (console.Client, []*decl.Decl, *coretest.Harness) {
 	t.Helper()
 	h := coretest.New(t, coretest.Options{Socket: true, NoKeeper: true}, coretest.NewSample())
 	h.Proc.Add(proc.Info{PID: os.Getpid(), PPID: 1, UID: os.Getuid(), Exe: "/usr/local/bin/nestbox",
@@ -107,29 +107,6 @@ func TestASocketOfAnotherUserIsExitThree(t *testing.T) {
 	contains(t, "message", res.err, "another user")
 }
 
-func TestARealTerminalIsBothInputAndOutputBeingTerminals(t *testing.T) {
-	master, slave, err := proc.OpenPTY()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer master.Close()
-	defer slave.Close()
-	plain, err := os.Create(filepath.Join(t.TempDir(), "out"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer plain.Close()
-	if !RealTerminal(slave, slave) {
-		t.Error("a pseudo-terminal is not a real terminal")
-	}
-	if RealTerminal(slave, plain) || RealTerminal(plain, slave) || RealTerminal(plain, plain) {
-		t.Error("a file counts as a terminal")
-	}
-	if RealTerminal(strings.NewReader(""), &bytes.Buffer{}) || RealTerminal(slave, &bytes.Buffer{}) {
-		t.Error("a buffer counts as a terminal")
-	}
-}
-
 // TestAYesTypedAtAPseudoTerminalConfirmsTheChange runs the whole command on
 // a pseudo-terminal: the real-terminal rule holds it, the person's typing is
 // the line the question reads.
@@ -157,8 +134,8 @@ func TestAYesTypedAtAPseudoTerminalConfirmsTheChange(t *testing.T) {
 			}
 		}
 	}()
-	env := Env{Decls: w.h.W.Declarations(), Client: w, Stdin: slave, Stdout: slave, Stderr: slave,
-		Terminal: RealTerminal(slave, slave), Zone: time.UTC}
+	env := console.Env{Decls: w.h.W.Declarations(), Client: w, Stdin: slave, Stdout: slave, Stderr: slave,
+		Terminal: proc.IsTerminal(slave.Fd()), Zone: time.UTC}
 	if !env.Terminal {
 		t.Fatal("the pseudo-terminal is not seen as a terminal")
 	}

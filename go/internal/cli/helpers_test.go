@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -132,11 +133,11 @@ func (w *warden) run(terminal bool, typed []func(string) string, args ...string)
 	return runWith(w.t, w, w.h.W.Declarations(), terminal, typed, nil, args...)
 }
 
-func runWith(t *testing.T, c Client, decls []*decl.Decl, terminal bool, typed []func(string) string,
+func runWith(t *testing.T, c console.Client, decls []*decl.Decl, terminal bool, typed []func(string) string,
 	sig chan os.Signal, args ...string) result {
 	t.Helper()
 	var out, errOut safeBuffer
-	env := Env{Decls: decls, Client: c, Stdin: &typist{out: &out, err: &errOut, lines: typed}, Stdout: &out, Stderr: &errOut,
+	env := console.Env{Decls: decls, Client: c, Stdin: &typist{out: &out, err: &errOut, lines: typed}, Stdout: &out, Stderr: &errOut,
 		Terminal: terminal, Zone: time.UTC}
 	clk, stop := pumpClock()
 	defer stop()

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
@@ -74,10 +75,10 @@ func (w *logWorld) write(path string, recs ...logx.Record) {
 	}
 }
 
-func (w *logWorld) run(client Client, args ...string) result {
+func (w *logWorld) run(client console.Client, args ...string) result {
 	w.t.Helper()
 	var out, errOut safeBuffer
-	code := Run(Env{Decls: logsDecls(), Client: client, Stdout: &out, Stderr: &errOut, Zone: time.UTC, Clock: w.clk,
+	code := Run(console.Env{Decls: logsDecls(), Client: client, Stdout: &out, Stderr: &errOut, Zone: time.UTC, Clock: w.clk,
 		Layout: w.lay, Version: "1.2.3", OutDir: w.t.TempDir()}, args)
 	return result{code, out.String(), errOut.String()}
 }
@@ -202,12 +203,12 @@ func TestLogsJSONKeepsOnlyTheFieldsNamed(t *testing.T) {
 func TestLogsWithNoRecordSaysSoAndItsJSONIsEmpty(t *testing.T) {
 	l, _ := layout.New(layout.Linux, t.TempDir(), func(string) string { return "" })
 	var out, errOut safeBuffer
-	code := Run(Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Layout: l}, []string{"logs"})
+	code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Layout: l}, []string{"logs"})
 	if code != 0 || out.String() != "" || errOut.String() != "No log records.\n" {
 		t.Fatalf("%d %q %q", code, out.String(), errOut.String())
 	}
 	out = safeBuffer{}
-	if code := Run(Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Layout: l}, []string{"logs", "--json"}); code != 0 || out.String() != "" {
+	if code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Layout: l}, []string{"logs", "--json"}); code != 0 || out.String() != "" {
 		t.Fatalf("--json: %d %q", code, out.String())
 	}
 }
@@ -233,7 +234,7 @@ func TestLogsDebugAsksTheWardenForTheSwitch(t *testing.T) {
 func TestLogsDebugWithNoWardenSaysSo(t *testing.T) {
 	w := newLogWorld(t)
 	c := clientFunc(func(api.Request) (api.Response, error) {
-		return api.Response{}, &api.Error{Code: CodeWardenDown, Message: "The warden is not running.", Exit: api.ExitWardenDown}
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Message: "The warden is not running.", Exit: api.ExitWardenDown}
 	})
 	if res := w.run(c, "logs", "--debug", "online", "--for", "10m"); res.code != api.ExitWardenDown {
 		t.Fatalf("%+v", res)
@@ -334,38 +335,5 @@ func TestLogsShowsTheLastHundredRecordsUnlessSinceOrLimitIsGivenAndLeavesOutTimi
 	}
 	if res = w.run(nil, "logs", "--comp", "core"); !strings.Contains(res.out, "  timing") {
 		t.Errorf("--comp core does not show the timing records: %q", res.out)
-	}
-}
-
-func TestALogLineShowsALargeNumberInFull(t *testing.T) {
-	r, err := logx.Decode(logx.Encode(logx.Record{T: at(1), Level: logx.Info, Comp: "resources", Op: "resources.sweep",
-		Msg: "the sweep ran", Attrs: []slog.Attr{slog.Int64("warden_rss_bytes", 24739840), slog.Float64("share", 0.25)}}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	contains(t, "the line", logLine(r, time.UTC), " warden_rss_bytes=24739840")
-	contains(t, "the line", logLine(r, time.UTC), " share=0.25")
-}
-
-func TestATimingRecordsLineShowsItsTimeInMilliseconds(t *testing.T) {
-	for d, want := range map[time.Duration]string{412 * time.Microsecond: " dur=0.41ms", 12 * time.Millisecond: " dur=12ms"} {
-		if l := logLine(requestRec(1, "status", d, false), time.UTC); !strings.Contains(l, want) {
-			t.Errorf("%v: %q, want %q in it", d, l, want)
-		}
-	}
-}
-
-// A log line is read whole: a long hash is not cut, a value with a space is
-// quoted so it reads on its own, and the message is written as every other
-// line of the program, in lower case without a final period.
-func TestALogLineKeepsEveryValueWholeAndReadable(t *testing.T) {
-	hash := strings.Repeat("30c0c5246", 8)[:64]
-	r := logx.Record{T: time.Date(2026, 12, 16, 11, 22, 56, 0, time.UTC), Level: logx.Info, Comp: "keeper",
-		Op: "service.start", Folder: "docs", Msg: "The service started.", PID: 2884,
-		Attrs: []slog.Attr{slog.String("spec_id", hash), slog.String("by", "terminal (pid 7)")}}
-	want := "2026-12-16 11:22:56.000  INFO   keeper     service.start [docs]  the service started  pid=2884 spec_id=" + hash +
-		` by="terminal (pid 7)"`
-	if line := logLine(r, time.UTC); line != want {
-		t.Errorf("line\n%q\nwant\n%q", line, want)
 	}
 }

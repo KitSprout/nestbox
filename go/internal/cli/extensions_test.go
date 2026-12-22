@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
@@ -34,7 +36,7 @@ func extensionDecls() []*decl.Decl {
 func runExtension(t *testing.T, home string, args ...string) (code int, out, errOut string) {
 	t.Helper()
 	var o, e strings.Builder
-	code = Run(Env{Decls: extensionDecls(), Stdout: &o, Stderr: &e, Version: "0.3.0",
+	code = Run(console.Env{Decls: extensionDecls(), Stdout: &o, Stderr: &e, Version: "0.3.0",
 		Layout: layout.Layout{Home: home, Data: filepath.Join(home, "data")},
 		Getwd:  func() (string, error) { return home, nil }}, args)
 	return code, o.String(), e.String()
@@ -85,7 +87,12 @@ func TestExtensionsCheckSaysWhatIsWrong(t *testing.T) {
 	}
 	write("set", "", nil)
 	code, out, _ = runExtension(t, home, "extensions", "check", "ext", "--json")
-	var f checkForm
+	var f struct {
+		Name     string     `json:"name"`
+		OK       bool       `json:"ok"`
+		Warnings []string   `json:"warnings"`
+		Error    *api.Error `json:"error"`
+	}
 	if err := json.Unmarshal([]byte(out), &f); err != nil || code != 1 || f.OK || f.Error == nil || f.Name != "set" || len(f.Warnings) != 1 {
 		t.Errorf("as JSON: %d %s", code, out)
 	}
@@ -93,14 +100,14 @@ func TestExtensionsCheckSaysWhatIsWrong(t *testing.T) {
 
 // manage runs a command that asks, with the lines typed at its yes or no,
 // on a terminal that cannot show a menu.
-func manage(env Env, typed []string, args ...string) (int, string, string) {
+func manage(env console.Env, typed []string, args ...string) (int, string, string) {
 	env.Stdin = strings.NewReader(strings.Join(typed, "\n") + "\n")
 	env.Folders = func() []string { return []string{"entry", "web", "docs"} }
 	return runDemo(env, args...)
 }
 
 // inMenu runs a command that shows a menu, with the keys pressed in it.
-func inMenu(env Env, keys string, args ...string) (int, string, string) {
+func inMenu(env console.Env, keys string, args ...string) (int, string, string) {
 	env.Stdin = strings.NewReader(keys)
 	env.Folders = func() []string { return []string{"entry", "web", "docs"} }
 	env.KeysMode = func() (func(), error) { return func() {}, nil }

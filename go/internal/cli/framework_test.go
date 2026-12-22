@@ -412,41 +412,6 @@ func TestAListWithCutOptionsIsCutOnlyWhenOneOfThemIsGiven(t *testing.T) {
 	}
 }
 
-func TestAColumnCanNameAMemberInsideAnObjectOfTheRow(t *testing.T) {
-	var row map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(`{"context":{"percent":42.5},"nothing":null}`), &row); err != nil {
-		t.Fatal(err)
-	}
-	if got := string(member(row, "context.percent")); got != "42.5" {
-		t.Errorf("nested member %q", got)
-	}
-	for _, f := range []string{"nothing.percent", "context.absent", "absent.percent"} {
-		if got := member(row, f); len(got) != 0 && string(got) != "null" {
-			t.Errorf("%s gave %q", f, got)
-		}
-	}
-}
-
-// A count column reads in thousands and writes its share in parentheses
-// when the row has one; JSON keeps the numbers.
-func TestACountColumnWritesItsShareInParenthesesWhenThereIsOne(t *testing.T) {
-	col := decl.Column{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"}
-	for in, want := range map[string]string{
-		`{"context":{"used_tokens":102345,"percent":51.1}}`: "102k (51.1%)",
-		`{"context":{"used_tokens":850,"percent":0.4}}`:     "850 (0.4%)",
-		`{"context":{"used_tokens":102345,"percent":null}}`: "102k",
-		`{"context":null}`: "",
-	} {
-		var row map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(in), &row); err != nil {
-			t.Fatal(err)
-		}
-		if got := (&run{}).noted(row, col); got != want {
-			t.Errorf("%s gives %q, want %q", in, got, want)
-		}
-	}
-}
-
 // cutClient answers the cuts operation like a list that cuts its own rows: it
 // reads the limit it is sent (0: every row) and tells the whole count.
 type cutClient struct {

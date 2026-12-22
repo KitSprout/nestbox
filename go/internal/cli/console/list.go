@@ -1,4 +1,4 @@
-package cli
+package console
 
 import (
 	"encoding/json"
@@ -14,29 +14,25 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-// listOptions are the shared options of output and lists, which filter
-// nothing.
-var listOptions = []string{"json", "plain", "fields", "limit", "q", "help", "all"}
-
-// cut is the number of rows of a list that its default or its --limit
+// Cut is the number of rows of a list that its default or its --limit
 // allows, or -1 for all of them.
-func (r *run) cut(l *decl.List) int {
-	if r.limit >= 0 && l.Limit > 0 {
-		if r.limit == 0 {
+func (r *Run) Cut(l *decl.List) int {
+	if r.Limit >= 0 && l.Limit > 0 {
+		if r.Limit == 0 {
 			return -1
 		}
-		return r.limit
+		return r.Limit
 	}
-	if l.Limit > 0 && !r.plain {
+	if l.Limit > 0 && !r.Plain {
 		return l.Limit
 	}
 	return -1
 }
 
-// showList prints the reply of a command that declares a list: as the table,
+// ShowList prints the reply of a command that declares a list: as the table,
 // as the keys one per line (-q), or as JSON with the cut told in "truncated"
 // and "total".
-func (r *run) showList(c command, data json.RawMessage) int {
+func (r *Run) ShowList(c Command, data json.RawMessage) int {
 	l := c.List
 	var obj map[string]json.RawMessage
 	var raws []json.RawMessage
@@ -47,7 +43,7 @@ func (r *run) showList(c command, data json.RawMessage) int {
 		err = json.Unmarshal(obj[l.Rows], &raws)
 	}
 	if err != nil {
-		r.errf("The reply could not be read: %v.", err)
+		r.Errf("The reply could not be read: %v.", err)
 		return api.ExitError
 	}
 	total := len(raws)
@@ -59,22 +55,22 @@ func (r *run) showList(c command, data json.RawMessage) int {
 			total, truncated = t, t > total
 		}
 	}
-	if n := r.cut(l); n >= 0 && len(raws) > n {
+	if n := r.Cut(l); n >= 0 && len(raws) > n {
 		raws, truncated = raws[:n], true
 	}
 	rows := make([]map[string]json.RawMessage, len(raws))
 	for i, raw := range raws {
 		if err := json.Unmarshal(raw, &rows[i]); err != nil {
-			r.errf("The reply could not be read: %v.", err)
+			r.Errf("The reply could not be read: %v.", err)
 			return api.ExitError
 		}
 	}
 	switch {
-	case r.json:
+	case r.JSON:
 		if code := r.listJSON(l, obj, rows, total, truncated); code != api.ExitOK {
 			return code
 		}
-	case r.quiet:
+	case r.Quiet:
 		key := l.Key
 		if key == "" {
 			key = l.Columns[0].Field
@@ -86,14 +82,14 @@ func (r *run) showList(c command, data json.RawMessage) int {
 					col = c
 				}
 			}
-			r.out.Verbatim(r.cell(row[key], col))
+			r.Out.Verbatim(r.cell(row[key], col))
 		}
 	case len(rows) == 0 && emptyBecause(l, obj) != "":
-		r.out.Notice(emptyBecause(l, obj))
-	case len(rows) == 0 && r.filtered && l.EmptyFiltered != "":
-		r.out.Notice(l.EmptyFiltered)
+		r.Out.Notice(emptyBecause(l, obj))
+	case len(rows) == 0 && r.Filtered && l.EmptyFiltered != "":
+		r.Out.Notice(l.EmptyFiltered)
 	case len(rows) == 0 && l.Empty != "":
-		r.out.Notice(l.Empty)
+		r.Out.Notice(l.Empty)
 	default:
 		r.table(l, rows)
 		if row := footerRow(l, rows); l.Footer != "" && row != nil {
@@ -101,11 +97,11 @@ func (r *run) showList(c command, data json.RawMessage) int {
 			if key == "" {
 				key = l.Columns[0].Field
 			}
-			r.out.Hint(strings.ReplaceAll(l.Footer, "<id>", r.cell(row[key], decl.Column{})))
+			r.Out.Hint(strings.ReplaceAll(l.Footer, "<id>", r.cell(row[key], decl.Column{})))
 		}
 	}
 	if truncated {
-		r.note("... %d more (--limit 0 for all)", total-len(rows))
+		r.Note("... %d more (--limit 0 for all)", total-len(rows))
 	}
 	return api.ExitOK
 }
@@ -113,8 +109,8 @@ func (r *run) showList(c command, data json.RawMessage) int {
 // table prints the rows as the list's table: the columns that are shown,
 // the key columns never cut, the short free text cut first and a sentence
 // written under its row in a window too narrow for it.
-func (r *run) table(l *decl.List, rows []map[string]json.RawMessage) {
-	cols := shownColumns(r, l, rows)
+func (r *Run) table(l *decl.List, rows []map[string]json.RawMessage) {
+	cols := l.Columns
 	header := make([]string, len(cols))
 	var texts, sentences []int
 	for i, col := range cols {
@@ -138,16 +134,16 @@ func (r *run) table(l *decl.List, rows []map[string]json.RawMessage) {
 			whole = append(whole, i)
 		}
 	}
-	r.out.GridSentences(header, body, keyColumns(&decl.List{Key: l.Key, Columns: cols}), texts, whole, sentences)
+	r.Out.GridSentences(header, body, keyColumns(&decl.List{Key: l.Key, Columns: cols}), texts, whole, sentences)
 }
 
 // listJSON prints a list's reply with the rows that are kept, only the
 // members --fields names, and for a list that is cut by default its
 // "truncated" and "total".
-func (r *run) listJSON(l *decl.List, obj map[string]json.RawMessage, rows []map[string]json.RawMessage, total int, truncated bool) int {
+func (r *Run) listJSON(l *decl.List, obj map[string]json.RawMessage, rows []map[string]json.RawMessage, total int, truncated bool) int {
 	kept := make([]map[string]json.RawMessage, len(rows))
 	for i, row := range rows {
-		kept[i] = r.onlyFields(row)
+		kept[i] = r.OnlyFields(row)
 	}
 	var out any = kept
 	if l.Rows != "" {
@@ -157,20 +153,20 @@ func (r *run) listJSON(l *decl.List, obj map[string]json.RawMessage, rows []map[
 			obj["total"], _ = json.Marshal(total)
 		}
 		if _, ok := obj["schema"]; !ok {
-			obj["schema"], _ = json.Marshal(answerSchema)
+			obj["schema"], _ = json.Marshal(Schema)
 		}
 		out = obj
 	}
-	return r.emitJSON(out)
+	return r.EmitJSON(out)
 }
 
-// onlyFields keeps the members --fields names; with no --fields, all of them.
-func (r *run) onlyFields(m map[string]json.RawMessage) map[string]json.RawMessage {
-	if len(r.fields) == 0 {
+// OnlyFields keeps the members --fields names; with no --fields, all of them.
+func (r *Run) OnlyFields(m map[string]json.RawMessage) map[string]json.RawMessage {
+	if len(r.Fields) == 0 {
 		return m
 	}
 	out := map[string]json.RawMessage{}
-	for _, f := range r.fields {
+	for _, f := range r.Fields {
 		if v, ok := m[f]; ok {
 			out[f] = v
 		}
@@ -195,7 +191,7 @@ func member(row map[string]json.RawMessage, field string) json.RawMessage {
 
 // noted is the cell of a column with the member its Note names written
 // after it, when that member has a value.
-func (r *run) noted(row map[string]json.RawMessage, col decl.Column) string {
+func (r *Run) noted(row map[string]json.RawMessage, col decl.Column) string {
 	v := r.cell(member(row, col.Field), col)
 	if col.Left && col.From != "" {
 		v = leftFrom(member(row, col.Field), member(row, col.From), col.Past)
@@ -233,7 +229,7 @@ func (r *run) noted(row map[string]json.RawMessage, col decl.Column) string {
 // cell is the text of one value of a row; a time carries its year, a number
 // of seconds is a duration, a list is its items one after the other and an
 // object its members.
-func (r *run) cell(raw json.RawMessage, col decl.Column) string {
+func (r *Run) cell(raw json.RawMessage, col decl.Column) string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return ""
 	}
@@ -257,16 +253,16 @@ func (r *run) cell(raw json.RawMessage, col decl.Column) string {
 		}
 		if col.Time {
 			if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-				return textfmt.Time(t, r.zone)
+				return textfmt.Time(t, r.Zone)
 			}
 		}
 		if col.Left {
 			if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-				return leftUntil(t.Sub(r.env.Clock.Now()), col.Past)
+				return leftUntil(t.Sub(r.Env.Clock.Now()), col.Past)
 			}
 		}
 		if col.Path {
-			return textfmt.HomePath(s, r.env.Layout.Home)
+			return textfmt.HomePath(s, r.Env.Layout.Home)
 		}
 		return s
 	}
@@ -351,8 +347,8 @@ func leftFrom(until, from json.RawMessage, past string) string {
 	return leftUntil(tu.Sub(tf), past)
 }
 
-// keyHead is the heading, in lower case, of the column -q prints.
-func keyHead(l *decl.List) string {
+// KeyHead is the heading, in lower case, of the column -q prints.
+func KeyHead(l *decl.List) string {
 	key := l.Key
 	if key == "" {
 		key = l.Columns[0].Field
@@ -404,12 +400,6 @@ func keyColumns(l *decl.List) []int {
 		}
 	}
 	return keys
-}
-
-// shownColumns are the columns of the text table: all of them in every run,
-// a column with no value in any row showing "-" in each.
-func shownColumns(_ *run, l *decl.List, _ []map[string]json.RawMessage) []decl.Column {
-	return l.Columns
 }
 
 // emptyBecause is the line of the first of the list's reasons for being

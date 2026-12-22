@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"nestbox/internal/cli/bundle"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/logx"
@@ -50,7 +51,7 @@ func (w *logWorld) bundle(args ...string) (result, map[string]string) {
 	w.t.Helper()
 	dir := w.t.TempDir()
 	var out, errOut safeBuffer
-	code := Run(Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Zone: nil, Clock: w.clk, Layout: w.lay, Version: "1.2.3",
+	code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Zone: nil, Clock: w.clk, Layout: w.lay, Version: "1.2.3",
 		Reader: 1, OutDir: dir}, append([]string{"diag", "bundle"}, args...))
 	res := result{code, out.String(), errOut.String()}
 	m := regexp.MustCompile(`^(\S+) is written \(`).FindStringSubmatch(res.out)
@@ -186,7 +187,7 @@ func TestASecondBundleInTheSameSecondIsWrittenBesideTheFirstNotOverIt(t *testing
 	var paths []string
 	for range 3 {
 		var out, errOut safeBuffer
-		code := Run(Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Clock: w.clk, Layout: w.lay, Version: "1.2.3",
+		code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Clock: w.clk, Layout: w.lay, Version: "1.2.3",
 			Reader: 1, OutDir: dir}, []string{"diag", "bundle"})
 		m := regexp.MustCompile(`^(\S+) is written \(`).FindStringSubmatch(out.String())
 		if code != 0 || m == nil {

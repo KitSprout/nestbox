@@ -78,7 +78,7 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 		return api.ExitError
 	}
 	return cli.Run(cli.Env{Decls: programDecls(), Client: cli.NewClient(lay), Stdin: stdin, Stdout: stdout,
-		Stderr: stderr, Terminal: cli.RealTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
+		Stderr: stderr, Terminal: realTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
 		Exec: syscall.Exec, Offline: func() (cli.Offline, error) { return offline(lay) },
 		FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) },
 		KeysMode: keysMode(stdin, stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
@@ -88,7 +88,7 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 // when stdin and stdout are not both a terminal that draws one (TERM dumb).
 func keysMode(stdin io.Reader, stdout io.Writer) func() (func(), error) {
 	in, ok := stdin.(*os.File)
-	if !ok || !cli.RealTerminal(stdin, stdout) || os.Getenv("TERM") == "dumb" {
+	if !ok || !realTerminal(stdin, stdout) || os.Getenv("TERM") == "dumb" {
 		return nil
 	}
 	return func() (func(), error) { return proc.KeysMode(in.Fd()) }
@@ -156,4 +156,12 @@ func ancestorsHaveClaude() bool {
 		}
 	}
 	return false
+}
+
+// realTerminal says whether a command's input and output are both a
+// terminal: a person's window, not a pipe, a file or a script's output.
+func realTerminal(in io.Reader, out io.Writer) bool {
+	i, ok1 := in.(*os.File)
+	o, ok2 := out.(*os.File)
+	return ok1 && ok2 && proc.IsTerminal(i.Fd()) && proc.IsTerminal(o.Fd())
 }

@@ -1,4 +1,6 @@
-package cli
+// Package claudecmd is nestbox claude: it opens Claude Code in the current
+// folder in place of this process.
+package claudecmd
 
 import (
 	"crypto/rand"
@@ -6,24 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 )
-
-// Offline is what nestbox claude goes by when the warden does not answer:
-// the launch specs the keeper's state file holds, and whether Remote
-// Control is on by the confirmed settings.
-type Offline struct {
-	Specs         []ipc.LaunchSpec
-	RemoteControl bool
-}
 
 // The operations of nestbox claude, and how long it waits for the answer to
 // one: a warden that takes longer is gone round, for Claude Code is also
@@ -47,56 +41,52 @@ type claudeHere struct {
 	RemoteControl bool   `json:"remote_control"`
 }
 
-// runClaude opens Claude Code in the current folder, when a listed folder
+// Open opens Claude Code in the current folder, when a listed folder
 // holds it: this process becomes Claude Code, so it returns only when it did
 // not.
-func runClaude(r *run, args []string) int {
+func Open(r *console.Run, args []string) int {
 	if len(args) > 0 && args[0] == "--" {
 		args = args[1:]
 	}
-	getwd := r.env.Getwd
-	if getwd == nil {
-		getwd = os.Getwd
-	}
-	dir, err := getwd()
+	dir, err := r.Env.Getwd()
 	if err != nil {
-		return r.printError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
+		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
 			Message: "The current folder cannot be read: " + err.Error() + "."})
 	}
-	here, up, err := r.claudeHere(dir)
+	here, up, err := askHere(r, dir)
 	if err != nil {
-		return r.callFailed(err)
+		return r.CallFailed(err)
 	}
 	if here.Folder == "" {
-		return r.printError(&api.Error{Code: api.CodeNotFound, Exit: api.ExitError,
+		return r.PrintError(&api.Error{Code: api.CodeNotFound, Exit: api.ExitError,
 			Message: dir + " is not in a folder nestbox lists.",
-			Where:   "Run 'nestbox add " + shellWord(dir) + "' to list it, then 'nestbox claude' again."})
+			Where:   "Run 'nestbox add " + console.ShellWord(dir) + "' to list it, then 'nestbox claude' again."})
 	}
 	if e := usableClaude(here, up); e != nil {
-		return r.printError(e)
+		return r.PrintError(e)
 	}
 	if !up {
-		r.errOut.Diagnostic("warning", "nestbox is not running or does not answer; Claude Code opens without it.")
+		r.ErrOut.Diagnostic("warning", "nestbox is not running or does not answer; Claude Code opens without it.")
 	}
-	plan := planClaude(args, here.RemoteControl, r.env.Terminal)
+	plan := planClaude(args, here.RemoteControl, r.Env.Terminal)
 	if plan.listed && up {
 		// A refusal (run by a session, no terminal of its own) does not stop
 		// the opening: the session is then not in the list.
-		_, _ = r.askClaude(opOpened, map[string]string{"dir": dir, "session_id": plan.session, "version": here.Version})
+		_, _ = askClaude(r, opOpened, map[string]string{"dir": dir, "session_id": plan.session, "version": here.Version})
 	}
-	if r.env.Exec == nil {
-		return r.printError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "Claude Code cannot be opened here."})
+	if r.Env.Exec == nil {
+		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "Claude Code cannot be opened here."})
 	}
-	err = r.env.Exec(here.Exe, append([]string{here.Exe}, plan.args...), claudeEnv(r.env.Environ, here.ConfigDir))
-	return r.printError(&api.Error{Code: "claude_unavailable", Exit: api.ExitNoClaude,
+	err = r.Env.Exec(here.Exe, append([]string{here.Exe}, plan.args...), claudeEnv(r.Env.Environ(), here.ConfigDir))
+	return r.PrintError(&api.Error{Code: "claude_unavailable", Exit: api.ExitNoClaude,
 		Message: fmt.Sprintf("%s could not be started: %v.", here.Exe, err)})
 }
 
-// claudeHere asks the warden about dir; up is false when the answer is made
+// askHere asks the warden about dir; up is false when the answer is made
 // from what the keeper's state file holds. The error is the reason when
 // neither tells anything.
-func (r *run) claudeHere(dir string) (here claudeHere, up bool, err error) {
-	resp, err := r.askClaude(opClaudeHere, map[string]string{"dir": dir})
+func askHere(r *console.Run, dir string) (here claudeHere, up bool, err error) {
+	resp, err := askClaude(r, opClaudeHere, map[string]string{"dir": dir})
 	if err == nil && !resp.OK {
 		err = errors.New("no reason given")
 		if resp.Error != nil {
@@ -109,19 +99,19 @@ func (r *run) claudeHere(dir string) (here claudeHere, up bool, err error) {
 		}
 	}
 	var e *api.Error
-	if errors.As(err, &e) && (e.Code == CodeOtherUser || e.Code == CodeNotInstalled) || r.env.Offline == nil {
+	if errors.As(err, &e) && (e.Code == console.CodeOtherUser || e.Code == console.CodeNotInstalled) || r.Env.Offline == nil {
 		return claudeHere{}, false, err
 	}
-	off, offErr := r.env.Offline()
+	off, offErr := r.Env.Offline()
 	if offErr != nil || len(off.Specs) == 0 {
 		return claudeHere{}, false, err
 	}
-	return off.at(dir), false, nil
+	return offlineHere(off, dir), false, nil
 }
 
-// at is what the specs say of dir: the folder that holds it, with the entry's
+// offlineHere is what the specs say of dir: the folder that holds it, with the entry's
 // executable, as every service's version but one on trial is the entry's.
-func (o Offline) at(dir string) claudeHere {
+func offlineHere(o console.Offline, dir string) claudeHere {
 	dirs := []string{dir}
 	if real, err := fsx.RealPath(dir); err == nil {
 		dirs = append(dirs, real)
@@ -160,23 +150,23 @@ func usableClaude(h claudeHere, up bool) *api.Error {
 }
 
 // askClaude is call with nestbox claude's own short wait for the answer.
-func (r *run) askClaude(op string, args any) (api.Response, error) {
+func askClaude(r *console.Run, op string, args any) (api.Response, error) {
 	type answer struct {
 		resp api.Response
 		err  error
 	}
 	got := make(chan answer, 1)
 	go func() {
-		resp, err := r.call(op, args)
+		resp, err := r.Call(op, args)
 		got <- answer{resp, err}
 	}()
-	t := r.env.Clock.NewTimer(claudeTimeout)
+	t := r.Env.Clock.NewTimer(claudeTimeout)
 	defer t.Stop()
 	select {
 	case a := <-got:
 		return a.resp, a.err
 	case <-t.C():
-		return api.Response{}, &api.Error{Code: CodeWardenDown, Exit: api.ExitWardenDown,
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
 			Message: fmt.Sprintf("The nestbox warden did not answer within %s.", claudeTimeout)}
 	}
 }
@@ -276,16 +266,13 @@ func newUUID() string {
 // nestbox gives its services (the command may be typed inside a session of
 // one), with its updates off, which are nestbox's, and with the config
 // folder install set.
-func claudeEnv(environ func() []string, configDir string) []string {
-	if environ == nil {
-		environ = os.Environ
-	}
+func claudeEnv(environ []string, configDir string) []string {
 	set := map[string]string{"DISABLE_AUTOUPDATER": "1", "DISABLE_UPDATES": "1"}
 	if configDir != "" {
 		set["CLAUDE_CONFIG_DIR"] = configDir
 	}
 	var out []string
-	for _, kv := range environ() {
+	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
 		if _, ours := set[k]; ours || strings.HasPrefix(k, "NESTBOX_") || k == "CLAUDE_CODE_PLUGIN_DIRS" {
 			continue
@@ -298,16 +285,3 @@ func claudeEnv(environ func() []string, configDir string) []string {
 	slices.Sort(out)
 	return out
 }
-
-// shellWord writes a path so that a shell reads it back as one word.
-func shellWord(p string) string {
-	if plainWord.MatchString(p) {
-		return filepath.Clean(p)
-	}
-	return `"` + shellSpecial.ReplaceAllString(p, `\$0`) + `"`
-}
-
-var (
-	plainWord    = regexp.MustCompile(`^[\pL\pN_@%+:,./-]+$`)
-	shellSpecial = regexp.MustCompile("[\"\\\\$`]")
-)
