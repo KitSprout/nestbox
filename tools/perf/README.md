@@ -47,7 +47,9 @@ less old, of the medians. A case is marked `slower` only when it is all of
 Every difference is printed, marked or not: with `--against` an older release, small ones that added up over several
 versions show. Below about 10 ms the 1 ms decides alone.
 
-`logs` reads the host's whole log files, which grow during the run, so it is slower with more runs.
+`logs` reads the host's whole log files, which grow during the run, so it is slower with more runs. A version with cases
+the other does not have also writes more records, and its `logs` can be marked `slower` for that alone: before looking
+for a cause in the program, run both versions' `nestbox logs` on a copy of the same log files.
 
 The hosts are kept up by `TestHostsForComparingVersions` in `go/internal/app/integration/`, which only this program
 runs. The tool's own tests start no host: `cd tools/perf && go test ./...`.
