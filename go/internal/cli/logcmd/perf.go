@@ -39,7 +39,22 @@ func Perf(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	rows := timings.Rows()
 	if r.JSON {
+		// The answer is a list, as it always was; --fields chooses in each row.
 		b, _ := json.Marshal(rows)
+		if len(r.Fields) > 0 {
+			var all []map[string]any
+			_ = json.Unmarshal(b, &all)
+			kept := make([]map[string]any, len(all))
+			for i, row := range all {
+				kept[i] = map[string]any{}
+				for _, f := range r.Fields {
+					if v, ok := row[f]; ok {
+						kept[i][f] = v
+					}
+				}
+			}
+			return r.EmitJSON(kept)
+		}
 		return r.PrintJSON(b)
 	}
 	if len(rows) == 0 {

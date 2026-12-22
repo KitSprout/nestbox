@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/extension"
 )
 
@@ -192,5 +194,19 @@ func TestAnUpdateNeverStepsBackToAnEarlierTag(t *testing.T) {
 	if code, _, errOut := manage(env, nil, "extensions", "update", "fetched"); code != 1 || errOut !=
 		"error: fetched stays at version 1.1.0: the highest version tag of its repository is v1.0.0, an earlier one\n" {
 		t.Errorf("stepped back: %d %q", code, errOut)
+	}
+	// All of them with --json: one answer, with each failure and what was
+	// done to the others.
+	code, out, _ := manage(env, nil, "extensions", "update", "--json")
+	var answer struct {
+		Error   api.Error
+		Errors  []api.Error
+		Message string
+		Schema  int
+	}
+	if err := json.Unmarshal([]byte(out), &answer); err != nil || code != 1 || len(answer.Errors) != 1 || answer.Schema != 1 ||
+		answer.Error.Message != answer.Errors[0].Message || !strings.HasPrefix(answer.Error.Message, "fetched stays at version 1.1.0") ||
+		!strings.HasPrefix(answer.Message, "demo runs in place from ") {
+		t.Errorf("all with --json: %d %v\n%s", code, err, out)
 	}
 }

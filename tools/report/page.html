@@ -171,7 +171,7 @@ if(D.resources.disk)bars('disk',D.resources.disk.map(r=>({n:r.name,v:r.mb,t:mb(r
 
 // Tests
 if(D.tests.packages){$('testsS').textContent=D.tests.ran;tiles('testsT',D.tests.tiles);
-D.tests.packages.forEach(r=>{const e=el('div','row'),m=el('div','meter'),i=el('i',r.share>=90?'w':'');i.style.width=Math.min(100,r.share)+'%';m.append(i);e.append(el('div','n',r.name),m,el('div','v',r.share+'%'));hint(e,r.share+'%',[r.name,r.seconds+' s of '+r.budget+' s']);$('bud').append(e)})}
+D.tests.packages.forEach(r=>{const e=el('div','row'),m=el('div','meter'),i=el('i',r.near?'w':'');i.style.width=Math.min(100,r.share)+'%';m.append(i);e.append(el('div','n',r.name),m,el('div','v',r.share+'%'));hint(e,r.share+'%',[r.name,r.seconds+' s of '+r.budget+' s']);$('bud').append(e)})}
 else empty('bud','Not measured yet: cd tools/gate && go run . all');
 
 if(D.missing.length){const c=el('div','card'),u=el('ul');c.append(el('h3','','Not in this report'));D.missing.forEach(m=>u.append(el('li','',m)));c.append(u);$('missing').append(c)}

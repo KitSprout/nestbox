@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/extension"
+	"nestbox/internal/textfmt"
 )
 
 // steps adds, updates and prepares extensions again for this command.
@@ -47,14 +48,33 @@ func Update(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.Result("No extensions installed.")
 	}
 	var done []string
+	var failed []*api.Error
 	code := api.ExitOK
 	for _, name := range names {
 		said, e := update(r, name, back)
-		if e != nil {
+		switch {
+		case e == nil:
+			done = append(done, said)
+		case r.JSON && len(names) > 1:
+			failed = append(failed, e) // one answer for all of them, below
+		default:
 			code = r.PrintError(e)
-			continue
 		}
-		done = append(done, said)
+	}
+	if len(failed) > 0 {
+		// "error" is the first one, as a single extension's answer has it;
+		// "errors" has each, and "message" what was done to the others.
+		errs := make([]api.Error, len(failed))
+		for i, e := range failed {
+			errs[i] = *e
+			errs[i].Message = textfmt.DiagnosticText(e.Message)
+		}
+		answer := map[string]any{"error": errs[0], "errors": errs, "schema": console.Schema}
+		if len(done) > 0 {
+			answer["message"] = strings.Join(done, "\n")
+		}
+		r.EmitJSON(answer)
+		return api.ExitError
 	}
 	if len(done) > 0 {
 		r.Result("%s", strings.Join(done, "\n"))

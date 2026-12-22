@@ -49,6 +49,8 @@ func TestEverySourceIsReadAndTheOnesMissingAreNamed(t *testing.T) {
 {"t":"2026-12-21T06:00:04Z","event":"Stop","outcome":"refused","code":"plugin_protocol"}
 {"t":"2026-12-21T06:00:05Z","event":"Stop","outcome":"error","code":"deadline"}
 {"t":"2026-12-21T06:0`)
+	// The tool process's trace lies beside the hooks' and is not counted.
+	write(t, filepath.Join(data, "logs", "hooks", "tools-20261221.jsonl"), `{"t":"2026-12-21T06:00:00Z","event":"tool","outcome":"error","code":"deadline"}`+"\n")
 	sweep := `{"t":"%s","op":"resources.sweep","warden_rss_bytes":%s,"keeper_rss_bytes":2e7,"warden_cpu_ms":5}` + "\n"
 	write(t, filepath.Join(data, "logs", "warden.jsonl"), fmt.Sprintf(sweep, "2026-12-22T03:00:00Z", "31000000"))
 	write(t, filepath.Join(data, "logs", "warden-20261222T000000.000Z.jsonl"), fmt.Sprintf(sweep, "2026-12-21T03:00:00Z", "30000000")+
@@ -126,6 +128,9 @@ func TestDiskUseIsAddedUpByKindAndAFileWithTwoNamesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]float64{"Claude Code versions": 1, "nestbox versions": 1, "Logs": 2, "Database": 2, "Database copies": 1, "Everything else": 1}
+	if len(got) != len(want) {
+		t.Errorf("%d kinds, want %d: %+v", len(got), len(want), got)
+	}
 	for _, d := range got {
 		if d.MB != want[d.Name] {
 			t.Errorf("%s %v MB, want %v", d.Name, d.MB, want[d.Name])

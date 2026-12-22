@@ -81,9 +81,12 @@ func judge(name string, s sides) caseResult {
 	ms := round(r.New.Median - old.Median)
 	pct := round(100 * (r.New.Median - old.Median) / old.Median)
 	r.Old, r.ChangeMS, r.ChangePct = &old, &ms, &pct
-	if d := math.Abs(ms); d >= slowerMS && d >= slowerShare*old.Median && d > math.Abs(r.NoiseMS) {
+	// Judged on the medians as measured: a rounded one could reach a limit
+	// the measured one stays under.
+	was, is := percentile(s.Old, 50), percentile(s.New, 50)
+	if d := math.Abs(is - was); d >= slowerMS && d >= slowerShare*was && d > math.Abs(percentile(s.Same, 50)-is) {
 		r.Verdict = slower
-		if ms < 0 {
+		if is < was {
 			r.Verdict = faster
 		}
 	}

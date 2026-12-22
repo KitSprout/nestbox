@@ -17,7 +17,7 @@ type testResults struct {
 	MeasuredAt string      `json:"measured_at"`
 	OS         string      `json:"os"`
 	Commit     string      `json:"commit"`
-	Changed    bool        `json:"changed"` // the tree differed from the commit
+	Changed    bool        `json:"changed"` // the program's module, go/, differed from the commit
 	Runs       []runResult `json:"runs"`
 }
 
@@ -45,16 +45,21 @@ func resultOf(kind string, run *testRun, classes map[string]string) runResult {
 		Budget: map[string]float64{"plain": totalBudget, "integration": integrationBudget}[kind]}
 	for _, path := range sortedPkgs(run) {
 		p := run.pkgs[path]
+		failed := 0
 		for _, t := range p.tests {
 			switch {
-			case t.failed:
-				res.Failed++
+			case t.failed, !t.ended: // one that never ended went down with its package
+				failed++
 			case t.skipped:
 				res.Skipped++
 			default:
 				res.Passed++
 			}
 		}
+		if p.failed && failed == 0 {
+			failed = 1 // it failed outside any test, as when it does not compile
+		}
+		res.Failed += failed
 		if kind != "integration" {
 			res.Packages = append(res.Packages, packageTime{path, hundredths(p.elapsed), packageBudget(classes[path], kind == "race")})
 		}

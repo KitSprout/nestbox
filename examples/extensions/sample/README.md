@@ -4,7 +4,7 @@ An example extension of nestbox in Python that needs a package: dated text entri
 how an extension describes its environment, and uses most fields of the manifest.
 
     nestbox extensions check examples/extensions/sample    # the manifest, and the way it will be prepared first
-    nestbox extensions add examples/extensions/sample      # prepares it with uv, or with pip, then asks its settings
+    nestbox extensions add examples/extensions/sample      # asks its settings, then prepares it with uv, or with pip
     nestbox sample add call the venue
     nestbox sample list
 

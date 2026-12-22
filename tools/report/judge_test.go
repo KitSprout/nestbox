@@ -132,10 +132,16 @@ func TestTheHooksTileTellsWhyASignalWasNotSentAtOnce(t *testing.T) {
 	s := whole()
 	s.hooks = &hookCounts{Sent: 1200, Kept: 3, NoAnswer: 2, Refused: 1}
 	want := "1,203 taken, 3 of them kept and read later (2 had no answer in time); 1 refused, from a Claude Code that nestbox does not keep"
+	found := false
 	for _, x := range judge(s, noon).Use.Tiles {
-		if x.Label == "Hook signals lost" && x.Note != want {
-			t.Errorf("%q", x.Note)
+		if x.Label == "Hook signals lost" {
+			if found = true; x.Note != want {
+				t.Errorf("%q", x.Note)
+			}
 		}
+	}
+	if !found {
+		t.Error("no tile of the hook signals")
 	}
 }
 
@@ -163,8 +169,8 @@ func TestAMissingSourceIsNotTakenForAGoodResult(t *testing.T) {
 				t.Errorf("without %s: %s is %s, %q", id, a.ID, a.State, a.Text)
 			}
 		}
-		if _, err := render(p); err != nil || len(p.Missing) != 1 {
-			t.Errorf("without %s: %v, missing %q", id, err, p.Missing)
+		if b, err := render(p); err != nil || len(p.Missing) != 1 || !strings.Contains(string(b), id+": gone") {
+			t.Errorf("without %s: %v, missing %q, on the page: %v", id, err, p.Missing, strings.Contains(string(b), id+": gone"))
 		}
 	}
 	p := judge(&sources{from: ago(time.Hour)}, noon)
@@ -250,5 +256,17 @@ func TestWordsForNumbersAndTimes(t *testing.T) {
 		if got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
+	}
+}
+
+func TestUseIsNotGoodWhenAPartOfItWasNotRead(t *testing.T) {
+	s := whole()
+	s.states, s.useGaps = nil, []string{"when folders were online"}
+	if a := aspectOf(judge(s, noon), "use"); a.State != unmeasured || !strings.Contains(a.Text, "when folders were online") {
+		t.Errorf("without the states: %s %q", a.State, a.Text)
+	}
+	s.hooks = &hookCounts{Lost: 1}
+	if a := aspectOf(judge(s, noon), "use"); a.State != look {
+		t.Errorf("what was found wrong stays: %s %q", a.State, a.Text)
 	}
 }

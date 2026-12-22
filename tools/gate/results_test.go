@@ -55,3 +55,18 @@ func TestTheResultsOfAWholeRunAreKeptInOneFile(t *testing.T) {
 		t.Errorf("left beside it: %q", left)
 	}
 }
+
+func TestAPackageThatFailsOutsideATestAndATestWithoutAnEndCountAsFailed(t *testing.T) {
+	run := parseTestEvents(strings.NewReader(`
+{"Action":"output","Package":"m/a","Output":"a.go:1: undefined: x\n"}
+{"Action":"fail","Package":"m/a","Elapsed":0}
+{"Action":"run","Package":"m/b","Test":"TestOne"}
+{"Action":"pass","Package":"m/b","Test":"TestOne","Elapsed":0.1}
+{"Action":"run","Package":"m/b","Test":"TestTwo"}
+{"Action":"output","Package":"m/b","Test":"TestTwo","Output":"panic: gone\n"}
+{"Action":"fail","Package":"m/b","Elapsed":0.2}
+`))
+	if got := resultOf("plain", run, nil); got.Passed != 1 || got.Failed != 2 || got.Skipped != 0 {
+		t.Errorf("%+v", got)
+	}
+}

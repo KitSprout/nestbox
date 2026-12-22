@@ -153,6 +153,12 @@ func New(env Env, args []string) *Run {
 	if env.Stdin == nil {
 		env.Stdin = strings.NewReader("")
 	}
+	if env.Stdout == nil {
+		env.Stdout = os.Stdout
+	}
+	if env.Stderr == nil {
+		env.Stderr = os.Stderr
+	}
 	if env.Clock == nil {
 		env.Clock = clock.Real()
 	}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -33,6 +34,9 @@ type sources struct {
 	perf    *perfFile
 	tests   *testFile
 	missing []string
+	// useGaps are the sources of Use that could not be read, while the
+	// status could.
+	useGaps []string
 }
 
 type hostStatus struct {
@@ -173,8 +177,15 @@ func collect(ctx context.Context, o options, since, now time.Time) *sources {
 		}
 	}
 	back := fmt.Sprintf("%dh", int(now.Sub(since).Hours()))
-	ask := func(what string, into any, args ...string) {
-		miss(what, askNestbox(ctx, o.nestbox, into, append(args, "--json")...))
+	ask := func(what string, into any, args ...string) error {
+		err := askNestbox(ctx, o.nestbox, into, append(args, "--json")...)
+		miss(what, err)
+		return err
+	}
+	gap := func(what string, err error) {
+		if err != nil {
+			s.useGaps = append(s.useGaps, what)
+		}
 	}
 	var status hostStatus
 	if err := askNestbox(ctx, o.nestbox, &status, "status", "--json"); err != nil {
@@ -182,12 +193,12 @@ func collect(ctx context.Context, o options, since, now time.Time) *sources {
 	} else {
 		s.status = &status
 		var states struct{ States []folderState }
-		ask("when folders were online", &states, "folders", "states", "--since", back, "--limit", "0")
+		gap("when folders were online", ask("when folders were online", &states, "folders", "states", "--since", back, "--limit", "0"))
 		var history struct{ Days []folderDay }
-		ask("the restarts", &history, "folders", "history", "--since", back, "--limit", "0")
+		gap("the restarts", ask("the restarts", &history, "folders", "history", "--since", back, "--limit", "0"))
 		var events struct{ Events []event }
-		ask("the events", &events, "events", "--all", "--limit", "0")
-		ask("the request timings", &s.ops, "diag", "perf", "--since", back)
+		gap("the events", ask("the events", &events, "events", "--all", "--limit", "0"))
+		_ = ask("the request timings", &s.ops, "diag", "perf", "--since", back)
 		s.states, s.history, s.events = states.States, history.Days, events.Events
 		if first := firstRecord(s.states); first.After(since) {
 			s.from = first
@@ -196,6 +207,9 @@ func collect(ctx context.Context, o options, since, now time.Time) *sources {
 	var err error
 	s.hooks, err = readHooks(filepath.Join(o.data, "logs", "hooks"), s.from)
 	miss("the hooks", err)
+	if s.status != nil {
+		gap("the hooks", err)
+	}
 	s.own, err = readOwn(filepath.Join(o.data, "logs"), since)
 	miss("nestbox's own figures", err)
 	s.disk, err = readDisk(o.data)
@@ -280,7 +294,8 @@ func eachLine[T any](files []string, each func(T)) error {
 // readHooks counts the hook runs since a time. The self-test, which checks
 // each minute that the hooks work, carries no signal.
 func readHooks(dir string, since time.Time) (*hookCounts, error) {
-	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	// The tool process's traces lie in the same folder.
+	files, _ := filepath.Glob(filepath.Join(dir, "hooks-*.jsonl"))
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no records in %s", dir)
 	}
@@ -369,7 +384,7 @@ func readDisk(data string) ([]disk, error) {
 		at := len(kinds)
 		for i, k := range kinds {
 			for _, u := range k.under {
-				if strings.HasPrefix(rel, u+"/") || u == "state/nestbox.db" && strings.HasPrefix(rel, u) {
+				if strings.HasPrefix(rel, u+"/") || u == "state/nestbox.db" && slices.Contains([]string{u, u + "-wal", u + "-shm"}, rel) {
 					at = i
 				}
 			}

@@ -282,6 +282,30 @@ func TestDiagPerfSummarisesEachKindOfRequestTheSlowestFirst(t *testing.T) {
 		got[1].Count != 100 || got[1].Failures != 10 || got[1].P50Ms != 5 {
 		t.Fatalf("%v %+v", err, got)
 	}
+	chosen := w.run(nil, "diag", "perf", "--json", "--since", "2h", "--fields", "op,count")
+	if strings.TrimSpace(chosen.out) != `[{"count":1,"op":"usage"},{"count":100,"op":"status"}]` {
+		t.Errorf("--fields chooses in each row: %q", chosen.out)
+	}
+}
+
+func TestALogFileThatCannotBeReadToItsEndIsSaid(t *testing.T) {
+	w := newLogWorld(t)
+	w.seed()
+	f, err := os.OpenFile(w.lay.WardenLog(), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(strings.Repeat("x", 2<<20) + "\n"); err != nil { // a line no record has
+		t.Fatal(err)
+	}
+	f.Close()
+	name := filepath.Base(w.lay.WardenLog())
+	if res := w.run(nil, "logs"); res.code != api.ExitError || res.out == "" || !strings.Contains(res.err, "the logs were not read to their end: "+name) {
+		t.Errorf("logs shows what it read and says so: %d %q", res.code, res.err)
+	}
+	if res := w.run(nil, "diag", "perf"); res.code != api.ExitError || res.out != "" || !strings.Contains(res.err, "the logs could not be read: "+name) {
+		t.Errorf("diag perf gives no figures of a part: %d %q", res.code, res.err)
+	}
 }
 
 func TestDiagPerfWithNoTimingsSaysSo(t *testing.T) {

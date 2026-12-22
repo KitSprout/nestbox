@@ -40,7 +40,7 @@ that is later than the days asked for.
 | use | less than 99% of the time online, an unplanned restart, a hook signal lost, or an event still open |
 | speed | a hook takes over 100 ms in 5 of 100 runs, or `tools/perf` marked a case `slower` |
 | resources | the warden and the keeper take over 150 MB together, the warden over 2% of one core, or its memory on the last day is half as much again as on the first, and 20 MB more |
-| tests | a test failed, or a package, or all tests together, used over 90% of the time budget |
+| tests | a test failed, or a package, or all tests together, used 90% of the time budget or more |
 
 The time a folder was turned off, or the host or Nestbox was not running, counts neither as online nor as offline. A
 hook signal that was kept in a file until the warden read it is not lost; the page says how many of those had no answer

@@ -1,22 +1,24 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestARunGivesItsTimeItsExitCodeAndWhatItPrinted(t *testing.T) {
-	s := run(command{Args: []string{"/bin/sh", "-c", "cat; echo problem >&2; exit 3"}, Stdin: "hello"})
+	s := run(context.Background(), command{Args: []string{"/bin/sh", "-c", "cat; echo problem >&2; exit 3"}, Stdin: "hello"})
 	if s.Exit != 3 || s.MS <= 0 || s.Out != "hello" || !strings.Contains(s.Err, "problem") {
 		t.Fatalf("%+v", s)
 	}
-	if s := run(command{Args: []string{"/nonexistent/program"}}); s.Exit != -1 || s.Err == "" {
+	if s := run(context.Background(), command{Args: []string{"/nonexistent/program"}}); s.Exit != -1 || s.Err == "" {
 		t.Fatalf("a program that does not start: %+v", s)
 	}
-	if s := run(command{Args: []string{"/bin/sh", "-c", "echo $A"}, Env: []string{"A=b"}}); s.Out != "b\n" {
+	if s := run(context.Background(), command{Args: []string{"/bin/sh", "-c", "echo $A"}, Env: []string{"A=b"}}); s.Out != "b\n" {
 		t.Fatalf("the environment: %+v", s)
 	}
 }
@@ -42,7 +44,7 @@ func TestTheRunnerInASessionRunsWhatItIsToldUntilTheConnectionCloses(t *testing.
 		t.Fatalf("the runner of side %q", r.side)
 	}
 	for _, code := range []string{"0", "4"} {
-		s, err := r.run(command{Args: []string{"/bin/sh", "-c", "exit " + code}})
+		s, err := r.run(context.Background(), command{Args: []string{"/bin/sh", "-c", "exit " + code}})
 		if err != nil || (s.Exit == 0) != (code == "0") {
 			t.Fatalf("exit %s: %+v, %v", code, s, err)
 		}
@@ -73,6 +75,14 @@ func TestEveryRoundRunsEveryCaseOnEverySideOnce(t *testing.T) {
 	if len(got) != 8 || n[[2]int{0, 0}] != 3 || n[[2]int{0, 1}] != 3 || n[[2]int{1, 0}] != 2 {
 		t.Fatalf("runs %v", n)
 	}
+	// Each job is in every round while it has runs left: three, three, two.
+	var sizes []int
+	for _, round := range rounds(plan) {
+		sizes = append(sizes, len(round))
+	}
+	if !slices.Equal(sizes, []int{3, 3, 2}) {
+		t.Fatalf("the rounds have %v jobs", sizes)
+	}
 }
 
 func TestAHookTheWardenDidNotTakeIsAnError(t *testing.T) {
@@ -92,5 +102,19 @@ func TestAHookTheWardenDidNotTakeIsAnError(t *testing.T) {
 	write(taken + "\n" + `{"t":"2026-01-01T10:00:01.000Z","event":"Stop","outcome":"refused","code":"not_allowed"}` + "\n")
 	if _, err := takenHooks(dir, begun); err == nil || !strings.Contains(err.Error(), "refused (not_allowed)") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestOnlyAnUnknownCommandToolOrHookCountsAsNotInTheOldVersion(t *testing.T) {
+	for wrong, want := range map[string]bool{
+		`exit 2 error: unknown command "notes list"`:                          true,
+		`the call failed: {"text":"nestbox has no tool \"ext_notes_list\"."}`: true,
+		"exit -1 the plugin has no such hook":                                 true,
+		"exit 1 error: nestbox is not running":                                false,
+		"exit -1 signal: killed":                                              false,
+	} {
+		if absent(wrong) != want {
+			t.Errorf("%q: absent is %v", wrong, !want)
+		}
 	}
 }

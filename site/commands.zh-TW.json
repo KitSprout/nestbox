@@ -236,8 +236,8 @@
     "to": "回報問題用的時間統計與報告封存檔。"
   },
   "diag perf/help": {
-    "en": "Show, from the timing records of the logs, how often nestbox answered each kind of request, how often it failed, and the p50, p95, p99 and maximum time the answer took, the slowest kind first.",
-    "to": "依日誌的計時紀錄，顯示 Nestbox 回應每種要求的次數、失敗次數，以及回應時間的 p50、p95、p99 與最大值，最慢的排在最前面。"
+    "en": "Show, from the timing records of the logs, how often nestbox answered each kind of request, how often it failed, and the p50, p95, p99 and maximum time the answer took, the kind with the highest p95 first.",
+    "to": "依日誌的計時紀錄，顯示 Nestbox 回應每種要求的次數、失敗次數，以及回應時間的 p50、p95、p99 與最大值，p95 最高的排在最前面。"
   },
   "diag perf/details/1": {
     "en": "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). A request is what a command, a tool or a hook asks nestbox; the time is nestbox's own, without the start of the program that asked. `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as `2026-12-12 14:00`.",

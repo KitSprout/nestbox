@@ -92,6 +92,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := os.WriteFile(file, page, 0o600); err != nil { // it names the host and its folders
 		return fail(err)
 	}
+	if err := os.Chmod(file, 0o600); err != nil { // a file that was there kept its mode
+		return fail(err)
+	}
 	for _, m := range src.missing {
 		fmt.Fprintln(stderr, "not in the report:", m)
 	}

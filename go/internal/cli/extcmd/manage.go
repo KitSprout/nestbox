@@ -89,7 +89,11 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	if !shown {
 		var missing []string
 		if a, missing = ask.Defaults(m); len(missing) > 0 {
-			return noMenu(r, fmt.Sprintf("%s needs a value for %q, which is given in a menu", name, missing[0]), "extensions add "+console.TypedPath(p.Args[0]))
+			again := "extensions add " + console.TypedPath(p.Args[0])
+			if name != m.Name {
+				again += " --as " + name
+			}
+			return noMenu(r, fmt.Sprintf("%s needs a value for %q, which is given in a menu", name, missing[0]), again)
 		}
 		r.Prose().Blank()
 		r.Prose().Fields(ask.Rows(m, a))
@@ -267,6 +271,10 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	now, e := open(r, x.Name)
 	if e != nil {
 		return r.PrintError(e)
+	}
+	if now.Manifest == nil || now.Record.Version != x.Record.Version {
+		// The answers were given for the version the menu showed.
+		return r.PrintError(failure("%s was updated meanwhile and is not changed; run 'nestbox extensions set %s' again", x.Name, x.Name))
 	}
 	rec := now.Record
 	rec.Settings, rec.Allowed = a.Settings, a.Allowed

@@ -43,6 +43,7 @@ type testResult struct {
 	elapsed float64
 	failed  bool
 	skipped bool
+	ended   bool // it passed, failed or was skipped: its last event came
 	output  []string
 }
 
@@ -127,9 +128,9 @@ func parseTestEvents(r io.Reader) *testRun {
 			t.output = append(t.output, ev.Output)
 		case sub:
 		case ev.Action == "pass" || ev.Action == "skip":
-			t.elapsed, t.skipped = ev.Elapsed, ev.Action == "skip"
+			t.elapsed, t.skipped, t.ended = ev.Elapsed, ev.Action == "skip", true
 		case ev.Action == "fail":
-			t.elapsed, t.failed = ev.Elapsed, true
+			t.elapsed, t.failed, t.ended = ev.Elapsed, true, true
 		}
 	}
 	return run
