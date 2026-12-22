@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
@@ -34,7 +36,7 @@ func extensionDecls() []*decl.Decl {
 func runExtension(t *testing.T, home string, args ...string) (code int, out, errOut string) {
 	t.Helper()
 	var o, e strings.Builder
-	code = Run(Env{Decls: extensionDecls(), Stdout: &o, Stderr: &e, Version: "0.3.0",
+	code = Run(console.Env{Decls: extensionDecls(), Stdout: &o, Stderr: &e, Version: "0.3.0",
 		Layout: layout.Layout{Home: home, Data: filepath.Join(home, "data")},
 		Getwd:  func() (string, error) { return home, nil }}, args)
 	return code, o.String(), e.String()
@@ -85,7 +87,12 @@ func TestExtensionsCheckSaysWhatIsWrong(t *testing.T) {
 	}
 	write("set", "", nil)
 	code, out, _ = runExtension(t, home, "extensions", "check", "ext", "--json")
-	var f checkForm
+	var f struct {
+		Name     string     `json:"name"`
+		OK       bool       `json:"ok"`
+		Warnings []string   `json:"warnings"`
+		Error    *api.Error `json:"error"`
+	}
 	if err := json.Unmarshal([]byte(out), &f); err != nil || code != 1 || f.OK || f.Error == nil || f.Name != "set" || len(f.Warnings) != 1 {
 		t.Errorf("as JSON: %d %s", code, out)
 	}
@@ -93,14 +100,14 @@ func TestExtensionsCheckSaysWhatIsWrong(t *testing.T) {
 
 // manage runs a command that asks, with the lines typed at its yes or no,
 // on a terminal that cannot show a menu.
-func manage(env Env, typed []string, args ...string) (int, string, string) {
+func manage(env console.Env, typed []string, args ...string) (int, string, string) {
 	env.Stdin = strings.NewReader(strings.Join(typed, "\n") + "\n")
 	env.Folders = func() []string { return []string{"entry", "web", "docs"} }
 	return runDemo(env, args...)
 }
 
 // inMenu runs a command that shows a menu, with the keys pressed in it.
-func inMenu(env Env, keys string, args ...string) (int, string, string) {
+func inMenu(env console.Env, keys string, args ...string) (int, string, string) {
 	env.Stdin = strings.NewReader(keys)
 	env.Folders = func() []string { return []string{"entry", "web", "docs"} }
 	env.KeysMode = func() (func(), error) { return func() {}, nil }
@@ -114,7 +121,7 @@ const (
 	esc   = "\x1b"
 )
 
-const askingManifest = `{"interface": 1, "name": "asks", "version": "1.2.3", "brief": "ask for things", "needs": {"programs": ["sh"]},
+const askingManifest = `{"interface": 1, "name": "asks", "version": "1.2.3", "brief": "ask for things", "docs": "https://example.com/asks", "needs": {"programs": ["sh"]},
 	"settings": [{"key": "dir", "ask": "Where", "type": "path"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
 		{"key": "lan", "ask": "Open it?", "type": "switch"}, {"key": "mode", "ask": "Mode", "choices": ["a", "b"], "optional": true}],
 	"commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]},
@@ -145,6 +152,7 @@ func TestAddShowsAMenuThenInstalls(t *testing.T) {
   From:  ~/asks (runs in place)
   Runs:  sh, as your user
   Needs: sh
+  Docs:  https://example.com/asks
 
 Commands
   asks see  see
@@ -196,7 +204,7 @@ asks was added; run 'nestbox help asks' to see its commands.
 	// Without a menu, a setting without a default cannot be given, and set
 	// has nothing to ask.
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "add", "./asks", "--as", "other"); code != 1 ||
-		errOut != "error: other needs a value for \"Where\", which is given in a menu, and this terminal cannot show one; run 'nestbox extensions add ./asks' in a terminal window\n" {
+		errOut != "error: other needs a value for \"Where\", which is given in a menu, and this terminal cannot show one; run 'nestbox extensions add ./asks --as other' in a terminal window\n" {
 		t.Errorf("add without a menu: %d %q", code, errOut)
 	}
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "set", "asks"); code != 1 || !strings.Contains(errOut, "error: the settings of asks are changed in a menu, and this terminal cannot show one;") {

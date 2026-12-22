@@ -236,16 +236,16 @@ Timings and the report archive for a bug report.
 
 ### `nestbox diag perf [--since <duration>] [--op <name>]`
 
-Show, from the timing records of the logs, how often nestbox answered requests, how often they failed, and the p50, p95, p99 and maximum time an answer took.
+Show, from the timing records of the logs, how often nestbox answered each kind of request, how often it failed, and the p50, p95, p99 and maximum time the answer took, the kind with the highest p95 first.
 
-It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as `2026-12-12 14:00`.
+It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). A request is what a command, a tool or a hook asks nestbox; the time is nestbox's own, without the start of the program that asked. `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as `2026-12-12 14:00`.
 
 Kind: query.
 
 | Option | Does |
 | --- | --- |
 | `--since <duration>` | only records from this long ago, or from a time |
-| `--op <name>` | only timing records of this name; core.request is the one nestbox writes |
+| `--op <name>` | only this kind of request, as the first column names it, such as status |
 
 ```console
 # See how fast nestbox answered its requests in the last day.

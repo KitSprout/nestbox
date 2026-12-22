@@ -236,20 +236,20 @@
     "to": "回報問題用的時間統計與報告封存檔。"
   },
   "diag perf/help": {
-    "en": "Show, from the timing records of the logs, how often nestbox answered requests, how often they failed, and the p50, p95, p99 and maximum time an answer took.",
-    "to": "依日誌的計時紀錄，顯示 Nestbox 回應要求的次數、失敗次數，以及回應時間的 p50、p95、p99 與最大值。"
+    "en": "Show, from the timing records of the logs, how often nestbox answered each kind of request, how often it failed, and the p50, p95, p99 and maximum time the answer took, the kind with the highest p95 first.",
+    "to": "依日誌的計時紀錄，顯示 Nestbox 回應每種要求的次數、失敗次數，以及回應時間的 p50、p95、p99 與最大值，p95 最高的排在最前面。"
   },
   "diag perf/details/1": {
-    "en": "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as `2026-12-12 14:00`.",
-    "to": "它直接讀取日誌檔，所以 Nestbox 停止時也能用，最早可以查到日誌保留的範圍（`limits.log_retention`）。`--since` 可以用多久以前（例如 `90m`、`48h`、`7d`），也可以用時間，例如 `2026-12-12 14:00`。"
+    "en": "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). A request is what a command, a tool or a hook asks nestbox; the time is nestbox's own, without the start of the program that asked. `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as `2026-12-12 14:00`.",
+    "to": "它直接讀取日誌檔，所以 Nestbox 停止時也能用，最早可以查到日誌保留的範圍（`limits.log_retention`）。要求是指令、工具或 hook 向 Nestbox 提出的詢問；這裡的時間只算 Nestbox 自己的部分，不含提出詢問的程式的啟動時間。`--since` 可以用多久以前（例如 `90m`、`48h`、`7d`），也可以用時間，例如 `2026-12-12 14:00`。"
   },
   "diag perf/options/--since <duration>": {
     "en": "only records from this long ago, or from a time",
     "to": "只計入這段時間以內，或某個時間以後的紀錄"
   },
   "diag perf/options/--op <name>": {
-    "en": "only timing records of this name; core.request is the one nestbox writes",
-    "to": "只計入這個名稱的計時紀錄；Nestbox 寫入的是 core.request"
+    "en": "only this kind of request, as the first column names it, such as status",
+    "to": "只計入這種要求，名稱同第一欄，例如 status"
   },
   "diag perf/examples/1": {
     "en": "See how fast nestbox answered its requests in the last day.",

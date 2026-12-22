@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 )
 
@@ -213,7 +214,7 @@ func TestHelpAllListsTheCommandsOutsideTheEverydayListAndACommandsHelpHasTheOneS
 
 func TestACommandWithNoOperationNeedsNoWarden(t *testing.T) {
 	w := newWarden(t)
-	w.down = &api.Error{Code: CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+	w.down = &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
 	res := w.run(false, nil, "sample", "hello")
 	if res.code != 0 || !strings.Contains(res.out, "hello from the sample module") || len(w.calls) != 0 {
 		t.Errorf("%+v, %d calls", res, len(w.calls))
@@ -293,7 +294,7 @@ func TestAnErrorPrintsItsMessageAndExitsWithItsCode(t *testing.T) {
 
 func TestNoWardenIsExitFourWithWhatToDo(t *testing.T) {
 	down := clientFunc(func(req api.Request) (api.Response, error) {
-		return api.Response{}, &api.Error{Code: CodeWardenDown, Exit: api.ExitWardenDown,
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
 			Message: "The nestbox warden is not running.", Where: "The keeper starts it again by itself."}
 	})
 	res := runWith(t, down, coreLikeDecls(), true, nil, nil, "changes")
@@ -425,7 +426,7 @@ func TestAUsageErrorTheWardenFindsKeepsOnlyWhatHappenedBeforeTheUsageLine(t *tes
 
 func TestDashHIsTheShortFormOfHelpInEveryCommand(t *testing.T) {
 	w := newWarden(t)
-	for _, c := range newTable(w.h.W.Declarations()).cmds {
+	for _, c := range console.NewTable(w.h.W.Declarations()).Cmds {
 		long := w.run(false, nil, append(strings.Fields(c.Name), "--help")...)
 		short := w.run(false, nil, append(strings.Fields(c.Name), "-h")...)
 		if short.code != 0 || short.out != long.out || short.out == "" {

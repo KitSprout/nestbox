@@ -1,0 +1,40 @@
+{
+  "interface": 1,
+  "name": "notes",
+  "version": "1.0.0",
+  "brief": "keep short notes",
+  "docs": "./docs/commands.md",
+  "needs": { "nestbox": "0.3.0", "platforms": ["linux", "macos"] },
+  "settings": [
+    { "key": "dir", "ask": "Where to keep the notes", "type": "path", "default": "~/notes" }
+  ],
+  "commands": [
+    {
+      "name": "list",
+      "kind": "query",
+      "brief": "list notes",
+      "run": ["./src/notes.sh", "list"],
+      "output": {
+        "format": "tab",
+        "columns": ["name", { "field": "size", "as": "bytes" }, { "field": "modified", "as": "time" }]
+      }
+    },
+    {
+      "name": "show",
+      "kind": "query",
+      "brief": "show a note",
+      "args": [{ "name": "name", "brief": "the note's name" }],
+      "examples": ["show venue"],
+      "run": ["./src/notes.sh", "show"]
+    },
+    {
+      "name": "add",
+      "kind": "action",
+      "brief": "add a note",
+      "args": [{ "name": "text", "brief": "what to remember" }],
+      "flags": [{ "name": "title", "brief": "the note's name, instead of the time" }],
+      "examples": ["add 'call Dana' --title venue"],
+      "run": ["./src/notes.sh", "add"]
+    }
+  ]
+}

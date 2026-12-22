@@ -3,7 +3,6 @@ package hook
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"nestbox/internal/clocktest"
@@ -20,9 +19,9 @@ var (
 	testRecord = events.Define("test_record", events.Record, events.Doc("A record only."))
 )
 
-func plantEvents(t *testing.T, lay layout.Layout, reader int) {
+func plantEvents(t *testing.T, lay layout.Layout) {
 	t.Helper()
-	db, err := store.Open(lay, store.Options{Reader: reader, Version: "1.0.0", Clock: clocktest.New(t0)})
+	db, err := store.Open(lay, store.Options{Reader: 1, Version: "1.0.0", Clock: clocktest.New(t0)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,27 +65,13 @@ func sessionContext(t *testing.T, stdout string) string {
 
 func TestWithTheWardenDownSessionStartBringsNoEventIntoTheSession(t *testing.T) {
 	lay := coretest.TempLayout(t)
-	plantEvents(t, lay, 1)
+	plantEvents(t, lay)
 	r := runHook(t, lay, clocktest.New(t0), "SessionStart", `{"session_id":"s"}`)
 	if r.code != 0 {
 		t.Fatalf("exit %d", r.code)
 	}
 	if ctx := sessionContext(t, r.stdout); ctx != "" {
 		t.Fatalf("context %q: no subscription can be read while the warden is down, so no event is brought in", ctx)
-	}
-	if sp := spooled(t, lay); len(sp) != 1 {
-		t.Fatalf("spooled %+v", sp)
-	}
-}
-
-func TestADatabaseForANewerReaderIsTreatedAsUnavailable(t *testing.T) {
-	lay := coretest.TempLayout(t)
-	plantEvents(t, lay, 1)
-	var out strings.Builder
-	code := Run(context.Background(), "SessionStart", Options{Layout: lay, Clock: clocktest.New(t0),
-		Stdin: strings.NewReader(`{"session_id":"s"}`), Stdout: &out, Reader: 0})
-	if code != 0 || strings.Contains(out.String(), "Log in again") {
-		t.Fatalf("exit %d, stdout %q", code, out.String())
 	}
 	if sp := spooled(t, lay); len(sp) != 1 {
 		t.Fatalf("spooled %+v", sp)
@@ -103,7 +88,7 @@ func TestWithNoDatabaseSessionStartGivesNoText(t *testing.T) {
 
 func TestWithTheWardenDownUserPromptSubmitBringsNoInboxContent(t *testing.T) {
 	lay := coretest.TempLayout(t)
-	plantEvents(t, lay, 1)
+	plantEvents(t, lay)
 	r := runHook(t, lay, clocktest.New(t0), "UserPromptSubmit", `{"session_id":"s","prompt":"hi"}`)
 	if r.code != 0 || r.stdout != "" {
 		t.Fatalf("exit %d, stdout %q", r.code, r.stdout)

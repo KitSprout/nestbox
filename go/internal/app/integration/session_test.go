@@ -34,7 +34,14 @@ func sessionHostWith(t *testing.T, plant func(m *host), extraEnv ...string) (m *
 func sessionHostShaped(t *testing.T, shape func(*fakeclaude.Session), plant func(m *host),
 	extraEnv ...string) (m *host, records, session string) {
 	t.Helper()
-	m, records, exe := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}}, extraEnv...)
+	return sessionHostOf(t, under, shape, plant, extraEnv...)
+}
+
+// sessionHostOf is sessionHostShaped for a host that runs p.
+func sessionHostOf(t *testing.T, p program, shape func(*fakeclaude.Session), plant func(m *host),
+	extraEnv ...string) (m *host, records, session string) {
+	t.Helper()
+	m, records, exe := claudeFilesOf(t, p, fakeclaude.Control{Service: fakeclaude.Service{Register: true}}, extraEnv...)
 	session = filepath.Join(m.home, "session")
 	tool := m.data("versions", "nestbox", "test", "nestbox")
 	if err := os.MkdirAll(filepath.Dir(tool), 0o700); err != nil {
@@ -59,8 +66,8 @@ func sessionHostShaped(t *testing.T, shape func(*fakeclaude.Session), plant func
 	// for its own version runs it: without it the plugin's self-test fails
 	// and the folders' hook program is reported broken.
 	plugins, _ := filepath.Glob(m.data("versions", "nestbox", "*", "plugin"))
-	for _, p := range plugins {
-		own := filepath.Join(filepath.Dir(p), "nestbox")
+	for _, dir := range plugins {
+		own := filepath.Join(filepath.Dir(dir), "nestbox")
 		if _, err := os.Stat(own); err == nil {
 			continue
 		}
@@ -68,7 +75,7 @@ func sessionHostShaped(t *testing.T, shape func(*fakeclaude.Session), plant func
 			t.Fatal(err)
 		}
 	}
-	under.plantVerifiedClaude(t, m.home, exe)
+	p.plantVerifiedClaude(t, m.home, exe)
 	if plant != nil {
 		plant(m)
 	}

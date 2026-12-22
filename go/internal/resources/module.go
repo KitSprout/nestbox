@@ -5,7 +5,8 @@
 // retention and oldest first at the total cap, the temporary folder and the
 // rejected settings files are cleaned, closed events and change records past
 // the retention are deleted, and the modules that keep records of their own
-// are told so they delete theirs in the same pass. It gives the status each
+// are told so they delete theirs in the same pass. The sweep's record holds
+// what nestbox itself takes. It gives the status each
 // folder's memory and log use and the size of Claude Code's own files
 // outside the data location, and keeps the switch that turns debug records
 // on for a while.

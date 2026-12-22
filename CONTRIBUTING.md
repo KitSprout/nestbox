@@ -38,17 +38,22 @@ Other checks, when their part changes:
 | Part | Check |
 | --- | --- |
 | `scripts/` (release and install scripts) | `sh tests/release/test-release.sh` and `sh tests/release/test-install.sh` |
-| `site/`, or the form of `docs/commands.md`, `events.md`, `settings.md` or `mcp.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
+| `site/`, or the form of `docs/commands.md`, `events.md`, `settings.md` or `mcp.md`, or an example's `docs/commands.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
+| `tools/perf/` | `cd tools/perf && go test ./...` |
+| `tools/report/` | `cd tools/report && go test ./...` |
+| `examples/extensions/` | `python3 tests/site/test_site.py`; `sh tests/test.sh` in `notes/`; `uv run python -m unittest discover tests` in `sample/`, or without uv `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
 
 `tools/livecheck/` is also a live check on a Mac against the real Claude Code and launchd, run by hand; it is not
-needed for a pull request.
+needed for a pull request. `cd tools/perf && go run .` compares the program's speed with the last release in about a
+minute: run it when a change may make a hook or a command slower. `cd tools/report && go run .` writes a page about how
+Nestbox does on your host.
 
 ### What GitHub Actions runs
 
 On every pull request into `main` or a `feat/<version>` branch and every push to `main`: the gate's `build`, `imports`, `time`, `definitions`,
-`logging` and `text` steps, the gate's own tests and the site build's tests on Linux; the unit tests with race, the integration layer and the
-live check's own tests on Linux, and on macOS too for a pull request into `main` and a push to `main`, unless every changed file is a root document (README, CONTRIBUTING,
+`logging` and `text` steps, the own tests of the gate, `tools/perf/` and `tools/report/`, and the site build's tests on Linux; the unit tests with race, the integration layer, the
+live check's own tests and the example extensions' tests on Linux, and on macOS too for a pull request into `main` and a push to `main`, unless every changed file is a root document (README, CONTRIBUTING,
 SECURITY, LICENSE), under `brand/` or `site/`, or the pull request template; and, on Linux under the same condition, the release and install
 scripts' tests. The time budgets of the gate's `tests` step are not judged there, since
 they are set for a development machine, and the Linux container run is left to the gate. `govulncheck` checks the
@@ -77,12 +82,13 @@ Update everything the change reaches in the same pull request:
   [docs/development.md](docs/development.md#expected-outputs).
 - **The READMEs and the product page.** `README.md` and `README.zh-TW.md` change together, at the same place, with the
   same commands, options and paths; so do the page's `site/content.json` and `site/content.zh-TW.json`. The
-  Chinese of the reference pages is in `site/commands.zh-TW.json`, `events.zh-TW.json`, `settings.zh-TW.json` and
-  `mcp.zh-TW.json`; the page build names each sentence whose English changed. If you cannot write Chinese, change the
+  Chinese of the reference pages is in `site/commands.zh-TW.json`, `events.zh-TW.json`, `settings.zh-TW.json`,
+  `mcp.zh-TW.json` and `examples.zh-TW.json`; the page build names each sentence whose English changed. If you cannot write Chinese, change the
   English and say so in the pull request.
 - **`docs/development.md`**, written by hand, when the layout, the build or the release changes.
 - **`docs/extensions.md`** and **`docs/extension-design.md`**, written by hand, when what an extension's manifest holds,
   how it runs or how it is published changes.
+- **`docs/commands.md` of an example extension**, written by hand, when its commands or settings change.
 
 ## Public text
 

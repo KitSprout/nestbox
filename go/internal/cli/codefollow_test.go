@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 )
 
@@ -41,7 +42,7 @@ func TestAnActionWaitingForACodeAsksForItAndSendsItOn(t *testing.T) {
 		"begin":  map[string]string{"text": "open the URL", "code_op": "finish"},
 		"finish": map[string]string{"text": "done"}}}
 	var out, errb bytes.Buffer
-	code := Run(Env{Decls: codeDecls(), Client: cl, Stdin: strings.NewReader("abc-123\n"), Stdout: &out, Stderr: &errb,
+	code := Run(console.Env{Decls: codeDecls(), Client: cl, Stdin: strings.NewReader("abc-123\n"), Stdout: &out, Stderr: &errb,
 		Terminal: true}, []string{"thing", "renew"})
 	if code != api.ExitOK || !strings.Contains(out.String(), "said: open the URL") || !strings.Contains(out.String(), "said: done") {
 		t.Fatalf("exit %d out %q err %q", code, out.String(), errb.String())
@@ -57,7 +58,7 @@ func TestAnActionWaitingForACodeAsksForItAndSendsItOn(t *testing.T) {
 func TestNoCodeTypedSendsNothing(t *testing.T) {
 	cl := &scripted{replies: map[string]any{"begin": map[string]string{"text": "open", "code_op": "finish"}}}
 	var out, errb bytes.Buffer
-	code := Run(Env{Decls: codeDecls(), Client: cl, Stdin: strings.NewReader("\n"), Stdout: &out, Stderr: &errb,
+	code := Run(console.Env{Decls: codeDecls(), Client: cl, Stdin: strings.NewReader("\n"), Stdout: &out, Stderr: &errb,
 		Terminal: true}, []string{"thing", "renew"})
 	if code == api.ExitOK || len(cl.reqs) != 1 {
 		t.Fatalf("exit %d requests %+v", code, cl.reqs)
@@ -67,7 +68,7 @@ func TestNoCodeTypedSendsNothing(t *testing.T) {
 func TestNoCodeTypedEndsTheWaitWhenTheReplyNamesHowToEndIt(t *testing.T) {
 	cl := &scripted{replies: map[string]any{"begin": map[string]string{"text": "open", "code_op": "finish", "cancel_op": "stop"}}}
 	var out, errb bytes.Buffer
-	code := Run(Env{Decls: codeDecls(), Client: cl, Stdin: strings.NewReader("\n"), Stdout: &out, Stderr: &errb,
+	code := Run(console.Env{Decls: codeDecls(), Client: cl, Stdin: strings.NewReader("\n"), Stdout: &out, Stderr: &errb,
 		Terminal: true}, []string{"thing", "renew"})
 	if code == api.ExitOK || len(cl.reqs) != 2 || cl.reqs[1].Op != "stop" {
 		t.Fatalf("exit %d requests %+v", code, cl.reqs)

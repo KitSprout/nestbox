@@ -510,3 +510,21 @@ func TestTerminalLookPathFindsANameTheShellsStartupPutsOnPath(t *testing.T) {
 		t.Error("an ended context gave no error")
 	}
 }
+
+func TestThisProcessesOwnProcessorTimeAndOpenFiles(t *testing.T) {
+	if SelfCPU() <= 0 {
+		t.Error("no processor time")
+	}
+	before, err := SelfFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if after, err := SelfFiles(); err != nil || after != before+1 {
+		t.Errorf("%d open files, then %d with one more (%v)", before, after, err)
+	}
+}

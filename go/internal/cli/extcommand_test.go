@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/cli/console"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 )
@@ -36,7 +37,7 @@ esac
 
 // demo installs the demonstration extension in a home folder and gives the
 // environment its commands run in.
-func demo(t *testing.T, allowed map[string]extension.Allowed) Env {
+func demo(t *testing.T, allowed map[string]extension.Allowed) console.Env {
 	t.Helper()
 	home := t.TempDir()
 	writeExtension(t, home, "demo", demoManifest, map[string]string{"demo.sh": demoScript})
@@ -45,11 +46,11 @@ func demo(t *testing.T, allowed map[string]extension.Allowed) Env {
 		Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
 		t.Fatal(err)
 	}
-	return Env{Decls: extensionDecls(), Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600),
+	return console.Env{Decls: extensionDecls(), Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600),
 		Getwd: func() (string, error) { return home, nil }, Signals: func() (<-chan os.Signal, func()) { return make(chan os.Signal), func() {} }}
 }
 
-func runDemo(env Env, args ...string) (int, string, string) {
+func runDemo(env console.Env, args ...string) (int, string, string) {
 	var o, e strings.Builder
 	env.Stdout, env.Stderr = &o, &e
 	code := Run(env, args)
@@ -142,6 +143,24 @@ func TestTheHelpGrowsWithAnExtension(t *testing.T) {
 	_, out, _ = runDemo(env, "help", "all")
 	if !strings.Contains(out, "Extension demo: show a thing\n  demo list [options]  list things\n") {
 		t.Errorf("help all:\n%s", out)
+	}
+
+	// Where its document is: an address as it is, a file of its folder in full.
+	for docs, want := range map[string]string{"https://example.com/demo": "https://example.com/demo", "./docs/x.md": "~/demo/docs/x.md"} {
+		writeExtension(t, env.Layout.Home, "demo", strings.Replace(demoManifest, `"commands"`, `"docs": "`+docs+`", "commands"`, 1), nil)
+		if _, out, _ := runDemo(env, "help", "demo"); !strings.Contains(out, "\n\nDocumentation: "+want+"\n\nRun 'nestbox help <command>'") {
+			t.Errorf("help of one with docs %s:\n%s", docs, out)
+		}
+		full := strings.Replace(want, "~", env.Layout.Home, 1)
+		if _, out, _ := runDemo(env, "extensions", "--json"); !strings.Contains(out, `"docs": "`+full+`"`) || !strings.Contains(out, `"reason": "\"watch\" is turned off`) {
+			t.Errorf("the listing of one with docs %s:\n%s", docs, out)
+		}
+	}
+
+	// None of its commands has a name this nestbox can read.
+	writeExtension(t, env.Layout.Home, "demo", `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "show a thing", "commands": [{"kind": "query"}]}`, nil)
+	if code, out, _ := runDemo(env, "demo"); code != 0 || !strings.HasPrefix(out, "Show a thing.\n") {
+		t.Errorf("one without a named command: %d\n%s", code, out)
 	}
 
 	// A broken manifest shows in its line only.

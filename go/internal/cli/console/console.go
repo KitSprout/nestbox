@@ -1,0 +1,202 @@
+// Package console is one run of the command line as every command works with
+// it: its environment, the declared commands, what it prints and asks, and its
+// requests to the warden.
+package console
+
+import (
+	"bufio"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/clock"
+	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
+	"nestbox/internal/logx"
+	"nestbox/internal/textfmt"
+)
+
+// Reason codes of the errors the command line itself gives.
+const (
+	CodeWardenDown   = "warden_down"
+	CodeNotInstalled = "not_installed"
+	CodeOtherUser    = "other_user"
+)
+
+// Client sends one request to the warden and returns its response. An error
+// that is an *api.Error says the request did not reach a warden (none runs,
+// the socket is another user's); an error wrapping api.ErrNotSent says the
+// request was not sent whole; any other error leaves the outcome of the
+// request unknown.
+type Client interface {
+	Call(req api.Request) (api.Response, error)
+}
+
+// Env is everything a run of the command line depends on.
+type Env struct {
+	Decls  []*decl.Decl
+	Client Client
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
+	// Terminal says the command's input and output are a real terminal; the
+	// warden still checks the caller's ancestry itself.
+	Terminal bool
+	// Signals starts hearing the interrupt and hang-up signals for a
+	// confirmation question and returns the channel and the call that stops hearing them;
+	// nil uses the process's own signals.
+	Signals func() (<-chan os.Signal, func())
+	// Zone is the zone times are printed in; nil is the host's.
+	Zone  *time.Location
+	Clock clock.Clock
+	// FollowScale multiplies the wait for a confirmed change still being
+	// applied; 0 is 1. Only a test build sets it.
+	FollowScale float64
+	// Layout is the data location, for the commands that read it without
+	// the warden (logs, diag).
+	Layout layout.Layout
+	// Version is this program's version; Reader the database format version
+	// it reads.
+	Version string
+	Reader  int
+	// TestBuild says this is the tests' own build, which version --json
+	// reports.
+	TestBuild bool
+	// Setup runs the install steps of this host (name install) or removes
+	// it (name uninstall); the command line only checks the command line and
+	// shows the error it returns. With opts.JSON it gives back its result
+	// line, which the command line prints as JSON.
+	Setup func(name string, opts SetupOptions) (code int, result string, err error)
+	// Getwd, Environ and Exec are the current folder, the environment and
+	// the call that makes this process another program, which returns only
+	// when it fails, for nestbox claude; without Exec it opens nothing, and
+	// the other two are the process's own when nil.
+	Getwd   func() (string, error)
+	Environ func() []string
+	Exec    func(exe string, argv, env []string) error
+	// Offline reads what nestbox claude goes by when the warden does not
+	// answer.
+	Offline func() (Offline, error)
+	// FromClaude says whether a Claude Code process is among this command's
+	// ancestors, and Folders the short names of the listed folders, for the
+	// commands of extensions; nil: no, and not known.
+	FromClaude func() bool
+	Folders    func() []string
+	// KeysMode makes the terminal hand over each key as it is pressed, for a
+	// menu, and gives the call that puts it back; nil, or an error: this
+	// terminal cannot show a menu.
+	KeysMode func() (restore func(), err error)
+	// OutDir is where diag bundle writes its archive; empty: the current
+	// folder.
+	OutDir string
+	// Out and Err say how standard output and standard error are laid out
+	// (styled for a person's terminal, else plain); the zero value is plain.
+	Out, Err textfmt.Stream
+}
+
+// SetupOptions are the options of install and uninstall.
+type SetupOptions struct {
+	Purge bool   // uninstall --purge
+	Entry string // install --entry <path>; "" when not given
+	// JSON says the run is --json: the steps write their own lines to
+	// standard error and give back their result line instead of printing it.
+	JSON bool
+}
+
+// Offline is what nestbox claude goes by when the warden does not answer:
+// the launch specs the keeper's state file holds, and whether Remote
+// Control is on by the confirmed settings.
+type Offline struct {
+	Specs         []ipc.LaunchSpec
+	RemoteControl bool
+}
+
+// Run is one run of the command line.
+type Run struct {
+	Env   Env
+	Table *Table
+	cid   string // the correlation id of the run's requests
+	JSON  bool   // --json
+	// Out and ErrOut are the renderers of standard output and standard
+	// error; every line a command prints goes through one of them.
+	Out, ErrOut *textfmt.Out
+	// Quiet is -q, Fields the members --fields names and Limit the --limit
+	// given (-1: none), the options a list takes.
+	Quiet  bool
+	Fields []string
+	Limit  int
+	// Plain is set for a list whose default cut does not apply: it has
+	// options that make it a growing list, and none was given.
+	Plain bool
+	// Filtered is set when an option other than the shared output and list
+	// options was given: an empty list then means nothing matches.
+	Filtered bool
+	Zone     *time.Location
+	// Cmd is the command being run.
+	Cmd Command
+	// OwnWords are the first words of nestbox's own commands, the removed
+	// ones included: an old word still answers with its new form.
+	OwnWords []string
+	in       *bufio.Reader // what is typed at the questions
+	// Sig gives the interrupt and hang-up signals once Hear was called; stop
+	// ends that.
+	Sig  <-chan os.Signal
+	stop func()
+}
+
+// New makes the run of a command line. What env leaves nil is the
+// process's own, but for the input, which is then empty.
+func New(env Env, args []string) *Run {
+	if env.Stdin == nil {
+		env.Stdin = strings.NewReader("")
+	}
+	if env.Stdout == nil {
+		env.Stdout = os.Stdout
+	}
+	if env.Stderr == nil {
+		env.Stderr = os.Stderr
+	}
+	if env.Clock == nil {
+		env.Clock = clock.Real()
+	}
+	if env.Zone == nil {
+		env.Zone = time.Local
+	}
+	if env.Getwd == nil {
+		env.Getwd = os.Getwd
+	}
+	if env.Environ == nil {
+		env.Environ = os.Environ
+	}
+	r := &Run{Env: env, Table: NewTable(env.Decls), Zone: env.Zone, Limit: -1, cid: logx.NewCID(env.Clock.Now()),
+		in: bufio.NewReader(env.Stdin)}
+	r.Out, r.ErrOut = streams(env, args)
+	r.Out.SetHints(r.ErrOut)
+	return r
+}
+
+// Close ends the run: the signals are the process's own again.
+func (r *Run) Close() {
+	if r.stop != nil {
+		r.stop()
+	}
+}
+
+// streams makes the renderers of the two streams: each as the environment
+// laid it out, both plain when the command line has --plain.
+func streams(env Env, args []string) (out, errOut *textfmt.Out) {
+	o, e := env.Out, env.Err
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "--plain" {
+			o.Mode, e.Mode = textfmt.Plain, textfmt.Plain
+			break
+		}
+	}
+	return textfmt.New(env.Stdout, o.Mode, o.Width), textfmt.New(env.Stderr, e.Mode, e.Width)
+}

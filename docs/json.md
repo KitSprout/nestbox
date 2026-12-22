@@ -160,6 +160,7 @@ The commands are given with their arguments, options and columns, so that anothe
 | `extensions[].state` | text | ok, or problem |
 | `extensions[].reason` | text | what is wrong, empty when nothing is |
 | `extensions[].description` | text | what it is for, in one line |
+| `extensions[].docs` | text | where its documentation is, an address or a file's full path; empty when it names none |
 | `extensions[].source` | text | the folder it runs in or the address it was fetched from |
 | `extensions[].in_place` | true or false | whether it runs in a folder of the user's, so that changes there take effect at once |
 | `extensions[].settings` | list | its settings |
@@ -338,7 +339,8 @@ One object for each record, on a line of its own, the oldest first; nothing is p
 | `pid` | number, may be absent | the process it is about |
 | `code` | text, may be absent | the reason as a code, on a warning or an error |
 | `err` | text, may be absent | the error's text |
-| `dur_ms` | number, may be absent | how long it took, in milliseconds |
+| `dur_ms` | number, may be absent | how long it took, in whole milliseconds |
+| `dur_us` | number, may be absent | the same in microseconds |
 | `kind` | text, may be absent | span for a timing record |
 
 ## `nestbox sessions --json`
