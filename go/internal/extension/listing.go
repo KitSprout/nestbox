@@ -15,6 +15,7 @@ type Listed struct {
 	State       string          `json:"state" doc:"ok, or problem"`
 	Reason      string          `json:"reason" doc:"what is wrong, empty when nothing is"`
 	Description string          `json:"description" doc:"what it is for, in one line"`
+	Docs        string          `json:"docs" doc:"where its documentation is, an address or a file's full path; empty when it names none"`
 	Source      string          `json:"source" doc:"the folder it runs in or the address it was fetched from"`
 	InPlace     bool            `json:"in_place" doc:"whether it runs in a folder of the user's, so that changes there take effect at once"`
 	Settings    []SettingValue  `json:"settings" doc:"its settings"`
@@ -64,7 +65,7 @@ func (x *Installed) listed(h Host) Listed {
 	if x.Manifest == nil {
 		return e
 	}
-	e.Version, e.Description = x.Manifest.Version, x.Manifest.Brief
+	e.Version, e.Description, e.Docs = x.Manifest.Version, x.Manifest.Brief, x.Docs()
 	for _, s := range x.Manifest.Settings {
 		v := SettingValue{Key: s.Key}
 		text, ok := x.Value(s)

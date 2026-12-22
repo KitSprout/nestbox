@@ -59,16 +59,21 @@ type Report struct {
 func (r Report) OK() bool { return len(r.Problems) == 0 }
 
 // Check checks the extension in dir before it is installed: its manifest,
-// the files its commands run and what it needs of the host. With an
-// environment, the first entry whose programs are there is the one tried
-// first; one without a setup is looked at with its path, and passed over when
-// a command's program is not found. Nothing of it is run.
+// the files its commands run, the document it names and what it needs of the
+// host. With an environment, the first entry whose programs are there is the
+// one tried first; one without a setup is looked at with its path, and passed
+// over when a command's program is not found. Nothing of it is run.
 func Check(dir string, h Host) Report {
 	r := load(dir, h)
 	if r.Manifest == nil {
 		return r
 	}
 	m := r.Manifest
+	if f, ok := strings.CutPrefix(m.Docs, "./"); ok {
+		if fi, err := os.Stat(filepath.Join(dir, f)); err != nil || !fi.Mode().IsRegular() {
+			r.Warnings = append(r.Warnings, "docs names "+f+", and there is no such file")
+		}
+	}
 	if len(m.Environment) == 0 {
 		r.Problems = append(r.Problems, m.targets(dir, h, nil)...)
 		return r

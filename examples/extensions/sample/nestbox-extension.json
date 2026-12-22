@@ -3,6 +3,7 @@
   "name": "sample",
   "version": "1.0.0",
   "brief": "keep dated entries",
+  "docs": "./docs/commands.md",
   "environment": [
     { "name": "uv", "needs": ["uv"], "setup": ["uv", "sync", "--locked", "--no-dev", "--inexact", "--compile-bytecode"], "path": [".venv/bin"] },
     { "name": "pip", "needs": ["python3"], "setup": ["sh", "-c", "test -d .venv || python3 -m venv .venv; .venv/bin/python -m pip install --cache-dir \"$XDG_CACHE_HOME/pip\" -r requirements.txt"], "path": [".venv/bin"] }
@@ -31,7 +32,7 @@
         { "name": "all", "brief": "every entry, not only the last ones", "type": "switch" }
       ],
       "examples": ["list", "list --since 2026-12-01", "list --all"],
-      "run": ["python", "./main.py", "list"],
+      "run": ["python", "./src/main.py", "list"],
       "timeout": "30s",
       "output": {
         "format": "json",
@@ -53,7 +54,7 @@
         { "name": "lines", "brief": "how many lines to show", "type": "number", "optional": true }
       ],
       "examples": ["show 20261221-0930", "show 20261221-0930 5"],
-      "run": ["python", "./main.py", "show"]
+      "run": ["python", "./src/main.py", "show"]
     },
     {
       "name": "add",
@@ -65,13 +66,13 @@
         { "name": "file", "brief": "take the text from this file", "type": "path" }
       ],
       "examples": ["add call the venue", "add --kind todo buy paper", "add --file ./note.txt"],
-      "run": ["python", "./main.py", "add"]
+      "run": ["python", "./src/main.py", "add"]
     },
     {
       "name": "clear",
       "kind": "change",
       "brief": "delete every entry",
-      "run": ["python", "./main.py", "clear"]
+      "run": ["python", "./src/main.py", "clear"]
     }
   ]
 }

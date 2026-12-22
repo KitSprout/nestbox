@@ -14,7 +14,8 @@
 # which are set for the development Mac and judge a runner's speed rather
 # than the change, and the run in a Linux container (`gate all --linux`),
 # which needs Docker. Nothing here needs a Claude login, a secret or the
-# network beyond the module download: the tests run a stand-in Claude Code,
+# network beyond the downloads of the Go modules and of the example
+# extension's Python packages: the tests run a stand-in Claude Code,
 # stand-in release sites on the loopback interface and a stand-in network
 # probe, and they register nothing with launchd or systemd.
 name: CI
@@ -217,6 +218,17 @@ jobs:
         if: matrix.suite == 'unit'
         working-directory: tools/livecheck
         run: go test -count=1 ./...
+
+      # The example extensions are programs of their own: their tests run
+      # them without nestbox.
+      - name: The example extensions' own tests
+        if: matrix.suite == 'unit'
+        working-directory: examples/extensions
+        run: |
+          sh notes/tests/test.sh
+          python3 -m venv "$RUNNER_TEMP/sample"
+          "$RUNNER_TEMP/sample/bin/python" -m pip install --quiet -r sample/requirements.txt
+          cd sample && "$RUNNER_TEMP/sample/bin/python" -m unittest discover tests
 
       # Builds the program and the stand-in Claude Code, then runs them as
       # processes in temporary homes.

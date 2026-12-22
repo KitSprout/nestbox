@@ -26,7 +26,7 @@ folders: look at it before giving it to someone. The installed Nestbox is only a
 | hook signals | `logs/hooks/` in the data location |
 | time of each command and hook | `build/perf/latest.json`, written by `cd tools/perf && go run .` |
 | requests the running Nestbox answered | `nestbox diag perf` |
-| memory and processor time | the hourly records in `logs/warden*.jsonl`; versions from 0.3.1 write them |
+| memory and processor time | the hourly records in `logs/warden*.jsonl`; versions from 0.3.0 write them |
 | disk | the files of the data location |
 | tests | `build/gate/tests.json`, written by `cd tools/gate && go run . all` |
 

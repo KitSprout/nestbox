@@ -9,6 +9,7 @@ site/commands.zh-TW.json cjk the Chinese of the command reference
 site/events.zh-TW.json cjk the Chinese of the event reference
 site/settings.zh-TW.json cjk the Chinese of the settings reference
 site/mcp.zh-TW.json cjk the Chinese of the MCP reference
+site/examples.zh-TW.json cjk the Chinese of the examples page
 site/content.json cjk the language link names the Chinese page
 site/drawings/*.svg section the drawings' coordinates, not section numbers
 tools/check-public.sh key the guard's own patterns

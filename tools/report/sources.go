@@ -323,7 +323,7 @@ func readOwn(dir string, since time.Time) ([]ownRecord, error) {
 		}
 	})
 	if err == nil && len(out) == 0 {
-		err = errors.New("the log holds none; versions from 0.3.1 record them each hour")
+		err = errors.New("the log holds none; versions from 0.3.0 record them each hour")
 	}
 	// A rotated log's name sorts after the current one's.
 	sortByTime(out)

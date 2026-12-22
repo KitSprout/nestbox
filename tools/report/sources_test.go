@@ -27,7 +27,7 @@ func standIn(t *testing.T, dir string) string {
 	write(t, exe, `#!/bin/sh
 echo "$*" >>"`+dir+`/asked"
 case "$*" in
-"status --json") echo '{"host":{"name":"studio","nestbox_version":"0.3.1","claude_code":{"version":"2.1.353"}},"folders":[{"short":"web","memory_mb":536}]}' ;;
+"status --json") echo '{"host":{"name":"studio","nestbox_version":"0.3.0","claude_code":{"version":"2.1.353"}},"folders":[{"short":"web","memory_mb":536}]}' ;;
 "folders states "*) echo '{"states":[{"folder":"web","from":"2026-12-21T04:00:00Z","reason":null,"state":"online","until":null}]}' ;;
 "folders history "*) echo '{"days":[{"day":"2026-12-21","folder":"web","restarts":2,"unplanned_restarts":1}]}' ;;
 "events "*) echo '{"events":[{"kind":"record","brief":"setup complete","started_at":"2026-12-21T05:00:00Z","ended_at":"2026-12-21T05:00:00Z"}]}' ;;
@@ -167,7 +167,7 @@ func TestTheCommandWritesThePageAndPrintsWhereItIs(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, &warned)
 	}
 	b, err := os.ReadFile(out)
-	if err != nil || !strings.Contains(string(b), `"studio, nestbox 0.3.1`) || said.String() != out+"\n" {
+	if err != nil || !strings.Contains(string(b), `"studio, nestbox 0.3.0`) || said.String() != out+"\n" {
 		t.Errorf("%v; printed %q", err, &said)
 	}
 	if fi, _ := os.Stat(out); fi.Mode().Perm() != 0o600 {

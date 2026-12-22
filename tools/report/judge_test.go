@@ -19,7 +19,7 @@ func until(d time.Duration) *time.Time { t := ago(d); return &t }
 func whole() *sources {
 	s := &sources{from: ago(48 * time.Hour), status: &hostStatus{}, history: []folderDay{{Day: "2026-12-21", Folder: "web", Restarts: 2}},
 		events: []event{}, hooks: &hookCounts{Sent: 1200, Kept: 3}, disk: []disk{{"Logs", 3.2}, {"Database", 12}}}
-	s.status.Host.Name, s.status.Host.Version, s.status.Host.Claude.Version = "studio", "0.3.1", "2.1.353"
+	s.status.Host.Name, s.status.Host.Version, s.status.Host.Claude.Version = "studio", "0.3.0", "2.1.353"
 	s.status.Folders = append(s.status.Folders, struct {
 		Short    string  `json:"short"`
 		MemoryMB float64 `json:"memory_mb"`
@@ -80,7 +80,7 @@ func TestAHostOnWhichNothingIsWrongIsGoodInEveryAspect(t *testing.T) {
 			t.Errorf("%s: %s, %q; want %q", id, a.State, a.Text, text)
 		}
 	}
-	if want := "studio, nestbox 0.3.1, Claude Code 2.1.353. Made 2026-12-22 12:00 (+08:00), covering 2026-12-20 12:00 to now."; p.Head != want {
+	if want := "studio, nestbox 0.3.0, Claude Code 2.1.353. Made 2026-12-22 12:00 (+08:00), covering 2026-12-20 12:00 to now."; p.Head != want {
 		t.Errorf("head %q", p.Head)
 	}
 }

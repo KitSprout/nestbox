@@ -32,10 +32,11 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 | 部分 | 檢查 |
 | --- | --- |
 | `scripts/`（發行與安裝腳本） | `sh tests/release/test-release.sh` 與 `sh tests/release/test-install.sh` |
-| `site/`，或 `docs/commands.md`、`events.md`、`settings.md`、`mcp.md` 的格式 | `python3 tests/site/test_site.py`；照 [docs/development.md](docs/development.md#the-product-page) 建置，打開兩種語言的頁面 |
+| `site/`，或 `docs/commands.md`、`events.md`、`settings.md`、`mcp.md` 的格式，或範例的 `docs/commands.md` | `python3 tests/site/test_site.py`；照 [docs/development.md](docs/development.md#the-product-page) 建置，打開兩種語言的頁面 |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
 | `tools/report/` | `cd tools/report && go test ./...` |
+| `examples/extensions/` | `python3 tests/site/test_site.py`；在 `notes/` 跑 `sh tests/test.sh`；在 `sample/` 跑 `uv run python -m unittest discover tests`，沒有 uv 時跑 `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
 
 `tools/livecheck/` 也是在 Mac 上對真正的 Claude Code 與 launchd 做的實機檢查，手動執行；送 pull request 不需要它。`cd tools/perf && go run .` 約一分鐘比較程式與上一次發行的
 速度：變更可能讓 hook 或指令變慢時執行。`cd tools/report && go run .` 產生一頁報告，說明 Nestbox 在你的主機上運作得如何。
@@ -43,7 +44,7 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 ### GitHub Actions 跑什麼
 
 每個合併進 `main` 或 `feat/<版本>` 分支的 pull request，與每次推送到 `main`：在 Linux 上跑 gate 的 `build`、`imports`、`time`、`definitions`、
-`logging`、`text` 步驟、gate、`tools/perf/` 與 `tools/report/` 自己的測試、網站建置的測試；在 Linux 上跑開啟 race 的單元測試、整合層，以及 livecheck 自己的測試，合併進 `main` 的 pull request 與推送到 `main` 時也在 macOS 上跑；發行與安裝腳本的測試在 Linux 上跑；改動的檔案若全是根目錄文件（README、CONTRIBUTING、SECURITY、LICENSE）、`brand/` 或 `site/` 底下的檔案、
+`logging`、`text` 步驟、gate、`tools/perf/` 與 `tools/report/` 自己的測試、網站建置的測試；在 Linux 上跑開啟 race 的單元測試、整合層、livecheck 自己的測試，以及 extension 範例的測試，合併進 `main` 的 pull request 與推送到 `main` 時也在 macOS 上跑；發行與安裝腳本的測試在 Linux 上跑；改動的檔案若全是根目錄文件（README、CONTRIBUTING、SECURITY、LICENSE）、`brand/` 或 `site/` 底下的檔案、
 或 pull request 範本，這幾項測試就略過。
 gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機設定的；Linux 容器那一輪留給 gate。`govulncheck` 每週檢查一次程式的
 模組。
@@ -67,9 +68,10 @@ gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機�
   `NESTBOX_WRITE_VIEWS=1` 從一次執行重新寫出。兩者都寫在 [docs/development.md](docs/development.md#expected-outputs)。
 - **README 與產品頁。** `README.md` 與 `README.zh-TW.md` 一起改，改在同一處，用同樣的指令、選項與路徑；產品頁的
   `site/content.json` 與 `site/content.zh-TW.json` 也一樣。參考頁的中文在 `site/` 的 `commands.zh-TW.json`、`events.zh-TW.json`、
-  `settings.zh-TW.json` 與 `mcp.zh-TW.json`；英文有變動的句子，建置網頁時會列出來。不會寫中文的話，改英文，並在 pull request 裡說明。
+  `settings.zh-TW.json`、`mcp.zh-TW.json` 與 `examples.zh-TW.json`；英文有變動的句子，建置網頁時會列出來。不會寫中文的話，改英文，並在 pull request 裡說明。
 - **`docs/development.md`** 是手寫的，結構、建置或發行方式改變時更新它。
 - **`docs/extensions.md`** 和 **`docs/extension-design.md`** 是手寫的，擴充功能說明檔的內容、執行方式或發布方式改變時更新它。
+- **範例擴充功能的 `docs/commands.md`** 是手寫的，它的指令或設定改變時更新它。
 
 ## 公開文字
 

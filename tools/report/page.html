@@ -149,7 +149,7 @@ if(D.speed.requests){$('opsS').textContent=(D.speed.kinds>D.speed.requests.lengt
 
 // Resources
 tiles('resT',D.resources.tiles);
-(rows=>{if(!rows){empty('trend','Not recorded yet: versions from 0.3.1 record it each hour.');return}
+(rows=>{if(!rows){empty('trend','Not recorded yet: versions from 0.3.0 record it each hour.');return}
 const at=$('trend'),keys=[['nestbox warden','warden','var(--s1)'],['nestbox keeper','keeper','var(--s2)']];
 at.append(legend(keys.map(k=>[k[0],k[2]]),true));
 const top=Math.max(...rows.map(r=>Math.max(r.warden,r.keeper))), step=[1,2,5,10,20,50,100,200,500,1000,2000].find(s=>top/s<=4)||5000, high=step*Math.max(1,Math.ceil(top/step));
