@@ -42,6 +42,7 @@ func (h *handle) Log() *logx.Logger     { return h.log }
 func (h *handle) Host() string          { return h.w.host }
 func (h *handle) Version() string       { return h.w.o.Version }
 func (h *handle) Layout() layout.Layout { return h.w.o.Layout }
+func (h *handle) KeeperPID() int        { return h.w.o.KeeperPID }
 func (h *handle) Environment() string   { return h.w.env.String() }
 
 // asRoot reports whether nestbox runs as root.

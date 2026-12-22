@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"syscall"
 	"time"
 
 	"nestbox/internal/api"
@@ -138,7 +137,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 		o.Clock = clock.Real()
 	}
 	if o.CPU == nil {
-		o.CPU = processCPU
+		o.CPU = proc.SelfCPU
 	}
 	clk := o.Clock
 	start := clk.Now()
@@ -386,12 +385,4 @@ func cutRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
-}
-
-func processCPU() time.Duration {
-	var ru syscall.Rusage
-	if syscall.Getrusage(syscall.RUSAGE_SELF, &ru) != nil {
-		return 0
-	}
-	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
 }

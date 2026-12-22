@@ -41,3 +41,14 @@ func TestAMeasuredSpanIsItsTwoLargestUnits(t *testing.T) {
 		}
 	}
 }
+
+func TestATimeAnOperationTookIsInMilliseconds(t *testing.T) {
+	for _, c := range []struct {
+		ms   float64
+		want string
+	}{{0, "0.00ms"}, {0.412, "0.41ms"}, {9.5, "9.50ms"}, {10, "10ms"}, {1198.6, "1199ms"}} {
+		if got := Millis(c.ms); got != c.want {
+			t.Errorf("Millis(%v) = %q, want %q", c.ms, got, c.want)
+		}
+	}
+}
