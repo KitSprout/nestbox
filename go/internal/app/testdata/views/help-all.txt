@@ -38,6 +38,7 @@ Commands:
   blocked delete <id>  delete kept blocked content
   extensions  list the installed extensions
   extensions add <source>  add an extension
+  extensions available  list the extensions that can be added by name
   extensions update [<name>]  update extensions to their latest version, or take one back
   extensions set <name>  change an extension's settings and what Claude may run
   extensions remove <name>  remove an extension and keep its data

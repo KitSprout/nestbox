@@ -15,9 +15,6 @@ import (
 	"nestbox/internal/layout"
 )
 
-// official is where an extension given by its name alone is kept.
-const official = "https://github.com/KitSprout/nestbox-"
-
 var (
 	schemeForm = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://`)
 	scpForm    = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+:.`)
@@ -25,15 +22,17 @@ var (
 
 // SourceOf reads what the user names to add: an address with a scheme or as
 // user@host:path, a local folder (it holds a slash or starts with . or ~),
-// or the name of one of nestbox's own extensions.
-func SourceOf(text, home, dir string) Source {
+// or a name on the list of extensions (available.json); ok is false for a
+// name that is not on it.
+func SourceOf(text, home, dir string) (src Source, ok bool) {
 	switch {
 	case schemeForm.MatchString(text), scpForm.MatchString(text):
-		return Source{Kind: FromGit, Address: text}
+		return Source{Kind: FromGit, Address: text}, true
 	case strings.Contains(text, "/"), strings.HasPrefix(text, "."), strings.HasPrefix(text, "~"):
-		return Source{Kind: FromFolder, Address: FullPath(text, home, dir)}
+		return Source{Kind: FromFolder, Address: FullPath(text, home, dir)}, true
 	}
-	return Source{Kind: FromGit, Address: official + text}
+	e, ok := ListAvailable().Find(text)
+	return Source{Kind: FromGit, Address: e.Repository}, ok
 }
 
 // Shown is the address as logs and listings show it: an https address

@@ -329,7 +329,7 @@ $ nestbox extensions
 
 ### `nestbox extensions add <source> [--as <name>]`
 
-Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0), and a name alone is one of nestbox's own extensions.
+Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0); a name alone is one that nestbox extensions available lists.
 
 An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.
 
@@ -348,6 +348,19 @@ $ nestbox extensions add ./notes --as work-notes
 
 # Add the latest version of an extension from its repository.
 $ nestbox extensions add https://github.com/someone/nestbox-weather
+```
+
+### `nestbox extensions available`
+
+List the extensions this version of nestbox adds by name, each with what it is for. The list only points to each one's own repository; any other extension is added by its address or its folder.
+
+Kind: query.
+
+A list with the columns NAME, DESCRIPTION; `-q` prints only the names, one per line.
+
+```console
+# List the extensions that nestbox extensions add takes by name.
+$ nestbox extensions available
 ```
 
 ### `nestbox extensions update [<name>] [--back]`

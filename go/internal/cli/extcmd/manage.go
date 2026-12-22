@@ -57,7 +57,11 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	if err != nil {
 		return failed(r, "The current folder cannot be read", err)
 	}
-	src := extension.SourceOf(p.Args[0], r.Env.Layout.Home, dir)
+	src, ok := extension.SourceOf(p.Args[0], r.Env.Layout.Home, dir)
+	if !ok {
+		return r.PrintError(notListed(p.Args[0]))
+	}
+	_, byName := extension.ListAvailable().Find(p.Args[0])
 	var f *extension.Fetched
 	var rep extension.Report
 	if src.Kind == extension.FromGit {
@@ -72,6 +76,9 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return notInstallable(r, r.Home(src.Shown()), rep)
 	}
 	m := rep.Manifest
+	if byName && m.Name != p.Args[0] {
+		return r.PrintError(unusable("%s cannot be installed: the list names it %q and its manifest %q", src.Shown(), p.Args[0], m.Name))
+	}
 	name := m.Name
 	if as := p.Flags["as"]; len(as) > 0 {
 		name = as[len(as)-1]
@@ -124,6 +131,28 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	record(r, "extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
 	return r.Result("%s was added; run 'nestbox help %s' to see its commands.", name, name)
+}
+
+// Available lists the extensions that can be added by name.
+func Available(r *console.Run, c console.Command, p console.Parsed) int {
+	if len(p.Args) > 0 {
+		return r.Usage(&c, "unexpected argument %q", p.Args[0])
+	}
+	data, err := json.Marshal(extension.ListAvailable())
+	if err != nil {
+		return failed(r, "The extensions cannot be shown", err)
+	}
+	return r.ShowList(c, data)
+}
+
+// notListed is the error of a name that is not on the list of extensions.
+func notListed(name string) *api.Error {
+	msg := fmt.Sprintf("no extension named %q is listed", name)
+	if names := extension.ListAvailable().Names(); len(names) > 0 {
+		msg += " (listed: " + strings.Join(names, ", ") + ")"
+	}
+	return &api.Error{Code: "not_listed", Exit: api.ExitError,
+		Message: msg + "; one that is not listed is added by its repository's address or its folder (./" + name + ")"}
 }
 
 // notInstallable says why an extension cannot be added.
