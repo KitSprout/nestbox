@@ -15,9 +15,10 @@ func ShellWord(p string) string {
 }
 
 // TypedPath is a folder the user typed as they can type it again: its ./
-// stays, since a bare word is an extension's name.
+// stays, since a bare word is an extension's name, and its ~ too, which
+// nestbox reads as the home folder inside quotes as well.
 func TypedPath(p string) string {
-	if plainWord.MatchString(p) || strings.HasPrefix(p, "~") {
+	if plainWord.MatchString(strings.TrimPrefix(p, "~")) || p == "~" {
 		return p
 	}
 	return ShellWord(p)

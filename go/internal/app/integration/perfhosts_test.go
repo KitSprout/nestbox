@@ -111,7 +111,10 @@ func perfHostUp(t *testing.T, dir, side, exe string, runner []string) (*host, pe
 	m.waitEntryOnline("online", isOnline)
 	if r := m.command("extensions"); r.code == 0 {
 		m.termAnswer = menuUp + menuDown // as the menu stands: Enter adds it
-		if out, code := m.onTerminal("extensions", "add", exampleDir()); code != 0 {
+		// An older version with extensions may not take today's example:
+		// its cases are then left out for that side, as for a version
+		// without extensions.
+		if out, code := m.onTerminal("extensions", "add", exampleDir()); code != 0 && side != "old" {
 			t.Fatalf("adding the example extension: exit %d\n%s", code, out)
 		}
 		notes := filepath.Join(m.home, "notes")

@@ -432,8 +432,12 @@ func (p *parser) docs(raw json.RawMessage) string {
 	if f, ok := strings.CutPrefix(s, "./"); ok && filepath.IsLocal(f) && filepath.Clean(f) != "." {
 		return s
 	}
-	if u, err := url.Parse(s); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && !strings.Contains(s, " ") {
+	if u, err := url.Parse(s); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && !strings.Contains(s, " ") {
 		return s
+	}
+	if u, err := url.Parse(s); err == nil && u.User != nil {
+		p.bad("docs: an address with a name or a password in it is not taken")
+		return ""
 	}
 	p.bad("docs: %q is neither an address, https://..., nor a file of the extension, ./...", s)
 	return ""

@@ -324,15 +324,15 @@ func (h *hosts) stop() {
 	}
 }
 
-func (h *hosts) run(c benchCase, side int) (sample, error) {
+func (h *hosts) run(ctx context.Context, c benchCase, side int) (sample, error) {
 	cmd := c.command(h.host[side])
 	if len(cmd.Args) == 0 {
 		return sample{Exit: -1, Err: "the plugin has no such hook"}, nil
 	}
 	if c.inSession {
-		return h.runner[side].run(cmd)
+		return h.runner[side].run(ctx, cmd)
 	}
-	return run(cmd), nil
+	return run(ctx, cmd), nil
 }
 
 // measure runs every case once on each side to see that it works, then
@@ -342,7 +342,7 @@ func measure(ctx context.Context, h *hosts, oldRef string, runs int) ([]caseResu
 	var jobs []job
 	for i, c := range all {
 		for side := range sideCount {
-			s, err := h.run(c, side)
+			s, err := h.run(ctx, c, side)
 			if err != nil {
 				return nil, fmt.Errorf("%s on the %s host: %w", c.name, sideNames[side], err)
 			}
@@ -350,7 +350,7 @@ func measure(ctx context.Context, h *hosts, oldRef string, runs int) ([]caseResu
 			switch {
 			case wrong == "":
 				jobs = append(jobs, job{c: i, side: side, runs: runs})
-			case side == oldSide:
+			case side == oldSide && absent(wrong):
 				progress("%s is left out for %s: %s", c.name, oldRef, wrong)
 			default:
 				return nil, fmt.Errorf("%s: %s", c.name, wrong)
@@ -360,13 +360,14 @@ func measure(ctx context.Context, h *hosts, oldRef string, runs int) ([]caseResu
 	progress("measuring %d cases, %d runs each on each host", len(all), runs)
 	begun := time.Now()
 	times := make([][sideCount][]float64, len(all))
+	var hooks [sideCount]int // the measured runs of hooks
 	for _, round := range rounds(jobs) {
 		for _, j := range round {
 			if ctx.Err() != nil {
 				return nil, errors.New("interrupted")
 			}
 			c := all[j.c]
-			s, err := h.run(c, j.side)
+			s, err := h.run(ctx, c, j.side)
 			if err != nil {
 				return nil, fmt.Errorf("%s on the %s host: %w", c.name, sideNames[j.side], err)
 			}
@@ -374,11 +375,18 @@ func measure(ctx context.Context, h *hosts, oldRef string, runs int) ([]caseResu
 				return nil, fmt.Errorf("%s on the %s host: %s", c.name, sideNames[j.side], wrong)
 			}
 			times[j.c][j.side] = append(times[j.c][j.side], s.MS)
+			if strings.HasPrefix(c.name, "hook ") {
+				hooks[j.side]++
+			}
 		}
 	}
 	for side, name := range sideNames {
-		if _, err := takenHooks(h.host[side].Traces, begun); err != nil {
+		n, err := takenHooks(h.host[side].Traces, begun)
+		if err != nil {
 			return nil, fmt.Errorf("the %s host: %w", name, err)
+		}
+		if n < hooks[side] { // the session's own hooks may add to them
+			return nil, fmt.Errorf("the %s host: its trace lines show %d hooks taken by the warden, %d were measured", name, n, hooks[side])
 		}
 	}
 	var out []caseResult

@@ -298,8 +298,8 @@ func TestTheHourlySweepRecordsWhatNestboxItselfTakes(t *testing.T) {
 }
 
 func TestAFigureOfNestboxThatCannotBeReadIsLeftOut(t *testing.T) {
-	r := newRig(t, rigOpts{limits: `log_retention = "off"`}) // no keeper
-	r.sys.SetResident(map[int]int64{0: 5 * mb, 7: mb})
+	r := newRig(t, rigOpts{limits: `log_retention = "off"`})         // no keeper
+	r.sys.SetResident(map[int]int64{0: 5 * mb, os.Getpid() + 1: mb}) // neither is this process
 	r.jump(time.Hour)
 	rec := r.lastSweep()
 	for _, name := range []string{"warden_rss_bytes", "keeper_rss_bytes"} {

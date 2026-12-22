@@ -74,6 +74,7 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"docs of another scheme", top(`"brief": "b", "docs": "file:///etc/x"`), "is neither an address"},
 		{"docs with a space", top(`"brief": "b", "docs": "https://example.com/a b"`), "is neither an address"},
 		{"empty docs", top(`"brief": "b", "docs": ""`), "is neither an address"},
+		{"docs with a password", top(`"brief": "b", "docs": "https://dana:secret@example.com/x"`), "docs: an address with a name or a password in it is not taken"},
 		{"unknown capability", top(`"brief": "b", "service": {}`), `"service" is not known to this version of nestbox`},
 		{"newer nestbox first", top(`"brief": "b", "service": {}, "needs": {"nestbox": "0.4.0"}`), "needs nestbox 0.4.0 or newer; this is 0.3.0"},
 		{"setting field", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "vault": true}]`), `"vault" is not known`},

@@ -25,7 +25,7 @@ Kind: query.
 
 | Option | Does |
 | --- | --- |
-| `--since <since>` | shows only entries changed from this time on: a date, or a time such as `2026-12-01T00:00:00Z` |
+| `--since <since>` | shows only entries changed from this time on: a date, which begins in the host's time zone, or a time such as `2026-12-01T00:00:00Z` |
 | `--all` | shows every entry, however many `keep` says |
 
 ```console

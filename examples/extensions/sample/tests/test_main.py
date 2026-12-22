@@ -58,6 +58,7 @@ class Sample(unittest.TestCase):
         self.assertEqual(len(self.entries()), 1)
         self.run_it("clear")
         self.assertTrue((self.dir / ".kept.txt").exists())
+        self.assertTrue((self.dir / "gone.txt").is_symlink())
 
     def test_the_words_as_nestbox_gives_them(self):
         name = self.add("--kind", "todo", "--", "--all", "of", "it", owner="Dana")

@@ -183,7 +183,7 @@ var commands = []decl.Command{
 			"`2026-12-12 14:00`.",
 		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag perf [--since <duration>] [--op <name>]",
 		Help: "Show, from the timing records of the logs, how often nestbox answered each kind of request, how often it " +
-			"failed, and the p50, p95, p99 and maximum time the answer took, the slowest kind first.",
+			"failed, and the p50, p95, p99 and maximum time the answer took, the kind with the highest p95 first.",
 		Flags: []decl.Flag{{Name: "since", Value: "duration", Doc: "only records from this long ago, or from a time"},
 			{Name: "op", Value: "name", Doc: "only this kind of request, as the first column names it, such as status"}}},
 	{Name: "diag bundle", Brief: "write a report archive",

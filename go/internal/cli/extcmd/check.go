@@ -14,7 +14,7 @@ import (
 // and a relative one starts at the current folder.
 func localPath(r *console.Run, p string) (string, error) {
 	dir, err := r.Env.Getwd()
-	if err != nil && !filepath.IsAbs(p) {
+	if err != nil && !filepath.IsAbs(p) && p != "~" && !strings.HasPrefix(p, "~/") {
 		return "", err
 	}
 	return extension.FullPath(p, r.Env.Layout.Home, dir), nil

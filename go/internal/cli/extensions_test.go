@@ -204,7 +204,7 @@ asks was added; run 'nestbox help asks' to see its commands.
 	// Without a menu, a setting without a default cannot be given, and set
 	// has nothing to ask.
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "add", "./asks", "--as", "other"); code != 1 ||
-		errOut != "error: other needs a value for \"Where\", which is given in a menu, and this terminal cannot show one; run 'nestbox extensions add ./asks' in a terminal window\n" {
+		errOut != "error: other needs a value for \"Where\", which is given in a menu, and this terminal cannot show one; run 'nestbox extensions add ./asks --as other' in a terminal window\n" {
 		t.Errorf("add without a menu: %d %q", code, errOut)
 	}
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "set", "asks"); code != 1 || !strings.Contains(errOut, "error: the settings of asks are changed in a menu, and this terminal cannot show one;") {

@@ -21,6 +21,7 @@ allow it.
 `sh tests/test.sh` also checks that it names every command, option and argument of the manifest.
 
 The notes are files in the folder you chose, not in Nestbox's data: they are not in its backups, and neither
-`nestbox extensions remove notes` nor `nestbox uninstall --purge` deletes them.
+`nestbox extensions remove notes` nor `nestbox uninstall --purge` deletes them, unless you chose a folder inside
+Nestbox's data.
 
 [Writing an extension](../../../docs/extensions.md) describes every field of the manifest.

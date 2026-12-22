@@ -131,6 +131,7 @@ type packageRow struct {
 	Seconds float64 `json:"seconds"`
 	Budget  float64 `json:"budget"`
 	Share   float64 `json:"share"` // percent of the budget
+	Near    bool    `json:"near"`  // marked: at budgetNear or more
 }
 
 // judge makes the page out of the sources: every figure, and for each
@@ -231,6 +232,10 @@ func judgeUse(p *page, s *sources, now time.Time) aspect {
 		if open > 0 {
 			wrong = append(wrong, count(open, "event")+" open.")
 		}
+	}
+	if len(wrong) == 0 && len(s.useGaps) > 0 {
+		// Good is not said of a part that was not read.
+		return aspect{"use", "Use", unmeasured, "Not read: " + strings.Join(s.useGaps, ", ") + ". Nothing is wrong in what was read."}
 	}
 	return verdict("use", "Use", wrong, right)
 }
@@ -462,7 +467,7 @@ func growth(own []ownRecord) (first, last float64, ok bool) {
 }
 
 func judgeTests(p *page, s *sources) aspect {
-	p.Limits.Tests = fmt.Sprintf("Good means: none failed, and no package, nor all of them together, past %g%% of the time budget.", budgetNear)
+	p.Limits.Tests = fmt.Sprintf("Good means: none failed, and no package, nor all of them together, at %g%% of the time budget or more.", budgetNear)
 	var plain *testRun
 	if s.tests != nil {
 		for i := range s.tests.Runs {
@@ -491,7 +496,7 @@ func judgeTests(p *page, s *sources) aspect {
 		note += fmt.Sprintf(", %s skipped; %.0f s", number(r.Skipped), r.Seconds)
 		if r.Budget > 0 {
 			note += fmt.Sprintf(" of a budget of %.0f s", r.Budget)
-			if 100*r.Seconds > budgetNear*r.Budget {
+			if 100*r.Seconds >= budgetNear*r.Budget {
 				wrong = append(wrong, fmt.Sprintf("%s: %.0f s of a budget of %.0f s.", names[r.Kind], r.Seconds, r.Budget))
 			}
 		}
@@ -501,12 +506,13 @@ func judgeTests(p *page, s *sources) aspect {
 	for _, k := range plain.Packages {
 		if k.Budget > 0 {
 			name := strings.TrimPrefix(k.Name, "nestbox/internal/")
-			t.Packages = append(t.Packages, packageRow{name, k.Seconds, k.Budget, math.Round(100 * k.Seconds / k.Budget)})
+			share := math.Round(100 * k.Seconds / k.Budget)
+			t.Packages = append(t.Packages, packageRow{name, k.Seconds, k.Budget, share, share >= budgetNear})
 		}
 	}
 	slices.SortStableFunc(t.Packages, func(a, b packageRow) int { return cmp.Compare(b.Share, a.Share) })
 	for _, k := range t.Packages {
-		if k.Share >= budgetNear {
+		if k.Near {
 			near = append(near, fmt.Sprintf("%s %.0f%%", k.Name, k.Share))
 		}
 	}

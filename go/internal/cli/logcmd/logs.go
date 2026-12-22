@@ -5,6 +5,7 @@ package logcmd
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -80,9 +81,14 @@ type logSource struct {
 	sc  *bufio.Scanner
 	cur logx.Record
 	raw []byte
+	err error // why the file was not read to its end
 }
 
-// next reads the next record that passes the filter; false at the end.
+// cutShort is the error of a file that was read, but not to its end.
+type cutShort struct{ error }
+
+// next reads the next record that passes the filter; false at the end, or
+// where the file could not be read further.
 func (s *logSource) next(f logFilter) bool {
 	for s.sc.Scan() {
 		line := s.sc.Bytes()
@@ -92,6 +98,9 @@ func (s *logSource) next(f logFilter) bool {
 		}
 		s.cur, s.raw = r, append(s.raw[:0], line...)
 		return true
+	}
+	if err := s.sc.Err(); err != nil {
+		s.err = &cutShort{fmt.Errorf("%s: %w", filepath.Base(s.f.Name()), err)}
 	}
 	return false
 }
@@ -161,6 +170,13 @@ func readLogs(dir string, f logFilter, each func(r logx.Record, raw []byte) erro
 		}
 		if !s.next(f) {
 			live = append(live[:best], live[best+1:]...)
+		}
+	}
+	// What the other files hold was given; a file that was not read to its
+	// end makes the answer incomplete, which is said.
+	for _, s := range srcs {
+		if s.err != nil {
+			return s.err
 		}
 	}
 	return nil
@@ -259,11 +275,12 @@ func Logs(r *console.Run, c console.Command, p console.Parsed) int {
 		}
 		return nil
 	})
-	if err != nil {
+	var cut *cutShort
+	if err != nil && !errors.As(err, &cut) {
 		r.Errf("The logs could not be read: %v.", err)
 		return api.ExitError
 	}
-	if total == 0 && !r.JSON {
+	if total == 0 && !r.JSON && cut == nil {
 		r.Out.Notice("No log records.")
 	}
 	for _, k := range tail {
@@ -275,6 +292,10 @@ func Logs(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	if len(tail) < total {
 		r.Note("... %d more (--limit 0 for all)", total-len(tail))
+	}
+	if cut != nil { // what was read is shown, and that it is not all
+		r.Errf("The logs were not read to their end: %v.", cut)
+		return api.ExitError
 	}
 	return api.ExitOK
 }

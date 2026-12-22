@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,8 +33,8 @@ type sample struct {
 	Err  string  `json:"err"`
 }
 
-func run(c command) sample {
-	cmd := exec.Command(c.Args[0], c.Args[1:]...)
+func run(ctx context.Context, c command) sample {
+	cmd := exec.CommandContext(ctx, c.Args[0], c.Args[1:]...)
 	cmd.Env = c.Env
 	cmd.Stdin = strings.NewReader(c.Stdin)
 	var out, errOut bytes.Buffer
@@ -87,8 +88,11 @@ func (h *hub) accept() (*runner, error) {
 
 func (r *runner) close() { r.conn.Close() }
 
-func (r *runner) run(c command) (sample, error) {
+func (r *runner) run(ctx context.Context, c command) (sample, error) {
 	var s sample
+	// A cancelled run closes the connection, which ends the wait below and
+	// the runner in the session.
+	defer context.AfterFunc(ctx, func() { r.conn.Close() })()
 	if err := json.NewEncoder(r.conn).Encode(c); err != nil {
 		return s, err
 	}
@@ -112,7 +116,7 @@ func serve(socket, side string) error {
 		if in.Decode(&c) != nil {
 			return nil
 		}
-		if err := out.Encode(run(c)); err != nil {
+		if err := out.Encode(run(context.Background(), c)); err != nil {
 			return err
 		}
 	}
@@ -177,4 +181,11 @@ func takenHooks(dir string, begun time.Time) (int, error) {
 		return n, fmt.Errorf("%d hooks were not taken by the warden: %s", times, what)
 	}
 	return n, nil
+}
+
+// absent says whether what was wrong with a case's trial on the old side
+// means that version does not have it: a command, a tool or a hook it does
+// not know. Anything else is a failure of the measuring.
+func absent(wrong string) bool {
+	return strings.HasPrefix(wrong, "exit 2 ") || strings.Contains(wrong, "has no tool") || strings.Contains(wrong, "the plugin has no such hook")
 }
