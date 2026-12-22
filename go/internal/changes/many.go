@@ -33,6 +33,8 @@ type KeyEdit struct {
 	// as TOML text, "" for nothing; the change is refused when it holds
 	// something else.
 	Old *string `json:"old,omitempty"`
+	// Set is what the change undone set, for a revert.
+	Set *string `json:"set,omitempty" set:"nestbox"`
 }
 
 // ClaudeEdit is one Claude Code setting among them, written where nestbox
@@ -42,8 +44,10 @@ type ClaudeEdit struct {
 	Path   string          `json:"key_path"`
 	Value  json.RawMessage `json:"value,omitempty"`
 	Old    json.RawMessage `json:"old,omitempty"`
-	// Any takes the value whatever the file holds now, for a revert.
-	Any bool `json:"any,omitempty" set:"nestbox"`
+	// Any takes the value whatever the file holds now; Set, for a revert, is
+	// what the change undone set.
+	Any bool            `json:"any,omitempty" set:"nestbox"`
+	Set json.RawMessage `json:"set,omitempty" set:"nestbox"`
 }
 
 // SaveReply is the change proposed, with what it does as a table's rows.
@@ -129,7 +133,8 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 		return nil
 	}
 	var targets []target
-	var reached []string // the services whose start options may change; "" for every one
+	since := map[int]string{} // what a revert finds changed since, by target
+	var reached []string      // the services whose start options may change; "" for every one
 	for _, e := range a.Keys {
 		t, err := m.resolve(settingContent{Key: e.Key, Folder: e.Folder})
 		if err != nil {
@@ -164,6 +169,9 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 		p.edits[t.file] = append(p.edits[t.file], t.edit(text))
 		p.Keys = append(p.Keys, keyChange{Folder: t.folder, Path: t.path, Name: t.key.Name(), Old: old, New: text})
 		targets = append(targets, t)
+		if e.Set != nil && *e.Set != old {
+			since[len(targets)-1] = changedSince(listedValue(*e.Set))
+		}
 		if t.key.Effect() == decl.AtRestart || strings.HasPrefix(t.key.Name(), "blacklist.") {
 			reached = append(reached, t.service)
 		}
@@ -194,6 +202,7 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 				row.New += " (default)"
 			}
 		}
+		row.Old += since[i]
 		p.Rows = append(p.Rows, row)
 		for _, n := range modeNotes(t, p.Keys[i].New) {
 			p.note(n)
@@ -242,14 +251,17 @@ func (m *Module) claudeEdit(p *many, e ClaudeEdit) error {
 	if len(e.Value) > 0 {
 		cc.Op, cc.Value = "set", e.Value
 	}
-	if !e.Any {
-		now, err := m.claudeOwn(cc)
-		if err != nil {
-			return err
-		}
+	now, err := m.claudeOwn(cc)
+	since := ""
+	switch {
+	case err != nil:
+		return err
+	case !e.Any:
 		if !now.Equal(ccsettings.Value{Present: len(e.Old) > 0, Raw: e.Old}) {
 			return meanwhile(e.Path, e.Folder, claudeCell(now))
 		}
+	case !now.Equal(ccsettings.Value{Present: len(e.Set) > 0, Raw: e.Set}):
+		since = changedSince(claudeCell(ccsettings.Value{Present: len(e.Set) > 0, Raw: e.Set}))
 	}
 	w, others, err := m.planWrite(cc)
 	if errors.Is(err, ccsettings.ErrNoChange) {
@@ -264,7 +276,7 @@ func (m *Module) claudeEdit(p *many, e ClaudeEdit) error {
 	}
 	p.writes = append(p.writes, w)
 	p.Claude = append(p.Claude, claudeWrite{Folder: e.Folder, Record: w.Record()})
-	p.Rows = append(p.Rows, SaveRow{Folder: e.Folder, Key: e.Path, Old: claudeCell(w.Before), New: claudeCell(w.After), When: when})
+	p.Rows = append(p.Rows, SaveRow{Folder: e.Folder, Key: e.Path, Old: claudeCell(w.Before) + since, New: claudeCell(w.After), When: when})
 	note := "Writes " + homeShort(w.File.Path) + ", which sessions you start by hand read too"
 	if len(others) > 0 {
 		note += "; it is also the file of " + strings.Join(others, ", ")
@@ -301,6 +313,8 @@ func claudeCell(v ccsettings.Value) string {
 	}
 	return cellValue(v.Raw)
 }
+
+func changedSince(set string) string { return " (changed since; it was set to " + set + ")" }
 
 func settingOf(key, folder string) string {
 	if folder == "" {
@@ -485,12 +499,13 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 	var a SaveArgs
 	for _, k := range d.Keys {
 		if listed(k.Folder) {
-			a.Keys = append(a.Keys, KeyEdit{Key: k.Name, Folder: k.Folder, Value: k.Old})
+			a.Keys = append(a.Keys, KeyEdit{Key: k.Name, Folder: k.Folder, Value: k.Old, Set: &k.New})
 		}
 	}
 	for _, c := range d.Claude {
 		if listed(c.Folder) {
-			a.Claude = append(a.Claude, ClaudeEdit{Folder: c.Folder, Path: c.Record.Path.String(), Value: c.Record.Before.Raw, Any: true})
+			a.Claude = append(a.Claude, ClaudeEdit{Folder: c.Folder, Path: c.Record.Path.String(), Value: c.Record.Before.Raw,
+				Any: true, Set: c.Record.Written.Raw})
 		}
 	}
 	if len(a.Keys)+len(a.Claude) == 0 {

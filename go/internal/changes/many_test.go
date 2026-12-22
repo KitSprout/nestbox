@@ -31,9 +31,9 @@ func (w *world) save(a changes.SaveArgs) (api.Response, changes.SaveReply) {
 	return r, out
 }
 
-// four is a change of four settings: one of the host, two start options of
+// five is a change of five settings: one of the host, two start options of
 // web and two of Claude Code's own for it.
-func four() changes.SaveArgs {
+func five() changes.SaveArgs {
 	return changes.SaveArgs{
 		Keys: []changes.KeyEdit{{Key: "usage.interval", Value: "20m", Old: was("")},
 			{Key: "folder.capacity", Folder: "web", Value: "8", Old: was("")},
@@ -59,7 +59,7 @@ func TestSeveralSettingsAreOneChangeOneConfirmationAndOneRestart(t *testing.T) {
 	t.Parallel()
 	var restarts []whenidle.Restarting
 	w := newWorldWith(t, "", &others{spec: true, restarts: &restarts})
-	r, p := w.save(four())
+	r, p := w.save(five())
 	if !r.OK || p.State != "pending" || !p.NeedsConfirm || !p.Ask {
 		t.Fatalf("%+v %+v", r.Error, p)
 	}
@@ -112,7 +112,7 @@ func TestSeveralSettingsAreRevertedTogether(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "[usage]\ninterval = \"30m\"\n")
 	writeFile(t, w.local(), `{"model": "sonnet"}`)
-	a := four()
+	a := five()
 	a.Keys[0].Old, a.Claude[0].Old = was(`"30m"`), json.RawMessage(`"sonnet"`)
 	r, p := w.save(a)
 	if !r.OK {
@@ -137,15 +137,35 @@ func TestSeveralSettingsAreRevertedTogether(t *testing.T) {
 	}
 }
 
+// A value changed by hand since is said before it is put back.
+func TestARevertSaysWhatWasChangedSince(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	_, p := w.save(five())
+	w.carriedOut(p.Proposed)
+	w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "15m"}))
+	writeFile(t, w.local(), `{"model": "haiku", "sandbox": {"enabled": true}}`)
+	back := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
+	for _, s := range []string{"usage.interval: 15m (changed since; it was set to 20m) -> 10m", "web: model: haiku (changed since; it was set to opus) -> -",
+		"web: sandbox.enabled: true -> -"} {
+		if !strings.Contains(back.Statement, s) {
+			t.Errorf("no %q in\n%s", s, back.Statement)
+		}
+	}
+	if st := w.carriedOut(back); st.State != "applied" || strings.Contains(readFile(t, w.local()), "haiku") {
+		t.Errorf("%+v %s", st, readFile(t, w.local()))
+	}
+}
+
 func TestSeveralSettingsRefuseWhenOneWasChangedMeanwhile(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "15m"}))
-	r, _ := w.save(four())
+	r, _ := w.save(five())
 	if r.OK || r.Error.Code != "changed_since" || !strings.Contains(r.Error.Message, "usage.interval was changed meanwhile and is 15m now") {
 		t.Fatalf("%+v", r.Error)
 	}
-	a := four()
+	a := five()
 	a.Keys = a.Keys[1:]
 	writeFile(t, w.local(), `{"model": "haiku"}`)
 	if r, _ = w.save(a); r.OK || !strings.Contains(r.Error.Message, "model of web was changed meanwhile and is haiku now") {
@@ -239,7 +259,7 @@ func TestAValueCanBePinnedToTheDefaultAndTakenOutAgain(t *testing.T) {
 func TestStartOptionsChangedTogetherFallBackTogether(t *testing.T) {
 	t.Parallel()
 	w := newWorldWith(t, "", &others{spec: true})
-	_, p := w.save(four())
+	_, p := w.save(five())
 	w.carriedOut(p.Proposed)
 	w.Settle()
 	w.Advance(3*time.Minute + time.Second)
@@ -253,7 +273,7 @@ func TestAFileThatCannotBeWrittenIsTriedAgainAndTheRestFollows(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
-	a := four()
+	a := five()
 	a.Claude = append([]changes.ClaudeEdit{{Folder: "entry", Path: "model", Value: json.RawMessage(`"sonnet"`)}}, a.Claude...)
 	r, p := w.save(a)
 	if !r.OK {
