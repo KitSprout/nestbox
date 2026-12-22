@@ -85,7 +85,7 @@ type Record struct {
 func (r Record) Attr(key string) string {
 	for _, a := range r.Attrs {
 		if a.Key == key {
-			return a.Value.Resolve().String()
+			return ValueText(a.Value)
 		}
 	}
 	switch {
@@ -99,10 +99,22 @@ func (r Record) Attr(key string) string {
 	return ""
 }
 
+// ValueText is an attribute's value as text. A whole number is written out: one
+// read back from a log is a float64, which would else show a large one with an
+// exponent.
+func ValueText(v slog.Value) string {
+	v = v.Resolve()
+	if v.Kind() == slog.KindFloat64 {
+		return strconv.FormatFloat(v.Float64(), 'f', -1, 64)
+	}
+	return v.String()
+}
+
 // fieldNames are the record's own fields; an attribute of the same name is
 // written with an "attr_" prefix so it cannot replace one.
 var fieldNames = map[string]bool{"v": true, "t": true, "lvl": true, "comp": true, "op": true, "msg": true,
-	"cid": true, "folder": true, "session": true, "pid": true, "code": true, "err": true, "dur_ms": true, "kind": true}
+	"cid": true, "folder": true, "session": true, "pid": true, "code": true, "err": true, "dur_ms": true,
+	"dur_us": true, "kind": true}
 
 // RecordForm is the documented form of a record as a line of JSON: the
 // record's own fields. Its attributes follow them and are not documented.
@@ -119,7 +131,8 @@ type RecordForm struct {
 	PID     int       `json:"pid,omitempty" doc:"the process it is about"`
 	Code    string    `json:"code,omitempty" doc:"the reason as a code, on a warning or an error"`
 	Err     string    `json:"err,omitempty" doc:"the error's text"`
-	DurMS   int64     `json:"dur_ms,omitempty" doc:"how long it took, in milliseconds"`
+	DurMS   int64     `json:"dur_ms,omitempty" doc:"how long it took, in whole milliseconds"`
+	DurUS   int64     `json:"dur_us,omitempty" doc:"the same in microseconds"`
 	Kind    string    `json:"kind,omitempty" doc:"span for a timing record"`
 }
 
@@ -155,6 +168,7 @@ func Encode(r Record) []byte {
 	}
 	if r.Kind == KindSpan || r.Dur != 0 {
 		field("dur_ms", r.Dur.Milliseconds())
+		field("dur_us", r.Dur.Microseconds())
 	}
 	if r.Kind != "" {
 		field("kind", r.Kind)
@@ -244,7 +258,9 @@ func Decode(line []byte) (Record, error) {
 	if p, ok := m["pid"].(float64); ok {
 		r.PID = int(p)
 	}
-	if d, ok := m["dur_ms"].(float64); ok {
+	if d, ok := m["dur_us"].(float64); ok {
+		r.Dur = time.Duration(d) * time.Microsecond
+	} else if d, ok := m["dur_ms"].(float64); ok { // an earlier version's record
 		r.Dur = time.Duration(d) * time.Millisecond
 	}
 	var keys []string

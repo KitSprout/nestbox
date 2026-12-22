@@ -94,6 +94,8 @@ type Core interface {
 	Version() string
 	Environment() string
 	Layout() layout.Layout
+	// KeeperPID is the keeper's process, 0 without one.
+	KeeperPID() int
 	// Limits lists the marked limits declared by the core and every module
 	// that hold in this installation's environment (a limit tied to
 	// Claude Code versions is listed too; the caller judges the version).

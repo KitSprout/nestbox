@@ -1,8 +1,11 @@
 package resources_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +62,7 @@ type rigOpts struct {
 	folders []string
 	before  func(lay layout.Layout)
 	logs    resources.Logs
+	keeper  int // the keeper's pid
 }
 
 func writeSettings(t testing.TB, lay layout.Layout, o rigOpts) {
@@ -86,7 +90,7 @@ func newRig(t *testing.T, o rigOpts) *rig {
 		opts = append(opts, resources.WithLogs(o.logs))
 	}
 	r.mod = resources.New(opts...)
-	r.h = coretest.New(t, coretest.Options{Folders: o.folders, Before: func(lay layout.Layout) {
+	r.h = coretest.New(t, coretest.Options{Folders: o.folders, KeeperPID: o.keeper, Before: func(lay layout.Layout) {
 		writeSettings(t, lay, o)
 		if o.before != nil {
 			o.before(lay)
@@ -256,6 +260,52 @@ func TestLogFilesPastTheRetentionAreDeletedWithClosedEventsAndRejectedFiles(t *t
 	events := r.h.EventsOf("disk_low")
 	if len(events) != 1 || events[0].State != "open" {
 		t.Fatalf("after the retention: %+v, want the open one only", events)
+	}
+}
+
+// lastSweep is the record of the newest sweep.
+func (r *rig) lastSweep() logx.Record {
+	r.t.Helper()
+	recs := slices.DeleteFunc(r.h.Logs.Find("resources", "resources.sweep", "", ""),
+		func(rec logx.Record) bool { return rec.Msg != "the sweep ran" })
+	if len(recs) == 0 {
+		r.t.Fatal("no sweep was recorded")
+	}
+	return recs[len(recs)-1]
+}
+
+func TestTheHourlySweepRecordsWhatNestboxItselfTakes(t *testing.T) {
+	const keeper = 4242
+	r := newRig(t, rigOpts{keeper: keeper, limits: `log_retention = "off"`, before: func(lay layout.Layout) {
+		file(t, coretest.Start, filepath.Join(lay.Logs(), "nests", "web", "service.log"), 3000, time.Hour)
+	}})
+	r.sys.SetResident(map[int]int64{os.Getpid(): 31 * mb, keeper: 25 * mb, 7: mb})
+	r.jump(time.Hour)
+	rec := r.lastSweep()
+	for name, want := range map[string]string{"warden_rss_bytes": "32505856", "keeper_rss_bytes": "26214400", "logs_bytes": "3000"} {
+		if got := rec.Attr(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	if fi, err := os.Stat(r.h.Layout.DB()); err != nil || rec.Attr("db_bytes") != fmt.Sprint(fi.Size()) {
+		t.Errorf("db_bytes = %q, the file %v %v", rec.Attr("db_bytes"), fi, err)
+	}
+	for _, name := range []string{"warden_cpu_ms", "warden_goroutines", "warden_files"} {
+		if n, err := strconv.Atoi(rec.Attr(name)); err != nil || n < 1 {
+			t.Errorf("%s = %q", name, rec.Attr(name))
+		}
+	}
+}
+
+func TestAFigureOfNestboxThatCannotBeReadIsLeftOut(t *testing.T) {
+	r := newRig(t, rigOpts{limits: `log_retention = "off"`}) // no keeper
+	r.sys.SetResident(map[int]int64{0: 5 * mb, 7: mb})
+	r.jump(time.Hour)
+	rec := r.lastSweep()
+	for _, name := range []string{"warden_rss_bytes", "keeper_rss_bytes"} {
+		if got := rec.Attr(name); got != "" {
+			t.Errorf("%s = %q, want none", name, got)
+		}
 	}
 }
 

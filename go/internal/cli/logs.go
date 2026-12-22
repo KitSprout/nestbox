@@ -194,12 +194,12 @@ func logLine(r logx.Record, zone *time.Location) string {
 	}
 	add("session", r.Session)
 	if r.Kind == logx.KindSpan || r.Dur != 0 {
-		add("dur", r.Dur.String())
+		add("dur", textfmt.Millis(float64(r.Dur.Microseconds())/1000))
 	}
 	for _, a := range r.Attrs {
 		// An attribute whose name the record's own fields take is stored
 		// as attr_<name>; the line shows it by its own name.
-		add(strings.TrimPrefix(a.Key, "attr_"), a.Value.Resolve().String())
+		add(strings.TrimPrefix(a.Key, "attr_"), logx.ValueText(a.Value))
 	}
 	add("cid", r.CID)
 	return strings.TrimRight(b.String(), " ")

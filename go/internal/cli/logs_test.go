@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -239,46 +240,46 @@ func TestLogsDebugWithNoWardenSaysSo(t *testing.T) {
 	}
 }
 
-func spanRec(min int, op string, ms int, fail bool) logx.Record {
-	r := logx.Record{T: at(min), Level: logx.Info, Comp: "core", Op: op, Kind: logx.KindSpan, Dur: time.Duration(ms) * time.Millisecond, Msg: "Timing."}
-	r.Attrs = []slog.Attr{slog.Bool("ok", !fail)}
+// requestRec is the timing record of one request of the kind op.
+func requestRec(min int, op string, d time.Duration, fail bool) logx.Record {
+	r := logx.Record{T: at(min), Level: logx.Info, Comp: "core", Op: "core.request", Kind: logx.KindSpan, Dur: d, Msg: "Timing."}
+	r.Attrs = []slog.Attr{slog.Bool("ok", !fail), slog.String("op", op)}
 	if fail {
 		r.Code, r.Err = "boom", "boom"
 	}
 	return r
 }
 
-func TestDiagPerfSummarisesEachOperationsTimings(t *testing.T) {
+func TestDiagPerfSummarisesEachKindOfRequestTheSlowestFirst(t *testing.T) {
 	w := newLogWorld(t)
 	var recs []logx.Record
 	for i := 1; i <= 100; i++ {
-		recs = append(recs, spanRec(30, "req.status", i, i%10 == 0))
+		recs = append(recs, requestRec(30, "status", time.Duration(i)*100*time.Microsecond, i%10 == 0))
 	}
-	recs = append(recs, spanRec(30, "rollout.switch", 4000, false), spanRec(300, "req.status", 9999, false))
+	recs = append(recs, requestRec(30, "usage", 1200*time.Millisecond, false), requestRec(300, "status", 9999*time.Millisecond, false))
 	w.write(w.lay.WardenLog(), recs...)
 	res := w.run(nil, "diag", "perf", "--since", "2h")
 	if res.code != 0 {
 		t.Fatalf("%+v", res)
 	}
-	var status string
-	for _, l := range strings.Split(res.out, "\n") {
-		if strings.HasPrefix(l, "req.status") {
-			status = l
-		}
+	var rows [][]string
+	for l := range strings.Lines(res.out) {
+		rows = append(rows, strings.Fields(l))
 	}
-	f := strings.Fields(status)
-	// op count fail% p50 p95 p99 max
-	if len(f) != 7 || f[1] != "100" || f[2] != "10.0%" || f[3] != "50ms" || f[4] != "95ms" || f[5] != "99ms" || f[6] != "100ms" {
-		t.Errorf("row %q", status)
+	want := [][]string{{"OPERATION", "COUNT", "FAILED", "P50", "P95", "P99", "MAX"},
+		{"usage", "1", "0.0%", "1200ms", "1200ms", "1200ms", "1200ms"},
+		{"status", "100", "10.0%", "5.00ms", "9.50ms", "9.90ms", "10ms"}}
+	if !slices.EqualFunc(rows, want, slices.Equal[[]string]) {
+		t.Errorf("printed\n%s\nwant %q", res.out, want)
 	}
-	contains(t, "the other op", res.out, "rollout.switch")
-	lacks(t, "the old span", res.out, "9999")
-	one := w.run(nil, "diag", "perf", "--op", "rollout.switch")
-	lacks(t, "one op", one.out, "req.status")
+	one := w.run(nil, "diag", "perf", "--op", "usage")
+	contains(t, "the one asked for", one.out, "usage")
+	lacks(t, "another one", one.out, "status")
 	js := w.run(nil, "diag", "perf", "--json", "--since", "2h")
-	var rows []logx.PerfRow
-	if err := json.Unmarshal([]byte(js.out), &rows); err != nil || len(rows) != 2 || rows[0].Op != "req.status" || rows[0].Count != 100 || rows[0].Failures != 10 {
-		t.Fatalf("%v %+v", err, rows)
+	var got []logx.PerfRow
+	if err := json.Unmarshal([]byte(js.out), &got); err != nil || len(got) != 2 || got[1].Op != "status" ||
+		got[1].Count != 100 || got[1].Failures != 10 || got[1].P50Ms != 5 {
+		t.Fatalf("%v %+v", err, got)
 	}
 }
 
@@ -333,6 +334,24 @@ func TestLogsShowsTheLastHundredRecordsUnlessSinceOrLimitIsGivenAndLeavesOutTimi
 	}
 	if res = w.run(nil, "logs", "--comp", "core"); !strings.Contains(res.out, "  timing") {
 		t.Errorf("--comp core does not show the timing records: %q", res.out)
+	}
+}
+
+func TestALogLineShowsALargeNumberInFull(t *testing.T) {
+	r, err := logx.Decode(logx.Encode(logx.Record{T: at(1), Level: logx.Info, Comp: "resources", Op: "resources.sweep",
+		Msg: "the sweep ran", Attrs: []slog.Attr{slog.Int64("warden_rss_bytes", 24739840), slog.Float64("share", 0.25)}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, "the line", logLine(r, time.UTC), " warden_rss_bytes=24739840")
+	contains(t, "the line", logLine(r, time.UTC), " share=0.25")
+}
+
+func TestATimingRecordsLineShowsItsTimeInMilliseconds(t *testing.T) {
+	for d, want := range map[time.Duration]string{412 * time.Microsecond: " dur=0.41ms", 12 * time.Millisecond: " dur=12ms"} {
+		if l := logLine(requestRec(1, "status", d, false), time.UTC); !strings.Contains(l, want) {
+			t.Errorf("%v: %q, want %q in it", d, l, want)
+		}
 	}
 }
 
