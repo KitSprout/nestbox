@@ -192,7 +192,7 @@ The list is [`go/internal/extension/available.json`](../go/internal/extension/av
 | `homepage` | optional: the https address of its own page |
 | `brief` | what it is for, in one line of English |
 
-The [website](https://kitsprout.github.io/nestbox/) shows the list once it has an entry, and each name leads to the extension's `homepage`, or without one to its `repository`. The list is part of the program, so an entry takes effect with the next release of Nestbox. An extension that is not listed is added by its address.
+The [website](https://kitsprout.github.io/nestbox/extensions/) shows the list, and each name leads to the extension's `homepage`, or without one to its `repository`. The list is part of the program, so an entry takes effect with the next release of Nestbox. An extension that is not listed is added by its address.
 
 ## Where it shows
 

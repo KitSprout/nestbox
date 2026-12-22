@@ -98,8 +98,8 @@ from one page of the site to another has no target. `python3 tests/site/test_sit
       python3 site/build.py --output "$preview_dir" &&
       python3 -m http.server -b 127.0.0.1 -d "$preview_dir" 8765
 
-then open `http://127.0.0.1:8765/` and `http://127.0.0.1:8765/zh-TW/`, and `commands/`, `events/`, `settings/`
-and `mcp/` under each.
+then open `http://127.0.0.1:8765/` and `http://127.0.0.1:8765/zh-TW/`, and `commands/`, `events/`, `settings/`,
+`mcp/` and `extensions/` under each.
 
 ## Layout
 
