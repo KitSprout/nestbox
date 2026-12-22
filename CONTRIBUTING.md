@@ -40,6 +40,7 @@ Other checks, when their part changes:
 | `scripts/` (release and install scripts) | `sh tests/release/test-release.sh` and `sh tests/release/test-install.sh` |
 | `site/`, or the form of `docs/commands.md`, `events.md`, `settings.md` or `mcp.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
+| `examples/extensions/` | `sh tests/test.sh` in `notes/`; `uv run python -m unittest discover tests` in `sample/`, or without uv `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
 
 `tools/livecheck/` is also a live check on a Mac against the real Claude Code and launchd, run by hand; it is not
 needed for a pull request.
@@ -47,8 +48,8 @@ needed for a pull request.
 ### What GitHub Actions runs
 
 On every pull request into `main` or a `feat/<version>` branch and every push to `main`: the gate's `build`, `imports`, `time`, `definitions`,
-`logging` and `text` steps, the gate's own tests and the site build's tests on Linux; the unit tests with race, the integration layer and the
-live check's own tests on Linux, and on macOS too for a pull request into `main` and a push to `main`, unless every changed file is a root document (README, CONTRIBUTING,
+`logging` and `text` steps, the gate's own tests and the site build's tests on Linux; the unit tests with race, the integration layer, the
+live check's own tests and the example extensions' tests on Linux, and on macOS too for a pull request into `main` and a push to `main`, unless every changed file is a root document (README, CONTRIBUTING,
 SECURITY, LICENSE), under `brand/` or `site/`, or the pull request template; and, on Linux under the same condition, the release and install
 scripts' tests. The time budgets of the gate's `tests` step are not judged there, since
 they are set for a development machine, and the Linux container run is left to the gate. `govulncheck` checks the

@@ -1,12 +1,18 @@
 #!/bin/sh
-# Keeps each note as a text file in one folder. nestbox starts this script
-# with the command as its first word and gives the settings, arguments and
-# options in variables that start with NESTBOX_EXT_, so it reads no options
-# itself. It exits with 0 when done, 2 for a name or title it cannot take
-# and 1 on another error, whose reason goes to standard error.
+# Keeps each note as a text file in one folder:
+#
+#   notes.sh list
+#   notes.sh show [--] <name>
+#   notes.sh add [--title <title>] [--] <text>
+#
+# It is a program of its own and runs without nestbox too. nestbox starts it
+# with the same words, and gives the setting dir in NESTBOX_EXT_SET_DIR;
+# without it the notes are in ~/notes. It exits with 0 when done, 2 for
+# words, a name or a title it cannot take and 1 on another error, whose
+# reason goes to standard error.
 set -eu
 
-dir=$NESTBOX_EXT_SET_DIR
+dir=${NESTBOX_EXT_SET_DIR:-$HOME/notes}
 
 fail() {
   printf 'error: %s\n' "$1" >&2
@@ -28,8 +34,27 @@ file() {
   printf '%s/%s.txt' "$dir" "$1"
 }
 
-case $1 in
-list)
+command=${1-}
+[ $# -eq 0 ] || shift
+title=$(date +%Y%m%d-%H%M%S) # a note without --title is named by the time
+while [ $# -gt 0 ]; do
+  case $command:$1 in
+  add:--title)
+    [ $# -ge 2 ] || fail "--title needs a value" 2
+    title=$2
+    shift 2
+    ;;
+  *:--)
+    shift
+    break
+    ;;
+  *:-*) fail "unknown option \"$1\"" 2 ;;
+  *) break ;;
+  esac
+done
+
+case $command:$# in
+list:0)
   # One line for each note, its values apart by a tab, in the order of the
   # columns in the manifest.
   for f in "$dir"/*.txt; do
@@ -38,22 +63,20 @@ list)
     printf '%s\t%s\t%s\n' "$(basename "$f" .txt)" "$((size))" "$(modified "$f")"
   done
   ;;
-show)
-  f=$(file "$NESTBOX_EXT_ARG_NAME")
-  [ -f "$f" ] || fail "no note named \"$NESTBOX_EXT_ARG_NAME\"; run 'nestbox $NESTBOX_EXT_NAME list' to list them"
+show:1)
+  f=$(file "$1")
+  [ -f "$f" ] || fail "no note named \"$1\"; \"list\" shows them"
   cat "$f"
   ;;
-add)
-  # Without --title the note is named by the time; --title '' is no name.
-  title=${NESTBOX_EXT_ARG_TITLE-$(date +%Y%m%d-%H%M%S)}
+add:1)
   case $title in
   *[[:cntrl:]]*) fail "a note's name is one line without tabs" 2 ;;
   esac
   f=$(file "$title")
   [ ! -e "$f" ] && [ ! -L "$f" ] || fail "there is already a note named \"$title\""
   mkdir -p "$dir"
-  printf '%s\n' "$NESTBOX_EXT_ARG_TEXT" >"$f"
+  printf '%s\n' "$1" >"$f"
   printf 'Added %s.\n' "$title"
   ;;
-*) fail "unknown command \"$1\"" ;;
+*) fail "usage: notes.sh list | show <name> | add [--title <title>] <text>" 2 ;;
 esac

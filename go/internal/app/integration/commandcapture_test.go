@@ -76,7 +76,7 @@ func termExit(codes []int, args ...string) capRun {
 
 // exampleDir is the example extension of the repository.
 func exampleDir() string {
-	dir, _ := filepath.Abs("../../../../examples/notes")
+	dir, _ := filepath.Abs("../../../../examples/extensions/notes")
 	return dir
 }
 

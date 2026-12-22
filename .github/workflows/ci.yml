@@ -200,6 +200,17 @@ jobs:
         working-directory: tools/livecheck
         run: go test -count=1 ./...
 
+      # The example extensions are programs of their own: their tests run
+      # them without nestbox.
+      - name: The example extensions' own tests
+        if: matrix.suite == 'unit'
+        working-directory: examples/extensions
+        run: |
+          sh notes/tests/test.sh
+          python3 -m venv "$RUNNER_TEMP/sample"
+          "$RUNNER_TEMP/sample/bin/python" -m pip install --quiet -r sample/requirements.txt
+          cd sample && "$RUNNER_TEMP/sample/bin/python" -m unittest discover tests
+
       # Builds the program and the stand-in Claude Code, then runs them as
       # processes in temporary homes.
       - name: Integration layer

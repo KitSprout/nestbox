@@ -2,13 +2,13 @@
 
 An extension is a program of your own that adds commands to Nestbox: `nestbox <name> <command>`. Nestbox shows its commands in `nestbox help`, checks their arguments, lays out their rows as a table or as JSON, and offers them to Claude Code sessions as MCP tools. It needs a manifest, `nestbox-extension.json`, and the program the manifest names: a shell script, or any other program that can run on its own.
 
-[`examples/notes`](../examples/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/sample`](../examples/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
+[`examples/extensions/notes`](../examples/extensions/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/extensions/sample`](../examples/extensions/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
 
 ## Try it
 
 ```console
-$ nestbox extensions check examples/notes   # is the manifest right, are its files there
-$ nestbox extensions add examples/notes     # shows what it is and asks for its settings
+$ nestbox extensions check examples/extensions/notes   # is the manifest right, are its files there
+$ nestbox extensions add examples/extensions/notes     # shows what it is and asks for its settings
 $ nestbox notes list
 $ nestbox help notes
 ```
@@ -32,7 +32,7 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
       "name": "list",
       "kind": "query",
       "brief": "list notes",
-      "run": ["./notes.sh", "list"],
+      "run": ["./src/notes.sh", "list"],
       "output": { "format": "tab", "columns": ["name", { "field": "size", "as": "bytes" }, { "field": "modified", "as": "time" }] }
     }
   ]
@@ -84,7 +84,7 @@ At install the user chooses, for each action, whether Claude may run it: in ever
 
 `run` is the program and its first words, started without a shell. `./` at the start of an item names the extension's folder; a first item without a path is looked up in PATH. Nestbox appends the options given, as `--<name> <value>` or, for a switch that is on, `--<name>` alone; then, when there are arguments, `--` and the arguments, a path made absolute. The working folder is the caller's. In a tool call the program gets no input; at a terminal it reads the terminal, so an action can ask a question.
 
-It also gets everything in variables, so a short script need not read its arguments at all:
+It also gets everything in variables, the settings only there; a script that is never run without Nestbox need read its command line only for a `many` argument:
 
 | Variable | Holds |
 | --- | --- |
@@ -131,7 +131,7 @@ Other languages, as examples:
 
 | For | `needs` | `setup` | `path` |
 | --- | --- | --- | --- |
-| Node.js | `["npm", "node"]` | `["sh", "-c", "npm ci --omit=dev --cache \"$XDG_CACHE_HOME/npm\""]` | none; `run` is `["node", "./main.js"]` |
+| Node.js | `["npm", "node"]` | `["sh", "-c", "npm ci --omit=dev --cache \"$XDG_CACHE_HOME/npm\""]` | none; `run` is `["node", "./src/main.js"]` |
 | Rust, built at install | `["cargo"]` | `["sh", "-c", "CARGO_HOME=\"$XDG_DATA_HOME/cargo\" cargo build --release --locked"]` | `["target/release"]` |
 
 ## Output
@@ -147,7 +147,7 @@ A command without `output` prints as it likes; with `--json` the output of a que
 
 ## Publishing
 
-Put the extension in a Git repository of its own, with the manifest at its root, and tag each version `vX.Y.Z`, equal to the manifest's `version`. Then anyone can add it by its address:
+Put the extension in a Git repository of its own, with the manifest at its root and the program in `src/` ([Files](extension-design.md#files)), and tag each version `vX.Y.Z`, equal to the manifest's `version`. Then anyone can add it by its address:
 
 ```console
 $ nestbox extensions add https://github.com/someone/nestbox-weather

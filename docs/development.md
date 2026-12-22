@@ -107,6 +107,7 @@ under each.
   `install.sh` on GitHub Pages.
 - `docs/`: the generated reference documents, this file, `extensions.md`, the guide for writing an extension, and
   `extension-design.md`, the choices around it.
+- `examples/extensions/`: extensions to start from, `notes` (a shell script) and `sample` (Python with a package).
 - `site/`: the product page and its reference pages.
 - `brand/`: the logo in its light, dark and scheme-following forms, the square mark and the web icons, used by the
   READMEs and the product page.
