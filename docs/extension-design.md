@@ -2,12 +2,12 @@
 
 [Writing an extension](extensions.md) describes every field of the manifest. This page is about the choices around
 them: what to make a command, what to print, and how an extension behaves when Claude Code calls it as well as when
-you type it. [`examples/notes`](../examples/notes) follows all of it and is the place to start.
+you type it. [`examples/extensions/notes`](../examples/extensions/notes) follows all of it and is the place to start.
 
 ## Start small
 
-An extension can be one shell script and one manifest. Copy `examples/notes`, change the names, and add it from its
-folder:
+An extension can be one shell script and one manifest. Copy `examples/extensions/notes`, change the names, and add it
+from its folder:
 
 ```console
 $ nestbox extensions check .   # the manifest, its names and its files
@@ -16,6 +16,40 @@ $ nestbox extensions add .     # runs in place: an edit takes effect at the next
 
 Add commands one at a time, and try each from a terminal, with `--json`, and from a Claude Code session before the
 next.
+
+## Files
+
+Keep the root for what has to be there, and the program in a folder of its own:
+
+```text
+nestbox-extension.json    the manifest; Nestbox reads it at the root
+README.md                 what it does, how to add it, what its settings mean
+LICENSE                   when you publish it
+.gitignore                what a setup or a build makes: .venv/, node_modules/, target/
+src/                      the program and the files it reads
+tests/                    its tests
+```
+
+- `run` names the program from the root: `["./src/notes.sh", "list"]`.
+- Package files stay at the root, where their tools look for them: `pyproject.toml` with `uv.lock`, `package.json`
+  with `package-lock.json`, `Cargo.toml` with `Cargo.lock`.
+- Nestbox itself needs only the manifest at the root and the files `run` names; the rest is a convention, so that a
+  reader finds the same things in the same places.
+- What the program writes goes to its data folder, never among these files: an update brings a new copy of them.
+
+## A program of its own
+
+An extension is a program that runs without Nestbox too; the manifest only tells Nestbox how to call it. So it can be
+tried, tested and debugged by itself:
+
+- **Read the command line** as any program does: a command, its options, `--`, its arguments. That is how Nestbox calls
+  it ([Running](extensions.md#running)), and how you type it: `src/notes.sh add --title venue 'call Dana'`.
+- **Take the settings from their variables**, and without them use the manifest's defaults. The other variables are
+  there only when Nestbox calls it.
+- **Test it as a program**, in `tests/`: start it with words and settings, and look at its output and exit code. Both
+  examples do, with `sh tests/test.sh` and `uv run python -m unittest discover tests`; the second also compares the
+  program's defaults and columns with the manifest's.
+- `nestbox extensions check` tests the other half: the manifest, and that the files it names are there.
 
 ## Commands
 
@@ -81,10 +115,10 @@ The same program runs from a terminal and from a session. In a session:
 ## Programs and packages
 
 - A shell script needs nothing more. Any other program the commands use is named in `needs.programs`, and an
-  interpreter is called in `run`: `["python", "./main.py"]`. Only the first item must be executable.
+  interpreter is called in `run`: `["python", "./src/main.py"]`. Only the first item must be executable.
 - A program that needs packages, or a build, names how to prepare them in `environment`
   ([Environment](extensions.md#environment)). List more than one way when you can, as
-  [`examples/sample`](../examples/sample) lists uv, then pip, so it installs on a host without uv.
+  [`examples/extensions/sample`](../examples/extensions/sample) lists uv, then pip, so it installs on a host without uv.
 - Lock the versions (`uv.lock`, `package-lock.json`, `Cargo.lock`) and use the tool's locked install, so every host
   gets what you tested.
 - In your own folder, `setup` runs in it: choose options that keep your development packages, such as uv's

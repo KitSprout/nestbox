@@ -12,7 +12,7 @@
       "name": "list",
       "kind": "query",
       "brief": "list notes",
-      "run": ["./notes.sh", "list"],
+      "run": ["./src/notes.sh", "list"],
       "output": {
         "format": "tab",
         "columns": ["name", { "field": "size", "as": "bytes" }, { "field": "modified", "as": "time" }]
@@ -24,7 +24,7 @@
       "brief": "show a note",
       "args": [{ "name": "name", "brief": "the note's name" }],
       "examples": ["show venue"],
-      "run": ["./notes.sh", "show"]
+      "run": ["./src/notes.sh", "show"]
     },
     {
       "name": "add",
@@ -33,7 +33,7 @@
       "args": [{ "name": "text", "brief": "what to remember" }],
       "flags": [{ "name": "title", "brief": "the note's name, instead of the time" }],
       "examples": ["add 'call Dana' --title venue"],
-      "run": ["./notes.sh", "add"]
+      "run": ["./src/notes.sh", "add"]
     }
   ]
 }

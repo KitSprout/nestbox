@@ -179,7 +179,7 @@ func TestCheckLooksAtTheFilesAndTheHost(t *testing.T) {
 }
 
 // example is the extension in the repository that authors start from.
-const example = "../../../examples/notes"
+const example = "../../../examples/extensions/notes"
 
 func TestTheExampleCanBeInstalled(t *testing.T) {
 	r := Check(example, Host{Version: "0.3.0", Platform: "macos", LookPath: func(string) (string, error) { return "", errors.New("none") }})
@@ -189,7 +189,7 @@ func TestTheExampleCanBeInstalled(t *testing.T) {
 }
 
 // pythonExample is the example of an extension that needs packages.
-const pythonExample = "../../../examples/sample"
+const pythonExample = "../../../examples/extensions/sample"
 
 func TestThePythonExampleCanBeInstalledWithUvOrPip(t *testing.T) {
 	for _, c := range []struct{ programs, want string }{{"uv python3", "uv"}, {"python3", "pip"}, {"", ""}} {
