@@ -156,6 +156,12 @@ func TestTheHelpGrowsWithAnExtension(t *testing.T) {
 		}
 	}
 
+	// None of its commands has a name this nestbox can read.
+	writeExtension(t, env.Layout.Home, "demo", `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "show a thing", "commands": [{"kind": "query"}]}`, nil)
+	if code, out, _ := runDemo(env, "demo"); code != 0 || !strings.HasPrefix(out, "Show a thing.\n") {
+		t.Errorf("one without a named command: %d\n%s", code, out)
+	}
+
 	// A broken manifest shows in its line only.
 	if err := os.WriteFile(filepath.Join(env.Layout.Home, "demo", extension.File), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)

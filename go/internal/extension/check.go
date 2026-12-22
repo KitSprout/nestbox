@@ -71,7 +71,7 @@ func Check(dir string, h Host) Report {
 	m := r.Manifest
 	if f, ok := strings.CutPrefix(m.Docs, "./"); ok {
 		if fi, err := os.Stat(filepath.Join(dir, f)); err != nil || !fi.Mode().IsRegular() {
-			r.Warnings = append(r.Warnings, f+", which docs names, is missing")
+			r.Warnings = append(r.Warnings, "docs names "+f+", and there is no such file")
 		}
 	}
 	if len(m.Environment) == 0 {

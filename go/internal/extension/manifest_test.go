@@ -177,10 +177,16 @@ func TestCheckLooksAtTheFilesAndTheHost(t *testing.T) {
 	if err := os.Chmod(filepath.Join(dir, "notes.sh"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if r := Check(dir, host); !r.OK() || !slices.Equal(r.Warnings, []string{"docs/commands.md, which docs names, is missing"}) {
+	if r := Check(dir, host); !r.OK() || !slices.Equal(r.Warnings, []string{"docs names docs/commands.md, and there is no such file"}) {
 		t.Errorf("without its document: %+v", r)
 	}
-	if err := os.Mkdir(filepath.Join(dir, "docs"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "docs", "commands.md"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if r := Check(dir, host); !r.OK() || len(r.Warnings) != 1 {
+		t.Errorf("with a folder in its place: %+v", r)
+	}
+	if err := os.Remove(filepath.Join(dir, "docs", "commands.md")); err != nil {
 		t.Fatal(err)
 	}
 	write("docs/commands.md", "# notes\n", 0o600)

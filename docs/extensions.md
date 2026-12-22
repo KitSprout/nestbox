@@ -46,7 +46,7 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 | `name` | the name its commands start with, unless the user installs it under another one (`--as`) |
 | `version` | its version, as `1.0.0` |
 | `brief` | what it is for, in one line |
-| `docs` | optional: where its documentation is, an address (`https://…`) or a file of the extension (`./docs/commands.md`), such as a Markdown or an HTML page |
+| `docs` | optional: where its documentation is, such as a Markdown or an HTML page: an address (`https://…` or `http://…`), or a file of the extension, starting with `./` (`./docs/commands.md`). Any other form refuses the install; a file that is not there is only a warning of `nestbox extensions check` |
 | `needs` | optional: `nestbox`, the lowest version; `programs`, names that must be found in PATH; `platforms`, of `linux` and `macos`, left out for every one |
 | `settings` | optional: what the user is asked at install (below) |
 | `commands` | its commands (below), at least one |

@@ -47,8 +47,9 @@ a setting changes. Write it by hand or with a tool, as Markdown or as a page of 
 is.
 
 `docs/commands.md` of both examples is such a document: what the extension is, a table of its settings, and for each
-command its form, its kind, its arguments and options, and examples with what they print. Their tests compare it with
-the manifest, so that neither falls behind the other. The [examples page](https://kitsprout.github.io/nestbox/examples/)
+command its form, its kind, its arguments and options, and examples with what they print. So that neither falls behind
+the other, the test of `sample` compares it with the manifest; that of `notes`, a few lines of shell, checks that it has
+every name of the manifest. The [examples page](https://kitsprout.github.io/nestbox/examples/)
 is made from these files.
 
 ## A program of its own

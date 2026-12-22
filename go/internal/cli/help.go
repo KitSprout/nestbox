@@ -197,8 +197,8 @@ func (r *run) nounHelp(name string, group []command) {
 	o.Heading("Commands:")
 	o.Entries(2, commandRows(group, ""))
 	o.Blank()
-	if x := group[0].ext; x != nil && x.Docs() != "" {
-		o.Verbatim("Documentation: " + r.home(x.Docs()))
+	if len(group) > 0 && group[0].ext != nil && group[0].ext.Docs() != "" {
+		o.Verbatim("Documentation: " + r.home(group[0].ext.Docs()))
 		o.Blank()
 	}
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
