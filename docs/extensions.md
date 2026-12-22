@@ -23,6 +23,7 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
   "name": "notes",
   "version": "1.0.0",
   "brief": "keep short notes",
+  "docs": "./docs/commands.md",
   "needs": { "nestbox": "0.3.0", "platforms": ["linux", "macos"] },
   "settings": [
     { "key": "dir", "ask": "Where to keep the notes", "type": "path", "default": "~/notes" }
@@ -45,6 +46,7 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 | `name` | the name its commands start with, unless the user installs it under another one (`--as`) |
 | `version` | its version, as `1.0.0` |
 | `brief` | what it is for, in one line |
+| `docs` | optional: where its documentation is, an address (`https://…`) or a file of the extension (`./docs/commands.md`), such as a Markdown or an HTML page |
 | `needs` | optional: `nestbox`, the lowest version; `programs`, names that must be found in PATH; `platforms`, of `linux` and `macos`, left out for every one |
 | `settings` | optional: what the user is asked at install (below) |
 | `commands` | its commands (below), at least one |
@@ -159,7 +161,7 @@ Nestbox fetches it with the `git` program, so a private repository works with th
 
 ## Where it shows
 
-- `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands.
+- `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands and where its documentation is (`docs`), which is also shown before it is added.
 - `nestbox extensions` lists them with their state, and `nestbox extensions --json` gives everything, as [JSON](json.md#nestbox-extensions---json) describes.
 - In the services' Claude Code sessions each query and action is an MCP tool, `ext_<name>_<command>`; open sessions see a new extension without a restart.
 - The [history page](https://github.com/KitSprout/nestbox-history) has an Extensions tab, with the answers of the queries that need nothing typed.

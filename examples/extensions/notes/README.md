@@ -17,6 +17,9 @@ The three commands show the three usual forms: `list` is a query whose rows nest
 JSON, `show` a query that prints as it likes, `add` an action, which a Claude Code session can run only where you
 allow it.
 
+[docs/commands.md](docs/commands.md) describes its setting and every command; `docs` in the manifest names it, and
+`sh tests/test.sh` also checks that it names every command, option and argument of the manifest.
+
 The notes are files in the folder you chose, not in Nestbox's data: they are not in its backups, and neither
 `nestbox extensions remove notes` nor `nestbox uninstall --purge` deletes them.
 

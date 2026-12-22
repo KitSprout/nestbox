@@ -47,4 +47,11 @@ export HOME
 check "without the setting" 0 'Added one.' add --title one x
 [ -f "$tmp/home/notes/one.txt" ] || { echo "FAIL the default folder"; failed=1; }
 
+# The document names every command, option, argument and setting of the manifest.
+root=$(cd "$(dirname "$0")/.." && pwd)
+for name in $(sed -n -e 's/.*"\(name\|key\)": "\([^"]*\)".*/\2/p' "$root/nestbox-extension.json"); do
+  grep -q -e "nestbox notes $name" -e "\`<$name>\`" -e "\`--$name " -e "^| \`$name\` |" -e "^# $name\$" "$root/docs/commands.md" ||
+    { echo "FAIL docs/commands.md does not name $name"; failed=1; }
+done
+
 exit $failed

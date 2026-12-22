@@ -13,6 +13,7 @@ import (
 // full is a manifest that uses every field.
 const full = `{
   "interface": 1, "name": "notes", "version": "1.0.0", "brief": "keep short notes", "x-home": {"any": 1},
+  "docs": "./docs/commands.md",
   "needs": {"nestbox": "0.3.0", "programs": ["sh"], "platforms": ["macos", "linux"]},
   "settings": [
     {"key": "dir", "ask": "Where?", "type": "path", "default": "~/notes"},
@@ -33,7 +34,7 @@ func TestAFullManifestIsRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Name != "notes" || len(m.Settings) != 4 || *m.Settings[1].Default != "8420" || *m.Settings[2].Default != On {
+	if m.Name != "notes" || m.Docs != "./docs/commands.md" || len(m.Settings) != 4 || *m.Settings[1].Default != "8420" || *m.Settings[2].Default != On {
 		t.Errorf("read %+v", m)
 	}
 	list, _ := m.Command("list")
@@ -65,6 +66,12 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"version", strings.Replace(with(""), "1.0.0", "1.0", 1), "three numbers"},
 		{"no brief", top(`"brief": ""`), "brief is missing"},
 		{"brief of two lines", top(`"brief": "a\nb"`), "one line"},
+		{"docs outside", top(`"brief": "b", "docs": "./../x.md"`), "docs: \"./../x.md\" is neither an address"},
+		{"docs without ./", top(`"brief": "b", "docs": "docs/x.md"`), "is neither an address"},
+		{"docs of no host", top(`"brief": "b", "docs": "https://"`), "is neither an address"},
+		{"docs of another scheme", top(`"brief": "b", "docs": "file:///etc/x"`), "is neither an address"},
+		{"docs with a space", top(`"brief": "b", "docs": "https://example.com/a b"`), "is neither an address"},
+		{"empty docs", top(`"brief": "b", "docs": ""`), "is neither an address"},
 		{"unknown capability", top(`"brief": "b", "service": {}`), `"service" is not known to this version of nestbox`},
 		{"newer nestbox first", top(`"brief": "b", "service": {}, "needs": {"nestbox": "0.4.0"}`), "needs nestbox 0.4.0 or newer; this is 0.3.0"},
 		{"setting field", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "vault": true}]`), `"vault" is not known`},
@@ -168,6 +175,13 @@ func TestCheckLooksAtTheFilesAndTheHost(t *testing.T) {
 	if err := os.Chmod(filepath.Join(dir, "notes.sh"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if r := Check(dir, host); !r.OK() || !slices.Equal(r.Warnings, []string{"docs/commands.md, which docs names, is missing"}) {
+		t.Errorf("without its document: %+v", r)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write("docs/commands.md", "# notes\n", 0o600)
 	if r := Check(dir, host); !r.OK() || len(r.Warnings) > 0 {
 		t.Errorf("a good one: %+v", r)
 	}

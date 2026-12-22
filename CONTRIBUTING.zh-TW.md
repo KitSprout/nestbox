@@ -32,7 +32,7 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 | 部分 | 檢查 |
 | --- | --- |
 | `scripts/`（發行與安裝腳本） | `sh tests/release/test-release.sh` 與 `sh tests/release/test-install.sh` |
-| `site/`，或 `docs/commands.md`、`events.md`、`settings.md`、`mcp.md` 的格式 | `python3 tests/site/test_site.py`；照 [docs/development.md](docs/development.md#the-product-page) 建置，打開兩種語言的頁面 |
+| `site/`，或 `docs/commands.md`、`events.md`、`settings.md`、`mcp.md` 的格式，或範例的 `docs/commands.md` | `python3 tests/site/test_site.py`；照 [docs/development.md](docs/development.md#the-product-page) 建置，打開兩種語言的頁面 |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `examples/extensions/` | 在 `notes/` 跑 `sh tests/test.sh`；在 `sample/` 跑 `uv run python -m unittest discover tests`，沒有 uv 時跑 `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
 

@@ -11,6 +11,7 @@ how an extension describes its environment, and uses most fields of the manifest
 ## Its files
 
     nestbox-extension.json              the manifest
+    docs/commands.md                    its settings and commands in full, named by docs in the manifest
     src/main.py                         the program
     pyproject.toml, uv.lock             the packages, for uv
     requirements.txt                    the same packages, for pip

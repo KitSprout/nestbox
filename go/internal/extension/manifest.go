@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -61,6 +62,7 @@ type Manifest struct {
 	Name     string    `json:"name"`
 	Version  string    `json:"version"`
 	Brief    string    `json:"brief"`
+	Docs     string    `json:"docs"` // its documentation: an address, or ./ and a file of it; "": none named
 	Needs    Needs     `json:"needs"`
 	Settings []Setting `json:"settings"`
 	Commands []Command `json:"commands"`
@@ -356,7 +358,7 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 		p.bad("%s is not valid JSON: line %d: %v", File, line, err)
 		return nil
 	}
-	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "needs", "settings", "commands", "environment")
+	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "docs", "needs", "settings", "commands", "environment")
 	if top == nil {
 		return nil
 	}
@@ -388,6 +390,9 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 	if m.Brief = p.text(top["brief"], "brief"); m.Brief == "" {
 		p.bad("brief is missing: one line that says what the extension is for")
 	}
+	if raw, ok := top["docs"]; ok {
+		m.Docs = p.docs(raw)
+	}
 	for i, raw := range p.list(top["settings"], "settings") {
 		s := p.setting(raw, i)
 		if _, twice := m.Setting(s.Key); twice && s.Key != "" {
@@ -415,6 +420,23 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 // release is taken as new enough.
 func enough(version, lowest string) bool {
 	return lowest == "" || !releases.ValidVersion(version) || releases.Compare(version, lowest) >= 0
+}
+
+// docs reads where the extension's documentation is.
+func (p *parser) docs(raw json.RawMessage) string {
+	n := len(p.problems)
+	s := p.text(raw, "docs")
+	if len(p.problems) > n {
+		return ""
+	}
+	if f, ok := strings.CutPrefix(s, "./"); ok && filepath.IsLocal(f) {
+		return s
+	}
+	if u, err := url.Parse(s); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && !strings.Contains(s, " ") {
+		return s
+	}
+	p.bad("docs: %q is neither an address, https://..., nor a file of the extension, ./...", s)
+	return ""
 }
 
 func (p *parser) needs(raw json.RawMessage) Needs {

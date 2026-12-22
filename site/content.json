@@ -241,5 +241,21 @@
   "llms.summary": "Nestbox keeps Claude Code Remote Control running for the folders you list, and restarts each one after a crash, a lost network or a reboot.",
   "llms.readme": "what Nestbox is, what it needs, and how to install it.",
   "llms.full": "Everything in one file",
-  "llms.full-about": "the commands, events, settings and MCP tools above, one after the other."
+  "llms.full-about": "the commands, events, settings and MCP tools above, one after the other.",
+  "commands-page.arguments": "Arguments",
+  "examples-page.title": "Nestbox example extensions",
+  "examples-page.heading": "Examples",
+  "examples-page.description": "The example extensions of Nestbox: their settings, commands, options and examples.",
+  "examples-page.lead": "An extension is a program of your own that adds commands to Nestbox. These come with Nestbox's source, to try and to start your own from.",
+  "examples-page.files": "Its files on GitHub",
+  "examples-page.settings": "Settings, asked when it is added",
+  "examples-page.try": "Try one",
+  "examples-page.try-source": "Get the source with <code>git clone https://github.com/KitSprout/nestbox</code>, then add an example in the same terminal with the line shown under its name.",
+  "examples-page.kind-query": "only reads; every session of the services may use it as a tool",
+  "examples-page.kind-action": "does something; a tool only in the sessions you allow",
+  "examples-page.kind-change": "changes the extension itself; only in a terminal of your own",
+  "examples-page.own": "Write your own",
+  "examples-page.own-text": "Copy one of them. <a href=https://github.com/KitSprout/nestbox/blob/main/docs/extensions.md>Writing an extension</a> describes every field, and <a href=https://github.com/KitSprout/nestbox/blob/main/docs/extension-design.md>Designing an extension</a> the choices around them.",
+  "examples-page.default": "default",
+  "examples-page.separator": ", "
 }
