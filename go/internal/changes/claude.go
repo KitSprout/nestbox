@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/settings"
 )
 
 // claudeWriteTimeout bounds one write of a Claude Code settings file.
@@ -131,8 +132,10 @@ func (m *Module) file(cc claudeContent) (ccsettings.File, []string, error) {
 	return f, others, nil
 }
 
-// plan makes the write of a change from the file as it is now.
-func (m *Module) planWrite(cc claudeContent) (ccsettings.Write, []string, error) {
+// planWrite makes the write of a change from the file as it is now. A key
+// that blacklist.settings covers now and in after, the settings once the whole
+// change is applied, is refused.
+func (m *Module) planWrite(cc claudeContent, after *settings.Set) (ccsettings.Write, []string, error) {
 	f, others, err := m.file(cc)
 	if err != nil {
 		return ccsettings.Write{}, nil, err
@@ -141,7 +144,8 @@ func (m *Module) planWrite(cc claudeContent) (ccsettings.Write, []string, error)
 	if err != nil {
 		return ccsettings.Write{}, nil, usage(err.Error())
 	}
-	if e, blocked := ccsettings.Blocked(p, keyBlacklistSettings.Get(m.c.Settings())); blocked {
+	_, blocked := ccsettings.Blocked(p, keyBlacklistSettings.Get(m.c.Settings()))
+	if e, stays := ccsettings.Blocked(p, keyBlacklistSettings.Get(after)); blocked && stays {
 		return ccsettings.Write{}, nil, change.Refuse("blacklisted",
 			fmt.Sprintf("%s is covered by %s in blacklist.settings; nestbox never writes it.", cc.Path, e))
 	}
@@ -187,7 +191,7 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 	if cc.Revert != nil {
 		return m.planClaudeRevert(cc)
 	}
-	w, others, err := m.planWrite(cc)
+	w, others, err := m.planWrite(cc, m.c.Settings())
 	if nc, ok := err.(noChange); ok {
 		return change.Plan{}, nc.refusal
 	}
@@ -384,7 +388,7 @@ func (m *Module) applyClaude(a *change.Applying) {
 		}
 	} else {
 		var err error
-		if w, _, err = m.planWrite(cc); err != nil {
+		if w, _, err = m.planWrite(cc, m.c.Settings()); err != nil {
 			if errors.Is(err, ccsettings.ErrNoChange) {
 				a.Done()
 				return

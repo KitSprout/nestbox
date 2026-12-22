@@ -80,6 +80,9 @@ func TestTheMenuSaysEachValueAndWhereItComesFrom(t *testing.T) {
 	if s := settingIn(t, m, "web", "folder.permission_mode"); len(s.Choices) != 6 {
 		t.Errorf("the modes are not those of the version: %q", s.Choices)
 	}
+	if s := settingIn(t, m, "web", "folder.messaging.scope"); s.Parent != "defaults.messaging.scope" {
+		t.Errorf("its host default is %q", s.Parent)
+	}
 	if s := settingIn(t, m, "web", "model"); !s.Claude || !strings.Contains(s.About, "settings.local.json") {
 		t.Errorf("%+v", s)
 	}

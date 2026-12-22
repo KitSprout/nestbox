@@ -31,6 +31,8 @@ type Placed interface {
 	// Under is the value that counts when the key's own place holds none,
 	// and whether the host's settings give it rather than the default.
 	Under(s *Set) (text string, fromHost bool)
+	// Parent is the host's key that gives that value; "" for none.
+	Parent() string
 	// Form is how the value is given, with the choices it is picked from.
 	Form() (Form, []string)
 }
@@ -60,6 +62,13 @@ func (k *Key[T]) Under(s *Set) (string, bool) {
 	}
 	_, written := k.parent.WrittenAt(s, "")
 	return k.parent.Text(k.parent.Get(s)), written
+}
+
+func (k *Key[T]) Parent() string {
+	if k.parent == nil {
+		return ""
+	}
+	return k.parent.name
 }
 
 func (b *base) Form() (Form, []string) {

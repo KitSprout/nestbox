@@ -40,6 +40,7 @@ type MenuSetting struct {
 	Under   string   `json:"under" doc:"the value that counts without one of its own"`
 	// UnderFrom is where Under comes from.
 	UnderFrom string `json:"under_from" doc:"where that comes from"`
+	Parent    string `json:"parent,omitempty" doc:"the host key that gives its value without one of its own"`
 	// Nothing says what it means to have no value, for one that may be empty.
 	Nothing string `json:"nothing" doc:"what no value means"`
 	Claude  bool   `json:"claude,omitempty" doc:"whether it is a setting of Claude Code"`
@@ -149,7 +150,7 @@ func menuSetting(k decl.Key, set *settings.Set, short string) MenuSetting {
 	if k.Effect() == decl.AtRestart && form != settings.FormList {
 		s.Nothing = claudesOwn // the option is not given
 	}
-	s.Form, s.Choices, s.Own, s.Under = string(form), choices, p.Own(set, short), typedCell(under)
+	s.Form, s.Choices, s.Own, s.Under, s.Parent = string(form), choices, p.Own(set, short), typedCell(under), p.Parent()
 	if s.Own == "" {
 		s.From = s.UnderFrom
 	}

@@ -26,7 +26,7 @@ func data() Data {
 			{Key: prefix + "permission_mode", Form: "choice", Choices: []string{"default", "plan"}, Value: "default", From: "default", Under: "default", UnderFrom: "default", About: "The mode.", Nothing: "Claude Code's own"},
 			{Key: "model", Form: "text", Claude: true, Value: "opus", From: "user settings", Under: "opus", UnderFrom: "user settings", About: "The model.", Nothing: "Claude Code's own"},
 			{Key: "sandbox.enabled", Form: "switch", Claude: true, Value: "false", From: "default", Under: "false", UnderFrom: "default", About: "The sandbox."},
-			{Key: prefix + "subscribe", Form: "words", Choices: []string{"direct", "messages", "events"}, Value: "messages", From: from, Under: "messages", UnderFrom: from, About: "What is brought in."},
+			{Key: prefix + "subscribe", Parent: "defaults.subscribe", Form: "words", Choices: []string{"direct", "messages", "events"}, Value: "messages", From: from, Under: "messages", UnderFrom: from, About: "What is brought in."},
 			{Key: prefix + "messaging.scope_pairs", Form: "table", From: "default", UnderFrom: "default", About: "Pairs."},
 			{Key: prefix + "capacity", Form: "text", Own: "4", Value: "4", Under: "8", UnderFrom: from, About: "The most sessions.", Nothing: "Claude Code's own"},
 		}
@@ -52,6 +52,12 @@ type host struct {
 func (h *host) Parse(key, typed string) (string, error) {
 	if strings.Contains(typed, "wrong") {
 		return "", errors.New(key + ": \"" + typed + "\" does not fit")
+	}
+	if strings.HasSuffix(key, "subscribe") { // a list, as the settings files write it
+		if typed == "" {
+			return "[]", nil
+		}
+		return `["` + strings.ReplaceAll(typed, ", ", `", "`) + `"]`, nil
 	}
 	return `"` + typed + `"`, nil
 }
@@ -94,10 +100,15 @@ func (k *typing) Read(p []byte) (int, error) {
 // screen drawn and every screen drawn, without styles.
 func run(t *testing.T, h *host, folder, keys string) (p *Plan, last, all string) {
 	t.Helper()
+	return runOn(t, h, data(), folder, keys)
+}
+
+func runOn(t *testing.T, h *host, d Data, folder, keys string) (p *Plan, last, all string) {
+	t.Helper()
 	var b strings.Builder
 	s := textfmt.NewScreen(&b, 100)
 	s.Size = func() (int, int) { return 100, 40 }
-	p = Run(menu.New(typed(keys), s), data(), folder, h)
+	p = Run(menu.New(typed(keys), s), d, folder, h)
 	plain := func(s string) string {
 		return strings.ReplaceAll(regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`).ReplaceAllString(s, ""), "\r\n", "\n")
 	}
@@ -301,7 +312,7 @@ func TestATypedValueIsCheckedAndEmptyTakesTheDefault(t *testing.T) {
 func TestWordsAreTickedAndTheSameAsTheDefaultIsNoValue(t *testing.T) {
 	h := &host{}
 	run(t, h, "journal", down+down+down+enter+" "+enter+esc+enter)
-	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != `["direct","messages"]` {
+	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != `["direct", "messages"]` {
 		t.Errorf("%+v", h.asked)
 	}
 	h = &host{}
@@ -339,5 +350,46 @@ func TestAFolderOpenedAtOnceSavesFromItsOwnPage(t *testing.T) {
 	}
 	if !strings.HasPrefix(strings.TrimLeft(all, "\r"), "Settings of journal\n\n❯ permission_mode") {
 		t.Errorf("%s", all)
+	}
+}
+
+func TestAListLookedAtIsNoChange(t *testing.T) {
+	h := &host{}
+	// Direct is added; then the list is looked at again, and then put back.
+	run(t, h, "journal", down+down+down+enter+" "+enter+enter+enter+esc+"\x03")
+	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != `["direct", "messages"]` {
+		t.Errorf("%+v", h.asked)
+	}
+	d := data()
+	d.Folders[1].Settings[3].Own, d.Folders[1].Settings[3].Value, d.Folders[1].Settings[3].From = `["messages", "direct"]`, "messages, direct", ""
+	h = &host{}
+	runOn(t, h, d, "journal", down+down+down+enter+enter+esc)
+	if len(h.asked) != 0 {
+		t.Errorf("a list in another order: %+v", h.asked)
+	}
+}
+
+func TestAFolderFollowsAHostDefaultChangedInTheSameMenu(t *testing.T) {
+	toDefault := "defaults.sub" + enter + " " + down + " " + enter + esc // direct in place of messages
+	h, d := &host{}, data()
+	d.Settings = append(d.Settings, Setting{Key: "defaults.subscribe", Group: "Messages", Form: "words", Choices: []string{"direct", "messages", "events"}, Own: `["messages"]`, Value: "messages", UnderFrom: "default", About: "What folders take in."})
+	// journal keeps messages: the ticks are those of the host default as it was.
+	_, _, all := runOn(t, h, d, "", toDefault+"journal"+enter+down+down+down+enter+" "+down+" "+enter+esc+esc+esc+"\x03")
+	if !strings.Contains(all, "subscribe              direct   (host default)") {
+		t.Errorf("the page does not follow the default:\n%s", all)
+	}
+	if !strings.Contains(all, "journal  subscribe  messages (host default) → messages  now") {
+		t.Errorf("the list does not say what changes:\n%s", all)
+	}
+	if len(h.asked) != 1 || len(h.asked[0].Keys) != 2 || h.asked[0].Keys[1].Value != `["messages"]` {
+		t.Errorf("%+v", h.asked)
+	}
+}
+
+func TestASpaceBelongsToTheSearch(t *testing.T) {
+	h := &host{}
+	_, last, _ := run(t, h, "", "keep read\x03")
+	if !strings.Contains(last, "keep read▏") || !strings.Contains(last, "❯ usage.record  true") {
+		t.Errorf("%s", last)
 	}
 }

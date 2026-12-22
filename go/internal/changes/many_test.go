@@ -2,6 +2,7 @@ package changes_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -316,5 +317,87 @@ func TestAFoldersStartOptionIsChangedWhateverTheEntrysAre(t *testing.T) {
 	w.Settle()
 	if r, _ := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "folder.capacity", Folder: "web", Value: "3"}}}); !r.OK {
 		t.Errorf("%+v", r.Error)
+	}
+}
+
+// nestbox's own second file cannot be written: the change is not taken for one
+// of values changed by others when it is tried again.
+func TestAnOwnFileThatCannotBeWrittenIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true)) // no restart, which would not come online here
+	r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "update.claude", Value: "off", Old: was("")},
+		{Key: "folder.capacity", Folder: "web", Value: "8", Old: was("")}}})
+	if !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	file := w.Layout.FolderSettings()
+	if err := errors.Join(os.Remove(file), os.Mkdir(file, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if st := w.carriedOut(p.Proposed); st.State != "applying" || st.Failures != 1 || keyUpdate.Get(w.o.c.Settings()) != "off" {
+		t.Fatalf("%+v", st)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, file, w.folder)
+	w.Advance(time.Hour)
+	w.Settle()
+	var st change.StateReply
+	w.Decode(w.Call(coretest.Terminal(), true, coredecl.OpStatus, change.IDArgs{ID: p.ID}), &st)
+	if st.State != "applied" || keyCapacity.For(w.o.c.Settings(), "web").V != 8 {
+		t.Fatalf("%+v", st)
+	}
+}
+
+// Two folders of one repository write one file, which holds one value.
+func TestFoldersThatShareAFileAreGivenOneValue(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	sub := filepath.Join(w.web, "api")
+	if err := errors.Join(os.MkdirAll(filepath.Join(w.web, ".git"), 0o755), os.MkdirAll(sub, 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.o.c.SettingsFiles().Edit(settingsFolders(), appendFolder("api", sub)); err != nil {
+		t.Fatal(err)
+	}
+	both := func(a, b string) changes.SaveArgs {
+		return changes.SaveArgs{Claude: []changes.ClaudeEdit{{Folder: "web", Path: "model", Value: json.RawMessage(a)}, {Folder: "api", Path: "model", Value: json.RawMessage(b)}}}
+	}
+	if r, _ := w.save(both(`"opus"`, `"sonnet"`)); r.OK || !strings.Contains(r.Error.Message, "web and api share") {
+		t.Fatalf("%+v", r)
+	}
+	r, p := w.save(both(`"opus"`, `"opus"`))
+	if !r.OK || len(p.Rows) != 2 {
+		t.Fatalf("%+v %+v", r.Error, p.Rows)
+	}
+	if st := w.carriedOut(p.Proposed); st.State != "applied" || !strings.Contains(readFile(t, w.local()), "opus") {
+		t.Fatalf("%+v", st)
+	}
+	back := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
+	if st := w.carriedOut(back); st.State != "applied" || strings.Contains(readFile(t, w.local()), "opus") {
+		t.Fatalf("%+v", st)
+	}
+}
+
+// A key and its entry in blacklist.settings are changed together, either way,
+// and that is reverted; one that stays covered is refused.
+func TestAClaudeCodeSettingAndItsBlacklistEntryChangeTogether(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	model := changes.ClaudeEdit{Folder: "web", Path: "model", Value: json.RawMessage(`"haiku"`)}
+	r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "blacklist.settings", Value: `["model"]`}}, Claude: []changes.ClaudeEdit{model}})
+	if !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	w.carriedOut(p.Proposed)
+	model.Value, model.Old = json.RawMessage(`"opus"`), json.RawMessage(`"haiku"`)
+	if r, _ = w.save(changes.SaveArgs{Claude: []changes.ClaudeEdit{model}}); r.OK || r.Error.Code != "blacklisted" {
+		t.Fatalf("%+v", r)
+	}
+	back := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
+	if st := w.carriedOut(back); st.State != "applied" || strings.Contains(readFile(t, w.local()), "haiku") {
+		t.Fatalf("%+v", st)
 	}
 }

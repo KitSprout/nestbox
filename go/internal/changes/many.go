@@ -152,16 +152,16 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 			return nil, usage(t.key.Name() + " cannot be changed with others; set it by itself.")
 		}
 		old, text := placed.Own(cur, t.folder), ""
-		if e.Old != nil && *e.Old != old {
-			return nil, meanwhile(t.key.Name(), t.folder, listedValue(valueText(t.key, cur, t.folder)))
-		}
 		if e.Value != "" {
 			if text, err = settings.ParseText(t.key, e.Value); err != nil {
 				return nil, usage(err.Error())
 			}
 		}
-		if text == old {
+		if text == old { // also a value an earlier try wrote
 			continue
+		}
+		if e.Old != nil && *e.Old != old {
+			return nil, meanwhile(t.key.Name(), t.folder, listedValue(valueText(t.key, cur, t.folder)))
 		}
 		if len(p.edits[t.file]) == 0 {
 			p.files = append(p.files, t.file)
@@ -212,7 +212,7 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 		if err := once(e.Path, e.Folder); err != nil {
 			return nil, err
 		}
-		if err := m.claudeEdit(p, e); err != nil {
+		if err := m.claudeEdit(p, e, next); err != nil {
 			return nil, err
 		}
 	}
@@ -242,8 +242,9 @@ func (m *Module) after(p *many) (*settings.Set, error) {
 	return next, nil
 }
 
-// claudeEdit adds one Claude Code setting to p.
-func (m *Module) claudeEdit(p *many, e ClaudeEdit) error {
+// claudeEdit adds one Claude Code setting to p; next are nestbox's settings
+// once p is applied.
+func (m *Module) claudeEdit(p *many, e ClaudeEdit, next *settings.Set) error {
 	cc := claudeContent{Target: "local", Folder: e.Folder, Path: e.Path, Op: "remove"}
 	if e.Folder == core.EntryFolder {
 		cc.Target, cc.Folder = "entry", ""
@@ -257,13 +258,14 @@ func (m *Module) claudeEdit(p *many, e ClaudeEdit) error {
 	case err != nil:
 		return err
 	case !e.Any:
-		if !now.Equal(ccsettings.Value{Present: len(e.Old) > 0, Raw: e.Old}) {
+		is := func(raw json.RawMessage) bool { return now.Equal(ccsettings.Value{Present: len(raw) > 0, Raw: raw}) }
+		if !is(e.Old) && !is(e.Value) { // the new value is one an earlier try wrote
 			return meanwhile(e.Path, e.Folder, claudeCell(now))
 		}
 	case !now.Equal(ccsettings.Value{Present: len(e.Set) > 0, Raw: e.Set}):
 		since = changedSince(claudeCell(ccsettings.Value{Present: len(e.Set) > 0, Raw: e.Set}))
 	}
-	w, others, err := m.planWrite(cc)
+	w, others, err := m.planWrite(cc, next)
 	if errors.Is(err, ccsettings.ErrNoChange) {
 		return nil
 	}
@@ -274,8 +276,16 @@ func (m *Module) claudeEdit(p *many, e ClaudeEdit) error {
 	if claudeTiming(w.Path, w.Op) == "to new sessions" {
 		when = "in new sessions"
 	}
-	p.writes = append(p.writes, w)
-	p.Claude = append(p.Claude, claudeWrite{Folder: e.Folder, Record: w.Record()})
+	same := slices.IndexFunc(p.writes, func(x ccsettings.Write) bool {
+		return x.File.Path == w.File.Path && x.Path.String() == w.Path.String()
+	})
+	if same < 0 {
+		p.writes = append(p.writes, w)
+		p.Claude = append(p.Claude, claudeWrite{Folder: e.Folder, Record: w.Record()})
+	} else if !p.writes[same].After.Equal(w.After) {
+		return usage(fmt.Sprintf("%s and %s share %s, which holds one %s for both; give them the same value.",
+			p.Claude[same].Folder, e.Folder, homeShort(w.File.Path), e.Path))
+	}
 	p.Rows = append(p.Rows, SaveRow{Folder: e.Folder, Key: e.Path, Old: claudeCell(w.Before) + since, New: claudeCell(w.After), When: when})
 	note := "Writes " + homeShort(w.File.Path) + ", which sessions you start by hand read too"
 	if len(others) > 0 {
@@ -451,13 +461,7 @@ func (m *Module) applyMany(a *change.Applying) {
 		}
 		return written, nil
 	}, func(written []string, err error) {
-		if len(written) > 0 {
-			steps := "wrote " + strings.Join(written, ", ")
-			if before := a.Progress(); before != "" {
-				steps = before + "; " + steps
-			}
-			a.Step(steps)
-		}
+		wrote(a, written)
 		if err != nil {
 			a.Fail(err)
 			return
@@ -466,18 +470,35 @@ func (m *Module) applyMany(a *change.Applying) {
 	})
 }
 
+// wrote records what a try has written, for the ones after it.
+func wrote(a *change.Applying, what []string) {
+	if len(what) == 0 {
+		return
+	}
+	steps := "wrote " + strings.Join(what, ", ")
+	if before := a.Progress(); before != "" {
+		steps = before + "; " + steps
+	}
+	a.Step(steps)
+}
+
 // applyKeys writes nestbox's own settings of a change of several, a file at a
 // time, and arranges what they need.
 func (m *Module) applyKeys(a *change.Applying, p *many) {
 	before := m.c.Settings()
 	m.copies.lastID = a.Change.ID
 	var err error
+	var written []string
 	for _, f := range p.files {
 		if _, err = m.c.SettingsFiles().Edit(f, p.edit(f)); err != nil {
 			break
 		}
+		written = append(written, f.Name())
 	}
 	m.copies.lastID = ""
+	if err != nil {
+		wrote(a, written)
+	}
 	m.effects(m.c.SettingsFiles().Registry().Diff(before, m.c.Settings()), a.Change.ID, false)
 	if err != nil {
 		a.Fail(err)

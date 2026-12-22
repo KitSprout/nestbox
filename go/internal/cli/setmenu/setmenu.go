@@ -44,6 +44,7 @@ type Setting struct {
 	Under     string   `json:"under"`
 	UnderFrom string   `json:"under_from"`
 	Nothing   string   `json:"nothing"`
+	Parent    string   `json:"parent"` // the host key its value comes from without its own
 	Claude    bool     `json:"claude"`
 	Fixed     string   `json:"fixed"`
 }
@@ -112,6 +113,7 @@ const (
 type item struct {
 	Setting
 	folder string // the entry's or the folder's name; "" for the host
+	parent *item  // the host's setting its value comes from without its own
 	edited bool
 	text   string // what its place is to hold, as its file writes it; "" for nothing
 	value  string // that value as a person types it
@@ -128,12 +130,25 @@ func (it *item) name() string {
 // now is the value the setting would have and where that comes from.
 func (it *item) now() (value, from string) {
 	switch {
-	case !it.edited:
-		return it.Value, it.From
-	case it.text == "":
+	case it.edited && it.text != "":
+		return it.value, ""
+	case it.edited, it.Own == "" && it.parent != nil:
+		return it.under()
+	}
+	return it.Value, it.From
+}
+
+// under is the value that would count without one of its own and where that
+// comes from: a host default as it is changed in this menu.
+func (it *item) under() (value, from string) {
+	if it.parent == nil || !it.parent.edited {
 		return it.Under, it.UnderFrom
 	}
-	return it.value, ""
+	value, from = it.parent.now()
+	if from == "" {
+		from = "host default"
+	}
+	return value, from
 }
 
 // put gives the setting a value; what its place holds already is no change.
@@ -148,10 +163,17 @@ func orDash(s string) string {
 	return s
 }
 
-// change is the value before and after.
+// change is the value before and after; where only the place changes that
+// holds it, the other place is named.
 func (it *item) change() string {
-	value, _ := it.now()
-	return orDash(it.Value) + " → " + orDash(value)
+	value, from := it.now()
+	before, after := orDash(it.Value), orDash(value)
+	if before == after && from != "" {
+		after += " (" + from + ")"
+	} else if before == after && it.From != "" {
+		before += " (" + it.From + ")"
+	}
+	return before + " → " + after
 }
 
 func (it *item) row(on bool) textfmt.MenuLine {
@@ -186,7 +208,11 @@ func Run(m *menu.Menu, d Data, folder string, h Host) *Plan {
 	for _, f := range d.Folders {
 		p.folders = append(p.folders, f.Folder)
 		for _, s := range f.Settings {
-			p.of[f.Folder] = append(p.of[f.Folder], &item{Setting: s, folder: f.Folder})
+			it := &item{Setting: s, folder: f.Folder}
+			if i := slices.IndexFunc(p.items, func(h *item) bool { return h.Key == s.Parent }); i >= 0 {
+				it.parent = p.items[i]
+			}
+			p.of[f.Folder] = append(p.of[f.Folder], it)
 		}
 	}
 	if folder != "" {
@@ -263,6 +289,10 @@ func (p *page) main() *Plan {
 		p.Show(out)
 		note = ""
 		key, leave := p.Key(), false
+		if key == menu.Space && find != "" { // it belongs to the text searched for
+			find, cur, at = find+key, 0, 0
+			continue
+		}
 		switch key {
 		case menu.Esc:
 			if find != "" && !p.Stopped() {
@@ -460,7 +490,7 @@ func (p *page) change(it *item) {
 // put gives a setting a value it need not be asked about; without a value of
 // its own, the one it has now is no change.
 func (p *page) put(it *item, value string) {
-	if it.Own == "" && value == it.Under {
+	if under, _ := it.under(); it.Own == "" && value == under {
 		it.put("", "")
 		return
 	}
@@ -468,15 +498,23 @@ func (p *page) put(it *item, value string) {
 }
 
 // words gives a list the words ticked; those that count without a value of
-// its own take it back.
+// its own take it back, and the ones it has are no change.
 func (p *page) words(it *item, words []string) {
-	value := strings.Join(words, ", ")
-	if value == it.Under {
-		it.put("", "")
-		return
+	is := func(list string) bool {
+		had := split(list)
+		slices.Sort(had)
+		return slices.Equal(had, slices.Sorted(slices.Values(words)))
 	}
-	b, _ := json.Marshal(append([]string{}, words...))
-	it.put(string(b), value)
+	now, _ := it.now()
+	under, _ := it.under()
+	value := strings.Join(words, ", ")
+	switch text, err := p.host.Parse(it.Key, value); {
+	case is(now), err != nil:
+	case is(under):
+		it.put("", "")
+	default:
+		it.put(text, value)
+	}
 }
 
 func split(list string) []string {
@@ -494,17 +532,18 @@ func (p *page) text(it *item, value string) string {
 
 // use says what taking a setting's own value out gives.
 func (it *item) use() string {
-	what := orDash(it.Under)
-	if it.Under == "" {
+	under, from := it.under()
+	what := orDash(under)
+	if under == "" {
 		what = it.Nothing
 	}
-	switch it.UnderFrom {
+	switch from {
 	case "default":
 		return "Use the default (" + what + ")"
 	case "host default":
 		return "Use the host's default (" + what + ")"
 	}
-	return "Use the value of the " + it.UnderFrom + " (" + what + ")"
+	return "Use the value of the " + from + " (" + what + ")"
 }
 
 // typed has a value typed until it fits; empty takes it out.
