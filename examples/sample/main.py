@@ -34,6 +34,17 @@ def entry(name):
     return folder() / (name + ".txt")
 
 
+def whole(value, what):
+    # nestbox checks that a number is one; that it is whole and not below 0 is checked here
+    try:
+        n = float(value)
+        if n >= 0 and n == int(n):
+            return int(n)
+    except (ValueError, OverflowError):
+        pass
+    fail(f'{what} must be a whole number, 0 or more, not "{value}"', 2)
+
+
 def list_entries():
     since = env("ARG_SINCE")
     if since is not None:
@@ -45,18 +56,18 @@ def list_entries():
     now = datetime.now(timezone.utc)
     rows = []
     for f in folder().glob("*.txt") if folder().is_dir() else []:
-        created = datetime.fromtimestamp(f.stat().st_mtime, timezone.utc)
-        if since is not None and created < since:
+        modified = datetime.fromtimestamp(f.stat().st_mtime, timezone.utc)
+        if since is not None and modified < since:
             continue
         rows.append({
             "name": f.stem,
             "size": f.stat().st_size,
-            "age": max(0, int((now - created).total_seconds())),  # a file dated in the future is 0 s old
-            "created": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "age": max(0, int((now - modified).total_seconds())),  # a file dated in the future is 0 s old
+            "modified": modified.strftime("%Y-%m-%dT%H:%M:%SZ"),
         })
-    rows.sort(key=lambda r: (r["created"], r["name"]), reverse=env("SET_SORT", "newest") == "newest")
+    rows.sort(key=lambda r: (r["modified"], r["name"]), reverse=env("SET_SORT", "newest") == "newest")
     if env("ARG_ALL") != "1":
-        rows = rows[: int(float(env("SET_KEEP", "20")))]
+        rows = rows[: whole(env("SET_KEEP", "20"), "the setting keep")]
     print(json.dumps({"entries": rows}))
 
 
@@ -66,7 +77,7 @@ def show():
         fail(f'no entry named "{env("ARG_NAME")}"; run "nestbox {env("NAME")} list" to list them')
     lines = f.read_text().splitlines()
     if env("ARG_LINES") is not None:
-        lines = lines[: int(float(env("ARG_LINES")))]
+        lines = lines[: whole(env("ARG_LINES"), "lines")]
     print("\n".join(lines))
 
 

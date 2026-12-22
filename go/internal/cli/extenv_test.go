@@ -80,6 +80,19 @@ func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAg
 		t.Errorf("after it was prepared again: %d %q", code, out)
 	}
 
+	// Not usable for another reason, it is not just up to date.
+	placed := env.Layout.ExtensionVersion("fetched", "1.0.0")
+	if err := os.Rename(placed, placed+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := manage(env, nil, "extensions", "update", "fetched"); code != 1 || out != "" ||
+		!strings.Contains(errOut, "fetched is up to date (version 1.0.0) but cannot be used: its folder "+placed+" is missing") {
+		t.Errorf("up to date and not usable: %d %q %q", code, out, errOut)
+	}
+	if err := os.Rename(placed+".away", placed); err != nil {
+		t.Fatal(err)
+	}
+
 	// A version that cannot be prepared is not switched to, and its folder goes.
 	tagged(t, repo, "1.1.0", map[string]string{extension.File: envManifest("1.1.0", failing)})
 	code, _, errOut = manage(env, nil, "extensions", "update", "fetched")

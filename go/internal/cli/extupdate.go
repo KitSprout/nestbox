@@ -100,6 +100,9 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 		if f != nil && to == from && x.Problem == extension.EnvMissing && x.Manifest != nil {
 			return r.prepareAgain(x, fmt.Sprintf("%s is up to date (version %s)", name, from))
 		}
+		if f != nil && to == from && x.Problem != "" {
+			return "", fail("%s is up to date (version %s) but cannot be used: %s", name, from, strings.TrimSuffix(x.Problem+"; "+x.Fix, "; "))
+		}
 		if f != nil && to == from {
 			return fmt.Sprintf("%s is up to date (version %s).", name, from), nil
 		}

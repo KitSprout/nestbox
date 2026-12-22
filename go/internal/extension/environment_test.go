@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
@@ -168,6 +169,21 @@ func TestEachEntryIsTriedInTurn(t *testing.T) {
 	cancel()
 	if _, err := Prepare(ctx, lay, m, dir, ThisHost("0.3.0"), os.Environ(), &out); !errors.Is(err, ErrCancelled) {
 		t.Errorf("interrupted: %v", err)
+	}
+}
+
+// Both of a setup's outputs arrive in the order written, and one that
+// succeeds has succeeded whatever it leaves running.
+func TestASetupsOutputsAreOneAndWhatItLeavesRunningIsNoFailure(t *testing.T) {
+	var out strings.Builder
+	why := setup(context.Background(), []string{"sh", "-c", "for i in 1 2 3; do echo o$i; echo e$i >&2; done; exit 3"}, t.TempDir(), os.Environ(), &out)
+	if out.String() != "o1\ne1\no2\ne2\no3\ne3\n" || why != "setup failed (exit 3)\n    e1\n    o2\n    e2\n    o3\n    e3" {
+		t.Errorf("both outputs: %q %q", out.String(), why)
+	}
+	defer func(d time.Duration) { setupStopWait = d }(setupStopWait)
+	setupStopWait = 50 * time.Millisecond
+	if why := setup(context.Background(), []string{"sh", "-c", "sleep 1 & echo done"}, t.TempDir(), os.Environ(), &out); why != "" {
+		t.Errorf("a program left running: %q", why)
 	}
 }
 

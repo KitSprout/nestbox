@@ -25,10 +25,11 @@ const (
 	tailMax = 64 << 10
 	// lockRetry is how often a preparation waiting for another one looks.
 	lockRetry = 200 * time.Millisecond
-	// setupStopWait is how long a setup that was ended may keep its output
-	// open.
-	setupStopWait = 5 * time.Second
 )
+
+// setupStopWait is how long after a setup's end its output may stay open; a
+// variable for the tests.
+var setupStopWait = 5 * time.Second
 
 // PrepareError says why no entry of an extension's environment could be
 // prepared: each entry's reason, in order.
@@ -100,12 +101,13 @@ func setup(ctx context.Context, words []string, dir string, env []string, out io
 	var tail tailKept
 	cmd := exec.CommandContext(ctx, words[0], words[1:]...)
 	cmd.Dir, cmd.Env = dir, env
-	cmd.Stdout, cmd.Stderr = io.MultiWriter(out, &tail), io.MultiWriter(out, &tail)
+	both := io.MultiWriter(out, &tail) // one writer, so exec writes one at a time, in order
+	cmd.Stdout, cmd.Stderr = both, both
 	cmd.WaitDelay = setupStopWait
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, exec.ErrWaitDelay): // it succeeded; a program it left running holds its output
 		return ""
 	case errors.As(err, &exit) && exit.ExitCode() >= 0:
 		return fmt.Sprintf("setup failed (exit %d)", exit.ExitCode()) + tail.lines()
