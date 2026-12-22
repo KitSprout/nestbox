@@ -63,10 +63,10 @@ func (h *host) Propose(e Edits) (Plan, error) {
 	}
 	p := Plan{ID: "chg-1", Notes: []string{"Writes ~/a/.claude/settings.json."}}
 	for _, k := range e.Keys {
-		p.Rows = append(p.Rows, Row{Folder: k.Folder, Key: k.Key, Old: "old", New: k.Value, When: "now"})
+		p.Rows = append(p.Rows, Row{Folder: k.Folder, Key: k.Key, When: "now"})
 	}
 	for _, c := range e.Claude {
-		p.Rows = append(p.Rows, Row{Folder: c.Folder, Key: c.Path, Old: "old", New: string(c.Value), When: "in new sessions"})
+		p.Rows = append(p.Rows, Row{Folder: c.Folder, Key: c.Path, When: "in new sessions"})
 	}
 	return p, nil
 }
@@ -173,10 +173,10 @@ func TestSeveralChangesAreSavedTogetherAfterTheyAreShown(t *testing.T) {
 	}
 	wantLast := `Save these changes?
 
-  update.claude             old → "off"    now
-  usage.record              old → false    now
-  journal  model            old → "haiku"  in new sessions
-  journal  sandbox.enabled  old → true     in new sessions
+  update.claude             auto → off    now
+  usage.record              true → false  now
+  journal  model            opus → haiku  in new sessions
+  journal  sandbox.enabled  false → true  in new sessions
 
   Writes ~/a/.claude/settings.json.
 

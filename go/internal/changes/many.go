@@ -54,7 +54,8 @@ type SaveReply struct {
 }
 
 // SaveRow is one setting a change of several settings changes: its value in
-// effect before and after, and when that counts.
+// effect before and after (Claude Code's: the one of the file it writes), and
+// when that counts.
 type SaveRow struct {
 	Folder string `json:"folder,omitempty" doc:"the folder it is for; absent for the host"`
 	Key    string `json:"key" doc:"the key"`

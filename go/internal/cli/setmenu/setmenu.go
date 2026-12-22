@@ -78,12 +78,10 @@ type Plan struct {
 	Notes []string `json:"notes"`
 }
 
-// Row is one setting a plan changes.
+// Row says when one setting a plan changes takes effect.
 type Row struct {
 	Folder string `json:"folder"`
 	Key    string `json:"key"`
-	Old    string `json:"old"`
-	New    string `json:"new"`
 	When   string `json:"when"`
 }
 
@@ -120,13 +118,11 @@ type item struct {
 }
 
 // name is the key as its page shows it: a folder's without its start.
-func (it *item) name() string { return shortKey(it.Key, it.folder) }
-
-func shortKey(key, folder string) string {
-	if folder == "" {
-		return key
+func (it *item) name() string {
+	if it.folder == "" {
+		return it.Key
 	}
-	return strings.TrimPrefix(strings.TrimPrefix(key, "folder."), "entry.")
+	return strings.TrimPrefix(strings.TrimPrefix(it.Key, "folder."), "entry.")
 }
 
 // now is the value the setting would have and where that comes from.
@@ -152,11 +148,17 @@ func orDash(s string) string {
 	return s
 }
 
+// change is the value before and after.
+func (it *item) change() string {
+	value, _ := it.now()
+	return orDash(it.Value) + " → " + orDash(value)
+}
+
 func (it *item) row(on bool) textfmt.MenuLine {
 	value, from := it.now()
 	l := menu.Row(on, it.name(), orDash(value))
 	if it.edited {
-		l.Value, l.Changed = orDash(it.Value)+" → "+l.Value, true
+		l.Value, l.Changed = it.change(), true
 	}
 	if from != "" {
 		l.Note = "(" + from + ")"
@@ -563,7 +565,9 @@ func (p *page) only(it *item, why, command string) {
 // saves it or discards it all, else the menu goes on, with why it was refused.
 func (p *page) save() (plan *Plan, done bool, note string) {
 	var e Edits
-	for _, it := range p.changed() {
+	items, wide := p.changed(), 0
+	for _, it := range items {
+		wide = max(wide, textfmt.DisplayWidth(it.folder))
 		if !it.Claude {
 			k := KeyEdit{Key: it.Key, Value: it.text, Old: it.Own}
 			if strings.HasPrefix(it.Key, "folder.") {
@@ -585,20 +589,24 @@ func (p *page) save() (plan *Plan, done bool, note string) {
 	if err != nil {
 		return nil, false, err.Error()
 	}
-	wide := 0
-	for _, r := range made.Rows {
-		wide = max(wide, textfmt.DisplayWidth(r.Folder))
+	when := func(it *item) string {
+		for _, r := range made.Rows {
+			if r.Folder == it.folder && r.Key == it.Key {
+				return r.When
+			}
+		}
+		return ""
 	}
-	cur, at := len(made.Rows), 0
+	cur, at := len(items), 0
 	for {
 		out := textfmt.Page{Top: []textfmt.MenuLine{menu.Line(textfmt.MenuTitle, "Save these changes?"), {}}, At: &at}
-		for i, r := range made.Rows {
-			label := r.Key
-			if r.Folder != "" {
-				label = r.Folder + strings.Repeat(" ", wide-textfmt.DisplayWidth(r.Folder)+2) + shortKey(r.Key, r.Folder)
+		for i, it := range items {
+			label := it.name()
+			if it.folder != "" {
+				label = it.folder + strings.Repeat(" ", wide-textfmt.DisplayWidth(it.folder)+2) + label
 			}
-			l := menu.Row(i == cur, label, r.Old+" → "+r.New)
-			l.Note = r.When
+			l := menu.Row(i == cur, label, it.change())
+			l.Note = when(it)
 			out.List = append(out.List, l)
 		}
 		for i, n := range made.Notes {
@@ -607,7 +615,7 @@ func (p *page) save() (plan *Plan, done bool, note string) {
 			}
 			out.List = append(out.List, menu.Line(textfmt.MenuNote, n))
 		}
-		at := cur - len(made.Rows)
+		at := cur - len(items)
 		out.Foot = append([]textfmt.MenuLine{{}, menu.Row(at == 0, "Save", ""), menu.Row(at == 1, "Back", ""), menu.Row(at == 2, "Discard them", "")},
 			menu.Foot(saveHint)...)
 		p.Show(out)
@@ -628,6 +636,6 @@ func (p *page) save() (plan *Plan, done bool, note string) {
 			p.host.Drop(made.ID)
 			return nil, p.Stopped(), ""
 		}
-		cur, _ = menu.Move(key, cur, len(made.Rows)+3)
+		cur, _ = menu.Move(key, cur, len(items)+3)
 	}
 }
