@@ -1,0 +1,167 @@
+# Writing an extension
+
+An extension is a program of your own that adds commands to Nestbox: `nestbox <name> <command>`. Nestbox shows its commands in `nestbox help`, checks their arguments, lays out their rows as a table or as JSON, and offers them to Claude Code sessions as MCP tools. It needs a manifest, `nestbox-extension.json`, and the program the manifest names: a shell script, or any other program that can run on its own.
+
+[`examples/notes`](../examples/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/sample`](../examples/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
+
+## Try it
+
+```console
+$ nestbox extensions check examples/notes   # is the manifest right, are its files there
+$ nestbox extensions add examples/notes     # shows what it is and asks for its settings
+$ nestbox notes list
+$ nestbox help notes
+```
+
+An extension added from a folder runs in place: Nestbox reads its manifest at every call, so a change you make there takes effect at once. `nestbox extensions remove <name>` removes it again and never touches the folder.
+
+## The manifest
+
+```json
+{
+  "interface": 1,
+  "name": "notes",
+  "version": "1.0.0",
+  "brief": "keep short notes",
+  "needs": { "nestbox": "0.3.0", "platforms": ["linux", "macos"] },
+  "settings": [
+    { "key": "dir", "ask": "Where to keep the notes", "type": "path", "default": "~/notes" }
+  ],
+  "commands": [
+    {
+      "name": "list",
+      "kind": "query",
+      "brief": "list notes",
+      "run": ["./notes.sh", "list"],
+      "output": { "format": "tab", "columns": ["name", { "field": "size", "as": "bytes" }, { "field": "modified", "as": "time" }] }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `interface` | `1`, the form of this manifest |
+| `name` | the name its commands start with, unless the user installs it under another one (`--as`) |
+| `version` | its version, as `1.0.0` |
+| `brief` | what it is for, in one line |
+| `needs` | optional: `nestbox`, the lowest version; `programs`, names that must be found in PATH; `platforms`, of `linux` and `macos`, left out for every one |
+| `settings` | optional: what the user is asked at install (below) |
+| `commands` | its commands (below), at least one |
+| `environment` | optional: how to prepare what its commands need, such as packages ([Environment](#environment)) |
+
+A field whose name starts with `x-` is your own note, and Nestbox ignores it. Any other field it does not know refuses the install; in a command, it disables only that command, with a message that a newer Nestbox may know it. Fields are only added within one `interface` number, so a manifest written for this version keeps working.
+
+**Names** are lower-case letters, digits and hyphens, a letter first: an extension's name 2 to 12 characters; a command's name one or two words, together at most 18 characters; setting keys, arguments and options up to 30. Words Nestbox uses itself cannot be an extension's name; `nestbox extensions check` says when one is taken. `help` is not a command name, and `json`, `fields`, `limit`, `plain`, `help`, `h` and `q` are not option names.
+
+### Settings
+
+Each `{key, ask, type?, default?, optional?, choices?, secret?}`:
+
+- `ask` is the question shown in the menu of `nestbox extensions add` and `set`.
+- `type` is `text` (the default), `number`, `path` or `switch` (yes or no; off unless `default` is `true`). A path is kept absolute: `~` and a relative path are resolved when it is set.
+- A setting without a `default` must be answered at install, unless it is `optional` or a switch.
+- `secret: true` keeps the value apart, in a file only the user can read, and never shows it: not in the menu, the logs, `--json` or backups. Use it for passwords and tokens. A secret setting is `text`, with no `default` and no `choices`.
+
+### Commands
+
+Each `{name, kind, brief, help?, args?, flags?, examples?, output?, run, timeout?}`:
+
+| Kind | What it is | In a Claude Code session |
+| --- | --- | --- |
+| `query` | reads, changes nothing | a tool every session may use |
+| `action` | does something | a tool, used only where the user allows it |
+| `change` | changes the extension itself | no tool; the terminal only |
+
+- `args`: its arguments in order, each `{name, brief, type?, choices?, optional?, many?}`; `type` is `text`, `number` or `path`. Optional ones come last, and only the last may be `many` (every word that is left).
+- `flags`: its options, each `{name, brief, type?, choices?}`; `type` may also be `switch`. An option may always be left out; what a command cannot do without is an argument.
+- `examples`: written without `nestbox <name>`, which Nestbox puts before them in its help.
+- `timeout`: for a query only, as `30s`; without one a query is ended after two minutes. An action has no limit of Nestbox's.
+
+At install the user chooses, for each action, whether Claude may run it: in every session, only in some folders' sessions, or not at all; `nestbox extensions set <name>` changes it later. An action that an extension run in place gains later starts as not allowed.
+
+## Running
+
+`run` is the program and its first words, started without a shell. `./` at the start of an item names the extension's folder; a first item without a path is looked up in PATH. Nestbox appends the options given, as `--<name> <value>` or, for a switch that is on, `--<name>` alone; then, when there are arguments, `--` and the arguments, a path made absolute. The working folder is the caller's. In a tool call the program gets no input; at a terminal it reads the terminal, so an action can ask a question.
+
+It also gets everything in variables, so a short script need not read its arguments at all:
+
+| Variable | Holds |
+| --- | --- |
+| `NESTBOX_EXT_NAME` | the name it is installed under |
+| `NESTBOX_EXT_DIR` | its folder |
+| `NESTBOX_EXT_DATA` | a folder for its data, kept across updates |
+| `NESTBOX_EXT_SET_<KEY>` | each setting with a value; a switch as `1` or `0` |
+| `NESTBOX_EXT_SECRET_<KEY>` | for each secret setting, the path of the file that holds it; a program may write a token it obtains there |
+| `NESTBOX_EXT_ARG_<NAME>` | each argument and option given (not a `many` argument); a switch as `1` |
+| `NESTBOX_EXT_CALLER` | `user` or `session` |
+| `NESTBOX_EXT_FOLDER`, `NESTBOX_EXT_SESSION` | in a tool call, the folder's short name and the session's address |
+
+Names are in capitals, hyphens as `_`: the setting `api-key` is `NESTBOX_EXT_SET_API_KEY`.
+
+**Exit codes**: 0 done; 1 error; 2 a wrong argument or value; 3 not allowed here; 6 the outside could not be reached; 7 try later. Any other code, or an end by a signal, counts as 1. Write the reason to standard error, which Nestbox passes on. After a code other than 0 no rows are shown.
+
+## Environment
+
+A program that needs packages, or a build, says how to prepare them in `environment`: a list of ways, in the order you prefer.
+
+```json
+"environment": [
+  { "name": "uv",  "needs": ["uv"],      "setup": ["uv", "sync", "--locked", "--no-dev", "--inexact", "--compile-bytecode"], "path": [".venv/bin"] },
+  { "name": "pip", "needs": ["python3"], "setup": ["sh", "-c", "test -d .venv || python3 -m venv .venv; .venv/bin/python -m pip install --cache-dir \"$XDG_CACHE_HOME/pip\" -r requirements.txt"], "path": [".venv/bin"] }
+]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | its name, shown when it is added and kept with the extension; written as a setting's key |
+| `needs` | optional: programs it needs in PATH, a list of names |
+| `setup` | optional: the command that prepares it, started without a shell (write `sh -c` for one), in the extension's folder |
+| `path` | optional: folders of the extension's, put first in PATH when a command runs |
+
+When the extension is added, and at every update, Nestbox tries the ways in order: one whose programs are not in PATH is passed over; its `setup` runs, and if it fails the next is tried; then every command's program must be found, first in its `path`, then in PATH. The first that passes is used. If none does, nothing is added, or an update keeps the version in use, and every way's reason is shown with the last lines its setup printed. Nestbox knows no tool; it only runs what is written here.
+
+- `setup` runs in the version's own folder, or in your folder for an extension added from one, so `.venv`, `node_modules` and the like stay with the version. Its output goes to standard error, and it has no time limit; Ctrl+C stops the add or the update.
+- `XDG_CACHE_HOME` and `XDG_DATA_HOME` point to folders shared by all extensions, where tools that follow them keep what they download: uv's cache and the Python it fetches, pip's cache on Linux. Give another tool those places on its own command line, as the pip line above does.
+- A way with only a name, as `{ "name": "plain" }`, prepares nothing: it passes whenever the programs are found, the system's `python` included, so an extension that needs packages does not end with it.
+- An extension whose environment is gone (`.venv` deleted, the way renamed) does not run, and `nestbox extensions` shows the problem until `nestbox extensions update <name>` prepares it again. In your own folder, `update` prepares it again each time; a change of code takes effect at once, a change of packages at the next `update`.
+- `--back` prepares nothing: the previous version kept its environment.
+
+Other languages, as examples:
+
+| For | `needs` | `setup` | `path` |
+| --- | --- | --- | --- |
+| Node.js | `["npm", "node"]` | `["sh", "-c", "npm ci --omit=dev --cache \"$XDG_CACHE_HOME/npm\""]` | none; `run` is `["node", "./main.js"]` |
+| Rust, built at install | `["cargo"]` | `["sh", "-c", "CARGO_HOME=\"$XDG_DATA_HOME/cargo\" cargo build --release --locked"]` | `["target/release"]` |
+
+## Output
+
+A command with `output` gives rows, and Nestbox lays them out:
+
+- `format` is `json` (the default): an array of objects, or an object whose member `rows` holds the array. Or `tab`: one line per row, the columns in their order with a tab between, no header line.
+- `columns` lists the fields to show, each a name or `{field, head?, as?}`. `as` is `text` (the default), `number`, `bytes`, `seconds` or `time` (RFC 3339). The heading is the field in capitals unless `head` says otherwise.
+- A missing or null value, or an empty tab value in a column that is not text, shows as `-`.
+- `nestbox <name> <command> --json` gives `{schema, rows}` with numbers as numbers; `-q` prints only the first column.
+
+A command without `output` prints as it likes; with `--json` the output of a query or an action comes as `{schema, text}`. Output that does not fit its declaration is an error naming what is wrong.
+
+## Publishing
+
+Put the extension in a Git repository of its own, with the manifest at its root, and tag each version `vX.Y.Z`, equal to the manifest's `version`. Then anyone can add it by its address:
+
+```console
+$ nestbox extensions add https://github.com/someone/nestbox-weather
+$ nestbox extensions update weather          # to the highest tag
+$ nestbox extensions update weather --back   # back to the version before, with its data
+```
+
+Nestbox fetches it with the `git` program, so a private repository works with the user's own access. An update keeps the settings and choices, and asks only for what is new; one that fails the check leaves the old version in use.
+
+## Where it shows
+
+- `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands.
+- `nestbox extensions` lists them with their state, and `nestbox extensions --json` gives everything, as [JSON](json.md#nestbox-extensions---json) describes.
+- In the services' Claude Code sessions each query and action is an MCP tool, `ext_<name>_<command>`; open sessions see a new extension without a restart.
+- The [history page](https://github.com/KitSprout/nestbox-history) has an Extensions tab, with the answers of the queries that need nothing typed.
+
+An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keeps it; `--purge` deletes it with the rest of Nestbox's data.

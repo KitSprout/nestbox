@@ -2,6 +2,8 @@ package setup
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -210,6 +212,10 @@ func TestARerunWithAChangedProgramRestartsTheRunningSystemService(t *testing.T) 
 	m.mustRun()
 	if b, _ := os.ReadFile(m.lay.NestboxExe("1.0.0")); string(b) != "nestbox program, build 2" {
 		t.Errorf("the copy was not replaced: %q", b)
+	}
+	sum := sha256.Sum256([]byte("nestbox program, build 2"))
+	if b, _ := os.ReadFile(m.lay.NestboxInstalledSum("1.0.0")); string(b) != hex.EncodeToString(sum[:]) {
+		t.Errorf("the recorded SHA-256 is not the new copy's: %q", b)
 	}
 	if n := m.sh.count("systemctl --user restart"); n != 1 {
 		t.Errorf("restarts = %d, calls %v", n, m.sh.calls)

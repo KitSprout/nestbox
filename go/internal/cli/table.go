@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 )
 
 // command is a declared terminal command with what the command line reads
@@ -17,6 +18,11 @@ type command struct {
 	module string
 	words  []string
 	pos    []positional
+	// ext is set for a command of an installed extension: the extension, the
+	// command as its manifest declares it, and what each argument is.
+	ext        *extension.Installed
+	extCommand extension.Command
+	argDocs    map[string]string
 }
 
 // positional is an argument written <name> in a synopsis; one inside

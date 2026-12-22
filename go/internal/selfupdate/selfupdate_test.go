@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -113,6 +115,7 @@ func newEnv(t *testing.T, s setup) *env {
 	}
 	m := New(WithSite(site.URL, fakerelease.NestboxRepo, site.Pub, site.Client()))
 	m.readVer = fakeReadVer
+	m.readWords = func(context.Context, clock.Clock, string) ([]string, error) { return []string{"status", "notes"}, nil }
 	w := &world{update: s.update, plugin: s.plugin}
 	folders := s.folders
 	if folders == nil {
@@ -529,6 +532,39 @@ func TestADamagedRunningExecutableIsFetchedAgainAndUsedOnceItsSHA256Matches(t *t
 	}
 }
 
+func TestAnotherBuildInstalledAsTheSameVersionIsNotDamaged(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	exe, sum := e.Layout.NestboxExe("1.0.0"), e.Layout.NestboxInstalledSum("1.0.0")
+	write := func(path string, b []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := []byte("build 1"), []byte("build 2")
+	write(exe, first)
+	e.Advance(repairCheckInterval) // first sight records the SHA-256
+	write(exe, second)
+	e.Advance(repairCheckInterval)
+	if e.open("nestbox_damaged") != 1 {
+		t.Fatal("other bytes that install did not place opened no event")
+	}
+	write(sum, []byte(shaOf(second)))
+	e.Advance(repairCheckInterval)
+	if v := e.m.vers["1.0.0"]; v == nil || v.SHA != shaOf(second) || e.open("nestbox_damaged") != 0 {
+		t.Fatalf("after install placed them: record %+v, damaged open %d", v, e.open("nestbox_damaged"))
+	}
+	write(exe, []byte("broken"))
+	e.Advance(repairCheckInterval)
+	if e.open("nestbox_damaged") != 1 {
+		t.Fatal("a damaged executable that install placed opened no event")
+	}
+}
+
 func TestTheSweepDeletesOnlyVersionsNothingNeeds(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.1.0"})
@@ -810,5 +846,50 @@ func TestUpdateNowRetriesAKeeperVersionThatFailedItsTrial(t *testing.T) {
 	up := e.upgrades(ipc.TypeUpgradeKeeper)
 	if len(up) != 1 || !up[0].Retry || up[0].Version != "1.1.0" {
 		t.Fatalf("upgrade_keeper %+v", up)
+	}
+}
+
+func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRenamed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateNow()
+	e.Settle()
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != outcomeClash {
+		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
+	}
+	if err := extension.Remove(e.Layout, "notes"); err != nil {
+		t.Fatal(err)
+	}
+	e.updateNow()
+	e.Settle()
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 {
+		t.Fatalf("after the removal: %d upgrades, %d open", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"))
+	}
+}
+
+func TestANewVersionWhoseNamesCannotBeReadIsTriedAndTheClashStaysOpen(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateRun(coredecl.UpdateArgs{NoTrial: true})
+	e.Settle()
+	if e.open("extension_name_clash") != 1 || e.m.optsFor("1.1.0").NoTrial {
+		t.Fatalf("with a clash: %d open, %+v", e.open("extension_name_clash"), e.m.optsFor("1.1.0"))
+	}
+	e.m.readWords = func(context.Context, clock.Clock, string) ([]string, error) { return nil, errors.New("no") }
+	e.updateNow()
+	e.Settle()
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != outcomeNew {
+		t.Fatalf("names not read: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
+	}
+	if v := e.m.vers["1.1.0"]; v == nil || v.State != statePlaced {
+		t.Errorf("the version is %+v", v)
 	}
 }

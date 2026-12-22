@@ -156,7 +156,8 @@ func bareColons(text string) []string {
 	var bad []string
 	for i, l := range lines {
 		t := strings.TrimRight(l, " ")
-		if !strings.HasSuffix(t, ":") || strings.HasPrefix(t, "$ ") {
+		// "[~/notes]:" is a question with its present value, answered after it.
+		if !strings.HasSuffix(t, ":") || strings.HasSuffix(t, "]:") || strings.HasPrefix(t, "$ ") {
 			continue
 		}
 		// A heading's list is indented under it; an indented text that

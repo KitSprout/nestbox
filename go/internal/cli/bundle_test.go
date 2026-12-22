@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/cli/bundle"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/logx"
@@ -115,7 +116,7 @@ func TestBundleKeepsTheEndOfALongLogFromALineStart(t *testing.T) {
 	w.write(w.lay.WardenLog(), recs...)
 	_, files := w.bundle()
 	got := files["logs/warden.jsonl"]
-	if len(got) > bundleLogTail || !strings.HasSuffix(strings.TrimSpace(got), `"msg":"The last one."}`) || !strings.HasPrefix(got, "{") {
+	if len(got) > bundle.LogTail || !strings.HasSuffix(strings.TrimSpace(got), `"msg":"The last one."}`) || !strings.HasPrefix(got, "{") {
 		t.Fatalf("len %d, starts %.20q", len(got), got)
 	}
 }
@@ -142,15 +143,6 @@ func TestBundleIncludesTheEventsFromTheDatabaseWithoutTheWarden(t *testing.T) {
 	_, files := w.bundle()
 	contains(t, "events", files["events.json"], `"code": "bundle_test_event"`, `"folder": "web"`, `"state": "open"`)
 	lacks(t, "notes", files["notes.txt"], "events:")
-}
-
-func TestMaskSecretsKeepsCommentsAndOtherKeys(t *testing.T) {
-	in := "# the token is below\nname = \"x\"\nPassword='p'\nlist = [\"a\"]\nsecret_list = [\"a\", [\"b\"]]\nafter = 1\n"
-	got := MaskSecrets(in)
-	want := "# the token is below\nname = \"x\"\nPassword= \"[masked]\"\nlist = [\"a\"]\nsecret_list = \"[masked]\"\nafter = 1\n"
-	if got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
 }
 
 func TestBundleWithNoDataStillWritesAnArchiveAndSaysWhatIsLeftOut(t *testing.T) {

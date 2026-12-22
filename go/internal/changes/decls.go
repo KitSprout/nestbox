@@ -109,7 +109,7 @@ var ops = []decl.Op{
 }
 
 var tools = []decl.Tool{
-	{Name: ToolShow, Op: OpShow, Confirm: decl.NoConfirm,
+	{Name: ToolShow, Op: OpShow, Confirm: decl.NoConfirm, Group: "settings",
 		Description: "Show nestbox settings, start options and Claude Code settings by file, or the settings in effect.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},` +
 			`"effective":{"type":"boolean"},"json":{"type":"boolean"}}}`)},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
@@ -52,17 +54,20 @@ func (m *Module) scheduleCheck() {
 
 // checkIn is what a check's worker needs; checkOut what it found.
 type checkIn struct {
-	src     *releases.Source
-	lay     layout.Layout
-	running string
-	skip    map[string]string // version -> its state, for refused and bad versions
-	clk     clock.Clock
-	readVer func(ctx context.Context, clk clock.Clock, exe, want string) error
+	src       *releases.Source
+	lay       layout.Layout
+	running   string
+	skip      map[string]string // version -> its state, for refused and bad versions
+	clk       clock.Clock
+	readVer   func(ctx context.Context, clk clock.Clock, exe, want string) error
+	readWords func(ctx context.Context, clk clock.Clock, exe string) ([]string, error)
 }
 
 type checkOut struct {
 	Version, SHA, Outcome string
 	Refused               *releases.RefusedError
+	Clashes               []string // installed extensions named as one of its commands
+	NamesErr              error    // its command names could not be read; it is tried all the same
 }
 
 // check asks the site for the highest release and places it when it is
@@ -76,7 +81,7 @@ func (m *Module) check(requested bool) bool {
 	}
 	m.checking = true
 	in := checkIn{src: m.src, lay: m.c.Layout(), running: m.c.Version(), skip: map[string]string{}, clk: m.c.Clock(),
-		readVer: m.readVer}
+		readVer: m.readVer, readWords: m.readWords}
 	for name, v := range m.vers {
 		// Update now tries a version that failed its trial once more.
 		if v.State != statePlaced && !(requested && v.State == stateBad) {
@@ -121,7 +126,60 @@ func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
 	if err != nil {
 		return checkOut{Version: r.Version}, err
 	}
+	names, err := clashes(ctx, in, in.lay.NestboxExe(r.Version))
+	if err != nil { // tried as before: a version that cannot answer is rolled back by its trial
+		return checkOut{Version: r.Version, SHA: sha, Outcome: outcomeNew, NamesErr: err}, nil
+	}
+	if len(names) > 0 {
+		return checkOut{Version: r.Version, SHA: sha, Outcome: outcomeClash, Clashes: names}, nil
+	}
 	return checkOut{Version: r.Version, SHA: sha, Outcome: outcomeNew}, nil
+}
+
+// clashes are the installed extensions named as one of the commands of the
+// executable exe; an error when its words cannot be read.
+func clashes(ctx context.Context, in checkIn, exe string) ([]string, error) {
+	words, err := in.readWords(ctx, in.clk, exe)
+	if err != nil {
+		return nil, err
+	}
+	return extension.Clashes(in.lay, words), nil
+}
+
+// readWords runs exe version --json and reads the first words of its
+// commands.
+func readWords(ctx context.Context, clk clock.Clock, exe string) ([]string, error) {
+	ctx, cancel := clock.WithTimeout(ctx, clk, versionRunTimeout)
+	defer cancel()
+	var out []byte
+	err := proc.RetryBusy(ctx, clk, func() error {
+		var err error
+		out, err = exec.CommandContext(ctx, exe, "version", "--json").Output()
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s version --json: %w", exe, err)
+	}
+	var v struct {
+		Words []string `json:"words"`
+	}
+	if err := json.Unmarshal(out, &v); err != nil {
+		return nil, fmt.Errorf("%s version --json: %w", exe, err)
+	}
+	return v.Words, nil
+}
+
+// judgeClash opens extension_name_clash for version when names, installed
+// extensions, are named as its commands, and closes it when none are.
+func (m *Module) judgeClash(version string, names []string) {
+	if len(names) == 0 {
+		m.c.Resolve(codeNameClash, "", m.c.Host())
+		return
+	}
+	m.c.Log().Warn("selfupdate.check", "extension_name_clash", "a new nestbox has a command named as an installed extension",
+		"version", version, "extension", strings.Join(names, ", "))
+	m.c.Emit(codeNameClash, events.Occurrence{Key: m.c.Host(),
+		Fields: map[string]string{"version": version, "extension": strings.Join(names, ", ")}})
 }
 
 // place puts r's executable at versions/nestbox/<version>/nestbox: fetched
@@ -238,17 +296,26 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		asked, requested, m.asked = *m.asked, true, nil
 	}
 	if older := out.Outcome == outcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && !older &&
-		out.Outcome != outcomeRefused && out.Outcome != outcomeBad {
+		out.Outcome != outcomeRefused && out.Outcome != outcomeBad && out.Outcome != outcomeClash {
 		if err != nil {
 			asked = coredecl.UpdateArgs{} // no update started for them
 		}
 		m.giveOpts(out.Version, asked)
+	}
+	if out.NamesErr != nil { // the event stays as it is
+		m.c.Log().WarnErr("selfupdate.names", out.NamesErr, "the command names of a new nestbox could not be read; it is tried all the same",
+			"version", out.Version)
+	} else if err == nil && !m.platform() {
+		m.judgeClash(out.Version, out.Clashes)
 	}
 	switch {
 	case out.Refused != nil:
 		m.setVersion(out.Version, stateRefused, out.Refused.Reason, "")
 		m.c.Emit(codeRefused, events.Occurrence{Key: out.Version,
 			Fields: map[string]string{"version": out.Version, "reason": out.Refused.Reason}})
+	case out.Outcome == outcomeClash:
+		// Kept placed, so that it is not fetched again, but not tried.
+		m.setVersion(out.Version, statePlaced, "", out.SHA)
 	case out.Outcome == outcomeNew:
 		retry := requested && m.vers[out.Version] != nil && m.vers[out.Version].State == stateBad
 		m.setVersion(out.Version, statePlaced, "", out.SHA)

@@ -43,6 +43,9 @@ type capRun struct {
 	settle bool
 	// columns, when set, is the width of the terminal window of this run.
 	columns string
+	// answer, when set, is what is typed at the command's questions, a line
+	// each; "y" otherwise.
+	answer string
 }
 
 // capForm is one declared command form with the runs that show its output.
@@ -71,6 +74,12 @@ func termExit(codes []int, args ...string) capRun {
 	return capRun{args: fixed(args...), term: true, exit: codes}
 }
 
+// exampleDir is the example extension of the repository.
+func exampleDir() string {
+	dir, _ := filepath.Abs("../../../../examples/notes")
+	return dir
+}
+
 // both is a read-only run in the plain form and in its --json form.
 func both(args ...string) []capRun {
 	return []capRun{plain(args...), plain(append(slices.Clone(args), "--json")...)}
@@ -95,6 +104,18 @@ func atWidths(args ...string) []capRun {
 	}
 	return out
 }
+
+// answers are the lines typed at a command's questions; in a menu each
+// line ends with Enter, and so does the last.
+func answers(lines ...string) func(*capRun) {
+	return func(r *capRun) { r.answer = strings.Join(lines, "\n") }
+}
+
+// The arrow keys, as a terminal sends them to a menu.
+const (
+	menuUp   = "\x1b[A"
+	menuDown = "\x1b[B"
+)
 
 func onTerm(r *capRun)     { r.term = true }
 func mayBeEmpty(r *capRun) { r.empty = true }
@@ -193,6 +214,32 @@ func capTable() []capForm {
 		{name: "update run", runs: []capRun{term("update", "run"), term("update", "run", "--json"),
 			term("update", "run", "--now", "--no-trial"),
 			failing([]int{exitNotHere}, "update", "run")}},
+		{name: "extensions add", runs: []capRun{
+			lazy(fixed("extensions", "add", exampleDir()), onTerm, answers("")), // the defaults: Enter on Add
+			lazy(fixed("extensions", "add", exampleDir(), "--as", "work-notes"), onTerm,
+				answers(menuUp+menuUp, strings.Repeat("\x7f", len("~/notes"))+"~/work", menuDown+menuDown)),
+			termExit([]int{exitError}, "extensions", "add", exampleDir()),
+			termExit([]int{exitError}, "extensions", "add", "file:///nonexistent/nestbox-notes"),
+			failing([]int{exitNotHere}, "extensions", "add", exampleDir(), "--json")}},
+		{name: "extensions", runs: join(both("extensions"), []capRun{plain("extensions", "-q"), plain("notes", "list"),
+			plain("notes", "list", "--json"), plain("help"),
+			failing([]int{exitNotHere}, "notes", "add", "x"), term("notes", "add", "x", "--title", "one"),
+			plain("notes", "show", "one", "--json"), failing([]int{exitError}, "notes", "show", "two"),
+			failing([]int{exitError}, "notes", "show", "two", "--json"), failing([]int{exitUsage}, "notes", "shout")})},
+		{name: "extensions update", runs: []capRun{term("extensions", "update"), term("extensions", "update", "notes", "--json"),
+			termExit([]int{exitError}, "extensions", "update", "notes", "--back"),
+			termExit([]int{exitUsage}, "extensions", "update", "--back"),
+			failing([]int{exitNotHere}, "extensions", "update")}},
+		{name: "extensions set", runs: []capRun{
+			lazy(fixed("extensions", "set", "notes"), onTerm, answers(menuDown, menuDown, menuDown+" "+menuDown+" ", menuDown)),
+			failing([]int{exitNotHere}, "extensions", "set", "notes", "--json"),
+			termExit([]int{exitError}, "extensions", "set", "nosuch")}},
+		{name: "extensions remove", runs: []capRun{term("extensions", "remove", "notes"),
+			term("extensions", "remove", "work-notes", "--json"),
+			failing([]int{exitNotHere}, "extensions", "remove", "notes")}},
+		{name: "extensions check", runs: join(both("extensions", "check", exampleDir()), []capRun{
+			failing([]int{1}, "extensions", "check", "."), failing([]int{1}, "extensions", "check", ".", "--json"),
+			failing([]int{2}, "extensions", "check")})},
 		{name: "version", runs: join(both("version"))},
 		{name: "backup", runs: both("backup")},
 
@@ -337,7 +384,11 @@ func TestEveryDeclaredCommandFormIsRunAndItsOutputKeepsTheRulesOfAllOutputs(t *t
 		}
 		dc := declared[f.name]
 		for _, r := range f.runs {
-			s.runChecked(cap, &dc, r)
+			c := &dc
+			if args := r.args(s); len(args) > 0 && args[0] != "--json" && args[0] != dc.Name[:min(len(dc.Name), len(args[0]))] {
+				c = nil // a command of an extension, or the help, run while it is installed
+			}
+			s.runChecked(cap, c, r)
 		}
 		// A list is also seen as a person sees it, laid out for a terminal of
 		// 120 columns and of 80, where a column can be cut.

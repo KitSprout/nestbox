@@ -1,0 +1,148 @@
+package extask
+
+import (
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+
+	"nestbox/internal/extension"
+	"nestbox/internal/textfmt"
+)
+
+const (
+	up    = "\x1b[A"
+	down  = "\x1b[B"
+	enter = "\r"
+	esc   = "\x1b"
+)
+
+func manifest(t *testing.T, settings string) *extension.Manifest {
+	t.Helper()
+	m, err := extension.Parse([]byte(`{"interface": 1, "name": "notes", "version": "1.0.0", "brief": "keep notes", "settings": [`+settings+`],
+		"commands": [{"name": "list", "kind": "query", "brief": "list notes", "run": ["sh"]},
+		{"name": "add", "kind": "action", "brief": "add a note", "run": ["sh"]}]}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+const notesSettings = `{"key": "dir", "ask": "Where to keep the notes", "type": "path", "default": "~/notes"}`
+
+// show runs the menu on the keys and gives the answers, the last screen
+// drawn and every screen drawn, without their escape codes.
+func show(t *testing.T, m *extension.Manifest, x *extension.Installed, keys string) (a Answers, ok bool, last, all string) {
+	t.Helper()
+	var drawn strings.Builder
+	k := Asker{Home: "/home/u", Dir: "/home/u/here", Folders: []string{"entry", "web", "docs"},
+		Keys: strings.NewReader(keys), Screen: textfmt.NewScreen(&drawn, 80)}
+	a, ok = k.Menu("notes", m, x)
+	frames := strings.Split(drawn.String(), "\r\x1b[J")
+	if len(frames) < 3 || !strings.HasSuffix(drawn.String(), "\r\x1b[J\x1b[?25h") {
+		t.Fatalf("the menu was not drawn and taken away: %q", drawn.String())
+	}
+	plain := func(s string) string {
+		return strings.ReplaceAll(regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`).ReplaceAllString(s, ""), "\r\n", "\n")
+	}
+	return a, ok, plain(frames[len(frames)-2]), plain(drawn.String())
+}
+
+func TestOneEnterAddsWithTheDefaults(t *testing.T) {
+	a, ok, last, _ := show(t, manifest(t, notesSettings), nil, enter)
+	want := `  Where to keep the notes  ~/notes
+  Claude can add a note    yes
+
+❯ Add notes
+  Cancel
+
+↑↓ move · Enter change or choose · Esc cancel
+`
+	if !ok || last != want {
+		t.Errorf("%v\n%s\nwant\n%s", ok, last, want)
+	}
+	if a.Settings["dir"] != "/home/u/notes" || !reflect.DeepEqual(a.Allowed["add"], extension.Allowed{All: true, ByHand: true}) || len(a.Allowed) != 1 {
+		t.Errorf("answers: %+v", a)
+	}
+}
+
+func TestEscAndCtrlCAndTheEndOfTheKeysCancel(t *testing.T) {
+	for name, keys := range map[string]string{"esc": esc, "ctrl-c": up + up + "\x03", "end": up, "cancel": down + enter} {
+		if _, ok, _, _ := show(t, manifest(t, notesSettings), nil, keys); ok {
+			t.Errorf("%s: not cancelled", name)
+		}
+	}
+}
+
+func TestAValueIsTypedAndCheckedAndClaudeIsLetInSomeFolders(t *testing.T) {
+	m := manifest(t, `{"key": "dir", "ask": "Where", "type": "path"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
+		{"key": "lan", "ask": "Open it?", "type": "switch"}, {"key": "mode", "ask": "Mode", "choices": ["a", "b"], "optional": true}`)
+	// Adding without a value of its own: the menu says so and goes to it.
+	_, _, last, _ := show(t, m, nil, enter+esc)
+	if !strings.Contains(last, "  Where needs a value first.\n") || !strings.Contains(last, "❯ Where") || !strings.Contains(last, "needs a value") {
+		t.Errorf("without a value:\n%s", last)
+	}
+	keys := enter + enter + "my \u7b46\u8a18" + "x\x7f" + enter + // Where: typed, a character taken back, then a CJK folder name
+		down + enter + "\x7f\x7fx" + enter + // Port: not a number, so the screen stays
+		"\x7f8080" + enter +
+		down + enter + // Open it?: turned on
+		down + enter + down + enter + // Mode: from none down to a
+		down + enter + down + enter + " " + down + down + " " + enter + // Claude: only in entry and docs
+		down + enter
+	a, ok, _, _ := show(t, m, nil, keys)
+	if !ok || a.Settings["dir"] != "/home/u/here/my \u7b46\u8a18" || a.Settings["port"] != "8080" || a.Settings["lan"] != extension.On || a.Settings["mode"] != "a" {
+		t.Errorf("%v settings %+v", ok, a.Settings)
+	}
+	if got := a.Allowed["add"]; got.All || got.ByHand || strings.Join(got.Folders, ",") != "entry,docs" {
+		t.Errorf("allowed %+v", got)
+	}
+	_, _, _, last = show(t, m, nil, enter+enter+"x"+enter+down+enter+"\x7f\x7fx"+enter)
+	if !strings.Contains(last, `"x" is not a number.`) {
+		t.Errorf("a wrong number:\n%s", last)
+	}
+}
+
+func TestSetStartsWithThePresentValuesAndSaysFilesAreNotMoved(t *testing.T) {
+	m := manifest(t, notesSettings)
+	x := &extension.Installed{Name: "notes", Manifest: m, Record: extension.Record{
+		Settings: map[string]string{"dir": "/home/u/old"}, Allowed: map[string]extension.Allowed{"add": {Folders: []string{"web"}}}}}
+	_, _, last, _ := show(t, m, x, esc)
+	if !strings.Contains(last, "❯ Where to keep the notes  ~/old\n  Claude can add a note    only in web\n\n  Save\n") {
+		t.Errorf("set:\n%s", last)
+	}
+	_, _, _, last = show(t, m, x, enter+esc)
+	if !strings.Contains(last, "Files already in ~/old stay there; they are not moved.") {
+		t.Errorf("a path changed:\n%s", last)
+	}
+	a, ok, _, _ := show(t, m, x, down+enter+down+enter+down+enter)
+	if !ok || a.Settings["dir"] != "/home/u/old" || !reflect.DeepEqual(a.Allowed["add"], extension.Allowed{}) {
+		t.Errorf("Claude not let: %v %+v", ok, a)
+	}
+	// Ticking nothing does not take the folders away.
+	_, _, _, last = show(t, m, x, down+enter+enter+down+" "+enter+esc+esc)
+	if !strings.Contains(last, "Tick a folder with Space first") {
+		t.Errorf("nothing ticked:\n%s", last)
+	}
+}
+
+func TestDefaultsSayWhatHasNoValue(t *testing.T) {
+	k := Asker{Home: "/home/u", Dir: "/home/u"}
+	a, missing := k.Defaults(manifest(t, notesSettings+`, {"key": "token", "ask": "The token", "type": "text"}, {"key": "lan", "ask": "Open", "type": "switch"}`))
+	if strings.Join(missing, ",") != "The token" || a.Settings["dir"] != "/home/u/notes" || a.Settings["lan"] != extension.Off {
+		t.Errorf("%v %+v", missing, a)
+	}
+	rows := k.Rows(manifest(t, notesSettings), a)
+	if len(rows) != 2 || rows[0] != [2]string{"Where to keep the notes", "~/notes"} || rows[1] != [2]string{"Claude can add a note", "yes"} {
+		t.Errorf("rows %v", rows)
+	}
+}
+
+func TestAnUnchangedTextIsKeptAsItWasEvenWhenItLooksLikeAPath(t *testing.T) {
+	m := manifest(t, `{"key": "title", "ask": "Title", "default": "x"}`)
+	x := &extension.Installed{Name: "notes", Manifest: m, Record: extension.Record{
+		Settings: map[string]string{"title": "/home/u/a"}, Allowed: map[string]extension.Allowed{}}}
+	a, ok, _, _ := show(t, m, x, enter+enter+down+down+enter)
+	if !ok || a.Settings["title"] != "/home/u/a" {
+		t.Errorf("%v %+v", ok, a.Settings)
+	}
+}

@@ -1,0 +1,196 @@
+package cli
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"nestbox/internal/extension"
+)
+
+// tagged commits files to the git repository in dir, which it makes when
+// there is none, and tags them as version; a file "" is removed.
+func tagged(t *testing.T, dir, version string, files map[string]string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Env = dir, testGitEnv(dir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		git("init", "--quiet")
+	}
+	for name, text := range files {
+		if text == "" {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", "--all")
+	git("commit", "--quiet", "--allow-empty", "-m", "v"+version)
+	git("tag", "v"+version)
+}
+
+func testGitEnv(home string) []string {
+	return []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
+}
+
+// fetchedManifest is version of an extension whose go prints its version;
+// more is added to its commands, settings to its settings.
+func fetchedManifest(version, more, settings string) string {
+	return `{"interface": 1, "name": "fetched", "version": "` + version + `", "brief": "fetched from a repository",
+		"settings": [` + settings + `],
+		"commands": [{"name": "go", "kind": "query", "brief": "say the version", "run": ["./go"]},
+			{"name": "put", "kind": "action", "brief": "put", "run": ["./go"]}` + more + `]}`
+}
+
+func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	env.Environ = func() []string { return testGitEnv(home) }
+	repo := filepath.Join(home, "repo")
+	address := "file://" + repo
+	script := "#!/bin/sh\necho \"$NESTBOX_EXT_DIR\" | sed 's,.*/,,'\nls \"$NESTBOX_EXT_DATA\" 2>/dev/null\n"
+	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": script})
+
+	code, out, errOut := manage(env, []string{"y"}, "extensions", "add", address)
+	if code != 0 || !strings.HasPrefix(out, "fetched 1.0.0\n  Fetched from a repository\n  From:  "+address+", tag v1.0.0\n") ||
+		!strings.HasSuffix(out, "fetched was added; run 'nestbox help fetched' to see its commands.\n") {
+		t.Fatalf("add: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, _ := runDemo(env, "fetched", "go"); code != 0 || out != "1.0.0\n" {
+		t.Errorf("it runs from its version's folder: %d %q", code, out)
+	}
+	if code, out, _ := manage(env, nil, "extensions", "update", "fetched"); code != 0 || out != "fetched is up to date (version 1.0.0).\n" {
+		t.Errorf("up to date: %d %q", code, out)
+	}
+
+	// Nothing new to ask: no question. The data is copied first.
+	if err := os.WriteFile(filepath.Join(env.Layout.ExtensionData("fetched"), "first"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tagged(t, repo, "1.1.0", map[string]string{extension.File: fetchedManifest("1.1.0", "", "")})
+	if code, out, _ := manage(env, nil, "extensions", "update", "fetched"); code != 0 ||
+		out != "fetched was updated from version 1.0.0 to 1.1.0; 'nestbox extensions update fetched --back' goes back.\n" {
+		t.Errorf("update: %d %q", code, out)
+	}
+	if code, out, _ := runDemo(env, "fetched", "go"); code != 0 || out != "1.1.0\nfirst\n" {
+		t.Errorf("after the update: %d %q", code, out)
+	}
+
+	// A new action and a new setting without a value are asked; without a
+	// menu the setting cannot be given.
+	tagged(t, repo, "1.2.0", map[string]string{extension.File: fetchedManifest("1.2.0",
+		`, {"name": "drop", "kind": "action", "brief": "drop", "run": ["./go"]}`, `{"key": "where", "ask": "Where", "type": "path"}`)})
+	if code, _, errOut := manage(env, []string{"y"}, "extensions", "update", "fetched"); code != 1 ||
+		!strings.HasPrefix(errOut, `error: fetched needs a value for "Where", which is given in a menu`) {
+		t.Errorf("update without a menu: %d %q", code, errOut)
+	}
+	if code, out, _ := inMenu(env, esc, "extensions", "update", "fetched"); code != 0 || !strings.HasSuffix(out, "Not updated.\n") {
+		t.Errorf("update cancelled: %d %q", code, out)
+	}
+	keys := enter + enter + "w" + enter + down + down + down + enter
+	if code, out, _ := inMenu(env, keys, "extensions", "update", "fetched"); code != 0 || !strings.HasPrefix(out, "fetched 1.2.0 adds\n") ||
+		!strings.Contains(out, "Claude can drop:  yes\n") || !strings.HasSuffix(out, "fetched was updated from version 1.1.0 to 1.2.0; "+
+		"'nestbox extensions update fetched --back' goes back.\n") {
+		t.Errorf("update with a menu: %d\n%s", code, out)
+	}
+	x, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "fetched")
+	if err != nil || x.Record.Version != "1.2.0" || x.Record.Previous != "1.1.0" || x.Record.Settings["where"] != filepath.Join(home, "w") ||
+		!x.Record.Allowed["drop"].All || !x.Record.Allowed["put"].All {
+		t.Errorf("the record: %+v %v", x.Record, err)
+	}
+	if _, err := os.Stat(env.Layout.ExtensionVersion("fetched", "1.0.0")); !os.IsNotExist(err) {
+		t.Errorf("1.0.0 is kept: %v", err)
+	}
+
+	// A version that fails its check is not switched to.
+	tagged(t, repo, "1.3.0", map[string]string{extension.File: fetchedManifest("1.3.1", "", "")})
+	if code, _, errOut := manage(env, nil, "extensions", "update", "fetched"); code != 1 ||
+		errOut != "error: fetched stays at version 1.2.0: its manifest says version 1.3.1, its tag v1.3.0\n" {
+		t.Errorf("a version that fails: %d %q", code, errOut)
+	}
+
+	// --back returns the previous version and its data; the setting stays.
+	if err := os.WriteFile(filepath.Join(env.Layout.ExtensionData("fetched"), "second"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := manage(env, nil, "extensions", "update", "fetched", "--back"); code != 0 ||
+		out != "fetched went back from version 1.2.0 to 1.1.0, with its data as it was.\n" {
+		t.Errorf("back: %d %q", code, out)
+	}
+	if code, out, _ := runDemo(env, "fetched", "go"); code != 0 || out != "1.1.0\nfirst\n" {
+		t.Errorf("after going back: %d %q", code, out)
+	}
+
+	// One that runs in place is not updated; every one is tried.
+	code, out, errOut = manage(env, nil, "extensions", "update")
+	if code != 1 || out != "demo runs in place from ~/demo; a change there takes effect at once.\n" ||
+		!strings.HasPrefix(errOut, "error: fetched stays at version 1.1.0: its manifest says version 1.3.1") {
+		t.Errorf("update all: %d %q %q", code, out, errOut)
+	}
+	for args, want := range map[string]string{
+		"update demo --back": "error: demo runs in place from ~/demo and has no previous version\n",
+		"update --back":      "error: option --back: name the extension to take back\n",
+		"update none":        `error: no extension named "none"; run 'nestbox extensions' to list them` + "\n",
+	} {
+		if _, _, errOut := manage(env, nil, append([]string{"extensions"}, strings.Fields(args)...)...); !strings.HasPrefix(errOut, want) {
+			t.Errorf("%s: %q", args, errOut)
+		}
+	}
+	// One that runs in place with a manifest that cannot be read says so.
+	if err := os.WriteFile(filepath.Join(env.Layout.Home, "demo", extension.File), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := manage(env, nil, "extensions", "update", "demo"); code != 1 || out != "" ||
+		!strings.HasPrefix(errOut, "error: demo cannot be used: ") {
+		t.Errorf("a manifest that cannot be read: %d %q %q", code, out, errOut)
+	}
+
+	if code, out, _ := manage(env, []string{"y"}, "extensions", "remove", "fetched"); code != 0 || !strings.Contains(out, "fetched was removed") {
+		t.Errorf("remove: %d %q", code, out)
+	}
+	if entries, _ := os.ReadDir(env.Layout.Extension("fetched")); len(entries) != 1 || entries[0].Name() != "data" {
+		t.Errorf("after remove, beside its data: %v", entries)
+	}
+}
+
+func TestAnUpdateNeverStepsBackToAnEarlierTag(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	env.Environ = func() []string { return testGitEnv(home) }
+	repo := filepath.Join(home, "repo")
+	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
+	tagged(t, repo, "1.1.0", map[string]string{extension.File: fetchedManifest("1.1.0", "", "")})
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+repo); code != 0 {
+		t.Fatalf("add: %d\n%s%s", code, out, errOut)
+	}
+	drop := exec.Command("git", "tag", "-d", "v1.1.0")
+	drop.Dir, drop.Env = repo, testGitEnv(repo)
+	if out, err := drop.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if code, _, errOut := manage(env, nil, "extensions", "update", "fetched"); code != 1 || errOut !=
+		"error: fetched stays at version 1.1.0: the highest version tag of its repository is v1.0.0, an earlier one\n" {
+		t.Errorf("stepped back: %d %q", code, errOut)
+	}
+}

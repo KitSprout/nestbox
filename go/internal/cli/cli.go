@@ -8,6 +8,7 @@
 package cli
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -90,6 +92,15 @@ type Env struct {
 	// Offline reads what nestbox claude goes by when the warden does not
 	// answer.
 	Offline func() (Offline, error)
+	// FromClaude says whether a Claude Code process is among this command's
+	// ancestors, and Folders the short names of the listed folders, for the
+	// commands of extensions; nil: no, and not known.
+	FromClaude func() bool
+	Folders    func() []string
+	// KeysMode makes the terminal hand over each key as it is pressed, for a
+	// menu, and gives the call that puts it back; nil, or an error: this
+	// terminal cannot show a menu.
+	KeysMode func() (restore func(), err error)
 	// OutDir is where diag bundle writes its archive; empty: the current
 	// folder.
 	OutDir string
@@ -129,6 +140,7 @@ type run struct {
 	zone     *time.Location
 	// cmd is the command being run.
 	cmd  command
+	in   *bufio.Reader // what is typed at the questions of one command
 	sig  <-chan os.Signal
 	stop func()
 }
@@ -258,6 +270,9 @@ func (r *run) dispatchWith(args, shared []string) int {
 		case words > 0:
 			// A command line that names no command still answers in the form asked for.
 			r.json = slices.Contains(args, "--json") || slices.Contains(shared, "--json")
+			if x := r.installed(args[0]); x != nil {
+				return r.dispatchExtension(x, args, shared)
+			}
 			if group := r.t.under(args[:words]); len(group) > 0 {
 				return r.groupUsage(args[:words], group)
 			}
@@ -538,13 +553,16 @@ func (r *run) runCommand(c command, rest []string) int {
 	if r.quiet && r.json {
 		return r.usage(&c, "-q and --json cannot be used together")
 	}
-	if len(c.pos) == 0 && len(p.args) > 0 {
+	if c.ext == nil && len(c.pos) == 0 && len(p.args) > 0 {
 		if f, ok := movedArg(c.Name); ok {
 			return r.removed(f)
 		}
 		if _, local := locals[c.Name]; !local {
 			return r.usage(&c, "unknown command %q", c.Name+" "+p.args[0])
 		}
+	}
+	if c.ext != nil {
+		return r.runExtension(c, p)
 	}
 	if h, ok := locals[c.Name]; ok {
 		return h(r, c, p)
@@ -666,7 +684,16 @@ func (r *run) printError(e *api.Error) int {
 		fmt.Fprintf(r.env.Stdout, "%s\n", b)
 		return code
 	}
-	r.errf("%s", e.Error())
+	// A message of several lines, as the reasons of a preparation, keeps
+	// them under its first.
+	first, rest, _ := strings.Cut(e.Error(), "\n")
+	r.errf("%s", first)
+	for line := range strings.SplitSeq(rest, "\n") {
+		if text := strings.TrimLeft(line, " "); text != "" {
+			n := len(line) - len(text)
+			r.errOut.Line(n, n, text)
+		}
+	}
 	if e.Usage != "" {
 		r.note("Usage: %s", e.Usage)
 	}
@@ -853,6 +880,13 @@ var locals = map[string]func(*run, command, parsed) int{
 	"logs":          runLogs,
 	"diag perf":     runPerf,
 	"diag bundle":   runBundle,
+
+	"extensions":        runExtensions,
+	"extensions add":    runExtensionsAdd,
+	"extensions update": runExtensionsUpdate,
+	"extensions set":    runExtensionsSet,
+	"extensions remove": runExtensionsRemove,
+	"extensions check":  runExtensionsCheck,
 }
 
 // VersionForm is the answer of nestbox version --json. The release's check
@@ -860,6 +894,9 @@ var locals = map[string]func(*run, command, parsed) int{
 type VersionForm struct {
 	Version string `json:"version" doc:"the version of the nestbox command"`
 	Test    bool   `json:"test" doc:"whether it is a build for tests"`
+	// Words let a nestbox that would switch to this one check them against
+	// the installed extensions' names first.
+	Words []string `json:"words" doc:"the first words of its own commands, the earlier ones included"`
 	api.SwitchForm
 	Schema int `json:"schema" doc:"the version of this answer's form"`
 }
@@ -872,7 +909,7 @@ func runVersion(r *run, c command, p parsed) int {
 	}
 	to, done := r.switching()
 	if r.json {
-		return r.emitJSON(VersionForm{Version: r.env.Version, Test: r.env.TestBuild,
+		return r.emitJSON(VersionForm{Version: r.env.Version, Test: r.env.TestBuild, Words: r.builtinWords(),
 			SwitchForm: api.SwitchForm{SwitchingTo: to, SwitchingDoneAt: done}, Schema: answerSchema})
 	}
 	line := "nestbox " + r.env.Version
@@ -954,6 +991,11 @@ func runSetup(r *run, c command, p parsed) int {
 		return api.ExitError
 	}
 	opts.JSON = r.json
+	if names := extension.Clashes(r.env.Layout, r.builtinWords()); c.Name == "install" && len(names) > 0 {
+		return r.printError(&api.Error{Code: "extension_name_clash", Exit: api.ExitError, Message: fmt.Sprintf("nestbox %s has a command "+
+			"of its own named %s, which an installed extension is named; run 'nestbox extensions remove %[2]s', then add it again with "+
+			"--as <name>, before installing it", r.env.Version, names[0])})
+	}
 	code, result, err := r.env.Setup(c.Name, opts)
 	switch {
 	case err != nil && r.json:

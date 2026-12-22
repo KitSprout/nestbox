@@ -1,0 +1,173 @@
+package extension
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
+)
+
+const (
+	// tailLines is how many of a setup's last lines its failure's reason
+	// holds: the last one alone often only says where the full log is.
+	tailLines = 5
+	// tailMax bounds what is kept of a setup's output for them.
+	tailMax = 64 << 10
+	// lockRetry is how often a preparation waiting for another one looks.
+	lockRetry = 200 * time.Millisecond
+)
+
+// setupStopWait is how long after a setup's end its output may stay open; a
+// variable for the tests.
+var setupStopWait = 5 * time.Second
+
+// PrepareError says why no entry of an extension's environment could be
+// prepared: each entry's reason, in order.
+type PrepareError struct{ Reasons []string }
+
+func (e *PrepareError) Error() string {
+	return "no environment could be prepared:\n  " + strings.Join(e.Reasons, "\n  ")
+}
+
+// ErrCancelled says a preparation was interrupted; no other entry is tried.
+var ErrCancelled = errors.New("it was interrupted")
+
+// Prepare tries the entries of m's environment in order in dir, the
+// extension's folder, and gives the name of the first that is prepared:
+// its programs are in PATH, its setup succeeds, and every command's program
+// is found with its path. A setup runs with environ and the shared cache
+// and data folders, its output going to out. "" and nil when m has no
+// environment.
+func Prepare(ctx context.Context, lay layout.Layout, m *Manifest, dir string, h Host, environ []string, out io.Writer) (string, error) {
+	if len(m.Environment) == 0 {
+		return "", nil
+	}
+	env, err := setupEnv(lay, environ)
+	if err != nil {
+		return "", err
+	}
+	var reasons []string
+	for i := range m.Environment {
+		e := &m.Environment[i]
+		if miss := e.Unmet(h); miss != "" {
+			reasons = append(reasons, e.Name+": "+miss)
+			continue
+		}
+		if len(e.Setup) > 0 {
+			if why := setup(ctx, e.Setup, dir, env, out); ctx.Err() != nil {
+				return "", ErrCancelled
+			} else if why != "" {
+				reasons = append(reasons, e.Name+": "+why)
+				continue
+			}
+		}
+		if t := m.targets(dir, h, e.Dirs(dir)); len(t) > 0 {
+			reasons = append(reasons, e.Name+": "+t[0])
+			continue
+		}
+		return e.Name, nil
+	}
+	return "", &PrepareError{reasons}
+}
+
+// setupEnv is environ with the shared folders for what the tools download,
+// as the XDG locations most of them follow.
+func setupEnv(lay layout.Layout, environ []string) ([]string, error) {
+	cache, data := filepath.Join(lay.ExtensionsShared(), "cache"), filepath.Join(lay.ExtensionsShared(), "data")
+	if err := errors.Join(fsx.EnsureDir(cache), fsx.EnsureDir(data)); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, kv := range environ {
+		if !strings.HasPrefix(kv, "XDG_CACHE_HOME=") && !strings.HasPrefix(kv, "XDG_DATA_HOME=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "XDG_CACHE_HOME="+cache, "XDG_DATA_HOME="+data), nil
+}
+
+// setup runs one entry's setup and says why it failed; "" when it did not.
+func setup(ctx context.Context, words []string, dir string, env []string, out io.Writer) string {
+	var tail tailKept
+	cmd := exec.CommandContext(ctx, words[0], words[1:]...)
+	cmd.Dir, cmd.Env = dir, env
+	both := io.MultiWriter(out, &tail) // one writer, so exec writes one at a time, in order
+	cmd.Stdout, cmd.Stderr = both, both
+	cmd.WaitDelay = setupStopWait
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil, errors.Is(err, exec.ErrWaitDelay): // it succeeded; a program it left running holds its output
+		return ""
+	case errors.As(err, &exit) && exit.ExitCode() >= 0:
+		return fmt.Sprintf("setup failed (exit %d)", exit.ExitCode()) + tail.lines()
+	case errors.As(err, &exit):
+		return "setup was ended by a signal" + tail.lines()
+	}
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	return fmt.Sprintf("setup could not be started: %s: %v", words[0], err)
+}
+
+// tailKept keeps the end of what is written.
+type tailKept struct{ b []byte }
+
+func (t *tailKept) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if len(t.b) > tailMax {
+		t.b = t.b[len(t.b)-tailMax:]
+	}
+	return len(p), nil
+}
+
+// lines are the last lines kept, each on a line of its own, indented.
+func (t *tailKept) lines() string {
+	all := strings.Split(strings.TrimRight(string(bytes.ToValidUTF8(t.b, []byte("?"))), "\n"), "\n")
+	if len(all) == 1 && all[0] == "" {
+		return ""
+	}
+	all = all[max(len(all)-tailLines, 0):]
+	return "\n    " + strings.Join(all, "\n    ")
+}
+
+// LockExtension keeps other changes of the extension name that prepare it
+// out until release, waiting for one that runs, as long as it takes; waiting
+// is called once when it starts to wait. The error is ctx's when it ends
+// first.
+func LockExtension(ctx context.Context, lay layout.Layout, clk clock.Clock, name string, waiting func()) (release func(), err error) {
+	for {
+		release, err = fsx.TryLock(lay.ExtensionLock(name))
+		if !errors.Is(err, fsx.ErrLocked) {
+			return release, err
+		}
+		if waiting != nil {
+			waiting()
+			waiting = nil
+		}
+		if err := clock.Sleep(ctx, clk, lockRetry); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// TryLockExtension is LockExtension without waiting: the error says the
+// extension is being prepared.
+func TryLockExtension(lay layout.Layout, name string) (release func(), err error) {
+	release, err = fsx.TryLock(lay.ExtensionLock(name))
+	if errors.Is(err, fsx.ErrLocked) {
+		return nil, fmt.Errorf("%s is being prepared; try again when it is done", name)
+	}
+	return release, err
+}

@@ -51,8 +51,12 @@ func sample() []*decl.Decl {
 		key{"folder.config_dir", ``, "Config.", "not built", decl.Folder, decl.Confirmed, decl.WhenIdle, false})
 	a.Code(code{"thing_down", "A thing is down.", decl.ActionEvent, false})
 	a.Op(decl.Op{Name: "thing", Kind: decl.Query, Doc: "Reads a thing."}, decl.Op{Name: "thing_set", Kind: decl.Change, Doc: "Sets a thing."})
-	a.Tool(decl.Tool{Name: "show_thing", Op: "thing", Description: "Show the thing.", Schema: json.RawMessage(`{}`), Confirm: decl.NoConfirm})
-	a.Tool(decl.Tool{Name: "set_thing", Op: "thing_set", Description: "Set the thing.", Confirm: decl.Propose, EntryOnly: true})
+	a.Tool(decl.Tool{Name: "show_thing", Op: "thing", Description: "Show the thing.", Schema: json.RawMessage(`{}`), Confirm: decl.NoConfirm,
+		Group: "things"})
+	a.Tool(decl.Tool{Name: "set_thing", Op: "thing_set", Description: "Set the thing.", Confirm: decl.Propose, EntryOnly: true,
+		Group: "things", Kinds: []decl.ToolKind{{Name: "a", Fields: "x, y (optional)"}},
+		Schema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string"},"content":{"type":"object"},` +
+			`"at":{"type":"string"}},"required":["kind","content"]}`)})
 	a.Command(decl.Command{Name: "thing", Synopsis: "nestbox thing [--json]", Kind: decl.CommandQuery, Op: "thing", Group: "things",
 		Help: "Show the thing.", Flags: []decl.Flag{{Name: "json", Doc: "As JSON."}}})
 	a.Command(decl.Command{Name: "things", Synopsis: "nestbox things", Kind: decl.CommandQuery, Op: "thing", Group: "things",
@@ -84,7 +88,7 @@ func documents(t *testing.T) map[string]string {
 
 func TestFilesAreNamedAndCarryTheGeneratedNotice(t *testing.T) {
 	files := documents(t)
-	for _, name := range []string{"settings.md", "events.md", "tools.md", "commands.md", "operations.md", "limits.md"} {
+	for _, name := range []string{"settings.md", "events.md", "mcp.md", "commands.md", "operations.md", "limits.md"} {
 		text, ok := files[name]
 		if !ok {
 			t.Fatalf("no %s among %d files", name, len(files))
@@ -119,7 +123,10 @@ func TestEventsToolsCommandsOperationsAndLimits(t *testing.T) {
 	for file, wants := range map[string][]string{
 		"events.md": {"## action\n", "### `thing_down`\n\nA thing is down.\n\n- Message: `<n> things are down: look.`\n- In status: `<n> down`\n- Module: alpha\n",
 			"## record\n", "### `shared_code`\n\nShared.\n\n- Message: `<n> things are down: look.`\n- Module: shared (beta)\n"},
-		"tools.md":      {"| `show_thing` | none |  | `thing` | Show the thing. |", "| `set_thing` | propose | entry only | `thing_set` | Set the thing. |"},
+		"mcp.md": {"# MCP tools\n", "## things\n\n### `show_thing`\n\nShow the thing.\n\n- Confirmation: none\n- Operation: `thing`\n- Parameters: none\n\n",
+			"### `set_thing`\n\nSet the thing.\n\n- Confirmation: propose\n- Where: entry only\n- Operation: `thing_set`\n" +
+				"- Parameters: `kind` (required), `content` (required), `at`\n\n" +
+				"Each kind takes these fields in `content`; another field is refused.\n\n| Kind | Fields |\n| --- | --- |\n| `a` | x, y (optional) |\n"},
 		"commands.md":   {"## things", "A list with the columns NAME, ID; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise", "`nestbox thing [--json]`", "query", "Show the thing.", "`--json`"},
 		"operations.md": {"| `thing` | query | alpha | Reads a thing. |", "| `thing_set` | change | alpha | Sets a thing. |"},
 		"limits.md":     {"| `no_boot` | macos, linux | Starts only at login. |", "| `root_only` | only while running as root | Holds as root. |"},
@@ -172,5 +179,13 @@ func TestOutputIsTheSameEveryTime(t *testing.T) {
 		if a[name] != b[name] {
 			t.Errorf("%s differs between two runs", name)
 		}
+	}
+}
+
+func TestAToolWhoseGroupNoCommandHasIsAnError(t *testing.T) {
+	decls := sample()
+	decls[0].Tool(decl.Tool{Name: "lost_thing", Op: "thing", Description: "Lose the thing.", Group: "nowhere"})
+	if _, err := Files(decls, expect("$ nestbox beta show\nbeta is here\n")); err == nil || !strings.Contains(err.Error(), `"nowhere"`) {
+		t.Errorf("a tool in a group of no command was accepted: %v", err)
 	}
 }

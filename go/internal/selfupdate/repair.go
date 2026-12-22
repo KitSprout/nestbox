@@ -39,7 +39,7 @@ type repairIn struct {
 
 // repairOut is, per version, what the check found and did.
 type repairOut struct {
-	SHA      map[string]string // the SHA-256 seen, for versions with none recorded
+	SHA      map[string]string // the SHA-256 to record: of a version with none recorded, or one install placed again
 	Repaired []string
 	Damaged  map[string]string // version -> why it is still damaged
 	Mismatch bool              // a download did not match the recorded SHA-256
@@ -47,8 +47,10 @@ type repairOut struct {
 
 // repairCheck checks the versions the host relies on every
 // repairCheckInterval: missing, not executable, or not the SHA-256 recorded
-// when placed. Not executable: the mode is restored; otherwise the same
-// version is fetched again and used only if its SHA-256 matches.
+// when placed. Not executable: the mode is restored. Another build that
+// install placed as the same version: its SHA-256 is recorded instead.
+// Otherwise the same version is fetched again and used only if its SHA-256
+// matches.
 func (m *Module) repairCheck() {
 	if m.repairing {
 		return
@@ -86,7 +88,10 @@ func runRepair(ctx context.Context, in repairIn) (repairOut, error) {
 			}
 		}
 		if err == nil {
-			if sum, e := fileSHA(exe); e == nil && sum == want {
+			if sum, e := fileSHA(exe); e == nil && (sum == want || sum == installedSHA(in.lay, v)) {
+				if sum != want {
+					out.SHA[v] = sum
+				}
 				continue
 			}
 		}
@@ -106,6 +111,16 @@ func runRepair(ctx context.Context, in repairIn) (repairOut, error) {
 		out.Repaired = append(out.Repaired, v)
 	}
 	return out, nil
+}
+
+// installedSHA is the SHA-256 of the executable install placed as version,
+// or "" when install placed none.
+func installedSHA(lay layout.Layout, version string) string {
+	b, err := os.ReadFile(lay.NestboxInstalledSum(version))
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // refetch downloads version again beside its executable and renames it

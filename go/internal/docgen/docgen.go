@@ -1,5 +1,5 @@
 // Package docgen writes the reference documents from the declarations: the
-// settings keys, event codes, tools, terminal commands, the JSON of the queries,
+// settings keys, event codes, MCP tools, terminal commands, the JSON of the queries,
 // warden operations and marked limits that every module declares. A test of the whole program compares
 // the files with the copies kept in the repository, so a changed declaration
 // cannot leave the documents behind. The product page's reference pages are
@@ -7,8 +7,11 @@
 package docgen
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -51,10 +54,14 @@ func Files(decls []*decl.Decl, read Expected) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	tools, err := mcpTools(decls)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]string{
 		"settings.md":   settings(decls),
 		"events.md":     eventCodes(decls),
-		"tools.md":      tools(decls),
+		"mcp.md":        tools,
 		"commands.md":   cmds,
 		"operations.md": operations(decls),
 		"limits.md":     limits(decls),
@@ -298,21 +305,127 @@ func eventCodes(decls []*decl.Decl) string {
 	return b.String()
 }
 
-func tools(decls []*decl.Decl) string {
-	b := head("Session tools", "Every tool a session can call. Confirmation: none; propose, confirmation only for what is "+
-		"proposed; asks, Claude Code must always ask the user."+" "+partsSentence)
-	var rows [][]string
+// mcpIntro says what MCP is, how the tools are named and allowed in a session,
+// and why a session may lack one.
+const mcpIntro = "MCP (Model Context Protocol) is how Claude Code calls tools outside it. nestbox's plugin adds one MCP " +
+	"server, `nestbox mcp`, to every session nestbox starts; these are its tools, grouped as the commands are. In a " +
+	"session a tool is named `mcp__plugin_nestbox_nestbox__<tool>`. A tool whose Where is entry only is listed only " +
+	"in the entry session, the one of the host's entry folder, and refused anywhere else. A deny rule in a folder's Claude Code settings turns " +
+	"tools off there; `nestbox settings --effective` shows the rules in effect. An installed extension adds tools " +
+	"named `ext_<extension>_<command>`, for its queries and actions only: `nestbox extensions` lists the extensions, " +
+	"one rule allows their tools, and they are not listed here."
+
+// mcpConfirmations says what each confirmation of a tool means; it follows
+// the introduction, in the same block.
+const mcpConfirmations = "Each tool has one of three confirmations:\n" +
+	"- none: nestbox allows the tool in the sessions it starts, so a call does not ask.\n" +
+	"- propose: allowed as none is, and only what the tool proposes waits for your confirmation.\n" +
+	"- asks: Claude Code asks before every call. An allow rule does not skip it, and dontAsk mode or a `-p` run denies " +
+	"it (the limit `dontask_entry_confirms_by_terminal`)."
+
+// toolKindsSentence leads the table of a tool's kinds.
+const toolKindsSentence = "Each kind takes these fields in `content`; another field is refused."
+
+// param is one parameter of a tool's input schema.
+type param struct {
+	name     string
+	required bool
+}
+
+// params lists the parameters of an input schema in the order it declares
+// them.
+func params(schema json.RawMessage) ([]param, error) {
+	if len(schema) == 0 {
+		return nil, nil
+	}
+	var s struct {
+		Properties json.RawMessage `json:"properties"`
+		Required   []string        `json:"required"`
+	}
+	if err := json.Unmarshal(schema, &s); err != nil {
+		return nil, err
+	}
+	if len(s.Properties) == 0 {
+		return nil, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(s.Properties))
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	var out []param
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		name, _ := t.(string)
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return nil, err
+		}
+		out = append(out, param{name, slices.Contains(s.Required, name)})
+	}
+	return out, nil
+}
+
+// mcpTools is the document of the tools of nestbox's MCP server, grouped
+// under the commands' groups, the groups by name. A tool whose group no
+// command has is an error, so the two documents group alike.
+func mcpTools(decls []*decl.Decl) (string, error) {
+	b := head("MCP tools", mcpIntro+" "+partsSentence+" "+mcpConfirmations)
+	groups := map[string]bool{}
+	for _, g := range commandGroups(decls) {
+		groups[g.name] = true
+	}
+	byGroup := map[string][]decl.Tool{}
+	var names []string
 	for _, d := range decls {
 		for _, t := range d.Tools() {
-			entry := ""
-			if t.EntryOnly {
-				entry = "entry only"
+			if !groups[t.Group] {
+				return "", fmt.Errorf("tool %q: no command has the group %q", t.Name, t.Group)
 			}
-			rows = append(rows, []string{mono(t.Name), t.Confirm.String(), entry, mono(t.Op), cell(t.Description)})
+			if byGroup[t.Group] == nil {
+				names = append(names, t.Group)
+			}
+			byGroup[t.Group] = append(byGroup[t.Group], t)
 		}
 	}
-	table(b, []string{"Tool", "Confirmation", "Where", "Operation", "Does"}, rows)
-	return b.String()
+	sort.Strings(names)
+	for _, g := range names {
+		fmt.Fprintf(b, "## %s\n\n", g)
+		for _, t := range byGroup[g] {
+			ps, err := params(t.Schema)
+			if err != nil {
+				return "", fmt.Errorf("tool %q: %w", t.Name, err)
+			}
+			fmt.Fprintf(b, "### `%s`\n\n%s\n\n- Confirmation: %s\n", t.Name, prose(t.Description), t.Confirm.String())
+			if t.EntryOnly {
+				b.WriteString("- Where: entry only\n")
+			}
+			fmt.Fprintf(b, "- Operation: `%s`\n", t.Op)
+			list := "none"
+			if len(ps) > 0 {
+				shown := make([]string, len(ps))
+				for i, p := range ps {
+					shown[i] = "`" + p.name + "`"
+					if p.required {
+						shown[i] += " (required)"
+					}
+				}
+				list = strings.Join(shown, ", ")
+			}
+			fmt.Fprintf(b, "- Parameters: %s\n\n", list)
+			if len(t.Kinds) > 0 {
+				fmt.Fprintf(b, "%s\n\n", toolKindsSentence)
+				var rows [][]string
+				for _, k := range t.Kinds {
+					rows = append(rows, []string{mono(k.Name), cell(k.Fields)})
+				}
+				table(b, []string{"Kind", "Fields"}, rows)
+			}
+		}
+	}
+	return strings.TrimRight(b.String(), "\n") + "\n", nil
 }
 
 // kindsSentence says what the kinds of commands are and where they run.

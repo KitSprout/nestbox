@@ -330,3 +330,15 @@ func TestNoTrialIsWrittenAsAnyZeroTime(t *testing.T) {
 		}
 	}
 }
+
+func TestTheWordsOfANewVersionAreReadFromItsVersionAsJSON(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	exe := filepath.Join(t.TempDir(), "nestbox")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n[ \"$1 $2\" = \"version --json\" ] && echo '{\"version\": \"1.2.0\", \"words\": [\"status\", \"notes\"]}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if words, err := readWords(t.Context(), e.Clock, exe); err != nil || strings.Join(words, " ") != "status notes" {
+		t.Errorf("%v %v", words, err)
+	}
+}

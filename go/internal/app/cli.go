@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/extensions"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
 	"nestbox/internal/keeper"
@@ -59,6 +60,7 @@ func modules() []core.Module {
 		backup.New(),
 		blocked.New(),
 		inbox.New(),
+		extensions.New(),
 	}
 }
 
@@ -78,7 +80,32 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 	return cli.Run(cli.Env{Decls: programDecls(), Client: cli.NewClient(lay), Stdin: stdin, Stdout: stdout,
 		Stderr: stderr, Terminal: cli.RealTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
 		Exec: syscall.Exec, Offline: func() (cli.Offline, error) { return offline(lay) },
-		Out: streamOf(stdout), Err: streamOf(stderr)}, args)
+		FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) },
+		KeysMode: keysMode(stdin, stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
+}
+
+// keysMode is the call that readies the terminal of stdin for a menu; nil
+// when stdin and stdout are not both a terminal that draws one (TERM dumb).
+func keysMode(stdin io.Reader, stdout io.Writer) func() (func(), error) {
+	in, ok := stdin.(*os.File)
+	if !ok || !cli.RealTerminal(stdin, stdout) || os.Getenv("TERM") == "dumb" {
+		return nil
+	}
+	return func() (func(), error) { return proc.KeysMode(in.Fd()) }
+}
+
+// folderNames are the short names of the folders the confirmed settings list,
+// the entry among them.
+func folderNames(lay layout.Layout) []string {
+	names := []string{core.EntryFolder}
+	if set := settingsOrDefaults(lay, nil); set != nil {
+		for _, f := range set.Folders() {
+			if f != core.EntryFolder {
+				names = append(names, f)
+			}
+		}
+	}
+	return names
 }
 
 // offline reads what nestbox claude goes by when the warden does not answer:

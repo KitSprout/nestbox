@@ -63,6 +63,22 @@ type relay struct {
 // process: a warden that cannot be reached, is starting or refuses is an
 // answer with the reason, in words that say what to do.
 func (r relay) call(ctx context.Context, cid, name string, args json.RawMessage) result {
+	return r.send(ctx, OpToolCall, cid, callArgs{Name: name, Args: args})
+}
+
+// ask sends one of the tool process's own requests and reads the answer into
+// reply; a result that is an error says why there is none.
+func (r relay) ask(ctx context.Context, op, cid string, args, reply any) result {
+	res := r.send(ctx, op, cid, args)
+	if !res.isError {
+		if err := json.Unmarshal(res.structured, reply); err != nil {
+			return failed(codeBadReply, "Could not understand the nestbox warden's answer.")
+		}
+	}
+	return res
+}
+
+func (r relay) send(ctx context.Context, op, cid string, args any) result {
 	dctx, cancel := clock.WithTimeout(ctx, r.clk, dialTimeout)
 	conn, err := api.Dial(dctx, r.lay.Socket())
 	cancel()
@@ -77,7 +93,7 @@ func (r relay) call(ctx context.Context, cid, name string, args json.RawMessage)
 	stop := context.AfterFunc(cctx, func() { conn.Close() })
 	defer stop()
 
-	req, err := api.NewPluginRequest(OpToolCall, cid, callArgs{Name: name, Args: args})
+	req, err := api.NewPluginRequest(op, cid, args)
 	if err != nil {
 		return failed(api.CodeBadArgs, "The arguments of this request could not be sent: "+err.Error()+".")
 	}

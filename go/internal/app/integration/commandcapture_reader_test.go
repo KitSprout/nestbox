@@ -192,7 +192,10 @@ func statementRules(args []string, term bool, shown string) []string {
 		bad = append(bad, "the statement names the change id "+id+" before the answer")
 	}
 	claudeSet := len(args) > 1 && args[0] == "settings" && args[1] == "claude-set"
-	if len(lines) > 3 && !claudeSet {
+	// An extension is shown whole, and its settings are asked, before the
+	// one yes or no.
+	extension := len(args) > 1 && args[0] == "extensions" && (args[1] == "add" || args[1] == "set")
+	if len(lines) > 3 && !claudeSet && !extension {
 		bad = append(bad, fmt.Sprintf("the statement takes %d lines", len(lines)))
 	}
 	return bad

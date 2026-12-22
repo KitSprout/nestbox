@@ -214,7 +214,7 @@ func (l Layout) Dirs() []string {
 		l.data("bin"),
 		l.data("config"), l.Rejected(), l.Removed(),
 		l.data("state"), l.DBBackups(), l.Confirmed(), l.ClaudeLinks(),
-		l.Secrets(),
+		l.Secrets(), l.Extensions(),
 		l.data("run"), l.data("run", "nests"), l.Spool(), l.UsageDir(), l.Tmp(),
 		l.data("versions"), l.ClaudeVersions(), l.NestboxVersions(),
 		l.Logs(), l.data("logs", "nests"), l.HookLogs(),
@@ -257,6 +257,28 @@ func (l Layout) Secrets() string        { return l.data("secrets") }
 func (l Layout) SecretsBlocked() string { return l.data("secrets", "blocked") }
 func (l Layout) SecretsSources() string { return l.data("secrets", "sources") }
 
+// Extensions holds the installed extensions, a folder each, named as it is
+// installed: its record, its lock while it is prepared, the code of each
+// version kept (none for one that runs from a folder of the user's), its
+// data, and its data as it was before the last update. Its secret settings
+// are apart, under Secrets.
+func (l Layout) Extensions() string               { return l.data("extensions") }
+func (l Layout) ExtensionsLock() string           { return l.data("extensions", ".lock") }
+func (l Layout) Extension(name string) string     { return l.data("extensions", name) }
+func (l Layout) ExtensionRecord(n string) string  { return l.data("extensions", n, "record.json") }
+func (l Layout) ExtensionLock(name string) string { return l.data("extensions", name, "lock") }
+
+func (l Layout) ExtensionVersion(name, version string) string {
+	return l.data("extensions", name, "versions", version)
+}
+func (l Layout) ExtensionData(name string) string     { return l.data("extensions", name, "data") }
+func (l Layout) ExtensionDataPrev(name string) string { return l.data("extensions", name, "data.prev") }
+func (l Layout) ExtensionSecrets(name string) string  { return l.data("secrets", "extensions", name) }
+
+// ExtensionsShared holds what the tools that prepare extensions'
+// environments download, for all extensions, in its cache and data folders.
+func (l Layout) ExtensionsShared() string { return l.data("extensions", ".shared") }
+
 // Run-time files.
 func (l Layout) Socket() string      { return l.data("run", "warden.sock") }
 func (l Layout) KeeperState() string { return l.data("run", "keeper-state.json") }
@@ -298,6 +320,12 @@ func (l Layout) NestboxExe(version string) string {
 }
 func (l Layout) NestboxPlugin(version string) string {
 	return l.data("versions", "nestbox", version, "plugin")
+}
+
+// NestboxInstalledSum is the file in which install keeps the SHA-256 of the
+// executable it placed as this version.
+func (l Layout) NestboxInstalledSum(version string) string {
+	return l.data("versions", "nestbox", version, "installed.sha256")
 }
 
 // Logs.

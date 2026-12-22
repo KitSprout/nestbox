@@ -1,0 +1,117 @@
+package extension
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
+)
+
+// official is where an extension given by its name alone is kept.
+const official = "https://github.com/KitSprout/nestbox-"
+
+var (
+	schemeForm = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://`)
+	scpForm    = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+:.`)
+)
+
+// SourceOf reads what the user names to add: an address with a scheme or as
+// user@host:path, a local folder (it holds a slash or starts with . or ~),
+// or the name of one of nestbox's own extensions.
+func SourceOf(text, home, dir string) Source {
+	switch {
+	case schemeForm.MatchString(text), scpForm.MatchString(text):
+		return Source{Kind: FromGit, Address: text}
+	case strings.Contains(text, "/"), strings.HasPrefix(text, "."), strings.HasPrefix(text, "~"):
+		return Source{Kind: FromFolder, Address: FullPath(text, home, dir)}
+	}
+	return Source{Kind: FromGit, Address: official + text}
+}
+
+// Shown is the address as logs and listings show it: an https address
+// without what it may carry to sign in, a token or a name and password before
+// the host.
+func (s Source) Shown() string {
+	if u, err := url.Parse(s.Address); err == nil && s.Kind == FromGit && u.User != nil && (u.Scheme == "https" || u.Scheme == "http") {
+		u.User = nil
+		return u.String()
+	}
+	if s.Kind == FromGit { // an address url.Parse refuses: cut the sign-in part by hand
+		for _, scheme := range []string{"https://", "http://"} {
+			rest, ok := strings.CutPrefix(s.Address, scheme)
+			if !ok {
+				continue
+			}
+			end := strings.IndexAny(rest, "/?#")
+			if end < 0 {
+				end = len(rest)
+			}
+			if at := strings.LastIndex(rest[:end], "@"); at >= 0 {
+				return scheme + rest[at+1:]
+			}
+		}
+	}
+	return s.Address
+}
+
+// lockWait is how long a change of the extensions waits for another one.
+const lockWait = 2 * time.Second
+
+// Lock keeps other changes of the installed extensions out until release.
+func Lock(lay layout.Layout, clk clock.Clock) (release func(), err error) {
+	if err := fsx.EnsureDir(lay.Extensions()); err != nil {
+		return nil, err
+	}
+	release, err = fsx.LockWithin(context.Background(), clk, lay.ExtensionsLock(), lockWait)
+	if errors.Is(err, fsx.ErrLocked) {
+		return nil, errors.New("another command is changing the extensions; try again in a moment")
+	}
+	return release, err
+}
+
+// Data says whether data of an extension of this name is kept. A folder
+// that cannot be read counts as kept, so it is never removed.
+func Data(lay layout.Layout, name string) bool {
+	entries, err := os.ReadDir(lay.ExtensionData(name))
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	return len(entries) > 0
+}
+
+// Remove takes an extension away: its record first, so that its commands are
+// gone at once, then its code, its secret settings, the copy of its data
+// from before its last update (data.prev), its lock and, when there is
+// nothing in it, its folder. Its data is kept.
+func Remove(lay layout.Layout, name string) error {
+	if err := os.Remove(lay.ExtensionRecord(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	err := errors.Join(os.RemoveAll(lay.ExtensionSecrets(name)), os.RemoveAll(lay.ExtensionVersion(name, "")),
+		os.RemoveAll(lay.ExtensionDataPrev(name)), os.RemoveAll(lay.ExtensionLock(name)))
+	if !Data(lay, name) {
+		err = errors.Join(err, os.RemoveAll(lay.Extension(name)))
+	}
+	return err
+}
+
+// Clashes are the names of the installed extensions that are among words,
+// the first words of a nestbox's own commands.
+func Clashes(lay layout.Layout, words []string) []string {
+	var out []string
+	for _, w := range words {
+		if _, err := os.Stat(lay.ExtensionRecord(w)); err == nil && CheckName(w) == nil && !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	slices.Sort(out)
+	return out
+}

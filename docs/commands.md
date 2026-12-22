@@ -308,6 +308,101 @@ Kind: action.
 $ nestbox events ack evt-1
 ```
 
+## extensions
+
+Extensions: programs of their own that add commands to nestbox.
+
+### `nestbox extensions`
+
+List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
+
+The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value) or when a command is turned off because it needs a newer nestbox; the reason says which.
+
+Kind: query.
+
+A list with the columns NAME, VERSION, STATE, REASON, DESCRIPTION; `-q` prints only the names, one per line.
+
+```console
+# List the installed extensions and whether each can be used.
+$ nestbox extensions
+```
+
+### `nestbox extensions add <source> [--as <name>]`
+
+Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0), and a name alone is one of nestbox's own extensions.
+
+An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--as <name>` | the name its commands start with, instead of its own |
+
+```console
+# Add the extension in the folder notes.
+$ nestbox extensions add ./notes
+
+# Add it under another name, beside the first one.
+$ nestbox extensions add ./notes --as work-notes
+
+# Add the latest version of an extension from its repository.
+$ nestbox extensions add https://github.com/someone/nestbox-weather
+```
+
+### `nestbox extensions update [<name>] [--back]`
+
+Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place and is not updated. It needs a terminal of your own.
+
+Kind: change.
+
+| Option | Does |
+| --- | --- |
+| `--back` | with an extension's name: go back to the version before the last update, with its data as it was then |
+
+```console
+# Update every extension added from an address.
+$ nestbox extensions update
+
+# Take notes back to its version before the last update.
+$ nestbox extensions update notes --back
+```
+
+### `nestbox extensions set <name>`
+
+Show the menu of an extension's settings and of what Claude may run, with their present values; Enter on its Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a terminal of your own.
+
+Kind: change.
+
+```console
+# Change the settings of notes in a menu.
+$ nestbox extensions set notes
+```
+
+### `nestbox extensions remove <name>`
+
+Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched.
+
+Kind: change.
+
+```console
+# Remove notes.
+$ nestbox extensions remove notes
+```
+
+### `nestbox extensions check <path>`
+
+Check the extension in a folder: its nestbox-extension.json, the files its commands run and what it needs of this host. Nothing of it is run or installed. The exit code is 1 when it cannot be installed.
+
+A command that uses something this version of nestbox does not know is turned off with a warning, and the rest can be installed. An unknown field anywhere else is a problem.
+
+Kind: query.
+
+```console
+# Check the extension in the folder notes.
+$ nestbox extensions check ./notes
+```
+
 ## folders
 
 The listed folders: add, remove, enable, disable, restart and expire them, and their daily record.
@@ -651,7 +746,7 @@ $ nestbox autostart off
 
 ### `nestbox uninstall [--purge]`
 
-Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings and inbox stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.
+Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings, inbox and extensions stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.
 
 Your folders, their trust and your Claude Code settings stay in both cases.
 

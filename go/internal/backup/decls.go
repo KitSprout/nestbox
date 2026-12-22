@@ -125,7 +125,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Propose restoring a session or a folder from the backups, to its place or under another path."},
 	)
 	d.Tool(
-		decl.Tool{Name: OpBackupNow, Op: OpBackupNow, Confirm: decl.NoConfirm,
+		decl.Tool{Name: OpBackupNow, Op: OpBackupNow, Confirm: decl.NoConfirm, Group: "backup",
 			Schema:      json.RawMessage(`{"type":"object","properties":{}}`),
 			Description: "Run a backup of the sessions' records now; nestbox backup shows its result."},
 	)

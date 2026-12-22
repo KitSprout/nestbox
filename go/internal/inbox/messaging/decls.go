@@ -76,16 +76,16 @@ func Declare(d *decl.Decl) {
 			Doc: "Give the state of the messages this session sent."},
 	)
 	d.Tool(
-		decl.Tool{Name: OpSend, Op: OpSend, Confirm: decl.NoConfirm,
+		decl.Tool{Name: OpSend, Op: OpSend, Confirm: decl.NoConfirm, Group: "inbox",
 			Schema: schema(`{"type":"object","properties":{"to":{"type":"string","description":"A folder's short name, a session's id or address, or the host; empty: the inbox rules choose the folder."},` +
 				`"body":{"type":"string","description":"The message, as plain text; send a file's path for more than a few pages."},` +
 				`"labels":{"type":"array","items":{"type":"string"},"description":"Labels the inbox rules match."},` +
 				`"expires":{"type":"string","description":"How long it stays valid: a duration such as 2h, or a time."}},"required":["body"]}`),
 			Description: "Send a message to another session or folder on this host and learn whether the receiver subscribes."},
-		decl.Tool{Name: OpReply, Op: OpReply, Confirm: decl.NoConfirm,
+		decl.Tool{Name: OpReply, Op: OpReply, Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schema(`{"type":"object","properties":{"id":{"type":"string"},"body":{"type":"string"}},"required":["id","body"]}`),
 			Description: "Reply to an inbox message this session was sent or handled; the reply reaches the sender's inbox."},
-		decl.Tool{Name: OpSentStatus, Op: OpSentStatus, Confirm: decl.NoConfirm,
+		decl.Tool{Name: OpSentStatus, Op: OpSentStatus, Confirm: decl.NoConfirm, Group: "inbox",
 			Schema: schema(`{"type":"object","properties":{"id":{"type":"string","description":"One message of this session."},` +
 				`"since":{"type":"string","description":"A time or a duration back; default 24h."},"limit":{"type":"integer","description":"The most messages; default 20."}}}`),
 			Description: "Show the state of the messages this session sent: unread, read or claimed by whom, done with its reply, or refused."},

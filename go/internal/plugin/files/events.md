@@ -86,6 +86,14 @@ Free disk on the data location's partition is below limits.disk_free_pct; nestbo
 - In status: `<free_pct>% free (limit <limit_pct>%)`
 - Module: resources
 
+### `extension_name_clash`
+
+A new nestbox version has a top-level word that an installed extension is named. An update does not switch to it, so that a script's 'nestbox \<name> ...' never runs another command; where the platform updates nestbox, its own command wins. It closes once no extension has such a name.
+
+- Message: `nestbox <version> has a command of its own named <extension>, which an installed extension is named: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
+- In status: `<version> waits for <extension>`
+- Module: selfupdate
+
 ### `folder_down`
 
 A folder has not been online for longer than online.down_event_after; nestbox keeps trying, and the event closes once it is online again.

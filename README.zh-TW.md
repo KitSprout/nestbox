@@ -41,6 +41,7 @@ Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nest
 - **由主機入口設定其他資料夾**：在手機上加入、停用、設定到期或移除資料夾。
 - **每項一個指令，涵蓋整台主機**：生效中的設定、用量、對話及其上下文用量。
 - **主機上的收件匣**：傳給資料夾的任務會留在收件匣，直到那裡的對話讀取它，或資料夾訂閱了它。
+- **自己的指令**：[擴充功能（英文）](docs/extensions.md)為 Nestbox 增加指令，也為它的對話增加工具。
 
 ## 它不是什麼
 
@@ -132,29 +133,33 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 | [`nestbox events`](docs/commands.md#nestbox-events---all) | 需要你處理的事 |
 | [`nestbox changes`](docs/commands.md#nestbox-changes---all) | 等你回答的變更 |
 | [`nestbox settings`](docs/commands.md#settings) | 設定；用 `settings set` 修改其中一項 |
+| [`nestbox extensions`](docs/commands.md#extensions) | 已安裝的擴充功能；用 `extensions add` 加入一個 |
 
 每個指令都接受 `--help`，除了 `nestbox claude` 也都接受 `--json`；`nestbox help` 列出日常指令，`nestbox help all` 列出其他指令。
 
 ## 在對話裡
 
-- Nestbox 開的每個對話都有它的[工具（英文）](docs/tools.md)：狀態、事件、設定、對話、用量與收件匣。
+- Nestbox 開的每個對話都有它的 [MCP 工具](https://kitsprout.github.io/nestbox/zh-TW/mcp/)：狀態、事件、設定、對話、用量與收件匣。
+- 擴充功能的查詢在那裡也是工具；它的動作則在你允許的地方才是。
 - 只有主機入口或終端機能提出設定的變更；在對話裡，Claude Code 會在確認前先問你。
 - 在終端機上，`nestbox changes confirm <id>` 確認一項變更，`nestbox changes revert <id>` 還原一項已套用的變更。
 
 ## 解除安裝
 
-[`nestbox uninstall`（英文）](docs/commands.md#nestbox-uninstall---purge)停止每個服務，收回它寫入的 Remote Control 同意與主機入口的信任，並保留 Nestbox 的資料；加上 `--purge` 連資料與主機入口的資料夾一起刪除（原本就存在的資料夾只刪除 Nestbox 放進去的檔案）。
+[`nestbox uninstall`（英文）](docs/commands.md#nestbox-uninstall---purge)停止每個服務，收回它寫入的 Remote Control 同意與主機入口的信任，並保留 Nestbox 的資料（包括擴充功能）；加上 `--purge` 連資料與主機入口的資料夾一起刪除（原本就存在的資料夾只刪除 Nestbox 放進去的檔案）。
 你的資料夾、對它們的信任設定、Claude Code 設定與登入都會保留。
 
 ## 文件
 
-指令、設定與事件也放在[網站](https://kitsprout.github.io/nestbox/zh-TW/commands/)上，可以篩選查詢。
+指令、設定、事件與 MCP 工具也放在[網站](https://kitsprout.github.io/nestbox/zh-TW/commands/)上，可以篩選查詢。
 
 - [指令（英文）](docs/commands.md)：每個終端機指令，以及它的選項與範例。
 - [設定（英文）](docs/settings.md)：每個設定鍵，以及它的預設值、可用的值與意義。
 - [JSON（英文）](docs/json.md)：其他程式用 `--json` 能從 Nestbox 讀到的內容，逐項說明。
-- [工具（英文）](docs/tools.md)：對話能呼叫的每個工具，以及哪些需要確認。
+- [MCP（英文）](docs/mcp.md)：對話能呼叫的每個 MCP 工具，以及確認方式與參數。
 - [事件（英文）](docs/events.md)：每個事件代碼，以及需要你處理的該怎麼做。
+- [擴充功能（英文）](docs/extensions.md)：自己寫擴充功能：說明檔、執行方式與發布方法。
+- [設計擴充功能（英文）](docs/extension-design.md)：指令怎麼分、輸出什麼，以及被 Claude 呼叫時該怎麼表現。
 - [限制（英文）](docs/limits.md)：在某些環境或 Claude Code 版本做不到的事，以及改用的做法。
 - [內部操作（英文）](docs/operations.md)：指令與工具背後的每項操作。
 - [開發（英文）](docs/development.md)：手動安裝、從原始碼建置、儲存庫結構與發行。

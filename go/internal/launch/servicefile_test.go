@@ -59,7 +59,8 @@ func TestOnlyToolsThatNeedNoPromptGetAnAllowRuleByFullName(t *testing.T) {
 	t.Parallel()
 	perms := parsed(t, buildServiceFile(testInput(t)))["permissions"].(map[string]any)
 	got := perms["allow"].([]any)
-	if len(got) != 2 || got[0] != "mcp__plugin_nestbox_nestbox__propose_change" || got[1] != "mcp__plugin_nestbox_nestbox__whoami" {
+	if len(got) != 3 || got[0] != "mcp__plugin_nestbox_nestbox__ext_*" || got[1] != "mcp__plugin_nestbox_nestbox__propose_change" ||
+		got[2] != "mcp__plugin_nestbox_nestbox__whoami" {
 		t.Fatalf("allow %v", got)
 	}
 }

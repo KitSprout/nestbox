@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 )
 
 // aboutNestbox is the line at the head of the program's help.
@@ -35,6 +36,11 @@ func (r *run) help(args []string) int {
 		return api.ExitOK
 	}
 	asked := args[:words]
+	if _, _, own := r.t.find(asked); !own && len(r.t.under(asked)) == 0 {
+		if x := r.installed(asked[0]); x != nil && x.Manifest == nil {
+			return r.extensionProblem(x)
+		}
+	}
 	if len(asked) == 1 && asked[0] == "all" {
 		r.allList()
 		return api.ExitOK
@@ -95,6 +101,13 @@ func (r *run) everyday() {
 		r.out.Verbatim(l)
 	}
 	o := r.out
+	if list := r.extensions(); len(list) > 0 {
+		o.Blank()
+		o.Verbatim("Extensions:")
+		for _, row := range extensionRows(list) {
+			o.Verbatim(fmt.Sprintf("  %-26s  %s", row[0], row[1]))
+		}
+	}
 	o.Blank()
 	o.Heading("Others, listed by 'nestbox help all':")
 	o.Line(2, 2, strings.Join(r.otherWords(), ", "))
@@ -120,7 +133,7 @@ func (r *run) otherWords() []string {
 func (r *run) others() []command {
 	var others []command
 	for _, c := range r.t.cmds {
-		if !slices.Contains(everydayNames, c.Name) {
+		if c.ext == nil && !slices.Contains(everydayNames, c.Name) {
 			others = append(others, c)
 		}
 	}
@@ -146,6 +159,14 @@ func (r *run) allList() {
 		rows = append(rows, [2]string{shortForm(c), c.Brief})
 	}
 	o.Entries(2, rows)
+	for _, x := range r.extensions() {
+		o.Blank()
+		row := extensionRows([]*extension.Installed{x})[0]
+		o.Heading("Extension " + row[0] + ": " + row[1])
+		if x.Manifest != nil {
+			o.Entries(2, commandRows(r.t.under([]string{x.Name}), ""))
+		}
+	}
 	o.Blank()
 	o.Line(0, 0, "Run 'nestbox help' for the everyday commands.")
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
@@ -154,9 +175,9 @@ func (r *run) allList() {
 
 // allOrder is the order of help all by a command's first word: the
 // folders, the sessions history, the changes and settings, the versions, the login and usage, the
-// diagnostics, the backup, the messages, the setup.
+// diagnostics, the backup, the messages, the extensions, the setup.
 var allOrder = []string{"folders", "expire", "sessions", "claude", "changes", "settings", "update", "login", "usage", "time", "logs", "diag",
-	"backup", "inbox", "blocked", "install", "uninstall", "autostart", "version"}
+	"backup", "inbox", "blocked", "extensions", "install", "uninstall", "autostart", "version"}
 
 func allRank(c command) int {
 	if i := slices.Index(allOrder, c.words[0]); i >= 0 {
@@ -188,7 +209,11 @@ func commandRows(group []command, own string) [][2]string {
 		if c.Name != own && len(c.Flags) > 0 {
 			form += " [options]"
 		}
-		rows = append(rows, [2]string{form, c.Brief})
+		brief := c.Brief
+		if c.extCommand.Disabled != "" {
+			brief += " (turned off: it needs a newer nestbox)"
+		}
+		rows = append(rows, [2]string{form, brief})
 	}
 	return rows
 }
@@ -264,18 +289,23 @@ func firstSentence(s string) string {
 // argDocs say what each positional argument of a synopsis is; a command's
 // own meaning of one is keyed by the command's name and the argument.
 var argDocs = map[string]string{
-	"<name>":          "a folder's short name",
-	"<path>":          "the folder's path",
-	"<id>":            "the id its list shows",
-	"<key>":           "a key of 'nestbox settings keys'",
-	"<value>":         "the new value",
-	"<time>":          "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d",
-	"<action>":        "what happens at expiry: disable or remove",
-	"<address-or-id>": "a session's address or id",
-	"<argument>":      "an argument for Claude Code, passed on as it is",
-	"<state>":         "done, skipped or unread",
-	"<key_path>":      "a Claude Code setting's key path, such as permissions.allow",
-	"status <name>":   "one folder: the host line and that folder's row",
+	"<name>":                   "a folder's short name",
+	"<path>":                   "the folder's path",
+	"<id>":                     "the id its list shows",
+	"<key>":                    "a key of 'nestbox settings keys'",
+	"<value>":                  "the new value",
+	"<time>":                   "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d",
+	"<action>":                 "what happens at expiry: disable or remove",
+	"<address-or-id>":          "a session's address or id",
+	"<argument>":               "an argument for Claude Code, passed on as it is",
+	"<state>":                  "done, skipped or unread",
+	"<key_path>":               "a Claude Code setting's key path, such as permissions.allow",
+	"extensions add <source>":  "the extension's folder (./notes), its repository's address, or the name of one of nestbox's own",
+	"extensions update <name>": "the extension's name, as 'nestbox extensions' shows it; every one when left out",
+	"extensions set <name>":    "the extension's name, as 'nestbox extensions' shows it",
+	"extensions remove <name>": "the extension's name, as 'nestbox extensions' shows it",
+	"extensions check <path>":  "the extension's folder",
+	"status <name>":            "one folder: the host line and that folder's row",
 }
 
 // commandHelp prints one command: what it does, its form, the commands it
@@ -287,6 +317,12 @@ func (r *run) commandHelp(c command) int {
 		about = firstSentence(c.Help)
 	}
 	o.Line(0, 0, aboutLine(about))
+	if c.ext != nil && c.Help != "" {
+		o.Blank()
+		for _, l := range strings.Split(c.Help, "\n") {
+			o.Line(0, 0, l)
+		}
+	}
 	o.Blank()
 	o.Line(0, 7, "Usage: nestbox "+usageLine(c))
 	if verbs := r.t.under(c.words); len(verbs) > 1 {
@@ -300,6 +336,9 @@ func (r *run) commandHelp(c command) int {
 		doc := argDocs[c.Name+" "+name]
 		if doc == "" {
 			doc = argDocs[name]
+		}
+		if c.ext != nil {
+			doc = c.argDocs[name]
 		}
 		args = append(args, [2]string{shownForm(name), doc})
 	}

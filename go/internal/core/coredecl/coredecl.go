@@ -166,33 +166,45 @@ var ops = []decl.Op{
 		Doc: "Take one hook signal; it is acknowledged when it is queued."},
 }
 
+// changeKinds are the kinds of change a session proposes, each with the fields
+// of its content.
+var changeKinds = []decl.ToolKind{
+	{Name: "folder_add", Fields: "path, name (optional), expires (optional; at, action: disable or remove)"},
+	{Name: "folder_state", Fields: "short, state (enabled or disabled), now (optional)"},
+	{Name: "folder_remove", Fields: "short, now (optional)"},
+	{Name: "folder_expiry", Fields: "short, with at and action, or with cancel"},
+	{Name: "setting", Fields: "key, value, folder (optional), now (optional), unset (optional)"},
+	{Name: "claude_setting", Fields: "target (user, entry, local or shared), folder, key_path, op (set, remove, add or drop), value"},
+	{Name: "inbox_delete", Fields: "id"},
+	{Name: "blocked_delete", Fields: "id"},
+}
+
 // contentFields says, for the tool that proposes, the fields of each kind of
 // change a session proposes.
-const contentFields = "The fields by kind; another field is refused. " +
-	"folder_add: path, name (optional), expires (optional; at, action: disable or remove). " +
-	"folder_state: short, state (enabled or disabled), now (optional). " +
-	"folder_remove: short, now (optional). " +
-	"folder_expiry: short, with at and action, or with cancel. " +
-	"setting: key, value, folder (optional), now (optional), unset (optional). " +
-	"claude_setting: target (user, entry, local or shared), folder, key_path, op (set, remove, add or drop), value. " +
-	"inbox_delete: id. blocked_delete: id."
+func contentFields() string {
+	text := "The fields by kind; another field is refused."
+	for _, k := range changeKinds {
+		text += " " + k.Name + ": " + k.Fields + "."
+	}
+	return text
+}
 
 var proposeSchema = json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string"},` +
-	`"content":{"type":"object","description":"` + contentFields + `"}},"required":["kind","content"]}`)
+	`"content":{"type":"object","description":"` + contentFields() + `"}},"required":["kind","content"]}`)
 
 var tools = []decl.Tool{
-	{Name: ToolPropose, Op: OpPropose, Confirm: decl.Propose, EntryOnly: true,
+	{Name: ToolPropose, Op: OpPropose, Confirm: decl.Propose, EntryOnly: true, Group: "changes",
 		Description: "Propose a nestbox change, or apply one that needs no confirmation.",
-		Schema:      proposeSchema},
-	{Name: ToolConfirm, Op: OpConfirm, Confirm: decl.Asks, EntryOnly: true,
+		Schema:      proposeSchema, Kinds: changeKinds},
+	{Name: ToolConfirm, Op: OpConfirm, Confirm: decl.Asks, EntryOnly: true, Group: "changes",
 		Description: "Confirm a pending nestbox change by its id and the description it was proposed with; it answers at once, " +
 			"and status shows when an added folder's service is online.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
 			`"description":{"type":"string"}},"required":["id","description"]}`)},
-	{Name: ToolReject, Op: OpReject, Confirm: decl.NoConfirm, EntryOnly: true,
+	{Name: ToolReject, Op: OpReject, Confirm: decl.NoConfirm, EntryOnly: true, Group: "changes",
 		Description: "Withdraw or reject a pending nestbox change by its id.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
-	{Name: ToolCheckUpdate, Op: OpUpdateNw, Confirm: decl.NoConfirm,
+	{Name: ToolCheckUpdate, Op: OpUpdateNw, Confirm: decl.NoConfirm, Group: "update",
 		Description: "Check for and start updates of Claude Code and nestbox now; results come later in status and events.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{}}`)},
 }

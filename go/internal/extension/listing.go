@@ -1,0 +1,89 @@
+package extension
+
+import "nestbox/internal/layout"
+
+// Listing is the answer of nestbox extensions --json: what another program
+// needs to show the extensions and to run their queries.
+type Listing struct {
+	Extensions []Listed `json:"extensions" doc:"the installed extensions, by name"`
+}
+
+// Listed is one installed extension.
+type Listed struct {
+	Name        string          `json:"name" doc:"the name it is installed under, the first word of its commands"`
+	Version     string          `json:"version" doc:"its version, empty when its manifest cannot be read"`
+	State       string          `json:"state" doc:"ok, or problem"`
+	Reason      string          `json:"reason" doc:"what is wrong, empty when nothing is"`
+	Description string          `json:"description" doc:"what it is for, in one line"`
+	Source      string          `json:"source" doc:"the folder it runs in or the address it was fetched from"`
+	InPlace     bool            `json:"in_place" doc:"whether it runs in a folder of the user's, so that changes there take effect at once"`
+	Settings    []SettingValue  `json:"settings" doc:"its settings"`
+	Commands    []ListedCommand `json:"commands" doc:"its commands"`
+}
+
+// SettingValue is one setting with its value in force.
+type SettingValue struct {
+	Key   string  `json:"key" doc:"its name"`
+	Value *string `json:"value" doc:"its value; 1 or 0 for a yes or no question; null for a secret"`
+	Set   *bool   `json:"set,omitempty" doc:"for a secret, whether it has a value, which is never shown"`
+}
+
+// ListedCommand is one command as its manifest declares it.
+type ListedCommand struct {
+	Name     string  `json:"name" doc:"its words after the extension's name"`
+	Kind     string  `json:"kind" doc:"query (reads), action (does something) or change (changes the extension itself)"`
+	Brief    string  `json:"brief" doc:"what it does, in one line"`
+	Help     string  `json:"help" doc:"more about it, empty when there is none"`
+	Disabled string  `json:"disabled" doc:"why this version of nestbox does not run it, empty when it does"`
+	Args     []Arg   `json:"args" doc:"its arguments, in order"`
+	Flags    []Flag  `json:"flags" doc:"its options"`
+	Output   *Output `json:"output" doc:"the form of its rows, for a command that gives rows"`
+	Sessions *InUse  `json:"sessions" doc:"for an action, which sessions the user lets run it"`
+}
+
+// InUse is what the user allowed sessions to run, as another program reads it.
+type InUse struct {
+	All     bool     `json:"all" doc:"whether service sessions of every folder may"`
+	Folders []string `json:"folders" doc:"the folders whose service sessions may, when not all"`
+	ByHand  bool     `json:"by_hand" doc:"whether sessions the user opens with claude may"`
+}
+
+// ListAll is the listing of every installed extension.
+func ListAll(lay layout.Layout, h Host) Listing {
+	l := Listing{Extensions: []Listed{}}
+	for _, x := range List(lay, h) {
+		l.Extensions = append(l.Extensions, x.listed(h))
+	}
+	return l
+}
+
+func (x *Installed) listed(h Host) Listed {
+	e := Listed{Name: x.Name, Source: x.Record.Source.Shown(), InPlace: x.Record.Source.Kind == FromFolder,
+		Settings: []SettingValue{}, Commands: []ListedCommand{}}
+	e.State, e.Reason = x.State(h)
+	if x.Manifest == nil {
+		return e
+	}
+	e.Version, e.Description = x.Manifest.Version, x.Manifest.Brief
+	for _, s := range x.Manifest.Settings {
+		v := SettingValue{Key: s.Key}
+		text, ok := x.Value(s)
+		switch {
+		case s.Secret:
+			v.Set = &ok
+		case ok:
+			v.Value = &text
+		}
+		e.Settings = append(e.Settings, v)
+	}
+	for _, c := range x.Manifest.Commands {
+		lc := ListedCommand{Name: c.Name, Kind: c.Kind, Brief: c.Brief, Help: c.Help, Disabled: c.Disabled,
+			Args: c.Args, Flags: c.Flags, Output: c.Output}
+		if c.Kind == Action && c.Disabled == "" {
+			a := x.Record.Allowed[c.Name]
+			lc.Sessions = &InUse{All: a.All, Folders: append([]string{}, a.Folders...), ByHand: a.ByHand}
+		}
+		e.Commands = append(e.Commands, lc)
+	}
+	return e
+}

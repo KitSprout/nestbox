@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"os"
 	"time"
 
 	"nestbox/internal/clock"
@@ -103,6 +104,10 @@ var (
 		events.Says("", "nestbox {version}'s executable is damaged ({why}) and its repair is retried.",
 			"If this stays, download nestbox again and run its 'install'."),
 		events.Doc("A nestbox version the host relies on is damaged and could not be repaired yet; nestbox tries again and closes the event once it is repaired."))
+	codeNameClash = events.Define("extension_name_clash", events.Action, events.Brief("{version} waits for {extension}"),
+		events.Says("", "nestbox {version} has a command of its own named {extension}, which an installed extension is named.",
+			"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
+		events.Doc("A new nestbox version has a top-level word that an installed extension is named. An update does not switch to it, so that a script's 'nestbox <name> ...' never runs another command; where the platform updates nestbox, its own command wins. It closes once no extension has such a name."))
 	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
 		events.Says("", "nestbox {version} was not used ({reason}).", ""),
 		events.Doc("A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays."))
@@ -147,6 +152,7 @@ const (
 	outcomeRefused = "refused" // the newest release failed verification
 	outcomeFailed  = "failed"  // the site could not be read
 	outcomeBad     = "bad"     // the newest release failed its trial before
+	outcomeClash   = "clash"   // the newest release has a command named as an installed extension
 	// outcomeNoKey: the build has no release key, so it does not check.
 	outcomeNoKey = "no_key"
 )
@@ -190,9 +196,11 @@ type Module struct {
 	keeperAsked          bool
 	asked                *coredecl.UpdateArgs // update now's options, until the check under way ends
 	keeperRetry          bool                 // the next upgrade_keeper asks the keeper to forget its bad list
-	// readVer runs a new executable to read its version; tests replace it.
-	readVer func(ctx context.Context, clk clock.Clock, exe, want string) error
-	ordered map[string]int // folder -> the service pid whose idle restart was ordered
+	// readVer runs a new executable to read its version, readWords the
+	// first words of its commands; tests replace them.
+	readVer   func(ctx context.Context, clk clock.Clock, exe, want string) error
+	readWords func(ctx context.Context, clk clock.Clock, exe string) ([]string, error)
+	ordered   map[string]int // folder -> the service pid whose idle restart was ordered
 	// orderedNow is the same for a restart ordered at once; a waiting idle
 	// restart does not stop the one at once.
 	orderedNow map[string]int
@@ -237,7 +245,7 @@ type state struct {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readVer: readVersion}
+	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readVer: readVersion, readWords: readWords}
 	for _, o := range opts {
 		o(m)
 	}
@@ -250,7 +258,7 @@ func (*Module) Name() string { return Name }
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Key(keyMode, keyTrial)
-	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused)
+	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, codeNameClash)
 	d.Table("selfupdate_versions", "selfupdate_state")
 	d.Migration(migrations...)
 	d.Limit(limits...)
@@ -313,6 +321,22 @@ func (m *Module) Start(c core.Core) error {
 	}))
 	m.newWarden()
 	c.At(c.Now(), core.Act, "selfupdate.repair", m.repairCheck)
+	if m.platform() { // the platform switched already: its own command wins, and the user is told
+		in := checkIn{lay: c.Layout(), clk: c.Clock(), readWords: m.readWords}
+		core.Go(c, "selfupdate.names", 0, in, func(ctx context.Context, in checkIn) ([]string, error) {
+			exe, err := os.Executable()
+			if err != nil {
+				return nil, err
+			}
+			return clashes(ctx, in, exe)
+		}, func(names []string, err error) {
+			if err != nil { // the event stays as it is
+				c.Log().WarnErr("selfupdate.names", err, "the names of nestbox's own commands could not be read")
+				return
+			}
+			m.judgeClash(c.Version(), names)
+		})
+	}
 	m.scheduleCheck()
 	return nil
 }
@@ -556,7 +580,8 @@ func (m *Module) outcomeNow() string {
 
 // outcomeWords write a check's outcome in words; the JSON keeps the codes.
 var outcomeWords = map[string]string{outcomeCurrent: "up to date", outcomeNew: "new version placed",
-	outcomeRefused: "newest release refused", outcomeFailed: "check failed", outcomeBad: "newest release failed its trial"}
+	outcomeRefused: "newest release refused", outcomeFailed: "check failed", outcomeBad: "newest release failed its trial",
+	outcomeClash: "newest release waits: an extension has the name of one of its commands"}
 
 // checkText says how the checks stand, in words: why there are none, or
 // the last one.

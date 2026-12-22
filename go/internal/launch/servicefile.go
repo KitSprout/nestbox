@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 )
 
@@ -63,6 +64,9 @@ func allowRules(tools []decl.Tool) []string {
 			out = append(out, toolPrefix+t.Name)
 		}
 	}
+	// One rule for the tools of every extension, so that adding one changes no
+	// settings file: whether an action may run, nestbox checks at each call.
+	out = append(out, toolPrefix+extension.ToolPrefix+"*")
 	sort.Strings(out)
 	return out
 }

@@ -3,14 +3,14 @@
 
     python3 site/build.py --output <new or empty directory>
 
-writes index.html and the references commands/, events/ and settings/ (English), the same under zh-TW/ (Traditional
-Chinese), and assets/. The text of each language is in content.json and content.zh-TW.json under the same keys; the
+writes index.html and the references commands/, events/, settings/ and mcp/ (English), the same under zh-TW/
+(Traditional Chinese), and assets/. The text of each language is in content.json and content.zh-TW.json under the same keys; the
 templates and the drawings in drawings/ hold {key} tokens, {svg:name} puts drawings/name.svg inline and {part:name}
-parts/name.html. The reference pages are made from docs/commands.md, docs/events.md and docs/settings.md, which the
-program's tests write from its declarations. Their Chinese is in commands.zh-TW.json, events.zh-TW.json and
-settings.zh-TW.json: each sentence by its place, with the English it was made from. A sentence whose English changed
+parts/name.html. The reference pages are made from docs/commands.md, docs/events.md, docs/settings.md and docs/mcp.md,
+which the program's tests write from its declarations. Their Chinese is in commands.zh-TW.json, events.zh-TW.json,
+settings.zh-TW.json and mcp.zh-TW.json: each sentence by its place, with the English it was made from. A sentence whose English changed
 since, or that has no Chinese, is shown in English, and the build names it. The documents are served beside
-the pages as they are, llms-full.txt holds all three in one, and llms.txt lists them for a program that reads the site.
+the pages as they are, llms-full.txt holds all four in one, and llms.txt lists them for a program that reads the site.
 Only the Python standard library is used."""
 
 import argparse
@@ -38,6 +38,7 @@ PAGES = (
     ("commands.html.tmpl", "commands"),
     ("events.html.tmpl", "events"),
     ("settings.html.tmpl", "settings"),
+    ("mcp.html.tmpl", "mcp"),
 )
 REFERENCES = tuple(folder for _, folder in PAGES if folder)
 SITE = "https://kitsprout.github.io/nestbox/"
@@ -299,6 +300,27 @@ class Reference:
             rows.append(f'<dt>nestbox status</dt><dd>{self.both(e["code"] + "/status", e["status"])}</dd>')
         return out + [f'<dl class="opts says">{"".join(rows)}</dl>']
 
+    def tool(self, t):
+        self.entry, self.also = t["name"], []
+        tags = f'<span class="kind">{self.frame("mcp-page.confirm-" + t["confirm"])}</span>'
+        if t["entry_only"]:
+            tags += f'<span class="kind only">{self.frame("mcp-page.entry-only")}</span>'
+        out = [f'<article class="entry" id="{anchor(t["name"])}">',
+               f'<h3><a href="#{anchor(t["name"])}">{escaped(t["name"])}</a>{tags}</h3>',
+               self.told(t["name"] + "/doc", t["doc"], attributes=' class="does"')]
+        if t["params"]:
+            required = f'<span class="req">{self.frame("mcp-page.required")}</span>'
+            shown = self.word("mcp-page.separator").join(
+                f'<code>{escaped(p["name"])}</code>{required if p["required"] else ""}' for p in t["params"])
+            out.append(f'<p class="params">{self.frame("mcp-page.parameters")}{shown}</p>')
+        else:
+            out.append(f'<p class="params">{self.frame("mcp-page.no-parameters")}</p>')
+        if "kinds" in t:
+            rows = "".join(f'<dt>{escaped(k["kind"])}</dt>{self.told(t["name"] + "/kinds/" + k["kind"], k["fields"], "dd")}'
+                           for k in t["kinds"])
+            out.append(f'<p class="sub">{self.frame("mcp-page.kinds")}</p><dl class="opts kinds">{rows}</dl>')
+        return out
+
     def setting(self, k):
         out = self.head(k["key"], k["key"], k["scope"])
         out.append(self.told(k["key"] + "/doc", k["doc"], attributes=' class="does"'))
@@ -351,6 +373,8 @@ class Reference:
                     item = self.command(item)
                 elif self.page == "events":
                     item = self.event(item, name)
+                elif self.page == "mcp":
+                    item = self.tool(item)
                 else:
                     item = self.setting(item)
                 entries += self.closed(item)

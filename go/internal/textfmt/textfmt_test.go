@@ -3,6 +3,7 @@ package textfmt
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -517,5 +518,21 @@ func TestAWrappedLabelValueLineKeepsItsValueInTheHangColumn(t *testing.T) {
 	want := "  claude_update:  auto, channel latest;\n                  last check 2026-12-17\n                  23:16\n"
 	if got != want {
 		t.Fatalf("wrapped:\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestAPlainScreenDrawsTheMenuWithoutColourOrBold(t *testing.T) {
+	var b strings.Builder
+	NewScreenFor(&b, 40, Plain).Draw([]MenuLine{{Kind: MenuTitle, Label: "Add?"}, {Kind: MenuRow, On: true, Label: "Add"}, {Kind: MenuHint, Label: "Esc cancel"}})
+	if out := b.String(); regexp.MustCompile(`\x1b\[[0-9;]*m`).MatchString(out) || !strings.Contains(out, "❯ Add") {
+		t.Errorf("%q", out)
+	}
+}
+
+func TestAMenuValueCannotMoveTheCursor(t *testing.T) {
+	var b strings.Builder
+	NewScreenFor(&b, 40, Styled).Draw([]MenuLine{{Kind: MenuRow, Label: "Mode\x1b[2J", Value: "a\x1b[1;1Hb\nc"}})
+	if out := b.String(); strings.Contains(out, "\x1b[2J") || strings.Contains(out, "\x1b[1;1H") || !strings.Contains(out, "a?[1;1Hb c") {
+		t.Errorf("%q", out)
 	}
 }

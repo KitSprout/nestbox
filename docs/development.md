@@ -64,17 +64,17 @@ them: the command line, the output with standard error's lines marked `2>`, and 
 `site/` builds the product page and its reference pages (commands, events, settings) in English and Traditional
 Chinese with Python 3's standard library:
 
-- `index.html.tmpl` is the page, and `commands.html.tmpl`, `events.html.tmpl` and `settings.html.tmpl` are the
-  references, each for both languages: `{key}` is a text from the locale file, `{svg:name}` puts `drawings/name.svg`
+- `index.html.tmpl` is the page, and `commands.html.tmpl`, `events.html.tmpl`, `settings.html.tmpl` and
+  `mcp.html.tmpl` are the references, each for both languages: `{key}` is a text from the locale file, `{svg:name}` puts `drawings/name.svg`
   inline, `{part:name}` the frame the references share from `parts/name.html`, and the names starting with `_` are
   filled in by the build.
-- The reference pages hold what `docs/commands.md`, `docs/events.md` and `docs/settings.md` hold: `references.py` reads
+- The reference pages hold what `docs/commands.md`, `docs/events.md`, `docs/settings.md` and `docs/mcp.md` hold: `references.py` reads
   the documents, and stops the build at a part of a form it does not know, so change it together with the generator
   (`go/internal/docgen`). `assets/reference.css` and `assets/reference.js`
   (the filter) belong to these pages alone.
-- The build copies the three documents beside the pages, joins them in `llms-full.txt` and writes `llms.txt`, which
+- The build copies the four documents beside the pages, joins them in `llms-full.txt` and writes `llms.txt`, which
   lists them for a program that reads the site.
-- `commands.zh-TW.json`, `events.zh-TW.json` and `settings.zh-TW.json` hold the references' Chinese: for each place
+- `commands.zh-TW.json`, `events.zh-TW.json`, `settings.zh-TW.json` and `mcp.zh-TW.json` hold the references' Chinese: for each place
   (`changes.expiry/doc`, `backup run/examples/1`) the English (`en`) and its translation (`to`). When the English of a
   place changed or has no translation, the Chinese page shows that sentence in English and the build names the place;
   put the new English into `en` and translate it in `to`. The build also names a place no page uses any more: delete
@@ -105,7 +105,8 @@ under each.
   `release-build.sh`, `check-release.sh`, `release-publish.sh`) and `install.sh` (the first-install script).
 - `.github/workflows/release.yml`: builds, signs and publishes a release, then updates the product page and
   `install.sh` on GitHub Pages.
-- `docs/`: the generated reference documents and this file.
+- `docs/`: the generated reference documents, this file, `extensions.md`, the guide for writing an extension, and
+  `extension-design.md`, the choices around it.
 - `site/`: the product page and its reference pages.
 - `brand/`: the logo in its light, dark and scheme-following forms, the square mark and the web icons, used by the
   READMEs and the product page.

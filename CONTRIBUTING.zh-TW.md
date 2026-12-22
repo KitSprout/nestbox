@@ -32,7 +32,7 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 | 部分 | 檢查 |
 | --- | --- |
 | `scripts/`（發行與安裝腳本） | `sh tests/release/test-release.sh` 與 `sh tests/release/test-install.sh` |
-| `site/`，或 `docs/commands.md`、`events.md`、`settings.md` 的格式 | `python3 tests/site/test_site.py`；照 [docs/development.md](docs/development.md#the-product-page) 建置，打開兩種語言的頁面 |
+| `site/`，或 `docs/commands.md`、`events.md`、`settings.md`、`mcp.md` 的格式 | `python3 tests/site/test_site.py`；照 [docs/development.md](docs/development.md#the-product-page) 建置，打開兩種語言的頁面 |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 
 `tools/livecheck/` 也是在 Mac 上對真正的 Claude Code 與 launchd 做的實機檢查，手動執行；送 pull request 不需要它。
@@ -54,8 +54,8 @@ gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機�
 - **help**：新增、改名、移除指令，或選項有變時更新。`nestbox help all` 和各指令自己的 help 跟著宣告走；`go/internal/cli/help.go`
   裡手寫的是日常指令清單、`help all` 的順序（`allOrder`）和引數的說明（`argDocs`）。gate 和 GitHub Actions 都會跑的
   `TestTheHelpFollowsEveryDeclaredCommand`，在指令漏列、沒有範例、或指令形式與選項不一致時會失敗。
-- **參考文件**：`docs/` 裡的 `commands.md`、`settings.md`、`events.md`、`tools.md`、`json.md`、`operations.md`、`limits.md`
-  由程式的宣告產生，不要手動編輯；產品頁的指令、設定與事件頁由其中三份轉換而成。改 `go/` 裡的宣告，再重新產生並檢查差異：
+- **參考文件**：`docs/` 裡的 `commands.md`、`settings.md`、`events.md`、`mcp.md`、`json.md`、`operations.md`、`limits.md`
+  由程式的宣告產生，不要手動編輯；產品頁的指令、設定、事件與 MCP 頁由其中四份轉換而成。改 `go/` 裡的宣告，再重新產生並檢查差異：
 
       cd go && NESTBOX_WRITE_DOCS=1 go test -count=1 ./internal/app -run TestTheReferenceDocumentsAreCurrent
 
@@ -63,9 +63,10 @@ gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機�
 - **預期輸出**：`go/internal/app/testdata/` 裡的 `everyday/` 是手寫的，隨指令的輸出一起改；`views/` 用
   `NESTBOX_WRITE_VIEWS=1` 從一次執行重新寫出。兩者都寫在 [docs/development.md](docs/development.md#expected-outputs)。
 - **README 與產品頁。** `README.md` 與 `README.zh-TW.md` 一起改，改在同一處，用同樣的指令、選項與路徑；產品頁的
-  `site/content.json` 與 `site/content.zh-TW.json` 也一樣。參考頁的中文在 `site/` 的 `commands.zh-TW.json`、`events.zh-TW.json` 與
-  `settings.zh-TW.json`；英文有變動的句子，建置網頁時會列出來。不會寫中文的話，改英文，並在 pull request 裡說明。
+  `site/content.json` 與 `site/content.zh-TW.json` 也一樣。參考頁的中文在 `site/` 的 `commands.zh-TW.json`、`events.zh-TW.json`、
+  `settings.zh-TW.json` 與 `mcp.zh-TW.json`；英文有變動的句子，建置網頁時會列出來。不會寫中文的話，改英文，並在 pull request 裡說明。
 - **`docs/development.md`** 是手寫的，結構、建置或發行方式改變時更新它。
+- **`docs/extensions.md`** 和 **`docs/extension-design.md`** 是手寫的，擴充功能說明檔的內容、執行方式或發布方式改變時更新它。
 
 ## 公開文字
 
