@@ -40,12 +40,10 @@ type table struct {
 	ops  map[string]decl.Op
 	// about is what each noun's commands are about, as modules declared it.
 	about map[string]string
-	// docs is where each extension's documentation is.
-	docs map[string]string
 }
 
 func newTable(decls []*decl.Decl) *table {
-	t := &table{ops: map[string]decl.Op{}, about: map[string]string{}, docs: map[string]string{}}
+	t := &table{ops: map[string]decl.Op{}, about: map[string]string{}}
 	for _, d := range decls {
 		for _, o := range d.Ops() {
 			t.ops[o.Name] = o

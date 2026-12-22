@@ -38,9 +38,6 @@ func (r *run) addExtension(x *extension.Installed) {
 		return
 	}
 	r.t.about[x.Name] = x.Manifest.Brief
-	if d := x.Docs(); d != "" {
-		r.t.docs[x.Name] = r.home(d)
-	}
 	for _, c := range x.Manifest.Commands {
 		if c.Name != "" {
 			r.t.cmds = append(r.t.cmds, extensionCommand(x, c))

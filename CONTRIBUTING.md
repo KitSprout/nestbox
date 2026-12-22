@@ -78,12 +78,13 @@ Update everything the change reaches in the same pull request:
   [docs/development.md](docs/development.md#expected-outputs).
 - **The READMEs and the product page.** `README.md` and `README.zh-TW.md` change together, at the same place, with the
   same commands, options and paths; so do the page's `site/content.json` and `site/content.zh-TW.json`. The
-  Chinese of the reference pages is in `site/commands.zh-TW.json`, `events.zh-TW.json`, `settings.zh-TW.json` and
-  `mcp.zh-TW.json`; the page build names each sentence whose English changed. If you cannot write Chinese, change the
+  Chinese of the reference pages is in `site/commands.zh-TW.json`, `events.zh-TW.json`, `settings.zh-TW.json`,
+  `mcp.zh-TW.json` and `examples.zh-TW.json`; the page build names each sentence whose English changed. If you cannot write Chinese, change the
   English and say so in the pull request.
 - **`docs/development.md`**, written by hand, when the layout, the build or the release changes.
 - **`docs/extensions.md`** and **`docs/extension-design.md`**, written by hand, when what an extension's manifest holds,
   how it runs or how it is published changes.
+- **`docs/commands.md` of an example extension**, written by hand, when its commands or settings change.
 
 ## Public text
 
