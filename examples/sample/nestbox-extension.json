@@ -40,7 +40,7 @@
           "name",
           { "field": "size", "as": "bytes" },
           { "field": "age", "head": "AGE", "as": "seconds" },
-          { "field": "created", "as": "time" }
+          { "field": "modified", "as": "time" }
         ]
       }
     },

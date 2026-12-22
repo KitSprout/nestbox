@@ -60,7 +60,7 @@ Each `{key, ask, type?, default?, optional?, choices?, secret?}`:
 
 - `ask` is the question shown in the menu of `nestbox extensions add` and `set`.
 - `type` is `text` (the default), `number`, `path` or `switch` (yes or no; off unless `default` is `true`). A path is kept absolute: `~` and a relative path are resolved when it is set.
-- A setting without a `default` must be answered at install, unless it is `optional`.
+- A setting without a `default` must be answered at install, unless it is `optional` or a switch.
 - `secret: true` keeps the value apart, in a file only the user can read, and never shows it: not in the menu, the logs, `--json` or backups. Use it for passwords and tokens. A secret setting is `text`, with no `default` and no `choices`.
 
 ### Commands

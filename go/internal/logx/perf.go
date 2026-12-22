@@ -7,7 +7,7 @@ import (
 )
 
 // PerfRow is the timings of one operation: how often it ran, how often it
-// failed, and its slowest-but-few durations in milliseconds.
+// failed, and its p50, p95, p99 and longest durations in milliseconds.
 type PerfRow struct {
 	Op       string  `json:"op"`
 	Count    int     `json:"count"`
