@@ -42,6 +42,7 @@ const slowMark = "//gate:slow"
 type testResult struct {
 	elapsed float64
 	failed  bool
+	skipped bool
 	output  []string
 }
 
@@ -126,7 +127,7 @@ func parseTestEvents(r io.Reader) *testRun {
 			t.output = append(t.output, ev.Output)
 		case sub:
 		case ev.Action == "pass" || ev.Action == "skip":
-			t.elapsed = ev.Elapsed
+			t.elapsed, t.skipped = ev.Elapsed, ev.Action == "skip"
 		case ev.Action == "fail":
 			t.elapsed, t.failed = ev.Elapsed, true
 		}
@@ -210,15 +211,7 @@ func budgetFindings(run *testRun, classes map[string]string, slow map[string]map
 	for _, path := range sortedPkgs(run) {
 		p := run.pkgs[path]
 		class := classes[path]
-		budget := unitBudget
-		switch {
-		case class == "component" && race:
-			budget = componentRaceBudget
-		case class == "component":
-			budget = componentBudget
-		case race:
-			budget = unitRaceBudget
-		}
+		budget := packageBudget(class, race)
 		if class == "" {
 			class = "unit"
 		}
@@ -243,6 +236,19 @@ func budgetFindings(run *testRun, classes map[string]string, slow map[string]map
 		}
 	}
 	return out
+}
+
+// packageBudget is the time one package's tests may take by its class.
+func packageBudget(class string, race bool) float64 {
+	switch {
+	case class == "component" && race:
+		return componentRaceBudget
+	case class == "component":
+		return componentBudget
+	case race:
+		return unitRaceBudget
+	}
+	return unitBudget
 }
 
 func raceWord(race bool) string {
@@ -366,9 +372,11 @@ func stepTests(e *env, r *report, sel *selection) {
 		return j.judge(run, classes, slow, race, budget, func(m string) { r.warn("%s", m) })
 	}
 
+	var kept []runResult
 	if len(plain) > 0 {
 		t0 := time.Now()
 		run, ok := goTest(e, r, plain, false)
+		kept = append(kept, resultOf("plain", run, classes))
 		wall := time.Since(t0).Seconds()
 		if ok {
 			notJudged := judgeTimes(run, false)
@@ -379,6 +387,7 @@ func stepTests(e *env, r *report, sel *selection) {
 	if len(race) > 0 {
 		t0 := time.Now()
 		run, ok := goTest(e, r, race, true)
+		kept = append(kept, resultOf("race", run, classes))
 		if ok {
 			notJudged := judgeTimes(run, true)
 			r.note("with race: %s; the tests' own time %.1fs, %.1fs with building; time problems not judged: %d",
@@ -389,7 +398,10 @@ func stepTests(e *env, r *report, sel *selection) {
 		r.note("no program test selected")
 	}
 	if sel == nil {
-		stepIntegration(e, r, budget)
+		if run := stepIntegration(e, r, budget); run != nil {
+			kept = append(kept, resultOf("integration", run, classes))
+		}
+		keepRuns(e, r, kept)
 	}
 	if gateSelf {
 		if _, err := os.Stat(filepath.Join(e.gateDir, "go.mod")); err == nil {
@@ -406,24 +418,26 @@ func stepTests(e *env, r *report, sel *selection) {
 // stepIntegration runs the integration layer, when the program has one,
 // with its own budget: the layer's own time, from the first event of its test
 // binary (so the executables it builds before its first scenario do not
-// count, like the compiling of every other package).
-func stepIntegration(e *env, r *report, budget func(string)) {
+// count, like the compiling of every other package). It returns the run, nil
+// when there is no such layer.
+func stepIntegration(e *env, r *report, budget func(string)) *testRun {
 	if _, err := os.Stat(filepath.Join(e.goDir, integrationPkg)); err != nil {
 		r.note("integration: no integration layer")
-		return
+		return nil
 	}
 	t0 := time.Now()
 	timeout := fmt.Sprintf("-timeout=%gs", 2*integrationBudget)
 	run, ok := goTestWith(e, r, []string{"test", "-count=1", "-json", timeout, integrationPkg},
 		[]string{integrationSwitch}, "in the integration layer")
 	if !ok {
-		return
+		return run
 	}
 	if msg := integrationBudgetProblem(run); msg != "" {
 		budget(msg)
 	}
 	r.note("integration: %s; the layer's own time %.1fs (budget %gs), %.1fs with building", summarize(run),
 		testsTime(run), integrationBudget, time.Since(t0).Seconds())
+	return run
 }
 
 // integrationBudgetProblem says how the integration layer broke its budget,

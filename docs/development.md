@@ -111,7 +111,8 @@ under each.
 - `brand/`: the logo in its light, dark and scheme-following forms, the square mark and the web icons, used by the
   READMEs and the product page.
 - `tools/`: the development gate (`tools/gate/`), the public-text guard (`check-public.sh`) and, run by hand, a live
-  check on a Mac (`tools/livecheck/`) and a comparison of the program's speed with an earlier version (`tools/perf/`).
+  check on a Mac (`tools/livecheck/`), a comparison of the program's speed with an earlier version (`tools/perf/`) and
+  a page about how Nestbox does on this host (`tools/report/`).
 - `tests/release/`: script tests of the release tooling and of `install.sh`.
 - `tests/site/`: tests of the site's build.
 

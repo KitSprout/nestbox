@@ -41,15 +41,17 @@ Other checks, when their part changes:
 | `site/`, or the form of `docs/commands.md`, `events.md`, `settings.md` or `mcp.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
+| `tools/report/` | `cd tools/report && go test ./...` |
 
 `tools/livecheck/` is also a live check on a Mac against the real Claude Code and launchd, run by hand; it is not
 needed for a pull request. `cd tools/perf && go run .` compares the program's speed with the last release in about a
-minute: run it when a change may make a hook or a command slower.
+minute: run it when a change may make a hook or a command slower. `cd tools/report && go run .` writes a page about how
+Nestbox does on your host.
 
 ### What GitHub Actions runs
 
 On every pull request into `main` or a `feat/<version>` branch and every push to `main`: the gate's `build`, `imports`, `time`, `definitions`,
-`logging` and `text` steps, the gate's and `tools/perf/`'s own tests and the site build's tests on Linux; the unit tests with race, the integration layer and the
+`logging` and `text` steps, the own tests of the gate, `tools/perf/` and `tools/report/`, and the site build's tests on Linux; the unit tests with race, the integration layer and the
 live check's own tests on Linux, and on macOS too for a pull request into `main` and a push to `main`, unless every changed file is a root document (README, CONTRIBUTING,
 SECURITY, LICENSE), under `brand/` or `site/`, or the pull request template; and, on Linux under the same condition, the release and install
 scripts' tests. The time budgets of the gate's `tests` step are not judged there, since
