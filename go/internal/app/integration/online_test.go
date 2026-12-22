@@ -33,7 +33,13 @@ func claudeHost(t *testing.T, c fakeclaude.Control, extraEnv ...string) (*host, 
 // file in place, the system service not started.
 func claudeFiles(t *testing.T, c fakeclaude.Control, extraEnv ...string) (m *host, records, exe string) {
 	t.Helper()
-	m = newHost(t, under)
+	return claudeFilesOf(t, under, c, extraEnv...)
+}
+
+// claudeFilesOf is claudeFiles for a host that runs p.
+func claudeFilesOf(t *testing.T, p program, c fakeclaude.Control, extraEnv ...string) (m *host, records, exe string) {
+	t.Helper()
+	m = newHost(t, p)
 	m.extraEnv = extraEnv
 	dir := filepath.Join(m.home, "claude")
 	records = filepath.Join(m.home, "records")

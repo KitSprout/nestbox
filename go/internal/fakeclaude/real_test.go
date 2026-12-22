@@ -58,7 +58,7 @@ func TestASessionRunsItsOwnHooksAndAGracefulStopEndsItWith143AndTheServiceWith0(
 	defer stop()
 	id := strings.TrimSpace(string(waitFor(t, filepath.Join(dir, strconv.Itoa(cmd.Process.Pid), "session-id"))))
 	started := waitForAll(t, log, "hook SessionStart", `"source":"startup"`)
-	if strings.Contains(started, id) || !strings.Contains(started, `"session_id":"`+localID(id)+`"`) {
+	if strings.Contains(started, id) || !strings.Contains(started, `"session_id":"`+LocalID(id)+`"`) {
 		t.Fatalf("the hook's id is not the session's UUID: %s", started)
 	}
 	waitForAll(t, filepath.Join(logs, "debug-"+id+".log"),
@@ -136,7 +136,7 @@ func TestAnOpenBeyondTheCapacityWaitsForAPlaceThatAnArchiveFrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForAll(t, filepath.Join(logs, "debug-"+second+".log"), "[print.ts] end_session received, reason=archived")
-	waitForAll(t, log, `"session_id":"`+localID(second)+`","source"`, "hook SessionEnd")
+	waitForAll(t, log, `"session_id":"`+LocalID(second)+`","source"`, "hook SessionEnd")
 	waitFor(t, filepath.Join(mine, "open.b.id"))
 }
 
@@ -516,7 +516,7 @@ func TestATitleFromAHookAndALaterRenameAreWrittenToTheSessionsTranscript(t *test
 	for _, f := range strings.Split(started, `"transcript_path":"`)[1:] {
 		transcript, _, _ = strings.Cut(f, `"`)
 	}
-	if filepath.Base(transcript) != localID(id)+".jsonl" {
+	if filepath.Base(transcript) != LocalID(id)+".jsonl" {
 		t.Fatalf("the hook named no transcript of the session: %s", started)
 	}
 	waitForAll(t, transcript, `"customTitle":"web/1"`, `"agentName":"web/1"`)

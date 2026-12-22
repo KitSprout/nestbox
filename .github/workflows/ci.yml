@@ -142,6 +142,15 @@ jobs:
           if [ -n "$unformatted" ]; then echo "not formatted with gofmt:"; echo "$unformatted"; exit 1; fi
           go vet ./...
 
+      # Its own tests only: a comparison on a shared runner says nothing.
+      - name: The speed comparison's format, vet and tests
+        working-directory: tools/perf
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "not formatted with gofmt:"; echo "$unformatted"; exit 1; fi
+          go vet ./...
+          go test -count=1 ./...
+
   # The release and install scripts against stand-ins of gh, curl and wget;
   # it builds the four executables. Nothing is published.
   release-scripts:

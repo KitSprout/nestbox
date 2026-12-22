@@ -110,8 +110,8 @@ under each.
 - `site/`: the product page and its reference pages.
 - `brand/`: the logo in its light, dark and scheme-following forms, the square mark and the web icons, used by the
   READMEs and the product page.
-- `tools/`: the development gate (`tools/gate/`), the public-text guard (`check-public.sh`) and a live check on a
-  Mac (`tools/livecheck/`), run by hand.
+- `tools/`: the development gate (`tools/gate/`), the public-text guard (`check-public.sh`) and, run by hand, a live
+  check on a Mac (`tools/livecheck/`) and a comparison of the program's speed with an earlier version (`tools/perf/`).
 - `tests/release/`: script tests of the release tooling and of `install.sh`.
 - `tests/site/`: tests of the site's build.
 
@@ -124,6 +124,9 @@ commit on `main` a release was built from; the release workflow creates them. A 
 repository is deleted automatically when the request is merged; a fork's branch follows the fork's own setting.
 
 ## Releases
+
+Before a release, compare its speed with the last one on Linux and on a Mac: `cd tools/perf && go run .`
+([tools/perf/README.md](../tools/perf/README.md) says how to read the table).
 
 A release is one act by the repository's owner: `scripts/release.sh X.Y.Z` in a clone checks that the version is a
 bare `X.Y.Z`, reads the full hash of `main`'s newest commit on GitHub and starts the release workflow with your `gh`

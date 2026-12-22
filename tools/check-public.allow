@@ -15,3 +15,4 @@ tools/check-public.sh key the guard's own patterns
 tools/check-public.sh host the guard's own patterns
 go/internal/cli/perf.go code the percentile heads of diag perf
 go/textguard_test.go code the percentile heads the text guard allows
+tools/perf/result_test.go section measured times, not section numbers
