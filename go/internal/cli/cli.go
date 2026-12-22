@@ -197,6 +197,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	if h, ok := locals[c.Name]; ok {
 		return h(r, c, p)
 	}
+	if c.Op == opSettingSet && len(p.Args) == 0 {
+		return settingsMenu(r, c, p)
+	}
 	if c.Op == "" {
 		if c.List != nil {
 			return r.ShowList(c, declaredKeys(r.Env.Decls))
@@ -265,12 +268,13 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"diag perf":     logcmd.Perf,
 	"diag bundle":   logcmd.Bundle,
 
-	"extensions":        extcmd.List,
-	"extensions add":    extcmd.Add,
-	"extensions update": extcmd.Update,
-	"extensions set":    extcmd.Set,
-	"extensions remove": extcmd.Remove,
-	"extensions check":  extcmd.Check,
+	"extensions":           extcmd.List,
+	"extensions add":       extcmd.Add,
+	"extensions available": extcmd.Available,
+	"extensions update":    extcmd.Update,
+	"extensions set":       extcmd.Set,
+	"extensions remove":    extcmd.Remove,
+	"extensions check":     extcmd.Check,
 }
 
 // show prints a successful reply: as JSON with --json, else as the

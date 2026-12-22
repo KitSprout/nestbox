@@ -61,23 +61,24 @@ them: the command line, the output with standard error's lines marked `2>`, and 
 
 ## The product page
 
-`site/` builds the product page and its reference pages (commands, events, settings, MCP tools, example extensions) in English and Traditional
-Chinese with Python 3's standard library:
+`site/` builds the product page and its reference pages (commands, events, settings, MCP tools) and the page of the
+listed extensions in English and Traditional Chinese with Python 3's standard library:
 
 - `index.html.tmpl` is the page, and `commands.html.tmpl`, `events.html.tmpl`, `settings.html.tmpl`, `mcp.html.tmpl`
-  and `examples.html.tmpl` are the references, each for both languages: `{key}` is a text from the locale file, `{svg:name}` puts `drawings/name.svg`
+  are the references, each for both languages: `{key}` is a text from the locale file, `{svg:name}` puts `drawings/name.svg`
   inline, `{part:name}` the frame the references share from `parts/name.html`, and the names starting with `_` are
   filled in by the build.
 - The reference pages hold what `docs/commands.md`, `docs/events.md`, `docs/settings.md` and `docs/mcp.md` hold: `references.py` reads
   the documents, and stops the build at a part of a form it does not know, so change it together with the generator
   (`go/internal/docgen`). `assets/reference.css` and `assets/reference.js`
   (the filter) belong to these pages alone.
-- The examples page holds what `docs/commands.md` of each extension in `examples/extensions/` holds; a new example shows
-  there by itself. These files are written by hand, in the form of `docs/commands.md`: a table of the
-  settings, then each command with tables of its arguments and options and its examples; the site's tests compare them with the manifests.
-- The build copies the documents beside the pages, those of the examples joined into one file, joins all of them in `llms-full.txt` and writes `llms.txt`, which
+- `extensions.html.tmpl` is the page of the listed extensions, made from `go/internal/extension/available.json`, the
+  file the program is built with. Each entry leads to the page the extension provides, its `homepage` or else its
+  `repository`; the build makes none for it and fetches nothing. With an empty list there is no such page and no link
+  to it. `--list <file>` takes another list, as the site's tests do.
+- The build copies the documents beside the pages, joins those of the references in `llms-full.txt` and writes `llms.txt`, which
   lists them for a program that reads the site.
-- `commands.zh-TW.json`, `events.zh-TW.json`, `settings.zh-TW.json`, `mcp.zh-TW.json` and `examples.zh-TW.json` hold the references' Chinese: for each place
+- `commands.zh-TW.json`, `events.zh-TW.json`, `settings.zh-TW.json` and `mcp.zh-TW.json` hold the references' Chinese: for each place
   (`changes.expiry/doc`, `backup run/examples/1`) the English (`en`) and its translation (`to`). When the English of a
   place changed or has no translation, the Chinese page shows that sentence in English and the build names the place;
   put the new English into `en` and translate it in `to`. The build also names a place no page uses any more: delete
@@ -98,7 +99,7 @@ from one page of the site to another has no target. `python3 tests/site/test_sit
       python3 -m http.server -b 127.0.0.1 -d "$preview_dir" 8765
 
 then open `http://127.0.0.1:8765/` and `http://127.0.0.1:8765/zh-TW/`, and `commands/`, `events/`, `settings/`,
-`mcp/` and `examples/` under each.
+`mcp/` and `extensions/` under each.
 
 ## Layout
 

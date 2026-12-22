@@ -1,6 +1,7 @@
 package console
 
 import (
+	"reflect"
 	"testing"
 
 	"nestbox/internal/decl"
@@ -21,5 +22,18 @@ func TestHelpAllWritesAFormWithoutItsOptionsAndArgumentsInWords(t *testing.T) {
 	}
 	if got := ShownForm("nestbox settings claude-set <key_path> [<value>]"); got != "nestbox settings claude-set <key path> [<value>]" {
 		t.Errorf("the usage form %q", got)
+	}
+}
+
+func TestArgumentsInTheSameBracketsComeTogether(t *testing.T) {
+	for syn, want := range map[string][]Positional{
+		"nestbox put [<key> <value>] [--folder <name>]": {{Name: "key", Optional: true}, {Name: "value", Optional: true, With: true}},
+		"nestbox put <key> [<value>]":                   {{Name: "key"}, {Name: "value", Optional: true}},
+		"nestbox put [<key>] [<value>]":                 {{Name: "key", Optional: true}, {Name: "value", Optional: true}},
+	} {
+		c := decl.Command{Name: "put", Synopsis: syn, Flags: []decl.Flag{{Name: "folder", Value: "name"}}}
+		if got := Positionals(c); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v", syn, got)
+		}
 	}
 }

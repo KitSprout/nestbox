@@ -4,9 +4,9 @@
     python3 tests/site/test_site.py
 
 Each test builds the site, some of them from a changed copy, into a temporary folder. A sentence without a current
-translation fails nothing: the build shows it in English and names it."""
+translation fails nothing: the build shows it in English and names it. The page of the extensions is built from a
+list of the tests' own."""
 
-import html
 import json
 import re
 import shutil
@@ -22,12 +22,17 @@ sys.path.insert(0, str(ROOT / "site"))
 import build as site  # noqa: E402  the build's own list of pages
 
 REFERENCES = site.REFERENCES
-EXAMPLES = site.references.example_folders(site.EXAMPLES)
 PAGES = [lang + page for lang in ("", "zh-TW/") for page in ("",) + tuple(name + "/" for name in REFERENCES)]
 
 
-def build(root, out):
-    return subprocess.run([sys.executable, "-B", root / "site" / "build.py", "--output", out], capture_output=True, text=True)
+def build(root, out, *more):
+    return subprocess.run([sys.executable, "-B", root / "site" / "build.py", "--output", out, *more], capture_output=True, text=True)
+
+
+def write_list(path, entries):
+    path.write_text(json.dumps({"format": 1, "extensions": [e | {"brief": f"What {e['name']} is for."} for e in entries]}),
+                    encoding="utf-8")
+    return path
 
 
 def header(page):
@@ -68,8 +73,7 @@ class Built(unittest.TestCase):
     def test_the_plain_text_is_served_beside_the_pages(self):
         whole = (self.out / "llms-full.txt").read_text(encoding="utf-8")
         for name in REFERENCES:
-            text = "\n".join((folder / "docs" / "commands.md").read_text(encoding="utf-8") for folder in EXAMPLES) \
-                if name == "examples" else (ROOT / "docs" / f"{name}.md").read_text(encoding="utf-8")
+            text = (ROOT / "docs" / f"{name}.md").read_text(encoding="utf-8")
             self.assertEqual((self.out / f"{name}.md").read_text(encoding="utf-8"), text)
             self.assertIn(text.strip(), whole)
 
@@ -80,28 +84,6 @@ class Built(unittest.TestCase):
             for attributes in re.findall(r'<[a-z]+ class="entry\b([^>]*)>', page):
                 found = re.search(r' id="([^"]+)"', attributes)
                 self.assertTrue(found and f'<li><a href="#{found[1]}"' in page, f"{name}: {attributes}")
-
-    def test_the_examples_page_shows_what_each_manifest_declares(self):
-        self.assertGreaterEqual(len(EXAMPLES), 2)
-        for lang in "", "zh-TW/":
-            page = self.pages[lang + "examples/"]
-            for folder in EXAMPLES:
-                manifest = json.loads((folder / "nestbox-extension.json").read_text(encoding="utf-8"))
-                self.assertEqual((manifest["name"], manifest["docs"]), (folder.name, "./docs/commands.md"))
-                group = re.search(rf'<section class="group" id="group-{folder.name}">.*?</section>', page, re.S)[0]
-                self.assertIn(f"nestbox/examples/extensions/{folder.name}</span>", group)
-                asked = group.split("<article", 1)[0]
-                self.assertEqual(re.findall(r"<dt>(.*?)</dt>", asked), [s["key"] for s in manifest["settings"]])
-                entries = re.findall(r'<article class="entry".*?</article>', group, re.S)
-                self.assertEqual(len(entries), len(manifest["commands"]))
-                for entry, c in zip(entries, manifest["commands"]):
-                    with self.subTest(extension=folder.name, command=c["name"], lang=lang):
-                        self.assertIn(f'id="{folder.name}-{c["name"].replace(" ", "-")}"', entry)
-                        self.assertIn(f'<span class="kind">{c["kind"]}</span>', entry)
-                        shown = [html.unescape(form) for form in re.findall(r"<dt>(.*?)</dt>", entry)]
-                        self.assertEqual([form.split(" ")[0] for form in shown],
-                                         [f'<{a["name"]}>' for a in c.get("args", [])] + ["--" + f["name"] for f in c.get("flags", [])])
-
 
     def test_the_mcp_page_shows_each_tool_with_its_confirmation_parameters_and_kinds(self):
         keys = ("mcp-page.confirm-propose", "mcp-page.entry-only", "mcp-page.required", "mcp-page.no-parameters")
@@ -119,6 +101,41 @@ class Built(unittest.TestCase):
             backup = re.search(r'<article class="entry" id="backup_now".*?</article>', page, re.S)[0]
             self.assertIn(words[3], backup, lang)
         self.assertIn("mcp/", (self.out / "index.html").read_text(encoding="utf-8"))
+
+
+class Listed(unittest.TestCase):
+    """The site with a list of extensions, one with a homepage and one without."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.folder.cleanup)
+        out = Path(cls.folder.name) / "site"
+        listed = write_list(Path(cls.folder.name) / "list.json", [
+            {"name": "alpha", "repository": "https://example.com/you/nestbox-alpha", "homepage": "https://alpha.example.com/"},
+            {"name": "beta", "repository": "https://example.com/you/nestbox-beta"}])
+        done = build(ROOT, out, "--list", listed)
+        if done.returncode:
+            raise AssertionError(done.stderr)
+        cls.out = out
+
+    def test_every_page_links_the_extensions_in_its_header(self):
+        for path in self.out.rglob("index.html"):
+            self.assertRegex(header(path.read_text(encoding="utf-8")), r'<a href="[./]*extensions/"', path)
+
+    def test_an_entry_leads_to_the_page_the_extension_provides(self):
+        for lang in ("", "zh-TW"):
+            folder = self.out / lang / "extensions"
+            self.assertEqual([p.name for p in folder.iterdir()], ["index.html"])  # none is made here
+            page = (folder / "index.html").read_text(encoding="utf-8")
+            self.assertIn('extensions/" aria-current="page"', header(page))
+            for name, leads in (("alpha", "https://alpha.example.com/"), ("beta", "https://example.com/you/nestbox-beta")):
+                card = re.search(rf'<li id="{name}">.*?</li>', page, re.S)[0]
+                self.assertIn(f'<h2><a href="{leads}">{name}</a></h2>', card)
+                self.assertIn(f"What {name} is for.", card)
+                self.assertIn(f"<span>nestbox extensions add {name}</span>", card)
+                self.assertIn(f'<a href="https://example.com/you/nestbox-{name}" ', card)
+                self.assertIn(f'<li><a href="#{name}">{name}</a></li>', page)
 
 
 class Translations(unittest.TestCase):
@@ -145,8 +162,11 @@ class Changed(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root, self.out = Path(folder.name) / "repository", Path(folder.name) / "site"
-        for name in ("site", "docs", "brand", "examples"):
+        for name in ("site", "docs", "brand"):
             shutil.copytree(ROOT / name, self.root / name)
+        self.listed = self.root / "go" / "internal" / "extension" / "available.json"
+        self.listed.parent.mkdir(parents=True)
+        write_list(self.listed, [])
 
     def change(self, path, old, new):
         path = self.root / path
@@ -154,22 +174,12 @@ class Changed(unittest.TestCase):
         self.assertIn(old, text)
         path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
-    def test_a_new_example_gets_its_place_on_the_page(self):
-        folders = self.root / "examples" / "extensions"
-        shutil.copytree(folders / "notes", folders / "memos")
-        self.change("examples/extensions/memos/docs/commands.md", "# notes", "# memos")
-        text = folders / "memos" / "docs" / "commands.md"
-        text.write_text(text.read_text(encoding="utf-8").replace("nestbox notes ", "nestbox memos "), encoding="utf-8")
+    def test_an_empty_list_gives_no_page_and_no_link(self):
         done = build(self.root, self.out)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("examples.zh-TW.json: no translation: memos list/help\n", done.stderr)
-        self.assertIn('id="memos-list"', (self.out / "examples" / "index.html").read_text(encoding="utf-8"))
-
-    def test_an_examples_document_of_another_form_stops_the_build(self):
-        self.change("examples/extensions/notes/docs/commands.md", "## Settings", "## Notes on settings")
-        done = build(self.root, self.out)
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("notes: a section of no known form: Notes on settings", done.stderr)
+        self.assertFalse((self.out / "extensions").exists())
+        self.assertFalse((self.out / "zh-TW" / "extensions").exists())
+        self.assertNotIn("extensions/", header((self.out / "index.html").read_text(encoding="utf-8")))
 
     def entry(self, page, name):
         return re.search(rf'<article class="entry" id="{name}".*?</article>', page, re.S)[0]

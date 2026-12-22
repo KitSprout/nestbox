@@ -89,7 +89,7 @@ var everydayHelp = []string{
 	"  sessions                    list sessions",
 	"  changes                     list changes waiting for your answer",
 	"  settings                    show settings",
-	"  settings set <key> <value>  change a setting",
+	"  settings set                change settings, in a menu or by key",
 }
 
 // everyday prints the help of the program.
@@ -263,7 +263,7 @@ var argDocs = map[string]string{
 	"<argument>":               "an argument for Claude Code, passed on as it is",
 	"<state>":                  "done, skipped or unread",
 	"<key_path>":               "a Claude Code setting's key path, such as permissions.allow",
-	"extensions add <source>":  "the extension's folder (./notes), its repository's address, or the name of one of nestbox's own",
+	"extensions add <source>":  "the extension's folder (./notes), its repository's address, or a name 'nestbox extensions available' lists",
 	"extensions update <name>": "the extension's name, as 'nestbox extensions' shows it; every one when left out",
 	"extensions set <name>":    "the extension's name, as 'nestbox extensions' shows it",
 	"extensions remove <name>": "the extension's name, as 'nestbox extensions' shows it",

@@ -132,7 +132,7 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
 | [`nestbox claude`](docs/commands.md#claude) | open Claude Code in this terminal, in a listed folder, with Remote Control on |
 | [`nestbox events`](docs/commands.md#nestbox-events---all) | what needs you |
 | [`nestbox changes`](docs/commands.md#nestbox-changes---all) | changes waiting for your answer |
-| [`nestbox settings`](docs/commands.md#settings) | the settings, and `settings set` to change one |
+| [`nestbox settings`](docs/commands.md#settings) | the settings, and `settings set` to change them in a menu |
 | [`nestbox extensions`](docs/commands.md#extensions) | the installed extensions, and `extensions add` to add one |
 
 Every command takes `--help`, and all but `nestbox claude` take `--json`; `nestbox help` lists the everyday commands and `nestbox help all` the others.
@@ -151,7 +151,7 @@ Your folders, their trust, your Claude Code settings and your login stay.
 
 ## Documentation
 
-The commands, settings, events and MCP tools are also on the [website](https://kitsprout.github.io/nestbox/commands/), with a filter, and so are the [example extensions](https://kitsprout.github.io/nestbox/examples/).
+The commands, settings, events and MCP tools are also on the [website](https://kitsprout.github.io/nestbox/commands/), with a filter, and so are the [extensions that can be added by name](https://kitsprout.github.io/nestbox/extensions/).
 
 - [Commands](docs/commands.md): every terminal command, with its options and examples.
 - [Settings](docs/settings.md): every settings key, with its default, values and meaning.

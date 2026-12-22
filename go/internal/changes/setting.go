@@ -3,6 +3,7 @@ package changes
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -157,15 +158,23 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		Sentence: settingSentence(t, targetText, old, now, timing, r.Caller.Class == decl.Terminal),
 		Timing:   timing, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
 		Lock: fmt.Sprintf("setting:%s:%s:%s", t.file.Name(), t.folder, t.path), Old: old, New: now}
-	if strings.HasSuffix(t.key.Name(), "permission_mode") {
-		p.Notes = append(p.Notes, "It reaches sessions created afterwards; the app's own mode is not changed.")
-		if now == `"dontAsk"` && t.service == core.EntryFolder {
-			p.Notes = append(p.Notes, "In dontAsk mode the entry cannot use confirm_change; changes are confirmed "+
-				"only at a terminal.")
-		}
+	if p.Notes = modeNotes(t, now); len(p.Notes) > 0 {
 		p.Lines = p.Notes
 	}
 	return p, nil
+}
+
+// modeNotes are what there is to know of a new start mode.
+func modeNotes(t target, now string) []string {
+	if !strings.HasSuffix(t.key.Name(), "permission_mode") {
+		return nil
+	}
+	out := []string{"It reaches sessions created afterwards; the app's own mode is not changed."}
+	if now == `"dontAsk"` && t.service == core.EntryFolder {
+		out = append(out, "In dontAsk mode the entry cannot use confirm_change; changes are confirmed "+
+			"only at a terminal.")
+	}
+	return out
 }
 
 // settingSentence is what a terminal is asked about a setting: at the
@@ -335,7 +344,17 @@ func (m *Module) effects(d []settings.Change, changeID string, now bool) {
 		}
 	}
 	for f := range services {
-		data, _ := json.Marshal(appliedData{Change: changeID, Previous: m.previousOptions(changeID, f)})
+		previous := m.previousOptions(changeID, f)
+		for _, wt := range m.c.Services().Waits(f) {
+			// The action replaces one still waiting, whose options never ran:
+			// the values before that one are the ones that worked.
+			if wt.Kind == whenidle.Apply && wt.Module == Name && wt.Name == callbackApplied {
+				var waiting appliedData
+				_ = json.Unmarshal(wt.Data, &waiting)
+				maps.Copy(previous, waiting.Previous)
+			}
+		}
+		data, _ := json.Marshal(appliedData{Change: changeID, Previous: previous})
 		m.c.Services().WhenIdle(f, whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Data: data, Now: now})
 	}
 }
@@ -347,7 +366,7 @@ const restartApply = "apply"
 // appliedData is handed to the waiting action of a start-option change.
 type appliedData struct {
 	Change   string            `json:"change"`
-	Previous map[string]string `json:"previous"` // key -> TOML text before ("" unset)
+	Previous map[string]string `json:"previous"` // key -> TOML text that last worked ("" unset)
 }
 
 // previousOptions are the folder's start options before the change, as the
@@ -366,8 +385,8 @@ func (m *Module) previousOptions(changeID, folder string) map[string]string {
 			if t, err := m.resolve(sc); err == nil && (t.service == folder || t.service == "") {
 				out[t.key.Name()] = r.Old
 			}
-		case KindDirectEdit:
-			// A direct edit (or its revert) recorded each key it changed.
+		case KindDirectEdit, KindMany:
+			// These record each key they changed.
 			var d directDetails
 			_ = json.Unmarshal([]byte(r.Details), &d)
 			for _, kc := range d.Keys {
@@ -418,6 +437,9 @@ func (m *Module) onApplied(folder string, data json.RawMessage) {
 	_ = json.Unmarshal(data, &d)
 	if len(d.Previous) == 0 {
 		return
+	}
+	if watched, ok := m.applies[folder]; ok { // its options have not come online: put back with these
+		maps.Copy(d.Previous, watched.Previous)
 	}
 	ap := apply{Change: d.Change, Previous: d.Previous, Restarted: m.c.Now()}
 	m.saveApply(folder, ap)

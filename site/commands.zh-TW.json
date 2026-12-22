@@ -904,14 +904,18 @@
     "to": "列出所有生效的設定與規則，以及所在的檔案。"
   },
   "settings set/help": {
-    "en": "Change one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
-    "to": "更改一項 Nestbox 設定或啟動選項；啟動選項在服務下次重啟時生效，也就是資料夾閒置時，加上 --now 則立刻生效。Claude Code 的更新模式是 update.claude 這項設定。"
+    "en": "Change settings in a menu or, with a key, one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
+    "to": "在選單中更改設定；加上設定的名稱則更改那一項 Nestbox 設定或啟動選項。啟動選項在服務下次重啟時生效，也就是資料夾閒置時，加上 --now 則立刻生效。Claude Code 的更新模式是 update.claude 這項設定。"
   },
   "settings set/details/1": {
+    "en": "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save: the menu then lists what changes and when it takes effect, and all of it is one change, confirmed once and reverted together. The menu needs a terminal of your own.",
+    "to": "不加設定名稱會開啟設定選單，列出每項設定的值、值的來源和用途，直接打字就能搜尋。儲存之前不會更改任何設定；儲存時選單會列出要更改的項目和生效時間，全部算一筆變更，確認一次，也一起還原。選單需要在你自己的終端機中使用。"
+  },
+  "settings set/details/2": {
     "en": "`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.",
     "to": "`nestbox settings keys` 列出所有設定、哪些需要確認，以及各自何時生效。文字直接寫（`30m`、`auto`），清單用方括號，項目加引號。"
   },
-  "settings set/details/2": {
+  "settings set/details/3": {
     "en": "If a service fails to start three times with a new start option, or is not online within three minutes, the previous option is put back and the event `settings_rolled_back` says why.",
     "to": "服務使用新的啟動選項後，如果連續三次啟動失敗，或三分鐘內沒有上線，就會放回原本的選項，並由事件 `settings_rolled_back` 說明原因。"
   },
@@ -920,26 +924,34 @@
     "to": "要更改哪個資料夾的設定（入口用 entry）"
   },
   "settings set/options/--now": {
-    "en": "restart at once, not when the folder is idle",
-    "to": "立刻重啟，不等資料夾閒置"
+    "en": "with a key: restart at once, not when the folder is idle",
+    "to": "更改單項設定時立刻重啟，不等資料夾閒置"
   },
   "settings set/examples/1": {
+    "en": "See and change every setting in a menu.",
+    "to": "在選單中查看並更改所有設定。"
+  },
+  "settings set/examples/2": {
+    "en": "Open the menu on the settings of one folder, its model and sandbox among them.",
+    "to": "直接開啟一個資料夾的設定，包括它的模型和沙箱。"
+  },
+  "settings set/examples/3": {
     "en": "Change a setting that asks for confirmation.",
     "to": "更改一項需要確認的設定。"
   },
-  "settings set/examples/2": {
+  "settings set/examples/4": {
     "en": "Change a setting that is applied at once.",
     "to": "更改一項直接套用的設定。"
   },
-  "settings set/examples/3": {
+  "settings set/examples/5": {
     "en": "Change a start option of one folder and restart its service now.",
     "to": "更改一個資料夾的啟動選項，並立刻重啟它的服務。"
   },
-  "settings set/examples/4": {
+  "settings set/examples/6": {
     "en": "Bring the messages sent to a folder into its sessions.",
     "to": "讓寄給資料夾的訊息送進它的對話。"
   },
-  "settings set/examples/5": {
+  "settings set/examples/7": {
     "en": "Put a setting back to its default.",
     "to": "把設定改回預設值。"
   },
@@ -1176,8 +1188,8 @@
     "to": "列出已安裝的擴充功能，以及各自能不能使用。"
   },
   "extensions add/help": {
-    "en": "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0), and a name alone is one of nestbox's own extensions.",
-    "to": "加入擴充功能：先顯示它是什麼、會執行什麼、需要什麼，再列出它的設定與 Claude 可以執行哪些動作的選單，附上預設值；在「Add」那一列按 Enter，就照顯示的內容加入。在這之前什麼都不會寫入。從資料夾加入的直接在那裡執行，所以修改會立刻生效；從網址加入的，會用 git 抓取最高的版本標籤（例如 v1.2.0）；只給名稱時，是 Nestbox 自己的擴充功能之一。"
+    "en": "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0); a name alone is one that nestbox extensions available lists.",
+    "to": "加入擴充功能：先顯示它是什麼、會執行什麼、需要什麼，再列出它的設定與 Claude 可以執行哪些動作的選單，附上預設值；在「Add」那一列按 Enter，就照顯示的內容加入。在這之前什麼都不會寫入。從資料夾加入的直接在那裡執行，所以修改會立刻生效；從網址加入的，會用 git 抓取最高的版本標籤（例如 v1.2.0）；只給名稱時，是 nestbox extensions available 列出的其中一個。"
   },
   "extensions add/details/1": {
     "en": "An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.",
@@ -1198,6 +1210,18 @@
   "extensions add/examples/3": {
     "en": "Add the latest version of an extension from its repository.",
     "to": "從儲存庫加入擴充功能的最新版本。"
+  },
+  "extensions available/help": {
+    "en": "List the extensions this version of nestbox adds by name, each with what it is for. The list only points to each one's own repository; any other extension is added by its address or its folder.",
+    "to": "列出這一版 Nestbox 可以依名稱加入的擴充功能，以及各自的用途。這份清單只指向每個擴充功能自己的儲存庫；其他擴充功能用網址或資料夾加入。"
+  },
+  "extensions available/list": {
+    "en": "A list with the columns NAME, DESCRIPTION; `-q` prints only the names, one per line.",
+    "to": "清單的欄位是 NAME, DESCRIPTION；`-q` 只印出名稱，一行一個。"
+  },
+  "extensions available/examples/1": {
+    "en": "List the extensions that nestbox extensions add takes by name.",
+    "to": "列出 nestbox extensions add 可以依名稱加入的擴充功能。"
   },
   "extensions update/help": {
     "en": "Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place and is not updated. It needs a terminal of your own.",

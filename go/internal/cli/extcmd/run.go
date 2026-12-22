@@ -71,12 +71,12 @@ func mayRun(r *console.Run, c console.Command, session bool) *api.Error {
 		}
 		return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed, Message: extension.NotAllowed(c.Ext.Name, c.ExtCommand.Name)}
 	}
-	return ownTerminal(r)
+	return OwnTerminal(r)
 }
 
-// ownTerminal refuses a command that asks a person: run by a session, from a
+// OwnTerminal refuses a command that asks a person: run by a session, from a
 // script or piped.
-func ownTerminal(r *console.Run) *api.Error {
+func OwnTerminal(r *console.Run) *api.Error {
 	if r.Env.Terminal && (r.Env.FromClaude == nil || !r.Env.FromClaude()) {
 		return nil
 	}

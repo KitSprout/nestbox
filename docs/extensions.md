@@ -165,11 +165,39 @@ $ nestbox extensions update weather --back   # back to the version before, with 
 
 Nestbox fetches it with the `git` program, so a private repository works with the user's own access. An update keeps the settings and choices, and asks only for what is new; one that fails the check leaves the old version in use.
 
+### The list of extensions
+
+Nestbox carries a list of extensions that are added by name, without their address:
+
+```console
+$ nestbox extensions available       # the names, each with what it is for
+$ nestbox extensions add weather     # a name from the list
+```
+
+The list is [`go/internal/extension/available.json`](../go/internal/extension/available.json). It is kept by hand and only points, with no version and no code: a name is fetched from its repository at its highest tag like any address. To have an extension listed, open a pull request that adds its entry, in the order of the names:
+
+```json
+{
+  "name": "weather",
+  "repository": "https://github.com/someone/nestbox-weather",
+  "homepage": "https://weather.example.com/",
+  "brief": "the forecast for a place"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | the name in its manifest |
+| `repository` | the https address of its public repository |
+| `homepage` | optional: the https address of its own page |
+| `brief` | what it is for, in one line of English |
+
+The [website](https://kitsprout.github.io/nestbox/extensions/) shows the list, and each name leads to the extension's `homepage`, or without one to its `repository`. The list is part of the program, so an entry takes effect with the next release of Nestbox. An extension that is not listed is added by its address.
+
 ## Where it shows
 
 - `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands and where its documentation is (`docs`), which is also shown before it is added.
 - `nestbox extensions` lists them with their state, and `nestbox extensions --json` gives everything, as [JSON](json.md#nestbox-extensions---json) describes.
 - In the services' Claude Code sessions each query and action is an MCP tool, `ext_<name>_<command>`; open sessions see a new extension without a restart.
-- The [history page](https://github.com/KitSprout/nestbox-history) has an Extensions tab, with the answers of the queries that need nothing typed.
 
 An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keeps it; `--purge` deletes it with the rest of Nestbox's data.

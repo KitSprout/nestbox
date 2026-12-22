@@ -1,10 +1,13 @@
 package console
 
 import (
+	"io"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+
+	"nestbox/internal/textfmt"
 )
 
 // Hear starts hearing the interrupt and hang-up signals for a question:
@@ -59,6 +62,34 @@ func (r *Run) ReadLine() (string, bool) {
 	}
 }
 
+// Keys gives the keys pressed in a menu, which end with a signal the command
+// hears.
+func (r *Run) Keys() io.Reader { return keys{r} }
+
+type keys struct{ r *Run }
+
+func (k keys) Read(p []byte) (int, error) {
+	type read struct {
+		text []byte
+		err  error
+	}
+	got := make(chan read, 1)
+	go func() { // left blocked if a signal comes first: the command ends soon after
+		b := make([]byte, len(p))
+		n, err := k.r.Env.Stdin.Read(b)
+		got <- read{b[:n], err}
+	}()
+	select {
+	case g := <-got:
+		if k.r.Signalled() { // both came at once: the signal counts
+			return 0, io.EOF
+		}
+		return copy(p, g.text), g.err
+	case <-k.r.Sig:
+		return 0, io.EOF
+	}
+}
+
 // nothingChanged is the line of a declined change whose command names no
 // line of its own.
 const nothingChanged = "Nothing was changed."
@@ -70,4 +101,22 @@ func (r *Run) Cancelled() string {
 		return r.Cmd.Cancelled
 	}
 	return nothingChanged
+}
+
+// MenuScreen readies the terminal for a menu: the screen it is drawn on and
+// the call that puts the terminal back. False: this terminal cannot show one.
+func (r *Run) MenuScreen() (screen *textfmt.Screen, restore func(), ok bool) {
+	if r.Env.KeysMode == nil {
+		return nil, nil, false
+	}
+	restore, err := r.Env.KeysMode()
+	if err != nil {
+		return nil, nil, false
+	}
+	screen = textfmt.NewScreenFor(r.Env.Stdout, r.Env.Out.Width, r.Env.Out.Mode)
+	if r.JSON { // standard output holds the answer alone
+		screen = textfmt.NewScreenFor(r.Env.Stderr, r.Env.Err.Width, r.Env.Err.Mode)
+	}
+	screen.Size = r.Env.Window
+	return screen, restore, true
 }

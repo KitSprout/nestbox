@@ -49,8 +49,8 @@ is.
 `docs/commands.md` of both examples is such a document: what the extension is, a table of its settings, and for each
 command its form, its kind, its arguments and options, and examples with what they print. So that neither falls behind
 the other, the test of `sample` compares it with the manifest; that of `notes`, a few lines of shell, checks that it has
-every name of the manifest. The [examples page](https://kitsprout.github.io/nestbox/examples/)
-is made from these files.
+every name of the manifest. An extension on [the list](extensions.md#the-list-of-extensions) that has a page of its own
+names it there as `homepage`; Nestbox's website leads to it, or to the repository, and makes none itself.
 
 ## A program of its own
 
@@ -116,6 +116,9 @@ The same program runs from a terminal and from a session. In a session:
   what went wrong and what to do: which value is wrong, or to try later. Scripts and a session's shell also get the
   code: `2` for a wrong argument or value, `6` when the outside cannot be reached, `7` to try later, `1` for any other
   error.
+- **A number comes without its unit.** A tool's answer is the rows as JSON, so `"age": 85` is all Claude sees. For a
+  column that is `as` `seconds` or `bytes` Nestbox adds the unit to the tool's description, and says of a `time` that it
+  is in UTC; any other number's unit belongs in the command's `brief` or `help`, or in the field's name.
 - **A call can be cancelled.** Ctrl+C at a terminal, or a cancelled tool call, interrupts the program; leave nothing
   half-written.
 
@@ -151,4 +154,4 @@ The same program runs from a terminal and from a session. In a session:
 ## What an extension cannot do
 
 An extension adds commands; it does not change Nestbox's own. In this version it has no background service, no status
-of its own in `nestbox extensions`, no page of its own in the history page, and does not send messages to sessions.
+of its own in `nestbox extensions`, and does not send messages to sessions.

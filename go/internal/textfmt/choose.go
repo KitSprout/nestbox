@@ -42,13 +42,14 @@ func WidthFor(window int, env func(string) string) int {
 	return DefaultWidth
 }
 
-// Window is the width in cells of the terminal on fd, or 0 when fd is none.
-func Window(fd uintptr) int {
+// Window is the width and the height in cells of the terminal on fd, 0 when
+// fd is none or does not say.
+func Window(fd uintptr) (columns, rows int) {
 	ws, err := unix.IoctlGetWinsize(int(fd), unix.TIOCGWINSZ)
 	if err != nil {
-		return 0
+		return 0, 0
 	}
-	return int(ws.Col)
+	return int(ws.Col), int(ws.Row)
 }
 
 // Stream is how one output stream of a command is laid out.

@@ -45,10 +45,41 @@ func (x *Installed) Tools() []Tool {
 		if c.Help != "" {
 			about += " " + c.Help
 		}
+		if units := c.units(); units != "" {
+			if !strings.ContainsAny(about[len(about)-1:], ".!?") {
+				about += "."
+			}
+			about += units
+		}
 		out = append(out, Tool{Name: ToolPrefix + x.Name + "_" + strings.ReplaceAll(c.Name, " ", "_"), Description: about,
 			Schema: c.schema(), Extension: x.Name, Command: c.Name})
 	}
 	return out
+}
+
+// units is the sentence of a tool's description that says which fields of
+// its rows are seconds or bytes, which a bare number does not show, and which
+// a time, given in UTC; "" when none is.
+func (c Command) units() string {
+	if c.Output == nil {
+		return ""
+	}
+	var parts []string
+	for _, col := range c.Output.Columns {
+		switch col.As {
+		case AsSeconds, AsBytes:
+			parts = append(parts, "`"+col.Field+"` in "+col.As)
+		case AsTime:
+			parts = append(parts, "`"+col.Field+"` as a time in UTC")
+		}
+	}
+	switch len(parts) {
+	case 0:
+		return ""
+	case 1:
+		return " Its rows give " + parts[0] + "."
+	}
+	return " Its rows give " + strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1] + "."
 }
 
 // property is one member of a tool's arguments.

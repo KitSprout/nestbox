@@ -210,3 +210,50 @@ func TestAnUpdateNeverStepsBackToAnEarlierTag(t *testing.T) {
 		t.Errorf("all with --json: %d %v\n%s", code, err, out)
 	}
 }
+
+func TestAnExtensionIsAddedByItsNameOnTheList(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	env.Environ = func() []string { return testGitEnv(home) }
+	repo, other := filepath.Join(home, "repo"), filepath.Join(home, "other")
+	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
+	tagged(t, other, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
+
+	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{}})()
+	if code, out, errOut := manage(env, nil, "extensions", "available"); code != 0 || out != "" || errOut != "No extensions listed.\n" {
+		t.Errorf("an empty list: %d %q %q", code, out, errOut)
+	}
+	if code, _, errOut := manage(env, nil, "extensions", "add", "fetched"); code != 1 || errOut !=
+		"error: no extension named \"fetched\" is listed; one that is not listed is added by its repository's address or its folder (./fetched)\n" {
+		t.Errorf("a name with an empty list: %d %q", code, errOut)
+	}
+
+	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{
+		{Name: "fetched", Repository: "file://" + repo, Homepage: "https://fetched.example.com/", Description: "Fetched from a repository."},
+		{Name: "renamed", Repository: "file://" + other, Description: "Listed under another name."}}})()
+	if code, out, errOut := manage(env, nil, "extensions", "available"); code != 0 || errOut != "" ||
+		out != "NAME  DESCRIPTION\nfetched  Fetched from a repository.\nrenamed  Listed under another name.\n" {
+		t.Errorf("the list: %d %q %q", code, out, errOut)
+	}
+	if code, out, _ := manage(env, nil, "extensions", "available", "--json"); code != 0 ||
+		!strings.Contains(out, `"repository": "file://`+repo+`"`) || !strings.Contains(out, `"homepage": "https://fetched.example.com/"`) || !strings.Contains(out, `"name": "fetched"`) {
+		t.Errorf("the list as JSON: %d %s", code, out)
+	}
+	if code, _, errOut := manage(env, nil, "extensions", "add", "weather"); code != 1 || !strings.HasPrefix(errOut,
+		`error: no extension named "weather" is listed (listed: fetched, renamed); one that is not listed`) {
+		t.Errorf("a name that is not listed: %d %q", code, errOut)
+	}
+	if code, _, errOut := manage(env, []string{"y"}, "extensions", "add", "renamed"); code != 1 ||
+		!strings.Contains(errOut, `cannot be installed: the list names it "renamed" and its manifest "fetched"`) {
+		t.Errorf("a name the manifest does not have: %d %q", code, errOut)
+	}
+	if _, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "renamed"); err == nil {
+		t.Error("the refused extension was installed")
+	}
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "fetched"); code != 0 || !strings.Contains(out, "fetched was added") {
+		t.Fatalf("add by name: %d\n%s%s", code, out, errOut)
+	}
+	if x, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "fetched"); err != nil || x.Record.Source.Address != "file://"+repo {
+		t.Errorf("the record: %+v %v", x, err)
+	}
+}

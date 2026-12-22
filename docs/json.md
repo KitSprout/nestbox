@@ -197,6 +197,19 @@ The commands are given with their arguments, options and columns, so that anothe
 | `extensions[].commands[].sessions.by_hand` | true or false | whether sessions the user opens with claude may |
 | `schema` | number | the version of this answer's form |
 
+## `nestbox extensions available --json`
+
+List the extensions this version of nestbox adds by name, each with what it is for.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `extensions` | list | the extensions that can be added by name, in the order of their names |
+| `extensions[].name` | text | the name it is added by |
+| `extensions[].repository` | text | the address of its repository |
+| `extensions[].homepage` | text | the address of its own page; empty when it names none |
+| `extensions[].description` | text | what it is for, in one line |
+| `schema` | number | the version of this answer's form |
+
 ## `nestbox folders --json`
 
 List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.

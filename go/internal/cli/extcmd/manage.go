@@ -12,7 +12,6 @@ import (
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
-	"nestbox/internal/textfmt"
 )
 
 // List lists the installed extensions.
@@ -50,14 +49,18 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	if code, ok := r.OneArgument(c, p); !ok {
 		return code
 	}
-	if e := ownTerminal(r); e != nil {
+	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
 	dir, err := r.Env.Getwd()
 	if err != nil {
 		return failed(r, "The current folder cannot be read", err)
 	}
-	src := extension.SourceOf(p.Args[0], r.Env.Layout.Home, dir)
+	src, ok := extension.SourceOf(p.Args[0], r.Env.Layout.Home, dir)
+	if !ok {
+		return r.PrintError(notListed(p.Args[0]))
+	}
+	_, byName := extension.ListAvailable().Find(p.Args[0])
 	var f *extension.Fetched
 	var rep extension.Report
 	if src.Kind == extension.FromGit {
@@ -72,6 +75,9 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return notInstallable(r, r.Home(src.Shown()), rep)
 	}
 	m := rep.Manifest
+	if byName && m.Name != p.Args[0] {
+		return r.PrintError(unusable("%s cannot be installed: the list names it %q and its manifest %q", src.Shown(), p.Args[0], m.Name))
+	}
 	name := m.Name
 	if as := p.Flags["as"]; len(as) > 0 {
 		name = as[len(as)-1]
@@ -126,6 +132,28 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	return r.Result("%s was added; run 'nestbox help %s' to see its commands.", name, name)
 }
 
+// Available lists the extensions that can be added by name.
+func Available(r *console.Run, c console.Command, p console.Parsed) int {
+	if len(p.Args) > 0 {
+		return r.Usage(&c, "unexpected argument %q", p.Args[0])
+	}
+	data, err := json.Marshal(extension.ListAvailable())
+	if err != nil {
+		return failed(r, "The extensions cannot be shown", err)
+	}
+	return r.ShowList(c, data)
+}
+
+// notListed is the error of a name that is not on the list of extensions.
+func notListed(name string) *api.Error {
+	msg := fmt.Sprintf("no extension named %q is listed", name)
+	if names := extension.ListAvailable().Names(); len(names) > 0 {
+		msg += " (listed: " + strings.Join(names, ", ") + ")"
+	}
+	return &api.Error{Code: "not_listed", Exit: api.ExitError,
+		Message: msg + "; one that is not listed is added by its repository's address or its folder (./" + name + ")"}
+}
+
 // notInstallable says why an extension cannot be added.
 func notInstallable(r *console.Run, what string, rep extension.Report) int {
 	if rep.Manifest != nil {
@@ -169,18 +197,11 @@ func describe(r *console.Run, name string, src extension.Source, rep extension.R
 // x is the installed extension, nil when it is added. shown: false when the
 // terminal cannot show it.
 func menu(r *console.Run, ask extask.Asker, name string, m *extension.Manifest, x *extension.Installed) (a extask.Answers, ok, shown bool) {
-	if r.Env.KeysMode == nil {
-		return a, false, false
-	}
-	restore, err := r.Env.KeysMode()
-	if err != nil {
+	screen, restore, ok := r.MenuScreen()
+	if !ok {
 		return a, false, false
 	}
 	r.Prose().Blank()
-	screen := textfmt.NewScreenFor(r.Env.Stdout, r.Env.Out.Width, r.Env.Out.Mode)
-	if r.JSON { // standard output holds the answer alone
-		screen = textfmt.NewScreenFor(r.Env.Stderr, r.Env.Err.Width, r.Env.Err.Mode)
-	}
 	ask.Keys, ask.Screen = r.Env.Stdin, screen
 	a, ok = ask.Menu(name, m, x)
 	restore()
@@ -223,7 +244,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	if code, ok := r.OneArgument(c, p); !ok {
 		return code
 	}
-	if e := ownTerminal(r); e != nil {
+	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
 	x, e := open(r, p.Args[0])
@@ -290,7 +311,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 	if code, ok := r.OneArgument(c, p); !ok {
 		return code
 	}
-	if e := ownTerminal(r); e != nil {
+	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
 	x, e := open(r, p.Args[0])

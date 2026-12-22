@@ -329,7 +329,7 @@ $ nestbox extensions
 
 ### `nestbox extensions add <source> [--as <name>]`
 
-Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0), and a name alone is one of nestbox's own extensions.
+Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0); a name alone is one that nestbox extensions available lists.
 
 An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.
 
@@ -348,6 +348,19 @@ $ nestbox extensions add ./notes --as work-notes
 
 # Add the latest version of an extension from its repository.
 $ nestbox extensions add https://github.com/someone/nestbox-weather
+```
+
+### `nestbox extensions available`
+
+List the extensions this version of nestbox adds by name, each with what it is for. The list only points to each one's own repository; any other extension is added by its address or its folder.
+
+Kind: query.
+
+A list with the columns NAME, DESCRIPTION; `-q` prints only the names, one per line.
+
+```console
+# List the extensions that nestbox extensions add takes by name.
+$ nestbox extensions available
 ```
 
 ### `nestbox extensions update [<name>] [--back]`
@@ -966,9 +979,11 @@ folder.peer_messages     request        -
 $ nestbox settings --folder journal --effective
 ```
 
-### `nestbox settings set <key> <value> [--folder <name>] [--now]`
+### `nestbox settings set [<key> <value>] [--folder <name>] [--now]`
 
-Change one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.
+Change settings in a menu or, with a key, one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.
+
+Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save: the menu then lists what changes and when it takes effect, and all of it is one change, confirmed once and reverted together. The menu needs a terminal of your own.
 
 `nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.
 
@@ -979,9 +994,15 @@ Kind: change.
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | the folder whose setting it is (entry for the entry) |
-| `--now` | restart at once, not when the folder is idle |
+| `--now` | with a key: restart at once, not when the folder is idle |
 
 ```console
+# See and change every setting in a menu.
+$ nestbox settings set
+
+# Open the menu on the settings of one folder, its model and sandbox among them.
+$ nestbox settings set --folder notes
+
 # Change a setting that asks for confirmation.
 $ nestbox settings set backup.destination ~/backups
 Set backup.destination to ~/backups now (currently unset)? [y/N] y

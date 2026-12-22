@@ -1,0 +1,12 @@
+{
+  "comment": "Kept by hand. How to add an extension: docs/extensions.md, \"The list of extensions\".",
+  "format": 1,
+  "extensions": [
+    {
+      "name": "dashboard",
+      "repository": "https://github.com/KitSprout/nestbox-dashboard",
+      "homepage": "https://kitsprout.github.io/nestbox-dashboard/",
+      "brief": "a page with the usage, sessions, messages and records of Nestbox"
+    }
+  ]
+}

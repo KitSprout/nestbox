@@ -132,7 +132,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 | [`nestbox claude`](docs/commands.md#claude) | 在清單內的資料夾，用這個終端機開啟 Claude Code，並開啟 Remote Control |
 | [`nestbox events`](docs/commands.md#nestbox-events---all) | 需要你處理的事 |
 | [`nestbox changes`](docs/commands.md#nestbox-changes---all) | 等你回答的變更 |
-| [`nestbox settings`](docs/commands.md#settings) | 設定；用 `settings set` 修改其中一項 |
+| [`nestbox settings`](docs/commands.md#settings) | 設定；用 `settings set` 開啟選單修改 |
 | [`nestbox extensions`](docs/commands.md#extensions) | 已安裝的擴充功能；用 `extensions add` 加入一個 |
 
 每個指令都接受 `--help`，除了 `nestbox claude` 也都接受 `--json`；`nestbox help` 列出日常指令，`nestbox help all` 列出其他指令。
@@ -151,7 +151,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 
 ## 文件
 
-指令、設定、事件與 MCP 工具也放在[網站](https://kitsprout.github.io/nestbox/zh-TW/commands/)上，可以篩選查詢；[擴充功能的範例](https://kitsprout.github.io/nestbox/zh-TW/examples/)也在那裡。
+指令、設定、事件與 MCP 工具也放在[網站](https://kitsprout.github.io/nestbox/zh-TW/commands/)上，可以篩選查詢；[可以依名稱加入的擴充功能](https://kitsprout.github.io/nestbox/zh-TW/extensions/)也列在那裡。
 
 - [指令（英文）](docs/commands.md)：每個終端機指令，以及它的選項與範例。
 - [設定（英文）](docs/settings.md)：每個設定鍵，以及它的預設值、可用的值與意義。
