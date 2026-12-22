@@ -904,14 +904,18 @@
     "to": "列出所有生效的設定與規則，以及所在的檔案。"
   },
   "settings set/help": {
-    "en": "Change one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
-    "to": "更改一項 Nestbox 設定或啟動選項；啟動選項在服務下次重啟時生效，也就是資料夾閒置時，加上 --now 則立刻生效。Claude Code 的更新模式是 update.claude 這項設定。"
+    "en": "Change settings in a menu or, with a key, one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
+    "to": "在選單中更改設定；加上設定的名稱則更改那一項 Nestbox 設定或啟動選項。啟動選項在服務下次重啟時生效，也就是資料夾閒置時，加上 --now 則立刻生效。Claude Code 的更新模式是 update.claude 這項設定。"
   },
   "settings set/details/1": {
+    "en": "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save: the menu then lists what changes and when it takes effect, and all of it is one change, confirmed once and reverted together. The menu needs a terminal of your own.",
+    "to": "不加設定名稱會開啟設定選單，列出每項設定的值、值的來源和用途，直接打字就能搜尋。儲存之前不會更改任何設定；儲存時選單會列出要更改的項目和生效時間，全部算一筆變更，確認一次，也一起還原。選單需要在你自己的終端機中使用。"
+  },
+  "settings set/details/2": {
     "en": "`nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.",
     "to": "`nestbox settings keys` 列出所有設定、哪些需要確認，以及各自何時生效。文字直接寫（`30m`、`auto`），清單用方括號，項目加引號。"
   },
-  "settings set/details/2": {
+  "settings set/details/3": {
     "en": "If a service fails to start three times with a new start option, or is not online within three minutes, the previous option is put back and the event `settings_rolled_back` says why.",
     "to": "服務使用新的啟動選項後，如果連續三次啟動失敗，或三分鐘內沒有上線，就會放回原本的選項，並由事件 `settings_rolled_back` 說明原因。"
   },
@@ -920,26 +924,34 @@
     "to": "要更改哪個資料夾的設定（入口用 entry）"
   },
   "settings set/options/--now": {
-    "en": "restart at once, not when the folder is idle",
-    "to": "立刻重啟，不等資料夾閒置"
+    "en": "with a key: restart at once, not when the folder is idle",
+    "to": "更改單項設定時立刻重啟，不等資料夾閒置"
   },
   "settings set/examples/1": {
+    "en": "See and change every setting in a menu.",
+    "to": "在選單中查看並更改所有設定。"
+  },
+  "settings set/examples/2": {
+    "en": "Open the menu on the settings of one folder, its model and sandbox among them.",
+    "to": "直接開啟一個資料夾的設定，包括它的模型和沙箱。"
+  },
+  "settings set/examples/3": {
     "en": "Change a setting that asks for confirmation.",
     "to": "更改一項需要確認的設定。"
   },
-  "settings set/examples/2": {
+  "settings set/examples/4": {
     "en": "Change a setting that is applied at once.",
     "to": "更改一項直接套用的設定。"
   },
-  "settings set/examples/3": {
+  "settings set/examples/5": {
     "en": "Change a start option of one folder and restart its service now.",
     "to": "更改一個資料夾的啟動選項，並立刻重啟它的服務。"
   },
-  "settings set/examples/4": {
+  "settings set/examples/6": {
     "en": "Bring the messages sent to a folder into its sessions.",
     "to": "讓寄給資料夾的訊息送進它的對話。"
   },
-  "settings set/examples/5": {
+  "settings set/examples/7": {
     "en": "Put a setting back to its default.",
     "to": "把設定改回預設值。"
   },

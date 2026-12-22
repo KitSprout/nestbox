@@ -132,7 +132,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 | [`nestbox claude`](docs/commands.md#claude) | 在清單內的資料夾，用這個終端機開啟 Claude Code，並開啟 Remote Control |
 | [`nestbox events`](docs/commands.md#nestbox-events---all) | 需要你處理的事 |
 | [`nestbox changes`](docs/commands.md#nestbox-changes---all) | 等你回答的變更 |
-| [`nestbox settings`](docs/commands.md#settings) | 設定；用 `settings set` 修改其中一項 |
+| [`nestbox settings`](docs/commands.md#settings) | 設定；用 `settings set` 開啟選單修改 |
 | [`nestbox extensions`](docs/commands.md#extensions) | 已安裝的擴充功能；用 `extensions add` 加入一個 |
 
 每個指令都接受 `--help`，除了 `nestbox claude` 也都接受 `--json`；`nestbox help` 列出日常指令，`nestbox help all` 列出其他指令。

@@ -121,15 +121,15 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 	cur := m.c.Settings()
 	seen := map[string]bool{}
 	once := func(key, folder string) error {
-		if id := folder + "\x00" + key; seen[id] {
+		id := folder + "\x00" + key
+		if seen[id] {
 			return usage(fmt.Sprintf("%s is given twice.", settingOf(key, folder)))
-		} else {
-			seen[id] = true
 		}
+		seen[id] = true
 		return nil
 	}
 	var targets []target
-	options := false // whether what services start with may change
+	var reached []string // the services whose start options may change; "" for every one
 	for _, e := range a.Keys {
 		t, err := m.resolve(settingContent{Key: e.Key, Folder: e.Folder})
 		if err != nil {
@@ -164,14 +164,20 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 		p.edits[t.file] = append(p.edits[t.file], t.edit(text))
 		p.Keys = append(p.Keys, keyChange{Folder: t.folder, Path: t.path, Name: t.key.Name(), Old: old, New: text})
 		targets = append(targets, t)
-		options = options || t.key.Effect() == decl.AtRestart || strings.HasPrefix(t.key.Name(), "blacklist.")
+		if t.key.Effect() == decl.AtRestart || strings.HasPrefix(t.key.Name(), "blacklist.") {
+			reached = append(reached, t.service)
+		}
 	}
 	next, err := m.after(p)
 	if err != nil {
 		return nil, err
 	}
-	if options {
-		if problems := m.startOptionProblems(next, ""); len(problems) > 0 {
+	if slices.Contains(reached, "") {
+		reached = []string{""}
+	}
+	slices.Sort(reached)
+	for _, s := range slices.Compact(reached) {
+		if problems := m.startOptionProblems(next, s); len(problems) > 0 {
 			return nil, change.Refuse("blacklisted", strings.Join(problems, " "))
 		}
 	}

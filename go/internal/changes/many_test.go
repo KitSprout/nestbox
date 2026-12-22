@@ -286,3 +286,15 @@ func TestAFileThatCannotBeWrittenIsTriedAgainAndTheRestFollows(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 }
+
+// Another service's start options that have a problem already do not stand in
+// the way of a folder's.
+func TestAFoldersStartOptionIsChangedWhateverTheEntrysAre(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "[entry]\npermission_mode = \"gone\"\n")
+	w.o.c.Publish(facts.SetClaudeVersion("entry", "2.1.331")) // its help is read, which does not name the mode
+	w.Settle()
+	if r, _ := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "folder.capacity", Folder: "web", Value: "3"}}}); !r.OK {
+		t.Errorf("%+v", r.Error)
+	}
+}

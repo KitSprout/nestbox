@@ -12,7 +12,7 @@ import (
 
 	"nestbox/internal/changes"
 	"nestbox/internal/cli"
-	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
@@ -60,8 +60,28 @@ func newMenuHost(t *testing.T) *menuHost {
 	t.Setenv("HOME", m.Layout.Home)
 	m.Settle()
 	m.env = cli.Env{Decls: core.Decls(mods...), Client: harnessTerminal{m.Harness}, Terminal: true, Layout: m.Layout, Zone: time.UTC,
-		Clock: clock.Real(), FollowScale: 0.01, KeysMode: func() (func(), error) { return func() {}, nil }}
+		Clock: quick(t), KeysMode: func() (func(), error) { return func() {}, nil }}
 	return m
+}
+
+// quick is a clock on which the wait for a change to be applied is over at
+// once.
+func quick(t *testing.T) *clocktest.Fake {
+	clk, done := clocktest.New(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)), make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(time.Millisecond):
+				if _, ok := clk.Next(); ok {
+					clk.Advance(time.Second)
+				}
+			}
+		}
+	}()
+	return clk
 }
 
 var (
