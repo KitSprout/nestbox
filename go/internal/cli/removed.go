@@ -3,6 +3,8 @@ package cli
 import (
 	"slices"
 	"strings"
+
+	"nestbox/internal/cli/console"
 )
 
 // Removed is a command form that no longer exists and the form that took its
@@ -93,15 +95,15 @@ func (f Removed) old() string {
 
 // ownWords are the first words of the declared commands and of the removed
 // forms, each once.
-func ownWords(t *table) []string {
+func ownWords(t *console.Table) []string {
 	var out []string
 	add := func(w string) {
 		if !slices.Contains(out, w) {
 			out = append(out, w)
 		}
 	}
-	for _, c := range t.cmds {
-		add(c.words[0])
+	for _, c := range t.Cmds {
+		add(c.Words[0])
 	}
 	for _, f := range removedForms {
 		add(f.Words[0])

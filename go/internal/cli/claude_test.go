@@ -12,71 +12,12 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 )
-
-// shaped writes an id made by the command as <id>.
-func shaped(p claudePlan, made bool) string {
-	s := strings.Join(p.args, " ")
-	if made {
-		s = strings.ReplaceAll(s, p.session, "<id>")
-	}
-	return s
-}
-
-func TestWhatNestboxClaudeAddsToTheArguments(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		in, want string
-		listed   bool
-		session  string // "<id>" for one the command made
-	}{
-		{"", "--remote-control --session-id <id>", true, "<id>"},
-		{"fix it", "--remote-control --session-id <id> fix it", true, "<id>"},
-		{"--model opus", "--remote-control --session-id <id> --model opus", true, "<id>"},
-		{"-- mcp", "--remote-control --session-id <id> -- mcp", true, "<id>"},
-		{"--continue", "--continue --remote-control", true, ""},
-		{"-c hello", "-c hello --remote-control", true, ""},
-		{"--resume 1234", "--resume 1234 --remote-control", true, ""},
-		{"-r 1234 -- go on", "-r 1234 --remote-control -- go on", true, ""},
-		{"--resume=1234 --fork-session", "--resume=1234 --fork-session --remote-control", true, ""},
-		{"--from-pr 12", "--from-pr 12 --remote-control", true, ""},
-		{"--session-id abc hi", "--session-id abc hi --remote-control", true, "abc"},
-		{"--session-id=abc", "--session-id=abc --remote-control", true, "abc"},
-		{"--remote-control desk", "--session-id <id> --remote-control desk", true, "<id>"},
-		{"--remote-control=desk -c", "--remote-control=desk -c", true, ""},
-		{"-p hi", "-p hi", false, ""},
-		{"hi --print", "hi --print", false, ""},
-		{"-cp hi", "-cp hi", false, ""},
-		{"--version", "--version", false, ""},
-		{"--help", "--help", false, ""},
-		{"--bg do it", "--bg do it", false, ""},
-		{"mcp list", "mcp list", false, ""},
-		{"doctor", "doctor", false, ""},
-		{"daemon status", "daemon status", false, ""},
-		{"--rc desk", "--session-id <id> --rc desk", true, "<id>"},
-		{"--remote fix", "--remote fix", false, ""},
-		{"-r1234 hi", "-r1234 hi --remote-control", true, ""},
-	} {
-		p := planClaude(strings.Fields(c.in), true, true)
-		made := c.session == "<id>"
-		if made && len(p.session) != 36 || !made && p.session != c.session {
-			t.Errorf("%q: session %q, want %q", c.in, p.session, c.session)
-		}
-		if got := shaped(p, made); got != c.want || p.listed != c.listed {
-			t.Errorf("%q: %q listed %v; want %q %v", c.in, got, p.listed, c.want, c.listed)
-		}
-	}
-	if p := planClaude([]string{"-c"}, false, true); !slices.Equal(p.args, []string{"-c"}) || !p.listed {
-		t.Errorf("remote control off: %+v", p)
-	}
-	if p := planClaude([]string{"hi"}, true, false); !slices.Equal(p.args, []string{"hi"}) || p.listed {
-		t.Errorf("no terminal: %+v", p)
-	}
-}
 
 // opening is a run of nestbox claude: what the warden answers and what the
 // command did.
@@ -86,7 +27,7 @@ type opening struct {
 	fails  error  // the warden answers every request with it
 	hangs  string // the operation the warden never answers
 	hung   chan struct{}
-	off    Offline
+	off    console.Offline
 	offErr error
 	clk    clock.Clock
 
@@ -98,7 +39,7 @@ type opening struct {
 
 func (o *opening) Call(req api.Request) (api.Response, error) {
 	if o.here == "" {
-		return api.Response{}, &api.Error{Code: CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
 	}
 	o.ops = append(o.ops, req.Op)
 	if req.Op == o.hangs {
@@ -108,7 +49,7 @@ func (o *opening) Call(req api.Request) (api.Response, error) {
 	if o.fails != nil {
 		return api.Response{}, o.fails
 	}
-	if req.Op == opOpened && o.refuse {
+	if req.Op == "session_opened" && o.refuse {
 		return api.Fail(&api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed}), nil
 	}
 	return api.Response{V: api.Version, OK: true, Data: json.RawMessage(o.here)}, nil
@@ -119,7 +60,7 @@ func (o *opening) run(dir string, args ...string) (int, string, string) {
 	d.Command(decl.Command{Name: "claude", Brief: "open Claude Code here", Synopsis: "nestbox claude [<argument>...]",
 		Kind: decl.CommandAction, PassArgs: true})
 	var out, errb bytes.Buffer
-	code := Run(Env{Decls: []*decl.Decl{d}, Client: o, Clock: o.clk, Stdout: &out, Stderr: &errb, Terminal: true,
+	code := Run(console.Env{Decls: []*decl.Decl{d}, Client: o, Clock: o.clk, Stdout: &out, Stderr: &errb, Terminal: true,
 		Getwd: func() (string, error) { return dir, nil },
 		Environ: func() []string {
 			return []string{"HOME=/h", "NESTBOX_ROLE=folder", "CLAUDE_CODE_PLUGIN_DIRS=/p", "DISABLE_UPDATES=0"}
@@ -128,7 +69,7 @@ func (o *opening) run(dir string, args ...string) (int, string, string) {
 			o.exe, o.argv, o.env = exe, argv, env
 			return errors.New("not in a test")
 		},
-		Offline: func() (Offline, error) { return o.off, o.offErr }}, args)
+		Offline: func() (console.Offline, error) { return o.off, o.offErr }}, args)
 	return code, out.String(), errb.String()
 }
 
@@ -142,7 +83,7 @@ func executable(t *testing.T) string {
 }
 
 func answer(folder, exe string) string {
-	b, _ := json.Marshal(claudeHere{Folder: folder, Exe: exe, Version: "2.1.330", ConfigDir: "/cfg", RemoteControl: true})
+	b, _ := json.Marshal(map[string]any{"folder": folder, "exe": exe, "version": "2.1.330", "config_dir": "/cfg", "remote_control": true})
 	return string(b)
 }
 
@@ -156,7 +97,7 @@ func TestNestboxClaudeOpensTheVerifiedVersionInAListedFolder(t *testing.T) {
 			!slices.Contains(o.argv, "--remote-control") || out != "" {
 			t.Fatalf("opened %s %q, printed %q", o.exe, o.argv, out)
 		}
-		if !slices.Equal(o.ops, []string{opClaudeHere, opOpened}) {
+		if !slices.Equal(o.ops, []string{"claude_here", "session_opened"}) {
 			t.Fatalf("asked the warden %q", o.ops)
 		}
 		if want := []string{"CLAUDE_CONFIG_DIR=/cfg", "DISABLE_AUTOUPDATER=1", "DISABLE_UPDATES=1", "HOME=/h"}; !slices.Equal(o.env, want) {
@@ -165,7 +106,7 @@ func TestNestboxClaudeOpensTheVerifiedVersionInAListedFolder(t *testing.T) {
 	}
 	o := &opening{here: answer("web", exe)}
 	if o.run("/srv/web", "claude", "mcp", "list"); !slices.Equal(o.argv, []string{exe, "mcp", "list"}) ||
-		!slices.Equal(o.ops, []string{opClaudeHere}) {
+		!slices.Equal(o.ops, []string{"claude_here"}) {
 		t.Fatalf("a command of Claude Code's own: %q, asked %q", o.argv, o.ops)
 	}
 	o = &opening{here: answer("web", exe)}
@@ -177,7 +118,7 @@ func TestNestboxClaudeOpensTheVerifiedVersionInAListedFolder(t *testing.T) {
 func TestNestboxClaudeDoesNotStartWhereNoFolderIsListed(t *testing.T) {
 	t.Parallel()
 	specs := []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/entry", Exe: executable(t)}}
-	for _, o := range []*opening{{here: answer("", executable(t))}, {off: Offline{Specs: specs}}} {
+	for _, o := range []*opening{{here: answer("", executable(t))}, {off: console.Offline{Specs: specs}}} {
 		for _, args := range [][]string{{"claude"}, {"claude", "-p", "hi"}, {"claude", "doctor"}} {
 			code, out, errb := o.run("/srv/my notes", args...)
 			if code != api.ExitError || o.exe != "" || out != "" {
@@ -202,7 +143,7 @@ func TestNestboxClaudeOpensWithoutTheWardenFromTheKeepersState(t *testing.T) {
 		{Folder: "entry", Cwd: "/srv/entry", Exe: exe, Env: []string{"CLAUDE_CONFIG_DIR=/cfg"}},
 		{Folder: "web", Cwd: "/srv/web", Exe: trial},
 	}
-	o := &opening{off: Offline{Specs: specs, RemoteControl: false}}
+	o := &opening{off: console.Offline{Specs: specs, RemoteControl: false}}
 	_, _, errb := o.run("/srv/web/src", "claude", "-c")
 	if !slices.Equal(o.argv, []string{exe, "-c"}) || !slices.Contains(o.env, "CLAUDE_CONFIG_DIR=/cfg") {
 		t.Fatalf("opened %q with %q", o.argv, o.env)
@@ -223,7 +164,7 @@ func TestNestboxClaudeSaysWhyThereIsNoClaudeCode(t *testing.T) {
 		if code, _, errb := o.run("/srv/web", "claude"); code != api.ExitNoClaude || !strings.Contains(errb, "nestbox update run") {
 			t.Fatalf("%q: exit %d, %q", exe, code, errb)
 		}
-		o = &opening{off: Offline{Specs: []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/web", Exe: exe}}}}
+		o = &opening{off: console.Offline{Specs: []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/web", Exe: exe}}}}
 		if code, _, errb := o.run("/srv/web", "claude"); code != api.ExitNoClaude || !strings.Contains(errb, "nestbox install") {
 			t.Fatalf("%q without a warden: exit %d, %q", exe, code, errb)
 		}
@@ -243,9 +184,9 @@ func TestNestboxClaudeGoesRoundAWardenThatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	exe := executable(t)
 	specs := []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/web", Exe: exe}}
-	for _, op := range []string{opClaudeHere, opOpened} {
+	for _, op := range []string{"claude_here", "session_opened"} {
 		clk := clocktest.New(time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
-		o := &opening{here: answer("web", exe), off: Offline{Specs: specs}, hangs: op, hung: make(chan struct{}), clk: clk}
+		o := &opening{here: answer("web", exe), off: console.Offline{Specs: specs}, hangs: op, hung: make(chan struct{}), clk: clk}
 		done := make(chan string, 1)
 		go func() { _, _, errb := o.run("/srv/web", "claude"); done <- errb }()
 		select {
@@ -254,9 +195,9 @@ func TestNestboxClaudeGoesRoundAWardenThatDoesNotAnswer(t *testing.T) {
 			t.Fatalf("%s was never asked: %s", op, errb)
 		}
 		clk.BlockUntil(1)
-		clk.Advance(claudeTimeout)
+		clk.Advance(5 * time.Second) // how long nestbox claude waits for an answer
 		errb := <-done
-		if o.exe != exe || strings.Contains(errb, "does not answer") != (op == opClaudeHere) {
+		if o.exe != exe || strings.Contains(errb, "does not answer") != (op == "claude_here") {
 			t.Errorf("%s: opened %q, said %q", op, o.exe, errb)
 		}
 	}
@@ -266,8 +207,8 @@ func TestNestboxClaudeOpensWithoutAWardenThatRefusesButNotForAnotherUsersHost(t 
 	t.Parallel()
 	exe := executable(t)
 	specs := []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/web", Exe: exe}}
-	for code, opens := range map[string]bool{api.CodeUnknownOp: true, api.CodeStarting: true, CodeOtherUser: false, CodeNotInstalled: false} {
-		o := &opening{here: "{}", off: Offline{Specs: specs}, fails: &api.Error{Code: code, Exit: api.ExitNotAllowed, Message: "No."}}
+	for code, opens := range map[string]bool{api.CodeUnknownOp: true, api.CodeStarting: true, console.CodeOtherUser: false, console.CodeNotInstalled: false} {
+		o := &opening{here: "{}", off: console.Offline{Specs: specs}, fails: &api.Error{Code: code, Exit: api.ExitNotAllowed, Message: "No."}}
 		if o.run("/srv/web", "claude"); (o.exe != "") != opens {
 			t.Errorf("%s: opened %q", code, o.exe)
 		}

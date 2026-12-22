@@ -1,0 +1,49 @@
+package console
+
+import (
+	"errors"
+
+	"nestbox/internal/api"
+)
+
+// Call sends one operation. A request that was surely not sent is sent once
+// more on a new connection.
+func (r *Run) Call(op string, args any) (api.Response, error) {
+	req, err := api.NewRequest(op, r.cid, args)
+	if err != nil {
+		return api.Response{}, err
+	}
+	req.TTY = r.Env.Terminal
+	resp, err := r.Env.Client.Call(req)
+	if errors.Is(err, api.ErrNotSent) {
+		resp, err = r.Env.Client.Call(req)
+	}
+	return resp, err
+}
+
+// CallFailed ends a command whose request got no answer.
+func (r *Run) CallFailed(err error) int {
+	var e *api.Error
+	if errors.As(err, &e) {
+		return r.PrintError(e)
+	}
+	return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
+		Message: "The warden did not answer: " + err.Error() + "."})
+}
+
+// Notices prints the conditions the user must know now, one line each,
+// before anything else of the command.
+func (r *Run) Notices(resp api.Response) {
+	for _, n := range resp.Notices {
+		r.ErrOut.Diagnostic("warning", n)
+	}
+}
+
+// Refused ends a command the warden answered with an error.
+func (r *Run) Refused(resp api.Response) int {
+	if resp.Error == nil {
+		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
+			Message: "The warden answered with an error and gave no reason."})
+	}
+	return r.PrintError(resp.Error)
+}

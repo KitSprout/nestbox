@@ -6,14 +6,15 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"nestbox/internal/textfmt"
 	"os"
 	"syscall"
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
+	"nestbox/internal/textfmt"
 )
 
 // dialTimeout bounds the connect to a socket that exists.
@@ -41,7 +42,7 @@ type socketClient struct {
 // A warden that does not run, a host without nestbox and a socket that
 // belongs to another user each come back as an *api.Error saying so, with
 // the exit code the command ends with.
-func NewClient(l layout.Layout) Client { return socketClient{l, clock.Real()} }
+func NewClient(l layout.Layout) console.Client { return socketClient{l, clock.Real()} }
 
 func (c socketClient) Call(req api.Request) (api.Response, error) {
 	wait := answerTimeout
@@ -71,7 +72,7 @@ func (c socketClient) Call(req api.Request) (api.Response, error) {
 	// unknown, so it keeps the plain error the confirm flow follows.
 	if err != nil && req.Op != opConfirm && !errors.Is(err, api.ErrNotSent) &&
 		(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)) {
-		return api.Response{}, &api.Error{Code: CodeWardenDown, Exit: api.ExitWardenDown,
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
 			Message: "The nestbox warden stopped while it was answering; it is probably restarting.",
 			Where:   "Run the command again in a few seconds."}
 	}
@@ -86,7 +87,7 @@ func (c socketClient) noAnswer(req api.Request, wait time.Duration) error {
 	if req.Op == opConfirm {
 		return fmt.Errorf("no answer within %s", wait)
 	}
-	return &api.Error{Code: CodeWardenDown, Exit: api.ExitWardenDown,
+	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
 		Message: fmt.Sprintf("The nestbox warden accepted the request but did not answer within %s.", wait),
 		Where:   "See " + c.keeperLog() + "."}
 }
@@ -98,18 +99,18 @@ func (c socketClient) keeperLog() string { return textfmt.HomePath(c.lay.KeeperL
 func (c socketClient) dialError(err error) error {
 	switch {
 	case errors.Is(err, fs.ErrPermission):
-		return &api.Error{Code: CodeOtherUser, Exit: api.ExitNotAllowed,
+		return &api.Error{Code: console.CodeOtherUser, Exit: api.ExitNotAllowed,
 			Message: "The warden's socket belongs to another user.",
 			Where:   "Run nestbox as the user who installed it."}
 	case errors.Is(err, api.ErrNoWarden):
 		if _, serr := os.Stat(c.lay.Data); serr != nil {
-			return &api.Error{Code: CodeNotInstalled, Exit: api.ExitWardenDown,
+			return &api.Error{Code: console.CodeNotInstalled, Exit: api.ExitWardenDown,
 				Message: "nestbox is not installed on this host.", Where: "Run 'nestbox install' to install it."}
 		}
-		return &api.Error{Code: CodeWardenDown, Exit: api.ExitWardenDown,
+		return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
 			Message: "The nestbox warden is not running.",
 			Where:   "Try again in a minute; if it is still not running, see " + c.keeperLog() + "."}
 	}
-	return &api.Error{Code: CodeWardenDown, Exit: api.ExitWardenDown,
+	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
 		Message: "The nestbox warden cannot be reached: " + err.Error() + ".", Where: "See " + c.keeperLog() + "."}
 }

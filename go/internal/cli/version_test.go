@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/decl"
 )
@@ -42,7 +43,7 @@ func TestVersionTellsOfASwitchToANewerVersionOnly(t *testing.T) {
 		{"no warden", "", "0.2.2", "nestbox 0.2.2\n"},
 	} {
 		var out, errb bytes.Buffer
-		code := Run(Env{Decls: versionDecls(), Client: updateClient(c.state), Stdout: &out, Stderr: &errb, Zone: time.UTC,
+		code := Run(console.Env{Decls: versionDecls(), Client: updateClient(c.state), Stdout: &out, Stderr: &errb, Zone: time.UTC,
 			Version: c.own}, []string{"version"})
 		if code != 0 || out.String() != c.want || errb.Len() != 0 {
 			t.Errorf("%s: exit %d, %q, %q; want %q", c.name, code, out.String(), errb.String(), c.want)
@@ -61,7 +62,7 @@ func TestVersionDoesNotWaitForAWardenThatDoesNotAnswer(t *testing.T) {
 	var out bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- Run(Env{Decls: versionDecls(), Client: silentClient{}, Stdout: &out, Stderr: &bytes.Buffer{}, Clock: clk,
+		done <- Run(console.Env{Decls: versionDecls(), Client: silentClient{}, Stdout: &out, Stderr: &bytes.Buffer{}, Clock: clk,
 			Version: "0.2.2"}, []string{"version"})
 	}()
 	clk.BlockUntil(1)

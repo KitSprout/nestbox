@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/cli/console"
 	"nestbox/internal/extension"
 )
 
@@ -91,7 +92,7 @@ func TestInstallStopsWhenAnExtensionHasTheNameOfOneOfItsCommands(t *testing.T) {
 	env := demo(t, nil)
 	env.Decls = append(env.Decls, installDecl())
 	ran := false
-	env.Setup = func(string, SetupOptions) (int, string, error) { ran = true; return 0, "done", nil }
+	env.Setup = func(string, console.SetupOptions) (int, string, error) { ran = true; return 0, "done", nil }
 	if _, out, _ := runDemo(env, "version", "--json"); !strings.Contains(out, `"status"`) || !strings.Contains(out, `"words"`) {
 		t.Errorf("version --json: %s", out)
 	}

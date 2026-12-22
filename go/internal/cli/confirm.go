@@ -3,16 +3,37 @@ package cli
 import (
 	"context"
 	"errors"
-	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
 	"nestbox/internal/textfmt"
 )
+
+// created follows a command that made a change needing confirmation: it
+// states the change and asks the yes/no question, and cancels the change
+// unless the answer is yes.
+func created(r *console.Run, p proposed) int {
+	if !p.Ask {
+		describe(r, p)
+		r.Say("To confirm it, run: nestbox changes confirm %s", p.ID)
+		return api.ExitOK
+	}
+	return ask(r, p, true)
+}
+
+// appliedAtOnce tells a change that needed no confirmation in one line:
+// what is true now, as its kind says it.
+func appliedAtOnce(r *console.Run, p proposed) int {
+	if p.State == "applied" {
+		r.Say("%s", appliedLine(p.Outcome))
+		return api.ExitOK
+	}
+	r.Say("%s is %s; run 'nestbox changes show %s' to follow it.", p.ID, p.State, p.ID)
+	return api.ExitOK
+}
 
 const (
 	// applyFollowWait is how long a confirmed change still being applied is
@@ -32,103 +53,35 @@ type confirmArgs struct {
 	ID string `json:"id"`
 }
 
-// hear starts hearing the interrupt and hang-up signals for a question:
-// from here on they do not end the command, which decides what they mean.
-func (r *run) hear() {
-	if r.sig != nil {
-		return
-	}
-	if r.env.Signals != nil {
-		r.sig, r.stop = r.env.Signals()
-		return
-	}
-	ch := make(chan os.Signal, 2)
-	signal.Notify(ch, os.Interrupt, syscall.SIGHUP)
-	r.sig, r.stop = ch, func() { signal.Stop(ch) }
-}
-
-// signalled reports, and takes, a signal heard and not yet taken.
-func (r *run) signalled() bool {
-	select {
-	case <-r.sig:
-		return true
-	default:
-		return false
-	}
-}
-
-// readLine waits for one line typed at a prompt or a signal: the line and
-// true, or false for end of input, a read error (a terminal that is gone), an
-// interrupt or a hang-up. A line counts only once it ends with a newline.
-func (r *run) readLine() (string, bool) {
-	if r.signalled() {
-		return "", false
-	}
-	type read struct {
-		line string
-		err  error
-	}
-	got := make(chan read, 1)
-	go func() { // left blocked if a signal comes first: the command ends soon after
-		line, err := r.in.ReadString('\n')
-		got <- read{line, err}
-	}()
-	select {
-	case g := <-got:
-		if g.err != nil || r.signalled() {
-			return "", false
-		}
-		return strings.TrimSuffix(g.line, "\n"), true
-	case <-r.sig:
-		return "", false
-	}
-}
-
-// created follows a command that made a change needing confirmation: it
-// states the change and asks the yes/no question, and cancels the change
-// unless the answer is yes.
-func (r *run) created(p proposed) int {
-	if !p.Ask {
-		r.describe(p)
-		r.say("To confirm it, run: nestbox changes confirm %s", p.ID)
-		return api.ExitOK
-	}
-	return r.ask(p, true)
-}
-
 // describe prints a change's description; a line wrapped at the window
 // continues under its own text, two cells in.
-func (r *run) describe(p proposed) {
-	r.prose().Line(0, 2, strings.TrimRight(p.Description, "\n"))
+func describe(r *console.Run, p proposed) {
+	r.Prose().Line(0, 2, strings.TrimRight(p.Description, "\n"))
 }
 
 // confirmCommand is nestbox changes confirm <id>: the warden shows the
 // pending change, the command asks the yes/no question about it, and the
 // change stays pending unless the answer is yes.
-func (r *run) confirmCommand(_ command, id string) int {
-	resp, err := r.call(opDisplay, idArgs{ID: id})
+func confirmCommand(r *console.Run, _ console.Command, id string) int {
+	resp, err := r.Call(opDisplay, idArgs{ID: id})
 	if err != nil {
-		return r.callFailed(err)
+		return r.CallFailed(err)
 	}
-	r.notices(resp)
+	r.Notices(resp)
 	if !resp.OK {
-		return r.refused(resp)
+		return r.Refused(resp)
 	}
 	var p proposed
 	if err := resp.DecodeData(&p); err != nil || p.Statement == "" {
-		return r.printError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
+		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
 			Message: "The warden showed the change without its statement."})
 	}
-	return r.ask(p, false)
+	return ask(r, p, false)
 }
 
 // question asks for the yes or no after a statement that is not itself a
 // question of one line.
 const question = "Continue?"
-
-// nothingChanged is the line of a declined change whose command names no
-// line of its own.
-const nothingChanged = "Nothing was changed."
 
 // ask states a pending change and asks the yes/no question, default no: a
 // statement of one line ends in [y/N], one of several is followed by the
@@ -136,8 +89,8 @@ const nothingChanged = "Nothing was changed."
 // and any answer but yes, end of input, an interrupt or a hang-up cancel it;
 // otherwise they leave it pending. Once the answer is yes the command sends
 // the confirmation, and a signal after that changes nothing.
-func (r *run) ask(p proposed, own bool) int {
-	r.hear()
+func ask(r *console.Run, p proposed, own bool) int {
+	r.Hear()
 	lines := strings.Split(strings.TrimRight(p.Statement, "\n"), "\n")
 	if !own && p.Source != "" {
 		source := p.Source
@@ -146,143 +99,143 @@ func (r *run) ask(p proposed, own bool) int {
 		}
 		asked := "Asked by " + source
 		if !p.Created.IsZero() {
-			asked += " at " + textfmt.Time(p.Created, r.zone)
+			asked += " at " + textfmt.Time(p.Created, r.Zone)
 		}
 		if !p.Expires.IsZero() {
-			asked += "; expires " + textfmt.Time(p.Expires, r.zone)
+			asked += "; expires " + textfmt.Time(p.Expires, r.Zone)
 		}
 		lines = append(lines, asked+".")
 	}
 	if len(lines) == 1 && strings.HasSuffix(lines[0], "?") {
 		// A statement that is itself a question of one line is asked as it is.
-		r.prose().Prompt(lines[0] + " [y/N] ")
+		r.Prose().Prompt(lines[0] + " [y/N] ")
 	} else {
 		// A statement of several lines (a diff, a note), or one that is not
 		// a question, is read first; the question is a line of its own.
 		for _, l := range lines {
-			r.prose().Line(0, 2, l)
+			r.Prose().Line(0, 2, l)
 		}
-		r.prose().Prompt(question + " [y/N] ")
+		r.Prose().Prompt(question + " [y/N] ")
 	}
-	line, ok := r.readLine()
-	if !ok || !api.IsYes(line) || r.signalled() {
+	line, ok := r.ReadLine()
+	if !ok || !api.IsYes(line) || r.Signalled() {
 		if !ok {
-			r.prose().Break()
+			r.Prose().Break()
 		}
 		if own {
-			return r.cancelOwn(p)
+			return cancelOwn(r, p)
 		}
-		r.say("The change is still pending.")
+		r.Say("The change is still pending.")
 		return api.ExitOK
 	}
-	return r.sendConfirm(p)
+	return sendConfirm(r, p)
 }
 
 // cancelOwn rejects the change the command made. It is told as cancelled
 // only once it is sure: the rejection answered, or its reply lost and the
 // change found rejected.
-func (r *run) cancelOwn(p proposed) int {
+func cancelOwn(r *console.Run, p proposed) int {
 	notCancelled := func() {
-		r.say("%s was not cancelled; run 'nestbox changes show %s' to see its state.", p.ID, p.ID)
-		r.say("Run 'nestbox changes reject %s' to cancel it while it is pending.", p.ID)
+		r.Say("%s was not cancelled; run 'nestbox changes show %s' to see its state.", p.ID, p.ID)
+		r.Say("Run 'nestbox changes reject %s' to cancel it while it is pending.", p.ID)
 	}
-	resp, err := r.call(opReject, idArgs{ID: p.ID})
+	resp, err := r.Call(opReject, idArgs{ID: p.ID})
 	if err != nil {
 		var e *api.Error
 		if errors.As(err, &e) {
-			code := r.printError(e)
+			code := r.PrintError(e)
 			notCancelled()
 			return code
 		}
-		return r.cancelUnknown(p)
+		return cancelUnknown(r, p)
 	}
-	r.notices(resp)
+	r.Notices(resp)
 	if !resp.OK {
-		r.refused(resp)
+		r.Refused(resp)
 		notCancelled()
 		return api.ExitError
 	}
 	var s stateReply
 	_ = resp.DecodeData(&s)
 	if s.State != "rejected" {
-		r.say("Change %s was not cancelled.", p.ID)
-		r.say("%s", stateLine(s, r.zone))
+		r.Say("Change %s was not cancelled.", p.ID)
+		r.Say("%s", stateLine(s, r.Zone))
 		return api.ExitError
 	}
-	r.say("%s", r.cancelled())
+	r.Say("%s", r.Cancelled())
 	return api.ExitOK
 }
 
 // cancelUnknown follows a rejection whose reply was lost: the change's
 // state, read only.
-func (r *run) cancelUnknown(p proposed) int {
-	s, ok := r.lookup(p.ID)
+func cancelUnknown(r *console.Run, p proposed) int {
+	s, ok := lookup(r, p.ID)
 	switch {
 	case ok && s.State == "rejected":
-		r.say("%s", r.cancelled())
+		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	case !ok || s.State == "pending":
-		r.say("Not known whether %s was cancelled; run 'nestbox changes show %s' to see its state.", p.ID, p.ID)
+		r.Say("Not known whether %s was cancelled; run 'nestbox changes show %s' to see its state.", p.ID, p.ID)
 		return api.ExitError
 	}
-	r.say("Change %s was not cancelled.", p.ID)
-	r.say("%s", stateLine(s, r.zone))
+	r.Say("Change %s was not cancelled.", p.ID)
+	r.Say("%s", stateLine(s, r.Zone))
 	return api.ExitError
 }
 
 // sendConfirm sends the confirmation once the answer was yes and waits for
 // the warden's answer.
-func (r *run) sendConfirm(p proposed) int {
-	resp, err := r.call(opConfirm, confirmArgs{ID: p.ID})
+func sendConfirm(r *console.Run, p proposed) int {
+	resp, err := r.Call(opConfirm, confirmArgs{ID: p.ID})
 	if err != nil {
 		var e *api.Error
 		if errors.As(err, &e) {
-			exit := r.printError(e)
-			r.say("The confirmation did not reach the warden; change %s is still pending. Run nestbox changes confirm %s.",
+			exit := r.PrintError(e)
+			r.Say("The confirmation did not reach the warden; change %s is still pending. Run nestbox changes confirm %s.",
 				p.ID, p.ID)
 			return exit
 		}
-		return r.confirmUnknown(p)
+		return confirmUnknown(r, p)
 	}
-	r.notices(resp)
+	r.Notices(resp)
 	if !resp.OK {
-		return r.refused(resp)
+		return r.Refused(resp)
 	}
 	var s stateReply
 	if err := resp.DecodeData(&s); err != nil {
-		return r.printError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
+		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
 			Message: "The warden's answer could not be read."})
 	}
-	return r.finishConfirmed(s, resp)
+	return finishConfirmed(r, s, resp)
 }
 
 // finishConfirmed prints what became of a confirmed change; only an applied
 // change is success. A change still being applied is followed until it ends
 // or the wait is over; one still applying then is not a failure: the line
 // says how to look.
-func (r *run) finishConfirmed(s stateReply, resp api.Response) int {
+func finishConfirmed(r *console.Run, s stateReply, resp api.Response) int {
 	if s.State == "applying" {
-		s, resp = r.followApply(s, resp)
+		s, resp = followApply(r, s, resp)
 	}
 	code := api.ExitError
 	if s.State == "applied" || s.State == "applying" {
 		code = api.ExitOK
 	}
-	if r.json {
-		if r.printJSON(resp.Data) != api.ExitOK {
+	if r.JSON {
+		if r.PrintJSON(resp.Data) != api.ExitOK {
 			return api.ExitError
 		}
 		return code
 	}
 	switch {
 	case s.State == "applied":
-		r.say("%s", appliedLine(s.Outcome))
+		r.Say("%s", appliedLine(s.Outcome))
 	case s.State == "applying" && s.Outcome != "":
-		r.say("%s", s.Outcome)
+		r.Say("%s", s.Outcome)
 	case s.State == "applying":
-		r.say("%s is still being applied; run 'nestbox changes show %s' to follow it.", s.ID, s.ID)
+		r.Say("%s is still being applied; run 'nestbox changes show %s' to follow it.", s.ID, s.ID)
 	default:
-		r.say("%s", stateLine(s, r.zone))
+		r.Say("%s", stateLine(s, r.Zone))
 	}
 	return code
 }
@@ -297,27 +250,18 @@ func appliedLine(outcome string) string {
 	return "The change is applied."
 }
 
-// cancelled is the line of a change the command made and the answer did not
-// confirm: the command's own ("Not added."), else that nothing changed.
-func (r *run) cancelled() string {
-	if r.cmd.Cancelled != "" {
-		return r.cmd.Cancelled
-	}
-	return nothingChanged
-}
-
 // followApply reads a confirmed change's state, read only and printing
 // nothing, until it is no longer applying or applyFollowWait has passed; it
 // returns the last state read.
-func (r *run) followApply(s stateReply, resp api.Response) (stateReply, api.Response) {
+func followApply(r *console.Run, s stateReply, resp api.Response) (stateReply, api.Response) {
 	wait := applyFollowWait
-	if r.env.FollowScale > 0 {
-		wait = time.Duration(float64(wait) * r.env.FollowScale)
+	if r.Env.FollowScale > 0 {
+		wait = time.Duration(float64(wait) * r.Env.FollowScale)
 	}
-	ctx, cancel := clock.WithTimeout(context.Background(), r.env.Clock, wait)
+	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, wait)
 	defer cancel()
-	for clock.Sleep(ctx, r.env.Clock, applyFollowPoll) == nil {
-		next, nresp, ok := r.lookupResp(s.ID)
+	for clock.Sleep(ctx, r.Env.Clock, applyFollowPoll) == nil {
+		next, nresp, ok := lookupResp(r, s.ID)
 		if !ok {
 			continue
 		}
@@ -333,13 +277,13 @@ func (r *run) followApply(s stateReply, resp api.Response) (stateReply, api.Resp
 // state with the read-only operation, which never draws a new code. Pending
 // may be the confirmation still on its way, so it and no answer are an
 // unknown result.
-func (r *run) confirmUnknown(p proposed) int {
-	s, ok := r.lookup(p.ID)
+func confirmUnknown(r *console.Run, p proposed) int {
+	s, ok := lookup(r, p.ID)
 	if !ok || s.State == "pending" {
-		r.say("Not known whether %s was applied; run 'nestbox changes show %s' to see its state.", p.ID, p.ID)
+		r.Say("Not known whether %s was applied; run 'nestbox changes show %s' to see its state.", p.ID, p.ID)
 		return api.ExitError
 	}
-	r.say("%s", stateLine(s, r.zone))
+	r.Say("%s", stateLine(s, r.Zone))
 	if s.State == "applied" {
 		return api.ExitOK
 	}
@@ -348,14 +292,14 @@ func (r *run) confirmUnknown(p proposed) int {
 
 // lookup reads a change's state, printing nothing; false when it could not
 // be read.
-func (r *run) lookup(id string) (stateReply, bool) {
-	s, _, ok := r.lookupResp(id)
+func lookup(r *console.Run, id string) (stateReply, bool) {
+	s, _, ok := lookupResp(r, id)
 	return s, ok
 }
 
 // lookupResp is lookup with the warden's answer as well.
-func (r *run) lookupResp(id string) (stateReply, api.Response, bool) {
-	resp, err := r.call(opStatus, idArgs{ID: id})
+func lookupResp(r *console.Run, id string) (stateReply, api.Response, bool) {
+	resp, err := r.Call(opStatus, idArgs{ID: id})
 	var s stateReply
 	if err != nil || !resp.OK || resp.DecodeData(&s) != nil || s.State == "" {
 		return stateReply{}, api.Response{}, false

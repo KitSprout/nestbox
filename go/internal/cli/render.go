@@ -10,6 +10,35 @@ import (
 	"nestbox/internal/textfmt"
 )
 
+// renderJSON prints a reply as indented JSON: the fallback renderer of a
+// command that declares none.
+func renderJSON(reply json.RawMessage, out decl.Out) error {
+	var v any
+	if err := json.Unmarshal(reply, &v); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	out.Verbatim(string(b))
+	return nil
+}
+
+// declaredKeys lists the settings keys every module declares, in the order of
+// the declarations, for the commands that run without a warden.
+func declaredKeys(decls []*decl.Decl) json.RawMessage {
+	rows := []decl.KeyRow{}
+	for _, d := range decls {
+		for _, k := range d.Keys() {
+			rows = append(rows, decl.KeyRow{Name: k.Name(), Default: k.Default(), Scope: k.Scope().String(),
+				Confirmation: k.Confirm().String(), Effect: k.Effect().String(), Description: k.Doc(), Reserved: k.Reserved()})
+		}
+	}
+	b, _ := json.Marshal(decl.KeysForm{Keys: rows})
+	return b
+}
+
 // Operation names the command line acts on itself: the confirmation of a
 // change by a yes at a terminal.
 const (

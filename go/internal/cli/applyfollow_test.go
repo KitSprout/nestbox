@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 )
 
 // slowApply answers a confirmation with the state applying and then answers
@@ -59,7 +60,7 @@ func followedScaled(t *testing.T, states []string, scale float64, extra ...strin
 	c := &slowApply{warden: w, states: states}
 	clk, stop := pumpClock()
 	var out, errOut safeBuffer
-	env := Env{Decls: w.h.W.Declarations(), Client: c, Stdin: &typist{out: &out, err: &errOut, lines: typed{right}},
+	env := console.Env{Decls: w.h.W.Declarations(), Client: c, Stdin: &typist{out: &out, err: &errOut, lines: typed{right}},
 		Stdout: &out, Stderr: &errOut, Terminal: true, Zone: time.UTC, Clock: clk, FollowScale: scale}
 	code := Run(env, append([]string{"changes", "confirm", id}, extra...))
 	stop()

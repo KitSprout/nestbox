@@ -1,4 +1,4 @@
-package cli
+package extcmd
 
 import (
 	"errors"
@@ -6,60 +6,66 @@ import (
 	"strings"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/extension"
 )
 
+// steps adds, updates and prepares extensions again for this command.
+func steps(r *console.Run) extension.Steps {
+	return extension.Steps{Lay: r.Env.Layout, Clock: r.Env.Clock, Host: host(r), Environ: r.Env.Environ(), Out: r.Env.Stderr}
+}
+
 // fetch gets a version of the extension at address, the highest when
 // version is "", and checks it; nil, with the reason in the report, when it
 // cannot be fetched.
-func (r *run) fetch(address, version string) (*extension.Fetched, extension.Report) {
-	return extension.Git{Env: r.env.Environ(), Clock: r.env.Clock}.Get(r.env.Layout, address, version, r.extensionHost())
+func fetch(r *console.Run, address, version string) (*extension.Fetched, extension.Report) {
+	return extension.Git{Env: r.Env.Environ(), Clock: r.Env.Clock}.Get(r.Env.Layout, address, version, host(r))
 }
 
-// runExtensionsUpdate updates one extension, or every one, to its latest
+// Update updates one extension, or every one, to its latest
 // version, or takes one back to its previous version; it asks only for
 // what the new version adds.
-func runExtensionsUpdate(r *run, c command, p parsed) int {
-	_, back := p.flags["back"]
+func Update(r *console.Run, c console.Command, p console.Parsed) int {
+	_, back := p.Flags["back"]
 	switch {
-	case len(p.args) > 1:
-		return r.usage(&c, "unexpected argument %q", p.args[1])
-	case back && len(p.args) == 0:
-		return r.usage(&c, "option --back: name the extension to take back")
+	case len(p.Args) > 1:
+		return r.Usage(&c, "unexpected argument %q", p.Args[1])
+	case back && len(p.Args) == 0:
+		return r.Usage(&c, "option --back: name the extension to take back")
 	}
-	if e := r.ownTerminal(); e != nil {
-		return r.printError(e)
+	if e := ownTerminal(r); e != nil {
+		return r.PrintError(e)
 	}
-	names := p.args
+	names := p.Args
 	if len(names) == 0 {
-		for _, x := range extension.List(r.env.Layout, r.extensionHost()) {
+		for _, x := range extension.List(r.Env.Layout, host(r)) {
 			names = append(names, x.Name)
 		}
 	}
 	if len(names) == 0 {
-		return r.result("No extensions installed.")
+		return r.Result("No extensions installed.")
 	}
 	var done []string
 	code := api.ExitOK
 	for _, name := range names {
-		said, e := r.updateExtension(name, back)
+		said, e := update(r, name, back)
 		if e != nil {
-			code = r.printError(e)
+			code = r.PrintError(e)
 			continue
 		}
 		done = append(done, said)
 	}
 	if len(done) > 0 {
-		r.result("%s", strings.Join(done, "\n"))
+		r.Result("%s", strings.Join(done, "\n"))
 	}
 	return code
 }
 
-// updateExtension updates one extension, or takes it back, and says what
+// update updates one extension, or takes it back, and says what
 // it did.
-func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
-	x, e := r.openExtension(name)
+func update(r *console.Run, name string, back bool) (string, *api.Error) {
+	x, e := open(r, name)
 	if e != nil {
 		return "", e
 	}
@@ -68,13 +74,13 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 			return "", failure("%s cannot be used: %s", name, strings.TrimSuffix(x.Problem+"; "+x.Fix, "; "))
 		}
 		if back {
-			return "", failure("%s runs in place from %s and has no previous version", name, r.home(x.Record.Source.Address))
+			return "", failure("%s runs in place from %s and has no previous version", name, r.Home(x.Record.Source.Address))
 		}
-		said := fmt.Sprintf("%s runs in place from %s; a change there takes effect at once", name, r.home(x.Record.Source.Address))
+		said := fmt.Sprintf("%s runs in place from %s; a change there takes effect at once", name, r.Home(x.Record.Source.Address))
 		if len(x.Manifest.Environment) == 0 {
 			return said + ".", nil
 		}
-		return r.prepareAgain(x, said)
+		return prepareAgain(r, x, said)
 	}
 	from, to := x.Record.Version, x.Record.Previous
 	var rep extension.Report
@@ -83,14 +89,14 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 	case back && to == "":
 		return "", failure("%s has no previous version to go back to", name)
 	case back: // it was prepared, and is not prepared again
-		rep = extension.CheckPrepared(r.env.Layout.ExtensionVersion(name, to), r.extensionHost(), x.Record.PreviousEnvironment)
+		rep = extension.CheckPrepared(r.Env.Layout.ExtensionVersion(name, to), host(r), x.Record.PreviousEnvironment)
 	default:
-		if f, rep = r.fetch(x.Record.Source.Address, ""); f != nil {
+		if f, rep = fetch(r, x.Record.Source.Address, ""); f != nil {
 			defer f.Discard()
 			to = f.Version
 		}
 		if f != nil && to == from && x.Problem == extension.EnvMissing && x.Manifest != nil {
-			return r.prepareAgain(x, fmt.Sprintf("%s is up to date (version %s)", name, from))
+			return prepareAgain(r, x, fmt.Sprintf("%s is up to date (version %s)", name, from))
 		}
 		if f != nil && to == from && x.Problem != "" {
 			return "", failure("%s is up to date (version %s) but cannot be used: %s", name, from, strings.TrimSuffix(x.Problem+"; "+x.Fix, "; "))
@@ -105,21 +111,21 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 	if !rep.OK() {
 		return "", failure("%s stays at version %s: %s", name, from, strings.Join(rep.Problems, "; "))
 	}
-	rec, ok, e := r.askNew(x, rep.Manifest, to)
+	rec, ok, e := askNew(r, x, rep.Manifest, to)
 	switch {
 	case e != nil:
 		return "", e
 	case !ok:
-		return r.cancelled(), nil
+		return r.Cancelled(), nil
 	}
-	if err := r.steps().Update(name, rec, rep.Manifest, from, f); err != nil {
+	if err := steps(r).Update(name, rec, rep.Manifest, from, f); err != nil {
 		var np *extension.NotPrepared
 		if errors.As(err, &np) {
 			return "", failure("%s stays at version %s: version %s: %s", name, from, to, err.Error())
 		}
 		return "", failure("%s stays at version %s: %v", name, from, err)
 	}
-	r.extensionLog("extension.update", "an extension's version was changed", name, "from", from, "to", to)
+	record(r, "extension.update", "an extension's version was changed", name, "from", from, "to", to)
 	if back {
 		return fmt.Sprintf("%s went back from version %s to %s, with its data as it was.", name, from, to), nil
 	}
@@ -128,8 +134,8 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 
 // prepareAgain prepares an installed extension again where it is, and says
 // so after said.
-func (r *run) prepareAgain(x *extension.Installed, said string) (string, *api.Error) {
-	env, err := r.steps().PrepareAgain(x)
+func prepareAgain(r *console.Run, x *extension.Installed, said string) (string, *api.Error) {
+	env, err := steps(r).PrepareAgain(x)
 	var np *extension.NotPrepared
 	switch {
 	case errors.As(err, &np):
@@ -137,26 +143,26 @@ func (r *run) prepareAgain(x *extension.Installed, said string) (string, *api.Er
 	case err != nil:
 		return "", failure("%s was not changed: %v", x.Name, err)
 	}
-	r.extensionLog("extension.prepare", "an extension's environment was prepared", x.Name, "environment", env)
+	record(r, "extension.prepare", "an extension's environment was prepared", x.Name, "environment", env)
 	return fmt.Sprintf("%s; its environment was prepared with %s.", said, env), nil
 }
 
 // askNew carries the settings and what Claude may run over to the manifest
 // m of version, and asks, in the menu, only when m has an action or a
 // setting without a value that the record does not know; false: cancelled.
-func (r *run) askNew(x *extension.Installed, m *extension.Manifest, version string) (extension.Record, bool, *api.Error) {
+func askNew(r *console.Run, x *extension.Installed, m *extension.Manifest, version string) (extension.Record, bool, *api.Error) {
 	rec, y, now, missing, asks := extask.Carry(x, m)
 	if !asks {
 		return rec, true, nil
 	}
-	dir, err := r.env.Getwd()
+	dir, err := r.Env.Getwd()
 	if err != nil {
 		return rec, false, failure("The current folder cannot be read: %v", err)
 	}
-	r.prose().Heading(fmt.Sprintf("%s %s adds", x.Name, version))
-	ask := r.asker(dir)
+	r.Prose().Heading(fmt.Sprintf("%s %s adds", x.Name, version))
+	ask := asker(r, dir)
 	ask.Done = "Update " + x.Name
-	a, ok, shown := r.extensionMenu(ask, x.Name, m, y)
+	a, ok, shown := menu(r, ask, x.Name, m, y)
 	switch {
 	case shown:
 		rec.Settings, rec.Allowed = a.Settings, a.Allowed
@@ -165,8 +171,8 @@ func (r *run) askNew(x *extension.Installed, m *extension.Manifest, version stri
 		return rec, false, &api.Error{Code: "no_menu", Exit: api.ExitError, Message: fmt.Sprintf("%s needs a value for %q, "+
 			"which is given in a menu, and this terminal cannot show one; run 'nestbox extensions update %s' in a terminal window", x.Name, missing, x.Name)}
 	}
-	r.prose().Fields(ask.Rows(m, now))
-	r.prose().Blank()
-	r.hear()
+	r.Prose().Fields(ask.Rows(m, now))
+	r.Prose().Blank()
+	r.Hear()
 	return rec, ask.Yes(fmt.Sprintf("Update %s with these settings?", x.Name)), nil
 }
