@@ -35,8 +35,8 @@ def folder():
 
 
 def files():
-    """The entries' files; a hidden one is none."""
-    return [f for f in folder().glob("*.txt") if not f.name.startswith(".")] if folder().is_dir() else []
+    """The entries' files; a hidden one is none, nor is a link to nothing."""
+    return [f for f in folder().glob("*.txt") if f.is_file() and not f.name.startswith(".")]
 
 
 def entry(name):

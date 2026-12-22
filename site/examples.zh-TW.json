@@ -48,8 +48,8 @@
     "to": "新增一則筆記。"
   },
   "notes add/details/1": {
-    "en": "A note is never written over: a name that is taken is an error. The note is the file `<name>.txt`, so its name is one line without a slash that does not start with a dot.",
-    "to": "不會覆寫已有的筆記：名稱已經用過時會出錯。筆記就是檔案 `<name>.txt`，所以名稱只能有一行，不能有斜線，也不能以點開頭。"
+    "en": "A note is never written over: a name that is taken is an error. The note is the file `<name>.txt`, so its name is one line without a slash or a tab, and does not start with a dot.",
+    "to": "不會覆寫已有的筆記：名稱已經用過時會出錯。筆記就是檔案 `<name>.txt`，所以名稱只能有一行，不能有斜線或 Tab，也不能以點開頭。"
   },
   "notes add/arguments/<text>": {
     "en": "what to remember; in quotes when it is more than one word",

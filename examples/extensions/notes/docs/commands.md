@@ -51,7 +51,7 @@ call Dana
 
 Add a note.
 
-A note is never written over: a name that is taken is an error. The note is the file `<name>.txt`, so its name is one line without a slash that does not start with a dot.
+A note is never written over: a name that is taken is an error. The note is the file `<name>.txt`, so its name is one line without a slash or a tab, and does not start with a dot.
 
 Kind: action.
 

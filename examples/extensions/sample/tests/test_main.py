@@ -51,9 +51,10 @@ class Sample(unittest.TestCase):
         self.run_it("clear")
         self.assertEqual(self.entries(), [])
 
-    def test_a_hidden_file_is_no_entry(self):
+    def test_a_hidden_file_and_a_link_to_nothing_are_no_entries(self):
         self.add("x")
         (self.dir / ".kept.txt").write_text("y")
+        (self.dir / "gone.txt").symlink_to(self.dir / "nothing")
         self.assertEqual(len(self.entries()), 1)
         self.run_it("clear")
         self.assertTrue((self.dir / ".kept.txt").exists())
