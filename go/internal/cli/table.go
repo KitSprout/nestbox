@@ -15,9 +15,8 @@ import (
 // from its synopsis.
 type command struct {
 	decl.Command
-	module string
-	words  []string
-	pos    []positional
+	words []string
+	pos   []positional
 	// ext is set for a command of an installed extension: the extension, the
 	// command as its manifest declares it, and what each argument is.
 	ext        *extension.Installed
@@ -54,7 +53,7 @@ func newTable(decls []*decl.Decl) *table {
 			t.about[n.Name] = n.About
 		}
 		for _, c := range d.Commands() {
-			t.cmds = append(t.cmds, command{Command: c, module: d.Module(), words: strings.Fields(c.Name),
+			t.cmds = append(t.cmds, command{Command: c, words: strings.Fields(c.Name),
 				pos: positionals(c)})
 		}
 	}

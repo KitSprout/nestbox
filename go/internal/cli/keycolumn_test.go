@@ -19,7 +19,7 @@ func TestAListsKeyColumnIsNeverCutAndAColumnWithNoValueStillShows(t *testing.T) 
 	json.Unmarshal([]byte(`[{"state":"x","name":"usage.something.very_long_key_name","text":"a meaning that is long enough to be cut"}]`), &rows)
 	var buf bytes.Buffer
 	r := &run{out: textfmt.New(&buf, textfmt.Styled, 80), zone: time.UTC}
-	cols := shownColumns(r, l, rows)
+	cols := l.Columns
 	if len(cols) != 4 {
 		t.Fatalf("columns %+v", cols)
 	}

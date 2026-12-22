@@ -139,33 +139,54 @@ type run struct {
 	filtered bool
 	zone     *time.Location
 	// cmd is the command being run.
-	cmd  command
-	in   *bufio.Reader // what is typed at the questions of one command
-	sig  <-chan os.Signal
-	stop func()
+	cmd command
+	// ownWords are the first words of nestbox's own commands, the removed
+	// ones included: an old word still answers with its new form.
+	ownWords []string
+	in       *bufio.Reader // what is typed at the questions
+	sig      <-chan os.Signal
+	stop     func()
 }
 
 // Run runs the command named by args (the words after nestbox) and returns
 // the exit code.
 func Run(env Env, args []string) int {
+	r := newRun(env, args)
+	defer r.close()
+	r.ownWords = ownWords(r.t)
+	return r.dispatch(args)
+}
+
+// newRun makes the run of a command line. What env leaves nil is the
+// process's own, but for the input, which is then empty.
+func newRun(env Env, args []string) *run {
 	if env.Stdin == nil {
 		env.Stdin = strings.NewReader("")
 	}
 	if env.Clock == nil {
 		env.Clock = clock.Real()
 	}
-	r := &run{env: env, t: newTable(env.Decls), zone: env.Zone, limit: -1, cid: logx.NewCID(env.Clock.Now())}
+	if env.Zone == nil {
+		env.Zone = time.Local
+	}
+	if env.Getwd == nil {
+		env.Getwd = os.Getwd
+	}
+	if env.Environ == nil {
+		env.Environ = os.Environ
+	}
+	r := &run{env: env, t: newTable(env.Decls), zone: env.Zone, limit: -1, cid: logx.NewCID(env.Clock.Now()),
+		in: bufio.NewReader(env.Stdin)}
 	r.out, r.errOut = streams(env, args)
 	r.out.SetHints(r.errOut)
-	if r.zone == nil {
-		r.zone = time.Local
+	return r
+}
+
+// close ends the run: the signals are the process's own again.
+func (r *run) close() {
+	if r.stop != nil {
+		r.stop()
 	}
-	defer func() {
-		if r.stop != nil {
-			r.stop()
-		}
-	}()
-	return r.dispatch(args)
 }
 
 // streams makes the renderers of the two streams: each as the environment
@@ -821,40 +842,6 @@ func (r *run) appliedAtOnce(p proposed) int {
 	return api.ExitOK
 }
 
-func asError(err error, target **api.Error) bool { return errors.As(err, target) }
-
-// oneLineChange is a change's description as one line, "<change> (<target>)."
-// with "; takes effect <when>" where that is not at once, and the description's
-// other lines (notes) apart; "" when the description has no change line.
-func oneLineChange(desc string) (string, []string) {
-	var target, change, timing string
-	var notes []string
-	for _, l := range strings.Split(strings.TrimRight(desc, "\n"), "\n") {
-		switch {
-		case strings.HasPrefix(l, "Change: "):
-			change = strings.TrimPrefix(l, "Change: ")
-		case strings.HasPrefix(l, "Target: "):
-			target = strings.TrimPrefix(l, "Target: ")
-		case strings.HasPrefix(l, "Takes effect: "):
-			timing = strings.TrimPrefix(l, "Takes effect: ")
-		case strings.HasPrefix(l, "Change ") || strings.HasPrefix(l, "Source: "):
-		case l != "":
-			notes = append(notes, l)
-		}
-	}
-	if change == "" {
-		return "", nil
-	}
-	line := change
-	if target != "" {
-		line += " (" + target + ")"
-	}
-	if timing != "" && timing != "now" {
-		line += "; takes effect " + timing
-	}
-	return line + ".", notes
-}
-
 // declaredKeys lists the settings keys every module declares, in the order of
 // the declarations, for the commands that run without a warden.
 func declaredKeys(decls []*decl.Decl) json.RawMessage {
@@ -909,7 +896,7 @@ func runVersion(r *run, c command, p parsed) int {
 	}
 	to, done := r.switching()
 	if r.json {
-		return r.emitJSON(VersionForm{Version: r.env.Version, Test: r.env.TestBuild, Words: r.builtinWords(),
+		return r.emitJSON(VersionForm{Version: r.env.Version, Test: r.env.TestBuild, Words: r.ownWords,
 			SwitchForm: api.SwitchForm{SwitchingTo: to, SwitchingDoneAt: done}, Schema: answerSchema})
 	}
 	line := "nestbox " + r.env.Version
@@ -991,7 +978,7 @@ func runSetup(r *run, c command, p parsed) int {
 		return api.ExitError
 	}
 	opts.JSON = r.json
-	if names := extension.Clashes(r.env.Layout, r.builtinWords()); c.Name == "install" && len(names) > 0 {
+	if names := extension.Clashes(r.env.Layout, r.ownWords); c.Name == "install" && len(names) > 0 {
 		return r.printError(&api.Error{Code: "extension_name_clash", Exit: api.ExitError, Message: fmt.Sprintf("nestbox %s has a command "+
 			"of its own named %s, which an installed extension is named; run 'nestbox extensions remove %[2]s', then add it again with "+
 			"--as <name>, before installing it", r.env.Version, names[0])})

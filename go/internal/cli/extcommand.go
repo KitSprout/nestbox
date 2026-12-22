@@ -21,6 +21,16 @@ import (
 // codeExtension is the reason code of an extension's command that failed.
 const codeExtension = "extension_failed"
 
+// failure is the error of an extension's command that failed.
+func failure(format string, a ...any) *api.Error {
+	return &api.Error{Code: codeExtension, Exit: api.ExitError, Message: fmt.Sprintf(format, a...)}
+}
+
+// unusable is the error of an extension that cannot be installed or run.
+func unusable(format string, a ...any) *api.Error {
+	return &api.Error{Code: "extension_unusable", Exit: api.ExitError, Message: fmt.Sprintf(format, a...)}
+}
+
 // installed opens an installed extension and adds its commands to the table,
 // so that they are found, parsed and explained like nestbox's own; nil when
 // no extension has the name.
@@ -158,7 +168,7 @@ func (r *run) extensionProblem(x *extension.Installed) int {
 	if x.Fix != "" {
 		msg += "; " + x.Fix
 	}
-	return r.printError(&api.Error{Code: "extension_unusable", Exit: api.ExitError, Message: msg})
+	return r.printError(unusable("%s", msg))
 }
 
 // runExtension runs an extension's command for a person at a terminal, a
@@ -169,8 +179,7 @@ func (r *run) runExtension(c command, p parsed) int {
 	case x.Problem != "":
 		return r.extensionProblem(x)
 	case c.extCommand.Disabled != "":
-		return r.printError(&api.Error{Code: "extension_unusable", Exit: api.ExitError,
-			Message: name + " is turned off: " + c.extCommand.Disabled})
+		return r.printError(unusable("%s is turned off: %s", name, c.extCommand.Disabled))
 	}
 	flags := map[string]string{}
 	for f, v := range p.flags {
@@ -181,7 +190,7 @@ func (r *run) runExtension(c command, p parsed) int {
 			flags[f] = extension.On
 		}
 	}
-	dir, err := r.getwd()
+	dir, err := r.env.Getwd()
 	if err != nil {
 		return r.printError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
 			Message: "The current folder cannot be read: " + err.Error() + "."})
@@ -219,11 +228,7 @@ func (r *run) mayRun(c command, session bool) *api.Error {
 }
 
 func (r *run) startExtension(c command, values extension.Values, dir string, session bool) int {
-	environ := r.env.Environ
-	if environ == nil {
-		environ = os.Environ
-	}
-	do := extension.Run{Ext: c.ext, Command: c.extCommand, Values: values, Caller: extension.ByUser, Dir: dir, Environ: environ(),
+	do := extension.Run{Ext: c.ext, Command: c.extCommand, Values: values, Caller: extension.ByUser, Dir: dir, Environ: r.env.Environ(),
 		Stdin: r.env.Stdin, Stderr: r.env.Stderr, Timeout: c.extCommand.Limit(), Clock: r.env.Clock,
 		Apart: c.extCommand.Kind == extension.Query || !r.env.Terminal}
 	if session {
@@ -317,13 +322,6 @@ type toldWriter struct {
 func (t *toldWriter) Write(p []byte) (int, error) {
 	t.any = t.any || len(bytes.TrimSpace(p)) > 0
 	return t.w.Write(p)
-}
-
-func (r *run) getwd() (string, error) {
-	if r.env.Getwd != nil {
-		return r.env.Getwd()
-	}
-	return os.Getwd()
 }
 
 // extensionRows are the lines of the help's list of extensions.

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,7 +28,7 @@ func runExtensions(r *run, c command, p parsed) int {
 }
 
 func (r *run) extensionFailed(what string, err error) int {
-	return r.printError(&api.Error{Code: codeExtension, Exit: api.ExitError, Message: what + ": " + err.Error() + "."})
+	return r.printError(failure("%s: %v.", what, err))
 }
 
 // ownTerminal refuses a command that asks a person: run by a session, from a
@@ -64,7 +63,7 @@ func runExtensionsAdd(r *run, c command, p parsed) int {
 	if e := r.ownTerminal(); e != nil {
 		return r.printError(e)
 	}
-	dir, err := r.getwd()
+	dir, err := r.env.Getwd()
 	if err != nil {
 		return r.extensionFailed("The current folder cannot be read", err)
 	}
@@ -125,8 +124,7 @@ func runExtensionsAdd(r *run, c command, p parsed) int {
 	case taken != "":
 		return r.printError(&api.Error{Code: "name_taken", Exit: api.ExitError, Message: taken})
 	case errors.As(err, &np):
-		return r.printError(&api.Error{Code: "extension_unusable", Exit: api.ExitError,
-			Message: fmt.Sprintf("%s cannot be installed: %s", name, err.Error())})
+		return r.printError(unusable("%s cannot be installed: %v", name, err))
 	case err != nil:
 		return r.extensionFailed(name+" was not added", err)
 	}
@@ -167,13 +165,12 @@ func (r *run) notInstallable(what string, rep extension.Report) int {
 		r.errf("%s cannot be installed", what)
 		return api.ExitError
 	}
-	return r.printError(&api.Error{Code: "extension_unusable", Exit: api.ExitError,
-		Message: fmt.Sprintf("%s cannot be installed: %s", what, strings.Join(rep.Problems, "; "))})
+	return r.printError(unusable("%s cannot be installed: %s", what, strings.Join(rep.Problems, "; ")))
 }
 
 // nameTaken says why an extension cannot have the name; "" when it can.
 func (r *run) nameTaken(name string) string {
-	if extension.Reserved(name, r.builtinWords()) {
+	if extension.Reserved(name, r.ownWords) {
 		return fmt.Sprintf("%q is a word of nestbox's own", name)
 	}
 	if _, err := extension.Open(r.env.Layout, r.extensionHost(), name); !errors.Is(err, extension.ErrNotInstalled) {
@@ -228,10 +225,7 @@ func (r *run) noMenu(why, command string) int {
 
 // asker asks questions where this command writes its own words.
 func (r *run) asker(dir string) extask.Asker {
-	if r.in == nil {
-		r.in = bufio.NewReader(r.env.Stdin)
-	}
-	k := extask.Asker{Out: r.prose(), ReadLine: func() (string, bool) { return r.readLine(r.in) }, Home: r.env.Layout.Home, Dir: dir}
+	k := extask.Asker{Out: r.prose(), ReadLine: r.readLine, Home: r.env.Layout.Home, Dir: dir}
 	if r.env.Folders != nil {
 		k.Folders = r.env.Folders()
 	}
@@ -265,7 +259,7 @@ func runExtensionsSet(r *run, c command, p parsed) int {
 	case x.Manifest == nil:
 		return r.extensionProblem(x)
 	}
-	dir, err := r.getwd()
+	dir, err := r.env.Getwd()
 	if err != nil {
 		return r.extensionFailed("The current folder cannot be read", err)
 	}
@@ -292,7 +286,7 @@ func runExtensionsSet(r *run, c command, p parsed) int {
 	}
 	unlock, err := extension.TryLockExtension(r.env.Layout, x.Name) // an update being prepared would write over it
 	if err != nil {
-		return r.printError(&api.Error{Code: codeExtension, Exit: api.ExitError, Message: err.Error()})
+		return r.printError(failure("%v", err))
 	}
 	defer unlock()
 	release, err := extension.Lock(r.env.Layout, r.env.Clock)
@@ -340,7 +334,7 @@ func runExtensionsRemove(r *run, c command, p parsed) int {
 	}
 	unlock, err := extension.TryLockExtension(r.env.Layout, x.Name)
 	if err != nil {
-		return r.printError(&api.Error{Code: codeExtension, Exit: api.ExitError, Message: err.Error()})
+		return r.printError(failure("%v", err))
 	}
 	defer unlock()
 	release, err := extension.Lock(r.env.Layout, r.env.Clock)

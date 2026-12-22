@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"nestbox/internal/api"
@@ -14,28 +12,10 @@ import (
 // extensionHost is the host as an extension is checked against it.
 func (r *run) extensionHost() extension.Host { return extension.ThisHost(r.env.Version) }
 
-// builtinWords are the first words of nestbox's own commands, the removed
-// ones included: an old word still answers with its new form.
-func (r *run) builtinWords() []string {
-	var out []string
-	add := func(w string) {
-		if !slices.Contains(out, w) {
-			out = append(out, w)
-		}
-	}
-	for _, c := range r.t.cmds {
-		add(c.words[0])
-	}
-	for _, f := range removedForms {
-		add(f.Words[0])
-	}
-	return out
-}
-
 // localPath is a path the user typed as a whole path: ~ is the home folder
 // and a relative one starts at the current folder.
 func (r *run) localPath(p string) (string, error) {
-	dir, err := r.getwd()
+	dir, err := r.env.Getwd()
 	if err != nil && !filepath.IsAbs(p) {
 		return "", err
 	}
@@ -80,8 +60,7 @@ func runExtensionsCheck(r *run, c command, p parsed) int {
 		}
 	}
 	if !f.OK {
-		f.Error = &api.Error{Code: "extension_unusable", Exit: api.ExitError,
-			Message: fmt.Sprintf("%s cannot be installed: %s", what, strings.Join(f.Problems, "; "))}
+		f.Error = unusable("%s cannot be installed: %s", what, strings.Join(f.Problems, "; "))
 	}
 	if r.json {
 		if code := r.emitJSON(f); code != api.ExitOK || f.OK {

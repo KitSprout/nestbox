@@ -1,8 +1,8 @@
 package cli
 
 import (
-	"bufio"
 	"context"
+	"errors"
 	"os"
 	"os/signal"
 	"strings"
@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/textfmt"
 )
 
 const (
@@ -59,7 +60,7 @@ func (r *run) signalled() bool {
 // readLine waits for one line typed at a prompt or a signal: the line and
 // true, or false for end of input, a read error (a terminal that is gone), an
 // interrupt or a hang-up. A line counts only once it ends with a newline.
-func (r *run) readLine(in *bufio.Reader) (string, bool) {
+func (r *run) readLine() (string, bool) {
 	if r.signalled() {
 		return "", false
 	}
@@ -69,7 +70,7 @@ func (r *run) readLine(in *bufio.Reader) (string, bool) {
 	}
 	got := make(chan read, 1)
 	go func() { // left blocked if a signal comes first: the command ends soon after
-		line, err := in.ReadString('\n')
+		line, err := r.in.ReadString('\n')
 		got <- read{line, err}
 	}()
 	select {
@@ -145,10 +146,10 @@ func (r *run) ask(p proposed, own bool) int {
 		}
 		asked := "Asked by " + source
 		if !p.Created.IsZero() {
-			asked += " at " + stamp(p.Created, r.zone)
+			asked += " at " + textfmt.Time(p.Created, r.zone)
 		}
 		if !p.Expires.IsZero() {
-			asked += "; expires " + stamp(p.Expires, r.zone)
+			asked += "; expires " + textfmt.Time(p.Expires, r.zone)
 		}
 		lines = append(lines, asked+".")
 	}
@@ -163,7 +164,7 @@ func (r *run) ask(p proposed, own bool) int {
 		}
 		r.prose().Prompt(question + " [y/N] ")
 	}
-	line, ok := r.readLine(bufio.NewReader(r.env.Stdin))
+	line, ok := r.readLine()
 	if !ok || !api.IsYes(line) || r.signalled() {
 		if !ok {
 			r.prose().Break()
@@ -181,7 +182,6 @@ func (r *run) ask(p proposed, own bool) int {
 // only once it is sure: the rejection answered, or its reply lost and the
 // change found rejected.
 func (r *run) cancelOwn(p proposed) int {
-	exit := func(code int) int { return code }
 	notCancelled := func() {
 		r.say("%s was not cancelled; run 'nestbox changes show %s' to see its state.", p.ID, p.ID)
 		r.say("Run 'nestbox changes reject %s' to cancel it while it is pending.", p.ID)
@@ -189,28 +189,28 @@ func (r *run) cancelOwn(p proposed) int {
 	resp, err := r.call(opReject, idArgs{ID: p.ID})
 	if err != nil {
 		var e *api.Error
-		if asError(err, &e) {
+		if errors.As(err, &e) {
 			code := r.printError(e)
 			notCancelled()
-			return exit(code)
+			return code
 		}
-		return exit(r.cancelUnknown(p))
+		return r.cancelUnknown(p)
 	}
 	r.notices(resp)
 	if !resp.OK {
 		r.refused(resp)
 		notCancelled()
-		return exit(api.ExitError)
+		return api.ExitError
 	}
 	var s stateReply
 	_ = resp.DecodeData(&s)
 	if s.State != "rejected" {
 		r.say("Change %s was not cancelled.", p.ID)
 		r.say("%s", stateLine(s, r.zone))
-		return exit(api.ExitError)
+		return api.ExitError
 	}
 	r.say("%s", r.cancelled())
-	return exit(api.ExitOK)
+	return api.ExitOK
 }
 
 // cancelUnknown follows a rejection whose reply was lost: the change's
@@ -236,7 +236,7 @@ func (r *run) sendConfirm(p proposed) int {
 	resp, err := r.call(opConfirm, confirmArgs{ID: p.ID})
 	if err != nil {
 		var e *api.Error
-		if asError(err, &e) {
+		if errors.As(err, &e) {
 			exit := r.printError(e)
 			r.say("The confirmation did not reach the warden; change %s is still pending. Run nestbox changes confirm %s.",
 				p.ID, p.ID)

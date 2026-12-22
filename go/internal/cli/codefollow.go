@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"encoding/json"
 	"strings"
 
@@ -33,7 +32,7 @@ func (r *run) codeFollow(c command, op decl.Op, data json.RawMessage, f codeFoll
 	}
 	r.hear()
 	r.prose().Prompt("Paste the code the page shows (press Enter to give none): ")
-	line, ok := r.readLine(bufio.NewReader(r.env.Stdin))
+	line, ok := r.readLine()
 	r.prose().Break()
 	code := strings.TrimSpace(line)
 	if !ok || code == "" {

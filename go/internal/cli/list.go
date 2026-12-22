@@ -114,7 +114,7 @@ func (r *run) showList(c command, data json.RawMessage) int {
 // the key columns never cut, the short free text cut first and a sentence
 // written under its row in a window too narrow for it.
 func (r *run) table(l *decl.List, rows []map[string]json.RawMessage) {
-	cols := shownColumns(r, l, rows)
+	cols := l.Columns
 	header := make([]string, len(cols))
 	var texts, sentences []int
 	for i, col := range cols {
@@ -404,12 +404,6 @@ func keyColumns(l *decl.List) []int {
 		}
 	}
 	return keys
-}
-
-// shownColumns are the columns of the text table: all of them in every run,
-// a column with no value in any row showing "-" in each.
-func shownColumns(_ *run, l *decl.List, _ []map[string]json.RawMessage) []decl.Column {
-	return l.Columns
 }
 
 // emptyBecause is the line of the first of the list's reasons for being

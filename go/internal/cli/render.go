@@ -82,8 +82,6 @@ var builtin = map[string]func(data json.RawMessage, out decl.Out, zone *time.Loc
 	"update_now":    renderUpdateRun,
 }
 
-func stamp(t time.Time, zone *time.Location) string { return textfmt.Time(t, zone) }
-
 // renderRecord is nestbox changes show: one change as Label: value lines,
 // the labels the list's columns and what the change's confirmation states
 // (when it takes effect, whether other sessions' messages were read);
@@ -110,7 +108,7 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 	if c.State == "pending" {
 		expires := "never"
 		if !c.Expires.IsZero() {
-			expires = stamp(c.Expires, zone)
+			expires = textfmt.Time(c.Expires, zone)
 		}
 		rows = append(rows, [2]string{"Expires", expires})
 	}
@@ -125,15 +123,15 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 	}
 	optional("Takes effect", parts.timing)
 	optional("From", from)
-	optional("Created", stamp(c.Created, zone))
+	optional("Created", textfmt.Time(c.Created, zone))
 	optional("Other messages read", parts.otherRead)
 	decider := "Confirmed by"
 	if c.State == "rejected" {
 		decider = "Rejected by"
 	}
 	optional(decider, callerName(c.ConfirmedBy, c.ConfirmedByAddress))
-	optional("Decided", stamp(c.Decided, zone))
-	optional("Applied", stamp(c.Applied, zone))
+	optional("Decided", textfmt.Time(c.Decided, zone))
+	optional("Applied", textfmt.Time(c.Applied, zone))
 	if parts.change == "" {
 		// Only a description that does not say the change gives its values.
 		optional("Old value", c.Old)
@@ -265,7 +263,7 @@ func renderUpdate(data json.RawMessage, out decl.Out, zone *time.Location) error
 			other = append(other, strings.TrimRight(p.Text, "\n"))
 			continue
 		}
-		rows = append(rows, []string{p.Row.Program, p.Row.Version, p.Row.Channel, p.Row.Mode, stamp(p.Row.LastCheck, zone), p.Row.State})
+		rows = append(rows, []string{p.Row.Program, p.Row.Version, p.Row.Channel, p.Row.Mode, textfmt.Time(p.Row.LastCheck, zone), p.Row.State})
 	}
 	if len(rows) > 0 {
 		out.GridKeys([]string{"PROGRAM", "VERSION", "CHANNEL", "MODE", "LAST CHECK", "STATE"}, rows, 0, 4)
@@ -318,7 +316,7 @@ func stateLine(s stateReply, zone *time.Location) string {
 	case "pending":
 		due := "does not expire"
 		if !s.Expires.IsZero() {
-			due = "expires " + stamp(s.Expires, zone)
+			due = "expires " + textfmt.Time(s.Expires, zone)
 		}
 		return fmt.Sprintf("%s: pending, %s. To confirm: nestbox changes confirm %s; to reject: nestbox changes reject %s.",
 			s.ID, due, s.ID, s.ID)

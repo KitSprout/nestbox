@@ -54,11 +54,7 @@ func runClaude(r *run, args []string) int {
 	if len(args) > 0 && args[0] == "--" {
 		args = args[1:]
 	}
-	getwd := r.env.Getwd
-	if getwd == nil {
-		getwd = os.Getwd
-	}
-	dir, err := getwd()
+	dir, err := r.env.Getwd()
 	if err != nil {
 		return r.printError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
 			Message: "The current folder cannot be read: " + err.Error() + "."})
@@ -87,7 +83,7 @@ func runClaude(r *run, args []string) int {
 	if r.env.Exec == nil {
 		return r.printError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "Claude Code cannot be opened here."})
 	}
-	err = r.env.Exec(here.Exe, append([]string{here.Exe}, plan.args...), claudeEnv(r.env.Environ, here.ConfigDir))
+	err = r.env.Exec(here.Exe, append([]string{here.Exe}, plan.args...), claudeEnv(r.env.Environ(), here.ConfigDir))
 	return r.printError(&api.Error{Code: "claude_unavailable", Exit: api.ExitNoClaude,
 		Message: fmt.Sprintf("%s could not be started: %v.", here.Exe, err)})
 }
@@ -276,16 +272,13 @@ func newUUID() string {
 // nestbox gives its services (the command may be typed inside a session of
 // one), with its updates off, which are nestbox's, and with the config
 // folder install set.
-func claudeEnv(environ func() []string, configDir string) []string {
-	if environ == nil {
-		environ = os.Environ
-	}
+func claudeEnv(environ []string, configDir string) []string {
 	set := map[string]string{"DISABLE_AUTOUPDATER": "1", "DISABLE_UPDATES": "1"}
 	if configDir != "" {
 		set["CLAUDE_CONFIG_DIR"] = configDir
 	}
 	var out []string
-	for _, kv := range environ() {
+	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
 		if _, ours := set[k]; ours || strings.HasPrefix(k, "NESTBOX_") || k == "CLAUDE_CODE_PLUGIN_DIRS" {
 			continue

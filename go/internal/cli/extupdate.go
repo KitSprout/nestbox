@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"nestbox/internal/api"
@@ -15,11 +14,7 @@ import (
 // version is "", and checks it; nil, with the reason in the report, when it
 // cannot be fetched.
 func (r *run) fetch(address, version string) (*extension.Fetched, extension.Report) {
-	environ := r.env.Environ
-	if environ == nil {
-		environ = os.Environ
-	}
-	return extension.Git{Env: environ(), Clock: r.env.Clock}.Get(r.env.Layout, address, version, r.extensionHost())
+	return extension.Git{Env: r.env.Environ(), Clock: r.env.Clock}.Get(r.env.Layout, address, version, r.extensionHost())
 }
 
 // runExtensionsUpdate updates one extension, or every one, to its latest
@@ -68,15 +63,12 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 	if e != nil {
 		return "", e
 	}
-	fail := func(format string, a ...any) *api.Error {
-		return &api.Error{Code: codeExtension, Exit: api.ExitError, Message: fmt.Sprintf(format, a...)}
-	}
 	if x.Record.Source.Kind == extension.FromFolder {
 		if x.Manifest == nil {
-			return "", fail("%s cannot be used: %s", name, strings.TrimSuffix(x.Problem+"; "+x.Fix, "; "))
+			return "", failure("%s cannot be used: %s", name, strings.TrimSuffix(x.Problem+"; "+x.Fix, "; "))
 		}
 		if back {
-			return "", fail("%s runs in place from %s and has no previous version", name, r.home(x.Record.Source.Address))
+			return "", failure("%s runs in place from %s and has no previous version", name, r.home(x.Record.Source.Address))
 		}
 		said := fmt.Sprintf("%s runs in place from %s; a change there takes effect at once", name, r.home(x.Record.Source.Address))
 		if len(x.Manifest.Environment) == 0 {
@@ -89,7 +81,7 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 	var f *extension.Fetched
 	switch {
 	case back && to == "":
-		return "", fail("%s has no previous version to go back to", name)
+		return "", failure("%s has no previous version to go back to", name)
 	case back: // it was prepared, and is not prepared again
 		rep = extension.CheckPrepared(r.env.Layout.ExtensionVersion(name, to), r.extensionHost(), x.Record.PreviousEnvironment)
 	default:
@@ -101,17 +93,17 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 			return r.prepareAgain(x, fmt.Sprintf("%s is up to date (version %s)", name, from))
 		}
 		if f != nil && to == from && x.Problem != "" {
-			return "", fail("%s is up to date (version %s) but cannot be used: %s", name, from, strings.TrimSuffix(x.Problem+"; "+x.Fix, "; "))
+			return "", failure("%s is up to date (version %s) but cannot be used: %s", name, from, strings.TrimSuffix(x.Problem+"; "+x.Fix, "; "))
 		}
 		if f != nil && to == from {
 			return fmt.Sprintf("%s is up to date (version %s).", name, from), nil
 		}
 		if f != nil && extension.Earlier(to, from) { // a tag was deleted: no quiet step back
-			return "", fail("%s stays at version %s: the highest version tag of its repository is v%s, an earlier one", name, from, to)
+			return "", failure("%s stays at version %s: the highest version tag of its repository is v%s, an earlier one", name, from, to)
 		}
 	}
 	if !rep.OK() {
-		return "", fail("%s stays at version %s: %s", name, from, strings.Join(rep.Problems, "; "))
+		return "", failure("%s stays at version %s: %s", name, from, strings.Join(rep.Problems, "; "))
 	}
 	rec, ok, e := r.askNew(x, rep.Manifest, to)
 	switch {
@@ -123,9 +115,9 @@ func (r *run) updateExtension(name string, back bool) (string, *api.Error) {
 	if err := r.steps().Update(name, rec, rep.Manifest, from, f); err != nil {
 		var np *extension.NotPrepared
 		if errors.As(err, &np) {
-			return "", fail("%s stays at version %s: version %s: %s", name, from, to, err.Error())
+			return "", failure("%s stays at version %s: version %s: %s", name, from, to, err.Error())
 		}
-		return "", fail("%s stays at version %s: %v", name, from, err)
+		return "", failure("%s stays at version %s: %v", name, from, err)
 	}
 	r.extensionLog("extension.update", "an extension's version was changed", name, "from", from, "to", to)
 	if back {
@@ -141,9 +133,9 @@ func (r *run) prepareAgain(x *extension.Installed, said string) (string, *api.Er
 	var np *extension.NotPrepared
 	switch {
 	case errors.As(err, &np):
-		return "", &api.Error{Code: codeExtension, Exit: api.ExitError, Message: said + "; its environment was not prepared: " + err.Error()}
+		return "", failure("%s; its environment was not prepared: %v", said, err)
 	case err != nil:
-		return "", &api.Error{Code: codeExtension, Exit: api.ExitError, Message: fmt.Sprintf("%s was not changed: %v", x.Name, err)}
+		return "", failure("%s was not changed: %v", x.Name, err)
 	}
 	r.extensionLog("extension.prepare", "an extension's environment was prepared", x.Name, "environment", env)
 	return fmt.Sprintf("%s; its environment was prepared with %s.", said, env), nil
@@ -157,9 +149,9 @@ func (r *run) askNew(x *extension.Installed, m *extension.Manifest, version stri
 	if !asks {
 		return rec, true, nil
 	}
-	dir, err := r.getwd()
+	dir, err := r.env.Getwd()
 	if err != nil {
-		return rec, false, &api.Error{Code: codeExtension, Exit: api.ExitError, Message: "The current folder cannot be read: " + err.Error()}
+		return rec, false, failure("The current folder cannot be read: %v", err)
 	}
 	r.prose().Heading(fmt.Sprintf("%s %s adds", x.Name, version))
 	ask := r.asker(dir)
