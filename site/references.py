@@ -1,7 +1,7 @@
-"""Read the reference documents, docs/commands.md, docs/events.md, docs/settings.md and docs/mcp.md, and the example
-extensions' documents, examples/extensions/<name>/docs/commands.md, for the pages made from them.
+"""Read the reference documents, docs/commands.md, docs/events.md, docs/settings.md and docs/mcp.md, and an extension's
+own document, docs/commands.md in its repository, for the pages made from them.
 
-The program's tests write the first four in one fixed form; the examples' are written by hand in the form of
+The program's tests write the first four in one fixed form; an extension's is written by hand in the form of
 docs/commands.md. A part this reader does not know is an error, so nothing a document says can be missing from its page
 without the build saying so."""
 
@@ -207,40 +207,34 @@ def mcp(text):
     return groups
 
 
-def example_folders(examples):
-    """The extensions in the folder examples, by name; each has a manifest."""
-    return sorted(manifest.parent for manifest in examples.glob("*/nestbox-extension.json"))
-
-
-def example(folder):
-    """An example extension's document: what it is, its settings and its commands."""
+def extension(folder, name):
+    """An extension's document, docs/commands.md in its folder: what it is, its settings and its commands."""
     text = (folder / "docs" / "commands.md").read_text(encoding="utf-8")
     title, about = blocks(text)[:2]
-    if title != f"# {folder.name}" or about.startswith("#"):
-        raise ValueError(f"{folder.name}: the document starts with {title[:60]}, not its name and what it is")
-    out, parts = {"name": folder.name, "about": plain(about), "settings": []}, sections(text)
-    if len({name for name, *_ in parts}) < len(parts):
-        raise ValueError(f"{folder.name}: a section is there twice")
-    for name, before, entries in parts:
-        if name == "Settings" and len(before) == 1 and not entries:
+    if title != f"# {name}" or about.startswith("#"):
+        raise ValueError(f"{name}: the document starts with {title[:60]}, not its name and what it is")
+    out, parts = {"name": name, "about": plain(about), "settings": [], "text": text}, sections(text)
+    if len({part for part, *_ in parts}) < len(parts):
+        raise ValueError(f"{name}: a section is there twice")
+    for part, before, entries in parts:
+        if part == "Settings" and len(before) == 1 and not entries:
             out["settings"] = [{"key": code_word(key), "takes": takes, "default": default, "doc": doc}
                                for key, takes, default, doc in table(before[0], ["Setting", "Takes", "Default", "Meaning"])]
-        elif name == "Commands" and not before and entries:
-            out["examples"] = [command(*e) for e in entries]
+        elif part == "Commands" and not before and entries:
+            out["extensions"] = [command(*e) for e in entries]
         else:
-            raise ValueError(f"{folder.name}: a section of no known form: {name}")
-    if "examples" not in out:
-        raise ValueError(f"{folder.name}: no commands")
+            raise ValueError(f"{name}: a section of no known form: {part}")
+    if "extensions" not in out:
+        raise ValueError(f"{name}: no commands")
     return out
 
 
-def read(docs, examples):
-    """What the four documents in the folder docs hold, and those of the extensions in the folder examples."""
+def read(docs):
+    """What the four documents in the folder docs hold."""
     text = {name: (docs / f"{name}.md").read_text(encoding="utf-8") for name in ("commands", "events", "settings", "mcp")}
     out = {name: [{"name": group, "about": plain(before[0]), name: [read_entry(*e) for e in entries]}
                   for group, before, entries in sections(text[name])]
            for name, read_entry in (("commands", command), ("events", event))}
     out["settings"], out["claude"] = settings(text["settings"])
     out["mcp"] = mcp(text["mcp"])
-    out["examples"] = [example(folder) for folder in example_folders(examples)]
     return out

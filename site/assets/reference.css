@@ -68,3 +68,14 @@
 .kind.only{border-style:dashed}
 .params{margin-top:10px;color:var(--sec);font-size:15px}.params code{color:var(--ink)}.params .req{margin-left:5px;font-size:12px}
 .entry .sub{margin-top:12px;font-size:15px}.kinds dt{font-family:"Source Code Pro",ui-monospace,monospace}
+/* The list of extensions, and what stands at the top of one extension's page. */
+.listed{list-style:none;display:grid;gap:14px;margin-top:28px}
+.listed li{padding:18px 20px;border:1px solid var(--line);border-radius:10px;scroll-margin-top:16px}
+.listed h2{font:600 20px/1.3 var(--sans);letter-spacing:0;white-space:normal}
+.listed h2 small{margin-left:.6em;font:400 14px/1 var(--sans);color:var(--sec)}
+.listed p{margin-top:6px}
+.listed .cmd{margin-top:14px;font-size:13px}
+.listed .links{margin-top:12px;font-size:15px}
+.index span.gn{display:block}
+.group.own{margin-top:20px}
+.group .meta{font-size:15px}

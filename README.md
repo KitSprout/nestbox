@@ -151,7 +151,7 @@ Your folders, their trust, your Claude Code settings and your login stay.
 
 ## Documentation
 
-The commands, settings, events and MCP tools are also on the [website](https://kitsprout.github.io/nestbox/commands/), with a filter, and so are the [example extensions](https://kitsprout.github.io/nestbox/examples/).
+The commands, settings, events and MCP tools are also on the [website](https://kitsprout.github.io/nestbox/commands/), with a filter.
 
 - [Commands](docs/commands.md): every terminal command, with its options and examples.
 - [Settings](docs/settings.md): every settings key, with its default, values and meaning.
