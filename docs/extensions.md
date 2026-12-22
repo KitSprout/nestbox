@@ -174,7 +174,25 @@ $ nestbox extensions available       # the names, each with what it is for
 $ nestbox extensions add weather     # a name from the list
 ```
 
-The list is [`go/internal/extension/available.json`](../go/internal/extension/available.json). It only points: each entry has a `name`, the https address of the extension's public `repository`, and a one-line `brief`. It holds no version and no code; a name is fetched from its repository at its highest tag like any address. To have an extension listed, open a pull request that adds its entry, in the order of the names; the `name` is the one in its manifest. The list is part of the program, so an entry takes effect with the next release of Nestbox. An extension that is not listed is added by its address.
+The list is [`go/internal/extension/available.json`](../go/internal/extension/available.json). It is kept by hand and only points, with no version and no code: a name is fetched from its repository at its highest tag like any address. To have an extension listed, open a pull request that adds its entry, in the order of the names:
+
+```json
+{
+  "name": "weather",
+  "repository": "https://github.com/someone/nestbox-weather",
+  "homepage": "https://weather.example.com/",
+  "brief": "the forecast for a place"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | the name in its manifest |
+| `repository` | the https address of its public repository |
+| `homepage` | optional: the https address of its own page |
+| `brief` | what it is for, in one line of English |
+
+The [website](https://kitsprout.github.io/nestbox/) shows the list once it has an entry, and each name leads to the extension's `homepage`, or without one to its `repository`. The list is part of the program, so an entry takes effect with the next release of Nestbox. An extension that is not listed is added by its address.
 
 ## Where it shows
 
