@@ -34,6 +34,11 @@ def folder():
     return Path(setting("dir")).expanduser()
 
 
+def files():
+    """The entries' files; a hidden one is none."""
+    return [f for f in folder().glob("*.txt") if not f.name.startswith(".")] if folder().is_dir() else []
+
+
 def entry(name):
     if not name or name.startswith(".") or "/" in name:
         fail(f'"{name}" cannot be an entry\'s name', 2)
@@ -53,7 +58,7 @@ def whole(value):
 def moment(value):
     try:
         return dateparser.isoparse(value).astimezone(timezone.utc)
-    except ValueError:
+    except (ValueError, OverflowError):
         raise argparse.ArgumentTypeError(f'"{value}" is not a time such as 2026-12-01 or 2026-12-01T00:00:00Z')
 
 
@@ -64,7 +69,7 @@ def list_entries(args):
         fail(f"the setting keep {e}", 2)
     now = datetime.now(timezone.utc)
     rows = []
-    for f in folder().glob("*.txt") if folder().is_dir() else []:
+    for f in files():
         modified = datetime.fromtimestamp(f.stat().st_mtime, timezone.utc)
         if args.since is not None and modified < args.since:
             continue
@@ -97,7 +102,7 @@ def add(args):
         fail("there is nothing to write", 2)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     name, n = stamp, 1
-    while entry(name).exists():  # two entries in the same second
+    while os.path.lexists(entry(name)):  # two entries in the same second
         n += 1
         name = f"{stamp}-{n}"
     folder().mkdir(parents=True, exist_ok=True)
@@ -108,7 +113,7 @@ def add(args):
 
 
 def clear(args):
-    for f in folder().glob("*.txt") if folder().is_dir() else []:
+    for f in files():
         f.unlink()
     print("Cleared.")
 

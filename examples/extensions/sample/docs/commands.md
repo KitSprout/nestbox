@@ -31,14 +31,14 @@ Kind: query.
 ```console
 # List the last entries.
 $ nestbox sample list
-NAME               SIZE  AGE    MODIFIED
-20261222-102813    27 B  1h     2026-12-22 09:28
-20261222-102813-2  22 B  1d 2h  2026-12-21 08:28
+NAME             SIZE  AGE    MODIFIED
+20261222-102905  22 B  1h     2026-12-22 10:29
+20261221-083015  27 B  1d 2h  2026-12-21 08:30
 
 # List only the entries changed since a day.
 $ nestbox sample list --since 2026-12-22
 NAME             SIZE  AGE  MODIFIED
-20261222-102813  27 B  1h   2026-12-22 09:28
+20261222-102905  22 B  1h   2026-12-22 10:29
 
 # List every entry.
 $ nestbox sample list --all
@@ -46,7 +46,7 @@ $ nestbox sample list --all
 
 ### `nestbox sample show <name> [<lines>]`
 
-Show an entry: a first line with its kind and your name, then its text.
+Show an entry: a first line with its kind, and your name when it was signed, then its text.
 
 Kind: query.
 
@@ -57,12 +57,12 @@ Kind: query.
 
 ```console
 # Show an entry.
-$ nestbox sample show 20261222-102813-2
+$ nestbox sample show 20261222-102905
 [todo] Dana
 buy paper
 
 # Show only its first line.
-$ nestbox sample show 20261222-102813-2 1
+$ nestbox sample show 20261222-102905 1
 [todo] Dana
 ```
 
@@ -70,7 +70,7 @@ $ nestbox sample show 20261222-102813-2 1
 
 Add an entry, named by the time.
 
-The text is every word given, or a file's content with `--file`. With neither there is nothing to write, which is an error.
+The text is every word given or, with `--file`, a file's content; words given beside `--file` are not used. With neither there is nothing to write, which is an error.
 
 Kind: action.
 
@@ -86,11 +86,11 @@ Kind: action.
 ```console
 # Add a note.
 $ nestbox sample add call the venue
-Added 20261222-102813.
+Added 20261221-083015.
 
 # Add something to do.
 $ nestbox sample add --kind todo buy paper
-Added 20261222-102813-2.
+Added 20261222-102905.
 
 # Add what a file holds.
 $ nestbox sample add --file ./note.txt
@@ -100,7 +100,7 @@ $ nestbox sample add --file ./note.txt
 
 Delete every entry, at once and for good.
 
-It deletes every `.txt` file in the folder of the setting `dir`, so do not keep other texts there.
+An entry is any `.txt` file in the folder of the setting `dir` that is not hidden, so do not keep other texts there.
 
 Kind: change.
 

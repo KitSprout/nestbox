@@ -241,7 +241,7 @@
   "llms.summary": "Nestbox keeps Claude Code Remote Control running for the folders you list, and restarts each one after a crash, a lost network or a reboot.",
   "llms.readme": "what Nestbox is, what it needs, and how to install it.",
   "llms.full": "Everything in one file",
-  "llms.full-about": "the commands, events, settings and MCP tools above, one after the other.",
+  "llms.full-about": "the commands, events, settings, MCP tools and example extensions above, one after the other.",
   "commands-page.arguments": "Arguments",
   "examples-page.title": "Nestbox example extensions",
   "examples-page.heading": "Examples",

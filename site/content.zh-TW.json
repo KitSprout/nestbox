@@ -241,7 +241,7 @@
   "llms.summary": "Nestbox 讓你列出的資料夾持續執行 Claude Code Remote Control，並在當機、斷網或重新開機後重新啟動。",
   "llms.readme": "Nestbox 是什麼、需要什麼，以及如何安裝。",
   "llms.full": "合在一個檔案的完整內容",
-  "llms.full-about": "以上的指令、事件、設定與 MCP 工具，依序排列。",
+  "llms.full-about": "以上的指令、事件、設定、MCP 工具與擴充功能的範例，依序排列。",
   "commands-page.arguments": "參數",
   "examples-page.title": "Nestbox 擴充功能範例",
   "examples-page.heading": "範例",

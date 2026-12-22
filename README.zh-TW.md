@@ -151,7 +151,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 
 ## 文件
 
-指令、設定、事件、MCP 工具與擴充功能的範例也放在[網站](https://kitsprout.github.io/nestbox/zh-TW/commands/)上，可以篩選查詢。
+指令、設定、事件與 MCP 工具也放在[網站](https://kitsprout.github.io/nestbox/zh-TW/commands/)上，可以篩選查詢；[擴充功能的範例](https://kitsprout.github.io/nestbox/zh-TW/examples/)也在那裡。
 
 - [指令（英文）](docs/commands.md)：每個終端機指令，以及它的選項與範例。
 - [設定（英文）](docs/settings.md)：每個設定鍵，以及它的預設值、可用的值與意義。

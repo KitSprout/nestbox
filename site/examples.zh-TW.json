@@ -48,8 +48,8 @@
     "to": "新增一則筆記。"
   },
   "notes add/details/1": {
-    "en": "A note is never written over: a name that is taken is an error. The name becomes the file's name, so it holds no slash and does not start with a dot.",
-    "to": "不會覆寫已有的筆記：名稱已經用過時會出錯。名稱就是檔名，所以不能有斜線，也不能以點開頭。"
+    "en": "A note is never written over: a name that is taken is an error. The note is the file `<name>.txt`, so its name is one line without a slash that does not start with a dot.",
+    "to": "不會覆寫已有的筆記：名稱已經用過時會出錯。筆記就是檔案 `<name>.txt`，所以名稱只能有一行，不能有斜線，也不能以點開頭。"
   },
   "notes add/arguments/<text>": {
     "en": "what to remember; in quotes when it is more than one word",
@@ -160,8 +160,8 @@
     "to": "列出所有條目。"
   },
   "sample show/help": {
-    "en": "Show an entry: a first line with its kind and your name, then its text.",
-    "to": "顯示一個條目：第一行是種類與你的名字，接著是內容。"
+    "en": "Show an entry: a first line with its kind, and your name when it was signed, then its text.",
+    "to": "顯示一個條目：第一行是種類，有署名時也有你的名字，接著是內容。"
   },
   "sample show/arguments/<name>": {
     "en": "the entry's name, as the list shows it",
@@ -184,8 +184,8 @@
     "to": "新增一個條目，以時間為名稱。"
   },
   "sample add/details/1": {
-    "en": "The text is every word given, or a file's content with `--file`. With neither there is nothing to write, which is an error.",
-    "to": "內容是你輸入的所有字詞，或用 `--file` 取一個檔案的內容。兩者都沒有時沒有東西可寫，會出錯。"
+    "en": "The text is every word given or, with `--file`, a file's content; words given beside `--file` are not used. With neither there is nothing to write, which is an error.",
+    "to": "內容是你輸入的所有字詞；用 `--file` 時是檔案的內容，同時輸入的字詞不會使用。兩者都沒有時沒有東西可寫，會出錯。"
   },
   "sample add/arguments/<text>": {
     "en": "what to write; quotes are not needed",
@@ -216,8 +216,8 @@
     "to": "刪除所有條目，立刻執行，無法復原。"
   },
   "sample clear/details/1": {
-    "en": "It deletes every `.txt` file in the folder of the setting `dir`, so do not keep other texts there.",
-    "to": "會刪除設定 `dir` 資料夾裡的每個 `.txt` 檔，所以不要在那裡放其他文字檔。"
+    "en": "An entry is any `.txt` file in the folder of the setting `dir` that is not hidden, so do not keep other texts there.",
+    "to": "設定 `dir` 資料夾裡每個非隱藏的 `.txt` 檔都算條目，所以不要在那裡放其他文字檔。"
   },
   "sample clear/examples/1": {
     "en": "Delete every entry.",

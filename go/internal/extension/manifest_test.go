@@ -69,6 +69,8 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"docs outside", top(`"brief": "b", "docs": "./../x.md"`), "docs: \"./../x.md\" is neither an address"},
 		{"docs without ./", top(`"brief": "b", "docs": "docs/x.md"`), "is neither an address"},
 		{"docs of no host", top(`"brief": "b", "docs": "https://"`), "is neither an address"},
+		{"docs of a port alone", top(`"brief": "b", "docs": "http://:80"`), "is neither an address"},
+		{"docs that is the folder", top(`"brief": "b", "docs": "./."`), "is neither an address"},
 		{"docs of another scheme", top(`"brief": "b", "docs": "file:///etc/x"`), "is neither an address"},
 		{"docs with a space", top(`"brief": "b", "docs": "https://example.com/a b"`), "is neither an address"},
 		{"empty docs", top(`"brief": "b", "docs": ""`), "is neither an address"},

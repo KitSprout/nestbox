@@ -73,9 +73,9 @@ Chinese with Python 3's standard library:
   (`go/internal/docgen`). `assets/reference.css` and `assets/reference.js`
   (the filter) belong to these pages alone.
 - The examples page holds what `docs/commands.md` of each extension in `examples/extensions/` holds; a new example shows
-  there by itself. These files are written by hand, in the form of `docs/commands.md` with a table of settings and one of
-  arguments; the site's tests compare them with the manifests.
-- The build copies the documents beside the pages, the examples' as one, joins them in `llms-full.txt` and writes `llms.txt`, which
+  there by itself. These files are written by hand, in the form of `docs/commands.md`: a table of the
+  settings, then each command with tables of its arguments and options and its examples; the site's tests compare them with the manifests.
+- The build copies the documents beside the pages, those of the examples joined into one file, joins all of them in `llms-full.txt` and writes `llms.txt`, which
   lists them for a program that reads the site.
 - `commands.zh-TW.json`, `events.zh-TW.json`, `settings.zh-TW.json`, `mcp.zh-TW.json` and `examples.zh-TW.json` hold the references' Chinese: for each place
   (`changes.expiry/doc`, `backup run/examples/1`) the English (`en`) and its translation (`to`). When the English of a

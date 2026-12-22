@@ -78,5 +78,5 @@ add:1)
   printf '%s\n' "$1" >"$f"
   printf 'Added %s.\n' "$title"
   ;;
-*) fail "usage: notes.sh list | show <name> | add [--title <title>] <text>" 2 ;;
+*) fail "usage: notes.sh list | show [--] <name> | add [--title <title>] [--] <text>" 2 ;;
 esac

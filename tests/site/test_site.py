@@ -90,7 +90,7 @@ class Built(unittest.TestCase):
                 self.assertEqual((manifest["name"], manifest["docs"]), (folder.name, "./docs/commands.md"))
                 group = re.search(rf'<section class="group" id="group-{folder.name}">.*?</section>', page, re.S)[0]
                 self.assertIn(f"nestbox/examples/extensions/{folder.name}</span>", group)
-                asked = re.search(r'<div class="asks">.*?</dl>', group, re.S)[0]
+                asked = group.split("<article", 1)[0]
                 self.assertEqual(re.findall(r"<dt>(.*?)</dt>", asked), [s["key"] for s in manifest["settings"]])
                 entries = re.findall(r'<article class="entry".*?</article>', group, re.S)
                 self.assertEqual(len(entries), len(manifest["commands"]))

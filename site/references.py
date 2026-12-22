@@ -218,8 +218,10 @@ def example(folder):
     title, about = blocks(text)[:2]
     if title != f"# {folder.name}" or about.startswith("#"):
         raise ValueError(f"{folder.name}: the document starts with {title[:60]}, not its name and what it is")
-    out = {"name": folder.name, "about": plain(about), "settings": []}
-    for name, before, entries in sections(text):
+    out, parts = {"name": folder.name, "about": plain(about), "settings": []}, sections(text)
+    if len({name for name, *_ in parts}) < len(parts):
+        raise ValueError(f"{folder.name}: a section is there twice")
+    for name, before, entries in parts:
         if name == "Settings" and len(before) == 1 and not entries:
             out["settings"] = [{"key": code_word(key), "takes": takes, "default": default, "doc": doc}
                                for key, takes, default, doc in table(before[0], ["Setting", "Takes", "Default", "Meaning"])]
