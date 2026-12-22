@@ -18,7 +18,7 @@ func BenchmarkHookRunWithAWarden(b *testing.B) {
 	hookChainB(b, h)
 	for b.Loop() {
 		Run(context.Background(), "Stop", Options{Layout: h.Layout, Clock: h.Clock,
-			Stdin: strings.NewReader(stopInput), Stdout: io.Discard, PID: os.Getpid(), Reader: 1})
+			Stdin: strings.NewReader(stopInput), Stdout: io.Discard, PID: os.Getpid()})
 		h.Settle()
 	}
 }
@@ -29,6 +29,6 @@ func BenchmarkHookRunWithNoWarden(b *testing.B) {
 	clk := clocktest.New(t0)
 	for b.Loop() {
 		Run(context.Background(), "Stop", Options{Layout: lay, Clock: clk, Stdin: strings.NewReader(stopInput),
-			Stdout: io.Discard, PID: os.Getpid(), Reader: 1})
+			Stdout: io.Discard, PID: os.Getpid()})
 	}
 }
