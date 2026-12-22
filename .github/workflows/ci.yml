@@ -151,6 +151,15 @@ jobs:
           go vet ./...
           go test -count=1 ./...
 
+      # Its own tests only: there is no Nestbox here to report about.
+      - name: The report's format, vet and tests
+        working-directory: tools/report
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "not formatted with gofmt:"; echo "$unformatted"; exit 1; fi
+          go vet ./...
+          go test -count=1 ./...
+
   # The release and install scripts against stand-ins of gh, curl and wget;
   # it builds the four executables. Nothing is published.
   release-scripts:
