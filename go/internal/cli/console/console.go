@@ -89,6 +89,9 @@ type Env struct {
 	// menu, and gives the call that puts it back; nil, or an error: this
 	// terminal cannot show a menu.
 	KeysMode func() (restore func(), err error)
+	// Window gives the columns and rows of the window a menu is drawn in; nil:
+	// as wide as Out, and as high as the menu.
+	Window func() (columns, rows int)
 	// OutDir is where diag bundle writes its archive; empty: the current
 	// folder.
 	OutDir string

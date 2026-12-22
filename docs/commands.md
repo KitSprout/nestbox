@@ -979,9 +979,11 @@ folder.peer_messages     request        -
 $ nestbox settings --folder journal --effective
 ```
 
-### `nestbox settings set <key> <value> [--folder <name>] [--now]`
+### `nestbox settings set [<key> <value>] [--folder <name>] [--now]`
 
-Change one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.
+Change settings in a menu or, with a key, one nestbox setting or start option; a start option applies at the service's next restart, when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.
+
+Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save: the menu then lists what changes and when it takes effect, and all of it is one change, confirmed once and reverted together. The menu needs a terminal of your own.
 
 `nestbox settings keys` lists the keys, which of them ask for confirmation and when each takes effect. Text is written as it is (`30m`, `auto`) and a list in brackets with quoted items.
 
@@ -992,9 +994,15 @@ Kind: change.
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | the folder whose setting it is (entry for the entry) |
-| `--now` | restart at once, not when the folder is idle |
+| `--now` | with a key: restart at once, not when the folder is idle |
 
 ```console
+# See and change every setting in a menu.
+$ nestbox settings set
+
+# Open the menu on the settings of one folder, its model and sandbox among them.
+$ nestbox settings set --folder notes
+
 # Change a setting that asks for confirmation.
 $ nestbox settings set backup.destination ~/backups
 Set backup.destination to ~/backups now (currently unset)? [y/N] y

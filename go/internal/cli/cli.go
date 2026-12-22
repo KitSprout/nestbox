@@ -197,6 +197,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	if h, ok := locals[c.Name]; ok {
 		return h(r, c, p)
 	}
+	if c.Op == opSettingSet && len(p.Args) == 0 {
+		return settingsMenu(r, c, p)
+	}
 	if c.Op == "" {
 		if c.List != nil {
 			return r.ShowList(c, declaredKeys(r.Env.Decls))

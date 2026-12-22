@@ -154,4 +154,4 @@ The same program runs from a terminal and from a session. In a session:
 ## What an extension cannot do
 
 An extension adds commands; it does not change Nestbox's own. In this version it has no background service, no status
-of its own in `nestbox extensions`, no page of its own in the history page, and does not send messages to sessions.
+of its own in `nestbox extensions`, and does not send messages to sessions.

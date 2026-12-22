@@ -81,7 +81,7 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 		Stderr: stderr, Terminal: realTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
 		Exec: syscall.Exec, Offline: func() (cli.Offline, error) { return offline(lay) },
 		FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) },
-		KeysMode: keysMode(stdin, stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
+		KeysMode: keysMode(stdin, stdout), Window: window(stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
 }
 
 // keysMode is the call that readies the terminal of stdin for a menu; nil
@@ -92,6 +92,16 @@ func keysMode(stdin io.Reader, stdout io.Writer) func() (func(), error) {
 		return nil
 	}
 	return func() (func(), error) { return proc.KeysMode(in.Fd()) }
+}
+
+// window is the call that gives the size of stdout's terminal; nil when it is
+// none.
+func window(stdout io.Writer) func() (columns, rows int) {
+	f, ok := stdout.(*os.File)
+	if !ok {
+		return nil
+	}
+	return func() (int, int) { return textfmt.Window(f.Fd()) }
 }
 
 // folderNames are the short names of the folders the confirmed settings list,
@@ -141,7 +151,8 @@ func streamOf(w io.Writer) textfmt.Stream {
 	if textfmt.ModeFor(proc.IsTerminal(f.Fd()), env, ancestorsHaveClaude) != textfmt.Styled {
 		return textfmt.Stream{}
 	}
-	return textfmt.Stream{Mode: textfmt.Styled, Width: textfmt.WidthFor(textfmt.Window(f.Fd()), env)}
+	columns, _ := textfmt.Window(f.Fd())
+	return textfmt.Stream{Mode: textfmt.Styled, Width: textfmt.WidthFor(columns, env)}
 }
 
 // ancestorsHaveClaude says whether a Claude Code process is among the

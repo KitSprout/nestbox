@@ -161,9 +161,11 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 		}
 	}
 	args := p.Args
+	given := false // the argument before
 	for _, ps := range c.Pos {
 		if len(args) == 0 {
-			if ps.Optional {
+			if ps.Optional && !(ps.With && given) {
+				given = false
 				continue
 			}
 			return op, nil, fmt.Errorf("missing <%s>", ps.Name)
@@ -182,7 +184,7 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 		if err := put(f, args[:1], false); err != nil {
 			return op, nil, fmt.Errorf("<%s>: %v", ps.Name, err)
 		}
-		args = args[1:]
+		args, given = args[1:], true
 	}
 	if len(args) > 0 {
 		return op, nil, fmt.Errorf("unexpected argument %q", args[0])

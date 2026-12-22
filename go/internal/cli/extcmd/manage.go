@@ -12,7 +12,6 @@ import (
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
-	"nestbox/internal/textfmt"
 )
 
 // List lists the installed extensions.
@@ -50,7 +49,7 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	if code, ok := r.OneArgument(c, p); !ok {
 		return code
 	}
-	if e := ownTerminal(r); e != nil {
+	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
 	dir, err := r.Env.Getwd()
@@ -198,18 +197,11 @@ func describe(r *console.Run, name string, src extension.Source, rep extension.R
 // x is the installed extension, nil when it is added. shown: false when the
 // terminal cannot show it.
 func menu(r *console.Run, ask extask.Asker, name string, m *extension.Manifest, x *extension.Installed) (a extask.Answers, ok, shown bool) {
-	if r.Env.KeysMode == nil {
-		return a, false, false
-	}
-	restore, err := r.Env.KeysMode()
-	if err != nil {
+	screen, restore, ok := r.MenuScreen()
+	if !ok {
 		return a, false, false
 	}
 	r.Prose().Blank()
-	screen := textfmt.NewScreenFor(r.Env.Stdout, r.Env.Out.Width, r.Env.Out.Mode)
-	if r.JSON { // standard output holds the answer alone
-		screen = textfmt.NewScreenFor(r.Env.Stderr, r.Env.Err.Width, r.Env.Err.Mode)
-	}
 	ask.Keys, ask.Screen = r.Env.Stdin, screen
 	a, ok = ask.Menu(name, m, x)
 	restore()
@@ -252,7 +244,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	if code, ok := r.OneArgument(c, p); !ok {
 		return code
 	}
-	if e := ownTerminal(r); e != nil {
+	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
 	x, e := open(r, p.Args[0])
@@ -319,7 +311,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 	if code, ok := r.OneArgument(c, p); !ok {
 		return code
 	}
-	if e := ownTerminal(r); e != nil {
+	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
 	x, e := open(r, p.Args[0])

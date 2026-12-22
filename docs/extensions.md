@@ -181,6 +181,5 @@ The list is [`go/internal/extension/available.json`](../go/internal/extension/av
 - `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands and where its documentation is (`docs`), which is also shown before it is added.
 - `nestbox extensions` lists them with their state, and `nestbox extensions --json` gives everything, as [JSON](json.md#nestbox-extensions---json) describes.
 - In the services' Claude Code sessions each query and action is an MCP tool, `ext_<name>_<command>`; open sessions see a new extension without a restart.
-- The [history page](https://github.com/KitSprout/nestbox-history) has an Extensions tab, with the answers of the queries that need nothing typed.
 
 An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keeps it; `--purge` deletes it with the rest of Nestbox's data.

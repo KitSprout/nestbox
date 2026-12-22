@@ -27,6 +27,9 @@ type Positional struct {
 	Name     string
 	Optional bool
 	Rest     bool
+	// With says it is in the same brackets as the one before it: both are
+	// given or neither.
+	With bool
 }
 
 // Table is every declared command and operation, read from the modules'
@@ -111,7 +114,7 @@ func Positionals(c decl.Command) []Positional {
 		}
 	}
 	var out []Positional
-	depth, skip := 0, false
+	depth, skip, inside := 0, false, false
 	toks := strings.Fields(s)
 	for i, tok := range toks {
 		open := strings.Count(tok, "[")
@@ -127,9 +130,12 @@ func Positionals(c decl.Command) []Positional {
 			// An argument with an alternative after it ("<id> | --folder <s>")
 			// may be left out when the alternative is given.
 			alt := i+1 < len(toks) && toks[i+1] == "|" || strings.HasSuffix(tok, "|")
-			out = append(out, Positional{Name: name, Optional: depth > 0 || alt, Rest: strings.HasSuffix(bare, "...")})
+			out = append(out, Positional{Name: name, Optional: depth > 0 || alt, Rest: strings.HasSuffix(bare, "..."), With: inside})
+			inside = depth > 0
 		}
-		depth -= strings.Count(tok, "]")
+		if depth -= strings.Count(tok, "]"); depth == 0 {
+			inside = false
+		}
 	}
 	return out
 }

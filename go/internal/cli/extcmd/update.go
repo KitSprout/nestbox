@@ -35,7 +35,7 @@ func Update(r *console.Run, c console.Command, p console.Parsed) int {
 	case back && len(p.Args) == 0:
 		return r.Usage(&c, "option --back: name the extension to take back")
 	}
-	if e := ownTerminal(r); e != nil {
+	if e := OwnTerminal(r); e != nil {
 		return r.PrintError(e)
 	}
 	names := p.Args

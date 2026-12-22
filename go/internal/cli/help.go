@@ -89,7 +89,7 @@ var everydayHelp = []string{
 	"  sessions                    list sessions",
 	"  changes                     list changes waiting for your answer",
 	"  settings                    show settings",
-	"  settings set <key> <value>  change a setting",
+	"  settings set                change settings, in a menu or by key",
 }
 
 // everyday prints the help of the program.

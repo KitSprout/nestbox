@@ -92,6 +92,8 @@ func (m *Module) Start(c core.Core) error {
 		Outcome: settingOutcome})
 	c.Changes().Register(change.Kind{Name: KindClaudeSetting, Content: claudeContent{}, Plan: m.planClaude, Apply: m.applyClaude,
 		Revert: revertClaude, Outcome: claudeOutcome})
+	c.Changes().Register(change.Kind{Name: KindMany, Content: SaveArgs{}, Plan: m.planMany, Apply: m.applyMany, Revert: m.revertMany,
+		Outcome: manyOutcome, Waiting: manyWaiting})
 	c.Changes().Register(change.Kind{Name: KindDirectEdit, Plan: m.planDirect, Apply: m.applyDirect,
 		Revert: m.revertDirect, Ended: m.endedDirect})
 	c.On(core.OnIdle(callbackApplied, m.onApplied))
@@ -113,7 +115,9 @@ func (m *Module) Start(c core.Core) error {
 		}
 		return claudeContentOf(a)
 	})
+	c.Handle(OpSave, m.save)
 	c.Handle(OpShow, m.show)
+	c.Handle(OpMenu, m.menu)
 	if err := m.loadApplies(); err != nil {
 		return err
 	}

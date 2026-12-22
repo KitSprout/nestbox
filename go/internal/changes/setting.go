@@ -158,15 +158,23 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		Sentence: settingSentence(t, targetText, old, now, timing, r.Caller.Class == decl.Terminal),
 		Timing:   timing, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
 		Lock: fmt.Sprintf("setting:%s:%s:%s", t.file.Name(), t.folder, t.path), Old: old, New: now}
-	if strings.HasSuffix(t.key.Name(), "permission_mode") {
-		p.Notes = append(p.Notes, "It reaches sessions created afterwards; the app's own mode is not changed.")
-		if now == `"dontAsk"` && t.service == core.EntryFolder {
-			p.Notes = append(p.Notes, "In dontAsk mode the entry cannot use confirm_change; changes are confirmed "+
-				"only at a terminal.")
-		}
+	if p.Notes = modeNotes(t, now); len(p.Notes) > 0 {
 		p.Lines = p.Notes
 	}
 	return p, nil
+}
+
+// modeNotes are what there is to know of a new start mode.
+func modeNotes(t target, now string) []string {
+	if !strings.HasSuffix(t.key.Name(), "permission_mode") {
+		return nil
+	}
+	out := []string{"It reaches sessions created afterwards; the app's own mode is not changed."}
+	if now == `"dontAsk"` && t.service == core.EntryFolder {
+		out = append(out, "In dontAsk mode the entry cannot use confirm_change; changes are confirmed "+
+			"only at a terminal.")
+	}
+	return out
 }
 
 // settingSentence is what a terminal is asked about a setting: at the
@@ -377,8 +385,8 @@ func (m *Module) previousOptions(changeID, folder string) map[string]string {
 			if t, err := m.resolve(sc); err == nil && (t.service == folder || t.service == "") {
 				out[t.key.Name()] = r.Old
 			}
-		case KindDirectEdit:
-			// A direct edit (or its revert) recorded each key it changed.
+		case KindDirectEdit, KindMany:
+			// These record each key they changed.
 			var d directDetails
 			_ = json.Unmarshal([]byte(r.Details), &d)
 			for _, kc := range d.Keys {
