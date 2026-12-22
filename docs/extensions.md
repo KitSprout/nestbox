@@ -4,6 +4,12 @@ An extension is a program of your own that adds commands to Nestbox: `nestbox <n
 
 [`examples/extensions/notes`](../examples/extensions/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/extensions/sample`](../examples/extensions/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
 
+## Extension or MCP server
+
+An extension adds commands to Nestbox, run as `nestbox <name> <command>` and listed in `nestbox help`. In the sessions of Nestbox's services its queries and actions are tools. Claude may always run its queries, and its actions only where you allow; `nestbox extensions set` changes that. It needs Nestbox on the host.
+
+To give every Claude Code session a tool, with or without Nestbox, add an [MCP server](https://code.claude.com/docs/en/mcp) to Claude Code, or a [plugin](https://code.claude.com/docs/en/plugins) that bundles one. Nestbox's sessions load them like any other session. An extension is for working with Nestbox; it does not replace them.
+
 ## Try it
 
 ```console

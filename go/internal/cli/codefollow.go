@@ -1,11 +1,11 @@
 package cli
 
 import (
-	"bufio"
 	"encoding/json"
 	"strings"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 )
 
@@ -26,31 +26,31 @@ type codeArgs struct {
 // codeFollow shows an action's reply, asks for the code it waits for and
 // sends it to the operation named; Enter, end of input or a signal give no
 // code. The code is never printed.
-func (r *run) codeFollow(c command, op decl.Op, data json.RawMessage, f codeFollowUp) int {
+func codeFollow(r *console.Run, c console.Command, op decl.Op, data json.RawMessage, f codeFollowUp) int {
 	codeOp := f.CodeOp
-	if code := r.show(c, op, data); code != api.ExitOK {
+	if code := show(r, c, op, data); code != api.ExitOK {
 		return code
 	}
-	r.hear()
-	r.prose().Prompt("Paste the code the page shows (press Enter to give none): ")
-	line, ok := r.readLine(bufio.NewReader(r.env.Stdin))
-	r.prose().Break()
+	r.Hear()
+	r.Prose().Prompt("Paste the code the page shows (press Enter to give none): ")
+	line, ok := r.ReadLine()
+	r.Prose().Break()
 	code := strings.TrimSpace(line)
 	if !ok || code == "" {
 		if f.CancelOp != "" {
 			// The operation waiting for the code ends now, not at its own timeout.
-			_, _ = r.call(f.CancelOp, struct{}{})
+			_, _ = r.Call(f.CancelOp, struct{}{})
 		}
-		r.errf("No code was given; nothing changed.")
+		r.Errf("No code was given; nothing changed.")
 		return api.ExitError
 	}
-	resp, err := r.call(codeOp, codeArgs{Code: code})
+	resp, err := r.Call(codeOp, codeArgs{Code: code})
 	if err != nil {
-		return r.callFailed(err)
+		return r.CallFailed(err)
 	}
-	r.notices(resp)
+	r.Notices(resp)
 	if !resp.OK {
-		return r.refused(resp)
+		return r.Refused(resp)
 	}
-	return r.show(c, op, resp.Data)
+	return show(r, c, op, resp.Data)
 }

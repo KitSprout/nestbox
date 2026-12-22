@@ -1,4 +1,4 @@
-package cli
+package console
 
 import (
 	"bytes"
@@ -18,8 +18,8 @@ func TestAListsKeyColumnIsNeverCutAndAColumnWithNoValueStillShows(t *testing.T) 
 	var rows []map[string]json.RawMessage
 	json.Unmarshal([]byte(`[{"state":"x","name":"usage.something.very_long_key_name","text":"a meaning that is long enough to be cut"}]`), &rows)
 	var buf bytes.Buffer
-	r := &run{out: textfmt.New(&buf, textfmt.Styled, 80), zone: time.UTC}
-	cols := shownColumns(r, l, rows)
+	r := &Run{Out: textfmt.New(&buf, textfmt.Styled, 80), Zone: time.UTC}
+	cols := l.Columns
 	if len(cols) != 4 {
 		t.Fatalf("columns %+v", cols)
 	}
@@ -31,7 +31,7 @@ func TestAListsKeyColumnIsNeverCutAndAColumnWithNoValueStillShows(t *testing.T) 
 	if body[0][3] != "" {
 		t.Fatalf("the empty value %q", body[0][3])
 	}
-	r.out.GridKeys(header, body, keyColumns(&decl.List{Key: l.Key, Columns: cols})...)
+	r.Out.GridKeys(header, body, keyColumns(&decl.List{Key: l.Key, Columns: cols})...)
 	if !strings.Contains(buf.String(), "usage.something.very_long_key_name") || !strings.Contains(buf.String(), "RES") || !strings.HasSuffix(buf.String(), "  -\n") {
 		t.Fatalf("%s", buf.String())
 	}
@@ -50,7 +50,7 @@ func TestAListsFreeTextIsCutInItsColumnAndAValueIsShownAsItsWord(t *testing.T) {
 	var rows []map[string]json.RawMessage
 	json.Unmarshal([]byte(`[{"name":"usage.something.very_long_key_name","c":"C","text":"a meaning that is long enough to be cut"}]`), &rows)
 	var buf bytes.Buffer
-	r := &run{out: textfmt.New(&buf, textfmt.Styled, 50), zone: time.UTC}
+	r := &Run{Out: textfmt.New(&buf, textfmt.Styled, 50), Zone: time.UTC}
 	r.table(l, rows)
 	got := buf.String()
 	if !strings.Contains(got, "KEY                                 CONFIRM  MEANING") ||
@@ -67,7 +67,7 @@ func TestAColumnDeclaredAsAKeyIsNeverCutAndANoteIsWrittenInItsRow(t *testing.T) 
 	}
 	var rows []map[string]json.RawMessage
 	json.Unmarshal([]byte(`[{"state":"x","from":"a","text":"The folder.","reserved":"for later"},{"state":"y","from":"b","text":"Other."}]`), &rows)
-	r := &run{zone: time.UTC}
+	r := &Run{Zone: time.UTC}
 	if got := r.noted(rows[0], l.Columns[2]); got != "The folder. Reserved: for later." {
 		t.Errorf("the note: %q", got)
 	}
@@ -89,54 +89,13 @@ func TestAColumnDeclaredAsAKeyIsNeverCutAndANoteIsWrittenInItsRow(t *testing.T) 
 // A setting's default is written as a person types it: a text without its
 // quotes, and an unset default as an empty cell.
 func TestASettingsDefaultIsWrittenWithoutQuotesAndUnsetIsEmpty(t *testing.T) {
-	r := &run{zone: time.UTC}
+	r := &Run{Zone: time.UTC}
 	col := decl.Column{Setting: true}
 	for raw, want := range map[string]string{`"\"1d\""`: "1d", `"unset"`: "", `"[7, 3, 1]"`: "[7, 3, 1]",
 		`"required"`: "required", `"10"`: "10"} {
 		if got := r.cell(json.RawMessage(raw), col); got != want {
 			t.Errorf("%s is %q, want %q", raw, got, want)
 		}
-	}
-}
-
-func TestAPendingChangeShowsWhenItExpiresAndARevertedOneByWhichChange(t *testing.T) {
-	var b bytes.Buffer
-	out := textfmt.New(&b, textfmt.Plain, 0)
-	err := renderRecord([]byte(`{"id":"chg-A","state":"pending","description":"Change chg-A\n","expires_at":"2026-12-17T12:57:00Z"}`), out, time.UTC)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hasField(t, b.String(), "State", "pending")
-	hasField(t, b.String(), "Expires", "2026-12-17 12:57")
-	b.Reset()
-	_ = renderRecord([]byte(`{"id":"chg-B","state":"applied","description":"Change chg-B\n","reverted_by":"chg-C"}`), out, time.UTC)
-	hasField(t, b.String(), "State", "applied")
-	hasField(t, b.String(), "Reverted by", "chg-C")
-}
-
-func TestUpdateRunAnswersInOneLineAndNamesWhereTheOutcomeShows(t *testing.T) {
-	var out, hints bytes.Buffer
-	o := textfmt.New(&out, textfmt.Plain, 0)
-	o.SetHints(textfmt.New(&hints, textfmt.Plain, 0))
-	err := renderUpdateRun([]byte(`{"parts":[{"text":"Claude Code is being checked on the latest channel."},{"text":"nestbox is not checked (this build has no release key)."}]}`),
-		o, time.UTC)
-	if err != nil || out.String() != "Claude Code is being checked on the latest channel; nestbox is not checked (this build has no release key).\n" ||
-		hints.String() != "\nNext: nestbox update\n" {
-		t.Errorf("%v: %q %q", err, out.String(), hints.String())
-	}
-}
-
-func TestUpdateIsATableOfTheProgramsWithTheSentenceOfAPartWithoutARow(t *testing.T) {
-	var out bytes.Buffer
-	err := renderUpdate([]byte(`{"parts":[`+
-		`{"text":"x","row":{"program":"Claude Code","version":"2.1.330","channel":"latest","mode":"auto","last_check":"2026-12-16T13:59:00Z","state":"switching to 2.1.348, one folder first"}},`+
-		`{"text":"y","row":{"program":"nestbox","version":"0.2.0","mode":"auto","state":"no checks: this build has no release key"}},`+
-		`{"text":"Something else is up to date."}]}`), textfmt.New(&out, textfmt.Plain, 0), time.UTC)
-	want := "PROGRAM  VERSION  CHANNEL  MODE  LAST CHECK  STATE\n" +
-		"Claude Code  2.1.330  latest  auto  2026-12-16 13:59  switching to 2.1.348, one folder first\n" +
-		"nestbox  0.2.0  -  auto  -  no checks: this build has no release key\n\nSomething else is up to date.\n"
-	if err != nil || out.String() != want {
-		t.Errorf("%v:\n%s\nwant\n%s", err, out.String(), want)
 	}
 }
 
@@ -147,7 +106,7 @@ func TestATitleThatOnlyRepeatsTheEndOfItsAddressIsEmpty(t *testing.T) {
 	col := decl.Column{Head: "TITLE", Field: "title", Text: true, Repeats: "address"}
 	var rows []map[string]json.RawMessage
 	json.Unmarshal([]byte(`[{"address":"studio/entry/1","title":"entry/1"},{"address":"studio/entry/2","title":"entry/2 fix the build"},{"address":"-","title":"notes"}]`), &rows)
-	r := &run{zone: time.UTC}
+	r := &Run{Zone: time.UTC}
 	for i, want := range []string{"", "entry/2 fix the build", "notes"} {
 		if got := r.noted(rows[i], col); got != want {
 			t.Errorf("row %d: %q, want %q", i, got, want)
@@ -158,8 +117,8 @@ func TestATitleThatOnlyRepeatsTheEndOfItsAddressIsEmpty(t *testing.T) {
 // A path under the home folder is written with ~, as settings --folder
 // writes it.
 func TestAPathColumnWritesTheHomeFolderWithATilde(t *testing.T) {
-	r := &run{zone: time.UTC}
-	r.env.Layout.Home = "/home/u"
+	r := &Run{Zone: time.UTC}
+	r.Env.Layout.Home = "/home/u"
 	col := decl.Column{Path: true}
 	for raw, want := range map[string]string{`"/home/u/git/web"`: "~/git/web", `"/srv/web"`: "/srv/web",
 		`"/home/u"`: "~", `"/home/uv/web"`: "/home/uv/web"} {
@@ -173,7 +132,7 @@ func TestAPathColumnWritesTheHomeFolderWithATilde(t *testing.T) {
 // holds a table as its count of items, as the settings screen writes a
 // subscription.
 func TestAColumnOfWordListsWritesATableAsACountOfItems(t *testing.T) {
-	r := &run{zone: time.UTC}
+	r := &Run{Zone: time.UTC}
 	col := decl.Column{Words: nil, WordList: true}
 	for raw, want := range map[string]string{
 		`["messages","events"]`:                         "messages,events",
@@ -183,6 +142,63 @@ func TestAColumnOfWordListsWritesATableAsACountOfItems(t *testing.T) {
 	} {
 		if got := r.cell(json.RawMessage(raw), col); got != want {
 			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestAColumnCanNameAMemberInsideAnObjectOfTheRow(t *testing.T) {
+	var row map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(`{"context":{"percent":42.5},"nothing":null}`), &row); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(member(row, "context.percent")); got != "42.5" {
+		t.Errorf("nested member %q", got)
+	}
+	for _, f := range []string{"nothing.percent", "context.absent", "absent.percent"} {
+		if got := member(row, f); len(got) != 0 && string(got) != "null" {
+			t.Errorf("%s gave %q", f, got)
+		}
+	}
+}
+
+// A count column reads in thousands and writes its share in parentheses
+// when the row has one; JSON keeps the numbers.
+func TestACountColumnWritesItsShareInParenthesesWhenThereIsOne(t *testing.T) {
+	col := decl.Column{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"}
+	for in, want := range map[string]string{
+		`{"context":{"used_tokens":102345,"percent":51.1}}`: "102k (51.1%)",
+		`{"context":{"used_tokens":850,"percent":0.4}}`:     "850 (0.4%)",
+		`{"context":{"used_tokens":102345,"percent":null}}`: "102k",
+		`{"context":null}`: "",
+	} {
+		var row map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(in), &row); err != nil {
+			t.Fatal(err)
+		}
+		if got := (&Run{}).noted(row, col); got != want {
+			t.Errorf("%s gives %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAnEmptyListSaysWhyWhenItsReplyTellsIt(t *testing.T) {
+	l := &decl.List{Empty: "None.", EmptyBecause: []decl.EmptyReason{{Member: "recording.on", Value: "false", Line: "Recording is off."}}}
+	var off, on map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(`{"recording":{"on":false},"records":[]}`), &off)
+	_ = json.Unmarshal([]byte(`{"recording":{"on":true},"records":[]}`), &on)
+	if got := emptyBecause(l, off); got != "Recording is off." {
+		t.Errorf("off: %q", got)
+	}
+	if got := emptyBecause(l, on); got != "" {
+		t.Errorf("on: %q", got)
+	}
+}
+
+func TestATimeLeftIsWrittenInItsLargestWholeUnitAndAsPastOnceGone(t *testing.T) {
+	for d, want := range map[time.Duration]string{52*time.Minute + 30*time.Second: "52m", 4 * time.Minute: "4m",
+		40 * time.Second: "40s", 61 * time.Minute: "1h", 0: "cold", -time.Minute: "cold"} {
+		if got := leftUntil(d, "cold"); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
 		}
 	}
 }

@@ -1,4 +1,6 @@
-package cli
+// Package logcmd is the commands that read the logs without the warden: nestbox
+// logs, diag perf and diag bundle.
+package logcmd
 
 import (
 	"bufio"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/logx"
 	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
@@ -194,37 +197,37 @@ func logLine(r logx.Record, zone *time.Location) string {
 	}
 	add("session", r.Session)
 	if r.Kind == logx.KindSpan || r.Dur != 0 {
-		add("dur", r.Dur.String())
+		add("dur", textfmt.Millis(float64(r.Dur.Microseconds())/1000))
 	}
 	for _, a := range r.Attrs {
 		// An attribute whose name the record's own fields take is stored
 		// as attr_<name>; the line shows it by its own name.
-		add(strings.TrimPrefix(a.Key, "attr_"), a.Value.Resolve().String())
+		add(strings.TrimPrefix(a.Key, "attr_"), logx.ValueText(a.Value))
 	}
 	add("cid", r.CID)
 	return strings.TrimRight(b.String(), " ")
 }
 
-// runLogs is nestbox logs: the log files read directly, without the warden,
+// Logs is nestbox logs: the log files read directly, without the warden,
 // or, with --debug, the switch that turns debug records on for a while.
-func runLogs(r *run, c command, p parsed) int {
-	_, debug := p.flags["debug"]
-	_, forFlag := p.flags["for"]
+func Logs(r *console.Run, c console.Command, p console.Parsed) int {
+	_, debug := p.Flags["debug"]
+	_, forFlag := p.Flags["for"]
 	if debug || forFlag {
-		return r.logsDebug(c, p)
+		return logsDebug(r, c, p)
 	}
-	f := logFilter{comp: last(p.flags["comp"]), folder: last(p.flags["folder"]), cid: last(p.flags["cid"])}
-	if v := last(p.flags["level"]); v != "" {
+	f := logFilter{comp: last(p.Flags["comp"]), folder: last(p.Flags["folder"]), cid: last(p.Flags["cid"])}
+	if v := last(p.Flags["level"]); v != "" {
 		lvl, err := logx.ParseLevel(v)
 		if err != nil {
-			return r.usage(&c, "--level: %v (debug, info, warn or error)", err)
+			return r.Usage(&c, "--level: %v (debug, info, warn or error)", err)
 		}
 		f.level = lvl
 	}
-	if v := last(p.flags["since"]); v != "" {
-		t, err := since(v, r.env.Clock.Now(), r.zone)
+	if v := last(p.Flags["since"]); v != "" {
+		t, err := since(v, r.Env.Clock.Now(), r.Zone)
 		if err != nil {
-			return r.usage(&c, "--since: %v", err)
+			return r.Usage(&c, "--since: %v", err)
 		}
 		f.since = t
 	}
@@ -232,10 +235,10 @@ func runLogs(r *run, c command, p parsed) int {
 	// names their component.
 	f.noSpans = f.comp == ""
 	rows := logsRows
-	if v := last(p.flags["limit"]); v != "" {
+	if v := last(p.Flags["limit"]); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
-			return r.usage(&c, "--limit: %q is not a whole number, 0 or more (0 for no cap)", v)
+			return r.Usage(&c, "--limit: %q is not a whole number, 0 or more (0 for no cap)", v)
 		}
 		rows = n
 	} else if !f.since.IsZero() {
@@ -248,7 +251,7 @@ func runLogs(r *run, c command, p parsed) int {
 	}
 	var tail []kept
 	total := 0
-	err := readLogs(r.env.Layout.Logs(), f, func(rec logx.Record, raw []byte) error {
+	err := readLogs(r.Env.Layout.Logs(), f, func(rec logx.Record, raw []byte) error {
 		total++
 		tail = append(tail, kept{rec, append([]byte(nil), raw...)})
 		if rows > 0 && len(tail) > rows {
@@ -257,32 +260,32 @@ func runLogs(r *run, c command, p parsed) int {
 		return nil
 	})
 	if err != nil {
-		r.errf("The logs could not be read: %v.", err)
+		r.Errf("The logs could not be read: %v.", err)
 		return api.ExitError
 	}
-	if total == 0 && !r.json {
-		r.out.Notice("No log records.")
+	if total == 0 && !r.JSON {
+		r.Out.Notice("No log records.")
 	}
 	for _, k := range tail {
-		if r.json {
-			fmt.Fprintf(r.env.Stdout, "%s\n", r.chosenFields(k.raw))
+		if r.JSON {
+			fmt.Fprintf(r.Env.Stdout, "%s\n", chosenFields(r, k.raw))
 		} else {
-			r.out.Verbatim(logLine(k.rec, r.zone))
+			r.Out.Verbatim(logLine(k.rec, r.Zone))
 		}
 	}
 	if len(tail) < total {
-		r.note("... %d more (--limit 0 for all)", total-len(tail))
+		r.Note("... %d more (--limit 0 for all)", total-len(tail))
 	}
 	return api.ExitOK
 }
 
 // chosenFields is a record's line with only the fields --fields names.
-func (r *run) chosenFields(raw []byte) []byte {
+func chosenFields(r *console.Run, raw []byte) []byte {
 	var m map[string]json.RawMessage
-	if len(r.fields) == 0 || json.Unmarshal(raw, &m) != nil {
+	if len(r.Fields) == 0 || json.Unmarshal(raw, &m) != nil {
 		return raw
 	}
-	b, _ := json.Marshal(r.onlyFields(m))
+	b, _ := json.Marshal(r.OnlyFields(m))
 	return b
 }
 
@@ -295,30 +298,30 @@ func last(v []string) string {
 
 // logsDebug asks the warden to turn debug records on for a selector for a
 // time.
-func (r *run) logsDebug(c command, p parsed) int {
-	sel, dur := last(p.flags["debug"]), last(p.flags["for"])
-	if sel == "" || dur == "" || len(p.args) > 0 || len(p.flags) > 2 {
-		return r.usage(&c, "--debug <selector> and --for <duration> go together and take no other option")
+func logsDebug(r *console.Run, c console.Command, p console.Parsed) int {
+	sel, dur := last(p.Flags["debug"]), last(p.Flags["for"])
+	if sel == "" || dur == "" || len(p.Args) > 0 || len(p.Flags) > 2 {
+		return r.Usage(&c, "--debug <selector> and --for <duration> go together and take no other option")
 	}
-	resp, err := r.call(opLogs, map[string]string{"selector": sel, "for": dur})
+	resp, err := r.Call(opLogs, map[string]string{"selector": sel, "for": dur})
 	if err != nil {
-		return r.callFailed(err)
+		return r.CallFailed(err)
 	}
-	r.notices(resp)
+	r.Notices(resp)
 	if !resp.OK {
-		return r.refused(resp)
+		return r.Refused(resp)
 	}
-	if r.json {
-		return r.printJSON(resp.Data)
+	if r.JSON {
+		return r.PrintJSON(resp.Data)
 	}
 	var d struct {
 		Selector string    `json:"selector"`
 		Until    time.Time `json:"until"`
 	}
 	if err := json.Unmarshal(resp.Data, &d); err != nil {
-		r.errf("The reply could not be read: %v.", err)
+		r.Errf("The reply could not be read: %v.", err)
 		return api.ExitError
 	}
-	r.say("Debug logging for %s is on until %s.", d.Selector, textfmt.Time(d.Until, r.zone))
+	r.Say("Debug logging for %s is on until %s.", d.Selector, textfmt.Time(d.Until, r.Zone))
 	return api.ExitOK
 }

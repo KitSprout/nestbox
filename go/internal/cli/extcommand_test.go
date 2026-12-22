@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/cli/console"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 )
@@ -36,7 +37,7 @@ esac
 
 // demo installs the demonstration extension in a home folder and gives the
 // environment its commands run in.
-func demo(t *testing.T, allowed map[string]extension.Allowed) Env {
+func demo(t *testing.T, allowed map[string]extension.Allowed) console.Env {
 	t.Helper()
 	home := t.TempDir()
 	writeExtension(t, home, "demo", demoManifest, map[string]string{"demo.sh": demoScript})
@@ -45,11 +46,11 @@ func demo(t *testing.T, allowed map[string]extension.Allowed) Env {
 		Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
 		t.Fatal(err)
 	}
-	return Env{Decls: extensionDecls(), Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600),
+	return console.Env{Decls: extensionDecls(), Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600),
 		Getwd: func() (string, error) { return home, nil }, Signals: func() (<-chan os.Signal, func()) { return make(chan os.Signal), func() {} }}
 }
 
-func runDemo(env Env, args ...string) (int, string, string) {
+func runDemo(env console.Env, args ...string) (int, string, string) {
 	var o, e strings.Builder
 	env.Stdout, env.Stderr = &o, &e
 	code := Run(env, args)

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 )
 
@@ -15,9 +16,9 @@ import (
 func HelpProblems(decls []*decl.Decl) []string {
 	var out []string
 	bad := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
-	t := newTable(decls)
-	byName := map[string]command{}
-	for _, c := range t.cmds {
+	t := console.NewTable(decls)
+	byName := map[string]console.Command{}
+	for _, c := range t.Cmds {
 		byName[c.Name] = c
 	}
 
@@ -40,18 +41,18 @@ func HelpProblems(decls []*decl.Decl) []string {
 		bad("the lines of help are %v, everydayNames %v", listed, everydayNames)
 	}
 
-	for _, c := range t.cmds {
+	for _, c := range t.Cmds {
 		if c.Brief == "" {
 			bad("%s has no Brief, its line in the help", c.Name)
 		}
 		if len(c.Examples) == 0 {
 			bad("%s has no example for its help", c.Name)
 		}
-		if !slices.Contains(everydayNames, c.Name) && !slices.Contains(allOrder, c.words[0]) {
+		if !slices.Contains(everydayNames, c.Name) && !slices.Contains(allOrder, c.Words[0]) {
 			bad("%s has no place in the order of help all (allOrder)", c.Name)
 		}
-		for _, p := range positionals(c.Command) {
-			name := "<" + p.name + ">"
+		for _, p := range console.Positionals(c.Command) {
+			name := "<" + p.Name + ">"
 			if argDocs[c.Name+" "+name] == "" && argDocs[name] == "" {
 				bad("%s: the help does not say what %s is (argDocs)", c.Name, name)
 			}
@@ -73,7 +74,7 @@ func HelpProblems(decls []*decl.Decl) []string {
 		}
 	}
 	for _, w := range allOrder {
-		if !slices.ContainsFunc(t.cmds, func(c command) bool { return c.words[0] == w }) {
+		if !slices.ContainsFunc(t.Cmds, func(c console.Command) bool { return c.Words[0] == w }) {
 			bad("the order of help all has %q, which is no command", w)
 		}
 	}

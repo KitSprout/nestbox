@@ -114,10 +114,13 @@ func platform() layout.Env {
 }
 
 // endOnSignal ends what the live hosts started when the run is told to
-// stop, then exits as a run ended by that signal does.
+// stop or its terminal closes, then exits as a run ended by that signal does.
 func endOnSignal() {
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, syscall.SIGINT, syscall.SIGTERM)
+	if !signal.Ignored(syscall.SIGHUP) { // started with nohup, the run goes on
+		signal.Notify(c, syscall.SIGHUP)
+	}
 	sig := <-c
 	live.killAll()
 	fmt.Fprintf(os.Stderr, "the integration layer was ended by %v\n", sig)

@@ -1,0 +1,73 @@
+package console
+
+import (
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+)
+
+// Hear starts hearing the interrupt and hang-up signals for a question:
+// from here on they do not end the command, which decides what they mean.
+func (r *Run) Hear() {
+	if r.Sig != nil {
+		return
+	}
+	if r.Env.Signals != nil {
+		r.Sig, r.stop = r.Env.Signals()
+		return
+	}
+	ch := make(chan os.Signal, 2)
+	signal.Notify(ch, os.Interrupt, syscall.SIGHUP)
+	r.Sig, r.stop = ch, func() { signal.Stop(ch) }
+}
+
+// Signalled reports, and takes, a signal heard and not yet taken.
+func (r *Run) Signalled() bool {
+	select {
+	case <-r.Sig:
+		return true
+	default:
+		return false
+	}
+}
+
+// ReadLine waits for one line typed at a prompt or a signal: the line and
+// true, or false for end of input, a read error (a terminal that is gone), an
+// interrupt or a hang-up. A line counts only once it ends with a newline.
+func (r *Run) ReadLine() (string, bool) {
+	if r.Signalled() {
+		return "", false
+	}
+	type read struct {
+		line string
+		err  error
+	}
+	got := make(chan read, 1)
+	go func() { // left blocked if a signal comes first: the command ends soon after
+		line, err := r.in.ReadString('\n')
+		got <- read{line, err}
+	}()
+	select {
+	case g := <-got:
+		if g.err != nil || r.Signalled() {
+			return "", false
+		}
+		return strings.TrimSuffix(g.line, "\n"), true
+	case <-r.Sig:
+		return "", false
+	}
+}
+
+// nothingChanged is the line of a declined change whose command names no
+// line of its own.
+const nothingChanged = "Nothing was changed."
+
+// Cancelled is the line of a change the command made and the answer did not
+// confirm: the command's own ("Not added."), else that nothing changed.
+func (r *Run) Cancelled() string {
+	if r.Cmd.Cancelled != "" {
+		return r.Cmd.Cancelled
+	}
+	return nothingChanged
+}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/textfmt"
 )
 
@@ -16,10 +17,10 @@ type styledRun struct {
 }
 
 // runStyled runs a command with each stream laid out as given.
-func runStyled(t *testing.T, out, errStream textfmt.Stream, c Client, args ...string) styledRun {
+func runStyled(t *testing.T, out, errStream textfmt.Stream, c console.Client, args ...string) styledRun {
 	t.Helper()
 	var o, e bytes.Buffer
-	code := Run(Env{Decls: listDecls(), Client: c, Stdout: &o, Stderr: &e, Zone: time.UTC, Out: out, Err: errStream}, args)
+	code := Run(console.Env{Decls: listDecls(), Client: c, Stdout: &o, Stderr: &e, Zone: time.UTC, Out: out, Err: errStream}, args)
 	return styledRun{code, o.String(), e.String()}
 }
 

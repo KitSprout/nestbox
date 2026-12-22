@@ -53,6 +53,14 @@ func TestTheLogCommandsReadTheLogsWithAndWithoutTheWardenAndTheBundleHoldsThem(t
 		strings.Contains(only.stdout, `"comp":"warden"`) {
 		t.Errorf("logs --comp keeper --json: %s", only)
 	}
+	// The sweep at the start recorded what nestbox itself takes, the keeper's
+	// memory included.
+	sweep := m.command("logs", "--comp", "resources")
+	for _, name := range []string{"warden_rss_bytes", "keeper_rss_bytes", "db_bytes", "logs_bytes"} {
+		if !regexp.MustCompile(`the sweep ran .* ` + name + `=\d{4,}( |\n)`).MatchString(sweep.stdout) {
+			t.Errorf("no %s in the sweep's record: %s", name, sweep)
+		}
+	}
 	// The system service's own operations left timing records: a table, not "No
 	// timing records".
 	if perf := m.command("diag", "perf"); perf.code != 0 || !strings.Contains(perf.stdout, "OPERATION") ||

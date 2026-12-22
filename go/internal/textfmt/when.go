@@ -183,3 +183,12 @@ func underHome(p, home string) (string, bool) {
 	}
 	return "", false
 }
+
+// Millis writes how long an operation of the program took, given in
+// milliseconds: two decimals under 10 ms, where most are, else whole ones.
+func Millis(ms float64) string {
+	if ms < 10 {
+		return fmt.Sprintf("%.2fms", ms)
+	}
+	return fmt.Sprintf("%.0fms", ms)
+}

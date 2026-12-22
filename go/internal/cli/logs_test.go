@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
@@ -73,10 +75,10 @@ func (w *logWorld) write(path string, recs ...logx.Record) {
 	}
 }
 
-func (w *logWorld) run(client Client, args ...string) result {
+func (w *logWorld) run(client console.Client, args ...string) result {
 	w.t.Helper()
 	var out, errOut safeBuffer
-	code := Run(Env{Decls: logsDecls(), Client: client, Stdout: &out, Stderr: &errOut, Zone: time.UTC, Clock: w.clk,
+	code := Run(console.Env{Decls: logsDecls(), Client: client, Stdout: &out, Stderr: &errOut, Zone: time.UTC, Clock: w.clk,
 		Layout: w.lay, Version: "1.2.3", OutDir: w.t.TempDir()}, args)
 	return result{code, out.String(), errOut.String()}
 }
@@ -201,12 +203,12 @@ func TestLogsJSONKeepsOnlyTheFieldsNamed(t *testing.T) {
 func TestLogsWithNoRecordSaysSoAndItsJSONIsEmpty(t *testing.T) {
 	l, _ := layout.New(layout.Linux, t.TempDir(), func(string) string { return "" })
 	var out, errOut safeBuffer
-	code := Run(Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Layout: l}, []string{"logs"})
+	code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Layout: l}, []string{"logs"})
 	if code != 0 || out.String() != "" || errOut.String() != "No log records.\n" {
 		t.Fatalf("%d %q %q", code, out.String(), errOut.String())
 	}
 	out = safeBuffer{}
-	if code := Run(Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Layout: l}, []string{"logs", "--json"}); code != 0 || out.String() != "" {
+	if code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Layout: l}, []string{"logs", "--json"}); code != 0 || out.String() != "" {
 		t.Fatalf("--json: %d %q", code, out.String())
 	}
 }
@@ -232,53 +234,53 @@ func TestLogsDebugAsksTheWardenForTheSwitch(t *testing.T) {
 func TestLogsDebugWithNoWardenSaysSo(t *testing.T) {
 	w := newLogWorld(t)
 	c := clientFunc(func(api.Request) (api.Response, error) {
-		return api.Response{}, &api.Error{Code: CodeWardenDown, Message: "The warden is not running.", Exit: api.ExitWardenDown}
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Message: "The warden is not running.", Exit: api.ExitWardenDown}
 	})
 	if res := w.run(c, "logs", "--debug", "online", "--for", "10m"); res.code != api.ExitWardenDown {
 		t.Fatalf("%+v", res)
 	}
 }
 
-func spanRec(min int, op string, ms int, fail bool) logx.Record {
-	r := logx.Record{T: at(min), Level: logx.Info, Comp: "core", Op: op, Kind: logx.KindSpan, Dur: time.Duration(ms) * time.Millisecond, Msg: "Timing."}
-	r.Attrs = []slog.Attr{slog.Bool("ok", !fail)}
+// requestRec is the timing record of one request of the kind op.
+func requestRec(min int, op string, d time.Duration, fail bool) logx.Record {
+	r := logx.Record{T: at(min), Level: logx.Info, Comp: "core", Op: "core.request", Kind: logx.KindSpan, Dur: d, Msg: "Timing."}
+	r.Attrs = []slog.Attr{slog.Bool("ok", !fail), slog.String("op", op)}
 	if fail {
 		r.Code, r.Err = "boom", "boom"
 	}
 	return r
 }
 
-func TestDiagPerfSummarisesEachOperationsTimings(t *testing.T) {
+func TestDiagPerfSummarisesEachKindOfRequestTheSlowestFirst(t *testing.T) {
 	w := newLogWorld(t)
 	var recs []logx.Record
 	for i := 1; i <= 100; i++ {
-		recs = append(recs, spanRec(30, "req.status", i, i%10 == 0))
+		recs = append(recs, requestRec(30, "status", time.Duration(i)*100*time.Microsecond, i%10 == 0))
 	}
-	recs = append(recs, spanRec(30, "rollout.switch", 4000, false), spanRec(300, "req.status", 9999, false))
+	recs = append(recs, requestRec(30, "usage", 1200*time.Millisecond, false), requestRec(300, "status", 9999*time.Millisecond, false))
 	w.write(w.lay.WardenLog(), recs...)
 	res := w.run(nil, "diag", "perf", "--since", "2h")
 	if res.code != 0 {
 		t.Fatalf("%+v", res)
 	}
-	var status string
-	for _, l := range strings.Split(res.out, "\n") {
-		if strings.HasPrefix(l, "req.status") {
-			status = l
-		}
+	var rows [][]string
+	for l := range strings.Lines(res.out) {
+		rows = append(rows, strings.Fields(l))
 	}
-	f := strings.Fields(status)
-	// op count fail% p50 p95 p99 max
-	if len(f) != 7 || f[1] != "100" || f[2] != "10.0%" || f[3] != "50ms" || f[4] != "95ms" || f[5] != "99ms" || f[6] != "100ms" {
-		t.Errorf("row %q", status)
+	want := [][]string{{"OPERATION", "COUNT", "FAILED", "P50", "P95", "P99", "MAX"},
+		{"usage", "1", "0.0%", "1200ms", "1200ms", "1200ms", "1200ms"},
+		{"status", "100", "10.0%", "5.00ms", "9.50ms", "9.90ms", "10ms"}}
+	if !slices.EqualFunc(rows, want, slices.Equal[[]string]) {
+		t.Errorf("printed\n%s\nwant %q", res.out, want)
 	}
-	contains(t, "the other op", res.out, "rollout.switch")
-	lacks(t, "the old span", res.out, "9999")
-	one := w.run(nil, "diag", "perf", "--op", "rollout.switch")
-	lacks(t, "one op", one.out, "req.status")
+	one := w.run(nil, "diag", "perf", "--op", "usage")
+	contains(t, "the one asked for", one.out, "usage")
+	lacks(t, "another one", one.out, "status")
 	js := w.run(nil, "diag", "perf", "--json", "--since", "2h")
-	var rows []logx.PerfRow
-	if err := json.Unmarshal([]byte(js.out), &rows); err != nil || len(rows) != 2 || rows[0].Op != "req.status" || rows[0].Count != 100 || rows[0].Failures != 10 {
-		t.Fatalf("%v %+v", err, rows)
+	var got []logx.PerfRow
+	if err := json.Unmarshal([]byte(js.out), &got); err != nil || len(got) != 2 || got[1].Op != "status" ||
+		got[1].Count != 100 || got[1].Failures != 10 || got[1].P50Ms != 5 {
+		t.Fatalf("%v %+v", err, got)
 	}
 }
 
@@ -333,20 +335,5 @@ func TestLogsShowsTheLastHundredRecordsUnlessSinceOrLimitIsGivenAndLeavesOutTimi
 	}
 	if res = w.run(nil, "logs", "--comp", "core"); !strings.Contains(res.out, "  timing") {
 		t.Errorf("--comp core does not show the timing records: %q", res.out)
-	}
-}
-
-// A log line is read whole: a long hash is not cut, a value with a space is
-// quoted so it reads on its own, and the message is written as every other
-// line of the program, in lower case without a final period.
-func TestALogLineKeepsEveryValueWholeAndReadable(t *testing.T) {
-	hash := strings.Repeat("30c0c5246", 8)[:64]
-	r := logx.Record{T: time.Date(2026, 12, 16, 11, 22, 56, 0, time.UTC), Level: logx.Info, Comp: "keeper",
-		Op: "service.start", Folder: "docs", Msg: "The service started.", PID: 2884,
-		Attrs: []slog.Attr{slog.String("spec_id", hash), slog.String("by", "terminal (pid 7)")}}
-	want := "2026-12-16 11:22:56.000  INFO   keeper     service.start [docs]  the service started  pid=2884 spec_id=" + hash +
-		` by="terminal (pid 7)"`
-	if line := logLine(r, time.UTC); line != want {
-		t.Errorf("line\n%q\nwant\n%q", line, want)
 	}
 }

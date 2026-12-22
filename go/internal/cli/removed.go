@@ -1,6 +1,11 @@
 package cli
 
-import "strings"
+import (
+	"slices"
+	"strings"
+
+	"nestbox/internal/cli/console"
+)
 
 // Removed is a command form that no longer exists and the form that took its
 // place. There are no aliases: the old form is answered with one line naming
@@ -48,7 +53,7 @@ func movedTo(args []string) (Removed, bool) {
 		words++
 	}
 	for _, f := range removedForms {
-		if f.Arg || words < len(f.Words) || !equalWords(args[:len(f.Words)], f.Words) {
+		if f.Arg || words < len(f.Words) || !slices.Equal(args[:len(f.Words)], f.Words) {
 			continue
 		}
 		if f.Flag == "" {
@@ -76,18 +81,6 @@ func movedArg(command string) (Removed, bool) {
 	return Removed{}, false
 }
 
-func equalWords(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 // old is how the removed form is named in the answer.
 func (f Removed) old() string {
 	s := "nestbox " + strings.Join(f.Words, " ")
@@ -98,4 +91,22 @@ func (f Removed) old() string {
 		s += " <argument>"
 	}
 	return s
+}
+
+// ownWords are the first words of the declared commands and of the removed
+// forms, each once.
+func ownWords(t *console.Table) []string {
+	var out []string
+	add := func(w string) {
+		if !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	for _, c := range t.Cmds {
+		add(c.Words[0])
+	}
+	for _, f := range removedForms {
+		add(f.Words[0])
+	}
+	return out
 }

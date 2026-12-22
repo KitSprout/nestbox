@@ -3,7 +3,6 @@ package integration
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -35,25 +34,11 @@ func TestEveryHookEntryOfThePluginRunsTheRealHookProgramAndTheSelfTestAnswers(t 
 	if err := plugin.Write(dir, exe, "0.0.0-dev"); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "hooks", "hooks.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var f struct {
-		Hooks map[string][]struct {
-			Hooks []struct {
-				Command string   `json:"command"`
-				Args    []string `json:"args"`
-			} `json:"hooks"`
-		} `json:"hooks"`
-	}
-	if err := json.Unmarshal(b, &f); err != nil {
-		t.Fatal(err)
-	}
-	runEntry := func(command string, args []string, stdin string) result {
+	hooks := pluginHooks(t, filepath.Join(dir, "hooks", "hooks.json"))
+	runEntry := func(line []string, stdin string) result {
 		ctx, cancel := clock.WithTimeout(context.Background(), realClock, commandTime)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, command, args...)
+		cmd := exec.CommandContext(ctx, line[0], line[1:]...)
 		cmd.Env = under.env(m.home)
 		cmd.Dir = "/"
 		cmd.Stdin = strings.NewReader(stdin)
@@ -71,10 +56,9 @@ func TestEveryHookEntryOfThePluginRunsTheRealHookProgramAndTheSelfTestAnswers(t 
 		return r
 	}
 	var seen []string
-	for event, groups := range f.Hooks {
+	for event, line := range hooks {
 		seen = append(seen, event)
-		e := groups[0].Hooks[0]
-		r := runEntry(e.Command, e.Args, `{"session_id":"s-1","hook_event_name":"`+event+`"}`)
+		r := runEntry(line, `{"session_id":"s-1","hook_event_name":"`+event+`"}`)
 		if r.code != 0 {
 			t.Errorf("the %s entry:\n%s", event, r)
 		}
@@ -88,10 +72,9 @@ func TestEveryHookEntryOfThePluginRunsTheRealHookProgramAndTheSelfTestAnswers(t 
 	if got := m.spooled(); len(got) != len(want) {
 		t.Errorf("%d signals spooled for %d events", len(got), len(want))
 	}
-	e := f.Hooks["Stop"][0].Hooks[0]
-	args := slices.Clone(e.Args)
-	args[len(args)-1] = "SelfTest"
-	r := runEntry(e.Command, args, "")
+	selfTest := slices.Clone(hooks["Stop"])
+	selfTest[len(selfTest)-1] = "SelfTest"
+	r := runEntry(selfTest, "")
 	if r.code != 0 || strings.TrimSpace(r.stdout) != `{"ok":true,"pv":1}` {
 		t.Fatalf("the self-test entry:\n%s", r)
 	}

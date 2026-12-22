@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nestbox report</title>
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--card:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--ring:rgba(11,11,11,.10);--s1:#257de0;--s2:#f47230;--mute:#c2c2c2;--track:#cce3fd;--good:#0aac23;--warn:#fbb315;--crit:#dc3c3d;--none:#e7e7e7}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--ring:rgba(255,255,255,.10);--s1:#338ced;--s2:#e76624;--mute:#5a5a5a;--track:#0e3d7e;--none:#303030}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:19px;margin:44px 0 4px}
+h3{font-size:15px;margin:0 0 2px}
+p{margin:0}.sub{color:var(--ink2);max-width:84ch;text-wrap:pretty}
+.card{background:var(--card);box-shadow:0 0 0 1px var(--ring);border-radius:10px;padding:18px 20px;margin-top:14px}
+.aspects{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px;margin-top:22px}
+.aspects a{color:inherit;text-decoration:none;background:var(--card);box-shadow:0 0 0 1px var(--ring);border-radius:10px;padding:14px 16px;display:block}
+.aspects a:hover,.aspects a:focus-visible{box-shadow:0 0 0 2px var(--s1);outline:0}
+.state{display:flex;align-items:flex-start;gap:7px;font-weight:600}
+.state svg{flex:none;margin-top:3px}
+.aspects span.s{display:block;color:var(--ink2);font-size:14px;margin-top:4px;overflow-wrap:anywhere}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:14px}
+.tile{background:var(--card);box-shadow:0 0 0 1px var(--ring);border-radius:10px;padding:14px 16px}
+.tile b{display:block;font-size:26px;font-weight:600;line-height:1.25;margin:2px 0}
+.tile span{color:var(--ink2);font-size:14px}
+.row{display:grid;grid-template-columns:minmax(120px,250px) 1fr 76px;gap:12px;align-items:center;padding:4px 0;border-radius:4px}
+.row:hover,.row:focus-visible{background:var(--page);outline:0}
+.row .n{overflow-wrap:anywhere}.row .v{text-align:right;font-variant-numeric:tabular-nums}
+.plot{position:relative;height:14px;border-left:1px solid var(--axis)}
+.bar{position:absolute;left:0;top:0;bottom:0;border-radius:0 4px 4px 0;background:var(--s1)}
+.bar.mute{background:var(--mute)}
+.meter{height:8px;border-radius:4px;background:var(--track);position:relative;overflow:hidden}
+.meter i{position:absolute;inset:0 auto 0 0;background:var(--s1);border-radius:4px}
+.meter i.w{background:var(--warn)}
+.day{display:grid;grid-template-columns:52px 1fr;gap:12px;align-items:center;padding:5px 0;font-variant-numeric:tabular-nums}
+.strip{position:relative;height:18px;background:var(--none);border-radius:4px;overflow:hidden}
+.seg{position:absolute;top:0;bottom:0}
+.seg:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.hours{display:flex;justify-content:space-between;color:var(--ink2);font-size:13px;margin-left:64px;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--ink2);font-size:14px;margin:8px 0}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.legend i.l{height:3px;width:16px;border-radius:2px;vertical-align:4px}
+.dots .plot{height:22px;border:0}
+.dots .plot::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--grid)}
+.dot{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--s1);box-shadow:0 0 0 2px var(--card)}
+.dot.w{background:var(--warn)}
+.ref{position:absolute;top:0;bottom:0;border-left:1.5px dashed var(--ink2)}
+.zero{position:absolute;top:0;bottom:0;border-left:1px solid var(--axis)}
+.scale .plot{height:20px;border:0}.scale .plot::before{display:none}
+.scale span{position:absolute;transform:translateX(-50%);color:var(--ink2);font-size:13px;white-space:nowrap}
+.trend{display:block;width:100%;height:220px;margin-top:8px;touch-action:pan-y}
+.trend text{fill:var(--ink2);font-size:13px;font-variant-numeric:tabular-nums}
+.trend path{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+details{margin-top:12px}summary{cursor:pointer;color:var(--ink2);font-size:14px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+th{font-weight:500;color:var(--ink2);text-align:right;padding:5px 10px;border-bottom:1px solid var(--axis)}
+td{text-align:right;padding:5px 10px;border-bottom:1px solid var(--grid);font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+.note{color:var(--ink2);font-size:14px;margin-top:10px;max-width:90ch;text-wrap:pretty}
+.empty{color:var(--ink2)}
+#tip{position:fixed;pointer-events:none;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--ring),0 6px 20px rgba(0,0,0,.16);border-radius:8px;padding:8px 11px;font-size:13px;display:none;z-index:9;max-width:280px}
+#tip b{display:block;font-size:14px}
+@media (max-width:620px){.row{grid-template-columns:1fr 70px}.row .n{grid-column:1/-1}.row .plot,.row .meter{grid-column:1}.scale .n,.scale .v{display:none}}
+</style>
+</head>
+<body><main>
+<h1>Nestbox report</h1>
+<p class="sub" id="head"></p>
+<nav class="aspects" id="aspects" aria-label="The four aspects"></nav>
+
+<h2 id="use">Use</h2>
+<p class="sub">Whether the folders were reachable, and whether anything was lost on the way.</p>
+<p class="note" id="useL"></p>
+<div class="tiles" id="useT"></div>
+<div id="folders"></div>
+
+<h2 id="speed">Speed</h2>
+<p class="sub">How long the program takes from its start to its end, as a person or Claude Code waits for it. A wait under 100 ms is not noticed.</p>
+<p class="note" id="speedL"></p>
+<div class="card"><h3>Time of each command and hook</h3><p class="sub" id="nowS"></p><div id="now" style="margin-top:10px"></div></div>
+<div class="card dots" id="chgC"><h3 id="chgH"></h3><p class="sub">Middle value (p50) of both versions, measured by turns on the same machine.</p><div id="chg" style="margin-top:10px"></div>
+<details><summary>Show as a table</summary><div class="wrap" id="cmpT"></div></details></div>
+<div class="card"><h3>Requests the running nestbox answered</h3><p class="sub" id="opsS"></p><div class="wrap" id="ops"></div></div>
+
+<h2 id="resources">Resources</h2>
+<p class="sub">What nestbox itself takes, beside the Claude Code processes it keeps running.</p>
+<p class="note" id="resourcesL"></p>
+<div class="tiles" id="resT"></div>
+<div class="card"><h3>Memory over time</h3><p class="sub">Resident memory in MB, recorded by nestbox each hour.</p><div id="trend"></div></div>
+<div class="card"><h3>Memory by process, now</h3><p class="sub">Resident memory in MB.</p><div id="mem"></div></div>
+<div class="card"><h3>Disk by kind</h3><p class="sub">MB in the data location. A file with two names is counted once.</p><div id="disk" style="margin-top:10px"></div></div>
+
+<h2 id="tests">Tests</h2>
+<p class="sub" id="testsS"></p>
+<p class="note" id="testsL"></p>
+<div class="tiles" id="testsT"></div>
+<div class="card"><h3>Packages closest to their time budget</h3><p class="sub">Share of the budget used, without the race detector.</p><div id="bud" style="margin-top:10px"></div></div>
+
+<div id="missing"></div>
+</main><div id="tip" role="status"></div>
+<script>
+const D=/*DATA*/null;
+const $=id=>document.getElementById(id), el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+const svg=(t,a,x)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in a)e.setAttribute(k,a[k]);if(x!==undefined)e.textContent=x;return e};
+const tip=$('tip'), hide=()=>tip.style.display='none';
+function showTip(x,y,head,lines){tip.replaceChildren(el('b','',head),...lines.map(l=>el('div','',l)));tip.style.display='block';tip.style.left=Math.max(8,Math.min(x+14,innerWidth-tip.offsetWidth-8))+'px';tip.style.top=Math.max(8,Math.min(y+14,innerHeight-tip.offsetHeight-8))+'px'}
+function hint(e,head,lines){e.tabIndex=0;e.setAttribute('aria-label',[head,...lines].join(', '));e.addEventListener('pointermove',v=>showTip(v.clientX,v.clientY,head,lines));e.addEventListener('focus',()=>{const r=e.getBoundingClientRect();showTip(r.left+r.width/2,r.bottom,head,lines)});e.addEventListener('pointerleave',hide);e.addEventListener('blur',hide)}
+addEventListener('keydown',e=>{if(e.key==='Escape')hide()});
+const empty=(at,why)=>$(at).append(el('p','empty',why||'Not measured yet.'));
+function table(at,head,rows){const t=el('table'),h=el('tr');head.forEach(x=>h.append(el('th','',x)));t.append(h);rows.forEach(r=>{const tr=el('tr');r.forEach(x=>tr.append(el('td','',x)));t.append(tr)});at.append(t)}
+function bars(at,rows){const max=Math.max(...rows.map(r=>r.v),1e-9);rows.forEach(r=>{const e=el('div','row'),p=el('div','plot'),b=el('div','bar'+(r.mute?' mute':''));b.style.width=(r.v>0?Math.max(.4,100*r.v/max):0)+'%';p.append(b);e.append(el('div','n',r.n),p,el('div','v',r.t));hint(e,r.t+(r.u||''),[r.n,...(r.x||[])]);$(at).append(e)})}
+function tiles(at,rows){(rows||[]).forEach(t=>{const e=el('div','tile');e.append(el('span','',t.label),el('b','',t.value),el('span','',t.note));$(at).append(e)})}
+function legend(rows,line){const l=el('div','legend');rows.forEach(r=>{const s=el('span'),i=el('i',line?'l':'');i.style.background=r[1];s.append(i,r[0]);l.append(s)});return l}
+const icons={good:'<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="var(--good)"/><path d="M4.5 8.2l2.4 2.4 4.6-5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+look:'<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1l7.5 13.5H.5z" fill="var(--warn)"/><path d="M8 6v4M8 12v.4" stroke="#0b0b0b" stroke-width="1.7" stroke-linecap="round"/></svg>',
+none:'<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="var(--ink2)" stroke-width="1.6" stroke-dasharray="3 2.5"/></svg>'};
+const words={good:'good',look:'take a look',none:'not measured yet'};
+const f1=x=>x.toFixed(1), mb=x=>x<10?f1(x):Math.round(x).toLocaleString('en'), sg=x=>(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(1)+'%';
+
+$('head').textContent=D.head;
+D.aspects.forEach(a=>{const e=el('a');e.href='#'+a.id;const s=el('span','state');s.innerHTML=icons[a.state];s.append(el('span','',a.name+': '+words[a.state]));e.append(s,el('span','s',a.text));$('aspects').append(e)});
+for(const k in D.limits)$(k+'L').textContent=D.limits[k];
+
+// Use
+if(D.use.tiles)tiles('useT',D.use.tiles);else empty('folders');
+const colors={online:'var(--good)',starting:'var(--warn)',down:'var(--crit)',needs_action:'var(--crit)',missing:'var(--crit)'}, names={online:'Online',starting:'Starting',down:'Unreachable',needs_action:'Needs your action',missing:'The folder is not there'};
+(D.use.folders||[]).forEach(f=>{const c=el('div','card'),d=el('details'),w=el('div','wrap'),h=el('div','hours');
+c.append(el('h3','','The folder '+f.name+', day by day'),legend([['Online','var(--good)'],['Starting','var(--warn)'],['Unreachable, missing or in need of your action','var(--crit)'],['No record, turned off, or still to come','var(--none)']]));
+f.days.forEach(day=>{const r=el('div','day'),p=el('div','strip');day.segments.forEach(g=>{const e=el('div','seg');e.style.left=100*g.a+'%';e.style.width='max('+(g.state==='online'?0:4)+'px,'+100*(g.b-g.a)+'%)';e.style.background=colors[g.state];hint(e,names[g.state],[day.day,g.text]);p.append(e)});r.append(el('div','',day.day.slice(5)),p);c.append(r)});
+['00:00','06:00','12:00','18:00','24:00'].forEach(x=>h.append(el('span','',x)));
+table(w,['Day','Online (hours)','Starting (s)','Not reachable (s)'],f.days.map(x=>[x.day,f1(x.online_h),Math.round(x.starting_s),Math.round(x.down_s)]));
+d.append(el('summary','','Show as a table'),w);c.append(h,el('p','note','Marks shorter than a few minutes are drawn wider than they lasted, so that they can be seen.'),d);$('folders').append(c)});
+
+// Speed
+const cases=D.speed.cases||[];
+if(cases.length){
+$('nowS').textContent='The middle value (p50) in milliseconds. '+D.speed.compared;
+bars('now',cases.map(r=>({n:r.name,v:r.new50,t:f1(r.new50),u:' ms',x:['p95 '+f1(r.new95)+' ms',...(r.old50!=null?[D.speed.against+': '+f1(r.old50)+' ms']:['not in '+D.speed.against]),r.runs+' runs']})));
+$('chgH').textContent='Change since '+D.speed.against;
+const both=cases.filter(r=>r.change!=null), wide=Math.max(15,...both.map(r=>Math.abs(r.change)*1.1)), px=v=>50+v*50/wide;
+const s=el('div','row scale'),p=el('div','plot');[[-10,'−10%'],[0,'the same'],[10,'+10%']].forEach(t=>{const x=el('span','',t[1]);x.style.left=px(t[0])+'%';p.append(x)});s.append(el('div','n',''),p,el('div','v',''));$('chg').append(s);
+both.forEach(r=>{const e=el('div','row'),p=el('div','plot'),z=el('div','zero'),l=el('div','ref'),d=el('div','dot'+(r.slower?' w':''));z.style.left='50%';l.style.left=px(10)+'%';d.style.left=px(r.change)+'%';p.append(z,l,d);e.append(el('div','n',r.name+(r.slower?' (slower)':'')),p,el('div','v',sg(r.change)));hint(e,sg(r.change),[r.name,f1(r.old50)+' ms, now '+f1(r.new50)+' ms','Counts as slower past +10% and +1 ms']);$('chg').append(e)});
+const ms=x=>x==null?'-':x.toFixed(2);
+table($('cmpT'),['Case',D.speed.against+' p50',D.speed.against+' p95','Now p50','Now p95','Change','Runs'],cases.map(r=>[r.name,ms(r.old50),ms(r.old95),ms(r.new50),ms(r.new95),r.change==null?'new':sg(r.change),r.runs]));
+}else{empty('now','Not measured yet: cd tools/perf && go run .');$('chgC').remove()}
+if(D.speed.requests){$('opsS').textContent=(D.speed.kinds>D.speed.requests.length?'The slowest '+D.speed.requests.length+' of '+D.speed.kinds+' kinds':'Every kind')+', from its own records, in milliseconds. The rest of a request’s time is the command’s own start and end.';table($('ops'),['Request','Count','p50','p95','Longest'],D.speed.requests)}else empty('ops');
+
+// Resources
+tiles('resT',D.resources.tiles);
+(rows=>{if(!rows){empty('trend','Not recorded yet: versions from 0.3.0 record it each hour.');return}
+const at=$('trend'),keys=[['nestbox warden','warden','var(--s1)'],['nestbox keeper','keeper','var(--s2)']];
+at.append(legend(keys.map(k=>[k[0],k[2]]),true));
+const top=Math.max(...rows.map(r=>Math.max(r.warden,r.keeper))), step=[1,2,5,10,20,50,100,200,500,1000,2000].find(s=>top/s<=4)||5000, high=step*Math.max(1,Math.ceil(top/step));
+const box=svg('svg',{class:'trend',role:'img','aria-label':'Memory of the warden and the keeper over time; the table below has every figure'});at.append(box);let xs=[];
+const draw=()=>{const W=box.clientWidth||600,H=220,L=42,R=54,T=10,B=26,X=v=>L+v*(W-L-R),Y=v=>T+(1-v/high)*(H-T-B);box.setAttribute('viewBox','0 0 '+W+' '+H);box.replaceChildren();xs=rows.map(r=>X(r.x));
+for(let v=0;v<=high;v+=step){box.append(svg('line',{x1:L,x2:W-R,y1:Y(v),y2:Y(v),stroke:v?'var(--grid)':'var(--axis)'}),svg('text',{x:L-8,y:Y(v)+4,'text-anchor':'end'},v.toLocaleString('en')))}
+box.append(svg('text',{x:L,y:H-6},rows[0].at));if(rows.length>1)box.append(svg('text',{x:W-R,y:H-6,'text-anchor':'end'},rows.at(-1).at));
+keys.forEach(k=>{let d='';rows.forEach((r,i)=>{d+=(i&&!r.gap?'L':'M')+X(r.x).toFixed(1)+' '+Y(r[k[1]]).toFixed(1)});const e=rows.at(-1);box.append(svg('path',{d,style:'stroke:'+k[2]}),svg('circle',{cx:X(e.x),cy:Y(e[k[1]]),r:4,style:'fill:'+k[2]+';stroke:var(--card);stroke-width:2'}),svg('text',{x:X(e.x)+9,y:Y(e[k[1]])+4},mb(e[k[1]])))});
+box.append(svg('line',{class:'cross',y1:T,y2:H-B,stroke:'var(--ink2)',visibility:'hidden'}))};
+draw();addEventListener('resize',draw);
+let here=rows.length-1;const point=(i,x,y)=>{here=i;const c=box.querySelector('.cross');c.setAttribute('x1',xs[i]);c.setAttribute('x2',xs[i]);c.setAttribute('visibility','visible');showTip(x,y,rows[i].at,keys.map(k=>k[0]+' '+f1(rows[i][k[1]])+' MB'))},off=()=>{hide();box.querySelector('.cross').setAttribute('visibility','hidden')};
+box.addEventListener('pointermove',v=>{const x=v.clientX-box.getBoundingClientRect().left;let b=0;xs.forEach((q,i)=>{if(Math.abs(q-x)<Math.abs(xs[b]-x))b=i});point(b,v.clientX,v.clientY)});box.addEventListener('pointerleave',off);
+box.tabIndex=0;const key=i=>{const r=box.getBoundingClientRect();point(i,r.left+xs[i],r.top+40)};box.addEventListener('focus',()=>key(here));box.addEventListener('blur',off);box.addEventListener('keydown',e=>{const s={ArrowLeft:-1,ArrowRight:1}[e.key];if(s){e.preventDefault();key(Math.max(0,Math.min(rows.length-1,here+s)))}});
+const d=el('details'),w=el('div','wrap');table(w,['Time','Warden (MB)','Keeper (MB)'],rows.map(r=>[r.at,f1(r.warden),f1(r.keeper)]));d.append(el('summary','','Show as a table'),w);at.append(d);
+})(D.resources.trend);
+const mem=D.resources.memory;
+if(mem){$('mem').append(legend([['nestbox','var(--s1)'],['Claude Code, with what its sessions run','var(--mute)']]));bars('mem',mem.map(r=>({n:r.name,v:r.mb,t:mb(r.mb),u:' MB',mute:!r.own})))}else empty('mem');
+if(D.resources.disk)bars('disk',D.resources.disk.map(r=>({n:r.name,v:r.mb,t:mb(r.mb),u:' MB'})));else empty('disk');
+
+// Tests
+if(D.tests.packages){$('testsS').textContent=D.tests.ran;tiles('testsT',D.tests.tiles);
+D.tests.packages.forEach(r=>{const e=el('div','row'),m=el('div','meter'),i=el('i',r.share>=90?'w':'');i.style.width=Math.min(100,r.share)+'%';m.append(i);e.append(el('div','n',r.name),m,el('div','v',r.share+'%'));hint(e,r.share+'%',[r.name,r.seconds+' s of '+r.budget+' s']);$('bud').append(e)})}
+else empty('bud','Not measured yet: cd tools/gate && go run . all');
+
+if(D.missing.length){const c=el('div','card'),u=el('ul');c.append(el('h3','','Not in this report'));D.missing.forEach(m=>u.append(el('li','',m)));c.append(u);$('missing').append(c)}
+</script></body></html>

@@ -98,6 +98,9 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     its tests need to run at all (elsewhere they skip). Its time is the package's own time, as below, so the
     executables it builds before its first scenario are not counted; the wall time is shown beside it.
 
+  A run of every test on this machine (`all` or `tests`, not `auto` or the container) leaves its counts and times in
+  `build/gate/tests.json`, which git ignores, for [tools/report](../report/README.md).
+
   What is measured, all from the events of `go test -json`:
   - a package's time runs from the first event its test binary produces to the package's result, so neither building
     the binary nor the system's start of it (on macOS a first-launch check that grows with the machine's load) counts

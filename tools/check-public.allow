@@ -14,5 +14,11 @@ site/content.json cjk the language link names the Chinese page
 site/drawings/*.svg section the drawings' coordinates, not section numbers
 tools/check-public.sh key the guard's own patterns
 tools/check-public.sh host the guard's own patterns
-go/internal/cli/perf.go code the percentile heads of diag perf
+go/internal/cli/logcmd/perf.go code the percentile heads of diag perf
+go/internal/cli/logs_test.go code the percentile heads of diag perf
 go/textguard_test.go code the percentile heads the text guard allows
+tools/perf/result_test.go section measured times, not section numbers
+tools/gate/results_test.go section measured times, not section numbers
+tools/report/judge_test.go section measured times, not section numbers
+tools/report/page.html code the coordinates of the icons
+tools/report/page.html section numbers of the page's script, not section numbers

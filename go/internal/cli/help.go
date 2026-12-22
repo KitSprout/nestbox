@@ -2,11 +2,12 @@ package cli
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
+	"nestbox/internal/cli/extcmd"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 )
@@ -26,39 +27,39 @@ var sharedOptions = [][2]string{
 
 // help prints the everyday commands, the others (all), or one command's
 // help; a word that is no command but heads several (diag) lists them.
-func (r *run) help(args []string) int {
+func help(r *console.Run, args []string) int {
 	words := 0
 	for words < len(args) && !strings.HasPrefix(args[words], "-") {
 		words++
 	}
 	if words == 0 {
-		r.everyday()
+		everyday(r)
 		return api.ExitOK
 	}
 	asked := args[:words]
-	if _, _, own := r.t.find(asked); !own && len(r.t.under(asked)) == 0 {
-		if x := r.installed(asked[0]); x != nil && x.Manifest == nil {
-			return r.extensionProblem(x)
+	if _, _, own := r.Table.Find(asked); !own && len(r.Table.Under(asked)) == 0 {
+		if x := extcmd.Find(r, asked[0]); x != nil && x.Manifest == nil {
+			return extcmd.Problem(r, x)
 		}
 	}
 	if len(asked) == 1 && asked[0] == "all" {
-		r.allList()
+		allList(r)
 		return api.ExitOK
 	}
-	if c, rest, ok := r.t.find(asked); ok && len(rest) == 0 {
-		return r.commandHelp(c)
+	if c, rest, ok := r.Table.Find(asked); ok && len(rest) == 0 {
+		return commandHelp(r, c)
 	}
-	if group := r.t.under(asked); len(group) > 0 {
-		r.nounHelp(strings.Join(asked, " "), group)
+	if group := r.Table.Under(asked); len(group) > 0 {
+		nounHelp(r, strings.Join(asked, " "), group)
 		return api.ExitOK
 	}
-	return r.usage(nil, "no help for %q", strings.Join(asked, " "))
+	return r.Usage(nil, "no help for %q", strings.Join(asked, " "))
 }
 
 // aboutNoun is the sentence that says what a noun's commands are about: the
 // help of the command that bears the noun's name, else of its first command.
-func (r *run) aboutNoun(name string, group []command) string {
-	if a := r.t.about[name]; a != "" {
+func aboutNoun(r *console.Run, name string, group []console.Command) string {
+	if a := r.Table.About[name]; a != "" {
 		return a
 	}
 	for _, c := range group {
@@ -92,16 +93,16 @@ var everydayHelp = []string{
 }
 
 // everyday prints the help of the program.
-func (r *run) everyday() {
+func everyday(r *console.Run) {
 	for _, l := range everydayHelp {
 		if l == "" {
-			r.out.Blank()
+			r.Out.Blank()
 			continue
 		}
-		r.out.Verbatim(l)
+		r.Out.Verbatim(l)
 	}
-	o := r.out
-	if list := r.extensions(); len(list) > 0 {
+	o := r.Out
+	if list := extcmd.All(r); len(list) > 0 {
 		o.Blank()
 		o.Verbatim("Extensions:")
 		for _, row := range extensionRows(list) {
@@ -110,7 +111,7 @@ func (r *run) everyday() {
 	}
 	o.Blank()
 	o.Heading("Others, listed by 'nestbox help all':")
-	o.Line(2, 2, strings.Join(r.otherWords(), ", "))
+	o.Line(2, 2, strings.Join(otherWords(r), ", "))
 	o.Blank()
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
 	o.Verbatim(onTheWeb)
@@ -118,10 +119,10 @@ func (r *run) everyday() {
 
 // otherWords are the first words of the commands help all lists, in its
 // order, without those the program's help shows already.
-func (r *run) otherWords() []string {
+func otherWords(r *console.Run) []string {
 	var words []string
-	for _, c := range r.others() {
-		w := c.words[0]
+	for _, c := range others(r) {
+		w := c.Words[0]
 		if !slices.Contains(everydayNames, w) && !slices.Contains(words, w) {
 			words = append(words, w)
 		}
@@ -130,14 +131,14 @@ func (r *run) otherWords() []string {
 }
 
 // others are the commands outside the program's help, in the order of help all.
-func (r *run) others() []command {
-	var others []command
-	for _, c := range r.t.cmds {
-		if c.ext == nil && !slices.Contains(everydayNames, c.Name) {
+func others(r *console.Run) []console.Command {
+	var others []console.Command
+	for _, c := range r.Table.Cmds {
+		if c.Ext == nil && !slices.Contains(everydayNames, c.Name) {
 			others = append(others, c)
 		}
 	}
-	slices.SortStableFunc(others, func(a, b command) int { return allRank(a) - allRank(b) })
+	slices.SortStableFunc(others, func(a, b console.Command) int { return allRank(a) - allRank(b) })
 	return others
 }
 
@@ -147,24 +148,24 @@ var everydayNames = []string{"status", "add", "remove", "enable", "disable", "re
 
 // allList is help all: the commands the program's help does not list, one
 // line each.
-func (r *run) allList() {
-	o := r.out
+func allList(r *console.Run) {
+	o := r.Out
 	o.Line(0, 0, "The commands outside the everyday list.")
 	o.Blank()
 	o.Line(0, 7, "Usage: nestbox <command> [options]")
 	o.Blank()
 	o.Heading("Commands:")
 	var rows [][2]string
-	for _, c := range r.others() {
-		rows = append(rows, [2]string{shortForm(c), c.Brief})
+	for _, c := range others(r) {
+		rows = append(rows, [2]string{console.ShortForm(c), c.Brief})
 	}
 	o.Entries(2, rows)
-	for _, x := range r.extensions() {
+	for _, x := range extcmd.All(r) {
 		o.Blank()
 		row := extensionRows([]*extension.Installed{x})[0]
 		o.Heading("Extension " + row[0] + ": " + row[1])
 		if x.Manifest != nil {
-			o.Entries(2, commandRows(r.t.under([]string{x.Name}), ""))
+			o.Entries(2, commandRows(r.Table.Under([]string{x.Name}), ""))
 		}
 	}
 	o.Blank()
@@ -179,8 +180,8 @@ func (r *run) allList() {
 var allOrder = []string{"folders", "expire", "sessions", "claude", "changes", "settings", "update", "login", "usage", "time", "logs", "diag",
 	"backup", "inbox", "blocked", "extensions", "install", "uninstall", "autostart", "version"}
 
-func allRank(c command) int {
-	if i := slices.Index(allOrder, c.words[0]); i >= 0 {
+func allRank(c console.Command) int {
+	if i := slices.Index(allOrder, c.Words[0]); i >= 0 {
 		return i
 	}
 	return len(allOrder)
@@ -188,17 +189,17 @@ func allRank(c command) int {
 
 // nounHelp is the help of a word that heads several commands and is none
 // itself (diag): what they are about and the commands.
-func (r *run) nounHelp(name string, group []command) {
-	o := r.out
-	o.Line(0, 0, aboutLine(r.aboutNoun(name, group)))
+func nounHelp(r *console.Run, name string, group []console.Command) {
+	o := r.Out
+	o.Line(0, 0, aboutLine(aboutNoun(r, name, group)))
 	o.Blank()
 	o.Line(0, 7, "Usage: nestbox "+name+" <command> [options]")
 	o.Blank()
 	o.Heading("Commands:")
 	o.Entries(2, commandRows(group, ""))
 	o.Blank()
-	if len(group) > 0 && group[0].ext != nil && group[0].ext.Docs() != "" {
-		o.Verbatim("Documentation: " + r.home(group[0].ext.Docs()))
+	if len(group) > 0 && group[0].Ext != nil && group[0].Ext.Docs() != "" {
+		o.Verbatim("Documentation: " + r.Home(group[0].Ext.Docs()))
 		o.Blank()
 	}
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
@@ -206,15 +207,15 @@ func (r *run) nounHelp(name string, group []command) {
 
 // commandRows are the commands under a word, one line each. One that takes
 // options of its own is marked, but for the command whose help this is.
-func commandRows(group []command, own string) [][2]string {
+func commandRows(group []console.Command, own string) [][2]string {
 	var rows [][2]string
 	for _, c := range group {
-		form := shortForm(c)
+		form := console.ShortForm(c)
 		if c.Name != own && len(c.Flags) > 0 {
 			form += " [options]"
 		}
 		brief := c.Brief
-		if c.extCommand.Disabled != "" {
+		if c.ExtCommand.Disabled != "" {
 			brief += " (turned off: it needs a newer nestbox)"
 		}
 		rows = append(rows, [2]string{form, brief})
@@ -235,52 +236,10 @@ func aboutLine(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// shortForm is a command's synopsis as help lists it: without "nestbox"
-// and without its options, which its own help gives.
-func shortForm(c command) string {
-	var b strings.Builder
-	depth, skip := 0, false
-	syn := strings.TrimPrefix(c.Synopsis, "nestbox ")
-	for i := 0; i < len(syn); i++ {
-		ch := syn[i]
-		if ch == '[' {
-			if depth == 0 {
-				rest := strings.TrimLeft(syn[i+1:], " ")
-				skip = strings.HasPrefix(rest, "-")
-			}
-			depth++
-		}
-		if !skip {
-			b.WriteByte(ch)
-		}
-		if ch == ']' {
-			depth--
-			if depth == 0 {
-				skip = false
-			}
-		}
-	}
-	form := altOption.ReplaceAllString(strings.Join(strings.Fields(b.String()), " "), "")
-	return shownForm(form)
-}
-
-// altOption is an alternative of a form that is an option ("| --folder
-// <name>"), which help all leaves out with the other options.
-var altOption = regexp.MustCompile(` \| --[a-z-]+( <[^>]+>)?`)
-
-// argWord is an argument's name written with an underscore.
-var argWord = regexp.MustCompile(`<[a-z]+(_[a-z]+)+>`)
-
-// shownForm is a command's form as a person reads it: an argument's name
-// in words (<key path>, not <key_path>).
-func shownForm(s string) string {
-	return argWord.ReplaceAllStringFunc(s, func(a string) string { return strings.ReplaceAll(a, "_", " ") })
-}
-
 // usageLine is a command's synopsis without "nestbox" and without [--json],
 // which every command takes and help names once.
-func usageLine(c command) string {
-	return shownForm(strings.Join(strings.Fields(strings.ReplaceAll(strings.TrimPrefix(c.Synopsis, "nestbox "), "[--json]", "")), " "))
+func usageLine(c console.Command) string {
+	return console.ShownForm(strings.Join(strings.Fields(strings.ReplaceAll(strings.TrimPrefix(c.Synopsis, "nestbox "), "[--json]", "")), " "))
 }
 
 func firstSentence(s string) string {
@@ -314,14 +273,14 @@ var argDocs = map[string]string{
 
 // commandHelp prints one command: what it does, its form, the commands it
 // heads, its arguments, options and examples.
-func (r *run) commandHelp(c command) int {
-	o := r.out
+func commandHelp(r *console.Run, c console.Command) int {
+	o := r.Out
 	about := c.Brief
 	if about == "" {
 		about = firstSentence(c.Help)
 	}
 	o.Line(0, 0, aboutLine(about))
-	if c.ext != nil && c.Help != "" {
+	if c.Ext != nil && c.Help != "" {
 		o.Blank()
 		for _, l := range strings.Split(c.Help, "\n") {
 			o.Line(0, 0, l)
@@ -329,22 +288,22 @@ func (r *run) commandHelp(c command) int {
 	}
 	o.Blank()
 	o.Line(0, 7, "Usage: nestbox "+usageLine(c))
-	if verbs := r.t.under(c.words); len(verbs) > 1 {
+	if verbs := r.Table.Under(c.Words); len(verbs) > 1 {
 		o.Blank()
 		o.Heading("Commands:")
 		o.Entries(2, commandRows(verbs, c.Name))
 	}
 	var args [][2]string
-	for _, p := range positionals(c.Command) {
-		name := "<" + p.name + ">"
+	for _, p := range console.Positionals(c.Command) {
+		name := "<" + p.Name + ">"
 		doc := argDocs[c.Name+" "+name]
 		if doc == "" {
 			doc = argDocs[name]
 		}
-		if c.ext != nil {
-			doc = c.argDocs[name]
+		if c.Ext != nil {
+			doc = c.ArgDocs[name]
 		}
-		args = append(args, [2]string{shownForm(name), doc})
+		args = append(args, [2]string{console.ShownForm(name), doc})
 	}
 	if len(args) > 0 {
 		o.Blank()
@@ -363,7 +322,7 @@ func (r *run) commandHelp(c command) int {
 		opts = append(opts, [2]string{name, f.Doc})
 	}
 	if c.List != nil {
-		opts = append(opts, [2]string{"-q", "only the " + keyHead(c.List) + ", one per line"})
+		opts = append(opts, [2]string{"-q", "only the " + console.KeyHead(c.List) + ", one per line"})
 		if c.List.Limit > 0 {
 			opts = append(opts, [2]string{"--limit <n>", fmt.Sprintf("at most n rows (%d unless given); 0 for all", c.List.Limit)})
 		}
@@ -386,7 +345,7 @@ func (r *run) commandHelp(c command) int {
 			o.Verbatim("  " + e.Line)
 		}
 	}
-	if len(r.t.under(c.words)) > 1 {
+	if len(r.Table.Under(c.Words)) > 1 {
 		o.Blank()
 		o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
 	}
@@ -397,4 +356,17 @@ func (r *run) commandHelp(c command) int {
 // what a query or a read gives; a change or an action answers with one line.
 func takesFields(c decl.Command) bool {
 	return !c.NoFields && (c.Kind == decl.CommandQuery || c.Kind == decl.CommandRead)
+}
+
+// extensionRows are the lines of the help's list of extensions.
+func extensionRows(list []*extension.Installed) [][2]string {
+	var rows [][2]string
+	for _, x := range list {
+		brief := "problem; run 'nestbox extensions' to see it"
+		if x.Manifest != nil {
+			brief = x.Manifest.Brief
+		}
+		rows = append(rows, [2]string{x.Name, brief})
+	}
+	return rows
 }

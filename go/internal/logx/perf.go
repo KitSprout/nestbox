@@ -2,49 +2,85 @@ package logx
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"time"
 )
 
-// PerfRow is the timings of one operation: how often it ran, how often it
-// failed, and its p50, p95, p99 and longest durations in milliseconds.
+// PerfRow is the timings of one kind of operation: how often it ran, how often
+// it failed, and its p50, p95, p99 and longest durations in milliseconds, to
+// the microsecond.
 type PerfRow struct {
 	Op       string  `json:"op"`
 	Count    int     `json:"count"`
 	Failures int     `json:"failures"`
 	FailRate float64 `json:"fail_rate"`
-	P50Ms    int64   `json:"p50_ms"`
-	P95Ms    int64   `json:"p95_ms"`
-	P99Ms    int64   `json:"p99_ms"`
-	MaxMs    int64   `json:"max_ms"`
+	P50Ms    float64 `json:"p50_ms"`
+	P95Ms    float64 `json:"p95_ms"`
+	P99Ms    float64 `json:"p99_ms"`
+	MaxMs    float64 `json:"max_ms"`
 }
 
-// Perf summarises timing records (those of kind span) per operation, ordered
-// by operation name. A record failed when its ok attribute is false or it
-// carries a reason code.
-func Perf(recs []Record) []PerfRow {
-	byOp := map[string][]time.Duration{}
-	failed := map[string]int{}
-	for _, r := range recs {
-		if r.Kind != KindSpan {
-			continue
-		}
-		byOp[r.Op] = append(byOp[r.Op], r.Dur)
-		if r.Attr("ok") == "false" || r.Code != "" {
-			failed[r.Op]++
-		}
+// SpanName is what a timing record times: the kind of request (its own op
+// attribute, stored as attr_op) where it has one, else the record's
+// operation.
+func SpanName(r Record) string {
+	if op := r.Attr("attr_op"); op != "" {
+		return op
 	}
-	rows := make([]PerfRow, 0, len(byOp))
-	for op, d := range byOp {
-		sort.Slice(d, func(i, j int) bool { return d[i] < d[j] })
-		rows = append(rows, PerfRow{Op: op, Count: len(d), Failures: failed[op],
-			FailRate: float64(failed[op]) / float64(len(d)),
-			P50Ms:    percentile(d, 50).Milliseconds(), P95Ms: percentile(d, 95).Milliseconds(),
-			P99Ms: percentile(d, 99).Milliseconds(), MaxMs: d[len(d)-1].Milliseconds()})
+	return r.Op
+}
+
+// Timings adds up timing records as they are read, so that reading a long log
+// holds a number for each record and not the record. The zero value is ready.
+type Timings struct{ of map[string]*timed }
+
+type timed struct {
+	took   []time.Duration
+	failed int
+}
+
+// Add counts r in when it is a timing record (kind span). It failed when its
+// ok attribute is false or it carries a reason code.
+func (t *Timings) Add(r Record) {
+	if r.Kind != KindSpan {
+		return
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Op < rows[j].Op })
+	name := SpanName(r)
+	x := t.of[name]
+	if x == nil {
+		if t.of == nil {
+			t.of = map[string]*timed{}
+		}
+		x = &timed{}
+		t.of[name] = x
+	}
+	x.took = append(x.took, r.Dur)
+	if r.Attr("ok") == "false" || r.Code != "" {
+		x.failed++
+	}
+}
+
+// Rows are the timings of each kind, the slowest (by p95) first.
+func (t *Timings) Rows() []PerfRow {
+	rows := make([]PerfRow, 0, len(t.of))
+	for name, x := range t.of {
+		slices.Sort(x.took)
+		rows = append(rows, PerfRow{Op: name, Count: len(x.took), Failures: x.failed,
+			FailRate: float64(x.failed) / float64(len(x.took)),
+			P50Ms:    millis(percentile(x.took, 50)), P95Ms: millis(percentile(x.took, 95)),
+			P99Ms: millis(percentile(x.took, 99)), MaxMs: millis(x.took[len(x.took)-1])})
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].P95Ms != rows[j].P95Ms {
+			return rows[i].P95Ms > rows[j].P95Ms
+		}
+		return rows[i].Op < rows[j].Op
+	})
 	return rows
 }
+
+func millis(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 // percentile is the nearest-rank percentile of d, which is sorted.
 func percentile(d []time.Duration, p float64) time.Duration {

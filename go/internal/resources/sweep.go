@@ -35,6 +35,8 @@ type sweepIn struct {
 	// Running are the folders whose service runs: its debug log stays open
 	// however long it was quiet.
 	Running map[string]bool
+	// KeeperPID is the keeper's process, 0 without one.
+	KeeperPID int
 }
 
 // sweepOut is what a sweep did, for the record and the event.
@@ -44,6 +46,7 @@ type sweepOut struct {
 	CapReached                bool
 	Tmp, Rejected             int
 	Outside                   outsideFigures
+	Own                       []any // nestbox's own figures (ownFigures)
 	Errors                    []string
 }
 
@@ -63,7 +66,7 @@ func (m *Module) sweep() {
 		return
 	}
 	set := m.c.Settings()
-	in := sweepIn{Layout: m.c.Layout(), Clock: m.c.Clock(), Sys: m.sys, Now: m.c.Now()}
+	in := sweepIn{Layout: m.c.Layout(), Clock: m.c.Clock(), Sys: m.sys, Now: m.c.Now(), KeeperPID: m.c.KeeperPID()}
 	if c := keyLogFileMB.Get(set); !c.Off {
 		in.FileBytes = int64(c.V) * bytesPerMB
 	}
@@ -127,6 +130,7 @@ func sweepFiles(ctx context.Context, in sweepIn) (sweepOut, error) {
 		}
 	}
 	out.Outside = measureOutside(lay, in.Now)
+	out.Own = ownFigures(in)
 	for _, err := range errs {
 		out.Errors = append(out.Errors, err.Error())
 	}
@@ -328,8 +332,8 @@ func (m *Module) swept(o sweepOut, err error) {
 	for _, e := range o.Errors {
 		m.c.Log().Warn("resources.sweep", "sweep_error", "something could not be deleted or read", "error", e)
 	}
-	m.c.Log().Info("resources.sweep", "the sweep ran", "rotated", o.Rotated, "deleted", o.Deleted, "emptied", o.Emptied,
-		"bytes", o.FreedBytes, "tmp", o.Tmp, "rejected", o.Rejected)
+	m.c.Log().Info("resources.sweep", "the sweep ran", append([]any{"rotated", o.Rotated, "deleted", o.Deleted,
+		"emptied", o.Emptied, "bytes", o.FreedBytes, "tmp", o.Tmp, "rejected", o.Rejected}, o.Own...)...)
 	if o.CapReached {
 		m.capReached(o)
 	}

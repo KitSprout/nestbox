@@ -230,10 +230,10 @@ func TestAContentRefusalAtATerminalExitsOneAndIsNotRecorded(t *testing.T) {
 }
 
 func TestTheClockOfTheHarnessIsTheOneTimesAreShownIn(t *testing.T) {
-	if got := stamp(coretest.Start, time.UTC); got != "2026-12-01 09:00" {
+	if got := textfmt.Time(coretest.Start, time.UTC); got != "2026-12-01 09:00" {
 		t.Errorf("stamp %q", got)
 	}
-	if stamp(time.Time{}, time.UTC) != "" {
+	if textfmt.Time(time.Time{}, time.UTC) != "" {
 		t.Error("a zero time is printed")
 	}
 }

@@ -178,13 +178,14 @@ var commands = []decl.Command{
 			{Line: "nestbox diag perf --since 24h", Doc: "See how fast nestbox answered its requests in the last day."},
 		},
 		Details: "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept " +
-			"(`limits.log_retention`). `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as " +
+			"(`limits.log_retention`). A request is what a command, a tool or a hook asks nestbox; the time is nestbox's own, " +
+			"without the start of the program that asked. `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as " +
 			"`2026-12-12 14:00`.",
 		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag perf [--since <duration>] [--op <name>]",
-		Help: "Show, from the timing records of the logs, how often nestbox answered requests, how often they failed, " +
-			"and the p50, p95, p99 and maximum time an answer took.",
+		Help: "Show, from the timing records of the logs, how often nestbox answered each kind of request, how often it " +
+			"failed, and the p50, p95, p99 and maximum time the answer took, the slowest kind first.",
 		Flags: []decl.Flag{{Name: "since", Value: "duration", Doc: "only records from this long ago, or from a time"},
-			{Name: "op", Value: "name", Doc: "only timing records of this name; core.request is the one nestbox writes"}}},
+			{Name: "op", Value: "name", Doc: "only this kind of request, as the first column names it, such as status"}}},
 	{Name: "diag bundle", Brief: "write a report archive",
 		Examples: []decl.Example{
 			{Line: "nestbox diag bundle", Doc: "Write the archive for a bug report into the current folder."},

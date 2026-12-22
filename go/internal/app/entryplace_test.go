@@ -6,11 +6,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"nestbox/internal/cli"
+	"nestbox/internal/clock"
 	"nestbox/internal/folders"
+	"nestbox/internal/hook"
 	"nestbox/internal/layout"
 	"nestbox/internal/setup"
 	"nestbox/internal/store"
@@ -56,8 +60,8 @@ func TestEveryRoleFindsTheEntryAtThePlaceInstallRecorded(t *testing.T) {
 	}
 	given := filepath.Join(home, "elsewhere", "entry")
 	recordEntry(t, lay, given)
-	// The warden, keeper, hook and tool process take their layout here; the
-	// command line and install build theirs the same way.
+	// The warden, keeper and tool process take their layout here; the command
+	// line and install build theirs the same way. The hook uses no entry.
 	if lay, err := (osEnv{}).Layout(); err != nil || lay.Entry != given {
 		t.Errorf("the roles' layout has the entry at %s (%v), want %s", lay.Entry, err, given)
 	}
@@ -67,6 +71,37 @@ func TestEveryRoleFindsTheEntryAtThePlaceInstallRecorded(t *testing.T) {
 	cfg, err := installConfig(nil, io.Discard, io.Discard, cli.SetupOptions{})
 	if err != nil || cfg.Layout.Entry != given {
 		t.Errorf("install's layout has the entry at %s (%v), want %s", cfg.Layout.Entry, err, given)
+	}
+}
+
+// The hook runs at every turn and uses neither the entry nor anything else the
+// database holds. A named pipe in the database's place makes any opening of it
+// wait for ever.
+func TestTheHookRunsWithoutOpeningTheDatabase(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	t.Setenv(layout.SystemServiceEnvVar, "")
+	lay, err := hostLayout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(lay.DB()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(lay.DB(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	done := make(chan int, 1)
+	go func() { done <- Main([]string{"hook", hook.SelfTestEvent}, &out, &errOut) }()
+	select {
+	case code := <-done:
+		if code != 0 || !strings.Contains(out.String(), `"ok":true`) {
+			t.Fatalf("exit %d, stdout %q", code, out.String())
+		}
+	case <-clock.Real().NewTimer(2 * time.Second).C():
+		t.Fatal("the hook opened the database")
 	}
 }
 

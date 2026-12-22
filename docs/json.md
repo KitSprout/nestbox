@@ -339,7 +339,8 @@ One object for each record, on a line of its own, the oldest first; nothing is p
 | `pid` | number, may be absent | the process it is about |
 | `code` | text, may be absent | the reason as a code, on a warning or an error |
 | `err` | text, may be absent | the error's text |
-| `dur_ms` | number, may be absent | how long it took, in milliseconds |
+| `dur_ms` | number, may be absent | how long it took, in whole milliseconds |
+| `dur_us` | number, may be absent | the same in microseconds |
 | `kind` | text, may be absent | span for a timing record |
 
 ## `nestbox sessions --json`

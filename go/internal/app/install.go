@@ -57,7 +57,7 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 		if err != nil {
 			return api.ExitError, "", err
 		}
-		cfg.Terminal = cli.RealTerminal(stdin, stdout)
+		cfg.Terminal = realTerminal(stdin, stdout)
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		code, err := runSetupStep(ctx, cfg, name, opts)
@@ -188,7 +188,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	addWait := folders.AddWait(set)
 	hostname, _ := os.Hostname()
 	return setup.Config{
-		HostName: hostName(hostname), Terminal: cli.RealTerminal(stdin, stdout), Warden: setup.SocketWarden(lay, clk), AddWait: addWait,
+		HostName: hostName(hostname), Terminal: realTerminal(stdin, stdout), Warden: setup.SocketWarden(lay, clk), AddWait: addWait,
 		Layout: lay, In: stdin, Out: stdout, Err: stderr, Self: self, Version: version, Reader: readerVersion,
 		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write,
 		Claude: func(exe string, env []string) (claudecli.Claude, error) { return claudecli.New(exe, env, clk, nil) },
