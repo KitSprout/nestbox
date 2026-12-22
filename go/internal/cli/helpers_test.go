@@ -139,7 +139,7 @@ func runWith(t *testing.T, c console.Client, decls []*decl.Decl, terminal bool, 
 	var out, errOut safeBuffer
 	env := console.Env{Decls: decls, Client: c, Stdin: &typist{out: &out, err: &errOut, lines: typed}, Stdout: &out, Stderr: &errOut,
 		Terminal: terminal, Zone: time.UTC}
-	clk, stop := pumpClock()
+	clk, stop := clocktest.Pumped()
 	defer stop()
 	env.Clock = clk
 	if sig != nil {
@@ -190,34 +190,4 @@ func (w *warden) stateOf(id string) string {
 	}
 	w.h.Decode(w.h.Call(coretest.Terminal(), false, "change_status", map[string]string{"id": id}), &s)
 	return s.State
-}
-
-// pumpClock is a fake clock that moves a second at a time whenever a command
-// waits on it, so a wait costs no real time; stop ends the helper.
-func pumpClock() (*clocktest.Fake, func()) {
-	clk := clocktest.New(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
-	done := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for {
-			select {
-			case <-done:
-				return
-			default:
-			}
-			func() {
-				defer func() { _ = recover() }()
-				clk.BlockUntil(2) // the command's wait and its sleep
-				clk.Advance(time.Second)
-			}()
-		}
-	}()
-	return clk, func() {
-		close(done)
-		clk.NewTimer(time.Hour) // lets a helper blocked on timers go
-		clk.NewTimer(time.Hour)
-		wg.Wait()
-	}
 }
