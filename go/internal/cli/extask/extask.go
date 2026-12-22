@@ -536,6 +536,9 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 	if len(m.Needs.Programs) > 0 {
 		o.Line(2, 9, "Needs: "+strings.Join(m.Needs.Programs, ", "))
 	}
+	if m.Docs != "" {
+		o.Line(2, 9, "Docs:  "+strings.TrimPrefix(m.Docs, "./"))
+	}
 	if prep != nil && len(prep.Setup) > 0 {
 		o.Line(2, 12, "Prepares: "+prep.Name+", running "+strings.Join(prep.Setup, " "))
 	}

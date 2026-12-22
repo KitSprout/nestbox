@@ -23,6 +23,7 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
   "name": "notes",
   "version": "1.0.0",
   "brief": "keep short notes",
+  "docs": "./docs/commands.md",
   "needs": { "nestbox": "0.3.0", "platforms": ["linux", "macos"] },
   "settings": [
     { "key": "dir", "ask": "Where to keep the notes", "type": "path", "default": "~/notes" }
@@ -45,6 +46,7 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 | `name` | the name its commands start with, unless the user installs it under another one (`--as`) |
 | `version` | its version, as `1.0.0` |
 | `brief` | what it is for, in one line |
+| `docs` | optional: where its documentation is, such as a Markdown or an HTML page: an address (`https://…` or `http://…`), or a file of the extension, starting with `./` (`./docs/commands.md`). Any other form refuses the install; a file that is not there is only a warning of `nestbox extensions check` |
 | `needs` | optional: `nestbox`, the lowest version; `programs`, names that must be found in PATH; `platforms`, of `linux` and `macos`, left out for every one |
 | `settings` | optional: what the user is asked at install (below) |
 | `commands` | its commands (below), at least one |
@@ -84,7 +86,7 @@ At install the user chooses, for each action, whether Claude may run it: in ever
 
 `run` is the program and its first words, started without a shell. `./` at the start of an item names the extension's folder; a first item without a path is looked up in PATH. Nestbox appends the options given, as `--<name> <value>` or, for a switch that is on, `--<name>` alone; then, when there are arguments, `--` and the arguments, a path made absolute. The working folder is the caller's. In a tool call the program gets no input; at a terminal it reads the terminal, so an action can ask a question.
 
-It also gets everything in variables, the settings only there; a script that is never run without Nestbox need read its command line only for a `many` argument:
+It also gets the arguments and options in variables, all but a `many` argument, and the settings, which are in variables only. So a script that only Nestbox runs need not read its command line, unless it has a `many` argument:
 
 | Variable | Holds |
 | --- | --- |
@@ -159,7 +161,7 @@ Nestbox fetches it with the `git` program, so a private repository works with th
 
 ## Where it shows
 
-- `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands.
+- `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands and where its documentation is (`docs`), which is also shown before it is added.
 - `nestbox extensions` lists them with their state, and `nestbox extensions --json` gives everything, as [JSON](json.md#nestbox-extensions---json) describes.
 - In the services' Claude Code sessions each query and action is an MCP tool, `ext_<name>_<command>`; open sessions see a new extension without a restart.
 - The [history page](https://github.com/KitSprout/nestbox-history) has an Extensions tab, with the answers of the queries that need nothing typed.

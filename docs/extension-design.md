@@ -26,6 +26,7 @@ nestbox-extension.json    the manifest; Nestbox reads it at the root
 README.md                 what it does, how to add it, what its settings mean
 LICENSE                   when you publish it
 .gitignore                what a setup or a build makes: .venv/, node_modules/, target/
+docs/commands.md          its settings and commands in full
 src/                      the program and the files it reads
 tests/                    its tests
 ```
@@ -37,6 +38,19 @@ tests/                    its tests
   package files; the rest is a convention, so that a reader finds the same things in the same places.
 - What the program keeps for itself goes to its data folder, never among these files: an update of an extension fetched
   from a repository brings a new copy of them.
+
+## Its documentation
+
+`nestbox help <name> <command>` is made from the manifest: one line for each command, argument and option. What does not
+fit there is for a document of your own, which `docs` in the manifest names: what a command prints, when it fails, what
+a setting changes. Write it by hand or with a tool, as Markdown or as a page of your site; Nestbox only says where it
+is.
+
+`docs/commands.md` of both examples is such a document: what the extension is, a table of its settings, and for each
+command its form, its kind, its arguments and options, and examples with what they print. So that neither falls behind
+the other, the test of `sample` compares it with the manifest; that of `notes`, a few lines of shell, checks that it has
+every name of the manifest. The [examples page](https://kitsprout.github.io/nestbox/examples/)
+is made from these files.
 
 ## A program of its own
 
@@ -137,4 +151,4 @@ The same program runs from a terminal and from a session. In a session:
 ## What an extension cannot do
 
 An extension adds commands; it does not change Nestbox's own. In this version it has no background service, no status
-of its own in `nestbox extensions`, no page of its own, and does not send messages to sessions.
+of its own in `nestbox extensions`, no page of its own in the history page, and does not send messages to sessions.

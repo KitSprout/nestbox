@@ -82,6 +82,9 @@ func (m *host) scheduleAhead() time.Time {
 	if at.Sub(now) < 20*time.Second {
 		at = at.Add(time.Minute)
 	}
+	if at.Format("15:04") == "03:30" { // the default, which cannot be set again
+		at = at.Add(time.Minute)
+	}
 	m.confirmAtTerminal("settings", "set", "backup.schedule", `"`+at.Format("15:04")+`"`)
 	return at
 }

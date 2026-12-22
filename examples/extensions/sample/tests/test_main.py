@@ -5,6 +5,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,14 @@ class Sample(unittest.TestCase):
         self.run_it("clear")
         self.assertEqual(self.entries(), [])
 
+    def test_a_hidden_file_and_a_link_to_nothing_are_no_entries(self):
+        self.add("x")
+        (self.dir / ".kept.txt").write_text("y")
+        (self.dir / "gone.txt").symlink_to(self.dir / "nothing")
+        self.assertEqual(len(self.entries()), 1)
+        self.run_it("clear")
+        self.assertTrue((self.dir / ".kept.txt").exists())
+
     def test_the_words_as_nestbox_gives_them(self):
         name = self.add("--kind", "todo", "--", "--all", "of", "it", owner="Dana")
         self.assertEqual(self.run_it("show", "--", name, "2"), "[todo] Dana\n--all of it\n")
@@ -70,7 +79,8 @@ class Sample(unittest.TestCase):
             self.assertIn("whole number", self.run_it("show", "--", name, lines, code=2))
         self.assertIn("the setting keep must be a whole number", self.run_it("list", code=2, keep="-3"))
         self.assertEqual(len(self.entries("--all", keep="-3")), 1)  # which does not use the setting
-        self.assertIn("is not a time", self.run_it("list", "--since", "soon", code=2))
+        for since in "soon", "9999-12-31T23:59:59-01:00":
+            self.assertIn("is not a time", self.run_it("list", "--since", since, code=2))
         self.assertIn("cannot be an entry's name", self.run_it("show", "../x", code=2))
         self.assertIn("nothing to write", self.run_it("add", code=2))
         self.assertIn("no entry named", self.run_it("show", "none", code=1))
@@ -89,6 +99,17 @@ class Sample(unittest.TestCase):
         self.add("x")
         columns = next(c for c in MANIFEST["commands"] if c["name"] == "list")["output"]["columns"]
         self.assertEqual(list(self.entries()[0]), [c if isinstance(c, str) else c["field"] for c in columns])
+
+    def test_the_document_has_what_the_manifest_declares(self):
+        text = (ROOT / MANIFEST["docs"]).read_text()
+        settings, *commands = text.split("\n### `nestbox sample ")
+        self.assertEqual(re.findall(r"^\| `([a-z-]+)` \|", settings, re.M), [s["key"] for s in MANIFEST["settings"]])
+        self.assertEqual(len(commands), len(MANIFEST["commands"]))
+        for shown, c in zip(commands, MANIFEST["commands"]):
+            self.assertRegex(shown, rf"^{c['name']}[ `]")
+            self.assertIn(f"\nKind: {c['kind']}.\n", shown)
+            self.assertEqual(re.findall(r"^\| `(?:<([a-z-]+)>|--([a-z-]+)[^`]*)` \|", shown, re.M),
+                             [(a["name"], "") for a in c.get("args", [])] + [("", f["name"]) for f in c.get("flags", [])])
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
   "name": "sample",
   "version": "1.0.0",
   "brief": "keep dated entries",
+  "docs": "./docs/commands.md",
   "environment": [
     { "name": "uv", "needs": ["uv"], "setup": ["uv", "sync", "--locked", "--no-dev", "--inexact", "--compile-bytecode"], "path": [".venv/bin"] },
     { "name": "pip", "needs": ["python3"], "setup": ["sh", "-c", "test -d .venv || python3 -m venv .venv; .venv/bin/python -m pip install --cache-dir \"$XDG_CACHE_HOME/pip\" -r requirements.txt"], "path": [".venv/bin"] }

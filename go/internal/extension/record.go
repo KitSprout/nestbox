@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/fsx"
@@ -75,6 +76,18 @@ type Installed struct {
 	// value. Fix is what to do about it, "" when the problem says so.
 	Problem, Fix string
 	lay          layout.Layout
+}
+
+// Docs is where the extension's documentation is: an address, or the full
+// path of a file in its folder; "" when it names none.
+func (x *Installed) Docs() string {
+	switch {
+	case x.Manifest == nil:
+		return ""
+	case strings.HasPrefix(x.Manifest.Docs, "./"):
+		return filepath.Join(x.Dir, x.Manifest.Docs)
+	}
+	return x.Manifest.Docs
 }
 
 // ErrNotInstalled says no extension has the name.

@@ -3,14 +3,15 @@
 
     python3 site/build.py --output <new or empty directory>
 
-writes index.html and the references commands/, events/, settings/ and mcp/ (English), the same under zh-TW/
+writes index.html and the references commands/, events/, settings/, mcp/ and examples/ (English), the same under zh-TW/
 (Traditional Chinese), and assets/. The text of each language is in content.json and content.zh-TW.json under the same keys; the
 templates and the drawings in drawings/ hold {key} tokens, {svg:name} puts drawings/name.svg inline and {part:name}
 parts/name.html. The reference pages are made from docs/commands.md, docs/events.md, docs/settings.md and docs/mcp.md,
-which the program's tests write from its declarations. Their Chinese is in commands.zh-TW.json, events.zh-TW.json,
-settings.zh-TW.json and mcp.zh-TW.json: each sentence by its place, with the English it was made from. A sentence whose English changed
+which the program's tests write from its declarations, and from docs/commands.md of each extension in
+examples/extensions/. Their Chinese is in commands.zh-TW.json, events.zh-TW.json, settings.zh-TW.json, mcp.zh-TW.json
+and examples.zh-TW.json: each sentence by its place, with the English it was made from. A sentence whose English changed
 since, or that has no Chinese, is shown in English, and the build names it. The documents are served beside
-the pages as they are, llms-full.txt holds all four in one, and llms.txt lists them for a program that reads the site.
+the pages as they are, llms-full.txt holds all of them in one, and llms.txt lists them for a program that reads the site.
 Only the Python standard library is used."""
 
 import argparse
@@ -39,8 +40,11 @@ PAGES = (
     ("events.html.tmpl", "events"),
     ("settings.html.tmpl", "settings"),
     ("mcp.html.tmpl", "mcp"),
+    ("examples.html.tmpl", "examples"),
 )
 REFERENCES = tuple(folder for _, folder in PAGES if folder)
+EXAMPLES = ROOT / "examples" / "extensions"
+EXAMPLES_AT = "https://github.com/KitSprout/nestbox/tree/main/examples/extensions/"
 SITE = "https://kitsprout.github.io/nestbox/"
 README = "https://raw.githubusercontent.com/KitSprout/nestbox/main/README.md"
 # Claude Code's own documentation, by page language; a setting's anchor there is its name in lower case, dots as hyphens.
@@ -198,6 +202,7 @@ class Reference:
         self.commands = {c["name"] for g in data["commands"] for c in g["commands"]}
         self.events = {e["code"] for g in data["events"] for e in g["events"]}
         self.settings = {k["key"] for g in data["settings"] for k in g["settings"]}
+        self.example_commands = {c["name"] for x in data["examples"] for c in x["examples"]}
         self.claude = {c["key"] for c in data["claude"]["settings"]}
         self.entry = None  # the name of the entry being written, which does not link to itself
 
@@ -221,6 +226,8 @@ class Reference:
             for n in range(len(words), 0, -1):
                 if " ".join(words[:n]) in self.commands:
                     return self.link("commands", " ".join(words[:n]), shown)
+            if " ".join(words[:2]) in self.example_commands:
+                return self.link("examples", " ".join(words[:2]), shown)
         if plain in self.settings or plain in self.claude:
             return self.link("settings", plain, shown)
         if plain in self.events:
@@ -265,10 +272,11 @@ class Reference:
         out += self.details(c["name"], c)
         if "list" in c:
             out.append(self.told(c["name"] + "/list", c["list"], attributes=' class="more-on"', also=False))
-        if "options" in c:
-            rows = "".join(f'<dt>{escaped(o["form"])}</dt>{self.told(c["name"] + "/options/" + o["form"], o["doc"], "dd")}'
-                           for o in c["options"])
-            out.append(f'<h4>{self.frame("commands-page.options")}</h4><dl class="opts">{rows}</dl>')
+        for part in ("arguments", "options"):
+            if part in c:
+                rows = "".join(f'<dt>{escaped(o["form"])}</dt>{self.told("/".join((c["name"], part, o["form"])), o["doc"], "dd")}'
+                               for o in c[part])
+                out.append(f'<h4>{self.frame("commands-page." + part)}</h4><dl class="opts">{rows}</dl>')
         out.append(f'<h4>{self.frame("reference.examples")}</h4>')
         return out + self.examples(c["name"], c)
 
@@ -288,6 +296,21 @@ class Reference:
         shown = OPTION.sub(r'<span class="name">\1</span>', escaped(text))
         return (f'<div class="cmd"><span>{shown}</span>'
                 f'<button type="button" hidden aria-label="{self.word("aria.copy-command")}">{self.icon}</button></div>')
+
+    def example_settings(self, x):
+        """How an example is added, where its files are, and its settings."""
+        name, rows = x["name"], []
+        for s in x["settings"]:
+            facts = [self.told("values/" + s["takes"], s["takes"], "span")]
+            if s["default"]:
+                facts.append(f'{self.frame("examples-page.default")} {self.told("values/" + s["default"], s["default"], "span")}')
+            rows.append(f'<dt>{escaped(s["key"])}</dt><dd>{self.told("/".join((name, "settings", s["key"])), s["doc"], "span")}'
+                        f'<br><small>{self.word("examples-page.separator").join(facts)}</small></dd>')
+        out = [f'<p class="about docs" lang="{self.lang}"><a href="{EXAMPLES_AT}{name}">{self.word("examples-page.files")}</a></p>',
+               f'<div class="asks">{self.line(f"nestbox extensions add nestbox/examples/extensions/{name}")}']
+        if rows:
+            out.append(f'<h3>{self.frame("examples-page.settings")}</h3><dl class="opts">{"".join(rows)}</dl>')
+        return out + ["</div>"]
 
     def event(self, e, kind):
         out = self.head(e["code"], e["code"], kind)
@@ -368,8 +391,10 @@ class Reference:
             self.entry = None
             if "about" in g:
                 entries.append(self.told(name + "/about", g["about"], attributes=' class="about"'))
+            if self.page == "examples":
+                entries += self.example_settings(g)
             for item in g[self.page]:
-                if self.page == "commands":
+                if self.page in ("commands", "examples"):
                     item = self.command(item)
                 elif self.page == "events":
                     item = self.event(item, name)
@@ -380,8 +405,10 @@ class Reference:
                 entries += self.closed(item)
                 names.append(self.entry)
             entries.append("</section>")
-            # Under its group a key is listed without the group's word, which would push long names over the line.
-            links = "".join(f'<li><a href="#{anchor(n)}" title="{escaped(n)}">{escaped(n.removeprefix(name + "."))}</a></li>'
+            # Under its group a key, or an example's command, is listed without the group's word, which would push long
+            # names over the line.
+            word = name + (" " if self.page == "examples" else ".")
+            links = "".join(f'<li><a href="#{anchor(n)}" title="{escaped(n)}">{escaped(n.removeprefix(word))}</a></li>'
                             for n in names)
             index.append(f'<div class="ig"><a class="gn" href="#group-{name}">{escaped(name)}</a><ul>{links}</ul></div>')
         if self.page == "settings":
@@ -398,6 +425,14 @@ def header_links(text, page, home, used):
     return "".join(f'<a href="{home}{p}/"{here if p == page else ""}>{text[p + "-page.heading"]}</a>' for p in REFERENCES)
 
 
+def plain_text(page):
+    """The document a reference page is made from; the examples' are one after another."""
+    paths = [ROOT / "docs" / f"{page}.md"]
+    if page == "examples":
+        paths = [folder / "docs" / "commands.md" for folder in references.example_folders(EXAMPLES)]
+    return "\n".join(path.read_text(encoding="utf-8") for path in paths)
+
+
 def llms_txt(text):
     """The index of the plain-text references, in the llms.txt form: a title, a summary and links with a description."""
     lines = ["# Nestbox", "", "> " + text["llms.summary"], "", "## Reference", ""]
@@ -407,7 +442,7 @@ def llms_txt(text):
 
 
 def build(out):
-    data = references.read(ROOT / "docs")
+    data = references.read(ROOT / "docs", EXAMPLES)
     texts = load_text()
     pages, used = [], {"llms.summary", "llms.readme", "llms.full", "llms.full-about"}
     for template_name, page_folder in PAGES:
@@ -439,10 +474,10 @@ def build(out):
     shutil.copytree(SOURCE / "assets", out / "assets")
     for name, path in BRAND_ASSETS.items():
         shutil.copyfile(ROOT / path, out / "assets" / name)
-    for name in REFERENCES:
-        shutil.copyfile(ROOT / "docs" / f"{name}.md", out / f"{name}.md")
-    whole = [(ROOT / "docs" / f"{name}.md").read_text(encoding="utf-8").strip() for name in REFERENCES]
-    (out / "llms-full.txt").write_text("\n\n".join(whole) + "\n", encoding="utf-8")
+    whole = [plain_text(name) for name in REFERENCES]
+    for name, text in zip(REFERENCES, whole):
+        (out / f"{name}.md").write_text(text, encoding="utf-8")
+    (out / "llms-full.txt").write_text("\n\n".join(text.strip() for text in whole) + "\n", encoding="utf-8")
     (out / "llms.txt").write_text(llms_txt(texts[0]), encoding="utf-8")
     for folder, page, _ in pages:
         (out / folder).mkdir(parents=True, exist_ok=True)

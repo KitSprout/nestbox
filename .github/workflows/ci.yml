@@ -14,7 +14,8 @@
 # which are set for the development Mac and judge a runner's speed rather
 # than the change, and the run in a Linux container (`gate all --linux`),
 # which needs Docker. Nothing here needs a Claude login, a secret or the
-# network beyond the module download: the tests run a stand-in Claude Code,
+# network beyond the downloads of the Go modules and of the example
+# extension's Python packages: the tests run a stand-in Claude Code,
 # stand-in release sites on the loopback interface and a stand-in network
 # probe, and they register nothing with launchd or systemd.
 name: CI

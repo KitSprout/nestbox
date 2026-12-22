@@ -21,6 +21,7 @@
 .how dl,.opts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 20px;margin-top:12px}
 .how dt,.how dd,.opts dt,.opts dd{margin:0}
 .how dt,.opts dt{font-size:14px}
+.how p+h2{margin-top:24px}
 .how p{margin-top:12px;font-size:15px;color:var(--sec)}
 .how .note{grid-column:1 / -1;margin-top:16px;font-size:15px}
 .group{margin-top:72px}
@@ -37,7 +38,9 @@
 .more-on{margin-top:10px;color:var(--sec);font-size:16px}
 .does,.more-on{max-width:46em}
 .name,.entry .cmd span.name{white-space:nowrap}
-.entry h4{margin-top:22px;font:600 15px/1.4 var(--sans)}
+.asks{margin-top:14px}.asks .cmd{font-size:13px}.asks .cmd span{white-space:pre-wrap;overflow-wrap:anywhere}
+.asks small{font-size:14px;color:var(--sec)}
+.asks h3,.entry h4{margin-top:22px;font:600 15px/1.4 var(--sans)}
 .entry .opts{margin-top:8px}
 .ex{margin-top:12px}
 .ex p{font-size:15px;color:var(--sec)}

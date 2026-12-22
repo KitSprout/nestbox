@@ -114,7 +114,7 @@ const (
 	esc   = "\x1b"
 )
 
-const askingManifest = `{"interface": 1, "name": "asks", "version": "1.2.3", "brief": "ask for things", "needs": {"programs": ["sh"]},
+const askingManifest = `{"interface": 1, "name": "asks", "version": "1.2.3", "brief": "ask for things", "docs": "https://example.com/asks", "needs": {"programs": ["sh"]},
 	"settings": [{"key": "dir", "ask": "Where", "type": "path"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
 		{"key": "lan", "ask": "Open it?", "type": "switch"}, {"key": "mode", "ask": "Mode", "choices": ["a", "b"], "optional": true}],
 	"commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]},
@@ -145,6 +145,7 @@ func TestAddShowsAMenuThenInstalls(t *testing.T) {
   From:  ~/asks (runs in place)
   Runs:  sh, as your user
   Needs: sh
+  Docs:  https://example.com/asks
 
 Commands
   asks see  see
