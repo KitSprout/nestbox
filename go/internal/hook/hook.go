@@ -2,7 +2,7 @@
 // "nestbox hook <event>". It reads the hook's input from standard input,
 // sends it as a signal to the warden over the local socket, brings back the
 // session-start or turn-start text where the event has one, and appends one
-// trace line. When the warden cannot be reached, is starting, or answers too
+// trace line (a passed self-test leaves none). When the warden cannot be reached, is starting, or answers too
 // late, the signal is spooled to run/spool/ for the warden to read later.
 // It never decides or blocks anything: it exits 0, or 1 when it failed, and
 // never 2, which Claude Code would take as "block".
@@ -88,9 +88,6 @@ type Options struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	PID    int // this process, for the trace and the spool
-	// Reader is the program's database reader version: a database written
-	// for a newer reader is not read.
-	Reader int
 	// Proc reads this process's ancestors for a spooled signal, so the
 	// warden can place it later; nil records none.
 	Proc proc.Proc
@@ -134,6 +131,8 @@ type textArgs struct {
 
 // Run handles one hook event and returns the exit status: 0, or 1 when the
 // signal was lost or the own deadline passed. A panic is caught and is 1.
+// Every run leaves a trace line but a passed self-test: the warden runs one
+// every minute, and their lines would bury those of the real events.
 func Run(parent context.Context, event string, o Options) (code int) {
 	if o.Clock == nil {
 		o.Clock = clock.Real()
@@ -148,6 +147,9 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			tr.Outcome, tr.Code, code = logx.Failed, codePanic, 1
+		}
+		if event == SelfTestEvent && tr.Outcome == logx.Sent {
+			return
 		}
 		tr.Dur = clk.Now().Sub(start)
 		tr.CPU = o.CPU() - cpu0

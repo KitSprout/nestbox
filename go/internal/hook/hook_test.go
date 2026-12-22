@@ -33,7 +33,7 @@ type run struct {
 func runHook(t *testing.T, lay layout.Layout, clk *clocktest.Fake, event, input string) run {
 	t.Helper()
 	var out bytes.Buffer
-	o := Options{Layout: lay, Clock: clk, Stdin: strings.NewReader(input), Stdout: &out, PID: os.Getpid(), Reader: 1}
+	o := Options{Layout: lay, Clock: clk, Stdin: strings.NewReader(input), Stdout: &out, PID: os.Getpid()}
 	code := Run(context.Background(), event, o)
 	return run{code, out.String()}
 }
@@ -323,7 +323,7 @@ func TestPastItsOwnDeadlineTheHookExitsOne(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		done <- Run(context.Background(), "Stop", Options{Layout: lay, Clock: clk, Stdin: pr, Stdout: io.Discard,
-			PID: 1, Reader: 1})
+			PID: 1})
 	}()
 	clk.BlockUntil(1)
 	clk.Advance(Deadline("Stop"))
@@ -501,7 +501,9 @@ func TestEventsWithoutTextGiveNoOutput(t *testing.T) {
 	}
 }
 
-func TestTheSelfTestAnswersWithoutTheWarden(t *testing.T) {
+// The warden runs the self-test every minute: a line for each passed one would
+// bury the lines of the real events.
+func TestTheSelfTestAnswersWithoutTheWardenAndLeavesNoTrace(t *testing.T) {
 	lay := coretest.TempLayout(t)
 	r := runHook(t, lay, clocktest.New(t0), SelfTestEvent, "")
 	if r.code != 0 {
@@ -517,12 +519,26 @@ func TestTheSelfTestAnswersWithoutTheWarden(t *testing.T) {
 	if sp := spooled(t, lay); len(sp) != 0 {
 		t.Fatal("the self-test spooled a signal")
 	}
+	if _, err := os.Stat(lay.HookTrace(t0)); !os.IsNotExist(err) {
+		t.Fatalf("a passed self-test left a trace file (%v)", err)
+	}
+}
+
+func TestAPanicInTheSelfTestIsTraced(t *testing.T) {
+	lay := coretest.TempLayout(t)
+	code := Run(context.Background(), SelfTestEvent, Options{Layout: lay, Clock: clocktest.New(t0), Stdout: panicWriter{}})
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if tr := traces(t, lay, t0); len(tr) != 1 || tr[0]["code"] != codePanic || tr[0]["event"] != SelfTestEvent {
+		t.Fatalf("trace %v", tr)
+	}
 }
 
 func TestAPanicInsideTheHookExitsOne(t *testing.T) {
 	lay := coretest.TempLayout(t)
 	code := Run(context.Background(), "Stop", Options{Layout: lay, Clock: clocktest.New(t0), Stdin: panicReader{},
-		Stdout: io.Discard, Reader: 1})
+		Stdout: io.Discard})
 	if code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
@@ -531,6 +547,10 @@ func TestAPanicInsideTheHookExitsOne(t *testing.T) {
 type panicReader struct{}
 
 func (panicReader) Read([]byte) (int, error) { panic("boom") }
+
+type panicWriter struct{}
+
+func (panicWriter) Write([]byte) (int, error) { panic("boom") }
 
 func TestAfterWritingATurnsTextTheHookReportsItDeliveredAndWithoutTextItDoesNot(t *testing.T) {
 	for _, c := range []struct{ text, want string }{

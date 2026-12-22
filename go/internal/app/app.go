@@ -37,7 +37,7 @@ const hookHardStop = 500 * time.Millisecond
 // arguments that name no other role are a terminal command (nestbox <command>).
 func Main(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "hook" {
-		return Hook(args[1:], os.Stdin, stdout, osEnv{})
+		return Hook(args[1:], os.Stdin, stdout, hookEnv{})
 	}
 	if len(args) == 1 && args[0] == "mcp" {
 		return MCP(os.Stdin, stdout, stderr, osEnv{}, os.Getenv)
@@ -66,12 +66,28 @@ type osEnv struct{}
 
 func (osEnv) Layout() (layout.Layout, error) { return hostLayout() }
 
-// hostLayout is the layout of this host as every role takes it: the
-// platform's places, with the entry's working folder at the place install
+// hookEnv is the hook role's: the platform's places alone. The hook runs at
+// every turn and has no use for the entry, so it does not open the database
+// to learn where the entry is.
+type hookEnv struct{}
+
+func (hookEnv) Layout() (layout.Layout, error) { return platformLayout() }
+
+// hostLayout is the layout of this host as every role but the hook takes it:
+// the platform's places, with the entry's working folder at the place install
 // recorded. It is the one place a process learns where the entry is; before
 // any install, and on an installation made before the place was recorded,
 // that is the default beside the data location.
 func hostLayout() (layout.Layout, error) {
+	lay, err := platformLayout()
+	if err != nil {
+		return layout.Layout{}, err
+	}
+	return placeEntry(lay), nil
+}
+
+// platformLayout is the platform's places, the entry at its default one.
+func platformLayout() (layout.Layout, error) {
 	e, err := sysservice.Environment()
 	if err != nil {
 		return layout.Layout{}, err
@@ -80,11 +96,7 @@ func hostLayout() (layout.Layout, error) {
 	if err != nil {
 		return layout.Layout{}, err
 	}
-	lay, err := layout.New(e, home, os.Getenv)
-	if err != nil {
-		return layout.Layout{}, err
-	}
-	return placeEntry(lay), nil
+	return layout.New(e, home, os.Getenv)
 }
 
 // placeEntry puts the entry at the place install recorded. A record that
@@ -112,7 +124,7 @@ func Hook(args []string, stdin io.Reader, stdout io.Writer, e env) int {
 	stop := clock.Real().AfterFunc(hook.Deadline(event)+hookHardStop, func() { os.Exit(1) })
 	defer stop.Stop()
 	return hook.Run(context.Background(), event, hook.Options{Layout: lay, Stdin: stdin, Stdout: stdout,
-		PID: os.Getpid(), Reader: readerVersion, Proc: proc.System()})
+		PID: os.Getpid(), Proc: proc.System()})
 }
 
 // MCP is the role "nestbox mcp", run by Claude Code under a service's

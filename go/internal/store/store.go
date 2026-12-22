@@ -265,8 +265,8 @@ func openSQL(dsn string) (*sql.DB, error) {
 	return s, nil
 }
 
-// OpenReadOnly opens the database only for reading, as a hook does while the
-// warden is down. It creates, checks, restores and converts nothing: a
+// OpenReadOnly opens the database only for reading, beside a running warden or
+// without one. It creates, checks, restores and converts nothing: a
 // missing file is ErrMissing, a database written for a newer reader a
 // *NewerError, and the caller goes without what it wanted to read.
 func OpenReadOnly(path string, reader int) (*DB, error) {
