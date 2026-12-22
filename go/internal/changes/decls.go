@@ -56,6 +56,7 @@ var (
 const (
 	OpSet       = "setting_set"
 	OpClaudeSet = "claude_set"
+	OpSave      = "settings_save"
 	OpShow      = "settings_show"
 	ToolShow    = "show_settings"
 )
@@ -65,6 +66,7 @@ const (
 const (
 	KindSetting       = "setting"
 	KindClaudeSetting = "claude_setting"
+	KindMany          = "settings"
 	KindDirectEdit    = "direct_edit"
 )
 
@@ -104,6 +106,8 @@ var ops = []decl.Op{
 		Doc: "Propose one nestbox setting or start option, or apply one that needs no confirmation."},
 	{Name: OpClaudeSet, Kind: decl.Change, Args: ClaudeSetArgs{}, Reply: change.Proposed{},
 		Doc: "Propose writing one Claude Code setting into the file it belongs in."},
+	{Name: OpSave, Kind: decl.Change, Args: SaveArgs{}, Reply: SaveReply{},
+		Doc: "Propose several settings, nestbox's own and Claude Code's, as one change."},
 	{Name: OpShow, Kind: decl.Query, Args: ShowArgs{}, Reply: Shown{},
 		Doc: "Show a service's nestbox settings, start options and Claude Code settings by file, or in effect."},
 }

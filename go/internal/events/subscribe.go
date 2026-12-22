@@ -40,7 +40,7 @@ const (
 // not written, is the host default.
 var (
 	KeyDefaults = settings.Items("defaults.subscribe", []any{}, decl.Host, settings.Confirm(decl.AtOnce),
-		settings.Valid(checkItems), settings.DefaultText("[]"),
+		settings.Valid(checkItems), settings.DefaultText("[]"), settings.Words(wordDirect, wordMessages, wordEvents),
 		settings.Doc("The host default of folder.subscribe: what is brought into sessions. Empty: nothing."),
 		settings.Details("It counts for the entry and for every folder without a value of its own. `folder.subscribe` says "+
 			"what a list may hold."),
