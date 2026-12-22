@@ -35,8 +35,8 @@ tests/                    its tests
   with `package-lock.json`, `Cargo.toml` with `Cargo.lock`.
 - Nestbox itself needs only the manifest at the root, the files `run` names and what a `setup` reads, such as the
   package files; the rest is a convention, so that a reader finds the same things in the same places.
-- What the program writes goes to its data folder, never among these files: an update of an extension fetched from a
-  repository brings a new copy of them.
+- What the program keeps for itself goes to its data folder, never among these files: an update of an extension fetched
+  from a repository brings a new copy of them.
 
 ## A program of its own
 
