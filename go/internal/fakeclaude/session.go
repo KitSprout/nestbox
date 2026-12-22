@@ -36,10 +36,10 @@ type session struct {
 	mu sync.Mutex // one hook or record at a time
 }
 
-// localID is the session's id as its hooks are given it: a UUID, the
+// LocalID is the session's id as its hooks are given it: a UUID, the
 // same for the same backend id, as a session taken up again keeps
 // its hooks' id.
-func localID(id string) string {
+func LocalID(id string) string {
 	h := sha1.Sum([]byte(id))
 	return fmt.Sprintf("%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
 }
@@ -57,7 +57,7 @@ func (cv *session) hook(event string, extra map[string]any) int {
 		return -1
 	}
 	wd, _ := os.Getwd()
-	in := map[string]any{"session_id": localID(cv.id), "hook_event_name": event, "cwd": wd}
+	in := map[string]any{"session_id": LocalID(cv.id), "hook_event_name": event, "cwd": wd}
 	if cv.transcript != "" {
 		in["transcript_path"] = cv.transcript
 	}
@@ -110,7 +110,7 @@ func (cv *session) writeTitle() {
 	if cv.title == "" {
 		return
 	}
-	sid := localID(cv.id)
+	sid := LocalID(cv.id)
 	cv.own(map[string]any{"type": "custom-title", "customTitle": cv.title, "sessionId": sid})
 	cv.own(map[string]any{"type": "agent-name", "agentName": cv.title, "sessionId": sid})
 }
@@ -198,7 +198,7 @@ func converse(c Control, args []string) {
 		cv.copyFile = copyPath(cv.id)
 	}
 	if cv.id != "" && cv.session != nil && cv.session.Transcript {
-		cv.transcript = filepath.Join(projectDir(), localID(cv.id)+".jsonl")
+		cv.transcript = filepath.Join(projectDir(), LocalID(cv.id)+".jsonl")
 	}
 	terms := make(chan os.Signal, 1)
 	signal.Notify(terms, syscall.SIGTERM)
