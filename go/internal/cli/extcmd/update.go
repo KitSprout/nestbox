@@ -131,7 +131,13 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 	if !rep.OK() {
 		return "", failure("%s stays at version %s: %s", name, from, strings.Join(rep.Problems, "; "))
 	}
-	rec, ok, e := askNew(r, x, rep.Manifest, to)
+	had, has := x.Record.Messages != nil, rep.Manifest.Messages != nil
+	if had != has {
+		if _, e := messagesReady(r, name, "changed"); e != nil {
+			return "", e
+		}
+	}
+	rec, a, ok, e := askNew(r, x, rep.Manifest, to)
 	switch {
 	case e != nil:
 		return "", e
@@ -146,6 +152,18 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		return "", failure("%s stays at version %s: %v", name, from, err)
 	}
 	record(r, "extension.update", "an extension's version was changed", name, "from", from, "to", to)
+	left := ""
+	switch {
+	case has && !had:
+		left = setUpMessages(r, name, a, nil)
+	case had && !has:
+		if e := deliver(r, name, nil); e != nil {
+			left = "the folders' subscriptions that name it were not changed (" + strings.TrimSuffix(e.Error(), ".") + ")"
+		}
+	}
+	if left != "" {
+		return "", failure("%s is at version %s now, but %s", name, to, left)
+	}
 	if back {
 		return fmt.Sprintf("%s went back from version %s to %s, with its data as it was.", name, from, to), nil
 	}
@@ -170,14 +188,14 @@ func prepareAgain(r *console.Run, x *extension.Installed, said string) (string, 
 // askNew carries the settings and what Claude may run over to the manifest
 // m of version, and asks, in the menu, only when m has an action or a
 // setting without a value that the record does not know; false: cancelled.
-func askNew(r *console.Run, x *extension.Installed, m *extension.Manifest, version string) (extension.Record, bool, *api.Error) {
+func askNew(r *console.Run, x *extension.Installed, m *extension.Manifest, version string) (extension.Record, extask.Answers, bool, *api.Error) {
 	rec, y, now, missing, asks := extask.Carry(x, m)
 	if !asks {
-		return rec, true, nil
+		return rec, now, true, nil
 	}
 	dir, err := r.Env.Getwd()
 	if err != nil {
-		return rec, false, failure("The current folder cannot be read: %v", err)
+		return rec, now, false, failure("The current folder cannot be read: %v", err)
 	}
 	r.Prose().Heading(fmt.Sprintf("%s %s adds", x.Name, version))
 	ask := asker(r, dir)
@@ -186,13 +204,13 @@ func askNew(r *console.Run, x *extension.Installed, m *extension.Manifest, versi
 	switch {
 	case shown:
 		rec.Settings, rec.Allowed = a.Settings, a.Allowed
-		return rec, ok, nil
+		return rec, a, ok, nil
 	case missing != "":
-		return rec, false, &api.Error{Code: "no_menu", Exit: api.ExitError, Message: fmt.Sprintf("%s needs a value for %q, "+
+		return rec, now, false, &api.Error{Code: "no_menu", Exit: api.ExitError, Message: fmt.Sprintf("%s needs a value for %q, "+
 			"which is given in a menu, and this terminal cannot show one; run 'nestbox extensions update %s' in a terminal window", x.Name, missing, x.Name)}
 	}
 	r.Prose().Fields(ask.Rows(m, now))
 	r.Prose().Blank()
 	r.Hear()
-	return rec, ask.Yes(fmt.Sprintf("Update %s with these settings?", x.Name)), nil
+	return rec, now, ask.Yes(fmt.Sprintf("Update %s with these settings?", x.Name)), nil
 }

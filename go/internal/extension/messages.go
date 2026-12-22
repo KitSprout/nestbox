@@ -1,0 +1,195 @@
+package extension
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
+)
+
+// How a session takes an extension's messages, as the user chose.
+const (
+	HandlingData    = "data"    // information only
+	HandlingTask    = "task"    // handled as the user wrote for the extension
+	HandlingRequest = "request" // requests, acted on like a peer session's
+)
+
+// AddressPrefix starts an extension's address as a message's source or
+// target: extension:<name>. A folder's short name holds no colon.
+const AddressPrefix = "extension:"
+
+// Address is the extension name as a message's source or target.
+func Address(name string) string { return AddressPrefix + name }
+
+// Named reads an address of the form extension:<name>.
+func Named(address string) (name string, ok bool) {
+	name, ok = strings.CutPrefix(address, AddressPrefix)
+	return name, ok && CheckName(name) == nil
+}
+
+// Sending is what the user chose for an extension's messages.
+type Sending struct {
+	// Credential is the SHA-256 of the credential it sends with, in hex.
+	Credential string `json:"credential"`
+	// Folders are the folders it may send to, the entry among them.
+	Folders  []string `json:"folders"`
+	Handling string   `json:"handling"`
+	// Task is what the user wrote for its messages, for HandlingTask.
+	Task string `json:"task,omitempty"`
+}
+
+// Sending is the record's choice for messages; one without any is data sent
+// nowhere.
+func (r Record) Sending() Sending {
+	if r.Messages == nil {
+		return Sending{Handling: HandlingData}
+	}
+	s := *r.Messages
+	if !slices.Contains([]string{HandlingTask, HandlingRequest}, s.Handling) {
+		s.Handling = HandlingData
+	}
+	return s
+}
+
+// SendingOf is what the user chose for the messages of the installed
+// extension name, read from its record alone; false when none is installed
+// under the name or it was given no credential.
+func SendingOf(lay layout.Layout, name string) (Sending, bool) {
+	var r Record
+	if CheckName(name) != nil {
+		return Sending{}, false
+	}
+	b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name))
+	if !ok || err != nil || json.Unmarshal(b, &r) != nil || r.Messages == nil || r.Messages.Credential == "" {
+		return Sending{}, false
+	}
+	return r.Sending(), true
+}
+
+// credentialFile is the file that holds an extension's credential: a name no
+// secret setting can have, since a setting's key starts with a letter.
+func credentialFile(lay layout.Layout, name string) string {
+	return filepath.Join(lay.ExtensionSecrets(name), ".credential")
+}
+
+// hashOf is the form a credential is kept in by the record.
+func hashOf(credential string) string {
+	sum := sha256.Sum256([]byte(credential))
+	return hex.EncodeToString(sum[:])
+}
+
+// IssueCredential gives the extension name a new credential, written where
+// only the user reads it, and returns the form the record keeps.
+func IssueCredential(lay layout.Layout, name string) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	c := hex.EncodeToString(b)
+	if err := fsx.EnsureDir(lay.ExtensionSecrets(name)); err != nil {
+		return "", err
+	}
+	if err := fsx.WriteFile(credentialFile(lay, name), []byte(c+"\n"), layout.FileMode); err != nil {
+		return "", err
+	}
+	return hashOf(c), nil
+}
+
+// Credential reads the credential of the extension name; "" when it has
+// none.
+func Credential(lay layout.Layout, name string) string {
+	if CheckName(name) != nil {
+		return ""
+	}
+	b, _, _ := fsx.ReadIfExists(credentialFile(lay, name))
+	return strings.TrimSpace(string(b))
+}
+
+// Holds says whether credential is the one the record keeps.
+func (s Sending) Holds(credential string) bool {
+	return credential != "" && subtle.ConstantTimeCompare([]byte(hashOf(credential)), []byte(s.Credential)) == 1
+}
+
+// Operation names of the extensions' messages.
+const (
+	// OpAPISend is nestbox api send: an extension's message.
+	OpAPISend = "api_send"
+	// OpDelivery answers which subscription items bring an extension's
+	// messages into conversations, and which settings would change them.
+	OpDelivery = "extension_delivery"
+)
+
+// APISendArgs are an extension's message. Without ReplyTo and To it goes to
+// the one folder the user chose.
+type APISendArgs struct {
+	From       string   `json:"from"`
+	Credential string   `json:"credential"`
+	To         string   `json:"to,omitempty"`
+	Text       string   `json:"text"`
+	ReplyTo    string   `json:"reply_to,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	Labels     []string `json:"labels,omitempty"`
+	Expires    string   `json:"expires,omitempty"`
+}
+
+// APISendReply answers a message taken.
+type APISendReply struct {
+	ID        string `json:"id" doc:"the message, as nestbox inbox read takes it"`
+	Delivery  string `json:"delivery" doc:"subscribed: it comes into a conversation at its next turn; waits: it waits for a query"`
+	Duplicate bool   `json:"duplicate,omitempty" doc:"whether a message with the same own id was taken before"`
+}
+
+// DeliveryArgs name an extension and, to ask what would change, the folders
+// whose conversations its messages are to come into; none takes them out of
+// every folder.
+type DeliveryArgs struct {
+	Extension string   `json:"extension"`
+	Folders   []string `json:"folders,omitempty"`
+}
+
+// DeliveryEdit is one setting to change, as the change of several settings
+// takes it.
+type DeliveryEdit struct {
+	Key    string `json:"key"`
+	Folder string `json:"folder,omitempty"`
+	Value  string `json:"value"`
+}
+
+// DeliveryReply says where the extension's messages come in now.
+type DeliveryReply struct {
+	// Into are the folders whose subscription names the extension.
+	Into []string `json:"into"`
+	// Covered are the folders that subscribe to every message sent to them.
+	Covered []string `json:"covered"`
+	// Edits make the subscriptions as the arguments ask.
+	Edits []DeliveryEdit `json:"edits"`
+}
+
+// SaveSending writes what the user chose for the messages of the installed
+// extension name into its record, under the extensions' lock.
+func SaveSending(lay layout.Layout, clk clock.Clock, name string, s Sending) error {
+	release, err := Lock(lay, clk)
+	if err != nil {
+		return err
+	}
+	defer release()
+	b, err := os.ReadFile(lay.ExtensionRecord(name))
+	if err != nil {
+		return err
+	}
+	var rec Record
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return err
+	}
+	rec.Messages = &s
+	return Save(lay, name, rec)
+}

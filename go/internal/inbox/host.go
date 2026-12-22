@@ -79,8 +79,11 @@ func entryOf(c core.Core, tx *store.Tx, r record) (messaging.Entry, error) {
 		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: r.Target.Session,
 		ReadBy: r.ReadBy, ClaimedBy: r.ClaimedBy, TargetRemoved: r.TargetRemoved}
 	e.Addresses = Row{Status: r.Status}.withAddresses(core.SessionAddresses(c, tx)).SessionAddresses
-	if r.Source.Type == SourceSession {
+	switch r.Source.Type {
+	case SourceSession:
 		e.SenderID = r.Source.ID
+	case SourceExtension:
+		e.SenderID = r.Source.Address
 	}
 	for _, s := range r.Steps {
 		if s.What == stepState && s.State == StateSkipped && strings.HasPrefix(s.Note, noteOtherHost) {

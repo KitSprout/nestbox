@@ -89,8 +89,15 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(&api.Error{Code: "name_taken", Exit: api.ExitError,
 			Message: why + "; run 'nestbox extensions add " + console.TypedPath(p.Args[0]) + " --as <name>' to give it another name"})
 	}
-	describe(r, name, src, rep)
 	ask := asker(r, dir)
+	if m.Messages != nil {
+		d, e := messagesReady(r, name, "added")
+		if e != nil {
+			return r.PrintError(e)
+		}
+		ask.Covered = d.Covered
+	}
+	describe(r, name, src, rep)
 	a, ok, shown := menu(r, ask, name, m, nil)
 	if !shown {
 		var missing []string
@@ -129,6 +136,12 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, name+" was not added", err)
 	}
 	record(r, "extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
+	if left := setUpMessages(r, name, a, nil); left != "" {
+		return r.PrintError(failure("%s was added, but %s", name, left))
+	}
+	if len(m.Commands) == 0 {
+		return r.Result("%s was added.", name)
+	}
 	return r.Result("%s was added; run 'nestbox help %s' to see its commands.", name, name)
 }
 
@@ -259,8 +272,16 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, "The current folder cannot be read", err)
 	}
 	m := x.Manifest
-	if len(m.Settings) == 0 && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
+	if len(m.Settings) == 0 && m.Messages == nil && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
 		return r.Result("%s has nothing to set.", x.Name)
+	}
+	asks := asker(r, dir)
+	if m.Messages != nil {
+		d, e := messagesReady(r, x.Name, "changed")
+		if e != nil {
+			return r.PrintError(e)
+		}
+		asks.Into, asks.Covered = d.Into, d.Covered
 	}
 	r.Prose().Heading(x.Name + ": " + m.Brief)
 	// A folder no longer listed is left out of what is shown and kept.
@@ -271,7 +292,11 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 			x.Record.Allowed[a] = al
 		}
 	}
-	a, ok, shown := menu(r, asker(r, dir), x.Name, m, x)
+	if r.Env.Folders != nil && x.Record.Messages != nil {
+		folders := r.Env.Folders()
+		x.Record.Messages.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.Folders), func(f string) bool { return !slices.Contains(folders, f) })
+	}
+	a, ok, shown := menu(r, asks, x.Name, m, x)
 	switch {
 	case !shown:
 		return noMenu(r, "the settings of "+x.Name+" are changed in a menu", "extensions set "+x.Name)
@@ -299,10 +324,23 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	rec := now.Record
 	rec.Settings, rec.Allowed = a.Settings, a.Allowed
+	if a.Sending != nil {
+		s, err := sendingOf(r, x.Name, a, rec.Messages)
+		if err != nil {
+			return failed(r, x.Name+" was not changed", err)
+		}
+		rec.Messages = &s
+	}
 	if err := extension.SaveWith(r.Env.Layout, x.Name, rec, m); err != nil {
 		return failed(r, x.Name+" was not changed", err)
 	}
 	record(r, "extension.set", "an extension's settings were changed", x.Name)
+	if a.Sending != nil {
+		if e := deliver(r, x.Name, into(a)); e != nil {
+			return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
+				x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
+		}
+	}
 	return r.Result("%s was changed.", x.Name)
 }
 
@@ -336,6 +374,16 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(failure("%v", err))
 	}
 	defer unlock()
+	if x.Record.Messages != nil {
+		// The folders' subscriptions that name it go first: nestbox writes them.
+		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
+			return r.PrintError(e)
+		}
+		if e := deliver(r, x.Name, nil); e != nil {
+			return r.PrintError(failure("%s was not removed: the folders' subscriptions that name it were not changed: %s",
+				x.Name, strings.TrimSuffix(e.Error(), ".")))
+		}
+	}
 	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
 	if err != nil {
 		return failed(r, x.Name+" was not removed", err)

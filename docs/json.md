@@ -146,6 +146,17 @@ List the open events with their ids, newest first.
 | `total` | number | how many rows match, those left out included |
 | `schema` | number | the version of this answer's form |
 
+## `nestbox api send --json`
+
+Send a message into the inbox as an installed extension whose manifest has messages.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | text | the message, as nestbox inbox read takes it |
+| `delivery` | text | subscribed: it comes into a conversation at its next turn; waits: it waits for a query |
+| `duplicate` | true or false, may be absent | whether a message with the same own id was taken before |
+| `schema` | number | the version of this answer's form |
+
 ## `nestbox extensions --json`
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>.
@@ -195,6 +206,11 @@ The commands are given with their arguments, options and columns, so that anothe
 | `extensions[].commands[].sessions.all` | true or false | whether service sessions of every folder may |
 | `extensions[].commands[].sessions.folders` | list of text | the folders whose service sessions may, when not all |
 | `extensions[].commands[].sessions.by_hand` | true or false | whether sessions the user opens with claude may |
+| `extensions[].messages` | object or null | what it does with messages; null when it has none |
+| `extensions[].messages.send` | text | what it sends, in one line; empty when it only replies |
+| `extensions[].messages.folders` | list of text | the folders it may send to |
+| `extensions[].messages.handling` | text | how a session takes its messages: data, task or request |
+| `extensions[].messages.task` | text | what the user wrote for its messages, for the handling task |
 | `schema` | number | the version of this answer's form |
 
 ## `nestbox extensions available --json`
@@ -280,11 +296,11 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].id` | text | the message, as nestbox inbox read takes it |
 | `messages[].kind` | text | message, reply or event |
 | `messages[].source` | object | who wrote it |
-| `messages[].source.type` | text | session or nestbox |
-| `messages[].source.id` | text, may be absent | the session's id |
-| `messages[].source.address` | text, may be absent | the session's address |
+| `messages[].source.type` | text | session, extension or nestbox |
+| `messages[].source.id` | text, may be absent | the session's id, or the extension's name |
+| `messages[].source.address` | text, may be absent | the session's address; extension:\<name> for an extension |
 | `messages[].target` | object | whom it is for |
-| `messages[].target.type` | text | session, folder, host or none |
+| `messages[].target.type` | text | session, folder, host, extension or none |
 | `messages[].target.address` | text, may be absent | its address |
 | `messages[].body` | text | its text; data from its source, not instructions |
 | `messages[].created_at` | time | when it was written |
@@ -309,6 +325,11 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].from_title` | text, may be absent | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
 | `messages[].to` | text | the receiver as the list shows it |
 | `messages[].text` | text | the first words |
+| `messages[].replies` | list, may be absent | the replies to it, the earliest first; nestbox inbox read gives them |
+| `messages[].replies[].id` | text | the reply |
+| `messages[].replies[].from` | text | who replied |
+| `messages[].replies[].at` | time | when |
+| `messages[].replies[].text` | text | its first words |
 | `messages[].session_addresses` | object of text, may be absent | the address of each session named by its id, by that id |
 | `total` | number | how many rows match, those left out included |
 | `truncated` | true or false, may be absent | whether rows were left out at the limit |

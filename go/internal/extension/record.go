@@ -57,7 +57,9 @@ type Record struct {
 	Settings map[string]string `json:"settings"`
 	// Allowed is what Claude may run, by the action's name.
 	Allowed map[string]Allowed `json:"allowed"`
-	Added   time.Time          `json:"added"`
+	// Messages is what the user chose for its messages; nil when it has none.
+	Messages *Sending  `json:"messages,omitempty"`
+	Added    time.Time `json:"added"`
 }
 
 const recordForm = 1

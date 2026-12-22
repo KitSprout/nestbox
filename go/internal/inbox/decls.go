@@ -74,6 +74,9 @@ const (
 const (
 	SourceSession = "session"
 	SourceNestbox = "nestbox"
+	// SourceExtension is an installed extension that sends messages, proven
+	// by its credential; its id is its name.
+	SourceExtension = "extension"
 	// Reserved for messages from outside this host; refused until built.
 	SourceExternal = "external"
 	SourceRemote   = "remote"
@@ -82,6 +85,9 @@ const (
 	TargetFolder  = "folder"
 	TargetHost    = "host"
 	TargetNone    = "none"
+	// TargetExtension is an extension, as the receiver of a reply to its own
+	// message.
+	TargetExtension = "extension"
 )
 
 // The answers on delivery: a subscription of the receiver matches the
@@ -99,6 +105,7 @@ const (
 	ReasonCapacity      = "capacity"
 	ReasonTargetUnknown = "target_unknown"
 	ReasonSource        = "source"
+	ReasonNotAllowed    = "not_allowed"
 )
 
 // Scopes of sending.
@@ -391,6 +398,37 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Op{Name: OpDelivered, Kind: decl.HookRequest, Args: DeliveredArgs{}, Reply: struct{}{},
 			Doc: "The hook program's report that the turn's text reached Claude Code: the messages it carried are read."},
 	)
+	d.Noun("api", "What an extension's program asks of nestbox.")
+	d.Op(
+		decl.Op{Name: OpAPISend, Kind: decl.Query, Args: APISendArgs{}, Reply: APISendReply{},
+			Doc: "Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, or the session whose reply it answers."},
+		decl.Op{Name: OpDelivery, Kind: decl.Query, Args: DeliveryArgs{}, Reply: DeliveryReply{},
+			Doc: "Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked."},
+	)
+	d.Command(decl.Command{Name: "api send", Brief: "send a message from an extension", JSON: APISendReply{},
+		Examples: []decl.Example{
+			{Line: `nestbox api send --from nightly --text "Backup failed: the disk is full"`, Doc: "Send a message to the folder chosen for the extension nightly."},
+			{Line: `nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"`, Doc: "Send to the folder notes, once for this id, valid for two days."},
+		},
+		Synopsis: "nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>]",
+		Kind:     decl.CommandQuery, Group: "extensions",
+		Help: "Send a message into the inbox as an installed extension whose manifest has messages. It is run by the " +
+			"extension's program or a script of yours, as your user, and needs no terminal.",
+		Details: "The message goes to a folder you chose for the extension when you added it, or to a session of one; " +
+			"`--to` may be left out when you chose one folder. It comes into a conversation at its next turn where the " +
+			"folder subscribes to the extension, and waits in the inbox otherwise. `--from` may be left out in a program " +
+			"nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON " +
+			"object with the same members is read from it.\n\n" +
+			"The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: " +
+			"nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.",
+		Flags: []decl.Flag{
+			{Name: "text", Value: "text", Doc: "the message's text; - reads it from standard input"},
+			{Name: "from", Value: "extension", Doc: "the extension that sends, by the name it is installed under"},
+			{Name: "to", Value: "target", Doc: "a folder chosen for the extension, or a session of one"},
+			{Name: "reply-to", Value: "id", Doc: "the message this answers: a reply a session sent to the extension"},
+			{Name: "id", Value: "own-id", Doc: "the extension's own id of the message; one id is taken once"},
+			{Name: "label", Value: "label", Doc: "a label, for subscriptions and rules; it may be given more than once"},
+			{Name: "expires", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"}}})
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
 		`"state":{"type":"string","description":"unread, read, in_progress, done, skipped or expired."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +

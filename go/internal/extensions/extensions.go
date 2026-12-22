@@ -129,6 +129,9 @@ func (*Module) Start(c core.Core) error {
 			r.Session = core.SessionAddresses(c, tx)[call.Caller.Session]
 			return nil
 		})
+		if call.Caller.Session != "" {
+			c.Notify(core.NotifyExtensionCalled, core.ExtensionCalled{Extension: a.Extension, Session: call.Caller.Session})
+		}
 		call.Reply(r)
 	})
 	return nil
