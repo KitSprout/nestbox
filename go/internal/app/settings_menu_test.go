@@ -166,6 +166,38 @@ func TestASignalEndsTheMenuAndTakesTheChangeBack(t *testing.T) {
 	}
 }
 
+func TestLeavingTheMenuSaysWhenTheChangeWasConfirmedElsewhere(t *testing.T) {
+	m := newMenuHost(t)
+	var out strings.Builder
+	env := m.env
+	env.Stdin = &confirmed{pressed: pressed{keys: oneKey.FindAllString("usage.record"+keyEnter+keyEsc+keyEsc+"\x03", -1)}, m: m}
+	env.Stdout, env.Stderr = &out, &out
+	code := cli.Run(env, []string{"settings", "set"})
+	left := screened.ReplaceAllString(out.String(), "")
+	if s := m.states(t); s != "applied" || code != 1 || !strings.Contains(left, "was not cancelled") || strings.Contains(left, "Nothing was changed") {
+		t.Errorf("exit %d, changes %s, %q", code, s, left)
+	}
+}
+
+// confirmed has another terminal confirm the change proposed before the last
+// key is read.
+type confirmed struct {
+	pressed
+	m *menuHost
+}
+
+func (c *confirmed) Read(b []byte) (int, error) {
+	if len(c.keys) == 1 {
+		var list change.ListReply
+		c.m.Decode(c.m.Call(coretest.Terminal(), true, coredecl.OpList, map[string]any{}), &list)
+		for _, x := range list.Changes {
+			c.m.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: x.ID})
+		}
+		c.m.Settle()
+	}
+	return c.pressed.Read(b)
+}
+
 // signalled sends a hang-up once every key was read.
 type signalled struct {
 	pressed

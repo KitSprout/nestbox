@@ -168,7 +168,8 @@ func fit(top, list, foot []laid, room, at int) ([]laid, int) {
 		top, foot = slices.DeleteFunc(top, drop), slices.DeleteFunc(foot, drop)
 	}
 	if left() < min(len(list), listLeast) {
-		return scroll(slices.Concat(top, list, foot), room, 0)
+		lines, _ := scroll(slices.Concat(top, list, foot), room, 0)
+		return lines, at
 	}
 	list, at = scroll(list, left(), at)
 	return slices.Concat(top, list, foot), at

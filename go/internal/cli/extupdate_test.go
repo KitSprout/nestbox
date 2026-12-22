@@ -247,6 +247,9 @@ func TestAnExtensionIsAddedByItsNameOnTheList(t *testing.T) {
 		!strings.Contains(errOut, `cannot be installed: the list names it "renamed" and its manifest "fetched"`) {
 		t.Errorf("a name the manifest does not have: %d %q", code, errOut)
 	}
+	if _, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "renamed"); err == nil {
+		t.Error("the refused extension was installed")
+	}
 	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "fetched"); code != 0 || !strings.Contains(out, "fetched was added") {
 		t.Fatalf("add by name: %d\n%s%s", code, out, errOut)
 	}
