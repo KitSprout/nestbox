@@ -358,6 +358,7 @@ func measure(ctx context.Context, h *hosts, oldRef string, runs int) ([]caseResu
 		}
 	}
 	progress("measuring %d cases, %d runs each on each host", len(all), runs)
+	begun := time.Now()
 	times := make([][sideCount][]float64, len(all))
 	for _, round := range rounds(jobs) {
 		for _, j := range round {
@@ -376,7 +377,7 @@ func measure(ctx context.Context, h *hosts, oldRef string, runs int) ([]caseResu
 		}
 	}
 	for side, name := range sideNames {
-		if _, err := takenHooks(h.host[side].Traces); err != nil {
+		if _, err := takenHooks(h.host[side].Traces, begun); err != nil {
 			return nil, fmt.Errorf("the %s host: %w", name, err)
 		}
 	}

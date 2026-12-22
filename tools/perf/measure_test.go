@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestARunGivesItsTimeItsExitCodeAndWhatItPrinted(t *testing.T) {
@@ -81,12 +82,15 @@ func TestAHookTheWardenDidNotTakeIsAnError(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(`{"event":"Stop","outcome":"sent"}` + "\n" + `{"event":"SelfTest","outcome":"sent"}` + "\n")
-	if n, err := takenHooks(dir); err != nil || n != 1 {
+	begun := time.Date(2026, 1, 1, 10, 0, 0, 700_000, time.UTC) // the lines are written to the millisecond
+	const early, taken = `{"t":"2026-01-01T09:59:59.999Z","event":"SessionStart","outcome":"spooled","code":"warden_starting"}`,
+		`{"t":"2026-01-01T10:00:00.000Z","event":"Stop","outcome":"sent"}`
+	write(early + "\n" + taken + "\n" + `{"t":"2026-01-01T10:00:01.000Z","event":"SelfTest","outcome":"sent"}` + "\n")
+	if n, err := takenHooks(dir, begun); err != nil || n != 1 {
 		t.Fatalf("%d, %v", n, err)
 	}
-	write(`{"event":"Stop","outcome":"sent"}` + "\n" + `{"event":"Stop","outcome":"refused","code":"not_allowed"}` + "\n")
-	if _, err := takenHooks(dir); err == nil || !strings.Contains(err.Error(), "refused (not_allowed)") {
+	write(taken + "\n" + `{"t":"2026-01-01T10:00:01.000Z","event":"Stop","outcome":"refused","code":"not_allowed"}` + "\n")
+	if _, err := takenHooks(dir, begun); err == nil || !strings.Contains(err.Error(), "refused (not_allowed)") {
 		t.Fatalf("%v", err)
 	}
 }

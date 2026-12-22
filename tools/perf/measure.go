@@ -143,8 +143,9 @@ func rounds(jobs []job) [][]job {
 
 // takenHooks counts the hooks a host's trace lines say the warden took. A
 // hook it refused, or that found no warden, ends well too, and its time is
-// then not the one asked for.
-func takenHooks(dir string) (int, error) {
+// then not the one asked for. Hooks from before the measuring began do not
+// count: the session's own may have found the warden still starting.
+func takenHooks(dir string, begun time.Time) (int, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "hooks-*.jsonl"))
 	if err != nil {
 		return 0, err
@@ -156,12 +157,15 @@ func takenHooks(dir string) (int, error) {
 			return 0, err
 		}
 		for line := range bytes.Lines(b) {
-			var t struct{ Event, Outcome, Code string }
+			var t struct {
+				T                    time.Time
+				Event, Outcome, Code string
+			}
 			if err := json.Unmarshal(line, &t); err != nil {
 				return 0, fmt.Errorf("%s: %w", f, err)
 			}
 			switch {
-			case t.Event == "SelfTest":
+			case t.Event == "SelfTest", t.T.Before(begun.Truncate(time.Millisecond)):
 			case t.Outcome == "sent":
 				n++
 			default:
