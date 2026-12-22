@@ -287,9 +287,17 @@ func (m *Module) claudeEdit(p *many, e ClaudeEdit, next *settings.Set) error {
 			p.Claude[same].Folder, e.Folder, homeShort(w.File.Path), e.Path))
 	}
 	p.Rows = append(p.Rows, SaveRow{Folder: e.Folder, Key: e.Path, Old: claudeCell(w.Before) + since, New: claudeCell(w.After), When: when})
+	if same >= 0 {
+		return nil // its file is named already
+	}
 	note := "Writes " + homeShort(w.File.Path) + ", which sessions you start by hand read too"
-	if len(others) > 0 {
-		note += "; it is also the file of " + strings.Join(others, ", ")
+	for i, o := range others {
+		if i == 0 {
+			note += "; it is also the file of "
+		} else {
+			note += ", "
+		}
+		note += homeShort(o)
 	}
 	p.note(note + ".")
 	return nil

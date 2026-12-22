@@ -369,8 +369,8 @@ func TestFoldersThatShareAFileAreGivenOneValue(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	r, p := w.save(both(`"opus"`, `"opus"`))
-	if !r.OK || len(p.Rows) != 2 {
-		t.Fatalf("%+v %+v", r.Error, p.Rows)
+	if !r.OK || len(p.Rows) != 2 || len(p.Notes) != 1 {
+		t.Fatalf("%+v %+v %q", r.Error, p.Rows, p.Notes)
 	}
 	if st := w.carriedOut(p.Proposed); st.State != "applied" || !strings.Contains(readFile(t, w.local()), "opus") {
 		t.Fatalf("%+v", st)
