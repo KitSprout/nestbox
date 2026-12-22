@@ -45,7 +45,12 @@ func (x *Installed) Tools() []Tool {
 		if c.Help != "" {
 			about += " " + c.Help
 		}
-		about += c.units()
+		if units := c.units(); units != "" {
+			if !strings.ContainsAny(about[len(about)-1:], ".!?") {
+				about += "."
+			}
+			about += units
+		}
 		out = append(out, Tool{Name: ToolPrefix + x.Name + "_" + strings.ReplaceAll(c.Name, " ", "_"), Description: about,
 			Schema: c.schema(), Extension: x.Name, Command: c.Name})
 	}

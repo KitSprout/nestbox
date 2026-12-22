@@ -81,6 +81,9 @@ func (k keys) Read(p []byte) (int, error) {
 	}()
 	select {
 	case g := <-got:
+		if k.r.Signalled() { // both came at once: the signal counts
+			return 0, io.EOF
+		}
 		return copy(p, g.text), g.err
 	case <-k.r.Sig:
 		return 0, io.EOF

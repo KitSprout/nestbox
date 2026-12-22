@@ -150,3 +150,23 @@ func TestTheColumnOfNotesStaysBesideShortValues(t *testing.T) {
 		t.Errorf("with no room for it: %q", got)
 	}
 }
+
+// A window too low for the list scrolls the whole page; the list stands where
+// it did once the window is higher again.
+func TestTheListKeepsItsPlaceThroughAVeryLowWindow(t *testing.T) {
+	var out strings.Builder
+	rows := 12
+	s := NewScreen(&out, 60)
+	s.Size = func() (int, int) { return 60, rows }
+	at := 4
+	p := Page{Top: []MenuLine{{Kind: MenuTitle, Label: "Title"}}, Foot: []MenuLine{{Kind: MenuRow, Label: "Save", On: true}}, At: &at}
+	for range 30 {
+		p.List = append(p.List, MenuLine{Kind: MenuRow, Label: "row"})
+	}
+	s.Show(p)
+	rows = 4
+	s.Show(p)
+	if at != 4 {
+		t.Errorf("the list begins at %d after a window of 4 rows, want 4", at)
+	}
+}

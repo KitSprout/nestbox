@@ -460,6 +460,10 @@ func (w *world) setInEntry(now bool, options ...[2]string) {
 	for _, o := range options {
 		w.confirmInEntry(w.proposed(w.propose(w.entry(), changes.KindSetting,
 			map[string]any{"key": o[0], "value": o[1], "folder": "web", "now": now})))
+		file, name := readFile(w.T.(*testing.T), w.Layout.FolderSettings()), o[0][strings.LastIndex(o[0], ".")+1:]
+		if !strings.Contains(file, name) || !strings.Contains(file, o[1]) {
+			w.T.Fatalf("%s was not set to %s:\n%s", name, o[1], file)
+		}
 	}
 }
 

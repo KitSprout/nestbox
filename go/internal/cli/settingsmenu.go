@@ -112,8 +112,11 @@ func (h *menuHost) Propose(e setmenu.Edits) (setmenu.Plan, error) {
 	return plan, nil
 }
 
+// Drop takes the change back; one that was decided elsewhere meanwhile stays
+// made, so that leaving the menu says what became of it.
 func (h *menuHost) Drop(id string) {
-	if resp, err := h.r.Call(opReject, idArgs{ID: id}); err == nil && resp.OK {
+	var s stateReply
+	if resp, err := h.r.Call(opReject, idArgs{ID: id}); err == nil && resp.OK && resp.DecodeData(&s) == nil && s.State == "rejected" {
 		h.made = proposed{}
 	}
 }
