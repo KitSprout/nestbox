@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -130,54 +131,97 @@ func takeOf(subs []events.Subscription, r record, cl class, when string) take {
 	return t
 }
 
-// subscribed reports whether a subscription of the receiver matches the
-// message, at any moment: the session's own items and its folder's for
-// a session, the folder's for a folder, the entry's for the host and
-// for an untargeted message that fell to the entry.
-func (m *Module) subscribed(tx *store.Tx, r record) bool {
-	switch r.Target.Type {
-	case TargetSession:
-		subs := m.subsOf(tx, r.Target.Folder, r.Target.Session)
-		return slices.ContainsFunc(subs, func(s events.Subscription) bool { return matchesMessage(s, r, forDirect) })
-	case TargetFolder, TargetNone, TargetHost:
-		if r.Target.Folder == "" {
-			return false
-		}
-		subs := m.subsOf(tx, r.Target.Folder, "")
-		if slices.ContainsFunc(subs, func(s events.Subscription) bool { return matchesMessage(s, r, forFolder) }) {
-			return true
-		}
-		// A session of the folder may subscribe for itself.
-		sessions, err := subscribers(tx)
-		if err != nil {
-			return false
-		}
-		for _, c := range sessions {
-			if cv, ok := m.c.Facts().Session(c); ok && cv.Folder == r.Target.Folder {
-				own, _ := ownItems(tx, c)
-				parsed, _ := events.ParseSubscriptions(own)
-				if slices.ContainsFunc(parsed, func(s events.Subscription) bool { return matchesMessage(s, r, forFolder) }) {
-					return true
-				}
-			}
-		}
-	}
-	return false
+// planner says what nestbox does next with a message that waits, for the
+// messages of one list at once.
+type planner struct {
+	m     *Module
+	tx    *store.Tx
+	items map[string]extension.Next        // of the items for extensions
+	subs  map[string][]events.Subscription // of each folder and session looked at
+	own   []string                         // the sessions with items of their own
 }
 
-// Subscribed answers, for a message already written, whether a subscription
-// of its receiver brings it in: DeliverySubscribed or DeliveryWaits.
-func (m *Module) Subscribed(id string) (string, error) {
-	out := DeliveryWaits
-	err := m.c.Tx(func(tx *store.Tx) error {
-		r, err := get(tx, id)
-		if err != nil {
-			return err
-		}
-		if m.subscribed(tx, r) {
-			out = DeliverySubscribed
+func (m *Module) planner(tx *store.Tx) (*planner, error) {
+	p := &planner{m: m, tx: tx, subs: map[string][]events.Subscription{}}
+	var err error
+	if p.items, err = m.hand.Steps(tx); err != nil {
+		return nil, err
+	}
+	p.own, err = subscribers(tx)
+	return p, err
+}
+
+// of is the step planned for a message; nil when it waits for a query or
+// waits no more.
+func (p *planner) of(r record) *extension.Next {
+	if r.State != StateUnread {
+		return nil
+	}
+	switch r.Target.Type {
+	case TargetExtension:
+		if n, ok := p.items[r.ID]; ok {
+			return &n
 		}
 		return nil
-	})
-	return out, err
+	case TargetSession:
+		// One that ended brings nothing in, whatever its folder subscribes to.
+		if _, open := p.m.c.Facts().Session(r.Target.Session); !open {
+			return nil
+		}
+		return p.comesIn(r, forDirect, p.subsOf(r.Target.Folder, r.Target.Session))
+	case TargetFolder, TargetNone, TargetHost:
+		if r.Target.Folder == "" {
+			return nil
+		}
+		subs := p.subsOf(r.Target.Folder, "")
+		for _, s := range p.own { // a session of the folder may subscribe for itself
+			if cv, ok := p.m.c.Facts().Session(s); ok && cv.Folder == r.Target.Folder {
+				subs = append(subs[:len(subs):len(subs)], p.subsOf(r.Target.Folder, s)...)
+			}
+		}
+		return p.comesIn(r, forFolder, subs)
+	}
+	return nil
+}
+
+func (p *planner) subsOf(folder, session string) []events.Subscription {
+	key := folder + "\x00" + session
+	if _, ok := p.subs[key]; !ok {
+		p.subs[key] = p.m.subsOf(p.tx, folder, session)
+	}
+	return p.subs[key]
+}
+
+// comesIn is the first moment at which subs bring the message in: the next
+// turn, else a new session.
+func (p *planner) comesIn(r record, cl class, subs []events.Subscription) *extension.Next {
+	var out *extension.Next
+	for _, s := range subs {
+		switch {
+		case !matchesMessage(s, r, cl):
+		case s.When == events.WhenTurn:
+			return &extension.Next{What: extension.NextTurn}
+		default:
+			out = &extension.Next{What: extension.NextSession}
+		}
+	}
+	return out
+}
+
+// nextOf is the step planned for one message; nil when it cannot be told.
+func (m *Module) nextOf(tx *store.Tx, r record) *extension.Next {
+	p, err := m.planner(tx)
+	if err != nil {
+		return nil
+	}
+	return p.of(r)
+}
+
+// deliveryOf is the word for a planned step in the answer of a write:
+// DeliverySubscribed, or DeliveryWaits without one.
+func deliveryOf(n *extension.Next) string {
+	if n == nil {
+		return DeliveryWaits
+	}
+	return DeliverySubscribed
 }

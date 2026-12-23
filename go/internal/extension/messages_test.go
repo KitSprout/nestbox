@@ -1,8 +1,11 @@
 package extension
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/layout"
 )
@@ -14,9 +17,15 @@ func TestAManifestMayHaveOnlyMessagesAndWhatIsNotBuiltYetRefusesIt(t *testing.T)
 		t.Fatalf("only messages: %+v %v", m, err)
 	}
 	for name, c := range map[string][2]string{
-		"no send":            {`, "messages": {}}`, "messages.send is missing"},
+		"no send":            {`, "messages": {}}`, "messages has neither send"},
 		"not an object":      {`, "messages": "all"}`, "messages must be an object"},
-		"a later capability": {`, "messages": {"send": "x", "subscribe": []}}`, `the field "subscribe" of messages is not known`},
+		"a later capability": {`, "messages": {"send": "x", "stream": true}}`, `the field "stream" of messages is not known`},
+		"events":             {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", "run": ["./x.sh"]}]}}`, "nestbox's events, which is reserved"},
+		"copies":             {`, "messages": {"subscribe": [{"kind": "message", "folders": true, "run": ["./x.sh"]}]}}`, "copies of the folders' messages, which is reserved"},
+		"another kind":       {`, "messages": {"subscribe": [{"kind": "result", "run": ["./x.sh"]}]}}`, `is message, reply or status, not "result"`},
+		"nothing run":        {`, "messages": {"subscribe": [{"kind": "reply"}]}}`, "has no run"},
+		"a sender of status": {`, "messages": {"subscribe": [{"kind": "status", "from": "web", "run": ["./x.sh"]}]}}`, "from and label do not go with the kind status"},
+		"a bad timeout":      {`, "messages": {"subscribe": [{"kind": "reply", "run": ["./x.sh"], "timeout": "soon"}]}}`, "must be a duration"},
 		"nothing at all":     {`}`, "there is no command and no messages"},
 	} {
 		if _, err := Parse([]byte(head+c[0]), "0.4.0"); err == nil || !strings.Contains(err.Error(), c[1]) {
@@ -55,5 +64,51 @@ func TestACredentialIsKeptApartAndTheRecordHoldsOnlyItsHash(t *testing.T) {
 	}
 	if _, ok := Named("nightly"); ok {
 		t.Fatal("a folder's name read as an extension")
+	}
+}
+
+func TestWhatAnExtensionTakesIsReadWithItsEntriesInOrderAndAProgramThatIsMissingIsFound(t *testing.T) {
+	dir := t.TempDir()
+	const manifest = `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [
+		{"kind": "message", "label": "deploy", "run": ["./deploy.sh", "now"], "timeout": "30s"},
+		{"kind": "message", "from": ["web", "box/docs/1"], "run": ["./take.sh"]},
+		{"kind": "status", "run": ["./take.sh"]}]}}`
+	if err := os.WriteFile(filepath.Join(dir, File), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "take.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := Check(dir, ThisHost("0.4.0"))
+	if len(r.Problems) != 1 || !strings.Contains(r.Problems[0], "deploy.sh is missing") {
+		t.Fatalf("problems: %q", r.Problems)
+	}
+	takes := r.Manifest.Messages.Subscribe
+	for _, c := range []struct {
+		kind    string
+		senders []string
+		labels  []string
+		run     string
+	}{
+		{TakesMessage, []string{"web", "box/web/2"}, []string{"deploy"}, "./deploy.sh"},
+		{TakesMessage, []string{"web", "box/web/2"}, nil, "./take.sh"},
+		{TakesMessage, []string{"docs", "box/docs/1"}, nil, "./take.sh"},
+		{TakesMessage, []string{"docs", "box/docs/2"}, nil, ""},
+		{TakesReply, []string{"web"}, nil, ""},
+		{TakesStatus, nil, nil, "./take.sh"},
+	} {
+		got, ok := TakeFor(takes, c.kind, c.senders, c.labels)
+		if ok != (c.run != "") || ok && got.Run[0] != c.run {
+			t.Errorf("%+v: %+v %v", c, got, ok)
+		}
+	}
+	if takes[0].Limit() != 30*time.Second || takes[1].Limit() != ItemTimeout {
+		t.Errorf("limits: %s %s", takes[0].Limit(), takes[1].Limit())
+	}
+	if s := What(takes); s != "messages labelled deploy, and messages from web or box/docs/1" {
+		t.Errorf("what it takes: %q", s)
+	}
+	if p := strings.Join(r.Manifest.Programs(), " "); p != "deploy.sh take.sh" {
+		t.Errorf("programs: %q", p)
 	}
 }

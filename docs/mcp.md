@@ -173,7 +173,7 @@ Remove items of this session's own inbox subscription, or all of them without it
 
 ### `send`
 
-Send a message to another session or folder on this host and learn whether the receiver subscribes.
+Send a message to another session, folder or extension on this host and learn whether the receiver subscribes.
 
 - Confirmation: none
 - Operation: `send`

@@ -344,7 +344,7 @@ $ nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Ba
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
 
-The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value) or when a command is turned off because it needs a newer nestbox; the reason says which.
+The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, or when a message could not be handed to it, which holds up nothing else; the reason says which.
 
 Kind: query.
 
@@ -665,16 +665,18 @@ List the inbox's unhandled messages and the open action events; --all adds the e
 
 A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.
 
+NEXT says what nestbox does next with a message that waits: `next turn` and `new session`, a subscription brings it into a conversation then; `queued` and `retry` with a time, it is handed to an extension's program. It is empty where the message waits until it is asked for. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
+
 Ended messages are deleted after `inbox.finished_retention`.
 
 Kind: query.
 
-A list with the columns ID, STATE, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | only messages for this folder and its sessions |
-| `--state <state>` | only messages in this state: unread, read, in_progress, done, skipped or expired |
+| `--state <state>` | only messages in this state: unread, read, in_progress, done, skipped, expired or failed |
 | `--all` | include handled, skipped and expired messages |
 | `--since <time>` | only messages received from this time or this long ago |
 | `--until <time>` | only messages received up to this time or this long ago |

@@ -116,8 +116,9 @@ func (m *Module) write(d Draft, skipScope bool) (WriteReply, error) {
 		if r == nil { // a duplicate
 			id, _, err := bySourceMsg(tx, d.Source, d.SourceMsgID)
 			out = WriteReply{ID: id, Duplicate: true, Delivery: DeliveryWaits}
-			if rec, gerr := get(tx, id); gerr == nil && m.subscribed(tx, rec) {
-				out.Delivery = DeliverySubscribed
+			if rec, gerr := get(tx, id); gerr == nil {
+				out.Next = m.nextOf(tx, rec)
+				out.Delivery = deliveryOf(out.Next)
 			}
 			return err
 		}
@@ -127,9 +128,10 @@ func (m *Module) write(d Draft, skipScope bool) (WriteReply, error) {
 		if err := answered(tx, *r, now); err != nil {
 			return err
 		}
-		out = WriteReply{ID: r.ID, Delivery: DeliveryWaits, NotSupported: r.State == StateSkipped}
-		if !out.NotSupported && m.subscribed(tx, *r) {
-			out.Delivery = DeliverySubscribed
+		out = WriteReply{ID: r.ID, NotSupported: r.State == StateSkipped, Next: m.nextOf(tx, *r)}
+		out.Delivery = deliveryOf(out.Next)
+		if r.Target.Type == TargetExtension {
+			tx.AfterCommit(m.hand.Look)
 		}
 		return nil
 	})
@@ -162,6 +164,9 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 			"extension that sends messages, or nestbox writes to the inbox."}, nil
 	}
 	t, ok := m.resolve(w, d.To)
+	if name, ext := extension.Named(strings.TrimSpace(d.To)); !ok && ext {
+		return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("No installed extension %s takes messages; nothing was sent.", name)}, nil
+	}
 	if !ok {
 		return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s; nothing was sent.", d.To)}, nil
 	}
@@ -172,14 +177,16 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 		e := d.ExpiresAt.UTC()
 		r.ExpiresAt = &e
 	}
+	taken := false
 	if t.Type == TargetExtension {
-		// Until extensions take messages, one receives only the reply to a
-		// message of its own.
 		name, _ := extension.Named(t.Address)
-		orig, err := get(tx, d.ReplyTo)
-		if d.Kind != KindReply || err != nil || orig.Source.Type != SourceExtension || orig.Source.ID != name {
-			return nil, &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s takes no messages; a session "+
-				"can only reply to a message the extension sent.", name)}, nil
+		s, _ := extension.SendingOf(m.c.Layout(), name)
+		var why *Refusal
+		if taken, why = forExtension(tx, d, name, s); why != nil {
+			return nil, why, nil
+		}
+		if taken {
+			r.ExpiresAt = lastDay(r.ExpiresAt, now)
 		}
 	}
 	if ext && (t.otherHost || t.Type == TargetNone || t.Type == TargetExtension || d.MayReach == nil || !d.MayReach(t.Target)) {
@@ -223,7 +230,7 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 		r.setState(StateSkipped, "nestbox", now, noteOtherHost+"carrying messages between hosts is not supported yet")
 		return r, nil, nil
 	}
-	if t.Type == TargetExtension {
+	if t.Type == TargetExtension && !taken {
 		r.setState(StateDone, "nestbox", now, "the extension takes no replies; kept here")
 		return r, nil, nil
 	}
@@ -319,7 +326,7 @@ func (m *Module) closeFullIfRoom() {
 func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	sender := fromText(Message{Source: d.Source})
 	target := d.To
-	if target != "" && !strings.Contains(target, "/") && target != m.c.Host() {
+	if _, ext := extension.Named(target); target != "" && !ext && !strings.Contains(target, "/") && target != m.c.Host() {
 		// A folder's short name is written as its address on this host.
 		target = m.c.Host() + "/" + target
 	}

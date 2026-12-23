@@ -162,11 +162,23 @@ func load(dir string, h Host) Report {
 	return r
 }
 
+// runs are the commands and, as commands, what is run for the items the
+// extension takes.
+func (m *Manifest) runs() []Command {
+	out := slices.Clone(m.Commands)
+	if m.Messages != nil {
+		for _, t := range m.Messages.Subscribe {
+			out = append(out, Command{Run: t.Run})
+		}
+	}
+	return out
+}
+
 // targets names the files the commands run that are missing or cannot be
 // run, a program without a path looked up in dirs first, then in PATH.
 func (m *Manifest) targets(dir string, h Host, dirs []string) []string {
 	var out []string
-	for _, c := range m.Commands {
+	for _, c := range m.runs() {
 		if c.Disabled != "" {
 			continue
 		}
@@ -251,7 +263,7 @@ func filesOf(c Command, dir string, h Host, dirs []string) []string {
 // they are told to the user: a file of the extension by its name in it.
 func (m *Manifest) Programs() []string {
 	var out []string
-	for _, c := range m.Commands {
+	for _, c := range m.runs() {
 		if len(c.Run) == 0 {
 			continue
 		}

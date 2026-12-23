@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
@@ -45,6 +46,13 @@ type Sending struct {
 	Handling string   `json:"handling"`
 	// Task is what the user wrote for its messages, for HandlingTask.
 	Task string `json:"task,omitempty"`
+	// From says which folders' sessions may send it messages; a reply to a
+	// message of its own is always let through.
+	From Allowed `json:"from,omitzero"`
+	// Subscribe is what its manifest said it takes when it was last added,
+	// set or updated: what the inbox goes by, also while the manifest cannot
+	// be read.
+	Subscribe []Take `json:"subscribe,omitempty"`
 }
 
 // Sending is the record's choice for messages; one without any is data sent
@@ -126,7 +134,29 @@ const (
 	// OpDelivery answers which subscription items bring an extension's
 	// messages into conversations, and which settings would change them.
 	OpDelivery = "extension_delivery"
+	// OpChanged tells the inbox that an extension was added, set, updated or
+	// removed: what waits for it is tried at once, or taken back.
+	OpChanged = "extension_changed"
 )
+
+// ChangedArgs name the extension that changed.
+type ChangedArgs struct {
+	Extension string `json:"extension"`
+}
+
+// What nestbox does next with a message that waits.
+const (
+	NextTurn    = "next_turn"   // it comes in at the receiver's next turn
+	NextSession = "new_session" // it comes in when a new session starts
+	NextRetry   = "retry"       // it is handed to its extension again, at the time
+	NextQueued  = "queued"      // it is being handed to its extension, or waits behind another
+)
+
+// Next is the step planned for a message that waits.
+type Next struct {
+	What string     `json:"what" doc:"next_turn, new_session, retry or queued"`
+	At   *time.Time `json:"at,omitempty" doc:"when, for retry"`
+}
 
 // APISendArgs are an extension's message. Without ReplyTo and To it goes to
 // the one folder the user chose.
@@ -144,7 +174,8 @@ type APISendArgs struct {
 // APISendReply answers a message taken.
 type APISendReply struct {
 	ID        string `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Delivery  string `json:"delivery" doc:"subscribed: it comes into a conversation at its next turn; waits: it waits for a query"`
+	Delivery  string `json:"delivery" doc:"subscribed: the receiver's subscription brings it in; waits: it waits for a query"`
+	Next      *Next  `json:"next" doc:"what nestbox does next with it; null when it waits for a query"`
 	Duplicate bool   `json:"duplicate,omitempty" doc:"whether a message with the same own id was taken before"`
 }
 

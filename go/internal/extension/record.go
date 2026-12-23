@@ -164,7 +164,8 @@ func (x *Installed) look(h Host) {
 }
 
 // State is ok, or problem with its reason: one that keeps every command from
-// running, a program that is missing, or commands that are turned off.
+// running, a program that is missing, commands that are turned off, or an
+// item of the inbox it could not take, which holds up nothing else.
 func (x *Installed) State(h Host) (state, reason string) {
 	switch {
 	case x.Problem != "" && x.Fix != "":
@@ -175,6 +176,9 @@ func (x *Installed) State(h Host) (state, reason string) {
 	r := CheckPrepared(x.Dir, h, x.Record.Environment)
 	for _, why := range append(r.Problems, r.Warnings...) {
 		return "problem", why
+	}
+	if why := lastFailure(x.lay, x.Name); why != "" {
+		return "problem", "a message could not be handed to it: " + why
 	}
 	return "ok", ""
 }

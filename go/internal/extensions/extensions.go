@@ -39,8 +39,8 @@ func (*Module) Declare(d *decl.Decl) {
 		Help: "List the installed extensions: programs of their own that add commands, run as nestbox <name> <command>. " +
 			"nestbox help <name> shows the commands of one.",
 		Details: "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its " +
-			"manifest cannot be read, a setting has no value) or when a command is turned off because it needs a newer " +
-			"nestbox; the reason says which.",
+			"manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer " +
+			"nestbox, or when a message could not be handed to it, which holds up nothing else; the reason says which.",
 		List: &decl.List{Rows: "extensions", Empty: "No extensions installed.", Columns: []decl.Column{
 			{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"}, {Head: "STATE", Field: "state"},
 			{Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})

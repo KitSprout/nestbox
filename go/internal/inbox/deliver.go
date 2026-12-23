@@ -360,7 +360,7 @@ func (m *Module) delivered(call *core.Call) {
 			} else {
 				markRead(&r, session, now)
 			}
-			if err := saveStatus(tx, r); err != nil {
+			if err := m.saveEnding(tx, r); err != nil {
 				return err
 			}
 		}

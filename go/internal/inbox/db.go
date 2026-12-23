@@ -53,12 +53,16 @@ func insert(tx *store.Tx, r record) error {
 	if r.ExpiresAt != nil {
 		exp = ms(*r.ExpiresAt)
 	}
+	ended := ""
+	if r.Ended != nil {
+		ended = jsonText(r.Ended)
+	}
 	_, err := tx.Exec(`INSERT INTO inbox_messages (id, schema, kind, source_type, source_id, source_address, source_folder,
-		target_type, target_address, target_folder, target_session, body, created_at, reply_to, event, labels, expires_at, source_msg_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		target_type, target_address, target_folder, target_session, body, created_at, reply_to, event, labels, expires_at, source_msg_id, ended)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.Schema, r.Kind, r.Source.Type, r.Source.ID, r.Source.Address, r.Source.Folder,
 		r.Target.Type, r.Target.Address, r.Target.Folder, r.Target.Session, r.Body, ms(r.CreatedAt), r.ReplyTo,
-		jsonText(r.Event), jsonText(r.Labels), exp, r.SourceMsgID)
+		jsonText(r.Event), jsonText(r.Labels), exp, r.SourceMsgID, ended)
 	if err != nil {
 		return err
 	}
@@ -70,7 +74,8 @@ func insert(tx *store.Tx, r record) error {
 	return saveStatus(tx, r)
 }
 
-// saveStatus writes a message's status and target (a hand-over changes it).
+// saveStatus writes a message's status, its target (a hand-over changes it)
+// and its end of validity (an item handed over anew gets another).
 func saveStatus(tx *store.Tx, r record) error {
 	removed := 0
 	if r.TargetRemoved {
@@ -83,14 +88,18 @@ func saveStatus(tx *store.Tx, r record) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE inbox_messages SET target_type = ?, target_address = ?, target_folder = ?, target_session = ?
-		WHERE id = ?`, r.Target.Type, r.Target.Address, r.Target.Folder, r.Target.Session, r.ID)
+	var exp any
+	if r.ExpiresAt != nil {
+		exp = ms(*r.ExpiresAt)
+	}
+	_, err = tx.Exec(`UPDATE inbox_messages SET target_type = ?, target_address = ?, target_folder = ?, target_session = ?,
+		expires_at = ? WHERE id = ?`, r.Target.Type, r.Target.Address, r.Target.Folder, r.Target.Session, exp, r.ID)
 	return err
 }
 
 const selectRecord = `SELECT m.id, m.schema, m.kind, m.source_type, m.source_id, m.source_address, m.source_folder,
 	m.target_type, m.target_address, m.target_folder, m.target_session, m.body, m.created_at, m.reply_to, m.event,
-	m.labels, m.expires_at, m.source_msg_id, h.state, h.state_changed_at, h.unread_since, h.claimed_by,
+	m.labels, m.expires_at, m.source_msg_id, m.ended, h.state, h.state_changed_at, h.unread_since, h.claimed_by,
 	h.claimed_at, h.read_by, h.notices, h.target_removed, h.steps
 	FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id`
 
@@ -98,11 +107,11 @@ func scanRecord(s interface{ Scan(...any) error }) (record, error) {
 	var r record
 	var created, changed, since, claimed int64
 	var exp sql.NullInt64
-	var event, labels, readBy, notices, steps string
+	var event, labels, ended, readBy, notices, steps string
 	var removed int
 	err := s.Scan(&r.ID, &r.Schema, &r.Kind, &r.Source.Type, &r.Source.ID, &r.Source.Address, &r.Source.Folder,
 		&r.Target.Type, &r.Target.Address, &r.Target.Folder, &r.Target.Session, &r.Body, &created, &r.ReplyTo, &event,
-		&labels, &exp, &r.SourceMsgID, &r.State, &changed, &since, &r.ClaimedBy, &claimed, &readBy, &notices,
+		&labels, &exp, &r.SourceMsgID, &ended, &r.State, &changed, &since, &r.ClaimedBy, &claimed, &readBy, &notices,
 		&removed, &steps)
 	if err != nil {
 		return r, err
@@ -116,6 +125,7 @@ func scanRecord(s interface{ Scan(...any) error }) (record, error) {
 		r.Event = json.RawMessage(event)
 	}
 	fromJSON(labels, &r.Labels)
+	fromJSON(ended, &r.Ended)
 	fromJSON(readBy, &r.ReadBy)
 	fromJSON(notices, &r.Notices)
 	fromJSON(steps, &r.Steps)
@@ -202,7 +212,7 @@ func countUnhandled(tx *store.Tx) (int, error) {
 // deleteEnded deletes up to n ended messages, oldest first by their last
 // change; n < 0 deletes those that ended before cutoff.
 func deleteEnded(tx *store.Tx, n int, cutoff time.Time) (int, error) {
-	w, args := inStates(StateDone, StateSkipped, StateExpired)
+	w, args := inStates(StateDone, StateSkipped, StateExpired, StateFailed)
 	w = strings.ReplaceAll(w, "h.", "")
 	q := `DELETE FROM inbox_messages WHERE id IN (SELECT msg_id FROM inbox_history WHERE ` + w
 	if n < 0 {

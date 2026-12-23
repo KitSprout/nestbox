@@ -41,6 +41,7 @@ const (
 const (
 	ByUser    = "user"
 	BySession = "session"
+	ByNestbox = "nestbox" // for an item of the inbox
 )
 
 // Run is one run of an installed extension's command.
@@ -48,7 +49,10 @@ type Run struct {
 	Ext     *Installed
 	Command Command
 	Values  Values
-	Caller  string // ByUser or BySession
+	Caller  string // ByUser, BySession or ByNestbox
+	// Item are the variables that tell of the item it is run for, by their
+	// names after NESTBOX_EXT_ITEM_.
+	Item map[string]string
 	// Folder and Session are the calling session's folder and address, when
 	// they are known.
 	Folder, Session string
@@ -66,6 +70,8 @@ type Run struct {
 	// Timeout ends the program; 0 never does.
 	Timeout time.Duration
 	Clock   clock.Clock
+	// LookPath finds a program without a path; nil: in this process's PATH.
+	LookPath func(name string) (string, error)
 }
 
 // Result is how a run ended.
@@ -160,6 +166,9 @@ func (r Run) Env() []string {
 	for name, v := range r.Values.Flags {
 		set("ARG_"+name, v)
 	}
+	for name, v := range r.Item {
+		set("ITEM_"+name, v)
+	}
 	return out
 }
 
@@ -210,6 +219,13 @@ func (r Run) Do(ctx context.Context) (Result, error) {
 	}
 	var out, errs kept
 	args := r.Args()
+	if r.LookPath != nil && !strings.Contains(args[0], "/") {
+		p, err := r.LookPath(args[0])
+		if err != nil {
+			return Result{Code: 1}, err
+		}
+		args[0] = p
+	}
 	env := r.Env()
 	var cmd *exec.Cmd
 	err := proc.RetryBusy(ctx, r.Clock, func() error {
@@ -259,10 +275,15 @@ func (r Run) Do(ctx context.Context) (Result, error) {
 	}
 	if out.over && res.Code == 0 {
 		res.Code = 1
-		return res, fmt.Errorf("it printed more than %d MB", outputMax>>20)
+		return res, &OutputError{}
 	}
 	return res, nil
 }
+
+// OutputError says a program ran and printed more than nestbox keeps.
+type OutputError struct{}
+
+func (*OutputError) Error() string { return fmt.Sprintf("it printed more than %d MB", outputMax>>20) }
 
 // stop asks the program to end and ends it, with all it started when it runs
 // apart, once the grace is over.

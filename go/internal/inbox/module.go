@@ -8,7 +8,8 @@
 //
 // The module keeps the messages (inbox_messages), their status and history
 // beside them (inbox_history) and the sessions' own subscription items
-// (inbox_subscriptions). Untargeted messages are given a folder by the rules
+// (inbox_subscriptions), and how far each message for an extension is
+// (inbox_progress), which the package handover gives to its program. Untargeted messages are given a folder by the rules
 // of config/rules.toml. Refused content is handed to the module that keeps
 // it, through the core.
 package inbox
@@ -24,6 +25,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/events"
+	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/logx"
@@ -53,8 +55,15 @@ type Module struct {
 	// the extension's name; in memory only.
 	called map[string][]string
 
+	// hand gives the messages for extensions to their programs, with runner.
+	hand   *handover.Service
+	runner handover.Runner
+
 	drop string // the test build's folder of messages to write
 }
+
+// WithRunner replaces what hands an item to an extension's program.
+func WithRunner(r handover.Runner) Option { return func(m *Module) { m.runner = r } }
 
 // New returns the module.
 func New(opts ...Option) *Module {
@@ -98,6 +107,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.checkRules() }))
 	m.checkRules()
 	m.releaseEnded()
+	m.startHandover(c)
 	m.armExpiry()
 	m.startDrop()
 	return nil
@@ -215,7 +225,7 @@ func (m *Module) expire() {
 		}
 		for _, r := range list {
 			r.setState(StateExpired, "nestbox", now, "its validity passed")
-			if err := saveStatus(tx, r); err != nil {
+			if err := m.saveEnding(tx, r); err != nil {
 				return err
 			}
 		}
@@ -225,6 +235,7 @@ func (m *Module) expire() {
 		m.c.Log().WarnErr("inbox.expire", logx.Code(err, "db_write"), "expired messages could not be marked")
 	}
 	m.armExpiry()
+	m.hand.Look() // those behind an expired item are next
 }
 
 // sweep deletes the messages that ended before inbox.finished_retention, in
@@ -235,6 +246,7 @@ func (m *Module) sweep(data any) {
 	if !ok {
 		return
 	}
+	defer m.settleFailures()
 	cutoff := s.At.Add(-keyFinishedRetention.Get(m.c.Settings()))
 	var n int
 	err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = deleteEnded(tx, -1, cutoff); return })
@@ -381,13 +393,17 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 }
 
 // statusPart gives the host fields of the inbox: messages unread or
-// claimed too long, and whether the entry sees senders only.
+// claimed too long, those an extension could not take, and whether the entry sees senders only.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	set := m.c.Settings()
 	b.Host("entry_sender_only", keySenderOnly.Get(set), "host.toml")
 	now := b.Now()
 	var list []record
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { list, err = unhandledRecords(tx); return }); err != nil {
+	if err := m.c.Tx(func(tx *store.Tx) (err error) {
+		w, args := inStates(append([]string{StateFailed}, unhandled...)...)
+		list, err = query(tx, w, args...)
+		return
+	}); err != nil {
 		b.UnknownHost("unread_messages", "the inbox")
 		b.UnknownHost("long_claimed_messages", "the inbox")
 		return
@@ -398,7 +414,8 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	for _, r := range list {
 		switch {
 		case r.State == StateUnread && now.Sub(r.UnreadSince) >= unreadAfter,
-			r.State == StateRead && now.Sub(r.StateChangedAt) >= unreadAfter:
+			r.State == StateRead && now.Sub(r.StateChangedAt) >= unreadAfter,
+			r.State == StateFailed:
 			unread++
 			t := toText(r.Message)
 			n, _ := per[t].(int)

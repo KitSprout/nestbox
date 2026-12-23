@@ -508,7 +508,7 @@ How much the host's inbox holds, and when status counts a message that is left l
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `inbox.capacity` | `10000` | a whole number, at least 1 | host | A | The number of messages the inbox holds before it refuses writes from sessions. |
-| `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Handled, skipped and expired messages are deleted after this. |
+| `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Handled, skipped, expired and failed messages are deleted after this. |
 | `inbox.claim_warn_after` | `"1d"` | a length of time | host | A | A message claimed and unfinished this long is counted in status. |
 | `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message unread this long is counted in status, without its sender or content. |
 

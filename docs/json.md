@@ -153,7 +153,10 @@ Send a message into the inbox as an installed extension whose manifest has messa
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `id` | text | the message, as nestbox inbox read takes it |
-| `delivery` | text | subscribed: it comes into a conversation at its next turn; waits: it waits for a query |
+| `delivery` | text | subscribed: the receiver's subscription brings it in; waits: it waits for a query |
+| `next` | object or null | what nestbox does next with it; null when it waits for a query |
+| `next.what` | text | next_turn, new_session, retry or queued |
+| `next.at` | time, may be absent | when, for retry |
 | `duplicate` | true or false, may be absent | whether a message with the same own id was taken before |
 | `schema` | number | the version of this answer's form |
 
@@ -211,6 +214,9 @@ The commands are given with their arguments, options and columns, so that anothe
 | `extensions[].messages.folders` | list of text | the folders it may send to |
 | `extensions[].messages.handling` | text | how a session takes its messages: data, task or request |
 | `extensions[].messages.task` | text | what the user wrote for its messages, for the handling task |
+| `extensions[].messages.from` | object or null | which folders' sessions may send it messages; null when none can |
+| `extensions[].messages.from.all` | true or false | whether the sessions of every folder may |
+| `extensions[].messages.from.folders` | list of text | the folders whose sessions may, when not all |
 | `schema` | number | the version of this answer's form |
 
 ## `nestbox extensions available --json`
@@ -294,7 +300,7 @@ List the inbox's unhandled messages and the open action events.
 | `messages` | list | the messages and events, newest first |
 | `messages[].schema` | number | the version of the message's form |
 | `messages[].id` | text | the message, as nestbox inbox read takes it |
-| `messages[].kind` | text | message, reply or event |
+| `messages[].kind` | text | message, reply, event, or status, which tells an extension how a message of its own ended |
 | `messages[].source` | object | who wrote it |
 | `messages[].source.type` | text | session, extension or nestbox |
 | `messages[].source.id` | text, may be absent | the session's id, or the extension's name |
@@ -309,7 +315,11 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].labels` | list of text, may be absent | the sender's labels |
 | `messages[].expires_at` | time, may be absent | when it expires unhandled |
 | `messages[].source_msg_id` | text, may be absent | the sender's own id of it |
-| `messages[].state` | text | unread, read, in_progress, done, skipped or expired; for an event its own, such as open |
+| `messages[].ended` | object, may be absent | for the kind status: how the extension's own message, named by reply_to, ended |
+| `messages[].ended.state` | text | expired, skipped or done |
+| `messages[].ended.reason` | text | why |
+| `messages[].ended.source_msg_id` | text, may be absent | the extension's own id of the message |
+| `messages[].state` | text | unread, read, in_progress, done, skipped, expired or failed; for an event its own, such as open |
 | `messages[].state_changed_at` | time | when the state last changed |
 | `messages[].claimed_by` | text, may be absent | the session that handles it, by id |
 | `messages[].claimed_at` | time, may be absent | since when |
@@ -325,6 +335,9 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].from_title` | text, may be absent | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
 | `messages[].to` | text | the receiver as the list shows it |
 | `messages[].text` | text | the first words |
+| `messages[].next` | object or null | what nestbox does next with it; null when it waits for a query, or has ended |
+| `messages[].next.what` | text | next_turn, new_session, retry or queued |
+| `messages[].next.at` | time, may be absent | when, for retry |
 | `messages[].replies` | list, may be absent | the replies to it, the earliest first; nestbox inbox read gives them |
 | `messages[].replies[].id` | text | the reply |
 | `messages[].replies[].from` | text | who replied |

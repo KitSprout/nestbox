@@ -210,6 +210,11 @@ func (r *Run) noted(row map[string]json.RawMessage, col decl.Column) string {
 			v += " (" + sh + "%)"
 		}
 	}
+	if v != "" && col.After != "" {
+		if at := r.cell(member(row, col.After), decl.Column{Time: true}); at != "" {
+			v += " " + at
+		}
+	}
 	if col.Note == "" {
 		return v
 	}
