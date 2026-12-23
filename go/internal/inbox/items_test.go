@@ -1,0 +1,301 @@
+package inbox_test
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/coretest"
+	"nestbox/internal/extension"
+	"nestbox/internal/inbox"
+	"nestbox/internal/inbox/handover"
+	"nestbox/internal/inbox/messaging"
+)
+
+// takes installs an extension that takes what kinds name, from the sessions
+// of from (none: of every folder), and returns its credential.
+func (w *world) takes(name string, kinds []string, from ...string) string {
+	w.t.Helper()
+	lay := w.c.Layout()
+	hash, err := extension.IssueCredential(lay, name)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	s := extension.Sending{Credential: hash, Folders: []string{"notes", "web"}, From: extension.Allowed{All: len(from) == 0, Folders: from}}
+	for _, k := range kinds {
+		kind, label, _ := strings.Cut(k, ":")
+		t := extension.Take{Kind: kind, Run: []string{"./take.sh"}}
+		if label != "" {
+			t.Label = []string{label}
+		}
+		s.Subscribe = append(s.Subscribe, t)
+	}
+	if err := extension.Save(lay, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
+		w.t.Fatal(err)
+	}
+	return extension.Credential(lay, name)
+}
+
+func (w *world) changed(name string) {
+	w.t.Helper()
+	if r := w.h.Call(coretest.Terminal(), false, extension.OpChanged, extension.ChangedArgs{Extension: name}); !r.OK {
+		w.t.Fatal(r.Error)
+	}
+	w.h.Settle()
+}
+
+func (w *world) sendTool(folder, session, to, body string, labels ...string) (string, *api.Error) {
+	w.t.Helper()
+	text, e := w.tool(folder, session, "send", messaging.SendArgs{To: to, Body: body, Labels: labels})
+	w.h.Settle()
+	return text, e
+}
+
+func (w *world) next(id string) string {
+	for _, r := range w.list(inbox.ListArgs{}).Messages {
+		if r.ID == id && r.Next != nil {
+			s := r.Next.What
+			if r.Next.At != nil {
+				s += " " + r.Next.At.Sub(w.h.Clock.Now()).String()
+			}
+			return s
+		}
+	}
+	return ""
+}
+
+func TestASessionsMessageIsHandedToTheExtensionWhereTheUserLetsItsFolderSend(t *testing.T) {
+	w := newWorld(t, opt{keep: true})
+	w.open("a", "notes", "1")
+	w.open("b", "web", "1")
+	cred := w.takes("ci", []string{"message:deploy", "reply"}, "notes")
+	text, e := w.sendTool("notes", "a", "extension:ci", "build main", "deploy")
+	if e != nil {
+		t.Fatal(e)
+	}
+	contains(t, text, "delivery: subscribed (nestbox hands it to the extension's program)")
+	id := idOf(t, text)
+	if len(w.handed) != 1 || w.state(id) != "done" {
+		t.Fatalf("handed %+v, state %s", w.handed, w.state(id))
+	}
+	got := w.handed[0].Form
+	if got.ID != id || got.Kind != "message" || got.From != "box/notes/1" || got.To != "extension:ci" || got.Text != "build main" ||
+		got.Labels[0] != "deploy" {
+		t.Fatalf("the item: %+v", got)
+	}
+	// The extension answers it later; the reply is the asking session's.
+	back, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, ReplyTo: id, Text: "built"})
+	if e != nil || w.read(back.ID).To != "box/notes/1" {
+		t.Fatalf("the answer: %+v %v", back, e)
+	}
+	// Another folder, another label, and an extension that is not there or takes nothing.
+	w.takes("quiet", nil)
+	for name, c := range map[string][3]string{
+		"another folder":    {"b", "extension:ci", "nestbox extensions set ci"},
+		"no such label":     {"a", "extension:ci", "takes only messages labelled deploy"},
+		"takes no messages": {"a", "extension:quiet", "takes no messages"},
+		"not installed":     {"a", "extension:gone", "No installed extension gone takes messages"},
+	} {
+		folder := map[string]string{"a": "notes", "b": "web"}[c[0]]
+		if _, e := w.sendTool(folder, c[0], c[1], "x"); e == nil || !strings.Contains(e.Message, c[2]) {
+			t.Errorf("%s: %v", name, e)
+		}
+	}
+	if len(w.handed) != 1 || w.rejected()[0].Fields["target"] == "box/extension:ci" {
+		t.Fatalf("after the refusals: %d handed, %+v", len(w.handed), w.rejected()[0].Fields)
+	}
+}
+
+func TestAReplyToAnExtensionsMessageIsHandedToItWhateverItsRowSays(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "web", "1")
+	cred := w.takes("chat", []string{"reply"}, "notes")
+	asked, e := w.apiSend(inbox.APISendArgs{From: "chat", Credential: cred, To: "web", Text: "which branch?", ID: "q-7"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e := w.tool("web", "a", "reply", messaging.ReplyArgs{ID: asked.ID, Body: "main"}); e != nil {
+		t.Fatal(e)
+	}
+	w.h.Settle()
+	if len(w.handed) != 1 {
+		t.Fatalf("handed: %+v", w.handed)
+	}
+	if f := w.handed[0].Form; f.Kind != "reply" || f.Text != "main" || f.ReplyTo != asked.ID || f.SourceMsgID != "q-7" || f.From != "box/web/1" {
+		t.Fatalf("the reply: %+v", f)
+	}
+}
+
+func TestAnItemTheOutsideCannotTakeIsTriedAgainAndThoseBehindItWaitInOrder(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	w.takes("other", []string{"message"})
+	offline := true
+	w.ends = func(tk handover.Task) handover.Outcome {
+		if offline && tk.Extension == "ci" {
+			return handover.Outcome{End: handover.Later, Reason: "offline"}
+		}
+		return handover.Outcome{End: handover.Done}
+	}
+	first := w.mustSend("a", "extension:ci", "one")
+	second := w.mustSend("a", "extension:ci", "two")
+	third := w.mustSend("a", "extension:other", "three")
+	if w.next(first) != "retry 1m0s" || w.next(second) != "queued" || w.state(third) != "done" {
+		t.Fatalf("next: %q, %q; the other extension's: %s", w.next(first), w.next(second), w.state(third))
+	}
+	w.h.Advance(time.Minute)
+	if w.next(first) != "retry 5m0s" {
+		t.Fatalf("after the second try: %q", w.next(first))
+	}
+	// A restart of the warden keeps how far it is.
+	w.h.Restart()
+	if n := w.next(first); n != "retry 5m0s" {
+		t.Fatalf("after a restart: %q", n)
+	}
+	// Setting the extension tries at once.
+	offline, w.handed = false, nil
+	w.changed("ci")
+	if len(w.handed) != 2 || w.handed[0].ID != first || w.handed[1].ID != second || w.state(second) != "done" {
+		t.Fatalf("after set: %+v", w.handed)
+	}
+}
+
+func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	broken := true
+	w.ends = func(tk handover.Task) handover.Outcome {
+		if broken && tk.Form.Text == "one" {
+			return handover.Outcome{End: handover.Fault, Reason: "no token"}
+		}
+		return handover.Outcome{End: handover.Done}
+	}
+	id := w.mustSend("a", "extension:ci", "one")
+	if w.state(id) != "unread" {
+		t.Fatalf("after one fault: %s", w.state(id))
+	}
+	w.h.Advance(time.Minute)
+	if w.state(id) != "failed" || w.next(id) != "" {
+		t.Fatalf("after two: %s %q", w.state(id), w.next(id))
+	}
+	failure := func() string { b, _ := os.ReadFile(w.c.Layout().ExtensionFailure("ci")); return string(b) }
+	if !strings.Contains(failure(), "no token") || w.host("unread_messages").(map[string]any)["count"] != 1 {
+		t.Fatalf("failure %q, status %v", failure(), w.host("unread_messages"))
+	}
+	if l := ids(w.list(inbox.ListArgs{})); len(l) != 1 || l[0] != id {
+		t.Fatalf("the list: %v", l)
+	}
+	text, e := w.tool("notes", "a", "sent_status", messaging.StatusArgs{ID: id})
+	if e != nil {
+		t.Fatal(e)
+	}
+	contains(t, text, "failed, the extension could not take it: no token")
+	// Marked unread, it is handed over anew.
+	broken = false
+	if r := w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: id, State: "unread"}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	w.h.Settle()
+	if w.state(id) != "done" || failure() != "" {
+		t.Fatalf("marked unread: %s, failure %q", w.state(id), failure())
+	}
+}
+
+func TestAnExtensionIsToldOnceHowItsMessageEnded(t *testing.T) {
+	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n"})
+	w.open("a", "notes", "1")
+	cred := w.takes("ci", []string{"status"})
+	send := func(id, expires string) string {
+		r, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "notes", Text: "build " + id, ID: id, Expires: expires})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r.ID
+	}
+	expired := send("e", "1h")
+	w.h.Advance(time.Hour)
+	skipped := send("s", "")
+	for range 2 {
+		if _, e := w.tool("notes", "a", inbox.OpMark, inbox.MarkArgs{ID: skipped, State: "skipped"}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	done := send("d", "") // data, had whole at the next turn
+	w.turn("notes", "a")
+	w.ack("notes", "a")
+	w.h.Settle()
+	answered := send("r", "")
+	if _, e := w.tool("notes", "a", "reply", messaging.ReplyArgs{ID: answered, Body: "thanks"}); e != nil {
+		t.Fatal(e)
+	}
+	w.h.Settle()
+	var got []string
+	for _, h := range w.handed {
+		got = append(got, h.Form.SourceMsgID+" "+h.Form.State)
+		if h.Form.Kind != "status" || h.Form.From != "" || h.Form.Reason == "" || h.Form.ReplyTo == "" {
+			t.Errorf("status: %+v", h.Form)
+		}
+	}
+	if strings.Join(got, ", ") != "e expired, s skipped, d done" {
+		t.Fatalf("told: %s", strings.Join(got, ", "))
+	}
+	if w.handed[0].Form.ReplyTo != expired || w.handed[2].Form.ReplyTo != done {
+		t.Fatal("a status does not name its message")
+	}
+	// It is no reply to the message.
+	if n := len(w.read(done).Replies); n != 0 {
+		t.Fatalf("%d replies", n)
+	}
+}
+
+func TestAnItemExpiresIsNotClaimedAndIsTakenBackWithItsExtension(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	w.ends = func(handover.Task) handover.Outcome { return handover.Outcome{Reason: "offline"} }
+	id := w.mustSend("a", "extension:ci", "one")
+	if _, e := w.tool("notes", "a", inbox.OpClaim, inbox.IDArgs{ID: id}); e == nil || !strings.Contains(e.Message, "no session claims it") {
+		t.Fatalf("a claim: %v", e)
+	}
+	w.h.Clock.Advance(7 * 24 * time.Hour)
+	w.h.Settle()
+	if s := w.state(id); s != "expired" {
+		t.Fatalf("after a week: %s", s)
+	}
+	id = w.mustSend("a", "extension:ci", "two")
+	if err := extension.Remove(w.c.Layout(), "ci"); err != nil {
+		t.Fatal(err)
+	}
+	w.changed("ci")
+	if s := w.state(id); s != "skipped" {
+		t.Fatalf("the extension removed: %s", s)
+	}
+}
+
+func TestTheListSaysWhatHappensNextWithAMessage(t *testing.T) {
+	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{label = \"new\", when = \"start\"}, {label = \"turn\"}]\n" +
+		"[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [\"messages\"]\n"})
+	w.open("a", "notes", "1")
+	w.open("b", "web", "1")
+	label := func(l string) func(*inbox.Draft) { return func(d *inbox.Draft) { d.Labels = []string{l} } }
+	for id, want := range map[string]string{
+		w.mustSend("a", "notes", "x"):                "",
+		w.mustSend("a", "notes", "x", label("new")):  extension.NextSession,
+		w.mustSend("a", "notes", "x", label("turn")): extension.NextTurn,
+		w.mustSend("a", "web/1", "x"):                extension.NextTurn,
+	} {
+		if got := w.next(id); got != want {
+			t.Errorf("next %q, want %q", got, want)
+		}
+	}
+	// Nothing comes into a session that ended.
+	w.end("b")
+	r, err := w.send("a", "box/web/1", "x")
+	if err != nil || r.Delivery != inbox.DeliveryWaits || r.Next != nil {
+		t.Fatalf("to an ended session: %+v %v", r, err)
+	}
+}

@@ -268,6 +268,12 @@ func (l Layout) Extension(name string) string     { return l.data("extensions", 
 func (l Layout) ExtensionRecord(n string) string  { return l.data("extensions", n, "record.json") }
 func (l Layout) ExtensionLock(name string) string { return l.data("extensions", name, "lock") }
 
+// ExtensionFailure holds why the last item of the inbox could not be handed
+// to the extension.
+func (l Layout) ExtensionFailure(name string) string {
+	return l.data("extensions", name, "failure.json")
+}
+
 func (l Layout) ExtensionVersion(name, version string) string {
 	return l.data("extensions", name, "versions", version)
 }

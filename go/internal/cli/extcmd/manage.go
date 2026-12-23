@@ -136,7 +136,11 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, name+" was not added", err)
 	}
 	record(r, "extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
-	if left := setUpMessages(r, name, a, nil); left != "" {
+	left := setUpMessages(r, name, m, a, nil)
+	if m.Messages != nil {
+		tellInbox(r, name)
+	}
+	if left != "" {
 		return r.PrintError(failure("%s was added, but %s", name, left))
 	}
 	if len(m.Commands) == 0 {
@@ -294,7 +298,9 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	if r.Env.Folders != nil && x.Record.Messages != nil {
 		folders := r.Env.Folders()
-		x.Record.Messages.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.Folders), func(f string) bool { return !slices.Contains(folders, f) })
+		gone := func(f string) bool { return !slices.Contains(folders, f) }
+		x.Record.Messages.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.Folders), gone)
+		x.Record.Messages.From.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.From.Folders), gone)
 	}
 	a, ok, shown := menu(r, asks, x.Name, m, x)
 	switch {
@@ -304,6 +310,12 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
+	saved := false
+	defer func() { // once the locks below are let go: a program is not run while they are held
+		if saved && a.Sending != nil {
+			tellInbox(r, x.Name)
+		}
+	}()
 	unlock, err := extension.TryLockExtension(r.Env.Layout, x.Name) // an update being prepared would write over it
 	if err != nil {
 		return r.PrintError(failure("%v", err))
@@ -325,7 +337,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	rec := now.Record
 	rec.Settings, rec.Allowed = a.Settings, a.Allowed
 	if a.Sending != nil {
-		s, err := sendingOf(r, x.Name, a, rec.Messages)
+		s, err := sendingOf(r, x.Name, m, a, rec.Messages)
 		if err != nil {
 			return failed(r, x.Name+" was not changed", err)
 		}
@@ -335,6 +347,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, x.Name+" was not changed", err)
 	}
 	record(r, "extension.set", "an extension's settings were changed", x.Name)
+	saved = true
 	if a.Sending != nil {
 		if e := deliver(r, x.Name, into(a)); e != nil {
 			return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
@@ -393,6 +406,9 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, x.Name+" was not removed whole", err)
 	}
 	record(r, "extension.remove", "an extension was removed", x.Name)
+	if x.Record.Messages != nil {
+		tellInbox(r, x.Name)
+	}
 	if kept != "" {
 		return r.Result("%s was removed; %s.", x.Name, kept)
 	}

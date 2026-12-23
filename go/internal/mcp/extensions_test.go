@@ -257,3 +257,23 @@ func TestAServerEndedByASignalEndsTheProgramsItRuns(t *testing.T) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 }
+
+func TestTheSendToolNamesTheExtensionsThatTakeMessages(t *testing.T) {
+	x := func(name string, from extension.Allowed, kinds ...string) *extension.Installed {
+		s := &extension.Sending{From: from}
+		for _, k := range kinds {
+			s.Subscribe = append(s.Subscribe, extension.Take{Kind: k})
+		}
+		return &extension.Installed{Name: name, Manifest: &extension.Manifest{Brief: "does " + name}, Record: extension.Record{Messages: s}}
+	}
+	all := extension.Allowed{All: true}
+	list := []*extension.Installed{x("ci", all, extension.TakesMessage), x("asks", all, extension.TakesReply),
+		x("closed", extension.Allowed{}, extension.TakesMessage), x("chat", extension.Allowed{Folders: []string{"web"}}, extension.TakesMessage),
+		{Name: "broken"}}
+	if got := receivers(list); got != " Extensions that take messages, as to: extension:ci (does ci); extension:chat (does chat)." {
+		t.Errorf("receivers: %q", got)
+	}
+	if got := receivers(list[1:3]); got != "" {
+		t.Errorf("none: %q", got)
+	}
+}

@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/extension"
 )
 
 // ErrNone is a Inbox's answer for a message it does not hold.
@@ -34,9 +35,11 @@ type Out struct {
 // subscribes ("subscribed") or the message waits for a query ("waits"), and
 // whether the target is on another host, where it is kept and not carried.
 type Sent struct {
-	ID           string `json:"id"`
-	Delivery     string `json:"delivery"`
-	NotSupported bool   `json:"not_supported,omitempty"`
+	ID       string `json:"id"`
+	Delivery string `json:"delivery"`
+	// Next is what nestbox does next with it; nil when it waits for a query.
+	Next         *extension.Next `json:"next"`
+	NotSupported bool            `json:"not_supported,omitempty"`
 }
 
 // Entry is what the inbox keeps of a message, as far as sending, replying and
@@ -58,6 +61,8 @@ type Entry struct {
 	Replies                                 []string `json:"replies,omitempty"`
 	TargetRemoved                           bool     `json:"target_removed,omitempty"`
 	NotSupported                            bool     `json:"not_supported,omitempty"`
+	// Reason is why an extension could not take a failed message.
+	Reason string `json:"reason,omitempty"`
 	// Addresses maps the ids of ReadBy and ClaimedBy to the sessions'
 	// addresses, when known.
 	Addresses map[string]string `json:"-"`
@@ -179,7 +184,7 @@ func (s *Service) send(call *core.Call) {
 		call.Reply(fmt.Sprintf("Not supported yet: %s is on another host, and nestbox carries messages on one host only. "+
 			"The message was kept as %s and is not delivered.", a.To, r.ID))
 	default:
-		call.Reply(fmt.Sprintf("Message %s sent to %s; delivery: %s%s.", r.ID, orHost(a.To), r.Delivery, deliveryNote(r.Delivery)))
+		call.Reply(fmt.Sprintf("Message %s sent to %s; delivery: %s%s.", r.ID, orHost(a.To), r.Delivery, deliveryNote(r.Next)))
 	}
 }
 
@@ -190,11 +195,17 @@ func orHost(to string) string {
 	return to
 }
 
-func deliveryNote(delivery string) string {
-	if delivery == "waits" {
-		return " (the receiver does not subscribe; the message waits until it queries its inbox)"
+// deliveryNote says what becomes of a message just written.
+func deliveryNote(n *extension.Next) string {
+	switch {
+	case n == nil:
+		return " (no subscription of the receiver brings it in; the message waits until it queries its inbox)"
+	case n.What == extension.NextTurn:
+		return " (the receiver's subscription brings it in at its next turn)"
+	case n.What == extension.NextSession:
+		return " (the receiver's subscription brings it in when a new session starts there)"
 	}
-	return " (the receiver's subscription brings it in at its next turn)"
+	return " (nestbox hands it to the extension's program)"
 }
 
 // mayReply says whether a session may reply to a message: the
@@ -249,6 +260,10 @@ func (s *Service) reply(call *core.Call) {
 	}
 	if call.Tool == "" {
 		call.Reply(r)
+		return
+	}
+	if name, ok := extension.Named(e.SenderID); ok && r.Next == nil {
+		call.Reply(fmt.Sprintf("Reply %s to %s, in reply to %s, is kept in the inbox; extension %s takes no such reply.", r.ID, e.From, a.ID, name))
 		return
 	}
 	call.Reply(fmt.Sprintf("Reply %s sent to %s, in reply to %s; delivery: %s.", r.ID, e.From, a.ID, r.Delivery))
@@ -400,6 +415,8 @@ func stateText(e Entry) string {
 		s = "read by " + strings.Join(readers, ", ")
 	case "in_progress":
 		s = "in progress, claimed by " + e.sessionName(e.ClaimedBy)
+	case "failed":
+		s = "failed, the extension could not take it: " + e.Reason
 	default:
 		s = e.State
 	}

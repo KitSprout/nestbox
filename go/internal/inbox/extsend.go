@@ -8,6 +8,7 @@ package inbox
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -118,12 +119,37 @@ func (m *Module) apiSend(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	call.Reply(APISendReply{ID: out.ID, Delivery: out.Delivery, Duplicate: out.Duplicate})
+	call.Reply(APISendReply{ID: out.ID, Delivery: out.Delivery, Next: out.Next, Duplicate: out.Duplicate})
 }
 
 // deliveryItem is the subscription item that brings an extension's messages
 // into a folder's conversations at their next turn.
 func deliveryItem(name string) map[string]any { return map[string]any{"from": extension.Address(name)} }
+
+// namesOnly says whether a subscription item's from names address, and gives
+// the item without it: nil when it named nothing else.
+func namesOnly(item any, address string) (names bool, without any) {
+	t, ok := item.(map[string]any)
+	if !ok {
+		return false, item
+	}
+	switch from := t["from"].(type) {
+	case string:
+		return from == address, nil
+	case []any:
+		rest := slices.DeleteFunc(slices.Clone(from), func(v any) bool { return v == address })
+		switch len(rest) {
+		case len(from):
+			return false, item
+		case 0:
+			return true, nil
+		}
+		out := maps.Clone(t)
+		out["from"] = rest
+		return true, out
+	}
+	return false, item
+}
 
 // deliveryOp answers where an extension's messages come in and which
 // settings make that as asked; it changes nothing.
@@ -148,7 +174,17 @@ func (m *Module) deliveryOp(call *core.Call) {
 		if err != nil {
 			continue
 		}
-		has := slices.ContainsFunc(items, func(it any) bool { return sameItem(it, item) })
+		// The extension's items are found by their from, whatever else the
+		// user gave them; one that stays is kept as it is.
+		has := false
+		var next []any
+		for _, it := range items {
+			names, rest := namesOnly(it, extension.Address(a.Extension))
+			has = has || names
+			if !names || rest != nil {
+				next = append(next, rest)
+			}
+		}
 		if has {
 			reply.Into = append(reply.Into, f)
 		}
@@ -159,7 +195,6 @@ func (m *Module) deliveryOp(call *core.Call) {
 		if want == has {
 			continue
 		}
-		next := slices.DeleteFunc(slices.Clone(items), func(it any) bool { return sameItem(it, item) })
 		if want {
 			next = append(next, item)
 		}

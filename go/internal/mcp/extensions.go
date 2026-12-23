@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,25 +27,61 @@ const (
 // What a program needs of the host is not looked at: a tool whose extension
 // cannot run says why when it is called.
 func (s *server) extensionTools() []extension.Tool {
-	host := extension.ThisHost(s.env.Version)
-	host.LookPath = func(name string) (string, error) { return name, nil }
 	var out []extension.Tool
-	for _, x := range extension.List(s.env.Layout, host) {
+	for _, x := range s.installed() {
 		out = append(out, x.Tools()...)
 	}
 	return out
 }
 
+func (s *server) installed() []*extension.Installed {
+	host := extension.ThisHost(s.env.Version)
+	host.LookPath = func(name string) (string, error) { return name, nil }
+	return extension.List(s.env.Layout, host)
+}
+
+// sendTool is the tool that sends a message, whose description names the
+// extensions that take messages.
+const sendTool = "send"
+
+// receivers is what the send tool's description says of the extensions that
+// take messages; "" when none does.
+func receivers(list []*extension.Installed) string {
+	var out []string
+	for _, x := range list {
+		if x.Manifest == nil || !extension.Takes(x.Record.Sending().Subscribe, extension.TakesMessage) {
+			continue
+		}
+		if from := x.Record.Sending().From; from.All || len(from.Folders) > 0 {
+			out = append(out, fmt.Sprintf("%s (%s)", extension.Address(x.Name), x.Manifest.Brief))
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return " Extensions that take messages, as to: " + strings.Join(out, "; ") + "."
+}
+
 // list is the tools as tools/list shows them now, and its form to compare
 // with the next.
 func (s *server) list() ([]listed, string) {
-	ext := s.extensionTools()
+	var ext []extension.Tool
+	list := s.installed()
+	for _, x := range list {
+		ext = append(ext, x.Tools()...)
+	}
+	to := receivers(list)
 	b, _ := json.Marshal(ext)
-	out := s.tools[:len(s.tools):len(s.tools)]
+	out := slices.Clone(s.tools)
+	for i := range out {
+		if out[i].Name == sendTool {
+			out[i].Description += to
+		}
+	}
 	for _, t := range ext {
 		out = append(out, listed{Name: t.Name, Description: t.Description, InputSchema: t.Schema})
 	}
-	return out, string(b)
+	return out, string(b) + to
 }
 
 // watch tells Claude Code when the extensions' tools change, so that an open

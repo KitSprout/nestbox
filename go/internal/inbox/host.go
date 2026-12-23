@@ -34,7 +34,7 @@ func (h inboxSide) Send(o messaging.Out) (messaging.Sent, error) {
 		write = h.m.WriteReply
 	}
 	r, err := write(d)
-	return messaging.Sent{ID: r.ID, Delivery: r.Delivery, NotSupported: r.NotSupported}, err
+	return messaging.Sent{ID: r.ID, Delivery: r.Delivery, Next: r.Next, NotSupported: r.NotSupported}, err
 }
 
 func (h inboxSide) Lookup(id string) (messaging.Entry, error) {
@@ -89,8 +89,11 @@ func entryOf(c core.Core, tx *store.Tx, r record) (messaging.Entry, error) {
 		if s.What == stepState && s.State == StateSkipped && strings.HasPrefix(s.Note, noteOtherHost) {
 			e.NotSupported = true
 		}
+		if r.State == StateFailed && s.What == stepState && s.State == StateFailed {
+			e.Reason = s.Note
+		}
 	}
-	replies, err := query(tx, "m.reply_to = ?", r.ID)
+	replies, err := query(tx, "m.reply_to = ? AND m.kind = ?", r.ID, KindReply)
 	for _, rep := range replies {
 		e.Replies = append(e.Replies, rep.ID)
 	}

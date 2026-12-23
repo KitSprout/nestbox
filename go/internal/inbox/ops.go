@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -56,7 +57,7 @@ func when(s string, now time.Time) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration (2h, 3d)", s)
 }
 
-var allStates = []string{StateUnread, StateRead, StateInProgress, StateDone, StateSkipped, StateExpired}
+var allStates = []string{StateUnread, StateRead, StateInProgress, StateDone, StateSkipped, StateExpired, StateFailed}
 
 // listOp lists messages, and the open action events with the host as
 // their target. A session sees its own folder's messages unless it
@@ -100,6 +101,7 @@ func (m *Module) listOp(call *core.Call) {
 	var list []record
 	var open []events.Event
 	var addresses, titles map[string]string
+	next := map[string]*extension.Next{}
 	err = m.c.Tx(func(tx *store.Tx) error {
 		var w string
 		var args []any
@@ -109,7 +111,7 @@ func (m *Module) listOp(call *core.Call) {
 		case a.All:
 			w, args = inStates(allStates...)
 		default:
-			w, args = inStates(unhandled...)
+			w, args = inStates(append([]string{StateFailed}, unhandled...)...)
 		}
 		if folder != "" {
 			w += " AND m.target_folder = ?"
@@ -128,6 +130,13 @@ func (m *Module) listOp(call *core.Call) {
 			return err
 		}
 		addresses, titles = core.SessionNames(m.c, tx)
+		p, err := m.planner(tx)
+		if err != nil {
+			return err
+		}
+		for _, r := range list {
+			next[r.ID] = p.of(r)
+		}
 		if a.State == "" {
 			// --all lists the ended action events too, as it does the
 			// ended messages.
@@ -149,7 +158,9 @@ func (m *Module) listOp(call *core.Call) {
 		rows = append(rows, eventRow(e, m.c.Host()))
 	}
 	for _, r := range list {
-		rows = append(rows, listRow(r).withNames(addresses, titles))
+		row := listRow(r).withNames(addresses, titles)
+		row.Next = next[r.ID]
+		rows = append(rows, row)
 	}
 	if a.All {
 		slices.Reverse(rows)
@@ -197,12 +208,27 @@ func listText(r ListReply) string {
 			claimed = ", claimed by " + row.sessionName(row.ClaimedBy)
 		}
 		fmt.Fprintf(&b, "%s [%s] from %s to %s at %s%s: %s\n", row.ID, row.State, row.sender(), row.To,
-			textfmt.Time(row.CreatedAt, time.Local), claimed, row.Text)
+			textfmt.Time(row.CreatedAt, time.Local), claimed+nextText(row.Next), row.Text)
 	}
 	if r.Truncated {
 		fmt.Fprintf(&b, "... %d more (a larger limit shows more)\n", r.Total-len(r.Messages))
 	}
 	return b.String()
+}
+
+// nextText is the step planned for a message, for a list in text.
+func nextText(n *extension.Next) string {
+	switch {
+	case n == nil:
+		return ""
+	case n.What == extension.NextTurn:
+		return ", next: comes in at the next turn"
+	case n.What == extension.NextSession:
+		return ", next: comes in at a new session"
+	case n.At != nil:
+		return ", next: handed to its extension again at " + textfmt.Time(*n.At, time.Local)
+	}
+	return ", next: handed to its extension"
 }
 
 // fullText is one message as text, for a tool's call.
@@ -240,7 +266,7 @@ func (m *Module) update(call *core.Call, id string, fn func(r *record) *api.Erro
 			return nil
 		}
 		out = r
-		return saveStatus(tx, r)
+		return m.saveEnding(tx, r)
 	})
 	switch {
 	case err == errNoMessage:
@@ -287,13 +313,15 @@ func (m *Module) readOp(call *core.Call) {
 	if !ok {
 		return
 	}
-	m.answer(call, m.withReplies(m.named(rowOf(r))))
+	row := m.withReplies(m.named(rowOf(r)))
+	_ = m.c.Tx(func(tx *store.Tx) error { row.Next = m.nextOf(tx, r); return nil })
+	m.answer(call, row)
 }
 
 // withReplies adds the replies to the row's message.
 func (m *Module) withReplies(row Row) Row {
 	_ = m.c.Tx(func(tx *store.Tx) error {
-		replies, err := query(tx, "m.reply_to = ?", row.ID)
+		replies, err := query(tx, "m.reply_to = ? AND m.kind = ?", row.ID, KindReply)
 		for _, rep := range replies {
 			row.Replies = append(row.Replies, ReplyRef{ID: rep.ID, From: fromText(rep.Message), At: rep.CreatedAt,
 				Text: firstWords(rep.Body, inboxTextChars)})
@@ -345,11 +373,15 @@ func (m *Module) markOp(call *core.Call) {
 			return refusedErr("Message %s expired; it can only be deleted.", r.ID)
 		}
 		r.setState(a.State, by, m.c.Now(), "")
+		if a.State == StateUnread && r.Target.Type == TargetExtension {
+			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew
+		}
 		return nil
 	})
 	if !ok {
 		return
 	}
+	m.marked(r)
 	m.closeFullIfRoom()
 	reply := MarkReply{ID: r.ID, State: r.State}
 	if call.Tool != "" {
@@ -382,6 +414,8 @@ func (m *Module) claimOp(call *core.Call) {
 	now := m.c.Now()
 	r, ok := m.update(call, a.ID, func(r *record) *api.Error {
 		switch {
+		case r.Target.Type == TargetExtension:
+			return noClaim(r)
 		case r.State == StateInProgress && r.ClaimedBy == session:
 			return nil
 		case r.State == StateInProgress:
@@ -471,10 +505,8 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		if err := saveStatus(tx, r); err != nil {
 			return err
 		}
-		out = WriteReply{ID: r.ID, Delivery: DeliveryWaits}
-		if m.subscribed(tx, r) {
-			out.Delivery = DeliverySubscribed
-		}
+		out = WriteReply{ID: r.ID, Next: m.nextOf(tx, r)}
+		out.Delivery = deliveryOf(out.Next)
 		return nil
 	})
 	if err == errNoMessage {
@@ -611,11 +643,17 @@ func deletedOutcome(r confirm.Record) string {
 func (m *Module) applyDelete(a *change.Applying) {
 	var args IDArgs
 	_ = json.Unmarshal([]byte(a.Change.Content), &args)
-	if err := m.c.Tx(func(tx *store.Tx) error { return remove(tx, args.ID) }); err != nil {
+	var r record
+	if err := m.c.Tx(func(tx *store.Tx) error {
+		r, _ = get(tx, args.ID)
+		return remove(tx, args.ID)
+	}); err != nil {
 		a.Fail(err)
 		return
 	}
 	m.c.Log().Info("inbox.delete", "a message was deleted", "id", args.ID)
+	r.State = StateSkipped // it is gone, whatever it was
+	m.marked(r)
 	m.closeFullIfRoom()
 	a.Done()
 }
@@ -635,6 +673,7 @@ func renderRead(reply json.RawMessage, out decl.Out) error {
 			rows = append(rows, [2]string{label, v})
 		}
 	}
+	optional("Next", strings.TrimPrefix(nextText(r.Next), ", next: "))
 	optional("Labels", strings.Join(r.Labels, ", "))
 	optional("Reply to", r.ReplyTo)
 	if r.ClaimedBy != "" {

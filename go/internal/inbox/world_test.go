@@ -1,6 +1,7 @@
 package inbox_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox"
+	"nestbox/internal/inbox/handover"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 )
@@ -33,6 +35,9 @@ type world struct {
 	sessions []core.SessionRecord
 	kept     []core.Refused
 	keep     bool
+	// ends answers each item handed to an extension; handed are those given.
+	ends   func(handover.Task) handover.Outcome
+	handed []handover.Task
 }
 
 func (w *world) Name() string { return "world" }
@@ -49,6 +54,7 @@ func (w *world) Start(c core.Core) error {
 	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
 		return core.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
 	}))
+	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe, d.Env = "/c/claude", []string{"PATH=/usr/bin:/bin"} }))
 	if w.keep {
 		c.Contribute(core.KeepPart(func(r core.Refused) core.KeptRef {
 			w.kept = append(w.kept, r)
@@ -75,7 +81,16 @@ type opt struct {
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
 	w := &world{t: t, keep: o.keep}
-	m := inbox.New()
+	m := inbox.New(inbox.WithRunner(func(_ context.Context, t handover.Task, environ []string) handover.Outcome {
+		if len(environ) == 0 {
+			w.t.Error("an item was handed over without an environment")
+		}
+		w.handed = append(w.handed, t)
+		if w.ends != nil {
+			return w.ends(t)
+		}
+		return handover.Outcome{End: handover.Done}
+	}))
 	folders := o.folders
 	if folders == "" {
 		folders = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"

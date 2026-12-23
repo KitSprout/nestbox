@@ -67,7 +67,8 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `hook_text_delivered` | hook | inbox | The hook program's report that the turn's text reached Claude Code: the messages it carried are read. |
 | `api_send` | query | inbox | Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, or the session whose reply it answers. |
 | `extension_delivery` | query | inbox | Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked. |
-| `send` | action | inbox | Send a message to a folder, a session or the host; the answer gives its id and whether the receiver subscribes. |
+| `extension_changed` | query | inbox | Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back. |
+| `send` | action | inbox | Send a message to a folder, a session, an extension or the host; the answer gives its id and whether the receiver subscribes. |
 | `reply` | action | inbox | Reply to a message this session was sent or handled; the reply goes to the sender's inbox, linked to it. |
 | `sent_status` | query | inbox | Give the state of the messages this session sent. |
 | `extension_caller` | tool | extensions | Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action. |

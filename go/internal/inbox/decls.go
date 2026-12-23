@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/settings"
@@ -57,6 +58,8 @@ const (
 	StateDone       = "done"
 	StateSkipped    = "skipped"
 	StateExpired    = "expired"
+	// StateFailed: an extension could not take it; it has ended.
+	StateFailed = "failed"
 )
 
 // unhandled are the states of a message still to be handled; the others have
@@ -68,6 +71,8 @@ const (
 	KindMessage = "message"
 	KindReply   = "reply"
 	KindEvent   = "event"
+	// KindStatus tells an extension how a message of its own ended.
+	KindStatus = "status"
 )
 
 // The types of a source and of a target.
@@ -85,8 +90,7 @@ const (
 	TargetFolder  = "folder"
 	TargetHost    = "host"
 	TargetNone    = "none"
-	// TargetExtension is an extension, as the receiver of a reply to its own
-	// message.
+	// TargetExtension is an extension that takes messages.
 	TargetExtension = "extension"
 )
 
@@ -123,7 +127,7 @@ var (
 		settings.Example("20000", "Let the inbox hold twice as many messages."))
 	keyFinishedRetention = settings.Duration("inbox.finished_retention", "720h", decl.Host,
 		settings.Confirm(decl.AtOnce), settings.Min(time.Hour),
-		settings.Doc("Handled, skipped and expired messages are deleted after this."),
+		settings.Doc("Handled, skipped, expired and failed messages are deleted after this."),
 		settings.Example("7d", "Delete ended messages after a week."))
 	keyClaimWarn = settings.Duration("inbox.claim_warn_after", "24h", decl.Host, settings.Confirm(decl.AtOnce),
 		settings.Doc("A message claimed and unfinished this long is counted in status."),
@@ -307,6 +311,8 @@ type MarkReply struct {
 type WriteReply struct {
 	ID       string `json:"id"`
 	Delivery string `json:"delivery"`
+	// Next is what nestbox does next with it; nil when it waits for a query.
+	Next *extension.Next `json:"next"`
 	// NotSupported says the target is on another host: the message is
 	// kept, and carrying it is not supported yet.
 	NotSupported bool `json:"not_supported,omitempty"`
@@ -368,6 +374,21 @@ CREATE TABLE inbox_subscriptions (
 	item TEXT NOT NULL,
 	PRIMARY KEY (session, pos)
 );`},
+	// What extensions take: how far each handover is, and how an extension's
+	// own message ended, in a message of the kind status.
+	{Version: 2, SQL: `
+CREATE TABLE inbox_progress (
+	msg_id TEXT NOT NULL REFERENCES inbox_messages (id) ON DELETE CASCADE,
+	receiver TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	tries INTEGER NOT NULL DEFAULT 0,
+	faults INTEGER NOT NULL DEFAULT 0,
+	last_at INTEGER NOT NULL DEFAULT 0,
+	next_at INTEGER NOT NULL DEFAULT 0,
+	result TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (msg_id, receiver)
+);
+ALTER TABLE inbox_messages ADD COLUMN ended TEXT NOT NULL DEFAULT '';`},
 }
 
 func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
@@ -404,6 +425,8 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, or the session whose reply it answers."},
 		decl.Op{Name: OpDelivery, Kind: decl.Query, Args: DeliveryArgs{}, Reply: DeliveryReply{},
 			Doc: "Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked."},
+		decl.Op{Name: extension.OpChanged, Kind: decl.Query, Args: extension.ChangedArgs{}, Reply: struct{}{},
+			Doc: "Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back."},
 	)
 	d.Command(decl.Command{Name: "api send", Brief: "send a message from an extension", JSON: APISendReply{},
 		Examples: []decl.Example{
@@ -430,7 +453,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "label", Value: "label", Doc: "a label, for subscriptions and rules; it may be given more than once"},
 			{Name: "expires", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"}}})
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
-		`"state":{"type":"string","description":"unread, read, in_progress, done, skipped or expired."},` +
+		`"state":{"type":"string","description":"unread, read, in_progress, done, skipped, expired or failed."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","description":"With all: the most rows, 30 without it, 0 for every row."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
@@ -463,18 +486,23 @@ func (*Module) Declare(d *decl.Decl) {
 			Details: "A session can write to a folder or to another session on the same host. The message waits here, on " +
 				"disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +
+				"NEXT says what nestbox does next with a message that waits: `next turn` and `new session`, a subscription " +
+				"brings it into a conversation then; `queued` and `retry` with a time, it is handed to an extension's program. " +
+				"It is empty where the message waits until it is asked for. A message an extension could not take is " +
+				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
 				"Ended messages are deleted after `inbox.finished_retention`.",
 			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--all] [--since <time>] [--until <time>]",
 			Kind:     decl.CommandQuery, Op: OpList, Group: "inbox",
 			Help: "List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.",
 			Flags: []decl.Flag{
 				{Name: "folder", Value: "name", Doc: "only messages for this folder and its sessions"},
-				{Name: "state", Value: "state", Doc: "only messages in this state: unread, read, in_progress, done, skipped or expired"},
+				{Name: "state", Value: "state", Doc: "only messages in this state: unread, read, in_progress, done, skipped, expired or failed"},
 				{Name: "all", Doc: "include handled, skipped and expired messages"},
 				{Name: "since", Value: "time", Doc: "only messages received from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only messages received up to this time or this long ago"}},
 			List: &decl.List{Rows: "messages", Key: "id", Limit: listCut, CutWith: []string{"all"}, Empty: "No messages.",
-				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state", Words: map[string]string{"resolved": "closed"}}, {Head: "FROM", Field: "from", Key: true},
+				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state", Words: map[string]string{"resolved": "closed"}},
+					{Head: "NEXT", Field: "next.what", After: "next.at", Words: map[string]string{extension.NextTurn: "next turn", extension.NextSession: "new session"}}, {Head: "FROM", Field: "from", Key: true},
 					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "CLAIMED BY", Field: "claimed_by", Key: true},
 					{Head: "TEXT", Field: "text", Sentence: true}}}},
 		decl.Command{Name: "inbox read", Brief: "show one message",
@@ -499,7 +527,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Help: "Delete a message from the inbox after confirmation."},
 	)
 	messaging.Declare(d)
-	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions")
+	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress")
 	d.Migration(migrations...)
 	d.Limit(limits...)
 }

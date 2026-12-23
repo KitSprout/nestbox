@@ -98,8 +98,10 @@ func deliver(r *console.Run, name string, folders []string) *api.Error {
 
 // sendingOf is what the menu's answers make of an extension's messages: the
 // credential it has is kept, one without gets a new one.
-func sendingOf(r *console.Run, name string, a extask.Answers, old *extension.Sending) (extension.Sending, error) {
+// What the manifest m takes is kept with them.
+func sendingOf(r *console.Run, name string, m *extension.Manifest, a extask.Answers, old *extension.Sending) (extension.Sending, error) {
 	s := *a.Sending
+	s.Subscribe = m.Messages.Subscribe
 	if old != nil && old.Credential != "" && old.Holds(extension.Credential(r.Env.Layout, name)) {
 		s.Credential = old.Credential
 		return s, nil
@@ -107,6 +109,13 @@ func sendingOf(r *console.Run, name string, a extask.Answers, old *extension.Sen
 	var err error
 	s.Credential, err = extension.IssueCredential(r.Env.Layout, name)
 	return s, err
+}
+
+// tellInbox tells the warden that the extension changed, so that what waits
+// for it is tried at once, or taken back. A warden that does not answer looks
+// at its next start.
+func tellInbox(r *console.Run, name string) {
+	_ = ask(r, extension.OpChanged, extension.ChangedArgs{Extension: name}, nil)
 }
 
 // into are the folders whose conversations the answers bring the messages
@@ -121,11 +130,11 @@ func into(a extask.Answers) []string {
 // setUpMessages writes what was chosen for the messages of an extension just
 // placed, and the folders' subscriptions; "" when all of it was done, else
 // what was not.
-func setUpMessages(r *console.Run, name string, a extask.Answers, old *extension.Sending) string {
+func setUpMessages(r *console.Run, name string, m *extension.Manifest, a extask.Answers, old *extension.Sending) string {
 	if a.Sending == nil {
 		return ""
 	}
-	s, err := sendingOf(r, name, a, old)
+	s, err := sendingOf(r, name, m, a, old)
 	if err == nil {
 		err = extension.SaveSending(r.Env.Layout, r.Env.Clock, name, s)
 	}
@@ -232,8 +241,12 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintJSON(b)
 	}
 	how := "it waits in the inbox until it is asked for"
-	if out.Delivery == "subscribed" {
+	switch {
+	case out.Next == nil:
+	case out.Next.What == extension.NextTurn:
 		how = "it comes into a conversation at its next turn"
+	case out.Next.What == extension.NextSession:
+		how = "it comes into the next new conversation"
 	}
 	return r.Result("Message %s was taken; %s.", out.ID, how)
 }

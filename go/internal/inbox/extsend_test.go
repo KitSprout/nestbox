@@ -253,6 +253,28 @@ func TestAReplyClosesWhatItAnswersUnlessAnotherSessionClaimedItAndALongReadMessa
 	}
 }
 
+// The extension's items are found by their from: one the user gave more
+// fields is kept as it is, or taken away whole; from a list of several
+// senders only the extension's name goes.
+func TestTheDeliveryQuestionFindsTheExtensionsItemsByTheirFrom(t *testing.T) {
+	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{from = \"extension:ci\", when = \"start\"}]\n" +
+		"[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [{from = [\"extension:ci\", \"notes\"], do = \"notice\"}]\n"})
+	ask := func(folders ...string) inbox.DeliveryReply {
+		r := w.h.Call(coretest.Terminal(), false, inbox.OpDelivery, inbox.DeliveryArgs{Extension: "ci", Folders: folders})
+		var out inbox.DeliveryReply
+		w.h.Decode(r, &out)
+		return out
+	}
+	if kept := ask("notes", "web"); asJSON(kept.Into) != `["notes","web"]` || len(kept.Edits) != 0 {
+		t.Fatalf("kept: %s", asJSON(kept))
+	}
+	gone := ask()
+	if len(gone.Edits) != 2 || gone.Edits[0].Value != "[]" || strings.Contains(gone.Edits[1].Value, "ci") ||
+		!strings.Contains(gone.Edits[1].Value, "notes") || !strings.Contains(gone.Edits[1].Value, "notice") {
+		t.Fatalf("taken away: %s", asJSON(gone))
+	}
+}
+
 func TestTheDeliveryQuestionSaysWhereAnExtensionsMessagesComeInAndWhatWouldChangeThat(t *testing.T) {
 	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"direct\"]\n",
 		folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [\"messages\", {from = \"extension:ci\"}]\n"})

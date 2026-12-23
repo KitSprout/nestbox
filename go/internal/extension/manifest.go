@@ -871,11 +871,14 @@ func Reserved(name string, builtin []string) bool {
 type Messages struct {
 	// Send says in one line what it sends; "" when it only replies.
 	Send string `json:"send"`
+	// Subscribe is what it takes; of the entries that match an item the first
+	// is run.
+	Subscribe []Take `json:"subscribe"`
 }
 
 // messages reads the manifest's messages.
 func (p *parser) messages(raw json.RawMessage) *Messages {
-	top, unknown := p.object(raw, "messages", "send")
+	top, unknown := p.object(raw, "messages", "send", "subscribe")
 	if top == nil {
 		return nil
 	}
@@ -886,8 +889,11 @@ func (p *parser) messages(raw json.RawMessage) *Messages {
 	if raw, ok := top["send"]; ok {
 		m.Send = strings.Join(strings.Fields(p.text(raw, "messages.send")), " ")
 	}
-	if m.Send == "" && len(unknown) == 0 {
-		p.bad("messages.send is missing: one line that says what the extension sends")
+	for i, raw := range p.list(top["subscribe"], "messages.subscribe") {
+		m.Subscribe = append(m.Subscribe, p.take(raw, i))
+	}
+	if m.Send == "" && len(m.Subscribe) == 0 && len(unknown) == 0 {
+		p.bad("messages has neither send, one line that says what the extension sends, nor subscribe, what it takes")
 	}
 	return m
 }
