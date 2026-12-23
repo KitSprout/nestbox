@@ -445,6 +445,33 @@ func TestAnotherAccountOpensAccountChangedHoldsNothingAndTheAcknowledgementRecor
 	}
 }
 
+// Each change of the account is a matter of its own: once one is acknowledged,
+// the next opens an event again.
+func TestAnAccountChangeAfterAnAcknowledgedOneOpensAnEventAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	change := func(account string) {
+		t.Helper()
+		f.writeLogin(credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: rfc(earlier), Email: account})
+		f.w.c.Notify(core.NotifyLoginCheck, core.LoginCheck{Folder: "a", Reason: "account_changed"})
+		f.h.Settle()
+	}
+	change("acct2")
+	ev := f.open("account_changed")
+	if len(ev) != 1 {
+		t.Fatalf("the first change: %d open events", len(ev))
+	}
+	if err := f.h.W.Events().Ack(t.Context(), ev[0].ID, "terminal"); err != nil {
+		t.Fatal(err)
+	}
+	f.w.c.Notify(core.NotifyEventAcknowledged, core.EventAcknowledged{ID: ev[0].ID, Code: "account_changed"})
+	f.h.Settle()
+	change("acct3")
+	if n := len(f.open("account_changed")); n != 1 || !f.status().Logins[0].AccountChanged {
+		t.Fatalf("the second change: %d open events", n)
+	}
+}
+
 func TestAFolderAddedWhileTheLoginIsValidNeedsNoNewLoginAndOneAddedWhileInvalidIsHeld(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

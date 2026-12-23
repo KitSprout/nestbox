@@ -26,9 +26,9 @@ const (
 // message is one thing for the loop to handle.
 type message func()
 
-// queue is the loop's inbox. It is the only state shared with other
-// goroutines: the keeper reader, the socket's connections and the workers
-// post to it.
+// queue is the loop's inbox, where the keeper reader, the socket's
+// connections and the workers post. Beside it other goroutines read only what
+// the warden keeps in atomic fields.
 type queue struct {
 	mu      sync.Mutex
 	items   []message

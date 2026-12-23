@@ -285,3 +285,18 @@ func TestDetectChoosesTheInstallationFromTheSystemAndTheEnvironment(t *testing.T
 		}
 	}
 }
+
+// Claude Code writes the copies of sessions under the home's .claude, also
+// where CLAUDE_CONFIG_DIR puts its config folder elsewhere.
+func TestTheSessionCopiesLieUnderTheHomeWhereverTheConfigFolderIs(t *testing.T) {
+	l, err := New(Linux, "/home/u", env(map[string]string{"CLAUDE_CONFIG_DIR": "/cfg/claude"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.ClaudeChildLogs(); got != "/home/u/.claude/child-logs" {
+		t.Errorf("session copies in %s", got)
+	}
+	if got := l.ClaudeBridgeSpawn(); got != "/cfg/claude/bridge-spawn" {
+		t.Errorf("working folders in %s", got)
+	}
+}

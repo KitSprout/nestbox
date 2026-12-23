@@ -99,6 +99,11 @@ func (m *Module) Start(c core.Core) error {
 		m.settle = true
 		c.Log().Info("login.start", "a renewal that did not end left a login backup; the next read settles it", "count", len(left))
 	}
+	if !m.changed {
+		// No change is waiting for an answer, so none may keep the next from
+		// opening an event.
+		c.Resolve(codeAccountChanged, "", "")
+	}
 	// The recorded state stands until the first read: the fact, the holds
 	// and the event agree with it.
 	switch m.state {
@@ -341,6 +346,8 @@ func (m *Module) onAcknowledged(data any) {
 	}
 	m.email, m.org, m.changed = m.auth.EmailHash, m.auth.OrgHash, false
 	m.save()
+	// The change is taken up, so its event lets go: the next change opens one.
+	m.c.Resolve(codeAccountChanged, "", "")
 	m.c.Log().Info("login.account", "the account change was acknowledged; the new account is recorded")
 }
 
