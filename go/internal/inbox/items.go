@@ -130,9 +130,11 @@ func itemsWhere(states ...string) (string, []any) {
 	return w + " AND m.target_type = ?", append(args, TargetExtension)
 }
 
-func (itemSide) Items(tx *store.Tx) ([]handover.Item, error) {
+func (s itemSide) Items(tx *store.Tx) ([]handover.Item, error) {
+	// One whose validity passed is not handed over, also before it is marked
+	// expired: after a sleep of the host both fall due at once.
 	w, args := itemsWhere(unhandled...)
-	list, err := query(tx, w, args...)
+	list, err := query(tx, w+" AND (m.expires_at IS NULL OR m.expires_at > ?)", append(args, ms(s.m.c.Now()))...)
 	out := make([]handover.Item, 0, len(list))
 	for _, r := range list {
 		if name, ok := extension.Named(r.Target.Address); ok {
@@ -167,42 +169,41 @@ func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 	return t, true, nil
 }
 
-// end ends an item in state, unless it ended otherwise meanwhile. One whose
+// end ends the extension's item in state and says whether it did: not when
+// it ended otherwise or was handed over to somebody else meanwhile. One whose
 // validity passed while its program ran and took it is done all the same.
-func (s itemSide) end(tx *store.Tx, id, state, by, note string) error {
-	r, err := get(tx, id)
+func (s itemSide) end(tx *store.Tx, t handover.Task, state, note string) (bool, error) {
+	r, err := get(tx, t.ID)
 	switch {
 	case errors.Is(err, errNoMessage):
-		return nil
+		return false, nil
 	case err != nil:
-		return err
-	case r.ended() && (r.State != StateExpired || state != StateDone):
-		return nil
+		return false, err
+	case r.Target.Address != extension.Address(t.Extension),
+		r.ended() && (r.State != StateExpired || state != StateDone):
+		return false, nil
 	}
-	r.setState(state, by, s.m.c.Now(), note)
-	return saveStatus(tx, r)
+	r.setState(state, "nestbox", s.m.c.Now(), note)
+	return true, saveStatus(tx, r)
 }
 
-func (s itemSide) HandedOver(tx *store.Tx, id string) error {
-	r, err := get(tx, id)
-	if err != nil {
-		return s.end(tx, id, StateDone, "", "")
-	}
-	name, _ := extension.Named(r.Target.Address)
-	tx.AfterCommit(func() { s.m.failure(name, "") })
-	return s.end(tx, id, StateDone, "nestbox", "handed to "+r.Target.Address)
+func (s itemSide) HandedOver(tx *store.Tx, t handover.Task) error {
+	_, err := s.end(tx, t, StateDone, "handed to "+extension.Address(t.Extension))
+	tx.AfterCommit(func() { s.m.failure(t.Extension, "") })
+	return err
 }
 
-func (s itemSide) GivenUp(tx *store.Tx, id, reason string) error {
-	if r, err := get(tx, id); err == nil {
-		name, _ := extension.Named(r.Target.Address)
-		tx.AfterCommit(func() { s.m.failure(name, reason) })
+func (s itemSide) GivenUp(tx *store.Tx, t handover.Task, reason string) error {
+	did, err := s.end(tx, t, StateFailed, reason)
+	if did {
+		tx.AfterCommit(func() { s.m.failure(t.Extension, reason) })
 	}
-	return s.end(tx, id, StateFailed, "nestbox", reason)
+	return err
 }
 
-func (s itemSide) Declined(tx *store.Tx, id, reason string) error {
-	return s.end(tx, id, StateSkipped, "nestbox", reason)
+func (s itemSide) Declined(tx *store.Tx, t handover.Task, reason string) error {
+	_, err := s.end(tx, t, StateSkipped, reason)
+	return err
 }
 
 // Environ is the environment the keeper runs the entry's service in, else
@@ -225,29 +226,39 @@ func (m *Module) failure(name, reason string) {
 	}
 }
 
-// marked follows a mark or a deletion of an item for an extension: one made
-// unread again is handed over anew, and once no failed one is left the
-// extension's problem is gone.
-func (m *Module) marked(r record) {
-	name, ok := extension.Named(r.Target.Address)
-	if r.Target.Type != TargetExtension || !ok {
-		return
+// settleFailures takes back the problem of each extension without a failed
+// item: the sweep and a full inbox delete those unmarked.
+func (m *Module) settleFailures() {
+	for _, name := range extension.Failing(m.c.Layout()) {
+		m.settleFailure(name)
 	}
+}
+
+func (m *Module) settleFailure(name string) {
 	failed := 0
 	err := m.c.Tx(func(tx *store.Tx) error {
-		if r.State == StateUnread {
-			if err := handover.Forget(tx, r.ID); err != nil {
-				return err
-			}
-		}
 		w, args := itemsWhere(StateFailed)
-		list, err := query(tx, w+" AND m.target_address = ?", append(args, r.Target.Address)...)
+		list, err := query(tx, w+" AND m.target_address = ?", append(args, extension.Address(name))...)
 		failed = len(list)
 		return err
 	})
 	if err == nil && failed == 0 {
 		m.failure(name, "")
 	}
+}
+
+// marked follows a mark, a deletion or a hand-over of an item for an
+// extension: one made unread again is handed over anew, and once no failed one is left the
+// extension's problem is gone.
+func (m *Module) marked(r record) {
+	name, ok := extension.Named(r.Target.Address)
+	if r.Target.Type != TargetExtension || !ok {
+		return
+	}
+	if err := m.c.Tx(func(tx *store.Tx) error { return handover.Forget(tx, r.ID) }); err != nil {
+		m.c.Log().WarnErr("inbox.handover", logx.Code(err, "db_write"), "the progress of a message could not be dropped", "id", r.ID)
+	}
+	m.settleFailure(name)
 	m.hand.Look()
 }
 
@@ -279,7 +290,7 @@ func (m *Module) takeBack() {
 		}
 		for _, r := range list {
 			name, _ := extension.Named(r.Target.Address)
-			if _, ok := extension.SendingOf(m.c.Layout(), name); ok {
+			if !extension.Gone(m.c.Layout(), name) {
 				continue
 			}
 			r.setState(StateSkipped, "nestbox", m.c.Now(), "the extension was removed")

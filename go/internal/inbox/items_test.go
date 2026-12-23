@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/core"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox"
@@ -297,5 +298,147 @@ func TestTheListSaysWhatHappensNextWithAMessage(t *testing.T) {
 	r, err := w.send("a", "box/web/1", "x")
 	if err != nil || r.Delivery != inbox.DeliveryWaits || r.Next != nil {
 		t.Fatalf("to an ended session: %+v %v", r, err)
+	}
+}
+
+func (w *world) mark(id, state string) {
+	w.t.Helper()
+	if r := w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: id, State: state}); !r.OK {
+		w.t.Fatal(r.Error)
+	}
+	w.h.Settle()
+}
+
+func TestAFailedItemMarkedUnreadLateHasAnotherWeek(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	end := handover.Outcome{End: handover.Fault, Reason: "no token"}
+	w.ends = func(handover.Task) handover.Outcome { return end }
+	id := w.mustSend("a", "extension:ci", "one")
+	w.h.Advance(time.Minute)
+	w.h.Clock.Advance(8 * 24 * time.Hour)
+	w.h.Settle()
+	end = handover.Outcome{Reason: "offline"}
+	w.mark(id, "unread")
+	w.mustSend("a", "extension:ci", "two")
+	if s := w.state(id); s != "unread" || w.next(id) != "retry 1m0s" {
+		t.Fatalf("eight days later: %s %q", s, w.next(id))
+	}
+	w.h.Clock.Advance(7 * 24 * time.Hour)
+	w.h.Settle()
+	if s := w.state(id); s != "expired" {
+		t.Fatalf("another week later: %s", s)
+	}
+}
+
+func TestThoseBehindAnItemThatIsGoneAreNextAtOnce(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	w.ends = func(tk handover.Task) handover.Outcome {
+		if strings.HasPrefix(tk.Form.Text, "stuck") {
+			return handover.Outcome{Reason: "offline"}
+		}
+		return handover.Outcome{End: handover.Done}
+	}
+	for name, gone := range map[string]func(id string){
+		"expired": func(string) { w.h.Advance(30 * time.Second) },
+		"handed over": func(id string) {
+			if _, err := w.m.Reassign(id, "web", inbox.Source{}, true); err != nil {
+				t.Fatal(err)
+			}
+			w.h.Settle()
+		},
+		"skipped": func(id string) { w.mark(id, "skipped") },
+	} {
+		first := w.mustSend("a", "extension:ci", "stuck "+name, func(d *inbox.Draft) { d.ExpiresAt = w.h.Clock.Now().Add(30 * time.Second) })
+		behind := w.mustSend("a", "extension:ci", "next")
+		if s := w.state(behind); s != "unread" {
+			t.Fatalf("%s: overtook: %s", name, s)
+		}
+		gone(first)
+		if s := w.state(behind); s != "done" {
+			t.Errorf("%s: the one behind is %s", name, s)
+		}
+	}
+}
+
+func TestAnItemHandedOverToAFolderWhileItsProgramRunsStaysTheFolders(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	for _, end := range []handover.End{handover.Done, handover.Refused} {
+		w.ends = func(tk handover.Task) handover.Outcome {
+			if _, err := w.m.Reassign(tk.ID, "web", inbox.Source{}, true); err != nil {
+				t.Fatal(err)
+			}
+			return handover.Outcome{End: end}
+		}
+		id := w.mustSend("a", "extension:ci", "one")
+		if r := w.read(id); r.State != "unread" || r.To != "box/web" {
+			t.Errorf("end %v: %s for %s", end, r.State, r.To)
+		}
+	}
+}
+
+func TestAnItemPastItsValidityIsNotHandedOverAfterASleep(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	w.ends = func(handover.Task) handover.Outcome { return handover.Outcome{Reason: "offline"} }
+	id := w.mustSend("a", "extension:ci", "one", func(d *inbox.Draft) { d.ExpiresAt = w.h.Clock.Now().Add(5 * time.Minute) })
+	w.handed = nil
+	w.h.Clock.Advance(8 * time.Hour)
+	w.h.Settle()
+	if len(w.handed) != 0 || w.state(id) != "expired" {
+		t.Fatalf("after eight hours: %d handed, %s", len(w.handed), w.state(id))
+	}
+}
+
+func TestAnExtensionIsNotToldOfAMessageThatEndedBeforeItAsked(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	cred := w.takes("ci", nil)
+	r, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "notes", Text: "x"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	w.mark(r.ID, "done")
+	w.takes("ci", []string{"status"})
+	w.read(r.ID)
+	if _, e := w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: r.ID}); e != nil {
+		t.Fatal(e)
+	}
+	w.h.Settle()
+	if len(w.handed) != 0 {
+		t.Fatalf("told: %+v", w.handed)
+	}
+}
+
+func TestTheProblemOfAnExtensionGoesWithItsLastFailedItemAndAnUnreadableRecordTakesNothingBack(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	w.ends = func(handover.Task) handover.Outcome { return handover.Outcome{End: handover.Fault, Reason: "no token"} }
+	failed := func() bool { return len(extension.Failing(w.c.Layout())) > 0 }
+	id := w.mustSend("a", "extension:ci", "one")
+	w.h.Advance(time.Minute)
+	if !failed() {
+		t.Fatal("no problem noted")
+	}
+	w.c.Notify(core.NotifySweep, sweepAt(w, 31*24*time.Hour))
+	w.h.Settle()
+	if failed() || len(ids(w.list(inbox.ListArgs{All: true}))) != 0 {
+		t.Fatalf("after the sweep: problem %v, %s", failed(), id)
+	}
+	w.ends = func(handover.Task) handover.Outcome { return handover.Outcome{Reason: "offline"} }
+	id = w.mustSend("a", "extension:ci", "two")
+	if err := os.WriteFile(w.c.Layout().ExtensionRecord("ci"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.changed("ci")
+	if s := w.state(id); s != "unread" {
+		t.Fatalf("with an unreadable record: %s", s)
 	}
 }

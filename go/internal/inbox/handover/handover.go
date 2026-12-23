@@ -23,10 +23,11 @@ type Side interface {
 	// Task is an item as it is handed over; false when it has ended.
 	Task(tx *store.Tx, id string) (Task, bool, error)
 	// HandedOver, GivenUp and Declined end an item: done, failed with the
-	// reason, or skipped with it. One that ended meanwhile stays as it is.
-	HandedOver(tx *store.Tx, id string) error
-	GivenUp(tx *store.Tx, id, reason string) error
-	Declined(tx *store.Tx, id, reason string) error
+	// reason, or skipped with it. One that ended or was handed over to somebody
+	// else meanwhile stays as it is.
+	HandedOver(tx *store.Tx, t Task) error
+	GivenUp(tx *store.Tx, t Task, reason string) error
+	Declined(tx *store.Tx, t Task, reason string) error
 	// Environ is the environment of a folder's service; false while none is
 	// known.
 	Environ() ([]string, bool)
@@ -126,9 +127,9 @@ func (s *Service) finish(t Task, o Outcome) {
 	err := s.c.Tx(func(tx *store.Tx) error {
 		switch o.End {
 		case Done:
-			return s.side.HandedOver(tx, t.ID)
+			return s.side.HandedOver(tx, t)
 		case Refused:
-			return s.side.Declined(tx, t.ID, o.Reason)
+			return s.side.Declined(tx, t, o.Reason)
 		}
 		all, err := readProgress(tx)
 		if err != nil {
@@ -137,7 +138,7 @@ func (s *Service) finish(t Task, o Outcome) {
 		var p Progress
 		p, failed = after(all[t.ID], o, now)
 		if failed {
-			return s.side.GivenUp(tx, t.ID, o.Reason)
+			return s.side.GivenUp(tx, t, o.Reason)
 		}
 		return saveProgress(tx, t.ID, extension.Address(t.Extension), p)
 	})

@@ -108,7 +108,14 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			if err := extension.SaveSending(r.Env.Layout, r.Env.Clock, name, s); err != nil {
 				return "", failure("%s was not changed: %v", name, err)
 			}
-			tellInbox(r, name)
+			defer tellInbox(r, name) // once it is prepared, below
+		}
+		if m := x.Manifest.Messages; m != nil {
+			s := x.Record.Sending()
+			if x.Record.Messages == nil || extension.Takes(m.Subscribe, extension.TakesMessage) && !s.From.All && len(s.From.Folders) == 0 ||
+				m.Send != "" && len(s.Folders) == 0 {
+				said += fmt.Sprintf("; run 'nestbox extensions set %s' to choose where its messages go and who may send to it", name)
+			}
 		}
 		if len(x.Manifest.Environment) == 0 {
 			return said + ".", nil
@@ -129,6 +136,9 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			to = f.Version
 		}
 		if f != nil && to == from && x.Problem == extension.EnvMissing && x.Manifest != nil {
+			if x.Record.Messages != nil {
+				defer tellInbox(r, name)
+			}
 			return prepareAgain(r, x, fmt.Sprintf("%s is up to date (version %s)", name, from))
 		}
 		if f != nil && to == from && x.Problem != "" {
@@ -159,6 +169,9 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 	case !ok:
 		return r.Cancelled(), nil
 	}
+	if had || has {
+		defer tellInbox(r, name) // also after a failure: a message tried meanwhile waits
+	}
 	if err := steps(r).Update(name, rec, rep.Manifest, from, f); err != nil {
 		var np *extension.NotPrepared
 		if errors.As(err, &np) {
@@ -175,9 +188,6 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		if e := deliver(r, name, nil); e != nil {
 			left = "the folders' subscriptions that name it were not changed (" + strings.TrimSuffix(e.Error(), ".") + ")"
 		}
-	}
-	if had || has {
-		tellInbox(r, name)
 	}
 	if left != "" {
 		return "", failure("%s is at version %s now, but %s", name, to, left)

@@ -104,8 +104,8 @@ func outcome(res extension.Result, err error, limit time.Duration) Outcome {
 	why := reason(res.Reason())
 	var over *extension.OutputError
 	switch {
-	case errors.As(err, &over):
-		return Outcome{Fault, err.Error()}
+	case errors.As(err, &over): // it ended with 0; what it prints is not used
+		return Outcome{End: Done}
 	case err != nil:
 		return Outcome{Later, err.Error()} // it did not start
 	case res.TimedOut:

@@ -44,6 +44,7 @@ func reply() Task {
 			To: "extension:ci", ReplyTo: "msg-0", SourceMsgID: "run-41"}}
 }
 
+//gate:slow it starts shell scripts as processes; the time follows the host's load
 func TestAProgramGetsTheItemOnStandardInputAndInVariablesInItsDataFolder(t *testing.T) {
 	lay, run, env := taker(t, `cat > item.json
 printf '%s|%s|%s|%s|%s|%s' "$NESTBOX_EXT_NAME" "$NESTBOX_EXT_CALLER" "$NESTBOX_EXT_ITEM_ID" "$NESTBOX_EXT_ITEM_KIND" "$NESTBOX_EXT_ITEM_FROM" "$NESTBOX_EXT_ITEM_TEXT" > vars
@@ -77,6 +78,7 @@ echo "$1" > arg`)
 	}
 }
 
+//gate:slow it starts shell scripts as processes; the time follows the host's load
 func TestTheEndOfAProgramSaysWhetherItsItemIsTriedAgain(t *testing.T) {
 	for name, c := range map[string]struct {
 		body   string

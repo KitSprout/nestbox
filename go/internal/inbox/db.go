@@ -74,7 +74,8 @@ func insert(tx *store.Tx, r record) error {
 	return saveStatus(tx, r)
 }
 
-// saveStatus writes a message's status and target (a hand-over changes it).
+// saveStatus writes a message's status, its target (a hand-over changes it)
+// and its end of validity (an item handed over anew gets another).
 func saveStatus(tx *store.Tx, r record) error {
 	removed := 0
 	if r.TargetRemoved {
@@ -87,8 +88,12 @@ func saveStatus(tx *store.Tx, r record) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE inbox_messages SET target_type = ?, target_address = ?, target_folder = ?, target_session = ?
-		WHERE id = ?`, r.Target.Type, r.Target.Address, r.Target.Folder, r.Target.Session, r.ID)
+	var exp any
+	if r.ExpiresAt != nil {
+		exp = ms(*r.ExpiresAt)
+	}
+	_, err = tx.Exec(`UPDATE inbox_messages SET target_type = ?, target_address = ?, target_folder = ?, target_session = ?,
+		expires_at = ? WHERE id = ?`, r.Target.Type, r.Target.Address, r.Target.Folder, r.Target.Session, exp, r.ID)
 	return err
 }
 

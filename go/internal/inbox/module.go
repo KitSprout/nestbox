@@ -235,6 +235,7 @@ func (m *Module) expire() {
 		m.c.Log().WarnErr("inbox.expire", logx.Code(err, "db_write"), "expired messages could not be marked")
 	}
 	m.armExpiry()
+	m.hand.Look() // those behind an expired item are next
 }
 
 // sweep deletes the messages that ended before inbox.finished_retention, in
@@ -245,6 +246,7 @@ func (m *Module) sweep(data any) {
 	if !ok {
 		return
 	}
+	defer m.settleFailures()
 	cutoff := s.At.Add(-keyFinishedRetention.Get(m.c.Settings()))
 	var n int
 	err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = deleteEnded(tx, -1, cutoff); return })

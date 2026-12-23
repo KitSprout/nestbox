@@ -262,10 +262,14 @@ func (m *Module) update(call *core.Call, id string, fn func(r *record) *api.Erro
 		if err != nil {
 			return err
 		}
+		before := r.State
 		if refused = fn(&r); refused != nil {
 			return nil
 		}
 		out = r
+		if r.State == before {
+			return saveStatus(tx, r) // it ended earlier, or goes on as it was
+		}
 		return m.saveEnding(tx, r)
 	})
 	switch {
@@ -381,6 +385,9 @@ func (m *Module) markOp(call *core.Call) {
 	if !ok {
 		return
 	}
+	if r.Target.Type == TargetExtension {
+		m.armExpiry()
+	}
 	m.marked(r)
 	m.closeFullIfRoom()
 	reply := MarkReply{ID: r.ID, State: r.State}
@@ -455,7 +462,7 @@ func (m *Module) reassignOp(call *core.Call) {
 		return
 	}
 	if call.Tool != "" {
-		call.Reply(fmt.Sprintf("Message %s was handed over to %s; delivery: %s.", reply.ID, a.To, reply.Delivery))
+		call.Reply(fmt.Sprintf("Message %s was handed over to %s; delivery: %s%s.", reply.ID, a.To, reply.Delivery, nextText(reply.Next)))
 		return
 	}
 	call.Reply(reply)
@@ -469,11 +476,13 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 	var out WriteReply
 	var refusal *Refusal
 	var expired bool
+	var was record
 	err := m.c.Tx(func(tx *store.Tx) error {
 		r, err := get(tx, id)
 		if err != nil {
 			return err
 		}
+		was = r
 		if expired = r.State == StateExpired; expired {
 			return nil
 		}
@@ -521,6 +530,8 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 	if refusal != nil {
 		return out, refusal
 	}
+	was.State = StateSkipped // for the extension it was for, it is gone
+	m.marked(was)
 	return out, nil
 }
 

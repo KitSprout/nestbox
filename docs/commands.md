@@ -344,7 +344,7 @@ $ nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Ba
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
 
-The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value) or when a command is turned off because it needs a newer nestbox; the reason says which.
+The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, or when a message could not be handed to it, which holds up nothing else; the reason says which.
 
 Kind: query.
 

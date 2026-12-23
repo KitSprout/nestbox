@@ -188,6 +188,35 @@ func NoteFailure(lay layout.Layout, name, reason string) error {
 	return fsx.WriteFile(path, append(b, '\n'), layout.FileMode)
 }
 
+// Failing are the names of the extensions NoteFailure kept a reason for.
+func Failing(lay layout.Layout) []string {
+	entries, err := os.ReadDir(lay.Extensions())
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if CheckName(e.Name()) == nil && lastFailure(lay, e.Name()) != "" {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+// Gone says whether no extension of the name is installed, or one that has
+// no messages; one whose record cannot be read is not gone.
+func Gone(lay layout.Layout, name string) bool {
+	if CheckName(name) != nil {
+		return true
+	}
+	b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name))
+	if err != nil {
+		return false
+	}
+	var r Record
+	return !ok || json.Unmarshal(b, &r) == nil && r.Messages == nil
+}
+
 // lastFailure is what NoteFailure kept; "" when nothing is.
 func lastFailure(lay layout.Layout, name string) string {
 	b, ok, err := fsx.ReadIfExists(lay.ExtensionFailure(name))
