@@ -369,9 +369,10 @@ func (l Layout) GlobalConfig() string {
 }
 
 // ClaudeBridgeSpawn and ClaudeChildLogs are folders Claude Code writes for
-// service sessions outside the data location; nestbox only measures them.
+// service sessions outside the data location; nestbox only measures them. The
+// copies of sessions go under the home's .claude wherever the config folder is.
 func (l Layout) ClaudeBridgeSpawn() string { return filepath.Join(l.ConfigDir, "bridge-spawn") }
-func (l Layout) ClaudeChildLogs() string   { return filepath.Join(l.ConfigDir, "child-logs") }
+func (l Layout) ClaudeChildLogs() string   { return filepath.Join(l.Home, ".claude", "child-logs") }
 
 // ClaudeProjectDir is Claude Code's projects/ folder for a working folder:
 // Claude Code names it after the path with every character other than ASCII

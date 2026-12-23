@@ -80,7 +80,7 @@ type scanOut struct {
 // 2.1.328) and under the home's .claude/child-logs (from 2.1.332).
 func places(lay layout.Layout, folder, id string) []string {
 	return []string{filepath.Join(lay.NestLogs(folder), files.TranscriptName(id)),
-		filepath.Join(lay.Home, ".claude", "child-logs", files.TranscriptName(id))}
+		filepath.Join(lay.ClaudeChildLogs(), files.TranscriptName(id))}
 }
 
 // sessionDebugLog is a session's own debug log, beside the service's.
