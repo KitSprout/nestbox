@@ -7,15 +7,16 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"nestbox/internal/extension"
 	"nestbox/internal/inbox/messaging"
 )
 
 // Source is who wrote a message: a session (its id, its address and its
 // folder, as the warden identified the caller) or nestbox itself.
 type Source struct {
-	Type    string `json:"type" doc:"session or nestbox"`
-	ID      string `json:"id,omitempty" doc:"the session's id"`
-	Address string `json:"address,omitempty" doc:"the session's address"`
+	Type    string `json:"type" doc:"session, extension or nestbox"`
+	ID      string `json:"id,omitempty" doc:"the session's id, or the extension's name"`
+	Address string `json:"address,omitempty" doc:"the session's address; extension:<name> for an extension"`
 	// Folder is the short name of the session's folder; not part of
 	// the format, kept for the sending scope and the rules.
 	Folder string `json:"-"`
@@ -24,7 +25,7 @@ type Source struct {
 // Target is whom a message is for: a session, a folder, the host, or
 // none (an untargeted message, which the rules give a folder to).
 type Target struct {
-	Type    string `json:"type" doc:"session, folder, host or none"`
+	Type    string `json:"type" doc:"session, folder, host, extension or none"`
 	Address string `json:"address,omitempty" doc:"its address"`
 	// Folder is the folder whose sessions the message is for: the
 	// session's folder, the folder itself, the entry for the host,
@@ -120,6 +121,8 @@ type Row struct {
 	FromTitle string `json:"from_title,omitempty" doc:"the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing"`
 	To        string `json:"to" doc:"the receiver as the list shows it"`
 	Text      string `json:"text" doc:"the first words"`
+	// Replies are the replies to it; a read gives them.
+	Replies []ReplyRef `json:"replies,omitempty" doc:"the replies to it, the earliest first; nestbox inbox read gives them"`
 	// SessionAddresses gives the address of each session the status
 	// names by its id (claimed_by, read_by, the history's by), when known.
 	SessionAddresses map[string]string `json:"session_addresses,omitempty" doc:"the address of each session named by its id, by that id"`
@@ -224,13 +227,59 @@ func toText(m Message) string {
 	return ""
 }
 
+// ReplyRef is a reply to a message, as a read of that message lists it.
+type ReplyRef struct {
+	ID   string    `json:"id" doc:"the reply"`
+	From string    `json:"from" doc:"who replied"`
+	At   time.Time `json:"at" doc:"when"`
+	Text string    `json:"text" doc:"its first words"`
+}
+
+// handling is how a session of folder takes a message: an extension's as
+// the user chose for it, with the words written for it; nestbox's own as
+// data; another session's as a peer request unless the receiver's
+// peer_messages says data.
+func (m *Module) handling(msg Message, folder string) (how, task string) {
+	switch msg.Source.Type {
+	case SourceSession:
+		if messaging.DataFor(m.c.Settings(), folder) {
+			return extension.HandlingData, ""
+		}
+		return "", ""
+	case SourceExtension:
+		s, _ := extension.SendingOf(m.c.Layout(), msg.Source.ID)
+		if s.Handling == extension.HandlingTask && strings.TrimSpace(s.Task) == "" {
+			return extension.HandlingData, ""
+		}
+		if s.Handling != "" {
+			return s.Handling, s.Task
+		}
+	}
+	return extension.HandlingData, ""
+}
+
+// closesWhenHad says whether the message is done once a session of folder
+// it is for has it whole: a reply, and a message that is data.
+func (m *Module) closesWhenHad(msg Message, folder string) bool {
+	how, _ := m.handling(msg, folder)
+	return msg.Kind == KindReply || how == extension.HandlingData
+}
+
 // present is how a message is brought into a session of folder in
-// full: nestbox's header, with the title of the sending session, and note, then the body, cut to max characters. A
-// message from a program or nestbox is data, one from another session
-// a peer request unless the receiver's peer_messages says data.
-func (m *Module) present(msg Message, title, folder string, max int) string {
-	data := msg.Source.Type != SourceSession || messaging.DataFor(m.c.Settings(), folder)
-	return messaging.Present(messaging.Header{ID: msg.ID, From: fromText(msg), Title: title, Data: data}, msg.Body, max)
+// full: nestbox's header, with the title of the sending session, and note,
+// then the body, cut to max characters. answered is the message a reply
+// answers, when the inbox still holds it.
+func (m *Module) present(msg Message, title, folder string, answered *Message, max int) string {
+	how, task := m.handling(msg, folder)
+	h := messaging.Header{ID: msg.ID, From: fromText(msg), Title: title, Handling: how, Task: task,
+		Extension: msg.Source.Type == SourceExtension, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo}
+	if h.Extension {
+		h.From = "extension " + msg.Source.ID
+	}
+	if answered != nil {
+		h.ReplyText = firstWords(answered.Body, firstWordsMax)
+	}
+	return messaging.Present(h, msg.Body, max)
 }
 
 // oneLine is the text whole on one line, its line breaks and runs of

@@ -96,5 +96,8 @@ func Carry(rec Record, m *Manifest) Record {
 		}
 	}
 	rec.Settings, rec.Allowed = settings, allowed
+	if m.Messages == nil {
+		rec.Messages = nil
+	}
 	return rec
 }

@@ -172,7 +172,7 @@ func TestTheEntryWithSenderOnlySeesSendersAndCountsUntilTheUserAsksAndOffTheMess
 	w.open("s", "web", "1")
 	id := w.mustSend("s", "entry", "XYZZY payload")
 	got := w.turn("entry", "e")
-	contains(t, got, "1 message from other sessions, from box/web/1")
+	contains(t, got, "1 message, from box/web/1")
 	lacks(t, got, "XYZZY")
 	if w.state(id) != "unread" {
 		t.Fatal("not unread")

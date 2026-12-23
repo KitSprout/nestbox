@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"nestbox/internal/core"
+	"nestbox/internal/extension"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/store"
 )
@@ -79,6 +80,12 @@ func (m *Module) resolve(w world, to string) (resolved, bool) {
 	if to == "" {
 		return resolved{Target: Target{Type: TargetNone}}, true
 	}
+	if name, ok := extension.Named(to); ok {
+		if _, sends := extension.SendingOf(m.c.Layout(), name); sends {
+			return resolved{Target: Target{Type: TargetExtension, Address: to}}, true
+		}
+		return resolved{}, false
+	}
 	parts := strings.Split(to, "/")
 	switch len(parts) {
 	case 1:
@@ -89,6 +96,11 @@ func (m *Module) resolve(w world, to string) (resolved, bool) {
 			return resolved{Target: Target{Type: TargetHost, Address: w.hosts[0], Folder: core.EntryFolder}}, true
 		}
 	case 2:
+		if !w.isHost(parts[0]) && w.isFolder(parts[0]) {
+			// <folder>/<n>: a session of this host, written without the host.
+			to = w.hosts[0] + "/" + to
+			break
+		}
 		if !w.isHost(parts[0]) {
 			return resolved{Target: Target{Type: TargetFolder, Address: to}, otherHost: true}, true
 		}

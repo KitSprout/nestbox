@@ -49,6 +49,9 @@ type Module struct {
 	// naming a folder that is not listed.
 	rulesWarned map[string]bool
 	expiry      *core.Timer
+	// called are the open sessions that called each extension's tools, by
+	// the extension's name; in memory only.
+	called map[string][]string
 
 	drop string // the test build's folder of messages to write
 }
@@ -80,6 +83,10 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpUnsubscribe, m.unsubscribeOp)
 	c.Handle(OpDelete, m.deleteOp)
 	c.Handle(OpDelivered, m.delivered)
+	c.Handle(OpAPISend, m.apiSend)
+	c.Handle(OpDelivery, m.deliveryOp)
+	m.called = map[string][]string{}
+	c.On(core.OnNotify(core.NotifyExtensionCalled, core.Act, m.onExtensionCalled))
 	messaging.Start(c, inboxSide{m})
 	c.Changes().Register(change.Kind{Name: KindDelete, Content: IDArgs{}, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.Contribute(core.TextPart(m.textPart))
@@ -109,6 +116,9 @@ func (m *Module) onSession(ch facts.Change) {
 func (m *Module) sessionEnded(session string) {
 	now := m.c.Now()
 	delete(m.eventGiven, session)
+	for ext, list := range m.called {
+		m.called[ext] = slices.DeleteFunc(list, func(s string) bool { return s == session })
+	}
 	if p, ok := m.pending[session]; ok {
 		p.timer.Stop()
 		delete(m.pending, session)
@@ -387,7 +397,8 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	per := map[string]any{}
 	for _, r := range list {
 		switch {
-		case r.State == StateUnread && now.Sub(r.UnreadSince) >= unreadAfter:
+		case r.State == StateUnread && now.Sub(r.UnreadSince) >= unreadAfter,
+			r.State == StateRead && now.Sub(r.StateChangedAt) >= unreadAfter:
 			unread++
 			t := toText(r.Message)
 			n, _ := per[t].(int)

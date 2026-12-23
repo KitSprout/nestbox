@@ -220,6 +220,9 @@ func fullText(row Row) string {
 		fmt.Fprintf(&b, "claimed by %s\n", row.sessionName(row.ClaimedBy))
 	}
 	b.WriteString("\n" + row.Body + "\n")
+	for _, rep := range row.Replies {
+		fmt.Fprintf(&b, "\nreply %s from %s at %s: %s\n", rep.ID, rep.From, textfmt.Time(rep.At, time.Local), rep.Text)
+	}
 	return b.String()
 }
 
@@ -270,6 +273,8 @@ func (m *Module) readOp(call *core.Call) {
 	r, ok := m.update(call, a.ID, func(r *record) *api.Error {
 		switch {
 		case session == "":
+		case (r.State == StateUnread || r.State == StateRead) && forSession(*r, session, folder) && m.closesWhenHad(r.Message, folder):
+			hadWhole(r, session, m.c.Now())
 		case r.State == StateUnread && forSession(*r, session, folder):
 			markRead(r, session, m.c.Now())
 		case !slices.Contains(r.ReadBy, session):
@@ -282,7 +287,20 @@ func (m *Module) readOp(call *core.Call) {
 	if !ok {
 		return
 	}
-	m.answer(call, m.named(rowOf(r)))
+	m.answer(call, m.withReplies(m.named(rowOf(r))))
+}
+
+// withReplies adds the replies to the row's message.
+func (m *Module) withReplies(row Row) Row {
+	_ = m.c.Tx(func(tx *store.Tx) error {
+		replies, err := query(tx, "m.reply_to = ?", row.ID)
+		for _, rep := range replies {
+			row.Replies = append(row.Replies, ReplyRef{ID: rep.ID, From: fromText(rep.Message), At: rep.CreatedAt,
+				Text: firstWords(rep.Body, inboxTextChars)})
+		}
+		return err
+	})
+	return row
 }
 
 // named is the row with its sender's title and the addresses of the sessions
@@ -434,7 +452,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		case !ok || t.otherHost:
 			refusal = &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s.", to)}
 			return nil
-		case t.Type == TargetNone:
+		case t.Type == TargetNone || t.Type == TargetExtension:
 			refusal = &Refusal{Reason: ReasonTargetUnknown, Message: "Name the folder or session to hand the message over to."}
 			return nil
 		case !anyCaller && !m.inScope(by.Folder, t.Folder):
@@ -636,6 +654,13 @@ func renderRead(reply json.RawMessage, out decl.Out) error {
 	out.Fields(rows)
 	out.Blank()
 	out.Verbatim(r.Body)
+	if len(r.Replies) > 0 {
+		out.Blank()
+		out.Heading("Replies:")
+		for _, rep := range r.Replies {
+			out.Line(2, 4, rep.ID+"  "+textfmt.Time(rep.At, time.Local)+"  "+rep.From+"  "+rep.Text)
+		}
+	}
 	// The history is shown when it holds more than the write, which the
 	// lines above already say.
 	if len(r.Steps) > 1 || len(r.Steps) == 1 && r.Steps[0].What != stepWritten {

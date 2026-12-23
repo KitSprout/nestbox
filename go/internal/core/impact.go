@@ -33,7 +33,17 @@ const (
 	// was asked for on a folder held for a cause; the module that placed a
 	// hold of a cause that shows only by starting releases it for one start.
 	NotifyRestartHeld = "restart_held"
+	// NotifyExtensionCalled is sent with an ExtensionCalled when a session
+	// calls an extension's tool; the inbox lets that extension report to the
+	// session while it is open.
+	NotifyExtensionCalled = "extension_called"
 )
+
+// ExtensionCalled is the data of NotifyExtensionCalled.
+type ExtensionCalled struct {
+	Extension string
+	Session   string // the calling session's id
+}
 
 // FolderRemoved is the data of NotifyFolderRemoved.
 type FolderRemoved struct {

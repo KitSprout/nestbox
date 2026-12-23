@@ -48,7 +48,8 @@ type Entry struct {
 	From      string    `json:"from"`
 	To        string    `json:"to"`
 	CreatedAt time.Time `json:"created_at"`
-	// SenderID is the sending session's id; empty for nestbox.
+	// SenderID is what a reply is sent to: the sending session's id, or an
+	// extension's address; empty for nestbox.
 	SenderID string `json:"-"`
 	// Target of the message: its type, folder and session.
 	TargetType, TargetFolder, TargetSession string   `json:"-"`
@@ -333,7 +334,11 @@ func (s *Service) refusals(from Sender, since time.Time, limit int) []Refused {
 
 // parseTime reads a time (RFC 3339 or a date) or a duration, which counts
 // back from now when back is set, else forward.
-func parseTime(s string, now time.Time, back bool) (time.Time, error) {
+func parseTime(s string, now time.Time, back bool) (time.Time, error) { return ParseTime(s, now, back) }
+
+// ParseTime reads a time (RFC 3339 or a date) or a duration, which counts
+// back from now when back is set, else forward.
+func ParseTime(s string, now time.Time, back bool) (time.Time, error) {
 	s = strings.TrimSpace(s)
 	sign := time.Duration(1)
 	if back {

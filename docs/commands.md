@@ -312,6 +312,34 @@ $ nestbox events ack evt-1
 
 Extensions: programs of their own that add commands to nestbox.
 
+### `nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>]`
+
+Send a message into the inbox as an installed extension whose manifest has messages. It is run by the extension's program or a script of yours, as your user, and needs no terminal.
+
+The message goes to a folder you chose for the extension when you added it, or to a session of one; `--to` may be left out when you chose one folder. It comes into a conversation at its next turn where the folder subscribes to the extension, and waits in the inbox otherwise. `--from` may be left out in a program nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON object with the same members is read from it.
+
+The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--text <text>` | the message's text; - reads it from standard input |
+| `--from <extension>` | the extension that sends, by the name it is installed under |
+| `--to <target>` | a folder chosen for the extension, or a session of one |
+| `--reply-to <id>` | the message this answers: a reply a session sent to the extension |
+| `--id <own-id>` | the extension's own id of the message; one id is taken once |
+| `--label <label>` | a label, for subscriptions and rules; it may be given more than once |
+| `--expires <time>` | when it expires unhandled: a time, or a duration from now |
+
+```console
+# Send a message to the folder chosen for the extension nightly.
+$ nestbox api send --from nightly --text "Backup failed: the disk is full"
+
+# Send to the folder notes, once for this id, valid for two days.
+$ nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"
+```
+
 ### `nestbox extensions`
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
@@ -949,12 +977,14 @@ protect.files       = true
 
 FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
 entry    default          off      opus    -          host       -
-journal  acceptEdits      off      sonnet  messages   folder     accept
+journal  acceptEdits      off      sonnet  messages   folder     -
 
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.
 $ nestbox settings --folder journal
+warning: crossSessionInbound accept in ~/git/journal/.claude/settings.json has no effect; a folder's
+  own files can only make it stricter
 journal  ~/git/journal  Claude Code 2.1.345
 
 KEY                      VALUE          LEVEL
@@ -967,7 +997,7 @@ enabledPlugins           4 plugins      user
 extraKnownMarketplaces   1 marketplace  user
 hooks                    1 hook         user
 modelSettings            1 key          user
-crossSessionInbound      accept         shared
+crossSessionInbound      -              -
 folder.subscribe         messages       folder
 folder.messaging.scope   folder         folder
 folder.peer_messages     request        -

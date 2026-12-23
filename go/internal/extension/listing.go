@@ -20,6 +20,15 @@ type Listed struct {
 	InPlace     bool            `json:"in_place" doc:"whether it runs in a folder of the user's, so that changes there take effect at once"`
 	Settings    []SettingValue  `json:"settings" doc:"its settings"`
 	Commands    []ListedCommand `json:"commands" doc:"its commands"`
+	Messages    *ListedMessages `json:"messages" doc:"what it does with messages; null when it has none"`
+}
+
+// ListedMessages is what an extension sends and what the user chose for it.
+type ListedMessages struct {
+	Send     string   `json:"send" doc:"what it sends, in one line; empty when it only replies"`
+	Folders  []string `json:"folders" doc:"the folders it may send to"`
+	Handling string   `json:"handling" doc:"how a session takes its messages: data, task or request"`
+	Task     string   `json:"task" doc:"what the user wrote for its messages, for the handling task"`
 }
 
 // SettingValue is one setting with its value in force.
@@ -76,6 +85,11 @@ func (x *Installed) listed(h Host) Listed {
 			v.Value = &text
 		}
 		e.Settings = append(e.Settings, v)
+	}
+	if x.Manifest.Messages != nil {
+		s := x.Record.Sending()
+		e.Messages = &ListedMessages{Send: x.Manifest.Messages.Send, Folders: append([]string{}, s.Folders...),
+			Handling: s.Handling, Task: s.Task}
 	}
 	for _, c := range x.Manifest.Commands {
 		lc := ListedCommand{Name: c.Name, Kind: c.Kind, Brief: c.Brief, Help: c.Help, Disabled: c.Disabled,
