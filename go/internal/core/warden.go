@@ -142,6 +142,8 @@ type Warden struct {
 	accountReader func(tx *store.Tx) ([]AccountRead, error)
 
 	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
+	talkReader         func(tx *store.Tx, folder string) ([]Talk, error)
+	lineTaker          func(folder, mode string) bool
 
 	holds  map[string]map[holdKey]time.Time // folder -> holds
 	waits  map[string][]whenidle.Wait       // folder -> waiting actions

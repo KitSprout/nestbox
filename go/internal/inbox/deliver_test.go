@@ -611,16 +611,16 @@ func TestTheAnswerToATimedSubscriptionSaysWhenItsMessagesComeIn(t *testing.T) {
 	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [{ at = \"07:00\" }]\n"})
 	for _, c := range []struct{ items, want string }{
 		{`["messages"]`, ""},
-		{`["messages", { from = "web", at = "18:00" }]`, "With at: held until 18:00, then brought in at your next turn there."},
-		{`[{ at = ["18:00", "09:00"] }]`, "With at: held until the next of 09:00 and 18:00, then brought in at your next turn there."},
+		{`["messages", { from = "web", at = "18:00" }]`, "With at: held until 18:00, then brought in at your next turn there. Nothing asks at 18:00: inbox.waiting_notice_after is off."},
+		{`[{ at = ["18:00", "09:00"] }]`, "With at: held until the next of 09:00 and 18:00, then brought in at your next turn there. Nothing asks then: inbox.waiting_notice_after is off."},
 		{`[{ at = "18:00", when = "start" }]`, "With at: held until 18:00, then brought in at the start of the next new session."},
 		{`[{ from = "web", at = "18:00" }, { from = "docs", at = "09:00" }]`,
-			"With at: held until the item's time, then brought in at your next turn there."},
+			"With at: held until the item's time, then brought in at your next turn there. Nothing asks then: inbox.waiting_notice_after is off."},
 		{`["messages", { from = "web", at = "18:00", when = "start" }]`,
-			"With at: held until 18:00, then brought in at your next turn there or at the start of the next new session, whichever is first."},
-		{`["events", { from = "web", at = "18:00" }]`, "With at: held until 18:00, then brought in at your next turn there."},
+			"With at: held until 18:00, then brought in at your next turn there or at the start of the next new session, whichever is first. Nothing asks at 18:00: inbox.waiting_notice_after is off."},
+		{`["events", { from = "web", at = "18:00" }]`, "With at: held until 18:00, then brought in at your next turn there. Nothing asks at 18:00: inbox.waiting_notice_after is off."},
 		{`[{ kind = "message", at = "18:00" }, { kind = "event", when = "start", at = "18:00" }]`,
-			"With at: held until 18:00, then brought in at your next turn there or at the start of the next new session, as its item says."},
+			"With at: held until 18:00, then brought in at your next turn there or at the start of the next new session, as its item says. Nothing asks at 18:00: inbox.waiting_notice_after is off."},
 	} {
 		w.settings(w.h.Layout.FolderSettings, list(c.items))
 		if got := w.c.SettingSays("folder.subscribe", "notes"); got != c.want {
@@ -635,7 +635,7 @@ func TestTheAnswerToATimedSubscriptionSaysWhenItsMessagesComeIn(t *testing.T) {
 	}
 	w.open("a", "notes", "1")
 	if s, err := w.tool("notes", "a", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{map[string]any{"from": "web", "at": "18:00"}}}); err != nil ||
-		!strings.HasSuffix(s, "held until 18:00, then brought in at the user's next turn.") {
+		!strings.HasSuffix(s, "held until 18:00, then brought in at the user's next turn. Nothing asks at 18:00: inbox.waiting_notice_after is off.") {
 		t.Errorf("a session's own item: %q %v", s, err)
 	}
 	restart := inbox.SubscribeArgs{Items: []any{map[string]any{"from": "web", "at": "18:00", "when": "start"}}}
@@ -649,7 +649,7 @@ func TestTheAnswerToATimedSubscriptionSaysWhenItsMessagesComeIn(t *testing.T) {
 	}
 	w.settings(w.h.Layout.FolderSettings, list(`["messages"]`))
 	if s, err := w.tool("notes", "a", inbox.OpSubscribe, restart); err != nil ||
-		!strings.HasSuffix(s, "held until 18:00, then brought in at the user's next turn or when this session starts again, whichever is first.") {
+		!strings.HasSuffix(s, "held until 18:00, then brought in at the user's next turn or when this session starts again, whichever is first. Nothing asks at 18:00: inbox.waiting_notice_after is off.") {
 		t.Errorf("a session's own item beside its folder's: %q %v", s, err)
 	}
 }

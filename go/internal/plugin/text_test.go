@@ -163,6 +163,9 @@ func TestTheTextHasTheSessionsAddressAndTitleFromWhatSessionsPublished(t *testin
 	if turn := w.text("web", "c1", plugin.OpTurnText); turn.Context != "" || turn.Title != "web/3 topic" {
 		t.Fatalf("turn %+v", turn)
 	}
+	if answer := w.text("web", "c1", plugin.OpAnswerText); answer != (plugin.TextReply{}) {
+		t.Fatalf("after an answer, where Claude Code takes no title: %+v", answer)
+	}
 	ask := w.text("web", "c2", plugin.OpSessionStartText)
 	if !strings.Contains(ask.Context, "box/web/4.") || !strings.Contains(ask.Context, `"web/4 <topic>"`) || ask.Title != "" {
 		t.Fatalf("%+v", ask)

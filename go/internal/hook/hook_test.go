@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -456,19 +457,31 @@ func TestSessionStartBringsTheWardensTextAndTitle(t *testing.T) {
 	}
 }
 
-func TestTurnStartTextIsAskedOnUserPromptSubmit(t *testing.T) {
-	lay := coretest.TempLayout(t)
-	fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
-		if req.Op == OpTurnText {
-			r, _ := api.Reply(textReply{Context: "1 new message"})
-			return r, true
+func TestATurnsStartAndAnAnswerAskForTheirText(t *testing.T) {
+	for _, c := range []struct{ event, op, input string }{
+		{"UserPromptSubmit", OpTurnText, `{"session_id":"s","prompt":"hi"}`},
+		{"PostToolUse", OpAnswerText, `{"session_id":"s","tool_name":"AskUserQuestion","tool_response":{"answers":{"q":"Bring it in"}}}`},
+	} {
+		lay := coretest.TempLayout(t)
+		reqs := fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
+			if req.Op == c.op {
+				r, _ := api.Reply(textReply{Context: "1 new message"})
+				return r, true
+			}
+			return api.Response{V: 1, OK: true}, true
+		})
+		r := runHook(t, lay, clocktest.New(t0), c.event, c.input)
+		if r.code != 0 || !strings.Contains(r.stdout, `"additionalContext":"1 new message"`) ||
+			!strings.Contains(r.stdout, `"hookEventName":"`+c.event+`"`) {
+			t.Fatalf("%s: exit %d, stdout %q", c.event, r.code, r.stdout)
 		}
-		return api.Response{V: 1, OK: true}, true
-	})
-	r := runHook(t, lay, clocktest.New(t0), "UserPromptSubmit", `{"session_id":"s","prompt":"hi"}`)
-	if r.code != 0 || !strings.Contains(r.stdout, `"additionalContext":"1 new message"`) ||
-		!strings.Contains(r.stdout, `"hookEventName":"UserPromptSubmit"`) {
-		t.Fatalf("exit %d, stdout %q", r.code, r.stdout)
+		var got []string
+		for len(reqs) > 0 {
+			got = append(got, (<-reqs).Op)
+		}
+		if want := []string{OpSignal, c.op, OpDelivered}; !slices.Equal(got, want) {
+			t.Fatalf("%s: requests %v", c.event, got)
+		}
 	}
 }
 

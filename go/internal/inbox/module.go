@@ -8,9 +8,10 @@
 //
 // The module keeps the messages (inbox_messages), their status and history
 // beside them (inbox_history) and the sessions' own subscription items
-// (inbox_subscriptions), and how far each message for an extension is
-// (inbox_progress), which the package handover gives to its program. Untargeted messages are given a folder by the rules
-// of config/rules.toml. Refused content is handed to the module that keeps
+// (inbox_subscriptions), and in inbox_progress how far each message for an
+// extension is, which the package handover gives to its program, and which
+// messages the user was asked about, by the package asking. Untargeted
+// messages are given a folder by the rules of config/rules.toml. Refused content is handed to the module that keeps
 // it, through the core.
 package inbox
 
@@ -25,6 +26,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/events"
+	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/rules"
@@ -59,6 +61,14 @@ type Module struct {
 	// the extension's name; in memory only.
 	called map[string][]string
 
+	// ask has the user asked about messages that wait, through host; asked is
+	// the question whose line began each session's turn, answers what the user
+	// answered in each session's turn: whether to bring the messages in.
+	ask     *asking.Service
+	host    asking.Host
+	asked   map[string]string
+	answers map[string]bool
+
 	// hand gives the messages for extensions to their programs, with runner.
 	hand   *handover.Service
 	runner handover.Runner
@@ -68,6 +78,9 @@ type Module struct {
 
 // WithRunner replaces what hands an item to an extension's program.
 func WithRunner(r handover.Runner) Option { return func(m *Module) { m.runner = r } }
+
+// WithHost replaces how a session is found idle and given a line.
+func WithHost(h asking.Host) Option { return func(m *Module) { m.host = h } }
 
 // New returns the module.
 func New(opts ...Option) *Module {
@@ -116,6 +129,7 @@ func (m *Module) Start(c core.Core) error {
 	m.checkRules()
 	m.releaseEnded()
 	m.startHandover(c)
+	m.startAsking(c)
 	m.armExpiry()
 	m.startDrop()
 	return nil
@@ -124,10 +138,12 @@ func (m *Module) Start(c core.Core) error {
 // onSession acts on a session that ended or was archived: its
 // claims return to unread and its own subscription ends.
 func (m *Module) onSession(ch facts.Change) {
-	if ch.New != nil {
-		return
+	if ch.New == nil {
+		m.sessionEnded(ch.Key)
 	}
-	m.sessionEnded(ch.Key)
+	if ch.New == nil || ch.Old == nil {
+		m.ask.Look()
+	}
 }
 
 // sessionEnded returns the session's claims and drops its own items.
@@ -135,6 +151,8 @@ func (m *Module) sessionEnded(session string) {
 	now := m.c.Now()
 	delete(m.eventGiven, session)
 	delete(m.away, session)
+	delete(m.asked, session)
+	delete(m.answers, session)
 	for ext, list := range m.called {
 		m.called[ext] = slices.DeleteFunc(list, func(s string) bool { return s == session })
 	}

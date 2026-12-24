@@ -1,6 +1,10 @@
 package hooktext
 
-import "testing"
+import (
+	"testing"
+
+	"nestbox/internal/core/question"
+)
 
 func TestAPromptIsTheUsersUnlessItBeginsWithAWrapperOfClaudeCodes(t *testing.T) {
 	for _, c := range []struct {
@@ -9,6 +13,8 @@ func TestAPromptIsTheUsersUnlessItBeginsWithAWrapperOfClaudeCodes(t *testing.T) 
 	}{
 		{"typed", "look at the build", true},
 		{"none given", "", true},
+		{"nestbox's own line", question.Line(2, "k3x"), false},
+		{"the user on that line", "why does it say " + question.Line(2, "k3x"), true},
 		{"a subagent's report", "<agent-message from=\"a1\">\n[Subagent hand-back] done\n</agent-message>", false},
 		{"the end of background work", "<task-notification>\n<task-id>b1</task-id>\n</task-notification>", false},
 		{"another session's message", "<cross-session-message from=\"uds:1\" from-name=\"x\">\nhello\n</cross-session-message>", false},
@@ -38,6 +44,18 @@ func TestOnlyAnotherSessionsMessageIsFromASession(t *testing.T) {
 	} {
 		if got := FromSession(prompt); got != want {
 			t.Errorf("%q: %v", prompt, got)
+		}
+	}
+}
+
+func TestAnEmptyPromptRightAfterTheAnswerIsNotTheUsers(t *testing.T) {
+	for _, c := range []struct {
+		prompt   string
+		answered bool
+		user     bool
+	}{{"", true, false}, {" \n", true, false}, {"", false, true}, {"and now this", true, true}, {"<task-notification>", true, false}} {
+		if got := FromUserAfter(c.prompt, c.answered); got != c.user {
+			t.Errorf("%q after an answer (%v): the user's = %v", c.prompt, c.answered, got)
 		}
 	}
 }

@@ -284,7 +284,7 @@ func (m *Module) takeScan(services map[int]string, out scanOut) {
 			}
 			changed = true
 		}
-		if k.copyKnown && k.copyEnded && interrupted(cv.tr, now) {
+		if k.copyKnown && k.copyEnded && interrupted(cv.tr, now) && !cv.tr.boxStands() {
 			// An interrupted turn fires no Stop: its end shows only in the
 			// copy.
 			cv.tr = endTurn(cv.tr, now)

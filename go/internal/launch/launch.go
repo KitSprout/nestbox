@@ -126,6 +126,8 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.Contribute(core.SpecPart(m.specPart))
 	c.Contribute(core.StatusPart(m.statusPart))
+	c.Contribute(core.LineTaker(m.takesLine))
+	c.Contribute(core.SettingPart(m.askingSays))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { c.Services().InvalidateSpecs() }))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) {
 		if r, ok := d.(core.FolderRemoved); ok {
@@ -240,7 +242,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	env := buildServiceEnv(envInput{login: m.login.vars, exclude: keyEnvExclude.Get(s), lay: m.c.Layout(),
 		environment: m.c.Environment(), version: m.c.Version(), role: role})
 	file := buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,
-		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode})
+		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(folder, d.Cwd)})
 	if err := m.place(folder, d, file); err != nil {
 		d.Missing = "the service settings file could not be put in place"
 		return

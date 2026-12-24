@@ -2,12 +2,14 @@ package app
 
 import (
 	"os"
+	"time"
 
 	"nestbox/internal/bootfile"
 	"nestbox/internal/claudedist"
 	"nestbox/internal/claudever"
 	"nestbox/internal/core"
 	"nestbox/internal/inbox"
+	"nestbox/internal/inbox/asking"
 	"nestbox/internal/online"
 	"nestbox/internal/releases"
 	"nestbox/internal/selfupdate"
@@ -41,6 +43,11 @@ const unraidRootEnv = "NESTBOX_TEST_UNRAID_ROOT"
 // in the test build.
 const inboxDropEnv = "NESTBOX_TEST_INBOX_DROP"
 
+// questionQuickEnv is a length of time that stands for inbox.waiting_notice_after
+// while that is on: a scenario cannot wait an hour. Read only in the test
+// build.
+const questionQuickEnv = "NESTBOX_TEST_QUESTION_AFTER"
+
 // wardenModules are the warden's modules, with the test build's stand-in
 // release sites when test is set and the variables name them; standIns names
 // the modules given one.
@@ -72,7 +79,8 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 			}
 		case *inbox.Module:
 			if dir := getenv(inboxDropEnv); dir != "" {
-				mods[i] = inbox.New(inbox.WithDrop(dir))
+				quick, _ := time.ParseDuration(getenv(questionQuickEnv))
+				mods[i] = inbox.New(inbox.WithDrop(dir), inbox.WithHost(asking.Host{Quick: quick}))
 				standIns = append(standIns, inbox.Name)
 			}
 		case *claudever.Module:

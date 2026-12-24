@@ -11,9 +11,12 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/question"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/asking"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
 
@@ -148,6 +151,8 @@ func (m *Module) settingSays(key, folder string) string {
 	set := m.c.Settings()
 	var items []any
 	switch key {
+	case question.After.Name():
+		return m.askingSays()
 	case events.KeyFolder.Name():
 		items = events.KeyFolder.For(set, folder)
 	case events.KeyEntry.Name():
@@ -157,9 +162,30 @@ func (m *Module) settingSays(key, folder string) string {
 	}
 	subs, err := events.ParseSubscriptions(items)
 	if s := heldText(subs, subs, "at your next turn there", "at the start of the next new session"); err == nil && s != "" {
-		return "With at: " + s + "."
+		return "With at: " + s + "." + asksAt(set, subs, subs, "You are asked once you have")
 	}
 	return ""
+}
+
+// asksAt says whether and when the user is asked about what the items of subs
+// with times of day hold back, asked beginning the sentence in the reader's
+// words; "" when none of it comes in in full at a turn by the
+// items of all.
+func asksAt(set *settings.Set, subs, all []events.Subscription, asked string) string {
+	subs = slices.DeleteFunc(slices.Clone(subs), func(s events.Subscription) bool {
+		return len(s.At) == 0 || !slices.ContainsFunc(all, func(o events.Subscription) bool { return asksOf(o) && o.Meets(s) })
+	})
+	if len(subs) == 0 {
+		return ""
+	}
+	if after := question.After.Get(set); !after.Off {
+		return " " + asked + " been silent there for " + asking.Span(after.V) + "."
+	}
+	then := "then"
+	if len(subs) == 1 && len(subs[0].At) == 1 {
+		then = fmt.Sprintf("at %02d:%02d", subs[0].At[0]/60, subs[0].At[0]%60)
+	}
+	return " Nothing asks " + then + ": inbox.waiting_notice_after is off."
 }
 
 // heldText says until when the items of subs with times of day hold what they

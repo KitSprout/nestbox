@@ -1,7 +1,7 @@
 // Package hook is the program Claude Code runs for nestbox's hook events,
 // "nestbox hook <event>". It reads the hook's input from standard input,
 // sends it as a signal to the warden over the local socket, brings back the
-// session-start or turn-start text where the event has one, and appends one
+// text where the event has one (a start, a turn, an answered question), and appends one
 // trace line (a passed self-test leaves none). When the warden cannot be reached, is starting, or answers too
 // late, the signal is spooled to run/spool/ for the warden to read later.
 // It never decides or blocks anything: it exits 0, or 1 when it failed, and
@@ -46,8 +46,8 @@ const turnTextMax = 9000
 const maxInput = api.MaxMessage - 64<<10
 
 // Operations of the plugin requests the hook program sends. The signal is
-// served by the core; the two text requests by the module that composes the
-// session-start and turn-start text (a warden without them gives no text).
+// served by the core; the text requests by the module that composes the
+// session-start and turn-start text and the one after an answer (a warden without them gives no text).
 // Order: the signal goes first and a text request follows only once the
 // warden has accepted the signal, on the same connection, so the text is
 // composed after the signal's facts (the session's title among them)
@@ -56,6 +56,7 @@ const (
 	OpSignal           = "hook_signal"
 	OpSessionStartText = "hook_session_start_text"
 	OpTurnText         = "hook_turn_text"
+	OpAnswerText       = "hook_answer_text"
 	// OpDelivered reports, on the same connection, that the text was written
 	// for Claude Code: what the text carried counts as delivered only then.
 	OpDelivered = "hook_text_delivered"
@@ -115,7 +116,7 @@ type signalArgs struct {
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
-// textReply is the answer of the two text requests.
+// textReply is the answer of the text requests.
 type textReply struct {
 	Context string `json:"context"`
 	Title   string `json:"title,omitempty"`
@@ -231,6 +232,8 @@ func textOp(event string) string {
 		return OpSessionStartText
 	case "UserPromptSubmit":
 		return OpTurnText
+	case "PostToolUse":
+		return OpAnswerText
 	}
 	return ""
 }

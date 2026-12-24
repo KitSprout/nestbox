@@ -251,6 +251,7 @@ func (m *Module) settleFailure(name string) {
 // extension: one made unread again is handed over anew, and once no failed one is left the
 // extension's problem is gone.
 func (m *Module) marked(r record) {
+	m.ask.Look()
 	name, ok := extension.Named(r.Target.Address)
 	if r.Target.Type != TargetExtension || !ok {
 		return

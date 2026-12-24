@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"nestbox/internal/core/question"
 )
 
 // What a session does.
@@ -79,7 +81,28 @@ type track struct {
 	// known to have ended, while it has not signalled or run since; zero
 	// while that run lasts.
 	RunEndedAt time.Time `json:",omitzero"`
+	// Box is how far nestbox's own question to the user is in this session;
+	// "" when there is none. It outlasts a stop and start of the service, as
+	// the box does.
+	Box string `json:",omitempty"`
+	// SaidAt is when the user last sent a prompt, AnsweredAt when they last
+	// answered a question or a permission prompt, or closed one.
+	SaidAt     time.Time `json:",omitzero"`
+	AnsweredAt time.Time `json:",omitzero"`
+	// HeardAt is the newest prompt but nestbox's own line, which came at
+	// LineAt.
+	HeardAt time.Time `json:",omitzero"`
+	LineAt  time.Time `json:",omitzero"`
+	// Mode is the permission mode the newest hook that names one gave.
+	Mode string `json:",omitempty"`
 }
+
+// How far nestbox's own question is.
+const (
+	boxAsked    = "asked"    // its line started a turn; no box yet
+	boxShown    = "shown"    // the box stands
+	boxAnswered = "answered" // just answered: an empty prompt that follows is Claude Code's
+)
 
 // Running lists the ids of the background work that runs, sorted.
 func (s track) Running() []string {
@@ -114,6 +137,7 @@ type hookSignal struct {
 	Prompt           string // UserPromptSubmit's message
 	SessionID        string // the local session id, which changes on /clear
 	Transcript       string // the transcript's path
+	Mode             string // the session's permission mode
 	// Tasks is the input's background_tasks; Listed tells whether the input
 	// carried that field at all (an empty list says nothing runs, a missing
 	// one says nothing).
@@ -135,6 +159,7 @@ func readSignal(event string, at time.Time, input json.RawMessage) hookSignal {
 		Prompt           any             `json:"prompt"`
 		SessionID        any             `json:"session_id"`
 		Transcript       any             `json:"transcript_path"`
+		Mode             any             `json:"permission_mode"`
 		Tasks            json.RawMessage `json:"background_tasks"`
 	}
 	if len(input) == 0 || json.Unmarshal(input, &f) != nil {
@@ -143,7 +168,7 @@ func readSignal(event string, at time.Time, input json.RawMessage) hookSignal {
 	str := func(v any) string { t, _ := v.(string); return t }
 	s.Source, s.Reason, s.ToolName = str(f.Source), str(f.Reason), str(f.ToolName)
 	s.NotificationType, s.Error, s.AgentID = str(f.NotificationType), str(f.Error), str(f.AgentID)
-	s.Prompt, s.SessionID, s.Transcript = str(f.Prompt), str(f.SessionID), str(f.Transcript)
+	s.Prompt, s.SessionID, s.Transcript, s.Mode = str(f.Prompt), str(f.SessionID), str(f.Transcript), str(f.Mode)
 	var raw []json.RawMessage
 	if len(f.Tasks) > 0 && json.Unmarshal(f.Tasks, &raw) == nil && string(f.Tasks) != "null" {
 		s.Listed = true
@@ -183,12 +208,13 @@ var waitEndNotifications = map[string]bool{"elicitation_complete": true, "elicit
 // apply applies one signal of the session (the busy-and-idle signal table) and
 // returns the session after it; s is not changed.
 //
-//   - SessionStart: registered, idle (startup, resume, clear). One whose
+//   - SessionStart: registered, idle (startup, resume, clear), but waiting
+//     again when it resumes with nestbox's question open. One whose
 //     source is compact can come in the middle of a turn (a compaction),
 //     so it is only a signal (busy longer, never shorter).
 //   - UserPromptSubmit: a turn.
 //   - PreToolUse: a turn; AskUserQuestion and ExitPlanMode wait for the
-//     answer.
+//     answer. PostToolUse, which comes for AskUserQuestion alone, ends that.
 //   - Notification permission_prompt, elicitation_dialog: waiting;
 //     elicitation_complete, elicitation_response: the wait ends, the turn
 //     goes on; idle_prompt: the turn is over, but
@@ -231,13 +257,31 @@ func apply(s track, sig hookSignal, now time.Time) track {
 		s.LastSignal, s.LastSignalAt = sig.Event, at
 	}
 	if sig.Event == "UserPromptSubmit" && at.After(s.PromptAt) {
+		if _, own := question.ID(sig.Prompt); !own {
+			s.HeardAt = at
+		} else {
+			if s.HeardAt.IsZero() && !s.PromptAt.Equal(s.LineAt) {
+				s.HeardAt = s.PromptAt // kept by a version that had no HeardAt
+			}
+			s.LineAt = at
+		}
 		s.PromptAt = at
 	}
+	if sig.Mode != "" {
+		s.Mode = sig.Mode
+	}
 	if s.decides(sig) && !at.Before(s.ActivityAt) {
+		if s.answers(sig) {
+			s.AnsweredAt = at
+		}
+		s.box(sig)
 		s.ActivityAt, s.ActivityBy = at, sig.Event
 		switch sig.Event {
 		case "SessionStart":
-			if sig.Source != "compact" {
+			switch {
+			case s.Box == boxShown:
+				s.set(Waiting, at)
+			case sig.Source != "compact":
 				s.set(Idle, at)
 			}
 		case "UserPromptSubmit":
@@ -248,6 +292,8 @@ func apply(s track, sig hookSignal, now time.Time) track {
 			} else {
 				s.set(Turn, at)
 			}
+		case "PostToolUse":
+			s.set(Turn, at)
 		case "Notification":
 			switch {
 			case waitingNotifications[sig.NotificationType]:
@@ -271,6 +317,65 @@ func apply(s track, sig hookSignal, now time.Time) track {
 	return s
 }
 
+// answers tells whether sig is what follows the user's answer to what the
+// session waited for: a question's end, or the next signal of the turn after a
+// permission prompt. The tool call of a question is not: it runs again just
+// before the answer when the service was restarted meanwhile.
+func (s track) answers(sig hookSignal) bool {
+	switch sig.Event {
+	case "PostToolUse":
+		return true
+	case "PreToolUse":
+		// A subagent's call beside the question answers nothing.
+		return s.Activity == Waiting && !waitingTools[sig.ToolName] && sig.AgentID == ""
+	case "Stop", "StopFailure", "Interrupt":
+		return s.Activity == Waiting
+	case "Notification":
+		return s.Activity == Waiting && waitEndNotifications[sig.NotificationType]
+	}
+	return false
+}
+
+// box follows nestbox's own question: its line starts it in a session that is
+// not in a turn, the box shows it, and the first answer, the turn's end or a
+// prompt ends it.
+func (s *track) box(sig hookSignal) {
+	switch sig.Event {
+	case "UserPromptSubmit":
+		_, own := question.ID(sig.Prompt)
+		if s.Box = ""; own && s.Activity != Turn {
+			s.Box = boxAsked
+		}
+	case "PreToolUse", "Notification":
+		if s.Box == boxAsked && (sig.ToolName == question.Tool || sig.NotificationType == "permission_prompt") {
+			s.Box = boxShown
+		}
+	case "PostToolUse":
+		if s.Box != "" {
+			s.Box = boxAnswered
+		}
+	case "SessionStart":
+		if sig.Source != "resume" {
+			s.Box = ""
+		}
+	case "SessionEnd":
+	default:
+		s.Box = ""
+	}
+}
+
+// boxStands tells whether the session waits for the answer to nestbox's own
+// question and nothing else: it holds up no restart and no update.
+func (s track) boxStands() bool { return s.Box == boxShown && s.Activity == Waiting }
+
+// prompted is when the newest prompt came that is not nestbox's own line.
+func (s track) prompted() time.Time {
+	if s.HeardAt.IsZero() && !s.PromptAt.Equal(s.LineAt) {
+		return s.PromptAt
+	}
+	return s.HeardAt
+}
+
 // signalTime is when a signal's hook started, else fallback.
 func signalTime(sig hookSignal, fallback time.Time) time.Time {
 	if sig.At.IsZero() {
@@ -292,7 +397,7 @@ func (s *track) countTurn(at time.Time) {
 // decide a wait (apply).
 func (s track) decides(sig hookSignal) bool {
 	switch sig.Event {
-	case "UserPromptSubmit", "PreToolUse", "Stop", "StopFailure", "Interrupt":
+	case "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "StopFailure", "Interrupt":
 		return true
 	case "SessionStart":
 		return sig.Source != "compact"

@@ -3,6 +3,7 @@ package inbox_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -19,6 +21,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox"
+	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
@@ -38,6 +41,14 @@ type world struct {
 	// ends answers each item handed to an extension; handed are those given.
 	ends   func(handover.Task) handover.Outcome
 	handed []handover.Task
+	// talks are the sessions as conversations, by id; status is what Claude
+	// Code's own records say of them, and lines what was written to them.
+	talks  map[string]core.Talk
+	status map[string]string
+	lines  []string
+	deaf   bool   // no line can be written
+	turned string // a session that Claude Code's records give as busy from the second read on
+	reads  int
 }
 
 func (w *world) Name() string { return "world" }
@@ -50,6 +61,17 @@ func (w *world) Start(c core.Core) error {
 	w.c = c
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
 		return slices.Clone(w.sessions), nil
+	}))
+	c.Contribute(core.TalkReader(func(_ *store.Tx, folder string) (out []core.Talk, _ error) {
+		for _, s := range w.sessions {
+			if s.Folder == folder {
+				tk := w.talks[s.ID]
+				tk.ID, tk.LocalID, tk.Open = s.ID, s.LocalID, s.Active
+				tk.Idle = w.status[s.ID] == claudecli.SessionIdle
+				out = append(out, tk)
+			}
+		}
+		return out, nil
 	}))
 	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
 		return core.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
@@ -80,8 +102,23 @@ type opt struct {
 // and web listed and the settings given.
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
-	w := &world{t: t, keep: o.keep}
-	m := inbox.New(inbox.WithRunner(func(_ context.Context, t handover.Task, environ []string) handover.Outcome {
+	w := &world{t: t, keep: o.keep, talks: map[string]core.Talk{}, status: map[string]string{}}
+	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudecli.OpenSession {
+		out := map[string]claudecli.OpenSession{}
+		for id, st := range w.status {
+			out[id] = claudecli.OpenSession{ID: id, Status: st, Socket: id}
+		}
+		if w.reads++; w.reads > 1 && w.turned != "" {
+			out[w.turned] = claudecli.OpenSession{ID: w.turned, Status: "busy", Socket: w.turned}
+		}
+		return out
+	}, Send: func(_ context.Context, socket, text string) error {
+		if w.deaf {
+			return errors.New("no such socket")
+		}
+		w.lines = append(w.lines, socket+" "+text)
+		return nil
+	}}), inbox.WithRunner(func(_ context.Context, t handover.Task, environ []string) handover.Outcome {
 		if len(environ) == 0 {
 			w.t.Error("an item was handed over without an environment")
 		}

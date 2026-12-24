@@ -33,6 +33,8 @@ type session struct {
 	// none; title is its newest title.
 	transcript, title string
 
+	socket string // where it takes lines, "" when it takes none
+
 	mu sync.Mutex // one hook or record at a time
 }
 
@@ -53,8 +55,14 @@ func copyPath(id string) string {
 // hook runs the session's own hook of event with Claude Code's fields and
 // extra ones, and returns its exit code; -1 when it did not run.
 func (cv *session) hook(event string, extra map[string]any) int {
+	code, _ := cv.hookText(event, extra)
+	return code
+}
+
+// hookText is hook with the text the hook's answer gives the model.
+func (cv *session) hookText(event string, extra map[string]any) (int, string) {
 	if cv.session == nil || len(cv.session.Command) == 0 {
-		return -1
+		return -1, ""
 	}
 	wd, _ := os.Getwd()
 	in := map[string]any{"session_id": LocalID(cv.id), "hook_event_name": event, "cwd": wd}
@@ -72,7 +80,7 @@ func (cv *session) hook(event string, extra map[string]any) int {
 	cmd.Stdout = &out
 	_ = cmd.Run()
 	if cmd.ProcessState == nil {
-		return -1
+		return -1, ""
 	}
 	code := cmd.ProcessState.ExitCode()
 	if code == 0 {
@@ -82,7 +90,7 @@ func (cv *session) hook(event string, extra map[string]any) int {
 			cv.setTitle(t)
 		}
 	}
-	return code
+	return code, hookContext(out.Bytes())
 }
 
 // hookTitle is the title a hook's JSON answer gives, "" when none.
@@ -210,6 +218,9 @@ func converse(c Control, args []string) {
 	// as a real session runs it right after it is spawned.
 	if cv.session != nil && cv.session.Hooks {
 		cv.start()
+	}
+	if cv.session != nil && cv.session.Lines && cv.id != "" {
+		cv.listen()
 	}
 	if cv.session != nil && cv.session.HeartbeatMS > 0 && cv.debugFile != "" {
 		go cv.heartbeats(time.Duration(cv.session.HeartbeatMS) * time.Millisecond)
