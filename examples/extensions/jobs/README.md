@@ -16,7 +16,7 @@ when you next speak there. Without that it waits in the inbox, for `nestbox inbo
 - An answer holds the exit code, the time taken and the end of the output. The whole output is kept for a month in the
   extension's data folder.
 - One script runs at a time, and after 30 minutes it is asked to end; other messages wait their turn. A script that
-  runs while Nestbox restarts goes on by itself, without that limit and beside the next one.
+  runs while Nestbox restarts can go on by itself, without that limit and beside the next one.
 - **A script is started once for a message**, also when Nestbox is restarted meanwhile and hands the message over again:
   the answer is then sent again, or says that the script was started before. To run it again, send a new message.
 
