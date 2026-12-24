@@ -68,7 +68,7 @@
   "asis.version-switching": "版本切換",
   "asis.file-protection": "檔案保護",
   "inbox.one-inbox-host-output": "主機上的收件夾，<br>以及給程式讀的輸出",
-  "inbox.unlike-claude-code-own": "跟 Claude Code 自己的訊息不同：任務可以寄給一個資料夾，不只寄給某一個對話，先放在這台主機的收件夾裡，存於磁碟。那個資料夾裡有訂閱的對話，會在下一回合收到，你查得到進度、讀得到回覆。每個指令也都能輸出 JSON，另有狀態檔給其他程式讀。",
+  "inbox.unlike-claude-code-own": "跟 Claude Code 自己的訊息不同：任務可以寄給一個資料夾，不只寄給某一個對話，先放在這台主機的收件夾裡，存於磁碟。那個資料夾裡有訂閱的對話，會在你下次在那裡說話時收到，你查得到進度、讀得到回覆。每個指令也都能輸出 JSON，另有狀態檔給其他程式讀。",
   "inbox.schedules-triggers-that-start": "在資料夾裡自動開始工作的排程與觸發，以及讓其他程式與服務把訊息送進來的接收端點。",
   "inbox.sends": "寄出",
   "inbox.progress": "處理中",

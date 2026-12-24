@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,10 +15,19 @@ import (
 // service pid and returns what it wrote for Claude Code.
 func hookAs(t *testing.T, session string, pid int, event, localSession string) string {
 	t.Helper()
+	return hookWith(t, session, pid, event, localSession, "hi")
+}
+
+// hookWith is hookAs with the prompt the hook is given.
+func hookWith(t *testing.T, session string, pid int, event, localSession, prompt string) string {
+	t.Helper()
 	dir := filepath.Join(session, strconv.Itoa(pid))
 	in := filepath.Join(dir, fmt.Sprintf("hook.%s.%d.in", event, dropSeq.Add(1)))
-	body := `{"session_id":"` + localSession + `","hook_event_name":"` + event + `","prompt":"hi"}`
-	if err := os.WriteFile(in+".tmp", []byte(body), 0o600); err != nil {
+	body, err := json.Marshal(map[string]string{"session_id": localSession, "hook_event_name": event, "prompt": prompt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(in+".tmp", body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(in+".tmp", in); err != nil {
@@ -85,8 +95,8 @@ func addressOf(t *testing.T, session string, pid int, name string) string {
 }
 
 // A session sends to another by address and learns the receiver
-// subscribes; the receiver's turn brings it in under nestbox's header; the
-// sender then sees it read; the receiver's reply reaches the sender's inbox,
+// subscribes; the next turn of the user's there brings it in under nestbox's
+// header, one that a subagent's report starts does not; the sender then sees it read; the receiver's reply reaches the sender's inbox,
 // linked to the original.
 func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *testing.T) {
 	scenario(t)
@@ -110,6 +120,15 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 	}
 	if s := status("status-1"); !strings.Contains(s, "unread") {
 		t.Fatalf("before the turn: %q", s)
+	}
+
+	// A turn that a subagent's report starts brings nothing in.
+	report := "<agent-message from=\"a1\">\n[Subagent hand-back] done\n</agent-message>"
+	if out := hookWith(t, session, entryPID, "UserPromptSubmit", "s-entry", report); strings.Contains(out, id) {
+		t.Fatalf("brought in with nobody there: %s", out)
+	}
+	if s := status("status-2"); !strings.Contains(s, "unread") {
+		t.Fatalf("after a turn the user did not start: %q", s)
 	}
 
 	out := hookAs(t, session, entryPID, "UserPromptSubmit", "s-entry")

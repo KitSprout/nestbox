@@ -356,9 +356,9 @@ One folder's own values. Set them with `--folder <name>`.
 
 ### `folder.subscribe`
 
-`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at the session's next turn. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.
+`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at your next turn there. A turn that a subagent's report or another session's message starts brings nothing in. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.
 
-A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (the next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).
+A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).
 
 ```console
 # Bring the messages for a folder and its sessions into them.

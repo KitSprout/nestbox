@@ -436,12 +436,12 @@
     "to": "資料夾的訂閱：用單字 direct、messages 與 events，或含有 kind、from、label、code、when 與 do 的表格。"
   },
   "folder.subscribe/details/1": {
-    "en": "`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at the session's next turn. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.",
-    "to": "`direct` 送進直接寄給對話的訊息，`messages` 還包括寄給所屬資料夾的訊息，全文在對話的下一回合送進去。`events` 用一行告訴新對話有哪些未關閉的事件。送進去的內容會占用對話的上下文。"
+    "en": "`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at your next turn there. A turn that a subagent's report or another session's message starts brings nothing in. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.",
+    "to": "`direct` 送進直接寄給對話的訊息，`messages` 還包括寄給所屬資料夾的訊息，全文在你下次在那裡說話時送進去。由 subagent 的回報或其他對話的訊息開始的回合，不會送進任何訊息。`events` 用一行告訴新對話有哪些未關閉的事件。送進去的內容會占用對話的上下文。"
   },
   "folder.subscribe/details/2": {
-    "en": "A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (the next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).",
-    "to": "用表格可以選得更細。`kind`（message、reply 或 event）、`from`（資料夾或對話）、`label` 與 `code`（事件的代碼）用來縮小範圍。`when` 是 `turn`（下一回合，預設值）或 `start`（新對話開始時）。`do` 是 `deliver`（全文，預設值）或 `notice`（一行通知）。"
+    "en": "A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).",
+    "to": "用表格可以選得更細。`kind`（message、reply 或 event）、`from`（資料夾或對話）、`label` 與 `code`（事件的代碼）用來縮小範圍。`when` 是 `turn`（你下次說話時，預設值）或 `start`（新對話開始時）。`do` 是 `deliver`（全文，預設值）或 `notice`（一行通知）。"
   },
   "folder.subscribe/examples/1": {
     "en": "Bring the messages for a folder and its sessions into them.",

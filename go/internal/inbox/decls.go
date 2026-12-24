@@ -325,6 +325,8 @@ type SubscribeReply struct {
 }
 
 var limits = []decl.Limit{
+	{Name: "inbox_prompts_that_look_like_the_users",
+		Text: "A prompt scheduled inside a session, the first prompt of a session that another session opened, or a line a local program writes to one looks like the user's: messages that wait for the user's next turn come in with it."},
 	{Name: "messaging_label_is_a_hint",
 		Text: "Whether a message is a request or data is a hint to the model; a session may still act on a message labelled data."},
 	{Name: "inbox_no_delivery_without_hook",
@@ -438,8 +440,8 @@ func (*Module) Declare(d *decl.Decl) {
 		Help: "Send a message into the inbox as an installed extension whose manifest has messages. It is run by the " +
 			"extension's program or a script of yours, as your user, and needs no terminal.",
 		Details: "The message goes to a folder you chose for the extension when you added it, or to a session of one; " +
-			"`--to` may be left out when you chose one folder. It comes into a conversation at its next turn where the " +
-			"folder subscribes to the extension, and waits in the inbox otherwise. `--from` may be left out in a program " +
+			"`--to` may be left out when you chose one folder. Where the folder subscribes to the extension, it comes into a " +
+			"conversation at your next turn there; otherwise it waits in the inbox. `--from` may be left out in a program " +
 			"nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON " +
 			"object with the same members is read from it.\n\n" +
 			"The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: " +
@@ -486,8 +488,9 @@ func (*Module) Declare(d *decl.Decl) {
 			Details: "A session can write to a folder or to another session on the same host. The message waits here, on " +
 				"disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +
-				"NEXT says what nestbox does next with a message that waits: `next turn` and `new session`, a subscription " +
-				"brings it into a conversation then; `queued` and `retry` with a time, it is handed to an extension's program. " +
+				"NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a " +
+				"conversation when you next speak there, and `new session`, into the next new one; `queued` and `retry` " +
+				"with a time, it is handed to an extension's program. " +
 				"It is empty where the message waits until it is asked for. A message an extension could not take is " +
 				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
 				"Ended messages are deleted after `inbox.finished_retention`.",

@@ -244,7 +244,7 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 	switch {
 	case out.Next == nil:
 	case out.Next.What == extension.NextTurn:
-		how = "it comes into a conversation at its next turn"
+		how = "it comes into a conversation at your next turn there"
 	case out.Next.What == extension.NextSession:
 		how = "it comes into the next new conversation"
 	}

@@ -199,6 +199,14 @@ func (w *world) turn(folder, session string) string {
 	return w.text(folder, session, "UserPromptSubmit")
 }
 
+// prompt is a turn that begins with a prompt: the hook's signal, then the
+// text it asks for.
+func (w *world) prompt(folder, session, prompt string) string {
+	w.t.Helper()
+	w.h.Signal(folder, session, "UserPromptSubmit", map[string]string{"prompt": prompt})
+	return w.turn(folder, session)
+}
+
 // ack is the hook's report that the text reached Claude Code.
 func (w *world) ack(folder, session string) {
 	w.t.Helper()

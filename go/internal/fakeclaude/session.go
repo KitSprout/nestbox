@@ -298,12 +298,14 @@ func (cv *session) request(in string) {
 	interrupted := strings.HasPrefix(base, "interrupted.")
 	if turn {
 		cv.mu.Lock()
-		cv.record(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": name}})
-		cv.own(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": name}})
-		cv.writeTitle()
+		// The prompt's record comes after the hook: a hook that reads the
+		// transcript does not find it there yet.
 		if s.Hooks {
 			cv.hook("UserPromptSubmit", map[string]any{"prompt": name})
 		}
+		cv.record(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": name}})
+		cv.own(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": name}})
+		cv.writeTitle()
 		cv.mu.Unlock()
 	}
 	cmd.Env = append(os.Environ(), s.Env...)

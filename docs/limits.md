@@ -63,6 +63,7 @@ Rules that cannot be met in some environments or with some Claude Code versions,
 | `backup_unusable_only_an_event` | everywhere | An unusable backup destination shows only as the event backup_destination_unusable; nothing notifies you of it. |
 | `blocked_reachable_as_root` | only while running as root | Running as root, commands can open the stored blocked content or run the reading command. |
 | `blocked_not_recorded_while_down` | everywhere | What is refused while the warden is not running is not recorded. |
+| `inbox_prompts_that_look_like_the_users` | everywhere | A prompt scheduled inside a session, the first prompt of a session that another session opened, or a line a local program writes to one looks like the user's: messages that wait for the user's next turn come in with it. |
 | `messaging_label_is_a_hint` | everywhere | Whether a message is a request or data is a hint to the model; a session may still act on a message labelled data. |
 | `inbox_no_delivery_without_hook` | everywhere | Where the hook cannot bring text into a session, or in a session not opened by a nestbox service, the inbox brings nothing in; messages stay unread and are found by query. |
 

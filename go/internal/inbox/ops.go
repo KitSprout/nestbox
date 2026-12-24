@@ -222,7 +222,7 @@ func nextText(n *extension.Next) string {
 	case n == nil:
 		return ""
 	case n.What == extension.NextTurn:
-		return ", next: comes in at the next turn"
+		return ", next: comes in at the user's next turn"
 	case n.What == extension.NextSession:
 		return ", next: comes in at a new session"
 	case n.At != nil:
