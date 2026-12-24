@@ -97,6 +97,7 @@ func TestTheEntryTriedFirstIsCheckedBeforeAnInstall(t *testing.T) {
 }
 
 func TestAPreparedExtensionRunsWithItsEnvironment(t *testing.T) {
+	t.Parallel()
 	dir := envDir(t, `[{"name": "here", "path": ["bin"]}]`)
 	home := t.TempDir()
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}

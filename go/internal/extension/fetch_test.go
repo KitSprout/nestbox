@@ -65,6 +65,7 @@ func manifestOf(version string) string {
 }
 
 func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")
 	gitRepo(t, repo,
@@ -109,6 +110,7 @@ func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
 }
 
 func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	gitRepo(t, filepath.Join(home, "untagged"), map[string]string{File: manifestOf("1.0.0"), "tag": "v1"})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
@@ -249,6 +251,7 @@ func TestASecretIsATextWithoutDefaultOrChoices(t *testing.T) {
 }
 
 func TestTheTagIsFetchedNotABranchOfTheSameName(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")
 	gitRepo(t, repo, map[string]string{File: manifestOf("1.0.0"), "go": "#!/bin/sh\n", "tag": "v1.0.0"})
@@ -287,6 +290,7 @@ func TestAnAddressIsShownWithoutWhatItSignsInWith(t *testing.T) {
 }
 
 func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	pid, git := filepath.Join(home, "pid"), filepath.Join(home, "git")

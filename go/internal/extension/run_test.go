@@ -66,6 +66,7 @@ func run(x *Installed, name string, v Values) Run {
 // The example works on every platform nestbox runs on, with names and texts
 // a shell would trip over.
 func TestTheExampleKeepsNotes(t *testing.T) {
+	t.Parallel()
 	notes := filepath.Join(t.TempDir(), "my 'own' notes")
 	x := install(t, "notes", example, map[string]string{"dir": notes})
 	do := func(name string, flags map[string]string, args ...string) Result {
@@ -124,6 +125,7 @@ func TestTheExampleKeepsNotes(t *testing.T) {
 }
 
 func TestTheProgramGetsItsArgumentsInOneOrder(t *testing.T) {
+	t.Parallel()
 	x := script(t, `printf '%s|' "$@"; printf '\n%s|%s|%s|%s|%s|%s' "$NESTBOX_EXT_ARG_TO" "$NESTBOX_EXT_ARG_ALL" "${NESTBOX_EXT_ARG_WORDS-unset}" "$NESTBOX_EXT_CALLER" "$NESTBOX_EXT_NAME" "${NESTBOX_EXT_FOLDER-none}"; pwd -P >&2`,
 		`, "args": [{"name": "n", "brief": "b", "type": "number"}, {"name": "words", "brief": "b", "optional": true, "many": true}],
 		"flags": [{"name": "to", "brief": "b", "type": "path"}, {"name": "all", "brief": "b", "type": "switch"}, {"name": "since", "brief": "b"}]`)
@@ -177,8 +179,18 @@ func TestBindNamesWhatIsWrong(t *testing.T) {
 }
 
 func TestTheExitCodesOfAProgram(t *testing.T) {
+	t.Parallel()
+	// One script for all: macOS takes a moment to check each new one.
+	x := script(t, `eval "$(cat "$NESTBOX_EXT_DATA/how")"`+"\n", "")
+	how := filepath.Join(x.lay.ExtensionData("demo"), "how")
+	if err := os.MkdirAll(filepath.Dir(how), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for code, want := range map[string]int{"exit 0": 0, "exit 2": 2, "exit 3": 3, "exit 4": 1, "exit 5": 1, "exit 6": 6, "exit 7": 7, "exit 42": 1, "kill -9 $$": 1} {
-		if res, err := run(script(t, code, ""), "go", Values{}).Do(context.Background()); err != nil || res.Code != want {
+		if err := os.WriteFile(how, []byte(code), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := run(x, "go", Values{}).Do(context.Background()); err != nil || res.Code != want {
 			t.Errorf("%s: %+v %v, want %d", code, res, err, want)
 		}
 	}
@@ -187,6 +199,7 @@ func TestTheExitCodesOfAProgram(t *testing.T) {
 // A query past its time, and a run whose caller is gone, end with what they
 // started.
 func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
+	t.Parallel()
 	// The program it starts leaves the run's output alone, so that only its
 	// end, not the output kept open, ends the run.
 	x := script(t, "sleep 60 >/dev/null 2>&1 &\necho $! > \"$NESTBOX_EXT_DATA/child\"\ntouch \"$NESTBOX_EXT_DATA/up\"\nwait\n", "")

@@ -62,7 +62,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `inbox_mark` | query | inbox | Mark a message done, skipped or unread. |
 | `inbox_claim` | action | inbox | Claim a message for the calling session, which handles it; it returns to unread if the session ends unfinished. |
 | `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
-| `inbox_subscribe` | action | inbox | Add items to the calling session's own subscription; they end with the session. |
+| `inbox_subscribe` | action | inbox | Add items to the calling session's own subscription; they outlast a restart of its service and end when the session is archived or can no longer be resumed. |
 | `inbox_unsubscribe` | action | inbox | Remove items of the calling session's own subscription, or all of them. |
 | `inbox_delete` | change | inbox | Propose deleting a message from the inbox; it is deleted once confirmed. |
 | `hook_text_delivered` | hook | inbox | The hook program's report that the turn's text reached Claude Code: the messages it carried are read. |

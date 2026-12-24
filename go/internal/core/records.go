@@ -31,6 +31,10 @@ type SessionRecord struct {
 	Claude  string
 	Created time.Time
 	Updated time.Time
+	// Ended is when it ended, zero while it runs; Gone says that it does not
+	// come back: it was archived, or its folder was removed.
+	Ended time.Time
+	Gone  bool
 }
 
 // AccountRead is an account the login was read as, by the hashes of its

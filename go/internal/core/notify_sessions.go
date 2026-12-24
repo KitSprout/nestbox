@@ -16,3 +16,8 @@ type SessionProcesses struct {
 	// process that never sent a hook signal counts as having none, sorted.
 	Unsignalled []string
 }
+
+// NotifySessionArchived is sent by the module that keeps the sessions, with
+// the session's id, once a session is recorded as archived. Its end came
+// first: the session's fact may be gone already.
+const NotifySessionArchived = "session_archived"

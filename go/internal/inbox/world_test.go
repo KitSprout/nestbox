@@ -188,9 +188,33 @@ func (w *world) end(id string) {
 	for i := range w.sessions {
 		if w.sessions[i].ID == id {
 			w.sessions[i].Active, w.sessions[i].State = false, "archived"
+			w.sessions[i].Ended, w.sessions[i].Gone = w.c.Now(), true
 		}
 	}
 	w.c.Publish(facts.SetSession(id, nil))
+	w.c.Notify(core.NotifySessionArchived, id)
+	w.h.Settle()
+}
+
+// stop ends a session that Claude Code can resume, as its service's stop
+// does; resume opens it again under its id and address.
+func (w *world) stop(id string)   { w.runs(id, false) }
+func (w *world) resume(id string) { w.runs(id, true) }
+
+func (w *world) runs(id string, active bool) {
+	for i := range w.sessions {
+		s := &w.sessions[i]
+		if s.ID != id {
+			continue
+		}
+		if active {
+			s.Active, s.State, s.Ended, s.Gone = true, "active", time.Time{}, false
+			w.c.Publish(facts.SetSession(id, &facts.Session{ID: id, Folder: s.Folder, Address: s.Address}))
+		} else {
+			s.Active, s.State, s.Ended = false, "ended", w.c.Now()
+			w.c.Publish(facts.SetSession(id, nil))
+		}
+	}
 	w.h.Settle()
 }
 
