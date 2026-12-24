@@ -57,13 +57,14 @@ func (l *live) plan(w io.Writer) {
 	say("  Remote Control sessions in the Claude app under the host name %s", c.HostName)
 	if c.Turns {
 		say("  with --turns: one turn in a session of the entry for each of turns 1 to 3, one in a session of %s for each of", workName)
-		say("    turns 4 and 5 and one in a session of %s; they spend usage and stay in those sessions; their transcripts are", mailName)
+		say("    turns 4, 5 and 7 and one in a session of %s; they spend usage and stay in those sessions; their transcripts are", mailName)
 		say("    Claude Code's data above, removed with it")
 	}
 	say("")
 	say("Created inside the run folder:")
 	made := []string{p.Root, p.DataHome, p.HostTOML + " (host_name = \"" + c.HostName + "\")", p.Work, p.Expire,
 		p.Backup + " (the backup destination; the backup writes under it)", p.Restored + " (by the restore)",
+		p.Ext + " (the run's own extension, written before install)", p.Items + " (by its program)",
 		p.IO + " (each command's output files)", p.Data + " (by install)", p.Entry + entryMaker(c)}
 	if c.Turns {
 		made = append(made, p.Mail)

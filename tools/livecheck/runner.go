@@ -16,10 +16,12 @@ import (
 	"time"
 )
 
-// yesPrompt ends a yes/no question the program asks; loginPrompt ends the
+// yesPrompt ends a yes/no question the program asks; menuPrompt is in the
+// last line of a menu, which Cmd.Keys are typed into; loginPrompt ends the
 // request for a login code, which the run never answers.
 var (
 	yesPrompt   = regexp.MustCompile(`\[y/N\] $`)
+	menuPrompt  = regexp.MustCompile(`Esc cancel`)
 	loginPrompt = regexp.MustCompile(`(?m)(^Code: |Paste the code the page shows[^\n]*: )$`)
 )
 
@@ -112,7 +114,7 @@ func (r *realRunner) onTerminal(ctx context.Context, cmd *exec.Cmd, c Cmd, pidf 
 	defer tty.Close()
 	var mu sync.Mutex
 	var shown bytes.Buffer
-	answered, problem := 0, ""
+	answered, problem, keys := 0, "", c.Keys
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -127,6 +129,10 @@ func (r *realRunner) onTerminal(ctx context.Context, cmd *exec.Cmd, c Cmd, pidf 
 			case yesPrompt.Match(rest):
 				_, _ = tty.Write([]byte("y\n"))
 				answered++
+				from = shown.Len()
+			case keys != "" && menuPrompt.Match(rest):
+				_, _ = tty.Write([]byte(keys))
+				keys = ""
 				from = shown.Len()
 			case loginPrompt.Match(rest):
 				problem = "it asked for a login code: Claude Code is not logged in; the run types none"

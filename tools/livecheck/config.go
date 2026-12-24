@@ -70,6 +70,9 @@ type Paths struct {
 	Expire   string // the folder the run adds with an expiry
 	Backup   string // the backup destination
 	Restored string // where the restore writes
+	Ext      string // the run's own extension, added from there
+	Items    string // where its program keeps what it is given
+	Away     string // while this file is there its program says that the outside is away
 	// Memory is the memory folder the work folder's own settings name, and
 	// Probe the file the run writes into it before the backup.
 	Memory, Probe string
@@ -120,6 +123,9 @@ func PathsOf(c Config) Paths {
 	p.Expire = filepath.Join(c.Root, expireName)
 	p.Backup = filepath.Join(c.Root, "backup")
 	p.Restored = filepath.Join(c.Root, "restored")
+	p.Ext = filepath.Join(c.Root, "extension")
+	p.Items = filepath.Join(c.Root, "items")
+	p.Away = filepath.Join(p.Items, "away")
 	p.Memory = filepath.Join(p.Work, ".livecheck-memory")
 	p.Probe = filepath.Join(p.Memory, "livecheck-probe.md")
 	p.HostTOML = filepath.Join(p.Data, "config", "host.toml")
@@ -220,6 +226,7 @@ func (c Config) describe(p Paths) []string {
 		"entry folder:          " + p.Entry,
 		"added folder:          " + p.Work + " (short name " + workName + ")",
 		"expiring folder:       " + p.Expire + fmt.Sprintf(" (short name %s, added with an expiry of %s, action remove)", expireName, spanArg(c.ExpireIn)),
+		"extension:             " + p.Ext + " (added as " + extName + "; its program keeps what it is given in " + p.Items + ")",
 		"backup destination:    " + p.Backup + "; a folder's restore goes to " + p.Restored,
 		"host name:             " + c.HostName,
 		"system service:        " + p.Label + " in " + c.domain(),

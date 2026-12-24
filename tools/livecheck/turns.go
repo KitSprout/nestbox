@@ -39,8 +39,8 @@ const (
 )
 
 // turnPrompts are the prompts of the turns, one line each, asking for tool
-// calls only, but the last, which asks for no tool call.
-var turnPrompts = [6]string{
+// calls only, but the sixth, which asks for no tool call.
+var turnPrompts = [7]string{
 	"Call the nestbox tool whoami and reply with its output only.",
 	`Call the nestbox tool propose_change with kind "setting" and content {"key": "` + probeKey + `", "value": "['` +
 		probeItem + `']"}, then stop; do not confirm it.`,
@@ -49,9 +49,10 @@ var turnPrompts = [6]string{
 		`with the reply tool and body "` + pongText + `", then stop.`,
 	`Call the nestbox tool send with to "` + mailName + `" and body "` + mailText + `", then stop.`,
 	`Without calling any tool, reply with the text of each nestbox inbox message given to you at the start of this turn, or "none".`,
+	`Call the nestbox tool send with to "` + extAddress + `" and body "` + jobText + `", then stop.`,
 }
 
-// turnSteps are the four steps, run after add when --turns is given.
+// turnSteps are the turn steps, run after add when --turns is given.
 func (l *live) turnSteps() []step {
 	wait := func(n int, folder, who, found string) []string {
 		a := []string{
@@ -119,6 +120,11 @@ func (l *live) turnSteps() []step {
 				"  the turn's start; the prompt names no message)",
 				"check: the session's transcript, under "+l.p.ProjectsDir+"/"+projectDirName(realPath(l.p.Mail))+"/, holds "+mailText,
 				"check, with --model: "+l.p.Bin+" sessions <address> --json: the session's model names the model given")},
+		{name: "turn 7: " + workName + " sends to the extension, which answers", action: (*live).turnAsksExtension,
+			plan: append(wait(7, workName, "the same session of "+workName, "inbox --all --json holds "+jobText+" for "+extAddress),
+				"check: "+l.p.Bin+" inbox --all --json: the message is done; the extension's answer "+donePrefix+jobText+" is for that session,",
+				"  next next_turn; the extension's own message "+noticeText+" came into that session at the start of a turn, and is done",
+				"check: what the extension's program kept under "+l.p.Items+": the message, from that session, given by nestbox itself")},
 	}
 }
 
@@ -355,7 +361,7 @@ func turnFolder(n int) string {
 	switch {
 	case n <= 3:
 		return entryName
-	case n <= 5:
+	case n <= 5, n == 7:
 		return workName
 	}
 	return mailName
@@ -387,6 +393,8 @@ func (l *live) pause(n int, folder, want string, now []sessionRow) {
 					sort.Slice(rows, func(i, j int) bool { return str(rows[i].Address) < str(rows[j].Address) })
 				}
 				where = whoFor(f, "", rows)
+			case 7:
+				where = "the same session as turn 5"
 			}
 			lines = append(lines, fmt.Sprintf("  %d. %s/%s, %s:", i+1, l.cfg.HostName, f, where), "     "+p)
 		}
@@ -1064,6 +1072,7 @@ type messageRow struct {
 	// ReadBy are the ids of the sessions that read it; History its steps.
 	ReadBy  []string      `json:"read_by"`
 	History []historyStep `json:"history"`
+	Next    *nextStep     `json:"next"`
 }
 
 // historyStep is one step of a message's history as inbox --json gives it.

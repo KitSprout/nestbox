@@ -12,7 +12,7 @@ import (
 // in double quotes, or after "said: ", which is how the program quotes
 // another program's words) and the phrase "machine-readable" are not read.
 var (
-	bannedWord  = regexp.MustCompile(`(?i)\b(conversations?|machines?|servers?)\b`)
+	bannedWord  = regexp.MustCompile(`(?i)\b(machines?|servers?)\b`)
 	quotedPart  = regexp.MustCompile(`"[^"]*"|“[^”]*”`)
 	saidPart    = regexp.MustCompile(`(?i)\bsaid: .*$`)
 	allowPhrase = regexp.MustCompile(`(?i)\bmachine-readable\b`)

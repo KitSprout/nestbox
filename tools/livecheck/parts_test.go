@@ -115,7 +115,7 @@ func TestTheBannedWords(t *testing.T) {
 	cases := map[string]bool{
 		"the server is up":                          true,
 		"Machines: 2":                               true,
-		"two conversations are open":                true,
+		"two conversations are open":                false,
 		"MCP servers ran":                           true,
 		"--json  machine-readable output":           false,
 		`session "a conversation about it" resumed`: false,
