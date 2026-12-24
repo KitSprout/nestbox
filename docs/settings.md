@@ -351,7 +351,7 @@ One folder's own values. Set them with `--folder <name>`.
 
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `folder.subscribe` | `[defaults]` | a list of words or tables | folder | A | A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, when and do. |
+| `folder.subscribe` | `[defaults]` | a list of words or tables | folder | A | A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, at, when and do. |
 | `folder.short` | `required` | text | folder | C | The folder's short name, fixed once chosen; a direct edit never changes it. |
 | `folder.path` | `required` | an absolute path | folder | C | The folder's path; a direct edit never changes it. |
 | `folder.state` | `"enabled"` | `enabled` or `disabled` | folder | Ci | Whether the folder's service runs: enabled or disabled. |
@@ -372,9 +372,14 @@ One folder's own values. Set them with `--folder <name>`.
 
 A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).
 
+`at`, a time of day or a list of them in this host's local time, holds a message until the next of them after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). The time itself starts nothing. Where several items match a message, the latest of their times counts.
+
 ```console
 # Bring the messages for a folder and its sessions into them.
 $ nestbox settings set folder.subscribe '["messages"]' --folder notes
+
+# Bring a folder's messages in, those from docs only after 18:00.
+$ nestbox settings set folder.subscribe '["messages", {from = "docs", at = "18:00"}]' --folder notes
 
 # Give each new session the text of one event while it is open.
 $ nestbox settings set folder.subscribe '[{kind = "event", code = "disk_low", when = "start"}]' --folder notes

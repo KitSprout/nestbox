@@ -459,7 +459,7 @@ func (*Module) Declare(d *decl.Decl) {
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","description":"With all: the most rows, 30 without it, 0 for every row."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
-	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, when and do.","items":{}}}}`)
+	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, at (a time of day), when and do.","items":{}}}}`)
 	d.Tool(
 		decl.Tool{Name: ToolList, Op: OpList, Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema,
 			Description: "List the inbox's unhandled messages for this folder, or another folder's, with their ids, senders and first words."},
@@ -489,7 +489,8 @@ func (*Module) Declare(d *decl.Decl) {
 				"disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +
 				"NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a " +
-				"conversation when you next speak there, and `new session`, into the next new one; `queued` and `retry` " +
+				"conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a " +
+				"subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` " +
 				"with a time, it is handed to an extension's program. " +
 				"It is empty where the message waits until it is asked for. A message an extension could not take is " +
 				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +

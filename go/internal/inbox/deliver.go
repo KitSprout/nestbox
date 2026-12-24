@@ -106,7 +106,7 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int)
 		if cl == forFolder && r.Source.Type == SourceSession && r.Source.ID == session {
 			continue // its own message to its folder is for the folder's other sessions
 		}
-		switch takeOf(subs, r, cl, when) {
+		switch takeOf(subs, r, cl, when, now) {
 		case takeFull:
 			if senderOnly && r.Source.Type != SourceNestbox {
 				if !slices.Contains(r.Notices, session) {
@@ -281,7 +281,8 @@ func (m *Module) eventsAtTurn(tx *store.Tx, subs []events.Subscription, session 
 	var full, notice []events.Event
 	var ids []int64
 	for _, e := range open {
-		if m.eventGiven[session][e.ID] {
+		held := events.HeldUntil(subs, func(s events.Subscription) bool { return s.MatchesEvent(e) }, e.Started, time.Local)
+		if m.eventGiven[session][e.ID] || held.After(m.c.Now()) {
 			continue
 		}
 		f, n := false, false

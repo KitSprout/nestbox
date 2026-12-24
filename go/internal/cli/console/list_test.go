@@ -202,3 +202,19 @@ func TestATimeLeftIsWrittenInItsLargestWholeUnitAndAsPastOnceGone(t *testing.T) 
 		}
 	}
 }
+
+func TestATimeWrittenAfterAValueIsNeverCut(t *testing.T) {
+	l := &decl.List{Key: "id", Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"},
+		{Head: "NEXT", Field: "what", After: "at"}, {Head: "FROM", Field: "from", Key: true}, {Head: "TO", Field: "to", Key: true},
+		{Head: "RECEIVED", Field: "received", Time: true}, {Head: "TEXT", Field: "text", Sentence: true}}}
+	var rows []map[string]json.RawMessage
+	json.Unmarshal([]byte(`[{"id":"msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y","state":"unread","from":"box/website/1","to":"documents","what":"after","at":"2026-12-24T18:00:00Z","received":"2026-12-24T09:00:00Z","text":"The docs were built."}]`), &rows)
+	for _, width := range []int{80, 100, 120} {
+		var buf bytes.Buffer
+		r := &Run{Out: textfmt.New(&buf, textfmt.Styled, width), Zone: time.UTC}
+		r.table(l, rows)
+		if !strings.Contains(buf.String(), "after 2026-12-24 18:00") {
+			t.Errorf("%d columns:\n%s", width, buf.String())
+		}
+	}
+}

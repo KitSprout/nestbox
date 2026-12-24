@@ -134,9 +134,12 @@ type Warden struct {
 	gates         []helloGate
 	hello         helloState
 	impactParts   []ImpactContributor
+	settingParts  []func(key, folder string) string
 	keepSink      KeepSink
 	sessionReader func(tx *store.Tx) ([]SessionRecord, error)
 	folderReader  func(tx *store.Tx) (FolderRecords, error)
+
+	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
 
 	holds  map[string]map[holdKey]time.Time // folder -> holds
 	waits  map[string][]whenidle.Wait       // folder -> waiting actions

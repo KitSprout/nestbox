@@ -195,8 +195,8 @@ func settingSentence(t target, targetText, old, now, timing string, terminal boo
 
 // settingOutcome is what is true of a setting once its change is applied:
 // "backup.destination is ~/backups.", "folder.subscribe is [messages] for
-// docs.".
-func settingOutcome(r confirm.Record) string {
+// docs.", and what the modules say of it.
+func (m *Module) settingOutcome(r confirm.Record) string {
 	var sc settingContent
 	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Key == "" {
 		return ""
@@ -205,7 +205,13 @@ func settingOutcome(r confirm.Record) string {
 	if short, ok := strings.CutPrefix(r.Target, "folder "); ok {
 		of = " for " + short
 	}
-	return fmt.Sprintf("%s is %s%s.", sc.Key, personValue(r.New), of)
+	out := fmt.Sprintf("%s is %s%s.", sc.Key, personValue(r.New), of)
+	if t, err := m.resolve(sc); err == nil { // the entry's key, where it was named as a folder
+		if s := m.c.SettingSays(t.key.Name(), t.folder); s != "" {
+			out += " " + s
+		}
+	}
+	return out
 }
 
 func orDefault(s string) string {

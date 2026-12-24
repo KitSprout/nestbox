@@ -546,7 +546,7 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 
 // manyOutcome is what is true once several settings are changed, with the
 // services that restart for them.
-func manyOutcome(r confirm.Record) string {
+func (m *Module) manyOutcome(r confirm.Record) string {
 	var d manyDetails
 	if json.Unmarshal([]byte(r.Details), &d) != nil || len(d.Rows) == 0 {
 		return ""
@@ -566,6 +566,36 @@ func manyOutcome(r confirm.Record) string {
 		out += " " + d.Restarts[0] + " restarts when it is idle."
 	default:
 		out += " " + strings.Join(d.Restarts[:n-1], ", ") + " and " + d.Restarts[n-1] + " restart when they are idle."
+	}
+	// What the modules say, once each, after the folders it is said of; a
+	// setting of the host by its key.
+	var says []string
+	of := map[string][]string{}
+	for _, row := range d.Rows {
+		folder, name := row.Folder, row.Folder
+		if folder == core.EntryFolder {
+			folder = ""
+		}
+		if name == "" {
+			name = row.Key
+		}
+		s := m.c.SettingSays(row.Key, folder)
+		if s == "" {
+			continue
+		}
+		if of[s] == nil {
+			says = append(says, s)
+		}
+		if !slices.Contains(of[s], name) {
+			of[s] = append(of[s], name)
+		}
+	}
+	for _, s := range says {
+		out += " "
+		if len(d.Rows) > 1 {
+			out += strings.Join(of[s], ", ") + ": "
+		}
+		out += s
 	}
 	return out
 }

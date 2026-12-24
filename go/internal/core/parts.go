@@ -2,13 +2,15 @@ package core
 
 import (
 	"context"
+	"strings"
 
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/statusdoc"
 )
 
 // Part is one of a module's contributors, made by StatusPart, TextPart,
-// SpecPart, ImpactPart or BeforeHello and added with Core.Contribute.
+// SpecPart, ImpactPart, SettingPart or BeforeHello and added with
+// Core.Contribute.
 type Part struct{ add func(h *handle) }
 
 // Contribute adds a contributor of the module.
@@ -41,6 +43,27 @@ func SpecPart(fn SpecContributor) Part {
 // module's part of the host; Core.Impact asks every contributor.
 func ImpactPart(fn ImpactContributor) Part {
 	return Part{func(h *handle) { h.w.impactParts = append(h.w.impactParts, fn) }}
+}
+
+// SettingPart contributes what the module says of a setting that was changed,
+// for a folder's one with the folder: a sentence the answer ends with, "" when
+// it has nothing to say. Core.SettingSays asks every contributor once the
+// change is in effect.
+func SettingPart(fn func(key, folder string) string) Part {
+	return Part{func(h *handle) { h.w.settingParts = append(h.w.settingParts, fn) }}
+}
+
+// SettingSays joins what the modules say of a changed setting.
+func (h *handle) SettingSays(key, folder string) string {
+	var out []string
+	for _, p := range h.w.settingParts {
+		h.w.handle("core.setting_says", key, func() {
+			if s := p(key, folder); s != "" {
+				out = append(out, s)
+			}
+		})
+	}
+	return strings.Join(out, " ")
 }
 
 // BeforeHello registers a check that runs before the warden says hello to the

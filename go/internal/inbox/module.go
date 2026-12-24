@@ -107,6 +107,8 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.TextPart(m.textPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.ImpactPart(m.impact))
+	c.Contribute(core.SettingPart(m.settingSays))
+	c.Contribute(core.SubscriptionReader(ownItems))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
