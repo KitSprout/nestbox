@@ -182,6 +182,7 @@ type Tool struct {
 type ToolKind struct {
 	Name   string
 	Fields string
+	Ops    []string // the operations of the commands that do the same
 }
 
 // Flag is one option of a command.

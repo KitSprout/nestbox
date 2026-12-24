@@ -146,7 +146,7 @@ func TestUpdateShowsTheStateAndUpdateRunNeedsATerminal(t *testing.T) {
 	if res.code != api.ExitNotAllowed {
 		t.Errorf("update run without a terminal exits %d, want 3", res.code)
 	}
-	contains(t, "message", res.err, "error: not from a terminal of your own; run it in your own terminal on the host\n")
+	contains(t, "message", res.err, "error: not from a terminal of your own; run it in your own terminal on the host; in a session nestbox started the tool check_update does it\n")
 	w.asSession()
 	if res = w.run(false, nil, "update"); res.code != 0 {
 		t.Errorf("a query run by a session exits %d: %s", res.code, res.err)

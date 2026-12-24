@@ -167,16 +167,16 @@ var ops = []decl.Op{
 }
 
 // changeKinds are the kinds of change a session proposes, each with the fields
-// of its content.
+// of its content and the operations of the commands that make such a change.
 var changeKinds = []decl.ToolKind{
-	{Name: "folder_add", Fields: "path, name (optional), expires (optional; at, action: disable or remove)"},
-	{Name: "folder_state", Fields: "short, state (enabled or disabled), now (optional)"},
-	{Name: "folder_remove", Fields: "short, now (optional)"},
-	{Name: "folder_expiry", Fields: "short, with at and action, or with cancel"},
-	{Name: "setting", Fields: "key, value, folder (optional), now (optional), unset (optional)"},
-	{Name: "claude_setting", Fields: "target (user, entry, local or shared), folder, key_path, op (set, remove, add or drop), value"},
-	{Name: "inbox_delete", Fields: "id"},
-	{Name: "blocked_delete", Fields: "id"},
+	{Name: "folder_add", Fields: "path, name (optional), expires (optional; at, action: disable or remove)", Ops: []string{"folder_add"}},
+	{Name: "folder_state", Fields: "short, state (enabled or disabled), now (optional)", Ops: []string{"folder_enable", "folder_disable"}},
+	{Name: "folder_remove", Fields: "short, now (optional)", Ops: []string{"folder_remove"}},
+	{Name: "folder_expiry", Fields: "short, with at and action, or with cancel", Ops: []string{"folder_expire"}},
+	{Name: "setting", Fields: "key, value, folder (optional), now (optional), unset (optional)", Ops: []string{"setting_set"}},
+	{Name: "claude_setting", Fields: "target (user, entry, local or shared), folder, key_path, op (set, remove, add or drop), value", Ops: []string{"claude_set"}},
+	{Name: "inbox_delete", Fields: "id", Ops: []string{"inbox_delete"}},
+	{Name: "blocked_delete", Fields: "id", Ops: []string{"blocked_delete"}},
 }
 
 // contentFields says, for the tool that proposes, the fields of each kind of
@@ -205,8 +205,9 @@ var tools = []decl.Tool{
 		Description: "Withdraw or reject a pending nestbox change by its id.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
 	{Name: ToolCheckUpdate, Op: OpUpdateNw, Confirm: decl.NoConfirm, Group: "update",
-		Description: "Check for and start updates of Claude Code and nestbox now; results come later in status and events.",
-		Schema:      json.RawMessage(`{"type":"object","properties":{}}`)},
+		Description: "Check for and start updates of Claude Code and nestbox now; folders switch as update.restart says; results " +
+			"come later in status and events.",
+		Schema: json.RawMessage(`{"type":"object","properties":{}}`)},
 }
 
 var commands = []decl.Command{

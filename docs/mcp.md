@@ -271,7 +271,7 @@ Show the status of this host at a glance: each folder's state and sessions, and 
 
 ### `check_update`
 
-Check for and start updates of Claude Code and nestbox now; results come later in status and events.
+Check for and start updates of Claude Code and nestbox now; folders switch as update.restart says; results come later in status and events.
 
 - Confirmation: none
 - Operation: `update_now`
