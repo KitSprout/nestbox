@@ -99,11 +99,12 @@ type Warden struct {
 	q *queue
 	// exiting is set when a module asked the warden to end; exitCh wakes
 	// Run. Only the loop writes exiting.
-	exiting    bool
-	exitCh     chan struct{}
-	timers     timerHeap
+	exiting bool
+	exitCh  chan struct{}
+	// timers are the armed timers in no order: they are a few dozen, and which
+	// comes first changes when the host sleeps, a time only some of them count.
+	timers     []*Timer
 	clockTimer clock.Timer
-	clockDue   time.Time
 	seq        uint64
 	started    bool
 	closed     bool
@@ -138,6 +139,7 @@ type Warden struct {
 	keepSink      KeepSink
 	sessionReader func(tx *store.Tx) ([]SessionRecord, error)
 	folderReader  func(tx *store.Tx) (FolderRecords, error)
+	accountReader func(tx *store.Tx) ([]AccountRead, error)
 
 	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
 

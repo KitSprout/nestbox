@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
+	"nestbox/internal/store"
 	"nestbox/internal/usage"
 )
 
@@ -34,6 +35,15 @@ type claude struct {
 	dirs  []string
 	exes  []string
 	env   [][]string
+	// windows counts the reads of the login with its window.
+	windows int
+}
+
+func (c *claude) AuthStatus(ctx context.Context) (claudecli.Auth, error) {
+	c.mu.Lock()
+	c.windows++
+	c.mu.Unlock()
+	return c.FakeClaude.AuthStatus(ctx)
 }
 
 func (c *claude) Usage(ctx context.Context, dir string) claudecli.UsageResult {
@@ -61,7 +71,8 @@ type world struct {
 	// hostText, when set, is written to host.toml at the first start, before
 	// the settings are read.
 	hostText string
-	reads    []bool // the usage-read notifications, in order
+	reads    []bool             // the usage-read notifications, in order
+	accounts []core.AccountRead // those the login was read as
 	claude
 }
 
@@ -78,6 +89,7 @@ func (w *world) Start(c core.Core) error {
 	if w.login != nil {
 		c.Publish(facts.SetLogin(*w.login))
 	}
+	c.Contribute(core.AccountReader(func(*store.Tx) ([]core.AccountRead, error) { return w.accounts, nil }))
 	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, func(data any) { w.reads = append(w.reads, data.(bool)) }))
 	if path := c.Layout().HostSettings(); w.hostText != "" {
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
@@ -105,6 +117,13 @@ func newWorld(t *testing.T) (*world, *coretest.Harness) {
 // setting at its default.
 func newWorldWith(t *testing.T, hostText string) (*world, *coretest.Harness) {
 	t.Helper()
+	return newWorldOn(t, hostText, coretest.Options{})
+}
+
+// newWorldOn is newWorldWith on a harness with the options o.
+func newWorldOn(t *testing.T, hostText string, o coretest.Options) (*world, *coretest.Harness) {
+	t.Helper()
+	o.Folders = []string{}
 	w := &world{t: t, exe: testExe, hostText: hostText}
 	w.claude.FakeClaude = coretest.NewFakeClaude("2.1.330")
 	w.claude.FakeClaude.SetUsage(good(42))
@@ -119,7 +138,7 @@ func newWorldWith(t *testing.T, hostText string) (*world, *coretest.Harness) {
 			return &w.claude, nil
 		}))
 	}}
-	h := coretest.New(t, coretest.Options{Folders: []string{}}, w, mod)
+	h := coretest.New(t, o, w, mod)
 	h.Settle()
 	return w, h
 }

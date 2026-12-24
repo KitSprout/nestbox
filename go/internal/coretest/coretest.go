@@ -63,6 +63,9 @@ type Options struct {
 	Host string
 	// Start, when set, is the fake clock's first reading instead of Start.
 	Start time.Time
+	// HostClock makes the fake clock like a real host's (clocktest.NewHost),
+	// for what happens when the host sleeps or its clock is set.
+	HostClock bool
 	// Settings is the reading of the settings files the warden starts
 	// with; nil starts with every default.
 	Settings *settings.Set
@@ -131,7 +134,11 @@ func New(t testing.TB, o Options, mods ...core.Module) *Harness {
 	if o.Host == "" {
 		o.Host = "box"
 	}
-	h := &Harness{T: t, Clock: clocktest.New(startOf(o)), Layout: lay, Logs: &logtest.Sink{}, Proc: NewFakeProc(),
+	newClock := clocktest.New
+	if o.HostClock {
+		newClock = clocktest.NewHost
+	}
+	h := &Harness{T: t, Clock: newClock(startOf(o)), Layout: lay, Logs: &logtest.Sink{}, Proc: NewFakeProc(),
 		Claude: NewFakeClaude("2.1.330"), o: o, mods: mods}
 	if !o.NoKeeper {
 		h.Keeper = NewFakeKeeper(t)

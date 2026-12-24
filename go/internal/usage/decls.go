@@ -28,9 +28,6 @@ const (
 	historyMaxRows = 500
 	// capWindow is the span the per-session cap counts reads over.
 	capWindow = time.Hour
-	// accountMaxAge is how long the account read through Claude Code is kept
-	// before the next read asks again.
-	accountMaxAge = time.Hour
 	// workerTimeout bounds the worker of one read: the account check, then the
 	// read itself, each limited by Claude Code's own command limits.
 	workerTimeout = readTimeout + 40*time.Second
@@ -91,7 +88,7 @@ var limits = []decl.Limit{
 	{Name: "usage_figures_old",
 		Text: "Under rate limiting a usage figure may be up to about an hour old."},
 	{Name: "usage_read_starts_claude",
-		Text: "Each usage read is one Claude Code start; it may leave an empty folder in the config folder and runs none of your hooks and plugins."},
+		Text: "Each usage read starts Claude Code twice, for the login and for the figures; it may leave an empty folder in the config folder and runs none of your hooks and plugins."},
 	{Name: "usage_whole_account",
 		Text: "Usage is the whole account's; several hosts that record read separately."},
 	{Name: "usage_gaps_while_down",
@@ -156,9 +153,9 @@ func (*Module) Declare(d *decl.Decl) {
 			Examples: []decl.Example{
 				{Line: "nestbox usage", Doc: "See how much of each limit is used and when it resets."},
 			},
-			Details: "A reading starts Claude Code once and asks for its `/usage`, which normally spends no usage; if a reading " +
-				"does, readings stop until the `usage_read_spent` event is acknowledged. A reading less than " +
-				"30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai " +
+			Details: "A reading starts Claude Code to see which account is logged in, then once more to ask for its `/usage`, " +
+				"which normally spends no usage; if a reading does, readings stop until the `usage_read_spent` event is " +
+				"acknowledged. A reading less than 30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai " +
 				"login.",
 			Synopsis: "nestbox usage", Kind: decl.CommandQuery, Op: OpUsage,
 			Group: "usage", Render: renderUsage, Waiting: "Asking Claude Code for the usage...",

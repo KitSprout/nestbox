@@ -47,6 +47,17 @@ func TestAuthStatusKeepsNoAddress(t *testing.T) {
 	}
 }
 
+func TestTheLoginAloneIsReadWithoutItsWindow(t *testing.T) {
+	c := newTestCLI(t, fakeControl{Auth: loggedIn, AuthText: windowText})
+	a, err := c.Login(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Valid() || a.EmailHash != hash("you@example.com") || a.OrgHash != hash("00000000-0000-4000-8000-000000000000") || a.Earlier != nil {
+		t.Errorf("the login %+v, want the account and no window, which is read with a start of its own", a)
+	}
+}
+
 func TestAuthStatusLoggedOutWithExitOne(t *testing.T) {
 	c := newTestCLI(t, fakeControl{Auth: map[string]any{"loggedIn": false, "authMethod": "none"}, AuthExit: 1})
 	a, err := c.AuthStatus(context.Background())
@@ -202,5 +213,20 @@ func TestParseWindowReadsTheBracketedExactLaterEnd(t *testing.T) {
 	if e == nil || l == nil || !e.Equal(time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC)) ||
 		!l.Equal(time.Date(2027, 1, 6, 11, 15, 16, 796000000, time.UTC)) {
 		t.Errorf("window %v, %v", e, l)
+	}
+}
+
+func TestAnAccountsNameIsMadeOfItsAddressAndItsOrganisation(t *testing.T) {
+	own, company := Auth{EmailHash: "a", OrgHash: "b"}, Auth{EmailHash: "a", OrgHash: "c"}
+	if own.Account() == company.Account() || own.Account() != own.Account() || len(own.Account()) != 64 {
+		t.Fatalf("one address in two organisations: %q and %q", own.Account(), company.Account())
+	}
+	// Without an organisation the address alone has to do; without an address
+	// the account is not known.
+	if a := (Auth{EmailHash: "a"}).Account(); a != "a" {
+		t.Fatalf("an address without an organisation: %q", a)
+	}
+	if a := (Auth{OrgHash: "b"}).Account(); a != "" {
+		t.Fatalf("no address: %q", a)
 	}
 }

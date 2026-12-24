@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudedist"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
@@ -61,9 +62,20 @@ type checks struct {
 
 func (m *Module) off() bool { return keyMode.Get(m.c.Settings()) == modeOff }
 
+// The periodic check's own waits.
+const (
+	// checkRetry is the retry of a check that did not reach the site. The
+	// interval is a day, and a host that has just woken may be without its
+	// network for a moment.
+	checkRetry = time.Hour
+	// checkWait is how long a check that falls due during another one or a
+	// download waits before it looks again.
+	checkWait = time.Minute
+)
+
 // scheduleCheck arms the periodic check: one interval after the last one,
-// at once when none ran yet. In off mode nothing is armed; a change of the
-// mode or the interval arms it again.
+// checkRetry after a failed one, at once when none ran yet. In off mode nothing
+// is armed; a change of the mode or the interval arms it again.
 func (m *Module) scheduleCheck() {
 	if m.chk.timer != nil {
 		m.chk.timer.Stop()
@@ -76,6 +88,12 @@ func (m *Module) scheduleCheck() {
 	at := m.c.Now()
 	if !m.chk.lastAt.IsZero() {
 		at = m.chk.lastAt.Add(coredecl.KeyCheckInterval.Get(m.c.Settings()))
+		if retry := m.chk.lastAt.Add(checkRetry); m.chk.outcome == outcomeFailed && retry.Before(at) {
+			at = retry
+		}
+	}
+	if soon := m.c.Now().Add(checkWait); m.taking.Load() && at.Before(soon) {
+		at = soon
 	}
 	m.chk.timer = m.c.At(at, core.Act, "claudever.periodic", func() {
 		m.chk.timer = nil
@@ -147,7 +165,7 @@ func (m *Module) check(requested bool) bool {
 
 // checkDone records a check's outcome and takes the version it found.
 func (m *Module) checkDone(r release, err error, requested bool) {
-	now := m.c.Now()
+	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
 	m.chk.lastAt = now
 	if r.Unreadable != nil {
 		m.c.Log().WarnErr("claudever.check", r.Unreadable, "the user settings file could not be read; following latest with no minimum")
@@ -161,7 +179,7 @@ func (m *Module) checkDone(r release, err error, requested bool) {
 		if m.chk.failingSince.IsZero() {
 			m.chk.failingSince = now
 		}
-		m.c.Log().WarnErr("claudever.check", err, "the release channel could not be read; tried at the next check",
+		m.c.Log().WarnErr("claudever.check", err, "the release channel could not be read; tried again within the hour",
 			"channel", r.Channel)
 	} else {
 		m.chk.lastSuccess, m.chk.failingSince = now, time.Time{}

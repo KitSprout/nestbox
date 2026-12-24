@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/events"
@@ -56,17 +57,15 @@ type Module struct {
 	latest *reading
 	flight *flight
 	caps   capCounts
-	// account is the account's hash and when it was read through Claude Code;
-	// read again when empty or old.
-	account   string
-	accountAt time.Time
+	// account names the account of the newest read (claudecli.Auth.Account).
+	account string
 	// spentExe is the executable whose read spent usage, kept only for a
 	// warden whose events cannot be listed: with the listing working the open
 	// event decides.
 	spentExe string
 
 	timer        *core.Timer
-	base         time.Time // when the last interval read began
+	base         time.Time // when the last interval read began, by the calendar
 	lastRecordAt time.Time // when the newest interval read was recorded
 	pending      bool      // an interval read waits for the read under way
 	waitSpec     bool      // an interval read waits for a launch spec
@@ -130,6 +129,8 @@ func (m *Module) Start(c core.Core) error {
 	}
 	m.base = m.lastRecordAt
 	m.arm()
+	// Once every module has started: the accounts are the login module's.
+	c.At(c.Now(), core.Observe, "usage.accounts", m.nameEarlier)
 	return nil
 }
 
@@ -316,29 +317,27 @@ func (m *Module) newest() *reading {
 
 // readIn is what a read's worker is given; readOut what it returns.
 type readIn struct {
-	claude      claudecli.Claude
-	dir         string
-	needAccount bool
+	claude claudecli.Claude
+	dir    string
 }
 
 type readOut struct {
 	res        claudecli.UsageResult
-	account    string
-	accountOK  bool
-	notStarted bool // the login turned out invalid: no read ran
+	login      *claudecli.Auth // nil when it could not be read
+	notStarted bool            // the login turned out invalid: no read ran
 }
 
-// runRead is the worker of a read. It touches no module state.
+// runRead is the worker of a read: whose figures they are, then the figures. It
+// asks for the account each time, since the user can log in to another one at
+// any moment. It touches no module state.
 func runRead(ctx context.Context, in readIn) (readOut, error) {
 	var out readOut
-	if in.needAccount {
-		if a, err := in.claude.AuthStatus(ctx); err == nil {
-			out.account, out.accountOK = a.EmailHash, true
-			if !a.Valid() {
-				out.res = claudecli.UsageResult{Reason: reasonLoginInvalid}
-				out.notStarted = true
-				return out, nil
-			}
+	if a, err := in.claude.Login(ctx); err == nil {
+		out.login = &a
+		if !a.Valid() {
+			out.res = claudecli.UsageResult{Reason: reasonLoginInvalid}
+			out.notStarted = true
+			return out, nil
 		}
 	}
 	out.res = in.claude.Usage(ctx, in.dir)
@@ -364,9 +363,7 @@ func (m *Module) start(trigger string, w *waiter) {
 	if w != nil {
 		m.flight.waiters = append(m.flight.waiters, *w)
 	}
-	now := m.c.Now()
-	in := readIn{claude: cl, dir: m.c.Layout().UsageDir(),
-		needAccount: m.account == "" || now.Sub(m.accountAt) >= accountMaxAge}
+	in := readIn{claude: cl, dir: m.c.Layout().UsageDir()}
 	// A login renewal waits for the read: it may rewrite the login.
 	m.c.Notify(core.NotifyUsageRead, true)
 	core.Go(m.c, "usage.read", workerTimeout, in, runRead, m.finish)
@@ -393,8 +390,8 @@ func (m *Module) finish(out readOut, err error) {
 	if res.ReadAt.IsZero() {
 		res.ReadAt = now
 	}
-	if out.accountOK {
-		m.account, m.accountAt = out.account, now
+	if out.login != nil {
+		m.account = out.login.Account()
 	}
 	rd := reading{UsageResult: res, Account: m.account}
 	if err != nil && !m.repeated(fl.trigger, rd) {
@@ -421,6 +418,39 @@ func (m *Module) finish(out readOut, err error) {
 	if m.pending {
 		m.pending = false
 		m.beginRecord()
+	}
+}
+
+// nameEarlier gives the readings stored under an address alone, as they were
+// before the organisation was part of an account's name, the name of the
+// address's account. The readings of an address that was read with several
+// accounts stay as they are: whose they were nobody can tell.
+func (m *Module) nameEarlier() {
+	err := m.c.Tx(func(tx *store.Tx) error {
+		read, err := core.Accounts(m.c, tx)
+		if err != nil {
+			return err
+		}
+		names := map[string]string{} // by the address; "": it has several
+		for _, r := range read {
+			name := claudecli.Auth{EmailHash: r.EmailHash, OrgHash: r.OrgHash}.Account()
+			if _, more := names[r.EmailHash]; more {
+				name = ""
+			}
+			names[r.EmailHash] = name
+		}
+		for address, name := range names {
+			if name == "" || name == address {
+				continue
+			}
+			if err := renameAccount(tx, address, name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		m.c.Log().WarnErr("usage.account", logx.Code(err, "db_write"), "the earlier readings could not be given their accounts' names")
 	}
 }
 
@@ -561,7 +591,7 @@ func (m *Module) recordTick() {
 	if !keyRecord.Get(m.c.Settings()) {
 		return
 	}
-	m.base = m.c.Now()
+	m.base = clock.Calendar(m.c.Now())
 	if m.flight != nil {
 		m.pending = true
 	} else {

@@ -12,6 +12,7 @@ type Claude interface {
 	Version(ctx context.Context) (Version, error)
 	Help(ctx context.Context) (Help, error)
 	AuthStatus(ctx context.Context) (Auth, error)
+	Login(ctx context.Context) (Auth, error)
 	Verify(ctx context.Context, want Version) (Verified, error)
 	Usage(ctx context.Context, dir string) UsageResult
 	StartLogin(ctx context.Context) (LoginSession, string, error)

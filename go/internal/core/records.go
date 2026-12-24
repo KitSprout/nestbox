@@ -33,6 +33,10 @@ type SessionRecord struct {
 	Updated time.Time
 }
 
+// AccountRead is an account the login was read as, by the hashes of its
+// e-mail address and of its organisation's id, "" when none was given.
+type AccountRead struct{ EmailHash, OrgHash string }
+
 // KnownFolder is a short name the folders module has given, listed or
 // retired, with its path.
 type KnownFolder struct{ Short, Path string }
@@ -61,7 +65,13 @@ func SubscriptionReader(fn func(tx *store.Tx, session string) ([]any, error)) Pa
 	return Part{func(h *handle) { h.w.subscriptionReader = fn }}
 }
 
-// ErrNoReader is the error of Sessions and Folders when no module
+// AccountReader contributes the reader of every account the login was read
+// as.
+func AccountReader(fn func(tx *store.Tx) ([]AccountRead, error)) Part {
+	return Part{func(h *handle) { h.w.accountReader = fn }}
+}
+
+// ErrNoReader is the error of Sessions, Folders and Accounts when no module
 // contributed the reader.
 var ErrNoReader = errors.New("no module keeps these records")
 
@@ -91,6 +101,15 @@ func OwnSubscriptions(c Core, tx *store.Tx, session string) ([]any, error) {
 		return nil, nil
 	}
 	return h.w.subscriptionReader(tx, session)
+}
+
+// Accounts reads every account the login was read as in tx.
+func Accounts(c Core, tx *store.Tx) ([]AccountRead, error) {
+	h, ok := c.(*handle)
+	if !ok || h.w.accountReader == nil {
+		return nil, ErrNoReader
+	}
+	return h.w.accountReader(tx)
 }
 
 // SessionAddresses maps the id and the local id of every recorded session

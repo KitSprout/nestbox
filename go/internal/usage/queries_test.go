@@ -106,7 +106,7 @@ func TestHistoryFiltersByTimeLoginKindAndLimit(t *testing.T) {
 	w.SetUsage(two)
 	h.Advance(10 * time.Minute)
 	w.SetAuth(claudecli.Auth{LoggedIn: true, Method: claudecli.MethodClaudeAI, EmailHash: "ffffffff00000000"})
-	h.Advance(time.Hour) // the account is read again after an hour
+	h.Advance(time.Hour)
 	all := history(t, h, usage.HistoryArgs{})
 	if len(all.Records) != 8 || all.Truncated {
 		t.Fatalf("%d records", len(all.Records))
@@ -130,10 +130,10 @@ func TestHistoryFiltersByTimeLoginKindAndLimit(t *testing.T) {
 	if len(r.Records) != 7 || len(r.Records[0].Quotas) != 1 || r.Records[0].Quotas[0].Kind != "seven_day" {
 		t.Fatalf("a kind keeps the readings that have it and its quotas only: %d %+v", len(r.Records), r.Records[0].Quotas)
 	}
-	if r := history(t, h, usage.HistoryArgs{Login: "FFFFFFFF"}); len(r.Records) != 2 || *r.Records[0].Login != "ffffffff" {
+	if r := history(t, h, usage.HistoryArgs{Login: "FFFFFFFF"}); len(r.Records) != 6 || *r.Records[0].Login != "ffffffff" {
 		t.Fatalf("%+v", r.Records)
 	}
-	if r := history(t, h, usage.HistoryArgs{Login: "01234567"}); len(r.Records) != 6 {
+	if r := history(t, h, usage.HistoryArgs{Login: "01234567"}); len(r.Records) != 2 {
 		t.Fatalf("%d", len(r.Records))
 	}
 }

@@ -17,8 +17,12 @@ const blockUntilLimit = 10 * time.Second
 
 // Fake is a clock.Clock that moves only when told to.
 type Fake struct {
-	mu      sync.Mutex
-	now     time.Time
+	mu  sync.Mutex
+	now time.Time
+	// host says that Now carries a monotonic reading; awake is that reading:
+	// the time passed but for Sleep and SetBack.
+	host    bool
+	awake   time.Duration
 	waiters []*waiter
 	seq     int
 	changed chan struct{} // closed and replaced whenever the waiters change
@@ -37,11 +41,48 @@ func New(start time.Time) *Fake {
 	return &Fake{now: start, changed: make(chan struct{})}
 }
 
+// NewHost is New with a clock like that of a real host: Now carries a
+// monotonic reading, as time.Now does, so what lies between two of its times is
+// the time the host was awake, while the times themselves are the wall clock's
+// (go doc time, "Monotonic Clocks").
+func NewHost(start time.Time) *Fake {
+	f := New(start)
+	f.host = true
+	return f
+}
+
 // Now returns the fake time.
 func (f *Fake) Now() time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.host {
+		return withReading(f.now, f.awake)
+	}
 	return f.now
+}
+
+// Sleep is d of sleep of the host: the wall clock goes on, the monotonic
+// reading and the timers stand still.
+func (f *Fake) Sleep(d time.Duration) { f.shift(d) }
+
+// SetBack is somebody setting the wall clock back by d: the monotonic reading
+// and the timers go on as if nothing had happened.
+func (f *Fake) SetBack(d time.Duration) { f.shift(-d) }
+
+// shift moves the wall clock alone.
+func (f *Fake) shift(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.now = f.now.Add(d)
+	for _, w := range f.waiters {
+		w.at = w.at.Add(d)
+	}
+}
+
+// moveLocked moves the clock on to t.
+func (f *Fake) moveLocked(t time.Time) {
+	f.awake += t.Sub(f.now)
+	f.now = t
 }
 
 // NewTimer returns a timer that fires once the fake time passes d from now; a
@@ -127,7 +168,7 @@ func (f *Fake) AdvanceTo(end time.Time) {
 		if next == nil {
 			break
 		}
-		f.now = next.at
+		f.moveLocked(next.at)
 		if next.period > 0 {
 			next.at = next.at.Add(next.period)
 		} else {
@@ -145,8 +186,8 @@ func (f *Fake) AdvanceTo(end time.Time) {
 		default: // like time.Ticker, a slow reader loses ticks
 		}
 	}
-	if end.After(f.now) {
-		f.now = end
+	if end = end.Round(0); end.After(f.now) {
+		f.moveLocked(end)
 	}
 	f.notifyLocked()
 	f.mu.Unlock()

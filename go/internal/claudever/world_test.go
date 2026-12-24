@@ -175,6 +175,7 @@ type setup struct {
 	world   func(*world)
 	claude  func(c core.Core, exe string) (claudecli.Claude, error)
 	after   core.Module // a module started after this one
+	laptop  bool        // the host's clock is one whose host can sleep
 }
 
 func newEnv(t *testing.T, s setup) *env {
@@ -205,7 +206,7 @@ func newEnv(t *testing.T, s setup) *env {
 	if s.after != nil {
 		mods = append(mods, s.after)
 	}
-	e.Harness = coretest.New(t, coretest.Options{Folders: folders, Before: func(l layout.Layout) {
+	e.Harness = coretest.New(t, coretest.Options{Folders: folders, HostClock: s.laptop, Before: func(l layout.Layout) {
 		plant(t, l, oldV, content(oldV))
 		if s.before != nil {
 			s.before(l)

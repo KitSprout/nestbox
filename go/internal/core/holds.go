@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
@@ -204,7 +205,7 @@ func (w *Warden) whenIdle(folder string, a whenidle.Action) {
 			return
 		}
 	}
-	wt := whenidle.Wait{Folder: folder, Action: a, Since: w.clk.Now()}
+	wt := whenidle.Wait{Folder: folder, Action: a, Since: clock.Calendar(w.clk.Now())} // told after days
 	w.saveWait(wt, func() {
 		for _, x := range w.waits[folder] {
 			if x.Same(a) {

@@ -646,3 +646,16 @@ func TestAChangeConfirmedByASessionNamesItsAddressBesideTheRecordedCaller(t *tes
 		t.Errorf("terminal: %q, address %q", term.ConfirmedBy, term.ConfirmedByAddress)
 	}
 }
+
+func TestAPendingChangeExpiresByTheCalendar(t *testing.T) {
+	k := newModeKind()
+	h := coretest.New(t, coretest.Options{NoKeeper: true, HostClock: true}, k)
+	p := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, proposeArgs("web", "plan")))
+	h.Clock.Sleep(25 * time.Hour)
+	h.Advance(time.Minute)
+	var st change.StateReply
+	h.Decode(h.Call(coretest.Other(), false, coredecl.OpStatus, change.IDArgs{ID: p.ID}), &st)
+	if st.State != "expired" {
+		t.Fatalf("a day after it was proposed, most of it asleep: %+v", st)
+	}
+}

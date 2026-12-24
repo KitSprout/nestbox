@@ -36,6 +36,9 @@ const Name = "selfupdate"
 const (
 	// releaseCheckRetry is the retry of an unfinished release check.
 	releaseCheckRetry = time.Hour
+	// checkWait is how long a check that falls due while one runs waits
+	// before it looks again.
+	checkWait = time.Minute
 	// repairCheckInterval is the time between checks of the executables the
 	// host relies on, and the retry of an unfinished repair.
 	repairCheckInterval = time.Hour

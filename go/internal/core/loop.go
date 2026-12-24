@@ -1,7 +1,6 @@
 package core
 
 import (
-	"container/heap"
 	"context"
 	"errors"
 	"fmt"
@@ -66,12 +65,15 @@ func (q *queue) workers(delta int) int {
 // Timer is a timer of the loop. Stop cancels it; a stopped or fired timer is
 // re-armed with a new At.
 type Timer struct {
-	due   time.Time
+	due time.Time
+	// awake is when the host will have been awake for as long as the timer
+	// had left when it was armed.
+	awake time.Time
 	phase Phase
 	seq   uint64
 	name  string
 	f     func()
-	index int // in the heap; -1 when not armed
+	index int // among the armed timers; -1 when not armed
 	w     *Warden
 }
 
@@ -80,7 +82,7 @@ func (t *Timer) Stop() bool {
 	if t == nil || t.index < 0 {
 		return false
 	}
-	heap.Remove(&t.w.timers, t.index)
+	t.w.disarm(t)
 	t.w.armClock()
 	return true
 }
@@ -88,72 +90,77 @@ func (t *Timer) Stop() bool {
 // Due is the time the timer fires.
 func (t *Timer) Due() time.Time { return t.due }
 
-type timerHeap []*Timer
+// left is the time until the timer is due, by the clock its time is meant for:
+// a time from Now by the time the host is awake, a time by the calendar
+// (clock.Calendar) by the wall clock. A wall clock set back does not hold up a
+// timer by the calendar: it is due at the latest once the host has been awake
+// for as long as it had left. A handler that then finds nothing to do by the
+// calendar arms it again with time left.
+func (t *Timer) left(now time.Time) time.Duration {
+	return min(t.due.Sub(now), t.awake.Sub(now))
+}
 
-func (h timerHeap) Len() int { return len(h) }
-func (h timerHeap) Less(i, j int) bool {
-	if !h[i].due.Equal(h[j].due) {
-		return h[i].due.Before(h[j].due)
+// before says whether the timer runs before u in a tick at now: the one that
+// has been due for longer, then by phase, then in the order they were armed.
+func (t *Timer) before(u *Timer, now time.Time) bool {
+	if a, b := t.left(now), u.left(now); a != b {
+		return a < b
 	}
-	if h[i].phase != h[j].phase {
-		return h[i].phase < h[j].phase
+	if t.phase != u.phase {
+		return t.phase < u.phase
 	}
-	return h[i].seq < h[j].seq
-}
-func (h timerHeap) Swap(i, j int) {
-	h[i], h[j] = h[j], h[i]
-	h[i].index, h[j].index = i, j
-}
-func (h *timerHeap) Push(x any) {
-	t := x.(*Timer)
-	t.index = len(*h)
-	*h = append(*h, t)
-}
-func (h *timerHeap) Pop() any {
-	old := *h
-	t := old[len(old)-1]
-	old[len(old)-1] = nil
-	t.index = -1
-	*h = old[:len(old)-1]
-	return t
+	return t.seq < u.seq
 }
 
 // at arms a timer of the loop.
 func (w *Warden) at(t time.Time, p Phase, name string, f func()) *Timer {
 	w.seq++
-	tm := &Timer{due: t, phase: p, seq: w.seq, name: name, f: f, w: w, index: -1}
-	heap.Push(&w.timers, tm)
+	now := w.clk.Now()
+	tm := &Timer{due: t, awake: now.Add(t.Sub(now)), phase: p, seq: w.seq, name: name, f: f, w: w, index: len(w.timers)}
+	w.timers = append(w.timers, tm)
 	w.armClock()
 	return tm
 }
 
-// armClock keeps one clock timer for the earliest due loop timer. When it
-// fires it posts a tick; the tick runs every due timer in order of due time,
-// phase and registration.
+// disarm takes a timer out of the armed ones.
+func (w *Warden) disarm(t *Timer) {
+	last := len(w.timers) - 1
+	w.timers[t.index] = w.timers[last]
+	w.timers[t.index].index = t.index
+	w.timers[last] = nil
+	w.timers = w.timers[:last]
+	t.index = -1
+}
+
+// calendarLook is how long the loop waits at most on a host's own clock. Its
+// clock timer stands still while the host sleeps, so what came due by the
+// calendar meanwhile is found by looking.
+const calendarLook = time.Minute
+
+// armClock keeps one clock timer for the timer that is due next. When it fires
+// it posts a tick, which runs every timer that is due.
 func (w *Warden) armClock() {
-	if len(w.timers) == 0 {
-		if w.clockTimer != nil {
-			w.clockTimer.Stop()
-			w.clockTimer = nil
-		}
-		return
-	}
-	due := w.timers[0].due
-	if w.clockTimer != nil && w.clockDue.Equal(due) {
-		return
-	}
 	if w.clockTimer != nil {
 		w.clockTimer.Stop()
+		w.clockTimer = nil
 	}
-	w.clockDue = due
-	d := due.Sub(w.clk.Now())
-	if d <= 0 {
+	if len(w.timers) == 0 {
+		return
+	}
+	now := w.clk.Now()
+	next := w.timers[0].left(now)
+	for _, t := range w.timers[1:] {
+		next = min(next, t.left(now))
+	}
+	if next <= 0 {
 		// Due already: tick after the current message.
-		w.clockTimer, w.clockDue = nil, time.Time{}
 		w.q.post(w.tick)
 		return
 	}
-	w.clockTimer = w.clk.AfterFunc(d, func() { w.q.post(w.tick) })
+	if now != clock.Calendar(now) {
+		next = min(next, calendarLook)
+	}
+	w.clockTimer = w.clk.AfterFunc(next, func() { w.q.post(w.tick) })
 }
 
 func (w *Warden) tick() {
@@ -167,8 +174,18 @@ func (w *Warden) tick() {
 	// Only the timers armed before this tick run in it: one that re-arms
 	// itself at a time already past runs in the next tick, so the loop's
 	// other messages and its runaway bound see it.
-	for n := len(w.timers); n > 0 && len(w.timers) > 0 && !w.timers[0].due.After(now); n-- {
-		t := heap.Pop(&w.timers).(*Timer)
+	var due []*Timer
+	for _, t := range w.timers {
+		if t.left(now) <= 0 {
+			due = append(due, t)
+		}
+	}
+	sort.Slice(due, func(i, j int) bool { return due[i].before(due[j], now) })
+	for _, t := range due {
+		if t.index < 0 {
+			continue // stopped by one that ran before it
+		}
+		w.disarm(t)
 		w.handle("core.timer", t.name, t.f)
 	}
 	w.armClock()
