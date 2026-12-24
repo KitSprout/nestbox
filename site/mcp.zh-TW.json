@@ -124,8 +124,8 @@
     "to": "搜尋這台主機的對話，含已結束、已封存與已移除資料夾的；可依資料夾、最後訊號時間、狀態與標題字詞。"
   },
   "send/doc": {
-    "en": "Send a message to another session or folder on this host and learn whether the receiver subscribes.",
-    "to": "傳訊息給這台主機上的另一個對話或資料夾，並得知對方有沒有訂閱。"
+    "en": "Send a message to another session, folder or extension on this host and learn whether the receiver subscribes.",
+    "to": "傳訊息給這台主機上的另一個對話、資料夾或擴充功能，並得知對方有沒有訂閱。"
   },
   "sent_status/doc": {
     "en": "Show the state of the messages this session sent: unread, read or claimed by whom, done with its reply, or refused.",
