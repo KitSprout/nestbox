@@ -36,6 +36,9 @@ type session struct {
 	// ctxRead: the context was read from the transcript since this start
 	// (not stored).
 	ctxRead bool
+	// spoken are the user's prompts of the turn under way; nil outside one
+	// (not stored: after a restart their count stands).
+	spoken *spoken
 }
 
 const sessionColumns = `id, local_id, address, folder, seq, title, titled, kind, state, track, transcript, created, ended`

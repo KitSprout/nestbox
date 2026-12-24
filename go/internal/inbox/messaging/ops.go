@@ -201,7 +201,7 @@ func deliveryNote(n *extension.Next) string {
 	case n == nil:
 		return " (no subscription of the receiver brings it in; the message waits until it queries its inbox)"
 	case n.What == extension.NextTurn:
-		return " (the receiver's subscription brings it in at its next turn)"
+		return " (the receiver's subscription brings it in at the user's next turn there)"
 	case n.What == extension.NextSession:
 		return " (the receiver's subscription brings it in when a new session starts there)"
 	}

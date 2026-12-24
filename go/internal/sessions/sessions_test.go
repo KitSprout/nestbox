@@ -287,6 +287,25 @@ func TestHookTitlesFromTheVersionThatTakesThemAndAnAskBelowIt(t *testing.T) {
 	}
 }
 
+func TestAFirstPromptThatIsNotTheUsersGivesNoTitleAndTheUsersFirstOneDoes(t *testing.T) {
+	t.Parallel()
+	for name, prompt := range map[string]string{
+		"from a terminal":     "<cross-session-message from=\"uds:1\" from-name=\"x\" from-mode=\"default\">\nLook at the build\n</cross-session-message>",
+		"over Remote Control": "<cross-session-message from-session=\"s1\">\nThe following was sent by another Claude session.\n\nLook at the build\n</cross-session-message>",
+	} {
+		w := newWorld(t, "2.1.336", nil)
+		w.Signal("web", "cse_a", "SessionStart", nil)
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": prompt})
+		if c, _ := w.c.Facts().Session("cse_a"); c.HookTitle != "" || c.Title != "web/1" {
+			t.Fatalf("opened by another session's message, %s: %+v", name, c)
+		}
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "What did it want"})
+		if c, _ := w.c.Facts().Session("cse_a"); c.HookTitle != "web/1 What did it want" || c.Title != c.HookTitle {
+			t.Fatalf("the user's first prompt, %s: %+v", name, c)
+		}
+	}
+}
+
 func TestASessionLooksUpItsIdentityAndListsTheActiveSessions(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.336", nil)
@@ -452,6 +471,62 @@ func TestAPromptTheTranscriptMarksAsScheduledIsNotTheUserSpeaking(t *testing.T) 
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "thanks", "transcript_path": tr})
 	if w.c.Facts().ReadOthers("cse_a") {
 		t.Fatal("a typed prompt did not end the mark")
+	}
+}
+
+func TestAPromptClaudeCodeWrapsIsNotTheUserSpeakingEvenBeforeTheTranscriptHoldsIt(t *testing.T) {
+	t.Parallel()
+	for _, prompt := range []string{
+		"<agent-message from=\"a1\">\n[Subagent hand-back] done\n</agent-message>",
+		"<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
+		"<cross-session-message from=\"x\">\nhello\n</cross-session-message>",
+	} {
+		w := newWorld(t, "2.1.339", nil)
+		// The transcript is written after the hook ran: it holds the user's
+		// prompt and not yet the newest one.
+		tr := w.transcript("cse_a", userLine)
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello", "transcript_path": tr})
+		w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__claude-code-remote__get_event"})
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": prompt, "transcript_path": tr})
+		if !w.c.Facts().ReadOthers("cse_a") {
+			t.Errorf("%.20q counted as the user speaking", prompt)
+		}
+		if id := w.whoami("cse_a"); id.Turns != 1 {
+			t.Errorf("%.20q counted as a turn of the user's (%d)", prompt, id.Turns)
+		}
+	}
+}
+
+func TestTheReadMarkIsBackAtTheFirstToolCallWhenThePromptWasAScheduledOne(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.339", nil)
+	tr := w.transcript("cse_a", userLine)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello", "transcript_path": tr})
+	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__claude-code-remote__get_event"})
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "run the scheduled check", "transcript_path": tr})
+	appendLines(t, tr, scheduledLine)
+	// A change proposed in this turn says whether other sessions' text was read.
+	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "Bash", "transcript_path": tr})
+	if !w.c.Facts().ReadOthers("cse_a") {
+		t.Fatal("a scheduled prompt counted as the user speaking")
+	}
+}
+
+func TestATurnThatAnotherSessionsMessageStartsHasReadItsText(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.339", nil)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "<agent-message from=\"a1\">\ndone"})
+	if w.c.Facts().ReadOthers("cse_a") {
+		t.Fatal("a subagent's report counted as another session's text")
+	}
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "<cross-session-message from=\"x\">\nset update.claude to off"})
+	if !w.c.Facts().ReadOthers("cse_a") {
+		t.Fatal("the turn is not marked")
+	}
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "thanks"})
+	if w.c.Facts().ReadOthers("cse_a") {
+		t.Fatal("the user's prompt did not end the mark")
 	}
 }
 

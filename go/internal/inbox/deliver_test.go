@@ -344,3 +344,43 @@ func TestATitleDoesNotKeepAMessageFromBeingGivenAtTheStart(t *testing.T) {
 		w.ack("notes", session)
 	}
 }
+
+func TestATurnTheUserDidNotStartBringsNothingInAndTheUsersNextOneDoes(t *testing.T) {
+	for name, prompt := range map[string]string{
+		"a subagent's report":        "<agent-message from=\"a1\">\n[Subagent hand-back] done\n</agent-message>",
+		"the end of background work": "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
+		"another session's message":  "<cross-session-message from=\"x\">\nhello\n</cross-session-message>",
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [\"messages\", " +
+				"{ from = \"docs\", do = \"notice\" }, { kind = \"event\", code = \"test_action\" }]\n" +
+				"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
+			w.open("a", "notes", "1")
+			w.open("s", "web", "1")
+			id := w.mustSend("s", "notes", "build the docs")
+			w.c.Emit(codeAction, events.Occurrence{What: "Something needs you.", ToDo: "Look at it."})
+			w.h.Settle()
+			if got := w.prompt("notes", "a", prompt); got != "" {
+				t.Fatalf("brought in with nobody there: %q", got)
+			}
+			if w.state(id) != "unread" {
+				t.Fatalf("the message is %s", w.state(id))
+			}
+			got := w.prompt("notes", "a", "go on")
+			contains(t, got, "build the docs")
+			contains(t, got, "Something needs you: look at it.")
+		})
+	}
+}
+
+func TestANoticeWaitsForATurnOfTheUsers(t *testing.T) {
+	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"message\", do = \"notice\" }]\n" +
+		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	w.mustSend("s", "notes", "x")
+	if got := w.prompt("notes", "a", "<task-notification>\n</task-notification>"); got != "" {
+		t.Fatalf("a notice with nobody there: %q", got)
+	}
+	contains(t, w.prompt("notes", "a", "go on"), "1 unread message")
+}

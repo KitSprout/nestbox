@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"nestbox/internal/core/hooktext"
 )
 
 // tailBytes is how much of the end of a file is read: well beyond the
@@ -139,29 +141,24 @@ func (r promptRecord) text() string {
 	return b.String()
 }
 
-// promptTailBytes is how much of a transcript's end is read for the record
-// of the prompt just submitted.
+// of tells whether the record is the prompt's. Around a line that a local
+// program wrote to the session Claude Code puts words of its own.
+func (r promptRecord) of(prompt string) bool {
+	t := r.text()
+	if t == prompt {
+		return true
+	}
+	rest, ok := strings.CutPrefix(t, hooktext.Lead+"\n"+prompt)
+	return ok && r.systemPrompt() && (rest == "" || rest[0] == '\n')
+}
+
+// promptTailBytes is how much of a transcript's end is read for its last
+// record.
 const promptTailBytes = 64 << 10
 
-// lastUserRecord finds the newest user record whose text is prompt in the
-// end of the transcript.
-func lastUserRecord(path, prompt string) (promptRecord, bool) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return promptRecord{}, false
-	}
-	lines, _, _, err := linesFrom(path, max(0, info.Size()-promptTailBytes))
-	if err != nil {
-		return promptRecord{}, false
-	}
-	for i := len(lines) - 1; i >= 0; i-- {
-		var r promptRecord
-		if json.Unmarshal([]byte(lines[i]), &r) == nil && r.Type == "user" && r.text() == prompt {
-			return r, true
-		}
-	}
-	return promptRecord{}, false
-}
+// PromptAhead is how far on a prompt's record is looked for, in bytes: Claude
+// Code writes it before what the turn does.
+const PromptAhead = 1 << 20
 
 func records(path string) ([]record, []int64, error) {
 	lines, offs, _, err := linesFrom(path, 0)
@@ -693,11 +690,46 @@ func FindTranscript(named string, places []string, start time.Time) string {
 	return found
 }
 
-// PromptFromSystem finds the newest user record of the transcript at path
-// whose text is prompt and tells whether Claude Code sent it by itself
-// rather than the user; found is false when the transcript cannot be read or
-// holds no such record.
-func PromptFromSystem(path, prompt string) (system, found bool) {
-	r, ok := lastUserRecord(path, prompt)
-	return ok && r.systemPrompt(), ok
+// PromptMark is where in the transcript at path to look for the record of the
+// prompt just submitted: from its last record on, which may already be it.
+func PromptMark(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	_, offs, _, err := linesFrom(path, max(0, info.Size()-promptTailBytes))
+	if err != nil || len(offs) == 0 {
+		return info.Size()
+	}
+	return offs[len(offs)-1]
+}
+
+// PromptSince looks for the record of a prompt in the transcript at path from
+// the offset from on. system tells whether Claude Code sent it by itself
+// rather than the user; found is false while the transcript cannot be read or
+// holds no such record, and the next look then begins at next.
+func PromptSince(path string, from int64, prompt string) (system, found bool, next int64) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, false, from
+	}
+	defer f.Close()
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return false, false, from
+	}
+	b, err := io.ReadAll(io.LimitReader(f, PromptAhead))
+	if err != nil {
+		return false, false, from
+	}
+	end := bytes.LastIndexByte(b, '\n') + 1
+	if end == 0 && len(b) == PromptAhead {
+		end = len(b) // one record longer than that: not a prompt's
+	}
+	for _, l := range strings.Split(string(b[:end]), "\n") {
+		var r promptRecord
+		if json.Unmarshal([]byte(l), &r) == nil && r.Type == "user" && r.of(prompt) {
+			return r.systemPrompt(), true, from
+		}
+	}
+	return false, false, from + int64(end)
 }

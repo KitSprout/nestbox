@@ -1,16 +1,18 @@
 package inbox
 
-// Delivery: at a turn's start the hook brings in what the session's
-// subscriptions match with when turn, at a new session's start what
-// they match with when start. A message given in full waits for the hook's
-// report that the text reached Claude Code; it is then read by the
-// session, and without the report it is simply unread again after
+// Delivery: at the start of a turn of the user's the hook brings in what the
+// session's subscriptions match with when turn, at a new session's start what
+// they match with when start; a turn that Claude Code starts by itself, such
+// as at a subagent's report, brings nothing in. A message given in full waits
+// for the hook's report that the text reached Claude Code; it is then read by
+// the session, and without the report it is simply unread again after
 // deliveryAckWait (nothing was written meanwhile, so a restart loses
 // nothing). A notice leaves the message unread and is given once per message
 // and session.
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -40,12 +42,28 @@ type pending struct {
 	timer *core.Timer
 }
 
+// onPrompt notes whether the turn that begins is the user's. The hook sends
+// its signal before it asks for the turn's text.
+func (m *Module) onPrompt(s core.Signal) {
+	var in struct {
+		Prompt string `json:"prompt"`
+	}
+	if json.Unmarshal(s.Payload, &in) == nil && !hooktext.FromUser(in.Prompt) {
+		m.away[s.Session] = true
+		return
+	}
+	delete(m.away, s.Session)
+}
+
 // textPart is the inbox's part of the session-start and turn-start text.
 func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	var when string
 	budget := turnTextMax
 	switch r.Event {
 	case eventTurnStart:
+		if m.away[r.Session] {
+			return hooktext.Piece{} // nobody is there: what waits stays for the user's next turn
+		}
 		when = events.WhenTurn
 	case eventSessionStart:
 		when, budget = events.WhenStart, startMessagesTextMax

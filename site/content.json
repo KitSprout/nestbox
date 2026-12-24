@@ -68,7 +68,7 @@
   "asis.version-switching": "Version switching",
   "asis.file-protection": "File protection",
   "inbox.one-inbox-host-output": "One inbox on the host,<br>and output for programs",
-  "inbox.unlike-claude-code-own": "Unlike Claude Code's own messages, a task can be addressed to a folder, not only to one session, and waits in the host's inbox, on disk. A session that subscribes in that folder picks it up at its next turn, and you follow its progress and read the reply. Every command also prints JSON, and a state file is written for other programs.",
+  "inbox.unlike-claude-code-own": "Unlike Claude Code's own messages, a task can be addressed to a folder, not only to one session, and waits in the host's inbox, on disk. A session that subscribes in that folder picks it up at your next turn there, and you follow its progress and read the reply. Every command also prints JSON, and a state file is written for other programs.",
   "inbox.schedules-triggers-that-start": "Schedules and triggers that start work in a folder, and an endpoint where other programs and services send messages in.",
   "inbox.sends": "Sends",
   "inbox.progress": "In progress",

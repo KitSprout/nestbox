@@ -47,6 +47,10 @@ type Module struct {
 	pending map[string]*pending
 	// eventGiven are the events given to each session at a turn.
 	eventGiven map[string]map[int64]bool
+	// away are the sessions whose newest prompt is not the user's: that turn
+	// brings nothing in. In memory only: a prompt nestbox did not see counts
+	// as the user's.
+	away map[string]bool
 	// rulesWarned are the rules (by folder and line) already announced as
 	// naming a folder that is not listed.
 	rulesWarned map[string]bool
@@ -83,6 +87,7 @@ func (*Module) Name() string { return Name }
 func (m *Module) Start(c core.Core) error {
 	m.c = c
 	m.sent, m.pending, m.eventGiven = map[string][]time.Time{}, map[string]*pending{}, map[string]map[int64]bool{}
+	m.away = map[string]bool{}
 	c.Handle(OpList, m.listOp)
 	c.Handle(OpRead, m.readOp)
 	c.Handle(OpMark, m.markOp)
@@ -98,6 +103,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyExtensionCalled, core.Act, m.onExtensionCalled))
 	messaging.Start(c, inboxSide{m})
 	c.Changes().Register(change.Kind{Name: KindDelete, Content: IDArgs{}, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
+	c.On(core.OnSignal(eventTurnStart, core.Act, m.onPrompt))
 	c.Contribute(core.TextPart(m.textPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.ImpactPart(m.impact))
@@ -126,6 +132,7 @@ func (m *Module) onSession(ch facts.Change) {
 func (m *Module) sessionEnded(session string) {
 	now := m.c.Now()
 	delete(m.eventGiven, session)
+	delete(m.away, session)
 	for ext, list := range m.called {
 		m.called[ext] = slices.DeleteFunc(list, func(s string) bool { return s == session })
 	}
