@@ -204,3 +204,31 @@ func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 	}
 	return out, rows.Err()
 }
+
+// readTalks reads a folder's sessions as conversations, as the core's reader
+// of them.
+func readTalks(tx *store.Tx, folder string) ([]core.Talk, error) {
+	rows, err := tx.Query(`SELECT `+sessionColumns+` FROM sessions WHERE folder = ? AND state <> ?`, folder, stateFolderRemoved)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []core.Talk
+	for rows.Next() {
+		cv, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		t := core.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind == kindService,
+			Idle: cv.tr.Activity == Idle, Said: cv.tr.SaidAt, Prompted: cv.tr.prompted(), Started: cv.created, Mode: cv.tr.Mode,
+			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived}
+		if cv.tr.AnsweredAt.After(t.Said) {
+			t.Said = cv.tr.AnsweredAt
+		}
+		if cv.tr.Context != nil {
+			t.Tokens = cv.tr.Context.Used
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}

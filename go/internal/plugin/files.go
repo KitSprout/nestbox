@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"nestbox/internal/core/question"
 	"nestbox/internal/fsx"
 )
 
@@ -62,6 +63,7 @@ var hookGroups = []hookGroup{
 	{Event: "Notification", Matcher: "permission_prompt|elicitation_dialog", Seconds: hookTimeoutSeconds},
 	{Event: "Notification", Matcher: "elicitation_complete|elicitation_response", Seconds: hookTimeoutSeconds},
 	{Event: "PreToolUse", Matcher: "*", Async: true, Seconds: hookTimeoutSeconds},
+	{Event: "PostToolUse", Matcher: question.Tool, Seconds: hookTimeoutSeconds},
 	{Event: "ConfigChange", Seconds: hookTimeoutSeconds},
 	{Event: "SessionEnd", Seconds: hookTimeoutSeconds},
 }

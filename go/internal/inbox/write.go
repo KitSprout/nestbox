@@ -132,6 +132,8 @@ func (m *Module) write(d Draft, skipScope bool) (WriteReply, error) {
 		out.Delivery = deliveryOf(out.Next)
 		if r.Target.Type == TargetExtension {
 			tx.AfterCommit(m.hand.Look)
+		} else {
+			tx.AfterCommit(m.ask.Look)
 		}
 		return nil
 	})

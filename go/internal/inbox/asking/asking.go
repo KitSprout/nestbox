@@ -1,0 +1,468 @@
+package asking
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	"nestbox/internal/claudecli"
+	"nestbox/internal/core"
+	line "nestbox/internal/core/question"
+	"nestbox/internal/logx"
+	"nestbox/internal/store"
+)
+
+// kindQuestion is a question to the user, among the kinds of handover the
+// table inbox_progress keeps: a row for each message the question named, with
+// the asked session as receiver, when its line was sent and how far it is.
+const kindQuestion = "question"
+
+// Side is what the inbox gives: the messages of each folder that wait and that
+// a subscription brings in full into a session at the user's next turn.
+type Side interface {
+	Waiting(tx *store.Tx) (map[string][]Message, error)
+	// Senders names who sent the messages.
+	Senders(tx *store.Tx, ids []string) (string, error)
+}
+
+// Host is what the package asks of Claude Code; the tests give their own.
+type Host struct {
+	Open func() map[string]claudecli.OpenSession
+	Send func(ctx context.Context, socket, text string) error
+	// Quick, when set, stands for the set time and for retry: the test build's
+	// scenarios cannot wait an hour.
+	Quick time.Duration
+}
+
+// Service asks the questions.
+type Service struct {
+	c     core.Core
+	side  Side
+	host  Host
+	timer *core.Timer
+	// from is when the first look is made: what the user said while no warden
+	// ran is read by then.
+	from time.Time
+	// reading: the sessions' records are being read; the plan made with them
+	// takes in what changed meanwhile.
+	reading bool
+	// open are the questions whose answer is still to come, by session.
+	open map[string]*pending
+}
+
+// pending is a question whose answer is still to come.
+type pending struct {
+	at    time.Time // when its line was sent
+	taken bool      // its hook took the line; after a restart of the warden, perhaps
+}
+
+// New is the service over the inbox's side.
+func New(c core.Core, side Side, host Host) *Service {
+	if host.Open == nil {
+		dir := c.Layout().ConfigDir
+		host.Open = func() map[string]claudecli.OpenSession { return claudecli.OpenSessions(dir) }
+	}
+	if host.Send == nil {
+		host.Send = claudecli.SendLine
+	}
+	s := &Service{c: c, side: side, host: host, open: map[string]*pending{}}
+	s.from = c.Now().Add(s.retry())
+	if err := c.Tx(func(tx *store.Tx) error {
+		rows, err := readRows(tx)
+		for _, r := range rows {
+			if r.stage != stageAnswered {
+				s.open[r.session] = &pending{at: r.at, taken: true}
+			}
+		}
+		return err
+	}); err != nil {
+		c.Log().WarnErr("inbox.ask", logx.Code(err, "db_read"), "the questions asked before could not be read")
+	}
+	return s
+}
+
+// after is the set time; false while the setting is off.
+func (s *Service) after() (time.Duration, bool) {
+	v := line.After.Get(s.c.Settings())
+	if s.host.Quick > 0 {
+		v.V = s.host.Quick
+	}
+	return v.V, !v.Off
+}
+
+func (s *Service) retry() time.Duration {
+	if s.host.Quick > 0 {
+		return s.host.Quick
+	}
+	return retry
+}
+
+// Look asks what is due and sets the time to look again. It is called whenever
+// something changed that the plan rests on.
+func (s *Service) Look() {
+	s.timer.Stop()
+	s.timer = nil
+	if _, on := s.after(); !on {
+		return
+	}
+	if s.from.After(s.c.Now()) {
+		s.at(s.from)
+		return
+	}
+	if s.reading {
+		return
+	}
+	if qs, needs := s.plans(nil); !needs {
+		s.ask(qs)
+		return
+	}
+	s.reading = true
+	core.Go(s.c, "asking.sessions", ackWait, s.host.Open,
+		func(_ context.Context, read func() map[string]claudecli.OpenSession) (map[string]claudecli.OpenSession, error) {
+			return read(), nil
+		},
+		func(open map[string]claudecli.OpenSession, err error) {
+			s.reading = false
+			if open == nil {
+				open = map[string]claudecli.OpenSession{}
+			}
+			if _, on := s.after(); err != nil || !on {
+				s.at(s.c.Now().Add(s.retry()))
+				return
+			}
+			qs, _ := s.plans(open)
+			s.ask(qs)
+		})
+}
+
+func (s *Service) at(t time.Time) {
+	if s.timer != nil && !t.Before(s.timer.Due()) {
+		return
+	}
+	s.timer.Stop()
+	s.timer = s.c.At(t, core.Act, "asking", s.Look)
+}
+
+// plans makes every folder's plan and sets the time to look again.
+func (s *Service) plans(open map[string]claudecli.OpenSession) (qs []question, needs bool) {
+	after, _ := s.after()
+	// Whether a line is let in is read from files: once for a plan.
+	takes := map[[2]string]bool{}
+	w := world{now: s.c.Now(), after: after, retry: s.retry(), open: open, takes: func(folder, mode string) bool {
+		k := [2]string{folder, mode}
+		if _, known := takes[k]; !known {
+			takes[k] = core.TakesLine(s.c, folder, mode)
+		}
+		return takes[k]
+	}}
+	err := s.c.Tx(func(tx *store.Tx) error {
+		fs, err := s.folders(tx)
+		for _, f := range fs {
+			q, look, n := w.plan(f)
+			needs = needs || n
+			if q != nil {
+				qs = append(qs, *q)
+			}
+			if !look.IsZero() {
+				s.at(look)
+			}
+		}
+		return err
+	})
+	if err != nil {
+		s.c.Log().WarnErr("inbox.ask", logx.Code(err, "db_read"), "the messages to ask about could not be read")
+		return nil, false
+	}
+	return qs, needs
+}
+
+func (s *Service) folders(tx *store.Tx) ([]folderPlan, error) {
+	waiting, err := s.side.Waiting(tx)
+	if err != nil || len(waiting) == 0 {
+		return nil, err
+	}
+	rows, err := readRows(tx)
+	if err != nil {
+		return nil, err
+	}
+	var out []folderPlan
+	for name, ms := range waiting {
+		f := folderPlan{name: name, messages: ms}
+		if f.talks, err = core.Talks(s.c, tx, name); err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			if slices.ContainsFunc(ms, func(m Message) bool { return m.ID == r.message }) {
+				f.rows = append(f.rows, r)
+			}
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// ask sends the questions' lines. Their rows are written first, so a restart
+// in between sends none twice, and taken back when a line cannot be sent.
+func (s *Service) ask(qs []question) {
+	for _, q := range qs {
+		at := s.c.Now().Truncate(time.Millisecond)
+		if err := s.c.Tx(func(tx *store.Tx) error { return name(tx, q.session, at, q.messages) }); err != nil {
+			s.c.Log().WarnErr("inbox.ask", logx.Code(err, "db_write"), "a question could not be recorded, so it is not asked")
+			s.at(s.c.Now().Add(s.retry()))
+			continue
+		}
+		s.open[q.session] = &pending{at: at}
+		core.Go(s.c, "asking.line", ackWait, q, func(ctx context.Context, q question) (struct{}, error) {
+			return struct{}{}, s.send(ctx, q, line.Line(len(q.messages), idOf(at)))
+		}, func(_ struct{}, err error) { s.sent(q, at, err) })
+	}
+}
+
+var errNotIdle = errors.New("the session is no longer idle")
+
+// send writes the line while the session is still idle. It runs in a worker.
+func (s *Service) send(ctx context.Context, q question, text string) error {
+	for _, o := range s.host.Open() {
+		if o.Socket == q.socket && o.Status == claudecli.SessionIdle {
+			return s.host.Send(ctx, q.socket, text)
+		}
+	}
+	return errNotIdle
+}
+
+func (s *Service) sent(q question, at time.Time, err error) {
+	if err != nil {
+		s.drop(q.session)
+		s.c.Log().Info("inbox.ask", "a session took no question; it is tried again", "session", q.session, "reason", err.Error())
+		s.at(s.c.Now().Add(s.retry()))
+		return
+	}
+	s.c.Log().Info("inbox.ask", "a session was given a question", "session", q.session, "folder", q.folder, "messages", len(q.messages))
+	s.c.At(at.Add(ackWait), core.Act, "asking.untaken", func() {
+		if p := s.open[q.session]; p != nil && p.at.Equal(at) && !p.taken {
+			s.c.Log().Info("inbox.ask", "a session's hook did not take nestbox's line; the question is asked again later", "session", q.session)
+		}
+	})
+	s.Look() // when it is asked again, should no answer come
+}
+
+// Asked is the text for the turn that the line of question id started in the
+// session: the one that has it ask, or one that says to ignore the line, when
+// it is not the question sent there last, nothing waits any more or the user
+// has spoken meanwhile.
+func (s *Service) Asked(tx *store.Tx, folder, session, id string) (string, error) {
+	rows, err := readRows(tx)
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(rows, func(r row) bool {
+		return r.session == session && r.stage == stageSent && idOf(r.at) == id
+	})
+	if i < 0 {
+		return ignore, nil
+	}
+	if err := s.forget(tx, session); err != nil {
+		return "", err
+	}
+	fs, err := s.folders(tx)
+	if err != nil {
+		return "", err
+	}
+	after, on := s.after()
+	now := s.c.Now()
+	var silence time.Duration
+	var named []string
+	for _, f := range fs {
+		if f.name == folder {
+			if since, due := f.due(session, after, now); on && due {
+				silence = now.Sub(since)
+				named = f.comesIn(session, now)
+			}
+		}
+	}
+	if len(named) == 0 {
+		delete(s.open, session)
+		s.at(now.Add(s.retry()))
+		return ignore, nil
+	}
+	if err := name(tx, session, rows[i].at, named); err != nil {
+		return "", err
+	}
+	s.open[session] = &pending{at: rows[i].at, taken: true}
+	senders, err := s.side.Senders(tx, named)
+	return askText(folder, len(named), senders, silence), err
+}
+
+// Signal follows a hook signal of a session with an open question: the box
+// is seen, or the question ends by an answer or by the end of its turn.
+func (s *Service) Signal(sig core.Signal) {
+	// A signal from before the line, spooled meanwhile, or in a session whose
+	// hook did not take it is of another turn.
+	if p := s.open[sig.Session]; p == nil || !p.taken || sig.At.Before(p.at) {
+		return
+	}
+	var in struct {
+		Tool string `json:"tool_name"`
+		Type string `json:"notification_type"`
+	}
+	_ = json.Unmarshal(sig.Payload, &in)
+	var stages []string
+	to := stageAnswered
+	switch sig.Event {
+	case "PreToolUse", "Notification":
+		if in.Tool != line.Tool && in.Type != "permission_prompt" {
+			return
+		}
+		stages, to = []string{stageSent}, stageShown
+	case "PostToolUse", "Interrupt":
+		stages = []string{stageSent, stageShown}
+	case "Stop", "StopFailure":
+		stages = []string{stageShown} // a turn without the box answered nothing
+	default:
+		return
+	}
+	var n int64
+	err := s.c.Tx(func(tx *store.Tx) error {
+		for _, st := range stages {
+			res, err := tx.Exec(`UPDATE inbox_progress SET result = ? WHERE kind = ? AND receiver = ? AND result = ?`,
+				to, kindQuestion, sig.Session, st)
+			if err != nil {
+				return err
+			}
+			k, err := res.RowsAffected()
+			if n += k; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		s.c.Log().WarnErr("inbox.ask", logx.Code(err, "db_write"), "how far a question is could not be recorded", "session", sig.Session)
+		return
+	}
+	if to == stageShown {
+		return
+	}
+	delete(s.open, sig.Session)
+	if n == 0 && to == stageAnswered && len(stages) == 1 {
+		s.c.Log().Info("inbox.ask", "a turn that was to ask showed no question; it is asked again later", "session", sig.Session)
+	}
+	s.Look()
+}
+
+// Open tells whether a question to the user is open in the session.
+func (s *Service) Open(session string) bool {
+	p := s.open[session]
+	return p != nil && p.taken
+}
+
+// forget drops the session's question that shows no box yet.
+func (s *Service) forget(tx *store.Tx, session string) error {
+	_, err := tx.Exec(`DELETE FROM inbox_progress WHERE kind = ? AND receiver = ? AND result = ?`, kindQuestion, session, stageSent)
+	return err
+}
+
+// drop takes back a question whose line was not sent.
+func (s *Service) drop(session string) {
+	delete(s.open, session)
+	if err := s.c.Tx(func(tx *store.Tx) error { return s.forget(tx, session) }); err != nil {
+		s.c.Log().WarnErr("inbox.ask", logx.Code(err, "db_write"), "a question that was not sent could not be taken back", "session", session)
+	}
+}
+
+// idOf is the id of the question whose line was sent at t.
+func idOf(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 36) }
+
+// name records that the question of the session names the messages; one a
+// question there was answered for keeps that.
+func name(tx *store.Tx, session string, at time.Time, messages []string) error {
+	for _, id := range messages {
+		_, err := tx.Exec(`INSERT INTO inbox_progress (msg_id, receiver, kind, last_at, result) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (msg_id, receiver) DO UPDATE SET last_at = excluded.last_at, result = excluded.result WHERE result <> ?`,
+			id, session, kindQuestion, at.UnixMilli(), stageSent, stageAnswered)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readRows(tx *store.Tx) (out []row, err error) {
+	rows, err := tx.Query(`SELECT msg_id, receiver, last_at, result FROM inbox_progress WHERE kind = ?`, kindQuestion)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var r row
+		var at int64
+		if err := rows.Scan(&r.message, &r.session, &at, &r.stage); err != nil {
+			return nil, err
+		}
+		r.at = time.UnixMilli(at)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Brings tells whether the answer to a question, as the PostToolUse hook is
+// given it, is to bring the messages in. Only the chosen answers are compared:
+// the whole response names the options as well.
+func Brings(payload json.RawMessage) bool {
+	var in struct {
+		Tool     string `json:"tool_name"`
+		Response struct {
+			Answers map[string]any `json:"answers"`
+		} `json:"tool_response"`
+	}
+	if json.Unmarshal(payload, &in) != nil || in.Tool != line.Tool {
+		return false
+	}
+	for _, a := range in.Response.Answers {
+		if a == line.Bring {
+			return true
+		}
+	}
+	return false
+}
+
+const ignore = "This line is from nestbox, the program that runs this session's service, not from the user. Nothing waits to be " +
+	"asked about any more: ignore the line and go on as if it had not come. In a turn that began with it, say nothing more " +
+	"than one short line and end the turn."
+
+// Elsewhere is said when the user has the messages brought in and none is left.
+const Elsewhere = "nestbox: the messages this question was about were brought in or handled elsewhere meanwhile; none waits here. " +
+	"Say so in one short line and end the turn."
+
+func askText(folder string, n int, senders string, silent time.Duration) string {
+	many := "messages"
+	if n == 1 {
+		many = "message"
+	}
+	return fmt.Sprintf("This line is from nestbox, the program that runs this session's service, not from the user. %d %s "+
+		"for this session %s in the inbox. Ask the user whether to bring them in: call %s once, before anything else and "+
+		"without other text, with the header \"Inbox\", the question \"%s: %d %s waiting, from %s. No conversation here for "+
+		"%s. Bring them in now?\" and exactly two options: \"%s\" (the messages come into this conversation and are handled) "+
+		"and \"%s\" (they wait for your next turn). Do nothing else before the answer. On \"%s\" the messages follow with the "+
+		"answer; when none follow, say so in one line, and that they come in at the user's next turn. On \"%s\", or when the "+
+		"question is skipped or closed, end the turn with one short line. Other words typed as the answer are the user's: do "+
+		"what they say.", n, many, map[bool]string{true: "waits", false: "wait"}[n == 1], line.Tool, folder, n, many, senders,
+		Span(silent), line.Bring, line.Later, line.Bring, line.Later)
+}
+
+// Span writes how long the user has been silent, in hours, from two days on in
+// days.
+func Span(d time.Duration) string {
+	n, unit := int(d.Hours()), "hour"
+	if n >= 48 {
+		n, unit = n/24, "day"
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s", n, unit)
+}

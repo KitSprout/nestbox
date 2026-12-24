@@ -528,6 +528,7 @@ How much the host's inbox holds, and when status counts a message that is left l
 | `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Handled, skipped, expired and failed messages are deleted after this. |
 | `inbox.claim_warn_after` | `"1d"` | a length of time | host | A | A message claimed and unfinished this long is counted in status. |
 | `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message unread this long is counted in status, without its sender or content. |
+| `inbox.waiting_notice_after` | `"off"` | a length of time, at least 1h, or `off` | host | A | When a subscribed message waits and you have not spoken there for this long, an open conversation asks whether to bring it in; off: never. |
 
 ### `inbox.capacity`
 
@@ -561,6 +562,19 @@ $ nestbox settings set inbox.claim_warn_after 6h
 ```console
 # Count an unread message only after three days.
 $ nestbox settings set inbox.unread_warn_after 3d
+```
+
+### `inbox.waiting_notice_after`
+
+An idle conversation shows a question with the number of messages, their senders and how long you have been silent, never their text, and does nothing before you answer. `Bring it in` brings them into that conversation, where they are handled. `Later` leaves them for your next turn, and you are not asked about them again. The question goes to the conversation the message is for, otherwise to the idle one of the folder with the smallest context, one question for a folder at a time. With no conversation open nothing is asked.
+
+It asks only about messages that `folder.subscribe` or `entry.subscribe` brings in in full at your next turn. A message held by `at` counts from its time on: with `1h` you are asked at 18:00 if you have not spoken in that folder for an hour. The setting counts for every folder that subscribes, day and night. Each question costs a turn that usually reads the conversation's whole context anew.
+
+In a folder whose permission mode is `bypassPermissions` Claude Code takes nestbox's line only with its setting `crossSessionInbound` at `accept`. nestbox sets that for such a service from its next start, as long as you have not set it yourself; messages that other sessions send there with Claude Code's own tools are then delivered too.
+
+```console
+# Be asked about messages that wait once you have been silent for twelve hours.
+$ nestbox settings set inbox.waiting_notice_after 12h
 ```
 
 ## limits

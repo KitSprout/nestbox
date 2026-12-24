@@ -1,6 +1,10 @@
 package hooktext
 
-import "strings"
+import (
+	"strings"
+
+	"nestbox/internal/core/question"
+)
 
 // sessionWrapper is the tag Claude Code begins another session's message with.
 const sessionWrapper = "cross-session-message"
@@ -24,8 +28,12 @@ const Lead = "Another Claude session sent a message:"
 // how the prompt begins tells them apart in time: the transcript, which marks
 // them, is written after the hook. Three look like the user's: one scheduled
 // inside the session, the first of a session that another session opened, and
-// a line a local program writes to the session.
+// a line a local program writes to the session. nestbox's own line, which
+// starts the turn that asks about waiting messages, is told by its form.
 func FromUser(prompt string) bool {
+	if _, own := question.ID(prompt); own {
+		return false
+	}
 	for _, w := range wrappers {
 		if begins(prompt, w) {
 			return false
@@ -37,6 +45,14 @@ func FromUser(prompt string) bool {
 		}
 	}
 	return true
+}
+
+// FromUserAfter is FromUser for a prompt that comes while nestbox's own
+// question stands or right after its answer, when answered is set: Claude Code
+// sends an empty one then when the service was restarted under the box. An empty
+// prompt anywhere else counts as the user's.
+func FromUserAfter(prompt string, answered bool) bool {
+	return !(answered && strings.TrimSpace(prompt) == "") && FromUser(prompt)
 }
 
 // FromSession tells whether a prompt is another session's message.

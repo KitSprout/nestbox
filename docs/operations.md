@@ -42,6 +42,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `folders_states` | query | online | List when each folder's state changed, newest first: the state, its reason, from when and until when; a time nobody watched is listed as unobserved. |
 | `hook_session_start_text` | hook | plugin | Give the text a new session starts with: its address, the open events and what else is due. |
 | `hook_turn_text` | hook | plugin | Give the text a turn starts with: the messages that arrived for the session. |
+| `hook_answer_text` | hook | plugin | Give the text that follows the answer to a question: the messages that wait, where the answer to nestbox's own question brings them in. |
 | `login_status` | query | login | Give the state of each login nestbox's services use, with the window in which it ends. |
 | `renew_login_start` | action | login | Start renewing the login: Claude Code's login runs on the host and its login URL is returned. A session's tool call gets the answer as text. |
 | `renew_login_code` | action | login | Hand the code the login page showed to the renewal under way and answer how it ended. A session's tool call gets the answer as text. |

@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/handover"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -518,6 +519,10 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		if err := saveStatus(tx, r); err != nil {
 			return err
 		}
+		// Where it goes, nobody was asked about it yet.
+		if err := handover.Forget(tx, r.ID); err != nil {
+			return err
+		}
 		out = WriteReply{ID: r.ID, Next: m.nextOf(tx, r)}
 		out.Delivery = deliveryOf(out.Next)
 		return nil
@@ -600,12 +605,13 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 	if items == nil {
 		items = []any{}
 	}
+	m.ask.Look()
 	m.c.Log().Info("inbox.subscribe", "a session's own subscription changed", "session", session, "items", len(items))
 	if call.Tool != "" {
 		b, _ := json.Marshal(items)
 		text := "This session's own subscription: " + string(b) + " (beside its folder's)."
 		if s := heldText(subs, all, "at the user's next turn", "when this session starts again"); add && s != "" {
-			text += " With at: " + s + "."
+			text += " With at: " + s + "." + asksAt(m.c.Settings(), subs, all, "The user is asked once they have")
 		}
 		call.Reply(text)
 		return

@@ -139,6 +139,8 @@ func (w *world) text(folder, session, op string) plugin.TextReply {
 	event := "SessionStart"
 	if op == plugin.OpTurnText {
 		event = "UserPromptSubmit"
+	} else if op == plugin.OpAnswerText {
+		event = "PostToolUse"
 	}
 	r := w.h.Call(coretest.HookOf(folder, session, event), false, op, plugin.TextArgs{Event: event, ID: "id1", LocalSession: "s-" + session})
 	if !r.OK {

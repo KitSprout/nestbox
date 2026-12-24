@@ -26,16 +26,17 @@ const Name = "plugin"
 const (
 	OpSessionStartText = "hook_session_start_text"
 	OpTurnText         = "hook_turn_text"
+	OpAnswerText       = "hook_answer_text"
 )
 
-// TextArgs are the arguments of both text requests.
+// TextArgs are the arguments of every text request.
 type TextArgs struct {
 	Event        string `json:"event"`
 	ID           string `json:"id"`
 	LocalSession string `json:"session_id,omitempty"`
 }
 
-// TextReply is the answer to both text requests.
+// TextReply is the answer to every text request.
 type TextReply struct {
 	Context string `json:"context"`
 	Title   string `json:"title,omitempty"`
@@ -57,6 +58,7 @@ const (
 const (
 	eventSessionStart = "SessionStart"
 	eventTurnStart    = "UserPromptSubmit"
+	eventAnswer       = "PostToolUse"
 )
 
 var (
@@ -119,7 +121,9 @@ func (m *Module) Declare(d *decl.Decl) {
 	d.Op(decl.Op{Name: OpSessionStartText, Kind: decl.HookRequest, Args: TextArgs{}, Reply: TextReply{},
 		Doc: "Give the text a new session starts with: its address, the open events and what else is due."},
 		decl.Op{Name: OpTurnText, Kind: decl.HookRequest, Args: TextArgs{}, Reply: TextReply{},
-			Doc: "Give the text a turn starts with: the messages that arrived for the session."})
+			Doc: "Give the text a turn starts with: the messages that arrived for the session."},
+		decl.Op{Name: OpAnswerText, Kind: decl.HookRequest, Args: TextArgs{}, Reply: TextReply{},
+			Doc: "Give the text that follows the answer to a question: the messages that wait, where the answer to nestbox's own question brings them in."})
 	d.Code(codeHookBroken, codeHookRecovered)
 	d.Limit(limits...)
 }

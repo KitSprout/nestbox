@@ -31,6 +31,7 @@ func (m *Module) startText() {
 	c := m.c
 	c.Handle(OpSessionStartText, func(call *core.Call) { m.answer(call, eventSessionStart) })
 	c.Handle(OpTurnText, func(call *core.Call) { m.answer(call, eventTurnStart) })
+	c.Handle(OpAnswerText, func(call *core.Call) { m.answer(call, eventAnswer) })
 	c.Contribute(core.TextPart(m.sessionPart))
 	c.Contribute(core.TextPart(m.eventsPart))
 }
@@ -169,7 +170,7 @@ func cut(s string, n int) string {
 // title from a hook, the sentence that asks the session to set it.
 func (m *Module) sessionPart(r hooktext.Request) hooktext.Piece {
 	cv, ok := m.c.Facts().Session(r.Session)
-	if !ok {
+	if !ok || r.Event == eventAnswer { // no title is taken after a tool call
 		return hooktext.Piece{}
 	}
 	piece := hooktext.Piece{Title: cv.HookTitle}

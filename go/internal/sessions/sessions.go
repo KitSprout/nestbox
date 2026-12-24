@@ -107,7 +107,7 @@ func (*Module) Name() string { return Name }
 
 // hookEvents are the hook events the module reads.
 var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "SubagentStart",
-	"SubagentStop", "Notification", "PreToolUse", "SessionEnd", "ConfigChange"}
+	"SubagentStop", "Notification", "PreToolUse", "PostToolUse", "SessionEnd", "ConfigChange"}
 
 // Start loads the active sessions and registers the module's handlers.
 func (m *Module) Start(c core.Core) error {
@@ -165,6 +165,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnFact(facts.FactKeeper, core.Observe, func(facts.Change) { m.readSpool() }))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Observe, m.onFolderRemoved))
 	c.Contribute(core.SessionReader(m.readRecords))
+	c.Contribute(core.TalkReader(readTalks))
 	c.Handle(OpList, m.list)
 	c.Handle(OpOpened, m.listOpened)
 	c.Handle(OpWhoami, m.whoami)
@@ -212,6 +213,7 @@ func (m *Module) onSignal(s core.Signal) {
 		if err != nil {
 			return err
 		}
+		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == boxAnswered || cv.tr.Box == boxShown)
 		cv.tr = apply(cv.tr, sig, now)
 		signalledAfterRun(cv, signalTime(sig, now))
 		if sig.SessionID != "" {
@@ -233,12 +235,12 @@ func (m *Module) onSignal(s core.Signal) {
 		if s.Event == "Stop" || s.Event == "StopFailure" {
 			m.stopContext(cv)
 		}
-		hookTitle = m.titles(cv, s.Event, sig)
+		hookTitle = m.titles(cv, s.Event, sig, users)
 		m.settle(cv)
 		switch s.Event {
 		case "UserPromptSubmit":
 			switch {
-			case hooktext.FromUser(sig.Prompt):
+			case users:
 				m.said(cv, sig.Prompt, signalTime(sig, now))
 			case hooktext.FromSession(sig.Prompt):
 				m.c.Publish(facts.SetReadOthers(cv.id, true))
@@ -306,6 +308,7 @@ type saidPrompt struct {
 type spoken struct {
 	turns   int
 	first   time.Time
+	said    time.Time
 	prompts []saidPrompt
 }
 
@@ -316,7 +319,7 @@ type spoken struct {
 // counts now and is judged by its record at the next signals.
 func (m *Module) said(cv *session, prompt string, at time.Time) {
 	if cv.spoken == nil {
-		cv.spoken = &spoken{turns: cv.tr.Turns, first: cv.tr.FirstTurnAt}
+		cv.spoken = &spoken{turns: cv.tr.Turns, first: cv.tr.FirstTurnAt, said: cv.tr.SaidAt}
 	}
 	p := saidPrompt{text: prompt, at: at, path: cv.transcript, marked: m.c.Facts().ReadOthers(cv.id)}
 	if p.judged = prompt == "" || p.path == ""; !p.judged {
@@ -358,11 +361,16 @@ func (m *Module) settle(cv *session) {
 	cv.recount()
 }
 
-// recount sets the count of the user's turns and the first one's time from
-// the prompts of the turn under way.
+// recount sets the count of the user's turns, the first one's time and the
+// time of the last from the prompts of the turn under way.
 func (cv *session) recount() {
 	s := cv.spoken
-	cv.tr.Turns, cv.tr.FirstTurnAt = s.turns+len(s.prompts), s.first
+	cv.tr.Turns, cv.tr.FirstTurnAt, cv.tr.SaidAt = s.turns+len(s.prompts), s.first, s.said
+	for _, p := range s.prompts {
+		if p.at.After(cv.tr.SaidAt) {
+			cv.tr.SaidAt = p.at
+		}
+	}
 	if s.first.IsZero() && len(s.prompts) > 0 {
 		cv.tr.FirstTurnAt = s.prompts[0].at
 	}
@@ -402,8 +410,9 @@ func (m *Module) session(tx *store.Tx, id, folder string, now time.Time) (*sessi
 
 // titles gives the title for the hook now handled, by Claude Code's
 // version: the short address at session start, the short address and the
-// first words of the message on the user's first prompt.
-func (m *Module) titles(cv *session, event string, sig hookSignal) string {
+// first words of the message on the user's first prompt; users tells whether
+// the prompt is the user's.
+func (m *Module) titles(cv *session, event string, sig hookSignal, users bool) string {
 	if !m.hookTitles(cv.folder) {
 		return ""
 	}
@@ -412,7 +421,7 @@ func (m *Module) titles(cv *session, event string, sig hookSignal) string {
 	case event == "SessionStart" && !cv.titled:
 		cv.title = short
 		return short
-	case event == "UserPromptSubmit" && !cv.titled && hooktext.FromUser(sig.Prompt):
+	case event == "UserPromptSubmit" && !cv.titled && users:
 		cv.titled = true
 		if w := firstWords(sig.Prompt, titleFirstWords); w != "" {
 			short += " " + w
@@ -548,6 +557,9 @@ func (m *Module) publish(cv *session, hookTitle string) {
 func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 	t := cv.tr
 	if busyActivity(t.Activity) {
+		if t.boxStands() && len(t.Running()) == 0 {
+			return false, time.Time{} // nestbox's own question holds nothing up
+		}
 		if t.Activity == Waiting {
 			return true, time.Time{}
 		}

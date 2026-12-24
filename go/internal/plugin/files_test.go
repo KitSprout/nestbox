@@ -93,7 +93,7 @@ func TestEveryHookEntryRunsTheOneLineShellWithTheExecutableAndTheEvent(t *testin
 	var f hooksFile
 	readJSON(t, filepath.Join(dir, "hooks", "hooks.json"), &f)
 	want := []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "SubagentStart",
-		"SubagentStop", "Notification", "PreToolUse", "ConfigChange", "SessionEnd"}
+		"SubagentStop", "Notification", "PreToolUse", "PostToolUse", "ConfigChange", "SessionEnd"}
 	var got []string
 	for ev, groups := range f.Hooks {
 		got = append(got, ev)
@@ -201,8 +201,8 @@ func TestTheHelpTextDescribesEventsAsSubscribedNotListedByDefault(t *testing.T) 
 
 func TestNoHookChecksOrRecordsClaudeCodesOwnMessagingTools(t *testing.T) {
 	for _, g := range hookGroups {
-		if g.Event == "PostToolUse" || g.Event == "PermissionRequest" {
-			t.Fatalf("a hook on %s", g.Event)
+		if g.Event == "PostToolUse" && g.Matcher != "AskUserQuestion" || g.Event == "PermissionRequest" {
+			t.Fatalf("a hook on %s %s", g.Event, g.Matcher)
 		}
 		if g.Event == "PreToolUse" && (!g.Async || g.Matcher != "*") {
 			t.Fatalf("the tool-use hook is not the plain asynchronous trace: %+v", g)

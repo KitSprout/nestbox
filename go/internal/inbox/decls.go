@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
@@ -398,7 +399,7 @@ func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("inbox", "The host's inbox: messages for its folders and sessions.")
-	d.Key(keyCapacity, keyFinishedRetention, keyClaimWarn, keyUnreadWarn, keyRate, keyMaxBody, keySenderOnly,
+	d.Key(keyCapacity, keyFinishedRetention, keyClaimWarn, keyUnreadWarn, question.After, keyRate, keyMaxBody, keySenderOnly,
 		keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyUntargeted, keyDispatch)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)
 	d.Op(

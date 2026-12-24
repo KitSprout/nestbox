@@ -21,6 +21,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/question"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
@@ -48,10 +49,20 @@ func (m *Module) onPrompt(s core.Signal) {
 	var in struct {
 		Prompt string `json:"prompt"`
 	}
-	if json.Unmarshal(s.Payload, &in) == nil && !hooktext.FromUser(in.Prompt) {
+	ok := json.Unmarshal(s.Payload, &in) == nil
+	_, answered := m.answers[s.Session]
+	answered = answered || m.ask.Open(s.Session)
+	if id, own := question.ID(in.Prompt); own {
+		m.asked[s.Session] = id
+		delete(m.answers, s.Session)
+	} else {
+		delete(m.asked, s.Session)
+	}
+	if ok && !hooktext.FromUserAfter(in.Prompt, answered) {
 		m.away[s.Session] = true
 		return
 	}
+	delete(m.answers, s.Session)
 	delete(m.away, s.Session)
 }
 
@@ -59,9 +70,14 @@ func (m *Module) onPrompt(s core.Signal) {
 func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	var when string
 	budget := turnTextMax
+	id, own := m.asked[r.Session]
 	switch r.Event {
+	case eventAnswer:
+		if !m.answers[r.Session] {
+			return hooktext.Piece{}
+		}
 	case eventTurnStart:
-		if m.away[r.Session] {
+		if m.away[r.Session] && !own {
 			return hooktext.Piece{} // nobody is there: what waits stays for the user's next turn
 		}
 		when = events.WhenTurn
@@ -75,7 +91,14 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	}
 	var text string
 	err := m.c.Tx(func(tx *store.Tx) (err error) {
-		text, err = m.compose(tx, r.Folder, r.Session, when, budget)
+		switch {
+		case r.Event == eventAnswer:
+			text, err = m.answerText(tx, r.Folder, r.Session)
+		case r.Event == eventTurnStart && own:
+			text, err = m.questionText(tx, r.Folder, r.Session, id)
+		default:
+			text, err = m.compose(tx, r.Folder, r.Session, when, budget)
+		}
 		return err
 	})
 	if err != nil {
