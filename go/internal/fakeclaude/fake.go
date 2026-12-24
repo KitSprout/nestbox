@@ -2,7 +2,7 @@
 // nestbox's tests. It imitates the parts nestbox runs: --version,
 // remote-control --help, remote-control as a service, auth status (--json and
 // --text), auth login on a terminal, and print mode with stream-json input
-// answering /usage, and a session opened in a terminal as a process that only
+// answering a usage read, and a session opened in a terminal as a process that only
 // stays. Tests
 // that need more of Claude Code add keys to Control and modes here.
 //
@@ -121,7 +121,7 @@ type Login struct {
 // Usage shapes print mode with stream-json input.
 type Usage struct {
 	// Stream is a file of stream-json lines printed as they are once the
-	// first input line is read; empty prints a report with one weekly row.
+	// input is read; empty answers the requests, with one weekly row.
 	Stream string `json:"stream,omitempty"`
 	// ExitCode is the exit code once it answered.
 	ExitCode int `json:"exit_code,omitempty"`

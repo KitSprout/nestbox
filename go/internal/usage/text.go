@@ -18,7 +18,7 @@ var reasonWords = map[string]string{
 	reasonRenewing:          "a login renewal is under way",
 	reasonUnreachable:       "no network",
 	"not_available":         "Claude Code gives no usage for this login",
-	"rate_limited":          "the usage backend is rate limited",
+	"rate_limited":          "the usage backend gave no figures this time",
 	"timeout":               "Claude Code did not answer in time",
 	"start_failed":          "Claude Code did not start",
 	"unreadable":            "Claude Code's answer could not be read",

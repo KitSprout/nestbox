@@ -1,7 +1,7 @@
 // Package claudecli runs the Claude Code executable for nestbox's own needs:
 // the version it reports, the options its remote-control help lists, the
-// login status, the account's usage read through a fresh start sending
-// /usage, and the login renewal on a pseudo-terminal. It parses what Claude
+// login status, the account's usage read through a fresh start asked for
+// the data behind /usage, and the login renewal on a pseudo-terminal. It parses what Claude
 // Code prints and keeps the table of the features each version has.
 //
 // Every run uses an absolute executable path, never a lookup in PATH, starts
