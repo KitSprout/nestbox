@@ -56,6 +56,7 @@ type LoginOut struct {
 	ReuseReason *string    `json:"reuse_reason" doc:"short (read a moment ago) or cap (read too often)"`
 	Cached      *string    `json:"cached" doc:"the time of the figures, when Claude Code gave earlier ones" is:"time"`
 	Source      *string    `json:"source" doc:"what told it"`
+	Plan        *string    `json:"plan" doc:"the account's plan, as Claude Code names it"`
 	Quotas      []QuotaOut `json:"quotas" doc:"the limits of the account"`
 }
 
@@ -75,6 +76,7 @@ type Record struct {
 	// reason there are none.
 	Summary string `json:"summary" doc:"the figures in one line, or why there are none"`
 	LoginOut
+	Answer json.RawMessage `json:"answer" doc:"Claude Code's whole usage answer, kept once a day for each login, whose form may change; else null"`
 }
 
 // Recording is the recording's settings as a reply states them;
@@ -134,6 +136,7 @@ func loginOut(r reading, why string) LoginOut {
 	if why != "" {
 		l.Reused, l.ReuseReason = true, strOrNull(why)
 	}
+	l.Plan = strOrNull(r.Plan)
 	for _, q := range r.Quotas {
 		o := QuotaOut{Kind: q.Kind, Scope: strOrNull(q.Scope), Percent: q.Percent, Severity: strOrNull(q.Severity)}
 		if q.ResetsAt != nil {

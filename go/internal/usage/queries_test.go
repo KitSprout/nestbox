@@ -52,13 +52,13 @@ func TestStructuredReplyFieldsAreTheDocumentedOnes(t *testing.T) {
 	u := keys(usage.OpUsage, nil)
 	has("usage", u, "schema", "host", "observed_at", "logins")
 	login := u["logins"].([]any)[0].(map[string]any)
-	has("login", login, "login", "state", "reason", "read_at", "reused", "reuse_reason", "cached", "source", "quotas")
+	has("login", login, "login", "state", "reason", "read_at", "reused", "reuse_reason", "cached", "source", "plan", "quotas")
 	has("quota", login["quotas"].([]any)[0].(map[string]any), "kind", "scope", "percent", "resets_at", "severity", "raw")
 	hist := keys(usage.OpHistory, nil)
 	has("history", hist, "schema", "host", "truncated", "total", "records", "recording")
 	has("recording", hist["recording"].(map[string]any), "on", "interval", "retention", "session_reads_per_hour")
 	rec := hist["records"].([]any)[0].(map[string]any)
-	has("record", rec, "id", "trigger", "summary", "login", "state", "reason", "read_at", "reused", "reuse_reason", "cached", "source", "quotas")
+	has("record", rec, "id", "trigger", "summary", "login", "state", "reason", "read_at", "reused", "reuse_reason", "cached", "source", "plan", "quotas", "answer")
 	has("time", keys(usage.OpTime, nil), "schema", "host", "now", "utc", "time_zone", "utc_offset")
 	// A value Claude Code does not give stays, as null.
 	var raw map[string]json.RawMessage

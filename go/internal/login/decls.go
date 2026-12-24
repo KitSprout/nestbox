@@ -121,11 +121,25 @@ type Entry struct {
 	AccountChanged bool    `json:"account_changed" doc:"whether the account is another one than before"`
 }
 
+// Account is whose a login is.
+type Account struct {
+	Login        string  `json:"login" doc:"its short name, as nestbox usage gives it"`
+	Email        *string `json:"email" doc:"its e-mail address"`
+	Organization *string `json:"organization" doc:"the organisation's name"`
+}
+
+// InUse is one login in use, as the login query gives it: with whose it is,
+// which status leaves out.
+type InUse struct {
+	Entry
+	Account *Account `json:"account" doc:"whose it is; null when logged out or not read yet"`
+}
+
 // StatusReply is the login query's answer.
 type StatusReply struct {
 	Schema   int     `json:"schema" doc:"the version of this answer's form"`
 	Host     string  `json:"host" doc:"this host's name"`
-	Logins   []Entry `json:"logins" doc:"the logins in use"`
+	Logins   []InUse `json:"logins" doc:"the logins in use"`
 	Renewing bool    `json:"renewing" doc:"whether a renewal is under way"`
 }
 
@@ -196,8 +210,6 @@ CREATE TABLE login_accounts (
 	account TEXT PRIMARY KEY,
 	email TEXT NOT NULL,
 	organization TEXT NOT NULL,
-	plan TEXT NOT NULL,
-	plan_tier TEXT NOT NULL,
 	read_at INTEGER NOT NULL
 );`},
 }
@@ -211,7 +223,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Code(codeExpiring, codeInvalid, codeAccountChanged)
 	d.Op(
 		decl.Op{Name: OpStatus, Kind: decl.Query, Args: NoArgs{}, Reply: StatusReply{},
-			Doc: "Give the state of each login nestbox's services use, with the window in which it ends."},
+			Doc: "Give the state of each login nestbox's services use, with its account and the window in which it ends."},
 		decl.Op{Name: OpRenewStart, Kind: decl.Action, Args: NoArgs{}, Reply: StartReply{},
 			Doc: "Start renewing the login: Claude Code's login runs on the host and its login URL is returned. A session's tool call gets the answer as text."},
 		decl.Op{Name: OpRenewCode, Kind: decl.Action, Args: CodeArgs{}, Reply: CodeReply{},
@@ -229,12 +241,12 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Command(
 		decl.Command{Name: "login", JSON: StatusReply{}, Brief: "show the login state",
 			Examples: []decl.Example{
-				{Line: "nestbox login", Doc: "See whether the login is valid and when it ends."},
+				{Line: "nestbox login", Doc: "See whether the login is valid, whose it is and when it ends."},
 			},
 			Details:  "An event reminds you before the end, on the days `login.remind_days` lists.",
 			Synopsis: "nestbox login", Kind: decl.CommandQuery, Op: OpStatus,
 			Group: "login", Render: renderStatus,
-			Help: "Show the login nestbox's services use: its state and the window in which it ends."},
+			Help: "Show the login nestbox's services use: its state, its account and the window in which it ends."},
 		decl.Command{Name: "login renew", Brief: "renew the login in this terminal",
 			Examples: []decl.Example{
 				{Line: "nestbox login renew", Doc: "Log in again from this terminal."},
@@ -262,15 +274,39 @@ func (r StatusReply) Rows() [][2]string {
 		if e.Expires.Earlier != StateUnknown && e.Expires.Earlier != "" {
 			expires = "between " + windowTime(e.Expires.Earlier) + " and " + windowTime(e.Expires.Later)
 		}
-		rows = append(rows, [2]string{"Login", e.State}, [2]string{"Expires", expires})
-		if e.AccountChanged {
-			rows = append(rows, [2]string{"Account", "changed"})
+		rows = append(rows, [2]string{"Login", e.State})
+		if a := accountText(e.Account, e.AccountChanged); a != "" {
+			rows = append(rows, [2]string{"Account", a})
 		}
+		rows = append(rows, [2]string{"Expires", expires})
 	}
 	if r.Renewing {
 		rows = append(rows, [2]string{"Renewal", "under way"})
 	}
 	return rows
+}
+
+// accountText is whose a login is in a line, and that it changed: the address,
+// the organisation unless its name says the address again, as that of a
+// person's own account does, and the short name. "" when there is nothing.
+func accountText(a *Account, changed bool) string {
+	s := ""
+	if a != nil {
+		if s = a.Login; a.Email != nil {
+			who := *a.Email
+			if o := a.Organization; o != nil && !strings.Contains(strings.ToLower(*o), strings.ToLower(who)) {
+				who += ", " + *o
+			}
+			s = who + " (" + a.Login + ")"
+		}
+	}
+	switch {
+	case !changed:
+		return s
+	case s == "":
+		return "changed"
+	}
+	return s + ", changed"
 }
 
 // windowTime writes an end of the login's window as every text writes a

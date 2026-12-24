@@ -1,6 +1,8 @@
 package login
 
 import (
+	"database/sql"
+	"errors"
 	"time"
 
 	"nestbox/internal/claudecli"
@@ -9,17 +11,41 @@ import (
 	"nestbox/internal/store"
 )
 
-// saveOwner keeps whose the login just read is, for the report of the host
-// alone: nothing else reads the table, and no log shows the address.
+// saveOwner keeps whose the login just read is, for the login query and the
+// report of the host: nothing else reads the table, and no log shows the
+// address.
 func (m *Module) saveOwner(tx *store.Tx) error {
 	a := m.auth
 	if a.Account() == "" {
 		return nil
 	}
 	o := a.Owner
-	_, err := tx.Exec(`INSERT OR REPLACE INTO login_accounts (account, email, organization, plan, plan_tier, read_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, a.Account(), o.Email.Reveal(), o.Organization, o.Plan, o.PlanTier, m.observedAt.UnixMilli())
+	_, err := tx.Exec(`INSERT OR REPLACE INTO login_accounts (account, email, organization, read_at)
+		VALUES (?, ?, ?, ?)`, a.Account(), o.Email.Reveal(), o.Organization, m.observedAt.UnixMilli())
 	return err
+}
+
+// inUse is whose the login in use is; nil when logged out or not read yet.
+func (m *Module) inUse() *Account {
+	name := claudecli.ShortName(m.auth.Account())
+	// After a restart a logout has the account recorded before it.
+	if name == "" || !m.auth.LoggedIn {
+		return nil
+	}
+	out := &Account{Login: name}
+	err := m.c.Tx(func(tx *store.Tx) error {
+		var email, org string
+		err := tx.QueryRow(`SELECT email, organization FROM login_accounts WHERE account = ?`, m.auth.Account()).Scan(&email, &org)
+		out.Email, out.Organization = orNull(email), orNull(org)
+		if errors.Is(err, sql.ErrNoRows) { // read before nestbox kept it
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("login.account", logx.Code(err, "db_read"), "the account in use could not be read")
+	}
+	return out
 }
 
 // owned is a stretch of time the login was one account's, up to until.
@@ -65,19 +91,18 @@ func (m *Module) reportAccounts() (out reportdoc.Accounts) {
 
 // owners are the accounts read, the one read last first.
 func owners(tx *store.Tx) ([]reportdoc.Login, error) {
-	rows, err := tx.Query(`SELECT account, email, organization, plan, plan_tier FROM login_accounts ORDER BY read_at DESC, rowid DESC`)
+	rows, err := tx.Query(`SELECT account, email, organization FROM login_accounts ORDER BY read_at DESC, rowid DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []reportdoc.Login
 	for rows.Next() {
-		var account, email, org, plan, tier string
-		if err := rows.Scan(&account, &email, &org, &plan, &tier); err != nil {
+		var account, email, org string
+		if err := rows.Scan(&account, &email, &org); err != nil {
 			return nil, err
 		}
-		out = append(out, reportdoc.Login{Login: claudecli.ShortName(account), Email: orNull(email), Organization: orNull(org),
-			Plan: orNull(plan), PlanTier: orNull(tier)})
+		out = append(out, reportdoc.Login{Login: claudecli.ShortName(account), Email: orNull(email), Organization: orNull(org)})
 	}
 	return out, rows.Err()
 }

@@ -192,3 +192,40 @@ func TestParseSpent(t *testing.T) {
 		t.Errorf("a result that spent nothing: %+v err %v", r, err)
 	}
 }
+
+// started is the answer to the first request, with this account.
+func started(account string) string {
+	return `{"type":"control_response","response":{"subtype":"success","request_id":"start","response":{"account":` + account + `,"models":[]}}}`
+}
+
+// The plan is Claude Code's name of it, and the usage answer is kept as it
+// came.
+func TestParseThePlanAndTheWholeAnswer(t *testing.T) {
+	payload := withLimits(`[{"kind":"weekly_all","percent":1}]`)
+	r, err := ParseUsage(lines(started(`{"email":"dana@example.com","subscriptionType":" Claude Max "}`), versionLine, answered(payload)))
+	if err != nil || !r.OK || r.Plan != "Claude Max" || string(r.Answer) != payload {
+		t.Fatalf("%+v err %v", r, err)
+	}
+	// No figures this time: the plan is known all the same.
+	r, err = ParseUsage(lines(started(`{"subscriptionType":"Claude Max"}`), answered(`{"session":{},"rate_limits_available":true,"rate_limits":null}`)))
+	if err != nil || r.OK || r.Reason != ReasonRateLimited || r.Plan != "Claude Max" || len(r.Answer) != 0 {
+		t.Fatalf("without figures: %+v err %v", r, err)
+	}
+}
+
+// A plan that is not given costs the reading nothing.
+func TestParseWithoutThePlan(t *testing.T) {
+	limits := answered(withLimits(`[{"kind":"weekly_all","percent":1}]`))
+	for name, line := range map[string]string{
+		"not answered":      versionLine,
+		"refused":           `{"type":"control_response","response":{"subtype":"error","request_id":"start","error":"unknown subtype"}}`,
+		"no account":        started(`null`),
+		"no plan":           started(`{"email":"dana@example.com"}`),
+		"of another type":   started(`{"subscriptionType":{"name":"Claude Max"}}`),
+		"an account a list": started(`[]`),
+	} {
+		if r, err := ParseUsage(lines(line, limits)); err != nil || !r.OK || r.Plan != "" || len(r.Quotas) != 1 {
+			t.Errorf("%s: %+v err %v", name, r, err)
+		}
+	}
+}

@@ -18,6 +18,9 @@ func TestUsageReadStartsAFreshClaudeCodeWithTheUsageFlags(t *testing.T) {
 	if !res.OK || res.Source != "2.1.330" || len(res.Quotas) != 1 || res.Quotas[0].Kind != "weekly_all" || !res.ReadAt.Equal(testStart) {
 		t.Fatalf("result %+v", res)
 	}
+	if res.Plan != "Claude Max" || !strings.Contains(string(res.Answer), `"rate_limits_available":true`) {
+		t.Errorf("the plan %q, the answer %s", res.Plan, res.Answer)
+	}
 	r := records(t, rec)[0]
 	if !reflect.DeepEqual(r.Args, UsageFlags) {
 		t.Errorf("arguments %q", r.Args)

@@ -177,6 +177,9 @@ func (m *Module) whole(w wanted, tokens reportdoc.Part[reportdoc.Tokens]) report
 	var logins []reportdoc.Login
 	for _, a := range accounts.Rows {
 		if named[a.Login] {
+			if plan := parts.Plans[a.Login]; plan != "" {
+				a.Plan = &plan
+			}
 			logins = append(logins, a)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"nestbox/internal/claudecli"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -19,11 +20,19 @@ func (m *Module) reportPart(p reportdoc.Period, out *reportdoc.Parts) {
 		return
 	}
 	var before, in []storedRead
+	var plans map[string]string // the logins', as last said
+	end := p.Until.Add(time.Second - time.Millisecond)
 	err := m.c.Tx(func(tx *store.Tx) (err error) {
 		if before, _, err = queryReads(tx, historyQuery{Until: p.Since, Limit: 1}); err == nil {
 			// A period ends on a whole second; the readings of that second
 			// are in it, such as the one a live report is made for.
-			in, _, err = queryReads(tx, historyQuery{Since: p.Since, Until: p.Until.Add(time.Second - time.Millisecond)})
+			in, _, err = queryReads(tx, historyQuery{Since: p.Since, Until: end})
+		}
+		if err == nil {
+			plans, err = plansOf(tx, p.Since)
+		}
+		if err == nil {
+			out.Plans, err = plansOf(tx, end)
 		}
 		return err
 	})
@@ -36,7 +45,12 @@ func (m *Module) reportPart(p reportdoc.Period, out *reportdoc.Parts) {
 	var rows []reportdoc.Usage
 	for i, s := range append(before, in...) {
 		r := reportRow(s.reading)
-		if n := len(rows); n > 0 && sameFigures(rows[n-1], r) && (i < len(before)+len(in)-1 || rows[n-1].ReadAt == r.ReadAt) {
+		n, login := len(rows), claudecli.ShortName(s.Account)
+		same := n > 0 && sameFigures(rows[n-1], r) && (s.Plan == "" || plans[login] == "" || s.Plan == plans[login])
+		if s.Plan != "" {
+			plans[login] = s.Plan
+		}
+		if same && (i < len(before)+len(in)-1 || rows[n-1].ReadAt == r.ReadAt) {
 			continue
 		}
 		rows = append(rows, r)
@@ -48,15 +62,16 @@ func (m *Module) reportPart(p reportdoc.Period, out *reportdoc.Parts) {
 // Claude Code gave.
 func reportRow(r reading) reportdoc.Usage {
 	l := loginOut(r, "")
-	u := reportdoc.Usage{Login: l.Login, ReadAt: l.ReadAt, State: l.State, Reason: l.Reason, Quotas: []reportdoc.Quota{}}
+	u := reportdoc.Usage{Login: l.Login, Plan: l.Plan, ReadAt: l.ReadAt, State: l.State, Reason: l.Reason, Quotas: []reportdoc.Quota{}}
 	for _, q := range l.Quotas {
 		u.Quotas = append(u.Quotas, reportdoc.Quota{Kind: q.Kind, Scope: q.Scope, Percent: q.Percent, ResetsAt: q.ResetsAt, Severity: q.Severity})
 	}
 	return u
 }
 
-// sameFigures says whether two readings differ in nothing but their time.
+// sameFigures says whether two readings differ in nothing but their time and
+// plan, which not every reading says.
 func sameFigures(a, b reportdoc.Usage) bool {
-	a.ReadAt = b.ReadAt
+	a.ReadAt, a.Plan = b.ReadAt, b.Plan
 	return reflect.DeepEqual(a, b)
 }

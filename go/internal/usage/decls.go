@@ -122,6 +122,9 @@ CREATE TABLE usage_quotas (
 	raw TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (read_id, pos)
 );`},
+	{Version: 2, SQL: `
+ALTER TABLE usage_reads ADD COLUMN plan TEXT NOT NULL DEFAULT '';
+ALTER TABLE usage_reads ADD COLUMN answer TEXT NOT NULL DEFAULT '';`},
 }
 
 var schemaObject = json.RawMessage(`{"type":"object","properties":{}}`)
