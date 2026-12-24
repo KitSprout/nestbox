@@ -193,8 +193,8 @@ func (m *Module) sessionEnded(session string) {
 }
 
 // releaseEnded returns the claims of the sessions the records show as no
-// longer running (they ended while the warden was down). Without a module that keeps the sessions nothing is
-// judged.
+// longer running (they ended while the warden was down). Without a module
+// that keeps the sessions nothing is judged.
 func (m *Module) releaseEnded() {
 	var ended []string
 	err := m.c.Tx(func(tx *store.Tx) error {

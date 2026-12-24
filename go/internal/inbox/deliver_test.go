@@ -316,6 +316,35 @@ func TestASessionsOwnSubscriptionOutlivesARestartOfItsService(t *testing.T) {
 	contains(t, text, "while it is stopped")
 }
 
+// Each session's items end by its own end: that of one leaves those of a
+// running one and of one that ended later.
+func TestTheEndOfOneSessionLeavesTheOwnSubscriptionsOfOthers(t *testing.T) {
+	w := ownSubscriber(t)
+	for _, id := range []string{"b", "c"} {
+		w.open(id, "notes", id)
+		if _, e := w.tool("notes", id, inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{"direct"}}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	w.stop("b")
+	w.h.Advance(2 * time.Hour)
+	w.stop("c")
+	w.h.Advance(2 * time.Hour)
+	w.resume("b")
+	w.resume("c")
+	for id, want := range map[string]string{"a": inbox.DeliverySubscribed, "b": inbox.DeliveryWaits, "c": inbox.DeliverySubscribed} {
+		if r, err := w.send("s", id, "to "+id); err != nil || r.Delivery != want {
+			t.Errorf("%s: %s %v, want %s", id, r.Delivery, err, want)
+		}
+	}
+	w.stop("c")
+	w.h.Advance(4 * time.Hour)
+	w.resume("c")
+	if r, _ := w.send("s", "c", "to c later"); r.Delivery != inbox.DeliveryWaits {
+		t.Errorf("c after four hours: %s", r.Delivery)
+	}
+}
+
 func TestASessionsOwnSubscriptionEndsWhenTheSessionCannotComeBack(t *testing.T) {
 	for name, over := range map[string]func(w *world){
 		"four hours after its end": func(w *world) { w.stop("a"); w.h.Advance(4 * time.Hour) },

@@ -39,7 +39,9 @@ func install(t *testing.T, name, dir string, settings map[string]string) *Instal
 	return x
 }
 
-// script writes an extension whose one command "go" runs a shell script.
+// script writes an extension whose one command "go" runs a shell script. A
+// parallel test calls t.Parallel after it: on Linux a program just written
+// cannot be started while another test's new process still holds it open.
 func script(t *testing.T, body, extra string) *Installed {
 	t.Helper()
 	dir := t.TempDir()
@@ -125,10 +127,10 @@ func TestTheExampleKeepsNotes(t *testing.T) {
 }
 
 func TestTheProgramGetsItsArgumentsInOneOrder(t *testing.T) {
-	t.Parallel()
 	x := script(t, `printf '%s|' "$@"; printf '\n%s|%s|%s|%s|%s|%s' "$NESTBOX_EXT_ARG_TO" "$NESTBOX_EXT_ARG_ALL" "${NESTBOX_EXT_ARG_WORDS-unset}" "$NESTBOX_EXT_CALLER" "$NESTBOX_EXT_NAME" "${NESTBOX_EXT_FOLDER-none}"; pwd -P >&2`,
 		`, "args": [{"name": "n", "brief": "b", "type": "number"}, {"name": "words", "brief": "b", "optional": true, "many": true}],
 		"flags": [{"name": "to", "brief": "b", "type": "path"}, {"name": "all", "brief": "b", "type": "switch"}, {"name": "since", "brief": "b"}]`)
+	t.Parallel() // once the script is written, see script
 	c := x.Manifest.Commands[0]
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	v, err := c.Bind(map[string]string{"to": "~/a b", "all": On, "since": "2d"}, []string{"5", "--x", "~/y"},
@@ -179,9 +181,9 @@ func TestBindNamesWhatIsWrong(t *testing.T) {
 }
 
 func TestTheExitCodesOfAProgram(t *testing.T) {
-	t.Parallel()
 	// One script for all: macOS takes a moment to check each new one.
 	x := script(t, `eval "$(cat "$NESTBOX_EXT_DATA/how")"`+"\n", "")
+	t.Parallel() // once the script is written, see script
 	how := filepath.Join(x.lay.ExtensionData("demo"), "how")
 	if err := os.MkdirAll(filepath.Dir(how), 0o700); err != nil {
 		t.Fatal(err)
@@ -199,7 +201,6 @@ func TestTheExitCodesOfAProgram(t *testing.T) {
 // A query past its time, and a run whose caller is gone, end with what they
 // started.
 func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
-	t.Parallel()
 	// The program it starts leaves the run's output alone, so that only its
 	// end, not the output kept open, ends the run.
 	x := script(t, "sleep 60 >/dev/null 2>&1 &\necho $! > \"$NESTBOX_EXT_DATA/child\"\ntouch \"$NESTBOX_EXT_DATA/up\"\nwait\n", "")
