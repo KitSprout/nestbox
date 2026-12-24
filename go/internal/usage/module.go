@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/events"
@@ -66,7 +67,7 @@ type Module struct {
 	spentExe string
 
 	timer        *core.Timer
-	base         time.Time // when the last interval read began
+	base         time.Time // when the last interval read began, by the calendar
 	lastRecordAt time.Time // when the newest interval read was recorded
 	pending      bool      // an interval read waits for the read under way
 	waitSpec     bool      // an interval read waits for a launch spec
@@ -561,7 +562,7 @@ func (m *Module) recordTick() {
 	if !keyRecord.Get(m.c.Settings()) {
 		return
 	}
-	m.base = m.c.Now()
+	m.base = clock.Calendar(m.c.Now())
 	if m.flight != nil {
 		m.pending = true
 	} else {

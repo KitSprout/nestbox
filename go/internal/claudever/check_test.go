@@ -427,3 +427,81 @@ func TestTheSweepLeavesTheVersionsAloneUntilTheVersionInstallVerifiedIsInUse(t *
 		t.Fatalf("a %q", e.exeOf("a"))
 	}
 }
+
+func TestAHostThatSleepsChecksByTheCalendar(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{laptop: true, world: func(w *world) { w.update = fast }})
+	e.publish(newV)
+	e.Clock.Sleep(time.Hour)
+	e.Advance(time.Minute)
+	if u := e.claudeUpdate(); u["last_outcome"] != outcomeNew {
+		t.Fatalf("a minute after a sleep of the check interval: %+v", u)
+	}
+}
+
+func TestChecksThatFailOnAHostThatSleepsWarnByTheCalendar(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{laptop: true, world: func(w *world) { w.update = fast }})
+	// The site names no version on the channel: every check fails.
+	for range 4 {
+		e.Clock.Sleep(time.Hour)
+		e.Advance(time.Minute)
+	}
+	if u := e.claudeUpdate(); u["check_warning"] != true || len(e.EventsOf("claude_check_failed")) != 1 {
+		t.Fatalf("after four hours of failing checks, most of them asleep: %+v", u)
+	}
+}
+
+func TestACheckThatFallsDueInASleepWhileAnotherRunsWaitsForIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{laptop: true, world: func(w *world) { w.update = fast }})
+	e.publish(newV)
+	e.m.taking.Store(true) // a download of update now, as the lid is closed
+	e.Clock.Sleep(3 * time.Hour)
+	e.Advance(5 * time.Minute) // a loop kept busy fails the harness
+	if u := e.claudeUpdate(); u["last_outcome"] == outcomeNew {
+		t.Fatalf("a check ran beside another: %+v", u)
+	}
+	e.m.taking.Store(false)
+	e.Advance(time.Minute)
+	if u := e.claudeUpdate(); u["last_outcome"] != outcomeNew {
+		t.Fatalf("a minute after the other ended: %+v", u)
+	}
+}
+
+func TestACheckThatFailedIsTriedAgainAfterAnHour(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{laptop: true, world: func(w *world) { w.update = "check_interval = \"24h\"\n" }})
+	// The host wakes and its network is not back yet: the site is not reached.
+	e.Clock.Sleep(24 * time.Hour)
+	e.Advance(time.Minute)
+	if u := e.claudeUpdate(); u["last_outcome"] != outcomeFailed {
+		t.Fatalf("the check after the sleep: %+v", u)
+	}
+	e.publish(newV)
+	e.Advance(time.Hour)
+	if u := e.claudeUpdate(); u["last_outcome"] != outcomeNew {
+		t.Fatalf("an hour after a check that failed: %+v", u)
+	}
+}
+
+// A laptop awake eight hours a day.
+func TestASwitchThatWaitsIsToldByTheCalendar(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{laptop: true, folders: []string{"a", "b"}, world: func(w *world) { w.busy["b"], w.delay = true, "48h" }})
+	e.w.setBusy(core.EntryFolder, true)
+	e.publish(newV)
+	e.updateNow()
+	e.Signal("a", "c1", "SessionStart", nil)
+	e.Advance(8 * time.Hour)
+	e.Clock.Sleep(16 * time.Hour)
+	e.Advance(8 * time.Hour)
+	if n := len(e.EventsOf("version_switch_delayed")); n != 0 {
+		t.Fatalf("%d told after a day and a half", n)
+	}
+	e.Clock.Sleep(16 * time.Hour)
+	e.Advance(time.Hour)
+	if n := len(e.EventsOf("version_switch_delayed")); n != 2 {
+		t.Fatalf("%d told after two days, want the entry and b", n)
+	}
+}

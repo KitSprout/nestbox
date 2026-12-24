@@ -105,6 +105,13 @@ func newWorld(t *testing.T) (*world, *coretest.Harness) {
 // setting at its default.
 func newWorldWith(t *testing.T, hostText string) (*world, *coretest.Harness) {
 	t.Helper()
+	return newWorldOn(t, hostText, coretest.Options{})
+}
+
+// newWorldOn is newWorldWith on a harness with the options o.
+func newWorldOn(t *testing.T, hostText string, o coretest.Options) (*world, *coretest.Harness) {
+	t.Helper()
+	o.Folders = []string{}
 	w := &world{t: t, exe: testExe, hostText: hostText}
 	w.claude.FakeClaude = coretest.NewFakeClaude("2.1.330")
 	w.claude.FakeClaude.SetUsage(good(42))
@@ -119,7 +126,7 @@ func newWorldWith(t *testing.T, hostText string) (*world, *coretest.Harness) {
 			return &w.claude, nil
 		}))
 	}}
-	h := coretest.New(t, coretest.Options{Folders: []string{}}, w, mod)
+	h := coretest.New(t, o, w, mod)
 	h.Settle()
 	return w, h
 }

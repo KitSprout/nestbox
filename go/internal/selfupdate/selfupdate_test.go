@@ -88,6 +88,7 @@ type setup struct {
 	env     layout.Env
 	plugin  func(layout.Layout) string
 	folders []string
+	laptop  bool // the host's clock is one whose host can sleep
 }
 
 // script is a stand-in executable of a version; readVer below reads it.
@@ -121,7 +122,7 @@ func newEnv(t *testing.T, s setup) *env {
 	if folders == nil {
 		folders = []string{"a"}
 	}
-	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Env: s.env}, w, m)
+	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Env: s.env, HostClock: s.laptop}, w, m)
 	return &env{Harness: h, m: m, w: w, site: site}
 }
 

@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"path/filepath"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/textfmt"
 	"runtime"
@@ -1995,7 +1996,7 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	if slices.Contains(forgetsSooner, m.c.Facts().ClaudeVersion(folder)) {
 		after = newComputerAfterOld
 	}
-	away := m.c.Now().Sub(s.seen)
+	away := clock.Calendar(m.c.Now()).Sub(s.seen) // the days the host slept too
 	if away < after {
 		return nil
 	}

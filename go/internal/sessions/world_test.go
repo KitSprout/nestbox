@@ -70,14 +70,21 @@ func newWorldIn(t *testing.T, claude, mode string, before func(layout.Layout)) *
 // specifications.
 func newWorldFull(t *testing.T, claude, mode string, env []string, before func(layout.Layout)) *world {
 	t.Helper()
+	return newWorldOn(t, coretest.Options{}, claude, mode, env, before)
+}
+
+// newWorldOn is newWorldFull on a harness with the options o.
+func newWorldOn(t *testing.T, o coretest.Options, claude, mode string, env []string, before func(layout.Layout)) *world {
+	t.Helper()
 	p := coretest.NewFakeProc()
 	v := &versions{v: map[string]string{"web": claude, "docs": claude}, mode: mode, env: env}
-	h := coretest.New(t, coretest.Options{Folders: []string{"web", "docs"}, Before: func(lay layout.Layout) {
+	o.Folders = []string{"web", "docs"}
+	o.Before = func(lay layout.Layout) {
 		if before != nil {
 			before(lay)
 		}
-	}},
-		v, sessions.New(sessions.WithProc(p)))
+	}
+	h := coretest.New(t, o, v, sessions.New(sessions.WithProc(p)))
 	w := &world{Harness: h, t: t, proc: p, c: v.c, v: v}
 	// A short turn timeout keeps the tests' clock walks short.
 	os.MkdirAll(filepath.Dir(h.Layout.HostSettings()), 0o700)

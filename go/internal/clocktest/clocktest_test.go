@@ -202,3 +202,56 @@ func TestBlockUntilWaitsForATimerArmedElsewhere(t *testing.T) {
 		t.Fatalf("fired at %v", v)
 	}
 }
+
+func TestAHostClockIsLikeTheRealOne(t *testing.T) {
+	c := NewHost(t0)
+	if now := c.Now(); now == now.Round(0) {
+		t.Fatal("a time of a host clock has no monotonic reading, as time.Now gives one")
+	}
+	if now := c.Now(); !now.Round(0).Equal(t0) || now.UnixNano() != t0.UnixNano() {
+		t.Fatalf("Now = %v", now)
+	}
+	before := c.Now()
+	c.Advance(90*time.Second + 7)
+	if got := c.Now().Sub(before); got != 90*time.Second+7 {
+		t.Fatalf("the time passed: %v", got)
+	}
+}
+
+func TestAHostClockStandsStillWhileTheHostSleeps(t *testing.T) {
+	c := NewHost(t0)
+	fired := false
+	c.AfterFunc(time.Hour, func() { fired = true })
+	before := c.Now()
+	c.Sleep(3 * time.Hour)
+	after := c.Now()
+	if after.Sub(before) != 0 {
+		t.Fatalf("time counted by the monotonic reading over a sleep: %v", after.Sub(before))
+	}
+	if got := after.Round(0).Sub(before.Round(0)); got != 3*time.Hour {
+		t.Fatalf("the wall clock went on by %v", got)
+	}
+	c.Advance(59 * time.Minute)
+	if fired {
+		t.Fatal("a timer counted the sleep")
+	}
+	c.Advance(time.Minute)
+	if !fired {
+		t.Fatal("the timer did not fire after its time awake")
+	}
+}
+
+func TestAHostClockSetBackLeavesItsTimersAlone(t *testing.T) {
+	c := NewHost(t0)
+	fired := false
+	c.AfterFunc(time.Minute, func() { fired = true })
+	before := c.Now()
+	c.SetBack(time.Hour)
+	if got := c.Now().Round(0).Sub(before.Round(0)); got != -time.Hour {
+		t.Fatalf("the wall clock went by %v", got)
+	}
+	c.Advance(time.Minute)
+	if !fired || c.Now().Sub(before) != time.Minute {
+		t.Fatalf("fired %v, awake %v", fired, c.Now().Sub(before))
+	}
+}

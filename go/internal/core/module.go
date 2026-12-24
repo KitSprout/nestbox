@@ -117,7 +117,12 @@ type Core interface {
 	Exit()
 
 	// At runs f at t (at once when t has passed); a module re-arms it for
-	// its next due time.
+	// its next due time. A time from Now is reached by the time the host is
+	// awake, so a process gets the time meant for it whatever the host does; a
+	// time by the calendar (clock.Calendar, a date, a time read from the
+	// database) also passes while the host sleeps, and is then acted on within
+	// calendarLook. A handler that asks whether something is due has to count
+	// as its timer does.
 	At(t time.Time, p Phase, name string, f func()) *Timer
 
 	// Facts reads the facts more than one module needs; Publish writes one

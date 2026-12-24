@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/clock"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/decl"
@@ -545,7 +546,7 @@ func (s *Service) Propose(p Proposal) (Proposed, error) {
 	if plan.NeedsConfirm {
 		r.State = confirm.Pending
 		if !plan.NoExpiry {
-			r.Expires = now.Add(s.h.Expiry())
+			r.Expires = clock.Calendar(now).Add(s.h.Expiry())
 		}
 		out.Ask = p.TTY && p.Caller.Class == decl.Terminal
 		for _, old := range s.pendingOf(lock) {

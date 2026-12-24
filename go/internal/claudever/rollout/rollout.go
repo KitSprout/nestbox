@@ -13,6 +13,8 @@ package rollout
 import (
 	"slices"
 	"time"
+
+	"nestbox/internal/clock"
 )
 
 // Stage is where a rollout stands.
@@ -62,7 +64,8 @@ type State struct {
 	Switched []string `json:"switched,omitempty"`
 	// Delayed are the folders told that their switch waits.
 	Delayed []string `json:"delayed,omitempty"`
-	// Waiting is when the folders not yet switched began to wait.
+	// Waiting is when the folders not yet switched began to wait, by the
+	// calendar: it is told after days.
 	Waiting   time.Time `json:"waiting"`
 	Reason    string    `json:"reason,omitempty"`
 	StartedAt time.Time `json:"started_at"`
@@ -75,7 +78,7 @@ type State struct {
 
 // New begins moving the services from previous onto version.
 func New(version, previous string, now time.Time) State {
-	return State{Version: version, Previous: previous, Stage: Canary, Waiting: now, StartedAt: now}
+	return State{Version: version, Previous: previous, Stage: Canary, Waiting: clock.Calendar(now), StartedAt: now}
 }
 
 // Over reports whether no rollout is in progress.
@@ -260,7 +263,7 @@ func judge(s State, f Folder, o Obs) (State, bool, []Effect) {
 		// Passed; a canary with no session at all passes once the wait
 		// is over, as nothing then shows its hooks failing.
 		if s.Stage == Canary {
-			s.Stage, s.Waiting = Rolling, o.Now
+			s.Stage, s.Waiting = Rolling, clock.Calendar(o.Now)
 		}
 		s.Moving, s.At = "", time.Time{}
 		return s, true, nil

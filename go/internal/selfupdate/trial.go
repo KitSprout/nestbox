@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -337,7 +338,7 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 	}
 	if m.c.Facts().RestartBlocked() || !m.immediate() && !m.c.Facts().AllIdle() {
 		if m.st.KeeperWaitSince.IsZero() {
-			m.st.KeeperWaitSince = m.c.Now()
+			m.st.KeeperWaitSince = clock.Calendar(m.c.Now()) // told after days
 			m.saveState()
 		}
 		due := m.st.KeeperWaitSince.Add(keeperUpdateDelayedAfter)

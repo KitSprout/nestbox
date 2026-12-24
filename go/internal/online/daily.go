@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/ipc"
@@ -278,7 +279,7 @@ type delta struct {
 // settle adds the time since the last look to the folder's rows, by the
 // state held during it, and takes the folder's state now as the new one.
 func (m *Module) settle(folder string) {
-	now := m.c.Now()
+	now := clock.Calendar(m.c.Now()) // so that a sleep of the host is a time nobody looked
 	loc := m.location()
 	t := m.track(folder)
 	en, online, version := m.look(folder)
