@@ -54,7 +54,7 @@ Rules that cannot be met in some environments or with some Claude Code versions,
 | `login_hosts_separate` | everywhere | Logins on different hosts are reminded and renewed separately. |
 | `login_commands_read_login` | everywhere | Without a sandbox in effect, commands can read the login data; status marks such services. |
 | `usage_experimental` | everywhere | Claude Code's /usage result is experimental and may change; other kinds of login than claude.ai cannot be read. |
-| `usage_figures_old` | everywhere | Under rate limiting a usage figure may be up to about an hour old. |
+| `usage_figures_old` | everywhere | A usage figure may be up to about a minute old; when the usage backend gives Claude Code none, nestbox shows none rather than an older one. |
 | `usage_read_starts_claude` | everywhere | Each usage read starts Claude Code twice, for the login and for the figures; it may leave an empty folder in the config folder and runs none of your hooks and plugins. |
 | `usage_whole_account` | everywhere | Usage is the whole account's; several hosts that record read separately. |
 | `usage_gaps_while_down` | everywhere | While the host sleeps or nestbox is down nothing is recorded; the history shows the gap. |

@@ -86,7 +86,7 @@ var limits = []decl.Limit{
 	{Name: "usage_experimental",
 		Text: "Claude Code's /usage result is experimental and may change; other kinds of login than claude.ai cannot be read."},
 	{Name: "usage_figures_old",
-		Text: "Under rate limiting a usage figure may be up to about an hour old."},
+		Text: "A usage figure may be up to about a minute old; when the usage backend gives Claude Code none, nestbox shows none rather than an older one."},
 	{Name: "usage_read_starts_claude",
 		Text: "Each usage read starts Claude Code twice, for the login and for the figures; it may leave an empty folder in the config folder and runs none of your hooks and plugins."},
 	{Name: "usage_whole_account",
