@@ -2,15 +2,15 @@
 // Claude Code, records it while the user asks for that, and answers the
 // queries of usage, recorded usage and host time.
 //
-// A read is one fresh start of the verified Claude Code that is sent /usage;
-// it runs in a worker of the core and returns a result, which the loop
-// records. One read runs at a time: a query that comes meanwhile gets its
-// result. A direct query within thirty seconds of a good read reuses it, and
-// while usage.session_reads_per_hour holds a number a session at
-// its cap gets the latest reading. A read that turns out to have spent usage
-// stops reading until the Claude Code in use changes or the event it opens
-// is acknowledged; the event itself is the record of that stop, so a warden
-// restart stops the same way.
+// A read is one fresh start of the verified Claude Code that is asked for
+// the data behind /usage; it runs in a worker of the core and returns a
+// result, which the loop records. One read runs at a time: a query that
+// comes meanwhile gets its result. A direct query within thirty seconds of
+// a good read reuses it, and while usage.session_reads_per_hour holds a
+// number a session at its cap gets the latest reading. A read that turns
+// out to have spent usage stops reading until the Claude Code in use
+// changes or the event it opens is acknowledged; the event itself is the
+// record of that stop, so a warden restart stops the same way.
 //
 // An interval read that fails for the same reason and login as the newest
 // recorded one is neither recorded nor logged again, so a host whose usage
@@ -189,8 +189,7 @@ func (m *Module) beforeReuse() (reading, bool) {
 // beforeStart says why a read must not start now: the stop after a read that
 // spent usage, a login renewal under way (a read may rewrite the login file
 // the renewal judges), or a network probe that does not reach the backend
-// (Claude Code then answers with no report, which reads as a login without
-// usage).
+// (Claude Code then has no figures to answer with).
 func (m *Module) beforeStart() (reading, bool) {
 	if m.stopped() {
 		return m.notRead(claudecli.ReasonSpentUsage), true

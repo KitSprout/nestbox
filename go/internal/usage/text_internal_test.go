@@ -34,7 +34,7 @@ func TestEveryReasonAReadingHasNoFiguresIsOneLineOfWhatHappenedAndWhatToDo(t *te
 		reasonRenewing:          "a login renewal is under way; run 'nestbox usage' again once it has ended.",
 		reasonUnreachable:       "no network.",
 		"not_available":         "Claude Code gives no usage for this login; use a claude.ai login on a plan with usage limits.",
-		"rate_limited":          "the usage backend is rate limited; run 'nestbox usage' again later.",
+		"rate_limited":          "the usage backend gave no figures this time; run 'nestbox usage' again later.",
 		"timeout":               "Claude Code did not answer in time; run 'nestbox usage' to try again.",
 		"start_failed":          "Claude Code did not start; run 'nestbox usage' to try again.",
 		"unreadable":            "Claude Code's answer could not be read; run 'nestbox usage' to try again.",
@@ -66,12 +66,12 @@ func TestAReadingWithoutFiguresGivenAgainSaysSo(t *testing.T) {
 	short, capped := reuseShort, reuseCap
 	l := failed("rate_limited")
 	l.Reused, l.ReuseReason = true, &short
-	want := "Usage not read at 2026-12-17 13:58: the usage backend is rate limited; run 'nestbox usage' again later.\n"
+	want := "Usage not read at 2026-12-17 13:58: the usage backend gave no figures this time; run 'nestbox usage' again later.\n"
 	if got := notReadLine(t, l); got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 	l.ReuseReason = &capped
-	want = "Usage not read at 2026-12-17 13:58: the usage backend is rate limited; " +
+	want = "Usage not read at 2026-12-17 13:58: the usage backend gave no figures this time; " +
 		"given again because this session reached the cap on usage reads.\n"
 	if got := notReadLine(t, l); got != want {
 		t.Errorf("got  %q\nwant %q", got, want)

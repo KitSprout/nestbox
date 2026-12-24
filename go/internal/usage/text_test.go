@@ -57,7 +57,7 @@ func TestCommandTextSaysWhyAReadFailedAndThatAnEarlierFigureIsOne(t *testing.T) 
 	w, h := newWorld(t)
 	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonRateLimited})
 	text := render(t, h, "usage", query(t, h))
-	if !regexp.MustCompile(`(?m)^Usage not read at 2026-12-01 09:00: the usage backend is rate limited; run 'nestbox usage' again later\.$`).MatchString(text) {
+	if !regexp.MustCompile(`(?m)^Usage not read at 2026-12-01 09:00: the usage backend gave no figures this time; run 'nestbox usage' again later\.$`).MatchString(text) {
 		t.Fatal(text)
 	}
 	// Given again a moment later, its time says it is the same reading.
