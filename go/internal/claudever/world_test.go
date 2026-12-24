@@ -174,6 +174,7 @@ type setup struct {
 	before  func(layout.Layout)
 	world   func(*world)
 	claude  func(c core.Core, exe string) (claudecli.Claude, error)
+	after   core.Module // a module started after this one
 }
 
 func newEnv(t *testing.T, s setup) *env {
@@ -200,12 +201,16 @@ func newEnv(t *testing.T, s setup) *env {
 		e.w.list = append([]string{core.EntryFolder}, s.folders...)
 		folders = nil
 	}
+	mods := []core.Module{e.w, e.m}
+	if s.after != nil {
+		mods = append(mods, s.after)
+	}
 	e.Harness = coretest.New(t, coretest.Options{Folders: folders, Before: func(l layout.Layout) {
 		plant(t, l, oldV, content(oldV))
 		if s.before != nil {
 			s.before(l)
 		}
-	}}, e.w, e.m)
+	}}, mods...)
 	e.Keeper.Hello()
 	e.Settle()
 	return e

@@ -573,13 +573,15 @@ func serve(c Control, args []string) {
 		s.dir = filepath.Join(cv.Dir, strconv.Itoa(os.Getpid()))
 		id, adopted := "", false
 		var earlier []string
-		if cv.IDs {
+		if cv.IDs && !contains(args, noFirstSession) {
 			id, earlier, adopted = preCreated(*cv)
 			if adopted {
 				appendLines(s.debugFile, fmt.Sprintf(lineAdopted, id))
 			}
 		}
-		s.startSession(s.dir, id, adopted)
+		if !contains(args, noFirstSession) {
+			s.startSession(s.dir, id, adopted)
+		}
 		if s.debugFile != "" && cv.RefuseEarlier && len(earlier) > 0 {
 			go refuse(s.debugFile, earlier, time.Duration(cv.ResumeAfterMS)*time.Millisecond)
 		}

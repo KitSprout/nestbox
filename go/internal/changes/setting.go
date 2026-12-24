@@ -456,10 +456,22 @@ func (m *Module) watch(folder string, ap apply) {
 				m.endWatch(folder, cur)
 				return
 			}
+			if m.alreadyServed(folder) {
+				cur.Restarted = m.c.Now() // the wait runs again in full once the folder is let go
+				m.saveApply(folder, cur)
+				m.watch(folder, cur)
+				return
+			}
 			m.fallBack(folder, "the service did not come online within "+onlineWait.String())
 		}
 	})
 	m.applies[folder] = ap
+}
+
+// alreadyServed reports whether Claude Code refuses the folder's service for
+// now, whatever its start options.
+func (m *Module) alreadyServed(folder string) bool {
+	return m.c.Facts().Online(folder).Reason == facts.ReasonAlreadyServed
 }
 
 // onOnline ends the watch when the service came online with its new options.
@@ -495,6 +507,9 @@ func (m *Module) onService(ch facts.Change) {
 	m.applies[ch.Key] = ap
 	if !failedRun(sp) {
 		return // a run the keeper was asked to end, for a restart another module asked for
+	}
+	if m.alreadyServed(ch.Key) {
+		return
 	}
 	ap.Tries++
 	m.applies[ch.Key] = ap

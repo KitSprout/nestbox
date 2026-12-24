@@ -136,6 +136,8 @@ func TestEveryInstallEverydayFormPrintsItsExpectedText(t *testing.T) {
 	dir := place(t, map[string]string{"notes.txt": "mine\n", "CLAUDE.md": "mine\n"})
 	e.withEntry(dir)
 	e.answering("n")
-	everyday(t, "install-entry.txt", "install --entry /work/nestbox-entry",
-		strings.Replace(installShown(t, e), "[y/N] ", "[y/N] n\n", 1), map[string]string{dir: "/work/nestbox-entry", e.home: "~"})
+	shown := strings.Replace(installShown(t, e), "[y/N] ", "[y/N] n\n", 1)
+	shown = strings.Replace(shown, "this computer, "+filepath.Base(dir)+".", "this computer, nestbox-entry.", 1)
+	everyday(t, "install-entry.txt", "install --entry /work/nestbox-entry", shown,
+		map[string]string{dir: "/work/nestbox-entry", e.home: "~"})
 }

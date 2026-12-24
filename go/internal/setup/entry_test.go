@@ -50,7 +50,7 @@ func TestSetupIsCompleteOnceTheEntryIsOnline(t *testing.T) {
 	if _, ok := m.rows("")[rowSetupComplete]; !ok {
 		t.Fatalf("no setup complete row: %v", m.rows(""))
 	}
-	contains(t, m.out.String(), "nestbox is installed. The entry is online as ")
+	contains(t, m.out.String(), "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
 }
 
 func TestInstallWaitsForTheEntryToComeOnlineAndSaysOnceWhereItIsStuckAndWhy(t *testing.T) {
@@ -65,7 +65,7 @@ func TestInstallWaitsForTheEntryToComeOnlineAndSaysOnceWhereItIsStuckAndWhy(t *t
 	if strings.Count(out, "The entry is starting (registering).\n") != 1 || strings.Contains(out, "no warden") {
 		t.Errorf("want one line saying where the entry is stuck and why:\n%s", out)
 	}
-	contains(t, out, "nestbox is installed. The entry is online as ")
+	contains(t, out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
 	if _, ok := m.rows("")[rowSetupComplete]; !ok {
 		t.Fatal("setup is not recorded as complete")
 	}
@@ -148,7 +148,7 @@ func TestARerunThatRestartsTheSystemServiceWaitsForTheEntryBeforeItSaysItIsOnlin
 	}
 	out := m.out.String() + m.warn.String()
 	contains(t, out, "Restarting the system service to run the new program")
-	contains(t, out, "nestbox is installed. The entry is online as ")
+	contains(t, out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
 	if strings.Contains(out, "Next: nestbox add") {
 		t.Errorf("a rerun offers the first install's next step:\n%s", out)
 	}

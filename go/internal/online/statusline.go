@@ -231,6 +231,28 @@ var reasonPhrases = []struct{ phrase, reason string }{
 	{"signed-in claude.ai account or organization changed on this machine", NeedAccount},
 }
 
+// phraseServed begins what `claude remote-control` prints when it is refused
+// because its folder is held as served by another run: "a terminal `claude
+// remote-control`" (seen on 2.1.352, 2026-12-24, for 172 to 252 s after the
+// way the folder's environment is kept changed) or "another Claude Code" (in
+// the same version's program file). The refused run ends by itself within
+// about a minute, exit 69.
+const phraseServed = "This folder is already served by "
+
+// servedLine is the line by which Claude Code refused a run that has not
+// registered, as the folder is held as served; "" when it did not.
+func servedLine(output []byte) string {
+	if connectedOnce(output) {
+		return ""
+	}
+	for _, l := range strings.Split(string(StripANSI(output)), "\n") {
+		if strings.Contains(l, phraseServed) {
+			return lastLine([]byte(l))
+		}
+	}
+	return ""
+}
+
 // reasonOf finds a reason's text anywhere in a line of the service's output
 // (DetectReason).
 func reasonOf(line string) string {

@@ -268,6 +268,7 @@ The entry's own values: the session from which you set up folders in the Claude 
 | `entry.permission_mode` | `unset` | a permission mode of Claude Code | entry | Cr | The entry's permission mode, as folder.permission_mode. |
 | `entry.capacity` | `[defaults]` | a whole number, at least 1 | entry | Cr | The entry's --capacity. |
 | `entry.spawn` | `[defaults]` | `same-dir`, `worktree` or `session` | entry | Cr | The entry's --spawn. |
+| `entry.create_session` | `false` | `true` or `false` | entry | Cr | On: the entry's service opens a session of its own when it starts. Off: the entry starts with none. |
 | `entry.extra_flags` | `[]` | a list of texts | entry | Cr | The entry's other start options, as folder.service.extra_flags. |
 | `entry.sender_only` | `false` | `true` or `false` | entry | A | On: what the entry's subscriptions bring in from other sessions is given as senders and counts; content only when asked. |
 | `entry.peer_messages` | `"request"` | `request` or `data` | entry | A | As folder.peer_messages, for the messages the entry receives. |
@@ -306,6 +307,17 @@ See `folder.spawn`.
 ```console
 # Keep the entry's sessions in its one folder.
 $ nestbox settings set entry.spawn same-dir
+```
+
+### `entry.create_session`
+
+Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it.
+
+When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a session.
+
+```console
+# Have a session in the entry from its start.
+$ nestbox settings set entry.create_session true
 ```
 
 ### `entry.extra_flags`

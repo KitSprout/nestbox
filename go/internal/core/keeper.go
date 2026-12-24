@@ -57,6 +57,10 @@ type SpecDraft struct {
 	// then, and only then; otherwise the running service's files stay as they
 	// are.
 	Sending bool
+	// KeepsEnvironment says whether the Claude Code of Exe can keep a
+	// service's environment without a first session; nil while it is not
+	// known. The module that gives Exe sets it.
+	KeepsEnvironment *bool
 }
 
 // SpecContributor fills its part of the folder's launch spec: the working

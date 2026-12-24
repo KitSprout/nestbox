@@ -65,19 +65,3 @@ func TestInstallWithNoHostNameGivenWritesNone(t *testing.T) {
 		t.Fatalf("host.toml:\n%s", b)
 	}
 }
-
-func TestInstallsResultNamesTheHostByTheNameInEffect(t *testing.T) {
-	t.Parallel()
-	m := newHost(t, layout.Linux)
-	if err := os.MkdirAll(filepath.Dir(m.lay.HostSettings()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(m.lay.HostSettings(), []byte("schema = 1\nhost_name = \"kitchen\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	m.cfg.HostName = "studio-2"
-	m.mustRun()
-	if !strings.Contains(m.out.String(), "The entry is online as kitchen/entry in the Claude app.") {
-		t.Errorf("the result does not name the host by the name host.toml holds:\n%s", m.out)
-	}
-}

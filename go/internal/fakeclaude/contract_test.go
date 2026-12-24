@@ -45,6 +45,14 @@ func TestRemoteControlAcceptsOnlyTheOptionsItsHelpDefines(t *testing.T) {
 			t.Errorf("%q: %q, want %q", c.args, why, c.want)
 		}
 	}
+	// Known to the program though its help does not list it, and only beside
+	// --no-create-session-in-dir.
+	if why := checkOptions(help, []string{"--no-create-session-in-dir", "--keep-environment"}); why != "" {
+		t.Errorf("the options that keep an environment refused: %s", why)
+	}
+	if why := checkOptions(help, []string{"--keep-environment"}); !strings.Contains(why, "cannot be used without --no-create-session-in-dir") {
+		t.Errorf("--keep-environment alone: %q", why)
+	}
 	// An option the control file leaves out of the help, as an older version
 	// lacks it, is refused too.
 	older := effectiveHelp(Control{HelpOmit: []string{"--spawn"}})

@@ -87,7 +87,7 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
    ```console
    $ nestbox install
    Downloading Claude Code 2.1.345...
-   nestbox is installed. The entry is online as studio/entry in the Claude app.
+   nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
    Next: nestbox add <path>
    ```
 

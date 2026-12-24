@@ -47,10 +47,10 @@ func modules() []core.Module {
 		status.New(),
 		changes.New(), // before folders: the confirmed copies are in force when it reads the list
 		folders.New(),
-		launch.New(),
 		bootfile.New(),
 		sessions.New(),
 		claudever.New(),
+		launch.New(), // after claudever: a start option depends on the program file it chose
 		selfupdate.New(),
 		online.New(),
 		plugin.New(),

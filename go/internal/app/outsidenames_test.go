@@ -49,10 +49,13 @@ var outsideNames = []outsideName{
 	{"\"--remote-control-session-name-prefix\"", "launch/launch.go", "claude remote-control option", "the captured remote-control help"},
 	{"\"--session-id\"", "claudecli/startopts.go", "claude remote-control option", "the captured remote-control help"},
 	{"\"--no-create-session-in-dir\"", "claudecli/startopts.go", "claude remote-control option", "the captured remote-control help"},
+	{"\"--no-create-session-in-dir\"", "claudecli/keepenv.go", "claude remote-control option", "the captured remote-control help"},
+	{"\"--keep-environment\"", "claudecli/keepenv.go", "claude remote-control option", "the 2.1.352 program file and a live run"},
 	{"\"--session-id\"", "proc/proc.go", "a Claude Code session process's command line", "the 2.1.328 process lists"},
 	{"\"--no-session-persistence\"", "claudecli/usage.go", "claude option of print mode", "the 2.1.339 program file"},
 	// Claude Code's output and debug log, matched by text.
 	{"\"signed-in claude.ai account or organization changed on this machine\"", "online/statusline.go", "claude remote-control output", "Claude Code changelog 2.1.340"},
+	{"\"This folder is already served by \"", "online/statusline.go", "claude remote-control output", "captured 2.1.352, and its program file"},
 	{"\"Error: Server unreachable for\"", "online/statusline.go", "claude remote-control output", "captured 2.1.323 to 2.1.328"},
 	{"\"[bridge:init] Registered, server environmentId=\"", "online/debuglog.go", "Claude Code debug log", "captured debug logs"},
 	{"\"[bridge:session] Transcript log: \"", "sessions/files/transcript.go", "Claude Code debug log", "captured debug logs"},
