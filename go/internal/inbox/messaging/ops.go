@@ -38,7 +38,8 @@ type Out struct {
 type Sent struct {
 	ID       string `json:"id"`
 	Delivery string `json:"delivery"`
-	// Next is what nestbox does next with it; nil when it waits for a query.
+	// Next is what nestbox does next with it; nil when nothing is planned as
+	// things stand.
 	Next         *extension.Next `json:"next"`
 	NotSupported bool            `json:"not_supported,omitempty"`
 }

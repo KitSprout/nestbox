@@ -166,6 +166,21 @@ func TestALongLabelLeavesTheValuesTheirRoom(t *testing.T) {
 	}
 }
 
+func TestALongLabelBesideANoteAndOfWideCharacters(t *testing.T) {
+	long := strings.Repeat("訊息", 30)
+	for _, width := range []int{20, 40, 80} {
+		var b strings.Builder
+		for _, l := range frame(NewScreen(&b, width), &b, Page{List: []MenuLine{
+			{Kind: MenuRow, On: true, Label: long, Value: "off", Note: "(default)"},
+			{Kind: MenuRow, Label: "port", Value: "8420"},
+		}}) {
+			if DisplayWidth(l) >= width || !strings.Contains(l, "off") && !strings.Contains(l, "8420") {
+				t.Errorf("at %d columns: %q", width, l)
+			}
+		}
+	}
+}
+
 // A window too low for the list scrolls the whole page; the list stands where
 // it did once the window is higher again.
 func TestTheListKeepsItsPlaceThroughAVeryLowWindow(t *testing.T) {

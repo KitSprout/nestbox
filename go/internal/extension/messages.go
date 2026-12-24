@@ -176,8 +176,8 @@ type APISendArgs struct {
 // APISendReply answers a message taken.
 type APISendReply struct {
 	ID        string `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Delivery  string `json:"delivery" doc:"subscribed: the receiver's subscription brings it in; waits: it waits for a query"`
-	Next      *Next  `json:"next" doc:"what nestbox does next with it; null when it waits for a query"`
+	Delivery  string `json:"delivery" doc:"subscribed: the receiver's subscription brings it in; waits: no open session there subscribes to it, so it waits until it is asked for or one that does is open again"`
+	Next      *Next  `json:"next" doc:"what nestbox does next with it; null when it waits, or was handled before"`
 	Duplicate bool   `json:"duplicate,omitempty" doc:"whether a message with the same own id was taken before"`
 }
 

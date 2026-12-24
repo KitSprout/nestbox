@@ -241,6 +241,9 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		b, _ := json.Marshal(out)
 		return r.PrintJSON(b)
 	}
+	if out.Duplicate { // the first one may have been read since
+		return r.Result("Message %s was taken before under this id; it is not sent twice.", out.ID)
+	}
 	return r.Result("Message %s was taken; %s.", out.ID, nextWords(out.Next, r.Zone))
 }
 
