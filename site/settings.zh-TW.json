@@ -408,8 +408,8 @@
     "to": "開啟時，入口的服務啟動時會自己開一個對話；關閉時，入口啟動時沒有對話。"
   },
   "entry.create_session/details/1": {
-    "en": "Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it.",
-    "to": "關閉時，第一個對話由你在 Claude App 裡開啟；在那裡開啟的對話，重啟後仍會保留。開啟時，一啟動就有一個對話；封存它之後，下次重啟會再出現新的。"
+    "en": "Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it. With the spawn mode `session` the service always starts with its one session.",
+    "to": "關閉時，第一個對話由你在 Claude App 裡開啟；在那裡開啟的對話，重啟後仍會保留。開啟時，一啟動就有一個對話；封存它之後，下次重啟會再出現新的。`spawn` 設為 `session` 時，服務一律帶著它唯一的對話啟動。"
   },
   "entry.create_session/details/2": {
     "en": "When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a session.",
@@ -570,6 +570,22 @@
   "folder.spawn/examples/1": {
     "en": "Give each new session of a folder its own worktree.",
     "to": "讓資料夾的每個新對話都有自己的 worktree。"
+  },
+  "folder.create_session/doc": {
+    "en": "On: the folder's service opens a session of its own when it starts. Off: the folder starts with none.",
+    "to": "開啟時，資料夾的服務啟動時會自己開一個對話；關閉時，資料夾啟動時沒有對話。"
+  },
+  "folder.create_session/details/1": {
+    "en": "Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it. With the spawn mode `session` the service always starts with its one session.",
+    "to": "關閉時，第一個對話由你在 Claude App 裡開啟；在那裡開啟的對話，重啟後仍會保留。開啟時，一啟動就有一個對話；封存它之後，下次重啟會再出現新的。`spawn` 設為 `session` 時，服務一律帶著它唯一的對話啟動。"
+  },
+  "folder.create_session/details/2": {
+    "en": "When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the folder with a session.",
+    "to": "更改生效時，約需五分鐘，Claude Code 才會重新接受資料夾。之後資料夾在 App 裡會顯示為另一台電腦，看不到先前的對話；改回來就會回到原本那台電腦。無法這樣保留對話的 Claude Code 版本，會以帶有一個對話的方式啟動資料夾。"
+  },
+  "folder.create_session/examples/1": {
+    "en": "Have a session in a folder from its start.",
+    "to": "讓資料夾一啟動就有一個對話。"
   },
   "folder.service.extra_flags/doc": {
     "en": "Other start options of the service, minus the blacklist and the options nestbox sets itself.",

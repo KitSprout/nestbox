@@ -97,10 +97,12 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
    $ nestbox add ~/git/journal
    Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
    Continue? [y/N] y
-   journal is online as studio/journal in the Claude app.
+   journal is online in the Claude app: Code, Devices, this computer, journal.
    ```
 
-3. 查看主機狀態。每個資料夾都應該是 online；不是的話，`REASON` 會說明原因：
+3. 在手機打開 Claude App：依序選 Code、Devices、這台電腦、`journal`，寫下第一句話。
+
+4. 查看主機狀態。每個資料夾都應該是 online；不是的話，`REASON` 會說明原因：
 
    ```console
    $ nestbox status
@@ -111,7 +113,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
    journal  online  1         2026-12-16 20:41  -       -
    ```
 
-4. 列出對話，以及每個對話用掉的上下文：
+5. 列出對話，以及每個對話用掉的上下文：
 
    ```console
    $ nestbox sessions
@@ -119,8 +121,6 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
    studio/entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
    studio/journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
    ```
-
-5. 打開手機上的 Claude App：`studio/journal` 已經在那裡，可以開始對話。
 
 | 指令 | 做什麼 |
 | --- | --- |

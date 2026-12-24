@@ -33,7 +33,7 @@ func TestEachFolderChangeIsStatedShortAndSaysWhatIsTrueOnceApplied(t *testing.T)
 		t.Errorf("add:\n%s\nwant\n%s", p.Statement, want)
 	}
 	w.confirm(p)
-	if got := w.outcome(p.ID); got.State != "applied" || got.Outcome != "web is online as "+w.c.Host()+"/web in the Claude app." {
+	if got := w.outcome(p.ID); got.State != "applied" || got.Outcome != "web is online in the Claude app: Code, Devices, this computer, web." {
 		t.Errorf("add outcome %+v", got)
 	}
 

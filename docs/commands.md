@@ -526,7 +526,7 @@ Kind: change.
 $ nestbox add ~/git/journal
 Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
 Continue? [y/N] y
-journal is online as studio/journal in the Claude app.
+journal is online in the Claude app: Code, Devices, this computer, journal.
 
 # List a folder under a name you choose and disable it after 30 days.
 $ nestbox add ~/git/site --name web --expires 30d --expire-action disable

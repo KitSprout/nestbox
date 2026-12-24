@@ -33,16 +33,16 @@ func (m *Module) rereadKeeps(name string) {
 }
 
 // setKeeps takes the answer. A file that cannot be read counts as one without
-// the option: the entry then starts with a session, as before the option.
+// the option: services then start with a session, as before the option.
 func (m *Module) setKeeps(name string, yes bool, err error) {
 	m.keeps[name] = &yes
 	switch {
 	case err != nil:
 		m.c.Log().WarnErr("claudever.keeps", logx.Code(err, "file_read"),
-			"the Claude Code program file could not be read; the entry starts with a session on it", "version", name)
+			"the Claude Code program file could not be read; services start with a session on it", "version", name)
 	case !yes:
 		m.c.Log().Info("claudever.keeps",
-			"this Claude Code version cannot keep an environment without a first session; the entry starts with one on it",
+			"this Claude Code version cannot keep an environment without a first session; services start with one on it",
 			"version", name)
 	}
 }

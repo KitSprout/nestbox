@@ -25,8 +25,8 @@ func TestAnOptionNestboxSetsIsRefusedNamingTheSettingToUse(t *testing.T) {
 		if e := OwnFlags([]string{f}, true); len(e) != 1 || !strings.Contains(e[0], "entry.create_session") {
 			t.Errorf("the entry's setting for its first session is named: %q", e)
 		}
-		if e := OwnFlags([]string{f}, false); len(e) != 1 || strings.Contains(e[0], "create_session") {
-			t.Errorf("a folder has no such setting: %q", e)
+		if e := OwnFlags([]string{f}, false); len(e) != 1 || !strings.Contains(e[0], "folder.create_session") {
+			t.Errorf("the folder's setting for its first session is named: %q", e)
 		}
 	}
 	if got := OwnFlags([]string{"--verbose", "--chrome"}, false); len(got) != 0 {

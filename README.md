@@ -97,10 +97,12 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
    $ nestbox add ~/git/journal
    Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
    Continue? [y/N] y
-   journal is online as studio/journal in the Claude app.
+   journal is online in the Claude app: Code, Devices, this computer, journal.
    ```
 
-3. Check the host. Every folder should be online; when one is not, `REASON` says why:
+3. Open the Claude app on your phone: under Code, Devices, this computer, choose `journal` and write the first message.
+
+4. Check the host. Every folder should be online; when one is not, `REASON` says why:
 
    ```console
    $ nestbox status
@@ -111,7 +113,7 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
    journal  online  1         2026-12-16 20:41  -       -
    ```
 
-4. List the sessions, with the context each one uses:
+5. List the sessions, with the context each one uses:
 
    ```console
    $ nestbox sessions
@@ -119,8 +121,6 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
    studio/entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
    studio/journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
    ```
-
-5. Open the Claude app on your phone: `studio/journal` is there, ready for a session.
 
 | Command | What it does |
 | --- | --- |

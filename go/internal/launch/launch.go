@@ -206,11 +206,15 @@ func optionsOf(s *settings.Set, folder string) options {
 			spawn = sp
 		}
 		o.extra = keyFolderFlags.For(s, folder)
+		o.noFirst = !keyFolderCreate.For(s, folder)
 	}
 	if capacity.Set {
 		o.capacity = capacity.V
 	}
 	o.spawn = spawn.V
+	if o.spawn == spawnSession {
+		o.noFirst = false // that service is its one session, and ends with it
+	}
 	return o
 }
 

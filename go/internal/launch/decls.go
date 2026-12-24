@@ -84,7 +84,7 @@ var (
 		settings.Doc("On: the entry's service opens a session of its own when it starts. Off: the entry starts with none."),
 		settings.Details("Off, you open the first session yourself in the Claude app, and the sessions you open there stay "+
 			"over restarts. On, a session is there from the start, and a new one comes at the next restart after you "+
-			"archive it.\n\n"+
+			"archive it. With the spawn mode `session` the service always starts with its one session.\n\n"+
 			"When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry "+
 			"then shows as another computer in the app, with none of the sessions of before; changed back, it is the "+
 			"earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a "+
@@ -118,6 +118,17 @@ var (
 			"edits can meet. With `worktree` each has a git worktree of its own, which needs a git repository. "+
 			"With `session` the service holds one session only."),
 		settings.Example("worktree", "Give each new session of a folder its own worktree."))
+	keyFolderCreate = settings.Bool("folder.create_session", false, decl.Folder,
+		settings.Confirm(decl.Confirmed), settings.Effect(decl.AtRestart),
+		settings.Doc("On: the folder's service opens a session of its own when it starts. Off: the folder starts with none."),
+		settings.Details("Off, you open the first session yourself in the Claude app, and the sessions you open there stay "+
+			"over restarts. On, a session is there from the start, and a new one comes at the next restart after you "+
+			"archive it. With the spawn mode `session` the service always starts with its one session.\n\n"+
+			"When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder "+
+			"then shows as another computer in the app, with none of the sessions of before; changed back, it is the "+
+			"earlier computer again. A Claude Code version that cannot keep sessions this way starts the folder with a "+
+			"session."),
+		settings.Example("true", "Have a session in a folder from its start."))
 	keyFolderFlags = settings.Strings("folder.service.extra_flags", []string{}, decl.Folder,
 		settings.Confirm(decl.Confirmed), settings.Effect(decl.AtRestart), settings.Valid(validFlagsFolder),
 		settings.Doc("Other start options of the service, minus the blacklist and the options nestbox sets itself."),
@@ -210,7 +221,7 @@ var codeSettingsRestored = events.Define("service_settings_restored", events.Rec
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Key(keyDefaultsCapacity, keyDefaultsSpawn, keyEntryMode, keyEntryCapacity, keyEntrySpawn, keyEntryCreate, keyEntryFlags,
-		keyFolderMode, keyFolderCapacity, keyFolderSpawn, keyFolderFlags, keyProtectFiles, keyEnvExclude,
+		keyFolderMode, keyFolderCapacity, keyFolderSpawn, keyFolderCreate, keyFolderFlags, keyProtectFiles, keyEnvExclude,
 		keyBlacklistFlags)
 	d.Code(codeSettingsRestored)
 	d.Table("launch_files")

@@ -321,7 +321,7 @@ $ nestbox settings set entry.spawn same-dir
 
 ### `entry.create_session`
 
-Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it.
+Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it. With the spawn mode `session` the service always starts with its one session.
 
 When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a session.
 
@@ -370,6 +370,7 @@ One folder's own values. Set them with `--folder <name>`.
 | `folder.permission_mode` | `unset` | a permission mode of Claude Code | folder | Cr | The service's permission mode, as --permission-mode; unset: permissions.defaultMode in effect. |
 | `folder.capacity` | `[defaults]` | a whole number, at least 1 | folder | Cr | The service's --capacity. |
 | `folder.spawn` | `[defaults]` | `same-dir`, `worktree` or `session` | folder | Cr | The service's --spawn. |
+| `folder.create_session` | `false` | `true` or `false` | folder | Cr | On: the folder's service opens a session of its own when it starts. Off: the folder starts with none. |
 | `folder.service.extra_flags` | `[]` | a list of texts | folder | Cr | Other start options of the service, minus the blacklist and the options nestbox sets itself. |
 | `folder.backup.exclude` | `false` | `true` or `false` | folder | A | Leave the folder out of backups and summaries; its sessions are still listed. |
 | `folder.messaging.scope` | `[defaults]` | `host` or `folder` | folder | C | Where the folder's sessions may send: host, anywhere on this host; folder, only to their own folder, the entry and the scope pairs. |
@@ -438,6 +439,17 @@ It says where a new session works. With `same-dir` all sessions share the folder
 ```console
 # Give each new session of a folder its own worktree.
 $ nestbox settings set folder.spawn worktree --folder notes
+```
+
+### `folder.create_session`
+
+Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it. With the spawn mode `session` the service always starts with its one session.
+
+When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the folder with a session.
+
+```console
+# Have a session in a folder from its start.
+$ nestbox settings set folder.create_session true --folder notes
 ```
 
 ### `folder.service.extra_flags`
