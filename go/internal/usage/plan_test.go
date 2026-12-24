@@ -124,3 +124,21 @@ func TestAPlanSaidAfterOneThatWasNotIsWhatTheNextIsComparedWith(t *testing.T) {
 		t.Fatalf("the change is lost: %+v", rows)
 	}
 }
+
+func TestAPlanChangedRightAfterAReadingThatDoesNotSayItIsInTheReport(t *testing.T) {
+	w, h := newWorld(t)
+	begin := h.Clock.Now()
+	w.SetUsage(onPlan(42, "Claude Max"))
+	w.record(h, "10m")
+	for _, plan := range []string{"", "Claude Ultra", "Claude Ultra", "Claude Ultra"} {
+		w.SetUsage(onPlan(42, plan))
+		h.Advance(10 * time.Minute)
+	}
+	var got []string
+	for _, r := range core.ReportParts(w.c, reportdoc.Period{Since: begin.Add(11 * time.Minute), Until: h.Clock.Now()}).Usage.Rows {
+		got = append(got, r.ReadAt[11:16]+" "+planOf(r.Plan))
+	}
+	if strings.Join(got, ", ") != "09:10 null, 09:20 Claude Ultra, 09:40 Claude Ultra" {
+		t.Fatalf("the readings: %v", got)
+	}
+}

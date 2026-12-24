@@ -564,3 +564,15 @@ func newWorld(t *testing.T) (*world, *live) {
 }
 
 func captureOf(l *live) string { return fmt.Sprint(l.out) }
+
+// The capture is a file that is handed on: whose the login is stays out of it.
+func TestTheCaptureLeavesOutWhoseTheLoginIs(t *testing.T) {
+	var b strings.Builder
+	l := &live{out: &b}
+	l.record("nestbox login", Result{Stdout: "Login:    valid\nAccount:  dana@example.com, Example Org (9032acc3)\nExpires:  unknown\n",
+		Stderr: "for dana@example.com\n"})
+	if s := b.String(); strings.Contains(s, "example.com") || strings.Contains(s, "Example Org") ||
+		!strings.Contains(s, "1> Account:  <left out>\n1> Expires:  unknown") || !strings.Contains(s, "2> for <email>\n") {
+		t.Fatalf("%s", s)
+	}
+}

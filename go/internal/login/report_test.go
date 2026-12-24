@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/coretest"
 	"nestbox/internal/logx"
 )
 
@@ -131,5 +132,22 @@ func TestTheLoginQuerySaysWhoseTheLoginInUseIsAndNothingElseDoes(t *testing.T) {
 	f.use(claudecli.Auth{Method: "none"}, nil)
 	if l := f.status().Logins; l[0].State != "invalid" || l[0].Account != nil {
 		t.Fatalf("logged out: %+v", l)
+	}
+}
+
+func TestALogoutNamesNoAccountAfterARestartEither(t *testing.T) {
+	t.Parallel()
+	dana := account("dana@example.com", "acme")
+	f := &fixture{t: t, w: &world{}, cl: &claude{FakeClaude: coretest.NewFakeClaude("2.1.330"), keychain: &dana}}
+	f.h = coretest.New(t, coretest.Options{}, f.w, &fresh{cl: f.cl})
+	f.h.Settle()
+	if a := f.status().Logins[0].Account; a == nil || text(a.Email) != "dana@example.com" {
+		t.Fatalf("logged in: %+v", a)
+	}
+	f.use(claudecli.Auth{Method: "none"}, nil)
+	f.use(claudecli.Auth{Method: "none"}, errors.New("timed out"))
+	f.h.Restart()
+	if l := f.status().Logins; l[0].State != "invalid" || l[0].Account != nil {
+		t.Fatalf("before any read: %+v %+v", l[0].Entry, l[0].Account)
 	}
 }

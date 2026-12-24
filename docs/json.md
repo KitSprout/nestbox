@@ -272,7 +272,7 @@ This is what an extension with a report is given on standard input. Its form may
 | `logins.rows[].login` | text | its short name |
 | `logins.rows[].email` | text or null | the account's e-mail address |
 | `logins.rows[].organization` | text or null | the organisation's name |
-| `logins.rows[].plan` | text or null | the plan, as Claude Code names it, by the newest reading of its usage that says it |
+| `logins.rows[].plan` | text or null | the plan, as Claude Code names it, by the newest recorded reading of its usage that says it; null without one, or while usage is not recorded |
 | `usage` | object | the usage readings: the newest one before the period, then each that differs from the one before it, and the newest |
 | `usage.state` | text | ok, off (it is turned off) or unavailable (it could not be read) |
 | `usage.reason` | text or null | why it could not be read, as a code |

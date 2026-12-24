@@ -130,6 +130,13 @@ func (l *live) typed(ctx context.Context, first, terminal, long bool, keys strin
 		Terminal: terminal, Detached: true, Columns: l.cfg.Columns, Timeout: wait, Keys: keys})
 }
 
+// accountLine is the line of nestbox login that says whose the login is; email
+// is an address anywhere.
+var (
+	accountLine = regexp.MustCompile(`(?m)^(Account: +)\S.*$`)
+	email       = regexp.MustCompile(`[^\s"'<>()\[\],;:]+@[^\s"'<>()\[\],;:]+\.[^\s"'<>()\[\],;:]+`)
+)
+
 // record writes a command's run into the capture.
 func (l *live) record(line string, r Result) {
 	l.printf("$ %s\n", line)
@@ -143,6 +150,8 @@ func (l *live) record(line string, r Result) {
 	l.printf("\n")
 	body := func(prefix, s string) {
 		s = strings.TrimRight(stripEscapes(s), "\n")
+		// The login is the real one, and a capture may be handed on.
+		s = email.ReplaceAllString(accountLine.ReplaceAllString(s, "$1<left out>"), "<email>")
 		if s == "" {
 			return
 		}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"nestbox/internal/claudecli"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -19,12 +20,16 @@ func (m *Module) reportPart(p reportdoc.Period, out *reportdoc.Parts) {
 		return
 	}
 	var before, in []storedRead
+	var plans map[string]string // the logins', as last said
 	end := p.Until.Add(time.Second - time.Millisecond)
 	err := m.c.Tx(func(tx *store.Tx) (err error) {
 		if before, _, err = queryReads(tx, historyQuery{Until: p.Since, Limit: 1}); err == nil {
 			// A period ends on a whole second; the readings of that second
 			// are in it, such as the one a live report is made for.
 			in, _, err = queryReads(tx, historyQuery{Since: p.Since, Until: end})
+		}
+		if err == nil {
+			plans, err = plansOf(tx, p.Since)
 		}
 		if err == nil {
 			out.Plans, err = plansOf(tx, end)
@@ -38,13 +43,12 @@ func (m *Module) reportPart(p reportdoc.Period, out *reportdoc.Parts) {
 	}
 	slices.Reverse(in) // oldest first
 	var rows []reportdoc.Usage
-	var plan *string // the login's, as last said
 	for i, s := range append(before, in...) {
 		r := reportRow(s.reading)
-		n := len(rows)
-		same := n > 0 && sameFigures(rows[n-1], r) && (plan == nil || r.Plan == nil || *plan == *r.Plan)
-		if r.Plan != nil || n > 0 && !reflect.DeepEqual(rows[n-1].Login, r.Login) {
-			plan = r.Plan
+		n, login := len(rows), claudecli.ShortName(s.Account)
+		same := n > 0 && sameFigures(rows[n-1], r) && (s.Plan == "" || plans[login] == "" || s.Plan == plans[login])
+		if s.Plan != "" {
+			plans[login] = s.Plan
 		}
 		if same && (i < len(before)+len(in)-1 || rows[n-1].ReadAt == r.ReadAt) {
 			continue

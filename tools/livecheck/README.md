@@ -58,7 +58,7 @@ the keys for the menu of `extensions add` are typed once it is shown; a request 
 answered: the command is stopped and the run fails.
 
 Each command is captured with its command line, standard output (`1>`) and standard error (`2>`) apart, exit code,
-start time and duration, followed by its checks.
+start time and duration, followed by its checks. The login is the real one, so its account and any e-mail address are left out.
 
 ## The expiry
 

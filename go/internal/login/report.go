@@ -28,7 +28,8 @@ func (m *Module) saveOwner(tx *store.Tx) error {
 // inUse is whose the login in use is; nil when logged out or not read yet.
 func (m *Module) inUse() *Account {
 	name := claudecli.ShortName(m.auth.Account())
-	if name == "" {
+	// After a restart a logout has the account recorded before it.
+	if name == "" || !m.auth.LoggedIn {
 		return nil
 	}
 	out := &Account{Login: name}

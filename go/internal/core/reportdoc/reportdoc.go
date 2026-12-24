@@ -86,7 +86,7 @@ type Login struct {
 	Login        string  `json:"login" doc:"its short name"`
 	Email        *string `json:"email" doc:"the account's e-mail address"`
 	Organization *string `json:"organization" doc:"the organisation's name"`
-	Plan         *string `json:"plan" doc:"the plan, as Claude Code names it, by the newest reading of its usage that says it"`
+	Plan         *string `json:"plan" doc:"the plan, as Claude Code names it, by the newest recorded reading of its usage that says it; null without one, or while usage is not recorded"`
 }
 
 // Usage is one reading of a login's quotas. Its key is login and read_at.
