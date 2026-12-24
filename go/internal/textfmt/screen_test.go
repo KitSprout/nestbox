@@ -151,6 +151,21 @@ func TestTheColumnOfNotesStaysBesideShortValues(t *testing.T) {
 	}
 }
 
+// A label that fills the window is cut, so that every row still shows its
+// value.
+func TestALongLabelLeavesTheValuesTheirRoom(t *testing.T) {
+	var b strings.Builder
+	got := strings.Join(frame(NewScreen(&b, 60), &b, Page{List: []MenuLine{
+		{Kind: MenuRow, On: true, Label: "Bring its messages into the conversations of this folder and of others", Value: "on"},
+		{Kind: MenuRow, Label: "url", Value: "https://example.com/a/long/address"},
+	}}), "\n")
+	want := `❯ Bring its messages into the conversat...  on
+  url                                       https://exam...`
+	if got != want {
+		t.Errorf("\n%s\nwant\n%s", got, want)
+	}
+}
+
 // A window too low for the list scrolls the whole page; the list stands where
 // it did once the window is higher again.
 func TestTheListKeepsItsPlaceThroughAVeryLowWindow(t *testing.T) {

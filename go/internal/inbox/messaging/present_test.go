@@ -31,3 +31,12 @@ func TestNoLineOfTheContentCanBeginLikeNestboxsOwnLinesAndALongBodyIsCutWithAPoi
 		t.Fatalf("cut: %q", cut)
 	}
 }
+
+// A receiver that is not running may still subscribe: the message comes in
+// once it runs again, so the sender is not told that nothing brings it in.
+func TestAMessageNothingBringsInNowMayStillComeInLater(t *testing.T) {
+	want := " (no open session there subscribes to it; it waits until a session queries its inbox, or until one that subscribes is open again)"
+	if got := deliveryNote(nil); got != want {
+		t.Fatalf("%q", got)
+	}
+}

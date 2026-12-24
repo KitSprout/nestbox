@@ -14,7 +14,7 @@ func TestTheAnswerToAnExtensionsMessageSaysWhatHappensNextWithIt(t *testing.T) {
 		next *extension.Next
 		want string
 	}{
-		{nil, "it waits in the inbox until it is asked for"},
+		{nil, "it waits in the inbox until it is asked for, or until a conversation that subscribes to it is open again"},
 		{&extension.Next{What: extension.NextTurn}, "it comes into a conversation at your next turn there"},
 		{&extension.Next{What: extension.NextSession}, "it comes into the next new conversation"},
 		{&extension.Next{What: extension.NextAfter, At: &at}, "it is held back until 2026-12-24 18:00 and comes in after that"},

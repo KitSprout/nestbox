@@ -223,16 +223,22 @@ const valueLeast = 8
 
 func (s *Screen) columnsOf(p Page) columns {
 	var c columns
+	widest := 0 // of the values
 	for _, l := range slices.Concat(p.Top, p.List, p.Foot) {
 		if l.Kind != MenuRow || l.Value == "" {
 			continue
 		}
 		c.label = max(c.label, DisplayWidth(clean(l.Label)))
+		widest = max(widest, DisplayWidth(clean(l.Value)))
 		if l.Note != "" {
 			c.value = max(c.value, DisplayWidth(clean(l.Value)))
 			c.note = max(c.note, DisplayWidth(clean(l.Note)))
 		}
 	}
+	// A long label is cut rather than the values gone: they keep a quarter of
+	// the window, or what the widest needs.
+	least := min(widest, max(valueLeast, s.width/4))
+	c.label = max(min(c.label, s.width-1-len("  ")-2-least), 0)
 	if c.note > 0 {
 		room := s.width - 1 - len("  ") - c.label - 2 - 2 - c.note
 		if room < min(c.value, valueLeast) {
@@ -290,7 +296,8 @@ func (s *Screen) styled(l MenuLine, c columns) string {
 		}
 		label := l.Label
 		if l.Value != "" {
-			label += strings.Repeat(" ", c.label-DisplayWidth(l.Label)+2)
+			label = cut(label, c.label)
+			label += strings.Repeat(" ", c.label-DisplayWidth(label)+2)
 		}
 		label = cut(label, avail-2)
 		left, note := avail-2-DisplayWidth(label), ""

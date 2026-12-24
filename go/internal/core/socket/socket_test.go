@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -203,9 +204,27 @@ func TestTheSocketAnswersItsUserAndRefusesOthers(t *testing.T) {
 	go func() {
 		done <- s.Serve(ctx, func(c Caller, req api.Request, reply func(api.Response)) {
 			r, _ := api.Reply(map[string]string{"class": c.Class.String(), "op": req.Op})
+			if req.Op == "everything" {
+				r, _ = api.Reply(strings.Repeat("a", api.MaxMessage))
+			}
 			reply(r)
 		})
 	}()
+	// An answer over the bound says so, and the connection serves on.
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for op, want := range map[string]bool{"everything": false, "status": true} {
+		for range 2 {
+			req, _ := api.NewRequest(op, "", nil)
+			r, err := api.Call(conn, req)
+			if err != nil || r.OK != want || !want && (r.Error.Code != api.CodeTooLarge || !strings.Contains(r.Error.Error(), "--since")) {
+				t.Fatalf("%s: %+v %v", op, r.Error, err)
+			}
+		}
+	}
 	call := func() api.Response {
 		conn, err := net.Dial("unix", path)
 		if err != nil {

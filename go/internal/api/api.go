@@ -28,8 +28,9 @@ const PluginProtocol = 1
 const pluginProtocolsBack = 2
 
 // MaxMessage bounds one message; a larger length is refused before
-// allocating.
-const MaxMessage = 8 << 20
+// allocating. The largest answers are whole records, such as every usage
+// reading of the 90 days they are kept.
+const MaxMessage = 32 << 20
 
 // Exit codes of the terminal commands. An error's Exit carries the one its
 // command ends with.
@@ -51,6 +52,7 @@ const (
 	CodeBadArgs        = "bad_arguments"
 	CodeNotFound       = "not_found"
 	CodeInternal       = "internal"
+	CodeTooLarge       = "answer_too_large" // the answer is over MaxMessage
 	// CodeStarting: the warden cannot place the caller yet (it has just
 	// started, or the caller's service has just been started); a hook spools its signal as when no warden answers, a tool call
 	// can be made again in a moment.
@@ -191,6 +193,10 @@ func CheckPluginAgainst(current, pv int) *Error {
 	return nil
 }
 
+// ErrTooLarge is the error of a message over MaxMessage; nothing of it was
+// written.
+var ErrTooLarge = errors.New("message too large")
+
 // WriteMessage marshals v and writes it as one message.
 func WriteMessage(w io.Writer, v any) error {
 	body, err := json.Marshal(v)
@@ -198,7 +204,7 @@ func WriteMessage(w io.Writer, v any) error {
 		return err
 	}
 	if len(body) > MaxMessage {
-		return fmt.Errorf("message of %d bytes too large", len(body))
+		return fmt.Errorf("%w: %d bytes", ErrTooLarge, len(body))
 	}
 	buf := make([]byte, 4+len(body))
 	binary.BigEndian.PutUint32(buf[:4], uint32(len(body)))
@@ -215,7 +221,7 @@ func ReadMessage(r io.Reader, v any) error {
 	}
 	n := binary.BigEndian.Uint32(hdr[:])
 	if n > MaxMessage {
-		return fmt.Errorf("message of %d bytes too large", n)
+		return fmt.Errorf("%w: %d bytes", ErrTooLarge, n)
 	}
 	body := make([]byte, n)
 	if _, err := io.ReadFull(r, body); err != nil {

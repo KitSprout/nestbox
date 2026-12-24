@@ -257,7 +257,7 @@ func nextWords(n *extension.Next, zone *time.Location) string {
 	case n.What == extension.NextExpires:
 		return "it is held back and expires before it comes in, at " + textfmt.Time(*n.At, zone)
 	}
-	return "it waits in the inbox until it is asked for"
+	return "it waits in the inbox until it is asked for, or until a conversation that subscribes to it is open again"
 }
 
 // sendFailed prints why a message was not taken and gives the exit code: the
