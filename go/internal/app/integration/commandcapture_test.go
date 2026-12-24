@@ -228,6 +228,12 @@ func capTable() []capForm {
 			termExit([]int{exitError}, "extensions", "add", "weather"),
 			failing([]int{exitNotHere}, "extensions", "add", exampleDir(), "--json")}},
 		{name: "extensions available", runs: both("extensions", "available")},
+		{name: "report", runs: join(both("report"), both("report", "--since", "2d"),
+			[]capRun{failing([]int{exitUsage}, "report", "--since", "soon")})},
+		// The scenario's extensions ask for no report; report_test.go gives one.
+		{name: "report send", runs: []capRun{termExit([]int{exitError}, "report", "send", "notes", "--since", "1d"),
+			termExit([]int{exitError}, "report", "send", "notes", "--json"),
+			failing([]int{exitNotHere}, "report", "send", "notes")}},
 		{name: "extensions", runs: join(both("extensions"), []capRun{plain("extensions", "-q"), plain("notes", "list"),
 			plain("notes", "list", "--json"), plain("help"),
 			failing([]int{exitNotHere}, "notes", "add", "x"), term("notes", "add", "x", "--title", "one"),

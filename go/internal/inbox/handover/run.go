@@ -1,11 +1,8 @@
 package handover
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -59,84 +56,28 @@ func (f Form) variables() map[string]string {
 	return out
 }
 
+// entry is what the extension runs for the item.
+func (t Task) entry(m *extension.Manifest) (run []string, limit time.Duration, refused string) {
+	if m.Messages == nil {
+		return nil, 0, "the extension takes no messages any more"
+	}
+	take, ok := extension.TakeFor(m.Messages.Subscribe, t.Kind, t.Senders, t.Labels)
+	if !ok {
+		return nil, 0, "the extension takes no such message any more"
+	}
+	return take.Run, take.Limit(), ""
+}
+
 // Runner hands one item to its extension's program. It runs in a worker.
-type Runner func(ctx context.Context, t Task, environ []string) Outcome
+type Runner func(ctx context.Context, t Task, environ []string) extension.Outcome
 
 // Programs is the Runner that starts the extensions' programs.
 func Programs(lay layout.Layout, version string, clk clock.Clock) Runner {
-	return func(ctx context.Context, t Task, environ []string) Outcome {
-		host := extension.ThisHost(version)
-		host.LookPath = extension.LookPathIn(environ)
-		release, err := extension.TryLockExtension(lay, t.Extension)
-		if err != nil {
-			return Outcome{Later, "it is being updated"}
-		}
-		release()
-		x, err := extension.Open(lay, host, t.Extension)
-		switch {
-		case err != nil:
-			return Outcome{Later, "it is not installed"}
-		case x.Problem != "":
-			return Outcome{Later, x.Problem}
-		case x.Manifest.Messages == nil:
-			return Outcome{Refused, "the extension takes no messages any more"}
-		}
-		take, ok := extension.TakeFor(x.Manifest.Messages.Subscribe, t.Kind, t.Senders, t.Labels)
-		if !ok {
-			return Outcome{Refused, "the extension takes no such message any more"}
-		}
-		if missing := x.Missing(take, host); len(missing) > 0 {
-			return Outcome{Later, missing[0]}
-		}
+	return func(ctx context.Context, t Task, environ []string) extension.Outcome {
 		input, err := json.Marshal(t.Form)
 		if err != nil {
-			return Outcome{Fault, err.Error()}
+			return extension.Outcome{End: extension.Fault, Reason: err.Error()}
 		}
-		res, err := extension.Run{Ext: x, Command: extension.Command{Run: take.Run}, Caller: extension.ByNestbox,
-			Dir: lay.ExtensionData(t.Extension), Environ: environ, Stdin: bytes.NewReader(input), Item: t.Form.variables(),
-			Apart: true, Timeout: take.Limit(), Clock: clk, LookPath: host.LookPath}.Do(ctx)
-		return outcome(res, err, take.Limit())
+		return extension.Handing{Extension: t.Extension, Entry: t.entry, Input: input, Item: t.Form.variables()}.Do(ctx, lay, version, clk, environ)
 	}
-}
-
-// outcome reads how a run ended.
-func outcome(res extension.Result, err error, limit time.Duration) Outcome {
-	why := reason(res.Reason())
-	var over *extension.OutputError
-	switch {
-	case errors.As(err, &over): // it ended with 0; what it prints is not used
-		return Outcome{End: Done}
-	case err != nil:
-		return Outcome{Later, err.Error()} // it did not start
-	case res.TimedOut:
-		return Outcome{Fault, fmt.Sprintf("it did not end within %s", limit)}
-	case res.Stopped:
-		return Outcome{Later, "it was stopped"}
-	case res.Code == 0:
-		return Outcome{End: Done}
-	case res.Code == extension.ExitOffline:
-		return Outcome{Later, orElse(why, "it cannot reach the outside")}
-	case res.Code == extension.ExitLater:
-		return Outcome{Later, orElse(why, "it asked to be tried again")}
-	}
-	return Outcome{Fault, orElse(why, "its program failed and gave no reason")}
-}
-
-// reasonMax is how much of what a program said is kept.
-const reasonMax = 300
-
-// reason is the first line of what a program said, cut.
-func reason(s string) string {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	if r := []rune(s); len(r) > reasonMax {
-		return string(r[:reasonMax]) + "..."
-	}
-	return s
-}
-
-func orElse(s, other string) string {
-	if s == "" {
-		return other
-	}
-	return s
 }

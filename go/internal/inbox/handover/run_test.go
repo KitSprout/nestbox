@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
@@ -49,7 +48,7 @@ func TestAProgramGetsTheItemOnStandardInputAndInVariablesInItsDataFolder(t *test
 	lay, run, env := taker(t, `cat > item.json
 printf '%s|%s|%s|%s|%s|%s' "$NESTBOX_EXT_NAME" "$NESTBOX_EXT_CALLER" "$NESTBOX_EXT_ITEM_ID" "$NESTBOX_EXT_ITEM_KIND" "$NESTBOX_EXT_ITEM_FROM" "$NESTBOX_EXT_ITEM_TEXT" > vars
 echo "$1" > arg`)
-	if o := run(context.Background(), reply(), env); o.End != Done {
+	if o := run(context.Background(), reply(), env); o.End != extension.Done {
 		t.Fatalf("outcome: %+v", o)
 	}
 	read := func(name string) string {
@@ -70,10 +69,10 @@ echo "$1" > arg`)
 	// A program without a path is found in the environment's PATH, and the entry's words are given.
 	task := reply()
 	task.Kind, task.Labels = extension.TakesMessage, []string{"deploy"}
-	if o := run(context.Background(), task, env); o.End != Done || read("arg") != "deploy\n" {
+	if o := run(context.Background(), task, env); o.End != extension.Done || read("arg") != "deploy\n" {
 		t.Fatalf("the other entry: %+v", o)
 	}
-	if o := run(context.Background(), task, []string{"PATH=/nowhere"}); o.End != Later {
+	if o := run(context.Background(), task, []string{"PATH=/nowhere"}); o.End != extension.Later {
 		t.Fatalf("no program in PATH: %+v", o)
 	}
 }
@@ -82,13 +81,13 @@ echo "$1" > arg`)
 func TestTheEndOfAProgramSaysWhetherItsItemIsTriedAgain(t *testing.T) {
 	for name, c := range map[string]struct {
 		body   string
-		end    End
+		end    extension.End
 		reason string
 	}{
-		"offline":    {"echo 'error: no route' >&2; exit 6", Later, "no route"},
-		"later":      {"exit 7", Later, "it asked to be tried again"},
-		"failed":     {"echo broken >&2; echo more >&2; exit 1", Fault, "broken"},
-		"other code": {"exit 42", Fault, "its program failed and gave no reason"},
+		"offline":    {"echo 'error: no route' >&2; exit 6", extension.Later, "no route"},
+		"later":      {"exit 7", extension.Later, "it asked to be tried again"},
+		"failed":     {"echo broken >&2; echo more >&2; exit 1", extension.Fault, "broken"},
+		"other code": {"exit 42", extension.Fault, "its program failed and gave no reason"},
 	} {
 		_, run, env := taker(t, c.body)
 		if o := run(context.Background(), reply(), env); o.End != c.end || o.Reason != c.reason {
@@ -105,22 +104,22 @@ func TestAnItemWaitsWhileItsExtensionCannotRunAndIsDeclinedOnceItTakesNoSuchThin
 	if err != nil {
 		t.Fatal(err)
 	}
-	try := func() Outcome { return run(context.Background(), reply(), env) }
+	try := func() extension.Outcome { return run(context.Background(), reply(), env) }
 	release, err := extension.TryLockExtension(lay, "ci")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := try(); o.End != Later || o.Reason != "it is being updated" {
+	if o := try(); o.End != extension.Later || o.Reason != "it is being updated" {
 		t.Errorf("while it is updated: %+v", o)
 	}
 	release()
 	if err := os.Rename(filepath.Join(dir, "take.sh"), filepath.Join(dir, "away")); err != nil {
 		t.Fatal(err)
 	}
-	if o := try(); o.End != Later || o.Reason != "take.sh is missing" {
+	if o := try(); o.End != extension.Later || o.Reason != "take.sh is missing" {
 		t.Errorf("the program missing: %+v", o)
 	}
-	for text, want := range map[string]End{"{": Later, strings.Replace(string(good), `"reply"`, `"status"`, 1): Refused} {
+	for text, want := range map[string]extension.End{"{": extension.Later, strings.Replace(string(good), `"reply"`, `"status"`, 1): extension.Refused} {
 		if err := os.WriteFile(manifest, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -138,8 +137,5 @@ func TestATextTooLongForAVariableIsOnStandardInputOnly(t *testing.T) {
 	}
 	if b, err := json.Marshal(f); err != nil || len(b) < variableMax {
 		t.Errorf("standard input: %d %v", len(b), err)
-	}
-	if got := outcome(extension.Result{TimedOut: true, Code: 1}, nil, time.Minute); got.End != Fault || got.Reason != "it did not end within 1m0s" {
-		t.Errorf("out of time: %+v", got)
 	}
 }

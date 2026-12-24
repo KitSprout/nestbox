@@ -206,17 +206,8 @@ func (s itemSide) Declined(tx *store.Tx, t handover.Task, reason string) error {
 	return err
 }
 
-// Environ is the environment the keeper runs the entry's service in, else
-// another folder's.
-func (s itemSide) Environ() ([]string, bool) {
-	f := s.m.c.Facts()
-	for _, folder := range append([]string{core.EntryFolder}, f.Folders()...) {
-		if spec, ok := f.Spec(folder); ok && len(spec.Env) > 0 {
-			return spec.Env, true
-		}
-	}
-	return nil, false
-}
+// Environ is the environment of a folder's service.
+func (s itemSide) Environ() ([]string, bool) { return core.ServiceEnviron(s.m.c) }
 
 // failure keeps, or with "" takes back, why the last item could not be handed
 // to the extension, for its state.
@@ -277,6 +268,7 @@ func (m *Module) changedOp(call *core.Call) {
 	}
 	m.takeBack()
 	m.hand.Look()
+	m.c.Notify(core.NotifyExtensionChanged, a.Extension)
 	call.Reply(struct{}{})
 }
 

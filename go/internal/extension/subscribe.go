@@ -20,7 +20,8 @@ const (
 	TakesStatus  = "status"  // how a message of its own ended
 )
 
-// ItemTimeout ends the run for one item when its entry gives no time.
+// ItemTimeout ends the run for one item or report when its entry gives no
+// time.
 const ItemTimeout = 2 * time.Minute
 
 // Take is one entry of what an extension takes: nestbox runs Run once for
@@ -36,9 +37,12 @@ type Take struct {
 }
 
 // Limit is how long the run for one item may take.
-func (t Take) Limit() time.Duration {
-	if t.Timeout > 0 {
-		return t.Timeout
+func (t Take) Limit() time.Duration { return itemLimit(t.Timeout) }
+
+// itemLimit is a run's time as its manifest gives it, or ItemTimeout.
+func itemLimit(given time.Duration) time.Duration {
+	if given > 0 {
+		return given
 	}
 	return ItemTimeout
 }
@@ -114,19 +118,25 @@ func (p *parser) take(raw json.RawMessage, i int) Take {
 	if t.Kind == TakesStatus && len(t.From)+len(t.Label) > 0 {
 		p.bad("%s: how a message ended has no sender and no label, so from and label do not go with the kind status", at)
 	}
+	t.Run, t.Timeout = p.program(f, at)
+	return t
+}
+
+// program reads what nestbox runs by itself for an entry of the manifest,
+// its run and its timeout.
+func (p *parser) program(f map[string]json.RawMessage, at string) (run []string, timeout time.Duration) {
 	var c Command
 	if x := p.run(&c, f["run"], at); x != "" {
 		p.bad("%s", notKnown(x+" of "+at))
 	}
-	t.Run = c.Run
 	if s := p.text(f["timeout"], "timeout of "+at); s != "" {
 		d, err := time.ParseDuration(s)
 		if err != nil || d <= 0 {
 			p.bad("the timeout of %s must be a duration, such as 30s or 5m", at)
 		}
-		t.Timeout = d
+		timeout = d
 	}
-	return t
+	return c.Run, timeout
 }
 
 // oneOrMore reads a text or a list of texts.
@@ -139,11 +149,6 @@ func (p *parser) oneOrMore(raw json.RawMessage, where string) []string {
 		return []string{s}
 	}
 	return p.texts(raw, where)
-}
-
-// Missing names the files the entry runs that are missing or cannot be run.
-func (x *Installed) Missing(t Take, h Host) []string {
-	return filesOf(Command{Run: t.Run}, x.Dir, h, x.Env.Dirs(x.Dir))
 }
 
 // LookPathIn finds programs in the PATH of environ, as a program started with

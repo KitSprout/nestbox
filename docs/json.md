@@ -217,6 +217,12 @@ The commands are given with their arguments, options and columns, so that anothe
 | `extensions[].messages.from` | object or null | which folders' sessions may send it messages; null when none can |
 | `extensions[].messages.from.all` | true or false | whether the sessions of every folder may |
 | `extensions[].messages.from.folders` | list of text | the folders whose sessions may, when not all |
+| `extensions[].report` | object or null | the report of this host it is given; null when it asks for none |
+| `extensions[].report.on` | true or false | whether it is turned on |
+| `extensions[].report.every` | text | live, with each reading of the usage, or the interval it is given at, such as 1h |
+| `extensions[].report.taken_at` | time or null | when the last one was taken |
+| `extensions[].report.next_at` | time or null | when the next one is due, or tried again |
+| `extensions[].report.reason` | text | why the last one was not taken, empty when it was |
 | `schema` | number | the version of this answer's form |
 
 ## `nestbox extensions available --json`
@@ -230,6 +236,92 @@ List the extensions this version of nestbox adds by name, each with what it is f
 | `extensions[].repository` | text | the address of its repository |
 | `extensions[].homepage` | text | the address of its own page; empty when it names none |
 | `extensions[].description` | text | what it is for, in one line |
+| `schema` | number | the version of this answer's form |
+
+## `nestbox report --json`
+
+Show the report of this host as an extension that asks for it is given it, and which extensions get it.
+
+This is what an extension with a report is given on standard input. Its form may still change in this version of nestbox; `schema` then goes up. What a report has under a key replaces all that was kept of the same host under that key.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | number | the version of this form |
+| `kind` | text | report |
+| `since` | time | where the period begins |
+| `until` | time | where it ends |
+| `every` | text or null | live, with each reading of the usage, or the interval the extension is given it at, such as 1h; null when it was asked for |
+| `time_zone` | text | the host's time zone, which a day is in |
+| `host` | object | the host it is of |
+| `host.id` | text | a random id that names this installation and stays when the host is renamed |
+| `host.name` | text | the host's name |
+| `host.system` | text | macos, linux, ha-addon or unraid |
+| `host.user` | text | the system user nestbox runs as |
+| `host.nestbox` | text | nestbox's version |
+| `host.claude_code` | text or null | the version of Claude Code the services use |
+| `host.login` | object or null | the login the services use; null while none was read |
+| `host.login.id` | text or null | its short name, as the other parts give it |
+| `host.login.state` | text | valid, invalid or unknown |
+| `host.login.expires` | object | the span in which it ends |
+| `host.login.expires.earlier` | time or unknown | the earliest time |
+| `host.login.expires.later` | time or unknown | the latest time |
+| `logins` | object | the logins the other parts name |
+| `logins.state` | text | ok, off (it is turned off) or unavailable (it could not be read) |
+| `logins.reason` | text or null | why it could not be read, as a code |
+| `logins.rows` | list | its rows |
+| `logins.rows[].login` | text | its short name |
+| `logins.rows[].email` | text or null | the account's e-mail address |
+| `logins.rows[].organization` | text or null | the organisation's name |
+| `logins.rows[].plan` | text or null | the plan, as Claude Code names it |
+| `logins.rows[].plan_tier` | text or null | the plan's tier, as Claude Code names it |
+| `usage` | object | the usage readings: the newest one before the period, then each that differs from the one before it, and the newest |
+| `usage.state` | text | ok, off (it is turned off) or unavailable (it could not be read) |
+| `usage.reason` | text or null | why it could not be read, as a code |
+| `usage.rows` | list | its rows |
+| `usage.rows[].login` | text or null | the login's short name |
+| `usage.rows[].read_at` | time | when it was read |
+| `usage.rows[].state` | text | ok or unavailable |
+| `usage.rows[].reason` | text or null | why there are no figures |
+| `usage.rows[].quotas` | list | the limits of the account |
+| `usage.rows[].quotas[].kind` | text | Claude Code's name of the limit, such as session or weekly_all |
+| `usage.rows[].quotas[].scope` | text or null | what it is limited to, such as a model |
+| `usage.rows[].quotas[].percent` | number or null | how much is used, 0 to 100 |
+| `usage.rows[].quotas[].resets_at` | time or null | when it starts again |
+| `usage.rows[].quotas[].severity` | text or null | Claude Code's word for it, such as normal or warning |
+| `tokens` | object | the tokens used by each hour, login and model; a live report has the hour under way too, which the next one has again |
+| `tokens.state` | text | ok, off (it is turned off) or unavailable (it could not be read) |
+| `tokens.reason` | text or null | why it could not be read, as a code |
+| `tokens.rows` | list | its rows |
+| `tokens.rows[].hour` | time | the start of the hour |
+| `tokens.rows[].login` | text or null | the login's short name; null when nothing says whose the session is |
+| `tokens.rows[].model` | text | the model |
+| `tokens.rows[].calls` | number | the calls to it |
+| `tokens.rows[].input` | number | the tokens sent, those of the cache left out |
+| `tokens.rows[].output` | number | the tokens it wrote |
+| `tokens.rows[].cache_write_5m` | number | the tokens written to the cache for five minutes |
+| `tokens.rows[].cache_write_1h` | number | the tokens written to the cache for an hour |
+| `tokens.rows[].cache_read` | number | the tokens read from the cache |
+| `folder_days` | object | each folder's days that the period touches |
+| `folder_days.state` | text | ok, off (it is turned off) or unavailable (it could not be read) |
+| `folder_days.reason` | text or null | why it could not be read, as a code |
+| `folder_days.rows` | list | its rows |
+| `folder_days.rows[].folder` | text | the folder's short name |
+| `folder_days.rows[].day` | text | the day in the host's time zone, as 2026-12-31 |
+| `folder_days.rows[].restarts` | number | the service's restarts |
+| `folder_days.rows[].unplanned_restarts` | number | those after the service ended by itself or could not be reached |
+| `folder_days.rows[].offline_seconds` | number | the time not online |
+| `folder_days.rows[].unobserved_seconds` | number | the time the host or nestbox was not running, not in offline_seconds |
+| `folder_days.rows[].versions` | list of text | the Claude Code versions that ran |
+
+## `nestbox report send --json`
+
+Give an extension the report of a period once, for a receiver that lost what it had or to try an extension out.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `taken` | true or false | whether the extension took it |
+| `reason` | text | why it did not, empty when it did |
+| `next_at` | time or null | when nestbox tries again or gives the next one |
 | `schema` | number | the version of this answer's form |
 
 ## `nestbox folders --json`

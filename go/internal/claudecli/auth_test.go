@@ -2,7 +2,9 @@ package claudecli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +15,7 @@ import (
 var loggedIn = map[string]any{
 	"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty",
 	"email": "You@Example.com ", "orgId": "00000000-0000-4000-8000-000000000000",
-	"orgName": "Example Org", "subscriptionType": "max",
+	"orgName": "Example Org", "subscriptionType": "max", "planTier": "default_max_20x",
 }
 
 const windowText = "Logged in with claude.ai\nSign-in ends: between 2026-12-20T08:00:00Z and 2026-12-22T08:00:00Z\n"
@@ -36,14 +38,21 @@ func TestAuthStatusReadsTheLoginAndItsWindow(t *testing.T) {
 	}
 }
 
-func TestAuthStatusKeepsNoAddress(t *testing.T) {
+func TestAuthStatusSaysWhoseTheLoginIsAndPrintsTheAddressNowhere(t *testing.T) {
 	c := newTestCLI(t, fakeControl{Auth: loggedIn, AuthText: windowText})
 	a, err := c.AuthStatus(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := strings.ToLower(fmtAuth(a)); strings.Contains(s, "example.com") {
-		t.Errorf("the address is kept: %s", s)
+	if o := a.Owner; o.Email.Reveal() != "You@Example.com" || o.Organization != "Example Org" || o.Plan != "max" || o.PlanTier != "default_max_20x" {
+		t.Errorf("whose it is: %s %+v", o.Email.Reveal(), o)
+	}
+	js, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := strings.ToLower(fmt.Sprintf("%v %+v %#v %s", a, a, a, js)); strings.Contains(s, "example.com") {
+		t.Errorf("the address is printed: %s", s)
 	}
 }
 
@@ -163,10 +172,6 @@ func TestParseWindowForms(t *testing.T) {
 	}
 }
 
-func fmtAuth(a Auth) string {
-	return strings.Join([]string{a.Method, a.EmailHash, a.OrgHash}, " ")
-}
-
 // measuredText is the window line as Claude Code prints it: two dates and the
 // exact later end in brackets.
 const measuredText = "Logged in with claude.ai\nSign-in ends: between 2027-01-03 and 2027-01-06 (2027-01-06T11:15:16.796Z)\n"
@@ -228,5 +233,14 @@ func TestAnAccountsNameIsMadeOfItsAddressAndItsOrganisation(t *testing.T) {
 	}
 	if a := (Auth{OrgHash: "b"}).Account(); a != "" {
 		t.Fatalf("no address: %q", a)
+	}
+}
+
+func TestAShortNameIsTheFirstEightDigitsOfAnAccountsHash(t *testing.T) {
+	for in, want := range map[string]string{hash("you@example.com"): hash("you@example.com")[:8], "0123456789ABCDEF": "01234567",
+		"": "", "0123": "", "not a hash": ""} {
+		if got := ShortName(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
 	}
 }

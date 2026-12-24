@@ -21,6 +21,7 @@ type Listed struct {
 	Settings    []SettingValue  `json:"settings" doc:"its settings"`
 	Commands    []ListedCommand `json:"commands" doc:"its commands"`
 	Messages    *ListedMessages `json:"messages" doc:"what it does with messages; null when it has none"`
+	Report      *ListedReport   `json:"report" doc:"the report of this host it is given; null when it asks for none"`
 }
 
 // ListedMessages is what an extension sends and what the user chose for it.
@@ -93,6 +94,7 @@ func (x *Installed) listed(h Host) Listed {
 		}
 		e.Settings = append(e.Settings, v)
 	}
+	e.Report = x.listedReport()
 	if x.Manifest.Messages != nil {
 		s := x.Record.Sending()
 		e.Messages = &ListedMessages{Send: x.Manifest.Messages.Send, Folders: append([]string{}, s.Folders...),

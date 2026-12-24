@@ -113,6 +113,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpHistory, m.historyOp)
 	c.Handle(OpTime, m.timeOp)
 	c.Contribute(core.StatusPart(m.statusPart))
+	c.Contribute(core.ReportPart(m.reportPart))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.arm() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	// A new Claude Code ends the stop after a read that spent usage.
@@ -531,6 +532,7 @@ func (m *Module) storeIfRecording(trigger string, r reading, keep bool) {
 	if trigger == triggerRecord {
 		m.lastRecordAt, m.lastFailure = r.ReadAt, failureOf(r)
 	}
+	m.c.Notify(core.NotifyUsageKept, nil)
 }
 
 // beginRecord starts an interval read; one that cannot start is recorded with

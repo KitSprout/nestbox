@@ -16,12 +16,6 @@ import (
 // extensions together.
 const Parallel = 4
 
-// waits are the times before an item is handed over again; the last repeats.
-var waits = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
-
-// waitAfter is the wait after the try numbered n, from 1.
-func waitAfter(n int) time.Duration { return waits[min(max(n, 1), len(waits))-1] }
-
 // Item is a message that waits for an extension.
 type Item struct {
 	ID, Extension string
@@ -36,33 +30,17 @@ type Progress struct {
 	Result string    // why the last try did not hand it over
 }
 
-// End is how a try ended.
-type End int
-
-const (
-	Later   End = iota // not now: tried again after a wait
-	Done               // handed over
-	Fault              // the program failed
-	Refused            // the extension takes no such item any more
-)
-
-// Outcome is the end of a try with its reason.
-type Outcome struct {
-	End    End
-	Reason string
-}
-
 // after is the progress of an item whose try ended Later or in a Fault, and
 // whether it is given up.
-func after(p Progress, o Outcome, now time.Time) (Progress, bool) {
+func after(p Progress, o extension.Outcome, now time.Time) (Progress, bool) {
 	p.Tries++
 	p.Last, p.Result = now, o.Reason
-	if o.End == Fault {
+	if o.End == extension.Fault {
 		p.Faults++
-		p.Next = now.Add(waitAfter(1))
+		p.Next = now.Add(extension.WaitAfter(1))
 		return p, p.Faults > 1
 	}
-	p.Next = now.Add(waitAfter(p.Tries))
+	p.Next = now.Add(extension.WaitAfter(p.Tries))
 	return p, false
 }
 

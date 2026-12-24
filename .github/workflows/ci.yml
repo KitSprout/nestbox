@@ -226,6 +226,7 @@ jobs:
         working-directory: examples/extensions
         run: |
           sh notes/tests/test.sh
+          python3 post-report/tests/test_post_report.py
           python3 -m venv "$RUNNER_TEMP/sample"
           "$RUNNER_TEMP/sample/bin/python" -m pip install --quiet -r sample/requirements.txt
           cd sample && "$RUNNER_TEMP/sample/bin/python" -m unittest discover tests

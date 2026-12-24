@@ -179,7 +179,7 @@ func (m *Module) checkDone(r release, err error, requested bool) {
 		if m.chk.failingSince.IsZero() {
 			m.chk.failingSince = now
 		}
-		m.c.Log().WarnErr("claudever.check", err, "the release channel could not be read; tried again within the hour",
+		m.c.Log().WarnErr("claudever.check", err, "the release channel could not be read; tried at the next check",
 			"channel", r.Channel)
 	} else {
 		m.chk.lastSuccess, m.chk.failingSince = now, time.Time{}

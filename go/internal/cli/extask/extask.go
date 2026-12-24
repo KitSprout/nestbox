@@ -23,6 +23,9 @@ type Answers struct {
 	// the folders it sends to, at their next turn.
 	Sending *extension.Sending
 	Deliver bool
+	// Report is what was chosen for the report of the host, its beginning
+	// left out; nil when the extension asks for none.
+	Report *extension.ReportChoice
 }
 
 // Asker asks on one terminal.
@@ -42,6 +45,9 @@ type Asker struct {
 	// Done, when not "", names the row that ends the menu of an installed
 	// extension, which then starts on it.
 	Done string
+	// Gains: what the record of the installed extension does not know is
+	// shown as adding gives it, not as it is now, which is off.
+	Gains bool
 	// Into are the folders whose conversations the installed extension's
 	// messages come into now; Covered those that subscribe to every message
 	// sent to them.
@@ -76,6 +82,10 @@ func (k Asker) Defaults(m *extension.Manifest) (a Answers, missing []string) {
 			missing = append(missing, sendsTo) // the folders have no default
 		}
 	}
+	if m.Report != nil {
+		c := m.Report.Proposed()
+		a.Report = &c
+	}
 	return a, missing
 }
 
@@ -106,7 +116,7 @@ func (k Asker) Rows(m *extension.Manifest, a Answers) [][2]string {
 	for _, c := range actions(m) {
 		rows = append(rows, [2]string{"Claude can " + c.Brief, claudeText(a.Allowed[c.Name])})
 	}
-	return append(rows, messageRows(m, a)...)
+	return append(append(rows, messageRows(m, a)...), reportRow(m, a)...)
 }
 
 // The rows of an extension's messages.
@@ -192,7 +202,7 @@ func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) 
 	n := &asked{Menu: menu.New(k.Keys, k.Screen), k: k, m: m, x: x}
 	n.a, _ = k.Defaults(m)
 	if x != nil {
-		n.a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Sending: n.a.Sending}
+		n.a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Sending: n.a.Sending, Report: n.a.Report}
 		for _, s := range m.Settings {
 			if v, ok := x.Value(s); ok {
 				n.a.Settings[s.Key] = v
@@ -209,6 +219,13 @@ func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) 
 			s.Credential = ""
 			n.a.Sending = &s
 			n.a.Deliver = slices.ContainsFunc(s.Folders, func(f string) bool { return slices.Contains(k.Into, f) })
+		}
+		switch now := x.Record.Report; {
+		case n.a.Report == nil:
+		case now != nil:
+			n.a.Report = &extension.ReportChoice{On: now.On, Live: now.Live, Every: now.Every}
+		default:
+			n.a.Report.On = k.Gains
 		}
 	}
 	defer n.Close()
@@ -231,7 +248,8 @@ const mainHint = "↑↓ move · Enter change or choose · Esc cancel"
 func (n *asked) main(name string) bool {
 	acts := actions(n.m)
 	plain := len(n.m.Settings) + len(acts)
-	rows := plain + len(messageRows(n.m, n.a))
+	report := plain + len(messageRows(n.m, n.a))
+	rows := report + len(reportRow(n.m, n.a))
 	done, cur := "Save", 0
 	switch {
 	case n.x == nil:
@@ -252,6 +270,9 @@ func (n *asked) main(name string) bool {
 		for i, row := range messageRows(n.m, n.a) {
 			p.List = append(p.List, menu.Row(cur == plain+i, row[0], row[1]))
 		}
+		for _, row := range reportRow(n.m, n.a) {
+			p.List = append(p.List, menu.Row(cur == report, row[0], row[1]))
+		}
 		if note != "" {
 			p.Foot = append(p.Foot, textfmt.MenuLine{}, menu.Line(textfmt.MenuNote, note))
 		}
@@ -269,8 +290,10 @@ func (n *asked) main(name string) bool {
 				n.setting(n.m.Settings[cur])
 			case cur < plain:
 				n.claude(acts[cur-len(n.m.Settings)])
-			case cur < rows:
+			case cur < report:
 				n.messages(name, messageRows(n.m, n.a)[cur-plain][0])
+			case cur < rows:
+				n.report(name)
 			case cur == rows:
 				if i := n.firstMissing(); i >= 0 {
 					note, cur = n.m.Settings[i].Ask+" needs a value first.", i
@@ -490,6 +513,12 @@ func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record,
 			}
 		}
 	}
+	if m.Report != nil {
+		if now.Report = rec.Report; now.Report == nil {
+			c := m.Report.Proposed()
+			asks, now.Report = true, &c
+		}
+	}
 	y = x.With(m, rec)
 	for _, s := range m.Settings {
 		v, ok := y.Value(s)
@@ -593,15 +622,20 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 		o.Entries(2, rows)
 	}
 	o.Blank()
-	if m.Messages == nil {
+	if m.Messages == nil && m.Report == nil {
 		o.Line(0, 0, "Permissions: none needed")
 		return
 	}
 	o.Heading("Permissions")
-	if m.Messages.Send != "" {
+	if m.Messages != nil && m.Messages.Send != "" {
 		o.Line(2, 4, "Sends messages into the inbox, for the folders you choose below: "+m.Messages.Send)
 	}
-	if takes := takesText(m.Messages.Subscribe); takes != "" {
-		o.Line(2, 4, "Gets from the inbox, by running its program: "+takes)
+	if m.Messages != nil {
+		if takes := takesText(m.Messages.Subscribe); takes != "" {
+			o.Line(2, 4, "Gets from the inbox, by running its program: "+takes)
+		}
+	}
+	if m.Report != nil {
+		o.Line(2, 4, ReportText(m.Report.Proposed()))
 	}
 }

@@ -22,7 +22,7 @@ var placements = map[string]map[string]Placement{
 		"name": PlaceHostLine, "summary": PlaceHostLine, "nestbox_version": PlaceHostLine,
 		"claude_code": PlaceHostLine, "claude_update": PlaceHostLine, "logins": PlaceHostLine,
 		"keeper":          PlaceHostLine,
-		"unread_messages": PlaceHostMark, "long_claimed_messages": PlaceHostMark,
+		"unread_messages": PlaceHostMark, "long_claimed_messages": PlaceHostMark, "late_reports": PlaceHostMark,
 		"schema": PlaceFullOnly, "observed_at": PlaceFullOnly, "entry_sender_only": PlaceFullOnly,
 		"nestbox_update": PlaceFullOnly, "backup": PlaceFullOnly, "blocked": PlaceFullOnly,
 		"usage_recording": PlaceFullOnly, "link": PlaceFullOnly, "start_at_boot": PlaceFullOnly,
