@@ -98,7 +98,7 @@ func (l *live) extensionSteps() []step {
 				l.p.Bin + " inbox mark <its id> skipped",
 				"wait until inbox --json gives the item for " + extAddress + " with next retry",
 				"remove " + l.p.Away + "; " + l.p.Bin + " extensions update " + extName + "  [terminal], which has it tried at once",
-				"wait until the program has kept the item under " + l.p.Items + ", and check it",
+				"wait until the program has kept the item under " + l.p.Items + ", before the time of its own next try, and check it",
 			}},
 	}
 }
@@ -288,13 +288,16 @@ func (l *live) toldOfTheEnd() []string {
 		return out
 	}
 
-	item := ""
+	item, retryAt := "", time.Time{}
 	p = l.pollFor("the item for "+extAddress+" waits to be tried again", func() (bool, string) {
 		r := l.nestbox(l.context(), false, false, false, "inbox", "--json")
 		d, _ := parseInbox(r.Stdout)
 		for _, m := range d.Messages {
 			if m.Kind == "status" && m.To == extAddress && m.ReplyTo == id {
 				item = m.ID
+				if m.Next != nil && m.Next.At != nil {
+					retryAt = *m.Next.At
+				}
 				return m.next() == "retry", "next " + orNone(m.next())
 			}
 		}
@@ -320,11 +323,18 @@ func (l *live) toldOfTheEnd() []string {
 	}
 	var it itemRead
 	p = l.pollFor("the program has the item", func() (ok bool, seen string) {
+		r := l.nestbox(l.context(), false, false, false, "inbox")
 		it, ok = l.readItem(item)
-		return ok, "nothing kept"
+		return ok, "nothing kept; inbox: " + oneLine(r.Stdout, 300)
 	})
 	if out = append(out, p...); len(p) > 0 {
 		return out
+	}
+	// nestbox tries again by itself at retryAt, so an item taken only then
+	// does not show that the update had it tried.
+	if now := l.clk.Now(); !now.Before(retryAt) {
+		out = append(out, fmt.Sprintf("the item was taken at %s, not before its own next try at %s: the update did not have it tried at once",
+			now.Format(time.TimeOnly), retryAt.Local().Format(time.TimeOnly)))
 	}
 	l.printf("the program was given: %+v\n", it)
 	if it.ID != item || it.Kind != "status" || it.State != "skipped" || it.SourceMsgID != skippedID {

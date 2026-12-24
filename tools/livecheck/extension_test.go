@@ -21,8 +21,8 @@ type extFake struct {
 	n     int
 	// Faults to play: notTaken keeps the item from the program, twice takes
 	// one id twice, anywhere lets it send to every folder, silent has the
-	// program answer nothing.
-	notTaken, twice, anywhere, silent bool
+	// program answer nothing, late has an update try nothing at once.
+	notTaken, twice, anywhere, silent, late bool
 }
 
 func (e *extFake) write(m messageRow) string {
@@ -65,6 +65,16 @@ func (w *world) hand(m *messageRow, state, own string) {
 	m.State, m.Next = "done", nil
 }
 
+// tryItems hands over the items that wait: those due at now, or every one
+// for the zero time.
+func (w *world) tryItems(now time.Time) {
+	for i := range w.ext.msgs {
+		if m := &w.ext.msgs[i]; m.Kind == "status" && m.State != "done" && (now.IsZero() || !m.Next.At.After(now)) {
+			w.hand(m, "skipped", skippedID)
+		}
+	}
+}
+
 // extension answers the commands of the extension's steps; the world is
 // locked.
 func (w *world) extension(line string, c Cmd) (Result, bool) {
@@ -95,10 +105,8 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		b, _ := json.Marshal(map[string]any{"schema": 1, "extensions": rows})
 		return ok(string(b))
 	case strings.HasPrefix(line, "extensions update "):
-		for i := range e.msgs {
-			if m := &e.msgs[i]; m.Kind == "status" && m.State != "done" {
-				w.hand(m, "skipped", skippedID)
-			}
+		if !e.late {
+			w.tryItems(time.Time{})
 		}
 		return ok("livecheck runs in place.\r\n")
 	case strings.HasPrefix(line, "api send "):
@@ -124,6 +132,7 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		w.hand(e.find(it), "skipped", skippedID)
 		return ok("Message " + m.ID + " is skipped.\n")
 	case line == "inbox":
+		w.tryItems(w.l.clk.Now())
 		out := "ID  STATE  NEXT  FROM  TO  RECEIVED  CLAIMED BY  TEXT\n"
 		for _, m := range e.msgs {
 			out += m.ID + "  " + m.State + "  " + m.next() + " 08:01  " + m.From + "  " + m.To + "  " + m.Text + "\n"
@@ -176,6 +185,7 @@ func TestTheExtensionsStepsFail(t *testing.T) {
 		want  string
 	}{
 		"the item is not handed over": {func(e *extFake) { e.notTaken = true }, "the program has the item not within"},
+		"an update tries nothing":     {func(e *extFake) { e.late = true }, "the update did not have it tried at once"},
 		"one id is taken twice":       {func(e *extFake) { e.twice = true }, "holds 2 messages live-check-notice, not one"},
 		"a folder not chosen":         {func(e *extFake) { e.anywhere = true }, "exit code 0, expected 3"},
 	} {

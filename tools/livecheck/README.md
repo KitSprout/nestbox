@@ -81,8 +81,8 @@ so that it never reaches the account's own nestbox. These steps need no model tu
   `next_turn`. The same to the entry, which was not chosen, ends with 3.
 - A second message is marked `skipped`, which nestbox tells the extension by running its program. The program first ends
   with 6, as if the outside were away: `inbox` shows `retry` for the item. After `extensions update livecheck` it is
-  tried at once, and what the program kept is the status `skipped` of that message, given by nestbox itself in the
-  extension's data folder.
+  tried at once, before the time `retry` gave, and what the program kept is the status `skipped` of that message, given
+  by nestbox itself in the extension's data folder.
 - `extensions remove`, after the turn steps: the extension and the subscription item are gone, its folder is still there.
 
 ## The backup and the restore
@@ -192,7 +192,7 @@ run's folders, which the clean-up removes.
 
 ## Checks
 
-- Every exit code is 0.
+- Every exit code is 0, but that of the extension's send to the entry, which is 3.
 - The entry and the added folder are online within the online wait after install, add, enable, restart, the
   second install and the system service's start; the folder is disabled after disable and gone after remove.
 - The expiry, the extension's messages, the backup and restore, and with `--turns` the subscription and the delivery,
@@ -235,3 +235,5 @@ for whoever archives them in the app.
 
 `go test ./...` runs the tool's logic against a stand-in of the program and launchd (which also gives the turns itself),
 and its runner against small shell scripts. It never starts nestbox, Claude Code or a launchctl that changes anything.
+The stand-in shows no menu: whether the keys typed into the one of `extensions add` still choose what they are meant to
+is seen in a live run only.
