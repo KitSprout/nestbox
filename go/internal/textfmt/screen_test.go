@@ -167,7 +167,7 @@ func TestALongLabelLeavesTheValuesTheirRoom(t *testing.T) {
 }
 
 func TestALongLabelBesideANoteAndOfWideCharacters(t *testing.T) {
-	long := strings.Repeat("訊息", 30)
+	long := strings.Repeat("\u8a0a\u606f", 30)
 	for _, width := range []int{20, 40, 80} {
 		var b strings.Builder
 		for _, l := range frame(NewScreen(&b, width), &b, Page{List: []MenuLine{
