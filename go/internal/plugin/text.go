@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
@@ -47,8 +48,8 @@ func (m *Module) answer(call *core.Call, event string) {
 }
 
 // eventsPart is the plugin's own contribution to the session-start text: the
-// open action events the new session's folder (or the entry) subscribes
-// to, as a list the model relays or, for a subscription that only notices, one
+// open action events the session's folder (or the entry) subscribes to, or a
+// session that starts again for itself, as a list the model relays or, for a subscription that only notices, one
 // line with their count and codes. A folder that subscribes to nothing, the
 // default, gets nothing here: its sessions learn of events by status.
 func (m *Module) eventsPart(r hooktext.Request) hooktext.Piece {
@@ -60,12 +61,18 @@ func (m *Module) eventsPart(r hooktext.Request) hooktext.Piece {
 		m.c.Log().WarnErr("plugin.text", logx.Code(err, "subscribe_invalid"), "the subscriptions of a folder could not be read", "folder", r.Folder)
 		return hooktext.Piece{}
 	}
-	if len(subs) == 0 {
-		return hooktext.Piece{}
-	}
 	var open []events.Event
 	err = m.c.Tx(func(tx *store.Tx) error {
-		var err error
+		items, err := core.OwnSubscriptions(m.c, tx, r.Session)
+		if err != nil {
+			return err
+		}
+		if own, err := events.ParseSubscriptions(items); err == nil {
+			subs = append(subs, own...)
+		}
+		if len(subs) == 0 {
+			return nil
+		}
 		open, err = m.c.Events().ListTx(context.Background(), tx, false)
 		return err
 	})
@@ -73,7 +80,7 @@ func (m *Module) eventsPart(r hooktext.Request) hooktext.Piece {
 		m.c.Log().WarnErr("plugin.text", logx.Code(err, "events_unreadable"), "the open events could not be read for the session-start text")
 		return hooktext.Piece{}
 	}
-	at := events.EventsAtStart(subs, open)
+	at := events.EventsAtStart(subs, open, m.c.Now(), time.Local)
 	var parts []string
 	// The notice line is made first, so the list leaves room for it and the
 	// two stay within the events' bound together.

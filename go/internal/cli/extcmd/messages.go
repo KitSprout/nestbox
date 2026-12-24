@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
+	"nestbox/internal/textfmt"
 )
 
 // The operations of a change of several settings, which writes the folders'
@@ -240,15 +241,23 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		b, _ := json.Marshal(out)
 		return r.PrintJSON(b)
 	}
-	how := "it waits in the inbox until it is asked for"
+	return r.Result("Message %s was taken; %s.", out.ID, nextWords(out.Next, r.Zone))
+}
+
+// nextWords says what happens next with a message that was taken.
+func nextWords(n *extension.Next, zone *time.Location) string {
 	switch {
-	case out.Next == nil:
-	case out.Next.What == extension.NextTurn:
-		how = "it comes into a conversation at your next turn there"
-	case out.Next.What == extension.NextSession:
-		how = "it comes into the next new conversation"
+	case n == nil:
+	case n.What == extension.NextTurn:
+		return "it comes into a conversation at your next turn there"
+	case n.What == extension.NextSession:
+		return "it comes into the next new conversation"
+	case n.What == extension.NextAfter:
+		return "it is held back until " + textfmt.Time(*n.At, zone) + " and comes in after that"
+	case n.What == extension.NextExpires:
+		return "it is held back and expires before it comes in, at " + textfmt.Time(*n.At, zone)
 	}
-	return r.Result("Message %s was taken; %s.", out.ID, how)
+	return "it waits in the inbox until it is asked for"
 }
 
 // sendFailed prints why a message was not taken and gives the exit code: the

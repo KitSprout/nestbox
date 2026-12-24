@@ -146,16 +146,18 @@ type ChangedArgs struct {
 
 // What nestbox does next with a message that waits.
 const (
-	NextTurn    = "next_turn"   // it comes in at the receiver's next turn
+	NextTurn    = "next_turn"   // it comes in at the user's next turn there
 	NextSession = "new_session" // it comes in when a new session starts
+	NextAfter   = "after"       // a time of day holds it back until the time; then it comes in
+	NextExpires = "expires"     // its validity ends, at the time, while it is held back
 	NextRetry   = "retry"       // it is handed to its extension again, at the time
 	NextQueued  = "queued"      // it is being handed to its extension, or waits behind another
 )
 
 // Next is the step planned for a message that waits.
 type Next struct {
-	What string     `json:"what" doc:"next_turn, new_session, retry or queued"`
-	At   *time.Time `json:"at,omitempty" doc:"when, for retry"`
+	What string     `json:"what" doc:"next_turn, new_session, after, expires, retry or queued"`
+	At   *time.Time `json:"at,omitempty" doc:"when, for after, expires and retry"`
 }
 
 // APISendArgs are an extension's message. Without ReplyTo and To it goes to

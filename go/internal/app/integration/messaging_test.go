@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // hookAs runs the hook program for event as the session (its local session id localSession) of the
@@ -150,6 +151,22 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 	read, _ := toolText(t, ask(t, session, webPID, "read-reply", call(1, "inbox_read", map[string]any{"id": rid}))[1])
 	if !strings.Contains(read, "in reply to "+id) || !strings.Contains(read, "the logs are clean") {
 		t.Fatalf("the reply in the sender's inbox: %q", read)
+	}
+
+	// With a time of day in the subscription a message is held back until then:
+	// the sender is told so, and a turn of the user's before it brings nothing in.
+	at := realClock.Now().Add(2 * time.Hour).Format("15:04")
+	set := strings.Join(strings.Fields(m.confirmAtTerminal("settings", "set", "entry.subscribe", `[{ at = "`+at+`" }]`)), " ")
+	if !strings.Contains(set, "held until "+at+", then brought in at your next turn there") {
+		t.Fatalf("the answer to the setting: %q", set)
+	}
+	text, _ = toolText(t, ask(t, session, webPID, "send-held", call(1, "send", map[string]any{"to": entryAddr, "body": "no hurry"}))[1])
+	held := regexp.MustCompile(`msg-\w+`).FindString(text)
+	if held == "" || !strings.Contains(text, "holds it back until 20") {
+		t.Fatalf("send to one that holds it back: %q", text)
+	}
+	if out := hookAs(t, session, entryPID, "UserPromptSubmit", "s-entry"); strings.Contains(out, held) {
+		t.Fatalf("brought in before its time: %s", out)
 	}
 	m.stopSystemService()
 }

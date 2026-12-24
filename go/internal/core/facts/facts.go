@@ -375,6 +375,17 @@ func (f *Facts) Session(session string) (Session, bool) {
 	return v.(Session), true
 }
 
+// Sessions lists the open sessions of a folder, in no order.
+func (f *Facts) Sessions(folder string) []string {
+	var out []string
+	for id, v := range f.values[FactSession] {
+		if v.(Session).Folder == folder {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // Keys lists the keys that have a value of the fact, in no order.
 func (f *Table) Keys(fact Fact) []string {
 	out := make([]string, 0, len(f.values[fact]))

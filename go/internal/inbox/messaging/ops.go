@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/extension"
+	"nestbox/internal/textfmt"
 )
 
 // ErrNone is a Inbox's answer for a message it does not hold.
@@ -204,6 +205,10 @@ func deliveryNote(n *extension.Next) string {
 		return " (the receiver's subscription brings it in at the user's next turn there)"
 	case n.What == extension.NextSession:
 		return " (the receiver's subscription brings it in when a new session starts there)"
+	case n.What == extension.NextAfter:
+		return " (the receiver's subscription holds it back until " + textfmt.Time(*n.At, time.Local) + ", then brings it in)"
+	case n.What == extension.NextExpires:
+		return " (the receiver's subscription holds it back past its validity: it expires at " + textfmt.Time(*n.At, time.Local) + ")"
 	}
 	return " (nestbox hands it to the extension's program)"
 }

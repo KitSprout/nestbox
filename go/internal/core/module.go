@@ -132,13 +132,14 @@ type Core interface {
 	Services() Services
 
 	// Contribute adds one of the module's contributors: StatusPart,
-	// TextPart, SpecPart, ImpactPart, KeepPart, BeforeHello, SessionReader or
-	// FolderReader. Status, Text and Impact
-	// ask every contributor of their kind, in the order they were added.
+	// TextPart, SpecPart, ImpactPart, SettingPart, KeepPart, BeforeHello,
+	// SessionReader, FolderReader or SubscriptionReader. Status, Text, Impact and SettingSays ask
+	// every contributor of their kind, in the order they were added.
 	Contribute(p Part)
 	Status() *statusdoc.Doc
 	Text(r hooktext.Request) hooktext.Piece
 	Impact(folder string, kind ImpactKind) []string
+	SettingSays(key, folder string) string
 	// Keep hands a refused input's content to the module registered with
 	// KeepPart; with none the answer says nothing was recorded.
 	Keep(r Refused) KeptRef

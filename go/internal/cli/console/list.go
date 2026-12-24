@@ -130,7 +130,7 @@ func (r *Run) table(l *decl.List, rows []map[string]json.RawMessage) {
 	}
 	var whole []int
 	for i, col := range cols {
-		if col.Time || col.Count {
+		if col.Time || col.Count || col.After != "" {
 			whole = append(whole, i)
 		}
 	}

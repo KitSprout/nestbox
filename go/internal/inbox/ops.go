@@ -225,6 +225,10 @@ func nextText(n *extension.Next) string {
 		return ", next: comes in at the user's next turn"
 	case n.What == extension.NextSession:
 		return ", next: comes in at a new session"
+	case n.What == extension.NextAfter:
+		return ", next: held back until " + textfmt.Time(*n.At, time.Local)
+	case n.What == extension.NextExpires:
+		return ", next: held back, and expires at " + textfmt.Time(*n.At, time.Local)
 	case n.At != nil:
 		return ", next: handed to its extension again at " + textfmt.Time(*n.At, time.Local)
 	}
@@ -552,7 +556,8 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 		call.Fail(refusedErr("A session subscribes for itself, with the tool inbox_subscribe."))
 		return
 	}
-	if _, err := events.ParseSubscriptions(a.Items); err != nil {
+	subs, err := events.ParseSubscriptions(a.Items)
+	if err != nil {
 		badArgs(call, "items: %v", err)
 		return
 	}
@@ -561,7 +566,8 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 		return
 	}
 	var items []any
-	err := m.c.Tx(func(tx *store.Tx) error {
+	all := subs // with its folder's and its other items
+	err = m.c.Tx(func(tx *store.Tx) error {
 		cur, err := ownItems(tx, session)
 		if err != nil {
 			return err
@@ -581,7 +587,11 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 			})
 		}
 		items = cur
-		return setOwnItems(tx, session, cur)
+		if err := setOwnItems(tx, session, cur); err != nil {
+			return err
+		}
+		all = m.subsOf(tx, call.Caller.Folder, session)
+		return nil
 	})
 	if err != nil {
 		call.FailErr(logx.Code(err, "db_write"))
@@ -593,7 +603,11 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 	m.c.Log().Info("inbox.subscribe", "a session's own subscription changed", "session", session, "items", len(items))
 	if call.Tool != "" {
 		b, _ := json.Marshal(items)
-		call.Reply("This session's own subscription: " + string(b) + " (beside its folder's).")
+		text := "This session's own subscription: " + string(b) + " (beside its folder's)."
+		if s := heldText(subs, all, "at the user's next turn", "when this session starts again"); add && s != "" {
+			text += " With at: " + s + "."
+		}
+		call.Reply(text)
 		return
 	}
 	call.Reply(SubscribeReply{Items: items})

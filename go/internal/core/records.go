@@ -11,8 +11,8 @@ import (
 )
 
 // Reads of data one module keeps in its own tables that other modules need.
-// The owning module contributes the reader (SessionReader,
-// FolderReader), so its tables' columns and state values stay its own: a
+// The owning module contributes the reader (SessionReader, FolderReader,
+// SubscriptionReader), so its tables' columns and state values stay its own: a
 // change there is met by its own tests, and the readers' callers see only
 // the types below.
 
@@ -55,6 +55,12 @@ func FolderReader(fn func(tx *store.Tx) (FolderRecords, error)) Part {
 	return Part{func(h *handle) { h.w.folderReader = fn }}
 }
 
+// SubscriptionReader contributes the reader of the items a session
+// subscribed to itself, beside its folder's.
+func SubscriptionReader(fn func(tx *store.Tx, session string) ([]any, error)) Part {
+	return Part{func(h *handle) { h.w.subscriptionReader = fn }}
+}
+
 // ErrNoReader is the error of Sessions and Folders when no module
 // contributed the reader.
 var ErrNoReader = errors.New("no module keeps these records")
@@ -75,6 +81,16 @@ func Folders(c Core, tx *store.Tx) (FolderRecords, error) {
 		return FolderRecords{}, ErrNoReader
 	}
 	return h.w.folderReader(tx)
+}
+
+// OwnSubscriptions reads the items a session subscribed to itself in tx; none
+// when no module keeps them.
+func OwnSubscriptions(c Core, tx *store.Tx, session string) ([]any, error) {
+	h, ok := c.(*handle)
+	if !ok || h.w.subscriptionReader == nil {
+		return nil, nil
+	}
+	return h.w.subscriptionReader(tx, session)
 }
 
 // SessionAddresses maps the id and the local id of every recorded session

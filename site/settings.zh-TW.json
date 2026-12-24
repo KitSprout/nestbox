@@ -432,8 +432,8 @@
     "to": "單一資料夾自己的值。用 `--folder <name>` 設定。"
   },
   "folder.subscribe/doc": {
-    "en": "A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, when and do.",
-    "to": "資料夾的訂閱：用單字 direct、messages 與 events，或含有 kind、from、label、code、when 與 do 的表格。"
+    "en": "A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, at, when and do.",
+    "to": "資料夾的訂閱：用單字 direct、messages 與 events，或含有 kind、from、label、code、at、when 與 do 的表格。"
   },
   "folder.subscribe/details/1": {
     "en": "`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at your next turn there. A turn that a subagent's report or another session's message starts brings nothing in. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.",
@@ -443,11 +443,19 @@
     "en": "A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).",
     "to": "用表格可以選得更細。`kind`（message、reply 或 event）、`from`（資料夾或對話）、`label` 與 `code`（事件的代碼）用來縮小範圍。`when` 是 `turn`（你下次說話時，預設值）或 `start`（新對話開始時）。`do` 是 `deliver`（全文，預設值）或 `notice`（一行通知）。"
   },
+  "folder.subscribe/details/3": {
+    "en": "`at`, a time of day or a list of them in this host's local time, holds a message until the next of them after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). The time itself starts nothing. Where several items match a message, the latest of their times counts.",
+    "to": "`at` 是一天中的時刻，或時刻的清單，以這台主機的當地時間計算：訊息到達後，等到下一個時刻才送。在那之後你下次在那裡說話時送進去（`when` 是 `start` 時，送進下一個新對話）。時刻到的當下不會有任何動作。同一則訊息符合好幾項時，以最晚的時刻為準。"
+  },
   "folder.subscribe/examples/1": {
     "en": "Bring the messages for a folder and its sessions into them.",
     "to": "把寄給資料夾與其中對話的訊息送進對話。"
   },
   "folder.subscribe/examples/2": {
+    "en": "Bring a folder's messages in, those from docs only after 18:00.",
+    "to": "把寄給資料夾的訊息送進對話，來自 docs 的要等到 18:00 之後。"
+  },
+  "folder.subscribe/examples/3": {
     "en": "Give each new session the text of one event while it is open.",
     "to": "某個事件未關閉時，把它的內容提供給每個新對話。"
   },

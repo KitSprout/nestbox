@@ -68,6 +68,8 @@ type others struct {
 	// sessions, when set, are the recorded sessions, as the
 	// sessions module reads them.
 	sessions []core.SessionRecord
+	// says, when set, is what the module says of a changed setting.
+	says func(key, folder string) string
 	// noKey: the status says this build has no release key, as the
 	// self-update module says it.
 	noKey bool
@@ -86,6 +88,12 @@ func (o *others) Start(c core.Core) error {
 	if o.sessions != nil {
 		c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) { return o.sessions, nil }))
 	}
+	c.Contribute(core.SettingPart(func(key, folder string) string {
+		if o.says == nil {
+			return ""
+		}
+		return o.says(key, folder)
+	}))
 	c.On(core.OnIdle("noop", func(string, json.RawMessage) {}))
 	if o.noKey {
 		c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {

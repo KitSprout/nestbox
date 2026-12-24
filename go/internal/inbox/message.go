@@ -111,6 +111,17 @@ func (r *record) setState(state, by string, at time.Time, note string) {
 	r.step(Step{At: at, What: stepState, By: by, State: state, Note: note})
 }
 
+// arrived is when the message reached its receiver: its receipt, or the last
+// time it was handed over. A claim that returned moves nothing.
+func (r *record) arrived() time.Time {
+	for _, s := range slices.Backward(r.Steps) {
+		if s.What == stepReassigned {
+			return s.At
+		}
+	}
+	return r.CreatedAt
+}
+
 func (r *record) ended() bool { return !slices.Contains(unhandled, r.State) }
 
 // Row is one message as the lists and reads give it: the format, its status,

@@ -6,7 +6,9 @@ package inbox
 // A session's own items add to its folder's and end with it.
 
 import (
+	"fmt"
 	"slices"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/events"
@@ -116,9 +118,13 @@ const (
 	takeFull
 )
 
-// takeOf decides from the subscriptions acting at when.
-func takeOf(subs []events.Subscription, r record, cl class, when string) take {
+// takeOf decides from the subscriptions acting at when; nothing while a time
+// of day holds the message back.
+func takeOf(subs []events.Subscription, r record, cl class, when string, now time.Time) take {
 	t := takeNone
+	if heldUntil(subs, r, cl).After(now) {
+		return t
+	}
 	for _, s := range subs {
 		if s.When != when || !matchesMessage(s, r, cl) {
 			continue
@@ -129,6 +135,81 @@ func takeOf(subs []events.Subscription, r record, cl class, when string) take {
 		t = takeNotice
 	}
 	return t
+}
+
+// heldUntil is when the subscriptions' times of day let the message in.
+func heldUntil(subs []events.Subscription, r record, cl class) time.Time {
+	return events.HeldUntil(subs, func(s events.Subscription) bool { return matchesMessage(s, r, cl) }, r.arrived(), time.Local)
+}
+
+// settingSays tells, once a list that subscribes was changed, when what its
+// times of day hold back comes in.
+func (m *Module) settingSays(key, folder string) string {
+	set := m.c.Settings()
+	var items []any
+	switch key {
+	case events.KeyFolder.Name():
+		items = events.KeyFolder.For(set, folder)
+	case events.KeyEntry.Name():
+		items = events.KeyEntry.Get(set)
+	case events.KeyDefaults.Name():
+		items = events.KeyDefaults.Get(set)
+	}
+	subs, err := events.ParseSubscriptions(items)
+	if s := heldText(subs, subs, "at your next turn there", "at the start of the next new session"); err == nil && s != "" {
+		return "With at: " + s + "."
+	}
+	return ""
+}
+
+// heldText says until when the items of subs with times of day hold what they
+// match, and at what it then comes in by the items of all, those that act
+// beside them included; "" without such an item. turn and start are the two
+// moments in the reader's words.
+func heldText(subs, all []events.Subscription, turn, start string) string {
+	subs = slices.DeleteFunc(slices.Clone(subs), func(s events.Subscription) bool { return len(s.At) == 0 })
+	if len(subs) == 0 {
+		return ""
+	}
+	times := subs[0].At
+	until := ""
+	for i, m := range times {
+		switch {
+		case i > 0 && i == len(times)-1:
+			until += " and "
+		case i > 0:
+			until += ", "
+		}
+		until += fmt.Sprintf("%02d:%02d", m/60, m%60)
+	}
+	if len(times) > 1 {
+		until = "the next of " + until
+	}
+	turns, starts := 0, 0 // the items whose matches come in then
+	for _, s := range subs {
+		if !slices.Equal(s.At, times) {
+			until = "the item's time"
+		}
+		comesIn := func(when string) bool {
+			return slices.ContainsFunc(all, func(o events.Subscription) bool { return o.When == when && o.Meets(s) })
+		}
+		if comesIn(events.WhenTurn) {
+			turns++
+		}
+		if comesIn(events.WhenStart) {
+			starts++
+		}
+	}
+	then := turn + " or " + start + ", as its item says"
+	switch {
+	case starts == 0:
+		then = turn
+	case turns == 0:
+		then = start
+	case turns == len(subs) && starts == len(subs):
+		then = turn + " or " + start + ", whichever is first"
+	}
+	return "held until " + until + ", then brought in " + then
 }
 
 // planner says what nestbox does next with a message that waits, for the
@@ -168,18 +249,24 @@ func (p *planner) of(r record) *extension.Next {
 		if _, open := p.m.c.Facts().Session(r.Target.Session); !open {
 			return nil
 		}
-		return p.comesIn(r, forDirect, p.subsOf(r.Target.Folder, r.Target.Session))
+		return p.comesIn(r, forDirect, p.subsOf(r.Target.Folder, r.Target.Session), false)
 	case TargetFolder, TargetNone, TargetHost:
 		if r.Target.Folder == "" {
 			return nil
 		}
-		subs := p.subsOf(r.Target.Folder, "")
-		for _, s := range p.own { // a session of the folder may subscribe for itself
-			if cv, ok := p.m.c.Facts().Session(s); ok && cv.Folder == r.Target.Folder {
-				subs = append(subs[:len(subs):len(subs)], p.subsOf(r.Target.Folder, s)...)
+		var next *extension.Next
+		open := p.m.c.Facts().Sessions(r.Target.Folder)
+		own := 0
+		for _, s := range open { // a session of the folder may subscribe for itself
+			if slices.Contains(p.own, s) {
+				own++
+				next = sooner(next, p.comesIn(r, forFolder, p.subsOf(r.Target.Folder, s), false))
 			}
 		}
-		return p.comesIn(r, forFolder, subs)
+		// Where every open session has items of its own, only one still to
+		// come goes by the folder's alone: its start counts, no turn.
+		starting := own > 0 && own == len(open)
+		return sooner(next, p.comesIn(r, forFolder, p.subsOf(r.Target.Folder, ""), starting))
 	}
 	return nil
 }
@@ -192,20 +279,46 @@ func (p *planner) subsOf(folder, session string) []events.Subscription {
 	return p.subs[key]
 }
 
-// comesIn is the first moment at which subs bring the message in: the next
-// turn, else a new session.
-func (p *planner) comesIn(r record, cl class, subs []events.Subscription) *extension.Next {
-	var out *extension.Next
+// comesIn is the first moment at which a session's subs bring the message in:
+// after the time of day that holds it back, the next turn, else a new session;
+// with starting only a new session's start.
+func (p *planner) comesIn(r record, cl class, subs []events.Subscription, starting bool) *extension.Next {
+	what := ""
 	for _, s := range subs {
 		switch {
-		case !matchesMessage(s, r, cl):
+		case !matchesMessage(s, r, cl), starting && s.When != events.WhenStart:
 		case s.When == events.WhenTurn:
-			return &extension.Next{What: extension.NextTurn}
-		default:
-			out = &extension.Next{What: extension.NextSession}
+			what = extension.NextTurn
+		case what == "":
+			what = extension.NextSession
 		}
 	}
-	return out
+	if what == "" {
+		return nil
+	}
+	until := heldUntil(subs, r, cl).UTC()
+	switch {
+	case !until.After(p.m.c.Now()):
+		return &extension.Next{What: what}
+	case r.ExpiresAt != nil && !r.ExpiresAt.After(until):
+		at := r.ExpiresAt.UTC()
+		return &extension.Next{What: extension.NextExpires, At: &at}
+	}
+	return &extension.Next{What: extension.NextAfter, At: &until}
+}
+
+// sooner is the earlier of two steps planned for one message: one without a
+// time, a turn before a new session, else the one whose time comes first.
+func sooner(a, b *extension.Next) *extension.Next {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	case a.At != nil && b.At != nil && b.At.After(*a.At), a.At == nil && b.At != nil, a.What == extension.NextTurn:
+		return a
+	}
+	return b
 }
 
 // nextOf is the step planned for one message; nil when it cannot be told.

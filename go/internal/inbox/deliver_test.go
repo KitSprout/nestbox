@@ -6,9 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/inbox"
+	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 const subscribeMessages = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [\"messages\"]\n" +
@@ -260,6 +264,15 @@ func TestASessionsOwnSubscriptionAddsToItsFolderAndEndsWithIt(t *testing.T) {
 		t.Fatal(e)
 	}
 	contains(t, text, `["direct"]`)
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		items, err := core.OwnSubscriptions(w.c, tx, "a")
+		if len(items) != 1 || items[0] != "direct" {
+			t.Errorf("the other modules read %v", items)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	r, _ := w.send("s", "a", "to a")
 	if r.Delivery != inbox.DeliverySubscribed {
 		t.Fatalf("delivery %s", r.Delivery)
@@ -383,4 +396,260 @@ func TestANoticeWaitsForATurnOfTheUsers(t *testing.T) {
 		t.Fatalf("a notice with nobody there: %q", got)
 	}
 	contains(t, w.prompt("notes", "a", "go on"), "1 unread message")
+}
+
+// timed is folders.toml with notes subscribing to its messages, those of web
+// held to a time of day in hours from now, and web.
+func timed(w *world, more string) string {
+	clock := w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04")
+	return "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [\"messages\", { from = \"web\", at = [\"" + clock + "\"]" + more + " }]\n" +
+		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"
+}
+
+func TestAMessageHeldToATimeOfDayComesInAtTheFirstTurnAfterIt(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
+	w.open("a", "notes", "1")
+	w.open("own", "notes", "2")
+	w.open("s", "web", "1")
+	w.open("d", "docs", "1")
+	if _, err := w.tool("notes", "own", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{"messages"}}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := w.send("s", "notes", "from web")
+	if err != nil || r.Delivery != inbox.DeliverySubscribed || r.Next == nil || r.Next.What != extension.NextAfter ||
+		!r.Next.At.Equal(w.h.Clock.Now().Add(2*time.Hour)) {
+		t.Fatalf("the answer: %+v %+v %v", r, r.Next, err)
+	}
+	other := w.mustSend("d", "notes", "from docs")
+	if got := w.next(r.ID); got != "after 2h0m0s" {
+		t.Fatalf("next: %q", got)
+	}
+	w.h.Advance(time.Hour)
+	got := w.turn("notes", "a")
+	contains(t, got, other)
+	lacks(t, got, r.ID)
+	lacks(t, w.turn("notes", "own"), r.ID)
+	w.h.Advance(59 * time.Minute)
+	lacks(t, w.turn("notes", "a"), r.ID)
+	w.h.Advance(time.Minute)
+	if got := w.next(r.ID); got != extension.NextTurn {
+		t.Fatalf("next, once due: %q", got)
+	}
+	contains(t, w.turn("notes", "a"), "from web")
+}
+
+func TestAHeldMessageComesInAtEachMatchingItemsMomentOnceDue(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.settings(w.h.Layout.FolderSettings, timed(w, ", when = \"start\""))
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	id := w.mustSend("s", "notes", "x")
+	if got := w.turn("notes", "a") + w.text("notes", "a", "SessionStart"); got != "" {
+		t.Fatalf("before the time: %q", got)
+	}
+	w.h.Advance(2 * time.Hour)
+	contains(t, w.text("notes", "a", "SessionStart"), id)
+	w.h.Advance(time.Minute) // the hook did not report it
+	contains(t, w.turn("notes", "a"), id)
+}
+
+func TestAMessageWhoseValidityEndsBeforeItsTimeExpiresAndTheListSaysSo(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	soon := w.h.Clock.Now().Add(time.Hour)
+	id := w.mustSend("s", "notes", "x", func(d *inbox.Draft) { d.ExpiresAt = soon })
+	if got := w.next(id); got != "expires 1h0m0s" {
+		t.Fatalf("next: %q", got)
+	}
+	s, err := w.tool("notes", "a", "inbox_list", inbox.ListArgs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, s, "next: held back, and expires at "+textfmt.Time(soon, time.Local))
+	w.h.Advance(time.Hour)
+	if w.state(id) != "expired" {
+		t.Fatalf("the message is %s", w.state(id))
+	}
+}
+
+func TestAMessageHandedOverWaitsForTheTimeAfterTheHandOver(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	id := w.mustSend("s", "docs", "x")
+	w.h.Advance(3 * time.Hour)
+	r := w.h.Call(coretest.Terminal(), true, inbox.OpReassign, inbox.ReassignArgs{ID: id, To: "notes"})
+	var out inbox.WriteReply
+	w.h.Decode(r, &out)
+	if out.Next == nil || out.Next.What != extension.NextAfter || !out.Next.At.Equal(w.h.Clock.Now().Add(23*time.Hour)) {
+		t.Fatalf("handed over after today's time: %+v %+v", out, out.Next)
+	}
+	if got := w.turn("notes", "a"); got != "" {
+		t.Fatalf("brought in: %q", got)
+	}
+	// A claim that returns is no new arrival.
+	if _, err := w.tool("notes", "a", inbox.OpClaim, inbox.IDArgs{ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	w.h.Advance(24 * time.Hour)
+	w.end("a")
+	w.open("b", "notes", "2")
+	contains(t, w.turn("notes", "b"), id)
+}
+
+func TestTheAnswerToAHandOverSaysUntilWhenTheMessageIsHeld(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
+	w.open("s", "web", "1")
+	id := w.mustSend("s", "web", "x")
+	s, err := w.tool("web", "s", inbox.OpReassign, inbox.ReassignArgs{ID: id, To: "notes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, s, "next: held back until "+textfmt.Time(w.h.Clock.Now().Add(2*time.Hour), time.Local))
+}
+
+func TestTheStepShownIsOfASessionThatIsOpen(t *testing.T) {
+	const web = "[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
+	notes := func(items string) string {
+		return "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = " + items + "\n" + web
+	}
+	clock := func(w *world) string { return w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04") }
+	own := func(w *world, item any) {
+		t.Helper()
+		if _, err := w.tool("notes", "a", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{item}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The folder's list alone would bring it in at a turn, but its one open
+	// session holds it.
+	w := newWorld(t, opt{})
+	w.settings(w.h.Layout.FolderSettings, notes(`["messages"]`))
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	own(w, map[string]any{"from": "web", "at": clock(w)})
+	id := w.mustSend("s", "notes", "x")
+	if got := w.next(id); got != "after 2h0m0s" {
+		t.Errorf("one open session, which holds it: %q", got)
+	}
+	w.open("b", "notes", "2")
+	if got := w.next(id); got != extension.NextTurn {
+		t.Errorf("a second session, which does not: %q", got)
+	}
+	w.end("a")
+	w.end("b")
+	if got := w.next(id); got != extension.NextTurn {
+		t.Errorf("no session open: %q", got)
+	}
+
+	// The folder's own time is sooner, but no open session goes by it alone.
+	w = newWorld(t, opt{})
+	w.settings(w.h.Layout.FolderSettings, notes(`[{ kind = "message", at = "`+w.h.Clock.Now().Add(time.Hour).In(time.Local).Format("15:04")+`" }]`))
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	own(w, map[string]any{"from": "web", "at": clock(w)})
+	if got := w.next(w.mustSend("s", "notes", "x")); got != "after 2h0m0s" {
+		t.Errorf("two times: %q", got)
+	}
+
+	// A new session would take it at its start, before the time.
+	w = newWorld(t, opt{})
+	w.settings(w.h.Layout.FolderSettings, notes(`[{ kind = "message", when = "start" }]`))
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	own(w, map[string]any{"from": "web", "at": clock(w)})
+	id = w.mustSend("s", "notes", "x")
+	if got := w.next(id); got != extension.NextSession {
+		t.Errorf("held in the open session, taken by a new one: %q", got)
+	}
+	own(w, "messages")
+	if _, err := w.tool("notes", "a", inbox.OpUnsubscribe, inbox.SubscribeArgs{Items: []any{map[string]any{"from": "web", "at": clock(w)}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.next(id); got != extension.NextTurn {
+		t.Errorf("a session's own item brings it in sooner: %q", got)
+	}
+}
+
+func TestAnEventIsHeldAtATurnByAnItemForAStartToo(t *testing.T) {
+	w := newWorld(t, opt{})
+	clock := w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04")
+	w.settings(w.h.Layout.FolderSettings, "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"event\" }, "+
+		"{ kind = \"event\", when = \"start\", at = \""+clock+"\" }]\n")
+	w.open("a", "notes", "1")
+	w.c.Emit(codeAction, events.Occurrence{What: "Something needs you.", ToDo: "Look at it."})
+	w.h.Settle()
+	if got := w.turn("notes", "a"); got != "" {
+		t.Fatalf("before the time: %q", got)
+	}
+	w.h.Advance(2 * time.Hour)
+	contains(t, w.turn("notes", "a"), "Something needs you")
+}
+
+func TestAnEventAtATurnWaitsForItsTimeOfDay(t *testing.T) {
+	w := newWorld(t, opt{})
+	clock := w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04")
+	w.settings(w.h.Layout.FolderSettings, "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"event\", at = \""+clock+"\" }]\n")
+	w.open("a", "notes", "1")
+	w.c.Emit(codeAction, events.Occurrence{What: "Something needs you.", ToDo: "Look at it."})
+	w.h.Settle()
+	if got := w.turn("notes", "a"); got != "" {
+		t.Fatalf("before the time: %q", got)
+	}
+	w.h.Advance(2 * time.Hour)
+	contains(t, w.turn("notes", "a"), "Something needs you")
+}
+
+func TestTheAnswerToATimedSubscriptionSaysWhenItsMessagesComeIn(t *testing.T) {
+	list := func(items string) string {
+		return "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = " + items + "\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
+	}
+	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [{ at = \"07:00\" }]\n"})
+	for _, c := range []struct{ items, want string }{
+		{`["messages"]`, ""},
+		{`["messages", { from = "web", at = "18:00" }]`, "With at: held until 18:00, then brought in at your next turn there."},
+		{`[{ at = ["18:00", "09:00"] }]`, "With at: held until the next of 09:00 and 18:00, then brought in at your next turn there."},
+		{`[{ at = "18:00", when = "start" }]`, "With at: held until 18:00, then brought in at the start of the next new session."},
+		{`[{ from = "web", at = "18:00" }, { from = "docs", at = "09:00" }]`,
+			"With at: held until the item's time, then brought in at your next turn there."},
+		{`["messages", { from = "web", at = "18:00", when = "start" }]`,
+			"With at: held until 18:00, then brought in at your next turn there or at the start of the next new session, whichever is first."},
+		{`["events", { from = "web", at = "18:00" }]`, "With at: held until 18:00, then brought in at your next turn there."},
+		{`[{ kind = "message", at = "18:00" }, { kind = "event", when = "start", at = "18:00" }]`,
+			"With at: held until 18:00, then brought in at your next turn there or at the start of the next new session, as its item says."},
+	} {
+		w.settings(w.h.Layout.FolderSettings, list(c.items))
+		if got := w.c.SettingSays("folder.subscribe", "notes"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.items, got, c.want)
+		}
+	}
+	if got := w.c.SettingSays("defaults.subscribe", ""); !strings.Contains(got, "until 07:00") {
+		t.Errorf("the host default: %q", got)
+	}
+	if got := w.c.SettingSays("inbox.capacity", ""); got != "" {
+		t.Errorf("another setting: %q", got)
+	}
+	w.open("a", "notes", "1")
+	if s, err := w.tool("notes", "a", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{map[string]any{"from": "web", "at": "18:00"}}}); err != nil ||
+		!strings.HasSuffix(s, "held until 18:00, then brought in at the user's next turn.") {
+		t.Errorf("a session's own item: %q %v", s, err)
+	}
+	restart := inbox.SubscribeArgs{Items: []any{map[string]any{"from": "web", "at": "18:00", "when": "start"}}}
+	if s, err := w.tool("notes", "a", inbox.OpUnsubscribe, inbox.SubscribeArgs{}); err != nil {
+		t.Fatal(s, err)
+	}
+	w.settings(w.h.Layout.FolderSettings, list(`[]`))
+	if s, err := w.tool("notes", "a", inbox.OpSubscribe, restart); err != nil ||
+		!strings.HasSuffix(s, "held until 18:00, then brought in when this session starts again.") {
+		t.Errorf("a session's own item at a start: %q %v", s, err)
+	}
+	w.settings(w.h.Layout.FolderSettings, list(`["messages"]`))
+	if s, err := w.tool("notes", "a", inbox.OpSubscribe, restart); err != nil ||
+		!strings.HasSuffix(s, "held until 18:00, then brought in at the user's next turn or when this session starts again, whichever is first.") {
+		t.Errorf("a session's own item beside its folder's: %q %v", s, err)
+	}
 }
