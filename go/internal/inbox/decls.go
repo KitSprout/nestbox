@@ -414,7 +414,7 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Op{Name: OpReassign, Kind: decl.Action, Args: ReassignArgs{}, Reply: WriteReply{},
 			Doc: "Hand a message over to another folder or session, within the sending scope; it becomes unread there."},
 		decl.Op{Name: OpSubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
-			Doc: "Add items to the calling session's own subscription; they end with the session."},
+			Doc: "Add items to the calling session's own subscription; they outlast a restart of its service and end when the session is archived or can no longer be resumed."},
 		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
 			Doc: "Remove items of the calling session's own subscription, or all of them."},
 		decl.Op{Name: OpDelete, Kind: decl.Change, Args: IDArgs{}, Reply: change.Proposed{},

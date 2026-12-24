@@ -21,9 +21,9 @@ const (
 	// ackWait is how long a line waits for its hook before it counts as not
 	// taken.
 	ackWait = 30 * time.Second
-	// resumeWindow is how long after its end Claude Code may resume a session,
+	// ResumeWindow is how long after its end Claude Code may resume a session,
 	// with the box that stood in it.
-	resumeWindow = 4 * time.Hour
+	ResumeWindow = 4 * time.Hour
 	// standingLook is how often a box that stands is looked at.
 	standingLook = time.Hour
 )
@@ -184,7 +184,7 @@ func (w world) plan(f folderPlan) (q *question, look time.Time, needs bool) {
 		switch {
 		case !known || t.Archived:
 		case !t.Open:
-			if end := t.Ended.Add(resumeWindow); end.After(w.now) {
+			if end := t.Ended.Add(ResumeWindow); end.After(w.now) {
 				return nil, end, false
 			}
 		case w.open == nil:

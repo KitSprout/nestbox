@@ -297,6 +297,115 @@ func TestASessionsOwnSubscriptionAddsToItsFolderAndEndsWithIt(t *testing.T) {
 	}
 }
 
+// A stop and start of the service ends the session and resumes it: what
+// it subscribed to itself still acts.
+func TestASessionsOwnSubscriptionOutlivesARestartOfItsService(t *testing.T) {
+	w := ownSubscriber(t)
+	w.stop("a")
+	if r, _ := w.send("s", "box/notes/1", "while it is stopped"); r.Delivery != inbox.DeliveryWaits {
+		t.Fatalf("to a session that does not run: %s", r.Delivery)
+	}
+	w.h.Advance(3*time.Hour + 59*time.Minute)
+	w.resume("a")
+	r, _ := w.send("s", "a", "after the restart")
+	if r.Delivery != inbox.DeliverySubscribed {
+		t.Fatalf("delivery %s", r.Delivery)
+	}
+	text := w.turn("notes", "a")
+	contains(t, text, r.ID)
+	contains(t, text, "while it is stopped")
+}
+
+// Each session's items end by its own end: that of one leaves those of a
+// running one and of one that ended later.
+func TestTheEndOfOneSessionLeavesTheOwnSubscriptionsOfOthers(t *testing.T) {
+	w := ownSubscriber(t)
+	for _, id := range []string{"b", "c"} {
+		w.open(id, "notes", id)
+		if _, e := w.tool("notes", id, inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{"direct"}}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	w.stop("b")
+	w.h.Advance(2 * time.Hour)
+	w.stop("c")
+	w.h.Advance(2 * time.Hour)
+	w.resume("b")
+	w.resume("c")
+	for id, want := range map[string]string{"a": inbox.DeliverySubscribed, "b": inbox.DeliveryWaits, "c": inbox.DeliverySubscribed} {
+		if r, err := w.send("s", id, "to "+id); err != nil || r.Delivery != want {
+			t.Errorf("%s: %s %v, want %s", id, r.Delivery, err, want)
+		}
+	}
+	w.stop("c")
+	w.h.Advance(4 * time.Hour)
+	w.resume("c")
+	if r, _ := w.send("s", "c", "to c later"); r.Delivery != inbox.DeliveryWaits {
+		t.Errorf("c after four hours: %s", r.Delivery)
+	}
+}
+
+func TestASessionsOwnSubscriptionEndsWhenTheSessionCannotComeBack(t *testing.T) {
+	for name, over := range map[string]func(w *world){
+		"four hours after its end": func(w *world) { w.stop("a"); w.h.Advance(4 * time.Hour) },
+		"archived after its end":   func(w *world) { w.stop("a"); w.end("a") },
+		"its folder removed after its end": func(w *world) {
+			w.stop("a")
+			w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "notes"})
+			w.h.Settle()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := ownSubscriber(t)
+			over(w)
+			w.resume("a")
+			if r, _ := w.send("s", "a", "x"); r.Delivery != inbox.DeliveryWaits {
+				t.Fatalf("delivery %s", r.Delivery)
+			}
+		})
+	}
+}
+
+// The warden judges by the session's record what ended while it was down.
+func TestTheWardenKeepsAtItsStartOnlyTheOwnSubscriptionsOfSessionsThatCanComeBack(t *testing.T) {
+	for _, c := range []struct {
+		ago  time.Duration
+		gone bool
+		want string
+	}{
+		{time.Hour, false, inbox.DeliverySubscribed},
+		{5 * time.Hour, false, inbox.DeliveryWaits},
+		{time.Hour, true, inbox.DeliveryWaits},
+	} {
+		w := ownSubscriber(t)
+		s := &w.sessions[0]
+		s.Active, s.State, s.Ended, s.Gone = false, "ended", w.c.Now().Add(-c.ago), c.gone
+		w.h.Restart()
+		if _, err := w.c.SettingsFiles().Reload(); err != nil {
+			t.Fatal(err)
+		}
+		w.h.Settle()
+		w.resume("a")
+		r, err := w.send("s", "a", "x")
+		if r.Delivery != c.want {
+			t.Errorf("ended %v ago, gone %v: %s %v, want %s", c.ago, c.gone, r.Delivery, err, c.want)
+		}
+	}
+}
+
+// ownSubscriber is a world whose session a, in notes, subscribed itself to
+// what is sent to it; s runs in web.
+func ownSubscriber(t *testing.T) *world {
+	t.Helper()
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.open("s", "web", "1")
+	if _, e := w.tool("notes", "a", inbox.OpSubscribe, inbox.SubscribeArgs{Items: []any{"direct"}}); e != nil {
+		t.Fatal(e)
+	}
+	return w
+}
+
 func TestTheHooksReportComesFromTheHookProgramOnly(t *testing.T) {
 	w := newWorld(t, opt{})
 	r := w.h.Call(coretest.Terminal(), true, inbox.OpDelivered, inbox.DeliveredArgs{Event: "UserPromptSubmit"})

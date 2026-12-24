@@ -183,7 +183,7 @@ func pruneSignals(tx *store.Tx) error {
 // the core's session reader.
 func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 	rows, err := tx.Query(`SELECT id, local_id, address, folder, title, kind, state, transcript,
-		COALESCE(json_extract(track, '$.HandClaude'), ''), created, updated FROM sessions`)
+		COALESCE(json_extract(track, '$.HandClaude'), ''), created, updated, ended FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
@@ -191,15 +191,18 @@ func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 	var out []core.SessionRecord
 	for rows.Next() {
 		var r core.SessionRecord
-		var c, u int64
-		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &c, &u); err != nil {
+		var c, u, e int64
+		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &c, &u, &e); err != nil {
 			return nil, err
 		}
-		r.Active = r.State == stateActive
+		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved
 		if _, runs := m.handPIDs[r.ID]; !runs {
 			r.Claude = ""
 		}
 		r.Created, r.Updated = time.UnixMilli(c).UTC(), time.UnixMilli(u).UTC()
+		if e != 0 {
+			r.Ended = time.UnixMilli(e).UTC()
+		}
 		out = append(out, r)
 	}
 	return out, rows.Err()

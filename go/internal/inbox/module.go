@@ -17,6 +17,7 @@ package inbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -57,6 +58,8 @@ type Module struct {
 	// naming a folder that is not listed.
 	rulesWarned map[string]bool
 	expiry      *core.Timer
+	// ownEnd is when the next ended session's own items are dropped.
+	ownEnd *core.Timer
 	// called are the open sessions that called each extension's tools, by
 	// the extension's name; in memory only.
 	called map[string][]string
@@ -95,8 +98,8 @@ func New(opts ...Option) *Module {
 func (*Module) Name() string { return Name }
 
 // Start registers the handlers, contributors and subscribers, returns the
-// claims of sessions that ended while the warden was down, and arms the
-// expiry of messages.
+// claims of sessions that ended while the warden was down, drops the own
+// items of those that do not come back, and arms the expiry of messages.
 func (m *Module) Start(c core.Core) error {
 	m.c = c
 	m.sent, m.pending, m.eventGiven = map[string][]time.Time{}, map[string]*pending{}, map[string]map[int64]bool{}
@@ -124,10 +127,12 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SubscriptionReader(ownItems))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
+	c.On(core.OnNotify(core.NotifySessionArchived, core.Act, func(any) { m.endOwnItems() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.checkRules() }))
 	m.checkRules()
 	m.releaseEnded()
+	m.endOwnItems()
 	m.startHandover(c)
 	m.startAsking(c)
 	m.armExpiry()
@@ -136,7 +141,8 @@ func (m *Module) Start(c core.Core) error {
 }
 
 // onSession acts on a session that ended or was archived: its
-// claims return to unread and its own subscription ends.
+// claims return to unread, and its own subscription ends unless it can come
+// back.
 func (m *Module) onSession(ch facts.Change) {
 	if ch.New == nil {
 		m.sessionEnded(ch.Key)
@@ -146,7 +152,7 @@ func (m *Module) onSession(ch facts.Change) {
 	}
 }
 
-// sessionEnded returns the session's claims and drops its own items.
+// sessionEnded returns the session's claims.
 func (m *Module) sessionEnded(session string) {
 	now := m.c.Now()
 	delete(m.eventGiven, session)
@@ -174,8 +180,9 @@ func (m *Module) sessionEnded(session string) {
 			}
 			returned++
 		}
-		return setOwnItems(tx, session, nil)
+		return nil
 	})
+	m.endOwnItems()
 	if err != nil {
 		m.c.Log().WarnErr("inbox.claim", logx.Code(err, "db_write"), "an ended session's claims could not be returned")
 		return
@@ -185,10 +192,9 @@ func (m *Module) sessionEnded(session string) {
 	}
 }
 
-// releaseEnded returns the claims, and drops the own items, of the
-// sessions the records show as no longer running (they ended while the
-// warden was down). Without a module that keeps the sessions nothing is
-// judged.
+// releaseEnded returns the claims of the sessions the records show as no
+// longer running (they ended while the warden was down). Without a module
+// that keeps the sessions nothing is judged.
 func (m *Module) releaseEnded() {
 	var ended []string
 	err := m.c.Tx(func(tx *store.Tx) error {
@@ -212,19 +218,62 @@ func (m *Module) releaseEnded() {
 				ended = append(ended, r.ClaimedBy)
 			}
 		}
-		subs, err := subscribers(tx)
-		for _, s := range subs {
-			if !active[s] && !slices.Contains(ended, s) {
-				ended = append(ended, s)
-			}
-		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return
 	}
 	for _, session := range ended {
 		m.sessionEnded(session)
+	}
+}
+
+// endOwnItems drops the own items of the sessions that do not come back:
+// archived, of a removed folder, or ended longer ago than Claude Code resumes
+// a session. A restart of a service ends its sessions and resumes them, so
+// the items of the others stay, and it looks again when the next one is past
+// that time. Without a module that keeps the sessions nothing is judged.
+func (m *Module) endOwnItems() {
+	m.ownEnd.Stop()
+	m.ownEnd = nil
+	now := m.c.Now()
+	var next time.Time
+	err := m.c.Tx(func(tx *store.Tx) error {
+		subs, err := subscribers(tx)
+		if err != nil || len(subs) == 0 {
+			return err
+		}
+		sessions, err := core.Sessions(m.c, tx)
+		if err != nil {
+			return err
+		}
+		for _, id := range subs {
+			i := slices.IndexFunc(sessions, func(s core.SessionRecord) bool { return s.ID == id })
+			if i >= 0 && sessions[i].Active {
+				continue
+			}
+			if i >= 0 && !sessions[i].Gone {
+				if until := sessions[i].Ended.Add(asking.ResumeWindow); until.After(now) {
+					if next.IsZero() || until.Before(next) {
+						next = until
+					}
+					continue
+				}
+			}
+			if err := setOwnItems(tx, id, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		if !errors.Is(err, core.ErrNoReader) {
+			m.c.Log().WarnErr("inbox.subscribe", logx.Code(err, "db_write"), "the subscriptions of ended sessions could not be dropped")
+		}
+		return
+	}
+	if !next.IsZero() {
+		m.ownEnd = m.c.At(next, core.Act, "own_items", m.endOwnItems)
 	}
 }
 
@@ -289,7 +338,8 @@ func (m *Module) sweep(data any) {
 
 // onFolderRemoved marks the messages for a removed folder and its
 // sessions target removed (they stay, to be handed over, skipped or
-// deleted), and opens rules_disabled for each rule that names it.
+// deleted), drops its sessions' own items, and opens rules_disabled for each
+// rule that names it.
 func (m *Module) onFolderRemoved(data any) {
 	fr, ok := data.(core.FolderRemoved)
 	if !ok || fr.Short == "" {
@@ -309,7 +359,19 @@ func (m *Module) onFolderRemoved(data any) {
 				return err
 			}
 		}
-		return nil
+		sessions, err := core.Sessions(m.c, tx)
+		if errors.Is(err, core.ErrNoReader) {
+			return nil
+		}
+		for _, s := range sessions {
+			if s.Folder != fr.Short {
+				continue
+			}
+			if err := setOwnItems(tx, s.ID, nil); err != nil {
+				return err
+			}
+		}
+		return err
 	})
 	if err != nil {
 		m.c.Log().WarnErr("inbox.folder_removed", logx.Code(err, "db_write"), "messages of a removed folder could not be marked")

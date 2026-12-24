@@ -96,7 +96,8 @@ func (m *host) inboxState(id string) string {
 // A message to the entry is brought in at a turn's start only once the entry
 // subscribes; brought in whole, it is done, as what nestbox itself sends is
 // information only. A claim returns to unread when the
-// claiming session ends. A refusal is recorded with its reason. The
+// claiming session ends; what the session subscribed to itself is there when
+// it is resumed. A refusal is recorded with its reason. The
 // messages and their states survive a restart.
 func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T) {
 	scenario(t)
@@ -146,9 +147,23 @@ func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T)
 		t.Fatal("not claimed")
 	}
 
+	subscribe := func(item string) string {
+		t.Helper()
+		text, isErr := toolText(t, ask(t, session, pid, "subscribe-"+item, call(1, "inbox_subscribe", map[string]any{"items": []string{item}}))[1])
+		if isErr {
+			t.Fatalf("subscribe: %s", text)
+		}
+		return text
+	}
+	subscribe("direct")
 	hookRun(t, session, pid, "SessionEnd")
 	if !within(commandTime, func() bool { return m.inboxState(id1) == "unread" }) {
 		t.Fatalf("the claim of an ended session stayed: %s", m.inboxState(id1))
+	}
+	// A restart of its service ends a session and resumes it.
+	hookRun(t, session, pid, "SessionStart")
+	if text := subscribe("events"); !strings.Contains(text, `["direct","events"]`) {
+		t.Fatalf("a resumed session's own subscription: %s", text)
 	}
 	m.stopSystemService()
 	m.startSystemService()

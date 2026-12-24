@@ -65,6 +65,7 @@ func manifestOf(version string) string {
 }
 
 func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")
 	gitRepo(t, repo,
@@ -110,6 +111,12 @@ func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
 
 func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
 	home := t.TempDir()
+	// A git that names the address it could not reach, token and all.
+	git := filepath.Join(home, "git")
+	if err := os.WriteFile(git, []byte("#!/bin/sh\necho \"fatal: unable to access '$5': not found\" >&2\nexit 128\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Parallel() // once the program is written, see script
 	gitRepo(t, filepath.Join(home, "untagged"), map[string]string{File: manifestOf("1.0.0"), "tag": "v1"})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	g := Git{Env: gitEnv(home)}
@@ -121,11 +128,6 @@ func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
 	if _, rep := g.Get(lay, "file://"+filepath.Join(home, "none"), "", ThisHost("0.3.0")); len(rep.Problems) != 1 ||
 		!strings.HasPrefix(rep.Problems[0], "git ls-remote failed: ") {
 		t.Errorf("no repository: %+v", rep)
-	}
-	// A git that names the address it could not reach, token and all.
-	git := filepath.Join(home, "git")
-	if err := os.WriteFile(git, []byte("#!/bin/sh\necho \"fatal: unable to access '$5': not found\" >&2\nexit 128\n"), 0o700); err != nil {
-		t.Fatal(err)
 	}
 	g.LookPath = func(string) (string, error) { return git, nil }
 	if _, rep := g.Get(lay, "https://tok@example.com/you/nestbox-x", "", ThisHost("0.3.0")); len(rep.Problems) != 1 ||
@@ -249,6 +251,7 @@ func TestASecretIsATextWithoutDefaultOrChoices(t *testing.T) {
 }
 
 func TestTheTagIsFetchedNotABranchOfTheSameName(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")
 	gitRepo(t, repo, map[string]string{File: manifestOf("1.0.0"), "go": "#!/bin/sh\n", "tag": "v1.0.0"})
@@ -298,6 +301,7 @@ func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
 	if err := os.WriteFile(git, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	t.Parallel() // once the program is written, see script
 	clk := clocktest.New(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))
 	g := Git{Env: gitEnv(home), Clock: clk, LookPath: func(string) (string, error) { return git, nil }}
 	done := make(chan Report)

@@ -3,7 +3,7 @@ package inbox
 // Subscriptions: a folder's (folder.subscribe), the entry's (entry.subscribe)
 // and the host default (defaults.subscribe) are read by the events
 // package, which also matches events; the message classes are matched here.
-// A session's own items add to its folder's and end with it.
+// A session's own items add to its folder's; endOwnItems says when they end.
 
 import (
 	"fmt"
