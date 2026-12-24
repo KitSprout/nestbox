@@ -17,14 +17,15 @@ import (
 // messagesWarden answers what the commands of an extension with messages ask
 // of the warden, and keeps what they sent.
 type messagesWarden struct {
-	down    bool
-	into    []string
-	asked   []extension.DeliveryArgs
-	saved   []string // the settings changed, as key folder value
-	confirm int
-	sent    []extension.APISendArgs
-	refuse  *api.Error
-	changed []string // the extensions the inbox was told of
+	down      bool
+	into      []string
+	asked     []extension.DeliveryArgs
+	saved     []string // the settings changed, as key folder value
+	confirm   int
+	sent      []extension.APISendArgs
+	duplicate bool // the message was taken before
+	refuse    *api.Error
+	changed   []string // the extensions the inbox was told of
 }
 
 func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
@@ -73,7 +74,7 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 		if w.refuse != nil {
 			return api.Fail(w.refuse), nil
 		}
-		return reply(extension.APISendReply{ID: "msg-1", Delivery: "waits"})
+		return reply(extension.APISendReply{ID: "msg-1", Delivery: "waits", Duplicate: w.duplicate})
 	}
 	return api.Fail(&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitError, Message: "unknown " + req.Op}), nil
 }
@@ -169,7 +170,7 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 		return runDemo(env, append([]string{"api", "send"}, args...)...)
 	}
 	code, out, _ := send("", "--from", "nightly", "--text", "the disk is full", "--label", "a", "--label", "b", "--id", "run-1")
-	if code != 0 || out != "Message msg-1 was taken; it waits in the inbox until it is asked for.\n" {
+	if code != 0 || out != "Message msg-1 was taken; it waits in the inbox until it is asked for, or until a conversation that subscribes to it is open again.\n" {
 		t.Fatalf("send: %d %q", code, out)
 	}
 	got := w.sent[0]
@@ -177,6 +178,13 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 		strings.Join(got.Labels, ",") != "a,b" || got.ID != "run-1" {
 		t.Fatalf("sent: %+v", got)
 	}
+	// Sent again, it may long have been read: nothing is said of its waiting.
+	w.duplicate = true
+	if code, out, _ := send("", "--from", "nightly", "--text", "the disk is full", "--id", "run-1"); code != 0 ||
+		out != "Message msg-1 was taken before under this id; it is not sent twice.\n" {
+		t.Fatalf("sent again: %d %q", code, out)
+	}
+	w.duplicate, w.sent = false, w.sent[:1]
 	// The text from standard input, the whole message as JSON, and the name from a program nestbox runs.
 	env.Environ = func() []string { return []string{"NESTBOX_EXT_NAME=nightly"} }
 	if code, _, errOut := send("two\nlines\n", "--text", "-"); code != 0 || w.sent[1].Text != "two\nlines" || w.sent[1].From != "nightly" {

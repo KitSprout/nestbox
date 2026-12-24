@@ -38,7 +38,8 @@ type Out struct {
 type Sent struct {
 	ID       string `json:"id"`
 	Delivery string `json:"delivery"`
-	// Next is what nestbox does next with it; nil when it waits for a query.
+	// Next is what nestbox does next with it; nil when nothing is planned as
+	// things stand.
 	Next         *extension.Next `json:"next"`
 	NotSupported bool            `json:"not_supported,omitempty"`
 }
@@ -200,7 +201,7 @@ func orHost(to string) string {
 func deliveryNote(n *extension.Next) string {
 	switch {
 	case n == nil:
-		return " (no subscription of the receiver brings it in; the message waits until it queries its inbox)"
+		return " (no open session there subscribes to it; it waits until a session queries its inbox, or until one that subscribes is open again)"
 	case n.What == extension.NextTurn:
 		return " (the receiver's subscription brings it in at the user's next turn there)"
 	case n.What == extension.NextSession:

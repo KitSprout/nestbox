@@ -241,6 +241,9 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		b, _ := json.Marshal(out)
 		return r.PrintJSON(b)
 	}
+	if out.Duplicate { // the first one may have been read since
+		return r.Result("Message %s was taken before under this id; it is not sent twice.", out.ID)
+	}
 	return r.Result("Message %s was taken; %s.", out.ID, nextWords(out.Next, r.Zone))
 }
 
@@ -257,7 +260,7 @@ func nextWords(n *extension.Next, zone *time.Location) string {
 	case n.What == extension.NextExpires:
 		return "it is held back and expires before it comes in, at " + textfmt.Time(*n.At, zone)
 	}
-	return "it waits in the inbox until it is asked for"
+	return "it waits in the inbox until it is asked for, or until a conversation that subscribes to it is open again"
 }
 
 // sendFailed prints why a message was not taken and gives the exit code: the

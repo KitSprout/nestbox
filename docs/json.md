@@ -153,8 +153,8 @@ Send a message into the inbox as an installed extension whose manifest has messa
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `id` | text | the message, as nestbox inbox read takes it |
-| `delivery` | text | subscribed: the receiver's subscription brings it in; waits: it waits for a query |
-| `next` | object or null | what nestbox does next with it; null when it waits for a query |
+| `delivery` | text | subscribed: the receiver's subscription brings it in; waits: no open session there subscribes to it, so it waits until it is asked for or one that does is open again |
+| `next` | object or null | what nestbox does next with it; null when it waits, or was handled before |
 | `next.what` | text | next_turn, new_session, after, expires, retry or queued |
 | `next.at` | time, may be absent | when, for after, expires and retry |
 | `duplicate` | true or false, may be absent | whether a message with the same own id was taken before |
@@ -427,7 +427,7 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].from_title` | text, may be absent | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
 | `messages[].to` | text | the receiver as the list shows it |
 | `messages[].text` | text | the first words |
-| `messages[].next` | object or null | what nestbox does next with it; null when it waits for a query, or has ended |
+| `messages[].next` | object or null | what nestbox does next with it; null when no open session subscribes to it, or it has ended |
 | `messages[].next.what` | text | next_turn, new_session, after, expires, retry or queued |
 | `messages[].next.at` | time, may be absent | when, for after, expires and retry |
 | `messages[].replies` | list, may be absent | the replies to it, the earliest first; nestbox inbox read gives them |

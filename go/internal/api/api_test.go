@@ -139,6 +139,10 @@ func TestMessagesAreALengthAndJSON(t *testing.T) {
 	if err := ReadMessage(bytes.NewReader(hdr[:]), &back); err == nil {
 		t.Fatal("an oversized message was read")
 	}
+	buf.Reset()
+	if err := WriteMessage(&buf, strings.Repeat("a", MaxMessage)); !errors.Is(err, ErrTooLarge) || buf.Len() != 0 {
+		t.Fatalf("an oversized message: %v, %d bytes written", err, buf.Len())
+	}
 }
 
 // pipeConn is a ReadWriter whose reads come from the answer and whose

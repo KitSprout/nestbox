@@ -96,7 +96,8 @@ const (
 )
 
 // The answers on delivery: a subscription of the receiver matches the
-// message, or none does and it waits for a query.
+// message, or none does now and it waits: for a query, or for a session that
+// subscribes to it to be open again.
 const (
 	DeliverySubscribed = "subscribed"
 	DeliveryWaits      = "waits"
@@ -312,7 +313,7 @@ type MarkReply struct {
 type WriteReply struct {
 	ID       string `json:"id"`
 	Delivery string `json:"delivery"`
-	// Next is what nestbox does next with it; nil when it waits for a query.
+	// Next is what nestbox does next with it; nil when nothing is planned as things stand.
 	Next *extension.Next `json:"next"`
 	// NotSupported says the target is on another host: the message is
 	// kept, and carrying it is not supported yet.
@@ -493,7 +494,8 @@ func (*Module) Declare(d *decl.Decl) {
 				"conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a " +
 				"subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` " +
 				"with a time, it is handed to an extension's program. " +
-				"It is empty where the message waits until it is asked for. A message an extension could not take is " +
+				"It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is " +
+				"open again. A message an extension could not take is " +
 				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
 				"Ended messages are deleted after `inbox.finished_retention`.",
 			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--all] [--since <time>] [--until <time>]",

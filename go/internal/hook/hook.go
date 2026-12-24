@@ -42,8 +42,8 @@ const spoolReserve = time.Second
 const turnTextMax = 9000
 
 // maxInput bounds the hook input sent to the warden; a larger input is sent
-// without its payload, so the request stays within one socket message.
-const maxInput = api.MaxMessage - 64<<10
+// without its payload. It is well within one socket message (api.MaxMessage).
+const maxInput = 8<<20 - 64<<10
 
 // Operations of the plugin requests the hook program sends. The signal is
 // served by the core; the text requests by the module that composes the
