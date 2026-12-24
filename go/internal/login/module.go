@@ -531,5 +531,5 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 }
 
 func (m *Module) statusOp(call *core.Call) {
-	call.Reply(StatusReply{Schema: schema, Host: m.c.Host(), Logins: []Entry{m.entry()}, Renewing: m.ren != nil})
+	call.Reply(StatusReply{Schema: schema, Host: m.c.Host(), Logins: []InUse{{Entry: m.entry(), Account: m.inUse()}}, Renewing: m.ren != nil})
 }

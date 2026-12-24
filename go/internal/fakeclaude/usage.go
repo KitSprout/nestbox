@@ -37,6 +37,9 @@ func usageMode(c Control, args []string) {
 			}
 			answer := map[string]any{"subtype": "error", "request_id": q.ID, "error": "unknown request"}
 			switch q.Request.Subtype {
+			case "initialize":
+				answer = map[string]any{"subtype": "success", "request_id": q.ID, "response": map[string]any{
+					"account": map[string]any{"email": "dana@example.com", "subscriptionType": "Claude Max"}, "models": []any{}}}
 			case "get_binary_version":
 				answer = map[string]any{"subtype": "success", "request_id": q.ID, "response": map[string]any{"version": c.Version}}
 			case "get_usage":

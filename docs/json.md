@@ -272,13 +272,13 @@ This is what an extension with a report is given on standard input. Its form may
 | `logins.rows[].login` | text | its short name |
 | `logins.rows[].email` | text or null | the account's e-mail address |
 | `logins.rows[].organization` | text or null | the organisation's name |
-| `logins.rows[].plan` | text or null | the plan, as Claude Code names it |
-| `logins.rows[].plan_tier` | text or null | the plan's tier, as Claude Code names it |
+| `logins.rows[].plan` | text or null | the plan, as Claude Code names it, by the newest reading of its usage that says it |
 | `usage` | object | the usage readings: the newest one before the period, then each that differs from the one before it, and the newest |
 | `usage.state` | text | ok, off (it is turned off) or unavailable (it could not be read) |
 | `usage.reason` | text or null | why it could not be read, as a code |
 | `usage.rows` | list | its rows |
 | `usage.rows[].login` | text or null | the login's short name |
+| `usage.rows[].plan` | text or null | the plan then, as Claude Code names it |
 | `usage.rows[].read_at` | time | when it was read |
 | `usage.rows[].state` | text | ok or unavailable |
 | `usage.rows[].reason` | text or null | why there are no figures |
@@ -293,7 +293,7 @@ This is what an extension with a report is given on standard input. Its form may
 | `tokens.reason` | text or null | why it could not be read, as a code |
 | `tokens.rows` | list | its rows |
 | `tokens.rows[].hour` | time | the start of the hour |
-| `tokens.rows[].login` | text or null | the login's short name; null when nothing says whose the session is |
+| `tokens.rows[].login` | text or null | the short name of the login the session was begun under; null when nothing says so |
 | `tokens.rows[].model` | text | the model |
 | `tokens.rows[].calls` | number | the calls to it |
 | `tokens.rows[].input` | number | the tokens sent, those of the cache left out |
@@ -442,7 +442,7 @@ List the inbox's unhandled messages and the open action events.
 
 ## `nestbox login --json`
 
-Show the login nestbox's services use: its state and the window in which it ends.
+Show the login nestbox's services use: its state, its account and the window in which it ends.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -456,6 +456,10 @@ Show the login nestbox's services use: its state and the window in which it ends
 | `logins[].source` | text | what told it |
 | `logins[].observed_at` | time or null | when it was read |
 | `logins[].account_changed` | true or false | whether the account is another one than before |
+| `logins[].account` | object or null | whose it is; null when logged out or not read yet |
+| `logins[].account.login` | text | its short name, as nestbox usage gives it |
+| `logins[].account.email` | text or null | its e-mail address |
+| `logins[].account.organization` | text or null | the organisation's name |
 | `renewing` | true or false | whether a renewal is under way |
 
 ## `nestbox logs --json`
@@ -766,6 +770,7 @@ Show the account's usage: each quota's percent used and reset time, with when an
 | `logins[].reuse_reason` | text or null | short (read a moment ago) or cap (read too often) |
 | `logins[].cached` | time or null | the time of the figures, when Claude Code gave earlier ones |
 | `logins[].source` | text or null | what told it |
+| `logins[].plan` | text or null | the account's plan, as Claude Code names it |
 | `logins[].quotas` | list | the limits of the account |
 | `logins[].quotas[].kind` | text | Claude Code's name of the limit, such as session or weekly_all |
 | `logins[].quotas[].scope` | text or null | what it is limited to, such as a model |
@@ -796,6 +801,7 @@ List recorded usage readings, newest first.
 | `records[].reuse_reason` | text or null | short (read a moment ago) or cap (read too often) |
 | `records[].cached` | time or null | the time of the figures, when Claude Code gave earlier ones |
 | `records[].source` | text or null | what told it |
+| `records[].plan` | text or null | the account's plan, as Claude Code names it |
 | `records[].quotas` | list | the limits of the account |
 | `records[].quotas[].kind` | text | Claude Code's name of the limit, such as session or weekly_all |
 | `records[].quotas[].scope` | text or null | what it is limited to, such as a model |
@@ -803,6 +809,7 @@ List recorded usage readings, newest first.
 | `records[].quotas[].resets_at` | time or null | when it starts again |
 | `records[].quotas[].severity` | text or null | Claude Code's word for it, such as normal or warning |
 | `records[].quotas[].raw` | any, may be absent | the limit as Claude Code gave it, whose form may change |
+| `records[].answer` | any | Claude Code's whole usage answer, kept once a day for each login, whose form may change; else null |
 | `recording` | object | the settings of this record |
 | `recording.on` | true or false | whether readings are recorded |
 | `recording.interval` | text | the time between two readings |

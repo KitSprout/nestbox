@@ -44,7 +44,7 @@ func TestAuthStatusSaysWhoseTheLoginIsAndPrintsTheAddressNowhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := a.Owner; o.Email.Reveal() != "You@Example.com" || o.Organization != "Example Org" || o.Plan != "max" || o.PlanTier != "default_max_20x" {
+	if o := a.Owner; o.Email.Reveal() != "You@Example.com" || o.Organization != "Example Org" {
 		t.Errorf("whose it is: %s %+v", o.Email.Reveal(), o)
 	}
 	js, err := json.Marshal(a)

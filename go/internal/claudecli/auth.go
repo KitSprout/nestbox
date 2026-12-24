@@ -34,13 +34,12 @@ type Auth struct {
 }
 
 // Owner is whose a login is, as Claude Code gives it, each "" when it does
-// not. It is for the report of the host alone; everything else goes by the
-// hashes.
+// not. It is for the login query and the report of the host alone; everything
+// else goes by the hashes. The plan is not among it: what this command says of
+// it is that of the time of the login, and one word for several plans.
 type Owner struct {
 	Email        logx.Secret // no log line shows it
 	Organization string      // its name
-	Plan         string      // subscriptionType, such as max
-	PlanTier     string      // planTier
 }
 
 // Valid reports whether the login is one Remote Control can use: logged in
@@ -142,10 +141,8 @@ func parseAuth(out []byte) (Auth, error) {
 	if o, ok := stringField(doc, "orgId"); ok {
 		a.OrgHash = HashID(o)
 	}
-	for name, to := range map[string]*string{"orgName": &a.Owner.Organization, "subscriptionType": &a.Owner.Plan, "planTier": &a.Owner.PlanTier} {
-		v, _ := stringField(doc, name)
-		*to = strings.TrimSpace(v)
-	}
+	name, _ := stringField(doc, "orgName")
+	a.Owner.Organization = strings.TrimSpace(name)
 	return a, nil
 }
 

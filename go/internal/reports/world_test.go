@@ -57,6 +57,7 @@ func (w *world) Start(c core.Core) error {
 	}))
 	c.Contribute(core.ReportPart(func(p reportdoc.Period, out *reportdoc.Parts) {
 		out.Usage = reportdoc.Given([]reportdoc.Usage{{Login: &id, ReadAt: p.Until.UTC().Format(time.RFC3339), State: "ok"}})
+		out.Plans = map[string]string{"home": "Claude Ultra", "elsewhere": "Claude Pro"}
 		out.FolderDays = reportdoc.NotKept[reportdoc.FolderDay]()
 	}))
 	c.Contribute(core.TokenCounter(func(from, to time.Time) core.Count {

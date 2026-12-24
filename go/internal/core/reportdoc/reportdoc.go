@@ -86,13 +86,13 @@ type Login struct {
 	Login        string  `json:"login" doc:"its short name"`
 	Email        *string `json:"email" doc:"the account's e-mail address"`
 	Organization *string `json:"organization" doc:"the organisation's name"`
-	Plan         *string `json:"plan" doc:"the plan, as Claude Code names it"`
-	PlanTier     *string `json:"plan_tier" doc:"the plan's tier, as Claude Code names it"`
+	Plan         *string `json:"plan" doc:"the plan, as Claude Code names it, by the newest reading of its usage that says it"`
 }
 
 // Usage is one reading of a login's quotas. Its key is login and read_at.
 type Usage struct {
 	Login  *string `json:"login" doc:"the login's short name"`
+	Plan   *string `json:"plan" doc:"the plan then, as Claude Code names it"`
 	ReadAt string  `json:"read_at" doc:"when it was read" is:"time"`
 	State  string  `json:"state" doc:"ok or unavailable"`
 	Reason *string `json:"reason" doc:"why there are no figures"`
@@ -112,7 +112,7 @@ type Quota struct {
 // those three.
 type Tokens struct {
 	Hour         string  `json:"hour" doc:"the start of the hour" is:"time"`
-	Login        *string `json:"login" doc:"the login's short name; null when nothing says whose the session is"`
+	Login        *string `json:"login" doc:"the short name of the login the session was begun under; null when nothing says so"`
 	Model        string  `json:"model" doc:"the model"`
 	Calls        int64   `json:"calls" doc:"the calls to it"`
 	Input        int64   `json:"input" doc:"the tokens sent, those of the cache left out"`
@@ -139,7 +139,9 @@ type Period struct{ Since, Until time.Time }
 // Parts is what the modules give at once; the tokens take time and are
 // counted apart.
 type Parts struct {
-	Usage      Part[Usage]
+	Usage Part[Usage]
+	// Plans are the logins' plans, by their short names.
+	Plans      map[string]string
 	FolderDays Part[FolderDay]
 }
 

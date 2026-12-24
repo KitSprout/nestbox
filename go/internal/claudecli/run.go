@@ -254,8 +254,8 @@ func (c *capped) Write(p []byte) (int, error) {
 var emailLike = regexp.MustCompile(`[^\s"'<>()\[\]{},;:]+@[^\s"'<>()\[\]{},;:]+`)
 
 // firstLine shortens output for an error message. Anything that looks like
-// an e-mail address becomes "<email>": the account's address is never kept,
-// and error messages reach logs and terminals.
+// an e-mail address becomes "<email>": error messages reach logs and
+// terminals, where the account's address has no place.
 func firstLine(b []byte) string {
 	s := strings.TrimSpace(string(b))
 	if i := strings.IndexByte(s, '\n'); i >= 0 {

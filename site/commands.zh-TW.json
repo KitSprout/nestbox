@@ -700,16 +700,16 @@
     "to": "服務使用的登入。"
   },
   "login/help": {
-    "en": "Show the login nestbox's services use: its state and the window in which it ends.",
-    "to": "顯示 Nestbox 的服務使用的登入：狀態，以及會在哪段時間內到期。"
+    "en": "Show the login nestbox's services use: its state, its account and the window in which it ends.",
+    "to": "顯示 Nestbox 的服務使用的登入：狀態、帳號，以及會在哪段時間內到期。"
   },
   "login/details/1": {
     "en": "An event reminds you before the end, on the days `login.remind_days` lists.",
     "to": "到期前，會依 `login.remind_days` 列出的天數用事件提醒你。"
   },
   "login/examples/1": {
-    "en": "See whether the login is valid and when it ends.",
-    "to": "查看登入是否有效、何時到期。"
+    "en": "See whether the login is valid, whose it is and when it ends.",
+    "to": "查看登入是否有效、是哪個帳號、何時到期。"
   },
   "login renew/help": {
     "en": "Renew the login in this terminal: open the URL shown, log in, and paste the code at the prompt.",

@@ -856,14 +856,14 @@ The login the services use.
 
 ### `nestbox login`
 
-Show the login nestbox's services use: its state and the window in which it ends.
+Show the login nestbox's services use: its state, its account and the window in which it ends.
 
 An event reminds you before the end, on the days `login.remind_days` lists.
 
 Kind: query.
 
 ```console
-# See whether the login is valid and when it ends.
+# See whether the login is valid, whose it is and when it ends.
 $ nestbox login
 ```
 

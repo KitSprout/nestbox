@@ -28,6 +28,9 @@ func TestTheFirstReportComesAtOnceWithTheWeekBeforeAndThenOneEveryInterval(t *te
 	if len(r.Logins.Rows) != 2 || r.Logins.Rows[0].Login != "home" || r.Logins.Rows[1].Login != "work" {
 		t.Fatalf("the logins: %+v", r.Logins)
 	}
+	if p := r.Logins.Rows; p[0].Plan == nil || *p[0].Plan != "Claude Ultra" || p[1].Plan != nil {
+		t.Fatalf("their plans, from the readings: %+v", p)
+	}
 	// The hour that ended at nine is not over for long enough.
 	tk := r.Tokens.Rows
 	if len(tk) != 7*24-1 || tk[0].Hour != at(begin.Add(-7*day)) || *tk[0].Login != "work" || tk[len(tk)-1].Hour != at(begin.Add(-2*time.Hour)) {

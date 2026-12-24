@@ -31,8 +31,8 @@ REPORT = {
     'schema': 1, 'kind': 'report', 'since': '2026-12-01T09:00:00Z', 'until': '2026-12-01T11:12:00Z', 'every': '1h', 'time_zone': 'UTC',
     'host': {'id': 'a1', 'name': 'laptop', 'system': 'macos', 'user': 'dana', 'nestbox': '0.4.0', 'claude_code': '2.1.352',
              'login': {'id': 'aaaa1111', 'state': 'valid', 'expires': {'earlier': 'unknown', 'later': 'unknown'}}},
-    'logins': ok([{'login': 'aaaa1111', 'email': 'dana@example.com', 'organization': None, 'plan': 'max', 'plan_tier': None}]),
-    'usage': ok([{'login': 'aaaa1111', 'read_at': '2026-12-01T09:10:00Z', 'state': 'ok', 'reason': None, 'quotas': []}]),
+    'logins': ok([{'login': 'aaaa1111', 'email': 'dana@example.com', 'organization': None, 'plan': 'Claude Max'}]),
+    'usage': ok([{'login': 'aaaa1111', 'plan': 'Claude Max', 'read_at': '2026-12-01T09:10:00Z', 'state': 'ok', 'reason': None, 'quotas': []}]),
     'tokens': ok([tokens('2026-12-01T09:00:00Z', 'aaaa1111', 2), tokens('2026-12-01T10:00:00Z', None, 3)]),
     'folder_days': ok([]),
 }

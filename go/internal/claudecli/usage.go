@@ -39,17 +39,20 @@ var UsageFlags = []string{"-p", "--input-format", "stream-json", "--output-forma
 	"--no-session-persistence", "--strict-mcp-config", "--setting-sources", "project", "--model", "haiku",
 	"--max-turns", "1", "--disallowedTools", "*"}
 
-// The ids of the two control requests a read sends.
+// The ids of the control requests a read sends.
 const (
+	startRequestID   = "start"
 	versionRequestID = "version"
 	usageRequestID   = "usage"
 )
 
-// usageRequests are the stream-json lines a read sends: which version answers,
-// and the data behind /usage. Neither is a message, so no model can run. The
+// usageRequests are the stream-json lines a read sends: the one a session
+// starts with, whose answer names the account's plan; which version answers;
+// and the data behind /usage. None is a message, so no model can run. The
 // scan of the last seven days' transcripts that /usage adds is left out: it is
 // most of the work of a /usage and nestbox shows nothing of it.
-const usageRequests = `{"type":"control_request","request_id":"` + versionRequestID + `","request":{"subtype":"get_binary_version"}}` + "\n" +
+const usageRequests = `{"type":"control_request","request_id":"` + startRequestID + `","request":{"subtype":"initialize"}}` + "\n" +
+	`{"type":"control_request","request_id":"` + versionRequestID + `","request":{"subtype":"get_binary_version"}}` + "\n" +
 	`{"type":"control_request","request_id":"` + usageRequestID + `","request":{"subtype":"get_usage","skip_behaviors":true}}` + "\n"
 
 // Quota is one quota the usage answer lists.
@@ -71,6 +74,8 @@ type UsageResult struct {
 	Source string     // the Claude Code version that answered, as it said
 	Cached *time.Time // when the answer says its figures were fetched; nil when it does not say
 	Quotas []Quota
+	Plan   string          // the account's plan, as Claude Code names it; "" when it did not say
+	Answer json.RawMessage // of a read that worked, the whole usage answer as it came
 }
 
 // Usage reads the account's usage with one fresh start of Claude Code in dir
@@ -208,7 +213,8 @@ func number(raw json.RawMessage) float64 {
 }
 
 // ParseUsage reads the stream-json Claude Code printed for a read's requests:
-// the version that answered, and from the usage answer its
+// the account's plan and the version that answered, each "" when not said,
+// and from the usage answer its
 // rate_limits.limits rows as quotas. A read whose session ran a model or cost
 // anything spent usage and gives no figures, whatever else was answered.
 // Lines that are not JSON are skipped. A stream nestbox cannot read gives
@@ -231,6 +237,10 @@ func ParseUsage(stream []byte) (UsageResult, error) {
 		case l.Type == "result":
 			spent = spent || l.NumTurns != 0 || l.TotalCostUSD != 0
 		case l.Type != "control_response":
+		case l.ID == startRequestID:
+			// Its answer holds the e-mail address: nothing else of it is
+			// read, and no error tells of it.
+			res.Plan = strings.TrimSpace(text(fieldsOf(fieldsOf(l.Answer)["account"])["subscriptionType"]))
 		case l.ID == versionRequestID:
 			res.Source = text(fieldsOf(l.Answer)["version"])
 		case l.ID == usageRequestID && l.Subtype == "error":
@@ -270,7 +280,7 @@ func ParseUsage(stream []byte) (UsageResult, error) {
 		}
 		quotas = append(quotas, q)
 	}
-	res.OK, res.Quotas = true, quotas
+	res.OK, res.Quotas, res.Answer = true, quotas, answer
 	res.Cached = cachedAt(answer)
 	return res, nil
 }
