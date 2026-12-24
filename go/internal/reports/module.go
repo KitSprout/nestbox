@@ -1,0 +1,413 @@
+// Package reports is the feature module of the report of the host. It makes
+// the report from what the other modules keep (reportdoc), at an interval, and
+// runs the program of each extension whose user turned the report on with it.
+// Where it goes is the extension's own.
+//
+// What an extension is given is computed from how far the last report it took
+// went, so a sleep, a restart or a receiver that is away is made up by the
+// next one, and nothing is queued.
+package reports
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/clock"
+	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/extension"
+	"nestbox/internal/logx"
+	"nestbox/internal/store"
+)
+
+// Runner runs the program of the extension name with a report on standard
+// input. It runs in a worker.
+type Runner func(ctx context.Context, name string, input []byte, environ []string) extension.Outcome
+
+// Option tunes a Module.
+type Option func(*Module)
+
+// WithRunner sets how a program is run (tests give a stand-in).
+func WithRunner(r Runner) Option { return func(m *Module) { m.run = r } }
+
+// Module is the module of the report.
+type Module struct {
+	c     core.Core
+	run   Runner
+	id    string // this installation's
+	timer *core.Timer
+	far   map[string]progress
+	// running are the extensions being given a report by the interval; again
+	// those that changed meanwhile, whose next try is not to wait.
+	running, again map[string]bool
+	// read are the extensions with a live report for which the usage was read
+	// since their last one was made.
+	read map[string]bool
+	// tried is when the last report was made for each extension.
+	tried   map[string]time.Time
+	waiters map[string][]*core.Call // queries for how a try ends
+	onLogin []func()
+	noted   map[string]string // the note last written, by the extension
+}
+
+// New makes the module.
+func New(opts ...Option) *Module {
+	m := &Module{far: map[string]progress{}, running: map[string]bool{}, again: map[string]bool{}, read: map[string]bool{}, tried: map[string]time.Time{},
+		waiters: map[string][]*core.Call{}, noted: map[string]string{}}
+	for _, o := range opts {
+		o(m)
+	}
+	return m
+}
+
+// Name is the module's name.
+func (*Module) Name() string { return Name }
+
+// Start reads how far the reports are and looks for the ones due.
+func (m *Module) Start(c core.Core) error {
+	m.c = c
+	if m.run == nil {
+		m.run = programs(c)
+	}
+	err := c.Tx(func(tx *store.Tx) (err error) {
+		if m.id, err = installation(tx); err != nil {
+			return err
+		}
+		m.far, err = readProgress(tx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	c.Handle(extension.OpReport, m.reportOp)
+	c.Handle(extension.OpReportSend, m.sendOp)
+	c.Handle(extension.OpReportTried, m.triedOp)
+	c.Contribute(core.StatusPart(m.statusPart))
+	c.On(core.OnNotify(core.NotifyExtensionChanged, core.Act, m.changed))
+	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
+	c.On(core.OnNotify(core.NotifyUsageKept, core.Act, m.usageKept))
+	c.On(core.OnFact(facts.FactSpec, core.Act, func(ch facts.Change) {
+		if ch.New != nil && ch.Old == nil {
+			m.look() // the first environment to run a program in
+		}
+	}))
+	// Once every module has started: the parts are theirs.
+	m.timer = c.At(c.Now(), core.Act, "reports", m.look)
+	return nil
+}
+
+// programs is the Runner that starts the extensions' programs.
+func programs(c core.Core) Runner {
+	lay, version, clk := c.Layout(), c.Version(), c.Clock()
+	return func(ctx context.Context, name string, input []byte, environ []string) extension.Outcome {
+		return extension.Handing{Extension: name, Input: input, Entry: func(x *extension.Manifest) ([]string, time.Duration, string) {
+			if x.Report == nil {
+				return nil, 0, "its manifest asks for no report any more"
+			}
+			return x.Report.Run, x.Report.Limit(), ""
+		}}.Do(ctx, lay, version, clk, environ)
+	}
+}
+
+// now is the time by the calendar, which the reports go by.
+func (m *Module) now() time.Time { return clock.Calendar(m.c.Now()) }
+
+// look gives each extension whose report is due its report and sets the time
+// to look again. It is called whenever something changed that this rests on.
+func (m *Module) look() {
+	m.timer.Stop()
+	m.timer = nil
+	on, unread := extension.Reporters(m.c.Layout())
+	for _, name := range slices.Sorted(maps.Keys(m.far)) {
+		if _, still := on[name]; !still && !slices.Contains(unread, name) {
+			m.forget(name)
+		}
+	}
+	env, known := core.ServiceEnviron(m.c)
+	now := m.now()
+	var next time.Time
+	for _, name := range slices.Sorted(maps.Keys(on)) {
+		choice := on[name]
+		p, ok := m.far[name]
+		if !ok || ms(p.began) != ms(choice.From) {
+			p = begin(choice.From)
+			m.keep(name, p)
+		}
+		if m.running[name] {
+			continue
+		}
+		if r := p.righted(choice.Interval(), now); r != p {
+			p = r
+			m.keep(name, p)
+		}
+		at := p.at(choice.Interval())
+		if m.read[name] {
+			// Sessions can ask for the usage again and again.
+			if soon := m.tried[name].Add(extension.ReportFloor); soon.Before(at) {
+				at = soon
+			}
+		}
+		if !at.After(now) {
+			if known {
+				m.give(name, choice, p, env)
+			}
+			continue
+		}
+		m.note(name, p, at)
+		if next.IsZero() || at.Before(next) {
+			next = at
+		}
+	}
+	if !next.IsZero() {
+		if soon := now.Add(lookAgain); soon.Before(next) {
+			next = soon
+		}
+		m.timer = m.c.At(next, core.Act, "reports", m.look)
+	}
+}
+
+// give makes the report that is due for an extension and hands it over.
+func (m *Module) give(name string, choice extension.ReportChoice, p progress, env []string) {
+	m.running[name] = true
+	delete(m.again, name)
+	delete(m.read, name)
+	m.tried[name] = m.now()
+	w := wanted{period: reportdoc.Period{Since: p.until, Until: m.now().Truncate(time.Second)}, every: choice.EveryText(), live: choice.Live, tokens: p.tokens}
+	m.make(w, func(r reportdoc.Report) {
+		m.hand(name, r, env, func(o extension.Outcome) { m.ended(name, choice, p, w, r, o) })
+	})
+}
+
+type job struct {
+	name  string
+	input []byte
+	env   []string
+}
+
+// hand runs the extension's program with the report and gives done its end.
+func (m *Module) hand(name string, r reportdoc.Report, env []string, done func(extension.Outcome)) {
+	input, err := json.Marshal(r)
+	if err != nil {
+		done(extension.Outcome{End: extension.Fault, Reason: err.Error()})
+		return
+	}
+	run := m.run
+	core.Go(m.c, "reports.hand", 0, job{name, input, env},
+		func(ctx context.Context, j job) (extension.Outcome, error) {
+			return run(ctx, j.name, j.input, j.env), nil
+		},
+		func(o extension.Outcome, err error) {
+			if err != nil {
+				o = extension.Outcome{End: extension.Fault, Reason: err.Error()}
+			}
+			done(o)
+		})
+}
+
+// ended takes the end of a try by the interval.
+func (m *Module) ended(name string, choice extension.ReportChoice, p progress, w wanted, r reportdoc.Report, o extension.Outcome) {
+	delete(m.running, name)
+	now := m.now()
+	switch o.End {
+	case extension.Refused:
+		p = p.refused(now)
+		m.c.Log().Info("reports.hand", "an extension asks for no report any more", "extension", name)
+	case extension.Done:
+		tokens := p.tokens
+		if r.Tokens.State != reportdoc.Unavailable { // those turned off are not given later
+			if to := endOfTokens(w.period.Until); to.After(tokens) {
+				tokens = to
+			}
+		}
+		p = p.took(w.period.Until, tokens, choice.Live, choice.Interval(), now)
+		m.c.Log().Info("reports.hand", "a report was taken by its extension", "extension", name)
+	default:
+		if p = p.failed(o.Reason, now); m.again[name] {
+			p.next = now
+		}
+		m.c.Log().Info("reports.hand", "a report was not taken by its extension", "extension", name, "reason", o.Reason, "tries", p.tries)
+	}
+	if cur, ok := m.far[name]; ok && ms(cur.began) == ms(p.began) { // else it was turned off or anew meanwhile
+		m.keep(name, p)
+	}
+	m.look()
+	m.answer(name)
+}
+
+// keep keeps the progress. One that cannot be written is kept in memory: after
+// a restart the extension is given the same again.
+func (m *Module) keep(name string, p progress) {
+	m.far[name] = p
+	if err := m.c.Tx(func(tx *store.Tx) error { return saveProgress(tx, name, p) }); err != nil {
+		m.c.Log().WarnErr("reports.save", logx.Code(err, "db_write"), "how far a report is could not be recorded", "extension", name)
+	}
+}
+
+func (m *Module) forget(name string) {
+	delete(m.far, name)
+	delete(m.noted, name)
+	delete(m.read, name)
+	delete(m.tried, name)
+	if err := m.c.Tx(func(tx *store.Tx) error { return dropProgress(tx, name) }); err != nil {
+		m.c.Log().WarnErr("reports.save", logx.Code(err, "db_write"), "how far a report was could not be deleted", "extension", name)
+	}
+}
+
+// note writes beside the extension's record how far its report is, for the
+// list of extensions, when that changed.
+func (m *Module) note(name string, p progress, at time.Time) {
+	n := extension.ReportNote{NextAt: &at, Reason: p.reason}
+	if !p.taken.IsZero() {
+		n.TakenAt = &p.taken
+	}
+	b, _ := json.Marshal(n)
+	if m.noted[name] == string(b) {
+		return
+	}
+	if err := extension.NoteReport(m.c.Layout(), name, n); err != nil {
+		m.c.Log().WarnErr("reports.note", logx.Code(err, "file_write"), "how far a report is could not be noted", "extension", name)
+		return
+	}
+	m.noted[name] = string(b)
+}
+
+// changed looks again after an extension was added, set, updated or removed;
+// a report it did not take is tried at once.
+func (m *Module) changed(data any) {
+	name, _ := data.(string)
+	if m.running[name] {
+		m.again[name] = true
+	} else if p, ok := m.far[name]; ok && p.tries > 0 {
+		p.next = m.now()
+		m.keep(name, p)
+	}
+	m.look()
+}
+
+// usageKept gives every live report: the usage was just read.
+func (m *Module) usageKept(any) {
+	on, _ := extension.Reporters(m.c.Layout())
+	for name, choice := range on {
+		if choice.Live {
+			m.read[name] = true
+		}
+	}
+	if len(m.read) > 0 {
+		m.look()
+	}
+}
+
+// statusPart counts the reports that are overdue.
+func (m *Module) statusPart(b *statusdoc.Builder) {
+	on, _ := extension.Reporters(m.c.Layout())
+	late := []string{}
+	for _, name := range slices.Sorted(maps.Keys(on)) {
+		if p, ok := m.far[name]; ok && p.late(on[name].Interval(), m.now()) {
+			late = append(late, name)
+		}
+	}
+	b.Host("late_reports", map[string]any{"count": len(late), "extensions": late}, "the reports")
+}
+
+// since reads the beginning of a period somebody asks for.
+func (m *Module) since(call *core.Call, text string) (time.Time, bool) {
+	if text == "" {
+		return m.now().Add(-askedSpan), true
+	}
+	t, err := extension.ReadTime(text, m.now(), nil)
+	if err == nil && t.After(m.now()) {
+		err = fmt.Errorf("%q is not in the past", text)
+	}
+	if err != nil {
+		call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: "since: " + err.Error()})
+		return t, false
+	}
+	return t, true
+}
+
+// reportOp answers the report of a period as an extension would be given it.
+func (m *Module) reportOp(call *core.Call) {
+	var a extension.ReportArgs
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	if since, ok := m.since(call, a.Since); ok {
+		call.Later()
+		m.make(m.asked(since), func(r reportdoc.Report) { call.Reply(r) })
+	}
+}
+
+// sendOp gives an extension the report of a period once, beside those by the
+// interval, whose progress stays as it is.
+func (m *Module) sendOp(call *core.Call) {
+	var a extension.ReportSendArgs
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	since, ok := m.since(call, a.Since)
+	if !ok {
+		return
+	}
+	on, _ := extension.Reporters(m.c.Layout())
+	choice, ok := on[a.Extension]
+	if !ok {
+		call.Fail(&api.Error{Code: "report_off", Exit: api.ExitError, Message: fmt.Sprintf(
+			"%s gets no report of this host; run 'nestbox extensions set %s' in a terminal to turn it on", a.Extension, a.Extension)})
+		return
+	}
+	env, ok := core.ServiceEnviron(m.c)
+	if !ok {
+		call.Fail(&api.Error{Code: "no_service", Exit: api.ExitError, Message: "No folder's service is set up yet; try again in a minute."})
+		return
+	}
+	w := m.asked(since)
+	w.every, w.live = choice.EveryText(), choice.Live
+	call.Later()
+	m.make(w, func(r reportdoc.Report) {
+		m.hand(a.Extension, r, env, func(o extension.Outcome) {
+			call.Reply(extension.ReportTried{Taken: o.End == extension.Done, Reason: o.Reason})
+		})
+	})
+}
+
+// triedOp answers how the last try by the interval ended, once none is under
+// way.
+func (m *Module) triedOp(call *core.Call) {
+	var a extension.ReportTriedArgs
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	call.Later()
+	m.waiters[a.Extension] = append(m.waiters[a.Extension], call)
+	m.answer(a.Extension)
+}
+
+func (m *Module) answer(name string) {
+	if m.running[name] {
+		return
+	}
+	calls := m.waiters[name]
+	delete(m.waiters, name)
+	if len(calls) == 0 {
+		return
+	}
+	on, _ := extension.Reporters(m.c.Layout())
+	p := m.far[name]
+	out := extension.ReportTried{Taken: p.tries == 0 && !p.taken.IsZero(), Reason: p.reason}
+	if at := p.at(on[name].Interval()); !at.IsZero() {
+		out.NextAt = &at
+	}
+	for _, c := range calls {
+		c.Reply(out)
+	}
+}

@@ -118,7 +118,8 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
-	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Added: r.Env.Clock.Now().UTC()}
+	now := r.Env.Clock.Now().UTC()
+	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Report: chosen(a, nil, now), Added: now}
 	taken := ""
 	err = steps(r).Install(name, rec, m, f, func() error {
 		if taken = nameTaken(r, name); taken != "" { // added by another terminal meanwhile
@@ -137,16 +138,20 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	record(r, "extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
 	left := setUpMessages(r, name, m, a, nil)
-	if m.Messages != nil {
-		tellInbox(r, name)
+	if m.Messages != nil || m.Report != nil {
+		tellWarden(r, name)
 	}
 	if left != "" {
 		return r.PrintError(failure("%s was added, but %s", name, left))
 	}
-	if len(m.Commands) == 0 {
-		return r.Result("%s was added.", name)
+	first := ""
+	if rec.Report != nil && rec.Report.On {
+		first = "first report"
 	}
-	return r.Result("%s was added; run 'nestbox help %s' to see its commands.", name, name)
+	if len(m.Commands) == 0 {
+		return finish(r, name, first, name+" was added.")
+	}
+	return finish(r, name, first, fmt.Sprintf("%s was added; run 'nestbox help %s' to see its commands.", name, name))
 }
 
 // Available lists the extensions that can be added by name.
@@ -276,7 +281,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, "The current folder cannot be read", err)
 	}
 	m := x.Manifest
-	if len(m.Settings) == 0 && m.Messages == nil && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
+	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
 		return r.Result("%s has nothing to set.", x.Name)
 	}
 	asks := asker(r, dir)
@@ -288,6 +293,11 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		asks.Into, asks.Covered = d.Into, d.Covered
 	}
 	r.Prose().Heading(x.Name + ": " + m.Brief)
+	if had := x.Record.Report; m.Report != nil && had == nil {
+		sayReport(r, m.Report.Proposed())
+	} else if m.Report != nil && !had.On {
+		sayReport(r, *had)
+	}
 	// A folder no longer listed is left out of what is shown and kept.
 	if r.Env.Folders != nil {
 		folders := r.Env.Folders()
@@ -310,51 +320,70 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
-	saved := false
-	defer func() { // once the locks below are let go: a program is not run while they are held
-		if saved && a.Sending != nil {
-			tellInbox(r, x.Name)
-		}
-	}()
+	first, code := set(r, x, m, a)
+	if code != nil {
+		return *code
+	}
+	if a.Sending != nil {
+		e = deliver(r, x.Name, into(a))
+	}
+	// Once the locks are let go: a program is not run while they are held.
+	if a.Sending != nil || a.Report != nil {
+		tellWarden(r, x.Name)
+	}
+	if e != nil {
+		return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
+			x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
+	}
+	return finish(r, x.Name, first, x.Name+" was changed.")
+}
+
+// set writes the answers of an installed extension's menu into its record. It
+// gives what of its report is tried next, "" when there is nothing to wait
+// for; the exit code says it was not written.
+func set(r *console.Run, x *extension.Installed, m *extension.Manifest, a extask.Answers) (first string, code *int) {
+	stop := func(n int) (string, *int) { return "", &n }
 	unlock, err := extension.TryLockExtension(r.Env.Layout, x.Name) // an update being prepared would write over it
 	if err != nil {
-		return r.PrintError(failure("%v", err))
+		return stop(r.PrintError(failure("%v", err)))
 	}
 	defer unlock()
 	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
 	if err != nil {
-		return failed(r, x.Name+" was not changed", err)
+		return stop(failed(r, x.Name+" was not changed", err))
 	}
 	defer release()
 	now, e := open(r, x.Name)
 	if e != nil {
-		return r.PrintError(e)
+		return stop(r.PrintError(e))
 	}
 	if now.Manifest == nil || now.Record.Version != x.Record.Version {
 		// The answers were given for the version the menu showed.
-		return r.PrintError(failure("%s was updated meanwhile and is not changed; run 'nestbox extensions set %s' again", x.Name, x.Name))
+		return stop(r.PrintError(failure("%s was updated meanwhile and is not changed; run 'nestbox extensions set %s' again", x.Name, x.Name)))
 	}
 	rec := now.Record
 	rec.Settings, rec.Allowed = a.Settings, a.Allowed
 	if a.Sending != nil {
 		s, err := sendingOf(r, x.Name, m, a, rec.Messages)
 		if err != nil {
-			return failed(r, x.Name+" was not changed", err)
+			return stop(failed(r, x.Name+" was not changed", err))
 		}
 		rec.Messages = &s
 	}
+	old := rec.Report
+	rec.Report = chosen(a, old, r.Env.Clock.Now())
+	switch {
+	case rec.Report == nil || !rec.Report.On:
+	case old == nil || !old.On:
+		first = "first report"
+	case now.NotTaken() != "":
+		first = "report"
+	}
 	if err := extension.SaveWith(r.Env.Layout, x.Name, rec, m); err != nil {
-		return failed(r, x.Name+" was not changed", err)
+		return stop(failed(r, x.Name+" was not changed", err))
 	}
 	record(r, "extension.set", "an extension's settings were changed", x.Name)
-	saved = true
-	if a.Sending != nil {
-		if e := deliver(r, x.Name, into(a)); e != nil {
-			return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
-				x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
-		}
-	}
-	return r.Result("%s was changed.", x.Name)
+	return first, nil
 }
 
 // Remove takes an extension away after a yes; its data stays.
@@ -406,8 +435,8 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, x.Name+" was not removed whole", err)
 	}
 	record(r, "extension.remove", "an extension was removed", x.Name)
-	if x.Record.Messages != nil {
-		tellInbox(r, x.Name)
+	if x.Record.Messages != nil || x.Record.Report != nil {
+		tellWarden(r, x.Name)
 	}
 	if kept != "" {
 		return r.Result("%s was removed; %s.", x.Name, kept)

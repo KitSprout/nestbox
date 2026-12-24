@@ -112,10 +112,10 @@ func sendingOf(r *console.Run, name string, m *extension.Manifest, a extask.Answ
 	return s, err
 }
 
-// tellInbox tells the warden that the extension changed, so that what waits
+// tellWarden tells the warden that the extension changed, so that what waits
 // for it is tried at once, or taken back. A warden that does not answer looks
 // at its next start.
-func tellInbox(r *console.Run, name string) {
+func tellWarden(r *console.Run, name string) {
 	_ = ask(r, extension.OpChanged, extension.ChangedArgs{Extension: name}, nil)
 }
 

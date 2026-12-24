@@ -110,25 +110,25 @@ func (s *Service) start(t Task, env []string) {
 	s.running[t.Extension] = t.ID
 	run := s.run
 	core.Go(s.c, "handover", 0, job{t, env},
-		func(ctx context.Context, j job) (Outcome, error) { return run(ctx, j.task, j.env), nil },
-		func(o Outcome, err error) {
+		func(ctx context.Context, j job) (extension.Outcome, error) { return run(ctx, j.task, j.env), nil },
+		func(o extension.Outcome, err error) {
 			if err != nil {
-				o = Outcome{Fault, err.Error()}
+				o = extension.Outcome{End: extension.Fault, Reason: err.Error()}
 			}
 			s.finish(t, o)
 		})
 }
 
 // finish takes the end of a try.
-func (s *Service) finish(t Task, o Outcome) {
+func (s *Service) finish(t Task, o extension.Outcome) {
 	delete(s.running, t.Extension)
 	now := s.c.Now()
 	failed := false
 	err := s.c.Tx(func(tx *store.Tx) error {
 		switch o.End {
-		case Done:
+		case extension.Done:
 			return s.side.HandedOver(tx, t)
-		case Refused:
+		case extension.Refused:
 			return s.side.Declined(tx, t, o.Reason)
 		}
 		all, err := readProgress(tx)
@@ -148,13 +148,13 @@ func (s *Service) finish(t Task, o Outcome) {
 		log.WarnErr("inbox.handover", logx.Code(err, "db_write"), "the end of a handover could not be recorded", "id", t.ID)
 		// Without its record the item would be tried again at once.
 		s.timer.Stop()
-		s.timer = s.c.At(now.Add(waitAfter(1)), core.Act, "handover", s.Look)
+		s.timer = s.c.At(now.Add(extension.WaitAfter(1)), core.Act, "handover", s.Look)
 		return
-	case o.End == Done:
+	case o.End == extension.Done:
 		log.Info("inbox.handover", "a message was handed to its extension", "id", t.ID, "extension", t.Extension)
 	default:
 		log.Info("inbox.handover", "a message was not handed to its extension", "id", t.ID, "extension", t.Extension,
-			"reason", o.Reason, "given_up", failed || o.End == Refused)
+			"reason", o.Reason, "given_up", failed || o.End == extension.Refused)
 	}
 	s.Look()
 }

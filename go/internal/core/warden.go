@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/keeperlink"
+	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/core/statusdoc"
@@ -121,25 +122,28 @@ type Warden struct {
 	tools     map[string]decl.Tool
 	routes    map[string]Handler
 
-	signalSubs    map[string][]subscriber[func(Signal)]
-	handSubs      map[string][]subscriber[func(Signal)] // signals of sessions opened by hand
-	signalIDs     *socket.SignalIDs
-	factSubs      map[facts.Fact][]subscriber[func(facts.Change)]
-	notifySubs    map[string][]subscriber[func(any)]
-	keeperSubs    []func(ipc.Message)
-	updateSubs    []subscriber[func(*UpdateRequest)]
-	idleFns       map[string]func(string, []byte)
-	specParts     []SpecContributor
-	statusParts   []statusdoc.Part
-	textParts     []hooktext.Contributor
-	gates         []helloGate
-	hello         helloState
-	impactParts   []ImpactContributor
-	settingParts  []func(key, folder string) string
-	keepSink      KeepSink
-	sessionReader func(tx *store.Tx) ([]SessionRecord, error)
-	folderReader  func(tx *store.Tx) (FolderRecords, error)
-	accountReader func(tx *store.Tx) ([]AccountRead, error)
+	signalSubs     map[string][]subscriber[func(Signal)]
+	handSubs       map[string][]subscriber[func(Signal)] // signals of sessions opened by hand
+	signalIDs      *socket.SignalIDs
+	factSubs       map[facts.Fact][]subscriber[func(facts.Change)]
+	notifySubs     map[string][]subscriber[func(any)]
+	keeperSubs     []func(ipc.Message)
+	updateSubs     []subscriber[func(*UpdateRequest)]
+	idleFns        map[string]func(string, []byte)
+	specParts      []SpecContributor
+	statusParts    []statusdoc.Part
+	textParts      []hooktext.Contributor
+	gates          []helloGate
+	hello          helloState
+	impactParts    []ImpactContributor
+	settingParts   []func(key, folder string) string
+	keepSink       KeepSink
+	sessionReader  func(tx *store.Tx) ([]SessionRecord, error)
+	folderReader   func(tx *store.Tx) (FolderRecords, error)
+	accountReader  func(tx *store.Tx) ([]AccountRead, error)
+	reportParts    []reportdoc.Contributor
+	reportAccounts func() reportdoc.Accounts
+	tokenCounter   func(from, to time.Time) Count
 
 	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
 	talkReader         func(tx *store.Tx, folder string) ([]Talk, error)

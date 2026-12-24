@@ -344,7 +344,7 @@ $ nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Ba
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
 
-The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, or when a message could not be handed to it, which holds up nothing else; the reason says which.
+The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, or when a message or a report was not taken, which holds up nothing else; the reason says which.
 
 Kind: query.
 
@@ -442,6 +442,45 @@ Kind: query.
 ```console
 # Check the extension in the folder notes.
 $ nestbox extensions check ./notes
+```
+
+### `nestbox report [--since <time>]`
+
+Show the report of this host as an extension that asks for it is given it, and which extensions get it. Nothing is sent.
+
+The report holds this host's name, your user name, your accounts with e-mail address, organisation and plan, their usage, the tokens used by hour, account and model, and each folder's days. It holds nothing of your conversations. `report.tokens` turns the count of the tokens off, `nestbox extensions set` the report of one extension.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--since <time>` | from this time or this long ago on; a day without it |
+
+```console
+# See what an extension with a report would be given now.
+$ nestbox report
+
+# Write the report of the last seven days as JSON.
+$ nestbox report --since 7d --json
+```
+
+### `nestbox report send <extension> [--since <time>]`
+
+Give an extension the report of a period once, for a receiver that lost what it had or to try an extension out.
+
+The reports by the interval go on as they were. It is refused for an extension whose report is off.
+
+The tokens are counted from the transcripts that are still there. Claude Code deletes old ones, after 30 days by default, so an older period can come back smaller than it was, and the receiver then keeps the smaller figures.
+
+Kind: action.
+
+| Option | Does |
+| --- | --- |
+| `--since <time>` | from this time or this long ago on; a day without it |
+
+```console
+# Give the extension ship the last three days again.
+$ nestbox report send ship --since 3d
 ```
 
 ## folders

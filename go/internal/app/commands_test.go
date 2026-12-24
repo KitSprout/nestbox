@@ -271,7 +271,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 		"changes confirm": entry("confirm_change"), "changes reject": entry("reject_change"),
 		"add": propose, "enable": propose, "disable": propose, "remove": propose, "expire": propose,
 		"settings set": propose, "settings claude-set": propose, "inbox delete": propose, "blocked delete": propose,
-		"changes revert": ".", "backup restore": ".",
+		"changes revert": ".", "backup restore": ".", "report send": ".",
 	}
 	decls := programDecls()
 	ops := map[string]decl.Op{}

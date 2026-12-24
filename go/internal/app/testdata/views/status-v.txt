@@ -13,7 +13,7 @@ Host, read <time>
   nestbox_update:    off: this build has no release key, so no update checks
   start_at_boot:     not checked, system service <name>
   usage_recording:   on, every 10m, last reading <time>
-  3 values at their normal state are not shown.
+  4 values at their normal state are not shown.
 
 entry, read <time>
   sandbox:   off: commands can edit nestbox's files

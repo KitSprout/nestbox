@@ -211,6 +211,13 @@ func TestTheExampleCanBeInstalled(t *testing.T) {
 	}
 }
 
+func TestTheExampleOfTheReportCanBeInstalled(t *testing.T) {
+	r := Check("../../../examples/extensions/post-report", Host{Version: "0.4.0", Platform: "linux", LookPath: func(string) (string, error) { return "/bin/x", nil }})
+	if !r.OK() || len(r.Warnings) > 0 || r.Manifest.Report == nil {
+		t.Errorf("%+v", r)
+	}
+}
+
 // pythonExample is the example of an extension that needs packages.
 const pythonExample = "../../../examples/extensions/sample"
 

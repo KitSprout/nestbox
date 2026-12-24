@@ -120,6 +120,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpRenewCancel, m.cancelOp)
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.AccountReader(accountsRead))
+	c.Contribute(core.ReportAccounts(m.reportAccounts))
 	c.On(core.OnNotify(core.NotifyLoginCheck, core.Observe, func(data any) {
 		if lc, ok := data.(core.LoginCheck); ok {
 			c.Log().Info("login.check", "a service's output asks for a login read", "folder", lc.Folder, "reason", lc.Reason)
@@ -234,6 +235,7 @@ func (m *Module) readDone(out readOut, err error) {
 		m.noteSettled(out.settled)
 		m.judge(out.auth)
 	}
+	m.c.Notify(core.NotifyLoginRead, nil)
 	if m.again {
 		m.read()
 	}
@@ -474,6 +476,9 @@ func (m *Module) save() {
 		email, org = m.email, m.org
 	}
 	err := m.c.Tx(func(tx *store.Tx) error {
+		if err := m.saveOwner(tx); err != nil {
+			return err
+		}
 		var id int64
 		err := tx.QueryRow(`SELECT id FROM login_reads WHERE state = ? AND method = ? AND earlier = ? AND later = ?
 			AND email_hash = ? AND org_hash = ? AND account_changed = ? AND id = (SELECT max(id) FROM login_reads)`,

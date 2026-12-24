@@ -111,6 +111,18 @@
     "en": "Leave the rules out.",
     "to": "不加入這些規則。"
   },
+  "report.tokens/doc": {
+    "en": "Count the tokens used in the Claude Code folder nestbox uses, for the report an extension is given.",
+    "to": "統計 Nestbox 使用的 Claude Code 資料夾中用掉的 token，放進交給擴充的回報。"
+  },
+  "report.tokens/details/1": {
+    "en": "They are counted from Claude Code's transcripts, numbers only, and only when a report is made. They are somewhat too low: requests Claude Code makes beside a conversation, such as reading a page, stand in no transcript.",
+    "to": "數字來自 Claude Code 的對話紀錄，只讀取數字，而且只在產生回報時統計。結果會略為偏低：讀取網頁這類在對話之外的請求，不會寫進對話紀錄。"
+  },
+  "report.tokens/examples/1": {
+    "en": "Leave the tokens out of the report.",
+    "to": "回報中不含 token。"
+  },
   "system_service.restore/doc": {
     "en": "Put back a missing or changed start-at-boot file; off: only record an event.",
     "to": "把遺失或被更改的開機啟動檔放回去；關閉時只記錄事件。"

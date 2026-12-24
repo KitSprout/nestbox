@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-// Name is the module's name; its table is prefixed with it.
+// Name is the module's name; its tables are prefixed with it.
 const Name = "login"
 
 // Fixed values.
@@ -191,6 +191,15 @@ CREATE TABLE login_reads (
 	org_hash TEXT NOT NULL DEFAULT '',
 	account_changed INTEGER NOT NULL DEFAULT 0
 );`},
+	{Version: 2, SQL: `
+CREATE TABLE login_accounts (
+	account TEXT PRIMARY KEY,
+	email TEXT NOT NULL,
+	organization TEXT NOT NULL,
+	plan TEXT NOT NULL,
+	plan_tier TEXT NOT NULL,
+	read_at INTEGER NOT NULL
+);`},
 }
 
 var schemaObject = json.RawMessage(`{"type":"object","properties":{}}`)
@@ -239,7 +248,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Op: OpRenewStart, Group: "login", Render: renderStart,
 			Help: "Renew the login in this terminal: open the URL shown, log in, and paste the code at the prompt."},
 	)
-	d.Table("login_reads")
+	d.Table("login_reads", "login_accounts")
 	d.Migration(migrations...)
 	d.Limit(limits...)
 }

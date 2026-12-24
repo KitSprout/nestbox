@@ -163,13 +163,16 @@ func load(dir string, h Host) Report {
 }
 
 // runs are the commands and, as commands, what is run for the items the
-// extension takes.
+// extension takes and for the report.
 func (m *Manifest) runs() []Command {
 	out := slices.Clone(m.Commands)
 	if m.Messages != nil {
 		for _, t := range m.Messages.Subscribe {
 			out = append(out, Command{Run: t.Run})
 		}
+	}
+	if m.Report != nil {
+		out = append(out, Command{Run: m.Report.Run})
 	}
 	return out
 }

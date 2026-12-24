@@ -43,6 +43,8 @@ Commands:
   extensions set <name>  change an extension's settings and what Claude may run
   extensions remove <name>  remove an extension and keep its data
   extensions check <path>  check an extension you are writing
+  report  show the report of this host
+  report send <extension>  give an extension a report again
   api send  send a message from an extension
   install  set up nestbox on this host
   uninstall  remove nestbox from this host

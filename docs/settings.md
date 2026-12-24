@@ -17,6 +17,7 @@ Settings of the host that belong to no larger group.
 | `log.debug` | `[]` | a list of texts | host | A | Components, folder:\<name> or * logged at debug level. |
 | `login.remind_days` | `[7, 3, 1]` | a list of whole numbers | host | A | How many days before the login's earlier end its one reminder opens or is updated, as a list. |
 | `protect.files` | `true` | `true` or `false` | host | Cs | On: every service's settings file keeps file tools from reading the login data and from changing files in the data location. Off: it carries no such rule. |
+| `report.tokens` | `true` | `true` or `false` | host | A | Count the tokens used in the Claude Code folder nestbox uses, for the report an extension is given. |
 | `system_service.restore` | `true` | `true` or `false` | host | A | Put back a missing or changed start-at-boot file; off: only record an event. |
 
 ### `changes.expiry`
@@ -80,6 +81,15 @@ The rules are Claude Code permission rules, so they hold back its file tools. A 
 ```console
 # Leave the rules out.
 $ nestbox settings set protect.files false
+```
+
+### `report.tokens`
+
+They are counted from Claude Code's transcripts, numbers only, and only when a report is made. They are somewhat too low: requests Claude Code makes beside a conversation, such as reading a page, stand in no transcript.
+
+```console
+# Leave the tokens out of the report.
+$ nestbox settings set report.tokens false
 ```
 
 ### `system_service.restore`

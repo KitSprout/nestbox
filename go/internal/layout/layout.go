@@ -274,6 +274,9 @@ func (l Layout) ExtensionFailure(name string) string {
 	return l.data("extensions", name, "failure.json")
 }
 
+// ExtensionReport holds how far the report of the host is with the extension.
+func (l Layout) ExtensionReport(name string) string { return l.data("extensions", name, "report.json") }
+
 func (l Layout) ExtensionVersion(name, version string) string {
 	return l.data("extensions", name, "versions", version)
 }

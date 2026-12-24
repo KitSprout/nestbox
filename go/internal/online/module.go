@@ -240,6 +240,7 @@ func (m *Module) Start(c core.Core) error {
 	}
 	m.adoptDownEvents()
 	c.Contribute(core.StatusPart(m.status))
+	c.Contribute(core.ReportPart(m.reportPart))
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Handle(OpRestart, m.restart)
 	c.Handle(OpHistory, m.historyOp)

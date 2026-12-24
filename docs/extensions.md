@@ -2,7 +2,7 @@
 
 An extension is a program of your own that adds commands to Nestbox: `nestbox <name> <command>`. Nestbox shows its commands in `nestbox help`, checks their arguments, lays out their rows as a table or as JSON, and offers them to Claude Code sessions as MCP tools. It needs a manifest, `nestbox-extension.json`, and the program the manifest names: a shell script, or any other program that can run on its own.
 
-[`examples/extensions/notes`](../examples/extensions/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/extensions/sample`](../examples/extensions/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
+[`examples/extensions/notes`](../examples/extensions/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/extensions/sample`](../examples/extensions/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [`examples/extensions/post-report`](../examples/extensions/post-report) sends the [report of this computer](#the-report-of-this-computer) to an address. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
 
 ## Extension or MCP server
 
@@ -55,7 +55,8 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 | `docs` | optional: where its documentation is, such as a Markdown or an HTML page: an address (`https://…` or `http://…`, without a name or a password in it), or a file of the extension, starting with `./` (`./docs/commands.md`). Any other form refuses the install; a file that is not there is only a warning of `nestbox extensions check` |
 | `needs` | optional: `nestbox`, the lowest version; `programs`, names that must be found in PATH; `platforms`, of `linux` and `macos`, left out for every one |
 | `settings` | optional: what the user is asked at install (below) |
-| `commands` | its commands (below), at least one |
+| `commands` | its commands (below); one that has a `report` needs none |
+| `report` | optional: it is given the report of this computer again and again ([The report](#the-report-of-this-computer)) |
 | `environment` | optional: how to prepare what its commands need, such as packages ([Environment](#environment)) |
 
 A field whose name starts with `x-` is your own note, and Nestbox ignores it. Any other field it does not know refuses the install; in a command, it disables only that command, with a message that a newer Nestbox may know it. Fields are only added within one `interface` number, so a manifest written for this version keeps working.
@@ -102,7 +103,7 @@ It also gets the arguments and options in variables, all but a `many` argument, 
 | `NESTBOX_EXT_SET_<KEY>` | each setting with a value; a switch as `1` or `0` |
 | `NESTBOX_EXT_SECRET_<KEY>` | for each secret setting, the path of the file that holds it; a program may write a token it obtains there |
 | `NESTBOX_EXT_ARG_<NAME>` | each argument and option given (not a `many` argument); a switch as `1` |
-| `NESTBOX_EXT_CALLER` | `user` or `session` |
+| `NESTBOX_EXT_CALLER` | `user` or `session`; `nestbox` when Nestbox runs it by itself |
 | `NESTBOX_EXT_FOLDER`, `NESTBOX_EXT_SESSION` | in a tool call, the folder's short name and the session's address |
 
 Names are in capitals, hyphens as `_`: the setting `api-key` is `NESTBOX_EXT_SET_API_KEY`.
@@ -152,6 +153,45 @@ A command with `output` gives rows, and Nestbox lays them out:
 - `nestbox <name> <command> --json` gives `{schema, rows}` with numbers as numbers; `-q` prints only the first column.
 
 A command without `output` prints as it likes; with `--json` the output of a query or an action comes as `{schema, text}`. Output that does not fit its declaration is an error naming what is wrong.
+
+## The report of this computer
+
+An extension can be given a report of the computer again and again, to send it wherever it likes: your own page, a database, a chat. Nestbox decides when, gathers what is in it and tries again when it was not taken; where it goes, and in what form, is the extension's own.
+
+```json
+"report": { "every": "1h", "run": ["./src/send.sh"], "timeout": "5m" }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `every` | what is proposed to the user, who can change it or turn the report off: `live`, with each reading of the usage, or a fixed interval of `5m` or longer, such as `1h` or `1d` |
+| `run` | the program and its first words, as for a command |
+| `timeout` | optional: how long one run may take; two minutes without it |
+
+A **live** report comes as soon as Nestbox has read the usage, every ten minutes unless the user changed `usage.interval`, sooner when somebody asks for the usage but five minutes after the last one at the earliest, and after an hour without a reading. It has the tokens of the hour under way up to that moment; the next one has the same hour again with more, so a receiver that adds rows up counts it several times. One at an interval has only whole hours, each once.
+
+Before the extension is added, the user sees everything a report holds. Nestbox then runs the program with the report as one JSON object on standard input, in the extension's data folder and with the variables above. **Exit 0 only once the receiver has it**, over HTTP an answer of 2xx: a redirect has delivered nothing, and `curl --fail` lets it pass. After any other code, or when the time is over, Nestbox tries again after 1, 5, 15 and 60 minutes, then every hour, a live one also with each reading; nothing is queued, and the next report covers all since the last one taken. The reason you write to standard error shows in `nestbox extensions`. The program can run at the same time as a command of the extension.
+
+A report has `schema`, `kind` (`report`), `since` and `until`, `every`, `time_zone`, `host`, and four parts, each `{state, reason, rows}`:
+
+| Part | Its rows | Key |
+| --- | --- | --- |
+| `logins` | whose each account is: e-mail address, organisation, plan | `login` |
+| `usage` | readings of the accounts' limits: the newest one before the period, each that differs from the one before it, and the newest | `login`, `read_at` |
+| `tokens` | the calls and tokens by hour, account and model | `hour`, all its rows together |
+| `folder_days` | each folder's restarts, time offline and time unobserved, by day | `folder`, `day` |
+
+[JSON](json.md#nestbox-report---json) lists every field. What a receiver has to know:
+
+- **One rule keeps it right: what a report has under a key replaces all you kept of the same `host.id` under that key.** The same report can come twice, when the computer stopped before it was noted as taken, a live report has the hour under way each time, and the user can have a period given again. An hour given again is counted from the transcripts that are still there, so a period older than about a month can come back smaller. `host.id` stays when the computer is renamed.
+- `state` is `ok`, `off` (the user turned that record off) or `unavailable` (it could not be read, `reason` says why). In the last two `rows` is empty, which does not mean that nothing was used. An hour of tokens that could not be read comes with a later report, so rows can be older than `since`.
+- An hour of tokens is whole once it has been over for ten minutes. The tokens are somewhat too low: what Claude Code asks beside a conversation, such as reading a page, stands in no transcript. Uncached `input` misses most. Compare computers and accounts by cost, over weeks. A report holds no prices.
+- The first report covers seven days. On one busy computer that was 67 KB, and thirty days 311 KB.
+- Not in it: anything of a conversation, a folder's path, events.
+
+The form may still change in this version of Nestbox; `schema` then goes up, so check it.
+
+`nestbox report --json` prints a report without sending anything, so `nestbox report --json | NESTBOX_EXT_SET_URL=http://127.0.0.1:8765/report ./src/send.sh` tries the example by hand; the variable is its setting, which Nestbox gives it otherwise. `nestbox report send <name> --since 7d` has Nestbox run it once with that period.
 
 ## Publishing
 

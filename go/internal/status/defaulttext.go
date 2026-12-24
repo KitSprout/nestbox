@@ -209,6 +209,9 @@ func hostLine(d Doc) string {
 	if n := count(m["long_claimed_messages"]); n > 0 {
 		parts = append(parts, fmt.Sprintf("claimed too long: %d", n))
 	}
+	if n := count(m["late_reports"]); n > 0 {
+		parts = append(parts, fmt.Sprintf("late reports %d", n))
+	}
 	return strings.Join(parts, "  ")
 }
 

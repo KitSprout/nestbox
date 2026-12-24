@@ -2,7 +2,6 @@ package usage
 
 import (
 	"encoding/json"
-	"strings"
 	"time"
 
 	"nestbox/internal/claudecli"
@@ -118,25 +117,10 @@ func strOrNull(s string) *string {
 // gives times.
 func utc(t time.Time) string { return t.UTC().Round(time.Second).Format(time.RFC3339) }
 
-// login8 is the first eight hex digits of an account hash, "" when it has none.
-func login8(hash string) string {
-	h := strings.ToLower(hash)
-	if len(h) < 8 {
-		return ""
-	}
-	h = h[:8]
-	for _, r := range h {
-		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
-			return ""
-		}
-	}
-	return h
-}
-
 // loginOut shapes a reading for a reply; why, when not empty, says the
 // reading is an earlier one given again.
 func loginOut(r reading, why string) LoginOut {
-	l := LoginOut{Login: strOrNull(login8(r.Account)), State: "ok", ReadAt: utc(r.ReadAt), Quotas: []QuotaOut{}}
+	l := LoginOut{Login: strOrNull(claudecli.ShortName(r.Account)), State: "ok", ReadAt: utc(r.ReadAt), Quotas: []QuotaOut{}}
 	if !r.OK {
 		l.State, l.Reason = "unavailable", strOrNull(r.Reason)
 	}

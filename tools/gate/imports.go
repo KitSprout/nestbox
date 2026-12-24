@@ -25,7 +25,7 @@ var (
 	}
 	featureModules = set("folders", "online", "launch", "changes", "sessions", "plugin", "status",
 		"bootfile", "claudever", "selfupdate", "login", "usage", "resources", "backup", "inbox", "blocked",
-		"extensions", "runs", "triggers", "sources", "summaries")
+		"extensions", "reports", "runs", "triggers", "sources", "summaries")
 	frontEnds   = set("cli", "hook", "mcp", "setup")
 	testSupport = set("coretest", "clitest", "clocktest", "logtest", "fakerelease", "fakeclaude")
 	// keeperDenied: the keeper touches no database.

@@ -71,6 +71,8 @@ type Manifest struct {
 	Environment []Environment `json:"environment"`
 	// Messages is what it does with messages; nil when it has none.
 	Messages *Messages `json:"messages"`
+	// Report is how it is given the report of the host; nil when it is not.
+	Report *Reporting `json:"report"`
 }
 
 // Environment is one way to prepare what an extension's commands need, such
@@ -360,7 +362,7 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 		p.bad("%s is not valid JSON: line %d: %v", File, line, err)
 		return nil
 	}
-	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "docs", "needs", "settings", "commands", "environment", "messages")
+	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "docs", "needs", "settings", "commands", "environment", "messages", "report")
 	if top == nil {
 		return nil
 	}
@@ -415,8 +417,11 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 	if raw, ok := top["messages"]; ok {
 		m.Messages = p.messages(raw)
 	}
-	if len(m.Commands) == 0 && m.Messages == nil && len(p.problems) == 0 {
-		p.bad("there is no command and no messages")
+	if raw, ok := top["report"]; ok {
+		m.Report = p.report(raw)
+	}
+	if len(m.Commands) == 0 && m.Messages == nil && m.Report == nil && len(p.problems) == 0 {
+		p.bad("there is no command, no messages and no report")
 	}
 	return m
 }

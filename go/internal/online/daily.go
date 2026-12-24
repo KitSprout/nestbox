@@ -545,33 +545,16 @@ func (m *Module) historyOp(call *core.Call) {
 	m.settleAll() // today's row is up to date
 	rep := HistoryReply{Schema: historySchema, Host: m.c.Host(), Days: []DayRow{}, Recording: m.recordingState()}
 	cond := strings.Join(where, " AND ")
-	err := m.c.Tx(func(tx *store.Tx) error {
+	err := m.c.Tx(func(tx *store.Tx) (err error) {
 		if err := tx.QueryRow(`SELECT count(*) FROM online_daily WHERE `+cond, args...).Scan(&rep.Total); err != nil {
 			return err
 		}
-		q, qargs := `SELECT folder, day, restarts, unplanned, offline_ms, unobserved_ms, versions FROM online_daily WHERE `+
-			cond+` ORDER BY day_start DESC, folder ASC`, args
+		order := ` ORDER BY day_start DESC, folder ASC`
 		if limit > 0 {
-			q, qargs = q+` LIMIT ?`, append(slices.Clone(args), limit)
+			order, args = order+` LIMIT ?`, append(slices.Clone(args), limit)
 		}
-		rows, err := tx.Query(q, qargs...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r DayRow
-			var off, unobs int64
-			var versions string
-			if err := rows.Scan(&r.Folder, &r.Day, &r.Restarts, &r.UnplannedRestarts, &off, &unobs, &versions); err != nil {
-				return err
-			}
-			r.OfflineSeconds, r.UnobservedSeconds = off/1000, unobs/1000
-			r.Versions = []string{}
-			_ = json.Unmarshal([]byte(versions), &r.Versions)
-			rep.Days = append(rep.Days, r)
-		}
-		return rows.Err()
+		rep.Days, err = queryDays(tx, cond+order, args...)
+		return err
 	})
 	if err != nil {
 		call.FailErr(err)
@@ -583,6 +566,29 @@ func (m *Module) historyOp(call *core.Call) {
 		return
 	}
 	call.Reply(rep)
+}
+
+// queryDays reads the rows that match where, an order after it.
+func queryDays(tx *store.Tx, where string, args ...any) ([]DayRow, error) {
+	rows, err := tx.Query(`SELECT folder, day, restarts, unplanned, offline_ms, unobserved_ms, versions FROM online_daily WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DayRow{}
+	for rows.Next() {
+		var r DayRow
+		var off, unobs int64
+		var versions string
+		if err := rows.Scan(&r.Folder, &r.Day, &r.Restarts, &r.UnplannedRestarts, &off, &unobs, &versions); err != nil {
+			return nil, err
+		}
+		r.OfflineSeconds, r.UnobservedSeconds = off/1000, unobs/1000
+		r.Versions = []string{}
+		_ = json.Unmarshal([]byte(versions), &r.Versions)
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // recordingState is the record's settings as a reply states them.

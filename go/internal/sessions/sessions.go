@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/sessions/tokens"
 	"nestbox/internal/store"
 )
 
@@ -91,6 +92,8 @@ type Module struct {
 	histLast           map[string]histMark
 	histTimer          *core.Timer
 	histBase, histPrev time.Time
+	// tokens counts for the report of the host; it locks itself, for workers.
+	tokens tokens.Reader
 }
 
 // New returns the module.
@@ -171,6 +174,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpWhoami, m.whoami)
 	c.Handle(OpHistory, m.history)
 	c.Contribute(core.StatusPart(m.status))
+	c.Contribute(core.TokenCounter(m.countTokens))
 	c.Contribute(core.ImpactPart(m.impact))
 	for _, cv := range m.sessions {
 		m.publish(cv, "")

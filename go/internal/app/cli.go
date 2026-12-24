@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/online"
 	"nestbox/internal/plugin"
 	"nestbox/internal/proc"
+	"nestbox/internal/reports"
 	"nestbox/internal/resources"
 	"nestbox/internal/selfupdate"
 	"nestbox/internal/sessions"
@@ -61,6 +62,7 @@ func modules() []core.Module {
 		blocked.New(),
 		inbox.New(),
 		extensions.New(),
+		reports.New(),
 	}
 }
 
