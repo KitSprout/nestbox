@@ -116,7 +116,9 @@ var (
 		settings.Doc("The service's --spawn."),
 		settings.Details("It says where a new session works. With `same-dir` all sessions share the folder's files, so their "+
 			"edits can meet. With `worktree` each has a git worktree of its own, which needs a git repository. "+
-			"With `session` the service holds one session only."),
+			"With `session` the service holds one session only.\n\n"+
+			"Changed to or from `session`, the folder becomes another computer in the app once, as with "+
+			"`folder.create_session`."),
 		settings.Example("worktree", "Give each new session of a folder its own worktree."))
 	keyFolderCreate = settings.Bool("folder.create_session", false, decl.Folder,
 		settings.Confirm(decl.Confirmed), settings.Effect(decl.AtRestart),

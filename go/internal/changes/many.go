@@ -204,7 +204,7 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 		}
 		row.Old += since[i]
 		p.Rows = append(p.Rows, row)
-		for _, n := range modeNotes(t, p.Keys[i].New) {
+		for _, n := range append(modeNotes(t, p.Keys[i].New), startNotes(t, p.Keys[i].Old, p.Keys[i].New)...) {
 			p.note(n)
 		}
 	}

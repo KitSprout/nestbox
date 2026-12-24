@@ -131,7 +131,7 @@ func (m *Module) advance() {
 			m.restartInTurn()
 		} else {
 			for _, folder := range f.Folders() {
-				if pid := m.staleService(folder); pid != 0 && m.ordered[folder] != pid {
+				if pid := m.staleService(folder); pid != 0 && m.ordered[folder] != pid && !m.specPending(folder) {
 					// Once per service process: the restart gives a new one.
 					m.ordered[folder] = pid
 					m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
@@ -143,6 +143,28 @@ func (m *Module) advance() {
 	if bin, _ := os.Readlink(m.c.Layout().Bin()); m.st.Forced == v && k.Version == v && versionOf(bin) == v && !m.anyStale() {
 		m.endOpts()
 	}
+}
+
+// specWait is how long after its start the warden waits for a launch spec that
+// cannot be built yet (the login shell and the Claude Code program are read
+// first) before it restarts the service all the same; specLook how often it
+// looks.
+const (
+	specWait = time.Minute
+	specLook = time.Second
+)
+
+// specPending says whether the folder's launch spec cannot be built yet: a
+// restart now would start the service as the version before did, and none
+// would follow. It then looks again soon.
+func (m *Module) specPending(folder string) bool {
+	if !m.c.Services().SpecPending(folder) || !m.c.Now().Before(m.started.Add(specWait)) {
+		return false
+	}
+	if m.specTimer == nil {
+		m.specTimer = m.c.At(m.c.Now().Add(specLook), core.Act, "selfupdate.spec", func() { m.specTimer = nil; m.advance() })
+	}
+	return true
 }
 
 // anyStale says whether some service still runs the previous plugin.
@@ -287,7 +309,9 @@ const restartWait = 3 * time.Minute
 // restartInTurn restarts the services still on the previous plugin at once,
 // one at a time: the entry last, a held folder not at all (a restart would
 // stop its service and the hold keep it from starting). The next one waits
-// until the one before is online on its new process, or restartWait passed.
+// until the one before is online on its new process, or restartWait passed;
+// while Claude Code refuses the one before for now, it waits on (the online
+// module ends that state in time).
 func (m *Module) restartInTurn() {
 	f := m.c.Facts()
 	if m.moving != "" {
@@ -295,8 +319,9 @@ func (m *Module) restartInTurn() {
 		en, _ := f.Enabled(m.moving)
 		back := ok && s.State == ipc.StateRunning && s.PID != m.movingPID && f.Online(m.moving).State == "online"
 		due := m.movingAt.Add(restartWait)
-		if en && !back && m.c.Now().Before(due) {
-			if m.moveTimer == nil {
+		early := m.c.Now().Before(due)
+		if en && !back && (early || f.Online(m.moving).Reason == facts.ReasonAlreadyServed) {
+			if early && m.moveTimer == nil {
 				m.moveTimer = m.c.At(due, core.Act, "selfupdate.restartwait", func() { m.moveTimer = nil; m.advance() })
 			}
 			return
@@ -313,6 +338,9 @@ func (m *Module) restartInTurn() {
 			if pid == 0 || m.orderedNow[folder] == pid || (folder == core.EntryFolder) != entryPass ||
 				len(m.c.Services().Holds(folder)) > 0 {
 				continue
+			}
+			if m.specPending(folder) {
+				return
 			}
 			m.ordered[folder], m.orderedNow[folder] = pid, pid
 			m.moving, m.movingPID, m.movingAt = folder, pid, m.c.Now()

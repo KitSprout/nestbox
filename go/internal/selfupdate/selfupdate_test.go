@@ -36,6 +36,7 @@ type world struct {
 	update   string                     // lines of the host file's [update] table
 	restarts []string                   // the restarts carried out: folder and reason
 	plugin   func(layout.Layout) string // the plugin folder the folder's spec names, if any
+	missing  string                     // why no launch spec can be built
 }
 
 func (*world) Name() string       { return "world" }
@@ -48,6 +49,9 @@ func (w *world) Start(c core.Core) error {
 			d.Exe = "/c/claude"
 			d.Env = append(d.Env, "CLAUDE_CODE_PLUGIN_DIRS="+dir)
 		}))
+	}
+	if w.missing != "" {
+		c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe, d.Missing = "/c/claude", w.missing }))
 	}
 	c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, func(d any) {
 		r := d.(whenidle.Restarting)
@@ -88,7 +92,8 @@ type setup struct {
 	env     layout.Env
 	plugin  func(layout.Layout) string
 	folders []string
-	laptop  bool // the host's clock is one whose host can sleep
+	laptop  bool   // the host's clock is one whose host can sleep
+	missing string // why no launch spec can be built
 }
 
 // script is a stand-in executable of a version; readVer below reads it.
@@ -117,7 +122,7 @@ func newEnv(t *testing.T, s setup) *env {
 	m := New(WithSite(site.URL, fakerelease.NestboxRepo, site.Pub, site.Client()))
 	m.readVer = fakeReadVer
 	m.readWords = func(context.Context, clock.Clock, string) ([]string, error) { return []string{"status", "notes"}, nil }
-	w := &world{update: s.update, plugin: s.plugin}
+	w := &world{update: s.update, plugin: s.plugin, missing: s.missing}
 	folders := s.folders
 	if folders == nil {
 		folders = []string{"a"}
@@ -435,6 +440,52 @@ func TestWithRestartNowAFolderThatDoesNotComeBackDoesNotStopTheOthersForever(t *
 	}
 	e.Advance(restartWait)
 	if len(e.w.restarts) != 2 {
+		t.Fatalf("restarts %q", e.w.restarts)
+	}
+}
+
+// Claude Code refuses a folder for some minutes after its service changed
+// whether it starts with a session: longer than the wait for any other cause.
+func TestWithRestartNowTheNextFolderWaitsWhileClaudeCodeRefusesTheOneBefore(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0", update: "restart = \"now\"\n", folders: []string{"a", "b"}})
+	e.staleServices(map[string]int{"a": 71, "b": 72})
+	e.health("1.0.0", "1.0.0", nil)
+	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "starting", Reason: facts.ReasonAlreadyServed}))
+	e.Advance(2 * restartWait)
+	if len(e.w.restarts) != 1 {
+		t.Fatalf("restarts %q", e.w.restarts)
+	}
+	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "down", Reason: "exit 1"}))
+	e.Settle()
+	if len(e.w.restarts) != 2 {
+		t.Fatalf("restarts %q", e.w.restarts)
+	}
+}
+
+// A service restarted before its launch spec can be built would start the
+// way it did under the version before, and not be restarted again.
+func TestAServiceIsRestartedForAnUpdateOnlyOnceItsLaunchSpecCanBeBuilt(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"now", "idle"} {
+		e := newEnv(t, setup{version: "1.1.0", update: "restart = \"" + mode + "\"\n", folders: []string{"a"}, missing: "not read yet"})
+		e.staleServices(map[string]int{"a": 71})
+		e.health("1.0.0", "1.0.0", nil)
+		if len(e.w.restarts) != 0 {
+			t.Fatalf("%s: restarts %q", mode, e.w.restarts)
+		}
+		e.w.missing = ""
+		e.Advance(specLook)
+		if len(e.w.restarts) != 1 {
+			t.Fatalf("%s: restarts %q once it can be built", mode, e.w.restarts)
+		}
+	}
+	// One that cannot be built at all does not keep the update from going on.
+	e := newEnv(t, setup{version: "1.1.0", update: "restart = \"now\"\n", folders: []string{"a"}, missing: "never"})
+	e.staleServices(map[string]int{"a": 71})
+	e.health("1.0.0", "1.0.0", nil)
+	e.Advance(specWait + specLook)
+	if len(e.w.restarts) != 1 {
 		t.Fatalf("restarts %q", e.w.restarts)
 	}
 }

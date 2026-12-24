@@ -59,8 +59,8 @@ var (
 		settings.Doc("This host's name in session addresses and in the app: lowercase letters, "+
 			"digits and hyphens, at most 32; earlier names still resolve."),
 		settings.Takes("lowercase letters, digits and hyphens, at most 32 characters"),
-		settings.Details("It is the first part of a session's address, such as `studio/notes/3`, and of a folder's name in "+
-			"the Claude app. nestbox reads it when it starts: run `nestbox restart --all` for a new name to count."),
+		settings.Details("It is the first part of a session's address, such as `studio/notes/3`, and of the name "+
+			"a folder's service registers with Claude under. nestbox reads it when it starts: run `nestbox restart --all` for a new name to count."),
 		settings.Example("studio", "Name this host studio.")).
 		DefaultFrom("the hostname", osHostname)
 	keyAddWait = settings.Duration("folders.add_wait", "3m", decl.Host,

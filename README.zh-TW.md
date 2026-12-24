@@ -16,7 +16,7 @@
 
 **為你列出的每個資料夾，讓 Claude Code Remote Control 持續運作。**
 
-Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nestbox 讓每個資料夾都有一個持續執行，當掉、斷網或重開機後都會自動恢復。
+Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nestbox 讓它在每個資料夾持續執行，當掉、斷網或重開機後都會自動恢復。
 
 <p align="center">
   🌐 <a href="https://kitsprout.github.io/nestbox/zh-TW/">網站</a> ·
@@ -30,7 +30,7 @@ Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nest
 ## 運作方式
 
 - 清單上的資料夾以服務的方式執行，停止後會自動重新啟動，除非需要你處理。
-- 它以 `<主機>/<資料夾>` 出現在手機的 Claude App 裡，用的是你自己的 Claude 帳號。
+- 它出現在手機 Claude App 的 Code、Devices、你的電腦底下，用的是你自己的 Claude 帳號。
 - 主機入口是每台主機上 Nestbox 自己的資料夾，負責設定其他資料夾；需要你允許的變更會等你允許，其餘的直接套用並記錄。
 
 ## 特色

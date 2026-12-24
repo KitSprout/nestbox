@@ -252,7 +252,10 @@ func (l *live) gatherRC(ctx context.Context) []string {
 	}
 	for short, dir := range l.runFolders() {
 		for _, sp := range spellings(dir) {
-			l.rc.addPointer(short, filepath.Join(l.p.ProjectsDir, projectDirName(sp), "bridge-pointer.json"))
+			// The second is of a service that starts with no session.
+			for _, name := range []string{"bridge-pointer.json", "bridge-pointer.host.json"} {
+				l.rc.addPointer(short, filepath.Join(l.p.ProjectsDir, projectDirName(sp), name))
+			}
 		}
 	}
 	for _, ln := range l.rc.lines(l.cfg.HostName) {

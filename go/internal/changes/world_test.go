@@ -35,6 +35,8 @@ var (
 	keyShort    = settings.String("folder.short", "", decl.Folder, settings.Required(), settings.Doc("short"))
 	keyMode     = settings.OptString("folder.permission_mode", decl.Folder, settings.Effect(decl.AtRestart), settings.Doc("mode"))
 	keyCapacity = settings.OptInt("folder.capacity", decl.Folder, settings.Effect(decl.AtRestart), settings.Doc("capacity"))
+	keySpawn    = settings.OptString("folder.spawn", decl.Folder, settings.Effect(decl.AtRestart), settings.Doc("spawn"))
+	keyCreate   = settings.Bool("folder.create_session", false, decl.Folder, settings.Effect(decl.AtRestart), settings.Doc("first session"))
 	keyFlags    = settings.Strings("folder.service.extra_flags", []string{}, decl.Folder,
 		settings.Effect(decl.AtRestart), settings.Doc("flags"))
 	keyEntryMode = settings.OptString("entry.permission_mode", decl.Entry, settings.Effect(decl.AtRestart), settings.Doc("entry mode"))
@@ -77,7 +79,7 @@ type others struct {
 
 func (o *others) Name() string { return "others" }
 func (o *others) Declare(d *decl.Decl) {
-	d.Key(keyPath, keyShort, keyMode, keyCapacity, keyFlags, keyEntryMode, keyBlackFl, keyInterval, keyRetention, keyUpdate, keyScope,
+	d.Key(keyPath, keyShort, keyMode, keyCapacity, keySpawn, keyCreate, keyFlags, keyEntryMode, keyBlackFl, keyInterval, keyRetention, keyUpdate, keyScope,
 		keyFolderScope, keyFolderPeer, keyEntryPeer)
 	if o.noKey {
 		d.Key(keyNestboxUpd)

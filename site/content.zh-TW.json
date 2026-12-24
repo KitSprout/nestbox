@@ -25,7 +25,7 @@
   "care.restarts-wait-until-folder": "重啟會等資料夾的對話閒置才進行；加上",
   "care.restarts-at-once": "則立刻重啟。",
   "setup.one-agent-manages-others": "一個 agent<br>管理其他 agent 的設定",
-  "setup.nestbox-keeps-one-entry": "Nestbox 在每台主機上保留一個主機入口：一個常駐的入口對話。在手機上從這個對話加入、停用、設定到期時間或移除資料夾，並設定每個資料夾的權限模式與 Claude Code 規則。這些變更要你允許才生效，而且有紀錄，大多可以還原。",
+  "setup.nestbox-keeps-one-entry": "Nestbox 在每台主機上保留一個主機入口。在手機上從你在那裡開的對話，可以加入、停用、設定到期時間或移除資料夾，並設定每個資料夾的權限模式與 Claude Code 規則。這些變更要你允許才生效，而且有紀錄，大多可以還原。",
   "setup.entry": "入口",
   "setup.add": "加入",
   "setup.your-computer": "你的電腦",

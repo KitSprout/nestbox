@@ -49,7 +49,7 @@ $ nestbox settings set env.exclude '["GH_TOKEN", "AWS_PROFILE"]'
 
 ### `host_name`
 
-It is the first part of a session's address, such as `studio/notes/3`, and of a folder's name in the Claude app. nestbox reads it when it starts: run `nestbox restart --all` for a new name to count.
+It is the first part of a session's address, such as `studio/notes/3`, and of the name a folder's service registers with Claude under. nestbox reads it when it starts: run `nestbox restart --all` for a new name to count.
 
 ```console
 # Name this host studio.
@@ -435,6 +435,8 @@ $ nestbox settings set folder.capacity 4 --folder notes
 ### `folder.spawn`
 
 It says where a new session works. With `same-dir` all sessions share the folder's files, so their edits can meet. With `worktree` each has a git worktree of its own, which needs a git repository. With `session` the service holds one session only.
+
+Changed to or from `session`, the folder becomes another computer in the app once, as with `folder.create_session`.
 
 ```console
 # Give each new session of a folder its own worktree.

@@ -85,7 +85,7 @@ func (l *live) steps() []step {
 			plan: []string{
 				l.p.Bin + " sessions --all --limit 0 --json (ids, addresses, titles, folders)",
 				"read " + filepath.Join(p.Data, "logs", "nests") + "/<folder>/debug*.log (environment ids) and the names debug-cse_<id>.log",
-				"read " + p.ProjectsDir + "/<each run folder>/bridge-pointer.json (environmentId, sessionId)",
+				"read " + p.ProjectsDir + "/<each run folder>/bridge-pointer.json and bridge-pointer.host.json (environmentId, sessionId)",
 				"the list goes into the capture and, at the end, to standard output; none found is a failure",
 			}},
 		step{name: "remove", args: []string{"remove", workName}, terminal: true, long: true, stop: true,

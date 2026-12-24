@@ -61,6 +61,20 @@ func TestCanaryIsAnIdleOrdinaryFolderBeforeTheEntry(t *testing.T) {
 	}
 }
 
+// Only a session shows that a version still loads nestbox's plugin.
+func TestCanaryIsAnIdleFolderWithASessionBeforeOneWithout(t *testing.T) {
+	entry, busy, talked := idle("entry"), idle("a"), idle("c")
+	entry.Entry, entry.Sessions = true, true
+	busy.Idle, busy.Sessions = false, true
+	talked.Sessions = true
+	if s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, entry, busy, idle("b"), talked)); s.Moving != "c" {
+		t.Fatalf("state %+v", s)
+	}
+	if s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, entry, busy, idle("b"))); s.Moving != "b" {
+		t.Fatalf("an ordinary folder comes before the entry: %+v", s)
+	}
+}
+
 func TestOnlyTheEntryIdleIsTheCanary(t *testing.T) {
 	entry := idle("entry")
 	entry.Entry = true

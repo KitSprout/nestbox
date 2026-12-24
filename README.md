@@ -16,7 +16,7 @@
 
 **Keeps Claude Code Remote Control running for every folder you list.**
 
-Remote Control lets you use a Claude Code session on your computer from the Claude app; Nestbox keeps one running for each folder, through crashes, lost networks and reboots.
+Remote Control lets you use a Claude Code session on your computer from the Claude app; Nestbox keeps it running for each folder, through crashes, lost networks and reboots.
 
 <p align="center">
   🌐 <a href="https://kitsprout.github.io/nestbox/">Website</a> ·
@@ -30,7 +30,7 @@ Remote Control lets you use a Claude Code session on your computer from the Clau
 ## How it works
 
 - A folder you list runs as a service, started again whenever it stops, unless it needs you.
-- It appears in the Claude app on your phone as `<host>/<folder>`, under your own Claude account.
+- It appears in the Claude app on your phone under Code, Devices, your computer, in your own Claude account.
 - The entry, Nestbox's own folder on each host, sets up the other folders; changes that need your approval wait for it, the rest are applied and recorded.
 
 ## Highlights

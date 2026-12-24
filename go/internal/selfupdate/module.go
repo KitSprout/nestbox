@@ -213,6 +213,10 @@ type Module struct {
 	movingPID int
 	movingAt  time.Time
 	moveTimer *core.Timer
+	// started is when this warden started; specTimer looks again for a launch
+	// spec that could not be built.
+	started   time.Time
+	specTimer *core.Timer
 }
 
 type version struct {
@@ -284,7 +288,7 @@ var limits = []decl.Limit{
 
 // Start loads the stored state and registers the module's parts.
 func (m *Module) Start(c core.Core) error {
-	m.c = c
+	m.c, m.started = c, c.Now()
 	if err := m.load(); err != nil {
 		return err
 	}

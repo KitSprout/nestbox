@@ -158,7 +158,7 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		Sentence: settingSentence(t, targetText, old, now, timing, r.Caller.Class == decl.Terminal),
 		Timing:   timing, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
 		Lock: fmt.Sprintf("setting:%s:%s:%s", t.file.Name(), t.folder, t.path), Old: old, New: now}
-	if p.Notes = modeNotes(t, now); len(p.Notes) > 0 {
+	if p.Notes = append(modeNotes(t, now), startNotes(t, old, now)...); len(p.Notes) > 0 {
 		p.Lines = p.Notes
 	}
 	return p, nil
@@ -175,6 +175,29 @@ func modeNotes(t target, now string) []string {
 			"only at a terminal.")
 	}
 	return out
+}
+
+// startNotes say what comes with a change of whether a service starts with a
+// session, which the spawn mode session decides too.
+func startNotes(t target, old, now string) []string {
+	one := func(v string) bool { return v == `"session"` }
+	name, unless := t.key.Name(), ""
+	switch {
+	case strings.HasSuffix(name, ".create_session"):
+	case strings.HasSuffix(name, ".spawn") && one(old) != one(now):
+		unless = ", unless its create_session is on"
+	default:
+		return nil
+	}
+	what := "each service it reaches"
+	switch {
+	case t.folder != "":
+		what = t.folder
+	case t.service == core.EntryFolder:
+		what = "the entry"
+	}
+	return []string{fmt.Sprintf("Once applied, %s is offline for about five minutes and then another computer in the "+
+		"Claude app, without the sessions it has now%s.", what, unless)}
 }
 
 // settingSentence is what a terminal is asked about a setting: at the

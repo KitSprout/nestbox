@@ -1033,7 +1033,7 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 	if s.notOnline.IsZero() {
 		s.notOnline = now
 	}
-	if v.State != StateNeedsAction && !s.downEmitted && now.Sub(s.notOnline) >= keyDownEventAfter.Get(m.c.Settings()) {
+	if v.State != StateNeedsAction && v.Reason != reasonAlreadyServed && !s.downEmitted && now.Sub(s.notOnline) >= keyDownEventAfter.Get(m.c.Settings()) {
 		s.downEmitted = true
 		// The operational log has the service's ends but not why; the service
 		// log holds the output of a run that ended by itself, and the debug
