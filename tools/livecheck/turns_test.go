@@ -152,6 +152,14 @@ func (f *turnFake) give(n int) {
 			To: f.l.cfg.HostName + "/" + workName, Text: pingText, CreatedAt: now})
 	case 4:
 		f.session(workName, "cse_work1", n)
+		f.w.mu.Lock()
+		for i := range f.w.ext.msgs {
+			if m := &f.w.ext.msgs[i]; m.Text == noticeText {
+				m.State, m.Next = "done", nil
+				m.History = append(m.History, historyStep{At: now, What: "delivered", By: "cse_work1"})
+			}
+		}
+		f.w.mu.Unlock()
 		f.msgs[0].State, f.msgs[0].ReadBy = "read", []string{"cse_work1"}
 		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF60AAAA", Kind: "reply", State: "unread",
 			From: f.l.cfg.HostName + "/" + workName + "/1", To: entry, Text: pongText, ReplyTo: f.msgs[0].ID, CreatedAt: now})
@@ -171,6 +179,17 @@ func (f *turnFake) give(n int) {
 		dir := filepath.Join(f.l.p.ProjectsDir, projectDirName(realPath(f.l.p.Mail)))
 		_ = os.MkdirAll(dir, 0o700)
 		_ = os.WriteFile(filepath.Join(dir, "7a1b2c3d-2222-4c1e-9a52-0d6c7e1f2a3b.jsonl"), []byte(mailTranscript), 0o600)
+	case 7:
+		f.session(workName, "cse_work1", n)
+		f.w.mu.Lock()
+		defer f.w.mu.Unlock()
+		work, e := f.l.cfg.HostName+"/"+workName+"/1", &f.w.ext
+		id := e.write(messageRow{Kind: "message", State: "unread", From: work, To: extAddress, Text: jobText, CreatedAt: now})
+		f.w.hand(e.find(id), "", "")
+		if !e.silent {
+			e.write(messageRow{Kind: "reply", State: "unread", From: extAddress, To: work, Text: donePrefix + jobText, ReplyTo: id,
+				CreatedAt: now, Next: &nextStep{What: "next_turn"}})
+		}
 	}
 }
 
@@ -268,7 +287,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 	case line == "settings set "+probeKey+" []":
 		f.probe = "[]"
 		return Result{Stdout: "Set blacklist.settings to [] (was [\"livecheck.probe\"]), at once? [y/N] y\r\n", Answered: 1}, true
-	case strings.HasPrefix(line, "inbox "):
+	case strings.HasPrefix(line, "inbox ") && !strings.HasPrefix(line, "inbox mark "):
 		all := strings.Contains(line, "--all")
 		folder := workName
 		if fl := strings.Fields(line); len(fl) > 2 && fl[1] == "--folder" {
@@ -281,6 +300,9 @@ func (f *turnFake) answer(line string) (Result, bool) {
 			}
 		}
 		if strings.HasSuffix(line, "--json") {
+			f.w.mu.Lock()
+			out = append(out, f.w.extMessages(line)...)
+			f.w.mu.Unlock()
 			return ok(js(map[string]any{"messages": append([]messageRow{}, out...), "total": len(out)}))
 		}
 		s := "ID  STATE  FROM  TO  RECEIVED  CLAIMED BY  TEXT\n"
@@ -318,9 +340,9 @@ func TestTheTurnStepsRunBetweenAddAndDisable(t *testing.T) {
 			t.Errorf("the prompt %q was not shown", p)
 		}
 	}
-	for _, want := range []string{"PAUSE for turn 1 of 6: give a new session of entry (none is listed now)",
-		"PAUSE for turn 2 of 6: give the session nb-live/entry/1", "PAUSE for turn 4 of 6: give a new session of work",
-		"PAUSE for turn 5 of 6: give the session nb-live/work/1", "PAUSE for turn 6 of 6: give a new session of mail",
+	for _, want := range []string{"PAUSE for turn 1 of 7: give a new session of entry (none is listed now)",
+		"PAUSE for turn 2 of 7: give the session nb-live/entry/1", "PAUSE for turn 4 of 7: give a new session of work",
+		"PAUSE for turn 5 of 7: give the session nb-live/work/1", "PAUSE for turn 6 of 7: give a new session of mail",
 		"In the Claude app, find it by the Remote Control environment nb-live/entry, not by its title: a session's\n" +
 			"title can change after its first prompt.",
 		"nestbox's logs hold a whoami request by nb-live/entry/1 (id cse_entry1) since ",
@@ -730,19 +752,19 @@ func TestTurnsGivenBeforeTheirPausesCount(t *testing.T) {
 	for _, want := range []string{
 		"the turn's work is in nestbox's records (the message msg-01JF61MAIL written), and the session is idle after it",
 		"the message msg-01JF61MAIL is already read, by cse_mail1: the next turn was given before this check",
-		"PAUSE for turn 6 of 6: give the session nb-live/mail/1 this one-line prompt, unless you gave it already:"} {
+		"PAUSE for turn 6 of 7: give the session nb-live/mail/1 this one-line prompt, unless you gave it already:"} {
 		if !strings.Contains(cap, want) {
 			t.Errorf("the capture lacks %q", want)
 		}
 	}
 }
 
-// All six prompts given one after another at the first pause: each turn is
+// All prompts given one after another at the first pause: each turn is
 // found, by its count or by its work in nestbox's records, and the run
-// passes. The first pause lists all six and says they may be given in a row.
-func TestAllSixPromptsGivenInARowPass(t *testing.T) {
+// passes. The first pause lists them all and says they may be given in a row.
+func TestAllPromptsGivenInARowPass(t *testing.T) {
 	w, l, f := newTurnWorld(t)
-	f.early = map[int][]int{1: {2, 3, 4, 5, 6}}
+	f.early = map[int][]int{1: {2, 3, 4, 5, 6, 7}}
 	if code := l.Run(context.Background()); code != 0 {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}

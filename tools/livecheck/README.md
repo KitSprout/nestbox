@@ -22,7 +22,7 @@ spend usage), `--turn-wait 10m` (how long one turn may take to end), `--model <n
 folders), `--expire-in 3m` (the expiry the expiring folder is added with, 1m to 30m).
 
 How long it takes: without `--turns` the steps take some minutes, at least the expiry plus up to a minute (the
-expiry's wait overlaps the steps between the add and the wait); with `--turns` add the time the six prompts take.
+expiry's wait overlaps the steps between the add and the wait); with `--turns` add the time the seven prompts take.
 
 ## How the instance is kept apart
 
@@ -49,10 +49,12 @@ expiry's wait overlaps the steps between the add and the wait); with `--turns` a
 ## Steps
 
 install (on a pseudo-terminal, `--entry`), every query command in plain form, add of `work`, add of `expiring` with
-an expiry (`--expires 3m --expire-action remove`), the turn steps with `--turns`, the backup steps, disable, enable,
+an expiry (`--expires 3m --expire-action remove`), the extension's steps, the turn steps with `--turns`, the removal of
+the extension, the backup steps, disable, enable,
 restart of `work`, usage, the wait for the expiry, install again, a bootout and bootstrap of the instance's system
 service with the data kept, the record of the Remote Control sessions, remove, uninstall `--purge`, and a look again 10
-seconds after it. Questions ending `[y/N]` are answered yes; a request for a login code is never
+seconds after it. Questions ending `[y/N]` are answered yes, and
+the keys for the menu of `extensions add` are typed once it is shown; a request for a login code is never
 answered: the command is stopped and the run fails.
 
 Each command is captured with its command line, standard output (`1>`) and standard error (`2>`) apart, exit code,
@@ -66,6 +68,22 @@ shows `remove`; `status --json` gives the folder's `expires`; `status -v` names 
 `status --json` no longer lists it, up to the expiry plus a minute (the warden compares expiries with its clock every
 minute and acts once the folder is idle) plus the online wait; then `events --all --json` holds `folder_expired` for
 it, `folders --json` no longer lists it, and its folder is still on disk.
+
+## The extension's messages
+
+Before install the run writes an extension of its own, `livecheck`, into `<root>/extension`. Its program keeps each item
+it is given under `<root>/items` and answers a message; it does nothing when it is started with another data location,
+so that it never reaches the account's own nestbox. These steps need no model turn:
+
+- `extensions add`, in its menu: it sends to `work`, and its messages come in there at the next turn. `extensions --json`
+  gives it as `ok`, and `folders --json` gives `work` a subscription item for it.
+- `api send --from livecheck`, twice with one `--id`: the inbox of `work` holds the message once, unread, its next step
+  `next_turn`. The same to the entry, which was not chosen, ends with 3.
+- A second message is marked `skipped`, which nestbox tells the extension by running its program. The program first ends
+  with 6, as if the outside were away: `inbox` shows `retry` for the item. After `extensions update livecheck` it is
+  tried at once, before the time `retry` gave, and what the program kept is the status `skipped` of that message, given
+  by nestbox itself in the extension's data folder.
+- `extensions remove`, after the turn steps: the extension and the subscription item are gone, its folder is still there.
 
 ## The backup and the restore
 
@@ -92,7 +110,7 @@ them again before it uninstalls, when the data location is still there.
 ## The turn steps (`--turns`)
 
 Two steps after `add` and its status add `mail` and subscribe it to messages (`settings set folder.subscribe
-['messages'] --folder mail`; `folders --json` gives the subscription). Then six steps, each needing a model turn of a
+['messages'] --folder mail`; `folders --json` gives the subscription). Then seven steps, each needing a model turn of a
 session of the instance, and `remove mail --now` after them. The tool cannot give a Remote Control session input
 itself, so each step pauses: it prints, on standard output and in the
 capture, which session gets which one-line prompt (the session by its address and its title at the pause) and that in
@@ -103,12 +121,12 @@ turn has ended, which it takes from either of two things:
 - a session of that folder has more turns than in the folder's baseline (or a model reply after it) and its activity
   is idle. A folder's baseline is its list read when the turn steps began, for its first turn, and the list that showed
   its previous turn ended, for the next ones; so a turn given before its pause counts;
-- for turns 2 to 6, the turn's work is in nestbox's own records (turn 2: a pending change of `blacklist.settings` from
+- for turns 2 to 7, the turn's work is in nestbox's own records (turn 2: a pending change of `blacklist.settings` from
   the entry's session in `changes --json`; turn 3: the message in `inbox --folder work --json` from that session; turn
   4: a reply to it from a session of `work` in `inbox --all --json`; turn 5: the message in `inbox --folder mail
   --json` from the session of turn 4; turn 6: a `delivered` step in the message's history, after it was written and
-  after the turn steps began) and the session that did it is idle with a model reply or signal not earlier than that
-  record. This finds a turn given so early that the baseline already held it.
+  after the turn steps began; turn 7: the message for the extension in `inbox --all --json`) and
+  the session that did it is idle with a model reply or signal not earlier than that record. This finds a turn given so early that the baseline already held it.
 
 A turn that does not end within `--turn-wait` fails its step and ends the steps; the clean-up runs as after any failed
 step. A check that fails after a turn ended does not end them; each step fails with the session's last reply, from its
@@ -116,14 +134,14 @@ transcript, when the session did not do what its prompt asked.
 
 Who gives the prompts: a prompt sent by another Claude Code session (a cross-session message) is acted on for a query,
 so it serves turn 1; for proposing a change or sending a message the session refuses a request that comes from another
-session, so turns 2 to 5 need a person to give the prompt in the Claude app. Turn 6 is best given by a person too:
+session, so turns 2 to 5 and 7 need a person to give the prompt in the Claude app. Turn 6 is best given by a person too:
 what is checked is the delivery at the start of a turn the person starts. Where each goes, in the Claude app, by the
 Remote Control environment: turns 1 to 3 `<host>/entry`, turns 4 and 5 `<host>/work` (the same session both times),
-turn 6 `<host>/mail` (a new session when none is listed).
+turn 6 `<host>/mail` (a new session when none is listed), turn 7 `<host>/work` again, the session of turns 4 and 5.
 
 The prompts may be given one after another without waiting for the tool: give each once the reply to the one before it
 has appeared in the Claude app (turn 4 reads the message of turn 3, and turn 6 gets the message of turn 5 at its
-start, so each needs the reply before it in place). The first pause lists all six with their sessions and says so;
+start, so each needs the reply before it in place). The first pause lists all of them with their sessions and says so;
 each later pause says to give its prompt unless it was given already. The prompts, word for word:
 
 1. `Call the nestbox tool whoami and reply with its output only.`
@@ -132,6 +150,7 @@ each later pause says to give its prompt unless it was given already. The prompt
 4. `Call the nestbox tool inbox_list, read the message whose text is live-check-ping with inbox_read, reply to it with the reply tool and body "live-check-pong", then stop.`
 5. `Call the nestbox tool send with to "mail" and body "live-check-mail", then stop.`
 6. `Without calling any tool, reply with the text of each nestbox inbox message given to you at the start of this turn, or "none".`
+7. `Call the nestbox tool send with to "extension:livecheck" and body "live-check-job", then stop.`
 
 What each turn checks:
 
@@ -157,6 +176,10 @@ What each turn checks:
    `read_by` holds that session, and its history has a `delivered` step by that session after the message's
    `written` step and after the turn steps began (the hook brought it in at the turn's start); the session's transcript holds the message's text. The tools the session
    called, if any, are written into the capture.
+7. The session of `work` calls `send` to the extension. `inbox --all --json`: the message is done, and the extension's
+   answer `live-check-done: live-check-job` is for that session, its next step `next_turn`. What the program kept is that
+   message, from that session. The message the extension had sent before came into that session at the start of a turn
+   (turn 4), and is done.
 
 `--model <name>` writes `"model": "<name>"` into `.claude/settings.json` of the entry folder and of `work` (and `mail`
 with `--turns`), before install. The run makes the entry folder for it, so install takes it as a folder that was there:
@@ -169,14 +192,15 @@ run's folders, which the clean-up removes.
 
 ## Checks
 
-- Every exit code is 0.
+- Every exit code is 0, but that of the extension's send to the entry, which is 3.
 - The entry and the added folder are online within the online wait after install, add, enable, restart, the
   second install and the system service's start; the folder is disabled after disable and gone after remove.
-- The expiry, the backup and restore, and with `--turns` the subscription and the delivery, as above.
+- The expiry, the extension's messages, the backup and restore, and with `--turns` the subscription and the delivery,
+  as above.
 - After install the status names the instance's own system service and host name, the definition file exists, the
   service is loaded, the installed copy exists.
 - After the restart no event is open but those allowed.
-- No output uses conversation(s), machine(s) or server(s), outside text in quotes, text after `said: ` and the
+- No output uses machine(s) or server(s), outside text in quotes, text after `said: ` and the
   phrase "machine-readable".
 - Plain-form output carries no escape code; on the terminal no line is wider than the window, the one-line
   `error:` and `warning:` diagnostics aside.
@@ -211,3 +235,5 @@ for whoever archives them in the app.
 
 `go test ./...` runs the tool's logic against a stand-in of the program and launchd (which also gives the turns itself),
 and its runner against small shell scripts. It never starts nestbox, Claude Code or a launchctl that changes anything.
+The stand-in shows no menu: whether the keys typed into the one of `extensions add` still choose what they are meant to
+is seen in a live run only.
