@@ -506,3 +506,29 @@ func TestAStartOptionChangedBeforeTheOneBeforeCameOnlineFallsBackWithIt(t *testi
 	w.Advance(3*time.Minute + time.Second)
 	w.putBack("capacity", "permission_mode")
 }
+
+// While Claude Code still holds the folder as served, no start option can
+// bring it online: neither the failed starts nor the time count.
+func TestStartOptionsDoNotFallBackWhileClaudeCodeStillHoldsTheFolder(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	w.Settle()
+	w.confirmCapacity()
+	w.Settle()
+	served := facts.Verdict{State: "starting", Reason: facts.ReasonAlreadyServed}
+	w.o.c.Publish(facts.SetOnline("web", served))
+	for range 5 {
+		w.Settle()
+		w.Keeper.Exit("web", 69)
+	}
+	w.Advance(4 * time.Minute)
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); !v.Set || len(w.EventsOf("settings_rolled_back")) != 0 {
+		t.Fatalf("fell back: %+v", v)
+	}
+	// It is judged again once the folder is let go.
+	w.o.c.Publish(facts.SetOnline("web", facts.Verdict{State: "down", Reason: "exit 1"}))
+	w.Advance(3*time.Minute + time.Second)
+	if v := keyCapacity.For(w.o.c.Settings(), "web"); v.Set {
+		t.Fatalf("not fallen back: %+v", v)
+	}
+}

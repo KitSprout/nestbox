@@ -79,6 +79,17 @@ var (
 		settings.Doc("The entry's --spawn."),
 		settings.Details("See `folder.spawn`."),
 		settings.Example("same-dir", "Keep the entry's sessions in its one folder."))
+	keyEntryCreate = settings.Bool("entry.create_session", false, decl.Entry,
+		settings.Confirm(decl.Confirmed), settings.Effect(decl.AtRestart),
+		settings.Doc("On: the entry's service opens a session of its own when it starts. Off: the entry starts with none."),
+		settings.Details("Off, you open the first session yourself in the Claude app, and the sessions you open there stay "+
+			"over restarts. On, a session is there from the start, and a new one comes at the next restart after you "+
+			"archive it.\n\n"+
+			"When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry "+
+			"then shows as another computer in the app, with none of the sessions of before; changed back, it is the "+
+			"earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a "+
+			"session."),
+		settings.Example("true", "Have a session in the entry from its start."))
 	keyEntryFlags = settings.Strings("entry.extra_flags", []string{}, decl.Entry,
 		settings.Confirm(decl.Confirmed), settings.Effect(decl.AtRestart), settings.Valid(validFlagsEntry),
 		settings.Doc("The entry's other start options, as folder.service.extra_flags."),
@@ -198,7 +209,7 @@ var codeSettingsRestored = events.Define("service_settings_restored", events.Rec
 
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
-	d.Key(keyDefaultsCapacity, keyDefaultsSpawn, keyEntryMode, keyEntryCapacity, keyEntrySpawn, keyEntryFlags,
+	d.Key(keyDefaultsCapacity, keyDefaultsSpawn, keyEntryMode, keyEntryCapacity, keyEntrySpawn, keyEntryCreate, keyEntryFlags,
 		keyFolderMode, keyFolderCapacity, keyFolderSpawn, keyFolderFlags, keyProtectFiles, keyEnvExclude,
 		keyBlacklistFlags)
 	d.Code(codeSettingsRestored)

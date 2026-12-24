@@ -28,7 +28,7 @@ func TestANewHostIsOneInstallAndOneLoginWithNoFolderDesignated(t *testing.T) {
 	if _, ok := m.rows("")[rowSetupComplete]; !ok {
 		t.Fatalf("setup is not complete: %v", m.rows(""))
 	}
-	contains(t, m.out.String(), "nestbox is installed. The entry is online as ")
+	contains(t, m.out.String(), "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
 	if b, err := os.ReadFile(m.lay.FolderSettings()); err == nil && strings.Contains(string(b), "[[folder]]") {
 		t.Fatalf("install designated a folder:\n%s", b)
 	}

@@ -750,7 +750,7 @@ Kind: install.
 # Set up nestbox on this host.
 $ nestbox install
 Downloading Claude Code 2.1.345...
-nestbox is installed. The entry is online as studio/entry in the Claude app.
+nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
 
 # Use a folder of your own for the entry and keep the CLAUDE.md it has.
@@ -759,7 +759,7 @@ $ nestbox install --entry /work/nestbox-entry
 Overwrite /work/nestbox-entry/CLAUDE.md with nestbox's entry text? [y/N] n
 Kept your CLAUDE.md; the entry runs without nestbox's text.
 Downloading Claude Code 2.1.345...
-nestbox is installed. The entry is online as studio/entry in the Claude app.
+nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
 ```
 

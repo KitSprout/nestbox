@@ -42,6 +42,10 @@ const (
 	// ReasonUnreachable is the online verdict's reason for a service that
 	// cannot reach the service.
 	ReasonUnreachable = "unreachable"
+	// ReasonAlreadyServed is the online verdict's reason for a service that
+	// Claude Code refuses for now, as it still holds the folder as served
+	// (facts.ReasonAlreadyServed).
+	ReasonAlreadyServed = "already_served"
 )
 
 // State is a rollout in progress, stored by the module; the zero value is
@@ -240,7 +244,7 @@ func Step(s State, o Obs) (State, []Effect) {
 // judge looks at the switched folder being judged; done says it passed and
 // the next one may be picked.
 func judge(s State, f Folder, o Obs) (State, bool, []Effect) {
-	if f.HeldElsewhere || outage(s, f, o) {
+	if f.HeldElsewhere || f.Reason == ReasonAlreadyServed || outage(s, f, o) {
 		// Not the version's cause: the wait starts again once it is over.
 		s.At = o.Now
 		return s, false, nil

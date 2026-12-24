@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
@@ -175,6 +176,7 @@ type options struct {
 	capacity int // 0: Claude Code's
 	spawn    string
 	extra    []string
+	noFirst  bool // no session of the service's own at start, its environment kept
 }
 
 // optionsOf reads a service's start options: the entry's own keys for the
@@ -192,6 +194,7 @@ func optionsOf(s *settings.Set, folder string) options {
 			spawn = sp
 		}
 		o.extra = keyEntryFlags.Get(s)
+		o.noFirst = !keyEntryCreate.Get(s)
 	} else {
 		o.mode = keyFolderMode.For(s, folder).V
 		if c := keyFolderCapacity.For(s, folder); c.Set {
@@ -223,6 +226,13 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	}
 	s := m.c.Settings()
 	o := optionsOf(s, folder)
+	if o.noFirst && d.Exe != "" {
+		if d.KeepsEnvironment == nil {
+			d.Missing = "the Claude Code program file is not read yet"
+			return
+		}
+		o.noFirst = *d.KeepsEnvironment
+	}
 	role := "folder"
 	if folder == core.EntryFolder {
 		role = "entry"
@@ -263,6 +273,9 @@ func (m *Module) argv(folder string, o options, blacklist []string) []string {
 	}
 	if o.spawn != "" {
 		a = append(a, "--spawn", o.spawn)
+	}
+	if o.noFirst {
+		a = append(a, claudecli.NoFirstSession, claudecli.KeepEnvironment)
 	}
 	return append(a, extraFlags(o.extra, blacklist)...)
 }

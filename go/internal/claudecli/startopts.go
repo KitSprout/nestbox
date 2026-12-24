@@ -23,9 +23,14 @@ var ownFlags = map[string]string{
 	"--session-id":                         "nothing: nestbox keeps one pre-created session per service",
 	"--continue":                           "nothing: nestbox keeps one pre-created session per service",
 	"-c":                                   "nothing: nestbox keeps one pre-created session per service",
-	"--create-session-in-dir":              "nothing: nestbox keeps one pre-created session per service",
-	"--no-create-session-in-dir":           "nothing: nestbox keeps one pre-created session per service",
+	"--create-session-in-dir":              firstSession,
+	"--no-create-session-in-dir":           firstSession,
+	"--keep-environment":                   firstSession,
 }
+
+// firstSession is where the options for a service's first session are set: a
+// folder's service always has one.
+const firstSession = "nothing: nestbox keeps one pre-created session per service"
 
 // IsOwnFlag reports whether name is a service option nestbox sets itself.
 func IsOwnFlag(name string) bool {
@@ -47,6 +52,9 @@ func OwnFlags(flags []string, entry bool) []string {
 		use, own := ownFlags[name]
 		if !own {
 			continue
+		}
+		if entry && use == firstSession {
+			use = "entry.create_session"
 		}
 		if strings.Contains(use, "%s") {
 			use = fmt.Sprintf(use, scope)

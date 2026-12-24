@@ -171,6 +171,7 @@ type Module struct {
 
 	channel, active, previous string
 	vers                      map[string]*version
+	keeps                     map[string]*bool // version -> whether it can keep an environment; nil while it is read
 	ro                        rollout.State
 	resumed                   bool
 	taking                    atomic.Bool // a check or a download is in progress; the sweep's worker reads it
@@ -215,7 +216,7 @@ const stateDownloading = "downloading"
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{vers: map[string]*version{}, hookAt: map[string]time.Time{}, silent: map[string]time.Time{}, runLog: map[string]runLogState{}, silentRuns: map[string]int{}, told: map[string]string{}}
+	m := &Module{vers: map[string]*version{}, keeps: map[string]*bool{}, hookAt: map[string]time.Time{}, silent: map[string]time.Time{}, runLog: map[string]runLogState{}, silentRuns: map[string]int{}, told: map[string]string{}}
 	m.newDist = func(c core.Core) (claudedist.Dist, error) {
 		return claudedist.Official(c.Layout(), c.Clock(), c.Log())
 	}
@@ -267,6 +268,11 @@ func (m *Module) Start(c core.Core) error {
 		c.Log().WarnErr("claudever.start", err, "the release site cannot be reached; no download until restart")
 	} else {
 		m.dist = d
+	}
+	for name, v := range m.vers {
+		if v.State != stateDownloading && v.State != rollout.StateBad {
+			m.learnKeeps(name)
+		}
 	}
 	c.Contribute(core.SpecPart(m.spec))
 	c.Contribute(core.StatusPart(m.status))
@@ -486,13 +492,15 @@ func (m *Module) setVersion(name, state, reason string) {
 // versionFor is the version the folder's service is to run.
 func (m *Module) versionFor(folder string) string { return m.ro.VersionFor(folder, m.active) }
 
-// spec gives the folder's service its executable.
+// spec gives the folder's service its executable and says what it can do.
 // A version below nestbox's minimum is never given, and the folder is held
 // (holdBelowMinimum), so no service starts, also from a launch spec the keeper
 // holds from before, and online says why.
 func (m *Module) spec(folder string, d *core.SpecDraft) {
 	if v := m.versionFor(folder); v != "" && !belowMinimum(v) {
 		d.Exe = m.c.Layout().ClaudeExe(v)
+		m.learnKeeps(v)
+		d.KeepsEnvironment = m.keeps[v]
 	}
 }
 

@@ -1307,3 +1307,101 @@ func TestOnlyAFailedFirstProbeIsTriedAgainAndOnlyAFewTimes(t *testing.T) {
 		t.Fatalf("%d probes, want the first and %d retries", g.net.probes, bootProbeRetries)
 	}
 }
+
+const alreadyServed = "Error: This folder is already served by a terminal `claude remote-control` on this device. Stop it first.\n" +
+	"Exiting in about 53 seconds.\n"
+
+// Claude Code refuses a folder for some minutes after its service changed the
+// way it keeps its environment (exit 69), and then takes it.
+func TestAFolderClaudeCodeStillHoldsAsServedIsStartingThroughItsRefusedRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	f.h.Keeper.Exit("a", 1)
+	f.h.Settle()
+	for range 3 {
+		f.h.Keeper.Output("a", alreadyServed, "")
+		f.h.Advance(signalInterval)
+		f.wantState("a", StateStarting, reasonAlreadyServed)
+		f.h.Keeper.Exit("a", exitCannotRegister)
+		f.h.Settle()
+		f.wantState("a", StateStarting, reasonAlreadyServed)
+	}
+	f.online("a")
+	// A later end is judged on its own.
+	f.h.Keeper.Exit("a", 1)
+	f.h.Settle()
+	f.wantState("a", StateStarting, "")
+}
+
+func TestARunThatEndsForAnotherCauseIsNoLongerCalledAlreadyServed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.h.Keeper.Output("a", alreadyServed, "")
+	f.h.Keeper.Exit("a", exitCannotRegister)
+	f.h.Settle()
+	f.h.Advance(signalInterval)
+	f.wantState("a", StateStarting, reasonAlreadyServed)
+	f.h.Keeper.Output("a", "Error: something else\n", "")
+	f.h.Keeper.Exit("a", 1)
+	f.h.Settle()
+	f.h.Advance(signalInterval)
+	f.wantState("a", StateStarting, "")
+}
+
+// Exit 69 while a variable is set that can turn Remote Control off holds the
+// folder, but not when Claude Code named another cause.
+func TestARunRefusedAsAlreadyServedIsNotHeldForAVariable(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, &world{env: []string{"ANTHROPIC_API_KEY=x"}})
+	f.h.Keeper.Output("a", alreadyServed, "")
+	f.h.Keeper.Exit("a", exitCannotRegister)
+	f.h.Settle()
+	if h := f.h.W.Holds("a"); len(h) != 0 {
+		t.Fatalf("held: %+v", h)
+	}
+}
+
+// A refused run ends by itself within a minute, so one that neither registers
+// nor ends is down like any other.
+func TestARunThatHangsAfterARefusedOneIsDownAndRestarted(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
+	f.h.Keeper.Output("a", alreadyServed, "")
+	f.h.Keeper.Exit("a", exitCannotRegister)
+	f.h.Settle()
+	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start.Add(time.Second), "DEBUG", "starting")), 0o600)
+	f.h.Advance(onlineWait + signalInterval)
+	f.wantState("a", StateDown, reasonNotOnline)
+}
+
+// Claude Code lets a folder go within minutes. One it goes on refusing is
+// served by something else: it counts as any failed start again, and the
+// event quotes the line that says what to stop.
+func TestAFolderRefusedForLongIsNoLongerWaitedFor(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	for range int(servedMax/signalInterval) + 2 {
+		f.h.Keeper.Output("a", alreadyServed, "")
+		f.h.Advance(signalInterval)
+		f.h.Keeper.Exit("a", exitCannotRegister)
+		f.h.Settle()
+	}
+	if v := f.verdict("a"); v.Reason == reasonAlreadyServed {
+		t.Fatalf("still waited for: %+v", v)
+	}
+	ev := f.open(codeFolderDown.Name(), "a")
+	if len(ev) != 1 || !strings.Contains(ev[0].Fields["output"], "already served by a terminal") {
+		t.Fatalf("events %+v", ev)
+	}
+}
+
+func TestBothWordingsOfTheRefusalAreRead(t *testing.T) {
+	t.Parallel()
+	for _, by := range []string{"a terminal `claude remote-control`", "another Claude Code"} {
+		if servedLine([]byte("Error: This folder is already served by "+by+" on this device. Stop it first.\nExiting in about 53 seconds.\n")) == "" {
+			t.Errorf("not read: %s", by)
+		}
+	}
+}

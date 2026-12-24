@@ -391,6 +391,22 @@
     "en": "Keep the entry's sessions in its one folder.",
     "to": "讓入口的對話都留在同一個資料夾。"
   },
+  "entry.create_session/doc": {
+    "en": "On: the entry's service opens a session of its own when it starts. Off: the entry starts with none.",
+    "to": "開啟時，入口的服務啟動時會自己開一個對話；關閉時，入口啟動時沒有對話。"
+  },
+  "entry.create_session/details/1": {
+    "en": "Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it.",
+    "to": "關閉時，第一個對話由你在 Claude App 裡開啟；在那裡開啟的對話，重啟後仍會保留。開啟時，一啟動就有一個對話；封存它之後，下次重啟會再出現新的。"
+  },
+  "entry.create_session/details/2": {
+    "en": "When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a session.",
+    "to": "更改生效時，約需五分鐘，Claude Code 才會重新接受入口。之後入口在 App 裡會顯示為另一台電腦，看不到先前的對話；改回來就會回到原本那台電腦。無法這樣保留對話的 Claude Code 版本，會以帶有一個對話的方式啟動入口。"
+  },
+  "entry.create_session/examples/1": {
+    "en": "Have a session in the entry from its start.",
+    "to": "讓入口一啟動就有一個對話。"
+  },
   "entry.extra_flags/doc": {
     "en": "The entry's other start options, as folder.service.extra_flags.",
     "to": "入口的其他啟動選項，寫法與 folder.service.extra_flags 相同。"

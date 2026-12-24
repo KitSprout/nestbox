@@ -14,5 +14,6 @@ var StateReasons = map[string]string{
 	"unreachable":             "unreachable",
 	"not_online_after_start":  "not online after start",
 	"cannot_register":         "cannot register",
+	"already_served":          "waiting for Claude Code to accept it",
 	"claude_repairing":        "Claude Code repairing",
 }
