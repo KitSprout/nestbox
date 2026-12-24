@@ -1199,7 +1199,7 @@ The account usage, now and recorded.
 
 Show the account's usage: each quota's percent used and reset time, with when and from where it was read.
 
-A reading starts Claude Code once and asks for its `/usage`, which normally spends no usage; if a reading does, readings stop until the `usage_read_spent` event is acknowledged. A reading less than 30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai login.
+A reading starts Claude Code to see which account is logged in, then once more to ask for its `/usage`, which normally spends no usage; if a reading does, readings stop until the `usage_read_spent` event is acknowledged. A reading less than 30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai login.
 
 Kind: query.
 

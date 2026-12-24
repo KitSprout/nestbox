@@ -1112,8 +1112,8 @@
     "to": "顯示帳號的用量：每個額度已使用的百分比與重置時間，以及讀取的時間與來源。"
   },
   "usage/details/1": {
-    "en": "A reading starts Claude Code once and asks for its `/usage`, which normally spends no usage; if a reading does, readings stop until the `usage_read_spent` event is acknowledged. A reading less than 30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai login.",
-    "to": "每次讀取會啟動一次 Claude Code 並執行它的 `/usage`，通常不耗用量；如果耗了用量，就會停止讀取，直到你確認 `usage_read_spent` 事件。30 秒內的讀取結果會直接沿用。用量涵蓋整個帳號，不只這台主機，而且需要 claude.ai 登入。"
+    "en": "A reading starts Claude Code to see which account is logged in, then once more to ask for its `/usage`, which normally spends no usage; if a reading does, readings stop until the `usage_read_spent` event is acknowledged. A reading less than 30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai login.",
+    "to": "每次讀取會先啟動 Claude Code 確認目前登入的帳號，再啟動一次執行它的 `/usage`，通常不耗用量；如果耗了用量，就會停止讀取，直到你確認 `usage_read_spent` 事件。30 秒內的讀取結果會直接沿用。用量涵蓋整個帳號，不只這台主機，而且需要 claude.ai 登入。"
   },
   "usage/examples/1": {
     "en": "See how much of each limit is used and when it resets.",

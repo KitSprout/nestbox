@@ -139,6 +139,7 @@ type Warden struct {
 	keepSink      KeepSink
 	sessionReader func(tx *store.Tx) ([]SessionRecord, error)
 	folderReader  func(tx *store.Tx) (FolderRecords, error)
+	accountReader func(tx *store.Tx) ([]AccountRead, error)
 
 	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
 

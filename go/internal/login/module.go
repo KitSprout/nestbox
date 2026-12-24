@@ -119,6 +119,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpRenewCode, m.codeOp)
 	c.Handle(OpRenewCancel, m.cancelOp)
 	c.Contribute(core.StatusPart(m.statusPart))
+	c.Contribute(core.AccountReader(accountsRead))
 	c.On(core.OnNotify(core.NotifyLoginCheck, core.Observe, func(data any) {
 		if lc, ok := data.(core.LoginCheck); ok {
 			c.Log().Info("login.check", "a service's output asks for a login read", "folder", lc.Folder, "reason", lc.Reason)
@@ -441,6 +442,23 @@ func (m *Module) load() error {
 		}
 		return err
 	})
+}
+
+// accountsRead are the accounts the login was read as.
+func accountsRead(tx *store.Tx) (out []core.AccountRead, err error) {
+	rows, err := tx.Query(`SELECT DISTINCT email_hash, org_hash FROM login_reads WHERE email_hash != '' ORDER BY 1, 2`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var a core.AccountRead
+		if err := rows.Scan(&a.EmailHash, &a.OrgHash); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 // save records the read: a new row when anything but the time changed,

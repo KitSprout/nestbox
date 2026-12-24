@@ -174,6 +174,12 @@ func deleteReadsBefore(tx *store.Tx, before time.Time) error {
 	return err
 }
 
+// renameAccount gives the readings stored under one account's name another.
+func renameAccount(tx *store.Tx, from, to string) error {
+	_, err := tx.Exec(`UPDATE usage_reads SET login = ? WHERE login = ?`, strings.ToLower(to), strings.ToLower(from))
+	return err
+}
+
 // newestRecorded is the newest read recorded by the interval, or false.
 func newestRecorded(tx *store.Tx) (reading, bool, error) {
 	got, _, err := queryReads(tx, historyQuery{Trigger: triggerRecord, Limit: 1})

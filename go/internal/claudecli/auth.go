@@ -35,12 +35,21 @@ type Auth struct {
 // with claude.ai.
 func (a Auth) Valid() bool { return a.LoggedIn && a.Method == MethodClaudeAI }
 
-// AuthStatus runs `claude auth status --json` for the login state and the
-// account, then `claude auth status --text` for the window in which the login
-// ends. Exit code 1 with loggedIn false is a logged-out state, not an error.
-// A window that cannot be read is unknown, not an error; a failed, timed-out
-// or unreadable JSON read is an error, which is not an invalid login.
-func (c *CLI) AuthStatus(ctx context.Context) (Auth, error) {
+// Account names the login's account and tells nothing of it; "" when no
+// address was given. One address can have an account of its own and one in an
+// organisation, each with a quota of its own, so the name is made of both.
+func (a Auth) Account() string {
+	if a.EmailHash == "" || a.OrgHash == "" {
+		return a.EmailHash
+	}
+	return hash(a.EmailHash + a.OrgHash)
+}
+
+// Login runs `claude auth status --json` for the login state and the account.
+// Exit code 1 with loggedIn false is a logged-out state, not an error; a
+// failed, timed-out or unreadable read is an error, which is not an invalid
+// login. Of the window in which the login ends it has the later end at most.
+func (c *CLI) Login(ctx context.Context) (Auth, error) {
 	res, err := c.run(ctx, runSpec{args: []string{"auth", "status", "--json"}, timeout: commandTimeout})
 	if err != nil {
 		return Auth{}, err
@@ -52,8 +61,15 @@ func (c *CLI) AuthStatus(ctx context.Context) (Auth, error) {
 	if err != nil {
 		return Auth{}, fmt.Errorf("auth status --json: %w", err)
 	}
-	if !a.LoggedIn {
-		return a, nil
+	return a, nil
+}
+
+// AuthStatus is Login, then `claude auth status --text` for the window in
+// which the login ends. A window that cannot be read is unknown, not an error.
+func (c *CLI) AuthStatus(ctx context.Context) (Auth, error) {
+	a, err := c.Login(ctx)
+	if err != nil || !a.LoggedIn {
+		return a, err
 	}
 	text, err := c.run(ctx, runSpec{args: []string{"auth", "status", "--text"}, timeout: commandTimeout})
 	if err != nil {

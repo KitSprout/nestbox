@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
+	"nestbox/internal/store"
 	"nestbox/internal/usage"
 )
 
@@ -34,6 +35,15 @@ type claude struct {
 	dirs  []string
 	exes  []string
 	env   [][]string
+	// windows counts the reads of the login with its window.
+	windows int
+}
+
+func (c *claude) AuthStatus(ctx context.Context) (claudecli.Auth, error) {
+	c.mu.Lock()
+	c.windows++
+	c.mu.Unlock()
+	return c.FakeClaude.AuthStatus(ctx)
 }
 
 func (c *claude) Usage(ctx context.Context, dir string) claudecli.UsageResult {
@@ -61,7 +71,8 @@ type world struct {
 	// hostText, when set, is written to host.toml at the first start, before
 	// the settings are read.
 	hostText string
-	reads    []bool // the usage-read notifications, in order
+	reads    []bool             // the usage-read notifications, in order
+	accounts []core.AccountRead // those the login was read as
 	claude
 }
 
@@ -78,6 +89,7 @@ func (w *world) Start(c core.Core) error {
 	if w.login != nil {
 		c.Publish(facts.SetLogin(*w.login))
 	}
+	c.Contribute(core.AccountReader(func(*store.Tx) ([]core.AccountRead, error) { return w.accounts, nil }))
 	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, func(data any) { w.reads = append(w.reads, data.(bool)) }))
 	if path := c.Layout().HostSettings(); w.hostText != "" {
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
