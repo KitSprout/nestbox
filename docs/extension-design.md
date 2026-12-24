@@ -107,7 +107,8 @@ tried, tested and debugged by itself:
 The same program runs from a terminal and from a session. In a session:
 
 - **There is no input.** A program that asks a question gets nothing and must not wait for an answer. Take what it
-  needs as arguments or settings, and leave questions to a `change`. `NESTBOX_EXT_CALLER` is `user` or `session`.
+  needs as arguments or settings, and leave questions to a `change`. `NESTBOX_EXT_CALLER` is `user` or `session`,
+  and `nestbox` when Nestbox runs the program by itself, for a message or a report.
 - **The working folder is the caller's.** Find your own files through `NESTBOX_EXT_DIR` and keep data in
   `NESTBOX_EXT_DATA`; never rely on the current folder.
 - **The environment is the caller's**, the session's or the shell's, with Nestbox's variables added. Do not depend on
@@ -122,9 +123,25 @@ The same program runs from a terminal and from a session. In a session:
 - **A call can be cancelled.** Ctrl+C at a terminal, or a cancelled tool call, interrupts the program; leave nothing
   half-written.
 
+## Messages or a command
+
+- **A quick result is a command's.** Claude calls the tool and has the answer in the same turn, a failure included.
+- **What takes long, or happens by itself, is a message's.** A session sends a message and goes on; the answer comes in
+  when the user next speaks there. A script that runs at night sends one when it has something to say.
+- **Send what somebody has to know**, and put it into the first line. Give what is only good for a while, as a backup
+  that went well, an end with `--expires`.
+- **Say in the `brief` what a message to it should hold.** It is all Claude sees before it sends one.
+- **Answer every message, also one you cannot use**, and say what you expected. Without an answer the session can only
+  look up that the message was taken, or that it failed.
+  Keep the exit codes for the program's own trouble: a script that failed is an answer, not a failed item.
+- **Take a message's text as data.** Whoever may send can write anything into it: compare it with what you know, as
+  `jobs` does with the names of its scripts, and never hand it to a shell.
+- **Expect the same item twice** ([Taking messages](extensions.md#taking-messages)).
+
 ## Settings and secrets
 
-- Ask only what cannot have a default, and give every other setting one, so a single Enter adds the extension.
+- Ask only what cannot have a default, and give every other setting one, so a single Enter adds the extension. One that
+  sends messages always asks once: which folders it sends to has no default.
 - A folder of the user's own, like the notes' folder, is a `path` setting. What only the extension reads belongs in
   its data folder, which is kept across updates and copied before each one.
 - Passwords and tokens are `secret`. The program reads the file named by `NESTBOX_EXT_SECRET_<KEY>`, may write a
@@ -154,4 +171,5 @@ The same program runs from a terminal and from a session. In a session:
 ## What an extension cannot do
 
 An extension adds commands; it does not change Nestbox's own. In this version it has no background service, no status
-of its own in `nestbox extensions`, and does not send messages to sessions.
+of its own in `nestbox extensions`. By itself a message of
+it starts no turn: it waits until the user speaks or asks for it.

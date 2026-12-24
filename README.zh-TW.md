@@ -41,7 +41,7 @@ Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nest
 - **由主機入口設定其他資料夾**：在手機上加入、停用、設定到期或移除資料夾。
 - **每項一個指令，涵蓋整台主機**：生效中的設定、用量、對話及其上下文用量。
 - **主機上的收件匣**：傳給資料夾的任務會留在收件匣，直到那裡的對話讀取它，或資料夾訂閱了它。
-- **自己的指令**：[擴充功能（英文）](docs/extensions.md)為 Nestbox 增加指令，也為它的對話增加工具。
+- **自己的指令**：[擴充功能（英文）](docs/extensions.md)為 Nestbox 增加指令，也為它的對話增加工具，並能和對話互傳訊息。
 
 ## 它不是什麼
 
@@ -140,7 +140,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 ## 在對話裡
 
 - Nestbox 開的每個對話都有它的 [MCP 工具](https://kitsprout.github.io/nestbox/zh-TW/mcp/)：狀態、事件、設定、對話、用量與收件匣。
-- 擴充功能的查詢在那裡也是工具；它的動作則在你允許的地方才是。
+- 擴充功能的查詢在那裡也是工具；它的動作則在你允許的地方才是；會收訊息的擴充功能，則用工具 `send` 傳訊息給它。
 - 只有主機入口或終端機能提出設定的變更；在對話裡，Claude Code 會在確認前先問你。
 - 在終端機上，`nestbox changes confirm <id>` 確認一項變更，`nestbox changes revert <id>` 還原一項已套用的變更。
 

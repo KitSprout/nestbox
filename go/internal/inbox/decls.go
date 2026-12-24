@@ -451,7 +451,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "text", Value: "text", Doc: "the message's text; - reads it from standard input"},
 			{Name: "from", Value: "extension", Doc: "the extension that sends, by the name it is installed under"},
 			{Name: "to", Value: "target", Doc: "a folder chosen for the extension, or a session of one"},
-			{Name: "reply-to", Value: "id", Doc: "the message this answers: a reply a session sent to the extension"},
+			{Name: "reply-to", Value: "id", Doc: "the message this answers, sent to the extension by a session"},
 			{Name: "id", Value: "own-id", Doc: "the extension's own id of the message; one id is taken once"},
 			{Name: "label", Value: "label", Doc: "a label, for subscriptions and rules; it may be given more than once"},
 			{Name: "expires", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"}}})

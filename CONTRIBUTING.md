@@ -42,7 +42,7 @@ Other checks, when their part changes:
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
 | `tools/report/` | `cd tools/report && go test ./...` |
-| `examples/extensions/` | `sh tests/test.sh` in `notes/`; `python3 tests/test_post_report.py` in `post-report/`; `uv run python -m unittest discover tests` in `sample/`, or without uv `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
+| `examples/extensions/` | `sh tests/test.sh` in `notes/` and in `jobs/`; `python3 tests/test_post_report.py` in `post-report/`; `uv run python -m unittest discover tests` in `sample/`, or without uv `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
 
 `tools/livecheck/` is also a live check on a Mac against the real Claude Code and launchd, run by hand; it is not
 needed for a pull request. `cd tools/perf && go run .` compares the program's speed with the last release in about a

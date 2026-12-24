@@ -1,8 +1,8 @@
 # Writing an extension
 
-An extension is a program of your own that adds commands to Nestbox: `nestbox <name> <command>`. Nestbox shows its commands in `nestbox help`, checks their arguments, lays out their rows as a table or as JSON, and offers them to Claude Code sessions as MCP tools. It needs a manifest, `nestbox-extension.json`, and the program the manifest names: a shell script, or any other program that can run on its own.
+An extension is a program of your own that adds commands to Nestbox, `nestbox <name> <command>`, exchanges [messages](#messages) with its sessions, or both. Nestbox shows its commands in `nestbox help`, checks their arguments, lays out their rows as a table or as JSON, and offers them to Claude Code sessions as MCP tools. It needs a manifest, `nestbox-extension.json`, and the program the manifest names: a shell script, or any other program that can run on its own.
 
-[`examples/extensions/notes`](../examples/extensions/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/extensions/sample`](../examples/extensions/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [`examples/extensions/post-report`](../examples/extensions/post-report) sends the [report of this computer](#the-report-of-this-computer) to an address. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
+[`examples/extensions/notes`](../examples/extensions/notes) is a complete one, a start for your own: a manifest and a POSIX shell script that keeps short notes. [`examples/extensions/sample`](../examples/extensions/sample) is one in Python with a package, which Nestbox prepares with uv or pip. [`examples/extensions/post-report`](../examples/extensions/post-report) sends the [report of this computer](#the-report-of-this-computer) to an address. [`examples/extensions/jobs`](../examples/extensions/jobs) runs a script when a session sends it a message, and answers with the result. [Designing an extension](extension-design.md) covers the choices around the fields: kinds, output, and calls from Claude Code.
 
 ## Extension or MCP server
 
@@ -19,7 +19,7 @@ $ nestbox notes list
 $ nestbox help notes
 ```
 
-An extension added from a folder runs in place: Nestbox reads its manifest at every call, so a change you make there takes effect at once. `nestbox extensions remove <name>` removes it again and never touches the folder.
+An extension added from a folder runs in place: Nestbox reads its manifest at every call, so a change you make there takes effect at once; only what it takes in `messages` counts from the next `nestbox extensions update <name>` or `set <name>`, and a new `messages` or `report` from the next `set`. `nestbox extensions remove <name>` removes it again and never touches the folder.
 
 ## The manifest
 
@@ -55,7 +55,8 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 | `docs` | optional: where its documentation is, such as a Markdown or an HTML page: an address (`https://…` or `http://…`, without a name or a password in it), or a file of the extension, starting with `./` (`./docs/commands.md`). Any other form refuses the install; a file that is not there is only a warning of `nestbox extensions check` |
 | `needs` | optional: `nestbox`, the lowest version; `programs`, names that must be found in PATH; `platforms`, of `linux` and `macos`, left out for every one |
 | `settings` | optional: what the user is asked at install (below) |
-| `commands` | its commands (below); one that has a `report` needs none |
+| `commands` | its commands (below); one that has `messages` or a `report` needs none |
+| `messages` | optional: it sends messages to sessions, takes messages from them, or both ([Messages](#messages)) |
 | `report` | optional: it is given the report of this computer again and again ([The report](#the-report-of-this-computer)) |
 | `environment` | optional: how to prepare what its commands need, such as packages ([Environment](#environment)) |
 
@@ -87,11 +88,13 @@ Each `{name, kind, brief, help?, args?, flags?, examples?, output?, run, timeout
 - `examples`: written without `nestbox <name>`, which Nestbox puts before them in its help.
 - `timeout`: for a query only, as `30s`; without one a query is ended after two minutes. An action has no limit of Nestbox's.
 
+A script of the user's, cron included, can run a query only: outside a session an action and a change need a terminal and are refused with 3 without one. A script tells Nestbox something with [`nestbox api send`](#sending).
+
 At install the user chooses, for each action, whether Claude may run it: in every session, only in some folders' sessions, or not at all; `nestbox extensions set <name>` changes it later. An action that an extension run in place gains later starts as not allowed.
 
 ## Running
 
-`run` is the program and its first words, started without a shell. `./` at the start of an item names the extension's folder; a first item without a path is looked up in PATH. Nestbox appends the options given, as `--<name> <value>` or, for a switch that is on, `--<name>` alone; then, when there are arguments, `--` and the arguments, a path made absolute. The working folder is the caller's. In a tool call the program gets no input; at a terminal it reads the terminal, so an action can ask a question.
+`run` is the program and its first words, started without a shell. `./` at the start of an item names the extension's folder; a first item without a path is looked up in PATH. Nestbox appends the options given, as `--<name> <value>` or, for a switch that is on, `--<name>` alone; then, when there are arguments, `--` and the arguments, a path made absolute. The working folder is the caller's; for a message or a report, which Nestbox hands over by itself, it is the extension's data folder. In a tool call the program gets no input; at a terminal it reads the terminal, so an action can ask a question.
 
 It also gets the arguments and options in variables, all but a `many` argument, and the settings, which are in variables only. So a script that only Nestbox runs need not read its command line, unless it has a `many` argument:
 
@@ -108,7 +111,7 @@ It also gets the arguments and options in variables, all but a `many` argument, 
 
 Names are in capitals, hyphens as `_`: the setting `api-key` is `NESTBOX_EXT_SET_API_KEY`.
 
-**Exit codes**: 0 done; 1 error; 2 a wrong argument or value; 3 not allowed here; 6 the outside could not be reached; 7 try later. Any other code, or an end by a signal, counts as 1. Write the reason to standard error, which Nestbox passes on. After a code other than 0 no rows are shown.
+**Exit codes**: 0 done; 1 error; 2 a wrong argument or value; 3 not allowed here; 6 the outside could not be reached; 7 try later. Any other code, or an end by a signal, counts as 1. For a message or a report 0 says that it was taken, and what follows another code is said [there](#messages). Write the reason to standard error, which Nestbox passes on. After a code other than 0 no rows are shown.
 
 ## Environment
 
@@ -153,6 +156,88 @@ A command with `output` gives rows, and Nestbox lays them out:
 - `nestbox <name> <command> --json` gives `{schema, rows}` with numbers as numbers; `-q` prints only the first column.
 
 A command without `output` prints as it likes; with `--json` the output of a query or an action comes as `{schema, text}`. Output that does not fit its declaration is an error naming what is wrong.
+
+## Messages
+
+An extension can send messages to the sessions of Nestbox's services and take messages from them. Both go through the inbox, so nothing is lost while the other side is away, and `nestbox inbox` shows what waits.
+
+```json
+"messages": {
+  "send": "how a job ended",
+  "subscribe": [
+    { "kind": "message", "run": ["./src/jobs.sh"], "timeout": "30m" }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `send` | what it sends, in a few words, shown before it is added. Without it the extension can only answer messages and write to a session that called one of its tools and is still open |
+| `subscribe` | what it takes: a list of entries, each with the program that is run for it (below) |
+
+One of the two is enough. `add`, `set`, `update` and `remove` of an extension with `messages` need Nestbox running; without it they change nothing and say so. In the menu the user chooses, the first three only where the manifest has `send`:
+
+- which folders it sends to; there is no default, so one has to be ticked. The entry is one of them;
+- whether its messages come into the conversations there: `No`, the default, or `At the next turn`, which adds the extension to those folders' subscriptions;
+- how Claude takes them: as information only, the default; with words the user writes, such as "find out why and tell me"; or as requests to act on;
+- which folders' sessions may send it messages: all, unless changed.
+
+So give an extension that answers messages a `send` too. Without one nobody is asked where its messages come in, and an answer waits in the inbox unless the user subscribes that folder to it or to all messages.
+
+### Sending
+
+```console
+$ nestbox api send --from jobs --text "The backup failed: the disk is full"
+$ nestbox api send --from jobs --to website --id backup-2026-12-24 --expires 2d --text - < summary.txt
+```
+
+It needs no terminal and no secret of yours: Nestbox keeps the extension's credential, so a script, cron or the extension's program can run it as the user. `--from` can be left out in a program Nestbox runs for the extension, and `--to` where one folder was chosen. `--to` also takes the address or id of a session in a chosen folder. [`nestbox api send`](commands.md#extensions) lists every option.
+
+- **When it is read.** By itself a message starts no turn. Where the folder subscribes to it, it comes in when the user next speaks in a conversation there; with `inbox.waiting_notice_after` set, an open conversation also asks the user about it once they have been silent for that long. Where the folder does not subscribe, it waits until it is asked for. The command's answer says which it is.
+- **How much.** Up to 1,500 characters of a message come into a conversation, and Claude can read the rest; put what matters first. A message holds 64 KB unless `messaging.max_body_kb` is changed; for more, name a file.
+- **Exit codes.** 0: it was taken. 2: something is missing or wrong, such as the text, or `--to` where several folders were chosen. 3: it was refused, for example because the folder was not chosen; sending it again changes nothing. 7: try later, since Nestbox did not answer for a minute, the extension sent too many in a minute, or the inbox is full. Nothing is kept for later, so a message that matters is sent again by your script.
+- `--id` is an id of your own: a message with the same one is taken once, so sending it again is safe.
+- `--expires` ends a message that is out of date by then, such as a backup that went well. Without it a message waits until it is handled.
+
+### Taking messages
+
+Each entry of `subscribe` is `{kind, run, from?, label?, timeout?}`. Nestbox runs `run` once for each item, by the first entry that matches it:
+
+| `kind` | The item |
+| --- | --- |
+| `message` | a message a session sent to it, with Nestbox's tool `send` and the address `extension:<name>`. The tool shows Claude the extension's `brief`, so say there what a message to it should hold |
+| `reply` | a session's reply to a message of its own |
+| `status` | how a message of its own ended: `skipped`, `expired`, or `done` without a reply |
+
+`from` (a folder's short name or a session's address) and `label` narrow an entry, each a value or a list. A message no entry takes is refused when it is sent, and the sender is told what the extension takes; a reply or a status no entry takes is not handed over.
+
+The program gets the item as one JSON object on standard input, and its main fields as variables, beside [the usual ones](#running):
+
+```json
+{"schema": 1, "id": "msg-01KDAZ5V3Q8T6W2X9Y4B7C1E0F", "kind": "message", "at": "2026-12-24T08:15:00Z", "text": "build",
+ "from": "mac/website/3", "to": "extension:jobs"}
+```
+
+| Field | Variable | Holds |
+| --- | --- | --- |
+| `id` | `NESTBOX_EXT_ITEM_ID` | the item's id; the same when it is handed over again |
+| `kind` | `NESTBOX_EXT_ITEM_KIND` | `message`, `reply` or `status` |
+| `text` | `NESTBOX_EXT_ITEM_TEXT` | the text; a very long one stands on standard input only |
+| `from` | `NESTBOX_EXT_ITEM_FROM` | who sent it |
+| `state` | `NESTBOX_EXT_ITEM_STATE` | for a `status`: `done`, `skipped` or `expired`, with `reason` beside it |
+| `at`, `to`, `labels`, `reply_to`, `source_msg_id` | | when it was written, whom it is for, its labels, the message a reply or a status is about, and the id you gave that message with `--id` |
+
+Fields are only added. The environment is that of a folder's service, with its PATH, and `NESTBOX_EXT_CALLER` is `nestbox`. The program answers with `nestbox api send --reply-to "$NESTBOX_EXT_ITEM_ID" --text ...`; it names `nestbox` in `needs.programs`, so that a missing one is shown. The answer goes to the session that asked and comes in there as any message of the extension does: where its folder subscribes. When that session has ended, the answer waits in the inbox.
+
+- **0**: it was taken, and is done.
+- **6 or 7**: not now. It is run again after 1, 5, 15 and 60 minutes, then every hour; what came after it waits, so the order stays.
+- **Any other code, or its time is over** (two minutes without a `timeout`): it is run once more after a minute. When that fails too, the item is `failed`, and the next one follows. `nestbox extensions` shows the reason, which is the first line of standard error.
+- What was not taken within seven days expires.
+- One item is run at a time for an extension, and four for all of them together. A long run holds up the items behind it.
+
+At the end of its time the program and all it started get SIGTERM, and SIGKILL as soon as the program has ended, at the latest five seconds later.
+
+**An item can be handed over twice**, after an error, at the end of its time or when Nestbox was restarted during the run; after a restart the first run may still be going on. When a second run would do harm, note the `id` before you begin; `jobs` shows how: it notes the item, keeps the answer, and a second time only sends the answer again.
 
 ## The report of this computer
 

@@ -564,16 +564,16 @@
     "to": "已結束的訊息超過 `inbox.finished_retention` 後刪除。"
   },
   "inbox/list": {
-    "en": "A list with the columns ID, STATE, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ID, STATE, FROM, TO, RECEIVED, CLAIMED BY, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
   },
   "inbox/options/--folder <name>": {
     "en": "only messages for this folder and its sessions",
     "to": "只列出給這個資料夾與其中對話的訊息"
   },
   "inbox/options/--state <state>": {
-    "en": "only messages in this state: unread, read, in_progress, done, skipped or expired",
-    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、in_progress（處理中）、done（完成）、skipped（略過）或 expired（過期）"
+    "en": "only messages in this state: unread, read, in_progress, done, skipped, expired or failed",
+    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、in_progress（處理中）、done（完成）、skipped（略過）、expired（過期）或 failed（失敗）"
   },
   "inbox/options/--all": {
     "en": "include handled, skipped and expired messages",
@@ -1180,8 +1180,8 @@
     "to": "列出已安裝的擴充功能：自成一體、為 Nestbox 增加指令的程式，用 nestbox <name> <command> 執行。nestbox help <name> 顯示其中一個的指令。"
   },
   "extensions/details/1": {
-    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value) or when a command is turned off because it needs a newer nestbox; the reason says which.",
-    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值），或某個指令因為需要較新的 Nestbox 而關閉時，狀態是 `problem`；原因欄會說明是哪一種。"
+    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, or when a message or a report was not taken, which holds up nothing else; the reason says which.",
+    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、某個指令因為需要較新的 Nestbox 而關閉時，或有訊息或報告沒能交給它時，狀態是 `problem`；最後一種不影響其他部分。原因欄會說明是哪一種。"
   },
   "extensions/list": {
     "en": "A list with the columns NAME, VERSION, STATE, REASON, DESCRIPTION; `-q` prints only the names, one per line.",
@@ -1270,5 +1270,93 @@
   "extensions check/examples/1": {
     "en": "Check the extension in the folder notes.",
     "to": "檢查資料夾 notes 裡的擴充功能。"
+  },
+  "api send/help": {
+    "en": "Send a message into the inbox as an installed extension whose manifest has messages. It is run by the extension's program or a script of yours, as your user, and needs no terminal.",
+    "to": "以說明檔裡有 `messages` 的已安裝擴充功能的身分，傳一則訊息進收件夾。由擴充功能的程式或你自己的腳本，以你的使用者身分執行，不需要終端機。"
+  },
+  "api send/details/1": {
+    "en": "The message goes to a folder you chose for the extension when you added it, or to a session of one; `--to` may be left out when you chose one folder. Where the folder subscribes to the extension, it comes into a conversation at your next turn there; otherwise it waits in the inbox. `--from` may be left out in a program nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON object with the same members is read from it.",
+    "to": "訊息送到你加入擴充功能時為它選的資料夾，或其中的一個對話；只選了一個資料夾時可以省略 `--to`。資料夾有訂閱這個擴充功能時，你下次在那裡說話，訊息就會進到對話；否則在收件夾裡等著。由 Nestbox 為擴充功能執行的程式可以省略 `--from`。`--text` 的值是 `-` 時，從標準輸入讀取文字；沒有 `--text` 時，從標準輸入讀取一個欄位相同的 JSON 物件。"
+  },
+  "api send/details/2": {
+    "en": "The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.",
+    "to": "結束代碼 0 表示訊息已收下，3 表示被拒絕，7 表示可以晚點再送：Nestbox 正在重新啟動、擴充功能一分鐘內送了太多訊息，或收件夾已滿。"
+  },
+  "api send/options/--text <text>": {
+    "en": "the message's text; - reads it from standard input",
+    "to": "訊息的文字；- 表示從標準輸入讀取"
+  },
+  "api send/options/--from <extension>": {
+    "en": "the extension that sends, by the name it is installed under",
+    "to": "送出訊息的擴充功能，用它安裝時的名稱"
+  },
+  "api send/options/--to <target>": {
+    "en": "a folder chosen for the extension, or a session of one",
+    "to": "為擴充功能選的一個資料夾，或其中的一個對話"
+  },
+  "api send/options/--reply-to <id>": {
+    "en": "the message this answers, sent to the extension by a session",
+    "to": "這則訊息要回覆的訊息，由對話傳給擴充功能的"
+  },
+  "api send/options/--id <own-id>": {
+    "en": "the extension's own id of the message; one id is taken once",
+    "to": "擴充功能自己給訊息的編號；同一個編號只收一次"
+  },
+  "api send/options/--label <label>": {
+    "en": "a label, for subscriptions and rules; it may be given more than once",
+    "to": "標籤，供訂閱與規則使用；可以給好幾個"
+  },
+  "api send/options/--expires <time>": {
+    "en": "when it expires unhandled: a time, or a duration from now",
+    "to": "沒有處理的話何時過期：一個時間，或從現在起的一段時間"
+  },
+  "api send/examples/1": {
+    "en": "Send a message to the folder chosen for the extension nightly.",
+    "to": "傳一則訊息到為擴充功能 nightly 選的資料夾。"
+  },
+  "api send/examples/2": {
+    "en": "Send to the folder notes, once for this id, valid for two days.",
+    "to": "傳到資料夾 notes，這個編號只收一次，兩天內有效。"
+  },
+  "report/help": {
+    "en": "Show the report of this host as an extension that asks for it is given it, and which extensions get it. Nothing is sent.",
+    "to": "顯示這台主機的報告，內容和交給要求報告的擴充功能的一樣，並列出哪些擴充功能會收到。不會送出任何東西。"
+  },
+  "report/details/1": {
+    "en": "The report holds this host's name, your user name, your accounts with e-mail address, organisation and plan, their usage, the tokens used by hour, account and model, and each folder's days. It holds nothing of your conversations. `report.tokens` turns the count of the tokens off, `nestbox extensions set` the report of one extension.",
+    "to": "報告包含這台主機的名稱、你的使用者名稱、你的帳號（電子郵件地址、組織與方案）與帳號的用量、依小時、帳號與模型統計的 token 用量，以及每個資料夾每天的紀錄，不含對話的任何內容。`report.tokens` 可以關閉 token 的統計，`nestbox extensions set` 可以關閉某個擴充功能的報告。"
+  },
+  "report/options/--since <time>": {
+    "en": "from this time or this long ago on; a day without it",
+    "to": "從這個時間，或這段時間之前，到現在；不指定時是一天"
+  },
+  "report/examples/1": {
+    "en": "See what an extension with a report would be given now.",
+    "to": "查看要求報告的擴充功能現在會收到什麼。"
+  },
+  "report/examples/2": {
+    "en": "Write the report of the last seven days as JSON.",
+    "to": "以 JSON 寫出最近七天的報告。"
+  },
+  "report send/help": {
+    "en": "Give an extension the report of a period once, for a receiver that lost what it had or to try an extension out.",
+    "to": "把某段期間的報告交給擴充功能一次，用於接收端遺失資料時，或試用擴充功能時。"
+  },
+  "report send/details/1": {
+    "en": "The reports by the interval go on as they were. It is refused for an extension whose report is off.",
+    "to": "定期的報告照原本的時間進行。擴充功能的報告關閉時會拒絕執行。"
+  },
+  "report send/details/2": {
+    "en": "The tokens are counted from the transcripts that are still there. Claude Code deletes old ones, after 30 days by default, so an older period can come back smaller than it was, and the receiver then keeps the smaller figures.",
+    "to": "token 用量是從還在的逐字紀錄統計的。Claude Code 預設在 30 天後刪除舊的紀錄，所以較早的期間再次統計時可能比原本少，接收端會留下較少的數字。"
+  },
+  "report send/options/--since <time>": {
+    "en": "from this time or this long ago on; a day without it",
+    "to": "從這個時間，或這段時間之前，到現在；不指定時是一天"
+  },
+  "report send/examples/1": {
+    "en": "Give the extension ship the last three days again.",
+    "to": "把最近三天的報告再交給擴充功能 ship 一次。"
   }
 }

@@ -327,7 +327,7 @@ Kind: query.
 | `--text <text>` | the message's text; - reads it from standard input |
 | `--from <extension>` | the extension that sends, by the name it is installed under |
 | `--to <target>` | a folder chosen for the extension, or a session of one |
-| `--reply-to <id>` | the message this answers: a reply a session sent to the extension |
+| `--reply-to <id>` | the message this answers, sent to the extension by a session |
 | `--id <own-id>` | the extension's own id of the message; one id is taken once |
 | `--label <label>` | a label, for subscriptions and rules; it may be given more than once |
 | `--expires <time>` | when it expires unhandled: a time, or a duration from now |

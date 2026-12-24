@@ -700,8 +700,8 @@
     "to": "讓收件夾可以容納兩倍的訊息。"
   },
   "inbox.finished_retention/doc": {
-    "en": "Handled, skipped and expired messages are deleted after this.",
-    "to": "已處理、略過與過期的訊息超過這段時間後刪除。"
+    "en": "Handled, skipped, expired and failed messages are deleted after this.",
+    "to": "已處理、略過、過期與失敗的訊息超過這段時間後刪除。"
   },
   "values/a length of time, at least 1h": {
     "en": "a length of time, at least 1h",

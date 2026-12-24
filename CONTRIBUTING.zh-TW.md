@@ -36,7 +36,7 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
 | `tools/report/` | `cd tools/report && go test ./...` |
-| `examples/extensions/` | 在 `notes/` 跑 `sh tests/test.sh`；在 `post-report/` 跑 `python3 tests/test_post_report.py`；在 `sample/` 跑 `uv run python -m unittest discover tests`，沒有 uv 時跑 `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
+| `examples/extensions/` | 在 `notes/` 和 `jobs/` 跑 `sh tests/test.sh`；在 `post-report/` 跑 `python3 tests/test_post_report.py`；在 `sample/` 跑 `uv run python -m unittest discover tests`，沒有 uv 時跑 `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
 
 `tools/livecheck/` 也是在 Mac 上對真正的 Claude Code 與 launchd 做的實機檢查，手動執行；送 pull request 不需要它。`cd tools/perf && go run .` 約一分鐘比較程式與上一次發行的
 速度：變更可能讓 hook 或指令變慢時執行。`cd tools/report && go run .` 產生一頁報告，說明 Nestbox 在你的主機上運作得如何。

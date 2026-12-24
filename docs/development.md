@@ -111,7 +111,7 @@ then open `http://127.0.0.1:8765/` and `http://127.0.0.1:8765/zh-TW/`, and `comm
   `install.sh` on GitHub Pages.
 - `docs/`: the generated reference documents, this file, `extensions.md`, the guide for writing an extension, and
   `extension-design.md`, the choices around it.
-- `examples/extensions/`: extensions to start from, `notes` (a shell script), `sample` (Python with a package) and `post-report` (sends the report of the computer, with a small receiver).
+- `examples/extensions/`: extensions to start from, `notes` (a shell script), `sample` (Python with a package), `post-report` (sends the report of the computer, with a small receiver) and `jobs` (runs a script when a session sends it a message, and answers).
 - `site/`: the product page and its reference pages.
 - `brand/`: the logo in its light, dark and scheme-following forms, the square mark and the web icons, used by the
   READMEs and the product page.
