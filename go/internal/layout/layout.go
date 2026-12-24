@@ -399,8 +399,10 @@ func (l Layout) ClaudeProjectDir(folder string) string {
 	return filepath.Join(l.ConfigDir, "projects", string(b))
 }
 
-// BridgePointer is the file a service reads to register back as the same
-// computer.
-func (l Layout) BridgePointer(folder string) string {
-	return filepath.Join(l.ClaudeProjectDir(folder), "bridge-pointer.json")
+// BridgePointers are the files a service reads to register back as the same
+// computer: one for a service that starts with a session, and one for a
+// service that starts with none and keeps its environment.
+func (l Layout) BridgePointers(folder string) []string {
+	dir := l.ClaudeProjectDir(folder)
+	return []string{filepath.Join(dir, "bridge-pointer.json"), filepath.Join(dir, "bridge-pointer.host.json")}
 }

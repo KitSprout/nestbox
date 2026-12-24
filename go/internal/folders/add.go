@@ -271,7 +271,9 @@ func (m *Module) addOutcome(r confirm.Record) string {
 		return ""
 	}
 	if m.c.Facts().Online(d.Short).State == stateOnline {
-		return fmt.Sprintf("%s is online as %s in the Claude app.", d.Short, core.ServiceName(m.c.Host(), d.Short))
+		// A folder starts with no session, so the app shows it only as a folder
+		// of this computer.
+		return fmt.Sprintf("%s is online in the Claude app: Code, Devices, this computer, %s.", d.Short, filepath.Base(d.Path))
 	}
 	return d.Short + " was added, but its service is not online yet; run 'nestbox status' to check."
 }

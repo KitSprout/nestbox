@@ -25,7 +25,7 @@
   "care.restarts-wait-until-folder": "Restarts wait until a folder's sessions are idle;",
   "care.restarts-at-once": "restarts at once.",
   "setup.one-agent-manages-others": "One agent manages<br>the others' setup",
-  "setup.nestbox-keeps-one-entry": "Nestbox keeps one entry on each host, a session that is always there. From it, on your phone, add, disable, expire or remove folders and set each one's permission mode and Claude Code rules. A change to this setup takes effect only after you approve it, and is recorded; most can be undone.",
+  "setup.nestbox-keeps-one-entry": "Nestbox keeps one entry on each host. From a session you open there on your phone, add, disable, expire or remove folders and set each one's permission mode and Claude Code rules. A change to this setup takes effect only after you approve it, and is recorded; most can be undone.",
   "setup.entry": "Entry",
   "setup.add": "Add",
   "setup.your-computer": "Your computer",

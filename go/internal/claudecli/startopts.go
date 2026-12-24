@@ -20,17 +20,13 @@ var ownFlags = map[string]string{
 	"--allow-dangerously-skip-permissions": "%s.permission_mode set to bypassPermissions",
 	"--capacity":                           "%s.capacity",
 	"--spawn":                              "%s.spawn",
-	"--session-id":                         "nothing: nestbox keeps one pre-created session per service",
-	"--continue":                           "nothing: nestbox keeps one pre-created session per service",
-	"-c":                                   "nothing: nestbox keeps one pre-created session per service",
-	"--create-session-in-dir":              firstSession,
-	"--no-create-session-in-dir":           firstSession,
-	"--keep-environment":                   firstSession,
+	"--session-id":                         "nothing: a service is not started on one session",
+	"--continue":                           "nothing: a service is not started on one session",
+	"-c":                                   "nothing: a service is not started on one session",
+	"--create-session-in-dir":              "%s.create_session",
+	"--no-create-session-in-dir":           "%s.create_session",
+	"--keep-environment":                   "%s.create_session",
 }
-
-// firstSession is where the options for a service's first session are set: a
-// folder's service always has one.
-const firstSession = "nothing: nestbox keeps one pre-created session per service"
 
 // IsOwnFlag reports whether name is a service option nestbox sets itself.
 func IsOwnFlag(name string) bool {
@@ -52,9 +48,6 @@ func OwnFlags(flags []string, entry bool) []string {
 		use, own := ownFlags[name]
 		if !own {
 			continue
-		}
-		if entry && use == firstSession {
-			use = "entry.create_session"
 		}
 		if strings.Contains(use, "%s") {
 			use = fmt.Sprintf(use, scope)

@@ -98,9 +98,11 @@ func TestRemovingAFolderIsOneActionThatKeepsRecordsAndSettings(t *testing.T) {
 	dir := w.dir("web")
 	web := w.add(dir, "")
 	w.impact[web] = []string{"3 unhandled messages", "1 rule"}
-	pointer := w.h.Layout.BridgePointer(dir)
-	os.MkdirAll(filepath.Dir(pointer), 0o755)
-	os.WriteFile(pointer, []byte("{}"), 0o600)
+	pointers := w.h.Layout.BridgePointers(dir)
+	for _, p := range pointers {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("{}"), 0o600)
+	}
 	os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("mine"), 0o644)
 	w.writeGlobal(strings.Replace(w.readGlobal(), "}", `, "other": 1}`, 1))
 
@@ -129,8 +131,10 @@ func TestRemovingAFolderIsOneActionThatKeepsRecordsAndSettings(t *testing.T) {
 	if b, _ := os.ReadFile(saved[0]); !strings.Contains(string(b), `short = "web"`) {
 		t.Fatalf("saved entry: %s", b)
 	}
-	if _, err := os.Stat(pointer); err == nil {
-		t.Fatal("the bridge pointer stays")
+	for _, p := range pointers {
+		if _, err := os.Stat(p); err == nil {
+			t.Fatalf("the pointer stays: %s", p)
+		}
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "keep.txt")); string(b) != "mine" {
 		t.Fatal("a file on disk changed")

@@ -1397,6 +1397,21 @@ func TestAFolderRefusedForLongIsNoLongerWaitedFor(t *testing.T) {
 	}
 }
 
+func TestAFolderWaitingForClaudeCodeToLetItGoIsNotToldAsDown(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	writeHostSettings(t, f.h, f.w.c, "schema = 1\n[online]\ndown_event_after = \"1m\"\n")
+	for range int(5*time.Minute/signalInterval) + 1 {
+		f.h.Keeper.Output("a", alreadyServed, "")
+		f.h.Advance(signalInterval)
+		f.h.Keeper.Exit("a", exitCannotRegister)
+		f.h.Settle()
+	}
+	if ev := f.open(codeFolderDown.Name(), "a"); len(ev) != 0 {
+		t.Fatalf("events %+v", ev)
+	}
+}
+
 func TestBothWordingsOfTheRefusalAreRead(t *testing.T) {
 	t.Parallel()
 	for _, by := range []string{"a terminal `claude remote-control`", "another Claude Code"} {

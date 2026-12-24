@@ -243,6 +243,10 @@ func (w *Warden) keeperSpecs(specs []ipc.LaunchSpec) {
 	}
 }
 
+// noExecutable is why a launch spec cannot be built when no contributor gave
+// the executable.
+const noExecutable = "no executable"
+
 // buildSpec assembles the folder's launch spec from the contributors; missing
 // says why it cannot be built now.
 func (w *Warden) buildSpec(folder string) (spec ipc.LaunchSpec, missing string) {
@@ -260,7 +264,7 @@ func (w *Warden) buildSpec(folder string) (spec ipc.LaunchSpec, missing string) 
 	case d.Missing != "":
 		return ipc.LaunchSpec{}, d.Missing
 	case d.Exe == "":
-		return ipc.LaunchSpec{}, "no executable"
+		return ipc.LaunchSpec{}, noExecutable
 	}
 	d.Folder = folder
 	d.Env = keeperlink.SortedEnv(d.Env)

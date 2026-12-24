@@ -618,7 +618,7 @@ func (m *Module) observe() rollout.Obs {
 		sp, _ := f.Spec(name)
 		v := f.Online(name)
 		o.Folders = append(o.Folders, rollout.Folder{
-			Name: name, Entry: name == core.EntryFolder, Idle: !f.Busy(name),
+			Name: name, Entry: name == core.EntryFolder, Idle: !f.Busy(name), Sessions: len(f.Sessions(name)) > 0,
 			Running: p.State == ipc.StateRunning, Version: versionOfExe(m.c.Layout(), sp.Exe),
 			Online: v.State, Reason: v.Reason, Limited: v.State == "online" && v.Limited,
 			Held: len(m.heldForRollout(name)) > 0, HeldElsewhere: heldElsewhere(m.heldForRollout(name)),

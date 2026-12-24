@@ -95,14 +95,17 @@ func (s State) VersionFor(folder, other string) string {
 
 // Folder is what the module observed of one enabled folder.
 type Folder struct {
-	Name    string
-	Entry   bool
-	Idle    bool
-	Running bool   // the keeper reports its service running
-	Version string // the version of the spec its service runs
-	Online  string // the online verdict's state
-	Reason  string // and its reason
-	Limited bool   // online on process and probe only
+	Name  string
+	Entry bool
+	Idle  bool
+	// Sessions says a session is open there: it comes back with the service,
+	// and its hooks show that the version still loads nestbox's plugin.
+	Sessions bool
+	Running  bool   // the keeper reports its service running
+	Version  string // the version of the spec its service runs
+	Online   string // the online verdict's state
+	Reason   string // and its reason
+	Limited  bool   // online on process and probe only
 	// Held says a hold keeps its service from starting: it is never picked,
 	// and the rollout does not wait for it; it takes the version in use at
 	// its next start.
@@ -315,8 +318,16 @@ func returns(s State, o Obs) []Effect {
 }
 
 // pick chooses the next folder to switch: an idle one (any one when the
-// switch is at once), and for the canary an ordinary folder before the entry.
+// switch is at once), and for the canary an ordinary folder before the entry,
+// one with a session first.
 func pick(stage Stage, rest []Folder, immediate bool) (string, bool) {
+	if stage == Canary {
+		for _, f := range rest {
+			if f.Idle && f.Sessions && !f.Entry {
+				return f.Name, true
+			}
+		}
+	}
 	for _, entryPass := range []bool{false, true} {
 		for _, f := range rest {
 			if (f.Idle || immediate) && (stage != Canary || f.Entry == entryPass) {

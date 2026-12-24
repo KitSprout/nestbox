@@ -49,6 +49,27 @@ func TestASettingAppliedAtOnceIsRecordedShownAndRevertible(t *testing.T) {
 	}
 }
 
+// Whether a service starts with a session also decides which computer it is
+// in the Claude app, so the confirmation says what that costs.
+func TestAChangeOfAServicesFirstSessionSaysWhatItCosts(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	costs := func(key, value, folder string) bool {
+		t.Helper()
+		args := map[string]any{"key": key, "value": value}
+		if folder != "" {
+			args["folder"] = folder
+		}
+		return strings.Contains(w.proposed(w.propose(w.entry(), changes.KindSetting, args)).Description, "another computer in the Claude app")
+	}
+	if !costs("folder.create_session", "true", "web") || !costs("folder.spawn", "session", "web") {
+		t.Error("the cost is not said")
+	}
+	if costs("folder.spawn", "worktree", "web") || costs("folder.capacity", "8", "web") {
+		t.Error("a cost is said that does not come")
+	}
+}
+
 func TestAStartOptionFromTheEntryAppliesOnlyOnceConfirmedAndRestartsWhenIdle(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
