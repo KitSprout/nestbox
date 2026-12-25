@@ -468,11 +468,11 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	switch kind {
 	case core.ImpactDisable:
 		if n > 0 {
-			out = append(out, fmt.Sprintf("%d unhandled inbox %s for it wait in the inbox until it is enabled.", n, plural(n, "message", "messages")))
+			out = append(out, fmt.Sprintf("%d unhandled inbox %s in the inbox until it is enabled.", n, plural(n, "message for it waits", "messages for it wait")))
 		}
 	case core.ImpactRemove:
 		if n > 0 {
-			out = append(out, fmt.Sprintf("%d unhandled inbox %s for it stay in the inbox, marked target removed.", n, plural(n, "message", "messages")))
+			out = append(out, fmt.Sprintf("%d unhandled inbox %s in the inbox, marked target removed.", n, plural(n, "message for it stays", "messages for it stay")))
 		}
 		for _, r := range rules {
 			out = append(out, fmt.Sprintf("The inbox's %s names it and is skipped from then on (rules_disabled).", r))

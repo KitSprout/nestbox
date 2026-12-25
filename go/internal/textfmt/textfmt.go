@@ -207,6 +207,24 @@ func (o *Out) Prompt(text string) {
 	o.wrote = false
 }
 
+// yesNo ends a question that is answered with yes or no.
+const yesNo = " [y/N] "
+
+// Question asks a yes or no question on its own line. One that does not fit
+// the window with its answer is written as prose, with a short question of
+// its own below it, as a statement of several lines is asked about.
+func (o *Out) Question(text string) {
+	if o.mode == Styled && DisplayWidth(clean(text)+yesNo)+len("y") > o.width {
+		o.Line(0, 2, text)
+		text = Continue
+	}
+	o.Prompt(text + yesNo)
+}
+
+// Continue is the question after a statement that is not itself a question
+// of one line.
+const Continue = "Continue?"
+
 // Break ends a line left open by Prompt.
 func (o *Out) Break() { io.WriteString(o.w, "\n") }
 

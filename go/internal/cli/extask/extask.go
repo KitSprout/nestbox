@@ -185,7 +185,7 @@ func claudeText(a extension.Allowed) string {
 // Yes asks a yes or no question; anything else is no, as is the end of the
 // input or an interrupt.
 func (k Asker) Yes(question string) bool {
-	k.Out.Prompt(question + " [y/N] ")
+	k.Out.Question(question)
 	line, ok := k.ReadLine()
 	if !ok {
 		k.Out.Break()

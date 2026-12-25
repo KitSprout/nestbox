@@ -79,10 +79,6 @@ func confirmCommand(r *console.Run, _ console.Command, id string) int {
 	return ask(r, p, false)
 }
 
-// question asks for the yes or no after a statement that is not itself a
-// question of one line.
-const question = "Continue?"
-
 // ask states a pending change and asks the yes/no question, default no: a
 // statement of one line ends in [y/N], one of several is followed by the
 // question on a line of its own. own: the command made the change,
@@ -108,14 +104,14 @@ func ask(r *console.Run, p proposed, own bool) int {
 	}
 	if len(lines) == 1 && strings.HasSuffix(lines[0], "?") {
 		// A statement that is itself a question of one line is asked as it is.
-		r.Prose().Prompt(lines[0] + " [y/N] ")
+		r.Prose().Question(lines[0])
 	} else {
 		// A statement of several lines (a diff, a note), or one that is not
 		// a question, is read first; the question is a line of its own.
 		for _, l := range lines {
 			r.Prose().Line(0, 2, l)
 		}
-		r.Prose().Prompt(question + " [y/N] ")
+		r.Prose().Question(textfmt.Continue)
 	}
 	line, ok := r.ReadLine()
 	if !ok || !api.IsYes(line) || r.Signalled() {
