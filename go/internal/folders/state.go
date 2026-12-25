@@ -227,6 +227,7 @@ func (m *Module) applyState(a *change.Applying) {
 			}
 			// Enabling tries a service again that was held for a refused trust.
 			delete(m.trustRetried, sc.Short)
+			delete(m.trustMoved, sc.Short)
 			m.c.Services().Release(sc.Short, holdTrust)
 			m.c.Resolve(events.CodeFolderNeedsAction, sc.Short, holdTrust)
 			m.c.Publish(facts.SetEnabled(sc.Short, true))

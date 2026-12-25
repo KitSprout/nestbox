@@ -40,17 +40,42 @@ func TestTheTrustGoesWhereClaudeCodeSays(t *testing.T) {
 	}
 }
 
-func TestAFolderClaudeCodeTrustsAlreadyIsNotWritten(t *testing.T) {
-	w := newWorldAsking(t, func(_ context.Context, _ string, _ []string, dir string) (claudecli.Trust, error) {
-		return claudecli.Trust{Trusted: true, Root: dir}, nil // by a folder above it
-	})
-	p, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: w.dir("plain", "sub")})
-	if !strings.Contains(p.Statement, "Claude Code trusts the folder and everything under it already; it keeps that when the folder is removed.") {
+func TestWhatClaudeCodeTrustsAlreadyIsStatedSo(t *testing.T) {
+	w := newWorld(t)
+	web := w.dir("web")
+	w.writeGlobal(`{"projects":{"` + web + `":{"hasTrustDialogAccepted":true}}}`)
+	p, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: web})
+	if !strings.Contains(p.Statement, "Claude Code already trusts the folder and everything under it, except") {
 		t.Fatalf("%s", p.Statement)
 	}
+	// What the file says when the add is applied counts, not what it said then.
+	w.writeGlobal("{}")
 	w.confirm(p)
-	if w.state(p.ID) != "applied" || strings.Contains(w.readGlobal(), "hasTrustDialogAccepted") {
-		t.Fatalf("%s, written: %s", w.state(p.ID), w.readGlobal())
+	if !trustedIn(w.readGlobal(), web) {
+		t.Fatalf("written: %s", w.readGlobal())
+	}
+}
+
+// The repository of a linked worktree lies elsewhere; that of a bare one is
+// found only by asking.
+func TestAWorktreesTrustGoesToItsRepositoryAsClaudeCodeSays(t *testing.T) {
+	bare := ""
+	w := newWorldAsking(t, func(context.Context, string, []string, string) (claudecli.Trust, error) {
+		return claudecli.Trust{Root: bare}, nil
+	})
+	bare = w.dir("repos.git")
+	w.dir("repos.git", "worktrees", "wt")
+	wt := w.dir("wt")
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+filepath.Join(bare, "worktrees", "wt")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, r := w.propose(folders.OpAdd, folders.AddArgs{Path: wt})
+	if !r.OK || !strings.Contains(p.Statement, "the whole git repository at "+bare+",") {
+		t.Fatalf("%+v\n%s", r.Error, p.Statement)
+	}
+	w.confirm(p)
+	if !trustedIn(w.readGlobal(), bare) || len(w.h.Logs.Find("folders", "folders.trust", "", "")) != 0 {
+		t.Fatalf("written: %s", w.readGlobal())
 	}
 }
 
@@ -78,22 +103,52 @@ func TestWithoutAUsableAnswerTheDocumentedRuleDecidesAndTheLogSaysSo(t *testing.
 	}
 }
 
-// A service that was refused its trust: the place is asked for again.
-func TestARefusedTrustIsWrittenWhereClaudeCodeSaysNow(t *testing.T) {
-	root := ""
-	w := newWorldAsking(t, func(_ context.Context, _ string, _ []string, dir string) (claudecli.Trust, error) {
-		if root == "" {
-			return claudecli.Trust{Root: dir}, nil
+// The trust nestbox wrote is refused again: Claude Code is asked where it goes
+// now. A place inside the one the user agreed to takes its stead, and removal
+// takes that back; one that takes in more needs a person.
+func TestATrustRefusedTwiceIsMovedOnlyInsideWhatTheUserAgreedTo(t *testing.T) {
+	for name, c := range map[string]struct {
+		now   func(web, docs string) string
+		moved bool
+	}{
+		"inside": {func(_, docs string) string { return docs }, true},
+		"wider":  {func(web, _ string) string { return filepath.Dir(web) }, false},
+		"same":   {func(web, _ string) string { return web }, false},
+	} {
+		root := ""
+		w := newWorldAsking(t, func(context.Context, string, []string, string) (claudecli.Trust, error) {
+			return claudecli.Trust{Root: root}, nil
+		})
+		docs := w.dir("web", "docs")
+		web := filepath.Dir(docs)
+		root = web
+		short := w.add(docs, "")
+		root = c.now(web, docs)
+		w.c.Notify(core.NotifyTrustRefused, short)
+		w.h.Settle()
+		if len(w.h.EventsOf("folder_needs_action")) != 0 || !trustedIn(w.readGlobal(), web) {
+			t.Fatalf("%s: after one refusal: %s", name, w.readGlobal())
 		}
-		return claudecli.Trust{Root: root}, nil
-	})
-	docs := w.dir("web", "docs")
-	short := w.add(docs, "")
-	root = filepath.Dir(docs)
-	w.c.Notify(core.NotifyTrustRefused, short)
-	w.h.Settle()
-	if g := w.readGlobal(); !strings.Contains(g, `"`+root+`"`) {
-		t.Fatalf("written: %s", g)
+		w.c.Notify(core.NotifyTrustRefused, short)
+		w.h.Settle()
+		_, _, holds := w.h.Keeper.State()
+		if n := len(w.h.EventsOf("folder_needs_action")); (n == 0) != c.moved || (len(holds) == 0) != c.moved {
+			t.Fatalf("%s: %d events, holds %v", name, n, holds)
+		}
+		if !c.moved {
+			if g := w.readGlobal(); root != web && trustedIn(g, root) {
+				t.Fatalf("%s: trusted without a word: %s", name, g)
+			}
+			continue
+		}
+		if g := w.readGlobal(); !trustedIn(g, docs) || trustedIn(g, web) {
+			t.Fatalf("%s: %s", name, g)
+		}
+		w.do(folders.OpRemove, folders.RemoveArgs{Short: short, Now: true})
+		w.h.Settle()
+		if trustedIn(w.readGlobal(), docs) {
+			t.Fatalf("%s: the trust outlives the folder: %s", name, w.readGlobal())
+		}
 	}
 }
 

@@ -256,7 +256,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		return
 	}
 	if !decl.MayCall(caller.Class, op.Kind, call.TTY) {
-		call.Unattended = decl.MayCallUnattended(caller.Class, op, coredecl.KeyUnattended.Get(w.set))
+		call.Unattended = decl.MayCallUnattended(caller.Class, op, coredecl.KeyUnattended.Get(w.set) && !caller.Partial)
 		if !call.Unattended {
 			e := w.callerError(op)
 			if op.Unattended && caller.Class == decl.Terminal {

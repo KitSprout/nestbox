@@ -25,8 +25,8 @@ var KeyChangeExpiry = settings.Duration("changes.expiry", "24h", decl.Host,
 var KeyUnattended = settings.Bool("actions.unattended", false, decl.Host, settings.Confirm(decl.Confirmed),
 	settings.Doc("On: programs on this host may restart a folder, install updates and run a backup without a terminal."),
 	settings.Details("For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update run` and "+
-		"`nestbox backup run`, and nothing else. A command that a session runs stays refused; without a sandbox such a "+
-		"command can pose as a program of the host."),
+		"`nestbox backup run`, and nothing else. A command that a session runs stays refused, but one it leaves running in "+
+		"the background, whose parent has ended, counts as a program of the host."),
 	settings.Example("true", "Let a scheduled job restart a folder."))
 
 // The update keys shared by Claude Code's updates and nestbox's own, declared

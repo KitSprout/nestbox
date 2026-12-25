@@ -96,17 +96,17 @@ func RepoRoot(dir string) string {
 	}
 }
 
-// worktreeMain is the main checkout when root's .git file points into
-// <main>/.git/worktrees/<name>, otherwise root.
-func worktreeMain(root string) string {
+// gitFileTarget is the folder root's .git file points to, resolved; "" when the
+// file says none.
+func gitFileTarget(root string) string {
 	b, err := os.ReadFile(filepath.Join(root, ".git"))
 	if err != nil {
-		return root
+		return ""
 	}
 	line, _, _ := strings.Cut(string(b), "\n")
 	gitdir, ok := strings.CutPrefix(strings.TrimSpace(line), "gitdir:")
 	if !ok {
-		return root
+		return ""
 	}
 	gitdir = strings.TrimSpace(gitdir)
 	if !filepath.IsAbs(gitdir) {
@@ -115,10 +115,41 @@ func worktreeMain(root string) string {
 	if r, err := filepath.EvalSymlinks(gitdir); err == nil {
 		gitdir = r
 	}
+	return filepath.Clean(gitdir)
+}
+
+// Holds reports whether path is dir or lies below it.
+func Holds(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+}
+
+// worktreeMain is the main checkout when root's .git file points into
+// <main>/.git/worktrees/<name>, otherwise root.
+func worktreeMain(root string) string {
+	gitdir := gitFileTarget(root)
+	if gitdir == "" {
+		return root
+	}
 	worktrees := filepath.Dir(filepath.Clean(gitdir))
 	dotGit := filepath.Dir(worktrees)
 	if filepath.Base(worktrees) == "worktrees" && filepath.Base(dotGit) == ".git" {
 		return filepath.Dir(dotGit)
 	}
 	return root
+}
+
+// GitDir is where the .git file of the nearest repository above dir points: the
+// git folder of a linked worktree or a submodule, which lies in another
+// repository. "" when dir's repository has a .git folder, or there is none.
+func GitDir(dir string) string {
+	for d := dir; ; d = filepath.Dir(d) {
+		st, err := os.Stat(filepath.Join(d, ".git"))
+		if err == nil && st.IsDir() || err != nil && d == filepath.Dir(d) {
+			return ""
+		}
+		if err == nil && st.Mode().IsRegular() {
+			return gitFileTarget(d)
+		}
+	}
 }

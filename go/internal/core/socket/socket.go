@@ -43,6 +43,9 @@ type Caller struct {
 	// Why says, for a process that looks like a hook or a tool process
 	// but was not taken for one, which check it failed.
 	Why string
+	// Partial: not all of its ancestors could be read, so a Claude Code among
+	// them may have been missed.
+	Partial bool
 	// Hand marks a hook of a session the user opened by hand: a
 	// Claude Code session above it, of this user, whose parent is no
 	// service the keeper holds and no process the keeper started. Its class stays other; Session and Event are
@@ -217,8 +220,9 @@ func Identify(p proc.Proc, pid, uid int, data string, held Held, keeper int, rea
 	if err != nil {
 		return Caller{Class: decl.Other, PID: pid, UID: uid, Why: "its process could not be read"}
 	}
-	anc, _ := proc.Ancestors(p, pid)
+	anc, err := proc.Ancestors(p, pid)
 	c := Classify(append([]proc.Info{self}, anc...), uid, data, held, keeper)
+	c.Partial = err != nil
 	if c.Why == whyNoService && ready != nil && !ready() {
 		c.Why = WhyServicesUnknown
 	}

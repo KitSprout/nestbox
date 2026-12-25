@@ -112,14 +112,9 @@ func worker[T any](c core.Core, name string, fn func(context.Context) (T, error)
 // key's row says whether the key was there before nestbox wrote it; a key
 // that is trusted already is not written. done gets nil when both hops are
 // finished.
-// Where Claude Code itself said that it trusts the folder (already), as one
-// above it does, nothing is written either.
-func (m *Module) trustFor(short, key string, already bool, done func(error)) {
+func (m *Module) trustFor(short, key string, done func(error)) {
 	g := m.global()
-	worker(m.c, "trust_read", func(context.Context) (bool, error) {
-		was, err := g.trusted(key)
-		return was || already, err
-	}, func(was bool, err error) {
+	worker(m.c, "trust_read", func(context.Context) (bool, error) { return g.trusted(key) }, func(was bool, err error) {
 		if err != nil {
 			done(err)
 			return
@@ -143,10 +138,6 @@ func (m *Module) trustFor(short, key string, already bool, done func(error)) {
 		})
 		if err != nil {
 			done(err)
-			return
-		}
-		if was {
-			done(nil)
 			return
 		}
 		worker(m.c, "trust_write", func(ctx context.Context) (struct{}, error) { return struct{}{}, g.grant(ctx, key) },

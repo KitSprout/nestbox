@@ -15,7 +15,7 @@ import (
 // terminal --yes adds one without the question.
 func TestWhatAProgramWithoutATerminalMayDoAndAnAddWithoutTheQuestion(t *testing.T) {
 	scenario(t)
-	m, records, exe := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}})
+	m, records, exe := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}, Trust: `{"trusted":false,"directory":"/nowhere"}`})
 	m.startSystemService()
 	m.waitStatus()
 	m.stopSystemService()
@@ -34,6 +34,9 @@ func TestWhatAProgramWithoutATerminalMayDoAndAnAddWithoutTheQuestion(t *testing.
 		t.Fatalf("add --yes prints\n%s", out)
 	}
 	m.waitFolderOnline("web")
+	if m.logLines("folders.trust") == "" {
+		t.Fatal("an answer that names another folder is taken without a word")
+	}
 	if r := m.run("", nil, "restart", "web"); r.code != api.ExitNotAllowed || !strings.Contains(r.stderr, "actions.unattended") {
 		t.Fatalf("with the setting off: %+v", r)
 	}

@@ -54,12 +54,13 @@ type Module struct {
 	adding map[string]addingState // folders whose add is unfinished
 	// trustSaid holds, by real path, what Claude Code just said of its trust,
 	// while the add or the repair that asked goes on.
-	trustSaid    map[string]claudecli.Trust
+	trustSaid    map[string]string
 	onlineWait   map[string]onlineWait // adds and enables waiting for their service to come online
 	waiting      map[string]func()     // changes waiting for their folder to be idle, by change id
 	ready        map[string]bool       // waits that ended before their change was applied again
 	blocked      map[string]string     // folders whose passed expiry cannot be carried out, with why
 	trustRetried map[string]bool       // folders whose service refused the trust, once rewritten
+	trustMoved   map[string]bool       // those whose trust was then moved to where Claude Code said
 	expiryTimer  *core.Timer
 	missingTimer *core.Timer
 }
@@ -94,9 +95,10 @@ const holdTrust = "trust_refused"
 // takes up what a previous warden left unfinished.
 func (m *Module) Start(c core.Core) error {
 	m.c = c
-	m.trustSaid = map[string]claudecli.Trust{}
+	m.trustSaid = map[string]string{}
 	m.adding, m.onlineWait, m.waiting = map[string]addingState{}, map[string]onlineWait{}, map[string]func(){}
 	m.ready, m.blocked, m.trustRetried = map[string]bool{}, map[string]string{}, map[string]bool{}
+	m.trustMoved = map[string]bool{}
 
 	c.Contribute(core.FolderReader(readRecords))
 	c.Handle(OpList, m.listOp)
@@ -389,7 +391,9 @@ func (m *Module) onRestartHeld(data any) {
 
 // onTrustRefused: a service's Claude Code refused the trust nestbox wrote in
 // advance. The first time the trust is written again and the service tried
-// again; the second time the folder needs a person.
+// again. The second time Claude Code is asked where the trust goes now: a
+// place inside the one the user agreed to is taken in its stead, once; any
+// other, and any further refusal, needs a person.
 func (m *Module) onTrustRefused(data any) {
 	short, _ := data.(string)
 	path := m.c.Layout().Entry
@@ -400,20 +404,13 @@ func (m *Module) onTrustRefused(data any) {
 		}
 		path = e.Path
 	}
-	if m.trustRetried[short] {
-		m.c.Log().Info("folders.trust_refused", "the service refused the trust written for it", "folder", short)
-		m.c.Services().Hold(short, holdTrust)
-		m.c.Emit(events.CodeFolderNeedsAction, events.Occurrence{Folder: short, Key: holdTrust, Form: holdTrust,
-			Fields: map[string]string{"reason": holdTrust}})
-		return
-	}
-	m.trustRetried[short] = true
 	real, err := realPath(path)
 	if err != nil {
 		return
 	}
-	m.askTrust(real, func() {
-		key, _, err := m.trustKey(real)
+	if !m.trustRetried[short] {
+		m.trustRetried[short] = true
+		key, err := m.trustKeyOf(short, real)
 		if err != nil {
 			return
 		}
@@ -425,7 +422,57 @@ func (m *Module) onTrustRefused(data any) {
 					m.c.Log().WarnErr("folders.trust", logx.Code(err, "trust_write"), "the trust could not be written again", "folder", short)
 				}
 			})
+		return
+	}
+	m.c.Log().Info("folders.trust_refused", "the service refused the trust written for it", "folder", short)
+	m.c.Services().Hold(short, holdTrust)
+	person := func() {
+		m.c.Emit(events.CodeFolderNeedsAction, events.Occurrence{Folder: short, Key: holdTrust, Form: holdTrust,
+			Fields: map[string]string{"reason": holdTrust}})
+	}
+	if short == core.EntryFolder || m.trustMoved[short] {
+		person()
+		return
+	}
+	m.askTrust(real, func() {
+		was, err := m.trustKeyOf(short, real)
+		now, said := m.trustSaid[real]
+		if _, listed := m.find(short); !listed {
+			return
+		}
+		if err != nil || !said || now == was || !fsx.Holds(was, now) {
+			person()
+			return
+		}
+		m.trustMoved[short] = true
+		m.c.Log().Info("folders.trust", "Claude Code records the folder's trust in another place now; it is moved there", "folder", short,
+			"from", was, "to", now)
+		m.revokeFor(short, func(string) {
+			m.trustFor(short, now, func(err error) {
+				if err != nil {
+					person()
+					return
+				}
+				m.c.Services().Release(short, holdTrust)
+			})
+		})
 	})
+}
+
+// trustKeyOf is the key under which a listed folder's trust was recorded, else
+// the one the documented rule gives.
+func (m *Module) trustKeyOf(short, real string) (string, error) {
+	var row trustRow
+	var ok bool
+	err := m.c.Tx(func(tx txn) error {
+		var err error
+		row, ok, err = trustOf(tx, short)
+		return err
+	})
+	if err == nil && ok {
+		return row.Key, nil
+	}
+	return fsx.TrustKey(real)
 }
 
 // keepName makes sure a listed folder's short name is recorded as used.

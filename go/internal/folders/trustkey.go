@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
@@ -28,12 +27,11 @@ func WithTrustQuery(f TrustQuery) Option { return func(o *Options) { o.trust = f
 // trustKey is where the trust of a folder, given by its real path, is
 // recorded: where Claude Code said when it was just asked (askTrust), else by
 // its documented rule.
-func (m *Module) trustKey(real string) (key string, trusted bool, err error) {
-	if t, ok := m.trustSaid[real]; ok {
-		return t.Root, t.Trusted, nil
+func (m *Module) trustKey(real string) (string, error) {
+	if root, ok := m.trustSaid[real]; ok {
+		return root, nil
 	}
-	key, err = fsx.TrustKey(real)
-	return key, false, err
+	return fsx.TrustKey(real)
 }
 
 // askTrust asks Claude Code for its trust in the folder at real and runs then
@@ -57,18 +55,20 @@ func (m *Module) askTrust(real string, then func()) {
 			if r, rerr := realPath(t.Root); rerr == nil {
 				t.Root = r
 			}
-			if t.Root != real && !under(real, t.Root) {
-				err = errors.New("workspace-trust named a folder that does not hold this one")
+			// The repository of a linked worktree lies elsewhere, where its .git
+			// file points.
+			if gd := fsx.GitDir(real); !fsx.Holds(t.Root, real) && (gd == "" || !fsx.Holds(t.Root, gd)) {
+				err = errors.New("workspace-trust named a folder that has nothing to do with this one")
 			}
 		}
 		return t, err
 	}
 	worker(m.c, "trust_ask", ask, func(t claudecli.Trust, err error) {
 		if err != nil {
-			m.c.Log().Info("folders.trust", "Claude Code did not say where a folder's trust is recorded; its documented rule is followed",
+			m.c.Log().Info("folders.trust", "Claude Code gave no usable answer where a folder's trust is recorded; its documented rule is followed",
 				"reason", logx.CodeOf(err), "detail", err.Error())
 		} else {
-			m.trustSaid[real] = t
+			m.trustSaid[real] = t.Root
 			defer delete(m.trustSaid, real)
 		}
 		then()
@@ -95,11 +95,3 @@ func (m *Module) prepareAdd(r change.PlanRequest, done func()) {
 	}
 	m.askTrust(real, done)
 }
-
-// under reports whether path lies below dir.
-func under(path, dir string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && rel != ".." && !filepath.IsAbs(rel) && !hasDotDot(rel)
-}
-
-func hasDotDot(rel string) bool { return len(rel) >= 3 && rel[:3] == "../" }

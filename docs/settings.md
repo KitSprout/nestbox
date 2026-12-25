@@ -23,7 +23,7 @@ Settings of the host that belong to no larger group.
 
 ### `actions.unattended`
 
-For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update run` and `nestbox backup run`, and nothing else. A command that a session runs stays refused; without a sandbox such a command can pose as a program of the host.
+For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update run` and `nestbox backup run`, and nothing else. A command that a session runs stays refused, but one it leaves running in the background, whose parent has ended, counts as a program of the host.
 
 ```console
 # Let a scheduled job restart a folder.

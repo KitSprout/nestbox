@@ -175,20 +175,19 @@ func runAnswers(ctx context.Context, st *state) error {
 	if err := st.writeAbsent(ctx, writtenConsent, ccsettings.Path{consentKey}); err != nil {
 		return err
 	}
-	key, trusted, err := st.entryTrust(ctx, entry)
+	key, err := st.entryTrust(ctx, entry)
 	if err != nil {
 		return fmt.Errorf("the trust key of %s: %w", entry, err)
-	}
-	if trusted {
-		return nil
 	}
 	return st.writeAbsent(ctx, writtenEntryTrst, trustPath(key))
 }
 
-// entryTrust is where Claude Code records its trust in the entry's folder and
-// whether it trusts it already, as Claude Code says; without an answer its
-// documented rule decides.
-func (st *state) entryTrust(ctx context.Context, entry string) (key string, trusted bool, err error) {
+// entryTrust is where Claude Code records its trust in the entry's folder, as
+// Claude Code says; without an answer its documented rule decides.
+func (st *state) entryTrust(ctx context.Context, entry string) (key string, err error) {
+	if key, err = fsx.TrustKey(entry); err != nil {
+		return "", err
+	}
 	if st.claudeExe != "" {
 		c, err := st.cfg.Claude(st.claudeExe, append(st.cfg.claudeEnv(), "DISABLE_TELEMETRY=1"))
 		if q, ok := c.(interface {
@@ -196,14 +195,18 @@ func (st *state) entryTrust(ctx context.Context, entry string) (key string, trus
 		}); ok && err == nil {
 			t, err := q.WorkspaceTrust(ctx, entry)
 			if err == nil {
-				return t.Root, t.Trusted, nil
+				// Nobody is told of the entry's trust, so a place that takes
+				// in more than the documented one is not taken.
+				if root, err := fsx.RealPath(t.Root); err == nil && fsx.Holds(key, root) {
+					key = root
+				}
+				return key, nil
 			}
-			st.cfg.Log.Info("setup.trust", "Claude Code did not say where a folder's trust is recorded; its documented rule is followed",
+			st.cfg.Log.Info("setup.trust", "Claude Code gave no usable answer where a folder's trust is recorded; its documented rule is followed",
 				"detail", err.Error())
 		}
 	}
-	key, err = fsx.TrustKey(entry)
-	return key, false, err
+	return key, nil
 }
 
 // takeBack removes the value a "written:" row names when the record says

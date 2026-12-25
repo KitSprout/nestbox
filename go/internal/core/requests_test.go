@@ -120,6 +120,11 @@ func TestAnActionWithoutATerminalNeedsTheSetting(t *testing.T) {
 	if r := h.Call(coretest.Other(), false, coredecl.OpUpdateNw, nil); r.OK {
 		t.Fatal("a command a session runs may do it")
 	}
+	unsure := coretest.Terminal()
+	unsure.Partial = true
+	if r := h.Call(unsure, false, coredecl.OpUpdateNw, nil); r.OK {
+		t.Fatal("a caller whose ancestors could not all be read may do it")
+	}
 	if r := h.Call(coretest.Terminal(), false, coredecl.OpRevert, nil); r.OK || r.Error.Code != api.CodeNotAllowed {
 		t.Fatalf("a change without a terminal: %+v", r)
 	}
