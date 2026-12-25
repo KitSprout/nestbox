@@ -192,7 +192,10 @@ func TestOnlyTheChosenAnswerBringsTheMessagesIn(t *testing.T) {
 
 func TestTheTextNamesWhatWaitsAndHowLongTheUserWasSilent(t *testing.T) {
 	got := askText("web", 1, "docs", 47*time.Hour)
-	if !strings.Contains(got, `"web: 1 message waiting, from docs. No conversation here for 47 hours. Bring them in now?"`) {
+	if !strings.Contains(got, `"web: 1 message waiting, from docs. No conversation here for 47 hours. Bring it in now?"`) {
+		t.Error(got)
+	}
+	if got := askText("web", 2, "docs", 47*time.Hour); !strings.Contains(got, `2 messages waiting, from docs. No conversation here for 47 hours. Bring them in now?"`) {
 		t.Error(got)
 	}
 	for d, want := range map[time.Duration]string{time.Hour: "1 hour", 13*time.Hour + 59*time.Minute: "13 hours", 48 * time.Hour: "2 days", 80 * time.Hour: "3 days"} {

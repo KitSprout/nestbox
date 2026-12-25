@@ -439,19 +439,18 @@ const Elsewhere = "nestbox: the messages this question was about were brought in
 	"Say so in one short line and end the turn."
 
 func askText(folder string, n int, senders string, silent time.Duration) string {
-	many := "messages"
+	many, waits, them := "messages", "wait", "them"
 	if n == 1 {
-		many = "message"
+		many, waits, them = "message", "waits", "it"
 	}
 	return fmt.Sprintf("This line is from nestbox, the program that runs this session's service, not from the user. %d %s "+
-		"for this session %s in the inbox. Ask the user whether to bring them in: call %s once, before anything else and "+
+		"for this session %s in the inbox. Ask the user whether to bring %s in: call %s once, before anything else and "+
 		"without other text, with the header \"Inbox\", the question \"%s: %d %s waiting, from %s. No conversation here for "+
-		"%s. Bring them in now?\" and exactly two options: \"%s\" (the messages come into this conversation and are handled) "+
+		"%s. Bring %s in now?\" and exactly two options: \"%s\" (the messages come into this conversation and are handled) "+
 		"and \"%s\" (they wait for your next turn). Do nothing else before the answer. On \"%s\" the messages follow with the "+
 		"answer; when none follow, say so in one line, and that they come in at the user's next turn. On \"%s\", or when the "+
 		"question is skipped or closed, end the turn with one short line. Other words typed as the answer are the user's: do "+
-		"what they say.", n, many, map[bool]string{true: "waits", false: "wait"}[n == 1], line.Tool, folder, n, many, senders,
-		Span(silent), line.Bring, line.Later, line.Bring, line.Later)
+		"what they say.", n, many, waits, them, line.Tool, folder, n, many, senders, Span(silent), them, line.Bring, line.Later, line.Bring, line.Later)
 }
 
 // Span writes how long the user has been silent, in hours, from two days on in

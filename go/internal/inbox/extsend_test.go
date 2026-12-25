@@ -161,7 +161,19 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 		t.Fatalf("the extension's reply: %+v", row)
 	}
 	turn := w.turn("notes", "a")
-	contains(t, turn, `· reply to `+reply+` "main"]`)
+	// The answer is information, whatever its messages are taken as: words
+	// such as "send build to it" would set the same thing off again.
+	contains(t, turn, `· type: data · reply to `+reply+` "main"]`)
+	lacks(t, turn, "request from an extension")
+	w.ack("notes", "a")
+	w.install("ci", extension.HandlingTask, "send build to extension:ci", "notes")
+	again, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: extension.Credential(w.c.Layout(), "ci"), ReplyTo: reply, Text: "built twice"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	turn = w.turn("notes", "a")
+	contains(t, turn, again.ID+" from extension ci · type: data")
+	lacks(t, turn, "send build to")
 	w.ack("notes", "a")
 	if s := w.state(back.ID); s != "done" {
 		t.Fatalf("a reply had whole: %s", s)

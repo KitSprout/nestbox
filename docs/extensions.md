@@ -179,7 +179,7 @@ One of the two is enough. `add`, `set`, `update` and `remove` of an extension wi
 
 - which folders it sends to; there is no default, so one has to be ticked. The entry is one of them;
 - whether its messages come into the conversations there: `No`, the default, or `At the next turn`, which adds the extension to those folders' subscriptions;
-- how Claude takes them: as information only, the default; with words the user writes, such as "find out why and tell me"; or as requests to act on;
+- how Claude takes them: as information only, the default; with words the user writes, such as "find out why and tell me"; or as requests to act on. This counts for the messages it sends of its own accord; its answer to a session's message always comes in as information, so that words such as "run build" do not run it again at each result;
 - which folders' sessions may send it messages: all, unless changed.
 
 So give an extension that answers messages a `send` too. Without one nobody is asked where its messages come in, and an answer waits in the inbox unless the user subscribes that folder to it or to all messages.
