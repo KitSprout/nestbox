@@ -5,10 +5,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/view"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
@@ -48,6 +51,28 @@ func TestAClaudeCodeSettingIsWrittenWithItsRecordAndReverted(t *testing.T) {
 	w.confirmByCode(r)
 	if strings.Contains(readFile(t, w.Layout.UserSettings()), "defaultMode") {
 		t.Fatalf("not reverted:\n%s", readFile(t, w.Layout.UserSettings()))
+	}
+}
+
+// A plugin's id may have a dot in its name; the key that is there is changed,
+// with quotes round the name and without, and shown as it is written.
+func TestAClaudeCodeKeyWithADotInItsNameIsChangedWhereItIs(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{`enabledPlugins."x@my.market"`, "enabledPlugins.x@my.market"} {
+		w := newWorld(t, "")
+		writeFile(t, w.Layout.UserSettings(), `{"enabledPlugins": {"x@my.market": true}}`)
+		p := w.proposed(w.Call(coretest.Terminal(), true, changes.OpClaudeSet, changes.ClaudeSetArgs{User: true,
+			KeyPath: key, Value: json.RawMessage(`false`)}))
+		w.confirmByCode(p)
+		var doc map[string]map[string]any
+		if err := json.Unmarshal([]byte(readFile(t, w.Layout.UserSettings())), &doc); err != nil ||
+			!reflect.DeepEqual(doc, map[string]map[string]any{"enabledPlugins": {"x@my.market": false}}) {
+			t.Errorf("%s: the file holds %v, %v", key, doc, err)
+		}
+		s := w.show(coretest.Other(), view.ShowArgs{Folder: "web", Effective: true})
+		if !slices.ContainsFunc(s.Effective.Settings, func(x view.ShownSetting) bool { return x.Path == `enabledPlugins."x@my.market"` }) {
+			t.Errorf("shown: %+v", s.Effective.Settings)
+		}
 	}
 }
 

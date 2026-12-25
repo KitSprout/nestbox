@@ -165,7 +165,7 @@ func (s *launchd) restartApart(ctx context.Context) error {
 	return nil
 }
 
-func (s *launchd) reload(ctx context.Context) error {
+func (s *launchd) reload(ctx context.Context, _ bool) error {
 	// The loaded service keeps running from launchd's memory, so only a
 	// service that is not loaded needs bootstrapping; bootout would end the
 	// keeper and the warden that is calling.
@@ -231,3 +231,5 @@ func (b boot) remove(ctx context.Context) error {
 	}
 	return nil
 }
+
+func (s *launchd) bootTodo() string { return "" }

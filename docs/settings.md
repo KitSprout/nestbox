@@ -96,6 +96,8 @@ $ nestbox settings set report.tokens false
 
 The file is what starts nestbox with the host. The event `boot_file_changed` says what was found, whether the file is put back or not.
 
+After an update nestbox also writes the file of the new version where it differs; off: the earlier one stays until the next `nestbox install`.
+
 ```console
 # Only be told when the file changes.
 $ nestbox settings set system_service.restore false

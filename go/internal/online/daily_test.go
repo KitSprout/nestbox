@@ -151,6 +151,36 @@ func TestARestartOnRequestAndALaterCrashAreBothCountedWithTheTimeNotOnline(t *te
 	}
 }
 
+// Claude Code refuses a folder for some minutes after a planned restart that
+// changed the way it starts: the runs that end meanwhile are no fault of the
+// service. One that ends by itself later is.
+func TestTheRunsClaudeCodeRefusesAfterAPlannedRestartAreNotUnplanned(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	f.online("a")
+	f.h.Advance(minutes(5))
+	if r := f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: true}); !r.OK {
+		t.Fatalf("restart %+v", r.Error)
+	}
+	f.h.Settle()
+	for range 3 {
+		f.h.Keeper.Output("a", alreadyServed, "")
+		f.h.Advance(signalInterval)
+		f.h.Keeper.Exit("a", exitCannotRegister)
+		f.h.Settle()
+	}
+	f.online("a")
+	if row := f.mustRow("a", "2026-12-01"); row.Restarts != 4 || row.UnplannedRestarts != 0 {
+		t.Fatalf("restarts %d, unplanned %d; want 4 and 0", row.Restarts, row.UnplannedRestarts)
+	}
+	f.h.Keeper.Exit("a", 1)
+	f.h.Settle()
+	f.online("a")
+	if row := f.mustRow("a", "2026-12-01"); row.Restarts != 5 || row.UnplannedRestarts != 1 {
+		t.Fatalf("after a crash: restarts %d, unplanned %d; want 5 and 1", row.Restarts, row.UnplannedRestarts)
+	}
+}
+
 // A long network loss: the time held counts as offline; the trial starts
 // that end without the network (exit 69) are no restart and each starts the
 // service once; the start once the network is back is one planned restart.

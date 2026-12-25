@@ -97,7 +97,12 @@ case "$1 $2" in
 	rm -f "$st/rel/$3/assets/$4"; exit 0 ;;
 "api repos/"*)
 	case $2 in
-	*/git/ref/tags/*) t=${2##*/}; [ -f "$st/tags/$t" ] || exit 1; cat "$st/tags/$t"; exit 0 ;;
+	*/git/ref/tags/*)
+		t=${2##*/}
+		# The first $st/tag-fails reads fail, as while GitHub is slow.
+		n=$(cat "$st/tag-fails" 2>/dev/null || echo 0)
+		[ "$n" = 0 ] || { echo $((n - 1)) >"$st/tag-fails"; echo "HTTP 502" >&2; exit 1; }
+		[ -f "$st/tags/$t" ] || exit 1; cat "$st/tags/$t"; exit 0 ;;
 	esac ;;
 esac
 echo "stub: unhandled gh $*" >&2
@@ -287,6 +292,12 @@ expect_fail "publish: the template as it is" "not filled in" $rp 1.3.2 "$c2" "$o
 export GH_STUB_TAG_SHA=3333333333333333333333333333333333333333
 expect_fail "publish 1.4.0: the tag names another commit" "does not point at" $rp 1.4.0 "$c2" "$out"
 unset GH_STUB_TAG_SHA
+export RELEASE_TAG_WAIT=0
+echo 3 >"$GH_STUB/tag-fails"
+expect_ok "publish 1.4.1: the tag is read again when a read fails" $rp 1.4.1 "$c2" "$out"
+echo 99 >"$GH_STUB/tag-fails"
+expect_fail "publish 1.4.2: the tag cannot be read" "is published" $rp 1.4.2 "$c2" "$out"
+rm "$GH_STUB/tag-fails"
 expect_fail "publish: a short commit" "full" $rp 1.5.0 1234567 "$out"
 mkdir "$tmp/empty"
 expect_fail "publish: missing files" "missing" $rp 1.5.0 "$c2" "$tmp/empty"

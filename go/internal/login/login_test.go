@@ -626,18 +626,35 @@ func TestACodeNotGivenEndsATerminalRenewalAtOnceAndFreesTheLock(t *testing.T) {
 	}
 }
 
-func TestARenewalWhoseEarlierEndDidNotMoveIsNotJudgedRenewed(t *testing.T) {
+func TestARenewalThatMovedNeitherEndOfTheLoginLaterIsNotJudgedRenewed(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
 	_, end := f.renew(func(string) error {
-		// A valid login again, but its earlier end is where it was: a token
-		// refresh, not a renewal.
-		f.writeLogin(credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: rfc(earlier), Later: rfc(earlier.Add(time.Hour)),
+		// A valid login again, but it ends when it did: a token refresh, not a
+		// renewal.
+		f.writeLogin(credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: rfc(earlier), Later: rfc(earlier.Add(48 * time.Hour)),
 			Email: "acct1", Token: "t2"})
 		return nil
 	})
 	if strings.Contains(end, "Renewal done") || len(f.h.W.Waits("a")) != 0 {
 		t.Fatalf("end reply %q waits %+v", end, f.h.W.Waits("a"))
+	}
+}
+
+// Claude Code gives the earlier end to the day, so a second renewal on one
+// day moves only the later end.
+func TestARenewalThatMovedOnlyTheLaterEndOfTheLoginIsJudgedRenewed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	pid := f.service("a").PID
+	_, end := f.renew(func(string) error {
+		f.writeLogin(credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: rfc(earlier), Later: rfc(earlier.Add(49 * time.Hour)),
+			Email: "acct1", Token: "t2"})
+		return nil
+	})
+	f.h.Settle()
+	if !strings.Contains(end, "Renewal done") || f.service("a").PID == pid {
+		t.Fatalf("end reply %q; the service is %d, was %d", end, f.service("a").PID, pid)
 	}
 }
 

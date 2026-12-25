@@ -125,7 +125,7 @@
   "install.then-open-claude-app": "Then open the Claude app on your phone: the folder is under Code, Devices, your computer.",
   "install.mac-only": "Only on a Mac:",
   "install.optional": "optional",
-  "install.starts-folders-before-anyone": " to start the folders at boot, before anyone logs in, also run this. It asks for the administrator password once. On Linux the install sets this up.",
+  "install.starts-folders-before-anyone": " to start the folders at boot, before anyone logs in, also run this. It asks for the administrator password once. On Linux the install sets this up, or names the command to run where your account may not.",
   "install.keep-claude-code-stable": "Keep Claude Code on its stable channel",
   "install.nestbox-shows-change-asks": "Nestbox shows the change and asks before writing it.",
   "footer.nestbox-independent-tool-not": "Nestbox is an independent tool, not made by Anthropic. MIT licence.",

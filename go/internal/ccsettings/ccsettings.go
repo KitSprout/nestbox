@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -73,13 +74,55 @@ var (
 // Path is a key path: the keys from the file's top object down.
 type Path []string
 
-// ParsePath splits a dotted key path such as "permissions.defaultMode".
+// ParsePath splits a dotted key path such as permissions.defaultMode. A name
+// with a dot in it is in double quotes: enabledPlugins."x@my.market".
 func ParsePath(s string) (Path, error) {
-	p := Path(strings.Split(s, "."))
-	if err := p.check(); err != nil {
-		return nil, err
+	bad := logx.Code(fmt.Errorf("%s: %w", s, ErrBadPath), codeBadPath)
+	var p Path
+	for rest, more := s, true; more; {
+		var name string
+		if in, quoted := strings.CutPrefix(rest, `"`); quoted {
+			var after string
+			var closed bool
+			name, after, closed = strings.Cut(in, `"`)
+			rest, more = strings.CutPrefix(after, ".")
+			if !closed || !more && after != "" {
+				return nil, bad
+			}
+		} else {
+			name, rest, more = strings.Cut(rest, ".")
+		}
+		if name == "" {
+			return nil, bad
+		}
+		p = append(p, name)
 	}
 	return p, nil
+}
+
+// Find is the path p as the file holds it: names p gives with a dot in them and
+// no quotes round it, such as enabledPlugins.x@my.market, are taken together
+// where a key of that name is there. The part of p that is not there stays as it
+// is, and a path that is there as given is p.
+func (c Content) Find(p Path) Path {
+	d, err := c.doc()
+	if err != nil {
+		return p
+	}
+	best, found := p, 0 // found: how many of p's names the file holds
+	var look func(done, rest Path)
+	look = func(done, rest Path) {
+		if n := len(p) - len(rest); n > found {
+			best, found = append(slices.Clone(done), rest...), n
+		}
+		for n := 1; n <= len(rest); n++ {
+			if at := append(slices.Clone(done), strings.Join(rest[:n], ".")); d.get(at).Present {
+				look(at, rest[n:])
+			}
+		}
+	}
+	look(nil, p)
+	return best
 }
 
 func (p Path) check() error {
@@ -94,7 +137,17 @@ func (p Path) check() error {
 	return nil
 }
 
-func (p Path) String() string { return strings.Join(p, ".") }
+// String writes the path as ParsePath reads it, but for a name with both a dot
+// and a double quote, which has no written form.
+func (p Path) String() string {
+	names := slices.Clone(p)
+	for i, n := range names {
+		if strings.Contains(n, ".") {
+			names[i] = `"` + n + `"`
+		}
+	}
+	return strings.Join(names, ".")
+}
 
 // Value is the value at a key path, or its absence.
 type Value struct {
@@ -484,12 +537,12 @@ func Revert(c Content, r Record) (Reversal, error) {
 
 // Blocked returns the entry of a blacklist of key paths that covers p: the
 // entry itself, a key above it, or a key below it (writing a key would
-// replace what is below it).
+// replace what is below it). Quotes round a name count for nothing here.
 func Blocked(p Path, blacklist []string) (string, bool) {
+	key := strings.Join(p, ".") + "."
 	for _, e := range blacklist {
-		ep := strings.Split(e, ".")
-		n := min(len(ep), len(p))
-		if n > 0 && reflect.DeepEqual([]string(p[:n]), ep[:n]) {
+		covers := strings.ReplaceAll(e, `"`, "") + "."
+		if strings.HasPrefix(key, covers) || strings.HasPrefix(covers, key) {
 			return e, true
 		}
 	}

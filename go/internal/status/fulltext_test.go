@@ -180,7 +180,7 @@ func TestAFeatureThatIsOnShowsItsValues(t *testing.T) {
 
 func TestTheFullTextNamesTheSystemServiceOnTheStartAtBootLine(t *testing.T) {
 	d := fullDoc(t)
-	d.Host["start_at_boot"] = map[string]any{"state": "ok", "checked_at": "2026-12-01T08:00:00Z", "when": "none"}
+	d.Host["start_at_boot"] = map[string]any{"state": "ok", "checked_at": "2026-12-01T08:00:00Z", "when": "none", "todo": "nestbox autostart on"}
 	d.Host["system_service"] = map[string]any{"name": "nestbox.keeper.1a2b3c4d",
 		"definition": "/home/u/Library/LaunchAgents/nestbox.keeper.1a2b3c4d.plist"}
 	text := status.Text(d, time.UTC, 0)

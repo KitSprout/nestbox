@@ -78,7 +78,7 @@ func (s *s6) restart(ctx context.Context) error {
 func (s *s6) restartApart(ctx context.Context) error { return s.restart(ctx) }
 
 // reload has nothing to do: the run script reads the file when it starts.
-func (s *s6) reload(context.Context) error { return nil }
+func (s *s6) reload(context.Context, bool) error { return nil }
 
 func (s *s6) remove(ctx context.Context) error {
 	_, _ = s.cfg.Run(ctx, "s6-svc", "-d", s.cfg.S6Dir)
@@ -94,3 +94,5 @@ func (s *s6) definition() (string, string) { return filepath.Base(s.cfg.S6Dir), 
 
 // loadedFrom: one container holds one install.
 func (s *s6) loadedFrom(context.Context) (string, error) { return "", nil }
+
+func (s *s6) bootTodo() string { return "" }

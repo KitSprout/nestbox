@@ -82,6 +82,7 @@ type fakePlatform struct{ *sysservice.Fake }
 
 func (fakePlatform) Files(sysservice.Spec) []sysservice.File                   { return nil }
 func (fakePlatform) HasBootService() bool                                      { return false }
+func (fakePlatform) BootTodo() string                                          { return "" }
 func (fakePlatform) InstallBootService(context.Context, sysservice.Spec) error { return nil }
 func (fakePlatform) RemoveBootService(context.Context) error                   { return nil }
 func (p fakePlatform) RestartApart(ctx context.Context) error                  { return p.Restart(ctx) }

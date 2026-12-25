@@ -125,7 +125,7 @@
   "install.then-open-claude-app": "然後打開手機上的 Claude App，資料夾在 Code、Devices、你的電腦底下。",
   "install.mac-only": "只有 Mac 需要：",
   "install.optional": "選用",
-  "install.starts-folders-before-anyone": "要在開機後、沒人登入前就啟動資料夾，再執行這個指令。會問一次管理員密碼。Linux 安裝時已經設定好。",
+  "install.starts-folders-before-anyone": "要在開機後、沒人登入前就啟動資料夾，再執行這個指令。會問一次管理員密碼。Linux 安裝時已經設定好；你的帳號沒有權限時，會說明要執行哪個指令。",
   "install.keep-claude-code-stable": "讓 Claude Code 使用穩定通道",
   "install.nestbox-shows-change-asks": "Nestbox 會先顯示要改的內容，你確認後才寫入。",
   "footer.nestbox-independent-tool-not": "Nestbox 是獨立的工具，不是 Anthropic 製作的。MIT 授權。",

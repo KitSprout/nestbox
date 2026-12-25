@@ -522,7 +522,7 @@ func (m *Module) onService(ch facts.Change) {
 		s.pending, s.pendingBy = "", ""
 		if reason != "" {
 			s.lastRestart = restartRecord{At: s.started, Reason: reason, By: by}
-			m.countRestart(ch.Key, reason)
+			m.countRestart(ch.Key, reason, s.verdict.Reason == reasonAlreadyServed)
 		}
 		s.offline, s.ordered, s.cutFrom = time.Time{}, false, time.Time{}
 		m.save(ch.Key) // the verdict recorded from now on is this run's
@@ -1600,7 +1600,7 @@ func (m *Module) trialConnected(folder string, s *folderState) {
 	m.c.Services().Release(folder, reasonUnreachable)
 	m.c.Services().CancelWait(folder, whenidle.Restart, "")
 	s.lastRestart = restartRecord{At: s.started, Reason: restartNetworkRecovered}
-	m.countRestart(folder, restartNetworkRecovered)
+	m.countRestart(folder, restartNetworkRecovered, false)
 	m.save(folder)
 	m.c.Log().Info("online.hold", "the trial start reached the backend; the hold ended", "folder", folder)
 }

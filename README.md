@@ -66,7 +66,7 @@ Run it in a terminal. It downloads this host's binary, checks it against `SHA256
 If `~/.local/bin` is not on your `PATH`, install says whether a new terminal (on Linux, a new log-in) will find `nestbox`, or which line to add to which startup file.
 
 - **Needs** macOS, or Linux with systemd (amd64 or arm64), and a Claude account that can use Remote Control. A host that is asleep is not served.
-- **On a Mac**, folders start at boot only after `nestbox autostart on`; on Linux, install sets this up.
+- **On a Mac**, folders start at boot only after `nestbox autostart on`; on Linux, install sets this up, or names the command to run where your account may not.
 
 <details>
 <summary><b>By hand</b>: download the binary for your system from Releases</summary>

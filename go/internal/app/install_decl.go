@@ -55,7 +55,7 @@ func (installModule) Declare(d *decl.Decl) {
 		Synopsis: "nestbox autostart on",
 		Kind:     decl.CommandInstall, Group: "install", NoFields: true,
 		Help: "Start nestbox at boot on macOS: install the system service that starts it before anyone logs in; it asks for the " +
-			"administrator password. Elsewhere start at boot comes with the system service and nothing changes."})
+			"administrator password. Elsewhere start at boot comes with the system service and nothing changes; on Linux, where your account may not run services without a login, it names the command to run."})
 	d.Command(decl.Command{Name: "autostart off", Brief: "stop starting nestbox at boot",
 		Examples: []decl.Example{
 			{Line: "nestbox autostart off", Doc: "Stop starting nestbox at boot."},

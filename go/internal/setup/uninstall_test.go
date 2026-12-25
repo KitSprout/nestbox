@@ -3,6 +3,7 @@ package setup
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,7 +171,7 @@ func TestUninstallNeedsARealTerminal(t *testing.T) {
 	m.mustRun()
 	cfg := m.cfg
 	cfg.Terminal, cfg.In = false, strings.NewReader("y"+"\n")
-	if err := Uninstall(context.Background(), cfg, UninstallOptions{}); err != ErrNoTerminal {
+	if err := Uninstall(context.Background(), cfg, UninstallOptions{}); !errors.Is(err, ErrNoTerminal) {
 		t.Fatalf("err = %v, want ErrNoTerminal", err)
 	}
 	if m.globalDoc()["remoteDialogSeen"] != true {

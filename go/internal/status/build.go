@@ -147,20 +147,21 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 }
 
 // hostDefaults fills the host's fields: the schema, the name, the
-// version, the keeper, the limits, the time and the summary of the folders'
-// states.
+// version, the keeper, the limits, the time and the summary: the host's own
+// state, which is the entry's. A folder that needs something says so itself.
 func hostDefaults(c core.Core, s *section, folders []map[string]any, now time.Time) {
 	s.put("schema", SchemaVersion, sourceStatus, now)
 	s.put("name", c.Host(), sourceProgram, now)
 	s.put("nestbox_version", c.Version(), sourceProgram, now)
 	s.put("observed_at", now, sourceStatus, now)
 
-	var states []string
+	summary := StateUnknown
 	for _, f := range folders {
-		st, _ := f["state"].(string)
-		states = append(states, st)
+		if st, _ := f["state"].(string); f["short"] == core.EntryFolder && st != "" {
+			summary = st
+		}
 	}
-	s.put("summary", Summary(states), sourceStatus, now)
+	s.put("summary", summary, sourceStatus, now)
 
 	k := c.Facts().Keeper()
 	keeper := map[string]any{"state": k.State, "since": nil}

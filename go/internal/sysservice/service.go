@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"regexp"
 	"runtime"
 	"strings"
@@ -173,6 +174,10 @@ type Config struct {
 	// AccountHome is the home of the account in the user database, which
 	// the default data location is worked out from; empty: the real one.
 	AccountHome string
+	// User is the account whose lingering starts a systemd user service with
+	// the host; empty: the one this process runs as. LingerDir is where
+	// systemd keeps who has it; empty: /var/lib/systemd/linger.
+	User, LingerDir string
 
 	names Names // worked out by New
 }
@@ -196,8 +201,9 @@ type backend interface {
 	// restartApart asks for a restart that ends the caller, apart from it
 	// and without waiting: an error only when it could not be asked for.
 	restartApart(ctx context.Context) error
-	// reload makes the system service manager know a file that was put back.
-	reload(ctx context.Context) error
+	// reload makes the system service manager know a file that was written;
+	// back says that it was put back, so what install set for it is set again.
+	reload(ctx context.Context, back bool) error
 	// bootService is the administrator-level part, nil where there is none.
 	bootService() bootService
 	// definition is the system service's name and its definition file.
@@ -206,6 +212,9 @@ type backend interface {
 	// for a loaded system service of this name; "" when none is loaded or
 	// the manager names none.
 	loadedFrom(ctx context.Context) (string, error)
+	// bootTodo is the command that makes the system service start with the
+	// host, "" when it does or bootService is for it.
+	bootTodo() string
 }
 
 // bootService is the macOS boot system service: install and remove need
@@ -257,6 +266,14 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.AccountHome == "" {
 		cfg.AccountHome = accountHome()
 	}
+	if cfg.User == "" {
+		if u, err := user.Current(); err == nil {
+			cfg.User = u.Username
+		}
+	}
+	if cfg.LingerDir == "" {
+		cfg.LingerDir = "/var/lib/systemd/linger"
+	}
 	cfg.names = namesFor(cfg)
 	switch cfg.Env {
 	case layout.HAAddon:
@@ -284,6 +301,11 @@ func (m *Manager) RestartApart(ctx context.Context) error { return m.b.restartAp
 // Files returns the start-at-boot files of spec: the keeper's definition and,
 // on macOS, the boot system service's definition.
 func (m *Manager) Files(spec Spec) []File { return m.b.files(spec) }
+
+// BootTodo is the command a person has to run for the system service to start
+// with the host and outlive their login, "" when nothing is left to do or the
+// boot system service is for it (HasBootService).
+func (m *Manager) BootTodo() string { return m.b.bootTodo() }
 
 // HasBootService reports whether this platform has an administrator-level
 // boot system service to offer (macOS).

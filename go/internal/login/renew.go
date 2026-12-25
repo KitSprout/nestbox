@@ -50,8 +50,8 @@ type renewal struct {
 	hadFile  bool
 	keychain bool // logged in with no login file to copy
 	// The login before, which a success is judged against.
-	beforeValid   bool
-	beforeEarlier *time.Time
+	beforeValid bool
+	before      claudecli.Auth // the login before, when it was valid
 }
 
 // waitingStart is a renewal start that waits for a usage read to end.
@@ -167,7 +167,7 @@ func (m *Module) begin(call *core.Call) {
 		})
 	}
 	r := &renewal{by: by, name: name, session: session, since: m.c.Now(), phase: phaseStarting, release: release, claude: claude,
-		beforeValid: m.state == StateValid, beforeEarlier: m.auth.Earlier}
+		beforeValid: m.state == StateValid, before: m.auth}
 	m.ren = r
 	m.c.Publish(facts.SetRestartBlock(Name, true))
 	m.c.Log().Info("login.renew", "a renewal begins", "by", by)
@@ -306,15 +306,15 @@ func codeProblem(code string) string {
 // codeIn is what the code worker gets. The code lives only here and in the
 // login command.
 type codeIn struct {
-	sess          claudecli.LoginSession
-	code          logx.Secret
-	claude        claudecli.Claude
-	creds         string
-	backup        string
-	data          []byte
-	hadFile       bool
-	beforeValid   bool
-	beforeEarlier *time.Time
+	sess        claudecli.LoginSession
+	code        logx.Secret
+	claude      claudecli.Claude
+	creds       string
+	backup      string
+	data        []byte
+	hadFile     bool
+	beforeValid bool
+	before      claudecli.Auth // the login before, when it was valid
 }
 
 // codeOut is how the renewal ended.
@@ -363,7 +363,7 @@ func (m *Module) codeOp(call *core.Call) {
 	m.c.Log().Info("login.renew", "the code was given (not logged)", "by", r.by)
 	call.Later()
 	in := codeIn{sess: r.sess, code: logx.Secret(code), claude: r.claude, creds: credentialsPath(m.c.Layout()),
-		backup: r.backup, data: r.data, hadFile: r.hadFile, beforeValid: r.beforeValid, beforeEarlier: r.beforeEarlier}
+		backup: r.backup, data: r.data, hadFile: r.hadFile, beforeValid: r.beforeValid, before: r.before}
 	core.Go(m.c, "login.renew_code", codeWorkerTimeout, in, doCode, func(out codeOut, err error) {
 		if err != nil {
 			out = codeOut{outcome: "unknown", why: "the renewal's end could not be awaited", readErr: err}
@@ -420,9 +420,10 @@ func doCode(ctx context.Context, in codeIn) (codeOut, error) {
 	return out, nil
 }
 
-// renewedBy: the login changed in the renewal: a valid claude.ai login whose
-// earlier end is later than before (or there was no valid login before),
-// and for a file login a changed file.
+// renewedBy: the login changed in the renewal: a valid claude.ai login of whose
+// two ends one is later than before (or there was no valid login before), and
+// for a file login a changed file. Claude Code gives the earlier end to the
+// day, so a second renewal on one day moves the later one only.
 func renewedBy(in codeIn, a claudecli.Auth) bool {
 	if !a.Valid() {
 		return false
@@ -433,10 +434,11 @@ func renewedBy(in codeIn, a claudecli.Auth) bool {
 			return false
 		}
 	}
-	if !in.beforeValid || in.beforeEarlier == nil {
+	if !in.beforeValid || in.before.Earlier == nil {
 		return true
 	}
-	return a.Earlier != nil && a.Earlier.After(*in.beforeEarlier)
+	later := func(now, before *time.Time) bool { return now != nil && before != nil && now.After(*before) }
+	return later(a.Earlier, in.before.Earlier) || later(a.Later, in.before.Later)
 }
 
 // finished ends the renewal: the login judged by the read at its end, and

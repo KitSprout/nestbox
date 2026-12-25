@@ -169,10 +169,12 @@ var commands = []decl.Command{
 		Examples: []decl.Example{
 			{Line: "nestbox settings claude-set model sonnet --user", Doc: "Set the model in your user settings."},
 			{Line: `nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes`, Doc: "Allow one command in one folder."},
+			{Line: `nestbox settings claude-set 'enabledPlugins."helper@my.market"' false --folder notes`, Doc: "Turn a plugin off in one folder."},
 			{Line: "nestbox settings claude-set model --remove --folder notes", Doc: "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies."},
 		},
 		Details: "It shows the file and the lines that change, and asks before it writes. Name one place (`--user`, " +
 			"`--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).\n\n" +
+			"In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.\n\n" +
 			"The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered " +
 			"by `blacklist.settings` is never written.",
 		Kind: decl.CommandChange, Op: OpClaudeSet, Group: "settings",

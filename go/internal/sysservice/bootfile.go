@@ -1,6 +1,7 @@
 package sysservice
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,9 @@ const (
 	Match   State = iota // the file is what install wrote
 	Missing              // the file does not exist
 	Changed              // the file differs from what install wrote
+	// Outdated: the file is as recorded, by an earlier version of nestbox;
+	// this one writes another content.
+	Outdated
 )
 
 func (s State) String() string {
@@ -27,6 +31,8 @@ func (s State) String() string {
 		return "missing"
 	case Changed:
 		return "changed"
+	case Outdated:
+		return "outdated"
 	}
 	return fmt.Sprintf("State(%d)", int(s))
 }
@@ -59,8 +65,14 @@ func (m *Manager) Check(spec Spec, rec Recorded) ([]Finding, error) {
 		switch {
 		case !exists:
 			st = Missing
+		case bytes.Equal(data, f.Content):
+			if f.Restorable && Hash(data) != want { // written anew, not yet recorded
+				st = Outdated
+			}
 		case Hash(data) != want:
 			st = Changed
+		case f.Restorable:
+			st = Outdated
 		}
 		out = append(out, Finding{File: f, State: st})
 	}
@@ -88,5 +100,5 @@ func (m *Manager) Restore(ctx context.Context, f Finding) error {
 	if err := fsx.WriteFile(f.File.Path, f.File.Content, mode); err != nil {
 		return err
 	}
-	return m.b.reload(ctx)
+	return m.b.reload(ctx, f.State != Outdated)
 }

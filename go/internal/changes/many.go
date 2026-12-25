@@ -192,7 +192,7 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 		}
 	}
 	for i, t := range targets {
-		row := SaveRow{Folder: t.folder, Key: t.key.Name(), When: m.whenOf(t, p),
+		row := SaveRow{Folder: t.folder, Key: t.key.Name(), When: m.whenOf(t, p, cur, next),
 			Old: values.Listed(values.Text(t.key, cur, t.folder)), New: values.Listed(values.Text(t.key, next, t.folder))}
 		if t.service == core.EntryFolder {
 			row.Folder = core.EntryFolder
@@ -334,7 +334,7 @@ func (m *Module) claudeOwn(cc claudeContent) (ccsettings.Value, error) {
 	if err != nil {
 		return ccsettings.Value{}, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", f.Path, err))
 	}
-	v, err := content.Get(path)
+	v, err := content.Get(content.Find(path))
 	if err != nil {
 		return ccsettings.Value{}, change.Refuse("settings_file_invalid", fmt.Sprintf("%s is not valid JSON or not an object; "+
 			"nothing was changed: %v", f.Path, err))
@@ -363,9 +363,9 @@ func meanwhile(key, folder, now string) error {
 	return change.Refuse("changed_since", fmt.Sprintf("%s was changed meanwhile and is %s now; nothing was changed.", settingOf(key, folder), now))
 }
 
-// whenOf says when a setting of p takes effect, and notes the services that
-// restart for it.
-func (m *Module) whenOf(t target, p *many) string {
+// whenOf says when a setting of p takes effect, the settings going from cur to
+// next, and notes the services that restart for it.
+func (m *Module) whenOf(t target, p *many, cur, next *settings.Set) string {
 	switch t.key.Effect() {
 	case decl.AtNextStart:
 		return "when a service next starts"
@@ -375,16 +375,56 @@ func (m *Module) whenOf(t target, p *many) string {
 	default:
 		return "now"
 	}
-	for _, f := range m.c.Facts().Folders() {
-		_, runs := m.c.Facts().Spec(f)
-		if runs && (t.service == "" || t.service == f) && !slices.Contains(p.Restarts, f) {
+	reached, all := []string{t.service}, false
+	if t.service == "" {
+		reached, all = m.reachedBy(t.key, cur, next)
+	}
+	for _, f := range reached {
+		if _, runs := m.c.Facts().Spec(f); runs && !slices.Contains(p.Restarts, f) {
 			p.Restarts = append(p.Restarts, f)
 		}
 	}
-	if t.service == "" {
+	switch {
+	case all:
 		return "restarts every service when idle"
+	case len(reached) == 0:
+		return "now"
 	}
-	return "restarts " + t.service + " when idle"
+	return "restarts " + strings.Join(reached, ", ") + " when idle"
+}
+
+// reachedBy are the enabled folders, the entry among them, where the host's
+// key k changes the value in effect from cur to next, and whether that is every
+// one: one with a value of its own keeps it. A key that no folder's key stands
+// over reaches every one.
+func (m *Module) reachedBy(k decl.Key, cur, next *settings.Set) (out []string, all bool) {
+	var over []decl.Key
+	for _, d := range m.c.Declarations() {
+		for _, x := range d.Keys() {
+			if p, ok := x.(settings.Placed); ok && p.Parent() == k.Name() {
+				over = append(over, x)
+			}
+		}
+	}
+	folders := slices.DeleteFunc(slices.Clone(m.c.Facts().Folders()), func(f string) bool {
+		enabled, _ := m.c.Facts().Enabled(f)
+		return !enabled
+	})
+	if len(over) == 0 {
+		return folders, true
+	}
+	for _, f := range folders {
+		scope := decl.Folder
+		if f == core.EntryFolder {
+			scope = decl.Entry
+		}
+		if slices.ContainsFunc(over, func(x decl.Key) bool {
+			return x.Scope() == scope && values.Text(x, cur, f) != values.Text(x, next, f)
+		}) {
+			out = append(out, f)
+		}
+	}
+	return out, len(out) == len(folders)
 }
 
 // counts is "1 setting", "3 settings".
