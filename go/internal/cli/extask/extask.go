@@ -465,7 +465,7 @@ func (n *asked) messages(name, row string) {
 		cur := max(slices.Index([]string{extension.HandlingData, extension.HandlingTask, extension.HandlingRequest}, s.Handling), 0)
 		i, ok := n.Pick("How does Claude take its messages?", "Information only: nothing is asked of Claude. Handled as I write "+
 			"here: each message comes with your words about what to do with it. Requests: Claude acts on what the message asks, "+
-			"as on a request from another conversation. Its answer to a message is information in every case.", items, cur)
+			"as on a request from another conversation. What it replies to a conversation's message is information in every case.", items, cur)
 		switch {
 		case !ok:
 		case items[i] == data:
