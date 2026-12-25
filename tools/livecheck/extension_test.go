@@ -100,9 +100,9 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 	case line == "extensions --json":
 		rows := []any{}
 		if e.added {
-			rows = append(rows, map[string]any{"name": extName, "state": "ok", "reason": ""})
+			rows = append(rows, map[string]any{"name": extName, "state": "ok", "reason": nil})
 		}
-		b, _ := json.Marshal(map[string]any{"schema": 1, "extensions": rows})
+		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": rows})
 		return ok(string(b))
 	case strings.HasPrefix(line, "extensions update "):
 		if !e.late {

@@ -32,7 +32,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox extensions", Doc: "List the installed extensions and whether each can be used."},
 		},
 		Synopsis: "nestbox extensions",
-		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Listing{},
+		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Listing{}, Schema: 2, Verbose: []string{"rows.docs", "rows.commands.help"},
 		JSONNote: "The commands are given with their arguments, options and columns, so that another program can offer " +
 			"their queries and lay out the rows: `nestbox <name> <command> --json` answers with `rows`, each row holding " +
 			"the columns, or, for a command without `output`, with `text`.",
@@ -41,7 +41,7 @@ func (*Module) Declare(d *decl.Decl) {
 		Details: "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its " +
 			"manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer " +
 			"nestbox, or when a message or a report was not taken, which holds up nothing else; the reason says which.",
-		List: &decl.List{Rows: "extensions", Empty: "No extensions installed.", Columns: []decl.Column{
+		List: &decl.List{Rows: "rows", Empty: "No extensions installed.", Columns: []decl.Column{
 			{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"}, {Head: "STATE", Field: "state"},
 			{Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions add", Brief: "add an extension", Cancelled: "Not added.",
@@ -69,7 +69,7 @@ func (*Module) Declare(d *decl.Decl) {
 		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Available{}, Schema: 2,
 		Help: "List the extensions this version of nestbox adds by name, each with what it is for. The list only points to " +
 			"each one's own repository; any other extension is added by its address or its folder.",
-		List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{
+		List: &decl.List{Rows: "rows", Empty: "No extensions listed.", Columns: []decl.Column{
 			{Head: "NAME", Field: "name"}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions update", Brief: "update extensions to their latest version, or take one back",
 		Cancelled: "Not updated.",

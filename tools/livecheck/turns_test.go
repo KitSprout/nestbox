@@ -85,7 +85,7 @@ func (f *turnFake) session(folder, id string, n int) *sessionRow {
 	}
 	r := f.rows[folder][0]
 	r.Turns++
-	r.Activity = "turn"
+	r.Activity = "working"
 	f.busy[folder] = f.busyFor
 	at := f.l.clk.Now().UTC()
 	r.LastSignalAt = &at
@@ -212,7 +212,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 		folder := strings.Fields(line)[2]
 		var rows []sessionRow
 		for _, r := range f.rows[folder] {
-			if r.Activity == "turn" {
+			if r.Activity == "working" {
 				if f.busy[folder] > 0 {
 					f.busy[folder]--
 				} else {
@@ -229,7 +229,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 			f.listLag[folder]--
 		}
 		return ok(js(map[string]any{"schema": 1, "host": f.l.cfg.HostName, "truncated": false, "total": len(rows),
-			"sessions": append([]sessionRow{}, rows...)}))
+			"rows": append([]sessionRow{}, rows...)}))
 	case line == "sessions":
 		out := "ADDRESS          TITLE  STATE  CONTEXT  CACHE  LAST ACTIVE\n"
 		for _, folder := range []string{entryName, workName, mailName} {
@@ -250,7 +250,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 		for _, rows := range f.rows {
 			for _, r := range rows {
 				if str(r.Address) == addr || r.ID == addr {
-					return ok(js(map[string]any{"schema": 1, "sessions": []sessionRow{*r}}))
+					return ok(js(map[string]any{"schema": 2, "rows": []sessionRow{*r}}))
 				}
 			}
 		}
@@ -321,10 +321,10 @@ func TestTheTurnStepsRunBetweenAddAndDisable(t *testing.T) {
 	if code := l.Run(context.Background()); code != 0 {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
-	order := []string{"nestbox add", "nestbox sessions --folder entry --json", "nestbox logs --comp core --folder entry --since 2m --json",
-		"nestbox sessions nb-live/entry/1 --json",
+	order := []string{"nestbox add", "nestbox sessions --folder entry --verbose --json", "nestbox logs --comp core --folder entry --since 2m --json",
+		"nestbox sessions nb-live/entry/1 --verbose --json",
 		"nestbox changes confirm k3m9", "nestbox settings set blacklist.settings []", "nestbox inbox --folder work --json",
-		"nestbox sessions --folder work --json", "nestbox inbox --all --json", "nestbox disable work"}
+		"nestbox sessions --folder work --verbose --json", "nestbox inbox --all --json", "nestbox disable work"}
 	i := 0
 	for _, c := range w.calls {
 		if i < len(order) && strings.HasPrefix(c, order[i]) {
@@ -414,7 +414,7 @@ func TestTurnEnded(t *testing.T) {
 		done bool
 	}{
 		{"unchanged", sessionRow{ID: "a", Turns: 1, Activity: "idle", Context: &contextUse{ResponseAt: at}}, false},
-		{"under way", sessionRow{ID: "a", Turns: 2, Activity: "turn"}, false},
+		{"under way", sessionRow{ID: "a", Turns: 2, Activity: "working"}, false},
 		{"ended", sessionRow{ID: "a", Turns: 2, Activity: "idle"}, true},
 		{"a newer reply, the prompt not counted", sessionRow{ID: "a", Turns: 1, Activity: "idle",
 			Context: &contextUse{ResponseAt: at.Add(time.Second)}}, true},
@@ -467,7 +467,7 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("absent: %v", p)
 	}
 
-	one := `{"schema":1,"host":"nb-live","observed_at":"2026-12-18T09:02:00Z","truncated":false,"total":1,"sessions":[` +
+	one := `{"schema":1,"host":"nb-live","observed_at":"2026-12-18T09:02:00Z","truncated":false,"total":1,"rows":[` +
 		`{"id":"cse_01","address":"nb-live/entry/1","title":null,"folder":"entry","kind":"service","state":"active",` +
 		`"activity":"idle","last_signal_at":"2026-12-18T09:00:06Z","started_at":"2026-12-18T08:59:00Z","ended_at":null,` +
 		`"turns":1,"model":"claude-haiku-4-5-20251001","context":{"used_tokens":32062,"window_tokens":200000,` +
@@ -557,7 +557,7 @@ func TestThePlanWithAndWithoutTheTurnSteps(t *testing.T) {
 				t.Errorf("turns %v: the prompt %q shown %v", on, p, !on)
 			}
 		}
-		for _, want := range []string{"PAUSE: give the entry's session", "sessions --folder entry --json every 5s, up to 10m0s",
+		for _, want := range []string{"PAUSE: give the entry's session", "sessions --folder entry --verbose --json every 5s, up to 10m0s",
 			"changes confirm <id>  [terminal, yes typed]", "settings set blacklist.settings []", "inbox --all --json",
 			"turn 4: work reads the message and replies"} {
 			if strings.Contains(plan, want) != on {

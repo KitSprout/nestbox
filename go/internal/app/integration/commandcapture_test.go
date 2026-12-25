@@ -85,6 +85,11 @@ func both(args ...string) []capRun {
 	return []capRun{plain(args...), plain(append(slices.Clone(args), "--json")...)}
 }
 
+// levels is both, and the --json form with the fields of --verbose too.
+func levels(args ...string) []capRun {
+	return append(both(args...), plain(append(slices.Clone(args), "--json", "--verbose")...))
+}
+
 func lazy(f func(s *capStage) []string, opts ...func(*capRun)) capRun {
 	r := capRun{args: f}
 	for _, o := range opts {
@@ -156,13 +161,13 @@ func capTable() []capForm {
 		{name: "events", runs: join(both("events"), both("events", "--all"), []capRun{plain("events", "-q"),
 			failing([]int{exitUsage}, "events", "-q", "--json")}, atWidths("events"), atWidths("events", "--all"))},
 		{name: "folders", runs: join(both("folders"), []capRun{plain("folders", "-q")})},
-		{name: "folders history", runs: join(both("folders", "history"), []capRun{plain("folders", "history", "--json", "--verbose"),
-			plain("folders", "history", "--json", "--fields", "folder,restarts")},
+		{name: "folders history", runs: join(levels("folders", "history"), []capRun{plain("folders", "history", "--json", "--fields", "folder,restarts")},
 			both("folders", "history", "--folder", "web", "--since", "7d", "--until", "1h"))},
 		{name: "folders states", runs: join(both("folders", "states"),
 			both("folders", "states", "--folder", "web", "--since", "7d", "--until", "1m"))},
 		{name: "sessions", runs: join(both("sessions"), both("sessions", "--folder", "web"),
-			both("sessions", "--all"), both("sessions", "--since", "1d", "--until", "1h", "--title", "hi", "--state", "active"),
+			levels("sessions", "--all"), []capRun{plain("sessions", "--json", "--fields", "address,context.percent"), failing([]int{exitUsage}, "sessions", "--json", "--fields", "nosuch")},
+			both("sessions", "--since", "1d", "--until", "1h", "--title", "hi", "--state", "active"),
 			[]capRun{lazy(func(s *capStage) []string { return []string{"sessions", s.entryAddr} }),
 				lazy(func(s *capStage) []string { return []string{"sessions", s.entryAddr, "--json"} }),
 				plain("sessions", "-q")})},
@@ -170,7 +175,7 @@ func capTable() []capForm {
 		// its own opens one.
 		{name: "claude", runs: []capRun{failing([]int{exitError}, "claude"), failing([]int{exitError}, "--json", "claude"),
 			plain("claude", "--help")}},
-		{name: "sessions history", runs: join(both("sessions", "history"),
+		{name: "sessions history", runs: join(levels("sessions", "history"),
 			both("sessions", "history", "--folder", "web", "--since", "1d", "--until", "1m"),
 			[]capRun{lazy(func(s *capStage) []string { return []string{"sessions", "history", s.entryAddr} }),
 				lazy(func(s *capStage) []string { return []string{"sessions", "history", s.entryAddr, "--json"} }),
@@ -198,7 +203,7 @@ func capTable() []capForm {
 			both("settings", "--folder", "entry"), both("settings", "--effective"),
 			both("settings", "--folder", "entry", "--effective"), atWidths("settings"),
 			atWidths("settings", "--folder", "web"), atWidths("settings", "--folder", "entry"))},
-		{name: "settings keys", runs: join(both("settings", "keys"), []capRun{plain("settings", "keys", "-q")})},
+		{name: "settings keys", runs: join(levels("settings", "keys"), []capRun{plain("settings", "keys", "-q")})},
 		{name: "logs", runs: join(both("logs", "--limit", "20"),
 			both("logs", "--comp", "warden", "--level", "info", "--since", "1h", "--limit", "5"),
 			both("logs", "--folder", "web", "--limit", "5"),
@@ -209,12 +214,12 @@ func capTable() []capForm {
 			lazy(func(s *capStage) []string { return []string{"diag", "perf", "--op", s.perfOp, "--json"} })})},
 		{name: "diag bundle", runs: []capRun{plain("diag", "bundle"),
 			plain("diag", "bundle", "--json")}},
-		{name: "login", runs: both("login")},
+		{name: "login", runs: levels("login")},
 		{name: "login renew", runs: []capRun{failing([]int{exitNotHere}, "login", "renew"),
 			failing([]int{exitNotHere}, "login", "renew", "--json")}},
 		{name: "time", runs: both("time")},
-		{name: "usage", runs: both("usage")},
-		{name: "usage history", runs: join(both("usage", "history"),
+		{name: "usage", runs: levels("usage")},
+		{name: "usage history", runs: join(levels("usage", "history"),
 			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour", "--login", "ab"))},
 		{name: "update", runs: both("update")},
 		{name: "update run", runs: []capRun{term("update", "run"), term("update", "run", "--json"),
@@ -235,7 +240,7 @@ func capTable() []capForm {
 		{name: "report send", runs: []capRun{termExit([]int{exitError}, "report", "send", "notes", "--since", "1d"),
 			termExit([]int{exitError}, "report", "send", "notes", "--json"),
 			failing([]int{exitNotHere}, "report", "send", "notes")}},
-		{name: "extensions", runs: join(both("extensions"), []capRun{plain("extensions", "-q"), plain("notes", "list"),
+		{name: "extensions", runs: join(levels("extensions"), []capRun{plain("extensions", "-q"), plain("notes", "list"),
 			plain("notes", "list", "--json"), plain("help"),
 			failing([]int{exitNotHere}, "notes", "add", "x"), term("notes", "add", "x", "--title", "one"),
 			plain("notes", "show", "one", "--json"), failing([]int{exitError}, "notes", "show", "two"),
@@ -255,7 +260,7 @@ func capTable() []capForm {
 			failing([]int{1}, "extensions", "check", "."), failing([]int{1}, "extensions", "check", ".", "--json"),
 			failing([]int{2}, "extensions", "check")})},
 		{name: "version", runs: join(both("version"))},
-		{name: "backup", runs: both("backup")},
+		{name: "backup", runs: levels("backup")},
 
 		// Forms that change the host, in an order that keeps each one's
 		// subject there until it is used. A change, and a command that
@@ -765,7 +770,7 @@ func stageEvents(t *testing.T, s *capStage) (hostEvent, folderEvent string) {
 func stageHistory(t *testing.T, s *capStage) {
 	t.Helper()
 	var list struct {
-		Sessions []struct{ ID, Address, Folder string }
+		Sessions []struct{ ID, Address, Folder string } `json:"rows"`
 	}
 	if err := json.Unmarshal([]byte(s.m.command("sessions", "--json").stdout), &list); err != nil {
 		t.Fatal(err)

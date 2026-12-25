@@ -115,7 +115,7 @@ session of the instance, and `remove mail --now` after them. The tool cannot giv
 itself, so each step pauses: it prints, on standard output and in the
 capture, which session gets which one-line prompt (the session by its address and its title at the pause) and that in
 the Claude app the session is found by its Remote Control environment's name, `<host>/<folder>`, not by its title,
-which can change after its first prompt. It then reads `sessions --folder <folder> --json` every 5 seconds until the
+which can change after its first prompt. It then reads `sessions --folder <folder> --verbose --json` every 5 seconds until the
 turn has ended, which it takes from either of two things:
 
 - a session of that folder has more turns than in the folder's baseline (or a model reply after it) and its activity

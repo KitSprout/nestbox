@@ -54,16 +54,16 @@ func TestTheEntryIsWhereInstallRecordedItForTheWardenAndTheCommandLine(t *testin
 	r := m.command("folders", "--json")
 	var listed struct {
 		Folders []struct {
-			Short string `json:"short"`
-			Path  string `json:"path"`
-		} `json:"folders"`
+			Folder string `json:"folder"`
+			Path   string `json:"path"`
+		} `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &listed) != nil {
 		t.Fatalf("folders --json:\n%s", r)
 	}
 	found := false
 	for _, f := range listed.Folders {
-		if f.Short == "entry" {
+		if f.Folder == "entry" {
 			found = true
 			if f.Path != dir {
 				t.Errorf("the entry is listed at %s, want %s", f.Path, dir)

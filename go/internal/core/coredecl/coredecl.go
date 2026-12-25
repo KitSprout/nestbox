@@ -271,7 +271,7 @@ var commands = []decl.Command{
 			"the change it undoes.",
 		Synopsis: "nestbox changes revert <id>", Kind: decl.CommandChange, Op: OpRevert,
 		Group: "changes", Help: "Undo a recorded change by restoring the previous version.", Render: renderJSON},
-	{Name: "update", JSON: UpdateForm{}, Brief: "show versions, channel and update state",
+	{Name: "update", JSON: UpdateForm{}, Schema: 2, Brief: "show versions, channel and update state",
 		Examples: []decl.Example{
 			{Line: "nestbox update", Doc: "See which versions run and when they were last checked."},
 		},

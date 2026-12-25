@@ -5,17 +5,17 @@ import "nestbox/internal/layout"
 // Listing is the answer of nestbox extensions --json: what another program
 // needs to show the extensions and to run their queries.
 type Listing struct {
-	Extensions []Listed `json:"extensions" doc:"the installed extensions, by name"`
+	Extensions []Listed `json:"rows" doc:"the installed extensions, by name"`
 }
 
 // Listed is one installed extension.
 type Listed struct {
 	Name        string          `json:"name" doc:"the name it is installed under, the first word of its commands"`
-	Version     string          `json:"version" doc:"its version, empty when its manifest cannot be read"`
+	Version     string          `json:"version" doc:"its version; null when its manifest cannot be read" is:"text or null"`
 	State       string          `json:"state" doc:"ok, or problem"`
-	Reason      string          `json:"reason" doc:"what is wrong, empty when nothing is"`
-	Description string          `json:"description" doc:"what it is for, in one line"`
-	Docs        string          `json:"docs" doc:"where its documentation is, an address or a file's full path; empty when it names none"`
+	Reason      string          `json:"reason" doc:"what is wrong; null when nothing is" is:"text or null"`
+	Description string          `json:"description" doc:"what it is for, in one line; null when its manifest cannot be read" is:"text or null"`
+	Docs        string          `json:"docs" doc:"where its documentation is, an address or a file's full path; null when it names none" is:"text or null"`
 	Source      string          `json:"source" doc:"the folder it runs in or the address it was fetched from"`
 	InPlace     bool            `json:"in_place" doc:"whether it runs in a folder of the user's, so that changes there take effect at once"`
 	Settings    []SettingValue  `json:"settings" doc:"its settings"`
@@ -26,10 +26,10 @@ type Listed struct {
 
 // ListedMessages is what an extension sends and what the user chose for it.
 type ListedMessages struct {
-	Send     string   `json:"send" doc:"what it sends, in one line; empty when it only replies"`
+	Send     string   `json:"send" doc:"what it sends, in one line; null when it only replies" is:"text or null"`
 	Folders  []string `json:"folders" doc:"the folders it may send to"`
 	Handling string   `json:"handling" doc:"how a session takes the messages it sends of its own accord: data, task or request; its replies are data"`
-	Task     string   `json:"task" doc:"what the user wrote for its messages, for the handling task"`
+	Task     string   `json:"task" doc:"what the user wrote for its messages, for the handling task" is:"text or null"`
 	From     *InFrom  `json:"from" doc:"which folders' sessions may send it messages; null when none can"`
 }
 
@@ -43,16 +43,16 @@ type InFrom struct {
 type SettingValue struct {
 	Key   string  `json:"key" doc:"its name"`
 	Value *string `json:"value" doc:"its value; 1 or 0 for a yes or no question; null for a secret"`
-	Set   *bool   `json:"set,omitempty" doc:"for a secret, whether it has a value, which is never shown"`
+	Set   *bool   `json:"set,omitempty" doc:"for a secret, whether it has a value, which is never shown; null for another"`
 }
 
 // ListedCommand is one command as its manifest declares it.
 type ListedCommand struct {
 	Name     string  `json:"name" doc:"its words after the extension's name"`
-	Kind     string  `json:"kind" doc:"query (reads), action (does something) or change (changes the extension itself)"`
+	Kind     string  `json:"kind" doc:"query (reads), action (does something) or change (changes the extension itself); null when this version cannot read it" is:"text or null"`
 	Brief    string  `json:"brief" doc:"what it does, in one line"`
-	Help     string  `json:"help" doc:"more about it, empty when there is none"`
-	Disabled string  `json:"disabled" doc:"why this version of nestbox does not run it, empty when it does"`
+	Help     string  `json:"help" doc:"more about it; null when there is none" is:"text or null"`
+	Disabled string  `json:"disabled" doc:"why this version of nestbox does not run it; null when it does" is:"text or null"`
 	Args     []Arg   `json:"args" doc:"its arguments, in order"`
 	Flags    []Flag  `json:"flags" doc:"its options"`
 	Output   *Output `json:"output" doc:"the form of its rows, for a command that gives rows"`

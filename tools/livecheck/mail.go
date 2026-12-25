@@ -38,9 +38,9 @@ func (l *live) removeMail() step {
 
 // folderRow is one folder as folders --json gives it.
 type folderRow struct {
-	Short   string `json:"short"`
+	Short   string `json:"folder"`
 	Path    string `json:"path"`
-	State   string `json:"state"`
+	Enabled bool   `json:"enabled"`
 	Expires *struct {
 		At     time.Time `json:"at"`
 		Action string    `json:"action"`
@@ -50,7 +50,7 @@ type folderRow struct {
 
 type foldersDoc struct {
 	Host    string      `json:"host"`
-	Folders []folderRow `json:"folders"`
+	Folders []folderRow `json:"rows"`
 }
 
 func parseFolders(s string) (foldersDoc, error) {

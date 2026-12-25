@@ -60,7 +60,7 @@ func (l *live) turnSteps() []step {
 			"  " + turnPrompts[n-1],
 			fmt.Sprintf("in the Claude app find it by the Remote Control environment %s/%s, not by its title, which can change after its first prompt",
 				l.cfg.HostName, folder),
-			fmt.Sprintf("wait: %s sessions --folder %s --json every %s, up to %s, until a session of %s has more turns than in the",
+			fmt.Sprintf("wait: %s sessions --folder %s --verbose --json every %s, up to %s, until a session of %s has more turns than in the",
 				l.p.Bin, folder, turnPoll, l.cfg.TurnWait, folder),
 			"  list read when the folder's previous turn ended (for its first turn: when the turn steps began), or a model reply",
 			"  after it, and its activity is idle",
@@ -152,7 +152,7 @@ type contextUse struct {
 }
 
 type sessionsDoc struct {
-	Sessions []sessionRow `json:"sessions"`
+	Sessions []sessionRow `json:"rows"`
 }
 
 func parseSessions(s string) (sessionsDoc, error) {
@@ -195,7 +195,7 @@ func turnEnded(d sessionsDoc, base map[string]sessionRow) (row sessionRow, seen 
 
 // sessionsOf reads a folder's sessions, without recording the call.
 func (l *live) sessionsOf(folder string) (sessionsDoc, string) {
-	r := l.nestbox(l.context(), false, false, false, "sessions", "--folder", folder, "--json")
+	r := l.nestbox(l.context(), false, false, false, "sessions", "--folder", folder, "--verbose", "--json")
 	switch {
 	case r.Problem != "":
 		return sessionsDoc{}, "sessions --json did not answer: " + r.Problem
@@ -406,7 +406,7 @@ func (l *live) pause(n int, folder, want string, now []sessionRow) {
 		fmt.Sprintf("In the Claude app, find it by the Remote Control environment %s/%s, not by its title: a session's", l.cfg.HostName, folder),
 		"title can change after its first prompt.",
 		fmt.Sprintf("The run goes on by itself when nestbox shows the turn ended, given now or before; it waits up to %s, reading", l.cfg.TurnWait),
-		fmt.Sprintf("nestbox sessions --folder %s --json every %s.", folder, turnPoll),
+		fmt.Sprintf("nestbox sessions --folder %s --verbose --json every %s.", folder, turnPoll),
 	)
 	for _, ln := range lines {
 		l.printf("%s\n", ln)
@@ -483,7 +483,7 @@ func (l *live) oneSession(row sessionRow) (sessionRow, []string) {
 	if key == "" {
 		key = row.ID
 	}
-	r, out := l.call(false, "sessions", key, "--json")
+	r, out := l.call(false, "sessions", key, "--verbose", "--json")
 	if !ended(r) {
 		return sessionRow{}, out
 	}

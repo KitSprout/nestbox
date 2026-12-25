@@ -22,7 +22,7 @@ type ListArgs struct{}
 type ListReply struct {
 	Schema  int            `json:"schema" doc:"the version of this answer's form"`
 	Host    string         `json:"host" doc:"this host's name"`
-	Folders []ListedFolder `json:"folders" doc:"the entry first, then each listed folder in the list's order"`
+	Folders []ListedFolder `json:"folders" as:"rows" doc:"the entry first, then each listed folder in the list's order"`
 }
 
 // ListedFolder is one folder of the list; State is "enabled" or "disabled",
@@ -30,9 +30,9 @@ type ListReply struct {
 // subscriptions in effect, as written (a folder that writes none has the
 // host's default): short words and tables, empty for none.
 type ListedFolder struct {
-	Short     string        `json:"short" doc:"the folder's short name"`
+	Short     string        `json:"short" as:"folder" doc:"the folder's short name"`
 	Path      string        `json:"path" doc:"its absolute path"`
-	State     string        `json:"state" doc:"enabled or disabled; nestbox status says whether it is online"`
+	State     string        `json:"state" as:"enabled" doc:"whether its service is to run; nestbox status says whether it is online" is:"true or false" words:"enabled=true,disabled=false"`
 	Expires   *ListedExpiry `json:"expires" doc:"its expiry"`
 	Subscribe []any         `json:"subscribe" doc:"its inbox subscriptions in effect, as folder.subscribe takes them"`
 }

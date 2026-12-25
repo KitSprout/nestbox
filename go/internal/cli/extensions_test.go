@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
+	"nestbox/internal/docgen"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 )
@@ -19,13 +20,14 @@ import (
 func extensionDecls() []*decl.Decl {
 	d := decl.New("extensions")
 	d.Command(decl.Command{Name: "extensions check", Synopsis: "nestbox extensions check <path>", Kind: decl.CommandQuery, NoFields: true})
-	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions", Kind: decl.CommandQuery, List: &decl.List{Rows: "extensions",
-		Empty: "No extensions installed.", Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"},
-			{Head: "STATE", Field: "state"}, {Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
+	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions", Kind: decl.CommandQuery, JSON: extension.Listing{}, Schema: 2,
+		Verbose: []string{"rows.docs", "rows.commands.help"}, List: &decl.List{Rows: "rows",
+			Empty: "No extensions installed.", Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"},
+				{Head: "STATE", Field: "state"}, {Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions add", Synopsis: "nestbox extensions add <path> [--as <name>]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "as", Value: "name"}}, Cancelled: "Not added."})
 	d.Command(decl.Command{Name: "extensions available", Synopsis: "nestbox extensions available", Kind: decl.CommandQuery,
-		List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{{Head: "NAME", Field: "name"},
+		JSON: extension.Available{}, Schema: 2, List: &decl.List{Rows: "rows", Empty: "No extensions listed.", Columns: []decl.Column{{Head: "NAME", Field: "name"},
 			{Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions update", Synopsis: "nestbox extensions update [<name>] [--back]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "back"}}, Cancelled: "Not updated."})
@@ -259,6 +261,12 @@ func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 		"demo  1.0.0  problem  \"watch\" is turned off: the field \"stream\" is not known to this version of nestbox; a newer one may know it  show a thing\n"+
 		"demo-two  1.0.0  problem  \"watch\" is turned off: the field \"stream\" is not known to this version of nestbox; a newer one may know it  show a thing\n" {
 		t.Errorf("the list: %d\n%s", code, out)
+	}
+	for _, args := range [][]string{{"extensions", "--json"}, {"extensions", "--json", "--verbose"}} {
+		_, out, _ := runDemo(env, args...)
+		if err := docgen.CheckJSON(extensionDecls()[0].Commands()[1], []byte(out), len(args) == 3); err != nil {
+			t.Error(err)
+		}
 	}
 	_, out, _ := runDemo(env, "extensions", "--json")
 	var l struct{ extension.Listing }

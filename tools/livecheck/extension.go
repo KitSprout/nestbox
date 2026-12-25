@@ -114,7 +114,7 @@ type extensionsDoc struct {
 		Name   string `json:"name"`
 		State  string `json:"state"`
 		Reason string `json:"reason"`
-	} `json:"extensions"`
+	} `json:"rows"`
 }
 
 // extensionState is the extension's state and reason; "" when it is not

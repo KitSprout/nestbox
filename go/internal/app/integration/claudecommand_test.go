@@ -31,7 +31,7 @@ func (m *host) handSessions() []map[string]any {
 	m.t.Helper()
 	r := m.command("sessions", "--all", "--json")
 	var doc struct {
-		Sessions []map[string]any `json:"sessions"`
+		Sessions []map[string]any `json:"rows"`
 	}
 	if err := json.Unmarshal([]byte(r.stdout), &doc); r.code != 0 || err != nil {
 		m.t.Fatalf("sessions: %v\n%s", err, r)

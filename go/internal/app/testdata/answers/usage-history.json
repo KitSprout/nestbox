@@ -1,0 +1,37 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "truncated": true,
+  "total": 7,
+  "rows": [
+    {
+      "login": "01234567",
+      "state": "ok",
+      "reason": null,
+      "read_at": "2026-12-31T09:30:00Z",
+      "figures_at": null,
+      "quotas": [
+        {
+          "kind": "session",
+          "scope": null,
+          "percent": 12.5,
+          "resets_at": "2026-12-31T12:00:00Z"
+        }
+      ]
+    },
+    {
+      "login": null,
+      "state": "unavailable",
+      "reason": "timeout",
+      "read_at": "2026-12-31T09:00:00Z",
+      "figures_at": null,
+      "quotas": []
+    }
+  ],
+  "recording": {
+    "on": true,
+    "interval": "1h",
+    "retention": "90d",
+    "session_reads_per_hour": null
+  }
+}

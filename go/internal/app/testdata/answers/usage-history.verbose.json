@@ -1,0 +1,57 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "truncated": true,
+  "total": 7,
+  "rows": [
+    {
+      "id": 7,
+      "trigger": "record",
+      "login": "01234567",
+      "state": "ok",
+      "reason": null,
+      "read_at": "2026-12-31T09:30:00Z",
+      "reused": false,
+      "reuse_reason": null,
+      "figures_at": null,
+      "source": "claude /usage (2.1.352)",
+      "plan": "max",
+      "quotas": [
+        {
+          "kind": "session",
+          "scope": null,
+          "percent": 12.5,
+          "resets_at": "2026-12-31T12:00:00Z",
+          "severity": "normal",
+          "raw": {
+            "kind": "session"
+          }
+        }
+      ],
+      "answer": {
+        "note": ""
+      }
+    },
+    {
+      "id": 6,
+      "trigger": "direct",
+      "login": null,
+      "state": "unavailable",
+      "reason": "timeout",
+      "read_at": "2026-12-31T09:00:00Z",
+      "reused": false,
+      "reuse_reason": null,
+      "figures_at": null,
+      "source": null,
+      "plan": null,
+      "quotas": [],
+      "answer": null
+    }
+  ],
+  "recording": {
+    "on": true,
+    "interval": "1h",
+    "retention": "90d",
+    "session_reads_per_hour": null
+  }
+}

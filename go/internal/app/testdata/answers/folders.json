@@ -1,0 +1,29 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "rows": [
+    {
+      "folder": "entry",
+      "path": "/Users/you/nestbox-entry",
+      "enabled": true,
+      "expires": null,
+      "subscribe": [
+        "message",
+        {
+          "kind": "event",
+          "folder": "web"
+        }
+      ]
+    },
+    {
+      "folder": "web",
+      "path": "/Users/you/git/web",
+      "enabled": false,
+      "expires": {
+        "at": "2026-12-31T18:00:00Z",
+        "action": "remove"
+      },
+      "subscribe": []
+    }
+  ]
+}

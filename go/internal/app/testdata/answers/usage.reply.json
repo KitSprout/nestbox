@@ -1,0 +1,4 @@
+{"schema":1,"host":"studio","observed_at":"2026-12-31T09:30:10Z","logins":[
+ {"login":"01234567","state":"ok","reason":null,"read_at":"2026-12-31T09:30:00Z","reused":true,"reuse_reason":"short","cached":"2026-12-31T09:25:00Z","source":"claude /usage (2.1.352)","plan":"max",
+  "quotas":[{"kind":"session","scope":null,"percent":12.5,"resets_at":"2026-12-31T12:00:00Z","severity":"normal","raw":{"kind":"session","utilization":12.5}},
+   {"kind":"weekly_scoped","scope":"Opus","percent":null,"resets_at":null,"severity":null}]}]}

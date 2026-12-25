@@ -21,10 +21,10 @@ type runRecord struct {
 	RunDir         string    `json:"run_dir,omitempty" doc:"the folder of this run"`
 	Files          int       `json:"files" doc:"how many files it holds"`
 	Copied         int       `json:"copied" doc:"how many of them were copied anew"`
-	Bytes          int64     `json:"bytes" doc:"the bytes copied"`
+	Bytes          int64     `json:"bytes" as:"copied_bytes" doc:"the bytes copied"`
 	ManifestSHA256 string    `json:"manifest_sha256,omitempty" doc:"the SHA-256 of the run's list of files"`
 	Result         string    `json:"result" doc:"ok, unusable (the destination cannot be used) or failed"`
-	Message        string    `json:"message,omitempty" doc:"why it did not go well"`
+	Message        string    `json:"message,omitempty" as:"what" doc:"why it did not go well"`
 }
 
 func insertRun(tx *store.Tx, r runRecord) error {

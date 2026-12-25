@@ -1,0 +1,26 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "claude_code": {
+    "version": "2.1.352",
+    "channel": "latest",
+    "mode": "auto",
+    "last_check_at": "2026-12-31T09:00:00Z",
+    "last_outcome": "current",
+    "last_success_at": "2026-12-31T09:00:00Z",
+    "check_warning": false
+  },
+  "nestbox": {
+    "version": "1.0.0",
+    "switching_to": null,
+    "switching_done_at": null,
+    "other_version_in": [
+      "web"
+    ],
+    "mode": "off",
+    "last_check_at": null,
+    "last_outcome": null,
+    "last_success_at": null,
+    "check_warning": false
+  }
+}

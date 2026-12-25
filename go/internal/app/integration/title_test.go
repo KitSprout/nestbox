@@ -17,7 +17,7 @@ func (m *host) sessionTitles() map[string]string {
 	m.t.Helper()
 	r := m.command("sessions", "--json")
 	var l struct {
-		Sessions []struct{ ID, Title string } `json:"sessions"`
+		Sessions []struct{ ID, Title string } `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		m.t.Fatalf("sessions: %s", r)

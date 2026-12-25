@@ -179,8 +179,8 @@ func TestTheMailFolderAndItsTurns(t *testing.T) {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
 	order := []string{"nestbox add " + l.p.Mail, "nestbox settings set folder.subscribe ['messages'] --folder mail",
-		"nestbox folders --json", "nestbox sessions --folder entry --json", "nestbox sessions --folder work --json",
-		"nestbox inbox --folder mail --json", "nestbox sessions --folder mail --json", "nestbox inbox --all --json",
+		"nestbox folders --json", "nestbox sessions --folder entry --verbose --json", "nestbox sessions --folder work --verbose --json",
+		"nestbox inbox --folder mail --json", "nestbox sessions --folder mail --verbose --json", "nestbox inbox --all --json",
 		"nestbox remove mail --now", "nestbox settings set backup.destination", "nestbox disable work"}
 	if at := inOrder(w.calls, order); at != "" {
 		t.Fatalf("out of order at %q:\n%s", at, strings.Join(w.calls, "\n"))

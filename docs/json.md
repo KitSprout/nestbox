@@ -23,23 +23,24 @@ Show the backup state: the destination, the schedule, the retention and the last
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
-| `destination` | text | by default | the folder the backups go to; empty when backups are off |
+| `host` | text | by default | this host's name |
+| `destination` | text or null | by default | the folder the backups go to; null when backups are off |
 | `schedule` | text | by default | the time of day they run, in the host's zone |
 | `keep_count` | number | by default | how many of the newest runs are kept whatever their age |
 | `keep_age` | text | by default | how old a run beside those may get |
 | `running` | true or false | by default | whether one runs now |
-| `next_at` | time, may be absent | by default | when the next one runs |
-| `last` | object, may be absent | by default | the last run; absent before the first |
+| `next_at` | time or null | by default | when the next one runs |
+| `last` | object or null | by default | the last run; null before the first |
 | `last.at` | time | by default | when it ran |
 | `last.trigger` | text | by default | schedule or request |
 | `last.destination` | text | by default | where it went |
-| `last.run_dir` | text, may be absent | by default | the folder of this run |
+| `last.run_dir` | text or null | by default | the folder of this run |
 | `last.files` | number | by default | how many files it holds |
 | `last.copied` | number | by default | how many of them were copied anew |
-| `last.bytes` | number | by default | the bytes copied |
-| `last.manifest_sha256` | text, may be absent | by default | the SHA-256 of the run's list of files |
+| `last.copied_bytes` | number | by default | the bytes copied |
+| `last.manifest_sha256` | text or null | `--verbose` | the SHA-256 of the run's list of files |
 | `last.result` | text | by default | ok, unusable (the destination cannot be used) or failed |
-| `last.message` | text, may be absent | by default | why it did not go well |
+| `last.what` | text or null | by default | why it did not go well |
 
 ## `nestbox blocked --json`
 
@@ -191,61 +192,62 @@ The commands are given with their arguments, options and columns, so that anothe
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
-| `extensions` | list | by default | the installed extensions, by name |
-| `extensions[].name` | text | by default | the name it is installed under, the first word of its commands |
-| `extensions[].version` | text | by default | its version, empty when its manifest cannot be read |
-| `extensions[].state` | text | by default | ok, or problem |
-| `extensions[].reason` | text | by default | what is wrong, empty when nothing is |
-| `extensions[].description` | text | by default | what it is for, in one line |
-| `extensions[].docs` | text | by default | where its documentation is, an address or a file's full path; empty when it names none |
-| `extensions[].source` | text | by default | the folder it runs in or the address it was fetched from |
-| `extensions[].in_place` | true or false | by default | whether it runs in a folder of the user's, so that changes there take effect at once |
-| `extensions[].settings` | list | by default | its settings |
-| `extensions[].settings[].key` | text | by default | its name |
-| `extensions[].settings[].value` | text or null | by default | its value; 1 or 0 for a yes or no question; null for a secret |
-| `extensions[].settings[].set` | true or false, may be absent | by default | for a secret, whether it has a value, which is never shown |
-| `extensions[].commands` | list | by default | its commands |
-| `extensions[].commands[].name` | text | by default | its words after the extension's name |
-| `extensions[].commands[].kind` | text | by default | query (reads), action (does something) or change (changes the extension itself) |
-| `extensions[].commands[].brief` | text | by default | what it does, in one line |
-| `extensions[].commands[].help` | text | by default | more about it, empty when there is none |
-| `extensions[].commands[].disabled` | text | by default | why this version of nestbox does not run it, empty when it does |
-| `extensions[].commands[].args` | list | by default | its arguments, in order |
-| `extensions[].commands[].args[].name` | text | by default | its name |
-| `extensions[].commands[].args[].brief` | text | by default | what it is |
-| `extensions[].commands[].args[].type` | text | by default | text, number or path |
-| `extensions[].commands[].args[].choices` | list of text, may be absent | by default | the values it takes, when only these |
-| `extensions[].commands[].args[].optional` | true or false | by default | whether it may be left out |
-| `extensions[].commands[].args[].many` | true or false | by default | whether it takes every word that is left |
-| `extensions[].commands[].flags` | list | by default | its options |
-| `extensions[].commands[].flags[].name` | text | by default | its name, without the dashes |
-| `extensions[].commands[].flags[].brief` | text | by default | what it does |
-| `extensions[].commands[].flags[].type` | text | by default | text, number, path or switch |
-| `extensions[].commands[].flags[].choices` | list of text, may be absent | by default | the values it takes, when only these |
-| `extensions[].commands[].output` | object or null | by default | the form of its rows, for a command that gives rows |
-| `extensions[].commands[].output.format` | text | by default | how the program writes its rows: json or tab |
-| `extensions[].commands[].output.columns` | list | by default | the columns |
-| `extensions[].commands[].output.columns[].field` | text | by default | the member of a row |
-| `extensions[].commands[].output.columns[].head` | text | by default | its heading in a table |
-| `extensions[].commands[].output.columns[].as` | text | by default | text, number, bytes, seconds or time |
-| `extensions[].commands[].sessions` | object or null | by default | for an action, which sessions the user lets run it |
-| `extensions[].commands[].sessions.all` | true or false | by default | whether service sessions of every folder may |
-| `extensions[].commands[].sessions.folders` | list of text | by default | the folders whose service sessions may, when not all |
-| `extensions[].commands[].sessions.by_hand` | true or false | by default | whether sessions the user opens with claude may |
-| `extensions[].messages` | object or null | by default | what it does with messages; null when it has none |
-| `extensions[].messages.send` | text | by default | what it sends, in one line; empty when it only replies |
-| `extensions[].messages.folders` | list of text | by default | the folders it may send to |
-| `extensions[].messages.handling` | text | by default | how a session takes the messages it sends of its own accord: data, task or request; its replies are data |
-| `extensions[].messages.task` | text | by default | what the user wrote for its messages, for the handling task |
-| `extensions[].messages.from` | object or null | by default | which folders' sessions may send it messages; null when none can |
-| `extensions[].messages.from.all` | true or false | by default | whether the sessions of every folder may |
-| `extensions[].messages.from.folders` | list of text | by default | the folders whose sessions may, when not all |
-| `extensions[].report` | object or null | by default | the report of this host it is given; null when it asks for none |
-| `extensions[].report.on` | true or false | by default | whether it is turned on |
-| `extensions[].report.every` | text | by default | live, with each reading of the usage, or the interval it is given at, such as 1h |
-| `extensions[].report.taken_at` | time or null | by default | when the last one was taken |
-| `extensions[].report.next_at` | time or null | by default | when the next one is due, or tried again |
-| `extensions[].report.reason` | text | by default | why the last one was not taken, empty when it was |
+| `host` | text | by default | this host's name |
+| `rows` | list | by default | the installed extensions, by name |
+| `rows[].name` | text | by default | the name it is installed under, the first word of its commands |
+| `rows[].version` | text or null | by default | its version; null when its manifest cannot be read |
+| `rows[].state` | text | by default | ok, or problem |
+| `rows[].reason` | text or null | by default | what is wrong; null when nothing is |
+| `rows[].description` | text or null | by default | what it is for, in one line; null when its manifest cannot be read |
+| `rows[].docs` | text or null | `--verbose` | where its documentation is, an address or a file's full path; null when it names none |
+| `rows[].source` | text | by default | the folder it runs in or the address it was fetched from |
+| `rows[].in_place` | true or false | by default | whether it runs in a folder of the user's, so that changes there take effect at once |
+| `rows[].settings` | list | by default | its settings |
+| `rows[].settings[].key` | text | by default | its name |
+| `rows[].settings[].value` | text or null | by default | its value; 1 or 0 for a yes or no question; null for a secret |
+| `rows[].settings[].set` | true or false or null | by default | for a secret, whether it has a value, which is never shown; null for another |
+| `rows[].commands` | list | by default | its commands |
+| `rows[].commands[].name` | text | by default | its words after the extension's name |
+| `rows[].commands[].kind` | text or null | by default | query (reads), action (does something) or change (changes the extension itself); null when this version cannot read it |
+| `rows[].commands[].brief` | text | by default | what it does, in one line |
+| `rows[].commands[].help` | text or null | `--verbose` | more about it; null when there is none |
+| `rows[].commands[].disabled` | text or null | by default | why this version of nestbox does not run it; null when it does |
+| `rows[].commands[].args` | list | by default | its arguments, in order |
+| `rows[].commands[].args[].name` | text | by default | its name |
+| `rows[].commands[].args[].brief` | text | by default | what it is |
+| `rows[].commands[].args[].type` | text | by default | text, number or path |
+| `rows[].commands[].args[].choices` | list of text | by default | the values it takes; empty when it takes any |
+| `rows[].commands[].args[].optional` | true or false | by default | whether it may be left out |
+| `rows[].commands[].args[].many` | true or false | by default | whether it takes every word that is left |
+| `rows[].commands[].flags` | list | by default | its options |
+| `rows[].commands[].flags[].name` | text | by default | its name, without the dashes |
+| `rows[].commands[].flags[].brief` | text | by default | what it does |
+| `rows[].commands[].flags[].type` | text | by default | text, number, path or switch |
+| `rows[].commands[].flags[].choices` | list of text | by default | the values it takes; empty when it takes any |
+| `rows[].commands[].output` | object or null | by default | the form of its rows, for a command that gives rows |
+| `rows[].commands[].output.format` | text | by default | how the program writes its rows: json or tab |
+| `rows[].commands[].output.columns` | list | by default | the columns |
+| `rows[].commands[].output.columns[].field` | text | by default | the member of a row |
+| `rows[].commands[].output.columns[].head` | text | by default | its heading in a table |
+| `rows[].commands[].output.columns[].as` | text | by default | text, number, bytes, seconds or time |
+| `rows[].commands[].sessions` | object or null | by default | for an action, which sessions the user lets run it |
+| `rows[].commands[].sessions.all` | true or false | by default | whether service sessions of every folder may |
+| `rows[].commands[].sessions.folders` | list of text | by default | the folders whose service sessions may, when not all |
+| `rows[].commands[].sessions.by_hand` | true or false | by default | whether sessions the user opens with claude may |
+| `rows[].messages` | object or null | by default | what it does with messages; null when it has none |
+| `rows[].messages.send` | text or null | by default | what it sends, in one line; null when it only replies |
+| `rows[].messages.folders` | list of text | by default | the folders it may send to |
+| `rows[].messages.handling` | text | by default | how a session takes the messages it sends of its own accord: data, task or request; its replies are data |
+| `rows[].messages.task` | text or null | by default | what the user wrote for its messages, for the handling task |
+| `rows[].messages.from` | object or null | by default | which folders' sessions may send it messages; null when none can |
+| `rows[].messages.from.all` | true or false | by default | whether the sessions of every folder may |
+| `rows[].messages.from.folders` | list of text | by default | the folders whose sessions may, when not all |
+| `rows[].report` | object or null | by default | the report of this host it is given; null when it asks for none |
+| `rows[].report.on` | true or false | by default | whether it is turned on |
+| `rows[].report.every` | text | by default | live, with each reading of the usage, or the interval it is given at, such as 1h |
+| `rows[].report.taken_at` | time or null | by default | when the last one was taken |
+| `rows[].report.next_at` | time or null | by default | when the next one is due, or tried again |
+| `rows[].report.reason` | text or null | by default | why the last one was not taken; null when it was |
 
 ## `nestbox extensions available --json`
 
@@ -355,14 +357,14 @@ List the host entry and each listed folder with its path, whether it is enabled,
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `folders` | list | by default | the entry first, then each listed folder in the list's order |
-| `folders[].short` | text | by default | the folder's short name |
-| `folders[].path` | text | by default | its absolute path |
-| `folders[].state` | text | by default | enabled or disabled; nestbox status says whether it is online |
-| `folders[].expires` | object or null | by default | its expiry |
-| `folders[].expires.at` | time | by default | when |
-| `folders[].expires.action` | text | by default | what happens then: disable or remove |
-| `folders[].subscribe` | list of any | by default | its inbox subscriptions in effect, as folder.subscribe takes them |
+| `rows` | list | by default | the entry first, then each listed folder in the list's order |
+| `rows[].folder` | text | by default | the folder's short name |
+| `rows[].path` | text | by default | its absolute path |
+| `rows[].enabled` | true or false | by default | whether its service is to run; nestbox status says whether it is online |
+| `rows[].expires` | object or null | by default | its expiry |
+| `rows[].expires.at` | time | by default | when |
+| `rows[].expires.action` | text | by default | what happens then: disable or remove |
+| `rows[].subscribe` | list of any | by default | its inbox subscriptions in effect, as folder.subscribe takes them |
 
 ## `nestbox folders history --json`
 
@@ -472,18 +474,19 @@ Show the login nestbox's services use: its state, its account and the window in 
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `logins` | list | by default | the logins in use |
-| `logins[].state` | text | by default | valid, invalid or unknown |
-| `logins[].expires` | object | by default | the span in which it ends |
-| `logins[].expires.earlier` | time or unknown | by default | the earliest time |
-| `logins[].expires.later` | time or unknown | by default | the latest time |
-| `logins[].source` | text | by default | what told it |
-| `logins[].observed_at` | time or null | by default | when it was read |
-| `logins[].account_changed` | true or false | by default | whether the account is another one than before |
-| `logins[].account` | object or null | by default | whose it is; null when logged out or not read yet |
-| `logins[].account.login` | text | by default | its short name, as nestbox usage gives it |
-| `logins[].account.email` | text or null | by default | its e-mail address |
-| `logins[].account.organization` | text or null | by default | the organisation's name |
+| `rows` | list | by default | the logins in use |
+| `rows[].state` | text | by default | valid, invalid or unknown |
+| `rows[].expires` | object | by default | the span in which it ends |
+| `rows[].expires.earlier` | time or null | by default | the earliest time |
+| `rows[].expires.later` | time or null | by default | the latest time |
+| `rows[].expires.not_read` | list of text, may be absent | by default | the names of the fields of this object that could not be read; absent when all were |
+| `rows[].source` | text | `--verbose` | what told it |
+| `rows[].read_at` | time or null | by default | when it was read |
+| `rows[].account_changed` | true or false | by default | whether the account is another one than before |
+| `rows[].account` | object or null | by default | whose it is; null when logged out or not read yet |
+| `rows[].account.login` | text | by default | its short name, as nestbox usage gives it |
+| `rows[].account.email` | text or null | by default | its e-mail address |
+| `rows[].account.organization` | text or null | by default | the organisation's name |
 | `renewing` | true or false | by default | whether a renewal is under way |
 
 ## `nestbox logs --json`
@@ -521,27 +524,27 @@ List the active sessions, or show one.
 | `observed_at` | time | by default | when this was read |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `total` | number | by default | how many rows match, those left out included |
-| `sessions` | list | by default | the sessions |
-| `sessions[].id` | text | by default | the session's id, which it keeps |
-| `sessions[].address` | text or null | by default | host/folder/number |
-| `sessions[].title` | text or null | by default | its title |
-| `sessions[].folder` | text | by default | its folder's short name |
-| `sessions[].kind` | text | by default | service (a Remote Control session) or manual (opened with nestbox claude) |
-| `sessions[].state` | text | by default | active, ended, archived or folder_removed |
-| `sessions[].activity` | text | by default | what an active session does: turn (working), waiting (for you), background, idle or unknown |
-| `sessions[].last_signal_at` | time or null | by default | when it last told of itself |
-| `sessions[].started_at` | time | by default | when it started |
-| `sessions[].ended_at` | time or null | by default | when it ended |
-| `sessions[].turns` | number | by default | how many turns it has had |
-| `sessions[].model` | text or null | by default | the model of its last reply |
-| `sessions[].context` | object or null | by default | its context use; null before the first reply |
-| `sessions[].context.used_tokens` | number | by default | the tokens in use at the last reply |
-| `sessions[].context.window_tokens` | number or null | by default | the size of the window it is compacted at; null when not known |
-| `sessions[].context.window_source` | text | by default | where that size comes from: env, model_setting, setting, default, raised or unknown |
-| `sessions[].context.percent` | number or null | by default | used_tokens as a percentage of the window; above 100 when more is in use than the window set |
-| `sessions[].context.response_at` | time | by default | when the last reply came |
-| `sessions[].context.cache_until` | time or null | by default | when the prompt cache runs out, estimated |
-| `sessions[].context.cache_ttl` | number or null | by default | the cache's lifetime in seconds |
+| `rows` | list | by default | the sessions |
+| `rows[].id` | text | by default | the session's id, which it keeps |
+| `rows[].address` | text or null | by default | host/folder/number |
+| `rows[].title` | text or null | by default | its title |
+| `rows[].folder` | text | by default | its folder's short name |
+| `rows[].kind` | text | by default | service (a Remote Control session) or manual (opened with nestbox claude) |
+| `rows[].state` | text | by default | active, ended, archived or folder_removed |
+| `rows[].activity` | text | by default | what an active session does: working, waiting (for you), background, idle or unknown |
+| `rows[].last_signal_at` | time or null | by default | when it last told of itself |
+| `rows[].started_at` | time | by default | when it started |
+| `rows[].ended_at` | time or null | by default | when it ended |
+| `rows[].turns` | number | by default | how many turns it has had |
+| `rows[].model` | text or null | by default | the model of its last reply |
+| `rows[].context` | object or null | by default | its context use; null before the first reply |
+| `rows[].context.used_tokens` | number | by default | the tokens in use at the last reply |
+| `rows[].context.window_tokens` | number or null | by default | the size of the window it is compacted at; null when not known |
+| `rows[].context.window_source` | text | `--verbose` | where that size comes from: env, model_setting, setting, default, raised or unknown |
+| `rows[].context.percent` | number or null | by default | used_tokens as a percentage of the window; above 100 when more is in use than the window set |
+| `rows[].context.response_at` | time | `--verbose` | when the last reply came |
+| `rows[].context.cache_expires_at` | time or null | `--verbose` | when the prompt cache runs out, estimated |
+| `rows[].context.cache_ttl_seconds` | number or null | `--verbose` | the cache's lifetime in seconds |
 
 ## `nestbox sessions history --json`
 
@@ -553,28 +556,28 @@ List the sessions history, newest first.
 | `host` | text | by default | this host's name |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `total` | number | by default | how many rows match, those left out included |
-| `records` | list | by default | the rows, newest first |
-| `records[].read_at` | time | by default | when the row was written |
-| `records[].id` | text | by default | the session's id |
-| `records[].address` | text or null | by default | its address |
-| `records[].title` | text or null | by default | its title |
-| `records[].folder` | text | by default | its folder's short name |
-| `records[].state` | text | by default | as in nestbox sessions |
-| `records[].activity` | text | by default | as in nestbox sessions |
-| `records[].turns` | number | by default | how many turns it had had |
-| `records[].model` | text or null | by default | the model of its last reply |
-| `records[].context` | object or null | by default | its context use then |
-| `records[].context.used_tokens` | number | by default | the tokens in use at the last reply |
-| `records[].context.window_tokens` | number or null | by default | the size of the window it is compacted at; null when not known |
-| `records[].context.window_source` | text | by default | where that size comes from: env, model_setting, setting, default, raised or unknown |
-| `records[].context.percent` | number or null | by default | used_tokens as a percentage of the window; above 100 when more is in use than the window set |
-| `records[].context.response_at` | time | by default | when the last reply came |
-| `records[].context.cache_until` | time or null | by default | when the prompt cache runs out, estimated |
-| `records[].context.cache_ttl` | number or null | by default | the cache's lifetime in seconds |
+| `rows` | list | by default | the rows, newest first |
+| `rows[].read_at` | time | by default | when the row was written |
+| `rows[].id` | text | by default | the session's id |
+| `rows[].address` | text or null | by default | its address |
+| `rows[].title` | text or null | by default | its title |
+| `rows[].folder` | text | by default | its folder's short name |
+| `rows[].state` | text | by default | as in nestbox sessions |
+| `rows[].activity` | text | by default | as in nestbox sessions |
+| `rows[].turns` | number | by default | how many turns it had had |
+| `rows[].model` | text or null | by default | the model of its last reply |
+| `rows[].context` | object or null | by default | its context use then |
+| `rows[].context.used_tokens` | number | by default | the tokens in use at the last reply |
+| `rows[].context.window_tokens` | number or null | by default | the size of the window it is compacted at; null when not known |
+| `rows[].context.window_source` | text | `--verbose` | where that size comes from: env, model_setting, setting, default, raised or unknown |
+| `rows[].context.percent` | number or null | by default | used_tokens as a percentage of the window; above 100 when more is in use than the window set |
+| `rows[].context.response_at` | time | `--verbose` | when the last reply came |
+| `rows[].context.cache_expires_at` | time or null | `--verbose` | when the prompt cache runs out, estimated |
+| `rows[].context.cache_ttl_seconds` | number or null | `--verbose` | the cache's lifetime in seconds |
 | `recording` | object | by default | the settings of this record |
 | `recording.on` | true or false | by default | whether rows are written |
 | `recording.interval` | text | by default | how often the active sessions are checked for changes |
-| `recording.retention` | text | by default | how long rows are kept, or off |
+| `recording.retention` | text or null | by default | how long rows are kept; null when they are not deleted |
 
 ## `nestbox settings --json`
 
@@ -760,23 +763,24 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
-| `claude` | object | by default | Claude Code |
-| `claude.in_use` | text | by default | the version in use |
-| `claude.channel` | text | by default | the release channel followed |
-| `claude.mode` | text | by default | auto or off |
-| `claude.last_check_at` | time or empty | by default | when it last checked for a new version; empty before the first time |
-| `claude.last_outcome` | text | by default | what that check found, as a code |
-| `claude.last_success_at` | time or empty | by default | when a check last succeeded; empty before the first time |
-| `claude.check_warning` | true or false | by default | whether the checks have failed for long |
+| `host` | text | by default | this host's name |
+| `claude_code` | object | by default | Claude Code |
+| `claude_code.version` | text or null | by default | the version in use; null while there is none |
+| `claude_code.channel` | text | by default | the release channel followed |
+| `claude_code.mode` | text | by default | auto or off |
+| `claude_code.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
+| `claude_code.last_outcome` | text or null | by default | what that check found, as a code; null before the first time |
+| `claude_code.last_success_at` | time or null | by default | when a check last succeeded; null before the first time |
+| `claude_code.check_warning` | true or false | by default | whether the checks have failed for long |
 | `nestbox` | object | by default | nestbox itself |
 | `nestbox.version` | text | by default | the version that runs |
-| `nestbox.switching_to` | text | by default | the version a switch under way goes to; empty when there is none |
-| `nestbox.switching_done_at` | time or empty | by default | when that switch should end; empty while it waits for idle folders |
+| `nestbox.switching_to` | text or null | by default | the version a switch under way goes to, if there is one |
+| `nestbox.switching_done_at` | time or null | by default | when that switch should end, not known while it waits for idle folders |
 | `nestbox.other_version_in` | list of text | by default | the folders whose service still runs another nestbox version than the one running; empty when none does |
 | `nestbox.mode` | text | by default | auto or off |
-| `nestbox.last_check_at` | time or empty | by default | when it last checked for a new version; empty before the first time |
-| `nestbox.last_outcome` | text | by default | what that check found, as a code |
-| `nestbox.last_success_at` | time or empty | by default | when a check last succeeded; empty before the first time |
+| `nestbox.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
+| `nestbox.last_outcome` | text or null | by default | what that check found, as a code; null before the first time |
+| `nestbox.last_success_at` | time or null | by default | when a check last succeeded; null before the first time |
 | `nestbox.check_warning` | true or false | by default | whether the checks have failed for long |
 
 ## `nestbox usage --json`
@@ -788,23 +792,23 @@ Show the account's usage: each quota's percent used and reset time, with when an
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
 | `observed_at` | time | by default | when this was answered |
-| `logins` | list | by default | one reading for each login |
-| `logins[].login` | text or null | by default | a short name made from the account, the same for the same account |
-| `logins[].state` | text | by default | ok or unavailable |
-| `logins[].reason` | text or null | by default | why there are no figures |
-| `logins[].read_at` | time | by default | when it was read |
-| `logins[].reused` | true or false | by default | whether an earlier reading is given again |
-| `logins[].reuse_reason` | text or null | by default | short (read a moment ago) or cap (read too often) |
-| `logins[].cached` | time or null | by default | the time of the figures, when Claude Code gave earlier ones |
-| `logins[].source` | text or null | by default | what told it |
-| `logins[].plan` | text or null | by default | the account's plan, as Claude Code names it |
-| `logins[].quotas` | list | by default | the limits of the account |
-| `logins[].quotas[].kind` | text | by default | Claude Code's name of the limit, such as session or weekly_all |
-| `logins[].quotas[].scope` | text or null | by default | what it is limited to, such as a model |
-| `logins[].quotas[].percent` | number or null | by default | how much is used, 0 to 100 |
-| `logins[].quotas[].resets_at` | time or null | by default | when it starts again |
-| `logins[].quotas[].severity` | text or null | by default | Claude Code's word for it, such as normal or warning |
-| `logins[].quotas[].raw` | any, may be absent | by default | the limit as Claude Code gave it, whose form may change |
+| `rows` | list | by default | one reading for each login |
+| `rows[].login` | text or null | by default | a short name made from the account, the same for the same account |
+| `rows[].state` | text | by default | ok or unavailable |
+| `rows[].reason` | text or null | by default | why there are no figures |
+| `rows[].read_at` | time | by default | when it was read |
+| `rows[].reused` | true or false | `--verbose` | whether an earlier reading is given again |
+| `rows[].reuse_reason` | text or null | `--verbose` | short (read a moment ago) or cap (read too often) |
+| `rows[].figures_at` | time or null | by default | the time of the figures, when Claude Code gave earlier ones |
+| `rows[].source` | text or null | `--verbose` | what told it |
+| `rows[].plan` | text or null | by default | the account's plan, as Claude Code names it |
+| `rows[].quotas` | list | by default | the limits of the account |
+| `rows[].quotas[].kind` | text | by default | Claude Code's name of the limit, such as session or weekly_all |
+| `rows[].quotas[].scope` | text or null | by default | what it is limited to, such as a model |
+| `rows[].quotas[].percent` | number or null | by default | how much is used, 0 to 100 |
+| `rows[].quotas[].resets_at` | time or null | by default | when it starts again |
+| `rows[].quotas[].severity` | text or null | by default | Claude Code's word for it, such as normal or warning |
+| `rows[].quotas[].raw` | any or null | `--verbose` | the limit as Claude Code gave it, whose form may change |
 
 ## `nestbox usage history --json`
 
@@ -816,32 +820,31 @@ List recorded usage readings, newest first.
 | `host` | text | by default | this host's name |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `total` | number | by default | how many rows match, those left out included |
-| `records` | list | by default | the readings, newest first |
-| `records[].id` | number | by default | the reading's number |
-| `records[].trigger` | text | by default | record (by the interval) or direct (asked for) |
-| `records[].summary` | text | by default | the figures in one line, or why there are none |
-| `records[].login` | text or null | by default | a short name made from the account, the same for the same account |
-| `records[].state` | text | by default | ok or unavailable |
-| `records[].reason` | text or null | by default | why there are no figures |
-| `records[].read_at` | time | by default | when it was read |
-| `records[].reused` | true or false | by default | whether an earlier reading is given again |
-| `records[].reuse_reason` | text or null | by default | short (read a moment ago) or cap (read too often) |
-| `records[].cached` | time or null | by default | the time of the figures, when Claude Code gave earlier ones |
-| `records[].source` | text or null | by default | what told it |
-| `records[].plan` | text or null | by default | the account's plan, as Claude Code names it |
-| `records[].quotas` | list | by default | the limits of the account |
-| `records[].quotas[].kind` | text | by default | Claude Code's name of the limit, such as session or weekly_all |
-| `records[].quotas[].scope` | text or null | by default | what it is limited to, such as a model |
-| `records[].quotas[].percent` | number or null | by default | how much is used, 0 to 100 |
-| `records[].quotas[].resets_at` | time or null | by default | when it starts again |
-| `records[].quotas[].severity` | text or null | by default | Claude Code's word for it, such as normal or warning |
-| `records[].quotas[].raw` | any, may be absent | by default | the limit as Claude Code gave it, whose form may change |
-| `records[].answer` | any | by default | Claude Code's whole usage answer, kept once a day for each login, whose form may change; else null |
+| `rows` | list | by default | the readings, newest first |
+| `rows[].id` | number | `--verbose` | the reading's number |
+| `rows[].trigger` | text | `--verbose` | record (by the interval) or direct (asked for) |
+| `rows[].login` | text or null | by default | a short name made from the account, the same for the same account |
+| `rows[].state` | text | by default | ok or unavailable |
+| `rows[].reason` | text or null | by default | why there are no figures |
+| `rows[].read_at` | time | by default | when it was read |
+| `rows[].reused` | true or false | `--verbose` | whether an earlier reading is given again |
+| `rows[].reuse_reason` | text or null | `--verbose` | short (read a moment ago) or cap (read too often) |
+| `rows[].figures_at` | time or null | by default | the time of the figures, when Claude Code gave earlier ones |
+| `rows[].source` | text or null | `--verbose` | what told it |
+| `rows[].plan` | text or null | `--verbose` | the account's plan, as Claude Code names it |
+| `rows[].quotas` | list | by default | the limits of the account |
+| `rows[].quotas[].kind` | text | by default | Claude Code's name of the limit, such as session or weekly_all |
+| `rows[].quotas[].scope` | text or null | by default | what it is limited to, such as a model |
+| `rows[].quotas[].percent` | number or null | by default | how much is used, 0 to 100 |
+| `rows[].quotas[].resets_at` | time or null | by default | when it starts again |
+| `rows[].quotas[].severity` | text or null | `--verbose` | Claude Code's word for it, such as normal or warning |
+| `rows[].quotas[].raw` | any or null | `--verbose` | the limit as Claude Code gave it, whose form may change |
+| `rows[].answer` | any or null | `--verbose` | Claude Code's whole usage answer, kept once a day for each login, whose form may change; else null |
 | `recording` | object | by default | the settings of this record |
 | `recording.on` | true or false | by default | whether readings are recorded |
 | `recording.interval` | text | by default | the time between two readings |
-| `recording.retention` | text | by default | how long they are kept, or off |
-| `recording.session_reads_per_hour` | any | by default | how often sessions may read within an hour: a number, or off |
+| `recording.retention` | text or null | by default | how long they are kept; null when they are not deleted |
+| `recording.session_reads_per_hour` | number or null | by default | how often sessions may read within an hour; null when there is no cap |
 
 ## `nestbox version --json`
 
@@ -852,7 +855,7 @@ Print this program's version.
 | `version` | text | by default | the version of the nestbox command |
 | `test` | true or false | by default | whether it is a build for tests |
 | `words` | list of text | by default | the first words of its own commands, the earlier ones included |
-| `switching_to` | text | by default | the version a switch under way goes to; empty when there is none |
-| `switching_done_at` | time or empty | by default | when that switch should end; empty while it waits for idle folders |
+| `switching_to` | text or empty | by default | the version a switch under way goes to, if there is one |
+| `switching_done_at` | time or empty | by default | when that switch should end, not known while it waits for idle folders |
 | `other_version_in` | list of text | by default | the folders whose service still runs another nestbox version than the one running; empty when none does |
 | `schema` | number | by default | the version of this answer's form |
