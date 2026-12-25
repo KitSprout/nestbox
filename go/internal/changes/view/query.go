@@ -1,4 +1,4 @@
-package changes
+package view
 
 import (
 	"encoding/json"
@@ -8,38 +8,39 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
 
-// Display headings of the Claude Code settings. Nothing depends on a heading;
-// a key nestbox does not know is under "other".
+// Display headings of the Claude Code settings; a key nestbox does not know is
+// under "other". The plan of a change words itself by "sandbox" and "other".
 const (
 	headingMode     = "mode"
-	headingSandbox  = "sandbox"
+	HeadingSandbox  = "sandbox"
 	headingRules    = "permission rules"
 	headingCross    = "cross-session"
 	headingModels   = "models"
 	headingPlugins  = "plugins, MCP and hooks"
 	headingConnect  = "connectors"
 	headingEnv      = "environment"
-	headingOther    = "other"
+	HeadingOther    = "other"
 	toolPrefix      = "mcp__plugin_nestbox_nestbox"
 	noTemporaryMode = "A mode a running session was switched to is not shown; this is the mode a new session starts in."
 )
 
-var headingOrder = []string{headingMode, headingSandbox, headingRules, headingCross, headingModels, headingPlugins,
-	headingConnect, headingEnv, headingOther}
+var headingOrder = []string{headingMode, HeadingSandbox, headingRules, headingCross, headingModels, headingPlugins,
+	headingConnect, headingEnv, HeadingOther}
 
-// headingOf is the display heading of a Claude Code key path.
-func headingOf(path string) string {
+// HeadingOf is the display heading of a Claude Code key path.
+func HeadingOf(path string) string {
 	first, _, _ := strings.Cut(path, ".")
 	switch {
 	case path == "permissions.defaultMode" || path == "permissions.disableBypassPermissionsMode":
 		return headingMode
 	case first == "sandbox":
-		return headingSandbox
+		return HeadingSandbox
 	case first == "permissions":
 		return headingRules
 	case first == "crossSessionInbound" || first == "isolatePeerMachines":
@@ -56,7 +57,7 @@ func headingOf(path string) string {
 	case first == "env":
 		return headingEnv
 	}
-	return headingOther
+	return HeadingOther
 }
 
 // Shown is the answer of the settings query.
@@ -149,13 +150,14 @@ type SandboxShown struct {
 	Unknown   bool   `json:"unknown,omitempty" doc:"whether managed settings could not be read"`
 }
 
-func sandboxOf(e ccsettings.Effective) SandboxShown {
+// SandboxOf is the sandbox in effect among settings.
+func SandboxOf(e ccsettings.Effective) SandboxShown {
 	st := ccsettings.Sandbox(e)
 	return SandboxShown{InEffect: st.InEffect, Source: st.Source, CanBypass: st.CanBypass, Unknown: st.Unknown}
 }
 
-// sandboxLine says in words what the sandbox in effect is.
-func sandboxLine(s SandboxShown) string {
+// SandboxLine says in words what the sandbox in effect is.
+func SandboxLine(s SandboxShown) string {
 	switch {
 	case s.Unknown:
 		return "Sandbox: unknown (managed settings cannot be read)."
@@ -179,8 +181,8 @@ func levelState(s ccsettings.LevelState) string {
 	return "unknown"
 }
 
-// show answers the settings query, read from the files at the request.
-func (m *Module) show(call *core.Call) {
+// Show answers the settings query, read from the files at the request.
+func (rd *Reader) Show(call *core.Call) {
 	var a ShowArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
@@ -197,9 +199,9 @@ func (m *Module) show(call *core.Call) {
 	var out Shown
 	var err error
 	if host {
-		out, err = m.overview()
+		out, err = rd.overview()
 	} else {
-		out, err = m.shown(short, a.Effective)
+		out, err = rd.shown(short, a.Effective)
 	}
 	if err != nil {
 		call.FailErr(err)
@@ -207,7 +209,7 @@ func (m *Module) show(call *core.Call) {
 	}
 	if call.Tool != "" && !a.JSON {
 		var b strings.Builder
-		if err := renderShown(mustJSON(out), textfmt.New(&b, textfmt.Plain, 0)); err != nil {
+		if err := Render(mustJSON(out), textfmt.New(&b, textfmt.Plain, 0)); err != nil {
 			call.FailErr(err)
 			return
 		}
@@ -219,21 +221,21 @@ func (m *Module) show(call *core.Call) {
 
 // overview is the settings query with no folder named: the host's
 // nestbox settings and a row of values in effect per folder.
-func (m *Module) overview() (Shown, error) {
+func (rd *Reader) overview() (Shown, error) {
 	out := Shown{Scope: "host", Folder: core.EntryFolder}
-	set := m.c.Settings()
-	for _, d := range m.c.Declarations() {
+	set := rd.c.Settings()
+	for _, d := range rd.c.Declarations() {
 		for _, k := range d.Keys() {
 			if k.Reserved() != "" || k.Scope() != decl.Host {
 				continue
 			}
-			v := valueText(k, set, "")
+			v := values.Text(k, set, "")
 			out.Nestbox = append(out.Nestbox, NestboxValue{Key: k.Name(), Value: v,
-				Set: writtenAt(k, set, "") != nil, Scope: k.Scope().String(), Note: m.noteOf(k.Name())})
+				Set: writtenAt(k, set, "") != nil, Scope: k.Scope().String(), Note: rd.noteOf(k.Name())})
 		}
 	}
 	slices.SortFunc(out.Nestbox, func(x, y NestboxValue) int { return strings.Compare(x.Key, y.Key) })
-	rows, err := m.folderRows()
+	rows, err := rd.folderRows()
 	if err != nil {
 		return out, err
 	}
@@ -244,11 +246,11 @@ func (m *Module) overview() (Shown, error) {
 // noteOf says why a host key's value does not take effect, from the status
 // the owning module gives: nestbox's own update mode on a build without a
 // release key, which does not check for updates.
-func (m *Module) noteOf(key string) string {
+func (rd *Reader) noteOf(key string) string {
 	if key != "update.nestbox" {
 		return ""
 	}
-	v, ok := m.c.Status().Host["nestbox_update"].Value.(map[string]any)
+	v, ok := rd.c.Status().Host["nestbox_update"].Value.(map[string]any)
 	if ok && v["last_outcome"] == "no_key" {
 		return "not in effect: this build has no release key"
 	}
@@ -261,15 +263,15 @@ func mustJSON(v any) json.RawMessage {
 	return b
 }
 
-func (m *Module) shown(short string, effective bool) (Shown, error) {
-	path, ok := m.folderPath(short)
+func (rd *Reader) shown(short string, effective bool) (Shown, error) {
+	path, ok := values.FolderPath(rd.c, short)
 	if !ok {
 		return Shown{}, &api.Error{Code: api.CodeNotFound, Exit: api.ExitError,
 			Message: fmt.Sprintf("There is no listed folder %s.", short)}
 	}
-	set := m.c.Settings()
-	out := Shown{Folder: short, ClaudeVersion: m.c.Facts().ClaudeVersion(short)}
-	for _, d := range m.c.Declarations() {
+	set := rd.c.Settings()
+	out := Shown{Folder: short, ClaudeVersion: rd.c.Facts().ClaudeVersion(short)}
+	for _, d := range rd.c.Declarations() {
 		for _, k := range d.Keys() {
 			if k.Reserved() != "" {
 				continue
@@ -282,18 +284,18 @@ func (m *Module) shown(short string, effective bool) (Shown, error) {
 			default:
 				continue
 			}
-			out.Nestbox = append(out.Nestbox, NestboxValue{Key: k.Name(), Value: valueText(k, set, in),
+			out.Nestbox = append(out.Nestbox, NestboxValue{Key: k.Name(), Value: values.Text(k, set, in),
 				Set: writtenAt(k, set, in) != nil, Scope: k.Scope().String()})
 		}
 	}
 	slices.SortFunc(out.Nestbox, func(x, y NestboxValue) int { return strings.Compare(x.Key, y.Key) })
-	out.Running = m.running(short)
-	files, err := m.loc.Files(path)
+	out.Running = rd.running(short)
+	files, err := rd.loc.Files(path)
 	if err != nil {
 		return out, err
 	}
-	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().NestSettings(short)}
-	startMode := m.startMode(short)
+	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: rd.c.Layout().NestSettings(short)}
+	startMode := values.StartMode(rd.c, set, short)
 	contents := ccsettings.ReadAll(files)
 	for _, c := range contents {
 		eff := ccsettings.Combine([]ccsettings.Content{c}, nil, "")
@@ -305,15 +307,15 @@ func (m *Module) shown(short string, effective bool) (Shown, error) {
 	if effective {
 		out.Effective = effectiveOf(eff)
 	}
-	out.Notes = append(out.Notes, m.notes(short, eff)...)
-	view, err := m.claudeView(short, path)
+	out.Notes = append(out.Notes, rd.notes(short, eff)...)
+	view, err := rd.claudeView(short, path)
 	if err != nil {
 		return out, err
 	}
 	k := keysFor(short)
 	out.Path = path
 	rows, others := claudeRows(view, k)
-	out.Rows, out.OtherKeys = append(rows, m.nestboxRows(short, k)...), others
+	out.Rows, out.OtherKeys = append(rows, rd.nestboxRows(short, k)...), others
 	for i := range out.Rows {
 		if out.Rows[i].Levels == nil {
 			out.Rows[i].Levels = []string{} // JSON: no level, not null
@@ -322,19 +324,6 @@ func (m *Module) shown(short string, effective bool) (Shown, error) {
 	out.Warnings = screenWarnings(short, view, out.Running)
 	out.DeniedTools = deniedTools(view.Rules.Deny)
 	return out, nil
-}
-
-// startMode is the folder's start mode, or the entry's.
-func (m *Module) startMode(short string) string {
-	name := "folder.permission_mode"
-	if short == core.EntryFolder {
-		name = "entry.permission_mode"
-	}
-	k, ok := m.keyNamed(name)
-	if !ok {
-		return ""
-	}
-	return strings.Trim(valueText(k, m.c.Settings(), short), `"`)
 }
 
 func shownOf(e ccsettings.Effective, withFile bool) []ShownSetting {
@@ -346,11 +335,11 @@ func shownOf(e ccsettings.Effective, withFile bool) []ShownSetting {
 		return ""
 	}
 	for _, s := range e.Settings {
-		out = append(out, ShownSetting{Heading: headingOf(s.Path), Path: s.Path, Value: s.Value, File: file(s.File)})
+		out = append(out, ShownSetting{Heading: HeadingOf(s.Path), Path: s.Path, Value: s.Value, File: file(s.File)})
 	}
 	for _, l := range e.Lists {
 		for _, it := range l.Items {
-			out = append(out, ShownSetting{Heading: headingOf(l.Path), Path: l.Path, Value: it.Value, File: file(it.File)})
+			out = append(out, ShownSetting{Heading: HeadingOf(l.Path), Path: l.Path, Value: it.Value, File: file(it.File)})
 		}
 	}
 	for _, g := range []struct {
@@ -370,7 +359,7 @@ func shownOf(e ccsettings.Effective, withFile bool) []ShownSetting {
 
 func effectiveOf(e ccsettings.Effective) *Effective {
 	out := &Effective{Mode: e.Mode.Value, ModeSource: e.Mode.Source, ManagedLevel: "read", TemporaryNote: noTemporaryMode,
-		Sandbox: sandboxOf(e)}
+		Sandbox: SandboxOf(e)}
 	if e.Mode.Source == ccsettings.ModeFromSettings {
 		out.ModeFile = e.Mode.File.Path
 	}
@@ -404,7 +393,7 @@ func effectiveOf(e ccsettings.Effective) *Effective {
 
 // notes are the query's remarks: the nestbox tools a deny rule turns off,
 // the entry in dontAsk, an unreadable managed level.
-func (m *Module) notes(short string, e ccsettings.Effective) []string {
+func (rd *Reader) notes(short string, e ccsettings.Effective) []string {
 	var out []string
 	var off []string
 	for _, r := range e.Rules.Deny {
@@ -430,8 +419,8 @@ func (m *Module) notes(short string, e ccsettings.Effective) []string {
 // timeLayout is how the query writes a time: local, to the minute, with the offset.
 const timeLayout = "2006-01-02 15:04"
 
-// renderShown prints the answer of the settings query as text.
-func renderShown(reply json.RawMessage, out decl.Out) error {
+// Render prints the answer of the settings query as text.
+func Render(reply json.RawMessage, out decl.Out) error {
 	var s Shown
 	if err := json.Unmarshal(reply, &s); err != nil {
 		return err
@@ -459,7 +448,7 @@ func renderEffective(s *Shown, out decl.Out) error {
 	}
 	mode := fmt.Sprintf("new sessions start in %s mode (%s", e.Mode, from)
 	if e.ModeFile != "" {
-		mode += ", " + homeShort(e.ModeFile)
+		mode += ", " + values.Home(e.ModeFile)
 	}
 	out.Heading("Settings in effect for " + s.Folder + "; " + mode + ").")
 	var order []string
@@ -495,7 +484,7 @@ func renderEffective(s *Shown, out decl.Out) error {
 			continue
 		}
 		out.Blank()
-		out.Line(0, 2, "From "+homeShort(file)+":")
+		out.Line(0, 2, "From "+values.Home(file)+":")
 		for _, l := range byFile[file] {
 			out.Line(2, 6, l)
 		}
@@ -504,12 +493,12 @@ func renderEffective(s *Shown, out decl.Out) error {
 	if e.IgnoredMode != "" {
 		out.Line(0, 2, e.IgnoredMode)
 	}
-	out.Line(0, 2, sandboxLine(e.Sandbox))
+	out.Line(0, 2, SandboxLine(e.Sandbox))
 	if l := managedLine(s); l != "" {
 		out.Line(0, 2, l)
 	}
 	for _, f := range e.UnreadFiles {
-		out.Line(0, 2, "Left out, not valid JSON: "+homeShort(f))
+		out.Line(0, 2, "Left out, not valid JSON: "+values.Home(f))
 	}
 	for _, n := range s.Notes {
 		out.Line(0, 2, n)
@@ -526,7 +515,7 @@ func renderEffective(s *Shown, out decl.Out) error {
 			cmd = "nestbox settings --folder " + s.Folder + " --effective --json"
 		}
 		out.Hint(fmt.Sprintf("%d allow %s nestbox wrote for its own tools; run '%s' to list %s.",
-			n, plural(n, "rule", "rules"), cmd, plural(n, "it", "them")))
+			n, values.Plural(n, "rule", "rules"), cmd, values.Plural(n, "it", "them")))
 	}
 	return nil
 }
@@ -544,11 +533,4 @@ func managedLine(s *Shown) string {
 		}
 	}
 	return "Managed settings: none."
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }

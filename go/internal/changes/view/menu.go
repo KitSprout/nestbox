@@ -1,4 +1,4 @@
-package changes
+package view
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -82,16 +83,16 @@ var menuFolderKeys = []string{"permission_mode", ccModel, ccSandbox, "subscribe"
 // commands of their own, and nestbox writes the files' format version.
 var notInMenu = []string{"folder.short", "folder.path", "folder.state", "folder.expires", "rules.schema"}
 
-// menu answers the query of the settings menu, read from the files at the
+// Menu answers the query of the settings menu, read from the files at the
 // request.
-func (m *Module) menu(call *core.Call) {
-	set := m.c.Settings()
+func (rd *Reader) Menu(call *core.Call) {
+	set := rd.c.Settings()
 	var out Menu
-	if k, ok := m.keyNamed("host_name"); ok {
-		out.Host = settings.Typed(valueText(k, set, ""))
+	if k, ok := values.KeyNamed(rd.c, "host_name"); ok {
+		out.Host = settings.Typed(values.Text(k, set, ""))
 	}
 	keys := map[decl.Scope][]decl.Key{}
-	for _, d := range m.c.Declarations() {
+	for _, d := range rd.c.Declarations() {
 		for _, k := range d.Keys() {
 			if k.Reserved() == "" && !slices.Contains(notInMenu, k.Name()) {
 				keys[k.Scope()] = append(keys[k.Scope()], k)
@@ -121,7 +122,7 @@ func (m *Module) menu(call *core.Call) {
 		if short == core.EntryFolder {
 			own = keys[decl.Entry]
 		}
-		list, err := m.menuOf(short, own)
+		list, err := rd.menuOf(short, own)
 		if err != nil {
 			call.FailErr(err)
 			return
@@ -133,14 +134,14 @@ func (m *Module) menu(call *core.Call) {
 
 // menuSetting is one of nestbox's own settings as the menu shows it.
 func menuSetting(k decl.Key, set *settings.Set, short string) MenuSetting {
-	s := MenuSetting{Key: k.Name(), About: k.Doc(), Form: string(settings.FormTable), Value: typedCell(valueText(k, set, short)), UnderFrom: fromDefault,
+	s := MenuSetting{Key: k.Name(), About: k.Doc(), Form: string(settings.FormTable), Value: typedCell(values.Text(k, set, short)), UnderFrom: fromDefault,
 		Nothing: "none"}
 	p, ok := k.(settings.Placed)
 	if !ok {
 		return s
 	}
 	form, choices := p.Form()
-	if form == settings.FormWords && !onlyWords(valueText(k, set, short)) {
+	if form == settings.FormWords && !onlyWords(values.Text(k, set, short)) {
 		form, choices = settings.FormTable, nil
 	}
 	under, fromTheHost := p.Under(set)
@@ -157,7 +158,7 @@ func menuSetting(k decl.Key, set *settings.Set, short string) MenuSetting {
 	return s
 }
 
-func typedCell(toml string) string { return homeShort(settings.Typed(toml)) }
+func typedCell(toml string) string { return values.Home(settings.Typed(toml)) }
 
 // onlyWords says a list holds no table.
 func onlyWords(toml string) bool {
@@ -167,16 +168,16 @@ func onlyWords(toml string) bool {
 
 // menuOf are the settings of the entry or of a folder: nestbox's keys own and
 // the two of Claude Code the menu has.
-func (m *Module) menuOf(short string, own []decl.Key) ([]MenuSetting, error) {
-	path, _ := m.folderPath(short)
-	files, err := m.loc.Files(path)
+func (rd *Reader) menuOf(short string, own []decl.Key) ([]MenuSetting, error) {
+	path, _ := values.FolderPath(rd.c, short)
+	files, err := rd.loc.Files(path)
 	if err != nil {
 		return nil, err
 	}
-	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().NestSettings(short)}
+	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: rd.c.Layout().NestSettings(short)}
 	contents := ccsettings.ReadAll(files)
-	set, k := m.c.Settings(), keysFor(short)
-	out := []MenuSetting{m.menuClaude(short, ccModel, contents, files.ManagedErr), m.menuClaude(short, ccSandbox, contents, files.ManagedErr)}
+	set, k := rd.c.Settings(), keysFor(short)
+	out := []MenuSetting{rd.menuClaude(short, ccModel, contents, files.ManagedErr), rd.menuClaude(short, ccSandbox, contents, files.ManagedErr)}
 	for _, key := range own {
 		s := menuSetting(key, set, short)
 		if key.Name() == k.mode {
@@ -186,7 +187,7 @@ func (m *Module) menuOf(short string, own []decl.Key) ([]MenuSetting, error) {
 			if s.Own == "" {
 				s.Value, s.From = s.Under, s.UnderFrom
 			}
-			if help := m.helpFor(short); help != nil && len(help.PermissionModes) > 0 {
+			if help := rd.help(short); help != nil && len(help.PermissionModes) > 0 {
 				s.Form, s.Choices = string(settings.FormChoice), help.PermissionModes
 			}
 		}
@@ -214,7 +215,7 @@ var claudeAbout = map[string]string{
 
 // menuClaude is a setting of Claude Code as the menu shows it for a folder
 // whose settings files hold contents: its own place is the file nestbox writes.
-func (m *Module) menuClaude(short, key string, contents []ccsettings.Content, managedErr error) MenuSetting {
+func (rd *Reader) menuClaude(short, key string, contents []ccsettings.Content, managedErr error) MenuSetting {
 	s := MenuSetting{Key: key, Claude: true, Form: string(settings.FormText), Nothing: claudesOwn}
 	if key == ccSandbox {
 		s.Form = string(settings.FormSwitch)
@@ -228,20 +229,15 @@ func (m *Module) menuClaude(short, key string, contents []ccsettings.Content, ma
 	}
 	s.Value, s.From = value(contents)
 	s.Under, s.UnderFrom = s.Value, s.From
-	cc := claudeContent{Target: "local", Folder: short, Path: key}
-	if short == core.EntryFolder {
-		cc.Target, cc.Folder = "entry", ""
-	}
-	f, _, err := m.file(cc)
-	if err == nil {
-		s.About = claudeAbout[key] + " Claude Code's own setting, written into " + homeShort(f.Path) + "."
-		var own ccsettings.Value
-		if own, err = m.claudeOwn(cc); own.Present {
+	path, own, err := rd.own(short, key)
+	if path != "" {
+		s.About = claudeAbout[key] + " Claude Code's own setting, written into " + values.Home(path) + "."
+		if own.Present {
 			s.Own = string(own.Raw)
 			rest := slices.Clone(contents)
 			level := ""
 			for i, c := range rest {
-				if c.File.Path == f.Path {
+				if c.File.Path == path {
 					rest[i], level = without(c, key), levelWords([]string{c.File.Scope.String()})
 				}
 			}

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/changes/values"
+	"nestbox/internal/changes/view"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
@@ -97,7 +99,7 @@ func (m *Module) file(cc claudeContent) (ccsettings.File, []string, error) {
 	default:
 		return ccsettings.File{}, nil, usage("The target is user, entry, local or shared, not " + cc.Target + ".")
 	}
-	path, ok := m.folderPath(cc.Folder)
+	path, ok := values.FolderPath(m.c, cc.Folder)
 	if !ok {
 		return ccsettings.File{}, nil, usage(fmt.Sprintf("There is no listed folder %s.", cc.Folder))
 	}
@@ -118,7 +120,7 @@ func (m *Module) file(cc claudeContent) (ccsettings.File, []string, error) {
 	}
 	var paths []string
 	for _, s := range m.c.Settings().Folders() {
-		if p, ok := m.folderPath(s); ok {
+		if p, ok := values.FolderPath(m.c, s); ok {
 			paths = append(paths, p)
 		}
 	}
@@ -205,7 +207,7 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 	if w.NoEffect != "" {
 		notes = append(notes, w.NoEffect)
 	}
-	if headingOf(w.Path.String()) == headingSandbox {
+	if view.HeadingOf(w.Path.String()) == view.HeadingSandbox {
 		if line, ok := m.sandboxNow(cc); ok {
 			notes = append(notes, "Now: "+line)
 		}
@@ -220,9 +222,9 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 	}
 	timing := claudeTiming(w.Path, w.Op)
 	what := writeText(w.Path.String(), w.Op, w.Value)
-	in := " in " + homeShort(w.File.Path)
+	in := " in " + values.Home(w.File.Path)
 	if w.Op == ccsettings.OpRemove {
-		in = " from " + homeShort(w.File.Path)
+		in = " from " + values.Home(w.File.Path)
 	}
 	// What the file is, when the reader needs to know: a new one, or a
 	// listed folder's shared file, which may be in its repository (the
@@ -270,7 +272,7 @@ func (m *Module) planClaudeRevert(cc claudeContent) (change.Plan, error) {
 	timing := claudeTiming(rec.Path, rev.Write.Op)
 	what := "write back the value of " + rec.Path.String() + " before nestbox's write"
 	p := change.Plan{Target: rec.File, Change: what + ":\n" + strings.TrimRight(rev.Write.Diff, "\n"), Timing: timing,
-		Sentence: confirm.Capital(what) + " in " + homeShort(rec.File) + "; applies " + timing + ".", Lines: diffLines(rev.Write.Diff),
+		Sentence: confirm.Capital(what) + " in " + values.Home(rec.File) + "; applies " + timing + ".", Lines: diffLines(rev.Write.Diff),
 		NeedsConfirm: true, Lock: "claude:" + rec.File, Details: rev.Write.Record()}
 	if rev.Changed {
 		p.Notes = []string{fmt.Sprintf("Changed since nestbox wrote it: now %s, before %s. "+
@@ -321,7 +323,7 @@ func claudeTiming(p ccsettings.Path, op ccsettings.Op) string {
 		return "to new sessions"
 	case strings.HasPrefix(s, "permissions.additionalDirectories") && (op == ccsettings.OpRemove || op == ccsettings.OpRemoveItem):
 		return "at once to additions; a removed working folder needs its session restarted"
-	case headingOf(s) == headingOther:
+	case view.HeadingOf(s) == view.HeadingOther:
 		return "to new sessions, maybe sooner"
 	}
 	return "at once, also in running sessions"
@@ -336,7 +338,7 @@ func claudeOutcome(r confirm.Record) string {
 	if json.Unmarshal([]byte(r.Content), &cc) != nil || json.Unmarshal([]byte(r.Details), &rec) != nil || rec.File == "" {
 		return ""
 	}
-	key, file := rec.Path.String(), homeShort(rec.File)
+	key, file := rec.Path.String(), values.Home(rec.File)
 	switch {
 	case cc.Revert != nil && !rec.Written.Present, cc.Revert == nil && cc.Op == "remove":
 		return fmt.Sprintf("%s is removed from %s.", key, file)
@@ -435,7 +437,7 @@ func (m *Module) sandboxNow(cc claudeContent) (string, bool) {
 	if cc.Target == "entry" {
 		short = core.EntryFolder
 	}
-	path, ok := m.folderPath(short)
+	path, ok := values.FolderPath(m.c, short)
 	if short == "" || !ok {
 		return "", false
 	}
@@ -444,5 +446,5 @@ func (m *Module) sandboxNow(cc claudeContent) (string, bool) {
 		return "", false
 	}
 	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().NestSettings(short)}
-	return sandboxLine(sandboxOf(ccsettings.ReadEffective(files, m.startMode(short)))), true
+	return view.SandboxLine(view.SandboxOf(ccsettings.ReadEffective(files, values.StartMode(m.c, m.c.Settings(), short)))), true
 }

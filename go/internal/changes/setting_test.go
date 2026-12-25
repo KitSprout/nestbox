@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/view"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/whenidle"
@@ -34,8 +35,8 @@ func TestASettingAppliedAtOnceIsRecordedShownAndRevertible(t *testing.T) {
 	if rec.Old != `"10m"` || rec.New != `"20m"` || rec.AskedBy == "" {
 		t.Fatalf("record %+v", rec)
 	}
-	var shown changes.Shown
-	w.Decode(w.Call(coretest.Other(), false, changes.OpShow, changes.ShowArgs{Folder: "web"}), &shown)
+	var shown view.Shown
+	w.Decode(w.Call(coretest.Other(), false, changes.OpShow, view.ShowArgs{Folder: "web"}), &shown)
 	found := false
 	for _, v := range shown.Nestbox {
 		found = found || v.Key == "usage.interval" && v.Value == `"20m"` && v.Set
@@ -376,7 +377,7 @@ func TestAnUnrecognizedStartOptionIsAcceptedWaitsForTheFolderToBeIdleAndThenSays
 	if got := keyFlags.For(w.o.c.Settings(), "web"); len(got) != 1 || got[0] != "--not-a-known-option" {
 		t.Fatalf("in force %+v", got)
 	}
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
 	if s.Running == nil || !s.Running.PendingRestart || len(s.Running.Waiting) != 1 ||
 		!strings.Contains(renderSettings(t, s), "warning: web restarts when idle to take its new start options;") ||
 		!strings.Contains(renderSettings(t, s), "\nStart options until the restart: --capacity 0\n") {
@@ -384,7 +385,7 @@ func TestAnUnrecognizedStartOptionIsAcceptedWaitsForTheFolderToBeIdleAndThenSays
 	}
 	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
 	w.Settle()
-	s = w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	s = w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
 	if s.Running == nil || s.Running.PendingRestart || len(s.Running.Waiting) != 0 {
 		t.Fatalf("after the restart: running %+v notes %v", s.Running, s.Notes)
 	}

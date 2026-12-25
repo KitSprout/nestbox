@@ -8,162 +8,47 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"nestbox/internal/api"
-	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/BurntSushi/toml"
 
+	"nestbox/internal/api"
+	"nestbox/internal/changes/confirmed"
+	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
-	"nestbox/internal/core/facts"
+	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
-	"nestbox/internal/layout"
-	"nestbox/internal/logx"
 	"nestbox/internal/settings"
-	"nestbox/internal/store"
 )
 
-var allFiles = []settings.File{settings.HostFile, settings.FoldersFile, settings.RulesFile}
-
-// copies keeps the last confirmed copy of each of nestbox's settings files in
-// state/confirmed/, with a row in changes_snapshots for each confirmed
-// version. It is the core's settings keeper: the settings in force are made
-// from these copies.
-type copies struct {
+// compares looks for direct edits: each settings file beside its confirmed
+// copy.
+type compares struct {
 	m       *Module
-	content map[settings.File][]byte
 	invalid map[settings.File]bool
 	// refused is the hash of an edit refused for its content, per file, so
 	// the same edit is not refused again every compare.
 	refused map[settings.File]string
-	// lastID is the change whose apply wrote the copy next, for its
-	// snapshot row.
-	lastID string
 }
 
-func newCopies(m *Module) *copies {
-	return &copies{m: m, content: map[settings.File][]byte{}, invalid: map[settings.File]bool{}, refused: map[settings.File]string{}}
-}
-
-func (c *copies) path(f settings.File) string {
-	return filepath.Join(c.m.c.Layout().Confirmed(), f.Name())
-}
-
-func (c *copies) disk(f settings.File) string {
-	l := c.m.c.Layout()
-	switch f {
-	case settings.FoldersFile:
-		return l.FolderSettings()
-	case settings.RulesFile:
-		return l.RulesSettings()
-	}
-	return l.HostSettings()
-}
-
-// load reads the confirmed copies. A file with no copy yet (the first start)
-// is confirmed as it is when it reads, or as an empty file when there is
-// none; one that does not read gets no copy, and the compare reports it.
-func (c *copies) load() error {
-	raw := map[settings.File][]byte{}
-	for _, f := range allFiles {
-		b, ok, err := fsx.ReadIfExists(c.path(f))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if ok {
-			c.content[f] = b
-			raw[f] = b
-		}
-	}
-	for _, f := range allFiles {
-		if _, ok := c.content[f]; ok {
-			continue
-		}
-		b, ok, err := fsx.ReadIfExists(c.disk(f))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if !ok {
-			// No file yet: the confirmed state is an empty file, so a file
-			// made by hand later is a direct edit like any other.
-			c.Written(f, settings.NewFile(f))
-			continue
-		}
-		trial := cloneRaw(raw)
-		trial[f] = b
-		if set, _ := c.m.c.SettingsFiles().Registry().Parse(trial); set != nil {
-			raw[f] = b
-			c.Written(f, b)
-		}
-	}
-	c.publish()
-	return nil
-}
-
-func cloneRaw(m map[settings.File][]byte) map[settings.File][]byte {
-	out := map[settings.File][]byte{}
-	for k, v := range m {
-		out[k] = v
-	}
-	return out
-}
-
-// Confirmed is the confirmed copy of a file.
-func (c *copies) Confirmed(f settings.File) ([]byte, bool) {
-	b, ok := c.content[f]
-	return b, ok
-}
-
-// Written keeps new confirmed content: the copy in state/confirmed/ and a
-// snapshot row. A copy that cannot be written stays in memory and is tried
-// again at the next write; the file itself has the content already.
-func (c *copies) Written(f settings.File, content []byte) {
-	if old, ok := c.content[f]; ok && bytes.Equal(old, content) {
-		return
-	}
-	c.content[f] = bytes.Clone(content)
-	if err := fsx.EnsureDir(c.m.c.Layout().Confirmed()); err == nil {
-		err = fsx.WriteFile(c.path(f), content, layout.FileMode)
-		if err != nil {
-			c.m.c.Log().Warn("changes", "copy_unwritable", "a confirmed copy could not be written", "file", f.Name(), "err", err)
-		}
-	}
-	now := c.m.c.Now()
-	id := c.lastID
-	_ = c.m.c.Tx(func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT INTO changes_snapshots (file, confirmed_at, change_id, content) VALUES (?, ?, ?, ?)`,
-			f.Name(), now.UTC().Format(time.RFC3339Nano), id, string(content))
-		return err
-	})
-	c.publish()
-}
-
-// publish writes the confirmed settings version fact: a digest of the three
-// copies.
-func (c *copies) publish() {
-	h := sha256.New()
-	for _, f := range allFiles {
-		fmt.Fprintf(h, "%s\x00%d\x00", f.Name(), len(c.content[f]))
-		h.Write(c.content[f])
-	}
-	c.m.c.Publish(facts.SetSettingsVersion(hex.EncodeToString(h.Sum(nil))[:12]))
+func newCompares(m *Module) *compares {
+	return &compares{m: m, invalid: map[settings.File]bool{}, refused: map[settings.File]string{}}
 }
 
 // arm sets the next compare.
-func (c *copies) arm() {
+func (c *compares) arm() {
 	c.m.c.At(c.m.c.Now().Add(settingsCompareInterval), core.Observe, "changes_compare", c.compare)
 }
 
 // compare looks at each file beside its confirmed copy.
-func (c *copies) compare() {
+func (c *compares) compare() {
 	defer c.arm()
 	pending := c.m.pendingEdits()
-	for _, f := range allFiles {
+	for _, f := range confirmed.Files {
 		c.compareFile(f, pending[f])
 	}
 }
@@ -214,21 +99,12 @@ func hashOf(b []byte) string {
 	return hex.EncodeToString(s[:8])
 }
 
-func fileNamed(name string) (settings.File, bool) {
-	for _, f := range allFiles {
-		if f.Name() == name {
-			return f, true
-		}
-	}
-	return 0, false
-}
-
-func (c *copies) compareFile(f settings.File, pending *confirm.Record) {
-	disk, ok, err := fsx.ReadIfExists(c.disk(f))
+func (c *compares) compareFile(f settings.File, pending *confirm.Record) {
+	disk, ok, err := fsx.ReadIfExists(settingsfile.Path(c.m.c.Layout(), f))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	conf, has := c.content[f]
+	conf, has := c.m.copies.Confirmed(f)
 	if !ok {
 		disk = nil
 	}
@@ -250,13 +126,13 @@ func (c *copies) compareFile(f settings.File, pending *confirm.Record) {
 			return
 		}
 	}
-	raw, _ := c.rawWith(f, disk)
+	raw := c.m.copies.With(f, disk)
 	set, rep := c.m.c.SettingsFiles().Registry().Parse(raw)
 	if set == nil {
 		if !c.invalid[f] {
 			c.invalid[f] = true
 			c.m.c.Emit(codeConfigInvalid, events.Occurrence{Key: f.Name(),
-				Fields: map[string]string{"file": f.Name(), "problems": problemsText(rep.Problems), "path": c.disk(f)}})
+				Fields: map[string]string{"file": f.Name(), "problems": problemsText(rep.Problems), "path": settingsfile.Path(c.m.c.Layout(), f)}})
 		}
 		return
 	}
@@ -294,18 +170,6 @@ func (c *copies) compareFile(f settings.File, pending *confirm.Record) {
 	}
 }
 
-// rawWith is the confirmed content of the three files with f replaced.
-func (c *copies) rawWith(f settings.File, b []byte) (map[settings.File][]byte, error) {
-	raw := map[settings.File][]byte{}
-	for _, g := range allFiles {
-		if v, ok := c.content[g]; ok {
-			raw[g] = v
-		}
-	}
-	raw[f] = b
-	return raw, nil
-}
-
 func problemsText(ps []settings.Problem) string {
 	var out []string
 	for _, p := range ps {
@@ -331,7 +195,7 @@ func (m *Module) pendingEdits() map[settings.File]*confirm.Record {
 		if json.Unmarshal([]byte(r.Content), &dc) != nil {
 			continue
 		}
-		if f, ok := fileNamed(dc.File); ok {
+		if f, ok := confirmed.FileNamed(dc.File); ok {
 			if cur := out[f]; cur == nil || r.Created.After(cur.Created) {
 				out[f] = &r
 			}
@@ -351,14 +215,14 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 	if err := json.Unmarshal(r.Content, &dc); err != nil {
 		return change.Plan{}, usage("The content of a direct edit does not read: " + err.Error())
 	}
-	f, ok := fileNamed(dc.File)
+	f, ok := confirmed.FileNamed(dc.File)
 	if !ok {
 		return change.Plan{}, usage("nestbox has no settings file " + dc.File + ".")
 	}
 	if r.RevertOf != "" {
 		return m.planRevertDirect(r.RevertOf, f, dc)
 	}
-	raw, _ := m.copies.rawWith(f, []byte(dc.Content))
+	raw := m.copies.With(f, []byte(dc.Content))
 	reg := m.c.SettingsFiles().Registry()
 	set, rep := reg.Parse(raw)
 	if set == nil {
@@ -413,7 +277,7 @@ func (m *Module) sameEdit(f settings.File, disk []byte, r *confirm.Record) bool 
 	if json.Unmarshal([]byte(r.Details), &d) != nil || d.Keys == nil {
 		return false
 	}
-	raw, _ := m.copies.rawWith(f, disk)
+	raw := m.copies.With(f, disk)
 	set, _ := m.c.SettingsFiles().Registry().Parse(raw)
 	if set == nil {
 		return false
@@ -455,10 +319,10 @@ func diffDetails(d []settings.Change) []string {
 func (m *Module) applyDirect(a *change.Applying) {
 	var dc directContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &dc)
-	f, _ := fileNamed(dc.File)
+	f, _ := confirmed.FileNamed(dc.File)
 	before := m.c.Settings()
-	m.copies.lastID = a.Change.ID
-	defer func() { m.copies.lastID = "" }()
+	m.copies.ChangeID = a.Change.ID
+	defer func() { m.copies.ChangeID = "" }()
 	if dc.Revert != nil {
 		// Each key is set back in the file as it is now, through the one
 		// settings write, so a later change and a hand edit still waiting
@@ -478,7 +342,7 @@ func (m *Module) applyDirect(a *change.Applying) {
 		// module's write since is in it); an edit changed again by hand is
 		// proposed anew by the next compare.
 		content := []byte(dc.Content)
-		if disk, ok, _ := fsx.ReadIfExists(m.copies.disk(f)); ok && !bytes.Equal(disk, content) {
+		if disk, ok, _ := fsx.ReadIfExists(settingsfile.Path(m.c.Layout(), f)); ok && !bytes.Equal(disk, content) {
 			if !m.sameEdit(f, disk, &a.Change) {
 				a.Refuse(change.Refuse("changed_since", "nestbox's "+f.Name()+" was edited again since this change was "+
 					"proposed; the edit as it is now is proposed instead."))
@@ -590,7 +454,7 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc directContent) 
 	if err != nil {
 		return change.Plan{}, change.Refuse("change_invalid", "The revert cannot be written: "+err.Error())
 	}
-	raw, _ := m.copies.rawWith(f, out)
+	raw := m.copies.With(f, out)
 	reg := m.c.SettingsFiles().Registry()
 	set, rep := reg.Parse(raw)
 	if set == nil {
@@ -664,39 +528,21 @@ func absentText(s string) string {
 func (m *Module) endedDirect(r confirm.Record) {
 	var dc directContent
 	_ = json.Unmarshal([]byte(r.Content), &dc)
-	f, ok := fileNamed(dc.File)
+	f, ok := confirmed.FileNamed(dc.File)
 	if !ok || dc.Revert != nil {
 		return // a revert that ended unapplied changed nothing
 	}
 	if r.State == confirm.Rejected {
 		// The file as it is now is kept: it holds the edit and anything
 		// written by hand since.
-		edited, ok, _ := fsx.ReadIfExists(m.copies.disk(f))
+		edited, ok, _ := fsx.ReadIfExists(settingsfile.Path(m.c.Layout(), f))
 		if !ok {
 			edited = []byte(dc.Content)
 		}
-		m.copies.restore(f, edited, r.ID)
+		m.copies.Restore(f, edited, r.ID)
 	}
 	if r.State != confirm.Superseded || !strings.HasPrefix(r.Reason, "replaced by") {
 		m.c.Resolve(events.CodeUnconfirmedChangeDetected, "", "direct_edit:"+f.Name())
-	}
-}
-
-// restore puts the confirmed copy back into the file, keeping the edited
-// content in config/rejected/.
-func (c *copies) restore(f settings.File, edited []byte, tag string) {
-	l := c.m.c.Layout()
-	if err := fsx.EnsureDir(l.Rejected()); err == nil {
-		name := fmt.Sprintf("%s-%s-%s", c.m.c.Now().UTC().Format("20060102T150405Z"), tag, f.Name())
-		_ = fsx.WriteFile(filepath.Join(l.Rejected(), name), edited, layout.FileMode)
-	}
-	conf, ok := c.content[f]
-	if !ok {
-		_ = os.Remove(c.disk(f))
-		return
-	}
-	if err := fsx.WriteFile(c.disk(f), conf, layout.FileMode); err != nil {
-		c.m.c.Log().Warn("changes", "restore_failed", "a rejected direct edit could not be put back", "file", f.Name(), "err", err)
 	}
 }
 
@@ -730,11 +576,11 @@ const (
 func (m *Module) listChanges(old, new *settings.Set) (listChanges, string) {
 	var out listChanges
 	pathOf := func(set *settings.Set, short string) string {
-		k, ok := m.keyNamed("folder.path")
+		k, ok := values.KeyNamed(m.c, "folder.path")
 		if !ok {
 			return ""
 		}
-		return strings.Trim(valueText(k, set, short), `"`)
+		return strings.Trim(values.Text(k, set, short), `"`)
 	}
 	for _, s := range old.Folders() {
 		if !new.HasFolder(s) {
@@ -777,62 +623,4 @@ func (m *Module) carryOutList(id string, l listChanges) error {
 		}
 	}
 	return nil
-}
-
-// sweep deletes the snapshot rows of confirmed copies older than the log
-// retention, in the pass of the sweep that sent the notification. The newest
-// copy of each file is always kept, however old; nothing is deleted while the
-// retention is off.
-func (m *Module) sweep(data any) {
-	s, ok := data.(core.Sweep)
-	if !ok || s.LogRetention <= 0 {
-		return
-	}
-	cutoff := s.At.Add(-s.LogRetention)
-	err := m.c.Tx(func(tx *store.Tx) error {
-		type row struct {
-			rowid int64
-			file  string
-			at    time.Time
-		}
-		rows, err := tx.Query(`SELECT rowid, file, confirmed_at FROM changes_snapshots`)
-		if err != nil {
-			return err
-		}
-		var all []row
-		newest := map[string]time.Time{}
-		for rows.Next() {
-			var r row
-			var at string
-			if err := rows.Scan(&r.rowid, &r.file, &at); err != nil {
-				rows.Close()
-				return err
-			}
-			t, err := time.Parse(time.RFC3339Nano, at)
-			if err != nil {
-				continue
-			}
-			r.at = t
-			all = append(all, r)
-			if t.After(newest[r.file]) {
-				newest[r.file] = t
-			}
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return err
-		}
-		rows.Close()
-		for _, r := range all {
-			if r.at.Before(cutoff) && r.at.Before(newest[r.file]) {
-				if _, err := tx.Exec(`DELETE FROM changes_snapshots WHERE rowid = ?`, r.rowid); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		m.c.Log().WarnErr("changes.sweep", logx.Code(err, "db_write"), "old confirmed copies could not be deleted")
-	}
 }

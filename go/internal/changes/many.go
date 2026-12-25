@@ -10,6 +10,8 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/changes/confirmed"
+	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
@@ -161,7 +163,7 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 			continue
 		}
 		if e.Old != nil && *e.Old != old {
-			return nil, meanwhile(t.key.Name(), t.folder, listedValue(valueText(t.key, cur, t.folder)))
+			return nil, meanwhile(t.key.Name(), t.folder, values.Listed(values.Text(t.key, cur, t.folder)))
 		}
 		if len(p.edits[t.file]) == 0 {
 			p.files = append(p.files, t.file)
@@ -170,7 +172,7 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 		p.Keys = append(p.Keys, keyChange{Folder: t.folder, Path: t.path, Name: t.key.Name(), Old: old, New: text})
 		targets = append(targets, t)
 		if e.Set != nil && *e.Set != old {
-			since[len(targets)-1] = changedSince(listedValue(*e.Set))
+			since[len(targets)-1] = changedSince(values.Listed(*e.Set))
 		}
 		if t.key.Effect() == decl.AtRestart || strings.HasPrefix(t.key.Name(), "blacklist.") {
 			reached = append(reached, t.service)
@@ -191,7 +193,7 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 	}
 	for i, t := range targets {
 		row := SaveRow{Folder: t.folder, Key: t.key.Name(), When: m.whenOf(t, p),
-			Old: listedValue(valueText(t.key, cur, t.folder)), New: listedValue(valueText(t.key, next, t.folder))}
+			Old: values.Listed(values.Text(t.key, cur, t.folder)), New: values.Listed(values.Text(t.key, next, t.folder))}
 		if t.service == core.EntryFolder {
 			row.Folder = core.EntryFolder
 		}
@@ -224,7 +226,7 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 // after are the settings as they are once p is applied.
 func (m *Module) after(p *many) (*settings.Set, error) {
 	raw := map[settings.File][]byte{}
-	for _, f := range allFiles {
+	for _, f := range confirmed.Files {
 		src, ok := m.copies.Confirmed(f)
 		if !ok {
 			src = settings.NewFile(f)
@@ -284,23 +286,38 @@ func (m *Module) claudeEdit(p *many, e ClaudeEdit, next *settings.Set) error {
 		p.Claude = append(p.Claude, claudeWrite{Folder: e.Folder, Record: w.Record()})
 	} else if !p.writes[same].After.Equal(w.After) {
 		return usage(fmt.Sprintf("%s and %s share %s, which holds one %s for both; give them the same value.",
-			p.Claude[same].Folder, e.Folder, homeShort(w.File.Path), e.Path))
+			p.Claude[same].Folder, e.Folder, values.Home(w.File.Path), e.Path))
 	}
 	p.Rows = append(p.Rows, SaveRow{Folder: e.Folder, Key: e.Path, Old: claudeCell(w.Before) + since, New: claudeCell(w.After), When: when})
 	if same >= 0 {
 		return nil // its file is named already
 	}
-	note := "Writes " + homeShort(w.File.Path) + ", which sessions you start by hand read too"
+	note := "Writes " + values.Home(w.File.Path) + ", which sessions you start by hand read too"
 	for i, o := range others {
 		if i == 0 {
 			note += "; it is also the file of "
 		} else {
 			note += ", "
 		}
-		note += homeShort(o)
+		note += values.Home(o)
 	}
 	p.note(note + ".")
 	return nil
+}
+
+// claudeOwnOf is the file a Claude Code setting of a folder is written into,
+// its local file or the entry's own, and what it holds at the key.
+func (m *Module) claudeOwnOf(short, key string) (string, ccsettings.Value, error) {
+	cc := claudeContent{Target: "local", Folder: short, Path: key}
+	if short == core.EntryFolder {
+		cc.Target, cc.Folder = "entry", ""
+	}
+	f, _, err := m.file(cc)
+	if err != nil {
+		return "", ccsettings.Value{}, err
+	}
+	own, err := m.claudeOwn(cc)
+	return f.Path, own, err
 }
 
 // claudeOwn is what the file a write targets holds now at its key.
@@ -329,7 +346,7 @@ func claudeCell(v ccsettings.Value) string {
 	if !v.Present {
 		return "-"
 	}
-	return cellValue(v.Raw)
+	return values.Cell(v.Raw)
 }
 
 func changedSince(set string) string { return " (changed since; it was set to " + set + ")" }
@@ -371,7 +388,7 @@ func (m *Module) whenOf(t target, p *many) string {
 }
 
 // counts is "1 setting", "3 settings".
-func counts(n int) string { return counted(n, [2]string{"setting", "settings"}) }
+func counts(n int) string { return values.Counted(n, [2]string{"setting", "settings"}) }
 
 // planMany plans a change of several settings. It always asks: what it
 // changes is shown once, for all of it.
@@ -465,7 +482,7 @@ func (m *Module) applyMany(a *change.Applying) {
 			if err := ccsettings.Apply(ctx, clk, log, w); err != nil {
 				return written, err
 			}
-			written = append(written, w.Path.String()+" in "+homeShort(w.File.Path))
+			written = append(written, w.Path.String()+" in "+values.Home(w.File.Path))
 		}
 		return written, nil
 	}, func(written []string, err error) {
@@ -494,7 +511,7 @@ func wrote(a *change.Applying, what []string) {
 // time, and arranges what they need.
 func (m *Module) applyKeys(a *change.Applying, p *many) {
 	before := m.c.Settings()
-	m.copies.lastID = a.Change.ID
+	m.copies.ChangeID = a.Change.ID
 	var err error
 	var written []string
 	for _, f := range p.files {
@@ -503,7 +520,7 @@ func (m *Module) applyKeys(a *change.Applying, p *many) {
 		}
 		written = append(written, f.Name())
 	}
-	m.copies.lastID = ""
+	m.copies.ChangeID = ""
 	if err != nil {
 		wrote(a, written)
 	}
