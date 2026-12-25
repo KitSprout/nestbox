@@ -71,7 +71,8 @@ var (
 			"(`15m`, `30m` or `1h`, counted from midnight) gathers them until then; without it they come at once. In a "+
 			"folder at most one such turn runs at a time and 20 start in an hour. Replies and messages sent as "+
 			"information only start nothing. With no conversation open, or past those limits, they come in at your next "+
-			"turn. Each such turn or question spends one turn of usage.\n\n"+
+			"turn. Each such turn or question spends one turn of usage. Where permission questions are skipped they work "+
+			"from the service's next start, as `inbox.waiting_notice_after` describes.\n\n"+
 			"`at`, a time of day or a list of them in this host's local time, holds a message until the next of them "+
 			"after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). "+
 			"The time itself starts nothing. Where several items match a message, the latest of their times counts."),

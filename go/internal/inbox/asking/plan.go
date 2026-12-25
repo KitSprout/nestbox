@@ -127,6 +127,19 @@ func (f folderPlan) said(session string) time.Time {
 	return started
 }
 
+// worked is when the user was last at work in the folder, for a turn that
+// starts by itself: their last word in any of its sessions, or the newest
+// session's start, since opening one is work there too.
+func (f folderPlan) worked() time.Time {
+	at := f.said("")
+	for _, t := range f.talks {
+		if t.Started.After(at) {
+			at = t.Started
+		}
+	}
+	return at
+}
+
 // comesIn are the messages that an answer in session would bring in now.
 func (f folderPlan) comesIn(session string, now time.Time) []string {
 	var out []string
@@ -358,7 +371,7 @@ func (w world) automatic(f folderPlan, r runs) (d *delivery, look time.Time, nee
 		if m.Quiet || t.Auto.IsZero() {
 			return time.Time{}, false
 		}
-		due := f.said(m.Session).Add(w.wait)
+		due := f.worked().Add(w.wait)
 		if t.Auto.After(due) {
 			due = t.Auto
 		}

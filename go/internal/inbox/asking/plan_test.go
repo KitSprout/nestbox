@@ -318,3 +318,21 @@ func TestAskFirstAsksAtOnceWhateverTheSettingButNotAboutAReply(t *testing.T) {
 		t.Errorf("span %q", got)
 	}
 }
+
+func TestAnAutomaticTurnWaitsForWorkAnywhereInTheFolder(t *testing.T) {
+	quiet := talkOf("a", 1, 0)
+	// A message to a alone, the user typing in b a minute ago.
+	typing := talkOf("b", 0, 0)
+	typing.Said = t0.Add(-time.Minute)
+	toA := Message{ID: "m", Session: "a", Takers: []Taker{{Session: "a", Auto: t0}}}
+	if d, look, _ := host("a", "b").automatic(folderPlan{messages: []Message{toA}, talks: []core.Talk{quiet, typing}}, runs{}); d != nil ||
+		!look.Equal(t0.Add(4*time.Minute)) {
+		t.Errorf("the user works in another session: %+v, look %v", d, look)
+	}
+	// A session opened a minute ago, after an hour's silence, before a word.
+	opened := core.Talk{ID: "b", LocalID: "l-b", Open: true, Idle: true, Started: t0.Add(-time.Minute)}
+	if d, look, _ := host("a", "b").automatic(folderPlan{messages: []Message{auto("m", t0, "a", "b")}, talks: []core.Talk{quiet, opened}}, runs{}); d != nil ||
+		!look.Equal(t0.Add(4*time.Minute)) {
+		t.Errorf("a session just opened: %+v, look %v", d, look)
+	}
+}
