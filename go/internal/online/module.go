@@ -1652,6 +1652,10 @@ func (m *Module) restart(call *core.Call) {
 		a.All, a.Folder = true, ""
 	}
 	if a.All {
+		if call.Unattended {
+			call.Fail(&api.Error{Code: api.CodeNotAllowed, Message: "Restarting everything needs a terminal of your own.", Exit: api.ExitNotAllowed})
+			return
+		}
 		m.restartAll(call, a)
 		return
 	}
@@ -1719,6 +1723,9 @@ func heldFor(holds []core.Hold, reason string) bool {
 const restartAllName = "all"
 
 func askedBy(call *core.Call) string {
+	if call.Unattended {
+		return "a program"
+	}
 	if call.Caller.Class == decl.ToolProcess {
 		return fmt.Sprintf("session %s in %s", call.Caller.Session, call.Caller.Folder)
 	}

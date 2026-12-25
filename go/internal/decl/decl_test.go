@@ -188,6 +188,35 @@ func TestWhoMayCallWhat(t *testing.T) {
 	}
 }
 
+func TestWhoMayCallAnActionWithoutATerminal(t *testing.T) {
+	marked, plain := Op{Name: "a", Kind: Action, Unattended: true}, Op{Name: "b", Kind: Action}
+	for _, c := range []struct {
+		class   Class
+		op      Op
+		allowed bool
+		may     bool
+	}{
+		{Terminal, marked, true, true},
+		{Terminal, marked, false, false},
+		{Terminal, plain, true, false},
+		{Other, marked, true, false}, // a command a session runs
+		{Hook, marked, true, false},
+		{ToolProcess, marked, true, false},
+	} {
+		if got := MayCallUnattended(c.class, c.op, c.allowed); got != c.may {
+			t.Errorf("MayCallUnattended(%v, %s, %v) = %v, want %v", c.class, c.op.Name, c.allowed, got, c.may)
+		}
+	}
+}
+
+func TestCheckRefusesAnythingButAnActionWithoutATerminal(t *testing.T) {
+	d := New("m")
+	d.Op(Op{Name: "one", Kind: Change, Unattended: true}, Op{Name: "two", Kind: Action, Unattended: true})
+	if errs := Check(d); len(errs) != 1 || !strings.Contains(errs[0].Error(), `"one"`) {
+		t.Fatalf("%v", errs)
+	}
+}
+
 func TestCheckRequiresAToolOfAChangeOperationToBeEntryOnly(t *testing.T) {
 	d := New("m")
 	d.Op(Op{Name: "set", Kind: Change}, Op{Name: "show", Kind: Query})

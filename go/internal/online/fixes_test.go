@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
@@ -146,6 +147,32 @@ func TestARestartWaitingForIdleKeepsWhoAskedAcrossAWardenRestart(t *testing.T) {
 	lr := f.m.state("a").lastRestart
 	if lr.Reason != restartRequested || lr.By != want {
 		t.Fatalf("last restart %+v, want requested by %q", lr, want)
+	}
+}
+
+func TestAProgramOfTheHostRestartsOneFolderButNeverAll(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	f.w.busy("a")
+	if r := f.h.Call(coretest.Terminal(), false, OpRestart, RestartArgs{Folder: "a"}); r.OK {
+		t.Fatal("restarted without a terminal while actions.unattended is off")
+	}
+	f.h.AllowUnattended(f.w.c)
+	for _, a := range []RestartArgs{{All: true}, {Folder: restartAllName}} {
+		r := f.h.Call(coretest.Terminal(), false, OpRestart, a)
+		if r.OK || r.Error.Code != api.CodeNotAllowed || r.Error.Message != "Restarting everything needs a terminal of your own." {
+			t.Fatalf("%+v: %+v", a, r.Error)
+		}
+	}
+	if r := f.h.Call(coretest.Terminal(), false, OpRestart, RestartArgs{Folder: "a"}); !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	if by := f.m.state("a").pendingBy; by != "a program" {
+		t.Fatalf("asked by %q", by)
+	}
+	if f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"}); f.m.state("a").pendingBy != "terminal" {
+		t.Fatalf("a terminal is recorded as %q", f.m.state("a").pendingBy)
 	}
 }
 

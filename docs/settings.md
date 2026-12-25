@@ -10,6 +10,7 @@ Settings of the host that belong to no larger group.
 
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
+| `actions.unattended` | `false` | `true` or `false` | host | C | On: programs on this host may restart a folder, install updates and run a backup without a terminal. |
 | `changes.expiry` | `"1d"` | a length of time | host | A | A pending change expires after this. |
 | `claude.remote_control` | `true` | `true` or `false` | host | A | Open Claude Code with Remote Control on when you run `nestbox claude`. |
 | `env.exclude` | `[]` | a list of texts | host | As | Names of variables the login shell gives that services do not get. |
@@ -19,6 +20,15 @@ Settings of the host that belong to no larger group.
 | `protect.files` | `true` | `true` or `false` | host | Cs | On: every service's settings file keeps file tools from reading the login data and from changing files in the data location. Off: it carries no such rule. |
 | `report.tokens` | `true` | `true` or `false` | host | A | Count the tokens used in the Claude Code folder nestbox uses, for the report an extension is given. |
 | `system_service.restore` | `true` | `true` or `false` | host | A | Put back a missing or changed start-at-boot file; off: only record an event. |
+
+### `actions.unattended`
+
+For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update run` and `nestbox backup run`, and nothing else. A command that a session runs stays refused; without a sandbox such a command can pose as a program of the host.
+
+```console
+# Let a scheduled job restart a folder.
+$ nestbox settings set actions.unattended true
+```
 
 ### `changes.expiry`
 

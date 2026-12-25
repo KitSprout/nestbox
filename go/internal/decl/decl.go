@@ -96,6 +96,13 @@ func MayCall(c Class, k OpKind, realTerminal bool) bool {
 	return false
 }
 
+// MayCallUnattended is the rule beside MayCall for a program on the host that
+// runs outside Claude Code and has no real terminal, such as a scheduled job:
+// it may call the operations marked for it while the user allows that.
+func MayCallUnattended(c Class, op Op, allowed bool) bool {
+	return allowed && op.Unattended && c == Terminal
+}
+
 // ToolConfirm is a tool's confirmation column.
 type ToolConfirm int
 
@@ -160,6 +167,9 @@ type Op struct {
 	Args  any
 	Reply any
 	Doc   string
+	// Unattended marks an action that actions.unattended lets programs on the
+	// host call without a terminal (MayCallUnattended).
+	Unattended bool
 }
 
 // Tool is a session tool of the tool process.
@@ -556,6 +566,9 @@ func Check(decls ...*Decl) []error {
 			}
 			if o.Kind < Query || o.Kind > ToolCall {
 				bad("operation %q: no kind", o.Name)
+			}
+			if o.Unattended && o.Kind != Action {
+				bad("operation %q: only an action can be called without a terminal", o.Name)
 			}
 		}
 		for _, t := range d.tools {

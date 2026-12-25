@@ -260,6 +260,23 @@ func (h *Harness) Call(c core.Caller, tty bool, op string, args any) api.Respons
 // Terminal is a terminal command's caller.
 func Terminal() core.Caller { return core.Caller{Class: decl.Terminal, PID: 4000, UID: os.Getuid()} }
 
+// AllowUnattended turns actions.unattended on, as a hand edit of the host's
+// settings file read by the module of c would.
+func (h *Harness) AllowUnattended(c core.Core) {
+	h.T.Helper()
+	path := h.Layout.HostSettings()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		h.T.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("schema = 1\n[actions]\nunattended = true\n"), 0o600); err != nil {
+		h.T.Fatal(err)
+	}
+	if _, err := c.SettingsFiles().Reload(); err != nil {
+		h.T.Fatal(err)
+	}
+	h.Settle()
+}
+
 // Other is a command run by a session, or anything else.
 func Other() core.Caller { return core.Caller{Class: decl.Other, PID: 4001, UID: os.Getuid()} }
 

@@ -2,7 +2,7 @@
 
 # Terminal commands
 
-Every terminal command, grouped as the help groups them. Every command takes `--help`, and all but `nestbox claude` take `--json`. A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or removes nestbox itself. nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work.
+Every terminal command, grouped as the help groups them. Every command takes `--help`, and all but `nestbox claude` take `--json`. A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or removes nestbox itself. With `actions.unattended` on, programs of the host may restart a folder, update and back up without a terminal. nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work.
 
 ## backup
 
