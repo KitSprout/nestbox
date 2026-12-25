@@ -1256,8 +1256,8 @@
     "to": "抓取從網址加入的擴充功能的最高版本標籤，通過檢查後就切換過去；設定和 Claude 可以執行的動作都會沿用，選單只問新版本新增的部分。資料會先複製一份，所以 --back 可以回到上一版，資料也回到當時的樣子；新版本的資料則成為那份副本，下次更新時會被取代。從資料夾加入的直接在原處執行，不會更新。這個指令要在你自己的終端機執行。"
   },
   "extensions update/details/1": {
-    "en": "An extension's background service is stopped before its data is copied or swapped, and started again after.",
-    "to": "複製或交換資料前，會先停止擴充功能的背景服務，完成後再啟動。"
+    "en": "An extension's background service is stopped before its data is copied or swapped, and started again after; when it cannot be stopped, the version in use stays.",
+    "to": "複製或交換資料前，會先停止擴充功能的背景服務，完成後再啟動；無法停止時，維持目前使用的版本。"
   },
   "extensions update/options/--back": {
     "en": "with an extension's name: go back to the version before the last update, with its data as it was then",

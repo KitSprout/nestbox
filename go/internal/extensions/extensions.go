@@ -96,7 +96,8 @@ func (*Module) Declare(d *decl.Decl) {
 			"The data is copied first, so --back returns the previous version with its data as it was; the newer " +
 			"version's data is then the copy, which the next update replaces. One added from a folder runs in place and " +
 			"is not updated. It needs a terminal of your own.",
-		Details: "An extension's background service is stopped before its data is copied or swapped, and started again after."})
+		Details: "An extension's background service is stopped before its data is copied or swapped, and started again after; " +
+			"when it cannot be stopped, the version in use stays."})
 	d.Command(decl.Command{Name: "extensions set", Brief: "change an extension's settings and what Claude may run",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions set notes", Doc: "Change the settings of notes in a menu."},

@@ -1,6 +1,8 @@
 package extension
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -22,6 +24,11 @@ const (
 	// printed.
 	OpServiceLines = "extension_service_lines"
 )
+
+// ServiceStopWait bounds how long a stop before an update waits for the
+// service to end: its grace, then a little for the keeper to say so. A
+// command waits for the answer longer than this.
+const ServiceStopWait = ipc.StopGrace + 10*time.Second
 
 // ServiceArgs name the extension.
 type ServiceArgs struct {
@@ -92,6 +99,20 @@ type ServiceNote struct {
 	// Ends are the runs in a row that ended before the keeper's stable time.
 	Ends    int         `json:"ends"`
 	LastEnd *ServiceEnd `json:"last_end"`
+	// Record is the digest of the extension's record the spec the keeper
+	// holds was built from (RecordDigest).
+	Record string `json:"record,omitempty"`
+}
+
+// RecordDigest is a digest of the extension's record as it is on disk; ""
+// when it cannot be read.
+func RecordDigest(lay layout.Layout, name string) string {
+	b, err := os.ReadFile(lay.ExtensionRecord(name))
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // NoteService writes what the warden keeps of the extension name's

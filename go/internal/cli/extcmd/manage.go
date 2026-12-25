@@ -179,7 +179,7 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	record(r, "extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
 	left := setUpMessages(r, name, m, a, nil)
 	if m.Messages != nil || m.Report != nil || m.Service != nil {
-		tellWarden(r, name)
+		told(r, name, m.Service != nil)
 	}
 	if left != "" {
 		return r.PrintError(failure("%s was added, but %s", name, left))
@@ -370,7 +370,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	// Once the locks are let go: a program is not run while they are held.
 	if a.Sending != nil || a.Report != nil || m.Service != nil {
-		tellWarden(r, x.Name)
+		told(r, x.Name, m.Service != nil)
 	}
 	if e != nil {
 		return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
@@ -470,6 +470,12 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 				x.Name, strings.TrimSuffix(e.Error(), ".")))
 		}
 	}
+	service := x.Manifest != nil && x.Manifest.Service != nil || extension.ReadServiceNote(r.Env.Layout, x.Name).State != ""
+	if service {
+		// Stopped before its files go; one that cannot be stopped now stops
+		// once nestbox runs, told below.
+		_ = stopService(r)(x.Name)
+	}
 	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
 	if err != nil {
 		return failed(r, x.Name+" was not removed", err)
@@ -479,9 +485,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, x.Name+" was not removed whole", err)
 	}
 	record(r, "extension.remove", "an extension was removed", x.Name)
-	if x.Record.Messages != nil || x.Record.Report != nil || x.Manifest != nil && x.Manifest.Service != nil {
-		tellWarden(r, x.Name)
-	}
+	told(r, x.Name, service) // also without a manifest: a service the keeper holds is stopped
 	if kept != "" {
 		return r.Result("%s was removed; %s.", x.Name, kept)
 	}

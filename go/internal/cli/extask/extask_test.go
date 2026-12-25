@@ -179,3 +179,22 @@ func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
 		t.Errorf("add shows:\n%s", out.String())
 	}
 }
+
+func TestAnUpdateThatBringsABackgroundServiceAsks(t *testing.T) {
+	old := manifest(t, notesSettings)
+	m, err := extension.Parse([]byte(`{"interface": 1, "name": "notes", "version": "1.1.0", "brief": "keep notes",
+		"settings": [`+notesSettings+`], "commands": [{"name": "add", "kind": "action", "brief": "add a note", "run": ["sh"]}],
+		"service": {"run": ["sh"]}}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &extension.Installed{Name: "notes", Manifest: old, Record: extension.Record{Settings: map[string]string{"dir": "/home/u/n"},
+		Allowed: map[string]extension.Allowed{"add": Everywhere}}}
+	if _, _, _, _, asks := Carry(x, m); !asks || !GainsService(x, m) {
+		t.Error("a service it did not have is not asked for")
+	}
+	y := &extension.Installed{Name: "notes", Manifest: m, Record: x.Record}
+	if _, _, _, _, asks := Carry(y, m); asks || GainsService(y, m) {
+		t.Error("a service it had is asked for again")
+	}
+}

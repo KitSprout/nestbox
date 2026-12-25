@@ -22,6 +22,9 @@ type world struct {
 	*coretest.Harness
 	t *testing.T
 	c core.Core
+	// plugin stands for a variable of the folders' environment that moves
+	// with nestbox's version.
+	plugin string
 }
 
 func (w *world) Name() string         { return "world" }
@@ -29,14 +32,14 @@ func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
 	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
-		d.Exe, d.Env = "/opt/claude", append(d.Env, "PATH=/bin", "HOME=/home/you")
+		d.Exe, d.Env = "/opt/claude", append(d.Env, "PATH=/bin", "HOME=/home/you", "PLUGIN="+w.plugin)
 	}))
 	return nil
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t}
+	w := &world{t: t, plugin: "1.0.0"}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}}, w, extensions.New())
 	w.Settle()
 	return w
@@ -229,5 +232,63 @@ func TestTheLastLinesOfARunningService(t *testing.T) {
 	w.Decode(w.Call(coretest.Other(), false, extension.OpServiceLines, extension.ServiceArgs{Extension: "pinger"}), &got)
 	if !slices.Equal(got.Lines, []string{"two", "three", "four", "five", "six"}) {
 		t.Errorf("the last lines are %v", got.Lines)
+	}
+}
+
+func TestAChangeOfTheFoldersEnvironmentRestartsNoService(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	pid := w.Keeper.PID(key)
+	// A new nestbox version: the entry's service starts again with a new
+	// environment.
+	w.plugin = "1.0.1"
+	w.SetEnabled("entry", false)
+	w.Settle()
+	w.SetEnabled("entry", true)
+	w.Settle()
+	if sp, _ := w.c.Facts().Spec("entry"); !slices.Contains(sp.Env, "PLUGIN=1.0.1") {
+		t.Fatalf("the entry's spec did not change: %v", sp.Env)
+	}
+	w.c.Notify(core.NotifyExtensionChanged, "other") // another extension was set
+	w.Settle()
+	w.Restart() // and the warden was updated
+	w.Settle()
+	if got := w.Keeper.PID(key); got != pid {
+		t.Fatalf("the service was restarted: pid %d, was %d", got, pid)
+	}
+	// Its own change takes the new environment.
+	w.changed()
+	if spec, _, _ := w.Keeper.State(); !slices.Contains(spec[key].Env, "PLUGIN=1.0.1") || w.Keeper.PID(key) == pid {
+		t.Errorf("saved, it runs pid %d with %v", w.Keeper.PID(key), spec[key].Env)
+	}
+}
+
+func TestAChangeMadeWhileTheWardenWasAwayIsTakenAtItsStart(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	pid := w.Keeper.PID(key)
+	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(w.Layout.Home, "pinger")},
+		Settings: map[string]string{"server": "two"}}
+	if err := extension.Save(w.Layout, "pinger", rec); err != nil {
+		t.Fatal(err)
+	}
+	w.Restart()
+	w.Settle()
+	if spec, _, _ := w.Keeper.State(); !slices.Contains(spec[key].Env, "NESTBOX_EXT_SET_SERVER=two") || w.Keeper.PID(key) == pid {
+		t.Errorf("after the warden's start it runs pid %d with %v", w.Keeper.PID(key), spec[key].Env)
+	}
+}
+
+func TestAServiceStoppedForAnUpdateThatNeverEndsStartsAgain(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: "pinger"})
+	w.Advance(9 * time.Minute)
+	if w.Keeper.PID(key) != 0 {
+		t.Fatal("it started during the update")
+	}
+	w.Advance(2 * time.Minute)
+	if w.Keeper.PID(key) == 0 {
+		t.Fatal("it stays stopped after an update that never ended")
 	}
 }

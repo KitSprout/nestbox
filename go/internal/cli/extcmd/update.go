@@ -19,10 +19,14 @@ func steps(r *console.Run) extension.Steps {
 }
 
 // stopService stops the background service of the extension name and waits
-// for its end. A warden that does not answer stops nothing; the update's end
-// tells it of the new version.
-func stopService(r *console.Run) func(name string) {
-	return func(name string) { _ = ask(r, extension.OpServiceStop, extension.ServiceArgs{Extension: name}, nil) }
+// for its end; an error says it may still run.
+func stopService(r *console.Run) func(name string) error {
+	return func(name string) error {
+		if e := ask(r, extension.OpServiceStop, extension.ServiceArgs{Extension: name}, nil); e != nil {
+			return fmt.Errorf("its background service could not be stopped: %s", strings.TrimSuffix(e.Message, "."))
+		}
+		return nil
+	}
 }
 
 // fetch gets a version of the extension at address, the highest when
@@ -115,7 +119,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			if err := extension.SaveSending(r.Env.Layout, r.Env.Clock, name, s); err != nil {
 				return "", failure("%s was not changed: %v", name, err)
 			}
-			defer tellWarden(r, name) // once it is prepared, below
+			defer told(r, name, x.Manifest.Service != nil) // once it is prepared, below
 		}
 		if x.Manifest.Messages == nil && x.Record.Messages != nil {
 			if _, e := messagesReady(r, name, "changed"); e != nil {
@@ -127,7 +131,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			if err := extension.DropSending(r.Env.Layout, r.Env.Clock, name); err != nil {
 				return "", failure("%s was not changed: %v", name, err)
 			}
-			defer tellWarden(r, name)
+			defer told(r, name, x.Manifest.Service != nil)
 		}
 		if m := x.Manifest.Messages; m != nil {
 			s := x.Record.Sending()
@@ -140,7 +144,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			said += fmt.Sprintf("; run 'nestbox extensions set %s' to choose whether it gets a report of this host", name)
 		}
 		if x.Manifest.Service != nil {
-			defer tellWarden(r, name) // its service starts again with what is in the folder now
+			defer told(r, name, true) // its service starts again with what is in the folder now
 		}
 		if len(x.Manifest.Environment) == 0 {
 			return said + ".", nil
@@ -162,7 +166,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		}
 		if f != nil && to == from && x.Problem == extension.EnvMissing && x.Manifest != nil {
 			if x.Record.Messages != nil || x.Record.Report != nil || x.Manifest.Service != nil {
-				defer tellWarden(r, name)
+				defer told(r, name, x.Manifest.Service != nil)
 			}
 			return prepareAgain(r, x, fmt.Sprintf("%s is up to date (version %s)", name, from))
 		}
@@ -197,7 +201,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 	rec.Report = chosen(a, x.Record.Report, r.Env.Clock.Now())
 	service := x.Manifest != nil && x.Manifest.Service != nil || rep.Manifest.Service != nil
 	if had || has || x.Record.Report != nil || rec.Report != nil || service {
-		defer tellWarden(r, name) // also after a failure: a message tried meanwhile waits, a service stopped starts
+		defer told(r, name, service) // also after a failure: a message tried meanwhile waits, a service stopped starts
 	}
 	st := steps(r)
 	if x.Manifest != nil && x.Manifest.Service != nil {
@@ -261,6 +265,9 @@ func askNew(r *console.Run, x *extension.Installed, m *extension.Manifest, versi
 	r.Prose().Heading(fmt.Sprintf("%s %s adds", x.Name, version))
 	if m.Report != nil && x.Record.Report == nil {
 		sayReport(r, m.Report.Proposed())
+	}
+	if extask.GainsService(x, m) {
+		r.Prose().Line(2, 4, extask.ServiceText)
 	}
 	ask := asker(r, dir)
 	ask.Gains = true

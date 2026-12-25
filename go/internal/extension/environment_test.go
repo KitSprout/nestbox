@@ -213,3 +213,36 @@ func TestAnUpdateOfAVersionChangedMeanwhilePlacesNothing(t *testing.T) {
 		t.Errorf("the folder in use was replaced: %v", err)
 	}
 }
+
+// A background service that cannot be stopped keeps the version in use and
+// its data as they are.
+func TestAnUpdateWhoseServiceCannotBeStoppedChangesNothing(t *testing.T) {
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	if err := Save(lay, "demo", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.1.0", Previous: "1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(lay.ExtensionData("demo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Parse([]byte(withEnv(`[{"name": "plain"}]`)), "0.3.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := ""
+	s := Steps{Lay: lay, Clock: clock.Real(), Host: ThisHost("0.3.0"), Out: &strings.Builder{},
+		BeforeData: func(name string) error {
+			stopped = name
+			return errors.New("its background service could not be stopped")
+		}}
+	err = s.Update("demo", Record{Version: "1.0.0"}, m, "1.1.0", nil)
+	if err == nil || stopped != "demo" {
+		t.Fatalf("update: %v (stopped %q)", err, stopped)
+	}
+	if b, _ := os.ReadFile(lay.ExtensionRecord("demo")); recordVersion(b) != "1.1.0" {
+		t.Error("the version in use changed")
+	}
+	if _, err := os.Stat(lay.ExtensionDataPrev("demo")); !os.IsNotExist(err) {
+		t.Errorf("the data was swapped: %v", err)
+	}
+}

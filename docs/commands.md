@@ -405,7 +405,7 @@ $ nestbox extensions available
 
 Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place and is not updated. It needs a terminal of your own.
 
-An extension's background service is stopped before its data is copied or swapped, and started again after.
+An extension's background service is stopped before its data is copied or swapped, and started again after; when it cannot be stopped, the version in use stays.
 
 Kind: change.
 

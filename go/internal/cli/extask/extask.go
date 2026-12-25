@@ -556,6 +556,9 @@ func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record,
 			asks, now.Report = true, &c
 		}
 	}
+	if GainsService(x, m) {
+		asks = true
+	}
 	y = x.With(m, rec)
 	for _, s := range m.Settings {
 		v, ok := y.Value(s)
@@ -569,6 +572,15 @@ func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record,
 		}
 	}
 	return rec, y, now, missing, asks
+}
+
+// ServiceText is the permission an extension's background service needs.
+const ServiceText = "A background service runs all the time and starts with nestbox."
+
+// GainsService says whether the manifest m brings the installed extension x
+// a background service it did not have.
+func GainsService(x *extension.Installed, m *extension.Manifest) bool {
+	return m.Service != nil && (x.Manifest == nil || x.Manifest.Service == nil)
 }
 
 // gained is what the user chose for an extension's messages, old, nil when it
@@ -676,6 +688,6 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 		o.Line(2, 4, ReportText(m.Report.Proposed()))
 	}
 	if m.Service != nil {
-		o.Line(2, 4, "A background service runs all the time and starts with nestbox.")
+		o.Line(2, 4, ServiceText)
 	}
 }

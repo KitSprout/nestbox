@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
@@ -13,9 +14,10 @@ import (
 	"nestbox/internal/logx"
 )
 
-// stopWait bounds how long a stop before an update waits for the service to
-// end: its grace, then a little for the keeper to say so.
-const stopWait = ipc.StopGrace + 10*time.Second
+// updateWait is how long a service stopped for an update stays stopped when
+// the update's end never comes (the command was interrupted): then it is
+// started again.
+const updateWait = 10 * time.Minute
 
 // run is a run of a background service under way: its process, and when
 // the warden heard it began.
@@ -31,6 +33,9 @@ type wanted struct {
 	// extension without a service any more has none.
 	keep bool
 	off  bool
+	// record is the digest of the extension's record the spec was built
+	// from.
+	record string
 }
 
 // services runs the extensions' background services under the keeper,
@@ -45,11 +50,19 @@ type services struct {
 	runs   map[string]run // the run under way, by key
 	stable map[string]*core.Timer
 	stops  map[string][]*core.Call // stops waiting for the end of a service
+	// fresh are the keys of the extensions that changed: their newly built
+	// spec goes to the keeper. Any other keeps the spec the keeper holds while
+	// its record is the one that spec was built from, so that a change of a
+	// folder's environment, or of another extension, restarts no service.
+	fresh map[string]bool
+	// updating are the services stopped for an update, until its end.
+	updating map[string]*core.Timer
 }
 
 func newServices(c core.Core) *services {
 	s := &services{c: c, want: map[string]wanted{}, notes: map[string]extension.ServiceNote{},
-		runs: map[string]run{}, stable: map[string]*core.Timer{}, stops: map[string][]*core.Call{}}
+		runs: map[string]run{}, stable: map[string]*core.Timer{}, stops: map[string][]*core.Call{}, fresh: map[string]bool{},
+		updating: map[string]*core.Timer{}}
 	c.Contribute(core.ExtensionServices(s.desired))
 	c.Handle(extension.OpServiceStop, s.stopOp)
 	c.Handle(extension.OpServiceLines, s.linesOp)
@@ -80,7 +93,7 @@ func (s *services) look() {
 		if x.Manifest != nil && x.Manifest.Service == nil {
 			continue
 		}
-		w := wanted{keep: true, off: x.Record.ServiceOff}
+		w := wanted{keep: true, off: x.Record.ServiceOff, record: extension.RecordDigest(s.c.Layout(), x.Name)}
 		why := "no folder's service has an environment yet"
 		if known {
 			var spec ipc.LaunchSpec
@@ -105,11 +118,19 @@ func (s *services) look() {
 func (s *services) desired() (specs []ipc.LaunchSpec, off []string) {
 	for _, key := range sortedKeys(s.want) {
 		w := s.want[key]
+		name, _ := ipc.ExtensionOf(key)
+		held, has := s.c.Facts().ExtSpec(key)
+		n := s.note(name)
 		spec := w.spec
-		if spec == nil && w.keep {
-			if held, ok := s.c.Facts().ExtSpec(key); ok {
-				spec = &held
+		switch {
+		case spec != nil && (s.fresh[key] || !has || n.Record != w.record):
+			delete(s.fresh, key)
+			if n.Record != w.record {
+				n.Record = w.record
+				s.keep(name, n)
 			}
+		case has && w.keep:
+			spec = &held
 		}
 		if spec == nil {
 			continue
@@ -138,9 +159,13 @@ func sortedKeys(m map[string]wanted) []string {
 func (s *services) changed(name string) {
 	key := ipc.ExtensionKey(name)
 	before, had := s.want[key]
+	s.updating[key].Stop()
+	delete(s.updating, key)
+	s.fresh[key] = true
 	s.look()
 	now, has := s.want[key]
 	if !has {
+		delete(s.fresh, key)
 		s.stable[key].Stop()
 		delete(s.notes, name)
 		delete(s.runs, key)
@@ -199,6 +224,8 @@ func (s *services) state(ch facts.Change) {
 		if sp.Asked {
 			break
 		}
+		// A run that reached the stable time is not one of the ends in a
+		// row: its end starts the count again at 0, not at 1.
 		if had && s.c.Now().Sub(ended.began) >= stable {
 			n.Ends = 0
 		} else {
@@ -223,6 +250,11 @@ func (s *services) state(ch facts.Change) {
 		delete(s.runs, ch.Key)
 		s.stable[ch.Key].Stop()
 		s.stopped(ch.Key)
+		// Stopped while it is neither off nor stopped for an update: it is
+		// started again.
+		if w, ok := s.want[ch.Key]; ok && !w.off && s.updating[ch.Key] == nil {
+			s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Folder: ch.Key}, nil)
+		}
 	}
 	s.keep(name, n)
 }
@@ -257,10 +289,17 @@ func (s *services) stopOp(call *core.Call) {
 	}
 	call.Later()
 	s.stops[key] = append(s.stops[key], call)
-	s.c.At(s.c.Now().Add(stopWait), core.Act, "extensions.service_stop", func() { s.answer(key, call) })
+	s.updating[key].Stop()
+	s.updating[key] = s.c.At(s.c.Now().Add(updateWait), core.Act, "extensions.service_update", func() {
+		delete(s.updating, key)
+		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Folder: key}, nil)
+	})
+	s.c.At(s.c.Now().Add(extension.ServiceStopWait), core.Act, "extensions.service_stop", func() {
+		s.answer(key, call, &api.Error{Code: "service_running", Exit: api.ExitError, Message: "its background service did not end"})
+	})
 	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Folder: key, Mode: ipc.StopGraceful}, func(ack ipc.Message) {
-		if ack.Error != "" {
-			s.answer(key, call)
+		if ack.Error != "" { // the keeper has no such service
+			s.answer(key, call, nil)
 		}
 	})
 }
@@ -268,12 +307,12 @@ func (s *services) stopOp(call *core.Call) {
 // stopped answers the stops that wait for the service of key.
 func (s *services) stopped(key string) {
 	for _, call := range slices.Clone(s.stops[key]) {
-		s.answer(key, call)
+		s.answer(key, call, nil)
 	}
 }
 
-// answer answers one stop that waits, once.
-func (s *services) answer(key string, call *core.Call) {
+// answer answers one stop that waits, once: with failed, when not nil.
+func (s *services) answer(key string, call *core.Call, failed *api.Error) {
 	i := slices.Index(s.stops[key], call)
 	if i < 0 {
 		return
@@ -281,6 +320,10 @@ func (s *services) answer(key string, call *core.Call) {
 	s.stops[key] = slices.Delete(s.stops[key], i, i+1)
 	if len(s.stops[key]) == 0 {
 		delete(s.stops, key)
+	}
+	if failed != nil {
+		call.Fail(failed)
+		return
 	}
 	call.Reply(struct{}{})
 }
