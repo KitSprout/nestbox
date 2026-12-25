@@ -385,7 +385,7 @@ func (st *state) entryLine(ctx context.Context) string {
 	case err != nil:
 		return "The entry's state is unknown: " + err.Error() + "."
 	case reason != "":
-		return fmt.Sprintf("The entry is %s (%s).", state, reason)
+		return fmt.Sprintf("The entry is %s (%s).", state, reasonWords(reason))
 	}
 	return "The entry is " + state + "."
 }
