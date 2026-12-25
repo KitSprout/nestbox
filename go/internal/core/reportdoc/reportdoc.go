@@ -127,7 +127,7 @@ type FolderDay struct {
 	Folder            string   `json:"folder" doc:"the folder's short name"`
 	Day               string   `json:"day" doc:"the day in the host's time zone, as 2026-12-31"`
 	Restarts          int      `json:"restarts" doc:"the service's restarts"`
-	UnplannedRestarts int      `json:"unplanned_restarts" doc:"those after the service ended by itself or could not be reached"`
+	UnplannedRestarts int      `json:"unplanned_restarts" doc:"those after the service ended by itself or could not be reached; one that Claude Code refused for now, as after a change of how the service starts, is not counted"`
 	OfflineSeconds    int64    `json:"offline_seconds" doc:"the time not online"`
 	UnobservedSeconds int64    `json:"unobserved_seconds" doc:"the time the host or nestbox was not running, not in offline_seconds"`
 	Versions          []string `json:"versions" doc:"the Claude Code versions that ran"`

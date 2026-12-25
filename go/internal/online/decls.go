@@ -246,7 +246,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox folders history --folder journal --since 7d", Doc: "See how a folder did in the last seven days."},
 			{Line: "nestbox folders history --since 2026-12-01 --limit 0", Doc: "List every day since a date, for every folder."},
 		},
-		Details: "UNPLANNED counts the restarts after the service ended by itself or could not be reached. OFFLINE is the " +
+		Details: "UNPLANNED counts the restarts after the service ended by itself or could not be reached, but not those while Claude Code refused the folder for some minutes, as it does after a change of how the service starts. OFFLINE is the " +
 			"time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, counted " +
 			"apart from it.\n\n" +
 			"A day is kept for `folders.history_retention`, and `folders.history` turns the record off.",

@@ -13,8 +13,14 @@ import (
 	"nestbox/internal/sysservice"
 )
 
-// ErrNoTerminal: uninstall asks a question and runs only in a real terminal.
-var ErrNoTerminal = errors.New("nestbox uninstall runs in a terminal: it asks you to confirm")
+// ErrNoTerminal: a step that asks something runs only in a real terminal.
+var ErrNoTerminal = errors.New("it runs in a terminal only")
+
+// noTerminal is ErrNoTerminal in a step's own words.
+type noTerminal string
+
+func (e noTerminal) Error() string { return string(e) }
+func (e noTerminal) Unwrap() error { return ErrNoTerminal }
 
 // UninstallOptions tune Uninstall.
 type UninstallOptions struct {
@@ -62,7 +68,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 		cfg.Err = devNull{}
 	}
 	if !cfg.Terminal {
-		return ErrNoTerminal
+		return noTerminal("nestbox uninstall runs in a terminal: it asks you to confirm")
 	}
 	lay := cfg.Layout
 	if _, err := os.Stat(lay.Data); err != nil {

@@ -76,12 +76,13 @@ type Recording struct {
 }
 
 // DayRow is one folder's day. Unplanned restarts are those of a service that
-// ended by itself (exited) or was restarted for being unreachable (offline).
+// ended by itself (exited) or was restarted for being unreachable (offline),
+// but not after a run Claude Code refused for now as already served.
 type DayRow struct {
 	Folder            string   `json:"folder" doc:"the folder's short name"`
 	Day               string   `json:"day" doc:"the day in the host's time zone, as 2026-12-31"`
 	Restarts          int      `json:"restarts" doc:"the service's restarts"`
-	UnplannedRestarts int      `json:"unplanned_restarts" doc:"those after the service ended by itself or could not be reached"`
+	UnplannedRestarts int      `json:"unplanned_restarts" doc:"those after the service ended by itself or could not be reached; one that Claude Code refused for now, as after a change of how the service starts, is not counted"`
 	OfflineSeconds    int64    `json:"offline_seconds" doc:"the time not online"`
 	UnobservedSeconds int64    `json:"unobserved_seconds" doc:"the time the host or nestbox was not running, not in offline_seconds"`
 	Versions          []string `json:"versions" doc:"the Claude Code versions that ran"`
@@ -373,8 +374,9 @@ func (m *Module) lastLook(t *dayTrack) time.Time {
 	return m.lookedTo // a disabled folder has no time of its own
 }
 
-// countRestart adds one restart to the day it happened in.
-func (m *Module) countRestart(folder, reason string) {
+// countRestart adds one restart to the day it happened in; refused says that
+// Claude Code refused the run before it as already served.
+func (m *Module) countRestart(folder, reason string, refused bool) {
 	if !m.recording() {
 		return
 	}
@@ -384,7 +386,7 @@ func (m *Module) countRestart(folder, reason string) {
 	}
 	now := m.c.Now()
 	d := delta{restarts: 1}
-	if unplannedRestart(reason) {
+	if unplannedRestart(reason) && !refused {
 		d.unplanned = 1
 	}
 	err := m.c.Tx(func(tx *store.Tx) error { return addToDay(tx, folder, dayOf(now, m.location()), d) })

@@ -58,7 +58,15 @@ fi
 gh release upload "$tag" $paths --clobber
 gh release edit "$tag" --draft=false --latest
 
-got=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha) || fail "cannot read the published tag $tag"
+# Read again when a read fails: the release is out, and a rerun is refused as
+# published already, so one failed read would leave the page and install.sh
+# on the version before. RELEASE_TAG_WAIT is the seconds between two reads.
+tries=6
+until got=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha); do
+	tries=$((tries - 1))
+	[ "$tries" -gt 0 ] || fail "$tag is published, but its tag cannot be read to check it"
+	sleep "${RELEASE_TAG_WAIT:-10}"
+done
 if [ "$got" != "$commit" ]; then
 	echo "release-publish.sh: ERROR: the published tag $tag points at $got, which does not point at the built commit $commit." >&2
 	echo "release-publish.sh: delete this release on GitHub and publish the next version." >&2

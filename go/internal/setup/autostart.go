@@ -32,7 +32,11 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 		cfg.Err = devNull{}
 	}
 	if !cfg.Terminal {
-		return ErrNoTerminal
+		word := "off"
+		if on {
+			word = "on"
+		}
+		return noTerminal("nestbox autostart " + word + " runs in a terminal: it asks for the administrator password")
 	}
 	if !cfg.Platform.HasBootService() {
 		fmt.Fprintln(cfg.Out, "Start at boot comes with the system service on this host; nothing to change.")

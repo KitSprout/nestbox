@@ -142,29 +142,7 @@ func TestASectionAppearsOnlyWhenItsOwnerContributesIt(t *testing.T) {
 	}
 }
 
-func TestSummaryIsTheWorstFolderStateInTheFixedOrder(t *testing.T) {
-	cases := []struct {
-		states []string
-		want   string
-	}{
-		{[]string{"online", "starting"}, "starting"},
-		{[]string{"online", "missing", "starting"}, "missing"},
-		{[]string{"online", "down", "missing"}, "down"},
-		{[]string{"down", "unknown", "online"}, "unknown"},
-		{[]string{"unknown", "needs_action", "down"}, "needs_action"},
-		{[]string{"online", "disabled"}, "online"},
-		{[]string{"disabled", "disabled"}, "unknown"},
-		{nil, "unknown"},
-		{[]string{"online", "something_new"}, "unknown"},
-	}
-	for _, c := range cases {
-		if got := status.Summary(c.states); got != c.want {
-			t.Errorf("Summary(%v) = %q, want %q", c.states, got, c.want)
-		}
-	}
-}
-
-func TestStatusJSONHasTheSummaryOfTheWorstFolderAndEveryValueNamesItsSource(t *testing.T) {
+func TestTheHostsSummaryIsItsOwnStateAndNotThatOfAFolder(t *testing.T) {
 	online := &feature{name: "online"}
 	h, _ := start(t, coretest.Options{Folders: []string{"web", "api"}}, online)
 	online.c.Publish(facts.SetOnline(core.EntryFolder, facts.Verdict{State: "online"}))
@@ -187,7 +165,7 @@ func TestStatusJSONHasTheSummaryOfTheWorstFolderAndEveryValueNamesItsSource(t *t
 		} `json:"sources"`
 	}
 	h.Decode(r, &raw)
-	if raw.Host["summary"] != "needs_action" || raw.Host["schema"] != float64(status.SchemaVersion) ||
+	if raw.Host["summary"] != "online" || raw.Host["schema"] != float64(status.SchemaVersion) ||
 		raw.Host["name"] != "box" || raw.Host["nestbox_version"] != "1.0.0" {
 		t.Fatalf("host %v", raw.Host)
 	}
@@ -206,6 +184,19 @@ func TestStatusJSONHasTheSummaryOfTheWorstFolderAndEveryValueNamesItsSource(t *t
 		s, ok := raw.Sources[key]
 		if !ok || s.Source == "" || s.ReadAt == "" {
 			t.Errorf("no source and time for %s: %+v", key, s)
+		}
+	}
+}
+
+func TestTheHostsSummaryFollowsTheEntry(t *testing.T) {
+	online := &feature{name: "online"}
+	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online)
+	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
+	for _, state := range []string{"starting", "down", "needs_action", "online"} {
+		online.c.Publish(facts.SetOnline(core.EntryFolder, facts.Verdict{State: state}))
+		h.Settle()
+		if got := getStatus(t, h).Host["summary"]; got != state {
+			t.Errorf("the entry is %s, the summary %v", state, got)
 		}
 	}
 }

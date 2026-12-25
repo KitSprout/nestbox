@@ -13,7 +13,7 @@ type jsonForm struct {
 
 type hostForm struct {
 	Name       string      `json:"name" doc:"this host's name"`
-	Summary    string      `json:"summary" doc:"the worst of the folders' states, disabled ones not counted"`
+	Summary    string      `json:"summary" doc:"the host's own state: online when nestbox runs and the entry is online, else the entry's state"`
 	Version    string      `json:"nestbox_version" doc:"the nestbox version that runs"`
 	ObservedAt time.Time   `json:"observed_at" doc:"when this was read"`
 	ClaudeCode claudeForm  `json:"claude_code" doc:"the Claude Code in use"`

@@ -3,6 +3,7 @@ package setup
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,8 +103,13 @@ func TestAutostartNeedsARealTerminalAndAnInstalledHost(t *testing.T) {
 	m.mustRun()
 	cfg := m.cfg
 	cfg.Terminal = false
-	if err := Autostart(context.Background(), cfg, true); err != ErrNoTerminal {
-		t.Errorf("err = %v, want ErrNoTerminal", err)
+	for on, want := range map[bool]string{
+		true:  "nestbox autostart on runs in a terminal: it asks for the administrator password",
+		false: "nestbox autostart off runs in a terminal: it asks for the administrator password",
+	} {
+		if err := Autostart(context.Background(), cfg, on); !errors.Is(err, ErrNoTerminal) || err.Error() != want {
+			t.Errorf("err = %v, want %s", err, want)
+		}
 	}
 	if fileExists(m.bootPlist()) {
 		t.Error("installed without a terminal")
