@@ -46,9 +46,9 @@ fit there is for a document of your own, which `docs` in the manifest names: wha
 a setting changes. Write it by hand or with a tool, as Markdown or as a page of your site; Nestbox only says where it
 is.
 
-`docs/commands.md` of both examples is such a document: what the extension is, a table of its settings, and for each
-command its form, its kind, its arguments and options, and examples with what they print. So that neither falls behind
-the other, the test of `sample` compares it with the manifest; that of `notes`, a few lines of shell, checks that it has
+`docs/commands.md` of `notes` and `sample` is such a document: what the extension is, a table of its settings, and for
+each command its form, its kind, its arguments and options, and examples with what they print. So that neither falls
+behind the other, the test of `sample` compares it with the manifest; that of `notes`, a few lines of shell, checks that it has
 every name of the manifest. An extension on [the list](extensions.md#the-list-of-extensions) that has a page of its own
 names it there as `homepage`; Nestbox's website leads to it, or to the repository, and makes none itself.
 
@@ -61,9 +61,9 @@ tried, tested and debugged by itself:
   it ([Running](extensions.md#running)), and how you type it: `src/notes.sh add --title venue 'call Dana'`.
 - **Take the settings from their variables**, and without them use the manifest's defaults. The other variables are
   there only when Nestbox calls it.
-- **Test it as a program**, in `tests/`: start it with words and settings, and look at its output and exit code. Both
-  examples do, with `sh tests/test.sh` and `uv run python -m unittest discover tests`; the second also compares the
-  program's defaults and columns with the manifest's.
+- **Test it as a program**, in `tests/`: start it with words and settings, and look at its output and exit code. The
+  examples do, `notes` with `sh tests/test.sh` and `sample` with `uv run python -m unittest discover tests`; that of
+  `sample` also compares the program's defaults and columns with the manifest's.
 - `nestbox extensions check` tests the other half: the manifest, and that the files it names are there.
 
 ## Commands
@@ -170,6 +170,6 @@ The same program runs from a terminal and from a session. In a session:
 
 ## What an extension cannot do
 
-An extension adds commands; it does not change Nestbox's own. In this version it has no background service, no status
-of its own in `nestbox extensions`. By itself a message of
-it starts no turn: it waits until the user speaks or asks for it.
+An extension adds commands; it does not change Nestbox's own. In this version it has no background service and no
+status of its own in `nestbox extensions`. A message of it starts no turn by itself: it waits until the user speaks or
+asks for it.
