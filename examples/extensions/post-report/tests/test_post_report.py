@@ -106,19 +106,19 @@ class PostReport(unittest.TestCase):
         self.send(self.serve(), REPORT)
         db = receiver.open_file(self.file)
         self.addCleanup(db.close)
-        self.assertEqual(dict(receiver.totals(db))[('laptop', 'dana@example.com', 'large')], [2, 1, 20, 3, 100, 0.5])
+        self.assertEqual(dict(receiver.totals(db))[('laptop', 'dana@example.com', 'large')], [2, 1, 20, 3, 100, 0.5, 0])
 
-    def test_a_cost_that_is_not_known_makes_the_total_not_known(self):
+    def test_the_calls_without_a_cost_are_told_beside_the_sum_of_the_rest(self):
         report = copy.deepcopy(REPORT)
         rows = report['tokens']['rows']
-        rows += [dict(rows[0], model='small'), dict(rows[1], login='aaaa1111')]
+        rows += [dict(rows[0], model='small'), dict(rows[1], model='small', login='aaaa1111')]
         rows[1]['cost_usd'] = None
         del rows[2]['cost_usd']  # as an older nestbox gives it
         self.send(self.serve(), report)
         db = receiver.open_file(self.file)
         self.addCleanup(db.close)
-        self.assertEqual({k[1:]: n[5] for k, n in receiver.totals(db)},
-                         {('dana@example.com', 'large'): 1.25, ('dana@example.com', 'small'): None, ('unknown', 'large'): None})
+        self.assertEqual({k[1:]: n[5:] for k, n in receiver.totals(db)},
+                         {('dana@example.com', 'large'): [0.5, 0], ('dana@example.com', 'small'): [0.75, 2], ('unknown', 'large'): [0, 3]})
 
     def test_the_receiver_starts_without_asking_for_the_name_of_its_address(self):
         # Where nothing answers for it, that takes half a minute.
