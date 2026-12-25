@@ -212,7 +212,7 @@ The commands are given with their arguments, options and columns, so that anothe
 | `extensions[].messages` | object or null | what it does with messages; null when it has none |
 | `extensions[].messages.send` | text | what it sends, in one line; empty when it only replies |
 | `extensions[].messages.folders` | list of text | the folders it may send to |
-| `extensions[].messages.handling` | text | how a session takes its messages: data, task or request |
+| `extensions[].messages.handling` | text | how a session takes the messages it sends of its own accord: data, task or request; its replies are data |
 | `extensions[].messages.task` | text | what the user wrote for its messages, for the handling task |
 | `extensions[].messages.from` | object or null | which folders' sessions may send it messages; null when none can |
 | `extensions[].messages.from.all` | true or false | whether the sessions of every folder may |

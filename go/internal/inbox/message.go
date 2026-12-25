@@ -253,8 +253,8 @@ type ReplyRef struct {
 // handling is how a session of folder takes a message: an extension's as
 // the user chose for it, with the words written for it, but its reply as
 // data, since the words are for what the extension brings up, and would set
-// off again what the reply is the result of; nestbox's own as data; another session's as a peer request unless the receiver's
-// peer_messages says data.
+// off again what the reply is the result of; nestbox's own as data; another
+// session's as a peer request unless the receiver's peer_messages says data.
 func (m *Module) handling(msg Message, folder string) (how, task string) {
 	switch msg.Source.Type {
 	case SourceSession:

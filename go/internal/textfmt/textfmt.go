@@ -214,7 +214,7 @@ const yesNo = " [y/N] "
 // the window with its answer is written as prose, with a short question of
 // its own below it, as a statement of several lines is asked about.
 func (o *Out) Question(text string) {
-	if o.mode == Styled && DisplayWidth(clean(text)+yesNo)+len("y") > o.width {
+	if o.mode == Styled && text != Continue && DisplayWidth(clean(text)+yesNo)+len("y") > o.width {
 		o.Line(0, 2, text)
 		text = Continue
 	}

@@ -450,7 +450,8 @@ func askText(folder string, n int, senders string, silent time.Duration) string 
 		"and \"%s\" (they wait for your next turn). Do nothing else before the answer. On \"%s\" the messages follow with the "+
 		"answer; when none follow, say so in one line, and that they come in at the user's next turn. On \"%s\", or when the "+
 		"question is skipped or closed, end the turn with one short line. Other words typed as the answer are the user's: do "+
-		"what they say.", n, many, waits, them, line.Tool, folder, n, many, senders, Span(silent), them, line.Bring, line.Later, line.Bring, line.Later)
+		"what they say.", n, many, waits, them, line.Tool, folder, n, many, senders, Span(silent), them,
+		line.Bring, line.Later, line.Bring, line.Later)
 }
 
 // Span writes how long the user has been silent, in hours, from two days on in

@@ -553,6 +553,9 @@ func TestAQuestionThatFitsIsAskedOnItsLineAndAWiderOneIsWrappedAndAskedBelow(t *
 	if got := ask(Styled, 40, "Enable website and start it right now?"); !strings.HasSuffix(got, "now?\nContinue? [y/N] ") {
 		t.Errorf("one whose [y/N] does not fit: %q", got)
 	}
+	if got := ask(Styled, 10, Continue); got != "Continue? [y/N] " {
+		t.Errorf("the short question is asked once in any window: %q", got)
+	}
 	if got := ask(Plain, 40, "Restore web from /backup to /elsewhere now?"); got != "Restore web from /backup to /elsewhere now? [y/N] " {
 		t.Errorf("plain text is not wrapped: %q", got)
 	}
