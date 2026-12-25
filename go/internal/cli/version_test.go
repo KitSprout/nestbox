@@ -105,3 +105,44 @@ func TestVersionDoesNotWaitForAWardenThatDoesNotAnswer(t *testing.T) {
 		t.Fatalf("exit %d, %q", code, out.String())
 	}
 }
+
+// lateClient answers once the command has begun to print, after it stopped
+// waiting.
+type lateClient struct{ release, answered chan struct{} }
+
+func (c lateClient) Call(api.Request) (api.Response, error) {
+	<-c.release
+	defer close(c.answered)
+	return api.Response{OK: true, Host: "late"}, nil
+}
+
+type releasing struct {
+	bytes.Buffer
+	c lateClient
+}
+
+func (w *releasing) Write(p []byte) (int, error) {
+	close(w.c.release)
+	<-w.c.answered
+	return w.Buffer.Write(p)
+}
+
+// The race detector fails this test when the late answer writes where the
+// command reads.
+func TestAnAnswerAfterVersionStoppedWaitingChangesNothing(t *testing.T) {
+	t.Parallel()
+	clk := clocktest.New(time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
+	d := decl.New("app")
+	d.Command(decl.Command{Name: "version", Synopsis: "nestbox version", Kind: decl.CommandQuery, JSON: VersionForm{}})
+	out := &releasing{c: lateClient{make(chan struct{}), make(chan struct{})}}
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(console.Env{Decls: []*decl.Decl{d}, Client: out.c, Stdout: out, Stderr: &bytes.Buffer{}, Clock: clk, Version: "0.2.2"},
+			[]string{"version", "--json", "--fields", "version"})
+	}()
+	clk.BlockUntil(1)
+	clk.Advance(versionAskTimeout)
+	if code := <-done; code != 0 || out.String() != `{"version":"0.2.2","schema":1}`+"\n" {
+		t.Fatalf("exit %d, %q", code, out.String())
+	}
+}

@@ -73,10 +73,11 @@ func switching(r *console.Run) (sw api.SwitchForm, running string) {
 		Version string `json:"version"`
 	}
 	got := make(chan answer, 1)
+	ask := *r // an answer after the timeout writes to this run alone
 	go func() {
 		a := answer{SwitchForm: none}
 		defer func() { got <- a }()
-		resp, err := r.Call("update", struct{}{})
+		resp, err := ask.Call("update", struct{}{})
 		if err != nil || !resp.OK {
 			return
 		}
