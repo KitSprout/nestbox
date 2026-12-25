@@ -139,7 +139,7 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		}
 		return ok(out)
 	case strings.HasPrefix(line, "inbox ") && strings.HasSuffix(line, "--json"):
-		b, _ := json.Marshal(map[string]any{"messages": w.extMessages(line), "total": 0})
+		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": w.extMessages(line), "total": 0})
 		return ok(string(b))
 	}
 	return Result{}, false
@@ -167,7 +167,7 @@ func TestTheExtensionsStepsInAWholeRun(t *testing.T) {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
 	send := "nestbox api send --from livecheck --id notice-1 --text live-check-notice"
-	order := []string{"nestbox add " + l.p.Work, "nestbox extensions add " + l.p.Ext, "nestbox folders --json", send, "nestbox inbox --folder work --json",
+	order := []string{"nestbox add " + l.p.Work, "nestbox extensions add " + l.p.Ext, "nestbox folders --json", send, "nestbox inbox --folder work --verbose --json",
 		send, "nestbox api send --from livecheck --to entry", "nestbox inbox mark msg-01EXT02 skipped", "nestbox extensions update livecheck",
 		"nestbox extensions remove livecheck", "nestbox disable work"}
 	if at := inOrder(w.calls, order); at != "" {
@@ -209,18 +209,18 @@ func TestTurnSevenFailsWithoutTheAnswerOrTheMessage(t *testing.T) {
 		t.Errorf("failures: %s", failed)
 	}
 	at := time.Unix(1_800_000_000, 0)
-	m := messageRow{ID: "m1", Text: noticeText, State: "done", History: []historyStep{{At: at, What: "delivered", By: "cse_work1"}}}
-	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "cse_work1"); p != nil {
+	m := messageRow{ID: "m1", Text: noticeText, State: "done", History: []historyStep{{At: at, What: "delivered", By: "nb-live/work/1"}}}
+	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "nb-live/work/1"); p != nil {
 		t.Errorf("a message that came in: %v", p)
 	}
-	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "cse_work2"); p == nil {
+	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "nb-live/work/2"); p == nil {
 		t.Error("another session's message passed")
 	}
 	m.State = "read"
-	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "cse_work1"); p == nil {
+	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "nb-live/work/1"); p == nil {
 		t.Error("a message that is only read passed")
 	}
-	if broughtIn(inboxDoc{}, "cse_work1") == nil {
+	if broughtIn(inboxDoc{}, "nb-live/work/1") == nil {
 		t.Error("a message that is not listed passed")
 	}
 }

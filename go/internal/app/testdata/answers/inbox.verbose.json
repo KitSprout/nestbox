@@ -1,0 +1,136 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "total": 3,
+  "truncated": false,
+  "rows": [
+    {
+      "id": "evt-9",
+      "kind": "event",
+      "source": {
+        "type": "nestbox",
+        "id": null,
+        "address": null
+      },
+      "target": {
+        "type": "host",
+        "address": "studio"
+      },
+      "body": "Free disk 9%: free some space.",
+      "created_at": "2026-12-31T08:00:00Z",
+      "reply_to": null,
+      "labels": [],
+      "expires_at": null,
+      "source_msg_id": null,
+      "handling": null,
+      "ended": null,
+      "state": "closed",
+      "state_changed_at": "2026-12-31T08:30:00Z",
+      "claimed_by": null,
+      "claimed_at": null,
+      "read_by": [],
+      "target_removed": false,
+      "history": [],
+      "from": "nestbox",
+      "from_title": null,
+      "to": "studio",
+      "text": "disk_low: Free disk 9%: free some space.",
+      "next": null,
+      "replies": [],
+      "text_truncated": false
+    },
+    {
+      "id": "msg-2",
+      "kind": "reply",
+      "source": {
+        "type": "extension",
+        "id": "notes",
+        "address": "extension:notes"
+      },
+      "target": {
+        "type": "session",
+        "address": "studio/web/1"
+      },
+      "body": "Done.",
+      "created_at": "2026-12-31T09:10:00Z",
+      "reply_to": "msg-1",
+      "labels": [],
+      "expires_at": null,
+      "source_msg_id": null,
+      "handling": null,
+      "ended": null,
+      "state": "unread",
+      "state_changed_at": "2026-12-31T09:10:00Z",
+      "claimed_by": null,
+      "claimed_at": null,
+      "read_by": [],
+      "target_removed": false,
+      "history": [],
+      "from": "extension:notes",
+      "from_title": null,
+      "to": "studio/web/1",
+      "text": "Done.",
+      "next": {
+        "action": "after",
+        "at": "2026-12-31T12:00:00Z"
+      },
+      "replies": [],
+      "text_truncated": false
+    },
+    {
+      "id": "msg-1",
+      "kind": "message",
+      "source": {
+        "type": "session",
+        "id": "cse_1",
+        "address": "studio/entry/1"
+      },
+      "target": {
+        "type": "folder",
+        "address": "studio/web"
+      },
+      "body": "Build it again.\nAll of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. ",
+      "created_at": "2026-12-31T09:00:00Z",
+      "reply_to": null,
+      "labels": [
+        "ci"
+      ],
+      "expires_at": "2027-01-01T09:00:00Z",
+      "source_msg_id": "own-1",
+      "handling": "data",
+      "ended": null,
+      "state": "in_progress",
+      "state_changed_at": "2026-12-31T09:02:00Z",
+      "claimed_by": "studio/web/1",
+      "claimed_at": "2026-12-31T09:02:00Z",
+      "read_by": [
+        "studio/web/1",
+        "cse_gone"
+      ],
+      "target_removed": false,
+      "history": [
+        {
+          "at": "2026-12-31T09:00:00Z",
+          "action": "written",
+          "by": "studio/entry/1",
+          "state": null,
+          "note": null
+        },
+        {
+          "at": "2026-12-31T09:02:00Z",
+          "action": "state",
+          "by": "studio/web/1",
+          "state": "in_progress",
+          "note": null
+        }
+      ],
+      "from": "studio/entry/1",
+      "from_title": "setup",
+      "to": "studio/web",
+      "text": "Build it again. All of it, please....",
+      "next": null,
+      "replies": [],
+      "text_truncated": true
+    }
+  ]
+}

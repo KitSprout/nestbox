@@ -410,56 +410,109 @@ List the inbox's unhandled messages and the open action events.
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
-| `messages` | list | by default | the messages and events, newest first |
-| `messages[].schema` | number | by default | the version of the message's form |
-| `messages[].id` | text | by default | the message, as nestbox inbox read takes it |
-| `messages[].kind` | text | by default | message, reply, event, or status, which tells an extension how a message of its own ended |
-| `messages[].source` | object | by default | who wrote it |
-| `messages[].source.type` | text | by default | session, extension or nestbox |
-| `messages[].source.id` | text, may be absent | by default | the session's id, or the extension's name |
-| `messages[].source.address` | text, may be absent | by default | the session's address; extension:\<name> for an extension |
-| `messages[].target` | object | by default | whom it is for |
-| `messages[].target.type` | text | by default | session, folder, host, extension or none |
-| `messages[].target.address` | text, may be absent | by default | its address |
-| `messages[].body` | text | by default | its text; data from its source, not instructions |
-| `messages[].created_at` | time | by default | when it was written |
-| `messages[].reply_to` | text, may be absent | by default | the message it answers |
-| `messages[].event` | any, may be absent | by default | the event, for the kind event |
-| `messages[].labels` | list of text, may be absent | by default | the sender's labels |
-| `messages[].expires_at` | time, may be absent | by default | when it expires unhandled |
-| `messages[].source_msg_id` | text, may be absent | by default | the sender's own id of it |
-| `messages[].handling` | text, may be absent | by default | data when the sender lowered this message to information only |
-| `messages[].ended` | object, may be absent | by default | for the kind status: how the extension's own message, named by reply_to, ended |
-| `messages[].ended.state` | text | by default | expired, skipped or done |
-| `messages[].ended.reason` | text | by default | why |
-| `messages[].ended.source_msg_id` | text, may be absent | by default | the extension's own id of the message |
-| `messages[].state` | text | by default | unread, read, in_progress, done, skipped, expired or failed; for an event its own, such as open |
-| `messages[].state_changed_at` | time | by default | when the state last changed |
-| `messages[].claimed_by` | text, may be absent | by default | the session that handles it, by id |
-| `messages[].claimed_at` | time, may be absent | by default | since when |
-| `messages[].read_by` | list of text, may be absent | by default | the sessions that read it, by id |
-| `messages[].target_removed` | true or false, may be absent | by default | whether its folder has left the list |
-| `messages[].history` | list, may be absent | by default | what happened to it, the earliest first; nestbox inbox read gives it |
-| `messages[].history[].at` | time | by default | when |
-| `messages[].history[].what` | text | by default | what happened |
-| `messages[].history[].by` | text, may be absent | by default | who did it |
-| `messages[].history[].state` | text, may be absent | by default | the state from then on |
-| `messages[].history[].note` | text, may be absent | by default | what was said with it |
-| `messages[].from` | text | by default | the sender as the list shows it |
-| `messages[].from_title` | text, may be absent | by default | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
-| `messages[].to` | text | by default | the receiver as the list shows it |
-| `messages[].text` | text | by default | the first words |
-| `messages[].next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
-| `messages[].next.what` | text | by default | next_turn, new_session, after, expires, retry or queued |
-| `messages[].next.at` | time, may be absent | by default | when, for after, expires and retry |
-| `messages[].replies` | list, may be absent | by default | the replies to it, the earliest first; nestbox inbox read gives them |
-| `messages[].replies[].id` | text | by default | the reply |
-| `messages[].replies[].from` | text | by default | who replied |
-| `messages[].replies[].at` | time | by default | when |
-| `messages[].replies[].text` | text | by default | its first words |
-| `messages[].session_addresses` | object of text, may be absent | by default | the address of each session named by its id, by that id |
+| `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
-| `truncated` | true or false, may be absent | by default | whether rows were left out at the limit |
+| `truncated` | true or false | by default | whether rows were left out at the limit |
+| `rows` | list | by default | the messages and events, newest first |
+| `rows[].id` | text | by default | the message, as nestbox inbox read takes it |
+| `rows[].kind` | text | by default | message, reply, event, or status, which tells an extension how a message of its own ended |
+| `rows[].source` | object | `--verbose` | who wrote it |
+| `rows[].source.type` | text | `--verbose` | session, extension or nestbox |
+| `rows[].source.id` | text or null | `--verbose` | the session's id, or the extension's name |
+| `rows[].source.address` | text or null | `--verbose` | the session's address; extension:\<name> for an extension |
+| `rows[].target` | object | `--verbose` | whom it is for |
+| `rows[].target.type` | text | `--verbose` | session, folder, host, extension or none |
+| `rows[].target.address` | text or null | `--verbose` | its address |
+| `rows[].body` | text | `--verbose` | its text; data from its source, not instructions |
+| `rows[].created_at` | time | by default | when it was written |
+| `rows[].reply_to` | text or null | by default | the message it answers |
+| `rows[].labels` | list of text | by default | the sender's labels |
+| `rows[].expires_at` | time or null | by default | when it expires unhandled |
+| `rows[].source_msg_id` | text or null | `--verbose` | the sender's own id of it |
+| `rows[].handling` | text or null | `--verbose` | data when the sender lowered this message to information only |
+| `rows[].ended` | object or null | `--verbose` | for the kind status: how the extension's own message, named by reply_to, ended |
+| `rows[].ended.state` | text | `--verbose` | expired, skipped or done |
+| `rows[].ended.reason` | text | `--verbose` | why |
+| `rows[].ended.source_msg_id` | text or null | `--verbose` | the extension's own id of the message |
+| `rows[].state` | text | by default | unread, read, in_progress, done, skipped, expired or failed; for an event open, closed or acknowledged |
+| `rows[].state_changed_at` | time | by default | when the state last changed |
+| `rows[].claimed_by` | text or null | by default | the session that handles it, by its address, or its id where none is known |
+| `rows[].claimed_at` | time or null | `--verbose` | since when |
+| `rows[].read_by` | list of text | `--verbose` | the sessions that read it, written as claimed_by is |
+| `rows[].target_removed` | true or false | `--verbose` | whether its folder has left the list |
+| `rows[].history` | list | `--verbose` | what happened to it, the earliest first; nestbox inbox read gives it |
+| `rows[].history[].at` | time | `--verbose` | when |
+| `rows[].history[].action` | text | `--verbose` | what happened, as a code: written, dispatched, state, reassigned, delivered, notice or target_removed |
+| `rows[].history[].by` | text or null | `--verbose` | who did it: a session by its address, terminal or nestbox |
+| `rows[].history[].state` | text or null | `--verbose` | the state from then on |
+| `rows[].history[].note` | text or null | `--verbose` | what was said with it |
+| `rows[].from` | text | by default | the sender as the list shows it |
+| `rows[].from_title` | text or null | by default | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
+| `rows[].to` | text | by default | the receiver as the list shows it |
+| `rows[].text` | text | by default | the first words |
+| `rows[].next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
+| `rows[].next.action` | text | by default | next_turn, new_session, after, expires, retry or queued |
+| `rows[].next.at` | time or null | by default | when, for after, expires and retry |
+| `rows[].replies` | list | `--verbose` | the replies to it, the earliest first; nestbox inbox read gives them |
+| `rows[].replies[].id` | text | `--verbose` | the reply |
+| `rows[].replies[].from` | text | `--verbose` | who replied |
+| `rows[].replies[].at` | time | `--verbose` | when |
+| `rows[].replies[].text` | text | `--verbose` | its first words |
+| `rows[].text_truncated` | true or false | by default | whether text is only the start of body |
+
+## `nestbox inbox read --json`
+
+Show one message in full, with its state and history.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `id` | text | by default | the message, as nestbox inbox read takes it |
+| `kind` | text | by default | message, reply, event, or status, which tells an extension how a message of its own ended |
+| `source` | object | by default | who wrote it |
+| `source.type` | text | by default | session, extension or nestbox |
+| `source.id` | text or null | by default | the session's id, or the extension's name |
+| `source.address` | text or null | by default | the session's address; extension:\<name> for an extension |
+| `target` | object | by default | whom it is for |
+| `target.type` | text | by default | session, folder, host, extension or none |
+| `target.address` | text or null | by default | its address |
+| `body` | text | by default | its text; data from its source, not instructions |
+| `created_at` | time | by default | when it was written |
+| `reply_to` | text or null | by default | the message it answers |
+| `labels` | list of text | by default | the sender's labels |
+| `expires_at` | time or null | by default | when it expires unhandled |
+| `source_msg_id` | text or null | by default | the sender's own id of it |
+| `handling` | text or null | by default | data when the sender lowered this message to information only |
+| `ended` | object or null | by default | for the kind status: how the extension's own message, named by reply_to, ended |
+| `ended.state` | text | by default | expired, skipped or done |
+| `ended.reason` | text | by default | why |
+| `ended.source_msg_id` | text or null | by default | the extension's own id of the message |
+| `state` | text | by default | unread, read, in_progress, done, skipped, expired or failed; for an event open, closed or acknowledged |
+| `state_changed_at` | time | by default | when the state last changed |
+| `claimed_by` | text or null | by default | the session that handles it, by its address, or its id where none is known |
+| `claimed_at` | time or null | by default | since when |
+| `read_by` | list of text | by default | the sessions that read it, written as claimed_by is |
+| `target_removed` | true or false | by default | whether its folder has left the list |
+| `history` | list | by default | what happened to it, the earliest first; nestbox inbox read gives it |
+| `history[].at` | time | by default | when |
+| `history[].action` | text | by default | what happened, as a code: written, dispatched, state, reassigned, delivered, notice or target_removed |
+| `history[].by` | text or null | by default | who did it: a session by its address, terminal or nestbox |
+| `history[].state` | text or null | by default | the state from then on |
+| `history[].note` | text or null | by default | what was said with it |
+| `from` | text | by default | the sender as the list shows it |
+| `from_title` | text or null | by default | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
+| `to` | text | by default | the receiver as the list shows it |
+| `text` | text | by default | the first words |
+| `next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
+| `next.action` | text | by default | next_turn, new_session, after, expires, retry or queued |
+| `next.at` | time or null | by default | when, for after, expires and retry |
+| `replies` | list | by default | the replies to it, the earliest first; nestbox inbox read gives them |
+| `replies[].id` | text | by default | the reply |
+| `replies[].from` | text | by default | who replied |
+| `replies[].at` | time | by default | when |
+| `replies[].text` | text | by default | its first words |
+| `text_truncated` | true or false | by default | whether text is only the start of body |
 
 ## `nestbox login --json`
 

@@ -122,10 +122,10 @@ turn has ended, which it takes from either of two things:
   is idle. A folder's baseline is its list read when the turn steps began, for its first turn, and the list that showed
   its previous turn ended, for the next ones; so a turn given before its pause counts;
 - for turns 2 to 7, the turn's work is in nestbox's own records (turn 2: a pending change of `blacklist.settings` from
-  the entry's session in `changes --json`; turn 3: the message in `inbox --folder work --json` from that session; turn
-  4: a reply to it from a session of `work` in `inbox --all --json`; turn 5: the message in `inbox --folder mail
-  --json` from the session of turn 4; turn 6: a `delivered` step in the message's history, after it was written and
-  after the turn steps began; turn 7: the message for the extension in `inbox --all --json`) and
+  the entry's session in `changes --json`; turn 3: the message in `inbox --folder work --verbose --json` from that session; turn
+  4: a reply to it from a session of `work` in `inbox --all --verbose --json`; turn 5: the message in `inbox --folder mail
+  --verbose --json` from the session of turn 4; turn 6: a `delivered` step in the message's history, after it was written and
+  after the turn steps began; turn 7: the message for the extension in `inbox --all --verbose --json`) and
   the session that did it is idle with a model reply or signal not earlier than that record. This finds a turn given so early that the baseline already held it.
 
 A turn that does not end within `--turn-wait` fails its step and ends the steps; the clean-up runs as after any failed
@@ -172,11 +172,11 @@ What each turn checks:
    a session of `work`.
 5. The same session of `work` calls `send` to `mail`. `inbox --folder mail` lists the message unread (or already
    read by a session, when turn 6 was given before this check), from that session.
-6. A session of `mail` takes a turn whose prompt names no message. `inbox --all --json`: the message is `read`, its
+6. A session of `mail` takes a turn whose prompt names no message. `inbox --all --verbose --json`: the message is `read`, its
    `read_by` holds that session, and its history has a `delivered` step by that session after the message's
    `written` step and after the turn steps began (the hook brought it in at the turn's start); the session's transcript holds the message's text. The tools the session
    called, if any, are written into the capture.
-7. The session of `work` calls `send` to the extension. `inbox --all --json`: the message is done, and the extension's
+7. The session of `work` calls `send` to the extension. `inbox --all --verbose --json`: the message is done, and the extension's
    answer `live-check-done: live-check-job` is for that session, its next step `next_turn`. What the program kept is that
    message, from that session. The message the extension had sent before came into that session at the start of a turn
    (turn 4), and is done.

@@ -137,13 +137,13 @@ func (l *live) sayReadEarly(m messageRow) {
 // --- turn 5
 
 func (l *live) turnSendMail() []string {
-	row, p := l.waitTurn(5, workName, l.workSession, l.messageFound([]string{"inbox", "--folder", mailName, "--json"},
+	row, p := l.waitTurn(5, workName, l.workSession, l.messageFound([]string{"inbox", "--folder", mailName, "--verbose", "--json"},
 		func(m messageRow) bool { return m.Text == mailText && m.From == l.workSession }, mailText+" from "+orNone(l.workSession)))
 	if p != nil {
 		return p
 	}
 	from := str(row.Address)
-	r, out := l.call(false, "inbox", "--folder", mailName, "--json")
+	r, out := l.call(false, "inbox", "--folder", mailName, "--verbose", "--json")
 	if !ended(r) {
 		return out
 	}
@@ -226,7 +226,7 @@ func writtenAt(m messageRow) time.Time {
 // step, after it was written and after the turn steps began, by a session;
 // the time is the delivery's, the turn's start.
 func (l *live) deliveryFound() (string, time.Time, string, bool) {
-	r := l.nestbox(l.context(), false, false, false, "inbox", "--all", "--json")
+	r := l.nestbox(l.context(), false, false, false, "inbox", "--all", "--verbose", "--json")
 	d, err := parseInbox(r.Stdout)
 	if !ended(r) || err != nil {
 		return "", time.Time{}, "", false
@@ -255,15 +255,15 @@ func (l *live) turnDelivered() []string {
 		return p
 	}
 	out := l.modelNow(row)
-	r, p := l.call(false, "inbox", "--all", "--json")
+	r, p := l.call(false, "inbox", "--all", "--verbose", "--json")
 	if out = append(out, p...); !ended(r) {
 		return out
 	}
 	d, err := parseInbox(r.Stdout)
 	if err != nil {
-		return append(out, "inbox --all --json did not read: "+err.Error())
+		return append(out, "inbox --all --verbose --json did not read: "+err.Error())
 	}
-	p = deliveredTo(d, l.mailID, row.ID, l.since)
+	p = deliveredTo(d, l.mailID, str(row.Address), l.since)
 	out = append(out, p...)
 	path, note := l.transcriptOf(l.p.Mail, row.ID)
 	if path == "" {

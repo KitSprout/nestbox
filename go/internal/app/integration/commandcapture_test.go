@@ -181,7 +181,7 @@ func capTable() []capForm {
 				lazy(func(s *capStage) []string { return []string{"sessions", "history", s.entryAddr, "--json"} }),
 				plain("sessions", "history", "-q"), plain("sessions", "history", "--limit", "2")},
 			atWidths("sessions", "history"))},
-		{name: "inbox", runs: join(both("inbox"), both("inbox", "--all"),
+		{name: "inbox", runs: join(both("inbox"), levels("inbox", "--all"),
 			both("inbox", "--folder", "web", "--state", "unread"),
 			both("inbox", "--since", "1d", "--until", "1h"), []capRun{plain("inbox", "-q")})},
 		{name: "inbox read", runs: []capRun{

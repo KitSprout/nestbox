@@ -156,11 +156,11 @@ func (f *turnFake) give(n int) {
 		for i := range f.w.ext.msgs {
 			if m := &f.w.ext.msgs[i]; m.Text == noticeText {
 				m.State, m.Next = "done", nil
-				m.History = append(m.History, historyStep{At: now, What: "delivered", By: "cse_work1"})
+				m.History = append(m.History, historyStep{At: now, What: "delivered", By: "nb-live/work/1"})
 			}
 		}
 		f.w.mu.Unlock()
-		f.msgs[0].State, f.msgs[0].ReadBy = "read", []string{"cse_work1"}
+		f.msgs[0].State, f.msgs[0].ReadBy = "read", []string{"nb-live/work/1"}
 		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF60AAAA", Kind: "reply", State: "unread",
 			From: f.l.cfg.HostName + "/" + workName + "/1", To: entry, Text: pongText, ReplyTo: f.msgs[0].ID, CreatedAt: now})
 	case 5:
@@ -174,8 +174,8 @@ func (f *turnFake) give(n int) {
 			return
 		}
 		m := &f.msgs[len(f.msgs)-1]
-		m.State, m.ReadBy = "read", []string{"cse_mail1"}
-		m.History = append(m.History, historyStep{At: now, What: "delivered", By: "cse_mail1"})
+		m.State, m.ReadBy = "read", []string{"nb-live/mail/1"}
+		m.History = append(m.History, historyStep{At: now, What: "delivered", By: "nb-live/mail/1"})
 		dir := filepath.Join(f.l.p.ProjectsDir, projectDirName(realPath(f.l.p.Mail)))
 		_ = os.MkdirAll(dir, 0o700)
 		_ = os.WriteFile(filepath.Join(dir, "7a1b2c3d-2222-4c1e-9a52-0d6c7e1f2a3b.jsonl"), []byte(mailTranscript), 0o600)
@@ -303,7 +303,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 			f.w.mu.Lock()
 			out = append(out, f.w.extMessages(line)...)
 			f.w.mu.Unlock()
-			return ok(js(map[string]any{"messages": append([]messageRow{}, out...), "total": len(out)}))
+			return ok(js(map[string]any{"schema": 2, "rows": append([]messageRow{}, out...), "total": len(out)}))
 		}
 		s := "ID  STATE  FROM  TO  RECEIVED  CLAIMED BY  TEXT\n"
 		for _, m := range out {
@@ -323,8 +323,8 @@ func TestTheTurnStepsRunBetweenAddAndDisable(t *testing.T) {
 	}
 	order := []string{"nestbox add", "nestbox sessions --folder entry --verbose --json", "nestbox logs --comp core --folder entry --since 2m --json",
 		"nestbox sessions nb-live/entry/1 --verbose --json",
-		"nestbox changes confirm k3m9", "nestbox settings set blacklist.settings []", "nestbox inbox --folder work --json",
-		"nestbox sessions --folder work --verbose --json", "nestbox inbox --all --json", "nestbox disable work"}
+		"nestbox changes confirm k3m9", "nestbox settings set blacklist.settings []", "nestbox inbox --folder work --verbose --json",
+		"nestbox sessions --folder work --verbose --json", "nestbox inbox --all --verbose --json", "nestbox disable work"}
 	i := 0
 	for _, c := range w.calls {
 		if i < len(order) && strings.HasPrefix(c, order[i]) {
@@ -518,8 +518,8 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("no key: %v", p)
 	}
 
-	inbox := `{"messages":[{"schema":1,"id":"msg-01","kind":"message","source":{"type":"session","id":"cse_01","address":"nb-live/entry/1"},` +
-		`"target":{"type":"folder","address":"nb-live/work"},"body":"live-check-ping","created_at":"2026-12-18T09:05:00Z",` +
+	inbox := `{"schema":2,"rows":[{"id":"msg-01","kind":"message",` +
+		`"created_at":"2026-12-18T09:05:00Z",` +
 		`"state":"unread","state_changed_at":"2026-12-18T09:05:00Z","from":"nb-live/entry/1","to":"nb-live/work","text":"live-check-ping"}],"total":1}`
 	id, _ := parseInbox(inbox)
 	if m, p := pingOf(id, "nb-live/entry/1"); m.ID != "msg-01" || p != nil {
@@ -528,7 +528,7 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 	if _, p := pingOf(id, "nb-live/entry/2"); len(p) != 1 {
 		t.Errorf("another sender: %v", p)
 	}
-	all := `{"messages":[{"id":"msg-02","kind":"reply","reply_to":"msg-01","state":"unread","from":"nb-live/work/1",` +
+	all := `{"schema":2,"rows":[{"id":"msg-02","kind":"reply","reply_to":"msg-01","state":"unread","from":"nb-live/work/1",` +
 		`"to":"nb-live/entry/1","text":"live-check-pong"},{"id":"msg-01","kind":"message","state":"read","from":"nb-live/entry/1",` +
 		`"to":"nb-live/work","text":"live-check-ping"}],"total":2}`
 	id, _ = parseInbox(all)
@@ -559,7 +559,7 @@ func TestThePlanWithAndWithoutTheTurnSteps(t *testing.T) {
 			}
 		}
 		for _, want := range []string{"PAUSE: give the entry's session", "sessions --folder entry --verbose --json every 5s, up to 10m0s",
-			"changes confirm <id>  [terminal, yes typed]", "settings set blacklist.settings []", "inbox --all --json",
+			"changes confirm <id>  [terminal, yes typed]", "settings set blacklist.settings []", "inbox --all --verbose --json",
 			"turn 4: work reads the message and replies"} {
 			if strings.Contains(plan, want) != on {
 				t.Errorf("turns %v: %q shown %v", on, want, !on)
@@ -752,7 +752,7 @@ func TestTurnsGivenBeforeTheirPausesCount(t *testing.T) {
 	cap := captureOf(l)
 	for _, want := range []string{
 		"the turn's work is in nestbox's records (the message msg-01JF61MAIL written), and the session is idle after it",
-		"the message msg-01JF61MAIL is already read, by cse_mail1: the next turn was given before this check",
+		"the message msg-01JF61MAIL is already read, by nb-live/mail/1: the next turn was given before this check",
 		"PAUSE for turn 6 of 7: give the session nb-live/mail/1 this one-line prompt, unless you gave it already:"} {
 		if !strings.Contains(cap, want) {
 			t.Errorf("the capture lacks %q", want)
@@ -771,7 +771,7 @@ func TestAllPromptsGivenInARowPass(t *testing.T) {
 	}
 	cap, tell := captureOf(l), fmt.Sprint(l.tell)
 	for _, want := range []string{"(the change k3m9 proposed)", "(the message msg-01JF5Z8Q3V written)",
-		"the message msg-01JF5Z8Q3V is already read, by cse_work1", "(the message msg-01JF61MAIL written)"} {
+		"the message msg-01JF5Z8Q3V is already read, by nb-live/work/1", "(the message msg-01JF61MAIL written)"} {
 		if !strings.Contains(cap, want) {
 			t.Errorf("the capture lacks %q", want)
 		}
