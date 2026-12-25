@@ -7,18 +7,47 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 )
 
 // systemd manages the systemd user service on Linux hosts.
-type systemd struct{ cfg Config }
+type systemd struct {
+	cfg Config
+	mu  sync.Mutex
+	dir string // the folder of the user's units, once systemd named it
+}
 
 func (s *systemd) unit() string { return s.cfg.names.Unit }
 
+// unitPath is where the user's systemd looks for the unit: below its own
+// XDG_CONFIG_HOME, which may differ from the one of this process, else below
+// ~/.config. A systemd that cannot be asked is asked again the next time.
 func (s *systemd) unitPath() string {
-	return filepath.Join(s.cfg.Layout.Home, ".config", "systemd", "user", s.unit())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dir != "" {
+		return filepath.Join(s.dir, s.unit())
+	}
+	ctx, cancel := clock.WithTimeout(context.Background(), clock.Real(), askTimeout)
+	defer cancel()
+	out, err := s.ctl(ctx, "show-environment")
+	base := filepath.Join(s.cfg.Layout.Home, ".config")
+	if v := fieldOf(out, "XDG_CONFIG_HOME"); err == nil && filepath.IsAbs(v) {
+		base = v
+	}
+	dir := filepath.Join(base, "systemd", "user")
+	if err == nil {
+		s.dir = dir
+	}
+	return filepath.Join(dir, s.unit())
 }
+
+// askTimeout is the longest wait for systemd's answer about its environment.
+const askTimeout = 10 * time.Second
 
 func (s *systemd) definition() (string, string) { return s.unit(), s.unitPath() }
 

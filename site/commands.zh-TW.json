@@ -476,8 +476,8 @@
     "to": "列出每個資料夾的每日紀錄，最新的在前；沒有指定 --limit 時列出 50 列。"
   },
   "folders history/details/1": {
-    "en": "UNPLANNED counts the restarts after the service ended by itself or could not be reached. OFFLINE is the time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, counted apart from it.",
-    "to": "UNPLANNED 是服務自己結束或連不上而重啟的次數。OFFLINE 是資料夾不在線的時間；UNOBSERVED 是 Nestbox 或主機沒有執行的時間，兩者分開計算。"
+    "en": "UNPLANNED counts the restarts after the service ended by itself or could not be reached, but not those while Claude Code refused the folder for some minutes, as it does after a change of how the service starts. OFFLINE is the time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, counted apart from it.",
+    "to": "UNPLANNED 是服務自己結束或連不上而重啟的次數，不包括 Claude Code 暫時拒絕這個資料夾的那幾分鐘；服務的啟動方式改變後會有這種情形。OFFLINE 是資料夾不在線的時間；UNOBSERVED 是 Nestbox 或主機沒有執行的時間，兩者分開計算。"
   },
   "folders history/details/2": {
     "en": "A day is kept for `folders.history_retention`, and `folders.history` turns the record off.",
@@ -968,6 +968,10 @@
     "to": "它會顯示檔案與會變動的內容，詢問後才寫入。請指定一個位置（`--user`、`--entry` 或 `--folder`）和一個動作（一個值、`--remove`、`--add` 或 `--drop`）。"
   },
   "settings claude-set/details/2": {
+    "en": "In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.",
+    "to": "設定的路徑裡，名稱本身含有點的要加上雙引號。檔案裡已經有的設定，不加也找得到。"
+  },
+  "settings claude-set/details/3": {
     "en": "The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered by `blacklist.settings` is never written.",
     "to": "你自己啟動的對話，只要 Claude Code 會讀取那個檔案，也會套用這項設定。`blacklist.settings` 列出的設定一律不寫入。"
   },
@@ -1008,6 +1012,10 @@
     "to": "在一個資料夾裡允許一個指令。"
   },
   "settings claude-set/examples/3": {
+    "en": "Turn a plugin off in one folder.",
+    "to": "在一個資料夾裡關閉一個外掛。"
+  },
+  "settings claude-set/examples/4": {
     "en": "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies.",
     "to": "從資料夾的檔案移除一項設定，改為採用其他層級的值（共用設定或使用者設定）。"
   },

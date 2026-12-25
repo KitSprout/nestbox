@@ -308,7 +308,7 @@ This is what an extension with a report is given on standard input. Its form may
 | `folder_days.rows[].folder` | text | the folder's short name |
 | `folder_days.rows[].day` | text | the day in the host's time zone, as 2026-12-31 |
 | `folder_days.rows[].restarts` | number | the service's restarts |
-| `folder_days.rows[].unplanned_restarts` | number | those after the service ended by itself or could not be reached |
+| `folder_days.rows[].unplanned_restarts` | number | those after the service ended by itself or could not be reached; one that Claude Code refused for now, as after a change of how the service starts, is not counted |
 | `folder_days.rows[].offline_seconds` | number | the time not online |
 | `folder_days.rows[].unobserved_seconds` | number | the time the host or nestbox was not running, not in offline_seconds |
 | `folder_days.rows[].versions` | list of text | the Claude Code versions that ran |
@@ -358,7 +358,7 @@ List the daily record per folder, newest first.
 | `days[].folder` | text | the folder's short name |
 | `days[].day` | text | the day in the host's time zone, as 2026-12-31 |
 | `days[].restarts` | number | the service's restarts |
-| `days[].unplanned_restarts` | number | those after the service ended by itself or could not be reached |
+| `days[].unplanned_restarts` | number | those after the service ended by itself or could not be reached; one that Claude Code refused for now, as after a change of how the service starts, is not counted |
 | `days[].offline_seconds` | number | the time not online |
 | `days[].unobserved_seconds` | number | the time the host or nestbox was not running, not in offline_seconds |
 | `days[].versions` | list of text | the Claude Code versions that ran |
@@ -659,7 +659,7 @@ Show the host, each folder and the open events that need you.
 | --- | --- | --- |
 | `host` | object | the host |
 | `host.name` | text | this host's name |
-| `host.summary` | text | the worst of the folders' states, disabled ones not counted |
+| `host.summary` | text | the host's own state: online when nestbox runs and the entry is online, else the entry's state |
 | `host.nestbox_version` | text | the nestbox version that runs |
 | `host.observed_at` | time | when this was read |
 | `host.claude_code` | object | the Claude Code in use |

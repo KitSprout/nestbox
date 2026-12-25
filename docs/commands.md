@@ -647,7 +647,7 @@ $ nestbox restart --all
 
 List the daily record per folder, newest first; 50 rows unless --limit says otherwise.
 
-UNPLANNED counts the restarts after the service ended by itself or could not be reached. OFFLINE is the time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, counted apart from it.
+UNPLANNED counts the restarts after the service ended by itself or could not be reached, but not those while Claude Code refused the folder for some minutes, as it does after a change of how the service starts. OFFLINE is the time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, counted apart from it.
 
 A day is kept for `folders.history_retention`, and `folders.history` turns the record off.
 
@@ -1100,6 +1100,8 @@ Write one Claude Code setting: into the user settings, the entry folder's file, 
 
 It shows the file and the lines that change, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).
 
+In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.
+
 The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered by `blacklist.settings` is never written.
 
 Kind: change.
@@ -1120,6 +1122,9 @@ $ nestbox settings claude-set model sonnet --user
 
 # Allow one command in one folder.
 $ nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes
+
+# Turn a plugin off in one folder.
+$ nestbox settings claude-set 'enabledPlugins."helper@my.market"' false --folder notes
 
 # Remove a key from a folder's file, so that the value from another level (shared or user settings) applies.
 $ nestbox settings claude-set model --remove --folder notes

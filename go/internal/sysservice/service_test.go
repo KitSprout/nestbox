@@ -235,9 +235,41 @@ func TestSystemdInstall(t *testing.T) {
 			t.Errorf("unit lacks %q:\n%s", want, b)
 		}
 	}
-	want := []string{"systemctl --user daemon-reload", "systemctl --user enable --now nestbox.service", "loginctl enable-linger bob"}
+	want := []string{"systemctl --user show-environment", "systemctl --user daemon-reload", "systemctl --user enable --now nestbox.service",
+		"loginctl enable-linger bob"}
 	if strings.Join(run.calls, "|") != strings.Join(want, "|") {
 		t.Errorf("calls %v", run.calls)
+	}
+}
+
+// The user's systemd that was given XDG_CONFIG_HOME looks for units there and
+// not in ~/.config.
+func TestTheSystemdUnitIsWhereTheUsersSystemdLooksForIt(t *testing.T) {
+	for _, c := range []struct {
+		env, dir string
+		fails    bool
+	}{
+		{env: "HOME=/h\nXDG_CONFIG_HOME=/cfg/x\nPATH=/bin\n", dir: "/cfg/x"},
+		{env: "HOME=/h\nPATH=/bin\n"},
+		{env: "XDG_CONFIG_HOME=cfg\n"}, // not absolute: systemd passes it over
+		{env: "XDG_CONFIG_HOME=/cfg/x\n", fails: true},
+	} {
+		m, run, _, l, _ := newMgr(t, layout.Linux)
+		run.out["systemctl --user show-environment"], run.reply["systemctl --user show-environment"] = c.env, nil
+		if c.fails {
+			run.reply["systemctl --user show-environment"] = &ExitError{Code: 1}
+		}
+		dir := c.dir
+		if dir == "" {
+			dir = filepath.Join(l.Home, ".config")
+		}
+		want := filepath.Join(dir, "systemd", "user", "nestbox.service")
+		if _, file := m.Definition(); file != want {
+			t.Errorf("%q: the unit is at %s, want %s", c.env, file, want)
+		}
+		if got := m.Files(spec)[0].Path; got != want {
+			t.Errorf("%q: the file to check is %s, want %s", c.env, got, want)
+		}
 	}
 }
 
