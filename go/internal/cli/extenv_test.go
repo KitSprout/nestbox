@@ -26,6 +26,7 @@ const (
 		`chmod +x env/bin/tool && echo \"$XDG_CACHE_HOME\" > cache"], "path": ["env/bin"]}`
 )
 
+//gate:slow it starts git and the extension's setup as processes, again for the update; the time is theirs
 func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAgain(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
