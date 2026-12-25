@@ -12,6 +12,7 @@ import argparse
 import hmac
 import http.server
 import json
+import socketserver
 import sqlite3
 import sys
 
@@ -63,6 +64,13 @@ def totals(db):
     return sorted(out.items())
 
 
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # Python's own asks for the name of the address, which takes half a minute where nothing answers for it.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def server(address, path, token=''):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
@@ -89,7 +97,7 @@ def server(address, path, token=''):
             self.end_headers()
             self.wfile.write(body)
 
-    return http.server.ThreadingHTTPServer(address, Handler)
+    return Server(address, Handler)
 
 
 def main(argv):

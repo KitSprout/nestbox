@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, '..', 'src')
@@ -100,6 +101,11 @@ class PostReport(unittest.TestCase):
             self.assertIn('curl:', r.stderr, name)
         self.assertEqual(self.calls(), {})
         self.assertEqual(self.send(url, REPORT, 'secret').returncode, 0)
+
+    def test_the_receiver_starts_without_asking_for_the_name_of_its_address(self):
+        # Where nothing answers for it, that takes half a minute.
+        with mock.patch('socket.getfqdn', side_effect=AssertionError('asked for the name')):
+            self.assertEqual(self.send(self.serve(), REPORT).returncode, 0)
 
     def test_an_answer_that_is_no_2xx_is_not_taken(self):
         class Moved(http.server.BaseHTTPRequestHandler):
