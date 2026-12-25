@@ -15,8 +15,8 @@ const (
 
 // Sessions runs `claude agents --json`, the official way to read what the
 // sessions on this computer do from outside, and gives each one's status by the
-// id of its process. A session with no process, or with a status not known
-// here, is left out: nothing is said of it.
+// id of its process, as printed: a later version may have words not known here.
+// A session with no process is left out.
 func (c *CLI) Sessions(ctx context.Context) (map[int]string, error) {
 	res, err := c.run(ctx, runSpec{args: []string{"agents", "--json"}, timeout: commandTimeout})
 	if err != nil {
@@ -34,11 +34,8 @@ func (c *CLI) Sessions(ctx context.Context) (map[int]string, error) {
 	}
 	out := map[int]string{}
 	for _, r := range rows {
-		switch r.Status {
-		case SessionBusy, SessionWaiting, SessionIdle:
-			if r.PID > 0 {
-				out[r.PID] = r.Status
-			}
+		if r.PID > 0 {
+			out[r.PID] = r.Status
 		}
 	}
 	return out, nil

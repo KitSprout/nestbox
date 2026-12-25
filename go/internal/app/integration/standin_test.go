@@ -280,3 +280,41 @@ func TestARestartWaitsForAnInterruptedTurnWhoseEndShowsOnlyInTheTranscriptCopy(t
 	m.waitEntryOnline("online with the new option", isOnline)
 	m.stopSystemService()
 }
+
+// Where Claude Code says itself what its sessions do, that decides: the entry
+// whose turn was interrupted stays busy while it says so, although the
+// transcript copy shows the turn's end, and restarts once it says idle.
+func TestARestartWaitsUntilClaudeCodeSaysThatTheInterruptedTurnIsOver(t *testing.T) {
+	scenario(t)
+	var shape *fakeclaude.Session
+	m, records, session := sessionHostShaped(t, func(c *fakeclaude.Session) {
+		c.IDs, c.Hooks, c.Turns = true, true, true
+		shape = c
+	}, nil)
+	m.waitEntryOnline("online", registered)
+	pid, id := liveService(t, m, records, session, "")
+	child := sessionProcess(id)
+	says := func(status string) {
+		steerAs(t, m, records, fakeclaude.Control{Auth: map[string]any{"loggedIn": true, "authMethod": "claude.ai"},
+			Service: fakeclaude.Service{Register: true, Session: shape},
+			Agents:  `[{"pid":` + strconv.Itoa(child) + `,"kind":"interactive","status":"` + status + `"}]`})
+	}
+	says("busy")
+	runs := len(m.services(records))
+	ask(t, session, pid, "interrupted.cut", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	m.confirmAtTerminal("settings", "set", "defaults.capacity", "3")
+	restarted := func() bool {
+		r := m.services(records)
+		return len(r) > runs && hasArgs(r[len(r)-1], "--capacity", "3")
+	}
+	if within(20*time.Second, restarted) {
+		t.Fatal("the entry restarted while Claude Code said that its session is busy")
+	}
+	says("idle")
+	if !within(onlinePatience, restarted) {
+		t.Fatalf("the entry was not restarted once its session was idle: %+v\n%s", m.services(records),
+			m.logLines("core.wait", "sessions."))
+	}
+	m.waitEntryOnline("online with the new option", isOnline)
+	m.stopSystemService()
+}

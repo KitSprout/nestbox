@@ -33,7 +33,10 @@ type child struct {
 	// is when the read began.
 	copyEnded, copyKnown bool
 	readAt               time.Time
-	official             bool // Claude Code said so
+	// asked tells that Claude Code gave its list for this scan, and said what
+	// it said of this process, "" for nothing that is known here.
+	asked bool
+	said  string
 	// ctx is the transcript's latest context, read when the copy shows the
 	// turn that began at ctxFor has ended; ctxRead tells a read was made
 	// (ctx.Model is empty when the transcript had no reply).
@@ -41,6 +44,30 @@ type child struct {
 	ctxFor  time.Time
 	ctxRead bool
 }
+
+// asking is what Claude Code last said of a session, "" for nothing known, and
+// when it is asked again: after a longer and longer time while that stays the
+// same, as each question is a process of its own.
+type asking struct {
+	said string
+	next time.Time
+	gap  time.Duration
+}
+
+func (a *asking) note(said string, now time.Time) {
+	if said != a.said {
+		*a = asking{said: said}
+	}
+	most := askMost
+	if said == "" {
+		most = askSeldom
+	}
+	a.next = now.Add(a.gap)
+	a.gap = min(max(2*a.gap, processScanInterval), most)
+}
+
+// stands tells whether the answer still holds, so that nothing is asked.
+func (a asking) stands(now time.Time) bool { return now.Before(a.next) }
 
 // ctxJob is a registered session whose turn has not been read for its
 // context yet.
@@ -64,6 +91,8 @@ type scanIn struct {
 	doubt      map[string]bool   // the registered sessions whose turn may have ended
 	ctxJobs    map[string]ctxJob // by session id
 	statuses   func(context.Context) (map[int]string, error)
+	pause      bool              // nothing is asked of Claude Code
+	said       map[string]asking // by session or process, the answers that still stand
 	configDir  string
 	seen       map[string]known             // the registered sessions' processes as last seen
 	ending     map[string]known             // sessions a SessionEnd ended, start being when
@@ -85,6 +114,7 @@ type scanOut struct {
 	// askErr why it gave no answer.
 	asked  bool
 	askErr error
+	odd    []string // the statuses not known here
 }
 
 // places are where a session's transcript copy may lie when the
@@ -112,15 +142,35 @@ func scan(ctx context.Context, in scanIn) (scanOut, error) {
 		return out, err
 	}
 	var said map[int]string
-	status := func(pid int) (string, bool) {
+	var askedAt time.Time
+	ask := func(k *child, pid int) bool {
+		if a, ok := in.said[k.id]; ok {
+			k.said = a.said
+			return a.said != ""
+		}
+		if in.pause {
+			return false
+		}
 		if !out.asked {
-			out.asked = true
+			out.asked, askedAt = true, in.now()
 			actx, cancel := clock.WithTimeout(ctx, in.clk, askWait)
 			said, out.askErr = in.statuses(actx)
 			cancel()
 		}
-		s, ok := said[pid]
-		return s, ok
+		if out.askErr != nil {
+			return false
+		}
+		k.asked = true
+		switch s, listed := said[pid]; {
+		case s == claudecli.SessionBusy, s == claudecli.SessionWaiting, s == claudecli.SessionIdle:
+			k.said = s
+			return true
+		case listed && s != "":
+			out.odd = append(out.odd, s)
+		default:
+			out.odd = append(out.odd, "none")
+		}
+		return false
 	}
 	served := map[string]bool{}
 	for _, f := range in.services {
@@ -155,8 +205,8 @@ func scan(ctx context.Context, in scanIn) (scanOut, error) {
 		if in.registered[id] {
 			if in.doubt[id] || hasJob {
 				k.readAt = in.now()
-				if s, ok := status(i.PID); ok {
-					k.copyEnded, k.copyKnown, k.official = s == claudecli.SessionIdle, true, true
+				if ask(&k, i.PID) {
+					k.readAt, k.copyEnded, k.copyKnown = askedAt, k.said == claudecli.SessionIdle, true
 				} else if k.transcript != "" {
 					if t, _, err := in.copies.Turns(k.transcript); err == nil {
 						k.copyEnded, k.copyKnown = t.Ended(), t.Known()
@@ -173,8 +223,8 @@ func scan(ctx context.Context, in scanIn) (scanOut, error) {
 				}
 			}
 		} else if in.now().Sub(k.start) >= unregisteredProcessAge {
-			if s, ok := status(i.PID); ok {
-				k.noTurn, k.noTurnKnown = s == claudecli.SessionIdle, true
+			if ask(&k, i.PID) {
+				k.noTurn, k.noTurnKnown = k.said == claudecli.SessionIdle, true
 			} else if k.transcript != "" {
 				if t, size, err := in.copies.Turns(k.transcript); err == nil {
 					k.noTurn, k.noTurnKnown = files.NoTurnUnderWay(t, size)
@@ -238,12 +288,21 @@ func (m *Module) scanProcesses() {
 			in.logs[f] = m.logs[f]
 		}
 	}
-	in.statuses = m.asker()
+	now := m.c.Now()
+	in.statuses, in.pause, in.said = m.asker(), m.askPause.stands(now), map[string]asking{}
+	for id, a := range m.mute {
+		if a.stands(now) {
+			in.said[id] = a
+		}
+	}
 	for id, cv := range m.sessions {
 		in.registered[id] = true
-		in.doubt[id] = inDoubt(cv, m.c.Now())
+		in.doubt[id] = inDoubt(cv, now)
+		if cv.answered(now) {
+			in.said[id] = cv.ask
+		}
 		// A turn under way whose copy still shows the one before is no end.
-		if !cv.askedLately(m.c.Now()) && !inTurn(cv.tr, m.c.Now()) && !cv.tr.ContextFor.Equal(cv.tr.PromptAt) {
+		if !cv.goesOn(now) && !inTurn(cv.tr, now) && !cv.tr.boxStands() && !cv.tr.ContextFor.Equal(cv.tr.PromptAt) {
 			in.ctxJobs[id] = ctxJob{transcript: cv.transcript, localID: cv.localID, id: cv.id, turn: cv.tr.PromptAt}
 		}
 		if s, ok := m.seen[id]; ok {
@@ -283,35 +342,36 @@ func (m *Module) scanProcesses() {
 
 // inDoubt tells whether a session's turn may have ended with no signal that
 // says so for certain: a Stop that another hook may have blocked, or a turn
-// that has been silent for a while.
+// that has been silent for a while. One "idle" after a Stop is enough: Claude
+// Code says "busy" while Stop hooks run and when one of them blocks the end
+// (tried with 2.1.352).
 func inDoubt(cv *session, now time.Time) bool {
 	t := cv.tr
 	stopped := !busyActivity(t.Activity) && (t.ActivityBy == "Stop" || t.ActivityBy == "StopFailure")
-	if cv.askedLately(now) {
+	if cv.goesOn(now) || t.boxStands() {
 		return false
 	}
 	return interrupted(t, now) || stopped && !(cv.copyKnown && cv.copyEnded && !cv.copyAt.Before(t.ActivityAt))
 }
 
-// askedLately tells whether Claude Code said a moment ago that the turn goes
-// on, with no signal since.
-func (cv *session) askedLately(now time.Time) bool {
-	return cv.tr.LastSignalAt.Equal(cv.askFor) && now.Before(cv.askNext)
+// answered tells whether Claude Code was asked about the session a moment ago,
+// with no signal since.
+func (cv *session) answered(now time.Time) bool {
+	return cv.tr.LastSignalAt.Equal(cv.askFor) && cv.ask.stands(now)
 }
 
-// asked notes that Claude Code said that the turn goes on: it is asked again
-// after a longer and longer time, as a turn may be silent for minutes while a
-// command runs. A transcript copy costs little and is read at each scan.
-func (cv *session) asked(k child, now time.Time) {
-	if !k.official || k.copyEnded {
-		cv.askNext, cv.askGap = time.Time{}, 0
-		return
+// goesOn tells whether it said then that the turn goes on. Where it said
+// nothing the transcript copy is read at each scan, which costs little.
+func (cv *session) goesOn(now time.Time) bool { return cv.answered(now) && cv.ask.said != "" }
+
+// noteSaid keeps what Claude Code said of the session.
+func (cv *session) noteSaid(said string, now time.Time) {
+	if said == claudecli.SessionIdle || !cv.askFor.Equal(cv.tr.LastSignalAt) {
+		cv.ask, cv.askFor = asking{}, cv.tr.LastSignalAt
 	}
-	if !cv.askFor.Equal(cv.tr.LastSignalAt) {
-		cv.askFor, cv.askGap = cv.tr.LastSignalAt, 0
+	if said != claudecli.SessionIdle {
+		cv.ask.note(said, now)
 	}
-	cv.askNext = now.Add(cv.askGap)
-	cv.askGap = min(max(2*cv.askGap, processScanInterval), askMost)
 }
 
 // asker is the question to Claude Code, by the program and the environment a
@@ -326,9 +386,22 @@ func (m *Module) asker() func(context.Context) (map[int]string, error) {
 	return func(context.Context) (map[int]string, error) { return nil, errors.New("no usable Claude Code") }
 }
 
-// noteAsked tells the log once when Claude Code gives no answer, and once when
-// it does again.
+// noteAsked holds the next questions back when Claude Code gives no answer. It
+// tells the log once of that, once when there is an answer again, and once of
+// each status not known here: a later Claude Code may word it otherwise.
 func (m *Module) noteAsked(out scanOut) {
+	for _, s := range out.odd {
+		if !m.oddStatus[s] {
+			m.oddStatus[s] = true
+			m.c.Log().Warn("sessions.statuses", "status_unknown",
+				"Claude Code gives no known status for a session; its transcript is read instead", "status", s)
+		}
+	}
+	if out.askErr != nil {
+		m.askPause.note("", m.c.Now())
+	} else if out.asked {
+		m.askPause = asking{}
+	}
 	if !out.asked || m.statusFailed == (out.askErr != nil) {
 		return
 	}
@@ -352,7 +425,8 @@ func (m *Module) takeScan(services map[int]string, out scanOut) {
 	running := map[string]bool{}
 	m.unregistered, m.running = map[string]bool{}, map[string]bool{}
 	procs := map[string]*ProcessesNotice{}
-	served := map[string]bool{}
+	served, mute := map[string]bool{}, m.mute
+	m.mute = map[string]asking{}
 	for _, f := range services {
 		procs[f] = &ProcessesNotice{Folder: f}
 		served[f] = true
@@ -364,6 +438,12 @@ func (m *Module) takeScan(services map[int]string, out scanOut) {
 		n.Running = append(n.Running, k.id)
 		cv, registered := m.sessions[k.id]
 		if !registered {
+			if a, was := mute[k.id]; was || k.asked {
+				if k.asked {
+					a.note(k.said, now)
+				}
+				m.mute[k.id] = a
+			}
 			if now.Sub(k.start) >= unregisteredProcessAge {
 				n.Unsignalled = append(n.Unsignalled, k.id)
 				if !(k.noTurnKnown && k.noTurn) {
@@ -375,7 +455,9 @@ func (m *Module) takeScan(services map[int]string, out scanOut) {
 		m.seen[k.id] = known{folder: k.folder, transcript: k.transcript, start: k.start}
 		if !k.readAt.IsZero() {
 			cv.copyAt, cv.copyKnown, cv.copyEnded = k.readAt, k.copyKnown, k.copyEnded
-			cv.asked(k, now)
+			if k.asked {
+				cv.noteSaid(k.said, now)
+			}
 		}
 		changed := false
 		if k.ctxRead {

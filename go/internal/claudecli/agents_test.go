@@ -20,9 +20,9 @@ const agentsJSON = `[
 func TestSessionsAreReadWithWhatEachDoes(t *testing.T) {
 	c := newTestCLI(t, fakeControl{Agents: agentsJSON})
 	got, err := c.Sessions(context.Background())
-	want := map[int]string{4242: SessionBusy, 4243: SessionIdle, 4244: SessionWaiting}
+	want := map[int]string{4242: SessionBusy, 4243: SessionIdle, 4244: SessionWaiting, 4245: "something new", 4246: ""}
 	if err != nil || !maps.Equal(got, want) {
-		t.Fatalf("%v %v, want %v: a status that is not known, or none, is left out", got, err, want)
+		t.Fatalf("%v %v, want %v: a status is given as printed, a session without a process left out", got, err, want)
 	}
 }
 

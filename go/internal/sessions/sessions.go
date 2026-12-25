@@ -48,7 +48,13 @@ type Module struct {
 	// statusFailed: the last question to Claude Code had no answer, and the
 	// log says so.
 	statusFailed bool
-	c            core.Core
+	// askPause holds the questions back after one had no answer; mute is what
+	// was said of the processes that send no signals; oddStatus are the words
+	// the log named as not known.
+	askPause  asking
+	mute      map[string]asking
+	oddStatus map[string]bool
+	c         core.Core
 
 	sessions map[string]*session // active sessions by id
 	// spoolRead and checked are false after a start until the spool was
@@ -147,6 +153,7 @@ func (m *Module) Start(c core.Core) error {
 	m.openedAt = map[string]time.Time{}
 	m.arcChecked, m.copies, m.started = map[string]time.Time{}, files.Copies{}, c.Now()
 	m.ending = map[string]*session{}
+	m.askPause, m.mute, m.oddStatus = asking{}, map[string]asking{}, map[string]bool{}
 	err := c.Tx(func(tx *store.Tx) error {
 		cs, err := loadSessions(tx, stateActive)
 		for _, cv := range cs {
