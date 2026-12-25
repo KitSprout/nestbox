@@ -152,7 +152,7 @@ List the open events with their ids, newest first.
 | `rows` | list | by default | the events, newest first |
 | `rows[].id` | text | by default | the event, as nestbox events ack takes it |
 | `rows[].code` | text | by default | what happened; docs/events.md lists the codes |
-| `rows[].kind` | text | by default | action (it needs you), record, or unknown for a code this version does not have |
+| `rows[].kind` | text | by default | action (it needs you) or record; unknown when a code this version does not have was kept without it |
 | `rows[].folder` | text or null | by default | the folder it is about; null for the host |
 | `rows[].what` | text | by default | what happened, as a sentence |
 | `rows[].todo` | text or null | by default | what to do, as a sentence; null when nothing |
@@ -789,7 +789,7 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `events` | list or null | by default | the open events, as in nestbox events; null when they could not be read |
 | `events[].id` | text | by default | the event, as nestbox events ack takes it |
 | `events[].code` | text | by default | what happened; docs/events.md lists the codes |
-| `events[].kind` | text | by default | action (it needs you), record, or unknown for a code this version does not have |
+| `events[].kind` | text | by default | action (it needs you) or record; unknown when a code this version does not have was kept without it |
 | `events[].folder` | text or null | by default | the folder it is about; null for the host |
 | `events[].what` | text | by default | what happened, as a sentence |
 | `events[].todo` | text or null | by default | what to do, as a sentence; null when nothing |

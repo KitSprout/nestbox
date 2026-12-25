@@ -17,7 +17,7 @@ import (
 type EventItem struct {
 	ID     EventID `json:"id" doc:"the event, as nestbox events ack takes it"`
 	Code   string  `json:"code" doc:"what happened; docs/events.md lists the codes"`
-	Kind   string  `json:"kind" doc:"action (it needs you), record, or unknown for a code this version does not have"` // action, record or unknown
+	Kind   string  `json:"kind" doc:"action (it needs you) or record; unknown when a code this version does not have was kept without it"` // action, record or unknown
 	Known  bool    `json:"known" doc:"-"`
 	Host   string  `json:"host" doc:"-"`
 	Folder string  `json:"folder" doc:"the folder it is about; null for the host" is:"text or null"`

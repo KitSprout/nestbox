@@ -215,7 +215,7 @@ func TestAnEventOfACodeANewerVersionStoredIsShownByTheCommands(t *testing.T) {
 			planted = append(planted, e)
 		}
 	}
-	if len(planted) != 1 || planted[0]["kind"] != "unknown" || planted[0]["what"] != "Something new happened." {
+	if len(planted) != 1 || planted[0]["kind"] != "action" || planted[0]["what"] != "Something new happened." {
 		t.Fatalf("events %v", listed.Events)
 	}
 	inStatus := 0

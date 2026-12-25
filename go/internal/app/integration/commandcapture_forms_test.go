@@ -163,7 +163,8 @@ func namedCommands(declared map[string]decl.Command, text string) []string {
 				continue
 			}
 			flag := strings.TrimLeft(w, "-")
-			ok := slices.Contains(sharedFlags, flag) || c.PassArgs // another program's options
+			ok := slices.Contains(sharedFlags, flag) || c.PassArgs || // another program's options
+				flag == "verbose" && c.JSON != nil && !c.JSONLines // every query with a form of its JSON takes it
 			for _, f := range c.Flags {
 				ok = ok || f.Name == flag
 			}
