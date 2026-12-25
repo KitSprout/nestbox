@@ -31,12 +31,12 @@ var outsideNames = []outsideName{
 	{"\"notifications/initialized\"", "mcp/mcp_test.go", "MCP notification", "MCP specification"},
 	{"\"mcpServers\"", "plugin/files.go", "the plugin's .mcp.json", "Claude Code plugins reference"},
 	// Claude Code's settings keys.
-	{"\"mcpServers\"", "changes/query.go", "Claude Code settings", "Claude Code settings reference"},
-	{"\"enabledMcpjsonServers\"", "changes/query.go", "Claude Code settings", "Claude Code settings reference"},
-	{"\"disabledMcpjsonServers\"", "changes/query.go", "Claude Code settings", "Claude Code settings reference"},
-	{"\"enableAllProjectMcpServers\"", "changes/query.go", "Claude Code settings", "Claude Code settings reference"},
-	{"\"crossSessionInbound\"", "changes/query.go", "Claude Code settings", "cross-session messaging page"},
-	{"\"isolatePeerMachines\"", "changes/query.go", "Claude Code settings", "the 2.1.339 program file"},
+	{"\"mcpServers\"", "changes/view/query.go", "Claude Code settings", "Claude Code settings reference"},
+	{"\"enabledMcpjsonServers\"", "changes/view/query.go", "Claude Code settings", "Claude Code settings reference"},
+	{"\"disabledMcpjsonServers\"", "changes/view/query.go", "Claude Code settings", "Claude Code settings reference"},
+	{"\"enableAllProjectMcpServers\"", "changes/view/query.go", "Claude Code settings", "Claude Code settings reference"},
+	{"\"crossSessionInbound\"", "changes/view/query.go", "Claude Code settings", "cross-session messaging page"},
+	{"\"isolatePeerMachines\"", "changes/view/query.go", "Claude Code settings", "the 2.1.339 program file"},
 	// Claude Code's hook input and output.
 	{"`json:\"session_id\"`", "hook/hook.go", "Claude Code hook input", "Claude Code hooks reference"},
 	{"`json:\"hookSpecificOutput\"`", "hook/hook.go", "Claude Code hook output", "Claude Code hooks reference"},

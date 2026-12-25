@@ -1,4 +1,4 @@
-package changes
+package view
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
@@ -78,19 +79,19 @@ func keysFor(short string) folderKeys {
 // them as Claude Code does. Of the service settings file nestbox writes only
 // the deny rules count (the file protections); its other entries are
 // nestbox's own plumbing, listed by --effective and the JSON.
-func (m *Module) claudeView(short, path string) (ccsettings.Effective, error) {
-	files, err := m.loc.Files(path)
+func (rd *Reader) claudeView(short, path string) (ccsettings.Effective, error) {
+	files, err := rd.loc.Files(path)
 	if err != nil {
 		return ccsettings.Effective{}, err
 	}
-	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().NestSettings(short)}
+	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: rd.c.Layout().NestSettings(short)}
 	contents := ccsettings.ReadAll(files)
 	for i, c := range contents {
 		if c.File.Scope == ccsettings.Service {
 			contents[i] = denyOnly(c)
 		}
 	}
-	return ccsettings.Combine(contents, files.ManagedErr, m.startMode(short)), nil
+	return ccsettings.Combine(contents, files.ManagedErr, values.StartMode(rd.c, rd.c.Settings(), short)), nil
 }
 
 // denyOnly keeps of a settings file its deny rules alone.
@@ -113,25 +114,6 @@ func denyOnly(c ccsettings.Content) ccsettings.Content {
 	return c
 }
 
-// cellValue is a Claude Code value as a cell: a text without its quotes,
-// anything else as JSON writes it.
-func cellValue(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	return compactJSON(raw)
-}
-
-func compactJSON(raw json.RawMessage) string {
-	var v any
-	if json.Unmarshal(raw, &v) != nil {
-		return string(raw)
-	}
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
 // scalarIn is a Claude Code key's value in effect and its level: "" and no
 // level when none sets it; "unknown" and the unread level when a level that
 // could set it cannot be read.
@@ -147,7 +129,7 @@ func scalarIn(e ccsettings.Effective, path string) (value string, levels []strin
 	if !ok {
 		return "", nil
 	}
-	return cellValue(s.Value), []string{from.String()}
+	return values.Cell(s.Value), []string{from.String()}
 }
 
 // modeIn is the mode a new session starts in, the key it is set by and
@@ -195,11 +177,6 @@ func levelNames(files []ccsettings.File) []string {
 	return out
 }
 
-// counted is a count with its noun, "1 rule", "3 rules".
-func counted(n int, noun [2]string) string {
-	return fmt.Sprintf("%d %s", n, plural(n, noun[0], noun[1]))
-}
-
 // nouns name what a list or an object of Claude Code holds; another list
 // holds items and another object keys. The MCP keys hold MCP servers, in the
 // protocol's word: they are not nestbox's services.
@@ -238,7 +215,7 @@ func rulesRow(e ccsettings.Effective, path string, rules []ccsettings.Rule) KeyR
 	for i, r := range rules {
 		files[i] = r.File
 	}
-	return KeyRow{Key: path, Value: counted(len(rules), nounOf(path, false)), Levels: levelNames(files)}
+	return KeyRow{Key: path, Value: values.Counted(len(rules), nounOf(path, false)), Levels: levelNames(files)}
 }
 
 // claudeRows are the Claude Code keys of a folder's screen: the mode, the
@@ -299,7 +276,7 @@ func claudeRows(e ccsettings.Effective, k folderKeys) (rows []KeyRow, others int
 	byKey := func(a, b KeyRow) int { return strings.Compare(a.Key, b.Key) }
 	slices.SortFunc(own, byKey)
 	other = slices.DeleteFunc(other, func(r KeyRow) bool {
-		if headingOf(r.Key) == headingOther {
+		if HeadingOf(r.Key) == HeadingOther {
 			others++
 			return true
 		}
@@ -323,7 +300,7 @@ func listRow(e ccsettings.Effective, l ccsettings.List) KeyRow {
 	for i, it := range l.Items {
 		files[i] = it.File
 	}
-	return KeyRow{Key: l.Path, Value: counted(len(l.Items), nounOf(l.Path, false)), Levels: levelNames(files)}
+	return KeyRow{Key: l.Path, Value: values.Counted(len(l.Items), nounOf(l.Path, false)), Levels: levelNames(files)}
 }
 
 // objectRow is a top-level object key as a count: the plugins turned on for
@@ -370,7 +347,7 @@ func objectRow(e ccsettings.Effective, top string) KeyRow {
 	if top != "enabledPlugins" && top != "hooks" {
 		n = len(names)
 	}
-	return KeyRow{Key: top, Value: counted(n, nounOf(top, true)), Levels: levelNames(files)}
+	return KeyRow{Key: top, Value: values.Counted(n, nounOf(top, true)), Levels: levelNames(files)}
 }
 
 // hookCommands counts the commands of one matcher of a hook event: its
@@ -429,7 +406,7 @@ func subscribeWords(raw json.RawMessage) string {
 	for _, it := range items {
 		s, ok := it.(string)
 		if !ok {
-			return counted(len(items), [2]string{"item", "items"})
+			return values.Counted(len(items), [2]string{"item", "items"})
 		}
 		words = append(words, s)
 	}
@@ -439,12 +416,12 @@ func subscribeWords(raw json.RawMessage) string {
 // nestboxRow is one of nestbox's keys for a folder's screen: its value (a
 // subscription in its words, another list as a count) and the level it is
 // written at.
-func (m *Module) nestboxRow(name, short string) (KeyRow, bool) {
-	k, ok := m.keyNamed(name)
+func (rd *Reader) nestboxRow(name, short string) (KeyRow, bool) {
+	k, ok := values.KeyNamed(rd.c, name)
 	if !ok || k.Reserved() != "" {
 		return KeyRow{}, false
 	}
-	set := m.c.Settings()
+	set := rd.c.Settings()
 	of := short
 	if k.Scope() != decl.Folder {
 		of = ""
@@ -456,9 +433,9 @@ func (m *Module) nestboxRow(name, short string) (KeyRow, bool) {
 	case strings.HasSuffix(name, ".subscribe"):
 		row.Value = subscribeWords(raw)
 	case len(raw) > 0 && raw[0] == '[' && json.Unmarshal(raw, &items) == nil:
-		row.Value = counted(len(items), nounOf(name, false))
+		row.Value = values.Counted(len(items), nounOf(name, false))
 	default:
-		if row.Value = listedValue(valueText(k, set, of)); row.Value == "-" {
+		if row.Value = values.Listed(values.Text(k, set, of)); row.Value == "-" {
 			row.Value = ""
 		}
 	}
@@ -469,22 +446,22 @@ func (m *Module) nestboxRow(name, short string) (KeyRow, bool) {
 // messaging scope and the peer messages always, any other of its keys only
 // when a file writes it (its path and short name are the screen's first
 // line, its permission mode the mode row).
-func (m *Module) nestboxRows(short string, k folderKeys) []KeyRow {
+func (rd *Reader) nestboxRows(short string, k folderKeys) []KeyRow {
 	var out []KeyRow
 	for _, name := range []string{k.subscribe, k.messaging, k.peer} {
-		if r, ok := m.nestboxRow(name, short); ok {
+		if r, ok := rd.nestboxRow(name, short); ok {
 			out = append(out, r)
 		}
 	}
 	skip := map[string]bool{k.mode: true, k.subscribe: true, k.messaging: true, k.peer: true,
 		"folder.path": true, "folder.short": true}
 	var rest []KeyRow
-	for _, d := range m.c.Declarations() {
+	for _, d := range rd.c.Declarations() {
 		for _, key := range d.Keys() {
 			if key.Scope() != k.scope || skip[key.Name()] {
 				continue
 			}
-			if r, ok := m.nestboxRow(key.Name(), short); ok && len(r.Levels) > 0 {
+			if r, ok := rd.nestboxRow(key.Name(), short); ok && len(r.Levels) > 0 {
 				rest = append(rest, r)
 			}
 		}
@@ -494,9 +471,9 @@ func (m *Module) nestboxRows(short string, k folderKeys) []KeyRow {
 }
 
 // folderRow is one folder of the overview.
-func (m *Module) folderRow(short string) (FolderRow, error) {
-	path, _ := m.folderPath(short)
-	e, err := m.claudeView(short, path)
+func (rd *Reader) folderRow(short string) (FolderRow, error) {
+	path, _ := values.FolderPath(rd.c, short)
+	e, err := rd.claudeView(short, path)
 	if err != nil {
 		return FolderRow{}, err
 	}
@@ -513,15 +490,15 @@ func (m *Module) folderRow(short string) (FolderRow, error) {
 	}
 	row.Model, _ = scalarIn(e, ccModel)
 	row.Inbound, _ = scalarIn(e, ccInbound)
-	set := m.c.Settings()
-	if key, ok := m.keyNamed(k.subscribe); ok {
+	set := rd.c.Settings()
+	if key, ok := values.KeyNamed(rd.c, k.subscribe); ok {
 		of := short
 		if key.Scope() != decl.Folder {
 			of = ""
 		}
 		row.Subscribe = valueJSON(key, set, of)
 	}
-	if r, ok := m.nestboxRow(k.messaging, short); ok {
+	if r, ok := rd.nestboxRow(k.messaging, short); ok {
 		row.Messaging = r.Value
 	}
 	return row, nil
@@ -529,11 +506,11 @@ func (m *Module) folderRow(short string) (FolderRow, error) {
 
 // folderRows are the overview's rows: the entry, then each listed folder in
 // the list's order.
-func (m *Module) folderRows() ([]FolderRow, error) {
-	shorts := append([]string{core.EntryFolder}, m.c.Settings().Folders()...)
+func (rd *Reader) folderRows() ([]FolderRow, error) {
+	shorts := append([]string{core.EntryFolder}, rd.c.Settings().Folders()...)
 	out := make([]FolderRow, 0, len(shorts))
 	for _, short := range shorts {
-		r, err := m.folderRow(short)
+		r, err := rd.folderRow(short)
 		if err != nil {
 			return nil, err
 		}
@@ -549,11 +526,11 @@ func screenWarnings(short string, e ccsettings.Effective, r *Running) []string {
 	var out []string
 	if ig := e.Mode.Ignored; ig != nil {
 		out = append(out, fmt.Sprintf("%s %s in %s has no effect; Claude Code ignores it in a folder's own files",
-			ccDefaultMode, ig.Value, homeShort(ig.File.Path)))
+			ccDefaultMode, ig.Value, values.Home(ig.File.Path)))
 	}
 	if ig := e.InboundIgnored; ig != nil {
 		out = append(out, fmt.Sprintf("%s %s in %s has no effect; a folder's own files can only make it stricter",
-			ccInbound, ig.Value, homeShort(ig.File.Path)))
+			ccInbound, ig.Value, values.Home(ig.File.Path)))
 	}
 	if top, unread := e.UnreadAbove(0); unread && top == ccsettings.Managed {
 		out = append(out, "managed settings cannot be read, so a value they may set shows as unknown")
@@ -561,9 +538,9 @@ func screenWarnings(short string, e ccsettings.Effective, r *Running) []string {
 	for _, l := range e.Levels {
 		switch {
 		case l.State == ccsettings.LevelUnknown && l.File.Scope != ccsettings.Managed:
-			out = append(out, homeShort(l.File.Path)+" cannot be read, so a value it may set shows as unknown")
+			out = append(out, values.Home(l.File.Path)+" cannot be read, so a value it may set shows as unknown")
 		case l.State == ccsettings.LevelUnparsable:
-			out = append(out, homeShort(l.File.Path)+" is not valid JSON and is left out")
+			out = append(out, values.Home(l.File.Path)+" is not valid JSON and is left out")
 		}
 	}
 	if r != nil && r.PendingRestart {
@@ -592,19 +569,19 @@ func deniedTools(deny []ccsettings.Rule) []string {
 
 // running is what the running service uses beside what the list says: its
 // start options, and a restart that waits for the folder to be idle.
-func (m *Module) running(short string) *Running {
+func (rd *Reader) running(short string) *Running {
 	r := &Running{}
-	spec, held := m.c.Facts().Spec(short)
+	spec, held := rd.c.Facts().Spec(short)
 	ahead := false // the keeper holds a spec the service does not run yet
 	if held {
 		r.Args = spec.Args
-		if sp, ok := m.c.Facts().Service(short); ok && sp.SpecID != "" && sp.SpecID != spec.SpecID {
+		if sp, ok := rd.c.Facts().Service(short); ok && sp.SpecID != "" && sp.SpecID != spec.SpecID {
 			ahead = true
 			r.PendingRestart, r.NewOptions = true, true
 		}
 	}
 	applying := false
-	for _, w := range m.c.Services().Waits(short) {
+	for _, w := range rd.c.Services().Waits(short) {
 		what := string(w.Kind)
 		if w.Reason != "" && w.Reason != what {
 			what += " (" + w.Reason + ")"

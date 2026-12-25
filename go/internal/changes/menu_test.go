@@ -6,23 +6,24 @@ import (
 	"testing"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/view"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 )
 
-func (w *world) menu() changes.Menu {
+func (w *world) menu() view.Menu {
 	w.T.Helper()
 	r := w.Call(coretest.Terminal(), true, changes.OpMenu, struct{}{})
 	if !r.OK {
 		w.T.Fatalf("%+v", r.Error)
 	}
-	var m changes.Menu
+	var m view.Menu
 	w.Decode(r, &m)
 	return m
 }
 
 // setting is one setting of the menu: the host's, or the folder's.
-func settingIn(t *testing.T, m changes.Menu, folder, key string) changes.MenuSetting {
+func settingIn(t *testing.T, m view.Menu, folder, key string) view.MenuSetting {
 	t.Helper()
 	list := m.Settings
 	for _, f := range m.Folders {
@@ -36,7 +37,7 @@ func settingIn(t *testing.T, m changes.Menu, folder, key string) changes.MenuSet
 		}
 	}
 	t.Fatalf("no %s for %q in the menu", key, folder)
-	return changes.MenuSetting{}
+	return view.MenuSetting{}
 }
 
 func TestTheMenuSaysEachValueAndWhereItComesFrom(t *testing.T) {

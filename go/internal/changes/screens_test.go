@@ -9,14 +9,14 @@ import (
 	"strings"
 	"testing"
 
-	"nestbox/internal/changes"
+	"nestbox/internal/changes/view"
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
 	"nestbox/internal/textfmt"
 )
 
 // rowsOf are a screen's rows by key, as "value | levels".
-func rowsOf(s changes.Shown) map[string]string {
+func rowsOf(s view.Shown) map[string]string {
 	out := map[string]string{}
 	for _, r := range s.Rows {
 		out[r.Key] = r.Value + " | " + strings.Join(r.Levels, ", ")
@@ -24,7 +24,7 @@ func rowsOf(s changes.Shown) map[string]string {
 	return out
 }
 
-func wantRows(t *testing.T, s changes.Shown, want map[string]string) {
+func wantRows(t *testing.T, s view.Shown, want map[string]string) {
 	t.Helper()
 	got := rowsOf(s)
 	for k, v := range want {
@@ -49,7 +49,7 @@ func TestAFoldersScreenShowsEachKindOfKeyWithItsValueInEffectAndLevel(t *testing
 		"enabledPlugins":{"c@m":true},"env":{"B":"2","C":"3"},"statusLine":{"type":"command","command":"x"}}`)
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.json"), `{"model":"sonnet",
 		"sandbox":{"autoAllowBashIfSandboxed":true},"permissions":{"additionalDirectories":["/a","/b"]}}`)
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
 	wantRows(t, s, map[string]string{
 		"permissions.defaultMode":           "default | ",
 		"sandbox.enabled":                   "false | ",
@@ -99,7 +99,7 @@ func TestTheMCPKeysCountServersInTheProtocolsWord(t *testing.T) {
 	w := newWorld(t, "")
 	writeFile(t, w.Layout.UserSettings(), `{"mcpServers":{"a":{"command":"a"},"b":{"command":"b"}},
 		"enabledMcpjsonServers":["c"],"disabledMcpjsonServers":["d","e"]}`)
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
 	wantRows(t, s, map[string]string{
 		"mcpServers":             "2 servers | user",
 		"enabledMcpjsonServers":  "1 server | user",
@@ -115,7 +115,7 @@ func TestAnIgnoredDefaultModeInAFolderFileShowsTheModeThatCountsAndAWarning(t *t
 	writeFile(t, w.Layout.UserSettings(), `{"permissions":{"defaultMode":"acceptEdits"}}`)
 	local := filepath.Join(w.web, ".claude", "settings.local.json")
 	writeFile(t, local, `{"permissions":{"defaultMode":"auto"}}`)
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
 	wantRows(t, s, map[string]string{"permissions.defaultMode": "acceptEdits | user"})
 	if len(s.Warnings) != 1 || !strings.HasPrefix(s.Warnings[0], "permissions.defaultMode auto in ") ||
 		!strings.Contains(s.Warnings[0], "settings.local.json has no effect; Claude Code ignores it in a folder's own files") {
@@ -133,7 +133,7 @@ func TestTheEntrysScreenShowsTheEntrysOwnKeys(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "schema = 1\n\n[entry]\npermission_mode = \"dontAsk\"\npeer_messages = \"accept\"\n"+
 		"subscribe = [\"messages\", \"events\"]\n\n[defaults.messaging]\nscope = \"folder\"\n")
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: core.EntryFolder})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: core.EntryFolder})
 	wantRows(t, s, map[string]string{
 		"entry.permission_mode":    "dontAsk | entry",
 		"entry.subscribe":          "messages,events | entry",
@@ -153,7 +153,7 @@ func TestTheEntrysScreenShowsTheEntrysOwnKeys(t *testing.T) {
 
 // renderAt is the settings command's text of a reply at a styled terminal
 // of the width given.
-func renderAt(t *testing.T, s changes.Shown, width int) string {
+func renderAt(t *testing.T, s view.Shown, width int) string {
 	t.Helper()
 	var buf bytes.Buffer
 	b, _ := json.Marshal(s)
@@ -174,9 +174,9 @@ func renderAt(t *testing.T, s changes.Shown, width int) string {
 // keeps its header, the folders, their permission modes and their models
 // whole at 80, 100 and 120 columns; the subscription gives way first.
 func TestTheOverviewKeepsTheFolderModeAndModelWholeInANarrowWindow(t *testing.T) {
-	s := changes.Shown{Scope: "host", Folder: core.EntryFolder}
+	s := view.Shown{Scope: "host", Folder: core.EntryFolder}
 	for i := range 12 {
-		s.Folders = append(s.Folders, changes.FolderRow{Folder: fmt.Sprintf("folder-name-%04d", i),
+		s.Folders = append(s.Folders, view.FolderRow{Folder: fmt.Sprintf("folder-name-%04d", i),
 			PermissionMode: "bypassPermissions", Sandbox: "unknown", Model: "claude-sonnet-5-5",
 			Subscribe: json.RawMessage(`["messages","events"]`), Messaging: "host", Inbound: "refuse"})
 	}
@@ -217,7 +217,7 @@ func TestTheOverviewKeepsTheFolderModeAndModelWholeInANarrowWindow(t *testing.T)
 // A value that does not take effect carries a note: the overview prints it
 // beside the value.
 func TestTheOverviewPrintsTheNoteOfAValueThatDoesNotTakeEffect(t *testing.T) {
-	s := changes.Shown{Scope: "host", Folder: core.EntryFolder, Nestbox: []changes.NestboxValue{
+	s := view.Shown{Scope: "host", Folder: core.EntryFolder, Nestbox: []view.NestboxValue{
 		{Key: "update.nestbox", Value: `"auto"`, Note: "not in effect: this build has no release key"}}}
 	text := renderAt(t, s, 100)
 	if !strings.Contains(text, "update.nestbox  = auto (not in effect: this build has no release key)") {
@@ -229,7 +229,7 @@ func TestTheOverviewPrintsTheNoteOfAValueThatDoesNotTakeEffect(t *testing.T) {
 // does not take effect, as status and update say.
 func TestTheOverviewNotesThatTheNestboxUpdateModeIsNotInEffectWithoutAReleaseKey(t *testing.T) {
 	w := newWorldWith(t, "", &others{noKey: true})
-	s := w.show(coretest.Other(), changes.ShowArgs{})
+	s := w.show(coretest.Other(), view.ShowArgs{})
 	for _, v := range s.Nestbox {
 		if v.Key == "update.nestbox" {
 			if v.Note != "not in effect: this build has no release key" {

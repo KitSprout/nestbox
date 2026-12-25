@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/view"
 	"nestbox/internal/core"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
@@ -80,7 +81,7 @@ func TestTheHostWideValuesAreTheUserSettingsAndNestboxsHostSettings(t *testing.T
 		t.Fatal("a host-wide change reached a folder's file")
 	}
 	// The two are the only host-wide places the query names.
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
 	var levels []string
 	for _, f := range s.Files {
 		levels = append(levels, f.Level)
@@ -198,7 +199,7 @@ func TestAMessagingDenyRuleIsWrittenAndRemovedAsAnyOtherRuleAndNothingElseChange
 	if len(w.Events(true)) != events {
 		t.Fatalf("events: %+v", w.Events(true))
 	}
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web", Effective: true})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web", Effective: true})
 	var denied []string
 	for _, d := range s.Effective.Deny {
 		denied = append(denied, string(d.Value))
@@ -222,7 +223,7 @@ func TestWithNoRuleNestboxKeepsNoStateAndRaisesNoEventForTheAbilities(t *testing
 	w := newWorld(t, "")
 	events := len(w.Events(true))
 	for _, folder := range []string{"web", core.EntryFolder} {
-		s := w.show(coretest.Other(), changes.ShowArgs{Folder: folder, Effective: true})
+		s := w.show(coretest.Other(), view.ShowArgs{Folder: folder, Effective: true})
 		if s.Effective == nil {
 			t.Fatalf("%s: no settings in effect", folder)
 		}
@@ -247,7 +248,7 @@ func TestWithNoRuleNestboxKeepsNoStateAndRaisesNoEventForTheAbilities(t *testing
 func TestAnEntryInDontAskIsToldToConfirmAtTheTerminalAndTheCodeConfirms(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "[entry]\npermission_mode = \"dontAsk\"\n")
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: core.EntryFolder})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: core.EntryFolder})
 	if !strings.Contains(strings.Join(s.Notes, " "), "confirm_change is denied") {
 		t.Fatalf("the query does not say it: %v", s.Notes)
 	}

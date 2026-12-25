@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/changes/view"
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -94,14 +95,6 @@ type ClaudeSetArgs struct {
 	Drop    json.RawMessage `json:"drop,omitempty"`
 }
 
-// ShowArgs are the arguments of the settings query.
-type ShowArgs struct {
-	Folder    string `json:"folder,omitempty"`
-	Effective bool   `json:"effective,omitempty"`
-	// JSON asks a tool call for the structure; it answers text without it.
-	JSON bool `json:"json,omitempty"`
-}
-
 var ops = []decl.Op{
 	{Name: OpSet, Kind: decl.Change, Args: SetArgs{}, Reply: change.Proposed{},
 		Doc: "Propose one nestbox setting or start option, or apply one that needs no confirmation."},
@@ -109,9 +102,9 @@ var ops = []decl.Op{
 		Doc: "Propose writing one Claude Code setting into the file it belongs in."},
 	{Name: OpSave, Kind: decl.Change, Args: SaveArgs{}, Reply: SaveReply{},
 		Doc: "Propose several settings, nestbox's own and Claude Code's, as one change."},
-	{Name: OpShow, Kind: decl.Query, Args: ShowArgs{}, Reply: Shown{},
+	{Name: OpShow, Kind: decl.Query, Args: view.ShowArgs{}, Reply: view.Shown{},
 		Doc: "Show a service's nestbox settings, start options and Claude Code settings by file, or in effect."},
-	{Name: OpMenu, Kind: decl.Query, Args: struct{}{}, Reply: Menu{},
+	{Name: OpMenu, Kind: decl.Query, Args: struct{}{}, Reply: view.Menu{},
 		Doc: "Give the settings as the settings menu shows them: each with its value, where that comes from and how it is given."},
 }
 
@@ -123,7 +116,7 @@ var tools = []decl.Tool{
 }
 
 var commands = []decl.Command{
-	{Name: "settings", JSON: Shown{}, Brief: "show settings",
+	{Name: "settings", JSON: view.Shown{}, Brief: "show settings",
 		Examples: []decl.Example{
 			{Line: "nestbox settings", Doc: "See the host's settings and what is in effect in each folder.", Output: "settings"},
 			{Line: "nestbox settings --folder journal", Doc: "See one folder's settings and where each value comes from.", Output: "settings-folder"},
@@ -133,7 +126,7 @@ var commands = []decl.Command{
 			"`.claude/settings.local.json`), `service` (the file nestbox gives the service), `managed`, or `folder` " +
 			"for nestbox's own setting of the folder. `-` is the default.",
 		Synopsis: "nestbox settings [--folder <name>] [--effective]", Kind: decl.CommandQuery,
-		Op: OpShow, Group: "settings", Render: renderShown, NoFields: true,
+		Op: OpShow, Group: "settings", Render: view.Render, NoFields: true,
 		Help: "Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, " +
 			"sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, " +
 			"--effective every key and rule in effect with its file.",

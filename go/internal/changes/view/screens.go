@@ -1,4 +1,4 @@
-package changes
+package view
 
 import (
 	"encoding/json"
@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 )
@@ -56,9 +57,9 @@ func renderOverview(s *Shown, out decl.Out) {
 // does not take effect.
 func noted(v NestboxValue) string {
 	if v.Note != "" {
-		return listedValue(v.Value) + " (" + v.Note + ")"
+		return values.Listed(v.Value) + " (" + v.Note + ")"
 	}
-	return listedValue(v.Value)
+	return values.Listed(v.Value)
 }
 
 // renderFolder prints one folder's screen: the conditions first, its line
@@ -70,7 +71,7 @@ func renderFolder(s *Shown, out decl.Out) {
 	}
 	head := []string{s.Folder}
 	if s.Path != "" {
-		head = append(head, homeShort(s.Path))
+		head = append(head, values.Home(s.Path))
 	}
 	if s.ClaudeVersion != "" {
 		head = append(head, "Claude Code "+s.ClaudeVersion)
@@ -113,7 +114,7 @@ func renderFolder(s *Shown, out decl.Out) {
 	}
 	more := "run 'nestbox settings --folder " + s.Folder + " --effective' to list every key and rule with its file."
 	if s.OtherKeys > 0 {
-		out.Hint(strconv.Itoa(s.OtherKeys) + " " + plural(s.OtherKeys, "other key", "other keys") + "; " + more)
+		out.Hint(strconv.Itoa(s.OtherKeys) + " " + values.Plural(s.OtherKeys, "other key", "other keys") + "; " + more)
 		return
 	}
 	out.Hint("R" + more[1:])

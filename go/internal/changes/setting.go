@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/changes/values"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
@@ -66,7 +67,7 @@ func (m *Module) resolve(sc settingContent) (target, error) {
 	if sc.Folder == core.EntryFolder && strings.HasPrefix(name, "folder.") {
 		name = "entry." + strings.TrimPrefix(name, "folder.")
 	}
-	k, ok := m.keyNamed(name)
+	k, ok := values.KeyNamed(m.c, name)
 	if !ok {
 		return target{}, usage(fmt.Sprintf("nestbox has no setting %s; run 'nestbox settings keys' to list settings.", sc.Key))
 	}
@@ -123,7 +124,7 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		}
 	}
 	cur := m.c.Settings()
-	raw, _ := m.copies.rawWith(t.file, nil)
+	raw := m.copies.With(t.file, nil)
 	base, ok := m.copies.Confirmed(t.file)
 	if !ok {
 		base = settings.NewFile(t.file)
@@ -141,8 +142,8 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		len(problems) > 0 && strings.HasPrefix(t.key.Name(), "blacklist.") {
 		return change.Plan{}, change.Refuse("blacklisted", strings.Join(problems, " "))
 	}
-	old := valueText(t.key, cur, t.folder)
-	now := valueText(t.key, next, t.folder)
+	old := values.Text(t.key, cur, t.folder)
+	now := values.Text(t.key, next, t.folder)
 	if old == now && r.RevertOf == "" {
 		return change.Plan{}, usage(fmt.Sprintf("%s is %s already.", t.key.Name(), orDefault(old)))
 	}
@@ -154,7 +155,7 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		targetText = "the entry"
 	}
 	timing := effectText(t.key.Effect(), sc.Now)
-	p := change.Plan{Target: targetText, Change: t.key.Name() + ": " + changeWords(old, now),
+	p := change.Plan{Target: targetText, Change: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: settingSentence(t, targetText, old, now, timing, r.Caller.Class == decl.Terminal),
 		Timing:   timing, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
 		Lock: fmt.Sprintf("setting:%s:%s:%s", t.file.Name(), t.folder, t.path), Old: old, New: now}
@@ -211,9 +212,9 @@ func settingSentence(t target, targetText, old, now, timing string, terminal boo
 		if t.folder != "" {
 			where = " for " + t.folder
 		}
-		return fmt.Sprintf("Set %s to %s%s %s (currently %s)?", t.key.Name(), personValue(now), where, timing, personValue(old))
+		return fmt.Sprintf("Set %s to %s%s %s (currently %s)?", t.key.Name(), values.Person(now), where, timing, values.Person(old))
 	}
-	return fmt.Sprintf("Set %s from %s to %s for %s %s.", t.key.Name(), personValue(old), personValue(now), targetText, timing)
+	return fmt.Sprintf("Set %s from %s to %s for %s %s.", t.key.Name(), values.Person(old), values.Person(now), targetText, timing)
 }
 
 // settingOutcome is what is true of a setting once its change is applied:
@@ -228,7 +229,7 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 	if short, ok := strings.CutPrefix(r.Target, "folder "); ok {
 		of = " for " + short
 	}
-	out := fmt.Sprintf("%s is %s%s.", sc.Key, personValue(r.New), of)
+	out := fmt.Sprintf("%s is %s%s.", sc.Key, values.Person(r.New), of)
 	if t, err := m.resolve(sc); err == nil { // the entry's key, where it was named as a folder
 		if s := m.c.SettingSays(t.key.Name(), t.folder); s != "" {
 			out += " " + s
@@ -289,28 +290,17 @@ func (m *Module) startOptionProblems(set *settings.Set, service string) []string
 	}
 	var out []string
 	for _, s := range services {
-		o := claudecli.StartOptions{Entry: s == core.EntryFolder}
+		o := claudecli.StartOptions{Entry: s == core.EntryFolder, Mode: values.StartMode(m.c, set, s)}
 		if o.Entry {
 			o.ExtraFlags = m.stringsOf("entry.extra_flags", set, "")
-			o.Mode = m.modeIn(set, "entry.permission_mode", "")
 		} else {
 			o.ExtraFlags = m.stringsOf("folder.service.extra_flags", set, s)
-			o.Mode = m.modeIn(set, "folder.permission_mode", s)
 		}
 		for _, p := range claudecli.CheckStartOptions(o, black, m.helpFor(s)) {
 			out = append(out, fmt.Sprintf("%s: %s.", s, p))
 		}
 	}
 	return out
-}
-
-// modeIn is a start mode key's value in set, without quotes.
-func (m *Module) modeIn(set *settings.Set, name, short string) string {
-	k, ok := m.keyNamed(name)
-	if !ok {
-		return ""
-	}
-	return strings.Trim(valueText(k, set, short), `"`)
 }
 
 // applySetting writes the setting through the core's one settings write and
@@ -331,9 +321,9 @@ func (m *Module) applySetting(a *change.Applying) {
 		}
 	}
 	before := m.c.Settings()
-	m.copies.lastID = a.Change.ID
+	m.copies.ChangeID = a.Change.ID
 	_, err = m.c.SettingsFiles().Edit(t.file, t.edit(text))
-	m.copies.lastID = ""
+	m.copies.ChangeID = ""
 	if err != nil {
 		a.Fail(err)
 		return
@@ -431,7 +421,7 @@ func (m *Module) previousOptions(changeID, folder string) map[string]string {
 // optionOf reports whether a key a direct edit changed is a start option of
 // folder's service.
 func (m *Module) optionOf(kc keyChange, folder string) bool {
-	k, ok := m.keyNamed(kc.Name)
+	k, ok := values.KeyNamed(m.c, kc.Name)
 	if !ok || k.Effect() != decl.AtRestart {
 		return false
 	}
@@ -594,7 +584,7 @@ func (m *Module) fallBack(folder, why string) {
 	set := m.c.Settings()
 	var put []string
 	for name, text := range ap.Previous {
-		k, ok := m.keyNamed(name)
+		k, ok := values.KeyNamed(m.c, name)
 		if !ok {
 			continue
 		}

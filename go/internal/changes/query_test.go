@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/view"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
@@ -16,7 +17,7 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-func (w *world) show(caller core.Caller, a changes.ShowArgs) changes.Shown {
+func (w *world) show(caller core.Caller, a view.ShowArgs) view.Shown {
 	w.T.Helper()
 	var r = w.Call(caller, false, changes.OpShow, a)
 	if caller.Class == decl.ToolProcess {
@@ -26,7 +27,7 @@ func (w *world) show(caller core.Caller, a changes.ShowArgs) changes.Shown {
 	if !r.OK {
 		w.T.Fatalf("refused: %+v", r.Error)
 	}
-	var s changes.Shown
+	var s view.Shown
 	w.Decode(r, &s)
 	return s
 }
@@ -38,7 +39,7 @@ func TestTheQueryListsEachFilesKeysAndRulesUnderHeadingsByPrecedenceInItsJSON(t 
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.local.json"), `{"model":"sonnet","someNewKey":1}`)
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.json"), `{"permissions":{"deny":["Bash"]}}`)
 	before := len(w.Events(true))
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
 	var order []string
 	for _, f := range s.Files {
 		order = append(order, f.Level)
@@ -86,7 +87,7 @@ func TestTheSettingsInEffectCombineTheLevels(t *testing.T) {
 	writeFile(t, local, `{"model":"sonnet"}`)
 	shared := filepath.Join(w.web, ".claude", "settings.json")
 	writeFile(t, shared, `{"permissions":{"deny":["Bash"],"defaultMode":"auto"}}`)
-	s := w.show(coretest.ToolOf(core.EntryFolder, "cse_e"), changes.ShowArgs{Folder: "web", Effective: true})
+	s := w.show(coretest.ToolOf(core.EntryFolder, "cse_e"), view.ShowArgs{Folder: "web", Effective: true})
 	e := s.Effective
 	if e == nil {
 		t.Fatal("no settings in effect")
@@ -114,7 +115,7 @@ func TestTheSettingsInEffectCombineTheLevels(t *testing.T) {
 	}
 	// Read at each request: a hand edit shows at the next one.
 	writeFile(t, local, `{"model":"haiku"}`)
-	s = w.show(coretest.Other(), changes.ShowArgs{Folder: "web", Effective: true})
+	s = w.show(coretest.Other(), view.ShowArgs{Folder: "web", Effective: true})
 	for _, x := range s.Effective.Settings {
 		if x.Path == "model" && string(x.Value) != `"haiku"` {
 			t.Fatalf("not read again: %s", x.Value)
@@ -136,7 +137,7 @@ func TestUnreadableManagedSettingsShowTheManagedLevelUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(d, 0o755) })
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web", Effective: true})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web", Effective: true})
 	if s.Effective.ManagedLevel != "unknown" || !strings.Contains(strings.Join(s.Notes, " "), "overridden") {
 		t.Fatalf("managed %q notes %v", s.Effective.ManagedLevel, s.Notes)
 	}
@@ -144,7 +145,7 @@ func TestUnreadableManagedSettingsShowTheManagedLevelUnknown(t *testing.T) {
 	// from the managed level, and says why first; the overview's cells say
 	// unknown.
 	writeFile(t, w.Layout.UserSettings(), `{"model":"opus","permissions":{"deny":["Bash"]}}`)
-	text := renderSettings(t, w.show(coretest.Other(), changes.ShowArgs{Folder: "web"}))
+	text := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{Folder: "web"}))
 	for _, want := range []string{
 		"warning: managed settings cannot be read, so a value they may set shows as unknown\n",
 		"\npermissions.defaultMode  unknown  managed\n", "\nsandbox.enabled  unknown  managed\n",
@@ -155,7 +156,7 @@ func TestUnreadableManagedSettingsShowTheManagedLevelUnknown(t *testing.T) {
 			t.Errorf("the screen lacks %q:\n%s", want, text)
 		}
 	}
-	text = renderSettings(t, w.show(coretest.Terminal(), changes.ShowArgs{}))
+	text = renderSettings(t, w.show(coretest.Terminal(), view.ShowArgs{}))
 	if !strings.Contains(text, "\nweb  unknown  unknown  unknown  -  host  unknown\n") {
 		t.Errorf("the overview:\n%s", text)
 	}
@@ -166,7 +167,7 @@ func TestASessionAsksForItsOwnFoldersSettingsAndDeniedNestboxToolsAreNamed(t *te
 	w := newWorld(t, "")
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.local.json"),
 		`{"permissions":{"deny":["mcp__plugin_nestbox_nestbox"]}}`)
-	s := w.show(coretest.ToolOf("web", "cse_w"), changes.ShowArgs{})
+	s := w.show(coretest.ToolOf("web", "cse_w"), view.ShowArgs{})
 	if s.Folder != "web" || !strings.Contains(strings.Join(s.Notes, " "), "every nestbox tool") {
 		t.Fatalf("folder %s notes %v", s.Folder, s.Notes)
 	}
@@ -175,7 +176,7 @@ func TestASessionAsksForItsOwnFoldersSettingsAndDeniedNestboxToolsAreNamed(t *te
 	}
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.local.json"),
 		`{"permissions":{"deny":["mcp__plugin_nestbox_nestbox__status","mcp__plugin_nestbox_nestbox__usage"]}}`)
-	if text := renderSettings(t, w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})); !strings.Contains(text,
+	if text := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{Folder: "web"})); !strings.Contains(text,
 		"\nA deny rule turns off these nestbox tools: status, usage.\n") {
 		t.Errorf("the screen does not name them:\n%s", text)
 	}
@@ -188,7 +189,7 @@ func TestAStartOptionNotYetInUseShowsApartFromTheRunningService(t *testing.T) {
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.capacity", "value": "4", "folder": "web"}))
 	w.confirmInEntry(p)
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
 	text := renderSettings(t, s)
 	if s.Running == nil || !s.Running.PendingRestart || !strings.HasPrefix(text,
 		"warning: web restarts when idle to take its new start options; run 'nestbox restart web --now' to do it now\n") ||
@@ -227,18 +228,18 @@ func TestAToolGetsTheSettingsAsTextUnlessItGivesJSON(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	var text string
-	w.Decode(w.Tool(core.EntryFolder, "cse_e", changes.ToolShow, changes.ShowArgs{}), &text)
+	w.Decode(w.Tool(core.EntryFolder, "cse_e", changes.ToolShow, view.ShowArgs{}), &text)
 	if !strings.HasPrefix(text, "entry  ") || !strings.Contains(text, "\nKEY  VALUE  LEVEL\n") {
 		t.Errorf("without json: %q", text)
 	}
-	var s changes.Shown
-	w.Decode(w.Tool(core.EntryFolder, "cse_e", changes.ToolShow, changes.ShowArgs{JSON: true}), &s)
+	var s view.Shown
+	w.Decode(w.Tool(core.EntryFolder, "cse_e", changes.ToolShow, view.ShowArgs{JSON: true}), &s)
 	if s.Folder == "" || len(s.Nestbox) == 0 {
 		t.Errorf("with json: %+v", s)
 	}
 }
 
-func renderSettings(t *testing.T, s changes.Shown) string {
+func renderSettings(t *testing.T, s view.Shown) string {
 	t.Helper()
 	var buf bytes.Buffer
 	b, _ := json.Marshal(s)
@@ -265,7 +266,7 @@ func TestTheFolderScreenCountsOnlyTheDenyRulesOfTheServiceSettingsFile(t *testin
 		"env":{"A":"1","B":"2"},"permissions":{"allow":["mcp__plugin_nestbox_nestbox__status"],
 		"deny":["Read(//x/.credentials.json)","Edit(//y/**)"]}}`)
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.json"), `{"permissions":{"deny":["Bash(rm *)"],"allow":["Read"]}}`)
-	s := w.show(coretest.Other(), changes.ShowArgs{Folder: "web"})
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
 	text := renderSettings(t, s)
 	for _, want := range []string{"\npermissions.deny  3 rules  service, shared\n", "\npermissions.allow  1 rule  shared\n"} {
 		if !strings.Contains(text, want) {
@@ -293,7 +294,7 @@ func TestWithNoFolderNamedTheCommandShowsTheHostsKeysAndEachFoldersValuesInEffec
 	w := newWorld(t, "schema = 1\nusage.interval = \"2d\"\n")
 	writeFile(t, w.Layout.UserSettings(), `{"model":"claude-sonnet-5-5","crossSessionInbound":"hold"}`)
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.json"), `{"sandbox":{"enabled":true},"model":"opus"}`)
-	s := w.show(coretest.Terminal(), changes.ShowArgs{})
+	s := w.show(coretest.Terminal(), view.ShowArgs{})
 	text := renderSettings(t, s)
 	want := "update.claude  = auto\nusage.interval  = 2d\n\n" +
 		"FOLDER  PERMISSION MODE  SANDBOX  MODEL  SUBSCRIBE  MESSAGING  INBOUND\n" +
@@ -315,7 +316,7 @@ func TestASettingChangedFromTheDefaultIsStillListedInFull(t *testing.T) {
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.capacity", "value": "4", "folder": "web"}))
 	w.confirmInEntry(p)
-	text := renderSettings(t, w.show(coretest.Other(), changes.ShowArgs{Folder: "web"}))
+	text := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{Folder: "web"}))
 	if !strings.Contains(text, "\nfolder.capacity  4  folder\n") {
 		t.Errorf("the changed setting is not listed:\n%s", text)
 	}
@@ -325,7 +326,7 @@ func TestTheSettingsInEffectAreGroupedByFileWithEachPathOnceAndNothingElse(t *te
 	t.Parallel()
 	w := newWorld(t, "")
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.local.json"), `{"model":"opus","permissions":{"deny":["Bash(rm *)"]}}`)
-	text := renderSettings(t, w.show(coretest.Other(), changes.ShowArgs{Folder: "web", Effective: true}))
+	text := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{Folder: "web", Effective: true}))
 	if !strings.HasPrefix(text, "Settings in effect for web; new sessions start in ") ||
 		strings.Contains(text, "nestbox settings (") || strings.Contains(text, "Claude Code settings files") ||
 		strings.Count(text, "From ") == 0 || strings.Count(text, "model = ") != 1 || !strings.Contains(text, "deny \"Bash(rm *)\"") {
@@ -341,7 +342,7 @@ func TestTheSettingsInEffectCountNestboxsOwnAllowRulesUnderTheirFile(t *testing.
 	w := newWorld(t, "")
 	writeFile(t, w.Layout.NestSettings("web"),
 		`{"permissions":{"allow":["mcp__plugin_nestbox_nestbox__status","mcp__plugin_nestbox_nestbox__show_settings"]}}`)
-	text := renderSettings(t, w.show(coretest.Other(), changes.ShowArgs{Folder: "web", Effective: true}))
+	text := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{Folder: "web", Effective: true}))
 	if !strings.Contains(text, "2 allow rules nestbox wrote for its own tools; run 'nestbox settings --folder web --effective --json' to list them.") ||
 		strings.Contains(text, "mcp__plugin_nestbox_nestbox__status") || strings.Contains(text, "claude code") {
 		t.Errorf("the settings in effect:\n%s", text)
@@ -360,7 +361,7 @@ func TestTheFolderScreenShowsKeysOfTheKnownKindsAndCountsTheOthersInItsHint(t *t
 		"agentPushNotifEnabled":true,"autoUpdatesChannel":"stable","pluginConfigs":{"a@m":{"x":1}},
 		"modelSettings":{"opus":{"effort":"high"}},"extraKnownMarketplaces":{"m":{"source":{"source":"github","repo":"o/r"}}},
 		"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}`)
-	text := renderSettings(t, w.show(coretest.Other(), changes.ShowArgs{Folder: "web"}))
+	text := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{Folder: "web"}))
 	for _, want := range []string{"\nmodelSettings ", "\nextraKnownMarketplaces ", "\nhooks ",
 		"\n5 other keys; run 'nestbox settings --folder web --effective' to list every key and rule with its file.\n"} {
 		if !strings.Contains(text, want) {

@@ -1,7 +1,11 @@
-package changes
+// Package values reads nestbox's settings keys by name, with their values as
+// the settings files write them, and words those values, and Claude Code's, for
+// a person.
+package values
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"regexp"
 	"strconv"
@@ -14,11 +18,11 @@ import (
 // spanText is a duration as the settings store it, "2160h".
 var spanText = regexp.MustCompile(`^[0-9]+[hms]$`)
 
-// personValue is a setting's value, as the settings files write it, in the
+// Person is a setting's value, as the settings files write it, in the
 // form a person reads and types: a text without its quotes, a path under the
 // home folder with ~, a duration in its largest whole unit up to days, a list
 // as its items in brackets ("[messages]", "[]"); "unset" for an empty text.
-func personValue(toml string) string {
+func Person(toml string) string {
 	toml = strings.TrimSpace(toml)
 	if items, ok := listItems(toml); ok {
 		return "[" + strings.Join(items, ", ") + "]"
@@ -38,11 +42,11 @@ func personValue(toml string) string {
 			return textfmt.Span(d)
 		}
 	}
-	return homeShort(s)
+	return Home(s)
 }
 
-// homeShort writes a path under the home folder with ~.
-func homeShort(s string) string {
+// Home writes a path under the home folder with ~.
+func Home(s string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return s
@@ -71,9 +75,9 @@ func listItems(toml string) ([]string, bool) {
 	return out, true
 }
 
-// changeWords says what a setting's change does: "host -> folder", or
+// Change says what a setting's change does: "host -> folder", or
 // for a list the items it adds and drops, "add --beta".
-func changeWords(old, now string) string {
+func Change(old, now string) string {
 	a, okA := listItems(old)
 	b, okB := listItems(now)
 	if okA && okB {
@@ -88,13 +92,13 @@ func changeWords(old, now string) string {
 			return strings.Join(parts, "; ")
 		}
 	}
-	return listedValue(old) + " -> " + listedValue(now)
+	return Listed(old) + " -> " + Listed(now)
 }
 
-// listedValue is a value in a list or a description, where an unset value is
+// Listed is a value in a list or a description, where an unset value is
 // "-" as in a table.
-func listedValue(toml string) string {
-	if v := personValue(toml); v != "unset" {
+func Listed(toml string) string {
+	if v := Person(toml); v != "unset" {
 		return v
 	}
 	return "-"
@@ -113,4 +117,36 @@ func missing(a, b []string) []string {
 		}
 	}
 	return out
+}
+
+// Cell is a Claude Code value as a cell: a text without its quotes,
+// anything else as JSON writes it.
+func Cell(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return compactJSON(raw)
+}
+
+func compactJSON(raw json.RawMessage) string {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return string(raw)
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// Counted is a count with its noun, "1 rule", "3 rules".
+func Counted(n int, noun [2]string) string {
+	return fmt.Sprintf("%d %s", n, Plural(n, noun[0], noun[1]))
+}
+
+// Plural is the word for n things.
+func Plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
