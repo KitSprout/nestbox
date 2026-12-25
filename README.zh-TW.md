@@ -139,7 +139,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 ## 在對話裡
 
 - Nestbox 開的每個對話都有它的 [MCP 工具](https://kitsprout.github.io/nestbox/zh-TW/mcp/)：狀態、事件、設定、對話、用量與收件匣。
-- 擴充功能的查詢在那裡也是工具；它的動作則在你允許的地方才是；會收訊息的擴充功能，則用工具 `send` 傳訊息給它。
+- 擴充功能的查詢在那裡也是工具；它的動作則在你允許的地方才是；會收訊息的擴充功能，則用工具 `inbox_send` 傳訊息給它。
 - 只有主機入口或終端機能提出設定的變更；在對話裡，Claude Code 會在確認前先問你。
 - 在終端機上，`nestbox changes confirm <id>` 確認一項變更，`nestbox changes revert <id>` 還原一項已套用的變更。
 

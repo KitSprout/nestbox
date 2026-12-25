@@ -49,7 +49,7 @@ func (w *world) changed(name string) {
 
 func (w *world) sendTool(folder, session, to, body string, labels ...string) (string, *api.Error) {
 	w.t.Helper()
-	text, e := w.tool(folder, session, "send", messaging.SendArgs{To: to, Body: body, Labels: labels})
+	text, e := w.tool(folder, session, "inbox_send", messaging.SendArgs{To: to, Text: body, Labels: labels})
 	w.h.Settle()
 	return text, e
 }
@@ -117,7 +117,7 @@ func TestAReplyToAnExtensionsMessageIsHandedToItWhateverItsRowSays(t *testing.T)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e := w.tool("web", "a", "reply", messaging.ReplyArgs{ID: asked.ID, Body: "main"}); e != nil {
+	if _, e := w.tool("web", "a", "inbox_reply", messaging.ReplyArgs{ID: asked.ID, Text: "main"}); e != nil {
 		t.Fatal(e)
 	}
 	w.h.Settle()
@@ -190,7 +190,7 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 	if l := ids(w.list(inbox.ListArgs{})); len(l) != 1 || l[0] != id {
 		t.Fatalf("the list: %v", l)
 	}
-	text, e := w.tool("notes", "a", "sent_status", messaging.StatusArgs{ID: id})
+	text, e := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -230,7 +230,7 @@ func TestAnExtensionIsToldOnceHowItsMessageEnded(t *testing.T) {
 	w.ack("notes", "a")
 	w.h.Settle()
 	answered := send("r", "")
-	if _, e := w.tool("notes", "a", "reply", messaging.ReplyArgs{ID: answered, Body: "thanks"}); e != nil {
+	if _, e := w.tool("notes", "a", "inbox_reply", messaging.ReplyArgs{ID: answered, Text: "thanks"}); e != nil {
 		t.Fatal(e)
 	}
 	w.h.Settle()

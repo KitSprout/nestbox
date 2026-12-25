@@ -29,7 +29,7 @@ func idOf(t *testing.T, text string) string {
 
 func (w *world) send2(folder, session, to, body string) (string, error) {
 	w.t.Helper()
-	text, e := w.tool(folder, session, "send", messaging.SendArgs{To: to, Body: body})
+	text, e := w.tool(folder, session, "inbox_send", messaging.SendArgs{To: to, Text: body})
 	w.h.Settle()
 	if e != nil {
 		return e.Message, e
@@ -47,7 +47,7 @@ func TestASendsToBByAddressBReadsAndRepliesAndASeesItAllInItsInbox(t *testing.T)
 		t.Fatalf("send: %q %v", text, err)
 	}
 	id := idOf(t, text)
-	if got, _ := w.tool("notes", "a", "sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "unread") || strings.Contains(got, "read by") {
+	if got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "unread") || strings.Contains(got, "read by") {
 		t.Fatalf("before reading: %q", got)
 	}
 
@@ -56,11 +56,11 @@ func TestASendsToBByAddressBReadsAndRepliesAndASeesItAllInItsInbox(t *testing.T)
 	contains(t, in, "not from the user")
 	contains(t, in, "please run the build")
 	w.ack("web", "b")
-	if got, _ := w.tool("notes", "a", "sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "read by box/web/1") {
+	if got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "read by box/web/1") {
 		t.Fatalf("after reading: %q", got)
 	}
 
-	rtext, e := w.tool("web", "b", "reply", messaging.ReplyArgs{ID: id, Body: "built, all green"})
+	rtext, e := w.tool("web", "b", "inbox_reply", messaging.ReplyArgs{ID: id, Text: "built, all green"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -70,7 +70,7 @@ func TestASendsToBByAddressBReadsAndRepliesAndASeesItAllInItsInbox(t *testing.T)
 		t.Fatalf("the reply: %+v", row)
 	}
 	w.mustMark("b", id, "done")
-	got, _ := w.tool("notes", "a", "sent_status", messaging.StatusArgs{ID: id})
+	got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id})
 	contains(t, got, "done")
 	contains(t, got, "reply "+rid)
 }
@@ -91,7 +91,7 @@ func TestAReplyIsAllowedToTheSessionsThatWereSentClaimedOrReadItAndToNoOther(t *
 	direct := w.mustSend("a", "box/web/1", "direct")
 	folder := w.mustSend("a", "web", "folder")
 	reply := func(session, id string) *string {
-		_, e := w.tool("web", session, "reply", messaging.ReplyArgs{ID: id, Body: "ok"})
+		_, e := w.tool("web", session, "inbox_reply", messaging.ReplyArgs{ID: id, Text: "ok"})
 		if e == nil {
 			return nil
 		}
@@ -106,7 +106,7 @@ func TestAReplyIsAllowedToTheSessionsThatWereSentClaimedOrReadItAndToNoOther(t *
 	if reply("c", folder) != nil {
 		t.Fatal("a session of the target folder could not reply")
 	}
-	if _, e := w.tool("notes", "d", "reply", messaging.ReplyArgs{ID: folder, Body: "x"}); e == nil {
+	if _, e := w.tool("notes", "d", "inbox_reply", messaging.ReplyArgs{ID: folder, Text: "x"}); e == nil {
 		t.Fatal("a session of another folder replied")
 	}
 	// Reading or claiming grants it; with no scope in the way the reply passes.
@@ -115,12 +115,12 @@ func TestAReplyIsAllowedToTheSessionsThatWereSentClaimedOrReadItAndToNoOther(t *
 	if _, e := w.tool("notes", "d", inbox.OpClaim, inbox.IDArgs{ID: folder}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := w.tool("notes", "d", "reply", messaging.ReplyArgs{ID: folder, Body: "x"}); e != nil {
+	if _, e := w.tool("notes", "d", "inbox_reply", messaging.ReplyArgs{ID: folder, Text: "x"}); e != nil {
 		t.Fatalf("the claimer could not reply: %v", e)
 	}
 	// A message of nestbox takes no reply.
 	n := w.mustSend("nestbox", "web", "from nestbox")
-	if _, e := w.tool("web", "b", "reply", messaging.ReplyArgs{ID: n, Body: "x"}); e == nil || !strings.Contains(e.Message, "nestbox itself") {
+	if _, e := w.tool("web", "b", "inbox_reply", messaging.ReplyArgs{ID: n, Text: "x"}); e == nil || !strings.Contains(e.Message, "nestbox itself") {
 		t.Fatalf("a reply to nestbox: %v", e)
 	}
 }
@@ -135,7 +135,7 @@ func TestAReplyFromASessionOutsideTheTargetStillMeetsTheSendingScope(t *testing.
 	if _, e := w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id}); e != nil {
 		t.Fatal(e)
 	}
-	text, e := w.tool("notes", "a", "reply", messaging.ReplyArgs{ID: id, Body: "sneaking past the scope"})
+	text, e := w.tool("notes", "a", "inbox_reply", messaging.ReplyArgs{ID: id, Text: "sneaking past the scope"})
 	if e == nil || !strings.Contains(e.Message, "folder.messaging.scope") {
 		t.Fatalf("a reader outside the target replied: %q %v", text, e)
 	}
@@ -143,7 +143,7 @@ func TestAReplyFromASessionOutsideTheTargetStillMeetsTheSendingScope(t *testing.
 		t.Fatalf("records: %d", got)
 	}
 	// The session the message was for replies to web with no scope in the way.
-	if _, e := w.tool("docs", "c", "reply", messaging.ReplyArgs{ID: id, Body: "ok"}); e != nil {
+	if _, e := w.tool("docs", "c", "inbox_reply", messaging.ReplyArgs{ID: id, Text: "ok"}); e != nil {
 		t.Fatalf("the receiver could not reply: %v", e)
 	}
 }
@@ -160,12 +160,12 @@ func TestAFolderAtScopeFolderIsRefusedWithTheReasonAndRecordedAndTheReplyToItPas
 	if len(w.rejected()) != 1 || w.rejected()[0].Fields["reason"] != "scope" || w.rejected()[0].Fields["target"] != "box/web" {
 		t.Fatalf("records: %+v", w.rejected())
 	}
-	if got, _ := w.tool("notes", "a", "sent_status", messaging.StatusArgs{}); !strings.Contains(got, "refused, to box/web") || !strings.Contains(got, "scope") {
+	if got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{}); !strings.Contains(got, "refused, to box/web") || !strings.Contains(got, "scope") {
 		t.Fatalf("sent_status: %q", got)
 	}
 	// B writes to A; A's folder is restricted, B's is not; A's reply to B passes.
 	id := w.mustSend("b", "box/notes/1", "question")
-	if _, e := w.tool("notes", "a", "reply", messaging.ReplyArgs{ID: id, Body: "answer"}); e != nil {
+	if _, e := w.tool("notes", "a", "inbox_reply", messaging.ReplyArgs{ID: id, Text: "answer"}); e != nil {
 		t.Fatalf("the reply was limited by the scope: %v", e)
 	}
 }
@@ -181,7 +181,7 @@ func TestAMessageForAnotherHostIsKeptAndTheSenderIsToldItIsNotSupportedYet(t *te
 	if w.state(id) != "skipped" {
 		t.Fatalf("state %s", w.state(id))
 	}
-	if got, _ := w.tool("notes", "a", "sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "not supported yet") {
+	if got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "not supported yet") {
 		t.Fatalf("sent_status: %q", got)
 	}
 }
@@ -270,14 +270,14 @@ func TestEveryMessageAndReplyIsInTheInboxAndASendOnlyWritesWhatASessionCalls(t *
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
 	id := idOf(t, mustText(t, w, "notes", "a", "web", "one"))
-	if _, e := w.tool("web", "b", "reply", messaging.ReplyArgs{ID: id, Body: "two"}); e != nil {
+	if _, e := w.tool("web", "b", "inbox_reply", messaging.ReplyArgs{ID: id, Text: "two"}); e != nil {
 		t.Fatal(e)
 	}
 	if n := len(ids(w.list(inbox.ListArgs{Folder: "*", All: true}))); n != 2 {
 		t.Fatalf("messages in the inbox: %d", n)
 	}
 	// A terminal is no session: it cannot send.
-	r := w.h.Call(coretestTerminal(), false, "send", messaging.SendArgs{To: "web", Body: "x"})
+	r := w.h.Call(coretestTerminal(), false, "send", messaging.SendArgs{To: "web", Text: "x"})
 	if r.OK {
 		t.Fatal("a terminal sent")
 	}
@@ -305,20 +305,20 @@ func TestASentStatusShowsOnlyTheCallersOwnMessagesAndTheStatesOfTheInbox(t *test
 		t.Fatal(e)
 	}
 	w.mustMark("b", m2, "skipped")
-	got, _ := w.tool("notes", "a", "sent_status", messaging.StatusArgs{})
+	got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{})
 	contains(t, got, m1+" to box/web")
 	contains(t, got, "in progress, claimed by box/web/1")
 	contains(t, got, "skipped")
 	contains(t, got, m3)
 	lacks(t, got, other)
-	if _, e := w.tool("notes", "a", "sent_status", messaging.StatusArgs{ID: other}); e == nil {
+	if _, e := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: other}); e == nil {
 		t.Fatal("a message of another session was shown")
 	}
 	one, zero := 1, 0
-	if _, e := w.tool("notes", "a", "sent_status", messaging.StatusArgs{Limit: &zero}); e == nil {
+	if _, e := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{Limit: &zero}); e == nil {
 		t.Fatal("a limit of 0 was accepted by the tool")
 	}
-	if got, _ := w.tool("notes", "a", "sent_status", messaging.StatusArgs{Limit: &one}); strings.Count(got, "msg-") != 1 {
+	if got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{Limit: &one}); strings.Count(got, "msg-") != 1 {
 		t.Fatalf("limit: %q", got)
 	}
 }
@@ -327,7 +327,7 @@ func TestAMessageForARemovedFolderAndAnExpiredOneShowTheirStatesToTheSender(t *t
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	gone := idOf(t, mustText(t, w, "notes", "a", "web", "for web"))
-	text, e := w.tool("notes", "a", "send", messaging.SendArgs{To: "entry", Body: "short lived", Expires: "1h"})
+	text, e := w.tool("notes", "a", "inbox_send", messaging.SendArgs{To: "entry", Text: "short lived", Expires: "1h"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -336,7 +336,7 @@ func TestAMessageForARemovedFolderAndAnExpiredOneShowTheirStatesToTheSender(t *t
 	w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "web", Path: "/w"})
 	w.h.Settle()
 	w.h.Advance(2 * time.Hour)
-	got, _ := w.tool("notes", "a", "sent_status", messaging.StatusArgs{})
+	got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{})
 	contains(t, got, gone+" to box/web")
 	contains(t, got, "target removed")
 	contains(t, got, exp+" to")
@@ -360,7 +360,7 @@ func TestTheEntryHandsWorkToAFolderAndTheReplyComesBackThroughTheInbox(t *testin
 
 func mustReply(t *testing.T, w *world, folder, session, id, body string) string {
 	t.Helper()
-	text, e := w.tool(folder, session, "reply", messaging.ReplyArgs{ID: id, Body: body})
+	text, e := w.tool(folder, session, "inbox_reply", messaging.ReplyArgs{ID: id, Text: body})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -378,7 +378,7 @@ func TestAMessageToAnArchivedSessionWaitsAndTheSenderSeesItUnread(t *testing.T) 
 	}
 	contains(t, text, "delivery: ")
 	id := idOf(t, text)
-	got, _ := w.tool("notes", "a", "sent_status", messaging.StatusArgs{ID: id})
+	got, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id})
 	contains(t, got, "unread")
 	if l := w.list(inbox.ListArgs{Folder: "web"}); len(ids(l)) != 1 {
 		t.Fatalf("the message is not waiting: %v", ids(l))
@@ -386,8 +386,8 @@ func TestAMessageToAnArchivedSessionWaitsAndTheSenderSeesItUnread(t *testing.T) 
 }
 
 func TestNestboxsMessagingToolsAreItsOwnAndNoneStandsForClaudeCodesMessaging(t *testing.T) {
-	want := []string{"inbox_claim", "inbox_list", "inbox_mark", "inbox_read", "inbox_reassign", "inbox_subscribe",
-		"inbox_unsubscribe", "reply", "send", "sent_status"}
+	want := []string{"inbox_claim", "inbox_list", "inbox_mark", "inbox_read", "inbox_reassign", "inbox_reply",
+		"inbox_send", "inbox_sent_status", "inbox_subscribe", "inbox_unsubscribe"}
 	var got []string
 	for _, d := range core.Decls(inbox.New()) {
 		if d.Module() != inbox.Name && d.Module() != "messaging" {

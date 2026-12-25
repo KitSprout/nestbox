@@ -169,11 +169,11 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 		t.Fatal(e)
 	}
 	// A plain message to the extension is not taken.
-	if _, e := w.tool("notes", "a", "send", messaging.SendArgs{To: "extension:ci", Body: "hello"}); e == nil ||
+	if _, e := w.tool("notes", "a", "inbox_send", messaging.SendArgs{To: "extension:ci", Text: "hello"}); e == nil ||
 		!strings.Contains(e.Message, "takes no messages") {
 		t.Fatalf("a message to the extension: %v", e)
 	}
-	text, e := w.tool("notes", "a", "reply", messaging.ReplyArgs{ID: got.ID, Body: "main"})
+	text, e := w.tool("notes", "a", "inbox_reply", messaging.ReplyArgs{ID: got.ID, Text: "main"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -262,7 +262,7 @@ func TestAReplyClosesWhatItAnswersUnlessAnotherSessionClaimedItAndALongReadMessa
 	if _, e := w.tool("web", "c", inbox.OpClaim, inbox.IDArgs{ID: first}); e != nil {
 		t.Fatal(e)
 	}
-	other, e := w.tool("web", "b", "reply", messaging.ReplyArgs{ID: first, Body: "mine too"})
+	other, e := w.tool("web", "b", "inbox_reply", messaging.ReplyArgs{ID: first, Text: "mine too"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -272,7 +272,7 @@ func TestAReplyClosesWhatItAnswersUnlessAnotherSessionClaimedItAndALongReadMessa
 	if s := w.state(first); s != "in_progress" {
 		t.Fatalf("claimed by another: %s", s)
 	}
-	text, e := w.tool("web", "c", "reply", messaging.ReplyArgs{ID: first, Body: "done it"})
+	text, e := w.tool("web", "c", "inbox_reply", messaging.ReplyArgs{ID: first, Text: "done it"})
 	if e != nil {
 		t.Fatal(e)
 	}

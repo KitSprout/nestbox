@@ -171,23 +171,23 @@ Remove items of this session's own inbox subscription, or all of them without it
 - Operation: `inbox_unsubscribe`
 - Parameters: `items`
 
-### `send`
+### `inbox_send`
 
 Send a message to another session, folder or extension on this host and learn whether the receiver subscribes.
 
 - Confirmation: none
 - Operation: `send`
-- Parameters: `to`, `body` (required), `labels`, `expires`
+- Parameters: `to`, `text` (required), `labels`, `expires`
 
-### `reply`
+### `inbox_reply`
 
 Reply to an inbox message this session was sent or handled; the reply reaches the sender's inbox.
 
 - Confirmation: none
 - Operation: `reply`
-- Parameters: `id` (required), `body` (required)
+- Parameters: `id` (required), `text` (required)
 
-### `sent_status`
+### `inbox_sent_status`
 
 Show the state of the messages this session sent: unread, read or claimed by whom, done with its reply, or refused.
 

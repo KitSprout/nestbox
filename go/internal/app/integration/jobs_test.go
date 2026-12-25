@@ -48,7 +48,7 @@ func TestTheExampleOfTheMessagesRunsAScriptAndAnswersTheSession(t *testing.T) {
 	ask1 := func(body string) string {
 		t.Helper()
 		text, isErr := toolText(t, ask(t, session, pids["web"], fmt.Sprintf("web-send-%d", dropSeq.Add(1)),
-			call(1, "send", map[string]any{"to": "extension:jobs", "body": body}))[1])
+			call(1, "inbox_send", map[string]any{"to": "extension:jobs", "text": body}))[1])
 		if isErr {
 			t.Fatalf("send: %s", text)
 		}
