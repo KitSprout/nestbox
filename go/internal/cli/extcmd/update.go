@@ -18,6 +18,13 @@ func steps(r *console.Run) extension.Steps {
 	return extension.Steps{Lay: r.Env.Layout, Clock: r.Env.Clock, Host: host(r), Environ: r.Env.Environ(), Out: r.Env.Stderr}
 }
 
+// stopService stops the background service of the extension name and waits
+// for its end. A warden that does not answer stops nothing; the update's end
+// tells it of the new version.
+func stopService(r *console.Run) func(name string) {
+	return func(name string) { _ = ask(r, extension.OpServiceStop, extension.ServiceArgs{Extension: name}, nil) }
+}
+
 // fetch gets a version of the extension at address, the highest when
 // version is "", and checks it; nil, with the reason in the report, when it
 // cannot be fetched.
@@ -132,6 +139,9 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		if x.Manifest.Report != nil && x.Record.Report == nil {
 			said += fmt.Sprintf("; run 'nestbox extensions set %s' to choose whether it gets a report of this host", name)
 		}
+		if x.Manifest.Service != nil {
+			defer tellWarden(r, name) // its service starts again with what is in the folder now
+		}
 		if len(x.Manifest.Environment) == 0 {
 			return said + ".", nil
 		}
@@ -151,7 +161,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			to = f.Version
 		}
 		if f != nil && to == from && x.Problem == extension.EnvMissing && x.Manifest != nil {
-			if x.Record.Messages != nil || x.Record.Report != nil {
+			if x.Record.Messages != nil || x.Record.Report != nil || x.Manifest.Service != nil {
 				defer tellWarden(r, name)
 			}
 			return prepareAgain(r, x, fmt.Sprintf("%s is up to date (version %s)", name, from))
@@ -185,10 +195,15 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		return r.Cancelled(), nil
 	}
 	rec.Report = chosen(a, x.Record.Report, r.Env.Clock.Now())
-	if had || has || x.Record.Report != nil || rec.Report != nil {
-		defer tellWarden(r, name) // also after a failure: a message tried meanwhile waits
+	service := x.Manifest != nil && x.Manifest.Service != nil || rep.Manifest.Service != nil
+	if had || has || x.Record.Report != nil || rec.Report != nil || service {
+		defer tellWarden(r, name) // also after a failure: a message tried meanwhile waits, a service stopped starts
 	}
-	if err := steps(r).Update(name, rec, rep.Manifest, from, f); err != nil {
+	st := steps(r)
+	if x.Manifest != nil && x.Manifest.Service != nil {
+		st.BeforeData = stopService(r)
+	}
+	if err := st.Update(name, rec, rep.Manifest, from, f); err != nil {
 		var np *extension.NotPrepared
 		if errors.As(err, &np) {
 			return "", failure("%s stays at version %s: version %s: %s", name, from, to, err.Error())

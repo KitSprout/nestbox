@@ -28,6 +28,9 @@ type Steps struct {
 	// Out gets a setup's output and the lines that say what is prepared,
 	// where they wait: standard error, so that an answer in JSON stays alone.
 	Out io.Writer
+	// BeforeData, when set, runs before an update copies or swaps the
+	// extension's data: it stops its background service.
+	BeforeData func(name string)
 }
 
 // prepare prepares the extension name in dir with m, as Prepare does; an
@@ -143,6 +146,9 @@ func (s Steps) Update(name string, rec Record, m *Manifest, from string, f *Fetc
 			_ = os.RemoveAll(at)
 			return err
 		}
+	}
+	if s.BeforeData != nil {
+		s.BeforeData(name)
 	}
 	return s.locked(func() error {
 		if err := unchanged(); err != nil {

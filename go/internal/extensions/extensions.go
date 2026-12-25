@@ -26,12 +26,18 @@ func (*Module) Name() string { return Name }
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
 	d.Op(decl.Op{Name: extension.OpCaller, Kind: decl.ToolCall, Args: extension.CallerArgs{}, Reply: extension.CallerReply{},
-		Doc: "Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action."})
+		Doc: "Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action."},
+		decl.Op{Name: extension.OpServiceStop, Kind: decl.Action, Args: extension.ServiceArgs{}, Reply: struct{}{},
+			Doc: "Stop an extension's background service and answer once it has ended, before an update copies or swaps its data; the update's end starts it again."},
+		decl.Op{Name: extension.OpServiceLines, Kind: decl.Query, Args: extension.ServiceArgs{}, Reply: extension.ServiceLines{},
+			Doc: "Answer the last lines an extension's running background service printed."})
 	d.Command(decl.Command{Name: "extensions", Brief: "list the installed extensions",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions", Doc: "List the installed extensions and whether each can be used."},
+			{Line: "nestbox extensions -v", Doc: "Add, for each background service, since when it runs and its last lines, or how it last ended."},
 		},
-		Synopsis: "nestbox extensions",
+		Synopsis: "nestbox extensions [-v]",
+		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add each background service's last lines, or how it last ended"}},
 		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Listing{},
 		JSONNote: "The commands are given with their arguments, options and columns, so that another program can offer " +
 			"their queries and lay out the rows: `nestbox <name> <command> --json` answers with `rows`, each row holding " +
@@ -40,9 +46,14 @@ func (*Module) Declare(d *decl.Decl) {
 			"nestbox help <name> shows the commands of one.",
 		Details: "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its " +
 			"manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer " +
-			"nestbox, or when a message or a report was not taken, which holds up nothing else; the reason says which.",
+			"nestbox, when a message or a report was not taken, or when its background service ended 3 times in a row " +
+			"within 10 minutes of its start, which holds up nothing else; the reason says which.\n\n" +
+			"The service column is `running`, `starting`, `restarting` (between a run that ended and the next), `off` " +
+			"(turned off in `nestbox extensions set`), or `-` for an extension without a background service. A background " +
+			"service starts with nestbox and is started again whenever it ends.",
 		List: &decl.List{Rows: "extensions", Empty: "No extensions installed.", Columns: []decl.Column{
 			{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"}, {Head: "STATE", Field: "state"},
+			{Head: "SERVICE", Field: "service.state"},
 			{Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions add", Brief: "add an extension", Cancelled: "Not added.",
 		Examples: []decl.Example{
@@ -84,7 +95,8 @@ func (*Module) Declare(d *decl.Decl) {
 			"check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. " +
 			"The data is copied first, so --back returns the previous version with its data as it was; the newer " +
 			"version's data is then the copy, which the next update replaces. One added from a folder runs in place and " +
-			"is not updated. It needs a terminal of your own."})
+			"is not updated. It needs a terminal of your own.",
+		Details: "An extension's background service is stopped before its data is copied or swapped, and started again after."})
 	d.Command(decl.Command{Name: "extensions set", Brief: "change an extension's settings and what Claude may run",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions set notes", Doc: "Change the settings of notes in a menu."},
@@ -93,7 +105,9 @@ func (*Module) Declare(d *decl.Decl) {
 		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
 		Help: "Show the menu of an extension's settings and of what Claude may run, with their present values; Enter on its " +
 			"Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a " +
-			"terminal of your own."})
+			"terminal of your own.",
+		Details: "For an extension with a background service the menu has the row `Runs its background service`: `no` stops " +
+			"it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs."})
 	d.Command(decl.Command{Name: "extensions remove", Brief: "remove an extension and keep its data", Cancelled: "Not removed.",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions remove notes", Doc: "Remove notes."},
@@ -102,7 +116,7 @@ func (*Module) Declare(d *decl.Decl) {
 		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
 		Help: "Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox " +
 			"keeps for it stays and is used again when it is added under the same name, but not the copy of it from before " +
-			"its last update; a folder it runs in is not touched."})
+			"its last update; a folder it runs in is not touched. Its background service is stopped."})
 	d.Command(decl.Command{Name: "extensions check", Brief: "check an extension you are writing",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions check ./notes", Doc: "Check the extension in the folder notes."},
@@ -115,8 +129,10 @@ func (*Module) Declare(d *decl.Decl) {
 			"rest can be installed. An unknown field anywhere else is a problem."})
 }
 
-// Start serves the tool process's question who its session is.
+// Start serves the tool process's question who its session is, and runs the
+// extensions' background services under the keeper.
 func (*Module) Start(c core.Core) error {
+	newServices(c)
 	c.Handle(extension.OpCaller, func(call *core.Call) {
 		var a extension.CallerArgs
 		if err := call.Args(&a); err != nil {

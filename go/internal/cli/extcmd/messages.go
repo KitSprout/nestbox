@@ -34,6 +34,9 @@ const (
 
 // ask sends one operation and reads its answer into out.
 func ask(r *console.Run, op string, args, out any) *api.Error {
+	if r.Env.Client == nil {
+		return failure("The warden cannot be reached.")
+	}
 	resp, err := r.Call(op, args)
 	var e *api.Error
 	switch {

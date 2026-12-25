@@ -1,0 +1,233 @@
+package extensions_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/core"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/extension"
+	"nestbox/internal/extensions"
+	"nestbox/internal/ipc"
+)
+
+// world gives the folders' services an environment, as the modules that
+// build their launch specs do.
+type world struct {
+	*coretest.Harness
+	t *testing.T
+	c core.Core
+}
+
+func (w *world) Name() string         { return "world" }
+func (w *world) Declare(d *decl.Decl) {}
+func (w *world) Start(c core.Core) error {
+	w.c = c
+	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
+		d.Exe, d.Env = "/opt/claude", append(d.Env, "PATH=/bin", "HOME=/home/you")
+	}))
+	return nil
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{t: t}
+	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}}, w, extensions.New())
+	w.Settle()
+	return w
+}
+
+const key = "ext:pinger"
+
+// add installs the extension pinger, with a background service, from a
+// folder, as the command line does, and tells the warden.
+func (w *world) add(rec extension.Record) {
+	w.t.Helper()
+	dir := filepath.Join(w.Layout.Home, "pinger")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, extension.File), []byte(`{"interface": 1, "name": "pinger", "version": "1.0.0",
+		"brief": "b", "settings": [{"key": "server", "ask": "Server", "default": "one"}],
+		"service": {"run": ["sh", "./run.sh", "--quiet"]}}`), 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "run.sh"), []byte("sleep 1000\n"), 0o700); err != nil {
+		w.t.Fatal(err)
+	}
+	rec.Source = extension.Source{Kind: extension.FromFolder, Address: dir}
+	if err := extension.Save(w.Layout, "pinger", rec); err != nil {
+		w.t.Fatal(err)
+	}
+	w.changed()
+}
+
+func (w *world) changed() {
+	w.c.Notify(core.NotifyExtensionChanged, "pinger")
+	w.Settle()
+}
+
+func (w *world) listed() extension.Listed {
+	w.t.Helper()
+	for _, e := range extension.ListAll(w.Layout, extension.ThisHost("1.0.0")).Extensions {
+		if e.Name == "pinger" {
+			return e
+		}
+	}
+	w.t.Fatal("pinger is not listed")
+	return extension.Listed{}
+}
+
+func TestABackgroundServiceRunsUnderTheKeeperApartFromTheFolders(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	specs, disabled, _ := w.Keeper.State()
+	spec, ok := specs[key]
+	if !ok || len(disabled) > 0 {
+		t.Fatalf("the keeper holds %v, disabled %v", specs, disabled)
+	}
+	dir := filepath.Join(w.Layout.Home, "pinger")
+	if spec.Exe != "/bin/sh" || !slices.Equal(spec.Args, []string{filepath.Join(dir, "run.sh"), "--quiet"}) ||
+		spec.Cwd != w.Layout.ExtensionData("pinger") {
+		t.Errorf("the spec runs %s %v in %s", spec.Exe, spec.Args, spec.Cwd)
+	}
+	for _, want := range []string{"NESTBOX_EXT_NAME=pinger", "NESTBOX_EXT_CALLER=nestbox", "NESTBOX_EXT_SET_SERVER=one",
+		"HOME=/home/you", "PATH=" + filepath.Dir(w.Layout.Bin()) + ":/bin"} {
+		if !slices.Contains(spec.Env, want) {
+			t.Errorf("the environment has no %s: %v", want, spec.Env)
+		}
+	}
+	if _, err := os.Stat(w.Layout.ExtensionData("pinger")); err != nil {
+		t.Errorf("its data folder: %v", err)
+	}
+	// What goes by folder does not see it.
+	f := w.c.Facts()
+	if _, ok := f.Service(key); ok || slices.Contains(f.Folders(), key) {
+		t.Error("the extension's service is among the folders' services")
+	}
+	if _, ok := f.Spec(key); ok {
+		t.Error("the extension's spec is among the folders' specs")
+	}
+	if sp, ok := f.ExtService(key); !ok || sp.State != ipc.StateRunning {
+		t.Errorf("its own record holds %+v", sp)
+	}
+	if _, ok := f.ExtSpec(key); !ok {
+		t.Error("its own record holds no spec")
+	}
+	got, _ := w.W.Specs()
+	for _, s := range got {
+		if s.Folder == key {
+			t.Error("the folders' specs hold the extension's")
+		}
+	}
+	if s := w.listed().Service; s == nil || s.State != extension.ServiceRunning || s.Since == nil || s.LastEnd != nil {
+		t.Errorf("the list shows %+v", s)
+	}
+}
+
+func TestABackgroundServiceThatKeepsEndingIsAProblemUntilARunLasts(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	for i := range extension.ServiceEnds {
+		w.Keeper.Output(key, "connecting\n", "refused: bad token\n")
+		w.Keeper.Exit(key, 2)
+		w.Settle()
+		if state := w.listed().State; i < extension.ServiceEnds-1 && state != "ok" {
+			t.Fatalf("after %d ends the state is %s", i+1, state)
+		}
+	}
+	e := w.listed()
+	if e.State != "problem" || !strings.Contains(e.Reason, "keeps ending: refused: bad token") {
+		t.Fatalf("the state is %s: %s", e.State, e.Reason)
+	}
+	end := e.Service.LastEnd
+	if end == nil || end.ExitCode == nil || *end.ExitCode != 2 || !slices.Equal(end.Lines, []string{"refused: bad token"}) {
+		t.Fatalf("the last end is %+v", end)
+	}
+	if e.Service.State != extension.ServiceRunning {
+		t.Errorf("SERVICE says %s", e.Service.State)
+	}
+	// The record outlives the keeper's buffer.
+	w.RestartKeeper()
+	w.Settle()
+	if e := w.listed(); e.Service.LastEnd == nil || len(e.Service.LastEnd.Lines) != 1 {
+		t.Errorf("after a restart of the keeper the last end is %+v", e.Service.LastEnd)
+	}
+	w.Advance(10 * time.Minute)
+	if e := w.listed(); e.State != "ok" || e.Service.LastEnd == nil {
+		t.Errorf("after a run that lasted the state is %s: %s, its last end %+v", e.State, e.Reason, e.Service.LastEnd)
+	}
+}
+
+func TestABackgroundServiceTurnedOffStaysStoppedUntilTurnedOn(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceOff: true})
+	if _, disabled, _ := w.Keeper.State(); !slices.Equal(disabled, []string{key}) {
+		t.Fatalf("the keeper's disabled list is %v", disabled)
+	}
+	if w.Keeper.PID(key) != 0 {
+		t.Fatal("a service turned off runs")
+	}
+	w.RestartKeeper()
+	w.Settle()
+	if w.Keeper.PID(key) != 0 || w.listed().Service.State != extension.ServiceOff {
+		t.Fatalf("after a restart of the keeper it runs, or shows %s", w.listed().Service.State)
+	}
+	w.add(extension.Record{})
+	if w.Keeper.PID(key) == 0 || w.listed().Service.State != extension.ServiceRunning {
+		t.Fatal("turned on, it does not run")
+	}
+}
+
+func TestSavingRestartsTheServiceAndRemovalStopsIt(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	pid := w.Keeper.PID(key)
+	w.changed() // saved with nothing changed
+	if got := w.Keeper.PID(key); got == 0 || got == pid {
+		t.Fatalf("saving left the service at pid %d (was %d)", got, pid)
+	}
+	if err := extension.Remove(w.Layout, "pinger"); err != nil {
+		t.Fatal(err)
+	}
+	w.changed()
+	if specs, _, _ := w.Keeper.State(); w.Keeper.PID(key) != 0 || specs[key].Folder != "" {
+		t.Fatalf("after its removal the keeper holds %v and runs pid %d", specs, w.Keeper.PID(key))
+	}
+}
+
+func TestAnUpdateStopsTheServiceUntilItsEnd(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	r := w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: "pinger"})
+	if !r.OK || w.Keeper.PID(key) != 0 {
+		t.Fatalf("the stop answered %+v; pid %d", r, w.Keeper.PID(key))
+	}
+	w.Settle()
+	if w.Keeper.PID(key) != 0 {
+		t.Fatal("the stopped service started again before the update's end")
+	}
+	w.changed() // the update's end
+	if w.Keeper.PID(key) == 0 {
+		t.Fatal("the service did not start after the update")
+	}
+	if r := w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: "other"}); !r.OK {
+		t.Errorf("a stop of an extension without a service answered %+v", r)
+	}
+}
+
+func TestTheLastLinesOfARunningService(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	w.Keeper.Output(key, "one\ntwo\nthree\nfour\nfive\nsix\n", "")
+	var got extension.ServiceLines
+	w.Decode(w.Call(coretest.Other(), false, extension.OpServiceLines, extension.ServiceArgs{Extension: "pinger"}), &got)
+	if !slices.Equal(got.Lines, []string{"two", "three", "four", "five", "six"}) {
+		t.Errorf("the last lines are %v", got.Lines)
+	}
+}
