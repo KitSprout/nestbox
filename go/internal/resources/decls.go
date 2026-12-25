@@ -196,7 +196,7 @@ var commands = []decl.Command{
 		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag bundle",
 		Help: "Write one archive to the current folder for a bug report: the recent logs, the status, the versions, " +
 			"the events, the settings with secrets masked and the keeper's state."},
-	{Name: "settings keys", JSON: decl.KeysForm{}, Brief: "list every settings key",
+	{Name: "settings keys", JSON: decl.KeysForm{}, Schema: 2, Verbose: []string{"rows.reserved"}, Brief: "list every settings key",
 		Examples: []decl.Example{
 			{Line: "nestbox settings keys", Doc: "Find the key to set, with its default and meaning."},
 			{Line: "nestbox settings keys -q", Doc: "Print only the keys, for a search."},

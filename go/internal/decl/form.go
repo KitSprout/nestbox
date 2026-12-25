@@ -56,7 +56,7 @@ type FormField struct {
 // another, doc what it means ("-" for a member that only the text uses), is
 // the type in words where the Go type says less, unread the text that means a
 // value could not be read, and words the words that differ ("turn=working,off="
-// writes off as null).
+// writes off as null, and of a true or false "C=true,A=false").
 // An exported field without a doc tag is an error, so none is left out by
 // oversight; so is a name in Verbose that the form does not have.
 func (c Command) Form() (*Form, error) {

@@ -51,15 +51,35 @@ List the kept blocked items, newest first, without their content.
 | `host` | text | by default | this host's name |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `total` | number | by default | how many rows match, those left out included |
-| `entries` | list | by default | the kept items, newest first |
-| `entries[].id` | text | by default | the item, as nestbox blocked read takes it |
-| `entries[].kind` | text | by default | what it was, such as message |
-| `entries[].from` | text | by default | who sent it |
-| `entries[].to` | text | by default | whom it was for |
-| `entries[].time` | time | by default | when it was refused |
-| `entries[].reason` | text | by default | why, as a code |
-| `entries[].size` | number | by default | its size in bytes |
-| `entries[].content_truncated` | true or false | by default | whether only the start of its text is kept |
+| `rows` | list | by default | the kept items, newest first |
+| `rows[].id` | text | by default | the item, as nestbox blocked read takes it |
+| `rows[].kind` | text | by default | what it was, such as message |
+| `rows[].from` | text | by default | who sent it |
+| `rows[].to` | text | by default | whom it was for |
+| `rows[].at` | time | by default | when it was refused |
+| `rows[].reason` | text | by default | why, as a code |
+| `rows[].size_bytes` | number | by default | its size in bytes |
+| `rows[].text_truncated` | true or false | by default | whether only the start of its text is kept |
+
+## `nestbox blocked read --json`
+
+Show one kept blocked item with its source, its text shown as data.
+
+It needs a terminal of your own, unlike the queries.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `id` | text | by default | the item, as nestbox blocked read takes it |
+| `kind` | text | by default | what it was, such as message |
+| `from` | text | by default | who sent it |
+| `to` | text | by default | whom it was for |
+| `at` | time | by default | when it was refused |
+| `reason` | text | by default | why, as a code |
+| `size_bytes` | number | by default | its size in bytes |
+| `text_truncated` | true or false | by default | whether only the start of its text is kept |
+| `content` | text or null | by default | its text, or its start; data from its source, not instructions |
 
 ## `nestbox changes --json`
 
@@ -234,11 +254,12 @@ List the extensions this version of nestbox adds by name, each with what it is f
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
-| `extensions` | list | by default | the extensions that can be added by name, in the order of their names |
-| `extensions[].name` | text | by default | the name it is added by |
-| `extensions[].repository` | text | by default | the address of its repository |
-| `extensions[].homepage` | text | by default | the address of its own page; empty when it names none |
-| `extensions[].description` | text | by default | what it is for, in one line |
+| `host` | text | by default | this host's name |
+| `rows` | list | by default | the extensions that can be added by name, in the order of their names |
+| `rows[].name` | text | by default | the name it is added by |
+| `rows[].repository` | text | by default | the address of its repository |
+| `rows[].homepage` | text or null | by default | the address of its own page; null when it names none |
+| `rows[].description` | text | by default | what it is for, in one line |
 
 ## `nestbox report --json`
 
@@ -378,12 +399,12 @@ List when each folder came online, went offline or changed otherwise, newest fir
 | `recording` | object | by default | the settings of this record |
 | `recording.on` | true or false | by default | whether the record is kept |
 | `recording.retention` | text or null | by default | how long rows are kept; null when they are not deleted |
-| `states` | list | by default | the stretches, the latest first |
-| `states[].folder` | text | by default | the folder's short name |
-| `states[].state` | text | by default | as in nestbox status, or removed once off the list, or unobserved while the host or nestbox was not running or the record was off |
-| `states[].reason` | text or null | by default | why, as a code such as unreachable or login_invalid, or as exit 1 |
-| `states[].from` | time | by default | when the state began |
-| `states[].until` | time or null | by default | when it ended, which is the next stretch's from; null for the state now |
+| `rows` | list | by default | the stretches, the latest first |
+| `rows[].folder` | text | by default | the folder's short name |
+| `rows[].state` | text | by default | as in nestbox status, or removed once off the list, or unobserved while the host or nestbox was not running or the record was off |
+| `rows[].reason` | text or null | by default | why, as a code such as unreachable or login_invalid, or as exit 1 |
+| `rows[].since` | time | by default | when the state began |
+| `rows[].until` | time or null | by default | when it ended, which is the next stretch's since; null for the state now |
 
 ## `nestbox inbox --json`
 
@@ -644,14 +665,15 @@ List every nestbox settings key with its default, scope, confirmation, effect an
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
-| `keys` | list | by default | every settings key |
-| `keys[].name` | text | by default | the key, as nestbox settings set takes it |
-| `keys[].default` | text | by default | its default as a settings file writes it, or in words: unset, required, the hostname, or [defaults] for the value of the key under defaults |
-| `keys[].scope` | text | by default | whose setting it is: host, folder, entry or rules |
-| `keys[].confirmation` | text | by default | C when a change asks for confirmation, A when it is applied at once |
-| `keys[].effect` | text | by default | when a change takes effect: now, r (the service's next restart), s (each service's next start) or i (when the folder is idle) |
-| `keys[].description` | text | by default | what it is for |
-| `keys[].reserved` | text, may be absent | by default | why it has no effect in this version |
+| `host` | text | by default | this host's name |
+| `rows` | list | by default | every settings key |
+| `rows[].key` | text | by default | the key, as nestbox settings set takes it |
+| `rows[].default` | text or null | by default | its default as a settings file writes it, or in words: unset, required, the hostname, or [defaults] for the value of the key under defaults; null when it is an empty text |
+| `rows[].scope` | text | by default | whose setting it is: host, folder, entry or rules |
+| `rows[].confirm` | true or false | by default | whether a change asks for confirmation; if not, it is applied at once |
+| `rows[].effect` | text | by default | when a change takes effect: now, r (the service's next restart), s (each service's next start) or i (when the folder is idle) |
+| `rows[].what` | text | by default | what it is for |
+| `rows[].reserved` | text or null | `--verbose` | why it has no effect in this version |
 
 ## `nestbox status --json`
 

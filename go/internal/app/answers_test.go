@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
+	"nestbox/internal/extension"
 )
 
 // cannedReply answers every operation with one reply of the warden's.
@@ -88,6 +90,53 @@ func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T)
 			t.Errorf("%s belongs to no query", f)
 		}
 	}
+}
+
+func TestTheAnswersMadeWithoutTheWardenAreAsTheirFormSays(t *testing.T) {
+	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{
+		{Name: "notes", Repository: "https://example.org/notes", Description: "Keeps notes."}}})()
+	for _, c := range commandsNamed("extensions available", "settings keys") {
+		for _, verbose := range []bool{false, true} {
+			args := append(strings.Fields(c.Name), "--json")
+			if verbose {
+				args = append(args, "--verbose")
+			}
+			answer := answerOf(t, nil, args...)
+			if err := docgen.CheckJSON(c, answer, verbose); err != nil {
+				t.Error(err)
+			}
+			var v struct {
+				Schema int
+				Host   string
+				Rows   []map[string]any
+			}
+			if err := json.Unmarshal(answer, &v); err != nil || v.Schema != 2 || v.Host != "studio" || len(v.Rows) == 0 {
+				t.Errorf("%v: %v, %.200s", args, err, answer)
+			}
+		}
+	}
+	var keys struct {
+		Rows []struct{ Key, Default, Scope, Effect, What, Confirm any }
+	}
+	if err := json.Unmarshal(answerOf(t, nil, "settings", "keys", "--json"), &keys); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys.Rows {
+		if k.Key == "backup.destination" && (k.Confirm != true || k.Scope != "host" || k.What == "") || k.Key == "backup.schedule" && k.Confirm != false {
+			t.Errorf("%+v", k)
+		}
+	}
+}
+
+func commandsNamed(names ...string) (out []decl.Command) {
+	for _, d := range Declarations() {
+		for _, c := range d.Commands() {
+			if slices.Contains(names, c.Name) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
 }
 
 func checkAnswers(t *testing.T, c decl.Command, name string, reply []byte) {

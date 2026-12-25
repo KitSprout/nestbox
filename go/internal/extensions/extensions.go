@@ -66,7 +66,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox extensions available", Doc: "List the extensions that nestbox extensions add takes by name."},
 		},
 		Synopsis: "nestbox extensions available",
-		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Available{},
+		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Available{}, Schema: 2,
 		Help: "List the extensions this version of nestbox adds by name, each with what it is for. The list only points to " +
 			"each one's own repository; any other extension is added by its address or its folder.",
 		List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{

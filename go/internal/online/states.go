@@ -51,7 +51,7 @@ type StatesReply struct {
 	Truncated bool       `json:"truncated" doc:"whether rows were left out at the limit"`
 	Total     int        `json:"total" doc:"how many rows match, those left out included"`
 	Recording Recording  `json:"recording" doc:"the settings of this record"`
-	States    []StateRow `json:"states" doc:"the stretches, the latest first"`
+	States    []StateRow `json:"states" as:"rows" doc:"the stretches, the latest first"`
 }
 
 // StateRow is a stretch of one folder in one state.
@@ -59,8 +59,8 @@ type StateRow struct {
 	Folder string     `json:"folder" doc:"the folder's short name"`
 	State  string     `json:"state" doc:"as in nestbox status, or removed once off the list, or unobserved while the host or nestbox was not running or the record was off"`
 	Reason *string    `json:"reason" doc:"why, as a code such as unreachable or login_invalid, or as exit 1"`
-	From   time.Time  `json:"from" doc:"when the state began"`
-	Until  *time.Time `json:"until" doc:"when it ended, which is the next stretch's from; null for the state now"`
+	From   time.Time  `json:"from" as:"since" doc:"when the state began"`
+	Until  *time.Time `json:"until" doc:"when it ended, which is the next stretch's since; null for the state now"`
 }
 
 // stateKept is a state and its reason code.

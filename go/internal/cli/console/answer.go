@@ -160,7 +160,9 @@ func (l layer) value(x decl.FormField, raw json.RawMessage, path string, whole, 
 	}
 	if w, ok := x.Words[s]; ok {
 		s = w
-		raw, _ = json.Marshal(w)
+		if raw, _ = json.Marshal(w); strings.HasPrefix(x.Kind, "true or false") {
+			raw = json.RawMessage(w)
+		}
 	}
 	switch {
 	case s == "", s == zeroTime && strings.HasPrefix(x.Kind, "time"):

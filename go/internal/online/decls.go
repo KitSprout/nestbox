@@ -265,7 +265,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "VERSIONS", Field: "versions"}}}})
 	d.Op(decl.Op{Name: OpStates, Kind: decl.Query, Args: StatesArgs{}, Reply: StatesReply{},
 		Doc: "List when each folder's state changed, newest first: the state, its reason, from when and until when; a time nobody watched is listed as unobserved."})
-	d.Command(decl.Command{Name: "folders states", JSON: StatesReply{}, Brief: "list when folders came online or went offline",
+	d.Command(decl.Command{Name: "folders states", JSON: StatesReply{}, Schema: 2, Brief: "list when folders came online or went offline",
 		Examples: []decl.Example{
 			{Line: "nestbox folders states --folder journal --since 7d", Doc: "See when a folder was offline in the last seven days, and why."},
 			{Line: "nestbox folders states --since 2026-12-01 --limit 0 --json", Doc: "Give a program every change since a date."},
