@@ -2,17 +2,20 @@ package sessions
 
 import (
 	"context"
-	"nestbox/internal/sessions/files"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
 
+	"nestbox/internal/claudecli"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/sessions/files"
 )
 
 // child is one session process under a held service.
@@ -22,13 +25,15 @@ type child struct {
 	start  time.Time
 	// transcript is its transcript copy, "" when none can be told.
 	transcript string
-	// noTurn and noTurnKnown: what the copy says of a turn under way, read
-	// only for a process that never sent a signal.
+	// noTurn and noTurnKnown: whether a turn is under way, by Claude Code or
+	// else by the copy, read only for a process that never sent a signal.
 	noTurn, noTurnKnown bool
-	// copyEnded and copyKnown: what the copy says of the newest turn, read
-	// for a registered session; readAt is when the read began.
+	// copyEnded and copyKnown: whether the newest turn has ended, by Claude
+	// Code or else by the copy, read for a registered session in doubt; readAt
+	// is when the read began.
 	copyEnded, copyKnown bool
 	readAt               time.Time
+	official             bool // Claude Code said so
 	// ctx is the transcript's latest context, read when the copy shows the
 	// turn that began at ctxFor has ended; ctxRead tells a read was made
 	// (ctx.Model is empty when the transcript had no reply).
@@ -56,13 +61,16 @@ type scanIn struct {
 	lay        layout.Layout
 	services   map[int]string // the running services by pid
 	registered map[string]bool
+	doubt      map[string]bool   // the registered sessions whose turn may have ended
 	ctxJobs    map[string]ctxJob // by session id
+	statuses   func(context.Context) (map[int]string, error)
 	configDir  string
 	seen       map[string]known             // the registered sessions' processes as last seen
 	ending     map[string]known             // sessions a SessionEnd ended, start being when
 	logs       map[string]*files.ServiceLog // by folder; used by this worker only
 	copies     files.Copies                 // used by this worker only
 	now        func() time.Time
+	clk        clock.Clock
 }
 
 // scanOut is what a process scan found.
@@ -73,6 +81,10 @@ type scanOut struct {
 	// archived or not by the archive line of that end.
 	endArchived map[string]bool
 	opens       map[string][]files.OpenLine // by folder, the lines saying a session could not open
+	// asked tells whether Claude Code was asked what its sessions do, and
+	// askErr why it gave no answer.
+	asked  bool
+	askErr error
 }
 
 // places are where a session's transcript copy may lie when the
@@ -89,12 +101,26 @@ func sessionDebugLog(lay layout.Layout, folder, id string) string {
 }
 
 // scan finds the Claude Code processes whose parent is a running service
-// and reads what their files say. It runs in a worker.
-func scan(in scanIn) (scanOut, error) {
+// and reads what their files say. Whether a session in doubt is in a turn is
+// asked of Claude Code itself, once for all of them; the transcript copy, whose
+// form Claude Code may change at any time, is read for it only where that gives
+// no answer. It runs in a worker.
+func scan(ctx context.Context, in scanIn) (scanOut, error) {
 	out := scanOut{archived: map[string]bool{}, endArchived: map[string]bool{}, opens: map[string][]files.OpenLine{}}
 	all, err := in.p.List()
 	if err != nil {
 		return out, err
+	}
+	var said map[int]string
+	status := func(pid int) (string, bool) {
+		if !out.asked {
+			out.asked = true
+			actx, cancel := clock.WithTimeout(ctx, in.clk, askWait)
+			said, out.askErr = in.statuses(actx)
+			cancel()
+		}
+		s, ok := said[pid]
+		return s, ok
 	}
 	served := map[string]bool{}
 	for _, f := range in.services {
@@ -125,21 +151,32 @@ func scan(in scanIn) (scanOut, error) {
 			named = lg.Named(id)
 		}
 		k.transcript = files.FindTranscript(named, places(in.lay, folder, id), k.start)
-		if k.transcript != "" {
-			k.readAt = in.now()
-			if t, size, err := in.copies.Turns(k.transcript); err == nil {
-				if in.registered[id] {
-					k.copyEnded, k.copyKnown = t.Ended(), t.Known()
-					if job, ok := in.ctxJobs[id]; ok && k.copyKnown && k.copyEnded {
-						path := files.TranscriptOf(job.transcript, job.localID, job.id, in.configDir)
-						k.ctxFor, k.ctxRead = job.turn, true
-						if path != "" {
-							if fig, err := files.LastContext(path); err == nil {
-								k.ctx = fig
-							}
-						}
+		job, hasJob := in.ctxJobs[id]
+		if in.registered[id] {
+			if in.doubt[id] || hasJob {
+				k.readAt = in.now()
+				if s, ok := status(i.PID); ok {
+					k.copyEnded, k.copyKnown, k.official = s == claudecli.SessionIdle, true, true
+				} else if k.transcript != "" {
+					if t, _, err := in.copies.Turns(k.transcript); err == nil {
+						k.copyEnded, k.copyKnown = t.Ended(), t.Known()
 					}
-				} else {
+				}
+			}
+			if hasJob && k.copyKnown && k.copyEnded {
+				path := files.TranscriptOf(job.transcript, job.localID, job.id, in.configDir)
+				k.ctxFor, k.ctxRead = job.turn, true
+				if path != "" {
+					if fig, err := files.LastContext(path); err == nil {
+						k.ctx = fig
+					}
+				}
+			}
+		} else if in.now().Sub(k.start) >= unregisteredProcessAge {
+			if s, ok := status(i.PID); ok {
+				k.noTurn, k.noTurnKnown = s == claudecli.SessionIdle, true
+			} else if k.transcript != "" {
+				if t, size, err := in.copies.Turns(k.transcript); err == nil {
 					k.noTurn, k.noTurnKnown = files.NoTurnUnderWay(t, size)
 				}
 			}
@@ -181,8 +218,8 @@ func (m *Module) scanProcesses() {
 		m.rescan = true
 		return
 	}
-	in := scanIn{p: m.proc, lay: m.c.Layout(), services: map[int]string{}, registered: map[string]bool{},
-		ctxJobs: map[string]ctxJob{}, configDir: m.c.Layout().ConfigDir, seen: map[string]known{}, logs: map[string]*files.ServiceLog{}, copies: m.copies, now: m.c.Now,
+	in := scanIn{p: m.proc, lay: m.c.Layout(), services: map[int]string{}, registered: map[string]bool{}, doubt: map[string]bool{},
+		ctxJobs: map[string]ctxJob{}, configDir: m.c.Layout().ConfigDir, seen: map[string]known{}, logs: map[string]*files.ServiceLog{}, copies: m.copies, now: m.c.Now, clk: m.c.Clock(),
 		ending: map[string]known{}}
 	for id, cv := range m.ending {
 		in.ending[id] = known{folder: cv.folder, start: cv.endedAt}
@@ -201,10 +238,12 @@ func (m *Module) scanProcesses() {
 			in.logs[f] = m.logs[f]
 		}
 	}
+	in.statuses = m.asker()
 	for id, cv := range m.sessions {
 		in.registered[id] = true
+		in.doubt[id] = inDoubt(cv, m.c.Now())
 		// A turn under way whose copy still shows the one before is no end.
-		if !inTurn(cv.tr, m.c.Now()) && !cv.tr.ContextFor.Equal(cv.tr.PromptAt) {
+		if !cv.askedLately(m.c.Now()) && !inTurn(cv.tr, m.c.Now()) && !cv.tr.ContextFor.Equal(cv.tr.PromptAt) {
 			in.ctxJobs[id] = ctxJob{transcript: cv.transcript, localID: cv.localID, id: cv.id, turn: cv.tr.PromptAt}
 		}
 		if s, ok := m.seen[id]; ok {
@@ -223,8 +262,8 @@ func (m *Module) scanProcesses() {
 		return
 	}
 	m.procBusy = true
-	core.Go(m.c, "sessions_processes", idleDetectBound, in, func(_ context.Context, in scanIn) (scanOut, error) {
-		return scan(in)
+	core.Go(m.c, "sessions_processes", idleDetectBound, in, func(ctx context.Context, in scanIn) (scanOut, error) {
+		return scan(ctx, in)
 	}, func(out scanOut, err error) {
 		m.procBusy = false
 		if err != nil {
@@ -232,6 +271,7 @@ func (m *Module) scanProcesses() {
 				"the session processes could not be listed")
 			m.checkedNow()
 		} else {
+			m.noteAsked(out)
 			m.takeScan(in.services, out)
 		}
 		if m.rescan {
@@ -239,6 +279,65 @@ func (m *Module) scanProcesses() {
 			m.scanProcesses()
 		}
 	})
+}
+
+// inDoubt tells whether a session's turn may have ended with no signal that
+// says so for certain: a Stop that another hook may have blocked, or a turn
+// that has been silent for a while.
+func inDoubt(cv *session, now time.Time) bool {
+	t := cv.tr
+	stopped := !busyActivity(t.Activity) && (t.ActivityBy == "Stop" || t.ActivityBy == "StopFailure")
+	if cv.askedLately(now) {
+		return false
+	}
+	return interrupted(t, now) || stopped && !(cv.copyKnown && cv.copyEnded && !cv.copyAt.Before(t.ActivityAt))
+}
+
+// askedLately tells whether Claude Code said a moment ago that the turn goes
+// on, with no signal since.
+func (cv *session) askedLately(now time.Time) bool {
+	return cv.tr.LastSignalAt.Equal(cv.askFor) && now.Before(cv.askNext)
+}
+
+// asked notes that Claude Code said that the turn goes on: it is asked again
+// after a longer and longer time, as a turn may be silent for minutes while a
+// command runs. A transcript copy costs little and is read at each scan.
+func (cv *session) asked(k child, now time.Time) {
+	if !k.official || k.copyEnded {
+		cv.askNext, cv.askGap = time.Time{}, 0
+		return
+	}
+	if !cv.askFor.Equal(cv.tr.LastSignalAt) {
+		cv.askFor, cv.askGap = cv.tr.LastSignalAt, 0
+	}
+	cv.askNext = now.Add(cv.askGap)
+	cv.askGap = min(max(2*cv.askGap, processScanInterval), askMost)
+}
+
+// asker is the question to Claude Code, by the program and the environment a
+// service has.
+func (m *Module) asker() func(context.Context) (map[int]string, error) {
+	f := m.c.Facts()
+	for _, folder := range f.Folders() {
+		if sp, ok := f.Spec(folder); ok && sp.Exe != "" {
+			return func(ctx context.Context) (map[int]string, error) { return m.statuses(ctx, sp.Exe, sp.Env) }
+		}
+	}
+	return func(context.Context) (map[int]string, error) { return nil, errors.New("no usable Claude Code") }
+}
+
+// noteAsked tells the log once when Claude Code gives no answer, and once when
+// it does again.
+func (m *Module) noteAsked(out scanOut) {
+	if !out.asked || m.statusFailed == (out.askErr != nil) {
+		return
+	}
+	if m.statusFailed = out.askErr != nil; m.statusFailed {
+		m.c.Log().WarnErr("sessions.statuses", logx.Code(out.askErr, "statuses_unreadable"),
+			"Claude Code did not say what its sessions do; their transcripts are read instead")
+		return
+	}
+	m.c.Log().Info("sessions.statuses", "Claude Code says again what its sessions do")
 }
 
 // unchecked tells whether a registered session never seen running has
@@ -274,7 +373,10 @@ func (m *Module) takeScan(services map[int]string, out scanOut) {
 			continue
 		}
 		m.seen[k.id] = known{folder: k.folder, transcript: k.transcript, start: k.start}
-		cv.copyAt, cv.copyKnown, cv.copyEnded = k.readAt, k.copyKnown, k.copyEnded
+		if !k.readAt.IsZero() {
+			cv.copyAt, cv.copyKnown, cv.copyEnded = k.readAt, k.copyKnown, k.copyEnded
+			cv.asked(k, now)
+		}
 		changed := false
 		if k.ctxRead {
 			// The turn's end is judged: its latest context is kept as read.

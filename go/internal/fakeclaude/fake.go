@@ -79,6 +79,9 @@ type Control struct {
 	Login Login `json:"login,omitempty"`
 	// Usage shapes print mode with stream-json input.
 	Usage Usage `json:"usage,omitempty"`
+	// Agents is what `agents --json` prints; empty: the stand-in is a version
+	// without that command.
+	Agents string `json:"agents,omitempty"`
 	// Hang names the commands that never answer: "version", "help",
 	// "auth", "login", "usage". The fake waits until it is killed.
 	Hang []string `json:"hang,omitempty"`
@@ -227,6 +230,9 @@ func Main() {
 		authLogin(c)
 	case (has(args, "-p") || has(args, "--print")) && flag(args, "--input-format") == "stream-json":
 		usageMode(c, args)
+	case args[0] == "agents" && c.Agents != "":
+		begin(c, "agents", args, "")
+		fmt.Println(c.Agents)
 	case args[0] == "remote-control":
 		begin(c, "service", args, "")
 		refuseOptions(checkOptions(effectiveHelp(c), args[1:]))

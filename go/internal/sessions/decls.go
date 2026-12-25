@@ -16,6 +16,11 @@ const (
 	// idleDetectBound: idle is judged within this of a session's work
 	// ending; the checks that judge it run at least this often.
 	idleDetectBound = 10 * time.Second
+	// askWait bounds one question to Claude Code about its sessions, short of
+	// the scan's own bound, so that the transcripts can still be read; askMost
+	// is the longest time between two questions about one silent turn.
+	askWait = 3 * time.Second
+	askMost = 30 * time.Second
 	// idleFallbackAfter: with the transcript copy unreadable, a turn whose
 	// Stop came counts as ended this long after its last signal.
 	idleFallbackAfter = 8 * time.Second

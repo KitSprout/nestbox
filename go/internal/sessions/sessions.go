@@ -8,7 +8,7 @@
 package sessions
 
 import (
-	"nestbox/internal/sessions/files"
+	"context"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/sessions/files"
 	"nestbox/internal/sessions/tokens"
 	"nestbox/internal/store"
 )
@@ -33,10 +34,21 @@ type Option func(*Module)
 // from.
 func WithProc(p proc.Proc) Option { return func(m *Module) { m.proc = p } }
 
+// Statuses asks Claude Code, the program exe run with env, what the sessions on
+// this computer do, by the ids of their processes.
+type Statuses func(ctx context.Context, exe string, env []string) (map[int]string, error)
+
+// WithStatuses replaces the question to Claude Code (tests).
+func WithStatuses(f Statuses) Option { return func(m *Module) { m.statuses = f } }
+
 // Module is the sessions module.
 type Module struct {
-	proc proc.Proc
-	c    core.Core
+	proc     proc.Proc
+	statuses Statuses
+	// statusFailed: the last question to Claude Code had no answer, and the
+	// log says so.
+	statusFailed bool
+	c            core.Core
 
 	sessions map[string]*session // active sessions by id
 	// spoolRead and checked are false after a start until the spool was
@@ -101,6 +113,15 @@ func New(opts ...Option) *Module {
 	m := &Module{proc: proc.System()}
 	for _, o := range opts {
 		o(m)
+	}
+	if m.statuses == nil {
+		m.statuses = func(ctx context.Context, exe string, env []string) (map[int]string, error) {
+			c, err := claudecli.New(exe, append(env[:len(env):len(env)], "DISABLE_TELEMETRY=1"), m.c.Clock(), m.c.Log())
+			if err != nil {
+				return nil, err
+			}
+			return c.Sessions(ctx)
+		}
 	}
 	return m
 }

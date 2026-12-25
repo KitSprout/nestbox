@@ -33,6 +33,11 @@ type session struct {
 	// newest turn at the last look (not stored; read again after a start).
 	copyAt               time.Time
 	copyKnown, copyEnded bool
+	// askNext and askGap: when Claude Code is asked again whether the turn has
+	// ended, after it said that it has not; a new signal clears them.
+	askNext time.Time
+	askGap  time.Duration
+	askFor  time.Time // the signal they are for
 	// ctxRead: the context was read from the transcript since this start
 	// (not stored).
 	ctxRead bool
