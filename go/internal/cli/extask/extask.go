@@ -185,7 +185,7 @@ func claudeText(a extension.Allowed) string {
 // Yes asks a yes or no question; anything else is no, as is the end of the
 // input or an interrupt.
 func (k Asker) Yes(question string) bool {
-	k.Out.Prompt(question + " [y/N] ")
+	k.Out.Question(question)
 	line, ok := k.ReadLine()
 	if !ok {
 		k.Out.Break()
@@ -465,7 +465,7 @@ func (n *asked) messages(name, row string) {
 		cur := max(slices.Index([]string{extension.HandlingData, extension.HandlingTask, extension.HandlingRequest}, s.Handling), 0)
 		i, ok := n.Pick("How does Claude take its messages?", "Information only: nothing is asked of Claude. Handled as I write "+
 			"here: each message comes with your words about what to do with it. Requests: Claude acts on what the message asks, "+
-			"as on a request from another conversation.", items, cur)
+			"as on a request from another conversation. What it replies to a conversation's message is information in every case.", items, cur)
 		switch {
 		case !ok:
 		case items[i] == data:

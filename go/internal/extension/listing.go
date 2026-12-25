@@ -28,7 +28,7 @@ type Listed struct {
 type ListedMessages struct {
 	Send     string   `json:"send" doc:"what it sends, in one line; empty when it only replies"`
 	Folders  []string `json:"folders" doc:"the folders it may send to"`
-	Handling string   `json:"handling" doc:"how a session takes its messages: data, task or request"`
+	Handling string   `json:"handling" doc:"how a session takes the messages it sends of its own accord: data, task or request; its replies are data"`
 	Task     string   `json:"task" doc:"what the user wrote for its messages, for the handling task"`
 	From     *InFrom  `json:"from" doc:"which folders' sessions may send it messages; null when none can"`
 }

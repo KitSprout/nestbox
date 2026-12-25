@@ -65,6 +65,7 @@ func fetchedManifest(version, more, settings string) string {
 			{"name": "put", "kind": "action", "brief": "put", "run": ["./go"]}` + more + `]}`
 }
 
+//gate:slow it plays the whole course of one extension and starts git 45 times; the time is that of the processes
 func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home

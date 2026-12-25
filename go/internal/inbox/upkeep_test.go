@@ -136,10 +136,10 @@ func TestARemovedFolderMarksItsMessagesSkipsItsRulesAndOpensRulesDisabled(t *tes
 	w.open("s", "notes", "1")
 	id := w.mustSend("s", "web", "for web")
 	lines := w.c.Impact("web", core.ImpactRemove)
-	if len(lines) != 2 || !strings.Contains(lines[0], "1 unhandled inbox message") || !strings.Contains(lines[1], "default handler") {
+	if len(lines) != 2 || !strings.Contains(lines[0], "1 unhandled inbox message for it stays in") || !strings.Contains(lines[1], "default handler") {
 		t.Fatalf("impact: %q", lines)
 	}
-	if d := w.c.Impact("web", core.ImpactDisable); len(d) != 1 || !strings.Contains(d[0], "wait") {
+	if d := w.c.Impact("web", core.ImpactDisable); len(d) != 1 || !strings.Contains(d[0], "message for it waits in") {
 		t.Fatalf("disable impact: %q", d)
 	}
 	w.settings(w.h.Layout.FolderSettings, "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n")

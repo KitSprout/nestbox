@@ -41,10 +41,14 @@ func wordProblems(stream, text string) []string {
 // that the terminal wraps.
 var diagnostic = regexp.MustCompile(`^(error|warning): `)
 
+// lonePath is a line that holds one path and nothing else.
+var lonePath = regexp.MustCompile(`^ *[~/]\S*$`)
+
 // widthProblems holds a command's output to the layout rules of its form.
 // Plain form (not a terminal) is never cut or wrapped, so it has no width,
 // but carries no escape code. On a terminal of a given width every line
-// fits it, the one-line diagnostics aside.
+// fits it, the one-line diagnostics aside and a path wider than the terminal,
+// which is not split and has a line of its own.
 func widthProblems(stream, text string, terminal bool, columns int) []string {
 	var out []string
 	if !terminal {
@@ -54,7 +58,7 @@ func widthProblems(stream, text string, terminal bool, columns int) []string {
 		return out
 	}
 	for i, l := range strings.Split(stripEscapes(text), "\n") {
-		if n := utf8.RuneCountInString(l); n > columns && !diagnostic.MatchString(l) {
+		if n := utf8.RuneCountInString(l); n > columns && !diagnostic.MatchString(l) && !lonePath.MatchString(l) {
 			out = append(out, fmt.Sprintf("%s line %d is %d columns wide on a terminal of %d: %s", stream, i+1, n, columns, l))
 		}
 	}
