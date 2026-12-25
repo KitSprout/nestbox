@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/releases"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
@@ -145,9 +146,10 @@ func runSystemService(ctx context.Context, st *state) error {
 
 // restartIfChanged restarts the system service when it ran before this install and
 // the executable bin/nestbox names changed, so the new keeper and warden take
-// over; a system service that was not running started with the new executable.
+// over, or when an install before this one changed it and stopped before its
+// restart; a system service that was not running started with the new executable.
 func restartIfChanged(ctx context.Context, st *state) error {
-	if !st.binChanged || !st.wasRunning {
+	if !st.wasRunning || !st.binChanged && !st.runsOlder(ctx) {
 		return nil
 	}
 	if st.cfg.insideService() {
@@ -163,6 +165,22 @@ func restartIfChanged(ctx context.Context, st *state) error {
 	}
 	st.restarted = true
 	return nil
+}
+
+// runsOlder says whether the running warden is of an earlier version than this
+// install. One that cannot be asked counts as not, and install says so.
+func (st *state) runsOlder(ctx context.Context) bool {
+	if st.cfg.Warden == nil {
+		return false
+	}
+	v, err := st.status(ctx)
+	if err != nil {
+		st.cfg.Log.WarnErr("install.restart", err, "the running nestbox version could not be read; no restart for it")
+		fmt.Fprintf(st.warn, "It is not known which nestbox version runs: %v.\n", err)
+		return false
+	}
+	runs := v.Host.Version
+	return releases.ValidVersion(runs) && releases.ValidVersion(st.cfg.Version) && releases.Compare(runs, st.cfg.Version) < 0
 }
 
 // restartApart asks for the restart of an install inside the system service,

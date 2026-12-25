@@ -200,6 +200,10 @@ type Module struct {
 	keeperAsked          bool
 	asked                *coredecl.UpdateArgs // update now's options, until the check under way ends
 	keeperRetry          bool                 // the next upgrade_keeper asks the keeper to forget its bad list
+	// wardenWaits is the placed version whose trial as the warden waits for
+	// the end of a login renewal or a backup, wardenRetry its retry.
+	wardenWaits string
+	wardenRetry bool
 	// readVer runs a new executable to read its version, readWords the
 	// first words of its commands; tests replace them.
 	readVer   func(ctx context.Context, clk clock.Clock, exe, want string) error

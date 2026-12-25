@@ -302,7 +302,9 @@ type fakeWarden struct {
 	states []string
 	reason string
 	calls  int
-	seen   chan struct{} // a value for each request, for a test that moves the clock
+	// version is the nestbox version the warden says it runs; "": none said.
+	version string
+	seen    chan struct{} // a value for each request, for a test that moves the clock
 }
 
 func (w *fakeWarden) looked() <-chan struct{} { return w.channel() }
@@ -335,7 +337,7 @@ func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, err
 	if !own {
 		reason = w.reason
 	}
-	return api.Reply(map[string]any{"folders": []map[string]any{
+	return api.Reply(map[string]any{"host": map[string]any{"nestbox_version": w.version}, "folders": []map[string]any{
 		{"short": "entry", "state": state, "reason": reason}}})
 }
 

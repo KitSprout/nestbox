@@ -312,6 +312,9 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	} else if err == nil && !m.platform() {
 		m.judgeClash(out.Version, out.Clashes)
 	}
+	if err == nil && out.Outcome != outcomeNew {
+		m.wardenWaits = "" // the version that waited is no longer the one to try
+	}
 	switch {
 	case out.Refused != nil:
 		m.setVersion(out.Version, stateRefused, out.Refused.Reason, "")
@@ -336,8 +339,18 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	m.scheduleCheck()
 }
 
-// upgradeWarden asks the keeper to trial version as the warden.
+// upgradeWarden asks the keeper to trial version as the warden. The exchange
+// would end a login renewal or a backup under way with the warden that runs
+// it: the version waits for their end then, and advance asks.
 func (m *Module) upgradeWarden(v string, retry bool) {
+	if m.c.Facts().RestartBlocked() {
+		if m.wardenWaits != v {
+			m.c.Log().Info("selfupdate.upgrade", "a new warden waits for the end of a login renewal or a backup", "version", v)
+		}
+		m.wardenWaits, m.wardenRetry = v, retry
+		return
+	}
+	m.wardenWaits = ""
 	exe := m.c.Layout().NestboxExe(v)
 	m.c.Log().Info("selfupdate.upgrade", "asking the keeper to trial a new warden", "version", v)
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeWarden, Exe: exe, Version: v, Retry: retry,

@@ -109,9 +109,9 @@ func versionOf(exe string) string {
 // mode, or in off mode for the version update now asked for.
 func (m *Module) mayProceed() bool { return !m.off() || m.forced() }
 
-// advance orders the idle plugin restarts, resolves a refused warden file
-// once the new warden is known-good, and asks for the keeper's trial once
-// every folder is idle.
+// advance orders the idle plugin restarts, in off mode too, resolves a refused
+// warden file once the new warden is known-good, asks for the trial of a
+// warden that waited, and for the keeper's once every folder is idle.
 func (m *Module) advance() {
 	f := m.c.Facts()
 	m.lookAtServices()
@@ -123,9 +123,6 @@ func (m *Module) advance() {
 	if k.KnownGoodWarden == v {
 		m.c.Resolve(codeFileRefused, "", v)
 	}
-	if !m.mayProceed() {
-		return
-	}
 	if m.immediate() {
 		m.restartInTurn()
 	} else {
@@ -136,6 +133,12 @@ func (m *Module) advance() {
 				m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
 			}
 		}
+	}
+	if !m.mayProceed() {
+		return
+	}
+	if m.wardenWaits != "" && !f.RestartBlocked() {
+		m.upgradeWarden(m.wardenWaits, m.wardenRetry)
 	}
 	m.keeperUpgrade(k)
 	if bin, _ := os.Readlink(m.c.Layout().Bin()); m.st.Forced == v && k.Version == v && versionOf(bin) == v && len(m.behind()) == 0 {
