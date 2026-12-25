@@ -158,7 +158,7 @@ func (s *Service) send(call *core.Call) {
 		return
 	}
 	if strings.TrimSpace(a.Text) == "" {
-		badArgs(call, "A message needs a text.")
+		badArgs(call, "A message needs text.")
 		return
 	}
 	var exp time.Time
@@ -237,7 +237,7 @@ func (s *Service) reply(call *core.Call) {
 		return
 	}
 	if strings.TrimSpace(a.Text) == "" {
-		badArgs(call, "A reply needs a text.")
+		badArgs(call, "A reply needs text.")
 		return
 	}
 	from, ok := s.sender(call)
