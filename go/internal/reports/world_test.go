@@ -34,6 +34,7 @@ type world struct {
 	// orgs maps an organisation to its login; calls are the hours counted.
 	orgs     map[string]string
 	countErr error
+	rows     []reportdoc.Counted // counted instead of a call each hour
 	counts   [][2]time.Time
 	loginAsk int
 	// accountsErr is why the accounts cannot be read.
@@ -63,6 +64,9 @@ func (w *world) Start(c core.Core) error {
 	c.Contribute(core.TokenCounter(func(from, to time.Time) core.Count {
 		w.counts = append(w.counts, [2]time.Time{from, to})
 		return func(context.Context) ([]reportdoc.Counted, error) {
+			if w.rows != nil {
+				return slices.Clone(w.rows), w.countErr
+			}
 			var rows []reportdoc.Counted
 			for h := from.Truncate(time.Hour); h.Before(to); h = h.Add(time.Hour) {
 				rows = append(rows, reportdoc.Counted{Organization: "org-w", Tokens: reportdoc.Tokens{Hour: h.UTC().Format(time.RFC3339), Model: "large", Calls: 1}})

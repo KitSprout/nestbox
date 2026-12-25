@@ -1355,6 +1355,10 @@
     "en": "The report holds this host's name, your user name, your accounts with e-mail address, organisation and plan, their usage, the tokens used by hour, account and model, and each folder's days. It holds nothing of your conversations. `report.tokens` turns the count of the tokens off, `nestbox extensions set` the report of one extension.",
     "to": "報告包含這台主機的名稱、你的使用者名稱、你的帳號（電子郵件地址、組織與方案）與帳號的用量、依小時、帳號與模型統計的 token 用量，以及每個資料夾每天的紀錄，不含對話的任何內容。`report.tokens` 可以關閉 token 的統計，`nestbox extensions set` 可以關閉某個擴充功能的報告。"
   },
+  "report/details/2": {
+    "en": "COST USD is an estimate of what the tokens would cost at the API's present prices, as Claude Code keeps them; it is no bill. It reads - where the price of a call is not known.",
+    "to": "COST USD 是依 API 目前的價格（由 Claude Code 保存）估算這些 token 的費用，單位為美元，不是帳單。其中有呼叫的價格未知時，顯示 -。"
+  },
   "report/options/--since <time>": {
     "en": "from this time or this long ago on; a day without it",
     "to": "從這個時間，或這段時間之前，到現在；不指定時是一天"

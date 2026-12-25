@@ -60,9 +60,13 @@ func render(reply json.RawMessage, out decl.Out) error {
 		}
 		return []string{when(u.ReadAt), or(u.Login, ""), strings.Join(used, ", ")}
 	})
-	part(out, "Tokens", summed(r.Tokens), []string{"LOGIN", "MODEL", "CALLS", "INPUT", "OUTPUT", "CACHE WRITE", "CACHE READ"}, func(t reportdoc.Tokens) []string {
+	part(out, "Tokens", summed(r.Tokens), []string{"LOGIN", "MODEL", "CALLS", "INPUT", "OUTPUT", "CACHE WRITE", "CACHE READ", "COST USD"}, func(t reportdoc.Tokens) []string {
 		n := func(v int64) string { return fmt.Sprint(v) }
-		return []string{or(t.Login, ""), t.Model, n(t.Calls), n(t.Input), n(t.Output), n(t.CacheWrite5m + t.CacheWrite1h), n(t.CacheRead)}
+		cost := ""
+		if t.CostUSD != nil {
+			cost = fmt.Sprintf("%.2f", *t.CostUSD)
+		}
+		return []string{or(t.Login, ""), t.Model, n(t.Calls), n(t.Input), n(t.Output), n(t.CacheWrite5m + t.CacheWrite1h), n(t.CacheRead), cost}
 	})
 	part(out, "Folders", r.FolderDays, []string{"DAY", "FOLDER", "RESTARTS", "OFFLINE", "UNOBSERVED"}, func(d reportdoc.FolderDay) []string {
 		span := func(s int64) string { return textfmt.Measured(time.Duration(s) * time.Second) }
@@ -78,7 +82,7 @@ func summed(p reportdoc.Part[reportdoc.Tokens]) reportdoc.Part[reportdoc.Tokens]
 		k := [2]string{or(t.Login, ""), t.Model}
 		s := at[k]
 		if s == nil {
-			s = &reportdoc.Tokens{Login: t.Login, Model: t.Model}
+			s = &reportdoc.Tokens{Login: t.Login, Model: t.Model, CostUSD: new(float64)}
 			at[k] = s
 		}
 		s.Calls += t.Calls
@@ -87,6 +91,7 @@ func summed(p reportdoc.Part[reportdoc.Tokens]) reportdoc.Part[reportdoc.Tokens]
 		s.CacheWrite5m += t.CacheWrite5m
 		s.CacheWrite1h += t.CacheWrite1h
 		s.CacheRead += t.CacheRead
+		s.CostUSD = together(s.CostUSD, t.CostUSD)
 	}
 	p.Rows = nil
 	for _, s := range at {

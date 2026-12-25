@@ -120,6 +120,8 @@ type Tokens struct {
 	CacheWrite5m int64   `json:"cache_write_5m" doc:"the tokens written to the cache for five minutes"`
 	CacheWrite1h int64   `json:"cache_write_1h" doc:"the tokens written to the cache for an hour"`
 	CacheRead    int64   `json:"cache_read" doc:"the tokens read from the cache"`
+	// With a price missing it is null: a sum without that call would look whole.
+	CostUSD *float64 `json:"cost_usd" doc:"an estimate of what the calls would cost at the API's present prices, in US dollars; no bill; null when a price is not known"`
 }
 
 // FolderDay is one folder's day. Its key is folder and day.

@@ -321,6 +321,7 @@ This is what an extension with a report is given on standard input. Its form may
 | `tokens.rows[].cache_write_5m` | number | by default | the tokens written to the cache for five minutes |
 | `tokens.rows[].cache_write_1h` | number | by default | the tokens written to the cache for an hour |
 | `tokens.rows[].cache_read` | number | by default | the tokens read from the cache |
+| `tokens.rows[].cost_usd` | number or null | by default | an estimate of what the calls would cost at the API's present prices, in US dollars; no bill; null when a price is not known |
 | `folder_days` | object | by default | each folder's days that the period touches |
 | `folder_days.state` | text | by default | ok, off (it is turned off) or unavailable (it could not be read) |
 | `folder_days.reason` | text or null | by default | why it could not be read, as a code |

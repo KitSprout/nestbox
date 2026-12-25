@@ -451,6 +451,8 @@ Show the report of this host as an extension that asks for it is given it, and w
 
 The report holds this host's name, your user name, your accounts with e-mail address, organisation and plan, their usage, the tokens used by hour, account and model, and each folder's days. It holds nothing of your conversations. `report.tokens` turns the count of the tokens off, `nestbox extensions set` the report of one extension.
 
+COST USD is an estimate of what the tokens would cost at the API's present prices, as Claude Code keeps them; it is no bill. It reads - where the price of a call is not known.
+
 Kind: query.
 
 | Option | Does |

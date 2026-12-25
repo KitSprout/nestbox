@@ -263,14 +263,15 @@ A report has `schema`, `kind` (`report`), `since` and `until`, `every`, `time_zo
 | --- | --- | --- |
 | `logins` | whose each account is: e-mail address, organisation, plan | `login` |
 | `usage` | readings of the accounts' limits: the newest one before the period, each that differs from the one before it, and the newest | `login`, `read_at` |
-| `tokens` | the calls and tokens by hour, account and model | `hour`, all its rows together |
+| `tokens` | the calls, the tokens and an estimate of their cost by hour, account and model | `hour`, all its rows together |
 | `folder_days` | each folder's restarts, time offline and time unobserved, by day | `folder`, `day` |
 
 [JSON](json.md#nestbox-report---json) lists every field. What a receiver has to know:
 
 - **One rule keeps it right: what a report has under a key replaces all you kept of the same `host.id` under that key.** The same report can come twice, when the computer stopped before it was noted as taken, a live report has the hour under way each time, and the user can have a period given again. An hour given again is counted from the transcripts that are still there, so a period older than about a month can come back smaller. `host.id` stays when the computer is renamed.
 - `state` is `ok`, `off` (the user turned that record off) or `unavailable` (it could not be read, `reason` says why). In the last two `rows` is empty, which does not mean that nothing was used. An hour of tokens that could not be read comes with a later report, so rows can be older than `since`.
-- An hour of tokens is whole once it has been over for ten minutes. The tokens are somewhat too low: what Claude Code asks beside a conversation, such as reading a page, stands in no transcript. Uncached `input` misses most. Compare computers and accounts by cost, over weeks. A report holds no prices.
+- An hour of tokens is whole once it has been over for ten minutes. The tokens are somewhat too low: what Claude Code asks beside a conversation, such as reading a page, stands in no transcript. Uncached `input` misses most. Compare computers and accounts by cost, over weeks.
+- `cost_usd` of a row of tokens is an estimate of what its calls would cost at the API's present prices, in US dollars. It is no bill, least of all for a subscription. The prices are those Claude Code keeps on that computer when the report is made, so an hour given again can come back with another cost. It is `null` when a price is not known: count such a row's tokens, and do not take its cost for nothing.
 - A `plan` is what Claude Code on that computer calls it, and two computers on one account can differ for a while after a change. Take the newest of each computer, and show both where they differ; `null` means that it did not say.
 - The first report covers seven days. On one busy computer that was 67 KB, and thirty days 311 KB.
 - Not in it: anything of a conversation, a folder's path, events.

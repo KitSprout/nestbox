@@ -31,8 +31,8 @@ func write(t *testing.T, path, text string, flag int, when time.Duration) {
 // same has r count what a reader that knows nothing yet counts.
 func same(t *testing.T, r *Reader, root, when string, from, to time.Duration) []Row {
 	t.Helper()
-	got, own, err := r.Count(context.Background(), root, nine.Add(from), nine.Add(to))
-	fresh, freshOwn, freshErr := new(Reader).Count(context.Background(), root, nine.Add(from), nine.Add(to))
+	got, own, err := r.Count(context.Background(), root, nine.Add(from), nine.Add(to), nil)
+	fresh, freshOwn, freshErr := new(Reader).Count(context.Background(), root, nine.Add(from), nine.Add(to), nil)
 	if !reflect.DeepEqual(got, fresh) || own != freshOwn || errors.Is(err, ErrForm) != errors.Is(freshErr, ErrForm) || (err == nil) != (freshErr == nil) {
 		t.Fatalf("%s:\n%+v %v %v\nfrom the beginning\n%+v %v %v", when, got, own, err, fresh, freshOwn, freshErr)
 	}
@@ -89,7 +89,7 @@ func TestALineInAnotherFormFailsTheCountsOfItsHourAlone(t *testing.T) {
 	bad := strings.Replace(answer("m2", "s1", at(2*time.Minute), "large", 0, 1, 0, 0, 0), `"output_tokens":1,`, ``, 1)
 	write(t, path, bad+"\n", os.O_APPEND, 3*time.Minute)
 	for range 2 {
-		if _, _, err := r.Count(context.Background(), root, nine, nine.Add(time.Hour)); !errors.Is(err, ErrForm) {
+		if _, _, err := r.Count(context.Background(), root, nine, nine.Add(time.Hour), nil); !errors.Is(err, ErrForm) {
 			t.Fatalf("%v", err)
 		}
 	}

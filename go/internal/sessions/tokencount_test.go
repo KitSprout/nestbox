@@ -127,3 +127,47 @@ func TestACountInAFormNotKnownSaysSo(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestTheCostIsAtThePricesClaudeCodeKeepsAndWithoutThemTheTokensAreGivenAllTheSame(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.336", nil)
+	hour := w.Clock.Now().UTC().Truncate(time.Hour)
+	path := filepath.Join(w.Layout.ConfigDir, "projects", "-srv-web", "s1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"type":"assistant","sessionId":"s1","timestamp":"`+hour.Add(20*time.Minute).Format(time.RFC3339)+
+		`","message":{"id":"m1","model":"large","usage":{"speed":"standard","input_tokens":1000,"output_tokens":2000,"cache_read_input_tokens":0,`+
+		`"cache_creation_input_tokens":0}}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, hour, hour); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range []struct {
+		file string
+		want float64 // 0: not known
+		logs int     // so far
+	}{
+		{"", 0, 1},
+		{`{"additionalModelCostsCache":{"large":{"inputTokens":100,"outputTokens":200}}}`, 0.5, 1},
+		{`{"additionalModelCostsCache":{"large":{"inputTokens":200,"outputTokens":400}}}`, 1, 1},
+		{`{"additionalModelCostsCache":{"small":{"inputTokens":200,"outputTokens":400}}}`, 0, 1},
+		{`{"additionalModelCostsCache":"later"}`, 0, 2},
+		{`{"additionalMod`, 0, 3},
+	} {
+		if c.file != "" {
+			if err := os.WriteFile(w.Layout.GlobalConfig(), []byte(c.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err := core.CountTokens(w.c, hour, hour.Add(time.Hour))(context.Background())
+		if err != nil || len(rows) != 1 || rows[0].Output != 2000 || (rows[0].CostUSD != nil) != (c.want != 0) ||
+			c.want != 0 && *rows[0].CostUSD != c.want {
+			t.Errorf("%d: %+v %v", i, rows, err)
+		}
+		if n := len(w.Logs.Find("", "sessions.prices", "", "")); n != c.logs {
+			t.Errorf("%d: %d lines in the log, want %d", i, n, c.logs)
+		}
+	}
+}
