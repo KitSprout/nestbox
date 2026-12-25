@@ -1052,14 +1052,14 @@
     "to": "主機、資料夾，以及需要你處理的事件。"
   },
   "status/help": {
-    "en": "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json shows all, with where and when each was read); <name> shows one folder.",
-    "to": "顯示主機、每個資料夾，以及需要你處理的未關閉事件；-v 顯示完整狀態：列出每個值，正常的只計數不顯示（--json 全部顯示，並附上讀取的來源與時間）；<name> 顯示一個資料夾。"
+    "en": "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); <name> shows one folder.",
+    "to": "顯示主機、每個資料夾，以及需要你處理的未關閉事件；-v 顯示完整狀態：列出每個值，正常的只計數不顯示（--json 也是精簡形式，加上 --verbose 則全部顯示，並附上讀取的來源與時間）；<name> 顯示一個資料夾。"
   },
   "status/details/1": {
     "en": "STATE is online, starting, down, disabled, missing (the path does not exist), needs_action (a cause only you can clear) or unknown (the state could not be read). REASON gives the cause in a few words, and EVENTS counts the folder's open events; `nestbox events` says what to do about them.",
     "to": "STATE 有 online（在線）、starting（啟動中）、down（離線）、disabled（已停用）、missing（路徑不存在）、needs_action（原因只有你能排除）或 unknown（無法讀取狀態）。REASON 用幾個字說明原因，EVENTS 是資料夾未關閉事件的數量；該怎麼處理請看 `nestbox events`。"
   },
-  "status/options/-v": {
+  "status/options/-v, --verbose": {
     "en": "the full status",
     "to": "完整狀態"
   },

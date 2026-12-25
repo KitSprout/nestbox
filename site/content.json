@@ -164,7 +164,7 @@
   "commands-page.kind-change": "says what it will do, and asks where a confirmation is needed",
   "commands-page.kind-confirm": "answers a change that waits",
   "commands-page.kind-install": "sets up or removes Nestbox itself",
-  "commands-page.shared": "Every command also takes <code>--json</code> (output for a program), <code>--plain</code> (no bold, nothing cut or wrapped) and <code>--help</code>. Most queries take <code>--fields &lt;a,b,c&gt;</code> with <code>--json</code>, to print only those fields.",
+  "commands-page.shared": "Every command also takes <code>--json</code> (output for a program), <code>--plain</code> (no bold, nothing cut or wrapped) and <code>--help</code>. Most queries take <code>--fields &lt;a,b,c&gt;</code> with <code>--json</code>, to print only those fields, and those that hold more than their usual answer take <code>--verbose</code>, to print all of them.",
   "commands-page.heading": "Commands",
   "care.every-event": "Every event, and what to do",
   "commands.events": "Every event and what to do about it",

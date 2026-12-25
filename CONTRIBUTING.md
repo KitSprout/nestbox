@@ -78,7 +78,8 @@ Update everything the change reaches in the same pull request:
 
   Without `NESTBOX_WRITE_DOCS=1` the same test fails when the documents and the declarations differ.
 - **The expected outputs** in `go/internal/app/testdata/`: `everyday/` is written by hand and changes with the
-  command's output; `views/` is rewritten from a run with `NESTBOX_WRITE_VIEWS=1`. Both are described in
+  command's output; `views/` is rewritten from a run with `NESTBOX_WRITE_VIEWS=1`, and `answers/`, the queries' JSON, with
+  `NESTBOX_WRITE_ANSWERS=1`. All are described in
   [docs/development.md](docs/development.md#expected-outputs).
 - **The READMEs and the product page.** `README.md` and `README.zh-TW.md` change together, at the same place, with the
   same commands, options and paths; so do the page's `site/content.json` and `site/content.zh-TW.json`. The
