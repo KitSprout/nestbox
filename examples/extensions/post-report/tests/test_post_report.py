@@ -102,6 +102,12 @@ class PostReport(unittest.TestCase):
         self.assertEqual(self.calls(), {})
         self.assertEqual(self.send(url, REPORT, 'secret').returncode, 0)
 
+    def test_the_totals_are_the_calls_and_each_kind_of_token(self):
+        self.send(self.serve(), REPORT)
+        db = receiver.open_file(self.file)
+        self.addCleanup(db.close)
+        self.assertEqual(dict(receiver.totals(db))[('laptop', 'dana@example.com', 'large')], [2, 1, 20, 3, 100])
+
     def test_the_receiver_starts_without_asking_for_the_name_of_its_address(self):
         # Where nothing answers for it, that takes half a minute.
         with mock.patch('socket.getfqdn', side_effect=AssertionError('asked for the name')):

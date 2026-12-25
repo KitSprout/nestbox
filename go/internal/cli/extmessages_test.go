@@ -369,3 +369,23 @@ func TestSettingAnExtensionThatOnlyAnswersLeavesTheSubscriptionsToItAlone(t *tes
 		t.Errorf("a subscription was changed: %v", w.saved)
 	}
 }
+
+// Its answers come in by the same subscription, so that stays.
+func TestAnExtensionInPlaceThatOnlyAnswersFromNowOnMayNoLongerSendByItself(t *testing.T) {
+	env := demo(t, nil)
+	w := &messagesWarden{into: []string{"web"}}
+	env.Client = w
+	put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
+		From: extension.Allowed{All: true}, Handling: extension.HandlingTask, Task: "tell me", Subscribe: []extension.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+	put(chatHead + `, "messages": {` + chatTake + `}}`)
+	if code, out, errOut := manage(env, nil, "extensions", "update", "chat"); code != 0 {
+		t.Fatalf("update: %d %s%s", code, out, errOut)
+	}
+	s, ok := extension.SendingOf(env.Layout, "chat")
+	if !ok || len(s.Folders) != 0 || s.Task != "" || !s.From.All || s.Credential == "" || len(s.Subscribe) != 1 {
+		t.Errorf("what is kept for its messages: %v %+v", ok, s)
+	}
+	if len(w.saved) != 0 {
+		t.Errorf("a subscription was changed: %v", w.saved)
+	}
+}

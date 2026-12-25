@@ -612,7 +612,7 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 	m.c.Log().Info("inbox.subscribe", "a session's own subscription changed", "session", session, "items", len(items))
 	if call.Tool != "" {
 		b, _ := json.Marshal(items)
-		text := "Subscribed by the session itself: " + string(b) + ", beside its folder."
+		text := "Subscribed by the session itself, in addition to its folder: " + string(b) + "."
 		if s := heldText(subs, all, "at the user's next turn", "when this session starts again"); add && s != "" {
 			text += " With at: " + s + "." + asksAt(m.c.Settings(), subs, all, "The user is asked once they have")
 		}

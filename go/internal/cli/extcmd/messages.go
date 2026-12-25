@@ -66,7 +66,7 @@ func delivery(r *console.Run, name string, folders []string) (extension.Delivery
 func messagesReady(r *console.Run, name, what string) (extension.DeliveryReply, *api.Error) {
 	d, e := delivery(r, name, nil)
 	if e != nil {
-		return d, &api.Error{Code: e.Code, Exit: e.Exit, Message: fmt.Sprintf("%s has messages, which nestbox sets up while "+
+		return d, &api.Error{Code: e.Code, Exit: e.Exit, Message: fmt.Sprintf("nestbox sets up the messages of %s while "+
 			"it runs, and it does not answer (%s); nothing was %s", name, strings.TrimSuffix(e.Message, "."), what)}
 	}
 	return d, nil

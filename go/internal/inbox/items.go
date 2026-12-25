@@ -312,6 +312,7 @@ func (m *Module) startHandover(c core.Core) {
 		}
 	}))
 	m.takeBack()
+	m.settleFailures()
 	m.hand.Look()
 }
 

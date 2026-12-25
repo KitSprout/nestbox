@@ -97,8 +97,12 @@ func Carry(rec Record, m *Manifest) Record {
 		}
 	}
 	rec.Settings, rec.Allowed = settings, allowed
-	if m.Messages == nil {
+	switch {
+	case m.Messages == nil:
 		rec.Messages = nil
+	case rec.Messages != nil:
+		s := rec.Messages.Under(m.Messages)
+		rec.Messages = &s
 	}
 	if m.Report == nil {
 		rec.Report = nil
