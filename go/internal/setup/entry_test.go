@@ -176,9 +176,9 @@ func TestTheEntryIsNotAskedAgainOnceSetupIsComplete(t *testing.T) {
 	m.mustRun()
 	asked := m.warden.asked()
 	m.mustRun()
-	// The entry step does not run again; the rerun asks once, for the line
-	// that says how the entry is.
-	if m.warden.asked() != asked+1 || !strings.Contains(m.out.String(), "nestbox is already installed") {
+	// The entry step does not run again; the rerun asks which version runs,
+	// and once more for the line that says how the entry is.
+	if m.warden.asked() != asked+2 || !strings.Contains(m.out.String(), "nestbox is already installed") {
 		t.Fatalf("a rerun asked the warden about the entry %d times:\n%s", m.warden.asked()-asked, m.out)
 	}
 }

@@ -62,28 +62,38 @@ func (w socketWarden) Call(ctx context.Context, req api.Request) (api.Response, 
 	return resp, err
 }
 
-// entryView is what install reads of the status: the entry's state.
-type entryView struct {
+// statusView is what install reads of the status: the version of the running
+// warden and the entry's state.
+type statusView struct {
+	Host struct {
+		Version string `json:"nestbox_version"`
+	} `json:"host"`
 	Folders []map[string]any `json:"folders"`
+}
+
+// status asks the warden for the status.
+func (st *state) status(ctx context.Context) (v statusView, err error) {
+	req, err := api.NewRequest("status", "install", nil)
+	if err != nil {
+		return v, err
+	}
+	req.TTY = true
+	resp, err := st.cfg.Warden.Call(ctx, req)
+	if err != nil {
+		return v, err
+	}
+	err = resp.DecodeData(&v)
+	return v, err
 }
 
 // entryState asks the warden for the status and returns the host entry's
 // state and reason. A warden that cannot be reached is the state "no warden".
 func (st *state) entryState(ctx context.Context) (state, reason string, err error) {
-	req, err := api.NewRequest("status", "install", nil)
-	if err != nil {
-		return "", "", err
-	}
-	req.TTY = true
-	resp, err := st.cfg.Warden.Call(ctx, req)
+	v, err := st.status(ctx)
 	if errors.Is(err, api.ErrNoWarden) {
 		return "no warden", "the warden is not answering yet", nil
 	}
 	if err != nil {
-		return "", "", err
-	}
-	var v entryView
-	if err := resp.DecodeData(&v); err != nil {
 		return "", "", err
 	}
 	for _, f := range v.Folders {

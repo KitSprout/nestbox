@@ -54,8 +54,9 @@ func (m *host) waitEntryOnline(what string, cond func(map[string]any) bool) {
 
 // questionPrompt is the end of the yes/no question a terminal change asks, or
 // of a question with a value shown.
-// questionPrompt ends a question, or the key line of a menu.
-var questionPrompt = regexp.MustCompile(`\[y/N\] |\]: $|Esc cancel\x1b\[22m\r*\n$`)
+// questionPrompt ends a question, the prompt for a login's code, or the key
+// line of a menu.
+var questionPrompt = regexp.MustCompile(`\[y/N\] |give none\): $|\]: $|Esc cancel\x1b\[22m\r*\n$`)
 
 // confirmAtTerminal runs a change command on a pseudo-terminal, as a person
 // at the host does, and answers yes to the question it asks. It returns the
@@ -73,6 +74,13 @@ func (m *host) confirmAtTerminal(args ...string) string {
 // judges: it returns the output (standard output and error as the terminal
 // shows them) and the exit status.
 func (m *host) onTerminal(args ...string) (string, int) {
+	m.t.Helper()
+	return m.onTerminalHeld(nil, args...)
+}
+
+// onTerminalHeld is onTerminal for a person who answers the question only once
+// answer is closed; nil: at once.
+func (m *host) onTerminalHeld(answer <-chan struct{}, args ...string) (string, int) {
 	m.t.Helper()
 	ctx, cancel := clock.WithTimeout(context.Background(), realClock, commandTime)
 	defer cancel()
@@ -113,11 +121,14 @@ func (m *host) onTerminal(args ...string) (string, int) {
 			if !typed {
 				if questionPrompt.MatchString(out.String()) {
 					typed = true
-					answer := m.termAnswer
-					if answer == "" {
-						answer = "y"
+					if answer != nil {
+						<-answer
 					}
-					_, _ = tty.Write([]byte(answer + "\n"))
+					text := m.termAnswer
+					if text == "" {
+						text = "y"
+					}
+					_, _ = tty.Write([]byte(text + "\n"))
 				}
 			}
 			if err != nil {

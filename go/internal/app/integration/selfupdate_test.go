@@ -265,6 +265,47 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 	}
 }
 
+// An update asked for while a login renewal waits for its code: the exchange
+// of the warden, which would end the renewal, waits until the code is typed;
+// then the update goes on by itself.
+func TestAnUpdateDuringALoginRenewalWaitsForItsEnd(t *testing.T) {
+	scenario(t)
+	b, err := os.ReadFile(versioned[newVersion])
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, records := installedWith(t, func(s *fakerelease.NestboxSite) { s.Publish(newVersion, b) }, func(m *host, records string) {
+		folderServices(t, m, records, "web")
+		m.confirmAtTerminal("settings", "set", "update.nestbox", "off")
+	})
+	m.waitFolderOnline("web")
+	m.termAnswer = "good" // the stand-in's login code
+	paste, renewed := make(chan struct{}), make(chan string, 1)
+	go func() {
+		defer close(renewed)
+		out, _ := m.onTerminalHeld(paste, "login", "renew")
+		renewed <- out
+	}()
+	if !eventually(func() bool { return strings.Contains(m.logLines("login.renew"), "waiting for the code") }) {
+		close(paste)
+		t.Fatalf("the renewal did not begin: %s\n%s", <-renewed, m.logLines("login"))
+	}
+	warden := m.wardenPID()
+	m.confirmAtTerminal("update", "run")
+	waits := eventually(func() bool {
+		return strings.Contains(m.logLines("selfupdate.upgrade"), "waits for the end of a login renewal")
+	})
+	if pid := m.wardenPID(); !waits || pid != warden {
+		t.Errorf("the renewal's warden %d; now %d, the update waits %v\n%s", warden, pid, waits, m.logLines("selfupdate", "keeper."))
+	}
+	close(paste)
+	if out := <-renewed; !strings.Contains(out, "Renewal done") {
+		t.Errorf("the renewal ended with:\n%s\n%s", out, m.logLines("login"))
+	}
+	m.everyServiceOn(newVersion, records)
+	m.stopSystemService()
+}
+
 // A newer version put in place of an older one, as install does it: the
 // keeper that starts holds the old version's launch specs and starts every
 // service with the new ones, with nestbox's own updates off too.
