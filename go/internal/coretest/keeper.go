@@ -34,7 +34,7 @@ type Receiver interface {
 // service that is not running.
 //
 // A service's process is a pid of its own and nothing else: a stop ends it at
-// once, so the stop mode, the stop grace, the restart delays after a crash
+// once (or with EndStopped, when Lingers is set), so the stop mode, the stop grace, the restart delays after a crash
 // and the spacing of first starts are not modelled. Its output is what a test
 // gives with Output, kept per folder across runs with a mark where each of
 // the last four runs begins, as the keeper's output buffers are.
@@ -45,6 +45,7 @@ type FakeKeeper struct {
 	to      Receiver
 	sent    []ipc.Message // what the warden sent, in order
 	Silent  bool          // answer nothing: a hung keeper
+	Lingers bool          // a service that is stopped runs on until EndStopped
 	Refuse  string        // answer every message but hello with this error (a warden on trial before its hello)
 	Version string        // its version, and the known-good warden's it names
 	// KnownGood, when set, is the known-good warden's version it names
@@ -84,6 +85,8 @@ type fakeSup struct {
 	state    string
 	total    int
 	asked    bool // the last run ended because the keeper was asked to end it
+	ending   bool // it was stopped and lingers; replace says it is to start again
+	replace  bool
 }
 
 // NewFakeKeeper returns a keeper with nothing running, of version "1.0.0",
@@ -245,6 +248,17 @@ func (k *FakeKeeper) Hello() {
 	k.flush()
 }
 
+// StartAgain makes the keeper one that has just started, as after a reboot or
+// once it has replaced itself: it holds the desired state it stored and runs
+// nothing, until a warden gives it a state.
+func (k *FakeKeeper) StartAgain() {
+	k.mu.Lock()
+	k.services, k.sups = map[string]ipc.ServiceProc{}, map[string]*fakeSup{}
+	k.held, k.listed, k.outputs = map[string]bool{}, map[string]bool{}, map[string]*fakeOutput{}
+	k.to, k.out = nil, nil
+	k.mu.Unlock()
+}
+
 // Records keeps pending records for the next warden hello, as the keeper
 // keeps what happens while no warden listens.
 func (k *FakeKeeper) Records(recs ...ipc.Record) {
@@ -396,6 +410,10 @@ func (k *FakeKeeper) setHeld(s *fakeSup, v bool) {
 // stopped ends the running service at once; replace says it was stopped to be
 // started again, which a held or disabled folder is not.
 func (k *FakeKeeper) stopped(s *fakeSup, replace bool) {
+	if k.Lingers {
+		s.ending, s.replace = true, replace
+		return
+	}
 	s.pid = 0
 	code := 0
 	s.asked = true
@@ -411,6 +429,27 @@ func (k *FakeKeeper) stopped(s *fakeSup, replace bool) {
 	} else {
 		k.emit(s, ipc.StateStopped, &code)
 	}
+}
+
+// EndStopped ends the services that linger, and from now on a stop ends a
+// service at once again.
+func (k *FakeKeeper) EndStopped() {
+	k.mu.Lock()
+	k.Lingers = false
+	var folders []string
+	for f, s := range k.sups {
+		if s.ending {
+			folders = append(folders, f)
+		}
+	}
+	slices.Sort(folders)
+	for _, f := range folders {
+		s := k.sups[f]
+		s.ending = false
+		k.stopped(s, s.replace)
+	}
+	k.mu.Unlock()
+	k.flush()
 }
 
 func (k *FakeKeeper) launch(s *fakeSup) {

@@ -273,8 +273,8 @@ func (k *keeper) stopTrialWatchdog() {
 
 // keeperTrialHealth is the keeper trial's part of each health request, before
 // the reply. On the new keeper: bin/nestbox resolving to it ends the trial;
-// otherwise the first health it answers starts its 10 minutes, and the first
-// one it answers at least 10 minutes later (the keeper's clock and
+// otherwise the first health it answers starts its trial time, and the first
+// one it answers at least that time later (the keeper's clock and
 // TimerScale) makes the trial stable, saved and reported in that reply.
 func (k *keeper) keeperTrialHealth() {
 	t := k.st.KeeperTrial

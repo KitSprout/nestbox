@@ -4,10 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
@@ -46,7 +48,7 @@ func TestTheTrialsTimeIsGivenToTheKeeperWithEachTrial(t *testing.T) {
 	e := newEnv(t, setup{})
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.updateNow()
-	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) != 1 || trialOf(up[0]) != "10m0s" {
+	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) != 1 || trialOf(up[0]) != "2m0s" {
 		t.Fatalf("upgrade_warden %+v", up)
 	}
 	n := newEnv(t, setup{})
@@ -113,8 +115,8 @@ func TestASwitchIsShownWithItsEndUntilBinMoves(t *testing.T) {
 	e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHealthReply, Version: "1.0.0", KnownGoodWarden: "1.0.0",
 		WardenTrialEnds: e.Clock.Now().Add(4 * time.Minute)})
 	e.Settle()
-	if got := e.switchText(); got != at(14*time.Minute) {
-		t.Errorf("the warden's trial: %q, want %q", got, at(14*time.Minute))
+	if got := e.switchText(); got != at(6*time.Minute) {
+		t.Errorf("the warden's trial: %q, want %q", got, at(6*time.Minute))
 	}
 	if u := e.nestboxUpdate(); u["switching_to"] != "1.1.0" || u["switching_done_at"] == "" {
 		t.Errorf("fields %v", u)
@@ -131,6 +133,79 @@ func TestASwitchIsShownWithItsEndUntilBinMoves(t *testing.T) {
 	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Stable: true})
 	if got := e.switchText(); strings.Contains(got, "switching") {
 		t.Errorf("after bin moved: %q", got)
+	}
+}
+
+// With bin/nestbox at the new version, a service that still runs the one
+// before is named in the update list, its JSON and the status.
+func TestAServiceStillOnTheEarlierVersionIsNamedUntilItRunsTheNewOne(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{})
+	e.binAt("1.0.0")
+	e.busy(true, "a", core.EntryFolder)
+	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Stable: true})
+	if got, want := e.switchText(), "another version still runs in a, entry"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if u := e.nestboxUpdate(); !slices.Equal(u["other_version_in"].([]string), []string{"a", core.EntryFolder}) {
+		t.Errorf("fields %v", u)
+	}
+	if v := e.w.c.Status().Folders["a"]["other_nestbox_version"].Value; v != "1.0.0" {
+		t.Errorf("a's field %v", v)
+	}
+	e.busy(false, "a", core.EntryFolder)
+	if got := e.switchText(); strings.Contains(got, "another version") {
+		t.Errorf("once they run it: %q", got)
+	}
+	if u := e.nestboxUpdate(); len(u["other_version_in"].([]string)) != 0 {
+		t.Errorf("fields %v", u)
+	}
+	if v := e.w.c.Status().Folders["a"]["other_nestbox_version"].Value; v != "" {
+		t.Errorf("a's field %v", v)
+	}
+}
+
+// The options of update run hold until every service runs the new version,
+// one that is ending for it or has not started yet included.
+func TestUpdateRunsOptionsEndOnlyOnceEveryServiceRunsTheNewVersion(t *testing.T) {
+	t.Parallel()
+	inUpdate := func() *env {
+		e := updated(t, setup{})
+		e.binAt("1.1.0")
+		e.m.st.Forced, e.m.st.Opts = "1.1.0", coredecl.UpdateArgs{Now: true, NoTrial: true}
+		return e
+	}
+
+	e := inUpdate()
+	e.Keeper.Lingers = true
+	e.busy(true, "a") // a change: the services are asked to restart
+	e.health("1.1.0", "1.1.0", nil)
+	if specs, _, _ := e.Keeper.State(); specs["a"].SpecID == e.Keeper.Services()[0].SpecID {
+		t.Fatal("the keeper does not hold a's new spec")
+	}
+	if !e.m.st.Opts.Now {
+		t.Error("the options are gone while a service on the earlier version ends")
+	}
+	e.Keeper.EndStopped()
+	e.Settle()
+	if e.m.st.Opts.Now {
+		t.Error("the options stay with every service on the new version")
+	}
+
+	e = inUpdate()
+	e.w.missing["a"] = "not read yet"
+	waiting := e.Keeper.Services()[0]
+	waiting.State, waiting.PID = ipc.StateBackoff, 0
+	e.Keeper.Report(waiting)
+	e.health("1.1.0", "1.1.0", nil)
+	if !e.m.st.Opts.Now {
+		t.Error("the options are gone while a service is to start on the earlier version")
+	}
+	clear(e.w.missing)
+	e.w.c.Services().InvalidateSpecs()
+	e.Settle()
+	if e.m.st.Opts.Now || e.runs("a") != "1.1.0" {
+		t.Errorf("a runs %q, options %+v", e.runs("a"), e.m.st.Opts)
 	}
 }
 
@@ -215,7 +290,7 @@ func TestUpdateRunsOptionsEndWhenTheVersionIsRolledBack(t *testing.T) {
 	e.rolledBack("1.1.0")
 	e.updateNow()
 	up := e.upgrades(ipc.TypeUpgradeWarden)
-	if len(up) != 2 || !up[1].Retry || trialOf(up[1]) != "10m0s" {
+	if len(up) != 2 || !up[1].Retry || trialOf(up[1]) != "2m0s" {
 		t.Fatalf("a plain update run after the rollback: %+v", up)
 	}
 	if o := e.m.optsFor("1.1.0"); o != (coredecl.UpdateArgs{}) {
@@ -230,7 +305,7 @@ func TestUpdateRunsOptionsEndWhenAnotherVersionIsTakenOrTheirsIsComplete(t *test
 	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
 	e.site.Publish("1.2.0", script("1.2.0"))
 	e.updateNow()
-	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) != 2 || up[1].Version != "1.2.0" || trialOf(up[1]) != "10m0s" {
+	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) != 2 || up[1].Version != "1.2.0" || trialOf(up[1]) != "2m0s" {
 		t.Fatalf("the next version: %+v", up)
 	}
 

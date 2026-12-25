@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"nestbox/internal/fsx"
-	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 )
@@ -15,9 +14,8 @@ import (
 // sweep deletes the version folders nothing needs. Kept: bin/nestbox's
 // target and the previous one, the running warden's and the keeper's, the
 // known-good warden, a keeper on trial, a version placed and newer than the
-// running one (its trial is under way), and the previous warden's while a
-// service started before the update still runs on its plugin. Nothing is
-// deleted while a check or a repair runs. Executables of versions outside
+// running one (its trial is under way), and those whose plugin a service
+// runs. Nothing is deleted while a check or a repair runs. Executables of versions outside
 // this set are not started by anything, so removing them cannot kill a start.
 //
 // It works under the lock of the versions folder, which install holds from
@@ -51,15 +49,21 @@ func (m *Module) sweep() {
 			keep[name] = true
 		}
 	}
-	if m.oldPluginInUse() {
-		keep[m.st.PrevWarden] = true
-	}
 	// Every service runs the plugin, and so the hook program, of the version
 	// its spec names until it restarts, however many updates went by.
+	// While one ends for a new spec, the spec held is not the one it runs;
+	// with the version it runs not known, nothing is deleted now.
 	f := m.c.Facts()
 	for _, folder := range f.Folders() {
 		if sp, ok := f.Spec(folder); ok {
 			keep[pluginVersion(m.c.Layout().NestboxVersions(), sp.Env)] = true
+		}
+		if m.beingReplaced(folder) {
+			v, known := m.endingVersion(folder)
+			if !known {
+				return
+			}
+			keep[v] = true
 		}
 	}
 	dir := m.c.Layout().NestboxVersions()
@@ -100,20 +104,6 @@ func (m *Module) sweep() {
 	if err != nil {
 		m.c.Log().WarnErr("selfupdate.sweep", err, "the records of deleted versions could not be removed")
 	}
-}
-
-// oldPluginInUse says whether a service started before the update still runs.
-func (m *Module) oldPluginInUse() bool {
-	if m.st.UpdatedAt.IsZero() || m.st.PrevWarden == "" {
-		return false
-	}
-	f := m.c.Facts()
-	for _, folder := range f.Folders() {
-		if s, ok := f.Service(folder); ok && s.State != ipc.StateStopped && !s.Start.IsZero() && s.Start.Before(m.st.UpdatedAt) {
-			return true
-		}
-	}
-	return false
 }
 
 // pluginEnv is the variable of a service's environment that names its

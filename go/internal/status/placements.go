@@ -31,7 +31,7 @@ var placements = map[string]map[string]Placement{
 	},
 	"folder": {
 		"short": PlaceFolderLine, "state": PlaceFolderLine, "reason": PlaceFolderLine, "sessions": PlaceFolderLine,
-		"version": PlaceMark, "limited": PlaceMark, "needs_restart": PlaceMark, "pending_action": PlaceMark,
+		"version": PlaceMark, "limited": PlaceMark, "needs_restart": PlaceMark, "other_nestbox_version": PlaceMark, "pending_action": PlaceMark,
 		"settings_rolled_back": PlaceMark,
 		"expiry_blocked":       PlaceEventLine, "hook_broken": PlaceEventLine, "new_computer": PlaceEventLine,
 		"pending_version": PlaceFullOnly, "last_restart": PlaceFullOnly, "memory_mb": PlaceFullOnly,

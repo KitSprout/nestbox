@@ -16,6 +16,7 @@ import (
 	"os"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -73,7 +74,7 @@ var keyMode = settings.String("update.nestbox", modeAuto, decl.Host, settings.On
 
 // keyTrial is how long a new version runs on trial, as the warden and then
 // as the keeper.
-var keyTrial = settings.DurationOrZero("update.trial", "10m", decl.Host, settings.Confirm(decl.AtOnce),
+var keyTrial = settings.DurationOrZero("update.trial", "2m", decl.Host, settings.Confirm(decl.AtOnce),
 	settings.Valid(func(d time.Duration) error {
 		if d != 0 && d < trialMin {
 			return errors.New("must be 0 or at least 1m")
@@ -203,7 +204,8 @@ type Module struct {
 	// first words of its commands; tests replace them.
 	readVer   func(ctx context.Context, clk clock.Clock, exe, want string) error
 	readWords func(ctx context.Context, clk clock.Clock, exe string) ([]string, error)
-	ordered   map[string]int // folder -> the service pid whose idle restart was ordered
+	ordered   map[string]int            // folder -> the service pid whose idle restart was ordered
+	running   map[string]runningService // what each folder's service was last seen to run
 	// orderedNow is the same for a restart ordered at once; a waiting idle
 	// restart does not stop the one at once.
 	orderedNow map[string]int
@@ -217,6 +219,13 @@ type Module struct {
 	// spec that could not be built.
 	started   time.Time
 	specTimer *core.Timer
+}
+
+// runningService is a service's process and the nestbox version whose plugin
+// it was started with.
+type runningService struct {
+	pid     int
+	version string
 }
 
 type version struct {
@@ -252,7 +261,8 @@ type state struct {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readVer: readVersion, readWords: readWords}
+	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{},
+		running: map[string]runningService{}, readVer: readVersion, readWords: readWords}
 	for _, o := range opts {
 		o(m)
 	}
@@ -456,6 +466,9 @@ func (m *Module) setVersion(name, st, reason, sha string) {
 // status gives host.nestbox_update.
 func (m *Module) status(b *statusdoc.Builder) {
 	b.Host("nestbox_update", m.updateState(), "nestbox updates")
+	for _, folder := range m.c.Facts().Folders() {
+		b.Folder(folder, "other_nestbox_version", m.behindOn(folder), "the service's launch spec")
+	}
 }
 
 // updateState is host.nestbox_update.
@@ -469,7 +482,7 @@ func (m *Module) updateState() map[string]any {
 	to, done := m.switching()
 	return map[string]any{"mode": mode, "last_check_at": stamp(m.st.LastCheck),
 		"last_outcome": outcome, "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning(),
-		"switching_to": to, "switching_done_at": stamp(done)}
+		"switching_to": to, "switching_done_at": stamp(done), "other_version_in": m.behind()}
 }
 
 // mode is the update mode in effect: off on a build without a release key.
@@ -554,6 +567,9 @@ func (m *Module) stateWords() string {
 	}
 	if to, done := m.switching(); to != "" {
 		return switchWords(done)
+	}
+	if folders := m.behind(); len(folders) > 0 {
+		return api.OtherVersionWords(folders)
 	}
 	if m.st.LastCheck.IsZero() {
 		return "not checked yet"

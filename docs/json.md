@@ -680,6 +680,7 @@ Show the host, each folder and the open events that need you.
 | `folders[].version` | text or null | the Claude Code version its service runs |
 | `folders[].pending_version` | text or null | the version it goes to once it is idle |
 | `folders[].needs_restart` | true or false | whether a change waits for its restart |
+| `folders[].other_nestbox_version` | text | another nestbox version its service still runs; empty when it runs this one |
 | `folders[].last_restart` | object or null | its last restart |
 | `folders[].last_restart.at` | time | when |
 | `folders[].last_restart.reason` | text | why, as a code such as requested or exited |
@@ -746,6 +747,7 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `nestbox.version` | text | the version that runs |
 | `nestbox.switching_to` | text | the version a switch under way goes to; empty when there is none |
 | `nestbox.switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
+| `nestbox.other_version_in` | list of text | the folders whose service still runs another nestbox version than the one running; empty when none does |
 | `nestbox.mode` | text | auto or off |
 | `nestbox.last_check_at` | time or empty | when it last checked for a new version; empty before the first time |
 | `nestbox.last_outcome` | text | what that check found, as a code |
@@ -828,4 +830,5 @@ Print this program's version.
 | `words` | list of text | the first words of its own commands, the earlier ones included |
 | `switching_to` | text | the version a switch under way goes to; empty when there is none |
 | `switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
+| `other_version_in` | list of text | the folders whose service still runs another nestbox version than the one running; empty when none does |
 | `schema` | number | the version of this answer's form |

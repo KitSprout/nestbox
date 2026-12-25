@@ -17,6 +17,11 @@ const (
 	// keeperKillAfter: a hung keeper is sent SIGTERM, then SIGKILL after
 	// this.
 	keeperKillAfter = 2 * time.Minute
+	// firstSpecsWait is how long a keeper that has just started, and so runs no
+	// service, is kept waiting for specs that cannot be built yet, and how long
+	// a restart that waited for idle waits for its folder's. It ends well
+	// before the keeper starts from its stored specs by itself (90 seconds).
+	firstSpecsWait = 30 * time.Second
 )
 
 // keeperState is the warden's side of the keeper connection.
@@ -34,6 +39,12 @@ type keeperState struct {
 	// with the next desired state although their service runs: a restart or
 	// an apply is being carried out for them.
 	swap map[string]bool
+	// firstBy is when the first desired state goes to the keeper at the
+	// latest; zero once one went.
+	firstBy time.Time
+	// specsBy is until when a waiting restart waits for a launch spec that
+	// cannot be built yet, from the keeper's hello on.
+	specsBy time.Time
 }
 
 // earlyMessage is a message to the keeper that waits for the hello.
@@ -130,6 +141,9 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 			// The keeper keeps its desired state; giving it ours is a
 			// compare on its side, never a replay.
 			k.lastState = nil
+			k.firstBy = w.clk.Now().Add(w.scaled(firstSpecsWait))
+			k.specsBy = k.firstBy
+			w.at(k.firstBy, Act, "keeper_first_state", func() { w.stateDirty = w.stateDirty || !w.keeper.firstBy.IsZero() })
 			w.stateDirty = true
 		}
 	case ipc.TypeHealthReply:
@@ -308,11 +322,37 @@ func (w *Warden) desiredSpec(folder string) (ipc.LaunchSpec, bool) {
 }
 
 // serviceRuns reports whether the folder's service runs or is about to run
-// again: running, just exited (the keeper starts it again at once), or not
-// reported yet.
+// again: running, or just exited (the keeper starts it again at once). The
+// keeper's hello names every service it has, so one not reported counts as
+// running only before the hello: a keeper that has just started runs none.
 func (w *Warden) serviceRuns(folder string) bool {
 	s, ok := w.facts.Service(folder)
-	return !ok || s.State == ipc.StateRunning || s.State == ipc.StateExited
+	if !ok {
+		return !w.keeper.helloSeen
+	}
+	return s.State == ipc.StateRunning || s.State == ipc.StateExited
+}
+
+// firstSpecsPending reports whether the first desired state waits: the keeper
+// would start a service it does not run with the spec it stored, the one of
+// before an update, as the new one cannot be built yet. It waits as a whole:
+// one folder whose spec does not come keeps every service off until firstBy.
+func (w *Warden) firstSpecsPending() bool {
+	if w.keeper.firstBy.IsZero() || !w.clk.Now().Before(w.keeper.firstBy) {
+		return false
+	}
+	for _, f := range w.facts.Folders() {
+		_, reported := w.facts.Service(f)
+		_, has := w.facts.Spec(f)
+		if en, _ := w.facts.Enabled(f); !en || reported || !has || len(w.holds[f]) > 0 {
+			continue
+		}
+		if _, why := w.buildSpec(f); why != "" {
+			w.log.Debug("core.spec", "the first desired state waits for a launch spec", "folder", f, "missing", why)
+			return true
+		}
+	}
+	return false
 }
 
 // specWaits reports whether a newly built spec of the folder waits for its
@@ -337,12 +377,14 @@ func (w *Warden) swapSpec(folder string) {
 // disabled folders, the holds) when it differs from what was last sent, or
 // after the keeper's hello. Nothing is sent before the keeper's hello, which
 // names the specs it holds: a folder leaves the desired state only when it is
-// removed, never because its spec is not ready.
+// removed, never because its spec is not ready. The first one waits a while
+// for the specs of services that do not run (firstSpecsPending).
 func (w *Warden) pushState() {
 	w.stateDirty = false
-	if w.dbRefused() || w.o.KeeperLink == nil || !w.keeper.helloSeen {
+	if w.dbRefused() || w.o.KeeperLink == nil || !w.keeper.helloSeen || w.firstSpecsPending() {
 		return
 	}
+	w.keeper.firstBy = time.Time{}
 	var specs []ipc.LaunchSpec
 	var disabled []string
 	for _, f := range w.facts.Folders() {
