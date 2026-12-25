@@ -39,6 +39,7 @@ type Draft struct {
 	ReplyTo     string
 	SourceMsgID string
 	Event       json.RawMessage
+	Handling    string // data: lowered by its sender
 	// MayReach says, for an extension's message, whether the user lets it
 	// send to the target.
 	MayReach func(Target) bool
@@ -174,7 +175,7 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 	}
 	r := &record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: d.Kind, Source: d.Source,
 		Target: t.Target, Body: d.Body, CreatedAt: now, ReplyTo: d.ReplyTo, Event: d.Event, Labels: d.Labels,
-		SourceMsgID: d.SourceMsgID}}
+		SourceMsgID: d.SourceMsgID, Handling: d.Handling}}
 	if !d.ExpiresAt.IsZero() {
 		e := d.ExpiresAt.UTC()
 		r.ExpiresAt = &e

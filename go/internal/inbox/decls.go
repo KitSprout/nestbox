@@ -393,6 +393,8 @@ CREATE TABLE inbox_progress (
 	PRIMARY KEY (msg_id, receiver)
 );
 ALTER TABLE inbox_messages ADD COLUMN ended TEXT NOT NULL DEFAULT '';`},
+	// A message its sender lowered to information only.
+	{Version: 3, SQL: `ALTER TABLE inbox_messages ADD COLUMN handling TEXT NOT NULL DEFAULT '';`},
 }
 
 func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
@@ -437,7 +439,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: `nestbox api send --from nightly --text "Backup failed: the disk is full"`, Doc: "Send a message to the folder chosen for the extension nightly."},
 			{Line: `nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"`, Doc: "Send to the folder notes, once for this id, valid for two days."},
 		},
-		Synopsis: "nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>]",
+		Synopsis: "nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data]",
 		Kind:     decl.CommandQuery, Group: "extensions",
 		Help: "Send a message into the inbox as an installed extension whose manifest has messages. It is run by the " +
 			"extension's program or a script of yours, as your user, and needs no terminal.",
@@ -455,7 +457,8 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "reply-to", Value: "id", Doc: "the message this answers, sent to the extension by a session"},
 			{Name: "id", Value: "own-id", Doc: "the extension's own id of the message; one id is taken once"},
 			{Name: "label", Value: "label", Doc: "a label, for subscriptions and rules; it may be given more than once"},
-			{Name: "expires", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"}}})
+			{Name: "expires", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"},
+			{Name: "handling", Value: "data", Doc: "this message is information only, whatever you chose for the extension's messages"}}})
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
 		`"state":{"type":"string","description":"unread, read, in_progress, done, skipped, expired or failed."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +

@@ -407,6 +407,7 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].labels` | list of text, may be absent | the sender's labels |
 | `messages[].expires_at` | time, may be absent | when it expires unhandled |
 | `messages[].source_msg_id` | text, may be absent | the sender's own id of it |
+| `messages[].handling` | text, may be absent | data when the sender lowered this message to information only |
 | `messages[].ended` | object, may be absent | for the kind status: how the extension's own message, named by reply_to, ended |
 | `messages[].ended.state` | text | expired, skipped or done |
 | `messages[].ended.reason` | text | why |

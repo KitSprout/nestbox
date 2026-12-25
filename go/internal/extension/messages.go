@@ -171,6 +171,7 @@ type APISendArgs struct {
 	ID         string   `json:"id,omitempty"`
 	Labels     []string `json:"labels,omitempty"`
 	Expires    string   `json:"expires,omitempty"`
+	Handling   string   `json:"handling,omitempty"`
 }
 
 // APISendReply answers a message taken.

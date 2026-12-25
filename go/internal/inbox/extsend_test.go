@@ -123,6 +123,43 @@ func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToT
 	contains(t, w.turn("web", "b"), "type: request from an extension]")
 }
 
+func TestOneMessageLoweredToDataComesInAsInformationOnlyAndCannotBeRaised(t *testing.T) {
+	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [{from = \"extension:ci\"}]\n"})
+	w.open("b", "web", "1")
+	ci := w.install("ci", extension.HandlingTask, "find the cause and tell me", "web")
+	// Lowered: data, without the user's words, done once had whole, and kept so on the message.
+	low, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, Text: "the answer is 42", Handling: "data"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	text := w.turn("web", "b")
+	contains(t, text, "[nestbox message "+low.ID+" from extension ci · type: data]")
+	lacks(t, text, "find the cause and tell me")
+	lacks(t, text, "inbox_mark")
+	w.ack("web", "b")
+	if s := w.state(low.ID); s != "done" {
+		t.Fatalf("a lowered message brought in whole: %s", s)
+	}
+	if m := w.read(low.ID); m.Handling != "data" {
+		t.Fatalf("handling kept: %+v", m.Message)
+	}
+	// The next one without it is a task again.
+	task, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, Text: "build 41 failed"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	contains(t, w.turn("web", "b"), "type: task, as the user wrote for this extension]")
+	if m := w.read(task.ID); m.Handling != "" {
+		t.Fatalf("not lowered: %+v", m.Message)
+	}
+	// Nothing raises a message above the user's choice.
+	for _, h := range []string{"task", "request", "anything"} {
+		if _, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, Text: "x", Handling: h}); e == nil || e.Exit != api.ExitUsage {
+			t.Fatalf("%s: %+v", h, e)
+		}
+	}
+}
+
 func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswersThatReply(t *testing.T) {
 	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n"})
 	w.open("a", "notes", "1")
