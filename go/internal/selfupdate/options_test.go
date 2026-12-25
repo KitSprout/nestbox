@@ -177,18 +177,16 @@ func TestUpdateRunsOptionsEndOnlyOnceEveryServiceRunsTheNewVersion(t *testing.T)
 	}
 
 	e := inUpdate()
-	old := e.Keeper.Services()[0]
-	e.busy(true, "a") // a change: the services are restarted
-	replaced := e.Keeper.Services()[0]
-	if e.runs("a") != "1.1.0" {
-		t.Fatalf("a runs %q", e.runs("a"))
-	}
-	e.Keeper.Report(old) // it has not ended yet
+	e.Keeper.Lingers = true
+	e.busy(true, "a") // a change: the services are asked to restart
 	e.health("1.1.0", "1.1.0", nil)
+	if specs, _, _ := e.Keeper.State(); specs["a"].SpecID == e.Keeper.Services()[0].SpecID {
+		t.Fatal("the keeper does not hold a's new spec")
+	}
 	if !e.m.st.Opts.Now {
 		t.Error("the options are gone while a service on the earlier version ends")
 	}
-	e.Keeper.Report(replaced)
+	e.Keeper.EndStopped()
 	e.Settle()
 	if e.m.st.Opts.Now {
 		t.Error("the options stay with every service on the new version")

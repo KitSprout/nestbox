@@ -37,6 +37,7 @@ type world struct {
 	restarts []string          // the restarts carried out: folder and reason
 	plugin   string            // the nestbox version whose plugin the launch specs name, if any
 	missing  map[string]string // why a folder's launch spec cannot be built
+	busy     bool              // the folders are busy at the warden's start
 }
 
 func (*world) Name() string       { return "world" }
@@ -54,7 +55,7 @@ func (w *world) Start(c core.Core) error {
 		w.restarts = append(w.restarts, r.Folder+" "+r.Reason)
 	}))
 	for _, f := range c.Facts().Folders() {
-		c.Publish(facts.SetBusy(facts.BusySessions, f, false))
+		c.Publish(facts.SetBusy(facts.BusySessions, f, w.busy))
 	}
 	if w.update != "" {
 		w.set(w.update)
@@ -545,30 +546,73 @@ func TestWithRestartNowNoServiceRestartsWhileAJobThatARestartWouldCutIsUnderWay(
 	e.wantRestarts("after it", "a", core.EntryFolder)
 }
 
+// The restart that waits for a busy folder is not needed any more once its
+// service came onto the new version another way.
+func TestARestartThatWaitsForTheUpdateGoesOnceTheServiceRunsTheNewVersion(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{})
+	e.busy(true, "a", core.EntryFolder)
+	if len(e.W.Waits("a")) != 1 {
+		t.Fatalf("waits %+v", e.W.Waits("a"))
+	}
+	e.w.busy = true
+	e.RestartKeeper()
+	pid := e.Keeper.PID("a")
+	if e.runs("a") != "1.1.0" || len(e.W.Waits("a")) != 0 {
+		t.Fatalf("a runs %q, waits %+v", e.runs("a"), e.W.Waits("a"))
+	}
+	e.busy(false, "a", core.EntryFolder)
+	if e.Keeper.PID("a") != pid {
+		t.Fatal("a was restarted again though it runs the new version")
+	}
+}
+
+// A hold keeps a service that runs from being restarted, with restart now
+// too: it is once the hold ends.
+func TestWithRestartNowAHeldServiceIsRestartedOnceItsHoldEnds(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{update: "restart = \"now\"\n"})
+	e.w.c.Services().Hold("a", "test")
+	e.Settle()
+	e.health("1.1.0", "1.1.0", nil)
+	e.busy(false, "a")
+	e.wantRestarts("while a is held", core.EntryFolder)
+	e.w.c.Services().Release("a", "test")
+	e.Settle()
+	if e.runs("a") != "1.1.0" {
+		t.Fatalf("a runs %q after its hold", e.runs("a"))
+	}
+}
+
 // While a service of the earlier version ends, the keeper already holds its
 // new spec: the version whose plugin it still uses is kept.
 func TestTheSweepKeepsTheEarlierVersionUntilTheServiceOnItHasEnded(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n"})
-	e.m.st.PrevWarden = "1.0.0"
+	e.m.st.PrevWarden = "1.0.5" // the services stayed busy through two updates
 	if err := os.MkdirAll(e.Layout.NestboxDir("1.0.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	old := e.Keeper.Services()[0]
-	e.health("1.1.0", "1.1.0", nil)
-	now := e.Keeper.Services()[0]
 	kept := func() bool {
 		e.w.c.Notify(core.NotifySweep, nil)
 		e.Settle()
 		_, err := os.Stat(e.Layout.NestboxDir("1.0.0"))
 		return err == nil
 	}
-	e.Keeper.Report(old)
-	e.Settle()
+	e.Keeper.Lingers = true
+	e.health("1.1.0", "1.1.0", nil)
+	e.Advance(restartWait) // the entry's turn comes too
 	if !kept() {
-		t.Fatal("deleted while a service still uses it")
+		t.Fatal("deleted while services still use it")
 	}
-	e.Keeper.Report(now)
+	if v := e.w.c.Status().Folders["a"]["other_nestbox_version"].Value; v != "1.0.0" {
+		t.Fatalf("the status names %v", v)
+	}
+	e.Restart() // the new warden cannot know what the ending ones run
+	if !kept() {
+		t.Fatal("deleted while services still use it, after the warden's restart")
+	}
+	e.Keeper.EndStopped()
 	e.Settle()
 	if kept() {
 		t.Fatal("kept though nothing uses it")

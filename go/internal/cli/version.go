@@ -29,7 +29,7 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unexpected argument %q", p.Args[0])
 	}
-	sw := switching(r)
+	sw, running := switching(r)
 	if r.JSON {
 		return r.EmitJSON(VersionForm{Version: r.Env.Version, Test: r.Env.TestBuild, Words: r.OwnWords,
 			SwitchForm: sw, Schema: console.Schema})
@@ -43,7 +43,7 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 		} else {
 			line += "waiting for idle folders)"
 		}
-	case len(sw.OtherVersionIn) > 0:
+	case len(sw.OtherVersionIn) > 0 && running == r.Env.Version:
 		line += " (" + api.OtherVersionWords(sw.OtherVersionIn) + ")"
 	}
 	r.Out.Line(0, 0, line)
@@ -56,22 +56,27 @@ const versionAskTimeout = time.Second
 
 // switching asks the warden which newer version this host is switching to
 // and when that should be done, as update reports them, and which folders'
-// services still run another version; empty when none, when the warden does
-// not answer in time, or, for the switch, when this program is that version.
-func switching(r *console.Run) api.SwitchForm {
+// services still run another version than running, the warden's; empty when
+// none, when the warden does not answer in time, or, for the switch, when this
+// program is that version.
+func switching(r *console.Run) (sw api.SwitchForm, running string) {
 	none := api.SwitchForm{OtherVersionIn: []string{}}
 	if r.Env.Client == nil || !releases.ValidVersion(r.Env.Version) {
-		return none
+		return none, ""
 	}
-	got := make(chan api.SwitchForm, 1)
+	type answer struct {
+		api.SwitchForm
+		Version string `json:"version"`
+	}
+	got := make(chan answer, 1)
 	go func() {
-		a := none
+		a := answer{SwitchForm: none}
 		defer func() { got <- a }()
 		resp, err := r.Call("update", struct{}{})
 		if err != nil || !resp.OK {
 			return
 		}
-		var parts map[string]api.SwitchForm
+		var parts map[string]answer
 		if json.Unmarshal(updateFields(resp.Data), &parts) == nil {
 			a = parts["nestbox"]
 		}
@@ -86,10 +91,10 @@ func switching(r *console.Run) api.SwitchForm {
 		if !releases.ValidVersion(a.SwitchingTo) || releases.Compare(a.SwitchingTo, r.Env.Version) <= 0 {
 			a.SwitchingTo, a.SwitchingDoneAt = "", ""
 		}
-		return a
+		return a.SwitchForm, a.Version
 	case <-t.C():
 	}
-	return none
+	return none, ""
 }
 
 // runSetup runs install or uninstall through the program's setup steps.

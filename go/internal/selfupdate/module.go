@@ -14,7 +14,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"slices"
 	"time"
 
 	"nestbox/internal/api"
@@ -205,7 +204,8 @@ type Module struct {
 	// first words of its commands; tests replace them.
 	readVer   func(ctx context.Context, clk clock.Clock, exe, want string) error
 	readWords func(ctx context.Context, clk clock.Clock, exe string) ([]string, error)
-	ordered   map[string]int // folder -> the service pid whose idle restart was ordered
+	ordered   map[string]int            // folder -> the service pid whose idle restart was ordered
+	running   map[string]runningService // what each folder's service was last seen to run
 	// orderedNow is the same for a restart ordered at once; a waiting idle
 	// restart does not stop the one at once.
 	orderedNow map[string]int
@@ -219,6 +219,13 @@ type Module struct {
 	// spec that could not be built.
 	started   time.Time
 	specTimer *core.Timer
+}
+
+// runningService is a service's process and the nestbox version whose plugin
+// it was started with.
+type runningService struct {
+	pid     int
+	version string
 }
 
 type version struct {
@@ -254,7 +261,8 @@ type state struct {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readVer: readVersion, readWords: readWords}
+	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{},
+		running: map[string]runningService{}, readVer: readVersion, readWords: readWords}
 	for _, o := range opts {
 		o(m)
 	}
@@ -458,15 +466,8 @@ func (m *Module) setVersion(name, st, reason, sha string) {
 // status gives host.nestbox_update.
 func (m *Module) status(b *statusdoc.Builder) {
 	b.Host("nestbox_update", m.updateState(), "nestbox updates")
-	behind := m.behind()
 	for _, folder := range m.c.Facts().Folders() {
-		v := ""
-		if slices.Contains(behind, folder) {
-			if v = m.otherVersion(folder); v == "" {
-				v = m.st.PrevWarden // it ends, and the spec held is the new one
-			}
-		}
-		b.Folder(folder, "other_nestbox_version", v, "the service's launch spec")
+		b.Folder(folder, "other_nestbox_version", m.behindOn(folder), "the service's launch spec")
 	}
 }
 

@@ -114,6 +114,7 @@ func (m *Module) mayProceed() bool { return !m.off() || m.forced() }
 // every folder is idle.
 func (m *Module) advance() {
 	f := m.c.Facts()
+	m.lookAtServices()
 	k := f.Keeper()
 	v := m.c.Version()
 	if k.State != facts.KeeperRunning {
@@ -174,21 +175,32 @@ func (m *Module) newSpecReady(folder string) bool {
 func (m *Module) starting() bool { return m.c.Now().Before(m.started.Add(specWait)) }
 
 // behind lists the folders whose service runs another version's plugin, or is
-// to start with it: the update is complete for none of them. One ending for
-// this version still counts; a disabled, stopped or held one takes this
-// version at its next start.
+// to start with it: the update is complete for none of them.
 func (m *Module) behind() []string {
-	f, out := m.c.Facts(), []string{}
-	for _, folder := range f.Folders() {
-		s, reported := f.Service(folder)
-		if en, _ := f.Enabled(folder); !en || reported && (s.State == ipc.StateStopped || s.State == ipc.StateHeld) {
-			continue
-		}
-		if m.otherVersion(folder) != "" || m.beingReplaced(folder) && m.ordered[folder] == s.PID {
+	out := []string{}
+	for _, folder := range m.c.Facts().Folders() {
+		if m.behindOn(folder) != "" {
 			out = append(out, folder)
 		}
 	}
 	return out
+}
+
+// behindOn is the other nestbox version the folder's service runs or is to
+// start with, else "". One ending for this version still counts; a disabled,
+// stopped or held one takes this version at its next start.
+func (m *Module) behindOn(folder string) string {
+	f := m.c.Facts()
+	s, reported := f.Service(folder)
+	if en, _ := f.Enabled(folder); !en || reported && (s.State == ipc.StateStopped || s.State == ipc.StateHeld) {
+		return ""
+	}
+	if m.beingReplaced(folder) {
+		if v, known := m.endingVersion(folder); known && v != m.c.Version() {
+			return v
+		}
+	}
+	return m.otherVersion(folder)
 }
 
 // endOpts drops update now's options: the update they were given for is
@@ -197,6 +209,25 @@ func (m *Module) endOpts() {
 	if m.st.Opts != (coredecl.UpdateArgs{}) {
 		m.st.Opts = coredecl.UpdateArgs{}
 		m.saveState()
+	}
+}
+
+// lookAtServices notes which nestbox version each running service runs, and
+// takes back the restart that waits for one that is on this version by now:
+// the keeper was replaced, or the host started again, before it was idle.
+func (m *Module) lookAtServices() {
+	f := m.c.Facts()
+	for _, folder := range f.Folders() {
+		s, ok := f.Service(folder)
+		if !ok || s.State != ipc.StateRunning || m.beingReplaced(folder) {
+			continue
+		}
+		sp, _ := f.Spec(folder)
+		v := pluginVersion(m.c.Layout().NestboxVersions(), sp.Env)
+		m.running[folder] = runningService{pid: s.PID, version: v}
+		if v == m.c.Version() {
+			m.c.Services().CancelWait(folder, whenidle.Restart, "")
+		}
 	}
 }
 
@@ -229,6 +260,14 @@ func (m *Module) otherVersion(folder string) string {
 func (m *Module) beingReplaced(folder string) bool {
 	s, ok := m.c.Facts().Service(folder)
 	return ok && s.State == ipc.StateRunning && s.SpecID != "" && s.SpecID != m.c.Facts().SpecID(folder)
+}
+
+// endingVersion is the nestbox version of a service that is being replaced;
+// known is false when it started to be before this warden looked.
+func (m *Module) endingVersion(folder string) (v string, known bool) {
+	s, _ := m.c.Facts().Service(folder)
+	r, ok := m.running[folder]
+	return r.version, ok && r.pid == s.PID
 }
 
 // immediate says services restart without waiting for idle: update.restart is
@@ -346,8 +385,9 @@ func switchWords(done time.Time) string {
 const restartWait = 3 * time.Minute
 
 // restartInTurn restarts the services still on the previous plugin at once,
-// one at a time: the entry last, a held folder not at all (a restart would
-// stop its service and the hold keep it from starting). The next one waits
+// one at a time: the entry last, a held folder once its hold has ended and it
+// is idle (a restart would stop its service and the hold keep it from
+// starting). The next one waits
 // until the one before is online on its new process, or restartWait passed;
 // while Claude Code refuses the one before for now, it waits on (the online
 // module ends that state in time).
@@ -374,8 +414,14 @@ func (m *Module) restartInTurn() {
 	for _, entryPass := range []bool{false, true} {
 		for _, folder := range f.Folders() {
 			pid := m.staleService(folder)
-			if pid == 0 || m.orderedNow[folder] == pid || (folder == core.EntryFolder) != entryPass ||
-				len(m.c.Services().Holds(folder)) > 0 {
+			if pid == 0 || m.orderedNow[folder] == pid || (folder == core.EntryFolder) != entryPass {
+				continue
+			}
+			if len(m.c.Services().Holds(folder)) > 0 {
+				if m.ordered[folder] != pid && m.newSpecReady(folder) { // waits for the hold's end
+					m.ordered[folder] = pid
+					m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
+				}
 				continue
 			}
 			if !m.newSpecReady(folder) {

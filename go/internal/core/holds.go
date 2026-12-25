@@ -273,7 +273,8 @@ func (w *Warden) setWaits(folder string, list []whenidle.Wait) {
 // folder is held and its service runs: carried out, it would stop the service
 // and the hold would keep it from starting again. It runs once the last hold
 // ends, or once the held service has ended by itself (a restart then stops
-// nothing, and the next start takes the newest spec). The restarts and
+// nothing, and the next start takes the newest spec). Just after the warden's
+// start they also wait a while for a launch spec that cannot be built yet. The restarts and
 // applies due now, of every module, are carried out by one restart.
 func (w *Warden) folderIdle(folder string) {
 	if w.exiting || w.facts.Busy(folder) {
@@ -282,27 +283,48 @@ func (w *Warden) folderIdle(folder string) {
 	if w.o.KeeperLink != nil && !w.keeper.said {
 		return // kept in the database until the keeper takes messages
 	}
+	restarts := func(wt whenidle.Wait) bool { return wt.Kind == whenidle.Restart || wt.Kind == whenidle.Apply }
+	later := w.heldRunning(folder)
+	if !later && slices.ContainsFunc(w.waits[folder], restarts) && w.specSoon(folder) {
+		later = true
+		w.at(w.clk.Now().Add(specLook), Act, "idle_spec", func() { w.checkIdle(folder) })
+	}
 	var run, keep []whenidle.Wait
 	for _, wt := range w.waits[folder] {
-		if w.heldRunning(folder) && (wt.Kind == whenidle.Restart || wt.Kind == whenidle.Apply) {
+		if later && restarts(wt) {
 			keep = append(keep, wt)
 		} else {
 			run = append(run, wt)
 		}
 	}
 	w.setWaits(folder, keep)
-	var restarts []whenidle.Action
+	var together []whenidle.Action
 	for _, wt := range run {
 		w.deleteWait(wt, func() {})
-		if wt.Kind == whenidle.Restart || wt.Kind == whenidle.Apply {
-			restarts = append(restarts, wt.Action)
+		if restarts(wt) {
+			together = append(together, wt.Action)
 			continue
 		}
 		w.carryOut(folder, wt.Action)
 	}
-	if len(restarts) > 0 {
-		w.restart(folder, restarts, false)
+	if len(together) > 0 {
+		w.restart(folder, together, false)
 	}
+}
+
+// specLook is how often a waiting restart looks whether its folder's launch
+// spec can be built.
+const specLook = time.Second
+
+// specSoon reports whether the folder's launch spec cannot be built yet and
+// this warden has not waited long for it: a restart now would start the
+// service with the spec it runs already, and the new one need another.
+func (w *Warden) specSoon(folder string) bool {
+	if !w.clk.Now().Before(w.keeper.specsBy) {
+		return false
+	}
+	_, why := w.buildSpec(folder)
+	return why != "" && why != noExecutable
 }
 
 // heldRunning reports whether the folder has a hold while its service runs,

@@ -6,6 +6,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 )
@@ -95,4 +96,23 @@ func TestADisabledFolderHasTheNewSpecWhenItIsEnabledAfterAnUpdate(t *testing.T) 
 	m.c.Publish(facts.SetEnabled("web", true))
 	h.Settle()
 	m.wantStarted(t, "once it is enabled", "entry /v/1.1.0", "web /v/1.1.0")
+}
+
+// A restart that waited for idle is not carried out while the new spec cannot
+// be built: the service would start with the one it has, and once more after.
+func TestAWaitingRestartIsCarriedOutOnceTheNewSpecCanBeBuilt(t *testing.T) {
+	h, m := startedKeeper(t, "web")
+	m.exe = "/v/1.1.0"
+	m.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	m.c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "nestbox_update"})
+	h.Settle()
+	m.missing = "not read yet"
+	h.Restart()
+	m.started = nil
+	m.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	h.Settle()
+	m.wantStarted(t, "while the spec cannot be built")
+	m.missing = ""
+	h.Advance(2 * time.Second)
+	m.wantStarted(t, "once it can", "web /v/1.1.0")
 }

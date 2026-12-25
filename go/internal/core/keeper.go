@@ -18,7 +18,8 @@ const (
 	// this.
 	keeperKillAfter = 2 * time.Minute
 	// firstSpecsWait is how long a keeper that has just started, and so runs no
-	// service, is kept waiting for specs that cannot be built yet. It ends well
+	// service, is kept waiting for specs that cannot be built yet, and how long
+	// a restart that waited for idle waits for its folder's. It ends well
 	// before the keeper starts from its stored specs by itself (90 seconds).
 	firstSpecsWait = 30 * time.Second
 )
@@ -41,6 +42,9 @@ type keeperState struct {
 	// firstBy is when the first desired state goes to the keeper at the
 	// latest; zero once one went.
 	firstBy time.Time
+	// specsBy is until when a waiting restart waits for a launch spec that
+	// cannot be built yet, from the keeper's hello on.
+	specsBy time.Time
 }
 
 // earlyMessage is a message to the keeper that waits for the hello.
@@ -138,6 +142,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 			// compare on its side, never a replay.
 			k.lastState = nil
 			k.firstBy = w.clk.Now().Add(w.scaled(firstSpecsWait))
+			k.specsBy = k.firstBy
 			w.at(k.firstBy, Act, "keeper_first_state", func() { w.stateDirty = w.stateDirty || !w.keeper.firstBy.IsZero() })
 			w.stateDirty = true
 		}
@@ -330,7 +335,8 @@ func (w *Warden) serviceRuns(folder string) bool {
 
 // firstSpecsPending reports whether the first desired state waits: the keeper
 // would start a service it does not run with the spec it stored, the one of
-// before an update, as the new one cannot be built yet.
+// before an update, as the new one cannot be built yet. It waits as a whole:
+// one folder whose spec does not come keeps every service off until firstBy.
 func (w *Warden) firstSpecsPending() bool {
 	if w.keeper.firstBy.IsZero() || !w.clk.Now().Before(w.keeper.firstBy) {
 		return false

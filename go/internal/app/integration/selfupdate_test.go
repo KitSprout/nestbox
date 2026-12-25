@@ -13,14 +13,16 @@ import (
 )
 
 // selfUpdateScale is the keeper's timer scale in these scenarios: the warden's
-// hello wait of 60 s becomes 3 s and the 2 minutes that make a new warden
-// known-good and a new keeper healthy become 6 s. The new executable's
+// hello wait of 60 s becomes 6 s and the 2 minutes that make a new warden
+// known-good and a new keeper healthy become 12 s. The new executable's
 // first start, which the system may hold a moment, is the version check
-// before the trial, so the hello wait does not carry it.
-const selfUpdateScale = "0.05"
+// before the trial, so the hello wait does not carry it. A keeper that has
+// just started waits 9 s for the warden's state, longer than the 6 s for which
+// the warden may keep it waiting for launch specs, as in the program.
+const selfUpdateScale = "0.1"
 
 // selfUpdateWardenScale is the warden's: its first health request comes at
-// 6 s, well inside the new keeper's own 15 s watchdog, and a service that
+// 6 s, well inside the new keeper's own 30 s watchdog, and a service that
 // starts slowly on a loaded host (a freshly written executable is checked
 // by the system on its first run) is not yet judged by the 36 s the online
 // wait has become.
@@ -166,12 +168,13 @@ func pluginOf(r fakeclaude.Record) string {
 
 // everyServiceOn waits until bin/nestbox names version v, the services of the
 // entry and of the folder web run with its plugin, and nestbox version says
-// nothing else: no command is needed after the update.
+// nothing else: no command is needed after the update. An update takes two
+// trials and two health requests.
 func (m *host) everyServiceOn(v, records string) {
 	m.t.Helper()
 	var running []string
 	said := ""
-	if !eventually(func() bool {
+	if !within(3*patience, func() bool {
 		running = nil
 		on := 0
 		for _, r := range m.services(records) {
@@ -288,7 +291,7 @@ func TestAfterAnInstallOverAnOlderVersionEveryServiceRunsTheNewOne(t *testing.T)
 	}
 	m.startSystemService()
 	m.everyServiceOn(newVersion, records)
-	if started := m.startedSince(before, records); slices.Contains(started, oldVersion) {
+	if started := m.startedSince(before, records); !slices.Equal(started, []string{newVersion, newVersion}) {
 		t.Errorf("started with %q\n%s", started, m.logLines("keeper.", "service.start"))
 	}
 	m.stopSystemService()

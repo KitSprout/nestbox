@@ -51,15 +51,19 @@ func (m *Module) sweep() {
 	}
 	// Every service runs the plugin, and so the hook program, of the version
 	// its spec names until it restarts, however many updates went by.
-	// While one ends for a new spec, the spec it runs is known no more: it
-	// is that of the version before.
+	// While one ends for a new spec, the spec held is not the one it runs;
+	// with the version it runs not known, nothing is deleted now.
 	f := m.c.Facts()
 	for _, folder := range f.Folders() {
 		if sp, ok := f.Spec(folder); ok {
 			keep[pluginVersion(m.c.Layout().NestboxVersions(), sp.Env)] = true
 		}
 		if m.beingReplaced(folder) {
-			keep[m.st.PrevWarden] = true
+			v, known := m.endingVersion(folder)
+			if !known {
+				return
+			}
+			keep[v] = true
 		}
 	}
 	dir := m.c.Layout().NestboxVersions()
