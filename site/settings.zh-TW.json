@@ -464,20 +464,20 @@
     "to": "單一資料夾自己的值。用 `--folder <name>` 設定。"
   },
   "folder.subscribe/doc": {
-    "en": "A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, at, when and do.",
-    "to": "資料夾的訂閱：用單字 direct、messages 與 events，或含有 kind、from、label、code、at、when 與 do 的表格。"
+    "en": "A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, at, when, every and do.",
+    "to": "資料夾的訂閱：用單字 direct、messages 與 events，或含有 kind、from、label、code、at、when、every 與 do 的表格。"
   },
   "folder.subscribe/details/1": {
     "en": "`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at your next turn there. A turn that a subagent's report or another session's message starts brings nothing in. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.",
     "to": "`direct` 送進直接寄給對話的訊息，`messages` 還包括寄給所屬資料夾的訊息，全文在你下次在那裡說話時送進去。由 subagent 的回報或其他對話的訊息開始的回合，不會送進任何訊息。`events` 用一行告訴新對話有哪些未關閉的事件。送進去的內容會占用對話的上下文。"
   },
   "folder.subscribe/details/2": {
-    "en": "A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).",
-    "to": "用表格可以選得更細。`kind`（message、reply 或 event）、`from`（資料夾或對話）、`label` 與 `code`（事件的代碼）用來縮小範圍。`when` 是 `turn`（你下次說話時，預設值）或 `start`（新對話開始時）。`do` 是 `deliver`（全文，預設值）或 `notice`（一行通知）。"
+    "en": "A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default), `start` (a new session), `auto` or `ask`. `do` is `deliver` (in full, the default) or `notice` (one line).",
+    "to": "用表格可以選得更細。`kind`（message、reply 或 event）、`from`（資料夾或對話）、`label` 與 `code`（事件的代碼）用來縮小範圍。`when` 是 `turn`（你下次說話時，預設值）、`start`（新對話開始時）、`auto` 或 `ask`。`do` 是 `deliver`（全文，預設值）或 `notice`（一行通知）。"
   },
   "folder.subscribe/details/3": {
-    "en": "`at`, a time of day or a list of them in this host's local time, holds a message until the next of them after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). The time itself starts nothing. Where several items match a message, the latest of their times counts.",
-    "to": "`at` 是一天中的時刻，或時刻的清單，以這台主機的當地時間計算：訊息到達後，等到下一個時刻才送。在那之後你下次在那裡說話時送進去（`when` 是 `start` 時，送進下一個新對話）。時刻到的當下不會有任何動作。同一則訊息符合好幾項時，以最晚的時刻為準。"
+    "en": "With `auto` an idle conversation of the folder gets the messages in a turn of its own once you have not spoken there for `inbox.automatic_after`; with `ask` it asks you first whether to bring them in. `every` (`15m`, `30m` or `1h`, counted from midnight) gathers them until then; without it they come at once. In a folder at most one such turn runs at a time and 20 start in an hour. Replies and messages sent as information only start nothing. With no conversation open, or past those limits, they come in at your next turn. Each such turn or question spends one turn of usage.",
+    "to": "`auto` 是在你已經 `inbox.automatic_after` 沒有在該資料夾說話後，由資料夾裡一個閒置的對話以自己的回合接收訊息；`ask` 是先詢問你是否要送進來。`every`（`15m`、`30m` 或 `1h`，從午夜起算）把訊息累積到那個時間點再一起送；沒有指定時立即送。一個資料夾同時最多只有一個這種回合，一小時內最多開始 20 個。回覆，以及寄件者標為僅供參考的訊息，不會開始任何回合。沒有對話開著，或超過這些上限時，訊息在你下次說話時送進去。每個這種回合或詢問都會用掉一個回合的用量。"
   },
   "folder.subscribe/examples/1": {
     "en": "Bring the messages for a folder and its sessions into them.",
@@ -1218,5 +1218,29 @@
   "disableRemoteControl/doc": {
     "en": "While this is `true`, no folder it covers can come online, and the event `folder_needs_action` names the file. The example removes it from your user settings.",
     "to": "設為 `true` 時，受影響的資料夾都無法上線，事件 `folder_needs_action` 會指出是哪個檔案。下方的範例指令會把它從使用者設定移除。"
+  },
+  "folder.subscribe/details/4": {
+    "en": "`at`, a time of day or a list of them in this host's local time, holds a message until the next of them after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). The time itself starts nothing. Where several items match a message, the latest of their times counts.",
+    "to": "`at` 是一天中的時刻，或時刻的清單，以這台主機的當地時間計算：訊息到達後，等到下一個時刻才送。在那之後你下次在那裡說話時送進去（`when` 是 `start` 時，送進下一個新對話）。時刻到的當下不會有任何動作。同一則訊息符合好幾項時，以最晚的時刻為準。"
+  },
+  "folder.subscribe/examples/4": {
+    "en": "Bring an extension's messages into an idle conversation by themselves, gathered every half hour.",
+    "to": "讓擴充功能的訊息自行送進閒置的對話，每半小時累積一次。"
+  },
+  "inbox.automatic_after/doc": {
+    "en": "How long you have not spoken in a folder before a subscription with when auto brings messages in by themselves; 0: no wait.",
+    "to": "你在資料夾裡多久沒有說話後，`when` 為 auto 的訂閱才會自行送進訊息；0 表示不等待。"
+  },
+  "inbox.automatic_after/details/1": {
+    "en": "An idle conversation of the folder then gets what waits in a turn of its own, so nothing comes in while you work there. A conversation in a turn gets it after that turn. With no conversation open it waits for your next turn.",
+    "to": "之後由資料夾裡一個閒置的對話以自己的回合接收等待中的訊息，所以你在那裡工作時不會有訊息送進來。正在進行回合的對話會在那個回合結束後接收。沒有對話開著時，等到你下次說話。"
+  },
+  "inbox.automatic_after/examples/1": {
+    "en": "Bring such messages in as soon as a conversation is idle.",
+    "to": "對話一閒置就送進這類訊息。"
+  },
+  "inbox.automatic_after/examples/2": {
+    "en": "Wait until you have not spoken in the folder for half an hour.",
+    "to": "等到你半小時沒有在該資料夾說話才送。"
   }
 }

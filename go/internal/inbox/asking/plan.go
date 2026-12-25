@@ -26,6 +26,11 @@ const (
 	ResumeWindow = 4 * time.Hour
 	// standingLook is how often a box that stands is looked at.
 	standingLook = time.Hour
+	// TurnsPerHour (fixed.automatic_turns_per_hour) is how many turns that
+	// bring messages in by themselves start in a folder in an hour, at most.
+	TurnsPerHour = 20
+	// hour is the span TurnsPerHour counts in.
+	hour = time.Hour
 )
 
 // Taker is a session into which a waiting message comes in full at the user's
@@ -34,6 +39,9 @@ type Taker struct {
 	Session string
 	Own     bool      // by an item of its own, not only its folder's
 	From    time.Time // a time of day holds it back until then
+	// Auto and Ask are when an item with when auto, or ask, lets it in by
+	// itself, From already counted; zero where no such item matches it.
+	Auto, Ask time.Time
 }
 
 // Message is a message that waits.
@@ -41,6 +49,9 @@ type Message struct {
 	ID      string
 	Session string // the session it is for; "" for its folder's
 	Takers  []Taker
+	// Quiet: a reply, or one its sender lowered to information only; it
+	// starts neither a turn nor a question and waits for the user's turn.
+	Quiet bool
 }
 
 func (m Message) taker(session string) (Taker, bool) {
@@ -127,16 +138,57 @@ func (f folderPlan) comesIn(session string, now time.Time) []string {
 	return out
 }
 
-// due are the messages to ask about now in session: they would come in, no
-// question that named them was answered, and the user has been silent.
-func (f folderPlan) due(session string, after time.Duration, now time.Time) (since time.Time, ok bool) {
-	for _, id := range f.comesIn(session, now) {
+// brought are the messages a turn that starts by itself brings into session
+// now: what would come in, but those that wait for the user's turn.
+func (f folderPlan) brought(session string, now time.Time) []string {
+	var out []string
+	for _, m := range f.messages {
+		if t, ok := m.taker(session); ok && !m.Quiet && !t.From.After(now) {
+			out = append(out, m.ID)
+		}
+	}
+	return out
+}
+
+// due tells whether a question about the messages that would come into
+// session is to be asked now: one of them no answered question named, and the
+// user has been silent for the set time or an item with when ask lets it in.
+// since is the user's last word that counts for it.
+func (w world) due(f folderPlan, session string) (since time.Time, ok bool) {
+	for _, id := range f.comesIn(session, w.now) {
 		m := f.messages[slices.IndexFunc(f.messages, func(m Message) bool { return m.ID == id })]
-		if said := f.said(m.Session); !f.answered(id) && !said.Add(after).After(now) {
-			return said, true
+		t, _ := m.taker(session)
+		if at, asks := w.asks(f, m, t); !f.answered(id) && asks && !at.After(w.now) {
+			return f.said(m.Session), true
 		}
 	}
 	return time.Time{}, false
+}
+
+// asks is when a question about the message is due in the taker's session:
+// once the user has been silent for the set time, while the setting is on, or
+// when an item with when ask lets it in; false when neither holds.
+func (w world) asks(f folderPlan, m Message, t Taker) (time.Time, bool) {
+	var at time.Time
+	if w.on {
+		at = f.said(m.Session).Add(w.after)
+		if t.From.After(at) {
+			at = t.From
+		}
+	}
+	if !m.Quiet && !t.Ask.IsZero() && (at.IsZero() || t.Ask.Before(at)) {
+		at = t.Ask
+	}
+	return at, !at.IsZero()
+}
+
+// again is how long after a question's line one that is lost is asked again:
+// the set time, or standingLook while the setting is off.
+func (w world) again() time.Duration {
+	if w.on {
+		return w.after
+	}
+	return standingLook
 }
 
 // question is one to ask: its line goes to the session.
@@ -145,10 +197,31 @@ type question struct {
 	messages                []string
 }
 
+// delivery is a turn to start: its line goes to the session, which is given
+// the messages in it.
+type delivery struct {
+	folder, session, socket string
+	messages                []string
+}
+
+// runs is what the plan knows of a folder's turns that bring messages in by
+// themselves.
+type runs struct {
+	// busy: one runs, or is to be tried again no sooner than until.
+	busy  bool
+	until time.Time
+	// started are the starts of the last hour.
+	started []time.Time
+}
+
 // world is what the plan asks of the host.
 type world struct {
-	now   time.Time
+	now time.Time
+	// on: inbox.waiting_notice_after is on, at after.
+	on    bool
 	after time.Duration
+	// wait is inbox.automatic_after.
+	wait  time.Duration
 	retry time.Duration
 	// open are Claude Code's own records of the sessions, by local id; nil when
 	// they were not read, and the plan then says whether it needs them.
@@ -173,7 +246,7 @@ func (w world) plan(f folderPlan) (q *question, look time.Time, needs bool) {
 		if r.stage == stageAnswered {
 			continue
 		}
-		again := r.at.Add(w.after)
+		again := r.at.Add(w.again())
 		if again.After(w.now) {
 			return nil, again, false
 		}
@@ -200,54 +273,121 @@ func (w world) plan(f folderPlan) (q *question, look time.Time, needs bool) {
 		if f.answered(m.ID) || len(m.Takers) == 0 {
 			continue
 		}
-		when := f.said(m.Session).Add(w.after)
-		first := slices.MinFunc(m.Takers, func(a, b Taker) int { return a.From.Compare(b.From) }).From
-		if first.After(when) {
-			when = first
-		}
-		if when.After(w.now) {
-			at(when)
-			continue
-		}
-		var able []core.Talk
-		for _, t := range f.talks {
-			tk, ok := m.taker(t.ID)
-			if !ok || !t.Open || !w.takes(f.name, t.Mode) {
-				continue
-			}
-			if tk.From.After(w.now) {
-				at(tk.From)
-				continue
-			}
-			able = append(able, t)
-		}
-		if len(able) == 0 {
-			continue
-		}
-		if w.open == nil {
+		best, needs := w.pick(f, m, lost, at, w.asks)
+		if needs {
 			return nil, time.Time{}, true
 		}
-		able = slices.DeleteFunc(able, func(t core.Talk) bool {
-			o := w.open[t.LocalID]
-			return !t.Idle && !lost[t.ID] || o.Status != claudecli.SessionIdle || o.Socket == ""
-		})
-		if len(able) == 0 {
-			at(w.now.Add(w.retry))
-			continue
+		if best != nil {
+			return &question{folder: f.name, session: best.ID, socket: w.open[best.LocalID].Socket,
+				messages: f.comesIn(best.ID, w.now)}, time.Time{}, false
 		}
-		best := slices.MinFunc(able, func(a, b core.Talk) int {
-			x, _ := m.taker(a.ID)
-			y, _ := m.taker(b.ID)
-			switch {
-			case x.Own && !y.Own:
-				return -1
-			case y.Own && !x.Own:
-				return 1
-			}
-			return int(min(max(a.Tokens-b.Tokens, -1), 1))
-		})
-		return &question{folder: f.name, session: best.ID, socket: w.open[best.LocalID].Socket,
-			messages: f.comesIn(best.ID, w.now)}, time.Time{}, false
 	}
 	return nil, look, false
+}
+
+// pick is the session in which the message is to come in now by the moment
+// when gives for a taker: of the open ones that take a line, idle by Claude
+// Code's own record (or with a lost box), one whose own item takes it, else the
+// one with the smallest context. Nil when none is due or able, with at told
+// when to look again; needs when the sessions' records are needed to tell.
+func (w world) pick(f folderPlan, m Message, lost map[string]bool, at func(time.Time),
+	when func(folderPlan, Message, Taker) (time.Time, bool)) (best *core.Talk, needs bool) {
+	var able []core.Talk
+	for _, t := range f.talks {
+		tk, ok := m.taker(t.ID)
+		if !ok || !t.Open || !w.takes(f.name, t.Mode) {
+			continue
+		}
+		due, ok := when(f, m, tk)
+		if !ok {
+			continue
+		}
+		if due.After(w.now) {
+			at(due)
+			continue
+		}
+		able = append(able, t)
+	}
+	if len(able) == 0 {
+		return nil, false
+	}
+	if w.open == nil {
+		return nil, true
+	}
+	able = slices.DeleteFunc(able, func(t core.Talk) bool {
+		o := w.open[t.LocalID]
+		return !t.Idle && !lost[t.ID] || o.Status != claudecli.SessionIdle || o.Socket == ""
+	})
+	if len(able) == 0 {
+		at(w.now.Add(w.retry))
+		return nil, false
+	}
+	b := slices.MinFunc(able, func(a, b core.Talk) int {
+		x, _ := m.taker(a.ID)
+		y, _ := m.taker(b.ID)
+		switch {
+		case x.Own && !y.Own:
+			return -1
+		case y.Own && !x.Own:
+			return 1
+		}
+		return int(min(max(a.Tokens-b.Tokens, -1), 1))
+	})
+	return &b, false
+}
+
+// automatic says which turn to start in the folder now to bring messages in
+// by themselves (nil: none), when to look again (zero: when something
+// changes) and whether the sessions' records are needed to tell. One runs at a
+// time in a folder and TurnsPerHour start in an hour; a message is due from
+// its item's moment, once the user has been silent for the set wait.
+func (w world) automatic(f folderPlan, r runs) (d *delivery, look time.Time, needs bool) {
+	at := func(t time.Time) {
+		if look.IsZero() || t.Before(look) {
+			look = t
+		}
+	}
+	if r.busy {
+		if !r.until.IsZero() {
+			at(r.until)
+		}
+		return nil, look, false
+	}
+	limited := Limited(r.started, w.now)
+	when := func(f folderPlan, m Message, t Taker) (time.Time, bool) {
+		if m.Quiet || t.Auto.IsZero() {
+			return time.Time{}, false
+		}
+		due := f.said(m.Session).Add(w.wait)
+		if t.Auto.After(due) {
+			due = t.Auto
+		}
+		return due, true
+	}
+	for _, m := range f.messages {
+		best, needs := w.pick(f, m, nil, at, when)
+		if needs {
+			return nil, time.Time{}, true
+		}
+		if best == nil {
+			continue
+		}
+		if !limited.IsZero() {
+			// Past the limit nothing starts until the hour has passed.
+			return nil, limited, false
+		}
+		return &delivery{folder: f.name, session: best.ID, socket: w.open[best.LocalID].Socket,
+			messages: f.brought(best.ID, w.now)}, time.Time{}, false
+	}
+	return nil, look, false
+}
+
+// Limited tells, from a folder's starts, until when the limit of turns in an
+// hour holds it; zero when it does not.
+func Limited(started []time.Time, now time.Time) time.Time {
+	recent := slices.DeleteFunc(slices.Clone(started), func(t time.Time) bool { return !t.Add(hour).After(now) })
+	if len(recent) < TurnsPerHour {
+		return time.Time{}
+	}
+	return slices.MinFunc(recent, func(a, b time.Time) int { return a.Compare(b) }).Add(hour)
 }

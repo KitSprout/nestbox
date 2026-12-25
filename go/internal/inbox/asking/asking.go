@@ -52,6 +52,18 @@ type Service struct {
 	reading bool
 	// open are the questions whose answer is still to come, by session.
 	open map[string]*pending
+	// runs are the turns that bring messages in by themselves, by folder,
+	// and started their starts in the last hour. Both are kept in memory: a
+	// restart of the warden forgets them.
+	runs    map[string]*run
+	started map[string][]time.Time
+}
+
+// run is a turn that brings messages in by itself.
+type run struct {
+	session string
+	at      time.Time // when its line was sent
+	taken   bool      // its hook took the line
 }
 
 // pending is a question whose answer is still to come.
@@ -69,7 +81,8 @@ func New(c core.Core, side Side, host Host) *Service {
 	if host.Send == nil {
 		host.Send = claudecli.SendLine
 	}
-	s := &Service{c: c, side: side, host: host, open: map[string]*pending{}}
+	s := &Service{c: c, side: side, host: host, open: map[string]*pending{}, runs: map[string]*run{},
+		started: map[string][]time.Time{}}
 	s.from = c.Now().Add(s.retry())
 	if err := c.Tx(func(tx *store.Tx) error {
 		rows, err := readRows(tx)
@@ -94,6 +107,9 @@ func (s *Service) after() (time.Duration, bool) {
 	return v.V, !v.Off
 }
 
+// wait is inbox.automatic_after.
+func (s *Service) wait() time.Duration { return line.AutomaticAfter.Get(s.c.Settings()) }
+
 func (s *Service) retry() time.Duration {
 	if s.host.Quick > 0 {
 		return s.host.Quick
@@ -106,9 +122,6 @@ func (s *Service) retry() time.Duration {
 func (s *Service) Look() {
 	s.timer.Stop()
 	s.timer = nil
-	if _, on := s.after(); !on {
-		return
-	}
 	if s.from.After(s.c.Now()) {
 		s.at(s.from)
 		return
@@ -116,8 +129,9 @@ func (s *Service) Look() {
 	if s.reading {
 		return
 	}
-	if qs, needs := s.plans(nil); !needs {
+	if qs, ds, needs := s.plans(nil); !needs {
 		s.ask(qs)
+		s.deliver(ds)
 		return
 	}
 	s.reading = true
@@ -130,12 +144,13 @@ func (s *Service) Look() {
 			if open == nil {
 				open = map[string]claudecli.OpenSession{}
 			}
-			if _, on := s.after(); err != nil || !on {
+			if err != nil {
 				s.at(s.c.Now().Add(s.retry()))
 				return
 			}
-			qs, _ := s.plans(open)
+			qs, ds, _ := s.plans(open)
 			s.ask(qs)
+			s.deliver(ds)
 		})
 }
 
@@ -147,21 +162,36 @@ func (s *Service) at(t time.Time) {
 	s.timer = s.c.At(t, core.Act, "asking", s.Look)
 }
 
-// plans makes every folder's plan and sets the time to look again.
-func (s *Service) plans(open map[string]claudecli.OpenSession) (qs []question, needs bool) {
-	after, _ := s.after()
+// world is what a plan rests on now.
+func (s *Service) world(open map[string]claudecli.OpenSession) world {
+	after, on := s.after()
 	// Whether a line is let in is read from files: once for a plan.
 	takes := map[[2]string]bool{}
-	w := world{now: s.c.Now(), after: after, retry: s.retry(), open: open, takes: func(folder, mode string) bool {
+	return world{now: s.c.Now(), on: on, after: after, wait: s.wait(), retry: s.retry(), open: open, takes: func(folder, mode string) bool {
 		k := [2]string{folder, mode}
 		if _, known := takes[k]; !known {
 			takes[k] = core.TakesLine(s.c, folder, mode)
 		}
 		return takes[k]
 	}}
+}
+
+// plans makes every folder's plan and sets the time to look again: a turn
+// that brings messages in by itself first, else a question.
+func (s *Service) plans(open map[string]claudecli.OpenSession) (qs []question, ds []delivery, needs bool) {
+	w := s.world(open)
 	err := s.c.Tx(func(tx *store.Tx) error {
 		fs, err := s.folders(tx)
 		for _, f := range fs {
+			d, look, n := w.automatic(f, s.runsOf(f))
+			needs = needs || n
+			if !look.IsZero() {
+				s.at(look)
+			}
+			if d != nil {
+				ds = append(ds, *d)
+				continue
+			}
 			q, look, n := w.plan(f)
 			needs = needs || n
 			if q != nil {
@@ -175,9 +205,75 @@ func (s *Service) plans(open map[string]claudecli.OpenSession) (qs []question, n
 	})
 	if err != nil {
 		s.c.Log().WarnErr("inbox.ask", logx.Code(err, "db_read"), "the messages to ask about could not be read")
-		return nil, false
+		return nil, nil, false
 	}
-	return qs, needs
+	return qs, ds, needs
+}
+
+// runsOf is what the plan knows of the folder's turns that bring messages in
+// by themselves. One whose session is no longer open, or that has run for
+// standingLook, no longer counts.
+func (s *Service) runsOf(f folderPlan) runs {
+	now := s.c.Now()
+	s.started[f.name] = slices.DeleteFunc(s.started[f.name], func(t time.Time) bool { return !t.Add(hour).After(now) })
+	r := runs{started: s.started[f.name]}
+	if p := s.runs[f.name]; p != nil {
+		t, known := f.talk(p.session)
+		if end := p.at.Add(standingLook); known && t.Open && end.After(now) {
+			r.busy, r.until = true, end
+		} else {
+			delete(s.runs, f.name)
+		}
+	}
+	return r
+}
+
+// Limited tells until when the limit of turns in an hour keeps the folder's
+// messages from coming in by themselves; zero when it does not.
+func (s *Service) Limited(folder string) time.Time { return Limited(s.started[folder], s.c.Now()) }
+
+// deliver sends the lines of the turns that bring messages in by themselves.
+func (s *Service) deliver(ds []delivery) {
+	for _, d := range ds {
+		at := s.c.Now().Truncate(time.Millisecond)
+		s.runs[d.folder] = &run{session: d.session, at: at}
+		s.started[d.folder] = append(s.started[d.folder], at)
+		q := question{folder: d.folder, session: d.session, socket: d.socket}
+		core.Go(s.c, "asking.delivery", ackWait, q, func(ctx context.Context, q question) (struct{}, error) {
+			return struct{}{}, s.send(ctx, q, line.DeliveryLine(len(d.messages), idOf(at)))
+		}, func(_ struct{}, err error) { s.delivered(d, at, err) })
+	}
+}
+
+func (s *Service) delivered(d delivery, at time.Time, err error) {
+	if err != nil {
+		if r := s.runs[d.folder]; r != nil && r.at.Equal(at) {
+			delete(s.runs, d.folder)
+		}
+		// A line not written started no turn.
+		s.started[d.folder] = slices.DeleteFunc(s.started[d.folder], func(t time.Time) bool { return t.Equal(at) })
+		s.c.Log().Info("inbox.ask", "a session took no delivery line; it is tried again", "session", d.session, "reason", err.Error())
+		s.at(s.c.Now().Add(s.retry()))
+		return
+	}
+	s.c.Log().Info("inbox.ask", "a session was given a turn to bring messages in", "session", d.session, "folder", d.folder, "messages", len(d.messages))
+	s.c.At(at.Add(ackWait), core.Act, "asking.undelivered", func() {
+		if r := s.runs[d.folder]; r != nil && r.at.Equal(at) && !r.taken {
+			s.c.Log().Info("inbox.ask", "a session's hook did not take nestbox's delivery line; the folder's messages wait for a turn", "session", d.session)
+		}
+	})
+}
+
+// Delivering tells whether the line of delivery id is the one nestbox sent to
+// the session last, and notes that its hook took it.
+func (s *Service) Delivering(session, id string) bool {
+	for _, r := range s.runs {
+		if r.session == session && idOf(r.at) == id {
+			r.taken = true
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) folders(tx *store.Tx) ([]folderPlan, error) {
@@ -272,13 +368,13 @@ func (s *Service) Asked(tx *store.Tx, folder, session, id string) (string, error
 	if err != nil {
 		return "", err
 	}
-	after, on := s.after()
-	now := s.c.Now()
+	w := s.world(nil)
+	now := w.now
 	var silence time.Duration
 	var named []string
 	for _, f := range fs {
 		if f.name == folder {
-			if since, due := f.due(session, after, now); on && due {
+			if since, due := w.due(f, session); due {
 				silence = now.Sub(since)
 				named = f.comesIn(session, now)
 			}
@@ -300,6 +396,14 @@ func (s *Service) Asked(tx *store.Tx, folder, session, id string) (string, error
 // Signal follows a hook signal of a session with an open question: the box
 // is seen, or the question ends by an answer or by the end of its turn.
 func (s *Service) Signal(sig core.Signal) {
+	if sig.Event == "Stop" || sig.Event == "StopFailure" || sig.Event == "Interrupt" {
+		for f, r := range s.runs {
+			if r.session == sig.Session && r.taken && !sig.At.Before(r.at) {
+				delete(s.runs, f)
+				defer s.Look()
+			}
+		}
+	}
 	// A signal from before the line, spooled meanwhile, or in a session whose
 	// hook did not take it is of another turn.
 	if p := s.open[sig.Session]; p == nil || !p.taken || sig.At.Before(p.at) {
@@ -434,6 +538,17 @@ const ignore = "This line is from nestbox, the program that runs this session's 
 	"asked about any more: ignore the line and go on as if it had not come. In a turn that began with it, say nothing more " +
 	"than one short line and end the turn."
 
+// Delivered heads the text of a turn nestbox started to bring messages in.
+const Delivered = "This turn was started by nestbox, the program that runs this session's service, not by the user, who is " +
+	"not present. The messages below came in by themselves, as this conversation's subscription asks; each is given " +
+	"here, and none needs a tool to be read. Handle them as each one's note says."
+
+// NoDelivery is the text of a turn nestbox's delivery line started when there
+// is nothing to bring in: the line is not the one sent there last, or what it
+// was for was brought in or handled elsewhere meanwhile.
+const NoDelivery = "This line is from nestbox, the program that runs this session's service, not from the user. Nothing " +
+	"waits to be brought in any more: ignore the line and end the turn without a word."
+
 // Elsewhere is said when the user has the messages brought in and none is left.
 const Elsewhere = "nestbox: the messages this question was about were brought in or handled elsewhere meanwhile; none waits here. " +
 	"Say so in one short line and end the turn."
@@ -454,11 +569,15 @@ func askText(folder string, n int, senders string, silent time.Duration) string 
 		line.Bring, line.Later, line.Bring, line.Later)
 }
 
-// Span writes how long the user has been silent, in hours, from two days on in
-// days.
+// Span writes how long the user has been silent: in minutes under an hour (one
+// at least, as a question an item asks at once may come sooner), in hours,
+// from two days on in days.
 func Span(d time.Duration) string {
 	n, unit := int(d.Hours()), "hour"
-	if n >= 48 {
+	switch {
+	case d < time.Hour:
+		n, unit = max(int(d.Minutes()), 1), "minute"
+	case n >= 48:
 		n, unit = n/24, "day"
 	}
 	if n != 1 {

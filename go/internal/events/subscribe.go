@@ -24,6 +24,11 @@ const (
 	// turn, WhenStart at the start of a new session.
 	WhenTurn  = "turn"
 	WhenStart = "start"
+	// WhenAuto brings what matches in by itself, in a turn of its own in an
+	// idle session; WhenAsk has an idle session ask the user first. Both also
+	// bring it in at the next turn, as WhenTurn does.
+	WhenAuto = "auto"
+	WhenAsk  = "ask"
 
 	// DoDeliver gives the matched item itself, DoNotice one line about them.
 	DoDeliver = "deliver"
@@ -53,20 +58,27 @@ var (
 		settings.Example(`'["messages", "events"]'`, "Bring the entry's messages into it, and tell a new session of open events."))
 	KeyFolder = settings.Inherit("folder.subscribe", decl.Folder, KeyDefaults,
 		settings.Doc("A folder's subscriptions: the words direct, messages and events, or tables with kind, from, "+
-			"label, code, at, when and do."),
+			"label, code, at, when, every and do."),
 		settings.Details("`direct` brings in the messages sent to the session itself, `messages` also those sent to its "+
 			"folder, in full at your next turn there. A turn that a subagent's report or another session's message "+
 			"starts brings nothing in. `events` tells a new session in one line which events are open. What is brought "+
 			"in takes room in the session's context.\n\n"+
 			"A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), "+
-			"`label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default) "+
-			"or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).\n\n"+
+			"`label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default), "+
+			"`start` (a new session), `auto` or `ask`. `do` is `deliver` (in full, the default) or `notice` (one line).\n\n"+
+			"With `auto` an idle conversation of the folder gets the messages in a turn of its own once you have not "+
+			"spoken there for `inbox.automatic_after`; with `ask` it asks you first whether to bring them in. `every` "+
+			"(`15m`, `30m` or `1h`, counted from midnight) gathers them until then; without it they come at once. In a "+
+			"folder at most one such turn runs at a time and 20 start in an hour. Replies and messages sent as "+
+			"information only start nothing. With no conversation open, or past those limits, they come in at your next "+
+			"turn. Each such turn or question spends one turn of usage.\n\n"+
 			"`at`, a time of day or a list of them in this host's local time, holds a message until the next of them "+
 			"after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). "+
 			"The time itself starts nothing. Where several items match a message, the latest of their times counts."),
 		settings.Example(`'["messages"]'`, "Bring the messages for a folder and its sessions into them."),
 		settings.Example(`'["messages", {from = "docs", at = "18:00"}]'`, "Bring a folder's messages in, those from docs only after 18:00."),
-		settings.Example(`'[{kind = "event", code = "disk_low", when = "start"}]'`, "Give each new session the text of one event while it is open."))
+		settings.Example(`'[{kind = "event", code = "disk_low", when = "start"}]'`, "Give each new session the text of one event while it is open."),
+		settings.Example(`'[{from = "extension:pigeon", when = "auto", every = "30m"}]'`, "Bring an extension's messages into an idle conversation by themselves, gathered every half hour."))
 )
 
 func checkItems(items []any) error {
@@ -84,15 +96,20 @@ type Subscription struct {
 	// At are times of day in minutes after midnight, in order: what matches
 	// is held back until the next of them after it arrived.
 	At   []int
-	When string // WhenTurn or WhenStart
-	Do   string // DoDeliver or DoNotice
+	When string // WhenTurn, WhenStart, WhenAuto or WhenAsk
+	// Every, with WhenAuto or WhenAsk, gathers what matches until the next
+	// multiple of it counted from local midnight; zero: at once.
+	Every time.Duration
+	Do    string // DoDeliver or DoNotice
 	// Item is the item as it was written.
 	Item any
 }
 
 // fields of a subscription table, and the ones kept for later use.
 var (
-	tableFields    = []string{"kind", "from", "label", "code", "at", "when", "do"}
+	tableFields = []string{"kind", "from", "label", "code", "at", "when", "every", "do"}
+	// everies are the values of every, as written.
+	everies        = map[string]time.Duration{"15m": 15 * time.Minute, "30m": 30 * time.Minute, "1h": time.Hour}
 	reservedFields = []string{"to", "state"}
 )
 
@@ -169,8 +186,19 @@ func parseTable(t map[string]any) (Subscription, error) {
 		return s, err
 	}
 	if v, ok := t["when"]; ok {
-		if s.When, _ = v.(string); s.When != WhenTurn && s.When != WhenStart {
-			return s, errors.New("when is turn or start; for a time of day use at")
+		if s.When, _ = v.(string); !slices.Contains([]string{WhenTurn, WhenStart, WhenAuto, WhenAsk}, s.When) {
+			return s, errors.New("when is turn, start, auto or ask; for a time of day use at")
+		}
+	}
+	if v, ok := t["every"]; ok {
+		w, _ := v.(string)
+		switch d, known := everies[w]; {
+		case s.When != WhenAuto && s.When != WhenAsk:
+			return s, errors.New("every goes with when auto or ask")
+		case !known:
+			return s, errors.New("every is 15m, 30m or 1h")
+		default:
+			s.Every = d
 		}
 	}
 	if v, ok := t["do"]; ok {
@@ -203,6 +231,28 @@ func timesOfDay(t map[string]any) ([]int, error) {
 	}
 	slices.Sort(out)
 	return slices.Compact(out), nil
+}
+
+// AtTurn reports whether the item brings what it matches in at the user's next
+// turn: when turn, and auto and ask, which also do.
+func (s Subscription) AtTurn() bool {
+	return s.When == WhenTurn || s.When == WhenAuto || s.When == WhenAsk
+}
+
+// Moment is when an item with when auto or ask lets in what arrived at
+// arrival: then, or with every the next multiple of it counted from local
+// midnight.
+func (s Subscription) Moment(arrival time.Time, zone *time.Location) time.Time {
+	if s.Every <= 0 {
+		return arrival
+	}
+	local := arrival.In(zone)
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, zone)
+	for t := midnight; ; t = t.Add(s.Every) {
+		if !t.Before(arrival) {
+			return t
+		}
+	}
 }
 
 // HeldUntil is when a subscription list lets in what arrived at arrival: for
