@@ -81,7 +81,7 @@ func TestParsePathSplitsOnDotsAndRefusesEmptySegments(t *testing.T) {
 	if len(p) != 2 || p[0] != "permissions" || p[1] != "defaultMode" || p.String() != "permissions.defaultMode" {
 		t.Fatalf("path %v", p)
 	}
-	for _, bad := range []string{"", ".", "a..b", "a.", `a."b`, `a.b"c`, `a."b"c`, `a.""`} {
+	for _, bad := range []string{"", ".", "a..b", "a.", `a."b`, `a."b"c`, `a.""`} {
 		if _, err := ParsePath(bad); !errors.Is(err, ErrBadPath) {
 			t.Fatalf("%q: %v", bad, err)
 		}
@@ -98,6 +98,9 @@ func TestAKeyWithADotInItsNameIsWrittenInQuotes(t *testing.T) {
 			t.Errorf("%s is %q, written %s", text, []string(p), p)
 		}
 	}
+	if p := path(t, `env.A"B`); !slices.Equal(p, Path{"env", `A"B`}) || p.String() != `env.A"B` {
+		t.Errorf("a quote inside a name: %q", []string(p))
+	}
 	if p := path(t, `"a".b`); p.String() != "a.b" {
 		t.Errorf("quotes that are not needed are written: %s", p)
 	}
@@ -112,6 +115,7 @@ func TestAKeyThatIsThereIsFoundWithoutTheQuotes(t *testing.T) {
 		"m.n":                        {"m", "n"}, // as written comes first
 		"enabledPlugins.y@my.market": {"enabledPlugins", "y@my", "market"},
 		"new.key":                    {"new", "key"},
+		"a.b.new.key":                {"a.b", "new", "key"}, // below a key that is there
 	} {
 		if got := c.Find(path(t, text)); !slices.Equal(got, want) {
 			t.Errorf("%s is %q, want %q", text, []string(got), []string(want))

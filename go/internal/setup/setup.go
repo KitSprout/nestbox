@@ -46,6 +46,9 @@ type Platform interface {
 	// HasBootService reports whether this platform has an administrator-level
 	// boot system service to offer (macOS).
 	HasBootService() bool
+	// BootTodo is the command a person has to run for the system service to
+	// start with the host, "" when nothing is left to do.
+	BootTodo() string
 	// InstallBootService installs it; it asks for the administrator password.
 	InstallBootService(ctx context.Context, spec sysservice.Spec) error
 	// RemoveBootService takes it away again; it asks for the password.

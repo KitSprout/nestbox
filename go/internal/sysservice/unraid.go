@@ -171,3 +171,5 @@ func (u *unraid) definition() (string, string) { return u.cfg.Plugin, u.envPath(
 
 // loadedFrom: the plugin's own name keeps installs apart.
 func (u *unraid) loadedFrom(context.Context) (string, error) { return "", nil }
+
+func (u *unraid) bootTodo() string { return "" }

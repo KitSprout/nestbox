@@ -97,6 +97,28 @@ func TestAutostartElsewhereSaysItComesWithTheSystemServiceAndChangesNothing(t *t
 	}
 }
 
+// systemd starts a user's services with the host, and keeps them after the
+// logout, only for an account that lingers; a user may not be allowed to ask
+// for it.
+func TestARefusedLingeringIsToldWithWhatToRun(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.sh.fail["loginctl enable-linger"] = &sysservice.ExitError{Code: 1}
+	m.mustRun()
+	const run = "sudo loginctl enable-linger tester"
+	contains(t, m.warn.String(), "nestbox ends when you log out of this host and does not start with it. To change that: "+run+"\n")
+	contains(t, m.out.String(), "nestbox is installed. The entry is online")
+	if _, err := m.autostart(true); err == nil || !strings.Contains(err.Error(), "run '"+run+"'") {
+		t.Errorf("autostart on: %v", err)
+	}
+	if _, err := os.Create(filepath.Join(m.sh.lingerDir, "tester")); err != nil { // run by the administrator
+		t.Fatal(err)
+	}
+	if out, err := m.autostart(true); err != nil || !strings.Contains(out, "comes with the system service") {
+		t.Errorf("autostart on with lingering: %q, %v", out, err)
+	}
+}
+
 func TestAutostartNeedsARealTerminalAndAnInstalledHost(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.MacOS)

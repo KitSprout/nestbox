@@ -8,9 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
-	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 )
 
@@ -18,42 +16,53 @@ import (
 type systemd struct {
 	cfg Config
 	mu  sync.Mutex
-	dir string // the folder of the user's units, once systemd named it
+	dir string // the folder of the user's own units, once systemd named it
 }
 
 func (s *systemd) unit() string { return s.cfg.names.Unit }
 
-// unitPath is where the user's systemd looks for the unit: below its own
-// XDG_CONFIG_HOME, which may differ from the one of this process, else below
-// ~/.config. A systemd that cannot be asked is asked again the next time.
+// unitPath is where the user's systemd looks for the unit, as locate found it;
+// ~/.config until then. It runs nothing: the warden's loop asks for it.
 func (s *systemd) unitPath() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.dir != "" {
-		return filepath.Join(s.dir, s.unit())
-	}
-	ctx, cancel := clock.WithTimeout(context.Background(), clock.Real(), askTimeout)
-	defer cancel()
-	out, err := s.ctl(ctx, "show-environment")
-	base := filepath.Join(s.cfg.Layout.Home, ".config")
-	if v := fieldOf(out, "XDG_CONFIG_HOME"); err == nil && filepath.IsAbs(v) {
-		base = v
-	}
-	dir := filepath.Join(base, "systemd", "user")
-	if err == nil {
-		s.dir = dir
+	dir := s.dir
+	if dir == "" {
+		dir = filepath.Join(s.cfg.Layout.Home, ".config", "systemd", "user")
 	}
 	return filepath.Join(dir, s.unit())
 }
 
-// askTimeout is the longest wait for systemd's answer about its environment.
-const askTimeout = 10 * time.Second
+// locate asks the user's systemd for the folder of the user's own units: below
+// the XDG_CONFIG_HOME systemd itself was started with, which neither this
+// process nor the environment systemd gives to services has to have.
+func (s *systemd) locate(ctx context.Context) {
+	s.mu.Lock()
+	known := s.dir != ""
+	s.mu.Unlock()
+	if known {
+		return
+	}
+	out, err := s.ctl(ctx, "show", "-p", "UnitPath")
+	if err != nil {
+		return // asked again the next time
+	}
+	for _, dir := range strings.Fields(fieldOf(out, "UnitPath")) {
+		if filepath.IsAbs(dir) && strings.HasSuffix(dir, "/systemd/user") {
+			s.mu.Lock()
+			s.dir = dir
+			s.mu.Unlock()
+			return
+		}
+	}
+}
 
 func (s *systemd) definition() (string, string) { return s.unit(), s.unitPath() }
 
 // loadedFrom reads the FragmentPath systemd reports for the unit, empty when
 // it does not have the unit.
 func (s *systemd) loadedFrom(ctx context.Context) (string, error) {
+	s.locate(ctx)
 	out, err := s.ctl(ctx, "show", "-p", "FragmentPath", s.unit())
 	if err != nil {
 		if exitedNonZero(err) {
@@ -68,13 +77,17 @@ func (s *systemd) files(spec Spec) []File {
 	return []File{{Path: s.unitPath(), Content: []byte(unitText(spec)), Restorable: true}}
 }
 
-// unitText is the systemd user service.
+// unitText is the systemd user service. A process of a session that runs out of
+// memory ends alone (OOMPolicy), or systemd would stop every folder; the keeper
+// is told to stop first and ends its services itself (KillMode); restarts that
+// follow one another are not counted (StartLimitIntervalSec), as systemd would
+// give up after five.
 func unitText(spec Spec) string {
 	var b strings.Builder
-	b.WriteString("[Unit]\nDescription=nestbox keeper (keeps a Claude Code Remote Control service for each listed folder)\nAfter=network-online.target\n\n")
+	b.WriteString("[Unit]\nDescription=nestbox keeper (keeps a Claude Code Remote Control service for each listed folder)\nAfter=network-online.target\nStartLimitIntervalSec=0\n\n")
 	b.WriteString("[Service]\n")
 	fmt.Fprintf(&b, "ExecStart=%s keeper\n", unitPercent(strconv.Quote(spec.Exe)))
-	fmt.Fprintf(&b, "Restart=always\nRestartSec=5\nTimeoutStopSec=%d\n", SystemdStopTimeoutSeconds)
+	fmt.Fprintf(&b, "Restart=always\nRestartSec=5\nTimeoutStopSec=%d\nKillMode=mixed\nOOMPolicy=continue\n", SystemdStopTimeoutSeconds)
 	for _, k := range sortedKeys(spec.Env) {
 		fmt.Fprintf(&b, "Environment=%s\n", unitPercent(strconv.Quote(k+"="+spec.Env[k])))
 	}
@@ -91,6 +104,7 @@ func (s *systemd) ctl(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func (s *systemd) install(ctx context.Context, spec Spec) error {
+	s.locate(ctx)
 	if err := fsx.EnsureDir(s.cfg.Layout.Logs()); err != nil {
 		return err
 	}
@@ -105,7 +119,8 @@ func (s *systemd) install(ctx context.Context, spec Spec) error {
 			return fmt.Errorf("systemctl --user %s: %v: %s", strings.Join(args, " "), err, outText(out))
 		}
 	}
-	// Run without a login session too (linger); a refusal is not a failure.
+	// Run without a login session too (linger); a refusal is not a failure, and
+	// bootTodo says what is left to do.
 	if spec.User != "" {
 		_, _ = s.cfg.Run(ctx, "loginctl", "enable-linger", spec.User)
 	}
@@ -154,6 +169,7 @@ func (s *systemd) reload(ctx context.Context) error {
 }
 
 func (s *systemd) remove(ctx context.Context) error {
+	s.locate(ctx)
 	_, _ = s.ctl(ctx, "disable", "--now", s.unit())
 	if err := os.Remove(s.unitPath()); err != nil && !os.IsNotExist(err) {
 		return err
@@ -163,3 +179,12 @@ func (s *systemd) remove(ctx context.Context) error {
 }
 
 func (s *systemd) bootService() bootService { return nil }
+
+// bootTodo: without lingering the user's systemd ends with the last login and
+// does not start with the host.
+func (s *systemd) bootTodo() string {
+	if _, err := os.Stat(filepath.Join(s.cfg.LingerDir, s.cfg.User)); err == nil {
+		return ""
+	}
+	return "sudo loginctl enable-linger " + s.cfg.User
+}

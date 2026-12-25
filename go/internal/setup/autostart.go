@@ -22,8 +22,8 @@ func (st *state) bootServiceOn(ctx context.Context) (bool, error) {
 
 // Autostart is nestbox autostart on or off: it installs or removes the macOS
 // boot system service, which asks for the administrator password, and records it.
-// Where start at boot comes with the system service it says so, changes nothing and
-// succeeds. It runs only in a real terminal, on a host install has set up.
+// Where start at boot comes with the system service it says so, or which command
+// is missing for it, and changes nothing. It runs only in a real terminal, on a host install has set up.
 func Autostart(ctx context.Context, cfg Config, on bool) error {
 	if cfg.Out == nil {
 		cfg.Out = devNull{}
@@ -31,16 +31,19 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 	if cfg.Err == nil {
 		cfg.Err = devNull{}
 	}
+	if !cfg.Platform.HasBootService() {
+		if todo := cfg.Platform.BootTodo(); todo != "" && on {
+			return fmt.Errorf("start at boot needs an administrator on this host: run '%s'", todo)
+		}
+		fmt.Fprintln(cfg.Out, "Start at boot comes with the system service on this host; nothing to change.")
+		return nil
+	}
 	if !cfg.Terminal {
 		word := "off"
 		if on {
 			word = "on"
 		}
 		return noTerminal("nestbox autostart " + word + " runs in a terminal: it asks for the administrator password")
-	}
-	if !cfg.Platform.HasBootService() {
-		fmt.Fprintln(cfg.Out, "Start at boot comes with the system service on this host; nothing to change.")
-		return nil
 	}
 	lay := cfg.Layout
 	if _, err := os.Stat(lay.Data); err != nil {

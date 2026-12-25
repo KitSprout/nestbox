@@ -231,3 +231,5 @@ func (b boot) remove(ctx context.Context) error {
 	}
 	return nil
 }
+
+func (s *launchd) bootTodo() string { return "" }

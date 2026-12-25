@@ -7,7 +7,8 @@
 //
 // Install records what the check needs as rows of the setup_steps table: the
 // digest of each file and the whole system service Spec the definitions were made
-// from. The module reads those rows; it does not import the installer.
+// from. The module reads those rows, and records the digest of a definition it
+// writes anew after an update; it does not import the installer.
 package bootfile
 
 import (
@@ -68,6 +69,9 @@ type Checker interface {
 	// it installed, nothing starts nestbox after a reboot until nestbox
 	// autostart on or nestbox install is run.
 	HasBootService() bool
+	// BootTodo is the command that makes the system service start with the
+	// host where it has no separate boot system service, "" when it does.
+	BootTodo() string
 }
 
 var _ Checker = (*sysservice.Manager)(nil)
@@ -130,6 +134,7 @@ type lastCheck struct {
 	state string // "", or the worst outcome of the files
 	files int
 	when  string // "boot": starts at boot; "none": nothing starts it after a reboot; "" unknown
+	todo  string // for "none": the command that changes it
 }
 
 // fileResult is what one check found and did for one file.
@@ -139,6 +144,9 @@ type fileResult struct {
 	State   sysservice.State
 	Outcome string
 	Err     string
+	// Digest is that of a definition written anew for this version, to be
+	// recorded.
+	Digest string
 	// Name and Other are the system service's name and the other install's
 	// definition file, for the outcome other_install.
 	Name, Other string
@@ -241,6 +249,17 @@ func (m *Module) check(ctx context.Context, spec sysservice.Spec, rec sysservice
 		r := fileResult{Path: f.File.Path, Boot: !f.File.Restorable, State: f.State, Outcome: outcomeOK}
 		switch {
 		case f.State == sysservice.Match:
+		case f.State == sysservice.Outdated:
+			// An update brings no install, so the check brings the definition of
+			// this version. The one before starts nestbox too: no event.
+			if !restore {
+				break
+			}
+			if err := m.chk.Restore(ctx, f); err != nil {
+				r.Err = err.Error()
+			} else {
+				r.Digest = sysservice.Hash(f.File.Content)
+			}
 		case !f.File.Restorable:
 			r.Outcome = outcomeNeedsInstall
 		case !restore:
@@ -271,6 +290,15 @@ func (m *Module) checked(results []fileResult, err error) {
 			if rank[r.Outcome] > rank[worst] {
 				worst = r.Outcome
 			}
+			if r.Digest != "" {
+				if _, err := tx.Exec(`UPDATE setup_steps SET value = ? WHERE name = ?`, r.Digest, sysservice.BootFileRow(r.Path)); err != nil {
+					return err
+				}
+				m.c.Log().Info("bootfile.check", "the system service's definition was written anew for this version", "file", r.Path)
+			} else if r.State == sysservice.Outdated && r.Err != "" {
+				m.c.Log().Warn("bootfile.check", "definition_outdated", "the system service's definition of an earlier version could not be written anew",
+					"file", r.Path, "error", r.Err)
+			}
 			if r.Outcome == outcomeOK {
 				m.c.Resolve(codeBootFileChanged, "", r.Path)
 				continue
@@ -286,28 +314,33 @@ func (m *Module) checked(results []fileResult, err error) {
 	if txErr != nil {
 		m.c.Log().WarnErr("bootfile.check", logx.Code(txErr, "db_write"), "the start-at-boot events could not be recorded")
 	}
-	m.last = lastCheck{at: m.c.Now(), state: worst, files: len(results), when: m.startsAt(results)}
+	m.last = lastCheck{at: m.c.Now(), state: worst, files: len(results)}
+	m.last.when, m.last.todo = m.startsAt(results)
 }
 
 // startsAt says whether the system service starts at boot, from a check's
-// results: at boot where it comes with the system service; where a separate
+// results, and the command to run when it does not: at boot where it comes with
+// the system service, on Linux once the account lingers; where a separate
 // boot system service exists (macOS), at boot only while its file, recorded
 // by nestbox autostart on, is in place as written. Without it, "none": nothing
 // starts nestbox after a reboot until nestbox autostart on or nestbox install
 // is run.
-func (m *Module) startsAt(results []fileResult) string {
+func (m *Module) startsAt(results []fileResult) (when, todo string) {
 	if !m.chk.HasBootService() {
-		return "boot"
+		if todo := m.chk.BootTodo(); todo != "" {
+			return "none", todo
+		}
+		return "boot", ""
 	}
 	for _, r := range results {
 		if r.Outcome == outcomeOtherInstall {
-			return ""
+			return "", ""
 		}
 		if r.Boot && r.State == sysservice.Match {
-			return "boot"
+			return "boot", ""
 		}
 	}
-	return "none"
+	return "none", "nestbox autostart on"
 }
 
 // Wordings of a file that could not be put back: install puts back the
@@ -356,8 +389,8 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 		}
 	}
 	// when: "boot", it starts at boot; "none", nothing starts it after a
-	// reboot until nestbox autostart on or nestbox install is run; null unknown.
-	b.Host("start_at_boot", map[string]any{"state": state, "checked_at": at, "when": when}, "the start-at-boot check")
+	// reboot until the command in todo is run; null unknown.
+	b.Host("start_at_boot", map[string]any{"state": state, "checked_at": at, "when": when, "todo": m.last.todo}, "the start-at-boot check")
 	if m.chk != nil {
 		name, file := m.chk.Definition()
 		b.Host("system_service", map[string]any{"name": name, "definition": file}, "the system service manager")

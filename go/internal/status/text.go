@@ -542,7 +542,10 @@ func (t *texter) objectWords(k string, m map[string]any) string {
 			case "boot":
 				s += " at boot"
 			case "none":
-				s += ", not at boot (nestbox autostart on)"
+				s += ", not at boot"
+				if todo := str(m["todo"]); todo != "" {
+					s += " (" + todo + ")"
+				}
 			}
 		}
 		if at := get("checked_at"); at != "" {

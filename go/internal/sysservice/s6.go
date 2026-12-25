@@ -94,3 +94,5 @@ func (s *s6) definition() (string, string) { return filepath.Base(s.cfg.S6Dir), 
 
 // loadedFrom: one container holds one install.
 func (s *s6) loadedFrom(context.Context) (string, error) { return "", nil }
+
+func (s *s6) bootTodo() string { return "" }

@@ -230,12 +230,12 @@ func TestSystemdInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`ExecStart="/data/bin/nestbox" keeper`, "Restart=always", "TimeoutStopSec=30", `Environment="A=100%%"`, "WantedBy=default.target"} {
+	for _, want := range []string{`ExecStart="/data/bin/nestbox" keeper`, "Restart=always", "KillMode=mixed", "OOMPolicy=continue", "StartLimitIntervalSec=0", "TimeoutStopSec=30", `Environment="A=100%%"`, "WantedBy=default.target"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("unit lacks %q:\n%s", want, b)
 		}
 	}
-	want := []string{"systemctl --user show-environment", "systemctl --user daemon-reload", "systemctl --user enable --now nestbox.service",
+	want := []string{"systemctl --user show -p UnitPath", "systemctl --user daemon-reload", "systemctl --user enable --now nestbox.service",
 		"loginctl enable-linger bob"}
 	if strings.Join(run.calls, "|") != strings.Join(want, "|") {
 		t.Errorf("calls %v", run.calls)
@@ -243,33 +243,69 @@ func TestSystemdInstall(t *testing.T) {
 }
 
 // The user's systemd that was given XDG_CONFIG_HOME looks for units there and
-// not in ~/.config.
+// not in ~/.config; its search path says so, the environment it gives to
+// services does not.
 func TestTheSystemdUnitIsWhereTheUsersSystemdLooksForIt(t *testing.T) {
+	const ask = "systemctl --user show -p UnitPath"
 	for _, c := range []struct {
-		env, dir string
-		fails    bool
+		path, dir string
+		fails     bool
 	}{
-		{env: "HOME=/h\nXDG_CONFIG_HOME=/cfg/x\nPATH=/bin\n", dir: "/cfg/x"},
-		{env: "HOME=/h\nPATH=/bin\n"},
-		{env: "XDG_CONFIG_HOME=cfg\n"}, // not absolute: systemd passes it over
-		{env: "XDG_CONFIG_HOME=/cfg/x\n", fails: true},
+		{path: "UnitPath=/cfg/x/systemd/user.control /run/user/1/systemd/transient /cfg/x/systemd/user /etc/systemd/user\n", dir: "/cfg/x/systemd/user"},
+		{path: "UnitPath=\n"},
+		{path: "UnitPath=/cfg/x/systemd/user\n", fails: true},
 	} {
 		m, run, _, l, _ := newMgr(t, layout.Linux)
-		run.out["systemctl --user show-environment"], run.reply["systemctl --user show-environment"] = c.env, nil
-		if c.fails {
-			run.reply["systemctl --user show-environment"] = &ExitError{Code: 1}
-		}
 		dir := c.dir
 		if dir == "" {
-			dir = filepath.Join(l.Home, ".config")
+			dir = filepath.Join(l.Home, ".config", "systemd", "user")
 		}
-		want := filepath.Join(dir, "systemd", "user", "nestbox.service")
+		want := filepath.Join(dir, "nestbox.service")
+		run.out[ask], run.reply[ask] = c.path, nil
+		if c.fails {
+			run.reply[ask] = &ExitError{Code: 1}
+		}
+		run.out["systemctl --user show -p FragmentPath"], run.reply["systemctl --user show -p FragmentPath"] = "FragmentPath="+want+"\n", nil
+		if o, err := m.OtherInstall(context.Background()); o != nil || err != nil {
+			t.Errorf("%q: its own unit is taken for another install's: %+v %v", c.path, o, err)
+		}
+		asked := len(run.calls)
 		if _, file := m.Definition(); file != want {
-			t.Errorf("%q: the unit is at %s, want %s", c.env, file, want)
+			t.Errorf("%q: the unit is at %s, want %s", c.path, file, want)
 		}
 		if got := m.Files(spec)[0].Path; got != want {
-			t.Errorf("%q: the file to check is %s, want %s", c.env, got, want)
+			t.Errorf("%q: the file to check is %s, want %s", c.path, got, want)
 		}
+		if len(run.calls) != asked { // the warden's loop asks for these
+			t.Errorf("%q: naming the file ran %v", c.path, run.calls[asked:])
+		}
+	}
+}
+
+// Without lingering a user's systemd ends with the last login and does not
+// start with the host.
+func TestAHostWithoutLingeringSaysWhatToRun(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	l, err := layout.New(layout.Linux, home, func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(Config{Layout: l, Env: layout.Linux, Run: (&fakeRun{}).run, AccountHome: home, User: "bob", LingerDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.BootTodo(); got != "sudo loginctl enable-linger bob" {
+		t.Errorf("without lingering: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bob"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.BootTodo(); got != "" {
+		t.Errorf("with lingering: %q", got)
+	}
+	mac, _, _, _, _ := newMgr(t, layout.MacOS)
+	if got := mac.BootTodo(); got != "" {
+		t.Errorf("on macOS: %q", got)
 	}
 }
 

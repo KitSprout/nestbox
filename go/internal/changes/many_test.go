@@ -143,6 +143,22 @@ func TestAChangedDefaultRestartsOnlyTheServicesWithoutAValueOfTheirOwn(t *testin
 	}
 }
 
+func TestAChangedDefaultDoesNotSayThatADisabledFolderRestarts(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	w.SetEnabled("web", false)
+	r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "defaults.spawn", Value: "worktree", Old: was("")}}})
+	if !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	if len(p.Rows) != 1 || p.Rows[0].When != "restarts every service when idle" {
+		t.Errorf("rows %+v", p.Rows)
+	}
+	if st := w.carriedOut(p.Proposed); st.Outcome != "defaults.spawn is worktree. entry restarts when it is idle." {
+		t.Errorf("outcome %q", st.Outcome)
+	}
+}
+
 func TestSeveralSettingsAreRevertedTogether(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "[usage]\ninterval = \"30m\"\n")

@@ -66,6 +66,33 @@ func TestCheckSkipsUnrecordedBootService(t *testing.T) {
 	}
 }
 
+// A definition that an earlier nestbox wrote is as install left it, and yet not
+// what this version writes: an update brings no install.
+func TestAnEarlierVersionsDefinitionIsOutdatedNotChanged(t *testing.T) {
+	m, _, _, _, _ := newMgr(t, layout.Linux)
+	if err := m.Install(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	path := m.Files(spec)[0].Path
+	earlier := []byte("[Service]\nExecStart=earlier\n")
+	if err := os.WriteFile(path, earlier, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := m.Files(spec)[0].Content
+	for _, c := range []struct {
+		file, recorded []byte
+		want           State
+	}{{earlier, earlier, Outdated}, {earlier, now, Changed}, {now, now, Match}, {now, earlier, Outdated}} {
+		if err := os.WriteFile(path, c.file, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fs, err := m.Check(spec, Recorded{path: Hash(c.recorded)})
+		if err != nil || len(fs) != 1 || fs[0].State != c.want {
+			t.Errorf("%.12q recorded as %.12q: %+v %v, want %v", c.file, c.recorded, fs, err, c.want)
+		}
+	}
+}
+
 func TestRestorePutsBackAndReloadsWithoutRestart(t *testing.T) {
 	m, run, _, _, _ := newMgr(t, layout.Linux)
 	ctx := context.Background()

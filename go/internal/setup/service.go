@@ -125,6 +125,9 @@ func runSystemService(ctx context.Context, st *state) error {
 	if err := p.Install(ctx, spec); err != nil {
 		return err
 	}
+	if todo := p.BootTodo(); todo != "" {
+		fmt.Fprintf(st.warn, "nestbox ends when you log out of this host and does not start with it. To change that: %s\n", todo)
+	}
 	text, err := sysservice.EncodeSpec(spec)
 	if err != nil {
 		return err

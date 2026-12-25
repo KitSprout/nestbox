@@ -40,6 +40,8 @@ type shell struct {
 	loaded bool
 	fail   map[string]error // by command-line prefix
 	sysDir string
+	// lingerDir is where systemd keeps the accounts that linger.
+	lingerDir string
 	// onLoad runs when the system service is loaded, that is started.
 	onLoad func()
 	// loadedFrom is the definition file the manager reports for the loaded
@@ -76,6 +78,8 @@ func (s *shell) run(_ context.Context, name string, args ...string) ([]byte, err
 		}
 	case strings.Contains(line, "disable --now"), strings.HasPrefix(line, "launchctl bootout user"):
 		s.loaded = false
+	case strings.HasPrefix(line, "loginctl enable-linger"):
+		return nil, os.WriteFile(filepath.Join(s.lingerDir, args[1]), nil, 0o600)
 	case strings.HasPrefix(line, "sudo rm -f"):
 		_ = os.Remove(args[len(args)-1])
 	case strings.HasPrefix(line, "sudo /usr/bin/install"):
@@ -216,8 +220,9 @@ func newHost(t *testing.T, env layout.Env) *host {
 		t.Fatal(err)
 	}
 	m := &host{t: t, home: home, lay: lay, clk: clk, site: site, out: &bytes.Buffer{}, warn: &bytes.Buffer{}, in: &bytes.Buffer{}}
-	m.sh = &shell{sysDir: t.TempDir(), fail: map[string]error{}}
-	m.svc, err = sysservice.New(sysservice.Config{Layout: lay, Env: env, Run: m.sh.run, RunTTY: m.sh.run, UID: 501, SystemDir: m.sh.sysDir, AccountHome: home})
+	m.sh = &shell{sysDir: t.TempDir(), lingerDir: t.TempDir(), fail: map[string]error{}}
+	m.svc, err = sysservice.New(sysservice.Config{Layout: lay, Env: env, Run: m.sh.run, RunTTY: m.sh.run, UID: 501, SystemDir: m.sh.sysDir, AccountHome: home,
+		User: "tester", LingerDir: m.sh.lingerDir})
 	if err != nil {
 		t.Fatal(err)
 	}

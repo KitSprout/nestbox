@@ -375,9 +375,9 @@ func (m *Module) whenOf(t target, p *many, cur, next *settings.Set) string {
 	default:
 		return "now"
 	}
-	reached := []string{t.service}
+	reached, all := []string{t.service}, false
 	if t.service == "" {
-		reached = m.reachedBy(t.key, cur, next)
+		reached, all = m.reachedBy(t.key, cur, next)
 	}
 	for _, f := range reached {
 		if _, runs := m.c.Facts().Spec(f); runs && !slices.Contains(p.Restarts, f) {
@@ -385,7 +385,7 @@ func (m *Module) whenOf(t target, p *many, cur, next *settings.Set) string {
 		}
 	}
 	switch {
-	case t.service == "" && len(reached) == len(m.c.Facts().Folders()):
+	case all:
 		return "restarts every service when idle"
 	case len(reached) == 0:
 		return "now"
@@ -393,10 +393,11 @@ func (m *Module) whenOf(t target, p *many, cur, next *settings.Set) string {
 	return "restarts " + strings.Join(reached, ", ") + " when idle"
 }
 
-// reachedBy are the folders, the entry among them, where the host's key k
-// changes the value in effect from cur to next: one with a value of its own
-// keeps it. A key that no folder's key stands over reaches every one.
-func (m *Module) reachedBy(k decl.Key, cur, next *settings.Set) []string {
+// reachedBy are the enabled folders, the entry among them, where the host's
+// key k changes the value in effect from cur to next, and whether that is every
+// one: one with a value of its own keeps it. A key that no folder's key stands
+// over reaches every one.
+func (m *Module) reachedBy(k decl.Key, cur, next *settings.Set) (out []string, all bool) {
 	var over []decl.Key
 	for _, d := range m.c.Declarations() {
 		for _, x := range d.Keys() {
@@ -405,11 +406,13 @@ func (m *Module) reachedBy(k decl.Key, cur, next *settings.Set) []string {
 			}
 		}
 	}
-	folders := m.c.Facts().Folders()
+	folders := slices.DeleteFunc(slices.Clone(m.c.Facts().Folders()), func(f string) bool {
+		enabled, _ := m.c.Facts().Enabled(f)
+		return !enabled
+	})
 	if len(over) == 0 {
-		return folders
+		return folders, true
 	}
-	var out []string
 	for _, f := range folders {
 		scope := decl.Folder
 		if f == core.EntryFolder {
@@ -421,7 +424,7 @@ func (m *Module) reachedBy(k decl.Key, cur, next *settings.Set) []string {
 			out = append(out, f)
 		}
 	}
-	return out
+	return out, len(out) == len(folders)
 }
 
 // counts is "1 setting", "3 settings".

@@ -91,9 +91,6 @@ func ParsePath(s string) (Path, error) {
 			}
 		} else {
 			name, rest, more = strings.Cut(rest, ".")
-			if strings.Contains(name, `"`) {
-				return nil, bad
-			}
 		}
 		if name == "" {
 			return nil, bad
@@ -103,34 +100,29 @@ func ParsePath(s string) (Path, error) {
 	return p, nil
 }
 
-// Find is the path p as the file holds it: p itself when there is a value,
-// else the one whose names p gives with a dot in them and no quotes round it,
-// such as enabledPlugins.x@my.market; p when there is none.
+// Find is the path p as the file holds it: names p gives with a dot in them and
+// no quotes round it, such as enabledPlugins.x@my.market, are taken together
+// where a key of that name is there. The part of p that is not there stays as it
+// is, and a path that is there as given is p.
 func (c Content) Find(p Path) Path {
 	d, err := c.doc()
-	if err != nil || d.get(p).Present {
+	if err != nil {
 		return p
 	}
-	var find func(done, rest Path) Path
-	find = func(done, rest Path) Path {
-		if len(rest) == 0 {
-			return done
+	best, found := p, 0 // found: how many of p's names the file holds
+	var look func(done, rest Path)
+	look = func(done, rest Path) {
+		if n := len(p) - len(rest); n > found {
+			best, found = append(slices.Clone(done), rest...), n
 		}
-		for n := len(rest); n > 0; n-- {
-			at := append(slices.Clone(done), strings.Join(rest[:n], "."))
-			if !d.get(at).Present {
-				continue
-			}
-			if whole := find(at, rest[n:]); whole != nil {
-				return whole
+		for n := 1; n <= len(rest); n++ {
+			if at := append(slices.Clone(done), strings.Join(rest[:n], ".")); d.get(at).Present {
+				look(at, rest[n:])
 			}
 		}
-		return nil
 	}
-	if whole := find(nil, p); whole != nil {
-		return whole
-	}
-	return p
+	look(nil, p)
+	return best
 }
 
 func (p Path) check() error {
@@ -145,7 +137,8 @@ func (p Path) check() error {
 	return nil
 }
 
-// String writes the path as ParsePath reads it.
+// String writes the path as ParsePath reads it, but for a name with both a dot
+// and a double quote, which has no written form.
 func (p Path) String() string {
 	names := slices.Clone(p)
 	for i, n := range names {

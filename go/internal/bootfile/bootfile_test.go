@@ -62,7 +62,10 @@ type fakeChecker struct {
 	checks   int
 	other    *sysservice.OtherInstall // the system service of this name is another install's
 	boot     bool                     // a separate boot system service exists (macOS)
+	todo     string                   // what starts nestbox with the host, when it does not
 }
+
+func (f *fakeChecker) BootTodo() string { return f.todo }
 
 func (f *fakeChecker) HasBootService() bool { return f.boot }
 
@@ -201,6 +204,59 @@ func TestWithRestoreOffAChangedFileIsLeftAndTheEventStaysOpenUntilItMatches(t *t
 	r.checkNow()
 	if len(r.open()) != 0 {
 		t.Fatal("the event stays open after the file matches again")
+	}
+}
+
+// After an update the definition an earlier version wrote is written anew, once
+// and without an event: nobody changed it.
+func TestAnOutdatedDefinitionIsWrittenAnewAndRecorded(t *testing.T) {
+	r := newRig(t, true, unitFile)
+	r.in.put(t, sysservice.BootFileRow(unit), "the digest of before")
+	r.chk.states[unit] = sysservice.Outdated
+	r.checkNow()
+	if len(r.chk.restored) != 1 || len(r.all()) != 0 {
+		t.Fatalf("restored %v, events %+v", r.chk.restored, r.all())
+	}
+	var got string
+	if err := r.in.c.Tx(func(tx *store.Tx) error {
+		return tx.QueryRow(`SELECT value FROM setup_steps WHERE name = ?`, sysservice.BootFileRow(unit)).Scan(&got)
+	}); err != nil || got != sysservice.Hash(unitFile.Content) {
+		t.Fatalf("recorded %q, %v", got, err)
+	}
+}
+
+func TestAnOutdatedDefinitionIsLeftWithRestoreOffAndWhenItCannotBeWritten(t *testing.T) {
+	for _, off := range []bool{true, false} {
+		r := newRig(t, true, unitFile)
+		r.in.restoreOff = off
+		if !off {
+			r.chk.failWith = errors.New("no systemctl")
+		}
+		r.in.put(t, sysservice.BootFileRow(unit), "the digest of before")
+		r.chk.states[unit] = sysservice.Outdated
+		r.checkNow()
+		v, _ := r.in.c.Status().Host["start_at_boot"].Value.(map[string]any)
+		if len(r.chk.restored) != 0 || len(r.all()) != 0 || v["state"] != "ok" {
+			t.Errorf("restore off %v: restored %v, events %+v, status %v", off, r.chk.restored, r.all(), v)
+		}
+	}
+}
+
+func TestTheStatusSaysWhatStartsNestboxWithTheHost(t *testing.T) {
+	for todo, when := range map[string]string{"": "boot", "sudo loginctl enable-linger bob": "none"} {
+		r := newRig(t, true, unitFile)
+		r.chk.todo = todo
+		r.checkNow()
+		v, _ := r.in.c.Status().Host["start_at_boot"].Value.(map[string]any)
+		if v["when"] != when || v["todo"] != todo {
+			t.Errorf("%q: %v", todo, v)
+		}
+	}
+	r := newRig(t, true, unitFile)
+	r.chk.boot = true
+	r.checkNow()
+	if v, _ := r.in.c.Status().Host["start_at_boot"].Value.(map[string]any); v["when"] != "none" || v["todo"] != "nestbox autostart on" {
+		t.Errorf("macOS without its boot system service: %v", v)
 	}
 }
 

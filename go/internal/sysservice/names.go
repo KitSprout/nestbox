@@ -96,8 +96,8 @@ type OtherInstall struct {
 // loaded system service of this install's name came from. It is nil when none
 // is loaded, the manager names no file, or the file is this install's own.
 func (m *Manager) OtherInstall(ctx context.Context) (*OtherInstall, error) {
+	found, err := m.b.loadedFrom(ctx) // first: it may find where the own file is
 	name, own := m.b.definition()
-	found, err := m.b.loadedFrom(ctx)
 	if err != nil || found == "" || realPath(found) == realPath(own) {
 		return nil, err
 	}
