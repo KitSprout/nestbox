@@ -330,8 +330,13 @@ func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, err
 	if w.states[i] == "no warden" {
 		return api.Response{}, api.ErrNoWarden
 	}
+	// "starting/registering" is a state with a reason of its own.
+	state, reason, own := strings.Cut(w.states[i], "/")
+	if !own {
+		reason = w.reason
+	}
 	return api.Reply(map[string]any{"folders": []map[string]any{
-		{"short": "entry", "state": w.states[i], "reason": w.reason}}})
+		{"short": "entry", "state": state, "reason": reason}}})
 }
 
 func (w *fakeWarden) asked() int {

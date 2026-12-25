@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/textfmt"
 )
 
 // Warden is the running warden as install talks to it: one request, one
@@ -26,6 +27,10 @@ const (
 	callTimeout = 30 * time.Second
 	// rowSetupComplete is the row that records the entry came online.
 	rowSetupComplete = sysservice.SetupCompleteRow
+	// reasonAlreadyServed is the status' reason of an entry Claude Code
+	// refuses for some minutes, after its way of starting changed. The warden
+	// ends that state in time, so the wait for it has an end.
+	reasonAlreadyServed = "already_served"
 )
 
 // SocketWarden is the warden at the data location's socket. A warden that is
@@ -90,15 +95,16 @@ func (st *state) entryState(ctx context.Context) (state, reason string, err erro
 	return "unknown", "the entry is not in the status", nil
 }
 
-// runEntry brings the host entry online: its working folder and its trust
-// are in place, so the warden's own work starts its service; install looks at
-// the status until the entry is online, up to the wait for a new folder, and
-// then records that setup is complete.
 // entryUnchanged skips the entry step done earlier unless this run
 // restarted the system service: then the new warden and the entry are waited for
 // again, so install says the entry is online only when it is.
 func entryUnchanged(_ context.Context, st *state) (bool, error) { return !st.restarted, nil }
 
+// runEntry brings the host entry online: its working folder and its trust
+// are in place, so the warden's own work starts its service; install looks at
+// the status until the entry is online, up to the wait for a new folder, and
+// then records that setup is complete. While Claude Code refuses the entry for
+// now, it waits on.
 func runEntry(ctx context.Context, st *state) error {
 	st.firstEntry = st.fresh
 	if st.cfg.Warden == nil {
@@ -106,7 +112,7 @@ func runEntry(ctx context.Context, st *state) error {
 	}
 	wait := max(st.cfg.AddWait, entryPollInterval) // the caller gives the setting's value
 	wctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, wait)
-	defer cancel()
+	defer func() { cancel() }()
 	last := ""
 	for {
 		state, reason, err := st.entryState(wctx)
@@ -122,8 +128,17 @@ func runEntry(ctx context.Context, st *state) error {
 		} else if reason != "" {
 			seen += " (" + reason + ")"
 		}
+		refused := err == nil && reason == reasonAlreadyServed
+		if refused { // it comes back by itself: the wait begins when this ends
+			cancel()
+			wctx, cancel = clock.WithTimeout(ctx, st.cfg.Clock, wait)
+		}
 		// Only a state with a cause is said: where it is stuck and why.
-		if seen != last && err == nil && reason != "" && state != "no warden" {
+		switch {
+		case seen == last || err != nil || reason == "" || state == "no warden":
+		case refused:
+			fmt.Fprintf(st.warn, "The entry is %s (%s); this can take five minutes, once.\n", state, textfmt.StateReasons[reason])
+		default:
 			fmt.Fprintf(st.warn, "The entry is %s.\n", seen)
 		}
 		last = seen

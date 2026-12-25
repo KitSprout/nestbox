@@ -3,6 +3,7 @@ package setup
 import (
 	"errors"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +69,39 @@ func TestInstallWaitsForTheEntryToComeOnlineAndSaysOnceWhereItIsStuckAndWhy(t *t
 	contains(t, out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
 	if _, ok := m.rows("")[rowSetupComplete]; !ok {
 		t.Fatal("setup is not recorded as complete")
+	}
+}
+
+// After its way of starting changed, as an update brings it, Claude Code
+// refuses the entry for some minutes, longer than install waits otherwise.
+func TestInstallWaitsOnWhileClaudeCodeRefusesTheEntryForNow(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.cfg.AddWait = 10 * time.Second
+	m.warden.states = append(slices.Repeat([]string{"starting/already_served"}, 20), "online")
+	defer advanceWhileBlocked(m, m.warden.looked(), entryPollInterval)()
+	m.mustRun()
+	out := m.out.String() + m.warn.String()
+	if strings.Count(out, "The entry is starting (waiting for Claude Code to accept it); this can take five minutes, once.\n") != 1 ||
+		strings.Contains(out, "already_served") {
+		t.Errorf("want one line saying what install waits for:\n%s", out)
+	}
+	contains(t, out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
+}
+
+func TestAnEntryThatIsNotOnlineAfterClaudeCodesRefusalEndedFailsTheStepAfterTheWait(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.cfg.AddWait = 10 * time.Second
+	m.warden.states = append(slices.Repeat([]string{"starting/already_served"}, 20), "starting/registering")
+	stop := advanceWhileBlocked(m, m.warden.looked(), entryPollInterval)
+	err := m.run()
+	stop()
+	if err == nil || !strings.Contains(err.Error(), "not online within 10s (it was starting (registering))") {
+		t.Fatalf("the install ended with %v", err)
+	}
+	if n := m.warden.asked(); n < 22 || n > 28 {
+		t.Errorf("the warden was asked %d times; the wait begins again when the refusal ends, and ends after 10 s", n)
 	}
 }
 
