@@ -46,6 +46,13 @@ func nameState(tx *store.Tx, short string) (string, error) {
 	return st, err
 }
 
+// nameOf reports whether the short name is in use by the folder at path.
+func nameOf(tx *store.Tx, short, path string) (bool, error) {
+	var n int
+	err := tx.QueryRow(`SELECT count(*) FROM folders_names WHERE short = ? AND state = ? AND path = ?`, short, nameUsed, path).Scan(&n)
+	return n > 0, err
+}
+
 // reserveName holds a short name for a pending add.
 func reserveName(tx *store.Tx, short, path string, now time.Time) error {
 	_, err := tx.Exec(`INSERT INTO folders_names (short, state, path, since) VALUES (?, ?, ?, ?)`,

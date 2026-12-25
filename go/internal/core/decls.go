@@ -28,7 +28,7 @@ var (
 		events.Says("damaged", "Database damaged, started empty.", restoredToDo),
 		events.Says("damaged_reason", "Database damaged ({reason}), started empty.", restoredToDo),
 		events.Says("restored", "Database {cause}, restored from the copy {from}.", restoredToDo),
-		events.Doc("The database was damaged or missing at start; nestbox went on with the newest copy it could read, or with an empty one. Folders, settings changes or events recorded since that copy (all of them with an empty one) may be missing, so the folder list and recent changes are worth a look; it closes when acknowledged."))
+		events.Doc("The database was damaged, empty or missing at start; nestbox went on with the newest copy it could read, or with an empty one. Folders, settings changes or events recorded since that copy (all of them with an empty one) may be missing, so the folder list and recent changes are worth a look; it closes when acknowledged."))
 )
 
 // Declare adds the core's own declarations: the change commands and tools,

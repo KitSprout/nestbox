@@ -41,6 +41,8 @@ func FileNamed(name string) (settings.File, bool) {
 type Copies struct {
 	c       core.Core
 	content map[settings.File][]byte
+	left    []settings.Problem
+	unfit   []settings.Problem
 	// ChangeID is the change whose apply writes the copy next, for its
 	// snapshot row.
 	ChangeID string
@@ -55,7 +57,8 @@ func (s *Copies) path(f settings.File) string {
 	return filepath.Join(s.c.Layout().Confirmed(), f.Name())
 }
 
-// Load reads the confirmed copies. A file with no copy yet (the first start)
+// Load reads the confirmed copies, whatever they hold: Left and Unfit say what
+// this version cannot use. A file with no copy yet (the first start)
 // is confirmed as it is when it reads, or as an empty file when there is
 // none; one that does not read gets no copy, and the compare reports it.
 func (s *Copies) Load() error {
@@ -133,9 +136,25 @@ func (s *Copies) Written(f settings.File, content []byte) {
 	s.publish()
 }
 
-// publish writes the confirmed settings version fact: a digest of the three
-// copies.
+// Read reads raw, what a change makes of the copies: what this version cannot
+// use of the copies themselves does not refuse it
+// (settings.Registry.ParseOver).
+func (s *Copies) Read(raw map[settings.File][]byte) (*settings.Set, settings.Report) {
+	return s.c.SettingsFiles().Registry().ParseOver(s.content, raw)
+}
+
+// Left are the values of the copies this version cannot use, which count as
+// not set.
+func (s *Copies) Left() []settings.Problem { return s.left }
+
+// Unfit are the reasons the copies cannot be used at all; none when they can.
+func (s *Copies) Unfit() []settings.Problem { return s.unfit }
+
+// publish follows new content of the copies: what cannot be used, and
+// the confirmed settings version fact, a digest of the three copies.
 func (s *Copies) publish() {
+	_, rep := s.Read(s.content)
+	s.left, s.unfit = rep.Left, rep.Problems
 	h := sha256.New()
 	for _, f := range Files {
 		fmt.Fprintf(h, "%s\x00%d\x00", f.Name(), len(s.content[f]))

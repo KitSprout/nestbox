@@ -106,8 +106,17 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	}
 	if real, err := realPath(abs); err == nil {
 		for _, e := range m.list() {
-			if _, adding := m.adding[e.Short]; adding && resolveLoose(e.Path) == real {
+			if resolveLoose(e.Path) != real {
+				continue
+			}
+			if _, adding := m.adding[e.Short]; adding {
 				return m.resumePlan(e), nil
+			}
+			// A confirmed direct edit whose content is in force already:
+			// settings that could not be used before it are put right.
+			_, served := m.c.Facts().Enabled(e.Short)
+			if _, edit := m.directEditOrigin(r); edit && !served && e.Short == ac.Short {
+				return m.resumePlan(e), m.usableName(e)
 			}
 		}
 	}
@@ -127,7 +136,15 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 		if err != nil {
 			return err
 		}
-		isTaken := func(s string) bool { return taken[s] }
+		// A folder a confirmed direct edit puts back on the list, as after
+		// its entry could not be used, has its own name still.
+		back := false
+		if _, edit := m.directEditOrigin(r); edit && ac.Short != "" {
+			if back, err = nameOf(tx, ac.Short, real); err != nil {
+				return err
+			}
+		}
+		isTaken := func(s string) bool { return taken[s] && !(back && s == ac.Short) }
 		if ac.Short != "" {
 			if err := checkShort(ac.Short, isTaken); err != nil {
 				refusal = refuse("bad_short", "%v. The first usable name is %q.", err, suggestShort(ac.Short, isTaken))
@@ -136,6 +153,9 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 			d.Short = ac.Short
 		} else {
 			d.Short = shortFrom(filepath.Base(real), isTaken)
+		}
+		if back {
+			return nil
 		}
 		return reserveName(tx, d.Short, real, now)
 	}); err != nil {
@@ -181,6 +201,30 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 		p.NeedsConfirm, p.Source = false, "the direct edit confirmed as change "+id
 	}
 	return p, nil
+}
+
+// usableName refuses the short name of a listed folder that is new and whose
+// name an add would refuse.
+func (m *Module) usableName(e entry) error {
+	var refusal error
+	err := m.c.Tx(func(tx txn) error {
+		own, err := nameOf(tx, e.Short, e.Path)
+		if err != nil || own {
+			return err
+		}
+		taken, err := takenNames(tx)
+		if err != nil {
+			return err
+		}
+		if err := checkShort(e.Short, func(s string) bool { return taken[s] }); err != nil {
+			refusal = refuse("bad_short", "%v.", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return refusal
 }
 
 // resumePlan is the plan of an add asked for again while the folder is on

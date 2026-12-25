@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -28,15 +29,17 @@ import (
 // compares looks for direct edits: each settings file beside its confirmed
 // copy.
 type compares struct {
-	m       *Module
-	invalid map[settings.File]bool
+	m *Module
+	// told is what each config_invalid says, by its key, "" for nothing; one
+	// not looked at yet is missing, as an event of an earlier run may be open.
+	told map[string]string
 	// refused is the hash of an edit refused for its content, per file, so
 	// the same edit is not refused again every compare.
 	refused map[settings.File]string
 }
 
 func newCompares(m *Module) *compares {
-	return &compares{m: m, invalid: map[settings.File]bool{}, refused: map[settings.File]string{}}
+	return &compares{m: m, told: map[string]string{}, refused: map[settings.File]string{}}
 }
 
 // arm sets the next compare.
@@ -104,15 +107,13 @@ func (c *compares) compareFile(f settings.File, pending *confirm.Record) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return
 	}
+	defer c.tellCopy(f) // once an edit applied at once is in the copy
 	conf, has := c.m.copies.Confirmed(f)
 	if !ok {
 		disk = nil
 	}
 	if !has && !ok || has && bytes.Equal(disk, conf) {
-		if c.invalid[f] {
-			c.invalid[f] = false
-			c.m.c.Resolve(codeConfigInvalid, "", f.Name())
-		}
+		c.tell(f, "", "", nil)
 		if pending != nil {
 			c.m.c.Changes().Withdraw(pending.ID, "the file was put back as it was confirmed")
 			c.m.c.Resolve(events.CodeUnconfirmedChangeDetected, "", "direct_edit:"+f.Name())
@@ -123,23 +124,17 @@ func (c *compares) compareFile(f settings.File, pending *confirm.Record) {
 		// A removed file reads as empty, its keys as their defaults.
 		disk = settings.NewFile(f)
 		if bytes.Equal(disk, conf) {
+			c.tell(f, "", "", nil)
 			return
 		}
 	}
 	raw := c.m.copies.With(f, disk)
-	set, rep := c.m.c.SettingsFiles().Registry().Parse(raw)
+	set, rep := c.m.copies.Read(raw)
 	if set == nil {
-		if !c.invalid[f] {
-			c.invalid[f] = true
-			c.m.c.Emit(codeConfigInvalid, events.Occurrence{Key: f.Name(),
-				Fields: map[string]string{"file": f.Name(), "problems": problemsText(rep.Problems), "path": settingsfile.Path(c.m.c.Layout(), f)}})
-		}
+		c.tell(f, "", "", rep.Problems)
 		return
 	}
-	if c.invalid[f] {
-		c.invalid[f] = false
-		c.m.c.Resolve(codeConfigInvalid, "", f.Name())
-	}
+	c.tell(f, "", "", nil)
 	h := hashOf(disk)
 	if pending != nil {
 		var dc directContent
@@ -168,6 +163,41 @@ func (c *compares) compareFile(f settings.File, pending *confirm.Record) {
 		c.m.c.Emit(events.CodeUnconfirmedChangeDetected, events.Occurrence{Key: "direct_edit:" + f.Name(),
 			Fields: map[string]string{"file": f.Name(), "change": p.ID}})
 	}
+}
+
+// tellCopy says what cannot be used of the confirmed copy of f, beside what is
+// said of the file itself.
+func (c *compares) tellCopy(f settings.File) {
+	if unfit := c.m.copies.Unfit(); len(unfit) > 0 {
+		c.tell(f, "copy", formCopyUnfit, unfit)
+		return
+	}
+	c.tell(f, "copy", formLeftOut, c.m.copies.Left())
+}
+
+// tell opens config_invalid for the problems of f among ps, or closes it when
+// there is none. about sets apart what is said of the file and of its copy, so
+// that one acknowledged does not hide the other.
+func (c *compares) tell(f settings.File, about, form string, ps []settings.Problem) {
+	key := f.Name()
+	if about != "" {
+		key += ":" + about
+	}
+	text := problemsText(slices.DeleteFunc(slices.Clone(ps), func(p settings.Problem) bool { return p.File != f }))
+	now := form + text
+	if text == "" {
+		now = ""
+	}
+	if was, known := c.told[key]; known && was == now {
+		return
+	}
+	c.told[key] = now
+	if text == "" {
+		c.m.c.Resolve(codeConfigInvalid, "", key)
+		return
+	}
+	c.m.c.Emit(codeConfigInvalid, events.Occurrence{Form: form, Key: key,
+		Fields: map[string]string{"file": f.Name(), "problems": text, "path": settingsfile.Path(c.m.c.Layout(), f)}})
 }
 
 func problemsText(ps []settings.Problem) string {
@@ -224,14 +254,14 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 	}
 	raw := m.copies.With(f, []byte(dc.Content))
 	reg := m.c.SettingsFiles().Registry()
-	set, rep := reg.Parse(raw)
+	set, rep := m.copies.Read(raw)
 	if set == nil {
 		return change.Plan{}, change.Refuse("config_invalid", fmt.Sprintf("%s would not read: %s", f.Name(),
 			problemsText(rep.Problems)))
 	}
 	diff := reg.Diff(m.c.Settings(), set)
 	var lines []string
-	list, refusal := m.listChanges(m.c.Settings(), set)
+	list, refusal := m.listChanges(f, m.c.Settings(), set)
 	if refusal != "" {
 		// A short name or path of a listed folder cannot change; nothing
 		// else of the edit is taken up while it does.
@@ -278,12 +308,12 @@ func (m *Module) sameEdit(f settings.File, disk []byte, r *confirm.Record) bool 
 		return false
 	}
 	raw := m.copies.With(f, disk)
-	set, _ := m.c.SettingsFiles().Registry().Parse(raw)
+	set, _ := m.copies.Read(raw)
 	if set == nil {
 		return false
 	}
 	diff := m.c.SettingsFiles().Registry().Diff(m.c.Settings(), set)
-	list, refusal := m.listChanges(m.c.Settings(), set)
+	list, refusal := m.listChanges(f, m.c.Settings(), set)
 	if refusal != "" {
 		return false
 	}
@@ -350,14 +380,26 @@ func (m *Module) applyDirect(a *change.Applying) {
 			}
 			content = disk
 		}
-		if err := m.carryOutList(a.Change.ID, d.List); err != nil {
-			a.Refuse(err)
-			return
+		// A removal needs its folder still listed, so the list comes first;
+		// but while a copy cannot be used no folder is listed and nothing can
+		// be written, so then the copy that puts it right does.
+		listFirst := len(m.copies.Unfit()) == 0
+		if listFirst {
+			if err := m.carryOutList(a.Change.ID, d.List); err != nil {
+				a.Refuse(err)
+				return
+			}
 		}
 		m.copies.Written(f, content)
 		if _, err := m.c.SettingsFiles().Reload(); err != nil {
 			a.Refuse(err)
 			return
+		}
+		if !listFirst {
+			if err := m.carryOutList(a.Change.ID, d.List); err != nil {
+				a.Refuse(err)
+				return
+			}
 		}
 	}
 	m.c.Resolve(events.CodeUnconfirmedChangeDetected, "", "direct_edit:"+f.Name())
@@ -456,7 +498,7 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc directContent) 
 	}
 	raw := m.copies.With(f, out)
 	reg := m.c.SettingsFiles().Registry()
-	set, rep := reg.Parse(raw)
+	set, rep := m.copies.Read(raw)
 	if set == nil {
 		return change.Plan{}, change.Refuse("config_invalid", fmt.Sprintf("%s would not read: %s", f.Name(),
 			problemsText(rep.Problems)))
@@ -572,9 +614,12 @@ const (
 
 // listChanges finds the folders an edit adds and removes; a refusal when it
 // changes the short name or the path of a listed folder (a rename reads as a
-// removal and an add at the same path).
-func (m *Module) listChanges(old, new *settings.Set) (listChanges, string) {
+// removal and an add at the same path). Only folders.toml lists folders.
+func (m *Module) listChanges(f settings.File, old, new *settings.Set) (listChanges, string) {
 	var out listChanges
+	if f != settings.FoldersFile {
+		return out, "" // the folders of an edit that puts another file right are listed already
+	}
 	pathOf := func(set *settings.Set, short string) string {
 		k, ok := values.KeyNamed(m.c, "folder.path")
 		if !ok {

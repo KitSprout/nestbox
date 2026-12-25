@@ -315,10 +315,21 @@ func (m *Module) syncEnabled() {
 		if _, adding := m.adding[e.Short]; adding {
 			continue
 		}
-		if en, known := m.c.Facts().Enabled(e.Short); known && en != e.Enabled {
+		en, known := m.c.Facts().Enabled(e.Short)
+		if known && en != e.Enabled || !known && m.cameBack(e) {
 			m.c.Publish(facts.SetEnabled(e.Short, e.Enabled))
 		}
 	}
+}
+
+// cameBack reports whether a listed folder nestbox does not serve is one of
+// its own again: the settings that list it could not be used at the start.
+func (m *Module) cameBack(e entry) bool {
+	var own bool
+	if err := m.c.Tx(func(tx txn) (err error) { own, err = nameOf(tx, e.Short, e.Path); return err }); err != nil {
+		m.c.Log().WarnErr("folders.settings", logx.Code(err, "db_read"), "a listed folder's name could not be read", "folder", e.Short)
+	}
+	return own
 }
 
 // reconcileHostName records the host name in force as the current one;

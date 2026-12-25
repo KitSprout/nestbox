@@ -79,6 +79,23 @@ func TestTheWardensFirstReadingTakesTheConfirmedCopyNotAnUnconfirmedEdit(t *test
 	}
 }
 
+func TestAConfirmedValueThisVersionCannotUseKeepsTheRestInForceFromTheStart(t *testing.T) {
+	lay := tempLayout(t)
+	if err := os.MkdirAll(lay.Confirmed(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for f, text := range map[string]string{"host.toml": "schema = 1\n[folders]\nadd_wait = \"4m\"\n[update]\nclaude = \"never\"\n",
+		"folders.toml": "schema = 1\n[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\ncapacity = \"many\"\n"} {
+		if err := fsx.WriteFile(filepath.Join(lay.Confirmed(), f), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := loadSettings(lay, nil, nil)
+	if set == nil || !set.HasFolder("web") || folders.AddWait(set) != 4*time.Minute {
+		t.Fatalf("settings %v, want the folder and the 4m", set)
+	}
+}
+
 func TestTheKeepersLogSettingsTakeTheConfirmedCopyNotAnUnconfirmedEdit(t *testing.T) {
 	lay := tempLayout(t)
 	writeHostFile(t, lay, "[log]\ndebug = [\"online\"]\n")

@@ -39,6 +39,13 @@ var keyBlacklistSettings = settings.Strings("blacklist.settings", []string{}, de
 // line of the failed run's output.
 const formOutput = "output"
 
+// The wordings of config_invalid for a confirmed copy: one with values this
+// version cannot use, and one it cannot use at all.
+const (
+	formLeftOut   = "left_out"
+	formCopyUnfit = "copy_unfit"
+)
+
 // Event codes of the module. unconfirmed_change_detected and change_refused
 // are shared and defined by the events package.
 var (
@@ -50,7 +57,9 @@ var (
 		events.Doc("A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields."))
 	codeConfigInvalid = events.Define("config_invalid", events.Action, events.Brief("settings file invalid"),
 		events.Says("", "{file} cannot be read ({problems}); the last good copy stays in force.", "Fix {path:path}."),
-		events.Doc("A nestbox settings file does not read; the last confirmed copy stays in force, so the edit is ignored. Fix the file, or put the confirmed copy back over it (the copy is the file of the same name in state/confirmed under the data location). It closes when the file reads again."))
+		events.Says(formLeftOut, "{file} has a value this version cannot use ({problems}); it counts as not set, the rest applies.", "Correct it in {path:path}."),
+		events.Says(formCopyUnfit, "{file} cannot be used by this version ({problems}); no setting applies and no folder is served.", "Fix {path:path}."),
+		events.Doc("A nestbox settings file does not read; the last confirmed copy stays in force, so the edit is ignored. Fix the file, or put the confirmed copy back over it (the copy is the file of the same name in state/confirmed under the data location). Or the settings as last confirmed hold something this version cannot use, as after going back to an earlier version: a value counts as not set and the rest applies; when the file cannot be used at all, every setting takes its default and only the entry is served. Correct the value or the file, or go back to the version that wrote it. It closes when all of it can be used again."))
 )
 
 // Operation and tool names.

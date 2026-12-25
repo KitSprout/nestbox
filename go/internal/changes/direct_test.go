@@ -2,6 +2,7 @@ package changes_test
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -9,8 +10,10 @@ import (
 	"nestbox/internal/changes"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
+	"nestbox/internal/settings"
 )
 
 // pendingEdit is the one pending direct edit, if any.
@@ -111,6 +114,148 @@ func TestAMalformedSettingsFileOpensConfigInvalidAndTheCopyStays(t *testing.T) {
 	w.Advance(6 * time.Second)
 	if len(filterCode(w.Events(false), "config_invalid")) != 0 {
 		t.Fatal("still open after the fix")
+	}
+}
+
+// confirmAs puts content into a settings file and its confirmed copy, as
+// another version of nestbox left them.
+func (w *world) confirmAs(t *testing.T, f settings.File, content string) {
+	t.Helper()
+	writeFile(t, settingsfile.Path(w.Layout, f), content)
+	writeFile(t, filepath.Join(w.Layout.Confirmed(), f.Name()), content)
+}
+
+func TestAConfirmedValueThisVersionCannotUseIsToldAndEveryFolderStays(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "schema = 1\n[usage]\ninterval = \"20m\"\n")
+	w.confirmAs(t, settings.FoldersFile, w.folder+"capacity = \"many\"\n")
+	w.confirmAs(t, settings.HostFile, "schema = 1\n[usage]\ninterval = \"20m\"\n[update]\nclaude = \"never\"\n")
+	w.Restart()
+	set := w.o.c.Settings()
+	if !set.HasFolder("web") || keyInterval.Get(set) != 20*time.Minute {
+		t.Fatal("one value took the rest out of force")
+	}
+	open := filterCode(w.Events(false), "config_invalid")
+	if len(open) != 2 {
+		t.Fatalf("config_invalid opened %d times, want once for each file", len(open))
+	}
+	for _, e := range open {
+		if !strings.Contains(e.What, "claude") && !strings.Contains(e.What, "capacity") || strings.Contains(e.What, "copy stays") {
+			t.Errorf("the event says %q", e.What)
+		}
+	}
+
+	// Another setting can be changed meanwhile, and the value itself put right,
+	// also to what it counts as now.
+	w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "30m"}))
+	if got := keyInterval.Get(w.o.c.Settings()); got != 30*time.Minute {
+		t.Fatalf("usage.interval is %v", got)
+	}
+	w.Advance(6 * time.Second)
+	if len(filterCode(w.Events(false), "config_invalid")) != 2 {
+		t.Fatal("closed though the values are still there")
+	}
+	w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "update.claude", Value: "auto"}))
+	w.Advance(6 * time.Second)
+	if open := filterCode(w.Events(false), "config_invalid"); len(open) != 1 {
+		t.Fatalf("%d open after one was put right", len(open))
+	}
+
+	// A version that can use the value finds the event of the one before.
+	w.confirmAs(t, settings.FoldersFile, w.folder+"capacity = 3\n")
+	w.Restart()
+	if len(filterCode(w.Events(false), "config_invalid")) != 0 {
+		t.Fatal("still open though every value can be used")
+	}
+}
+
+func TestTheMenusSaveTakesOutAValueThisVersionCannotUse(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	w.confirmAs(t, settings.HostFile, "schema = 1\n[update]\nclaude = \"never\"\n")
+	w.Restart()
+	r := w.Call(coretest.Terminal(), true, changes.OpSave, changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "update.claude"}}})
+	if !r.OK {
+		t.Fatalf("refused: %+v", r.Error)
+	}
+	var p changes.SaveReply
+	w.Decode(r, &p)
+	if p.NeedsConfirm {
+		w.confirmByCode(p.Proposed)
+	}
+	w.Advance(6 * time.Second)
+	if s := readFile(t, w.Layout.HostSettings()); strings.Contains(s, "never") || len(filterCode(w.Events(false), "config_invalid")) != 0 {
+		t.Fatalf("still there:\n%s", s)
+	}
+}
+
+func TestAHandEditBesideAValueThisVersionCannotUseIsTakenUp(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	w.confirmAs(t, settings.HostFile, "schema = 1\n[update]\nclaude = \"never\"\n")
+	w.Restart()
+	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[usage]\ninterval = \"20m\"\n[update]\nclaude = \"never\"\n")
+	w.Advance(6 * time.Second)
+	if keyInterval.Get(w.o.c.Settings()) != 20*time.Minute || len(filterCode(w.Events(false), "config_invalid")) != 1 {
+		t.Fatal("the edit was not taken up, or the event closed")
+	}
+	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[usage]\ninterval = \"20m\"\n")
+	w.Advance(6 * time.Second)
+	if keyInterval.Get(w.o.c.Settings()) != 20*time.Minute || len(filterCode(w.Events(false), "config_invalid")) != 0 {
+		t.Fatal("still open after the value is gone")
+	}
+}
+
+func TestAHandEditThatTakesOutAValueThisVersionCannotUseWaitsForConfirmation(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	w.confirmAs(t, settings.HostFile, "schema = 1\n[blacklist]\nflags = \"--a\"\n")
+	w.Restart()
+	writeFile(t, w.Layout.HostSettings(), "schema = 1\n")
+	w.Advance(6 * time.Second)
+	if _, ok := w.pendingEdit(); !ok || len(filterCode(w.Events(false), "config_invalid")) != 1 {
+		t.Fatal("the edit was taken up unasked, or the event closed before it is in force")
+	}
+}
+
+// A copy that cannot be used at all takes the settings out of force, which the
+// user is told; nothing can be changed or edited past it.
+func TestAConfirmedCopyThatCannotBeUsedAtAllIsToldAndRefusesChanges(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	w.confirmAs(t, settings.HostFile, "schema = 2\n[usage]\ninterval = \"20m\"\n")
+	w.Restart()
+	open := filterCode(w.Events(false), "config_invalid")
+	if len(open) != 1 || !strings.Contains(open[0].What, "newer nestbox") {
+		t.Fatalf("events %+v", open)
+	}
+	r := w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "30m"})
+	if r.OK || !strings.Contains(r.Error.Message, "newer nestbox") {
+		t.Fatalf("a change of the file: %+v", r)
+	}
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[entry]\npermission_mode = \"plan\"\n")
+	w.Advance(6 * time.Second)
+	if b := readFile(t, filepath.Join(w.Layout.Confirmed(), "host.toml")); strings.Contains(b, "plan") {
+		t.Fatal("an edit of it was taken for confirmed")
+	}
+}
+
+func TestAnAcknowledgedLeftOutValueDoesNotHideALaterInvalidEdit(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	w.confirmAs(t, settings.HostFile, "schema = 1\n[update]\nclaude = \"never\"\n")
+	w.Restart()
+	open := filterCode(w.Events(false), "config_invalid")
+	if len(open) != 1 {
+		t.Fatalf("events %+v", open)
+	}
+	if err := w.W.Events().Ack(t.Context(), open[0].ID, "user"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[usage\n")
+	w.Advance(6 * time.Second)
+	if open := filterCode(w.Events(false), "config_invalid"); len(open) != 1 || !strings.Contains(open[0].What, "TOML") {
+		t.Fatalf("the invalid edit is not told: %+v", open)
 	}
 }
 

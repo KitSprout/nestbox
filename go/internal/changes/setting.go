@@ -134,7 +134,7 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		return change.Plan{}, usage(err.Error())
 	}
 	raw[t.file] = out
-	next, rep := m.c.SettingsFiles().Registry().Parse(raw)
+	next, rep := m.copies.Read(raw)
 	if next == nil {
 		return change.Plan{}, change.Refuse("change_invalid", "The change is refused: "+problemsText(rep.Problems))
 	}
@@ -144,7 +144,7 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	old := values.Text(t.key, cur, t.folder)
 	now := values.Text(t.key, next, t.folder)
-	if old == now && r.RevertOf == "" {
+	if old == now && r.RevertOf == "" && !m.leftOut(t) {
 		return change.Plan{}, usage(fmt.Sprintf("%s is %s already.", t.key.Name(), orDefault(old)))
 	}
 	targetText := "the host"
@@ -163,6 +163,16 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		p.Lines = p.Notes
 	}
 	return p, nil
+}
+
+// leftOut says the target holds a value this version cannot use, so writing
+// what it counts as is a change too.
+func (m *Module) leftOut(t target) bool {
+	key := t.path
+	if t.file == settings.FoldersFile {
+		key = "folder." + t.folder + "." + t.path
+	}
+	return slices.ContainsFunc(m.copies.Left(), func(p settings.Problem) bool { return p.File == t.file && p.Key == key })
 }
 
 // modeNotes are what there is to know of a new start mode.
