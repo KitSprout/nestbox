@@ -280,8 +280,8 @@ func (f *turnFake) answer(line string) (Result, bool) {
 		}
 		return Result{Stdout: "Set blacklist.settings? [y/N] y\r\nApplied.\r\n", Answered: 1}, true
 	case line == "settings --json":
-		return ok(js(map[string]any{"scope": "host", "folder": "entry", "nestbox": []map[string]any{
-			{"key": "backup.destination", "value": "", "set": false}, {"key": probeKey, "value": f.probe, "set": f.probe != "[]"}}}))
+		return ok(js(map[string]any{"schema": 2, "folder": nil, "nestbox": []map[string]any{
+			{"key": "backup.destination", "value": nil, "level": "default"}, {"key": probeKey, "value": json.RawMessage(f.probe), "level": "host"}}}))
 	case line == "settings":
 		return ok("host_name = nb-live\n" + probeKey + " = " + f.probe + "\n")
 	case line == "settings set "+probeKey+" []":
@@ -510,7 +510,7 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("confirmed in the session: %v", p)
 	}
 
-	settings := `{"scope":"host","folder":"entry","nestbox":[{"key":"blacklist.settings","value":"[\"livecheck.probe\"]","set":true,"scope":"host"}],"folders":[]}`
+	settings := `{"schema":2,"folder":null,"nestbox":[{"key":"blacklist.settings","value":["livecheck.probe"],"level":"host"}],"folders":[]}`
 	if probeIs(settings, true) != nil || probeIs(settings, false) == nil {
 		t.Errorf("the probe in the setting")
 	}

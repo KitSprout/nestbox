@@ -63,6 +63,10 @@ func asWritten(t *testing.T, answer []byte) string {
 	return string(out) + "\n"
 }
 
+// more are the further replies of a query whose answer has more than one shape:
+// settings about one folder.
+var more = map[string][]string{"settings": {"settings-one"}}
+
 // local are the queries whose answer is not made of a reply; tests of the
 // command line hold them to their form.
 var local = map[string]bool{"extensions": true, "extensions available": true, "settings keys": true}
@@ -74,14 +78,17 @@ func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T)
 			if c.JSON == nil || c.Schema < 2 || local[c.Name] {
 				continue
 			}
-			name := filepath.Join(answersDir, strings.ReplaceAll(c.Name, " ", "-"))
-			seen[filepath.Base(name)] = true
-			reply, err := os.ReadFile(name + ".reply.json")
-			if err != nil {
-				t.Error(err)
-				continue
+			base := strings.ReplaceAll(c.Name, " ", "-")
+			for _, name := range append([]string{base}, more[c.Name]...) {
+				seen[name] = true
+				name = filepath.Join(answersDir, name)
+				reply, err := os.ReadFile(name + ".reply.json")
+				if err != nil {
+					t.Error(err)
+					continue
+				}
+				checkAnswers(t, c, name, reply)
 			}
-			checkAnswers(t, c, name, reply)
 		}
 	}
 	files, _ := filepath.Glob(answersDir + "/*.reply.json")

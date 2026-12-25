@@ -581,80 +581,74 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
-| `scope` | text, may be absent | by default | host for the answer about the whole host; absent in the one about one folder: that of --folder, of the session that asks, or the entry with --effective alone |
-| `folder` | text | by default | the folder it is about; entry in the answer about the host |
-| `nestbox` | list | by default | nestbox's own settings that apply there |
+| `host` | text | by default | this host's name |
+| `folder` | text or null | by default | the folder it is about: that of --folder, or of the session that asks; null for the answer about the whole host |
+| `nestbox` | list | by default | nestbox's own settings that apply there; for one folder its own keys and those that are set, all of them with --verbose |
 | `nestbox[].key` | text | by default | the key |
-| `nestbox[].value` | text | by default | its value in effect as a settings file writes it, the default when no file sets it; empty when it has none |
-| `nestbox[].set` | true or false | by default | whether a settings file of nestbox sets it, the defaults of the folders included |
-| `nestbox[].scope` | text, may be absent | by default | whose setting it is: host, folder, entry or rules |
-| `nestbox[].note` | text, may be absent | by default | why the value does not take effect |
-| `claude_version` | text, may be absent | by default | the Claude Code version the folder's service runs |
-| `running` | object, may be absent | by default | what the folder's running service uses |
-| `running.args` | list of text, may be absent | by default | the arguments nestbox starts it with; while new_start_options is true and until_restart is absent, those of the next start |
-| `running.pending_restart` | true or false | by default | whether a change waits for its restart |
-| `running.waiting` | list of text, may be absent | by default | what the restart waits for |
-| `running.new_start_options` | true or false, may be absent | by default | whether that restart takes new start options |
-| `running.until_restart` | list of text, may be absent | by default | the start options in use until then |
-| `files` | list, may be absent | by default | for one folder, the Claude Code settings files and what each sets |
-| `files[].path` | text | by default | the file |
-| `files[].level` | text | by default | its level, such as user, shared, local, service or managed |
-| `files[].state` | text | by default | read, absent, unknown when it could not be read, or why it was left out |
-| `files[].settings` | list, may be absent | by default | what it sets |
-| `files[].settings[].heading` | text | by default | the group it is shown under |
-| `files[].settings[].key` | text | by default | the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value |
-| `files[].settings[].value` | any | by default | its value, as Claude Code's file has it |
-| `files[].settings[].file` | text, may be absent | by default | the file it comes from |
-| `effective` | object, may be absent | by default | with --effective, the Claude Code settings in effect |
-| `effective.settings` | list | by default | the keys |
-| `effective.settings[].heading` | text | by default | the group it is shown under |
-| `effective.settings[].key` | text | by default | the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value |
-| `effective.settings[].value` | any | by default | its value, as Claude Code's file has it |
-| `effective.settings[].file` | text, may be absent | by default | the file it comes from |
-| `effective.deny` | list | by default | the deny rules |
-| `effective.deny[].heading` | text | by default | the group it is shown under |
-| `effective.deny[].key` | text | by default | the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value |
-| `effective.deny[].value` | any | by default | its value, as Claude Code's file has it |
-| `effective.deny[].file` | text, may be absent | by default | the file it comes from |
-| `effective.ask` | list | by default | the ask rules |
-| `effective.ask[].heading` | text | by default | the group it is shown under |
-| `effective.ask[].key` | text | by default | the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value |
-| `effective.ask[].value` | any | by default | its value, as Claude Code's file has it |
-| `effective.ask[].file` | text, may be absent | by default | the file it comes from |
-| `effective.allow` | list | by default | the allow rules |
-| `effective.allow[].heading` | text | by default | the group it is shown under |
-| `effective.allow[].key` | text | by default | the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value |
-| `effective.allow[].value` | any | by default | its value, as Claude Code's file has it |
-| `effective.allow[].file` | text, may be absent | by default | the file it comes from |
-| `effective.mode` | text | by default | the permission mode a new session starts in |
-| `effective.mode_source` | text | by default | start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default |
-| `effective.mode_file` | text, may be absent | by default | the file it comes from |
-| `effective.ignored_mode` | text, may be absent | by default | a mode that is set and has no effect, in words |
-| `effective.managed_level` | text | by default | read, or unknown when the managed settings could not be read |
-| `effective.unread_files` | list of text, may be absent | by default | files left out, not being valid JSON |
-| `effective.temporary_mode_note` | text | by default | a remark on the mode, for a person |
-| `effective.sandbox` | object | by default | the sandbox in effect |
-| `effective.sandbox.in_effect` | true or false | by default | whether it is on |
-| `effective.sandbox.source` | text, may be absent | by default | the file it comes from |
-| `effective.sandbox.can_bypass_confirmation` | true or false | by default | whether commands can edit nestbox's files |
-| `effective.sandbox.unknown` | true or false, may be absent | by default | whether managed settings could not be read |
-| `notes` | list of text, may be absent | by default | remarks for a person |
-| `folders` | list, may be absent | by default | for the host, the main values in effect in the entry and each folder |
+| `nestbox[].value` | any or null | by default | its value in effect, the default when no file sets it; null when it has none |
+| `nestbox[].level` | text | by default | where the value is from: default, host, folder, entry or rules |
+| `no_effect` | list | by default | the settings whose value does not take effect |
+| `no_effect[].key` | text | by default | the key |
+| `no_effect[].reason` | text | by default | why, as a sentence |
+| `folders` | list | by default | for the host, the main values in effect in the entry and each folder |
 | `folders[].folder` | text | by default | the folder's short name; entry for the entry |
-| `folders[].permission_mode` | text | by default | the permission mode a new session starts in; unknown when a settings file that could set it cannot be read |
-| `folders[].sandbox` | text | by default | on, off or unknown |
-| `folders[].model` | text | by default | the model set; empty when none is; unknown when a settings file that could set it cannot be read |
+| `folders[].permission_mode` | text or null | by default | the permission mode a new session starts in |
+| `folders[].sandbox` | text or null | by default | on or off |
+| `folders[].model` | text or null | by default | the model set, if one is |
 | `folders[].subscribe` | any | by default | its subscriptions, a list as folder.subscribe takes it |
-| `folders[].messaging` | text | by default | its messaging scope |
-| `folders[].inbound` | text | by default | Claude Code's crossSessionInbound; empty when not set; unknown when a settings file that could set it cannot be read |
-| `path` | text, may be absent | by default | the folder's path |
-| `rows` | list, may be absent | by default | for one folder, its main keys with the levels each value comes from |
-| `rows[].key` | text | by default | the key |
-| `rows[].value` | text | by default | its value in effect as shown, a list or an object as a count; when no level sets it, what Claude Code then does, such as default, false or 0 rules, or empty; unknown when a settings file that could set it cannot be read |
-| `rows[].levels` | list of text | by default | the levels it comes from, the highest first |
-| `other_keys` | number, may be absent | by default | how many further keys some level sets |
-| `warnings` | list of text, may be absent | by default | conditions to look at first, for a person |
-| `denied_tools` | list of text, may be absent | by default | the nestbox tools a deny rule turns off there |
+| `folders[].messaging` | text or null | by default | its messaging scope |
+| `folders[].inbound` | text or null | by default | Claude Code's crossSessionInbound, if it is set |
+| `folders[].not_read` | list of text, may be absent | by default | the names of the fields of this object that could not be read; absent when all were |
+| `claude_code` | object or null | by default | for one folder, its Claude Code settings |
+| `claude_code.claude_version` | text or null | by default | the Claude Code version the folder's service runs; null when not known |
+| `claude_code.path` | text | by default | the folder's path |
+| `claude_code.rows` | list | by default | its main keys, nestbox's own for the folder included |
+| `claude_code.rows[].key` | text | by default | the key |
+| `claude_code.rows[].value` | any or null | by default | its value in effect; when no level sets it, what Claude Code then does, such as default or false; null for a list or an object, and when there is none |
+| `claude_code.rows[].count` | number or null | by default | how many a list or an object holds; null for another value |
+| `claude_code.rows[].levels` | list of text | by default | the levels it comes from, the highest first: user, shared, local, service or managed, or folder, entry or host for nestbox's own; empty for a default |
+| `claude_code.rows[].not_read` | list of text, may be absent | by default | value, when a settings file that could set it could not be read; absent when all were |
+| `claude_code.other_keys` | number | by default | how many further keys some level sets |
+| `claude_code.warnings` | list of text | by default | conditions to look at first, for a person |
+| `claude_code.denied_tools` | list of text | by default | the nestbox tools a deny rule turns off there |
+| `claude_code.notes` | list of text | by default | remarks for a person |
+| `claude_code.restart` | object or null | by default | the restart that a change waits for; null when none does |
+| `claude_code.restart.waits_for` | list of text | by default | what it waits for, for a person |
+| `claude_code.restart.new_start_options` | true or false | by default | whether it takes new start options |
+| `claude_code.restart.until_then` | list of text or null | by default | the start options in use until then; null when they are those of args |
+| `claude_code.effective` | object or null | by default | with --effective, the settings in effect; else null |
+| `claude_code.effective.settings` | list | by default | the keys |
+| `claude_code.effective.settings[].key` | text | by default | the key path; permissions.deny, permissions.ask or permissions.allow for a rule |
+| `claude_code.effective.settings[].value` | any | by default | its value, as the file has it |
+| `claude_code.effective.settings[].file` | text | by default | the file it comes from |
+| `claude_code.effective.deny` | list | by default | the deny rules |
+| `claude_code.effective.deny[].value` | any | by default | the rule |
+| `claude_code.effective.deny[].file` | text | by default | the file it comes from |
+| `claude_code.effective.ask` | list | by default | the ask rules |
+| `claude_code.effective.ask[].value` | any | by default | the rule |
+| `claude_code.effective.ask[].file` | text | by default | the file it comes from |
+| `claude_code.effective.allow` | list | by default | the allow rules |
+| `claude_code.effective.allow[].value` | any | by default | the rule |
+| `claude_code.effective.allow[].file` | text | by default | the file it comes from |
+| `claude_code.effective.mode` | text | by default | the permission mode a new session starts in |
+| `claude_code.effective.mode_source` | text | by default | start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default |
+| `claude_code.effective.mode_file` | text or null | by default | the file it comes from, if one sets it |
+| `claude_code.effective.ignored_mode` | text or null | by default | a mode that is set and has no effect, in words |
+| `claude_code.effective.managed_level` | text | by default | read, or unknown when the managed settings could not be read |
+| `claude_code.effective.unread_files` | list of text | by default | files left out, not being valid JSON |
+| `claude_code.effective.sandbox` | object | by default | the sandbox in effect |
+| `claude_code.effective.sandbox.in_effect` | true or false | by default | whether it is on |
+| `claude_code.effective.sandbox.source` | text or null | by default | the file it comes from; null when none sets it |
+| `claude_code.effective.sandbox.can_bypass_confirmation` | true or false | by default | whether commands can edit nestbox's files |
+| `claude_code.effective.sandbox.unknown` | true or false | by default | whether managed settings could not be read |
+| `claude_code.files` | list | `--verbose` | the Claude Code settings files and what each sets |
+| `claude_code.files[].path` | text | `--verbose` | the file |
+| `claude_code.files[].level` | text | `--verbose` | its level: user, shared, local, service or managed |
+| `claude_code.files[].state` | text | `--verbose` | read, absent, unknown when it could not be read, or why it was left out |
+| `claude_code.files[].settings` | list | `--verbose` | what it sets |
+| `claude_code.files[].settings[].key` | text | `--verbose` | the key path; permissions.deny, permissions.ask or permissions.allow for a rule |
+| `claude_code.files[].settings[].value` | any | `--verbose` | its value, as the file has it |
+| `claude_code.args` | list of text | `--verbose` | the arguments nestbox starts the service with; while a restart takes new start options and its until_then is null, those of the next start |
 
 ## `nestbox settings keys --json`
 

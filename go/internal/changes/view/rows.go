@@ -39,26 +39,53 @@ var hostKeys = []string{"host_name", "update.claude", "update.nestbox", "backup.
 // session of its service, read at the request. An empty text is a value
 // no level sets; "unknown" one a level that could set it cannot be read.
 type FolderRow struct {
-	Folder         string `json:"folder" doc:"the folder's short name; entry for the entry"`
-	PermissionMode string `json:"permission_mode" doc:"the permission mode a new session starts in; unknown when a settings file that could set it cannot be read"`
-	Sandbox        string `json:"sandbox" doc:"on, off or unknown"` // on, off or unknown
-	Model          string `json:"model" doc:"the model set; empty when none is; unknown when a settings file that could set it cannot be read"`
+	Folder         string `json:"folder"`
+	PermissionMode string `json:"permission_mode"`
+	Sandbox        string `json:"sandbox"` // on, off or unknown
+	Model          string `json:"model"`
 	// Subscribe is the folder's subscription list (the entry's for the
 	// entry), as the settings hold it.
-	Subscribe json.RawMessage `json:"subscribe" doc:"its subscriptions, a list as folder.subscribe takes it"`
+	Subscribe json.RawMessage `json:"subscribe"`
 	// Messaging is the folder's messaging scope; the entry sends under the
 	// host's.
-	Messaging string `json:"messaging" doc:"its messaging scope"`
-	Inbound   string `json:"inbound" doc:"Claude Code's crossSessionInbound; empty when not set; unknown when a settings file that could set it cannot be read"` // crossSessionInbound
+	Messaging string `json:"messaging"`
+	Inbound   string `json:"inbound"` // crossSessionInbound
+	// Unread names the values that are not known, a level that could set
+	// them being unread.
+	Unread []string `json:"unread,omitempty"`
 }
 
 // KeyRow is one key of a folder's screen: its value in effect as shown (a
 // list or an object as a count and its noun; "" when no level sets it) and
 // the levels it comes from, highest first (none when no level sets it).
 type KeyRow struct {
-	Key    string   `json:"key" doc:"the key"`
-	Value  string   `json:"value" doc:"its value in effect as shown, a list or an object as a count; when no level sets it, what Claude Code then does, such as default, false or 0 rules, or empty; unknown when a settings file that could set it cannot be read"`
-	Levels []string `json:"levels" doc:"the levels it comes from, the highest first"`
+	Key    string   `json:"key"`
+	Value  string   `json:"value"`
+	Levels []string `json:"levels"`
+	// JSON is the value as JSON, nil for none; a list or an object has its
+	// Count instead. NotRead says a level that could set it could not be read.
+	JSON    json.RawMessage `json:"json,omitempty"`
+	Count   *int            `json:"count,omitempty"`
+	NotRead bool            `json:"unread,omitempty"`
+}
+
+// unreadRow is a key whose value a level that cannot be read could set.
+func unreadRow(key, level string) KeyRow {
+	return KeyRow{Key: key, Value: unknownWord, Levels: []string{level}, NotRead: true}
+}
+
+// countRow is a key whose value is a list or an object of n things.
+func countRow(key string, n int, noun [2]string, levels []string) KeyRow {
+	return KeyRow{Key: key, Value: values.Counted(n, noun), Levels: levels, Count: &n}
+}
+
+// textRow is a key whose value is a text.
+func textRow(key, value string, levels []string) KeyRow {
+	r := KeyRow{Key: key, Value: value, Levels: levels}
+	if value != "" {
+		r.JSON, _ = json.Marshal(value)
+	}
+	return r
 }
 
 // folderKeys are the names of a folder's own nestbox keys the screens read;
@@ -114,51 +141,51 @@ func denyOnly(c ccsettings.Content) ccsettings.Content {
 	return c
 }
 
-// scalarIn is a Claude Code key's value in effect and its level: "" and no
-// level when none sets it; "unknown" and the unread level when a level that
+// scalarRow is a Claude Code key's value in effect and its level: "" and no
+// level when none sets it; not read, with the unread level, when a level that
 // could set it cannot be read.
-func scalarIn(e ccsettings.Effective, path string) (value string, levels []string) {
+func scalarRow(e ccsettings.Effective, path string) KeyRow {
 	s, ok := e.Setting(path)
 	var from ccsettings.Scope
 	if ok {
 		from = s.File.Scope
 	}
 	if top, unread := e.UnreadAbove(from); unread {
-		return unknownWord, []string{top.String()}
+		return unreadRow(path, top.String())
 	}
 	if !ok {
-		return "", nil
+		return KeyRow{Key: path}
 	}
-	return values.Cell(s.Value), []string{from.String()}
+	return KeyRow{Key: path, Value: values.Cell(s.Value), Levels: []string{from.String()}, JSON: s.Value}
 }
 
-// modeIn is the mode a new session starts in, the key it is set by and
+// modeRow is the mode a new session starts in, the key it is set by and
 // its level: the start mode (the folder's or the entry's own key), else
 // permissions.defaultMode of the level that counts, else Claude Code's
 // default with no level.
-func modeIn(e ccsettings.Effective, k folderKeys) (key, value string, levels []string) {
+func modeRow(e ccsettings.Effective, k folderKeys) KeyRow {
 	switch e.Mode.Source {
 	case ccsettings.ModeFromStart:
-		return k.mode, e.Mode.Value, []string{k.scope.String()}
+		return textRow(k.mode, e.Mode.Value, []string{k.scope.String()})
 	case ccsettings.ModeFromSettings:
 		if top, unread := e.UnreadAbove(e.Mode.File.Scope); unread {
-			return ccDefaultMode, unknownWord, []string{top.String()}
+			return unreadRow(ccDefaultMode, top.String())
 		}
-		return ccDefaultMode, e.Mode.Value, []string{e.Mode.File.Scope.String()}
+		return textRow(ccDefaultMode, e.Mode.Value, []string{e.Mode.File.Scope.String()})
 	}
 	if top, unread := e.UnreadAbove(0); unread {
-		return ccDefaultMode, unknownWord, []string{top.String()}
+		return unreadRow(ccDefaultMode, top.String())
 	}
-	return ccDefaultMode, e.Mode.Value, nil
+	return textRow(ccDefaultMode, e.Mode.Value, nil)
 }
 
-// sandboxIn is sandbox.enabled in effect; unset is false.
-func sandboxIn(e ccsettings.Effective) (value string, levels []string) {
-	v, levels := scalarIn(e, ccSandbox)
-	if v == "" {
-		v = "false"
+// sandboxRow is sandbox.enabled in effect; unset is false.
+func sandboxRow(e ccsettings.Effective) KeyRow {
+	r := scalarRow(e, ccSandbox)
+	if r.Value == "" {
+		r.Value, r.JSON = "false", json.RawMessage("false")
 	}
-	return v, levels
+	return r
 }
 
 // levelNames are the levels of files, each once, highest first.
@@ -209,13 +236,13 @@ func nounOf(path string, object bool) [2]string {
 // rulesRow is one kind of permission rule as a count with its levels.
 func rulesRow(e ccsettings.Effective, path string, rules []ccsettings.Rule) KeyRow {
 	if top, unread := e.UnreadAbove(0); unread {
-		return KeyRow{Key: path, Value: unknownWord, Levels: []string{top.String()}}
+		return unreadRow(path, top.String())
 	}
 	files := make([]ccsettings.File, len(rules))
 	for i, r := range rules {
 		files[i] = r.File
 	}
-	return KeyRow{Key: path, Value: values.Counted(len(rules), nounOf(path, false)), Levels: levelNames(files)}
+	return countRow(path, len(rules), nounOf(path, false), levelNames(files))
 }
 
 // claudeRows are the Claude Code keys of a folder's screen: the mode, the
@@ -227,11 +254,7 @@ func rulesRow(e ccsettings.Effective, path string, rules []ccsettings.Rule) KeyR
 // permissions and sandbox are keys of their own.
 func claudeRows(e ccsettings.Effective, k folderKeys) (rows []KeyRow, others int) {
 	var out []KeyRow
-	key, mode, levels := modeIn(e, k)
-	out = append(out, KeyRow{Key: key, Value: mode, Levels: levels})
-	v, levels := sandboxIn(e)
-	out = append(out, KeyRow{Key: ccSandbox, Value: v, Levels: levels})
-	out = append(out, rulesRow(e, ccDeny, e.Rules.Deny))
+	out = append(out, modeRow(e, k), sandboxRow(e), rulesRow(e, ccDeny, e.Rules.Deny))
 	if len(e.Rules.Ask) > 0 {
 		out = append(out, rulesRow(e, ccAsk, e.Rules.Ask))
 	}
@@ -250,13 +273,11 @@ func claudeRows(e ccsettings.Effective, k folderKeys) (rows []KeyRow, others int
 		top, _, nested := strings.Cut(s.Path, ".")
 		switch {
 		case top == "permissions" || top == "sandbox":
-			v, levels := scalarIn(e, s.Path)
-			own = append(own, KeyRow{Key: s.Path, Value: v, Levels: levels})
+			own = append(own, scalarRow(e, s.Path))
 		case nested:
 			groups[top] = append(groups[top], s.Path)
 		default:
-			v, levels := scalarIn(e, s.Path)
-			other = append(other, KeyRow{Key: s.Path, Value: v, Levels: levels})
+			other = append(other, scalarRow(e, s.Path))
 		}
 	}
 	for _, l := range e.Lists {
@@ -284,23 +305,21 @@ func claudeRows(e ccsettings.Effective, k folderKeys) (rows []KeyRow, others int
 	})
 	slices.SortFunc(other, byKey)
 	out = append(out, own...)
-	v, levels = scalarIn(e, ccModel)
-	out = append(out, KeyRow{Key: ccModel, Value: v, Levels: levels})
+	out = append(out, scalarRow(e, ccModel))
 	out = append(out, other...)
-	v, levels = scalarIn(e, ccInbound)
-	return append(out, KeyRow{Key: ccInbound, Value: v, Levels: levels}), others
+	return append(out, scalarRow(e, ccInbound)), others
 }
 
 // listRow is a list key as the count of its items, combined across levels.
 func listRow(e ccsettings.Effective, l ccsettings.List) KeyRow {
 	if top, unread := e.UnreadAbove(0); unread {
-		return KeyRow{Key: l.Path, Value: unknownWord, Levels: []string{top.String()}}
+		return unreadRow(l.Path, top.String())
 	}
 	files := make([]ccsettings.File, len(l.Items))
 	for i, it := range l.Items {
 		files[i] = it.File
 	}
-	return KeyRow{Key: l.Path, Value: values.Counted(len(l.Items), nounOf(l.Path, false)), Levels: levelNames(files)}
+	return countRow(l.Path, len(l.Items), nounOf(l.Path, false), levelNames(files))
 }
 
 // objectRow is a top-level object key as a count: the plugins turned on for
@@ -308,7 +327,7 @@ func listRow(e ccsettings.Effective, l ccsettings.List) KeyRow {
 // with every level its leaves come from.
 func objectRow(e ccsettings.Effective, top string) KeyRow {
 	if t, unread := e.UnreadAbove(0); unread {
-		return KeyRow{Key: top, Value: unknownWord, Levels: []string{t.String()}}
+		return unreadRow(top, t.String())
 	}
 	prefix := top + "."
 	var files []ccsettings.File
@@ -347,7 +366,7 @@ func objectRow(e ccsettings.Effective, top string) KeyRow {
 	if top != "enabledPlugins" && top != "hooks" {
 		n = len(names)
 	}
-	return KeyRow{Key: top, Value: values.Counted(n, nounOf(top, true)), Levels: levelNames(files)}
+	return countRow(top, n, nounOf(top, true), levelNames(files))
 }
 
 // hookCommands counts the commands of one matcher of a hook event: its
@@ -429,13 +448,19 @@ func (rd *Reader) nestboxRow(name, short string) (KeyRow, bool) {
 	row := KeyRow{Key: name, Levels: writtenAt(k, set, of)}
 	raw := valueJSON(k, set, of)
 	var items []json.RawMessage
+	list := len(raw) > 0 && raw[0] == '[' && json.Unmarshal(raw, &items) == nil
+	if n := len(items); list {
+		row.Count = &n
+	}
 	switch {
 	case strings.HasSuffix(name, ".subscribe"):
 		row.Value = subscribeWords(raw)
-	case len(raw) > 0 && raw[0] == '[' && json.Unmarshal(raw, &items) == nil:
+	case list:
 		row.Value = values.Counted(len(items), nounOf(name, false))
 	default:
-		if row.Value = values.Listed(values.Text(k, set, of)); row.Value == "-" {
+		text := values.Text(k, set, of)
+		row.JSON = settings.ValueJSON(text)
+		if row.Value = values.Listed(text); row.Value == "-" {
 			row.Value = ""
 		}
 	}
@@ -479,8 +504,14 @@ func (rd *Reader) folderRow(short string) (FolderRow, error) {
 	}
 	k := keysFor(short)
 	row := FolderRow{Folder: short}
-	_, row.PermissionMode, _ = modeIn(e, k)
-	switch v, _ := sandboxIn(e); v {
+	read := func(r KeyRow, name string) string {
+		if r.NotRead {
+			row.Unread = append(row.Unread, name)
+		}
+		return r.Value
+	}
+	row.PermissionMode = read(modeRow(e, k), "permission_mode")
+	switch read(sandboxRow(e), "sandbox") {
 	case "true":
 		row.Sandbox = "on"
 	case unknownWord:
@@ -488,8 +519,7 @@ func (rd *Reader) folderRow(short string) (FolderRow, error) {
 	default:
 		row.Sandbox = "off"
 	}
-	row.Model, _ = scalarIn(e, ccModel)
-	row.Inbound, _ = scalarIn(e, ccInbound)
+	row.Model, row.Inbound = read(scalarRow(e, ccModel), "model"), read(scalarRow(e, ccInbound), "inbound")
 	set := rd.c.Settings()
 	if key, ok := values.KeyNamed(rd.c, k.subscribe); ok {
 		of := short

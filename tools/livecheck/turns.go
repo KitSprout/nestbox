@@ -932,12 +932,12 @@ func appliedBy(d changesDoc, id string) (state string, problems []string) {
 // settingsDoc is the part of settings --json the run reads.
 type settingsDoc struct {
 	Nestbox []struct {
-		Key   string `json:"key"`
-		Value string `json:"value"`
+		Key   string          `json:"key"`
+		Value json.RawMessage `json:"value"`
 	} `json:"nestbox"`
 }
 
-// settingValue is a host setting's value as settings --json gives it.
+// settingValue is a host setting's value as settings --json gives it, as JSON.
 func settingValue(s, key string) (string, bool) {
 	var d settingsDoc
 	if json.Unmarshal([]byte(s), &d) != nil {
@@ -945,7 +945,7 @@ func settingValue(s, key string) (string, bool) {
 	}
 	for _, v := range d.Nestbox {
 		if v.Key == key {
-			return v.Value, true
+			return string(v.Value), true
 		}
 	}
 	return "", false

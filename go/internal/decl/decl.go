@@ -407,7 +407,7 @@ type Command struct {
 	// added to while the answer's schema stays the same. A command without one
 	// has JSON whose form may change.
 	JSON any
-	// Schema is the version of that form; 0 is 1. From 2 on the command line
+	// Schema is the version of that form; 0 is 1. From 2 on Lay
 	// lays the answer out as the form says: the reply keeps its own names,
 	// which the text and the program's other versions read, and the tags of
 	// the form give those of the answer.
@@ -417,8 +417,9 @@ type Command struct {
 	// it.
 	Verbose []string
 	// Answer, when set, makes of a reply the value whose JSON the form
-	// describes, where names are not all that differs.
-	Answer func(reply json.RawMessage) (any, error)
+	// describes, where names are not all that differs. verbose is --verbose,
+	// for a list whose rows depend on it.
+	Answer func(reply json.RawMessage, verbose bool) (any, error)
 	// Loose says the answer holds more than the form documents, which then
 	// comes with --verbose too.
 	Loose bool

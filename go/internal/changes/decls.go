@@ -125,7 +125,7 @@ var tools = []decl.Tool{
 }
 
 var commands = []decl.Command{
-	{Name: "settings", JSON: view.Shown{}, Brief: "show settings",
+	{Name: "settings", JSON: view.Form.JSON, Schema: view.Form.Schema, Answer: view.Form.Answer, Verbose: view.Form.Verbose, Brief: "show settings",
 		Examples: []decl.Example{
 			{Line: "nestbox settings", Doc: "See the host's settings and what is in effect in each folder.", Output: "settings"},
 			{Line: "nestbox settings --folder journal", Doc: "See one folder's settings and where each value comes from.", Output: "settings-folder"},
@@ -135,7 +135,7 @@ var commands = []decl.Command{
 			"`.claude/settings.local.json`), `service` (the file nestbox gives the service), `managed`, or `folder` " +
 			"for nestbox's own setting of the folder. `-` is the default.",
 		Synopsis: "nestbox settings [--folder <name>] [--effective]", Kind: decl.CommandQuery,
-		Op: OpShow, Group: "settings", Render: view.Render, NoFields: true,
+		Op: OpShow, Group: "settings", Render: view.Render,
 		Help: "Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, " +
 			"sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, " +
 			"--effective every key and rule in effect with its file.",

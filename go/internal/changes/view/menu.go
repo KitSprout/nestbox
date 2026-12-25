@@ -182,8 +182,8 @@ func (rd *Reader) menuOf(short string, own []decl.Key) ([]MenuSetting, error) {
 		s := menuSetting(key, set, short)
 		if key.Name() == k.mode {
 			// Without a start mode the one of Claude Code's own files counts.
-			_, value, levels := modeIn(ccsettings.Combine(contents, files.ManagedErr, ""), k)
-			s.Under, s.UnderFrom = value, levelWords(levels)
+			r := modeRow(ccsettings.Combine(contents, files.ManagedErr, ""), k)
+			s.Under, s.UnderFrom = r.Value, levelWords(r.Levels)
 			if s.Own == "" {
 				s.Value, s.From = s.Under, s.UnderFrom
 			}
@@ -221,11 +221,11 @@ func (rd *Reader) menuClaude(short, key string, contents []ccsettings.Content, m
 		s.Form = string(settings.FormSwitch)
 	}
 	value := func(contents []ccsettings.Content) (string, string) {
-		v, levels := scalarIn(ccsettings.Combine(contents, managedErr, ""), key)
-		if v == "" && key == ccSandbox {
-			v = "false"
+		r := scalarRow(ccsettings.Combine(contents, managedErr, ""), key)
+		if r.Value == "" && key == ccSandbox {
+			r.Value = "false"
 		}
-		return v, levelWords(levels)
+		return r.Value, levelWords(r.Levels)
 	}
 	s.Value, s.From = value(contents)
 	s.Under, s.UnderFrom = s.Value, s.From

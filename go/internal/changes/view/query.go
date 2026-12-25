@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
 )
 
@@ -60,92 +61,95 @@ func HeadingOf(path string) string {
 	return HeadingOther
 }
 
-// Shown is the answer of the settings query.
+// Shown is the reply to the settings query, which the screens are made from;
+// Answered is what its JSON gives.
 type Shown struct {
 	// Scope is "host" for the settings query with no folder named: the
 	// host's nestbox settings alone.
-	Scope         string         `json:"scope,omitempty" doc:"host for the answer about the whole host; absent in the one about one folder: that of --folder, of the session that asks, or the entry with --effective alone"`
-	Folder        string         `json:"folder" doc:"the folder it is about; entry in the answer about the host"`
-	Nestbox       []NestboxValue `json:"nestbox" doc:"nestbox's own settings that apply there"`
-	ClaudeVersion string         `json:"claude_version,omitempty" doc:"the Claude Code version the folder's service runs"`
-	Running       *Running       `json:"running,omitempty" doc:"what the folder's running service uses"`
-	Files         []FileSettings `json:"files,omitempty" doc:"for one folder, the Claude Code settings files and what each sets"`
-	Effective     *Effective     `json:"effective,omitempty" doc:"with --effective, the Claude Code settings in effect"`
-	Notes         []string       `json:"notes,omitempty" doc:"remarks for a person"`
+	Scope         string         `json:"scope,omitempty"`
+	Folder        string         `json:"folder"`
+	Nestbox       []NestboxValue `json:"nestbox"`
+	ClaudeVersion string         `json:"claude_version,omitempty"`
+	Running       *Running       `json:"running,omitempty"`
+	Files         []FileSettings `json:"files,omitempty"`
+	Effective     *Effective     `json:"effective,omitempty"`
+	Notes         []string       `json:"notes,omitempty"`
 	// Folders are the overview's rows, with no folder named.
-	Folders []FolderRow `json:"folders,omitempty" doc:"for the host, the main values in effect in the entry and each folder"`
+	Folders []FolderRow `json:"folders,omitempty"`
 	// Path is the folder's path, for the first line of its screen.
-	Path string `json:"path,omitempty" doc:"the folder's path"`
+	Path string `json:"path,omitempty"`
 	// Rows are a folder's keys as its screen shows them; Warnings the
 	// conditions it states first; DeniedTools the nestbox tools a deny
 	// rule turns off there.
-	Rows []KeyRow `json:"rows,omitempty" doc:"for one folder, its main keys with the levels each value comes from"`
+	Rows []KeyRow `json:"rows,omitempty"`
 	// OtherKeys counts the keys set at some level that the screen does not
 	// show, being of no kind it is for.
-	OtherKeys   int      `json:"other_keys,omitempty" doc:"how many further keys some level sets"`
-	Warnings    []string `json:"warnings,omitempty" doc:"conditions to look at first, for a person"`
-	DeniedTools []string `json:"denied_tools,omitempty" doc:"the nestbox tools a deny rule turns off there"`
+	OtherKeys   int      `json:"other_keys,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
+	DeniedTools []string `json:"denied_tools,omitempty"`
 }
 
 // NestboxValue is one of nestbox's settings as it applies to the folder.
 type NestboxValue struct {
-	Key   string `json:"key" doc:"the key"`
-	Value string `json:"value" doc:"its value in effect as a settings file writes it, the default when no file sets it; empty when it has none"`
-	Set   bool   `json:"set" doc:"whether a settings file of nestbox sets it, the defaults of the folders included"` // written in a file, not the default
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	Set   bool   `json:"set"` // written in a file, not the default
 	// Scope is the key's scope: host, folder, entry or rules.
-	Scope string `json:"scope,omitempty" doc:"whose setting it is: host, folder, entry or rules"`
+	Scope string `json:"scope,omitempty"`
+	// Level is where the value is written: default for none of the files.
+	Level string `json:"level,omitempty"`
 	// Note says why the value does not take effect; "" when it does.
-	Note string `json:"note,omitempty" doc:"why the value does not take effect"`
+	Note string `json:"note,omitempty"`
 }
 
 // Running is what the running service uses beside what the list says.
 type Running struct {
-	Args           []string `json:"args,omitempty" doc:"the arguments nestbox starts it with; while new_start_options is true and until_restart is absent, those of the next start"`
-	PendingRestart bool     `json:"pending_restart" doc:"whether a change waits for its restart"`
-	Waiting        []string `json:"waiting,omitempty" doc:"what the restart waits for"`
+	Args           []string `json:"args,omitempty"`
+	PendingRestart bool     `json:"pending_restart"`
+	Waiting        []string `json:"waiting,omitempty"`
 	// NewOptions: the restart that waits takes new start options.
-	NewOptions bool `json:"new_start_options,omitempty" doc:"whether that restart takes new start options"`
+	NewOptions bool `json:"new_start_options,omitempty"`
 	// UntilRestart are the start options the service runs with until the
 	// restart (beyond those nestbox always gives), when they are known.
-	UntilRestart *[]string `json:"until_restart,omitempty" doc:"the start options in use until then"`
+	UntilRestart *[]string `json:"until_restart,omitempty"`
 }
 
 // FileSettings is one Claude Code settings file and what it sets.
 type FileSettings struct {
-	Path     string         `json:"path" doc:"the file"`
-	Level    string         `json:"level" doc:"its level, such as user, shared, local, service or managed"`
-	State    string         `json:"state" doc:"read, absent, unknown when it could not be read, or why it was left out"`
-	Settings []ShownSetting `json:"settings,omitempty" doc:"what it sets"`
+	Path     string         `json:"path"`
+	Level    string         `json:"level"`
+	State    string         `json:"state"`
+	Settings []ShownSetting `json:"settings,omitempty"`
 }
 
 // ShownSetting is one key or rule of a file, with its display heading.
 type ShownSetting struct {
-	Heading string          `json:"heading" doc:"the group it is shown under"`
-	Path    string          `json:"key" doc:"the key path; in files also permissions.deny, permissions.ask or permissions.allow for a rule; empty in effective.deny, effective.ask and effective.allow, whose rule is the value"`
-	Value   json.RawMessage `json:"value" doc:"its value, as Claude Code's file has it"`
-	File    string          `json:"file,omitempty" doc:"the file it comes from"`
+	Heading string          `json:"heading"`
+	Path    string          `json:"key"`
+	Value   json.RawMessage `json:"value"`
+	File    string          `json:"file,omitempty"`
 }
 
 // Effective is the settings in effect for the folder.
 type Effective struct {
-	Settings      []ShownSetting `json:"settings" doc:"the keys"`
-	Deny          []ShownSetting `json:"deny" doc:"the deny rules"`
-	Ask           []ShownSetting `json:"ask" doc:"the ask rules"`
-	Allow         []ShownSetting `json:"allow" doc:"the allow rules"`
-	Mode          string         `json:"mode" doc:"the permission mode a new session starts in"`
-	ModeSource    string         `json:"mode_source" doc:"start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default"`
-	ModeFile      string         `json:"mode_file,omitempty" doc:"the file it comes from"`
-	IgnoredMode   string         `json:"ignored_mode,omitempty" doc:"a mode that is set and has no effect, in words"`
-	ManagedLevel  string         `json:"managed_level" doc:"read, or unknown when the managed settings could not be read"`
-	UnreadFiles   []string       `json:"unread_files,omitempty" doc:"files left out, not being valid JSON"`
-	TemporaryNote string         `json:"temporary_mode_note" doc:"a remark on the mode, for a person"`
-	Sandbox       SandboxShown   `json:"sandbox" doc:"the sandbox in effect"`
+	Settings      []ShownSetting `json:"settings"`
+	Deny          []ShownSetting `json:"deny"`
+	Ask           []ShownSetting `json:"ask"`
+	Allow         []ShownSetting `json:"allow"`
+	Mode          string         `json:"mode"`
+	ModeSource    string         `json:"mode_source"`
+	ModeFile      string         `json:"mode_file,omitempty"`
+	IgnoredMode   string         `json:"ignored_mode,omitempty"`
+	ManagedLevel  string         `json:"managed_level"`
+	UnreadFiles   []string       `json:"unread_files,omitempty"`
+	TemporaryNote string         `json:"temporary_mode_note"`
+	Sandbox       SandboxShown   `json:"sandbox"`
 }
 
 // SandboxShown is the sandbox in effect and the bypass mark.
 type SandboxShown struct {
 	InEffect  bool   `json:"in_effect" doc:"whether it is on"`
-	Source    string `json:"source,omitempty" doc:"the file it comes from"`
+	Source    string `json:"source,omitempty" doc:"the file it comes from; null when none sets it"`
 	CanBypass bool   `json:"can_bypass_confirmation" doc:"whether commands can edit nestbox's files"`
 	Unknown   bool   `json:"unknown,omitempty" doc:"whether managed settings could not be read"`
 }
@@ -216,6 +220,15 @@ func (rd *Reader) Show(call *core.Call) {
 		call.Reply(b.String())
 		return
 	}
+	if call.Tool != "" {
+		laid, err := Form.Lay(mustJSON(out), rd.c.Host(), decl.Pick{Verbose: true})
+		if err != nil {
+			call.FailErr(err)
+			return
+		}
+		call.Reply(laid)
+		return
+	}
 	call.Reply(out)
 }
 
@@ -229,9 +242,9 @@ func (rd *Reader) overview() (Shown, error) {
 			if k.Reserved() != "" || k.Scope() != decl.Host {
 				continue
 			}
-			v := values.Text(k, set, "")
-			out.Nestbox = append(out.Nestbox, NestboxValue{Key: k.Name(), Value: v,
-				Set: writtenAt(k, set, "") != nil, Scope: k.Scope().String(), Note: rd.noteOf(k.Name())})
+			v := nestboxValue(k, set, "")
+			v.Note = rd.noteOf(k.Name())
+			out.Nestbox = append(out.Nestbox, v)
 		}
 	}
 	slices.SortFunc(out.Nestbox, func(x, y NestboxValue) int { return strings.Compare(x.Key, y.Key) })
@@ -241,6 +254,15 @@ func (rd *Reader) overview() (Shown, error) {
 	}
 	out.Folders = rows
 	return out, nil
+}
+
+// nestboxValue is a key's value, for a folder key that of the folder short.
+func nestboxValue(k decl.Key, set *settings.Set, short string) NestboxValue {
+	v := NestboxValue{Key: k.Name(), Value: values.Text(k, set, short), Scope: k.Scope().String()}
+	if at := writtenAt(k, set, short); at != nil {
+		v.Set, v.Level = true, at[0]
+	}
+	return v
 }
 
 // noteOf says why a host key's value does not take effect, from the status
@@ -284,8 +306,7 @@ func (rd *Reader) shown(short string, effective bool) (Shown, error) {
 			default:
 				continue
 			}
-			out.Nestbox = append(out.Nestbox, NestboxValue{Key: k.Name(), Value: values.Text(k, set, in),
-				Set: writtenAt(k, set, in) != nil, Scope: k.Scope().String()})
+			out.Nestbox = append(out.Nestbox, nestboxValue(k, set, in))
 		}
 	}
 	slices.SortFunc(out.Nestbox, func(x, y NestboxValue) int { return strings.Compare(x.Key, y.Key) })

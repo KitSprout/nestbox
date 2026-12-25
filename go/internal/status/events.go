@@ -76,7 +76,7 @@ func itemsNewestFirst(evs []events.Event) []EventItem {
 }
 
 // answerEvents makes of a reply what the JSON of nestbox events gives.
-func answerEvents(reply json.RawMessage) (any, error) {
+func answerEvents(reply json.RawMessage, _ bool) (any, error) {
 	var r EventsReply
 	err := json.Unmarshal(reply, &r)
 	forAnswer(r.Events)

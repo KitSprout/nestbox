@@ -11,6 +11,7 @@ package settings
 import (
 	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -515,6 +516,20 @@ func parseValue(text string) (any, error) {
 		return nil, errors.New("no value")
 	}
 	return v, nil
+}
+
+// ValueJSON is a value written as a settings file writes it as JSON, a list
+// or a table included; nil for an empty text, which is no value.
+func ValueJSON(text string) json.RawMessage {
+	if text == "" {
+		return nil
+	}
+	v, err := parseValue(text)
+	if err != nil {
+		v = text
+	}
+	b, _ := json.Marshal(v)
+	return b
 }
 
 // Key constructors, one per value form. Names are dotted paths as the

@@ -16,8 +16,11 @@ const Rows = "rows"
 // read; those are null.
 const NotRead = "not_read"
 
-// shapedFrom is the first version of an answer's form that the command line
-// lays out: its fields under the names of the form, none left out.
+// notReadKind is its type where only an object with such a field has it.
+const notReadKind = "list of text, may be absent"
+
+// shapedFrom is the first version of an answer's form that is laid out
+// (Lay): its fields under the names of the form, none left out.
 const shapedFrom = 2
 
 // Form is the documented form of a command's JSON, read from the type its
@@ -51,6 +54,9 @@ type FormField struct {
 	None json.RawMessage
 }
 
+// Shaped says whether the command's answer is laid out as its form says.
+func (c Command) Shaped() bool { return c.Schema >= shapedFrom }
+
 // Form reads the form of the command's JSON from the struct tags of its type:
 // json is the member of the reply, as the name in the answer when that is
 // another, doc what it means ("-" for a member that only the text uses), is
@@ -60,7 +66,7 @@ type FormField struct {
 // An exported field without a doc tag is an error, so none is left out by
 // oversight; so is a name in Verbose that the form does not have.
 func (c Command) Form() (*Form, error) {
-	f := &Form{Schema: max(c.Schema, 1), Shaped: c.Schema >= shapedFrom}
+	f := &Form{Schema: max(c.Schema, 1), Shaped: c.Shaped()}
 	fields, err := f.object(reflect.TypeOf(c.JSON), nil)
 	if err != nil {
 		return nil, fmt.Errorf("the JSON of nestbox %s: %w", c.Name, err)
@@ -157,6 +163,9 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 		x.List = strings.HasPrefix(x.Kind, "list") && inner != nil
 		f.say(&x, sf.Tag.Get("is"), strings.Contains(opts, "omit"))
 		unread = unread || x.Unread != ""
+		if x.Name == NotRead && strings.Contains(opts, "omit") {
+			x.Kind, x.None = notReadKind, nil
+		}
 		if inner != nil {
 			var err error
 			if x.Fields, err = f.object(inner, in); err != nil {
@@ -166,7 +175,7 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 		out = append(out, x)
 	}
 	if unread && !slices.ContainsFunc(out, func(x FormField) bool { return x.Name == NotRead }) {
-		out = append(out, FormField{Name: NotRead, From: NotRead, Kind: "list of text, may be absent",
+		out = append(out, FormField{Name: NotRead, From: NotRead, Kind: notReadKind,
 			Doc: "the names of the fields of this object that could not be read; absent when all were"})
 	}
 	return out, nil

@@ -952,7 +952,7 @@ func utc(t time.Time) time.Time {
 // AnswerList and AnswerRecord make of a reply what the JSON of nestbox changes
 // and nestbox changes show gives: who asked and who decided in one form, an
 // address or a word.
-func AnswerList(reply json.RawMessage) (any, error) {
+func AnswerList(reply json.RawMessage, _ bool) (any, error) {
 	var l ListReply
 	err := json.Unmarshal(reply, &l)
 	for i, r := range l.Changes {
@@ -961,7 +961,7 @@ func AnswerList(reply json.RawMessage) (any, error) {
 	return l, err
 }
 
-func AnswerRecord(reply json.RawMessage) (any, error) {
+func AnswerRecord(reply json.RawMessage, _ bool) (any, error) {
 	var r RecordReply
 	err := json.Unmarshal(reply, &r)
 	return r.named(), err
