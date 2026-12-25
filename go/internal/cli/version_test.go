@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +54,33 @@ func TestVersionTellsOfASwitchToANewerVersionOnly(t *testing.T) {
 			Version: c.own}, []string{"version"})
 		if code != 0 || out.String() != c.want || errb.Len() != 0 {
 			t.Errorf("%s: exit %d, %q, %q; want %q", c.name, code, out.String(), errb.String(), c.want)
+		}
+	}
+}
+
+// A nestbox that would switch to this one runs its version --json first and
+// reads words by that name, and the release's check reads the first two.
+func TestVersionInJSONKeepsWhatAnEarlierVersionReads(t *testing.T) {
+	t.Parallel()
+	d := decl.New("app")
+	d.Command(decl.Command{Name: "version", Synopsis: "nestbox version [--json]", Kind: decl.CommandQuery, JSON: VersionForm{}},
+		decl.Command{Name: "folders", Kind: decl.CommandInternal})
+	const whole = `{"version":"0.2.3","test":false,"words":[%s],"switching_to":"","switching_done_at":"","other_version_in":[],"schema":1}`
+	for args, want := range map[string]string{
+		"version --json":                  whole,
+		"version --json --verbose":        whole,
+		"version --json --fields version": `{"version":"0.2.3","schema":1}`,
+	} {
+		words := ownWords(console.NewTable([]*decl.Decl{d}))
+		all, _ := json.Marshal(words)
+		want = strings.ReplaceAll(want, "%s", strings.Trim(string(all), "[]"))
+		var out, errb bytes.Buffer
+		if code := Run(console.Env{Decls: []*decl.Decl{d}, Client: updateClient(""), Stdout: &out, Stderr: &errb, Version: "0.2.3"},
+			strings.Fields(args)); code != 0 || strings.TrimSpace(out.String()) != want {
+			t.Errorf("%s: exit %d, %q\n%s\nwant\n%s", args, code, errb.String(), out.String(), want)
+		}
+		if len(words) == 0 {
+			t.Error("no words")
 		}
 	}
 }

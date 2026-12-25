@@ -31,8 +31,12 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	sw, running := switching(r)
 	if r.JSON {
-		return r.EmitJSON(VersionForm{Version: r.Env.Version, Test: r.Env.TestBuild, Words: r.OwnWords,
-			SwitchForm: sw, Schema: console.Schema})
+		v := VersionForm{Version: r.Env.Version, Test: r.Env.TestBuild, Words: r.OwnWords, SwitchForm: sw, Schema: console.Schema}
+		if r.Pick.Named() {
+			data, _ := json.Marshal(v)
+			return r.Answer(c, data)
+		}
+		return r.EmitJSON(v) // its members in their order, which the release's check reads
 	}
 	line := "nestbox " + r.Env.Version
 	switch {

@@ -1169,7 +1169,7 @@ Kind: query.
 
 | Option | Does |
 | --- | --- |
-| `-v` | the full status |
+| `-v, --verbose` | the full status |
 
 ```console
 # See at a glance which folders are online and what needs you.

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"nestbox/internal/settings"
 )
 
 // shortNameMax is the longest short name, in characters.
@@ -109,6 +111,9 @@ func validHostName(s string) error {
 	}
 	return nil
 }
+
+// HostName is the host's name as the settings give it.
+func HostName(set *settings.Set) string { return keyHostName.Get(set) }
 
 // HostNameFrom makes a host name of a hostname: its first label in
 // lowercase letters, digits and single hyphens. It is the host_name

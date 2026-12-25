@@ -102,7 +102,7 @@ func Report(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(e)
 	}
 	if r.JSON {
-		return r.PrintJSON(data)
+		return r.Answer(c, data)
 	}
 	if err := c.Render(data, r.Out); err != nil {
 		return failed(r, "The report cannot be shown", err)

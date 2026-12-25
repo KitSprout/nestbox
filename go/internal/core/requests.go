@@ -122,6 +122,7 @@ func (c *Call) answer(r api.Response) {
 		return
 	}
 	c.done = true
+	r.Host = c.w.host
 	d := c.w.clk.Now().Sub(c.start)
 	var err error
 	if r.Error != nil && (c.broken || r.Error.Code == api.CodeInternal) {

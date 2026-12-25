@@ -44,7 +44,7 @@ func sample(module string) *Decl {
 	d.Tool(Tool{Name: "status", Op: "status", Description: "Show the host's status.", Group: "status",
 		Schema: json.RawMessage(`{"type":"object"}`)})
 	d.Command(Command{Name: "status", Synopsis: "nestbox status [--json]", Kind: CommandQuery, Op: "status",
-		Flags: []Flag{{Name: "verbose", Short: false, Doc: "Print more."}}, Examples: []Example{{Line: "nestbox status", Doc: "Show it."}},
+		Flags: []Flag{{Name: "wide", Short: false, Doc: "Print more."}}, Examples: []Example{{Line: "nestbox status", Doc: "Show it."}},
 		Render: func(reply json.RawMessage, out Out) error { out.Verbatim(string(reply)); return nil }})
 	d.Table("status_marks")
 	d.Migration(Migration{Version: 1, SQL: "CREATE TABLE status_marks (id INTEGER PRIMARY KEY)"})

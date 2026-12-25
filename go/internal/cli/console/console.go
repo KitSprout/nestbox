@@ -85,6 +85,9 @@ type Env struct {
 	// commands of extensions; nil: no, and not known.
 	FromClaude func() bool
 	Folders    func() []string
+	// Host gives this host's name, for the answers made without the warden;
+	// nil: not known.
+	Host func() string
 	// KeysMode makes the terminal hand over each key as it is pressed, for a
 	// menu, and gives the call that puts it back; nil, or an error: this
 	// terminal cannot show a menu.
@@ -122,15 +125,20 @@ type Run struct {
 	Env   Env
 	Table *Table
 	cid   string // the correlation id of the run's requests
+	host  string // the host's name as the warden last gave it
 	JSON  bool   // --json
 	// Out and ErrOut are the renderers of standard output and standard
 	// error; every line a command prints goes through one of them.
 	Out, ErrOut *textfmt.Out
-	// Quiet is -q, Fields the members --fields names and Limit the --limit
-	// given (-1: none), the options a list takes.
-	Quiet  bool
-	Fields []string
-	Limit  int
+	// Quiet is -q and Limit the --limit given (-1: none), the options a list
+	// takes.
+	Quiet bool
+	Limit int
+	// Fields are the names --fields gives and Verbose is --verbose; of an
+	// answer whose form is documented, Pick is what both ask for.
+	Fields  []string
+	Verbose bool
+	Pick    decl.Pick
 	// Plain is set for a list whose default cut does not apply: it has
 	// options that make it a growing list, and none was given.
 	Plain bool

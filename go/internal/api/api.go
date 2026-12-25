@@ -124,10 +124,12 @@ func (e *Error) Error() string {
 	return e.Message + " " + e.Where
 }
 
-// Response is the answer: Data when OK, else Error. Notices are conditions
-// the user must know now, printed first, one line each.
+// Response is the answer: Data when OK, else Error. Host is the name of the
+// host that answers. Notices are conditions the user must know now, printed
+// first, one line each.
 type Response struct {
 	V       int             `json:"v"`
+	Host    string          `json:"host,omitempty"`
 	OK      bool            `json:"ok"`
 	Data    json.RawMessage `json:"data,omitempty"`
 	Error   *Error          `json:"error,omitempty"`

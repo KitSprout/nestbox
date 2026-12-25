@@ -44,6 +44,11 @@ func parse(r *console.Run, c console.Command, rest []string) (console.Parsed, er
 			r.JSON = true
 		case a == "--plain":
 			// read before the command is found, by streams
+		case a == "--verbose" && takesVerbose(c.Command):
+			r.Verbose = true
+			if shortFlag(c, "v") != nil {
+				p.Flags["v"] = append(p.Flags["v"], "")
+			}
 		case a == "-q" && c.List != nil:
 			r.Quiet = true
 		case name == "fields" && takesFields(c.Command):
@@ -64,6 +69,7 @@ func parse(r *console.Run, c console.Command, rest []string) (console.Parsed, er
 			r.Limit = n
 		case len(a) == 2 && a[0] == '-' && a[1] != '-' && shortFlag(c, a[1:]) != nil:
 			p.Flags[a[1:]] = append(p.Flags[a[1:]], "")
+			r.Verbose = r.Verbose || a == "-v" && takesVerbose(c.Command)
 		case name != "":
 			f, ok := byName[name]
 			if !ok || f.Short {

@@ -1,0 +1,130 @@
+package app
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"nestbox/internal/api"
+	"nestbox/internal/cli"
+	"nestbox/internal/clock"
+	"nestbox/internal/decl"
+	"nestbox/internal/docgen"
+)
+
+// cannedReply answers every operation with one reply of the warden's.
+type cannedReply json.RawMessage
+
+func (c cannedReply) Call(api.Request) (api.Response, error) {
+	return api.Response{V: api.Version, OK: true, Host: "studio", Data: json.RawMessage(c)}, nil
+}
+
+// answerOf is what a command line prints for a reply, which must succeed.
+func answerOf(t *testing.T, reply []byte, args ...string) []byte {
+	t.Helper()
+	var out, errOut strings.Builder
+	code := cli.Run(cli.Env{Decls: Declarations(), Client: cannedReply(reply), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
+		Clock: clock.Real(), Host: func() string { return "studio" }}, args)
+	if code != 0 {
+		t.Fatalf("nestbox %s: exit %d\n%s%s", strings.Join(args, " "), code, out.String(), errOut.String())
+	}
+	return []byte(out.String())
+}
+
+// answersDir holds, for each query whose answer the command line lays out, a
+// reply of the warden's and the answers made of it: <command>.reply.json,
+// .json and, where --verbose adds a field, .verbose.json, the spaces of the command written as dashes.
+const answersDir = "testdata/answers"
+
+// writeAnswersEnv, when set, writes the answers' files instead of comparing
+// them; review the diff.
+const writeAnswersEnv = "NESTBOX_WRITE_ANSWERS"
+
+// asWritten is an answer laid out for a reader, its members in their order.
+func asWritten(t *testing.T, answer []byte) string {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(string(answer)))
+	var v json.RawMessage
+	if err := dec.Decode(&v); err != nil {
+		t.Fatalf("%v: %s", err, answer)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		t.Fatalf("more than one answer: %s", answer)
+	}
+	out, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out) + "\n"
+}
+
+// local are the queries whose answer is not made of a reply; tests of the
+// command line hold them to their form.
+var local = map[string]bool{"extensions": true, "extensions available": true, "settings keys": true}
+
+func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T) {
+	seen := map[string]bool{}
+	for _, d := range Declarations() {
+		for _, c := range d.Commands() {
+			if c.JSON == nil || c.Schema < 2 || local[c.Name] {
+				continue
+			}
+			name := filepath.Join(answersDir, strings.ReplaceAll(c.Name, " ", "-"))
+			seen[filepath.Base(name)] = true
+			reply, err := os.ReadFile(name + ".reply.json")
+			if err != nil {
+				t.Error(err)
+				continue
+			}
+			checkAnswers(t, c, name, reply)
+		}
+	}
+	files, _ := filepath.Glob(answersDir + "/*.reply.json")
+	for _, f := range files {
+		if name := strings.TrimSuffix(filepath.Base(f), ".reply.json"); !seen[name] {
+			t.Errorf("%s belongs to no query", f)
+		}
+	}
+}
+
+func checkAnswers(t *testing.T, c decl.Command, name string, reply []byte) {
+	t.Helper()
+	for _, level := range []struct {
+		file    string
+		verbose bool
+	}{{".json", false}, {".verbose.json", true}} {
+		if level.verbose && len(c.Verbose) == 0 && !c.Loose {
+			continue // it adds nothing
+		}
+		args := append(strings.Fields(c.Name), "--json")
+		if level.verbose {
+			args = append(args, "--verbose")
+		}
+		for _, p := range strings.Fields(c.Synopsis) {
+			if p == "<id>" {
+				args = append(args, "x-1")
+			}
+		}
+		answer := answerOf(t, reply, args...)
+		if err := docgen.CheckJSON(c, answer, level.verbose); err != nil {
+			t.Error(err)
+		}
+		if os.Getenv(writeAnswersEnv) != "" {
+			if err := os.WriteFile(name+level.file, []byte(asWritten(t, answer)), 0o644); err != nil {
+				t.Error(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(name + level.file)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		if got := asWritten(t, answer); got != string(want) {
+			t.Errorf("nestbox %s prints\n%s\n%s is\n%s", strings.Join(args, " "), got, name+level.file, want)
+		}
+	}
+}

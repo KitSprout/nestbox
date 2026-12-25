@@ -241,7 +241,7 @@ func (*Module) Declare(d *decl.Decl) {
 		Description: "List the daily record per folder, newest first, optionally by folder, since, until and limit.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},"since":{"type":"string"},` +
 			`"until":{"type":"string"},"limit":{"type":"integer"}}}`)})
-	d.Command(decl.Command{Name: "folders history", JSON: HistoryReply{}, Brief: "list the daily record per folder",
+	d.Command(decl.Command{Name: "folders history", JSON: HistoryReply{}, Schema: 2, Brief: "list the daily record per folder",
 		Examples: []decl.Example{
 			{Line: "nestbox folders history --folder journal --since 7d", Doc: "See how a folder did in the last seven days."},
 			{Line: "nestbox folders history --since 2026-12-01 --limit 0", Doc: "List every day since a date, for every folder."},

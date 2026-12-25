@@ -455,7 +455,7 @@ func commands(decls []*decl.Decl, read Expected) (string, error) {
 			if len(c.Flags) > 0 {
 				var rows [][]string
 				for _, f := range c.Flags {
-					rows = append(rows, []string{mono(optionForm(f)), cell(prose(f.Doc))})
+					rows = append(rows, []string{mono(optionForm(c, f)), cell(prose(f.Doc))})
 				}
 				table(b, []string{"Option", "Does"}, rows)
 			}
@@ -510,11 +510,15 @@ func commandGroups(decls []*decl.Decl) []group {
 	return out
 }
 
-// optionForm is an option as it is typed: --name <value>, or -v.
-func optionForm(f decl.Flag) string {
+// optionForm is an option as it is typed: --name <value>, or -v, which a query
+// whose JSON is documented takes as --verbose too.
+func optionForm(c decl.Command, f decl.Flag) string {
 	name := "--" + f.Name
 	if f.Short {
 		name = "-" + f.Name
+	}
+	if f.Short && f.Name == "v" && c.JSON != nil {
+		name += ", --verbose"
 	}
 	if f.Value != "" {
 		name += " <" + f.Value + ">"
