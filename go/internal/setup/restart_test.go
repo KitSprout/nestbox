@@ -54,8 +54,8 @@ func TestAnInstallAfterOneThatStoppedBeforeItsRestartMakesTheRestart(t *testing.
 //gate:slow several installs in one test, each recording and fsyncing its steps; the time follows the host's load
 func TestAnInstallDoesNotRestartAServiceThatRunsItsVersionOrALaterOne(t *testing.T) {
 	t.Parallel()
+	m := upgradeStopped(t)
 	for _, runs := range []string{"1.1.0", "1.2.0", "", "devel"} {
-		m := upgradeStopped(t)
 		m.warden.version = runs
 		m.mustRun()
 		m.wantRestarts("while "+runs+" runs", 0)
