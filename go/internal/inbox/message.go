@@ -49,6 +49,9 @@ type Message struct {
 	Labels      []string        `json:"labels,omitempty" doc:"the sender's labels"`
 	ExpiresAt   *time.Time      `json:"expires_at,omitempty" doc:"when it expires unhandled"`
 	SourceMsgID string          `json:"source_msg_id,omitempty" doc:"the sender's own id of it"`
+	// Handling is set when the sender lowered this one message below its
+	// usual handling; the only value is data.
+	Handling string `json:"handling,omitempty" doc:"data when the sender lowered this message to information only"`
 	// Ended is of the kind status: how the message replied to ended.
 	Ended *Ended `json:"ended,omitempty" doc:"for the kind status: how the extension's own message, named by reply_to, ended"`
 }
@@ -263,7 +266,7 @@ func (m *Module) handling(msg Message, folder string) (how, task string) {
 		}
 		return "", ""
 	case SourceExtension:
-		if msg.Kind == KindReply {
+		if msg.Kind == KindReply || msg.Handling == extension.HandlingData {
 			return extension.HandlingData, ""
 		}
 		s, _ := extension.SendingOf(m.c.Layout(), msg.Source.ID)

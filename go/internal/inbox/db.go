@@ -58,11 +58,11 @@ func insert(tx *store.Tx, r record) error {
 		ended = jsonText(r.Ended)
 	}
 	_, err := tx.Exec(`INSERT INTO inbox_messages (id, schema, kind, source_type, source_id, source_address, source_folder,
-		target_type, target_address, target_folder, target_session, body, created_at, reply_to, event, labels, expires_at, source_msg_id, ended)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		target_type, target_address, target_folder, target_session, body, created_at, reply_to, event, labels, expires_at, source_msg_id, ended, handling)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.Schema, r.Kind, r.Source.Type, r.Source.ID, r.Source.Address, r.Source.Folder,
 		r.Target.Type, r.Target.Address, r.Target.Folder, r.Target.Session, r.Body, ms(r.CreatedAt), r.ReplyTo,
-		jsonText(r.Event), jsonText(r.Labels), exp, r.SourceMsgID, ended)
+		jsonText(r.Event), jsonText(r.Labels), exp, r.SourceMsgID, ended, r.Handling)
 	if err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ func saveStatus(tx *store.Tx, r record) error {
 
 const selectRecord = `SELECT m.id, m.schema, m.kind, m.source_type, m.source_id, m.source_address, m.source_folder,
 	m.target_type, m.target_address, m.target_folder, m.target_session, m.body, m.created_at, m.reply_to, m.event,
-	m.labels, m.expires_at, m.source_msg_id, m.ended, h.state, h.state_changed_at, h.unread_since, h.claimed_by,
+	m.labels, m.expires_at, m.source_msg_id, m.ended, m.handling, h.state, h.state_changed_at, h.unread_since, h.claimed_by,
 	h.claimed_at, h.read_by, h.notices, h.target_removed, h.steps
 	FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id`
 
@@ -111,7 +111,7 @@ func scanRecord(s interface{ Scan(...any) error }) (record, error) {
 	var removed int
 	err := s.Scan(&r.ID, &r.Schema, &r.Kind, &r.Source.Type, &r.Source.ID, &r.Source.Address, &r.Source.Folder,
 		&r.Target.Type, &r.Target.Address, &r.Target.Folder, &r.Target.Session, &r.Body, &created, &r.ReplyTo, &event,
-		&labels, &exp, &r.SourceMsgID, &ended, &r.State, &changed, &since, &r.ClaimedBy, &claimed, &readBy, &notices,
+		&labels, &exp, &r.SourceMsgID, &ended, &r.Handling, &r.State, &changed, &since, &r.ClaimedBy, &claimed, &readBy, &notices,
 		&removed, &steps)
 	if err != nil {
 		return r, err

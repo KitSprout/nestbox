@@ -1311,6 +1311,10 @@
     "en": "when it expires unhandled: a time, or a duration from now",
     "to": "沒有處理的話何時過期：一個時間，或從現在起的一段時間"
   },
+  "api send/options/--handling <data>": {
+    "en": "this message is information only, whatever you chose for the extension's messages",
+    "to": "這則訊息僅供參考，不論你為擴充功能的訊息選了哪種處理方式"
+  },
   "api send/examples/1": {
     "en": "Send a message to the folder chosen for the extension nightly.",
     "to": "傳一則訊息到為擴充功能 nightly 選的資料夾。"

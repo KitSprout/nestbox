@@ -312,7 +312,7 @@ $ nestbox events ack evt-1
 
 Extensions: programs of their own that add commands to nestbox.
 
-### `nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>]`
+### `nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data]`
 
 Send a message into the inbox as an installed extension whose manifest has messages. It is run by the extension's program or a script of yours, as your user, and needs no terminal.
 
@@ -331,6 +331,7 @@ Kind: query.
 | `--id <own-id>` | the extension's own id of the message; one id is taken once |
 | `--label <label>` | a label, for subscriptions and rules; it may be given more than once |
 | `--expires <time>` | when it expires unhandled: a time, or a duration from now |
+| `--handling <data>` | this message is information only, whatever you chose for the extension's messages |
 
 ```console
 # Send a message to the folder chosen for the extension nightly.

@@ -62,7 +62,8 @@ func (m *Module) apiSend(call *core.Call) {
 	}
 	now := m.c.Now()
 	src := Source{Type: SourceExtension, ID: a.From, Address: extension.Address(a.From)}
-	d := Draft{Kind: KindMessage, Source: src, To: a.To, Body: a.Text, Labels: a.Labels, ReplyTo: a.ReplyTo, SourceMsgID: a.ID}
+	d := Draft{Kind: KindMessage, Source: src, To: a.To, Body: a.Text, Labels: a.Labels, ReplyTo: a.ReplyTo, SourceMsgID: a.ID,
+		Handling: a.Handling}
 	sending, ok := extension.SendingOf(m.c.Layout(), a.From)
 	if !ok || !sending.Holds(a.Credential) {
 		r := &Refusal{Reason: ReasonSource, Message: fmt.Sprintf("No installed extension %q sends messages with this "+
@@ -73,6 +74,10 @@ func (m *Module) apiSend(call *core.Call) {
 	}
 	if strings.TrimSpace(a.Text) == "" {
 		badArgs(call, "A message needs a text.")
+		return
+	}
+	if a.Handling != "" && a.Handling != extension.HandlingData {
+		badArgs(call, "handling: a message can only be lowered to data, information only.")
 		return
 	}
 	if a.Expires != "" {

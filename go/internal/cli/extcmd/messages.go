@@ -154,14 +154,15 @@ func setUpMessages(r *console.Run, name string, m *extension.Manifest, a extask.
 
 // apiInput is the JSON object nestbox api send reads without --text.
 type apiInput struct {
-	Text    string   `json:"text"`
-	From    string   `json:"from"`
-	To      string   `json:"to"`
-	ReplyTo string   `json:"reply_to"`
-	ID      string   `json:"id"`
-	Labels  []string `json:"labels"`
-	Label   string   `json:"label"`
-	Expires string   `json:"expires"`
+	Text     string   `json:"text"`
+	From     string   `json:"from"`
+	To       string   `json:"to"`
+	ReplyTo  string   `json:"reply_to"`
+	ID       string   `json:"id"`
+	Labels   []string `json:"labels"`
+	Label    string   `json:"label"`
+	Expires  string   `json:"expires"`
+	Handling string   `json:"handling"`
 }
 
 // APISend sends a message as an extension, with the credential nestbox gave
@@ -178,7 +179,7 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		return ""
 	}
 	a := extension.APISendArgs{From: last("from"), To: last("to"), Text: last("text"), ReplyTo: last("reply-to"),
-		ID: last("id"), Labels: p.Flags["label"], Expires: last("expires")}
+		ID: last("id"), Labels: p.Flags["label"], Expires: last("expires"), Handling: last("handling")}
 	_, typed := p.Flags["text"]
 	switch {
 	case typed && a.Text != "-":
@@ -202,7 +203,7 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 			to *string
 			v  string
 		}{{&a.From, in.From}, {&a.To, in.To}, {&a.ReplyTo, in.ReplyTo},
-			{&a.ID, in.ID}, {&a.Expires, in.Expires}} {
+			{&a.ID, in.ID}, {&a.Expires, in.Expires}, {&a.Handling, in.Handling}} {
 			if *f.to == "" {
 				*f.to = f.v
 			}
