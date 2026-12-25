@@ -426,7 +426,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Noun("api", "What an extension's program asks of nestbox.")
 	d.Op(
 		decl.Op{Name: OpAPISend, Kind: decl.Query, Args: APISendArgs{}, Reply: APISendReply{},
-			Doc: "Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, or the session whose reply it answers."},
+			Doc: "Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, or the session whose message it answers."},
 		decl.Op{Name: OpDelivery, Kind: decl.Query, Args: DeliveryArgs{}, Reply: DeliveryReply{},
 			Doc: "Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked."},
 		decl.Op{Name: extension.OpChanged, Kind: decl.Query, Args: extension.ChangedArgs{}, Reply: struct{}{},

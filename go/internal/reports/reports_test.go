@@ -425,3 +425,19 @@ func TestReadingsAskedForOneAfterAnotherBringALiveReportEveryFiveMinutesAtMost(t
 		}
 	}
 }
+
+func TestATryThatFailedWhileTheClockRanAheadIsRepeatedOnceItIsRight(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.choose("ship", true, time.Hour)
+	w.Advance(10 * time.Minute)
+	w.ends = away
+	w.Clock.Sleep(20 * day)
+	w.Advance(2 * time.Minute)
+	w.Clock.SetBack(20 * day)
+	n := len(w.given["ship"])
+	w.Advance(2 * time.Hour)
+	if len(w.given["ship"]) == n {
+		t.Fatalf("no try in two hours after the clock was put right; state %s", w.state("ship"))
+	}
+}

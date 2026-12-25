@@ -513,6 +513,9 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 			who = "terminal"
 		}
 		r.step(Step{At: now, What: stepReassigned, By: who, Note: toText(r.Message) + " -> " + toText(Message{Target: t.Target})})
+		if r.Target.Type == TargetExtension && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
+			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
+		}
 		r.Target, r.TargetRemoved = t.Target, false
 		r.setState(StateUnread, who, now, "handed over")
 		r.UnreadSince = now

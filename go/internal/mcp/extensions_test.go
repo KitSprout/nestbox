@@ -195,7 +195,7 @@ func TestACancelledCallEndsItsProgram(t *testing.T) {
 	k.say(callLine(5, "ext_demo_hang", `{}`))
 	up := filepath.Join(lay.ExtensionData("demo"), "up")
 	var pid int
-	for range 1000 {
+	for range 7500 { // a host may hold a new file's first start for seconds
 		if b, err := os.ReadFile(up); err == nil && strings.HasSuffix(string(b), "\n") {
 			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 			break
@@ -240,7 +240,7 @@ func TestAServerEndedByASignalEndsTheProgramsItRuns(t *testing.T) {
 	}
 	up := filepath.Join(lay.ExtensionData("demo"), "up")
 	var pid int
-	for range 1000 {
+	for range 7500 { // a host may hold a new file's first start for seconds
 		if b, err := os.ReadFile(up); err == nil && strings.HasSuffix(string(b), "\n") {
 			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 			break

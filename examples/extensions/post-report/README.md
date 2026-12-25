@@ -17,9 +17,10 @@ extensions` whether the last one was taken, and `nestbox report send post-report
 | `token` | optional: a token the receiver asks for, sent as `Authorization: Bearer <token>` |
 
 The report holds your accounts' e-mail addresses. The receiver listens on this computer only, unless you give it
-`--listen`; for other computers use an address with https in front of it, and `--token-file`.
+`--listen`, and speaks http only: for other computers put a server with https before it (a reverse proxy), and use
+`--token-file`.
 
-The script and the receiver are programs of their own, and are tested without Nestbox:
+The script and the receiver are programs of their own, and are tested without Nestbox, from this folder:
 
     python3 tests/test_post_report.py
 

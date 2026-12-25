@@ -142,6 +142,9 @@ func setUpMessages(r *console.Run, name string, m *extension.Manifest, a extask.
 	if err != nil {
 		return fmt.Sprintf("its messages were not set up (%v); run 'nestbox extensions set %s'", err, name)
 	}
+	if m.Messages.Send == "" { // nobody was asked where its messages come in
+		return ""
+	}
 	if e := deliver(r, name, into(a)); e != nil {
 		return fmt.Sprintf("the folders' subscriptions were not changed (%s); run 'nestbox extensions set %s'",
 			strings.TrimSuffix(e.Error(), "."), name)

@@ -210,6 +210,16 @@ type DeliveryReply struct {
 // SaveSending writes what the user chose for the messages of the installed
 // extension name into its record, under the extensions' lock.
 func SaveSending(lay layout.Layout, clk clock.Clock, name string, s Sending) error {
+	return saveSending(lay, clk, name, &s)
+}
+
+// DropSending takes it out of the record: the extension's manifest has no
+// messages any more.
+func DropSending(lay layout.Layout, clk clock.Clock, name string) error {
+	return saveSending(lay, clk, name, nil)
+}
+
+func saveSending(lay layout.Layout, clk clock.Clock, name string, s *Sending) error {
 	release, err := Lock(lay, clk)
 	if err != nil {
 		return err
@@ -223,6 +233,6 @@ func SaveSending(lay layout.Layout, clk clock.Clock, name string, s Sending) err
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return err
 	}
-	rec.Messages = &s
+	rec.Messages = s
 	return Save(lay, name, rec)
 }

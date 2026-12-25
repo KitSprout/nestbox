@@ -310,7 +310,7 @@ func TestAnAnswerWhoseMessagesWentElsewhereSaysSo(t *testing.T) {
 
 func TestTheAnswersSayWhetherAndWhenTheUserIsAsked(t *testing.T) {
 	w := newWorld(t, opt{settings: "inbox.waiting_notice_after = \"12h\"\nentry.subscribe = [\"messages\"]\nentry.sender_only = true\n"})
-	if got := w.c.SettingSays("inbox.waiting_notice_after", ""); got != "No folder subscribes to messages, so nothing is asked: set folder.subscribe." {
+	if got := w.c.SettingSays("inbox.waiting_notice_after", ""); got != "No folder subscribes to messages, so only a conversation that subscribed for itself is asked: set folder.subscribe." {
 		t.Errorf("no subscriber: %q", got)
 	}
 	w = newWorld(t, opt{settings: "inbox.waiting_notice_after = \"12h\"\ndefaults.subscribe = [{ from = \"web\", at = \"18:00\" }]\n"})

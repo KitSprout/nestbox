@@ -58,8 +58,8 @@ def totals(db):
     for host, line in db.execute("SELECT host, line FROM kept WHERE part = 'tokens'"):
         row = json.loads(line)
         key = (hosts[host], emails.get(row['login'], row['login'] or 'unknown'), row['model'])
-        have = out.setdefault(key, [0] * 4)
-        for i, n in enumerate((row['calls'], row['output'], row['cache_write_5m'] + row['cache_write_1h'], row['cache_read'])):
+        have = out.setdefault(key, [0] * 5)
+        for i, n in enumerate((row['calls'], row['input'], row['output'], row['cache_write_5m'] + row['cache_write_1h'], row['cache_read'])):
             have[i] += n
     return sorted(out.items())
 
@@ -113,7 +113,7 @@ def main(argv):
     a = p.parse_args(argv)
     if a.command == 'totals':
         for (host, account, model), n in totals(open_file(a.file)):
-            print('%s  %s  %s  %d calls, %d output, %d cache write, %d cache read' % (host, account, model, *n))
+            print('%s  %s  %s  %d calls, %d input, %d output, %d cache write, %d cache read' % (host, account, model, *n))
         return
     token = ''
     if a.token_file:

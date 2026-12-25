@@ -2,7 +2,9 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -306,5 +308,64 @@ func TestAnUpdateAsksForWhatANewVersionTakesAndKeepsWhatWasChosen(t *testing.T) 
 	}
 	if s, _ := extension.SendingOf(env.Layout, "chat"); len(s.Subscribe) != 0 || !s.Holds(cred) {
 		t.Fatalf("after going back: %+v", s)
+	}
+}
+
+// inPlace is an extension that runs in place, installed with what s says.
+func inPlace(t *testing.T, env console.Env, manifest string, s extension.Sending) (put func(manifest string)) {
+	t.Helper()
+	dir := filepath.Join(env.Layout.Home, "ext", "chat")
+	put = func(m string) {
+		t.Helper()
+		if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, extension.File), []byte(m), 0o600),
+			os.WriteFile(filepath.Join(dir, "take.sh"), []byte("#!/bin/sh\n"), 0o700)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(manifest)
+	s.Credential, _ = extension.IssueCredential(env.Layout, "chat")
+	if err := extension.Save(env.Layout, "chat", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
+		Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Messages: &s}); err != nil {
+		t.Fatal(err)
+	}
+	return put
+}
+
+const (
+	chatHead = `{"interface": 1, "name": "chat", "version": "1.0.0", "brief": "b", "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["./take.sh"]}]`
+	chatTake = `"subscribe": [{"kind": "message", "run": ["./take.sh"]}]`
+)
+
+func TestAnExtensionInPlaceWhoseManifestHasNoMessagesAnyMoreLosesWhatWasChosenForThem(t *testing.T) {
+	env := demo(t, nil)
+	w := &messagesWarden{into: []string{"web"}}
+	env.Client = w
+	put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
+		From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []extension.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+	put(chatHead + `}`)
+	if code, out, errOut := manage(env, nil, "extensions", "update", "chat"); code != 0 {
+		t.Fatalf("update: %d %s%s", code, out, errOut)
+	}
+	if s, ok := extension.SendingOf(env.Layout, "chat"); ok {
+		t.Errorf("it may still send and take: %+v", s)
+	}
+	if len(w.saved) != 1 || len(w.changed) == 0 {
+		t.Errorf("the subscription and the inbox: saved %v, told of %v", w.saved, w.changed)
+	}
+}
+
+// Nobody is asked where the messages of such an extension come in, so a
+// subscription to it is the user's own.
+func TestSettingAnExtensionThatOnlyAnswersLeavesTheSubscriptionsToItAlone(t *testing.T) {
+	env := demo(t, nil)
+	w := &messagesWarden{into: []string{"web"}}
+	env.Client = w
+	inPlace(t, env, `{"interface": 1, "name": "chat", "version": "1.0.0", "brief": "b", "settings": [{"key": "a", "ask": "A", "default": "1"}], "messages": {`+chatTake+`}}`,
+		extension.Sending{From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []extension.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+	if code, out, errOut := inMenu(env, down+down+enter, "extensions", "set", "chat"); code != 0 {
+		t.Fatalf("set: %d %s%s", code, out, errOut)
+	}
+	if len(w.saved) != 0 {
+		t.Errorf("a subscription was changed: %v", w.saved)
 	}
 }

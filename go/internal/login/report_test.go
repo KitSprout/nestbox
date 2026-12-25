@@ -80,6 +80,20 @@ func TestTheReportSaysWhoseEachLoginIsAlsoOfOneNotInUse(t *testing.T) {
 	}
 }
 
+func TestBeforeTheFirstReadTheReportNamesNoLoginInUse(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.cl.mu.Lock()
+	f.cl.readErr = errors.New("keychain locked")
+	f.cl.mu.Unlock()
+	// A new data location: nothing recorded, every read fails.
+	g := &fixture{t: t, w: &world{}, cl: f.cl}
+	g.h = coretest.New(t, coretest.Options{}, g.w, &fresh{cl: f.cl})
+	if p := g.report(); p.InUse != nil {
+		t.Fatalf("the login in use before any read: %+v", p.InUse)
+	}
+}
+
 func TestACallIsOfTheAccountItsOrganisationHadThen(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")

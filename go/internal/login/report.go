@@ -58,8 +58,10 @@ type owned struct {
 // reportAccounts gives the login in use, whose each account is, and which login
 // a call of an organisation was made with.
 func (m *Module) reportAccounts() (out reportdoc.Accounts) {
-	out.InUse = &reportdoc.HostLogin{ID: orNull(claudecli.ShortName(m.auth.Account())), State: m.state,
-		Expires: reportdoc.Window{Earlier: windowText(m.auth.Earlier), Later: windowText(m.auth.Later)}}
+	if !m.observedAt.IsZero() {
+		out.InUse = &reportdoc.HostLogin{ID: orNull(claudecli.ShortName(m.auth.Account())), State: m.state,
+			Expires: reportdoc.Window{Earlier: windowText(m.auth.Earlier), Later: windowText(m.auth.Later)}}
+	}
 	var past []owned
 	err := m.c.Tx(func(tx *store.Tx) (err error) {
 		if out.Rows, err = owners(tx); err == nil {
@@ -71,7 +73,7 @@ func (m *Module) reportAccounts() (out reportdoc.Accounts) {
 		m.c.Log().WarnErr("login.report", logx.Code(err, "db_read"), "the accounts could not be read for a report")
 		out.Reason = "db_read"
 	}
-	if out.InUse.ID == nil && len(out.Rows) > 0 { // logged out: the account read last
+	if out.InUse != nil && out.InUse.ID == nil && len(out.Rows) > 0 { // logged out: the account read last
 		out.InUse.ID = &out.Rows[0].Login
 	}
 	out.LoginOf = func(organization string, at time.Time) string {

@@ -427,7 +427,7 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].from_title` | text, may be absent | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
 | `messages[].to` | text | the receiver as the list shows it |
 | `messages[].text` | text | the first words |
-| `messages[].next` | object or null | what nestbox does next with it; null when no open session subscribes to it, or it has ended |
+| `messages[].next` | object or null | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
 | `messages[].next.what` | text | next_turn, new_session, after, expires, retry or queued |
 | `messages[].next.at` | time, may be absent | when, for after, expires and retry |
 | `messages[].replies` | list, may be absent | the replies to it, the earliest first; nestbox inbox read gives them |

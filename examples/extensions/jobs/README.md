@@ -26,7 +26,7 @@ A script of yours that runs by itself can send with the same extension, for exam
 
 With more than one folder chosen, name one with `--to <folder>`.
 
-The program is tested without Nestbox, with a stand-in for `nestbox api send`:
+The program is tested without Nestbox, from this folder, with a stand-in for `nestbox api send`:
 
     sh tests/test.sh
 

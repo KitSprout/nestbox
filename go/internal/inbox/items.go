@@ -267,6 +267,7 @@ func (m *Module) changedOp(call *core.Call) {
 		return
 	}
 	m.takeBack()
+	m.settleFailures()
 	m.hand.Look()
 	m.c.Notify(core.NotifyExtensionChanged, a.Extension)
 	call.Reply(struct{}{})

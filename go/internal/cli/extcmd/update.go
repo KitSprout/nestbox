@@ -110,6 +110,18 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			}
 			defer tellWarden(r, name) // once it is prepared, below
 		}
+		if x.Manifest.Messages == nil && x.Record.Messages != nil {
+			if _, e := messagesReady(r, name, "changed"); e != nil {
+				return "", e
+			}
+			if e := deliver(r, name, nil); e != nil {
+				return "", failure("%s was not changed: %s", name, strings.TrimSuffix(e.Error(), "."))
+			}
+			if err := extension.DropSending(r.Env.Layout, r.Env.Clock, name); err != nil {
+				return "", failure("%s was not changed: %v", name, err)
+			}
+			defer tellWarden(r, name)
+		}
 		if m := x.Manifest.Messages; m != nil {
 			s := x.Record.Sending()
 			if x.Record.Messages == nil || extension.Takes(m.Subscribe, extension.TakesMessage) && !s.From.All && len(s.From.Folders) == 0 ||

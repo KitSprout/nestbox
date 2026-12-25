@@ -146,6 +146,10 @@ func (p *parser) oneOrMore(raw json.RawMessage, where string) []string {
 	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil && !isNull(raw) {
+		if s == "" {
+			p.bad("%s must not be empty", where)
+			return nil
+		}
 		return []string{s}
 	}
 	return p.texts(raw, where)
