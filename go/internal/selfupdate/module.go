@@ -75,7 +75,7 @@ var keyMode = settings.String("update.nestbox", modeAuto, decl.Host, settings.On
 
 // keyTrial is how long a new version runs on trial, as the warden and then
 // as the keeper.
-var keyTrial = settings.DurationOrZero("update.trial", "10m", decl.Host, settings.Confirm(decl.AtOnce),
+var keyTrial = settings.DurationOrZero("update.trial", "2m", decl.Host, settings.Confirm(decl.AtOnce),
 	settings.Valid(func(d time.Duration) error {
 		if d != 0 && d < trialMin {
 			return errors.New("must be 0 or at least 1m")

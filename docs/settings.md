@@ -844,7 +844,7 @@ How new versions of Claude Code and nestbox are checked for and taken.
 | `update.switch_delayed_after` | `"7d"` | a length of time, at least 1m | host | A | A switch to a new Claude Code version, or a restart onto a new nestbox version, waiting this long on a busy folder gets one event. |
 | `update.claude` | `"auto"` | `auto` or `off` | host | A | Claude Code update mode: auto checks, verifies and switches to new versions; off changes nothing until asked. |
 | `update.nestbox` | `"auto"` | `auto` or `off` | host | A | nestbox's own update mode: auto checks and updates by itself; off only on update run. |
-| `update.trial` | `"10m"` | a duration of at least 1m, or 0 for no trial | host | A | How long a new nestbox must run well before it replaces the old one; 0 does not wait. |
+| `update.trial` | `"2m"` | a duration of at least 1m, or 0 for no trial | host | A | How long a new nestbox must run well before it replaces the old one; 0 does not wait. |
 
 ### `update.check_interval`
 
