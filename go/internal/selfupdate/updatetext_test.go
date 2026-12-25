@@ -87,5 +87,5 @@ func TestAModuleWithoutKeysDoesNotCheck(t *testing.T) {
 func TestTheUpdateStateIsAllInItsDocumentedForm(t *testing.T) {
 	e := newEnv(t, setup{})
 	e.m.src = nil // so that it also says why it does not check
-	e.PartOfUpdate("nestbox", coredecl.NestboxUpdateForm{})
+	e.PartOfUpdate("nestbox")
 }

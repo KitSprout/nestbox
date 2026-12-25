@@ -1,18 +1,26 @@
 package coretest
 
 import (
+	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 )
 
 // PartOfUpdate holds the state a module gives in the answer to update, under
-// its key, to its documented form: the same members in both, since one that is
-// given and not documented would be left out of nestbox update --json.
-func (h *Harness) PartOfUpdate(key string, form any) {
+// its key, to the documented form of nestbox update --json: the same members
+// in both, since one that is given and not documented would be left out.
+func (h *Harness) PartOfUpdate(key string) {
 	h.T.Helper()
-	f, err := decl.Command{JSON: form, JSONLines: true}.Form()
+	c, _ := decl.CommandNamed(core.Decls(), "update")
+	f, err := c.Form()
 	if err != nil {
 		h.T.Fatal(err)
+	}
+	var documented []decl.FormField
+	for _, x := range f.Fields {
+		if x.From == key {
+			documented = x.Fields
+		}
 	}
 	var u struct {
 		Parts []struct {
@@ -25,7 +33,7 @@ func (h *Harness) PartOfUpdate(key string, form any) {
 		if p.Key != key {
 			continue
 		}
-		for _, x := range f.Fields {
+		for _, x := range documented {
 			if _, ok := p.State[x.From]; !ok {
 				h.T.Errorf("%s is documented and not given", x.From)
 			}

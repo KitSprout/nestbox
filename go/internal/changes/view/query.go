@@ -221,7 +221,8 @@ func (rd *Reader) Show(call *core.Call) {
 		return
 	}
 	if call.Tool != "" {
-		laid, err := Form.Lay(mustJSON(out), rd.c.Host(), decl.Pick{Verbose: true})
+		c, _ := decl.CommandNamed(rd.c.Declarations(), CommandName)
+		laid, err := c.Lay(mustJSON(out), rd.c.Host(), decl.Pick{Verbose: true})
 		if err != nil {
 			call.FailErr(err)
 			return

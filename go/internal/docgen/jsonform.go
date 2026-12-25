@@ -40,7 +40,7 @@ func jsonForms(decls []*decl.Decl) (string, error) {
 			if c.JSON == nil {
 				continue
 			}
-			fields, _, err := fieldsOf(c)
+			fields, err := fieldsOf(c)
 			if err != nil {
 				return "", err
 			}
@@ -78,10 +78,10 @@ type field struct {
 }
 
 // fieldsOf are the fields of a command's form, each object's after it.
-func fieldsOf(c decl.Command) (out []field, shaped bool, err error) {
+func fieldsOf(c decl.Command) (out []field, err error) {
 	f, err := c.Form()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	var add func(before string, fields []decl.FormField)
 	add = func(before string, fields []decl.FormField) {
@@ -95,7 +95,7 @@ func fieldsOf(c decl.Command) (out []field, shaped bool, err error) {
 		}
 	}
 	add("", f.Fields)
-	return out, f.Shaped, nil
+	return out, nil
 }
 
 // CheckJSON says where an answer of the command, or one line of it when it
@@ -103,7 +103,7 @@ func fieldsOf(c decl.Command) (out []field, shaped bool, err error) {
 // asked for that is missing or of another type, and one of --verbose that
 // came without it. nil when all is as documented.
 func CheckJSON(c decl.Command, answer []byte, verbose bool) error {
-	fields, _, err := fieldsOf(c)
+	fields, err := fieldsOf(c)
 	if err != nil {
 		return err
 	}

@@ -93,5 +93,5 @@ func TestAVersionAskedForIsTakenUpByTheNextWardenWithItsOptions(t *testing.T) {
 
 func TestTheUpdateStateIsAllInItsDocumentedForm(t *testing.T) {
 	e := newEnv(t, setup{})
-	e.PartOfUpdate("claude", coredecl.ClaudeUpdateForm{})
+	e.PartOfUpdate("claude")
 }

@@ -115,14 +115,15 @@ type InEffect struct {
 	Sandbox      SandboxShown `json:"sandbox" doc:"the sandbox in effect"`
 }
 
-// Form describes the answer; the command of the settings query is declared
-// with it.
-var Form = decl.Command{Name: "settings", JSON: Answered{}, Schema: 2, Answer: answer,
-	Verbose: []string{"claude_code.files", "claude_code.args"}}
+// CommandName is the command whose JSON is Answered.
+const CommandName = "settings"
 
-// answer makes the answer of the reply to a settings query. For one folder
+// VerboseFields are the fields of Answered that come only with --verbose.
+var VerboseFields = []string{"claude_code.files", "claude_code.args"}
+
+// Answer makes the answer of the reply to a settings query. For one folder
 // the host's own keys that nothing sets come only with verbose.
-func answer(reply json.RawMessage, verbose bool) (any, error) {
+func Answer(reply json.RawMessage, verbose bool) (any, error) {
 	var s Shown
 	if err := json.Unmarshal(reply, &s); err != nil {
 		return nil, err

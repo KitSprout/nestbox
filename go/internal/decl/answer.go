@@ -8,6 +8,19 @@ import (
 	"strings"
 )
 
+// CommandNamed is the command of a name among the declarations; false when
+// none declares it.
+func CommandNamed(decls []*Decl, name string) (c Command, ok bool) {
+	for _, d := range decls {
+		for _, c = range d.commands {
+			if c.Name == name {
+				return c, true
+			}
+		}
+	}
+	return c, false
+}
+
 // Lay makes of a reply the answer the command's form describes: its fields
 // under their names, those that pick takes, in the order of the form. An
 // answer whose form is not laid out keeps its values as they are. host is the

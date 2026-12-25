@@ -240,15 +240,11 @@ func TestAToolGetsTheSettingsAsTextUnlessItGivesJSON(t *testing.T) {
 
 func settingsCommand(t *testing.T) decl.Command {
 	t.Helper()
-	for _, d := range declsOf() {
-		for _, c := range d.Commands() {
-			if c.Name == "settings" {
-				return c
-			}
-		}
+	c, ok := decl.CommandNamed(declsOf(), view.CommandName)
+	if !ok {
+		t.Fatal("no command settings")
 	}
-	t.Fatal("no command settings")
-	return decl.Command{}
+	return c
 }
 
 // The answer in JSON gives where each value is from and its value as JSON, a

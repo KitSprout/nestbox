@@ -19,7 +19,7 @@ var availableFile []byte
 
 // Available is the answer of nestbox extensions available --json.
 type Available struct {
-	Extensions []Offered `json:"rows" doc:"the extensions that can be added by name, in the order of their names"`
+	Extensions []Offered `json:"extensions" as:"rows" doc:"the extensions that can be added by name, in the order of their names"`
 }
 
 // Offered is one extension that can be added by its name.

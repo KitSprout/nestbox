@@ -42,12 +42,12 @@ func TestASecretSettingIsNeverShownAndKeptApart(t *testing.T) {
 		t.Errorf("the log holds it")
 	}
 	_, out, _ = runDemo(env, "extensions", "--json")
-	var l struct{ extension.Listing }
+	var l struct{ Rows []extension.Listed }
 	if err := json.Unmarshal([]byte(out), &l); err != nil || strings.Contains(out, secret) {
 		t.Fatalf("as JSON: %v\n%s", err, out)
 	}
 	listed := false
-	for _, x := range l.Extensions {
+	for _, x := range l.Rows {
 		listed = listed || x.Name == "keeps"
 		if x.Name == "keeps" && (x.Settings[1].Value != nil || x.Settings[1].Set == nil || !*x.Settings[1].Set || x.Settings[0].Set != nil) {
 			t.Errorf("the token as JSON: %+v %+v", x.Settings[1], x.Settings[0])

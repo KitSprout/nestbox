@@ -5,7 +5,7 @@ import "nestbox/internal/layout"
 // Listing is the answer of nestbox extensions --json: what another program
 // needs to show the extensions and to run their queries.
 type Listing struct {
-	Extensions []Listed `json:"rows" doc:"the installed extensions, by name"`
+	Extensions []Listed `json:"extensions" as:"rows" doc:"the installed extensions, by name"`
 }
 
 // Listed is one installed extension.

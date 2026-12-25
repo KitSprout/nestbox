@@ -21,13 +21,13 @@ func extensionDecls() []*decl.Decl {
 	d := decl.New("extensions")
 	d.Command(decl.Command{Name: "extensions check", Synopsis: "nestbox extensions check <path>", Kind: decl.CommandQuery, NoFields: true})
 	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions", Kind: decl.CommandQuery, JSON: extension.Listing{}, Schema: 2,
-		Verbose: []string{"rows.docs", "rows.commands.help"}, List: &decl.List{Rows: "rows",
+		Verbose: []string{"rows.docs", "rows.commands.help"}, List: &decl.List{Rows: "extensions",
 			Empty: "No extensions installed.", Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"},
 				{Head: "STATE", Field: "state"}, {Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions add", Synopsis: "nestbox extensions add <path> [--as <name>]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "as", Value: "name"}}, Cancelled: "Not added."})
 	d.Command(decl.Command{Name: "extensions available", Synopsis: "nestbox extensions available", Kind: decl.CommandQuery,
-		JSON: extension.Available{}, Schema: 2, List: &decl.List{Rows: "rows", Empty: "No extensions listed.", Columns: []decl.Column{{Head: "NAME", Field: "name"},
+		JSON: extension.Available{}, Schema: 2, List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{{Head: "NAME", Field: "name"},
 			{Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions update", Synopsis: "nestbox extensions update [<name>] [--back]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "back"}}, Cancelled: "Not updated."})
@@ -269,8 +269,8 @@ func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 		}
 	}
 	_, out, _ := runDemo(env, "extensions", "--json")
-	var l struct{ extension.Listing }
-	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Extensions) != 2 || !l.Extensions[1].Commands[2].Sessions.All || l.Extensions[0].Commands[2].Sessions.All {
+	var l struct{ Rows []extension.Listed }
+	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Rows) != 2 || !l.Rows[1].Commands[2].Sessions.All || l.Rows[0].Commands[2].Sessions.All {
 		t.Errorf("as JSON: %v\n%s", err, out)
 	}
 
