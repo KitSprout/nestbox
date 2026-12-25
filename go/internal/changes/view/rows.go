@@ -63,10 +63,11 @@ type KeyRow struct {
 	Value  string   `json:"value"`
 	Levels []string `json:"levels"`
 	// JSON is the value as JSON, nil for none; a list or an object has its
-	// Count instead. NotRead says a level that could set it could not be read.
+	// Count instead. NotRead says a level that could set it could not be read:
+	// such a row has a text and neither of the two.
 	JSON    json.RawMessage `json:"json,omitempty"`
 	Count   *int            `json:"count,omitempty"`
-	NotRead bool            `json:"unread,omitempty"`
+	NotRead bool            `json:"-"`
 }
 
 // unreadRow is a key whose value a level that cannot be read could set.

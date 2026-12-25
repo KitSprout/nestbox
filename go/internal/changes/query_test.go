@@ -141,6 +141,19 @@ func TestUnreadableManagedSettingsShowTheManagedLevelUnknown(t *testing.T) {
 	if s.Effective.ManagedLevel != "unknown" || !strings.Contains(strings.Join(s.Notes, " "), "overridden") {
 		t.Fatalf("managed %q notes %v", s.Effective.ManagedLevel, s.Notes)
 	}
+	// The answer in JSON names what is not known, and gives no value for it.
+	r := w.Call(coretest.Other(), false, changes.OpShow, view.ShowArgs{Folder: "web", Effective: true})
+	laid, err := settingsCommand(t).Lay(r.Data, "studio", decl.Pick{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(laid)
+	for _, want := range []string{`"mode":null`, `"in_effect":null`, `"can_bypass_confirmation":null`, `"not_read":["in_effect","can_bypass_confirmation"]`,
+		`"not_read":["mode","mode_source","mode_file"]`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("the answer lacks %s:\n%s", want, b)
+		}
+	}
 	// The folder's screen shows what managed settings may set as unknown,
 	// from the managed level, and says why first; the overview's cells say
 	// unknown.

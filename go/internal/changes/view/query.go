@@ -144,14 +144,16 @@ type Effective struct {
 	UnreadFiles   []string       `json:"unread_files,omitempty"`
 	TemporaryNote string         `json:"temporary_mode_note"`
 	Sandbox       SandboxShown   `json:"sandbox"`
+	// ModeUnread says a level that could set the mode could not be read.
+	ModeUnread bool `json:"mode_unread,omitempty"`
 }
 
 // SandboxShown is the sandbox in effect and the bypass mark.
 type SandboxShown struct {
-	InEffect  bool   `json:"in_effect" doc:"whether it is on"`
-	Source    string `json:"source,omitempty" doc:"the file it comes from; null when none sets it"`
-	CanBypass bool   `json:"can_bypass_confirmation" doc:"whether commands can edit nestbox's files"`
-	Unknown   bool   `json:"unknown,omitempty" doc:"whether managed settings could not be read"`
+	InEffect  bool   `json:"in_effect"`
+	Source    string `json:"source,omitempty"`
+	CanBypass bool   `json:"can_bypass_confirmation"`
+	Unknown   bool   `json:"unknown,omitempty"`
 }
 
 // SandboxOf is the sandbox in effect among settings.
@@ -381,7 +383,7 @@ func shownOf(e ccsettings.Effective, withFile bool) []ShownSetting {
 
 func effectiveOf(e ccsettings.Effective) *Effective {
 	out := &Effective{Mode: e.Mode.Value, ModeSource: e.Mode.Source, ManagedLevel: "read", TemporaryNote: noTemporaryMode,
-		Sandbox: SandboxOf(e)}
+		Sandbox: SandboxOf(e), ModeUnread: modeRow(e, folderKeys{}).NotRead}
 	if e.Mode.Source == ccsettings.ModeFromSettings {
 		out.ModeFile = e.Mode.File.Path
 	}

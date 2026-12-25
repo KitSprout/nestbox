@@ -34,7 +34,7 @@ type NoEffect struct {
 // FolderValues are the main values in effect in a folder.
 type FolderValues struct {
 	Folder         string          `json:"folder" doc:"the folder's short name; entry for the entry"`
-	PermissionMode string          `json:"permission_mode" doc:"the permission mode a new session starts in" is:"text or null"`
+	PermissionMode string          `json:"permission_mode" doc:"the permission mode a new session starts in; one that a running session was switched to is not shown" is:"text or null"`
 	Sandbox        string          `json:"sandbox" doc:"on or off" is:"text or null"`
 	Model          string          `json:"model" doc:"the model set, if one is" is:"text or null"`
 	Subscribe      json.RawMessage `json:"subscribe" doc:"its subscriptions, a list as folder.subscribe takes it"`
@@ -100,19 +100,28 @@ type Rule struct {
 	File  string          `json:"file" doc:"the file it comes from"`
 }
 
+// InSandbox is the sandbox in effect.
+type InSandbox struct {
+	InEffect  *bool    `json:"in_effect" doc:"whether it is on"`
+	Source    string   `json:"source" doc:"the file it comes from; null when none sets it" is:"text or null"`
+	CanBypass *bool    `json:"can_bypass_confirmation" doc:"whether commands can edit nestbox's files"`
+	NotRead   []string `json:"not_read,omitempty" doc:"in_effect and can_bypass_confirmation, when the managed settings could not be read; absent when they were"`
+}
+
 // InEffect are the Claude Code settings in effect in a folder.
 type InEffect struct {
-	Settings     []FromFile   `json:"settings" doc:"the keys"`
-	Deny         []Rule       `json:"deny" doc:"the deny rules"`
-	Ask          []Rule       `json:"ask" doc:"the ask rules"`
-	Allow        []Rule       `json:"allow" doc:"the allow rules"`
-	Mode         string       `json:"mode" doc:"the permission mode a new session starts in"`
-	ModeSource   string       `json:"mode_source" doc:"start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default"`
-	ModeFile     string       `json:"mode_file" doc:"the file it comes from, if one sets it" is:"text or null"`
-	IgnoredMode  string       `json:"ignored_mode" doc:"a mode that is set and has no effect, in words" is:"text or null"`
-	ManagedLevel string       `json:"managed_level" doc:"read, or unknown when the managed settings could not be read"`
-	UnreadFiles  []string     `json:"unread_files" doc:"files left out, not being valid JSON"`
-	Sandbox      SandboxShown `json:"sandbox" doc:"the sandbox in effect"`
+	Settings     []FromFile `json:"settings" doc:"the keys"`
+	Deny         []Rule     `json:"deny" doc:"the deny rules"`
+	Ask          []Rule     `json:"ask" doc:"the ask rules"`
+	Allow        []Rule     `json:"allow" doc:"the allow rules"`
+	Mode         string     `json:"mode" doc:"the permission mode a new session starts in; one that a running session was switched to is not shown" is:"text or null"`
+	ModeSource   string     `json:"mode_source" doc:"start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default" is:"text or null"`
+	ModeFile     string     `json:"mode_file" doc:"the file it comes from, if one sets it" is:"text or null"`
+	IgnoredMode  string     `json:"ignored_mode" doc:"a mode that is set and has no effect, in words" is:"text or null"`
+	ManagedLevel string     `json:"managed_level" doc:"read, or unknown when the managed settings could not be read"`
+	UnreadFiles  []string   `json:"unread_files" doc:"files left out, not being valid JSON"`
+	Sandbox      InSandbox  `json:"sandbox" doc:"the sandbox in effect"`
+	NotRead      []string   `json:"not_read,omitempty" doc:"mode, mode_source and mode_file, when a settings file that could set the mode could not be read; absent when all were"`
 }
 
 // CommandName is the command whose JSON is Answered.
@@ -137,7 +146,7 @@ func Answer(reply json.RawMessage, verbose bool) (any, error) {
 		if !host && !verbose && !v.Set && v.Scope == decl.Host.String() {
 			continue
 		}
-		x := Setting{Key: v.Key, Value: settings.ValueJSON(v.Value), Level: v.Level}
+		x := Setting{Key: v.Key, Value: noEmpty(settings.ValueJSON(v.Value)), Level: v.Level}
 		switch {
 		case !v.Set:
 			x.Level = "default"
@@ -160,8 +169,8 @@ func Answer(reply json.RawMessage, verbose bool) (any, error) {
 	a.Folder = &s.Folder
 	c := &ClaudeCode{Version: s.ClaudeVersion, Path: s.Path, OtherKeys: s.OtherKeys, Warnings: s.Warnings, DeniedTools: s.DeniedTools, Notes: s.Notes}
 	for _, r := range s.Rows {
-		k := MainKey{Key: r.Key, Value: r.JSON, Count: r.Count, Levels: r.Levels}
-		if r.NotRead {
+		k := MainKey{Key: r.Key, Value: noEmpty(r.JSON), Count: r.Count, Levels: r.Levels}
+		if r.Value != "" && r.JSON == nil && r.Count == nil { // a text alone says what is not known
 			k.NotRead = []string{"value"}
 		}
 		c.Rows = append(c.Rows, k)
@@ -186,9 +195,24 @@ func Answer(reply json.RawMessage, verbose bool) (any, error) {
 	return a, nil
 }
 
+// noEmpty is a value as JSON, nil for an empty text, which is none.
+func noEmpty(v json.RawMessage) json.RawMessage {
+	if string(v) == `""` {
+		return nil
+	}
+	return v
+}
+
 func inEffect(e Effective) *InEffect {
 	out := &InEffect{Mode: e.Mode, ModeSource: e.ModeSource, ModeFile: e.ModeFile, IgnoredMode: e.IgnoredMode,
-		ManagedLevel: e.ManagedLevel, UnreadFiles: e.UnreadFiles, Sandbox: e.Sandbox}
+		ManagedLevel: e.ManagedLevel, UnreadFiles: e.UnreadFiles,
+		Sandbox: InSandbox{InEffect: &e.Sandbox.InEffect, Source: e.Sandbox.Source, CanBypass: &e.Sandbox.CanBypass}}
+	if e.Sandbox.Unknown {
+		out.Sandbox.InEffect, out.Sandbox.CanBypass, out.Sandbox.NotRead = nil, nil, []string{"in_effect", "can_bypass_confirmation"}
+	}
+	if e.ModeUnread {
+		out.Mode, out.ModeSource, out.ModeFile, out.NotRead = "", "", "", []string{"mode", "mode_source", "mode_file"}
+	}
 	for _, k := range e.Settings {
 		out.Settings = append(out.Settings, FromFile{InKey: InKey{Key: k.Path, Value: k.Value}, File: k.File})
 	}

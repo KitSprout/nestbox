@@ -75,6 +75,25 @@
         "levels": [
           "folder"
         ]
+      },
+      {
+        "key": "folder.messaging.scope",
+        "value": null,
+        "count": null,
+        "levels": [
+          "folder"
+        ],
+        "not_read": [
+          "value"
+        ]
+      },
+      {
+        "key": "outputStyle",
+        "value": null,
+        "count": null,
+        "levels": [
+          "user"
+        ]
       }
     ],
     "other_keys": 2,
@@ -108,18 +127,26 @@
       ],
       "ask": [],
       "allow": [],
-      "mode": "default",
-      "mode_source": "claude_default",
+      "mode": null,
+      "mode_source": null,
       "mode_file": null,
       "ignored_mode": null,
-      "managed_level": "read",
+      "managed_level": "unknown",
       "unread_files": [],
       "sandbox": {
-        "in_effect": false,
+        "in_effect": null,
         "source": null,
-        "can_bypass_confirmation": true,
-        "unknown": false
-      }
+        "can_bypass_confirmation": null,
+        "not_read": [
+          "in_effect",
+          "can_bypass_confirmation"
+        ]
+      },
+      "not_read": [
+        "mode",
+        "mode_source",
+        "mode_file"
+      ]
     }
   }
 }

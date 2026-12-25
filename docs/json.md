@@ -640,7 +640,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `no_effect[].reason` | text | by default | why, as a sentence |
 | `folders` | list | by default | for the host, the main values in effect in the entry and each folder |
 | `folders[].folder` | text | by default | the folder's short name; entry for the entry |
-| `folders[].permission_mode` | text or null | by default | the permission mode a new session starts in |
+| `folders[].permission_mode` | text or null | by default | the permission mode a new session starts in; one that a running session was switched to is not shown |
 | `folders[].sandbox` | text or null | by default | on or off |
 | `folders[].model` | text or null | by default | the model set, if one is |
 | `folders[].subscribe` | any | by default | its subscriptions, a list as folder.subscribe takes it |
@@ -678,17 +678,18 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `claude_code.effective.allow` | list | by default | the allow rules |
 | `claude_code.effective.allow[].value` | any | by default | the rule |
 | `claude_code.effective.allow[].file` | text | by default | the file it comes from |
-| `claude_code.effective.mode` | text | by default | the permission mode a new session starts in |
-| `claude_code.effective.mode_source` | text | by default | start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default |
+| `claude_code.effective.mode` | text or null | by default | the permission mode a new session starts in; one that a running session was switched to is not shown |
+| `claude_code.effective.mode_source` | text or null | by default | start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default |
 | `claude_code.effective.mode_file` | text or null | by default | the file it comes from, if one sets it |
 | `claude_code.effective.ignored_mode` | text or null | by default | a mode that is set and has no effect, in words |
 | `claude_code.effective.managed_level` | text | by default | read, or unknown when the managed settings could not be read |
 | `claude_code.effective.unread_files` | list of text | by default | files left out, not being valid JSON |
 | `claude_code.effective.sandbox` | object | by default | the sandbox in effect |
-| `claude_code.effective.sandbox.in_effect` | true or false | by default | whether it is on |
+| `claude_code.effective.sandbox.in_effect` | true or false or null | by default | whether it is on |
 | `claude_code.effective.sandbox.source` | text or null | by default | the file it comes from; null when none sets it |
-| `claude_code.effective.sandbox.can_bypass_confirmation` | true or false | by default | whether commands can edit nestbox's files |
-| `claude_code.effective.sandbox.unknown` | true or false | by default | whether managed settings could not be read |
+| `claude_code.effective.sandbox.can_bypass_confirmation` | true or false or null | by default | whether commands can edit nestbox's files |
+| `claude_code.effective.sandbox.not_read` | list of text, may be absent | by default | in_effect and can_bypass_confirmation, when the managed settings could not be read; absent when they were |
+| `claude_code.effective.not_read` | list of text, may be absent | by default | mode, mode_source and mode_file, when a settings file that could set the mode could not be read; absent when all were |
 | `claude_code.files` | list | `--verbose` | the Claude Code settings files and what each sets |
 | `claude_code.files[].path` | text | `--verbose` | the file |
 | `claude_code.files[].level` | text | `--verbose` | its level: user, shared, local, service or managed |
