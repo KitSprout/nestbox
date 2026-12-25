@@ -19,17 +19,7 @@ func (r *Run) Answer(c Command, data json.RawMessage) int {
 	if c.JSON == nil {
 		return r.PrintJSON(data)
 	}
-	f, err := c.Form()
-	if err == nil && c.Answer != nil {
-		var v any
-		if v, err = c.Answer(data); err == nil {
-			data, err = json.Marshal(v)
-		}
-	}
-	m := map[string]json.RawMessage{}
-	if err == nil && len(data) > 0 {
-		err = json.Unmarshal(data, &m)
-	}
+	f, m, err := formed(c, data)
 	if err != nil {
 		r.Errf("The reply could not be shown: %v.", err)
 		return api.ExitError
@@ -48,6 +38,41 @@ func (r *Run) Answer(c Command, data json.RawMessage) int {
 		m["host"], _ = json.Marshal(name)
 	}
 	return r.EmitJSON(layer{r.Pick, f.Shaped, c.Loose}.object(f.Fields, m, "", false, false))
+}
+
+// formed is the form of a command's answer, and the members of the value it
+// describes.
+func formed(c Command, data json.RawMessage) (f *decl.Form, m map[string]json.RawMessage, err error) {
+	if f, err = c.Form(); err != nil {
+		return nil, nil, err
+	}
+	m = map[string]json.RawMessage{}
+	if len(data) > 0 {
+		if err = json.Unmarshal(data, &m); err != nil {
+			return nil, nil, err
+		}
+	}
+	if c.Answer == nil {
+		return f, m, nil
+	}
+	v, err := c.Answer(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, nil, err
+	}
+	made := map[string]json.RawMessage{}
+	if err = json.Unmarshal(b, &made); err != nil {
+		return nil, nil, err
+	}
+	for _, x := range f.Fields { // such as the count of a list
+		if _, ok := made[x.From]; !ok && len(m[x.From]) > 0 {
+			made[x.From] = m[x.From]
+		}
+	}
+	return f, made, nil
 }
 
 // ordered is one member of an object that keeps its order.

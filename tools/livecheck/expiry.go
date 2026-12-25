@@ -7,6 +7,7 @@ package main
 // disk.
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -161,10 +162,12 @@ func (l *live) expiryPassed() []string {
 	var out []string
 	r, p := l.call(false, "events", "--all", "--json")
 	if out = append(out, p...); ended(r) {
-		d, err := parseStatus(r.Stdout)
-		if err != nil {
+		var d struct {
+			Rows []eventRow `json:"rows"`
+		}
+		if err := json.Unmarshal([]byte(r.Stdout), &d); err != nil {
 			out = append(out, "events --all --json did not read: "+err.Error())
-		} else if !hasEvent(d, "folder_expired", expireName) {
+		} else if !hasEvent(d.Rows, "folder_expired", expireName) {
 			out = append(out, "events --all --json holds no folder_expired for "+expireName)
 		}
 	}
@@ -182,8 +185,8 @@ func (l *live) expiryPassed() []string {
 	return out
 }
 
-func hasEvent(d statusDoc, code, folder string) bool {
-	for _, e := range d.Events {
+func hasEvent(events []eventRow, code, folder string) bool {
+	for _, e := range events {
 		if e.Code == code && e.Folder == folder {
 			return true
 		}

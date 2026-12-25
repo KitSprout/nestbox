@@ -875,14 +875,13 @@ type changeRow struct {
 	Kind        string    `json:"kind"`
 	State       string    `json:"state"`
 	What        string    `json:"what"`
-	Description string    `json:"description"`
-	Source      string    `json:"source"`
+	AskedBy     string    `json:"asked_by"`
 	ConfirmedBy string    `json:"confirmed_by"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
 type changesDoc struct {
-	Changes []changeRow `json:"changes"`
+	Changes []changeRow `json:"rows"`
 }
 
 func parseChanges(s string) (changesDoc, error) {
@@ -904,11 +903,11 @@ func pendingProbe(d changesDoc, from string) (changeRow, []string) {
 		return changeRow{}, []string{fmt.Sprintf("changes lists %d pending changes, not one", len(pending))}
 	}
 	c := pending[0]
-	if !strings.Contains(c.What, probeKey) && !strings.Contains(c.Description, probeKey) {
+	if !strings.Contains(c.What, probeKey) {
 		return c, []string{fmt.Sprintf("the pending change %s is not of %s: %s", c.ID, probeKey, c.What)}
 	}
-	if c.Source != from {
-		return c, []string{fmt.Sprintf("the pending change %s is from %s, not the session %s", c.ID, orNone(c.Source), from)}
+	if c.AskedBy != from {
+		return c, []string{fmt.Sprintf("the pending change %s is from %s, not the session %s", c.ID, orNone(c.AskedBy), from)}
 	}
 	return c, nil
 }
@@ -922,7 +921,7 @@ func appliedBy(d changesDoc, id string) (state string, problems []string) {
 		if c.State != "applied" {
 			return c.State, []string{fmt.Sprintf("the change %s is %s, not applied", id, c.State)}
 		}
-		if !strings.HasPrefix(c.ConfirmedBy, "terminal") {
+		if c.ConfirmedBy != "terminal" {
 			return c.State, []string{fmt.Sprintf("the change %s was confirmed by %q, not the terminal", id, c.ConfirmedBy)}
 		}
 		return c.State, nil
@@ -997,7 +996,7 @@ func (l *live) turnPropose() []string {
 		if c.ID == "" || p != nil {
 			return "", time.Time{}, "no pending change of " + probeKey + " from " + orNone(l.entrySession), false
 		}
-		return c.Source, c.CreatedAt, "the change " + c.ID + " proposed", true
+		return c.AskedBy, c.CreatedAt, "the change " + c.ID + " proposed", true
 	})
 	if p != nil {
 		return p
@@ -1016,7 +1015,7 @@ func (l *live) turnPropose() []string {
 	if out = append(out, p...); c.ID == "" {
 		return append(out, l.saidLine(row, l.p.Entry))
 	}
-	l.printf("the change proposed: %s, from %s: %s\n", c.ID, orNone(c.Source), c.What)
+	l.printf("the change proposed: %s, from %s: %s\n", c.ID, orNone(c.AskedBy), c.What)
 	r, p = l.call(false, "changes")
 	if out = append(out, p...); ended(r) && !strings.Contains(stripEscapes(r.Stdout), c.ID) {
 		out = append(out, "changes does not list "+c.ID)

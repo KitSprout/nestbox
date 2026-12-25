@@ -145,7 +145,7 @@ func (f *turnFake) give(n int) {
 			return
 		}
 		f.changes = append(f.changes, changeRow{ID: "k3m9", Kind: "setting", State: "pending",
-			What: `blacklist.settings: [] -> ["livecheck.probe"]`, Source: entry, CreatedAt: now})
+			What: `blacklist.settings: [] -> ["livecheck.probe"]`, AskedBy: entry, CreatedAt: now})
 	case 3:
 		f.session(entryName, "cse_entry1", n)
 		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF5Z8Q3V", Kind: "message", State: "unread", From: entry,
@@ -264,17 +264,17 @@ func (f *turnFake) answer(line string) (Result, bool) {
 				out = append(out, c)
 			}
 		}
-		return ok(js(map[string]any{"changes": append([]changeRow{}, out...)}))
+		return ok(js(map[string]any{"schema": 2, "rows": append([]changeRow{}, out...)}))
 	case line == "changes", line == "changes --all":
 		out := "ID    STATE    FOLDER  DESCRIPTION  FROM\n"
 		for _, c := range f.changes {
-			out += c.ID + "  " + c.State + "  -  " + c.What + "  " + c.Source + "\n"
+			out += c.ID + "  " + c.State + "  -  " + c.What + "  " + c.AskedBy + "\n"
 		}
 		return ok(out)
 	case strings.HasPrefix(line, "changes confirm "):
 		for i := range f.changes {
 			if f.changes[i].ID == strings.Fields(line)[2] {
-				f.changes[i].State, f.changes[i].ConfirmedBy = "applied", "terminal (pid 4711)"
+				f.changes[i].State, f.changes[i].ConfirmedBy = "applied", "terminal"
 				f.probe = `["livecheck.probe"]`
 			}
 		}
@@ -486,8 +486,8 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("an unknown window: %v", p)
 	}
 
-	changes := `{"changes":[{"id":"k3m9","kind":"setting","target":"host.toml","state":"pending","description":"Change k3m9 ...",` +
-		`"what":"blacklist.settings: [] -> [\"livecheck.probe\"]","source":"nb-live/entry/1","asked_by":"tool of session cse_01 in entry",` +
+	changes := `{"schema":2,"rows":[{"id":"k3m9","kind":"setting","target":"host.toml","state":"pending",` +
+		`"what":"blacklist.settings: [] -> [\"livecheck.probe\"]","asked_by":"nb-live/entry/1","confirmed_by":null,` +
 		`"created_at":"2026-12-18T09:03:00Z","expires_at":"2026-12-19T09:03:00Z"}]}`
 	cd, _ := parseChanges(changes)
 	if c, p := pendingProbe(cd, "nb-live/entry/1"); c.ID != "k3m9" || p != nil {
@@ -499,12 +499,13 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 	if _, p := pendingProbe(changesDoc{}, "nb-live/entry/1"); len(p) != 1 {
 		t.Errorf("none pending: %v", p)
 	}
-	applied := strings.Replace(changes, `"state":"pending"`, `"state":"applied","confirmed_by":"terminal (pid 4711)"`, 1)
+	applied := strings.Replace(changes, `"state":"pending"`, `"state":"applied"`, 1)
+	applied = strings.Replace(applied, `"confirmed_by":null`, `"confirmed_by":"terminal"`, 1)
 	cd, _ = parseChanges(applied)
 	if _, p := appliedBy(cd, "k3m9"); p != nil {
 		t.Errorf("applied: %v", p)
 	}
-	cd, _ = parseChanges(strings.Replace(applied, "terminal (pid 4711)", "tool of session cse_01 in entry", 1))
+	cd, _ = parseChanges(strings.Replace(applied, `"terminal"`, `"nb-live/entry/1"`, 1))
 	if _, p := appliedBy(cd, "k3m9"); len(p) != 1 || !strings.Contains(p[0], "not the terminal") {
 		t.Errorf("confirmed in the session: %v", p)
 	}

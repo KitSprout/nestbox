@@ -89,29 +89,28 @@ List the changes waiting for your answer.
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
-| `changes` | list | by default | the changes, newest first |
-| `changes[].id` | text | by default | the change, as nestbox changes show takes it |
-| `changes[].kind` | text | by default | what sort of change it is, such as setting or folder_add |
-| `changes[].target` | text | by default | what it changes: a setting, a folder or a file |
-| `changes[].state` | text | by default | pending, applying, applied, failed, rejected, expired or superseded |
-| `changes[].reason` | text, may be absent | by default | why it failed or ended |
-| `changes[].description` | text | by default | the whole description a confirmation shows |
-| `changes[].what` | text | by default | the change in one line |
-| `changes[].folder` | text, may be absent | by default | the folder it is for; absent for the host |
-| `changes[].source` | text | by default | where it was asked for |
-| `changes[].asked_by` | text | by default | who asked: the terminal or a session |
-| `changes[].confirmed_by` | text, may be absent | by default | who confirmed or rejected it |
-| `changes[].confirmed_by_address` | text, may be absent | by default | that session's address, when one did |
-| `changes[].created_at` | time | by default | when it was asked for |
-| `changes[].decided_at` | time, may be absent | by default | when it was confirmed or rejected |
-| `changes[].applied_at` | time, may be absent | by default | when it was applied |
-| `changes[].old` | text, may be absent | by default | the value before |
-| `changes[].new` | text, may be absent | by default | the value after |
-| `changes[].revert_of` | text, may be absent | by default | the change this one undoes |
-| `changes[].reverted_by` | text, may be absent | by default | the change that undid this one |
-| `changes[].expires_at` | time, may be absent | by default | when it expires unanswered, while it is pending |
+| `rows` | list | by default | the changes, newest first |
+| `rows[].id` | text | by default | the change, as nestbox changes show takes it |
+| `rows[].kind` | text | by default | what sort of change it is, such as setting or folder_add |
+| `rows[].target` | text | by default | what it changes: a setting, a folder or a file |
+| `rows[].state` | text | by default | pending, applying, applied, failed, rejected, expired or superseded |
+| `rows[].reason` | text or null | by default | why it failed or ended |
+| `rows[].statement` | text | `--verbose` | the whole text a confirmation shows |
+| `rows[].what` | text | by default | the change in one line |
+| `rows[].folder` | text or null | by default | the folder it is for; null for the host |
+| `rows[].asked_by` | text | by default | who asked: a session by its address, or a word such as terminal |
+| `rows[].confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is |
+| `rows[].created_at` | time | by default | when it was asked for |
+| `rows[].decided_at` | time or null | by default | when it was confirmed or rejected |
+| `rows[].applied_at` | time or null | by default | when it was applied |
+| `rows[].old` | text or null | by default | the value before |
+| `rows[].new` | text or null | by default | the value after |
+| `rows[].revert_of` | text or null | `--verbose` | the change this one undoes |
+| `rows[].reverted_by` | text or null | `--verbose` | the change that undid this one |
+| `rows[].expires_at` | time or null | by default | when it expires unanswered, while it is pending |
 
 ## `nestbox changes show --json`
 
@@ -120,26 +119,25 @@ Show one recorded change and its state.
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
 | `id` | text | by default | the change, as nestbox changes show takes it |
 | `kind` | text | by default | what sort of change it is, such as setting or folder_add |
 | `target` | text | by default | what it changes: a setting, a folder or a file |
 | `state` | text | by default | pending, applying, applied, failed, rejected, expired or superseded |
-| `reason` | text, may be absent | by default | why it failed or ended |
-| `description` | text | by default | the whole description a confirmation shows |
+| `reason` | text or null | by default | why it failed or ended |
+| `statement` | text | by default | the whole text a confirmation shows |
 | `what` | text | by default | the change in one line |
-| `folder` | text, may be absent | by default | the folder it is for; absent for the host |
-| `source` | text | by default | where it was asked for |
-| `asked_by` | text | by default | who asked: the terminal or a session |
-| `confirmed_by` | text, may be absent | by default | who confirmed or rejected it |
-| `confirmed_by_address` | text, may be absent | by default | that session's address, when one did |
+| `folder` | text or null | by default | the folder it is for; null for the host |
+| `asked_by` | text | by default | who asked: a session by its address, or a word such as terminal |
+| `confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is |
 | `created_at` | time | by default | when it was asked for |
-| `decided_at` | time, may be absent | by default | when it was confirmed or rejected |
-| `applied_at` | time, may be absent | by default | when it was applied |
-| `old` | text, may be absent | by default | the value before |
-| `new` | text, may be absent | by default | the value after |
-| `revert_of` | text, may be absent | by default | the change this one undoes |
-| `reverted_by` | text, may be absent | by default | the change that undid this one |
-| `expires_at` | time, may be absent | by default | when it expires unanswered, while it is pending |
+| `decided_at` | time or null | by default | when it was confirmed or rejected |
+| `applied_at` | time or null | by default | when it was applied |
+| `old` | text or null | by default | the value before |
+| `new` | text or null | by default | the value after |
+| `revert_of` | text or null | by default | the change this one undoes |
+| `reverted_by` | text or null | by default | the change that undid this one |
+| `expires_at` | time or null | by default | when it expires unanswered, while it is pending |
 
 ## `nestbox events --json`
 
@@ -148,26 +146,23 @@ List the open events with their ids, newest first.
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
-| `events` | list | by default | the events, newest first |
-| `events[].id` | text | by default | the event, as nestbox events ack takes it |
-| `events[].code` | text | by default | what happened; docs/events.md lists the codes |
-| `events[].kind` | text | by default | action (it needs you), record, or unknown for a code this version does not have |
-| `events[].known` | true or false | by default | whether this version has the code |
-| `events[].host` | text | by default | this host's name |
-| `events[].folder` | text | by default | the folder it is about; empty for the host |
-| `events[].what` | text | by default | what happened, as a sentence |
-| `events[].todo` | text | by default | what to do, as a sentence; empty when nothing |
-| `events[].brief` | text | by default | the event in a few words |
-| `events[].text` | text | by default | what and todo as one line |
-| `events[].needs_user` | true or false | by default | whether it waits for you now |
-| `events[].state` | text | by default | open, resolved or acknowledged; empty for a record |
-| `events[].started_at` | time | by default | when it began |
-| `events[].updated_at` | time | by default | when it last changed |
-| `events[].ended_at` | time or null | by default | when it was closed |
-| `events[].marked_by` | text | by default | who acknowledged it |
-| `events[].marked_by_address` | text, may be absent | by default | that session's address, when a session did |
+| `rows` | list | by default | the events, newest first |
+| `rows[].id` | text | by default | the event, as nestbox events ack takes it |
+| `rows[].code` | text | by default | what happened; docs/events.md lists the codes |
+| `rows[].kind` | text | by default | action (it needs you), record, or unknown for a code this version does not have |
+| `rows[].folder` | text or null | by default | the folder it is about; null for the host |
+| `rows[].what` | text | by default | what happened, as a sentence |
+| `rows[].todo` | text or null | by default | what to do, as a sentence; null when nothing |
+| `rows[].brief` | text or null | `--verbose` | the event in a few words; null for a record |
+| `rows[].needs_user` | true or false | by default | whether it waits for you now |
+| `rows[].state` | text | by default | open, closed, acknowledged, record for a record, or unknown |
+| `rows[].created_at` | time | by default | when it began |
+| `rows[].updated_at` | time | by default | when it last changed |
+| `rows[].closed_at` | time or null | by default | when it was closed |
+| `rows[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or terminal |
 
 ## `nestbox api send --json`
 
@@ -728,20 +723,16 @@ Show the host, each folder and the open events that need you.
 | `events[].id` | text | by default | the event, as nestbox events ack takes it |
 | `events[].code` | text | by default | what happened; docs/events.md lists the codes |
 | `events[].kind` | text | by default | action (it needs you), record, or unknown for a code this version does not have |
-| `events[].known` | true or false | by default | whether this version has the code |
-| `events[].host` | text | by default | this host's name |
-| `events[].folder` | text | by default | the folder it is about; empty for the host |
+| `events[].folder` | text or null | by default | the folder it is about; null for the host |
 | `events[].what` | text | by default | what happened, as a sentence |
-| `events[].todo` | text | by default | what to do, as a sentence; empty when nothing |
-| `events[].brief` | text | by default | the event in a few words |
-| `events[].text` | text | by default | what and todo as one line |
+| `events[].todo` | text or null | by default | what to do, as a sentence; null when nothing |
+| `events[].brief` | text or null | by default | the event in a few words; null for a record |
 | `events[].needs_user` | true or false | by default | whether it waits for you now |
-| `events[].state` | text | by default | open, resolved or acknowledged; empty for a record |
-| `events[].started_at` | time | by default | when it began |
+| `events[].state` | text | by default | open, closed, acknowledged, record for a record, or unknown |
+| `events[].created_at` | time | by default | when it began |
 | `events[].updated_at` | time | by default | when it last changed |
-| `events[].ended_at` | time or null | by default | when it was closed |
-| `events[].marked_by` | text | by default | who acknowledged it |
-| `events[].marked_by_address` | text, may be absent | by default | that session's address, when a session did |
+| `events[].closed_at` | time or null | by default | when it was closed |
+| `events[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or terminal |
 
 ## `nestbox time --json`
 

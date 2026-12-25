@@ -208,7 +208,7 @@ func TestAnEventOfACodeANewerVersionStoredIsShownByTheCommands(t *testing.T) {
 
 	r := m.command("events", "--json")
 	var listed struct {
-		Events []map[string]any `json:"events"`
+		Events []map[string]any `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &listed) != nil {
 		t.Fatalf("events --json:\n%s", r)
@@ -221,7 +221,7 @@ func TestAnEventOfACodeANewerVersionStoredIsShownByTheCommands(t *testing.T) {
 			planted = append(planted, e)
 		}
 	}
-	if len(planted) != 1 || planted[0]["known"] != false || planted[0]["what"] != "Something new happened." {
+	if len(planted) != 1 || planted[0]["kind"] != "unknown" || planted[0]["what"] != "Something new happened." {
 		t.Fatalf("events %v", listed.Events)
 	}
 	inStatus := 0

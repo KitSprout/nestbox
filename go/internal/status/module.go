@@ -82,7 +82,7 @@ const eventsCut = 30
 
 // EventsReply is the events listing.
 type EventsReply struct {
-	Events []EventItem `json:"events" doc:"the events, newest first"`
+	Events []EventItem `json:"events" as:"rows" doc:"the events, newest first"`
 }
 
 // AckArgs name the open event to mark handled.
@@ -149,7 +149,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Group: statusGroup, Render: renderStatus, NoFields: true, JSONArg: "verbose",
 			Help:  "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json shows all, with where and when each was read); <name> shows one folder.",
 			Flags: []decl.Flag{{Name: "v", Short: true, Field: "verbose", Doc: "the full status"}}},
-		decl.Command{Name: "events", JSON: EventsReply{}, Brief: "list open events",
+		decl.Command{Name: "events", JSON: EventsReply{}, Schema: 2, Answer: answerEvents, Verbose: []string{"rows.brief"}, Brief: "list open events",
 			Examples: []decl.Example{
 				{Line: "nestbox events", Doc: "List what needs you now.", Output: "events"},
 				{Line: "nestbox events --all --limit 100", Doc: "List the last 100 events, closed ones and records included."},

@@ -281,19 +281,19 @@ type (
 		Target      string `json:"target" doc:"what it changes: a setting, a folder or a file"`
 		State       string `json:"state" doc:"pending, applying, applied, failed, rejected, expired or superseded"`
 		Reason      string `json:"reason,omitempty" doc:"why it failed or ended"`
-		Description string `json:"description" doc:"the whole description a confirmation shows"`
+		Description string `json:"description" as:"statement" doc:"the whole text a confirmation shows"`
 		// What is the change in one line, the first of the description's
 		// Change, so a list says what each change does.
 		What string `json:"what" doc:"the change in one line"`
 		// Folder is the folder the change is for, "" for the host.
-		Folder      string `json:"folder,omitempty" doc:"the folder it is for; absent for the host"`
-		Source      string `json:"source" doc:"where it was asked for"`
-		AskedBy     string `json:"asked_by" doc:"who asked: the terminal or a session"`
-		ConfirmedBy string `json:"confirmed_by,omitempty" doc:"who confirmed or rejected it"`
+		Folder      string `json:"folder,omitempty" doc:"the folder it is for; null for the host"`
+		Source      string `json:"source" doc:"-"`
+		AskedBy     string `json:"asked_by" doc:"who asked: a session by its address, or a word such as terminal"`
+		ConfirmedBy string `json:"confirmed_by,omitempty" doc:"who confirmed or rejected it, written as asked_by is"`
 		// ConfirmedByAddress is the address of the session that confirmed
 		// or rejected the change, when a session did and its address is
 		// known.
-		ConfirmedByAddress string    `json:"confirmed_by_address,omitempty" doc:"that session's address, when one did"`
+		ConfirmedByAddress string    `json:"confirmed_by_address,omitempty" doc:"-"`
 		Created            time.Time `json:"created_at" doc:"when it was asked for"`
 		Decided            time.Time `json:"decided_at,omitzero" doc:"when it was confirmed or rejected"`
 		Applied            time.Time `json:"applied_at,omitzero" doc:"when it was applied"`
@@ -311,7 +311,7 @@ type (
 		All bool `json:"all,omitempty"`
 	}
 	ListReply struct {
-		Changes []RecordReply `json:"changes" doc:"the changes, newest first"`
+		Changes []RecordReply `json:"changes" as:"rows" doc:"the changes, newest first"`
 	}
 )
 
@@ -947,6 +947,48 @@ func utc(t time.Time) time.Time {
 		return t
 	}
 	return t.UTC()
+}
+
+// AnswerList and AnswerRecord make of a reply what the JSON of nestbox changes
+// and nestbox changes show gives: who asked and who decided in one form, an
+// address or a word.
+func AnswerList(reply json.RawMessage) (any, error) {
+	var l ListReply
+	err := json.Unmarshal(reply, &l)
+	for i, r := range l.Changes {
+		l.Changes[i] = r.named()
+	}
+	return l, err
+}
+
+func AnswerRecord(reply json.RawMessage) (any, error) {
+	var r RecordReply
+	err := json.Unmarshal(reply, &r)
+	return r.named(), err
+}
+
+func (r RecordReply) named() RecordReply {
+	// The source names a session by its address, and a change nestbox made
+	// of a direct edit as that.
+	if r.Source != "" {
+		r.AskedBy = r.Source
+	}
+	if r.ConfirmedByAddress != "" {
+		r.ConfirmedBy = r.ConfirmedByAddress
+	}
+	r.AskedBy, r.ConfirmedBy = callerWord(r.AskedBy), callerWord(r.ConfirmedBy)
+	return r
+}
+
+// callerWord is a caller as recorded without its process id, which says
+// nothing to a reader, and without the change it reverts.
+func callerWord(by string) string {
+	by, _, _ = strings.Cut(by, ", reverting ")
+	if before, rest, ok := strings.Cut(by, " (pid "); ok {
+		_, after, _ := strings.Cut(rest, ")")
+		by = before + after
+	}
+	return by
 }
 
 func recordOf(r confirm.Record) RecordReply {

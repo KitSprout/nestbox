@@ -158,7 +158,7 @@ func capTable() []capForm {
 			both("status"), both("status", "-v"), both("status", "web"),
 			[]capRun{plain("status", "--plain"), failing([]int{exitError}, "status", "nosuch"),
 				failing([]int{exitError}, "status", "nosuch", "--json")}, atWidths("status", "-v"))},
-		{name: "events", runs: join(both("events"), both("events", "--all"), []capRun{plain("events", "-q"),
+		{name: "events", runs: join(both("events"), levels("events", "--all"), []capRun{plain("events", "-q"),
 			failing([]int{exitUsage}, "events", "-q", "--json")}, atWidths("events"), atWidths("events", "--all"))},
 		{name: "folders", runs: join(both("folders"), []capRun{plain("folders", "-q")})},
 		{name: "folders history", runs: join(levels("folders", "history"), []capRun{plain("folders", "history", "--json", "--fields", "folder,restarts")},
@@ -194,7 +194,7 @@ func capTable() []capForm {
 			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--to", "entry",
 				"--reply-to", "none", "--id", "build-1", "--label", "ci", "--expires", "1h", "--handling", "data"),
 			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--json")}},
-		{name: "changes", runs: join(both("changes"), both("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
+		{name: "changes", runs: join(both("changes"), levels("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
 		{name: "changes show", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"changes", "show", s.chgShow} }),
 			lazy(func(s *capStage) []string { return []string{"changes", "show", s.chgShow, "--json"} }),

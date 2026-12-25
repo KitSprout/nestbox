@@ -191,7 +191,7 @@ func (w *world) tickExpiry() {
 		delete(w.listed, short)
 		delete(w.states, short)
 		w.events = append(w.events, map[string]any{"id": "evt-9", "code": "folder_expired", "kind": "record", "folder": short,
-			"state": "", "text": "Expired and removed; nothing on disk was deleted."})
+			"state": "record", "what": "Expired and removed; nothing on disk was deleted."})
 	}
 }
 
@@ -260,7 +260,7 @@ func (w *world) restore(to string) {
 		must(w.t, os.MkdirAll(filepath.Dir(dst), 0o700))
 		must(w.t, os.WriteFile(dst, data, 0o600))
 	}
-	w.changes = append(w.changes, changeRow{ID: "r7q2", Kind: "restore", State: "applied", ConfirmedBy: "terminal (pid 4711)"})
+	w.changes = append(w.changes, changeRow{ID: "r7q2", Kind: "restore", State: "applied", ConfirmedBy: "terminal"})
 }
 
 // trust sets or removes a folder's key in the global file, as the program
@@ -375,7 +375,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		doc["folders"] = folders
 		events := []any{}
 		if w.openEvent != "" {
-			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "state": "open", "folder": workName, "text": "Something."})
+			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "state": "open", "folder": workName, "what": "Something."})
 		}
 		doc["events"] = events
 		b, _ := json.Marshal(doc)
@@ -443,7 +443,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		}
 	case line == "events --all --json":
 		w.tickExpiry()
-		b, _ := json.Marshal(map[string]any{"events": append([]map[string]any{}, w.events...)})
+		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": append([]map[string]any{}, w.events...)})
 		r.Stdout = string(b)
 	case strings.HasPrefix(line, "settings set folder.subscribe "):
 		if f := w.listed[c.Args[len(c.Args)-1]]; f != nil {
@@ -468,7 +468,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		w.restore(c.Args[len(c.Args)-1])
 		r.Stdout = "Restore folder work? [y/N] y\r\nwork is restored to " + c.Args[len(c.Args)-1] + ".\r\n"
 	case line == "changes --all --json":
-		b, _ := json.Marshal(map[string]any{"changes": append([]changeRow{}, w.changes...)})
+		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": append([]changeRow{}, w.changes...)})
 		r.Stdout = string(b)
 	case line == "sessions --all --limit 0 --json":
 		var rows []map[string]any

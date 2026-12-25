@@ -86,13 +86,16 @@ type statusDoc struct {
 		} `json:"system_service"`
 	} `json:"host"`
 	Folders []map[string]any `json:"folders"`
-	Events  []struct {
-		ID     any    `json:"id"`
-		Code   string `json:"code"`
-		Folder string `json:"folder"`
-		State  string `json:"state"`
-		Text   string `json:"text"`
-	} `json:"events"`
+	Events  []eventRow       `json:"events"`
+}
+
+// eventRow is one event as status --json and events --json give it.
+type eventRow struct {
+	ID     string `json:"id"`
+	Code   string `json:"code"`
+	Folder string `json:"folder"`
+	State  string `json:"state"`
+	What   string `json:"what"`
 }
 
 func parseStatus(s string) (statusDoc, error) {
@@ -124,7 +127,7 @@ func (d statusDoc) unexpectedEvents(allowed []string) []string {
 	var out []string
 	for _, e := range d.Events {
 		if e.State == "open" && !ok[e.Code] {
-			out = append(out, fmt.Sprintf("open event %v %s (folder %s): %s", e.ID, e.Code, orNone(e.Folder), e.Text))
+			out = append(out, fmt.Sprintf("open event %s %s (folder %s): %s", e.ID, e.Code, orNone(e.Folder), e.What))
 		}
 	}
 	return out

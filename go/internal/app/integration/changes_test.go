@@ -18,7 +18,7 @@ func (m *host) pendingDirectEdits() []string {
 		return nil
 	}
 	var l struct {
-		Changes []struct{ ID, Kind, State string }
+		Changes []struct{ ID, Kind, State string } `json:"rows"`
 	}
 	if err := json.Unmarshal([]byte(r.stdout), &l); err != nil {
 		m.t.Fatalf("changes --json: %v\n%s", err, r)

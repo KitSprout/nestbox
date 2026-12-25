@@ -58,7 +58,7 @@ func (m *host) noEventOpen() {
 	m.t.Helper()
 	r := m.command("events", "--json")
 	var l struct {
-		Events []map[string]any `json:"events"`
+		Events []map[string]any `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		m.t.Fatalf("events: %s", r)
