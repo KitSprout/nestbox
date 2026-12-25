@@ -114,32 +114,36 @@ func TestSeveralSettingsAreOneChangeOneConfirmationAndOneRestart(t *testing.T) {
 // its own keeps it, and is not said to restart.
 func TestAChangedDefaultRestartsOnlyTheServicesWithoutAValueOfTheirOwn(t *testing.T) {
 	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	was := was("")
 	for _, c := range []struct {
-		own           []string // the folders with a value of their own
-		when, outcome string
+		own                  string // the folder that is given a value of its own first
+		value, when, outcome string
 	}{
-		{nil, "restarts every service when idle", " entry and web restart when they are idle."},
-		{[]string{"web"}, "restarts entry when idle", " entry restarts when it is idle."},
-		{[]string{"web", core.EntryFolder}, "now", ""},
+		{"", "worktree", "restarts every service when idle", " entry and web restart when they are idle."},
+		{"web", "same-dir", "restarts entry when idle", " entry restarts when it is idle."},
+		{core.EntryFolder, "worktree", "now", ""},
 	} {
-		w := newWorldWith(t, "", &others{spec: true})
-		for _, f := range c.own {
-			r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "folder.spawn", Folder: f, Value: "session", Old: was("")}}})
+		if c.own != "" {
+			none := ""
+			r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "folder.spawn", Folder: c.own, Value: "session", Old: &none}}})
 			if !r.OK {
 				t.Fatalf("%+v", r.Error)
 			}
 			w.carriedOut(p.Proposed)
 		}
-		r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "defaults.spawn", Value: "worktree", Old: was("")}}})
+		r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "defaults.spawn", Value: c.value, Old: was}}})
 		if !r.OK {
 			t.Fatalf("%+v", r.Error)
 		}
 		if len(p.Rows) != 1 || p.Rows[0].When != c.when {
-			t.Errorf("own values in %q: rows %+v, want %q", c.own, p.Rows, c.when)
+			t.Errorf("own value for %q: rows %+v, want %q", c.own, p.Rows, c.when)
 		}
-		if st := w.carriedOut(p.Proposed); st.Outcome != "defaults.spawn is worktree."+c.outcome {
-			t.Errorf("own values in %q: outcome %q", c.own, st.Outcome)
+		if st := w.carriedOut(p.Proposed); st.Outcome != "defaults.spawn is "+c.value+"."+c.outcome {
+			t.Errorf("own value for %q: outcome %q", c.own, st.Outcome)
 		}
+		now := `"` + c.value + `"`
+		was = &now
 	}
 }
 
