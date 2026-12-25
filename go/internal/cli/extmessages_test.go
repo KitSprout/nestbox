@@ -1,0 +1,391 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
+	"nestbox/internal/clocktest"
+	"nestbox/internal/decl"
+	"nestbox/internal/extension"
+)
+
+// messagesWarden answers what the commands of an extension with messages ask
+// of the warden, and keeps what they sent.
+type messagesWarden struct {
+	down      bool
+	into      []string
+	asked     []extension.DeliveryArgs
+	saved     []string // the settings changed, as key folder value
+	confirm   int
+	sent      []extension.APISendArgs
+	duplicate bool // the message was taken before
+	refuse    *api.Error
+	changed   []string // the extensions the inbox was told of
+}
+
+func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
+	if w.down {
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+	}
+	reply := func(v any) (api.Response, error) { return api.Reply(v) }
+	switch req.Op {
+	case extension.OpDelivery:
+		var a extension.DeliveryArgs
+		_ = req.DecodeArgs(&a)
+		w.asked = append(w.asked, a)
+		d := extension.DeliveryReply{Into: append([]string{}, w.into...), Covered: []string{"docs"}, Edits: []extension.DeliveryEdit{}}
+		for _, f := range a.Folders {
+			if !strings.Contains(strings.Join(w.into, " "), f) {
+				d.Edits = append(d.Edits, extension.DeliveryEdit{Key: "folder.subscribe", Folder: f, Value: "[on]"})
+			}
+		}
+		for _, f := range w.into {
+			if !strings.Contains(strings.Join(a.Folders, " "), f) {
+				d.Edits = append(d.Edits, extension.DeliveryEdit{Key: "folder.subscribe", Folder: f, Value: "[]"})
+			}
+		}
+		return reply(d)
+	case "settings_save":
+		var a struct {
+			Keys []extension.DeliveryEdit `json:"keys"`
+		}
+		_ = req.DecodeArgs(&a)
+		for _, k := range a.Keys {
+			w.saved = append(w.saved, k.Key+" "+k.Folder+" "+k.Value)
+		}
+		return reply(map[string]any{"id": "chg-1", "needs_confirmation": true})
+	case "change_confirm":
+		w.confirm++
+		return reply(map[string]any{"id": "chg-1", "state": "applied"})
+	case extension.OpChanged:
+		var a extension.ChangedArgs
+		_ = req.DecodeArgs(&a)
+		w.changed = append(w.changed, a.Extension)
+		return reply(struct{}{})
+	case extension.OpAPISend:
+		var a extension.APISendArgs
+		_ = req.DecodeArgs(&a)
+		w.sent = append(w.sent, a)
+		if w.refuse != nil {
+			return api.Fail(w.refuse), nil
+		}
+		return reply(extension.APISendReply{ID: "msg-1", Delivery: "waits", Duplicate: w.duplicate})
+	}
+	return api.Fail(&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitError, Message: "unknown " + req.Op}), nil
+}
+
+const sendingManifest = `{"interface": 1, "name": "nightly", "version": "1.0.0", "brief": "report each nightly backup",
+	"messages": {"send": "the result of each backup"}}`
+
+func sendDecls() []*decl.Decl {
+	ds := extensionDecls()
+	ds[0].Command(decl.Command{Name: "api send", Synopsis: "nestbox api send [--text <text>]", Kind: decl.CommandQuery,
+		Flags: []decl.Flag{{Name: "text", Value: "text"}, {Name: "from", Value: "extension"}, {Name: "to", Value: "target"},
+			{Name: "reply-to", Value: "id"}, {Name: "id", Value: "own-id"}, {Name: "label", Value: "label"}, {Name: "expires", Value: "time"}}})
+	return ds
+}
+
+func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheFoldersSubscriptions(t *testing.T) {
+	env := demo(t, nil)
+	w := &messagesWarden{}
+	env.Client = w
+	writeExtension(t, env.Layout.Home, "nightly", sendingManifest, nil)
+
+	// With the warden away nothing is written.
+	w.down = true
+	code, _, errOut := inMenu(env, enter, "extensions", "add", "./nightly")
+	if _, err := os.Stat(env.Layout.Extension("nightly")); code != api.ExitWardenDown || !strings.Contains(errOut, "nothing was added") || !os.IsNotExist(err) {
+		t.Fatalf("the warden away: %d %q %v", code, errOut, err)
+	}
+	w.down = false
+	// A terminal without a menu cannot choose the folders.
+	if code, _, errOut := manage(env, []string{"y"}, "extensions", "add", "./nightly"); code != 1 || !strings.Contains(errOut, `needs a value for "Sends messages to"`) {
+		t.Fatalf("no menu: %d %q", code, errOut)
+	}
+	keys := enter + // Add goes to the folders, which have no default
+		enter + down + " " + enter + // web
+		down + enter + down + enter + // at the next turn
+		down + enter + down + enter + "find out why" + enter + // handled as written
+		down + enter // Add
+	code, out, errOut := inMenu(env, keys, "extensions", "add", "./nightly")
+	want := "Permissions\n  Sends messages into the inbox, for the folders you choose below: the result of each backup\n"
+	summary := "Sends messages to:                     web\nIts messages come into conversations:  at the next turn\n" +
+		"Its messages are:                      handled as: find out why\n\nnightly was added.\n"
+	if code != 0 || !strings.Contains(out, want) || !strings.HasSuffix(out, summary) || strings.Contains(out, "Commands") {
+		t.Fatalf("add: %d %q\n%s", code, errOut, out)
+	}
+	s, ok := extension.SendingOf(env.Layout, "nightly")
+	cred := extension.Credential(env.Layout, "nightly")
+	if !ok || !s.Holds(cred) || strings.Join(s.Folders, ",") != "web" || s.Handling != extension.HandlingTask || s.Task != "find out why" {
+		t.Fatalf("the record: %+v %v", s, ok)
+	}
+	if strings.Join(w.saved, "; ") != "folder.subscribe web [on]" || w.confirm != 1 {
+		t.Fatalf("the subscription: %v, %d confirmed", w.saved, w.confirm)
+	}
+	// The list gives what was chosen.
+	for _, x := range extension.ListAll(env.Layout, extension.ThisHost("0.3.0")).Extensions {
+		if b, _ := json.Marshal(x.Messages); x.Name == "nightly" &&
+			string(b) != `{"send":"the result of each backup","folders":["web"],"handling":"task","task":"find out why","from":null}` {
+			t.Fatalf("the list: %s", b)
+		}
+	}
+	// set starts from what is there, keeps the credential and takes the item out again.
+	w.into, w.saved = []string{"web"}, nil
+	keys = down + enter + up + enter + // messages no longer come in
+		down + enter + up + enter + // information only
+		down + enter // Save
+	if code, out, errOut := inMenu(env, keys, "extensions", "set", "nightly"); code != 0 || !strings.HasSuffix(out, "nightly was changed.\n") {
+		t.Fatalf("set: %d %q\n%s", code, errOut, out)
+	}
+	if s, _ := extension.SendingOf(env.Layout, "nightly"); !s.Holds(cred) || s.Handling != extension.HandlingData || s.Task != "" ||
+		strings.Join(w.saved, "; ") != "folder.subscribe web []" {
+		t.Fatalf("after set: %+v %v", s, w.saved)
+	}
+	// remove takes the subscription items and the credential back.
+	w.saved = nil
+	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "nightly"); code != 0 {
+		t.Fatalf("remove: %d %q", code, errOut)
+	}
+	if extension.Credential(env.Layout, "nightly") != "" || strings.Join(w.saved, "; ") != "folder.subscribe web []" {
+		t.Fatalf("after remove: %v", w.saved)
+	}
+}
+
+func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActsOn(t *testing.T) {
+	env := demo(t, nil)
+	env.Decls = sendDecls()
+	w := &messagesWarden{}
+	env.Client = w
+	hash, err := extension.IssueCredential(env.Layout, "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(stdin string, args ...string) (int, string, string) {
+		env.Stdin = strings.NewReader(stdin)
+		return runDemo(env, append([]string{"api", "send"}, args...)...)
+	}
+	code, out, _ := send("", "--from", "nightly", "--text", "the disk is full", "--label", "a", "--label", "b", "--id", "run-1")
+	if code != 0 || out != "Message msg-1 was taken; it waits in the inbox until it is asked for, or until a conversation that subscribes to it is open again.\n" {
+		t.Fatalf("send: %d %q", code, out)
+	}
+	got := w.sent[0]
+	if (extension.Sending{Credential: hash}).Holds(got.Credential) == false || got.Text != "the disk is full" ||
+		strings.Join(got.Labels, ",") != "a,b" || got.ID != "run-1" {
+		t.Fatalf("sent: %+v", got)
+	}
+	// Sent again, it may long have been read: nothing is said of its waiting.
+	w.duplicate = true
+	if code, out, _ := send("", "--from", "nightly", "--text", "the disk is full", "--id", "run-1"); code != 0 ||
+		out != "Message msg-1 was taken before under this id; it is not sent twice.\n" {
+		t.Fatalf("sent again: %d %q", code, out)
+	}
+	w.duplicate, w.sent = false, w.sent[:1]
+	// The text from standard input, the whole message as JSON, and the name from a program nestbox runs.
+	env.Environ = func() []string { return []string{"NESTBOX_EXT_NAME=nightly"} }
+	if code, _, errOut := send("two\nlines\n", "--text", "-"); code != 0 || w.sent[1].Text != "two\nlines" || w.sent[1].From != "nightly" {
+		t.Fatalf("standard input: %d %q %+v", code, errOut, w.sent[1])
+	}
+	code, out, _ = send(`{"text": "as JSON", "to": "web", "reply_to": "msg-9", "labels": ["x"]}`, "--json")
+	var reply extension.APISendReply
+	if json.Unmarshal([]byte(out), &reply) != nil || code != 0 || reply.ID != "msg-1" || w.sent[2].To != "web" || w.sent[2].ReplyTo != "msg-9" {
+		t.Fatalf("JSON: %d %q %+v", code, out, w.sent[2])
+	}
+	env.Environ = func() []string { return nil }
+	for name, c := range map[string]struct {
+		args []string
+		code int
+	}{"no sender": {[]string{"--text", "x"}, 2}, "no text": {[]string{"--from", "nightly", "--text", " "}, 2},
+		"no such extension": {[]string{"--from", "other", "--text", "x"}, 3}} {
+		if code, _, _ := send("", c.args...); code != c.code {
+			t.Errorf("%s: exit %d", name, code)
+		}
+	}
+	// A refusal is 3; a warden that stays away is 7, after the wait.
+	w.refuse = &api.Error{Code: "message_not_allowed", Exit: api.ExitNotAllowed, Message: "Extension nightly may not send to docs."}
+	if code, _, errOut := send("", "--from", "nightly", "--to", "docs", "--text", "x"); code != 3 || !strings.Contains(errOut, "may not send to docs") {
+		t.Fatalf("refused: %d %q", code, errOut)
+	}
+	fake := clocktest.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
+	env.Clock, w.down = fake, true
+	go func() {
+		for range 30 { // the wait, in steps of one try
+			fake.BlockUntil(2)
+			fake.Advance(2 * time.Second)
+		}
+	}()
+	if code, _, errOut := send("", "--from", "nightly", "--text", "x"); code != extension.ExitLater || !strings.Contains(errOut, "nothing is kept to send later") {
+		t.Fatalf("the warden away: %d %q", code, errOut)
+	}
+}
+
+const takingManifest = `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "build and report",
+	"messages": {"subscribe": [{"kind": "message", "run": ["./take.sh"]}, {"kind": "reply", "run": ["./take.sh"]}]}}`
+
+func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testing.T) {
+	env := demo(t, nil)
+	w := &messagesWarden{}
+	env.Client = w
+	writeExtension(t, env.Layout.Home, "ci", takingManifest, map[string]string{"take.sh": "#!/bin/sh\n"})
+	code, out, errOut := inMenu(env, enter, "extensions", "add", "./ci")
+	want := "Permissions\n  Gets from the inbox, by running its program: the messages sessions send to it and the replies to its own messages\n"
+	if code != 0 || !strings.Contains(out, want) || !strings.HasSuffix(out, "Claude can send it messages:  yes\n\nci was added.\n") ||
+		strings.Contains(out, "Sends messages") {
+		t.Fatalf("add: %d %q\n%s", code, errOut, out)
+	}
+	s, ok := extension.SendingOf(env.Layout, "ci")
+	if !ok || !s.From.All || !extension.Takes(s.Subscribe, extension.TakesReply) || strings.Join(w.changed, " ") != "ci" {
+		t.Fatalf("the record: %+v %v, told %v", s, ok, w.changed)
+	}
+	// Only one folder's sessions may send to it.
+	if code, out, errOut := inMenu(env, enter+down+enter+down+" "+enter+down+enter, "extensions", "set", "ci"); code != 0 {
+		t.Fatalf("set: %d %q\n%s", code, errOut, out)
+	}
+	if s, _ := extension.SendingOf(env.Layout, "ci"); s.From.All || strings.Join(s.From.Folders, ",") != "web" || !s.From.In("web") || s.From.In("docs") {
+		t.Fatalf("after set: %+v", s.From)
+	}
+	for _, x := range extension.ListAll(env.Layout, extension.ThisHost("0.3.0")).Extensions {
+		if b, _ := json.Marshal(x.Messages); x.Name == "ci" && !strings.HasSuffix(string(b), `"from":{"all":false,"folders":["web"]}}`) {
+			t.Fatalf("the list: %s", b)
+		}
+	}
+	// What it takes is read again from its folder by update, and what the user chose stays.
+	writeExtension(t, env.Layout.Home, "ci", strings.Replace(takingManifest, `"kind": "reply"`, `"kind": "status"`, 1), nil)
+	if code, _, errOut := manage(env, nil, "extensions", "update", "ci"); code != 0 {
+		t.Fatalf("update: %d %q", code, errOut)
+	}
+	if s, _ := extension.SendingOf(env.Layout, "ci"); extension.Takes(s.Subscribe, extension.TakesReply) ||
+		!extension.Takes(s.Subscribe, extension.TakesStatus) || !s.From.In("web") {
+		t.Fatalf("after update: %+v", s)
+	}
+	// An item it could not take is a problem of its state, and nothing else.
+	if err := extension.NoteFailure(env.Layout, "ci", "no token"); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := manage(env, nil, "extensions"); !strings.Contains(out, "a message could not be handed to it: no token") {
+		t.Fatalf("the list: %s", out)
+	}
+	w.changed = nil
+	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "ci"); code != 0 || strings.Join(w.changed, " ") != "ci" {
+		t.Fatalf("remove: %d %q, told %v", code, errOut, w.changed)
+	}
+}
+
+func TestAnUpdateAsksForWhatANewVersionTakesAndKeepsWhatWasChosen(t *testing.T) {
+	env := demo(t, nil)
+	w := &messagesWarden{into: []string{"web"}}
+	env.Client = w
+	home := env.Layout.Home
+	env.Environ = func() []string { return testGitEnv(home) }
+	repo := home + "/repo"
+	manifest := func(version, messages string) string {
+		return `{"interface": 1, "name": "chat", "version": "` + version + `", "brief": "b", "messages": {"send": "what others write"` + messages + `}}`
+	}
+	tagged(t, repo, "1.0.0", map[string]string{extension.File: manifest("1.0.0", ""), "take.sh": "#!/bin/sh\n"})
+	if code, out, errOut := inMenu(env, enter+enter+down+" "+enter+down+enter+down+enter+down+down+enter, "extensions", "add", "file://"+repo); code != 0 {
+		t.Fatalf("add: %d %q\n%s", code, errOut, out)
+	}
+	cred := extension.Credential(env.Layout, "chat")
+	tagged(t, repo, "1.1.0", map[string]string{extension.File: manifest("1.1.0", `, "subscribe": [{"kind": "message", "run": ["./take.sh"]}]`)})
+	w.saved = nil
+	code, out, errOut := inMenu(env, enter, "extensions", "update", "chat")
+	if code != 0 || !strings.Contains(out, "Claude can send it messages:           yes\n") {
+		t.Fatalf("update: %d %q\n%s", code, errOut, out)
+	}
+	s, _ := extension.SendingOf(env.Layout, "chat")
+	if !s.Holds(cred) || strings.Join(s.Folders, ",") != "web" || !s.From.All || !extension.Takes(s.Subscribe, extension.TakesMessage) || len(w.saved) != 0 {
+		t.Fatalf("after the update: %+v, saved %v", s, w.saved)
+	}
+	// A version that asks for nothing new asks nothing, and back takes what the older one takes.
+	if code, _, errOut := manage(env, nil, "extensions", "update", "chat", "--back"); code != 0 {
+		t.Fatalf("back: %d %q", code, errOut)
+	}
+	if s, _ := extension.SendingOf(env.Layout, "chat"); len(s.Subscribe) != 0 || !s.Holds(cred) {
+		t.Fatalf("after going back: %+v", s)
+	}
+}
+
+// inPlace is an extension that runs in place, installed with what s says.
+func inPlace(t *testing.T, env console.Env, manifest string, s extension.Sending) (put func(manifest string)) {
+	t.Helper()
+	dir := filepath.Join(env.Layout.Home, "ext", "chat")
+	put = func(m string) {
+		t.Helper()
+		if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, extension.File), []byte(m), 0o600),
+			os.WriteFile(filepath.Join(dir, "take.sh"), []byte("#!/bin/sh\n"), 0o700)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(manifest)
+	s.Credential, _ = extension.IssueCredential(env.Layout, "chat")
+	if err := extension.Save(env.Layout, "chat", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
+		Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Messages: &s}); err != nil {
+		t.Fatal(err)
+	}
+	return put
+}
+
+const (
+	chatHead = `{"interface": 1, "name": "chat", "version": "1.0.0", "brief": "b", "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["./take.sh"]}]`
+	chatTake = `"subscribe": [{"kind": "message", "run": ["./take.sh"]}]`
+)
+
+func TestAnExtensionInPlaceWhoseManifestHasNoMessagesAnyMoreLosesWhatWasChosenForThem(t *testing.T) {
+	env := demo(t, nil)
+	w := &messagesWarden{into: []string{"web"}}
+	env.Client = w
+	put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
+		From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []extension.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+	put(chatHead + `}`)
+	if code, out, errOut := manage(env, nil, "extensions", "update", "chat"); code != 0 {
+		t.Fatalf("update: %d %s%s", code, out, errOut)
+	}
+	if s, ok := extension.SendingOf(env.Layout, "chat"); ok {
+		t.Errorf("it may still send and take: %+v", s)
+	}
+	if len(w.saved) != 1 || len(w.changed) == 0 {
+		t.Errorf("the subscription and the inbox: saved %v, told of %v", w.saved, w.changed)
+	}
+}
+
+// Nobody is asked where the messages of such an extension come in, so a
+// subscription to it is the user's own.
+func TestSettingAnExtensionThatOnlyAnswersLeavesTheSubscriptionsToItAlone(t *testing.T) {
+	env := demo(t, nil)
+	w := &messagesWarden{into: []string{"web"}}
+	env.Client = w
+	inPlace(t, env, `{"interface": 1, "name": "chat", "version": "1.0.0", "brief": "b", "settings": [{"key": "a", "ask": "A", "default": "1"}], "messages": {`+chatTake+`}}`,
+		extension.Sending{From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []extension.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+	if code, out, errOut := inMenu(env, down+down+enter, "extensions", "set", "chat"); code != 0 {
+		t.Fatalf("set: %d %s%s", code, out, errOut)
+	}
+	if len(w.saved) != 0 {
+		t.Errorf("a subscription was changed: %v", w.saved)
+	}
+}
+
+// Its answers come in by the same subscription, so that stays.
+func TestAnExtensionInPlaceThatOnlyAnswersFromNowOnMayNoLongerSendByItself(t *testing.T) {
+	env := demo(t, nil)
+	w := &messagesWarden{into: []string{"web"}}
+	env.Client = w
+	put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
+		From: extension.Allowed{All: true}, Handling: extension.HandlingTask, Task: "tell me", Subscribe: []extension.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+	put(chatHead + `, "messages": {` + chatTake + `}}`)
+	if code, out, errOut := manage(env, nil, "extensions", "update", "chat"); code != 0 {
+		t.Fatalf("update: %d %s%s", code, out, errOut)
+	}
+	s, ok := extension.SendingOf(env.Layout, "chat")
+	if !ok || len(s.Folders) != 0 || s.Task != "" || !s.From.All || s.Credential == "" || len(s.Subscribe) != 1 {
+		t.Errorf("what is kept for its messages: %v %+v", ok, s)
+	}
+	if len(w.saved) != 0 {
+		t.Errorf("a subscription was changed: %v", w.saved)
+	}
+}

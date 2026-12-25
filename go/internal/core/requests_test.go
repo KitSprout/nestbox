@@ -115,9 +115,9 @@ func TestQueriesRunAnywhereAndActionsNeedARealTerminal(t *testing.T) {
 	if r := h.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil); !r.OK {
 		t.Fatalf("an action from a real terminal: %+v", r)
 	}
-	// The refusal is one sentence that says what to do.
+	// The refusal says what to do, in a terminal and in a session.
 	r := h.Call(coretest.Other(), true, coredecl.OpUpdateNw, nil)
-	if got, want := r.Error.Error(), "N"+decl.NotOwnTerminal[1:]+"; run it in your own terminal on the host."; got != want {
+	if got, want := r.Error.Error(), "N"+decl.NotOwnTerminal[1:]+"; run it in your own terminal on the host. In a session nestbox started the tool check_update does it."; got != want {
 		t.Fatalf("the refusal reads %q, want %q", got, want)
 	}
 	if n := len(h.EventsOf("change_refused")); n != 0 {

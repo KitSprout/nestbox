@@ -18,12 +18,18 @@ func TestUsageReadStartsAFreshClaudeCodeWithTheUsageFlags(t *testing.T) {
 	if !res.OK || res.Source != "2.1.330" || len(res.Quotas) != 1 || res.Quotas[0].Kind != "weekly_all" || !res.ReadAt.Equal(testStart) {
 		t.Fatalf("result %+v", res)
 	}
+	if res.Plan != "Claude Max" || !strings.Contains(string(res.Answer), `"rate_limits_available":true`) {
+		t.Errorf("the plan %q, the answer %s", res.Plan, res.Answer)
+	}
 	r := records(t, rec)[0]
 	if !reflect.DeepEqual(r.Args, UsageFlags) {
 		t.Errorf("arguments %q", r.Args)
 	}
-	if r.Input != strings.TrimSpace(usageMessage) {
+	if r.Input != strings.TrimSpace(usageRequests) {
 		t.Errorf("input %q", r.Input)
+	}
+	if !strings.Contains(r.Input, `"subtype":"get_usage","skip_behaviors":true`) || strings.Contains(r.Input, `"type":"user"`) {
+		t.Errorf("the read asks for the scan of the transcripts, or sends a message: %q", r.Input)
 	}
 	got, _ := filepath.EvalSymlinks(r.Cwd)
 	want, _ := filepath.EvalSymlinks(dir)
@@ -98,8 +104,8 @@ func TestUsageReadOutcomes(t *testing.T) {
 	}{
 		"nothing printed, exit one": {fakeControl{Usage: fakeUsage{Silent: true, ExitCode: 1}}, ReasonStartFailed},
 		"unknown shape":             {fakeControl{Usage: fakeUsage{Stream: abs("unknown-shape.jsonl")}}, ReasonUnreadable},
-		"spent a turn":              {fakeControl{Usage: fakeUsage{Stream: abs("spent-turn.jsonl")}}, ReasonSpentUsage},
-		"rate limited":              {fakeControl{Usage: fakeUsage{Stream: abs("rate-limited.jsonl")}}, ReasonRateLimited},
+		"ran a model":               {fakeControl{Usage: fakeUsage{Stream: abs("usage-spent.jsonl")}}, ReasonSpentUsage},
+		"rate limited":              {fakeControl{Usage: fakeUsage{Stream: abs("usage-not-fetched.jsonl")}}, ReasonRateLimited},
 		"empty, exit zero":          {fakeControl{Usage: fakeUsage{Stream: empty}}, ReasonUnreadable},
 	}
 	for name, cs := range cases {

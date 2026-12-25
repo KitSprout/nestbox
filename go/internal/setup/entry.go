@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/textfmt"
 )
 
 // Warden is the running warden as install talks to it: one request, one
@@ -26,6 +27,11 @@ const (
 	callTimeout = 30 * time.Second
 	// rowSetupComplete is the row that records the entry came online.
 	rowSetupComplete = sysservice.SetupCompleteRow
+	// reasonAlreadyServed is the status' reason of an entry Claude Code
+	// refuses for some minutes, after its way of starting changed.
+	reasonAlreadyServed = "already_served"
+	// refusedWait is how long install waits for that to end.
+	refusedWait = 15 * time.Minute
 )
 
 // SocketWarden is the warden at the data location's socket. A warden that is
@@ -90,15 +96,16 @@ func (st *state) entryState(ctx context.Context) (state, reason string, err erro
 	return "unknown", "the entry is not in the status", nil
 }
 
-// runEntry brings the host entry online: its working folder and its trust
-// are in place, so the warden's own work starts its service; install looks at
-// the status until the entry is online, up to the wait for a new folder, and
-// then records that setup is complete.
 // entryUnchanged skips the entry step done earlier unless this run
 // restarted the system service: then the new warden and the entry are waited for
 // again, so install says the entry is online only when it is.
 func entryUnchanged(_ context.Context, st *state) (bool, error) { return !st.restarted, nil }
 
+// runEntry brings the host entry online: its working folder and its trust
+// are in place, so the warden's own work starts its service; install looks at
+// the status until the entry is online, up to the wait for a new folder, and
+// then records that setup is complete. While Claude Code refuses the entry for
+// now, it waits on.
 func runEntry(ctx context.Context, st *state) error {
 	st.firstEntry = st.fresh
 	if st.cfg.Warden == nil {
@@ -106,8 +113,9 @@ func runEntry(ctx context.Context, st *state) error {
 	}
 	wait := max(st.cfg.AddWait, entryPollInterval) // the caller gives the setting's value
 	wctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, wait)
-	defer cancel()
-	last := ""
+	defer func() { cancel() }()
+	began, last := st.cfg.Clock.Now(), ""
+	var refused time.Time // when Claude Code was first seen to refuse the entry
 	for {
 		state, reason, err := st.entryState(wctx)
 		if err != nil && ctx.Err() != nil {
@@ -120,10 +128,25 @@ func runEntry(ctx context.Context, st *state) error {
 		if err != nil {
 			seen = "error: " + err.Error()
 		} else if reason != "" {
-			seen += " (" + reason + ")"
+			seen += " (" + reasonWords(reason) + ")"
 		}
-		// Only a state with a cause is said: where it is stuck and why.
-		if seen != last && err == nil && reason != "" && state != "no warden" {
+		if err == nil && reason == reasonAlreadyServed {
+			if refused.IsZero() {
+				refused = st.cfg.Clock.Now()
+				fmt.Fprintf(st.warn, "The entry is %s; this takes about five minutes, once.\n", seen)
+			}
+			if st.cfg.Clock.Now().Sub(refused) < refusedWait {
+				// It comes back by itself: the wait begins when this ends.
+				last = seen
+				if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
+					return err
+				}
+				cancel()
+				wctx, cancel = clock.WithTimeout(ctx, st.cfg.Clock, wait)
+				continue
+			}
+		} else if seen != last && err == nil && reason != "" && state != "no warden" {
+			// Only a state with a cause is said: where it is stuck and why.
 			fmt.Fprintf(st.warn, "The entry is %s.\n", seen)
 		}
 		last = seen
@@ -131,7 +154,19 @@ func runEntry(ctx context.Context, st *state) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("the host entry was not online within %s (it was %s); see nestbox status and the logs, then run nestbox install again", wait, last)
+			after := "within " + wait.String()
+			if !refused.IsZero() {
+				after = "after " + st.cfg.Clock.Now().Sub(began).Truncate(time.Second).String()
+			}
+			return fmt.Errorf("the host entry was not online %s (it was %s); see nestbox status and the logs, then run nestbox install again", after, last)
 		}
 	}
+}
+
+// reasonWords is a state's reason as the status says it to a person.
+func reasonWords(reason string) string {
+	if w, ok := textfmt.StateReasons[reason]; ok {
+		return w
+	}
+	return reason
 }

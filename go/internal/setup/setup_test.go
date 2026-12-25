@@ -66,7 +66,7 @@ func TestEachStepReportsItsResultInOneLineAndARerunSaysOnlyThatNestboxIsInstalle
 	first := m.out.String() + m.warn.String()
 	// The result on standard output; the progress and the next step on
 	// standard error.
-	contains(t, m.out.String(), "nestbox is installed. The entry is online as ")
+	contains(t, m.out.String(), "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
 	for _, want := range []string{"Downloading Claude Code 2.1.327...\n", "Next: ~/.local/bin/nestbox add <path>\n"} {
 		contains(t, m.warn.String(), want)
 	}

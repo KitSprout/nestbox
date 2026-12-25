@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/online"
 	"nestbox/internal/plugin"
 	"nestbox/internal/proc"
+	"nestbox/internal/reports"
 	"nestbox/internal/resources"
 	"nestbox/internal/selfupdate"
 	"nestbox/internal/sessions"
@@ -47,10 +48,10 @@ func modules() []core.Module {
 		status.New(),
 		changes.New(), // before folders: the confirmed copies are in force when it reads the list
 		folders.New(),
-		launch.New(),
 		bootfile.New(),
 		sessions.New(),
 		claudever.New(),
+		launch.New(), // after claudever: a start option depends on the program file it chose
 		selfupdate.New(),
 		online.New(),
 		plugin.New(),
@@ -61,6 +62,7 @@ func modules() []core.Module {
 		blocked.New(),
 		inbox.New(),
 		extensions.New(),
+		reports.New(),
 	}
 }
 

@@ -17,6 +17,7 @@ Settings of the host that belong to no larger group.
 | `log.debug` | `[]` | a list of texts | host | A | Components, folder:\<name> or * logged at debug level. |
 | `login.remind_days` | `[7, 3, 1]` | a list of whole numbers | host | A | How many days before the login's earlier end its one reminder opens or is updated, as a list. |
 | `protect.files` | `true` | `true` or `false` | host | Cs | On: every service's settings file keeps file tools from reading the login data and from changing files in the data location. Off: it carries no such rule. |
+| `report.tokens` | `true` | `true` or `false` | host | A | Count the tokens used in the Claude Code folder nestbox uses, for the report an extension is given. |
 | `system_service.restore` | `true` | `true` or `false` | host | A | Put back a missing or changed start-at-boot file; off: only record an event. |
 
 ### `changes.expiry`
@@ -48,7 +49,7 @@ $ nestbox settings set env.exclude '["GH_TOKEN", "AWS_PROFILE"]'
 
 ### `host_name`
 
-It is the first part of a session's address, such as `studio/notes/3`, and of a folder's name in the Claude app. nestbox reads it when it starts: run `nestbox restart --all` for a new name to count.
+It is the first part of a session's address, such as `studio/notes/3`, and of the name a folder's service registers with Claude under. nestbox reads it when it starts: run `nestbox restart --all` for a new name to count.
 
 ```console
 # Name this host studio.
@@ -80,6 +81,15 @@ The rules are Claude Code permission rules, so they hold back its file tools. A 
 ```console
 # Leave the rules out.
 $ nestbox settings set protect.files false
+```
+
+### `report.tokens`
+
+They are counted from Claude Code's transcripts, numbers only, and only when a report is made. They are somewhat too low: requests Claude Code makes beside a conversation, such as reading a page, stand in no transcript.
+
+```console
+# Leave the tokens out of the report.
+$ nestbox settings set report.tokens false
 ```
 
 ### `system_service.restore`
@@ -268,6 +278,7 @@ The entry's own values: the session from which you set up folders in the Claude 
 | `entry.permission_mode` | `unset` | a permission mode of Claude Code | entry | Cr | The entry's permission mode, as folder.permission_mode. |
 | `entry.capacity` | `[defaults]` | a whole number, at least 1 | entry | Cr | The entry's --capacity. |
 | `entry.spawn` | `[defaults]` | `same-dir`, `worktree` or `session` | entry | Cr | The entry's --spawn. |
+| `entry.create_session` | `false` | `true` or `false` | entry | Cr | On: the entry's service opens a session of its own when it starts. Off: the entry starts with none. |
 | `entry.extra_flags` | `[]` | a list of texts | entry | Cr | The entry's other start options, as folder.service.extra_flags. |
 | `entry.sender_only` | `false` | `true` or `false` | entry | A | On: what the entry's subscriptions bring in from other sessions is given as senders and counts; content only when asked. |
 | `entry.peer_messages` | `"request"` | `request` or `data` | entry | A | As folder.peer_messages, for the messages the entry receives. |
@@ -308,6 +319,17 @@ See `folder.spawn`.
 $ nestbox settings set entry.spawn same-dir
 ```
 
+### `entry.create_session`
+
+Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it. With the spawn mode `session` the service always starts with its one session.
+
+When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a session.
+
+```console
+# Have a session in the entry from its start.
+$ nestbox settings set entry.create_session true
+```
+
 ### `entry.extra_flags`
 
 See `folder.service.extra_flags`.
@@ -339,7 +361,7 @@ One folder's own values. Set them with `--folder <name>`.
 
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `folder.subscribe` | `[defaults]` | a list of words or tables | folder | A | A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, when and do. |
+| `folder.subscribe` | `[defaults]` | a list of words or tables | folder | A | A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, at, when and do. |
 | `folder.short` | `required` | text | folder | C | The folder's short name, fixed once chosen; a direct edit never changes it. |
 | `folder.path` | `required` | an absolute path | folder | C | The folder's path; a direct edit never changes it. |
 | `folder.state` | `"enabled"` | `enabled` or `disabled` | folder | Ci | Whether the folder's service runs: enabled or disabled. |
@@ -348,6 +370,7 @@ One folder's own values. Set them with `--folder <name>`.
 | `folder.permission_mode` | `unset` | a permission mode of Claude Code | folder | Cr | The service's permission mode, as --permission-mode; unset: permissions.defaultMode in effect. |
 | `folder.capacity` | `[defaults]` | a whole number, at least 1 | folder | Cr | The service's --capacity. |
 | `folder.spawn` | `[defaults]` | `same-dir`, `worktree` or `session` | folder | Cr | The service's --spawn. |
+| `folder.create_session` | `false` | `true` or `false` | folder | Cr | On: the folder's service opens a session of its own when it starts. Off: the folder starts with none. |
 | `folder.service.extra_flags` | `[]` | a list of texts | folder | Cr | Other start options of the service, minus the blacklist and the options nestbox sets itself. |
 | `folder.backup.exclude` | `false` | `true` or `false` | folder | A | Leave the folder out of backups and summaries; its sessions are still listed. |
 | `folder.messaging.scope` | `[defaults]` | `host` or `folder` | folder | C | Where the folder's sessions may send: host, anywhere on this host; folder, only to their own folder, the entry and the scope pairs. |
@@ -356,13 +379,18 @@ One folder's own values. Set them with `--folder <name>`.
 
 ### `folder.subscribe`
 
-`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at the session's next turn. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.
+`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at your next turn there. A turn that a subagent's report or another session's message starts brings nothing in. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.
 
-A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (the next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).
+A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).
+
+`at`, a time of day or a list of them in this host's local time, holds a message until the next of them after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). The time itself starts nothing. Where several items match a message, the latest of their times counts.
 
 ```console
 # Bring the messages for a folder and its sessions into them.
 $ nestbox settings set folder.subscribe '["messages"]' --folder notes
+
+# Bring a folder's messages in, those from docs only after 18:00.
+$ nestbox settings set folder.subscribe '["messages", {from = "docs", at = "18:00"}]' --folder notes
 
 # Give each new session the text of one event while it is open.
 $ nestbox settings set folder.subscribe '[{kind = "event", code = "disk_low", when = "start"}]' --folder notes
@@ -408,9 +436,22 @@ $ nestbox settings set folder.capacity 4 --folder notes
 
 It says where a new session works. With `same-dir` all sessions share the folder's files, so their edits can meet. With `worktree` each has a git worktree of its own, which needs a git repository. With `session` the service holds one session only.
 
+Changed to or from `session`, the folder becomes another computer in the app once, as with `folder.create_session`.
+
 ```console
 # Give each new session of a folder its own worktree.
 $ nestbox settings set folder.spawn worktree --folder notes
+```
+
+### `folder.create_session`
+
+Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it. With the spawn mode `session` the service always starts with its one session.
+
+When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the folder with a session.
+
+```console
+# Have a session in a folder from its start.
+$ nestbox settings set folder.create_session true --folder notes
 ```
 
 ### `folder.service.extra_flags`
@@ -508,9 +549,10 @@ How much the host's inbox holds, and when status counts a message that is left l
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `inbox.capacity` | `10000` | a whole number, at least 1 | host | A | The number of messages the inbox holds before it refuses writes from sessions. |
-| `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Handled, skipped and expired messages are deleted after this. |
+| `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Handled, skipped, expired and failed messages are deleted after this. |
 | `inbox.claim_warn_after` | `"1d"` | a length of time | host | A | A message claimed and unfinished this long is counted in status. |
 | `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message unread this long is counted in status, without its sender or content. |
+| `inbox.waiting_notice_after` | `"off"` | a length of time, at least 1h, or `off` | host | A | When a subscribed message waits and you have not spoken there for this long, an open conversation asks whether to bring it in; off: never. |
 
 ### `inbox.capacity`
 
@@ -544,6 +586,19 @@ $ nestbox settings set inbox.claim_warn_after 6h
 ```console
 # Count an unread message only after three days.
 $ nestbox settings set inbox.unread_warn_after 3d
+```
+
+### `inbox.waiting_notice_after`
+
+An idle conversation shows a question with the number of messages, their senders and how long you have been silent, never their text, and does nothing before you answer. `Bring it in` brings them into that conversation, where they are handled. `Later` leaves them for your next turn, and you are not asked about them again. The question goes to the conversation the message is for, otherwise to the idle one of the folder with the smallest context, one question for a folder at a time. With no conversation open nothing is asked.
+
+It asks only about messages that `folder.subscribe` or `entry.subscribe` brings in in full at your next turn. A message held by `at` counts from its time on: with `1h` you are asked at 18:00 if you have not spoken in that folder for an hour. The setting counts for every folder that subscribes, day and night. Each question costs a turn that usually reads the conversation's whole context anew.
+
+In a folder whose permission mode is `bypassPermissions` Claude Code takes nestbox's line only with its setting `crossSessionInbound` at `accept`. nestbox sets that for such a service from its next start, as long as you have not set it yourself; messages that other sessions send there with Claude Code's own tools are then delivered too.
+
+```console
+# Be asked about messages that wait once you have been silent for twelve hours.
+$ nestbox settings set inbox.waiting_notice_after 12h
 ```
 
 ## limits

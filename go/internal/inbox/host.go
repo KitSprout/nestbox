@@ -34,7 +34,7 @@ func (h inboxSide) Send(o messaging.Out) (messaging.Sent, error) {
 		write = h.m.WriteReply
 	}
 	r, err := write(d)
-	return messaging.Sent{ID: r.ID, Delivery: r.Delivery, NotSupported: r.NotSupported}, err
+	return messaging.Sent{ID: r.ID, Delivery: r.Delivery, Next: r.Next, NotSupported: r.NotSupported}, err
 }
 
 func (h inboxSide) Lookup(id string) (messaging.Entry, error) {
@@ -79,15 +79,21 @@ func entryOf(c core.Core, tx *store.Tx, r record) (messaging.Entry, error) {
 		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: r.Target.Session,
 		ReadBy: r.ReadBy, ClaimedBy: r.ClaimedBy, TargetRemoved: r.TargetRemoved}
 	e.Addresses = Row{Status: r.Status}.withAddresses(core.SessionAddresses(c, tx)).SessionAddresses
-	if r.Source.Type == SourceSession {
+	switch r.Source.Type {
+	case SourceSession:
 		e.SenderID = r.Source.ID
+	case SourceExtension:
+		e.SenderID = r.Source.Address
 	}
 	for _, s := range r.Steps {
 		if s.What == stepState && s.State == StateSkipped && strings.HasPrefix(s.Note, noteOtherHost) {
 			e.NotSupported = true
 		}
+		if r.State == StateFailed && s.What == stepState && s.State == StateFailed {
+			e.Reason = s.Note
+		}
 	}
-	replies, err := query(tx, "m.reply_to = ?", r.ID)
+	replies, err := query(tx, "m.reply_to = ? AND m.kind = ?", r.ID, KindReply)
 	for _, rep := range replies {
 		e.Replies = append(e.Replies, rep.ID)
 	}

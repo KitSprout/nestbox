@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
@@ -60,6 +61,14 @@ func (s Services) CancelWait(folder string, kind whenidle.ActionKind, name strin
 // InvalidateSpecs says an input of the launch specs changed, so they are
 // assembled again and sent to the keeper when they differ.
 func (s Services) InvalidateSpecs() { s.h.w.stateDirty = true }
+
+// SpecPending reports whether a contributor of the folder's launch spec still
+// waits for something it needs: a service restarted meanwhile starts with the
+// spec the keeper holds already.
+func (s Services) SpecPending(folder string) bool {
+	_, why := s.h.w.buildSpec(folder)
+	return why != "" && why != noExecutable
+}
 
 // Keeper sends a message to the keeper; done, when not nil, gets its answer
 // (ack or output).
@@ -204,7 +213,7 @@ func (w *Warden) whenIdle(folder string, a whenidle.Action) {
 			return
 		}
 	}
-	wt := whenidle.Wait{Folder: folder, Action: a, Since: w.clk.Now()}
+	wt := whenidle.Wait{Folder: folder, Action: a, Since: clock.Calendar(w.clk.Now())} // told after days
 	w.saveWait(wt, func() {
 		for _, x := range w.waits[folder] {
 			if x.Same(a) {

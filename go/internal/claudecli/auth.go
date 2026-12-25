@@ -18,8 +18,9 @@ import (
 // MethodClaudeAI is the login method Remote Control needs.
 const MethodClaudeAI = "claude.ai"
 
-// Auth is the login state `claude auth status` reports. The account's e-mail
-// address and organisation id are kept only as hashes.
+// Auth is the login state `claude auth status` reports. The account is known
+// by the hashes of its e-mail address and its organisation's id; Owner says
+// whose it is in plain words.
 type Auth struct {
 	LoggedIn bool
 	Method   string // authMethod; Remote Control needs MethodClaudeAI
@@ -29,18 +30,37 @@ type Auth struct {
 	// EmailHash and OrgHash are the hex SHA-256 of the e-mail address
 	// (trimmed, lower case) and of the organisation id; "" when not given.
 	EmailHash, OrgHash string
+	Owner              Owner
+}
+
+// Owner is whose a login is, as Claude Code gives it, each "" when it does
+// not. It is for the login query and the report of the host alone; everything
+// else goes by the hashes. The plan is not among it: what this command says of
+// it is that of the time of the login, and one word for several plans.
+type Owner struct {
+	Email        logx.Secret // no log line shows it
+	Organization string      // its name
 }
 
 // Valid reports whether the login is one Remote Control can use: logged in
 // with claude.ai.
 func (a Auth) Valid() bool { return a.LoggedIn && a.Method == MethodClaudeAI }
 
-// AuthStatus runs `claude auth status --json` for the login state and the
-// account, then `claude auth status --text` for the window in which the login
-// ends. Exit code 1 with loggedIn false is a logged-out state, not an error.
-// A window that cannot be read is unknown, not an error; a failed, timed-out
-// or unreadable JSON read is an error, which is not an invalid login.
-func (c *CLI) AuthStatus(ctx context.Context) (Auth, error) {
+// Account names the login's account and tells nothing of it; "" when no
+// address was given. One address can have an account of its own and one in an
+// organisation, each with a quota of its own, so the name is made of both.
+func (a Auth) Account() string {
+	if a.EmailHash == "" || a.OrgHash == "" {
+		return a.EmailHash
+	}
+	return hash(a.EmailHash + a.OrgHash)
+}
+
+// Login runs `claude auth status --json` for the login state and the account.
+// Exit code 1 with loggedIn false is a logged-out state, not an error; a
+// failed, timed-out or unreadable read is an error, which is not an invalid
+// login. Of the window in which the login ends it has the later end at most.
+func (c *CLI) Login(ctx context.Context) (Auth, error) {
 	res, err := c.run(ctx, runSpec{args: []string{"auth", "status", "--json"}, timeout: commandTimeout})
 	if err != nil {
 		return Auth{}, err
@@ -52,8 +72,15 @@ func (c *CLI) AuthStatus(ctx context.Context) (Auth, error) {
 	if err != nil {
 		return Auth{}, fmt.Errorf("auth status --json: %w", err)
 	}
-	if !a.LoggedIn {
-		return a, nil
+	return a, nil
+}
+
+// AuthStatus is Login, then `claude auth status --text` for the window in
+// which the login ends. A window that cannot be read is unknown, not an error.
+func (c *CLI) AuthStatus(ctx context.Context) (Auth, error) {
+	a, err := c.Login(ctx)
+	if err != nil || !a.LoggedIn {
+		return a, err
 	}
 	text, err := c.run(ctx, runSpec{args: []string{"auth", "status", "--text"}, timeout: commandTimeout})
 	if err != nil {
@@ -109,12 +136,19 @@ func parseAuth(out []byte) (Auth, error) {
 	}
 	if e, ok := stringField(doc, "email"); ok {
 		a.EmailHash = hash(strings.ToLower(strings.TrimSpace(e)))
+		a.Owner.Email = logx.Secret(strings.TrimSpace(e))
 	}
 	if o, ok := stringField(doc, "orgId"); ok {
-		a.OrgHash = hash(strings.TrimSpace(o))
+		a.OrgHash = HashID(o)
 	}
+	name, _ := stringField(doc, "orgName")
+	a.Owner.Organization = strings.TrimSpace(name)
 	return a, nil
 }
+
+// HashID is the hash nestbox keeps of an id Claude Code gives, as
+// Auth.OrgHash is of the organisation's; "" of none.
+func HashID(id string) string { return hash(strings.TrimSpace(id)) }
 
 func hash(s string) string {
 	if s == "" {
@@ -122,6 +156,22 @@ func hash(s string) string {
 	}
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+// ShortName is an account as nestbox shows it: the first eight digits of its
+// hash; "" when it is none.
+func ShortName(account string) string {
+	h := strings.ToLower(account)
+	if len(h) < 8 {
+		return ""
+	}
+	h = h[:8]
+	for _, r := range h {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return ""
+		}
+	}
+	return h
 }
 
 // windowPresent finds a line about the login's end, readable or not.

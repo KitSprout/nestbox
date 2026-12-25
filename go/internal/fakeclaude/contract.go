@@ -105,6 +105,14 @@ var helpModes = regexp.MustCompile(`\((acceptEdits[^)]*)\)`)
 // spawnModes are the --spawn modes the help lists.
 var spawnModes = regexp.MustCompile(`Spawn mode: ([a-z, -]+)`)
 
+// The options of a service that starts without a session of its own. The help
+// (2.1.352) does not list keepEnvironment; the program's text holds it, with
+// the refusal below.
+const (
+	noFirstSession  = "--no-create-session-in-dir"
+	keepEnvironment = "--keep-environment"
+)
+
 // checkOptions reads remote-control's arguments as the real program does:
 // an option its help does not define, a value missing, or a permission or
 // spawn mode it does not list refuses the start. It returns the error the
@@ -113,6 +121,12 @@ var spawnModes = regexp.MustCompile(`Spawn mode: ([a-z, -]+)`)
 // memory, not verified).
 func checkOptions(help string, args []string) string {
 	opts := helpOptions(help)
+	if contains(args, keepEnvironment) {
+		if !contains(args, noFirstSession) {
+			return "Error: --keep-environment cannot be used without --no-create-session-in-dir.\nRemove it from the command."
+		}
+		opts[keepEnvironment] = option{}
+	}
 	var modes, spawns []string
 	if m := helpModes.FindStringSubmatch(help); m != nil {
 		modes = strings.Split(strings.ReplaceAll(m[1], " ", ""), ",")

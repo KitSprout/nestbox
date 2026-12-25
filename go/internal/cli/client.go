@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
+	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/textfmt"
 )
@@ -29,6 +30,9 @@ const (
 	// confirmAnswerTimeout bounds the answer to a confirmation, which the
 	// warden answers only once the change is applied.
 	confirmAnswerTimeout = 10 * time.Minute
+	// reportAnswerTimeout bounds an answer that waits for the tokens to be
+	// counted and for an extension's program to end.
+	reportAnswerTimeout = time.Hour
 )
 
 // socketClient talks to the warden's socket, one connection for each
@@ -46,8 +50,11 @@ func NewClient(l layout.Layout) console.Client { return socketClient{l, clock.Re
 
 func (c socketClient) Call(req api.Request) (api.Response, error) {
 	wait := answerTimeout
-	if req.Op == opConfirm {
+	switch req.Op {
+	case opConfirm:
 		wait = confirmAnswerTimeout
+	case extension.OpReport, extension.OpReportSend, extension.OpReportTried:
+		wait = reportAnswerTimeout
 	}
 	// The wait for the answer is counted from the start of the request; the
 	// connect has its own, shorter bound inside it.

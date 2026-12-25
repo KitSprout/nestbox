@@ -142,8 +142,9 @@ type Event struct {
 	Held bool
 }
 
-// NeedsUser reports whether the user must act on the event.
-func (e Event) NeedsUser() bool { return e.Kind == Action }
+// NeedsUser reports whether the user must act on the event now: one that
+// ended or was acknowledged waits for nobody.
+func (e Event) NeedsUser() bool { return e.Kind == Action && e.State == Open }
 
 // Output receives each new action event once it is stored. Its
 // error is logged, not returned to the module that emitted the event.

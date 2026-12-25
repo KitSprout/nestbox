@@ -268,6 +268,15 @@ func (l Layout) Extension(name string) string     { return l.data("extensions", 
 func (l Layout) ExtensionRecord(n string) string  { return l.data("extensions", n, "record.json") }
 func (l Layout) ExtensionLock(name string) string { return l.data("extensions", name, "lock") }
 
+// ExtensionFailure holds why the last item of the inbox could not be handed
+// to the extension.
+func (l Layout) ExtensionFailure(name string) string {
+	return l.data("extensions", name, "failure.json")
+}
+
+// ExtensionReport holds how far the report of the host is with the extension.
+func (l Layout) ExtensionReport(name string) string { return l.data("extensions", name, "report.json") }
+
 func (l Layout) ExtensionVersion(name, version string) string {
 	return l.data("extensions", name, "versions", version)
 }
@@ -369,9 +378,10 @@ func (l Layout) GlobalConfig() string {
 }
 
 // ClaudeBridgeSpawn and ClaudeChildLogs are folders Claude Code writes for
-// service sessions outside the data location; nestbox only measures them.
+// service sessions outside the data location; nestbox only measures them. The
+// copies of sessions go under the home's .claude wherever the config folder is.
 func (l Layout) ClaudeBridgeSpawn() string { return filepath.Join(l.ConfigDir, "bridge-spawn") }
-func (l Layout) ClaudeChildLogs() string   { return filepath.Join(l.ConfigDir, "child-logs") }
+func (l Layout) ClaudeChildLogs() string   { return filepath.Join(l.Home, ".claude", "child-logs") }
 
 // ClaudeProjectDir is Claude Code's projects/ folder for a working folder:
 // Claude Code names it after the path with every character other than ASCII
@@ -389,8 +399,10 @@ func (l Layout) ClaudeProjectDir(folder string) string {
 	return filepath.Join(l.ConfigDir, "projects", string(b))
 }
 
-// BridgePointer is the file a service reads to register back as the same
-// computer.
-func (l Layout) BridgePointer(folder string) string {
-	return filepath.Join(l.ClaudeProjectDir(folder), "bridge-pointer.json")
+// BridgePointers are the files a service reads to register back as the same
+// computer: one for a service that starts with a session, and one for a
+// service that starts with none and keeps its environment.
+func (l Layout) BridgePointers(folder string) []string {
+	dir := l.ClaudeProjectDir(folder)
+	return []string{filepath.Join(dir, "bridge-pointer.json"), filepath.Join(dir, "bridge-pointer.host.json")}
 }

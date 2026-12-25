@@ -154,6 +154,28 @@ func TestAnEventStatesHostFolderWhatHappenedAndWhatToDo(t *testing.T) {
 	}
 }
 
+func TestAnEventNeedsTheUserOnlyWhileItIsOpen(t *testing.T) {
+	e := newEnv(t)
+	resolved := e.emit(t, codeDown, events.Occurrence{Folder: "web", What: "The service of web is offline."})
+	acked := e.emit(t, codeLogin, events.Occurrence{What: "The login expires in 7 days.", ToDo: "Renew it."})
+	for _, id := range []int64{resolved, acked} {
+		if ev := find(t, e.list(t, true), id); !ev.NeedsUser() {
+			t.Errorf("an open action event does not need the user: %+v", ev)
+		}
+	}
+	if n, err := e.s.Resolve(ctx, codeDown, "web", ""); err != nil || n != 1 {
+		t.Fatalf("resolved %d, %v", n, err)
+	}
+	if err := e.s.Ack(ctx, acked, "terminal"); err != nil {
+		t.Fatal(err)
+	}
+	for id, state := range map[int64]events.State{resolved: events.Resolved, acked: events.Acknowledged} {
+		if ev := find(t, e.list(t, true), id); ev.State != state || ev.NeedsUser() {
+			t.Errorf("a closed event is %q, needs the user: %v", ev.State, ev.NeedsUser())
+		}
+	}
+}
+
 func TestARepeatedOccurrenceUpdatesTheOpenEventInsteadOfOpeningAnother(t *testing.T) {
 	e := newEnv(t)
 	first := e.emit(t, codeLogin, events.Occurrence{What: "The login expires in 7 days.", ToDo: "Renew it."})

@@ -304,13 +304,16 @@ func newestIn(path string, fi fs.FileInfo) time.Time {
 	return newest
 }
 
-// measureOutside adds up what Claude Code keeps under its config folder for
-// sessions that is not nestbox's to clean: the copies of sessions
-// (child-logs) and the working folders of service sessions
-// (bridge-spawn).
+// measureOutside adds up what Claude Code keeps for sessions that is not
+// nestbox's to clean: the copies of sessions (child-logs, under the home's
+// .claude) and the working folders of service sessions (bridge-spawn, under
+// the config folder). Where those are two folders the path names both.
 func measureOutside(lay layout.Layout, now time.Time) outsideFigures {
 	o := outsideFigures{Path: lay.ConfigDir, At: now}
-	n, err := dirBytes(filepath.Join(lay.ConfigDir, "child-logs"), filepath.Join(lay.ConfigDir, "bridge-spawn"))
+	if copies := filepath.Dir(lay.ClaudeChildLogs()); copies != lay.ConfigDir {
+		o.Path += " and " + copies
+	}
+	n, err := dirBytes(lay.ClaudeChildLogs(), lay.ClaudeBridgeSpawn())
 	if err != nil {
 		o.Err = true
 		return o

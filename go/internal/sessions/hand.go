@@ -78,6 +78,7 @@ func (m *Module) onHandSignal(s core.Signal) {
 		}
 		if s.Event == "UserPromptSubmit" && fromUser(sig, cv.transcript) {
 			cv.tr.countTurn(at)
+			cv.tr.SaidAt = at
 		}
 		cv.localID = str(in.SessionID)
 		if pid, err := strconv.Atoi(strings.TrimPrefix(s.Session, "pid:")); err == nil && strings.HasPrefix(s.Session, "pid:") {

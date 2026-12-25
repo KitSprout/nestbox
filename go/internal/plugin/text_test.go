@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
@@ -162,6 +163,9 @@ func TestTheTextHasTheSessionsAddressAndTitleFromWhatSessionsPublished(t *testin
 	if turn := w.text("web", "c1", plugin.OpTurnText); turn.Context != "" || turn.Title != "web/3 topic" {
 		t.Fatalf("turn %+v", turn)
 	}
+	if answer := w.text("web", "c1", plugin.OpAnswerText); answer != (plugin.TextReply{}) {
+		t.Fatalf("after an answer, where Claude Code takes no title: %+v", answer)
+	}
 	ask := w.text("web", "c2", plugin.OpSessionStartText)
 	if !strings.Contains(ask.Context, "box/web/4.") || !strings.Contains(ask.Context, `"web/4 <topic>"`) || ask.Title != "" {
 		t.Fatalf("%+v", ask)
@@ -207,5 +211,33 @@ func TestAPluginOlderThanServedGetsNoTextSoNoMessageIsDeliveredAndTheFolderIsMar
 	}
 	if !w.h.W.Facts().PluginBehind("web") {
 		t.Fatal("the folder is not marked as needing a restart")
+	}
+}
+
+func TestAnEventHeldToATimeOfDayIsToldAtTheFirstStartAfterIt(t *testing.T) {
+	clock := newWorld(t, nil).h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04")
+	w := newWorldWith(t, nil, subscribed(t, "defaults.subscribe = [{ kind = \"event\", when = \"start\", at = \""+clock+"\" }]\n", ""), "web")
+	w.emit(codeNeedsYou, "", "Needs the user.")
+	if got := w.text("web", "c1", plugin.OpSessionStartText).Context; got != "" {
+		t.Errorf("before the time:\n%s", got)
+	}
+	w.h.Advance(2 * time.Hour)
+	if got := w.text("web", "c1", plugin.OpSessionStartText).Context; !strings.Contains(got, "Needs the user.") {
+		t.Errorf("after it:\n%s", got)
+	}
+}
+
+func TestASessionsOwnItemsCountWithItsFoldersWhenItStartsAgain(t *testing.T) {
+	w := newWorldWith(t, nil, subscribed(t, "", "[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\nsubscribe = [\"events\"]\n"), "web", "docs")
+	clock := w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04")
+	w.own = map[string][]any{"held": {map[string]any{"kind": "event", "at": clock}}, "asks": {"events"}}
+	w.emit(codeNeedsYou, "", "Needs the user.")
+	if got := w.text("web", "held", plugin.OpSessionStartText).Context; got != "" {
+		t.Errorf("its own time does not hold the event:\n%s", got)
+	}
+	for folder, session := range map[string]string{"web": "other", "docs": "asks"} {
+		if got := w.text(folder, session, plugin.OpSessionStartText).Context; !strings.Contains(got, "1 open event ") {
+			t.Errorf("%s in %s:\n%s", session, folder, got)
+		}
 	}
 }

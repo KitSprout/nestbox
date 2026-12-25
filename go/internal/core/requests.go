@@ -7,6 +7,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/fsx"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 
@@ -252,7 +253,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		return
 	}
 	if !decl.MayCall(caller.Class, op.Kind, call.TTY) {
-		w.refuse(call, op, "caller", w.callerError(caller, op.Kind))
+		w.refuse(call, op, "caller", w.callerError(op))
 		return
 	}
 	if op.Kind == decl.HookRequest || op.Kind == decl.ToolCall {
@@ -286,16 +287,36 @@ func (w *Warden) run(call *Call, op decl.Op) {
 }
 
 // callerError says why the caller may not make the call and where it can.
-func (w *Warden) callerError(c Caller, kind decl.OpKind) *api.Error {
-	switch kind {
-	case decl.HookRequest, decl.ToolCall:
-		return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed,
-			Message: "Only the hook program and the tool process of a session nestbox started send this."}
-	case decl.Change:
-		return change.NotAllowed()
+func (w *Warden) callerError(op decl.Op) *api.Error {
+	text := "Only the hook program and the tool process of a session nestbox started send this."
+	if op.Kind != decl.HookRequest && op.Kind != decl.ToolCall {
+		text = Refusal(w.decls, op)
 	}
-	return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed,
-		Message: "N" + decl.NotOwnTerminal[1:] + "; run it in your own terminal on the host."}
+	return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed, Message: text}
+}
+
+// Refusal is what a command refused outside a terminal of the user's own
+// answers: that it can be run there, and which tool does the same in a
+// session.
+func Refusal(decls []*decl.Decl, op decl.Op) string {
+	name := op.Name
+	if alias, ok := commandOpOf[name]; ok {
+		name = alias
+	}
+	text := "N" + decl.NotOwnTerminal[1:] + "; run it in your own terminal on the host"
+	for _, d := range decls {
+		for _, t := range d.Tools() {
+			switch {
+			case t.Op == name && (t.EntryOnly || op.Kind == decl.Change):
+				return text + ". In an entry session the tool " + t.Name + " does it."
+			case t.Op == name:
+				return text + ". In a session nestbox started the tool " + t.Name + " does it."
+			case slices.ContainsFunc(t.Kinds, func(k decl.ToolKind) bool { return slices.Contains(k.Ops, name) }):
+				return text + ", or ask in an entry session, where the tool " + t.Name + " does it."
+			}
+		}
+	}
+	return text + "."
 }
 
 // refuse answers a refusal: one log line naming the failed check (for plugin
@@ -388,7 +409,7 @@ func (w *Warden) toolCall(call *Call) {
 	op := w.ops[t.Op]
 	call.Tool, call.Op, call.args = t.Name, t.Op, a.Args
 	if call.Caller.Class != decl.ToolProcess {
-		w.refuse(call, op, "caller", w.callerError(call.Caller, decl.ToolCall))
+		w.refuse(call, op, "caller", w.callerError(w.ops[coredecl.OpToolCall]))
 		return
 	}
 	// A change is asked for only from the entry, whatever the tool's

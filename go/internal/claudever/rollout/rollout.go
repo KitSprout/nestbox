@@ -13,6 +13,8 @@ package rollout
 import (
 	"slices"
 	"time"
+
+	"nestbox/internal/clock"
 )
 
 // Stage is where a rollout stands.
@@ -42,6 +44,10 @@ const (
 	// ReasonUnreachable is the online verdict's reason for a service that
 	// cannot reach the service.
 	ReasonUnreachable = "unreachable"
+	// ReasonAlreadyServed is the online verdict's reason for a service that
+	// Claude Code refuses for now, as it still holds the folder as served
+	// (facts.ReasonAlreadyServed).
+	ReasonAlreadyServed = "already_served"
 )
 
 // State is a rollout in progress, stored by the module; the zero value is
@@ -58,7 +64,8 @@ type State struct {
 	Switched []string `json:"switched,omitempty"`
 	// Delayed are the folders told that their switch waits.
 	Delayed []string `json:"delayed,omitempty"`
-	// Waiting is when the folders not yet switched began to wait.
+	// Waiting is when the folders not yet switched began to wait, by the
+	// calendar: it is told after days.
 	Waiting   time.Time `json:"waiting"`
 	Reason    string    `json:"reason,omitempty"`
 	StartedAt time.Time `json:"started_at"`
@@ -71,7 +78,7 @@ type State struct {
 
 // New begins moving the services from previous onto version.
 func New(version, previous string, now time.Time) State {
-	return State{Version: version, Previous: previous, Stage: Canary, Waiting: now, StartedAt: now}
+	return State{Version: version, Previous: previous, Stage: Canary, Waiting: clock.Calendar(now), StartedAt: now}
 }
 
 // Over reports whether no rollout is in progress.
@@ -88,14 +95,17 @@ func (s State) VersionFor(folder, other string) string {
 
 // Folder is what the module observed of one enabled folder.
 type Folder struct {
-	Name    string
-	Entry   bool
-	Idle    bool
-	Running bool   // the keeper reports its service running
-	Version string // the version of the spec its service runs
-	Online  string // the online verdict's state
-	Reason  string // and its reason
-	Limited bool   // online on process and probe only
+	Name  string
+	Entry bool
+	Idle  bool
+	// Sessions says a session is open there: it comes back with the service,
+	// and its hooks show that the version still loads nestbox's plugin.
+	Sessions bool
+	Running  bool   // the keeper reports its service running
+	Version  string // the version of the spec its service runs
+	Online   string // the online verdict's state
+	Reason   string // and its reason
+	Limited  bool   // online on process and probe only
 	// Held says a hold keeps its service from starting: it is never picked,
 	// and the rollout does not wait for it; it takes the version in use at
 	// its next start.
@@ -240,7 +250,7 @@ func Step(s State, o Obs) (State, []Effect) {
 // judge looks at the switched folder being judged; done says it passed and
 // the next one may be picked.
 func judge(s State, f Folder, o Obs) (State, bool, []Effect) {
-	if f.HeldElsewhere || outage(s, f, o) {
+	if f.HeldElsewhere || f.Reason == ReasonAlreadyServed || outage(s, f, o) {
 		// Not the version's cause: the wait starts again once it is over.
 		s.At = o.Now
 		return s, false, nil
@@ -256,7 +266,7 @@ func judge(s State, f Folder, o Obs) (State, bool, []Effect) {
 		// Passed; a canary with no session at all passes once the wait
 		// is over, as nothing then shows its hooks failing.
 		if s.Stage == Canary {
-			s.Stage, s.Waiting = Rolling, o.Now
+			s.Stage, s.Waiting = Rolling, clock.Calendar(o.Now)
 		}
 		s.Moving, s.At = "", time.Time{}
 		return s, true, nil
@@ -308,8 +318,16 @@ func returns(s State, o Obs) []Effect {
 }
 
 // pick chooses the next folder to switch: an idle one (any one when the
-// switch is at once), and for the canary an ordinary folder before the entry.
+// switch is at once), and for the canary an ordinary folder before the entry,
+// one with a session first.
 func pick(stage Stage, rest []Folder, immediate bool) (string, bool) {
+	if stage == Canary {
+		for _, f := range rest {
+			if f.Idle && f.Sessions && !f.Entry {
+				return f.Name, true
+			}
+		}
+	}
 	for _, entryPass := range []bool{false, true} {
 		for _, f := range rest {
 			if (f.Idle || immediate) && (stage != Canary || f.Entry == entryPass) {

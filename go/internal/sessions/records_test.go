@@ -1,9 +1,13 @@
 package sessions_test
 
 import (
+	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/coretest"
 	"nestbox/internal/store"
 )
 
@@ -26,7 +30,43 @@ func TestOtherModulesReadTheRecordedSessionsThroughTheCore(t *testing.T) {
 		a.Kind == "" || a.Created.IsZero() || a.Updated.IsZero() {
 		t.Fatalf("records: %+v", got)
 	}
-	if b.Active || b.State != "ended" {
-		t.Fatalf("an ended session: %+v", b)
+	if b.Active || b.State != "ended" || b.Gone || !b.Ended.Equal(w.Clock.Now()) || !a.Ended.IsZero() {
+		t.Fatalf("an ended session: %+v, a running one: %+v", b, a)
+	}
+}
+
+func TestTheRecordOfASessionArchivedOrOfARemovedFolderSaysThatItDoesNotComeBack(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	var archived []string
+	w.c.On(core.OnNotify(core.NotifySessionArchived, core.Observe, func(d any) { archived = append(archived, d.(string)) }))
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.Signal("web", "cse_b", "SessionStart", nil)
+	w.Advance(5 * time.Second)
+	gone := func(id string) bool {
+		t.Helper()
+		var got []core.SessionRecord
+		if err := w.c.Tx(func(tx *store.Tx) (err error) { got, err = core.Sessions(w.c, tx); return }); err != nil {
+			t.Fatal(err)
+		}
+		return got[slices.IndexFunc(got, func(r core.SessionRecord) bool { return r.ID == id })].Gone
+	}
+	// Its process ends first, so its end is recorded before the archiving.
+	w.Signal("web", "cse_a", "SessionEnd", map[string]string{"reason": "other"})
+	if gone("cse_a") || len(archived) != 0 {
+		t.Fatalf("an end alone: gone %v, archived %v", gone("cse_a"), archived)
+	}
+	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_a.log"),
+		"[DEBUG] [print.ts] end_session received, reason=archived")
+	w.proc.Remove(700)
+	w.Advance(10 * time.Second)
+	if !gone("cse_a") || !slices.Equal(archived, []string{"cse_a"}) {
+		t.Fatalf("archived: gone %v, archived %v", gone("cse_a"), archived)
+	}
+	w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "web"})
+	w.Settle()
+	if !gone("cse_b") {
+		t.Fatal("a removed folder's session comes back")
 	}
 }

@@ -39,7 +39,9 @@ func install(t *testing.T, name, dir string, settings map[string]string) *Instal
 	return x
 }
 
-// script writes an extension whose one command "go" runs a shell script.
+// script writes an extension whose one command "go" runs a shell script. A
+// parallel test calls t.Parallel after it: on Linux a program just written
+// cannot be started while another test's new process still holds it open.
 func script(t *testing.T, body, extra string) *Installed {
 	t.Helper()
 	dir := t.TempDir()
@@ -66,6 +68,7 @@ func run(x *Installed, name string, v Values) Run {
 // The example works on every platform nestbox runs on, with names and texts
 // a shell would trip over.
 func TestTheExampleKeepsNotes(t *testing.T) {
+	t.Parallel()
 	notes := filepath.Join(t.TempDir(), "my 'own' notes")
 	x := install(t, "notes", example, map[string]string{"dir": notes})
 	do := func(name string, flags map[string]string, args ...string) Result {
@@ -127,6 +130,7 @@ func TestTheProgramGetsItsArgumentsInOneOrder(t *testing.T) {
 	x := script(t, `printf '%s|' "$@"; printf '\n%s|%s|%s|%s|%s|%s' "$NESTBOX_EXT_ARG_TO" "$NESTBOX_EXT_ARG_ALL" "${NESTBOX_EXT_ARG_WORDS-unset}" "$NESTBOX_EXT_CALLER" "$NESTBOX_EXT_NAME" "${NESTBOX_EXT_FOLDER-none}"; pwd -P >&2`,
 		`, "args": [{"name": "n", "brief": "b", "type": "number"}, {"name": "words", "brief": "b", "optional": true, "many": true}],
 		"flags": [{"name": "to", "brief": "b", "type": "path"}, {"name": "all", "brief": "b", "type": "switch"}, {"name": "since", "brief": "b"}]`)
+	t.Parallel() // once the script is written, see script
 	c := x.Manifest.Commands[0]
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	v, err := c.Bind(map[string]string{"to": "~/a b", "all": On, "since": "2d"}, []string{"5", "--x", "~/y"},
@@ -177,8 +181,18 @@ func TestBindNamesWhatIsWrong(t *testing.T) {
 }
 
 func TestTheExitCodesOfAProgram(t *testing.T) {
+	// One script for all: macOS takes a moment to check each new one.
+	x := script(t, `eval "$(cat "$NESTBOX_EXT_DATA/how")"`+"\n", "")
+	t.Parallel() // once the script is written, see script
+	how := filepath.Join(x.lay.ExtensionData("demo"), "how")
+	if err := os.MkdirAll(filepath.Dir(how), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for code, want := range map[string]int{"exit 0": 0, "exit 2": 2, "exit 3": 3, "exit 4": 1, "exit 5": 1, "exit 6": 6, "exit 7": 7, "exit 42": 1, "kill -9 $$": 1} {
-		if res, err := run(script(t, code, ""), "go", Values{}).Do(context.Background()); err != nil || res.Code != want {
+		if err := os.WriteFile(how, []byte(code), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := run(x, "go", Values{}).Do(context.Background()); err != nil || res.Code != want {
 			t.Errorf("%s: %+v %v, want %d", code, res, err, want)
 		}
 	}
@@ -207,7 +221,7 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 		t.Errorf("the program the script started still runs")
 	}
 	started := func() {
-		for range 500 {
+		for range 3000 { // a host may hold a new file's first start for seconds
 			if _, err := os.Stat(up); err == nil {
 				return
 			}

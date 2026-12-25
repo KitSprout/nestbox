@@ -15,6 +15,8 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
+	"nestbox/internal/inbox/handover"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -56,7 +58,7 @@ func when(s string, now time.Time) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration (2h, 3d)", s)
 }
 
-var allStates = []string{StateUnread, StateRead, StateInProgress, StateDone, StateSkipped, StateExpired}
+var allStates = []string{StateUnread, StateRead, StateInProgress, StateDone, StateSkipped, StateExpired, StateFailed}
 
 // listOp lists messages, and the open action events with the host as
 // their target. A session sees its own folder's messages unless it
@@ -100,6 +102,7 @@ func (m *Module) listOp(call *core.Call) {
 	var list []record
 	var open []events.Event
 	var addresses, titles map[string]string
+	next := map[string]*extension.Next{}
 	err = m.c.Tx(func(tx *store.Tx) error {
 		var w string
 		var args []any
@@ -109,7 +112,7 @@ func (m *Module) listOp(call *core.Call) {
 		case a.All:
 			w, args = inStates(allStates...)
 		default:
-			w, args = inStates(unhandled...)
+			w, args = inStates(append([]string{StateFailed}, unhandled...)...)
 		}
 		if folder != "" {
 			w += " AND m.target_folder = ?"
@@ -128,6 +131,13 @@ func (m *Module) listOp(call *core.Call) {
 			return err
 		}
 		addresses, titles = core.SessionNames(m.c, tx)
+		p, err := m.planner(tx)
+		if err != nil {
+			return err
+		}
+		for _, r := range list {
+			next[r.ID] = p.of(r)
+		}
 		if a.State == "" {
 			// --all lists the ended action events too, as it does the
 			// ended messages.
@@ -149,7 +159,9 @@ func (m *Module) listOp(call *core.Call) {
 		rows = append(rows, eventRow(e, m.c.Host()))
 	}
 	for _, r := range list {
-		rows = append(rows, listRow(r).withNames(addresses, titles))
+		row := listRow(r).withNames(addresses, titles)
+		row.Next = next[r.ID]
+		rows = append(rows, row)
 	}
 	if a.All {
 		slices.Reverse(rows)
@@ -197,12 +209,31 @@ func listText(r ListReply) string {
 			claimed = ", claimed by " + row.sessionName(row.ClaimedBy)
 		}
 		fmt.Fprintf(&b, "%s [%s] from %s to %s at %s%s: %s\n", row.ID, row.State, row.sender(), row.To,
-			textfmt.Time(row.CreatedAt, time.Local), claimed, row.Text)
+			textfmt.Time(row.CreatedAt, time.Local), claimed+nextText(row.Next), row.Text)
 	}
 	if r.Truncated {
 		fmt.Fprintf(&b, "... %d more (a larger limit shows more)\n", r.Total-len(r.Messages))
 	}
 	return b.String()
+}
+
+// nextText is the step planned for a message, for a list in text.
+func nextText(n *extension.Next) string {
+	switch {
+	case n == nil:
+		return ""
+	case n.What == extension.NextTurn:
+		return ", next: comes in at the user's next turn"
+	case n.What == extension.NextSession:
+		return ", next: comes in at a new session"
+	case n.What == extension.NextAfter:
+		return ", next: held back until " + textfmt.Time(*n.At, time.Local)
+	case n.What == extension.NextExpires:
+		return ", next: held back, and expires at " + textfmt.Time(*n.At, time.Local)
+	case n.At != nil:
+		return ", next: handed to its extension again at " + textfmt.Time(*n.At, time.Local)
+	}
+	return ", next: handed to its extension"
 }
 
 // fullText is one message as text, for a tool's call.
@@ -220,6 +251,9 @@ func fullText(row Row) string {
 		fmt.Fprintf(&b, "claimed by %s\n", row.sessionName(row.ClaimedBy))
 	}
 	b.WriteString("\n" + row.Body + "\n")
+	for _, rep := range row.Replies {
+		fmt.Fprintf(&b, "\nreply %s from %s at %s: %s\n", rep.ID, rep.From, textfmt.Time(rep.At, time.Local), rep.Text)
+	}
 	return b.String()
 }
 
@@ -233,11 +267,15 @@ func (m *Module) update(call *core.Call, id string, fn func(r *record) *api.Erro
 		if err != nil {
 			return err
 		}
+		before := r.State
 		if refused = fn(&r); refused != nil {
 			return nil
 		}
 		out = r
-		return saveStatus(tx, r)
+		if r.State == before {
+			return saveStatus(tx, r) // it ended earlier, or goes on as it was
+		}
+		return m.saveEnding(tx, r)
 	})
 	switch {
 	case err == errNoMessage:
@@ -270,6 +308,8 @@ func (m *Module) readOp(call *core.Call) {
 	r, ok := m.update(call, a.ID, func(r *record) *api.Error {
 		switch {
 		case session == "":
+		case (r.State == StateUnread || r.State == StateRead) && forSession(*r, session, folder) && m.closesWhenHad(r.Message, folder):
+			hadWhole(r, session, m.c.Now())
 		case r.State == StateUnread && forSession(*r, session, folder):
 			markRead(r, session, m.c.Now())
 		case !slices.Contains(r.ReadBy, session):
@@ -282,7 +322,22 @@ func (m *Module) readOp(call *core.Call) {
 	if !ok {
 		return
 	}
-	m.answer(call, m.named(rowOf(r)))
+	row := m.withReplies(m.named(rowOf(r)))
+	_ = m.c.Tx(func(tx *store.Tx) error { row.Next = m.nextOf(tx, r); return nil })
+	m.answer(call, row)
+}
+
+// withReplies adds the replies to the row's message.
+func (m *Module) withReplies(row Row) Row {
+	_ = m.c.Tx(func(tx *store.Tx) error {
+		replies, err := query(tx, "m.reply_to = ? AND m.kind = ?", row.ID, KindReply)
+		for _, rep := range replies {
+			row.Replies = append(row.Replies, ReplyRef{ID: rep.ID, From: fromText(rep.Message), At: rep.CreatedAt,
+				Text: firstWords(rep.Body, inboxTextChars)})
+		}
+		return err
+	})
+	return row
 }
 
 // named is the row with its sender's title and the addresses of the sessions
@@ -327,11 +382,18 @@ func (m *Module) markOp(call *core.Call) {
 			return refusedErr("Message %s expired; it can only be deleted.", r.ID)
 		}
 		r.setState(a.State, by, m.c.Now(), "")
+		if a.State == StateUnread && r.Target.Type == TargetExtension {
+			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew
+		}
 		return nil
 	})
 	if !ok {
 		return
 	}
+	if r.Target.Type == TargetExtension {
+		m.armExpiry()
+	}
+	m.marked(r)
 	m.closeFullIfRoom()
 	reply := MarkReply{ID: r.ID, State: r.State}
 	if call.Tool != "" {
@@ -364,6 +426,8 @@ func (m *Module) claimOp(call *core.Call) {
 	now := m.c.Now()
 	r, ok := m.update(call, a.ID, func(r *record) *api.Error {
 		switch {
+		case r.Target.Type == TargetExtension:
+			return noClaim(r)
 		case r.State == StateInProgress && r.ClaimedBy == session:
 			return nil
 		case r.State == StateInProgress:
@@ -403,7 +467,7 @@ func (m *Module) reassignOp(call *core.Call) {
 		return
 	}
 	if call.Tool != "" {
-		call.Reply(fmt.Sprintf("Message %s was handed over to %s; delivery: %s.", reply.ID, a.To, reply.Delivery))
+		call.Reply(fmt.Sprintf("Message %s was handed over to %s; delivery: %s%s.", reply.ID, a.To, reply.Delivery, nextText(reply.Next)))
 		return
 	}
 	call.Reply(reply)
@@ -417,11 +481,13 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 	var out WriteReply
 	var refusal *Refusal
 	var expired bool
+	var was record
 	err := m.c.Tx(func(tx *store.Tx) error {
 		r, err := get(tx, id)
 		if err != nil {
 			return err
 		}
+		was = r
 		if expired = r.State == StateExpired; expired {
 			return nil
 		}
@@ -434,7 +500,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		case !ok || t.otherHost:
 			refusal = &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s.", to)}
 			return nil
-		case t.Type == TargetNone:
+		case t.Type == TargetNone || t.Type == TargetExtension:
 			refusal = &Refusal{Reason: ReasonTargetUnknown, Message: "Name the folder or session to hand the message over to."}
 			return nil
 		case !anyCaller && !m.inScope(by.Folder, t.Folder):
@@ -447,16 +513,21 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 			who = "terminal"
 		}
 		r.step(Step{At: now, What: stepReassigned, By: who, Note: toText(r.Message) + " -> " + toText(Message{Target: t.Target})})
+		if r.Target.Type == TargetExtension && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
+			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
+		}
 		r.Target, r.TargetRemoved = t.Target, false
 		r.setState(StateUnread, who, now, "handed over")
 		r.UnreadSince = now
 		if err := saveStatus(tx, r); err != nil {
 			return err
 		}
-		out = WriteReply{ID: r.ID, Delivery: DeliveryWaits}
-		if m.subscribed(tx, r) {
-			out.Delivery = DeliverySubscribed
+		// Where it goes, nobody was asked about it yet.
+		if err := handover.Forget(tx, r.ID); err != nil {
+			return err
 		}
+		out = WriteReply{ID: r.ID, Next: m.nextOf(tx, r)}
+		out.Delivery = deliveryOf(out.Next)
 		return nil
 	})
 	if err == errNoMessage {
@@ -471,6 +542,8 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 	if refusal != nil {
 		return out, refusal
 	}
+	was.State = StateSkipped // for the extension it was for, it is gone
+	m.marked(was)
 	return out, nil
 }
 
@@ -491,7 +564,8 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 		call.Fail(refusedErr("A session subscribes for itself, with the tool inbox_subscribe."))
 		return
 	}
-	if _, err := events.ParseSubscriptions(a.Items); err != nil {
+	subs, err := events.ParseSubscriptions(a.Items)
+	if err != nil {
 		badArgs(call, "items: %v", err)
 		return
 	}
@@ -500,7 +574,8 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 		return
 	}
 	var items []any
-	err := m.c.Tx(func(tx *store.Tx) error {
+	all := subs // with its folder's and its other items
+	err = m.c.Tx(func(tx *store.Tx) error {
 		cur, err := ownItems(tx, session)
 		if err != nil {
 			return err
@@ -520,7 +595,11 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 			})
 		}
 		items = cur
-		return setOwnItems(tx, session, cur)
+		if err := setOwnItems(tx, session, cur); err != nil {
+			return err
+		}
+		all = m.subsOf(tx, call.Caller.Folder, session)
+		return nil
 	})
 	if err != nil {
 		call.FailErr(logx.Code(err, "db_write"))
@@ -529,10 +608,15 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 	if items == nil {
 		items = []any{}
 	}
+	m.ask.Look()
 	m.c.Log().Info("inbox.subscribe", "a session's own subscription changed", "session", session, "items", len(items))
 	if call.Tool != "" {
 		b, _ := json.Marshal(items)
-		call.Reply("This session's own subscription: " + string(b) + " (beside its folder's).")
+		text := "Subscribed by the session itself, in addition to its folder: " + string(b) + "."
+		if s := heldText(subs, all, "at the user's next turn", "when this session starts again"); add && s != "" {
+			text += " With at: " + s + "." + asksAt(m.c.Settings(), subs, all, "The user is asked once they have")
+		}
+		call.Reply(text)
 		return
 	}
 	call.Reply(SubscribeReply{Items: items})
@@ -593,11 +677,17 @@ func deletedOutcome(r confirm.Record) string {
 func (m *Module) applyDelete(a *change.Applying) {
 	var args IDArgs
 	_ = json.Unmarshal([]byte(a.Change.Content), &args)
-	if err := m.c.Tx(func(tx *store.Tx) error { return remove(tx, args.ID) }); err != nil {
+	var r record
+	if err := m.c.Tx(func(tx *store.Tx) error {
+		r, _ = get(tx, args.ID)
+		return remove(tx, args.ID)
+	}); err != nil {
 		a.Fail(err)
 		return
 	}
 	m.c.Log().Info("inbox.delete", "a message was deleted", "id", args.ID)
+	r.State = StateSkipped // it is gone, whatever it was
+	m.marked(r)
 	m.closeFullIfRoom()
 	a.Done()
 }
@@ -617,6 +707,7 @@ func renderRead(reply json.RawMessage, out decl.Out) error {
 			rows = append(rows, [2]string{label, v})
 		}
 	}
+	optional("Next", strings.TrimPrefix(nextText(r.Next), ", next: "))
 	optional("Labels", strings.Join(r.Labels, ", "))
 	optional("Reply to", r.ReplyTo)
 	if r.ClaimedBy != "" {
@@ -636,6 +727,13 @@ func renderRead(reply json.RawMessage, out decl.Out) error {
 	out.Fields(rows)
 	out.Blank()
 	out.Verbatim(r.Body)
+	if len(r.Replies) > 0 {
+		out.Blank()
+		out.Heading("Replies:")
+		for _, rep := range r.Replies {
+			out.Line(2, 4, rep.ID+"  "+textfmt.Time(rep.At, time.Local)+"  "+rep.From+"  "+rep.Text)
+		}
+	}
 	// The history is shown when it holds more than the write, which the
 	// lines above already say.
 	if len(r.Steps) > 1 || len(r.Steps) == 1 && r.Steps[0].What != stepWritten {

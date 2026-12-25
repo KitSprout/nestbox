@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/core"
 	"nestbox/internal/events"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -276,5 +277,6 @@ func (m *Module) archive(cv *session) {
 	delete(m.sessions, cv.id)
 	delete(m.arcChecked, cv.id)
 	m.publish(cv, "")
+	m.c.Notify(core.NotifySessionArchived, cv.id)
 	m.c.Log().Info("sessions.archive", "a session was archived", "session", cv.id, "address", cv.address)
 }

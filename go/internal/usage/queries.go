@@ -102,7 +102,7 @@ func (m *Module) historyOp(call *core.Call) {
 		Recording: m.recording()}
 	for _, s := range got {
 		l := loginOut(s.reading, "")
-		rep.Records = append(rep.Records, Record{ID: s.ID, Trigger: s.Trigger, Summary: summary(l), LoginOut: l})
+		rep.Records = append(rep.Records, Record{ID: s.ID, Trigger: s.Trigger, Summary: summary(l), LoginOut: l, Answer: s.Answer})
 	}
 	if asksText(call) {
 		call.Reply(historyText(rep, time.Local))

@@ -20,11 +20,12 @@ var ownFlags = map[string]string{
 	"--allow-dangerously-skip-permissions": "%s.permission_mode set to bypassPermissions",
 	"--capacity":                           "%s.capacity",
 	"--spawn":                              "%s.spawn",
-	"--session-id":                         "nothing: nestbox keeps one pre-created session per service",
-	"--continue":                           "nothing: nestbox keeps one pre-created session per service",
-	"-c":                                   "nothing: nestbox keeps one pre-created session per service",
-	"--create-session-in-dir":              "nothing: nestbox keeps one pre-created session per service",
-	"--no-create-session-in-dir":           "nothing: nestbox keeps one pre-created session per service",
+	"--session-id":                         "nothing: a service is not started on one session",
+	"--continue":                           "nothing: a service is not started on one session",
+	"-c":                                   "nothing: a service is not started on one session",
+	"--create-session-in-dir":              "%s.create_session",
+	"--no-create-session-in-dir":           "%s.create_session",
+	"--keep-environment":                   "%s.create_session",
 }
 
 // IsOwnFlag reports whether name is a service option nestbox sets itself.

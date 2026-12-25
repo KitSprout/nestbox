@@ -27,7 +27,8 @@ import (
 
 // scheduleCheck arms the periodic check: one update.check_interval after
 // the last one (at once when none ran), releaseCheckRetry after a failed
-// one. In off mode nothing is armed.
+// one, and no sooner than checkWait while one runs. In off mode nothing is
+// armed.
 func (m *Module) scheduleCheck() {
 	if m.checkTimer != nil {
 		m.checkTimer.Stop()
@@ -45,6 +46,9 @@ func (m *Module) scheduleCheck() {
 				at = retry
 			}
 		}
+	}
+	if soon := m.c.Now().Add(checkWait); m.checking && at.Before(soon) {
+		at = soon
 	}
 	m.checkTimer = m.c.At(at, core.Act, "selfupdate.periodic", func() {
 		m.checkTimer = nil
@@ -276,7 +280,7 @@ func fileSHA(path string) (string, error) {
 
 // checkDone records a check's outcome and acts on it.
 func (m *Module) checkDone(out checkOut, err error, requested bool) {
-	now := m.c.Now()
+	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
 	m.st.LastCheck = now
 	m.trialRefused = false
 	if err != nil {

@@ -99,6 +99,11 @@ func (m *Module) Start(c core.Core) error {
 		m.settle = true
 		c.Log().Info("login.start", "a renewal that did not end left a login backup; the next read settles it", "count", len(left))
 	}
+	if !m.changed {
+		// No change is waiting for an answer, so none may keep the next from
+		// opening an event.
+		c.Resolve(codeAccountChanged, "", "")
+	}
 	// The recorded state stands until the first read: the fact, the holds
 	// and the event agree with it.
 	switch m.state {
@@ -114,6 +119,8 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpRenewCode, m.codeOp)
 	c.Handle(OpRenewCancel, m.cancelOp)
 	c.Contribute(core.StatusPart(m.statusPart))
+	c.Contribute(core.AccountReader(accountsRead))
+	c.Contribute(core.ReportAccounts(m.reportAccounts))
 	c.On(core.OnNotify(core.NotifyLoginCheck, core.Observe, func(data any) {
 		if lc, ok := data.(core.LoginCheck); ok {
 			c.Log().Info("login.check", "a service's output asks for a login read", "folder", lc.Folder, "reason", lc.Reason)
@@ -228,6 +235,7 @@ func (m *Module) readDone(out readOut, err error) {
 		m.noteSettled(out.settled)
 		m.judge(out.auth)
 	}
+	m.c.Notify(core.NotifyLoginRead, nil)
 	if m.again {
 		m.read()
 	}
@@ -341,6 +349,8 @@ func (m *Module) onAcknowledged(data any) {
 	}
 	m.email, m.org, m.changed = m.auth.EmailHash, m.auth.OrgHash, false
 	m.save()
+	// The change is taken up, so its event lets go: the next change opens one.
+	m.c.Resolve(codeAccountChanged, "", "")
 	m.c.Log().Info("login.account", "the account change was acknowledged; the new account is recorded")
 }
 
@@ -436,6 +446,23 @@ func (m *Module) load() error {
 	})
 }
 
+// accountsRead are the accounts the login was read as.
+func accountsRead(tx *store.Tx) (out []core.AccountRead, err error) {
+	rows, err := tx.Query(`SELECT DISTINCT email_hash, org_hash FROM login_reads WHERE email_hash != '' ORDER BY 1, 2`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var a core.AccountRead
+		if err := rows.Scan(&a.EmailHash, &a.OrgHash); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // save records the read: a new row when anything but the time changed,
 // else the newest row's time; the account recorded stays in the newest row
 // read without a change of account.
@@ -449,6 +476,9 @@ func (m *Module) save() {
 		email, org = m.email, m.org
 	}
 	err := m.c.Tx(func(tx *store.Tx) error {
+		if err := m.saveOwner(tx); err != nil {
+			return err
+		}
 		var id int64
 		err := tx.QueryRow(`SELECT id FROM login_reads WHERE state = ? AND method = ? AND earlier = ? AND later = ?
 			AND email_hash = ? AND org_hash = ? AND account_changed = ? AND id = (SELECT max(id) FROM login_reads)`,
@@ -501,5 +531,5 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 }
 
 func (m *Module) statusOp(call *core.Call) {
-	call.Reply(StatusReply{Schema: schema, Host: m.c.Host(), Logins: []Entry{m.entry()}, Renewing: m.ren != nil})
+	call.Reply(StatusReply{Schema: schema, Host: m.c.Host(), Logins: []InUse{{Entry: m.entry(), Account: m.inUse()}}, Renewing: m.ren != nil})
 }

@@ -55,17 +55,3 @@ func runHostName(_ context.Context, st *state) error {
 	}
 	return fsx.WriteFile(path, out, layout.FileMode)
 }
-
-// hostName is the name this host has in addresses: the one
-// host.toml holds, else the one install was given.
-func (st *state) hostName() string {
-	var doc struct {
-		Name string `toml:"host_name"`
-	}
-	if src, err := os.ReadFile(st.cfg.Layout.HostSettings()); err == nil {
-		if _, err := toml.Decode(string(src), &doc); err == nil && doc.Name != "" {
-			return doc.Name
-		}
-	}
-	return st.cfg.HostName
-}

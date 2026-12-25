@@ -149,6 +149,13 @@ func (c *FakeClaude) AuthStatus(context.Context) (claudecli.Auth, error) {
 	return c.auth, c.err
 }
 
+// Login gives what AuthStatus gives: the tests' logins have their window.
+func (c *FakeClaude) Login(context.Context) (claudecli.Auth, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.auth, c.err
+}
+
 func (c *FakeClaude) Verify(_ context.Context, want claudecli.Version) (claudecli.Verified, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

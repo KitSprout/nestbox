@@ -158,7 +158,7 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		Sentence: settingSentence(t, targetText, old, now, timing, r.Caller.Class == decl.Terminal),
 		Timing:   timing, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
 		Lock: fmt.Sprintf("setting:%s:%s:%s", t.file.Name(), t.folder, t.path), Old: old, New: now}
-	if p.Notes = modeNotes(t, now); len(p.Notes) > 0 {
+	if p.Notes = append(modeNotes(t, now), startNotes(t, old, now)...); len(p.Notes) > 0 {
 		p.Lines = p.Notes
 	}
 	return p, nil
@@ -175,6 +175,29 @@ func modeNotes(t target, now string) []string {
 			"only at a terminal.")
 	}
 	return out
+}
+
+// startNotes say what comes with a change of whether a service starts with a
+// session, which the spawn mode session decides too.
+func startNotes(t target, old, now string) []string {
+	one := func(v string) bool { return v == `"session"` }
+	name, unless := t.key.Name(), ""
+	switch {
+	case strings.HasSuffix(name, ".create_session"):
+	case strings.HasSuffix(name, ".spawn") && one(old) != one(now):
+		unless = ", unless its create_session is on"
+	default:
+		return nil
+	}
+	what := "each service it reaches"
+	switch {
+	case t.folder != "":
+		what = t.folder
+	case t.service == core.EntryFolder:
+		what = "the entry"
+	}
+	return []string{fmt.Sprintf("Once applied, %s is offline for about five minutes and then another computer in the "+
+		"Claude app, without the sessions it has now%s.", what, unless)}
 }
 
 // settingSentence is what a terminal is asked about a setting: at the
@@ -195,8 +218,8 @@ func settingSentence(t target, targetText, old, now, timing string, terminal boo
 
 // settingOutcome is what is true of a setting once its change is applied:
 // "backup.destination is ~/backups.", "folder.subscribe is [messages] for
-// docs.".
-func settingOutcome(r confirm.Record) string {
+// docs.", and what the modules say of it.
+func (m *Module) settingOutcome(r confirm.Record) string {
 	var sc settingContent
 	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Key == "" {
 		return ""
@@ -205,7 +228,13 @@ func settingOutcome(r confirm.Record) string {
 	if short, ok := strings.CutPrefix(r.Target, "folder "); ok {
 		of = " for " + short
 	}
-	return fmt.Sprintf("%s is %s%s.", sc.Key, personValue(r.New), of)
+	out := fmt.Sprintf("%s is %s%s.", sc.Key, personValue(r.New), of)
+	if t, err := m.resolve(sc); err == nil { // the entry's key, where it was named as a folder
+		if s := m.c.SettingSays(t.key.Name(), t.folder); s != "" {
+			out += " " + s
+		}
+	}
+	return out
 }
 
 func orDefault(s string) string {
@@ -456,10 +485,22 @@ func (m *Module) watch(folder string, ap apply) {
 				m.endWatch(folder, cur)
 				return
 			}
+			if m.alreadyServed(folder) {
+				cur.Restarted = m.c.Now() // the wait runs again in full once the folder is let go
+				m.saveApply(folder, cur)
+				m.watch(folder, cur)
+				return
+			}
 			m.fallBack(folder, "the service did not come online within "+onlineWait.String())
 		}
 	})
 	m.applies[folder] = ap
+}
+
+// alreadyServed reports whether Claude Code refuses the folder's service for
+// now, whatever its start options.
+func (m *Module) alreadyServed(folder string) bool {
+	return m.c.Facts().Online(folder).Reason == facts.ReasonAlreadyServed
 }
 
 // onOnline ends the watch when the service came online with its new options.
@@ -495,6 +536,9 @@ func (m *Module) onService(ch facts.Change) {
 	m.applies[ch.Key] = ap
 	if !failedRun(sp) {
 		return // a run the keeper was asked to end, for a restart another module asked for
+	}
+	if m.alreadyServed(ch.Key) {
+		return
 	}
 	ap.Tries++
 	m.applies[ch.Key] = ap

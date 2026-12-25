@@ -1,7 +1,9 @@
 package inbox_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -17,7 +20,10 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/inbox"
+	"nestbox/internal/inbox/asking"
+	"nestbox/internal/inbox/handover"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 )
@@ -33,6 +39,17 @@ type world struct {
 	sessions []core.SessionRecord
 	kept     []core.Refused
 	keep     bool
+	// ends answers each item handed to an extension; handed are those given.
+	ends   func(handover.Task) extension.Outcome
+	handed []handover.Task
+	// talks are the sessions as conversations, by id; status is what Claude
+	// Code's own records say of them, and lines what was written to them.
+	talks  map[string]core.Talk
+	status map[string]string
+	lines  []string
+	deaf   bool   // no line can be written
+	turned string // a session that Claude Code's records give as busy from the second read on
+	reads  int
 }
 
 func (w *world) Name() string { return "world" }
@@ -46,9 +63,21 @@ func (w *world) Start(c core.Core) error {
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
 		return slices.Clone(w.sessions), nil
 	}))
+	c.Contribute(core.TalkReader(func(_ *store.Tx, folder string) (out []core.Talk, _ error) {
+		for _, s := range w.sessions {
+			if s.Folder == folder {
+				tk := w.talks[s.ID]
+				tk.ID, tk.LocalID, tk.Open = s.ID, s.LocalID, s.Active
+				tk.Idle = w.status[s.ID] == claudecli.SessionIdle
+				out = append(out, tk)
+			}
+		}
+		return out, nil
+	}))
 	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
 		return core.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
 	}))
+	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe, d.Env = "/c/claude", []string{"PATH=/usr/bin:/bin"} }))
 	if w.keep {
 		c.Contribute(core.KeepPart(func(r core.Refused) core.KeptRef {
 			w.kept = append(w.kept, r)
@@ -74,8 +103,32 @@ type opt struct {
 // and web listed and the settings given.
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
-	w := &world{t: t, keep: o.keep}
-	m := inbox.New()
+	w := &world{t: t, keep: o.keep, talks: map[string]core.Talk{}, status: map[string]string{}}
+	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudecli.OpenSession {
+		out := map[string]claudecli.OpenSession{}
+		for id, st := range w.status {
+			out[id] = claudecli.OpenSession{ID: id, Status: st, Socket: id}
+		}
+		if w.reads++; w.reads > 1 && w.turned != "" {
+			out[w.turned] = claudecli.OpenSession{ID: w.turned, Status: "busy", Socket: w.turned}
+		}
+		return out
+	}, Send: func(_ context.Context, socket, text string) error {
+		if w.deaf {
+			return errors.New("no such socket")
+		}
+		w.lines = append(w.lines, socket+" "+text)
+		return nil
+	}}), inbox.WithRunner(func(_ context.Context, t handover.Task, environ []string) extension.Outcome {
+		if len(environ) == 0 {
+			w.t.Error("an item was handed over without an environment")
+		}
+		w.handed = append(w.handed, t)
+		if w.ends != nil {
+			return w.ends(t)
+		}
+		return extension.Outcome{End: extension.Done}
+	}))
 	folders := o.folders
 	if folders == "" {
 		folders = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
@@ -135,9 +188,33 @@ func (w *world) end(id string) {
 	for i := range w.sessions {
 		if w.sessions[i].ID == id {
 			w.sessions[i].Active, w.sessions[i].State = false, "archived"
+			w.sessions[i].Ended, w.sessions[i].Gone = w.c.Now(), true
 		}
 	}
 	w.c.Publish(facts.SetSession(id, nil))
+	w.c.Notify(core.NotifySessionArchived, id)
+	w.h.Settle()
+}
+
+// stop ends a session that Claude Code can resume, as its service's stop
+// does; resume opens it again under its id and address.
+func (w *world) stop(id string)   { w.runs(id, false) }
+func (w *world) resume(id string) { w.runs(id, true) }
+
+func (w *world) runs(id string, active bool) {
+	for i := range w.sessions {
+		s := &w.sessions[i]
+		if s.ID != id {
+			continue
+		}
+		if active {
+			s.Active, s.State, s.Ended, s.Gone = true, "active", time.Time{}, false
+			w.c.Publish(facts.SetSession(id, &facts.Session{ID: id, Folder: s.Folder, Address: s.Address}))
+		} else {
+			s.Active, s.State, s.Ended = false, "ended", w.c.Now()
+			w.c.Publish(facts.SetSession(id, nil))
+		}
+	}
 	w.h.Settle()
 }
 
@@ -182,6 +259,14 @@ func (w *world) text(folder, session, event string) string {
 
 func (w *world) turn(folder, session string) string {
 	return w.text(folder, session, "UserPromptSubmit")
+}
+
+// prompt is a turn that begins with a prompt: the hook's signal, then the
+// text it asks for.
+func (w *world) prompt(folder, session, prompt string) string {
+	w.t.Helper()
+	w.h.Signal(folder, session, "UserPromptSubmit", map[string]string{"prompt": prompt})
+	return w.turn(folder, session)
 }
 
 // ack is the hook's report that the text reached Claude Code.

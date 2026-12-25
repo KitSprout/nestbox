@@ -312,11 +312,39 @@ $ nestbox events ack evt-1
 
 Extensions: programs of their own that add commands to nestbox.
 
+### `nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>]`
+
+Send a message into the inbox as an installed extension whose manifest has messages. It is run by the extension's program or a script of yours, as your user, and needs no terminal.
+
+The message goes to a folder you chose for the extension when you added it, or to a session of one; `--to` may be left out when you chose one folder. Where the folder subscribes to the extension, it comes into a conversation at your next turn there; otherwise it waits in the inbox. `--from` may be left out in a program nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON object with the same members is read from it.
+
+The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--text <text>` | the message's text; - reads it from standard input |
+| `--from <extension>` | the extension that sends, by the name it is installed under |
+| `--to <target>` | a folder chosen for the extension, or a session of one |
+| `--reply-to <id>` | the message this answers, sent to the extension by a session |
+| `--id <own-id>` | the extension's own id of the message; one id is taken once |
+| `--label <label>` | a label, for subscriptions and rules; it may be given more than once |
+| `--expires <time>` | when it expires unhandled: a time, or a duration from now |
+
+```console
+# Send a message to the folder chosen for the extension nightly.
+$ nestbox api send --from nightly --text "Backup failed: the disk is full"
+
+# Send to the folder notes, once for this id, valid for two days.
+$ nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"
+```
+
 ### `nestbox extensions`
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
 
-The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value) or when a command is turned off because it needs a newer nestbox; the reason says which.
+The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, or when a message or a report was not taken, which holds up nothing else; the reason says which.
 
 Kind: query.
 
@@ -416,6 +444,45 @@ Kind: query.
 $ nestbox extensions check ./notes
 ```
 
+### `nestbox report [--since <time>]`
+
+Show the report of this host as an extension that asks for it is given it, and which extensions get it. Nothing is sent.
+
+The report holds this host's name, your user name, your accounts with e-mail address, organisation and plan, their usage, the tokens used by hour, account and model, and each folder's days. It holds nothing of your conversations. `report.tokens` turns the count of the tokens off, `nestbox extensions set` the report of one extension.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--since <time>` | from this time or this long ago on; a day without it |
+
+```console
+# See what an extension with a report would be given now.
+$ nestbox report
+
+# Write the report of the last seven days as JSON.
+$ nestbox report --since 7d --json
+```
+
+### `nestbox report send <extension> [--since <time>]`
+
+Give an extension the report of a period once, for a receiver that lost what it had or to try an extension out.
+
+The reports by the interval go on as they were. It is refused for an extension whose report is off.
+
+The tokens are counted from the transcripts that are still there. Claude Code deletes old ones, after 30 days by default, so an older period can come back smaller than it was, and the receiver then keeps the smaller figures.
+
+Kind: action.
+
+| Option | Does |
+| --- | --- |
+| `--since <time>` | from this time or this long ago on; a day without it |
+
+```console
+# Give the extension ship the last three days again.
+$ nestbox report send ship --since 3d
+```
+
 ## folders
 
 The listed folders: add, remove, enable, disable, restart and expire them, and their daily record.
@@ -459,7 +526,7 @@ Kind: change.
 $ nestbox add ~/git/journal
 Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
 Continue? [y/N] y
-journal is online as studio/journal in the Claude app.
+journal is online in the Claude app: Code, Devices, this computer, journal.
 
 # List a folder under a name you choose and disable it after 30 days.
 $ nestbox add ~/git/site --name web --expires 30d --expire-action disable
@@ -637,16 +704,18 @@ List the inbox's unhandled messages and the open action events; --all adds the e
 
 A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.
 
+NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
+
 Ended messages are deleted after `inbox.finished_retention`.
 
 Kind: query.
 
-A list with the columns ID, STATE, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | only messages for this folder and its sessions |
-| `--state <state>` | only messages in this state: unread, read, in_progress, done, skipped or expired |
+| `--state <state>` | only messages in this state: unread, read, in_progress, done, skipped, expired or failed |
 | `--all` | include handled, skipped and expired messages |
 | `--since <time>` | only messages received from this time or this long ago |
 | `--until <time>` | only messages received up to this time or this long ago |
@@ -720,7 +789,7 @@ Kind: install.
 # Set up nestbox on this host.
 $ nestbox install
 Downloading Claude Code 2.1.345...
-nestbox is installed. The entry is online as studio/entry in the Claude app.
+nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
 
 # Use a folder of your own for the entry and keep the CLAUDE.md it has.
@@ -729,7 +798,7 @@ $ nestbox install --entry /work/nestbox-entry
 Overwrite /work/nestbox-entry/CLAUDE.md with nestbox's entry text? [y/N] n
 Kept your CLAUDE.md; the entry runs without nestbox's text.
 Downloading Claude Code 2.1.345...
-nestbox is installed. The entry is online as studio/entry in the Claude app.
+nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
 ```
 
@@ -787,14 +856,14 @@ The login the services use.
 
 ### `nestbox login`
 
-Show the login nestbox's services use: its state and the window in which it ends.
+Show the login nestbox's services use: its state, its account and the window in which it ends.
 
 An event reminds you before the end, on the days `login.remind_days` lists.
 
 Kind: query.
 
 ```console
-# See whether the login is valid and when it ends.
+# See whether the login is valid, whose it is and when it ends.
 $ nestbox login
 ```
 
@@ -949,12 +1018,14 @@ protect.files       = true
 
 FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
 entry    default          off      opus    -          host       -
-journal  acceptEdits      off      sonnet  messages   folder     accept
+journal  acceptEdits      off      sonnet  messages   folder     -
 
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.
 $ nestbox settings --folder journal
+warning: crossSessionInbound accept in ~/git/journal/.claude/settings.json has no effect; a folder's
+  own files can only make it stricter
 journal  ~/git/journal  Claude Code 2.1.345
 
 KEY                      VALUE          LEVEL
@@ -967,7 +1038,7 @@ enabledPlugins           4 plugins      user
 extraKnownMarketplaces   1 marketplace  user
 hooks                    1 hook         user
 modelSettings            1 key          user
-crossSessionInbound      accept         shared
+crossSessionInbound      -              -
 folder.subscribe         messages       folder
 folder.messaging.scope   folder         folder
 folder.peer_messages     request        -
@@ -1167,7 +1238,7 @@ The account usage, now and recorded.
 
 Show the account's usage: each quota's percent used and reset time, with when and from where it was read.
 
-A reading starts Claude Code once and asks for its `/usage`, which normally spends no usage; if a reading does, readings stop until the `usage_read_spent` event is acknowledged. A reading less than 30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai login.
+A reading starts Claude Code to see which account is logged in, then once more to ask for its `/usage`, which normally spends no usage; if a reading does, readings stop until the `usage_read_spent` event is acknowledged. A reading less than 30 seconds old is given again. It covers the whole account, not only this host, and needs a claude.ai login.
 
 Kind: query.
 

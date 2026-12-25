@@ -229,6 +229,8 @@ func (m *Module) fix(t target, step repair.Step) {
 			if step == repair.Download {
 				m.rep.failed[t.Version] = true
 			}
+		} else {
+			m.rereadKeeps(t.Version)
 		}
 		m.rep.suspect = true
 		m.checkFiles()

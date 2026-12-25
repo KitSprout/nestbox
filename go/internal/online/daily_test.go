@@ -58,11 +58,17 @@ type dayFixture struct {
 // lists folders that start disabled.
 func newDay(t *testing.T, loc *time.Location, disabled ...string) *dayFixture {
 	t.Helper()
+	return newDayOn(t, coretest.Options{}, loc, disabled...)
+}
+
+// newDayOn is newDay on a harness with the options o.
+func newDayOn(t *testing.T, o coretest.Options, loc *time.Location, disabled ...string) *dayFixture {
+	t.Helper()
 	w := &world{}
 	n := &netState{}
 	m := New(WithProbe(n.probe), WithLocation(loc))
 	sw := &switcher{enabled: map[string]bool{core.EntryFolder: true, "a": !slices.Contains(disabled, "a")}}
-	h := coretest.New(t, coretest.Options{}, w, sw, m)
+	h := coretest.New(t, o, w, sw, m)
 	w.idle(core.EntryFolder, "a")
 	h.Settle()
 	return &dayFixture{fixture: &fixture{t: t, h: h, w: w, net: n, m: m}, sw: sw}
@@ -269,12 +275,13 @@ func TestTimeTheWardenWasDownIsUnobservedAndNotOffline(t *testing.T) {
 	}
 }
 
-func TestAJumpOfTheClockWhileTheWardenRunsIsUnobserved(t *testing.T) {
+func TestTheTimeTheHostSleptIsUnobserved(t *testing.T) {
 	t.Parallel()
-	f := newDay(t, time.UTC)
+	f := newDayOn(t, coretest.Options{HostClock: true}, time.UTC)
 	f.online("a")
-	f.h.Clock.Advance(2 * time.Hour) // the host slept
-	f.h.Settle()
+	f.h.Advance(minutes(10))
+	f.h.Clock.Sleep(2 * time.Hour)
+	f.h.Advance(minutes(10))
 	row := f.mustRow("a", "2026-12-01")
 	near(t, "unobserved", row.UnobservedSeconds, 2*time.Hour, 2*time.Minute)
 }
@@ -796,5 +803,17 @@ func TestAStopAndStartOfTheSystemServiceCountsAsOnePlannedRestart(t *testing.T) 
 	row := f.mustRow("a", "2026-12-01")
 	if row.Restarts != 1 || row.UnplannedRestarts != 0 {
 		t.Fatalf("restarts %d, unplanned %d; want one planned", row.Restarts, row.UnplannedRestarts)
+	}
+}
+
+func TestAFolderAwayForWeeksOfSleepWarnsOfANewComputer(t *testing.T) {
+	t.Parallel()
+	f := newDayOn(t, coretest.Options{HostClock: true}, time.UTC)
+	f.online("a")
+	f.sw.set("a", false)
+	f.h.Settle()
+	f.h.Clock.Sleep(35 * 24 * time.Hour)
+	if got := f.h.W.Impact("a", core.ImpactEnable); len(got) != 1 || !strings.Contains(got[0], "35d") {
+		t.Fatalf("five weeks away: %v", got)
 	}
 }

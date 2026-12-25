@@ -193,6 +193,10 @@ func (m *Module) take(name, minimum string, requested bool) string {
 
 type fetched struct {
 	inst claudedist.Installed
+	// keeps is whether the version can keep an environment; keepsErr why its
+	// program file could not be read for it, which is no verdict on it.
+	keeps    bool
+	keepsErr error
 }
 
 // fetch downloads the version through its signed manifest and verifies it
@@ -208,10 +212,14 @@ func (m *Module) fetch(ctx context.Context, want claudecli.Version) (fetched, er
 	}
 	cl, err := m.newClaude(m.c, inst.Exe)
 	if err != nil {
-		return fetched{inst}, err
+		return fetched{inst: inst}, err
 	}
-	_, err = cl.Verify(ctx, want)
-	return fetched{inst}, err
+	if _, err := cl.Verify(ctx, want); err != nil {
+		return fetched{inst: inst}, err
+	}
+	r := fetched{inst: inst}
+	r.keeps, r.keepsErr = claudecli.KeepsEnvironment(ctx, inst.Exe)
+	return r, nil
 }
 
 // fetched records the download's outcome and starts the rollout of a
@@ -244,6 +252,7 @@ func (m *Module) fetched(name string, r fetched, err error) {
 		m.saveVersion(name)
 		return
 	}
+	m.setKeeps(name, r.keeps, r.keepsErr)
 	v.SHA, v.VerifiedAt = r.inst.SHA256, m.c.Now()
 	m.setVersion(name, rollout.StateVerified, "")
 	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true

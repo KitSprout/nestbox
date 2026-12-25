@@ -84,6 +84,7 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"null switch", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "secret": null}]`), `secret of setting "a" must be true or false`},
 		{"null default", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "switch", "default": null}]`), "must be true or false"},
 		{"leading zero", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "number", "choices": ["01", 2]}]`), "is no number"},
+		{"empty sender", top(`"brief": "b", "messages": {"subscribe": [{"kind": "message", "run": ["./x"], "from": ""}]}`), "must not be empty"},
 		{"empty program", top(`"brief": "b", "needs": {"programs": ["sh", ""]}`), "each of needs.programs must not be empty"},
 		{"program not text", top(`"brief": "b", "needs": {"programs": [1]}`), "each of needs.programs must be text"},
 		{"null type", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": null}]`), `type of setting "a" must be text`},
@@ -207,6 +208,20 @@ const example = "../../../examples/extensions/notes"
 func TestTheExampleCanBeInstalled(t *testing.T) {
 	r := Check(example, Host{Version: "0.3.0", Platform: "macos", LookPath: func(string) (string, error) { return "", errors.New("none") }})
 	if !r.OK() || len(r.Warnings) > 0 {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestTheExampleOfTheReportCanBeInstalled(t *testing.T) {
+	r := Check("../../../examples/extensions/post-report", Host{Version: "0.4.0", Platform: "linux", LookPath: func(string) (string, error) { return "/bin/x", nil }})
+	if !r.OK() || len(r.Warnings) > 0 || r.Manifest.Report == nil {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestTheExampleOfTheMessagesCanBeInstalled(t *testing.T) {
+	r := Check("../../../examples/extensions/jobs", Host{Version: "0.4.0", Platform: "linux", LookPath: func(string) (string, error) { return "/bin/x", nil }})
+	if !r.OK() || len(r.Warnings) > 0 || r.Manifest.Messages == nil || r.Manifest.Messages.Send == "" || !Takes(r.Manifest.Messages.Subscribe, TakesMessage) {
 		t.Errorf("%+v", r)
 	}
 }

@@ -335,10 +335,10 @@ func TestTheInstallCommandsJSONFormIsItsResultAsOneObject(t *testing.T) {
 			}}, args)
 		return got, out.String(), errOut.String()
 	}
-	code, out, _ := run(0, "nestbox is installed. The entry is online as studio/entry in the Claude app.", nil, "install", "--json")
+	code, out, _ := run(0, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.", nil, "install", "--json")
 	var doc map[string]string
 	if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || len(doc) != 1 ||
-		doc["message"] != "nestbox is installed. The entry is online as studio/entry in the Claude app." {
+		doc["message"] != "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry." {
 		t.Errorf("install --json: exit %d, stdout %q", code, out)
 	}
 	code, out, _ = run(api.ExitNotAllowed, "", errors.New("not from a terminal of your own"), "uninstall", "--json")

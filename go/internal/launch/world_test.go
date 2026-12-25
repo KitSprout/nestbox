@@ -31,6 +31,7 @@ type world struct {
 	c       core.Core
 	root    string
 	locator ccsettings.Locator
+	keeps   *bool // what the version module says of the Claude Code in use
 
 	mu       sync.Mutex
 	login    []string
@@ -47,6 +48,7 @@ func (s standIn) Start(c core.Core) error {
 	s.w.c = c
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		d.Exe, d.Cwd = "/c/claude", s.w.project(folder)
+		d.KeepsEnvironment = s.w.keeps
 	}))
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, f, s.w.busy[f]))
@@ -76,7 +78,7 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, root: root, busy: map[string]bool{}, login: baseLogin}
+	w := &world{t: t, root: root, busy: map[string]bool{}, login: baseLogin, keeps: new(bool)}
 	w.locator = ccsettings.Locator{UserSettings: filepath.Join(root, "user", "settings.json"),
 		ManagedDir: filepath.Join(root, "managed")}
 	if before != nil {

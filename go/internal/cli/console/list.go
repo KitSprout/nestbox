@@ -130,7 +130,7 @@ func (r *Run) table(l *decl.List, rows []map[string]json.RawMessage) {
 	}
 	var whole []int
 	for i, col := range cols {
-		if col.Time || col.Count {
+		if col.Time || col.Count || col.After != "" {
 			whole = append(whole, i)
 		}
 	}
@@ -208,6 +208,11 @@ func (r *Run) noted(row map[string]json.RawMessage, col decl.Column) string {
 	if col.Share != "" && v != "" {
 		if sh := r.cell(member(row, col.Share), decl.Column{}); sh != "" {
 			v += " (" + sh + "%)"
+		}
+	}
+	if v != "" && col.After != "" {
+		if at := r.cell(member(row, col.After), decl.Column{Time: true}); at != "" {
+			v += " " + at
 		}
 	}
 	if col.Note == "" {

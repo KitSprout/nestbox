@@ -182,6 +182,7 @@ type Tool struct {
 type ToolKind struct {
 	Name   string
 	Fields string
+	Ops    []string // the operations of the commands that do the same
 }
 
 // Flag is one option of a command.
@@ -240,6 +241,9 @@ type Column struct {
 	// row.
 	Note      string
 	NoteLabel string
+	// After names another member of the row, a time written after the value
+	// when both are there: "retry 2026-12-24 09:00".
+	After string
 	// Words, when set, writes a value of the text table as a word a person
 	// reads ("C" as "yes"); the JSON keeps the value.
 	Words map[string]string

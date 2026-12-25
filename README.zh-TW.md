@@ -16,7 +16,7 @@
 
 **為你列出的每個資料夾，讓 Claude Code Remote Control 持續運作。**
 
-Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nestbox 讓每個資料夾都有一個持續執行，當掉、斷網或重開機後都會自動恢復。
+Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nestbox 讓它在每個資料夾持續執行，當掉、斷網或重開機後都會自動恢復。
 
 <p align="center">
   🌐 <a href="https://kitsprout.github.io/nestbox/zh-TW/">網站</a> ·
@@ -30,7 +30,7 @@ Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nest
 ## 運作方式
 
 - 清單上的資料夾以服務的方式執行，停止後會自動重新啟動，除非需要你處理。
-- 它以 `<主機>/<資料夾>` 出現在手機的 Claude App 裡，用的是你自己的 Claude 帳號。
+- 它出現在手機 Claude App 的 Code、Devices、你的電腦底下，用的是你自己的 Claude 帳號。
 - 主機入口是每台主機上 Nestbox 自己的資料夾，負責設定其他資料夾；需要你允許的變更會等你允許，其餘的直接套用並記錄。
 
 ## 特色
@@ -41,7 +41,7 @@ Remote Control 讓你從 Claude App 使用電腦上的 Claude Code 對話；Nest
 - **由主機入口設定其他資料夾**：在手機上加入、停用、設定到期或移除資料夾。
 - **每項一個指令，涵蓋整台主機**：生效中的設定、用量、對話及其上下文用量。
 - **主機上的收件匣**：傳給資料夾的任務會留在收件匣，直到那裡的對話讀取它，或資料夾訂閱了它。
-- **自己的指令**：[擴充功能（英文）](docs/extensions.md)為 Nestbox 增加指令，也為它的對話增加工具。
+- **自己的指令**：[擴充功能（英文）](docs/extensions.md)為 Nestbox 增加指令，也為它的對話增加工具，並能和對話互傳訊息。
 
 ## 它不是什麼
 
@@ -87,7 +87,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
    ```console
    $ nestbox install
    Downloading Claude Code 2.1.345...
-   nestbox is installed. The entry is online as studio/entry in the Claude app.
+   nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
    Next: nestbox add <path>
    ```
 
@@ -97,30 +97,29 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
    $ nestbox add ~/git/journal
    Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
    Continue? [y/N] y
-   journal is online as studio/journal in the Claude app.
+   journal is online in the Claude app: Code, Devices, this computer, journal.
    ```
 
-3. 查看主機狀態。每個資料夾都應該是 online；不是的話，`REASON` 會說明原因：
+3. 在手機打開 Claude App：依序選 Code、Devices、這台電腦、`journal`，寫下第一句話。
+
+4. 查看主機狀態。每個資料夾都應該是 online；不是的話，`REASON` 會說明原因：
 
    ```console
    $ nestbox status
    studio  online  nestbox 0.2.0  Claude Code 2.1.345  login valid  zone +08:00
 
    FOLDER   STATE   SESSIONS  LAST ACTIVE       EVENTS  REASON
-   entry    online  1         2026-12-16 20:57  -       -
+   entry    online  0         -                 -       -
    journal  online  1         2026-12-16 20:41  -       -
    ```
 
-4. 列出對話，以及每個對話用掉的上下文：
+5. 列出對話，以及每個對話用掉的上下文：
 
    ```console
    $ nestbox sessions
-   ADDRESS           TITLE            STATE    CONTEXT       CACHE  LAST ACTIVE
-   studio/entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
-   studio/journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
+   ADDRESS           TITLE            STATE  CONTEXT  CACHE  LAST ACTIVE
+   studio/journal/1  journal/1 hello  idle   45k      -      2026-12-16 20:41
    ```
-
-5. 打開手機上的 Claude App：`studio/journal` 已經在那裡，可以開始對話。
 
 | 指令 | 做什麼 |
 | --- | --- |
@@ -140,7 +139,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 ## 在對話裡
 
 - Nestbox 開的每個對話都有它的 [MCP 工具](https://kitsprout.github.io/nestbox/zh-TW/mcp/)：狀態、事件、設定、對話、用量與收件匣。
-- 擴充功能的查詢在那裡也是工具；它的動作則在你允許的地方才是。
+- 擴充功能的查詢在那裡也是工具；它的動作則在你允許的地方才是；會收訊息的擴充功能，則用工具 `send` 傳訊息給它。
 - 只有主機入口或終端機能提出設定的變更；在對話裡，Claude Code 會在確認前先問你。
 - 在終端機上，`nestbox changes confirm <id>` 確認一項變更，`nestbox changes revert <id>` 還原一項已套用的變更。
 

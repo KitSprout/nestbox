@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,16 +9,26 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // hookAs runs the hook program for event as the session (its local session id localSession) of the
 // service pid and returns what it wrote for Claude Code.
 func hookAs(t *testing.T, session string, pid int, event, localSession string) string {
 	t.Helper()
+	return hookWith(t, session, pid, event, localSession, "hi")
+}
+
+// hookWith is hookAs with the prompt the hook is given.
+func hookWith(t *testing.T, session string, pid int, event, localSession, prompt string) string {
+	t.Helper()
 	dir := filepath.Join(session, strconv.Itoa(pid))
 	in := filepath.Join(dir, fmt.Sprintf("hook.%s.%d.in", event, dropSeq.Add(1)))
-	body := `{"session_id":"` + localSession + `","hook_event_name":"` + event + `","prompt":"hi"}`
-	if err := os.WriteFile(in+".tmp", []byte(body), 0o600); err != nil {
+	body, err := json.Marshal(map[string]string{"session_id": localSession, "hook_event_name": event, "prompt": prompt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(in+".tmp", body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(in+".tmp", in); err != nil {
@@ -85,8 +96,8 @@ func addressOf(t *testing.T, session string, pid int, name string) string {
 }
 
 // A session sends to another by address and learns the receiver
-// subscribes; the receiver's turn brings it in under nestbox's header; the
-// sender then sees it read; the receiver's reply reaches the sender's inbox,
+// subscribes; the next turn of the user's there brings it in under nestbox's
+// header, one that a subagent's report starts does not; the sender then sees it read; the receiver's reply reaches the sender's inbox,
 // linked to the original.
 func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *testing.T) {
 	scenario(t)
@@ -112,6 +123,15 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 		t.Fatalf("before the turn: %q", s)
 	}
 
+	// A turn that a subagent's report starts brings nothing in.
+	report := "<agent-message from=\"a1\">\n[Subagent hand-back] done\n</agent-message>"
+	if out := hookWith(t, session, entryPID, "UserPromptSubmit", "s-entry", report); strings.Contains(out, id) {
+		t.Fatalf("brought in with nobody there: %s", out)
+	}
+	if s := status("status-2"); !strings.Contains(s, "unread") {
+		t.Fatalf("after a turn the user did not start: %q", s)
+	}
+
 	out := hookAs(t, session, entryPID, "UserPromptSubmit", "s-entry")
 	for _, want := range []string{"[nestbox message " + id, "type: request from a peer session", "please look at the logs"} {
 		if !strings.Contains(out, want) {
@@ -131,6 +151,22 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 	read, _ := toolText(t, ask(t, session, webPID, "read-reply", call(1, "inbox_read", map[string]any{"id": rid}))[1])
 	if !strings.Contains(read, "in reply to "+id) || !strings.Contains(read, "the logs are clean") {
 		t.Fatalf("the reply in the sender's inbox: %q", read)
+	}
+
+	// With a time of day in the subscription a message is held back until then:
+	// the sender is told so, and a turn of the user's before it brings nothing in.
+	at := realClock.Now().Add(2 * time.Hour).Format("15:04")
+	set := strings.Join(strings.Fields(m.confirmAtTerminal("settings", "set", "entry.subscribe", `[{ at = "`+at+`" }]`)), " ")
+	if !strings.Contains(set, "held until "+at+", then brought in at your next turn there") {
+		t.Fatalf("the answer to the setting: %q", set)
+	}
+	text, _ = toolText(t, ask(t, session, webPID, "send-held", call(1, "send", map[string]any{"to": entryAddr, "body": "no hurry"}))[1])
+	held := regexp.MustCompile(`msg-\w+`).FindString(text)
+	if held == "" || !strings.Contains(text, "holds it back until 20") {
+		t.Fatalf("send to one that holds it back: %q", text)
+	}
+	if out := hookAs(t, session, entryPID, "UserPromptSubmit", "s-entry"); strings.Contains(out, held) {
+		t.Fatalf("brought in before its time: %s", out)
 	}
 	m.stopSystemService()
 }

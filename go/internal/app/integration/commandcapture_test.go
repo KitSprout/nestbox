@@ -183,6 +183,11 @@ func capTable() []capForm {
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead, "--json"} }),
 			failing([]int{exitError}, "inbox", "read", "msg-nosuch", "--json")}},
 		{name: "blocked", runs: join(both("blocked"), both("blocked", "--since", "1d", "--until", "1h"))},
+		// No extension of the staged host sends messages, so each is refused.
+		{name: "api send", runs: []capRun{
+			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--to", "entry",
+				"--reply-to", "none", "--id", "build-1", "--label", "ci", "--expires", "1h"),
+			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--json")}},
 		{name: "changes", runs: join(both("changes"), both("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
 		{name: "changes show", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"changes", "show", s.chgShow} }),
@@ -223,6 +228,12 @@ func capTable() []capForm {
 			termExit([]int{exitError}, "extensions", "add", "weather"),
 			failing([]int{exitNotHere}, "extensions", "add", exampleDir(), "--json")}},
 		{name: "extensions available", runs: both("extensions", "available")},
+		{name: "report", runs: join(both("report"), both("report", "--since", "2d"),
+			[]capRun{failing([]int{exitUsage}, "report", "--since", "soon")})},
+		// The scenario's extensions ask for no report; report_test.go gives one.
+		{name: "report send", runs: []capRun{termExit([]int{exitError}, "report", "send", "notes", "--since", "1d"),
+			termExit([]int{exitError}, "report", "send", "notes", "--json"),
+			failing([]int{exitNotHere}, "report", "send", "notes")}},
 		{name: "extensions", runs: join(both("extensions"), []capRun{plain("extensions", "-q"), plain("notes", "list"),
 			plain("notes", "list", "--json"), plain("help"),
 			failing([]int{exitNotHere}, "notes", "add", "x"), term("notes", "add", "x", "--title", "one"),

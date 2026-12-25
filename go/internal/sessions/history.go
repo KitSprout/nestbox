@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -95,7 +96,7 @@ type histRow struct {
 // startHistory reads each session's last row and arms the first look.
 func (m *Module) startHistory() {
 	m.histLast, m.histTimer = map[string]histMark{}, nil
-	m.histBase, m.histPrev = m.c.Now(), m.c.Now()
+	m.histBase, m.histPrev = clock.Calendar(m.c.Now()), m.c.Now()
 	err := m.c.Tx(func(tx *store.Tx) error { return lastHistoryRows(tx, m.histLast) })
 	if err != nil {
 		m.c.Log().WarnErr("sessions.history", logx.Code(err, "db_read"), "the sessions history could not be read")
@@ -149,7 +150,7 @@ func (m *Module) armHistory() {
 
 func (m *Module) historyTick() {
 	m.histTimer = nil
-	m.histBase = m.c.Now()
+	m.histBase = clock.Calendar(m.c.Now())
 	if keyHistory.Get(m.c.Settings()) {
 		m.recordHistory()
 	}

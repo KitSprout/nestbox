@@ -155,3 +155,15 @@ func TestSleepOfZeroReturnsAtOnce(t *testing.T) {
 		t.Fatalf("Sleep(0) = %v", err)
 	}
 }
+
+func TestATimeByTheCalendarCountsASleep(t *testing.T) {
+	c := clocktest.NewHost(t0)
+	since := c.Now()
+	c.Sleep(2 * time.Hour)
+	if awake := c.Now().Sub(since); awake != 0 {
+		t.Fatalf("time awake over a sleep: %v", awake)
+	}
+	if got := c.Now().Sub(clock.Calendar(since)); got != 2*time.Hour {
+		t.Fatalf("time by the calendar over a sleep of two hours: %v", got)
+	}
+}

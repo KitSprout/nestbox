@@ -173,7 +173,7 @@ Remove items of this session's own inbox subscription, or all of them without it
 
 ### `send`
 
-Send a message to another session or folder on this host and learn whether the receiver subscribes.
+Send a message to another session, folder or extension on this host and learn whether the receiver subscribes.
 
 - Confirmation: none
 - Operation: `send`
@@ -271,7 +271,7 @@ Show the status of this host at a glance: each folder's state and sessions, and 
 
 ### `check_update`
 
-Check for and start updates of Claude Code and nestbox now; results come later in status and events.
+Check for and start updates of Claude Code and nestbox now; folders switch as update.restart says; results come later in status and events.
 
 - Confirmation: none
 - Operation: `update_now`

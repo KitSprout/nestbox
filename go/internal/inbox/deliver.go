@@ -1,16 +1,18 @@
 package inbox
 
-// Delivery: at a turn's start the hook brings in what the session's
-// subscriptions match with when turn, at a new session's start what
-// they match with when start. A message given in full waits for the hook's
-// report that the text reached Claude Code; it is then read by the
-// session, and without the report it is simply unread again after
+// Delivery: at the start of a turn of the user's the hook brings in what the
+// session's subscriptions match with when turn, at a new session's start what
+// they match with when start; a turn that Claude Code starts by itself, such
+// as at a subagent's report, brings nothing in. A message given in full waits
+// for the hook's report that the text reached Claude Code; it is then read by
+// the session, and without the report it is simply unread again after
 // deliveryAckWait (nothing was written meanwhile, so a restart loses
 // nothing). A notice leaves the message unread and is given once per message
 // and session.
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,6 +21,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/question"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
@@ -34,16 +37,49 @@ const (
 // pending is a batch of messages given in full to one session, waiting
 // for the hook's report.
 type pending struct {
-	ids   []string
+	ids []string
+	// whole are those of ids whose text was given uncut.
+	whole []string
 	timer *core.Timer
+}
+
+// onPrompt notes whether the turn that begins is the user's. The hook sends
+// its signal before it asks for the turn's text.
+func (m *Module) onPrompt(s core.Signal) {
+	var in struct {
+		Prompt string `json:"prompt"`
+	}
+	ok := json.Unmarshal(s.Payload, &in) == nil
+	_, answered := m.answers[s.Session]
+	answered = answered || m.ask.Open(s.Session)
+	if id, own := question.ID(in.Prompt); own {
+		m.asked[s.Session] = id
+		delete(m.answers, s.Session)
+	} else {
+		delete(m.asked, s.Session)
+	}
+	if ok && !hooktext.FromUserAfter(in.Prompt, answered) {
+		m.away[s.Session] = true
+		return
+	}
+	delete(m.answers, s.Session)
+	delete(m.away, s.Session)
 }
 
 // textPart is the inbox's part of the session-start and turn-start text.
 func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	var when string
 	budget := turnTextMax
+	id, own := m.asked[r.Session]
 	switch r.Event {
+	case eventAnswer:
+		if !m.answers[r.Session] {
+			return hooktext.Piece{}
+		}
 	case eventTurnStart:
+		if m.away[r.Session] && !own {
+			return hooktext.Piece{} // nobody is there: what waits stays for the user's next turn
+		}
 		when = events.WhenTurn
 	case eventSessionStart:
 		when, budget = events.WhenStart, startMessagesTextMax
@@ -55,7 +91,14 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	}
 	var text string
 	err := m.c.Tx(func(tx *store.Tx) (err error) {
-		text, err = m.compose(tx, r.Folder, r.Session, when, budget)
+		switch {
+		case r.Event == eventAnswer:
+			text, err = m.answerText(tx, r.Folder, r.Session)
+		case r.Event == eventTurnStart && own:
+			text, err = m.questionText(tx, r.Folder, r.Session, id)
+		default:
+			text, err = m.compose(tx, r.Folder, r.Session, when, budget)
+		}
 		return err
 	})
 	if err != nil {
@@ -83,9 +126,12 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int)
 			continue
 		}
 		cl := classOf(r, folder, session)
-		switch takeOf(subs, r, cl, when) {
+		if cl == forFolder && r.Source.Type == SourceSession && r.Source.ID == session {
+			continue // its own message to its folder is for the folder's other sessions
+		}
+		switch takeOf(subs, r, cl, when, now) {
 		case takeFull:
-			if senderOnly && r.Source.Type == SourceSession {
+			if senderOnly && r.Source.Type != SourceNestbox {
 				if !slices.Contains(r.Notices, session) {
 					senders = append(senders, r)
 				}
@@ -142,14 +188,21 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int)
 			}
 		}
 	}
-	var given []string
+	var given, whole []string
 	var titles map[string]string
 	if len(full) > 0 {
 		_, titles = core.SessionNames(m.c, tx)
 	}
 	for i, r := range full {
 		title := titles[r.Source.ID]
-		s := m.present(r.Message, title, folder, turnTextPerMessage)
+		var answers *Message
+		if r.Kind == KindReply && r.ReplyTo != "" {
+			if orig, err := get(tx, r.ReplyTo); err == nil {
+				answers = &orig.Message
+			}
+		}
+		shown := turnTextPerMessage
+		s := m.present(r.Message, title, folder, answers, shown)
 		tail := 0
 		if rest := len(full) - i - 1; rest > 0 {
 			tail = utf8.RuneCountInString(moreLine(rest)) + 1
@@ -163,7 +216,8 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int)
 				max = n - over - utf8.RuneCountInString(messaging.CutLine(r.ID))
 			}
 			if max >= minBodyShown {
-				s = m.present(r.Message, title, folder, max)
+				shown = max
+				s = m.present(r.Message, title, folder, answers, shown)
 			}
 		}
 		if utf8.RuneCountInString(s)+1+tail > room {
@@ -173,9 +227,12 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int)
 		room -= utf8.RuneCountInString(s) + 1
 		parts = append(parts, s)
 		given = append(given, r.ID)
+		if utf8.RuneCountInString(r.Body) <= shown {
+			whole = append(whole, r.ID)
+		}
 	}
 	if len(given) > 0 {
-		m.hold(session, given)
+		m.hold(session, given, whole)
 	}
 	return strings.Join(parts, "\n"), nil
 }
@@ -195,7 +252,7 @@ func noticeLine(rs []record) string {
 // senderLine is the entry's sender-only form: senders and the count, the
 // content only when the user asks for it.
 func senderLine(rs []record) string {
-	return fmt.Sprintf("nestbox inbox: %d %s from other sessions, from %s; the content is read with inbox_read "+
+	return fmt.Sprintf("nestbox inbox: %d %s, from %s; the content is read with inbox_read "+
 		"only when the user asks for it.", len(rs), plural(len(rs), "message", "messages"), sendersOf(rs))
 }
 
@@ -247,7 +304,8 @@ func (m *Module) eventsAtTurn(tx *store.Tx, subs []events.Subscription, session 
 	var full, notice []events.Event
 	var ids []int64
 	for _, e := range open {
-		if m.eventGiven[session][e.ID] {
+		held := events.HeldUntil(subs, func(s events.Subscription) bool { return s.MatchesEvent(e) }, e.Started, time.Local)
+		if m.eventGiven[session][e.ID] || held.After(m.c.Now()) {
 			continue
 		}
 		f, n := false, false
@@ -300,11 +358,11 @@ func (m *Module) held(id string) bool {
 
 // hold keeps the messages given to session until the hook reports the text
 // delivered, or deliveryAckWait passes.
-func (m *Module) hold(session string, ids []string) {
+func (m *Module) hold(session string, ids, whole []string) {
 	if old, ok := m.pending[session]; ok {
 		old.timer.Stop()
 	}
-	p := &pending{ids: ids}
+	p := &pending{ids: ids, whole: whole}
 	p.timer = m.c.At(m.c.Now().Add(deliveryAckWait), core.Act, "deliver.unacknowledged", func() {
 		if m.pending[session] == p {
 			delete(m.pending, session)
@@ -338,9 +396,13 @@ func (m *Module) delivered(call *core.Call) {
 			if r.State != StateUnread {
 				continue
 			}
-			markRead(&r, session, now)
 			r.step(Step{At: now, What: stepDelivered, By: session})
-			if err := saveStatus(tx, r); err != nil {
+			if slices.Contains(p.whole, id) && m.closesWhenHad(r.Message, call.Caller.Folder) {
+				hadWhole(&r, session, now)
+			} else {
+				markRead(&r, session, now)
+			}
+			if err := m.saveEnding(tx, r); err != nil {
 				return err
 			}
 		}
@@ -350,6 +412,15 @@ func (m *Module) delivered(call *core.Call) {
 		m.c.Log().WarnErr("inbox.deliver", logx.Code(err, "db_write"), "delivered messages could not be marked read")
 	}
 	call.Reply(struct{}{})
+}
+
+// hadWhole marks a message done that session has whole and that asks for
+// nothing more: a reply, or a message that is data.
+func hadWhole(r *record, session string, at time.Time) {
+	r.setState(StateDone, session, at, "had whole")
+	if !slices.Contains(r.ReadBy, session) {
+		r.ReadBy = append(r.ReadBy, session)
+	}
 }
 
 // markRead marks a message read by session.

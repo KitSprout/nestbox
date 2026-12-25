@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
@@ -125,6 +126,8 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.Contribute(core.SpecPart(m.specPart))
 	c.Contribute(core.StatusPart(m.statusPart))
+	c.Contribute(core.LineTaker(m.takesLine))
+	c.Contribute(core.SettingPart(m.askingSays))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { c.Services().InvalidateSpecs() }))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) {
 		if r, ok := d.(core.FolderRemoved); ok {
@@ -175,6 +178,7 @@ type options struct {
 	capacity int // 0: Claude Code's
 	spawn    string
 	extra    []string
+	noFirst  bool // no session of the service's own at start, its environment kept
 }
 
 // optionsOf reads a service's start options: the entry's own keys for the
@@ -192,6 +196,7 @@ func optionsOf(s *settings.Set, folder string) options {
 			spawn = sp
 		}
 		o.extra = keyEntryFlags.Get(s)
+		o.noFirst = !keyEntryCreate.Get(s)
 	} else {
 		o.mode = keyFolderMode.For(s, folder).V
 		if c := keyFolderCapacity.For(s, folder); c.Set {
@@ -201,11 +206,15 @@ func optionsOf(s *settings.Set, folder string) options {
 			spawn = sp
 		}
 		o.extra = keyFolderFlags.For(s, folder)
+		o.noFirst = !keyFolderCreate.For(s, folder)
 	}
 	if capacity.Set {
 		o.capacity = capacity.V
 	}
 	o.spawn = spawn.V
+	if o.spawn == spawnSession {
+		o.noFirst = false // that service is its one session, and ends with it
+	}
 	return o
 }
 
@@ -223,6 +232,13 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	}
 	s := m.c.Settings()
 	o := optionsOf(s, folder)
+	if o.noFirst && d.Exe != "" {
+		if d.KeepsEnvironment == nil {
+			d.Missing = "the Claude Code program file is not read yet"
+			return
+		}
+		o.noFirst = *d.KeepsEnvironment
+	}
 	role := "folder"
 	if folder == core.EntryFolder {
 		role = "entry"
@@ -230,7 +246,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	env := buildServiceEnv(envInput{login: m.login.vars, exclude: keyEnvExclude.Get(s), lay: m.c.Layout(),
 		environment: m.c.Environment(), version: m.c.Version(), role: role})
 	file := buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,
-		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode})
+		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(folder, d.Cwd)})
 	if err := m.place(folder, d, file); err != nil {
 		d.Missing = "the service settings file could not be put in place"
 		return
@@ -263,6 +279,9 @@ func (m *Module) argv(folder string, o options, blacklist []string) []string {
 	}
 	if o.spawn != "" {
 		a = append(a, "--spawn", o.spawn)
+	}
+	if o.noFirst {
+		a = append(a, claudecli.NoFirstSession, claudecli.KeepEnvironment)
 	}
 	return append(a, extraFlags(o.extra, blacklist)...)
 }

@@ -21,6 +21,14 @@ func TestAnOptionNestboxSetsIsRefusedNamingTheSettingToUse(t *testing.T) {
 	if e := OwnFlags([]string{"--spawn", "session"}, true); len(e) != 1 || !strings.Contains(e[0], "entry.spawn") {
 		t.Errorf("the entry's own setting is named: %q", e)
 	}
+	for _, f := range []string{"--create-session-in-dir", "--no-create-session-in-dir", "--keep-environment"} {
+		if e := OwnFlags([]string{f}, true); len(e) != 1 || !strings.Contains(e[0], "entry.create_session") {
+			t.Errorf("the entry's setting for its first session is named: %q", e)
+		}
+		if e := OwnFlags([]string{f}, false); len(e) != 1 || !strings.Contains(e[0], "folder.create_session") {
+			t.Errorf("the folder's setting for its first session is named: %q", e)
+		}
+	}
 	if got := OwnFlags([]string{"--verbose", "--chrome"}, false); len(got) != 0 {
 		t.Errorf("other options pass: %q", got)
 	}
@@ -30,7 +38,7 @@ func TestEveryOptionNestboxSetsItselfIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, f := range []string{"--name", "--remote-control-session-name-prefix", "--settings", "--debug-file",
 		"--permission-mode", "--capacity", "--spawn", "--session-id", "--continue", "-c", "--create-session-in-dir",
-		"--no-create-session-in-dir", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"} {
+		"--no-create-session-in-dir", "--keep-environment", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"} {
 		if len(OwnFlags([]string{f}, false)) != 1 {
 			t.Errorf("%s is not refused", f)
 		}

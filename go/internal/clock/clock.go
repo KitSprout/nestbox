@@ -38,6 +38,14 @@ type Ticker interface {
 	Reset(d time.Duration)
 }
 
+// Calendar is t as a time by the calendar. A time from Now also carries a
+// monotonic reading, which stands still while the host sleeps: what lies
+// between two such times is the time the host was awake, the measure for how
+// long a process has been silent. What is due by the clock on the wall, such as
+// a daily check, or is told to people, such as how long the host was away, is
+// counted from a time by the calendar.
+func Calendar(t time.Time) time.Time { return t.Round(0) }
+
 // Real returns the system clock. Adapters that must wait in real time even in
 // tests (a socket deadline, a child process) are given this one explicitly.
 func Real() Clock { return realClock{} }

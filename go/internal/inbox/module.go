@@ -8,13 +8,16 @@
 //
 // The module keeps the messages (inbox_messages), their status and history
 // beside them (inbox_history) and the sessions' own subscription items
-// (inbox_subscriptions). Untargeted messages are given a folder by the rules
-// of config/rules.toml. Refused content is handed to the module that keeps
+// (inbox_subscriptions), and in inbox_progress how far each message for an
+// extension is, which the package handover gives to its program, and which
+// messages the user was asked about, by the package asking. Untargeted
+// messages are given a folder by the rules of config/rules.toml. Refused content is handed to the module that keeps
 // it, through the core.
 package inbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -24,6 +27,8 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/events"
+	"nestbox/internal/inbox/asking"
+	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/logx"
@@ -45,13 +50,40 @@ type Module struct {
 	pending map[string]*pending
 	// eventGiven are the events given to each session at a turn.
 	eventGiven map[string]map[int64]bool
+	// away are the sessions whose newest prompt is not the user's: that turn
+	// brings nothing in. In memory only: a prompt nestbox did not see counts
+	// as the user's.
+	away map[string]bool
 	// rulesWarned are the rules (by folder and line) already announced as
 	// naming a folder that is not listed.
 	rulesWarned map[string]bool
 	expiry      *core.Timer
+	// ownEnd is when the next ended session's own items are dropped.
+	ownEnd *core.Timer
+	// called are the open sessions that called each extension's tools, by
+	// the extension's name; in memory only.
+	called map[string][]string
+
+	// ask has the user asked about messages that wait, through host; asked is
+	// the question whose line began each session's turn, answers what the user
+	// answered in each session's turn: whether to bring the messages in.
+	ask     *asking.Service
+	host    asking.Host
+	asked   map[string]string
+	answers map[string]bool
+
+	// hand gives the messages for extensions to their programs, with runner.
+	hand   *handover.Service
+	runner handover.Runner
 
 	drop string // the test build's folder of messages to write
 }
+
+// WithRunner replaces what hands an item to an extension's program.
+func WithRunner(r handover.Runner) Option { return func(m *Module) { m.runner = r } }
+
+// WithHost replaces how a session is found idle and given a line.
+func WithHost(h asking.Host) Option { return func(m *Module) { m.host = h } }
 
 // New returns the module.
 func New(opts ...Option) *Module {
@@ -66,11 +98,12 @@ func New(opts ...Option) *Module {
 func (*Module) Name() string { return Name }
 
 // Start registers the handlers, contributors and subscribers, returns the
-// claims of sessions that ended while the warden was down, and arms the
-// expiry of messages.
+// claims of sessions that ended while the warden was down, drops the own
+// items of those that do not come back, and arms the expiry of messages.
 func (m *Module) Start(c core.Core) error {
 	m.c = c
 	m.sent, m.pending, m.eventGiven = map[string][]time.Time{}, map[string]*pending{}, map[string]map[int64]bool{}
+	m.away = map[string]bool{}
 	c.Handle(OpList, m.listOp)
 	c.Handle(OpRead, m.readOp)
 	c.Handle(OpMark, m.markOp)
@@ -80,35 +113,55 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpUnsubscribe, m.unsubscribeOp)
 	c.Handle(OpDelete, m.deleteOp)
 	c.Handle(OpDelivered, m.delivered)
+	c.Handle(OpAPISend, m.apiSend)
+	c.Handle(OpDelivery, m.deliveryOp)
+	m.called = map[string][]string{}
+	c.On(core.OnNotify(core.NotifyExtensionCalled, core.Act, m.onExtensionCalled))
 	messaging.Start(c, inboxSide{m})
 	c.Changes().Register(change.Kind{Name: KindDelete, Content: IDArgs{}, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
+	c.On(core.OnSignal(eventTurnStart, core.Act, m.onPrompt))
 	c.Contribute(core.TextPart(m.textPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.ImpactPart(m.impact))
+	c.Contribute(core.SettingPart(m.settingSays))
+	c.Contribute(core.SubscriptionReader(ownItems))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
+	c.On(core.OnNotify(core.NotifySessionArchived, core.Act, func(any) { m.endOwnItems() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.checkRules() }))
 	m.checkRules()
 	m.releaseEnded()
+	m.endOwnItems()
+	m.startHandover(c)
+	m.startAsking(c)
 	m.armExpiry()
 	m.startDrop()
 	return nil
 }
 
 // onSession acts on a session that ended or was archived: its
-// claims return to unread and its own subscription ends.
+// claims return to unread, and its own subscription ends unless it can come
+// back.
 func (m *Module) onSession(ch facts.Change) {
-	if ch.New != nil {
-		return
+	if ch.New == nil {
+		m.sessionEnded(ch.Key)
 	}
-	m.sessionEnded(ch.Key)
+	if ch.New == nil || ch.Old == nil {
+		m.ask.Look()
+	}
 }
 
-// sessionEnded returns the session's claims and drops its own items.
+// sessionEnded returns the session's claims.
 func (m *Module) sessionEnded(session string) {
 	now := m.c.Now()
 	delete(m.eventGiven, session)
+	delete(m.away, session)
+	delete(m.asked, session)
+	delete(m.answers, session)
+	for ext, list := range m.called {
+		m.called[ext] = slices.DeleteFunc(list, func(s string) bool { return s == session })
+	}
 	if p, ok := m.pending[session]; ok {
 		p.timer.Stop()
 		delete(m.pending, session)
@@ -127,8 +180,9 @@ func (m *Module) sessionEnded(session string) {
 			}
 			returned++
 		}
-		return setOwnItems(tx, session, nil)
+		return nil
 	})
+	m.endOwnItems()
 	if err != nil {
 		m.c.Log().WarnErr("inbox.claim", logx.Code(err, "db_write"), "an ended session's claims could not be returned")
 		return
@@ -138,10 +192,9 @@ func (m *Module) sessionEnded(session string) {
 	}
 }
 
-// releaseEnded returns the claims, and drops the own items, of the
-// sessions the records show as no longer running (they ended while the
-// warden was down). Without a module that keeps the sessions nothing is
-// judged.
+// releaseEnded returns the claims of the sessions the records show as no
+// longer running (they ended while the warden was down). Without a module
+// that keeps the sessions nothing is judged.
 func (m *Module) releaseEnded() {
 	var ended []string
 	err := m.c.Tx(func(tx *store.Tx) error {
@@ -165,19 +218,62 @@ func (m *Module) releaseEnded() {
 				ended = append(ended, r.ClaimedBy)
 			}
 		}
-		subs, err := subscribers(tx)
-		for _, s := range subs {
-			if !active[s] && !slices.Contains(ended, s) {
-				ended = append(ended, s)
-			}
-		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return
 	}
 	for _, session := range ended {
 		m.sessionEnded(session)
+	}
+}
+
+// endOwnItems drops the own items of the sessions that do not come back:
+// archived, of a removed folder, or ended longer ago than Claude Code resumes
+// a session. A restart of a service ends its sessions and resumes them, so
+// the items of the others stay, and it looks again when the next one is past
+// that time. Without a module that keeps the sessions nothing is judged.
+func (m *Module) endOwnItems() {
+	m.ownEnd.Stop()
+	m.ownEnd = nil
+	now := m.c.Now()
+	var next time.Time
+	err := m.c.Tx(func(tx *store.Tx) error {
+		subs, err := subscribers(tx)
+		if err != nil || len(subs) == 0 {
+			return err
+		}
+		sessions, err := core.Sessions(m.c, tx)
+		if err != nil {
+			return err
+		}
+		for _, id := range subs {
+			i := slices.IndexFunc(sessions, func(s core.SessionRecord) bool { return s.ID == id })
+			if i >= 0 && sessions[i].Active {
+				continue
+			}
+			if i >= 0 && !sessions[i].Gone {
+				if until := sessions[i].Ended.Add(asking.ResumeWindow); until.After(now) {
+					if next.IsZero() || until.Before(next) {
+						next = until
+					}
+					continue
+				}
+			}
+			if err := setOwnItems(tx, id, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		if !errors.Is(err, core.ErrNoReader) {
+			m.c.Log().WarnErr("inbox.subscribe", logx.Code(err, "db_write"), "the subscriptions of ended sessions could not be dropped")
+		}
+		return
+	}
+	if !next.IsZero() {
+		m.ownEnd = m.c.At(next, core.Act, "own_items", m.endOwnItems)
 	}
 }
 
@@ -205,7 +301,7 @@ func (m *Module) expire() {
 		}
 		for _, r := range list {
 			r.setState(StateExpired, "nestbox", now, "its validity passed")
-			if err := saveStatus(tx, r); err != nil {
+			if err := m.saveEnding(tx, r); err != nil {
 				return err
 			}
 		}
@@ -215,6 +311,7 @@ func (m *Module) expire() {
 		m.c.Log().WarnErr("inbox.expire", logx.Code(err, "db_write"), "expired messages could not be marked")
 	}
 	m.armExpiry()
+	m.hand.Look() // those behind an expired item are next
 }
 
 // sweep deletes the messages that ended before inbox.finished_retention, in
@@ -225,6 +322,7 @@ func (m *Module) sweep(data any) {
 	if !ok {
 		return
 	}
+	defer m.settleFailures()
 	cutoff := s.At.Add(-keyFinishedRetention.Get(m.c.Settings()))
 	var n int
 	err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = deleteEnded(tx, -1, cutoff); return })
@@ -240,7 +338,8 @@ func (m *Module) sweep(data any) {
 
 // onFolderRemoved marks the messages for a removed folder and its
 // sessions target removed (they stay, to be handed over, skipped or
-// deleted), and opens rules_disabled for each rule that names it.
+// deleted), drops its sessions' own items, and opens rules_disabled for each
+// rule that names it.
 func (m *Module) onFolderRemoved(data any) {
 	fr, ok := data.(core.FolderRemoved)
 	if !ok || fr.Short == "" {
@@ -260,7 +359,19 @@ func (m *Module) onFolderRemoved(data any) {
 				return err
 			}
 		}
-		return nil
+		sessions, err := core.Sessions(m.c, tx)
+		if errors.Is(err, core.ErrNoReader) {
+			return nil
+		}
+		for _, s := range sessions {
+			if s.Folder != fr.Short {
+				continue
+			}
+			if err := setOwnItems(tx, s.ID, nil); err != nil {
+				return err
+			}
+		}
+		return err
 	})
 	if err != nil {
 		m.c.Log().WarnErr("inbox.folder_removed", logx.Code(err, "db_write"), "messages of a removed folder could not be marked")
@@ -357,11 +468,11 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	switch kind {
 	case core.ImpactDisable:
 		if n > 0 {
-			out = append(out, fmt.Sprintf("%d unhandled inbox %s for it wait in the inbox until it is enabled.", n, plural(n, "message", "messages")))
+			out = append(out, fmt.Sprintf("%d unhandled inbox %s in the inbox until it is enabled.", n, plural(n, "message for it waits", "messages for it wait")))
 		}
 	case core.ImpactRemove:
 		if n > 0 {
-			out = append(out, fmt.Sprintf("%d unhandled inbox %s for it stay in the inbox, marked target removed.", n, plural(n, "message", "messages")))
+			out = append(out, fmt.Sprintf("%d unhandled inbox %s in the inbox, marked target removed.", n, plural(n, "message for it stays", "messages for it stay")))
 		}
 		for _, r := range rules {
 			out = append(out, fmt.Sprintf("The inbox's %s names it and is skipped from then on (rules_disabled).", r))
@@ -371,13 +482,17 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 }
 
 // statusPart gives the host fields of the inbox: messages unread or
-// claimed too long, and whether the entry sees senders only.
+// claimed too long, those an extension could not take, and whether the entry sees senders only.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	set := m.c.Settings()
 	b.Host("entry_sender_only", keySenderOnly.Get(set), "host.toml")
 	now := b.Now()
 	var list []record
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { list, err = unhandledRecords(tx); return }); err != nil {
+	if err := m.c.Tx(func(tx *store.Tx) (err error) {
+		w, args := inStates(append([]string{StateFailed}, unhandled...)...)
+		list, err = query(tx, w, args...)
+		return
+	}); err != nil {
 		b.UnknownHost("unread_messages", "the inbox")
 		b.UnknownHost("long_claimed_messages", "the inbox")
 		return
@@ -387,7 +502,9 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	per := map[string]any{}
 	for _, r := range list {
 		switch {
-		case r.State == StateUnread && now.Sub(r.UnreadSince) >= unreadAfter:
+		case r.State == StateUnread && now.Sub(r.UnreadSince) >= unreadAfter,
+			r.State == StateRead && now.Sub(r.StateChangedAt) >= unreadAfter,
+			r.State == StateFailed:
 			unread++
 			t := toText(r.Message)
 			n, _ := per[t].(int)

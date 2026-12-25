@@ -1,10 +1,12 @@
 package events
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -51,14 +53,19 @@ var (
 		settings.Example(`'["messages", "events"]'`, "Bring the entry's messages into it, and tell a new session of open events."))
 	KeyFolder = settings.Inherit("folder.subscribe", decl.Folder, KeyDefaults,
 		settings.Doc("A folder's subscriptions: the words direct, messages and events, or tables with kind, from, "+
-			"label, code, when and do."),
+			"label, code, at, when and do."),
 		settings.Details("`direct` brings in the messages sent to the session itself, `messages` also those sent to its "+
-			"folder, in full at the session's next turn. `events` tells a new session in one line which events "+
-			"are open. What is brought in takes room in the session's context.\n\n"+
+			"folder, in full at your next turn there. A turn that a subagent's report or another session's message "+
+			"starts brings nothing in. `events` tells a new session in one line which events are open. What is brought "+
+			"in takes room in the session's context.\n\n"+
 			"A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), "+
-			"`label` and `code` (of an event) narrow what counts. `when` is `turn` (the next turn, the default) "+
-			"or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line)."),
+			"`label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default) "+
+			"or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).\n\n"+
+			"`at`, a time of day or a list of them in this host's local time, holds a message until the next of them "+
+			"after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). "+
+			"The time itself starts nothing. Where several items match a message, the latest of their times counts."),
 		settings.Example(`'["messages"]'`, "Bring the messages for a folder and its sessions into them."),
+		settings.Example(`'["messages", {from = "docs", at = "18:00"}]'`, "Bring a folder's messages in, those from docs only after 18:00."),
 		settings.Example(`'[{kind = "event", code = "disk_low", when = "start"}]'`, "Give each new session the text of one event while it is open."))
 )
 
@@ -74,23 +81,25 @@ type Subscription struct {
 	// From, Label and Codes narrow what matches; each is a list of which any
 	// one matches, and an empty one does not narrow.
 	From, Label, Codes []string
-	When               string // WhenTurn or WhenStart
-	Do                 string // DoDeliver or DoNotice
+	// At are times of day in minutes after midnight, in order: what matches
+	// is held back until the next of them after it arrived.
+	At   []int
+	When string // WhenTurn or WhenStart
+	Do   string // DoDeliver or DoNotice
 	// Item is the item as it was written.
 	Item any
 }
 
 // fields of a subscription table, and the ones kept for later use.
 var (
-	tableFields    = []string{"kind", "from", "label", "code", "when", "do"}
+	tableFields    = []string{"kind", "from", "label", "code", "at", "when", "do"}
 	reservedFields = []string{"to", "state"}
-	reservedWhens  = []string{"schedule", "now", "wake", "new_session"}
 )
 
 // ParseSubscriptions reads and checks a whole subscription list. A short word
-// stands for a table; a field or value that is reserved for later is refused
-// with its name, so a list that works now keeps its meaning later. The first
-// error names the item.
+// stands for a table; a field that is reserved for later is refused with its
+// name, so a list that works now keeps its meaning later. The first error
+// names the item.
 func ParseSubscriptions(items []any) ([]Subscription, error) {
 	out := make([]Subscription, 0, len(items))
 	for i, item := range items {
@@ -156,34 +165,99 @@ func parseTable(t map[string]any) (Subscription, error) {
 	if s.Codes, err = words(t, "code"); err != nil {
 		return s, err
 	}
+	if s.At, err = timesOfDay(t); err != nil {
+		return s, err
+	}
 	if v, ok := t["when"]; ok {
-		w, ok := v.(string)
-		_, table := v.(map[string]any)
-		switch {
-		case table:
-			return s, fmt.Errorf("a table for when is reserved and not supported; use turn or start")
-		case !ok:
-			return s, fmt.Errorf("when must be text")
-		case w == WhenTurn || w == WhenStart:
-			s.When = w
-		case slices.Contains(reservedWhens, w):
-			return s, fmt.Errorf("when %q is reserved and not supported; use turn or start", w)
-		default:
-			return s, fmt.Errorf("when %q is not turn or start", w)
+		if s.When, _ = v.(string); s.When != WhenTurn && s.When != WhenStart {
+			return s, errors.New("when is turn or start; for a time of day use at")
 		}
 	}
 	if v, ok := t["do"]; ok {
-		d, ok := v.(string)
-		switch {
-		case !ok:
-			return s, fmt.Errorf("do must be text")
-		case d == DoDeliver || d == DoNotice:
-			s.Do = d
-		default:
-			return s, fmt.Errorf("do %q is not deliver or notice (other values are reserved and not supported)", d)
+		if s.Do, _ = v.(string); s.Do != DoDeliver && s.Do != DoNotice {
+			return s, errors.New("do is deliver or notice")
 		}
 	}
 	return s, nil
+}
+
+// timesOfDay reads the field at: "HH:MM" or a list of them.
+func timesOfDay(t map[string]any) ([]int, error) {
+	list, err := words(t, "at")
+	if err != nil {
+		return nil, err
+	}
+	if _, given := t["at"]; given && len(list) == 0 {
+		return nil, errors.New("at names no time of day")
+	}
+	var out []int
+	for _, w := range list {
+		c, err := time.Parse("15:04", w)
+		if err != nil {
+			return nil, fmt.Errorf(`at %q is no time of day; write it as HH:MM, such as "09:00"`, w)
+		}
+		if c.Format("15:04") != w {
+			return nil, fmt.Errorf("at %q is no time of day; write it as %q", w, c.Format("15:04"))
+		}
+		out = append(out, c.Hour()*60+c.Minute())
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// HeldUntil is when a subscription list lets in what arrived at arrival: for
+// each item that matches it and names times of day, the first of them that
+// begins after the arrival, and of these the latest. Zero when no such item
+// names one. Every text that brings something in goes by it.
+func HeldUntil(subs []Subscription, matches func(Subscription) bool, arrival time.Time, zone *time.Location) time.Time {
+	var until time.Time
+	for _, s := range subs {
+		if len(s.At) == 0 || !matches(s) {
+			continue
+		}
+		if t := s.next(arrival, zone); t.After(until) {
+			until = t
+		}
+	}
+	return until
+}
+
+// next is the first of the item's times of day that begins after t.
+func (s Subscription) next(t time.Time, zone *time.Location) time.Time {
+	local := t.In(zone)
+	for day := 0; ; day++ {
+		for _, m := range s.At {
+			c := time.Date(local.Year(), local.Month(), local.Day()+day, m/60, m%60, 0, 0, zone)
+			// A time that the change to summer time skips may come out before
+			// the change: as much later is after it.
+			if early := (m - c.Hour()*60 - c.Minute() + 24*60) % (24 * 60); early < 12*60 {
+				c = c.Add(time.Duration(early) * time.Minute)
+			}
+			if c.After(t) {
+				return c
+			}
+		}
+	}
+}
+
+// Meets reports whether one message or event can match both items, as far as
+// the items alone tell: a sender written as its folder in one and as a session
+// in the other counts as two.
+func (s Subscription) Meets(o Subscription) bool {
+	apart := func(a, b []string) bool {
+		return len(a) > 0 && len(b) > 0 && !slices.ContainsFunc(a, func(v string) bool { return slices.Contains(b, v) })
+	}
+	if apart(s.From, o.From) || apart(s.Codes, o.Codes) {
+		return false
+	}
+	return s.coversEvents() && o.coversEvents() ||
+		s.covers(KindMessage) && o.covers(KindMessage) || s.covers(KindReply) && o.covers(KindReply)
+}
+
+// covers reports whether the subscription can match a message of the kind;
+// one that names an event's code matches none.
+func (s Subscription) covers(kind string) bool {
+	return len(s.Codes) == 0 && (len(s.Kinds) == 0 || slices.Contains(s.Kinds, kind))
 }
 
 // words reads a field that is one text or a list of texts.
@@ -241,12 +315,15 @@ type AtStart struct {
 }
 
 // EventsAtStart picks, from the open events (oldest first), those the
-// subscriptions bring into a new session. Only a subscription that acts
-// at a session's start counts; the inbox brings in what one that acts at
+// subscriptions bring into a new session at now. Only a subscription that
+// acts at a session's start counts; the inbox brings in what one that acts at
 // a turn matches.
-func EventsAtStart(subs []Subscription, open []Event) AtStart {
+func EventsAtStart(subs []Subscription, open []Event, now time.Time, zone *time.Location) AtStart {
 	var out AtStart
 	for _, e := range open {
+		if HeldUntil(subs, func(s Subscription) bool { return s.MatchesEvent(e) }, e.Started, zone).After(now) {
+			continue
+		}
 		notice, full := false, false
 		for _, s := range subs {
 			if s.When != WhenStart || !s.MatchesEvent(e) {

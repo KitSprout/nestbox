@@ -536,3 +536,27 @@ func TestAMenuValueCannotMoveTheCursor(t *testing.T) {
 		t.Errorf("%q", out)
 	}
 }
+
+func TestAQuestionThatFitsIsAskedOnItsLineAndAWiderOneIsWrappedAndAskedBelow(t *testing.T) {
+	ask := func(mode Mode, width int, text string) string {
+		var b strings.Builder
+		New(&b, mode, width).Question(text)
+		return b.String()
+	}
+	if got := ask(Styled, 40, "Enable web and start it now?"); got != "Enable web and start it now? [y/N] " {
+		t.Errorf("one that fits: %q", got)
+	}
+	if got := ask(Styled, 40, "Restore web from /backup to /elsewhere now?"); got != "Restore web from /backup to /elsewhere\n  now?\nContinue? [y/N] " {
+		t.Errorf("a wider one: %q", got)
+	}
+	// [y/N] and the answer's one letter have to fit, too.
+	if got := ask(Styled, 40, "Enable website and start it right now?"); !strings.HasSuffix(got, "now?\nContinue? [y/N] ") {
+		t.Errorf("one whose [y/N] does not fit: %q", got)
+	}
+	if got := ask(Styled, 10, Continue); got != "Continue? [y/N] " {
+		t.Errorf("the short question is asked once in any window: %q", got)
+	}
+	if got := ask(Plain, 40, "Restore web from /backup to /elsewhere now?"); got != "Restore web from /backup to /elsewhere now? [y/N] " {
+		t.Errorf("plain text is not wrapped: %q", got)
+	}
+}

@@ -52,8 +52,14 @@ func TestAnEventIsListedOnceWhileOpenAndOnceMoreAfterItsCauseClearsAndReturns(t 
 	}
 	ev.c.Emit(codeDown, eventOf("web"))
 	h.Settle()
-	if all := listed(t, h, true); len(all) != 2 || all[0].State != "open" || all[1].State != "resolved" {
+	all := listed(t, h, true)
+	if len(all) != 2 || all[0].State != "open" || all[1].State != "resolved" ||
+		!all[0].NeedsYou || all[1].NeedsYou {
 		t.Fatalf("all events %+v", all)
+	}
+	if open, ended := status.EventLine(all[0], time.UTC), status.EventLine(all[1], time.UTC); !strings.Contains(open, " needs you (") ||
+		!strings.Contains(ended, " needed you (") {
+		t.Fatalf("their lines: %q, %q", open, ended)
 	}
 }
 

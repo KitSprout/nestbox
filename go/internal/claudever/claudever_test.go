@@ -61,6 +61,17 @@ func TestAVersionInstallVerifiesWhileTheWardenRunsGivesEveryServiceItsExecutable
 	}
 }
 
+func TestANewVersionIsTriedFirstWhereASessionIsOpen(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.w.c.Publish(facts.SetSession("b1", &facts.Session{ID: "b1", Folder: "b", Address: "box/b/1"}))
+	e.publish(newV)
+	e.updateNow()
+	if e.exeOf("b") != e.Layout.ClaudeExe(newV) || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Fatalf("a %q b %q", e.exeOf("a"), e.exeOf("b"))
+	}
+}
+
 func TestANewVersionRollsOutOneIdleFolderAtATime(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.busy["b"] = true }})

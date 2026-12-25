@@ -3,6 +3,7 @@ package extcmd
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"nestbox/internal/api"
@@ -97,6 +98,40 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			return "", failure("%s runs in place from %s and has no previous version", name, r.Home(x.Record.Source.Address))
 		}
 		said := fmt.Sprintf("%s runs in place from %s; a change there takes effect at once", name, r.Home(x.Record.Source.Address))
+		if x.Manifest.Messages != nil && x.Record.Messages != nil {
+			// What it takes from the inbox is kept with it, and read again here.
+			if _, e := messagesReady(r, name, "changed"); e != nil {
+				return "", e
+			}
+			s := x.Record.Messages.Under(x.Manifest.Messages)
+			s.Subscribe = x.Manifest.Messages.Subscribe
+			if err := extension.SaveSending(r.Env.Layout, r.Env.Clock, name, s); err != nil {
+				return "", failure("%s was not changed: %v", name, err)
+			}
+			defer tellWarden(r, name) // once it is prepared, below
+		}
+		if x.Manifest.Messages == nil && x.Record.Messages != nil {
+			if _, e := messagesReady(r, name, "changed"); e != nil {
+				return "", e
+			}
+			if e := deliver(r, name, nil); e != nil {
+				return "", failure("%s was not changed: %s", name, strings.TrimSuffix(e.Error(), "."))
+			}
+			if err := extension.DropSending(r.Env.Layout, r.Env.Clock, name); err != nil {
+				return "", failure("%s was not changed: %v", name, err)
+			}
+			defer tellWarden(r, name)
+		}
+		if m := x.Manifest.Messages; m != nil {
+			s := x.Record.Sending()
+			if x.Record.Messages == nil || extension.Takes(m.Subscribe, extension.TakesMessage) && !s.From.All && len(s.From.Folders) == 0 ||
+				m.Send != "" && len(s.Folders) == 0 {
+				said += fmt.Sprintf("; run 'nestbox extensions set %s' to choose where its messages go and who may send to it", name)
+			}
+		}
+		if x.Manifest.Report != nil && x.Record.Report == nil {
+			said += fmt.Sprintf("; run 'nestbox extensions set %s' to choose whether it gets a report of this host", name)
+		}
 		if len(x.Manifest.Environment) == 0 {
 			return said + ".", nil
 		}
@@ -116,6 +151,9 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			to = f.Version
 		}
 		if f != nil && to == from && x.Problem == extension.EnvMissing && x.Manifest != nil {
+			if x.Record.Messages != nil || x.Record.Report != nil {
+				defer tellWarden(r, name)
+			}
 			return prepareAgain(r, x, fmt.Sprintf("%s is up to date (version %s)", name, from))
 		}
 		if f != nil && to == from && x.Problem != "" {
@@ -131,12 +169,24 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 	if !rep.OK() {
 		return "", failure("%s stays at version %s: %s", name, from, strings.Join(rep.Problems, "; "))
 	}
-	rec, ok, e := askNew(r, x, rep.Manifest, to)
+	had, has := x.Record.Messages != nil, rep.Manifest.Messages != nil
+	var in extension.DeliveryReply
+	if had || has {
+		var e *api.Error
+		if in, e = messagesReady(r, name, "changed"); e != nil {
+			return "", e
+		}
+	}
+	rec, a, ok, e := askNew(r, x, rep.Manifest, to, in)
 	switch {
 	case e != nil:
 		return "", e
 	case !ok:
 		return r.Cancelled(), nil
+	}
+	rec.Report = chosen(a, x.Record.Report, r.Env.Clock.Now())
+	if had || has || x.Record.Report != nil || rec.Report != nil {
+		defer tellWarden(r, name) // also after a failure: a message tried meanwhile waits
 	}
 	if err := steps(r).Update(name, rec, rep.Manifest, from, f); err != nil {
 		var np *extension.NotPrepared
@@ -146,6 +196,18 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		return "", failure("%s stays at version %s: %v", name, from, err)
 	}
 	record(r, "extension.update", "an extension's version was changed", name, "from", from, "to", to)
+	left := ""
+	switch {
+	case has:
+		left = setUpMessages(r, name, rep.Manifest, a, x.Record.Messages) // only what was asked
+	case had && !has:
+		if e := deliver(r, name, nil); e != nil {
+			left = "the folders' subscriptions that name it were not changed (" + strings.TrimSuffix(e.Error(), ".") + ")"
+		}
+	}
+	if left != "" {
+		return "", failure("%s is at version %s now, but %s", name, to, left)
+	}
 	if back {
 		return fmt.Sprintf("%s went back from version %s to %s, with its data as it was.", name, from, to), nil
 	}
@@ -169,30 +231,39 @@ func prepareAgain(r *console.Run, x *extension.Installed, said string) (string, 
 
 // askNew carries the settings and what Claude may run over to the manifest
 // m of version, and asks, in the menu, only when m has an action or a
-// setting without a value that the record does not know; false: cancelled.
-func askNew(r *console.Run, x *extension.Installed, m *extension.Manifest, version string) (extension.Record, bool, *api.Error) {
+// setting without a value that the record does not know, or sends or takes
+// messages it did not; in is where its messages come in now. false:
+// cancelled.
+func askNew(r *console.Run, x *extension.Installed, m *extension.Manifest, version string, in extension.DeliveryReply) (extension.Record, extask.Answers, bool, *api.Error) {
 	rec, y, now, missing, asks := extask.Carry(x, m)
 	if !asks {
-		return rec, true, nil
+		return rec, now, true, nil
 	}
 	dir, err := r.Env.Getwd()
 	if err != nil {
-		return rec, false, failure("The current folder cannot be read: %v", err)
+		return rec, now, false, failure("The current folder cannot be read: %v", err)
 	}
 	r.Prose().Heading(fmt.Sprintf("%s %s adds", x.Name, version))
+	if m.Report != nil && x.Record.Report == nil {
+		sayReport(r, m.Report.Proposed())
+	}
 	ask := asker(r, dir)
-	ask.Done = "Update " + x.Name
+	ask.Gains = true
+	ask.Done, ask.Into, ask.Covered = "Update "+x.Name, in.Into, in.Covered
 	a, ok, shown := menu(r, ask, x.Name, m, y)
 	switch {
 	case shown:
 		rec.Settings, rec.Allowed = a.Settings, a.Allowed
-		return rec, ok, nil
+		return rec, a, ok, nil
 	case missing != "":
-		return rec, false, &api.Error{Code: "no_menu", Exit: api.ExitError, Message: fmt.Sprintf("%s needs a value for %q, "+
+		return rec, now, false, &api.Error{Code: "no_menu", Exit: api.ExitError, Message: fmt.Sprintf("%s needs a value for %q, "+
 			"which is given in a menu, and this terminal cannot show one; run 'nestbox extensions update %s' in a terminal window", x.Name, missing, x.Name)}
+	}
+	if now.Sending != nil {
+		now.Deliver = slices.ContainsFunc(now.Sending.Folders, func(f string) bool { return slices.Contains(in.Into, f) })
 	}
 	r.Prose().Fields(ask.Rows(m, now))
 	r.Prose().Blank()
 	r.Hear()
-	return rec, ask.Yes(fmt.Sprintf("Update %s with these settings?", x.Name)), nil
+	return rec, now, ask.Yes(fmt.Sprintf("Update %s with these settings?", x.Name)), nil
 }

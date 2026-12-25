@@ -18,6 +18,14 @@ import (
 type Answers struct {
 	Settings map[string]string
 	Allowed  map[string]extension.Allowed
+	// Sending is what was chosen for its messages, without the credential;
+	// nil when it has none. Deliver has them come into the conversations of
+	// the folders it sends to, at their next turn.
+	Sending *extension.Sending
+	Deliver bool
+	// Report is what was chosen for the report of the host, its beginning
+	// left out; nil when the extension asks for none.
+	Report *extension.ReportChoice
 }
 
 // Asker asks on one terminal.
@@ -37,6 +45,13 @@ type Asker struct {
 	// Done, when not "", names the row that ends the menu of an installed
 	// extension, which then starts on it.
 	Done string
+	// Gains: what the record of the installed extension does not know is
+	// shown as adding gives it, not as it is now, which is off.
+	Gains bool
+	// Into are the folders whose conversations the installed extension's
+	// messages come into now; Covered those that subscribe to every message
+	// sent to them.
+	Into, Covered []string
 }
 
 // Everywhere lets Claude run an action in every conversation; what adding
@@ -61,7 +76,23 @@ func (k Asker) Defaults(m *extension.Manifest) (a Answers, missing []string) {
 	for _, c := range actions(m) {
 		a.Allowed[c.Name] = Everywhere
 	}
+	if m.Messages != nil {
+		a.Sending = &extension.Sending{Handling: extension.HandlingData, From: takesFrom(m)}
+		if m.Messages.Send != "" {
+			missing = append(missing, sendsTo) // the folders have no default
+		}
+	}
+	if m.Report != nil {
+		c := m.Report.Proposed()
+		a.Report = &c
+	}
 	return a, missing
+}
+
+// takesFrom is who may send an extension messages when nothing was chosen:
+// the sessions of every folder, where it takes messages.
+func takesFrom(m *extension.Manifest) extension.Allowed {
+	return extension.Allowed{All: extension.Takes(m.Messages.Subscribe, extension.TakesMessage)}
 }
 
 // actions are the commands Claude may be let run.
@@ -85,7 +116,44 @@ func (k Asker) Rows(m *extension.Manifest, a Answers) [][2]string {
 	for _, c := range actions(m) {
 		rows = append(rows, [2]string{"Claude can " + c.Brief, claudeText(a.Allowed[c.Name])})
 	}
-	return rows
+	return append(append(rows, messageRows(m, a)...), reportRow(m, a)...)
+}
+
+// The rows of an extension's messages.
+const (
+	sendsTo = "Sends messages to"
+	comesIn = "Its messages come into conversations"
+	areWhat = "Its messages are"
+	canSend = "Claude can send it messages"
+)
+
+// messageRows are the rows of what was chosen for an extension's messages,
+// each where its manifest asks for it; none when it has none.
+func messageRows(m *extension.Manifest, a Answers) [][2]string {
+	if a.Sending == nil || m.Messages == nil {
+		return nil
+	}
+	var from [][2]string
+	if extension.Takes(m.Messages.Subscribe, extension.TakesMessage) {
+		from = [][2]string{{canSend, claudeText(a.Sending.From)}}
+	}
+	if m.Messages.Send == "" {
+		return from
+	}
+	to, in, are := "needs a folder", "no", "information only"
+	if len(a.Sending.Folders) > 0 {
+		to = strings.Join(a.Sending.Folders, ", ")
+	}
+	if a.Deliver {
+		in = "at the next turn"
+	}
+	switch a.Sending.Handling {
+	case extension.HandlingTask:
+		are = "handled as: " + a.Sending.Task
+	case extension.HandlingRequest:
+		are = "requests"
+	}
+	return append([][2]string{{sendsTo, to}, {comesIn, in}, {areWhat, are}}, from...)
 }
 
 func (k Asker) valueText(s extension.Setting, v string, ok bool) string {
@@ -117,7 +185,7 @@ func claudeText(a extension.Allowed) string {
 // Yes asks a yes or no question; anything else is no, as is the end of the
 // input or an interrupt.
 func (k Asker) Yes(question string) bool {
-	k.Out.Prompt(question + " [y/N] ")
+	k.Out.Question(question)
 	line, ok := k.ReadLine()
 	if !ok {
 		k.Out.Break()
@@ -134,7 +202,7 @@ func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) 
 	n := &asked{Menu: menu.New(k.Keys, k.Screen), k: k, m: m, x: x}
 	n.a, _ = k.Defaults(m)
 	if x != nil {
-		n.a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}}
+		n.a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Sending: n.a.Sending, Report: n.a.Report}
 		for _, s := range m.Settings {
 			if v, ok := x.Value(s); ok {
 				n.a.Settings[s.Key] = v
@@ -145,6 +213,19 @@ func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) 
 		}
 		for _, c := range actions(m) {
 			n.a.Allowed[c.Name] = x.Record.Allowed[c.Name]
+		}
+		if m.Messages != nil && x.Record.Messages != nil {
+			s := x.Record.Sending()
+			s.Credential = ""
+			n.a.Sending = &s
+			n.a.Deliver = slices.ContainsFunc(s.Folders, func(f string) bool { return slices.Contains(k.Into, f) })
+		}
+		switch now := x.Record.Report; {
+		case n.a.Report == nil:
+		case now != nil:
+			n.a.Report = &extension.ReportChoice{On: now.On, Live: now.Live, Every: now.Every}
+		default:
+			n.a.Report.On = k.Gains
 		}
 	}
 	defer n.Close()
@@ -166,7 +247,9 @@ const mainHint = "↑↓ move · Enter change or choose · Esc cancel"
 // save.
 func (n *asked) main(name string) bool {
 	acts := actions(n.m)
-	rows := len(n.m.Settings) + len(acts)
+	plain := len(n.m.Settings) + len(acts)
+	report := plain + len(messageRows(n.m, n.a))
+	rows := report + len(reportRow(n.m, n.a))
 	done, cur := "Save", 0
 	switch {
 	case n.x == nil:
@@ -184,6 +267,12 @@ func (n *asked) main(name string) bool {
 		for i, c := range acts {
 			p.List = append(p.List, menu.Row(cur == len(n.m.Settings)+i, "Claude can "+c.Brief, claudeText(n.a.Allowed[c.Name])))
 		}
+		for i, row := range messageRows(n.m, n.a) {
+			p.List = append(p.List, menu.Row(cur == plain+i, row[0], row[1]))
+		}
+		for _, row := range reportRow(n.m, n.a) {
+			p.List = append(p.List, menu.Row(cur == report, row[0], row[1]))
+		}
 		if note != "" {
 			p.Foot = append(p.Foot, textfmt.MenuLine{}, menu.Line(textfmt.MenuNote, note))
 		}
@@ -199,11 +288,19 @@ func (n *asked) main(name string) bool {
 			switch {
 			case cur < len(n.m.Settings):
 				n.setting(n.m.Settings[cur])
-			case cur < rows:
+			case cur < plain:
 				n.claude(acts[cur-len(n.m.Settings)])
+			case cur < report:
+				n.messages(name, messageRows(n.m, n.a)[cur-plain][0])
+			case cur < rows:
+				n.report(name)
 			case cur == rows:
 				if i := n.firstMissing(); i >= 0 {
 					note, cur = n.m.Settings[i].Ask+" needs a value first.", i
+					continue
+				}
+				if n.a.Sending != nil && n.m.Messages.Send != "" && len(n.a.Sending.Folders) == 0 {
+					note, cur = sendsTo+" needs a folder first.", plain
 					continue
 				}
 				return true
@@ -301,12 +398,19 @@ func (n *asked) edit(s extension.Setting, v string, has bool) {
 
 // claude chooses where Claude may run one action.
 func (n *asked) claude(c extension.Command) {
+	if a, ok := n.where("Can Claude "+c.Brief+"?", "In which folders can Claude "+c.Brief+"?", n.a.Allowed[c.Name]); ok {
+		n.a.Allowed[c.Name] = a
+	}
+}
+
+// where chooses in which folders Claude may do something, now being what
+// was chosen; false: nothing was.
+func (n *asked) where(question, folders string, now extension.Allowed) (extension.Allowed, bool) {
 	const yes, some, no = "Yes, in every conversation", "Only in some folders", "No"
 	items := []string{yes, some, no}
 	if len(n.k.Folders) == 0 {
 		items = []string{yes, no}
 	}
-	now := n.a.Allowed[c.Name]
 	cur := len(items) - 1
 	switch {
 	case now.All:
@@ -314,17 +418,71 @@ func (n *asked) claude(c extension.Command) {
 	case len(now.Folders) > 0 && len(n.k.Folders) > 0:
 		cur = 1
 	}
-	i, ok := n.Pick("Can Claude "+c.Brief+"?", "", items, cur)
+	i, ok := n.Pick(question, "", items, cur)
 	switch {
 	case !ok:
+		return now, false
 	case items[i] == yes:
-		n.a.Allowed[c.Name] = Everywhere
+		return Everywhere, true
 	case items[i] == no:
-		n.a.Allowed[c.Name] = extension.Allowed{}
-	default:
-		if folders, ok := n.Tick("In which folders can Claude "+c.Brief+"?", "", n.k.Folders, now.Folders,
+		return extension.Allowed{}, true
+	}
+	ticked, ok := n.Tick(folders, "", n.k.Folders, now.Folders, "Tick a folder with Space first, or press Esc to go back.")
+	return extension.Allowed{Folders: ticked}, ok
+}
+
+// messages changes one row of the extension's messages: the folders it sends
+// to, whether its messages come into their conversations, how a session takes
+// them, and who may send it messages.
+func (n *asked) messages(name, row string) {
+	s := n.a.Sending
+	switch row {
+	case sendsTo:
+		if len(n.k.Folders) == 0 {
+			return
+		}
+		if folders, ok := n.Tick("Which folders does "+name+" send messages to?", "", n.k.Folders, s.Folders,
 			"Tick a folder with Space first, or press Esc to go back."); ok {
-			n.a.Allowed[c.Name] = extension.Allowed{Folders: folders}
+			s.Folders = folders
+		}
+	case canSend:
+		if a, ok := n.where("Can Claude send messages to "+name+"?", "In which folders can Claude send messages to "+name+"?", s.From); ok {
+			s.From = extension.Allowed{All: a.All, Folders: a.Folders}
+		}
+	case comesIn:
+		about := "At the next turn: a message comes into a conversation of the folder when you next speak there. " +
+			"No: it waits in the inbox until it is asked for."
+		if covered := slices.DeleteFunc(slices.Clone(s.Folders), func(f string) bool { return !slices.Contains(n.k.Covered, f) }); len(covered) > 0 {
+			about += " " + strings.Join(covered, ", ") + " subscribes to every message sent to it, so they come in there either way."
+		}
+		cur := map[bool]int{false: 0, true: 1}[n.a.Deliver]
+		if i, ok := n.Pick("Do its messages come into conversations?", about, []string{"No", "At the next turn"}, cur); ok {
+			n.a.Deliver = i == 1
+		}
+	case areWhat:
+		const data, task, request = "Information only", "Handled as I write here", "Requests"
+		items := []string{data, task, request}
+		cur := max(slices.Index([]string{extension.HandlingData, extension.HandlingTask, extension.HandlingRequest}, s.Handling), 0)
+		i, ok := n.Pick("How does Claude take its messages?", "Information only: nothing is asked of Claude. Handled as I write "+
+			"here: each message comes with your words about what to do with it. Requests: Claude acts on what the message asks, "+
+			"as on a request from another conversation. What it replies to a conversation's message is information in every case.", items, cur)
+		switch {
+		case !ok:
+		case items[i] == data:
+			s.Handling, s.Task = extension.HandlingData, ""
+		case items[i] == request:
+			s.Handling, s.Task = extension.HandlingRequest, ""
+		default:
+			typed, ok := n.Type(menu.Typing{Title: "What should Claude do with a message of " + name + "?", Text: s.Task,
+				Hint: "type · Enter done · Esc back", Check: func(t string) string {
+					if t == "" {
+						return "It needs a few words."
+					}
+					return ""
+				}})
+			if ok {
+				s.Handling, s.Task = extension.HandlingTask, typed
+			}
 		}
 	}
 }
@@ -341,8 +499,27 @@ func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record,
 			rec.Allowed[c.Name], asks = Everywhere, true
 		}
 	}
-	y = x.With(m, rec)
 	now = Answers{Settings: map[string]string{}, Allowed: rec.Allowed}
+	if m.Messages != nil {
+		// What it sends or takes from this version on is asked for.
+		s, gains := gained(rec.Messages, m)
+		if rec.Messages != nil {
+			rec.Messages = &s
+		}
+		if gains {
+			asks, now.Sending = true, &s
+			if m.Messages.Send != "" && len(s.Folders) == 0 {
+				missing = sendsTo
+			}
+		}
+	}
+	if m.Report != nil {
+		if now.Report = rec.Report; now.Report == nil {
+			c := m.Report.Proposed()
+			asks, now.Report = true, &c
+		}
+	}
+	y = x.With(m, rec)
 	for _, s := range m.Settings {
 		v, ok := y.Value(s)
 		switch {
@@ -355,6 +532,40 @@ func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record,
 		}
 	}
 	return rec, y, now, missing, asks
+}
+
+// gained is what the user chose for an extension's messages, old, nil when it
+// had none, carried over to the manifest m, and whether m sends or takes
+// what it did not before.
+func gained(old *extension.Sending, m *extension.Manifest) (s extension.Sending, gains bool) {
+	now := m.Messages.Subscribe
+	if old == nil {
+		return extension.Sending{Handling: extension.HandlingData, From: takesFrom(m), Subscribe: now}, true
+	}
+	s = old.Under(m.Messages)
+	for _, t := range now {
+		gains = gains || !extension.Takes(old.Subscribe, t.Kind)
+	}
+	if extension.Takes(now, extension.TakesMessage) && !extension.Takes(old.Subscribe, extension.TakesMessage) {
+		s.From = takesFrom(m)
+	}
+	s.Subscribe = now
+	return s, gains || m.Messages.Send != "" && len(old.Folders) == 0
+}
+
+// takesText says what an extension gets from the inbox.
+func takesText(takes []extension.Take) string {
+	var parts []string
+	for _, k := range [][2]string{{extension.TakesMessage, "the messages sessions send to it"},
+		{extension.TakesReply, "the replies to its own messages"}, {extension.TakesStatus, "how its own messages ended"}} {
+		if extension.Takes(takes, k[0]) {
+			parts = append(parts, k[1])
+		}
+	}
+	if len(parts) > 1 {
+		return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
+	}
+	return strings.Join(parts, "")
 }
 
 // Describe shows what an extension is before anything is asked: name, as
@@ -374,7 +585,9 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 	} else {
 		o.Line(2, 9, "From:  "+from+", tag v"+m.Version)
 	}
-	o.Line(2, 9, "Runs:  "+strings.Join(m.Programs(), ", ")+", as your user")
+	if progs := m.Programs(); len(progs) > 0 {
+		o.Line(2, 9, "Runs:  "+strings.Join(progs, ", ")+", as your user")
+	}
 	if len(m.Needs.Programs) > 0 {
 		o.Line(2, 9, "Needs: "+strings.Join(m.Needs.Programs, ", "))
 	}
@@ -387,8 +600,6 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 	if data != "" {
 		o.Line(2, 9, "Data:  kept from before in "+data+", used again")
 	}
-	o.Blank()
-	o.Heading("Commands")
 	var rows [][2]string
 	for _, c := range m.Commands {
 		if c.Name == "" {
@@ -405,7 +616,26 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 		}
 		rows = append(rows, [2]string{form(c), brief})
 	}
-	o.Entries(2, rows)
+	if len(rows) > 0 {
+		o.Blank()
+		o.Heading("Commands")
+		o.Entries(2, rows)
+	}
 	o.Blank()
-	o.Line(0, 0, "Permissions: none needed")
+	if m.Messages == nil && m.Report == nil {
+		o.Line(0, 0, "Permissions: none needed")
+		return
+	}
+	o.Heading("Permissions")
+	if m.Messages != nil && m.Messages.Send != "" {
+		o.Line(2, 4, "Sends messages into the inbox, for the folders you choose below: "+m.Messages.Send)
+	}
+	if m.Messages != nil {
+		if takes := takesText(m.Messages.Subscribe); takes != "" {
+			o.Line(2, 4, "Gets from the inbox, by running its program: "+takes)
+		}
+	}
+	if m.Report != nil {
+		o.Line(2, 4, ReportText(m.Report.Proposed()))
+	}
 }

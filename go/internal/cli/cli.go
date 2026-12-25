@@ -275,6 +275,9 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"extensions set":       extcmd.Set,
 	"extensions remove":    extcmd.Remove,
 	"extensions check":     extcmd.Check,
+	"api send":             extcmd.APISend,
+	"report":               extcmd.Report,
+	"report send":          extcmd.ReportSend,
 }
 
 // show prints a successful reply: as JSON with --json, else as the

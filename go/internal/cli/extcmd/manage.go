@@ -89,8 +89,15 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(&api.Error{Code: "name_taken", Exit: api.ExitError,
 			Message: why + "; run 'nestbox extensions add " + console.TypedPath(p.Args[0]) + " --as <name>' to give it another name"})
 	}
-	describe(r, name, src, rep)
 	ask := asker(r, dir)
+	if m.Messages != nil {
+		d, e := messagesReady(r, name, "added")
+		if e != nil {
+			return r.PrintError(e)
+		}
+		ask.Covered = d.Covered
+	}
+	describe(r, name, src, rep)
 	a, ok, shown := menu(r, ask, name, m, nil)
 	if !shown {
 		var missing []string
@@ -111,7 +118,8 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
-	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Added: r.Env.Clock.Now().UTC()}
+	now := r.Env.Clock.Now().UTC()
+	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Report: chosen(a, nil, now), Added: now}
 	taken := ""
 	err = steps(r).Install(name, rec, m, f, func() error {
 		if taken = nameTaken(r, name); taken != "" { // added by another terminal meanwhile
@@ -129,7 +137,21 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, name+" was not added", err)
 	}
 	record(r, "extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
-	return r.Result("%s was added; run 'nestbox help %s' to see its commands.", name, name)
+	left := setUpMessages(r, name, m, a, nil)
+	if m.Messages != nil || m.Report != nil {
+		tellWarden(r, name)
+	}
+	if left != "" {
+		return r.PrintError(failure("%s was added, but %s", name, left))
+	}
+	first := ""
+	if rec.Report != nil && rec.Report.On {
+		first = "first report"
+	}
+	if len(m.Commands) == 0 {
+		return finish(r, name, first, name+" was added.")
+	}
+	return finish(r, name, first, fmt.Sprintf("%s was added; run 'nestbox help %s' to see its commands.", name, name))
 }
 
 // Available lists the extensions that can be added by name.
@@ -259,10 +281,23 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, "The current folder cannot be read", err)
 	}
 	m := x.Manifest
-	if len(m.Settings) == 0 && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
+	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
 		return r.Result("%s has nothing to set.", x.Name)
 	}
+	asks := asker(r, dir)
+	if m.Messages != nil {
+		d, e := messagesReady(r, x.Name, "changed")
+		if e != nil {
+			return r.PrintError(e)
+		}
+		asks.Into, asks.Covered = d.Into, d.Covered
+	}
 	r.Prose().Heading(x.Name + ": " + m.Brief)
+	if had := x.Record.Report; m.Report != nil && had == nil {
+		sayReport(r, m.Report.Proposed())
+	} else if m.Report != nil && !had.On {
+		sayReport(r, *had)
+	}
 	// A folder no longer listed is left out of what is shown and kept.
 	if r.Env.Folders != nil {
 		folders := r.Env.Folders()
@@ -271,7 +306,13 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 			x.Record.Allowed[a] = al
 		}
 	}
-	a, ok, shown := menu(r, asker(r, dir), x.Name, m, x)
+	if r.Env.Folders != nil && x.Record.Messages != nil {
+		folders := r.Env.Folders()
+		gone := func(f string) bool { return !slices.Contains(folders, f) }
+		x.Record.Messages.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.Folders), gone)
+		x.Record.Messages.From.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.From.Folders), gone)
+	}
+	a, ok, shown := menu(r, asks, x.Name, m, x)
 	switch {
 	case !shown:
 		return noMenu(r, "the settings of "+x.Name+" are changed in a menu", "extensions set "+x.Name)
@@ -279,31 +320,70 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
+	first, code := set(r, x, m, a)
+	if code != nil {
+		return *code
+	}
+	if a.Sending != nil && m.Messages.Send != "" { // else nobody was asked where its messages come in
+		e = deliver(r, x.Name, into(a))
+	}
+	// Once the locks are let go: a program is not run while they are held.
+	if a.Sending != nil || a.Report != nil {
+		tellWarden(r, x.Name)
+	}
+	if e != nil {
+		return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
+			x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
+	}
+	return finish(r, x.Name, first, x.Name+" was changed.")
+}
+
+// set writes the answers of an installed extension's menu into its record. It
+// gives what of its report is tried next, "" when there is nothing to wait
+// for; the exit code says it was not written.
+func set(r *console.Run, x *extension.Installed, m *extension.Manifest, a extask.Answers) (first string, code *int) {
+	stop := func(n int) (string, *int) { return "", &n }
 	unlock, err := extension.TryLockExtension(r.Env.Layout, x.Name) // an update being prepared would write over it
 	if err != nil {
-		return r.PrintError(failure("%v", err))
+		return stop(r.PrintError(failure("%v", err)))
 	}
 	defer unlock()
 	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
 	if err != nil {
-		return failed(r, x.Name+" was not changed", err)
+		return stop(failed(r, x.Name+" was not changed", err))
 	}
 	defer release()
 	now, e := open(r, x.Name)
 	if e != nil {
-		return r.PrintError(e)
+		return stop(r.PrintError(e))
 	}
 	if now.Manifest == nil || now.Record.Version != x.Record.Version {
 		// The answers were given for the version the menu showed.
-		return r.PrintError(failure("%s was updated meanwhile and is not changed; run 'nestbox extensions set %s' again", x.Name, x.Name))
+		return stop(r.PrintError(failure("%s was updated meanwhile and is not changed; run 'nestbox extensions set %s' again", x.Name, x.Name)))
 	}
 	rec := now.Record
 	rec.Settings, rec.Allowed = a.Settings, a.Allowed
+	if a.Sending != nil {
+		s, err := sendingOf(r, x.Name, m, a, rec.Messages)
+		if err != nil {
+			return stop(failed(r, x.Name+" was not changed", err))
+		}
+		rec.Messages = &s
+	}
+	old := rec.Report
+	rec.Report = chosen(a, old, r.Env.Clock.Now())
+	switch {
+	case rec.Report == nil || !rec.Report.On:
+	case old == nil || !old.On:
+		first = "first report"
+	case now.NotTaken() != "":
+		first = "report"
+	}
 	if err := extension.SaveWith(r.Env.Layout, x.Name, rec, m); err != nil {
-		return failed(r, x.Name+" was not changed", err)
+		return stop(failed(r, x.Name+" was not changed", err))
 	}
 	record(r, "extension.set", "an extension's settings were changed", x.Name)
-	return r.Result("%s was changed.", x.Name)
+	return first, nil
 }
 
 // Remove takes an extension away after a yes; its data stays.
@@ -336,6 +416,16 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(failure("%v", err))
 	}
 	defer unlock()
+	if x.Record.Messages != nil {
+		// The folders' subscriptions that name it go first: nestbox writes them.
+		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
+			return r.PrintError(e)
+		}
+		if e := deliver(r, x.Name, nil); e != nil {
+			return r.PrintError(failure("%s was not removed: the folders' subscriptions that name it were not changed: %s",
+				x.Name, strings.TrimSuffix(e.Error(), ".")))
+		}
+	}
 	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
 	if err != nil {
 		return failed(r, x.Name+" was not removed", err)
@@ -345,6 +435,9 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, x.Name+" was not removed whole", err)
 	}
 	record(r, "extension.remove", "an extension was removed", x.Name)
+	if x.Record.Messages != nil || x.Record.Report != nil {
+		tellWarden(r, x.Name)
+	}
 	if kept != "" {
 		return r.Result("%s was removed; %s.", x.Name, kept)
 	}

@@ -1,0 +1,120 @@
+package extension
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/layout"
+)
+
+// Handing is one thing nestbox hands to an extension by itself, by running
+// the extension's program with it on standard input: an item of the inbox or
+// the report of the host.
+type Handing struct {
+	Extension string
+	// Entry finds in the manifest what is run for it and how long that may
+	// take; refused says why there is nothing.
+	Entry func(m *Manifest) (run []string, limit time.Duration, refused string)
+	Input []byte
+	// Item are the variables that tell of an item (Run.Item).
+	Item map[string]string
+}
+
+// End is how a try to hand something over ended.
+type End int
+
+const (
+	Later   End = iota // not now: tried again after a wait
+	Done               // handed over
+	Fault              // the program failed
+	Refused            // the extension takes no such thing any more
+)
+
+// Outcome is the end of a try with its reason.
+type Outcome struct {
+	End    End
+	Reason string
+}
+
+// waits are the times before something is handed over again; the last
+// repeats.
+var waits = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
+
+// WaitAfter is the wait after the try numbered n, from 1.
+func WaitAfter(n int) time.Duration { return waits[min(max(n, 1), len(waits))-1] }
+
+// Do hands it over once, the program run with environ, and says how that
+// ended.
+func (h Handing) Do(ctx context.Context, lay layout.Layout, version string, clk clock.Clock, environ []string) Outcome {
+	host := ThisHost(version)
+	host.LookPath = LookPathIn(environ)
+	release, err := TryLockExtension(lay, h.Extension)
+	if err != nil {
+		return Outcome{Later, "it is being updated"}
+	}
+	release()
+	x, err := Open(lay, host, h.Extension)
+	switch {
+	case err != nil:
+		return Outcome{Later, "it is not installed"}
+	case x.Problem != "":
+		return Outcome{Later, x.Problem}
+	}
+	run, limit, refused := h.Entry(x.Manifest)
+	if refused != "" {
+		return Outcome{Refused, refused}
+	}
+	if missing := filesOf(Command{Run: run}, x.Dir, host, x.Env.Dirs(x.Dir)); len(missing) > 0 {
+		return Outcome{Later, missing[0]}
+	}
+	res, err := Run{Ext: x, Command: Command{Run: run}, Caller: ByNestbox, Dir: lay.ExtensionData(h.Extension), Environ: environ,
+		Stdin: bytes.NewReader(h.Input), Item: h.Item, Apart: true, Timeout: limit, Clock: clk, LookPath: host.LookPath}.Do(ctx)
+	return outcome(res, err, limit)
+}
+
+// outcome reads how a run ended.
+func outcome(res Result, err error, limit time.Duration) Outcome {
+	why := firstLine(res.Reason())
+	var over *OutputError
+	switch {
+	case errors.As(err, &over): // it ended with 0; what it prints is not used
+		return Outcome{End: Done}
+	case err != nil:
+		return Outcome{Later, err.Error()} // it did not start
+	case res.TimedOut:
+		return Outcome{Fault, fmt.Sprintf("it did not end within %s", limit)}
+	case res.Stopped:
+		return Outcome{Later, "it was stopped"}
+	case res.Code == 0:
+		return Outcome{End: Done}
+	case res.Code == ExitOffline:
+		return Outcome{Later, orElse(why, "it cannot reach the outside")}
+	case res.Code == ExitLater:
+		return Outcome{Later, orElse(why, "it asked to be tried again")}
+	}
+	return Outcome{Fault, orElse(why, "its program failed and gave no reason")}
+}
+
+// reasonMax is how much of what a program said is kept.
+const reasonMax = 300
+
+// firstLine is the first line of what a program said, cut.
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	if r := []rune(s); len(r) > reasonMax {
+		return string(r[:reasonMax]) + "..."
+	}
+	return s
+}
+
+func orElse(s, other string) string {
+	if s == "" {
+		return other
+	}
+	return s
+}

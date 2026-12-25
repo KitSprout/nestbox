@@ -551,6 +551,10 @@ func screenWarnings(short string, e ccsettings.Effective, r *Running) []string {
 		out = append(out, fmt.Sprintf("%s %s in %s has no effect; Claude Code ignores it in a folder's own files",
 			ccDefaultMode, ig.Value, homeShort(ig.File.Path)))
 	}
+	if ig := e.InboundIgnored; ig != nil {
+		out = append(out, fmt.Sprintf("%s %s in %s has no effect; a folder's own files can only make it stricter",
+			ccInbound, ig.Value, homeShort(ig.File.Path)))
+	}
 	if top, unread := e.UnreadAbove(0); unread && top == ccsettings.Managed {
 		out = append(out, "managed settings cannot be read, so a value they may set shows as unknown")
 	}

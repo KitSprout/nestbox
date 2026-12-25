@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"path/filepath"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/textfmt"
 	"runtime"
@@ -129,6 +130,9 @@ type folderState struct {
 	started time.Time // when it started
 	verdict facts.Verdict
 	limited bool
+	// refused is since when Claude Code refuses the folder's runs as already
+	// served; zero when its last run was not.
+	refused time.Time
 
 	notOnline   time.Time // not online since, while enabled
 	downEmitted bool
@@ -236,6 +240,7 @@ func (m *Module) Start(c core.Core) error {
 	}
 	m.adoptDownEvents()
 	c.Contribute(core.StatusPart(m.status))
+	c.Contribute(core.ReportPart(m.reportPart))
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Handle(OpRestart, m.restart)
 	c.Handle(OpHistory, m.historyOp)
@@ -612,7 +617,7 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 				// A run that ended by itself: what a down event quotes.
 				delete(s.logEnded, ended)
 				m.serviceLog(folder, ended, p, text)
-				s.lastOutput, s.outputLogged, s.lastEnd = lastLine(text), true, exitReason(p, m.probeState)
+				s.lastOutput, s.outputLogged, s.lastEnd = firstNonEmpty(servedLine(text), lastLine(text)), true, exitReason(p, m.probeState)
 			}
 			m.ended(folder, ended, since, p, text)
 			return
@@ -675,6 +680,12 @@ func (m *Module) judgeRunning(folder string, output []byte, dbg debugSignals) {
 	in := inputs{Now: m.c.Now(), Started: s.started, Probe: m.probeState, Line: line, HasLine: has,
 		Connected: connectedOnce(output), Debug: dbg, Wait: m.scaled(onlineWait)}
 	j := judge(in)
+	switch {
+	case !j.Registered && servedLine(output) != "":
+		m.noteRefused(s)
+	case j.State == StateDown && j.Reason == reasonNotOnline:
+		s.refused = time.Time{} // a refused run would have ended by now
+	}
 	m.noteHeartbeat(folder, s, dbg)
 	m.noteRunLog(folder, s, dbg)
 	if reason := firstNonEmpty(DetectReason(output), dbg.Reason); reason != "" && !j.Registered {
@@ -702,6 +713,13 @@ func (m *Module) judgeRunning(folder string, output []byte, dbg debugSignals) {
 		m.trialConnected(folder, s)
 	}
 	m.verdict(folder, j, nil)
+}
+
+// noteRefused marks a folder whose run was refused as already served.
+func (m *Module) noteRefused(s *folderState) {
+	if s.refused.IsZero() {
+		s.refused = m.c.Now()
+	}
 }
 
 // cutTooLong follows how long the running service's own text shows it cut off
@@ -812,6 +830,12 @@ func (m *Module) noteHeartbeat(folder string, s *folderState, dbg debugSignals) 
 // holds the folder (a trust refusal goes to the folder list); exit 69 with
 // the probe failing is the network.
 func (m *Module) ended(folder string, pid int, since time.Time, p ipc.ServiceProc, output []byte) {
+	refused := servedLine(output) != ""
+	if refused {
+		m.noteRefused(m.state(folder))
+	} else {
+		m.state(folder).refused = time.Time{}
+	}
 	if reason := DetectReason(output); reason != "" {
 		if m.cause(folder, pid, reason) {
 			return
@@ -828,7 +852,7 @@ func (m *Module) ended(folder string, pid int, since time.Time, p ipc.ServicePro
 			}
 		})
 	}
-	if p.ExitCode != nil && *p.ExitCode == exitCannotRegister && m.probeState == probeOK {
+	if p.ExitCode != nil && *p.ExitCode == exitCannotRegister && m.probeState == probeOK && !refused {
 		if v, ok := m.offVar(folder); ok {
 			m.hold(folder, reasonRCEnv, v)
 			return
@@ -965,6 +989,13 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 	case m.exe == "" && f.SpecID(folder) == "":
 		v = facts.Verdict{State: StateNeedsAction, Reason: reasonClaudeUnavailable}
 	}
+	switch {
+	case v.State == StateOnline:
+		s.refused = time.Time{}
+	case !s.refused.IsZero() && now.Sub(s.refused) < m.scaled(servedMax) && v.State != StateNeedsAction && len(m.c.Services().Holds(folder)) == 0 && j.Reason != reasonUnreachable &&
+		j.Reason != reasonStopped:
+		v = facts.Verdict{State: StateStarting, Reason: reasonAlreadyServed}
+	}
 	s.limited = v.State == StateOnline && j.Limited
 	v.Limited = s.limited
 	changed := v != s.verdict
@@ -1002,7 +1033,7 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 	if s.notOnline.IsZero() {
 		s.notOnline = now
 	}
-	if v.State != StateNeedsAction && !s.downEmitted && now.Sub(s.notOnline) >= keyDownEventAfter.Get(m.c.Settings()) {
+	if v.State != StateNeedsAction && v.Reason != reasonAlreadyServed && !s.downEmitted && now.Sub(s.notOnline) >= keyDownEventAfter.Get(m.c.Settings()) {
 		s.downEmitted = true
 		// The operational log has the service's ends but not why; the service
 		// log holds the output of a run that ended by itself, and the debug
@@ -1966,7 +1997,7 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	if slices.Contains(forgetsSooner, m.c.Facts().ClaudeVersion(folder)) {
 		after = newComputerAfterOld
 	}
-	away := m.c.Now().Sub(s.seen)
+	away := clock.Calendar(m.c.Now()).Sub(s.seen) // the days the host slept too
 	if away < after {
 		return nil
 	}

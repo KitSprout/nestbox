@@ -42,7 +42,8 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `folders_states` | query | online | List when each folder's state changed, newest first: the state, its reason, from when and until when; a time nobody watched is listed as unobserved. |
 | `hook_session_start_text` | hook | plugin | Give the text a new session starts with: its address, the open events and what else is due. |
 | `hook_turn_text` | hook | plugin | Give the text a turn starts with: the messages that arrived for the session. |
-| `login_status` | query | login | Give the state of each login nestbox's services use, with the window in which it ends. |
+| `hook_answer_text` | hook | plugin | Give the text that follows the answer to a question: the messages that wait, where the answer to nestbox's own question brings them in. |
+| `login_status` | query | login | Give the state of each login nestbox's services use, with its account and the window in which it ends. |
 | `renew_login_start` | action | login | Start renewing the login: Claude Code's login runs on the host and its login URL is returned. A session's tool call gets the answer as text. |
 | `renew_login_code` | action | login | Hand the code the login page showed to the renewal under way and answer how it ended. A session's tool call gets the answer as text. |
 | `renew_login_cancel` | action | login | End the renewal that waits for its code, when whoever started it gives none; the earlier login stays. |
@@ -61,12 +62,18 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `inbox_mark` | query | inbox | Mark a message done, skipped or unread. |
 | `inbox_claim` | action | inbox | Claim a message for the calling session, which handles it; it returns to unread if the session ends unfinished. |
 | `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
-| `inbox_subscribe` | action | inbox | Add items to the calling session's own subscription; they end with the session. |
+| `inbox_subscribe` | action | inbox | Add items to the calling session's own subscription; they outlast a restart of its service and end when the session is archived or can no longer be resumed. |
 | `inbox_unsubscribe` | action | inbox | Remove items of the calling session's own subscription, or all of them. |
 | `inbox_delete` | change | inbox | Propose deleting a message from the inbox; it is deleted once confirmed. |
 | `hook_text_delivered` | hook | inbox | The hook program's report that the turn's text reached Claude Code: the messages it carried are read. |
-| `send` | action | inbox | Send a message to a folder, a session or the host; the answer gives its id and whether the receiver subscribes. |
+| `api_send` | query | inbox | Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, or the session whose message it answers. |
+| `extension_delivery` | query | inbox | Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked. |
+| `extension_changed` | query | inbox | Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back. |
+| `send` | action | inbox | Send a message to a folder, a session, an extension or the host; the answer gives its id and whether the receiver subscribes. |
 | `reply` | action | inbox | Reply to a message this session was sent or handled; the reply goes to the sender's inbox, linked to it. |
 | `sent_status` | query | inbox | Give the state of the messages this session sent. |
 | `extension_caller` | tool | extensions | Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action. |
+| `report` | query | reports | Make the report of this host from a time on, as an extension is given it. |
+| `report_send` | action | reports | Give an extension whose report is on the report of a period once, and answer how that ended; its interval goes on as it was. |
+| `report_tried` | query | reports | Answer how the last try to give an extension its report ended, once none is under way. |
 

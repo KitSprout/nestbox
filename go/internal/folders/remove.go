@@ -143,9 +143,11 @@ func (m *Module) applyRemove(a *change.Applying) {
 			{stepSaved, func(done func(error)) { done(m.removeEntry(short, m.c.Now())) }},
 			{stepPointer, func(done func(error)) {
 				// A later add at the path is a new computer, not this one back.
-				if err := os.Remove(m.c.Layout().BridgePointer(d.Path)); err != nil && !os.IsNotExist(err) {
-					done(err)
-					return
+				for _, p := range m.c.Layout().BridgePointers(d.Path) {
+					if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+						done(err)
+						return
+					}
 				}
 				done(nil)
 			}},

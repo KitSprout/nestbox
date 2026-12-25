@@ -11,8 +11,8 @@ import (
 )
 
 // Reads of data one module keeps in its own tables that other modules need.
-// The owning module contributes the reader (SessionReader,
-// FolderReader), so its tables' columns and state values stay its own: a
+// The owning module contributes the reader (SessionReader, FolderReader,
+// SubscriptionReader, TalkReader), so its tables' columns and state values stay its own: a
 // change there is met by its own tests, and the readers' callers see only
 // the types below.
 
@@ -31,7 +31,15 @@ type SessionRecord struct {
 	Claude  string
 	Created time.Time
 	Updated time.Time
+	// Ended is when it ended, zero while it runs; Gone says that it does not
+	// come back: it was archived, or its folder was removed.
+	Ended time.Time
+	Gone  bool
 }
+
+// AccountRead is an account the login was read as, by the hashes of its
+// e-mail address and of its organisation's id, "" when none was given.
+type AccountRead struct{ EmailHash, OrgHash string }
 
 // KnownFolder is a short name the folders module has given, listed or
 // retired, with its path.
@@ -55,7 +63,48 @@ func FolderReader(fn func(tx *store.Tx) (FolderRecords, error)) Part {
 	return Part{func(h *handle) { h.w.folderReader = fn }}
 }
 
-// ErrNoReader is the error of Sessions and Folders when no module
+// SubscriptionReader contributes the reader of the items a session
+// subscribed to itself, beside its folder's.
+func SubscriptionReader(fn func(tx *store.Tx, session string) ([]any, error)) Part {
+	return Part{func(h *handle) { h.w.subscriptionReader = fn }}
+}
+
+// Talk is one of a folder's sessions as a conversation with the user.
+type Talk struct {
+	ID, LocalID string
+	// Open: it runs in the folder's service, not one opened by hand. Idle: it
+	// is in no turn, waits for no answer and has no background work.
+	Open, Idle bool
+	// Said is the user's last word there, zero when none is recorded; Prompted
+	// is its newest prompt, whoever sent it, and Started its start.
+	Said, Prompted, Started time.Time
+	// Signalled is its newest hook signal; Ended is when it ended, zero while
+	// it runs, and Archived that it cannot be resumed.
+	Signalled, Ended time.Time
+	Archived         bool
+	Tokens           int64  // in use at its last reply; 0 before one
+	Mode             string // its permission mode, "" when no hook gave it
+}
+
+// TalkReader contributes the reader of a folder's sessions as conversations,
+// the ended ones too.
+func TalkReader(fn func(tx *store.Tx, folder string) ([]Talk, error)) Part {
+	return Part{func(h *handle) { h.w.talkReader = fn }}
+}
+
+// LineTaker contributes whether a session of a folder in the permission mode
+// takes a line from outside and can ask the user a question then.
+func LineTaker(fn func(folder, mode string) bool) Part {
+	return Part{func(h *handle) { h.w.lineTaker = fn }}
+}
+
+// AccountReader contributes the reader of every account the login was read
+// as.
+func AccountReader(fn func(tx *store.Tx) ([]AccountRead, error)) Part {
+	return Part{func(h *handle) { h.w.accountReader = fn }}
+}
+
+// ErrNoReader is the error of Sessions, Folders and Accounts when no module
 // contributed the reader.
 var ErrNoReader = errors.New("no module keeps these records")
 
@@ -75,6 +124,42 @@ func Folders(c Core, tx *store.Tx) (FolderRecords, error) {
 		return FolderRecords{}, ErrNoReader
 	}
 	return h.w.folderReader(tx)
+}
+
+// OwnSubscriptions reads the items a session subscribed to itself in tx; none
+// when no module keeps them.
+func OwnSubscriptions(c Core, tx *store.Tx, session string) ([]any, error) {
+	h, ok := c.(*handle)
+	if !ok || h.w.subscriptionReader == nil {
+		return nil, nil
+	}
+	return h.w.subscriptionReader(tx, session)
+}
+
+// Accounts reads every account the login was read as in tx.
+func Accounts(c Core, tx *store.Tx) ([]AccountRead, error) {
+	h, ok := c.(*handle)
+	if !ok || h.w.accountReader == nil {
+		return nil, ErrNoReader
+	}
+	return h.w.accountReader(tx)
+}
+
+// Talks reads a folder's sessions as conversations in tx.
+func Talks(c Core, tx *store.Tx, folder string) ([]Talk, error) {
+	h, ok := c.(*handle)
+	if !ok || h.w.talkReader == nil {
+		return nil, ErrNoReader
+	}
+	return h.w.talkReader(tx, folder)
+}
+
+// TakesLine reports whether a session of the folder in the permission mode, ""
+// when that is not known, takes a line from outside and can ask; it does when
+// no module says otherwise.
+func TakesLine(c Core, folder, mode string) bool {
+	h, ok := c.(*handle)
+	return !ok || h.w.lineTaker == nil || h.w.lineTaker(folder, mode)
 }
 
 // SessionAddresses maps the id and the local id of every recorded session

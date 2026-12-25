@@ -14,7 +14,8 @@ func ms(t time.Time) int64 { return t.UnixMilli() }
 
 func fromMs(v int64) time.Time { return time.UnixMilli(v).UTC() }
 
-// insertReading stores one reading with its quotas and returns its id.
+// insertReading stores one reading with its quotas and returns its id. The
+// whole answer is kept with an account's first reading of the day that has one.
 func insertReading(tx *store.Tx, trigger string, r reading) (int64, error) {
 	var cached int64
 	if r.Cached != nil {
@@ -24,8 +25,20 @@ func insertReading(tx *store.Tx, trigger string, r reading) (int64, error) {
 	if r.OK {
 		ok = 1
 	}
-	res, err := tx.Exec(`INSERT INTO usage_reads (read_at, trigger_kind, ok, reason, source, login, cached_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, ms(r.ReadAt), trigger, ok, r.Reason, r.Source, strings.ToLower(r.Account), cached)
+	login, answer := strings.ToLower(r.Account), string(r.Answer)
+	if answer != "" {
+		y, m, d := r.ReadAt.In(time.Local).Date()
+		var kept bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM usage_reads WHERE read_at >= ? AND login = ? AND answer != '')`,
+			ms(time.Date(y, m, d, 0, 0, 0, 0, time.Local)), login).Scan(&kept); err != nil {
+			return 0, err
+		}
+		if kept {
+			answer = ""
+		}
+	}
+	res, err := tx.Exec(`INSERT INTO usage_reads (read_at, trigger_kind, ok, reason, source, login, cached_at, plan, answer)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, ms(r.ReadAt), trigger, ok, r.Reason, r.Source, login, cached, r.Plan, answer)
 	if err != nil {
 		return 0, err
 	}
@@ -90,7 +103,7 @@ func queryReads(tx *store.Tx, q historyQuery) (out []storedRead, total int, err 
 	if err := tx.QueryRow(`SELECT count(*) FROM usage_reads r WHERE `+cond, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	sqlText := `SELECT r.id, r.read_at, r.trigger_kind, r.ok, r.reason, r.source, r.login, r.cached_at FROM usage_reads r
+	sqlText := `SELECT r.id, r.read_at, r.trigger_kind, r.ok, r.reason, r.source, r.login, r.cached_at, r.plan, r.answer FROM usage_reads r
 		WHERE ` + cond + ` ORDER BY r.read_at DESC, r.id DESC`
 	if q.Limit > 0 {
 		sqlText += ` LIMIT ?`
@@ -104,7 +117,8 @@ func queryReads(tx *store.Tx, q historyQuery) (out []storedRead, total int, err 
 		var s storedRead
 		var at, cached int64
 		var ok int
-		if err := rows.Scan(&s.ID, &at, &s.Trigger, &ok, &s.Reason, &s.Source, &s.Account, &cached); err != nil {
+		var answer string
+		if err := rows.Scan(&s.ID, &at, &s.Trigger, &ok, &s.Reason, &s.Source, &s.Account, &cached, &s.Plan, &answer); err != nil {
 			rows.Close()
 			return nil, 0, err
 		}
@@ -112,6 +126,9 @@ func queryReads(tx *store.Tx, q historyQuery) (out []storedRead, total int, err 
 		if cached > 0 {
 			c := fromMs(cached)
 			s.Cached = &c
+		}
+		if json.Valid([]byte(answer)) {
+			s.Answer = json.RawMessage(answer)
 		}
 		out = append(out, s)
 	}
@@ -172,6 +189,34 @@ func quotasOf(tx *store.Tx, id int64, kind string) ([]claudecli.Quota, error) {
 func deleteReadsBefore(tx *store.Tx, before time.Time) error {
 	_, err := tx.Exec(`DELETE FROM usage_reads WHERE read_at < ?`, ms(before))
 	return err
+}
+
+// renameAccount gives the readings stored under one account's name another.
+func renameAccount(tx *store.Tx, from, to string) error {
+	_, err := tx.Exec(`UPDATE usage_reads SET login = ? WHERE login = ?`, strings.ToLower(to), strings.ToLower(from))
+	return err
+}
+
+// plansOf are the accounts' plans, by the accounts' short names: what the
+// newest reading that says one gives, up to the time.
+func plansOf(tx *store.Tx, until time.Time) (map[string]string, error) {
+	rows, err := tx.Query(`SELECT login, plan, max(read_at) FROM usage_reads WHERE plan != '' AND read_at <= ? GROUP BY login`, ms(until))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var account, plan string
+		var at int64
+		if err := rows.Scan(&account, &plan, &at); err != nil {
+			return nil, err
+		}
+		if name := claudecli.ShortName(account); name != "" {
+			out[name] = plan
+		}
+	}
+	return out, rows.Err()
 }
 
 // newestRecorded is the newest read recorded by the interval, or false.

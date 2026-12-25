@@ -14,7 +14,9 @@ import (
 	"nestbox/internal/blocked"
 	"nestbox/internal/changes"
 	"nestbox/internal/cli"
+	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/decl"
 	"nestbox/internal/login"
 	"nestbox/internal/online"
 )
@@ -252,5 +254,55 @@ func TestTheHelpFollowsEveryDeclaredCommand(t *testing.T) {
 				t.Errorf("the help does not name %s", word)
 			}
 		}
+	}
+}
+
+// A command a session may not run says where it can be run and which tool
+// does the same in a session, so that Claude does not take the refusal for
+// "not possible". A command added later is missing here until its row is.
+func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
+	const here = "Not from a terminal of your own; run it in your own terminal on the host"
+	tool := func(name string) string { return ". In a session nestbox started the tool " + name + " does it." }
+	entry := func(name string) string { return ". In an entry session the tool " + name + " does it." }
+	const propose = ", or ask in an entry session, where the tool propose_change does it."
+	want := map[string]string{
+		"backup run": tool("backup_now"), "blocked read": tool("blocked_read"), "events ack": tool("event_ack"),
+		"login renew": tool("renew_login_start"), "restart": tool("restart_folder"), "update run": tool("check_update"),
+		"changes confirm": entry("confirm_change"), "changes reject": entry("reject_change"),
+		"add": propose, "enable": propose, "disable": propose, "remove": propose, "expire": propose,
+		"settings set": propose, "settings claude-set": propose, "inbox delete": propose, "blocked delete": propose,
+		"changes revert": ".", "backup restore": ".", "report send": ".",
+	}
+	decls := programDecls()
+	ops := map[string]decl.Op{}
+	for _, d := range decls {
+		for _, o := range d.Ops() {
+			ops[o.Name] = o
+		}
+	}
+	for _, d := range decls {
+		for _, c := range d.Commands() {
+			op, ok := ops[c.Op]
+			if !ok || decl.MayCall(decl.Other, op.Kind, false) {
+				continue
+			}
+			w, ok := want[c.Name]
+			if !ok {
+				t.Errorf("nestbox %s is refused in a session and has no row here", c.Name)
+				continue
+			}
+			if got := core.Refusal(decls, op); got != here+w {
+				t.Errorf("nestbox %s: %q, want %q", c.Name, got, here+w)
+			}
+			delete(want, c.Name)
+		}
+	}
+	for name := range want {
+		t.Errorf("nestbox %s is not refused in a session, or is no command", name)
+	}
+	// nestbox changes confirm asks for the change's display first and is
+	// refused there.
+	if got := core.Refusal(decls, ops[coredecl.OpDisplay]); got != here+entry("confirm_change") {
+		t.Errorf("the display before a confirmation: %q", got)
 	}
 }

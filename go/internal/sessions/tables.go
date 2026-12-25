@@ -36,6 +36,9 @@ type session struct {
 	// ctxRead: the context was read from the transcript since this start
 	// (not stored).
 	ctxRead bool
+	// spoken are the user's prompts of the turn under way; nil outside one
+	// (not stored: after a restart their count stands).
+	spoken *spoken
 }
 
 const sessionColumns = `id, local_id, address, folder, seq, title, titled, kind, state, track, transcript, created, ended`
@@ -180,7 +183,7 @@ func pruneSignals(tx *store.Tx) error {
 // the core's session reader.
 func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 	rows, err := tx.Query(`SELECT id, local_id, address, folder, title, kind, state, transcript,
-		COALESCE(json_extract(track, '$.HandClaude'), ''), created, updated FROM sessions`)
+		COALESCE(json_extract(track, '$.HandClaude'), ''), created, updated, ended FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
@@ -188,16 +191,47 @@ func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 	var out []core.SessionRecord
 	for rows.Next() {
 		var r core.SessionRecord
-		var c, u int64
-		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &c, &u); err != nil {
+		var c, u, e int64
+		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &c, &u, &e); err != nil {
 			return nil, err
 		}
-		r.Active = r.State == stateActive
+		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved
 		if _, runs := m.handPIDs[r.ID]; !runs {
 			r.Claude = ""
 		}
 		r.Created, r.Updated = time.UnixMilli(c).UTC(), time.UnixMilli(u).UTC()
+		if e != 0 {
+			r.Ended = time.UnixMilli(e).UTC()
+		}
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// readTalks reads a folder's sessions as conversations, as the core's reader
+// of them.
+func readTalks(tx *store.Tx, folder string) ([]core.Talk, error) {
+	rows, err := tx.Query(`SELECT `+sessionColumns+` FROM sessions WHERE folder = ? AND state <> ?`, folder, stateFolderRemoved)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []core.Talk
+	for rows.Next() {
+		cv, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		t := core.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind == kindService,
+			Idle: cv.tr.Activity == Idle, Said: cv.tr.SaidAt, Prompted: cv.tr.prompted(), Started: cv.created, Mode: cv.tr.Mode,
+			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived}
+		if cv.tr.AnsweredAt.After(t.Said) {
+			t.Said = cv.tr.AnsweredAt
+		}
+		if cv.tr.Context != nil {
+			t.Tokens = cv.tr.Context.Used
+		}
+		out = append(out, t)
 	}
 	return out, rows.Err()
 }

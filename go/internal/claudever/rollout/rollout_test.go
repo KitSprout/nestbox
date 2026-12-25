@@ -61,6 +61,20 @@ func TestCanaryIsAnIdleOrdinaryFolderBeforeTheEntry(t *testing.T) {
 	}
 }
 
+// Only a session shows that a version still loads nestbox's plugin.
+func TestCanaryIsAnIdleFolderWithASessionBeforeOneWithout(t *testing.T) {
+	entry, busy, talked := idle("entry"), idle("a"), idle("c")
+	entry.Entry, entry.Sessions = true, true
+	busy.Idle, busy.Sessions = false, true
+	talked.Sessions = true
+	if s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, entry, busy, idle("b"), talked)); s.Moving != "c" {
+		t.Fatalf("state %+v", s)
+	}
+	if s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, entry, busy, idle("b"))); s.Moving != "b" {
+		t.Fatalf("an ordinary folder comes before the entry: %+v", s)
+	}
+}
+
 func TestOnlyTheEntryIdleIsTheCanary(t *testing.T) {
 	entry := idle("entry")
 	entry.Entry = true
@@ -496,5 +510,20 @@ func TestASwitchWaitingForIdleIsOrderedAtOnceWhenTheModeBecomesImmediate(t *test
 	}
 	if _, effs := Step(s2, o); len(effs) != 0 {
 		t.Fatalf("ordered again: %+v", effs)
+	}
+}
+
+func TestAFolderClaudeCodeStillHoldsAsServedExtendsTheWaitInsteadOfMarkingTheVersion(t *testing.T) {
+	s, _ := Step(New("2.0.0", "1.0.0", t0), obs(t0, idle("a"), idle("b")))
+	s = switched(t, s, "a", t0)
+	a := onNew(idle("a"))
+	a.Online, a.Reason = "starting", ReasonAlreadyServed
+	s, effs := Step(s, obs(t0.Add(wait), a, idle("b")))
+	if s.Stage != Canary || len(effs) != 0 || !s.At.Equal(t0.Add(wait)) {
+		t.Fatalf("state %+v effects %+v", s, effs)
+	}
+	a.Reason = ""
+	if _, effs := Step(s, obs(t0.Add(2*wait), a, idle("b"))); len(effs) == 0 {
+		t.Fatal("never judged once the folder is let go")
 	}
 }

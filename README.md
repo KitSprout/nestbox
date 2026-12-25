@@ -16,7 +16,7 @@
 
 **Keeps Claude Code Remote Control running for every folder you list.**
 
-Remote Control lets you use a Claude Code session on your computer from the Claude app; Nestbox keeps one running for each folder, through crashes, lost networks and reboots.
+Remote Control lets you use a Claude Code session on your computer from the Claude app; Nestbox keeps it running for each folder, through crashes, lost networks and reboots.
 
 <p align="center">
   🌐 <a href="https://kitsprout.github.io/nestbox/">Website</a> ·
@@ -30,7 +30,7 @@ Remote Control lets you use a Claude Code session on your computer from the Clau
 ## How it works
 
 - A folder you list runs as a service, started again whenever it stops, unless it needs you.
-- It appears in the Claude app on your phone as `<host>/<folder>`, under your own Claude account.
+- It appears in the Claude app on your phone under Code, Devices, your computer, in your own Claude account.
 - The entry, Nestbox's own folder on each host, sets up the other folders; changes that need your approval wait for it, the rest are applied and recorded.
 
 ## Highlights
@@ -41,7 +41,7 @@ Remote Control lets you use a Claude Code session on your computer from the Clau
 - **The entry sets up the other folders**: add, disable, expire or remove them from your phone.
 - **One command each for the whole host**: settings in effect, usage, sessions and their context use.
 - **One inbox on the host**: a task sent to a folder waits there until a session reads it or the folder subscribes.
-- **Commands of your own**: an [extension](docs/extensions.md) adds commands to Nestbox and tools to its sessions.
+- **Commands of your own**: an [extension](docs/extensions.md) adds commands to Nestbox and tools to its sessions, and exchanges messages with them.
 
 ## What it is not
 
@@ -87,7 +87,7 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
    ```console
    $ nestbox install
    Downloading Claude Code 2.1.345...
-   nestbox is installed. The entry is online as studio/entry in the Claude app.
+   nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
    Next: nestbox add <path>
    ```
 
@@ -97,30 +97,29 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
    $ nestbox add ~/git/journal
    Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
    Continue? [y/N] y
-   journal is online as studio/journal in the Claude app.
+   journal is online in the Claude app: Code, Devices, this computer, journal.
    ```
 
-3. Check the host. Every folder should be online; when one is not, `REASON` says why:
+3. Open the Claude app on your phone: under Code, Devices, this computer, choose `journal` and write the first message.
+
+4. Check the host. Every folder should be online; when one is not, `REASON` says why:
 
    ```console
    $ nestbox status
    studio  online  nestbox 0.2.0  Claude Code 2.1.345  login valid  zone +08:00
 
    FOLDER   STATE   SESSIONS  LAST ACTIVE       EVENTS  REASON
-   entry    online  1         2026-12-16 20:57  -       -
+   entry    online  0         -                 -       -
    journal  online  1         2026-12-16 20:41  -       -
    ```
 
-4. List the sessions, with the context each one uses:
+5. List the sessions, with the context each one uses:
 
    ```console
    $ nestbox sessions
-   ADDRESS           TITLE            STATE    CONTEXT       CACHE  LAST ACTIVE
-   studio/entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
-   studio/journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
+   ADDRESS           TITLE            STATE  CONTEXT  CACHE  LAST ACTIVE
+   studio/journal/1  journal/1 hello  idle   45k      -      2026-12-16 20:41
    ```
-
-5. Open the Claude app on your phone: `studio/journal` is there, ready for a session.
 
 | Command | What it does |
 | --- | --- |
@@ -140,7 +139,7 @@ Every command takes `--help`, and all but `nestbox claude` take `--json`; `nestb
 ## In a session
 
 - Every session Nestbox starts has its [MCP tools](https://kitsprout.github.io/nestbox/mcp/): status, events, settings, sessions, usage and the inbox.
-- An extension's queries are tools there too, and its actions where you allow them.
+- An extension's queries are tools there too, and its actions where you allow them; one that takes messages is asked with the tool `send`.
 - Only the entry, or a terminal, can propose a change to the setup; in a session, Claude Code asks you before one is confirmed.
 - At a terminal, `nestbox changes confirm <id>` confirms a change and `nestbox changes revert <id>` undoes an applied one.
 

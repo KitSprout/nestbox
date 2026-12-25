@@ -18,7 +18,7 @@ Commands:
   settings set                change settings, in a menu or by key
 
 Others, listed by 'nestbox help all':
-  folders, expire, claude, update, login, usage, time, logs, diag, backup, inbox, blocked, extensions, install, uninstall, autostart, version
+  folders, expire, claude, update, login, usage, time, logs, diag, backup, inbox, blocked, extensions, report, api, install, uninstall, autostart, version
 
 Run 'nestbox help <command>' for more about a command.
 Every command on the web: https://kitsprout.github.io/nestbox/commands/

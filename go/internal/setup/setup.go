@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -321,7 +322,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		fmt.Fprint(st.warn, st.hint)
 		return nil
 	}
-	fmt.Fprintf(st.out, "nestbox is installed. The entry is online as %s/entry in the Claude app.\n", st.hostName())
+	// The entry starts with no session, so the app shows it only as a folder of
+	// this computer.
+	fmt.Fprintf(st.out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, %s.\n",
+		filepath.Base(st.cfg.Layout.Entry))
 	fmt.Fprint(st.warn, st.hint)
 	if st.firstEntry {
 		runAs := st.runAs
@@ -381,7 +385,7 @@ func (st *state) entryLine(ctx context.Context) string {
 	case err != nil:
 		return "The entry's state is unknown: " + err.Error() + "."
 	case reason != "":
-		return fmt.Sprintf("The entry is %s (%s).", state, reason)
+		return fmt.Sprintf("The entry is %s (%s).", state, reasonWords(reason))
 	}
 	return "The entry is " + state + "."
 }

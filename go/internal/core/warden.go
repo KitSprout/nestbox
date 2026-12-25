@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/keeperlink"
+	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/core/statusdoc"
@@ -99,11 +100,12 @@ type Warden struct {
 	q *queue
 	// exiting is set when a module asked the warden to end; exitCh wakes
 	// Run. Only the loop writes exiting.
-	exiting    bool
-	exitCh     chan struct{}
-	timers     timerHeap
+	exiting bool
+	exitCh  chan struct{}
+	// timers are the armed timers in no order: they are a few dozen, and which
+	// comes first changes when the host sleeps, a time only some of them count.
+	timers     []*Timer
 	clockTimer clock.Timer
-	clockDue   time.Time
 	seq        uint64
 	started    bool
 	closed     bool
@@ -120,23 +122,32 @@ type Warden struct {
 	tools     map[string]decl.Tool
 	routes    map[string]Handler
 
-	signalSubs    map[string][]subscriber[func(Signal)]
-	handSubs      map[string][]subscriber[func(Signal)] // signals of sessions opened by hand
-	signalIDs     *socket.SignalIDs
-	factSubs      map[facts.Fact][]subscriber[func(facts.Change)]
-	notifySubs    map[string][]subscriber[func(any)]
-	keeperSubs    []func(ipc.Message)
-	updateSubs    []subscriber[func(*UpdateRequest)]
-	idleFns       map[string]func(string, []byte)
-	specParts     []SpecContributor
-	statusParts   []statusdoc.Part
-	textParts     []hooktext.Contributor
-	gates         []helloGate
-	hello         helloState
-	impactParts   []ImpactContributor
-	keepSink      KeepSink
-	sessionReader func(tx *store.Tx) ([]SessionRecord, error)
-	folderReader  func(tx *store.Tx) (FolderRecords, error)
+	signalSubs     map[string][]subscriber[func(Signal)]
+	handSubs       map[string][]subscriber[func(Signal)] // signals of sessions opened by hand
+	signalIDs      *socket.SignalIDs
+	factSubs       map[facts.Fact][]subscriber[func(facts.Change)]
+	notifySubs     map[string][]subscriber[func(any)]
+	keeperSubs     []func(ipc.Message)
+	updateSubs     []subscriber[func(*UpdateRequest)]
+	idleFns        map[string]func(string, []byte)
+	specParts      []SpecContributor
+	statusParts    []statusdoc.Part
+	textParts      []hooktext.Contributor
+	gates          []helloGate
+	hello          helloState
+	impactParts    []ImpactContributor
+	settingParts   []func(key, folder string) string
+	keepSink       KeepSink
+	sessionReader  func(tx *store.Tx) ([]SessionRecord, error)
+	folderReader   func(tx *store.Tx) (FolderRecords, error)
+	accountReader  func(tx *store.Tx) ([]AccountRead, error)
+	reportParts    []reportdoc.Contributor
+	reportAccounts func() reportdoc.Accounts
+	tokenCounter   func(from, to time.Time) Count
+
+	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
+	talkReader         func(tx *store.Tx, folder string) ([]Talk, error)
+	lineTaker          func(folder, mode string) bool
 
 	holds  map[string]map[holdKey]time.Time // folder -> holds
 	waits  map[string][]whenidle.Wait       // folder -> waiting actions

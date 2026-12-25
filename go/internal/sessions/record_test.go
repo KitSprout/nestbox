@@ -93,6 +93,91 @@ func TestASessionRecordKeepsItsStartItsFirstTurnAndItsTurnCountWithoutScheduledP
 	}
 }
 
+func TestAScheduledPromptTheTranscriptShowsLateIsTakenBackAtTheTurnsEnd(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	tr := w.transcript("cse_a", userLine)
+	stop := map[string]any{"background_tasks": []any{}, "transcript_path": tr}
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello", "transcript_path": tr})
+	w.Signal("web", "cse_a", "Stop", stop)
+	first := w.whoami("cse_a").FirstTurnAt
+	w.Advance(time.Minute)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "run the scheduled check", "transcript_path": tr})
+	// Claude Code writes the prompt's record after the hook ran.
+	appendLines(t, tr, scheduledLine)
+	w.Signal("web", "cse_a", "Stop", stop)
+	if id := w.whoami("cse_a"); id.Turns != 1 || id.FirstTurnAt == nil || !id.FirstTurnAt.Equal(*first) {
+		t.Fatalf("%d turns, the first at %v", id.Turns, id.FirstTurnAt)
+	}
+	// One of the user's stays counted, and the first one's time with it.
+	w.Advance(time.Minute)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "and again", "transcript_path": tr})
+	appendLines(t, tr, `{"type":"user","promptSource":"sdk","message":{"role":"user","content":"and again"}}`)
+	w.Signal("web", "cse_a", "Stop", stop)
+	if id := w.whoami("cse_a"); id.Turns != 2 {
+		t.Fatalf("%d turns after a prompt of the user's", id.Turns)
+	}
+}
+
+func TestAPromptIsJudgedByItsRecordHoweverMuchTheTurnWritesAfterIt(t *testing.T) {
+	t.Parallel()
+	for name, record := range map[string]string{
+		"a scheduled prompt": scheduledLine,
+		// A line a local program writes to the session: the hook gets the bare
+		// text, the transcript holds it between words of Claude Code's own.
+		"a local program's line": `{"type":"user","isMeta":true,"promptSource":"system","origin":{"kind":"peer"},"message":{"role":"user",` +
+			`"content":"Another Claude session sent a message:\nrun the scheduled check\n\nThis came from another Claude session."}}`,
+	} {
+		w := newWorld(t, "2.1.330", nil)
+		tr := w.transcript("cse_a", userLine, `{"type":"assistant"}`)
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "run the scheduled check", "transcript_path": tr})
+		appendLines(t, tr, record, `{"type":"assistant","text":"`+strings.Repeat("x", 3<<20)+`"}`)
+		w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}, "transcript_path": tr})
+		if id := w.whoami("cse_a"); id.Turns != 0 || id.FirstTurnAt != nil {
+			t.Errorf("%s: %d turns, the first at %v", name, id.Turns, id.FirstTurnAt)
+		}
+	}
+}
+
+func TestAPromptOfTheUsersInTheWordsOfAnEarlierScheduledOneCounts(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	tr := w.transcript("cse_a", scheduledLine, `{"type":"assistant"}`)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "run the scheduled check", "transcript_path": tr})
+	appendLines(t, tr, `{"type":"user","promptSource":"sdk","message":{"role":"user","content":"run the scheduled check"}}`)
+	w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}, "transcript_path": tr})
+	if id := w.whoami("cse_a"); id.Turns != 1 {
+		t.Fatalf("%d turns", id.Turns)
+	}
+}
+
+func TestAPromptTypedIntoAScheduledTurnIsTheOneThatCounts(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	tr := w.transcript("cse_a", `{"type":"system"}`)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "run the scheduled check", "transcript_path": tr})
+	w.Advance(time.Minute)
+	typed := w.Clock.Now()
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "wait", "transcript_path": tr})
+	appendLines(t, tr, scheduledLine)
+	w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}, "transcript_path": tr})
+	if id := w.whoami("cse_a"); id.Turns != 1 || id.FirstTurnAt == nil || !id.FirstTurnAt.Equal(typed) {
+		t.Fatalf("%d turns, the first at %v, want the typed one's %v", id.Turns, id.FirstTurnAt, typed)
+	}
+}
+
+func TestAScheduledFirstPromptTakenBackLeavesNoFirstTurn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	tr := w.transcript("cse_a", `{"type":"system"}`)
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "run the scheduled check", "transcript_path": tr})
+	appendLines(t, tr, scheduledLine)
+	w.Signal("web", "cse_a", "Stop", map[string]any{"background_tasks": []any{}, "transcript_path": tr})
+	if id := w.whoami("cse_a"); id.Turns != 0 || id.FirstTurnAt != nil {
+		t.Fatalf("%d turns, the first at %v", id.Turns, id.FirstTurnAt)
+	}
+}
+
 func TestASessionWithNoTurnYetHasNoFirstTurnTime(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.330", nil)

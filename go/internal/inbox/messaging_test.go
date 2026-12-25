@@ -110,6 +110,8 @@ func TestAReplyIsAllowedToTheSessionsThatWereSentClaimedOrReadItAndToNoOther(t *
 		t.Fatal("a session of another folder replied")
 	}
 	// Reading or claiming grants it; with no scope in the way the reply passes.
+	// The reply above closed the first message, so another one is claimed.
+	folder = w.mustSend("a", "web", "folder again")
 	if _, e := w.tool("notes", "d", inbox.OpClaim, inbox.IDArgs{ID: folder}); e != nil {
 		t.Fatal(e)
 	}
@@ -271,7 +273,7 @@ func TestEveryMessageAndReplyIsInTheInboxAndASendOnlyWritesWhatASessionCalls(t *
 	if _, e := w.tool("web", "b", "reply", messaging.ReplyArgs{ID: id, Body: "two"}); e != nil {
 		t.Fatal(e)
 	}
-	if n := len(ids(w.list(inbox.ListArgs{Folder: "*"}))); n != 2 {
+	if n := len(ids(w.list(inbox.ListArgs{Folder: "*", All: true}))); n != 2 {
 		t.Fatalf("messages in the inbox: %d", n)
 	}
 	// A terminal is no session: it cannot send.

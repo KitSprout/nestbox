@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/coretest"
 	"nestbox/internal/store"
 	"nestbox/internal/usage"
 )
@@ -322,5 +323,28 @@ func TestARepeatedFailureIsRecordedAgainOnceTheSweepDeletedIt(t *testing.T) {
 	got := history(t, h, usage.HistoryArgs{}).Records
 	if len(got) != 1 || got[0].Reason == nil || *got[0].Reason != "not_available" {
 		t.Fatalf("the failure recorded again: %+v", got)
+	}
+}
+
+func TestAHostThatSleepsIsReadByTheCalendar(t *testing.T) {
+	// A laptop awake eight hours a day, read once a day.
+	_, h := newWorldOn(t, "[usage]\ninterval = \"24h\"\n", coretest.Options{HostClock: true})
+	for range 12 {
+		h.Advance(8 * time.Hour)
+		h.Clock.Sleep(16 * time.Hour)
+	}
+	h.Advance(time.Minute)
+	if r := history(t, h, usage.HistoryArgs{Limit: 50}); len(r.Records) != 13 {
+		t.Fatalf("%d readings in twelve days, want the first and one a day", len(r.Records))
+	}
+}
+
+func TestAClockSetBackHoldsUpNoReading(t *testing.T) {
+	_, h := newWorldOn(t, "[usage]\ninterval = \"10m\"\n", coretest.Options{HostClock: true})
+	h.Advance(5 * time.Minute)
+	h.Clock.SetBack(8 * time.Hour)
+	h.Advance(time.Hour)
+	if r := history(t, h, usage.HistoryArgs{Limit: 50}); len(r.Records) != 7 {
+		t.Fatalf("%d readings, want the first and six in the hour after the clock was set back", len(r.Records))
 	}
 }

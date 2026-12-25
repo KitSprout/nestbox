@@ -12,6 +12,8 @@ type step struct {
 	// args are nestbox's arguments; nil for an action.
 	args     []string
 	terminal bool
+	// keys are typed into the menu the command shows, once it is there.
+	keys string
 	// first: run with the executable under test (nothing is installed yet);
 	// otherwise with the installed copy.
 	first bool
@@ -52,11 +54,13 @@ func (l *live) steps() []step {
 		l.addExpiring(),
 		step{name: "status after add", args: []string{"status"}},
 	)
+	s = append(s, l.extensionSteps()...)
 	if l.cfg.Turns {
 		s = append(s, l.mailSteps()...)
 		s = append(s, l.turnSteps()...)
 		s = append(s, l.removeMail())
 	}
+	s = append(s, l.removeExtension())
 	s = append(s, l.backupSteps()...)
 	s = append(s,
 		step{name: "disable", args: []string{"disable", workName, "--now"}, terminal: true, long: true, stop: true,
@@ -81,7 +85,7 @@ func (l *live) steps() []step {
 			plan: []string{
 				l.p.Bin + " sessions --all --limit 0 --json (ids, addresses, titles, folders)",
 				"read " + filepath.Join(p.Data, "logs", "nests") + "/<folder>/debug*.log (environment ids) and the names debug-cse_<id>.log",
-				"read " + p.ProjectsDir + "/<each run folder>/bridge-pointer.json (environmentId, sessionId)",
+				"read " + p.ProjectsDir + "/<each run folder>/bridge-pointer.json and bridge-pointer.host.json (environmentId, sessionId)",
 				"the list goes into the capture and, at the end, to standard output; none found is a failure",
 			}},
 		step{name: "remove", args: []string{"remove", workName}, terminal: true, long: true, stop: true,

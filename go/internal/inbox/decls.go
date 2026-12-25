@@ -7,8 +7,10 @@ import (
 
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/settings"
@@ -57,6 +59,8 @@ const (
 	StateDone       = "done"
 	StateSkipped    = "skipped"
 	StateExpired    = "expired"
+	// StateFailed: an extension could not take it; it has ended.
+	StateFailed = "failed"
 )
 
 // unhandled are the states of a message still to be handled; the others have
@@ -68,12 +72,17 @@ const (
 	KindMessage = "message"
 	KindReply   = "reply"
 	KindEvent   = "event"
+	// KindStatus tells an extension how a message of its own ended.
+	KindStatus = "status"
 )
 
 // The types of a source and of a target.
 const (
 	SourceSession = "session"
 	SourceNestbox = "nestbox"
+	// SourceExtension is an installed extension that sends messages, proven
+	// by its credential; its id is its name.
+	SourceExtension = "extension"
 	// Reserved for messages from outside this host; refused until built.
 	SourceExternal = "external"
 	SourceRemote   = "remote"
@@ -82,10 +91,13 @@ const (
 	TargetFolder  = "folder"
 	TargetHost    = "host"
 	TargetNone    = "none"
+	// TargetExtension is an extension that takes messages.
+	TargetExtension = "extension"
 )
 
 // The answers on delivery: a subscription of the receiver matches the
-// message, or none does and it waits for a query.
+// message, or none does now and it waits: for a query, or for a session that
+// subscribes to it to be open again.
 const (
 	DeliverySubscribed = "subscribed"
 	DeliveryWaits      = "waits"
@@ -99,6 +111,7 @@ const (
 	ReasonCapacity      = "capacity"
 	ReasonTargetUnknown = "target_unknown"
 	ReasonSource        = "source"
+	ReasonNotAllowed    = "not_allowed"
 )
 
 // Scopes of sending.
@@ -116,7 +129,7 @@ var (
 		settings.Example("20000", "Let the inbox hold twice as many messages."))
 	keyFinishedRetention = settings.Duration("inbox.finished_retention", "720h", decl.Host,
 		settings.Confirm(decl.AtOnce), settings.Min(time.Hour),
-		settings.Doc("Handled, skipped and expired messages are deleted after this."),
+		settings.Doc("Handled, skipped, expired and failed messages are deleted after this."),
 		settings.Example("7d", "Delete ended messages after a week."))
 	keyClaimWarn = settings.Duration("inbox.claim_warn_after", "24h", decl.Host, settings.Confirm(decl.AtOnce),
 		settings.Doc("A message claimed and unfinished this long is counted in status."),
@@ -300,6 +313,8 @@ type MarkReply struct {
 type WriteReply struct {
 	ID       string `json:"id"`
 	Delivery string `json:"delivery"`
+	// Next is what nestbox does next with it; nil when nothing is planned as things stand.
+	Next *extension.Next `json:"next"`
 	// NotSupported says the target is on another host: the message is
 	// kept, and carrying it is not supported yet.
 	NotSupported bool `json:"not_supported,omitempty"`
@@ -312,6 +327,8 @@ type SubscribeReply struct {
 }
 
 var limits = []decl.Limit{
+	{Name: "inbox_prompts_that_look_like_the_users",
+		Text: "A prompt scheduled inside a session, the first prompt of a session that another session opened, or a line a local program writes to one looks like the user's: messages that wait for the user's next turn come in with it."},
 	{Name: "messaging_label_is_a_hint",
 		Text: "Whether a message is a request or data is a hint to the model; a session may still act on a message labelled data."},
 	{Name: "inbox_no_delivery_without_hook",
@@ -361,6 +378,21 @@ CREATE TABLE inbox_subscriptions (
 	item TEXT NOT NULL,
 	PRIMARY KEY (session, pos)
 );`},
+	// What extensions take: how far each handover is, and how an extension's
+	// own message ended, in a message of the kind status.
+	{Version: 2, SQL: `
+CREATE TABLE inbox_progress (
+	msg_id TEXT NOT NULL REFERENCES inbox_messages (id) ON DELETE CASCADE,
+	receiver TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	tries INTEGER NOT NULL DEFAULT 0,
+	faults INTEGER NOT NULL DEFAULT 0,
+	last_at INTEGER NOT NULL DEFAULT 0,
+	next_at INTEGER NOT NULL DEFAULT 0,
+	result TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (msg_id, receiver)
+);
+ALTER TABLE inbox_messages ADD COLUMN ended TEXT NOT NULL DEFAULT '';`},
 }
 
 func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
@@ -368,7 +400,7 @@ func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("inbox", "The host's inbox: messages for its folders and sessions.")
-	d.Key(keyCapacity, keyFinishedRetention, keyClaimWarn, keyUnreadWarn, keyRate, keyMaxBody, keySenderOnly,
+	d.Key(keyCapacity, keyFinishedRetention, keyClaimWarn, keyUnreadWarn, question.After, keyRate, keyMaxBody, keySenderOnly,
 		keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyUntargeted, keyDispatch)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)
 	d.Op(
@@ -383,7 +415,7 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Op{Name: OpReassign, Kind: decl.Action, Args: ReassignArgs{}, Reply: WriteReply{},
 			Doc: "Hand a message over to another folder or session, within the sending scope; it becomes unread there."},
 		decl.Op{Name: OpSubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
-			Doc: "Add items to the calling session's own subscription; they end with the session."},
+			Doc: "Add items to the calling session's own subscription; they outlast a restart of its service and end when the session is archived or can no longer be resumed."},
 		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
 			Doc: "Remove items of the calling session's own subscription, or all of them."},
 		decl.Op{Name: OpDelete, Kind: decl.Change, Args: IDArgs{}, Reply: change.Proposed{},
@@ -391,12 +423,45 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Op{Name: OpDelivered, Kind: decl.HookRequest, Args: DeliveredArgs{}, Reply: struct{}{},
 			Doc: "The hook program's report that the turn's text reached Claude Code: the messages it carried are read."},
 	)
+	d.Noun("api", "What an extension's program asks of nestbox.")
+	d.Op(
+		decl.Op{Name: OpAPISend, Kind: decl.Query, Args: APISendArgs{}, Reply: APISendReply{},
+			Doc: "Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, or the session whose message it answers."},
+		decl.Op{Name: OpDelivery, Kind: decl.Query, Args: DeliveryArgs{}, Reply: DeliveryReply{},
+			Doc: "Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked."},
+		decl.Op{Name: extension.OpChanged, Kind: decl.Query, Args: extension.ChangedArgs{}, Reply: struct{}{},
+			Doc: "Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back."},
+	)
+	d.Command(decl.Command{Name: "api send", Brief: "send a message from an extension", JSON: APISendReply{},
+		Examples: []decl.Example{
+			{Line: `nestbox api send --from nightly --text "Backup failed: the disk is full"`, Doc: "Send a message to the folder chosen for the extension nightly."},
+			{Line: `nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"`, Doc: "Send to the folder notes, once for this id, valid for two days."},
+		},
+		Synopsis: "nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>]",
+		Kind:     decl.CommandQuery, Group: "extensions",
+		Help: "Send a message into the inbox as an installed extension whose manifest has messages. It is run by the " +
+			"extension's program or a script of yours, as your user, and needs no terminal.",
+		Details: "The message goes to a folder you chose for the extension when you added it, or to a session of one; " +
+			"`--to` may be left out when you chose one folder. Where the folder subscribes to the extension, it comes into a " +
+			"conversation at your next turn there; otherwise it waits in the inbox. `--from` may be left out in a program " +
+			"nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON " +
+			"object with the same members is read from it.\n\n" +
+			"The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: " +
+			"nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.",
+		Flags: []decl.Flag{
+			{Name: "text", Value: "text", Doc: "the message's text; - reads it from standard input"},
+			{Name: "from", Value: "extension", Doc: "the extension that sends, by the name it is installed under"},
+			{Name: "to", Value: "target", Doc: "a folder chosen for the extension, or a session of one"},
+			{Name: "reply-to", Value: "id", Doc: "the message this answers, sent to the extension by a session"},
+			{Name: "id", Value: "own-id", Doc: "the extension's own id of the message; one id is taken once"},
+			{Name: "label", Value: "label", Doc: "a label, for subscriptions and rules; it may be given more than once"},
+			{Name: "expires", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"}}})
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
-		`"state":{"type":"string","description":"unread, read, in_progress, done, skipped or expired."},` +
+		`"state":{"type":"string","description":"unread, read, in_progress, done, skipped, expired or failed."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","description":"With all: the most rows, 30 without it, 0 for every row."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
-	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, when and do.","items":{}}}}`)
+	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, at (a time of day), when and do.","items":{}}}}`)
 	d.Tool(
 		decl.Tool{Name: ToolList, Op: OpList, Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema,
 			Description: "List the inbox's unhandled messages for this folder, or another folder's, with their ids, senders and first words."},
@@ -425,18 +490,26 @@ func (*Module) Declare(d *decl.Decl) {
 			Details: "A session can write to a folder or to another session on the same host. The message waits here, on " +
 				"disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +
+				"NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a " +
+				"conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a " +
+				"subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` " +
+				"with a time, it is handed to an extension's program. " +
+				"It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is " +
+				"open again. A message an extension could not take is " +
+				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
 				"Ended messages are deleted after `inbox.finished_retention`.",
 			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--all] [--since <time>] [--until <time>]",
 			Kind:     decl.CommandQuery, Op: OpList, Group: "inbox",
 			Help: "List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.",
 			Flags: []decl.Flag{
 				{Name: "folder", Value: "name", Doc: "only messages for this folder and its sessions"},
-				{Name: "state", Value: "state", Doc: "only messages in this state: unread, read, in_progress, done, skipped or expired"},
+				{Name: "state", Value: "state", Doc: "only messages in this state: unread, read, in_progress, done, skipped, expired or failed"},
 				{Name: "all", Doc: "include handled, skipped and expired messages"},
 				{Name: "since", Value: "time", Doc: "only messages received from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only messages received up to this time or this long ago"}},
 			List: &decl.List{Rows: "messages", Key: "id", Limit: listCut, CutWith: []string{"all"}, Empty: "No messages.",
-				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state", Words: map[string]string{"resolved": "closed"}}, {Head: "FROM", Field: "from", Key: true},
+				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state", Words: map[string]string{"resolved": "closed"}},
+					{Head: "NEXT", Field: "next.what", After: "next.at", Words: map[string]string{extension.NextTurn: "next turn", extension.NextSession: "new session"}}, {Head: "FROM", Field: "from", Key: true},
 					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "CLAIMED BY", Field: "claimed_by", Key: true},
 					{Head: "TEXT", Field: "text", Sentence: true}}}},
 		decl.Command{Name: "inbox read", Brief: "show one message",
@@ -461,7 +534,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Help: "Delete a message from the inbox after confirmation."},
 	)
 	messaging.Declare(d)
-	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions")
+	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress")
 	d.Migration(migrations...)
 	d.Limit(limits...)
 }

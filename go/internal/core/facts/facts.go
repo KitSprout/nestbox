@@ -64,6 +64,12 @@ type Verdict struct {
 	Limited bool
 }
 
+// ReasonAlreadyServed is the reason of a folder that is starting while Claude
+// Code refuses its service because it still holds the folder as served, as it
+// does for some minutes after a service changed whether it starts with a
+// session. No start option and no version is the cause.
+const ReasonAlreadyServed = "already_served"
+
 // KeeperInfo is what the warden knows of the keeper.
 type KeeperInfo struct {
 	State           string // KeeperUnknown, KeeperRunning or KeeperUnresponsive
@@ -373,6 +379,17 @@ func (f *Facts) Session(session string) (Session, bool) {
 		return Session{}, false
 	}
 	return v.(Session), true
+}
+
+// Sessions lists the open sessions of a folder, in no order.
+func (f *Facts) Sessions(folder string) []string {
+	var out []string
+	for id, v := range f.values[FactSession] {
+		if v.(Session).Folder == folder {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // Keys lists the keys that have a value of the fact, in no order.

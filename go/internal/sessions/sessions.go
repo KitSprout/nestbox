@@ -9,6 +9,7 @@ package sessions
 
 import (
 	"nestbox/internal/sessions/files"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,9 +18,11 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/hooktext"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/sessions/tokens"
 	"nestbox/internal/store"
 )
 
@@ -89,6 +92,8 @@ type Module struct {
 	histLast           map[string]histMark
 	histTimer          *core.Timer
 	histBase, histPrev time.Time
+	// tokens counts for the report of the host; it locks itself, for workers.
+	tokens tokens.Reader
 }
 
 // New returns the module.
@@ -105,7 +110,7 @@ func (*Module) Name() string { return Name }
 
 // hookEvents are the hook events the module reads.
 var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "SubagentStart",
-	"SubagentStop", "Notification", "PreToolUse", "SessionEnd", "ConfigChange"}
+	"SubagentStop", "Notification", "PreToolUse", "PostToolUse", "SessionEnd", "ConfigChange"}
 
 // Start loads the active sessions and registers the module's handlers.
 func (m *Module) Start(c core.Core) error {
@@ -163,11 +168,13 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnFact(facts.FactKeeper, core.Observe, func(facts.Change) { m.readSpool() }))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Observe, m.onFolderRemoved))
 	c.Contribute(core.SessionReader(m.readRecords))
+	c.Contribute(core.TalkReader(readTalks))
 	c.Handle(OpList, m.list)
 	c.Handle(OpOpened, m.listOpened)
 	c.Handle(OpWhoami, m.whoami)
 	c.Handle(OpHistory, m.history)
 	c.Contribute(core.StatusPart(m.status))
+	c.Contribute(core.TokenCounter(m.countTokens))
 	c.Contribute(core.ImpactPart(m.impact))
 	for _, cv := range m.sessions {
 		m.publish(cv, "")
@@ -210,6 +217,7 @@ func (m *Module) onSignal(s core.Signal) {
 		if err != nil {
 			return err
 		}
+		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == boxAnswered || cv.tr.Box == boxShown)
 		cv.tr = apply(cv.tr, sig, now)
 		signalledAfterRun(cv, signalTime(sig, now))
 		if sig.SessionID != "" {
@@ -231,12 +239,22 @@ func (m *Module) onSignal(s core.Signal) {
 		if s.Event == "Stop" || s.Event == "StopFailure" {
 			m.stopContext(cv)
 		}
-		hookTitle = m.titles(cv, s.Event, sig)
-		if s.Event == "UserPromptSubmit" && fromUser(sig, cv.transcript) {
-			cv.tr.countTurn(signalTime(sig, now))
-			m.c.Publish(facts.SetReadOthers(cv.id, false))
-		} else if s.Event == "PreToolUse" && readsOthers(sig.ToolName) {
-			m.c.Publish(facts.SetReadOthers(cv.id, true))
+		hookTitle = m.titles(cv, s.Event, sig, users)
+		m.settle(cv)
+		switch s.Event {
+		case "UserPromptSubmit":
+			switch {
+			case users:
+				m.said(cv, sig.Prompt, signalTime(sig, now))
+			case hooktext.FromSession(sig.Prompt):
+				m.c.Publish(facts.SetReadOthers(cv.id, true))
+			}
+		case "Stop", "StopFailure", "Interrupt":
+			cv.spoken = nil
+		case "PreToolUse":
+			if readsOthers(sig.ToolName) {
+				m.c.Publish(facts.SetReadOthers(cv.id, true))
+			}
 		}
 		if err := saveSession(tx, cv, now); err != nil {
 			return err
@@ -274,18 +292,103 @@ func (m *Module) stopContext(cv *session) {
 	}
 }
 
-// fromUser reports whether a prompt is the user speaking. A prompt Claude
-// Code sends by itself (one scheduled inside the session) reaches the
-// hook exactly as a typed one; only its transcript record is marked. So the
-// newest user record of the transcript with the prompt's text decides; when
-// the transcript cannot be read or holds no such record yet, the prompt
-// counts as the user.
-func fromUser(sig hookSignal, transcript string) bool {
-	if transcript == "" || sig.Prompt == "" {
-		return true
+// saidPrompt is a prompt that counts as the user's until its transcript
+// record says otherwise.
+type saidPrompt struct {
+	text string
+	at   time.Time
+	path string // the transcript
+	// mark is where in it the record is looked for from, next where the next
+	// look begins.
+	mark, next int64
+	// judged: the record was found, or is not looked for any more.
+	judged bool
+	// marked: the session had read other sessions' text before the prompt.
+	marked bool
+}
+
+// spoken are the prompts of the turn under way that count as the user's, with
+// what the session had counted before them.
+type spoken struct {
+	turns   int
+	first   time.Time
+	said    time.Time
+	prompts []saidPrompt
+}
+
+// said counts a prompt as the user's. Most of the prompts Claude Code sends by
+// itself are told by how they begin; one that is not, such as one scheduled
+// inside the session, reaches the hook exactly as a typed one, and only its
+// transcript record is marked, which is written after the hook. So the prompt
+// counts now and is judged by its record at the next signals.
+func (m *Module) said(cv *session, prompt string, at time.Time) {
+	if cv.spoken == nil {
+		cv.spoken = &spoken{turns: cv.tr.Turns, first: cv.tr.FirstTurnAt, said: cv.tr.SaidAt}
 	}
-	system, found := files.PromptFromSystem(transcript, sig.Prompt)
-	return !found || !system
+	p := saidPrompt{text: prompt, at: at, path: cv.transcript, marked: m.c.Facts().ReadOthers(cv.id)}
+	if p.judged = prompt == "" || p.path == ""; !p.judged {
+		p.mark = files.PromptMark(p.path)
+		p.next = p.mark
+	}
+	cv.spoken.prompts = append(cv.spoken.prompts, p)
+	cv.recount()
+	m.c.Publish(facts.SetReadOthers(cv.id, false))
+	m.settle(cv)
+}
+
+// settle judges the prompts of the turn under way by their records, and takes
+// back the count of those that Claude Code sent by itself.
+func (m *Module) settle(cv *session) {
+	if cv.spoken == nil {
+		return
+	}
+	ps := cv.spoken.prompts
+	for i := 0; i < len(ps); {
+		p := &ps[i]
+		if !p.judged {
+			system, found, next := files.PromptSince(p.path, p.next, p.text)
+			p.next, p.judged = next, found || next-p.mark >= files.PromptAhead
+			if system {
+				switch {
+				case p.marked && i+1 < len(ps):
+					ps[i+1].marked = true
+				case p.marked:
+					m.c.Publish(facts.SetReadOthers(cv.id, true))
+				}
+				ps = slices.Delete(ps, i, i+1)
+				continue
+			}
+		}
+		i++
+	}
+	cv.spoken.prompts = ps
+	cv.recount()
+}
+
+// recount sets the count of the user's turns, the first one's time and the
+// time of the last from the prompts of the turn under way.
+func (cv *session) recount() {
+	s := cv.spoken
+	cv.tr.Turns, cv.tr.FirstTurnAt, cv.tr.SaidAt = s.turns+len(s.prompts), s.first, s.said
+	for _, p := range s.prompts {
+		if p.at.After(cv.tr.SaidAt) {
+			cv.tr.SaidAt = p.at
+		}
+	}
+	if s.first.IsZero() && len(s.prompts) > 0 {
+		cv.tr.FirstTurnAt = s.prompts[0].at
+	}
+}
+
+// fromUser reports whether a prompt in a session opened by hand is the user
+// speaking. Nothing is kept of such a session between its signals, so one that
+// only a later record would tell stays counted.
+func fromUser(sig hookSignal, transcript string) bool {
+	if !hooktext.FromUser(sig.Prompt) || transcript == "" || sig.Prompt == "" {
+		return hooktext.FromUser(sig.Prompt)
+	}
+	system, _, _ := files.PromptSince(transcript, files.PromptMark(transcript), sig.Prompt)
+	return !system
 }
 
 // session finds the session, registering it when it is new.
@@ -311,8 +414,9 @@ func (m *Module) session(tx *store.Tx, id, folder string, now time.Time) (*sessi
 
 // titles gives the title for the hook now handled, by Claude Code's
 // version: the short address at session start, the short address and the
-// first words of the first message on the first prompt.
-func (m *Module) titles(cv *session, event string, sig hookSignal) string {
+// first words of the message on the user's first prompt; users tells whether
+// the prompt is the user's.
+func (m *Module) titles(cv *session, event string, sig hookSignal, users bool) string {
 	if !m.hookTitles(cv.folder) {
 		return ""
 	}
@@ -321,7 +425,7 @@ func (m *Module) titles(cv *session, event string, sig hookSignal) string {
 	case event == "SessionStart" && !cv.titled:
 		cv.title = short
 		return short
-	case event == "UserPromptSubmit" && !cv.titled:
+	case event == "UserPromptSubmit" && !cv.titled && users:
 		cv.titled = true
 		if w := firstWords(sig.Prompt, titleFirstWords); w != "" {
 			short += " " + w
@@ -457,6 +561,9 @@ func (m *Module) publish(cv *session, hookTitle string) {
 func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 	t := cv.tr
 	if busyActivity(t.Activity) {
+		if t.boxStands() && len(t.Running()) == 0 {
+			return false, time.Time{} // nestbox's own question holds nothing up
+		}
 		if t.Activity == Waiting {
 			return true, time.Time{}
 		}

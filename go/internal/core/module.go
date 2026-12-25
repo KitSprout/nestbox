@@ -117,7 +117,12 @@ type Core interface {
 	Exit()
 
 	// At runs f at t (at once when t has passed); a module re-arms it for
-	// its next due time.
+	// its next due time. A time from Now is reached by the time the host is
+	// awake, so a process gets the time meant for it whatever the host does; a
+	// time by the calendar (clock.Calendar, a date, a time read from the
+	// database) also passes while the host sleeps, and is then acted on within
+	// calendarLook. A handler that asks whether something is due has to count
+	// as its timer does.
 	At(t time.Time, p Phase, name string, f func()) *Timer
 
 	// Facts reads the facts more than one module needs; Publish writes one
@@ -132,13 +137,16 @@ type Core interface {
 	Services() Services
 
 	// Contribute adds one of the module's contributors: StatusPart,
-	// TextPart, SpecPart, ImpactPart, KeepPart, BeforeHello, SessionReader or
-	// FolderReader. Status, Text and Impact
-	// ask every contributor of their kind, in the order they were added.
+	// TextPart, SpecPart, ImpactPart, SettingPart, KeepPart, BeforeHello,
+	// SessionReader, FolderReader, SubscriptionReader, TalkReader, LineTaker,
+	// AccountReader, ReportPart, ReportAccounts or TokenCounter. Status, Text,
+	// Impact and SettingSays ask every contributor of their kind, in the order
+	// they were added.
 	Contribute(p Part)
 	Status() *statusdoc.Doc
 	Text(r hooktext.Request) hooktext.Piece
 	Impact(folder string, kind ImpactKind) []string
+	SettingSays(key, folder string) string
 	// Keep hands a refused input's content to the module registered with
 	// KeepPart; with none the answer says nothing was recorded.
 	Keep(r Refused) KeptRef

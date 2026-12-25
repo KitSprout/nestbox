@@ -3,6 +3,8 @@ package online
 import (
 	"strings"
 	"time"
+
+	"nestbox/internal/core/facts"
 )
 
 // Folder states the module gives (the others, disabled and missing, are the
@@ -25,6 +27,7 @@ const (
 	reasonRCEnv             = NeedEnv
 	reasonTrustRefused      = NeedTrust
 	reasonClaudeUnavailable = "claude_unavailable"
+	reasonAlreadyServed     = facts.ReasonAlreadyServed
 )
 
 // Exit codes of a service (Claude Code 2.1.325 on).
@@ -51,6 +54,11 @@ const (
 	// trialStartInterval spaces the trial starts of a held folder whose
 	// cause shows only by starting.
 	trialStartInterval = 5 * time.Minute
+	// servedMax is how long a folder that Claude Code refuses as already
+	// served counts as starting. It lets a folder go within minutes; one
+	// refused for longer is served by something else, and counts as any other
+	// failed start.
+	servedMax = 15 * time.Minute
 	// recheckInterval spaces the re-reads of a held folder's cause.
 	recheckInterval = 60 * time.Second
 	// bootProbeRetryDelay and bootProbeRetries: a warden's first probe that

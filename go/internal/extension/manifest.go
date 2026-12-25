@@ -69,6 +69,10 @@ type Manifest struct {
 	// Environment is what the commands are run with, each a way to prepare
 	// it, in the author's order; none: they run as they are.
 	Environment []Environment `json:"environment"`
+	// Messages is what it does with messages; nil when it has none.
+	Messages *Messages `json:"messages"`
+	// Report is how it is given the report of the host; nil when it is not.
+	Report *Reporting `json:"report"`
 }
 
 // Environment is one way to prepare what an extension's commands need, such
@@ -358,7 +362,7 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 		p.bad("%s is not valid JSON: line %d: %v", File, line, err)
 		return nil
 	}
-	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "docs", "needs", "settings", "commands", "environment")
+	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "docs", "needs", "settings", "commands", "environment", "messages", "report")
 	if top == nil {
 		return nil
 	}
@@ -410,8 +414,14 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 	if raw, ok := top["environment"]; ok {
 		m.Environment = p.environment(raw)
 	}
-	if len(m.Commands) == 0 && len(p.problems) == 0 {
-		p.bad("there is no command")
+	if raw, ok := top["messages"]; ok {
+		m.Messages = p.messages(raw)
+	}
+	if raw, ok := top["report"]; ok {
+		m.Report = p.report(raw)
+	}
+	if len(m.Commands) == 0 && m.Messages == nil && m.Report == nil && len(p.problems) == 0 {
+		p.bad("there is no command, no messages and no report")
 	}
 	return m
 }
@@ -860,4 +870,35 @@ var reservedNames = []string{"all", "help", "hook", "keeper", "mcp", "warden", "
 // being the first words of nestbox's own commands.
 func Reserved(name string, builtin []string) bool {
 	return slices.Contains(reservedNames, name) || slices.Contains(builtin, name)
+}
+
+// Messages is what an extension does with messages.
+type Messages struct {
+	// Send says in one line what it sends; "" when it only replies.
+	Send string `json:"send"`
+	// Subscribe is what it takes; of the entries that match an item the first
+	// is run.
+	Subscribe []Take `json:"subscribe"`
+}
+
+// messages reads the manifest's messages.
+func (p *parser) messages(raw json.RawMessage) *Messages {
+	top, unknown := p.object(raw, "messages", "send", "subscribe")
+	if top == nil {
+		return nil
+	}
+	for _, k := range unknown {
+		p.bad("%s", notKnown(fmt.Sprintf("the field %q of messages", k)))
+	}
+	m := &Messages{}
+	if raw, ok := top["send"]; ok {
+		m.Send = strings.Join(strings.Fields(p.text(raw, "messages.send")), " ")
+	}
+	for i, raw := range p.list(top["subscribe"], "messages.subscribe") {
+		m.Subscribe = append(m.Subscribe, p.take(raw, i))
+	}
+	if m.Send == "" && len(m.Subscribe) == 0 && len(unknown) == 0 {
+		p.bad("messages has neither send, one line that says what the extension sends, nor subscribe, what it takes")
+	}
+	return m
 }

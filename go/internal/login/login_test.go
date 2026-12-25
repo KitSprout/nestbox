@@ -7,6 +7,7 @@ import (
 	"nestbox/internal/textfmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/login"
+	"nestbox/internal/store"
 )
 
 const theCode = "c0de-SECRET-4711"
@@ -445,6 +447,33 @@ func TestAnotherAccountOpensAccountChangedHoldsNothingAndTheAcknowledgementRecor
 	}
 }
 
+// Each change of the account is a matter of its own: once one is acknowledged,
+// the next opens an event again.
+func TestAnAccountChangeAfterAnAcknowledgedOneOpensAnEventAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	change := func(account string) {
+		t.Helper()
+		f.writeLogin(credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: rfc(earlier), Email: account})
+		f.w.c.Notify(core.NotifyLoginCheck, core.LoginCheck{Folder: "a", Reason: "account_changed"})
+		f.h.Settle()
+	}
+	change("acct2")
+	ev := f.open("account_changed")
+	if len(ev) != 1 {
+		t.Fatalf("the first change: %d open events", len(ev))
+	}
+	if err := f.h.W.Events().Ack(t.Context(), ev[0].ID, "terminal"); err != nil {
+		t.Fatal(err)
+	}
+	f.w.c.Notify(core.NotifyEventAcknowledged, core.EventAcknowledged{ID: ev[0].ID, Code: "account_changed"})
+	f.h.Settle()
+	change("acct3")
+	if n := len(f.open("account_changed")); n != 1 || !f.status().Logins[0].AccountChanged {
+		t.Fatalf("the second change: %d open events", n)
+	}
+}
+
 func TestAFolderAddedWhileTheLoginIsValidNeedsNoNewLoginAndOneAddedWhileInvalidIsHeld(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -668,4 +697,23 @@ func TestALoginCheckThatDoesNotAnswerInTimeChangesNothingAndIsTriedAgain(t *test
 		t.Fatalf("%d checks", f.cl.readCount()-n)
 	}
 	quiet("after the check answered again")
+}
+
+func TestTheAccountsTheLoginWasReadAsAreKnownToOtherModules(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	for _, org := range []string{"org1", "org1", "org2"} {
+		f.cl.mu.Lock()
+		f.cl.keychain = &claudecli.Auth{LoggedIn: true, Method: claudecli.MethodClaudeAI, EmailHash: "acct2", OrgHash: org}
+		f.cl.mu.Unlock()
+		f.w.c.Notify(core.NotifyLoginCheck, core.LoginCheck{Folder: "a", Reason: "test"})
+		f.h.Settle()
+	}
+	var got []core.AccountRead
+	if err := f.w.c.Tx(func(tx *store.Tx) (err error) { got, err = core.Accounts(f.w.c, tx); return }); err != nil {
+		t.Fatal(err)
+	}
+	if want := []core.AccountRead{{EmailHash: "acct1"}, {EmailHash: "acct2", OrgHash: "org1"}, {EmailHash: "acct2", OrgHash: "org2"}}; !slices.Equal(got, want) {
+		t.Fatalf("%+v, want %+v", got, want)
+	}
 }

@@ -24,17 +24,17 @@ Rules that cannot be met in some environments or with some Claude Code versions,
 | `folders_trust_above_home` | everywhere | When the home directory, or a folder above it, is the root of the git repository that holds a listed folder, adding that folder may record trust on or above the home directory, which Claude Code then extends to everything under it. |
 | `folders_prewritten_answers_refused` | everywhere | If a Claude Code version stops accepting the trust or consent that nestbox writes ahead of time, the user answers once in a terminal; status marks the folder that needs it. |
 | `folders_home_trust_not_accepted` | everywhere | If a Claude Code version stops accepting the trust nestbox writes for the home directory, its service is handled like a folder that needs a person. |
+| `boot_encrypted_mac_needs_unlock` | macos | On a Mac with an encrypted disk and no automatic login, someone must unlock it after a reboot before nestbox can run. |
+| `boot_mac_needs_autostart` | macos | On macOS nestbox starts at boot only after nestbox autostart on has installed its start-at-boot system service; without it, nestbox runs again after a reboot only once nestbox install or nestbox autostart on is run. |
+| `folder_offline_while_switching` | everywhere | Each folder's service restarts to switch Claude Code versions, so the folder is briefly offline while it switches; a host with a single folder is unreachable for that moment. |
+| `claude_nothing_usable` | everywhere | When no Claude Code version can be used and the fallback version fails too, no service starts until a person acts; status shows each folder as needs_action (claude_unavailable). |
+| `claude_minimum_version` | everywhere | Claude Code below 2.1.321 runs no service: status shows each folder as needs_action (claude_unavailable), an event is recorded, and a rollback never goes below that version. |
 | `launch_plugins_update_by_marketplace` | everywhere | In the services Claude Code's own updates are off; plugins still update by themselves only from a marketplace that has autoUpdate on, and others are not updated there. |
 | `launch_settings_file_changeable` | everywhere | Without a sandbox in effect a session's command can change its service's settings file; nestbox puts it back within a minute and records it, and sessions opened before that use the changed file until their service restarts. |
 | `launch_other_folders_records_readable` | everywhere | Other folders' session records are readable by file tools and commands unless Claude Code's rules or a sandbox deny it. |
 | `launch_start_mode_by_restart` | everywhere | A start mode applies by restart: sessions that existed keep their mode, and a re-adopted session runs in the mode recorded on the backend. A model changed in the app returns to the folder's model when a pre-created session is re-adopted, while the switched mode is kept. After a plan is approved, the mode recorded on the backend may stay "plan" until the next switch in the app. |
 | `launch_login_values` | everywhere | Variables such as SSH_AUTH_SOCK are whatever the login shell gives when it is read; when it cannot be read, the system service manager's environment with the install shell's PATH is used. |
 | `launch_project_session_settings` | everywhere | With a service settings file given, Claude Code lets the computer's settings decide the auto-compact and the mode of sessions started from a claude.ai project; nestbox writes nothing for them. |
-| `boot_encrypted_mac_needs_unlock` | macos | On a Mac with an encrypted disk and no automatic login, someone must unlock it after a reboot before nestbox can run. |
-| `boot_mac_needs_autostart` | macos | On macOS nestbox starts at boot only after nestbox autostart on has installed its start-at-boot system service; without it, nestbox runs again after a reboot only once nestbox install or nestbox autostart on is run. |
-| `folder_offline_while_switching` | everywhere | Each folder's service restarts to switch Claude Code versions, so the folder is briefly offline while it switches; a host with a single folder is unreachable for that moment. |
-| `claude_nothing_usable` | everywhere | When no Claude Code version can be used and the fallback version fails too, no service starts until a person acts; status shows each folder as needs_action (claude_unavailable). |
-| `claude_minimum_version` | everywhere | Claude Code below 2.1.321 runs no service: status shows each folder as needs_action (claude_unavailable), an event is recorded, and a rollback never goes below that version. |
 | `release_signature_relies_on_repository_host` | everywhere | A release is signed by the release workflow of the repository host, so anyone who can write to the repository can have a version signed; a signed bad version stays valid until a newer one replaces it, and a host can be held on an old version when nothing new is published. The first install relies on where nestbox was obtained. |
 | `keeper_update_all_offline` | everywhere | A new keeper takes every folder briefly offline together: it waits until every folder is idle, or goes at once when update.restart is now or update run says --now. |
 | `platform_restarts_everything` | ha-addon | In the Home Assistant add-on the platform installs nestbox's updates and decides when; each update restarts everything, so every folder goes briefly offline together. |
@@ -54,8 +54,8 @@ Rules that cannot be met in some environments or with some Claude Code versions,
 | `login_hosts_separate` | everywhere | Logins on different hosts are reminded and renewed separately. |
 | `login_commands_read_login` | everywhere | Without a sandbox in effect, commands can read the login data; status marks such services. |
 | `usage_experimental` | everywhere | Claude Code's /usage result is experimental and may change; other kinds of login than claude.ai cannot be read. |
-| `usage_figures_old` | everywhere | Under rate limiting a usage figure may be up to about an hour old. |
-| `usage_read_starts_claude` | everywhere | Each usage read is one Claude Code start; it may leave an empty folder in the config folder and runs none of your hooks and plugins. |
+| `usage_figures_old` | everywhere | A usage figure may be up to about a minute old; when the usage backend gives Claude Code none, nestbox shows none rather than an older one. |
+| `usage_read_starts_claude` | everywhere | Each usage read starts Claude Code twice, for the login and for the figures; it may leave an empty folder in the config folder and runs none of your hooks and plugins. |
 | `usage_whole_account` | everywhere | Usage is the whole account's; several hosts that record read separately. |
 | `usage_gaps_while_down` | everywhere | While the host sleeps or nestbox is down nothing is recorded; the history shows the gap. |
 | `usage_read_spent_stops_reading` | everywhere | A read that spent usage stops the reading: an event that needs you is recorded, and reading resumes when it is acknowledged or another Claude Code version is in use. |
@@ -63,6 +63,7 @@ Rules that cannot be met in some environments or with some Claude Code versions,
 | `backup_unusable_only_an_event` | everywhere | An unusable backup destination shows only as the event backup_destination_unusable; nothing notifies you of it. |
 | `blocked_reachable_as_root` | only while running as root | Running as root, commands can open the stored blocked content or run the reading command. |
 | `blocked_not_recorded_while_down` | everywhere | What is refused while the warden is not running is not recorded. |
+| `inbox_prompts_that_look_like_the_users` | everywhere | A prompt scheduled inside a session, the first prompt of a session that another session opened, or a line a local program writes to one looks like the user's: messages that wait for the user's next turn come in with it. |
 | `messaging_label_is_a_hint` | everywhere | Whether a message is a request or data is a hint to the model; a session may still act on a message labelled data. |
 | `inbox_no_delivery_without_hook` | everywhere | Where the hook cannot bring text into a session, or in a session not opened by a nestbox service, the inbox brings nothing in; messages stay unread and are found by query. |
 

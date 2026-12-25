@@ -115,7 +115,7 @@ func TestTheBannedWords(t *testing.T) {
 	cases := map[string]bool{
 		"the server is up":                          true,
 		"Machines: 2":                               true,
-		"two conversations are open":                true,
+		"two conversations are open":                false,
 		"MCP servers ran":                           true,
 		"--json  machine-readable output":           false,
 		`session "a conversation about it" resumed`: false,
@@ -146,6 +146,13 @@ func TestTheLayoutRules(t *testing.T) {
 	}
 	if p := widthProblems("out", long, true, 120); len(p) != 1 {
 		t.Errorf("a line of 121: %v", p)
+	}
+	path := "/tmp/" + strings.Repeat("x", 130)
+	if p := widthProblems("out", "Restore it to\n  "+path+"\nnow?", true, 120); len(p) != 0 {
+		t.Errorf("a path wider than the terminal stands on a line of its own: %q", p)
+	}
+	if p := widthProblems("out", "Restore it to "+path, true, 120); len(p) != 1 {
+		t.Errorf("a path with words before it: %q", p)
 	}
 	if p := widthProblems("out", "error: "+long, true, 120); len(p) != 0 {
 		t.Errorf("a diagnostic: %v", p)

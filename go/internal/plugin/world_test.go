@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/plugin"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
 )
 
 var (
@@ -48,6 +49,7 @@ func (s *standIn) Start(c core.Core) error {
 		d.Exe, d.Cwd = "/c/claude", "/srv/"+folder
 		d.Env = []string{"CLAUDE_CODE_PLUGIN_DIRS=" + c.Layout().NestboxPlugin(s.w.versionOf(folder))}
 	}))
+	c.Contribute(core.SubscriptionReader(func(_ *store.Tx, session string) ([]any, error) { return s.w.own[session], nil }))
 	c.Contribute(core.TextPart(func(r hooktext.Request) hooktext.Piece {
 		s.w.mu.Lock()
 		defer s.w.mu.Unlock()
@@ -70,6 +72,7 @@ type world struct {
 	asked    []hooktext.Request
 	piece    map[string]hooktext.Piece // event -> what the stand-in contributes
 	folders  []string
+	own      map[string][]any // session -> the items it subscribed to itself
 }
 
 func (w *world) versionOf(folder string) string {
@@ -136,6 +139,8 @@ func (w *world) text(folder, session, op string) plugin.TextReply {
 	event := "SessionStart"
 	if op == plugin.OpTurnText {
 		event = "UserPromptSubmit"
+	} else if op == plugin.OpAnswerText {
+		event = "PostToolUse"
 	}
 	r := w.h.Call(coretest.HookOf(folder, session, event), false, op, plugin.TextArgs{Event: event, ID: "id1", LocalSession: "s-" + session})
 	if !r.OK {

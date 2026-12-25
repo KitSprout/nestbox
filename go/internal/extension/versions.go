@@ -81,8 +81,9 @@ func renameIfThere(from, to string) error {
 }
 
 // Carry is rec for the manifest m of another version: a setting m no
-// longer has is dropped, and so is the tick of a command that is gone or no
-// longer an action.
+// longer has is dropped, and so are the tick of a command that is gone or no
+// longer an action and what was chosen for messages or a report m does not
+// have.
 func Carry(rec Record, m *Manifest) Record {
 	settings, allowed := map[string]string{}, map[string]Allowed{}
 	for _, s := range m.Settings {
@@ -96,5 +97,15 @@ func Carry(rec Record, m *Manifest) Record {
 		}
 	}
 	rec.Settings, rec.Allowed = settings, allowed
+	switch {
+	case m.Messages == nil:
+		rec.Messages = nil
+	case rec.Messages != nil:
+		s := rec.Messages.Under(m.Messages)
+		rec.Messages = &s
+	}
+	if m.Report == nil {
+		rec.Report = nil
+	}
 	return rec
 }

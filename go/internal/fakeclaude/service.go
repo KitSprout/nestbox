@@ -150,6 +150,11 @@ type Session struct {
 	// real one does. A request named rename.<name>.in renames the session
 	// to the request's text, as a rename in the app does.
 	Transcript bool `json:"transcript,omitempty"`
+	// Lines: a session with an id keeps the record of itself that Claude Code
+	// keeps (sessions/<pid>.json under the config folder: its hooks' id, its
+	// status and its socket) and takes a line written to the socket as a prompt
+	// (session.line).
+	Lines bool `json:"lines,omitempty"`
 }
 
 // Lines a real service and session write (as Claude Code 2.1.345 wrote
@@ -573,13 +578,15 @@ func serve(c Control, args []string) {
 		s.dir = filepath.Join(cv.Dir, strconv.Itoa(os.Getpid()))
 		id, adopted := "", false
 		var earlier []string
-		if cv.IDs {
+		if cv.IDs && !contains(args, noFirstSession) {
 			id, earlier, adopted = preCreated(*cv)
 			if adopted {
 				appendLines(s.debugFile, fmt.Sprintf(lineAdopted, id))
 			}
 		}
-		s.startSession(s.dir, id, adopted)
+		if !contains(args, noFirstSession) {
+			s.startSession(s.dir, id, adopted)
+		}
 		if s.debugFile != "" && cv.RefuseEarlier && len(earlier) > 0 {
 			go refuse(s.debugFile, earlier, time.Duration(cv.ResumeAfterMS)*time.Millisecond)
 		}

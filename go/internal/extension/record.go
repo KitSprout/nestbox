@@ -57,7 +57,12 @@ type Record struct {
 	Settings map[string]string `json:"settings"`
 	// Allowed is what Claude may run, by the action's name.
 	Allowed map[string]Allowed `json:"allowed"`
-	Added   time.Time          `json:"added"`
+	// Messages is what the user chose for its messages; nil when it has none.
+	Messages *Sending `json:"messages,omitempty"`
+	// Report is what the user chose for the report of the host; nil when the
+	// user was not asked.
+	Report *ReportChoice `json:"report,omitempty"`
+	Added  time.Time     `json:"added"`
 }
 
 const recordForm = 1
@@ -162,7 +167,8 @@ func (x *Installed) look(h Host) {
 }
 
 // State is ok, or problem with its reason: one that keeps every command from
-// running, a program that is missing, or commands that are turned off.
+// running, a program that is missing, commands that are turned off, or an
+// item of the inbox or a report it did not take, which holds up nothing else.
 func (x *Installed) State(h Host) (state, reason string) {
 	switch {
 	case x.Problem != "" && x.Fix != "":
@@ -173,6 +179,16 @@ func (x *Installed) State(h Host) (state, reason string) {
 	r := CheckPrepared(x.Dir, h, x.Record.Environment)
 	for _, why := range append(r.Problems, r.Warnings...) {
 		return "problem", why
+	}
+	var why []string
+	if s := lastFailure(x.lay, x.Name); s != "" {
+		why = append(why, "a message could not be handed to it: "+s)
+	}
+	if s := x.NotTaken(); s != "" {
+		why = append(why, s)
+	}
+	if len(why) > 0 {
+		return "problem", strings.Join(why, "; ")
 	}
 	return "ok", ""
 }

@@ -408,7 +408,14 @@ func (s *Server) serveConn(conn net.Conn, h Handler) {
 		h(caller, req, func(r api.Response) { done <- r })
 		select {
 		case r := <-done:
-			if err := api.WriteMessage(conn, r); err != nil {
+			err := api.WriteMessage(conn, r)
+			if errors.Is(err, api.ErrTooLarge) { // nothing was written yet
+				s.o.Log.WarnErr("core.socket", logx.Code(err, api.CodeTooLarge), "an answer was too large to send", "op", req.Op)
+				err = api.WriteMessage(conn, api.Fail(&api.Error{Code: api.CodeTooLarge, Exit: api.ExitError,
+					Message: fmt.Sprintf("The answer is over the %d MiB nestbox gives at once.", api.MaxMessage>>20),
+					Where:   "Ask for less of it, with --since or --limit where the command has them."}))
+			}
+			if err != nil {
 				return
 			}
 		case <-s.stop:

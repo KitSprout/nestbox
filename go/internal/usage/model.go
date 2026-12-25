@@ -2,7 +2,6 @@ package usage
 
 import (
 	"encoding/json"
-	"strings"
 	"time"
 
 	"nestbox/internal/claudecli"
@@ -57,6 +56,7 @@ type LoginOut struct {
 	ReuseReason *string    `json:"reuse_reason" doc:"short (read a moment ago) or cap (read too often)"`
 	Cached      *string    `json:"cached" doc:"the time of the figures, when Claude Code gave earlier ones" is:"time"`
 	Source      *string    `json:"source" doc:"what told it"`
+	Plan        *string    `json:"plan" doc:"the account's plan, as Claude Code names it"`
 	Quotas      []QuotaOut `json:"quotas" doc:"the limits of the account"`
 }
 
@@ -76,6 +76,7 @@ type Record struct {
 	// reason there are none.
 	Summary string `json:"summary" doc:"the figures in one line, or why there are none"`
 	LoginOut
+	Answer json.RawMessage `json:"answer" doc:"Claude Code's whole usage answer, kept once a day for each login, whose form may change; else null"`
 }
 
 // Recording is the recording's settings as a reply states them;
@@ -118,25 +119,10 @@ func strOrNull(s string) *string {
 // gives times.
 func utc(t time.Time) string { return t.UTC().Round(time.Second).Format(time.RFC3339) }
 
-// login8 is the first eight hex digits of an account hash, "" when it has none.
-func login8(hash string) string {
-	h := strings.ToLower(hash)
-	if len(h) < 8 {
-		return ""
-	}
-	h = h[:8]
-	for _, r := range h {
-		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
-			return ""
-		}
-	}
-	return h
-}
-
 // loginOut shapes a reading for a reply; why, when not empty, says the
 // reading is an earlier one given again.
 func loginOut(r reading, why string) LoginOut {
-	l := LoginOut{Login: strOrNull(login8(r.Account)), State: "ok", ReadAt: utc(r.ReadAt), Quotas: []QuotaOut{}}
+	l := LoginOut{Login: strOrNull(claudecli.ShortName(r.Account)), State: "ok", ReadAt: utc(r.ReadAt), Quotas: []QuotaOut{}}
 	if !r.OK {
 		l.State, l.Reason = "unavailable", strOrNull(r.Reason)
 	}
@@ -150,6 +136,7 @@ func loginOut(r reading, why string) LoginOut {
 	if why != "" {
 		l.Reused, l.ReuseReason = true, strOrNull(why)
 	}
+	l.Plan = strOrNull(r.Plan)
 	for _, q := range r.Quotas {
 		o := QuotaOut{Kind: q.Kind, Scope: strOrNull(q.Scope), Percent: q.Percent, Severity: strOrNull(q.Severity)}
 		if q.ResetsAt != nil {

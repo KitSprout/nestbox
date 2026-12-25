@@ -77,6 +77,7 @@ type world struct {
 	runFiles      int
 	// noExpiry keeps a passed expiry from being carried out.
 	noExpiry bool
+	ext      extFake
 }
 
 // fakeFolder is one listed folder of the world.
@@ -85,6 +86,7 @@ type fakeFolder struct {
 	expiresAt time.Time
 	action    string
 	subscribe []string
+	items     []any // the subscription's tables
 }
 
 // Under lists the processes running from the run folder: none, unless a
@@ -209,6 +211,7 @@ func (w *world) listJSON() string {
 		for _, x := range f.subscribe {
 			sub = append(sub, x)
 		}
+		sub = append(sub, f.items...)
 		rows = append(rows, map[string]any{"short": short, "path": f.path, "state": "enabled", "expires": exp, "subscribe": sub})
 	}
 	b, _ := json.Marshal(map[string]any{"schema": 1, "host": w.l.cfg.HostName, "folders": rows})
@@ -320,6 +323,10 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if er, ok := w.extension(line, c); ok {
+		er.Started = r.Started
+		return er
+	}
 	switch {
 	case strings.HasPrefix(line, "install"):
 		_, err := os.Stat(p.Bin)
@@ -557,3 +564,15 @@ func newWorld(t *testing.T) (*world, *live) {
 }
 
 func captureOf(l *live) string { return fmt.Sprint(l.out) }
+
+// The capture is a file that is handed on: whose the login is stays out of it.
+func TestTheCaptureLeavesOutWhoseTheLoginIs(t *testing.T) {
+	var b strings.Builder
+	l := &live{out: &b}
+	l.record("nestbox login", Result{Stdout: "Login:    valid\nAccount:  dana@example.com, Example Org (9032acc3)\nExpires:  unknown\n",
+		Stderr: "for dana@example.com\n"})
+	if s := b.String(); strings.Contains(s, "example.com") || strings.Contains(s, "Example Org") ||
+		!strings.Contains(s, "1> Account:  <left out>\n1> Expires:  unknown") || !strings.Contains(s, "2> for <email>\n") {
+		t.Fatalf("%s", s)
+	}
+}

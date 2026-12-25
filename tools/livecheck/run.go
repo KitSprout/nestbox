@@ -109,18 +109,33 @@ func (l *live) commandLine(s step) string {
 	if s.terminal {
 		line += fmt.Sprintf("  [terminal, %d columns, yes typed at each [y/N]]", l.cfg.Columns)
 	}
+	if s.keys != "" {
+		line += fmt.Sprintf("  [typed into its menu: %q]", s.keys)
+	}
 	return line
 }
 
 // nestbox runs one nestbox call, detached, and returns its result.
 func (l *live) nestbox(ctx context.Context, first, terminal, long bool, args ...string) Result {
+	return l.typed(ctx, first, terminal, long, "", args...)
+}
+
+// typed is nestbox with keys typed into the menu it shows.
+func (l *live) typed(ctx context.Context, first, terminal, long bool, keys string, args ...string) Result {
 	wait := l.cfg.StepWait
 	if long {
 		wait = l.cfg.InstallWait
 	}
 	return l.run.Run(ctx, Cmd{Args: append([]string{l.exe(first)}, args...), Env: l.env(terminal), Dir: l.p.Root,
-		Terminal: terminal, Detached: true, Columns: l.cfg.Columns, Timeout: wait})
+		Terminal: terminal, Detached: true, Columns: l.cfg.Columns, Timeout: wait, Keys: keys})
 }
+
+// accountLine is the line of nestbox login that says whose the login is; email
+// is an address anywhere.
+var (
+	accountLine = regexp.MustCompile(`(?m)^(Account: +)\S.*$`)
+	email       = regexp.MustCompile(`[^\s"'<>()\[\],;:]+@[^\s"'<>()\[\],;:]+\.[^\s"'<>()\[\],;:]+`)
+)
 
 // record writes a command's run into the capture.
 func (l *live) record(line string, r Result) {
@@ -135,6 +150,8 @@ func (l *live) record(line string, r Result) {
 	l.printf("\n")
 	body := func(prefix, s string) {
 		s = strings.TrimRight(stripEscapes(s), "\n")
+		// The login is the real one, and a capture may be handed on.
+		s = email.ReplaceAllString(accountLine.ReplaceAllString(s, "$1<left out>"), "<email>")
 		if s == "" {
 			return
 		}
@@ -217,7 +234,7 @@ func (l *live) doStep(ctx context.Context, s step) bool {
 	if s.name == "install" {
 		l.installStarted = true
 	}
-	r := l.nestbox(ctx, s.first, s.terminal, s.long, s.args...)
+	r := l.typed(ctx, s.first, s.terminal, s.long, s.keys, s.args...)
 	l.record(l.commandLine(s), r)
 	problems := l.outputProblems(r, s.terminal, 0)
 	if s.check != nil && r.Problem == "" && r.Code == 0 {
@@ -333,13 +350,13 @@ func (l *live) prepare() []string {
 		return []string{"writing " + l.p.HostTOML + ": " + err.Error()}
 	}
 	l.printf("wrote %s: %s", l.p.HostTOML, text)
-	return l.writeFolderFiles()
+	return append(l.writeFolderFiles(), l.writeExtension()...)
 }
 
 // madeDirs are the folders the run makes before install.
 func (l *live) madeDirs() []string {
 	p := l.p
-	d := []string{p.DataHome, filepath.Dir(p.HostTOML), p.Work, p.Expire, p.Backup, p.Memory, p.IO}
+	d := []string{p.DataHome, filepath.Dir(p.HostTOML), p.Work, p.Expire, p.Backup, p.Memory, p.IO, p.Ext, p.Items}
 	if l.cfg.Turns {
 		d = append(d, p.Mail)
 	}

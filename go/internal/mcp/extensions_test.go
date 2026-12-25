@@ -195,7 +195,7 @@ func TestACancelledCallEndsItsProgram(t *testing.T) {
 	k.say(callLine(5, "ext_demo_hang", `{}`))
 	up := filepath.Join(lay.ExtensionData("demo"), "up")
 	var pid int
-	for range 1000 {
+	for range 7500 { // a host may hold a new file's first start for seconds
 		if b, err := os.ReadFile(up); err == nil && strings.HasSuffix(string(b), "\n") {
 			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 			break
@@ -240,7 +240,7 @@ func TestAServerEndedByASignalEndsTheProgramsItRuns(t *testing.T) {
 	}
 	up := filepath.Join(lay.ExtensionData("demo"), "up")
 	var pid int
-	for range 1000 {
+	for range 7500 { // a host may hold a new file's first start for seconds
 		if b, err := os.ReadFile(up); err == nil && strings.HasSuffix(string(b), "\n") {
 			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 			break
@@ -255,5 +255,25 @@ func TestAServerEndedByASignalEndsTheProgramsItRuns(t *testing.T) {
 	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Errorf("the program %d still runs after the server ended: %v", pid, err)
 		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
+}
+
+func TestTheSendToolNamesTheExtensionsThatTakeMessages(t *testing.T) {
+	x := func(name string, from extension.Allowed, kinds ...string) *extension.Installed {
+		s := &extension.Sending{From: from}
+		for _, k := range kinds {
+			s.Subscribe = append(s.Subscribe, extension.Take{Kind: k})
+		}
+		return &extension.Installed{Name: name, Manifest: &extension.Manifest{Brief: "does " + name}, Record: extension.Record{Messages: s}}
+	}
+	all := extension.Allowed{All: true}
+	list := []*extension.Installed{x("ci", all, extension.TakesMessage), x("asks", all, extension.TakesReply),
+		x("closed", extension.Allowed{}, extension.TakesMessage), x("chat", extension.Allowed{Folders: []string{"web"}}, extension.TakesMessage),
+		{Name: "broken"}}
+	if got := receivers(list); got != " Extensions that take messages, as to: extension:ci (does ci); extension:chat (does chat)." {
+		t.Errorf("receivers: %q", got)
+	}
+	if got := receivers(list[1:3]); got != "" {
+		t.Errorf("none: %q", got)
 	}
 }
