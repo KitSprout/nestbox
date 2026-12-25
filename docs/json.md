@@ -440,7 +440,7 @@ List the inbox's unhandled messages and the open action events.
 | `rows[].claimed_at` | time or null | `--verbose` | since when |
 | `rows[].read_by` | list of text | `--verbose` | the sessions that read it, written as claimed_by is |
 | `rows[].target_removed` | true or false | `--verbose` | whether its folder has left the list |
-| `rows[].history` | list | `--verbose` | what happened to it, the earliest first; nestbox inbox read gives it |
+| `rows[].history` | list | `--verbose` | what happened to it, the earliest first |
 | `rows[].history[].at` | time | `--verbose` | when |
 | `rows[].history[].action` | text | `--verbose` | what happened, as a code: written, dispatched, state, reassigned, delivered, notice or target_removed |
 | `rows[].history[].by` | text or null | `--verbose` | who did it: a session by its address, terminal or nestbox |
@@ -453,11 +453,6 @@ List the inbox's unhandled messages and the open action events.
 | `rows[].next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
 | `rows[].next.action` | text | by default | next_turn, new_session, after, expires, retry or queued |
 | `rows[].next.at` | time or null | by default | when, for after, expires and retry |
-| `rows[].replies` | list | `--verbose` | the replies to it, the earliest first; nestbox inbox read gives them |
-| `rows[].replies[].id` | text | `--verbose` | the reply |
-| `rows[].replies[].from` | text | `--verbose` | who replied |
-| `rows[].replies[].at` | time | `--verbose` | when |
-| `rows[].replies[].text` | text | `--verbose` | its first words |
 | `rows[].text_truncated` | true or false | by default | whether text is only the start of body |
 
 ## `nestbox inbox read --json`
@@ -494,7 +489,7 @@ Show one message in full, with its state and history.
 | `claimed_at` | time or null | by default | since when |
 | `read_by` | list of text | by default | the sessions that read it, written as claimed_by is |
 | `target_removed` | true or false | by default | whether its folder has left the list |
-| `history` | list | by default | what happened to it, the earliest first; nestbox inbox read gives it |
+| `history` | list | by default | what happened to it, the earliest first |
 | `history[].at` | time | by default | when |
 | `history[].action` | text | by default | what happened, as a code: written, dispatched, state, reassigned, delivered, notice or target_removed |
 | `history[].by` | text or null | by default | who did it: a session by its address, terminal or nestbox |
@@ -507,12 +502,12 @@ Show one message in full, with its state and history.
 | `next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
 | `next.action` | text | by default | next_turn, new_session, after, expires, retry or queued |
 | `next.at` | time or null | by default | when, for after, expires and retry |
-| `replies` | list | by default | the replies to it, the earliest first; nestbox inbox read gives them |
+| `text_truncated` | true or false | by default | whether text is only the start of body |
+| `replies` | list | by default | the replies to it, the earliest first |
 | `replies[].id` | text | by default | the reply |
 | `replies[].from` | text | by default | who replied |
 | `replies[].at` | time | by default | when |
 | `replies[].text` | text | by default | its first words |
-| `text_truncated` | true or false | by default | whether text is only the start of body |
 
 ## `nestbox login --json`
 

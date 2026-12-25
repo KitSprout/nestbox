@@ -89,7 +89,7 @@ type Status struct {
 	ReadBy        []string  `json:"read_by,omitempty" doc:"the sessions that read it, written as claimed_by is"`
 	Notices       []string  `json:"-"`
 	TargetRemoved bool      `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
-	Steps         []Step    `json:"history,omitempty" doc:"what happened to it, the earliest first; nestbox inbox read gives it"`
+	Steps         []Step    `json:"history,omitempty" doc:"what happened to it, the earliest first"`
 }
 
 // record is a message with its status.
@@ -141,17 +141,24 @@ type Row struct {
 	// Next is the step planned for it.
 	Next *extension.Next `json:"next" doc:"what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended"`
 	// Replies are the replies to it; a read gives them.
-	Replies []ReplyRef `json:"replies,omitempty" doc:"the replies to it, the earliest first; nestbox inbox read gives them"`
+	Replies []ReplyRef `json:"replies,omitempty" doc:"-"`
 	// SessionAddresses gives the address of each session the status
 	// names by its id (claimed_by, read_by, the history's by), when known.
 	SessionAddresses map[string]string `json:"session_addresses,omitempty" doc:"-"`
 }
 
-// answerRow is a row as the JSON gives it: each session the status names by
-// its address, and whether text is all of the body.
+// answerRow is a row as the JSON of the list gives it: each session the
+// status names by its address, and whether text is all of the body.
 type answerRow struct {
 	Row
 	TextCut bool `json:"text_truncated" doc:"whether text is only the start of body"`
+}
+
+// answerOne is a message read by its id, with the replies, which only a read
+// gives.
+type answerOne struct {
+	answerRow
+	Replies []ReplyRef `json:"replies" doc:"the replies to it, the earliest first"`
 }
 
 type answerList struct {
@@ -173,7 +180,7 @@ func answer(reply json.RawMessage, _ bool) (any, error) {
 func answerRead(reply json.RawMessage, _ bool) (any, error) {
 	var r Row
 	err := json.Unmarshal(reply, &r)
-	return r.forAnswer(), err
+	return answerOne{answerRow: r.forAnswer(), Replies: r.Replies}, err
 }
 
 func (r Row) forAnswer() answerRow {
@@ -200,7 +207,7 @@ func (r Row) forAnswer() answerRow {
 // verboseFields are the fields of a listed message that come only with
 // --verbose.
 var verboseFields = []string{"rows.source", "rows.target", "rows.body", "rows.source_msg_id", "rows.handling", "rows.ended", "rows.claimed_at",
-	"rows.read_by", "rows.target_removed", "rows.history", "rows.replies"}
+	"rows.read_by", "rows.target_removed", "rows.history"}
 
 // sender is the sender with its session's title, for a text.
 func (r Row) sender() string { return messaging.SenderText(r.From, r.FromTitle) }

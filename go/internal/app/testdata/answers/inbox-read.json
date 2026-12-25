@@ -52,6 +52,7 @@
   "to": "studio/web",
   "text": "Build it again. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please.",
   "next": null,
+  "text_truncated": false,
   "replies": [
     {
       "id": "msg-2",
@@ -59,6 +60,5 @@
       "at": "2026-12-31T09:10:00Z",
       "text": "Done."
     }
-  ],
-  "text_truncated": false
+  ]
 }

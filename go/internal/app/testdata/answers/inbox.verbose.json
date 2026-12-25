@@ -36,7 +36,6 @@
       "to": "studio",
       "text": "disk_low: Free disk 9%: free some space.",
       "next": null,
-      "replies": [],
       "text_truncated": false
     },
     {
@@ -74,7 +73,6 @@
         "action": "after",
         "at": "2026-12-31T12:00:00Z"
       },
-      "replies": [],
       "text_truncated": false
     },
     {
@@ -129,7 +127,6 @@
       "to": "studio/web",
       "text": "Build it again. All of it, please....",
       "next": null,
-      "replies": [],
       "text_truncated": true
     }
   ]
