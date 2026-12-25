@@ -30,6 +30,9 @@ func begin(from time.Time) progress {
 // then hours to come were given as if they had passed, so it begins a while
 // back again. What comes twice changes nothing for a receiver.
 func (p progress) righted(every time.Duration, now time.Time) progress {
+	if p.next.After(now.Add(extension.WaitAfter(p.tries))) { // a try that failed meanwhile
+		p.next = now
+	}
 	ahead := now.Add(clockSlack)
 	if !p.until.After(ahead) && !p.due.After(ahead) && !p.taken.After(ahead) {
 		return p

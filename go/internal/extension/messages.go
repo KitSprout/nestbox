@@ -210,6 +210,27 @@ type DeliveryReply struct {
 // SaveSending writes what the user chose for the messages of the installed
 // extension name into its record, under the extensions' lock.
 func SaveSending(lay layout.Layout, clk clock.Clock, name string, s Sending) error {
+	return saveSending(lay, clk, name, &s)
+}
+
+// Under is what stays of s for a manifest with messages m: without
+// messages.send the extension only answers, so the folders it might send to
+// and how Claude took its messages go. A folder's subscription to it stays,
+// since its answers come in by it.
+func (s Sending) Under(m *Messages) Sending {
+	if m.Send == "" {
+		s.Folders, s.Handling, s.Task = nil, HandlingData, ""
+	}
+	return s
+}
+
+// DropSending takes it out of the record: the extension's manifest has no
+// messages any more.
+func DropSending(lay layout.Layout, clk clock.Clock, name string) error {
+	return saveSending(lay, clk, name, nil)
+}
+
+func saveSending(lay layout.Layout, clk clock.Clock, name string, s *Sending) error {
 	release, err := Lock(lay, clk)
 	if err != nil {
 		return err
@@ -223,6 +244,6 @@ func SaveSending(lay layout.Layout, clk clock.Clock, name string, s Sending) err
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return err
 	}
-	rec.Messages = &s
+	rec.Messages = s
 	return Save(lay, name, rec)
 }

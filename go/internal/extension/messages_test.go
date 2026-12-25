@@ -112,3 +112,18 @@ func TestWhatAnExtensionTakesIsReadWithItsEntriesInOrderAndAProgramThatIsMissing
 		t.Errorf("programs: %q", p)
 	}
 }
+
+func TestAnUpdateToAVersionThatOnlyAnswersTakesTheRightToSendBack(t *testing.T) {
+	rec := Record{Messages: &Sending{Credential: "c", Folders: []string{"web"}, Handling: HandlingTask, Task: "do it", From: Allowed{All: true}}}
+	only := &Manifest{Messages: &Messages{Subscribe: []Take{{Kind: TakesMessage}}}}
+	if s := Carry(rec, only).Messages; s == nil || len(s.Folders) != 0 || s.Handling != HandlingData || s.Task != "" || s.Credential != "c" || !s.From.All {
+		t.Errorf("carried over: %+v", s)
+	}
+	if len(rec.Messages.Folders) != 1 {
+		t.Error("the record it comes from was changed")
+	}
+	both := &Manifest{Messages: &Messages{Send: "news"}}
+	if s := Carry(rec, both).Messages; len(s.Folders) != 1 || s.Task != "do it" {
+		t.Errorf("one that still sends: %+v", s)
+	}
+}

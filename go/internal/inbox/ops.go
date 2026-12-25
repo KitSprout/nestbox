@@ -513,6 +513,9 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 			who = "terminal"
 		}
 		r.step(Step{At: now, What: stepReassigned, By: who, Note: toText(r.Message) + " -> " + toText(Message{Target: t.Target})})
+		if r.Target.Type == TargetExtension && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
+			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
+		}
 		r.Target, r.TargetRemoved = t.Target, false
 		r.setState(StateUnread, who, now, "handed over")
 		r.UnreadSince = now
@@ -609,7 +612,7 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 	m.c.Log().Info("inbox.subscribe", "a session's own subscription changed", "session", session, "items", len(items))
 	if call.Tool != "" {
 		b, _ := json.Marshal(items)
-		text := "This session's own subscription: " + string(b) + " (beside its folder's)."
+		text := "Subscribed by the session itself, in addition to its folder: " + string(b) + "."
 		if s := heldText(subs, all, "at the user's next turn", "when this session starts again"); add && s != "" {
 			text += " With at: " + s + "." + asksAt(m.c.Settings(), subs, all, "The user is asked once they have")
 		}

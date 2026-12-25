@@ -84,6 +84,7 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"null switch", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "secret": null}]`), `secret of setting "a" must be true or false`},
 		{"null default", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "switch", "default": null}]`), "must be true or false"},
 		{"leading zero", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "number", "choices": ["01", 2]}]`), "is no number"},
+		{"empty sender", top(`"brief": "b", "messages": {"subscribe": [{"kind": "message", "run": ["./x"], "from": ""}]}`), "must not be empty"},
 		{"empty program", top(`"brief": "b", "needs": {"programs": ["sh", ""]}`), "each of needs.programs must not be empty"},
 		{"program not text", top(`"brief": "b", "needs": {"programs": [1]}`), "each of needs.programs must be text"},
 		{"null type", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": null}]`), `type of setting "a" must be text`},

@@ -125,8 +125,8 @@ func (m *Module) startAsking(c core.Core) {
 	m.ask.Look()
 }
 
-// askingSays tells, once inbox.waiting_notice_after was turned on, that no list
-// subscribes to messages.
+// askingSays tells, once inbox.waiting_notice_after was turned on, that no folder's
+// list subscribes to messages.
 func (m *Module) askingSays() string {
 	set := m.c.Settings()
 	if question.After.Get(set).Off {
@@ -141,7 +141,7 @@ func (m *Module) askingSays() string {
 			return ""
 		}
 	}
-	return "No folder subscribes to messages, so nothing is asked: set folder.subscribe."
+	return "No folder subscribes to messages, so only a conversation that subscribed for itself is asked: set folder.subscribe."
 }
 
 // asksOf: the item brings messages in full at a turn, which the user can be

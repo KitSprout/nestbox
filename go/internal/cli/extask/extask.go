@@ -542,7 +542,7 @@ func gained(old *extension.Sending, m *extension.Manifest) (s extension.Sending,
 	if old == nil {
 		return extension.Sending{Handling: extension.HandlingData, From: takesFrom(m), Subscribe: now}, true
 	}
-	s = *old
+	s = old.Under(m.Messages)
 	for _, t := range now {
 		gains = gains || !extension.Takes(old.Subscribe, t.Kind)
 	}

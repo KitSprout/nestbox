@@ -324,7 +324,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	if code != nil {
 		return *code
 	}
-	if a.Sending != nil {
+	if a.Sending != nil && m.Messages.Send != "" { // else nobody was asked where its messages come in
 		e = deliver(r, x.Name, into(a))
 	}
 	// Once the locks are let go: a program is not run while they are held.

@@ -444,3 +444,48 @@ func TestTheProblemOfAnExtensionGoesWithItsLastFailedItemAndAnUnreadableRecordTa
 		t.Fatalf("with an unreadable record: %s", s)
 	}
 }
+
+// The week is the program's; a folder's message has no end of its own.
+func TestAMessageHandedOverFromAnExtensionToAFolderNoLongerEndsWithTheExtensionsWeek(t *testing.T) {
+	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n"})
+	w.open("a", "notes", "1")
+	w.open("b", "web", "1")
+	w.takes("ci", []string{"message"})
+	w.ends = func(handover.Task) extension.Outcome {
+		return extension.Outcome{End: extension.Fault, Reason: "no token"}
+	}
+	id := w.mustSend("a", "extension:ci", "one")
+	own := w.mustSend("a", "extension:ci", "two", func(d *inbox.Draft) { d.ExpiresAt = w.h.Clock.Now().Add(9 * time.Hour) })
+	w.h.Advance(8 * time.Hour)
+	for _, i := range []string{id, own} {
+		if _, e := w.tool("notes", "a", inbox.OpReassign, inbox.ReassignArgs{ID: i, To: "web"}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	w.h.Advance(8 * 24 * time.Hour)
+	if s := w.state(own); s != "expired" {
+		t.Errorf("the end its sender gave it: %s", s)
+	}
+	contains(t, w.prompt("web", "b", "hello"), "| one")
+}
+
+func TestAnExtensionThatTakesNoMessagesAnyMoreHasNoProblemWithThem(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	w.ends = func(handover.Task) extension.Outcome {
+		return extension.Outcome{End: extension.Fault, Reason: "no token"}
+	}
+	w.mustSend("a", "extension:ci", "one")
+	w.h.Advance(time.Minute)
+	if _, err := os.Stat(w.c.Layout().ExtensionFailure("ci")); err != nil {
+		t.Fatalf("no failure to take back: %v", err)
+	}
+	if err := extension.Save(w.c.Layout(), "ci", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/ci"}}); err != nil {
+		t.Fatal(err)
+	}
+	w.changed("ci")
+	if b, err := os.ReadFile(w.c.Layout().ExtensionFailure("ci")); err == nil {
+		t.Fatalf("the failure stays: %s", b)
+	}
+}

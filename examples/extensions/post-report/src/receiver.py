@@ -12,6 +12,7 @@ import argparse
 import hmac
 import http.server
 import json
+import socketserver
 import sqlite3
 import sys
 
@@ -57,10 +58,17 @@ def totals(db):
     for host, line in db.execute("SELECT host, line FROM kept WHERE part = 'tokens'"):
         row = json.loads(line)
         key = (hosts[host], emails.get(row['login'], row['login'] or 'unknown'), row['model'])
-        have = out.setdefault(key, [0] * 4)
-        for i, n in enumerate((row['calls'], row['output'], row['cache_write_5m'] + row['cache_write_1h'], row['cache_read'])):
+        have = out.setdefault(key, [0] * 5)
+        for i, n in enumerate((row['calls'], row['input'], row['output'], row['cache_write_5m'] + row['cache_write_1h'], row['cache_read'])):
             have[i] += n
     return sorted(out.items())
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # Python's own asks for the name of the address, which takes half a minute where nothing answers for it.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def server(address, path, token=''):
@@ -89,7 +97,7 @@ def server(address, path, token=''):
             self.end_headers()
             self.wfile.write(body)
 
-    return http.server.ThreadingHTTPServer(address, Handler)
+    return Server(address, Handler)
 
 
 def main(argv):
@@ -105,7 +113,7 @@ def main(argv):
     a = p.parse_args(argv)
     if a.command == 'totals':
         for (host, account, model), n in totals(open_file(a.file)):
-            print('%s  %s  %s  %d calls, %d output, %d cache write, %d cache read' % (host, account, model, *n))
+            print('%s  %s  %s  %d calls, %d input, %d output, %d cache write, %d cache read' % (host, account, model, *n))
         return
     token = ''
     if a.token_file:

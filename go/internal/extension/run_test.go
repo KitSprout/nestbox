@@ -221,7 +221,7 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 		t.Errorf("the program the script started still runs")
 	}
 	started := func() {
-		for range 500 {
+		for range 3000 { // a host may hold a new file's first start for seconds
 			if _, err := os.Stat(up); err == nil {
 				return
 			}

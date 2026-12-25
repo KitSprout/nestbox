@@ -327,7 +327,7 @@ func (m *Module) closeFullIfRoom() {
 // and message_rejected records the fact with the kept item's id.
 func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	sender := fromText(Message{Source: d.Source})
-	target := d.To
+	target := strings.TrimSpace(d.To)
 	if _, ext := extension.Named(target); target != "" && !ext && !strings.Contains(target, "/") && target != m.c.Host() {
 		// A folder's short name is written as its address on this host.
 		target = m.c.Host() + "/" + target

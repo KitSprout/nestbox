@@ -645,9 +645,11 @@ func EventLine(e EventItem, zone *time.Location) string {
 		b.WriteString(e.Code + " at " + since + ": " + EventText(e))
 		return b.String() + ended(e, zone)
 	}
-	switch e.Kind {
-	case "action":
+	switch {
+	case e.NeedsYou:
 		b.WriteString("needs you")
+	case e.Kind == "action": // ended, or acknowledged
+		b.WriteString("needed you")
 	default:
 		b.WriteString("recorded")
 	}
