@@ -241,6 +241,75 @@ func TestAFileWrittenForANewerVersionIsNotRead(t *testing.T) {
 	}
 }
 
+func TestAValueOfTheConfirmedFilesThatCannotBeUsedIsLeftOutAndTheRestApplies(t *testing.T) {
+	r := registry(t)
+	left := func(rep settings.Report) []string {
+		var out []string
+		for _, p := range rep.Left {
+			out = append(out, p.File.Name()+" "+p.Key)
+		}
+		return out
+	}
+	inForce := files("schema = 1\nhost_name = \"studio\"\n[update]\nclaude = \"never\"\n",
+		"schema = 1\n[[folder]]\nshort = \"a\"\npath = \"/a\"\nstate = \"paused\"\ncapacity = 4\n", "")
+	s, rep := r.ParseOver(inForce, inForce)
+	if s == nil {
+		t.Fatalf("problems %v", rep.Problems)
+	}
+	if got := left(rep); !reflect.DeepEqual(got, []string{"host.toml update.claude", "folders.toml folder.a.state"}) {
+		t.Errorf("left out %q", got)
+	}
+	if !s.HasFolder("a") || folderPath.For(s, "a") != "/a" || hostName.Get(s) != "studio" {
+		t.Error("the rest does not apply")
+	}
+	if s, _ := r.Parse(inForce); s != nil {
+		t.Error("Parse took files with a value it refuses")
+	}
+
+	// A change beside such a value is taken, one that brings another is not.
+	next := files(strings.Replace(string(inForce[settings.HostFile]), "studio", "desk", 1), string(inForce[settings.FoldersFile]), "")
+	if s, rep := r.ParseOver(inForce, next); s == nil || hostName.Get(s) != "desk" {
+		t.Errorf("a change beside it: %v", rep.Problems)
+	}
+	next = files("schema = 1\n[update]\nclaude = \"never\"\ncheck_interval = \"daily\"\n", "", "")
+	if s, rep := r.ParseOver(inForce, next); s != nil || len(rep.Problems) != 1 || rep.Problems[0].Key != "update.check_interval" {
+		t.Errorf("a new value that cannot be used: %v", rep.Problems)
+	}
+
+	// What is not a value of an optional key is refused as before.
+	for name, inForce := range map[string]map[settings.File][]byte{
+		"a folder without a usable path": files("", "schema = 1\n[[folder]]\nshort = \"a\"\npath = 3\n", ""),
+		"a folder without a short name":  files("", "schema = 1\n[[folder]]\npath = \"/a\"\n", ""),
+		"a file for a newer version":     files("schema = 2\n", foldersTOML, ""),
+		"a file that is not TOML":        files("schema = 1\nupdate = [\n", foldersTOML, ""),
+	} {
+		if s, rep := r.ParseOver(inForce, inForce); s != nil || len(rep.Problems) == 0 {
+			t.Errorf("%s: taken", name)
+		}
+	}
+}
+
+// A value that is left out is in the file all the same: a change of it is
+// seen, with the confirmation its key asks for, and another value that cannot
+// be used either is not taken for it.
+func TestAChangeOfAValueThatIsLeftOutIsSeen(t *testing.T) {
+	r := registry(t)
+	inForce := files("schema = 1\n[defaults]\ncapacity = \"many\"\n", "", "")
+	old, _ := r.ParseOver(inForce, inForce)
+	for name, text := range map[string]string{"taken out": "schema = 1\n", "put right": "schema = 1\n[defaults]\ncapacity = 4\n"} {
+		now, rep := r.ParseOver(inForce, files(text, "", ""))
+		if now == nil {
+			t.Fatalf("%s: %v", name, rep.Problems)
+		}
+		if d := r.Diff(old, now); len(d) != 1 || !settings.NeedsConfirmation(d) {
+			t.Errorf("%s: %v", name, d)
+		}
+	}
+	if s, _ := r.ParseOver(inForce, files("schema = 1\n[defaults]\ncapacity = \"more\"\n", "", "")); s != nil {
+		t.Error("another value with the same fault was taken")
+	}
+}
+
 func TestRegisteredChecksRunOverTheWholeSet(t *testing.T) {
 	r := registry(t)
 	r.Check(func(s *settings.Set) []settings.Problem {

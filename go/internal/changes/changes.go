@@ -90,8 +90,8 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.SettingsFiles().Keep(m.copies)
 	if _, err := c.SettingsFiles().Reload(); err != nil {
-		// The confirmed copies do not read together: the settings stay as
-		// they were, at a start the defaults.
+		// A copy, or a file without one, cannot be used at all: the settings
+		// stay as they were, at a start the defaults. The compare reports it.
 		c.Log().Warn("changes", "confirmed_unreadable", "the confirmed settings do not read", "err", err)
 	}
 	c.Changes().Register(change.Kind{Name: KindSetting, Content: settingContent{}, Plan: m.planSetting, Apply: m.applySetting, Revert: revertSetting,

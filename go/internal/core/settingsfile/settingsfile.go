@@ -111,15 +111,31 @@ func (s *Files) confirmedRaw() (map[settings.File][]byte, error) {
 	return raw, nil
 }
 
+// inForce is the content of the confirmed copies alone.
+func (s *Files) inForce() map[settings.File][]byte {
+	raw := map[settings.File][]byte{}
+	if s.Keeper == nil {
+		return raw
+	}
+	for _, f := range []settings.File{settings.HostFile, settings.FoldersFile, settings.RulesFile} {
+		if b, ok := s.Keeper.Confirmed(f); ok {
+			raw[f] = b
+		}
+	}
+	return raw
+}
+
 // Read reads the three files again, the confirmed copies where the keeper
-// has them, so a direct edit waiting for confirmation is left out. A file
-// that does not parse is the error.
+// has them, so a direct edit waiting for confirmation is left out. A value
+// of a confirmed copy this version cannot use counts as not set and the rest
+// applies (settings.Registry.ParseOver); a file that does not parse otherwise
+// is the error.
 func (s *Files) Read() (*settings.Set, error) {
 	raw, err := s.confirmedRaw()
 	if err != nil {
 		return nil, err
 	}
-	set, rep := s.Registry.Parse(raw)
+	set, rep := s.Registry.ParseOver(s.inForce(), raw)
 	if set == nil {
 		return nil, fmt.Errorf("the settings files do not read: %v", rep.Problems)
 	}
@@ -158,7 +174,7 @@ func (s *Files) Edit(f settings.File, edit func(src []byte) ([]byte, error)) (*s
 		return nil, err
 	}
 	raw[f] = conf
-	set, rep := s.Registry.Parse(raw)
+	set, rep := s.Registry.ParseOver(s.inForce(), raw)
 	if set == nil {
 		return nil, fmt.Errorf("the settings would not read after this change: %v", rep.Problems)
 	}

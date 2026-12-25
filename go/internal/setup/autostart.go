@@ -53,6 +53,9 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 		return fmt.Errorf("opening the records failed: %w", err)
 	}
 	defer db.Close()
+	if rec := db.Recovery(); rec.Kind != store.NotRecovered {
+		fmt.Fprintln(cfg.Err, recoveryWarning(rec))
+	}
 	if err := db.Migrate(Module()); err != nil {
 		return fmt.Errorf("preparing the records failed: %w", err)
 	}

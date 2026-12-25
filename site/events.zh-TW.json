@@ -112,12 +112,20 @@
     "to": "沒有可用的 Claude Code"
   },
   "config_invalid/doc": {
-    "en": "A nestbox settings file does not read; the last confirmed copy stays in force, so the edit is ignored. Fix the file, or put the confirmed copy back over it (the copy is the file of the same name in state/confirmed under the data location). It closes when the file reads again.",
-    "to": "Nestbox 的某個設定檔無法讀取；上次確認的副本繼續生效，這次編輯會忽略。請修正檔案，或用確認過的副本覆寫它（副本是資料位置下 state/confirmed 裡的同名檔案）。檔案恢復可讀後，事件就會關閉。"
+    "en": "A nestbox settings file does not read; the last confirmed copy stays in force, so the edit is ignored. Fix the file, or put the confirmed copy back over it (the copy is the file of the same name in state/confirmed under the data location). Or the settings as last confirmed hold something this version cannot use, as after going back to an earlier version: a value counts as not set and the rest applies; when the file cannot be used at all, every setting takes its default and only the entry is served. Correct the value or the file, or go back to the version that wrote it. It closes when all of it can be used again.",
+    "to": "Nestbox 的某個設定檔無法讀取；上次確認的副本繼續生效，這次編輯會忽略。請修正檔案，或用確認過的副本覆寫它（副本是資料位置下 state/confirmed 裡的同名檔案）。另一種情況是上次確認的設定含有這個版本無法使用的內容，例如退回較舊的版本之後：單一的值視為未設定，其餘照常生效；整個檔案都無法使用時，所有設定改用預設值，只有入口會提供服務。請更正該值或檔案，或換回寫入它的版本。全部內容恢復可用後，事件就會關閉。"
   },
   "config_invalid/messages/1": {
     "en": "<file> cannot be read (<problems>); the last good copy stays in force: fix <path>.",
     "to": "無法讀取 <file>（<problems>）；上一份正確的副本繼續生效：請修正 <path>。"
+  },
+  "config_invalid/messages/2": {
+    "en": "<file> has a value this version cannot use (<problems>); it counts as not set, the rest applies: correct it in <path>.",
+    "to": "<file> 有一個值是這個版本無法使用的（<problems>）；該值視為未設定，其餘照常生效：請在 <path> 更正。"
+  },
+  "config_invalid/messages/3": {
+    "en": "<file> cannot be used by this version (<problems>); no setting applies and no folder is served: fix <path>.",
+    "to": "這個版本無法使用 <file>（<problems>）；所有設定都不生效，資料夾也不提供服務：請修正 <path>。"
   },
   "config_invalid/status": {
     "en": "settings file invalid",
@@ -372,8 +380,8 @@
     "to": "以幾個字說明狀況"
   },
   "state_restored/doc": {
-    "en": "The database was damaged or missing at start; nestbox went on with the newest copy it could read, or with an empty one. Folders, settings changes or events recorded since that copy (all of them with an empty one) may be missing, so the folder list and recent changes are worth a look; it closes when acknowledged.",
-    "to": "啟動時資料庫損壞或遺失；Nestbox 改用能讀取的最新副本，或從空白資料庫開始。那份副本之後記錄的資料夾、設定變更與事件可能不見（從空白開始時則是全部），所以請看一下資料夾清單與最近的變更；你確認這個事件後，它才會關閉。"
+    "en": "The database was damaged, empty or missing at start; nestbox went on with the newest copy it could read, or with an empty one. Folders, settings changes or events recorded since that copy (all of them with an empty one) may be missing, so the folder list and recent changes are worth a look; it closes when acknowledged.",
+    "to": "啟動時資料庫損壞、遺失或變成空檔；Nestbox 改用能讀取的最新副本，或從空白資料庫開始。那份副本之後記錄的資料夾、設定變更與事件可能不見（從空白開始時則是全部），所以請看一下資料夾清單與最近的變更；你確認這個事件後，它才會關閉。"
   },
   "state_restored/messages/1": {
     "en": "Database missing, started empty: check the folder list and recent changes.",

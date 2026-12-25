@@ -504,6 +504,71 @@ func TestAMissingDatabaseIsRestoredUnlessThisIsTheFirstStart(t *testing.T) {
 	}
 }
 
+// SQLite takes an empty file for a new database, so what it held would be
+// gone without a word.
+func TestAnEmptyDatabaseFileIsRestoredLikeAMissingOne(t *testing.T) {
+	t.Parallel()
+	emptied := func(t *testing.T, e *env) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(e.lay.DB()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(e.lay.DB(), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := newEnv(t)
+	writeCopy(t, e, "daily-20261210-080000.db", 1, "from the copy")
+	emptied(t, e)
+	d := e.open(t, 1, "0.9.1")
+	if rec := d.Recovery(); rec.Kind != store.Restored || rec.Cause != store.Missing {
+		t.Errorf("with a copy: %+v", rec)
+	}
+	if got := query(t, d, "SELECT name FROM items_list"); !slices.Equal(got, []string{"from the copy"}) {
+		t.Errorf("rows %v", got)
+	}
+
+	e = newEnv(t)
+	if err := os.MkdirAll(filepath.Dir(e.lay.FolderSettings()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.lay.FolderSettings(), []byte("schema = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	emptied(t, e)
+	d = e.open(t, 1, "0.9.1")
+	if rec := d.Recovery(); rec.Kind != store.StartedEmpty || rec.Cause != store.Missing {
+		t.Errorf("with settings files only: %+v", rec)
+	}
+
+	// A first start that was cut off can leave an empty file: nothing is lost.
+	e = newEnv(t)
+	emptied(t, e)
+	d = e.open(t, 1, "0.9.1")
+	if rec := d.Recovery(); rec.Kind != store.NotRecovered {
+		t.Errorf("a first start: %+v", rec)
+	}
+}
+
+func TestAnEmptyCopyIsNotPutInPlaceAndAnEmptyFileReadsAsMissing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	writeCopy(t, e, "daily-20261209-080000.db", 1, "from the copy")
+	if err := os.WriteFile(filepath.Join(e.lay.DBBackups(), "daily-20261210-080000.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.open(t, 1, "0.9.1").Recovery(); rec.Kind != store.Restored || rec.From != "daily-20261209-080000.db" {
+		t.Errorf("an empty newest copy: %+v", rec)
+	}
+	p := filepath.Join(t.TempDir(), "empty.db")
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.OpenReadOnly(p, 1); !errors.Is(err, store.ErrMissing) {
+		t.Errorf("read-only: %v", err)
+	}
+}
+
 func TestAFileThatCannotBeOpenedIsNotTakenForDamage(t *testing.T) {
 	t.Parallel()
 	if os.Getuid() == 0 {

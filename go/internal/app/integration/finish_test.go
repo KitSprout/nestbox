@@ -123,6 +123,132 @@ func TestAWardenOnADatabaseForANewerReaderKeepsServicesUpUntilTheDatabaseIsMoved
 	m.stopSystemService()
 }
 
+// The confirmed settings hold values another version of nestbox wrote and this
+// one cannot use, then the database file is emptied: each time the warden that
+// starts keeps every folder with the service it has, and tells what it found.
+func TestAWardenOnFilesItCannotUseWholeKeepsEveryFoldersServiceAndSaysWhy(t *testing.T) {
+	scenario(t)
+	m, records := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}})
+	m.waitEntry("online", isOnline)
+	docs := filepath.Join(m.home, "docs")
+	if err := os.MkdirAll(docs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.confirmAtTerminal("add", docs, "--name", "docs")
+	m.waitFolderOnline("docs")
+	before := m.services(records)
+	kept := func(when string) {
+		t.Helper()
+		m.waitFolderOnline("docs")
+		if now := m.services(records); len(now) != len(before) {
+			t.Fatalf("%s: %d service runs, %d before", when, len(now), len(before))
+		}
+		for _, r := range before {
+			if !alive(r.PID) {
+				t.Fatalf("%s: the service of %s ended\n%s", when, r.Cwd, m.systemServiceOutput())
+			}
+		}
+	}
+
+	lay := m.p.layout(m.home)
+	for _, p := range []string{lay.FolderSettings(), filepath.Join(lay.Confirmed(), filepath.Base(lay.FolderSettings()))} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, append(b, "peer_messages = \"as a newer version has it\"\n"...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.killWarden()
+	if !eventually(func() bool { return len(m.eventsListed("config_invalid", "events", "--json")) == 1 }) {
+		t.Fatalf("no config_invalid\n%s", m.systemServiceOutput())
+	}
+	kept("with a value it cannot use")
+
+	if err := os.Truncate(lay.DB(), 0); err != nil {
+		t.Fatal(err)
+	}
+	m.killWarden()
+	if !eventually(func() bool { return len(m.recordedEvents("state_restored")) == 1 }) {
+		t.Fatalf("no state_restored\n%s", m.systemServiceOutput())
+	}
+	kept("with an empty database file")
+	m.stopSystemService()
+}
+
+// A settings file as last confirmed cannot be used at all: the user is told,
+// and once the file is put right and that is confirmed, the folder is served
+// again under its name.
+func TestAFolderComesBackOnceASettingsFileThatCouldNotBeUsedIsPutRight(t *testing.T) {
+	scenario(t)
+	m, records := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}})
+	m.waitEntry("online", isOnline)
+	docs := filepath.Join(m.home, "docs")
+	if err := os.MkdirAll(docs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.confirmAtTerminal("add", docs, "--name", "docs")
+	m.waitFolderOnline("docs")
+	lay := m.p.layout(m.home)
+	for _, p := range []string{lay.FolderSettings(), lay.HostSettings()} {
+		name := filepath.Base(p)
+		copied := filepath.Join(lay.Confirmed(), name)
+		b, err := os.ReadFile(copied)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newer := []byte(strings.Replace(string(b), "schema = 1", "schema = 2", 1))
+		for _, f := range []string{p, copied} {
+			if err := os.WriteFile(f, newer, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m.killWarden()
+		if !eventually(func() bool { return len(m.eventsListed("config_invalid", "events", "--json")) == 1 }) {
+			t.Fatalf("%s: no config_invalid\n%s", name, m.systemServiceOutput())
+		}
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var id string
+		if !eventually(func() bool {
+			var l struct {
+				Changes []struct{ ID, State string } `json:"changes"`
+			}
+			r := m.command("changes", "--json")
+			_ = json.Unmarshal([]byte(r.stdout), &l)
+			for _, c := range l.Changes {
+				if c.State == "pending" {
+					id = c.ID
+				}
+			}
+			return id != ""
+		}) {
+			t.Fatalf("%s: the file put right is not taken up: %s", name, m.command("changes", "--all"))
+		}
+		m.confirmAtTerminal("changes", "confirm", id)
+		if !eventually(func() bool {
+			for _, r := range m.services(records) {
+				if strings.HasSuffix(r.Cwd, "/docs") && alive(r.PID) {
+					return true
+				}
+			}
+			return false
+		}) {
+			t.Fatalf("%s: the service of docs does not run again\n%s", name, m.systemServiceOutput())
+		}
+		m.waitFolderOnline("docs")
+		if !eventually(func() bool { return len(m.eventsListed("config_invalid", "events", "--json")) == 0 }) {
+			t.Fatalf("%s: config_invalid is still open: %s", name, m.command("events"))
+		}
+		if b, _ := os.ReadFile(lay.FolderSettings()); strings.Count(string(b), `"docs"`) != 1 {
+			t.Fatalf("%s: the folder list\n%s", name, b)
+		}
+	}
+	m.stopSystemService()
+}
+
 // countEventsInDB counts the events about the newer database, read with a
 // reader that may open it.
 func countEventsInDB(t *testing.T, m *host) int {

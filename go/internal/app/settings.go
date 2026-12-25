@@ -14,9 +14,10 @@ import (
 
 // loadSettings reads nestbox's three settings files, as last confirmed, from
 // the data location with every key the program's modules declare, so the warden starts with
-// what the files say. Files that cannot be read or are not valid leave the
-// warden on its defaults (nil): the reason goes to the log, and the module
-// that keeps the confirmed copies reports a malformed file to the user. Keys
+// what the files say. A value of a confirmed copy this version cannot use
+// counts as not set and the rest applies; files that cannot be read or are not
+// valid otherwise leave the warden on its defaults (nil): the reason goes to the log. The
+// module that keeps the confirmed copies reports both to the user. Keys
 // this version does not know are logged through unknown, which only the
 // warden passes, so each is logged once per run and not by every hook run,
 // command or tool process.
@@ -31,6 +32,11 @@ func loadSettings(lay layout.Layout, log *logx.Logger, unknown *settingsfile.Unk
 		return nil
 	}
 	unknown.Note(log, rep)
+	if unknown != nil {
+		for _, p := range rep.Left {
+			log.Warn("warden.settings", "setting_left_out", "a confirmed value cannot be used by this version and counts as not set", "problem", p.String())
+		}
+	}
 	for _, p := range rep.Problems {
 		log.Warn("warden.settings", "settings_invalid", "a settings file is not valid; the defaults are used", "problem", p.String())
 	}
@@ -42,11 +48,13 @@ func loadSettings(lay layout.Layout, log *logx.Logger, unknown *settingsfile.Unk
 // waits for its confirmation is not in force, and the processes that start
 // before the module that keeps the copies must not act on it either.
 func loadConfirmed(reg *settings.Registry, lay layout.Layout) (*settings.Set, settings.Report, error) {
-	raw := map[settings.File][]byte{}
+	raw, copies := map[settings.File][]byte{}, map[settings.File][]byte{}
 	for f, disk := range map[settings.File]string{settings.HostFile: lay.HostSettings(),
 		settings.FoldersFile: lay.FolderSettings(), settings.RulesFile: lay.RulesSettings()} {
 		b, ok, err := fsx.ReadIfExists(filepath.Join(lay.Confirmed(), f.Name()))
-		if err == nil && !ok {
+		if err == nil && ok {
+			copies[f] = b
+		} else if err == nil {
 			b, ok, err = fsx.ReadIfExists(disk)
 		}
 		if err != nil {
@@ -56,7 +64,7 @@ func loadConfirmed(reg *settings.Registry, lay layout.Layout) (*settings.Set, se
 			raw[f] = b
 		}
 	}
-	set, rep := reg.Parse(raw)
+	set, rep := reg.ParseOver(copies, raw)
 	return set, rep, nil
 }
 

@@ -175,6 +175,9 @@ func restore(path, dir string, o Options, cause Cause, side map[string]string) (
 // usableCopy: the copy reads, passes the integrity check and was not
 // written for a newer reader.
 func usableCopy(p string, reader int) bool {
+	if fi, err := os.Stat(p); err != nil || fi.Size() == 0 { // SQLite takes an empty file for a database
+		return false
+	}
 	s, err := openSQL("file:" + p + "?mode=ro&immutable=1")
 	if err != nil {
 		return false

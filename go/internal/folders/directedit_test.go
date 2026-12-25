@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/folders"
+	"nestbox/internal/settings"
 )
 
 // editKind stands in for the kind of a confirmed direct edit: its apply
@@ -85,5 +86,37 @@ func TestAConfirmedDirectEditAddsAndRemovesThroughTheFoldersOwnSteps(t *testing.
 	r := w.h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: folders.KindAdd, Content: body})
 	if r.OK || !strings.Contains(r.Error.Message, `no field "source"`) {
 		t.Fatalf("a terminal's add with a source: %+v", r)
+	}
+}
+
+// A listed folder whose entry could not be used is off the list while its name
+// is still its own: the direct edit that puts the entry right brings it back
+// under that name. Another folder does not get it.
+func TestAConfirmedDirectEditBringsAFolderBackUnderItsOwnName(t *testing.T) {
+	t.Parallel()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	w := &world{t: t, projects: root, served: map[string]bool{}, impact: map[string][]string{}, busy: map[string]bool{}}
+	w.mod = folders.New(folders.WithServed(func(p string) bool { return w.served[p] }))
+	ed := &editKind{}
+	w.h = coretest.New(t, coretest.Options{}, w.mod, standIn{w}, onlineModule{w}, ed)
+	edit := func(dir string) {
+		t.Helper()
+		body, _ := json.Marshal(folders.AddContent{Path: dir, Short: "api"})
+		content, _ := json.Marshal(map[string]any{"Kind": folders.KindAdd, "Body": json.RawMessage(body)})
+		if _, err := ed.c.Changes().Propose(change.Proposal{Kind: "direct_edit", Content: content}); err != nil {
+			t.Fatal(err)
+		}
+		w.advance(0)
+	}
+	dir := w.dir("api")
+	edit(dir)
+	if _, err := w.c.SettingsFiles().Edit(settings.FoldersFile, func([]byte) ([]byte, error) { return settings.NewFile(settings.FoldersFile), nil }); err != nil {
+		t.Fatal(err)
+	}
+	if edit(w.dir("other")); w.c.Settings().HasFolder("api") {
+		t.Fatal("another folder got the name")
+	}
+	if edit(dir); !w.c.Settings().HasFolder("api") {
+		t.Fatalf("not back on the list:\n%s", w.foldersToml())
 	}
 }

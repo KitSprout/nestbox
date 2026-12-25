@@ -159,7 +159,7 @@ func (m *Module) many(a SaveArgs) (*many, error) {
 				return nil, usage(err.Error())
 			}
 		}
-		if text == old { // also a value an earlier try wrote
+		if text == old && !m.leftOut(t) { // also a value an earlier try wrote
 			continue
 		}
 		if e.Old != nil && *e.Old != old {
@@ -237,7 +237,7 @@ func (m *Module) after(p *many) (*settings.Set, error) {
 		}
 		raw[f] = out
 	}
-	next, rep := m.c.SettingsFiles().Registry().Parse(raw)
+	next, rep := m.copies.Read(raw)
 	if next == nil {
 		return nil, change.Refuse("change_invalid", "The change is refused: "+problemsText(rep.Problems))
 	}

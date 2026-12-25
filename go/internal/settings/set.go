@@ -75,6 +75,7 @@ type Set struct {
 	raw     map[File][]byte
 	docs    map[File]map[string]any
 	folders []folderEntry
+	left    map[leftOut]bool // values that count as not set, without their text
 }
 
 type folderEntry struct {
@@ -107,11 +108,16 @@ func (s *Set) folder(short string) map[string]any {
 }
 
 // lookup finds the raw value at a dotted path in a file, or in a folder's
-// entry of folders.toml.
+// entry of folders.toml; one that was left out is not found.
 func (s *Set) lookup(f File, short, path string) (any, bool) {
 	m := s.docs[f]
 	if f == FoldersFile {
 		m = s.folder(short)
+	} else {
+		short = ""
+	}
+	if s.left[leftOut{file: f, folder: short, path: path}] {
+		return nil, false
 	}
 	return lookupPath(m, path)
 }
@@ -140,6 +146,8 @@ type Problem struct {
 	Key    string
 	Reason string
 	Newer  bool // the file was written for a newer nestbox
+
+	value leftOut // the refused value of an optional key, for ParseOver
 }
 
 func (p Problem) String() string {
@@ -170,6 +178,7 @@ const ReservedReason = "is reserved and cannot be set yet"
 type Report struct {
 	Problems []Problem // any problem: the files are not applied
 	Unknown  []Unknown // ignored keys; never a problem
+	Left     []Problem // the values ParseOver left out
 }
 
 // Parse reads the three files' contents; a file absent from raw is read as
@@ -177,7 +186,35 @@ type Report struct {
 // a malformed file, a value its key refuses, a required key missing, a file
 // written for a newer version, or a registered check that fails. Keys this
 // version does not know never make a file invalid.
-func (r *Registry) Parse(raw map[File][]byte) (*Set, Report) {
+func (r *Registry) Parse(raw map[File][]byte) (*Set, Report) { return r.parse(raw, nil) }
+
+// ParseOver reads raw, the files in force or what a change makes of them,
+// where inForce is the content already in force. A value of an optional key
+// that inForce holds and this version refuses, as another version of nestbox
+// can have written it, does not refuse raw: it counts as not set, the rest
+// applies, and the report lists it as left out. Diff still sees it as it is
+// written. Everything else is a problem as in Parse, the same key with
+// another value it refuses, a folder without a usable name or path and a file
+// that does not read among it, and so is a registered check that fails.
+func (r *Registry) ParseOver(inForce, raw map[File][]byte) (*Set, Report) {
+	_, rep := r.parse(inForce, nil)
+	known := map[leftOut]bool{}
+	for _, p := range rep.Problems {
+		if p.value.path != "" {
+			known[p.value] = true
+		}
+	}
+	return r.parse(raw, known)
+}
+
+// leftOut names a value of an optional key as a file holds it.
+type leftOut struct {
+	file               File
+	folder, path, text string
+}
+
+// parse reads the files; the values in known are left out, not refused.
+func (r *Registry) parse(raw map[File][]byte, known map[leftOut]bool) (*Set, Report) {
 	s := &Set{raw: map[File][]byte{}, docs: map[File]map[string]any{}}
 	var rep Report
 	for _, f := range allFiles {
@@ -211,6 +248,17 @@ func (r *Registry) Parse(raw map[File][]byte) (*Set, Report) {
 			r.check(f, short, "folder."+short+".", m, &rep)
 		}
 	}
+	rep.Problems = slices.DeleteFunc(rep.Problems, func(p Problem) bool {
+		if !known[p.value] {
+			return false
+		}
+		rep.Left = append(rep.Left, p)
+		if s.left == nil {
+			s.left = map[leftOut]bool{}
+		}
+		s.left[leftOut{file: p.value.file, folder: p.value.folder, path: p.value.path}] = true
+		return true
+	})
 	if len(rep.Problems) == 0 {
 		for _, c := range r.checks {
 			rep.Problems = append(rep.Problems, c(s)...)
@@ -230,12 +278,16 @@ func (r *Registry) check(f File, short, display string, m map[string]any, rep *R
 			rep.Unknown = append(rep.Unknown, Unknown{File: f, Folder: short, Path: path})
 			return
 		}
+		var value leftOut
+		if text, err := encodeValue(raw); err == nil && !k.isRequired() {
+			value = leftOut{f, short, path, text}
+		}
 		if k.Reserved() != "" {
-			rep.Problems = append(rep.Problems, Problem{File: f, Key: display + path, Reason: ReservedReason})
+			rep.Problems = append(rep.Problems, Problem{File: f, Key: display + path, Reason: ReservedReason, value: value})
 			return
 		}
 		if _, err := k.canonical(raw); err != nil {
-			rep.Problems = append(rep.Problems, Problem{File: f, Key: display + path, Reason: err.Error()})
+			rep.Problems = append(rep.Problems, Problem{File: f, Key: display + path, Reason: err.Error(), value: value})
 		}
 	})
 	for _, p := range slices.Sorted(maps.Keys(r.byPath[f])) {

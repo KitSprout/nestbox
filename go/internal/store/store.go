@@ -112,7 +112,7 @@ type Cause int
 
 const (
 	Corrupt Cause = iota + 1 // not a database, reported damaged, or its integrity check failed
-	Missing                  // gone while copies or nestbox's settings files exist
+	Missing                  // gone, or an empty file, while copies or nestbox's settings files exist
 )
 
 // Recovery reports what Open did. The warden records it as an event; the
@@ -127,8 +127,8 @@ type Recovery struct {
 // Open opens the database of lay for writing, as the warden does at start.
 // A damaged file is set aside and replaced by the newest copy it can read
 // (one written for a newer reader is skipped), or by an empty database; a
-// missing file likewise when copies or nestbox's settings files show this is
-// not a first start. A database written for a newer reader is returned as a
+// missing or empty file likewise when copies or nestbox's settings files show
+// this is not a first start. A database written for a newer reader is returned as a
 // *NewerError and left untouched: no copy is used in its place. Any other
 // fault (no permission, a full disk, a busy file) is an error and nothing is
 // moved. The store's own table is created or converted before Open returns.
@@ -144,9 +144,9 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		return nil, err
 	}
 	var rec Recovery
-	_, err := os.Stat(path)
+	fi, err := os.Stat(path)
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist), err == nil && fi.Size() == 0: // SQLite takes an empty file for a new database
 		if notFirstStart(lay, o.SettingsMayPrecede) {
 			if rec, err = restore(path, backups, o, Missing, nil); err != nil {
 				return nil, err
@@ -267,10 +267,10 @@ func openSQL(dsn string) (*sql.DB, error) {
 
 // OpenReadOnly opens the database only for reading, beside a running warden or
 // without one. It creates, checks, restores and converts nothing: a
-// missing file is ErrMissing, a database written for a newer reader a
+// missing or empty file is ErrMissing, a database written for a newer reader a
 // *NewerError, and the caller goes without what it wanted to read.
 func OpenReadOnly(path string, reader int) (*DB, error) {
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+	if fi, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) || err == nil && fi.Size() == 0 {
 		return nil, fmt.Errorf("%w: %s", ErrMissing, path)
 	} else if err != nil {
 		return nil, err

@@ -72,9 +72,11 @@ No usable Claude Code executable, or the one in use is below the minimum version
 
 ### `config_invalid`
 
-A nestbox settings file does not read; the last confirmed copy stays in force, so the edit is ignored. Fix the file, or put the confirmed copy back over it (the copy is the file of the same name in state/confirmed under the data location). It closes when the file reads again.
+A nestbox settings file does not read; the last confirmed copy stays in force, so the edit is ignored. Fix the file, or put the confirmed copy back over it (the copy is the file of the same name in state/confirmed under the data location). Or the settings as last confirmed hold something this version cannot use, as after going back to an earlier version: a value counts as not set and the rest applies; when the file cannot be used at all, every setting takes its default and only the entry is served. Correct the value or the file, or go back to the version that wrote it. It closes when all of it can be used again.
 
 - Message: `<file> cannot be read (<problems>); the last good copy stays in force: fix <path>.`
+- Message: `<file> has a value this version cannot use (<problems>); it counts as not set, the rest applies: correct it in <path>.`
+- Message: `<file> cannot be used by this version (<problems>); no setting applies and no folder is served: fix <path>.`
 - In status: `settings file invalid`
 - Module: changes
 
@@ -230,7 +232,7 @@ A new session could not open or failed after starting (service full, cannot star
 
 ### `state_restored`
 
-The database was damaged or missing at start; nestbox went on with the newest copy it could read, or with an empty one. Folders, settings changes or events recorded since that copy (all of them with an empty one) may be missing, so the folder list and recent changes are worth a look; it closes when acknowledged.
+The database was damaged, empty or missing at start; nestbox went on with the newest copy it could read, or with an empty one. Folders, settings changes or events recorded since that copy (all of them with an empty one) may be missing, so the folder list and recent changes are worth a look; it closes when acknowledged.
 
 - Message: `Database missing, started empty: check the folder list and recent changes.`
 - Message: `Database damaged, started empty: check the folder list and recent changes.`
