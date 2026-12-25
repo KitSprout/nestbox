@@ -1,6 +1,7 @@
 package status
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -31,7 +32,7 @@ type EventItem struct {
 	Started  time.Time  `json:"started_at" as:"created_at" doc:"when it began"`
 	Updated  time.Time  `json:"updated_at" doc:"when it last changed"`
 	Ended    *time.Time `json:"ended_at" as:"closed_at" doc:"when it was closed"`
-	MarkedBy string     `json:"marked_by" doc:"who acknowledged it: a session by its address, or terminal" is:"text or null"`
+	MarkedBy string     `json:"marked_by" doc:"who acknowledged it: a session by its address, or its id where none is known, or terminal" is:"text or null"`
 	// MarkedByAddress is the address of the session that marked the event
 	// handled, when a session did and its address is known.
 	MarkedByAddress string `json:"marked_by_address,omitempty" doc:"-"`
@@ -41,13 +42,23 @@ type EventItem struct {
 // handled ("session <id> in <folder>").
 func withAddresses(items []EventItem, addresses map[string]string) {
 	for i, e := range items {
-		rest, ok := strings.CutPrefix(e.MarkedBy, "session ")
-		if !ok {
+		id := markedSession(e.MarkedBy)
+		if id == "" {
 			continue
 		}
-		id, _, _ := strings.Cut(rest, " in ")
 		items[i].MarkedByAddress = addresses[id]
 	}
+}
+
+// markedSession is the id of the session that marked an event handled
+// ("session <id> in <folder>"); "" when none did.
+func markedSession(by string) string {
+	rest, ok := strings.CutPrefix(by, "session ")
+	if !ok {
+		return ""
+	}
+	id, _, _ := strings.Cut(rest, " in ")
+	return id
 }
 
 func itemOf(e events.Event) EventItem {
@@ -95,8 +106,8 @@ func forAnswer(items []EventItem) {
 		case e.State == "":
 			e.State = StateUnknown
 		}
-		if e.MarkedByAddress != "" {
-			e.MarkedBy = e.MarkedByAddress
+		if id := markedSession(e.MarkedBy); id != "" {
+			e.MarkedBy = cmp.Or(e.MarkedByAddress, id)
 		}
 		items[i] = e
 	}

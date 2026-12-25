@@ -8,6 +8,7 @@ package change
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -288,11 +289,12 @@ type (
 		// Folder is the folder the change is for, "" for the host.
 		Folder      string `json:"folder,omitempty" doc:"the folder it is for; null for the host"`
 		Source      string `json:"source" doc:"-"`
-		AskedBy     string `json:"asked_by" doc:"who asked: a session by its address, or a word such as terminal"`
+		AskedBy     string `json:"asked_by" doc:"who asked: a session by its address, or its id where none is known, or a word such as terminal"`
 		ConfirmedBy string `json:"confirmed_by,omitempty" doc:"who confirmed or rejected it, written as asked_by is"`
-		// ConfirmedByAddress is the address of the session that confirmed
-		// or rejected the change, when a session did and its address is
-		// known.
+		// AskedByAddress and ConfirmedByAddress are the addresses of the
+		// session that asked for the change and of the one that confirmed or
+		// rejected it, when a session did and its address is known.
+		AskedByAddress     string    `json:"asked_by_address,omitempty" doc:"-"`
 		ConfirmedByAddress string    `json:"confirmed_by_address,omitempty" doc:"-"`
 		Created            time.Time `json:"created_at" doc:"when it was asked for"`
 		Decided            time.Time `json:"decided_at,omitzero" doc:"when it was confirmed or rejected"`
@@ -968,22 +970,34 @@ func AnswerRecord(reply json.RawMessage, _ bool) (any, error) {
 }
 
 func (r RecordReply) named() RecordReply {
-	// The source names a session by its address, and a change nestbox made
-	// of a direct edit as that.
-	if r.Source != "" {
-		r.AskedBy = r.Source
+	// The source is the asking session's address as it was then, or words
+	// where there was none, and says of a direct edit that it is one.
+	source, _, _ := strings.Cut(r.Source, ", reverting ")
+	if sessionIn(r.AskedBy) == "" && source != "" {
+		r.AskedBy = source
+	} else if r.AskedByAddress == "" && !strings.Contains(source, " ") {
+		r.AskedByAddress = source
 	}
-	if r.ConfirmedByAddress != "" {
-		r.ConfirmedBy = r.ConfirmedByAddress
-	}
-	r.AskedBy, r.ConfirmedBy = callerWord(r.AskedBy), callerWord(r.ConfirmedBy)
+	r.AskedBy = callerWord(r.AskedBy, r.AskedByAddress)
+	r.ConfirmedBy = callerWord(r.ConfirmedBy, r.ConfirmedByAddress)
 	return r
 }
 
-// callerWord is a caller as recorded without its process id, which says
-// nothing to a reader, and without the change it reverts.
-func callerWord(by string) string {
-	by, _, _ = strings.Cut(by, ", reverting ")
+// sessionIn is the id of the session a recorded caller names ("tool of
+// session <id> in <folder>"); "" for any other caller.
+func sessionIn(by string) string {
+	_, rest, _ := strings.Cut(by, " of session ")
+	id, _, _ := strings.Cut(rest, " in ")
+	return id
+}
+
+// callerWord is a recorded caller for a reader: a session by its address, or
+// its id where none is known, any other without its process id, which says
+// nothing.
+func callerWord(by, address string) string {
+	if id := sessionIn(by); id != "" {
+		return cmp.Or(address, id)
+	}
 	if before, rest, ok := strings.Cut(by, " (pid "); ok {
 		_, after, _ := strings.Cut(rest, ")")
 		by = before + after
@@ -1001,16 +1015,14 @@ func recordOf(r confirm.Record) RecordReply {
 		Created: utc(r.Created), Decided: utc(r.Decided), Applied: utc(r.AppliedAt), Old: r.Old, New: r.New, RevertOf: r.RevertOf}
 }
 
-// deciderAddress is the address of the session a change's decider names
-// ("tool of session <id> in <folder>"); "" for any other decider or a
-// session without a known address.
-func (s *Service) deciderAddress(by string) string {
-	_, rest, ok := strings.Cut(by, " of session ")
-	if !ok {
+// addressOf is the address of the session a recorded caller names; "" for any
+// other caller or a session without a known address.
+func (s *Service) addressOf(by string) string {
+	id := sessionIn(by)
+	if id == "" {
 		return ""
 	}
-	session, _, _ := strings.Cut(rest, " in ")
-	return s.h.Address(session)
+	return s.h.Address(id)
 }
 
 // folderOf is the folder a change is for, "" for the host.
@@ -1039,7 +1051,7 @@ func (s *Service) List(all bool) (ListReply, error) {
 		}
 		rr := recordOf(r)
 		rr.RevertedBy = undone[r.ID]
-		rr.ConfirmedByAddress = s.deciderAddress(r.ConfirmedBy)
+		rr.AskedByAddress, rr.ConfirmedByAddress = s.addressOf(r.AskedBy), s.addressOf(r.ConfirmedBy)
 		out.Changes = append(out.Changes, rr)
 	}
 	return out, nil
@@ -1065,7 +1077,7 @@ func (s *Service) Show(id string) (RecordReply, error) {
 		return RecordReply{}, err
 	}
 	rr := recordOf(r)
-	rr.ConfirmedByAddress = s.deciderAddress(r.ConfirmedBy)
+	rr.AskedByAddress, rr.ConfirmedByAddress = s.addressOf(r.AskedBy), s.addressOf(r.ConfirmedBy)
 	if recs, err := s.Records(); err == nil {
 		rr.RevertedBy = revertedBy(recs)[r.ID]
 	}

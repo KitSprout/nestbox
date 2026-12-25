@@ -634,7 +634,7 @@ func TestAChangeConfirmedByASessionNamesItsAddressBesideTheRecordedCaller(t *tes
 	h.Tool("entry", "cse_1", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Description})
 	var rec change.RecordReply
 	h.Decode(h.Call(coretest.Other(), false, coredecl.OpShow, change.IDArgs{ID: p.ID}), &rec)
-	if !strings.Contains(rec.ConfirmedBy, "cse_1") || rec.ConfirmedByAddress != "box/entry/1" {
+	if !strings.Contains(rec.ConfirmedBy, "cse_1") || rec.ConfirmedByAddress != "box/entry/1" || rec.AskedByAddress != "box/entry/1" {
 		t.Errorf("confirmed by %q, address %q", rec.ConfirmedBy, rec.ConfirmedByAddress)
 	}
 	// A terminal's decision has no address.

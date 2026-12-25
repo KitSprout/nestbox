@@ -101,7 +101,7 @@ List the changes waiting for your answer.
 | `rows[].statement` | text | `--verbose` | the whole text a confirmation shows |
 | `rows[].what` | text | by default | the change in one line |
 | `rows[].folder` | text or null | by default | the folder it is for; null for the host |
-| `rows[].asked_by` | text | by default | who asked: a session by its address, or a word such as terminal |
+| `rows[].asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
 | `rows[].confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is |
 | `rows[].created_at` | time | by default | when it was asked for |
 | `rows[].decided_at` | time or null | by default | when it was confirmed or rejected |
@@ -128,7 +128,7 @@ Show one recorded change and its state.
 | `statement` | text | by default | the whole text a confirmation shows |
 | `what` | text | by default | the change in one line |
 | `folder` | text or null | by default | the folder it is for; null for the host |
-| `asked_by` | text | by default | who asked: a session by its address, or a word such as terminal |
+| `asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
 | `confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is |
 | `created_at` | time | by default | when it was asked for |
 | `decided_at` | time or null | by default | when it was confirmed or rejected |
@@ -162,7 +162,7 @@ List the open events with their ids, newest first.
 | `rows[].created_at` | time | by default | when it began |
 | `rows[].updated_at` | time | by default | when it last changed |
 | `rows[].closed_at` | time or null | by default | when it was closed |
-| `rows[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or terminal |
+| `rows[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or its id where none is known, or terminal |
 
 ## `nestbox api send --json`
 
@@ -799,7 +799,7 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `events[].created_at` | time | by default | when it began |
 | `events[].updated_at` | time | by default | when it last changed |
 | `events[].closed_at` | time or null | by default | when it was closed |
-| `events[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or terminal |
+| `events[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or its id where none is known, or terminal |
 | `limits` | list | `--verbose` | the marked limits that hold on this host |
 | `limits[].name` | text | `--verbose` | its name; docs/limits.md lists them all |
 | `limits[].text` | text | `--verbose` | the rule and what holds instead |
