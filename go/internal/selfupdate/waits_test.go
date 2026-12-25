@@ -7,6 +7,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/extension"
+	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 )
 
@@ -29,14 +30,61 @@ func (e *env) wantUpgrades(when string, want int) {
 func heldUpdate(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n"})
+	e.holdUpdate()
+	return e
+}
+
+func (e *env) holdUpdate() {
+	e.T.Helper()
 	e.job("login", true)
 	e.job("backup", true)
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.Advance(150 * time.Minute)
 	if v := e.m.vers["1.1.0"]; v == nil || v.State != statePlaced {
-		t.Fatalf("1.1.0 was not placed: %+v", v)
+		e.T.Fatalf("1.1.0 was not placed: %+v", v)
 	}
+}
+
+// badVersion is a host on 1.0.0 whose keeper rolled 1.1.0 back.
+func badVersion(t *testing.T) *env {
+	t.Helper()
+	e := newEnv(t, setup{update: "check_interval = \"1h\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
+	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0", Detail: "no hello"})
+	e.Restart()
 	return e
+}
+
+func TestABadVersionAskedForDuringARenewalIsStillTriedOnceMoreAfterLaterChecks(t *testing.T) {
+	t.Parallel()
+	e := badVersion(t)
+	before := len(e.upgrades(ipc.TypeUpgradeWarden))
+	e.job("login", true)
+	e.updateNow()
+	e.updateNow()
+	e.Advance(2 * time.Hour)
+	e.wantUpgrades("during the renewal", before)
+	e.job("login", false)
+	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) != before+1 || !up[before].Retry {
+		t.Fatalf("upgrade_warden %+v", up[before:])
+	}
+}
+
+// The keeper refuses a version on its bad list when the request does not say
+// that it is to be tried again: it counts as bad then, and update now asks
+// for it anew.
+func TestAWardenTheKeeperHasOnItsBadListIsRecordedBad(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: "check_interval = \"1h\"\n"})
+	e.Keeper.Refuse = "version 1.1.0 is on the keeper's bad list"
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.Advance(2 * time.Hour)
+	if v := e.m.vers["1.1.0"]; v == nil || v.State != stateBad {
+		t.Fatalf("record %+v", v)
+	}
+	e.updateNow()
+	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) == 0 || !up[len(up)-1].Retry {
+		t.Fatalf("upgrade_warden %+v", up)
+	}
 }
 
 func TestTheNewWardenWaitsForTheEndOfARenewalAndOfABackup(t *testing.T) {
@@ -57,7 +105,10 @@ func TestTheNewWardenWaitsForTheEndOfARenewalAndOfABackup(t *testing.T) {
 
 func TestANewWardenThatWaitsIsNotTriedOnceTheModeIsOff(t *testing.T) {
 	t.Parallel()
-	e := heldUpdate(t)
+	e := newEnv(t, setup{update: "check_interval = \"1h\"\n"})
+	e.site.Publish("1.0.0", script("1.0.0"))
+	e.updateNow() // once asked for by hand, before there was a newer version
+	e.holdUpdate()
 	e.w.set("nestbox = \"off\"")
 	e.Settle()
 	e.job("login", false)

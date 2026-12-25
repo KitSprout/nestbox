@@ -347,7 +347,9 @@ func (m *Module) upgradeWarden(v string, retry bool) {
 		if m.wardenWaits != v {
 			m.c.Log().Info("selfupdate.upgrade", "a new warden waits for the end of a login renewal or a backup", "version", v)
 		}
-		m.wardenWaits, m.wardenRetry = v, retry
+		// A retry stays one: the version counts as placed since it was asked for.
+		m.wardenRetry = retry || m.wardenRetry && m.wardenWaits == v
+		m.wardenWaits = v
 		return
 	}
 	m.wardenWaits = ""
@@ -361,6 +363,9 @@ func (m *Module) upgradeWarden(v string, retry bool) {
 			// The placed version is offered again by the next check, which
 			// then comes sooner than the periodic one.
 			m.trialRefused = true
+			if strings.Contains(r.Error, "bad list") {
+				m.setVersion(v, stateBad, r.Error, "") // update now tries it once more
+			}
 			m.scheduleCheck()
 		}
 	})

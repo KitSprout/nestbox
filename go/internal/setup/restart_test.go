@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/layout"
 )
@@ -107,8 +108,21 @@ func TestARestartFromInsideThatCouldNotBeAskedForIsAskedForAgain(t *testing.T) {
 func TestAnInstallThatCannotReadTheRunningVersionSaysSoAndDoesNotRestart(t *testing.T) {
 	t.Parallel()
 	m := upgradeStopped(t)
-	m.cfg.Warden = &failingWarden{err: errors.New("no answer")}
-	m.mustRun()
-	m.wantRestarts("with no answer", 0)
-	contains(t, m.warn.String(), "It is not known which nestbox version runs: no answer.")
+	for _, c := range []struct {
+		err  error
+		says string
+	}{{errors.New("no answer"), "no answer"}, {api.ErrNoWarden, "the warden is not answering yet"}} {
+		w := &failingWarden{err: c.err}
+		m.cfg.Warden = w
+		m.mustRun()
+		m.wantRestarts("with no answer", 0)
+		if want := "nestbox is already installed. The entry's state is unknown: " + c.says + ".\n"; m.out.String() != want {
+			t.Errorf("the output is %q, want %q", m.out, want)
+		}
+		contains(t, m.warn.String(), "It is not known which nestbox version runs. If it is an earlier one, 1.1.0 runs from the "+
+			"system service's next start, such as after a restart of this host.")
+		if n := w.calls.Load(); n != 1 {
+			t.Errorf("the warden was asked %d times", n)
+		}
+	}
 }

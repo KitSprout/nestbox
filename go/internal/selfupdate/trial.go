@@ -137,7 +137,7 @@ func (m *Module) advance() {
 	if !m.mayProceed() {
 		return
 	}
-	if m.wardenWaits != "" && !f.RestartBlocked() {
+	if v := m.wardenWaits; v != "" && !f.RestartBlocked() && (!m.off() || m.st.Forced == v) {
 		m.upgradeWarden(m.wardenWaits, m.wardenRetry)
 	}
 	m.keeperUpgrade(k)

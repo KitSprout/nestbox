@@ -168,7 +168,8 @@ func restartIfChanged(ctx context.Context, st *state) error {
 }
 
 // runsOlder says whether the running warden is of an earlier version than this
-// install. One that cannot be asked counts as not, and install says so.
+// install. One that cannot be asked counts as not, and install says so at its
+// end.
 func (st *state) runsOlder(ctx context.Context) bool {
 	if st.cfg.Warden == nil {
 		return false
@@ -176,7 +177,7 @@ func (st *state) runsOlder(ctx context.Context) bool {
 	v, err := st.status(ctx)
 	if err != nil {
 		st.cfg.Log.WarnErr("install.restart", err, "the running nestbox version could not be read; no restart for it")
-		fmt.Fprintf(st.warn, "It is not known which nestbox version runs: %v.\n", err)
+		st.unread = err
 		return false
 	}
 	runs := v.Host.Version

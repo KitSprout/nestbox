@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudedist"
 	"nestbox/internal/clock"
@@ -156,6 +157,8 @@ type state struct {
 	// restartLast: install runs inside the system service, so the restart
 	// it needs, which ends install too, waits until everything is recorded.
 	restartLast bool
+	// unread is why the running warden could not be asked for its version.
+	unread error
 	// spec is the system service Spec this run works from, once decided.
 	spec      *sysservice.Spec
 	claudeVer string // the verified Claude Code version
@@ -309,6 +312,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}
 	cfg.Log.Info("install.end", "install finished")
 	st.out, st.warn = said.w, told.w
+	if st.unread != nil {
+		defer fmt.Fprintf(st.warn, "It is not known which nestbox version runs. If it is an earlier one, %s runs from the "+
+			"system service's next start, such as after a restart of this host.\n", st.cfg.Version)
+	}
 	defer func() {
 		if st.restartLast {
 			err = st.restartApart(ctx)
@@ -319,6 +326,11 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	if !st.ran && said.n == 0 && told.n == 0 {
 		// A rerun that found every step done says so, and how the entry is.
 		fmt.Fprintf(st.out, "nestbox is already installed. %s\n", st.entryLine(ctx))
+		fmt.Fprint(st.warn, st.hint)
+		return nil
+	}
+	if st.unread != nil {
+		fmt.Fprintf(st.out, "nestbox is installed. %s\n", st.entryLine(ctx))
 		fmt.Fprint(st.warn, st.hint)
 		return nil
 	}
@@ -377,8 +389,13 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 // entryLine is the entry's state as a rerun reads it: online, another
 // state with its reason, or unknown when the warden does not answer.
 func (st *state) entryLine(ctx context.Context) string {
-	if st.cfg.Warden == nil {
+	switch {
+	case st.cfg.Warden == nil:
 		return "The entry's state is unknown."
+	case errors.Is(st.unread, api.ErrNoWarden):
+		return "The entry's state is unknown: the warden is not answering yet."
+	case st.unread != nil:
+		return "The entry's state is unknown: " + st.unread.Error() + "."
 	}
 	state, reason, err := st.entryState(ctx)
 	switch {
