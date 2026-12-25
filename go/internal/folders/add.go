@@ -34,17 +34,20 @@ type AddContent struct {
 	// Source is set by the warden only, for an add that carries out a
 	// confirmed direct edit of folders.toml.
 	Source string `json:"source,omitempty" set:"nestbox"`
+	yes    bool   // the command was given --yes
 }
 
 // addDetails is what the plan decided and the apply follows: the resolved
 // path, the short name reserved, the trust key and the expiry as a time.
 type addDetails struct {
-	Short      string  `json:"short"`
-	Path       string  `json:"path"`
-	TrustKey   string  `json:"trust_key"`
-	CoversHome bool    `json:"covers_home,omitempty"`
-	Expires    *expiry `json:"expires,omitempty"`
-	Resume     bool    `json:"resume,omitempty"`
+	Short      string `json:"short"`
+	Path       string `json:"path"`
+	TrustKey   string `json:"trust_key"`
+	CoversHome bool   `json:"covers_home,omitempty"`
+	// Trusted: Claude Code trusted the folder before the add.
+	Trusted bool    `json:"trusted,omitempty"`
+	Expires *expiry `json:"expires,omitempty"`
+	Resume  bool    `json:"resume,omitempty"`
 }
 
 // The steps of an add, in the order they are done and recorded.
@@ -124,11 +127,11 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	if err != nil {
 		return change.Plan{}, err
 	}
-	key, err := trustKey(real)
+	key, trusted, err := m.trustKey(real)
 	if err != nil {
 		return change.Plan{}, refuse("trust_key", "The trust key of %s cannot be worked out: %v.", real, err)
 	}
-	d := addDetails{Path: real, TrustKey: key, CoversHome: coversHome(key, m.home()), Expires: exp}
+	d := addDetails{Path: real, TrustKey: key, CoversHome: coversHome(key, m.home()), Trusted: trusted, Expires: exp}
 	now := m.c.Now()
 	var refusal error
 	if err := m.c.Tx(func(tx txn) error {
@@ -171,8 +174,8 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	}
 	notes := m.addNotes(d, key, real)
 	shown := m.homeShort(real)
-	sentence := fmt.Sprintf("Add %s as %s and start its service; this trusts %s.", shown, d.Short, m.trustReach(d, key, real))
-	lines := notes[1:]
+	sentence := fmt.Sprintf("Add %s as %s and start its service.", shown, d.Short)
+	lines := notes
 	if x := d.Expires; x != nil {
 		// The expiry is said in the statement's own line; its note is
 		// for the description.
@@ -231,56 +234,42 @@ func (m *Module) usableName(e entry) error {
 // the list with its add unfinished: it needs no new confirmation, since the
 // first one stands, and carries on from the first step not done.
 func (m *Module) resumePlan(e entry) change.Plan {
-	key, _ := trustKey(e.Path)
+	key, trusted, _ := m.trustKey(resolveLoose(e.Path))
 	return change.Plan{
 		Target:   "folder " + e.Short,
 		Change:   fmt.Sprintf("finish adding %s from the first step not done", e.Path),
 		Sentence: fmt.Sprintf("Finish adding %s as %s from the first step not done, now.", e.Path, e.Short),
 		Timing:   "now", Lock: "folder-add:" + resolveLoose(e.Path), NeedsConfirm: false,
 		Details: addDetails{Short: e.Short, Path: e.Path, TrustKey: key, CoversHome: coversHome(key, m.home()),
-			Expires: e.Expires, Resume: true},
+			Trusted: trusted, Expires: e.Expires, Resume: true},
 	}
 }
 
 // addNotes are the lines the add confirmation states beside the target and
-// the change.
+// the change: how far the trust reaches and what it means, as Claude Code's own
+// question says it, and a warning where the home directory is covered.
 func (m *Module) addNotes(d addDetails, key, real string) []string {
-	trust := fmt.Sprintf("Trusts %s and everything under it", real)
+	what := "the folder and everything under it"
 	if key != real {
-		trust = fmt.Sprintf("Trusts the whole git repository at %s, every folder inside it", key)
+		what = "the whole git repository at " + m.homeShort(key)
 	}
-	if d.CoversHome {
-		trust += ", the home directory included"
+	trust := "This trusts " + what + ", except git repositories nested in it."
+	was, err := m.global().trusted(key)
+	if d.Trusted || err == nil && was {
+		trust = "Claude Code trusts " + what + " already; it keeps that when the folder is removed."
 	}
-	if was, err := m.global().trusted(key); err == nil && was {
-		trust += " (already trusted; kept at removal)"
-	}
-	// One clause says what trust means: what Claude Code then does there
-	// without asking.
-	notes := []string{trust + ": Claude Code started there asks no trust question and runs the folder's hooks and settings."}
-	if real == m.home() {
-		notes = append(notes, "This is the home directory: everything under it, nestbox's own data included, is inside this folder's working folder.")
+	notes := []string{trust + " Sessions there can read, edit and run files; its hooks, MCP servers, permission rules and " +
+		"helper commands apply without asking."}
+	switch {
+	case real == m.home():
+		notes = append(notes, "Warning: this is the home directory; everything under it, nestbox's own data included, is inside this folder's working folder.")
+	case d.CoversHome:
+		notes = append(notes, "Warning: the home directory is part of what is trusted.")
 	}
 	if d.Expires != nil {
 		notes = append(notes, expiryNote(*d.Expires, nil))
 	}
 	return notes
-}
-
-// trustReach says how far an add's trust reaches, in the clause of its
-// statement.
-func (m *Module) trustReach(d addDetails, key, real string) string {
-	s := "the folder and everything under it"
-	if key != real {
-		s = "the whole git repository at " + m.homeShort(key) + ", every folder inside it"
-	}
-	if d.CoversHome {
-		s += ", the home directory included"
-	}
-	if was, err := m.global().trusted(key); err == nil && was {
-		s += " (already trusted; kept at removal)"
-	}
-	return s
 }
 
 // homeShort writes a path under the home folder with ~.
@@ -352,7 +341,7 @@ func (m *Module) applyAdd(a *change.Applying) {
 			}
 			done(m.addToList(d))
 		}},
-		{stepTrust, func(done func(error)) { m.trustFor(d.Short, d.TrustKey, done) }},
+		{stepTrust, func(done func(error)) { m.trustFor(d.Short, d.TrustKey, d.Trusted, done) }},
 		{stepSpec, func(done func(error)) {
 			m.c.Services().InvalidateSpecs()
 			done(nil)

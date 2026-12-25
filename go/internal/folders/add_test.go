@@ -26,7 +26,7 @@ func TestAddingAFolderNeedsOneConfirmationAndDoesNothingBefore(t *testing.T) {
 	if _, ok := w.keeperSpec("web"); ok {
 		t.Fatal("the keeper was told of the folder before the confirmation")
 	}
-	for _, want := range []string{"Target: folder web", "add " + web, "Trusts " + web + " and everything under it"} {
+	for _, want := range []string{"Target: folder web", "add " + web, "This trusts the folder and everything under it, except git repositories nested in it."} {
 		if !strings.Contains(p.Description, want) {
 			t.Errorf("the confirmation lacks %q:\n%s", want, p.Description)
 		}

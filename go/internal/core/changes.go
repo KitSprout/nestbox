@@ -26,6 +26,12 @@ func (s Changes) Register(k change.Kind) { s.h.w.changes.Register(s.h.module, k)
 // Propose submits a change.
 func (s Changes) Propose(p change.Proposal) (change.Proposed, error) { return s.h.w.changes.Propose(p) }
 
+// ProposeThen submits a change after its kind's Prepare; done gets the
+// result, at once or later.
+func (s Changes) ProposeThen(p change.Proposal, done func(change.Proposed, error)) {
+	s.h.w.changes.ProposeThen(p, done)
+}
+
 // Records reads the recorded changes.
 func (s Changes) Records() ([]confirm.Record, error) { return s.h.w.changes.Records() }
 
@@ -79,7 +85,9 @@ func (w *Warden) registerChanges(h *handle) {
 	h.Handle(coredecl.OpPropose, func(c *Call) {
 		var a change.ProposeArgs
 		if c.decode(&a) {
-			c.result(s.Propose(change.Proposal{Kind: a.Kind, Content: a.Content, Caller: c.Caller, TTY: c.TTY}))
+			c.Later()
+			s.ProposeThen(change.Proposal{Kind: a.Kind, Content: a.Content, Caller: c.Caller, TTY: c.TTY},
+				func(p change.Proposed, err error) { c.result(p, err) })
 		}
 	})
 	h.Handle(coredecl.OpConfirm, func(c *Call) {

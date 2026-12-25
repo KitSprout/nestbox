@@ -1,7 +1,9 @@
 package folders_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
@@ -90,12 +93,21 @@ func (o onlineModule) Start(c core.Core) error {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldAsking(t, func(context.Context, string, []string, string) (claudecli.Trust, error) {
+		return claudecli.Trust{}, errors.New("unknown command")
+	})
+}
+
+// newWorldAsking is newWorld with ask in Claude Code's place for the question
+// about its trust in a folder.
+func newWorldAsking(t *testing.T, ask folders.TrustQuery) *world {
+	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := &world{t: t, projects: root, served: map[string]bool{}, impact: map[string][]string{}, busy: map[string]bool{}}
-	w.mod = folders.New(folders.WithServed(func(p string) bool { return w.served[p] }))
+	w.mod = folders.New(folders.WithServed(func(p string) bool { return w.served[p] }), folders.WithTrustQuery(ask))
 	w.h = coretest.New(t, coretest.Options{}, w.mod, standIn{w}, onlineModule{w})
 	return w
 }

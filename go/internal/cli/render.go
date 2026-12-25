@@ -56,6 +56,7 @@ type proposed struct {
 	Description  string    `json:"description"`
 	Statement    string    `json:"statement"`
 	Ask          bool      `json:"ask"`
+	Yes          bool      `json:"yes"`
 	Expires      time.Time `json:"expires_at"`
 	NeedsConfirm bool      `json:"needs_confirmation"`
 	AtOnce       bool      `json:"applied_at_once"`
@@ -184,6 +185,8 @@ func callerName(by, address string) string {
 	switch {
 	case address != "":
 		return address
+	case strings.HasPrefix(by, "terminal") && strings.HasSuffix(by, ", by --yes"):
+		return "terminal, by --yes"
 	case strings.HasPrefix(by, "terminal"):
 		return "terminal"
 	}

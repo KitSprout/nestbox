@@ -79,6 +79,9 @@ type Control struct {
 	Login Login `json:"login,omitempty"`
 	// Usage shapes print mode with stream-json input.
 	Usage Usage `json:"usage,omitempty"`
+	// Trust is what `workspace-trust --json` prints; empty: the stand-in is a
+	// version without that command.
+	Trust string `json:"trust,omitempty"`
 	// Hang names the commands that never answer: "version", "help",
 	// "auth", "login", "usage". The fake waits until it is killed.
 	Hang []string `json:"hang,omitempty"`
@@ -227,6 +230,9 @@ func Main() {
 		authLogin(c)
 	case (has(args, "-p") || has(args, "--print")) && flag(args, "--input-format") == "stream-json":
 		usageMode(c, args)
+	case args[0] == "workspace-trust" && c.Trust != "":
+		begin(c, "workspace-trust", args, "")
+		fmt.Println(c.Trust)
 	case args[0] == "remote-control":
 		begin(c, "service", args, "")
 		refuseOptions(checkOptions(effectiveHelp(c), args[1:]))

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"nestbox/internal/fsx"
 )
 
 func realDir(t *testing.T) string {
@@ -27,7 +29,7 @@ func mkdir(t *testing.T, elem ...string) string {
 
 func TestAFolderOutsideARepositoryIsItsOwnTrustKey(t *testing.T) {
 	d := mkdir(t, realDir(t), "plain")
-	got, err := trustKey(d)
+	got, err := fsx.TrustKey(d)
 	if err != nil || got != d {
 		t.Fatalf("trustKey = %q, %v; want %q", got, err, d)
 	}
@@ -38,9 +40,9 @@ func TestAFolderInsideARepositoryUsesTheRepositoryRoot(t *testing.T) {
 	mkdir(t, root, ".git")
 	sub := mkdir(t, root, "packages", "web")
 	for _, f := range []string{root, sub} {
-		got, err := trustKey(f)
+		got, err := fsx.TrustKey(f)
 		if err != nil || got != root {
-			t.Fatalf("trustKey(%s) = %q, %v; want %q", f, got, err, root)
+			t.Fatalf("TrustKey(%s) = %q, %v; want %q", f, got, err, root)
 		}
 	}
 }
@@ -53,7 +55,7 @@ func TestALinkedWorktreeUsesTheMainRepositoryRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+gitdir+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := trustKey(mkdir(t, wt, "src"))
+	got, err := fsx.TrustKey(mkdir(t, wt, "src"))
 	if err != nil || got != main {
 		t.Fatalf("trustKey = %q, %v; want %q", got, err, main)
 	}
@@ -67,7 +69,7 @@ func TestASubmoduleUsesItsOwnRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sm, ".git"), []byte("gitdir: ../.git/modules/lib\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := trustKey(sm)
+	got, err := fsx.TrustKey(sm)
 	if err != nil || got != sm {
 		t.Fatalf("trustKey = %q, %v; want %q", got, err, sm)
 	}
@@ -80,22 +82,22 @@ func TestALinkIsResolvedBeforeTheKeyIsFound(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := trustKey(link); err != nil || got != real {
+	if got, err := fsx.TrustKey(link); err != nil || got != real {
 		t.Fatalf("trustKey = %q, %v; want %q", got, err, real)
 	}
 }
 
 func TestNoKeyForAPathThatIsMissingOrIsNotAFolder(t *testing.T) {
 	base := realDir(t)
-	if _, err := trustKey(filepath.Join(base, "none")); err == nil {
+	if _, err := fsx.TrustKey(filepath.Join(base, "none")); err == nil {
 		t.Error("a missing path has a key")
 	}
 	f := filepath.Join(base, "file")
 	os.WriteFile(f, nil, 0o644)
-	if _, err := trustKey(f); err == nil {
+	if _, err := fsx.TrustKey(f); err == nil {
 		t.Error("a file has a key")
 	}
-	if _, err := trustKey("relative/path"); err == nil {
+	if _, err := fsx.TrustKey("relative/path"); err == nil {
 		t.Error("a relative path has a key")
 	}
 }

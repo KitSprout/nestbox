@@ -340,8 +340,12 @@
     "to": "沒有指定 `--name` 時，名稱取自資料夾：小寫字母、數字與連字號，最多 24 個字元，已被使用時加上 `-2`、`-3` 等。移除過的資料夾名稱不會再使用，名稱之後也不能更改。"
   },
   "add/details/2": {
-    "en": "Adding trusts the folder, or the whole git repository it belongs to: Claude Code started there runs its hooks and settings without asking. The command waits up to `folders.add_wait` for the service to come online; if that takes longer, the folder stays on the list and nestbox keeps trying.",
-    "to": "加入代表信任這個資料夾，或它所屬的整個 git 儲存庫：在那裡啟動的 Claude Code 會直接執行其中的 hook 與設定，不再詢問。指令最多等 `folders.add_wait`，讓服務上線；超過時資料夾仍在清單上，Nestbox 會繼續嘗試。"
+    "en": "Adding trusts the folder, or the whole git repository it belongs to, except git repositories nested in it: sessions there can read, edit and run files, and its hooks, MCP servers, permission rules and helper commands apply without asking. With `--yes` the command does not ask, and the change records that; it needs a terminal of your own all the same, which stops accidents, not a session that poses as you.",
+    "to": "加入代表信任這個資料夾，或它所屬的整個 git 儲存庫，但不包含其中巢狀的 git 儲存庫：那裡的對話可以讀取、編輯和執行檔案，資料夾裡的 hook、MCP 伺服器、權限規則與輔助指令也會直接生效，不再詢問。加上 `--yes` 時指令不會詢問，變更紀錄會註明；它仍然需要你自己的終端機，這能避免誤用，但擋不住冒充你的對話。"
+  },
+  "add/details/3": {
+    "en": "The command waits up to `folders.add_wait` for the service to come online; if that takes longer, the folder stays on the list and nestbox keeps trying.",
+    "to": "指令最多等 `folders.add_wait`，讓服務上線；超過時資料夾仍在清單上，Nestbox 會繼續嘗試。"
   },
   "add/options/--name <name>": {
     "en": "the name to use instead of the folder's own",
@@ -355,6 +359,10 @@
     "en": "what happens at expiry: disable or remove",
     "to": "到期時的動作：disable（停用）或 remove（移除）"
   },
+  "add/options/--yes": {
+    "en": "add without the question; what is added and trusted is shown all the same",
+    "to": "不詢問就加入；仍會顯示加入和信任的內容"
+  },
   "add/examples/1": {
     "en": "List a folder under its own name.",
     "to": "用資料夾本身的名稱加入清單。"
@@ -362,6 +370,10 @@
   "add/examples/2": {
     "en": "List a folder under a name you choose and disable it after 30 days.",
     "to": "用你選的名稱加入清單，並在 30 天後停用。"
+  },
+  "add/examples/3": {
+    "en": "Add a folder without the question, as a setup script in a terminal does.",
+    "to": "不詢問就加入資料夾，例如在終端機裡執行的安裝腳本。"
   },
   "disable/help": {
     "en": "Disable a folder: its service stops once the folder is idle, or at once with --now.",

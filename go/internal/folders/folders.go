@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
@@ -35,6 +36,7 @@ import (
 type Options struct {
 	served func(path string) bool
 	clock  clock.Clock
+	trust  TrustQuery
 }
 
 // Option changes an Option of the module, for tests.
@@ -49,12 +51,15 @@ type Module struct {
 	opts Options
 	c    core.Core
 
-	adding       map[string]addingState // folders whose add is unfinished
-	onlineWait   map[string]onlineWait  // adds and enables waiting for their service to come online
-	waiting      map[string]func()      // changes waiting for their folder to be idle, by change id
-	ready        map[string]bool        // waits that ended before their change was applied again
-	blocked      map[string]string      // folders whose passed expiry cannot be carried out, with why
-	trustRetried map[string]bool        // folders whose service refused the trust, once rewritten
+	adding map[string]addingState // folders whose add is unfinished
+	// trustSaid holds, by real path, what Claude Code just said of its trust,
+	// while the add or the repair that asked goes on.
+	trustSaid    map[string]claudecli.Trust
+	onlineWait   map[string]onlineWait // adds and enables waiting for their service to come online
+	waiting      map[string]func()     // changes waiting for their folder to be idle, by change id
+	ready        map[string]bool       // waits that ended before their change was applied again
+	blocked      map[string]string     // folders whose passed expiry cannot be carried out, with why
+	trustRetried map[string]bool       // folders whose service refused the trust, once rewritten
 	expiryTimer  *core.Timer
 	missingTimer *core.Timer
 }
@@ -62,6 +67,13 @@ type Module struct {
 // New returns the module.
 func New(opts ...Option) *Module {
 	m := &Module{opts: Options{served: serving(proc.System()), clock: clock.Real()}}
+	m.opts.trust = func(ctx context.Context, exe string, env []string, dir string) (claudecli.Trust, error) {
+		c, err := claudecli.New(exe, append(env[:len(env):len(env)], "DISABLE_TELEMETRY=1"), m.opts.clock, m.c.Log())
+		if err != nil {
+			return claudecli.Trust{}, err
+		}
+		return c.WorkspaceTrust(ctx, dir)
+	}
 	for _, o := range opts {
 		o(&m.opts)
 	}
@@ -82,12 +94,13 @@ const holdTrust = "trust_refused"
 // takes up what a previous warden left unfinished.
 func (m *Module) Start(c core.Core) error {
 	m.c = c
+	m.trustSaid = map[string]claudecli.Trust{}
 	m.adding, m.onlineWait, m.waiting = map[string]addingState{}, map[string]onlineWait{}, map[string]func(){}
 	m.ready, m.blocked, m.trustRetried = map[string]bool{}, map[string]string{}, map[string]bool{}
 
 	c.Contribute(core.FolderReader(readRecords))
 	c.Handle(OpList, m.listOp)
-	c.Changes().Register(change.Kind{Name: KindAdd, Content: AddContent{}, Plan: m.planAdd, Apply: m.applyAdd, Ended: m.endedAdd, Outcome: m.addOutcome, Waiting: addWaiting})
+	c.Changes().Register(change.Kind{Name: KindAdd, Content: AddContent{}, Plan: m.planAdd, Prepare: m.prepareAdd, Apply: m.applyAdd, Ended: m.endedAdd, Outcome: m.addOutcome, Waiting: addWaiting})
 	c.Changes().Register(change.Kind{Name: KindState, Content: StateContent{}, Plan: m.planState, Apply: m.applyState, Revert: revertState,
 		Outcome: m.stateOutcome, Waiting: stateWaiting})
 	c.Changes().Register(change.Kind{Name: KindRemove, Content: RemoveContent{}, Plan: m.planRemove, Apply: m.applyRemove, Outcome: removeOutcome, Waiting: removeWaiting})
@@ -98,7 +111,7 @@ func (m *Module) Start(c core.Core) error {
 		if err := c.Args(&a); err != nil {
 			return nil, err
 		}
-		content := AddContent{Path: a.Path, Short: a.Short}
+		content := AddContent{Path: a.Path, Short: a.Short, yes: a.Yes}
 		if (a.Expires == "") != (a.ExpireAction == "") {
 			return nil, usage("--expires and --expire-action go together.")
 		}
@@ -182,12 +195,16 @@ func (m *Module) handle(op, kind string, content func(c *core.Call) (any, error)
 			call.FailErr(err)
 			return
 		}
-		p, err := m.c.Changes().Propose(change.Proposal{Kind: kind, Content: asJSON(v), Caller: call.Caller, TTY: call.TTY})
-		if err != nil {
-			call.FailErr(err)
-			return
-		}
-		call.Reply(p)
+		add, _ := v.(AddContent)
+		call.Later()
+		m.c.Changes().ProposeThen(change.Proposal{Kind: kind, Content: asJSON(v), Caller: call.Caller, TTY: call.TTY, Yes: add.yes},
+			func(p change.Proposed, err error) {
+				if err != nil {
+					call.FailErr(err)
+					return
+				}
+				call.Reply(p)
+			})
 	})
 }
 
@@ -391,18 +408,24 @@ func (m *Module) onTrustRefused(data any) {
 		return
 	}
 	m.trustRetried[short] = true
-	key, err := trustKey(path)
+	real, err := realPath(path)
 	if err != nil {
 		return
 	}
-	m.c.Log().Info("folders.trust", "the trust is written again and the service started again", "folder", short)
-	g := m.global()
-	worker(m.c, "trust_rewrite", func(ctx context.Context) (struct{}, error) { return struct{}{}, g.grant(ctx, key) },
-		func(_ struct{}, err error) {
-			if err != nil {
-				m.c.Log().WarnErr("folders.trust", logx.Code(err, "trust_write"), "the trust could not be written again", "folder", short)
-			}
-		})
+	m.askTrust(real, func() {
+		key, _, err := m.trustKey(real)
+		if err != nil {
+			return
+		}
+		m.c.Log().Info("folders.trust", "the trust is written again and the service started again", "folder", short)
+		g := m.global()
+		worker(m.c, "trust_rewrite", func(ctx context.Context) (struct{}, error) { return struct{}{}, g.grant(ctx, key) },
+			func(_ struct{}, err error) {
+				if err != nil {
+					m.c.Log().WarnErr("folders.trust", logx.Code(err, "trust_write"), "the trust could not be written again", "folder", short)
+				}
+			})
+	})
 }
 
 // keepName makes sure a listed folder's short name is recorded as used.

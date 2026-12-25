@@ -286,7 +286,7 @@ func TestTheHomeDirectoryIsListedLikeAnyFolderItsTrustIsRevokedOnlyWhereNestboxW
 	w := newWorld(t)
 	home := w.h.Layout.Home
 	p, r := w.propose(folders.OpAdd, folders.AddArgs{Path: home})
-	if !r.OK || !strings.Contains(p.Description, "This is the home directory") {
+	if !r.OK || !strings.Contains(p.Description, "Warning: this is the home directory") {
 		t.Fatalf("home: %+v\n%s", r, p.Description)
 	}
 	w.confirm(p)

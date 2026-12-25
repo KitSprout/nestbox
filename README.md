@@ -95,7 +95,10 @@ The entry's folder and other install options are in [`nestbox install`](docs/com
 
    ```console
    $ nestbox add ~/git/journal
-   Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
+   Add ~/git/journal as journal and start its service.
+   This trusts the folder and everything under it, except git repositories nested in it. Sessions there
+     can read, edit and run files; its hooks, MCP servers, permission rules and helper commands apply
+     without asking.
    Continue? [y/N] y
    journal is online in the Claude app: Code, Devices, this computer, journal.
    ```
