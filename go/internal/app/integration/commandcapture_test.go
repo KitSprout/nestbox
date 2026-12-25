@@ -582,6 +582,12 @@ func stageCapture(t *testing.T) *capStage {
 		if err != nil || os.MkdirAll(filepath.Dir(exe), 0o700) != nil || os.WriteFile(exe, b, 0o755) != nil {
 			t.Fatalf("placing the hook program: %v", err)
 		}
+		// The disk and the memory of the computer the test runs on raise no event.
+		f := m.data("config", "host.toml")
+		b, _ = os.ReadFile(f)
+		if err := os.WriteFile(f, append([]byte("limits.disk_free_pct = \"off\"\nlimits.memory_free_pct = \"off\"\n"), b...), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	m, records, session := sessionHostWith(t, plant, noNewClaude(t)...)
 	m.cmdEnv = []string{stagedZone}
