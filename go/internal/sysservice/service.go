@@ -201,8 +201,9 @@ type backend interface {
 	// restartApart asks for a restart that ends the caller, apart from it
 	// and without waiting: an error only when it could not be asked for.
 	restartApart(ctx context.Context) error
-	// reload makes the system service manager know a file that was put back.
-	reload(ctx context.Context) error
+	// reload makes the system service manager know a file that was written;
+	// back says that it was put back, so what install set for it is set again.
+	reload(ctx context.Context, back bool) error
 	// bootService is the administrator-level part, nil where there is none.
 	bootService() bootService
 	// definition is the system service's name and its definition file.

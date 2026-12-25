@@ -66,7 +66,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 `~/.local/bin` 不在 `PATH` 上時，安裝程式會告訴你開新的終端機（Linux 上是重新登入）是否就能使用 `nestbox`，或要把哪一行加到哪個啟動檔。
 
 - **需要** macOS，或有 systemd 的 Linux（amd64 或 arm64），以及能使用 Remote Control 的 Claude 帳號。主機休眠時不會提供服務。
-- **在 Mac 上**，要執行過 `nestbox autostart on`，資料夾才會在開機時啟動；Linux 由安裝程式設定好。
+- **在 Mac 上**，要執行過 `nestbox autostart on`，資料夾才會在開機時啟動；Linux 由安裝程式設定好；你的帳號沒有權限時，它會說明要執行哪個指令。
 
 <details>
 <summary><b>手動安裝</b>：從 Releases 下載你的系統用的執行檔</summary>

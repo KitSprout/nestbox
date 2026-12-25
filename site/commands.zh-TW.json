@@ -656,8 +656,8 @@
     "to": "用你自己的資料夾當入口，並保留裡面的 CLAUDE.md。"
   },
   "autostart on/help": {
-    "en": "Start nestbox at boot on macOS: install the system service that starts it before anyone logs in; it asks for the administrator password. Elsewhere start at boot comes with the system service and nothing changes.",
-    "to": "在 macOS 上讓 Nestbox 開機啟動：安裝系統服務，在任何人登入前就啟動；會詢問管理員密碼。其他系統的系統服務已經包含開機啟動，不會有任何變更。"
+    "en": "Start nestbox at boot on macOS: install the system service that starts it before anyone logs in; it asks for the administrator password. Elsewhere start at boot comes with the system service and nothing changes; on Linux, where your account may not run services without a login, it names the command to run.",
+    "to": "在 macOS 上讓 Nestbox 開機啟動：安裝系統服務，在任何人登入前就啟動；會詢問管理員密碼。其他系統的系統服務已經包含開機啟動，不會有任何變更；在 Linux 上，如果你的帳號不能在沒有登入時執行服務，它會說明要執行哪個指令。"
   },
   "autostart on/details/1": {
     "en": "On a Mac with an encrypted disk and no automatic login, someone must still unlock it after a reboot before nestbox can run.",

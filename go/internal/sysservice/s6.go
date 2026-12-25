@@ -78,7 +78,7 @@ func (s *s6) restart(ctx context.Context) error {
 func (s *s6) restartApart(ctx context.Context) error { return s.restart(ctx) }
 
 // reload has nothing to do: the run script reads the file when it starts.
-func (s *s6) reload(context.Context) error { return nil }
+func (s *s6) reload(context.Context, bool) error { return nil }
 
 func (s *s6) remove(ctx context.Context) error {
 	_, _ = s.cfg.Run(ctx, "s6-svc", "-d", s.cfg.S6Dir)

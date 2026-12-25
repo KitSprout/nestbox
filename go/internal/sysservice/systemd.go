@@ -157,10 +157,14 @@ func (s *systemd) restartApart(ctx context.Context) error {
 	return nil
 }
 
-// reload tells systemd about the put-back unit and enables it, without
-// starting or restarting it.
-func (s *systemd) reload(ctx context.Context) error {
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", s.unit()}} {
+// reload tells systemd about the written unit, and enables one that was put
+// back, without starting or restarting it.
+func (s *systemd) reload(ctx context.Context, back bool) error {
+	calls := [][]string{{"daemon-reload"}}
+	if back {
+		calls = append(calls, []string{"enable", s.unit()})
+	}
+	for _, args := range calls {
 		if out, err := s.ctl(ctx, args...); err != nil {
 			return fmt.Errorf("systemctl --user %s: %v: %s", strings.Join(args, " "), err, outText(out))
 		}
@@ -183,7 +187,8 @@ func (s *systemd) bootService() bootService { return nil }
 // bootTodo: without lingering the user's systemd ends with the last login and
 // does not start with the host.
 func (s *systemd) bootTodo() string {
-	if _, err := os.Stat(filepath.Join(s.cfg.LingerDir, s.cfg.User)); err == nil {
+	// The file is named as the account, a backslash (of a domain) escaped.
+	if _, err := os.Stat(filepath.Join(s.cfg.LingerDir, strings.ReplaceAll(s.cfg.User, `\`, `\\`))); err == nil {
 		return ""
 	}
 	return "sudo loginctl enable-linger " + s.cfg.User

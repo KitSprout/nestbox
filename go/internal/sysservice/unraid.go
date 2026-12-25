@@ -146,7 +146,7 @@ func (u *unraid) restartApart(ctx context.Context) error {
 
 // reload has nothing to do: the control script reads the file when it starts
 // the keeper.
-func (u *unraid) reload(context.Context) error { return nil }
+func (u *unraid) reload(context.Context, bool) error { return nil }
 
 // remove disables the service first, so that the minute check does not start
 // the keeper again, then stops the keeper and its services.

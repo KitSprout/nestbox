@@ -303,6 +303,14 @@ func TestAHostWithoutLingeringSaysWhatToRun(t *testing.T) {
 	if got := m.BootTodo(); got != "" {
 		t.Errorf("with lingering: %q", got)
 	}
+	// systemd writes a backslash in the name of an account twice.
+	m, _ = New(Config{Layout: l, Env: layout.Linux, Run: (&fakeRun{}).run, AccountHome: home, User: `DOM\bob`, LingerDir: dir})
+	if err := os.WriteFile(filepath.Join(dir, `DOM\\bob`), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.BootTodo(); got != "" {
+		t.Errorf("an account of a domain: %q", got)
+	}
 	mac, _, _, _, _ := newMgr(t, layout.MacOS)
 	if got := mac.BootTodo(); got != "" {
 		t.Errorf("on macOS: %q", got)

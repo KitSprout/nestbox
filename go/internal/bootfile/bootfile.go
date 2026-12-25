@@ -52,7 +52,9 @@ var keyRestore = settings.Bool("system_service.restore", true, decl.Host,
 	settings.Confirm(decl.AtOnce), settings.Effect(decl.Now),
 	settings.Doc("Put back a missing or changed start-at-boot file; off: only record an event."),
 	settings.Details("The file is what starts nestbox with the host. The event `boot_file_changed` says what was found, "+
-		"whether the file is put back or not."),
+		"whether the file is put back or not.\n\n"+
+		"After an update nestbox also writes the file of the new version where it differs; off: the earlier one stays "+
+		"until the next `nestbox install`."),
 	settings.Example("false", "Only be told when the file changes."))
 
 // Checker is what the module needs of the system service manager; *service.Manager
@@ -295,9 +297,9 @@ func (m *Module) checked(results []fileResult, err error) {
 					return err
 				}
 				m.c.Log().Info("bootfile.check", "the system service's definition was written anew for this version", "file", r.Path)
-			} else if r.State == sysservice.Outdated && r.Err != "" {
-				m.c.Log().Warn("bootfile.check", "definition_outdated", "the system service's definition of an earlier version could not be written anew",
-					"file", r.Path, "error", r.Err)
+			} else if r.State == sysservice.Outdated {
+				m.c.Log().Warn("bootfile.check", "definition_outdated", "the system service's definition is that of an earlier version "+
+					"(system_service.restore is off, or it could not be written)", "file", r.Path, "error", r.Err)
 			}
 			if r.Outcome == outcomeOK {
 				m.c.Resolve(codeBootFileChanged, "", r.Path)

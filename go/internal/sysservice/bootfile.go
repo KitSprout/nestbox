@@ -100,5 +100,5 @@ func (m *Manager) Restore(ctx context.Context, f Finding) error {
 	if err := fsx.WriteFile(f.File.Path, f.File.Content, mode); err != nil {
 		return err
 	}
-	return m.b.reload(ctx)
+	return m.b.reload(ctx, f.State != Outdated)
 }

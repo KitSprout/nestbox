@@ -805,7 +805,7 @@ Next: nestbox add <path>
 
 ### `nestbox autostart on`
 
-Start nestbox at boot on macOS: install the system service that starts it before anyone logs in; it asks for the administrator password. Elsewhere start at boot comes with the system service and nothing changes.
+Start nestbox at boot on macOS: install the system service that starts it before anyone logs in; it asks for the administrator password. Elsewhere start at boot comes with the system service and nothing changes; on Linux, where your account may not run services without a login, it names the command to run.
 
 On a Mac with an encrypted disk and no automatic login, someone must still unlock it after a reboot before nestbox can run.
 

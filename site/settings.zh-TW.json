@@ -131,6 +131,10 @@
     "en": "The file is what starts nestbox with the host. The event `boot_file_changed` says what was found, whether the file is put back or not.",
     "to": "這個檔案讓 Nestbox 隨主機啟動。不論有沒有放回，事件 `boot_file_changed` 都會說明發現了什麼。"
   },
+  "system_service.restore/details/2": {
+    "en": "After an update nestbox also writes the file of the new version where it differs; off: the earlier one stays until the next `nestbox install`.",
+    "to": "更新之後，新版的檔案如果不同，Nestbox 也會寫入新版的檔案；關閉時，會保留先前的檔案，直到下次執行 `nestbox install`。"
+  },
   "system_service.restore/examples/1": {
     "en": "Only be told when the file changes.",
     "to": "檔案有變動時只通知。"
