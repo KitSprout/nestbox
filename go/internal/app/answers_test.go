@@ -135,6 +135,37 @@ func TestTheAnswersMadeWithoutTheWardenAreAsTheirFormSays(t *testing.T) {
 	}
 }
 
+// not_read names fields the answer holds, whatever --fields picks.
+func TestTheStatusNamesAsNotReadOnlyWhatItHolds(t *testing.T) {
+	reply, err := os.ReadFile(filepath.Join(answersDir, "status-unread.reply.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for fields, want := range map[string]string{
+		"events,summary":               `{"schema":2,"host":"studio","summary":"online","not_read":["events"],"events":null}`,
+		"summary":                      `{"schema":2,"host":"studio","summary":"online","not_read":[]}`,
+		"folders.folder":               `{"schema":2,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
+		"unread_messages.count,limits": `{"schema":2,"host":"studio","unread_messages":null,"not_read":["unread_messages"],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
+	} {
+		if got := strings.TrimSpace(string(answerOf(t, reply, "status", "--json", "--fields", fields))); got != want {
+			t.Errorf("--fields %s:\n%s\nwant\n%s", fields, got, want)
+		}
+	}
+	// Named by itself it is whole, and where only an object with such a
+	// field has it, it goes with the field.
+	if got := string(answerOf(t, reply, "status", "--json", "--fields", "not_read")); !strings.Contains(got, `"unread_messages"`) || !strings.Contains(got, `"events"`) {
+		t.Errorf("--fields not_read: %s", got)
+	}
+	if reply, err = os.ReadFile(filepath.Join(answersDir, "settings-one.reply.json")); err != nil {
+		t.Fatal(err)
+	}
+	for fields, there := range map[string]bool{"claude_code.rows.key": false, "claude_code.rows.value": true} {
+		if got := string(answerOf(t, reply, "settings", "--json", "--fields", fields)); strings.Contains(got, `"not_read":["value"]`) != there || strings.Contains(got, `"not_read":[]`) {
+			t.Errorf("--fields %s: %s", fields, got)
+		}
+	}
+}
+
 func commandsNamed(names ...string) (out []decl.Command) {
 	for _, d := range Declarations() {
 		for _, c := range d.Commands() {

@@ -2,7 +2,6 @@ package status
 
 import (
 	"encoding/json"
-	"reflect"
 	"strings"
 	"time"
 )
@@ -12,7 +11,7 @@ import (
 // test compares it with this form.
 type jsonForm struct {
 	ObservedAt     time.Time    `json:"observed_at" doc:"when this was read"`
-	Zone           string       `json:"zone" doc:"the host's offset from UTC, as +08:00"`
+	Zone           string       `json:"zone" doc:"the host's offset from UTC, as +08:00; null when the nestbox that runs does not give it" is:"text or null"`
 	Summary        string       `json:"summary" doc:"the host's own state: online when nestbox runs and the entry is online, else the entry's state"`
 	Version        string       `json:"nestbox_version" doc:"the nestbox version that runs"`
 	ClaudeCode     claudeForm   `json:"claude_code" doc:"the Claude Code in use"`
@@ -116,16 +115,12 @@ var words = map[string]bool{"name": true, "short": true, "summary": true, "state
 // answer makes of the status document the value the form describes: the
 // host's values beside the folders and the events, what could not be read
 // null and named, and the values' sources under the names of the form.
-func answer(reply json.RawMessage, verbose bool) (any, error) {
+func answer(reply json.RawMessage, _ bool) (any, error) {
 	var r StatusReply
 	if err := json.Unmarshal(reply, &r); err != nil {
 		return nil, err
 	}
-	host, folder := map[string]bool(nil), map[string]bool(nil)
-	if !verbose { // what the form does not have is not there to name
-		host, folder = membersOf(jsonForm{}), membersOf(folderForm{})
-	}
-	out, notRead := known(r.Host, host)
+	out, notRead := known(r.Host)
 	out["host"] = out["name"]
 	delete(out, "name")
 	delete(out, "schema")
@@ -141,7 +136,7 @@ func answer(reply json.RawMessage, verbose bool) (any, error) {
 	}
 	folders := make([]map[string]any, len(r.Folders))
 	for i, f := range r.Folders {
-		m, unread := known(f, folder)
+		m, unread := known(f)
 		delete(m, "observed_at") // the host's
 		for j, name := range unread {
 			if name == "version" {
@@ -168,27 +163,15 @@ func answer(reply json.RawMessage, verbose bool) (any, error) {
 	return out, nil
 }
 
-// membersOf are the members of a struct type's JSON.
-func membersOf(form any) map[string]bool {
-	out := map[string]bool{}
-	for i, t := 0, reflect.TypeOf(form); i < t.NumField(); i++ {
-		out[t.Field(i).Tag.Get("json")] = true
-	}
-	return out
-}
-
 // known is a section of the document with null for each value that could not
-// be read, and the names of those: of the ones in only, or of all when it is
-// nil. An empty text is null too.
-func known(section map[string]any, only map[string]bool) (map[string]any, []string) {
+// be read, and the names of those. An empty text is null too.
+func known(section map[string]any) (map[string]any, []string) {
 	out, unread := map[string]any{}, []string{}
 	for _, k := range orderedKeys(section, nil) {
 		v := section[k]
 		if v == Unknown && !words[k] {
 			v = nil
-			if only == nil || only[k] {
-				unread = append(unread, k)
-			}
+			unread = append(unread, k)
 		}
 		out[k] = noEmpty(v)
 	}

@@ -148,7 +148,30 @@ func (l layer) object(fields []FormField, m map[string]json.RawMessage, before s
 			}
 		}
 	}
+	if at := slices.IndexFunc(fields, func(x FormField) bool { return x.From == NotRead }); at >= 0 && !l.pick.chosen[join(before, NotRead)] {
+		out = out.named(m[NotRead], fields[at].None == nil)
+	}
 	return out
+}
+
+// named puts the names of what the reply says it could not read into the
+// not_read of an object, those the object holds alone, since a name of
+// another says nothing to a reader; without one left, a not_read that is
+// there only for such names goes. One that --fields names keeps them all.
+func (o object) named(from json.RawMessage, only bool) object {
+	at := slices.IndexFunc(o, func(m ordered) bool { return m.name == NotRead })
+	var names []string
+	if at < 0 || json.Unmarshal(from, &names) != nil {
+		return o
+	}
+	names = slices.DeleteFunc(names, func(name string) bool {
+		return !slices.ContainsFunc(o, func(m ordered) bool { return m.name == name })
+	})
+	if len(names) == 0 && only {
+		return slices.Delete(o, at, at+1)
+	}
+	o[at].value = append([]string{}, names...)
+	return o
 }
 
 // value is one field's value in the answer; read is false when the reply says

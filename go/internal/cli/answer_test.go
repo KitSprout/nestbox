@@ -94,11 +94,13 @@ func TestTheTextOfADocumentedAnswerIsReadFromTheReplysOwnNames(t *testing.T) {
 func TestFieldsArePathsOfTheAnswerOrOfARowAndSomeAlwaysStay(t *testing.T) {
 	const head = `{"schema":2,"host":"studio","total":2,"truncated":false,`
 	for fields, want := range map[string]string{
-		"folder":                     head + `"rows":[{"folder":"web"},{"folder":"docs"}]}`,
-		"rows.folder,inside.last":    head + `"rows":[{"folder":"web","inside":{"last":"x"}},{"folder":"docs","inside":null}]}`,
-		"inside":                     head + `"rows":[{"inside":{"used":3}},{"inside":null}]}`,
-		"rows[].tags":                head + `"rows":[{"tags":[]},{"tags":["a"]}]}`,
-		"ends.earlier,recording.on":  head + `"recording":{"on":true},"rows":[{"ends":{"earlier":null,"not_read":["earlier"]}},{"ends":{"earlier":"2026-12-30T09:00:00Z"}}]}`,
+		"folder":                    head + `"rows":[{"folder":"web"},{"folder":"docs"}]}`,
+		"rows.folder,inside.last":   head + `"rows":[{"folder":"web","inside":{"last":"x"}},{"folder":"docs","inside":null}]}`,
+		"inside":                    head + `"rows":[{"inside":{"used":3}},{"inside":null}]}`,
+		"rows[].tags":               head + `"rows":[{"tags":[]},{"tags":["a"]}]}`,
+		"ends.earlier,recording.on": head + `"recording":{"on":true},"rows":[{"ends":{"earlier":null,"not_read":["earlier"]}},{"ends":{"earlier":"2026-12-30T09:00:00Z"}}]}`,
+		// What was not read is named for the fields that are there.
+		"ends.later":                 head + `"rows":[{"ends":{"later":"2026-12-31T09:00:00Z"}},{"ends":{"later":"2026-12-31T09:00:00Z"}}]}`,
 		"schema,recording":           head + `"recording":{"on":true,"kept":null}}`,
 		"inside.source --verbose":    head + `"rows":[{"inside":{"source":"unknown"}},{"inside":null}]}`,
 		"rows.inside.used,not_there": "",

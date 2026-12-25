@@ -8,13 +8,13 @@ What another program reads from nestbox: the JSON of the queries, `nestbox <comm
 - **Which fields.** An answer holds the fields given by default; `--verbose` adds the others and changes none. An item asked for by its id is whole. `--fields` picks fields of either kind by their paths, such as `nestbox status --json --fields folders.folder,folders.state`; in a list, `state` stands for `rows.state`. A name the answer does not have is an error that lists those it has. `schema`, `host`, `not_read`, `total` and `truncated` always stay. A program does best to name what it reads: the answer is small, and does not depend on what the default holds.
 - **Lists.** An answer that is one list has it in `rows`. One that keeps growing is cut: `total` counts the rows that match, and `--limit 0` gives all.
 - **None.** "or null": the field is there with no value, or its value could not be read. A list without items is `[]`; one that could not be read is null.
-- **Not read.** A value that could not be read is null, and `not_read` in the same object names it. A state may be `unknown` instead.
+- **Not read.** A value that could not be read is null, and `not_read` in the same object names it, of the fields the answer holds. A state may be `unknown` instead.
 - **Absent.** Only a field marked "may be absent" is left out when it has no value.
 - **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for people and may be worded anew.
 - **Names.** `folder` is a folder's short name; a time ends in `_at`, in RFC 3339, such as `2026-12-31T09:30:00Z`; a span is `since` and `until`; a measure has its unit. A duration is written with its units, such as `10m`, `2160h` or `90d`.
 - **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. Exit code 4: nestbox is not running, not installed, or did not answer. Exit code 2: the command line is not one this version takes, as an earlier one that has no `--verbose`.
 
-A field of an object inside another is written with a dot, and `[]` stands for each row of a list. `logs`, `time`, `version`, `report`, `report send` and `api send` answer in a form of their own: an empty text there is `""`, and none of them has more to give with `--verbose`.
+A field of an object inside another is written with a dot, and `[]` stands for each row of a list. `logs`, `time`, `version`, `report`, `report send` and `api send` answer in a form of their own: an empty text there is `""`. `logs` and `report send` refuse `--verbose`; the others have nothing more to give with it.
 
 ## `nestbox backup --json`
 
@@ -727,7 +727,7 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
 | `observed_at` | time | by default | when this was read |
-| `zone` | text | by default | the host's offset from UTC, as +08:00 |
+| `zone` | text or null | by default | the host's offset from UTC, as +08:00; null when the nestbox that runs does not give it |
 | `summary` | text | by default | the host's own state: online when nestbox runs and the entry is online, else the entry's state |
 | `nestbox_version` | text | by default | the nestbox version that runs |
 | `claude_code` | object | by default | the Claude Code in use |
