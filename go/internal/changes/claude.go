@@ -146,14 +146,17 @@ func (m *Module) planWrite(cc claudeContent, after *settings.Set) (ccsettings.Wr
 	if err != nil {
 		return ccsettings.Write{}, nil, usage(err.Error())
 	}
+	content, readErr := ccsettings.Read(f)
+	if readErr == nil {
+		p = content.Find(p)
+	}
 	_, blocked := ccsettings.Blocked(p, keyBlacklistSettings.Get(m.c.Settings()))
 	if e, stays := ccsettings.Blocked(p, keyBlacklistSettings.Get(after)); blocked && stays {
 		return ccsettings.Write{}, nil, change.Refuse("blacklisted",
 			fmt.Sprintf("%s is covered by %s in blacklist.settings; nestbox never writes it.", cc.Path, e))
 	}
-	content, err := ccsettings.Read(f)
-	if err != nil {
-		return ccsettings.Write{}, nil, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", f.Path, err))
+	if readErr != nil {
+		return ccsettings.Write{}, nil, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", f.Path, readErr))
 	}
 	op, ok := opNames[cc.Op]
 	if !ok {

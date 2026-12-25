@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,10 +81,44 @@ func TestParsePathSplitsOnDotsAndRefusesEmptySegments(t *testing.T) {
 	if len(p) != 2 || p[0] != "permissions" || p[1] != "defaultMode" || p.String() != "permissions.defaultMode" {
 		t.Fatalf("path %v", p)
 	}
-	for _, bad := range []string{"", ".", "a..b", "a."} {
+	for _, bad := range []string{"", ".", "a..b", "a.", `a."b`, `a.b"c`, `a."b"c`, `a.""`} {
 		if _, err := ParsePath(bad); !errors.Is(err, ErrBadPath) {
 			t.Fatalf("%q: %v", bad, err)
 		}
+	}
+}
+
+func TestAKeyWithADotInItsNameIsWrittenInQuotes(t *testing.T) {
+	for text, want := range map[string]Path{
+		`enabledPlugins."x@my.market"`: {"enabledPlugins", "x@my.market"},
+		`"a.b".c."d.e"`:                {"a.b", "c", "d.e"},
+	} {
+		p := path(t, text)
+		if !slices.Equal(p, want) || p.String() != text {
+			t.Errorf("%s is %q, written %s", text, []string(p), p)
+		}
+	}
+	if p := path(t, `"a".b`); p.String() != "a.b" {
+		t.Errorf("quotes that are not needed are written: %s", p)
+	}
+}
+
+func TestAKeyThatIsThereIsFoundWithoutTheQuotes(t *testing.T) {
+	c := content(t, User, `{"enabledPlugins":{"x@my.market":true},"a.b":{"c.d":1,"c":{"e":2}},"m":{"n":1},"m.n":2}`)
+	for text, want := range map[string]Path{
+		"enabledPlugins.x@my.market": {"enabledPlugins", "x@my.market"},
+		"a.b.c.d":                    {"a.b", "c.d"},
+		"a.b.c.e":                    {"a.b", "c", "e"},
+		"m.n":                        {"m", "n"}, // as written comes first
+		"enabledPlugins.y@my.market": {"enabledPlugins", "y@my", "market"},
+		"new.key":                    {"new", "key"},
+	} {
+		if got := c.Find(path(t, text)); !slices.Equal(got, want) {
+			t.Errorf("%s is %q, want %q", text, []string(got), []string(want))
+		}
+	}
+	if got := content(t, User, "\x00missing").Find(path(t, "a.b")); !slices.Equal(got, Path{"a", "b"}) {
+		t.Errorf("in a missing file: %q", []string(got))
 	}
 }
 
@@ -463,7 +498,7 @@ func TestRevertShowsBothValuesWhenTheValueChangedSince(t *testing.T) {
 }
 
 func TestBlockedFindsTheBlacklistEntryCoveringAKeyPath(t *testing.T) {
-	list := []string{"permissions.defaultMode", "env"}
+	list := []string{"permissions.defaultMode", "env", "enabledPlugins.x@my.market"}
 	cases := []struct {
 		key  string
 		want string
@@ -473,6 +508,9 @@ func TestBlockedFindsTheBlacklistEntryCoveringAKeyPath(t *testing.T) {
 		{"env.PATH", "env"},
 		{"permissions.allow", ""},
 		{"environment", ""},
+		{`enabledPlugins."x@my.market"`, "enabledPlugins.x@my.market"},
+		{"enabledPlugins", "enabledPlugins.x@my.market"},
+		{`enabledPlugins."y@my.market"`, ""},
 	}
 	for _, tc := range cases {
 		got, ok := Blocked(path(t, tc.key), list)

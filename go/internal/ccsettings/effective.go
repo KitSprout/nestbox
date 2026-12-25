@@ -315,9 +315,9 @@ func flatten(prefix string, obj map[string]json.RawMessage, leaf func(path strin
 	sort.Strings(keys)
 	for _, k := range keys {
 		v := bytes.TrimSpace(obj[k])
-		path := k
+		path := Path{k}.String()
 		if prefix != "" {
-			path = prefix + "." + k
+			path = prefix + "." + path
 		}
 		switch {
 		case len(v) == 0 || string(v) == "null":

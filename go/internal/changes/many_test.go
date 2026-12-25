@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes"
+	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -106,6 +107,39 @@ func TestSeveralSettingsAreOneChangeOneConfirmationAndOneRestart(t *testing.T) {
 	rec := w.record(p.ID)
 	if rec.Kind != changes.KindMany || rec.State != "applied" || !strings.Contains(rec.What, "5 settings") {
 		t.Errorf("record %+v", rec)
+	}
+}
+
+// A default for folders restarts the services it reaches: one with a value of
+// its own keeps it, and is not said to restart.
+func TestAChangedDefaultRestartsOnlyTheServicesWithoutAValueOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		own           []string // the folders with a value of their own
+		when, outcome string
+	}{
+		{nil, "restarts every service when idle", " entry and web restart when they are idle."},
+		{[]string{"web"}, "restarts entry when idle", " entry restarts when it is idle."},
+		{[]string{"web", core.EntryFolder}, "now", ""},
+	} {
+		w := newWorldWith(t, "", &others{spec: true})
+		for _, f := range c.own {
+			r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "folder.spawn", Folder: f, Value: "session", Old: was("")}}})
+			if !r.OK {
+				t.Fatalf("%+v", r.Error)
+			}
+			w.carriedOut(p.Proposed)
+		}
+		r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "defaults.spawn", Value: "worktree", Old: was("")}}})
+		if !r.OK {
+			t.Fatalf("%+v", r.Error)
+		}
+		if len(p.Rows) != 1 || p.Rows[0].When != c.when {
+			t.Errorf("own values in %q: rows %+v, want %q", c.own, p.Rows, c.when)
+		}
+		if st := w.carriedOut(p.Proposed); st.Outcome != "defaults.spawn is worktree."+c.outcome {
+			t.Errorf("own values in %q: outcome %q", c.own, st.Outcome)
+		}
 	}
 }
 

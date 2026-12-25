@@ -163,6 +163,25 @@ func TestManagedDropInsFollowTheMainFileInNameOrder(t *testing.T) {
 	}
 }
 
+// Claude Code merges managed-settings.json first and then each drop-in over
+// it, so the last drop-in that sets a key decides.
+func TestAManagedDropInCountsOverTheMainFileAndALaterOneOverAnEarlier(t *testing.T) {
+	loc, root := testLocator(t)
+	writeFile(t, filepath.Join(loc.ManagedDir, "managed-settings.json"), `{"model":"main","outputStyle":"main","language":"main"}`)
+	writeFile(t, filepath.Join(loc.ManagedDir, "managed-settings.d", "10-a.json"), `{"model":"a","outputStyle":"a"}`)
+	writeFile(t, filepath.Join(loc.ManagedDir, "managed-settings.d", "20-b.json"), `{"model":"b"}`)
+	set, err := loc.Files(filepath.Join(root, "f"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := ReadEffective(set, "")
+	for key, want := range map[string]string{"model": `"b"`, "outputStyle": `"a"`, "language": `"main"`} {
+		if s, ok := e.Setting(key); !ok || string(s.Value) != want {
+			t.Errorf("%s is %s, want %s", key, s.Value, want)
+		}
+	}
+}
+
 func TestTheEntryDefaultsToItsSharedFileAndAFolderToItsLocalFile(t *testing.T) {
 	loc, root := testLocator(t)
 	entry, err := loc.Files(loc.Entry)
