@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "host": "studio",
-  "observed_at": "2026-12-31T09:30:00Z",
-  "truncated": false,
   "total": 2,
+  "truncated": false,
+  "observed_at": "2026-12-31T09:30:00Z",
   "rows": [
     {
       "id": "cse_1",

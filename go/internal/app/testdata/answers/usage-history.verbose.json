@@ -1,8 +1,8 @@
 {
   "schema": 2,
   "host": "studio",
-  "truncated": true,
   "total": 7,
+  "truncated": true,
   "rows": [
     {
       "id": 7,

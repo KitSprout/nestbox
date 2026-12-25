@@ -50,8 +50,8 @@ List the kept blocked items, newest first, without their content.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `total` | number | by default | how many rows match, those left out included |
+| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `rows` | list | by default | the kept items, newest first |
 | `rows[].id` | text | by default | the item, as nestbox blocked read takes it |
 | `rows[].kind` | text | by default | what it was, such as message |
@@ -369,8 +369,8 @@ List the daily record per folder, newest first.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `total` | number | by default | how many rows match, those left out included |
+| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `recording` | object | by default | the settings of this record |
 | `recording.on` | true or false | by default | whether the record is kept |
 | `recording.retention` | text or null | by default | how long rows are kept; null when they are not deleted |
@@ -391,8 +391,8 @@ List when each folder came online, went offline or changed otherwise, newest fir
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `total` | number | by default | how many rows match, those left out included |
+| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `recording` | object | by default | the settings of this record |
 | `recording.on` | true or false | by default | whether the record is kept |
 | `recording.retention` | text or null | by default | how long rows are kept; null when they are not deleted |
@@ -516,9 +516,9 @@ List the active sessions, or show one.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `observed_at` | time | by default | when this was read |
-| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `total` | number | by default | how many rows match, those left out included |
+| `truncated` | true or false | by default | whether rows were left out at the limit |
+| `observed_at` | time | by default | when this was read |
 | `rows` | list | by default | the sessions |
 | `rows[].id` | text | by default | the session's id, which it keeps |
 | `rows[].address` | text or null | by default | host/folder/number |
@@ -549,8 +549,8 @@ List the sessions history, newest first.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `total` | number | by default | how many rows match, those left out included |
+| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `rows` | list | by default | the rows, newest first |
 | `rows[].read_at` | time | by default | when the row was written |
 | `rows[].id` | text | by default | the session's id |
@@ -834,8 +834,8 @@ List recorded usage readings, newest first.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `total` | number | by default | how many rows match, those left out included |
+| `truncated` | true or false | by default | whether rows were left out at the limit |
 | `rows` | list | by default | the readings, newest first |
 | `rows[].id` | number | `--verbose` | the reading's number |
 | `rows[].trigger` | text | `--verbose` | record (by the interval) or direct (asked for) |

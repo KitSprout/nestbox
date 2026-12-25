@@ -1,8 +1,8 @@
 {
   "schema": 2,
   "host": "studio",
-  "truncated": false,
   "total": 2,
+  "truncated": false,
   "recording": {
     "on": true,
     "retention": "90d"

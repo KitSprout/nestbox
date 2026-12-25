@@ -62,9 +62,9 @@ func TestAFormSaysWhatEachFieldIsAndWhenItComes(t *testing.T) {
 			}
 		}
 	}
-	// The first form leaves a member out where the reply does.
+	// The first form is the reply as it is, a member left out included.
 	c.Schema, c.Verbose = 0, nil
-	if got := kinds(t, c); got["rows.note"] != "text, may be absent" || got["rows.until"] != "time or empty" || got["host"] != "" {
+	if got := kinds(t, c); got["shelves.note"] != "text, may be absent" || got["shelves.until"] != "time or empty" || got["host"] != "" {
 		t.Errorf("%v", got)
 	}
 }

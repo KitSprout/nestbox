@@ -71,12 +71,16 @@ func (c Command) Form() (*Form, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the JSON of nestbox %s: %w", c.Name, err)
 	}
-	have := func(name string) bool {
-		return slices.ContainsFunc(fields, func(x FormField) bool { return x.Name == name })
-	}
+	// What answers share comes first, whether the reply's type has it or the
+	// command line adds it.
 	var shared []FormField
 	share := func(name, kind, doc string, given bool) {
-		if given && !have(name) {
+		if at := slices.IndexFunc(fields, func(x FormField) bool { return x.Name == name }); at >= 0 {
+			if f.Shaped {
+				shared = append(shared, fields[at])
+				fields = slices.Delete(fields, at, at+1)
+			}
+		} else if given {
 			shared = append(shared, FormField{Name: name, From: name, Kind: kind, Doc: doc, None: json.RawMessage("null")})
 		}
 	}
@@ -148,10 +152,10 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 			return nil, fmt.Errorf("%s.%s has no json name or no doc", t, sf.Name)
 		}
 		x := FormField{Name: name, From: name, Doc: doc, Unread: sf.Tag.Get("unread"), None: none(sf.Type)}
-		if as := sf.Tag.Get("as"); as != "" {
+		if as := sf.Tag.Get("as"); as != "" && f.Shaped {
 			x.Name = as
 		}
-		if w := sf.Tag.Get("words"); w != "" {
+		if w := sf.Tag.Get("words"); w != "" && f.Shaped {
 			x.Words = map[string]string{}
 			for pair := range strings.SplitSeq(w, ",") {
 				from, to, _ := strings.Cut(pair, "=")
@@ -174,7 +178,7 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 		}
 		out = append(out, x)
 	}
-	if unread && !slices.ContainsFunc(out, func(x FormField) bool { return x.Name == NotRead }) {
+	if unread && f.Shaped && !slices.ContainsFunc(out, func(x FormField) bool { return x.Name == NotRead }) {
 		out = append(out, FormField{Name: NotRead, From: NotRead, Kind: notReadKind,
 			Doc: "the names of the fields of this object that could not be read; absent when all were"})
 	}
