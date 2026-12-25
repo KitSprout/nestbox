@@ -80,7 +80,7 @@ func TestHostLimitsListTheLimitsThatHoldHere(t *testing.T) {
 		t.Fatalf("limits %v", names)
 	}
 	text := status.Text(d, time.UTC, 0)
-	want := fmt.Sprintf("\n%d limits apply; run 'nestbox status --json' to list them.\n", len(names))
+	want := fmt.Sprintf("\n%d limits apply; run 'nestbox status --json --verbose' to list them.\n", len(names))
 	if !strings.Contains(text, want) || strings.Contains(text, "commands_bypass_confirmation") ||
 		strings.Contains(text, "Without a sandbox in effect") {
 		t.Fatalf("the full text does not count the limits in one line (%q):\n%s", want, text)

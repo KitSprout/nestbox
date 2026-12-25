@@ -234,7 +234,7 @@ func (b program) claudeRecords(t *testing.T, dir string) []fakeclaude.Record {
 
 // keeperRunning says whether a status document shows the keeper running.
 func (b program) keeperRunning(doc map[string]any) bool {
-	return path(doc, "host", "keeper", "state") == "running"
+	return path(doc, "keeper", "state") == "running"
 }
 
 // Waits of the scenarios, on the real clock: processes start and end in
@@ -616,6 +616,19 @@ func (m *host) statusJSON() (doc map[string]any, r result, ok bool) {
 		m.t.Fatalf("status --json is not JSON: %v\n%s", err, r)
 	}
 	return doc, r, true
+}
+
+// statusFile waits for run/status.json, the document as the warden holds it,
+// and reads it.
+func (m *host) statusFile() (doc map[string]any) {
+	m.t.Helper()
+	if !eventually(func() bool {
+		b, err := os.ReadFile(m.data("run", "status.json"))
+		return err == nil && json.Unmarshal(b, &doc) == nil
+	}) {
+		m.t.Fatal("no status file")
+	}
+	return doc
 }
 
 // waitStatus waits until status --json answers with the keeper running and

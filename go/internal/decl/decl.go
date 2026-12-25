@@ -420,9 +420,9 @@ type Command struct {
 	// describes, where names are not all that differs. verbose is --verbose,
 	// for a list whose rows depend on it.
 	Answer func(reply json.RawMessage, verbose bool) (any, error)
-	// Loose says the answer holds more than the form documents, which then
-	// comes with --verbose too.
-	Loose bool
+	// Loose are the objects, by their paths ("" for the answer itself), that
+	// hold more than the form documents, which then comes with --verbose too.
+	Loose []string
 	// JSONLines says the command prints one object of the form JSON for each
 	// line, and its lines have a version of their own in place of "schema";
 	// an option that makes it answer otherwise (logs --debug) is told in

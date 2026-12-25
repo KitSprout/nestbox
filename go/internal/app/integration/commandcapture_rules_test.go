@@ -544,7 +544,7 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 			bad("%s", b)
 		}
 	}
-	if isJSON && len(args) > 0 && args[0] == "status" && res.code == 0 {
+	if isJSON && len(args) > 0 && args[0] == "status" && res.code == 0 && slices.Contains(args, "-v") {
 		for _, b := range statusMembers(jsonText) {
 			bad("%s", b)
 		}

@@ -64,8 +64,8 @@ start time and duration, followed by its checks. The login is the real one, so i
 
 `expiring` is added with an expiry `--expire-in` from now, action remove. After the add: it is online; `folders
 --json` gives its expiry, a removal at the add's time plus `--expire-in` (5 seconds either side); the `folders` row
-shows `remove`; `status --json` gives the folder's `expires`; `status -v` names it. After `usage`, the run waits until
-`status --json` no longer lists it, up to the expiry plus a minute (the warden compares expiries with its clock every
+shows `remove`; `status --verbose --json` gives the folder's `expires`; `status -v` names it. After `usage`, the run waits until
+`status --verbose --json` no longer lists it, up to the expiry plus a minute (the warden compares expiries with its clock every
 minute and acts once the folder is idle) plus the online wait; then `events --all --json` holds `folder_expired` for
 it, `folders --json` no longer lists it, and its folder is still on disk.
 

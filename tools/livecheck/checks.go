@@ -76,15 +76,14 @@ func exitProblem(r Result, want int) []string {
 	return nil
 }
 
-// statusDoc is the part of status --json the run reads.
+// statusDoc is the part of status --json the run reads; the system service
+// comes with --verbose.
 type statusDoc struct {
-	Host struct {
-		Name          string `json:"name"`
-		SystemService struct {
-			Name       string `json:"name"`
-			Definition string `json:"definition"`
-		} `json:"system_service"`
-	} `json:"host"`
+	Host          string `json:"host"`
+	SystemService struct {
+		Name       string `json:"name"`
+		Definition string `json:"definition"`
+	} `json:"system_service"`
 	Folders []map[string]any `json:"folders"`
 	Events  []eventRow       `json:"events"`
 }
@@ -107,7 +106,7 @@ func parseStatus(s string) (statusDoc, error) {
 // folderState is a folder's state, "" when it is not listed.
 func (d statusDoc) folderState(short string) string {
 	for _, f := range d.Folders {
-		if f["short"] == short {
+		if f["folder"] == short {
 			s, _ := f["state"].(string)
 			if s == "" {
 				return "unknown"

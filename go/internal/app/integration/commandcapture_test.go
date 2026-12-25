@@ -156,7 +156,7 @@ func capTable() []capForm {
 		// Read-only forms first, on the host as staged.
 		{name: "status", runs: join(
 			both("status"), both("status", "-v"), both("status", "web"),
-			[]capRun{plain("status", "--plain"), failing([]int{exitError}, "status", "nosuch"),
+			[]capRun{plain("status", "--plain"), plain("status", "--json", "--fields", "folders.folder,folders.state,keeper"), failing([]int{exitError}, "status", "nosuch"),
 				failing([]int{exitError}, "status", "nosuch", "--json")}, atWidths("status", "-v"))},
 		{name: "events", runs: join(both("events"), levels("events", "--all"), []capRun{plain("events", "-q"),
 			failing([]int{exitUsage}, "events", "-q", "--json")}, atWidths("events"), atWidths("events", "--all"))},
@@ -588,10 +588,9 @@ func stageCapture(t *testing.T) *capStage {
 	// The first update check is done before any form runs, so every view
 	// shows its outcome.
 	if !eventually(func() bool {
-		doc, _, ok := m.statusJSON()
-		hostDoc, _ := doc["host"].(map[string]any)
-		upd, _ := hostDoc["claude_update"].(map[string]any)
-		return ok && upd["last_check_at"] != nil && upd["last_check_at"] != ""
+		r := m.command("update", "--json", "--fields", "claude_code.last_check_at")
+		var doc map[string]any
+		return r.code == 0 && json.Unmarshal([]byte(r.stdout), &doc) == nil && path(doc, "claude_code", "last_check_at") != nil
 	}) {
 		t.Fatalf("the first update check of Claude Code did not end\n%s", m.systemServiceOutput())
 	}

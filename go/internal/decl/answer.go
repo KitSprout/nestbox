@@ -96,9 +96,9 @@ type layer struct {
 	// shaped fills in what the reply leaves out and writes an empty text as
 	// null; without it the values are the reply's.
 	shaped bool
-	// loose adds the members the form does not have, as they are, at
-	// --verbose.
-	loose bool
+	// loose are the paths of the objects whose members that the form does not
+	// have are added, as they are, at --verbose.
+	loose []string
 }
 
 // object writes the members m of a reply's object, which is at the path
@@ -128,7 +128,7 @@ func (l layer) object(fields []FormField, m map[string]json.RawMessage, before s
 	if len(notRead) > 0 {
 		out = append(out, ordered{NotRead, notRead})
 	}
-	if l.loose && l.pick.Verbose && !l.pick.Named() {
+	if slices.Contains(l.loose, before) && l.pick.Verbose && !l.pick.Named() {
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			if !known[k] {
 				out = append(out, ordered{k, m[k]})

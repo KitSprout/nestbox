@@ -356,17 +356,17 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 			r.Stdout = "nestbox is installed. The entry is online as nb-live/entry in the Claude app.\n"
 			r.Stderr = "warning: ~/.local/bin/nestbox is another file (or cannot be read), so it was left as it is\n"
 		}
-	case line == "status --json":
+	case line == "status --verbose --json":
 		if !w.loaded[p.Label] {
 			r.Code, r.Stderr = 1, "error: the warden does not answer\n"
 			return r
 		}
-		doc := map[string]any{"host": map[string]any{"name": w.l.cfg.HostName,
-			"system_service": map[string]any{"name": p.Label, "definition": p.Plist}}}
+		doc := map[string]any{"schema": 2, "host": w.l.cfg.HostName,
+			"system_service": map[string]any{"name": p.Label, "definition": p.Plist}}
 		w.tickExpiry()
 		var folders []any
 		for short, st := range w.states {
-			row := map[string]any{"short": short, "state": st, "expires": nil}
+			row := map[string]any{"folder": short, "state": st, "expires": nil}
 			if f := w.listed[short]; f != nil && !f.expiresAt.IsZero() {
 				row["expires"] = map[string]any{"at": f.expiresAt, "action": f.action}
 			}

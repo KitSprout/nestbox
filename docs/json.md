@@ -671,33 +671,57 @@ List every nestbox settings key with its default, scope, confirmation, effect an
 
 Show the host, each folder and the open events that need you.
 
+With `--verbose` it is the whole status, and holds more parts of the host and of a folder than are listed here; those may change.
+
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
-| `host` | object | by default | the host |
-| `host.name` | text | by default | this host's name |
-| `host.summary` | text | by default | the host's own state: online when nestbox runs and the entry is online, else the entry's state |
-| `host.nestbox_version` | text | by default | the nestbox version that runs |
-| `host.observed_at` | time | by default | when this was read |
-| `host.claude_code` | object | by default | the Claude Code in use |
-| `host.claude_code.state` | text | by default | ok when it can be used |
-| `host.claude_code.reason` | text | by default | why it cannot; empty when it can |
-| `host.claude_code.version` | text | by default | its version |
-| `host.keeper` | object | by default | the process that keeps the services running |
-| `host.keeper.state` | text | by default | running when it answers |
-| `host.keeper.since` | time or null | by default | since when; null until it has answered |
-| `host.logins` | list | by default | the logins in use, as in nestbox login |
-| `host.logins[].state` | text | by default | valid, invalid or unknown |
-| `host.unread_messages` | object | by default | messages left lying in the inbox |
-| `host.unread_messages.count` | number | by default | how many messages have been unread for longer than inbox.unread_warn_after |
+| `host` | text | by default | this host's name |
+| `observed_at` | time | by default | when this was read |
+| `zone` | text | by default | the host's offset from UTC, as +08:00 |
+| `summary` | text | by default | the host's own state: online when nestbox runs and the entry is online, else the entry's state |
+| `nestbox_version` | text | by default | the nestbox version that runs |
+| `claude_code` | object | by default | the Claude Code in use |
+| `claude_code.state` | text | by default | ok when it can be used, unavailable or repairing |
+| `claude_code.reason` | text or null | by default | why it cannot; null when it can |
+| `claude_code.version` | text or null | by default | its version; null when there is none |
+| `claude_code.pending_version` | text or null | by default | the version being brought in; null when there is none |
+| `claude_code.rollout` | text or null | by default | how far that is: canary (one folder first), rollout (every folder) or rollback; null when there is none |
+| `keeper` | object | by default | the process that keeps the services running |
+| `keeper.state` | text | by default | running when it answers |
+| `keeper.since` | time or null | by default | since when; null until it has answered |
+| `logins` | list | by default | the logins in use, as in nestbox login |
+| `logins[].state` | text | by default | valid, invalid or unknown |
+| `logins[].expires` | object | by default | the span in which it ends |
+| `logins[].expires.earlier` | time or null | by default | the earliest time |
+| `logins[].expires.later` | time or null | by default | the latest time |
+| `logins[].expires.not_read` | list of text, may be absent | by default | the names of the fields of this object that could not be read; absent when all were |
+| `logins[].account_changed` | true or false | by default | whether the account is another one than before |
+| `logins[].source` | text | `--verbose` | what told it |
+| `logins[].read_at` | time or null | `--verbose` | when it was read |
+| `unread_messages` | object or null | by default | messages left lying in the inbox |
+| `unread_messages.count` | number | by default | how many messages have been unread for longer than inbox.unread_warn_after |
+| `unread_messages.per_target` | object of number | `--verbose` | how many of them are for each address |
+| `long_claimed_messages` | number or null | by default | how many messages have been claimed for longer than inbox.claim_warn_after |
+| `late_reports` | number or null | by default | how many extensions did not get their report in time |
+| `late_report_extensions` | list of text | `--verbose` | their names |
+| `pending_changes` | number or null | by default | how many changes wait for your answer |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `folders` | list | by default | the entry first, then each listed folder |
-| `folders[].short` | text | by default | the folder's short name |
+| `folders[].folder` | text | by default | the folder's short name |
 | `folders[].state` | text | by default | online, starting, down, disabled, missing, needs_action or unknown |
 | `folders[].reason` | text or null | by default | why, as a code such as unreachable or login_invalid, or as exit 1 |
-| `folders[].version` | text or null | by default | the Claude Code version its service runs |
+| `folders[].limited` | true or false | by default | whether it was judged online by its process and a probe alone, nothing else being readable |
+| `folders[].claude_version` | text or null | by default | the Claude Code version its service runs |
 | `folders[].pending_version` | text or null | by default | the version it goes to once it is idle |
+| `folders[].other_nestbox_version` | text or null | by default | another nestbox version its service still runs; null when it runs this one |
 | `folders[].needs_restart` | true or false | by default | whether a change waits for its restart |
-| `folders[].other_nestbox_version` | text | by default | another nestbox version its service still runs; empty when it runs this one |
+| `folders[].pending_action` | object or null | by default | what waits until the folder is idle |
+| `folders[].pending_action.action` | text | by default | restart, apply (a change of its start options) or another |
+| `folders[].pending_action.reason` | text or null | by default | why, as a code |
+| `folders[].pending_action.waiting_for` | text | by default | idle, or hold while something keeps the service stopped |
+| `folders[].pending_action.since` | time | by default | since when it waits |
+| `folders[].settings_rolled_back` | true or false | by default | whether its service went back to the start options before, the new ones having failed |
 | `folders[].last_restart` | object or null | by default | its last restart |
 | `folders[].last_restart.at` | time | by default | when |
 | `folders[].last_restart.reason` | text | by default | why, as a code such as requested or exited |
@@ -712,21 +736,25 @@ Show the host, each folder and the open events that need you.
 | `folders[].sessions[].title` | text or null | by default | its title |
 | `folders[].sessions[].activity` | text | by default | as in nestbox sessions |
 | `folders[].sessions[].last_signal_at` | time or null | by default | when it last told of itself |
-| `folders[].observed_at` | time | by default | when this was read |
-| `events` | list | by default | the open events, as in nestbox events |
+| `folders[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `events` | list or null | by default | the open events, as in nestbox events; null when they could not be read |
 | `events[].id` | text | by default | the event, as nestbox events ack takes it |
 | `events[].code` | text | by default | what happened; docs/events.md lists the codes |
 | `events[].kind` | text | by default | action (it needs you), record, or unknown for a code this version does not have |
 | `events[].folder` | text or null | by default | the folder it is about; null for the host |
 | `events[].what` | text | by default | what happened, as a sentence |
 | `events[].todo` | text or null | by default | what to do, as a sentence; null when nothing |
-| `events[].brief` | text or null | by default | the event in a few words; null for a record |
+| `events[].brief` | text or null | `--verbose` | the event in a few words; null for a record |
 | `events[].needs_user` | true or false | by default | whether it waits for you now |
 | `events[].state` | text | by default | open, closed, acknowledged, record for a record, or unknown |
 | `events[].created_at` | time | by default | when it began |
 | `events[].updated_at` | time | by default | when it last changed |
 | `events[].closed_at` | time or null | by default | when it was closed |
 | `events[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or terminal |
+| `limits` | list | `--verbose` | the marked limits that hold on this host |
+| `limits[].name` | text | `--verbose` | its name; docs/limits.md lists them all |
+| `limits[].text` | text | `--verbose` | the rule and what holds instead |
+| `sources` | object of object | `--verbose` | where each value was read from (source) and when (read_at), by its name: summary, or folders.\<name>.state for a folder's |
 
 ## `nestbox time --json`
 

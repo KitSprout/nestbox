@@ -37,6 +37,6 @@ evt-4  hook_broken  docs  open  <time>  The hook program does not run (its self-
 evt-3  folder_down  docs  open  <time>  Not online since <time> (exit 1, last output "Error: Remote Control could not reach the service host"); nestbox keeps restarting it.
 evt-2  session_open_failed  web  open  <time>  Could not start (Bridge session failed: Process exited with error).
 2> 
-2> <n> limits apply; run 'nestbox status --json' to list them.
+2> <n> limits apply; run 'nestbox status --json --verbose' to list them.
 2> 3 pending changes; run 'nestbox changes' to answer them.
 [exit 0]

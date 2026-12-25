@@ -1161,7 +1161,7 @@ The host, its folders and the events that need you.
 
 ### `nestbox status [<name>] [-v]`
 
-Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json shows all, with where and when each was read); \<name> shows one folder.
+Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); \<name> shows one folder.
 
 STATE is online, starting, down, disabled, missing (the path does not exist), needs_action (a cause only you can clear) or unknown (the state could not be read). REASON gives the cause in a few words, and EVENTS counts the folder's open events; `nestbox events` says what to do about them.
 

@@ -27,10 +27,10 @@ func standIn(t *testing.T, dir string) string {
 	write(t, exe, `#!/bin/sh
 echo "$*" >>"`+dir+`/asked"
 case "$*" in
-"status --json") echo '{"host":{"name":"studio","nestbox_version":"0.3.0","claude_code":{"version":"2.1.353"}},"folders":[{"short":"web","memory_mb":536}]}' ;;
-"folders states "*) echo '{"states":[{"folder":"web","from":"2026-12-21T04:00:00Z","reason":null,"state":"online","until":null}]}' ;;
-"folders history "*) echo '{"days":[{"day":"2026-12-21","folder":"web","restarts":2,"unplanned_restarts":1}]}' ;;
-"events "*) echo '{"events":[{"kind":"record","brief":"setup complete","started_at":"2026-12-21T05:00:00Z","ended_at":"2026-12-21T05:00:00Z"}]}' ;;
+"status --json") echo '{"schema":2,"host":"studio","nestbox_version":"0.3.0","claude_code":{"version":"2.1.353"},"folders":[{"folder":"web","memory_mb":536}]}' ;;
+"folders states "*) echo '{"schema":2,"rows":[{"folder":"web","since":"2026-12-21T04:00:00Z","reason":null,"state":"online","until":null}]}' ;;
+"folders history "*) echo '{"schema":2,"rows":[{"day":"2026-12-21","folder":"web","restarts":2,"unplanned_restarts":1}]}' ;;
+"events "*) echo '{"schema":2,"rows":[{"kind":"record","created_at":"2026-12-21T05:00:00Z","closed_at":null}]}' ;;
 "diag perf "*) echo 'error: the logs could not be read' >&2; exit 1 ;;
 esac
 `)
@@ -59,7 +59,7 @@ func TestEverySourceIsReadAndTheOnesMissingAreNamed(t *testing.T) {
 	write(t, o.tests, `{"schema":2}`)
 
 	s := collect(context.Background(), o, noon.AddDate(0, 0, -7), noon)
-	if s.status == nil || s.status.Host.Name != "studio" || len(s.states) != 1 || len(s.history) != 1 || len(s.events) != 1 {
+	if s.status == nil || s.status.Host != "studio" || len(s.states) != 1 || len(s.history) != 1 || len(s.events) != 1 {
 		t.Errorf("nestbox's answers: %+v", s)
 	}
 	if want := time.Date(2026, 12, 21, 4, 0, 0, 0, time.UTC); !s.from.Equal(want) {
@@ -93,6 +93,17 @@ func TestTheHookOutcomesAreTheOnesTheProgramWrites(t *testing.T) {
 	source := strings.Join(strings.Fields(string(b)), " ")
 	if want := fmt.Sprintf("Sent = %q Spooled = %q Refused = %q Failed = %q )", hookSent, hookKept, hookRefused, hookFailed); !strings.Contains(source, want) {
 		t.Errorf("logx does not have %s", want)
+	}
+}
+
+// An answer of a form this tool does not read is an error, not an empty page.
+func TestANestboxThatAnswersInAnotherFormIsNamed(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "nestbox")
+	write(t, exe, "#!/bin/sh\necho '{\"schema\":1,\"host\":{\"name\":\"studio\"},\"folders\":[]}'\n")
+	s := collect(context.Background(), options{nestbox: exe, data: dir, perf: "x", tests: "x"}, ago(time.Hour), noon)
+	if s.status != nil || len(s.missing) == 0 || !strings.Contains(s.missing[0], "answers in form 1") {
+		t.Errorf("missing %q, status %+v", s.missing, s.status)
 	}
 }
 

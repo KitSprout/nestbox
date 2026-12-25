@@ -64,8 +64,8 @@ func asWritten(t *testing.T, answer []byte) string {
 }
 
 // more are the further replies of a query whose answer has more than one shape:
-// settings about one folder.
-var more = map[string][]string{"settings": {"settings-one"}}
+// settings about one folder, and a status of which much could not be read.
+var more = map[string][]string{"settings": {"settings-one"}, "status": {"status-unread"}}
 
 // local are the queries whose answer is not made of a reply; tests of the
 // command line hold them to their form.
@@ -152,7 +152,7 @@ func checkAnswers(t *testing.T, c decl.Command, name string, reply []byte) {
 		file    string
 		verbose bool
 	}{{".json", false}, {".verbose.json", true}} {
-		if level.verbose && len(c.Verbose) == 0 && !c.Loose {
+		if level.verbose && len(c.Verbose) == 0 {
 			continue // it adds nothing
 		}
 		args := append(strings.Fields(c.Name), "--json")

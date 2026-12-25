@@ -96,7 +96,7 @@ func expiryProblems(f folderRow, r Result, in time.Duration) []string {
 // statusExpiry is a folder's expires member in status --json.
 func statusExpiry(d statusDoc, short string) map[string]any {
 	for _, f := range d.Folders {
-		if f["short"] == short {
+		if f["folder"] == short {
 			m, _ := f["expires"].(map[string]any)
 			return m
 		}
@@ -121,7 +121,7 @@ func rowWith(plain, name, word, what string) []string {
 func (l *live) expiryStep() step {
 	return step{name: "the expiry of " + expireName + " passes", action: (*live).expiryPassed,
 		plan: []string{
-			fmt.Sprintf("wait until %s status --json no longer lists %s: up to the expiry, plus %s (the warden's", l.p.Bin, expireName, expiryRecheck),
+			fmt.Sprintf("wait until %s status --verbose --json no longer lists %s: up to the expiry, plus %s (the warden's", l.p.Bin, expireName, expiryRecheck),
 			"  check of expiries), plus the online wait (it acts once the folder is idle and its service has stopped)",
 			"check: " + l.p.Bin + " events --all --json holds folder_expired for " + expireName,
 			"check: " + l.p.Bin + " folders --json no longer lists it; " + l.p.Expire + " is still on disk",

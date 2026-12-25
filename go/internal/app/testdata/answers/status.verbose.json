@@ -1,0 +1,178 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "observed_at": "2026-12-31T09:30:00Z",
+  "zone": "+08:00",
+  "summary": "online",
+  "nestbox_version": "1.0.0",
+  "claude_code": {
+    "state": "ok",
+    "reason": null,
+    "version": "2.1.352",
+    "pending_version": "2.1.353",
+    "rollout": "canary"
+  },
+  "keeper": {
+    "state": "running",
+    "since": "2026-12-31T08:00:00Z"
+  },
+  "logins": [
+    {
+      "state": "valid",
+      "expires": {
+        "earlier": null,
+        "later": null,
+        "not_read": [
+          "earlier",
+          "later"
+        ]
+      },
+      "account_changed": false,
+      "source": "claude auth status",
+      "read_at": "2026-12-31T09:00:00Z"
+    }
+  ],
+  "unread_messages": {
+    "count": 2,
+    "per_target": {
+      "studio/web": 2
+    }
+  },
+  "long_claimed_messages": 1,
+  "late_reports": 1,
+  "late_report_extensions": [
+    "post"
+  ],
+  "pending_changes": 3,
+  "not_read": [
+    "claude_logs_outside"
+  ],
+  "folders": [
+    {
+      "folder": "entry",
+      "state": "online",
+      "reason": null,
+      "limited": false,
+      "claude_version": "2.1.352",
+      "pending_version": null,
+      "other_nestbox_version": null,
+      "needs_restart": false,
+      "pending_action": null,
+      "settings_rolled_back": false,
+      "last_restart": null,
+      "expires": null,
+      "memory_mb": 300,
+      "logs_mb": 12,
+      "sessions": [],
+      "not_read": [],
+      "adding": null,
+      "can_bypass_confirmation": false,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "new_computer": false,
+      "sandbox": {
+        "in_effect": false,
+        "source": null
+      }
+    },
+    {
+      "folder": "web",
+      "state": "needs_action",
+      "reason": "login_invalid",
+      "limited": false,
+      "claude_version": null,
+      "pending_version": "2.1.353",
+      "other_nestbox_version": "0.9.0",
+      "needs_restart": true,
+      "pending_action": {
+        "action": "restart",
+        "reason": "update",
+        "waiting_for": "hold",
+        "since": "2026-12-31T09:00:00Z"
+      },
+      "settings_rolled_back": false,
+      "last_restart": {
+        "at": "2026-12-31T08:00:00Z",
+        "reason": "requested"
+      },
+      "expires": {
+        "at": "2027-01-31T08:00:00Z",
+        "action": "disable"
+      },
+      "memory_mb": null,
+      "logs_mb": 12,
+      "sessions": [
+        {
+          "id": "cse_1",
+          "address": "studio/web/1",
+          "title": null,
+          "activity": "working",
+          "last_signal_at": "2026-12-31T09:29:00Z"
+        }
+      ],
+      "not_read": [
+        "memory_mb",
+        "sandbox",
+        "claude_version"
+      ],
+      "adding": null,
+      "can_bypass_confirmation": false,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "new_computer": false,
+      "sandbox": null
+    }
+  ],
+  "events": [
+    {
+      "id": "evt-9",
+      "code": "folder_down",
+      "kind": "action",
+      "folder": "web",
+      "what": "The folder is offline.",
+      "todo": "Look at its log.",
+      "brief": "down: exit 1",
+      "needs_user": true,
+      "state": "open",
+      "created_at": "2026-12-31T09:00:00Z",
+      "updated_at": "2026-12-31T09:05:00Z",
+      "closed_at": null,
+      "marked_by": null
+    }
+  ],
+  "limits": [
+    {
+      "name": "no_active_notification",
+      "text": "nestbox has no channel of its own."
+    }
+  ],
+  "sources": {
+    "folders.web.claude_version": {
+      "source": "status",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
+    "folders.web.folder": {
+      "source": "status",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
+    "folders.web.state": {
+      "source": "status",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
+    "host": {
+      "source": "status",
+      "read_at": "2026-12-31T09:30:00Z"
+    },
+    "summary": {
+      "source": "status",
+      "read_at": "2026-12-31T09:30:00Z"
+    }
+  },
+  "claude_logs_outside": null,
+  "claude_update": {
+    "mode": "auto",
+    "rollout": "canary",
+    "waiting": "2.1.353"
+  },
+  "entry_sender_only": false
+}

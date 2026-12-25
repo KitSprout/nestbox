@@ -363,9 +363,9 @@ func (l *live) madeDirs() []string {
 	return d
 }
 
-// status reads status --json; ok is false when it did not answer.
+// status reads status --verbose --json; ok is false when it did not answer.
 func (l *live) status(ctx context.Context) (statusDoc, Result, bool) {
-	r := l.nestbox(ctx, false, false, false, "status", "--json")
+	r := l.nestbox(ctx, false, false, false, "status", "--verbose", "--json")
 	if r.Problem != "" || r.Code != 0 {
 		return statusDoc{}, r, false
 	}
@@ -421,11 +421,11 @@ func (l *live) afterInstall(r Result) []string {
 	case !ok:
 		out = append(out, "status --json did not answer after install")
 	default:
-		if d.Host.SystemService.Name != l.p.Label {
-			out = append(out, fmt.Sprintf("the status names the system service %q, not %s", d.Host.SystemService.Name, l.p.Label))
+		if d.SystemService.Name != l.p.Label {
+			out = append(out, fmt.Sprintf("the status names the system service %q, not %s", d.SystemService.Name, l.p.Label))
 		}
-		if d.Host.Name != l.cfg.HostName {
-			out = append(out, fmt.Sprintf("the status names the host %q, not %s", d.Host.Name, l.cfg.HostName))
+		if d.Host != l.cfg.HostName {
+			out = append(out, fmt.Sprintf("the status names the host %q, not %s", d.Host, l.cfg.HostName))
 		}
 	}
 	if _, err := os.Stat(l.p.Plist); err != nil {

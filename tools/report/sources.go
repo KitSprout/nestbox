@@ -39,23 +39,27 @@ type sources struct {
 	useGaps []string
 }
 
+// answerForm is the form of nestbox's answers in JSON that this tool reads.
+const answerForm = 2
+
 type hostStatus struct {
-	Host struct {
-		Name    string `json:"name"`
-		Version string `json:"nestbox_version"`
-		Claude  struct {
-			Version string `json:"version"`
-		} `json:"claude_code"`
-	} `json:"host"`
-	Folders []struct {
-		Short    string  `json:"short"`
-		MemoryMB float64 `json:"memory_mb"`
-	} `json:"folders"`
+	Schema  int    `json:"schema"`
+	Host    string `json:"host"`
+	Version string `json:"nestbox_version"`
+	Claude  struct {
+		Version string `json:"version"`
+	} `json:"claude_code"`
+	Folders []folderNow `json:"folders"`
+}
+
+type folderNow struct {
+	Folder   string  `json:"folder"`
+	MemoryMB float64 `json:"memory_mb"`
 }
 
 type folderState struct {
 	Folder string     `json:"folder"`
-	From   time.Time  `json:"from"`
+	Since  time.Time  `json:"since"`
 	Until  *time.Time `json:"until"` // nil: it lasts
 	State  string     `json:"state"`
 	Reason string     `json:"reason"`
@@ -70,9 +74,8 @@ type folderDay struct {
 
 type event struct {
 	Kind      string    `json:"kind"`
-	StartedAt time.Time `json:"started_at"`
-	EndedAt   string    `json:"ended_at"`
-	Brief     string    `json:"brief"`
+	CreatedAt time.Time `json:"created_at"`
+	ClosedAt  string    `json:"closed_at"` // "": it is open, or a record
 }
 
 // op is one kind of request the warden answered.
@@ -187,24 +190,23 @@ func collect(ctx context.Context, o options, since, now time.Time) *sources {
 			s.useGaps = append(s.useGaps, what)
 		}
 	}
-	var status hostStatus
-	if err := askNestbox(ctx, o.nestbox, &status, "status", "--json"); err != nil {
+	status, err := askStatus(ctx, o.nestbox)
+	if err != nil {
 		miss("the host's status", err)
 	} else {
-		s.status = &status
-		var states struct{ States []folderState }
+		s.status = status
+		var states struct{ Rows []folderState }
 		gap("when folders were online", ask("when folders were online", &states, "folders", "states", "--since", back, "--limit", "0"))
-		var history struct{ Days []folderDay }
+		var history struct{ Rows []folderDay }
 		gap("the restarts", ask("the restarts", &history, "folders", "history", "--since", back, "--limit", "0"))
-		var events struct{ Events []event }
+		var events struct{ Rows []event }
 		gap("the events", ask("the events", &events, "events", "--all", "--limit", "0"))
 		_ = ask("the request timings", &s.ops, "diag", "perf", "--since", back)
-		s.states, s.history, s.events = states.States, history.Days, events.Events
+		s.states, s.history, s.events = states.Rows, history.Rows, events.Rows
 		if first := firstRecord(s.states); first.After(since) {
 			s.from = first
 		}
 	}
-	var err error
 	s.hooks, err = readHooks(filepath.Join(o.data, "logs", "hooks"), s.from)
 	miss("the hooks", err)
 	if s.status != nil {
@@ -225,11 +227,29 @@ func collect(ctx context.Context, o options, since, now time.Time) *sources {
 func firstRecord(states []folderState) time.Time {
 	var first time.Time
 	for _, st := range states {
-		if first.IsZero() || st.From.Before(first) {
-			first = st.From
+		if first.IsZero() || st.Since.Before(first) {
+			first = st.Since
 		}
 	}
 	return first
+}
+
+// askStatus reads the host's status. An answer of another form is an error:
+// its members have other names, and would read as nothing.
+func askStatus(ctx context.Context, exe string) (*hostStatus, error) {
+	b := json.RawMessage{}
+	if err := askNestbox(ctx, exe, &b, "status", "--json"); err != nil {
+		return nil, err
+	}
+	var form struct{ Schema int }
+	if err := json.Unmarshal(b, &form); err != nil {
+		return nil, err
+	}
+	if form.Schema != answerForm {
+		return nil, fmt.Errorf("the installed nestbox answers in form %d, and this tool reads form %d", form.Schema, answerForm)
+	}
+	s := new(hostStatus)
+	return s, json.Unmarshal(b, s)
 }
 
 func askNestbox(ctx context.Context, exe string, into any, args ...string) error {

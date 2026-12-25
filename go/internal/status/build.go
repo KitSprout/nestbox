@@ -70,7 +70,7 @@ func Build(c core.Core) Doc {
 	hostDefaults(c, m, doc.Folders, now)
 	doc.Host = m.fields
 
-	doc.Events = openEvents(c)
+	doc.Events, doc.EventsUnread = openEvents(c)
 	return doc
 }
 
@@ -175,8 +175,8 @@ func hostDefaults(c core.Core, s *section, folders []map[string]any, now time.Ti
 
 // limit is one stated limit that holds on this host.
 type limit struct {
-	Name string `json:"name"`
-	Text string `json:"text"`
+	Name string `json:"name" doc:"its name; docs/limits.md lists them all"`
+	Text string `json:"text" doc:"the rule and what holds instead"`
 }
 
 // limits lists the declared limits that hold here: those of this
@@ -212,16 +212,17 @@ func claudeBelow(c core.Core, below string) bool {
 }
 
 // openEvents lists the open events the user sees in status, which are the
-// events that need the user. Records are seen only on query.
-func openEvents(c core.Core) []EventItem {
+// events that need the user, and says whether they could not be read. Records
+// are seen only on query.
+func openEvents(c core.Core) (items []EventItem, unread bool) {
 	out := []EventItem{}
 	if c.Events() == nil {
-		return out
+		return out, false
 	}
 	evs, err := c.Events().Open(context.Background())
 	if err != nil {
 		c.Log().WarnErr("status.events", err, "the open events could not be read for the status")
-		return out
+		return out, true
 	}
 	var actions []events.Event
 	for _, e := range evs {
@@ -229,7 +230,7 @@ func openEvents(c core.Core) []EventItem {
 			actions = append(actions, e)
 		}
 	}
-	return itemsNewestFirst(actions)
+	return itemsNewestFirst(actions), false
 }
 
 // hasFolder tells whether the document has the folder.
@@ -249,7 +250,8 @@ func onlyFolder(d Doc, short string) Doc {
 	if short == "" {
 		return d
 	}
-	out := Doc{Schema: d.Schema, Host: d.Host, Folders: []map[string]any{}, Events: []EventItem{}, Sources: map[string]Source{}}
+	out := Doc{Schema: d.Schema, Host: d.Host, Folders: []map[string]any{}, Events: []EventItem{}, Sources: map[string]Source{},
+		EventsUnread: d.EventsUnread}
 	for _, f := range d.Folders {
 		if f["short"] == short {
 			out.Folders = append(out.Folders, f)

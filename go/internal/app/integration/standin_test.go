@@ -44,7 +44,7 @@ func (m *host) waitLoginRead() {
 	m.t.Helper()
 	if !eventually(func() bool {
 		doc, _, ok := m.statusJSON()
-		logins, _ := path(doc, "host", "logins").([]any)
+		logins, _ := path(doc, "logins").([]any)
 		return ok && len(logins) == 1 && path(logins[0], "state") == "valid"
 	}) {
 		m.t.Fatalf("the login was never read valid\n%s", m.logLines("login"))
