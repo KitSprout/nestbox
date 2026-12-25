@@ -229,10 +229,11 @@ func TestTheMarksOfAFolderAreItsWhy(t *testing.T) {
 		fol("a", "online", map[string]any{"limited": true, "needs_restart": true}),
 		fol("b", "online", map[string]any{"pending_action": map[string]any{"action": "restart", "waiting_for": "hold"}, "settings_rolled_back": true}),
 		fol("c", "online", map[string]any{"pending_action": map[string]any{"action": "restart", "waiting_for": "idle"}, "version": "unknown"}),
-		fol("d", "online", map[string]any{"limited": false})}}
+		fol("d", "online", map[string]any{"limited": false}),
+		fol("e", "online", map[string]any{"other_nestbox_version": "1.3.0"})}}
 	got := lines(status.DefaultText(d, time.UTC, "", 0))
 	for i, want := range []string{"a  online  0  -  -  limited, restart needed", "b  online  0  -  -  held: restart, settings fell back",
-		"c  online  0  -  -  Claude Code unknown", "d  online  0  -  -  -"} {
+		"c  online  0  -  -  Claude Code unknown", "d  online  0  -  -  -", "e  online  0  -  -  nestbox 1.3.0"} {
 		if got[3+i] != want {
 			t.Errorf("line %q, want %q", got[3+i], want)
 		}

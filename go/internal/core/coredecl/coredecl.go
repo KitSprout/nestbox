@@ -269,7 +269,9 @@ var commands = []decl.Command{
 		Details: "With `update.claude` and `update.nestbox` on auto, a new version is checked for every " +
 			"`update.check_interval`, verified, and taken by itself; a version that fails is rolled back. Set to " +
 			"off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's " +
-			"own setting `autoUpdatesChannel`.",
+			"own setting `autoUpdatesChannel`.\n\n" +
+			"After an update of nestbox every service comes onto the new version by itself once it is idle; " +
+			"until then the folders it still waits for are named here and in `nestbox version`.",
 		Synopsis: "nestbox update", Kind: decl.CommandQuery, Op: OpUpdate, Group: "update",
 		Render: renderJSON, Help: "Show the versions, the channel and the update state of Claude Code and nestbox."},
 	{Name: "update run", Brief: "check and update Claude Code and nestbox now",
@@ -278,7 +280,7 @@ var commands = []decl.Command{
 			{Line: "nestbox update run --now --no-trial", Doc: "Take a new version as fast as it goes, interrupting turns in progress."},
 		},
 		Details: "The command returns once the checks have started; the result shows in `nestbox update`, and a problem " +
-			"in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a " +
+			"in `nestbox events`. Every service moves to the new version of either program by itself once it is idle, or at once, one at a " +
 			"time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds " +
 			"waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is " +
 			"tried on one folder first all the same.",

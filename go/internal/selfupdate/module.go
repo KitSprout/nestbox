@@ -14,8 +14,10 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -456,6 +458,16 @@ func (m *Module) setVersion(name, st, reason, sha string) {
 // status gives host.nestbox_update.
 func (m *Module) status(b *statusdoc.Builder) {
 	b.Host("nestbox_update", m.updateState(), "nestbox updates")
+	behind := m.behind()
+	for _, folder := range m.c.Facts().Folders() {
+		v := ""
+		if slices.Contains(behind, folder) {
+			if v = m.otherVersion(folder); v == "" {
+				v = m.st.PrevWarden // it ends, and the spec held is the new one
+			}
+		}
+		b.Folder(folder, "other_nestbox_version", v, "the service's launch spec")
+	}
 }
 
 // updateState is host.nestbox_update.
@@ -469,7 +481,7 @@ func (m *Module) updateState() map[string]any {
 	to, done := m.switching()
 	return map[string]any{"mode": mode, "last_check_at": stamp(m.st.LastCheck),
 		"last_outcome": outcome, "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning(),
-		"switching_to": to, "switching_done_at": stamp(done)}
+		"switching_to": to, "switching_done_at": stamp(done), "other_version_in": m.behind()}
 }
 
 // mode is the update mode in effect: off on a build without a release key.
@@ -554,6 +566,9 @@ func (m *Module) stateWords() string {
 	}
 	if to, done := m.switching(); to != "" {
 		return switchWords(done)
+	}
+	if folders := m.behind(); len(folders) > 0 {
+		return api.OtherVersionWords(folders)
 	}
 	if m.st.LastCheck.IsZero() {
 		return "not checked yet"

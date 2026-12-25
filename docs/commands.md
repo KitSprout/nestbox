@@ -1202,6 +1202,8 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 
 With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.
 
+After an update of nestbox every service comes onto the new version by itself once it is idle; until then the folders it still waits for are named here and in `nestbox version`.
+
 Kind: query.
 
 ```console
@@ -1213,7 +1215,7 @@ $ nestbox update
 
 Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).
 
-The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.
+The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.
 
 Kind: action.
 

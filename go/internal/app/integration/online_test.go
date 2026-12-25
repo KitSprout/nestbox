@@ -226,7 +226,7 @@ func TestACrashLoopIsRetriedWithGrowingDelays(t *testing.T) {
 
 // alive reports whether pid is a live process, not one waiting to be
 // reaped.
-func alive(pid int) bool { return !zombie(pid) }
+func alive(pid int) bool { return syscall.Kill(pid, 0) == nil && !zombie(pid) }
 
 // A fresh install starts the system service first and verifies Claude Code after it:
 // the entry comes online without the system service being restarted.

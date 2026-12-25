@@ -186,6 +186,16 @@ func (h *Harness) Restart() {
 	h.start()
 }
 
+// RestartKeeper ends the warden and the keeper and starts both again, as after
+// a reboot or once the keeper has replaced itself: no service runs, and the
+// keeper holds the specs of before.
+func (h *Harness) RestartKeeper() {
+	h.T.Helper()
+	h.W.Close()
+	h.Keeper.StartAgain()
+	h.start()
+}
+
 // Settle runs the loop until nothing is queued.
 func (h *Harness) Settle() {
 	h.T.Helper()

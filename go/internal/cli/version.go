@@ -29,19 +29,22 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unexpected argument %q", p.Args[0])
 	}
-	to, done := switching(r)
+	sw := switching(r)
 	if r.JSON {
 		return r.EmitJSON(VersionForm{Version: r.Env.Version, Test: r.Env.TestBuild, Words: r.OwnWords,
-			SwitchForm: api.SwitchForm{SwitchingTo: to, SwitchingDoneAt: done}, Schema: console.Schema})
+			SwitchForm: sw, Schema: console.Schema})
 	}
 	line := "nestbox " + r.Env.Version
-	if to != "" {
-		line += " (" + to + " switching, "
-		if at, err := time.Parse(time.RFC3339, done); err == nil {
+	switch {
+	case sw.SwitchingTo != "":
+		line += " (" + sw.SwitchingTo + " switching, "
+		if at, err := time.Parse(time.RFC3339, sw.SwitchingDoneAt); err == nil {
 			line += "done about " + at.In(r.Zone).Format("15:04") + ")"
 		} else {
 			line += "waiting for idle folders)"
 		}
+	case len(sw.OtherVersionIn) > 0:
+		line += " (" + api.OtherVersionWords(sw.OtherVersionIn) + ")"
 	}
 	r.Out.Line(0, 0, line)
 	return api.ExitOK
@@ -52,39 +55,41 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 const versionAskTimeout = time.Second
 
 // switching asks the warden which newer version this host is switching to
-// and when that should be done, as update reports them; "" when none, when
-// the warden does not answer in time, or when this program is that version.
-func switching(r *console.Run) (to, done string) {
+// and when that should be done, as update reports them, and which folders'
+// services still run another version; empty when none, when the warden does
+// not answer in time, or, for the switch, when this program is that version.
+func switching(r *console.Run) api.SwitchForm {
+	none := api.SwitchForm{OtherVersionIn: []string{}}
 	if r.Env.Client == nil || !releases.ValidVersion(r.Env.Version) {
-		return "", ""
+		return none
 	}
-	type answer struct{ To, Done string }
-	got := make(chan answer, 1)
+	got := make(chan api.SwitchForm, 1)
 	go func() {
-		var a answer
+		a := none
 		defer func() { got <- a }()
 		resp, err := r.Call("update", struct{}{})
 		if err != nil || !resp.OK {
 			return
 		}
-		var parts map[string]struct {
-			To   string `json:"switching_to"`
-			Done string `json:"switching_done_at"`
-		}
+		var parts map[string]api.SwitchForm
 		if json.Unmarshal(updateFields(resp.Data), &parts) == nil {
-			a = answer{parts["nestbox"].To, parts["nestbox"].Done}
+			a = parts["nestbox"]
 		}
 	}()
 	t := r.Env.Clock.NewTimer(versionAskTimeout)
 	defer t.Stop()
 	select {
 	case a := <-got:
-		if releases.ValidVersion(a.To) && releases.Compare(a.To, r.Env.Version) > 0 {
-			return a.To, a.Done
+		if a.OtherVersionIn == nil { // a warden that does not name them
+			a.OtherVersionIn = none.OtherVersionIn
 		}
+		if !releases.ValidVersion(a.SwitchingTo) || releases.Compare(a.SwitchingTo, r.Env.Version) <= 0 {
+			a.SwitchingTo, a.SwitchingDoneAt = "", ""
+		}
+		return a
 	case <-t.C():
 	}
-	return "", ""
+	return none
 }
 
 // runSetup runs install or uninstall through the program's setup steps.

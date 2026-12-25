@@ -62,13 +62,9 @@ func (s Services) CancelWait(folder string, kind whenidle.ActionKind, name strin
 // assembled again and sent to the keeper when they differ.
 func (s Services) InvalidateSpecs() { s.h.w.stateDirty = true }
 
-// SpecPending reports whether a contributor of the folder's launch spec still
-// waits for something it needs: a service restarted meanwhile starts with the
-// spec the keeper holds already.
-func (s Services) SpecPending(folder string) bool {
-	_, why := s.h.w.buildSpec(folder)
-	return why != "" && why != noExecutable
-}
+// SpecWaits reports whether a newly built launch spec of the folder waits for
+// its service's next restart: a restart now would start the service with it.
+func (s Services) SpecWaits(folder string) bool { return s.h.w.specWaits(folder) }
 
 // Keeper sends a message to the keeper; done, when not nil, gets its answer
 // (ack or output).

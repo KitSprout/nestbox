@@ -245,6 +245,17 @@ func (k *FakeKeeper) Hello() {
 	k.flush()
 }
 
+// StartAgain makes the keeper one that has just started, as after a reboot or
+// once it has replaced itself: it holds the desired state it stored and runs
+// nothing, until a warden gives it a state.
+func (k *FakeKeeper) StartAgain() {
+	k.mu.Lock()
+	k.services, k.sups = map[string]ipc.ServiceProc{}, map[string]*fakeSup{}
+	k.held, k.listed, k.outputs = map[string]bool{}, map[string]bool{}, map[string]*fakeOutput{}
+	k.to, k.out = nil, nil
+	k.mu.Unlock()
+}
+
 // Records keeps pending records for the next warden hello, as the keeper
 // keeps what happens while no warden listens.
 func (k *FakeKeeper) Records(recs ...ipc.Record) {

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,25 +33,21 @@ import (
 // settings files.
 type world struct {
 	c        core.Core
-	update   string                     // lines of the host file's [update] table
-	restarts []string                   // the restarts carried out: folder and reason
-	plugin   func(layout.Layout) string // the plugin folder the folder's spec names, if any
-	missing  string                     // why no launch spec can be built
+	update   string            // lines of the host file's [update] table
+	restarts []string          // the restarts carried out: folder and reason
+	plugin   string            // the nestbox version whose plugin the launch specs name, if any
+	missing  map[string]string // why a folder's launch spec cannot be built
 }
 
 func (*world) Name() string       { return "world" }
 func (*world) Declare(*decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
-	if w.plugin != nil {
-		dir := w.plugin(c.Layout())
-		c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
-			d.Exe = "/c/claude"
-			d.Env = append(d.Env, "CLAUDE_CODE_PLUGIN_DIRS="+dir)
+	if w.plugin != "" {
+		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
+			d.Exe, d.Missing = "/c/claude", w.missing[folder]
+			d.Env = append(d.Env, "CLAUDE_CODE_PLUGIN_DIRS="+c.Layout().NestboxPlugin(w.plugin))
 		}))
-	}
-	if w.missing != "" {
-		c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe, d.Missing = "/c/claude", w.missing }))
 	}
 	c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, func(d any) {
 		r := d.(whenidle.Restarting)
@@ -90,10 +86,9 @@ type setup struct {
 	update  string
 	before  func(*fakerelease.NestboxSite)
 	env     layout.Env
-	plugin  func(layout.Layout) string
+	plugin  string // the version whose plugin the services start with
 	folders []string
-	laptop  bool   // the host's clock is one whose host can sleep
-	missing string // why no launch spec can be built
+	laptop  bool // the host's clock is one whose host can sleep
 }
 
 // script is a stand-in executable of a version; readVer below reads it.
@@ -122,7 +117,7 @@ func newEnv(t *testing.T, s setup) *env {
 	m := New(WithSite(site.URL, fakerelease.NestboxRepo, site.Pub, site.Client()))
 	m.readVer = fakeReadVer
 	m.readWords = func(context.Context, clock.Clock, string) ([]string, error) { return []string{"status", "notes"}, nil }
-	w := &world{update: s.update, plugin: s.plugin, missing: s.missing}
+	w := &world{update: s.update, plugin: s.plugin, missing: map[string]string{}}
 	folders := s.folders
 	if folders == nil {
 		folders = []string{"a"}
@@ -363,163 +358,220 @@ func TestTheKeeperTrialWaitsForEveryFolderIdleAndBinMovesOnlyOnceStable(t *testi
 	}
 }
 
-func TestServicesStartedBeforeTheUpdateRestartOntoTheNewPluginOnlyWhenIdle(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0"})
-	e.m.st.UpdatedAt = e.Clock.Now().Add(time.Second) // the running service predates the update
-	e.m.st.PrevWarden = "1.0.0"
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
-	pid := 77
-	e.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateRunning, PID: pid, PGID: pid, Start: e.Clock.Now()})
-	e.health("1.0.0", "1.0.0", nil)
-	waits := e.W.Waits("a")
-	if len(e.w.restarts) != 0 {
-		t.Fatal("restarted while busy")
+// updated is a host just updated from 1.0.0 to 1.1.0: every folder's service,
+// online, still runs the plugin of 1.0.0, and the launch specs name the new
+// one. The module looks at them at the next change.
+func updated(t *testing.T, s setup) *env {
+	t.Helper()
+	s.version, s.plugin = "1.1.0", "1.0.0"
+	e := newEnv(t, s)
+	for _, f := range e.w.c.Facts().Folders() {
+		e.w.c.Publish(facts.SetOnline(f, facts.Verdict{State: "online"}))
 	}
-	if len(waits) != 1 || waits[0].Kind != whenidle.Restart || waits[0].Reason != reasonUpdate {
-		t.Fatalf("waits %+v", waits)
-	}
-	if !e.m.oldPluginInUse() {
-		t.Fatal("the old plugin is not seen in use")
-	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", false))
 	e.Settle()
-	if len(e.W.Waits("a")) != 0 || len(e.w.restarts) != 1 || e.w.restarts[0] != "a "+reasonUpdate {
-		t.Fatalf("the idle service was not restarted: waits %+v restarts %q", e.W.Waits("a"), e.w.restarts)
+	if len(e.w.restarts) != 0 {
+		t.Fatalf("restarted with no new launch spec: %q", e.w.restarts)
+	}
+	e.w.plugin = "1.1.0"
+	return e
+}
+
+// runs is the nestbox version whose plugin the folder's service runs, by the
+// spec the keeper started it with.
+func (e *env) runs(folder string) string {
+	e.T.Helper()
+	specs, _, _ := e.Keeper.State()
+	for _, s := range e.Keeper.Services() {
+		if s.Folder == folder && s.State == ipc.StateRunning && s.SpecID == specs[folder].SpecID {
+			return pluginVersion(e.Layout.NestboxVersions(), specs[folder].Env)
+		}
+	}
+	return ""
+}
+
+func (e *env) busy(on bool, folders ...string) {
+	for _, f := range folders {
+		e.w.c.Publish(facts.SetBusy(facts.BusySessions, f, on))
+	}
+	e.Settle()
+}
+
+func (e *env) wantRestarts(when string, folders ...string) {
+	e.T.Helper()
+	var want []string
+	for _, f := range folders {
+		want = append(want, f+" "+reasonUpdate)
+	}
+	if !slices.Equal(e.w.restarts, want) {
+		e.T.Fatalf("%s: restarts %q, want %q", when, e.w.restarts, want)
 	}
 }
 
-// staleServices reports services started before the update for the folders.
-func (e *env) staleServices(pids map[string]int) {
-	e.m.st.UpdatedAt = e.Clock.Now().Add(time.Second)
-	e.m.st.PrevWarden = "1.0.0"
-	names := make([]string, 0, len(pids))
-	for f := range pids {
-		names = append(names, f)
+func TestServicesOnTheEarlierPluginRestartOntoTheNewOneOnlyWhenIdle(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{})
+	e.busy(true, "a")
+	e.health("1.0.0", "1.0.0", nil)
+	e.wantRestarts("while a is busy", core.EntryFolder)
+	if w := e.W.Waits("a"); len(w) != 1 || w[0].Kind != whenidle.Restart || w[0].Reason != reasonUpdate {
+		t.Fatalf("waits %+v", w)
 	}
-	sort.Strings(names)
-	for _, f := range names {
-		pid := pids[f]
-		e.Keeper.Report(ipc.ServiceProc{Folder: f, State: ipc.StateRunning, PID: pid, PGID: pid, Start: e.Clock.Now()})
-		e.w.c.Publish(facts.SetOnline(f, facts.Verdict{State: "online"}))
+	e.busy(false, "a")
+	e.wantRestarts("once a is idle", core.EntryFolder, "a")
+	if len(e.W.Waits("a")) != 0 || e.runs("a") != "1.1.0" || e.runs(core.EntryFolder) != "1.1.0" {
+		t.Fatalf("a runs %q, the entry %q, waits %+v", e.runs("a"), e.runs(core.EntryFolder), e.W.Waits("a"))
 	}
+}
+
+// What counts is the version a service runs, not when it started: one that
+// started again after the update, still the way it did before, is restarted.
+func TestAServiceThatStartedAfterTheUpdateOnTheEarlierPluginIsRestartedToo(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{})
+	e.m.st.UpdatedAt = e.Clock.Now().Add(-time.Hour)
+	e.Keeper.Exit("a", 1)
+	e.Settle()
+	e.health("1.1.0", "1.1.0", nil)
+	if e.runs("a") != "1.1.0" || e.runs(core.EntryFolder) != "1.1.0" {
+		t.Fatalf("a runs %q, the entry %q", e.runs("a"), e.runs(core.EntryFolder))
+	}
+}
+
+func TestAServiceOnTheRunningVersionsPluginIsNotRestartedForAnUpdate(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", update: "restart = \"now\"\n"})
+	e.m.st.UpdatedAt, e.m.st.PrevWarden = e.Clock.Now().Add(time.Hour), "1.0.0"
+	e.health("1.0.0", "1.0.0", nil)
+	e.wantRestarts("nothing is behind")
 }
 
 func TestWithRestartNowBusyServicesRestartOneAtATimeTheEntryLast(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "restart = \"now\"\n", folders: []string{"a", "b"}})
+	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
 	for _, f := range []string{"a", "b", core.EntryFolder} {
-		e.w.c.Publish(facts.SetBusy(facts.BusySessions, f, true))
+		e.w.c.Publish(facts.SetOnline(f, facts.Verdict{State: "starting"}))
 	}
-	e.staleServices(map[string]int{"a": 71, "b": 72, core.EntryFolder: 73})
+	e.busy(true, "a", "b", core.EntryFolder)
 	e.health("1.0.0", "1.0.0", nil)
-	if len(e.w.restarts) != 1 || e.w.restarts[0] != "a "+reasonUpdate {
-		t.Fatalf("restarts %q", e.w.restarts)
-	}
+	e.wantRestarts("at first", "a")
 	// Its new process is online: the next folder follows, the entry last.
-	e.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateRunning, PID: 81, PGID: 81, Start: e.Clock.Now().Add(time.Minute)})
+	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "online"}))
 	e.Settle()
-	if len(e.w.restarts) != 2 || e.w.restarts[1] != "b "+reasonUpdate {
-		t.Fatalf("restarts %q", e.w.restarts)
-	}
-	e.Keeper.Report(ipc.ServiceProc{Folder: "b", State: ipc.StateRunning, PID: 82, PGID: 82, Start: e.Clock.Now().Add(time.Minute)})
+	e.wantRestarts("with a back", "a", "b")
+	e.w.c.Publish(facts.SetOnline("b", facts.Verdict{State: "online"}))
 	e.Settle()
-	if len(e.w.restarts) != 3 || e.w.restarts[2] != core.EntryFolder+" "+reasonUpdate {
-		t.Fatalf("restarts %q", e.w.restarts)
-	}
+	e.wantRestarts("with b back", "a", "b", core.EntryFolder)
 }
 
 func TestWithRestartNowAFolderThatDoesNotComeBackDoesNotStopTheOthersForever(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "restart = \"now\"\n", folders: []string{"a", "b"}})
-	e.staleServices(map[string]int{"a": 71, "b": 72})
+	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
+	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "starting"}))
 	e.health("1.0.0", "1.0.0", nil)
-	n := len(e.w.restarts)
-	if n != 1 {
-		t.Fatalf("restarts %q", e.w.restarts)
-	}
+	e.wantRestarts("at first", "a")
 	e.Advance(restartWait)
-	if len(e.w.restarts) != 2 {
-		t.Fatalf("restarts %q", e.w.restarts)
-	}
+	e.wantRestarts("after the wait", "a", "b", core.EntryFolder)
 }
 
 // Claude Code refuses a folder for some minutes after its service changed
 // whether it starts with a session: longer than the wait for any other cause.
 func TestWithRestartNowTheNextFolderWaitsWhileClaudeCodeRefusesTheOneBefore(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "restart = \"now\"\n", folders: []string{"a", "b"}})
-	e.staleServices(map[string]int{"a": 71, "b": 72})
-	e.health("1.0.0", "1.0.0", nil)
+	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
 	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "starting", Reason: facts.ReasonAlreadyServed}))
+	e.health("1.0.0", "1.0.0", nil)
 	e.Advance(2 * restartWait)
-	if len(e.w.restarts) != 1 {
-		t.Fatalf("restarts %q", e.w.restarts)
-	}
+	e.wantRestarts("while a is refused", "a")
 	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "down", Reason: "exit 1"}))
 	e.Settle()
-	if len(e.w.restarts) != 2 {
-		t.Fatalf("restarts %q", e.w.restarts)
-	}
+	e.wantRestarts("once it is not", "a", "b", core.EntryFolder)
 }
 
 // A service restarted before its launch spec can be built would start the
-// way it did under the version before, and not be restarted again.
+// way it did under the version before: it is restarted once that can be,
+// however long it takes.
 func TestAServiceIsRestartedForAnUpdateOnlyOnceItsLaunchSpecCanBeBuilt(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"now", "idle"} {
-		e := newEnv(t, setup{version: "1.1.0", update: "restart = \"" + mode + "\"\n", folders: []string{"a"}, missing: "not read yet"})
-		e.staleServices(map[string]int{"a": 71})
-		e.health("1.0.0", "1.0.0", nil)
-		if len(e.w.restarts) != 0 {
-			t.Fatalf("%s: restarts %q", mode, e.w.restarts)
-		}
-		e.w.missing = ""
-		e.Advance(specLook)
-		if len(e.w.restarts) != 1 {
-			t.Fatalf("%s: restarts %q once it can be built", mode, e.w.restarts)
+		for _, wait := range []time.Duration{0, specWait + time.Hour} {
+			e := updated(t, setup{update: "restart = \"" + mode + "\"\n"})
+			e.w.missing["a"], e.w.missing[core.EntryFolder] = "not read yet", "not read yet"
+			e.health("1.0.0", "1.0.0", nil)
+			e.Advance(wait)
+			e.wantRestarts(mode + ", while it cannot be built")
+			clear(e.w.missing)
+			e.Advance(specLookLater)
+			if e.runs("a") != "1.1.0" || e.runs(core.EntryFolder) != "1.1.0" || len(e.w.restarts) != 2 {
+				t.Fatalf("%s: a runs %q, the entry %q, restarts %q", mode, e.runs("a"), e.runs(core.EntryFolder), e.w.restarts)
+			}
 		}
 	}
-	// One that cannot be built at all does not keep the update from going on.
-	e := newEnv(t, setup{version: "1.1.0", update: "restart = \"now\"\n", folders: []string{"a"}, missing: "never"})
-	e.staleServices(map[string]int{"a": 71})
+}
+
+func TestAFolderWhoseLaunchSpecCannotBeBuiltDoesNotKeepTheOthersOnTheEarlierPlugin(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
+	e.w.missing["a"] = "never"
 	e.health("1.0.0", "1.0.0", nil)
 	e.Advance(specWait + specLook)
-	if len(e.w.restarts) != 1 {
-		t.Fatalf("restarts %q", e.w.restarts)
-	}
+	e.wantRestarts("with a held up", "b", core.EntryFolder)
 }
 
 func TestWithRestartIdleBusyServicesWaitAndTheModeChangeToNowRestartsThem(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "restart = \"idle\"\n"})
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
-	e.staleServices(map[string]int{"a": 71})
+	e := updated(t, setup{update: "restart = \"idle\"\n"})
+	e.busy(true, "a", core.EntryFolder)
 	e.health("1.0.0", "1.0.0", nil)
 	if len(e.w.restarts) != 0 || len(e.W.Waits("a")) != 1 {
 		t.Fatalf("restarts %q waits %+v", e.w.restarts, e.W.Waits("a"))
 	}
 	e.w.set("restart = \"now\"\n")
 	e.Settle()
-	if len(e.w.restarts) != 1 || len(e.W.Waits("a")) != 0 {
-		t.Fatalf("restarts %q waits %+v", e.w.restarts, e.W.Waits("a"))
+	e.wantRestarts("with now", "a", core.EntryFolder)
+	if len(e.W.Waits("a")) != 0 {
+		t.Fatalf("waits %+v", e.W.Waits("a"))
 	}
 }
 
 func TestWithRestartNowNoServiceRestartsWhileAJobThatARestartWouldCutIsUnderWay(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "restart = \"now\"\n"})
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
+	e := updated(t, setup{update: "restart = \"now\"\n"})
 	e.w.c.Publish(facts.SetRestartBlock("backup", true))
-	e.staleServices(map[string]int{"a": 71})
+	e.busy(true, "a", core.EntryFolder)
 	e.health("1.0.0", "1.0.0", nil)
-	if len(e.w.restarts) != 0 {
-		t.Fatalf("restarted during the job: %q", e.w.restarts)
-	}
+	e.wantRestarts("during the job")
 	e.w.c.Publish(facts.SetRestartBlock("backup", false))
 	e.Settle()
-	if len(e.w.restarts) != 1 {
-		t.Fatalf("restarts %q", e.w.restarts)
+	e.wantRestarts("after it", "a", core.EntryFolder)
+}
+
+// While a service of the earlier version ends, the keeper already holds its
+// new spec: the version whose plugin it still uses is kept.
+func TestTheSweepKeepsTheEarlierVersionUntilTheServiceOnItHasEnded(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{update: "restart = \"now\"\n"})
+	e.m.st.PrevWarden = "1.0.0"
+	if err := os.MkdirAll(e.Layout.NestboxDir("1.0.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := e.Keeper.Services()[0]
+	e.health("1.1.0", "1.1.0", nil)
+	now := e.Keeper.Services()[0]
+	kept := func() bool {
+		e.w.c.Notify(core.NotifySweep, nil)
+		e.Settle()
+		_, err := os.Stat(e.Layout.NestboxDir("1.0.0"))
+		return err == nil
+	}
+	e.Keeper.Report(old)
+	e.Settle()
+	if !kept() {
+		t.Fatal("deleted while a service still uses it")
+	}
+	e.Keeper.Report(now)
+	e.Settle()
+	if kept() {
+		t.Fatal("kept though nothing uses it")
 	}
 }
 
@@ -680,7 +732,7 @@ func TestTheSweepKeepsTheVersionWhosePluginARunningServiceUses(t *testing.T) {
 	t.Parallel()
 	// The folder stayed busy through two updates: its service still runs the
 	// plugin of 0.7.0 while the warden runs 1.1.0 and the previous was 1.0.0.
-	e := newEnv(t, setup{version: "1.1.0", plugin: func(l layout.Layout) string { return l.NestboxPlugin("0.7.0") }})
+	e := newEnv(t, setup{version: "1.1.0", plugin: "0.7.0"})
 	for _, v := range []string{"0.7.0", "0.8.0"} {
 		if err := os.MkdirAll(e.Layout.NestboxDir(v), 0o755); err != nil {
 			t.Fatal(err)

@@ -48,6 +48,7 @@ type folderForm struct {
 	Version        *string       `json:"version" doc:"the Claude Code version its service runs"`
 	PendingVersion *string       `json:"pending_version" doc:"the version it goes to once it is idle"`
 	NeedsRestart   bool          `json:"needs_restart" doc:"whether a change waits for its restart"`
+	OtherNestbox   string        `json:"other_nestbox_version" doc:"another nestbox version its service still runs; empty when it runs this one"`
 	LastRestart    *restartForm  `json:"last_restart" doc:"its last restart"`
 	Expires        *expiryForm   `json:"expires" doc:"its expiry"`
 	MemoryMB       *int          `json:"memory_mb" doc:"the memory its processes use"`

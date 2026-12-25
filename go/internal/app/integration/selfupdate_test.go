@@ -13,8 +13,8 @@ import (
 )
 
 // selfUpdateScale is the keeper's timer scale in these scenarios: the warden's
-// hello wait of 60 s becomes 3 s and the 10 minutes that make a new warden
-// known-good and a new keeper healthy become 30 s. The new executable's
+// hello wait of 60 s becomes 3 s and the 2 minutes that make a new warden
+// known-good and a new keeper healthy become 6 s. The new executable's
 // first start, which the system may hold a moment, is the version check
 // before the trial, so the hello wait does not carry it.
 const selfUpdateScale = "0.05"
@@ -31,6 +31,13 @@ const selfUpdateWardenScale = "0.2"
 // runs, the stand-in Claude Code service of the entry online, with the
 // stand-in release site serving release.
 func installed(t *testing.T, release func(site *fakerelease.NestboxSite)) (*host, string) {
+	t.Helper()
+	return installedWith(t, release, nil)
+}
+
+// installedWith is installed with a run before the release site is named, in
+// which prepare changes the host.
+func installedWith(t *testing.T, release func(site *fakerelease.NestboxSite), prepare func(m *host, records string)) (*host, string) {
 	t.Helper()
 	if versioned[oldVersion] == "" {
 		t.Skip("the self-update scenarios need the numbered versions of this repository's build")
@@ -65,6 +72,12 @@ func installed(t *testing.T, release func(site *fakerelease.NestboxSite)) (*host
 	m.waitStatus()
 	m.stopSystemService()
 	under.plantVerifiedClaude(t, m.home, exe)
+	if prepare != nil {
+		m.startSystemService()
+		m.waitEntry("online", isOnline)
+		prepare(m, records)
+		m.stopSystemService()
+	}
 	m.extraEnv = withSite
 	m.startSystemService()
 	m.waitEntry("online", isOnline)
@@ -109,7 +122,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	// Every folder idle and the new warden known-good, the keeper replaces
 	// itself in the same process: the system service process runs the new version.
 	// bin/nestbox moves only once the new keeper has answered the warden's
-	// health for the scaled 10 minutes.
+	// health for the scaled trial.
 	keeper := m.systemServicePID()
 	if !eventually(func() bool {
 		info, err := proc.System().Get(keeper)
@@ -136,6 +149,147 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	}
 	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !strings.HasSuffix(info.Exe, filepath.Join(newVersion, "nestbox")) {
 		t.Fatalf("the system service no longer runs the new version after the move: %v %q", err, info.Exe)
+	}
+	m.stopSystemService()
+}
+
+// pluginOf is the nestbox version whose plugin a run of the stand-in was
+// started with.
+func pluginOf(r fakeclaude.Record) string {
+	for _, kv := range r.Env {
+		if dir, ok := strings.CutPrefix(kv, "CLAUDE_CODE_PLUGIN_DIRS="); ok {
+			return filepath.Base(filepath.Dir(dir))
+		}
+	}
+	return ""
+}
+
+// everyServiceOn waits until bin/nestbox names version v, the services of the
+// entry and of the folder web run with its plugin, and nestbox version says
+// nothing else: no command is needed after the update.
+func (m *host) everyServiceOn(v, records string) {
+	m.t.Helper()
+	var running []string
+	said := ""
+	if !eventually(func() bool {
+		running = nil
+		on := 0
+		for _, r := range m.services(records) {
+			if alive(r.PID) {
+				running = append(running, filepath.Base(r.Cwd)+" "+pluginOf(r))
+				if pluginOf(r) == v {
+					on++
+				}
+			}
+		}
+		l, _ := os.Readlink(m.data("bin", "nestbox"))
+		if l != m.data("versions", "nestbox", v, "nestbox") || on != 2 || len(running) != 2 {
+			return false
+		}
+		said = m.command("version").stdout
+		return said == "nestbox "+v+"\n"
+	}) {
+		m.t.Fatalf("not every service came onto %s: running %q, version says %q\n%s", v, running, said,
+			m.logLines("selfupdate", "keeper.", "core.wait", "service.start"))
+	}
+}
+
+// startedSince are the versions the services started since before were
+// started with.
+func (m *host) startedSince(before []fakeclaude.Record, records string) []string {
+	var out []string
+	for _, r := range m.services(records) {
+		if !slices.ContainsFunc(before, func(b fakeclaude.Record) bool { return b.PID == r.PID }) {
+			out = append(out, pluginOf(r))
+		}
+	}
+	return out
+}
+
+// After an update every service runs the new version, the entry and the one
+// the keeper starts first included, whatever the options it was given and
+// also when it came by itself, and no service is started with the version
+// before meanwhile.
+func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
+	scenario(t)
+	b, err := os.ReadFile(versioned[newVersion])
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rebooted, slow = "cut off by a reboot", "now with no trial, the services slow to come online"
+	for name, run := range map[string][]string{
+		"by itself":         nil,
+		"update run":        {"update", "run"},
+		"with now":          {"update", "run", "--now"},
+		"with no trial":     {"update", "run", "--no-trial"},
+		"now with no trial": {"update", "run", "--now", "--no-trial"},
+		rebooted:            {"update", "run"},
+		slow:                {"update", "run", "--now", "--no-trial"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var before []fakeclaude.Record
+			m, records := installedWith(t, func(s *fakerelease.NestboxSite) { s.Publish(newVersion, b) }, func(m *host, records string) {
+				folderServices(t, m, records, "web")
+				if run != nil {
+					m.confirmAtTerminal("settings", "set", "update.nestbox", "off")
+				}
+				before = m.services(records)
+			})
+			m.waitFolderOnline("web")
+			if run != nil {
+				before = m.services(records)
+				if name == slow {
+					// The keeper replaces itself before the entry, the last,
+					// had its restart.
+					m.setService(fakeclaude.Service{Register: true, StartDelayMS: 8000}, records)
+				}
+				m.confirmAtTerminal(run...)
+			}
+			if name == rebooted {
+				if !eventually(func() bool { return m.nestboxVersion() == newVersion }) {
+					t.Fatalf("the warden never ran %s\n%s", newVersion, m.logLines("selfupdate", "keeper."))
+				}
+				m.stopSystemService()
+				m.startSystemService()
+			}
+			m.everyServiceOn(newVersion, records)
+			if started := m.startedSince(before, records); run != nil && slices.Contains(started, oldVersion) {
+				t.Errorf("started during the update with %q\n%s", started, m.logLines("selfupdate", "keeper.", "service.start"))
+			}
+			m.stopSystemService()
+		})
+	}
+}
+
+// A newer version put in place of an older one, as install does it: the
+// keeper that starts holds the old version's launch specs and starts every
+// service with the new ones, with nestbox's own updates off too.
+func TestAfterAnInstallOverAnOlderVersionEveryServiceRunsTheNewOne(t *testing.T) {
+	scenario(t)
+	var before []fakeclaude.Record
+	m, records := installedWith(t, func(*fakerelease.NestboxSite) {}, func(m *host, records string) {
+		folderServices(t, m, records, "web")
+		m.confirmAtTerminal("settings", "set", "update.nestbox", "off")
+	})
+	m.waitFolderOnline("web")
+	before = m.services(records)
+	m.stopSystemService()
+	placed := m.data("versions", "nestbox", newVersion, "nestbox")
+	if err := os.MkdirAll(filepath.Dir(placed), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	placeProgram(t, versioned[newVersion], placed)
+	if err := os.Remove(m.data("bin", "nestbox")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(placed, m.data("bin", "nestbox")); err != nil {
+		t.Fatal(err)
+	}
+	m.startSystemService()
+	m.everyServiceOn(newVersion, records)
+	if started := m.startedSince(before, records); slices.Contains(started, oldVersion) {
+		t.Errorf("started with %q\n%s", started, m.logLines("keeper.", "service.start"))
 	}
 	m.stopSystemService()
 }

@@ -370,6 +370,9 @@ func attention(d Doc, f map[string]any, state string) (events int, why string) {
 		if version != "" {
 			ms = append(ms, claudeName+" "+version)
 		}
+		if v := str(f["other_nestbox_version"]); v != "" {
+			ms = append(ms, "nestbox "+v)
+		}
 		if is(f["limited"]) {
 			ms = append(ms, "limited")
 		}

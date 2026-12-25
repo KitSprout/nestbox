@@ -3,7 +3,6 @@ package selfupdate
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -126,50 +125,70 @@ func (m *Module) advance() {
 	if !m.mayProceed() {
 		return
 	}
-	if !m.st.UpdatedAt.IsZero() {
-		if m.immediate() {
-			m.restartInTurn()
-		} else {
-			for _, folder := range f.Folders() {
-				if pid := m.staleService(folder); pid != 0 && m.ordered[folder] != pid && !m.specPending(folder) {
-					// Once per service process: the restart gives a new one.
-					m.ordered[folder] = pid
-					m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
-				}
+	if m.immediate() {
+		m.restartInTurn()
+	} else {
+		for _, folder := range f.Folders() {
+			if pid := m.staleService(folder); pid != 0 && m.ordered[folder] != pid && m.newSpecReady(folder) {
+				// Once per service process: the restart gives a new one.
+				m.ordered[folder] = pid
+				m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
 			}
 		}
 	}
 	m.keeperUpgrade(k)
-	if bin, _ := os.Readlink(m.c.Layout().Bin()); m.st.Forced == v && k.Version == v && versionOf(bin) == v && !m.anyStale() {
+	if bin, _ := os.Readlink(m.c.Layout().Bin()); m.st.Forced == v && k.Version == v && versionOf(bin) == v && len(m.behind()) == 0 {
 		m.endOpts()
 	}
 }
 
-// specWait is how long after its start the warden waits for a launch spec that
-// cannot be built yet (the login shell and the Claude Code program are read
-// first) before it restarts the service all the same; specLook how often it
-// looks.
+// specWait is how long after its start the warden looks every specLook for a
+// launch spec that cannot be built yet (the login shell and the Claude Code
+// program are read first), and lets the restarts of the other folders wait for
+// it too; after that it looks every specLookLater.
 const (
-	specWait = time.Minute
-	specLook = time.Second
+	specWait      = time.Minute
+	specLook      = time.Second
+	specLookLater = time.Minute
 )
 
-// specPending says whether the folder's launch spec cannot be built yet: a
-// restart now would start the service as the version before did, and none
-// would follow. It then looks again soon.
-func (m *Module) specPending(folder string) bool {
-	if !m.c.Services().SpecPending(folder) || !m.c.Now().Before(m.started.Add(specWait)) {
-		return false
+// newSpecReady says whether a restart now would start the folder's service
+// with this version's launch spec. While that cannot be built, a restart would
+// start the service as the version before did: none is ordered, and it looks
+// again soon.
+func (m *Module) newSpecReady(folder string) bool {
+	if m.c.Services().SpecWaits(folder) {
+		return true
 	}
 	if m.specTimer == nil {
-		m.specTimer = m.c.At(m.c.Now().Add(specLook), core.Act, "selfupdate.spec", func() { m.specTimer = nil; m.advance() })
+		look := specLook
+		if !m.starting() {
+			look = specLookLater
+		}
+		m.specTimer = m.c.At(m.c.Now().Add(look), core.Act, "selfupdate.spec", func() { m.specTimer = nil; m.advance() })
 	}
-	return true
+	return false
 }
 
-// anyStale says whether some service still runs the previous plugin.
-func (m *Module) anyStale() bool {
-	return slices.ContainsFunc(m.c.Facts().Folders(), func(f string) bool { return m.staleService(f) != 0 })
+// starting says whether this warden started less than specWait ago.
+func (m *Module) starting() bool { return m.c.Now().Before(m.started.Add(specWait)) }
+
+// behind lists the folders whose service runs another version's plugin, or is
+// to start with it: the update is complete for none of them. One ending for
+// this version still counts; a disabled, stopped or held one takes this
+// version at its next start.
+func (m *Module) behind() []string {
+	f, out := m.c.Facts(), []string{}
+	for _, folder := range f.Folders() {
+		s, reported := f.Service(folder)
+		if en, _ := f.Enabled(folder); !en || reported && (s.State == ipc.StateStopped || s.State == ipc.StateHeld) {
+			continue
+		}
+		if m.otherVersion(folder) != "" || m.beingReplaced(folder) && m.ordered[folder] == s.PID {
+			out = append(out, folder)
+		}
+	}
+	return out
 }
 
 // endOpts drops update now's options: the update they were given for is
@@ -182,14 +201,34 @@ func (m *Module) endOpts() {
 }
 
 // staleService is the process id of the folder's running service when it
-// started before the update, so it still runs the previous plugin; 0 when it
-// does not.
+// runs the plugin of another version than this one, whenever it started; 0
+// when it does not, or is being replaced already.
 func (m *Module) staleService(folder string) int {
 	s, ok := m.c.Facts().Service(folder)
-	if ok && s.State == ipc.StateRunning && !s.Start.IsZero() && s.Start.Before(m.st.UpdatedAt) {
+	if ok && s.State == ipc.StateRunning && !m.beingReplaced(folder) && m.otherVersion(folder) != "" {
 		return s.PID
 	}
 	return 0
+}
+
+// otherVersion is the nestbox version whose plugin the launch spec the keeper
+// holds for the folder names, when it is not this one; else "".
+func (m *Module) otherVersion(folder string) string {
+	sp, ok := m.c.Facts().Spec(folder)
+	if !ok {
+		return ""
+	}
+	if v := pluginVersion(m.c.Layout().NestboxVersions(), sp.Env); v != m.c.Version() {
+		return v
+	}
+	return ""
+}
+
+// beingReplaced says whether the folder's running service is about to end for
+// a new launch spec: the keeper holds that one already.
+func (m *Module) beingReplaced(folder string) bool {
+	s, ok := m.c.Facts().Service(folder)
+	return ok && s.State == ipc.StateRunning && s.SpecID != "" && s.SpecID != m.c.Facts().SpecID(folder)
 }
 
 // immediate says services restart without waiting for idle: update.restart is
@@ -213,7 +252,7 @@ func (m *Module) askUpdate(a coredecl.UpdateArgs) {
 // is still in, whatever the check that follows finds.
 func (m *Module) hurryWaiting(a coredecl.UpdateArgs) {
 	v := m.c.Version()
-	if a == (coredecl.UpdateArgs{}) || !m.newerThanBin() && !m.anyStale() {
+	if a == (coredecl.UpdateArgs{}) || !m.newerThanBin() && len(m.behind()) == 0 {
 		return
 	}
 	if x := m.vers[v]; x != nil && x.State == stateBad {
@@ -339,8 +378,11 @@ func (m *Module) restartInTurn() {
 				len(m.c.Services().Holds(folder)) > 0 {
 				continue
 			}
-			if m.specPending(folder) {
-				return
+			if !m.newSpecReady(folder) {
+				if m.starting() {
+					return
+				}
+				continue
 			}
 			m.ordered[folder], m.orderedNow[folder] = pid, pid
 			m.moving, m.movingPID, m.movingAt = folder, pid, m.c.Now()
