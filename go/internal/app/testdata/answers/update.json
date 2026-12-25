@@ -4,6 +4,8 @@
   "claude_code": {
     "version": "2.1.352",
     "channel": "latest",
+    "pending_version": "2.1.353",
+    "rollout": "canary",
     "mode": "auto",
     "last_check_at": "2026-12-31T09:00:00Z",
     "last_outcome": "current",
@@ -12,6 +14,7 @@
   },
   "nestbox": {
     "version": "1.0.0",
+    "no_checks": "no_release_key",
     "switching_to": null,
     "switching_done_at": null,
     "other_version_in": [

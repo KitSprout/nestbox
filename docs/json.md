@@ -757,7 +757,9 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `host` | text | by default | this host's name |
 | `claude_code` | object | by default | Claude Code |
 | `claude_code.version` | text or null | by default | the version in use; null while there is none |
-| `claude_code.channel` | text | by default | the release channel followed |
+| `claude_code.channel` | text or null | by default | the release channel followed; null before the first check |
+| `claude_code.pending_version` | text or null | by default | the version being brought in; null when there is none |
+| `claude_code.rollout` | text or null | by default | how far that is: canary (one folder first), rollout (every folder) or rollback; null when there is none |
 | `claude_code.mode` | text | by default | auto or off |
 | `claude_code.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
 | `claude_code.last_outcome` | text or null | by default | what that check found, as a code; null before the first time |
@@ -765,6 +767,7 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `claude_code.check_warning` | true or false | by default | whether the checks have failed for long |
 | `nestbox` | object | by default | nestbox itself |
 | `nestbox.version` | text | by default | the version that runs |
+| `nestbox.no_checks` | text or null | by default | why it checks for no new version: platform_updates (the platform updates it) or no_release_key; null when it does check |
 | `nestbox.switching_to` | text or null | by default | the version a switch under way goes to, if there is one |
 | `nestbox.switching_done_at` | time or null | by default | when that switch should end, not known while it waits for idle folders |
 | `nestbox.other_version_in` | list of text | by default | the folders whose service still runs another nestbox version than the one running; empty when none does |

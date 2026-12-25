@@ -3,8 +3,9 @@ package coredecl
 import "nestbox/internal/api"
 
 // UpdateForm is the documented form of nestbox update --json: the fields
-// other programs may rely on. Each program's module writes its own part and
-// may write more; tests of the modules compare the parts with this form.
+// other programs may rely on. Each program's module writes its own part; a
+// test of each compares the part with this form, so that none is given and
+// left out of the answer.
 type UpdateForm struct {
 	Claude  ClaudeUpdateForm  `json:"claude" as:"claude_code" doc:"Claude Code"`
 	Nestbox NestboxUpdateForm `json:"nestbox" doc:"nestbox itself"`
@@ -22,13 +23,16 @@ type UpdateChecks struct {
 // ClaudeUpdateForm is Claude Code's part.
 type ClaudeUpdateForm struct {
 	InUse   string `json:"in_use" as:"version" doc:"the version in use; null while there is none" is:"text or null"`
-	Channel string `json:"channel" doc:"the release channel followed"`
+	Channel string `json:"channel" doc:"the release channel followed; null before the first check" is:"text or null"`
+	Waiting string `json:"waiting" as:"pending_version" doc:"the version being brought in; null when there is none" is:"text or null"`
+	Rollout string `json:"rollout" doc:"how far that is: canary (one folder first), rollout (every folder) or rollback; null when there is none" is:"text or null"`
 	UpdateChecks
 }
 
 // NestboxUpdateForm is nestbox's own part.
 type NestboxUpdateForm struct {
 	Version string `json:"version" doc:"the version that runs"`
+	Checks  string `json:"checks" as:"no_checks" doc:"why it checks for no new version: platform_updates (the platform updates it) or no_release_key; null when it does check" is:"text or null"`
 	api.SwitchForm
 	UpdateChecks
 }

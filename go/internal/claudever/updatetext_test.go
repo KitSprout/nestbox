@@ -90,3 +90,8 @@ func TestAVersionAskedForIsTakenUpByTheNextWardenWithItsOptions(t *testing.T) {
 		t.Fatalf("the options stay with the version taken: %+v", v)
 	}
 }
+
+func TestTheUpdateStateIsAllInItsDocumentedForm(t *testing.T) {
+	e := newEnv(t, setup{})
+	e.PartOfUpdate("claude", coredecl.ClaudeUpdateForm{})
+}
