@@ -28,9 +28,10 @@ const (
 	// rowSetupComplete is the row that records the entry came online.
 	rowSetupComplete = sysservice.SetupCompleteRow
 	// reasonAlreadyServed is the status' reason of an entry Claude Code
-	// refuses for some minutes, after its way of starting changed. The warden
-	// ends that state in time, so the wait for it has an end.
+	// refuses for some minutes, after its way of starting changed.
 	reasonAlreadyServed = "already_served"
+	// refusedWait is how long install waits for that to end.
+	refusedWait = 15 * time.Minute
 )
 
 // SocketWarden is the warden at the data location's socket. A warden that is
@@ -113,7 +114,8 @@ func runEntry(ctx context.Context, st *state) error {
 	wait := max(st.cfg.AddWait, entryPollInterval) // the caller gives the setting's value
 	wctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, wait)
 	defer func() { cancel() }()
-	last := ""
+	began, last := st.cfg.Clock.Now(), ""
+	var refused time.Time // when Claude Code was first seen to refuse the entry
 	for {
 		state, reason, err := st.entryState(wctx)
 		if err != nil && ctx.Err() != nil {
@@ -126,19 +128,25 @@ func runEntry(ctx context.Context, st *state) error {
 		if err != nil {
 			seen = "error: " + err.Error()
 		} else if reason != "" {
-			seen += " (" + reason + ")"
+			seen += " (" + reasonWords(reason) + ")"
 		}
-		refused := err == nil && reason == reasonAlreadyServed
-		if refused { // it comes back by itself: the wait begins when this ends
-			cancel()
-			wctx, cancel = clock.WithTimeout(ctx, st.cfg.Clock, wait)
-		}
-		// Only a state with a cause is said: where it is stuck and why.
-		switch {
-		case seen == last || err != nil || reason == "" || state == "no warden":
-		case refused:
-			fmt.Fprintf(st.warn, "The entry is %s (%s); this can take five minutes, once.\n", state, textfmt.StateReasons[reason])
-		default:
+		if err == nil && reason == reasonAlreadyServed {
+			if refused.IsZero() {
+				refused = st.cfg.Clock.Now()
+				fmt.Fprintf(st.warn, "The entry is %s; this takes about five minutes, once.\n", seen)
+			}
+			if st.cfg.Clock.Now().Sub(refused) < refusedWait {
+				// It comes back by itself: the wait begins when this ends.
+				last = seen
+				if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
+					return err
+				}
+				cancel()
+				wctx, cancel = clock.WithTimeout(ctx, st.cfg.Clock, wait)
+				continue
+			}
+		} else if seen != last && err == nil && reason != "" && state != "no warden" {
+			// Only a state with a cause is said: where it is stuck and why.
 			fmt.Fprintf(st.warn, "The entry is %s.\n", seen)
 		}
 		last = seen
@@ -146,7 +154,19 @@ func runEntry(ctx context.Context, st *state) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("the host entry was not online within %s (it was %s); see nestbox status and the logs, then run nestbox install again", wait, last)
+			after := "within " + wait.String()
+			if !refused.IsZero() {
+				after = "after " + st.cfg.Clock.Now().Sub(began).Truncate(time.Second).String()
+			}
+			return fmt.Errorf("the host entry was not online %s (it was %s); see nestbox status and the logs, then run nestbox install again", after, last)
 		}
 	}
+}
+
+// reasonWords is a state's reason as the status says it to a person.
+func reasonWords(reason string) string {
+	if w, ok := textfmt.StateReasons[reason]; ok {
+		return w
+	}
+	return reason
 }
