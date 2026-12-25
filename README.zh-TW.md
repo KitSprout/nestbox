@@ -109,7 +109,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
    studio  online  nestbox 0.2.0  Claude Code 2.1.345  login valid  zone +08:00
 
    FOLDER   STATE   SESSIONS  LAST ACTIVE       EVENTS  REASON
-   entry    online  1         2026-12-16 20:57  -       -
+   entry    online  0         -                 -       -
    journal  online  1         2026-12-16 20:41  -       -
    ```
 
@@ -117,9 +117,8 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 
    ```console
    $ nestbox sessions
-   ADDRESS           TITLE            STATE    CONTEXT       CACHE  LAST ACTIVE
-   studio/entry/1    entry/1 hello    working  102k (51.1%)  -      2026-12-16 20:57
-   studio/journal/1  journal/1 hello  idle     45k           -      2026-12-16 20:41
+   ADDRESS           TITLE            STATE  CONTEXT  CACHE  LAST ACTIVE
+   studio/journal/1  journal/1 hello  idle   45k      -      2026-12-16 20:41
    ```
 
 | 指令 | 做什麼 |
