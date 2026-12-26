@@ -103,46 +103,50 @@ func TestALineInAnotherFormFailsTheCountsOfItsHourAlone(t *testing.T) {
 // remembers counts what one that reads from the beginning does.
 func TestAReaderThatRemembersCountsAsOneThatDoesNot(t *testing.T) {
 	for seed := range uint64(40) {
-		rnd := rand.New(rand.NewPCG(seed, 1))
-		root := projects(t, map[string][]string{"p/s0.jsonl": {ownerLine("s0", "acme")}})
-		r := &Reader{}
-		now, n := time.Duration(0), 0
-		for step := range 25 {
-			now += time.Duration(rnd.IntN(25)) * time.Minute
-			for range rnd.IntN(4) {
-				s := rnd.IntN(4)
-				path := filepath.Join(root, "p", fmt.Sprintf("s%d.jsonl", s))
-				var b strings.Builder
-				for range 1 + rnd.IntN(4) {
-					if rnd.IntN(3) > 0 {
-						n++
-					}
-					switch model := "large"; rnd.IntN(12) {
-					case 0:
-						b.WriteString(ownerLine(fmt.Sprintf("s%d", s), "home") + "\n")
-					case 1:
-						b.WriteString(`{"type":"assistant"` + "\n")
-					case 2:
-						model = synthetic
-						fallthrough
-					default:
-						// A line can be carried along from an earlier session.
-						b.WriteString(answer(fmt.Sprintf("m%d", n), fmt.Sprintf("s%d", rnd.IntN(4)), at(now-time.Duration(rnd.IntN(600))*time.Second), model, 1, rnd.IntN(50), 1, 1, 1) + "\n")
-					}
+		t.Run(fmt.Sprint(seed), func(t *testing.T) { t.Parallel(); remembersAsOneThatDoesNot(t, seed) })
+	}
+}
+
+func remembersAsOneThatDoesNot(t *testing.T, seed uint64) {
+	rnd := rand.New(rand.NewPCG(seed, 1))
+	root := projects(t, map[string][]string{"p/s0.jsonl": {ownerLine("s0", "acme")}})
+	r := &Reader{}
+	now, n := time.Duration(0), 0
+	for step := range 25 {
+		now += time.Duration(rnd.IntN(25)) * time.Minute
+		for range rnd.IntN(4) {
+			s := rnd.IntN(4)
+			path := filepath.Join(root, "p", fmt.Sprintf("s%d.jsonl", s))
+			var b strings.Builder
+			for range 1 + rnd.IntN(4) {
+				if rnd.IntN(3) > 0 {
+					n++
 				}
-				text, flag := b.String(), os.O_APPEND
-				if rnd.IntN(8) == 0 {
-					flag = os.O_TRUNC
-				} else if rnd.IntN(6) == 0 {
-					text = text[:len(text)-1-rnd.IntN(20)]
+				switch model := "large"; rnd.IntN(12) {
+				case 0:
+					b.WriteString(ownerLine(fmt.Sprintf("s%d", s), "home") + "\n")
+				case 1:
+					b.WriteString(`{"type":"assistant"` + "\n")
+				case 2:
+					model = synthetic
+					fallthrough
+				default:
+					// A line can be carried along from an earlier session.
+					b.WriteString(answer(fmt.Sprintf("m%d", n), fmt.Sprintf("s%d", rnd.IntN(4)), at(now-time.Duration(rnd.IntN(600))*time.Second), model, 1, rnd.IntN(50), 1, 1, 1) + "\n")
 				}
-				write(t, path, text, flag, now)
 			}
-			from := now.Truncate(time.Hour) - time.Duration(rnd.IntN(3)/2)*time.Hour
-			if rnd.IntN(10) == 0 {
-				from = 0
+			text, flag := b.String(), os.O_APPEND
+			if rnd.IntN(8) == 0 {
+				flag = os.O_TRUNC
+			} else if rnd.IntN(6) == 0 {
+				text = text[:len(text)-1-rnd.IntN(20)]
 			}
-			same(t, r, root, fmt.Sprintf("seed %d, step %d", seed, step), from, max(now, from+time.Minute))
+			write(t, path, text, flag, now)
 		}
+		from := now.Truncate(time.Hour) - time.Duration(rnd.IntN(3)/2)*time.Hour
+		if rnd.IntN(10) == 0 {
+			from = 0
+		}
+		same(t, r, root, fmt.Sprintf("seed %d, step %d", seed, step), from, max(now, from+time.Minute))
 	}
 }
