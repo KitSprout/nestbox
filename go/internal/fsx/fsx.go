@@ -64,13 +64,16 @@ func WriteFile(path string, data []byte, mode fs.FileMode) error {
 }
 
 // MoveFile moves the file from to the place to, over a file that is there,
-// and gives it mode. Through a symbolic link at to the file it points to is
-// replaced and the link stays. Within one file system the file is moved in
+// and gives it mode; a folder that is missing there is made. Through a
+// symbolic link at to the file it points to is replaced and the link stays. Within one file system the file is moved in
 // one step and needs no space; to another one it is copied beside its place
 // first, then moved, and from goes last.
 func MoveFile(from, to string, mode fs.FileMode) error {
 	target, err := resolve(to)
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), layout.DirMode); err != nil {
 		return err
 	}
 	if err := os.Chmod(from, mode); err != nil {
