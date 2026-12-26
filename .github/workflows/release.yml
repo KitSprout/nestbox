@@ -6,8 +6,8 @@
 # One job builds and publishes: the version floor (above every v* tag and
 # every release, drafts included, except a draft of this very tag left by a
 # failed run), the commit check, the build of the four executables from that
-# commit (one build variant, the version set at link time), SHA256SUMS, the
-# signature (the private key only in that step's
+# commit (one build variant, the version set at link time), release.json,
+# SHA256SUMS, the signature (the private key only in that step's
 # environment) and its check with the public keys built into that commit,
 # then the draft, the upload, the publish and the check that the tag points
 # at the commit. A failed run leaves at most a draft, which no machine sees
@@ -83,7 +83,7 @@ jobs:
           go-version-file: go/go.mod
           cache: false
 
-      - name: Build and check the executables, write SHA256SUMS
+      - name: Build and check the executables, write release.json and SHA256SUMS
         run: sh scripts/release-build.sh "$VERSION" "$RUNNER_TEMP/out"
 
       - name: Sign SHA256SUMS

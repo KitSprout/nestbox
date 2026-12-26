@@ -103,8 +103,8 @@ then open `http://127.0.0.1:8765/` and `http://127.0.0.1:8765/zh-TW/`, and `comm
 
 ## Layout
 
-- `go/`: the Go source (module `nestbox`) and its tests; `go/cmd/nestbox-release` makes the release signing key and
-  signs and verifies releases; `go/cmd/fakeclaude` is the stand-in Claude Code used by the tests.
+- `go/`: the Go source (module `nestbox`) and its tests; `go/cmd/nestbox-release` makes the release signing key,
+  signs and verifies releases and writes and checks their `release.json`; `go/cmd/fakeclaude` is the stand-in Claude Code used by the tests.
 - `scripts/`: `release.sh` (starts a release), the release workflow's steps (`release-floor.sh`, `release-notes.sh`,
   `release-build.sh`, `check-release.sh`, `release-publish.sh`) and `install.sh` (the first-install script).
 - `.github/workflows/release.yml`: builds, signs and publishes a release, then updates the product page and
@@ -142,11 +142,14 @@ the release has a one-line note. The same can be done on the Actions page by run
 version and the commit; the text is one line there, so a release with notes is started with the script.
 
 The workflow checks that the version is greater than every `v*` tag and every release, drafts included, and that the
-commit is on `main`; builds the four binaries with the Go version `go/go.mod` names; writes `SHA256SUMS`; signs it
+commit is on `main`; builds the four binaries with the Go version `go/go.mod` names; writes `release.json`, what the
+program declares of the release (the oldest version that updates to it with the services running, the oldest whose
+data it converts, the forms of the stored files it reads, the executables' names and the lowest Claude Code it runs),
+and checks the build against it; writes `SHA256SUMS`, with a line for each binary and one for `release.json`; signs it
 with the release key kept as a secret of the `release` environment and verifies the signature with the public keys
-built into that commit; then creates a draft release titled "Nestbox vX.Y.Z", uploads the binaries, `SHA256SUMS` and `SHA256SUMS.sig`,
-publishes it as the latest release and checks that the tag points at the commit. Its last job publishes the product
-page and `install.sh`.
+built into that commit; then creates a draft release titled "Nestbox vX.Y.Z", uploads the binaries, `release.json`,
+`SHA256SUMS` and `SHA256SUMS.sig`, publishes it as the latest release and checks that the tag points at the commit.
+Its last job publishes the product page and `install.sh`.
 
 If the release job fails before publishing, at most a draft is left, which no host sees: fix the problem on `main`
 and run the workflow again (it reuses the draft), or delete the draft. If only the page job fails, the release is out

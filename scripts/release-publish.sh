@@ -8,13 +8,14 @@
 # (its target set to <commit>, its title set, every asset replaced and any
 # other removed); otherwise a draft is created with the target <commit>. The
 # title is "Nestbox vX.Y.Z". The text is the notes file, which
-# release-notes.sh checks, or a one-line note without one. The six files of
-# <folder> (the four binaries, SHA256SUMS, SHA256SUMS.sig) are uploaded, the
-# release is published and marked latest, and the published tag is checked
-# to point at <commit>. A published release of that tag is never touched.
+# release-notes.sh checks, or a one-line note without one. The seven files of
+# <folder> (the four binaries, release.json, SHA256SUMS, SHA256SUMS.sig) are
+# uploaded, the release is published and marked latest, and the published tag
+# is checked to point at <commit>. A published release of that tag is never
+# touched.
 set -eu
 
-files="nestbox-darwin-amd64 nestbox-darwin-arm64 nestbox-linux-amd64 nestbox-linux-arm64 SHA256SUMS SHA256SUMS.sig"
+files="nestbox-darwin-amd64 nestbox-darwin-arm64 nestbox-linux-amd64 nestbox-linux-arm64 release.json SHA256SUMS SHA256SUMS.sig"
 
 fail() {
 	echo "release-publish.sh: $*" >&2
