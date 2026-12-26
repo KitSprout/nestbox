@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"testing"
 	"time"
 
 	"nestbox/internal/clock"
@@ -50,6 +51,15 @@ var (
 	// ErrLocked: another process holds the lock.
 	ErrLocked = errors.New("the lock is held by another process")
 )
+
+// noFlush: this is a test binary. Its files need not outlast a power loss, and
+// waiting for the disk is most of the time of many tests.
+var noFlush = testing.Testing()
+
+// Flushes says whether files, and the database, wait until the disk has what
+// was written. Every built program does; only a test binary does not, except
+// in the tests that are about it.
+func Flushes() bool { return !noFlush }
 
 // WriteFile replaces path's content with data in one step and gives it mode.
 // Through a symbolic link the file it points to is replaced and the link
@@ -89,8 +99,10 @@ func writeTemp(target string, data []byte, mode fs.FileMode) (string, error) {
 		if _, err := f.Write(data); err != nil {
 			return err
 		}
-		if err := f.Sync(); err != nil {
-			return err
+		if Flushes() {
+			if err := f.Sync(); err != nil {
+				return err
+			}
 		}
 		return f.Chmod(mode)
 	}()
@@ -132,6 +144,9 @@ func resolve(path string) (string, error) {
 // syncDir flushes a folder after a rename; some file systems refuse it, and
 // the rename is done either way.
 func syncDir(dir string) {
+	if !Flushes() {
+		return
+	}
 	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()
 		d.Close()

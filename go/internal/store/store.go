@@ -249,7 +249,16 @@ func notFirstStart(lay layout.Layout, copiesOnly bool) bool {
 
 func openWriter(path string) (*sql.DB, error) {
 	return openSQL("file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
-		"&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)")
+		"&_pragma=foreign_keys(1)&_pragma=synchronous(" + Synchronous() + ")")
+}
+
+// Synchronous is how the database waits for the disk: FULL, after every
+// transaction, or OFF where files do not wait either (fsx.Flushes).
+func Synchronous() string {
+	if fsx.Flushes() {
+		return "FULL"
+	}
+	return "OFF"
 }
 
 func openSQL(dsn string) (*sql.DB, error) {

@@ -390,3 +390,20 @@ func TestTheGiveUpErrorDoesNotClaimNothingWasWritten(t *testing.T) {
 		t.Fatalf("ErrChanged says %q", msg)
 	}
 }
+
+// This binary does not wait for the disk; with the wait on, as in every built
+// program, a file and its folder are written the same.
+func TestWritesThatWaitForTheDisk(t *testing.T) {
+	if Flushes() {
+		t.Fatal("a test binary waits for the disk")
+	}
+	noFlush = false
+	defer func() { noFlush = true }()
+	path := filepath.Join(t.TempDir(), "f")
+	if err := WriteFile(path, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "x" {
+		t.Errorf("%q, %v", b, err)
+	}
+}
