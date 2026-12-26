@@ -49,25 +49,49 @@ expiry's wait overlaps the steps between the add and the wait); with `--turns` a
 ## Steps
 
 install (on a pseudo-terminal, `--entry`), every query command in plain form, add of `work`, add of `expiring` with
-an expiry (`--expires 3m --expire-action remove`), the extension's steps, the turn steps with `--turns`, the removal of
-the extension, the backup steps, disable, enable,
-restart of `work`, usage, the wait for the expiry, install again, a bootout and bootstrap of the instance's system
-service with the data kept, the record of the Remote Control sessions, remove, uninstall `--purge`, and a look again 10
+an expiry and without the question (`--expires 3m --expire-action remove --yes`), the settings of `work`, the extension's
+steps, the turn steps with `--turns`, the removal of the extension, the backup steps, disable, enable,
+restart of `work`, what a program without a terminal may do, usage, the report's cost, the wait for the expiry,
+install again, a bootout and bootstrap of the instance's system service with the data kept, the record of the Remote Control sessions, remove, uninstall `--purge`, and a look again 10
 seconds after it. Questions ending `[y/N]` are answered yes, and
 the keys for the menu of `extensions add` are typed once it is shown; a request for a login code is never
 answered: the command is stopped and the run fails.
 
 Each command is captured with its command line, standard output (`1>`) and standard error (`2>`) apart, exit code,
-start time and duration, followed by its checks. The login is the real one, so its account and any e-mail address are left out.
+start time and duration, followed by its checks. The login is the real one, so its account and any e-mail address are left out,
+and so are the answers of `report --json` and `settings --verbose --json`, which hold the account's use and its own settings.
 
 ## The expiry
 
-`expiring` is added with an expiry `--expire-in` from now, action remove. After the add: it is online; `folders
+`expiring` is added with an expiry `--expire-in` from now, action remove, and with `--yes`: no question is asked, the
+statement (what is added, when it is removed, what is trusted) is printed all the same, and `changes --all --json` gives the
+add as applied, confirmed by `--yes` at the terminal. After the add: it is online; `folders
 --json` gives its expiry, a removal at the add's time plus `--expire-in` (5 seconds either side); the `folders` row
 shows `remove`; `status --verbose --json` gives the folder's `expires`; `status -v` names it. After `usage`, the run waits until
 `status --verbose --json` no longer lists it, up to the expiry plus a minute (the warden compares expiries with its clock every
 minute and acts once the folder is idle) plus the online wait; then `events --all --json` holds `folder_expired` for
 it, `folders --json` no longer lists it, and its folder is still on disk.
+
+## The settings and the report as JSON
+
+- `settings --folder work --json`: `schema` is 2; no row of `claude_code.rows` is marked `not_read`, and each has a value or a
+  count (a key that no level sets, such as `crossSessionInbound`, may have neither). With `--model`, the row
+  `model` is that model, from the level `shared`. The memory folder is no main key: `--verbose` gives it in
+  `claude_code.files`, under the settings file the run wrote.
+- `report --json`, after `usage`: `tokens` is `ok`, and each of its rows, if there are any, has a `cost_usd` that is a number or
+  null, at least one a number. The rows are the account's own of the last day; the capture says how many there are.
+
+## A program without a terminal
+
+After the restart of `work`, in one step, as a scheduled job would run them:
+
+- `restart work --now` ends with 3 and names the setting `actions.unattended`.
+- After `settings set actions.unattended true` (a question answered; `settings --json` gives it) the same command ends with 0;
+  `status --verbose --json` gives `work` another `last_restart`, requested, and it is online again.
+- `restart --all` still ends with 3.
+- The setting is put back to `false` whatever was found, and read again.
+
+`work` is restarted, not `expiring`: a restart close to the expiry could hold up the removal the run waits for.
 
 ## The extension's messages
 
@@ -192,11 +216,12 @@ run's folders, which the clean-up removes.
 
 ## Checks
 
-- Every exit code is 0, but that of the extension's send to the entry, which is 3.
+- Every exit code is 0, but those of the extension's send to the entry and of what a program without a terminal may not do,
+  which are 3.
 - The entry and the added folder are online within the online wait after install, add, enable, restart, the
   second install and the system service's start; the folder is disabled after disable and gone after remove.
-- The expiry, the extension's messages, the backup and restore, and with `--turns` the subscription and the delivery,
-  as above.
+- The expiry, the settings and the report as JSON, a program without a terminal, the extension's messages,
+  the backup and restore, and with `--turns` the subscription and the delivery, as above.
 - After install the status names the instance's own system service and host name, the definition file exists, the
   service is loaded, the installed copy exists.
 - After the restart no event is open but those allowed.

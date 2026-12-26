@@ -53,6 +53,7 @@ func (l *live) steps() []step {
 			check: func(l *live, _ Result) []string { return l.waitState(workName, "online") }},
 		l.addExpiring(),
 		step{name: "status after add", args: []string{"status"}},
+		l.settingsStep(),
 	)
 	s = append(s, l.extensionSteps()...)
 	if l.cfg.Turns {
@@ -69,7 +70,9 @@ func (l *live) steps() []step {
 			check: func(l *live, _ Result) []string { return l.waitState(workName, "online") }},
 		step{name: "restart", args: []string{"restart", workName, "--now"}, terminal: true, long: true, stop: true,
 			check: (*live).afterRestart},
+		l.unattendedStep(),
 		step{name: "usage", args: []string{"usage"}, long: true},
+		l.reportStep(),
 		l.expiryStep(),
 		step{name: "install again", args: []string{"install"}, terminal: true, long: true, stop: true,
 			check: (*live).afterRerun},
