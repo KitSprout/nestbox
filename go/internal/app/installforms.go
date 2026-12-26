@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
 	"nestbox/internal/setup"
+	"nestbox/internal/store"
 )
 
 // installForms looks at the forms of the data on this host for install. The
@@ -31,6 +32,12 @@ func installForms(lay layout.Layout) func(context.Context) (setup.DataForms, err
 		}
 		first := ConvertsFrom()
 		if those := forms.TooOld(); len(those) > 0 {
+			for _, f := range those {
+				if f.NeverConverted() {
+					why := &store.OlderError{WrittenBy: f.WrittenBy, Form: f.Form, Reader: f.Reads, Data: lay.Data}
+					return setup.DataForms{State: setup.DataTooOld, Why: why.Error()}, nil
+				}
+			}
 			return setup.DataForms{State: setup.DataTooOld, Forms: dataFormsOf(those), By: first}, nil
 		}
 		if forms.NeedConversion() {

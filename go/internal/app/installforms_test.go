@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"nestbox/internal/folders"
@@ -102,5 +103,22 @@ func TestTheSizeOfTheCopyIsKnownBefore(t *testing.T) {
 	}
 	if before < size {
 		t.Errorf("the check counts %d bytes, the copy holds %d", before, size)
+	}
+}
+
+// Data from before the present names is refused without a version to go to
+// first, since none converts it, and without a word on deleting it.
+func TestInstallNamesNoVersionForDataNoneConverts(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	db := openRaw(t, lay.DB())
+	if _, err := db.Exec(`UPDATE schema SET version = 1, written_by = '0.1.0' WHERE module = 'store'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	got, err := installForms(lay)(context.Background())
+	if err != nil || got.State != setup.DataTooOld || got.By != "" ||
+		!strings.Contains(got.Why, "no release converts this data") || strings.Contains(got.Why, "purge") {
+		t.Errorf("%+v, %v", got, err)
 	}
 }

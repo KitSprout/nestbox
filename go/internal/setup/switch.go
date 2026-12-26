@@ -45,6 +45,9 @@ type DataForms struct {
 	// By is, for DataTooOld, the version to install first and, for
 	// DataTooNew, the one that wrote the data; "" when it is not known.
 	By string
+	// Why says, for data that no version converts, what it is and what to do;
+	// "" for any other.
+	Why string
 }
 
 // DataForm is one long-kept format of the stored data: the form it has on this
@@ -329,6 +332,9 @@ func (st *state) checkHost(ctx context.Context) (kind string, err error) {
 		return "", st.refusal(switchlog.StageCheck, codeDataTooNew, fmt.Errorf("the stored data was written by %s in a later form than nestbox %s reads%s",
 			who, st.cfg.Version, formsWords(forms.Forms)))
 	case DataTooOld:
+		if forms.Why != "" {
+			return "", st.refusal(switchlog.StageCheck, codeDataTooOld, errors.New(forms.Why))
+		}
 		first := ""
 		if forms.By != "" {
 			first = "; install nestbox " + forms.By + " first"

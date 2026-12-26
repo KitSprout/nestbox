@@ -345,7 +345,8 @@ func (st *state) install(ctx context.Context) (err error) {
 	if err != nil || ended {
 		return err
 	}
-	if later {
+	if later || st.switched {
+		// A database that was lost has its records back only now.
 		if entry, err = chooseEntry(cfg); err != nil {
 			return err
 		}
