@@ -165,6 +165,12 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 	if e := w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: plain, State: "read"}); e == nil || e.Exit != api.ExitNotAllowed {
 		t.Fatalf("not handed to it: %v", e)
 	}
+	// A list of one is that one target.
+	text, e = w.tool("notes", "a", "inbox_send", map[string]any{"to": []string{"person:amy"}, "text": "hi"})
+	w.h.Settle()
+	if e != nil || !strings.Contains(text, "sent to person:amy") || len(w.handed) != 3 || w.handed[2].Form.To != "person:amy" {
+		t.Fatalf("%q %v %+v", text, e, w.handed)
+	}
 	// A second inbox extension registering the same name makes it ambiguous.
 	cred2 := w.inboxExt("pigeon", false, 0)
 	if e := w.people("pigeon", cred2, extension.Person{Name: "amy"}); e != nil {
@@ -271,19 +277,12 @@ func TestAPersonsMessageWithoutAStateEntryHandsNothingBack(t *testing.T) {
 	if len(w.handed) != 0 {
 		t.Fatalf("handed: %+v", w.handed)
 	}
-}
-
-func TestAListOfOneTargetIsThatTarget(t *testing.T) {
-	w := newWorld(t, opt{})
-	w.open("a", "notes", "1")
-	cred := w.inboxExt("relay", false, 0)
-	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
-		t.Fatal(e)
-	}
-	text, e := w.tool("notes", "a", "inbox_send", map[string]any{"to": []string{"person:amy"}, "text": "hi"})
-	w.h.Settle()
-	if e != nil || !strings.Contains(text, "sent to person:amy") || len(w.handed) != 1 || w.handed[0].Form.To != "person:amy" {
-		t.Fatalf("%q %v %+v", text, e, w.handed)
+	// The same own id from two inbox extensions is two messages.
+	a, b := w.inboxExt("relay", false, 0), w.inboxExt("pigeon", false, 0)
+	one, e1 := w.apiSend(inbox.APISendArgs{From: "relay", Credential: a, Text: "x", ID: "7", Person: &extension.PersonInput{Name: "amy"}})
+	two, e2 := w.apiSend(inbox.APISendArgs{From: "pigeon", Credential: b, Text: "x", ID: "7", Person: &extension.PersonInput{Name: "amy"}})
+	if e1 != nil || e2 != nil || two.Duplicate || one.ID == two.ID {
+		t.Fatalf("%+v %v %+v %v", one, e1, two, e2)
 	}
 }
 
@@ -319,29 +318,11 @@ func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *tes
 	if _, e := w.sendTool("notes", "a", "person:amy", "hi"); e == nil || !strings.Contains(e.Message, "takes only messages labelled urgent") {
 		t.Fatalf("labels: %v", e)
 	}
-}
-
-func TestTheSameOwnIdFromTwoInboxExtensionsIsTwoMessages(t *testing.T) {
-	w := newWorld(t, opt{})
-	a, b := w.inboxExt("relay", false, 0), w.inboxExt("pigeon", false, 0)
-	one, e1 := w.apiSend(inbox.APISendArgs{From: "relay", Credential: a, Text: "x", ID: "7", Person: &extension.PersonInput{Name: "amy"}})
-	two, e2 := w.apiSend(inbox.APISendArgs{From: "pigeon", Credential: b, Text: "x", ID: "7", Person: &extension.PersonInput{Name: "amy"}})
-	if e1 != nil || e2 != nil || two.Duplicate || one.ID == two.ID {
-		t.Fatalf("%+v %v %+v %v", one, e1, two, e2)
-	}
-}
-
-func TestAnItemNotTakenBeforeTheRemovalSaysSoAtThePerson(t *testing.T) {
-	w := newWorld(t, opt{})
-	w.open("a", "notes", "1")
-	cred := w.inboxExt("relay", false, 0)
-	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
-		t.Fatal(e)
-	}
+	// Removed before it took a message: the progress says so.
 	w.ends = func(handover.Task) extension.Outcome {
 		return extension.Outcome{End: extension.Later, Reason: "offline"}
 	}
-	text, e := w.sendTool("notes", "a", "person:amy", "hi")
+	text, e := w.sendTool("notes", "a", "person:amy", "hi", "urgent")
 	if e != nil {
 		t.Fatal(e)
 	}
