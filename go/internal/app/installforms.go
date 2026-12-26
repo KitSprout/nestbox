@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -40,6 +41,11 @@ func installForms(lay layout.Layout) func(context.Context) (setup.DataForms, err
 				}
 			}
 			return setup.DataForms{State: setup.DataTooOld, Forms: dataFormsOf(those), By: first}, nil
+		}
+		for _, f := range forms {
+			if f.Problem != "" {
+				return setup.DataForms{}, fmt.Errorf("%s: %s", f.Label, f.Problem)
+			}
 		}
 		if forms.NeedConversion() {
 			if v := linkedVersion(lay); releases.ValidVersion(v) && releases.ValidVersion(first) && releases.Compare(v, first) < 0 {
@@ -128,10 +134,10 @@ func installSettings(lay layout.Layout) *settings.Set {
 	return set
 }
 
-// keeperProcs are the processes that the keeper's state names, in the file of
-// this version or of one before it; none where it cannot be read.
+// keeperProcs are the processes that the state of the keeper that bin/nestbox
+// names tells of; none where it cannot be read.
 func keeperProcs(lay layout.Layout) setup.KeeperProcs {
-	st, err := keeper.ReadState(lay)
+	st, err := keeper.ReadStateOf(lay, linkedVersion(lay))
 	if err != nil {
 		return setup.KeeperProcs{}
 	}

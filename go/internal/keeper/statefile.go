@@ -209,6 +209,18 @@ func linkedVersion(lay layout.Layout) string {
 	return v
 }
 
+// ReadStateOf is the state as the keeper of version left it, for one that is to
+// end: a version that writes the file of the first form is known by that file,
+// also where a later version left one of its own beside it.
+func ReadStateOf(lay layout.Layout, version string) (State, error) {
+	if wroteOlderFile(version) {
+		if st, ok, err := loadOlder(lay.KeeperState()); ok || err != nil {
+			return st, err
+		}
+	}
+	return ReadState(lay)
+}
+
 // ReadSpecs reads the launch specs the keeper holds, for a command that has to
 // do without the warden.
 func ReadSpecs(lay layout.Layout) ([]ipc.LaunchSpec, error) {

@@ -106,6 +106,47 @@ func TestTheSizeOfTheCopyIsKnownBefore(t *testing.T) {
 	}
 }
 
+// A form that cannot be read is no reason to go on: what the data is stays
+// unknown.
+func TestInstallRefusesFormsThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	if err := os.Chmod(lay.DB(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := installForms(lay)(context.Background()); err == nil || !strings.Contains(err.Error(), "database") {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
+// The processes to wait for are those of the version bin/nestbox names: each
+// keeper writes its own file, and the other's is from an earlier time.
+func TestTheKeepersProcessesAreReadFromTheFileOfTheVersionInPlace(t *testing.T) {
+	t.Parallel()
+	lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+	if err := os.MkdirAll(filepath.Dir(lay.KeeperFile()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, text string) {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(lay.KeeperFile(), `{"schema":1,"warden":{"pid":50,"pgid":50}}`)
+	write(lay.KeeperState(), `{"schema":1,"warden":{"pid":41,"pgid":41}}`)
+	for version, want := range map[string]int{"0.4.1": 41, "0.5.0": 50, "0.6.0": 50} {
+		linkTo(t, lay, version)
+		if got := keeperProcs(lay).Warden; got == nil || got.PID != want {
+			t.Errorf("%s: %+v, want pid %d", version, got, want)
+		}
+	}
+	_ = os.Remove(lay.KeeperState())
+	linkTo(t, lay, "0.4.1")
+	if got := keeperProcs(lay).Warden; got == nil || got.PID != 50 {
+		t.Errorf("without its own file: %+v", got)
+	}
+}
+
 // Data from before the present names is refused without a version to go to
 // first, since none converts it, and without a word on deleting it.
 func TestInstallNamesNoVersionForDataNoneConverts(t *testing.T) {

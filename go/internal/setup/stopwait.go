@@ -37,9 +37,11 @@ type ProcRef struct {
 // alive says whether the process still runs.
 func (r ProcRef) alive(p proc.Proc) bool {
 	i, err := p.Get(r.PID)
-	if err != nil || i.Ended || r.PID <= 0 {
-		return false
-	}
+	return err == nil && !i.Ended && r.PID > 0 && r.isStart(i)
+}
+
+// isStart says whether i, which has the process's number, is this start of it.
+func (r ProcRef) isStart(i proc.Info) bool {
 	if r.Run != "" && i.Run != "" {
 		return r.Run == i.Run
 	}
@@ -91,23 +93,38 @@ func (st *state) stillRunning(ctx context.Context, ps KeeperProcs) ([]string, er
 	if len(ps.Services) == 0 {
 		return left, nil
 	}
-	groups := map[int]string{}
-	for folder, r := range ps.Services {
-		// A command run in a session of this install is in its service's
-		// group; it does not wait for itself.
-		if r.PGID > 1 && r.PGID != ownGroup() {
-			groups[r.PGID] = folder
-		}
-	}
 	all, err := procs.List()
 	if err != nil {
 		return nil, err
 	}
+	// The numbers of an earlier boot can be other processes' by now.
+	leaders := map[int]proc.Info{}
+	for _, p := range all {
+		if p.PID == p.PGID {
+			leaders[p.PID] = p
+		}
+	}
+	groups := map[int]string{}
+	for folder, r := range ps.Services {
+		// A command run in a session of this install is in its service's
+		// group; it does not wait for itself.
+		if r.PGID <= 1 || r.PGID == ownGroup() {
+			continue
+		}
+		if l, there := leaders[r.PGID]; !there || r.isStart(l) {
+			groups[r.PGID] = folder
+		}
+	}
 	pids := map[string][]int{}
 	for _, p := range all {
-		if folder, ok := groups[p.PGID]; ok {
-			pids[folder] = append(pids[folder], p.PID)
+		folder, ok := groups[p.PGID]
+		if !ok || p.Ended {
+			continue
 		}
+		if r := ps.Services[folder]; p.PID != p.PGID && !p.Start.IsZero() && p.Start.Before(r.Start) && !proc.SameStart(p.Start, r.Start) {
+			continue // from before the service, so of another group of this number
+		}
+		pids[folder] = append(pids[folder], p.PID)
 	}
 	folders := make([]string, 0, len(pids))
 	for f := range pids {
