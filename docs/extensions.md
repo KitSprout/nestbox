@@ -262,7 +262,7 @@ Its manifest has `inbox` beside `messages`, whose `subscribe` holds an entry of 
 | --- | --- |
 | `kinds` | the kinds of target it carries to; `person` |
 | `max_text_kb` | its own limit of a message's text, at most the host's `messaging.max_body_kb`; a longer message is refused when it is sent |
-| `sender` | the fields of a person it fills in, of `account_id`, `title`, `mail`, `device`, `host`, `sent_at`; shown at `add` and by `nestbox extensions -v` |
+| `sender` | the fields of a person it fills in, of `account_id`, `title`, `mail`, `device`, `host`, `sent_at`; `name` is always given and is not listed; shown at `add` and by `nestbox extensions -v` |
 
 **People.** It registers whom it reaches with `nestbox api people`, the whole list on standard input, `{"people": [{"name": "amy", "title": "Amy", "folders": ["docs"]}]}`, at its start and whenever the list changes. A name has letters, digits, `.`, `_` and `-`, at most 64 characters. A session writes to `person:amy`, or `person:amy/docs` for one of their folders, which is passed on as written. A name two inbox extensions register is refused as ambiguous. Who may write to people is its row `Claude can send it messages` in the menu.
 
