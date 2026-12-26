@@ -99,6 +99,10 @@ func (c *Call) Reply(data any) {
 	c.answer(r)
 }
 
+// JobSwitch is the name of a switch of versions, or of a new version on trial,
+// among the jobs that may not be cut short (Call.Wait).
+const JobSwitch = "switch"
+
 // Wait answers that nothing was done while job runs, which may not be cut
 // short: the request is to be sent again.
 func (c *Call) Wait(job string) { c.answer(api.Response{V: api.Version, OK: true, WaitingFor: job}) }

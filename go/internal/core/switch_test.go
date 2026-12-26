@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/socket"
+	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -27,7 +29,7 @@ import (
 // journalOf is the journal of a switch from 0.9.0 to 1.0.0, the version of the
 // warden under test, at stage.
 func journalOf(kind, caller, stage string) *switchlog.Journal {
-	j := &switchlog.Journal{ID: "sw-1", Caller: caller, Kind: kind, From: "0.9.0", To: "1.0.0"}
+	j := &switchlog.Journal{ID: "sw-1", Caller: caller, Kind: kind, From: "0.9.0", To: "1.0.0", Driver: &switchlog.Driver{PID: 1}}
 	j.Begin(stage, coretest.Start)
 	return j
 }
@@ -51,8 +53,7 @@ func TestTheWardenReadsTheSwitchAtItsStartAndWhenTheKeeperTellsOfIt(t *testing.T
 	var changes []string
 	m := &testModule{name: "feature", start: func(c core.Core) error {
 		c.On(core.OnFact(facts.FactSwitch, core.Observe, func(ch facts.Change) {
-			j := ch.New.(*switchlog.Journal)
-			changes = append(changes, j.Stage)
+			changes = append(changes, c.Facts().Switch().Stage)
 		}))
 		return nil
 	}}
@@ -140,6 +141,91 @@ func TestAnInstallWhoseNewVersionDidNotStartWellStillGetsAnswers(t *testing.T) {
 	}
 }
 
+// A journal that is lost or cannot be read says nothing: what the keeper tells
+// counts, and the socket opens at the end of the switch all the same.
+func TestWhatTheKeeperTellsCountsWithoutAJournal(t *testing.T) {
+	t.Parallel()
+	j := journalOf(switchlog.KindConversion, switchlog.CallerUpdate, switchlog.StageStart)
+	h := coretest.New(t, coretest.Options{Socket: true, Before: plant(t, j)})
+	if err := os.WriteFile(h.Layout.SwitchJournal(), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	j.Begin(switchlog.StageDone, h.Clock.Now())
+	h.Keeper.TellSwitch(j)
+	h.Settle()
+	if got := h.W.Facts().Switching(); !answers(h) || got == nil || got.Stage != switchlog.StageDone {
+		t.Errorf("answers %v, %+v", answers(h), got)
+	}
+	if err := os.Remove(h.Layout.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	j.End(switchlog.OutcomeDone, "", "", h.Clock.Now())
+	h.Keeper.TellSwitch(j)
+	h.Settle()
+	if got := h.W.Facts().Switch(); got.Result == nil || got.Result.Outcome != switchlog.OutcomeDone || got.From != "0.9.0" {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestTheEndOfAnEarlierSwitchToTheSameVersionIsNotThatOfTheNextOne(t *testing.T) {
+	t.Parallel()
+	h := coretest.New(t, coretest.Options{Before: plant(t, journalOf(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageStart))})
+	earlier := journalOf(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageStart)
+	earlier.ID = "sw-0"
+	earlier.End(switchlog.OutcomeReturned, switchlog.CodeStartFailed, "", h.Clock.Now())
+	h.Keeper.TellSwitch(earlier)
+	h.Settle()
+	if got := h.W.Facts().Switching(); got == nil || got.ID != "sw-1" {
+		t.Errorf("%+v", h.W.Facts().Switch())
+	}
+}
+
+// Install writes the journal before anybody takes the switch over, and ends it
+// by itself when it is refused, or never when it is killed: for the warden it
+// has not begun before the keeper drives it or tells of it.
+func TestASwitchThatNobodyHasTakenOverHasNotBegun(t *testing.T) {
+	t.Parallel()
+	j := journalOf(switchlog.KindRolling, switchlog.CallerInstall, switchlog.StageKeeper)
+	j.Driver = nil
+	h := coretest.New(t, coretest.Options{Before: plant(t, j)})
+	if h.W.Facts().Switching() != nil || h.W.Facts().Switch() == nil {
+		t.Fatalf("at the start %+v", h.W.Facts().Switching())
+	}
+	h.Keeper.TellSwitch(j)
+	h.Settle()
+	if h.W.Facts().Switching() == nil {
+		t.Error("the keeper tells of it")
+	}
+	// The keeper has no part in its end; the next look at the keeper finds it.
+	j.End(switchlog.OutcomeFailed, switchlog.CodeFileRefused, "", h.Clock.Now())
+	coretest.PlantJournal(t, h.Layout, j)
+	h.Advance(time.Minute)
+	if got := h.W.Facts().Switch(); h.W.Facts().Switching() != nil || got.Result == nil {
+		t.Errorf("after its end %+v", got)
+	}
+}
+
+func TestARestartThatWaitedForIdleWaitsForTheEndOfASwitch(t *testing.T) {
+	t.Parallel()
+	j := journalOf(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageStart)
+	m := &testModule{name: "feature", start: func(c core.Core) error {
+		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe = "/c/claude" }))
+		c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+		c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "version_switch"})
+		return nil
+	}}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}, Before: plant(t, j)}, m)
+	h.Advance(time.Minute)
+	if n := len(h.Keeper.Sent(ipc.TypeRestart)); n != 0 {
+		t.Fatalf("%d restarts during the switch", n)
+	}
+	j.End(switchlog.OutcomeDone, "", "", h.Clock.Now())
+	h.SwitchGoesTo(j)
+	if n := len(h.Keeper.Sent(ipc.TypeRestart)); n != 1 {
+		t.Errorf("%d restarts after it", n)
+	}
+}
+
 func TestOnlyTheFirstServiceStartsAndTheOthersAreNoHoldOfTheUsers(t *testing.T) {
 	t.Parallel()
 	var c core.Core
@@ -208,8 +294,32 @@ func TestANewVersionThatDoesNotReadTheDataSaysThatItsStartFailed(t *testing.T) {
 	}
 }
 
-// The switch ends this warden: the keeper takes it over, acknowledges it and
-// ends the warden at once, and the one who asked still gets the answer.
+// endingLink is a keeper that takes a switch over and ends the warden before
+// its acknowledgement is there.
+type endingLink struct {
+	clk   *clocktest.Fake
+	end   func()
+	asked chan handed
+}
+
+// handed is the id of the switch message, and how many timers were armed when
+// it was sent.
+type handed struct {
+	id    string
+	armed int
+}
+
+func (l *endingLink) Send(m ipc.Message) error {
+	if m.Type == ipc.TypeSwitch {
+		armed := l.clk.Waiters()
+		l.end()
+		l.asked <- handed{m.ID, armed}
+	}
+	return nil
+}
+
+// The switch ends this warden: the keeper takes it over and ends the warden at
+// once, and the one who asked still gets the answer.
 func TestTheAnswerToASwitchIsOutBeforeTheWardenEnds(t *testing.T) {
 	t.Parallel()
 	lay := coretest.TempLayout(t)
@@ -229,24 +339,28 @@ func TestTheAnswerToASwitchIsOutBeforeTheWardenEnds(t *testing.T) {
 		}}
 	ctx, end := context.WithCancel(t.Context())
 	defer end()
-	k := coretest.NewFakeKeeper(t)
-	k.Taken = end
-	w, err := core.New(core.Options{Layout: lay, Version: "1.0.0", Reader: 1, Host: "box", Clock: clock.Real(), KeeperLink: k,
-		Log: logx.New(&logtest.Sink{}, clock.Real(), nil, "warden"), Socket: true, UID: os.Getuid()}, m)
+	clk := clocktest.New(coretest.Start)
+	k := &endingLink{clk: clk, end: end, asked: make(chan handed, 1)}
+	w, err := core.New(core.Options{Layout: lay, Version: "1.0.0", Reader: store.Form, Host: "box", Clock: clk, KeeperLink: k,
+		Log: logx.New(&logtest.Sink{}, clk, nil, "warden"), Socket: true, UID: os.Getuid()}, m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	k.Attach(w)
 	if err := w.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	conn, err := api.Dial(ctx, lay.Socket())
+	conn, err := api.Dial(t.Context(), lay.Socket())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
 	ran := make(chan error, 1)
 	go func() { ran <- w.Run(ctx) }()
+	go func() {
+		h := <-k.asked
+		clk.BlockUntil(h.armed + 1) // the warden waits for its last answers
+		w.KeeperMessage(ipc.Message{Type: ipc.TypeAck, ID: h.id, OK: true})
+	}()
 	resp, err := api.Call(conn, api.Request{V: api.Version, Op: "begin"})
 	if err != nil || !resp.OK {
 		t.Errorf("answer %+v, %v", resp, err)

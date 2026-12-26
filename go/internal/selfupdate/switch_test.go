@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
@@ -18,7 +19,7 @@ import (
 
 // journalAt is the journal of a switch from 1.0.0 to 1.1.0 at stage.
 func journalAt(kind, caller, stage string) *switchlog.Journal {
-	j := &switchlog.Journal{ID: "sw-1", Caller: caller, Kind: kind, From: "1.0.0", To: "1.1.0"}
+	j := &switchlog.Journal{ID: "sw-1", Caller: caller, Kind: kind, From: "1.0.0", To: "1.1.0", Driver: &switchlog.Driver{PID: 1}}
 	j.Begin(stage, coretest.Start)
 	return j
 }
@@ -208,6 +209,91 @@ func TestAFirstServiceThatDoesNotComeOnlineFailsTheNewVersion(t *testing.T) {
 	}
 }
 
+func TestTheTimeOfTheFirstServiceCountsFromWhenItRuns(t *testing.T) {
+	t.Parallel()
+	j := journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageStart)
+	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", folders: []string{"web"}, journal: j, were: []string{"web"}, held: []string{"web"}})
+	e.Advance(onlineWait - time.Minute)
+	if got := e.running(); len(got) != 0 {
+		t.Fatalf("running %v", got)
+	}
+	e.w.c.Services().Release("web", "test")
+	e.Settle()
+	e.Advance(onlineWait - time.Second)
+	if len(e.judged()) != 0 {
+		t.Fatalf("judged by the time it was not running: %+v", e.judged())
+	}
+	e.Advance(time.Second)
+	if got := e.judged(); !slices.Equal(got, []ipc.SwitchCanary{{Folder: "web", Reason: reasonNotOnline}}) {
+		t.Errorf("told the keeper %+v", got)
+	}
+}
+
+// What the host says of each folder decides which one starts first.
+func TestTheFirstServiceIsOneThatCanStart(t *testing.T) {
+	t.Parallel()
+	j := journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageStart)
+	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", folders: []string{"gone", "held", "off"}, journal: j,
+		were: []string{"entry", "gone", "held", "off"}, held: []string{"held"}, off: []string{"off"}, gone: []string{"gone"}})
+	if got := e.running(); !slices.Equal(got, []string{"entry"}) {
+		t.Fatalf("running %v", got)
+	}
+}
+
+func TestTheEntryIsNotTheFirstWhereAFolderCanBe(t *testing.T) {
+	t.Parallel()
+	j := journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageStart)
+	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", folders: []string{"web"}, journal: j, were: []string{"entry", "web"}})
+	if got := e.running(); !slices.Equal(got, []string{"web"}) {
+		t.Errorf("running %v", got)
+	}
+}
+
+func TestAFirstServiceThatIsTurnedOffIsNotWaitedFor(t *testing.T) {
+	t.Parallel()
+	j := journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageStart)
+	// Its launch spec cannot be built yet, so the keeper has nothing to say of it.
+	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", folders: []string{"docs", "web"}, journal: j, were: []string{"web"}, missing: "web"})
+	e.SetEnabled("web", false)
+	if got := e.judged(); !slices.Equal(got, []ipc.SwitchCanary{{OK: true}}) {
+		t.Errorf("told the keeper %+v", got)
+	}
+	if got := e.running(); !slices.Equal(got, []string{"docs", "entry"}) {
+		t.Errorf("running %v", got)
+	}
+}
+
+func TestANetworkThatIsLostEndsTheWaitForTheFirstService(t *testing.T) {
+	t.Parallel()
+	e := startOf(t, switchlog.CallerUpdate, "web")
+	e.w.c.Publish(facts.SetNetwork(false))
+	e.Settle()
+	if got := e.judged(); !slices.Equal(got, []ipc.SwitchCanary{{Folder: "web", OK: true, Reason: "unreachable"}}) {
+		t.Errorf("told the keeper %+v", got)
+	}
+}
+
+// The new keeper is on the new version already, and the services come by it:
+// the ways of an update without a journal have no part in it.
+func TestDuringASwitchNoServiceIsRestartedForTheUpdate(t *testing.T) {
+	t.Parallel()
+	j := journalAt(switchlog.KindRolling, switchlog.CallerInstall, switchlog.StageKeeper)
+	e := newEnv(t, setup{version: "1.0.0", plugin: "0.9.0", update: "restart = \"now\"\n"})
+	before := len(e.w.restarts)
+	e.w.plugin = "1.0.0"
+	e.SwitchGoesTo(j)
+	e.w.c.Services().InvalidateSpecs()
+	e.Settle()
+	if n := len(e.w.restarts) - before; n != 0 || len(e.m.ordered) != 0 {
+		t.Fatalf("%d restarts during the switch, ordered %v", n, e.m.ordered)
+	}
+	j.End(switchlog.OutcomeReturned, switchlog.CodeCutOff, "", coretest.Start)
+	e.SwitchGoesTo(j)
+	if n := len(e.w.restarts) - before; n == 0 {
+		t.Error("no restart after it")
+	}
+}
+
 func TestWithNoServiceOnlineBeforeThereIsNoneToWaitFor(t *testing.T) {
 	t.Parallel()
 	e := startOf(t, switchlog.CallerAutomatic)
@@ -251,11 +337,11 @@ func TestASwitchThatFailedIsToldOnce(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			j := journalAt(switchlog.KindConversion, c.caller, c.stage)
-			j.End(c.outcome, c.code, "", coretest.Start)
+			j.End(c.outcome, c.code, "why", coretest.Start)
 			e := newEnv(t, setup{version: "1.0.0", journal: j})
 			var want []map[string]string
 			if c.told {
-				want = []map[string]string{{"version": "1.1.0", "stage": c.stage, "code": c.code}}
+				want = []map[string]string{{"version": "1.1.0", "stage": c.stage, "code": c.code, "detail": "why"}}
 			}
 			check := func(when string) {
 				t.Helper()

@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/core/facts"
@@ -11,8 +13,9 @@ import (
 )
 
 // The warden's core and a switch of versions. The keeper drives the switch and
-// writes its journal; the warden reads it at its start and at each switch_state
-// and keeps it as a fact (facts.FactSwitch) for the modules.
+// writes its journal; the warden reads it at its start and at each switch_state,
+// and at each health check while a switch is under way, and keeps it as a fact
+// (facts.FactSwitch) for the modules.
 //
 // After a conversion the stored data goes back as it was when the new version
 // does not start well, and what was written meanwhile is lost. Until the new
@@ -21,21 +24,62 @@ import (
 // and commands and tools say what the journal says.
 
 // readSwitch reads the journal of the last switch. told is what the keeper says
-// of it, nil at the start: an end that could not be written down yet counts.
-func (w *Warden) readSwitch(told *ipc.SwitchState) {
+// of the switch id, nil when it is read for another reason. What is told counts
+// where the journal says less: it may be lost, unreadable, or without the end
+// that could not be written down yet.
+func (w *Warden) readSwitch(told *ipc.SwitchState, id string) {
+	held := w.facts.Switch()
 	j, err := switchlog.Read(w.o.Layout.SwitchJournal())
 	if err != nil {
 		w.log.WarnErr("core.switch", logx.Code(err, "journal_unreadable"), "the journal of the last switch of versions could not be read")
+	}
+	if told != nil {
+		w.keeper.switchID = id
+	}
+	switch {
+	case told != nil && (j == nil || j.ID != id && told.Result == nil):
+		// The keeper drives a switch that the journal does not have.
+		if held != nil && held.ID == id {
+			j = held.Clone()
+		} else {
+			j = &switchlog.Journal{ID: id, To: told.To}
+		}
+		j.Begin(told.Stage, told.Since)
+	case j == nil && (err != nil || held != nil && held.ID == w.keeper.switchID):
+		return // what the keeper told stands
+	case j == nil:
+		if held != nil {
+			w.changed(w.facts.Unset(facts.FactSwitch, ""))
+		}
 		return
 	}
-	if j == nil {
-		return
-	}
-	if told != nil && told.Result != nil && j.Result == nil && j.To == told.To {
+	switch {
+	case j.Result != nil:
+	case told != nil && told.Result != nil && j.ID == id:
 		r := told.Result
 		j.Result = &switchlog.Result{Outcome: r.Outcome, Stage: r.Stage, Code: r.Code, Detail: r.Detail, At: switchlog.At(r.At)}
+	case held != nil && held.ID == j.ID:
+		j.Result = held.Result // told before
 	}
-	w.changed(w.facts.Set(facts.FactSwitch, "", j))
+	record := facts.SwitchRecord{Journal: j, Taken: j.Driver != nil || j.ID == w.keeper.switchID}
+	if held == nil || w.facts.Switching() == nil && record.Taken || !sameJournal(held, j) {
+		w.changed(w.facts.Set(facts.FactSwitch, "", record))
+	}
+}
+
+// readSwitchAgain reads the journal of a switch that is under way as far as is
+// known: install can end one by itself, and what the keeper told can be lost.
+func (w *Warden) readSwitchAgain() {
+	if w.facts.Switch().UnderWay() {
+		w.readSwitch(nil, "")
+		w.openSocket()
+	}
+}
+
+func sameJournal(a, b *switchlog.Journal) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return bytes.Equal(x, y)
 }
 
 // notPassed says whether the stored data may still go back to what it was

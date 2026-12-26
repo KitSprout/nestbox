@@ -75,6 +75,10 @@ const (
 	CodeCancelled     = "cancelled" // the user ended it before anything had changed
 )
 
+// WaitIdle is, in Waiting.What, the wait for idle folders; the others are named
+// like the job that is waited for.
+const WaitIdle = "idle"
+
 // Who asked for a switch.
 const (
 	AskedByTerminal = "terminal"
@@ -254,6 +258,14 @@ func (j *Journal) UnderWay() bool { return j != nil && j.Result == nil && j.Kind
 // host: before the first stage after the check it has not.
 func (j *Journal) Changed() bool { return j.Stage != StageFetch && j.Stage != StageCheck }
 
+// Begun says whether j is under way and past its check: from there on it may
+// have changed something of the host.
+func (j *Journal) Begun() bool { return j.UnderWay() && j.Changed() }
+
+// AtRisk says whether the stored data is being saved, converted or put back, or
+// may still go back to what it was: what is written into it now is lost.
+func (j *Journal) AtRisk() bool { return j.Begun() && (j.Converts() || j.Kind == KindRestore) }
+
 // Converts says whether the switch changes the form of the stored data. A kind
 // or a stage this program does not know counts as one that does.
 func (j *Journal) Converts() bool {
@@ -328,6 +340,24 @@ func (j *Journal) DrivenBy(p proc.Proc, self Driver) Holder {
 		return Own
 	}
 	return Running
+}
+
+// Current reads the journal at path for a process that finds no warden: the
+// switch under way, nil where there is none, where the journal cannot be read,
+// and for one that was left behind while it was being checked, which changed
+// nothing and with which nobody goes on.
+func Current(path string) *Journal {
+	j, err := Read(path)
+	if err != nil || !j.UnderWay() {
+		return nil
+	}
+	if !j.Changed() {
+		p := proc.System()
+		if j.DrivenBy(p, Self(p)) == Gone {
+			return nil
+		}
+	}
+	return j
 }
 
 // Exe is the executable of version in the data location, "" for a version

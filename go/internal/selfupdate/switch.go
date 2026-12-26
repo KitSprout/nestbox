@@ -38,7 +38,6 @@ type SwitchReply struct{}
 const (
 	jobLoginRenewal = "login_renewal"
 	jobUsageRead    = "usage_read"
-	jobSwitch       = "switch"
 )
 
 // blockers are the names of the jobs by the module that runs them, where the
@@ -61,7 +60,7 @@ func (m *Module) jobUnderWay() string {
 	k := f.Keeper()
 	onTrial := k.KnownGoodWarden != "" && k.KnownGoodWarden != m.c.Version() || k.Trial != nil && k.Trial.Version == k.Version
 	if f.Switching() == nil && (onTrial || m.keeperAsked) {
-		return jobSwitch
+		return core.JobSwitch
 	}
 	return ""
 }
@@ -134,7 +133,7 @@ func (m *Module) switchEnded(j *switchlog.Journal) {
 			m.endOpts()
 		}
 		m.c.Emit(codeRolledBack, events.Occurrence{Key: j.ID, Form: form,
-			Fields: map[string]string{"version": j.To, "stage": r.Stage, "code": r.Code}})
+			Fields: map[string]string{"version": j.To, "stage": r.Stage, "code": r.Code, "detail": r.Detail}})
 		return nil
 	})
 	if err != nil {

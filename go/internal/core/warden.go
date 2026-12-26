@@ -258,7 +258,7 @@ func (w *Warden) Start(ctx context.Context) error {
 		return errStarted
 	}
 	w.started = true
-	w.readSwitch(nil)
+	w.readSwitch(nil, "")
 	db, err := store.Open(w.o.Layout, store.Options{Reader: w.o.Reader, Version: w.o.Version, Clock: w.clk,
 		Log: w.log})
 	var newer *store.NewerError

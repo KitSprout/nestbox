@@ -159,7 +159,7 @@ func TestAHookOfANewServiceBeforeItsStateIsHandledIsPlacedOnceItIsAndMakesNoHand
 // signal taken before would be lost when the data goes back.
 func TestTheSpoolWaitsUntilANewVersionOnConvertedDataHasPassed(t *testing.T) {
 	t.Parallel()
-	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.9.0", To: "1.0.0"}
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.9.0", To: "1.0.0", Driver: &switchlog.Driver{PID: 1}}
 	j.Begin(switchlog.StageStart, coretest.Start)
 	w := newWorld(t, "2.1.330", func(lay layout.Layout) { coretest.PlantJournal(t, lay, j) })
 	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 600, Start: coretest.Start})

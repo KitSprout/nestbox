@@ -51,6 +51,8 @@ type keeperState struct {
 	// keeper and not acknowledged yet.
 	first   string
 	handing int
+	// switchID is the switch of versions that the keeper told of last.
+	switchID string
 }
 
 // earlyMessage is a message to the keeper that waits for the hello.
@@ -103,6 +105,9 @@ func (w *Warden) sendKeeper(m ipc.Message, done func(ipc.Message)) {
 		answered := done
 		done = func(r ipc.Message) {
 			w.keeper.handing--
+			if r.Error != "" {
+				w.readSwitchAgain()
+			}
 			if answered != nil {
 				answered(r)
 			}
@@ -164,6 +169,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		}
 	case ipc.TypeHealthReply:
 		k.health.HealthAnswered()
+		w.readSwitchAgain()
 		w.setKeeperInfo(func(i *facts.KeeperInfo) {
 			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
 			i.WardenTrialEnds = m.WardenTrialEnds
@@ -177,7 +183,9 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 			w.serviceState(*m.Service)
 		}
 	case ipc.TypeSwitchState:
-		w.readSwitch(m.Switch)
+		if m.Switch != nil {
+			w.readSwitch(m.Switch, m.CID)
+		}
 		w.openSocket()
 	case ipc.TypeAck, ipc.TypeOutput:
 		if answered := k.link != nil && k.link.Answer(m); !answered && m.Type == ipc.TypeAck && m.Error != "" {

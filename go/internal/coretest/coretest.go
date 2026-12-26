@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -54,6 +55,8 @@ type Options struct {
 	// harness that stands in for the folder list (and so owns the enabled
 	// fact).
 	Folders []string
+	// Disabled are those of Folders that are turned off.
+	Disabled []string
 	// PluginProtocol is the warden's current plugin protocol; default the
 	// program's own.
 	PluginProtocol int
@@ -173,7 +176,7 @@ func (h *Harness) start() {
 	h.T.Helper()
 	mods := h.mods
 	if h.o.Folders != nil {
-		h.list = &folderList{folders: append([]string{core.EntryFolder}, h.o.Folders...)}
+		h.list = &folderList{folders: append([]string{core.EntryFolder}, h.o.Folders...), off: h.o.Disabled}
 		mods = append([]core.Module{h.list},
 			mods...)
 	}
@@ -380,6 +383,7 @@ func (h *Harness) EventsOf(code string) []events.Event {
 // folders known and enabled, as the folders module will.
 type folderList struct {
 	folders []string
+	off     []string
 	c       core.Core
 }
 
@@ -388,7 +392,7 @@ func (f *folderList) Declare(d *decl.Decl) {}
 func (f *folderList) Start(c core.Core) error {
 	f.c = c
 	for _, folder := range f.folders {
-		c.Publish(facts.SetEnabled(folder, true))
+		c.Publish(facts.SetEnabled(folder, !slices.Contains(f.off, folder)))
 	}
 	return nil
 }

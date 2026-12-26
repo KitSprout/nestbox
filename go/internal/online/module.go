@@ -45,7 +45,6 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/online/netprobe"
 	"nestbox/internal/store"
-	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
 
@@ -403,10 +402,7 @@ func (m *Module) load() error {
 }
 
 // restarting says whether a switch of versions has everything stop and start.
-func (m *Module) restarting() bool {
-	j := m.c.Facts().Switching()
-	return j != nil && (j.Stage == switchlog.StageKeeper || j.Stage == switchlog.StageStart)
-}
+func (m *Module) restarting() bool { return m.c.Facts().Restarting() != nil }
 
 // wereOnline are the folders that an earlier warden recorded as online.
 func (m *Module) wereOnline() []string {
