@@ -223,6 +223,13 @@ The commands are given with their arguments, options and columns, so that anothe
 | `extensions[].report.taken_at` | time or null | when the last one was taken |
 | `extensions[].report.next_at` | time or null | when the next one is due, or tried again |
 | `extensions[].report.reason` | text | why the last one was not taken, empty when it was |
+| `extensions[].service` | object or null | its background service; null when it has none |
+| `extensions[].service.state` | text | running; starting; restarting, between a run that ended and the next; or off, turned off by hand |
+| `extensions[].service.since` | time or null | since when it runs; null while it does not |
+| `extensions[].service.last_end` | object or null | how its last run that ended by itself ended; null before any did |
+| `extensions[].service.last_end.at` | time | when it ended |
+| `extensions[].service.last_end.exit_code` | number or null | its exit code; null when a signal ended it |
+| `extensions[].service.last_end.lines` | list of text | the end of what it printed, at most 1,000 bytes |
 | `schema` | number | the version of this answer's form |
 
 ## `nestbox extensions available --json`

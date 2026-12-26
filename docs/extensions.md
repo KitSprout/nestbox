@@ -55,9 +55,10 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 | `docs` | optional: where its documentation is, such as a Markdown or an HTML page: an address (`https://…` or `http://…`, without a name or a password in it), or a file of the extension, starting with `./` (`./docs/commands.md`). Any other form refuses the install; a file that is not there is only a warning of `nestbox extensions check` |
 | `needs` | optional: `nestbox`, the lowest version; `programs`, names that must be found in PATH; `platforms`, of `linux` and `macos`, left out for every one |
 | `settings` | optional: what the user is asked at install (below) |
-| `commands` | its commands (below); one that has `messages` or a `report` needs none |
+| `commands` | its commands (below); one that has `messages`, a `report` or a `service` needs none |
 | `messages` | optional: it sends messages to sessions, takes messages from them, or both ([Messages](#messages)) |
 | `report` | optional: it is given the report of this computer again and again ([The report](#the-report-of-this-computer)) |
+| `service` | optional: a program that runs all the time in the background ([Background service](#background-service)) |
 | `environment` | optional: how to prepare what its commands need, such as packages ([Environment](#environment)) |
 
 A field whose name starts with `x-` is your own note, and Nestbox ignores it. Any other field it does not know refuses the install; in a command, it disables only that command, with a message that a newer Nestbox may know it. Fields are only added within one `interface` number, so a manifest written for this version keeps working.
@@ -278,6 +279,22 @@ A report has `schema`, `kind` (`report`), `since` and `until`, `every`, `time_zo
 The form may still change in this version of Nestbox; `schema` then goes up, so check it.
 
 `nestbox report --json` prints a report without sending anything, so `nestbox report --json | NESTBOX_EXT_SET_URL=http://127.0.0.1:8765/report ./src/send.sh` tries the example by hand; the variable is its setting, which Nestbox gives it otherwise. `nestbox report send <name> --since 7d` has Nestbox run it once with that period.
+
+## Background service
+
+A program that has to run all the time, such as one that keeps a connection open and passes on what comes in, is a background service. Nestbox runs it beside the folders' services, without a terminal of its own:
+
+```json
+"service": { "run": ["./src/serve.sh"] }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `run` | the program and its first words, as for a command |
+
+It starts with Nestbox, once the extension is added, and once a folder's service is set up, since it runs in that environment: the extension's data folder is its working folder, it has the variables above with `NESTBOX_EXT_CALLER` set to `nestbox`, and the folder of the `nestbox` program comes first in PATH, so it can run [`nestbox api send`](#sending). Whatever its exit code, it is started again, at once and then after 10, 30, 60, 120 and 300 seconds, back to at once after 10 minutes of running; a program with nothing to do waits rather than ends. Saving `nestbox extensions set <name>` restarts it, an update stops it before its data is copied and starts the new version after (one that cannot be stopped, with nestbox not running, keeps the version in use), and removing the extension or uninstalling Nestbox stops it. It runs on while Nestbox updates its background process, and stops for some seconds when Nestbox updates the process that runs the services. On macOS a connection to another computer of the local network may need the user's permission.
+
+When it is added the user sees: `A background service runs all the time and starts with nestbox.` `nestbox extensions` shows it in the column SERVICE: `running`, `starting`, `restarting` between a run that ended and the next, or `off` when the user turned it off with `nestbox extensions set <name>`, which keeps it stopped until it is turned on again. Write a line when its state changes, such as `connected to example.com`; `nestbox extensions -v` shows since when it runs and its last 5 lines (of standard error, or of standard output when it wrote nothing there), or, once it has ended, when and with which exit code and the last lines it printed, kept across a restart of the computer. After 3 ends in a row within 10 minutes of their start the extension's state is `problem`, with the last line as the reason, until a run lasts 10 minutes. Changes in the folder of an extension added from a folder take effect at its next start, not at once.
 
 ## Publishing
 

@@ -47,6 +47,20 @@ func TestAFullManifestIsRead(t *testing.T) {
 	}
 }
 
+func TestAServiceAloneIsAnExtension(t *testing.T) {
+	m, err := Parse([]byte(`{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "b",
+		"service": {"run": ["./run.sh", "--quiet"], "x-note": "ignored"}}`), "0.5.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Service == nil || !slices.Equal(m.Service.Run, []string{"./run.sh", "--quiet"}) {
+		t.Errorf("its service is %+v", m.Service)
+	}
+	if !slices.ContainsFunc(m.runs(), func(c Command) bool { return slices.Equal(c.Run, m.Service.Run) }) {
+		t.Error("the check does not look for the file the service runs")
+	}
+}
+
 // with is a manifest whose one command has the members in extra beside the
 // usual ones.
 func with(extra string) string {
@@ -75,8 +89,10 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"docs with a space", top(`"brief": "b", "docs": "https://example.com/a b"`), "is neither an address"},
 		{"empty docs", top(`"brief": "b", "docs": ""`), "is neither an address"},
 		{"docs with a password", top(`"brief": "b", "docs": "https://dana:secret@example.com/x"`), "docs: an address with a name or a password in it is not taken"},
-		{"unknown capability", top(`"brief": "b", "service": {}`), `"service" is not known to this version of nestbox`},
-		{"newer nestbox first", top(`"brief": "b", "service": {}, "needs": {"nestbox": "0.4.0"}`), "needs nestbox 0.4.0 or newer; this is 0.3.0"},
+		{"unknown capability", top(`"brief": "b", "status": {}`), `"status" is not known to this version of nestbox`},
+		{"newer nestbox first", top(`"brief": "b", "status": {}, "needs": {"nestbox": "0.4.0"}`), "needs nestbox 0.4.0 or newer; this is 0.3.0"},
+		{"service without run", top(`"brief": "b", "service": {}`), "service has no run"},
+		{"unknown field of service", top(`"brief": "b", "service": {"run": ["sh"], "every": "1h"}`), `the field "every" of service is not known`},
 		{"setting field", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "vault": true}]`), `"vault" is not known`},
 		{"setting type", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "type": "colour"}]`), `"colour" is not known`},
 		{"setting twice", top(`"brief": "b", "settings": [{"key": "a", "ask": "A"}, {"key": "a", "ask": "A"}]`), "there twice"},

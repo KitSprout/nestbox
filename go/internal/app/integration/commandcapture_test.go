@@ -234,7 +234,7 @@ func capTable() []capForm {
 		{name: "report send", runs: []capRun{termExit([]int{exitError}, "report", "send", "notes", "--since", "1d"),
 			termExit([]int{exitError}, "report", "send", "notes", "--json"),
 			failing([]int{exitNotHere}, "report", "send", "notes")}},
-		{name: "extensions", runs: join(both("extensions"), []capRun{plain("extensions", "-q"), plain("notes", "list"),
+		{name: "extensions", runs: join(both("extensions"), []capRun{plain("extensions", "-q"), plain("extensions", "-v"), plain("notes", "list"),
 			plain("notes", "list", "--json"), plain("help"),
 			failing([]int{exitNotHere}, "notes", "add", "x"), term("notes", "add", "x", "--title", "one"),
 			plain("notes", "show", "one", "--json"), failing([]int{exitError}, "notes", "show", "two"),

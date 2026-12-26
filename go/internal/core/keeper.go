@@ -183,6 +183,10 @@ func (w *Warden) serviceState(s ipc.ServiceProc) {
 			s.Start = p.Start
 		}
 	}
+	if _, ext := ipc.ExtensionOf(s.Folder); ext {
+		w.changed(w.facts.Set(facts.FactExtService, s.Folder, s))
+		return
+	}
 	w.changed(w.facts.Set(facts.FactService, s.Folder, s))
 }
 
@@ -244,15 +248,22 @@ func (w *Warden) signalKeeper(sig syscall.Signal) {
 
 // keeperSpecs takes the specs the keeper says it holds (its hello) as the
 // running specs.
+// An extension's service goes to a fact of its own (FactExtSpec).
 func (w *Warden) keeperSpecs(specs []ipc.LaunchSpec) {
 	held := map[string]bool{}
 	for _, s := range specs {
 		held[s.Folder] = true
-		w.changed(w.facts.Set(facts.FactSpec, s.Folder, s))
+		fact := facts.FactSpec
+		if _, ext := ipc.ExtensionOf(s.Folder); ext {
+			fact = facts.FactExtSpec
+		}
+		w.changed(w.facts.Set(fact, s.Folder, s))
 	}
-	for _, f := range w.facts.Keys(facts.FactSpec) {
-		if !held[f] {
-			w.changed(w.facts.Unset(facts.FactSpec, f))
+	for _, fact := range []facts.Fact{facts.FactSpec, facts.FactExtSpec} {
+		for _, f := range w.facts.Keys(fact) {
+			if !held[f] {
+				w.changed(w.facts.Unset(fact, f))
+			}
 		}
 	}
 }
@@ -373,8 +384,8 @@ func (w *Warden) swapSpec(folder string) {
 	w.stateDirty = true
 }
 
-// pushState sends the desired state (a spec for every known folder, the
-// disabled folders, the holds) when it differs from what was last sent, or
+// pushState sends the desired state (a spec for every known folder and
+// every extension's background service, the disabled ones, the holds) when it differs from what was last sent, or
 // after the keeper's hello. Nothing is sent before the keeper's hello, which
 // names the specs it holds: a folder leaves the desired state only when it is
 // removed, never because its spec is not ready. The first one waits a while
@@ -396,6 +407,10 @@ func (w *Warden) pushState() {
 		}
 	}
 	w.keeper.swap = nil
+	for _, fn := range w.extServices {
+		more, off := fn()
+		specs, disabled = append(specs, more...), append(disabled, off...)
+	}
 	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: w.allHolds()}
 	if last := w.keeper.lastState; last != nil && keeperlink.SameState(*last, m) {
 		return

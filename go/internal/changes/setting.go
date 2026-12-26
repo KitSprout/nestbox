@@ -639,39 +639,13 @@ func (m *Module) fallBack(folder, why string) {
 	}
 	m.c.At(m.c.Now().Add(outputWait), core.Observe, "changes_rolled_back_event", func() { record("") })
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Folder: folder}, func(out ipc.Message) {
-		record(outputEnd(out))
+		record(ipc.OutputEnd(out, 0))
 	})
 }
 
 // outputWait is how long the fall-back event waits for the keeper's output
 // before it is recorded without it.
 const outputWait = 5 * time.Second
-
-// outputTailBytes is how much of the end of a service's last output the
-// fall-back event carries.
-const outputTailBytes = 1000
-
-// outputEnd is the end of the last run's output in an output message:
-// standard error when it has any, else standard output, cut at a line.
-func outputEnd(out ipc.Message) string {
-	stdout, stderr := out.Stdout, out.Stderr
-	if n := len(out.Runs); n > 0 {
-		last := out.Runs[n-1]
-		stdout = stdout[min(max(last.Stdout, 0), len(stdout)):]
-		stderr = stderr[min(max(last.Stderr, 0), len(stderr)):]
-	}
-	text := strings.TrimSpace(string(stderr))
-	if text == "" {
-		text = strings.TrimSpace(string(stdout))
-	}
-	if len(text) > outputTailBytes {
-		text = text[len(text)-outputTailBytes:]
-		if i := strings.IndexByte(text, '\n'); i >= 0 {
-			text = text[i+1:]
-		}
-	}
-	return text
-}
 
 // loadApplies takes up the watches a previous warden left.
 func (m *Module) loadApplies() error {

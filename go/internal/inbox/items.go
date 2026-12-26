@@ -262,6 +262,9 @@ func (m *Module) changedOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
+	// The other modules (an extension's background service, its report) go
+	// by the notice whether or not the inbox's own write below succeeds.
+	m.c.Notify(core.NotifyExtensionChanged, a.Extension)
 	if err := m.c.Tx(func(tx *store.Tx) error { return m.hand.Again(tx, a.Extension) }); err != nil {
 		call.FailErr(logx.Code(err, "db_write"))
 		return
@@ -269,7 +272,6 @@ func (m *Module) changedOp(call *core.Call) {
 	m.takeBack()
 	m.settleFailures()
 	m.hand.Look()
-	m.c.Notify(core.NotifyExtensionChanged, a.Extension)
 	call.Reply(struct{}{})
 }
 
