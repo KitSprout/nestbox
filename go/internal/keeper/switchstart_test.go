@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
@@ -169,8 +170,10 @@ func TestAnUpdateWhoseStartFailsGoesBack(t *testing.T) {
 	}
 }
 
-// While the set cannot be put back whole nothing of either version runs, and no
-// result is written; it is tried again.
+// While the set cannot be put back whole no warden starts and no result is
+// written. The process goes back to the version before all the same, whose
+// keeper starts the services from the state stored before the switch, and goes
+// on trying; the result has the reason the new version was left for.
 func TestAWayBackThatIsHeldUp(t *testing.T) {
 	t.Parallel()
 	l := switchHost(t)
@@ -178,23 +181,120 @@ func TestAWayBackThatIsHeldUp(t *testing.T) {
 	if err := errors.Join(os.Remove(l.HostSettings()), putFile(filepath.Join(l.HostSettings(), "in the way"), "")); err != nil {
 		t.Fatal(err)
 	}
+	writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
 	writeJournal(t, l, aSwitch(handedOver))
 	h, execs := nextKeeper(t, l)
 	h.keeperHello()
+	h.helloTo()
+	if r := h.request(ipc.Message{Type: ipc.TypeSetState, ID: "s", Specs: []ipc.LaunchSpec{shSpec("new", sleepy)}}); !r.OK {
+		t.Fatal(r.Error)
+	}
 	h.endWarden()
-	h.waitRecords("switch.put_back", 2) // tried again at once, then after a wait
-	if len(execs) != 0 || readJournal(t, l).Result != nil {
-		t.Error("the switch ended with the set half put back")
+	c := h.waitExec(execs, ownExe(t))
+	if c.journal.Result != nil || c.journal.Trial == nil || len(c.journal.Trial.Failures) != 1 {
+		t.Fatalf("the journal at the way back: %+v, %+v", c.journal, c.journal.Trial)
+	}
+	if sp := c.state.Desired.Specs; len(sp) != 1 || sp[0].Folder != "a" {
+		t.Errorf("the state at the way back: %+v", sp)
+	}
+
+	h, _ = switchKeeper(t, l, harnessVersion, "")
+	h.waitRecords("switch.put_back", 2) // tried at once, and after a wait
+	h.waitWaiters(2, "the next try and the desired state")
+	h.clk.Advance(keeperWardenWait)
+	h.waitRecord("service.start", nil)
+	h.noWarden("with the set half put back")
+	if readJournal(t, l).Result != nil {
+		t.Error("a result was written with the set half put back")
 	}
 	if err := os.RemoveAll(l.HostSettings()); err != nil {
 		t.Fatal(err)
 	}
-	h.waitWaiters(2, "the next try and the warden's desired state")
-	h.clk.Advance(h.retry(1))
-	if c := h.waitExec(execs, ownExe(t)); c.journal.Result == nil || c.journal.Result.Outcome != switchlog.OutcomeReturned {
-		t.Errorf("the journal: %+v", c.journal)
+	h.untilResult()
+	j := h.waitResult(switchlog.OutcomeReturned, switchlog.StageStart, switchlog.CodeStartFailed)
+	if !strings.Contains(j.Result.Detail, "the warden ended before the first service was online") {
+		t.Errorf("the reason: %+v", j.Result)
+	}
+	h.hello()
+	if a := h.waitState("a", ipc.StateRunning); a.Restarts != 0 {
+		t.Errorf("the service was started again: %+v", a)
 	}
 	wantData(t, l, dataBefore)
+	if got := badOf(readState(t, l)); !slices.Equal(got, []string{switchTo}) {
+		t.Errorf("listed bad: %v", got)
+	}
+}
+
+// untilResult lets the time pass until the journal has a result.
+func (h *harness) untilResult() {
+	h.t.Helper()
+	eventually(h.t, "the end of the switch", func() bool {
+		h.clk.Advance(h.retry(2))
+		j, _ := switchlog.Read(h.layout.SwitchJournal())
+		return j != nil && j.Result != nil
+	})
+}
+
+// However long the data is worked on when a keeper starts, the services start
+// after the usual wait, without a warden. A lock that is held for long is told
+// in the log.
+func TestTheServicesDoNotWaitForTheData(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		journal func(*switchlog.Journal)
+		locked  bool
+	}{
+		"a conversion that was cut off": {func(j *switchlog.Journal) { j.Stage, j.Driver = switchlog.StageConvert, goneDriver() }, true},
+		"a way back that was cut off": {func(j *switchlog.Journal) {
+			byInstall(j)
+			j.Kind, j.Stage, j.Driver = switchlog.KindRestore, switchlog.StageConvert, goneDriver()
+		}, true},
+		"a conversion that was handed on": {func(j *switchlog.Journal) {}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := switchHost(t)
+			writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+			release := func() {}
+			if tc.locked {
+				halfConverted(t, l, false)
+				var err error
+				if release, err = fsx.TryLock(l.SwitchLock()); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				tellStandIn(t, l, switchTo, "backup hang")
+			}
+			defer release()
+			writeJournal(t, l, aSwitch(tc.journal))
+			h, execs := switchKeeper(t, l, harnessVersion, "")
+			if tc.locked {
+				h.waitWaiters(3, "the lock, the word on it, the desired state")
+				h.clk.Advance(switchLockTold)
+				h.waitRecord("switch.lock", nil)
+			} else {
+				eventually(t, "the copy", func() bool { _, err := os.Stat(filepath.Join(l.Home, "hangs")); return err == nil })
+				h.waitWaiters(2, "the copy's limit and the desired state")
+			}
+			h.clk.Advance(keeperWardenWait)
+			h.waitRecord("service.start", nil)
+			h.noWarden("while the data is worked on")
+			if !tc.locked {
+				return
+			}
+			if j := readJournal(t, l); j.Result != nil || resolved(t, l.Bin()) != ownExe(t) {
+				t.Errorf("something went on without the lock: %+v", j)
+			}
+			release()
+			if name == "a way back that was cut off" {
+				eventually(t, "the hand-over", func() bool { h.clk.Advance(10 * time.Millisecond); return len(execs) > 0 })
+				h.waitExec(execs, l.NestboxExe(switchTo))
+			} else {
+				h.untilResult()
+			}
+			wantData(t, l, dataBefore)
+		})
+	}
 }
 
 // helloTo greets as the new version's warden and waits until it counts.

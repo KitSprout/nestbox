@@ -86,6 +86,9 @@ func setBefore(j *switchlog.Journal) string {
 // returnHere ends the switch in this keeper, which is of the version before:
 // the data is put back, the result is written, and then its warden starts.
 func (k *keeper) returnHere(code, detail string) {
+	if !k.usual {
+		k.armWardenWait() // the services do not wait for the data
+	}
 	k.putBack(setBefore(k.sw.now.j), func() {
 		k.endSwitch(switchlog.OutcomeReturned, code, detail)
 		if !k.usual {
@@ -104,7 +107,6 @@ func (k *keeper) putBack(set string, then func()) {
 	k.job(func(ctx context.Context) error { return k.putBackSet(ctx, set) }, func(err error) {
 		if err != nil {
 			k.notPutBack(err)
-			k.armWardenWait()
 			k.again(func() { k.putBack(set, then) })
 			return
 		}
@@ -120,7 +122,12 @@ func (k *keeper) notPutBack(err error) {
 // putBackSet puts set back ("": nothing) under the lock, for which it waits: a
 // command that still writes the data holds it until it has ended.
 func (k *keeper) putBackSet(ctx context.Context, set string) error {
+	log := k.log
+	told := k.clk.AfterFunc(switchLockTold, func() {
+		log.Warn("switch.lock", "switch_locked", "Waiting for the lock on the stored data, which a process still holds that works on it.", "path", k.cfg.Layout.SwitchLock())
+	})
 	release, err := switchlog.Lock(ctx, k.clk, k.cfg.Layout)
+	told.Stop()
 	if err != nil {
 		return err
 	}
@@ -179,22 +186,26 @@ func (k *keeper) saveResult(tries int) {
 
 // goBack ends a switch that failed once the services had stopped, in the new
 // version's keeper: everything of it stops, the data is put back, the result is
-// written, and the process goes back to the keeper that bin/nestbox names.
+// written, and the process goes back to the keeper that bin/nestbox names. Where
+// the data cannot be put back at once, the process goes back without a result:
+// that keeper finds the switch, starts the services without a warden and goes
+// on trying, while here nothing could run.
 func (k *keeper) goBack(ctx context.Context, code, detail string) error {
 	s := k.sw.now
+	k.st.Desired = k.fallback // the state of the version before
 	k.stopAll()
-	for tries := 0; ; tries++ {
-		err := k.putBackSet(ctx, setBefore(s.j))
-		if err == nil {
-			break
+	within, cancel := clock.WithTimeout(ctx, k.clk, switchLockTold)
+	err := k.putBackSet(within, setBefore(s.j))
+	cancel()
+	if ctx.Err() != nil {
+		return nil // the keeper that starts next puts it back, if it is not
+	}
+	if err != nil {
+		k.notPutBack(err)
+		if err := k.writeJournal(); err != nil { // the reason, for that keeper
+			s.log.WarnErr("switch.journal", err, "Why the start failed could not be written into the journal.")
 		}
-		if ctx.Err() == nil {
-			k.notPutBack(err)
-			_ = clock.Sleep(ctx, k.clk, k.retryDelay(tries))
-		}
-		if ctx.Err() != nil {
-			return nil // the keeper that starts next puts it back
-		}
+		return k.backToBin(ctx, s.log)
 	}
 	k.endSwitch(switchlog.OutcomeReturned, code, detail)
 	return k.backToBin(ctx, s.log)

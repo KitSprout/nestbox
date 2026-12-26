@@ -17,6 +17,9 @@ const (
 	// switchLook is how often a keeper looks again at a switch that another
 	// process drives.
 	switchLook = time.Second
+	// switchLockTold is how long the lock on the data may be held before the log
+	// says that the keeper waits for it.
+	switchLockTold = 5 * time.Second
 	// switchCanaryWithin is how long a new warden has, from its hello, to say
 	// how the first service on the new version did. Its own waits end well
 	// before: half a minute for the launch specs and three minutes for the
@@ -156,6 +159,7 @@ func (k *keeper) goOn(holder switchlog.Holder) {
 	stage := s.j.Stage
 	switch stage {
 	case switchlog.StageBackup, switchlog.StageConvert:
+		k.armWardenWait() // the services do not wait for the data
 	case switchlog.StageWarden, switchlog.StageServices, switchlog.StageKeeper, switchlog.StageStart:
 		if attemptsUsed(s.j) && !restore {
 			k.returnHere(notStarted(s.j))
