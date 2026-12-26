@@ -871,7 +871,7 @@ func TestATransactionThatIsCutLeavesNothingBesideWhatIsPutBack(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, p := range left {
-				if !slices.Contains([]string{"nestbox.db", "nestbox.db-wal", "nestbox.db-shm"}, filepath.Base(p)) {
+				if _, was := before["state/"+filepath.Base(p)]; !was && !slices.Contains([]string{"nestbox.db", "nestbox.db-wal", "nestbox.db-shm"}, filepath.Base(p)) {
 					t.Errorf("left beside the database: %s", filepath.Base(p))
 				}
 			}

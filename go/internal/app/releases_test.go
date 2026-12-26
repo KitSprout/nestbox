@@ -79,13 +79,23 @@ func form1Location(t *testing.T) layout.Layout {
 		"extensions/notes/versions/1.2.0/extension.json": "{}",
 		"extensions/notes/data/notes.txt":                "mine",
 		"extensions/.lock":                               "",
-		"run/keeper-state.json":                          `{"schema":1}`,
-		"run/logdebug.json":                              "{}",
-		"run/spool/sig-1.json":                           `{"v":1,"event":"Stop"}`,
-		"run/nests/notes/settings.json":                  "{}",
-		"versions/nestbox/0.4.1/nestbox":                 "program",
-		"versions/claude/2.1.340/claude":                 "program",
-		"logs/warden.jsonl":                              "{}\n",
+		"extensions/.shared/cache/wheel":                 "a tool", "extensions/.shared/data/tool": "a tool",
+		"extensions/notes/data.prev/notes.txt":        "mine, before",
+		"state/backups/conversion-20270101-000000.db": "a copy before the tables grew",
+		"state/nestbox.db.corrupt-20270101-000000":    "damaged once",
+		"secrets/blocked/blk-1.json":                  "made up",
+		"run/keeper.lock":                             "", "run/renew.lock": "", "run/status.json": "{}", "run/tmp/x": "x", "run/usage/x": "x",
+		"run/nests/notes/settings.next.json": "{}", "run/nests/notes/settings.prev.json": "{}",
+		"logs/keeper.jsonl": "{}\n", "logs/install.jsonl": "{}\n", "logs/hooks/hooks-20270301.jsonl": "{}\n",
+		"logs/hooks/tools-20270301.jsonl": "{}\n", "logs/nests/notes/debug.log": "x", "logs/nests/notes/service.log": "x",
+		"logs/nests/notes/bridge-transcript-1.jsonl": "{}\n",
+		"run/keeper-state.json":                      `{"schema":1}`,
+		"run/logdebug.json":                          "{}",
+		"run/spool/sig-1.json":                       `{"v":1,"event":"Stop"}`,
+		"run/nests/notes/settings.json":              "{}",
+		"versions/nestbox/0.4.1/nestbox":             "program",
+		"versions/claude/2.1.340/claude":             "program",
+		"logs/warden.jsonl":                          "{}\n",
 	} {
 		putFile(t, filepath.Join(lay.Data, filepath.FromSlash(p)), text)
 	}
@@ -483,6 +493,63 @@ func convertData(t *testing.T, s *switching) *switchlog.Journal {
 	return j
 }
 
+// staleKeeps are the lines of keeps.txt that name nothing that any of the
+// locations holds, and the names that a converter has taken since.
+func staleKeeps(t *testing.T, k keeps, decls []*decl.Decl, locations ...layout.Layout) []string {
+	t.Helper()
+	conv := converted(decls)
+	columns, files := map[string]bool{}, map[string]bool{}
+	for _, lay := range locations {
+		for p := range filesOf(t, lay) {
+			files[p] = true
+		}
+		for table, cols := range columnsOf(t, openRaw(t, lay.DB())) {
+			for _, c := range cols {
+				columns[table+"."+c.name] = true
+			}
+		}
+	}
+	var out []string
+	for name := range k.columns {
+		table, _, _ := strings.Cut(name, ".")
+		if !columns[name] || conv[name] || conv[table] {
+			out = append(out, name)
+		}
+	}
+	for _, pattern := range k.files {
+		used := false
+		for p := range files {
+			used = used || fileNamed([]string{pattern}, p)
+		}
+		if !used || conv[pattern] {
+			out = append(out, pattern)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestEveryLineOfTheKeptFormsStillHolds(t *testing.T) {
+	t.Parallel()
+	k, lay := readKeeps(t), aheadLocation(t)
+	if got := staleKeeps(t, k, programDecls(), lay); len(got) > 0 {
+		t.Errorf("stale lines of keeps.txt:\n%s", strings.Join(got, "\n"))
+	}
+	k.columns["holds.gone"] = true
+	k.files = append(k.files, "run/gone.json")
+	d := decl.New("later")
+	d.Converter(decl.Converter{Converts: []string{"waits", "changes.lock", "extensions/*/report.json"}})
+	got := staleKeeps(t, k, append(programDecls(), d), lay)
+	for _, want := range []string{"holds.gone", "run/gone.json", "waits.kind", "changes.lock", "extensions/*/report.json"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s is not found stale: %q", want, got)
+		}
+	}
+	if slices.Contains(got, "changes.id") {
+		t.Error("a column beside a converted one is found stale")
+	}
+}
+
 // The data of each release: everything in it is named, what is kept comes out
 // of the conversion as it went in, and a program of this version starts on it.
 func TestEveryFormAReleaseStoredIsConvertedOrKept(t *testing.T) {
@@ -576,13 +643,19 @@ func TestAStartAddsNothingToDataOfAnEarlierForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
 	if err := w.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for p, was := range filesOf(t, lay) {
-		if before[p] != was {
-			t.Errorf("the start changed %s", p)
+	w.Close()
+	after := filesOf(t, lay)
+	for p := range before {
+		if now, there := after[p]; !there || now != before[p] {
+			t.Errorf("the start changed %s, or it is gone", p)
+		}
+	}
+	for p := range after {
+		if _, was := before[p]; !was {
+			t.Errorf("the start made %s", p)
 		}
 	}
 }
