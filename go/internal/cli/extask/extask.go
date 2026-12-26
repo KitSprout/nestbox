@@ -308,7 +308,7 @@ func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) 
 			n.a.Report.On = k.Gains
 		}
 		if k.Service && m.Service != nil {
-			off := x.Record.ServiceOff
+			off := x.Record.ServiceOff || x.ServiceHeld() // one its folder gained is off until allowed
 			n.a.ServiceOff = &off
 		}
 	}

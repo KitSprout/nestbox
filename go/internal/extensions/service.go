@@ -93,7 +93,7 @@ func (s *services) look() {
 		if x.Manifest != nil && x.Manifest.Service == nil {
 			continue
 		}
-		w := wanted{keep: true, off: x.Record.ServiceOff, record: extension.RecordDigest(s.c.Layout(), x.Name)}
+		w := wanted{keep: true, off: x.Record.ServiceOff || x.ServiceHeld(), record: extension.RecordDigest(s.c.Layout(), x.Name)}
 		why := "no folder's service has an environment yet"
 		if known {
 			var spec ipc.LaunchSpec

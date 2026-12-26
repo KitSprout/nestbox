@@ -292,3 +292,24 @@ func TestAServiceStoppedForAnUpdateThatNeverEndsStartsAgain(t *testing.T) {
 		t.Fatal("it stays stopped after an update that never ended")
 	}
 }
+
+func TestAServiceItsFolderGainedRunsOnlyOnceAllowed(t *testing.T) {
+	w := newWorld(t)
+	// Added from its folder without a service, which the folder gained since.
+	w.add(extension.Record{ServiceUnasked: true})
+	if w.Keeper.PID(key) != 0 {
+		t.Fatal("a service not allowed runs")
+	}
+	e := w.listed()
+	if e.Service == nil || e.Service.State != extension.ServiceHeld {
+		t.Fatalf("the list shows %+v", e.Service)
+	}
+	if e.State != "problem" || !strings.Contains(e.Reason, "gained a background service, which runs once you allow it: run 'nestbox extensions set pinger'") {
+		t.Fatalf("the state is %s: %s", e.State, e.Reason)
+	}
+	// Allowed in its menu.
+	w.add(extension.Record{})
+	if w.Keeper.PID(key) == 0 || w.listed().State != "ok" {
+		t.Fatalf("allowed, it does not run: %+v", w.listed())
+	}
+}

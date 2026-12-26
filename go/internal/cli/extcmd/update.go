@@ -142,6 +142,9 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		if x.Manifest.Report != nil && x.Record.Report == nil {
 			said += fmt.Sprintf("; run 'nestbox extensions set %s' to choose whether it gets a report of this host", name)
 		}
+		if x.ServiceHeld() {
+			said += fmt.Sprintf("; its background service runs once you allow it: run 'nestbox extensions set %s'", name)
+		}
 		if x.Manifest.Service != nil {
 			defer told(r, name, true) // its service starts again with what is in the folder now
 		}

@@ -366,3 +366,38 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 		t.Errorf("turned off: %d\n%s", code, out)
 	}
 }
+
+func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	const see = `"commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]}]`
+	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch", `+see+`}`, nil)
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./pinger"); code != 0 || !strings.Contains(out, "pinger was added") {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch", `+see+`,
+		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
+	if code, out, _ := runDemo(env, "extensions"); code != 0 || !strings.Contains(out,
+		"pinger  1.0.0  problem  held  its folder gained a background service, which runs once you allow it: run 'nestbox extensions set pinger'  keep in touch\n") {
+		t.Errorf("the list: %d\n%s", code, out)
+	}
+	if code, out, _ := runDemo(env, "extensions", "update", "pinger"); code != 0 ||
+		!strings.Contains(out, "; its background service runs once you allow it: run 'nestbox extensions set pinger'.") {
+		t.Errorf("update: %d %q", code, out)
+	}
+	// The menu says what it needs and starts with it off.
+	code, out, _ := inMenu(env, esc, "extensions", "set", "pinger")
+	if code != 0 || !strings.Contains(out, "A background service runs all the time and starts with nestbox.") ||
+		!strings.Contains(out, "Runs its background service") {
+		t.Errorf("set: %d\n%s", code, out)
+	}
+	if x, _ := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "pinger"); !x.ServiceHeld() {
+		t.Fatal("cancelled, it is allowed")
+	}
+	if code, out, _ := inMenu(env, enter+up+enter+down+enter, "extensions", "set", "pinger"); code != 0 || !strings.HasSuffix(out, "pinger was changed.\n") {
+		t.Errorf("allowed: %d\n%s", code, out)
+	}
+	if x, _ := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "pinger"); x.ServiceHeld() || x.Record.ServiceOff {
+		t.Errorf("after yes: %+v", x.Record)
+	}
+}

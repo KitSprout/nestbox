@@ -63,8 +63,12 @@ type Record struct {
 	// user was not asked.
 	Report *ReportChoice `json:"report,omitempty"`
 	// ServiceOff says the user turned its background service off.
-	ServiceOff bool      `json:"service_off,omitempty"`
-	Added      time.Time `json:"added"`
+	ServiceOff bool `json:"service_off,omitempty"`
+	// ServiceUnasked says it was added from a folder without a background
+	// service: one the folder gains later does not run until the user allows
+	// it in nestbox extensions set.
+	ServiceUnasked bool      `json:"service_unasked,omitempty"`
+	Added          time.Time `json:"added"`
 }
 
 const recordForm = 1
@@ -192,6 +196,9 @@ func (x *Installed) State(h Host) (state, reason string) {
 	}
 	if s := x.keepsEnding(); s != "" {
 		why = append(why, s)
+	}
+	if x.ServiceHeld() {
+		why = append(why, x.heldText())
 	}
 	if len(why) > 0 {
 		return "problem", strings.Join(why, "; ")
