@@ -35,3 +35,34 @@ func TestTheFormOfConfirmedCopiesThatDiffer(t *testing.T) {
 		}
 	}
 }
+
+// A database that cannot be read is not taken for a damaged one: nothing is
+// set aside, and no copy takes its place.
+func TestADatabaseThatCannotBeReadIsNotSetAside(t *testing.T) {
+	t.Parallel()
+	lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+	db, err := Open(lay, Options{Reader: Form, Version: "1.0.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.BackupIfDue(); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for _, side := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(lay.DB() + side)
+	}
+	if err := os.Mkdir(lay.DB(), 0o700); err != nil { // a read of it fails, as of a bad disk
+		t.Fatal(err)
+	}
+	if db, err := Open(lay, Options{Reader: Form, Version: "1.0.0"}); err == nil {
+		db.Close()
+		t.Error("a copy took its place")
+	}
+	if fi, err := os.Stat(lay.DB()); err != nil || !fi.IsDir() {
+		t.Errorf("it was set aside: %v", err)
+	}
+	if aside, _ := filepath.Glob(lay.DB() + ".corrupt-*"); len(aside) > 0 {
+		t.Errorf("set aside as %v", aside)
+	}
+}

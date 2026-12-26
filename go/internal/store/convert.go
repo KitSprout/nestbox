@@ -83,7 +83,10 @@ func beginsAsOne(path string) error {
 	}
 	defer f.Close()
 	head := make([]byte, len(sqliteMagic))
-	if _, err := io.ReadFull(f, head); err != nil || string(head) != sqliteMagic {
+	if _, err := io.ReadFull(f, head); err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return err // it could not be read, which says nothing of what it holds
+	}
+	if string(head) != sqliteMagic {
 		return fmt.Errorf("database %s: %w: it is not a database", path, errIntegrity)
 	}
 	return nil
