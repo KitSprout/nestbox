@@ -413,3 +413,22 @@ func TestAChangedWayKeepsTheItemsOtherFields(t *testing.T) {
 		t.Fatalf("edits: %s", asJSON(out.Edits))
 	}
 }
+
+// An item written by hand that gives only a notice line is told as that,
+// whatever its when, and is kept as it is.
+func TestAnItemThatGivesANoticeIsToldAsOne(t *testing.T) {
+	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"web\"\npath = \"/w\"\n" +
+		"subscribe = [{from = \"extension:ci\", when = \"auto\", do = \"notice\"}]\n"})
+	ask := func(a inbox.DeliveryArgs) inbox.DeliveryReply {
+		a.Extension = "ci"
+		var out inbox.DeliveryReply
+		w.h.Decode(w.h.Call(coretest.Terminal(), false, inbox.OpDelivery, a), &out)
+		return out
+	}
+	if now := ask(inbox.DeliveryArgs{}); asJSON(now.Ways) != `{"web":{"when":"notice"}}` {
+		t.Fatalf("as it is: %s", asJSON(now.Ways))
+	}
+	if kept := ask(inbox.DeliveryArgs{Folders: []string{"web"}, Keep: true}); len(kept.Edits) != 0 {
+		t.Fatalf("kept: %s", asJSON(kept.Edits))
+	}
+}
