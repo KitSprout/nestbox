@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/tables"
 	"nestbox/internal/store"
 )
 
@@ -37,6 +39,24 @@ func (h inboxSide) Send(o messaging.Out) (messaging.Sent, error) {
 	return messaging.Sent{ID: r.ID, Delivery: r.Delivery, Next: r.Next, NotSupported: r.NotSupported}, err
 }
 
+// SendAll writes one message to each target, or none.
+func (h inboxSide) SendAll(outs []messaging.Out) ([]messaging.Sent, error) {
+	ds := make([]Draft, len(outs))
+	for i, o := range outs {
+		ds[i] = Draft{Source: Source{Type: SourceSession, ID: o.From.ID, Address: o.From.Address, Folder: o.From.Folder},
+			To: o.To, Body: o.Body, Labels: o.Labels, ExpiresAt: o.Expires}
+	}
+	rs, err := h.m.WriteAll(ds)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]messaging.Sent, len(rs))
+	for i, r := range rs {
+		out[i] = messaging.Sent{ID: r.ID, Delivery: r.Delivery, Next: r.Next, NotSupported: r.NotSupported}
+	}
+	return out, nil
+}
+
 func (h inboxSide) Lookup(id string) (messaging.Entry, error) {
 	var e messaging.Entry
 	err := h.m.c.Tx(func(tx *store.Tx) error {
@@ -55,7 +75,7 @@ func (h inboxSide) Lookup(id string) (messaging.Entry, error) {
 func (h inboxSide) SentBy(session string, since time.Time, limit int) ([]messaging.Entry, error) {
 	var out []messaging.Entry
 	err := h.m.c.Tx(func(tx *store.Tx) error {
-		rs, err := query(tx, "m.source_type = ? AND m.source_id = ? AND m.created_at >= ?", SourceSession, session, ms(since))
+		rs, err := query(tx, "m.source_type = ? AND m.source_id = ? AND m.created_at >= ?", SourceSession, session, tables.MS(since))
 		if err != nil {
 			return err
 		}
@@ -75,14 +95,14 @@ func (h inboxSide) SentBy(session string, since time.Time, limit int) ([]messagi
 // entryOf is a record as the messaging tools read it, with the replies
 // linked to it.
 func entryOf(c core.Core, tx *store.Tx, r record) (messaging.Entry, error) {
-	e := messaging.Entry{ID: r.ID, Kind: r.Kind, State: r.State, From: fromText(r.Message), To: toText(r.Message),
+	e := messaging.Entry{ID: r.ID, Kind: r.Kind, State: r.State, From: form.FromText(r.Message), To: form.ToText(r.Message),
 		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: r.Target.Session,
-		ReadBy: r.ReadBy, ClaimedBy: r.ClaimedBy, TargetRemoved: r.TargetRemoved}
-	e.Addresses = Row{Status: r.Status}.withAddresses(core.SessionAddresses(c, tx)).SessionAddresses
+		ReadBy: r.ReadBy, ClaimedBy: r.ClaimedBy, TargetRemoved: r.TargetRemoved, Remote: r.Remote}
+	e.Addresses = Row{Status: r.Status}.WithAddresses(core.SessionAddresses(c, tx)).SessionAddresses
 	switch r.Source.Type {
 	case SourceSession:
 		e.SenderID = r.Source.ID
-	case SourceExtension:
+	case SourceExtension, SourcePerson:
 		e.SenderID = r.Source.Address
 	}
 	for _, s := range r.Steps {

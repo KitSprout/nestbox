@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/asking"
+	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -37,7 +38,7 @@ func (m *Module) subsOf(tx *store.Tx, folder, session string) []events.Subscript
 	if session == "" {
 		return subs
 	}
-	items, err := ownItems(tx, session)
+	items, err := tables.OwnItems(tx, session)
 	if err != nil {
 		m.c.Log().WarnErr("inbox.subscribe", logx.Code(err, "db_read"), "a session's own subscription could not be read")
 		return subs
@@ -268,7 +269,7 @@ func (m *Module) planner(tx *store.Tx) (*planner, error) {
 	if p.items, err = m.hand.Steps(tx); err != nil {
 		return nil, err
 	}
-	p.own, err = subscribers(tx)
+	p.own, err = tables.Subscribers(tx)
 	return p, err
 }
 
@@ -279,7 +280,7 @@ func (p *planner) of(r record) *extension.Next {
 		return nil
 	}
 	switch r.Target.Type {
-	case TargetExtension:
+	case TargetExtension, TargetPerson:
 		if n, ok := p.items[r.ID]; ok {
 			return &n
 		}

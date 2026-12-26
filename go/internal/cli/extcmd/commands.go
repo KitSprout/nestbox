@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/BurntSushi/toml"
+
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
@@ -28,6 +30,36 @@ func unusable(format string, a ...any) *api.Error {
 
 // host is the host as an extension is checked against it.
 func host(r *console.Run) extension.Host { return extension.ThisHost(r.Env.Version) }
+
+// checkHost is the host as an extension is checked against it before it is
+// added or updated, with the largest message the host takes.
+func checkHost(r *console.Run) extension.Host {
+	h := host(r)
+	h.MaxBodyKB = maxBodyKB(r)
+	return h
+}
+
+// maxBodyKB reads messaging.max_body_kb from the host's settings: its default
+// when it is not set or cannot be read, 0 when it is off.
+func maxBodyKB(r *console.Run) int {
+	var set struct {
+		Messaging struct {
+			MaxBodyKB any `toml:"max_body_kb"`
+		} `toml:"messaging"`
+	}
+	if _, err := toml.DecodeFile(r.Env.Layout.HostSettings(), &set); err != nil {
+		return extension.DefaultMaxBodyKB
+	}
+	switch v := set.Messaging.MaxBodyKB.(type) {
+	case int64:
+		return int(v)
+	case string:
+		if v == "off" {
+			return 0
+		}
+	}
+	return extension.DefaultMaxBodyKB
+}
 
 // Find opens an installed extension and adds its commands to the table,
 // so that they are found, parsed and explained like nestbox's own; nil when

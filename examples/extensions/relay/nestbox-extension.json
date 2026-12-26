@@ -1,0 +1,20 @@
+{
+  "interface": 1,
+  "name": "relay",
+  "version": "1.0.0",
+  "brief": "carry inbox messages to people through a shared folder that stands in for a server",
+  "docs": "./README.md",
+  "needs": { "nestbox": "0.5.0", "programs": ["python3"], "platforms": ["linux", "macos"] },
+  "settings": [
+    { "key": "dir", "ask": "The shared folder that stands in for the server", "type": "path", "default": "~/relay" }
+  ],
+  "messages": {
+    "subscribe": [
+      { "kind": "message", "run": ["python3", "./src/relay.py", "take"] },
+      { "kind": "reply", "run": ["python3", "./src/relay.py", "take"] },
+      { "kind": "state", "run": ["python3", "./src/relay.py", "take"] }
+    ]
+  },
+  "inbox": { "kinds": ["person"], "max_text_kb": 32, "sender": ["title", "device"] },
+  "service": { "run": ["python3", "./src/relay.py", "serve"] }
+}

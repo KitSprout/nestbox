@@ -242,6 +242,16 @@ func TestTheExampleOfTheMessagesCanBeInstalled(t *testing.T) {
 	}
 }
 
+func TestTheExampleInboxExtensionCanBeInstalled(t *testing.T) {
+	r := Check("../../../examples/extensions/relay", Host{Version: "0.5.0", Platform: "linux", MaxBodyKB: 64, LookPath: func(string) (string, error) { return "/bin/x", nil }})
+	if !r.OK() || len(r.Warnings) > 0 || !r.Manifest.Inbox.Carries(KindPerson) || !Takes(r.Manifest.Messages.Subscribe, TakesState) || r.Manifest.Service == nil {
+		t.Errorf("%+v", r)
+	}
+	if r := Check("../../../examples/extensions/relay", Host{Version: "0.5.0", Platform: "linux", MaxBodyKB: 16, LookPath: func(string) (string, error) { return "/bin/x", nil }}); r.OK() {
+		t.Error("its own limit above the host's passed")
+	}
+}
+
 // pythonExample is the example of an extension that needs packages.
 const pythonExample = "../../../examples/extensions/sample"
 

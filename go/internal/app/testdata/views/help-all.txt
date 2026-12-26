@@ -33,6 +33,7 @@ Commands:
   inbox read <id>  show one message
   inbox mark <id> <state>  mark a message done, skipped or unread
   inbox delete <id>  delete a message
+  inbox targets  list whom a session can write to
   blocked  list kept blocked content
   blocked read <id>  show one kept blocked item
   blocked delete <id>  delete kept blocked content
@@ -46,6 +47,8 @@ Commands:
   report  show the report of this host
   report send <extension>  give an extension a report again
   api send  send a message from an extension
+  api people  register the people an inbox extension reaches
+  api progress --id <id> --state <state>  say how far a message to a person has come
   install  set up nestbox on this host
   uninstall  remove nestbox from this host
   autostart on  start nestbox at boot

@@ -41,6 +41,7 @@ type world struct {
 	keep     bool
 	// ends answers each item handed to an extension; handed are those given.
 	ends   func(handover.Task) extension.Outcome
+	run    handover.Runner // runs the programs themselves, when set
 	handed []handover.Task
 	// talks are the sessions as conversations, by id; status is what Claude
 	// Code's own records say of them, and lines what was written to them.
@@ -126,11 +127,14 @@ func newWorld(t *testing.T, o opt) *world {
 		}
 		w.lines = append(w.lines, socket+" "+text)
 		return nil
-	}}), inbox.WithRunner(func(_ context.Context, t handover.Task, environ []string) extension.Outcome {
+	}}), inbox.WithRunner(func(ctx context.Context, t handover.Task, environ []string) extension.Outcome {
 		if len(environ) == 0 {
 			w.t.Error("an item was handed over without an environment")
 		}
 		w.handed = append(w.handed, t)
+		if w.run != nil {
+			return w.run(ctx, t, environ)
+		}
 		if w.ends != nil {
 			return w.ends(t)
 		}

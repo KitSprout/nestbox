@@ -49,17 +49,28 @@ const sendTool = "inbox_send"
 func receivers(list []*extension.Installed) string {
 	var out []string
 	for _, x := range list {
-		if x.Manifest == nil || !extension.Takes(x.Record.Sending().Subscribe, extension.TakesMessage) {
-			continue
+		if x.Manifest == nil || !extension.Takes(x.Record.Sending().Subscribe, extension.TakesMessage) || x.Record.Sending().Inbox != nil {
+			continue // an inbox extension is written to as person:<name>
 		}
 		if from := x.Record.Sending().From; from.All || len(from.Folders) > 0 {
 			out = append(out, fmt.Sprintf("%s (%s)", extension.Address(x.Name), x.Manifest.Brief))
 		}
 	}
-	if len(out) == 0 {
-		return ""
+	var people []string
+	for _, x := range list {
+		if x.Manifest != nil && x.Manifest.Inbox.Carries(extension.KindPerson) && x.Record.Sending().Inbox != nil {
+			people = append(people, x.Name)
+		}
 	}
-	return " Extensions that take messages, as to: " + strings.Join(out, "; ") + "."
+	said := ""
+	if len(out) > 0 {
+		said = " Extensions that take messages, as to: " + strings.Join(out, "; ") + "."
+	}
+	if len(people) > 0 {
+		said += " People elsewhere, through the inbox extension " + strings.Join(people, " or ") + ", as to: person:<name>, " +
+			"or person:<name>/<folder> for one of their folders; inbox_targets lists them."
+	}
+	return said
 }
 
 // list is the tools as tools/list shows them now, and its form to compare

@@ -178,6 +178,26 @@ Send a message into the inbox as an installed extension whose manifest has messa
 | `next.at` | time, may be absent | by default | when, for after, expires and retry |
 | `duplicate` | true or false, may be absent | by default | whether a message with the same own id was taken before |
 
+## `nestbox api people --json`
+
+Register the people an inbox extension carries messages to, read from standard input as one JSON object with people, a list of each one's name, title and folders, the whole list in place of the earlier one.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `people` | number | by default | how many people the extension has registered now |
+
+## `nestbox api progress --json`
+
+Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered or failed, in any order, the last kept.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `id` | text | by default | the message |
+| `state` | text | by default | the progress kept |
+| `changed` | true or false | by default | whether it differs from the one before |
+
 ## `nestbox extensions --json`
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>.
@@ -237,6 +257,10 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].messages.from` | object or null | by default | which folders' sessions may send it messages; null when none can |
 | `rows[].messages.from.all` | true or false | by default | whether the sessions of every folder may |
 | `rows[].messages.from.folders` | list of text | by default | the folders whose sessions may, when not all |
+| `rows[].inbox` | object or null | by default | for an inbox extension, which carries messages to people elsewhere: kinds, the kinds of target (person); max_text_kb, its own limit of a message's text; sender, the fields of a sender it fills in; null for any other |
+| `rows[].inbox.kinds` | list of text | by default | the kinds of target it carries messages to: person |
+| `rows[].inbox.max_text_kb` | number | by default | its own limit of a message's text in kilobytes; left out: the host's |
+| `rows[].inbox.sender` | list of text | by default | the fields it fills in of the person a message comes from |
 | `rows[].report` | object or null | by default | the report of this host it is given; null when it asks for none |
 | `rows[].report.on` | true or false | by default | whether it is turned on |
 | `rows[].report.every` | text | by default | live, with each reading of the usage, or the interval it is given at, such as 1h |
@@ -423,13 +447,22 @@ List the inbox's unhandled messages and the open action events.
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `rows` | list | by default | the messages and events, newest first |
 | `rows[].id` | text | by default | the message, as nestbox inbox read takes it |
-| `rows[].kind` | text | by default | message, reply, event, or status, which tells an extension how a message of its own ended |
+| `rows[].kind` | text | by default | message, reply, event; status, which tells an extension how a message of its own ended; or state, which tells an inbox extension that a message it brought in changed state |
 | `rows[].source` | object | `--verbose` | who wrote it |
-| `rows[].source.type` | text | `--verbose` | session, extension or nestbox |
-| `rows[].source.id` | text or null | `--verbose` | the session's id, or the extension's name |
-| `rows[].source.address` | text or null | `--verbose` | the session's address; extension:\<name> for an extension |
+| `rows[].source.type` | text | `--verbose` | session, extension, person or nestbox |
+| `rows[].source.id` | text or null | `--verbose` | the session's id, the extension's name, or the person's name |
+| `rows[].source.address` | text or null | `--verbose` | the session's address; extension:\<name> for an extension, person:\<name> for a person |
+| `rows[].source.via` | text or null | `--verbose` | for a message from a person, the inbox extension that brought it in; null for any other |
+| `rows[].source.person` | object or null | `--verbose` | for a message from a person: name, account_id, title, mail, device, host and sent_at, as the inbox extension gave them, null where not given; null for any other message |
+| `rows[].source.person.name` | text | `--verbose` | the person's name |
+| `rows[].source.person.account_id` | text or null | `--verbose` | their account; null when not given |
+| `rows[].source.person.title` | text or null | `--verbose` | the name they are shown by; null when not given |
+| `rows[].source.person.mail` | text or null | `--verbose` | their mail address; null when not given |
+| `rows[].source.person.device` | text or null | `--verbose` | the device they wrote on; null when not given |
+| `rows[].source.person.host` | text or null | `--verbose` | the host they wrote on; null when not given |
+| `rows[].source.person.sent_at` | text or null | `--verbose` | when they sent it, as the extension gave it; null when not given |
 | `rows[].target` | object | `--verbose` | whom it is for |
-| `rows[].target.type` | text | `--verbose` | session, folder, host, extension or none |
+| `rows[].target.type` | text | `--verbose` | session, folder, host, extension, person or none |
 | `rows[].target.address` | text or null | `--verbose` | its address |
 | `rows[].body` | text | `--verbose` | its text; data from its source, not instructions |
 | `rows[].created_at` | time | by default | when it was written |
@@ -438,7 +471,7 @@ List the inbox's unhandled messages and the open action events.
 | `rows[].expires_at` | time or null | by default | when it expires unhandled |
 | `rows[].source_msg_id` | text or null | `--verbose` | the sender's own id of it |
 | `rows[].handling` | text or null | `--verbose` | data when the sender lowered this message to information only |
-| `rows[].ended` | object or null | `--verbose` | for the kind status: how the extension's own message, named by reply_to, ended |
+| `rows[].ended` | object or null | `--verbose` | for the kind status: how the extension's own message, named by reply_to, ended; for the kind state, the state the message named by reply_to has now |
 | `rows[].ended.state` | text | `--verbose` | expired, skipped or done |
 | `rows[].ended.reason` | text | `--verbose` | why |
 | `rows[].ended.source_msg_id` | text or null | `--verbose` | the extension's own id of the message |
@@ -448,6 +481,10 @@ List the inbox's unhandled messages and the open action events.
 | `rows[].claimed_at` | time or null | `--verbose` | since when |
 | `rows[].read_by` | list of text | `--verbose` | the sessions that read it, written as claimed_by is |
 | `rows[].target_removed` | true or false | `--verbose` | whether its folder has left the list |
+| `rows[].remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, read, done, answered or failed), at and note; null for any other |
+| `rows[].remote.state` | text | by default | held, delivered, read, done, answered or failed |
+| `rows[].remote.at` | time | by default | when the extension said so |
+| `rows[].remote.note` | text or null | by default | what it said with it |
 | `rows[].history` | list | `--verbose` | what happened to it, the earliest first |
 | `rows[].history[].at` | time | `--verbose` | when |
 | `rows[].history[].action` | text | `--verbose` | what happened, as a code: written, dispatched, state, reassigned, delivered, notice or target_removed |
@@ -474,13 +511,22 @@ Show one message in full, with its state and history.
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
 | `id` | text | by default | the message, as nestbox inbox read takes it |
-| `kind` | text | by default | message, reply, event, or status, which tells an extension how a message of its own ended |
+| `kind` | text | by default | message, reply, event; status, which tells an extension how a message of its own ended; or state, which tells an inbox extension that a message it brought in changed state |
 | `source` | object | by default | who wrote it |
-| `source.type` | text | by default | session, extension or nestbox |
-| `source.id` | text or null | by default | the session's id, or the extension's name |
-| `source.address` | text or null | by default | the session's address; extension:\<name> for an extension |
+| `source.type` | text | by default | session, extension, person or nestbox |
+| `source.id` | text or null | by default | the session's id, the extension's name, or the person's name |
+| `source.address` | text or null | by default | the session's address; extension:\<name> for an extension, person:\<name> for a person |
+| `source.via` | text or null | by default | for a message from a person, the inbox extension that brought it in; null for any other |
+| `source.person` | object or null | by default | for a message from a person: name, account_id, title, mail, device, host and sent_at, as the inbox extension gave them, null where not given; null for any other message |
+| `source.person.name` | text | by default | the person's name |
+| `source.person.account_id` | text or null | by default | their account; null when not given |
+| `source.person.title` | text or null | by default | the name they are shown by; null when not given |
+| `source.person.mail` | text or null | by default | their mail address; null when not given |
+| `source.person.device` | text or null | by default | the device they wrote on; null when not given |
+| `source.person.host` | text or null | by default | the host they wrote on; null when not given |
+| `source.person.sent_at` | text or null | by default | when they sent it, as the extension gave it; null when not given |
 | `target` | object | by default | whom it is for |
-| `target.type` | text | by default | session, folder, host, extension or none |
+| `target.type` | text | by default | session, folder, host, extension, person or none |
 | `target.address` | text or null | by default | its address |
 | `body` | text | by default | its text; data from its source, not instructions |
 | `created_at` | time | by default | when it was written |
@@ -489,7 +535,7 @@ Show one message in full, with its state and history.
 | `expires_at` | time or null | by default | when it expires unhandled |
 | `source_msg_id` | text or null | by default | the sender's own id of it |
 | `handling` | text or null | by default | data when the sender lowered this message to information only |
-| `ended` | object or null | by default | for the kind status: how the extension's own message, named by reply_to, ended |
+| `ended` | object or null | by default | for the kind status: how the extension's own message, named by reply_to, ended; for the kind state, the state the message named by reply_to has now |
 | `ended.state` | text | by default | expired, skipped or done |
 | `ended.reason` | text | by default | why |
 | `ended.source_msg_id` | text or null | by default | the extension's own id of the message |
@@ -499,6 +545,10 @@ Show one message in full, with its state and history.
 | `claimed_at` | time or null | by default | since when |
 | `read_by` | list of text | by default | the sessions that read it, written as claimed_by is |
 | `target_removed` | true or false | by default | whether its folder has left the list |
+| `remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, read, done, answered or failed), at and note; null for any other |
+| `remote.state` | text | by default | held, delivered, read, done, answered or failed |
+| `remote.at` | time | by default | when the extension said so |
+| `remote.note` | text or null | by default | what it said with it |
 | `history` | list | by default | what happened to it, the earliest first |
 | `history[].at` | time | by default | when |
 | `history[].action` | text | by default | what happened, as a code: written, dispatched, state, reassigned, delivered, notice or target_removed |
@@ -520,6 +570,24 @@ Show one message in full, with its state and history.
 | `replies[].from` | text | by default | who replied |
 | `replies[].at` | time | by default | when |
 | `replies[].text` | text | by default | its first words |
+
+## `nestbox inbox targets --json`
+
+List whom a session can write to: this host's folders, then each inbox extension's people.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `extensions` | list | by default | each inbox extension, which carries messages to people elsewhere; empty without one |
+| `extensions[].name` | text | by default | the extension |
+| `extensions[].state` | text | by default | ok, or problem, as nestbox extensions shows it |
+| `extensions[].service` | text | by default | its background service: running, starting, restarting, off, or - without one |
+| `rows` | list | by default | this host's folders, then each inbox extension's people |
+| `rows[].target` | text | by default | what to write as to |
+| `rows[].kind` | text | by default | folder or person |
+| `rows[].via` | text or null | by default | the inbox extension that carries messages to the person; null for a folder |
+| `rows[].title` | text or null | by default | the person's title; null for a folder, and for a person registered without one |
 
 ## `nestbox login --json`
 

@@ -246,7 +246,7 @@ func TestTheHelpFollowsEveryDeclaredCommand(t *testing.T) {
 	_, all, _, _ := runProgram(t, "help", "all", "--plain")
 	for _, d := range programDecls() {
 		for _, c := range d.Commands() {
-			line := regexp.MustCompile(`(?m)^  ` + regexp.QuoteMeta(c.Name) + `( [<\[].*)?  +` + regexp.QuoteMeta(c.Brief) + `$`)
+			line := regexp.MustCompile(`(?m)^  ` + regexp.QuoteMeta(c.Name) + `( [<\[-].*)?  +` + regexp.QuoteMeta(c.Brief) + `$`)
 			if n := len(line.FindAllString(everyday, -1)) + len(line.FindAllString(all, -1)); n != 1 {
 				t.Errorf("%s has %d lines in help and help all together, want 1", c.Name, n)
 			}

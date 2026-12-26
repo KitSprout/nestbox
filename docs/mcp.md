@@ -121,7 +121,7 @@ List the inbox's unhandled messages for this folder, or another folder's, with t
 
 - Confirmation: none
 - Operation: `inbox`
-- Parameters: `folder`, `state`, `all`, `since`, `until`, `limit`
+- Parameters: `folder`, `state`, `from`, `all`, `since`, `until`, `limit`
 
 ### `inbox_read`
 
@@ -194,6 +194,14 @@ Show the state of the messages this session sent: unread, read or claimed by who
 - Confirmation: none
 - Operation: `sent_status`
 - Parameters: `id`, `since`, `limit`
+
+### `inbox_targets`
+
+List whom this session can write to with inbox_send: this host's folders and the people each inbox extension reaches.
+
+- Confirmation: none
+- Operation: `inbox_targets`
+- Parameters: none
 
 ## login
 

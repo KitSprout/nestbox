@@ -1,12 +1,14 @@
 package extcmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -107,7 +109,7 @@ func deliver(r *console.Run, name string, folders []string, when, every string, 
 // What the manifest m takes is kept with them.
 func sendingOf(r *console.Run, name string, m *extension.Manifest, a extask.Answers, old *extension.Sending) (extension.Sending, error) {
 	s := *a.Sending
-	s.Subscribe = m.Messages.Subscribe
+	s.Subscribe, s.Inbox = m.Messages.Subscribe, m.Inbox
 	if old != nil && old.Credential != "" && old.Holds(extension.Credential(r.Env.Layout, name)) {
 		s.Credential = old.Credential
 		return s, nil
@@ -183,6 +185,9 @@ type apiInput struct {
 	Label    string   `json:"label"`
 	Expires  string   `json:"expires"`
 	Handling string   `json:"handling"`
+	// Person is who wrote it, for an inbox extension's message from a
+	// person elsewhere.
+	Person *extension.PersonInput `json:"person"`
 }
 
 // APISend sends a message as an extension, with the credential nestbox gave
@@ -231,6 +236,16 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		if a.Labels = append(a.Labels, in.Labels...); in.Label != "" {
 			a.Labels = append(a.Labels, in.Label)
 		}
+		a.Person = in.Person
+	}
+	if v := last("person"); v != "" {
+		a.Person = &extension.PersonInput{}
+		if err := json.Unmarshal([]byte(v), a.Person); err != nil {
+			return r.Usage(&c, "--person is one JSON object, such as {\"name\": \"amy\"}: %v", err)
+		}
+	}
+	if a.Person != nil && strings.TrimSpace(a.Person.Name) == "" {
+		return r.Usage(&c, "--person needs a name")
 	}
 	if a.From == "" {
 		a.From = environ(r, "NESTBOX_EXT_NAME") // a program nestbox runs for the extension
@@ -245,21 +260,9 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(&api.Error{Code: "message_source", Exit: api.ExitNotAllowed, Message: fmt.Sprintf(
 			"No installed extension %q sends messages; nothing was sent.", a.From)})
 	}
-	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, apiSendWait)
-	defer cancel()
 	var out extension.APISendReply
-	for {
-		e := ask(r, extension.OpAPISend, a, &out)
-		if e == nil {
-			break
-		}
-		if e.Exit != api.ExitWardenDown {
-			return sendFailed(r, e)
-		}
-		if clock.Sleep(ctx, r.Env.Clock, apiSendRetry) != nil {
-			return sendFailed(r, &api.Error{Code: e.Code, Exit: extension.ExitLater, Message: strings.TrimSuffix(e.Message, ".") +
-				"; nothing was sent, and nothing is kept to send later.", Where: "Send it again later."})
-		}
+	if e := askWaiting(r, extension.OpAPISend, a, &out, "nothing was sent, and nothing is kept to send later"); e != nil {
+		return sendFailed(r, e)
 	}
 	if r.JSON {
 		b, _ := json.Marshal(out)
@@ -269,6 +272,111 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.Result("Message %s was taken before under this id; it is not sent twice.", out.ID)
 	}
 	return r.Result("Message %s was taken; %s.", out.ID, nextWords(out.Next, r.Zone))
+}
+
+// askWaiting asks the warden as an extension's program does: a warden that
+// is away is waited for a while, then the answer is to try again later.
+func askWaiting(r *console.Run, op string, args, out any, nothing string) *api.Error {
+	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, apiSendWait)
+	defer cancel()
+	for {
+		e := ask(r, op, args, out)
+		if e == nil || e.Exit != api.ExitWardenDown {
+			return e
+		}
+		if clock.Sleep(ctx, r.Env.Clock, apiSendRetry) != nil {
+			return &api.Error{Code: e.Code, Exit: extension.ExitLater, Message: strings.TrimSuffix(e.Message, ".") +
+				"; " + nothing + ".", Where: "Send it again later."}
+		}
+	}
+}
+
+// apiFrom is the extension an api command runs for: --from, or the one
+// nestbox runs the program for; "" with a usage error printed.
+func apiFrom(r *console.Run, c console.Command, p console.Parsed) (name, credential string, code int) {
+	if v := p.Flags["from"]; len(v) > 0 {
+		name = v[len(v)-1]
+	}
+	if name == "" {
+		name = environ(r, "NESTBOX_EXT_NAME")
+	}
+	if name == "" {
+		return "", "", r.Usage(&c, "missing --from <extension>")
+	}
+	if credential = extension.Credential(r.Env.Layout, name); credential == "" {
+		return "", "", r.PrintError(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf(
+			"No installed extension %q has a credential; nothing was changed.", name)})
+	}
+	return name, credential, 0
+}
+
+// APIPeople takes an inbox extension's whole list of people from standard
+// input.
+func APIPeople(r *console.Run, c console.Command, p console.Parsed) int {
+	if len(p.Args) > 0 {
+		return r.Usage(&c, "unexpected argument %q", p.Args[0])
+	}
+	name, cred, code := apiFrom(r, c, p)
+	if name == "" {
+		return code
+	}
+	var a extension.PeopleArgs
+	b, err := io.ReadAll(r.Env.Stdin)
+	if err == nil {
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		err = dec.Decode(&a)
+	}
+	if err == nil && a.People == nil {
+		err = errors.New("people is missing; an empty list [] unregisters everyone")
+	}
+	if err != nil {
+		return r.Usage(&c, "standard input holds one JSON object {\"people\": [{\"name\": ...}]}: %v; nothing was changed", err)
+	}
+	a.From, a.Credential = name, cred
+	var out extension.PeopleReply
+	if e := askWaiting(r, extension.OpAPIPeople, a, &out, "nothing was changed"); e != nil {
+		return sendFailed(r, e)
+	}
+	if r.JSON {
+		b, _ := json.Marshal(out)
+		return r.PrintJSON(b)
+	}
+	return r.Result("%s has %d people registered.", name, out.People)
+}
+
+// APIProgress keeps how far a message an inbox extension carries has come.
+func APIProgress(r *console.Run, c console.Command, p console.Parsed) int {
+	if len(p.Args) > 0 {
+		return r.Usage(&c, "unexpected argument %q", p.Args[0])
+	}
+	last := func(name string) string {
+		if v := p.Flags[name]; len(v) > 0 {
+			return v[len(v)-1]
+		}
+		return ""
+	}
+	a := extension.ProgressArgs{ID: last("id"), State: last("state"), Note: last("note")}
+	switch {
+	case a.ID == "":
+		return r.Usage(&c, "missing --id <id>")
+	case !slices.Contains(extension.ProgressStates, a.State):
+		return r.Usage(&c, "--state is one of %s", strings.Join(extension.ProgressStates, ", "))
+	}
+	name, cred, code := apiFrom(r, c, p)
+	if name == "" {
+		return code
+	}
+	a.From, a.Credential = name, cred
+	var out extension.ProgressReply
+	if e := askWaiting(r, extension.OpAPIProgress, a, &out, "nothing was changed"); e != nil {
+		return sendFailed(r, e)
+	}
+	if r.JSON {
+		b, _ := json.Marshal(out)
+		return r.PrintJSON(b)
+	}
+	return r.Result("Message %s: %s.", out.ID, out.State)
 }
 
 // nextWords says what happens next with a message that was taken.

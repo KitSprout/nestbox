@@ -273,7 +273,15 @@ func TestTheSendToolNamesTheExtensionsThatTakeMessages(t *testing.T) {
 	if got := receivers(list); got != " Extensions that take messages, as to: extension:ci (does ci); extension:chat (does chat)." {
 		t.Errorf("receivers: %q", got)
 	}
-	if got := receivers(list[1:3]); got != "" {
+	if got := receivers(list[1:3]); got != "" || strings.Contains(receivers(list), "person:") {
 		t.Errorf("none: %q", got)
+	}
+	// An inbox extension adds people, and names itself.
+	relay := x("relay", all, extension.TakesMessage, extension.TakesReply)
+	relay.Manifest.Inbox = &extension.Inbox{Kinds: []string{extension.KindPerson}}
+	relay.Record.Messages.Inbox = relay.Manifest.Inbox
+	if got := receivers([]*extension.Installed{relay}); !strings.Contains(got, "through the inbox extension relay, as to: person:<name>") ||
+		!strings.Contains(got, "inbox_targets") || strings.Contains(got, "extension:relay") {
+		t.Errorf("people: %q", got)
 	}
 }

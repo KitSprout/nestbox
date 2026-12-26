@@ -111,12 +111,12 @@ func (p *parser) take(raw json.RawMessage, i int) Take {
 		p.bad("%s takes nestbox's events, which is reserved and not supported", at)
 	case folders:
 		p.bad("%s takes copies of the folders' messages, which is reserved and not supported", at)
-	case !slices.Contains([]string{TakesMessage, TakesReply, TakesStatus}, t.Kind) && len(p.problems) == n:
-		p.bad("the kind of %s is message, reply or status, not %q", at, t.Kind)
+	case !slices.Contains([]string{TakesMessage, TakesReply, TakesStatus, TakesState}, t.Kind) && len(p.problems) == n:
+		p.bad("the kind of %s is message, reply, status or state, not %q", at, t.Kind)
 	}
 	t.From, t.Label = p.oneOrMore(f["from"], "from of "+at), p.oneOrMore(f["label"], "label of "+at)
-	if t.Kind == TakesStatus && len(t.From)+len(t.Label) > 0 {
-		p.bad("%s: how a message ended has no sender and no label, so from and label do not go with the kind status", at)
+	if (t.Kind == TakesStatus || t.Kind == TakesState) && len(t.From)+len(t.Label) > 0 {
+		p.bad("%s: a change of a message's state has no sender and no label, so from and label do not go with the kind %s", at, t.Kind)
 	}
 	t.Run, t.Timeout = p.program(f, at)
 	return t

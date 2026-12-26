@@ -17,7 +17,9 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/asking"
+	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
+	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -110,23 +112,27 @@ func (m *Module) listOp(call *core.Call) {
 		var args []any
 		switch {
 		case a.State != "":
-			w, args = inStates(a.State)
+			w, args = tables.InStates(a.State)
 		case a.All:
-			w, args = inStates(allStates...)
+			w, args = tables.InStates(allStates...)
 		default:
-			w, args = inStates(append([]string{StateFailed}, unhandled...)...)
+			w, args = tables.InStates(append([]string{StateFailed}, unhandled...)...)
 		}
 		if folder != "" {
 			w += " AND m.target_folder = ?"
 			args = append(args, folder)
 		}
+		if a.From != "" {
+			w += " AND (m.source_address = ? OR m.source_id = ? OR m.source_folder = ?)"
+			args = append(args, a.From, a.From, a.From)
+		}
 		if !since.IsZero() {
 			w += " AND m.created_at >= ?"
-			args = append(args, ms(since))
+			args = append(args, tables.MS(since))
 		}
 		if !until.IsZero() {
 			w += " AND m.created_at <= ?"
-			args = append(args, ms(until))
+			args = append(args, tables.MS(until))
 		}
 		var err error
 		if list, err = query(tx, w, args...); err != nil {
@@ -143,7 +149,7 @@ func (m *Module) listOp(call *core.Call) {
 				held[r.ID] = until.UTC()
 			}
 		}
-		if a.State == "" {
+		if a.State == "" && a.From == "" {
 			// --all lists the ended action events too, as it does the
 			// ended messages.
 			open, err = m.c.Events().ListTx(context.Background(), tx, a.All)
@@ -164,7 +170,7 @@ func (m *Module) listOp(call *core.Call) {
 		rows = append(rows, eventRow(e, m.c.Host()))
 	}
 	for _, r := range list {
-		row := listRow(r).withNames(addresses, titles)
+		row := listRow(r).WithNames(addresses, titles)
 		row.Next = next[r.ID]
 		if until, ok := held[r.ID]; ok {
 			row.Held, row.HeldUntil = heldLimit, &until
@@ -201,7 +207,7 @@ func eventRow(e events.Event, host string) Row {
 	ev, _ := json.Marshal(map[string]any{"id": fmt.Sprintf("evt-%d", e.ID), "code": e.Code, "folder": e.Folder, "state": e.State})
 	msg.Event = ev
 	return Row{Message: msg, Status: Status{State: string(e.State), StateChangedAt: e.Updated}, From: "nestbox",
-		To: host, Text: oneLine(e.Code + ": " + e.Text())}
+		To: host, Text: form.OneLine(e.Code + ": " + e.Text())}
 }
 
 // listText is the list as text, for a tool's call: the rows as the
@@ -214,10 +220,10 @@ func listText(r ListReply) string {
 	for _, row := range r.Messages {
 		claimed := ""
 		if row.ClaimedBy != "" {
-			claimed = ", claimed by " + row.sessionName(row.ClaimedBy)
+			claimed = ", claimed by " + row.SessionName(row.ClaimedBy)
 		}
-		fmt.Fprintf(&b, "%s [%s] from %s to %s at %s%s: %s\n", row.ID, row.State, row.sender(), row.To,
-			textfmt.Time(row.CreatedAt, time.Local), claimed+nextText(row.Next)+limitText(row), row.Text)
+		fmt.Fprintf(&b, "%s [%s] from %s to %s at %s%s: %s\n", row.ID, row.State, row.Sender(), row.To,
+			textfmt.Time(row.CreatedAt, time.Local), claimed+form.NextText(row.Next)+limitText(row), row.Text)
 	}
 	if r.Truncated {
 		fmt.Fprintf(&b, "... %d more (a larger limit shows more)\n", r.Total-len(r.Messages))
@@ -239,29 +245,10 @@ func limitText(r Row) string {
 		asking.TurnsPerHour, textfmt.Time(*r.HeldUntil, time.Local))
 }
 
-// nextText is the step planned for a message, for a list in text.
-func nextText(n *extension.Next) string {
-	switch {
-	case n == nil:
-		return ""
-	case n.What == extension.NextTurn:
-		return ", next: comes in at the user's next turn"
-	case n.What == extension.NextSession:
-		return ", next: comes in at a new session"
-	case n.What == extension.NextAfter:
-		return ", next: held back until " + textfmt.Time(*n.At, time.Local)
-	case n.What == extension.NextExpires:
-		return ", next: held back, and expires at " + textfmt.Time(*n.At, time.Local)
-	case n.At != nil:
-		return ", next: handed to its extension again at " + textfmt.Time(*n.At, time.Local)
-	}
-	return ", next: handed to its extension"
-}
-
 // fullText is one message as text, for a tool's call.
 func fullText(row Row) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s, %s, state %s\nfrom %s to %s, received %s\n", row.ID, row.Kind, row.State, row.sender(), row.To,
+	fmt.Fprintf(&b, "%s, %s, state %s\nfrom %s to %s, received %s\n", row.ID, row.Kind, row.State, row.Sender(), row.To,
 		textfmt.Time(row.CreatedAt, time.Local))
 	if len(row.Labels) > 0 {
 		fmt.Fprintf(&b, "labels: %s\n", strings.Join(row.Labels, ", "))
@@ -270,7 +257,7 @@ func fullText(row Row) string {
 		fmt.Fprintf(&b, "in reply to %s\n", row.ReplyTo)
 	}
 	if row.ClaimedBy != "" {
-		fmt.Fprintf(&b, "claimed by %s\n", row.sessionName(row.ClaimedBy))
+		fmt.Fprintf(&b, "claimed by %s\n", row.SessionName(row.ClaimedBy))
 	}
 	b.WriteString("\n" + row.Body + "\n")
 	for _, rep := range row.Replies {
@@ -295,7 +282,7 @@ func (m *Module) update(call *core.Call, id string, fn func(r *record) *api.Erro
 		}
 		out = r
 		if r.State == before {
-			return saveStatus(tx, r) // it ended earlier, or goes on as it was
+			return m.saveStatus(tx, r) // it ended earlier, or goes on as it was
 		}
 		return m.saveEnding(tx, r)
 	})
@@ -354,8 +341,8 @@ func (m *Module) withReplies(row Row) Row {
 	_ = m.c.Tx(func(tx *store.Tx) error {
 		replies, err := query(tx, "m.reply_to = ? AND m.kind = ?", row.ID, KindReply)
 		for _, rep := range replies {
-			row.Replies = append(row.Replies, ReplyRef{ID: rep.ID, From: fromText(rep.Message), At: rep.CreatedAt,
-				Text: firstWords(rep.Body, inboxTextChars)})
+			row.Replies = append(row.Replies, ReplyRef{ID: rep.ID, From: form.FromText(rep.Message), At: rep.CreatedAt,
+				Text: form.FirstWords(rep.Body, inboxTextChars)})
 		}
 		return err
 	})
@@ -367,7 +354,7 @@ func (m *Module) withReplies(row Row) Row {
 func (m *Module) named(row Row) Row {
 	var addresses, titles map[string]string
 	_ = m.c.Tx(func(tx *store.Tx) error { addresses, titles = core.SessionNames(m.c, tx); return nil })
-	return row.withNames(addresses, titles)
+	return row.WithNames(addresses, titles)
 }
 
 // forSession says whether the message is for the session: it is
@@ -404,7 +391,7 @@ func (m *Module) markOp(call *core.Call) {
 			return refusedErr("Message %s expired; it can only be deleted.", r.ID)
 		}
 		r.setState(a.State, by, m.c.Now(), "")
-		if a.State == StateUnread && r.Target.Type == TargetExtension {
+		if a.State == StateUnread && isItem(r.Target) {
 			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew
 		}
 		return nil
@@ -412,7 +399,7 @@ func (m *Module) markOp(call *core.Call) {
 	if !ok {
 		return
 	}
-	if r.Target.Type == TargetExtension {
+	if isItem(r.Target) {
 		m.armExpiry()
 	}
 	m.marked(r)
@@ -448,13 +435,13 @@ func (m *Module) claimOp(call *core.Call) {
 	now := m.c.Now()
 	r, ok := m.update(call, a.ID, func(r *record) *api.Error {
 		switch {
-		case r.Target.Type == TargetExtension:
+		case isItem(r.Target):
 			return noClaim(r)
 		case r.State == StateInProgress && r.ClaimedBy == session:
 			return nil
 		case r.State == StateInProgress:
 			claimer := Row{Status: Status{ClaimedBy: r.ClaimedBy}}
-			return refusedErr("Message %s is claimed by %s.", r.ID, m.named(claimer).sessionName(r.ClaimedBy))
+			return refusedErr("Message %s is claimed by %s.", r.ID, m.named(claimer).SessionName(r.ClaimedBy))
 		case r.ended():
 			return refusedErr("Message %s is %s; mark it unread first to handle it again.", r.ID, r.State)
 		}
@@ -489,7 +476,7 @@ func (m *Module) reassignOp(call *core.Call) {
 		return
 	}
 	if call.Tool != "" {
-		call.Reply(fmt.Sprintf("Message %s was handed over to %s; delivery: %s%s.", reply.ID, a.To, reply.Delivery, nextText(reply.Next)))
+		call.Reply(fmt.Sprintf("Message %s was handed over to %s; delivery: %s%s.", reply.ID, a.To, reply.Delivery, form.NextText(reply.Next)))
 		return
 	}
 	call.Reply(reply)
@@ -534,14 +521,14 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		if who == "" {
 			who = "terminal"
 		}
-		r.step(Step{At: now, What: stepReassigned, By: who, Note: toText(r.Message) + " -> " + toText(Message{Target: t.Target})})
-		if r.Target.Type == TargetExtension && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
+		r.step(Step{At: now, What: stepReassigned, By: who, Note: form.ToText(r.Message) + " -> " + form.ToText(Message{Target: t.Target})})
+		if isItem(r.Target) && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
 			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
 		}
 		r.Target, r.TargetRemoved = t.Target, false
 		r.setState(StateUnread, who, now, "handed over")
 		r.UnreadSince = now
-		if err := saveStatus(tx, r); err != nil {
+		if err := m.saveStatus(tx, r); err != nil {
 			return err
 		}
 		// Where it goes, nobody was asked about it yet.
@@ -598,7 +585,7 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 	var items []any
 	all := subs // with its folder's and its other items
 	err = m.c.Tx(func(tx *store.Tx) error {
-		cur, err := ownItems(tx, session)
+		cur, err := tables.OwnItems(tx, session)
 		if err != nil {
 			return err
 		}
@@ -617,7 +604,7 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 			})
 		}
 		items = cur
-		if err := setOwnItems(tx, session, cur); err != nil {
+		if err := tables.SetOwnItems(tx, session, cur); err != nil {
 			return err
 		}
 		all = m.subsOf(tx, call.Caller.Folder, session)
@@ -682,7 +669,7 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	}
 	return change.Plan{Target: "the inbox", Change: "delete " + rec.ID,
 		Sentence: fmt.Sprintf("Delete %s (%s, %s to %s: %q) now?", rec.ID, rec.State,
-			fromText(rec.Message), toText(rec.Message), firstWords(rec.Body, firstWordsMax)),
+			form.FromText(rec.Message), form.ToText(rec.Message), form.FirstWords(rec.Body, firstWordsMax)),
 		Timing: "now", NeedsConfirm: true, Lock: "inbox:" + rec.ID}, nil
 }
 
@@ -702,7 +689,10 @@ func (m *Module) applyDelete(a *change.Applying) {
 	var r record
 	if err := m.c.Tx(func(tx *store.Tx) error {
 		r, _ = get(tx, args.ID)
-		return remove(tx, args.ID)
+		if err := m.handBack(tx, r, StateDeleted); err != nil {
+			return err
+		}
+		return tables.Remove(tx, args.ID)
 	}); err != nil {
 		a.Fail(err)
 		return
@@ -712,66 +702,6 @@ func (m *Module) applyDelete(a *change.Applying) {
 	m.marked(r)
 	m.closeFullIfRoom()
 	a.Done()
-}
-
-// renderRead prints one message: the list's columns as Label: value lines,
-// what else it carries, its text, and its history when that holds more than
-// the write.
-func renderRead(reply json.RawMessage, out decl.Out) error {
-	var r Row
-	if err := json.Unmarshal(reply, &r); err != nil {
-		return err
-	}
-	rows := [][2]string{{"ID", r.ID}, {"State", r.State}, {"From", r.sender()}, {"To", r.To},
-		{"Received", textfmt.Time(r.CreatedAt, time.Local)}}
-	optional := func(label, v string) {
-		if v != "" {
-			rows = append(rows, [2]string{label, v})
-		}
-	}
-	optional("Next", strings.TrimPrefix(nextText(r.Next), ", next: "))
-	optional("Labels", strings.Join(r.Labels, ", "))
-	optional("Reply to", r.ReplyTo)
-	if r.ClaimedBy != "" {
-		optional("Claimed by", r.sessionName(r.ClaimedBy))
-	}
-	readers := make([]string, len(r.ReadBy))
-	for i, id := range r.ReadBy {
-		readers[i] = r.sessionName(id)
-	}
-	optional("Read by", strings.Join(readers, ", "))
-	if r.ExpiresAt != nil {
-		optional("Valid until", textfmt.Time(*r.ExpiresAt, time.Local))
-	}
-	if r.TargetRemoved {
-		optional("Target", "removed")
-	}
-	out.Fields(rows)
-	out.Blank()
-	out.Verbatim(r.Body)
-	if len(r.Replies) > 0 {
-		out.Blank()
-		out.Heading("Replies:")
-		for _, rep := range r.Replies {
-			out.Line(2, 4, rep.ID+"  "+textfmt.Time(rep.At, time.Local)+"  "+rep.From+"  "+rep.Text)
-		}
-	}
-	// The history is shown when it holds more than the write, which the
-	// lines above already say.
-	if len(r.Steps) > 1 || len(r.Steps) == 1 && r.Steps[0].What != stepWritten {
-		out.Blank()
-		out.Heading("History:")
-		for _, s := range r.Steps {
-			line := textfmt.Time(s.At, time.Local) + "  " + s.What
-			for _, p := range []string{s.State, r.stepBy(s), s.Note} {
-				if p != "" {
-					line += " " + p
-				}
-			}
-			out.Line(2, 4, line)
-		}
-	}
-	return nil
 }
 
 func renderMark(reply json.RawMessage, out decl.Out) error {

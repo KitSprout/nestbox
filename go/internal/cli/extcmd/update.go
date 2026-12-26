@@ -14,7 +14,7 @@ import (
 
 // steps adds, updates and prepares extensions again for this command.
 func steps(r *console.Run) extension.Steps {
-	return extension.Steps{Lay: r.Env.Layout, Clock: r.Env.Clock, Host: host(r), Environ: r.Env.Environ(), Out: r.Env.Stderr}
+	return extension.Steps{Lay: r.Env.Layout, Clock: r.Env.Clock, Host: checkHost(r), Environ: r.Env.Environ(), Out: r.Env.Stderr}
 }
 
 // stopService stops the background service of the extension name and waits
@@ -32,7 +32,7 @@ func stopService(r *console.Run) func(name string) error {
 // version is "", and checks it; nil, with the reason in the report, when it
 // cannot be fetched.
 func fetch(r *console.Run, address, version string) (*extension.Fetched, extension.Report) {
-	return extension.Git{Env: r.Env.Environ(), Clock: r.Env.Clock}.Get(r.Env.Layout, address, version, host(r))
+	return extension.Git{Env: r.Env.Environ(), Clock: r.Env.Clock}.Get(r.Env.Layout, address, version, checkHost(r))
 }
 
 // Update updates one extension, or every one, to its latest
@@ -114,7 +114,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 				return "", e
 			}
 			s := x.Record.Messages.Under(x.Manifest.Messages)
-			s.Subscribe = x.Manifest.Messages.Subscribe
+			s.Subscribe, s.Inbox = x.Manifest.Messages.Subscribe, x.Manifest.Inbox
 			if err := extension.SaveSending(r.Env.Layout, r.Env.Clock, name, s); err != nil {
 				return "", failure("%s was not changed: %v", name, err)
 			}
@@ -157,7 +157,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 	case back && to == "":
 		return "", failure("%s has no previous version to go back to", name)
 	case back: // it was prepared, and is not prepared again
-		rep = extension.CheckPrepared(r.Env.Layout.ExtensionVersion(name, to), host(r), x.Record.PreviousEnvironment)
+		rep = extension.CheckPrepared(r.Env.Layout.ExtensionVersion(name, to), checkHost(r), x.Record.PreviousEnvironment)
 	default:
 		if f, rep = fetch(r, x.Record.Source.Address, ""); f != nil {
 			defer f.Discard()

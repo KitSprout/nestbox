@@ -1,0 +1,42 @@
+{
+  "host": "studio",
+  "extensions": [
+    {
+      "name": "relay",
+      "state": "ok",
+      "service": "running"
+    }
+  ],
+  "rows": [
+    {
+      "target": "entry",
+      "kind": "folder",
+      "via": null,
+      "title": null
+    },
+    {
+      "target": "web",
+      "kind": "folder",
+      "via": null,
+      "title": null
+    },
+    {
+      "target": "person:amy",
+      "kind": "person",
+      "via": "relay",
+      "title": "Amy"
+    },
+    {
+      "target": "person:amy/docs",
+      "kind": "person",
+      "via": "relay",
+      "title": "Amy"
+    },
+    {
+      "target": "person:bob",
+      "kind": "person",
+      "via": "relay",
+      "title": null
+    }
+  ]
+}

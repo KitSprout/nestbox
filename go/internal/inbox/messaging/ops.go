@@ -42,6 +42,16 @@ type Sent struct {
 	// things stand.
 	Next         *extension.Next `json:"next"`
 	NotSupported bool            `json:"not_supported,omitempty"`
+	// Each are the answers of a send to several targets, in their order.
+	Each []Sent `json:"each,omitempty"`
+}
+
+// Remote is how far a message to a person has come, as the inbox extension
+// that carries it last said.
+type Remote struct {
+	State string    `json:"state" doc:"held, delivered, read, done, answered or failed"`
+	At    time.Time `json:"at" doc:"when the extension said so"`
+	Note  string    `json:"note,omitempty" doc:"what it said with it"`
 }
 
 // Entry is what the inbox keeps of a message, as far as sending, replying and
@@ -65,6 +75,8 @@ type Entry struct {
 	NotSupported                            bool     `json:"not_supported,omitempty"`
 	// Reason is why an extension could not take a failed message.
 	Reason string `json:"reason,omitempty"`
+	// Remote is the progress of a message to a person; nil for any other.
+	Remote *Remote `json:"remote"`
 	// Addresses maps the ids of ReadBy and ClaimedBy to the sessions'
 	// addresses, when known.
 	Addresses map[string]string `json:"-"`
@@ -85,6 +97,8 @@ type Inbox interface {
 	// Sender is the session of a tool call; refused for any other caller.
 	Sender(call *core.Call) (Sender, error)
 	Send(Out) (Sent, error)
+	// SendAll writes one message to each target of several, or none.
+	SendAll([]Out) ([]Sent, error)
 	// Lookup is the message with its status; ErrNone when there is none.
 	Lookup(id string) (Entry, error)
 	// SentBy lists the messages the session sent since a time, newest first.
@@ -174,6 +188,10 @@ func (s *Service) send(call *core.Call) {
 	if !ok {
 		return
 	}
+	if targets := a.Targets(); len(targets) != 1 {
+		s.sendAll(call, from, targets, a, exp)
+		return
+	}
 	r, err := s.h.Send(Out{From: from, To: a.To, Body: a.Text, Labels: a.Labels, Expires: exp})
 	if err != nil {
 		failWrite(call, err)
@@ -188,6 +206,39 @@ func (s *Service) send(call *core.Call) {
 	default:
 		call.Reply(fmt.Sprintf("Message %s sent to %s; delivery: %s%s.", r.ID, orHost(a.To), r.Delivery, deliveryNote(r.Next)))
 	}
+}
+
+// sendAll sends one message to each of several targets.
+func (s *Service) sendAll(call *core.Call, from Sender, targets []string, a SendArgs, exp time.Time) {
+	if len(targets) == 0 {
+		badArgs(call, "to: the list names no target.")
+		return
+	}
+	outs := make([]Out, len(targets))
+	for i, t := range targets {
+		outs[i] = Out{From: from, To: t, Body: a.Text, Labels: a.Labels, Expires: exp}
+	}
+	each, err := s.h.SendAll(outs)
+	if err != nil {
+		failWrite(call, err)
+		return
+	}
+	if call.Tool == "" {
+		r := each[0]
+		r.Each = each
+		call.Reply(r)
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d messages sent, one to each target:\n", len(each))
+	for i, r := range each {
+		if r.NotSupported {
+			fmt.Fprintf(&b, "%s to %s: not supported yet, kept and not delivered (another host)\n", r.ID, targets[i])
+			continue
+		}
+		fmt.Fprintf(&b, "%s to %s; delivery: %s%s.\n", r.ID, orHost(targets[i]), r.Delivery, deliveryNote(r.Next))
+	}
+	call.Reply(b.String())
 }
 
 func orHost(to string) string {
@@ -425,6 +476,12 @@ func stateText(e Entry) string {
 		s = "failed, the extension could not take it: " + e.Reason
 	default:
 		s = e.State
+	}
+	if e.Remote != nil {
+		s += "; at the person: " + e.Remote.State
+		if e.Remote.Note != "" {
+			s += " (" + e.Remote.Note + ")"
+		}
 	}
 	if len(e.Replies) > 0 {
 		s += "; reply " + strings.Join(e.Replies, ", ")

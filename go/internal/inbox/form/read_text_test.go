@@ -1,4 +1,4 @@
-package inbox
+package form
 
 import (
 	"strings"
@@ -12,7 +12,7 @@ func TestAMessageReadAtATerminalIsItsListsColumnsAsLabelValueLinesThenItsText(t 
 	var out strings.Builder
 	data := []byte(`{"id":"msg-1","kind":"message","state":"unread","from":"a/web/1","to":"a/entry/1",` +
 		`"created_at":"2026-12-16T09:00:40Z","body":"hi","steps":[{"at":"2026-12-16T09:00:40Z","what":"written"}]}`)
-	if err := renderRead(data, textfmt.New(&out, textfmt.Plain, 0)); err != nil {
+	if err := RenderRead(data, textfmt.New(&out, textfmt.Plain, 0)); err != nil {
 		t.Fatal(err)
 	}
 	received := textfmt.Time(time.Date(2026, 12, 16, 9, 0, 40, 0, time.UTC), time.Local)
@@ -27,7 +27,7 @@ func TestAMessageReadShowsItsHistoryOnlyWhenItHoldsMoreThanTheWrite(t *testing.T
 		var out strings.Builder
 		data := []byte(`{"id":"msg-1","kind":"message","state":"read","from":"a/web/1","to":"a/entry/1",` +
 			`"created_at":"2026-12-16T09:00:40Z","body":"hi","history":[` + history + `]}`)
-		if err := renderRead(data, textfmt.New(&out, textfmt.Plain, 0)); err != nil {
+		if err := RenderRead(data, textfmt.New(&out, textfmt.Plain, 0)); err != nil {
 			t.Fatal(err)
 		}
 		return out.String()
@@ -51,7 +51,7 @@ func TestAMessageReadNamesItsSessionsByAddressAndByIdOnlyWhenItHasNone(t *testin
 		`{"at":"2026-12-16T09:01:00Z","what":"state","state":"read","by":"cse_x"},` +
 		`{"at":"2026-12-16T09:02:00Z","what":"delivered","by":"cse_y"},` +
 		`{"at":"2026-12-16T09:03:00Z","what":"state","state":"done","by":"terminal"}]}`)
-	if err := renderRead(data, textfmt.New(&out, textfmt.Plain, 0)); err != nil {
+	if err := RenderRead(data, textfmt.New(&out, textfmt.Plain, 0)); err != nil {
 		t.Fatal(err)
 	}
 	got := out.String()
@@ -64,11 +64,11 @@ func TestAMessageReadNamesItsSessionsByAddressAndByIdOnlyWhenItHasNone(t *testin
 }
 
 func TestASenderOrTargetSessionWithoutAnAddressIsNamedAsASession(t *testing.T) {
-	m := Message{Source: Source{Type: SourceSession, ID: "cse_x"}, Target: Target{Type: TargetSession, Session: "cse_y"}}
-	if got := fromText(m); got != "session cse_x" {
+	m := Message{Source: Source{Type: sourceSession, ID: "cse_x"}, Target: Target{Type: "session", Session: "cse_y"}}
+	if got := FromText(m); got != "session cse_x" {
 		t.Errorf("from %q", got)
 	}
-	if got := toText(m); got != "session cse_y" {
+	if got := ToText(m); got != "session cse_y" {
 		t.Errorf("to %q", got)
 	}
 }

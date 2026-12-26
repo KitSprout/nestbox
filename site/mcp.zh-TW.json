@@ -154,5 +154,9 @@
   "whoami/doc": {
     "en": "Show this session's id, address, title, host, folder, model, start time, context use and transcript path, and the host's date, time and time zone.",
     "to": "顯示這個對話的 id、位址、標題、主機、資料夾、模型、開始時間、上下文用量與紀錄檔路徑，以及主機的日期、時間與時區。"
+  },
+  "inbox_targets/doc": {
+    "en": "List whom this session can write to with inbox_send: this host's folders and the people each inbox extension reaches.",
+    "to": "列出這個對話能用 inbox_send 寫給誰：這台主機的資料夾，以及每個收件夾擴充功能能送達的人。"
   }
 }

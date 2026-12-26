@@ -20,6 +20,9 @@ type Host struct {
 	Platform string // linux or macos
 	// LookPath finds a program in PATH.
 	LookPath func(name string) (string, error)
+	// MaxBodyKB is the host's messaging.max_body_kb, above which an inbox
+	// extension's own limit may not be; 0: no limit, or not known.
+	MaxBodyKB int
 }
 
 // ThisHost is the host of this process.
@@ -150,6 +153,9 @@ func load(dir string, h Host) Report {
 		return Report{Problems: []string{err.Error()}}
 	}
 	r := Report{Manifest: m, Problems: m.Unmet(h)}
+	if p := m.InboxProblem(h.MaxBodyKB); p != "" {
+		r.Problems = append(r.Problems, p)
+	}
 	for _, c := range m.Commands {
 		if c.Disabled != "" {
 			name := "a command"

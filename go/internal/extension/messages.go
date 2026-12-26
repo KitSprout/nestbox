@@ -53,6 +53,9 @@ type Sending struct {
 	// set or updated: what the inbox goes by, also while the manifest cannot
 	// be read.
 	Subscribe []Take `json:"subscribe,omitempty"`
+	// Inbox is what its manifest declared of an inbox extension when it was
+	// last added, set or updated; nil for any other.
+	Inbox *Inbox `json:"inbox,omitempty"`
 }
 
 // Sending is the record's choice for messages; one without any is data sent
@@ -172,6 +175,9 @@ type APISendArgs struct {
 	Labels     []string `json:"labels,omitempty"`
 	Expires    string   `json:"expires,omitempty"`
 	Handling   string   `json:"handling,omitempty"`
+	// Person is who wrote it, for a message an inbox extension brings in
+	// from a person elsewhere.
+	Person *PersonInput `json:"person,omitempty"`
 }
 
 // APISendReply answers a message taken.

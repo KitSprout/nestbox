@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/core/question"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -185,7 +186,7 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int,
 		for _, r := range group.rs {
 			r.Notices = append(r.Notices, session)
 			r.step(Step{At: now, What: stepNotice, By: session})
-			if err := saveStatus(tx, r); err != nil {
+			if err := m.saveStatus(tx, r); err != nil {
 				return "", err
 			}
 		}
@@ -276,7 +277,7 @@ func sendersOf(rs []record) string {
 	var names []string
 	count := map[string]int{}
 	for _, r := range rs {
-		f := fromText(r.Message)
+		f := form.FromText(r.Message)
 		if count[f] == 0 {
 			names = append(names, f)
 		}
