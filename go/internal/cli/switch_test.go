@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,9 @@ func hostSwitching(t *testing.T, stage string, end func(*switchlog.Journal)) lay
 // downClient finds no warden; err, when set, is what it finds instead.
 type downClient struct{ err error }
 
-func (c downClient) Call(api.Request) (api.Response, error) {
+func (c downClient) Call(api.Request) (api.Response, error) { return c.answer() }
+
+func (c downClient) answer() (api.Response, error) {
 	if c.err != nil {
 		return api.Response{}, c.err
 	}
@@ -169,6 +172,63 @@ func TestVersionTellsWhatAConversionCouldNotKeep(t *testing.T) {
 	}
 }
 
+// waitingClient answers with each of its answers in turn, the last one again and
+// again.
+type waitingClient struct {
+	answers []func() (api.Response, error)
+	asked   int
+}
+
+func (c *waitingClient) Call(api.Request) (api.Response, error) {
+	a := c.answers[min(c.asked, len(c.answers)-1)]
+	c.asked++
+	return a()
+}
+
+func TestACommandWaitsForTheJobThatStandsBeforeItAndSaysForWhat(t *testing.T) {
+	t.Parallel()
+	waits := func() (api.Response, error) { return api.Response{OK: true, WaitingFor: "switch"}, nil }
+	c := &waitingClient{answers: []func() (api.Response, error){waits, waits, downClient{}.answer,
+		func() (api.Response, error) {
+			return api.Response{OK: true, Data: json.RawMessage(`{"changes":[]}`)}, nil
+		}}}
+	clk := clocktest.New(switchedAt)
+	var out, errb bytes.Buffer
+	lay, done := hostSwitching(t, switchlog.StageKeeper, nil), make(chan int, 1)
+	go func() {
+		done <- Run(console.Env{Decls: coreLikeDecls(), Client: c, Clock: clk, Stdout: &out, Stderr: &errb, Terminal: true, Zone: time.UTC,
+			Layout: lay}, []string{"changes"})
+	}()
+	for range 3 {
+		clk.BlockUntil(1)
+		clk.Advance(api.AskAgain)
+	}
+	code := <-done
+	if code != 0 || c.asked != 4 || strings.Count(errb.String(), "Waiting for the update on trial to end.\n") != 1 {
+		t.Errorf("exit %d after %d requests, said %q", code, c.asked, errb.String())
+	}
+}
+
+func TestASwitchLeftBehindInItsCheckIsNoneUnderWay(t *testing.T) {
+	t.Parallel()
+	lay := hostSwitching(t, switchlog.StageCheck, func(j *switchlog.Journal) { j.Driver = &switchlog.Driver{} })
+	if res := runOn(t, lay, downClient{}, "changes"); !strings.Contains(res.err, "warden is not running") {
+		t.Errorf("%+v", res)
+	}
+	checking := hostSwitching(t, switchlog.StageCheck, nil)
+	if res := runOn(t, checking, downClient{}, "changes"); !strings.Contains(res.err, "nestbox is updating to 0.5.0 (check)") {
+		t.Errorf("one that is being checked: %+v", res)
+	}
+}
+
+func TestNoCommandChangesAnExtensionWhileTheDataGoesBackToACopy(t *testing.T) {
+	t.Parallel()
+	lay := hostSwitching(t, switchlog.StageConvert, func(j *switchlog.Journal) { j.Kind = switchlog.KindRestore })
+	if res := runOn(t, lay, downClient{}, "extensions", "remove", "notes"); res.code != api.ExitWardenDown || !strings.Contains(res.err, "updating") {
+		t.Errorf("%+v", res)
+	}
+}
+
 func TestNestboxClaudeOpensWhileNestboxIsUpdating(t *testing.T) {
 	t.Parallel()
 	exe := executable(t)
@@ -185,5 +245,33 @@ func TestNestboxClaudeOpensWhileNestboxIsUpdating(t *testing.T) {
 		}}, []string{"claude"})
 	if opened != exe || !strings.Contains(errb.String(), "warning: nestbox is updating to 0.5.0 (convert); Claude Code opens without it\n") {
 		t.Errorf("opened %q, said %q", opened, errb.String())
+	}
+}
+
+// The update begins while the command asks its question: the answer comes too
+// late.
+func TestAnExtensionIsNotAddedOrRemovedOnceTheUpdateHasBegun(t *testing.T) {
+	env := demo(t, nil)
+	begin := func(string) string {
+		j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.4.1", To: "0.5.0"}
+		j.Begin(switchlog.StageBackup, switchedAt)
+		coretest.PlantJournal(t, env.Layout, j)
+		return "y\n"
+	}
+	for _, args := range [][]string{{"extensions", "add", "./demo", "--as", "two"}, {"extensions", "remove", "demo"}} {
+		var out, errb safeBuffer
+		env.Terminal, env.Stdin, env.Stdout, env.Stderr = true, &typist{out: &out, err: &errb, lines: []func(string) string{begin}}, &out, &errb
+		if code := Run(env, args); code != api.ExitWardenDown || errb.String() != "error: nestbox is updating to 0.5.0 (backup)\n" {
+			t.Errorf("%q: exit %d, %q\n%s", args, code, errb.String(), out.String())
+		}
+		if err := os.Remove(env.Layout.SwitchJournal()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(env.Layout.ExtensionRecord("demo")); err != nil {
+		t.Errorf("demo was removed: %v", err)
+	}
+	if _, err := os.Stat(env.Layout.ExtensionRecord("two")); err == nil {
+		t.Error("two was added")
 	}
 }

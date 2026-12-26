@@ -10,9 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/switchlog"
 )
 
 var (
@@ -64,7 +66,15 @@ func (s Source) Shown() string {
 // lockWait is how long a change of the extensions waits for another one.
 const lockWait = 2 * time.Second
 
-// Lock keeps other changes of the installed extensions out until release.
+// UpdatingError refuses a change of what is stored of the extensions while the
+// switch of nestbox's version Journal may put the stored data back.
+type UpdatingError struct{ Journal *switchlog.Journal }
+
+func (e *UpdatingError) Error() string { return api.Updating(e.Journal.To, e.Journal.Stage) }
+
+// Lock keeps other changes of the installed extensions out until release, the
+// copy of the stored data that a switch of versions makes among them. Once that
+// has begun nothing is changed: the error is an *UpdatingError.
 func Lock(lay layout.Layout, clk clock.Clock) (release func(), err error) {
 	if err := fsx.EnsureDir(lay.Extensions()); err != nil {
 		return nil, err
@@ -73,7 +83,14 @@ func Lock(lay layout.Layout, clk clock.Clock) (release func(), err error) {
 	if errors.Is(err, fsx.ErrLocked) {
 		return nil, errors.New("another command is changing the extensions; try again in a moment")
 	}
-	return release, err
+	if err != nil {
+		return nil, err
+	}
+	if j := switchlog.Current(lay.SwitchJournal()); j.AtRisk() {
+		release()
+		return nil, &UpdatingError{j}
+	}
+	return release, nil
 }
 
 // Data says whether data of an extension of this name is kept. A folder

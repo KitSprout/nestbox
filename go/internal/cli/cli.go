@@ -204,8 +204,10 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	if c.Ext != nil {
 		return extcmd.Run(r, c, p)
 	}
-	if stores(c.Command) && converting(r) {
-		return r.PrintError(console.Updating(r.Env.Layout))
+	if stores(c.Command) {
+		if j := switchlog.Current(r.Env.Layout.SwitchJournal()); j.AtRisk() {
+			return r.PrintError(console.Updating(j))
+		}
 	}
 	if h, ok := locals[c.Name]; ok {
 		return h(r, c, p)
@@ -293,14 +295,6 @@ func stores(c decl.Command) bool {
 		return false
 	}
 	return c.Op == "" && (c.Kind == decl.CommandAction || c.Kind == decl.CommandChange || c.Kind == decl.CommandInstall)
-}
-
-// converting says whether the stored data is being saved, converted or put
-// back, or may still go back to what it was: what is written into it meanwhile
-// is lost.
-func converting(r *console.Run) bool {
-	j, err := switchlog.Read(r.Env.Layout.SwitchJournal())
-	return err == nil && j.UnderWay() && j.Changed() && (j.Converts() || j.Kind == switchlog.KindRestore)
 }
 
 // locals are the commands the command line runs itself, reading the data

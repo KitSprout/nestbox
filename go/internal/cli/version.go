@@ -9,7 +9,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/extension"
-	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 )
@@ -33,13 +32,12 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.Usage(&c, "unexpected argument %q", p.Args[0])
 	}
 	sw, running := switching(r)
-	journal, _ := switchlog.Read(r.Env.Layout.SwitchJournal())
-	if abandoned(journal) {
-		journal = nil
-	}
-	if journal.UnderWay() { // what it says counts, with a warden or without one
-		sw.SwitchingTo, sw.SwitchingDoneAt = journal.To, ""
-		if t := journal.Trial; t != nil && t.EndsAt != nil {
+	path := r.Env.Layout.SwitchJournal()
+	underWay := switchlog.Current(path)
+	last, _ := switchlog.Read(path)
+	if underWay != nil { // what it says counts, with a warden or without one
+		sw.SwitchingTo, sw.SwitchingDoneAt = underWay.To, ""
+		if t := underWay.Trial; t != nil && t.EndsAt != nil {
 			sw.SwitchingDoneAt = t.EndsAt.Format(time.RFC3339)
 		}
 	}
@@ -53,9 +51,9 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	line := "nestbox " + r.Env.Version
 	switch {
-	case journal.UnderWay():
-		line += " (switching to " + journal.To + ": " + journal.Stage
-		if t := journal.Trial; t != nil && t.EndsAt != nil {
+	case underWay != nil:
+		line += " (switching to " + underWay.To + ": " + underWay.Stage
+		if t := underWay.Trial; t != nil && t.EndsAt != nil {
 			line += ", done about " + t.EndsAt.In(r.Zone).Format("15:04")
 		}
 		line += ")"
@@ -68,11 +66,11 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 		}
 	case len(sw.OtherVersionIn) > 0 && running == r.Env.Version:
 		line += " (" + api.OtherVersionWords(sw.OtherVersionIn) + ")"
-	case lastFailed(journal, r.Env.Version):
-		line += fmt.Sprintf(" (the switch to %s failed: %s, %s)", journal.To, journal.Result.Stage, journal.Result.Code)
+	case lastFailed(last, r.Env.Version):
+		line += fmt.Sprintf(" (the switch to %s failed: %s, %s)", last.To, last.Result.Stage, last.Result.Code)
 	}
 	r.Out.Line(0, 0, line)
-	for _, l := range notKept(r, journal) {
+	for _, l := range notKept(r, last) {
 		r.Out.Line(2, 2, l.Text)
 	}
 	return api.ExitOK
@@ -87,16 +85,6 @@ func notKept(r *console.Run, j *switchlog.Journal) []switchlog.Line {
 	}
 	lines, _ := switchlog.ReadRecord(r.Env.Layout, j.ID)
 	return switchlog.Told(lines)
-}
-
-// abandoned says whether the switch j was left behind while it was being
-// checked: it has changed nothing, and nobody goes on with it.
-func abandoned(j *switchlog.Journal) bool {
-	if !j.UnderWay() || j.Changed() {
-		return false
-	}
-	p := proc.System()
-	return j.DrivenBy(p, switchlog.Self(p)) == switchlog.Gone
 }
 
 // lastFailed says whether the last switch of versions failed and still says
