@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -58,6 +59,11 @@ func (m *Module) onPrompt(s core.Signal) {
 	} else {
 		delete(m.asked, s.Session)
 	}
+	if id, own := question.Delivery(in.Prompt); own {
+		m.delivering[s.Session] = id
+	} else {
+		delete(m.delivering, s.Session)
+	}
 	if ok && !hooktext.FromUserAfter(in.Prompt, answered) {
 		m.away[s.Session] = true
 		return
@@ -71,13 +77,14 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	var when string
 	budget := turnTextMax
 	id, own := m.asked[r.Session]
+	delivery, bySelf := m.delivering[r.Session]
 	switch r.Event {
 	case eventAnswer:
 		if !m.answers[r.Session] {
 			return hooktext.Piece{}
 		}
 	case eventTurnStart:
-		if m.away[r.Session] && !own {
+		if m.away[r.Session] && !own && !bySelf {
 			return hooktext.Piece{} // nobody is there: what waits stays for the user's next turn
 		}
 		when = events.WhenTurn
@@ -96,8 +103,10 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 			text, err = m.answerText(tx, r.Folder, r.Session)
 		case r.Event == eventTurnStart && own:
 			text, err = m.questionText(tx, r.Folder, r.Session, id)
+		case r.Event == eventTurnStart && bySelf:
+			text, err = m.deliveryText(tx, r.Folder, r.Session, delivery)
 		default:
-			text, err = m.compose(tx, r.Folder, r.Session, when, budget)
+			text, err = m.compose(tx, r.Folder, r.Session, when, budget, false)
 		}
 		return err
 	})
@@ -108,8 +117,10 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	return hooktext.Piece{Context: text}
 }
 
-// compose makes the session's text and records what it gave.
-func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int) (string, error) {
+// compose makes the session's text and records what it gave. bySelf leaves
+// out what waits for the user's turn in a turn nestbox started: replies, and
+// messages their senders lowered to information only.
+func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int, bySelf bool) (string, error) {
 	subs := m.subsOf(tx, folder, session)
 	if len(subs) == 0 {
 		return "", nil
@@ -122,7 +133,8 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int)
 	senderOnly := folder == core.EntryFolder && keySenderOnly.Get(m.c.Settings())
 	var full, notice, senders []record
 	for _, r := range list {
-		if r.State != StateUnread || r.ExpiresAt != nil && !r.ExpiresAt.After(now) || m.held(r.ID) {
+		if r.State != StateUnread || r.ExpiresAt != nil && !r.ExpiresAt.After(now) || m.held(r.ID) ||
+			bySelf && quiet(r) {
 			continue
 		}
 		cl := classOf(r, folder, session)
@@ -237,6 +249,10 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int)
 	return strings.Join(parts, "\n"), nil
 }
 
+// quiet: the message starts neither a turn nor a question by itself and waits
+// for the user's turn: a reply, or one its sender lowered to information only.
+func quiet(r record) bool { return r.Kind == KindReply || r.Handling == extension.HandlingData }
+
 // moreLine counts the messages that did not fit and wait.
 func moreLine(n int) string {
 	return fmt.Sprintf("%d more %s for this session %s in the inbox; inbox_list lists them.", n,
@@ -290,7 +306,7 @@ func plural(n int, one, many string) string {
 func (m *Module) eventsAtTurn(tx *store.Tx, subs []events.Subscription, session string) (string, []int64) {
 	var turn []events.Subscription
 	for _, s := range subs {
-		if s.When == events.WhenTurn {
+		if s.AtTurn() {
 			turn = append(turn, s)
 		}
 	}

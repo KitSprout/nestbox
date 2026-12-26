@@ -431,6 +431,8 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].next` | object or null | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
 | `messages[].next.what` | text | next_turn, new_session, after, expires, retry or queued |
 | `messages[].next.at` | time, may be absent | when, for after, expires and retry |
+| `messages[].held` | text, may be absent | hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed |
+| `messages[].held_until` | time, may be absent | with held: when the hour has passed |
 | `messages[].replies` | list, may be absent | the replies to it, the earliest first; nestbox inbox read gives them |
 | `messages[].replies[].id` | text | the reply |
 | `messages[].replies[].from` | text | who replied |

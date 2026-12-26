@@ -21,3 +21,16 @@ func TestTheNewestPromptOfASessionAnEarlierVersionRecordedStillCounts(t *testing
 		}
 	}
 }
+
+func TestNestboxsDeliveryLineIsNoPromptOfTheUsers(t *testing.T) {
+	at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	s := apply(track{Activity: Idle}, hookSignal{Event: "UserPromptSubmit", At: at, Prompt: "hello"}, at)
+	later := at.Add(time.Hour)
+	s = apply(s, hookSignal{Event: "UserPromptSubmit", At: later, Prompt: question.DeliveryLine(2, "k")}, later)
+	if got := s.prompted(); !got.Equal(at) {
+		t.Fatalf("after the delivery line: %v", got)
+	}
+	if s.Box != "" {
+		t.Fatalf("the delivery line set the box: %q", s.Box)
+	}
+}

@@ -6,6 +6,7 @@ package inbox
 
 import (
 	"slices"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/question"
@@ -44,7 +45,7 @@ func (a askSide) Waiting(tx *store.Tx) (map[string][]asking.Message, error) {
 			folder == core.EntryFolder && keySenderOnly.Get(m.c.Settings()) {
 			continue
 		}
-		w := asking.Message{ID: r.ID, Session: r.Target.Session}
+		w := asking.Message{ID: r.ID, Session: r.Target.Session, Quiet: quiet(r)}
 		for _, s := range m.c.Facts().Sessions(folder) {
 			cl := classOf(r, folder, s)
 			if cl == forFolder && r.Source.Type == SourceSession && r.Source.ID == s {
@@ -52,11 +53,13 @@ func (a askSide) Waiting(tx *store.Tx) (map[string][]asking.Message, error) {
 			}
 			all := subsOf(folder, s)
 			full := func(s events.Subscription) bool {
-				return s.When == events.WhenTurn && s.Do == events.DoDeliver && matchesMessage(s, r, cl)
+				return s.AtTurn() && s.Do == events.DoDeliver && matchesMessage(s, r, cl)
 			}
 			if slices.ContainsFunc(all, full) {
-				w.Takers = append(w.Takers, asking.Taker{Session: s, From: heldUntil(all, r, cl),
-					Own: slices.ContainsFunc(all[len(subsOf(folder, "")):], full)})
+				t := asking.Taker{Session: s, From: heldUntil(all, r, cl),
+					Own: slices.ContainsFunc(all[len(subsOf(folder, "")):], full)}
+				t.Auto, t.Ask = moments(all, r, cl, t.From)
+				w.Takers = append(w.Takers, t)
 			}
 		}
 		if len(w.Takers) > 0 {
@@ -64,6 +67,34 @@ func (a askSide) Waiting(tx *store.Tx) (map[string][]asking.Message, error) {
 		}
 	}
 	return out, nil
+}
+
+// moments are when the items with when auto, and ask, that bring the message
+// in full let it in by itself: the earliest of their moments, not before from;
+// zero where none matches.
+func moments(subs []events.Subscription, r record, cl class, from time.Time) (auto, ask time.Time) {
+	for _, s := range subs {
+		if s.Do != events.DoDeliver || !matchesMessage(s, r, cl) {
+			continue
+		}
+		var at *time.Time
+		switch s.When {
+		case events.WhenAuto:
+			at = &auto
+		case events.WhenAsk:
+			at = &ask
+		default:
+			continue
+		}
+		t := s.Moment(r.arrived(), time.Local)
+		if from.After(t) {
+			t = from
+		}
+		if at.IsZero() || t.Before(*at) {
+			*at = t
+		}
+	}
+	return auto, ask
 }
 
 func (a askSide) Senders(tx *store.Tx, ids []string) (string, error) {
@@ -93,6 +124,7 @@ func (m *Module) onAskSignal(s core.Signal) {
 	if s.Event != "PreToolUse" && s.Event != "Notification" {
 		delete(m.answers, s.Session)
 		delete(m.asked, s.Session)
+		delete(m.delivering, s.Session)
 	}
 	m.ask.Signal(s)
 }
@@ -106,16 +138,32 @@ func (m *Module) questionText(tx *store.Tx, folder, session, id string) (string,
 // answerText is what follows the answer "Bring it in": the text a turn of the
 // user's would have had, or that nothing is left.
 func (m *Module) answerText(tx *store.Tx, folder, session string) (string, error) {
-	text, err := m.compose(tx, folder, session, events.WhenTurn, turnTextMax)
+	text, err := m.compose(tx, folder, session, events.WhenTurn, turnTextMax, false)
 	if err == nil && text == "" {
 		text = asking.Elsewhere
 	}
 	return text, err
 }
 
+// deliveryText is the text of the turn that nestbox's line for the delivery
+// id started: what a turn of the user's would have had, but replies and what
+// was lowered to information only, with a note that the user is not there; or
+// that there is nothing to do, when the line is not the one nestbox sent
+// there last or nothing waits any more.
+func (m *Module) deliveryText(tx *store.Tx, folder, session, id string) (string, error) {
+	if !m.ask.Delivering(session, id) {
+		return asking.NoDelivery, nil
+	}
+	text, err := m.compose(tx, folder, session, events.WhenTurn, turnTextMax, true)
+	if err != nil || text == "" {
+		return asking.NoDelivery, err
+	}
+	return asking.Delivered + "\n" + text, nil
+}
+
 // startAsking starts the questions about waiting messages.
 func (m *Module) startAsking(c core.Core) {
-	m.asked, m.answers = map[string]string{}, map[string]bool{}
+	m.asked, m.answers, m.delivering = map[string]string{}, map[string]bool{}, map[string]string{}
 	m.ask = asking.New(c, askSide{m}, m.host)
 	c.On(core.OnSignal(eventAnswer, core.Act, m.onAnswer))
 	for _, ev := range askSignals {
@@ -147,6 +195,6 @@ func (m *Module) askingSays() string {
 // asksOf: the item brings messages in full at a turn, which the user can be
 // asked about.
 func asksOf(s events.Subscription) bool {
-	return s.When == events.WhenTurn && s.Do == events.DoDeliver &&
+	return s.AtTurn() && s.Do == events.DoDeliver &&
 		(s.Meets(events.Subscription{Kinds: []string{KindMessage}, From: s.From}) || s.Meets(events.Subscription{Kinds: []string{KindReply}, From: s.From}))
 }

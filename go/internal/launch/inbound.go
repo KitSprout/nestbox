@@ -5,7 +5,8 @@ package launch
 // outside into a session by itself, but not where permission questions are
 // skipped: there it takes it only with its setting crossSessionInbound at
 // accept, which nestbox's settings file gives such a service while the question
-// is wanted and neither the user nor a managed file sets a value.
+// is wanted, or a subscription brings messages in by itself or asks first, and
+// neither the user nor a managed file sets a value.
 
 import (
 	"encoding/json"
@@ -16,6 +17,8 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/core"
 	"nestbox/internal/core/question"
+	"nestbox/internal/events"
+	"nestbox/internal/settings"
 )
 
 // Claude Code's setting, and the value that lets a line in.
@@ -46,7 +49,7 @@ func (m *Module) modeOf(folder string, set ccsettings.Set) string {
 // letsIn reports whether the settings file of the folder's service is to let
 // the line in.
 func (m *Module) letsIn(folder, dir string) bool {
-	if question.After.Get(m.c.Settings()).Off {
+	if question.After.Get(m.c.Settings()).Off && !bySelf(m.c.Settings(), folder) {
 		return false
 	}
 	set, ok := m.settingsOf(folder, dir)
@@ -90,10 +93,29 @@ func (m *Module) takesLine(folder, mode string) bool {
 	return start != bypassMode && mode != bypassMode
 }
 
-// askingSays names, once inbox.waiting_notice_after was turned on, the folders
-// where the question waits for the service's next start.
+// bySelf reports whether the folder's subscription, its own or the one it
+// takes, has an item that brings messages in by itself or asks first.
+func bySelf(set *settings.Set, folder string) bool {
+	_, subs, err := events.EffectiveSubscriptions(set, folder, core.EntryFolder)
+	return err == nil && slices.ContainsFunc(subs, func(s events.Subscription) bool {
+		return s.When == events.WhenAuto || s.When == events.WhenAsk
+	})
+}
+
+// askingSays names, once inbox.waiting_notice_after was turned on or a
+// subscription that brings messages in by itself was set, the folders where
+// the line waits for the service's next start.
 func (m *Module) askingSays(key, _ string) string {
-	if key != question.After.Name() || question.After.Get(m.c.Settings()).Off {
+	what := ""
+	switch key {
+	case question.After.Name():
+		if question.After.Get(m.c.Settings()).Off {
+			return ""
+		}
+		what = "it asks"
+	case events.KeyFolder.Name(), events.KeyEntry.Name(), events.KeyDefaults.Name():
+		what = "messages come in by themselves or are asked about"
+	default:
 		return ""
 	}
 	var wait []string
@@ -106,5 +128,5 @@ func (m *Module) askingSays(key, _ string) string {
 		return ""
 	}
 	slices.Sort(wait)
-	return fmt.Sprintf("Where permission questions are skipped it asks only from the service's next start: %s.", strings.Join(wait, ", "))
+	return fmt.Sprintf("Where permission questions are skipped %s only from the service's next start: %s.", what, strings.Join(wait, ", "))
 }

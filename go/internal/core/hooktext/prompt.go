@@ -28,10 +28,11 @@ const Lead = "Another Claude session sent a message:"
 // how the prompt begins tells them apart in time: the transcript, which marks
 // them, is written after the hook. Three look like the user's: one scheduled
 // inside the session, the first of a session that another session opened, and
-// a line a local program writes to the session. nestbox's own line, which
-// starts the turn that asks about waiting messages, is told by its form.
+// a line a local program writes to the session. nestbox's own lines, which
+// start the turn that asks about waiting messages or brings them in by
+// themselves, are told by their form.
 func FromUser(prompt string) bool {
-	if _, own := question.ID(prompt); own {
+	if question.Own(prompt) {
 		return false
 	}
 	for _, w := range wrappers {
