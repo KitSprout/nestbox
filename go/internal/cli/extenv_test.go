@@ -14,16 +14,17 @@ import (
 func envManifest(version, entries string) string {
 	return `{"interface": 1, "name": "fetched", "version": "` + version + `", "brief": "needs a tool",
 		"environment": [` + entries + `],
-		"commands": [{"name": "go", "kind": "query", "brief": "run the tool", "run": ["tool", "x"]}]}`
+		"commands": [{"name": "go", "kind": "query", "brief": "run the tool", "run": ["tool", "made", "x"]}]}`
 }
 
 const (
 	// failing is an entry whose setup fails, after a few lines.
 	failing = `{"name": "broken", "setup": ["sh", "-c", "echo one; echo two; exit 3"]}`
-	// making is an entry whose setup makes the tool in env/bin and notes
-	// where the shared cache is.
-	making = `{"name": "made", "setup": ["sh", "-c", "mkdir -p env/bin && printf '#!/bin/sh\\necho made $1\\n' > env/bin/tool && ` +
-		`chmod +x env/bin/tool && echo \"$XDG_CACHE_HOME\" > cache"], "path": ["env/bin"]}`
+	// making is an entry whose setup makes the tool in env/bin, a link to a
+	// program of the system (see fetchedManifest), and notes where the
+	// shared cache is.
+	making = `{"name": "made", "setup": ["sh", "-c", "mkdir -p env/bin && ln -sf /bin/echo env/bin/tool && ` +
+		`echo \"$XDG_CACHE_HOME\" > cache"], "path": ["env/bin"]}`
 )
 
 //gate:slow it starts git and the extension's setup as processes, again for the update; the time is theirs
