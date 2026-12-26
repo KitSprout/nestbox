@@ -33,6 +33,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/switchlog"
 )
 
 // The keeper's fixed values.
@@ -160,18 +161,11 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer release()
-	st, err := loadState(k.cfg.Layout.KeeperState())
-	if err != nil {
-		k.log.WarnErr("keeper.state", logx.Code(err, "state_unreadable"), "The state file is unreadable; starting with an empty state.")
-	}
-	k.st = st
-	k.fallback = st.Desired
-	k.log.Info("keeper.start", "The keeper started.", "version", k.cfg.Version, "pid", os.Getpid())
 	// Start order: end what the last run left, start the warden, wait for
-	// its desired state, then start services.
-	k.killLeftovers()
-	k.st.Services = map[string]ProcRef{}
-	k.st.Warden = nil
+	// its desired state, then start services. The journal of a switch of
+	// versions says which file the state is in.
+	j, _ := switchlog.Read(k.cfg.Layout.SwitchJournal())
+	k.open(j)
 	// A new keeper's trial, counted or ended, before the warden's choice
 	// (keepertrial.go); a keeper whose version is not its trial's ends here.
 	if err := k.settleKeeperTrial(); err != nil {
@@ -182,6 +176,19 @@ func Run(ctx context.Context, cfg Config) error {
 	k.startFirstWarden() // the known-good warden, or a trial's next start (upgrade.go)
 	k.wardenWait = k.clk.NewTimer(scaled(keeperWardenWait, k.cfg.TimerScale))
 	return k.loop(ctx)
+}
+
+// open takes up the state the last run left, and ends what still runs of it.
+func (k *keeper) open(j *switchlog.Journal) {
+	st, err := k.openState(j)
+	if err != nil {
+		k.log.WarnErr("keeper.state", logx.Code(err, "state_unreadable"), "The state file is unreadable; starting with an empty state.")
+	}
+	k.st = st
+	k.fallback = st.Desired
+	k.log.Info("keeper.start", "The keeper started.", "version", k.cfg.Version, "pid", os.Getpid())
+	k.killLeftovers()
+	k.noProcesses()
 }
 
 // ErrKeeperRunning is returned by Run when another keeper holds the lock.
@@ -205,13 +212,13 @@ func (k *keeper) lock(ctx context.Context) (func(), error) {
 }
 
 func (k *keeper) save() {
-	if err := saveState(k.cfg.Layout.KeeperState(), k.st); err != nil {
+	if err := saveState(k.cfg.Layout.KeeperFile(), k.st); err != nil {
 		k.log.WarnErr("keeper.state", logx.Code(err, "state_write_failed"), "Writing the state file failed.")
 	}
 }
 
 // killLeftovers ends the processes recorded by the previous run, but only
-// those whose pid and start time both still match; each with its process
+// those that still run by their pid and start (ProcRef.is); each with its process
 // group when leftoverTarget allows it, else alone.
 func (k *keeper) killLeftovers() {
 	type left struct {
@@ -232,7 +239,7 @@ func (k *keeper) killLeftovers() {
 			continue
 		}
 		live, err := k.procs.Get(r.PID)
-		if err != nil || !proc.SameStart(live.Start, r.Start) {
+		if err != nil || !r.is(live) {
 			continue
 		}
 		log := k.log.WithFolder(l.folder)
@@ -246,7 +253,7 @@ func (k *keeper) killLeftovers() {
 		log.Info("keeper.leftover", "Ending a process left by the previous run, alone: its recorded group is not its group now.",
 			"what", l.what, "pid", r.PID, "recorded_pgid", r.PGID, "live_pgid", live.PGID)
 		_ = k.procs.Signal(target, syscall.SIGKILL)
-		k.waitPidGone(target, r.Start, groupGoneWait)
+		k.waitPidGone(target, live.Start, groupGoneWait)
 	}
 }
 
@@ -323,7 +330,7 @@ func (k *keeper) launchWarden(exe string) (int, error) {
 	k.up.askedEnd = false
 	k.wardenStart = k.clk.Now()
 	if info, err := k.procs.Get(pid); err == nil {
-		k.st.Warden = &ProcRef{PID: info.PID, PGID: info.PGID, Start: info.Start}
+		k.st.Warden = &ProcRef{PID: info.PID, PGID: info.PGID, Start: info.Start, Run: info.Run}
 		k.save()
 	}
 	msgs, gone, exit := make(chan []byte, 64), make(chan struct{}), make(chan error, 1)
@@ -372,9 +379,11 @@ func (k *keeper) scheduleWarden() {
 		return
 	}
 	r := ipc.DefaultRestart()
-	if k.clk.Now().Sub(k.wardenStart) >= time.Duration(r.StableAfter) {
+	if !k.wardenStart.IsZero() && k.clk.Now().Sub(k.wardenStart) >= time.Duration(r.StableAfter) {
 		k.wardenTries = 0
 	}
+	// One run counts once: a warden that cannot be started has none.
+	k.wardenStart = time.Time{}
 	d := r.DelayFor(k.wardenTries)
 	k.wardenTries++
 	if d <= 0 {
@@ -464,7 +473,11 @@ func (k *keeper) onServiceState(ev ipc.ServiceProc) {
 	k.procsS[ev.Folder] = ev
 	changed := false
 	if ev.State == ipc.StateRunning && ev.PID > 0 {
-		k.st.Services[ev.Folder] = ProcRef{PID: ev.PID, PGID: ev.PGID, Start: ev.Start}
+		ref := ProcRef{PID: ev.PID, PGID: ev.PGID, Start: ev.Start}
+		if live, err := k.procs.Get(ev.PID); err == nil && proc.SameStart(live.Start, ev.Start) {
+			ref.Run = live.Run
+		}
+		k.st.Services[ev.Folder] = ref
 		changed = true
 	} else if _, ok := k.st.Services[ev.Folder]; ok {
 		delete(k.st.Services, ev.Folder)
@@ -695,6 +708,12 @@ func (k *keeper) applyDesired(d Desired) {
 	k.save()
 }
 
+// noProcesses notes that nothing of this keeper's runs.
+func (k *keeper) noProcesses() {
+	k.st.Services = map[string]ProcRef{}
+	k.st.Warden = nil
+}
+
 // shutdown stops every service gracefully and ends the warden (its link
 // closed and SIGTERM to its pid; it runs in the keeper's process group), and
 // kills what is left after keeperShutdownGrace. The system service manager's SIGTERM
@@ -755,7 +774,6 @@ func (k *keeper) shutdown() {
 			servicesDone, wardenRuns = true, false
 		}
 	}
-	k.st.Services = map[string]ProcRef{}
-	k.st.Warden = nil
+	k.noProcesses()
 	k.save()
 }

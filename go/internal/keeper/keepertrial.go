@@ -331,7 +331,7 @@ func (k *keeper) onUpgradeKeeper(m ipc.Message, ack func(error)) {
 	t.Exe, t.From, t.Start = m.Exe, k.cfg.Version, k.clk.Now()
 	t.Attempts++
 	k.st.KeeperTrial = t
-	if err := saveState(k.cfg.Layout.KeeperState(), k.st); err != nil {
+	if err := saveState(k.cfg.Layout.KeeperFile(), k.st); err != nil {
 		k.st.KeeperTrial = prev
 		err = logx.Code(fmt.Errorf("the trial record could not be saved: %w", err), "state_write_failed")
 		log.WarnErr("keeper.upgrade", err, "The keeper upgrade is refused.")

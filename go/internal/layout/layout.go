@@ -307,7 +307,11 @@ func (l Layout) ExtensionSecrets(name string) string  { return l.data("secrets",
 func (l Layout) ExtensionsShared() string { return l.data("extensions", ".shared") }
 
 // Run-time files.
-func (l Layout) Socket() string      { return l.data("run", "warden.sock") }
+func (l Layout) Socket() string { return l.data("run", "warden.sock") }
+
+// KeeperFile is the keeper's state; KeeperState the same as versions before
+// 0.5.0 wrote it, which is read and never written.
+func (l Layout) KeeperFile() string  { return l.data("run", "keeper.json") }
 func (l Layout) KeeperState() string { return l.data("run", "keeper-state.json") }
 func (l Layout) KeeperLock() string  { return l.data("run", "keeper.lock") }
 func (l Layout) RenewLock() string   { return l.data("run", "renew.lock") }

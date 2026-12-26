@@ -136,6 +136,7 @@ func TestPathsOfTheDataLocation(t *testing.T) {
 		l.SecretsBlocked():                  "/d/secrets/blocked",
 		l.SecretsSources():                  "/d/secrets/sources",
 		l.Socket():                          "/d/run/warden.sock",
+		l.KeeperFile():                      "/d/run/keeper.json",
 		l.KeeperState():                     "/d/run/keeper-state.json",
 		l.KeeperLock():                      "/d/run/keeper.lock",
 		l.RenewLock():                       "/d/run/renew.lock",
