@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -441,6 +442,23 @@ func TestLoginShellEnvironment(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("a value with a newline was not read whole from %d entries", len(env))
+	}
+}
+
+// A program the shell's startup file leaves running holds the output open:
+// the environment is given without waiting for that program's end.
+func TestLoginShellEnvironmentDoesNotWaitForAProgramTheStartupLeavesRunning(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".profile"), []byte("(sleep 4; echo > \"$HOME/ended\") &\nexport NBPROBE=1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	env, err := LoginShellEnv(context.Background(), "/bin/sh")
+	if err != nil || !slices.Contains(env, "NBPROBE=1") {
+		t.Fatalf("%d entries, %v", len(env), err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "ended")); err == nil {
+		t.Fatal("it waited for the program's end")
 	}
 }
 

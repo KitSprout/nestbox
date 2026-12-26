@@ -132,6 +132,7 @@ type Warden struct {
 	updateSubs     []subscriber[func(*UpdateRequest)]
 	idleFns        map[string]func(string, []byte)
 	specParts      []SpecContributor
+	startInputs    []func(done func()) bool
 	statusParts    []statusdoc.Part
 	textParts      []hooktext.Contributor
 	gates          []helloGate
