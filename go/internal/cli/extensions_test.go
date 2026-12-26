@@ -401,3 +401,24 @@ func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 		t.Errorf("after yes: %+v", x.Record)
 	}
 }
+
+func TestARemovalThatFailsHasTheServiceItStoppedStartedAgain(t *testing.T) {
+	env := demo(t, nil)
+	writeExtension(t, env.Layout.Home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
+		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./pinger"); code != 0 {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	dir := env.Layout.Extension("pinger")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(dir, 0o700) }()
+	// Without nestbox running, the warden cannot be told: the note says the
+	// service follows once it runs, which it is told when it does.
+	code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "pinger")
+	if code != 1 || !strings.Contains(errOut, "pinger was not removed whole") ||
+		!strings.Contains(errOut, "The background service of pinger follows this change once nestbox runs") {
+		t.Errorf("remove: %d %q", code, errOut)
+	}
+}

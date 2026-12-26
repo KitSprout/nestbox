@@ -487,10 +487,12 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
 	if err != nil {
+		told(r, x.Name, service) // the service stopped above starts again at once
 		return failed(r, x.Name+" was not removed", err)
 	}
 	defer release()
 	if err := extension.Remove(r.Env.Layout, x.Name); err != nil {
+		told(r, x.Name, service) // what is left of it runs as it is, its service again at once
 		return failed(r, x.Name+" was not removed whole", err)
 	}
 	record(r, "extension.remove", "an extension was removed", x.Name)
