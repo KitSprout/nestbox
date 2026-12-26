@@ -98,6 +98,11 @@ func LineTaker(fn func(folder, mode string) bool) Part {
 	return Part{func(h *handle) { h.w.lineTaker = fn }}
 }
 
+// ModeReader contributes the permission mode a folder's sessions start in.
+func ModeReader(fn func(folder string) string) Part {
+	return Part{func(h *handle) { h.w.modeReader = fn }}
+}
+
 // AccountReader contributes the reader of every account the login was read
 // as.
 func AccountReader(fn func(tx *store.Tx) ([]AccountRead, error)) Part {
@@ -160,6 +165,16 @@ func Talks(c Core, tx *store.Tx, folder string) ([]Talk, error) {
 func TakesLine(c Core, folder, mode string) bool {
 	h, ok := c.(*handle)
 	return !ok || h.w.lineTaker == nil || h.w.lineTaker(folder, mode)
+}
+
+// StartMode is the permission mode the folder's sessions start in; "" when
+// it is not known.
+func StartMode(c Core, folder string) string {
+	h, ok := c.(*handle)
+	if !ok || h.w.modeReader == nil {
+		return ""
+	}
+	return h.w.modeReader(folder)
 }
 
 // SessionAddresses maps the id and the local id of every recorded session

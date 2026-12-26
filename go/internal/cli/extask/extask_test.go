@@ -198,3 +198,70 @@ func TestAnUpdateThatBringsABackgroundServiceAsks(t *testing.T) {
 		t.Error("a service it had is asked for again")
 	}
 }
+
+// An extension that sends messages has them come in as chosen: Automatic
+// starts at every 30 minutes and shows its timing, which says what each
+// delivery costs and where a folder's mode stops it; Ask first starts at
+// immediately.
+func TestMessageDeliveryAndItsTimingAreChosen(t *testing.T) {
+	m, err := extension.Parse([]byte(`{"interface": 1, "name": "chat", "version": "1.0.0", "brief": "b",
+		"messages": {"send": "what others write"}}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(keys string) (Answers, bool, string, string) {
+		var drawn strings.Builder
+		k := Asker{Home: "/home/u", Dir: "/home/u", Folders: []string{"entry", "web", "docs"}, Halts: []string{"web"},
+			Refuses: []string{"docs"}, Keys: strings.NewReader(keys), Screen: textfmt.NewScreen(&drawn, 200)}
+		a, ok := k.Menu("chat", m, nil)
+		frames := strings.Split(drawn.String(), "\r\x1b[J")
+		plain := func(s string) string {
+			return strings.ReplaceAll(regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`).ReplaceAllString(s, ""), "\r\n", "\n")
+		}
+		return a, ok, plain(frames[len(frames)-2]), plain(drawn.String())
+	}
+	folders := up + up + up + enter + down + " " + enter // web
+	automatic := down + enter + down + down + enter
+	a, ok, last, all := run(folders + automatic + down + enter + down + enter + down + down + enter)
+	if !ok || a.Delivery != "auto" || a.Every != "1h" || !strings.Contains(last, "Message delivery   automatic\n  Delivery timing    every hour\n") {
+		t.Fatalf("automatic: %v %+v\n%s", ok, a, last)
+	}
+	for _, said := range []string{"Every 30 minutes", "Each delivery spends one turn of usage.",
+		"The sessions of web start in default mode, where a turn of its own stops at the first permission question."} {
+		if !strings.Contains(strings.Join(strings.Fields(all), " "), said) {
+			t.Errorf("not said: %q", said)
+		}
+	}
+	if strings.Contains(all, "of docs") {
+		t.Error("a folder it does not send to was named")
+	}
+	a, _, last, _ = run(folders + automatic + enter + down + enter + down + down + down + enter)
+	if a.Delivery != "ask" || a.Every != "" || !strings.Contains(last, "Delivery timing    immediately\n") {
+		t.Fatalf("ask first: %+v\n%s", a, last)
+	}
+	a, _, last, _ = run(folders + down + enter + down + enter + down + down + enter)
+	if a.Delivery != "turn" || !a.Rechosen || strings.Contains(last, "Delivery timing") {
+		t.Fatalf("next turn: %+v\n%s", a, last)
+	}
+	// Sent to docs, whose sessions start in dontAsk, the choice says so.
+	_, _, _, all = run(up + up + up + enter + down + down + " " + enter + down + enter + esc + esc)
+	if !strings.Contains(strings.Join(strings.Fields(all), " "), "The sessions of docs start in dontAsk mode, which denies the question, "+
+		"so Automatic and Ask first come in at the next turn there.") {
+		t.Error("the dontAsk folder is not named")
+	}
+}
+
+// An installed extension's menu starts with how its messages come in now.
+func TestTheMenuStartsWithHowTheMessagesComeInNow(t *testing.T) {
+	k := Asker{Into: []string{"entry", "web"}, Ways: map[string]extension.DeliveryWay{"entry": {When: "auto", Every: "1h"}, "web": {When: "ask"}}}
+	if d, e := k.Present([]string{"web"}); d != "ask" || e != "" {
+		t.Errorf("into web, whatever the entry has: %q %q", d, e)
+	}
+	if d, _ := k.Present([]string{"docs"}); d != Manual {
+		t.Errorf("not into docs: %q", d)
+	}
+	k.Ways = nil
+	if d, _ := k.Present([]string{"web"}); d != "turn" {
+		t.Errorf("as written before: %q", d)
+	}
+}

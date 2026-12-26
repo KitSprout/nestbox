@@ -127,6 +127,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SpecPart(m.specPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.LineTaker(m.takesLine))
+	c.Contribute(core.ModeReader(m.startMode))
 	c.Contribute(core.SettingPart(m.askingSays))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { c.Services().InvalidateSpecs() }))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) {
