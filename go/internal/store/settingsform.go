@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/BurntSushi/toml"
 
@@ -16,8 +17,10 @@ import (
 // their format and for a start, which makes no database beside settings of an
 // earlier form. db is what was found of the database.
 //
-// The confirmed copies, which nestbox writes, say it: the lowest form any of
-// them states, since a copy that is behind is still to be converted. The files,
+// The confirmed copies, which nestbox writes, say it: one that is ahead of this
+// program, since nothing can be done with the data then, and else the lowest
+// form any of them states, since a copy that is behind is still to be
+// converted. The files,
 // which anybody edits, count only where there are no such copies and no
 // database of the present form; the highest form counts there, so that an old
 // first line in one of them does not make the host's data old. Where nothing
@@ -36,14 +39,8 @@ func SettingsForm(lay layout.Layout, db decl.Found) (decl.Found, error) {
 	}
 	out := decl.Found{Present: true, Form: decl.SettingsForm}
 	if len(stated) > 0 {
-		for _, f := range stated {
-			out.Form = min(out.Form, f)
-		}
-		if top := stated[0]; out.Form == decl.SettingsForm { // none is behind; one may be ahead
-			for _, f := range stated {
-				top = max(top, f)
-			}
-			out.Form = top
+		if out.Form = slices.Max(stated); out.Form <= decl.SettingsForm {
+			out.Form = slices.Min(stated)
 		}
 		return out, nil
 	}
