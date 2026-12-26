@@ -1,0 +1,20 @@
+schema = 1
+# host.toml: this host's nestbox settings and the host entry's start options. A key left out takes its default; nestbox settings keys lists them.
+
+# my host
+[entry]
+extra_flags = ["--verbose"]
+subscribe = ["messages", { at = "18:00", from = "notes" }, { when = "start" }, { do = "notice" }, { code = "disk_low", kind = "event", when = "start" }]
+
+[defaults]
+subscribe = ["direct", "messages", "events", { from = "docs", kind = "message", label = "build" }]
+
+[inbox]
+waiting_notice_after = "12h" # twice a day
+claim_warn_after = "6h"
+
+[log]
+debug = ["claudever", "selfupdate", "folder:web"]
+
+[backup]
+destination = "/Users/you/backups"

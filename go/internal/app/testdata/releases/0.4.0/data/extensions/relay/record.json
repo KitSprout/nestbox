@@ -1,0 +1,50 @@
+{
+  "v": 1,
+  "source": {
+    "kind": "folder",
+    "address": "/Users/you/src/relay"
+  },
+  "settings": {
+    "dir": "/Users/you/relay"
+  },
+  "allowed": {},
+  "messages": {
+    "credential": "510342eb67c081a34d7f72896a86ea7b8958668c1fbdd182e9f3aa1d5e976cf0",
+    "folders": [
+      "entry",
+      "notes",
+      "web"
+    ],
+    "handling": "data",
+    "from": {
+      "all": true
+    },
+    "subscribe": [
+      {
+        "kind": "message",
+        "run": [
+          "./src/take.sh"
+        ],
+        "timeout": 60000000000
+      },
+      {
+        "kind": "reply",
+        "run": [
+          "./src/take.sh"
+        ]
+      },
+      {
+        "kind": "status",
+        "run": [
+          "./src/take.sh"
+        ]
+      }
+    ]
+  },
+  "report": {
+    "on": true,
+    "every": 3600000000000,
+    "from": "2026-12-19T19:14:55.561224Z"
+  },
+  "added": "2026-12-26T19:14:55.561224Z"
+}

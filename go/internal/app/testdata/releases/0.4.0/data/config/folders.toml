@@ -1,0 +1,49 @@
+schema = 1
+# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.
+
+[[folder]]
+short = "notes"
+path = "/Users/you/notes"
+
+[[folder]]
+short = "web"
+path = "/Users/you/web"
+subscribe = ["direct", { do = "deliver", when = "turn" }]
+
+  [folder.service]
+  extra_flags = ["--verbose"]
+
+[[folder]]
+short = "docs"
+path = "/Users/you/docs"
+
+[[folder]]
+short = "api"
+path = "/Users/you/api"
+subscribe = ["messages", { kind = "reply" }, { do = "notice", from = "web", when = "start" }]
+
+[[folder]]
+short = "mobile"
+path = "/Users/you/mobile"
+
+[[folder]]
+short = "infra"
+path = "/Users/you/infra"
+
+[[folder]]
+short = "data"
+capacity = 3
+path = "/Users/you/data"
+
+[[folder]]
+short = "ops"
+path = "/Users/you/ops"
+
+[[folder]]
+short = "blog"
+path = "/Users/you/blog"
+
+[[folder]]
+short = "lab"
+path = "/Users/you/lab"
+state = "disabled"
