@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"nestbox/internal/api"
@@ -49,9 +50,46 @@ func TestASignalOfASessionOpenedByHandReachesOnlyItsOwnSubscribers(t *testing.T)
 	if !r.OK || len(served) != 0 || len(hand) != 1 || hand[0].Session != "pid:62" || hand[0].Folder != "" {
 		t.Fatalf("answer %+v, served %+v, hand %+v", r, served, hand)
 	}
+}
+
+// The tool process of a session opened by hand in a listed folder calls as
+// that folder's session; outside every listed folder it reads and queries
+// only, and anything else is refused as out of scope with what to do.
+func TestAToolCallOfASessionOpenedByHandIsPlacedByItsFolder(t *testing.T) {
+	var seen []core.Caller
+	m := &testModule{name: "sessions",
+		declare: func(d *decl.Decl) {
+			d.Op(decl.Op{Name: "look", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}, Doc: "Look."})
+			d.Tool(decl.Tool{Name: "look", Op: "look", Group: "status", Description: "Look.", Schema: json.RawMessage(`{"type":"object"}`)})
+		},
+		start: func(c core.Core) error {
+			c.Contribute(core.HandPlacer(func(session string) (string, string) {
+				if session == "pid:62" {
+					return "web", "local-1"
+				}
+				return "", ""
+			}))
+			c.Handle("look", func(call *core.Call) { seen = append(seen, call.Caller); call.Reply(struct{}{}) })
+			return nil
+		}}
+	h := coretest.New(t, coretest.Options{NoKeeper: true}, m)
+	tool := func(session, name string) api.Response {
+		c := coretest.HandHookOf(session, "")
+		return h.Call(c, false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: name, Args: json.RawMessage(`{}`)})
+	}
+	if r := tool("pid:62", "look"); !r.OK || seen[0].Class != decl.ToolProcess || seen[0].Folder != "web" || seen[0].Session != "local-1" {
+		t.Fatalf("in a listed folder: %+v %+v", r, seen)
+	}
+	if r := tool("pid:63", "look"); !r.OK || seen[1].Class != decl.Other || seen[1].Folder != "" {
+		t.Fatalf("a query outside: %+v %+v", r, seen)
+	}
+	r := tool("pid:63", coredecl.ToolCheckUpdate)
+	if r.OK || r.Error.Code != core.CodeScope || r.Error.Exit != api.ExitNotAllowed || !strings.Contains(r.Error.Error(), "nestbox add") {
+		t.Fatalf("an action outside: %+v", r)
+	}
 	// Its other plugin requests stay refused.
-	if r := h.Call(coretest.HandHookOf("pid:62", "Stop"), false, coredecl.OpToolCall, nil); r.OK {
-		t.Fatalf("tool call: %+v", r)
+	if r := h.Call(coretest.HandHookOf("pid:62", "Stop"), false, coredecl.OpUpdateNw, nil); r.OK {
+		t.Fatalf("an action of its own: %+v", r)
 	}
 }
 
@@ -297,7 +335,8 @@ func TestEachRequestOnTheSocketIsIdentifiedAgainstTheCurrentServices(t *testing.
 	}
 	h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
 	h.Settle()
-	if r := call(); r.OK || r.Error.Code != api.CodeNotAllowed {
+	// Under no service it is one of a session opened by hand, here outside every listed folder.
+	if r := call(); r.OK || r.Error.Code != core.CodeScope {
 		t.Fatalf("a tool process under no running service: %+v", r)
 	}
 	h.Keeper.Report(web)

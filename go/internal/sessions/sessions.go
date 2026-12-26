@@ -169,6 +169,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Observe, m.onFolderRemoved))
 	c.Contribute(core.SessionReader(m.readRecords))
 	c.Contribute(core.TalkReader(readTalks))
+	c.Contribute(core.HandPlacer(m.placeHand))
 	c.Handle(OpList, m.list)
 	c.Handle(OpOpened, m.listOpened)
 	c.Handle(OpWhoami, m.whoami)

@@ -103,6 +103,14 @@ func ModeReader(fn func(folder string) string) Part {
 	return Part{func(h *handle) { h.w.modeReader = fn }}
 }
 
+// HandPlacer contributes where a session the user opened by hand is: the
+// listed folder it was opened in and its id in the sessions' records, given
+// the session a tool process names ("pid:<n>" or the id on Claude Code's
+// command line); folder "" when it is in none of them.
+func HandPlacer(fn func(session string) (folder, id string)) Part {
+	return Part{func(h *handle) { h.w.handPlacer = fn }}
+}
+
 // AccountReader contributes the reader of every account the login was read
 // as.
 func AccountReader(fn func(tx *store.Tx) ([]AccountRead, error)) Part {

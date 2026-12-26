@@ -46,10 +46,12 @@ type Caller struct {
 	// Partial: not all of its ancestors could be read, so a Claude Code among
 	// them may have been missed.
 	Partial bool
-	// Hand marks a hook of a session the user opened by hand: a
-	// Claude Code session above it, of this user, whose parent is no
-	// service the keeper holds and no process the keeper started. Its class stays other; Session and Event are
-	// set. Only its signals are taken, by their own subscribers.
+	// Hand marks a hook or a tool process of a session the user opened by
+	// hand: a Claude Code session above it, of this user, whose parent is no
+	// service the keeper holds and no process the keeper started. Its class
+	// stays other; Session (and a hook's Event) are set. Only a hook's
+	// signals are taken, by their own subscribers, and a tool process's
+	// calls as the warden places the session.
 	Hand bool
 }
 
@@ -102,7 +104,7 @@ func Classify(chain []proc.Info, uid int, data string, held Held, keeper int) Ca
 			c.Event = event
 		}
 		folder, session, why := underService(chain, uid, limit, held, keeper)
-		if why == whyNoService && role == "hook" && session != "" {
+		if why == whyNoService && session != "" {
 			c.Session, c.Hand, c.Why = session, true, why
 			return c
 		}

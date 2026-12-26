@@ -157,3 +157,28 @@ func (m *Module) endDeadHand() {
 		delete(m.handPIDs, id)
 	}
 }
+
+// placeHand is the listed folder of a session opened by hand that is still
+// running, and its id in the records, from the session a tool process names:
+// its process ("pid:<n>") or the id on Claude Code's command line. "" when
+// the session is not recorded, which it is only in a listed folder.
+func (m *Module) placeHand(named string) (folder, id string) {
+	id = named
+	if pid, err := strconv.Atoi(strings.TrimPrefix(named, "pid:")); err == nil && strings.HasPrefix(named, "pid:") {
+		id = ""
+		for hid, h := range m.handPIDs {
+			if h.pid == pid {
+				id = hid
+			}
+		}
+	}
+	if id == "" {
+		return "", ""
+	}
+	var cv *session
+	if err := m.c.Tx(func(tx *store.Tx) (err error) { cv, err = loadSession(tx, id); return }); err != nil || cv == nil ||
+		cv.kind != kindHand || cv.state != stateActive {
+		return "", ""
+	}
+	return cv.folder, cv.id
+}

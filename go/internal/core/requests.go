@@ -256,7 +256,8 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		w.signal(call)
 		return
 	}
-	if !decl.MayCall(caller.Class, op.Kind, call.TTY) {
+	// The tool process of a session opened by hand is placed by toolCall.
+	if !decl.MayCall(caller.Class, op.Kind, call.TTY) && !(caller.Hand && op.Kind == decl.ToolCall) {
 		call.Unattended = decl.MayCallUnattended(caller.Class, op, coredecl.KeyUnattended.Get(w.set) && !caller.Partial)
 		if !call.Unattended {
 			e := w.callerError(op)
@@ -420,7 +421,10 @@ func (w *Warden) toolCall(call *Call) {
 	}
 	op := w.ops[t.Op]
 	call.Tool, call.Op, call.args = t.Name, t.Op, a.Args
-	if call.Caller.Class != decl.ToolProcess {
+	if call.Caller.Hand && !w.placeHand(call, op) {
+		return
+	}
+	if call.Caller.Class != decl.ToolProcess && !call.Caller.Hand {
 		w.refuse(call, op, "caller", w.callerError(w.ops[coredecl.OpToolCall]))
 		return
 	}
@@ -432,6 +436,33 @@ func (w *Warden) toolCall(call *Call) {
 	}
 	w.run(call, op)
 }
+
+// placeHand places the tool call of a session opened by hand: in a listed
+// folder it is that folder's session, as one of its service's; outside every
+// listed folder it may read and query only, and anything else is refused as
+// out of scope. False: refused.
+func (w *Warden) placeHand(call *Call, op decl.Op) bool {
+	folder, id := "", ""
+	if w.handPlacer != nil {
+		folder, id = w.handPlacer(call.Caller.Session)
+	}
+	if folder != "" {
+		call.Caller.Class, call.Caller.Folder, call.Caller.Session = decl.ToolProcess, folder, id
+		call.log = call.log.WithFolder(folder)
+		return true
+	}
+	if op.Kind == decl.Query || op.Kind == decl.Read {
+		return true
+	}
+	w.refuse(call, op, "scope", &api.Error{Code: CodeScope, Exit: api.ExitNotAllowed,
+		Message: "This session was opened outside the folders nestbox lists, so it can only read and query.",
+		Where:   "Open it in a listed folder, or list this folder with 'nestbox add <path>'."})
+	return false
+}
+
+// CodeScope is the code of a call refused for where its session is: one
+// opened by hand outside the listed folders that does more than read.
+const CodeScope = "scope"
 
 // signal hands a hook signal to the event's subscribers. The event is the
 // hook's own, from its command line, whatever the arguments say.

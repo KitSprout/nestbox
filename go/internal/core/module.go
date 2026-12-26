@@ -139,9 +139,9 @@ type Core interface {
 	// Contribute adds one of the module's contributors: StatusPart,
 	// TextPart, SpecPart, ImpactPart, SettingPart, KeepPart, BeforeHello,
 	// SessionReader, FolderReader, SubscriptionReader, TalkReader, LineTaker,
-	// ModeReader, AccountReader, ReportPart, ReportAccounts or TokenCounter.
-	// Status, Text, Impact and SettingSays ask every contributor of their
-	// kind, in the order they were added.
+	// ModeReader, HandPlacer, AccountReader, ReportPart, ReportAccounts or
+	// TokenCounter. Status, Text, Impact and SettingSays ask every contributor
+	// of their kind, in the order they were added.
 	Contribute(p Part)
 	Status() *statusdoc.Doc
 	Text(r hooktext.Request) hooktext.Piece

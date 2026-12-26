@@ -150,6 +150,7 @@ type Warden struct {
 	talkReader         func(tx *store.Tx, folder string) ([]Talk, error)
 	lineTaker          func(folder, mode string) bool
 	modeReader         func(folder string) string
+	handPlacer         func(session string) (folder, id string)
 
 	holds  map[string]map[holdKey]time.Time // folder -> holds
 	waits  map[string][]whenidle.Wait       // folder -> waiting actions
