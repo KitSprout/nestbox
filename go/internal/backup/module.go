@@ -93,6 +93,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Changes().Register(change.Kind{Name: KindRestore, Plan: m.planRestore, Apply: m.applyRestore, Outcome: m.restoredOutcome})
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.arm() }))
+	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.goOn() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	err := c.Tx(func(tx *store.Tx) error {
 		r, ok, err := lastRun(tx)
@@ -141,7 +142,7 @@ const scheduleRetry = 10 * time.Minute
 
 // arm sets the timer of the next scheduled run, or starts the run when one
 // is due; nothing with no destination. A due run waits for a backup or
-// retention pass under way, whose end arms again.
+// retention pass under way or a switch of versions, whose end arms again.
 func (m *Module) arm() {
 	m.timer.Stop()
 	m.timer = nil
@@ -155,7 +156,7 @@ func (m *Module) arm() {
 	h, mi := m.schedule()
 	now := m.local()
 	if due(now, m.lastAt, h, mi) && !lastSlot(now, h, mi).Before(m.since) {
-		if m.busy() {
+		if m.busy() || m.c.Facts().JobsWait() {
 			return
 		}
 		if !m.begin(triggerSchedule, nil) {
@@ -391,15 +392,23 @@ func (m *Module) sweep(data any) {
 			m.retainAt = in.opts.Now
 			m.retentionEvents(in.opts.Destination, out.res.Retention, out.repaired)
 		}
-		if len(m.waiters) > 0 || m.requested {
-			m.requested = false
-			if !m.begin(triggerRequest, nil) {
-				m.arm()
-			}
+		m.goOn()
+	})
+}
+
+// goOn begins the backup that was asked for while something stood before it, or
+// arms the schedule again.
+func (m *Module) goOn() {
+	if m.busy() {
+		return
+	}
+	if (len(m.waiters) > 0 || m.requested) && !m.c.Facts().JobsWait() {
+		m.requested = false
+		if m.begin(triggerRequest, nil) {
 			return
 		}
-		m.arm()
-	})
+	}
+	m.arm()
 }
 
 // statusPart gives host.backup.
@@ -442,6 +451,8 @@ func (m *Module) nowOp(call *core.Call) {
 		return
 	}
 	switch {
+	case m.c.Facts().JobsWait(): // the end of this warden would cut it off
+		call.Wait(core.JobSwitch)
 	case call.Tool != "" && m.running:
 		call.Reply(RunReply{State: "busy", Message: "A backup is already under way; nestbox backup shows its result once it ends."})
 	case call.Tool != "" && m.retaining:

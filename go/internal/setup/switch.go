@@ -887,12 +887,6 @@ func waitWords(j *switchlog.Journal) string {
 	switch w.What {
 	case "idle":
 		return "Waiting for idle folders: " + strings.Join(w.Folders, ", ") + "."
-	case "login_renewal":
-		return "Waiting for the login renewal to end."
-	case "backup":
-		return "Waiting for the backup to end."
-	case "usage_read":
-		return "Waiting for the usage reading to end."
 	}
-	return "Waiting for " + strings.ReplaceAll(w.What, "_", " ") + "."
+	return "Waiting for " + api.JobEnd(w.What) + "."
 }

@@ -65,7 +65,7 @@ func TestTheWardenTimerScaleIsHonouredOnlyInTheTestsOwnBuild(t *testing.T) {
 	}
 	_, standIns := wardenModules(getenv, true)
 	slices.Sort(standIns)
-	if !slices.Equal(standIns, []string{"claudever", "online"}) {
+	if !slices.Equal(standIns, []string{"claudever", "online", "selfupdate"}) {
 		t.Fatalf("test build stand-ins %v", standIns)
 	}
 }
