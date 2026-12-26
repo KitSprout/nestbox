@@ -97,6 +97,9 @@ func (t Time) String() string { return t.UTC().Format(time.RFC3339) }
 func (t Time) MarshalJSON() ([]byte, error) { return json.Marshal(t.String()) }
 
 func (t *Time) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		return nil
+	}
 	var s string
 	if err := json.Unmarshal(b, &s); err != nil {
 		return fmt.Errorf("time: %w", err)
@@ -115,6 +118,15 @@ type Extension struct {
 	Name     string   `json:"name"`
 	Version  string   `json:"version"`
 	Problems []string `json:"problems"`
+}
+
+// MarshalJSON writes no problems as an empty list, never as null.
+func (e Extension) MarshalJSON() ([]byte, error) {
+	type form Extension
+	if e.Problems == nil {
+		e.Problems = []string{}
+	}
+	return json.Marshal(form(e))
 }
 
 // AskedBy is who asked for the switch; the fields but Type are a session's.
@@ -324,6 +336,9 @@ func Read(path string) (*Journal, error) {
 	if err := json.Unmarshal(b, &j); err != nil {
 		return nil, logx.Code(fmt.Errorf("the switch's journal %s cannot be read: %w", path, err), CodeNotRecorded)
 	}
+	if j.Schema != Schema {
+		return nil, logx.Code(fmt.Errorf("the switch's journal %s has the schema %d, not %d", path, j.Schema, Schema), CodeNotRecorded)
+	}
 	return &j, nil
 }
 
@@ -368,13 +383,17 @@ const (
 )
 
 // DriverOf says what has become of d. A driver or a process without a named
-// start is taken for the process that has the pid.
+// start is taken for the process that has the pid. One that cannot be looked
+// up counts as running: only a driver that is known to be gone is replaced.
 func DriverOf(p proc.Proc, d *Driver) DriverState {
 	if d == nil {
 		return DriverNone
 	}
 	info, err := p.Get(d.PID)
-	if err != nil || d.Run != "" && info.Run != "" && d.Run != info.Run {
+	if err != nil && !errors.Is(err, proc.ErrNotFound) {
+		return DriverRuns // not known now: whoever waits for it looks again
+	}
+	if err != nil || info.Ended || d.Run != "" && info.Run != "" && d.Run != info.Run {
 		return DriverEnded
 	}
 	if d.PID == os.Getpid() {

@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"nestbox/internal/clock"
@@ -81,7 +83,10 @@ func ReadSet(lay layout.Layout, name string) (SetList, error) {
 	if err := json.Unmarshal(b, &l); err != nil {
 		return SetList{}, fmt.Errorf("the list of the backup set %s cannot be read: %w", name, err)
 	}
-	return l, l.check()
+	if l.Schema != Schema || l.ID != name {
+		return SetList{}, fmt.Errorf("the list of the backup set %s has the schema %d and the id %q", name, l.Schema, l.ID)
+	}
+	return l, l.check(lay)
 }
 
 // inside says whether p is a path relative to a folder and inside it. Any
@@ -90,10 +95,31 @@ func inside(p string) bool {
 	return filepath.IsLocal(p) && filepath.ToSlash(filepath.Clean(p)) == p && p != "."
 }
 
+// under says whether p is dir or lies in it, both relative with "/".
+func under(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
+
 // check refuses the whole list when one entry of it cannot be used, so that
 // nothing is moved by half.
-func (l SetList) check() error {
+func (l SetList) check(lay layout.Layout) error {
+	if len(l.Files) == 0 {
+		return errors.New("the list of the backup set names no files")
+	}
+	// What the switch itself works with is never put back or deleted.
+	keep := []string{}
+	for _, p := range []string{lay.DBBackups(), lay.SwitchJournal(), lay.SwitchLock()} {
+		if rel, err := filepath.Rel(lay.Data, p); err == nil {
+			keep = append(keep, filepath.ToSlash(rel))
+		}
+	}
+	paths, stored := map[string]bool{}, map[string]bool{}
 	for _, f := range l.Files {
+		if paths[f.Path] || stored[f.Stored] {
+			return fmt.Errorf("the list of the backup set names %q kept as %q twice", f.Path, f.Stored)
+		}
+		paths[f.Path], stored[f.Stored] = true, true
+		if slices.ContainsFunc(keep, func(k string) bool { return under(f.Path, k) || under(k, f.Path) }) {
+			return fmt.Errorf("the list of the backup set names %q, which the switch itself uses", f.Path)
+		}
 		if !inside(f.Path) || !inside(f.Stored) {
 			return fmt.Errorf("the list of the backup set names %q kept as %q, which is not a path inside", f.Path, f.Stored)
 		}
@@ -104,6 +130,10 @@ func (l SetList) check() error {
 	for _, p := range l.Absent {
 		if !inside(p) {
 			return fmt.Errorf("the list of the backup set names %q, which is not a path inside", p)
+		}
+		if slices.ContainsFunc(keep, func(k string) bool { return under(k, p) || under(p, k) }) ||
+			slices.ContainsFunc(l.Files, func(f SetFile) bool { return under(f.Path, p) }) {
+			return fmt.Errorf("the list of the backup set names %q as absent, which holds what stays", p)
 		}
 	}
 	return nil
@@ -132,9 +162,13 @@ func PutBack(lay layout.Layout, name string) error {
 		return err
 	}
 	place := func(p string) string { return filepath.Join(lay.Data, filepath.FromSlash(p)) }
-	// The database's own side files belong to the database that is replaced.
+	// The database's own side files belong to the database that is replaced,
+	// as long as it has not been.
 	for _, f := range l.Files {
 		if place(f.Path) != lay.DB() {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(set, filepath.FromSlash(f.Stored))); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		for _, side := range []string{"-wal", "-shm"} {
@@ -143,9 +177,12 @@ func PutBack(lay layout.Layout, name string) error {
 			}
 		}
 	}
-	changed := map[string]bool{}
+	// Every folder is flushed at the end, those of files moved before a cut
+	// too: after it the set is deleted.
+	folders := map[string]bool{}
 	for _, f := range l.Files {
 		from, to := filepath.Join(set, filepath.FromSlash(f.Stored)), place(f.Path)
+		folders[filepath.Dir(to)] = true
 		fi, err := os.Lstat(from)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // moved before a cut
@@ -160,27 +197,21 @@ func PutBack(lay layout.Layout, name string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.Chmod(from, mode); err != nil {
-			return err
-		}
 		if err := os.MkdirAll(filepath.Dir(to), layout.DirMode); err != nil {
 			return err
 		}
-		if err := os.Rename(from, to); err != nil {
+		if err := fsx.MoveFile(from, to, mode); err != nil {
 			return err
 		}
-		changed[filepath.Dir(to)] = true
 	}
 	for _, p := range l.Absent {
 		if err := os.RemoveAll(place(p)); err != nil {
 			return err
 		}
-		changed[filepath.Dir(place(p))] = true
+		folders[filepath.Dir(place(p))] = true
 	}
-	for dir := range changed {
-		if err := syncDir(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
+	for dir := range folders {
+		fsx.SyncDir(dir)
 	}
 	return DeleteSet(lay, name)
 }
@@ -195,19 +226,12 @@ func DeleteSet(lay layout.Layout, name string) error {
 	if err := os.Remove(filepath.Join(set, ListName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	fsx.SyncDir(set)
 	if err := os.RemoveAll(set); err != nil {
 		return err
 	}
-	return syncDir(filepath.Dir(set))
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	fsx.SyncDir(filepath.Dir(set))
+	return nil
 }
 
 // lockLook is how often a waiting Lock looks again.

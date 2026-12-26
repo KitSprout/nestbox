@@ -118,6 +118,17 @@ func TestASetWithoutAUsableListMovesNothing(t *testing.T) {
 		"a path with ..":        {strings.Replace(good, `"path": "extensions/notes/record.json"`, `"path": "config/../x"`, 1), "not a path inside"},
 		"a copy outside":        {strings.Replace(good, `"stored": "files/extensions/notes/record.json"`, `"stored": "../../../x"`, 1), "not a path inside"},
 		"an absent that is all": {strings.Replace(good, `["config/rules.toml"]`, `["."]`, 1), "not a path inside"},
+		"nothing in it":         {"{}", "schema"},
+		"null":                  {"null", "schema"},
+		"a later schema":        {strings.Replace(good, `"schema": 1`, `"schema": 2`, 1), "schema"},
+		"another set's list":    {strings.Replace(good, `"id": "set-2027`, `"id": "set-2026`, 1), "the id"},
+		"no files":              {`{"schema":1,"id":"` + setID + `"}`, "names no files"},
+		"one copy for two":      {strings.Replace(good, `files/extensions/notes/record.json`, `files/config/host.toml`, 1), "twice"},
+		"one place twice":       {strings.Replace(good, `"path": "extensions/notes/record.json"`, `"path": "config/host.toml"`, 1), "twice"},
+		"absent above a file":   {strings.Replace(good, `["config/rules.toml"]`, `["config"]`, 1), "holds what stays"},
+		"absent the backups":    {strings.Replace(good, `["config/rules.toml"]`, `["state/backups"]`, 1), "holds what stays"},
+		"absent a set's file":   {strings.Replace(good, `["config/rules.toml"]`, `["state/backups/x"]`, 1), "holds what stays"},
+		"the journal as a file": {strings.Replace(good, `"path": "extensions/notes/record.json"`, `"path": "state/switch.json"`, 1), "itself uses"},
 		"a wrong mode":          {strings.Replace(good, `"mode": "0600"`, `"mode": "rw"`, 1), "four octal digits"},
 	} {
 		lay := converted(t)
@@ -144,7 +155,89 @@ func TestASetWithoutAUsableListMovesNothing(t *testing.T) {
 	}
 }
 
-func TestDeletingASetTakesItsListFirst(t *testing.T) {
+// Files that the conversion made leave their folder as it is, one of its own
+// included, and the mode of a file is that of the list.
+func TestASetGivesFoldersModesAndLinksBack(t *testing.T) {
+	lay := converted(t)
+	set := lay.BackupSet(setID)
+	if err := os.RemoveAll(lay.Extension("notes")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(set, "files/state/nestbox.db"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	mine := filepath.Join(t.TempDir(), "host.toml")
+	write(t, mine, "schema = 2\n")
+	if err := os.Remove(lay.HostSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(mine, lay.HostSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, setID); err != nil {
+		t.Fatal(err)
+	}
+	checkBack(t, lay)
+	if to, err := os.Readlink(lay.HostSettings()); err != nil || to != mine {
+		t.Errorf("the link of the settings file is %q, %v", to, err)
+	}
+	if b, _ := os.ReadFile(mine); string(b) != "schema = 1\n" {
+		t.Errorf("the linked file holds %q", b)
+	}
+}
+
+// A set stopped at a file that cannot be put at its place goes on once it
+// can, and what was put back before stays, a side file of the database too.
+func TestPuttingBackStopsAndGoesOn(t *testing.T) {
+	lay := converted(t)
+	set := lay.BackupSet(setID)
+	list := strings.Replace(string(sample(t, "manifest.json")), `"path": "config/host.toml",
+      "stored": "files/config/host.toml"`, `"path": "state/nestbox.db-wal",
+      "stored": "files/config/host.toml"`, 1)
+	write(t, filepath.Join(set, ListName), list)
+	_ = os.Remove(lay.ExtensionRecord("notes"))
+	write(t, filepath.Join(lay.ExtensionRecord("notes"), "in the way"), "")
+	if err := PutBack(lay, setID); err == nil {
+		t.Fatal("a file was put over a folder")
+	}
+	if _, err := ReadSet(lay, setID); err != nil {
+		t.Fatalf("the set that stopped: %v", err)
+	}
+	if err := os.RemoveAll(lay.ExtensionRecord("notes")); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, setID); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(lay.DB() + "-wal"); string(b) != "schema = 1\n" {
+		t.Errorf("the side file that was put back holds %q", b)
+	}
+	if b, _ := os.ReadFile(lay.ExtensionRecord("notes")); string(b) != "old record" {
+		t.Errorf("the record holds %q", b)
+	}
+}
+
+// A set that cannot be deleted whole has lost its list, so it counts as
+// unfinished afterwards.
+func TestASetDeletedInPartHasNoList(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root deletes from a folder without write permission")
+	}
+	lay := converted(t)
+	locked := filepath.Join(lay.BackupSet(setID), "files", "state")
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	if err := DeleteSet(lay, setID); err == nil {
+		t.Fatal("the set was deleted")
+	}
+	if _, err := ReadSet(lay, setID); !errors.Is(err, ErrNoList) {
+		t.Errorf("the set deleted in part: %v", err)
+	}
+}
+
+func TestDeletingASetTwiceIsNoError(t *testing.T) {
 	lay := converted(t)
 	if err := DeleteSet(lay, setID); err != nil {
 		t.Fatal(err)
@@ -157,6 +250,9 @@ func TestDeletingASetTakesItsListFirst(t *testing.T) {
 	}
 	if err := DeleteSet(lay, setID); err != nil {
 		t.Errorf("deleting it again: %v", err)
+	}
+	if err := DeleteSet(layout.Layout{Data: t.TempDir()}, setID); err != nil {
+		t.Errorf("deleting one where no backups are: %v", err)
 	}
 }
 

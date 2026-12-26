@@ -29,6 +29,7 @@ func TestReleaseInfoIsReadLeniently(t *testing.T) {
 		"a minimum with a v":  {`"converts_from":"0.4.1"`, `"converts_from":"v0.4.1"`},
 		"a path as a file":    {`"nestbox_0.5.0_linux_amd64"`, `"../nestbox"`},
 		"a wrong Claude Code": {`"more":{"a":[1]}`, `"claude_minimum":"new"`},
+		"no formats":          {`"reads":{"database":2,"new":7},`, ``},
 		"not JSON":            {`{"schema"`, `"schema"`},
 		"too long":            {`"more":{"a":[1]}`, `"more":"` + strings.Repeat("x", capInfo) + `"`},
 	} {

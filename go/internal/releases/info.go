@@ -87,8 +87,8 @@ func ParseInfo(b []byte, version string) (Info, error) {
 	if i.ClaudeMinimum != "" && !ValidVersion(i.ClaudeMinimum) {
 		return Info{}, fmt.Errorf("%s gives claude_minimum as %q, not a version", InfoAsset, i.ClaudeMinimum)
 	}
-	if len(i.Files) == 0 {
-		return Info{}, errors.New(InfoAsset + " names no files")
+	if len(i.Files) == 0 || len(i.Reads) == 0 {
+		return Info{}, errors.New(InfoAsset + " names no files or no formats")
 	}
 	for p, f := range i.Files {
 		if f == "" || filepath.Base(f) != f || strings.ContainsAny(f, `/\?#%`) || f == "." || f == ".." {

@@ -122,6 +122,15 @@ func TestAJournalThatCannotBeReadOrWrittenSaysSo(t *testing.T) {
 	if j, err := Read(filepath.Join(dir, "none.json")); j != nil || err != nil || j.Under() {
 		t.Errorf("no journal: %v, %v", j, err)
 	}
+	for _, text := range []string{`{}`, `null`, `{"schema":2,"id":"sw-1","stage":"convert"}`} {
+		other := filepath.Join(dir, "other.json")
+		if err := os.WriteFile(other, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if j, err := Read(other); logx.CodeOf(err) != CodeNotRecorded || j != nil {
+			t.Errorf("%s is read as %+v, %v", text, j, err)
+		}
+	}
 	bad := filepath.Join(dir, "bad.json")
 	if err := os.WriteFile(bad, []byte(`{"id": `), 0o600); err != nil {
 		t.Fatal(err)
@@ -131,6 +140,17 @@ func TestAJournalThatCannotBeReadOrWrittenSaysSo(t *testing.T) {
 	}
 	if err := Write(filepath.Join(bad, "switch.json"), &Journal{}); logx.CodeOf(err) != CodeNotRecorded {
 		t.Errorf("a journal under a file: %v", err)
+	}
+}
+
+func TestAnExtensionWithoutProblemsAndANullTimeAreRead(t *testing.T) {
+	b, err := json.Marshal(Extension{Name: "a", Version: "1.0.0"})
+	if err != nil || string(b) != `{"name":"a","version":"1.0.0","problems":[]}` {
+		t.Errorf("%s, %v", b, err)
+	}
+	var j Journal
+	if err := json.Unmarshal([]byte(`{"schema":1,"stage":"backup","since":{"backup":null}}`), &j); err != nil || j.Stage != StageBackup {
+		t.Errorf("%+v, %v", j, err)
 	}
 }
 
@@ -146,7 +166,10 @@ func (p table) Get(pid int) (proc.Info, error) {
 	if i, ok := p[pid]; ok {
 		return i, nil
 	}
-	return proc.Info{}, errors.New("no such process")
+	if pid == 99 {
+		return proc.Info{}, errors.New("too many open files")
+	}
+	return proc.Info{}, proc.ErrNotFound
 }
 func (p table) List() ([]proc.Info, error)          { return nil, nil }
 func (p table) Signal(int, syscall.Signal) error    { return nil }
@@ -154,7 +177,7 @@ func (p table) KillGroup(int, syscall.Signal) error { return nil }
 
 func TestADriverIsNamedByItsPidAndItsStart(t *testing.T) {
 	me := os.Getpid()
-	p := table{me: {PID: me, Run: "b:5"}, 7: {PID: 7, Run: "b:9"}, 8: {PID: 8}}
+	p := table{me: {PID: me, Run: "b:5"}, 7: {PID: 7, Run: "b:9"}, 8: {PID: 8}, 5: {PID: 5, Run: "b:3", Ended: true}}
 	for what, c := range map[string]struct {
 		d    *Driver
 		want DriverState
@@ -164,6 +187,8 @@ func TestADriverIsNamedByItsPidAndItsStart(t *testing.T) {
 		"this pid at an earlier boot":        {&Driver{PID: me, Run: "a:5"}, DriverEnded},
 		"another that runs":                  {&Driver{PID: 7, Run: "b:9"}, DriverRuns},
 		"a pid another process has now":      {&Driver{PID: 7, Run: "b:8"}, DriverEnded},
+		"ended, its parent has not noted it": {&Driver{PID: 5, Run: "b:3"}, DriverEnded},
+		"one that cannot be looked up now":   {&Driver{PID: 99, Run: "b:3"}, DriverRuns},
 		"gone":                               {&Driver{PID: 6, Run: "b:9"}, DriverEnded},
 		"without its start, one that lives":  {&Driver{PID: 7}, DriverRuns},
 		"a process whose start is not known": {&Driver{PID: 8, Run: "b:1"}, DriverRuns},
