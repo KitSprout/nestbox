@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 )
 
@@ -595,5 +597,51 @@ func TestTheLockIsWaitedFor(t *testing.T) {
 	cancel()
 	if _, err := Lock(ctx, clock.Real(), lay); !errors.Is(err, context.Canceled) {
 		t.Errorf("a wait that was given up gave %v", err)
+	}
+}
+
+func TestTheRecordOfAConversionIsReadBackByItsSwitch(t *testing.T) {
+	t.Parallel()
+	lay := newLayout(t)
+	clk := clocktest.New(time.Date(2027, 3, 2, 14, 10, 12, 0, time.UTC))
+	if got, err := ReadRecord(lay, "sw-1"); err != nil || len(got) != 0 {
+		t.Errorf("no log: %v %v", got, err)
+	}
+	write := func(id, version string, lines ...Line) {
+		t.Helper()
+		if err := WriteRecord(lay, clk, id, version, lines); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("sw-1", "0.5.0", Line{What: "holds", Entries: 3}, Line{What: "config/host.toml", Entry: "at", Text: "The time is gone.", Tell: true})
+	if _, err := logx.Rotate(lay.SwitchLog(), clk); err != nil {
+		t.Fatal(err)
+	}
+	write("sw-2", "0.5.0", Line{What: "waits", Entries: 1})
+	b := text(t, lay.SwitchLog())
+	put(t, lay.SwitchLog(), "not a record\n"+b+`{"v":1,"op":"switch.stage","cid":"sw-1","msg":"another line of the switch"}`+"\n")
+	write("sw-1", "0.6.0", Line{What: "waits", Entry: "4", Text: "Dropped."})
+
+	got, err := ReadRecord(lay, "sw-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := clk.Now()
+	want := []Line{{At: at, Version: "0.5.0", What: "holds", Entries: 3},
+		{At: at, Version: "0.5.0", What: "config/host.toml", Entry: "at", Text: "The time is gone.", Tell: true},
+		{At: at, Version: "0.6.0", What: "waits", Entry: "4", Text: "Dropped."}}
+	if !slices.Equal(got, want) {
+		t.Errorf("read %+v", got)
+	}
+	if told := Told(got); !slices.Equal(told, want[1:2]) {
+		t.Errorf("told %+v", told)
+	}
+	if err := os.Chmod(lay.SwitchLog(), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getuid() != 0 {
+		if err := WriteRecord(lay, clk, "sw-1", "0.6.0", want); err == nil {
+			t.Error("a record that cannot be written passes")
+		}
 	}
 }
