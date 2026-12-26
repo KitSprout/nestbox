@@ -295,6 +295,7 @@ func TestAFailureBeforeTheNewVersionIsInPlacePutsEverythingBack(t *testing.T) {
 	}
 }
 
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAConversionThatDoesNotEndIsEndedAtItsLimit(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
@@ -323,6 +324,7 @@ func (m *host) untilConverted() {
 	}
 }
 
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAnInterruptedInstallThatDrivesPutsEverythingBack(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
@@ -345,6 +347,8 @@ func TestAnInterruptedInstallThatDrivesPutsEverythingBack(t *testing.T) {
 
 // From the links on nothing is put back: the new version stays, and the error
 // says how to go back.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAFailureOfTheNewVersionInPlaceLeavesItThere(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
@@ -380,6 +384,8 @@ func TestAFailureOfTheNewVersionInPlaceLeavesItThere(t *testing.T) {
 
 // Where a package's own supervisor starts nestbox, install ends once the links
 // name the version.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAnInstallBeforeAPackageStartsNestboxEndsAtTheHandOver(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)

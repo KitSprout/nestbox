@@ -225,6 +225,8 @@ func runInstallIfAsked() {
 
 // An install killed while the new version's program converts: the program ends
 // with it, and the next install puts the stored data back and goes on.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAKilledInstallTakesItsConvertingProgramWithIt(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
@@ -316,6 +318,8 @@ func TestUninstallDoesNotWaitForASwitchThatWaitsForIdleFolders(t *testing.T) {
 
 // A journal that cannot be read, damaged or of a later version, keeps no
 // install from its work: it is moved aside, and the copies stay.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAJournalThatCannotBeReadIsMovedAside(t *testing.T) {
 	t.Parallel()
 	for _, text := range []string{`{"schema":1,`, `{"schema":2,"stage":"convert"}`} {

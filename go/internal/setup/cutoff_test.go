@@ -357,6 +357,8 @@ func TestTheInstallAfterAKilledOneThatFailsStartsTheVersionBefore(t *testing.T) 
 }
 
 // Where nestbox did not run before, a failure says so and what starts it.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAFailureOnAStoppedHostSaysThatNothingRuns(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
@@ -392,6 +394,8 @@ func TestOfTwoInstallsAtOnceTheSecondIsRefused(t *testing.T) {
 
 // A system service that came up since install first asked is stopped before the
 // data is touched, and runs again afterwards.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestASystemServiceThatCameUpMeanwhileIsStoppedForTheSwitch(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
