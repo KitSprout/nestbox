@@ -26,6 +26,9 @@ type Answers struct {
 	// Report is what was chosen for the report of the host, its beginning
 	// left out; nil when the extension asks for none.
 	Report *extension.ReportChoice
+	// ServiceOff is whether its background service is turned off; nil when
+	// the menu does not ask.
+	ServiceOff *bool
 }
 
 // Asker asks on one terminal.
@@ -52,6 +55,9 @@ type Asker struct {
 	// messages come into now; Covered those that subscribe to every message
 	// sent to them.
 	Into, Covered []string
+	// Service: the menu of an installed extension has the row that turns its
+	// background service on or off.
+	Service bool
 }
 
 // Everywhere lets Claude run an action in every conversation; what adding
@@ -116,7 +122,19 @@ func (k Asker) Rows(m *extension.Manifest, a Answers) [][2]string {
 	for _, c := range actions(m) {
 		rows = append(rows, [2]string{"Claude can " + c.Brief, claudeText(a.Allowed[c.Name])})
 	}
-	return append(append(rows, messageRows(m, a)...), reportRow(m, a)...)
+	return append(append(append(rows, messageRows(m, a)...), reportRow(m, a)...), serviceRow(a)...)
+}
+
+// runsService is the row of the background service.
+const runsService = "Runs its background service"
+
+// serviceRow is the row of whether the background service runs; none when
+// the menu does not ask.
+func serviceRow(a Answers) [][2]string {
+	if a.ServiceOff == nil {
+		return nil
+	}
+	return [][2]string{{runsService, map[bool]string{false: "yes", true: "no"}[*a.ServiceOff]}}
 }
 
 // The rows of an extension's messages.
@@ -227,6 +245,10 @@ func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) 
 		default:
 			n.a.Report.On = k.Gains
 		}
+		if k.Service && m.Service != nil {
+			off := x.Record.ServiceOff
+			n.a.ServiceOff = &off
+		}
 	}
 	defer n.Close()
 	return n.a, n.main(name)
@@ -249,7 +271,8 @@ func (n *asked) main(name string) bool {
 	acts := actions(n.m)
 	plain := len(n.m.Settings) + len(acts)
 	report := plain + len(messageRows(n.m, n.a))
-	rows := report + len(reportRow(n.m, n.a))
+	service := report + len(reportRow(n.m, n.a))
+	rows := service + len(serviceRow(n.a))
 	done, cur := "Save", 0
 	switch {
 	case n.x == nil:
@@ -273,6 +296,9 @@ func (n *asked) main(name string) bool {
 		for _, row := range reportRow(n.m, n.a) {
 			p.List = append(p.List, menu.Row(cur == report, row[0], row[1]))
 		}
+		for _, row := range serviceRow(n.a) {
+			p.List = append(p.List, menu.Row(cur == service, row[0], row[1]))
+		}
 		if note != "" {
 			p.Foot = append(p.Foot, textfmt.MenuLine{}, menu.Line(textfmt.MenuNote, note))
 		}
@@ -292,8 +318,10 @@ func (n *asked) main(name string) bool {
 				n.claude(acts[cur-len(n.m.Settings)])
 			case cur < report:
 				n.messages(name, messageRows(n.m, n.a)[cur-plain][0])
-			case cur < rows:
+			case cur < service:
 				n.report(name)
+			case cur < rows:
+				n.service()
 			case cur == rows:
 				if i := n.firstMissing(); i >= 0 {
 					note, cur = n.m.Settings[i].Ask+" needs a value first.", i
@@ -312,6 +340,15 @@ func (n *asked) main(name string) bool {
 			}
 		}
 		cur, _ = menu.Move(key, cur, rows+2)
+	}
+}
+
+// service chooses whether the background service runs.
+func (n *asked) service() {
+	cur := map[bool]int{false: 0, true: 1}[*n.a.ServiceOff]
+	if i, ok := n.Pick("Does its background service run?", "No stops it and keeps it stopped until yes.", []string{"Yes", "No"}, cur); ok {
+		off := i == 1
+		n.a.ServiceOff = &off
 	}
 }
 
@@ -519,6 +556,9 @@ func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record,
 			asks, now.Report = true, &c
 		}
 	}
+	if GainsService(x, m) {
+		asks = true
+	}
 	y = x.With(m, rec)
 	for _, s := range m.Settings {
 		v, ok := y.Value(s)
@@ -532,6 +572,15 @@ func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record,
 		}
 	}
 	return rec, y, now, missing, asks
+}
+
+// ServiceText is the permission an extension's background service needs.
+const ServiceText = "A background service runs all the time and starts with nestbox."
+
+// GainsService says whether the manifest m brings the installed extension x
+// a background service it did not have.
+func GainsService(x *extension.Installed, m *extension.Manifest) bool {
+	return m.Service != nil && (x.Manifest == nil || x.Manifest.Service == nil)
 }
 
 // gained is what the user chose for an extension's messages, old, nil when it
@@ -622,7 +671,7 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 		o.Entries(2, rows)
 	}
 	o.Blank()
-	if m.Messages == nil && m.Report == nil {
+	if m.Messages == nil && m.Report == nil && m.Service == nil {
 		o.Line(0, 0, "Permissions: none needed")
 		return
 	}
@@ -637,5 +686,8 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 	}
 	if m.Report != nil {
 		o.Line(2, 4, ReportText(m.Report.Proposed()))
+	}
+	if m.Service != nil {
+		o.Line(2, 4, ServiceText)
 	}
 }

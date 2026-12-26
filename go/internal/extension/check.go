@@ -174,6 +174,9 @@ func (m *Manifest) runs() []Command {
 	if m.Report != nil {
 		out = append(out, Command{Run: m.Report.Run})
 	}
+	if m.Service != nil {
+		out = append(out, Command{Run: m.Service.Run})
+	}
 	return out
 }
 

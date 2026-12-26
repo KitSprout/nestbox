@@ -108,7 +108,7 @@ The same program runs from a terminal and from a session. In a session:
 
 - **There is no input.** A program that asks a question gets nothing and must not wait for an answer. Take what it
   needs as arguments or settings, and leave questions to a `change`. `NESTBOX_EXT_CALLER` is `user` or `session`,
-  and `nestbox` when Nestbox runs the program by itself, for a message or a report.
+  and `nestbox` when Nestbox runs the program by itself, for a message, a report or a background service.
 - **The working folder is the caller's.** Find your own files through `NESTBOX_EXT_DIR` and keep data in
   `NESTBOX_EXT_DATA`; never rely on the current folder.
 - **The environment is the caller's**, the session's or the shell's, with Nestbox's variables added. Do not depend on
@@ -171,6 +171,6 @@ The same program runs from a terminal and from a session. In a session:
 
 ## What an extension cannot do
 
-An extension adds commands; it does not change Nestbox's own. In this version it has no background service and no
-status of its own in `nestbox extensions`. A message of it starts no turn by itself: it waits until the user speaks there,
+An extension adds commands; it does not change Nestbox's own. In this version it has no status of its own in
+`nestbox extensions` beyond its state and its background service's. A message of it starts no turn by itself: it waits until the user speaks there,
 asks for it or, with `inbox.waiting_notice_after` set, answers the question about it.

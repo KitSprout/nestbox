@@ -223,6 +223,13 @@ The commands are given with their arguments, options and columns, so that anothe
 | `extensions[].report.taken_at` | time or null | when the last one was taken |
 | `extensions[].report.next_at` | time or null | when the next one is due, or tried again |
 | `extensions[].report.reason` | text | why the last one was not taken, empty when it was |
+| `extensions[].service` | object or null | its background service; null when it has none |
+| `extensions[].service.state` | text | running; starting; restarting, between a run that ended and the next; or off, turned off by hand |
+| `extensions[].service.since` | time or null | since when it runs; null while it does not |
+| `extensions[].service.last_end` | object or null | how its last run that ended by itself ended; null before any did |
+| `extensions[].service.last_end.at` | time | when it ended |
+| `extensions[].service.last_end.exit_code` | number or null | its exit code; null when a signal ended it |
+| `extensions[].service.last_end.lines` | list of text | the end of what it printed, at most 1,000 bytes |
 | `schema` | number | the version of this answer's form |
 
 ## `nestbox extensions available --json`
@@ -431,6 +438,8 @@ List the inbox's unhandled messages and the open action events.
 | `messages[].next` | object or null | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
 | `messages[].next.what` | text | next_turn, new_session, after, expires, retry or queued |
 | `messages[].next.at` | time, may be absent | when, for after, expires and retry |
+| `messages[].held` | text, may be absent | hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed |
+| `messages[].held_until` | time, may be absent | with held: when the hour has passed |
 | `messages[].replies` | list, may be absent | the replies to it, the earliest first; nestbox inbox read gives them |
 | `messages[].replies[].id` | text | the reply |
 | `messages[].replies[].from` | text | who replied |

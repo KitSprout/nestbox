@@ -257,7 +257,7 @@ func apply(s track, sig hookSignal, now time.Time) track {
 		s.LastSignal, s.LastSignalAt = sig.Event, at
 	}
 	if sig.Event == "UserPromptSubmit" && at.After(s.PromptAt) {
-		if _, own := question.ID(sig.Prompt); !own {
+		if !question.Own(sig.Prompt) {
 			s.HeardAt = at
 		} else {
 			if s.HeardAt.IsZero() && !s.PromptAt.Equal(s.LineAt) {

@@ -110,13 +110,13 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 	entryAddr := addressOf(t, session, entryPID, "who-entry")
 	m.confirmAtTerminal("settings", "set", "entry.subscribe", `["messages"]`)
 
-	text, isErr := toolText(t, ask(t, session, webPID, "send", call(1, "send", map[string]any{"to": entryAddr, "body": "please look at the logs"}))[1])
+	text, isErr := toolText(t, ask(t, session, webPID, "send", call(1, "inbox_send", map[string]any{"to": entryAddr, "text": "please look at the logs"}))[1])
 	id := regexp.MustCompile(`msg-\w+`).FindString(text)
 	if isErr || id == "" || !strings.Contains(text, "delivery: subscribed") {
 		t.Fatalf("send: %q\n%s", text, m.systemServiceOutput())
 	}
 	status := func(name string) string {
-		s, _ := toolText(t, ask(t, session, webPID, name, call(1, "sent_status", map[string]any{"id": id}))[1])
+		s, _ := toolText(t, ask(t, session, webPID, name, call(1, "inbox_sent_status", map[string]any{"id": id}))[1])
 		return s
 	}
 	if s := status("status-1"); !strings.Contains(s, "unread") {
@@ -143,7 +143,7 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 		t.Fatalf("the sender does not see it read: %q", status("status-last"))
 	}
 
-	rtext, isErr := toolText(t, ask(t, session, entryPID, "reply", call(1, "reply", map[string]any{"id": id, "body": "the logs are clean"}))[1])
+	rtext, isErr := toolText(t, ask(t, session, entryPID, "reply", call(1, "inbox_reply", map[string]any{"id": id, "text": "the logs are clean"}))[1])
 	rid := regexp.MustCompile(`msg-\w+`).FindString(rtext)
 	if isErr || rid == "" || rid == id {
 		t.Fatalf("reply: %q\n%s", rtext, m.logLines("core.refuse"))
@@ -160,7 +160,7 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 	if !strings.Contains(set, "held until "+at+", then brought in at your next turn there") {
 		t.Fatalf("the answer to the setting: %q", set)
 	}
-	text, _ = toolText(t, ask(t, session, webPID, "send-held", call(1, "send", map[string]any{"to": entryAddr, "body": "no hurry"}))[1])
+	text, _ = toolText(t, ask(t, session, webPID, "send-held", call(1, "inbox_send", map[string]any{"to": entryAddr, "text": "no hurry"}))[1])
 	held := regexp.MustCompile(`msg-\w+`).FindString(text)
 	if held == "" || !strings.Contains(text, "holds it back until 20") {
 		t.Fatalf("send to one that holds it back: %q", text)
@@ -184,7 +184,7 @@ func TestAFolderAtScopeFolderIsRefusedExplicitlyWhileTheReplyToItPasses(t *testi
 	webAddr := addressOf(t, session, webPID, "who-web")
 	m.confirmAtTerminal("settings", "set", "folder.messaging.scope", `"folder"`, "--folder", "web")
 
-	text, isErr := toolText(t, ask(t, session, webPID, "send", call(1, "send", map[string]any{"to": "docs", "body": "hello docs"}))[1])
+	text, isErr := toolText(t, ask(t, session, webPID, "send", call(1, "inbox_send", map[string]any{"to": "docs", "text": "hello docs"}))[1])
 	if !isErr || !strings.Contains(text, "folder.messaging.scope") || !strings.Contains(text, "nothing was sent") {
 		t.Fatalf("the refusal: %q (error %v)", text, isErr)
 	}
@@ -201,12 +201,12 @@ func TestAFolderAtScopeFolderIsRefusedExplicitlyWhileTheReplyToItPasses(t *testi
 		t.Fatalf("kept content: %s", out)
 	}
 
-	text, isErr = toolText(t, ask(t, session, docsPID, "send", call(1, "send", map[string]any{"to": webAddr, "body": "question for web"}))[1])
+	text, isErr = toolText(t, ask(t, session, docsPID, "send", call(1, "inbox_send", map[string]any{"to": webAddr, "text": "question for web"}))[1])
 	id := regexp.MustCompile(`msg-\w+`).FindString(text)
 	if isErr || id == "" {
 		t.Fatalf("docs to web: %q", text)
 	}
-	text, isErr = toolText(t, ask(t, session, webPID, "reply", call(1, "reply", map[string]any{"id": id, "body": "answer from web"}))[1])
+	text, isErr = toolText(t, ask(t, session, webPID, "reply", call(1, "inbox_reply", map[string]any{"id": id, "text": "answer from web"}))[1])
 	if isErr || !strings.Contains(text, "Reply msg-") {
 		t.Fatalf("the reply was refused: %q", text)
 	}

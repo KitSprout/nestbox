@@ -157,8 +157,8 @@ func (s *Service) send(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	if strings.TrimSpace(a.Body) == "" {
-		badArgs(call, "A message needs a body.")
+	if strings.TrimSpace(a.Text) == "" {
+		badArgs(call, "A message needs text.")
 		return
 	}
 	var exp time.Time
@@ -174,7 +174,7 @@ func (s *Service) send(call *core.Call) {
 	if !ok {
 		return
 	}
-	r, err := s.h.Send(Out{From: from, To: a.To, Body: a.Body, Labels: a.Labels, Expires: exp})
+	r, err := s.h.Send(Out{From: from, To: a.To, Body: a.Text, Labels: a.Labels, Expires: exp})
 	if err != nil {
 		failWrite(call, err)
 		return
@@ -236,8 +236,8 @@ func (s *Service) reply(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	if strings.TrimSpace(a.Body) == "" {
-		badArgs(call, "A reply needs a body.")
+	if strings.TrimSpace(a.Text) == "" {
+		badArgs(call, "A reply needs text.")
 		return
 	}
 	from, ok := s.sender(call)
@@ -259,7 +259,7 @@ func (s *Service) reply(call *core.Call) {
 		fail(call, "reply_refused", "Message %s is from nestbox itself, which takes no reply.", a.ID)
 		return
 	}
-	r, err := s.h.Send(Out{From: from, To: e.SenderID, Body: a.Body, ReplyTo: a.ID, Outside: !isHandler(e, from)})
+	r, err := s.h.Send(Out{From: from, To: e.SenderID, Body: a.Text, ReplyTo: a.ID, Outside: !isHandler(e, from)})
 	if err != nil {
 		failWrite(call, err)
 		return

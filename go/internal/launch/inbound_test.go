@@ -103,3 +103,30 @@ func TestAModeSetInClaudeCodesOwnSettingsCountsForTheLine(t *testing.T) {
 		t.Fatal("a session that starts in dontAsk is asked, or one switched from it is not")
 	}
 }
+
+func TestASubscriptionThatBringsMessagesInByItselfLetsTheLineInFromTheNextStart(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ host, folders, key string }{
+		"the host default": {"defaults.subscribe = [{when = \"auto\"}]\n", bypassWeb, "defaults.subscribe"},
+		"the folder's own": {"", "[[folder]]\nshort = \"web\"\npath = \"/w\"\npermission_mode = \"bypassPermissions\"\nsubscribe = [{when = \"ask\"}]\n" +
+			"[[folder]]\nshort = \"docs\"\npath = \"/d\"\n", "folder.subscribe"},
+	} {
+		w := newWorld(t, "web", "docs")
+		w.writeSettings("defaults.subscribe = [\"messages\"]\n", bypassWeb)
+		w.restartNow("web")
+		if strings.Contains(w.serviceFile("web"), "crossSessionInbound") {
+			t.Fatalf("%s: let in for a subscription at the next turn", name)
+		}
+		w.writeSettings(c.host, c.folders)
+		if got := w.c.SettingSays(c.key, "web"); got != "Where permission questions are skipped messages come in by themselves or are asked about only from the service's next start: web." {
+			t.Fatalf("%s: the answer %q", name, got)
+		}
+		w.restartNow("web")
+		if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !core.TakesLine(w.c, "web", "bypassPermissions") {
+			t.Fatalf("%s: not let in after the start:\n%s", name, w.serviceFile("web"))
+		}
+		if got := w.c.SettingSays(c.key, "web"); got != "" {
+			t.Fatalf("%s: the answer after the start: %q", name, got)
+		}
+	}
+}

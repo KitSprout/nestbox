@@ -274,6 +274,12 @@ func (l Layout) ExtensionFailure(name string) string {
 	return l.data("extensions", name, "failure.json")
 }
 
+// ExtensionService holds what the warden keeps of the extension's
+// background service.
+func (l Layout) ExtensionService(name string) string {
+	return l.data("extensions", name, "service.json")
+}
+
 // ExtensionReport holds how far the report of the host is with the extension.
 func (l Layout) ExtensionReport(name string) string { return l.data("extensions", name, "report.json") }
 

@@ -26,7 +26,7 @@ func TestAManifestMayHaveOnlyMessagesAndWhatIsNotBuiltYetRefusesIt(t *testing.T)
 		"nothing run":        {`, "messages": {"subscribe": [{"kind": "reply"}]}}`, "has no run"},
 		"a sender of status": {`, "messages": {"subscribe": [{"kind": "status", "from": "web", "run": ["./x.sh"]}]}}`, "from and label do not go with the kind status"},
 		"a bad timeout":      {`, "messages": {"subscribe": [{"kind": "reply", "run": ["./x.sh"], "timeout": "soon"}]}}`, "must be a duration"},
-		"nothing at all":     {`}`, "there is no command, no messages and no report"},
+		"nothing at all":     {`}`, "there is no command, no messages, no report and no service"},
 	} {
 		if _, err := Parse([]byte(head+c[0]), "0.4.0"); err == nil || !strings.Contains(err.Error(), c[1]) {
 			t.Errorf("%s: %v", name, err)

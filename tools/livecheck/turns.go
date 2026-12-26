@@ -44,12 +44,12 @@ var turnPrompts = [7]string{
 	"Call the nestbox tool whoami and reply with its output only.",
 	`Call the nestbox tool propose_change with kind "setting" and content {"key": "` + probeKey + `", "value": "['` +
 		probeItem + `']"}, then stop; do not confirm it.`,
-	`Call the nestbox tool send with to "` + workName + `" and body "` + pingText + `", then stop.`,
+	`Call the nestbox tool inbox_send with to "` + workName + `" and text "` + pingText + `", then stop.`,
 	`Call the nestbox tool inbox_list, read the message whose text is ` + pingText + ` with inbox_read, reply to it ` +
-		`with the reply tool and body "` + pongText + `", then stop.`,
-	`Call the nestbox tool send with to "` + mailName + `" and body "` + mailText + `", then stop.`,
+		`with the inbox_reply tool and text "` + pongText + `", then stop.`,
+	`Call the nestbox tool inbox_send with to "` + mailName + `" and text "` + mailText + `", then stop.`,
 	`Without calling any tool, reply with the text of each nestbox inbox message given to you at the start of this turn, or "none".`,
-	`Call the nestbox tool send with to "` + extAddress + `" and body "` + jobText + `", then stop.`,
+	`Call the nestbox tool inbox_send with to "` + extAddress + `" and text "` + jobText + `", then stop.`,
 }
 
 // turnSteps are the turn steps, run after add when --turns is given.

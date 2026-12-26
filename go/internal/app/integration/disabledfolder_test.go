@@ -30,7 +30,7 @@ func TestAMessageSentToADisabledFolderWaitsAndShowsAfterItIsEnabled(t *testing.T
 	}
 
 	text, isErr := toolText(t, ask(t, session, services["web"], "send",
-		call(1, "send", map[string]any{"to": "docs", "body": "written while docs was off"}))[1])
+		call(1, "inbox_send", map[string]any{"to": "docs", "text": "written while docs was off"}))[1])
 	id := regexp.MustCompile(`msg-\w+`).FindString(text)
 	if isErr || id == "" {
 		t.Fatalf("the send to the disabled folder: %q\n%s", text, m.systemServiceOutput())

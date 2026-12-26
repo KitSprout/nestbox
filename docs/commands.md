@@ -341,19 +341,28 @@ $ nestbox api send --from nightly --text "Backup failed: the disk is full"
 $ nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"
 ```
 
-### `nestbox extensions`
+### `nestbox extensions [-v]`
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
 
-The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, or when a message or a report was not taken, which holds up nothing else; the reason says which.
+The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, when a message or a report was not taken, or when its background service ended 3 times in a row within 10 minutes of its start, which holds up nothing else; the reason says which.
+
+The service column is `running`, `starting`, `restarting` (between a run that ended and the next), `off` (turned off in `nestbox extensions set`), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.
 
 Kind: query.
 
-A list with the columns NAME, VERSION, STATE, REASON, DESCRIPTION; `-q` prints only the names, one per line.
+A list with the columns NAME, VERSION, STATE, SERVICE, REASON, DESCRIPTION; `-q` prints only the names, one per line.
+
+| Option | Does |
+| --- | --- |
+| `-v` | add each background service's last lines, or how it last ended |
 
 ```console
 # List the installed extensions and whether each can be used.
 $ nestbox extensions
+
+# Add, for each background service, since when it runs and its last lines, or how it last ended.
+$ nestbox extensions -v
 ```
 
 ### `nestbox extensions add <source> [--as <name>]`
@@ -396,6 +405,8 @@ $ nestbox extensions available
 
 Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place and is not updated. It needs a terminal of your own.
 
+An extension's background service is stopped before its data is copied or swapped, and started again after; when it cannot be stopped, the version in use stays.
+
 Kind: change.
 
 | Option | Does |
@@ -414,6 +425,8 @@ $ nestbox extensions update notes --back
 
 Show the menu of an extension's settings and of what Claude may run, with their present values; Enter on its Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a terminal of your own.
 
+For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.
+
 Kind: change.
 
 ```console
@@ -423,7 +436,7 @@ $ nestbox extensions set notes
 
 ### `nestbox extensions remove <name>`
 
-Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched.
+Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched. Its background service is stopped.
 
 Kind: change.
 
@@ -714,7 +727,7 @@ List the inbox's unhandled messages and the open action events; --all adds the e
 
 A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.
 
-NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
+NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a line under the list says so. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
 
 Ended messages are deleted after `inbox.finished_retention`.
 

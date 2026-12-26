@@ -373,7 +373,7 @@ One folder's own values. Set them with `--folder <name>`.
 
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `folder.subscribe` | `[defaults]` | a list of words or tables | folder | A | A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, at, when and do. |
+| `folder.subscribe` | `[defaults]` | a list of words or tables | folder | A | A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, at, when, every and do. |
 | `folder.short` | `required` | text | folder | C | The folder's short name, fixed once chosen; a direct edit never changes it. |
 | `folder.path` | `required` | an absolute path | folder | C | The folder's path; a direct edit never changes it. |
 | `folder.state` | `"enabled"` | `enabled` or `disabled` | folder | Ci | Whether the folder's service runs: enabled or disabled. |
@@ -393,7 +393,9 @@ One folder's own values. Set them with `--folder <name>`.
 
 `direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at your next turn there. A turn that a subagent's report or another session's message starts brings nothing in. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.
 
-A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default) or `start` (a new session). `do` is `deliver` (in full, the default) or `notice` (one line).
+A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default), `start` (a new session), `auto` or `ask`. `do` is `deliver` (in full, the default) or `notice` (one line).
+
+With `auto` an idle conversation of the folder gets the messages in a turn of its own once you have not spoken there for `inbox.automatic_after`; with `ask` it asks you first whether to bring them in. `every` (`15m`, `30m` or `1h`, counted from midnight) gathers them until then; without it they come at once. In a folder at most one such turn runs at a time and 20 start in an hour. Replies and messages sent as information only start nothing. With no conversation open, or past those limits, they come in at your next turn. Each such turn or question spends one turn of usage. Where permission questions are skipped they work from the service's next start, as `inbox.waiting_notice_after` describes.
 
 `at`, a time of day or a list of them in this host's local time, holds a message until the next of them after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). The time itself starts nothing. Where several items match a message, the latest of their times counts.
 
@@ -406,6 +408,9 @@ $ nestbox settings set folder.subscribe '["messages", {from = "docs", at = "18:0
 
 # Give each new session the text of one event while it is open.
 $ nestbox settings set folder.subscribe '[{kind = "event", code = "disk_low", when = "start"}]' --folder notes
+
+# Bring an extension's messages into an idle conversation by themselves, gathered every half hour.
+$ nestbox settings set folder.subscribe '[{from = "extension:pigeon", when = "auto", every = "30m"}]' --folder notes
 ```
 
 ### `folder.short`
@@ -565,6 +570,7 @@ How much the host's inbox holds, and when status counts a message that is left l
 | `inbox.claim_warn_after` | `"1d"` | a length of time | host | A | A message claimed and unfinished this long is counted in status. |
 | `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message unread this long is counted in status, without its sender or content. |
 | `inbox.waiting_notice_after` | `"off"` | a length of time, at least 1h, or `off` | host | A | When a subscribed message waits and you have not spoken there for this long, an open conversation asks whether to bring it in; off: never. |
+| `inbox.automatic_after` | `"5m"` | a length of time | host | A | How long you have not spoken in a folder before a subscription with when auto brings messages in by themselves; 0: no wait. |
 
 ### `inbox.capacity`
 
@@ -611,6 +617,18 @@ In a folder whose permission mode is `bypassPermissions` Claude Code takes nestb
 ```console
 # Be asked about messages that wait once you have been silent for twelve hours.
 $ nestbox settings set inbox.waiting_notice_after 12h
+```
+
+### `inbox.automatic_after`
+
+An idle conversation of the folder then gets what waits in a turn of its own, so nothing comes in while you work there. A conversation in a turn gets it after that turn. With no conversation open it waits for your next turn.
+
+```console
+# Bring such messages in as soon as a conversation is idle.
+$ nestbox settings set inbox.automatic_after 0
+
+# Wait until you have not spoken in the folder for half an hour.
+$ nestbox settings set inbox.automatic_after 30m
 ```
 
 ## limits

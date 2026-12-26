@@ -6,6 +6,7 @@ import (
 
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/ipc"
 )
 
 // Part is one of a module's contributors, made by StatusPart, TextPart,
@@ -37,6 +38,14 @@ func TextPart(fn hooktext.Contributor) Part {
 // SpecPart contributes to every service's launch spec.
 func SpecPart(fn SpecContributor) Part {
 	return Part{func(h *handle) { h.w.specParts = append(h.w.specParts, fn) }}
+}
+
+// ExtensionServices contributes the extensions' background services to the
+// keeper's desired state: their launch specs and the keys of those turned
+// off, each keyed by ipc.ExtensionKey. fn runs whenever the desired state is
+// assembled; Services.InvalidateSpecs has it assembled again.
+func ExtensionServices(fn func() (specs []ipc.LaunchSpec, disabled []string)) Part {
+	return Part{func(h *handle) { h.w.extServices = append(h.w.extServices, fn) }}
 }
 
 // ImpactPart contributes what a folder's disabling or removal affects in the

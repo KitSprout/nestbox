@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -103,6 +104,7 @@ func (m *Module) listOp(call *core.Call) {
 	var open []events.Event
 	var addresses, titles map[string]string
 	next := map[string]*extension.Next{}
+	held := map[string]time.Time{}
 	err = m.c.Tx(func(tx *store.Tx) error {
 		var w string
 		var args []any
@@ -137,6 +139,9 @@ func (m *Module) listOp(call *core.Call) {
 		}
 		for _, r := range list {
 			next[r.ID] = p.of(r)
+			if until := m.ask.Limited(r.Target.Folder); !until.IsZero() && next[r.ID] != nil && p.bySelf(r) {
+				held[r.ID] = until.UTC()
+			}
 		}
 		if a.State == "" {
 			// --all lists the ended action events too, as it does the
@@ -161,6 +166,9 @@ func (m *Module) listOp(call *core.Call) {
 	for _, r := range list {
 		row := listRow(r).withNames(addresses, titles)
 		row.Next = next[r.ID]
+		if until, ok := held[r.ID]; ok {
+			row.Held, row.HeldUntil = heldLimit, &until
+		}
 		rows = append(rows, row)
 	}
 	if a.All {
@@ -209,12 +217,26 @@ func listText(r ListReply) string {
 			claimed = ", claimed by " + row.sessionName(row.ClaimedBy)
 		}
 		fmt.Fprintf(&b, "%s [%s] from %s to %s at %s%s: %s\n", row.ID, row.State, row.sender(), row.To,
-			textfmt.Time(row.CreatedAt, time.Local), claimed+nextText(row.Next), row.Text)
+			textfmt.Time(row.CreatedAt, time.Local), claimed+nextText(row.Next)+limitText(row), row.Text)
 	}
 	if r.Truncated {
 		fmt.Fprintf(&b, "... %d more (a larger limit shows more)\n", r.Total-len(r.Messages))
 	}
 	return b.String()
+}
+
+// heldLimit is why a message that would come in by itself waits: its folder
+// started as many such turns in the hour as it may.
+const heldLimit = "hourly_limit"
+
+// limitText says, for a list in text, that a message waits for the hour's
+// limit of turns that bring messages in by themselves.
+func limitText(r Row) string {
+	if r.Held != heldLimit || r.HeldUntil == nil {
+		return ""
+	}
+	return fmt.Sprintf(" (the folder started %d turns by itself in the last hour; none more before %s)",
+		asking.TurnsPerHour, textfmt.Time(*r.HeldUntil, time.Local))
 }
 
 // nextText is the step planned for a message, for a list in text.

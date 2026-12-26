@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
+	"nestbox/internal/textfmt"
 )
 
 // List lists the installed extensions.
@@ -19,11 +20,50 @@ func List(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unknown command %q", c.Name+" "+p.Args[0])
 	}
-	data, err := json.Marshal(extension.ListAll(r.Env.Layout, host(r)))
+	l := extension.ListAll(r.Env.Layout, host(r))
+	data, err := json.Marshal(l)
 	if err != nil {
 		return failed(r, "The extensions cannot be shown", err)
 	}
-	return r.ShowList(c, data)
+	code := r.ShowList(c, data)
+	if _, verbose := p.Flags["v"]; verbose && code == api.ExitOK && !r.JSON && !r.Quiet {
+		services(r, l)
+	}
+	return code
+}
+
+// services shows, under the list, how each background service stands: since
+// when it runs and its last lines, or how its last run ended.
+func services(r *console.Run, l extension.Listing) {
+	o := r.Prose()
+	for _, e := range l.Extensions {
+		s := e.Service
+		if s == nil {
+			continue
+		}
+		o.Blank()
+		var lines []string
+		switch {
+		case s.State == extension.ServiceRunning && s.Since != nil:
+			o.Heading(fmt.Sprintf("%s: its background service runs since %s", e.Name, textfmt.Time(*s.Since, nil)))
+			var got extension.ServiceLines
+			if ask(r, extension.OpServiceLines, extension.ServiceArgs{Extension: e.Name}, &got) == nil {
+				lines = got.Lines
+			}
+		case s.LastEnd != nil:
+			how := "by a signal"
+			if c := s.LastEnd.ExitCode; c != nil {
+				how = fmt.Sprintf("with exit code %d", *c)
+			}
+			o.Heading(fmt.Sprintf("%s: its background service ended at %s %s", e.Name, textfmt.Time(s.LastEnd.At, nil), how))
+			lines = s.LastEnd.Lines
+		default:
+			o.Heading(fmt.Sprintf("%s: its background service is %s", e.Name, s.State))
+		}
+		for _, line := range lines {
+			o.Line(2, 2, line)
+		}
+	}
 }
 
 func failed(r *console.Run, what string, err error) int {
@@ -138,8 +178,8 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	record(r, "extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
 	left := setUpMessages(r, name, m, a, nil)
-	if m.Messages != nil || m.Report != nil {
-		tellWarden(r, name)
+	if m.Messages != nil || m.Report != nil || m.Service != nil {
+		told(r, name, m.Service != nil)
 	}
 	if left != "" {
 		return r.PrintError(failure("%s was added, but %s", name, left))
@@ -281,10 +321,11 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, "The current folder cannot be read", err)
 	}
 	m := x.Manifest
-	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
+	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && m.Service == nil && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
 		return r.Result("%s has nothing to set.", x.Name)
 	}
 	asks := asker(r, dir)
+	asks.Service = m.Service != nil
 	if m.Messages != nil {
 		d, e := messagesReady(r, x.Name, "changed")
 		if e != nil {
@@ -328,8 +369,8 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		e = deliver(r, x.Name, into(a))
 	}
 	// Once the locks are let go: a program is not run while they are held.
-	if a.Sending != nil || a.Report != nil {
-		tellWarden(r, x.Name)
+	if a.Sending != nil || a.Report != nil || m.Service != nil {
+		told(r, x.Name, m.Service != nil)
 	}
 	if e != nil {
 		return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
@@ -363,6 +404,9 @@ func set(r *console.Run, x *extension.Installed, m *extension.Manifest, a extask
 	}
 	rec := now.Record
 	rec.Settings, rec.Allowed = a.Settings, a.Allowed
+	if a.ServiceOff != nil {
+		rec.ServiceOff = *a.ServiceOff
+	}
 	if a.Sending != nil {
 		s, err := sendingOf(r, x.Name, m, a, rec.Messages)
 		if err != nil {
@@ -426,6 +470,12 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 				x.Name, strings.TrimSuffix(e.Error(), ".")))
 		}
 	}
+	service := x.Manifest != nil && x.Manifest.Service != nil || extension.ReadServiceNote(r.Env.Layout, x.Name).State != ""
+	if service {
+		// Stopped before its files go; one that cannot be stopped now stops
+		// once nestbox runs, told below.
+		_ = stopService(r)(x.Name)
+	}
 	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
 	if err != nil {
 		return failed(r, x.Name+" was not removed", err)
@@ -435,9 +485,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, x.Name+" was not removed whole", err)
 	}
 	record(r, "extension.remove", "an extension was removed", x.Name)
-	if x.Record.Messages != nil || x.Record.Report != nil {
-		tellWarden(r, x.Name)
-	}
+	told(r, x.Name, service) // also without a manifest: a service the keeper holds is stopped
 	if kept != "" {
 		return r.Result("%s was removed; %s.", x.Name, kept)
 	}
