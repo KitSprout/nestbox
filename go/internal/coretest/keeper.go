@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
 )
 
 // Receiver takes the keeper's messages: the warden, or a test that records
@@ -47,7 +48,11 @@ type FakeKeeper struct {
 	Silent  bool          // answer nothing: a hung keeper
 	Lingers bool          // a service that is stopped runs on until EndStopped
 	Refuse  string        // answer every message but hello with this error (a warden on trial before its hello)
-	Version string        // its version, and the known-good warden's it names
+	// Refusals are the errors, with their codes, that messages of a type are
+	// answered with; Taken runs once a switch was acknowledged.
+	Refusals map[string]*ipc.Message
+	Taken    func()
+	Version  string // its version, and the known-good warden's it names
 	// KnownGood, when set, is the known-good warden's version it names
 	// instead of Version: a new warden that passed its trial.
 	KnownGood string
@@ -130,7 +135,23 @@ func (k *FakeKeeper) Send(m ipc.Message) error {
 	}
 	k.mu.Unlock()
 	k.flush()
+	if m.Type == ipc.TypeSwitch && k.Taken != nil {
+		k.Taken()
+	}
 	return nil
+}
+
+// TellSwitch tells the warden of the switch of versions j, as the keeper does
+// at each change of its journal.
+func (k *FakeKeeper) TellSwitch(j *switchlog.Journal) {
+	st := &ipc.SwitchState{To: j.To, Stage: j.Stage, Since: j.Since[j.Stage].Time}
+	if r := j.Result; r != nil {
+		st.Result = &ipc.SwitchResult{Outcome: r.Outcome, Stage: r.Stage, Code: r.Code, Detail: r.Detail, At: r.At.Time}
+	}
+	k.mu.Lock()
+	k.queue(ipc.Message{Type: ipc.TypeSwitchState, CID: j.ID, Switch: st})
+	k.mu.Unlock()
+	k.flush()
 }
 
 // take acts on one message of the warden; the lock is held.
@@ -144,6 +165,10 @@ func (k *FakeKeeper) take(m ipc.Message) {
 	}
 	if k.Refuse != "" && m.Type != ipc.TypeHello {
 		ack(fmt.Errorf("%s", k.Refuse))
+		return
+	}
+	if r := k.Refusals[m.Type]; r != nil {
+		k.queue(ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, Code: r.Code, Error: r.Error})
 		return
 	}
 	switch m.Type {

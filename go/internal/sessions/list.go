@@ -412,8 +412,13 @@ type whoamiOut struct {
 // and the host's clock add. The transcript is read now, in a worker, and
 // the figure is kept in the record.
 func (m *Module) whoami(call *core.Call) {
-	id := call.Caller.Session
-	if id == "" || call.Caller.Class != decl.ToolProcess && call.Caller.Class != decl.Hook {
+	folder, id := call.Caller.Folder, call.Caller.Session
+	switch call.Caller.Class {
+	case decl.ToolProcess, decl.Hook:
+	default: // a command that a session runs asks as that session
+		folder, id = call.Caller.RunFolder, call.Caller.RunSession
+	}
+	if id == "" {
 		call.Fail(&api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed,
 			Message: "Only a session of a folder's service has an identity to show."})
 		return
@@ -446,7 +451,7 @@ func (m *Module) whoami(call *core.Call) {
 				return err
 			})
 		}
-		call.Reply(m.identity(call.Caller.Folder, id, cv, out))
+		call.Reply(m.identity(folder, id, cv, out))
 	})
 }
 

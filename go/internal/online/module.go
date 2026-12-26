@@ -45,6 +45,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/online/netprobe"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
 
@@ -179,6 +180,9 @@ type folderState struct {
 	cutFrom time.Time
 	// restoredCut: the cutFrom recorded for the run restoredPID names.
 	restoredCut time.Time
+	// unsaved: the row was not written because a switch of versions is under
+	// way (save).
+	unsaved bool
 	// netTrial: the hold of a cut-off service was let go for one start while
 	// the probe still fails.
 	netTrial bool
@@ -242,11 +246,19 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.StatusPart(m.status))
 	c.Contribute(core.ReportPart(m.reportPart))
 	c.Contribute(core.ImpactPart(m.impact))
+	c.Contribute(core.OnlineReader(m.wereOnline))
 	c.Handle(OpRestart, m.restart)
 	c.Handle(OpHistory, m.historyOp)
 	c.Handle(OpStates, m.statesOp)
 	c.On(core.OnFact(facts.FactService, core.Observe, m.onService))
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, m.onEnabled))
+	c.On(core.OnFact(facts.FactSwitch, core.Observe, func(facts.Change) {
+		for folder, s := range m.f {
+			if s.unsaved {
+				m.save(folder)
+			}
+		}
+	}))
 	c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, m.onRestarting))
 	c.On(core.OnNotify(core.NotifyEventAcknowledged, core.Observe, m.onAcknowledged))
 	c.On(core.OnSignal(signalConfigChange, core.Judge, func(core.Signal) { m.readSettings() }))
@@ -390,9 +402,33 @@ func (m *Module) load() error {
 	})
 }
 
-// save records the folder's runtime row.
+// restarting says whether a switch of versions has everything stop and start.
+func (m *Module) restarting() bool {
+	j := m.c.Facts().Switching()
+	return j != nil && (j.Stage == switchlog.StageKeeper || j.Stage == switchlog.StageStart)
+}
+
+// wereOnline are the folders that an earlier warden recorded as online.
+func (m *Module) wereOnline() []string {
+	var out []string
+	for folder, s := range m.f {
+		if s.restored.State == StateOnline {
+			out = append(out, folder)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// save records the folder's runtime row. While a switch of versions has
+// everything stop and start, the rows stay as it found them: they say which
+// services were online when it began, by which the new version is judged,
+// whichever warden asks.
 func (m *Module) save(folder string) {
 	s := m.state(folder)
+	if s.unsaved = m.restarting(); s.unsaved {
+		return
+	}
 	first := 0
 	if folder == core.EntryFolder && m.firstDone {
 		first = 1
@@ -926,6 +962,13 @@ func (m *Module) judgeStopped(folder string, p ipc.ServiceProc) {
 	switch p.State {
 	case ipc.StateStarting:
 		j.State = StateStarting
+	case ipc.StateHeld:
+		j.Reason = exitReason(p, m.probeState)
+		if len(m.c.Services().Holds(folder)) == 0 {
+			// No hold of the host's: it waits for the first service on a new
+			// version, or a hold has just ended.
+			j = judgement{State: StateStarting}
+		}
 	case ipc.StateStopped:
 		j.Reason = reasonStopped
 		en, _ := m.c.Facts().Enabled(folder)

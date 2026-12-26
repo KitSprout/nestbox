@@ -46,6 +46,11 @@ type keeperState struct {
 	// specsBy is until when a waiting restart waits for a launch spec that
 	// cannot be built yet, from the keeper's hello on.
 	specsBy time.Time
+	// first is the one service that may be started for now, "" for every one
+	// (StartFirst); handing counts the switches of versions given to the
+	// keeper and not acknowledged yet.
+	first   string
+	handing int
 }
 
 // earlyMessage is a message to the keeper that waits for the hello.
@@ -92,6 +97,16 @@ func (w *Warden) sendKeeper(m ipc.Message, done func(ipc.Message)) {
 	if !w.keeper.said && m.Type != ipc.TypeHello {
 		w.keeper.early = append(w.keeper.early, earlyMessage{m, done})
 		return
+	}
+	if m.Type == ipc.TypeSwitch {
+		w.keeper.handing++
+		answered := done
+		done = func(r ipc.Message) {
+			w.keeper.handing--
+			if answered != nil {
+				answered(r)
+			}
+		}
 	}
 	if w.keeper.link == nil {
 		w.keeper.link = keeperlink.New(w.o.KeeperLink)
@@ -161,6 +176,9 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		if m.Service != nil {
 			w.serviceState(*m.Service)
 		}
+	case ipc.TypeSwitchState:
+		w.readSwitch(m.Switch)
+		w.openSocket()
 	case ipc.TypeAck, ipc.TypeOutput:
 		if answered := k.link != nil && k.link.Answer(m); !answered && m.Type == ipc.TypeAck && m.Error != "" {
 			w.log.Warn("core.keeper", "keeper_refused", "the keeper refused a message", "id", m.ID, "error", m.Error)
@@ -426,7 +444,7 @@ func (w *Warden) pushState() {
 		more, off := fn()
 		specs, disabled = append(specs, more...), append(disabled, off...)
 	}
-	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: w.allHolds()}
+	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: append(w.allHolds(), w.waitForFirst(specs)...)}
 	if last := w.keeper.lastState; last != nil && keeperlink.SameState(*last, m) {
 		return
 	}

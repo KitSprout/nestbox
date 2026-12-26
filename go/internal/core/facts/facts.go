@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
 )
 
 // Fact names one of the facts more than one module needs. Each fact has one
@@ -40,6 +41,7 @@ const (
 	// (ipc.ExtensionKey).
 	FactExtService // per extension service: the keeper's process state (written by the core)
 	FactExtSpec    // per extension service: the launch spec the keeper holds (written by the core)
+	FactSwitch     // host: the last switch of versions as its journal had it when last read (written by the core)
 )
 
 var factNames = map[Fact]string{
@@ -48,7 +50,7 @@ var factNames = map[Fact]string{
 	FactPathPresent: "path_present", FactSettingsVersion: "settings_version",
 	FactPluginHealthy: "plugin_healthy", FactReadOthers: "read_others", FactPluginBehind: "plugin_behind",
 	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
-	FactExtService: "ext_service", FactExtSpec: "ext_spec",
+	FactExtService: "ext_service", FactExtSpec: "ext_spec", FactSwitch: "switch",
 }
 
 func (f Fact) String() string { return factNames[f] }
@@ -368,6 +370,36 @@ func (f *Facts) RestartBlocked() bool {
 		}
 	}
 	return false
+}
+
+// RestartBlockers names the sources that say so, sorted.
+func (f *Facts) RestartBlockers() []string {
+	var out []string
+	for source, v := range f.values[FactRestartBlock] {
+		if b, _ := v.(bool); b {
+			out = append(out, source)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Switch is the last switch of versions, under way or ended; nil when the host
+// has none on record. It is shared: nobody changes it.
+func (f *Facts) Switch() *switchlog.Journal {
+	v, _ := f.get(FactSwitch, "")
+	j, _ := v.(*switchlog.Journal)
+	return j
+}
+
+// Switching is the switch of nestbox under way that has begun to change the
+// host; nil when there is none. One that is still being checked may end without
+// the warden hearing of it.
+func (f *Facts) Switching() *switchlog.Journal {
+	if j := f.Switch(); j.UnderWay() && j.Changed() {
+		return j
+	}
+	return nil
 }
 
 // SetRestartBlock writes one source's view: whether a job under way keeps

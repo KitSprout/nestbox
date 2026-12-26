@@ -26,6 +26,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 )
 
 // startOf is the fake clock's first reading of a harness.
@@ -79,6 +80,26 @@ type Options struct {
 	// Before runs on the data location before the warden starts: to plant
 	// a damaged database, say.
 	Before func(layout.Layout)
+}
+
+// PlantJournal writes the journal of a switch of versions, as its driver does.
+func PlantJournal(t testing.TB, lay layout.Layout, j *switchlog.Journal) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(lay.SwitchJournal()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := switchlog.Write(lay.SwitchJournal(), j); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// SwitchGoesTo writes the journal j and tells the warden of it, as the keeper
+// does when a stage begins and when the switch ends.
+func (h *Harness) SwitchGoesTo(j *switchlog.Journal) {
+	h.T.Helper()
+	PlantJournal(h.T, h.Layout, j)
+	h.Keeper.TellSwitch(j)
+	h.Settle()
 }
 
 // TempLayout is a data location in a fresh temporary folder, removed when

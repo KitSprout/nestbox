@@ -285,14 +285,16 @@ func TestAWardenThatIsStartingGetsTheSignalLater(t *testing.T) {
 	}
 }
 
-func TestAWardenOnANewerDatabaseGetsTheSignalLater(t *testing.T) {
-	lay := coretest.TempLayout(t)
-	fakeWarden(t, lay, failWith("database_newer"))
-	if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.code != 0 {
-		t.Fatalf("exit %d", r.code)
-	}
-	if sp := spooled(t, lay); len(sp) != 1 {
-		t.Fatalf("spooled %+v", sp)
+func TestAWardenThatDoesNotReadItsDatabaseGetsTheSignalLater(t *testing.T) {
+	for _, code := range []string{"database_newer", "database_older", "data_too_old"} {
+		lay := coretest.TempLayout(t)
+		fakeWarden(t, lay, failWith(code))
+		if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.code != 0 {
+			t.Fatalf("%s: exit %d", code, r.code)
+		}
+		if sp := spooled(t, lay); len(sp) != 1 {
+			t.Fatalf("%s: spooled %+v", code, sp)
+		}
 	}
 }
 

@@ -53,6 +53,10 @@ type Caller struct {
 	// signals are taken, by their own subscribers, and a tool process's
 	// calls as the warden places the session.
 	Hand bool
+	// RunFolder and RunSession name, for a command that a session of a service
+	// runs, that service's folder and the session. They say who asks and give
+	// the command no right: its class stays other.
+	RunFolder, RunSession string
 }
 
 // String names the caller for logs and records.
@@ -121,6 +125,9 @@ func Classify(chain []proc.Info, uid int, data string, held Held, keeper int) Ca
 	}
 	for _, a := range chain[1:] {
 		if proc.MayBeClaude(a, uid) {
+			if f, session, why := underService(chain, uid, len(chain), held, keeper); why == "" {
+				c.RunFolder, c.RunSession = f, session
+			}
 			return c
 		}
 	}
@@ -268,6 +275,10 @@ type Server struct {
 	open map[net.Conn]bool
 	stop chan struct{}
 	once sync.Once
+	// unwritten counts the answers given and not written yet; written is
+	// closed when there are none, for who waits (Written).
+	unwritten int
+	written   chan struct{}
 }
 
 // Listen opens the socket at path, readable and writable by its owner only;
@@ -411,22 +422,57 @@ func (s *Server) serveConn(conn net.Conn, h Handler) {
 		}
 		caller := Identify(s.o.Proc, pid, uid, s.o.Data, s.o.Held, s.o.Keeper, s.o.Ready)
 		done := make(chan api.Response, 1)
-		h(caller, req, func(r api.Response) { done <- r })
+		h(caller, req, func(r api.Response) { s.given(1); done <- r })
 		select {
 		case r := <-done:
-			err := api.WriteMessage(conn, r)
-			if errors.Is(err, api.ErrTooLarge) { // nothing was written yet
-				s.o.Log.WarnErr("core.socket", logx.Code(err, api.CodeTooLarge), "an answer was too large to send", "op", req.Op)
-				err = api.WriteMessage(conn, api.Fail(&api.Error{Code: api.CodeTooLarge, Exit: api.ExitError,
-					Message: fmt.Sprintf("The answer is over the %d MiB nestbox gives at once.", api.MaxMessage>>20),
-					Where:   "Ask for less of it, with --since or --limit where the command has them."}))
-			}
+			err := s.write(conn, req, r)
 			if err != nil {
 				return
 			}
 		case <-s.stop:
 			return
 		}
+	}
+}
+
+// write writes the answer r to req, or that it is too large.
+func (s *Server) write(conn net.Conn, req api.Request, r api.Response) error {
+	defer s.given(-1)
+	err := api.WriteMessage(conn, r)
+	if errors.Is(err, api.ErrTooLarge) { // nothing was written yet
+		s.o.Log.WarnErr("core.socket", logx.Code(err, api.CodeTooLarge), "an answer was too large to send", "op", req.Op)
+		err = api.WriteMessage(conn, api.Fail(&api.Error{Code: api.CodeTooLarge, Exit: api.ExitError,
+			Message: fmt.Sprintf("The answer is over the %d MiB nestbox gives at once.", api.MaxMessage>>20),
+			Where:   "Ask for less of it, with --since or --limit where the command has them."}))
+	}
+	return err
+}
+
+// given counts an answer given (1) or written (-1).
+func (s *Server) given(d int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unwritten += d; s.unwritten == 0 && s.written != nil {
+		close(s.written)
+		s.written = nil
+	}
+}
+
+// Written waits until every answer given so far is written, or ctx ends.
+func (s *Server) Written(ctx context.Context) {
+	s.mu.Lock()
+	if s.unwritten == 0 {
+		s.mu.Unlock()
+		return
+	}
+	if s.written == nil {
+		s.written = make(chan struct{})
+	}
+	written := s.written
+	s.mu.Unlock()
+	select {
+	case <-written:
+	case <-ctx.Done():
 	}
 }
 

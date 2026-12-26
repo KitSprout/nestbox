@@ -166,6 +166,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnFact(facts.FactService, core.Observe, m.onService))
 	c.On(core.OnFact(facts.FactPluginHealthy, core.Judge, func(facts.Change) { m.judge() }))
 	c.On(core.OnFact(facts.FactKeeper, core.Observe, func(facts.Change) { m.readSpool() }))
+	c.On(core.OnFact(facts.FactSwitch, core.Observe, func(facts.Change) { m.readSpool() })) // not read before a new version has passed
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Observe, m.onFolderRemoved))
 	c.Contribute(core.SessionReader(m.readRecords))
 	c.Contribute(core.TalkReader(readTalks))

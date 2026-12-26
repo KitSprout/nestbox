@@ -113,7 +113,7 @@ type Warden struct {
 	db        *store.DB
 	ev        *events.Store
 	newer     *store.NewerError // set: the database is for a newer reader; nothing is managed
-	older     *store.OlderError // set: an earlier build wrote the database under other names; nothing is managed
+	older     *store.OlderError // set: the stored data is of an earlier form; nothing is managed
 	set       *settings.Set
 	files     settingsfile.Files // nestbox's settings files, read against reg
 	facts     *facts.Table
@@ -143,6 +143,7 @@ type Warden struct {
 	sessionReader  func(tx *store.Tx) ([]SessionRecord, error)
 	folderReader   func(tx *store.Tx) (FolderRecords, error)
 	accountReader  func(tx *store.Tx) ([]AccountRead, error)
+	onlineReader   func() []string
 	reportParts    []reportdoc.Contributor
 	reportAccounts func() reportdoc.Accounts
 	tokenCounter   func(from, to time.Time) Count
@@ -257,6 +258,7 @@ func (w *Warden) Start(ctx context.Context) error {
 		return errStarted
 	}
 	w.started = true
+	w.readSwitch(nil)
 	db, err := store.Open(w.o.Layout, store.Options{Reader: w.o.Reader, Version: w.o.Version, Clock: w.clk,
 		Log: w.log})
 	var newer *store.NewerError
@@ -264,15 +266,17 @@ func (w *Warden) Start(ctx context.Context) error {
 	switch {
 	case errors.As(err, &older):
 		w.older = older
-		w.log.Warn("core.start", "database_older", "the database was written by an earlier build under other names; managing nothing",
-			"written_by", older.WrittenBy)
+		w.log.Warn("core.start", older.Code(), "the stored data is of an earlier form and is not converted at a start; managing nothing",
+			"written_by", older.WrittenBy, "form", older.Form, "reader", older.Reader)
 		w.connect()
+		w.unreadableIsNoStart(older.Code())
 		return nil
 	case errors.As(err, &newer):
 		w.newer = newer
 		w.log.Warn("core.start", "database_newer", "the database was written for a newer nestbox; managing nothing",
 			"written_by", newer.WrittenBy, "min_reader", newer.MinReader, "reader", newer.Reader)
 		w.connect()
+		w.unreadableIsNoStart(codeNewer)
 		return nil
 	case err != nil:
 		return fmt.Errorf("database: %w", err)
@@ -384,11 +388,7 @@ func (w *Warden) connect() {
 		w.sayHelloAfterGates()
 		w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, "keeper_health", w.healthCheck)
 	}
-	if w.o.Socket {
-		if err := w.serveSocket(); err != nil {
-			w.log.Error("core.socket", logx.Code(err, "socket_failed"), "the local socket could not be opened")
-		}
-	}
+	w.openSocket()
 }
 
 // Close stops the socket and closes the database.
@@ -424,8 +424,8 @@ func (w *Warden) Declarations() []*decl.Decl { return w.decls }
 // Newer is the reason the warden manages nothing, or nil.
 func (w *Warden) Newer() *store.NewerError { return w.newer }
 
-// dbRefused says the database is not read: written for a newer reader, or
-// by an earlier build under other names.
+// dbRefused says the database is not read: written for a newer reader, or of an
+// earlier form.
 func (w *Warden) dbRefused() bool { return w.newer != nil || w.older != nil }
 
 // tx runs fn in the transaction the loop has open, or in one of its own,

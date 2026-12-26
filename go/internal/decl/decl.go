@@ -103,6 +103,11 @@ func MayCallUnattended(c Class, op Op, allowed bool) bool {
 	return allowed && op.Unattended && c == Terminal
 }
 
+// MayCallAsCommand is the rule beside MayCall for the operations marked
+// AnyCommand: a command run anywhere on the host may call them, the hook
+// program and the tool process may not.
+func MayCallAsCommand(c Class, op Op) bool { return op.AnyCommand && (c == Terminal || c == Other) }
+
 // ToolConfirm is a tool's confirmation column.
 type ToolConfirm int
 
@@ -170,6 +175,9 @@ type Op struct {
 	// Unattended marks an action that actions.unattended lets programs on the
 	// host call without a terminal (MayCallUnattended).
 	Unattended bool
+	// AnyCommand marks an action that every command on the host may ask for,
+	// without a terminal and in a session too: the program run is its own yes.
+	AnyCommand bool
 }
 
 // Tool is a session tool of the tool process.
