@@ -57,11 +57,17 @@ type health struct {
 }
 
 // ensurePlugin writes the plugin of this version at start, so a service that
-// starts at once finds it. The executable it names is the version's own.
+// starts at once finds it, and points the local marketplace at it. The
+// executable it names is the version's own.
 func (m *Module) ensurePlugin() {
 	lay, v := m.c.Layout(), m.c.Version()
 	if err := Write(lay.NestboxPlugin(v), lay.NestboxExe(v), v); err != nil {
 		m.c.Log().WarnErr("plugin.write", logx.Code(err, "plugin_not_written"), "the plugin could not be written", "version", v)
+		return
+	}
+	if err := WriteMarket(lay, v); err != nil {
+		m.c.Log().WarnErr("plugin.market", logx.Code(err, "market_not_written"),
+			"the local marketplace of sessions opened by hand could not be pointed at this version", "version", v)
 	}
 }
 

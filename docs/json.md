@@ -568,6 +568,16 @@ One object for each record, on a line of its own, the oldest first; nothing is p
 | `dur_us` | number, may be absent | by default | the same in microseconds |
 | `kind` | text, may be absent | by default | span for a timing record |
 
+## `nestbox plugin --json`
+
+Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools and hooks) or off, the default.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `value` | text | full: sessions you open yourself load nestbox's plugin; off: they do not |
+| `registered` | true or false | whether Claude Code knows nestbox's local marketplace, from which the plugin is loaded |
+| `schema` | number | the version of this answer's form |
+
 ## `nestbox sessions --json`
 
 List the active sessions, or show one.

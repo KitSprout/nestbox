@@ -211,7 +211,7 @@ Every argument goes to Claude Code as you type it, `--json` and `--plain` too. O
 
 `claude.remote_control` turns Remote Control off for these sessions. It is also left out with `-p` and for Claude Code's own commands, such as `mcp` and `doctor`.
 
-`nestbox sessions` lists the session until you close it. It has none of nestbox's tools, and it does not keep the folder's service from restarting.
+`nestbox sessions` lists the session until you close it. It has nestbox's tools only after `nestbox plugin full`, and it does not keep the folder's service from restarting.
 
 When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's Claude Code is the only one, type `nestbox claude --resume <id>`.
 
@@ -942,6 +942,45 @@ $ nestbox logs --folder notes --since "2026-12-12 14:00"
 
 # Record a folder in more detail for ten minutes.
 $ nestbox logs --debug folder:notes --for 10m
+```
+
+## plugin
+
+nestbox's plugin in the sessions you open yourself.
+
+### `nestbox plugin`
+
+Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools and hooks) or off, the default. The value is read from your Claude Code user settings, where nestbox plugin full and off change it. Sessions of nestbox's services always load it.
+
+Kind: query.
+
+```console
+# See whether a claude you start yourself has nestbox's tools.
+$ nestbox plugin
+```
+
+### `nestbox plugin full`
+
+Load nestbox's plugin in the Claude Code sessions you open yourself, from their next start. It lists Claude Code's own commands it runs (claude plugin marketplace add, then claude plugin install), which write your Claude Code user settings, and asks yes or no (default no).
+
+Outside the folders nestbox lists such a session can read and query only: sending a message is refused, saying to open it in a listed folder or to list the folder. In a listed folder it acts as that folder's session. Claude Code loads the files of the nestbox version in use, also after an update.
+
+Kind: install.
+
+```console
+# Give a claude you start yourself nestbox's tools and hooks.
+$ nestbox plugin full
+```
+
+### `nestbox plugin off`
+
+Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same.
+
+Kind: install.
+
+```console
+# Leave nestbox out of the sessions you open yourself.
+$ nestbox plugin off
 ```
 
 ## sessions

@@ -333,6 +333,13 @@ func (l Layout) NestboxDir(version string) string { return l.data("versions", "n
 func (l Layout) NestboxExe(version string) string {
 	return l.data("versions", "nestbox", version, "nestbox")
 }
+
+// PluginMarket is the fixed path of nestbox's local Claude Code marketplace,
+// a link to the folder of the version in use, which holds the marketplace's
+// file and the plugin: sessions opened by hand load the plugin from it when
+// the user turns that on.
+func (l Layout) PluginMarket() string { return l.data("plugin-market") }
+
 func (l Layout) NestboxPlugin(version string) string {
 	return l.data("versions", "nestbox", version, "plugin")
 }

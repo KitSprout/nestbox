@@ -260,6 +260,7 @@ func capTable() []capForm {
 			failing([]int{1}, "extensions", "check", "."), failing([]int{1}, "extensions", "check", ".", "--json"),
 			failing([]int{2}, "extensions", "check")})},
 		{name: "version", runs: join(both("version"))},
+		{name: "plugin", runs: join(both("plugin"))},
 		{name: "backup", runs: levels("backup")},
 
 		// Forms that change the host, in an order that keeps each one's
@@ -350,6 +351,8 @@ func capTable() []capForm {
 		{name: "install", setup: setupTest},
 		{name: "autostart on", setup: setupTest},
 		{name: "autostart off", setup: setupTest},
+		{name: "plugin full", setup: setupTest},
+		{name: "plugin off", setup: setupTest},
 		{name: "uninstall", setup: setupTest},
 	}
 }

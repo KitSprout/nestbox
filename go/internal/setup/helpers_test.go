@@ -3,6 +3,7 @@ package setup
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -116,6 +117,45 @@ type stubClaude struct {
 	session  *stubLogin
 	asked    int
 	onVerify func()
+	// plugins are the claude plugin commands run, each as one line; settings,
+	// when set, is the user settings file they write as Claude Code does.
+	plugins  []string
+	settings string
+}
+
+// Plugin stands in for `claude plugin`: it records the command and writes the
+// two keys Claude Code's own commands write.
+func (c *stubClaude) Plugin(_ context.Context, args ...string) error {
+	c.plugins = append(c.plugins, strings.Join(args, " "))
+	if c.settings == "" {
+		return nil
+	}
+	doc := map[string]any{}
+	if b, err := os.ReadFile(c.settings); err == nil {
+		_ = json.Unmarshal(b, &doc)
+	}
+	section := func(key string) map[string]any {
+		m, _ := doc[key].(map[string]any)
+		if m == nil {
+			m = map[string]any{}
+		}
+		doc[key] = m
+		return m
+	}
+	switch {
+	case len(args) == 3 && args[0] == "marketplace" && args[1] == "add":
+		section("extraKnownMarketplaces")["nestbox-local"] = map[string]any{"source": map[string]any{"source": "directory", "path": args[2]}}
+	case len(args) == 2 && args[0] == "install":
+		section("enabledPlugins")[args[1]] = true
+	case len(args) == 3 && args[0] == "marketplace" && args[1] == "remove":
+		delete(section("extraKnownMarketplaces"), args[2])
+		delete(section("enabledPlugins"), "nestbox@"+args[2])
+	}
+	b, _ := json.Marshal(doc)
+	if err := os.MkdirAll(filepath.Dir(c.settings), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(c.settings, b, 0o600)
 }
 
 func (c *stubClaude) Exe() string { return c.exe }

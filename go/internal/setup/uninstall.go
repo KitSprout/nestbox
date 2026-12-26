@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"nestbox/internal/fsx"
+	"nestbox/internal/plugin"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
@@ -108,6 +109,28 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 		return nil
 	}
 	var failed []string
+	// Sessions opened by hand that load nestbox's plugin are not changed
+	// silently: the user's Claude Code settings are theirs. Asked first, it
+	// runs before anything of nestbox goes.
+	if hand, err := plugin.ReadHand(lay.UserSettings()); err == nil && (hand.Registered || hand.On) {
+		what := "its tools then answer that nestbox is not running"
+		if opt.Purge {
+			what = "Claude Code then reports the plugin as failing to load"
+		}
+		fmt.Fprintf(st.out, "Sessions you open yourself load nestbox's plugin; %s. Turn that off too (claude plugin marketplace "+
+			"remove %s)? [y/N] ", what, plugin.MarketName)
+		line, err := st.lines.line(ctx)
+		st.endLine()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if answer := strings.ToLower(strings.TrimSpace(line)); err == nil && (answer == "y" || answer == "yes") {
+			if err := st.runHandPlugin(ctx, handPluginCommands(lay.PluginMarket(), false)); err != nil {
+				fmt.Fprintf(st.warn, "warning: turn off nestbox's plugin in sessions opened by hand: %v\n", err)
+				failed = append(failed, "turn off nestbox's plugin in sessions opened by hand")
+			}
+		}
+	}
 	stopped, waiting := true, false
 	for i, a := range actions {
 		if a.afterStop && !stopped {

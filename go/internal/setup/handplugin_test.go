@@ -1,0 +1,91 @@
+package setup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"nestbox/internal/layout"
+	"nestbox/internal/plugin"
+)
+
+// handPlugin runs nestbox plugin full or off with the lines as the user's
+// input, in a terminal unless noTTY.
+func (m *host) handPlugin(on, noTTY bool, lines ...string) (string, error) {
+	m.t.Helper()
+	cfg := m.cfg
+	cfg.Terminal = !noTTY
+	cfg.In = strings.NewReader(strings.Join(lines, "\n") + "\n")
+	var out, warn bytes.Buffer
+	cfg.Out, cfg.Err = &out, &warn
+	err := HandPlugin(context.Background(), cfg, on)
+	return out.String() + warn.String(), err
+}
+
+// Turning the plugin on runs Claude Code's own commands after a yes, with
+// the marketplace's fixed path, and its state is read back from Claude Code's
+// user settings; off removes the marketplace. Nothing is written without the
+// yes or without a terminal.
+//
+//gate:slow an install in the test, recording and fsyncing its steps
+func TestThePluginInSessionsOpenedByHandIsTurnedOnAndOffByClaudeCodesOwnCommands(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	m.claude.settings = m.lay.UserSettings()
+	if out, err := m.handPlugin(true, true); !errors.Is(err, ErrNoTerminal) || len(m.claude.plugins) != 0 {
+		t.Fatalf("without a terminal: %v\n%s", err, out)
+	}
+	if out, err := m.handPlugin(true, false, "n"); err != nil || !strings.Contains(out, "Not changed.") || len(m.claude.plugins) != 0 {
+		t.Fatalf("answered no: %v %v\n%s", err, m.claude.plugins, out)
+	}
+	out, err := m.handPlugin(true, false, "y")
+	want := []string{"marketplace add " + m.lay.PluginMarket(), "install nestbox@nestbox-local"}
+	if err != nil || strings.Join(m.claude.plugins, "; ") != strings.Join(want, "; ") || !strings.Contains(out, "claude plugin install nestbox@nestbox-local") {
+		t.Fatalf("on: %v %v\n%s", err, m.claude.plugins, out)
+	}
+	if to, _ := os.Readlink(m.lay.PluginMarket()); to != m.lay.NestboxDir("1.0.0") {
+		t.Fatalf("the marketplace points at %q", to)
+	}
+	if s, _ := plugin.ReadHand(m.lay.UserSettings()); s.Value() != "full" || !s.Registered {
+		t.Fatalf("read back: %+v", s)
+	}
+	m.claude.plugins = nil
+	if out, err := m.handPlugin(true, false); err != nil || len(m.claude.plugins) != 0 || !strings.Contains(out, "already") {
+		t.Fatalf("on again: %v\n%s", err, out)
+	}
+	if _, err := m.handPlugin(false, false, "y"); err != nil || strings.Join(m.claude.plugins, "; ") != "marketplace remove nestbox-local" {
+		t.Fatalf("off: %v %v", err, m.claude.plugins)
+	}
+	if s, _ := plugin.ReadHand(m.lay.UserSettings()); s.Value() != "off" || s.Registered {
+		t.Fatalf("read back after off: %+v", s)
+	}
+}
+
+// Uninstall asks before it takes the plugin out of sessions opened by hand,
+// and does it before anything of nestbox goes.
+//
+//gate:slow installs in the test, recording and fsyncing their steps
+func TestUninstallAsksWhetherSessionsOpenedByHandStopLoadingThePlugin(t *testing.T) {
+	t.Parallel()
+	for _, yes := range []bool{false, true} {
+		m := newHost(t, layout.Linux)
+		m.mustRun()
+		m.claude.settings = m.lay.UserSettings()
+		if _, err := m.handPlugin(true, false, "y"); err != nil {
+			t.Fatal(err)
+		}
+		m.claude.plugins = nil
+		answer := map[bool]string{false: "n", true: "y"}[yes]
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y", answer)
+		if err != nil || !strings.Contains(out, "reports the plugin as failing to load") {
+			t.Fatalf("%v: %v\n%s", yes, err, out)
+		}
+		if s, _ := plugin.ReadHand(m.lay.UserSettings()); s.On == yes || (len(m.claude.plugins) == 1) != yes {
+			t.Fatalf("answered %v: %+v %v", yes, s, m.claude.plugins)
+		}
+	}
+}
