@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -113,22 +114,42 @@ func checkSetName(name string) error {
 	return nil
 }
 
-// checkPath refuses a path that is absolute, leaves its folder or names it.
+// checkPath refuses a path that is absolute, leaves its folder, names it, or
+// is not written in its shortest form, by which two could name one place.
 func checkPath(p string) error {
-	if p == "" || p == "." || path.IsAbs(p) || strings.ContainsRune(p, 0) {
+	switch {
+	case p == "" || p == "." || path.IsAbs(p) || strings.ContainsRune(p, 0):
 		return fmt.Errorf("path %q is not one inside the data location", p)
-	}
-	for _, e := range strings.Split(p, "/") {
-		if e == ".." {
-			return fmt.Errorf("path %q leaves the data location", p)
-		}
+	case slices.Contains(strings.Split(p, "/"), ".."):
+		return fmt.Errorf("path %q leaves the data location", p)
+	case path.Clean(p) != p:
+		return fmt.Errorf("path %q is not in its shortest form", p)
 	}
 	return nil
 }
 
+// kept are the places by which a set is put back, which none of its entries
+// may name or hold.
+func kept() []string {
+	lay := layout.Layout{Data: "/"}
+	var out []string
+	for _, p := range []string{lay.DBBackups(), lay.SwitchJournal(), lay.SwitchLock()} {
+		out = append(out, strings.TrimPrefix(filepath.ToSlash(p), "/"))
+	}
+	return out
+}
+
+// holds says whether the place p is q or a folder above it.
+func holds(p, q string) bool { return p == q || strings.HasPrefix(q, p+"/") }
+
 // check refuses a list that cannot be put back as a whole: one unusable entry
-// makes the whole list unusable, before anything is moved.
-func (l *List) check() error {
+// makes the whole list unusable, before anything is moved. No two entries may
+// be of one place, and nothing that goes may hold what is put back.
+func (l *List) check(name string) error {
+	if l.ID != name {
+		return fmt.Errorf("it is the list of %q, not of %q", l.ID, name)
+	}
+	places, copies := map[string]bool{}, map[string]bool{}
 	for _, f := range l.Files {
 		if err := errors.Join(checkPath(f.Path), checkPath(f.Stored)); err != nil {
 			return err
@@ -136,10 +157,31 @@ func (l *List) check() error {
 		if _, err := fileMode(f.Mode); err != nil {
 			return fmt.Errorf("%s: %w", f.Path, err)
 		}
+		if places[f.Path] || copies[f.Stored] || f.Stored == listName {
+			return fmt.Errorf("%s stands in it twice", f.Path)
+		}
+		places[f.Path], copies[f.Stored] = true, true
 	}
 	for _, p := range l.Absent {
 		if err := checkPath(p); err != nil {
 			return err
+		}
+		for f := range places {
+			if holds(p, f) {
+				return fmt.Errorf("%s is to go and to be put back", f)
+			}
+		}
+	}
+	for _, k := range kept() {
+		for _, f := range l.Files {
+			if holds(k, f.Path) {
+				return fmt.Errorf("%s is no stored data", f.Path)
+			}
+		}
+		for _, p := range l.Absent {
+			if holds(p, k) || holds(k, p) {
+				return fmt.Errorf("%s is no stored data", p)
+			}
 		}
 	}
 	return nil
@@ -160,7 +202,7 @@ func ReadList(dir string) (*List, error) {
 	if err := checkSchema(file, l.Schema, ListSchema); err != nil {
 		return nil, err
 	}
-	if err := l.check(); err != nil {
+	if err := l.check(filepath.Base(dir)); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	return &l, nil
@@ -171,19 +213,36 @@ func WriteList(dir string, l *List) error {
 	if l.Schema == 0 {
 		l.Schema = ListSchema
 	}
-	if err := l.check(); err != nil {
+	if err := l.check(filepath.Base(dir)); err != nil {
 		return err
 	}
-	return write(filepath.Join(dir, listName), l)
+	// The copies are on the disk before the list that says so.
+	folders := map[string]bool{}
+	for _, f := range l.Files {
+		for d := path.Dir(f.Stored); d != "."; d = path.Dir(d) {
+			folders[d] = true
+		}
+	}
+	for d := range folders {
+		fsx.SyncDir(filepath.Join(dir, filepath.FromSlash(d)))
+	}
+	if err := write(filepath.Join(dir, listName), l); err != nil {
+		return err
+	}
+	fsx.SyncDir(filepath.Dir(dir))
+	return nil
 }
 
 // PutBack puts the set name back into the data location: each file whose copy
 // is still in the set is moved to its place, what was absent goes, and then the
-// set's folder. An unfinished set (one without its list) changes nothing and is
-// deleted; so is a set that is gone. The caller holds the lock and has ended
-// the warden. It needs no free space, and after an interruption it goes on
-// where it stopped. An error leaves the data in part: PutBack is to be called
-// again before anything reads it.
+// set's folder. The caller holds the lock and has ended the warden. It needs no
+// free space, and after an interruption it goes on where it stopped. An error
+// leaves the data in part: PutBack is to be called again before anything reads
+// it.
+//
+// A set without its list changes nothing and is deleted: it is unfinished, or
+// it was put back before an interruption. Who begins to go back to a set on
+// purpose therefore looks for its list first.
 func PutBack(lay layout.Layout, name string) error {
 	if err := checkSetName(name); err != nil {
 		return err
@@ -197,38 +256,71 @@ func PutBack(lay layout.Layout, name string) error {
 		if err := l.putBack(lay, dir); err != nil {
 			return err
 		}
-		// The list goes first: a folder without it is an unfinished set,
-		// which is deleted and never put back.
-		if err := os.Remove(filepath.Join(dir, listName)); err != nil {
-			return err
-		}
 	}
-	return os.RemoveAll(dir)
+	return DropSet(lay, name)
+}
+
+// DropSet deletes the set name, if it is there. The list goes first: a folder
+// without it is an unfinished set, which is never put back. What cannot be
+// deleted of such a folder does no harm and is left.
+func DropSet(lay layout.Layout, name string) error {
+	if err := checkSetName(name); err != nil {
+		return err
+	}
+	dir := lay.BackupSet(name)
+	if err := os.Remove(filepath.Join(dir, listName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	fsx.SyncDir(dir)
+	_ = os.RemoveAll(dir)
+	fsx.SyncDir(filepath.Dir(dir))
+	return nil
 }
 
 func (l *List) putBack(lay layout.Layout, dir string) error {
 	place := func(p string) string { return filepath.Join(lay.Data, filepath.FromSlash(p)) }
+	stored := func(f File) string { return filepath.Join(dir, filepath.FromSlash(f.Stored)) }
+	left := map[string]bool{} // the places whose copy is still in the set
+	database := false
 	for _, f := range l.Files {
-		stored := filepath.Join(dir, filepath.FromSlash(f.Stored))
-		if _, err := os.Lstat(stored); errors.Is(err, fs.ErrNotExist) {
-			continue // moved before an interruption
-		} else if err != nil {
+		database = database || place(f.Path) == lay.DB()
+		fi, err := os.Lstat(stored(f))
+		switch {
+		case errors.Is(err, fs.ErrNotExist): // moved before an interruption
+		case err != nil:
 			return err
+		case !fi.Mode().IsRegular():
+			return fmt.Errorf("the copy of %s is not a file", f.Path)
+		default:
+			left[f.Path] = true
 		}
-		if place(f.Path) == lay.DB() {
-			// What the database's write-ahead log holds belongs to the file that
-			// is replaced.
-			for _, side := range []string{"-wal", "-shm"} {
-				if err := os.Remove(lay.DB() + side); err != nil && !errors.Is(err, fs.ErrNotExist) {
-					return err
-				}
+	}
+	for _, p := range l.Absent {
+		database = database || place(p) == lay.DB()
+	}
+	if database {
+		// What the database's write-ahead log holds belongs to the file that is
+		// replaced or goes.
+		for _, side := range []string{"-wal", "-shm"} {
+			p := lay.DB() + side
+			if rel := l.pathOf(lay, p); rel != "" && !left[rel] {
+				continue // put back before an interruption
 			}
+			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	for _, f := range l.Files {
+		if !left[f.Path] {
+			fsx.SyncDir(filepath.Dir(place(f.Path)))
+			continue
 		}
 		mode, err := fileMode(f.Mode)
 		if err != nil {
 			return err
 		}
-		if err := fsx.MoveOver(stored, place(f.Path), mode); err != nil {
+		if err := fsx.MoveOver(stored(f), place(f.Path), mode); err != nil {
 			return fmt.Errorf("putting %s back: %w", f.Path, err)
 		}
 	}
@@ -236,8 +328,19 @@ func (l *List) putBack(lay layout.Layout, dir string) error {
 		if err := os.RemoveAll(place(p)); err != nil {
 			return fmt.Errorf("removing %s: %w", p, err)
 		}
+		fsx.SyncDir(filepath.Dir(place(p)))
 	}
 	return nil
+}
+
+// pathOf is the entry of the file at, "" when the list has none.
+func (l *List) pathOf(lay layout.Layout, at string) string {
+	for _, f := range l.Files {
+		if filepath.Join(lay.Data, filepath.FromSlash(f.Path)) == at {
+			return f.Path
+		}
+	}
+	return ""
 }
 
 // Set is one complete backup set on the disk.
@@ -246,26 +349,35 @@ type Set struct {
 	List *List
 }
 
-// Sets are the complete sets of the data location, the newest first. One whose
-// list cannot be read is passed over.
+// Sets are the complete sets of the data location, the newest first. The error
+// names those whose list cannot be read; the others are given all the same.
 func Sets(lay layout.Layout) ([]Set, error) {
 	names, err := setNames(lay)
 	var out []Set
 	for _, n := range names {
-		if l, err := ReadList(lay.BackupSet(n)); err == nil && l != nil {
+		l, lerr := ReadList(lay.BackupSet(n))
+		if lerr != nil {
+			err = errors.Join(err, lerr)
+		} else if l != nil {
 			out = append(out, Set{Name: n, List: l})
 		}
 	}
 	return out, err
 }
 
-// DropSets deletes every set but keep, unfinished ones too, once the switch
-// that made keep is done.
+// DropSets deletes the sets older than keep, unfinished ones too, once the
+// switch that made keep is done. Without a complete set keep it deletes none.
 func DropSets(lay layout.Layout, keep string) error {
+	if keep == "" {
+		return nil
+	}
+	if l, err := ReadList(lay.BackupSet(keep)); err != nil || l == nil {
+		return err
+	}
 	names, err := setNames(lay)
 	for _, n := range names {
-		if n != keep {
-			err = errors.Join(err, os.RemoveAll(lay.BackupSet(n)))
+		if n < keep {
+			err = errors.Join(err, DropSet(lay, n))
 		}
 	}
 	return err

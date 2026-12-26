@@ -186,6 +186,9 @@ func MoveOver(src, path string, mode fs.FileMode) error {
 	return nil
 }
 
+// SyncDir flushes a folder after a change of its entries.
+func SyncDir(dir string) { syncDir(dir) }
+
 // EnsureDir creates path and its parents and gives path itself the data
 // location's directory mode.
 func EnsureDir(path string) error {

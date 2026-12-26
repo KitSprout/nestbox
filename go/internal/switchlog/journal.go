@@ -92,8 +92,8 @@ type Journal struct {
 	To         string          `json:"to,omitempty"`
 	ByWay      []string        `json:"by_way,omitempty"` // the releases the data is converted by, in order
 	Claude     *Claude         `json:"claude,omitempty"`
-	Stage      string          `json:"stage"` // the one begun last
-	Since      map[string]Time `json:"since"` // when each stage began
+	Stage      string          `json:"stage"`           // the one begun last
+	Since      map[string]Time `json:"since,omitempty"` // when each stage began
 	OnFailure  string          `json:"on_failure,omitempty"`
 	Trial      *Trial          `json:"trial,omitempty"`
 	Canary     *Canary         `json:"canary,omitempty"`
@@ -211,11 +211,6 @@ func Read(path string) (*Journal, error) {
 	if err := checkSchema(path, j.Schema, JournalSchema); err != nil {
 		return nil, err
 	}
-	if j.Set != "" {
-		if err := checkSetName(j.Set); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-	}
 	return &j, nil
 }
 
@@ -260,10 +255,14 @@ func (j *Journal) Converts() bool {
 // Begin notes that stage begins at now.
 func (j *Journal) Begin(stage string, now time.Time) {
 	j.Stage = stage
-	if j.Since == nil {
-		j.Since = map[string]Time{}
+	since := map[string]Time{} // a new one: a copy of the journal may hold the old
+	for s, at := range j.Since {
+		if !at.IsZero() {
+			since[s] = at
+		}
 	}
-	j.Since[stage] = At(now)
+	since[stage] = At(now)
+	j.Since = since
 	j.WaitingFor = nil
 }
 
@@ -290,12 +289,13 @@ const (
 	HandedOn Holder = iota // nobody: whoever comes takes it
 	Own                    // this process, also one that has replaced its program since
 	Running                // another process, which still runs
-	Gone                   // a process that no longer runs
+	Gone                   // a process that no longer runs, or no process at all
 )
 
 // DrivenBy says who drives j, seen by self. A pid whose start is not the one
 // noted belongs to another program by now; where a start cannot be read, a
-// process that lives counts as the one named.
+// process that lives counts as the one named. One that has ended runs no
+// longer, although its parent has not taken note of it yet.
 func (j *Journal) DrivenBy(p proc.Proc, self Driver) Holder {
 	d := j.Driver
 	if d == nil {
@@ -304,7 +304,7 @@ func (j *Journal) DrivenBy(p proc.Proc, self Driver) Holder {
 	run := self.Run
 	if d.PID != self.PID {
 		i, err := p.Get(d.PID)
-		if errors.Is(err, proc.ErrNotFound) || d.PID <= 0 {
+		if errors.Is(err, proc.ErrNotFound) || i.Ended || d.PID <= 0 {
 			return Gone
 		}
 		run = i.Run
@@ -335,9 +335,6 @@ func (j *Journal) UnmarshalJSON(b []byte) error {
 }
 func (j Journal) MarshalJSON() ([]byte, error) {
 	type plain Journal
-	if j.Since == nil {
-		j.Since = map[string]Time{}
-	}
 	return encodeOpen(plain(j), j.unknown)
 }
 func (c *Claude) UnmarshalJSON(b []byte) error {

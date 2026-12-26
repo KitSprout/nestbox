@@ -90,6 +90,7 @@ func TestTheSharedFilesAreReadAndWrittenAsTheyAre(t *testing.T) {
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
 		t.Errorf("the journal has mode %v", fi.Mode())
 	}
+	dir = filepath.Join(dir, "set-20270302T141007Z-0.4.1")
 	put(t, filepath.Join(dir, listName), string(sample(t, "manifest.json")))
 	l, err := ReadList(dir)
 	if err != nil {
@@ -140,7 +141,7 @@ func TestAJournalThatCannotBeUsedIsRefused(t *testing.T) {
 		t.Fatalf("a missing journal: %v, %v", j, err)
 	}
 	for name, body := range map[string]string{
-		"not JSON": `{`, "no form": `{"id":"x"}`, "a set outside": `{"schema":1,"set":"set-/../../x"}`, "no set's name": `{"schema":1,"set":"nestbox.db"}`,
+		"not JSON": `{`, "no form": `{"id":"x"}`, "empty": ``, "form 0": `{"schema":0}`,
 	} {
 		put(t, path, body)
 		if _, err := Read(path); err == nil {
@@ -185,6 +186,11 @@ func TestBeginAndEnd(t *testing.T) {
 	if !c.UnderWay() || c.Driver == nil {
 		t.Fatalf("the copy changed with it: %+v", c)
 	}
+	same := *j
+	same.Begin(StageConvert, now)
+	if len(j.Since) != 1 || len(same.Since) != 2 {
+		t.Errorf("a stage begun in a copy: %v, %v", j.Since, same.Since)
+	}
 }
 
 type table map[int]proc.Info
@@ -201,7 +207,7 @@ func (p table) KillGroup(int, syscall.Signal) error { return nil }
 
 func TestWhoDrives(t *testing.T) {
 	t.Parallel()
-	procs := table{10: {PID: 10, Run: "a"}, 11: {PID: 11, Run: "b"}, 12: {PID: 12}}
+	procs := table{10: {PID: 10, Run: "a"}, 11: {PID: 11, Run: "b"}, 12: {PID: 12}, 14: {PID: 14, Run: "e", Ended: true}}
 	self := Driver{PID: 10, Run: "a"}
 	for name, c := range map[string]struct {
 		d    *Driver
@@ -216,6 +222,8 @@ func TestWhoDrives(t *testing.T) {
 		"one whose start cannot be read":  {&Driver{PID: 12, Run: "z"}, Running},
 		"one with no start noted, living": {&Driver{PID: 11}, Running},
 		"one that ended":                  {&Driver{PID: 13, Run: "b"}, Gone},
+		"one that ended and is not noted": {&Driver{PID: 14, Run: "e"}, Gone},
+		"no process":                      {&Driver{}, Gone},
 	} {
 		if got := (&Journal{Driver: c.d}).DrivenBy(procs, self); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
@@ -340,11 +348,11 @@ func TestAnUnfinishedSetIsDeletedAndChangesNothing(t *testing.T) {
 // One unusable entry makes the whole list unusable: nothing is moved.
 func TestAListThatLeavesTheDataLocationMovesNothing(t *testing.T) {
 	t.Parallel()
-	for _, bad := range []string{`"/etc/x"`, `"../x"`, `"config/../../x"`, `""`, `"."`} {
+	for _, bad := range []string{`"/etc/x"`, `"../x"`, `"config/../../x"`, `""`, `"."`, `"./x"`} {
 		for _, body := range []string{
-			`{"schema":1,"files":[{"path":"state/nestbox.db","stored":"files/state/nestbox.db","mode":"0600"},{"path":` + bad + `,"stored":"files/config/host.toml","mode":"0600"}]}`,
-			`{"schema":1,"files":[{"path":"state/nestbox.db","stored":` + bad + `,"mode":"0600"}]}`,
-			`{"schema":1,"files":[{"path":"state/nestbox.db","stored":"files/state/nestbox.db","mode":"0600"}],"absent":[` + bad + `]}`,
+			`{"schema":1,"id":"set-20270302T141007Z-0.4.1","files":[{"path":"state/nestbox.db","stored":"files/state/nestbox.db","mode":"0600"},{"path":` + bad + `,"stored":"files/config/host.toml","mode":"0600"}]}`,
+			`{"schema":1,"id":"set-20270302T141007Z-0.4.1","files":[{"path":"state/nestbox.db","stored":` + bad + `,"mode":"0600"}]}`,
+			`{"schema":1,"id":"set-20270302T141007Z-0.4.1","files":[{"path":"state/nestbox.db","stored":"files/state/nestbox.db","mode":"0600"}],"absent":[` + bad + `]}`,
 		} {
 			lay, name := aSet(t)
 			put(t, filepath.Join(lay.BackupSet(name), listName), body)
@@ -361,12 +369,146 @@ func TestAListThatLeavesTheDataLocationMovesNothing(t *testing.T) {
 	}
 }
 
+// A list that names one place twice, takes away what it puts back, or touches
+// that by which it is put back, is refused when it is read and when it is
+// written, before anything is moved.
+func TestAListAgainstItselfMovesNothing(t *testing.T) {
+	t.Parallel()
+	db := File{Path: "state/nestbox.db", Stored: "files/state/nestbox.db", Mode: "0600"}
+	host := File{Path: "config/host.toml", Stored: "files/config/host.toml", Mode: "0600"}
+	twice, shared, longer := host, host, host
+	twice.Stored, shared.Path, longer.Path = "files/other", "config/other.toml", "config//host.toml"
+	list, journal := host, host
+	list.Stored, journal.Path = listName, "state/switch.json"
+	for name, l := range map[string]List{
+		"one place twice":     {Files: []File{db, host, twice}},
+		"one copy twice":      {Files: []File{db, host, shared}},
+		"a longer form":       {Files: []File{db, longer}},
+		"the list itself":     {Files: []File{db, list}},
+		"the journal":         {Files: []File{db, journal}},
+		"it goes again":       {Files: []File{db, host}, Absent: []string{"config/host.toml"}},
+		"its folder goes":     {Files: []File{db, host}, Absent: []string{"config"}},
+		"the sets go":         {Files: []File{host}, Absent: []string{"state"}},
+		"the lock goes":       {Files: []File{db}, Absent: []string{"state/switch.lock"}},
+		"another set's list":  {ID: "set-20200101T000000Z-0.1.0", Files: []File{db}},
+		"a mode of no digits": {Files: []File{db, {Path: "x", Stored: "files/x", Mode: "rw"}}},
+	} {
+		lay, set := aSet(t)
+		if l.ID == "" {
+			l.ID = set
+		}
+		if err := WriteList(lay.BackupSet(set), &l); err == nil {
+			t.Errorf("%s: it was written", name)
+		}
+		l.Schema = ListSchema
+		b, err := json.Marshal(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, filepath.Join(lay.BackupSet(set), listName), string(b))
+		if err := PutBack(lay, set); err == nil {
+			t.Errorf("%s: it was put back", name)
+		}
+		if text(t, lay.DB()) != "new db" || text(t, lay.HostSettings()) != "new host" || text(t, lay.DB()+"-wal") != "log" {
+			t.Errorf("%s: something was moved", name)
+		}
+	}
+}
+
+func TestACopyThatIsNoFileMovesNothing(t *testing.T) {
+	t.Parallel()
+	lay, name := aSet(t)
+	stored := filepath.Join(lay.BackupSet(name), "files/config/host.toml")
+	if err := os.Remove(stored); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/hosts", stored); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, name); err == nil || text(t, lay.DB()) != "new db" {
+		t.Errorf("%v; the database holds %q", err, text(t, lay.DB()))
+	}
+}
+
+// The write-ahead log goes before anything is put back, also where the
+// database itself goes, and one that the set holds stays.
+func TestTheWriteAheadLogGoesFirst(t *testing.T) {
+	t.Parallel()
+	lay, name := aSet(t)
+	dir := lay.BackupSet(name)
+	put(t, filepath.Join(dir, "files/state/nestbox.db-wal"), "old log")
+	err := WriteList(dir, &List{ID: name, Files: []File{
+		{Path: "state/nestbox.db-wal", Stored: "files/state/nestbox.db-wal", Mode: "0600"},
+		{Path: "state/nestbox.db", Stored: "files/state/nestbox.db", Mode: "0600"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, name); err != nil || text(t, lay.DB()+"-wal") != "old log" || text(t, lay.DB()+"-shm") != "(none)" {
+		t.Errorf("%v; the log holds %q", err, text(t, lay.DB()+"-wal"))
+	}
+	lay, name = aSet(t)
+	if err := WriteList(lay.BackupSet(name), &List{ID: name, Absent: []string{"state/nestbox.db"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, name); err != nil || text(t, lay.DB()) != "(none)" || text(t, lay.DB()+"-wal") != "(none)" {
+		t.Errorf("%v; the log holds %q", err, text(t, lay.DB()+"-wal"))
+	}
+}
+
+// What is left of a set that was put back, or never finished, and cannot be
+// deleted, does not count as data that is not put back.
+func TestALeftoverThatCannotBeDeletedIsNoFailure(t *testing.T) {
+	t.Parallel()
+	lay, name := aSet(t)
+	shut := filepath.Join(lay.BackupSet(name), "shut")
+	put(t, filepath.Join(shut, "x"), "")
+	if err := os.Chmod(shut, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(shut, 0o700) })
+	for range 2 {
+		if err := PutBack(lay, name); err != nil || text(t, lay.DB()) != "old db" {
+			t.Fatalf("%v; the database holds %q", err, text(t, lay.DB()))
+		}
+	}
+}
+
+func TestNoSetIsDroppedWithoutOneToKeep(t *testing.T) {
+	t.Parallel()
+	lay, name := aSet(t)
+	for _, keep := range []string{"", "set-20990101T000000Z-0.9.0"} {
+		if err := DropSets(lay, keep); err != nil {
+			t.Fatal(err)
+		}
+		if l, err := ReadList(lay.BackupSet(name)); l == nil || err != nil {
+			t.Fatalf("keeping %q deleted the set: %v", keep, err)
+		}
+	}
+	put(t, filepath.Join(lay.BackupSet("set-20990101T000000Z-0.9.0"), listName), "{")
+	if s, err := Sets(lay); len(s) != 1 || err == nil {
+		t.Errorf("a list that cannot be read is passed over without a word: %v, %v", s, err)
+	}
+}
+
+func TestATimeThatIsNullIsNone(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "switch.json")
+	put(t, path, `{"schema":1,"stage":"keeper","since":{"backup":null}}`)
+	j, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Begin(StageStart, clock.Real().Now()); len(j.Since) != 1 {
+		t.Errorf("since: %v", j.Since)
+	}
+}
+
 // A settings file that is a link to a file of the user's keeps its link.
 func TestPutBackThroughALink(t *testing.T) {
 	t.Parallel()
 	lay, name := aSet(t)
-	own := filepath.Join(t.TempDir(), "host.toml")
-	put(t, own, "new host")
+	own := filepath.Join(t.TempDir(), "mine", "host.toml") // its folder is gone
 	if err := os.Remove(lay.HostSettings()); err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +551,8 @@ func TestSetsNewestFirstAndDropped(t *testing.T) {
 	for _, e := range entries {
 		left = append(left, e.Name())
 	}
-	if !slices.Equal(left, []string{"nestbox-20270401.db", "set-20270302T000000Z-0.5.0"}) {
+	// The one begun later is not this switch's to delete.
+	if !slices.Equal(left, []string{"nestbox-20270401.db", "set-20270302T000000Z-0.5.0", "set-20270402T000000Z-0.6.0"}) {
 		t.Errorf("left: %v", left)
 	}
 }
