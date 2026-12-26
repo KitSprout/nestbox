@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
 
@@ -227,6 +228,31 @@ func TestTheSweepDeletesOnlyVersionsNothingRunsOrStartsFrom(t *testing.T) {
 	}
 	if e.versionState("2.1.325") != "bad" || e.versionState("2.1.328") != "none" {
 		t.Fatalf("rows: bad %q verified %q", e.versionState("2.1.325"), e.versionState("2.1.328"))
+	}
+}
+
+// The copy of the data made before a conversion goes back with the Claude Code
+// it was used with.
+func TestTheSweepLeavesTheVersionThatABackupSetNames(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{before: func(l layout.Layout) {
+		for _, v := range []string{"2.1.325", "2.1.328"} {
+			plant(t, l, v, content(v))
+		}
+		set := l.BackupSet("set-20270302T141007Z-0.4.1")
+		if err := os.MkdirAll(set, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := switchlog.WriteList(set, &switchlog.List{ID: filepath.Base(set), Versions: switchlog.Versions{Nestbox: "0.4.1", ClaudeCode: "2.1.325"}}); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	for v, want := range map[string]bool{"2.1.325": true, "2.1.328": false} {
+		if _, err := os.Stat(e.Layout.ClaudeExe(v)); (err == nil) != want {
+			t.Errorf("%s present %v, want %v", v, err == nil, want)
+		}
 	}
 }
 

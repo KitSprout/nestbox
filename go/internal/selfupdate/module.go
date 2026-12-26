@@ -95,7 +95,10 @@ var (
 		events.Doc("No check for a new nestbox version has succeeded for update.check_failed_after; a success closes it."))
 	codeRolledBack = events.Define("nestbox_rolled_back", events.Record, events.Brief("rolled back from {version}"),
 		events.Says("", "nestbox {version} failed its trial ({detail}); the previous version runs again.", ""),
-		events.Doc("A new nestbox version failed its trial and the previous one runs again."))
+		events.Says(formSwitch, "The switch to nestbox {version} failed at its stage {stage} ({code}); the previous version runs again.", ""),
+		events.Says(formCutOff, "The switch to nestbox {version} was cut off at its stage {stage}; the previous version runs again.",
+			"Run 'nestbox update run' to try again."),
+		events.Doc("A new nestbox version failed its trial, or the switch to it failed, and the previous one runs again; the stage and the code of the reason are in the event's fields."))
 	codeKeeperDelayed = events.Define("keeper_update_delayed", events.Action, events.Brief("keeper update waiting"),
 		events.Says("", "The new keeper of nestbox {version} has waited since {since:time} for every folder to be idle.",
 			"Leave them idle a moment, or restart nestbox's system service, which 'nestbox status -v' names."),
@@ -115,6 +118,12 @@ var (
 	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
 		events.Says("", "nestbox {version} was not used ({reason}).", ""),
 		events.Doc("A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays."))
+)
+
+// The forms of nestbox_rolled_back for a switch with a journal.
+const (
+	formSwitch = "switch"
+	formCutOff = "cut_off"
 )
 
 var migrations = []decl.Migration{{Version: 1, SQL: `
@@ -183,6 +192,10 @@ func WithoutKeys() Option {
 	return func(m *Module) { m.site.Keys = []ed25519.PublicKey{} }
 }
 
+// WithTimerScale multiplies the time that the first service on a new version
+// has to come online; the test build sets it. Zero or less means 1.
+func WithTimerScale(f float64) Option { return func(m *Module) { m.scale = f } }
+
 // Module is nestbox's own updates.
 type Module struct {
 	c    core.Core
@@ -223,6 +236,14 @@ type Module struct {
 	// spec that could not be built.
 	started   time.Time
 	specTimer *core.Timer
+	// first is the service judged for a version that is being started, nil when
+	// there is none; scale is WithTimerScale.
+	first *firstService
+	scale float64
+	// told is the switch whose end this warden told last; readsUsage says that
+	// a usage read runs.
+	told       string
+	readsUsage bool
 }
 
 // runningService is a service's process and the nestbox version whose plugin
@@ -282,6 +303,8 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, codeNameClash)
 	d.Table("selfupdate_versions", "selfupdate_state")
 	d.Migration(migrations...)
+	d.Op(decl.Op{Name: opSwitchBegin, Kind: decl.Action, AnyCommand: true, Args: SwitchArgs{}, Reply: SwitchReply{},
+		Doc: "Hand the switch of nestbox's version that 'nestbox install' has prepared to the keeper; only install asks for it. While a job runs that may not be cut short nothing is done, and the answer names it (waiting_for)."})
 	d.Limit(limits...)
 }
 
@@ -303,6 +326,7 @@ var limits = []decl.Limit{
 // Start loads the stored state and registers the module's parts.
 func (m *Module) Start(c core.Core) error {
 	m.c, m.started = c, c.Now()
+	m.first, m.told, m.readsUsage = nil, "", false
 	if err := m.load(); err != nil {
 		return err
 	}
@@ -340,7 +364,14 @@ func (m *Module) Start(c core.Core) error {
 			m.repairCheck()
 		}
 	}))
+	c.Handle(opSwitchBegin, m.switchBegin)
+	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, func(on any) { m.readsUsage, _ = on.(bool) }))
+	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.switchChanged(); m.advance() }))
+	c.On(core.OnFact(facts.FactNetwork, core.Act, func(facts.Change) { m.lookAtFirst() }))
+	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	m.newWarden()
+	m.switchChanged()
+	c.At(c.Now(), core.Act, "selfupdate.first", m.chooseFirst)
 	c.At(c.Now(), core.Act, "selfupdate.repair", m.repairCheck)
 	if m.platform() { // the platform switched already: its own command wins, and the user is told
 		in := checkIn{lay: c.Layout(), clk: c.Clock(), readWords: m.readWords}
@@ -568,6 +599,9 @@ func (m *Module) stateWords() string {
 		return "updates come from the platform"
 	case noChecksKey:
 		return noKeyWords
+	}
+	if j := m.c.Facts().Switching(); j != nil {
+		return "switching to " + j.To + ": " + j.Stage
 	}
 	if to, done := m.switching(); to != "" {
 		return switchWords(done)

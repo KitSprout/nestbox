@@ -59,13 +59,14 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 	for i, m := range mods {
 		switch m.(type) {
 		case *selfupdate.Module:
+			scale := selfupdate.WithTimerScale(wardenScale(getenv, true))
 			if o, ok := nestboxSite(getenv); ok {
-				mods[i] = selfupdate.New(o)
+				mods[i] = selfupdate.New(o, scale)
 				standIns = append(standIns, selfupdate.Name)
 			} else {
 				// no stand-in: the built-in keys are not used, so the
 				// tests never reach the official site
-				mods[i] = selfupdate.New(selfupdate.WithoutKeys())
+				mods[i] = selfupdate.New(selfupdate.WithoutKeys(), scale)
 			}
 		case *bootfile.Module:
 			if root := getenv(unraidRootEnv); root != "" {
