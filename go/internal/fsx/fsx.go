@@ -153,6 +153,39 @@ func syncDir(dir string) {
 	}
 }
 
+// MoveOver moves the file src over path in one step, gives it mode and
+// flushes the folder. Through a symbolic link at path the file it points to is
+// replaced and the link stays; one on another file system gets a copy, and src
+// goes afterwards. Doing it again after an interruption finds src still there
+// or already moved.
+func MoveOver(src, path string, mode fs.FileMode) error {
+	target, err := resolve(path)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), layout.DirMode); err != nil {
+		return err
+	}
+	if err := os.Chmod(src, mode); err != nil {
+		return err
+	}
+	err = os.Rename(src, target)
+	if errors.Is(err, syscall.EXDEV) {
+		data, rerr := os.ReadFile(src)
+		if rerr != nil {
+			return rerr
+		}
+		if err = replace(target, data, mode); err == nil {
+			err = os.Remove(src)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	syncDir(filepath.Dir(target))
+	return nil
+}
+
 // EnsureDir creates path and its parents and gives path itself the data
 // location's directory mode.
 func EnsureDir(path string) error {
