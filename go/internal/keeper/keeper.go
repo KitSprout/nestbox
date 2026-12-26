@@ -5,8 +5,8 @@
 // its state file, and keeps their output in memory. It never interprets
 // Claude Code, judges exit codes, uses the network or touches the database;
 // beyond which warden executable it starts (the known-good one or a new one
-// on trial, upgrade.go) and its own trial of a new keeper (keepertrial.go), it
-// manages no versions.
+// on trial, upgrade.go), its own trial of a new keeper (keepertrial.go) and
+// its part of a switch to another version (switch.go), it manages no versions.
 package keeper
 
 import (
@@ -81,9 +81,10 @@ type Config struct {
 	// builds set it, so an end-to-end test whose subject is none of these
 	// durations does not wait them out. 0 means 1.
 	TimerScale float64
-	// Exec replaces the keeper with a new keeper on trial (keepertrial.go);
-	// nil means syscall.Exec. Tests that run the keeper in-process set it,
-	// since a real exec would replace the test; Run returns when it returns.
+	// Exec replaces the keeper with a new keeper on trial (keepertrial.go) or
+	// with that of the version switched to (switch.go); nil means
+	// syscall.Exec. Tests that run the keeper in-process set it, since a real
+	// exec would replace the test; Run returns when it returns.
 	Exec func(argv0 string, argv, envv []string) error
 	// Exit ends the process for the keeper trial's watchdog (keepertrial.go);
 	// nil means os.Exit.
@@ -131,6 +132,7 @@ type keeper struct {
 	// keeper trial's watchdog reads it from its own goroutine (keepertrial.go).
 	healthAnswered atomic.Bool
 	watchdogStop   chan struct{} // closed to end the watchdog (stopTrialWatchdog)
+	sw             *switchRun    // a switch to another version being carried out (switch.go)
 }
 
 func newKeeper(cfg Config) *keeper {
@@ -398,6 +400,10 @@ func (k *keeper) write(m ipc.Message) {
 
 func (k *keeper) loop(ctx context.Context) error {
 	for {
+		if k.ready() { // a switch whose data is ready: stop everything and exec
+			return k.handOver(ctx, k.sw.j)
+		}
+		k.switchStep(ctx)
 		var wardenWaitC, wardenTimerC <-chan time.Time
 		if k.wardenWait != nil {
 			wardenWaitC = k.wardenWait.C()
@@ -408,6 +414,7 @@ func (k *keeper) loop(ctx context.Context) error {
 		trialWaitC, wardenGraceC := k.upgradeTimers()
 		select {
 		case <-ctx.Done():
+			k.stopSwitch()
 			k.shutdown()
 			return nil
 		case ev := <-k.events:
@@ -450,6 +457,8 @@ func (k *keeper) loop(ctx context.Context) error {
 			k.onTrialWait()
 		case <-wardenGraceC:
 			k.onWardenGrace()
+		case end := <-k.switchDone():
+			k.onSwitchEnd(end)
 		case <-wardenWaitC:
 			k.wardenWait = nil
 			if !k.specsSeen {
@@ -507,11 +516,15 @@ func (k *keeper) onWardenMessage(b []byte) {
 		r := ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, OK: err == nil}
 		if err != nil {
 			r.Error = err.Error()
+			if m.Type == ipc.TypeSwitch {
+				r.Code = logx.CodeOf(err)
+			}
 		}
 		k.write(r)
 	}
-	if k.trialUnproven() && m.Type != ipc.TypeHello {
-		// An unproven warden cannot stop, restart or re-spec a service.
+	if k.trialUnproven() && m.Type != ipc.TypeHello && m.Type != ipc.TypeSwitch {
+		// An unproven warden cannot stop, restart or re-spec a service. A
+		// switch is refused during any warden trial, with a code of its own.
 		log.Warn("warden.trial", "unproven", "A message from the warden on trial is refused: no hello yet.", "type", m.Type)
 		ack(errUnproven)
 		return
@@ -586,6 +599,8 @@ func (k *keeper) onWardenMessage(b []byte) {
 		k.onUpgradeWarden(m, ack)
 	case ipc.TypeUpgradeKeeper:
 		k.onUpgradeKeeper(m, ack)
+	case ipc.TypeSwitch:
+		k.onSwitch(m, ack)
 	case ipc.TypeWardenEnding:
 		k.up.askedEnd = true
 		ack(nil)
@@ -699,7 +714,8 @@ func (k *keeper) applyDesired(d Desired) {
 // shutdown stops every service gracefully and ends the warden (its link
 // closed and SIGTERM to its pid; it runs in the keeper's process group), and
 // kills what is left after keeperShutdownGrace. The system service manager's SIGTERM
-// and an accepted upgrade_keeper (keepertrial.go) both stop this way.
+// an accepted upgrade_keeper (keepertrial.go) and a switch's hand-over
+// (switch.go) all stop this way.
 func (k *keeper) shutdown() {
 	k.shuttingDown = true
 	k.stopTrialWatchdog()
