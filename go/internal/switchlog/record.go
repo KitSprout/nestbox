@@ -113,10 +113,10 @@ func Told(lines []Line) []Line {
 // Formats declares the two files of a switch that other versions read.
 func Formats() []decl.Format {
 	return []decl.Format{
-		{Name: "switch", Where: "state/switch.json", Writes: JournalSchema, Reads: JournalSchema, Look: func(data string) (decl.Found, error) {
+		{Name: "switch", Label: "the record of the last switch of versions", Where: "state/switch.json", Writes: JournalSchema, Reads: JournalSchema, Look: func(data string) (decl.Found, error) {
 			return schemaIn(layout.Layout{Data: data}.SwitchJournal())
 		}},
-		{Name: "backup_set", Where: "state/backups/set-*/" + listName, Writes: ListSchema, Reads: ListSchema, Look: lookSets},
+		{Name: "backup_set", Label: "the lists of the saved data", Where: "state/backups/set-*/" + listName, Writes: ListSchema, Reads: ListSchema, Look: lookSets},
 	}
 }
 

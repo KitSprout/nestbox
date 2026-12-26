@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -144,6 +145,26 @@ func TestAConversionThatFailsLeavesTheDatabaseAsItWas(t *testing.T) {
 	}
 }
 
+// The tables of a module are further than this program's list, whose migration
+// of the conversion stands at a number that is taken: it would never run.
+func TestAModuleAheadOfAMigrationOfTheConversionIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, at := range []int{3, 7} {
+		e := ofForm1(t)
+		d := e.open(t, 1, "0.4.1")
+		exec(t, d, fmt.Sprintf("UPDATE schema SET version = %d WHERE module = 'items'", at))
+		d.Close()
+		before := file(t, e.lay.DB())
+		_, err := store.Convert(ctx, e.lay.DB(), store.Conversion{Reader: 2, Version: "0.5.0", Modules: []store.Module{itemsForm2}, Step: upper})
+		if err == nil || !strings.Contains(err.Error(), "module items") {
+			t.Errorf("at %d: %v", at, err)
+		}
+		if !bytes.Equal(before, file(t, e.lay.DB())) {
+			t.Errorf("at %d: the database was changed", at)
+		}
+	}
+}
+
 func TestOnlyFormsThisProgramConvertsAreConverted(t *testing.T) {
 	t.Parallel()
 	never := func(*sql.Tx, int) error { return errors.New("converted") }
@@ -255,8 +276,21 @@ func TestACopyAtOnceIsOneAStartCanUseAndSetsAreNoCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	name, err := store.CopyNow(e.lay.DB(), e.lay.DBBackups(), e.clk, 2)
-	if err != nil || name != "daily-20261212-080000.db" || len(backups(t, e)) != 4 {
+	if err != nil || name != "conversion-20261212-080000.db" || len(backups(t, e)) != 4 {
 		t.Fatalf("%s: %v, copies %v", name, err, backups(t, e))
+	}
+	// The version before, when it is gone back to, still writes its own copy of
+	// the day beside it, and keeps the new one out of the count of its own.
+	b := newEnv(t)
+	o := b.open(t, 1, "0.4.1")
+	if err := os.WriteFile(filepath.Join(b.lay.DBBackups(), name), []byte("of the new form"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.BackupIfDue(); err != nil {
+		t.Fatal(err)
+	}
+	if got := backups(t, b); !slices.Equal(got, []string{name, "daily-20261212-080000.db"}) {
+		t.Errorf("the version before: copies %v", got)
 	}
 	if _, err := store.CopyNow(e.lay.DB(), e.lay.DBBackups(), e.clk, 3); err == nil {
 		t.Error("a copy of another form passed")
@@ -270,7 +304,7 @@ func TestACopyAtOnceIsOneAStartCanUseAndSetsAreNoCopies(t *testing.T) {
 	if err := d.BackupIfDue(); err != nil {
 		t.Fatal(err)
 	}
-	if got := backups(t, e); len(got) != 3 {
+	if got := backups(t, e); !slices.Equal(got, []string{name, "daily-20261210-080000.db", "daily-20261211-080000.db", "daily-20261213-080000.db"}) {
 		t.Errorf("copies %v", got)
 	}
 	if string(file(t, filepath.Join(set, "nestbox.db"))) != "the set's" {

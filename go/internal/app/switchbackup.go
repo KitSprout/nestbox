@@ -312,19 +312,33 @@ func (s *switching) dataFiles() ([]string, error) {
 				if !isPath(p) {
 					continue
 				}
-				at, err := filepath.Glob(s.place(p))
+				at, err := s.matching(p)
 				errs = append(errs, err)
-				for _, a := range at {
-					if fi, err := os.Stat(a); err == nil && fi.Mode().IsRegular() {
-						rel, err := filepath.Rel(s.lay.Data, a)
-						errs = append(errs, err)
-						found[filepath.ToSlash(rel)] = true
-					}
+				for _, m := range at {
+					found[m] = true
 				}
 			}
 		}
 	}
 	return slices.Sorted(maps.Keys(found)), errors.Join(errs...)
+}
+
+// matching are the files, by their paths, that a pattern names, in order; a
+// link counts as the file it points to.
+func (s *switching) matching(pattern string) ([]string, error) {
+	at, err := filepath.Glob(s.place(pattern))
+	var out []string
+	for _, a := range at {
+		if fi, err := os.Stat(a); err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		rel, err := filepath.Rel(s.lay.Data, a)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, filepath.ToSlash(rel))
+	}
+	return out, err
 }
 
 // mayMake are the files, by their paths, that a conversion after the set was

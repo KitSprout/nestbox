@@ -300,7 +300,7 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 			err = s.convertFiles(c, f)
 		}
 		if err != nil {
-			return fmt.Errorf("converting the %s: %w", f.Name, err)
+			return fmt.Errorf("converting %s: %w", f.Label, err)
 		}
 	}
 	if database {
@@ -346,17 +346,19 @@ func (s *switching) takeCopy(c *conversion) error {
 func (s *switching) canConvert(forms decl.HostForms) error {
 	for _, f := range forms {
 		if f.Problem != "" && slices.ContainsFunc(programFormats(s.decls), func(d decl.Format) bool { return d.Name == f.Name && d.Copied }) {
-			return fmt.Errorf("the form of the %s cannot be read: %s", f.Name, f.Problem)
+			return fmt.Errorf("the form of %s cannot be read: %s", f.Label, f.Problem)
 		}
 	}
 	if newer := forms.TooNew(); len(newer) > 0 {
-		return fmt.Errorf("the %s is in form %d, and nestbox %s reads up to %d", newer[0].Name, newer[0].Form, s.version, newer[0].Reads)
+		f := newer[0]
+		return fmt.Errorf("nestbox %s reads %s up to form %d, and form %d is on this host", s.version, f.Label, f.Reads, f.Form)
 	}
 	if older := forms.TooOld(); len(older) > 0 {
-		if older[0].NeverConverted() {
-			return &store.OlderError{WrittenBy: older[0].WrittenBy, Form: older[0].Form, Reader: store.Form, Data: s.lay.Data}
+		f := older[0]
+		if f.NeverConverted() {
+			return &store.OlderError{WrittenBy: f.WrittenBy, Form: f.Form, Reader: store.Form, Data: s.lay.Data}
 		}
-		return fmt.Errorf("the %s is in form %d, and nestbox %s converts from %d on", older[0].Name, older[0].Form, s.version, older[0].ConvertsFrom)
+		return fmt.Errorf("nestbox %s converts %s from form %d on, and form %d is on this host", s.version, f.Label, f.ConvertsFrom, f.Form)
 	}
 	return nil
 }
@@ -436,6 +438,8 @@ func (c *conversion) place(path string) string {
 }
 
 func (c *conversion) Place(path string) string { return c.place(path) }
+
+func (c *conversion) Files(pattern string) ([]string, error) { return c.s.matching(pattern) }
 
 func (c *conversion) Read(path string) ([]byte, bool, error) { return fsx.ReadIfExists(c.place(path)) }
 

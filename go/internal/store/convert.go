@@ -305,6 +305,15 @@ func Convert(ctx context.Context, path string, c Conversion) (from int, err erro
 		if err := checkModule(m, c.Reader); err != nil {
 			return from, err
 		}
+		// A migration of the conversion at a number the tables have already would
+		// be passed over, and with it what it takes away.
+		at := rows[m.Name].version
+		for _, mg := range m.Migrations {
+			if mg.MinReader > from && mg.Version <= at {
+				return from, fmt.Errorf("the tables of the module %s are at %d, where this nestbox has the migration %d of the conversion to form %d; "+
+					"the data is of a version this one does not know", m.Name, at, mg.Version, mg.MinReader)
+			}
+		}
 	}
 	tx, err := s.BeginTx(ctx, nil)
 	if err != nil {
@@ -374,9 +383,11 @@ func brokenKey(tx *sql.Tx) error {
 	return rows.Err()
 }
 
-// CopyNow writes a copy of the database at path into the folder dir, beside
-// the daily ones and named like them, and makes sure a program of reader
-// version reader can start from it. Nothing is deleted.
+// CopyNow writes a copy of the database at path into the folder dir, and makes
+// sure a program of reader version reader can start from it. Nothing is deleted.
+// It is named as one of a conversion, not as a daily one: a version that is gone
+// back to would else take it for its copy of the day, and it cannot read it. The
+// next such copy, written before the tables change, takes its place.
 func CopyNow(path, dir string, clk clock.Clock, reader int) (name string, err error) {
 	s, err := openAny(path)
 	if err != nil {
@@ -384,7 +395,8 @@ func CopyNow(path, dir string, clk clock.Clock, reader int) (name string, err er
 	}
 	defer s.Close()
 	d := &DB{sql: s, path: path, backups: dir, opts: Options{Reader: reader, Clock: clk}}
-	if name, err = d.dailyCopy(); err != nil {
+	name = conversionPrefix + d.stamp() + copySuffix
+	if err := d.vacuumInto(filepath.Join(dir, name)); err != nil {
 		return "", err
 	}
 	if rows, ok := readCopy(filepath.Join(dir, name)); !ok || guard(rows, reader) != nil {

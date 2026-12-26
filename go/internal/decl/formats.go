@@ -16,6 +16,7 @@ const SettingsForm = 2
 // was there changes its meaning or goes; what is only added leaves it.
 type Format struct {
 	Name  string
+	Label string // what a person calls it: "the settings files"
 	Where string // where it lies, in words
 	// Writes is the form this program writes, Reads its reader number: the
 	// highest form it reads. It reads a lower one only by converting it.
@@ -73,6 +74,8 @@ type Conversion interface {
 	Tx() *sql.Tx
 	// Place is the full path of a file in the data location, to name it.
 	Place(path string) string
+	// Files are the paths that match a pattern as Converts takes it, in order.
+	Files(pattern string) ([]string, error)
 	// Read, Write and Remove work on files by their paths in the data
 	// location. A file that the copy neither holds nor names as absent is
 	// not written or removed, and that is an error.
@@ -89,7 +92,8 @@ type Conversion interface {
 // HostForm is one long-kept format on this host, beside what this program
 // does with it.
 type HostForm struct {
-	Name string
+	Name  string
+	Label string
 	Found
 	Reads        int    // the highest form this program reads
 	Writes       int    // the form it writes
@@ -143,8 +147,8 @@ func checkFormats(decls []*Decl, bad func(string, ...any)) {
 	key := func(format string, from int) string { return fmt.Sprintf("%s %d", format, from) }
 	for _, d := range decls {
 		for _, f := range d.formats {
-			if !wordName.MatchString(f.Name) || f.Where == "" {
-				bad("format %q: needs a lowercase name and where it lies", f.Name)
+			if !wordName.MatchString(f.Name) || f.Label == "" || f.Where == "" {
+				bad("format %q: needs a lowercase name, what a person calls it and where it lies", f.Name)
 			}
 			if f.Writes < 1 || f.Reads < f.Writes {
 				bad("format %q: it writes form %d and reads up to %d", f.Name, f.Writes, f.Reads)

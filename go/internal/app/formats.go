@@ -24,7 +24,7 @@ func switchDecl() *decl.Decl {
 	d := decl.New("switch")
 	d.Format(settings.Format(lookSettings))
 	d.Format(switchlog.Formats()...)
-	d.Format(decl.Format{Name: "spool", Where: "run/spool/", Writes: 1, Reads: 1, Look: lookSpool})
+	d.Format(decl.Format{Name: "spool", Label: "the signals left by sessions", Where: "run/spool/", Writes: 1, Reads: 1, Look: lookSpool})
 	d.Converter(convertSettings())
 	return d
 }
@@ -67,7 +67,7 @@ func hostForms(lay layout.Layout) decl.HostForms { return formsIn(lay, programDe
 func formsIn(lay layout.Layout, decls []*decl.Decl) decl.HostForms {
 	var out decl.HostForms
 	for _, f := range programFormats(decls) {
-		h := decl.HostForm{Name: f.Name, Reads: f.Reads, Writes: f.Writes, ConvertsFrom: f.Writes - len(f.Steps)}
+		h := decl.HostForm{Name: f.Name, Label: f.Label, Reads: f.Reads, Writes: f.Writes, ConvertsFrom: f.Writes - len(f.Steps)}
 		if f.Look != nil {
 			found, err := f.Look(lay.Data)
 			if h.Found = found; err != nil {

@@ -41,7 +41,7 @@ func asBefore(t *testing.T, lay layout.Layout, before map[string]string, when st
 	after := filesOf(t, lay)
 	for p := range after {
 		_, was := before[p]
-		if !was && (p == "logs/switch.jsonl" || strings.HasPrefix(p, "state/backups/daily-")) {
+		if !was && (p == "logs/switch.jsonl" || strings.HasPrefix(p, "state/backups/conversion-")) {
 			delete(after, p)
 		}
 	}
@@ -189,7 +189,7 @@ func TestWhatIsConvertedAndHowItIsRecorded(t *testing.T) {
 	}
 
 	// A copy of the new form, which a start can use.
-	copied := filepath.Join(lay.DBBackups(), "daily-20270302-141007.db")
+	copied := filepath.Join(lay.DBBackups(), "conversion-20270302-141007.db")
 	if r, err := store.OpenReadOnly(copied, readerVersion); err != nil {
 		t.Errorf("no copy of the new form: %v", err)
 	} else {
@@ -611,7 +611,7 @@ func TestAStepIsRefusedWithoutASwitchThatNamesIt(t *testing.T) {
 func TestDataOfAnotherRangeIsNotConverted(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ sql, want string }{
-		"newer":                        {"UPDATE schema SET min_reader = 3 WHERE module = 'events'", "reads up to 2"},
+		"newer":                        {"UPDATE schema SET min_reader = 3 WHERE module = 'events'", "nestbox 0.5.0 reads the database up to form 2, and form 3 is on this host"},
 		"older than what is converted": {"UPDATE schema SET version = 1 WHERE module = 'store'", "no release converts this data"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -648,6 +648,43 @@ func TestAConverterChangesOnlyWhatTheCopyHolds(t *testing.T) {
 		if err := s.run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err == nil || !strings.Contains(err.Error(), "not in the copy") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// A refusal names the data in words, not by the names of the formats.
+func TestARefusedFormIsNamedInWords(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{"settings": "reads the settings files up to form 2", "backup_set": "reads the lists of the saved data up to form 1",
+		"spool": "reads the signals left by sessions up to form 1", "switch": "reads the record of the last switch of versions up to form 1"} {
+		s := newSwitching(layout.Layout{Data: t.TempDir()})
+		forms := hostForms(s.lay)
+		i := slices.IndexFunc(forms, hostFormNamed(name))
+		forms[i].Found = decl.Found{Present: true, Form: 9}
+		if err := s.canConvert(forms); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", name, err)
+		}
+		forms[i].Found, forms[i].Problem = decl.Found{}, "why"
+		if err := s.canConvert(forms); name == "settings" && (err == nil || !strings.Contains(err.Error(), "the form of the settings files cannot be read: why")) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestAConverterFindsFilesByAPattern(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	putFile(t, lay.ExtensionRecord("jobs"), "{}")
+	s := newSwitching(lay)
+	d := decl.New("probe")
+	var got []string
+	d.Converter(decl.Converter{Format: store.FormatName, From: 1, Converts: []string{"extensions/*/record.json"}, Run: func(c decl.Conversion) (err error) {
+		got, err = c.Files("extensions/*/record.json")
+		return err
+	}})
+	s.decls = append(s.decls, d)
+	convertData(t, s)
+	if !slices.Equal(got, []string{"extensions/jobs/record.json", "extensions/notes/record.json"}) {
+		t.Errorf("files %q", got)
 	}
 }
 

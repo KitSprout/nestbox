@@ -8,7 +8,7 @@ import (
 
 func TestCheckWantsStepsThatLeadToTheFormWrittenAndConvertersOfThem(t *testing.T) {
 	run := func(Conversion) error { return nil }
-	good := Format{Name: "database", Where: "state/nestbox.db", Writes: 3, Reads: 3,
+	good := Format{Name: "database", Label: "the database", Where: "state/nestbox.db", Writes: 3, Reads: 3,
 		Steps: []Step{{From: 1, Version: "0.4.1"}, {From: 2, Version: "0.5.0"}}}
 	with := func(f func(*Format)) Format {
 		c := good

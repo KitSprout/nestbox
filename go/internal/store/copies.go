@@ -18,7 +18,8 @@ import (
 )
 
 // The copies in state/backups: one a day, of which the newest dbBackupsKept
-// stay, and the one before the tables last changed. Each name carries the UTC
+// stay, and the one from when the tables last changed: before what only adds to
+// them, after a conversion. Each name carries the UTC
 // time it was written, which orders them. The folders beside them, each the
 // copy of all stored data that a switch of versions made before a conversion,
 // are none of the store's.
@@ -49,17 +50,12 @@ func (d *DB) BackupIfDue() error {
 	if m, _ := filepath.Glob(filepath.Join(d.backups, dailyPrefix+today+"-*"+copySuffix)); len(m) > 0 {
 		return nil
 	}
-	name, err := d.dailyCopy()
-	if err != nil {
+	name := dailyPrefix + d.stamp() + copySuffix
+	if err := d.vacuumInto(filepath.Join(d.backups, name)); err != nil {
 		return err
 	}
 	d.opts.Log.Info("store.copy", "the daily copy of the database was written", "file", name)
 	return pruneCopies(d.backups, dailyPrefix, dbBackupsKept)
-}
-
-func (d *DB) dailyCopy() (name string, err error) {
-	name = dailyPrefix + d.stamp() + copySuffix
-	return name, d.vacuumInto(filepath.Join(d.backups, name))
 }
 
 // conversionCopy writes the copy before the tables change and removes older

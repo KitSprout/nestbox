@@ -42,7 +42,7 @@ const Form = 2
 func Declare(d *decl.Decl) {
 	d.Table("schema")
 	d.Migration(storeMigrations...)
-	d.Format(decl.Format{Name: FormatName, Where: "state/nestbox.db", Writes: Form, Reads: Form, Copied: true,
+	d.Format(decl.Format{Name: FormatName, Label: "the database", Where: "state/nestbox.db", Writes: Form, Reads: Form, Copied: true,
 		Steps: []decl.Step{{From: 1, Version: "0.4.1"}}, Look: look})
 }
 

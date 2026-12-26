@@ -20,7 +20,7 @@ const FormatName = "settings"
 // long-kept format. look finds their form, which takes more than the files
 // where none of them states it.
 func Format(look func(data string) (decl.Found, error)) decl.Format {
-	return decl.Format{Name: FormatName, Where: "config/ and state/confirmed/", Writes: FormatVersion, Reads: FormatVersion,
+	return decl.Format{Name: FormatName, Label: "the settings files", Where: "config/ and state/confirmed/", Writes: FormatVersion, Reads: FormatVersion,
 		Copied: true, Steps: []decl.Step{{From: 1, Version: "0.4.1"}}, Look: look}
 }
 

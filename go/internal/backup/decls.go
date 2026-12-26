@@ -116,7 +116,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Noun("backup", "Backups of sessions and folders.")
 	d.Key(keyDestination, keySchedule, keyKeepCount, keyKeepAge, keyExclude)
 	d.Code(codeUnusable, codeRetentionFailed)
-	d.Format(decl.Format{Name: "session_backup", Where: "the manifests under the folder that backup.destination names",
+	d.Format(decl.Format{Name: "session_backup", Label: "the backups of session records", Where: "the manifests under the folder that backup.destination names",
 		Writes: manifestSchema, Reads: manifestSchema})
 	d.Op(
 		decl.Op{Name: OpBackup, Kind: decl.Query, Args: NoArgs{}, Reply: StateReply{},
