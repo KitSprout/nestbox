@@ -8,7 +8,7 @@ and how it ended comes back as the answer. It is a manifest and one shell script
     nestbox extensions add examples/extensions/jobs    # shows what it sends and gets, asks for its settings
 
 The menu asks where the scripts are and which folders it sends messages to. Choose the folders you will ask it from, and
-set `Its messages come into conversations` to `At the next turn`: then an answer comes into the conversation that asked
+set `Message delivery` to `Next turn`: then an answer comes into the conversation that asked
 when you next speak there. Without that it waits in the inbox, for `nestbox inbox` or until you ask Claude for it.
 `Claude can send it messages` says from which folders it may be asked at all.
 

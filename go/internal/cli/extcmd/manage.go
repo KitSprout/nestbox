@@ -465,7 +465,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
 			return r.PrintError(e)
 		}
-		if e := deliver(r, x.Name, nil, "", ""); e != nil {
+		if e := deliver(r, x.Name, nil, "", "", false); e != nil {
 			return r.PrintError(failure("%s was not removed: the folders' subscriptions that name it were not changed: %s",
 				x.Name, strings.TrimSuffix(e.Error(), ".")))
 		}

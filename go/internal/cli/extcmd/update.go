@@ -124,7 +124,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			if _, e := messagesReady(r, name, "changed"); e != nil {
 				return "", e
 			}
-			if e := deliver(r, name, nil, "", ""); e != nil {
+			if e := deliver(r, name, nil, "", "", false); e != nil {
 				return "", failure("%s was not changed: %s", name, strings.TrimSuffix(e.Error(), "."))
 			}
 			if err := extension.DropSending(r.Env.Layout, r.Env.Clock, name); err != nil {
@@ -219,7 +219,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 	case has:
 		left = setUpMessages(r, name, rep.Manifest, a, x.Record.Messages) // only what was asked
 	case had && !has:
-		if e := deliver(r, name, nil, "", ""); e != nil {
+		if e := deliver(r, name, nil, "", "", false); e != nil {
 			left = "the folders' subscriptions that name it were not changed (" + strings.TrimSuffix(e.Error(), ".") + ")"
 		}
 	}

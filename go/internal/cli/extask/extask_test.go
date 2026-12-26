@@ -240,21 +240,27 @@ func TestMessageDeliveryAndItsTimingAreChosen(t *testing.T) {
 		t.Fatalf("ask first: %+v\n%s", a, last)
 	}
 	a, _, last, _ = run(folders + down + enter + down + enter + down + down + enter)
-	if a.Delivery != "turn" || strings.Contains(last, "Delivery timing") {
+	if a.Delivery != "turn" || !a.Rechosen || strings.Contains(last, "Delivery timing") {
 		t.Fatalf("next turn: %+v\n%s", a, last)
+	}
+	// Sent to docs, whose sessions start in dontAsk, the choice says so.
+	_, _, _, all = run(up + up + up + enter + down + down + " " + enter + down + enter + esc + esc)
+	if !strings.Contains(strings.Join(strings.Fields(all), " "), "The sessions of docs start in dontAsk mode, which denies the question, "+
+		"so Automatic and Ask first come in at the next turn there.") {
+		t.Error("the dontAsk folder is not named")
 	}
 }
 
 // An installed extension's menu starts with how its messages come in now.
 func TestTheMenuStartsWithHowTheMessagesComeInNow(t *testing.T) {
-	k := Asker{Into: []string{"web"}, When: "ask"}
+	k := Asker{Into: []string{"entry", "web"}, Ways: map[string]extension.DeliveryWay{"entry": {When: "auto", Every: "1h"}, "web": {When: "ask"}}}
 	if d, e := k.Present([]string{"web"}); d != "ask" || e != "" {
-		t.Errorf("into web: %q %q", d, e)
+		t.Errorf("into web, whatever the entry has: %q %q", d, e)
 	}
 	if d, _ := k.Present([]string{"docs"}); d != Manual {
 		t.Errorf("not into docs: %q", d)
 	}
-	k.When = ""
+	k.Ways = nil
 	if d, _ := k.Present([]string{"web"}); d != "turn" {
 		t.Errorf("as written before: %q", d)
 	}

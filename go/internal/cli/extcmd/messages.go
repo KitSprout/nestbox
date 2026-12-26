@@ -57,10 +57,10 @@ func ask(r *console.Run, op string, args, out any) *api.Error {
 
 // delivery asks where the messages of the extension name come into
 // conversations, and what would change for them to come into folders as when
-// and every say.
-func delivery(r *console.Run, name string, folders []string, when, every string) (extension.DeliveryReply, *api.Error) {
+// and every say; keep leaves the items there are as they are.
+func delivery(r *console.Run, name string, folders []string, when, every string, keep bool) (extension.DeliveryReply, *api.Error) {
 	var d extension.DeliveryReply
-	e := ask(r, extension.OpDelivery, extension.DeliveryArgs{Extension: name, Folders: folders, When: when, Every: every}, &d)
+	e := ask(r, extension.OpDelivery, extension.DeliveryArgs{Extension: name, Folders: folders, When: when, Every: every, Keep: keep}, &d)
 	return d, e
 }
 
@@ -68,7 +68,7 @@ func delivery(r *console.Run, name string, folders []string, when, every string)
 // messages: nestbox must be running, since it writes the folders'
 // subscriptions.
 func messagesReady(r *console.Run, name, what string) (extension.DeliveryReply, *api.Error) {
-	d, e := delivery(r, name, nil, "", "")
+	d, e := delivery(r, name, nil, "", "", false)
 	if e != nil {
 		return d, &api.Error{Code: e.Code, Exit: e.Exit, Message: fmt.Sprintf("nestbox sets up the messages of %s while "+
 			"it runs, and it does not answer (%s); nothing was %s", name, strings.TrimSuffix(e.Message, "."), what)}
@@ -78,10 +78,10 @@ func messagesReady(r *console.Run, name, what string) (extension.DeliveryReply, 
 
 // deliver has the messages of the extension name come into the
 // conversations of folders, as when and every say, and of no other folder, by
-// one change of the folders' subscriptions, which the menu's answer confirmed.
-// when "" keeps the items there are as they are.
-func deliver(r *console.Run, name string, folders []string, when, every string) *api.Error {
-	d, e := delivery(r, name, folders, when, every)
+// one change of the folders' subscriptions, which the menu's answer confirmed;
+// keep leaves the items there are as they are.
+func deliver(r *console.Run, name string, folders []string, when, every string, keep bool) *api.Error {
+	d, e := delivery(r, name, folders, when, every, keep)
 	if e != nil || len(d.Edits) == 0 {
 		return e
 	}
@@ -133,17 +133,19 @@ func told(r *console.Run, name string, service bool) {
 }
 
 // deliverAs has the messages of the extension name come in as the answers
-// say: into no conversation when Manual; a way written by hand, which the
-// menu does not offer, is kept as it is.
+// say: into no conversation when Manual. Unless the way was chosen again in
+// the menu, the items the folders have are kept as they are, and a folder
+// newly chosen gets the way shown; one written by hand that the menu does not
+// offer gives it the item of the next turn.
 func deliverAs(r *console.Run, name string, a extask.Answers) *api.Error {
 	if a.Sending == nil || a.Delivery == extask.Manual {
-		return deliver(r, name, nil, "", "")
+		return deliver(r, name, nil, "", "", false)
 	}
 	when, every := a.Delivery, a.Every
 	if !extask.Offered(when) {
 		when, every = "", ""
 	}
-	return deliver(r, name, a.Sending.Folders, when, every)
+	return deliver(r, name, a.Sending.Folders, when, every, !a.Rechosen)
 }
 
 // setUpMessages writes what was chosen for the messages of an extension just

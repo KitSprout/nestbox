@@ -27,6 +27,9 @@ type Answers struct {
 	Sending  *extension.Sending
 	Delivery string
 	Every    string
+	// Rechosen: the user changed Delivery or Every in the menu; else the
+	// items the folders have stay as they are.
+	Rechosen bool
 	// Report is what was chosen for the report of the host, its beginning
 	// left out; nil when the extension asks for none.
 	Report *extension.ReportChoice
@@ -56,12 +59,12 @@ type Asker struct {
 	// shown as adding gives it, not as it is now, which is off.
 	Gains bool
 	// Into are the folders whose conversations the installed extension's
-	// messages come into now, When and Every how (Heard); Covered those that
+	// messages come into now, Ways how in each (Heard); Covered those that
 	// subscribe to every message sent to them; Halts those whose permission
 	// mode stops a turn of its own at a permission question, Refuses those
 	// whose mode denies the question.
 	Into, Covered  []string
-	When, Every    string
+	Ways           map[string]extension.DeliveryWay
 	Halts, Refuses []string
 	// Service: the menu of an installed extension has the row that turns its
 	// background service on or off.
@@ -70,19 +73,21 @@ type Asker struct {
 
 // Heard takes in where and how the extension's messages come in now.
 func (k *Asker) Heard(d extension.DeliveryReply) {
-	k.Into, k.Covered, k.When, k.Every, k.Halts, k.Refuses = d.Into, d.Covered, d.When, d.Every, d.Halts, d.Refuses
+	k.Into, k.Covered, k.Ways, k.Halts, k.Refuses = d.Into, d.Covered, d.Ways, d.Halts, d.Refuses
 }
 
-// Present is how the messages come into the conversations of folders now:
-// Manual when into none of them.
+// Present is how the messages come into the conversations of folders now,
+// as in the first of them they come into: Manual when into none of them.
 func (k Asker) Present(folders []string) (delivery, every string) {
-	if !slices.ContainsFunc(folders, func(f string) bool { return slices.Contains(k.Into, f) }) {
+	i := slices.IndexFunc(folders, func(f string) bool { return slices.Contains(k.Into, f) })
+	if i < 0 {
 		return Manual, ""
 	}
-	if k.When == "" {
+	w := k.Ways[folders[i]]
+	if w.When == "" {
 		return events.WhenTurn, ""
 	}
-	return k.When, k.Every
+	return w.When, w.Every
 }
 
 // Manual: an extension's messages come into no conversation by themselves;
@@ -564,7 +569,7 @@ func (n *asked) messages(name, row string) {
 			cur = 1
 		}
 		if i, ok := n.Pick("How do its messages come into conversations?", about, delivered, cur); ok && deliveries[i] != n.a.Delivery {
-			n.a.Delivery, n.a.Every = deliveries[i], ""
+			n.a.Delivery, n.a.Every, n.a.Rechosen = deliveries[i], "", true
 			if n.a.Delivery == events.WhenAuto { // a turn of its own at most every half hour unless chosen otherwise
 				n.a.Every = "30m"
 			}
@@ -572,8 +577,8 @@ func (n *asked) messages(name, row string) {
 	case timedAt:
 		about := "What has gathered by then, counted from midnight, comes in together; with nothing waiting nothing " +
 			"happens. Each delivery spends one turn of usage." + n.modes()
-		if i, ok := n.Pick("When do its messages come in?", about, timings, max(slices.Index(everies, n.a.Every), 0)); ok {
-			n.a.Every = everies[i]
+		if i, ok := n.Pick("When do its messages come in?", about, timings, max(slices.Index(everies, n.a.Every), 0)); ok && everies[i] != n.a.Every {
+			n.a.Every, n.a.Rechosen = everies[i], true
 		}
 	case areWhat:
 		const data, task, request = "Information only", "Handled as I write here", "Requests"

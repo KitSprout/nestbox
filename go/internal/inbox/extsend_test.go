@@ -309,7 +309,7 @@ func TestTheDeliveryQuestionFindsTheExtensionsItemsByTheirFrom(t *testing.T) {
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{from = \"extension:ci\", when = \"start\"}]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [{from = [\"extension:ci\", \"notes\"], do = \"notice\"}]\n"})
 	ask := func(folders ...string) inbox.DeliveryReply {
-		r := w.h.Call(coretest.Terminal(), false, inbox.OpDelivery, inbox.DeliveryArgs{Extension: "ci", Folders: folders})
+		r := w.h.Call(coretest.Terminal(), false, inbox.OpDelivery, inbox.DeliveryArgs{Extension: "ci", Folders: folders, Keep: true})
 		var out inbox.DeliveryReply
 		w.h.Decode(r, &out)
 		return out
@@ -369,7 +369,7 @@ func TestTheDeliveryQuestionSetsHowAnExtensionsMessagesComeIn(t *testing.T) {
 		return out, nil
 	}
 	now, _ := ask(inbox.DeliveryArgs{})
-	if now.When != "auto" || now.Every != "30m" || asJSON(now.Halts) != `["notes"]` || asJSON(now.Refuses) != `["web"]` {
+	if asJSON(now.Ways) != `{"web":{"when":"auto","every":"30m"}}` || asJSON(now.Halts) != `["notes"]` || asJSON(now.Refuses) != `["web"]` {
 		t.Fatalf("as it is: %s", asJSON(now))
 	}
 	if same, _ := ask(inbox.DeliveryArgs{Folders: []string{"web"}, When: "auto", Every: "30m"}); len(same.Edits) != 0 {
@@ -385,9 +385,31 @@ func TestTheDeliveryQuestionSetsHowAnExtensionsMessagesComeIn(t *testing.T) {
 		turn.Edits[0].Value != `[{ from = "extension:ci" }]` {
 		t.Fatalf("next turn: %s", asJSON(turn.Edits))
 	}
+	if kept, _ := ask(inbox.DeliveryArgs{Folders: []string{"notes", "web"}, When: "turn", Keep: true}); len(kept.Edits) != 1 ||
+		kept.Edits[0].Folder != "notes" {
+		t.Fatalf("kept as they are: %s", asJSON(kept.Edits))
+	}
 	for _, bad := range []inbox.DeliveryArgs{{When: "turn", Every: "30m"}, {When: "auto", Every: "2h"}, {When: "start"}} {
 		if _, e := ask(bad); e == nil {
 			t.Fatalf("%+v was taken", bad)
 		}
+	}
+}
+
+// When only the way changes, an item the user gave more fields keeps them,
+// and one shared with other senders keeps them and gets a copy for the
+// extension.
+func TestAChangedWayKeepsTheItemsOtherFields(t *testing.T) {
+	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{from = \"extension:ci\", at = \"09:00\"}]\n" +
+		"[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [{from = [\"extension:ci\", \"notes\"], do = \"notice\"}]\n"})
+	r := w.h.Call(coretest.Terminal(), false, inbox.OpDelivery, inbox.DeliveryArgs{Extension: "ci", Folders: []string{"notes", "web"},
+		When: "auto", Every: "1h"})
+	var out inbox.DeliveryReply
+	w.h.Decode(r, &out)
+	want := `[{"key":"folder.subscribe","folder":"notes","value":"[{ at = \"09:00\", every = \"1h\", from = \"extension:ci\", when = \"auto\" }]"},` +
+		`{"key":"folder.subscribe","folder":"web","value":"[{ do = \"notice\", from = [\"notes\"] }, ` +
+		`{ do = \"notice\", every = \"1h\", from = \"extension:ci\", when = \"auto\" }]"}]`
+	if asJSON(out.Edits) != want {
+		t.Fatalf("edits: %s", asJSON(out.Edits))
 	}
 }

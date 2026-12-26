@@ -33,6 +33,7 @@ type (
 	DeliveryArgs  = extension.DeliveryArgs
 	DeliveryEdit  = extension.DeliveryEdit
 	DeliveryReply = extension.DeliveryReply
+	DeliveryWay   = extension.DeliveryWay
 )
 
 // refusedSend is a refusal as an extension's program gets it: exit 3, or 7
@@ -183,8 +184,13 @@ func (m *Module) deliveryOp(call *core.Call) {
 		return
 	}
 	set := m.c.Settings()
-	item := deliveryItem(a.Extension, a.When, a.Every)
-	reply := DeliveryReply{Into: []string{}, Covered: []string{}, Edits: []DeliveryEdit{}, Halts: []string{}, Refuses: []string{}}
+	want := DeliveryWay{When: a.When, Every: a.Every}
+	if want.When == "" {
+		want.When = events.WhenTurn
+	}
+	item := deliveryItem(a.Extension, want.When, want.Every)
+	reply := DeliveryReply{Into: []string{}, Covered: []string{}, Edits: []DeliveryEdit{}, Ways: map[string]DeliveryWay{},
+		Halts: []string{}, Refuses: []string{}}
 	for _, f := range append([]string{core.EntryFolder}, set.Folders()...) {
 		if f == core.EntryFolder && len(reply.Into)+len(reply.Covered)+len(reply.Edits) > 0 {
 			continue // the entry listed among the folders
@@ -200,18 +206,21 @@ func (m *Module) deliveryOp(call *core.Call) {
 			continue
 		}
 		// The extension's items are found by their from, whatever else the
-		// user gave them; one that stays is kept as it is.
+		// user gave them. One that brings the messages in another way than
+		// asked takes the way asked, its other fields kept; the extension is
+		// taken out of one that names others too, and comes back in a copy.
 		has, fits := false, true
-		var next []any
+		var next, moved []any
 		for _, it := range items {
 			names, rest := namesOnly(it, extension.Address(a.Extension))
 			if names {
 				when, every := timing(it)
-				if !has && reply.When == "" {
-					reply.When, reply.Every = when, every
+				if !has {
+					reply.Ways[f] = DeliveryWay{When: when, Every: every}
 				}
 				has = true
-				fits = fits && (a.When == "" || when == a.When && every == a.Every)
+				fits = fits && (a.Keep || when == want.When && every == want.Every)
+				moved = append(moved, withWay(it, extension.Address(a.Extension), want))
 			}
 			if !names || rest != nil {
 				next = append(next, rest)
@@ -223,11 +232,14 @@ func (m *Module) deliveryOp(call *core.Call) {
 		if slices.ContainsFunc(items, func(it any) bool { return it == wordMessages }) {
 			reply.Covered = append(reply.Covered, f)
 		}
-		want := slices.Contains(a.Folders, f)
-		if want == has && (!want || fits) {
+		wanted := slices.Contains(a.Folders, f)
+		if wanted == has && (!wanted || fits) {
 			continue
 		}
-		if want {
+		switch {
+		case wanted && has:
+			next = append(next, moved...)
+		case wanted:
 			next = append(next, item)
 		}
 		e := DeliveryEdit{Key: events.KeyFolder.Name(), Folder: f, Value: events.KeyDefaults.Text(next)}
@@ -256,6 +268,22 @@ func wantable(when, every string) bool {
 		return every == "" || events.ValidEvery(every)
 	}
 	return false
+}
+
+// withWay is a copy of the subscription table item, from only address, that
+// brings what it matches in as way says; its other fields are kept.
+func withWay(item any, address string, way DeliveryWay) map[string]any {
+	t := maps.Clone(item.(map[string]any))
+	t["from"] = address
+	delete(t, "when")
+	delete(t, "every")
+	if way.When != events.WhenTurn {
+		t["when"] = way.When
+	}
+	if way.Every != "" {
+		t["every"] = way.Every
+	}
+	return t
 }
 
 // timing is the when of a subscription item, turn when it has none, and its
