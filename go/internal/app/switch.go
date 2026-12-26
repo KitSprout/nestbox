@@ -79,6 +79,9 @@ func Switch(args []string, stdin *os.File, stderr io.Writer, e env) int {
 	}()
 	s := &switching{lay: lay, clk: clock.Real(), version: version, decls: programDecls(), errOut: stderr,
 		driverGone: func() bool { return pipeClosed(in) }, write: fsx.WriteFile, at: switchPoint}
+	if s.at == nil {
+		s.at = steeredPoints(os.Getenv, isTestBuild(), args[0])
+	}
 	if err := s.run(context.Background(), stage, path); err != nil {
 		return fail(err)
 	}

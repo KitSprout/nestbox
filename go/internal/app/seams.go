@@ -1,12 +1,18 @@
 package app
 
 import (
+	"context"
+	"fmt"
 	"os"
+	"slices"
+	"strings"
+	"syscall"
 	"time"
 
 	"nestbox/internal/bootfile"
 	"nestbox/internal/claudedist"
 	"nestbox/internal/claudever"
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
@@ -47,6 +53,43 @@ const inboxDropEnv = "NESTBOX_TEST_INBOX_DROP"
 // while that is on: a scenario cannot wait an hour. Read only in the test
 // build.
 const questionQuickEnv = "NESTBOX_TEST_QUESTION_AFTER"
+
+// switchAtEnv names a file that steers "nestbox switch" while it works. A line
+// "<command>/<point> hold" has it write the file <name>.here at that point and
+// wait until the line is gone; "<command>/<point> full" has the disk be full
+// there. Read only in the test build.
+const switchAtEnv = "NESTBOX_TEST_SWITCH_AT"
+
+// switchHoldPoll is the time between two looks at that file.
+const switchHoldPoll = 20 * time.Millisecond
+
+// steeredPoints is switching.at of a run of command in the test build, nil when
+// nothing steers it.
+func steeredPoints(getenv func(string) string, test bool, command string) func(point string) error {
+	file := getenv(switchAtEnv)
+	if !test || file == "" {
+		return nil
+	}
+	has := func(line string) bool {
+		b, _ := os.ReadFile(file)
+		return slices.Contains(strings.Split(string(b), "\n"), line)
+	}
+	return func(point string) error {
+		at := command + "/" + point
+		if has(at + " full") {
+			return fmt.Errorf("%s: %w", point, syscall.ENOSPC)
+		}
+		for held := false; has(at + " hold"); held = true {
+			if !held {
+				if err := os.WriteFile(file+".here", []byte(at), 0o600); err != nil {
+					return err
+				}
+			}
+			_ = clock.Sleep(context.Background(), clock.Real(), switchHoldPoll)
+		}
+		return nil
+	}
+}
 
 // wardenModules are the warden's modules, with the test build's stand-in
 // release sites when test is set and the variables name them; standIns names

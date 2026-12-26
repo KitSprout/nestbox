@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"nestbox/internal/switchlog"
 )
 
 func TestTheStandInReleaseSitesAreHonouredOnlyInTheTestsOwnBuild(t *testing.T) {
@@ -67,5 +69,28 @@ func TestTheWardenTimerScaleIsHonouredOnlyInTheTestsOwnBuild(t *testing.T) {
 	slices.Sort(standIns)
 	if !slices.Equal(standIns, []string{"claudever", "online", "selfupdate"}) {
 		t.Fatalf("test build stand-ins %v", standIns)
+	}
+}
+
+func TestTheStepsOfASwitchAreSteeredOnlyInTheTestsOwnBuild(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "at")
+	if err := os.WriteFile(file, []byte("backup/copying the files full\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(k string) string {
+		if k == switchAtEnv {
+			return file
+		}
+		return ""
+	}
+	if at := steeredPoints(getenv, false, "backup"); at != nil {
+		t.Fatal("a release build is steered")
+	}
+	at := steeredPoints(getenv, true, "backup")
+	if err := at("copying the database"); err != nil {
+		t.Errorf("another point: %v", err)
+	}
+	if err := at("copying the files"); err == nil || switchlog.CodeOf(switchlog.ErrorLine(err)) != switchlog.CodeNoSpace {
+		t.Errorf("the disk is not full: %v", err)
 	}
 }
