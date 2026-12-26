@@ -43,14 +43,24 @@ var queries = [][]string{
 func (l *live) steps() []step {
 	p := l.p
 	var s []step
-	s = append(s, step{name: "install", args: []string{"install", "--entry", p.Entry}, terminal: true, first: true, long: true, stop: true,
-		check: (*live).afterInstall})
+	install := step{name: "install", args: []string{"install", "--entry", p.Entry}, terminal: true, first: true, long: true, stop: true,
+		check: (*live).afterInstall}
+	add := step{name: "add", args: []string{"add", p.Work}, terminal: true, long: true, stop: true,
+		check: func(l *live, _ Result) []string { return l.waitState(workName, "online") }}
+	if l.cfg.From != "" {
+		s = append(s, l.versionsStep(), install, add)
+		s = append(s, l.extensionStart()...)
+		s = append(s, l.updateSteps()...)
+	} else {
+		s = append(s, install)
+	}
 	for _, q := range queries {
 		s = append(s, step{name: "query " + join(q), args: q})
 	}
+	if l.cfg.From == "" {
+		s = append(s, add)
+	}
 	s = append(s,
-		step{name: "add", args: []string{"add", p.Work}, terminal: true, long: true, stop: true,
-			check: func(l *live, _ Result) []string { return l.waitState(workName, "online") }},
 		l.addExpiring(),
 		step{name: "status after add", args: []string{"status"}},
 		l.settingsStep(),

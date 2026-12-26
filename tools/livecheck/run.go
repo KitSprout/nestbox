@@ -54,6 +54,13 @@ type live struct {
 	expireAt, expireAdded time.Time
 	// probeRel is the name the backup gave the probe file under its run.
 	probeRel string
+	// older: the installed copy is still the one of --from, whose JSON may be
+	// in an earlier form. oldVer and newVer are the two versions, openBefore
+	// the events open before the update and kept the rows, by list.
+	older          bool
+	oldVer, newVer string
+	openBefore     []string
+	kept           map[string][]string
 	// rc gathers the Remote Control sessions and environments the run made.
 	rc rcRecord
 }
@@ -94,18 +101,25 @@ func (l *live) env(terminal bool) []string {
 	return out
 }
 
-// exe is the nestbox the step runs: the executable under test for the
-// first install, the installed copy for everything after.
+// exe is the nestbox the step runs: for the first install the executable
+// under test, or the older one of --from; the installed copy for everything
+// after.
 func (l *live) exe(first bool) string {
-	if first {
+	switch {
+	case first && l.cfg.From != "":
+		return l.cfg.From
+	case first:
 		return l.cfg.Exe
 	}
 	return l.p.Bin
 }
 
 // commandLine is a nestbox call as the capture writes it.
-func (l *live) commandLine(s step) string {
-	line := dataHomeVar + "=" + l.p.DataHome + " " + l.exe(s.first) + " " + join(s.args)
+func (l *live) commandLine(s step) string { return l.lineOf(l.exe(s.first), s) }
+
+// lineOf is commandLine for a named executable.
+func (l *live) lineOf(exe string, s step) string {
+	line := dataHomeVar + "=" + l.p.DataHome + " " + exe + " " + join(s.args)
 	if s.terminal {
 		line += fmt.Sprintf("  [terminal, %d columns, yes typed at each [y/N]]", l.cfg.Columns)
 	}
@@ -117,17 +131,18 @@ func (l *live) commandLine(s step) string {
 
 // nestbox runs one nestbox call, detached, and returns its result.
 func (l *live) nestbox(ctx context.Context, first, terminal, long bool, args ...string) Result {
-	return l.typed(ctx, first, terminal, long, "", args...)
+	return l.runExe(ctx, l.exe(first), step{args: args, terminal: terminal, long: long})
 }
 
-// typed is nestbox with keys typed into the menu it shows.
-func (l *live) typed(ctx context.Context, first, terminal, long bool, keys string, args ...string) Result {
+// runExe runs a step's command with the executable exe, its keys typed into
+// the menu it shows.
+func (l *live) runExe(ctx context.Context, exe string, s step) Result {
 	wait := l.cfg.StepWait
-	if long {
+	if s.long {
 		wait = l.cfg.InstallWait
 	}
-	return l.run.Run(ctx, Cmd{Args: append([]string{l.exe(first)}, args...), Env: l.env(terminal), Dir: l.p.Root,
-		Terminal: terminal, Detached: true, Columns: l.cfg.Columns, Timeout: wait, Keys: keys})
+	return l.run.Run(ctx, Cmd{Args: append([]string{exe}, s.args...), Env: l.env(s.terminal), Dir: l.p.Root,
+		Terminal: s.terminal, Detached: true, Columns: l.cfg.Columns, Timeout: wait, Keys: s.keys})
 }
 
 // accountLine is the line of nestbox login that says whose the login is; email
@@ -187,6 +202,7 @@ func (l *live) Run(ctx context.Context) int {
 	for _, d := range l.cfg.describe(l.p) {
 		l.printf("%s\n", d)
 	}
+	l.older = l.cfg.From != ""
 	l.before = snapshotOwner(ctx, l.cfg, l.p, l.ld)
 	l.printf("\n== the owner's state before\n")
 	for _, d := range l.before.describe() {
@@ -234,7 +250,7 @@ func (l *live) doStep(ctx context.Context, s step) bool {
 	if s.name == "install" {
 		l.installStarted = true
 	}
-	r := l.typed(ctx, s.first, s.terminal, s.long, s.keys, s.args...)
+	r := l.runExe(ctx, l.exe(s.first), s)
 	l.record(l.commandLine(s), r)
 	problems := l.outputProblems(r, s.terminal, 0)
 	if s.check != nil && r.Problem == "" && r.Code == 0 {
@@ -259,8 +275,9 @@ func (l *live) outputProblems(r Result, terminal bool, want int) []string {
 func (l *live) precheck(ctx context.Context) []string {
 	var out []string
 	c, p := l.cfg, l.p
-	if fi, err := os.Stat(c.Exe); !filepath.IsAbs(c.Exe) || err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 {
-		out = append(out, fmt.Sprintf("the executable under test %q is not an executable file given by its full path", c.Exe))
+	out = append(out, exeProblem("the executable under test", c.Exe)...)
+	if c.From != "" {
+		out = append(out, exeProblem("the older executable", c.From)...)
 	}
 	if realPath(c.Home) != realPath(c.AccountHome) {
 		out = append(out, fmt.Sprintf("HOME %s is not the account's home %s; the run uses the owner's real home", c.Home, c.AccountHome))
@@ -321,6 +338,13 @@ func (l *live) precheck(ctx context.Context) []string {
 	return out
 }
 
+func exeProblem(what, path string) []string {
+	if fi, err := os.Stat(path); !filepath.IsAbs(path) || err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 {
+		return []string{fmt.Sprintf("%s %q is not an executable file given by its full path", what, path)}
+	}
+	return nil
+}
+
 var validHost = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 
 // runKeys are the trust keys the run's folders may get, every spelling.
@@ -345,7 +369,7 @@ func (l *live) prepare() []string {
 		}
 		l.printf("made %s\n", d)
 	}
-	text := fmt.Sprintf("host_name = %q\n", l.cfg.HostName)
+	text := l.cfg.hostText()
 	if err := os.WriteFile(l.p.HostTOML, []byte(text), 0o600); err != nil {
 		return []string{"writing " + l.p.HostTOML + ": " + err.Error()}
 	}
@@ -365,6 +389,12 @@ func (l *live) madeDirs() []string {
 
 // status reads status --verbose --json; ok is false when it did not answer.
 func (l *live) status(ctx context.Context) (statusDoc, Result, bool) {
+	if l.older {
+		r := l.nestbox(ctx, false, false, false, "status", "--json")
+		if d, _, ok := olderStatus(r.Stdout); ok || !ended(r) {
+			return d, r, ok
+		}
+	}
 	r := l.nestbox(ctx, false, false, false, "status", "--verbose", "--json")
 	if r.Problem != "" || r.Code != 0 {
 		return statusDoc{}, r, false
@@ -467,6 +497,24 @@ func (l *live) afterRerun(r Result) []string {
 // from its definition, the data location kept.
 func (l *live) stopAndStart() []string {
 	ctx := context.Background()
+	if p := l.stopService(ctx); p != nil {
+		return p
+	}
+	if p := l.startService(ctx); p != nil {
+		return p
+	}
+	var out []string
+	out = append(out, l.waitState(entryName, "online")...)
+	out = append(out, l.waitState(workName, "online")...)
+	if now := snapshotOwner(ctx, l.cfg, l.p, l.ld); !now.running() || now.ServicePID != l.before.ServicePID {
+		out = append(out, "the owner's system service changed: before "+l.before.service()+", now "+now.service())
+	}
+	return out
+}
+
+// stopService boots the instance's system service out and waits until it is
+// gone; its definition stays.
+func (l *live) stopService(ctx context.Context) []string {
 	target := l.cfg.target(l.p.Label)
 	if err := l.ld.Bootout(ctx, target); err != nil {
 		return []string{err.Error()}
@@ -478,6 +526,11 @@ func (l *live) stopAndStart() []string {
 	if _, err := os.Stat(l.p.Plist); err != nil {
 		return []string{"the definition file is gone after bootout"}
 	}
+	return nil
+}
+
+// startService starts it again from its definition.
+func (l *live) startService(ctx context.Context) []string {
 	if err := l.ld.Bootstrap(ctx, l.cfg.domain(), l.p.Plist); err != nil {
 		return []string{err.Error()}
 	}
@@ -485,13 +538,7 @@ func (l *live) stopAndStart() []string {
 	if !l.waitLoaded(ctx, true, bootstrapWait) {
 		return []string{fmt.Sprintf("%s was not loaded %s after bootstrap", l.p.Label, bootstrapWait)}
 	}
-	var out []string
-	out = append(out, l.waitState(entryName, "online")...)
-	out = append(out, l.waitState(workName, "online")...)
-	if now := snapshotOwner(ctx, l.cfg, l.p, l.ld); !now.running() || now.ServicePID != l.before.ServicePID {
-		out = append(out, "the owner's system service changed: before "+l.before.service()+", now "+now.service())
-	}
-	return out
+	return nil
 }
 
 // The waits on launchd. launchd keeps a booted-out service, printed as

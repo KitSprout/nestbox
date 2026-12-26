@@ -153,6 +153,9 @@ type contextUse struct {
 
 type sessionsDoc struct {
 	Sessions []sessionRow `json:"rows"`
+	// Older are the rows in the form before --verbose, read when a run with
+	// --from ends before the update is done.
+	Older []sessionRow `json:"sessions"`
 }
 
 func parseSessions(s string) (sessionsDoc, error) {

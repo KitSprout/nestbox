@@ -28,6 +28,9 @@ const (
 type Config struct {
 	// Exe is the nestbox executable under test, an absolute path.
 	Exe string
+	// From, when set, is an older nestbox executable, an absolute path: the
+	// instance is installed with it and then updated to Exe.
+	From string
 	// Root is the run's own new folder under /tmp; everything the instance
 	// keeps of its own is inside it.
 	Root string
@@ -80,6 +83,8 @@ type Paths struct {
 	HostTOML      string // the host settings file written before install
 	Bin           string // the installed copy of nestbox
 	Socket        string // the warden's socket
+	Versions      string // the folder with a folder for each version of nestbox
+	KeeperState   string // the keeper's state file
 
 	Label     string // the launchd label of the instance's system service
 	BootLabel string // the label of its start-at-boot service (never installed)
@@ -131,6 +136,8 @@ func PathsOf(c Config) Paths {
 	p.HostTOML = filepath.Join(p.Data, "config", "host.toml")
 	p.Bin = filepath.Join(p.Data, "bin", "nestbox")
 	p.Socket = filepath.Join(p.Data, "run", "warden.sock")
+	p.Versions = filepath.Join(p.Data, "versions", "nestbox")
+	p.KeeperState = filepath.Join(p.Data, "run", "keeper-state.json")
 	p.DefaultData = filepath.Join(c.AccountHome, "Library", "Application Support", "nestbox")
 	keeper, boot := namesFor(p.Data, p.DefaultData)
 	p.Label, p.BootLabel = keeper, boot
@@ -219,6 +226,7 @@ func (c Config) target(label string) string { return c.domain() + "/" + label }
 func (c Config) describe(p Paths) []string {
 	return []string{
 		"executable under test: " + c.Exe,
+		"installed first:       " + c.fromText(),
 		"run folder:            " + p.Root,
 		dataHomeVar + ":     " + p.DataHome,
 		"data location:         " + p.Data,
@@ -235,6 +243,13 @@ func (c Config) describe(p Paths) []string {
 		"turn steps:            " + c.turnsText(),
 		"model of the folders:  " + c.modelText(),
 	}
+}
+
+func (c Config) fromText() string {
+	if c.From == "" {
+		return "the same (--from installs an older one first and updates it)"
+	}
+	return c.From + ", an older nestbox, which is then updated"
 }
 
 func (c Config) turnsText() string {

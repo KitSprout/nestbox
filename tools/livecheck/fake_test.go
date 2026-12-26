@@ -79,6 +79,8 @@ type world struct {
 	noExpiry bool
 	ext      extFake
 	answers  answersFake
+	// up plays the update of a run with --from.
+	up updateFake
 }
 
 // fakeFolder is one listed folder of the world.
@@ -95,6 +97,9 @@ type fakeFolder struct {
 func (w *world) Under(_ context.Context, roots []string) ([]string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if ps := w.up.processes(w, roots); ps != nil {
+		return ps, nil
+	}
 	if !w.late || !w.uninstalled {
 		return nil, nil
 	}
@@ -165,6 +170,7 @@ func (w *world) Bootstrap(_ context.Context, domain, plist string) error {
 	for short := range w.listed {
 		w.states[short] = "online"
 	}
+	w.up.booted(w)
 	return nil
 }
 
@@ -290,6 +296,14 @@ func (w *world) trust(dir string, on bool) {
 }
 
 func (w *world) Run(_ context.Context, c Cmd) Result {
+	if w.l.cfg.From != "" {
+		return w.up.run(w, c)
+	}
+	return w.play(c)
+}
+
+// play answers a command as the build under test does.
+func (w *world) play(c Cmd) Result {
 	r := Result{Started: time.Unix(1_800_000_000, 0)}
 	line := strings.Join(c.Args[1:], " ")
 	if filepath.Base(c.Args[0]) == "claude" {
@@ -335,7 +349,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 	switch {
 	case strings.HasPrefix(line, "install"):
 		_, err := os.Stat(p.Bin)
-		if want := map[bool]string{false: w.l.cfg.Exe, true: p.Bin}[err == nil]; c.Args[0] != want {
+		if want := map[bool]string{false: w.l.exe(true), true: p.Bin}[err == nil]; c.Args[0] != want {
 			w.t.Errorf("install ran %s, not %s", c.Args[0], want)
 		}
 		again := err == nil
@@ -448,7 +462,8 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		w.tickExpiry()
 		r.Stdout = w.listJSON()
 	case line == "folders":
-		r.Stdout = "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  SUBSCRIBE\n"
+		r.Stdout = "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  SUBSCRIBE\n" +
+			entryName + "  " + p.Entry + "  enabled  -  -  -\n"
 		for _, short := range w.added {
 			if f, ok := w.listed[short]; ok {
 				exp, act := "-", "-"

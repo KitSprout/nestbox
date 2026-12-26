@@ -11,6 +11,7 @@ cd tools/livecheck
 go run . --nestbox /full/path/to/nestbox --dry-run                       # print the plan; run nothing
 go run . --nestbox /full/path/to/nestbox --capture ~/livecheck-run.txt   # the live run
 go run . --nestbox /full/path/to/nestbox --turns --model haiku --capture ~/livecheck-turns.txt   # with the turn steps
+go run . --nestbox /full/path/to/nestbox --from /full/path/to/older/nestbox --capture ~/livecheck-update.txt   # an update first
 ```
 
 Exit codes: 0 every check passed, 1 a check failed, 2 a usage error or a refused pre-check (nothing was run).
@@ -19,10 +20,12 @@ Options: `--root /tmp/nblive-<letters and digits>` (default a new random name), 
 `--online-wait 3m`, `--step-wait 2m`, `--install-wait 15m`, `--columns 120`, `--allow-event <code>` (an event that
 may be open after the restart; repeat or use commas), `--turns` (the turn steps below; off by default, since they
 spend usage), `--turn-wait 10m` (how long one turn may take to end), `--model <name>` (the model of the instance's
-folders), `--expire-in 3m` (the expiry the expiring folder is added with, 1m to 30m).
+folders), `--expire-in 3m` (the expiry the expiring folder is added with, 1m to 30m), `--from <full path>` (an older
+nestbox, which installs the instance and is then updated to the build under test; see [An update](#an-update---from)).
 
 How long it takes: without `--turns` the steps take some minutes, at least the expiry plus up to a minute (the
-expiry's wait overlaps the steps between the add and the wait); with `--turns` add the time the seven prompts take.
+expiry's wait overlaps the steps between the add and the wait); with `--turns` add the time the seven prompts take, with
+`--from` about 6 minutes.
 
 ## How the instance is kept apart
 
@@ -57,9 +60,68 @@ seconds after it. Questions ending `[y/N]` are answered yes, and
 the keys for the menu of `extensions add` are typed once it is shown; a request for a login code is never
 answered: the command is stopped and the run fails.
 
+With `--from` the run starts with the two versions, install, the add of `work`, the extension's first two steps and the
+update; the query commands and the rest follow, without those.
+
 Each command is captured with its command line, standard output (`1>`) and standard error (`2>`) apart, exit code,
 start time and duration, followed by its checks. The login is the real one, so its account and any e-mail address are left out,
 and so are the answers of `report --json` and `settings --verbose --json`, which hold the account's use and its own settings.
+
+## An update (`--from`)
+
+The older nestbox installs the instance, adds `work` and the extension, and the extension sends its first message; then the
+instance is updated to the build under test, and every step after that, from the query commands on, is the new version's. The two
+steps of the extension are not run twice: what they left is checked after the update.
+
+The build under test needs a version above the older one's, since a build has none by itself. From the repository's root:
+
+```
+cd go && go build -trimpath -ldflags "-s -w -X nestbox/internal/app.version=0.5.0" -o /full/path/to/nestbox .
+```
+
+It should also be above every published release: once its update mode is `auto` the instance looks for one, as any host does.
+
+**How it changes over.** nestbox fetches and checks only signed releases, so a local build cannot come in as one. The run puts
+it where nestbox puts a release (`<data>/versions/nestbox/<version>/nestbox`) and, while the system service is stopped, writes
+into the keeper's state file (`<data>/run/keeper-state.json`) the trial that a warden asks the keeper for in an update. The older
+keeper goes on with that trial at its start, as after a restart of the host in the middle of an update, and what follows
+is nestbox's own: the new warden on trial, each service restarted when idle, the new keeper on trial, `bin/nestbox` last. So
+that the services of the older version run before the new warden comes, the first two of the trial's three starts say
+nothing (a small script beside the build), and the older keeper starts the services by itself after 90 seconds.
+
+`nestbox install` of the newer build over the running instance would be simpler, but is another change-over: it moves
+`bin/nestbox` first and restarts the whole system service, so no service of the older version ever meets the new
+warden, the older keeper never runs it, and neither is on trial.
+
+Before install the run writes `update.nestbox` `off` (the older version is not to update itself to a release meanwhile) and
+`update.trial` `1m` into `host.toml`. The steps:
+
+- **The two versions**: `version --json` of both executables; both are of the form X.Y.Z, the second above the first.
+- **What the older version holds**: `version`, `status`, `folders` and `settings` as JSON, in its own form (the run reads the
+  form before `--verbose`, schema 1, and the present one); both folders are online and `update.trial` is `1m`. The rows of
+  `changes`, `inbox`, `events` and `sessions` with `--all` and of `folders history` are kept, the extension's message among them.
+- **The new version starts beside the older services**: the change above. Up to 3 minutes for the older keeper to start the
+  services and as long for the new warden to answer; then up to the online wait plus the minute for which a new warden looks for
+  the services' start options, until both folders are online and no service runs the older version. All of it is read with the
+  older command, which is still at `bin/nestbox`: each answer lists both folders, and so do its `folders --json` and
+  `folders` at the first answer. The capture says at which moment which service still ran the older version. Each service's
+  last restart is one for `nestbox_update`: nobody else restarted it.
+- **The keeper and `bin/nestbox` follow**: the older command sets `update.nestbox` to `auto` at the new warden (with `off`
+  the keeper stays the older one), and its `version --json` names the new version as `switching_to`. Until `bin/nestbox` is
+  the new version, up to four trials plus the online wait, its answers list both folders; the new version is never on the
+  keeper's list of failed ones. Then both folders are online again.
+- **After the update**: `version --json` and `status --verbose --json` (schema 2) give the new version, nothing switching
+  and no folder on another one; `folders` lists both; `ps` shows a keeper and a warden of the new version and no process of the
+  older one; every row kept is there, `update.trial` is still `1m`, the extension and its subscription are there and its message is
+  unread and next to come in; no event is open that was not before, and none is `nestbox_rolled_back`.
+
+At the end the checks after uninstall hold for both versions: the service is not loaded and no process runs from the run
+folder, where the instance's copies of both lie.
+
+What it does not show: the check for a release, its signature, download and placing, and the warden's request to the keeper; the
+end of the older warden while the services run on (here the keeper starts them without one); an update that waits for
+a busy folder; and what a session of an older service can do with the new warden. The warden takes hooks and tool calls
+only from the processes of a session, so that needs a model turn that is under way in such a service while the new warden runs.
 
 ## The expiry
 
@@ -225,6 +287,7 @@ run's folders, which the clean-up removes.
 - After install the status names the instance's own system service and host name, the definition file exists, the
   service is loaded, the installed copy exists.
 - After the restart no event is open but those allowed.
+- With `--from`, the update as above.
 - No output uses machine(s) or server(s), outside text in quotes, text after `said: ` and the
   phrase "machine-readable".
 - Plain-form output carries no escape code; on the terminal no line is wider than the window, the one-line
@@ -260,5 +323,6 @@ for whoever archives them in the app.
 
 `go test ./...` runs the tool's logic against a stand-in of the program and launchd (which also gives the turns itself),
 and its runner against small shell scripts. It never starts nestbox, Claude Code or a launchctl that changes anything.
-The stand-in shows no menu: whether the keys typed into the one of `extensions add` still choose what they are meant to
-is seen in a live run only.
+With `--from` the stand-in plays both versions, each with its own form of JSON, and the keeper's and warden's part of the
+update from the files the run writes. It shows no menu: whether the keys typed into the one of `extensions add` still
+choose what they are meant to is seen in a live run only.
