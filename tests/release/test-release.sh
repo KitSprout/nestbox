@@ -3,9 +3,9 @@
 # workflow), scripts/release-floor.sh (the version floor),
 # scripts/release-notes.sh (the check of the release's text),
 # scripts/release-build.sh with scripts/check-release.sh (the build and its
-# checks), that the program of v0.4.0 takes what was built, and
-# scripts/release-publish.sh (the draft, the upload, the publish and the tag
-# check). It cross-builds the four executables once, so it is kept out of the
+# checks), that the program of v0.4.0 takes what was built and leaves this
+# version's own columns of the database alone, and scripts/release-publish.sh
+# (the draft, the upload, the publish and the tag check). It cross-builds the four executables once, so it is kept out of the
 # gate: CI runs it, and it is run by hand (tests/release/test-release.sh) when
 # scripts/ changes.
 #
@@ -327,11 +327,112 @@ func TestTakesTheReleaseInTheFolder(t *testing.T) {
 EOF
 	expect_ok "v0.4.0 takes a release with release.json" sh -c \
 		"cd '$tmp/v040/go' && RELEASE_FOLDER='$out' go test -count=1 -run '^TestTakesTheReleaseInTheFolder\$' ./internal/releases"
+
+	# A host that goes back to v0.4.0 and comes again keeps its database: this
+	# program writes the state of nestbox's updates, v0.4.0's own code reads and
+	# writes it, and this one finds the columns that v0.4.0 does not know as it
+	# left them. One test, put into both programs, is each step.
+	mkdir "$tmp/now"
+	git -C "$src" ls-files -z -co --exclude-standard go | (cd "$src" && tar --null -T - -cf -) | (cd "$tmp/now" && tar -xf -)
+	cat >"$tmp/step_test.go" <<'EOF'
+package selfupdate
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"nestbox/internal/core"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/layout"
+	"nestbox/internal/store"
+)
+
+// columns are the ones v0.4.0 does not know, and what the first step writes.
+var columns = [][2]string{{"waiting", "0.5.0 0.5.0"}, {"forced_by", `{"type":"terminal"}`}, {"switch_told", "sw-1"}}
+
+// peek reads the columns before the module starts.
+type peek struct {
+	t    *testing.T
+	read bool
+}
+
+func (peek) Name() string       { return "peek" }
+func (peek) Declare(*decl.Decl) {}
+func (p peek) Start(c core.Core) error {
+	if !p.read {
+		return nil
+	}
+	return c.Tx(func(tx *store.Tx) error {
+		for _, x := range columns {
+			var got string
+			if err := tx.QueryRow("SELECT " + x[0] + " FROM selfupdate_state").Scan(&got); err != nil || got != x[1] {
+				p.t.Errorf("%s is %q, %v; want %q", x[0], got, err, x[1])
+			}
+		}
+		return nil
+	})
+}
+
+func TestStep(t *testing.T) {
+	path, step := os.Getenv("STEP_DATABASE"), os.Getenv("STEP")
+	move := func(from, to string) {
+		b, err := os.ReadFile(from)
+		if err == nil {
+			err = os.WriteFile(to, b, 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	version := map[string]string{"first": "0.4.1", "back": "0.4.0", "again": "0.4.1"}[step]
+	m := New(WithoutKeys())
+	h := coretest.New(t, coretest.Options{Version: version, Folders: []string{"a"}, Before: func(l layout.Layout) {
+		if step != "first" {
+			if err := os.MkdirAll(filepath.Dir(l.DB()), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			move(path, l.DB())
+		}
+	}}, peek{t, step == "again"}, m)
+	was, writes := map[string]string{"back": "0.3.1", "again": "0.3.2"}[step], map[string]string{"first": "0.3.1", "back": "0.3.2"}[step]
+	if m.st.PreviousBin != was {
+		t.Fatalf("%s: previous_bin is %q, want %q", step, m.st.PreviousBin, was)
+	}
+	if writes != "" {
+		m.st.PreviousBin = writes
+		m.saveState()
+	}
+	if step == "first" {
+		err := m.c.Tx(func(tx *store.Tx) error {
+			for _, x := range columns {
+				if _, err := tx.Exec("UPDATE selfupdate_state SET "+x[0]+" = ?", x[1]); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.W.Close()
+	move(h.Layout.DB(), path)
+}
+EOF
+	for t in now v040; do cp "$tmp/step_test.go" "$tmp/$t/go/internal/selfupdate/step_test.go"; done
+	step() { # <tree> <step> <what>
+		expect_ok "$3" sh -c "cd '$tmp/$1/go' && STEP='$2' STEP_DATABASE='$tmp/state.db' go test -count=1 -run '^TestStep\$' ./internal/selfupdate"
+	}
+	step now first "this version writes the state of its updates"
+	step v040 back "v0.4.0 reads and writes that state"
+	step now again "this version finds its own columns as it left them"
 elif [ -n "${CI:-}" ]; then
-	bad "v0.4.0 takes a release with release.json: the tag v0.4.0 is not in this clone"
+	bad "the tests with the program of v0.4.0: the tag v0.4.0 is not in this clone"
 else
 	skipped=$((skipped + 1))
-	echo "skip v0.4.0 takes a release with release.json: the tag v0.4.0 is not in this clone (git fetch --tags)"
+	echo "skip the tests with the program of v0.4.0: the tag v0.4.0 is not in this clone (git fetch --tags)"
 fi
 
 echo "== release-publish.sh (gh stubbed)"
