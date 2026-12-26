@@ -704,8 +704,8 @@
     "to": "讓你自己開啟的 Claude Code 對話載入 Nestbox 的外掛程式，從下次啟動起生效。它會列出要執行的 Claude Code 指令（claude plugin marketplace add，再 claude plugin install），這些指令會寫入你的 Claude Code 使用者設定，並詢問是或否（預設否）。"
   },
   "plugin full/details/1": {
-    "en": "Outside the folders nestbox lists such a session can read and query only: sending a message is refused, saying to open it in a listed folder or to list the folder. In a listed folder it acts as that folder's session. Claude Code loads the files of the nestbox version in use, also after an update.",
-    "to": "在 Nestbox 列出的資料夾以外，這種對話只能讀取與查詢：傳送訊息會被拒絕，並說明要在列出的資料夾中開啟，或把該資料夾加入清單。在列出的資料夾中，它就是該資料夾的對話。Claude Code 載入使用中 Nestbox 版本的檔案，更新後也一樣。"
+    "en": "Outside the folders nestbox lists such a session can read and query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder. In a listed folder it acts as that folder's session, and in the entry's folder as the entry, whose changes still wait for your confirmation. Claude Code loads the files of the nestbox version in use, also after an update.",
+    "to": "在 Nestbox 列出的資料夾以外，這種對話只能讀取與查詢：其他任何操作（包括傳送訊息）都會被拒絕，並說明要在列出的資料夾中開啟，或把該資料夾加入清單。在列出的資料夾中，它就是該資料夾的對話；在 entry 的資料夾中，它就是 entry，提出的變更仍要等你確認。Claude Code 載入使用中 Nestbox 版本的檔案，更新後也一樣。"
   },
   "plugin full/examples/1": {
     "en": "Give a claude you start yourself nestbox's tools and hooks.",

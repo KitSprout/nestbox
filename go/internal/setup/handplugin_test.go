@@ -89,3 +89,41 @@ func TestUninstallAsksWhetherSessionsOpenedByHandStopLoadingThePlugin(t *testing
 		}
 	}
 }
+
+// A marketplace Claude Code knows already is not added again; a plugin
+// installed and turned off is turned on; a command that fails says so and the
+// rest is not run.
+//
+//gate:slow an install in the test, recording and fsyncing its steps
+func TestPluginFullTakesClaudeCodesStateAsItIs(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	m.claude.settings = m.lay.UserSettings()
+	market := map[string]any{"nestbox-local": map[string]any{"source": map[string]any{"source": "directory", "path": m.lay.PluginMarket()}}}
+	for _, c := range []struct {
+		enabled map[string]any
+		want    string
+	}{
+		{nil, "install nestbox@nestbox-local"},
+		{map[string]any{"nestbox@nestbox-local": false}, "enable nestbox@nestbox-local"},
+	} {
+		doc := map[string]any{"extraKnownMarketplaces": market}
+		if c.enabled != nil {
+			doc["enabledPlugins"] = c.enabled
+		}
+		writeJSON(t, m.lay.UserSettings(), doc)
+		m.claude.plugins = nil
+		if out, err := m.handPlugin(true, false, "y"); err != nil || strings.Join(m.claude.plugins, "; ") != c.want {
+			t.Fatalf("%s: %v %v\n%s", c.want, err, m.claude.plugins, out)
+		}
+		if s, _ := plugin.ReadHand(m.lay.UserSettings()); !s.On {
+			t.Fatalf("%s: not on: %+v", c.want, s)
+		}
+	}
+	writeJSON(t, m.lay.UserSettings(), map[string]any{})
+	m.claude.plugins, m.claude.pluginErr = nil, errors.New("claude plugin marketplace add exited 1: refused")
+	if _, err := m.handPlugin(true, false, "y"); err == nil || !strings.Contains(err.Error(), "refused") || len(m.claude.plugins) != 1 {
+		t.Fatalf("a failing command: %v %v", err, m.claude.plugins)
+	}
+}

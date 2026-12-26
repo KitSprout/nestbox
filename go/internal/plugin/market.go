@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/fsx"
@@ -33,16 +34,27 @@ func marketFile() []byte {
 	b, _ := json.MarshalIndent(map[string]any{
 		"name":  MarketName,
 		"owner": map[string]string{"name": "Nestbox"},
-		"plugins": []map[string]string{{"name": pluginName, "source": "./plugin",
+		"plugins": []map[string]string{{"name": pluginName, "source": "./" + handPlugin,
 			"description": "Nestbox's tools and hooks in the sessions you open yourself"}},
 	}, "", "  ")
 	return append(b, '\n')
 }
 
-// WriteMarket writes the marketplace's file into the folder of version and
-// points the marketplace's fixed path at that folder.
+// handPlugin is the folder, in a version's folder, of the plugin that
+// sessions opened by hand load. Its hooks and tool process run bin/nestbox,
+// not the version's own executable: such a session keeps the hook entries it
+// started with, and the version it started under may be swept after an
+// update while it is still open.
+const handPlugin = "hand-plugin"
+
+// WriteMarket writes the plugin of sessions opened by hand and the
+// marketplace's file into the folder of version, and points the marketplace's
+// fixed path at that folder.
 func WriteMarket(lay layout.Layout, version string) error {
 	dir := lay.NestboxDir(version)
+	if err := Write(filepath.Join(dir, handPlugin), lay.Bin(), version); err != nil {
+		return err
+	}
 	p := filepath.Join(dir, ".claude-plugin", "marketplace.json")
 	want := marketFile()
 	if have, ok, err := fsx.ReadIfExists(p); err != nil || !ok || !bytes.Equal(have, want) {
@@ -58,8 +70,8 @@ func WriteMarket(lay layout.Layout, version string) error {
 		return nil
 	}
 	// The link is replaced by renaming a new one over it, never removed first.
-	tmp := link + ".new"
-	_ = os.Remove(tmp)
+	tmp := fmt.Sprintf("%s.new-%d-%d", link, os.Getpid(), time.Now().UnixNano()) // two writers never share it
+	defer os.Remove(tmp)
 	if err := os.Symlink(dir, tmp); err != nil {
 		return err
 	}
@@ -71,6 +83,9 @@ func WriteMarket(lay layout.Layout, version string) error {
 // marketplace is known there, On when the plugin from it is enabled too.
 type HandState struct {
 	Registered, On bool
+	// Disabled: the plugin is installed and turned off there, as claude
+	// plugin disable leaves it.
+	Disabled bool
 }
 
 // Value is the state as the setting names it: full or off.
@@ -96,6 +111,7 @@ func ReadHand(userSettings string) (HandState, error) {
 	}
 	if v, err := c.Get(ccsettings.Path{"enabledPlugins", PluginID}); err == nil {
 		s.On = v.Present && strings.TrimSpace(string(v.Raw)) == "true"
+		s.Disabled = v.Present && !s.On
 	}
 	return s, nil
 }

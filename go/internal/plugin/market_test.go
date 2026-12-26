@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"nestbox/internal/layout"
@@ -32,7 +33,12 @@ func TestTheLocalMarketplaceFollowsTheVersionInUse(t *testing.T) {
 		} `json:"plugins"`
 	}
 	if err != nil || json.Unmarshal(b, &m) != nil || m.Name != MarketName || len(m.Plugins) != 1 || m.Plugins[0].Name != "nestbox" ||
-		m.Plugins[0].Source != "./plugin" || filepath.Base(lay.NestboxPlugin("1.1.0")) != "plugin" {
+		m.Plugins[0].Source != "./hand-plugin" {
 		t.Fatalf("the marketplace's file: %s %v", b, err)
+	}
+	// Its hooks and tool process run bin/nestbox, which an update moves, not the version's own executable.
+	mcp, err := os.ReadFile(filepath.Join(lay.PluginMarket(), "hand-plugin", ".mcp.json"))
+	if err != nil || !strings.Contains(string(mcp), lay.Bin()) || strings.Contains(string(mcp), lay.NestboxExe("1.1.0")) {
+		t.Fatalf("the tool process: %s %v", mcp, err)
 	}
 }

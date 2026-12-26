@@ -190,7 +190,7 @@ func CheckPluginAgainst(current, pv int) *Error {
 			"The plugin's protocol %d is newer than this warden's %d.", pv, current)}
 	case pv < current-pluginProtocolsBack:
 		return &Error{Code: CodePluginProtocol, Exit: ExitError, Message: fmt.Sprintf(
-			"The plugin's protocol %d is no longer served; signals and tools pause until the service's next restart.", pv)}
+			"The plugin's protocol %d is no longer served; signals and tools pause until the session starts again (a service's session at the service's next restart).", pv)}
 	}
 	return nil
 }

@@ -119,14 +119,18 @@ type stubClaude struct {
 	onVerify func()
 	// plugins are the claude plugin commands run, each as one line; settings,
 	// when set, is the user settings file they write as Claude Code does.
-	plugins  []string
-	settings string
+	plugins   []string
+	settings  string
+	pluginErr error // the answer of every plugin command
 }
 
 // Plugin stands in for `claude plugin`: it records the command and writes the
 // two keys Claude Code's own commands write.
 func (c *stubClaude) Plugin(_ context.Context, args ...string) error {
 	c.plugins = append(c.plugins, strings.Join(args, " "))
+	if c.pluginErr != nil {
+		return c.pluginErr
+	}
 	if c.settings == "" {
 		return nil
 	}
@@ -145,7 +149,7 @@ func (c *stubClaude) Plugin(_ context.Context, args ...string) error {
 	switch {
 	case len(args) == 3 && args[0] == "marketplace" && args[1] == "add":
 		section("extraKnownMarketplaces")["nestbox-local"] = map[string]any{"source": map[string]any{"source": "directory", "path": args[2]}}
-	case len(args) == 2 && args[0] == "install":
+	case len(args) == 2 && (args[0] == "install" || args[0] == "enable"):
 		section("enabledPlugins")[args[1]] = true
 	case len(args) == 3 && args[0] == "marketplace" && args[1] == "remove":
 		delete(section("extraKnownMarketplaces"), args[2])

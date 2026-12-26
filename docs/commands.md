@@ -963,7 +963,7 @@ $ nestbox plugin
 
 Load nestbox's plugin in the Claude Code sessions you open yourself, from their next start. It lists Claude Code's own commands it runs (claude plugin marketplace add, then claude plugin install), which write your Claude Code user settings, and asks yes or no (default no).
 
-Outside the folders nestbox lists such a session can read and query only: sending a message is refused, saying to open it in a listed folder or to list the folder. In a listed folder it acts as that folder's session. Claude Code loads the files of the nestbox version in use, also after an update.
+Outside the folders nestbox lists such a session can read and query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder. In a listed folder it acts as that folder's session, and in the entry's folder as the entry, whose changes still wait for your confirmation. Claude Code loads the files of the nestbox version in use, also after an update.
 
 Kind: install.
 

@@ -63,11 +63,14 @@ func TestAToolCallOfASessionOpenedByHandIsPlacedByItsFolder(t *testing.T) {
 			d.Tool(decl.Tool{Name: "look", Op: "look", Group: "status", Description: "Look.", Schema: json.RawMessage(`{"type":"object"}`)})
 		},
 		start: func(c core.Core) error {
-			c.Contribute(core.HandPlacer(func(session string) (string, string) {
-				if session == "pid:62" {
-					return "web", "local-1"
+			c.Contribute(core.HandPlacer(func(session string) (string, string, bool) {
+				switch session {
+				case "pid:62":
+					return "web", "local-1", false
+				case "cse_7":
+					return "", "", true
 				}
-				return "", ""
+				return "", "", false
 			}))
 			c.Handle("look", func(call *core.Call) { seen = append(seen, call.Caller); call.Reply(struct{}{}) })
 			return nil
@@ -86,6 +89,13 @@ func TestAToolCallOfASessionOpenedByHandIsPlacedByItsFolder(t *testing.T) {
 	r := tool("pid:63", coredecl.ToolCheckUpdate)
 	if r.OK || r.Error.Code != core.CodeScope || r.Error.Exit != api.ExitNotAllowed || !strings.Contains(r.Error.Error(), "nestbox add") {
 		t.Fatalf("an action outside: %+v", r)
+	}
+	// A service's session whose service is gone is told what it was told before.
+	if r := tool("cse_7", coredecl.ToolCheckUpdate); r.OK || r.Error.Code != api.CodeNotAllowed {
+		t.Fatalf("a service's session: %+v", r)
+	}
+	if ev := h.EventsOf("change_refused"); len(ev) != 0 {
+		t.Fatalf("an action is no change: %+v", ev)
 	}
 	// Its other plugin requests stay refused.
 	if r := h.Call(coretest.HandHookOf("pid:62", "Stop"), false, coredecl.OpUpdateNw, nil); r.OK {

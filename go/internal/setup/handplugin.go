@@ -63,7 +63,7 @@ func HandPlugin(ctx context.Context, cfg Config, on bool) error {
 	} else {
 		fmt.Fprintln(st.out, "Sessions you open yourself will no longer load nestbox's plugin.")
 	}
-	runs := handPluginCommands(lay.PluginMarket(), on)
+	runs := handPluginCommands(lay.PluginMarket(), on, now)
 	fmt.Fprintln(st.out, "nestbox runs Claude Code's own commands, which write your Claude Code user settings:")
 	for _, c := range runs {
 		fmt.Fprintln(st.out, "  claude plugin "+strings.Join(c, " "))
@@ -95,12 +95,21 @@ func HandPlugin(ctx context.Context, cfg Config, on bool) error {
 }
 
 // handPluginCommands are the arguments of the `claude plugin` commands that
-// turn the plugin on in sessions opened by hand, or off.
-func handPluginCommands(market string, on bool) [][]string {
-	if on {
-		return [][]string{{"marketplace", "add", market}, {"install", plugin.PluginID}}
+// turn the plugin on or off for sessions opened by hand, from the state now: a
+// marketplace Claude Code knows already is not added again, and a plugin
+// installed and turned off is turned on.
+func handPluginCommands(market string, on bool, now plugin.HandState) [][]string {
+	if !on {
+		return [][]string{{"marketplace", "remove", plugin.MarketName}}
 	}
-	return [][]string{{"marketplace", "remove", plugin.MarketName}}
+	var runs [][]string
+	if !now.Registered {
+		runs = append(runs, []string{"marketplace", "add", market})
+	}
+	if now.Disabled {
+		return append(runs, []string{"enable", plugin.PluginID})
+	}
+	return append(runs, []string{"install", plugin.PluginID})
 }
 
 // runHandPlugin runs the commands with the Claude Code install verified.

@@ -106,8 +106,9 @@ func ModeReader(fn func(folder string) string) Part {
 // HandPlacer contributes where a session the user opened by hand is: the
 // listed folder it was opened in and its id in the sessions' records, given
 // the session a tool process names ("pid:<n>" or the id on Claude Code's
-// command line); folder "" when it is in none of them.
-func HandPlacer(fn func(session string) (folder, id string)) Part {
+// command line); folder "" when it is in none of them. service says that the
+// session is one of a service's, which no longer runs under it.
+func HandPlacer(fn func(session string) (folder, id string, service bool)) Part {
 	return Part{func(h *handle) { h.w.handPlacer = fn }}
 }
 

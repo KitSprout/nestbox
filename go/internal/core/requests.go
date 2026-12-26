@@ -442,9 +442,13 @@ func (w *Warden) toolCall(call *Call) {
 // listed folder it may read and query only, and anything else is refused as
 // out of scope. False: refused.
 func (w *Warden) placeHand(call *Call, op decl.Op) bool {
-	folder, id := "", ""
+	folder, id, service := "", "", false
 	if w.handPlacer != nil {
-		folder, id = w.handPlacer(call.Caller.Session)
+		folder, id, service = w.handPlacer(call.Caller.Session)
+	}
+	if service { // a service's session left without its service: as before
+		w.refuse(call, op, "caller", w.callerError(w.ops[coredecl.OpToolCall]))
+		return false
 	}
 	if folder != "" {
 		call.Caller.Class, call.Caller.Folder, call.Caller.Session = decl.ToolProcess, folder, id
