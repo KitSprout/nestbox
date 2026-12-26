@@ -214,7 +214,8 @@ func TestWhatIsConvertedAndHowItIsRecorded(t *testing.T) {
 		t.Errorf("the text that does not read has no line of its own: %+v", lines)
 	}
 	told := switchlog.Told(lines)
-	if len(told) != 1 || told[0].What != "config/rules.toml" || !strings.Contains(told[0].Text, filepath.FromSlash(kept)) {
+	if len(told) != 1 || told[0].What != "config/rules.toml" || !strings.HasPrefix(told[0].Text, "rules.toml could not be read (not valid TOML: ") ||
+		!strings.HasSuffix(told[0].Text, "). The settings in force took its place; the file is kept as "+filepath.Join(lay.Data, kept)+".") {
 		t.Errorf("told %+v", told)
 	}
 	if other, err := switchlog.ReadRecord(lay, "sw-another"); err != nil || len(other) != 0 {
@@ -271,6 +272,9 @@ func TestASettingsFileThatDoesNotReadGivesWayToTheCopyInForce(t *testing.T) {
 				t.Errorf("kept %v %q", has, kept)
 			}
 			lines, _ := switchlog.ReadRecord(lay, j.ID)
+			if name == "a refused value" && !strings.HasPrefix(switchlog.Told(lines)[0].Text, "host.toml could not be read (host_name: ") {
+				t.Errorf("told %+v", lines)
+			}
 			if got := len(switchlog.Told(lines)) > 0; got != c.told {
 				t.Errorf("told %+v", lines)
 			}
@@ -383,6 +387,107 @@ func TestPuttingTheCopyBackAfterAConversionGivesTheDataOfBefore(t *testing.T) {
 	db.Close()
 }
 
+// lostDatabases are the ways a database can be gone when a switch comes.
+var lostDatabases = map[string]func(*testing.T, layout.Layout){
+	"no database at all": func(t *testing.T, lay layout.Layout) {
+		putFile(t, lay.DB(), strings.Repeat("garbage!", 512))
+		putFile(t, lay.DB()+"-wal", "a log")
+		putFile(t, lay.DB()+"-shm", "its index")
+	},
+	"damaged inside": func(t *testing.T, lay layout.Layout) {
+		b := bytes.Clone(form1DB.bytes)
+		for i := len(b) / 4; i < len(b)*3/4; i++ {
+			b[i] = 0x5a
+		}
+		putFile(t, lay.DB(), string(b))
+	},
+	"empty": func(t *testing.T, lay layout.Layout) { putFile(t, lay.DB(), "") },
+	"missing, its log left": func(t *testing.T, lay layout.Layout) {
+		if err := os.Remove(lay.DB()); err != nil {
+			t.Fatal(err)
+		}
+		putFile(t, lay.DB()+"-wal", "a log")
+	},
+}
+
+// sidesOf are the files that belong to the database, which filesOf leaves out.
+func sidesOf(lay layout.Layout) string {
+	out := ""
+	for _, side := range []string{"", "-wal", "-shm"} {
+		b, err := os.ReadFile(lay.DB() + side)
+		out += fmt.Sprintf("%q %v\n", b, err != nil)
+	}
+	return out
+}
+
+func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
+	t.Parallel()
+	for name, lose := range lostDatabases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := form1Location(t)
+			putFile(t, filepath.Join(lay.DBBackups(), "daily-20270228-000000.db"), string(form1DB.bytes)) // the newer one is not whole
+			lose(t, lay)
+			before, sides := filesOf(t, lay), sidesOf(lay)
+			s := newSwitching(lay)
+			j := save(t, s)
+			l, err := switchlog.ReadList(lay.BackupSet(j.Set))
+			if err != nil || l.Versions.ClaudeCode != "2.1.340" || l.Formats["database"] != 1 {
+				t.Errorf("list %+v: %v", l, err)
+			}
+			atStage(t, lay, j, switchlog.StageConvert)
+			if err := s.run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err != nil {
+				t.Fatal(err)
+			}
+			db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.5.0", Clock: clocktest.New(switchTime)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if db.Recovery().Kind != store.NotRecovered {
+				t.Errorf("recovery %+v", db.Recovery())
+			}
+			db.Close()
+			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT active FROM claudever_state`); !slices.Equal(got, []string{"2.1.340"}) {
+				t.Errorf("rows %q", got)
+			}
+			lines, _ := switchlog.ReadRecord(lay, j.ID)
+			told := switchlog.Told(lines)
+			if len(told) != 1 || told[0].What != databasePath || !strings.Contains(told[0].Text, "daily-20270228-000000.db") {
+				t.Errorf("told %+v", told)
+			}
+			if err := switchlog.PutBack(lay, j.Set); err != nil {
+				t.Fatal(err)
+			}
+			asBefore(t, lay, before, "put back")
+			if got := sidesOf(lay); got != sides {
+				t.Errorf("put back:\n%.300s\nwas\n%.300s", got, sides)
+			}
+		})
+	}
+}
+
+func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	lostDatabases["no database at all"](t, lay)
+	sides := sidesOf(lay)
+	convertData(t, newSwitching(lay))
+	if got := sidesOf(lay); got != sides {
+		t.Error("the damaged database was changed")
+	}
+	if got := filesOf(t, lay)["config/host.toml"]; !strings.HasPrefix(got, "schema = 2\n") {
+		t.Errorf("host.toml %q", got)
+	}
+	db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.5.0", Clock: clocktest.New(switchTime)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if db.Recovery().Kind != store.StartedEmpty {
+		t.Errorf("recovery %+v", db.Recovery())
+	}
+}
+
 func TestAStepIsRefusedWithoutASwitchThatNamesIt(t *testing.T) {
 	t.Parallel()
 	journal := func(change func(*switchlog.Journal)) func(*testing.T, layout.Layout) {
@@ -437,7 +542,7 @@ func TestDataOfAnotherRangeIsNotConverted(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ sql, want string }{
 		"newer":                        {"UPDATE schema SET min_reader = 3 WHERE module = 'events'", "reads up to 2"},
-		"older than what is converted": {"UPDATE schema SET version = 1 WHERE module = 'store'", "converts from 1"},
+		"older than what is converted": {"UPDATE schema SET version = 1 WHERE module = 'store'", "no release converts this data"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -736,8 +841,18 @@ func TestTheFormsOnAHost(t *testing.T) {
 		}
 	}
 	putFile(t, lay.DB(), strings.Repeat("garbage!", 512))
-	if f := form("database"); f.Problem == "" {
-		t.Errorf("a damaged database: %+v", f)
+	if f := form("database"); f.Problem != "" || f.Present {
+		t.Errorf("a damaged database without a copy: %+v", f)
+	}
+	form1Database(t, lay)
+	if err := os.MkdirAll(lay.DBBackups(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(lay.DB(), filepath.Join(lay.DBBackups(), "daily-20270301-000000.db")); err != nil {
+		t.Fatal(err)
+	}
+	if h := hostForms(lay); !h.NeedConversion() || form("database").WrittenBy != "0.4.1" {
+		t.Errorf("a copy of form 1 alone: %+v", h)
 	}
 }
 

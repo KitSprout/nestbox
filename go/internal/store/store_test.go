@@ -789,9 +789,13 @@ func TestADatabaseOfAnEarlierBuildIsRefusedWithWhatToDo(t *testing.T) {
 	if !errors.As(err, &older) || older.WrittenBy != "0.1.0" {
 		t.Fatalf("error %v", err)
 	}
-	if want := "run 'nestbox uninstall --purge', then 'nestbox install'"; !strings.HasSuffix(err.Error(), want) ||
-		strings.Contains(err.Error(), "\n") {
-		t.Errorf("the error is not one line ending in what to do: %q", err)
+	for _, want := range []string{"0.1.0", "no release converts", "stays as it is", "move " + e.lay.Data + " away", "'nestbox install'"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not say %q: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "\n") || strings.Contains(err.Error(), "purge") || older.Code() != "data_too_old" {
+		t.Errorf("not one line, or it proposes to delete the data: %v (%s)", err, older.Code())
 	}
 	if after, _ := os.ReadFile(e.lay.DB()); !bytes.Equal(before, after) {
 		t.Error("the earlier build's database was changed")
@@ -823,7 +827,7 @@ func TestUninstallReadsAnEarlierBuildsDatabaseWithoutConvertingIt(t *testing.T) 
 	}
 }
 
-func TestACopyOfAnEarlierBuildIsNotPutInPlace(t *testing.T) {
+func TestADatabaseThatIsGoneWithACopyOfAnEarlierBuildIsRefusedToo(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	o := newEnv(t)
@@ -841,9 +845,9 @@ func TestACopyOfAnEarlierBuildIsNotPutInPlace(t *testing.T) {
 	if err := os.WriteFile(e.lay.DB(), []byte("not a database"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := e.open(t, 1, "0.2.0")
-	if d.Recovery().Kind != store.StartedEmpty {
-		t.Errorf("recovery %+v", d.Recovery())
+	var older *store.OlderError
+	if _, err := store.Open(e.lay, e.opts(1, "0.2.0")); !errors.As(err, &older) || older.Form != 0 {
+		t.Errorf("error %v", err)
 	}
 }
 

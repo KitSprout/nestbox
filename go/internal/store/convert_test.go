@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -293,7 +295,163 @@ func TestTheDeclaredFormIsLookedUpInTheDatabase(t *testing.T) {
 		t.Errorf("an earlier build's: %+v %v", f, err)
 	}
 	garbage(t, e.lay.DB())
-	if _, err := look(e.lay.Data); err == nil {
-		t.Error("a damaged database has a form")
+	if f, err := look(e.lay.Data); err != nil || f.Present {
+		t.Errorf("a damaged database without a copy: %+v %v", f, err)
+	}
+}
+
+// stateFiles are the files beside the database and its copies, by their paths.
+func stateFiles(t *testing.T, e *env) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(filepath.Dir(e.lay.DB()), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		out[p] = string(file(t, p))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// The ways a database can be gone.
+var gone = map[string]func(*testing.T, *env){
+	"missing": func(*testing.T, *env) {},
+	"empty": func(t *testing.T, e *env) {
+		garbage(t, e.lay.DB())
+		if err := os.Truncate(e.lay.DB(), 0); err != nil {
+			t.Fatal(err)
+		}
+	},
+	"damaged": func(t *testing.T, e *env) {
+		garbage(t, e.lay.DB())
+		garbage(t, e.lay.DB()+"-wal")
+	},
+}
+
+func TestADatabaseThatIsGoneIsNotStartedAnewWhereItsNewestCopyIsOfAnEarlierForm(t *testing.T) {
+	t.Parallel()
+	for name, lose := range gone {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			writeCopy(t, e, "daily-20261207-080000.db", 2, "of this form, from before")
+			writeCopy(t, e, "daily-20261209-080000.db", 1, "the newest whole one")
+			garbage(t, filepath.Join(e.lay.DBBackups(), "daily-20261210-080000.db"))
+			writeCopy(t, e, "daily-20261211-080000.db", 3, "of a later form")
+			lose(t, e)
+			before := stateFiles(t, e)
+
+			_, err := store.Open(e.lay, e.opts(2, "0.5.0"))
+			var older *store.OlderError
+			if !errors.As(err, &older) || older.Form != 1 || older.WrittenBy != "0.9.9" || older.Reader != 2 {
+				t.Fatalf("error %v", err)
+			}
+			if after := stateFiles(t, e); !maps.Equal(before, after) {
+				t.Errorf("the start changed what was there: %q, was %q", slices.Sorted(maps.Keys(after)), slices.Sorted(maps.Keys(before)))
+			}
+			if recs := e.sink.Find("store", "store.open", "db_older_form", ""); len(recs) != 1 {
+				t.Errorf("records %d", len(recs))
+			}
+		})
+	}
+}
+
+// What uninstall reads is the copy, put in place as it is.
+func TestUninstallReadsTheNewestCopyOfAnEarlierForm(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	writeCopy(t, e, "daily-20261209-080000.db", 1, "whole")
+	o := e.opts(2, "0.5.0")
+	o.AcceptOlder = true
+	d, err := store.Open(e.lay, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.Migrate(itemsForm2); err != nil {
+		t.Fatal(err)
+	}
+	if got := query(t, d, "SELECT name FROM items_list"); !slices.Equal(got, []string{"whole"}) || d.Recovery().Kind != store.Restored {
+		t.Errorf("rows %v, recovery %+v", got, d.Recovery())
+	}
+}
+
+func TestTheFormOfADatabaseThatIsGoneIsThatOfItsNewestCopy(t *testing.T) {
+	t.Parallel()
+	dd := decl.New("store")
+	store.Declare(dd)
+	look := dd.Formats()[0].Look
+	for name, lose := range gone {
+		e := newEnv(t)
+		lose(t, e)
+		if f, err := look(e.lay.Data); err != nil || f.Present {
+			t.Errorf("%s, no copy: %+v %v", name, f, err)
+		}
+		writeCopy(t, e, "daily-20261209-080000.db", 1, "whole")
+		writeCopy(t, e, "daily-20261211-080000.db", 3, "of a later form")
+		before := stateFiles(t, e)
+		if f, err := look(e.lay.Data); err != nil || f != (decl.Found{Present: true, Form: 1, WrittenBy: "0.9.9"}) {
+			t.Errorf("%s: %+v %v", name, f, err)
+		}
+		if !maps.Equal(before, stateFiles(t, e)) {
+			t.Errorf("%s: looking changed something", name)
+		}
+	}
+}
+
+func TestTheNewestCopyTakesThePlaceOfADatabaseThatIsGone(t *testing.T) {
+	t.Parallel()
+	for name, lose := range gone {
+		e := newEnv(t)
+		lose(t, e)
+		if c, err := store.TakeNewestCopy(e.lay); err != nil || c.Name != "" {
+			t.Errorf("%s, no copy: %+v %v", name, c, err)
+		}
+		writeCopy(t, e, "daily-20261209-080000.db", 1, "whole")
+		c, err := store.TakeNewestCopy(e.lay)
+		if err != nil || c.Name != "daily-20261209-080000.db" || !c.At.Equal(time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)) || c.Damaged != (name == "damaged") {
+			t.Errorf("%s: %+v %v", name, c, err)
+		}
+		r, err := store.OpenReadOnly(e.lay.DB(), 2)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := query(t, r, "SELECT name FROM items_list"); !slices.Equal(got, []string{"whole"}) {
+			t.Errorf("%s: rows %v", name, got)
+		}
+		r.Close()
+		if c, err := store.TakeNewestCopy(e.lay); err != nil || c.Name != "" {
+			t.Errorf("%s, a whole database: %+v %v", name, c, err)
+		}
+	}
+}
+
+// After a crash the log is there without its index: a snapshot has what it
+// holds, and changes neither the file nor the log.
+func TestASnapshotAfterACrashHoldsTheLogAndLeavesIt(t *testing.T) {
+	t.Parallel()
+	e, crashed := ofForm1(t), newEnv(t)
+	d := e.open(t, 1, "0.4.1")
+	exec(t, d, "INSERT INTO items_list (name) VALUES ('in the log')")
+	if err := os.MkdirAll(filepath.Dir(crashed.lay.DB()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, side := range []string{"", "-wal"} {
+		if err := os.WriteFile(crashed.lay.DB()+side, file(t, e.lay.DB()+side), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Close()
+	main, wal := file(t, crashed.lay.DB()), file(t, crashed.lay.DB()+"-wal")
+	got, err := store.Snapshot(ctx, crashed.lay.DB(), nil)
+	if err != nil || !bytes.Equal(got, file(t, e.lay.DB())) {
+		t.Errorf("the snapshot has not what the log holds: %v", err)
+	}
+	if !bytes.Equal(main, file(t, crashed.lay.DB())) || !bytes.Equal(wal, file(t, crashed.lay.DB()+"-wal")) {
+		t.Error("it changed the database or its log")
 	}
 }

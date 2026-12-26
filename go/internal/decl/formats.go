@@ -66,6 +66,8 @@ type Conversion interface {
 	// Tx is the one transaction the database is converted in; nil for a
 	// converter of another format.
 	Tx() *sql.Tx
+	// Place is the full path of a file in the data location, to name it.
+	Place(path string) string
 	// Read, Write and Remove work on files by their paths in the data
 	// location. A file that the copy neither holds nor names as absent is
 	// not written or removed, and that is an error.
@@ -100,6 +102,10 @@ func (f HostForm) TooNew() bool { return f.Present && f.Form > f.Reads }
 
 // TooOld: the form is older than those this program converts.
 func (f HostForm) TooOld() bool { return f.Present && f.Form < f.ConvertsFrom }
+
+// NeverConverted: the data is from before the first form, which no release
+// converts; there is no version to go to first.
+func (f HostForm) NeverConverted() bool { return f.Present && f.Form < 1 }
 
 // HostForms are the long-kept formats on this host.
 type HostForms []HostForm

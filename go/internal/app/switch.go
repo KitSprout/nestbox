@@ -272,16 +272,19 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 	if list == nil {
 		return fmt.Errorf("the copy of the data %s is not complete; nothing is converted", j.Set)
 	}
-	forms := formsIn(s.lay, s.decls)
-	if err := s.canConvert(forms); err != nil {
-		return err
-	}
 	c := &conversion{s: s, set: j.Set, saved: map[string]bool{}}
 	for _, f := range list.Files {
 		c.saved[f.Path] = true
 	}
 	for _, p := range list.Absent {
 		c.saved[p] = true
+	}
+	if err := s.takeCopy(c); err != nil {
+		return err
+	}
+	forms := formsIn(s.lay, s.decls)
+	if err := s.canConvert(forms); err != nil {
+		return err
 	}
 	database := false
 	for _, f := range forms {
@@ -319,6 +322,26 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 	return nil
 }
 
+// takeCopy puts the newest whole copy in place of a database that is missing or
+// damaged; what lay there is in the set. Without a copy a start does what it
+// does for such a database.
+func (s *switching) takeCopy(c *conversion) error {
+	if err := c.mayChange(databasePath); err != nil {
+		return err
+	}
+	t, err := store.TakeNewestCopy(s.lay)
+	if err != nil || t.Name == "" {
+		return err
+	}
+	how := "missing"
+	if t.Damaged {
+		how = "damaged"
+	}
+	c.Changed(databasePath, "", fmt.Sprintf("The database was %s. Its newest whole copy, %s of %s UTC, took its place; what was recorded "+
+		"after that is not in it.", how, t.Name, t.At.UTC().Format("2006-01-02 15:04")), true)
+	return s.point("the copy in place")
+}
+
 // canConvert refuses forms this program cannot bring to its own.
 func (s *switching) canConvert(forms decl.HostForms) error {
 	for _, f := range forms {
@@ -330,15 +353,15 @@ func (s *switching) canConvert(forms decl.HostForms) error {
 		return fmt.Errorf("the %s is in form %d, and nestbox %s reads up to %d", newer[0].Name, newer[0].Form, s.version, newer[0].Reads)
 	}
 	if older := forms.TooOld(); len(older) > 0 {
+		if older[0].NeverConverted() {
+			return &store.OlderError{WrittenBy: older[0].WrittenBy, Form: older[0].Form, Reader: store.Form, Data: s.lay.Data}
+		}
 		return fmt.Errorf("the %s is in form %d, and nestbox %s converts from %d on", older[0].Name, older[0].Form, s.version, older[0].ConvertsFrom)
 	}
 	return nil
 }
 
 func (s *switching) convertDatabase(ctx context.Context, c *conversion) error {
-	if err := c.mayChange(databasePath); err != nil {
-		return err
-	}
 	var mods []store.Module
 	for _, d := range s.decls {
 		if d.Module() != "store" && len(d.Migrations()) > 0 {
@@ -411,6 +434,8 @@ func (c *conversion) Tx() *sql.Tx { return c.tx }
 func (c *conversion) place(path string) string {
 	return filepath.Join(c.s.lay.Data, filepath.FromSlash(path))
 }
+
+func (c *conversion) Place(path string) string { return c.place(path) }
 
 func (c *conversion) Read(path string) ([]byte, bool, error) { return fsx.ReadIfExists(c.place(path)) }
 

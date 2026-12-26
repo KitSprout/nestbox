@@ -1,7 +1,6 @@
 package app
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -81,7 +80,7 @@ func convertCopy(c decl.Conversion, f settings.File) ([]byte, error) {
 	c.Count(path, settings.Count(old))
 	next, err := nextForm(old)
 	if err != nil {
-		c.Changed(path, "", "It does not read ("+err.Error()+") and stays as it is.", true)
+		c.Changed(path, "", f.Name()+" could not be read ("+err.Error()+") and stays as it is.", true)
 		return old, nil
 	}
 	if err := c.Write(copyPath(settings.FormerCopy(f, 1)), old); err != nil {
@@ -102,7 +101,7 @@ func convertFile(c decl.Conversion, reg *settings.Registry, f settings.File, cop
 	c.Count(path, settings.Count(old))
 	next, err := nextForm(old)
 	if err != nil && copies[f] == nil {
-		c.Changed(path, "", "It does not read ("+err.Error()+") and stays as it is.", true)
+		c.Changed(path, "", f.Name()+" could not be read ("+err.Error()+") and stays as it is.", true)
 		return nil
 	}
 	why := ""
@@ -118,8 +117,8 @@ func convertFile(c decl.Conversion, reg *settings.Registry, f settings.File, cop
 	if err := c.Write(kept, old); err != nil {
 		return err
 	}
-	c.Changed(path, "", "It did not read ("+why+"). The settings in force took its place, and it is kept as "+
-		filepath.FromSlash(kept)+".", true)
+	c.Changed(path, "", f.Name()+" could not be read ("+why+"). The settings in force took its place; the file is kept as "+
+		c.Place(kept)+".", true)
 	return c.Write(path, copies[f])
 }
 
@@ -139,5 +138,8 @@ func unread(reg *settings.Registry, f settings.File, content []byte, copies map[
 	if i < 0 {
 		return ""
 	}
-	return rep.Problems[i].String()
+	if p := rep.Problems[i]; p.Key != "" {
+		return p.Key + ": " + p.Reason
+	}
+	return rep.Problems[i].Reason
 }

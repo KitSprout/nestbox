@@ -44,6 +44,11 @@ func (s *switching) backup(ctx context.Context, j *switchlog.Journal) error {
 	if err := fsx.EnsureDir(s.lay.BackupSet(j.Set)); err != nil {
 		return err
 	}
+	// What lies beside the database, read before anything opens it.
+	sides, err := s.databaseSides()
+	if err != nil {
+		return err
+	}
 	l := &switchlog.List{ID: j.Set, WrittenBy: s.version, Formats: map[string]int{},
 		Versions: switchlog.Versions{Nestbox: j.From, Extensions: map[string]string{}}}
 	forms := formsIn(s.lay, s.decls)
@@ -60,19 +65,8 @@ func (s *switching) backup(ctx context.Context, j *switchlog.Journal) error {
 	if err := s.point("copying the database"); err != nil {
 		return err
 	}
-	db, err := store.Snapshot(ctx, s.lay.DB(), func(tx *sql.Tx) (err error) {
-		l.Versions.ClaudeCode, err = claudever.InUse(tx)
+	if err := s.saveDatabase(ctx, l, sides); err != nil {
 		return err
-	})
-	switch {
-	case errors.Is(err, store.ErrMissing):
-		l.Absent = append(l.Absent, databasePath)
-	case err != nil:
-		return err
-	default:
-		if err := s.save(l, databasePath, db); err != nil {
-			return err
-		}
 	}
 	if err := s.point("copying the files"); err != nil {
 		return err
@@ -104,6 +98,60 @@ func (s *switching) backup(ctx context.Context, j *switchlog.Journal) error {
 	}
 	l.At = switchlog.At(s.clk.Now())
 	return switchlog.WriteList(s.lay.BackupSet(j.Set), l)
+}
+
+// saveDatabase saves the database as one file that holds its log. One that is
+// damaged or missing is saved as it is, with the files beside it: the copy that
+// takes its place in the conversion is gone when the set is put back.
+func (s *switching) saveDatabase(ctx context.Context, l *switchlog.List, sides map[string][]byte) error {
+	inUse := func(tx *sql.Tx) (err error) {
+		l.Versions.ClaudeCode, err = claudever.InUse(tx)
+		return err
+	}
+	db, err := store.Snapshot(ctx, s.lay.DB(), inUse)
+	if err == nil {
+		return s.save(l, databasePath, db)
+	}
+	if !errors.Is(err, store.ErrMissing) && !store.Damaged(err) {
+		return err
+	}
+	l.Versions.ClaudeCode = ""
+	if c := store.NewestCopy(s.lay); c != "" {
+		if _, err := store.Snapshot(ctx, c, inUse); err != nil {
+			return err
+		}
+	}
+	db, ok, err := fsx.ReadIfExists(s.lay.DB())
+	if err != nil {
+		return err
+	}
+	if !ok {
+		l.Absent = append(l.Absent, databasePath)
+	} else if err := s.save(l, databasePath, db); err != nil {
+		return err
+	}
+	for _, p := range slices.Sorted(maps.Keys(sides)) {
+		if err := s.save(l, p, sides[p]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// databaseSides are the contents of the files SQLite keeps beside the
+// database, by their paths.
+func (s *switching) databaseSides() (map[string][]byte, error) {
+	out := map[string][]byte{}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		b, ok, err := fsx.ReadIfExists(s.lay.DB() + suffix)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out[databasePath+suffix] = b
+		}
+	}
+	return out, nil
 }
 
 func (s *switching) place(p string) string { return filepath.Join(s.lay.Data, filepath.FromSlash(p)) }

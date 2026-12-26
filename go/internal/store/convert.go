@@ -5,23 +5,34 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 )
+
+// thereAt is ErrMissing for a database that is missing or an empty file, which
+// SQLite would take for a new one.
+func thereAt(path string) error {
+	fi, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && fi.Size() == 0 {
+		return fmt.Errorf("%w: %s", ErrMissing, path)
+	}
+	return err
+}
 
 // openAny opens the database at path for writing whatever its form; a missing
 // or empty file is ErrMissing. The keys between tables are not enforced: a
 // conversion makes tables anew, and dropping one would else empty those that
 // name it.
 func openAny(path string) (*sql.DB, error) {
-	if fi, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) || err == nil && fi.Size() == 0 {
-		return nil, fmt.Errorf("%w: %s", ErrMissing, path)
-	} else if err != nil {
+	if err := thereAt(path); err != nil {
 		return nil, err
 	}
 	s, err := openSQL("file:" + path + "?_pragma=busy_timeout(5000)&_pragma=synchronous(FULL)")
@@ -31,11 +42,57 @@ func openAny(path string) (*sql.DB, error) {
 	return s, nil
 }
 
-// look finds the form of the database in the data location data.
+// sqliteMagic begins every file of a database.
+const sqliteMagic = "SQLite format 3\x00"
+
+// openWhole opens the database at path, of any form, only for reading: neither
+// the file nor its write-ahead log is changed. A missing or empty file is
+// ErrMissing, one that is not whole a damage (Damaged).
+func openWhole(path string) (*sql.DB, error) {
+	if err := thereAt(path); err != nil {
+		return nil, err
+	}
+	// Looked at first, since SQLite makes files beside even what is no database.
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	head := make([]byte, len(sqliteMagic))
+	_, err = io.ReadFull(f, head)
+	f.Close()
+	if err != nil || string(head) != sqliteMagic {
+		return nil, fmt.Errorf("database %s: %w: it is not a database", path, errIntegrity)
+	}
+	s, err := openSQL("file:" + path + "?mode=ro&_pragma=busy_timeout(5000)")
+	if err == nil {
+		if err = quickCheck(s); err != nil {
+			s.Close()
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("database %s: %w", path, err)
+	}
+	return s, nil
+}
+
+// Damaged says whether err of Snapshot means that the database's file itself is
+// damaged, as opposed to a fault around it.
+func Damaged(err error) bool { return damaged(err) }
+
+// isGone: there is no whole database, so its newest copy counts.
+func isGone(err error) bool { return errors.Is(err, ErrMissing) || damaged(err) }
+
+// look finds the form of the database in the data location data; where that is
+// missing or damaged, the form of its newest whole copy, which takes its place.
 func look(data string) (decl.Found, error) {
-	s, err := openAny(layout.Layout{Data: data}.DB())
-	if errors.Is(err, ErrMissing) {
-		return decl.Found{}, nil
+	lay := layout.Layout{Data: data}
+	found := func(rows map[string]schemaRow) decl.Found {
+		return decl.Found{Present: len(rows) > 0, Form: formOf(rows), WrittenBy: rows[storeModule].writtenBy}
+	}
+	s, err := openWhole(lay.DB())
+	if isGone(err) {
+		c, _ := newestCopy(lay.DBBackups(), Form)
+		return found(c.rows), nil
 	}
 	if err != nil {
 		return decl.Found{}, err
@@ -45,22 +102,63 @@ func look(data string) (decl.Found, error) {
 	if err != nil {
 		return decl.Found{}, err
 	}
-	return decl.Found{Present: len(rows) > 0, Form: formOf(rows), WrittenBy: rows[storeModule].writtenBy}, nil
+	return found(rows), nil
+}
+
+// NewestCopy is the path of the newest whole copy of the database that this
+// program can read or convert; "" when there is none.
+func NewestCopy(lay layout.Layout) string {
+	c, _ := newestCopy(lay.DBBackups(), Form)
+	return c.path
+}
+
+// TakenCopy is the copy that took the place of a database; Name is "" where
+// none did.
+type TakenCopy struct {
+	Name    string
+	At      time.Time // when the copy was written
+	Damaged bool      // the database was damaged, not missing
+}
+
+// TakeNewestCopy puts the newest whole copy in place of a missing or damaged
+// database. Nothing is set aside: the caller has saved what is there. A whole
+// database stays, and so does what is there when there is no such copy.
+func TakeNewestCopy(lay layout.Layout) (TakenCopy, error) {
+	s, err := openWhole(lay.DB())
+	if err == nil {
+		return TakenCopy{}, s.Close()
+	}
+	if !isGone(err) {
+		return TakenCopy{}, err
+	}
+	hurt := damaged(err)
+	c, ok := newestCopy(lay.DBBackups(), Form)
+	if !ok {
+		return TakenCopy{}, nil
+	}
+	b, err := os.ReadFile(c.path)
+	if err != nil {
+		return TakenCopy{}, err
+	}
+	for _, suffix := range sideSuffixes { // of the file that is replaced
+		if err := os.Remove(lay.DB() + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return TakenCopy{}, err
+		}
+	}
+	return TakenCopy{Name: filepath.Base(c.path), At: copyTime(c.path), Damaged: hurt}, fsx.WriteFile(lay.DB(), b, layout.FileMode)
 }
 
 // Snapshot is the database at path, of any form, as the bytes of one file that
 // holds what its write-ahead log holds too; a missing or empty file is
-// ErrMissing, a damaged one an error. Read gives the caller the database it was
+// ErrMissing, a damaged one an error (Damaged). Neither the file nor its log is
+// changed. Read gives the caller the database it was
 // taken from, for what is to be known of it; nil: nothing.
 func Snapshot(ctx context.Context, path string, read func(*sql.Tx) error) ([]byte, error) {
-	s, err := openAny(path)
+	s, err := openWhole(path)
 	if err != nil {
 		return nil, err
 	}
 	defer s.Close()
-	if err := quickCheck(s); err != nil {
-		return nil, fmt.Errorf("database %s: %w", path, err)
-	}
 	if read != nil {
 		tx, err := s.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
@@ -215,7 +313,7 @@ func CopyNow(path, dir string, clk clock.Clock, reader int) (name string, err er
 	if name, err = d.dailyCopy(); err != nil {
 		return "", err
 	}
-	if !usableCopy(filepath.Join(dir, name), reader) {
+	if rows, ok := readCopy(filepath.Join(dir, name)); !ok || guard(rows, reader) != nil {
 		return "", fmt.Errorf("the copy %s cannot be read", name)
 	}
 	return name, nil

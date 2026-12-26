@@ -94,24 +94,34 @@ func (e *NewerError) Error() string {
 		e.WrittenBy, e.MinReader, e.Reader)
 }
 
-// OlderError says the database is of an earlier form than this program's:
-// nothing of it is read or written until a switch of versions has converted
-// it. Its text is the one line a person is shown.
+// OlderError says the stored data is of an earlier form than this program's:
+// the database, or, where that is missing or damaged, its newest whole copy.
+// Nothing of it is read, written or started anew until a switch of versions has
+// converted it. Its text is the one line a person is shown.
 type OlderError struct {
 	WrittenBy string // the nestbox version that last wrote the store's own form
-	// Form is the database's form; 0 for one of an earlier build that used
-	// other names, which nothing converts.
+	// Form is the data's form; 0 for that of an earlier build that used other
+	// names, which no release converts.
 	Form   int
-	Reader int // this program's reader version
+	Reader int    // this program's reader version
+	Data   string // the data location
 }
 
 func (e *OlderError) Error() string {
 	if e.Form < firstReader {
-		return "the data location was written by an earlier build of nestbox, which used other names; " +
-			"run 'nestbox uninstall --purge', then 'nestbox install'"
+		return fmt.Sprintf("the data location was written by nestbox %s, which used other names; no release converts this data, "+
+			"and it stays as it is. To begin anew, move %s away and run 'nestbox install'", e.WrittenBy, e.Data)
 	}
 	return fmt.Sprintf("the database was written by nestbox %s in form %d, and this nestbox uses form %d; "+
 		"run 'nestbox install' to convert it", e.WrittenBy, e.Form, e.Reader)
+}
+
+// Code is the reason as programs read it.
+func (e *OlderError) Code() string {
+	if e.Form < firstReader {
+		return "data_too_old"
+	}
+	return "database_older"
 }
 
 // RecoveryKind is what Open did about a missing or damaged file.
@@ -141,10 +151,11 @@ type Recovery struct {
 }
 
 // Open opens the database of lay for writing, as the warden does at start.
-// A damaged file is set aside and replaced by the newest copy it can read
-// (one of another form is skipped), or by an empty database; a
+// A damaged file is set aside and replaced by the newest whole copy
+// (one of a later form is skipped), or by an empty database where there is none; a
 // missing or empty file likewise when copies or nestbox's settings files show
-// this is not a first start. A database of a newer form is returned as a
+// this is not a first start. Where that copy is of an earlier form, nothing is
+// set aside or started anew: it is an *OlderError, as such a database is. A database of a newer form is returned as a
 // *NewerError, one of an earlier form as an *OlderError, and left untouched: no
 // copy is used in its place. Any other fault (no permission, a full disk, a
 // busy file) is an error and nothing is moved. The store's own table is made
@@ -154,6 +165,7 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		o.Clock = clock.Real()
 	}
 	path, backups := lay.DB(), lay.DBBackups()
+	refuse := func(err error) (*DB, error) { return nil, o.refused(err, lay.Data) }
 	if err := fsx.EnsureDir(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
@@ -166,7 +178,7 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	case errors.Is(err, fs.ErrNotExist), err == nil && fi.Size() == 0: // SQLite takes an empty file for a new database
 		if notFirstStart(lay, o.SettingsMayPrecede) {
 			if rec, err = restore(path, backups, o, Missing, nil); err != nil {
-				return nil, err
+				return refuse(err)
 			}
 		}
 	case err != nil:
@@ -191,7 +203,7 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 			return nil, fmt.Errorf("database %s: %w", path, err)
 		}
 		if rec, err = restore(path, backups, o, Corrupt, side); err != nil {
-			return nil, err
+			return refuse(err)
 		}
 	}
 	d, err := openWriter(path)
@@ -215,16 +227,7 @@ func finish(s *sql.DB, path, backups string, o Options, rec Recovery) (*DB, erro
 		d.older = true
 	} else if err != nil {
 		s.Close()
-		if errors.As(err, &older) {
-			o.Log.Warn("store.open", "db_older_form", "the database is of an earlier form; it is left as it is",
-				"written_by", older.WrittenBy, "form", older.Form, "reader", older.Reader)
-		}
-		var ne *NewerError
-		if errors.As(err, &ne) {
-			o.Log.Warn("store.open", "db_newer_reader", "the database was written for a newer nestbox; it is left as it is",
-				"module", ne.Module, "written_by", ne.WrittenBy, "min_reader", ne.MinReader, "reader", ne.Reader)
-		}
-		return nil, err
+		return nil, o.refused(err, filepath.Dir(filepath.Dir(path)))
 	}
 	d.existed = len(rows) > 0
 	if d.form = formOf(rows); !d.existed {
@@ -255,6 +258,23 @@ func finish(s *sql.DB, path, backups string, o Options, rec Recovery) (*DB, erro
 			"cause", rec.Cause.String(), "reason", rec.Reason)
 	}
 	return d, nil
+}
+
+// refused logs the form for which the data location data is left as it is, and
+// gives err with that place in it; any other error as it is.
+func (o Options) refused(err error, data string) error {
+	var older *OlderError
+	if errors.As(err, &older) {
+		older.Data = data
+		o.Log.Warn("store.open", "db_older_form", "the database is of an earlier form; it is left as it is",
+			"written_by", older.WrittenBy, "form", older.Form, "reader", older.Reader)
+	}
+	var ne *NewerError
+	if errors.As(err, &ne) {
+		o.Log.Warn("store.open", "db_newer_reader", "the database was written for a newer nestbox; it is left as it is",
+			"module", ne.Module, "written_by", ne.WrittenBy, "min_reader", ne.MinReader, "reader", ne.Reader)
+	}
+	return err
 }
 
 // notFirstStart: a missing database is a loss, not a first start, when
@@ -322,8 +342,10 @@ func OpenReadOnly(path string, reader int) (*DB, error) {
 	if err == nil {
 		err = guard(rows, reader)
 	}
-	if older := (*OlderError)(nil); errors.As(err, &older) && older.Form >= firstReader {
-		err = nil
+	if older := (*OlderError)(nil); errors.As(err, &older) {
+		if older.Data = filepath.Dir(filepath.Dir(path)); older.Form >= firstReader {
+			err = nil
+		}
 	}
 	if err != nil {
 		s.Close()
