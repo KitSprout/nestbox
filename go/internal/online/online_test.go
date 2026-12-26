@@ -626,6 +626,19 @@ func TestAServiceThatRegistersSecondsAfterItStartedIsOnlineWithoutWaitingForTheR
 	f.wantState("a", StateOnline, "")
 }
 
+func TestTheVariableThatTurnsFeatureFlagsOffIsNamedAsWhatStopsRemoteControl(t *testing.T) {
+	t.Parallel()
+	w := &world{env: []string{"DISABLE_GROWTHBOOK=1"}}
+	f := newFixture(t, w)
+	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
+	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
+	f.h.Advance(onlineWait + signalInterval)
+	f.wantState("a", StateNeedsAction, reasonRCEnv)
+	if ev := f.open(events.CodeFolderNeedsAction.Name(), "a"); len(ev) != 1 || !strings.Contains(ev[0].What, "DISABLE_GROWTHBOOK") {
+		t.Fatalf("events %+v", ev)
+	}
+}
+
 func TestARemoteControlVariableHoldsTheFolderNamingItUntilItIsLeftOut(t *testing.T) {
 	t.Parallel()
 	w := &world{env: []string{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}}
