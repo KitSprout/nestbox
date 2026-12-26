@@ -205,7 +205,7 @@ Each entry of `subscribe` is `{kind, run, from?, label?, timeout?}`. Nestbox run
 
 | `kind` | The item |
 | --- | --- |
-| `message` | a message a session sent to it, with Nestbox's tool `send` and the address `extension:<name>`. The tool shows Claude the extension's `brief`, so say there what a message to it should hold |
+| `message` | a message a session sent to it, with Nestbox's tool `inbox_send` and the address `extension:<name>`. The tool shows Claude the extension's `brief`, so say there what a message to it should hold |
 | `reply` | a session's reply to a message of its own |
 | `status` | how a message of its own ended: `skipped`, `expired`, or `done` without a reply |
 

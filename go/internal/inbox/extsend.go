@@ -73,7 +73,7 @@ func (m *Module) apiSend(call *core.Call) {
 		return
 	}
 	if strings.TrimSpace(a.Text) == "" {
-		badArgs(call, "A message needs a text.")
+		badArgs(call, "A message needs text.")
 		return
 	}
 	if a.Handling != "" && a.Handling != extension.HandlingData {
