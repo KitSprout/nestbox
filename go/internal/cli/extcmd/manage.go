@@ -26,7 +26,7 @@ func List(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, "The extensions cannot be shown", err)
 	}
 	code := r.ShowList(c, data)
-	if _, verbose := p.Flags["v"]; verbose && code == api.ExitOK && !r.JSON && !r.Quiet {
+	if r.Verbose && code == api.ExitOK && !r.JSON && !r.Quiet {
 		services(r, l)
 	}
 	return code

@@ -1,0 +1,26 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "total": 2,
+  "truncated": false,
+  "recording": {
+    "on": true,
+    "retention": "90d"
+  },
+  "rows": [
+    {
+      "folder": "web",
+      "state": "online",
+      "reason": null,
+      "since": "2026-12-31T09:00:00Z",
+      "until": null
+    },
+    {
+      "folder": "web",
+      "state": "down",
+      "reason": "unreachable",
+      "since": "2026-12-31T08:00:00Z",
+      "until": "2026-12-31T09:00:00Z"
+    }
+  ]
+}

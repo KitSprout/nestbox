@@ -244,7 +244,7 @@ type ListedReport struct {
 	Every   string     `json:"every" doc:"live, with each reading of the usage, or the interval it is given at, such as 1h"`
 	TakenAt *time.Time `json:"taken_at" doc:"when the last one was taken"`
 	NextAt  *time.Time `json:"next_at" doc:"when the next one is due, or tried again"`
-	Reason  string     `json:"reason" doc:"why the last one was not taken, empty when it was"`
+	Reason  string     `json:"reason" doc:"why the last one was not taken; null when it was" is:"text or null"`
 }
 
 // listedReport is nil when the extension asks for no report.

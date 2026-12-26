@@ -1,0 +1,92 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "total": 6,
+  "truncated": false,
+  "rows": [
+    {
+      "id": "evt-9",
+      "code": "folder_down",
+      "kind": "action",
+      "folder": "web",
+      "what": "The folder is offline.",
+      "todo": "Look at its log.",
+      "needs_user": true,
+      "state": "open",
+      "created_at": "2026-12-31T09:00:00Z",
+      "updated_at": "2026-12-31T09:05:00Z",
+      "closed_at": null,
+      "marked_by": null
+    },
+    {
+      "id": "evt-8",
+      "code": "disk_low",
+      "kind": "action",
+      "folder": null,
+      "what": "Free disk 9%.",
+      "todo": "Free some space.",
+      "needs_user": false,
+      "state": "acknowledged",
+      "created_at": "2026-12-31T08:00:00Z",
+      "updated_at": "2026-12-31T08:05:00Z",
+      "closed_at": "2026-12-31T08:05:00Z",
+      "marked_by": "studio/entry/1"
+    },
+    {
+      "id": "evt-7",
+      "code": "disk_low",
+      "kind": "action",
+      "folder": null,
+      "what": "Free disk 9%.",
+      "todo": "Free some space.",
+      "needs_user": false,
+      "state": "closed",
+      "created_at": "2026-12-30T08:00:00Z",
+      "updated_at": "2026-12-30T08:05:00Z",
+      "closed_at": "2026-12-30T08:05:00Z",
+      "marked_by": null
+    },
+    {
+      "id": "evt-6",
+      "code": "folder_restarted",
+      "kind": "record",
+      "folder": "unknown",
+      "what": "Restarted.",
+      "todo": null,
+      "needs_user": false,
+      "state": "record",
+      "created_at": "2026-12-30T07:00:00Z",
+      "updated_at": "2026-12-30T07:00:00Z",
+      "closed_at": null,
+      "marked_by": null
+    },
+    {
+      "id": "evt-5",
+      "code": "later_code",
+      "kind": "unknown",
+      "folder": null,
+      "what": "later_code",
+      "todo": null,
+      "needs_user": false,
+      "state": "unknown",
+      "created_at": "2026-12-30T06:00:00Z",
+      "updated_at": "2026-12-30T06:00:00Z",
+      "closed_at": null,
+      "marked_by": null
+    },
+    {
+      "id": "evt-4",
+      "code": "disk_low",
+      "kind": "action",
+      "folder": null,
+      "what": "Free disk 9%.",
+      "todo": "Free some space.",
+      "needs_user": false,
+      "state": "acknowledged",
+      "created_at": "2026-12-29T08:00:00Z",
+      "updated_at": "2026-12-29T08:05:00Z",
+      "closed_at": "2026-12-29T08:05:00Z",
+      "marked_by": "cse_9"
+    }
+  ]
+}

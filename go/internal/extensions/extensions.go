@@ -38,7 +38,8 @@ func (*Module) Declare(d *decl.Decl) {
 		},
 		Synopsis: "nestbox extensions [-v]",
 		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add each background service's last lines, or how it last ended"}},
-		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Listing{},
+		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Listing{}, Schema: 2,
+		Verbose: []string{"rows.docs", "rows.commands.help", "rows.service.last_end.lines"},
 		JSONNote: "The commands are given with their arguments, options and columns, so that another program can offer " +
 			"their queries and lay out the rows: `nestbox <name> <command> --json` answers with `rows`, each row holding " +
 			"the columns, or, for a command without `output`, with `text`.",
@@ -77,7 +78,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox extensions available", Doc: "List the extensions that nestbox extensions add takes by name."},
 		},
 		Synopsis: "nestbox extensions available",
-		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Available{},
+		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Available{}, Schema: 2,
 		Help: "List the extensions this version of nestbox adds by name, each with what it is for. The list only points to " +
 			"each one's own repository; any other extension is added by its address or its folder.",
 		List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{

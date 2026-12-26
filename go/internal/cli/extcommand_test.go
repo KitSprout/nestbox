@@ -46,7 +46,7 @@ func demo(t *testing.T, allowed map[string]extension.Allowed) console.Env {
 		Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
 		t.Fatal(err)
 	}
-	return console.Env{Decls: extensionDecls(), Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600),
+	return console.Env{Decls: extensionDecls(), Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600), Host: func() string { return "studio" },
 		Getwd: func() (string, error) { return home, nil }, Signals: func() (<-chan os.Signal, func()) { return make(chan os.Signal), func() {} }}
 }
 
@@ -152,7 +152,7 @@ func TestTheHelpGrowsWithAnExtension(t *testing.T) {
 			t.Errorf("help of one with docs %s:\n%s", docs, out)
 		}
 		full := strings.Replace(want, "~", env.Layout.Home, 1)
-		if _, out, _ := runDemo(env, "extensions", "--json"); !strings.Contains(out, `"docs": "`+full+`"`) || !strings.Contains(out, `"reason": "\"watch\" is turned off`) {
+		if _, out, _ := runDemo(env, "extensions", "--json", "--verbose"); !strings.Contains(out, `"docs": "`+full+`"`) || !strings.Contains(out, `"reason": "\"watch\" is turned off`) {
 			t.Errorf("the listing of one with docs %s:\n%s", docs, out)
 		}
 	}

@@ -1,0 +1,66 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "id": "msg-1",
+  "kind": "message",
+  "source": {
+    "type": "session",
+    "id": "cse_1",
+    "address": "studio/entry/1"
+  },
+  "target": {
+    "type": "folder",
+    "address": "studio/web"
+  },
+  "body": "Build it again.\nAll of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. ",
+  "created_at": "2026-12-31T09:00:00Z",
+  "reply_to": null,
+  "labels": [
+    "ci"
+  ],
+  "expires_at": "2027-01-01T09:00:00Z",
+  "source_msg_id": "own-1",
+  "handling": "data",
+  "ended": null,
+  "state": "in_progress",
+  "state_changed_at": "2026-12-31T09:02:00Z",
+  "claimed_by": "studio/web/1",
+  "claimed_at": "2026-12-31T09:02:00Z",
+  "read_by": [
+    "studio/web/1",
+    "cse_gone"
+  ],
+  "target_removed": false,
+  "history": [
+    {
+      "at": "2026-12-31T09:00:00Z",
+      "action": "written",
+      "by": "studio/entry/1",
+      "state": null,
+      "note": null
+    },
+    {
+      "at": "2026-12-31T09:02:00Z",
+      "action": "state",
+      "by": "studio/web/1",
+      "state": "in_progress",
+      "note": null
+    }
+  ],
+  "from": "studio/entry/1",
+  "from_title": "setup",
+  "to": "studio/web",
+  "text": "Build it again. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please.",
+  "next": null,
+  "held": null,
+  "held_until": null,
+  "text_truncated": false,
+  "replies": [
+    {
+      "id": "msg-2",
+      "from": "extension:notes",
+      "at": "2026-12-31T09:10:00Z",
+      "text": "Done."
+    }
+  ]
+}

@@ -14,13 +14,13 @@ import (
 
 // StateReply is nestbox backup: where, when and how the last run went.
 type StateReply struct {
-	Destination string     `json:"destination" doc:"the folder the backups go to; empty when backups are off"`
+	Destination string     `json:"destination" doc:"the folder the backups go to; null when backups are off" is:"text or null"`
 	Schedule    string     `json:"schedule" doc:"the time of day they run, in the host's zone"`
 	KeepCount   int        `json:"keep_count" doc:"how many of the newest runs are kept whatever their age"`
 	KeepAge     string     `json:"keep_age" doc:"how old a run beside those may get"`
 	Running     bool       `json:"running" doc:"whether one runs now"`
 	Next        time.Time  `json:"next_at,omitzero" doc:"when the next one runs"`
-	Last        *runRecord `json:"last,omitempty" doc:"the last run; absent before the first"`
+	Last        *runRecord `json:"last,omitempty" doc:"the last run; null before the first"`
 }
 
 // RunReply is the answer of backup_now.

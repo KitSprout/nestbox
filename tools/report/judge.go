@@ -140,8 +140,8 @@ func judge(s *sources, now time.Time) *page {
 	p := &page{Missing: append([]string{}, s.missing...)}
 	p.Head = fmt.Sprintf("Made %s, covering %s to now.", now.Format("2006-01-02 15:04 (-07:00)"), s.from.In(now.Location()).Format("2006-01-02 15:04"))
 	if s.status != nil {
-		h := s.status.Host
-		p.Head = fmt.Sprintf("%s, nestbox %s, Claude Code %s. %s", h.Name, h.Version, h.Claude.Version, p.Head)
+		h := s.status
+		p.Head = fmt.Sprintf("%s, nestbox %s, Claude Code %s. %s", h.Host, h.Version, h.Claude.Version, p.Head)
 	}
 	p.Aspects = []aspect{judgeUse(p, s, now), judgeSpeed(p, s), judgeResources(p, s), judgeTests(p, s)}
 	return p
@@ -221,10 +221,10 @@ func judgeUse(p *page, s *sources, now time.Time) aspect {
 	if s.events != nil {
 		open, recorded := 0, 0
 		for _, e := range s.events {
-			if e.EndedAt == "" && e.Kind != "record" {
+			if e.ClosedAt == "" && e.Kind != "record" {
 				open++
 			}
-			if !e.StartedAt.Before(s.from) {
+			if !e.CreatedAt.Before(s.from) {
 				recorded++
 			}
 		}
@@ -245,7 +245,7 @@ var notOnline = []string{"starting", "down", "needs_action", "missing"}
 
 // clip is the part of a state inside the time looked at.
 func clip(st folderState, since, now time.Time) (from, to time.Time, ok bool) {
-	from, to = st.From, now
+	from, to = st.Since, now
 	if st.Until != nil {
 		to = *st.Until
 	}
@@ -384,7 +384,7 @@ func judgeResources(p *page, s *sources) aspect {
 	diskTile := tile{"Disk", megabytes(total), "the whole data location"}
 	if s.status != nil {
 		for _, f := range s.status.Folders {
-			r.Memory = append(r.Memory, bar{"Claude Code: " + f.Short, f.MemoryMB, false})
+			r.Memory = append(r.Memory, bar{"Claude Code: " + f.Folder, f.MemoryMB, false})
 		}
 	}
 	if len(s.own) == 0 {

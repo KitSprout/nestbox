@@ -65,14 +65,14 @@ type HistoryReply struct {
 	Truncated bool      `json:"truncated" doc:"whether rows were left out at the limit"`
 	Total     int       `json:"total" doc:"how many rows match, those left out included"`
 	Recording Recording `json:"recording" doc:"the settings of this record"`
-	Days      []DayRow  `json:"days" doc:"the rows, newest day first"`
+	Days      []DayRow  `json:"days" as:"rows" doc:"the rows, newest day first"`
 }
 
 // Recording is the record's settings: whether it is on and how long rows are
 // kept ("off" keeps them).
 type Recording struct {
 	On        bool   `json:"on" doc:"whether the record is kept"`
-	Retention string `json:"retention" doc:"how long rows are kept, or off"`
+	Retention string `json:"retention" doc:"how long rows are kept; null when they are not deleted" is:"text or null" words:"off="`
 }
 
 // DayRow is one folder's day. Unplanned restarts are those of a service that

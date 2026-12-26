@@ -39,8 +39,8 @@ type ContextUse struct {
 	// local records: the last reply's time and the lifetime in use
 	// (CacheTTL, in seconds). Null when the lifetime is unknown or the
 	// session is not active.
-	CacheUntil *time.Time `json:"cache_until" doc:"when the prompt cache runs out, estimated"`
-	CacheTTL   *int64     `json:"cache_ttl" doc:"the cache's lifetime in seconds"`
+	CacheUntil *time.Time `json:"cache_until" as:"cache_expires_at" doc:"when the prompt cache runs out, estimated"`
+	CacheTTL   *int64     `json:"cache_ttl" as:"cache_ttl_seconds" doc:"the cache's lifetime in seconds"`
 }
 
 // contextText is the context as the sessions tables write it: the tokens in

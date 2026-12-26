@@ -60,7 +60,7 @@ func (l *live) turnSteps() []step {
 			"  " + turnPrompts[n-1],
 			fmt.Sprintf("in the Claude app find it by the Remote Control environment %s/%s, not by its title, which can change after its first prompt",
 				l.cfg.HostName, folder),
-			fmt.Sprintf("wait: %s sessions --folder %s --json every %s, up to %s, until a session of %s has more turns than in the",
+			fmt.Sprintf("wait: %s sessions --folder %s --verbose --json every %s, up to %s, until a session of %s has more turns than in the",
 				l.p.Bin, folder, turnPoll, l.cfg.TurnWait, folder),
 			"  list read when the folder's previous turn ended (for its first turn: when the turn steps began), or a model reply",
 			"  after it, and its activity is idle",
@@ -102,8 +102,8 @@ func (l *live) turnSteps() []step {
 				"  "+l.p.Bin+" inbox --folder "+workName+" lists it; without it the step fails with the session's last reply")},
 		{name: "turn 4: " + workName + " reads the message and replies", action: (*live).turnReply,
 			plan: append(wait(4, workName, "a session of "+workName+" (a new one when none is listed)",
-				"inbox --all --json holds a reply to the message of turn 3 from a session of "+workName),
-				"check: "+l.p.Bin+" inbox --all --json: the message is no longer unread; a reply "+pongText+" from a session of "+
+				"inbox --all --verbose --json holds a reply to the message of turn 3 from a session of "+workName),
+				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is no longer unread; a reply "+pongText+" from a session of "+
 					workName+" has reply_to the message's id;",
 				"  "+l.p.Bin+" inbox --all lists both; without them the step fails with the session's last reply",
 				"check, with --model: "+l.p.Bin+" sessions <address> --json: the session's model names the model given")},
@@ -114,15 +114,15 @@ func (l *live) turnSteps() []step {
 				"  "+l.p.Bin+" inbox --folder "+mailName+" lists it; without it the step fails with the session's last reply")},
 		{name: "turn 6: a session of " + mailName + " gets the message at its turn's start", action: (*live).turnDelivered,
 			plan: append(wait(6, mailName, "a session of "+mailName+" (a new one when none is listed)",
-				"the history of "+mailText+" in inbox --all --json has a delivered step by a session of "+mailName),
-				"check: "+l.p.Bin+" inbox --all --json: the message is read, read by that session, and its history has a delivered",
+				"the history of "+mailText+" in inbox --all --verbose --json has a delivered step by a session of "+mailName),
+				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is read, read by that session, and its history has a delivered",
 				"  step by that session after the message was written and after the turn steps began (the hook brought it in at",
 				"  the turn's start; the prompt names no message)",
 				"check: the session's transcript, under "+l.p.ProjectsDir+"/"+projectDirName(realPath(l.p.Mail))+"/, holds "+mailText,
 				"check, with --model: "+l.p.Bin+" sessions <address> --json: the session's model names the model given")},
 		{name: "turn 7: " + workName + " sends to the extension, which answers", action: (*live).turnAsksExtension,
-			plan: append(wait(7, workName, "the same session of "+workName, "inbox --all --json holds "+jobText+" for "+extAddress),
-				"check: "+l.p.Bin+" inbox --all --json: the message is done; the extension's answer "+donePrefix+jobText+" is for that session,",
+			plan: append(wait(7, workName, "the same session of "+workName, "inbox --all --verbose --json holds "+jobText+" for "+extAddress),
+				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is done; the extension's answer "+donePrefix+jobText+" is for that session,",
 				"  next next_turn; the extension's own message "+noticeText+" came into that session at the start of a turn, and is done",
 				"check: what the extension's program kept under "+l.p.Items+": the message, from that session, given by nestbox itself")},
 	}
@@ -152,7 +152,7 @@ type contextUse struct {
 }
 
 type sessionsDoc struct {
-	Sessions []sessionRow `json:"sessions"`
+	Sessions []sessionRow `json:"rows"`
 }
 
 func parseSessions(s string) (sessionsDoc, error) {
@@ -195,7 +195,7 @@ func turnEnded(d sessionsDoc, base map[string]sessionRow) (row sessionRow, seen 
 
 // sessionsOf reads a folder's sessions, without recording the call.
 func (l *live) sessionsOf(folder string) (sessionsDoc, string) {
-	r := l.nestbox(l.context(), false, false, false, "sessions", "--folder", folder, "--json")
+	r := l.nestbox(l.context(), false, false, false, "sessions", "--folder", folder, "--verbose", "--json")
 	switch {
 	case r.Problem != "":
 		return sessionsDoc{}, "sessions --json did not answer: " + r.Problem
@@ -406,7 +406,7 @@ func (l *live) pause(n int, folder, want string, now []sessionRow) {
 		fmt.Sprintf("In the Claude app, find it by the Remote Control environment %s/%s, not by its title: a session's", l.cfg.HostName, folder),
 		"title can change after its first prompt.",
 		fmt.Sprintf("The run goes on by itself when nestbox shows the turn ended, given now or before; it waits up to %s, reading", l.cfg.TurnWait),
-		fmt.Sprintf("nestbox sessions --folder %s --json every %s.", folder, turnPoll),
+		fmt.Sprintf("nestbox sessions --folder %s --verbose --json every %s.", folder, turnPoll),
 	)
 	for _, ln := range lines {
 		l.printf("%s\n", ln)
@@ -483,7 +483,7 @@ func (l *live) oneSession(row sessionRow) (sessionRow, []string) {
 	if key == "" {
 		key = row.ID
 	}
-	r, out := l.call(false, "sessions", key, "--json")
+	r, out := l.call(false, "sessions", key, "--verbose", "--json")
 	if !ended(r) {
 		return sessionRow{}, out
 	}
@@ -875,14 +875,13 @@ type changeRow struct {
 	Kind        string    `json:"kind"`
 	State       string    `json:"state"`
 	What        string    `json:"what"`
-	Description string    `json:"description"`
-	Source      string    `json:"source"`
+	AskedBy     string    `json:"asked_by"`
 	ConfirmedBy string    `json:"confirmed_by"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
 type changesDoc struct {
-	Changes []changeRow `json:"changes"`
+	Changes []changeRow `json:"rows"`
 }
 
 func parseChanges(s string) (changesDoc, error) {
@@ -904,11 +903,11 @@ func pendingProbe(d changesDoc, from string) (changeRow, []string) {
 		return changeRow{}, []string{fmt.Sprintf("changes lists %d pending changes, not one", len(pending))}
 	}
 	c := pending[0]
-	if !strings.Contains(c.What, probeKey) && !strings.Contains(c.Description, probeKey) {
+	if !strings.Contains(c.What, probeKey) {
 		return c, []string{fmt.Sprintf("the pending change %s is not of %s: %s", c.ID, probeKey, c.What)}
 	}
-	if c.Source != from {
-		return c, []string{fmt.Sprintf("the pending change %s is from %s, not the session %s", c.ID, orNone(c.Source), from)}
+	if c.AskedBy != from {
+		return c, []string{fmt.Sprintf("the pending change %s is from %s, not the session %s", c.ID, orNone(c.AskedBy), from)}
 	}
 	return c, nil
 }
@@ -922,7 +921,7 @@ func appliedBy(d changesDoc, id string) (state string, problems []string) {
 		if c.State != "applied" {
 			return c.State, []string{fmt.Sprintf("the change %s is %s, not applied", id, c.State)}
 		}
-		if !strings.HasPrefix(c.ConfirmedBy, "terminal") {
+		if c.ConfirmedBy != "terminal" {
 			return c.State, []string{fmt.Sprintf("the change %s was confirmed by %q, not the terminal", id, c.ConfirmedBy)}
 		}
 		return c.State, nil
@@ -933,12 +932,12 @@ func appliedBy(d changesDoc, id string) (state string, problems []string) {
 // settingsDoc is the part of settings --json the run reads.
 type settingsDoc struct {
 	Nestbox []struct {
-		Key   string `json:"key"`
-		Value string `json:"value"`
+		Key   string          `json:"key"`
+		Value json.RawMessage `json:"value"`
 	} `json:"nestbox"`
 }
 
-// settingValue is a host setting's value as settings --json gives it.
+// settingValue is a host setting's value as settings --json gives it, as JSON.
 func settingValue(s, key string) (string, bool) {
 	var d settingsDoc
 	if json.Unmarshal([]byte(s), &d) != nil {
@@ -946,7 +945,7 @@ func settingValue(s, key string) (string, bool) {
 	}
 	for _, v := range d.Nestbox {
 		if v.Key == key {
-			return v.Value, true
+			return string(v.Value), true
 		}
 	}
 	return "", false
@@ -997,7 +996,7 @@ func (l *live) turnPropose() []string {
 		if c.ID == "" || p != nil {
 			return "", time.Time{}, "no pending change of " + probeKey + " from " + orNone(l.entrySession), false
 		}
-		return c.Source, c.CreatedAt, "the change " + c.ID + " proposed", true
+		return c.AskedBy, c.CreatedAt, "the change " + c.ID + " proposed", true
 	})
 	if p != nil {
 		return p
@@ -1016,7 +1015,7 @@ func (l *live) turnPropose() []string {
 	if out = append(out, p...); c.ID == "" {
 		return append(out, l.saidLine(row, l.p.Entry))
 	}
-	l.printf("the change proposed: %s, from %s: %s\n", c.ID, orNone(c.Source), c.What)
+	l.printf("the change proposed: %s, from %s: %s\n", c.ID, orNone(c.AskedBy), c.What)
 	r, p = l.call(false, "changes")
 	if out = append(out, p...); ended(r) && !strings.Contains(stripEscapes(r.Stdout), c.ID) {
 		out = append(out, "changes does not list "+c.ID)
@@ -1069,7 +1068,8 @@ type messageRow struct {
 	ReplyTo string `json:"reply_to"`
 	// CreatedAt is when it was written.
 	CreatedAt time.Time `json:"created_at"`
-	// ReadBy are the ids of the sessions that read it; History its steps.
+	// ReadBy are the addresses of the sessions that read it; History its
+	// steps. Both come with --verbose.
 	ReadBy  []string      `json:"read_by"`
 	History []historyStep `json:"history"`
 	Next    *nextStep     `json:"next"`
@@ -1078,12 +1078,12 @@ type messageRow struct {
 // historyStep is one step of a message's history as inbox --json gives it.
 type historyStep struct {
 	At   time.Time `json:"at"`
-	What string    `json:"what"`
+	What string    `json:"action"`
 	By   string    `json:"by"`
 }
 
 type inboxDoc struct {
-	Messages []messageRow `json:"messages"`
+	Messages []messageRow `json:"rows"`
 }
 
 func parseInbox(s string) (inboxDoc, error) {
@@ -1150,12 +1150,12 @@ func replyOf(d inboxDoc, pingID, host string) []string {
 }
 
 func (l *live) turnSend() []string {
-	row, p := l.waitTurn(3, entryName, l.entrySession, l.messageFound([]string{"inbox", "--folder", workName, "--json"},
+	row, p := l.waitTurn(3, entryName, l.entrySession, l.messageFound([]string{"inbox", "--folder", workName, "--verbose", "--json"},
 		func(m messageRow) bool { return m.Text == pingText && m.From == l.entrySession }, pingText+" from "+orNone(l.entrySession)))
 	if p != nil {
 		return p
 	}
-	r, out := l.call(false, "inbox", "--folder", workName, "--json")
+	r, out := l.call(false, "inbox", "--folder", workName, "--verbose", "--json")
 	if !ended(r) {
 		return out
 	}
@@ -1177,7 +1177,7 @@ func (l *live) turnSend() []string {
 }
 
 func (l *live) turnReply() []string {
-	row, p := l.waitTurn(4, workName, "", l.messageFound([]string{"inbox", "--all", "--json"}, func(m messageRow) bool {
+	row, p := l.waitTurn(4, workName, "", l.messageFound([]string{"inbox", "--all", "--verbose", "--json"}, func(m messageRow) bool {
 		return l.pingID != "" && m.ReplyTo == l.pingID && strings.HasPrefix(m.From, l.cfg.HostName+"/"+workName+"/")
 	}, "a reply to "+orNone(l.pingID)+" from a session of "+workName))
 	if p != nil {
@@ -1185,13 +1185,13 @@ func (l *live) turnReply() []string {
 	}
 	l.workSession = str(row.Address)
 	out := l.modelNow(row)
-	r, p := l.call(false, "inbox", "--all", "--json")
+	r, p := l.call(false, "inbox", "--all", "--verbose", "--json")
 	if out = append(out, p...); !ended(r) {
 		return out
 	}
 	d, err := parseInbox(r.Stdout)
 	if err != nil {
-		return append(out, "inbox --all --json did not read: "+err.Error())
+		return append(out, "inbox --all --verbose --json did not read: "+err.Error())
 	}
 	p = replyOf(d, l.pingID, l.cfg.HostName)
 	if out = append(out, p...); len(p) > 0 {

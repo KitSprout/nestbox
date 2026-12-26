@@ -14,16 +14,16 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/docgen"
 	"nestbox/internal/textfmt"
 )
 
 func (w *world) show(caller core.Caller, a view.ShowArgs) view.Shown {
 	w.T.Helper()
-	var r = w.Call(caller, false, changes.OpShow, a)
-	if caller.Class == decl.ToolProcess {
-		a.JSON = true
-		r = w.Tool(caller.Folder, caller.Session, changes.ToolShow, a)
+	if caller.Class == decl.ToolProcess && a.Folder == "" {
+		a.Folder = caller.Folder // a tool answers in text or in the form of the JSON
 	}
+	r := w.Call(coretest.Other(), false, changes.OpShow, a)
 	if !r.OK {
 		w.T.Fatalf("refused: %+v", r.Error)
 	}
@@ -141,6 +141,19 @@ func TestUnreadableManagedSettingsShowTheManagedLevelUnknown(t *testing.T) {
 	if s.Effective.ManagedLevel != "unknown" || !strings.Contains(strings.Join(s.Notes, " "), "overridden") {
 		t.Fatalf("managed %q notes %v", s.Effective.ManagedLevel, s.Notes)
 	}
+	// The answer in JSON names what is not known, and gives no value for it.
+	r := w.Call(coretest.Other(), false, changes.OpShow, view.ShowArgs{Folder: "web", Effective: true})
+	laid, err := settingsCommand(t).Lay(r.Data, "studio", decl.Pick{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(laid)
+	for _, want := range []string{`"mode":null`, `"in_effect":null`, `"can_bypass_confirmation":null`, `"not_read":["in_effect","can_bypass_confirmation"]`,
+		`"not_read":["mode","mode_source","mode_file"]`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("the answer lacks %s:\n%s", want, b)
+		}
+	}
 	// The folder's screen shows what managed settings may set as unknown,
 	// from the managed level, and says why first; the overview's cells say
 	// unknown.
@@ -232,10 +245,81 @@ func TestAToolGetsTheSettingsAsTextUnlessItGivesJSON(t *testing.T) {
 	if !strings.HasPrefix(text, "entry  ") || !strings.Contains(text, "\nKEY  VALUE  LEVEL\n") {
 		t.Errorf("without json: %q", text)
 	}
-	var s view.Shown
-	w.Decode(w.Tool(core.EntryFolder, "cse_e", changes.ToolShow, view.ShowArgs{JSON: true}), &s)
-	if s.Folder == "" || len(s.Nestbox) == 0 {
-		t.Errorf("with json: %+v", s)
+	r := w.Tool(core.EntryFolder, "cse_e", changes.ToolShow, view.ShowArgs{JSON: true})
+	if err := docgen.CheckJSON(settingsCommand(t), r.Data, true); err != nil {
+		t.Errorf("with json: %v\n%s", err, r.Data)
+	}
+}
+
+func settingsCommand(t *testing.T) decl.Command {
+	t.Helper()
+	c, ok := decl.CommandNamed(declsOf(), view.CommandName)
+	if !ok {
+		t.Fatal("no command settings")
+	}
+	return c
+}
+
+// The answer in JSON gives where each value is from and its value as JSON, a
+// list or a table included, and says what could not be read.
+func TestTheSettingsAnswerHasEachValueAsJSONAndWhereItIsFrom(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	writeFile(t, filepath.Join(w.web, ".claude", "settings.json"), `{"model":"unknown","permissions":{"deny":["Bash"]}}`)
+	c := settingsCommand(t)
+	read := func(a view.ShowArgs, verbose bool) (out struct {
+		Folder  *string
+		Nestbox []struct {
+			Key, Level string
+			Value      any
+		}
+		Folders []map[string]any
+		Claude  *struct {
+			Rows []struct {
+				Key    string
+				Value  any
+				Count  *int
+				Levels []string
+			}
+			Effective *struct{ Deny []map[string]any }
+		} `json:"claude_code"`
+	}) {
+		t.Helper()
+		r := w.Call(coretest.Other(), false, changes.OpShow, a)
+		laid, err := c.Lay(r.Data, "studio", decl.Pick{Verbose: verbose})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(laid)
+		if err := docgen.CheckJSON(c, b, verbose); err != nil {
+			t.Error(err)
+		}
+		if err := json.Unmarshal(b, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	host := read(view.ShowArgs{}, false)
+	if host.Folder != nil || host.Claude != nil || len(host.Folders) < 2 || len(host.Nestbox) == 0 {
+		t.Errorf("the host: %+v", host)
+	}
+	one, all := read(view.ShowArgs{Folder: "web"}, false), read(view.ShowArgs{Folder: "web", Effective: true}, true)
+	if one.Folder == nil || *one.Folder != "web" || len(one.Nestbox) >= len(all.Nestbox) || one.Claude.Effective != nil ||
+		len(all.Claude.Effective.Deny) != 1 || all.Claude.Effective.Deny[0]["value"] != "Bash" {
+		t.Errorf("one folder: %+v\n%+v", one, all)
+	}
+	for _, x := range one.Nestbox {
+		if x.Key == "folder.path" && (x.Level != "folder" || x.Value != w.web) || x.Key == "folder.subscribe" && x.Value == nil {
+			t.Errorf("%+v", x)
+		}
+	}
+	for _, r := range one.Claude.Rows {
+		switch {
+		case r.Key == "model" && (r.Value != "unknown" || r.Count != nil || len(r.Levels) != 1), // a text like any other
+			r.Key == "permissions.deny" && (r.Value != nil || r.Count == nil || *r.Count != 1),
+			r.Key == "sandbox.enabled" && r.Value != false:
+			t.Errorf("%+v", r)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ package change
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -281,19 +282,20 @@ type (
 		Target      string `json:"target" doc:"what it changes: a setting, a folder or a file"`
 		State       string `json:"state" doc:"pending, applying, applied, failed, rejected, expired or superseded"`
 		Reason      string `json:"reason,omitempty" doc:"why it failed or ended"`
-		Description string `json:"description" doc:"the whole description a confirmation shows"`
+		Description string `json:"description" as:"statement" doc:"the whole text a confirmation shows"`
 		// What is the change in one line, the first of the description's
 		// Change, so a list says what each change does.
 		What string `json:"what" doc:"the change in one line"`
 		// Folder is the folder the change is for, "" for the host.
-		Folder      string `json:"folder,omitempty" doc:"the folder it is for; absent for the host"`
-		Source      string `json:"source" doc:"where it was asked for"`
-		AskedBy     string `json:"asked_by" doc:"who asked: the terminal or a session"`
-		ConfirmedBy string `json:"confirmed_by,omitempty" doc:"who confirmed or rejected it"`
-		// ConfirmedByAddress is the address of the session that confirmed
-		// or rejected the change, when a session did and its address is
-		// known.
-		ConfirmedByAddress string    `json:"confirmed_by_address,omitempty" doc:"that session's address, when one did"`
+		Folder      string `json:"folder,omitempty" doc:"the folder it is for; null for the host"`
+		Source      string `json:"source" doc:"-"`
+		AskedBy     string `json:"asked_by" doc:"who asked: a session by its address, or its id where none is known, or a word such as terminal"`
+		ConfirmedBy string `json:"confirmed_by,omitempty" doc:"who confirmed or rejected it, written as asked_by is"`
+		// AskedByAddress and ConfirmedByAddress are the addresses of the
+		// session that asked for the change and of the one that confirmed or
+		// rejected it, when a session did and its address is known.
+		AskedByAddress     string    `json:"asked_by_address,omitempty" doc:"-"`
+		ConfirmedByAddress string    `json:"confirmed_by_address,omitempty" doc:"-"`
 		Created            time.Time `json:"created_at" doc:"when it was asked for"`
 		Decided            time.Time `json:"decided_at,omitzero" doc:"when it was confirmed or rejected"`
 		Applied            time.Time `json:"applied_at,omitzero" doc:"when it was applied"`
@@ -311,7 +313,7 @@ type (
 		All bool `json:"all,omitempty"`
 	}
 	ListReply struct {
-		Changes []RecordReply `json:"changes" doc:"the changes, newest first"`
+		Changes []RecordReply `json:"changes" as:"rows" doc:"the changes, newest first"`
 	}
 )
 
@@ -949,6 +951,60 @@ func utc(t time.Time) time.Time {
 	return t.UTC()
 }
 
+// AnswerList and AnswerRecord make of a reply what the JSON of nestbox changes
+// and nestbox changes show gives: who asked and who decided in one form, an
+// address or a word.
+func AnswerList(reply json.RawMessage, _ bool) (any, error) {
+	var l ListReply
+	err := json.Unmarshal(reply, &l)
+	for i, r := range l.Changes {
+		l.Changes[i] = r.named()
+	}
+	return l, err
+}
+
+func AnswerRecord(reply json.RawMessage, _ bool) (any, error) {
+	var r RecordReply
+	err := json.Unmarshal(reply, &r)
+	return r.named(), err
+}
+
+func (r RecordReply) named() RecordReply {
+	// The source is the asking session's address as it was then, or words
+	// where there was none, and says of a direct edit that it is one.
+	source, _, _ := strings.Cut(r.Source, ", reverting ")
+	if sessionIn(r.AskedBy) == "" && source != "" {
+		r.AskedBy = source
+	} else if r.AskedByAddress == "" && !strings.Contains(source, " ") {
+		r.AskedByAddress = source
+	}
+	r.AskedBy = callerWord(r.AskedBy, r.AskedByAddress)
+	r.ConfirmedBy = callerWord(r.ConfirmedBy, r.ConfirmedByAddress)
+	return r
+}
+
+// sessionIn is the id of the session a recorded caller names ("tool of
+// session <id> in <folder>"); "" for any other caller.
+func sessionIn(by string) string {
+	_, rest, _ := strings.Cut(by, " of session ")
+	id, _, _ := strings.Cut(rest, " in ")
+	return id
+}
+
+// callerWord is a recorded caller for a reader: a session by its address, or
+// its id where none is known, any other without its process id, which says
+// nothing.
+func callerWord(by, address string) string {
+	if id := sessionIn(by); id != "" {
+		return cmp.Or(address, id)
+	}
+	if before, rest, ok := strings.Cut(by, " (pid "); ok {
+		_, after, _ := strings.Cut(rest, ")")
+		by = before + after
+	}
+	return by
+}
+
 func recordOf(r confirm.Record) RecordReply {
 	var expires time.Time
 	if r.State == confirm.Pending {
@@ -959,16 +1015,14 @@ func recordOf(r confirm.Record) RecordReply {
 		Created: utc(r.Created), Decided: utc(r.Decided), Applied: utc(r.AppliedAt), Old: r.Old, New: r.New, RevertOf: r.RevertOf}
 }
 
-// deciderAddress is the address of the session a change's decider names
-// ("tool of session <id> in <folder>"); "" for any other decider or a
-// session without a known address.
-func (s *Service) deciderAddress(by string) string {
-	_, rest, ok := strings.Cut(by, " of session ")
-	if !ok {
+// addressOf is the address of the session a recorded caller names; "" for any
+// other caller or a session without a known address.
+func (s *Service) addressOf(by string) string {
+	id := sessionIn(by)
+	if id == "" {
 		return ""
 	}
-	session, _, _ := strings.Cut(rest, " in ")
-	return s.h.Address(session)
+	return s.h.Address(id)
 }
 
 // folderOf is the folder a change is for, "" for the host.
@@ -997,7 +1051,7 @@ func (s *Service) List(all bool) (ListReply, error) {
 		}
 		rr := recordOf(r)
 		rr.RevertedBy = undone[r.ID]
-		rr.ConfirmedByAddress = s.deciderAddress(r.ConfirmedBy)
+		rr.AskedByAddress, rr.ConfirmedByAddress = s.addressOf(r.AskedBy), s.addressOf(r.ConfirmedBy)
 		out.Changes = append(out.Changes, rr)
 	}
 	return out, nil
@@ -1023,7 +1077,7 @@ func (s *Service) Show(id string) (RecordReply, error) {
 		return RecordReply{}, err
 	}
 	rr := recordOf(r)
-	rr.ConfirmedByAddress = s.deciderAddress(r.ConfirmedBy)
+	rr.AskedByAddress, rr.ConfirmedByAddress = s.addressOf(r.AskedBy), s.addressOf(r.ConfirmedBy)
 	if recs, err := s.Records(); err == nil {
 		rr.RevertedBy = revertedBy(recs)[r.ID]
 	}

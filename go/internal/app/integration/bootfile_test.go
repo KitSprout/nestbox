@@ -70,7 +70,7 @@ func bootFileEvents(t *testing.T, m *host) []string {
 		Events []struct {
 			Code string `json:"code"`
 			What string `json:"what"`
-		} `json:"events"`
+		} `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &listed) != nil {
 		t.Fatalf("events --json:\n%s", r)

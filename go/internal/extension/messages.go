@@ -156,7 +156,7 @@ const (
 
 // Next is the step planned for a message that waits.
 type Next struct {
-	What string     `json:"what" doc:"next_turn, new_session, after, expires, retry or queued"`
+	What string     `json:"what" as:"action" doc:"next_turn, new_session, after, expires, retry or queued"`
 	At   *time.Time `json:"at,omitempty" doc:"when, for after, expires and retry"`
 }
 

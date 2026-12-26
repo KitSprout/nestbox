@@ -1,11 +1,14 @@
 package status
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 )
 
@@ -14,38 +17,48 @@ import (
 type EventItem struct {
 	ID     EventID `json:"id" doc:"the event, as nestbox events ack takes it"`
 	Code   string  `json:"code" doc:"what happened; docs/events.md lists the codes"`
-	Kind   string  `json:"kind" doc:"action (it needs you), record, or unknown for a code this version does not have"` // action, record or unknown
-	Known  bool    `json:"known" doc:"whether this version has the code"`
-	Host   string  `json:"host" doc:"this host's name"`
-	Folder string  `json:"folder" doc:"the folder it is about; empty for the host"`
+	Kind   string  `json:"kind" doc:"action (it needs you) or record; unknown when a code this version does not have was kept without it"` // action, record or unknown
+	Known  bool    `json:"known" doc:"-"`
+	Host   string  `json:"host" doc:"-"`
+	Folder string  `json:"folder" doc:"the folder it is about; null for the host" is:"text or null"`
 	What   string  `json:"what" doc:"what happened, as a sentence"`
-	ToDo   string  `json:"todo" doc:"what to do, as a sentence; empty when nothing"`
+	ToDo   string  `json:"todo" doc:"what to do, as a sentence; null when nothing" is:"text or null"`
 	// Brief is the event's state in a few words; Text its two sentences as
 	// one line.
-	Brief    string     `json:"brief" doc:"the event in a few words"`
-	Text     string     `json:"text" doc:"what and todo as one line"`
+	Brief    string     `json:"brief" doc:"the event in a few words; null for a record" is:"text or null"`
+	Text     string     `json:"text" doc:"-"`
 	NeedsYou bool       `json:"needs_user" doc:"whether it waits for you now"`
-	State    string     `json:"state" doc:"open, resolved or acknowledged; empty for a record"` // open, resolved or acknowledged; empty for a record
-	Started  time.Time  `json:"started_at" doc:"when it began"`
+	State    string     `json:"state" doc:"open, closed, acknowledged, record for a record, or unknown"` // open, resolved or acknowledged; empty for a record
+	Started  time.Time  `json:"started_at" as:"created_at" doc:"when it began"`
 	Updated  time.Time  `json:"updated_at" doc:"when it last changed"`
-	Ended    *time.Time `json:"ended_at" doc:"when it was closed"`
-	MarkedBy string     `json:"marked_by" doc:"who acknowledged it"`
+	Ended    *time.Time `json:"ended_at" as:"closed_at" doc:"when it was closed"`
+	MarkedBy string     `json:"marked_by" doc:"who acknowledged it: a session by its address, or its id where none is known, or terminal" is:"text or null"`
 	// MarkedByAddress is the address of the session that marked the event
 	// handled, when a session did and its address is known.
-	MarkedByAddress string `json:"marked_by_address,omitempty" doc:"that session's address, when a session did"`
+	MarkedByAddress string `json:"marked_by_address,omitempty" doc:"-"`
 }
 
 // withAddresses adds the address of each session that marked an event
 // handled ("session <id> in <folder>").
 func withAddresses(items []EventItem, addresses map[string]string) {
 	for i, e := range items {
-		rest, ok := strings.CutPrefix(e.MarkedBy, "session ")
-		if !ok {
+		id := markedSession(e.MarkedBy)
+		if id == "" {
 			continue
 		}
-		id, _, _ := strings.Cut(rest, " in ")
 		items[i].MarkedByAddress = addresses[id]
 	}
+}
+
+// markedSession is the id of the session that marked an event handled
+// ("session <id> in <folder>"); "" when none did.
+func markedSession(by string) string {
+	rest, ok := strings.CutPrefix(by, "session ")
+	if !ok {
+		return ""
+	}
+	id, _, _ := strings.Cut(rest, " in ")
+	return id
 }
 
 func itemOf(e events.Event) EventItem {
@@ -71,6 +84,33 @@ func itemsNewestFirst(evs []events.Event) []EventItem {
 		items = append(items, itemOf(evs[i]))
 	}
 	return items
+}
+
+// answerEvents makes of a reply what the JSON of nestbox events gives.
+func answerEvents(reply json.RawMessage, _ bool) (any, error) {
+	var r EventsReply
+	err := json.Unmarshal(reply, &r)
+	forAnswer(r.Events)
+	return r, err
+}
+
+// forAnswer gives each event the one word of its state and who marked it as an
+// address or a word, as the JSON has them.
+func forAnswer(items []EventItem) {
+	for i, e := range items {
+		switch {
+		case e.State == string(events.Resolved):
+			e.State = "closed"
+		case e.State == "" && e.Kind == decl.RecordEvent.String():
+			e.State = "record"
+		case e.State == "":
+			e.State = StateUnknown
+		}
+		if id := markedSession(e.MarkedBy); id != "" {
+			e.MarkedBy = cmp.Or(e.MarkedByAddress, id)
+		}
+		items[i] = e
+	}
 }
 
 // EventName is an event's id as every view writes it.

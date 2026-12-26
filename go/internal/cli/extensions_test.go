@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
+	"nestbox/internal/docgen"
 	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -22,15 +23,16 @@ import (
 func extensionDecls() []*decl.Decl {
 	d := decl.New("extensions")
 	d.Command(decl.Command{Name: "extensions check", Synopsis: "nestbox extensions check <path>", Kind: decl.CommandQuery, NoFields: true})
-	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions [-v]", Kind: decl.CommandQuery, List: &decl.List{Rows: "extensions",
-		Empty: "No extensions installed.", Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"},
-			{Head: "STATE", Field: "state"}, {Head: "SERVICE", Field: "service.state"}, {Head: "REASON", Field: "reason", Sentence: true},
-			{Head: "DESCRIPTION", Field: "description", Text: true}}},
+	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions [-v]", Kind: decl.CommandQuery, JSON: extension.Listing{}, Schema: 2,
+		Verbose: []string{"rows.docs", "rows.commands.help"}, List: &decl.List{Rows: "extensions",
+			Empty: "No extensions installed.", Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"},
+				{Head: "STATE", Field: "state"}, {Head: "SERVICE", Field: "service.state"}, {Head: "REASON", Field: "reason", Sentence: true},
+				{Head: "DESCRIPTION", Field: "description", Text: true}}},
 		Flags: []decl.Flag{{Name: "v", Short: true}}})
 	d.Command(decl.Command{Name: "extensions add", Synopsis: "nestbox extensions add <path> [--as <name>]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "as", Value: "name"}}, Cancelled: "Not added."})
 	d.Command(decl.Command{Name: "extensions available", Synopsis: "nestbox extensions available", Kind: decl.CommandQuery,
-		List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{{Head: "NAME", Field: "name"},
+		JSON: extension.Available{}, Schema: 2, List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{{Head: "NAME", Field: "name"},
 			{Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions update", Synopsis: "nestbox extensions update [<name>] [--back]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "back"}}, Cancelled: "Not updated."})
@@ -265,9 +267,15 @@ func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 		"demo-two  1.0.0  problem  -  \"watch\" is turned off: the field \"stream\" is not known to this version of nestbox; a newer one may know it  show a thing\n" {
 		t.Errorf("the list: %d\n%s", code, out)
 	}
+	for _, args := range [][]string{{"extensions", "--json"}, {"extensions", "--json", "--verbose"}} {
+		_, out, _ := runDemo(env, args...)
+		if err := docgen.CheckJSON(extensionDecls()[0].Commands()[1], []byte(out), len(args) == 3); err != nil {
+			t.Error(err)
+		}
+	}
 	_, out, _ := runDemo(env, "extensions", "--json")
-	var l struct{ extension.Listing }
-	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Extensions) != 2 || !l.Extensions[1].Commands[2].Sessions.All || l.Extensions[0].Commands[2].Sessions.All {
+	var l struct{ Rows []extension.Listed }
+	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Rows) != 2 || !l.Rows[1].Commands[2].Sessions.All || l.Rows[0].Commands[2].Sessions.All {
 		t.Errorf("as JSON: %v\n%s", err, out)
 	}
 
@@ -343,9 +351,11 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 		t.Errorf("-v after it ended: %d\n%s", code, out)
 	}
 	_, out, _ := runExtension(t, home, "extensions", "--json")
-	var l struct{ extension.Listing }
-	if err := json.Unmarshal([]byte(out), &l); err != nil || l.Extensions[0].Service == nil || l.Extensions[0].Service.State != "restarting" ||
-		l.Extensions[0].Service.Since != nil || l.Extensions[0].Service.LastEnd.ExitCode == nil {
+	var l struct {
+		Rows []extension.Listed `json:"rows"`
+	}
+	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Rows) == 0 || l.Rows[0].Service == nil || l.Rows[0].Service.State != "restarting" ||
+		l.Rows[0].Service.Since != nil || l.Rows[0].Service.LastEnd.ExitCode == nil {
 		t.Errorf("as JSON: %v\n%s", err, out)
 	}
 	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")},

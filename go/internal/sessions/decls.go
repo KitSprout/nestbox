@@ -120,7 +120,7 @@ type Entry struct {
 	Folder       string    `json:"folder" doc:"its folder's short name"`
 	Kind         string    `json:"kind" doc:"service (a Remote Control session) or manual (opened with nestbox claude)"`
 	State        string    `json:"state" doc:"active, ended, archived or folder_removed"`
-	Activity     string    `json:"activity" doc:"what an active session does: turn (working), waiting (for you), background, idle or unknown"`
+	Activity     string    `json:"activity" doc:"what an active session does: working, waiting (for you), background, idle or unknown" words:"turn=working"`
 	LastSignalAt time.Time `json:"last_signal_at,omitzero" doc:"when it last told of itself" is:"time or null"`
 	// What the record keeps (the stored figures, no transcript is read):
 	// the start, the end time (null while active), the number of turns, and
@@ -163,7 +163,7 @@ type ListReply struct {
 	ObservedAt time.Time `json:"observed_at" doc:"when this was read"`
 	Truncated  bool      `json:"truncated" doc:"whether rows were left out at the limit"`
 	Total      int       `json:"total" doc:"how many rows match, those left out included"`
-	Sessions   []Entry   `json:"sessions" doc:"the sessions"`
+	Sessions   []Entry   `json:"sessions" as:"rows" doc:"the sessions"`
 }
 
 // IdentitySchema is the version of the identity's form.
@@ -289,7 +289,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string"},"folder":{"type":"string"},` +
 				`"since":{"type":"string"},"until":{"type":"string"},"limit":{"type":"integer"}}}`)},
 	)
-	d.Command(decl.Command{Name: "sessions", JSON: ListReply{}, Brief: "list sessions",
+	d.Command(decl.Command{Name: "sessions", JSON: ListReply{}, Schema: 2, Verbose: contextVerbose, Brief: "list sessions",
 		Examples: []decl.Example{
 			{Line: "nestbox sessions", Doc: "List the active sessions.", Output: "sessions"},
 			{Line: "nestbox sessions studio/journal/1", Doc: "Show one session."},
@@ -317,7 +317,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
 				{Head: "CACHE", Field: "context.cache_until", Left: true, Past: "cold"},
 				{Head: "LAST ACTIVE", Field: "last_signal_at", Time: true}}}})
-	d.Command(decl.Command{Name: "sessions history", JSON: HistoryReply{}, Brief: "list the sessions history",
+	d.Command(decl.Command{Name: "sessions history", JSON: HistoryReply{}, Schema: 2, Verbose: contextVerbose, Brief: "list the sessions history",
 
 		Examples: []decl.Example{
 			{Line: "nestbox sessions history", Doc: "See how the sessions changed over time.", Output: "sessions-history-100"},
@@ -346,6 +346,11 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Table("sessions", "sessions_seq", "sessions_signals", "sessions_history")
 	d.Migration(migrations...)
 }
+
+// contextVerbose are the parts of a session's context use that come with
+// --verbose.
+var contextVerbose = []string{"rows.context.window_source", "rows.context.response_at", "rows.context.cache_expires_at",
+	"rows.context.cache_ttl_seconds"}
 
 // activityWords write a session's activity in the sessions table as a
 // person reads it; the JSON keeps the values. An active session with no

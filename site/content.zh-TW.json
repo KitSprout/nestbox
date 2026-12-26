@@ -164,7 +164,7 @@
   "commands-page.kind-change": "先說明會做什麼，需要確認時會詢問",
   "commands-page.kind-confirm": "回答一個等候中的變更",
   "commands-page.kind-install": "安裝或移除 Nestbox 本身",
-  "commands-page.shared": "每個指令也都接受 <code>--json</code>（給程式讀的輸出）、<code>--plain</code>（不加粗體，不截短也不折行）與 <code>--help</code>。大多數查詢可以搭配 <code>--json</code> 使用 <code>--fields &lt;a,b,c&gt;</code>，只輸出這些欄位。",
+  "commands-page.shared": "每個指令也都接受 <code>--json</code>（給程式讀的輸出）、<code>--plain</code>（不加粗體，不截短也不折行）與 <code>--help</code>。大多數查詢可以搭配 <code>--json</code> 使用 <code>--fields &lt;a,b,c&gt;</code>，只輸出這些欄位；有更多欄位的查詢可以加上 <code>--verbose</code>，輸出全部欄位。",
   "commands-page.heading": "指令",
   "care.every-event": "每個事件與處理方式",
   "commands.events": "每個事件與處理方式",

@@ -34,7 +34,7 @@ func TestChangesListsAsTextAndAsJSON(t *testing.T) {
 	var l struct {
 		Changes []struct {
 			ID string `json:"id"`
-		} `json:"changes"`
+		} `json:"rows"`
 	}
 	if err := json.Unmarshal([]byte(res.out), &l); err != nil || len(l.Changes) != 1 || l.Changes[0].ID != id {
 		t.Errorf("--json list: %q %v", res.out, err)

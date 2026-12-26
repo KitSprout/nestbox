@@ -191,13 +191,13 @@ func (w *world) tickExpiry() {
 		delete(w.listed, short)
 		delete(w.states, short)
 		w.events = append(w.events, map[string]any{"id": "evt-9", "code": "folder_expired", "kind": "record", "folder": short,
-			"state": "", "text": "Expired and removed; nothing on disk was deleted."})
+			"state": "record", "what": "Expired and removed; nothing on disk was deleted."})
 	}
 }
 
 // listJSON is folders --json.
 func (w *world) listJSON() string {
-	rows := []any{map[string]any{"short": entryName, "path": w.l.p.Entry, "state": "enabled", "expires": nil, "subscribe": []any{}}}
+	rows := []any{map[string]any{"folder": entryName, "path": w.l.p.Entry, "enabled": true, "expires": nil, "subscribe": []any{}}}
 	for _, short := range w.added {
 		f, ok := w.listed[short]
 		if !ok {
@@ -212,9 +212,9 @@ func (w *world) listJSON() string {
 			sub = append(sub, x)
 		}
 		sub = append(sub, f.items...)
-		rows = append(rows, map[string]any{"short": short, "path": f.path, "state": "enabled", "expires": exp, "subscribe": sub})
+		rows = append(rows, map[string]any{"folder": short, "path": f.path, "enabled": true, "expires": exp, "subscribe": sub})
 	}
-	b, _ := json.Marshal(map[string]any{"schema": 1, "host": w.l.cfg.HostName, "folders": rows})
+	b, _ := json.Marshal(map[string]any{"schema": 2, "host": w.l.cfg.HostName, "rows": rows})
 	return string(b)
 }
 
@@ -260,7 +260,7 @@ func (w *world) restore(to string) {
 		must(w.t, os.MkdirAll(filepath.Dir(dst), 0o700))
 		must(w.t, os.WriteFile(dst, data, 0o600))
 	}
-	w.changes = append(w.changes, changeRow{ID: "r7q2", Kind: "restore", State: "applied", ConfirmedBy: "terminal (pid 4711)"})
+	w.changes = append(w.changes, changeRow{ID: "r7q2", Kind: "restore", State: "applied", ConfirmedBy: "terminal"})
 }
 
 // trust sets or removes a folder's key in the global file, as the program
@@ -356,17 +356,17 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 			r.Stdout = "nestbox is installed. The entry is online as nb-live/entry in the Claude app.\n"
 			r.Stderr = "warning: ~/.local/bin/nestbox is another file (or cannot be read), so it was left as it is\n"
 		}
-	case line == "status --json":
+	case line == "status --verbose --json":
 		if !w.loaded[p.Label] {
 			r.Code, r.Stderr = 1, "error: the warden does not answer\n"
 			return r
 		}
-		doc := map[string]any{"host": map[string]any{"name": w.l.cfg.HostName,
-			"system_service": map[string]any{"name": p.Label, "definition": p.Plist}}}
+		doc := map[string]any{"schema": 2, "host": w.l.cfg.HostName,
+			"system_service": map[string]any{"name": p.Label, "definition": p.Plist}}
 		w.tickExpiry()
 		var folders []any
 		for short, st := range w.states {
-			row := map[string]any{"short": short, "state": st, "expires": nil}
+			row := map[string]any{"folder": short, "state": st, "expires": nil}
 			if f := w.listed[short]; f != nil && !f.expiresAt.IsZero() {
 				row["expires"] = map[string]any{"at": f.expiresAt, "action": f.action}
 			}
@@ -375,7 +375,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		doc["folders"] = folders
 		events := []any{}
 		if w.openEvent != "" {
-			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "state": "open", "folder": workName, "text": "Something."})
+			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "state": "open", "folder": workName, "what": "Something."})
 		}
 		doc["events"] = events
 		b, _ := json.Marshal(doc)
@@ -443,7 +443,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		}
 	case line == "events --all --json":
 		w.tickExpiry()
-		b, _ := json.Marshal(map[string]any{"events": append([]map[string]any{}, w.events...)})
+		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": append([]map[string]any{}, w.events...)})
 		r.Stdout = string(b)
 	case strings.HasPrefix(line, "settings set folder.subscribe "):
 		if f := w.listed[c.Args[len(c.Args)-1]]; f != nil {
@@ -468,7 +468,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		w.restore(c.Args[len(c.Args)-1])
 		r.Stdout = "Restore folder work? [y/N] y\r\nwork is restored to " + c.Args[len(c.Args)-1] + ".\r\n"
 	case line == "changes --all --json":
-		b, _ := json.Marshal(map[string]any{"changes": append([]changeRow{}, w.changes...)})
+		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": append([]changeRow{}, w.changes...)})
 		r.Stdout = string(b)
 	case line == "sessions --all --limit 0 --json":
 		var rows []map[string]any
@@ -476,7 +476,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 			rows = append(rows, map[string]any{"id": "cse_" + short + "0", "address": w.l.cfg.HostName + "/" + short + "/1",
 				"title": nil, "folder": short, "state": "active"})
 		}
-		b, _ := json.Marshal(map[string]any{"schema": 1, "sessions": rows})
+		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": rows})
 		r.Stdout = string(b)
 	case strings.HasPrefix(line, "uninstall"):
 		r.Answered = 1

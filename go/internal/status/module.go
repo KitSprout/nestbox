@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // Name is the module's name.
@@ -60,6 +61,10 @@ type StatusReply struct {
 	// PendingChanges is, in the full status of the host, the number of
 	// changes waiting for the user.
 	PendingChanges int `json:"pending_changes,omitempty"`
+	// Changes is that number for the JSON, of the host for one folder too;
+	// nil when it could not be read. Zone is the zone of the default text.
+	Changes *int   `json:"changes,omitempty"`
+	Zone    string `json:"zone,omitempty"`
 	// View is the default text as its parts, for a terminal to lay out.
 	View *DefaultView `json:"view,omitempty"`
 }
@@ -82,7 +87,7 @@ const eventsCut = 30
 
 // EventsReply is the events listing.
 type EventsReply struct {
-	Events []EventItem `json:"events" doc:"the events, newest first"`
+	Events []EventItem `json:"events" as:"rows" doc:"the events, newest first"`
 }
 
 // AckArgs name the open event to mark handled.
@@ -137,7 +142,8 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":["integer","string"],"description":"An event's id, as listed: evt-5."}},"required":["id"]}`)},
 	)
 	d.Command(
-		decl.Command{Name: "status", JSON: jsonForm{}, Brief: "show the host, its folders and what needs attention",
+		decl.Command{Name: "status", JSON: jsonForm{}, Schema: 2, Answer: answer, Verbose: verboseFields, Loose: []string{"", "folders"},
+			JSONNote: "With `--verbose` it is the whole status, and holds more parts of the host and of a folder than are listed here; those may change.", Brief: "show the host, its folders and what needs attention",
 			Examples: []decl.Example{
 				{Line: "nestbox status", Doc: "See at a glance which folders are online and what needs you.", Output: "status"},
 				{Line: "nestbox status journal -v", Doc: "See the full status of one folder."},
@@ -146,10 +152,10 @@ func (*Module) Declare(d *decl.Decl) {
 				"only you can clear) or unknown (the state could not be read). REASON gives the cause in a few words, and EVENTS counts the folder's open events; " +
 				"`nestbox events` says what to do about them.",
 			Synopsis: "nestbox status [<name>] [-v]", ArgFields: map[string]string{"name": "short"}, Kind: decl.CommandQuery, Op: OpStatus,
-			Group: statusGroup, Render: renderStatus, NoFields: true, JSONArg: "verbose",
-			Help:  "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json shows all, with where and when each was read); <name> shows one folder.",
+			Group: statusGroup, Render: renderStatus, JSONArg: "verbose",
+			Help:  "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); <name> shows one folder.",
 			Flags: []decl.Flag{{Name: "v", Short: true, Field: "verbose", Doc: "the full status"}}},
-		decl.Command{Name: "events", JSON: EventsReply{}, Brief: "list open events",
+		decl.Command{Name: "events", JSON: EventsReply{}, Schema: 2, Answer: answerEvents, Verbose: []string{"rows.brief"}, Brief: "list open events",
 			Examples: []decl.Example{
 				{Line: "nestbox events", Doc: "List what needs you now.", Output: "events"},
 				{Line: "nestbox events --all --limit 100", Doc: "List the last 100 events, closed ones and records included."},
@@ -232,28 +238,36 @@ func replyStatus(c core.Core, call *core.Call) {
 		return
 	}
 	shown := onlyFolder(doc, folder)
-	pending := 0
-	if folder == "" {
-		pending = pendingChanges(c)
+	waiting, err := pendingChanges(c)
+	if err != nil {
+		c.Log().WarnErr("status.changes", err, "the pending changes could not be read for the status")
+	}
+	pending := waiting
+	if folder != "" {
+		pending = 0
 	}
 	switch {
 	case call.Tool != "" && a.Verbose:
 		call.Reply(Text(shown, time.Local, pending))
 	case call.Tool != "":
-		call.Reply(BuildDefault(doc, time.Local, folder, pendingChanges(c)).Text())
+		call.Reply(BuildDefault(doc, time.Local, folder, waiting).Text())
 	case a.Verbose:
-		call.Reply(StatusReply{Doc: shown, PendingChanges: pending})
+		r := StatusReply{Doc: shown, PendingChanges: pending, Zone: textfmt.Zone(c.Now(), time.Local)}
+		if err == nil {
+			r.Changes = &waiting
+		}
+		call.Reply(r)
 	default:
-		v := BuildDefault(doc, time.Local, folder, pendingChanges(c))
+		v := BuildDefault(doc, time.Local, folder, waiting)
 		call.Reply(StatusReply{Doc: shown, Text: v.Text(), View: &v})
 	}
 }
 
 // pendingChanges counts the changes waiting for the user's confirmation.
-func pendingChanges(c core.Core) int {
+func pendingChanges(c core.Core) (int, error) {
 	recs, err := c.Changes().Records()
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	n := 0
 	for _, r := range recs {
@@ -261,7 +275,7 @@ func pendingChanges(c core.Core) int {
 			n++
 		}
 	}
-	return n
+	return n, nil
 }
 
 // listEvents answers the events: the open ones, or with all every one, newest

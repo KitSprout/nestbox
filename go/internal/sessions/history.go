@@ -46,7 +46,7 @@ type HistoryRecord struct {
 	Title    *string     `json:"title" doc:"its title"`
 	Folder   string      `json:"folder" doc:"its folder's short name"`
 	State    string      `json:"state" doc:"as in nestbox sessions"`
-	Activity string      `json:"activity" doc:"as in nestbox sessions"`
+	Activity string      `json:"activity" doc:"as in nestbox sessions" words:"turn=working"`
 	Turns    int         `json:"turns" doc:"how many turns it had had"`
 	Model    *string     `json:"model" doc:"the model of its last reply"`
 	Context  *ContextUse `json:"context" doc:"its context use then"`
@@ -58,7 +58,7 @@ type HistoryRecord struct {
 type HistoryRecording struct {
 	On        bool   `json:"on" doc:"whether rows are written"`
 	Interval  string `json:"interval" doc:"how often the active sessions are checked for changes"`
-	Retention string `json:"retention" doc:"how long rows are kept, or off"`
+	Retention string `json:"retention" doc:"how long rows are kept; null when they are not deleted" is:"text or null" words:"off="`
 }
 
 // HistoryReply is the sessions history, newest first.
@@ -67,7 +67,7 @@ type HistoryReply struct {
 	Host      string           `json:"host" doc:"this host's name"`
 	Truncated bool             `json:"truncated" doc:"whether rows were left out at the limit"`
 	Total     int              `json:"total" doc:"how many rows match, those left out included"`
-	Records   []HistoryRecord  `json:"records" doc:"the rows, newest first"`
+	Records   []HistoryRecord  `json:"records" as:"rows" doc:"the rows, newest first"`
 	Recording HistoryRecording `json:"recording" doc:"the settings of this record"`
 }
 

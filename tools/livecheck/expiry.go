@@ -7,6 +7,7 @@ package main
 // disk.
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -95,7 +96,7 @@ func expiryProblems(f folderRow, r Result, in time.Duration) []string {
 // statusExpiry is a folder's expires member in status --json.
 func statusExpiry(d statusDoc, short string) map[string]any {
 	for _, f := range d.Folders {
-		if f["short"] == short {
+		if f["folder"] == short {
 			m, _ := f["expires"].(map[string]any)
 			return m
 		}
@@ -120,7 +121,7 @@ func rowWith(plain, name, word, what string) []string {
 func (l *live) expiryStep() step {
 	return step{name: "the expiry of " + expireName + " passes", action: (*live).expiryPassed,
 		plan: []string{
-			fmt.Sprintf("wait until %s status --json no longer lists %s: up to the expiry, plus %s (the warden's", l.p.Bin, expireName, expiryRecheck),
+			fmt.Sprintf("wait until %s status --verbose --json no longer lists %s: up to the expiry, plus %s (the warden's", l.p.Bin, expireName, expiryRecheck),
 			"  check of expiries), plus the online wait (it acts once the folder is idle and its service has stopped)",
 			"check: " + l.p.Bin + " events --all --json holds folder_expired for " + expireName,
 			"check: " + l.p.Bin + " folders --json no longer lists it; " + l.p.Expire + " is still on disk",
@@ -161,10 +162,12 @@ func (l *live) expiryPassed() []string {
 	var out []string
 	r, p := l.call(false, "events", "--all", "--json")
 	if out = append(out, p...); ended(r) {
-		d, err := parseStatus(r.Stdout)
-		if err != nil {
+		var d struct {
+			Rows []eventRow `json:"rows"`
+		}
+		if err := json.Unmarshal([]byte(r.Stdout), &d); err != nil {
 			out = append(out, "events --all --json did not read: "+err.Error())
-		} else if !hasEvent(d, "folder_expired", expireName) {
+		} else if !hasEvent(d.Rows, "folder_expired", expireName) {
 			out = append(out, "events --all --json holds no folder_expired for "+expireName)
 		}
 	}
@@ -182,8 +185,8 @@ func (l *live) expiryPassed() []string {
 	return out
 }
 
-func hasEvent(d statusDoc, code, folder string) bool {
-	for _, e := range d.Events {
+func hasEvent(events []eventRow, code, folder string) bool {
+	for _, e := range events {
 		if e.Code == code && e.Folder == folder {
 			return true
 		}

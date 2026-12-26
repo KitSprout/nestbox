@@ -172,7 +172,7 @@ func (m *host) eventsListed(code string, args ...string) []map[string]any {
 	m.t.Helper()
 	r := m.command(args...)
 	var l struct {
-		Events []map[string]any `json:"events"`
+		Events []map[string]any `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		return nil
@@ -279,7 +279,7 @@ func TestAClaudeCodeSettingIsWrittenAndRevertedLeavingAHandEditAlone(t *testing.
 	if !within(patience, func() bool {
 		r = m.command("changes", "--all", "--json")
 		var l struct {
-			Changes []struct{ ID, Kind, State string }
+			Changes []struct{ ID, Kind, State string } `json:"rows"`
 		}
 		_ = json.Unmarshal([]byte(r.stdout), &l)
 		for _, c := range l.Changes {

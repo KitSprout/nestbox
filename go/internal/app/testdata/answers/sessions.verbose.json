@@ -1,0 +1,47 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "total": 2,
+  "truncated": false,
+  "observed_at": "2026-12-31T09:30:00Z",
+  "rows": [
+    {
+      "id": "cse_1",
+      "address": "studio/web/1",
+      "title": "unknown",
+      "folder": "web",
+      "kind": "service",
+      "state": "active",
+      "activity": "working",
+      "last_signal_at": "2026-12-31T09:29:30Z",
+      "started_at": "2026-12-31T08:00:00Z",
+      "ended_at": null,
+      "turns": 3,
+      "model": "claude-opus-5",
+      "context": {
+        "used_tokens": 102000,
+        "window_tokens": 200000,
+        "window_source": "default",
+        "percent": 51,
+        "response_at": "2026-12-31T09:29:00Z",
+        "cache_expires_at": "2026-12-31T10:29:00Z",
+        "cache_ttl_seconds": 3600
+      }
+    },
+    {
+      "id": "cse_2",
+      "address": null,
+      "title": null,
+      "folder": "docs",
+      "kind": "manual",
+      "state": "active",
+      "activity": "idle",
+      "last_signal_at": null,
+      "started_at": "2026-12-31T08:00:00Z",
+      "ended_at": null,
+      "turns": 0,
+      "model": null,
+      "context": null
+    }
+  ]
+}

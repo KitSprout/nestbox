@@ -317,6 +317,9 @@ func commandHelp(r *console.Run, c console.Command) int {
 		if f.Short {
 			name = "-" + f.Name
 		}
+		if f.Short && f.Name == "v" && takesVerbose(c.Command) {
+			name += ", --verbose"
+		}
 		if f.Value != "" {
 			name += " <" + f.Value + ">"
 		}
@@ -330,6 +333,9 @@ func commandHelp(r *console.Run, c console.Command) int {
 	}
 	if takesFields(c.Command) {
 		opts = append(opts, [2]string{"--fields <a,b,c>", "only these fields; with --json"})
+	}
+	if takesVerbose(c.Command) && len(c.Command.Verbose) > 0 && shortFlag(c, "v") == nil {
+		opts = append(opts, [2]string{"--verbose", "every field; with --json"})
 	}
 	if c.PassArgs {
 		opts = append(opts, [2]string{"-h, --help", "usage and examples, as the first argument"})
@@ -358,6 +364,10 @@ func commandHelp(r *console.Run, c console.Command) int {
 func takesFields(c decl.Command) bool {
 	return !c.NoFields && (c.Kind == decl.CommandQuery || c.Kind == decl.CommandRead)
 }
+
+// takesVerbose says whether a command takes --verbose: every query whose
+// form is documented.
+func takesVerbose(c decl.Command) bool { return c.JSON != nil && !c.JSONLines && takesFields(c) }
 
 // extensionRows are the lines of the help's list of extensions.
 func extensionRows(list []*extension.Installed) [][2]string {

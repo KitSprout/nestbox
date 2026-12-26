@@ -1,0 +1,4 @@
+{"schema":1,"host":"studio","truncated":false,"total":1,"records":[
+ {"read_at":"2026-12-31T09:30:00Z","id":"cse_1","address":"studio/web/1","title":null,"folder":"web","state":"active","activity":"turn","turns":3,"model":"claude-opus-5",
+  "context":{"used_tokens":102000,"window_tokens":null,"window_source":"unknown","percent":null,"response_at":"2026-12-31T09:29:00Z","cache_until":null,"cache_ttl":null}}],
+ "recording":{"on":true,"interval":"5m","retention":"90d"}}

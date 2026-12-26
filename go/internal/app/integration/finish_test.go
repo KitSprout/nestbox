@@ -214,7 +214,7 @@ func TestAFolderComesBackOnceASettingsFileThatCouldNotBeUsedIsPutRight(t *testin
 		var id string
 		if !eventually(func() bool {
 			var l struct {
-				Changes []struct{ ID, State string } `json:"changes"`
+				Changes []struct{ ID, State string } `json:"rows"`
 			}
 			r := m.command("changes", "--json")
 			_ = json.Unmarshal([]byte(r.stdout), &l)

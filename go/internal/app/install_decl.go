@@ -26,7 +26,7 @@ func (installModule) Declare(d *decl.Decl) {
 			{Line: "nestbox version --json", Doc: "Print it for a script."},
 		},
 		Synopsis: "nestbox version [--json]",
-		Kind:     decl.CommandQuery, Group: "version", NoFields: true,
+		Kind:     decl.CommandQuery, Group: "version",
 		Help: "Print this program's version; with --json also whether this is the tests' own build."})
 	d.Command(decl.Command{Name: "install", Brief: "set up nestbox on this host",
 		Examples: []decl.Example{

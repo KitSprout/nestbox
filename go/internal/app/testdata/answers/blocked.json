@@ -1,0 +1,18 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "total": 1,
+  "truncated": false,
+  "rows": [
+    {
+      "id": "blk-1a2b3c4d",
+      "kind": "message",
+      "from": "studio/web/1",
+      "to": "studio/docs",
+      "at": "2026-12-31T09:00:00Z",
+      "reason": "scope",
+      "size_bytes": 120,
+      "text_truncated": false
+    }
+  ]
+}

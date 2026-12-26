@@ -333,7 +333,7 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 		chosen := slices.ContainsFunc(args, func(a string) bool { return a == "--fields" || strings.HasPrefix(a, "--fields=") })
 		if c != nil && c.JSONLines && res.code == 0 && out != "" && !chosen && !slices.Contains(args, "--debug") {
 			for _, l := range strings.Split(out, "\n") {
-				if err := docgen.CheckJSON(*c, []byte(l)); err != nil {
+				if err := docgen.CheckJSON(*c, []byte(l), false); err != nil {
 					bad("a line not as docs/json.md says: %v", err)
 					break
 				}
@@ -346,7 +346,7 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 				bad("the JSON has no schema")
 			}
 			if c != nil && c.JSON != nil {
-				if err := docgen.CheckJSON(*c, []byte(out)); err != nil {
+				if err := docgen.CheckJSON(*c, []byte(out), slices.Contains(args, "--verbose") || slices.Contains(args, "-v")); err != nil {
 					bad("not as docs/json.md says: %v", err)
 				}
 			}
@@ -544,7 +544,7 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 			bad("%s", b)
 		}
 	}
-	if isJSON && len(args) > 0 && args[0] == "status" && res.code == 0 {
+	if isJSON && len(args) > 0 && args[0] == "status" && res.code == 0 && slices.Contains(args, "-v") {
 		for _, b := range statusMembers(jsonText) {
 			bad("%s", b)
 		}

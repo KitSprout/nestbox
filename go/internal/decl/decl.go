@@ -201,7 +201,7 @@ type Flag struct {
 	Value string // the value's placeholder; "" for a switch
 	Doc   string
 	// Short says the option is written with one dash and its one-letter name
-	// (-v), not as --v.
+	// (-v), not as --v. A query's -v is the short form of --verbose.
 	Short bool
 	// Field is the member of the operation's arguments the option fills; ""
 	// is the option's own name, its dashes read as underscores.
@@ -403,10 +403,26 @@ type Command struct {
 	// NoFields says the command takes no --fields (a whole-state reply).
 	NoFields bool
 	// JSON, when set, is the documented form of the command's JSON: a value
-	// whose type's fields carry a doc tag each. Its fields are only added to
-	// while the answer's schema stays the same. A command without one has
-	// JSON whose form may change.
+	// whose type's fields carry a doc tag each (see Form). Its fields are only
+	// added to while the answer's schema stays the same. A command without one
+	// has JSON whose form may change.
 	JSON any
+	// Schema is the version of that form; 0 is 1. From 2 on Lay
+	// lays the answer out as the form says: the reply keeps its own names,
+	// which the text and the program's other versions read, and the tags of
+	// the form give those of the answer.
+	Schema int
+	// Verbose are the fields of the form, by their paths in the answer
+	// (rows.statement), that come only with --verbose, each with what is under
+	// it.
+	Verbose []string
+	// Answer, when set, makes of a reply the value whose JSON the form
+	// describes, where names are not all that differs. verbose is --verbose,
+	// for a list whose rows depend on it.
+	Answer func(reply json.RawMessage, verbose bool) (any, error)
+	// Loose are the objects, by their paths ("" for the answer itself), that
+	// hold more than the form documents, which then comes with --verbose too.
+	Loose []string
 	// JSONLines says the command prints one object of the form JSON for each
 	// line, and its lines have a version of their own in place of "schema";
 	// an option that makes it answer otherwise (logs --debug) is told in
@@ -598,6 +614,11 @@ func Check(decls ...*Decl) []error {
 				bad("command %q: operation %q is not declared", c.Name, c.Op)
 			}
 			checkFlags(c, bad)
+			if c.JSON != nil {
+				if _, err := c.Form(); err != nil {
+					bad("%v", err)
+				}
+			}
 		}
 		for _, t := range d.tables {
 			claim("table", t, m)
@@ -618,7 +639,7 @@ func Check(decls ...*Decl) []error {
 // builtinFlags are the options the command line gives every command or list
 // itself; a module declares none of them (--limit only where it declares no
 // list, since a list takes it from the command line).
-var builtinFlags = []string{"json", "fields", "q", "limit", "plain", "help", "h"}
+var builtinFlags = []string{"json", "verbose", "fields", "q", "limit", "plain", "help", "h"}
 
 func checkFlags(c Command, bad func(string, ...any)) {
 	if c.Kind != CommandInternal {

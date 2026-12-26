@@ -67,7 +67,7 @@ func (r *Run) ShowList(c Command, data json.RawMessage) int {
 	}
 	switch {
 	case r.JSON:
-		if code := r.listJSON(l, obj, rows, total, truncated); code != api.ExitOK {
+		if code := r.listJSON(c, obj, rows, total, truncated); code != api.ExitOK {
 			return code
 		}
 	case r.Quiet:
@@ -137,30 +137,37 @@ func (r *Run) table(l *decl.List, rows []map[string]json.RawMessage) {
 	r.Out.GridSentences(header, body, keyColumns(&decl.List{Key: l.Key, Columns: cols}), texts, whole, sentences)
 }
 
-// listJSON prints a list's reply with the rows that are kept, only the
-// members --fields names, and for a list that is cut by default its
-// "truncated" and "total".
-func (r *Run) listJSON(l *decl.List, obj map[string]json.RawMessage, rows []map[string]json.RawMessage, total int, truncated bool) int {
+// listJSON prints a list's reply with the rows that are kept and, for a list
+// that is cut by default, its "truncated" and "total".
+func (r *Run) listJSON(c Command, obj map[string]json.RawMessage, rows []map[string]json.RawMessage, total int, truncated bool) int {
+	l := c.List
+	documented := c.JSON != nil
 	kept := make([]map[string]json.RawMessage, len(rows))
 	for i, row := range rows {
-		kept[i] = r.OnlyFields(row)
-	}
-	var out any = kept
-	if l.Rows != "" {
-		obj[l.Rows], _ = json.Marshal(kept)
-		if l.Limit > 0 {
-			obj["truncated"], _ = json.Marshal(truncated)
-			obj["total"], _ = json.Marshal(total)
+		if kept[i] = row; !documented {
+			kept[i] = r.OnlyFields(row)
 		}
-		if _, ok := obj["schema"]; !ok {
-			obj["schema"], _ = json.Marshal(Schema)
-		}
-		out = obj
 	}
-	return r.EmitJSON(out)
+	if l.Rows == "" {
+		return r.EmitJSON(kept)
+	}
+	obj[l.Rows], _ = json.Marshal(kept)
+	if l.Limit > 0 {
+		obj["truncated"], _ = json.Marshal(truncated)
+		obj["total"], _ = json.Marshal(total)
+	}
+	if _, ok := obj["schema"]; !ok {
+		obj["schema"], _ = json.Marshal(Schema)
+	}
+	if !documented {
+		return r.EmitJSON(obj) // --fields chose in the rows
+	}
+	data, _ := json.Marshal(obj)
+	return r.Answer(c, data)
 }
 
-// OnlyFields keeps the members --fields names; with no --fields, all of them.
+// OnlyFields keeps the members --fields names of a row whose form is not
+// documented; with no --fields, all of them.
 func (r *Run) OnlyFields(m map[string]json.RawMessage) map[string]json.RawMessage {
 	if len(r.Fields) == 0 {
 		return m

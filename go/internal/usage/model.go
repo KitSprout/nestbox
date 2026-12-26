@@ -54,7 +54,7 @@ type LoginOut struct {
 	ReadAt      string     `json:"read_at" doc:"when it was read" is:"time"`
 	Reused      bool       `json:"reused" doc:"whether an earlier reading is given again"`
 	ReuseReason *string    `json:"reuse_reason" doc:"short (read a moment ago) or cap (read too often)"`
-	Cached      *string    `json:"cached" doc:"the time of the figures, when Claude Code gave earlier ones" is:"time"`
+	Cached      *string    `json:"cached" as:"figures_at" doc:"the time of the figures, when Claude Code gave earlier ones" is:"time"`
 	Source      *string    `json:"source" doc:"what told it"`
 	Plan        *string    `json:"plan" doc:"the account's plan, as Claude Code names it"`
 	Quotas      []QuotaOut `json:"quotas" doc:"the limits of the account"`
@@ -65,7 +65,7 @@ type UsageReply struct {
 	Schema     int        `json:"schema" doc:"the version of this answer's form"`
 	Host       string     `json:"host" doc:"this host's name"`
 	ObservedAt string     `json:"observed_at" doc:"when this was answered" is:"time"`
-	Logins     []LoginOut `json:"logins" doc:"one reading for each login"`
+	Logins     []LoginOut `json:"logins" as:"rows" doc:"one reading for each login"`
 }
 
 // Record is one recorded reading: the login's shape with its id and trigger.
@@ -73,10 +73,10 @@ type Record struct {
 	ID      int64  `json:"id" doc:"the reading's number"`
 	Trigger string `json:"trigger" doc:"record (by the interval) or direct (asked for)"`
 	// Summary is the figures in one line (each quota's percent), or the
-	// reason there are none.
-	Summary string `json:"summary" doc:"the figures in one line, or why there are none"`
+	// reason there are none, for the table.
+	Summary string `json:"summary" doc:"-"`
 	LoginOut
-	Answer json.RawMessage `json:"answer" doc:"Claude Code's whole usage answer, kept once a day for each login, whose form may change; else null"`
+	Answer json.RawMessage `json:"answer" doc:"Claude Code's whole usage answer, kept once a day for each login, whose form may change; else null" is:"any or null"`
 }
 
 // Recording is the recording's settings as a reply states them;
@@ -84,8 +84,8 @@ type Record struct {
 type Recording struct {
 	On                  bool   `json:"on" doc:"whether readings are recorded"`
 	Interval            string `json:"interval" doc:"the time between two readings"`
-	Retention           string `json:"retention" doc:"how long they are kept, or off"`
-	SessionReadsPerHour any    `json:"session_reads_per_hour" doc:"how often sessions may read within an hour: a number, or off"`
+	Retention           string `json:"retention" doc:"how long they are kept; null when they are not deleted" is:"text or null" words:"off="`
+	SessionReadsPerHour any    `json:"session_reads_per_hour" doc:"how often sessions may read within an hour; null when there is no cap" is:"number or null" words:"off="`
 }
 
 // HistoryReply is the answer to a history query.
@@ -94,7 +94,7 @@ type HistoryReply struct {
 	Host      string    `json:"host" doc:"this host's name"`
 	Truncated bool      `json:"truncated" doc:"whether rows were left out at the limit"`
 	Total     int       `json:"total" doc:"how many rows match, those left out included"`
-	Records   []Record  `json:"records" doc:"the readings, newest first"`
+	Records   []Record  `json:"records" as:"rows" doc:"the readings, newest first"`
 	Recording Recording `json:"recording" doc:"the settings of this record"`
 }
 

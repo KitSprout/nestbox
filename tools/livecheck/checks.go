@@ -76,23 +76,25 @@ func exitProblem(r Result, want int) []string {
 	return nil
 }
 
-// statusDoc is the part of status --json the run reads.
+// statusDoc is the part of status --json the run reads; the system service
+// comes with --verbose.
 type statusDoc struct {
-	Host struct {
-		Name          string `json:"name"`
-		SystemService struct {
-			Name       string `json:"name"`
-			Definition string `json:"definition"`
-		} `json:"system_service"`
-	} `json:"host"`
+	Host          string `json:"host"`
+	SystemService struct {
+		Name       string `json:"name"`
+		Definition string `json:"definition"`
+	} `json:"system_service"`
 	Folders []map[string]any `json:"folders"`
-	Events  []struct {
-		ID     any    `json:"id"`
-		Code   string `json:"code"`
-		Folder string `json:"folder"`
-		State  string `json:"state"`
-		Text   string `json:"text"`
-	} `json:"events"`
+	Events  []eventRow       `json:"events"`
+}
+
+// eventRow is one event as status --json and events --json give it.
+type eventRow struct {
+	ID     string `json:"id"`
+	Code   string `json:"code"`
+	Folder string `json:"folder"`
+	State  string `json:"state"`
+	What   string `json:"what"`
 }
 
 func parseStatus(s string) (statusDoc, error) {
@@ -104,7 +106,7 @@ func parseStatus(s string) (statusDoc, error) {
 // folderState is a folder's state, "" when it is not listed.
 func (d statusDoc) folderState(short string) string {
 	for _, f := range d.Folders {
-		if f["short"] == short {
+		if f["folder"] == short {
 			s, _ := f["state"].(string)
 			if s == "" {
 				return "unknown"
@@ -124,7 +126,7 @@ func (d statusDoc) unexpectedEvents(allowed []string) []string {
 	var out []string
 	for _, e := range d.Events {
 		if e.State == "open" && !ok[e.Code] {
-			out = append(out, fmt.Sprintf("open event %v %s (folder %s): %s", e.ID, e.Code, orNone(e.Folder), e.Text))
+			out = append(out, fmt.Sprintf("open event %s %s (folder %s): %s", e.ID, e.Code, orNone(e.Folder), e.What))
 		}
 	}
 	return out

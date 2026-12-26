@@ -66,7 +66,7 @@ func WriteText(out decl.Out, d Doc, zone *time.Location, pending int) {
 		out.GridSentence([]string{"ID", "CODE", "FOLDER", "STATE", "CREATED", "MESSAGE"}, rows, 5, 0, 2, 4)
 	}
 	if limits > 0 {
-		out.Hint(fmt.Sprintf("%d %s; run 'nestbox status --json' to list them.", limits, plural(limits, "limit applies", "limits apply")))
+		out.Hint(fmt.Sprintf("%d %s; run 'nestbox status --json --verbose' to list them.", limits, plural(limits, "limit applies", "limits apply")))
 	}
 	switch {
 	case pending == 1:

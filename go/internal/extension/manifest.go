@@ -126,7 +126,7 @@ type Setting struct {
 	Type     string   `json:"type" doc:"text, number, path or switch"`
 	Default  *string  `json:"default,omitempty" doc:"the value without an answer"`
 	Optional bool     `json:"optional" doc:"whether it may stay without a value"`
-	Choices  []string `json:"choices,omitempty" doc:"the values it takes, when only these"`
+	Choices  []string `json:"choices,omitempty" doc:"the values it takes; empty when it takes any"`
 	Secret   bool     `json:"secret,omitempty" doc:"whether it is kept apart and never shown, as a password"`
 }
 
@@ -135,7 +135,7 @@ type Arg struct {
 	Name     string   `json:"name" doc:"its name"`
 	Brief    string   `json:"brief" doc:"what it is"`
 	Type     string   `json:"type" doc:"text, number or path"`
-	Choices  []string `json:"choices,omitempty" doc:"the values it takes, when only these"`
+	Choices  []string `json:"choices,omitempty" doc:"the values it takes; empty when it takes any"`
 	Optional bool     `json:"optional" doc:"whether it may be left out"`
 	Many     bool     `json:"many" doc:"whether it takes every word that is left"`
 }
@@ -145,7 +145,7 @@ type Flag struct {
 	Name    string   `json:"name" doc:"its name, without the dashes"`
 	Brief   string   `json:"brief" doc:"what it does"`
 	Type    string   `json:"type" doc:"text, number, path or switch"`
-	Choices []string `json:"choices,omitempty" doc:"the values it takes, when only these"`
+	Choices []string `json:"choices,omitempty" doc:"the values it takes; empty when it takes any"`
 }
 
 // Column is one column of a command's output.

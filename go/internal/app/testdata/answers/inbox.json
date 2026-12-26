@@ -1,0 +1,70 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "total": 3,
+  "truncated": false,
+  "rows": [
+    {
+      "id": "evt-9",
+      "kind": "event",
+      "created_at": "2026-12-31T08:00:00Z",
+      "reply_to": null,
+      "labels": [],
+      "expires_at": null,
+      "state": "closed",
+      "state_changed_at": "2026-12-31T08:30:00Z",
+      "claimed_by": null,
+      "from": "nestbox",
+      "from_title": null,
+      "to": "studio",
+      "text": "disk_low: Free disk 9%: free some space.",
+      "next": null,
+      "held": null,
+      "held_until": null,
+      "text_truncated": false
+    },
+    {
+      "id": "msg-2",
+      "kind": "reply",
+      "created_at": "2026-12-31T09:10:00Z",
+      "reply_to": "msg-1",
+      "labels": [],
+      "expires_at": null,
+      "state": "unread",
+      "state_changed_at": "2026-12-31T09:10:00Z",
+      "claimed_by": null,
+      "from": "extension:notes",
+      "from_title": null,
+      "to": "studio/web/1",
+      "text": "Done.",
+      "next": {
+        "action": "after",
+        "at": "2026-12-31T12:00:00Z"
+      },
+      "held": null,
+      "held_until": null,
+      "text_truncated": false
+    },
+    {
+      "id": "msg-1",
+      "kind": "message",
+      "created_at": "2026-12-31T09:00:00Z",
+      "reply_to": null,
+      "labels": [
+        "ci"
+      ],
+      "expires_at": "2027-01-01T09:00:00Z",
+      "state": "in_progress",
+      "state_changed_at": "2026-12-31T09:02:00Z",
+      "claimed_by": "studio/web/1",
+      "from": "studio/entry/1",
+      "from_title": "setup",
+      "to": "studio/web",
+      "text": "Build it again. All of it, please....",
+      "next": null,
+      "held": null,
+      "held_until": null,
+      "text_truncated": true
+    }
+  ]
+}

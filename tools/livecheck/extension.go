@@ -114,7 +114,7 @@ type extensionsDoc struct {
 		Name   string `json:"name"`
 		State  string `json:"state"`
 		Reason string `json:"reason"`
-	} `json:"extensions"`
+	} `json:"rows"`
 }
 
 // extensionState is the extension's state and reason; "" when it is not
@@ -205,7 +205,7 @@ func (m messageRow) next() string {
 // afterNotice: the inbox of work holds the extension's message once, however
 // often it was sent, and it comes in at the next turn.
 func (l *live) afterNotice(Result) []string {
-	d, out := l.inboxOf("--folder", workName, "--json")
+	d, out := l.inboxOf("--folder", workName, "--verbose", "--json")
 	n := 0
 	for _, m := range d.Messages {
 		if m.Text != noticeText {
@@ -272,7 +272,7 @@ func (l *live) toldOfTheEnd() []string {
 	if !ended(r) {
 		return out
 	}
-	d, p := l.inboxOf("--folder", workName, "--json")
+	d, p := l.inboxOf("--folder", workName, "--verbose", "--json")
 	out = append(out, p...)
 	id := ""
 	for _, m := range d.Messages {
@@ -290,7 +290,7 @@ func (l *live) toldOfTheEnd() []string {
 
 	item, retryAt := "", time.Time{}
 	p = l.pollFor("the item for "+extAddress+" waits to be tried again", func() (bool, string) {
-		r := l.nestbox(l.context(), false, false, false, "inbox", "--json")
+		r := l.nestbox(l.context(), false, false, false, "inbox", "--verbose", "--json")
 		d, _ := parseInbox(r.Stdout)
 		for _, m := range d.Messages {
 			if m.Kind == "status" && m.To == extAddress && m.ReplyTo == id {
@@ -349,14 +349,14 @@ func (l *live) toldOfTheEnd() []string {
 // program answered; the answer waits for that session's next turn. What the
 // extension had sent before came in at the start of turn 4.
 func (l *live) turnAsksExtension() []string {
-	row, p := l.waitTurn(7, workName, l.workSession, l.messageFound([]string{"inbox", "--all", "--json"},
+	row, p := l.waitTurn(7, workName, l.workSession, l.messageFound([]string{"inbox", "--all", "--verbose", "--json"},
 		func(m messageRow) bool { return m.Text == jobText && m.To == extAddress }, jobText+" for "+extAddress))
 	if p != nil {
 		return p
 	}
 	var asked, answer messageRow
 	p = l.pollFor("the extension's answer is in the inbox", func() (bool, string) {
-		r := l.nestbox(l.context(), false, false, false, "inbox", "--all", "--json")
+		r := l.nestbox(l.context(), false, false, false, "inbox", "--all", "--verbose", "--json")
 		d, _ := parseInbox(r.Stdout)
 		for _, m := range d.Messages {
 			if m.Text == jobText && m.To == extAddress {
@@ -371,7 +371,7 @@ func (l *live) turnAsksExtension() []string {
 		return answer.ID != "" && asked.State == "done", fmt.Sprintf("the message %s is %s, its answer %s",
 			orNone(asked.ID), orNone(asked.State), orNone(answer.ID))
 	})
-	d, out := l.inboxOf("--all", "--json")
+	d, out := l.inboxOf("--all", "--verbose", "--json")
 	if out = append(out, p...); len(p) > 0 {
 		return append(out, l.saidLine(row, l.p.Work))
 	}
@@ -384,7 +384,7 @@ func (l *live) turnAsksExtension() []string {
 		out = append(out, fmt.Sprintf("the program was given %+v; expected the message %s from %s", it, jobText, orNone(str(row.Address))))
 	}
 	out = append(out, l.ranByItself(it)...)
-	return append(out, broughtIn(d, row.ID)...)
+	return append(out, broughtIn(d, str(row.Address))...)
 }
 
 // broughtIn: the extension's message came whole into the session at the start
@@ -410,6 +410,6 @@ func broughtIn(d inboxDoc, session string) []string {
 // nextStep is what nestbox does next with a message, as inbox --json gives
 // it.
 type nextStep struct {
-	What string     `json:"what"`
+	What string     `json:"action"`
 	At   *time.Time `json:"at"`
 }

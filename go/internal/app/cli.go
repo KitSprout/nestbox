@@ -82,7 +82,7 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 	return cli.Run(cli.Env{Decls: programDecls(), Client: cli.NewClient(lay), Stdin: stdin, Stdout: stdout,
 		Stderr: stderr, Terminal: realTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
 		Exec: syscall.Exec, Offline: func() (cli.Offline, error) { return offline(lay) },
-		FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) },
+		FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) }, Host: func() string { return hostNameOf(lay) },
 		KeysMode: keysMode(stdin, stdout), Window: window(stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
 }
 
@@ -104,6 +104,15 @@ func window(stdout io.Writer) func() (columns, rows int) {
 		return nil
 	}
 	return func() (int, int) { return textfmt.Window(f.Fd()) }
+}
+
+// hostNameOf is the host's name by the confirmed settings, "" when they and
+// their defaults cannot be read.
+func hostNameOf(lay layout.Layout) string {
+	if set := settingsOrDefaults(lay, nil); set != nil {
+		return folders.HostName(set)
+	}
+	return ""
 }
 
 // folderNames are the short names of the folders the confirmed settings list,

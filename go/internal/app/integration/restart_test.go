@@ -58,7 +58,7 @@ func (m *host) noEventOpen() {
 	m.t.Helper()
 	r := m.command("events", "--json")
 	var l struct {
-		Events []map[string]any `json:"events"`
+		Events []map[string]any `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		m.t.Fatalf("events: %s", r)
@@ -95,7 +95,7 @@ func (m *host) sessionStates(folder string) map[string]string {
 	m.t.Helper()
 	r := m.command("sessions", "--all", "--json")
 	var l struct {
-		Sessions []struct{ ID, Folder, State string } `json:"sessions"`
+		Sessions []struct{ ID, Folder, State string } `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		m.t.Fatalf("sessions: %s", r)
@@ -225,7 +225,7 @@ func (m *host) addressOf(id string) string {
 	m.t.Helper()
 	r := m.command("sessions", "--all", "--json")
 	var l struct {
-		Sessions []struct{ ID, Address string } `json:"sessions"`
+		Sessions []struct{ ID, Address string } `json:"rows"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		m.t.Fatalf("sessions: %s", r)

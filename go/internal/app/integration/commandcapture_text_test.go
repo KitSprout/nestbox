@@ -47,11 +47,11 @@ var specColumns = map[string][]string{
 // reference lists for each folder (the entry included) and for each of its
 // sessions; statusHostMembers those of the host.
 var (
-	statusFolderMembers = []string{"short", "state", "reason", "version", "pending_version", "sessions", "last_restart",
+	statusFolderMembers = []string{"folder", "state", "reason", "claude_version", "pending_version", "sessions", "last_restart",
 		"memory_mb", "logs_mb", "sandbox", "can_bypass_confirmation", "expires", "expiry_blocked", "hook_broken",
-		"needs_restart", "other_nestbox_version", "limited", "pending_action", "settings_rolled_back", "adding", "new_computer", "observed_at"}
+		"needs_restart", "other_nestbox_version", "limited", "pending_action", "settings_rolled_back", "adding", "new_computer", "not_read"}
 	statusSessionMembers = []string{"id", "address", "title", "activity", "last_signal_at"}
-	statusHostMembers    = []string{"schema", "name", "observed_at", "summary", "nestbox_version", "entry_sender_only",
+	statusHostMembers    = []string{"schema", "host", "observed_at", "zone", "pending_changes", "sources", "not_read", "summary", "nestbox_version", "entry_sender_only",
 		"claude_update", "nestbox_update", "claude_code", "logins", "keeper", "backup", "long_claimed_messages",
 		"unread_messages", "blocked", "usage_recording", "link", "start_at_boot", "limits", "claude_logs_outside"}
 )
@@ -263,24 +263,24 @@ func missingHeads(heads []string, c *decl.Command, text string) []string {
 }
 
 // statusMembers lists the members the status reference names that a
-// status --json document lacks; a member there with its empty value counts.
+// status -v --json answer lacks; a member there with its empty value counts.
 func statusMembers(doc string) []string {
+	var host map[string]json.RawMessage
 	var d struct {
-		Host    map[string]json.RawMessage   `json:"host"`
 		Folders []map[string]json.RawMessage `json:"folders"`
 	}
-	if json.Unmarshal([]byte(doc), &d) != nil {
+	if json.Unmarshal([]byte(doc), &d) != nil || json.Unmarshal([]byte(doc), &host) != nil {
 		return []string{"the status JSON does not read"}
 	}
 	var bad []string
 	for _, m := range statusHostMembers {
-		if _, ok := d.Host[m]; !ok {
+		if _, ok := host[m]; !ok {
 			bad = append(bad, "the host has no member "+m)
 		}
 	}
 	for _, f := range d.Folders {
 		var short string
-		_ = json.Unmarshal(f["short"], &short)
+		_ = json.Unmarshal(f["folder"], &short)
 		for _, m := range statusFolderMembers {
 			if _, ok := f[m]; !ok {
 				bad = append(bad, fmt.Sprintf("folder %s has no member %s", short, m))
@@ -362,7 +362,7 @@ func TestTheTextRulesCatchWhatTheyAreMadeFor(t *testing.T) {
 	if h := tableHeads(&decl.List{Columns: []decl.Column{{Head: "ID"}, {Head: "CODE"}}}, "ID  CODE\nevt-1  x\n"); h["ID"] != "ID  CODE" {
 		t.Errorf("the table header was not found: %v", h)
 	}
-	if got := statusMembers(`{"host":{},"folders":[{"short":"web","sessions":[{"id":"x"}]}]}`); len(got) < 3 {
+	if got := statusMembers(`{"host":"m","folders":[{"folder":"web","sessions":[{"id":"x"}]}]}`); len(got) < 3 {
 		t.Errorf("the missing status members were not found: %v", got)
 	}
 }

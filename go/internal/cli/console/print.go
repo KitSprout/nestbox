@@ -133,8 +133,9 @@ func (r *Run) marshal(v any) ([]byte, error) {
 // member leaves it as it is.
 const Schema = 1
 
-// PrintJSON prints data as JSON with its "schema", keeping only the members
-// --fields names; no data is an empty object.
+// PrintJSON prints data as JSON with its "schema"; no data is an empty object.
+// Of an answer whose form is not documented it keeps only the members --fields
+// names.
 func (r *Run) PrintJSON(data json.RawMessage) int {
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
@@ -148,7 +149,7 @@ func (r *Run) PrintJSON(data json.RawMessage) int {
 		if _, ok := m["schema"]; !ok {
 			m["schema"] = Schema
 		}
-		if len(r.Fields) > 0 {
+		if len(r.Fields) > 0 && r.Cmd.JSON == nil {
 			kept := map[string]any{}
 			for _, f := range r.Fields {
 				if x, ok := m[f]; ok {

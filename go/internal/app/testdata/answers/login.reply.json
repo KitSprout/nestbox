@@ -1,0 +1,4 @@
+{"schema":1,"host":"studio","logins":[
+ {"state":"valid","expires":{"earlier":"2026-12-31T09:00:00Z","later":"2027-01-01T09:00:00Z"},"source":"claude auth status","observed_at":"2026-12-24T09:00:00Z","account_changed":false,
+  "account":{"login":"01234567","email":"you@example.com","organization":null}},
+ {"state":"unknown","expires":{"earlier":"unknown","later":"unknown"},"source":"claude auth status","observed_at":null,"account_changed":false,"account":null}],"renewing":false}

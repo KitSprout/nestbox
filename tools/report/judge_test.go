@@ -19,15 +19,12 @@ func until(d time.Duration) *time.Time { t := ago(d); return &t }
 func whole() *sources {
 	s := &sources{from: ago(48 * time.Hour), status: &hostStatus{}, history: []folderDay{{Day: "2026-12-21", Folder: "web", Restarts: 2}},
 		events: []event{}, hooks: &hookCounts{Sent: 1200, Kept: 3}, disk: []disk{{"Logs", 3.2}, {"Database", 12}}}
-	s.status.Host.Name, s.status.Host.Version, s.status.Host.Claude.Version = "studio", "0.3.0", "2.1.353"
-	s.status.Folders = append(s.status.Folders, struct {
-		Short    string  `json:"short"`
-		MemoryMB float64 `json:"memory_mb"`
-	}{"web", 536})
+	s.status.Host, s.status.Version, s.status.Claude.Version = "studio", "0.3.0", "2.1.353"
+	s.status.Folders = append(s.status.Folders, folderNow{"web", 536})
 	s.states = []folderState{
-		{Folder: "web", From: ago(13 * time.Hour), State: "online"},
-		{Folder: "web", From: ago(13*time.Hour + 5*time.Minute), Until: until(13 * time.Hour), State: "down", Reason: "not_reachable"},
-		{Folder: "web", From: ago(72 * time.Hour), Until: until(13*time.Hour + 5*time.Minute), State: "online"},
+		{Folder: "web", Since: ago(13 * time.Hour), State: "online"},
+		{Folder: "web", Since: ago(13*time.Hour + 5*time.Minute), Until: until(13 * time.Hour), State: "down", Reason: "not_reachable"},
+		{Folder: "web", Since: ago(72 * time.Hour), Until: until(13*time.Hour + 5*time.Minute), State: "online"},
 	}
 	s.ops = []op{{"status", 1900, 0.4, 0.9, 12}, {"usage", 30, 1188, 1282.4, 1798}}
 	for h := 48; h >= 0; h-- {
@@ -91,11 +88,11 @@ func TestEachThingThatIsWrongAsksForALookAndSaysWhat(t *testing.T) {
 		spoil    func(*sources)
 	}{
 		"offline": {"use", "Online only 93.7% of the time.", func(s *sources) {
-			s.states[1].From, s.states[2].Until = ago(16*time.Hour), until(16*time.Hour)
+			s.states[1].Since, s.states[2].Until = ago(16*time.Hour), until(16*time.Hour)
 		}},
 		"restarts":     {"use", "1 unplanned restart.", func(s *sources) { s.history[0].Unplanned = 1 }},
 		"lost signals": {"use", "2 hook signals lost.", func(s *sources) { s.hooks.Lost = 2 }},
-		"open events":  {"use", "1 event open.", func(s *sources) { s.events = []event{{Kind: "problem", StartedAt: ago(time.Hour)}} }},
+		"open events":  {"use", "1 event open.", func(s *sources) { s.events = []event{{Kind: "problem", CreatedAt: ago(time.Hour)}} }},
 		"a slow hook":  {"speed", "A hook takes 120 ms in 5 of 100 runs.", func(s *sources) { s.perf.Cases[0].New.High = 120 }},
 		"slower": {"speed", "Slower than v0.3.0: nestbox status.", func(s *sources) {
 			s.perf.Cases[1].Verdict = "slower"
@@ -202,8 +199,8 @@ func TestAFoldersDaysAreCutAtMidnightOfTheHostsZone(t *testing.T) {
 }
 
 func TestATimeTheFolderWasTurnedOffIsNotCountedAsOfflineAndAMissingOneIs(t *testing.T) {
-	on, off := stretch([]folderState{{State: "online", From: ago(2 * time.Hour), Until: until(time.Hour)},
-		{State: "disabled", From: ago(time.Hour), Until: until(30 * time.Minute)}, {State: "missing", From: ago(30 * time.Minute)}}, ago(3*time.Hour), noon)
+	on, off := stretch([]folderState{{State: "online", Since: ago(2 * time.Hour), Until: until(time.Hour)},
+		{State: "disabled", Since: ago(time.Hour), Until: until(30 * time.Minute)}, {State: "missing", Since: ago(30 * time.Minute)}}, ago(3*time.Hour), noon)
 	if on != time.Hour || off != 30*time.Minute {
 		t.Errorf("online %v, not %v", on, off)
 	}

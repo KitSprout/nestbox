@@ -1,0 +1,22 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "destination": "/Users/you/backups",
+  "schedule": "03:30",
+  "keep_count": 14,
+  "keep_age": "2160h",
+  "running": false,
+  "next_at": "2027-01-01T03:30:00Z",
+  "last": {
+    "at": "2026-12-31T03:30:00Z",
+    "trigger": "schedule",
+    "destination": "/Users/you/backups",
+    "run_dir": "studio/2026-12-31T033000",
+    "files": 12,
+    "copied": 2,
+    "copied_bytes": 4096,
+    "manifest_sha256": "ab12",
+    "result": "ok",
+    "what": null
+  }
+}

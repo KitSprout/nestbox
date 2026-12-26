@@ -14,7 +14,7 @@ import (
 func folderIn(doc map[string]any, short string) map[string]any {
 	folders, _ := doc["folders"].([]any)
 	for _, f := range folders {
-		if m, ok := f.(map[string]any); ok && m["short"] == short {
+		if m, ok := f.(map[string]any); ok && m["folder"] == short {
 			return m
 		}
 	}

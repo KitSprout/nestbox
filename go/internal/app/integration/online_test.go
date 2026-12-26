@@ -107,7 +107,7 @@ func entry(doc map[string]any) map[string]any { return folderStatus(doc, "entry"
 func folderStatus(doc map[string]any, short string) map[string]any {
 	folders, _ := doc["folders"].([]any)
 	for _, f := range folders {
-		if m, ok := f.(map[string]any); ok && m["short"] == short {
+		if m, ok := f.(map[string]any); ok && m["folder"] == short {
 			return m
 		}
 	}
@@ -249,10 +249,7 @@ func TestEveryStatusFieldHasAPlaceInTheDefaultText(t *testing.T) {
 	scenario(t)
 	m, _ := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}})
 	m.waitEntry("online", isOnline)
-	doc, _, ok := m.statusJSON()
-	if !ok {
-		t.Fatal("no status")
-	}
+	doc := m.statusFile()
 	check := func(section string, fields map[string]any) {
 		for f := range fields {
 			if _, ok := status.PlacementOf(section, f); !ok {

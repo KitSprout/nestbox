@@ -1,0 +1,91 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "observed_at": "2026-12-31T09:30:00Z",
+  "zone": "+08:00",
+  "summary": "online",
+  "nestbox_version": "1.0.0",
+  "claude_code": {
+    "state": "unavailable",
+    "reason": "claude_unavailable",
+    "version": null,
+    "pending_version": null,
+    "rollout": null
+  },
+  "keeper": {
+    "state": "unknown",
+    "since": null
+  },
+  "logins": [
+    {
+      "state": "valid",
+      "expires": {
+        "earlier": null,
+        "later": null,
+        "not_read": [
+          "earlier",
+          "later"
+        ]
+      },
+      "account_changed": false,
+      "source": "claude auth status",
+      "read_at": "2026-12-31T09:00:00Z"
+    }
+  ],
+  "unread_messages": null,
+  "long_claimed_messages": null,
+  "late_reports": 0,
+  "late_report_extensions": [],
+  "pending_changes": null,
+  "not_read": [
+    "claude_logs_outside",
+    "long_claimed_messages",
+    "unread_messages",
+    "pending_changes",
+    "events"
+  ],
+  "folders": [
+    {
+      "folder": "unknown",
+      "state": "unknown",
+      "reason": null,
+      "limited": false,
+      "claude_version": "2.1.352",
+      "pending_version": null,
+      "other_nestbox_version": null,
+      "needs_restart": false,
+      "pending_action": null,
+      "settings_rolled_back": false,
+      "last_restart": null,
+      "expires": null,
+      "memory_mb": 300,
+      "logs_mb": 12,
+      "sessions": [],
+      "not_read": [],
+      "adding": null,
+      "can_bypass_confirmation": false,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "new_computer": false,
+      "sandbox": {
+        "in_effect": false,
+        "source": null
+      }
+    }
+  ],
+  "events": null,
+  "limits": [
+    {
+      "name": "no_active_notification",
+      "text": "nestbox has no channel of its own."
+    }
+  ],
+  "sources": {},
+  "claude_logs_outside": null,
+  "claude_update": {
+    "mode": "auto",
+    "rollout": null,
+    "waiting": null
+  },
+  "entry_sender_only": false
+}

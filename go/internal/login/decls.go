@@ -108,8 +108,8 @@ type CodeArgs struct {
 // Window is the span in which a login ends, as Claude Code gives it; each end
 // is a time or "unknown".
 type Window struct {
-	Earlier string `json:"earlier" doc:"the earliest time" is:"time or unknown"`
-	Later   string `json:"later" doc:"the latest time" is:"time or unknown"`
+	Earlier string `json:"earlier" doc:"the earliest time" is:"time" unread:"unknown"`
+	Later   string `json:"later" doc:"the latest time" is:"time" unread:"unknown"`
 }
 
 // Entry is one login in use, as status shows it in host.logins.
@@ -117,7 +117,7 @@ type Entry struct {
 	State          string  `json:"state" doc:"valid, invalid or unknown"`
 	Expires        Window  `json:"expires" doc:"the span in which it ends"`
 	Source         string  `json:"source" doc:"what told it"`
-	ObservedAt     *string `json:"observed_at" doc:"when it was read" is:"time"`
+	ObservedAt     *string `json:"observed_at" as:"read_at" doc:"when it was read" is:"time"`
 	AccountChanged bool    `json:"account_changed" doc:"whether the account is another one than before"`
 }
 
@@ -139,7 +139,7 @@ type InUse struct {
 type StatusReply struct {
 	Schema   int     `json:"schema" doc:"the version of this answer's form"`
 	Host     string  `json:"host" doc:"this host's name"`
-	Logins   []InUse `json:"logins" doc:"the logins in use"`
+	Logins   []InUse `json:"logins" as:"rows" doc:"the logins in use"`
 	Renewing bool    `json:"renewing" doc:"whether a renewal is under way"`
 }
 
@@ -239,7 +239,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      json.RawMessage(`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`)},
 	)
 	d.Command(
-		decl.Command{Name: "login", JSON: StatusReply{}, Brief: "show the login state",
+		decl.Command{Name: "login", JSON: StatusReply{}, Schema: 2, Verbose: []string{"rows.source"}, Brief: "show the login state",
 			Examples: []decl.Example{
 				{Line: "nestbox login", Doc: "See whether the login is valid, whose it is and when it ends."},
 			},

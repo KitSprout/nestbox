@@ -155,7 +155,7 @@ func hasOption(args []string, name string) bool {
 
 // listOptions are the shared options of output and lists, which filter
 // nothing.
-var listOptions = []string{"json", "plain", "fields", "limit", "q", "help", "all"}
+var listOptions = []string{"json", "verbose", "plain", "fields", "limit", "q", "help", "all"}
 
 func runCommand(r *console.Run, c console.Command, rest []string) int {
 	r.Cmd = c
@@ -179,6 +179,14 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	}
 	if len(r.Fields) > 0 && !r.JSON {
 		return r.Usage(&c, "--fields goes with --json")
+	}
+	if r.Verbose && !r.JSON && shortFlag(c, "v") == nil {
+		return r.Usage(&c, "--verbose goes with --json")
+	}
+	if c.JSON != nil && !c.JSONLines {
+		if err := pick(r, c); err != nil {
+			return r.Usage(&c, "%v", err)
+		}
 	}
 	if r.Quiet && r.JSON {
 		return r.Usage(&c, "-q and --json cannot be used together")
@@ -256,6 +264,21 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	return show(r, c, op, resp.Data)
 }
 
+// pick reads what --fields and --verbose ask of an answer whose form is
+// documented.
+func pick(r *console.Run, c console.Command) error {
+	f, err := c.Form()
+	if err != nil {
+		return err
+	}
+	p, unknown := f.Choose(r.Fields, r.Verbose)
+	if unknown != "" {
+		return fmt.Errorf("--fields: the answer has no %q; its fields are %s", unknown, strings.Join(f.Names(), ", "))
+	}
+	r.Pick = p
+	return nil
+}
+
 // locals are the commands the command line runs itself, reading the data
 // location without the warden.
 var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
@@ -290,7 +313,7 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 		if op.Name == "update" || op.Name == "update_now" {
 			data = updateFields(data)
 		}
-		return r.PrintJSON(data)
+		return r.Answer(c, data)
 	}
 	if text, ok := builtin[op.Name]; ok {
 		if err := text(data, r.Out, r.Zone); err != nil {

@@ -42,6 +42,8 @@ type Doc struct {
 	Folders []map[string]any  `json:"folders"`
 	Events  []EventItem       `json:"events"`
 	Sources map[string]Source `json:"sources"`
+	// EventsUnread says the open events could not be read, so Events is empty.
+	EventsUnread bool `json:"events_unread,omitempty"`
 }
 
 // Source is where a value was read from and when. Its key in Doc.Sources is

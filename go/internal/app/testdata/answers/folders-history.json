@@ -1,0 +1,32 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "total": 9,
+  "truncated": true,
+  "recording": {
+    "on": true,
+    "retention": null
+  },
+  "rows": [
+    {
+      "folder": "web",
+      "day": "2026-12-31",
+      "restarts": 2,
+      "unplanned_restarts": 1,
+      "offline_seconds": 90,
+      "unobserved_seconds": 0,
+      "versions": [
+        "2.1.352"
+      ]
+    },
+    {
+      "folder": "docs",
+      "day": "2026-12-31",
+      "restarts": 0,
+      "unplanned_restarts": 0,
+      "offline_seconds": 0,
+      "unobserved_seconds": 0,
+      "versions": []
+    }
+  ]
+}

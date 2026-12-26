@@ -355,7 +355,7 @@ A list with the columns NAME, VERSION, STATE, SERVICE, REASON, DESCRIPTION; `-q`
 
 | Option | Does |
 | --- | --- |
-| `-v` | add each background service's last lines, or how it last ended |
+| `-v, --verbose` | add each background service's last lines, or how it last ended |
 
 ```console
 # List the installed extensions and whether each can be used.
@@ -1174,7 +1174,7 @@ The host, its folders and the events that need you.
 
 ### `nestbox status [<name>] [-v]`
 
-Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json shows all, with where and when each was read); \<name> shows one folder.
+Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); \<name> shows one folder.
 
 STATE is online, starting, down, disabled, missing (the path does not exist), needs_action (a cause only you can clear) or unknown (the state could not be read). REASON gives the cause in a few words, and EVENTS counts the folder's open events; `nestbox events` says what to do about them.
 
@@ -1182,7 +1182,7 @@ Kind: query.
 
 | Option | Does |
 | --- | --- |
-| `-v` | the full status |
+| `-v, --verbose` | the full status |
 
 ```console
 # See at a glance which folders are online and what needs you.

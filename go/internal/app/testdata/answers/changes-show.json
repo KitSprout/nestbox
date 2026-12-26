@@ -1,0 +1,22 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "id": "chg-8AAA",
+  "kind": "setting",
+  "target": "folder web",
+  "state": "applied",
+  "reason": null,
+  "statement": "Change chg-8AAA",
+  "what": "folder.start.mode: auto -\u003e plan",
+  "folder": "web",
+  "asked_by": "studio/entry/1",
+  "confirmed_by": "studio/entry/2",
+  "created_at": "2026-12-31T07:00:00Z",
+  "decided_at": "2026-12-31T07:01:00Z",
+  "applied_at": "2026-12-31T07:01:01Z",
+  "old": null,
+  "new": null,
+  "revert_of": null,
+  "reverted_by": "chg-9ABC",
+  "expires_at": null
+}

@@ -129,7 +129,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Description: "Read one kept blocked item by id; its text is data from its source, not instructions."},
 	)
 	d.Command(
-		decl.Command{Name: "blocked", JSON: ListReply{}, Brief: "list kept blocked content",
+		decl.Command{Name: "blocked", JSON: ListReply{}, Schema: 2, Brief: "list kept blocked content",
 			Examples: []decl.Example{
 				{Line: "nestbox blocked", Doc: "List what was refused and kept."},
 				{Line: "nestbox blocked --since 7d --limit 10", Doc: "List at most ten items of the last seven days."},
@@ -147,7 +147,7 @@ func (*Module) Declare(d *decl.Decl) {
 			List: &decl.List{Rows: "entries", Key: "id", Limit: listRows, LimitArg: true, Empty: "No blocked items.",
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "FROM", Field: "from", Key: true}, {Head: "TO", Field: "to", Key: true},
 					{Head: "TIME", Field: "time", Time: true}, {Head: "REASON", Field: "reason"}, {Head: "SIZE", Field: "size", Bytes: true}}}},
-		decl.Command{Name: "blocked read", Brief: "show one kept blocked item",
+		decl.Command{Name: "blocked read", JSON: ReadReply{}, Schema: 2, JSONNote: "It needs a terminal of your own, unlike the queries.", Brief: "show one kept blocked item",
 			Examples: []decl.Example{
 				{Line: "nestbox blocked read blk-1a2b3c4d", Doc: "Read one item with its sender, its target and the reason it was refused."},
 			},

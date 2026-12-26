@@ -205,7 +205,7 @@ func TestUsageHistoryShowsAReasonInWordsAndItsJSONTheCode(t *testing.T) {
 		!strings.Contains(out, "  unavailable  Claude Code gives no usage for this login\n") {
 		t.Errorf("text: exit %d\n%s", code, out)
 	}
-	if code, out, _ := runCanned(t, c, "usage", "history", "--json"); code != 0 || !strings.Contains(out, `"summary": "timeout"`) || strings.Contains(out, "in time") {
+	if code, out, _ := runCanned(t, c, "usage", "history", "--json"); code != 0 || !strings.Contains(out, `"reason": "timeout"`) || strings.Contains(out, "in time") {
 		t.Errorf("json: exit %d\n%s", code, out)
 	}
 }

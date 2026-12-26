@@ -1,0 +1,217 @@
+package app
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"nestbox/internal/api"
+	"nestbox/internal/cli"
+	"nestbox/internal/clock"
+	"nestbox/internal/decl"
+	"nestbox/internal/docgen"
+	"nestbox/internal/extension"
+)
+
+// cannedReply answers every operation with one reply of the warden's.
+type cannedReply json.RawMessage
+
+func (c cannedReply) Call(api.Request) (api.Response, error) {
+	return api.Response{V: api.Version, OK: true, Host: "studio", Data: json.RawMessage(c)}, nil
+}
+
+// answerOf is what a command line prints for a reply, which must succeed.
+func answerOf(t *testing.T, reply []byte, args ...string) []byte {
+	t.Helper()
+	var out, errOut strings.Builder
+	code := cli.Run(cli.Env{Decls: Declarations(), Client: cannedReply(reply), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
+		Clock: clock.Real(), Host: func() string { return "studio" }}, args)
+	if code != 0 {
+		t.Fatalf("nestbox %s: exit %d\n%s%s", strings.Join(args, " "), code, out.String(), errOut.String())
+	}
+	return []byte(out.String())
+}
+
+// answersDir holds, for each query whose answer the command line lays out, a
+// reply of the warden's and the answers made of it: <command>.reply.json,
+// .json and, where --verbose adds a field, .verbose.json, the spaces of the command written as dashes.
+const answersDir = "testdata/answers"
+
+// writeAnswersEnv, when set, writes the answers' files instead of comparing
+// them; review the diff.
+const writeAnswersEnv = "NESTBOX_WRITE_ANSWERS"
+
+// asWritten is an answer laid out for a reader, its members in their order.
+func asWritten(t *testing.T, answer []byte) string {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(string(answer)))
+	var v json.RawMessage
+	if err := dec.Decode(&v); err != nil {
+		t.Fatalf("%v: %s", err, answer)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		t.Fatalf("more than one answer: %s", answer)
+	}
+	out, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out) + "\n"
+}
+
+// more are the further replies of a query whose answer has more than one shape:
+// settings about one folder, and a status of which much could not be read.
+var more = map[string][]string{"settings": {"settings-one"}, "status": {"status-unread"}}
+
+// local are the queries whose answer is not made of a reply; tests of the
+// command line hold them to their form.
+var local = map[string]bool{"extensions": true, "extensions available": true, "settings keys": true}
+
+func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T) {
+	seen := map[string]bool{}
+	for _, d := range Declarations() {
+		for _, c := range d.Commands() {
+			if c.JSON == nil || c.Schema < 2 || local[c.Name] {
+				continue
+			}
+			base := strings.ReplaceAll(c.Name, " ", "-")
+			for _, name := range append([]string{base}, more[c.Name]...) {
+				seen[name] = true
+				name = filepath.Join(answersDir, name)
+				reply, err := os.ReadFile(name + ".reply.json")
+				if err != nil {
+					t.Error(err)
+					continue
+				}
+				checkAnswers(t, c, name, reply)
+			}
+		}
+	}
+	files, _ := filepath.Glob(answersDir + "/*.reply.json")
+	for _, f := range files {
+		if name := strings.TrimSuffix(filepath.Base(f), ".reply.json"); !seen[name] {
+			t.Errorf("%s belongs to no query", f)
+		}
+	}
+}
+
+func TestTheAnswersMadeWithoutTheWardenAreAsTheirFormSays(t *testing.T) {
+	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{
+		{Name: "notes", Repository: "https://example.org/notes", Description: "Keeps notes."}}})()
+	for _, c := range commandsNamed("extensions available", "settings keys") {
+		for _, verbose := range []bool{false, true} {
+			args := append(strings.Fields(c.Name), "--json")
+			if verbose {
+				args = append(args, "--verbose")
+			}
+			answer := answerOf(t, nil, args...)
+			if err := docgen.CheckJSON(c, answer, verbose); err != nil {
+				t.Error(err)
+			}
+			var v struct {
+				Schema int
+				Host   string
+				Rows   []map[string]any
+			}
+			if err := json.Unmarshal(answer, &v); err != nil || v.Schema != 2 || v.Host != "studio" || len(v.Rows) == 0 {
+				t.Errorf("%v: %v, %.200s", args, err, answer)
+			}
+		}
+	}
+	var keys struct {
+		Rows []struct{ Key, Default, Scope, Effect, What, Confirm any }
+	}
+	if err := json.Unmarshal(answerOf(t, nil, "settings", "keys", "--json"), &keys); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys.Rows {
+		if k.Key == "backup.destination" && (k.Confirm != true || k.Scope != "host" || k.What == "") || k.Key == "backup.schedule" && k.Confirm != false {
+			t.Errorf("%+v", k)
+		}
+	}
+}
+
+// not_read names fields the answer holds, whatever --fields picks.
+func TestTheStatusNamesAsNotReadOnlyWhatItHolds(t *testing.T) {
+	reply, err := os.ReadFile(filepath.Join(answersDir, "status-unread.reply.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for fields, want := range map[string]string{
+		"events,summary":               `{"schema":2,"host":"studio","summary":"online","not_read":["events"],"events":null}`,
+		"summary":                      `{"schema":2,"host":"studio","summary":"online","not_read":[]}`,
+		"folders.folder":               `{"schema":2,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
+		"unread_messages.count,limits": `{"schema":2,"host":"studio","unread_messages":null,"not_read":["unread_messages"],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
+	} {
+		if got := strings.TrimSpace(string(answerOf(t, reply, "status", "--json", "--fields", fields))); got != want {
+			t.Errorf("--fields %s:\n%s\nwant\n%s", fields, got, want)
+		}
+	}
+	// Named by itself it is whole, and where only an object with such a
+	// field has it, it goes with the field.
+	if got := string(answerOf(t, reply, "status", "--json", "--fields", "not_read")); !strings.Contains(got, `"unread_messages"`) || !strings.Contains(got, `"events"`) {
+		t.Errorf("--fields not_read: %s", got)
+	}
+	if reply, err = os.ReadFile(filepath.Join(answersDir, "settings-one.reply.json")); err != nil {
+		t.Fatal(err)
+	}
+	for fields, there := range map[string]bool{"claude_code.rows.key": false, "claude_code.rows.value": true} {
+		if got := string(answerOf(t, reply, "settings", "--json", "--fields", fields)); strings.Contains(got, `"not_read":["value"]`) != there || strings.Contains(got, `"not_read":[]`) {
+			t.Errorf("--fields %s: %s", fields, got)
+		}
+	}
+}
+
+func commandsNamed(names ...string) (out []decl.Command) {
+	for _, d := range Declarations() {
+		for _, c := range d.Commands() {
+			if slices.Contains(names, c.Name) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+func checkAnswers(t *testing.T, c decl.Command, name string, reply []byte) {
+	t.Helper()
+	for _, level := range []struct {
+		file    string
+		verbose bool
+	}{{".json", false}, {".verbose.json", true}} {
+		if level.verbose && len(c.Verbose) == 0 {
+			continue // it adds nothing
+		}
+		args := append(strings.Fields(c.Name), "--json")
+		if level.verbose {
+			args = append(args, "--verbose")
+		}
+		for _, p := range strings.Fields(c.Synopsis) {
+			if p == "<id>" {
+				args = append(args, "x-1")
+			}
+		}
+		answer := answerOf(t, reply, args...)
+		if err := docgen.CheckJSON(c, answer, level.verbose); err != nil {
+			t.Error(err)
+		}
+		if os.Getenv(writeAnswersEnv) != "" {
+			if err := os.WriteFile(name+level.file, []byte(asWritten(t, answer)), 0o644); err != nil {
+				t.Error(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(name + level.file)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		if got := asWritten(t, answer); got != string(want) {
+			t.Errorf("nestbox %s prints\n%s\n%s is\n%s", strings.Join(args, " "), got, name+level.file, want)
+		}
+	}
+}

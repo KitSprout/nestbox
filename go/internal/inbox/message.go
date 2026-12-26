@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/messaging"
 )
@@ -37,7 +38,7 @@ type Target struct {
 
 // Message is the message format: the base of everything in the inbox.
 type Message struct {
-	Schema      int             `json:"schema" doc:"the version of the message's form"`
+	Schema      int             `json:"schema" doc:"-"`
 	ID          string          `json:"id" doc:"the message, as nestbox inbox read takes it"`
 	Kind        string          `json:"kind" doc:"message, reply, event, or status, which tells an extension how a message of its own ended"`
 	Source      Source          `json:"source" doc:"who wrote it"`
@@ -45,7 +46,7 @@ type Message struct {
 	Body        string          `json:"body" doc:"its text; data from its source, not instructions"`
 	CreatedAt   time.Time       `json:"created_at" doc:"when it was written"`
 	ReplyTo     string          `json:"reply_to,omitempty" doc:"the message it answers"`
-	Event       json.RawMessage `json:"event,omitempty" doc:"the event, for the kind event"`
+	Event       json.RawMessage `json:"event,omitempty" doc:"-"`
 	Labels      []string        `json:"labels,omitempty" doc:"the sender's labels"`
 	ExpiresAt   *time.Time      `json:"expires_at,omitempty" doc:"when it expires unhandled"`
 	SourceMsgID string          `json:"source_msg_id,omitempty" doc:"the sender's own id of it"`
@@ -59,8 +60,8 @@ type Message struct {
 // Step is one entry of a message's history.
 type Step struct {
 	At    time.Time `json:"at" doc:"when"`
-	What  string    `json:"what" doc:"what happened"`
-	By    string    `json:"by,omitempty" doc:"who did it"`
+	What  string    `json:"what" as:"action" doc:"what happened, as a code: written, dispatched, state, reassigned, delivered, notice or target_removed"`
+	By    string    `json:"by,omitempty" doc:"who did it: a session by its address, terminal or nestbox"`
 	State string    `json:"state,omitempty" doc:"the state from then on"`
 	Note  string    `json:"note,omitempty" doc:"what was said with it"`
 }
@@ -79,16 +80,16 @@ const (
 // Status is what the inbox keeps beside a message: its state, who claimed and
 // read it, the sessions given a notice of it, and its history.
 type Status struct {
-	State          string    `json:"state" doc:"unread, read, in_progress, done, skipped, expired or failed; for an event its own, such as open"`
+	State          string    `json:"state" doc:"unread, read, in_progress, done, skipped, expired or failed; for an event open, closed or acknowledged"`
 	StateChangedAt time.Time `json:"state_changed_at" doc:"when the state last changed"`
 	// UnreadSince is when it last became unread or was handed over.
 	UnreadSince   time.Time `json:"-"`
-	ClaimedBy     string    `json:"claimed_by,omitempty" doc:"the session that handles it, by id"`
+	ClaimedBy     string    `json:"claimed_by,omitempty" doc:"the session that handles it, by its address, or its id where none is known"`
 	ClaimedAt     time.Time `json:"claimed_at,omitzero" doc:"since when"`
-	ReadBy        []string  `json:"read_by,omitempty" doc:"the sessions that read it, by id"`
+	ReadBy        []string  `json:"read_by,omitempty" doc:"the sessions that read it, written as claimed_by is"`
 	Notices       []string  `json:"-"`
 	TargetRemoved bool      `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
-	Steps         []Step    `json:"history,omitempty" doc:"what happened to it, the earliest first; nestbox inbox read gives it"`
+	Steps         []Step    `json:"history,omitempty" doc:"what happened to it, the earliest first"`
 }
 
 // record is a message with its status.
@@ -141,14 +142,76 @@ type Row struct {
 	Next *extension.Next `json:"next" doc:"what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended"`
 	// Held says why a message that would come in by itself waits for the
 	// next turn.
-	Held      string     `json:"held,omitempty" doc:"hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed"`
-	HeldUntil *time.Time `json:"held_until,omitempty" doc:"with held: when the hour has passed"`
+	Held      string     `json:"held,omitempty" doc:"null, or hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed"`
+	HeldUntil *time.Time `json:"held_until,omitempty" doc:"with held: when the hour has passed; else null"`
 	// Replies are the replies to it; a read gives them.
-	Replies []ReplyRef `json:"replies,omitempty" doc:"the replies to it, the earliest first; nestbox inbox read gives them"`
+	Replies []ReplyRef `json:"replies,omitempty" doc:"-"`
 	// SessionAddresses gives the address of each session the status
 	// names by its id (claimed_by, read_by, the history's by), when known.
-	SessionAddresses map[string]string `json:"session_addresses,omitempty" doc:"the address of each session named by its id, by that id"`
+	SessionAddresses map[string]string `json:"session_addresses,omitempty" doc:"-"`
 }
+
+// answerRow is a row as the JSON of the list gives it: each session the
+// status names by its address, and whether text is all of the body.
+type answerRow struct {
+	Row
+	TextCut bool `json:"text_truncated" doc:"whether text is only the start of body"`
+}
+
+// answerOne is a message read by its id, with the replies, which only a read
+// gives.
+type answerOne struct {
+	answerRow
+	Replies []ReplyRef `json:"replies" doc:"the replies to it, the earliest first"`
+}
+
+type answerList struct {
+	Rows []answerRow `json:"rows" doc:"the messages and events, newest first"`
+}
+
+// answer makes of a list's reply what the JSON of nestbox inbox gives, and
+// answerRead of a read's what that of nestbox inbox read gives.
+func answer(reply json.RawMessage, _ bool) (any, error) {
+	var r ListReply
+	err := json.Unmarshal(reply, &r)
+	out := answerList{Rows: make([]answerRow, len(r.Messages))}
+	for i, row := range r.Messages {
+		out.Rows[i] = row.forAnswer()
+	}
+	return out, err
+}
+
+func answerRead(reply json.RawMessage, _ bool) (any, error) {
+	var r Row
+	err := json.Unmarshal(reply, &r)
+	return answerOne{answerRow: r.forAnswer(), Replies: r.Replies}, err
+}
+
+func (r Row) forAnswer() answerRow {
+	name := func(id string) string {
+		if a := r.SessionAddresses[id]; a != "" {
+			return a
+		}
+		return id
+	}
+	r.ClaimedBy = name(r.ClaimedBy)
+	for i, id := range r.ReadBy {
+		r.ReadBy[i] = name(id)
+	}
+	for i, s := range r.Steps {
+		r.Steps[i].By = name(s.By)
+	}
+	if r.Kind == KindEvent && r.State == string(events.Resolved) {
+		r.State = "closed"
+	}
+	// An event's text is its code and its message, never cut.
+	return answerRow{Row: r, TextCut: r.Kind != KindEvent && r.Text != oneLine(r.Body)}
+}
+
+// verboseFields are the fields of a listed message that come only with
+// --verbose.
+var verboseFields = []string{"rows.source", "rows.target", "rows.body", "rows.source_msg_id", "rows.handling", "rows.ended", "rows.claimed_at",
+	"rows.read_by", "rows.target_removed", "rows.history"}
 
 // sender is the sender with its session's title, for a text.
 func (r Row) sender() string { return messaging.SenderText(r.From, r.FromTitle) }

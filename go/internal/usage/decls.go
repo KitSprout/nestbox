@@ -152,7 +152,7 @@ func (*Module) Declare(d *decl.Decl) {
 				`"kind":{"type":"string"},"login":{"type":"string"},"limit":{"type":"integer"}}}`)},
 	)
 	d.Command(
-		decl.Command{Name: "usage", JSON: UsageReply{}, Brief: "show the account's usage",
+		decl.Command{Name: "usage", JSON: UsageReply{}, Schema: 2, Verbose: []string{"rows.reused", "rows.reuse_reason", "rows.source", "rows.quotas.raw"}, Brief: "show the account's usage",
 			Examples: []decl.Example{
 				{Line: "nestbox usage", Doc: "See how much of each limit is used and when it resets."},
 			},
@@ -163,7 +163,9 @@ func (*Module) Declare(d *decl.Decl) {
 			Synopsis: "nestbox usage", Kind: decl.CommandQuery, Op: OpUsage,
 			Group: "usage", Render: renderUsage, Waiting: "Asking Claude Code for the usage...",
 			Help: "Show the account's usage: each quota's percent used and reset time, with when and from where it was read."},
-		decl.Command{Name: "usage history", JSON: HistoryReply{}, Brief: "list recorded usage",
+		decl.Command{Name: "usage history", JSON: HistoryReply{}, Schema: 2,
+			Verbose: []string{"rows.id", "rows.trigger", "rows.reused", "rows.reuse_reason", "rows.source", "rows.plan", "rows.answer",
+				"rows.quotas.severity", "rows.quotas.raw"}, Brief: "list recorded usage",
 			Examples: []decl.Example{
 				{Line: "nestbox usage history --since 7d", Doc: "List the readings of the last seven days."},
 				{Line: "nestbox usage history --kind weekly_all --limit 100", Doc: "List the last 100 readings that have the weekly limit for all models."},

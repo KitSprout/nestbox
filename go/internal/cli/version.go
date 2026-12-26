@@ -31,8 +31,12 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	sw, running := switching(r)
 	if r.JSON {
-		return r.EmitJSON(VersionForm{Version: r.Env.Version, Test: r.Env.TestBuild, Words: r.OwnWords,
-			SwitchForm: sw, Schema: console.Schema})
+		v := VersionForm{Version: r.Env.Version, Test: r.Env.TestBuild, Words: r.OwnWords, SwitchForm: sw, Schema: console.Schema}
+		if r.Pick.Named() {
+			data, _ := json.Marshal(v)
+			return r.Answer(c, data)
+		}
+		return r.EmitJSON(v) // its members in their order, which the release's check reads
 	}
 	line := "nestbox " + r.Env.Version
 	switch {
@@ -69,10 +73,11 @@ func switching(r *console.Run) (sw api.SwitchForm, running string) {
 		Version string `json:"version"`
 	}
 	got := make(chan answer, 1)
+	ask := *r // an answer after the timeout writes to this run alone
 	go func() {
 		a := answer{SwitchForm: none}
 		defer func() { got <- a }()
-		resp, err := r.Call("update", struct{}{})
+		resp, err := ask.Call("update", struct{}{})
 		if err != nil || !resp.OK {
 			return
 		}

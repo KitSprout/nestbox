@@ -44,7 +44,7 @@ type backupState struct {
 		Files   int    `json:"files"`
 		Copied  int    `json:"copied"`
 		Result  string `json:"result"`
-		Message string `json:"message"`
+		What    string `json:"what"`
 	} `json:"last"`
 }
 
@@ -98,7 +98,7 @@ func (l *live) afterBackup(Result) []string {
 	case b.Last == nil:
 		return []string{"backup --json gives no last run"}
 	case b.Last.Result != "ok":
-		return []string{fmt.Sprintf("the last backup's result is %q: %s", b.Last.Result, b.Last.Message)}
+		return []string{fmt.Sprintf("the last backup's result is %q: %s", b.Last.Result, b.Last.What)}
 	case b.Last.Files < 1 || b.Last.RunDir == "":
 		return []string{fmt.Sprintf("the last backup holds %d files in %q", b.Last.Files, b.Last.RunDir)}
 	}

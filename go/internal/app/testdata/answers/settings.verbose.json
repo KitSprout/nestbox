@@ -1,0 +1,82 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "folder": null,
+  "nestbox": [
+    {
+      "key": "backup.destination",
+      "value": "/Users/you/backups",
+      "level": "host"
+    },
+    {
+      "key": "host_name",
+      "value": "studio",
+      "level": "default"
+    },
+    {
+      "key": "login.remind_days",
+      "value": [
+        14,
+        7,
+        1
+      ],
+      "level": "default"
+    },
+    {
+      "key": "update.nestbox",
+      "value": "auto",
+      "level": "host"
+    },
+    {
+      "key": "usage.interval",
+      "value": "30m",
+      "level": "host"
+    },
+    {
+      "key": "usage.record",
+      "value": true,
+      "level": "default"
+    },
+    {
+      "key": "defaults.start.mode",
+      "value": null,
+      "level": "default"
+    }
+  ],
+  "no_effect": [
+    {
+      "key": "update.nestbox",
+      "reason": "not in effect: this build has no release key"
+    }
+  ],
+  "folders": [
+    {
+      "folder": "entry",
+      "permission_mode": "default",
+      "sandbox": "off",
+      "model": null,
+      "subscribe": [],
+      "messaging": "host",
+      "inbound": null
+    },
+    {
+      "folder": "web",
+      "permission_mode": null,
+      "sandbox": "on",
+      "model": "opus",
+      "subscribe": [
+        "messages",
+        {
+          "from": "extension:notes"
+        }
+      ],
+      "messaging": "folder",
+      "inbound": null,
+      "not_read": [
+        "permission_mode",
+        "inbound"
+      ]
+    }
+  ],
+  "claude_code": null
+}

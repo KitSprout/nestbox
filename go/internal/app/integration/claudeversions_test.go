@@ -77,7 +77,7 @@ func claudeSiteHost(t *testing.T, next fakeclaude.Service) (m *host, records str
 // entryVersion is the Claude Code version the entry's service runs, as the
 // status document shows it.
 func entryVersion(doc map[string]any) string {
-	v, _ := entry(doc)["version"].(string)
+	v, _ := entry(doc)["claude_version"].(string)
 	return v
 }
 

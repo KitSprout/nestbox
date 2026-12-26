@@ -85,7 +85,7 @@ func (f *turnFake) session(folder, id string, n int) *sessionRow {
 	}
 	r := f.rows[folder][0]
 	r.Turns++
-	r.Activity = "turn"
+	r.Activity = "working"
 	f.busy[folder] = f.busyFor
 	at := f.l.clk.Now().UTC()
 	r.LastSignalAt = &at
@@ -145,7 +145,7 @@ func (f *turnFake) give(n int) {
 			return
 		}
 		f.changes = append(f.changes, changeRow{ID: "k3m9", Kind: "setting", State: "pending",
-			What: `blacklist.settings: [] -> ["livecheck.probe"]`, Source: entry, CreatedAt: now})
+			What: `blacklist.settings: [] -> ["livecheck.probe"]`, AskedBy: entry, CreatedAt: now})
 	case 3:
 		f.session(entryName, "cse_entry1", n)
 		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF5Z8Q3V", Kind: "message", State: "unread", From: entry,
@@ -156,11 +156,11 @@ func (f *turnFake) give(n int) {
 		for i := range f.w.ext.msgs {
 			if m := &f.w.ext.msgs[i]; m.Text == noticeText {
 				m.State, m.Next = "done", nil
-				m.History = append(m.History, historyStep{At: now, What: "delivered", By: "cse_work1"})
+				m.History = append(m.History, historyStep{At: now, What: "delivered", By: "nb-live/work/1"})
 			}
 		}
 		f.w.mu.Unlock()
-		f.msgs[0].State, f.msgs[0].ReadBy = "read", []string{"cse_work1"}
+		f.msgs[0].State, f.msgs[0].ReadBy = "read", []string{"nb-live/work/1"}
 		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF60AAAA", Kind: "reply", State: "unread",
 			From: f.l.cfg.HostName + "/" + workName + "/1", To: entry, Text: pongText, ReplyTo: f.msgs[0].ID, CreatedAt: now})
 	case 5:
@@ -174,8 +174,8 @@ func (f *turnFake) give(n int) {
 			return
 		}
 		m := &f.msgs[len(f.msgs)-1]
-		m.State, m.ReadBy = "read", []string{"cse_mail1"}
-		m.History = append(m.History, historyStep{At: now, What: "delivered", By: "cse_mail1"})
+		m.State, m.ReadBy = "read", []string{"nb-live/mail/1"}
+		m.History = append(m.History, historyStep{At: now, What: "delivered", By: "nb-live/mail/1"})
 		dir := filepath.Join(f.l.p.ProjectsDir, projectDirName(realPath(f.l.p.Mail)))
 		_ = os.MkdirAll(dir, 0o700)
 		_ = os.WriteFile(filepath.Join(dir, "7a1b2c3d-2222-4c1e-9a52-0d6c7e1f2a3b.jsonl"), []byte(mailTranscript), 0o600)
@@ -212,7 +212,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 		folder := strings.Fields(line)[2]
 		var rows []sessionRow
 		for _, r := range f.rows[folder] {
-			if r.Activity == "turn" {
+			if r.Activity == "working" {
 				if f.busy[folder] > 0 {
 					f.busy[folder]--
 				} else {
@@ -229,7 +229,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 			f.listLag[folder]--
 		}
 		return ok(js(map[string]any{"schema": 1, "host": f.l.cfg.HostName, "truncated": false, "total": len(rows),
-			"sessions": append([]sessionRow{}, rows...)}))
+			"rows": append([]sessionRow{}, rows...)}))
 	case line == "sessions":
 		out := "ADDRESS          TITLE  STATE  CONTEXT  CACHE  LAST ACTIVE\n"
 		for _, folder := range []string{entryName, workName, mailName} {
@@ -250,7 +250,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 		for _, rows := range f.rows {
 			for _, r := range rows {
 				if str(r.Address) == addr || r.ID == addr {
-					return ok(js(map[string]any{"schema": 1, "sessions": []sessionRow{*r}}))
+					return ok(js(map[string]any{"schema": 2, "rows": []sessionRow{*r}}))
 				}
 			}
 		}
@@ -264,24 +264,24 @@ func (f *turnFake) answer(line string) (Result, bool) {
 				out = append(out, c)
 			}
 		}
-		return ok(js(map[string]any{"changes": append([]changeRow{}, out...)}))
+		return ok(js(map[string]any{"schema": 2, "rows": append([]changeRow{}, out...)}))
 	case line == "changes", line == "changes --all":
 		out := "ID    STATE    FOLDER  DESCRIPTION  FROM\n"
 		for _, c := range f.changes {
-			out += c.ID + "  " + c.State + "  -  " + c.What + "  " + c.Source + "\n"
+			out += c.ID + "  " + c.State + "  -  " + c.What + "  " + c.AskedBy + "\n"
 		}
 		return ok(out)
 	case strings.HasPrefix(line, "changes confirm "):
 		for i := range f.changes {
 			if f.changes[i].ID == strings.Fields(line)[2] {
-				f.changes[i].State, f.changes[i].ConfirmedBy = "applied", "terminal (pid 4711)"
+				f.changes[i].State, f.changes[i].ConfirmedBy = "applied", "terminal"
 				f.probe = `["livecheck.probe"]`
 			}
 		}
 		return Result{Stdout: "Set blacklist.settings? [y/N] y\r\nApplied.\r\n", Answered: 1}, true
 	case line == "settings --json":
-		return ok(js(map[string]any{"scope": "host", "folder": "entry", "nestbox": []map[string]any{
-			{"key": "backup.destination", "value": "", "set": false}, {"key": probeKey, "value": f.probe, "set": f.probe != "[]"}}}))
+		return ok(js(map[string]any{"schema": 2, "folder": nil, "nestbox": []map[string]any{
+			{"key": "backup.destination", "value": nil, "level": "default"}, {"key": probeKey, "value": json.RawMessage(f.probe), "level": "host"}}}))
 	case line == "settings":
 		return ok("host_name = nb-live\n" + probeKey + " = " + f.probe + "\n")
 	case line == "settings set "+probeKey+" []":
@@ -303,7 +303,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 			f.w.mu.Lock()
 			out = append(out, f.w.extMessages(line)...)
 			f.w.mu.Unlock()
-			return ok(js(map[string]any{"messages": append([]messageRow{}, out...), "total": len(out)}))
+			return ok(js(map[string]any{"schema": 2, "rows": append([]messageRow{}, out...), "total": len(out)}))
 		}
 		s := "ID  STATE  FROM  TO  RECEIVED  CLAIMED BY  TEXT\n"
 		for _, m := range out {
@@ -321,10 +321,10 @@ func TestTheTurnStepsRunBetweenAddAndDisable(t *testing.T) {
 	if code := l.Run(context.Background()); code != 0 {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
-	order := []string{"nestbox add", "nestbox sessions --folder entry --json", "nestbox logs --comp core --folder entry --since 2m --json",
-		"nestbox sessions nb-live/entry/1 --json",
-		"nestbox changes confirm k3m9", "nestbox settings set blacklist.settings []", "nestbox inbox --folder work --json",
-		"nestbox sessions --folder work --json", "nestbox inbox --all --json", "nestbox disable work"}
+	order := []string{"nestbox add", "nestbox sessions --folder entry --verbose --json", "nestbox logs --comp core --folder entry --since 2m --json",
+		"nestbox sessions nb-live/entry/1 --verbose --json",
+		"nestbox changes confirm k3m9", "nestbox settings set blacklist.settings []", "nestbox inbox --folder work --verbose --json",
+		"nestbox sessions --folder work --verbose --json", "nestbox inbox --all --verbose --json", "nestbox disable work"}
 	i := 0
 	for _, c := range w.calls {
 		if i < len(order) && strings.HasPrefix(c, order[i]) {
@@ -414,7 +414,7 @@ func TestTurnEnded(t *testing.T) {
 		done bool
 	}{
 		{"unchanged", sessionRow{ID: "a", Turns: 1, Activity: "idle", Context: &contextUse{ResponseAt: at}}, false},
-		{"under way", sessionRow{ID: "a", Turns: 2, Activity: "turn"}, false},
+		{"under way", sessionRow{ID: "a", Turns: 2, Activity: "working"}, false},
 		{"ended", sessionRow{ID: "a", Turns: 2, Activity: "idle"}, true},
 		{"a newer reply, the prompt not counted", sessionRow{ID: "a", Turns: 1, Activity: "idle",
 			Context: &contextUse{ResponseAt: at.Add(time.Second)}}, true},
@@ -467,7 +467,7 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("absent: %v", p)
 	}
 
-	one := `{"schema":1,"host":"nb-live","observed_at":"2026-12-18T09:02:00Z","truncated":false,"total":1,"sessions":[` +
+	one := `{"schema":1,"host":"nb-live","observed_at":"2026-12-18T09:02:00Z","truncated":false,"total":1,"rows":[` +
 		`{"id":"cse_01","address":"nb-live/entry/1","title":null,"folder":"entry","kind":"service","state":"active",` +
 		`"activity":"idle","last_signal_at":"2026-12-18T09:00:06Z","started_at":"2026-12-18T08:59:00Z","ended_at":null,` +
 		`"turns":1,"model":"claude-haiku-4-5-20251001","context":{"used_tokens":32062,"window_tokens":200000,` +
@@ -486,8 +486,8 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("an unknown window: %v", p)
 	}
 
-	changes := `{"changes":[{"id":"k3m9","kind":"setting","target":"host.toml","state":"pending","description":"Change k3m9 ...",` +
-		`"what":"blacklist.settings: [] -> [\"livecheck.probe\"]","source":"nb-live/entry/1","asked_by":"tool of session cse_01 in entry",` +
+	changes := `{"schema":2,"rows":[{"id":"k3m9","kind":"setting","target":"host.toml","state":"pending",` +
+		`"what":"blacklist.settings: [] -> [\"livecheck.probe\"]","asked_by":"nb-live/entry/1","confirmed_by":null,` +
 		`"created_at":"2026-12-18T09:03:00Z","expires_at":"2026-12-19T09:03:00Z"}]}`
 	cd, _ := parseChanges(changes)
 	if c, p := pendingProbe(cd, "nb-live/entry/1"); c.ID != "k3m9" || p != nil {
@@ -499,17 +499,18 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 	if _, p := pendingProbe(changesDoc{}, "nb-live/entry/1"); len(p) != 1 {
 		t.Errorf("none pending: %v", p)
 	}
-	applied := strings.Replace(changes, `"state":"pending"`, `"state":"applied","confirmed_by":"terminal (pid 4711)"`, 1)
+	applied := strings.Replace(changes, `"state":"pending"`, `"state":"applied"`, 1)
+	applied = strings.Replace(applied, `"confirmed_by":null`, `"confirmed_by":"terminal"`, 1)
 	cd, _ = parseChanges(applied)
 	if _, p := appliedBy(cd, "k3m9"); p != nil {
 		t.Errorf("applied: %v", p)
 	}
-	cd, _ = parseChanges(strings.Replace(applied, "terminal (pid 4711)", "tool of session cse_01 in entry", 1))
+	cd, _ = parseChanges(strings.Replace(applied, `"terminal"`, `"nb-live/entry/1"`, 1))
 	if _, p := appliedBy(cd, "k3m9"); len(p) != 1 || !strings.Contains(p[0], "not the terminal") {
 		t.Errorf("confirmed in the session: %v", p)
 	}
 
-	settings := `{"scope":"host","folder":"entry","nestbox":[{"key":"blacklist.settings","value":"[\"livecheck.probe\"]","set":true,"scope":"host"}],"folders":[]}`
+	settings := `{"schema":2,"folder":null,"nestbox":[{"key":"blacklist.settings","value":["livecheck.probe"],"level":"host"}],"folders":[]}`
 	if probeIs(settings, true) != nil || probeIs(settings, false) == nil {
 		t.Errorf("the probe in the setting")
 	}
@@ -517,8 +518,8 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("no key: %v", p)
 	}
 
-	inbox := `{"messages":[{"schema":1,"id":"msg-01","kind":"message","source":{"type":"session","id":"cse_01","address":"nb-live/entry/1"},` +
-		`"target":{"type":"folder","address":"nb-live/work"},"body":"live-check-ping","created_at":"2026-12-18T09:05:00Z",` +
+	inbox := `{"schema":2,"rows":[{"id":"msg-01","kind":"message",` +
+		`"created_at":"2026-12-18T09:05:00Z",` +
 		`"state":"unread","state_changed_at":"2026-12-18T09:05:00Z","from":"nb-live/entry/1","to":"nb-live/work","text":"live-check-ping"}],"total":1}`
 	id, _ := parseInbox(inbox)
 	if m, p := pingOf(id, "nb-live/entry/1"); m.ID != "msg-01" || p != nil {
@@ -527,7 +528,7 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 	if _, p := pingOf(id, "nb-live/entry/2"); len(p) != 1 {
 		t.Errorf("another sender: %v", p)
 	}
-	all := `{"messages":[{"id":"msg-02","kind":"reply","reply_to":"msg-01","state":"unread","from":"nb-live/work/1",` +
+	all := `{"schema":2,"rows":[{"id":"msg-02","kind":"reply","reply_to":"msg-01","state":"unread","from":"nb-live/work/1",` +
 		`"to":"nb-live/entry/1","text":"live-check-pong"},{"id":"msg-01","kind":"message","state":"read","from":"nb-live/entry/1",` +
 		`"to":"nb-live/work","text":"live-check-ping"}],"total":2}`
 	id, _ = parseInbox(all)
@@ -557,8 +558,8 @@ func TestThePlanWithAndWithoutTheTurnSteps(t *testing.T) {
 				t.Errorf("turns %v: the prompt %q shown %v", on, p, !on)
 			}
 		}
-		for _, want := range []string{"PAUSE: give the entry's session", "sessions --folder entry --json every 5s, up to 10m0s",
-			"changes confirm <id>  [terminal, yes typed]", "settings set blacklist.settings []", "inbox --all --json",
+		for _, want := range []string{"PAUSE: give the entry's session", "sessions --folder entry --verbose --json every 5s, up to 10m0s",
+			"changes confirm <id>  [terminal, yes typed]", "settings set blacklist.settings []", "inbox --all --verbose --json",
 			"turn 4: work reads the message and replies"} {
 			if strings.Contains(plan, want) != on {
 				t.Errorf("turns %v: %q shown %v", on, want, !on)
@@ -751,7 +752,7 @@ func TestTurnsGivenBeforeTheirPausesCount(t *testing.T) {
 	cap := captureOf(l)
 	for _, want := range []string{
 		"the turn's work is in nestbox's records (the message msg-01JF61MAIL written), and the session is idle after it",
-		"the message msg-01JF61MAIL is already read, by cse_mail1: the next turn was given before this check",
+		"the message msg-01JF61MAIL is already read, by nb-live/mail/1: the next turn was given before this check",
 		"PAUSE for turn 6 of 7: give the session nb-live/mail/1 this one-line prompt, unless you gave it already:"} {
 		if !strings.Contains(cap, want) {
 			t.Errorf("the capture lacks %q", want)
@@ -770,7 +771,7 @@ func TestAllPromptsGivenInARowPass(t *testing.T) {
 	}
 	cap, tell := captureOf(l), fmt.Sprint(l.tell)
 	for _, want := range []string{"(the change k3m9 proposed)", "(the message msg-01JF5Z8Q3V written)",
-		"the message msg-01JF5Z8Q3V is already read, by cse_work1", "(the message msg-01JF61MAIL written)"} {
+		"the message msg-01JF5Z8Q3V is already read, by nb-live/work/1", "(the message msg-01JF61MAIL written)"} {
 		if !strings.Contains(cap, want) {
 			t.Errorf("the capture lacks %q", want)
 		}
