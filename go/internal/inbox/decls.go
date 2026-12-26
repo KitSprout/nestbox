@@ -464,7 +464,6 @@ func (*Module) Declare(d *decl.Decl) {
 	)
 	messaging.Declare(d)
 	extapi.Declare(d)
-	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress", "extension_people")
-	d.Migration(tables.Migrations...)
+	tables.Declare(d)
 	d.Limit(limits...)
 }

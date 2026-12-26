@@ -15,6 +15,12 @@ import (
 	"nestbox/internal/store"
 )
 
+// Declare declares the inbox's tables and their migrations.
+func Declare(d *decl.Decl) {
+	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress", "extension_people")
+	d.Migration(Migrations...)
+}
+
 // Migrations make and change the inbox's tables, in order.
 var Migrations = []decl.Migration{
 	{Version: 1, SQL: `
