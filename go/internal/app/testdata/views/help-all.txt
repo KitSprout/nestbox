@@ -30,10 +30,10 @@ Commands:
   backup run  back up now
   backup restore <address-or-id>  restore a backup
   inbox  list unhandled messages
-  inbox targets  list whom a session can write to
   inbox read <id>  show one message
   inbox mark <id> <state>  mark a message done, skipped or unread
   inbox delete <id>  delete a message
+  inbox targets  list whom a session can write to
   blocked  list kept blocked content
   blocked read <id>  show one kept blocked item
   blocked delete <id>  delete kept blocked content
