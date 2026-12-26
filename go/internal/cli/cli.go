@@ -204,7 +204,7 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	if c.Ext != nil {
 		return extcmd.Run(r, c, p)
 	}
-	if slices.Contains(storing, c.Name) && converting(r) {
+	if stores(c.Command) && converting(r) {
 		return r.PrintError(console.Updating(r.Env.Layout))
 	}
 	if h, ok := locals[c.Name]; ok {
@@ -284,14 +284,23 @@ func pick(r *console.Run, c console.Command) error {
 	return nil
 }
 
-// storing are the commands that write what nestbox stores without the warden.
-var storing = []string{"extensions add", "extensions update", "extensions set", "extensions remove"}
+// stores says whether a command writes what nestbox stores without the warden:
+// each that does something and has no operation of the warden, but for those
+// named here, which take care of a switch themselves or write nothing.
+func stores(c decl.Command) bool {
+	switch c.Name {
+	case "install", "uninstall", "claude":
+		return false
+	}
+	return c.Op == "" && (c.Kind == decl.CommandAction || c.Kind == decl.CommandChange || c.Kind == decl.CommandInstall)
+}
 
-// converting says whether the stored data is being saved or converted, or may
-// still go back to what it was: what is written into it meanwhile is lost.
+// converting says whether the stored data is being saved, converted or put
+// back, or may still go back to what it was: what is written into it meanwhile
+// is lost.
 func converting(r *console.Run) bool {
 	j, err := switchlog.Read(r.Env.Layout.SwitchJournal())
-	return err == nil && j.UnderWay() && j.Changed() && j.Converts()
+	return err == nil && j.UnderWay() && j.Changed() && (j.Converts() || j.Kind == switchlog.KindRestore)
 }
 
 // locals are the commands the command line runs itself, reading the data
