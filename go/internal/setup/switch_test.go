@@ -15,6 +15,8 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/logtest"
+	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
 )
 
@@ -265,9 +267,16 @@ func TestAFailureBeforeTheNewVersionIsInPlacePutsEverythingBack(t *testing.T) {
 			m := placed(t, layout.Linux)
 			m.converts(c.does)
 			m.warden.begin = nil
+			logs := &logtest.Sink{}
+			m.cfg.Log = logx.New(logs, m.cfg.Clock, nil, "setup")
 			var found *switchlog.Journal
 			m.sh.onLoad = func() { found = m.journal() }
 			_, err := m.change()
+			for _, op := range []string{"switch.child", "switch.failed"} {
+				if len(logs.Find("", op, c.code, "")) != 1 {
+					t.Errorf("the log does not give %s the code %s: %v", op, c.code, logs.Find("", op, "", ""))
+				}
+			}
 			e := switchError(t, err)
 			if e.Stage != c.stage || e.Code != c.code || e.Reason != c.says || e.InPlace || !e.Runs {
 				t.Errorf("the error is %+v", e)

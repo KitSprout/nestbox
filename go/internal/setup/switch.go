@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
+	"nestbox/internal/logx"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/textfmt"
@@ -279,7 +280,7 @@ func (st *state) asker(ctx context.Context) *switchlog.Asker {
 	case st.cfg.insideService():
 		a := &switchlog.Asker{Type: switchlog.AskedBySession}
 		if err := st.whoami(ctx, a); err != nil {
-			st.cfg.Log.WarnErr("switch.asker", err, "the warden did not say which session runs install")
+			st.cfg.Log.WarnErr("switch.asker", logx.Code(err, "asker_unknown"), "the warden did not say which session runs install")
 		}
 		return a
 	case st.cfg.Terminal:
@@ -435,7 +436,7 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 		case err != nil:
 			// The keeper ends the warden as the first thing it does, which may
 			// cut its answer off.
-			st.cfg.Log.WarnErr("switch.begin", err, "the warden did not answer the request to begin the switch")
+			st.cfg.Log.WarnErr("switch.begin", logx.Code(err, "no_answer"), "the warden did not answer the request to begin the switch")
 			return st.taken(ctx, j)
 		case resp.OK && resp.WaitingFor != "":
 			if err := st.waitFor(ctx, j, stage, resp.WaitingFor, &waits); err != nil {
@@ -460,7 +461,7 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 		}
 		j.End(switchlog.OutcomeFailed, refused.Code, refused.Message, st.cfg.Clock.Now())
 		if err := st.record(j); err != nil {
-			st.cfg.Log.WarnErr("switch.journal", err, "the refusal could not be written into the journal")
+			st.cfg.Log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "the refusal could not be written into the journal")
 		}
 		st.putBefore(j.From)
 		return false, st.refusal(j.Stage, refused.Code, refused)
@@ -485,7 +486,7 @@ func (st *state) waitFor(ctx context.Context, j *switchlog.Journal, stage, job s
 	if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
 		j.End(switchlog.OutcomeFailed, switchlog.CodeCancelled, "", st.cfg.Clock.Now())
 		if rerr := st.record(j); rerr != nil {
-			st.cfg.Log.WarnErr("switch.journal", rerr, "the end of the switch could not be written into the journal")
+			st.cfg.Log.WarnErr("switch.journal", logx.Code(rerr, switchlog.CodeNotRecorded), "the end of the switch could not be written into the journal")
 		}
 		st.putBefore(j.From)
 		return err
@@ -618,7 +619,7 @@ func (st *state) runChild(ctx context.Context, j *switchlog.Journal, what string
 			log.Info("switch.child", "the new version's program said a line", "command", what, "line", line)
 		}}.run(ctx)
 	if err != nil {
-		log.Error("switch.child", err, "a step of the switch failed", "command", what)
+		log.Error("switch.child", logx.Code(err, childCode(err)), "a step of the switch failed", "command", what)
 	}
 	return err
 }
@@ -654,12 +655,12 @@ func (st *state) goBack(ctx context.Context, j *switchlog.Journal, stopped bool,
 	}
 	e := &SwitchError{From: j.From, To: j.To, Stage: j.Stage, Code: code, Reason: cause.Error(), Runs: stopped,
 		Log: st.cfg.Layout.InstallLog(), err: cause}
-	st.cfg.Log.Error("switch.failed", cause, "the switch failed; the version before stays", "stage", j.Stage)
+	st.cfg.Log.Error("switch.failed", logx.Code(cause, code), "the switch failed; the version before stays", "stage", j.Stage)
 	rest := context.WithoutCancel(ctx)
 	if err := st.putBack(rest, j); err != nil {
 		// Without a result the journal keeps every keeper that reads it from
 		// starting a warden on data put back in part; it tries again itself.
-		st.cfg.Log.Error("switch.back", err, "the stored data could not be put back whole")
+		st.cfg.Log.Error("switch.back", logx.Code(err, "put_back_failed"), "the stored data could not be put back whole")
 		e.Half, e.Reason = true, strings.TrimRight(e.Reason, ". \n")+"; "+err.Error()
 		if stopped && releases.ValidVersion(j.From) && releases.Compare(j.From, journalSince) >= 0 {
 			e.Reason = joinReason(e.Reason, st.cfg.Platform.Start(rest))
@@ -668,7 +669,7 @@ func (st *state) goBack(ctx context.Context, j *switchlog.Journal, stopped bool,
 	}
 	j.End(switchlog.OutcomeReturned, code, cause.Error(), st.cfg.Clock.Now())
 	if err := st.record(j); err != nil {
-		st.cfg.Log.WarnErr("switch.journal", err, "the end of the switch could not be written")
+		st.cfg.Log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "the end of the switch could not be written")
 	}
 	st.putBefore(j.From)
 	if !stopped {

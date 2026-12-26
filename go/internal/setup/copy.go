@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
+	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
 )
 
@@ -143,7 +144,7 @@ func (st *state) moveLinks(version string) error {
 		market = st.cfg.WriteMarket(lay, version)
 	}
 	if market != nil {
-		st.cfg.Log.WarnErr("switch.links", market, "the marketplace of sessions opened by hand still names the version before")
+		st.cfg.Log.WarnErr("switch.links", logx.Code(market, "link_failed"), "the marketplace of sessions opened by hand still names the version before")
 	}
 	return nil
 }
@@ -177,7 +178,7 @@ func (st *state) putBefore(version string) {
 			fsx.WriteFile(lay.NestboxInstalledSum(version), []byte(hex.EncodeToString(sum[:])), 0o644))
 	}
 	if err != nil {
-		st.cfg.Log.Error("switch.program", err, "the program before could not be put back in its place")
+		st.cfg.Log.Error("switch.program", logx.Code(err, "program_not_put_back"), "the program before could not be put back in its place")
 	}
 }
 

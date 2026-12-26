@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
+	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
@@ -57,7 +58,7 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		if merr != nil {
 			return nil, errors.Join(err, merr)
 		}
-		st.cfg.Log.WarnErr("switch.journal", err, "the journal of the last switch cannot be read; it is moved aside, and the backup sets stay", "kept", aside,
+		st.cfg.Log.WarnErr("switch.journal", logx.Code(err, "journal_unreadable"), "the journal of the last switch cannot be read; it is moved aside, and the backup sets stay", "kept", aside,
 			"sets", strings.Join(sets, " "))
 		return nil, nil
 	}
