@@ -3,6 +3,7 @@ package switchlog
 import (
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -54,6 +55,20 @@ func TestTheVersionsThatASwitchAndTheSetsNameAreKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	names("0.4.1", "2.1.340")
+
+	// A set whose list is damaged names the version it was made beside, and
+	// stops nothing for good.
+	damaged := lay.BackupSet(NewSet(now.Add(-time.Hour), "0.3.0"))
+	if err := os.MkdirAll(damaged, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(damaged, listName), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	names("0.3.0", "0.4.1", "2.1.340")
+	if k, _ := KeptVersions(lay); k.Unread == nil {
+		t.Error("nothing says that a set could not be read")
+	}
 
 	if err := os.WriteFile(lay.SwitchJournal(), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)

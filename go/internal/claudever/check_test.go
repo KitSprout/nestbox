@@ -256,6 +256,34 @@ func TestTheSweepLeavesTheVersionThatABackupSetNames(t *testing.T) {
 	}
 }
 
+func TestTheSweepDeletesNothingWhileTheJournalCannotBeRead(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{before: func(l layout.Layout) {
+		plant(t, l, "2.1.328", content("2.1.328"))
+		if err := os.MkdirAll(filepath.Dir(l.SwitchJournal()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(l.SwitchJournal(), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	there := func() bool {
+		e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+		e.Settle()
+		_, err := os.Stat(e.Layout.ClaudeExe("2.1.328"))
+		return err == nil
+	}
+	if !there() {
+		t.Error("a version that the journal may name was deleted")
+	}
+	if err := os.Remove(e.Layout.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	if there() { // the lock of the versions was let go
+		t.Error("the next sweep deleted nothing")
+	}
+}
+
 func TestTheSweepLeavesTheInstallLockFileAloneAndNamesOnlyVersionsItDeleted(t *testing.T) {
 	t.Parallel()
 	var lock string

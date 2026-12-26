@@ -155,6 +155,9 @@ func (m *Module) sweep(any) {
 		m.c.Log().WarnErr("claudever.sweep", err, "the versions that a switch or a backup set needs could not be read; nothing is deleted")
 		return
 	}
+	if named.Unread != nil {
+		m.c.Log().WarnErr("claudever.sweep", named.Unread, "a kept backup set could not be read; the version in its name stays")
+	}
 	maps.Copy(keep, named.ClaudeCode)
 	core.Go(m.c, "claudever.sweep", 0, keep, func(_ context.Context, keep map[string]bool) ([]string, error) {
 		defer release()

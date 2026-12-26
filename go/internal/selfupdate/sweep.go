@@ -43,6 +43,9 @@ func (m *Module) sweep() {
 		m.c.Log().WarnErr("selfupdate.sweep", err, "the versions that a switch or a backup set needs could not be read; nothing is deleted")
 		return
 	}
+	if named.Unread != nil {
+		m.c.Log().WarnErr("selfupdate.sweep", named.Unread, "a kept backup set could not be read; the version in its name stays")
+	}
 	keep := map[string]bool{m.c.Version(): true, m.st.PreviousBin: true}
 	if t, err := os.Readlink(m.c.Layout().Bin()); err == nil {
 		keep[versionOf(t)] = true

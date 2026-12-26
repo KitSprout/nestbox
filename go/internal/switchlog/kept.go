@@ -1,6 +1,9 @@
 package switchlog
 
 import (
+	"errors"
+	"strings"
+
 	"nestbox/internal/layout"
 )
 
@@ -9,6 +12,9 @@ import (
 type Kept struct {
 	Nestbox    map[string]bool
 	ClaudeCode map[string]bool
+	// Unread is why the list of a set could not be read. The version the set
+	// was made beside is known by its name; which Claude Code it was is not.
+	Unread error
 }
 
 // KeptVersions reads them from the journal and the sets as they are on the disk
@@ -33,10 +39,25 @@ func KeptVersions(lay layout.Layout) (Kept, error) {
 			add(k.ClaudeCode, j.Claude.From, j.Claude.To)
 		}
 	}
-	sets, err := Sets(lay)
-	for _, s := range sets {
-		add(k.Nestbox, s.List.Versions.Nestbox)
-		add(k.ClaudeCode, s.List.Versions.ClaudeCode)
+	names, err := setNames(lay)
+	if err != nil {
+		return k, err
 	}
-	return k, err
+	for _, n := range names {
+		switch l, err := ReadList(lay.BackupSet(n)); {
+		case err != nil:
+			k.Unread = errors.Join(k.Unread, err)
+			add(k.Nestbox, versionOfSet(n))
+		case l != nil:
+			add(k.Nestbox, l.Versions.Nestbox)
+			add(k.ClaudeCode, l.Versions.ClaudeCode)
+		}
+	}
+	return k, nil
+}
+
+// versionOfSet is the version in the name of a set (NewSet).
+func versionOfSet(name string) string {
+	_, version, _ := strings.Cut(strings.TrimPrefix(name, setPrefix), "-")
+	return version
 }
