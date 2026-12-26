@@ -128,8 +128,18 @@ func (m *Module) apiSend(call *core.Call) {
 }
 
 // deliveryItem is the subscription item that brings an extension's messages
-// into a folder's conversations at their next turn.
-func deliveryItem(name string) map[string]any { return map[string]any{"from": extension.Address(name)} }
+// into a folder's conversations as when and every say: at their next turn
+// when is "" or turn.
+func deliveryItem(name, when, every string) map[string]any {
+	item := map[string]any{"from": extension.Address(name)}
+	if when != "" && when != events.WhenTurn {
+		item["when"] = when
+	}
+	if every != "" {
+		item["every"] = every
+	}
+	return item
+}
 
 // namesOnly says whether a subscription item's from names address, and gives
 // the item without it: nil when it named nothing else.
@@ -168,12 +178,22 @@ func (m *Module) deliveryOp(call *core.Call) {
 		badArgs(call, "%q is not an extension's name.", a.Extension)
 		return
 	}
+	if !wantable(a.When, a.Every) {
+		badArgs(call, "when %q with every %q is not a way for messages to come in.", a.When, a.Every)
+		return
+	}
 	set := m.c.Settings()
-	item := deliveryItem(a.Extension)
-	reply := DeliveryReply{Into: []string{}, Covered: []string{}, Edits: []DeliveryEdit{}}
+	item := deliveryItem(a.Extension, a.When, a.Every)
+	reply := DeliveryReply{Into: []string{}, Covered: []string{}, Edits: []DeliveryEdit{}, Halts: []string{}, Refuses: []string{}}
 	for _, f := range append([]string{core.EntryFolder}, set.Folders()...) {
 		if f == core.EntryFolder && len(reply.Into)+len(reply.Covered)+len(reply.Edits) > 0 {
 			continue // the entry listed among the folders
+		}
+		switch core.StartMode(m.c, f) {
+		case modeAsks:
+			reply.Halts = append(reply.Halts, f)
+		case modeDenies:
+			reply.Refuses = append(reply.Refuses, f)
 		}
 		items, _, err := events.EffectiveSubscriptions(set, f, core.EntryFolder)
 		if err != nil {
@@ -181,11 +201,18 @@ func (m *Module) deliveryOp(call *core.Call) {
 		}
 		// The extension's items are found by their from, whatever else the
 		// user gave them; one that stays is kept as it is.
-		has := false
+		has, fits := false, true
 		var next []any
 		for _, it := range items {
 			names, rest := namesOnly(it, extension.Address(a.Extension))
-			has = has || names
+			if names {
+				when, every := timing(it)
+				if !has && reply.When == "" {
+					reply.When, reply.Every = when, every
+				}
+				has = true
+				fits = fits && (a.When == "" || when == a.When && every == a.Every)
+			}
 			if !names || rest != nil {
 				next = append(next, rest)
 			}
@@ -197,7 +224,7 @@ func (m *Module) deliveryOp(call *core.Call) {
 			reply.Covered = append(reply.Covered, f)
 		}
 		want := slices.Contains(a.Folders, f)
-		if want == has {
+		if want == has && (!want || fits) {
 			continue
 		}
 		if want {
@@ -210,4 +237,35 @@ func (m *Module) deliveryOp(call *core.Call) {
 		reply.Edits = append(reply.Edits, e)
 	}
 	call.Reply(reply)
+}
+
+// The permission modes in which a turn of a session's own stops at a
+// permission question, and in which Claude Code denies the question.
+const (
+	modeAsks   = "default"
+	modeDenies = "dontAsk"
+)
+
+// wantable says whether when and every, as the delivery question takes
+// them, ask for a way messages come in.
+func wantable(when, every string) bool {
+	switch when {
+	case "", events.WhenTurn:
+		return every == ""
+	case events.WhenAuto, events.WhenAsk:
+		return every == "" || events.ValidEvery(every)
+	}
+	return false
+}
+
+// timing is the when of a subscription item, turn when it has none, and its
+// every, as written.
+func timing(item any) (when, every string) {
+	t, _ := item.(map[string]any)
+	when, _ = t["when"].(string)
+	every, _ = t["every"].(string)
+	if when == "" {
+		when = events.WhenTurn
+	}
+	return when, every
 }

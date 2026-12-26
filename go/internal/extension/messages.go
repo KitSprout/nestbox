@@ -184,10 +184,14 @@ type APISendReply struct {
 
 // DeliveryArgs name an extension and, to ask what would change, the folders
 // whose conversations its messages are to come into; none takes them out of
-// every folder.
+// every folder. When is how they come in there (turn, auto or ask) and Every,
+// with auto or ask, how long they gather first; When "" keeps the items there
+// are as they are and gives a folder without one the item of turn.
 type DeliveryArgs struct {
 	Extension string   `json:"extension"`
 	Folders   []string `json:"folders,omitempty"`
+	When      string   `json:"when,omitempty"`
+	Every     string   `json:"every,omitempty"`
 }
 
 // DeliveryEdit is one setting to change, as the change of several settings
@@ -206,6 +210,15 @@ type DeliveryReply struct {
 	Covered []string `json:"covered"`
 	// Edits make the subscriptions as the arguments ask.
 	Edits []DeliveryEdit `json:"edits"`
+	// When and Every are those of the first item that brings the messages
+	// in, as written, when (absent) as turn; "" when none does.
+	When  string `json:"when,omitempty"`
+	Every string `json:"every,omitempty"`
+	// Halts are the folders whose sessions start in a permission mode where a
+	// turn of their own stops at a permission question; Refuses those whose
+	// mode denies the question, so the messages wait for the next turn there.
+	Halts   []string `json:"halts"`
+	Refuses []string `json:"refuses"`
 }
 
 // SaveSending writes what the user chose for the messages of the installed

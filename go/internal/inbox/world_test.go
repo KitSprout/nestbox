@@ -50,6 +50,9 @@ type world struct {
 	deaf   bool   // no line can be written
 	turned string // a session that Claude Code's records give as busy from the second read on
 	reads  int
+	// modes are the permission modes the folders' sessions start in; nil: not
+	// known.
+	modes map[string]string
 }
 
 func (w *world) Name() string { return "world" }
@@ -78,6 +81,9 @@ func (w *world) Start(c core.Core) error {
 		return core.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
 	}))
 	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe, d.Env = "/c/claude", []string{"PATH=/usr/bin:/bin"} }))
+	if w.modes != nil {
+		c.Contribute(core.ModeReader(func(folder string) string { return w.modes[folder] }))
+	}
 	if w.keep {
 		c.Contribute(core.KeepPart(func(r core.Refused) core.KeptRef {
 			w.kept = append(w.kept, r)
@@ -94,16 +100,17 @@ func (w *world) Start(c core.Core) error {
 
 type opt struct {
 	keep     bool
-	folders  string // folders.toml body
-	settings string // host.toml body
-	rules    string // rules.toml body
+	modes    map[string]string // the permission modes the folders' sessions start in
+	folders  string            // folders.toml body
+	settings string            // host.toml body
+	rules    string            // rules.toml body
 }
 
 // newWorld starts a warden over the inbox and the world, with folders notes
 // and web listed and the settings given.
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
-	w := &world{t: t, keep: o.keep, talks: map[string]core.Talk{}, status: map[string]string{}}
+	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]core.Talk{}, status: map[string]string{}}
 	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudecli.OpenSession {
 		out := map[string]claudecli.OpenSession{}
 		for id, st := range w.status {

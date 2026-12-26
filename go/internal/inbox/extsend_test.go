@@ -348,3 +348,46 @@ func TestTheDeliveryQuestionSaysWhereAnExtensionsMessagesComeInAndWhatWouldChang
 		t.Fatalf("the entry: %s", asJSON(e))
 	}
 }
+
+// The way the messages come in is asked for with them: an item that does not
+// bring them in so is replaced, one that does is kept, and the answer says
+// how they come in now and where a folder's permission mode stops a turn of
+// its own or denies the question.
+func TestTheDeliveryQuestionSetsHowAnExtensionsMessagesComeIn(t *testing.T) {
+	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"direct\"]\n",
+		modes: map[string]string{"notes": "default", "web": "dontAsk"},
+		folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n" +
+			"subscribe = [{from = \"extension:ci\", when = \"auto\", every = \"30m\"}]\n"})
+	ask := func(a inbox.DeliveryArgs) (inbox.DeliveryReply, *api.Error) {
+		a.Extension = "ci"
+		r := w.h.Call(coretest.Terminal(), false, inbox.OpDelivery, a)
+		if !r.OK {
+			return inbox.DeliveryReply{}, r.Error
+		}
+		var out inbox.DeliveryReply
+		w.h.Decode(r, &out)
+		return out, nil
+	}
+	now, _ := ask(inbox.DeliveryArgs{})
+	if now.When != "auto" || now.Every != "30m" || asJSON(now.Halts) != `["notes"]` || asJSON(now.Refuses) != `["web"]` {
+		t.Fatalf("as it is: %s", asJSON(now))
+	}
+	if same, _ := ask(inbox.DeliveryArgs{Folders: []string{"web"}, When: "auto", Every: "30m"}); len(same.Edits) != 0 {
+		t.Fatalf("kept: %s", asJSON(same.Edits))
+	}
+	asked, _ := ask(inbox.DeliveryArgs{Folders: []string{"notes", "web"}, When: "ask"})
+	want := `[{"key":"folder.subscribe","folder":"notes","value":"[\"direct\", { from = \"extension:ci\", when = \"ask\" }]"},` +
+		`{"key":"folder.subscribe","folder":"web","value":"[{ from = \"extension:ci\", when = \"ask\" }]"}]`
+	if asJSON(asked.Edits) != want {
+		t.Fatalf("ask first: %s", asJSON(asked.Edits))
+	}
+	if turn, _ := ask(inbox.DeliveryArgs{Folders: []string{"web"}, When: "turn"}); len(turn.Edits) != 1 ||
+		turn.Edits[0].Value != `[{ from = "extension:ci" }]` {
+		t.Fatalf("next turn: %s", asJSON(turn.Edits))
+	}
+	for _, bad := range []inbox.DeliveryArgs{{When: "turn", Every: "30m"}, {When: "auto", Every: "2h"}, {When: "start"}} {
+		if _, e := ask(bad); e == nil {
+			t.Fatalf("%+v was taken", bad)
+		}
+	}
+}

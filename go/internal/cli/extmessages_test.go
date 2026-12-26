@@ -111,13 +111,13 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheF
 	}
 	keys := enter + // Add goes to the folders, which have no default
 		enter + down + " " + enter + // web
-		down + enter + down + enter + // at the next turn
+		down + enter + down + enter + // next turn
 		down + enter + down + enter + "find out why" + enter + // handled as written
 		down + enter // Add
 	code, out, errOut := inMenu(env, keys, "extensions", "add", "./nightly")
 	want := "Permissions\n  Sends messages into the inbox, for the folders you choose below: the result of each backup\n"
-	summary := "Sends messages to:                     web\nIts messages come into conversations:  at the next turn\n" +
-		"Its messages are:                      handled as: find out why\n\nnightly was added.\n"
+	summary := "Sends messages to:  web\nMessage delivery:   next turn\n" +
+		"Its messages are:   handled as: find out why\n\nnightly was added.\n"
 	if code != 0 || !strings.Contains(out, want) || !strings.HasSuffix(out, summary) || strings.Contains(out, "Commands") {
 		t.Fatalf("add: %d %q\n%s", code, errOut, out)
 	}
@@ -125,6 +125,9 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheF
 	cred := extension.Credential(env.Layout, "nightly")
 	if !ok || !s.Holds(cred) || strings.Join(s.Folders, ",") != "web" || s.Handling != extension.HandlingTask || s.Task != "find out why" {
 		t.Fatalf("the record: %+v %v", s, ok)
+	}
+	if last := w.asked[len(w.asked)-1]; last.When != "turn" || last.Every != "" {
+		t.Fatalf("asked for: %+v", last)
 	}
 	if strings.Join(w.saved, "; ") != "folder.subscribe web [on]" || w.confirm != 1 {
 		t.Fatalf("the subscription: %v, %d confirmed", w.saved, w.confirm)
@@ -295,7 +298,7 @@ func TestAnUpdateAsksForWhatANewVersionTakesAndKeepsWhatWasChosen(t *testing.T) 
 	tagged(t, repo, "1.1.0", map[string]string{extension.File: manifest("1.1.0", `, "subscribe": [{"kind": "message", "run": ["./take.sh"]}]`)})
 	w.saved = nil
 	code, out, errOut := inMenu(env, enter, "extensions", "update", "chat")
-	if code != 0 || !strings.Contains(out, "Claude can send it messages:           yes\n") {
+	if code != 0 || !strings.Contains(out, "Claude can send it messages:  yes\n") {
 		t.Fatalf("update: %d %q\n%s", code, errOut, out)
 	}
 	s, _ := extension.SendingOf(env.Layout, "chat")

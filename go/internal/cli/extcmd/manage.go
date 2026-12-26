@@ -135,7 +135,7 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		if e != nil {
 			return r.PrintError(e)
 		}
-		ask.Covered = d.Covered
+		ask.Heard(d)
 	}
 	describe(r, name, src, rep)
 	a, ok, shown := menu(r, ask, name, m, nil)
@@ -331,7 +331,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		if e != nil {
 			return r.PrintError(e)
 		}
-		asks.Into, asks.Covered = d.Into, d.Covered
+		asks.Heard(d)
 	}
 	r.Prose().Heading(x.Name + ": " + m.Brief)
 	if had := x.Record.Report; m.Report != nil && had == nil {
@@ -366,7 +366,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		return *code
 	}
 	if a.Sending != nil && m.Messages.Send != "" { // else nobody was asked where its messages come in
-		e = deliver(r, x.Name, into(a))
+		e = deliverAs(r, x.Name, a)
 	}
 	// Once the locks are let go: a program is not run while they are held.
 	if a.Sending != nil || a.Report != nil || m.Service != nil {
@@ -465,7 +465,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
 			return r.PrintError(e)
 		}
-		if e := deliver(r, x.Name, nil); e != nil {
+		if e := deliver(r, x.Name, nil, "", ""); e != nil {
 			return r.PrintError(failure("%s was not removed: the folders' subscriptions that name it were not changed: %s",
 				x.Name, strings.TrimSuffix(e.Error(), ".")))
 		}

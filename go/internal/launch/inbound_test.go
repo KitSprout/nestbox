@@ -130,3 +130,12 @@ func TestASubscriptionThatBringsMessagesInByItselfLetsTheLineInFromTheNextStart(
 		}
 	}
 }
+
+func TestTheModeAFoldersSessionsStartInIsReadForOthers(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, []string{"web", "docs"}, func(w *world) { w.userSettings(`{"permissions": {"defaultMode": "dontAsk"}}`) })
+	w.writeSettings("", bypassWeb)
+	if web, docs := core.StartMode(w.c, "web"), core.StartMode(w.c, "docs"); web != "bypassPermissions" || docs != "dontAsk" {
+		t.Fatalf("web %q, docs %q", web, docs)
+	}
+}

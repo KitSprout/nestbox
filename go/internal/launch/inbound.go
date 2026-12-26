@@ -46,6 +46,16 @@ func (m *Module) modeOf(folder string, set ccsettings.Set) string {
 	return ccsettings.ReadEffective(set, optionsOf(m.c.Settings(), folder).mode).Mode.Value
 }
 
+// startMode is the permission mode the folder's sessions start in; "" when
+// Claude Code's settings in effect there cannot be read.
+func (m *Module) startMode(folder string) string {
+	set, ok := m.settingsOf(folder, "")
+	if !ok {
+		return ""
+	}
+	return m.modeOf(folder, set)
+}
+
 // letsIn reports whether the settings file of the folder's service is to let
 // the line in.
 func (m *Module) letsIn(folder, dir string) bool {

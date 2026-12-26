@@ -82,6 +82,12 @@ var (
 		settings.Example(`'[{from = "extension:pigeon", when = "auto", every = "30m"}]'`, "Bring an extension's messages into an idle conversation by themselves, gathered every half hour."))
 )
 
+// ValidEvery says whether s is a value of a subscription's every.
+func ValidEvery(s string) bool {
+	_, ok := everies[s]
+	return ok
+}
+
 func checkItems(items []any) error {
 	_, err := ParseSubscriptions(items)
 	return err
