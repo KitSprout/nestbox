@@ -58,6 +58,8 @@ func (c switchChild) run(ctx context.Context) error {
 	cmd.Stdout, cmd.Stderr = out, errOut
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = childOutputWait
+	limit := c.clk.NewTimer(switchlog.ConvertLimit) // it counts from before the start
+	defer limit.Stop()
 	err = cmd.Start()
 	in.Close()
 	if err != nil {
@@ -65,8 +67,6 @@ func (c switchChild) run(ctx context.Context) error {
 	}
 	ended := make(chan error, 1)
 	go func() { ended <- cmd.Wait() }()
-	limit := c.clk.NewTimer(switchlog.ConvertLimit)
-	defer limit.Stop()
 	select {
 	case err = <-ended:
 	case <-limit.C():
