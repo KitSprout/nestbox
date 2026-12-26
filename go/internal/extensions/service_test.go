@@ -338,3 +338,20 @@ func TestAServiceThatCannotBeStartedSaysSoNotWhatAnEarlierRunPrinted(t *testing.
 		t.Errorf("the state is %s: %s", e.State, e.Reason)
 	}
 }
+
+func TestAChangedExtensionClearsTheProblemOfItsServiceAtOnce(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	for range extension.ServiceEnds {
+		w.Keeper.Output(key, "", "refused: bad token\n")
+		w.Keeper.Exit(key, 2)
+		w.Settle()
+	}
+	if e := w.listed(); e.State != "problem" {
+		t.Fatalf("the state is %s", e.State)
+	}
+	w.add(extension.Record{Settings: map[string]string{"server": "two"}}) // its cause repaired
+	if e := w.listed(); e.State != "ok" || e.Service.LastEnd == nil {
+		t.Errorf("after the change the state is %s: %s, its last end %+v", e.State, e.Reason, e.Service.LastEnd)
+	}
+}
