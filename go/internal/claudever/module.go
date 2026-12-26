@@ -192,6 +192,10 @@ type Module struct {
 	// runs in a row.
 	runLog     map[string]runLogState
 	silentRuns map[string]int
+	// wanted is who waits for a version of a minimum; wantedChecked, that the
+	// channel was checked for it.
+	wanted        *core.ClaudeWanted
+	wantedChecked bool
 }
 
 type runLogState struct {
@@ -263,6 +267,7 @@ func (m *Module) Start(c core.Core) error {
 	if err := m.load(); err != nil {
 		return err
 	}
+	m.publishInUse()
 	m.resumed = m.ro.Over()
 	if d, err := m.newDist(c); err != nil {
 		c.Log().WarnErr("claudever.start", err, "the release site cannot be reached; no download until restart")
@@ -288,6 +293,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifySettings, core.Act, m.settingsChanged))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.tellDelays() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
+	c.On(core.OnNotify(core.NotifyClaudeWanted, core.Act, m.want))
 	// A waiting plugin restart has no notice of its own; the hourly sweep
 	// and every busy or service change look at the waits.
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.tellDelays() }))
@@ -341,6 +347,7 @@ func (m *Module) lookForInstall() {
 		m.c.At(m.c.Now().Add(installLookInterval), core.Act, "claudever.install", m.lookForInstall)
 		return
 	}
+	m.publishInUse()
 	m.c.Log().Info("claudever.install", "the version install verified is in use", "version", m.active)
 	m.noteBelowMinimum()
 	m.c.Services().InvalidateSpecs()
@@ -649,6 +656,11 @@ func heldElsewhere(holds []core.Hold) bool {
 func (m *Module) advance() {
 	m.holdBelowMinimum()
 	defer m.holdBelowMinimum()
+	defer m.wantedLook()
+	if m.wanted != nil && !m.ro.Over() && !m.ro.Now {
+		m.ro.Now = true
+		m.saveState()
+	}
 	if m.ro.Over() || m.c.Facts().Keeper().State != facts.KeeperRunning {
 		return
 	}
@@ -729,6 +741,7 @@ func (m *Module) activate(v string) {
 		m.setVersion(m.active, rollout.StateVerified, "")
 	}
 	m.active = v
+	m.publishInUse()
 	m.setVersion(v, rollout.StateActive, "")
 	m.saveState()
 	m.keepLinks()
