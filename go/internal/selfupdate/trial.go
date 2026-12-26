@@ -181,12 +181,16 @@ func (m *Module) endOpts() {
 	}
 }
 
-// staleService is the process id of the folder's running service when it
-// started before the update, so it still runs the previous plugin; 0 when it
-// does not.
+// staleService is the process id of the folder's running service while it
+// still runs the plugin of the version before; 0 when it does not. One known
+// to run this version's plugin does not, whatever its start says: the system
+// may give a start too early (on Linux by up to a second, by more once the
+// clock was set forward). Any other is one of the version before when it
+// started before the update.
 func (m *Module) staleService(folder string) int {
 	s, ok := m.c.Facts().Service(folder)
-	if ok && s.State == ipc.StateRunning && !s.Start.IsZero() && s.Start.Before(m.st.UpdatedAt) {
+	if ok && s.State == ipc.StateRunning && !s.Start.IsZero() && s.Start.Before(m.st.UpdatedAt) &&
+		m.servicePlugin(folder) != m.c.Version() {
 		return s.PID
 	}
 	return 0
