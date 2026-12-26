@@ -305,7 +305,7 @@ func (k *keeper) carryOn() {
 			// Found at its start by a keeper that bin/nestbox names and that is
 			// the new version's already: nobody else is to take over.
 			k.installLinks()
-			k.beginStart()
+			k.beginStart(false)
 			return
 		}
 		k.leave = k.handOn
@@ -394,6 +394,12 @@ func (k *keeper) handOn(ctx context.Context) error {
 	}
 	k.installLinks()
 	exe, err := k.checkTarget(s.j.To)
+	if err == nil && s.j.Result == nil {
+		if cerr := k.countAttempt(); cerr != nil && returns(s.j) {
+			// Not counted, it could be made without end.
+			return k.goBack(ctx, switchlog.CodeNotRecorded, oneLine(cerr.Error()))
+		}
+	}
 	if err == nil {
 		s.log.Info("keeper.exec", "Replacing this keeper by that of the other version.", "pid", os.Getpid(), "exe", exe)
 		if err = k.execKeeper(exe); err == nil {
@@ -401,23 +407,64 @@ func (k *keeper) handOn(ctx context.Context) error {
 		}
 	}
 	if s.j.Result == nil {
-		k.countAttempt(switchlog.CodeStartFailed, err)
+		if !openAttempt(s.j) {
+			trialOfSwitch(s.j).Attempts++
+		}
+		k.noteFailure(switchlog.CodeStartFailed, err.Error())
+		if werr := k.writeJournal(); werr != nil {
+			s.log.WarnErr("switch.journal", werr, "The failed attempt could not be written into the journal.")
+		}
 	}
 	err = logx.Code(fmt.Errorf("handing the process on to the keeper of version %s: %w", s.j.To, err), "keeper_exec_failed")
 	s.log.Error("keeper.exec", err, "The other keeper could not be started; exiting, so that the system service manager starts bin/nestbox.")
 	return err
 }
 
-// countAttempt notes in the journal an attempt to bring the new version up that
-// did not get as far as its start.
-func (k *keeper) countAttempt(code string, cause error) {
-	s := k.sw.now
-	t := trialOfSwitch(s.j)
-	t.Attempts++
-	k.noteFailure(code, cause.Error())
-	if err := switchlog.Write(k.cfg.Layout.SwitchJournal(), s.j); err != nil {
-		s.log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "The failed attempt could not be written into the journal.")
+// countAttempt writes down an attempt to bring the new version up before it is
+// made, so that a keeper that ends before it can write anything is not started
+// without end. Each attempt that has ended has its failure in the journal; one
+// more attempt than failures is one under way (openAttempt).
+func (k *keeper) countAttempt() error {
+	trialOfSwitch(k.sw.now.j).Attempts++
+	err := k.writeJournal()
+	if err != nil {
+		k.sw.now.j.Trial.Attempts--
 	}
+	return err
+}
+
+func openAttempt(j *switchlog.Journal) bool {
+	return j.Trial != nil && j.Trial.Attempts > len(j.Trial.Failures)
+}
+
+// attemptLimit is how many attempts a switch has: more than one where nobody
+// waits for it and nothing goes back, or where nothing would bring the version
+// before back.
+func attemptLimit(j *switchlog.Journal) int {
+	if j.Caller == switchlog.CallerInstall || j.Caller == switchlog.CallerAutomatic && !j.Converts() {
+		return trialFailLimit
+	}
+	return 1
+}
+
+// whyEnded is what is known of why the attempts ended: the last reason that is
+// more than a cut.
+func whyEnded(j *switchlog.Journal) (code, detail string) {
+	code, detail = switchlog.CodeCutOff, "cut off in the stage "+j.Stage
+	if j.Trial == nil {
+		return code, detail
+	}
+	for _, f := range slices.Backward(j.Trial.Failures) {
+		if f.Code != switchlog.CodeCutOff {
+			return f.Code, f.Detail
+		}
+	}
+	return code, detail
+}
+
+// writeJournal writes the journal as it stands.
+func (k *keeper) writeJournal() error {
+	return logx.Code(switchlog.Write(k.cfg.Layout.SwitchJournal(), k.sw.now.j), switchlog.CodeNotRecorded)
 }
 
 func trialOfSwitch(j *switchlog.Journal) *switchlog.Trial {

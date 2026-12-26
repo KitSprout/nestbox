@@ -246,7 +246,7 @@ func TestAnInstallCutOffInItsStart(t *testing.T) {
 	writeState(t, l, State{Desired: Desired{Disabled: []string{"mine"}}})
 	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) {
 		byInstall(j)
-		j.From, j.Stage, j.Driver, j.Trial = "0.4.1", switchlog.StageStart, goneDriver(), &switchlog.Trial{Attempts: 7}
+		j.From, j.Stage, j.Driver, j.Trial = "0.4.1", switchlog.StageStart, goneDriver(), &switchlog.Trial{Attempts: 1}
 	}))
 	h, _ := nextKeeper(t, l)
 	h.keeperHello()
@@ -297,7 +297,7 @@ func TestTheAttemptsOfAnAutomaticUpdate(t *testing.T) {
 		}
 		j := readJournal(t, l)
 		if n < trialFailLimit {
-			if found.exec.argv[0] != found.own || j.Result != nil || j.Trial.Attempts != n || len(j.Trial.Failures) != n {
+			if found.exec.argv[0] != found.own || j.Result != nil || j.Trial.Attempts != n+1 || len(j.Trial.Failures) != n {
 				t.Fatalf("after attempt %d: %q, %+v, %+v", n, found.exec.argv, j, j.Trial)
 			}
 			continue
@@ -305,6 +305,91 @@ func TestTheAttemptsOfAnAutomaticUpdate(t *testing.T) {
 		if found.exec.argv[0] != ownExe(t) || j.Result == nil || j.Result.Code != switchlog.CodeStartFailed {
 			t.Fatalf("after the last attempt: %q, %+v", found.exec.argv, j)
 		}
+	}
+}
+
+// The attempt that the version before counted as it handed the process on is not
+// counted again by the new one. What converts has one, whoever began it.
+func TestAnAttemptIsCountedOnce(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	converted(t, l)
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) {
+		handedOver(j)
+		j.Caller, j.Trial = switchlog.CallerAutomatic, &switchlog.Trial{Attempts: 1}
+	}))
+	found := findSwitch(t, l, switchTo) // its warden cannot be started
+	j := readJournal(t, l)
+	if j.Trial.Attempts != 1 || len(j.Trial.Failures) != 1 || j.Result == nil || j.Result.Code != switchlog.CodeStartFailed || found.exec.argv[0] != ownExe(t) {
+		t.Errorf("the journal: %+v, %+v", j, j.Trial)
+	}
+	wantData(t, l, dataBefore)
+}
+
+// An install whose start was cut off again and again: after the limit that is
+// its result, and the keeper goes on as after any start.
+func TestAnInstallCutOffInItsStartAgainAndAgain(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	converted(t, l)
+	journal := func(n int) {
+		writeJournal(t, l, aSwitch(func(j *switchlog.Journal) {
+			byInstall(j)
+			j.Stage, j.Driver, j.Trial = switchlog.StageStart, goneDriver(), &switchlog.Trial{Attempts: n}
+		}))
+	}
+	journal(trialFailLimit - 1)
+	h, _ := nextKeeper(t, l)
+	h.keeperHello()
+	if j := readJournal(t, l); j.Result != nil || j.Trial.Attempts != trialFailLimit || j.Stage != switchlog.StageStart {
+		t.Errorf("before the limit: %+v, %+v", j, j.Trial)
+	}
+	h.stop()
+	journal(trialFailLimit)
+	h, _ = nextKeeper(t, l)
+	h.keeperHello()
+	h.waitResult(switchlog.OutcomeFailed, switchlog.StageStart, switchlog.CodeStartFailed)
+	h.sayHello("warden", switchTo)
+	h.waitSwitchState(switchlog.StageStart, true)
+	wantData(t, l, dataConverted())
+}
+
+// With real processes: a new version whose keeper ends before it can write
+// anything is not started without end. The system service manager starts the
+// version before each time; that one gives an automatic update up after its
+// attempts.
+//
+//gate:slow runs real keeper processes one after another
+func TestANewVersionThatEndsAtOnceIsGivenUp(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	if err := os.Remove(l.Bin()); err != nil { // the harness makes it
+		t.Fatal(err)
+	}
+	fw := fakeWarden{mode: filepath.Join(l.NestboxDir(switchTo), "mode"), launches: filepath.Join(l.NestboxDir(switchTo), "launches")}
+	fw.setMode(t, "exit")
+	h, svc := startChildHarness(t, l)
+	h.hello()
+	h.mustSwitch(aSwitch(func(j *switchlog.Journal) {
+		j.Caller, j.Kind, j.Stage = switchlog.CallerAutomatic, switchlog.KindRolling, switchlog.StageKeeper
+	}))
+	for range 2 * trialFailLimit {
+		if err := svc.waitExit(); exitCode(err) != 7 {
+			t.Fatalf("the keeper ended with %v", err)
+		}
+		if fw.starts(t) >= trialFailLimit {
+			break
+		}
+		svc.start()
+	}
+	svc.start()
+	h.hello()
+	h.waitResult(switchlog.OutcomeReturned, switchlog.StageKeeper, switchlog.CodeCutOff)
+	if n := fw.starts(t); n != trialFailLimit {
+		t.Errorf("the new version was started %d times", n)
+	}
+	if got := badOf(readState(t, l)); got != nil {
+		t.Errorf("listed bad: %v", got)
 	}
 }
 
@@ -337,10 +422,21 @@ func TestAKeeperOfTheVersionBeforeFindsASwitch(t *testing.T) {
 	rolling := func(next func(*switchlog.Journal)) func(*switchlog.Journal) {
 		return func(j *switchlog.Journal) { next(j); j.Kind = switchlog.KindRolling }
 	}
-	attempts := func(n int, next func(*switchlog.Journal)) func(*switchlog.Journal) {
+	automatic := func(next func(*switchlog.Journal)) func(*switchlog.Journal) {
 		return func(j *switchlog.Journal) {
 			next(j)
-			j.Trial = &switchlog.Trial{Attempts: n, Failures: []switchlog.Failure{{Stage: switchlog.StageKeeper, Code: switchlog.CodeStartFailed, Detail: "exec format error"}}}
+			j.Caller, j.Kind = switchlog.CallerAutomatic, switchlog.KindRolling
+		}
+	}
+	// attempts is n attempts, of which the last ones, failed in all, are known
+	// to have ended for a reason.
+	attempts := func(n, failed int, next func(*switchlog.Journal)) func(*switchlog.Journal) {
+		return func(j *switchlog.Journal) {
+			next(j)
+			j.Trial = &switchlog.Trial{Attempts: n}
+			for range failed {
+				j.Trial.Failures = append(j.Trial.Failures, switchlog.Failure{Stage: switchlog.StageKeeper, Code: switchlog.CodeStartFailed, Detail: "exec format error"})
+			}
 		}
 	}
 	none := func(*testing.T, layout.Layout) {}
@@ -369,12 +465,20 @@ func TestAKeeperOfTheVersionBeforeFindsASwitch(t *testing.T) {
 		"handed on":                     {journal: at(switchlog.StageBackup, nobody), handsOn: true, disk: none, data: dataConverted()},
 		"handed on, and its conversion fails": {journal: at(switchlog.StageBackup, nobody), ended: switchlog.OutcomeReturned, code: switchlog.CodeConvertFailed,
 			disk: func(t *testing.T, l layout.Layout) { tellStandIn(t, l, switchTo, "convert fail x") }, bad: true},
-		"without a conversion, at the hand-over": {journal: rolling(at(switchlog.StageKeeper, goneDriver)), handsOn: true, disk: none},
-		"without a conversion, in its start":     {journal: rolling(attempts(1, at(switchlog.StageStart, goneDriver))), handsOn: true, disk: none},
-		"without a conversion, after its last start": {journal: rolling(attempts(trialFailLimit, at(switchlog.StageStart, goneDriver))), disk: none,
+		"without a conversion, while the services stopped": {journal: rolling(at(switchlog.StageKeeper, goneDriver)), handsOn: true, disk: none},
+		"without a conversion, in its start": {journal: rolling(attempts(1, 0, at(switchlog.StageStart, goneDriver))), disk: none,
+			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
+		"without a conversion, before its start": {journal: rolling(attempts(1, 0, at(switchlog.StageKeeper, goneDriver))), disk: none,
+			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
+		"without a conversion, not handed over": {journal: rolling(attempts(1, 1, at(switchlog.StageKeeper, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeStartFailed, bad: true},
-		"without a conversion, never handed over": {journal: rolling(attempts(trialFailLimit, at(switchlog.StageKeeper, goneDriver))), disk: none,
+		"of an automatic update, in its first start": {journal: automatic(attempts(1, 0, at(switchlog.StageStart, goneDriver))), handsOn: true, disk: none},
+		"of an automatic update, in its last start": {journal: automatic(attempts(trialFailLimit, 0, at(switchlog.StageStart, goneDriver))), disk: none,
+			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
+		"of an automatic update, after its last start": {journal: automatic(attempts(trialFailLimit, trialFailLimit-1, at(switchlog.StageStart, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeStartFailed, bad: true},
+		"of an install, before its start": {journal: rolling(func(j *switchlog.Journal) { byInstall(j); attempts(1, 0, at(switchlog.StageKeeper, goneDriver))(j) }),
+			handsOn: true, disk: none},
 		"that puts a set back": {journal: func(j *switchlog.Journal) {
 			at(switchlog.StageConvert, goneDriver)(j)
 			byInstall(j)
@@ -407,8 +511,12 @@ func TestAKeeperOfTheVersionBeforeFindsASwitch(t *testing.T) {
 				if found.exec.argv[0] != l.NestboxExe(switchTo) {
 					t.Errorf("handed on to %q", found.exec.argv)
 				}
-				if j := found.exec.journal; tc.ended == "" && (j.Stage != switchlog.StageKeeper || j.Result != nil) {
-					t.Errorf("the journal at the hand-over: %+v", j)
+				was := 0
+				if j.Trial != nil {
+					was = j.Trial.Attempts
+				}
+				if j := found.exec.journal; tc.ended == "" && (j.Stage != switchlog.StageKeeper || j.Result != nil || j.Trial.Attempts != was+1 || len(j.Trial.Failures) != was) {
+					t.Errorf("the journal at the hand-over: %+v, %+v", j, j.Trial)
 				}
 			}
 			switch {

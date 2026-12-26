@@ -56,7 +56,7 @@ func (k *keeper) switchFailed(err error) {
 		}
 		return
 	}
-	if s.j.Stage == switchlog.StageStart && s.j.Caller == switchlog.CallerAutomatic && !s.j.Converts() && s.j.Trial.Attempts < trialFailLimit {
+	if s.j.Stage == switchlog.StageStart && s.j.Trial.Attempts < attemptLimit(s.j) {
 		k.leave = k.startAgain
 		return
 	}

@@ -67,16 +67,45 @@ func (k *keeper) settleSwitch() {
 	// Before the hand-over the data is not yet the new version's, also where the
 	// keeper has its number: the two can have one number, from two files.
 	handedOver := j.Stage == switchlog.StageKeeper || j.Stage == switchlog.StageStart
+	mine := j.To == k.cfg.Version && handedOver
+	// The attempt under way is this one where the process was handed on; else
+	// it has ended.
+	goesOn := mine && holder == switchlog.Own && openAttempt(j)
+	if handedOver && !goesOn && openAttempt(j) {
+		k.noteFailure(switchlog.CodeCutOff, "the new version ended or was cut off before it had started")
+	}
 	switch {
 	case j.Stage == switchlog.StageDone:
 		k.settleFoundDone()
-	case j.To == k.cfg.Version && handedOver:
-		k.beginStart()
+	case mine && !returns(j) && !goesOn && attemptsUsed(j):
+		k.giveUpStart()
+	case mine:
+		k.beginStart(goesOn)
 	case holder == switchlog.HandedOn || !j.Converts():
 		k.goOn(holder)
 	default:
 		k.cutOff()
 	}
+}
+
+func attemptsUsed(j *switchlog.Journal) bool {
+	return j.Trial != nil && j.Trial.Attempts >= attemptLimit(j)
+}
+
+// notStarted says how often the new version was tried, and what is known of why
+// it did not start.
+func notStarted(j *switchlog.Journal) (code, detail string) {
+	code, why := whyEnded(j)
+	return code, oneLine(fmt.Sprintf("version %s did not start in %d attempts: %s", j.To, j.Trial.Attempts, why))
+}
+
+// giveUpStart ends an install whose start was cut off as often as it is tried:
+// the new version stays, and its keeper goes on as after any start.
+func (k *keeper) giveUpStart() {
+	k.ownWardenAlone()
+	_, detail := notStarted(k.sw.now.j)
+	k.endSwitch(switchlog.OutcomeFailed, switchlog.CodeStartFailed, detail)
+	k.startAsUsual()
 }
 
 // unreadableJournal moves a journal that cannot be read, damaged or of a later
@@ -128,15 +157,8 @@ func (k *keeper) goOn(holder switchlog.Holder) {
 	switch stage {
 	case switchlog.StageBackup, switchlog.StageConvert:
 	case switchlog.StageWarden, switchlog.StageServices, switchlog.StageKeeper, switchlog.StageStart:
-		if stage == switchlog.StageStart && holder != switchlog.HandedOn {
-			k.noteFailure(switchlog.CodeCutOff, "the start was cut off") // counted when it began
-		}
-		if t := s.j.Trial; t != nil && t.Attempts >= trialFailLimit && !restore {
-			detail := fmt.Sprintf("version %s did not start in %d attempts", s.j.To, t.Attempts)
-			if n := len(t.Failures); n > 0 {
-				detail += ": " + t.Failures[n-1].Detail
-			}
-			k.returnHere(switchlog.CodeStartFailed, detail)
+		if attemptsUsed(s.j) && !restore {
+			k.returnHere(notStarted(s.j))
 			return
 		}
 		stage = switchlog.StageKeeper
@@ -170,37 +192,45 @@ func (k *keeper) goOn(holder switchlog.Holder) {
 // cutOff brings the data back that a switch left behind when it was cut off.
 func (k *keeper) cutOff() {
 	s := k.sw.now
-	detail := "cut off in the stage " + s.j.Stage
-	if t := s.j.Trial; t != nil && len(t.Failures) > 0 {
-		detail += ": " + t.Failures[len(t.Failures)-1].Detail
-	}
 	me := switchlog.Self(k.procs)
 	s.j.Driver = &me
-	if err := switchlog.Write(k.cfg.Layout.SwitchJournal(), s.j); err != nil {
-		s.log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "The journal could not be written; the data is put back all the same.")
+	if err := k.writeJournal(); err != nil {
+		s.log.WarnErr("switch.journal", err, "The journal could not be written; the data is put back all the same.")
 	}
-	k.returnHere(switchlog.CodeCutOff, detail)
+	k.returnHere(whyEnded(s.j))
 }
 
 // beginStart is the stage `start` in the new version's keeper: its own
 // executable is the warden, and the start check begins. Its three steps: the
 // keeper answers the warden's health (a watch of its own ends it otherwise,
 // watchHealth); the warden says its hello; and, unless it is an install, the
-// warden finds the first service online (onSwitchCanary).
-func (k *keeper) beginStart() {
+// warden finds the first service online (onSwitchCanary). counted says that the
+// keeper that handed the process on has counted this attempt.
+func (k *keeper) beginStart(counted bool) {
 	s := k.sw.now
-	own := k.ownWarden()
-	v := k.versions()
-	v.KnownGood, v.Trial, k.st.KeeperTrial = &own, nil, nil
-	k.save()
+	k.ownWardenAlone()
 	k.usual = true
 	k.armWardenWait()
-	if err := k.begin(switchlog.StageStart, func(j *switchlog.Journal) { trialOfSwitch(j).Attempts++ }); err != nil {
+	count := func(j *switchlog.Journal) {
+		if t := trialOfSwitch(j); !counted {
+			t.Attempts++
+		}
+	}
+	if err := k.begin(switchlog.StageStart, count); err != nil {
 		k.switchFailed(err)
 		return
 	}
 	k.watchHealth(s.j.To, s.j.Trial.Attempts)
 	k.startNewWarden()
+}
+
+// ownWardenAlone makes this keeper's own executable its warden and ends the
+// trials of before.
+func (k *keeper) ownWardenAlone() {
+	own := k.ownWarden()
+	v := k.versions()
+	v.KnownGood, v.Trial, k.st.KeeperTrial = &own, nil, nil
+	k.save()
 }
 
 // startNewWarden starts the new version's warden and waits for its hello.
@@ -303,11 +333,14 @@ func (k *keeper) onSwitchCanary(m ipc.Message, ack func(error)) {
 func (k *keeper) startAgain(ctx context.Context) error {
 	s := k.sw.now
 	k.stopAll()
-	if err := switchlog.Write(k.cfg.Layout.SwitchJournal(), s.j); err != nil {
-		s.log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "The failed attempt could not be written into the journal.")
-	}
 	if ctx.Err() != nil {
+		if err := k.writeJournal(); err != nil {
+			s.log.WarnErr("switch.journal", err, "The failed attempt could not be written into the journal.")
+		}
 		return nil
+	}
+	if err := k.countAttempt(); err != nil {
+		return k.goBack(ctx, switchlog.CodeNotRecorded, oneLine(err.Error()))
 	}
 	exe := k.ownWarden().Exe
 	s.log.Info("keeper.exec", "Starting this keeper again for the next attempt.", "attempts", s.j.Trial.Attempts, "of", trialFailLimit)
