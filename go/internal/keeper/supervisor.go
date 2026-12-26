@@ -3,8 +3,10 @@ package keeper
 import (
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -43,6 +45,7 @@ type supervisor struct {
 	done   chan struct{}
 	stdout *Ring
 	stderr *Ring
+	groups *serviceGroups
 
 	spec         *ipc.LaunchSpec
 	state        string
@@ -87,6 +90,53 @@ type exitInfo struct {
 	unreaped bool // the process ended and is not reaped yet: onExit reaps it
 }
 
+// serviceGroups are the process groups of the services that run. A group is in
+// it only while its service is not reaped, so none is another program's.
+type serviceGroups struct {
+	mu   sync.Mutex
+	ids  map[int]bool
+	over bool
+}
+
+// add notes a group; false once every service has been ended.
+func (g *serviceGroups) add(pgid int) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.over {
+		return false
+	}
+	if g.ids == nil {
+		g.ids = map[int]bool{}
+	}
+	g.ids[pgid] = true
+	return true
+}
+
+func (g *serviceGroups) remove(pgid int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.ids, pgid)
+}
+
+func (g *serviceGroups) ended() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.over
+}
+
+// end calls kill for every group, whatever the keeper's loop does, and lets no
+// service start any more. It returns the groups.
+func (g *serviceGroups) end(kill func(pgid int)) []int {
+	g.mu.Lock()
+	defer g.mu.Unlock() // so that none is reaped, and its id free, before it is killed
+	g.over = true
+	ids := slices.Collect(maps.Keys(g.ids))
+	for _, id := range ids {
+		kill(id)
+	}
+	return ids
+}
+
 type supCmd struct {
 	kind  string
 	spec  *ipc.LaunchSpec
@@ -103,6 +153,7 @@ type supReply struct {
 
 type supConfig struct {
 	folder   string
+	groups   *serviceGroups
 	clk, os  clock.Clock
 	procs    proc.Proc
 	scale    float64
@@ -114,7 +165,7 @@ type supConfig struct {
 
 func newSupervisor(c supConfig) *supervisor {
 	s := &supervisor{
-		folder: c.folder, clk: c.clk, os: c.os, procs: c.procs, scale: c.scale, log: c.log.WithFolder(c.folder), out: c.out,
+		folder: c.folder, groups: c.groups, clk: c.clk, os: c.os, procs: c.procs, scale: c.scale, log: c.log.WithFolder(c.folder), out: c.out,
 		cmds: make(chan supCmd, 16), done: make(chan struct{}),
 		stdout: NewRing(keeperOutputBuffer), stderr: NewRing(keeperOutputBuffer),
 		state: ipc.StateStopped, held: c.held, disabled: c.disabled,
@@ -407,7 +458,7 @@ func (s *supervisor) beginStop(mode string) {
 // launch starts the service process now: in a process group of its own, with
 // its output in the rings, on a pseudo-terminal when the spec asks for one.
 func (s *supervisor) launch() {
-	if !s.mayRun() || s.p != nil {
+	if !s.mayRun() || s.p != nil || s.groups.ended() {
 		return
 	}
 	spec := s.spec
@@ -428,6 +479,9 @@ func (s *supervisor) launch() {
 	}
 	r := &running{cmd: cmd, pid: cmd.Process.Pid, pgid: cmd.Process.Pid, startedAt: s.clk.Now(), exited: make(chan exitInfo, 1),
 		copied: make(chan struct{})}
+	if !s.groups.add(r.pgid) { // the keeper is ending: the service with it
+		_ = s.procs.KillGroup(r.pgid, syscall.SIGKILL)
+	}
 	var wg sync.WaitGroup
 	for _, rd := range readers {
 		wg.Add(1)
@@ -536,6 +590,7 @@ func (s *supervisor) onExit(ex exitInfo) bool {
 	// group's id cannot be another's), then reap it and wait until the group
 	// is gone.
 	_ = s.procs.KillGroup(r.pgid, syscall.SIGKILL)
+	s.groups.remove(r.pgid)
 	if ex.unreaped {
 		err := r.cmd.Wait()
 		ex = toExitInfo(r.cmd, err)

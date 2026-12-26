@@ -75,6 +75,7 @@ type (
 		Desired        fileDesired     `json:"desired"`
 		Warden         *ProcRef        `json:"warden,omitempty"`
 		Services       []fileProc      `json:"services"`
+		Processes      []process       `json:"processes"` // for other versions; its form stays as it is
 		PendingRecords []ipc.Record    `json:"pending_records,omitempty"`
 		WardenVersions *WardenVersions `json:"warden_versions,omitempty"`
 		KeeperTrial    *KeeperTrial    `json:"keeper_trial,omitempty"`
@@ -102,7 +103,7 @@ type (
 
 func toFile(st State) fileState {
 	f := fileState{Schema: StateSchema, Warden: st.Warden, PendingRecords: st.PendingRecords, WardenVersions: st.WardenVersions,
-		KeeperTrial: st.KeeperTrial, Services: []fileProc{},
+		KeeperTrial: st.KeeperTrial, Services: []fileProc{}, Processes: processesOf(st),
 		Desired: fileDesired{Specs: []fileSpec{}, Disabled: []service{}, Holds: []fileHold{}}}
 	for _, sp := range st.Desired.Specs {
 		f.Desired.Specs = append(f.Desired.Specs, fileSpec{service: serviceOf(sp.Folder), LaunchSpec: sp})
@@ -229,4 +230,37 @@ func (k *keeper) openState(j *switchlog.Journal) (State, error) {
 	k.log.Info("keeper.state", "The state was taken over from the file of an earlier version.", "specs", len(st.Desired.Specs),
 		"disabled", len(st.Desired.Disabled), "holds", len(st.Desired.Holds), "records", len(st.PendingRecords))
 	return st, nil
+}
+
+// process is one that a keeper runs, as other versions read it.
+type process struct {
+	PID  int    `json:"pid"`
+	Run  string `json:"run"`
+	PGID int    `json:"pgid"`
+}
+
+// readProcesses is the list in the state file at path, whatever else its form
+// is; empty without the file or the list.
+func readProcesses(path string) []process {
+	var f struct {
+		Processes []process `json:"processes"`
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &f) != nil {
+		return nil
+	}
+	return f.Processes
+}
+
+// processesOf lists the warden and the services of st.
+func processesOf(st State) []process {
+	out := []process{}
+	add := func(r ProcRef) { out = append(out, process{PID: r.PID, Run: r.Run, PGID: r.PGID}) }
+	if st.Warden != nil {
+		add(*st.Warden)
+	}
+	for _, key := range slices.Sorted(maps.Keys(st.Services)) {
+		add(st.Services[key])
+	}
+	return out
 }

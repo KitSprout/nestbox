@@ -134,6 +134,7 @@ type keeper struct {
 	// keeper trial's watchdog reads it from its own goroutine (keepertrial.go).
 	healthAnswered atomic.Bool
 	watchdogStop   chan struct{} // closed to end the watchdog (stopTrialWatchdog)
+	groups         serviceGroups // the services' groups, which the watchdog ends
 
 	sw        switches                    // switches of versions (switch.go)
 	leave     func(context.Context) error // set when the loop is to end in this
@@ -182,6 +183,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 // open takes up the state the last run left, and ends what still runs of it.
 func (k *keeper) open(j *switchlog.Journal) {
+	k.endListed()
 	st, err := k.openState(j)
 	if err != nil {
 		k.log.WarnErr("keeper.state", logx.Code(err, "state_unreadable"), "The state file is unreadable; starting with an empty state.")
@@ -241,44 +243,50 @@ func (k *keeper) save() {
 	}
 }
 
+// endListed ends what run/keeper.json lists as running, whichever version wrote
+// it: this keeper holds the lock, so whoever started it is gone. Only the list
+// is read, which every version keeps as it is, and a process is ended only when
+// it still has the start noted.
+func (k *keeper) endListed() {
+	for _, p := range readProcesses(k.cfg.Layout.KeeperFile()) {
+		if p.Run != "" {
+			k.endLeftover("listed", "", ProcRef{PID: p.PID, PGID: p.PGID, Run: p.Run})
+		}
+	}
+}
+
 // killLeftovers ends the processes recorded by the previous run, but only
 // those that still run by their pid and start (ProcRef.is); each with its process
 // group when leftoverTarget allows it, else alone.
 func (k *keeper) killLeftovers() {
-	type left struct {
-		what, folder string
-		ref          ProcRef
-	}
-	var refs []left
 	for f, r := range k.st.Services {
-		refs = append(refs, left{"service", f, r})
+		k.endLeftover("service", f, r)
 	}
 	if k.st.Warden != nil {
-		refs = append(refs, left{"warden", "", *k.st.Warden})
+		k.endLeftover("warden", "", *k.st.Warden)
 	}
-	own := syscall.Getpgrp()
-	for _, l := range refs {
-		r := l.ref
-		if !leftoverCandidate(r) {
-			continue
-		}
-		live, err := k.procs.Get(r.PID)
-		if err != nil || !r.is(live) {
-			continue
-		}
-		log := k.log.WithFolder(l.folder)
-		target, group := leftoverTarget(r, live, own)
-		if group {
-			log.Info("keeper.leftover", "Ending a process left by the previous run, with its group.", "what", l.what, "pid", r.PID, "pgid", target)
-			_ = k.procs.KillGroup(target, syscall.SIGKILL)
-			waitGroupGone(k.os, target, groupGoneWait)
-			continue
-		}
-		log.Info("keeper.leftover", "Ending a process left by the previous run, alone: its recorded group is not its group now.",
-			"what", l.what, "pid", r.PID, "recorded_pgid", r.PGID, "live_pgid", live.PGID)
-		_ = k.procs.Signal(target, syscall.SIGKILL)
-		k.waitPidGone(target, live.Start, groupGoneWait)
+}
+
+func (k *keeper) endLeftover(what, folder string, r ProcRef) {
+	if !leftoverCandidate(r) {
+		return
 	}
+	live, err := k.procs.Get(r.PID)
+	if err != nil || !r.is(live) {
+		return
+	}
+	log := k.log.WithFolder(folder)
+	target, group := leftoverTarget(r, live, syscall.Getpgrp())
+	if group {
+		log.Info("keeper.leftover", "Ending a process left by the previous run, with its group.", "what", what, "pid", r.PID, "pgid", target)
+		_ = k.procs.KillGroup(target, syscall.SIGKILL)
+		waitGroupGone(k.os, target, groupGoneWait)
+		return
+	}
+	log.Info("keeper.leftover", "Ending a process left by the previous run, alone: its recorded group is not its group now.",
+		"what", what, "pid", r.PID, "recorded_pgid", r.PGID, "live_pgid", live.PGID)
+	_ = k.procs.Signal(target, syscall.SIGKILL)
+	k.waitPidGone(target, live.Start, groupGoneWait)
 }
 
 // leftoverCandidate says whether a recorded process may be ended at all: never
@@ -715,7 +723,7 @@ func (k *keeper) applyDesired(d Desired) {
 		// that leaves and comes back can never have two processes.
 		s := k.sups[sp.Folder]
 		if s == nil {
-			s = newSupervisor(supConfig{folder: sp.Folder, clk: k.clk, os: k.os, procs: k.procs, scale: k.cfg.TimerScale,
+			s = newSupervisor(supConfig{folder: sp.Folder, groups: &k.groups, clk: k.clk, os: k.os, procs: k.procs, scale: k.cfg.TimerScale,
 				log: k.log, out: k.events, held: held[sp.Folder], disabled: dis[sp.Folder]})
 			k.sups[sp.Folder] = s
 			spacing := time.Duration(0)

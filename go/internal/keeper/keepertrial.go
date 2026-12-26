@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"time"
 
 	"nestbox/internal/ipc"
@@ -265,6 +266,12 @@ func (k *keeper) watchHealth(ver string, attempt int) {
 		}
 		k.log.Warn("keeper.trial.watchdog", "no_health", "The new keeper on trial answered no health in time: exiting, so that the system service manager starts bin/nestbox.",
 			"version", ver, "within", d, "attempt", attempt)
+		// Its services do not stay behind: not every system service manager ends
+		// them, and the keeper that starts next may be of a version that does not
+		// know them.
+		for _, pgid := range k.groups.end(func(pgid int) { _ = k.procs.KillGroup(pgid, syscall.SIGKILL) }) {
+			waitGroupGone(k.os, pgid, groupGoneWait)
+		}
 		exit(1)
 	}()
 }
