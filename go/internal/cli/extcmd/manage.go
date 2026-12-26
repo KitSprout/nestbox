@@ -56,7 +56,10 @@ func services(r *console.Run, l extension.Listing) {
 			}
 		case s.LastEnd != nil:
 			how := "by a signal"
-			if c := s.LastEnd.ExitCode; c != nil {
+			switch c := s.LastEnd.ExitCode; {
+			case s.LastEnd.Refused():
+				how = "as its program could not be started"
+			case c != nil:
 				how = fmt.Sprintf("with exit code %d", *c)
 			}
 			o.Heading(fmt.Sprintf("%s: its background service ended at %s %s", e.Name, textfmt.Time(s.LastEnd.At, nil), how))

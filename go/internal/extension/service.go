@@ -100,6 +100,12 @@ type ServiceEnd struct {
 	Lines    []string  `json:"lines" doc:"the end of what it printed, at most 1,000 bytes"`
 }
 
+// Refused says the operating system refused to start the program: the run
+// printed nothing, and the lines of an earlier run are not its.
+func (e *ServiceEnd) Refused() bool {
+	return e.ExitCode != nil && *e.ExitCode == ipc.ExitStartRefused
+}
+
 // ServiceNote is what the warden keeps beside an extension's record of its
 // background service, which the keeper's output buffer does not keep across
 // a restart of the keeper or of the computer.
@@ -212,6 +218,8 @@ func (x *Installed) keepsEnding() string {
 	}
 	switch {
 	case last != "":
+	case n.LastEnd.Refused():
+		last = "its program could not be started"
 	case n.LastEnd.ExitCode != nil:
 		last = fmt.Sprintf("exit code %d", *n.LastEnd.ExitCode)
 	default:

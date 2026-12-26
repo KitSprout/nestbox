@@ -313,3 +313,28 @@ func TestAServiceItsFolderGainedRunsOnlyOnceAllowed(t *testing.T) {
 		t.Fatalf("allowed, it does not run: %+v", w.listed())
 	}
 }
+
+func TestAServiceThatCannotBeStartedSaysSoNotWhatAnEarlierRunPrinted(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	// A run that printed and ended, then starts the system refused: no run
+	// of their own, so the keeper's output is the earlier run's.
+	w.Keeper.Output(key, "connecting\n", "refused: bad token\n")
+	restarts := 0
+	exited := func(code int) {
+		restarts++
+		w.Keeper.Report(ipc.ServiceProc{Folder: key, State: ipc.StateExited, ExitCode: &code, Restarts: restarts})
+		w.Settle()
+	}
+	exited(2)
+	for range extension.ServiceEnds {
+		exited(ipc.ExitStartRefused)
+	}
+	e := w.listed()
+	if end := e.Service.LastEnd; end == nil || !end.Refused() || len(end.Lines) != 0 {
+		t.Fatalf("the last end is %+v", end)
+	}
+	if e.State != "problem" || !strings.HasSuffix(e.Reason, "keeps ending: its program could not be started") {
+		t.Errorf("the state is %s: %s", e.State, e.Reason)
+	}
+}

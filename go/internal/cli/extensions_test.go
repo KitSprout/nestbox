@@ -350,6 +350,20 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" with exit code 1\n  connecting\n  refused: bad token\n") {
 		t.Errorf("-v after it ended: %d\n%s", code, out)
 	}
+	refused := ipc.ExitStartRefused
+	refusedNote := note
+	refusedNote.LastEnd = &extension.ServiceEnd{At: at, ExitCode: &refused}
+	if err := extension.NoteService(lay, "pinger", refusedNote); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runExtension(t, home, "extensions", "-v"); code != 0 ||
+		!strings.Contains(out, "keeps ending: its program could not be started") ||
+		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" as its program could not be started\n") {
+		t.Errorf("-v after a start was refused: %d\n%s", code, out)
+	}
+	if err := extension.NoteService(lay, "pinger", note); err != nil {
+		t.Fatal(err)
+	}
 	_, out, _ := runExtension(t, home, "extensions", "--json")
 	var l struct {
 		Rows []extension.Listed `json:"rows"`

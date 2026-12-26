@@ -233,6 +233,9 @@ func (s *services) state(ch facts.Change) {
 		}
 		end := &extension.ServiceEnd{At: n.Since, ExitCode: sp.ExitCode}
 		n.LastEnd = end
+		if end.Refused() {
+			break // it printed nothing; what the keeper holds is an earlier run's
+		}
 		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Folder: ch.Key}, func(out ipc.Message) {
 			if out.Type != ipc.TypeOutput {
 				return
