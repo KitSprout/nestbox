@@ -351,9 +351,11 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 		t.Errorf("-v after it ended: %d\n%s", code, out)
 	}
 	_, out, _ := runExtension(t, home, "extensions", "--json")
-	var l struct{ extension.Listing }
-	if err := json.Unmarshal([]byte(out), &l); err != nil || l.Extensions[0].Service == nil || l.Extensions[0].Service.State != "restarting" ||
-		l.Extensions[0].Service.Since != nil || l.Extensions[0].Service.LastEnd.ExitCode == nil {
+	var l struct {
+		Rows []extension.Listed `json:"rows"`
+	}
+	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Rows) == 0 || l.Rows[0].Service == nil || l.Rows[0].Service.State != "restarting" ||
+		l.Rows[0].Service.Since != nil || l.Rows[0].Service.LastEnd.ExitCode == nil {
 		t.Errorf("as JSON: %v\n%s", err, out)
 	}
 	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")},
