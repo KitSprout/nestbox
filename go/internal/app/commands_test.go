@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -304,5 +305,21 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 	// refused there.
 	if got := core.Refusal(decls, ops[coredecl.OpDisplay]); got != here+entry("confirm_change") {
 		t.Errorf("the display before a confirmation: %q", got)
+	}
+}
+
+// What programs of the host may do without a terminal is a fixed, short list.
+func TestOnlyThreeActionsMayRunWithoutATerminal(t *testing.T) {
+	var got []string
+	for _, d := range programDecls() {
+		for _, o := range d.Ops() {
+			if o.Unattended {
+				got = append(got, o.Name)
+			}
+		}
+	}
+	slices.Sort(got)
+	if want := []string{backup.OpBackupNow, online.OpRestart, coredecl.OpUpdateNw}; !slices.Equal(got, want) {
+		t.Fatalf("%v, want %v", got, want)
 	}
 }

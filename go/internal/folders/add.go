@@ -34,6 +34,7 @@ type AddContent struct {
 	// Source is set by the warden only, for an add that carries out a
 	// confirmed direct edit of folders.toml.
 	Source string `json:"source,omitempty" set:"nestbox"`
+	yes    bool   // the command was given --yes
 }
 
 // addDetails is what the plan decided and the apply follows: the resolved
@@ -124,7 +125,7 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	if err != nil {
 		return change.Plan{}, err
 	}
-	key, err := trustKey(real)
+	key, err := m.trustKey(real)
 	if err != nil {
 		return change.Plan{}, refuse("trust_key", "The trust key of %s cannot be worked out: %v.", real, err)
 	}
@@ -171,8 +172,8 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	}
 	notes := m.addNotes(d, key, real)
 	shown := m.homeShort(real)
-	sentence := fmt.Sprintf("Add %s as %s and start its service; this trusts %s.", shown, d.Short, m.trustReach(d, key, real))
-	lines := notes[1:]
+	sentence := fmt.Sprintf("Add %s as %s and start its service.", shown, d.Short)
+	lines := notes
 	if x := d.Expires; x != nil {
 		// The expiry is said in the statement's own line; its note is
 		// for the description.
@@ -231,7 +232,7 @@ func (m *Module) usableName(e entry) error {
 // the list with its add unfinished: it needs no new confirmation, since the
 // first one stands, and carries on from the first step not done.
 func (m *Module) resumePlan(e entry) change.Plan {
-	key, _ := trustKey(e.Path)
+	key, _ := m.trustKeyOf(e.Short, resolveLoose(e.Path))
 	return change.Plan{
 		Target:   "folder " + e.Short,
 		Change:   fmt.Sprintf("finish adding %s from the first step not done", e.Path),
@@ -243,44 +244,29 @@ func (m *Module) resumePlan(e entry) change.Plan {
 }
 
 // addNotes are the lines the add confirmation states beside the target and
-// the change.
+// the change: how far the trust reaches and what it means, as Claude Code's own
+// question says it, and a warning where the home directory is covered.
 func (m *Module) addNotes(d addDetails, key, real string) []string {
-	trust := fmt.Sprintf("Trusts %s and everything under it", real)
+	what := "the folder and everything under it"
 	if key != real {
-		trust = fmt.Sprintf("Trusts the whole git repository at %s, every folder inside it", key)
+		what = "the whole git repository at " + m.homeShort(key)
 	}
-	if d.CoversHome {
-		trust += ", the home directory included"
-	}
+	trust := "This trusts " + what + ", except git repositories nested in it."
 	if was, err := m.global().trusted(key); err == nil && was {
-		trust += " (already trusted; kept at removal)"
+		trust = "Claude Code already trusts " + what + ", except git repositories nested in it."
 	}
-	// One clause says what trust means: what Claude Code then does there
-	// without asking.
-	notes := []string{trust + ": Claude Code started there asks no trust question and runs the folder's hooks and settings."}
-	if real == m.home() {
-		notes = append(notes, "This is the home directory: everything under it, nestbox's own data included, is inside this folder's working folder.")
+	notes := []string{trust + " Sessions there can read, edit and run files; its hooks, MCP servers, permission rules and " +
+		"helper commands apply without asking."}
+	switch {
+	case real == m.home():
+		notes = append(notes, "Warning: this is the home directory; everything under it, nestbox's own data included, is inside this folder's working folder.")
+	case d.CoversHome:
+		notes = append(notes, "Warning: the home directory is part of what is trusted.")
 	}
 	if d.Expires != nil {
 		notes = append(notes, expiryNote(*d.Expires, nil))
 	}
 	return notes
-}
-
-// trustReach says how far an add's trust reaches, in the clause of its
-// statement.
-func (m *Module) trustReach(d addDetails, key, real string) string {
-	s := "the folder and everything under it"
-	if key != real {
-		s = "the whole git repository at " + m.homeShort(key) + ", every folder inside it"
-	}
-	if d.CoversHome {
-		s += ", the home directory included"
-	}
-	if was, err := m.global().trusted(key); err == nil && was {
-		s += " (already trusted; kept at removal)"
-	}
-	return s
 }
 
 // homeShort writes a path under the home folder with ~.
@@ -420,6 +406,7 @@ func (m *Module) onFactOnline(ch facts.Change) {
 	if m.trustRetried[ch.Key] {
 		// The service runs with the trust nestbox wrote: the matter is over.
 		delete(m.trustRetried, ch.Key)
+		delete(m.trustMoved, ch.Key)
 		m.c.Services().Release(ch.Key, holdTrust)
 		m.c.Resolve(events.CodeFolderNeedsAction, ch.Key, holdTrust)
 	}

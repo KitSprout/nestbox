@@ -119,7 +119,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Op(
 		decl.Op{Name: OpBackup, Kind: decl.Query, Args: NoArgs{}, Reply: StateReply{},
 			Doc: "Show the backup destination, schedule, retention and the last run."},
-		decl.Op{Name: OpBackupNow, Kind: decl.Action, Args: NoArgs{}, Reply: RunReply{},
+		decl.Op{Name: OpBackupNow, Kind: decl.Action, Unattended: true, Args: NoArgs{}, Reply: RunReply{},
 			Doc: "Run a backup now, without confirmation; a session's call answers once it started."},
 		decl.Op{Name: OpRestore, Kind: decl.Change, Args: RestoreArgs{}, Reply: change.Proposed{},
 			Doc: "Propose restoring a session or a folder from the backups, to its place or under another path."},

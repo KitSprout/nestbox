@@ -39,14 +39,17 @@ type Call struct {
 	Caller Caller
 	CID    string
 	TTY    bool // the caller has a real terminal: a terminal command whose input and output are terminals
-	args   json.RawMessage
-	log    *logx.Logger
-	reply  func(api.Response)
-	start  time.Time
-	w      *Warden
-	done   bool
-	later  bool
-	broken bool // answered with an error that is not a refusal: timed as a failure
+	// Unattended: a program on the host without a real terminal, allowed by
+	// actions.unattended.
+	Unattended bool
+	args       json.RawMessage
+	log        *logx.Logger
+	reply      func(api.Response)
+	start      time.Time
+	w          *Warden
+	done       bool
+	later      bool
+	broken     bool // answered with an error that is not a refusal: timed as a failure
 }
 
 // Args decodes the call's arguments into v.
@@ -253,8 +256,16 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		return
 	}
 	if !decl.MayCall(caller.Class, op.Kind, call.TTY) {
-		w.refuse(call, op, "caller", w.callerError(op))
-		return
+		call.Unattended = decl.MayCallUnattended(caller.Class, op, coredecl.KeyUnattended.Get(w.set) && !caller.Partial)
+		if !call.Unattended {
+			e := w.callerError(op)
+			if op.Unattended && caller.Class == decl.Terminal {
+				e.Message = "N" + decl.NotOwnTerminal[1:] + "; run it in your own terminal on the host, or turn on " +
+					coredecl.KeyUnattended.Name() + " to let programs on this host do it."
+			}
+			w.refuse(call, op, "caller", e)
+			return
+		}
 	}
 	if op.Kind == decl.HookRequest || op.Kind == decl.ToolCall {
 		e := api.CheckPluginAgainst(w.plugin, req.PV)

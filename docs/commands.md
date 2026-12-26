@@ -2,7 +2,7 @@
 
 # Terminal commands
 
-Every terminal command, grouped as the help groups them. Every command takes `--help`, and all but `nestbox claude` take `--json`. A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or removes nestbox itself. nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work.
+Every terminal command, grouped as the help groups them. Every command takes `--help`, and all but `nestbox claude` take `--json`. A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or removes nestbox itself. With `actions.unattended` on, programs of the host may restart a folder, update and back up without a terminal. nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work.
 
 ## backup
 
@@ -519,13 +519,15 @@ $ nestbox folders
 $ nestbox folders -q
 ```
 
-### `nestbox add <path> [--name <name>] [--expires <time> --expire-action <action>]`
+### `nestbox add <path> [--name <name>] [--expires <time> --expire-action <action>] [--yes]`
 
 Add a folder to the list; its service starts and comes online.
 
 Without `--name` the name comes from the folder's: lowercase letters, digits and hyphens, at most 24 characters, with `-2`, `-3` and so on when it is taken. The name of a removed folder is never given again, and a name cannot be changed later.
 
-Adding trusts the folder, or the whole git repository it belongs to: Claude Code started there runs its hooks and settings without asking. The command waits up to `folders.add_wait` for the service to come online; if that takes longer, the folder stays on the list and nestbox keeps trying.
+Adding trusts the folder, or the whole git repository it belongs to, except git repositories nested in it: sessions there can read, edit and run files, and its hooks, MCP servers, permission rules and helper commands apply without asking. With `--yes` the command does not ask, and the change records that; it needs a terminal of your own all the same, which stops accidents, not a session that poses as you.
+
+The command waits up to `folders.add_wait` for the service to come online; if that takes longer, the folder stays on the list and nestbox keeps trying.
 
 Kind: change.
 
@@ -534,16 +536,23 @@ Kind: change.
 | `--name <name>` | the name to use instead of the folder's own |
 | `--expires <time>` | when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d |
 | `--expire-action <action>` | what happens at expiry: disable or remove |
+| `--yes` | add without the question; what is added and trusted is shown all the same |
 
 ```console
 # List a folder under its own name.
 $ nestbox add ~/git/journal
-Add ~/git/journal as journal and start its service; this trusts the folder and everything under it.
+Add ~/git/journal as journal and start its service.
+This trusts the folder and everything under it, except git repositories nested in it. Sessions there
+  can read, edit and run files; its hooks, MCP servers, permission rules and helper commands apply
+  without asking.
 Continue? [y/N] y
 journal is online in the Claude app: Code, Devices, this computer, journal.
 
 # List a folder under a name you choose and disable it after 30 days.
 $ nestbox add ~/git/site --name web --expires 30d --expire-action disable
+
+# Add a folder without the question, as a setup script in a terminal does.
+$ nestbox add ~/git/journal --yes
 ```
 
 ### `nestbox disable <name> [--now]`

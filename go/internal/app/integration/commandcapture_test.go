@@ -320,6 +320,7 @@ func capTable() []capForm {
 				return []string{"add", s.notesDir, "--name", "notes", "--expires", "48h", "--expire-action", "remove"}
 			}, onTerm),
 			lazy(func(s *capStage) []string { return []string{"add", s.notesDir, "--json"} }, exits(exitNotHere)),
+			lazy(func(s *capStage) []string { return []string{"add", s.notesDir, "--yes"} }, exits(exitNotHere)), // a terminal all the same
 			termExit([]int{exitError, exitUsage}, "add", "/nonexistent/folder", "--json")}},
 		{name: "expire", runs: []capRun{
 			term("expire", "notes", "72h", "disable"),

@@ -1,12 +1,15 @@
 package setup
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"nestbox/internal/claudecli"
 	"nestbox/internal/layout"
 )
 
@@ -73,6 +76,42 @@ func TestInstallWritesTheConsentAndTheEntryTrustWhereAbsentAndRecordsThem(t *tes
 	for _, row := range []string{writtenConsent, writtenEntryTrst} {
 		if w := m.written(row); !w.Wrote || !w.AbsentBefore || w.By != byInstall || !w.takenBack() {
 			t.Errorf("%s = %+v, want written by install, absent before", row, w)
+		}
+	}
+}
+
+// asking is a Claude Code that says where the trust of a folder goes.
+type asking struct {
+	claudecli.Claude
+	root string
+	err  error
+}
+
+func (a asking) WorkspaceTrust(context.Context, string) (claudecli.Trust, error) {
+	return claudecli.Trust{Root: a.root}, a.err
+}
+
+// Nobody is told of the entry's trust, so Claude Code's answer is taken only
+// where it takes in no more than the documented rule does.
+func TestTheEntrysTrustGoesWhereClaudeCodeSaysButNeverWider(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		root func(m *host) string
+		err  error
+	}{
+		"the entry's folder": {func(m *host) string { return m.lay.Entry }, nil},
+		"a folder above it":  {func(m *host) string { return filepath.Dir(m.lay.Entry) }, nil},
+		"no answer":          {func(*host) string { return "" }, errors.New("unknown option")},
+	} {
+		m := newHost(t, layout.Linux)
+		was := m.cfg.Claude
+		m.cfg.Claude = func(exe string, env []string) (claudecli.Claude, error) {
+			real, err := was(exe, env)
+			return asking{real, c.root(m), c.err}, err
+		}
+		m.mustRun()
+		if !m.trusted(m.entryKey()) || m.trusted(filepath.Dir(m.entryKey())) {
+			t.Errorf("%s: %v", name, m.globalDoc())
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 )
@@ -174,14 +175,38 @@ func runAnswers(ctx context.Context, st *state) error {
 	if err := st.writeAbsent(ctx, writtenConsent, ccsettings.Path{consentKey}); err != nil {
 		return err
 	}
-	key, err := fsx.TrustKey(entry)
+	key, err := st.entryTrust(ctx, entry)
 	if err != nil {
 		return fmt.Errorf("the trust key of %s: %w", entry, err)
 	}
-	if err := st.writeAbsent(ctx, writtenEntryTrst, trustPath(key)); err != nil {
-		return err
+	return st.writeAbsent(ctx, writtenEntryTrst, trustPath(key))
+}
+
+// entryTrust is where Claude Code records its trust in the entry's folder, as
+// Claude Code says; without an answer its documented rule decides.
+func (st *state) entryTrust(ctx context.Context, entry string) (key string, err error) {
+	if key, err = fsx.TrustKey(entry); err != nil {
+		return "", err
 	}
-	return nil
+	if st.claudeExe != "" {
+		c, err := st.cfg.Claude(st.claudeExe, append(st.cfg.claudeEnv(), "DISABLE_TELEMETRY=1"))
+		if q, ok := c.(interface {
+			WorkspaceTrust(ctx context.Context, dir string) (claudecli.Trust, error)
+		}); ok && err == nil {
+			t, err := q.WorkspaceTrust(ctx, entry)
+			if err == nil {
+				// Nobody is told of the entry's trust, so a place that takes
+				// in more than the documented one is not taken.
+				if root, err := fsx.RealPath(t.Root); err == nil && fsx.Holds(key, root) {
+					key = root
+				}
+				return key, nil
+			}
+			st.cfg.Log.Info("setup.trust", "Claude Code gave no usable answer where a folder's trust is recorded; its documented rule is followed",
+				"detail", err.Error())
+		}
+	}
+	return key, nil
 }
 
 // takeBack removes the value a "written:" row names when the record says

@@ -80,6 +80,10 @@ type Kind struct {
 	// reads only the database and the facts. An error made with Refuse is
 	// a refusal for the content, recorded as change_refused.
 	Plan func(r PlanRequest) (Plan, error)
+	// Prepare, when set, finds out before Plan what cannot be read in the
+	// loop, and calls done in the loop, at once or later. Only a proposal
+	// made with ProposeThen waits for it; Plan must do without it too.
+	Prepare func(r PlanRequest, done func())
 	// Apply carries out a confirmed change, or one that needs none, from
 	// the step after a.Progress(). It calls a.Done, a.Fail or a.Refuse,
 	// at once or later from a worker's result.
@@ -149,6 +153,7 @@ type Proposal struct {
 	Content  json.RawMessage
 	Caller   Caller
 	TTY      bool   // the caller has a real terminal: it asks the yes/no question
+	Yes      bool   // the command was given --yes: it states the change and does not ask
 	RevertOf string // the change it undoes
 }
 
@@ -159,8 +164,10 @@ type Proposed struct {
 	Description string `json:"description"`
 	// Statement is the short text a terminal asks about, without the id;
 	// Ask says the command asks the yes/no question at its real terminal.
-	Statement     string    `json:"statement,omitempty"`
-	Ask           bool      `json:"ask,omitempty"`
+	Statement string `json:"statement,omitempty"`
+	Ask       bool   `json:"ask,omitempty"`
+	// Yes says that the command, given --yes, confirms without asking.
+	Yes           bool      `json:"yes,omitempty"`
 	Expires       time.Time `json:"expires_at,omitzero"`
 	NeedsConfirm  bool      `json:"needs_confirmation"`
 	AppliedAtOnce bool      `json:"applied_at_once"`
@@ -248,6 +255,8 @@ type (
 	ConfirmArgs struct {
 		ID          string `json:"id"`
 		Description string `json:"description,omitempty"`
+		// Yes: the command was given --yes and did not ask.
+		Yes bool `json:"yes,omitempty"`
 	}
 	IDArgs struct {
 		ID string `json:"id"`
@@ -482,6 +491,23 @@ func fieldsOf(t reflect.Type) []string {
 // Propose submits a change: one that needs a confirmation is kept pending,
 // any other applied at once and recorded.
 func (s *Service) Propose(p Proposal) (Proposed, error) {
+	out, err := s.propose(p)
+	out.Yes = p.Yes && out.Ask
+	return out, err
+}
+
+// ProposeThen is Propose after the kind's Prepare; done gets its result, at
+// once or later.
+func (s *Service) ProposeThen(p Proposal, done func(Proposed, error)) {
+	k, ok := s.kinds[p.Kind]
+	if !ok || k.Prepare == nil {
+		done(s.Propose(p))
+		return
+	}
+	k.Prepare(PlanRequest{Content: p.Content, Caller: p.Caller, RevertOf: p.RevertOf}, func() { done(s.Propose(p)) })
+}
+
+func (s *Service) propose(p Proposal) (Proposed, error) {
 	k, ok := s.kinds[p.Kind]
 	if !ok {
 		return Proposed{}, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
@@ -777,7 +803,11 @@ func (s *Service) Confirm(by Caller, viaTool, tty bool, a ConfirmArgs) (StateRep
 	default:
 		return StateReply{}, NotAllowed()
 	}
-	return s.reply(s.confirmed(r, by.String())), nil
+	who := by.String()
+	if a.Yes && !viaTool {
+		who += ", by --yes"
+	}
+	return s.reply(s.confirmed(r, who)), nil
 }
 
 // reasonStoppedApply is the reason a stalled change carries once ended by a

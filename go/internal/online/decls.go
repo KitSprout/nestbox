@@ -215,7 +215,7 @@ CREATE INDEX online_states_folder ON online_states (folder, id);`},
 func (*Module) Declare(d *decl.Decl) {
 	d.Key(keyRestartAfter, keyProbeInterval, keyRecoveryGrace, keyDownEventAfter, keyHistory, keyHistoryRetention)
 	d.Code(codeFolderDown, codeFolderRecovered, codeFolderNewComputer, codeFirstEnableDone)
-	d.Op(decl.Op{Name: OpRestart, Kind: decl.Action, Args: RestartArgs{}, Reply: RestartReply{},
+	d.Op(decl.Op{Name: OpRestart, Kind: decl.Action, Unattended: true, Args: RestartArgs{}, Reply: RestartReply{},
 		Doc: "Restart a folder's service once the folder is idle, or at once; recorded with the time and who asked. With all, the warden restarts first, which stops no service, then every enabled folder's service. A session's tool call gets the answer as text."})
 	d.Tool(decl.Tool{Name: ToolRestart, Op: OpRestart, Confirm: decl.NoConfirm, Group: "folders",
 		Description: "Restart a folder's service, by default this session's folder, once it is idle or at once with now; with all, restarts the warden, then every folder's service, this session's folder last.",

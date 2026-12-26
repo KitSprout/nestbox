@@ -104,6 +104,32 @@ func TestAPluginRequestOfAnUnservedProtocolIsRefused(t *testing.T) {
 	}
 }
 
+// A program on the host, started outside Claude Code, has no terminal.
+func TestAnActionWithoutATerminalNeedsTheSetting(t *testing.T) {
+	m := &testModule{name: "m", start: func(core.Core) error { return nil }}
+	h := coretest.New(t, coretest.Options{NoKeeper: true}, m)
+	r := h.Call(coretest.Terminal(), false, coredecl.OpUpdateNw, nil)
+	want := "N" + decl.NotOwnTerminal[1:] + "; run it in your own terminal on the host, or turn on actions.unattended to let programs on this host do it."
+	if r.OK || r.Error.Code != api.CodeNotAllowed || r.Error.Message != want {
+		t.Fatalf("with the setting off: %+v, want %q", r.Error, want)
+	}
+	h.AllowUnattended(m.c)
+	if r := h.Call(coretest.Terminal(), false, coredecl.OpUpdateNw, nil); !r.OK {
+		t.Fatalf("with the setting on: %+v", r.Error)
+	}
+	if r := h.Call(coretest.Other(), false, coredecl.OpUpdateNw, nil); r.OK {
+		t.Fatal("a command a session runs may do it")
+	}
+	unsure := coretest.Terminal()
+	unsure.Partial = true
+	if r := h.Call(unsure, false, coredecl.OpUpdateNw, nil); r.OK {
+		t.Fatal("a caller whose ancestors could not all be read may do it")
+	}
+	if r := h.Call(coretest.Terminal(), false, coredecl.OpRevert, nil); r.OK || r.Error.Code != api.CodeNotAllowed {
+		t.Fatalf("a change without a terminal: %+v", r)
+	}
+}
+
 func TestQueriesRunAnywhereAndActionsNeedARealTerminal(t *testing.T) {
 	h := coretest.New(t, coretest.Options{NoKeeper: true})
 	if r := h.Call(coretest.Other(), false, coredecl.OpUpdate, nil); !r.OK {

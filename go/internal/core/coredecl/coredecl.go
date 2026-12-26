@@ -20,6 +20,15 @@ var KeyChangeExpiry = settings.Duration("changes.expiry", "24h", decl.Host,
 		"that waits for your answer does not expire."),
 	settings.Example("3d", "Give yourself three days to answer."))
 
+// KeyUnattended lets programs on the host call the actions marked for it
+// (decl.Op.Unattended) without a terminal.
+var KeyUnattended = settings.Bool("actions.unattended", false, decl.Host, settings.Confirm(decl.Confirmed),
+	settings.Doc("On: programs on this host may restart a folder, install updates and run a backup without a terminal."),
+	settings.Details("For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update run` and "+
+		"`nestbox backup run`, and nothing else. A command that a session runs stays refused, but one it leaves running in "+
+		"the background, whose parent has ended, counts as a program of the host."),
+	settings.Example("true", "Let a scheduled job restart a folder."))
+
 // The update keys shared by Claude Code's updates and nestbox's own, declared
 // here so both modules read one key.
 var (
@@ -158,7 +167,7 @@ var ops = []decl.Op{
 		Doc: "Read a change's state, as recorded, without asking again."},
 	{Name: OpUpdate, Kind: decl.Query, Args: struct{}{}, Reply: UpdateReply{},
 		Doc: "Show the versions, the channel and the update state of Claude Code and nestbox."},
-	{Name: OpUpdateNw, Kind: decl.Action, Args: UpdateArgs{}, Reply: UpdateReply{},
+	{Name: OpUpdateNw, Kind: decl.Action, Unattended: true, Args: UpdateArgs{}, Reply: UpdateReply{},
 		Doc: "Check for and start updates of Claude Code and nestbox now."},
 	{Name: OpToolCall, Kind: decl.ToolCall, Args: ToolCallArgs{}, Reply: json.RawMessage{},
 		Doc: "Carry out one call of a session tool."},
@@ -373,7 +382,7 @@ func Declare(d *decl.Decl) {
 	d.Command(commands...)
 	d.Table("changes", "holds", "waits")
 	d.Migration(migrations...)
-	d.Key(KeyChangeExpiry, KeyCheckInterval, KeyCheckFailedAfter, KeyRestart,
+	d.Key(KeyUnattended, KeyChangeExpiry, KeyCheckInterval, KeyCheckFailedAfter, KeyRestart,
 		KeyRunsTimeout, KeyRunsMaxCost, KeyRunsPerFolder, KeySchedule)
 	d.Limit(limits...)
 }

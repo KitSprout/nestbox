@@ -28,6 +28,19 @@ func TestACommandThatCreatesAChangeAsksYesOrNoAndAppliesItOnYes(t *testing.T) {
 	}
 }
 
+func TestWithYesACommandStatesItsChangeAndDoesNotAsk(t *testing.T) {
+	w := newWarden(t)
+	res := w.run(true, nil, "sample", "set", "web", "one", "--yes")
+	if res.code != 0 || res.out != "Value one for sample web now.\nThe change is applied.\n" || w.sample.Values()["web"] != "one" {
+		t.Fatalf("exit %d, values %v, out %q %s", res.code, w.sample.Values(), res.out, res.err)
+	}
+	if res := w.run(false, nil, "sample", "set", "web", "two", "--yes"); res.code != api.ExitNotAllowed || w.sample.Values()["web"] != "one" {
+		t.Fatalf("without a terminal: exit %d, values %v", res.code, w.sample.Values())
+	}
+	hasField(t, showText(t, `{"id":"chg-1","description":"Change chg-1","state":"applied","confirmed_by":"terminal (pid 7), by --yes"}`),
+		"Confirmed by", "terminal, by --yes")
+}
+
 func TestYesIsReadInAnyCaseWidthAndSpacing(t *testing.T) {
 	for name, line := range map[string]string{"y": "y\n", "yes": "yes\n", "upper case": "YES\n",
 		"spaces": "  y \n", "full-width": toFullWidth("yes") + "\n", "ideographic": "\u3000y\u3000\n"} {

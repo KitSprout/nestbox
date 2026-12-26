@@ -28,7 +28,8 @@ func TestEachFolderChangeIsStatedShortAndSaysWhatIsTrueOnceApplied(t *testing.T)
 	if !r.OK {
 		t.Fatal(r.Error)
 	}
-	want := "Add " + web + " as web and start its service; this trusts the folder and everything under it."
+	want := "Add " + web + " as web and start its service.\nThis trusts the folder and everything under it, except git repositories nested in it. " +
+		"Sessions there can read, edit and run files; its hooks, MCP servers, permission rules and helper commands apply without asking."
 	if p.Statement != want {
 		t.Errorf("add:\n%s\nwant\n%s", p.Statement, want)
 	}

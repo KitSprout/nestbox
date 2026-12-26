@@ -21,6 +21,12 @@ func created(r *console.Run, p proposed) int {
 		r.Say("To confirm it, run: nestbox changes confirm %s", p.ID)
 		return api.ExitOK
 	}
+	if p.Yes {
+		for _, l := range strings.Split(strings.TrimRight(p.Statement, "\n"), "\n") {
+			r.Prose().Line(0, 2, l)
+		}
+		return sendConfirm(r, p)
+	}
 	return ask(r, p, true)
 }
 
@@ -50,7 +56,8 @@ type idArgs struct {
 }
 
 type confirmArgs struct {
-	ID string `json:"id"`
+	ID  string `json:"id"`
+	Yes bool   `json:"yes,omitempty"`
 }
 
 // describe prints a change's description; a line wrapped at the window
@@ -182,7 +189,7 @@ func cancelUnknown(r *console.Run, p proposed) int {
 // sendConfirm sends the confirmation once the answer was yes and waits for
 // the warden's answer.
 func sendConfirm(r *console.Run, p proposed) int {
-	resp, err := r.Call(opConfirm, confirmArgs{ID: p.ID})
+	resp, err := r.Call(opConfirm, confirmArgs{ID: p.ID, Yes: p.Yes})
 	if err != nil {
 		var e *api.Error
 		if errors.As(err, &e) {

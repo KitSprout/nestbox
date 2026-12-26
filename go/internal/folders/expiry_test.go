@@ -27,7 +27,7 @@ func TestADisableExpirySetAtTheAddPassesWithNothingAsked(t *testing.T) {
 		}
 	}
 	// At a terminal the expiry is a sentence of the statement's one line.
-	if first, _, _ := strings.Cut(p.Statement, "\n"); !strings.HasSuffix(first, "; this trusts the folder and everything under it. It is disabled when idle at "+
+	if first, _, _ := strings.Cut(p.Statement, "\n"); !strings.HasSuffix(first, " as web and start its service. It is disabled when idle at "+
 		w.h.Clock.Now().Add(time.Hour).Format("2006-01-02 15:04")+".") || strings.Contains(p.Statement, "Expires at") {
 		t.Errorf("the statement:\n%s", p.Statement)
 	}

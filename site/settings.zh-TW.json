@@ -3,6 +3,18 @@
     "en": "Settings of the host that belong to no larger group.",
     "to": "主機的設定中，不屬於其他較大分組的項目。"
   },
+  "actions.unattended/doc": {
+    "en": "On: programs on this host may restart a folder, install updates and run a backup without a terminal.",
+    "to": "開啟後，這台主機上的程式不需要終端機，就能重啟資料夾、安裝更新和執行備份。"
+  },
+  "actions.unattended/details/1": {
+    "en": "For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update run` and `nestbox backup run`, and nothing else. A command that a session runs stays refused, but one it leaves running in the background, whose parent has ended, counts as a program of the host.",
+    "to": "供排程工作或家庭自動化使用：只限指定一個資料夾的 `nestbox restart`、`nestbox update run` 和 `nestbox backup run`，其他都不行。對話執行的指令仍會被拒絕，但對話留在背景執行、上層程式已經結束的指令，會被當成主機上的程式。"
+  },
+  "actions.unattended/examples/1": {
+    "en": "Let a scheduled job restart a folder.",
+    "to": "讓排程工作重啟資料夾。"
+  },
   "changes.expiry/doc": {
     "en": "A pending change expires after this.",
     "to": "等候中的變更超過這段時間就會過期。"

@@ -181,6 +181,8 @@ type (
 		Short        string `json:"short,omitempty"`
 		Expires      string `json:"expires,omitempty"`
 		ExpireAction string `json:"expire_action,omitempty"`
+		// Yes: the command states the add and does not ask.
+		Yes bool `json:"yes,omitempty"`
 	}
 	ShortArgs struct {
 		Short string `json:"short"`
@@ -234,20 +236,25 @@ var commands = []decl.Command{
 		Examples: []decl.Example{
 			{Line: "nestbox add ~/git/journal", Doc: "List a folder under its own name.", Output: "add"},
 			{Line: "nestbox add ~/git/site --name web --expires 30d --expire-action disable", Doc: "List a folder under a name you choose and disable it after 30 days."},
+			{Line: "nestbox add ~/git/journal --yes", Doc: "Add a folder without the question, as a setup script in a terminal does."},
 		},
 		Details: "Without `--name` the name comes from the folder's: lowercase letters, digits and hyphens, at most 24 " +
 			"characters, with `-2`, `-3` and so on when it is taken. The name of a removed folder is never given " +
 			"again, and a name cannot be changed later.\n\n" +
-			"Adding trusts the folder, or the whole git repository it belongs to: Claude Code started there runs its " +
-			"hooks and settings without asking. The command waits up to `folders.add_wait` for the service to come " +
+			"Adding trusts the folder, or the whole git repository it belongs to, except git repositories nested in it: " +
+			"sessions there can read, edit and run files, and its hooks, MCP servers, permission rules and helper commands " +
+			"apply without asking. With `--yes` the command does not ask, and the change records that; it needs a " +
+			"terminal of your own all the same, which stops accidents, not a session that poses as you.\n\n" +
+			"The command waits up to `folders.add_wait` for the service to come " +
 			"online; if that takes longer, the folder stays on the list and nestbox keeps trying.",
-		Synopsis: "nestbox add <path> [--name <name>] [--expires <time> --expire-action <action>]",
+		Synopsis: "nestbox add <path> [--name <name>] [--expires <time> --expire-action <action>] [--yes]",
 		Kind:     decl.CommandChange, Op: OpAdd, Group: "folders",
 		Help: "Add a folder to the list; its service starts and comes online.",
 		Flags: []decl.Flag{
 			{Name: "name", Value: "name", Field: "short", Doc: "the name to use instead of the folder's own"},
 			{Name: "expires", Value: "time", Doc: "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d"},
-			{Name: "expire-action", Value: "action", Doc: "what happens at expiry: disable or remove"}}},
+			{Name: "expire-action", Value: "action", Doc: "what happens at expiry: disable or remove"},
+			{Name: "yes", Doc: "add without the question; what is added and trusted is shown all the same"}}},
 	{Name: "disable", Brief: "stop a folder's service and keep it listed", Cancelled: "Not disabled.",
 		Examples: []decl.Example{
 			{Line: "nestbox disable journal", Doc: "Stop a folder's service once the folder is idle.", Output: "disable"},
@@ -318,7 +325,7 @@ var limits = []decl.Limit{
 	{Name: "folders_trust_above_home",
 		Text: "When the home directory, or a folder above it, is the root of the git repository that holds a listed " +
 			"folder, adding that folder may record trust on or above the home directory, which Claude Code then " +
-			"extends to everything under it."},
+			"extends to everything under it except git repositories nested in it."},
 	{Name: "folders_prewritten_answers_refused",
 		Text: "If a Claude Code version stops accepting the trust or consent that nestbox writes ahead of time, the " +
 			"user answers once in a terminal; status marks the folder that needs it."},
