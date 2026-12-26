@@ -58,16 +58,18 @@ func testGitEnv(home string) []string {
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
 }
 
-// fetchedManifest is version of an extension whose go prints its version;
+// fetchedManifest is version of an extension whose go prints its version (sh
+// reads it: the first start of a file just written waits for a check on
+// macOS, a third of a second and more when other programs are being built);
 // more is added to its commands, settings to its settings.
 func fetchedManifest(version, more, settings string) string {
 	return `{"interface": 1, "name": "fetched", "version": "` + version + `", "brief": "fetched from a repository",
 		"settings": [` + settings + `],
-		"commands": [{"name": "go", "kind": "query", "brief": "say the version", "run": ["./go"]},
-			{"name": "put", "kind": "action", "brief": "put", "run": ["./go"]}` + more + `]}`
+		"commands": [{"name": "go", "kind": "query", "brief": "say the version", "run": ["sh", "./go"]},
+			{"name": "put", "kind": "action", "brief": "put", "run": ["sh", "./go"]}` + more + `]}`
 }
 
-//gate:slow it plays the whole course of one extension and starts git 45 times; the time is that of the processes
+//gate:slow it plays the whole course of one extension and starts git some 35 times; the time is that of the processes
 func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
@@ -105,7 +107,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	// A new action and a new setting without a value are asked; without a
 	// menu the setting cannot be given.
 	tagged(t, repo, "1.2.0", map[string]string{extension.File: fetchedManifest("1.2.0",
-		`, {"name": "drop", "kind": "action", "brief": "drop", "run": ["./go"]}`, `{"key": "where", "ask": "Where", "type": "path"}`)})
+		`, {"name": "drop", "kind": "action", "brief": "drop", "run": ["sh", "./go"]}`, `{"key": "where", "ask": "Where", "type": "path"}`)})
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "update", "fetched"); code != 1 ||
 		!strings.HasPrefix(errOut, `error: fetched needs a value for "Where", which is given in a menu`) {
 		t.Errorf("update without a menu: %d %q", code, errOut)
