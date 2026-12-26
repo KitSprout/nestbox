@@ -104,7 +104,8 @@ then open `http://127.0.0.1:8765/` and `http://127.0.0.1:8765/zh-TW/`, and `comm
 ## Layout
 
 - `go/`: the Go source (module `nestbox`) and its tests; `go/cmd/nestbox-release` makes the release signing key,
-  signs and verifies releases and writes and checks their `release.json`; `go/cmd/fakeclaude` is the stand-in Claude Code used by the tests.
+  signs and verifies releases and writes and checks their `release.json`; `go/cmd/fakeclaude` is the stand-in Claude
+  Code used by the tests.
 - `scripts/`: `release.sh` (starts a release), the release workflow's steps (`release-floor.sh`, `release-notes.sh`,
   `release-build.sh`, `check-release.sh`, `release-publish.sh`) and `install.sh` (the first-install script).
 - `.github/workflows/release.yml`: builds, signs and publishes a release, then updates the product page and

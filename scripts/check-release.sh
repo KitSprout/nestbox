@@ -8,8 +8,9 @@
 # executables are in <folder> with mode 0755, each was built from <commit>
 # with no change (the build information Go records in it), this host's
 # executable prints version X.Y.Z and says it is not the tests' own build, and
-# <folder>/release.json is of X.Y.Z, names exactly these executables and is
-# what the program at <commit> declares (nestbox-release check-info).
+# <folder>/release.json is of X.Y.Z, names exactly these executables, each for
+# the platform it was built for, and is what the program at <commit> declares
+# (nestbox-release check-info).
 # Exit 0 accepts; anything else refuses with a message on stderr.
 set -eu
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac

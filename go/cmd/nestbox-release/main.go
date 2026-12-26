@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"debug/buildinfo"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -237,8 +238,9 @@ func checkInfo(args []string, stderr io.Writer) int {
 }
 
 // checkFolder checks the release.json in the release folder dir: it is of
-// version, it names exactly the executables that are there, and it is what
-// this program declares.
+// version and reaches back no further than that, it names exactly the
+// executables that are there, each for the platform it was built for, and it
+// is what this program declares.
 func checkFolder(dir, version string) error {
 	got, err := os.ReadFile(filepath.Join(dir, releases.InfoAsset))
 	if err != nil {
@@ -247,6 +249,11 @@ func checkFolder(dir, version string) error {
 	in, err := releases.ParseInfo(got, version)
 	if err != nil {
 		return err
+	}
+	for name, v := range map[string]string{"minimum_compatible": in.MinimumCompatible, "converts_from": in.ConvertsFrom} {
+		if releases.Compare(v, version) > 0 {
+			return fmt.Errorf("%s gives %s as %s, above %s itself", releases.InfoAsset, name, v, version)
+		}
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -273,6 +280,15 @@ func checkFolder(dir, version string) error {
 			return fmt.Errorf("%s does not name %s", releases.InfoAsset, f)
 		}
 	}
+	for p, f := range in.Files {
+		built, err := platformOf(filepath.Join(dir, f))
+		if err != nil {
+			return err
+		}
+		if built != p {
+			return fmt.Errorf("%s names %s for %s, and it was built for %s", releases.InfoAsset, f, p, built)
+		}
+	}
 	want, err := declared(version)
 	if err != nil {
 		return err
@@ -281,4 +297,18 @@ func checkFolder(dir, version string) error {
 		return errors.New(releases.InfoAsset + " is not what the program at this commit declares")
 	}
 	return nil
+}
+
+// platformOf reads the platform an executable was built for from what Go
+// records in it; tests replace it.
+var platformOf = func(path string) (string, error) {
+	info, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	set := map[string]string{}
+	for _, s := range info.Settings {
+		set[s.Key] = s.Value
+	}
+	return set["GOOS"] + "-" + set["GOARCH"], nil
 }

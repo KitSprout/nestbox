@@ -14,6 +14,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -335,6 +336,12 @@ func TestWhileNestboxUpdatesACommandSaysSoInPlaceOfTheMissingWarden(t *testing.T
 				return err
 			}},
 	}
+	places = append(places, struct {
+		name, own string
+		call      func(*testing.T, layout.Layout) error
+	}{"cannot be reached", "The nestbox warden cannot be reached: too many open files.", func(_ *testing.T, lay layout.Layout) error {
+		return socketClient{lay: lay, clk: clock.Real()}.dialError(errors.New("too many open files"))
+	}})
 	journals := []struct {
 		name  string
 		write func(*testing.T, layout.Layout)

@@ -109,6 +109,7 @@ PATH="$tmp/bin:$PATH"
 
 pass=0
 failn=0
+skipped=0
 ok() { pass=$((pass + 1)); echo "ok   $1"; }
 bad() { failn=$((failn + 1)); echo "FAIL $1" >&2; }
 # expect_ok <name> <cmd...>
@@ -246,11 +247,15 @@ rm -f "$tmp/o2/release.json"
 expect_fail "check-release.sh: no release.json" "release.json" $chk "$tmp/o2" 1.2.3 "$head"
 sed 's/"version": "1.2.3"/"version": "1.2.4"/' "$out/release.json" >"$tmp/o2/release.json"
 expect_fail "check-release.sh: release.json of another version" "is of version" $chk "$tmp/o2" 1.2.3 "$head"
-sed 's/"converts_from": "/"converts_from": "1/' "$out/release.json" >"$tmp/o2/release.json"
+sed 's/"database": 1/"database": 2/' "$out/release.json" >"$tmp/o2/release.json"
 expect_fail "check-release.sh: release.json the program does not declare" "not what the program at this commit declares" $chk "$tmp/o2" 1.2.3 "$head"
 cp "$out/release.json" "$tmp/o2/release.json"
 cp "$tmp/o2/nestbox-linux-amd64" "$tmp/o2/nestbox-linux-riscv64"
 expect_fail "check-release.sh: an executable release.json does not name" "does not name" $chk "$tmp/o2" 1.2.3 "$head"
+rm -rf "$tmp/o2" && cp -Rp "$out" "$tmp/o2"
+mv "$tmp/o2/nestbox-darwin-arm64" "$tmp/o2/swap" && mv "$tmp/o2/nestbox-darwin-amd64" "$tmp/o2/nestbox-darwin-arm64" &&
+	mv "$tmp/o2/swap" "$tmp/o2/nestbox-darwin-amd64"
+expect_fail "check-release.sh: two executables under each other's names" "it was built for" $chk "$tmp/o2" 1.2.3 "$head"
 rm -rf "$tmp/o2"
 echo '// changed after the build' >>go/main.go
 git commit -q -am "a later commit"
@@ -322,7 +327,10 @@ func TestTakesTheReleaseInTheFolder(t *testing.T) {
 EOF
 	expect_ok "v0.4.0 takes a release with release.json" sh -c \
 		"cd '$tmp/v040/go' && RELEASE_FOLDER='$out' go test -count=1 -run '^TestTakesTheReleaseInTheFolder\$' ./internal/releases"
+elif [ -n "${CI:-}" ]; then
+	bad "v0.4.0 takes a release with release.json: the tag v0.4.0 is not in this clone"
 else
+	skipped=$((skipped + 1))
 	echo "skip v0.4.0 takes a release with release.json: the tag v0.4.0 is not in this clone (git fetch --tags)"
 fi
 
@@ -375,5 +383,5 @@ mkdir "$tmp/empty"
 expect_fail "publish: missing files" "missing" $rp 1.5.0 "$c2" "$tmp/empty"
 [ ! -d "$GH_STUB/rel/v1.5.0" ] && ok "nothing created for a refused publish" || bad "a release was created"
 
-echo "$pass passed, $failn failed"
+echo "$pass passed, $failn failed, $skipped skipped"
 [ "$failn" = 0 ]
