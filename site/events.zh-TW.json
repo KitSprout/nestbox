@@ -587,6 +587,22 @@
     "en": "nestbox <version> failed its trial (<detail>); the previous version runs again.",
     "to": "Nestbox <version> 沒有通過試用（<detail>）；已恢復執行先前的版本。"
   },
+  "nestbox_update_waiting/doc": {
+    "en": "A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. It closes once that version or a newer one runs, or when a later check no longer finds it.",
+    "to": "有新版 Nestbox，但必須停止所有服務才能切換過去，所以 Nestbox 不會自行切換，也不會下載它的執行檔；比它低、不需要停止服務的版本仍會照常更新。這個版本或更新的版本開始執行，或之後的檢查不再找到它時，事件就會關閉。"
+  },
+  "nestbox_update_waiting/messages/1": {
+    "en": "nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update.",
+    "to": "nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update run' 更新。"
+  },
+  "nestbox_update_waiting/messages/2": {
+    "en": "nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update. Extensions that do not run on it rest until they are updated; the command lists them.",
+    "to": "nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update run' 更新。無法在新版上執行的擴充功能會暫停，直到更新為止；指令會列出這些擴充功能。"
+  },
+  "nestbox_update_waiting/status": {
+    "en": "<version> needs 'nestbox update run'",
+    "to": "<version> 需要執行 'nestbox update run'"
+  },
   "nestbox_update_refused/doc": {
     "en": "A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used; recorded once per release, and the version in use stays.",
     "to": "某個 Nestbox 版本沒有通過驗證（簽章、檢查碼、大小、版本或 release.json），所以沒有採用；每個版本只記錄一次，使用中的版本不變。"

@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
@@ -61,19 +62,26 @@ type checkIn struct {
 	src     *releases.Source
 	lay     layout.Layout
 	running string
+	oldest  string            // the lowest version of a running part; "" when none is known
 	skip    map[string]string // version -> its state, for refused and bad versions
 	clk     clock.Clock
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
 }
 
 type checkOut struct {
+	// Version is the release taken by itself, with the services running, and
+	// Outcome what became of it; both "" when only Waiting was found.
 	Version, SHA, Outcome string
 	Refused               *releases.RefusedError
 	Clashes               []string // installed extensions named as one of its commands
+	// Waiting is the highest release when it needs a conversion.
+	Waiting *conversion
 }
 
 // check asks the site for the highest release and places it when it is
-// newer. requested is update now, which runs in either mode.
+// newer. requested is update now, which runs in either mode. Before the
+// keeper has said what runs, the check waits for it: which release can be
+// taken depends on the oldest part.
 func (m *Module) check(requested bool) bool {
 	if m.src == nil || m.checking || m.platform() {
 		if !requested {
@@ -81,8 +89,12 @@ func (m *Module) check(requested bool) bool {
 		}
 		return false
 	}
+	if m.c.Facts().Keeper().State == facts.KeeperUnknown {
+		m.checkHeld = true
+		return true
+	}
 	m.checking = true
-	in := checkIn{src: m.src, lay: m.c.Layout(), running: m.c.Version(), skip: map[string]string{}, clk: m.c.Clock(),
+	in := checkIn{src: m.src, lay: m.c.Layout(), running: m.c.Version(), oldest: m.oldestPart(), skip: map[string]string{}, clk: m.c.Clock(),
 		readExe: m.readExe}
 	for name, v := range m.vers {
 		// Update now tries a version that failed its trial once more.
@@ -95,32 +107,6 @@ func (m *Module) check(requested bool) bool {
 		m.checkDone(out, err, requested)
 	})
 	return true
-}
-
-// runCheck is the check's worker.
-func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
-	list, err := in.src.List(ctx)
-	if errors.Is(err, releases.ErrNoRelease) {
-		return checkOut{Outcome: outcomeCurrent}, nil
-	}
-	if err != nil {
-		return checkOut{}, err
-	}
-	r := list[0]
-	if releases.ValidVersion(in.running) && releases.Compare(r.Version, in.running) <= 0 {
-		return checkOut{Version: r.Version, Outcome: outcomeCurrent}, nil
-	}
-	switch in.skip[r.Version] {
-	case stateBad:
-		return checkOut{Version: r.Version, Outcome: outcomeBad}, nil
-	case stateRefused:
-		return checkOut{Version: r.Version, Outcome: outcomeRefused}, nil
-	}
-	c, err := in.src.Read(ctx, r)
-	if err != nil {
-		return refusedOr(r, err)
-	}
-	return take(ctx, in, c)
 }
 
 // refusedOr is the outcome of a release that failed verification; any other
@@ -277,7 +263,18 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	} else {
 		m.st.Outcome, m.st.LastSuccess, m.st.FailingSince = out.Outcome, now, time.Time{}
 		m.st.Found = out.Version
-		m.c.Log().Info("selfupdate.check", "nestbox release check", "outcome", out.Outcome, "version", out.Version)
+		if out.Waiting != nil && out.Outcome != outcomeNew {
+			m.st.Outcome, m.st.Found = outcomeWaiting, out.Waiting.Target.Version
+		}
+		m.c.Log().Info("selfupdate.check", "nestbox release check", "outcome", m.st.Outcome, "version", m.st.Found)
+	}
+	switch {
+	case out.Waiting != nil:
+		m.conversionFound(out.Waiting)
+	case err == nil && !(out.Outcome == outcomeRefused && releases.Compare(out.Version, m.st.Waiting) > 0):
+		// A newer release that is refused does not take the place of the one
+		// that waits.
+		m.endWaiting()
 	}
 	asked := coredecl.UpdateArgs{}
 	if m.asked != nil {

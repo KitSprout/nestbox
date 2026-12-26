@@ -124,6 +124,9 @@ type Release struct {
 // lacks says whether the release is known to have no file of this name.
 func (r Release) lacks(name string) bool { return r.assets != nil && !r.assets[name] }
 
+// Described says whether the release is listed with a release.json.
+func (r Release) Described() bool { return r.assets[InfoAsset] }
+
 func (r Release) refused(reason string) *RefusedError {
 	return &RefusedError{ID: r.ID, Version: r.Version, Reason: reason}
 }
@@ -380,7 +383,7 @@ func (s *Source) info(ctx context.Context, r Release, sums []byte) (*Info, error
 	switch {
 	case signed && r.lacks(InfoAsset):
 		return nil, r.refused(RefusedMissingAssets)
-	case !signed && !r.assets[InfoAsset]:
+	case !signed && !r.Described():
 		return nil, nil
 	case !signed:
 		return nil, fmt.Errorf("%w: SHA256SUMS has no line for it", errInfo)

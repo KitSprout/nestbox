@@ -95,6 +95,7 @@ type setup struct {
 	folders []string
 	laptop  bool   // the host's clock is one whose host can sleep
 	missing string // why no launch spec can be built
+	silent  bool   // the keeper has not said hello
 }
 
 // script is a stand-in executable of a version; fakeReadExe reads it.
@@ -131,7 +132,7 @@ func newEnv(t *testing.T, s setup) *env {
 	if folders == nil {
 		folders = []string{"a"}
 	}
-	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Env: s.env, HostClock: s.laptop}, w, m)
+	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Env: s.env, HostClock: s.laptop, NoKeeper: s.silent}, w, m)
 	return &env{Harness: h, m: m, w: w, site: site}
 }
 

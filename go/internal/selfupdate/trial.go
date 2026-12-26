@@ -46,6 +46,7 @@ func (m *Module) keeperMessage(msg ipc.Message) {
 		if t := msg.KeeperTrial; t != nil && t.Stable {
 			m.moveBin(t.Version)
 		}
+		m.heldCheck()
 	}
 }
 

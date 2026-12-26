@@ -209,6 +209,15 @@ A nestbox version the host relies on is damaged and could not be repaired yet; n
 - In status: `nestbox <version> damaged`
 - Module: selfupdate
 
+### `nestbox_update_waiting`
+
+A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. It closes once that version or a newer one runs, or when a later check no longer finds it.
+
+- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update.`
+- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update. Extensions that do not run on it rest until they are updated; the command lists them.`
+- In status: `<version> needs 'nestbox update run'`
+- Module: selfupdate
+
 ### `rules_disabled`
 
 An inbox rule names a folder that is not listed, so it is skipped; acknowledge it once the rules are changed.
