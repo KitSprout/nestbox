@@ -2,8 +2,7 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
-	"io/fs"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,40 +14,43 @@ import (
 )
 
 // tagged commits files to the git repository in dir, which it makes when
-// there is none, and tags them as version; a file "" is removed.
+// there is none, and tags them as version; a file "" is removed. One git
+// writes the commit and its tag (add, commit and tag are three, and starting
+// a program is what these tests wait for), so dir has no working files.
 func tagged(t *testing.T, dir, version string, files map[string]string) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	git := func(args ...string) {
+	git := func(input string, args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", args...)
-		cmd.Dir, cmd.Env = dir, testGitEnv(dir)
+		cmd.Dir, cmd.Env, cmd.Stdin = dir, testGitEnv(dir), strings.NewReader(input)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
+	const branch = "refs/heads/main"
+	from := "from " + branch + "^0\n"
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		git("init", "--quiet")
+		git("", "-c", "init.defaultBranch=main", "init", "--quiet")
+		from = ""
 	}
+	message := "v" + version
+	var in strings.Builder
+	fmt.Fprintf(&in, "commit %s\ncommitter t <t@example.com> 1767225600 +0000\ndata %d\n%s\n%s", branch, len(message), message, from)
 	for name, text := range files {
 		if text == "" {
-			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				t.Fatal(err)
-			}
+			fmt.Fprintf(&in, "D %s\n", name)
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fmt.Fprintf(&in, "M 100755 inline %s\ndata %d\n%s\n", name, len(text), text)
 	}
-	git("add", "--all")
-	git("commit", "--quiet", "--allow-empty", "-m", "v"+version)
-	git("tag", "v"+version)
+	fmt.Fprintf(&in, "\nreset refs/tags/%s\nfrom %s\n\ndone\n", message, branch)
+	git(in.String(), "fast-import", "--quiet", "--done")
 }
 
 func testGitEnv(home string) []string {

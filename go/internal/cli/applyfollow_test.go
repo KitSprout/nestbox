@@ -69,6 +69,7 @@ func followedScaled(t *testing.T, states []string, scale float64, extra ...strin
 }
 
 func TestAConfirmedChangeStillBeingAppliedIsFollowedToItsEnd(t *testing.T) {
+	t.Parallel()
 	res, c := followed(t, []string{"applying", "applying", "applied"})
 	if res.code != 0 || !strings.HasSuffix(res.out, "The change is applied.\n") || strings.Contains(res.out, "being applied") {
 		t.Errorf("%+v", res)
@@ -79,6 +80,7 @@ func TestAConfirmedChangeStillBeingAppliedIsFollowedToItsEnd(t *testing.T) {
 }
 
 func TestAConfirmedChangeThatFailsWhileBeingAppliedExitsWithTheFailure(t *testing.T) {
+	t.Parallel()
 	res, _ := followed(t, []string{"applying", "failed"})
 	if res.code == 0 || !strings.Contains(res.out, "failed") {
 		t.Errorf("%+v", res)
@@ -86,6 +88,7 @@ func TestAConfirmedChangeThatFailsWhileBeingAppliedExitsWithTheFailure(t *testin
 }
 
 func TestAConfirmedChangeStillApplyingWhenTheWaitEndsSaysSoAndIsNotAFailure(t *testing.T) {
+	t.Parallel()
 	res, _ := followed(t, []string{"applying"})
 	if res.code != 0 || !strings.Contains(res.out, " is still being applied; run 'nestbox changes show chg-") {
 		t.Errorf("%+v", res)
@@ -93,6 +96,7 @@ func TestAConfirmedChangeStillApplyingWhenTheWaitEndsSaysSoAndIsNotAFailure(t *t
 }
 
 func TestTheJSONOfAFollowedChangeIsItsFinalState(t *testing.T) {
+	t.Parallel()
 	res, _ := followed(t, []string{"applying", "applied"}, "--json")
 	if res.code != 0 || !strings.Contains(res.out, `"applied"`) {
 		t.Errorf("%+v", res)
@@ -100,6 +104,7 @@ func TestTheJSONOfAFollowedChangeIsItsFinalState(t *testing.T) {
 }
 
 func TestTheWaitForAChangeStillBeingAppliedFollowsTheScaleOfATestBuild(t *testing.T) {
+	t.Parallel()
 	_, full := followedScaled(t, []string{"applying"}, 0)
 	_, short := followedScaled(t, []string{"applying"}, 0.1)
 	if short.reads*5 > full.reads || short.reads == 0 {

@@ -13,6 +13,7 @@ import (
 )
 
 func TestChangesListsAsTextAndAsJSON(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	res := w.run(false, nil, "changes")
 	if res.code != 0 || res.out != "" || res.err != "No pending changes.\n" {
@@ -42,6 +43,7 @@ func TestChangesListsAsTextAndAsJSON(t *testing.T) {
 }
 
 func TestChangesShowPrintsTheChangeAsLabelValueLines(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	id := w.pendingChange("web", "1")
 	res := w.run(false, nil, "changes", "show", id)
@@ -63,6 +65,7 @@ func TestChangesShowPrintsTheChangeAsLabelValueLines(t *testing.T) {
 }
 
 func TestChangesShowPrintsTheRecordedStateAndNothingMore(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	id := w.pendingChange("web", "1")
 	res := w.run(false, nil, "changes", "show", id)
@@ -91,6 +94,7 @@ func TestChangesShowPrintsTheRecordedStateAndNothingMore(t *testing.T) {
 }
 
 func TestTheRemovedChangeStateFormsAreNotCommands(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	for _, args := range [][]string{{"changes", "list"}, {"changes", "status", "chg-1"}} {
 		if res := w.run(false, nil, args...); res.code != api.ExitUsage || len(w.calls) != 0 {
@@ -100,6 +104,7 @@ func TestTheRemovedChangeStateFormsAreNotCommands(t *testing.T) {
 }
 
 func TestStateLinesNameEveryRecordedState(t *testing.T) {
+	t.Parallel()
 	cases := map[string]stateReply{
 		"chg-1: applied.":                                            {ID: "chg-1", State: "applied"},
 		"chg-1: failed: the file is locked":                          {ID: "chg-1", State: "failed", Reason: "the file is locked"},
@@ -117,6 +122,7 @@ func TestStateLinesNameEveryRecordedState(t *testing.T) {
 }
 
 func TestARejectionThatEndsAStalledChangeNamesTheStepsAlreadyMade(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	data := []byte(`{"id":"chg-1","state":"rejected","stopped":true,"steps":"written"}`)
 	if err := renderRejected(data, textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil {
@@ -133,6 +139,7 @@ func TestARejectionThatEndsAStalledChangeNamesTheStepsAlreadyMade(t *testing.T) 
 }
 
 func TestUpdateShowsTheStateAndUpdateRunNeedsATerminal(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	res := w.run(false, nil, "update")
 	if res.code != 0 || res.out != "Nothing to report.\n" || w.callsOf("update_now") != 0 {
@@ -154,6 +161,7 @@ func TestUpdateShowsTheStateAndUpdateRunNeedsATerminal(t *testing.T) {
 }
 
 func TestSampleModuleCommandsRenderThroughTheirOwnRenderers(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	w.sample.Values() // the module starts empty
 	res := w.run(true, []func(string) string{right}, "sample", "set", "web", "one")
@@ -173,6 +181,7 @@ func TestSampleModuleCommandsRenderThroughTheirOwnRenderers(t *testing.T) {
 }
 
 func TestAChangeThatNeedsNoConfirmationIsAppliedAtOnce(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	res := w.run(true, nil, "sample", "set", "web", "two", "--now")
 	if res.code != 0 {
@@ -199,6 +208,7 @@ func TestAChangeThatNeedsNoConfirmationIsAppliedAtOnce(t *testing.T) {
 }
 
 func TestACallerRefusedForItsCallerExitsThreeAndRecordsIt(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	res := w.run(false, nil, "sample", "set", "web", "one")
 	if res.code != api.ExitNotAllowed {
@@ -218,6 +228,7 @@ func TestACallerRefusedForItsCallerExitsThreeAndRecordsIt(t *testing.T) {
 }
 
 func TestAContentRefusalAtATerminalExitsOneAndIsNotRecorded(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	res := w.run(true, nil, "sample", "set", "web", "forbidden")
 	if res.code != api.ExitError {
@@ -230,6 +241,7 @@ func TestAContentRefusalAtATerminalExitsOneAndIsNotRecorded(t *testing.T) {
 }
 
 func TestTheClockOfTheHarnessIsTheOneTimesAreShownIn(t *testing.T) {
+	t.Parallel()
 	if got := textfmt.Time(coretest.Start, time.UTC); got != "2026-12-01 09:00" {
 		t.Errorf("stamp %q", got)
 	}
@@ -248,6 +260,7 @@ func showText(t *testing.T, js string) string {
 }
 
 func TestAShownRejectedChangeIsNotSaidToBeConfirmedAndATerminalReadsTerminal(t *testing.T) {
+	t.Parallel()
 	got := showText(t, `{"id":"chg-1","description":"Change chg-1\nChange: a: 1 -> 2","state":"rejected","confirmed_by":"terminal (pid 7)"}`)
 	if strings.Contains(got, "Confirmed by") {
 		t.Errorf("rejected: %q", got)
@@ -258,6 +271,7 @@ func TestAShownRejectedChangeIsNotSaidToBeConfirmedAndATerminalReadsTerminal(t *
 }
 
 func TestAShownChangeNamesTheSessionThatDecidedByItsAddress(t *testing.T) {
+	t.Parallel()
 	got := showText(t, `{"id":"chg-1","description":"Change chg-1","state":"applied",`+
 		`"confirmed_by":"tool of session cse_0198J in entry","confirmed_by_address":"box/entry/1"}`)
 	hasField(t, got, "Confirmed by", "box/entry/1")
@@ -271,6 +285,7 @@ func TestAShownChangeNamesTheSessionThatDecidedByItsAddress(t *testing.T) {
 }
 
 func TestAShownChangeIsItsListsColumnsAndWhatItsConfirmationSaysAsAlignedLines(t *testing.T) {
+	t.Parallel()
 	got := showText(t, `{"id":"chg-7K3M","state":"pending","expires_at":"2026-12-17T12:59:00Z","created_at":"2026-12-16T12:59:00Z",`+
 		`"what":"defaults.messaging.scope: host -> folder","source":"studio/entry/1","asked_by":"tool of session pid:1 in entry",`+
 		`"description":"Change chg-7K3M\nTarget: the host\nChange: defaults.messaging.scope: host -> folder\nSource: studio/entry/1\n`+
@@ -290,6 +305,7 @@ func TestAShownChangeIsItsListsColumnsAndWhatItsConfirmationSaysAsAlignedLines(t
 }
 
 func TestAShownChangeKeepsTheValuesItsDescriptionDoesNotSay(t *testing.T) {
+	t.Parallel()
 	got := showText(t, `{"id":"chg-1","description":"Change chg-1\nSource: session x\nChange: a: 1 -> 2","state":"pending",`+
 		`"asked_by":"tool of x","old":"1","new":"2"}`)
 	for _, s := range []string{"Old value", "New value"} {
@@ -304,6 +320,7 @@ func TestAShownChangeKeepsTheValuesItsDescriptionDoesNotSay(t *testing.T) {
 }
 
 func TestTheUpdateJSONGivesEachModulesFieldsNotItsSentences(t *testing.T) {
+	t.Parallel()
 	data := []byte(`{"parts":[{"module":"claudever","text":"Claude Code 2.1.330 in use.","key":"claude","state":{"mode":"auto","in_use":"2.1.330"}},` +
 		`{"module":"selfupdate","text":"nestbox 1.0.0, update mode auto","key":"nestbox","state":{"mode":"auto","version":"1.0.0"}},` +
 		`{"module":"other","text":"checking now"}]}`)
