@@ -780,8 +780,8 @@
     "to": "閒置的對話會顯示一個問題，內容是訊息數量、寄件者，以及你多久沒有說話，不含訊息內文；你回答之前不做任何事。`Bring it in` 把訊息送進那個對話並在那裡處理。`Later` 留到你下次說話時，而且不再詢問同一批訊息。問題會出現在訊息指定的對話；沒有指定時，出現在該資料夾閒置且上下文最小的對話，一個資料夾一次只問一個。沒有對話開著就不詢問。"
   },
   "inbox.waiting_notice_after/details/2": {
-    "en": "It asks only about messages that `folder.subscribe` or `entry.subscribe` brings in in full at your next turn. A message held by `at` counts from its time on: with `1h` you are asked at 18:00 if you have not spoken in that folder for an hour. The setting counts for every folder that subscribes, day and night. Each question costs a turn that usually reads the conversation's whole context anew.",
-    "to": "只詢問 `folder.subscribe` 或 `entry.subscribe` 會在你下次說話時送進全文的訊息。用 `at` 保留的訊息從指定的時刻起算：設為 `1h` 時，如果你已經一小時沒有在該資料夾說話，18:00 就會詢問。這項設定適用於每個有訂閱的資料夾，不分日夜。每次詢問會用掉一個回合，通常要重新讀取該對話的全部上下文。"
+    "en": "It asks only about messages that `folder.subscribe` or `entry.subscribe` brings in in full at your next turn, and not about one that an item with `when` `auto` brings in by itself: that one waits for its own turn. A message held by `at` counts from its time on: with `1h` you are asked at 18:00 if you have not spoken in that folder for an hour. The setting counts for every folder that subscribes, day and night. Each question costs a turn that usually reads the conversation's whole context anew.",
+    "to": "只詢問 `folder.subscribe` 或 `entry.subscribe` 會在你下次說話時送進全文的訊息，不詢問 `when` 為 `auto` 的項目會自行送進來的訊息：那些訊息等自己的回合。用 `at` 保留的訊息從指定的時刻起算：設為 `1h` 時，如果你已經一小時沒有在該資料夾說話，18:00 就會詢問。這項設定適用於每個有訂閱的資料夾，不分日夜。每次詢問會用掉一個回合，通常要重新讀取該對話的全部上下文。"
   },
   "inbox.waiting_notice_after/details/3": {
     "en": "In a folder whose permission mode is `bypassPermissions` Claude Code takes nestbox's line only with its setting `crossSessionInbound` at `accept`. nestbox sets that for such a service from its next start, as long as you have not set it yourself; messages that other sessions send there with Claude Code's own tools are then delivered too.",
