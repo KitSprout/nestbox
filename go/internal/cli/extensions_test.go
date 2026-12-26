@@ -331,7 +331,7 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")}}); err != nil {
+	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")}, ServiceAsked: true}); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, _ := runExtension(t, home, "extensions"); code != 0 ||
@@ -373,7 +373,7 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 		t.Errorf("as JSON: %v\n%s", err, out)
 	}
 	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")},
-		ServiceOff: true}); err != nil {
+		ServiceOff: true, ServiceAsked: true}); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, _ := runExtension(t, home, "extensions"); code != 0 || !strings.Contains(out, "pinger  1.0.0  ok  off  -  keep in touch\n") {

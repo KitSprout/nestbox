@@ -182,10 +182,10 @@ func (w world) due(f folderPlan, session string) (since time.Time, ok bool) {
 // once the user has been silent for the set time, while the setting is on, or
 // when an item with when ask lets it in; false when neither holds. A message
 // that an item with when auto lets in by itself is not asked about for the
-// silence: it waits for its own turn.
+// silence: it waits for its own turn, which a quiet one never gets.
 func (w world) asks(f folderPlan, m Message, t Taker) (time.Time, bool) {
 	var at time.Time
-	if w.on && t.Auto.IsZero() {
+	if w.on && (t.Auto.IsZero() || m.Quiet) {
 		at = f.said(m.Session).Add(w.after)
 		if t.From.After(at) {
 			at = t.From

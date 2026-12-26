@@ -52,7 +52,7 @@ const (
 // ServiceHeld says the extension's folder gained a background service that
 // the user has not allowed yet: it does not run.
 func (x *Installed) ServiceHeld() bool {
-	return x.Record.ServiceUnasked && x.Manifest != nil && x.Manifest.Service != nil
+	return x.Record.Source.Kind == FromFolder && !x.Record.ServiceAsked && x.Manifest != nil && x.Manifest.Service != nil
 }
 
 // heldText says why a held background service does not run.

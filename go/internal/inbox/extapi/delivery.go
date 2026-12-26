@@ -156,12 +156,16 @@ func wantable(when, every string) bool {
 }
 
 // withWay is a copy of the subscription table item, from only address, that
-// brings what it matches in as way says; its other fields are kept.
+// brings what it matches in as way says; its other fields are kept, but for
+// the word that has it give a notice alone.
 func withWay(item any, address string, way extension.DeliveryWay) map[string]any {
 	t := maps.Clone(item.(map[string]any))
 	t["from"] = address
 	delete(t, "when")
 	delete(t, "every")
+	if t["do"] == events.DoNotice {
+		delete(t, "do")
+	}
 	if way.When != events.WhenTurn {
 		t["when"] = way.When
 	}

@@ -364,4 +364,10 @@ func TestTheWaitingNoticeDoesNotAskAboutAMessageThatComesInByItself(t *testing.T
 	if q, _, _ := w.plan(folderPlan{messages: []Message{both}, talks: silent}); q == nil {
 		t.Error("an item that asks first no longer asks")
 	}
+	// A reply starts no turn of its own, so it is asked about as in any folder.
+	reply := auto("m", t0, "a")
+	reply.Quiet = true
+	if q, _, _ := w.plan(folderPlan{messages: []Message{reply}, talks: silent}); q == nil {
+		t.Error("a reply that no turn of its own brings in is not asked about")
+	}
 }

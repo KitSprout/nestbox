@@ -64,11 +64,11 @@ type Record struct {
 	Report *ReportChoice `json:"report,omitempty"`
 	// ServiceOff says the user turned its background service off.
 	ServiceOff bool `json:"service_off,omitempty"`
-	// ServiceUnasked says it was added from a folder without a background
-	// service: one the folder gains later does not run until the user allows
-	// it in nestbox extensions set.
-	ServiceUnasked bool      `json:"service_unasked,omitempty"`
-	Added          time.Time `json:"added"`
+	// ServiceAsked says the user was asked about its background service, at
+	// the add or in nestbox extensions set: one that its folder gains later
+	// does not run until then.
+	ServiceAsked bool      `json:"service_asked,omitempty"`
+	Added        time.Time `json:"added"`
 }
 
 const recordForm = 1

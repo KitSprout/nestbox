@@ -167,8 +167,7 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	now := r.Env.Clock.Now().UTC()
 	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Report: chosen(a, nil, now), Added: now,
-		// A service its folder gains later is asked for, as an update asks.
-		ServiceUnasked: src.Kind == extension.FromFolder && m.Service == nil}
+		ServiceAsked: m.Service != nil}
 	taken := ""
 	err = steps(r).Install(name, rec, m, f, func() error {
 		if taken = nameTaken(r, name); taken != "" { // added by another terminal meanwhile
@@ -417,7 +416,7 @@ func set(r *console.Run, x *extension.Installed, m *extension.Manifest, a extask
 	rec := now.Record
 	rec.Settings, rec.Allowed = a.Settings, a.Allowed
 	if a.ServiceOff != nil {
-		rec.ServiceOff, rec.ServiceUnasked = *a.ServiceOff, false
+		rec.ServiceOff, rec.ServiceAsked = *a.ServiceOff, true
 	}
 	if a.Sending != nil {
 		s, err := sendingOf(r, x.Name, m, a, rec.Messages)
