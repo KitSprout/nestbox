@@ -32,6 +32,7 @@ type (
 	Client       = console.Client
 	Offline      = console.Offline
 	SetupOptions = console.SetupOptions
+	InstallForm  = console.InstallForm
 )
 
 // Run runs the command named by args (the words after nestbox) and returns

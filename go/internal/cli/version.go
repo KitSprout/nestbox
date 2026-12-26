@@ -151,12 +151,25 @@ func runSetup(r *console.Run, c console.Command, p console.Parsed) int {
 		return api.ExitError
 	}
 	opts.JSON = r.JSON
+	if r.JSON && c.Name == "install" {
+		opts.Install = &console.InstallForm{}
+	}
 	if names := extension.Clashes(r.Env.Layout, r.OwnWords); c.Name == "install" && len(names) > 0 {
 		return r.PrintError(&api.Error{Code: "extension_name_clash", Exit: api.ExitError, Message: fmt.Sprintf("nestbox %s has a command "+
 			"of its own named %s, which an installed extension is named; run 'nestbox extensions remove %[2]s', then add it again with "+
 			"--as <name>, before installing it", r.Env.Version, names[0])})
 	}
 	code, result, err := r.Env.Setup(c.Name, opts)
+	if f := opts.Install; f != nil && f.Outcome != "" {
+		f.Schema = console.Schema
+		if r.Env.Host != nil {
+			f.Host = r.Env.Host()
+		}
+		if shown := r.EmitJSON(f); shown != api.ExitOK {
+			return shown
+		}
+		return code
+	}
 	switch {
 	case err != nil && r.JSON:
 		e := api.Error{Code: api.CodeInternal, Exit: code, Message: err.Error()}

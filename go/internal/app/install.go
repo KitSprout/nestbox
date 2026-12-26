@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudedist"
 	"nestbox/internal/cli"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
 	"nestbox/internal/folders"
 	"nestbox/internal/plugin"
@@ -84,6 +85,9 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 	switch name {
 	case "install":
 		report, err := setup.Run(ctx, cfg)
+		if opts.Install != nil {
+			*opts.Install = installForm(report)
+		}
 		return report.Exit, err
 	case "plugin full", "plugin off":
 		if err := setup.HandPlugin(ctx, cfg, name == "plugin full"); err != nil {
@@ -109,6 +113,26 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 		return api.ExitError, err
 	}
 	return 0, nil
+}
+
+// installForm is the JSON answer of an install.
+func installForm(r setup.Report) cli.InstallForm {
+	text := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	f := cli.InstallForm{Outcome: r.Outcome, Message: r.Message, Version: r.Version, From: text(r.From), Stage: text(r.Stage),
+		Code: text(r.Code), Detail: text(r.Detail), Log: text(r.Log), Entry: text(r.Entry),
+		Extensions: []console.InstallExtension{}, NotOnline: []console.InstallNotOnline{}}
+	for _, e := range r.Extensions {
+		f.Extensions = append(f.Extensions, console.InstallExtension{Name: e.Name, Version: e.Version, Reason: strings.Join(e.Problems, "; ")})
+	}
+	for _, n := range r.NotOnline {
+		f.NotOnline = append(f.NotOnline, console.InstallNotOnline(n))
+	}
+	return f
 }
 
 // lastLine passes what is written on to w, but for the last whole line,
