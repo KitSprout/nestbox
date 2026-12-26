@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"math"
 	"os"
 	"os/user"
 	"slices"
@@ -143,8 +144,31 @@ func (m *Module) named(rows []reportdoc.Counted) reportdoc.Part[reportdoc.Tokens
 		t.CacheWrite5m += r.CacheWrite5m
 		t.CacheWrite1h += r.CacheWrite1h
 		t.CacheRead += r.CacheRead
+		t.CostUSD = together(t.CostUSD, r.CostUSD)
+	}
+	for i := range out {
+		out[i].CostUSD = rounded(out[i].CostUSD)
 	}
 	return reportdoc.Given(out)
+}
+
+// together is the cost of two; not known when one's is not.
+func together(a, b *float64) *float64 {
+	if a == nil || b == nil {
+		return nil
+	}
+	sum := *a + *b
+	return &sum
+}
+
+// rounded is a cost to the millionth of a dollar, the smallest JSON writes
+// without an exponent.
+func rounded(usd *float64) *float64 {
+	if usd == nil {
+		return nil
+	}
+	r := math.Round(*usd*1e6) / 1e6
+	return &r
 }
 
 // whole is the report with its tokens.

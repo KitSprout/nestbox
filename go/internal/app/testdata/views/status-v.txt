@@ -31,11 +31,11 @@ web, read <time>
   <n> values at their normal state are not shown.
 
 ID  CODE  FOLDER  STATE  CREATED  MESSAGE
-evt-6  nestbox_check_failed  -  open  <time>  No successful nestbox update check since <time>: check the connection to github.com.
-evt-5  backup_retention_failed  -  open  <time>  Backup run ~/backups/nestbox-2026-12-17-080000 has an unreadable manifest and cannot be restored: repair its manifest, and keep its folder, since newer runs may name copies in it.
-evt-4  hook_broken  docs  open  <time>  The hook program does not run (its self-test failed 3 times), so events and messages do not reach its sessions: run 'nestbox restart docs' to start it again.
-evt-3  folder_down  docs  open  <time>  Not online since <time> (exit 1, last output "Error: Remote Control could not reach the service host"); nestbox keeps restarting it.
-evt-2  session_open_failed  web  open  <time>  Could not start (Bridge session failed: Process exited with error).
+evt-<n>  nestbox_check_failed  -  open  <time>  No successful nestbox update check since <time>: check the connection to github.com.
+evt-<n>  backup_retention_failed  -  open  <time>  Backup run ~/backups/nestbox-2026-12-17-080000 has an unreadable manifest and cannot be restored: repair its manifest, and keep its folder, since newer runs may name copies in it.
+evt-<n>  hook_broken  docs  open  <time>  The hook program does not run (its self-test failed 3 times), so events and messages do not reach its sessions: run 'nestbox restart docs' to start it again.
+evt-<n>  folder_down  docs  open  <time>  Not online since <time> (exit 1, last output "Error: Remote Control could not reach the service host"); nestbox keeps restarting it.
+evt-<n>  session_open_failed  web  open  <time>  Could not start (Bridge session failed: Process exited with error).
 2> 
 2> <n> limits apply; run 'nestbox status --json --verbose' to list them.
 2> 3 pending changes; run 'nestbox changes' to answer them.

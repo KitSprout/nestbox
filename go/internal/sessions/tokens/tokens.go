@@ -40,6 +40,9 @@ type Row struct {
 	Calls, Input, Output       int64
 	CacheWrite5m, CacheWrite1h int64
 	CacheRead                  int64
+	// CostUSD is what the calls would cost at the prices given; nil when one's
+	// is not known.
+	CostUSD *float64
 }
 
 // ErrForm says an answer of the hours asked for stands in a form this program
@@ -54,7 +57,7 @@ const synthetic = "<synthetic>"
 // transcripts under projects, the folder of that name in a config folder. A
 // call counts once, in the hour of its first line, with the figures of its last.
 func Count(ctx context.Context, projects string, from, to time.Time) ([]Row, error) {
-	rows, _, err := new(Reader).Count(ctx, projects, from, to)
+	rows, _, err := new(Reader).Count(ctx, projects, from, to, nil)
 	return rows, err
 }
 
@@ -103,12 +106,16 @@ const (
 type call struct {
 	first, last    time.Time // of its lines
 	session, model string
-	used           Row // the figures of its last line
+	// The figures of its last line.
+	used     Row
+	speed    string // "" when it is said in a form not known
+	searches int64  // on the web
 }
 
-// Count is Count, and says whether Claude Code itself answered in the period,
-// for which no model was called.
-func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time) (counted []Row, own bool, err error) {
+// Count is Count with the calls' cost at the prices, which are those of this
+// count alone, and says whether Claude Code itself answered in the period, for
+// which no model was called.
+func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time, prices Prices) (counted []Row, own bool, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.files == nil {
@@ -179,7 +186,7 @@ func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time)
 		key := Row{Hour: k.first.UTC().Truncate(time.Hour), Organization: org, Model: k.model}
 		row := rows[key]
 		if row == nil {
-			row = &Row{Hour: key.Hour, Organization: org, Model: k.model}
+			row = &Row{Hour: key.Hour, Organization: org, Model: k.model, CostUSD: new(float64)}
 			rows[key] = row
 		}
 		row.Calls++
@@ -188,6 +195,11 @@ func (r *Reader) Count(ctx context.Context, projects string, from, to time.Time)
 		row.CacheWrite5m += k.used.CacheWrite5m
 		row.CacheWrite1h += k.used.CacheWrite1h
 		row.CacheRead += k.used.CacheRead
+		if usd, known := prices.cost(k); !known {
+			row.CostUSD = nil
+		} else if row.CostUSD != nil {
+			*row.CostUSD += usd
+		}
 	}
 	for _, f := range changed {
 		f.forget(from.Add(-lineSpan))
@@ -208,7 +220,7 @@ func (k *call) add(o call) {
 		k.first, k.session, k.model = o.first, o.session, o.model
 	}
 	if o.last.After(k.last) || o.last.Equal(k.last) && o.used.Output >= k.used.Output {
-		k.last, k.used = o.last, o.used
+		k.last, k.used, k.speed, k.searches = o.last, o.used, o.speed, o.searches
 	}
 }
 
@@ -238,6 +250,9 @@ type line struct {
 			Writes struct {
 				Hour int64 `json:"ephemeral_1h_input_tokens"`
 			} `json:"cache_creation"`
+			// Only the cost needs these: in another form they fail no count.
+			Speed any             `json:"speed"`
+			Tools json.RawMessage `json:"server_tool_use"`
 		} `json:"usage"`
 	} `json:"message"`
 }
@@ -362,6 +377,16 @@ func (f *file) take(l line, bad error) {
 	hour := min(u.Writes.Hour, *u.Write)
 	now := call{first: at, last: at, session: l.SessionID, model: l.Message.Model,
 		used: Row{Input: *u.Input, Output: *u.Output, CacheRead: *u.Read, CacheWrite1h: hour, CacheWrite5m: *u.Write - hour}}
+	now.speed, _ = u.Speed.(string)
+	if len(u.Tools) > 0 {
+		var tools struct {
+			Searches int64 `json:"web_search_requests"`
+		}
+		if json.Unmarshal(u.Tools, &tools) != nil {
+			now.speed = ""
+		}
+		now.searches = tools.Searches
+	}
 	if k := f.calls[l.Message.ID]; k != nil {
 		k.add(now)
 		return

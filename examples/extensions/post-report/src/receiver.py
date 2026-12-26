@@ -48,7 +48,7 @@ def keep(db, report):
 
 
 def totals(db):
-    """The calls and tokens by computer, account and model."""
+    """The calls, the tokens, the estimate of their cost and the calls in rows without one, by computer, account and model."""
     hosts = {h: json.loads(doc)['name'] for h, doc in db.execute('SELECT id, host FROM hosts')}
     emails = {}
     for (line,) in db.execute("SELECT line FROM kept WHERE part = 'logins'"):
@@ -58,9 +58,14 @@ def totals(db):
     for host, line in db.execute("SELECT host, line FROM kept WHERE part = 'tokens'"):
         row = json.loads(line)
         key = (hosts[host], emails.get(row['login'], row['login'] or 'unknown'), row['model'])
-        have = out.setdefault(key, [0] * 5)
+        have = out.setdefault(key, [0] * 7)
         for i, n in enumerate((row['calls'], row['input'], row['output'], row['cache_write_5m'] + row['cache_write_1h'], row['cache_read'])):
             have[i] += n
+        cost = row.get('cost_usd')  # null where a price was not known; a report of an older nestbox has none
+        if cost is None:
+            have[6] += row['calls']
+        else:
+            have[5] += cost
     return sorted(out.items())
 
 
@@ -107,13 +112,14 @@ def main(argv):
     serve.add_argument('--port', type=int, default=8765)
     serve.add_argument('--listen', default='127.0.0.1', help='the address to listen on; only this computer without it')
     serve.add_argument('--token-file', help='a file with the token every report has to come with')
-    show = sub.add_parser('totals', help='show the tokens by computer, account and model')
+    show = sub.add_parser('totals', help='show the tokens and their cost by computer, account and model')
     for s in (serve, show):
         s.add_argument('--file', default='reports.db')
     a = p.parse_args(argv)
     if a.command == 'totals':
         for (host, account, model), n in totals(open_file(a.file)):
-            print('%s  %s  %s  %d calls, %d input, %d output, %d cache write, %d cache read' % (host, account, model, *n))
+            cost = 'about %.2f USD' % n[5] + (', %d calls without a cost' % n[6] if n[6] else '')
+            print('%s  %s  %s  %d calls, %d input, %d output, %d cache write, %d cache read, %s' % (host, account, model, *n[:5], cost))
         return
     token = ''
     if a.token_file:

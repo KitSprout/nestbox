@@ -23,7 +23,8 @@ const readAgainMax = 6 * time.Hour
 // elsewhere, and a count of nothing would look like nothing used.
 var errNoCalls = errors.New("sessions had turns, and no transcript holds a call")
 
-// countTokens is the count of the tokens used from the hour from up to to, in the transcripts of the config folder the services use.
+// countTokens is the count of the tokens used from the hour from up to to, in the transcripts of the config folder the services use,
+// with their cost at the prices Claude Code keeps now.
 func (m *Module) countTokens(from, to time.Time) core.Count {
 	projects := filepath.Join(m.c.Layout().ConfigDir, "projects")
 	judged := to
@@ -38,7 +39,11 @@ func (m *Module) countTokens(from, to time.Time) core.Count {
 		reader = new(tokens.Reader) // a long period once: nothing of it is kept in memory
 	}
 	return func(ctx context.Context) ([]reportdoc.Counted, error) {
-		rows, own, err := reader.Count(ctx, projects, from, to)
+		prices, err := tokens.ReadPrices(m.c.Layout().GlobalConfig())
+		if err != nil {
+			m.c.Log().Info("sessions.prices", "the prices could not be read; the tokens are given without their cost", "error", err.Error())
+		}
+		rows, own, err := reader.Count(ctx, projects, from, to, prices)
 		switch {
 		case errors.Is(err, tokens.ErrForm):
 			return nil, logx.Code(err, "form_unknown")
@@ -51,7 +56,7 @@ func (m *Module) countTokens(from, to time.Time) core.Count {
 		for _, r := range rows {
 			out = append(out, reportdoc.Counted{Organization: r.Organization, Tokens: reportdoc.Tokens{
 				Hour: r.Hour.Format(time.RFC3339), Model: r.Model, Calls: r.Calls, Input: r.Input, Output: r.Output,
-				CacheWrite5m: r.CacheWrite5m, CacheWrite1h: r.CacheWrite1h, CacheRead: r.CacheRead}})
+				CacheWrite5m: r.CacheWrite5m, CacheWrite1h: r.CacheWrite1h, CacheRead: r.CacheRead, CostUSD: r.CostUSD}})
 		}
 		return out, nil
 	}

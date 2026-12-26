@@ -92,7 +92,7 @@ func TestThePermissionsNameEverythingTheReportHolds(t *testing.T) {
 		t.Errorf("described as needing nothing:\n%s", b.String())
 	}
 	for _, w := range []string{"every 1h", "where it likes", "this computer's name, system and time zone", "an id of this installation", "your user name", "e-mail address", "organisation",
-		"plan", "end of the sign-in", "versions", "usage", "by hour and model", "each folder's name", "restarts", "time offline or asleep", "Nothing of your conversations", "last seven days", "nestbox report"} {
+		"plan", "end of the sign-in", "versions", "usage", "by hour and model", "estimate of their cost", "each folder's name", "restarts", "time offline or asleep", "Nothing of your conversations", "last seven days", "nestbox report"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("it does not say %q:\n%s", w, b.String())
 		}
