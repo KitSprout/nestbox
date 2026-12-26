@@ -275,7 +275,8 @@ func (cv *session) heartbeats(every time.Duration) {
 
 // request runs the command for one request file and writes its answer. A
 // request named hook.<Event>.<name>.in runs the program as the hook of that
-// event instead. With turns, any other request is a turn: the prompt's
+// event instead, and one named run.<name>.in runs its content as a shell
+// command, as Claude Code's own tool for commands does. With turns, any other request is a turn: the prompt's
 // record and UserPromptSubmit before the command, the result's record and
 // Stop after its answer is written; a request named interrupted.<name>.in
 // is a turn that is interrupted, which fires no Stop.
@@ -293,6 +294,16 @@ func (cv *session) request(in string) {
 		cv.mu.Unlock()
 		answer := strings.TrimSuffix(in, ".in") + ".out"
 		if os.WriteFile(answer+".tmp", nil, 0o600) == nil {
+			_ = os.Rename(answer+".tmp", answer)
+		}
+		return
+	}
+	if strings.HasPrefix(base, "run.") {
+		cmd := exec.Command("/bin/sh", "-c", string(input))
+		cmd.Env = append(os.Environ(), s.Env...)
+		out, _ := cmd.CombinedOutput()
+		answer := strings.TrimSuffix(in, ".in") + ".out"
+		if os.WriteFile(answer+".tmp", out, 0o600) == nil {
 			_ = os.Rename(answer+".tmp", answer)
 		}
 		return

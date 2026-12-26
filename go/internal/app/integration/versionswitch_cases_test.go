@@ -1,0 +1,165 @@
+package integration
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"nestbox/internal/fsx"
+	"nestbox/internal/switchlog"
+)
+
+// The whole way from the last release of form 1: the warden hands the switch
+// on, the data is saved and converted while every service runs on, all services
+// restart once together, and nothing that was stored, said by a hook or sent
+// meanwhile is lost.
+func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web", "docs", "off")
+	lay := o.p.layout(o.home)
+	ci := addCI(t, o)
+	said := o.confirmAtTerminal("disable", "off", "--now")
+	if !eventually(func() bool { _, on := o.running()["off"]; return !on }) {
+		t.Fatalf("the folder turned off still runs: %s\n%s", said, o.logLines(`"off"`, "core.wait", "core.change"))
+	}
+	o.folders = []string{"web", "docs"}
+	o.look()
+	hookAs(t, o.session, o.pids["web"], "SessionStart", "s-web")
+	hookAs(t, o.session, o.pids["docs"], "SessionStart", "s-docs")
+	send := func(from, to, text string) string {
+		t.Helper()
+		out, isErr := toolText(t, ask(t, o.session, o.pids[from], fmt.Sprintf("send-%d", dropSeq.Add(1)),
+			call(1, "inbox_send", map[string]any{"to": to, "text": text}))[1])
+		if id := reMsg.FindString(out); id != "" && !isErr {
+			return id
+		}
+		t.Fatalf("send to %s: %s", to, out)
+		return ""
+	}
+	waiting := send("web", "docs", "look at the logs")
+	if err := os.WriteFile(ci.away, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	item := send("web", "extension:ci", "main")
+	if !within(commandTime, func() bool { return strings.Contains(o.command("inbox").stdout, "retry ") }) {
+		t.Fatalf("no retry in the list:\n%s", o.command("inbox").stdout)
+	}
+
+	before := map[string]map[string]string{"web": o.sessionStates("web"), "docs": o.sessionStates("docs")}
+
+	// The first step waits for the extensions' lock before it reads anything.
+	unlock, err := fsx.LockWithin(context.Background(), realClock, lay.ExtensionsLock(), patience)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.steerSwitch("convert/in the database hold")
+	j := o.prepare(nil)
+	o.handOver()
+	o.waitLocked()
+	o.sameServices("while the data is saved")
+	o.plantFormOne()
+	if r := o.command("status"); r.code != 4 || !strings.Contains(r.stderr, "nestbox is updating to "+newVersion+" (backup)") {
+		t.Errorf("status meanwhile: %s", r)
+	}
+	if r := o.command("version"); r.code != 0 || r.stdout != "nestbox "+oldVersion+" (switching to "+newVersion+": backup)\n" {
+		t.Errorf("version meanwhile: %s", r)
+	}
+	// A session that begins now is told by its hook, whose signal waits.
+	hookAs(t, o.session, o.pids["docs"], "SessionStart", "s-late")
+	if len(o.spooled()) == 0 {
+		t.Error("the hook's signal does not wait in the spool")
+	}
+	if text, isErr := toolText(t, ask(t, o.session, o.pids["web"], "meanwhile", call(1, "inbox_send", map[string]any{"to": "docs", "text": "lost?"}))[1]); !isErr ||
+		!strings.Contains(text, "nestbox is updating to "+newVersion) {
+		t.Errorf("a tool meanwhile: %q", text)
+	}
+	unlock()
+
+	o.waitHeld()
+	o.sameServices("while the data is converted")
+	if s := o.journal().Stage; s != switchlog.StageConvert {
+		t.Errorf("the stage is %s", s)
+	}
+	// What an extension sends now waits for the new version.
+	posted := make(chan result, 1)
+	go func() {
+		posted <- o.command("api", "send", "--from", "ci", "--reply-to", item, "--text", "from outside")
+	}()
+	o.steerSwitch("")
+	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	o.startedOnceOn(newVersion)
+
+	if r := o.command("version"); r.code != 0 || !strings.HasPrefix(r.stdout, "nestbox "+newVersion+"\n") {
+		t.Errorf("version after: %s", r)
+	}
+	if b, _ := os.ReadFile(lay.HostSettings()); string(b) != hostSettings {
+		t.Errorf("host.toml after:\n%s", b)
+	}
+	if r := <-posted; r.code != 0 || o.inboxState(reMsg.FindString(r.stdout)) != "unread" {
+		t.Errorf("api send of meanwhile: %s", r)
+	}
+	if s := o.inboxState(waiting); s != "unread" {
+		t.Errorf("the message that waited is %s", s)
+	}
+	doc, _, _ := o.statusJSON()
+	if f := folderStatus(doc, "off"); f == nil || f["state"] != "disabled" {
+		t.Errorf("the folder turned off: %v", f)
+	}
+	// The sessions of before ended while no warden ran: their hooks' signals say so.
+	for f, ids := range before {
+		for id := range ids {
+			o.waitState(f, id, "ended")
+		}
+	}
+	if !within(commandTime, func() bool { return len(o.spooled()) == 0 }) {
+		t.Errorf("the spool %q", o.spooled())
+	}
+	// The extension takes its message up again on the new version.
+	if err := os.Remove(ci.away); err != nil {
+		t.Fatal(err)
+	}
+	o.termAnswer = menuDown + "\r"
+	if out, code := o.onTerminal("extensions", "set", "ci"); code != 0 {
+		t.Fatalf("set: exit %d\n%s", code, out)
+	}
+	if !within(commandTime, func() bool { return o.inboxState(item) == "done" }) {
+		t.Errorf("the message to the extension is %s\n%s", o.inboxState(item), o.logLines("inbox.handover"))
+	}
+	if n := len(o.recordedEvents("nestbox_rolled_back")) + len(o.recordedEvents("state_restored")); n != 0 {
+		t.Errorf("events of a switch that succeeded: %s", o.command("events", "--all"))
+	}
+	if sets, _ := filepath.Glob(o.data("state", "backups", "set-*")); len(sets) != 1 || filepath.Base(sets[0]) != j.Set {
+		t.Errorf("the sets kept: %q", sets)
+	}
+	o.sys.down()
+}
+
+// ciExt is an extension that takes messages; while the file away is there it
+// cannot reach the outside.
+type ciExt struct{ dir, away string }
+
+func addCI(t *testing.T, o *older) ciExt {
+	t.Helper()
+	c := ciExt{dir: filepath.Join(o.home, "ci"), away: filepath.Join(o.home, "away")}
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"nestbox-extension.json": `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "build and report",
+			"messages": {"subscribe": [{"kind": "message", "run": ["./take.sh"]}]}}`,
+		"take.sh": fmt.Sprintf("#!/bin/sh\n[ -e '%s' ] && { echo 'no network' >&2; exit 6; }\ncat > item.json\n", c.away),
+	} {
+		if err := os.WriteFile(filepath.Join(c.dir, name), []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o.termAnswer = "\r"
+	defer func() { o.termAnswer = "" }()
+	if out, code := o.onTerminal("extensions", "add", c.dir); code != 0 || !strings.Contains(out, "ci was added") {
+		t.Fatalf("add: exit %d\n%s", code, out)
+	}
+	return c
+}
