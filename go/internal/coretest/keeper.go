@@ -197,6 +197,8 @@ func (k *FakeKeeper) take(m ipc.Message) {
 			}
 		}
 		ack(nil)
+	case ipc.TypeSwitch: // it takes the switch; the journal is left alone and the warden runs on
+		ack(nil)
 	default:
 		ack(nil)
 	}
