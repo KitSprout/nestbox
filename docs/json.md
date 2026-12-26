@@ -593,13 +593,15 @@ List whom a session can write to: this host's folders, then each inbox extension
 
 Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service.
 
+An install that ran gives this answer also when it failed: exit code 1, or 4 when the version is in place and nestbox does not answer. An object with `error` stands for an install that did not begin: a command line that is not one this version takes, an installed extension with the name of one of its commands, or a host whose places cannot be worked out.
+
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
-| `outcome` | installed, already_installed, needs_login or failed | by default | installed: this version is in place, or its switch is handed on to nestbox's own start; already_installed: nothing was to be done; needs_login: the login was not made; failed. An install that failed gives this answer too, not an error object |
+| `outcome` | installed, already_installed, needs_login or failed | by default | installed: this version is in place, or its switch is handed on to nestbox's own start; already_installed: nothing was to be done; needs_login: the login was not made; failed |
 | `version` | text | by default | the version that was installed |
 | `from` | text or null | by default | the version before, where another one was in place |
 | `stage` | text or null | by default | the stage of the change of version that failed, or in which it was handed on: fetch, check, backup, convert, keeper or start |
-| `code` | text or null | by default | why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed or cut_off |
+| `code` | text or null | by default | why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off or cancelled |
 | `detail` | text or null | by default | why it failed, in words |
 | `log` | text or null | by default | the log file that says more |
 | `extensions` | list | by default | the installed extensions that do not run on this version |

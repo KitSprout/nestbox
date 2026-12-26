@@ -60,7 +60,7 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 			return api.ExitError, "", err
 		}
 		cfg.Terminal = realTerminal(stdin, stdout)
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		ctx, stop := signal.NotifyContext(context.Background(), endSignals()...)
 		defer stop()
 		code, err := runSetupStep(ctx, cfg, name, opts)
 		if held != nil {
@@ -68,6 +68,17 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 		}
 		return code, "", err
 	}
+}
+
+// endSignals are the signals on which a run ends in good order: an install that
+// changes the version puts everything back first. A run that is to outlive its
+// terminal ignores the one of its end.
+func endSignals() []os.Signal {
+	end := []os.Signal{syscall.SIGINT, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		end = append(end, syscall.SIGHUP)
+	}
+	return end
 }
 
 // setupStream is where the steps' lines go on a stream: on a styled terminal
