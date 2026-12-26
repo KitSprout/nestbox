@@ -209,6 +209,7 @@ Each entry of `subscribe` is `{kind, run, from?, label?, timeout?}`. Nestbox run
 | `message` | a message a session sent to it, with Nestbox's tool `inbox_send` and the address `extension:<name>`. The tool shows Claude the extension's `brief`, so say there what a message to it should hold |
 | `reply` | a session's reply to a message of its own |
 | `status` | how a message of its own ended: `skipped`, `expired`, or `done` without a reply |
+| `state` | for an [inbox extension](#inbox-extensions), a change of state of a message it brought in |
 
 `from` (a folder's short name or a session's address) and `label` narrow an entry, each a value or a list. A message no entry takes is refused when it is sent, and the sender is told what the extension takes; a reply or a status no entry takes is not handed over.
 
@@ -239,6 +240,45 @@ Fields are only added. The environment is that of a folder's service, with its P
 At the end of its time the program and all it started get SIGTERM, and SIGKILL as soon as the program has ended, at the latest five seconds later.
 
 **An item can be handed over twice**, after an error, at the end of its time or when Nestbox was restarted during the run; after a restart the first run may still be going on. When a second run would do harm, note the `id` before you begin; `jobs` shows how: it notes the item, keeps the answer, and a second time only sends the answer again.
+
+## Inbox extensions
+
+An inbox extension carries the inbox's messages to people elsewhere and brings theirs back, through a service of its own. Sessions do all their message work with the inbox's tools: they write to `person:<name>` with `inbox_send`, list whom they can write to with `inbox_targets`, read and answer a person's message as any other. The extension only relays. Without one installed none of this runs and `person:` is named nowhere. [`examples/extensions/relay`](../examples/extensions/relay) is one, with a shared folder standing in for the server.
+
+Its manifest has `inbox` beside `messages`, whose `subscribe` holds an entry of `kind` `message` (what is sent through it) and one of `kind` `reply` (a session's answer to a person); `state` is optional:
+
+```json
+"messages": {
+  "subscribe": [
+    { "kind": "message", "run": ["python3", "./src/relay.py", "take"] },
+    { "kind": "reply", "run": ["python3", "./src/relay.py", "take"] },
+    { "kind": "state", "run": ["python3", "./src/relay.py", "take"] }
+  ]
+},
+"inbox": { "kinds": ["person"], "max_text_kb": 32, "sender": ["title", "device"] }
+```
+
+| Field | Holds |
+| --- | --- |
+| `kinds` | the kinds of target it carries to; `person` |
+| `max_text_kb` | its own limit of a message's text, at most the host's `messaging.max_body_kb`; a longer message is refused when it is sent |
+| `sender` | the fields of a person it fills in, of `account_id`, `title`, `mail`, `device`, `host`, `sent_at`; shown at `add` and by `nestbox extensions -v` |
+
+**People.** It registers whom it reaches with `nestbox api people`, the whole list on standard input, `{"people": [{"name": "amy", "title": "Amy", "folders": ["docs"]}]}`, at its start and whenever the list changes. A name has letters, digits, `.`, `_` and `-`, at most 64 characters. A session writes to `person:amy`, or `person:amy/docs` for one of their folders, which is passed on as written. A name two inbox extensions register is refused as ambiguous. Who may write to people is its row `Claude can send it messages` in the menu.
+
+**A message to a person** is handed over as an item of `kind` `message` with `to` `person:<name>[/<folder>]`; a session's answer to a person's message as one of `kind` `reply`, with the person's own id of the message in `source_msg_id`. The send does not wait for it. The extension says how far a message has come with `nestbox api progress --id <id> --state <state> [--note <text>]`, the state one of `held`, `delivered`, `read`, `done`, `answered` and `failed`, in any order, the last kept; until then it is `held`. The sending session sees it with `inbox_sent_status`; it is never brought into a conversation.
+
+**A person's message** is written with `nestbox api send --person '{"name": "amy", "title": "Amy", "device": "laptop"}'`, or the field `person` of the JSON on standard input, `name` required and registered or not; `--id` takes the other side's id. `--to` names the folder the person chose; without it the inbox's rules choose one. Lists show it from `person:amy` with the title "Amy (via relay, laptop)"; how it comes in is what the user chose for the extension's messages. The person's answer to a message sent to them is written with `--reply-to <id>`, the id of that message on this host.
+
+**State changes.** With an entry of `kind` `state`, each change of a message it brought in, to `read`, `in_progress`, `done`, `skipped`, `expired` or `deleted`, is handed over as an item with `reply_to` the message, its `source_msg_id` and the new `state`. Such a message never gets a `status` item.
+
+What it has to do:
+
+- Take an item at once into a queue of its own and exit 0; 7 only when it cannot keep it, since a waiting item holds back those behind it.
+- Lose no message: what the inbox refuses, such as a folder that is not there, is written again without `--to`, with a line saying so.
+- Relay and nothing more: delivery into sessions, names and states are the inbox's; commands of its own are for the terminal (`change`). Groups, members and accounts stay on its side.
+
+When it is removed its people go, its items not yet taken are skipped, the messages it brought in stay, and an answer to one of them is refused.
 
 ## The report of this computer
 
