@@ -215,7 +215,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
-	set := settingsOrDefaults(lay, nil)
+	set := installSettings(lay)
 	addWait := folders.AddWait(set)
 	hostname, _ := os.Hostname()
 	return setup.Config{
@@ -224,6 +224,6 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write, WriteMarket: plugin.WriteMarket,
 		Claude: func(exe string, env []string) (claudecli.Claude, error) { return claudecli.New(exe, env, clk, nil) },
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(),
-		TerminalLookPath: proc.TerminalLookPath,
+		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
 	}, nil
 }

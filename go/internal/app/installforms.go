@@ -1,0 +1,121 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/decl"
+	"nestbox/internal/layout"
+	"nestbox/internal/releases"
+	"nestbox/internal/settings"
+	"nestbox/internal/setup"
+)
+
+// installForms looks at the forms of the data on this host for install. The
+// data is of the version bin/nestbox names, since that link moves only with
+// the data; one before the oldest version this program converts from is too
+// old, also where its forms have the same numbers.
+func installForms(lay layout.Layout) func(context.Context) (setup.DataForms, error) {
+	return func(context.Context) (setup.DataForms, error) {
+		forms := hostForms(lay)
+		if those := forms.TooNew(); len(those) > 0 {
+			by := ""
+			for _, f := range those {
+				if f.WrittenBy != "" {
+					by = f.WrittenBy
+				}
+			}
+			return setup.DataForms{State: setup.DataTooNew, Forms: dataFormsOf(those), By: by}, nil
+		}
+		first := ConvertsFrom()
+		if those := forms.TooOld(); len(those) > 0 {
+			return setup.DataForms{State: setup.DataTooOld, Forms: dataFormsOf(those), By: first}, nil
+		}
+		if forms.NeedConversion() {
+			if v := linkedVersion(lay); releases.ValidVersion(v) && releases.ValidVersion(first) && releases.Compare(v, first) < 0 {
+				return setup.DataForms{State: setup.DataTooOld, By: first}, nil
+			}
+			return setup.DataForms{State: setup.DataOlder}, nil
+		}
+		return setup.DataForms{}, nil
+	}
+}
+
+func dataFormsOf(those decl.HostForms) []setup.DataForm {
+	var out []setup.DataForm
+	for _, f := range those {
+		out = append(out, setup.DataForm{Name: f.Name, Have: f.Form, Reads: f.Reads})
+	}
+	return out
+}
+
+// linkedVersion is the version whose program bin/nestbox names, "" for none.
+func linkedVersion(lay layout.Layout) string {
+	link, err := os.Readlink(lay.Bin())
+	if err != nil {
+		return ""
+	}
+	v := filepath.Base(filepath.Dir(link))
+	if lay.NestboxExe(v) != link {
+		return ""
+	}
+	return v
+}
+
+// installSetSize is how many bytes the copy made before a conversion holds.
+func installSetSize(lay layout.Layout) func(context.Context) (int64, error) {
+	return func(context.Context) (int64, error) {
+		s := &switching{lay: lay, clk: clock.Real(), version: version, decls: programDecls()}
+		files, err := s.dataFiles()
+		if err != nil {
+			return 0, err
+		}
+		var size int64
+		for _, p := range files {
+			if fi, err := os.Stat(s.place(p)); err == nil {
+				size += fi.Size()
+			}
+		}
+		for _, p := range []string{lay.DB(), lay.DB() + "-wal"} {
+			if fi, err := os.Stat(p); err == nil {
+				size += fi.Size()
+			}
+		}
+		return size, nil
+	}
+}
+
+// installSettings are the settings install works with before it converts
+// anything: those in force on this host, read in their earlier form too, and
+// the defaults where they cannot be read.
+func installSettings(lay layout.Layout) *settings.Set {
+	reg, err := programRegistry()
+	if err != nil {
+		return nil
+	}
+	copies, raw, err := confirmedFiles(lay)
+	if err == nil {
+		for _, m := range []map[settings.File][]byte{copies, raw} {
+			for f, b := range m {
+				for form, ferr := settings.FormatOf(b); ferr == nil && form < settings.FormatVersion; form, ferr = settings.FormatOf(b) {
+					if form == 0 {
+						form = 1
+					}
+					next, cerr := settings.Convert(b, form)
+					if cerr != nil {
+						break
+					}
+					b = next
+				}
+				m[f] = b
+			}
+		}
+		if set, _ := reg.ParseOver(copies, raw); set != nil {
+			return set
+		}
+	}
+	set, _ := reg.Parse(nil)
+	return set
+}
