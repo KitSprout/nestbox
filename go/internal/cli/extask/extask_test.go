@@ -146,3 +146,55 @@ func TestAnUnchangedTextIsKeptAsItWasEvenWhenItLooksLikeAPath(t *testing.T) {
 		t.Errorf("%v %+v", ok, a.Settings)
 	}
 }
+
+func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
+	m, err := extension.Parse([]byte(`{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
+		"service": {"run": ["sh"]}}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	menuOf := func(service bool, keys string) (Answers, bool, string) {
+		var drawn strings.Builder
+		k := Asker{Home: "/home/u", Keys: strings.NewReader(keys), Screen: textfmt.NewScreen(&drawn, 80), Service: service}
+		x := &extension.Installed{Name: "pinger", Manifest: m}
+		a, ok := k.Menu("pinger", m, x)
+		return a, ok, regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`).ReplaceAllString(drawn.String(), "")
+	}
+	a, ok, drawn := menuOf(true, enter+down+enter+down+enter)
+	if !ok || a.ServiceOff == nil || !*a.ServiceOff || !strings.Contains(drawn, "Runs its background service  yes") ||
+		!strings.Contains(drawn, "Does its background service run?") {
+		t.Fatalf("%v %+v\n%s", ok, a, drawn)
+	}
+	if rows := (Asker{}).Rows(m, a); len(rows) != 1 || rows[0] != [2]string{"Runs its background service", "no"} {
+		t.Errorf("rows %v", rows)
+	}
+	if a, _, drawn := menuOf(false, enter); a.ServiceOff != nil || strings.Contains(drawn, "background service") {
+		t.Errorf("a menu that does not ask shows it: %+v\n%s", a, drawn)
+	}
+	var out strings.Builder
+	Describe(textfmt.New(&out, textfmt.Plain, 100), "pinger", extension.Source{Kind: extension.FromFolder}, m, nil, "~/pinger", "",
+		func(extension.Command) string { return "" })
+	if !strings.Contains(out.String(), "A background service runs all the time and starts with nestbox.") ||
+		strings.Contains(out.String(), "none needed") {
+		t.Errorf("add shows:\n%s", out.String())
+	}
+}
+
+func TestAnUpdateThatBringsABackgroundServiceAsks(t *testing.T) {
+	old := manifest(t, notesSettings)
+	m, err := extension.Parse([]byte(`{"interface": 1, "name": "notes", "version": "1.1.0", "brief": "keep notes",
+		"settings": [`+notesSettings+`], "commands": [{"name": "add", "kind": "action", "brief": "add a note", "run": ["sh"]}],
+		"service": {"run": ["sh"]}}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &extension.Installed{Name: "notes", Manifest: old, Record: extension.Record{Settings: map[string]string{"dir": "/home/u/n"},
+		Allowed: map[string]extension.Allowed{"add": Everywhere}}}
+	if _, _, _, _, asks := Carry(x, m); !asks || !GainsService(x, m) {
+		t.Error("a service it did not have is not asked for")
+	}
+	y := &extension.Installed{Name: "notes", Manifest: m, Record: x.Record}
+	if _, _, _, _, asks := Carry(y, m); asks || GainsService(y, m) {
+		t.Error("a service it had is asked for again")
+	}
+}

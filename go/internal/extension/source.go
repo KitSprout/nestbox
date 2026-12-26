@@ -96,7 +96,7 @@ func Remove(lay layout.Layout, name string) error {
 	}
 	err := errors.Join(os.RemoveAll(lay.ExtensionSecrets(name)), os.RemoveAll(lay.ExtensionVersion(name, "")),
 		os.RemoveAll(lay.ExtensionDataPrev(name)), os.RemoveAll(lay.ExtensionLock(name)), os.RemoveAll(lay.ExtensionFailure(name)),
-		os.RemoveAll(lay.ExtensionReport(name)))
+		os.RemoveAll(lay.ExtensionReport(name)), os.RemoveAll(lay.ExtensionService(name)))
 	if !Data(lay, name) {
 		err = errors.Join(err, os.RemoveAll(lay.Extension(name)))
 	}

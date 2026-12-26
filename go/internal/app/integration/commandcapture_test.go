@@ -240,7 +240,7 @@ func capTable() []capForm {
 		{name: "report send", runs: []capRun{termExit([]int{exitError}, "report", "send", "notes", "--since", "1d"),
 			termExit([]int{exitError}, "report", "send", "notes", "--json"),
 			failing([]int{exitNotHere}, "report", "send", "notes")}},
-		{name: "extensions", runs: join(levels("extensions"), []capRun{plain("extensions", "-q"), plain("notes", "list"),
+		{name: "extensions", runs: join(levels("extensions"), []capRun{plain("extensions", "-q"), plain("extensions", "-v"), plain("notes", "list"),
 			plain("notes", "list", "--json"), plain("help"),
 			failing([]int{exitNotHere}, "notes", "add", "x"), term("notes", "add", "x", "--title", "one"),
 			plain("notes", "show", "one", "--json"), failing([]int{exitError}, "notes", "show", "two"),
@@ -635,11 +635,11 @@ func stageCapture(t *testing.T) *capStage {
 		}
 		return reMsg.FindString(text)
 	}
-	first := send(webPID, "send-1", map[string]any{"to": s.entryAddr, "body": "please look at the logs of the web build"}, "send")
+	first := send(webPID, "send-1", map[string]any{"to": s.entryAddr, "text": "please look at the logs of the web build"}, "inbox_send")
 	hookAs(t, session, entryPID, "UserPromptSubmit", "s-entry")
-	send(entryPID, "reply-1", map[string]any{"id": first, "body": "the logs are clean"}, "reply")
-	send(docsPID, "send-2", map[string]any{"to": s.webAddr, "body": "a second message, for the inbox"}, "send")
-	send(docsPID, "send-3", map[string]any{"to": s.webAddr, "body": "a third message, to delete"}, "send")
+	send(entryPID, "reply-1", map[string]any{"id": first, "text": "the logs are clean"}, "inbox_reply")
+	send(docsPID, "send-2", map[string]any{"to": s.webAddr, "text": "a second message, for the inbox"}, "inbox_send")
+	send(docsPID, "send-3", map[string]any{"to": s.webAddr, "text": "a third message, to delete"}, "inbox_send")
 
 	// Claude Code settings at several levels, which the settings screens
 	// combine: the user settings, web's local and shared files (a mode
@@ -677,7 +677,7 @@ func stageCapture(t *testing.T) *capStage {
 
 	// A message the scope refuses: a record, and its content kept.
 	m.confirmAtTerminal("settings", "set", "folder.messaging.scope", `"folder"`, "--folder", "web")
-	text, isErr := toolText(t, ask(t, session, webPID, "send-4", call(1, "send", map[string]any{"to": "docs", "body": "hello docs"}))[1])
+	text, isErr := toolText(t, ask(t, session, webPID, "send-4", call(1, "inbox_send", map[string]any{"to": "docs", "text": "hello docs"}))[1])
 	if !isErr {
 		t.Fatalf("the scope did not refuse the message: %q", text)
 	}

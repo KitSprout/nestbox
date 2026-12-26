@@ -22,7 +22,7 @@ func talkOf(id string, hours int, tokens int64) core.Talk {
 // host is a plan's world with every given session idle in Claude Code's own
 // records, the setting at 12 hours.
 func host(sessions ...string) world {
-	w := world{now: t0, after: 12 * time.Hour, retry: retry, open: map[string]claudecli.OpenSession{}, takes: func(string, string) bool { return true }}
+	w := world{now: t0, on: true, after: 12 * time.Hour, wait: 5 * time.Minute, retry: retry, open: map[string]claudecli.OpenSession{}, takes: func(string, string) bool { return true }}
 	for _, s := range sessions {
 		w.open["l-"+s] = claudecli.OpenSession{ID: "l-" + s, Status: claudecli.SessionIdle, Socket: "/s/" + s}
 	}
@@ -104,7 +104,7 @@ func TestTheSessionAskedIsAnIdleOneTheMessageComesInto(t *testing.T) {
 		{"that one busy", host("b", "c"), own, []core.Talk{a, b, c}, "c", time.Time{}},
 		{"only one takes it, and that is busy", host("b"), to("m", "a"), []core.Talk{a, b}, "", t0.Add(time.Minute)},
 		{"idle for Claude Code but not for nestbox", host("a"), to("m", "a"), []core.Talk{change(a, func(t *core.Talk) { t.Idle = false })}, "", t0.Add(time.Minute)},
-		{"the line not let in", world{now: t0, after: 12 * time.Hour, retry: retry, open: host("a").open, takes: func(_, mode string) bool { return mode != "bypassPermissions" }},
+		{"the line not let in", world{now: t0, on: true, after: 12 * time.Hour, retry: retry, open: host("a").open, takes: func(_, mode string) bool { return mode != "bypassPermissions" }},
 			to("m", "a"), []core.Talk{change(a, func(t *core.Talk) { t.Mode = "bypassPermissions" })}, "", time.Time{}},
 		{"held back there, due in the other", host("a", "b"), Message{ID: "m", Takers: []Taker{{Session: "b", From: t0.Add(time.Hour)}, {Session: "a"}}},
 			[]core.Talk{a, b}, "a", time.Time{}},
@@ -211,5 +211,128 @@ func TestTheSessionOfALostBoxIsAskedAgainItself(t *testing.T) {
 	f := folderPlan{messages: []Message{to("m", "b")}, talks: []core.Talk{b}, rows: []row{{"m", "b", t0.Add(-20 * time.Hour), stageShown}}}
 	if q, _, _ := host("b").plan(f); q == nil || q.session != "b" {
 		t.Fatalf("%+v", q)
+	}
+}
+
+// auto is a message an item with when auto lets in at from.
+func auto(id string, from time.Time, sessions ...string) Message {
+	m := Message{ID: id}
+	for _, s := range sessions {
+		m.Takers = append(m.Takers, Taker{Session: s, Auto: from})
+	}
+	return m
+}
+
+func TestAnAutomaticTurnStartsInAnIdleSessionOnceTheUserHasBeenSilentForTheWait(t *testing.T) {
+	minutes := func(id string, n int) core.Talk {
+		tk := talkOf(id, 0, 0)
+		tk.Said = t0.Add(-time.Duration(n) * time.Minute)
+		return tk
+	}
+	busy := minutes("a", 10)
+	busy.Idle = false
+	closed := minutes("a", 10)
+	closed.Open = false
+	for _, c := range []struct {
+		name    string
+		f       folderPlan
+		session string
+		look    time.Time
+	}{
+		{"silent for 10 minutes", folderPlan{messages: []Message{auto("m", t0, "a")}, talks: []core.Talk{minutes("a", 10)}}, "a", time.Time{}},
+		{"spoke 2 minutes ago", folderPlan{messages: []Message{auto("m", t0, "a")}, talks: []core.Talk{minutes("a", 2)}}, "", t0.Add(3 * time.Minute)},
+		{"spoke in another session of the folder", folderPlan{messages: []Message{auto("m", t0, "a")},
+			talks: []core.Talk{minutes("a", 10), minutes("b", 1)}}, "", t0.Add(4 * time.Minute)},
+		{"busy: after its turn", folderPlan{messages: []Message{auto("m", t0, "a")}, talks: []core.Talk{busy}}, "", t0.Add(retry)},
+		{"no session open: the next turn", folderPlan{messages: []Message{auto("m", t0, "a")}, talks: []core.Talk{closed}}, "", time.Time{}},
+		{"gathered until the half hour", folderPlan{messages: []Message{auto("m", t0.Add(25*time.Minute), "a")},
+			talks: []core.Talk{minutes("a", 10)}}, "", t0.Add(25 * time.Minute)},
+		{"a reply starts nothing", folderPlan{messages: []Message{{ID: "m", Quiet: true, Takers: []Taker{{Session: "a", Auto: t0}}}},
+			talks: []core.Talk{minutes("a", 10)}}, "", time.Time{}},
+		{"an item at the next turn only starts nothing", folderPlan{messages: []Message{to("m", "a")},
+			talks: []core.Talk{minutes("a", 10)}}, "", time.Time{}},
+	} {
+		d, look, needs := host("a", "b").automatic(c.f, runs{})
+		got := ""
+		if d != nil {
+			got = d.session
+		}
+		if got != c.session || !look.Equal(c.look) || needs {
+			t.Errorf("%s: %q, look %v, needs %v; want %q, look %v", c.name, got, look, needs, c.session, c.look)
+		}
+	}
+}
+
+func TestAnAutomaticTurnBringsInAllThatWaitsButRepliesAndRunsOneAtATimeTwentyAnHour(t *testing.T) {
+	f := folderPlan{messages: []Message{auto("m1", t0, "a"), to("m2", "a"), {ID: "m3", Quiet: true, Takers: []Taker{{Session: "a"}}}},
+		talks: []core.Talk{talkOf("a", 1, 0)}}
+	d, _, _ := host("a").automatic(f, runs{})
+	if d == nil || !slices.Equal(d.messages, []string{"m1", "m2"}) || d.socket != "/s/a" {
+		t.Fatalf("%+v", d)
+	}
+	if d, look, _ := host("a").automatic(f, runs{busy: true, until: t0.Add(time.Hour)}); d != nil || !look.Equal(t0.Add(time.Hour)) {
+		t.Errorf("while one runs: %+v, look %v", d, look)
+	}
+	var started []time.Time
+	for i := range TurnsPerHour {
+		started = append(started, t0.Add(-59*time.Minute+time.Duration(i)*time.Minute))
+	}
+	if d, look, _ := host("a").automatic(f, runs{started: started}); d != nil || !look.Equal(t0.Add(time.Minute)) {
+		t.Errorf("twenty in the hour: %+v, look %v", d, look)
+	}
+	if until := Limited(started, t0); !until.Equal(t0.Add(time.Minute)) {
+		t.Errorf("limited until %v", until)
+	}
+	if d, _, _ := host("a").automatic(f, runs{started: started[1:]}); d == nil {
+		t.Error("nineteen in the hour: none started")
+	}
+	if d, _, _ := host("a").automatic(f, runs{started: started}); d != nil {
+		t.Error("past the limit one started")
+	}
+}
+
+func TestAskFirstAsksAtOnceWhateverTheSettingButNotAboutAReply(t *testing.T) {
+	w := host("a")
+	w.on = false
+	spoke := talkOf("a", 0, 0)
+	spoke.Said = t0.Add(-time.Minute)
+	ask := Message{ID: "m", Takers: []Taker{{Session: "a", Ask: t0}}}
+	if q, _, _ := w.plan(folderPlan{messages: []Message{ask}, talks: []core.Talk{spoke}}); q == nil || q.session != "a" {
+		t.Errorf("not asked: %+v", q)
+	}
+	later := Message{ID: "m", Takers: []Taker{{Session: "a", Ask: t0.Add(30 * time.Minute)}}}
+	if q, look, _ := w.plan(folderPlan{messages: []Message{later}, talks: []core.Talk{spoke}}); q != nil || !look.Equal(t0.Add(30*time.Minute)) {
+		t.Errorf("gathered: %+v, look %v", q, look)
+	}
+	quiet := Message{ID: "m", Quiet: true, Takers: []Taker{{Session: "a", Ask: t0}}}
+	if q, look, _ := w.plan(folderPlan{messages: []Message{quiet}, talks: []core.Talk{spoke}}); q != nil || !look.IsZero() {
+		t.Errorf("a reply asked about: %+v, look %v", q, look)
+	}
+	if q, _, _ := w.plan(folderPlan{messages: []Message{to("m", "a")}, talks: []core.Talk{talkOf("a", 13, 0)}}); q != nil {
+		t.Error("asked by the silence with the setting off")
+	}
+	if _, ok := w.due(folderPlan{messages: []Message{ask}, talks: []core.Talk{spoke}}, "a"); !ok {
+		t.Error("the turn of the question finds nothing due")
+	}
+	if got := Span(12 * time.Minute); got != "12 minutes" {
+		t.Errorf("span %q", got)
+	}
+}
+
+func TestAnAutomaticTurnWaitsForWorkAnywhereInTheFolder(t *testing.T) {
+	quiet := talkOf("a", 1, 0)
+	// A message to a alone, the user typing in b a minute ago.
+	typing := talkOf("b", 0, 0)
+	typing.Said = t0.Add(-time.Minute)
+	toA := Message{ID: "m", Session: "a", Takers: []Taker{{Session: "a", Auto: t0}}}
+	if d, look, _ := host("a", "b").automatic(folderPlan{messages: []Message{toA}, talks: []core.Talk{quiet, typing}}, runs{}); d != nil ||
+		!look.Equal(t0.Add(4*time.Minute)) {
+		t.Errorf("the user works in another session: %+v, look %v", d, look)
+	}
+	// A session opened a minute ago, after an hour's silence, before a word.
+	opened := core.Talk{ID: "b", LocalID: "l-b", Open: true, Idle: true, Started: t0.Add(-time.Minute)}
+	if d, look, _ := host("a", "b").automatic(folderPlan{messages: []Message{auto("m", t0, "a", "b")}, talks: []core.Talk{quiet, opened}}, runs{}); d != nil ||
+		!look.Equal(t0.Add(4*time.Minute)) {
+		t.Errorf("a session just opened: %+v, look %v", d, look)
 	}
 }

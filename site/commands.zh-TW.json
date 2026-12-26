@@ -568,8 +568,8 @@
     "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話處理它，或由你標記。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
   },
   "inbox/details/2": {
-    "en": "NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
-    "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息：`next turn` 是有訂閱，你下次在那裡說話時送進對話；`new session` 是送進下一個新對話；`after` 加上時間，是訂閱要等到那個時間才送；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。空白表示訊息會等到有人查詢，或等到有訂閱的對話重新開啟。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
+    "en": "NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a line under the list says so. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
+    "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息：`next turn` 是有訂閱，你下次在那裡說話時送進對話；`new session` 是送進下一個新對話；`after` 加上時間，是訂閱要等到那個時間才送；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。`when` 為 `auto` 的訂閱會自行送進的訊息，同樣顯示 `next turn`；資料夾在一小時內已達 20 個這種回合的上限時，清單下方會有一行說明。空白表示訊息會等到有人查詢，或等到有訂閱的對話重新開啟。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
   },
   "inbox/details/3": {
     "en": "Ended messages are deleted after `inbox.finished_retention`.",
@@ -1204,16 +1204,28 @@
     "to": "列出已安裝的擴充功能：自成一體、為 Nestbox 增加指令的程式，用 nestbox <name> <command> 執行。nestbox help <name> 顯示其中一個的指令。"
   },
   "extensions/details/1": {
-    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, or when a message or a report was not taken, which holds up nothing else; the reason says which.",
-    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、某個指令因為需要較新的 Nestbox 而關閉時，或有訊息或報告沒能交給它時，狀態是 `problem`；最後一種不影響其他部分。原因欄會說明是哪一種。"
+    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, when a message or a report was not taken, or when its background service ended 3 times in a row within 10 minutes of its start, which holds up nothing else; the reason says which.",
+    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、某個指令因為需要較新的 Nestbox 而關閉時、有訊息或報告沒能交給它時，或它的背景服務連續 3 次在啟動後 10 分鐘內結束時，狀態是 `problem`；後兩種不影響其他部分。原因欄會說明是哪一種。"
+  },
+  "extensions/details/2": {
+    "en": "The service column is `running`, `starting`, `restarting` (between a run that ended and the next), `off` (turned off in `nestbox extensions set`), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.",
+    "to": "SERVICE 欄是 `running`、`starting`、`restarting`（上一次執行結束、下一次還沒開始）、`off`（在 `nestbox extensions set` 關閉），沒有背景服務的擴充功能則是 `-`。背景服務隨 Nestbox 啟動，每次結束後都會再啟動。"
   },
   "extensions/list": {
-    "en": "A list with the columns NAME, VERSION, STATE, REASON, DESCRIPTION; `-q` prints only the names, one per line.",
-    "to": "清單的欄位是 NAME, VERSION, STATE, REASON, DESCRIPTION；`-q` 只印出名稱，一行一個。"
+    "en": "A list with the columns NAME, VERSION, STATE, SERVICE, REASON, DESCRIPTION; `-q` prints only the names, one per line.",
+    "to": "清單的欄位是 NAME, VERSION, STATE, SERVICE, REASON, DESCRIPTION；`-q` 只印出名稱，一行一個。"
   },
   "extensions/examples/1": {
     "en": "List the installed extensions and whether each can be used.",
     "to": "列出已安裝的擴充功能，以及各自能不能使用。"
+  },
+  "extensions/options/-v": {
+    "en": "add each background service's last lines, or how it last ended",
+    "to": "加上每個背景服務最後幾行輸出，或它上次如何結束"
+  },
+  "extensions/examples/2": {
+    "en": "Add, for each background service, since when it runs and its last lines, or how it last ended.",
+    "to": "另外列出每個背景服務從何時開始執行和最後幾行輸出，或它上次如何結束。"
   },
   "extensions add/help": {
     "en": "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0); a name alone is one that nestbox extensions available lists.",
@@ -1255,6 +1267,10 @@
     "en": "Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place and is not updated. It needs a terminal of your own.",
     "to": "抓取從網址加入的擴充功能的最高版本標籤，通過檢查後就切換過去；設定和 Claude 可以執行的動作都會沿用，選單只問新版本新增的部分。資料會先複製一份，所以 --back 可以回到上一版，資料也回到當時的樣子；新版本的資料則成為那份副本，下次更新時會被取代。從資料夾加入的直接在原處執行，不會更新。這個指令要在你自己的終端機執行。"
   },
+  "extensions update/details/1": {
+    "en": "An extension's background service is stopped before its data is copied or swapped, and started again after; when it cannot be stopped, the version in use stays.",
+    "to": "複製或交換資料前，會先停止擴充功能的背景服務，完成後再啟動；無法停止時，維持目前使用的版本。"
+  },
   "extensions update/options/--back": {
     "en": "with an extension's name: go back to the version before the last update, with its data as it was then",
     "to": "要寫擴充功能的名稱：回到上次更新前的版本，資料也回到當時的樣子"
@@ -1271,13 +1287,17 @@
     "en": "Show the menu of an extension's settings and of what Claude may run, with their present values; Enter on its Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a terminal of your own.",
     "to": "顯示擴充功能的設定與 Claude 可以執行哪些動作的選單，附上目前的值；在「Save」那一列按 Enter 就保存修改。在這裡改了資料夾，舊資料夾裡已有的檔案不會搬過去。這個指令要在你自己的終端機執行。"
   },
+  "extensions set/details/1": {
+    "en": "For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.",
+    "to": "有背景服務的擴充功能，選單裡有 `Runs its background service` 這一列：選 `no` 會停止服務，並且在重新啟動與更新後都保持停止，直到改回 `yes`。保存選單時，正在執行的服務會重新啟動。"
+  },
   "extensions set/examples/1": {
     "en": "Change the settings of notes in a menu.",
     "to": "用選單修改 notes 的設定。"
   },
   "extensions remove/help": {
-    "en": "Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched.",
-    "to": "回答 yes 或 no 後移除擴充功能：它的指令、設定以及 Claude 可以執行的動作都會移除。Nestbox 替它保存的資料會留著，用同一個名稱再加入時會繼續使用，但上次更新前的那份資料副本不會留下；它所在的資料夾不會被動到。"
+    "en": "Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched. Its background service is stopped.",
+    "to": "回答 yes 或 no 後移除擴充功能：它的指令、設定以及 Claude 可以執行的動作都會移除。Nestbox 替它保存的資料會留著，用同一個名稱再加入時會繼續使用，但上次更新前的那份資料副本不會留下；它所在的資料夾不會被動到。它的背景服務會停止。"
   },
   "extensions remove/examples/1": {
     "en": "Remove notes.",

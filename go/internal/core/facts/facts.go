@@ -35,6 +35,11 @@ const (
 	FactSession                         // per session: its address and titles as nestbox knows them
 	FactRestartBlock                    // per source: a job under way that no service may be restarted during (any module writes its own)
 	FactNetwork                         // host: whether the network probe reaches the backend
+	// Extensions' background services are kept apart from the folders', so
+	// that nothing that goes by folder sees them; their key is the keeper's
+	// (ipc.ExtensionKey).
+	FactExtService // per extension service: the keeper's process state (written by the core)
+	FactExtSpec    // per extension service: the launch spec the keeper holds (written by the core)
 )
 
 var factNames = map[Fact]string{
@@ -43,6 +48,7 @@ var factNames = map[Fact]string{
 	FactPathPresent: "path_present", FactSettingsVersion: "settings_version",
 	FactPluginHealthy: "plugin_healthy", FactReadOthers: "read_others", FactPluginBehind: "plugin_behind",
 	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
+	FactExtService: "ext_service", FactExtSpec: "ext_spec",
 }
 
 func (f Fact) String() string { return factNames[f] }
@@ -178,6 +184,26 @@ func (f *Facts) Service(folder string) (ipc.ServiceProc, bool) {
 		return ipc.ServiceProc{}, false
 	}
 	return v.(ipc.ServiceProc), true
+}
+
+// ExtService is the keeper's last report of an extension's background
+// service, by its key.
+func (f *Facts) ExtService(key string) (ipc.ServiceProc, bool) {
+	v, ok := f.get(FactExtService, key)
+	if !ok {
+		return ipc.ServiceProc{}, false
+	}
+	return v.(ipc.ServiceProc), true
+}
+
+// ExtSpec is the launch spec the keeper holds for an extension's background
+// service, by its key.
+func (f *Facts) ExtSpec(key string) (ipc.LaunchSpec, bool) {
+	v, ok := f.get(FactExtSpec, key)
+	if !ok {
+		return ipc.LaunchSpec{}, false
+	}
+	return v.(ipc.LaunchSpec), true
 }
 
 // Keeper is what the warden knows of the keeper.

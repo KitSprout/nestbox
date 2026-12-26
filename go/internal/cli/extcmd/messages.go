@@ -34,6 +34,9 @@ const (
 
 // ask sends one operation and reads its answer into out.
 func ask(r *console.Run, op string, args, out any) *api.Error {
+	if r.Env.Client == nil {
+		return failure("The warden cannot be reached.")
+	}
 	resp, err := r.Call(op, args)
 	var e *api.Error
 	switch {
@@ -115,8 +118,16 @@ func sendingOf(r *console.Run, name string, m *extension.Manifest, a extask.Answ
 // tellWarden tells the warden that the extension changed, so that what waits
 // for it is tried at once, or taken back. A warden that does not answer looks
 // at its next start.
-func tellWarden(r *console.Run, name string) {
-	_ = ask(r, extension.OpChanged, extension.ChangedArgs{Extension: name}, nil)
+func tellWarden(r *console.Run, name string) *api.Error {
+	return ask(r, extension.OpChanged, extension.ChangedArgs{Extension: name}, nil)
+}
+
+// told tells the warden that the extension changed and, for one with a
+// background service, says so when the warden did not hear it.
+func told(r *console.Run, name string, service bool) {
+	if e := tellWarden(r, name); e != nil && service {
+		r.Note("The background service of %s follows this change once nestbox runs (%s).", name, strings.TrimSuffix(e.Message, "."))
+	}
 }
 
 // into are the folders whose conversations the answers bring the messages

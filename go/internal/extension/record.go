@@ -62,7 +62,9 @@ type Record struct {
 	// Report is what the user chose for the report of the host; nil when the
 	// user was not asked.
 	Report *ReportChoice `json:"report,omitempty"`
-	Added  time.Time     `json:"added"`
+	// ServiceOff says the user turned its background service off.
+	ServiceOff bool      `json:"service_off,omitempty"`
+	Added      time.Time `json:"added"`
 }
 
 const recordForm = 1
@@ -168,7 +170,8 @@ func (x *Installed) look(h Host) {
 
 // State is ok, or problem with its reason: one that keeps every command from
 // running, a program that is missing, commands that are turned off, or an
-// item of the inbox or a report it did not take, which holds up nothing else.
+// item of the inbox or a report it did not take, or a background service
+// that keeps ending, which hold up nothing else.
 func (x *Installed) State(h Host) (state, reason string) {
 	switch {
 	case x.Problem != "" && x.Fix != "":
@@ -185,6 +188,9 @@ func (x *Installed) State(h Host) (state, reason string) {
 		why = append(why, "a message could not be handed to it: "+s)
 	}
 	if s := x.NotTaken(); s != "" {
+		why = append(why, s)
+	}
+	if s := x.keepsEnding(); s != "" {
 		why = append(why, s)
 	}
 	if len(why) > 0 {

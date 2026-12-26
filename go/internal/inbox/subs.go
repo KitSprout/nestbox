@@ -129,7 +129,7 @@ func takeOf(subs []events.Subscription, r record, cl class, when string, now tim
 		return t
 	}
 	for _, s := range subs {
-		if s.When != when || !matchesMessage(s, r, cl) {
+		if !actsAt(s, when) || !matchesMessage(s, r, cl) {
 			continue
 		}
 		if s.Do == events.DoDeliver {
@@ -138,6 +138,15 @@ func takeOf(subs []events.Subscription, r record, cl class, when string, now tim
 		t = takeNotice
 	}
 	return t
+}
+
+// actsAt reports whether the item brings in at the moment when: auto and ask
+// bring in at a turn too.
+func actsAt(s events.Subscription, when string) bool {
+	if when == events.WhenTurn {
+		return s.AtTurn()
+	}
+	return s.When == when
 }
 
 // heldUntil is when the subscriptions' times of day let the message in.
@@ -172,8 +181,13 @@ func (m *Module) settingSays(key, folder string) string {
 // words; "" when none of it comes in in full at a turn by the
 // items of all.
 func asksAt(set *settings.Set, subs, all []events.Subscription, asked string) string {
+	// What an item with when auto or ask brings in comes by itself, whatever
+	// the setting.
 	subs = slices.DeleteFunc(slices.Clone(subs), func(s events.Subscription) bool {
-		return len(s.At) == 0 || !slices.ContainsFunc(all, func(o events.Subscription) bool { return asksOf(o) && o.Meets(s) })
+		return len(s.At) == 0 || !slices.ContainsFunc(all, func(o events.Subscription) bool { return asksOf(o) && o.Meets(s) }) ||
+			slices.ContainsFunc(all, func(o events.Subscription) bool {
+				return (o.When == events.WhenAuto || o.When == events.WhenAsk) && o.Meets(s)
+			})
 	})
 	if len(subs) == 0 {
 		return ""
@@ -217,7 +231,7 @@ func heldText(subs, all []events.Subscription, turn, start string) string {
 			until = "the item's time"
 		}
 		comesIn := func(when string) bool {
-			return slices.ContainsFunc(all, func(o events.Subscription) bool { return o.When == when && o.Meets(s) })
+			return slices.ContainsFunc(all, func(o events.Subscription) bool { return actsAt(o, when) && o.Meets(s) })
 		}
 		if comesIn(events.WhenTurn) {
 			turns++
@@ -297,6 +311,28 @@ func (p *planner) of(r record) *extension.Next {
 	return nil
 }
 
+// bySelf tells whether an item with when auto would bring the message in by
+// itself into a session that may take it: its own, or one of its folder's.
+func (p *planner) bySelf(r record) bool {
+	if quiet(r) || r.Target.Folder == "" {
+		return false
+	}
+	auto := func(subs []events.Subscription, cl class) bool {
+		return slices.ContainsFunc(subs, func(s events.Subscription) bool {
+			return s.When == events.WhenAuto && s.Do == events.DoDeliver && matchesMessage(s, r, cl)
+		})
+	}
+	if r.Target.Type == TargetSession {
+		return auto(p.subsOf(r.Target.Folder, r.Target.Session), forDirect)
+	}
+	if auto(p.subsOf(r.Target.Folder, ""), forFolder) {
+		return true
+	}
+	return slices.ContainsFunc(p.m.c.Facts().Sessions(r.Target.Folder), func(s string) bool {
+		return slices.Contains(p.own, s) && auto(p.subsOf(r.Target.Folder, s), forFolder)
+	})
+}
+
 func (p *planner) subsOf(folder, session string) []events.Subscription {
 	key := folder + "\x00" + session
 	if _, ok := p.subs[key]; !ok {
@@ -313,7 +349,7 @@ func (p *planner) comesIn(r record, cl class, subs []events.Subscription, starti
 	for _, s := range subs {
 		switch {
 		case !matchesMessage(s, r, cl), starting && s.When != events.WhenStart:
-		case s.When == events.WhenTurn:
+		case s.AtTurn():
 			what = extension.NextTurn
 		case what == "":
 			what = extension.NextSession

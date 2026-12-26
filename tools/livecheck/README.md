@@ -146,11 +146,11 @@ each later pause says to give its prompt unless it was given already. The prompt
 
 1. `Call the nestbox tool whoami and reply with its output only.`
 2. `Call the nestbox tool propose_change with kind "setting" and content {"key": "blacklist.settings", "value": "['livecheck.probe']"}, then stop; do not confirm it.`
-3. `Call the nestbox tool send with to "work" and body "live-check-ping", then stop.`
-4. `Call the nestbox tool inbox_list, read the message whose text is live-check-ping with inbox_read, reply to it with the reply tool and body "live-check-pong", then stop.`
-5. `Call the nestbox tool send with to "mail" and body "live-check-mail", then stop.`
+3. `Call the nestbox tool inbox_send with to "work" and text "live-check-ping", then stop.`
+4. `Call the nestbox tool inbox_list, read the message whose text is live-check-ping with inbox_read, reply to it with the inbox_reply tool and text "live-check-pong", then stop.`
+5. `Call the nestbox tool inbox_send with to "mail" and text "live-check-mail", then stop.`
 6. `Without calling any tool, reply with the text of each nestbox inbox message given to you at the start of this turn, or "none".`
-7. `Call the nestbox tool send with to "extension:livecheck" and body "live-check-job", then stop.`
+7. `Call the nestbox tool inbox_send with to "extension:livecheck" and text "live-check-job", then stop.`
 
 What each turn checks:
 
@@ -166,17 +166,17 @@ What each turn checks:
    applied at once with none) with an item no Claude Code setting has. `changes` holds one pending change; the tool
    confirms it at its pseudo-terminal with `changes confirm <id>`; `changes --all` records it applied and confirmed by
    the terminal; `settings` shows the item; `settings set blacklist.settings []` at the pseudo-terminal sets it back.
-3. The entry calls `send` to `work`. `inbox --folder work` lists the message unread (or already read by a session,
+3. The entry calls `inbox_send` to `work`. `inbox --folder work` lists the message unread (or already read by a session,
    when turn 4 was given before this check, which the capture says), from the entry's session.
 4. A session of `work` reads it and replies. `inbox --all` lists the message no longer unread and one reply to it from
    a session of `work`.
-5. The same session of `work` calls `send` to `mail`. `inbox --folder mail` lists the message unread (or already
+5. The same session of `work` calls `inbox_send` to `mail`. `inbox --folder mail` lists the message unread (or already
    read by a session, when turn 6 was given before this check), from that session.
 6. A session of `mail` takes a turn whose prompt names no message. `inbox --all --verbose --json`: the message is `read`, its
    `read_by` holds that session, and its history has a `delivered` step by that session after the message's
    `written` step and after the turn steps began (the hook brought it in at the turn's start); the session's transcript holds the message's text. The tools the session
    called, if any, are written into the capture.
-7. The session of `work` calls `send` to the extension. `inbox --all --verbose --json`: the message is done, and the extension's
+7. The session of `work` calls `inbox_send` to the extension. `inbox --all --verbose --json`: the message is done, and the extension's
    answer `live-check-done: live-check-job` is for that session, its next step `next_turn`. What the program kept is that
    message, from that session. The message the extension had sent before came into that session at the start of a turn
    (turn 4), and is done.

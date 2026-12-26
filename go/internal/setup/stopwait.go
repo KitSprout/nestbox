@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/proc"
 )
 
@@ -110,7 +111,11 @@ func (st *state) stillRunning(ctx context.Context, ps installProcs) ([]string, e
 	sort.Strings(folders)
 	for _, f := range folders {
 		sort.Ints(pids[f])
-		left = append(left, fmt.Sprintf("the service of %s (pid %s)", f, joinInts(pids[f])))
+		what := "the service of " + f
+		if name, ext := ipc.ExtensionOf(f); ext {
+			what = "the background service of the extension " + name
+		}
+		left = append(left, fmt.Sprintf("%s (pid %s)", what, joinInts(pids[f])))
 	}
 	return left, nil
 }
