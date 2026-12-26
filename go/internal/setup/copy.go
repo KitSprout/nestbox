@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"nestbox/internal/clock"
@@ -78,7 +77,8 @@ func runCopy(ctx context.Context, st *state) error {
 	if err := st.place(); err != nil {
 		return err
 	}
-	return repoint(lay.Bin(), lay.NestboxExe(st.cfg.Version))
+	bin, _ := switchlog.MoveLinks(lay, st.cfg.Version) // the marketplace is written by a later step
+	return bin
 }
 
 // lockVersions takes the lock of the versions folder.
@@ -126,38 +126,24 @@ func (st *state) place() error {
 	return nil
 }
 
-// repoint makes the link at path name target, in one step.
-func repoint(path, target string) error {
-	tmp := path + ".new"
-	_ = os.Remove(tmp)
-	if err := os.Symlink(target, tmp); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
-// moveLinks makes bin/nestbox name version, which must be placed, and then the
-// marketplace of the sessions opened by hand. That one is written by the
-// warden's start too, so its failure is only logged.
+// moveLinks makes bin/nestbox name version, which must be placed, and the
+// marketplace of the sessions opened by hand with it. That one is written by
+// the warden's start too, so its failure is only logged.
 func (st *state) moveLinks(version string) error {
 	lay := st.cfg.Layout
 	exe := switchlog.Exe(lay, version)
 	if exe == "" || !fileExists(exe) {
 		return fmt.Errorf("the program of nestbox %s is not placed", version)
 	}
-	if err := repoint(lay.Bin(), exe); err != nil {
-		return err
+	bin, market := switchlog.MoveLinks(lay, version)
+	if bin != nil {
+		return bin
 	}
-	var err error
-	if version == st.cfg.Version {
-		if st.cfg.WriteMarket != nil {
-			err = st.cfg.WriteMarket(lay, version)
-		}
-	} else if fileExists(filepath.Join(lay.NestboxDir(version), ".claude-plugin")) {
-		err = repoint(lay.PluginMarket(), lay.NestboxDir(version))
+	if version == st.cfg.Version && st.cfg.WriteMarket != nil {
+		market = st.cfg.WriteMarket(lay, version)
 	}
-	if err != nil {
-		st.cfg.Log.WarnErr("switch.links", err, "the marketplace of sessions opened by hand still names the version before")
+	if market != nil {
+		st.cfg.Log.WarnErr("switch.links", market, "the marketplace of sessions opened by hand still names the version before")
 	}
 	return nil
 }

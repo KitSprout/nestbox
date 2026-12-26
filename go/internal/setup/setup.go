@@ -155,6 +155,8 @@ type Config struct {
 	// run; nil: none is named.
 	CheckExtensions func(ctx context.Context) ([]switchlog.Extension, error)
 
+	// KeeperProcs reads which processes the keeper's state names; nil: none.
+	KeeperProcs func() KeeperProcs
 	// Procs is the process table install and uninstall read to see that this
 	// install's warden and services have ended, and who drives a switch of
 	// versions; nil: the system's.

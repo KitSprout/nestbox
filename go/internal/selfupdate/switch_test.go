@@ -328,6 +328,8 @@ func TestASwitchThatFailedIsToldOnce(t *testing.T) {
 	}{
 		"the start failed":        {switchlog.CallerUpdate, switchlog.StageStart, switchlog.OutcomeReturned, switchlog.CodeStartFailed, true, true},
 		"cut off":                 {switchlog.CallerUpdate, switchlog.StageConvert, switchlog.OutcomeReturned, switchlog.CodeCutOff, true, false},
+		"a full disk":             {switchlog.CallerUpdate, switchlog.StageConvert, switchlog.OutcomeReturned, switchlog.CodeNoSpace, true, false},
+		"a journal not written":   {switchlog.CallerAutomatic, switchlog.StageStart, switchlog.OutcomeReturned, switchlog.CodeNotRecorded, true, false},
 		"refused by the keeper":   {switchlog.CallerAutomatic, switchlog.StageBackup, switchlog.OutcomeFailed, switchlog.CodeFileRefused, true, false},
 		"an install that failed":  {switchlog.CallerInstall, switchlog.StageConvert, switchlog.OutcomeReturned, switchlog.CodeConvertFailed, true, false},
 		"an install that stayed":  {switchlog.CallerInstall, switchlog.StageStart, switchlog.OutcomeFailed, switchlog.CodeStartFailed, false, false},

@@ -196,6 +196,17 @@ type Result struct {
 	unknown extra
 }
 
+// AgainstVersion says whether an end with this result speaks against the
+// version the switch went to: not where the host was shut down, the disk was
+// full or the user ended it.
+func (r Result) AgainstVersion() bool {
+	switch r.Code {
+	case CodeCutOff, CodeNoSpace, CodeNotRecorded, CodeCancelled:
+		return false
+	}
+	return r.Outcome != OutcomeDone
+}
+
 // NewID is the name of a switch to version to that is first written at now.
 func NewID(now time.Time, to string) string { return "sw-" + stamp(now) + "-" + to }
 

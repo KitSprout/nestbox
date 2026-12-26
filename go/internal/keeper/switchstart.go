@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -80,9 +79,6 @@ func (k *keeper) settleSwitch() {
 	}
 }
 
-// asideSuffix ends the name that an unreadable journal is moved to.
-const asideSuffix = ".unreadable"
-
 // unreadableJournal moves a journal that cannot be read, damaged or of a later
 // form, out of the way and names the backup sets that lie there, which stay.
 // Then the version starts that bin/nestbox names: the numbers of the stored
@@ -92,9 +88,8 @@ func (k *keeper) unreadableJournal(path string, err error) {
 	for i := range sets {
 		sets[i] = filepath.Base(sets[i])
 	}
-	aside := path + asideSuffix // over one moved there earlier
-	if rerr := os.Rename(path, aside); rerr != nil {
-		aside = ""
+	aside, rerr := switchlog.SetAside(k.cfg.Layout)
+	if rerr != nil {
 		k.log.WarnErr("switch.journal", logx.Code(rerr, "journal_not_moved"), "The journal of the last switch cannot be read and could not be moved aside either.", "path", path)
 	}
 	k.log.WarnErr("switch.journal", logx.Code(err, "journal_unreadable"),

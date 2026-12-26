@@ -17,10 +17,6 @@ import (
 	"nestbox/internal/switchlog"
 )
 
-// noSpaceWords are in the last line of a command's error output when it failed
-// for a full disk; the system's own error reads so too.
-const noSpaceWords = "no space left on device"
-
 // detailMax is the most of a failure's text that goes into the journal.
 const detailMax = 1000
 
@@ -32,12 +28,7 @@ const detailMax = 1000
 // ended within the limit; then, and when ctx ends, it is killed with its group.
 // Ended by a signal of someone else's, it was cut off.
 func (k *keeper) runTarget(ctx context.Context, exe, verb string) error {
-	fail := func(err error) error {
-		if strings.Contains(strings.ToLower(err.Error()), noSpaceWords) {
-			return logx.Code(err, switchlog.CodeNoSpace)
-		}
-		return logx.Code(err, switchlog.CodeConvertFailed)
-	}
+	fail := func(err error) error { return logx.Code(err, switchlog.CodeOf(err.Error())) }
 	log := k.log.With("verb", verb, "exe", exe)
 	var files []*os.File
 	defer func() {

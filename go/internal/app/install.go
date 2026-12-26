@@ -225,5 +225,6 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		Claude: func(exe string, env []string) (claudecli.Claude, error) { return claudecli.New(exe, env, clk, nil) },
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(),
 		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
+		KeeperProcs: func() setup.KeeperProcs { return keeperProcs(lay) },
 	}, nil
 }

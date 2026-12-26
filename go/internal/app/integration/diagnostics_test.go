@@ -74,7 +74,7 @@ func TestTheLogCommandsReadTheLogsWithAndWithoutTheWardenAndTheBundleHoldsThem(t
 		t.Fatalf("diag bundle: %s", b)
 	}
 	got := bundleNames(t, strings.Replace(path[1], "~", m.home, 1))
-	for _, want := range []string{"versions.json", "status.json", "keeper-state.json"} {
+	for _, want := range []string{"versions.json", "status.json", "keeper.json"} {
 		if !got[want] {
 			t.Errorf("the bundle lacks %s: %v", want, got)
 		}

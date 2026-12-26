@@ -603,6 +603,10 @@
     "en": "The switch to nestbox <version> was cut off at its stage <stage>; the previous version runs again: run 'nestbox update run' to try again.",
     "to": "切換到 Nestbox <version> 時在 <stage> 階段中斷；已恢復執行先前的版本：執行 'nestbox update run' 可再試一次。"
   },
+  "nestbox_rolled_back/messages/4": {
+    "en": "The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update run' to try again.",
+    "to": "切換到 Nestbox <version> 時在 <stage> 階段失敗（<code>）；已恢復執行先前的版本：請先確認磁碟的可用空間，再執行 'nestbox update run' 重試。"
+  },
   "nestbox_update_refused/doc": {
     "en": "A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays.",
     "to": "某個 Nestbox 版本沒有通過驗證（簽章、檢查碼、大小或版本），所以沒有採用；每個版本只記錄一次，使用中的版本不變。"

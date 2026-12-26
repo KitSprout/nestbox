@@ -146,7 +146,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 			failed = append(failed, a.text)
 			if i == 0 {
 				// A failed removal may still have stopped everything.
-				left, lerr := st.stillRunning(ctx, readInstallProcs(lay.KeeperState()))
+				left, lerr := st.stillRunning(ctx, st.keeperProcs())
 				stopped = lerr == nil && len(left) == 0
 			}
 		}
@@ -195,7 +195,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 	// the keeper still stops the services (launchd's bootout returns at
 	// once), so it waits until nothing of the install runs.
 	add("stop every service and remove nestbox's system service", func(ctx context.Context) error {
-		ps := readInstallProcs(lay.KeeperState())
+		ps := st.keeperProcs()
 		if err := cfg.Platform.Remove(ctx); err != nil {
 			return err
 		}

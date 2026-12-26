@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
+	"nestbox/internal/keeper"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
@@ -125,4 +126,25 @@ func installSettings(lay layout.Layout) *settings.Set {
 	}
 	set, _ := reg.Parse(nil)
 	return set
+}
+
+// keeperProcs are the processes that the keeper's state names, in the file of
+// this version or of one before it; none where it cannot be read.
+func keeperProcs(lay layout.Layout) setup.KeeperProcs {
+	st, err := keeper.ReadState(lay)
+	if err != nil {
+		return setup.KeeperProcs{}
+	}
+	ref := func(r keeper.ProcRef) setup.ProcRef {
+		return setup.ProcRef{PID: r.PID, PGID: r.PGID, Start: r.Start, Run: r.Run}
+	}
+	out := setup.KeeperProcs{Services: map[string]setup.ProcRef{}}
+	if st.Warden != nil {
+		w := ref(*st.Warden)
+		out.Warden = &w
+	}
+	for key, r := range st.Services {
+		out.Services[key] = ref(r)
+	}
+	return out
 }

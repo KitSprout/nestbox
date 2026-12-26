@@ -98,6 +98,8 @@ var (
 		events.Says(formSwitch, "The switch to nestbox {version} failed at its stage {stage} ({code}); the previous version runs again.", ""),
 		events.Says(formCutOff, "The switch to nestbox {version} was cut off at its stage {stage}; the previous version runs again.",
 			"Run 'nestbox update run' to try again."),
+		events.Says(formDisk, "The switch to nestbox {version} failed at its stage {stage} ({code}); the previous version runs again.",
+			"Check the disk's free space, then run 'nestbox update run' to try again."),
 		events.Doc("A new nestbox version failed its trial, or the switch to it failed, and the previous one runs again; the stage and the code of the reason are in the event's fields."))
 	codeKeeperDelayed = events.Define("keeper_update_delayed", events.Action, events.Brief("keeper update waiting"),
 		events.Says("", "The new keeper of nestbox {version} has waited since {since:time} for every folder to be idle.",
@@ -124,6 +126,7 @@ var (
 const (
 	formSwitch = "switch"
 	formCutOff = "cut_off"
+	formDisk   = "disk" // full, or it took no write
 )
 
 var migrations = []decl.Migration{{Version: 1, SQL: `

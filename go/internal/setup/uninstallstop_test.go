@@ -2,7 +2,6 @@ package setup
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"strings"
 	"sync"
@@ -86,15 +85,12 @@ func (p *endingProcs) List() ([]proc.Info, error) {
 func (p *endingProcs) Signal(int, syscall.Signal) error    { return nil }
 func (p *endingProcs) KillGroup(int, syscall.Signal) error { return nil }
 
-// writeKeeperState writes the keeper's state file naming the warden and the
-// entry's service.
-func writeKeeperState(t *testing.T, lay layout.Layout, start time.Time) {
-	t.Helper()
-	ref := func(pid, pgid int) map[string]any { return map[string]any{"pid": pid, "pgid": pgid, "start": start} }
-	b, _ := json.Marshal(map[string]any{"schema": 1, "warden": ref(wardenPID, 4000),
-		"services": map[string]any{"entry": ref(servicePID, servicePID)}})
-	if err := os.WriteFile(lay.KeeperState(), b, 0o600); err != nil {
-		t.Fatal(err)
+// keeperState is what the keeper's state says of the warden and the entry's
+// service.
+func keeperState(start time.Time) func() KeeperProcs {
+	return func() KeeperProcs {
+		return KeeperProcs{Warden: &ProcRef{PID: wardenPID, PGID: 4000, Start: start},
+			Services: map[string]ProcRef{"entry": {PID: servicePID, PGID: servicePID, Start: start}}}
 	}
 }
 
@@ -104,7 +100,7 @@ func TestUninstallDeletesOnlyOnceTheSystemServiceAndEveryProcessOfTheInstallHave
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	start := time.Unix(1_800_000_000, 0)
-	writeKeeperState(t, m.lay, start)
+	m.cfg.KeeperProcs = keeperState(start)
 	procs := &endingProcs{start: start}
 	keeper, err := fsx.TryLock(m.lay.KeeperLock())
 	if err != nil {
@@ -149,7 +145,7 @@ func TestUninstallThatOutwaitsItsLimitNamesWhatStillRunsAndDeletesNothing(t *tes
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	start := time.Unix(1_800_000_000, 0)
-	writeKeeperState(t, m.lay, start)
+	m.cfg.KeeperProcs = keeperState(start)
 	keeper, err := fsx.TryLock(m.lay.KeeperLock())
 	if err != nil {
 		t.Fatal(err)

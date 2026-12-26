@@ -99,7 +99,8 @@ func TestAFailureBeforeTheServicesStop(t *testing.T) {
 	}{
 		"the copy": {mode: "backup fail write x: no space left on device", stage: switchlog.StageBackup, code: switchlog.CodeNoSpace,
 			detail: "write x: no space left on device"},
-		"the conversion": {mode: "convert fail row 7 of events", stage: switchlog.StageConvert, code: switchlog.CodeConvertFailed, detail: "row 7 of events", change: byInstall},
+		"the conversion":              {mode: "convert fail row 7 of events", stage: switchlog.StageConvert, code: switchlog.CodeConvertFailed, detail: "row 7 of events", change: byInstall},
+		"the conversion of an update": {mode: "convert fail row 7 of events", stage: switchlog.StageConvert, code: switchlog.CodeConvertFailed, detail: "row 7 of events"},
 		"a signal, as from a host that shuts down": {mode: "convert kill", stage: switchlog.StageConvert, code: switchlog.CodeCutOff,
 			detail: "nestbox switch convert was ended by a signal: signal: killed"},
 	} {
@@ -127,7 +128,7 @@ func TestAFailureBeforeTheServicesStop(t *testing.T) {
 			}
 			mustAlive(t, "after the failure", a)
 			bad := []string{switchTo}
-			if j.Caller == switchlog.CallerInstall || tc.code == switchlog.CodeCutOff {
+			if j.Caller == switchlog.CallerInstall || tc.code != switchlog.CodeConvertFailed {
 				bad = nil
 			}
 			if got := badOf(readState(t, l)); !slices.Equal(got, bad) {

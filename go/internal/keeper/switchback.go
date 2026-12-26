@@ -138,7 +138,7 @@ func (k *keeper) endSwitch(outcome, code, detail string) {
 	j := s.j.Clone()
 	j.End(outcome, code, detail, k.clk.Now())
 	s.log.Info("switch.end", "The switch ended.", "outcome", outcome, "stage", j.Stage, "why", code, "detail", detail)
-	if outcome == switchlog.OutcomeReturned && code != switchlog.CodeCutOff && j.Caller != switchlog.CallerInstall {
+	if outcome == switchlog.OutcomeReturned && j.Result.AgainstVersion() && j.Caller != switchlog.CallerInstall {
 		if v := k.versions(); !slices.Contains(v.Bad, j.To) {
 			v.Bad = append(v.Bad, j.To)
 			k.save()

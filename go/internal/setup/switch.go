@@ -626,7 +626,7 @@ func (st *state) runChild(ctx context.Context, j *switchlog.Journal, what string
 // stopService stops the system service where it is loaded and waits until
 // nothing of this install runs.
 func (st *state) stopService(ctx context.Context, loaded bool) error {
-	ps := readInstallProcs(st.cfg.Layout.KeeperState())
+	ps := st.keeperProcs()
 	if loaded {
 		if err := st.cfg.Platform.Stop(ctx); err != nil {
 			return err

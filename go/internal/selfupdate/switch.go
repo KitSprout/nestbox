@@ -122,11 +122,15 @@ func (m *Module) switchEnded(j *switchlog.Journal) {
 	m.c.Log().Info("selfupdate.switch", "a switch to another nestbox version did not succeed", "version", j.To, "outcome", r.Outcome,
 		"stage", r.Stage, "why", r.Code, "detail", r.Detail)
 	form := formSwitch
-	if r.Code == switchlog.CodeCutOff && !install {
+	switch {
+	case install:
+	case r.Code == switchlog.CodeCutOff:
 		form = formCutOff
+	case r.Code == switchlog.CodeNoSpace || r.Code == switchlog.CodeNotRecorded:
+		form = formDisk
 	}
 	err := m.c.Tx(func(*store.Tx) error {
-		if !install && r.Code != switchlog.CodeCutOff && (returned || tried(r.Stage)) && releases.ValidVersion(j.To) && j.To != m.c.Version() {
+		if !install && r.AgainstVersion() && (returned || tried(r.Stage)) && releases.ValidVersion(j.To) && j.To != m.c.Version() {
 			m.setVersion(j.To, stateBad, r.Code, "")
 		}
 		if j.To == m.st.Forced {

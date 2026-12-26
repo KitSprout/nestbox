@@ -619,7 +619,7 @@ func TestAJournalThatCannotBeRead(t *testing.T) {
 				if found.exec != nil && found.exec.argv[0] != ownExe(t) {
 					t.Errorf("handed to %q", found.exec.argv)
 				}
-				if b, _ := os.ReadFile(l.SwitchJournal() + asideSuffix); string(b) != text {
+				if b, _ := os.ReadFile(l.SwitchJournal() + ".unreadable"); string(b) != text {
 					t.Errorf("moved aside: %q", b)
 				}
 				if _, err := os.Lstat(l.SwitchJournal()); err == nil {
