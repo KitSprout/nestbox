@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"nestbox/internal/clock"
@@ -54,11 +53,7 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		// Damaged or of a later version: nothing can be settled by it. The
 		// numbers of the stored forms keep this version from data it does not
 		// read, and a copy that lies there stays.
-		sets, _ := filepath.Glob(lay.BackupSet("set-*"))
-		for i := range sets {
-			sets[i] = filepath.Base(sets[i])
-		}
-		aside, merr := switchlog.SetAside(lay)
+		aside, sets, merr := switchlog.SetAside(lay)
 		if merr != nil {
 			return nil, errors.Join(err, merr)
 		}

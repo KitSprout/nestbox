@@ -231,14 +231,16 @@ func Read(path string) (*Journal, error) {
 }
 
 // SetAside moves a journal that cannot be read out of the way, over one moved
-// there earlier, and returns where it is kept.
-func SetAside(lay layout.Layout) (kept string, err error) {
+// there earlier, and returns where it is kept, and the names of the backup sets
+// that lie there, unfinished ones too, the newest first. They stay.
+func SetAside(lay layout.Layout) (kept string, sets []string, err error) {
+	sets, _ = setNames(lay)
 	kept = lay.SwitchJournal() + ".unreadable"
 	if err := os.Rename(lay.SwitchJournal(), kept); err != nil {
-		return "", err
+		return "", sets, err
 	}
 	fsx.SyncDir(filepath.Dir(kept))
-	return kept, nil
+	return kept, sets, nil
 }
 
 // Write replaces the journal at path in one step.

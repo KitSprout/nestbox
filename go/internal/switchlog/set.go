@@ -106,8 +106,8 @@ func fileMode(s string) (fs.FileMode, error) {
 	return fs.FileMode(n), nil
 }
 
-// checkSetName refuses a name that is not one folder of the sets.
-func checkSetName(name string) error {
+// CheckSet refuses a name that is not one folder of the sets.
+func CheckSet(name string) error {
 	if !strings.HasPrefix(name, setPrefix) || strings.ContainsAny(name, "/\x00") {
 		return fmt.Errorf("%q is not the name of a backup set", name)
 	}
@@ -244,7 +244,7 @@ func WriteList(dir string, l *List) error {
 // it was put back before an interruption. Who begins to go back to a set on
 // purpose therefore looks for its list first.
 func PutBack(lay layout.Layout, name string) error {
-	if err := checkSetName(name); err != nil {
+	if err := CheckSet(name); err != nil {
 		return err
 	}
 	dir := lay.BackupSet(name)
@@ -264,7 +264,7 @@ func PutBack(lay layout.Layout, name string) error {
 // without it is an unfinished set, which is never put back. What cannot be
 // deleted of such a folder does no harm and is left.
 func DropSet(lay layout.Layout, name string) error {
-	if err := checkSetName(name); err != nil {
+	if err := CheckSet(name); err != nil {
 		return err
 	}
 	dir := lay.BackupSet(name)

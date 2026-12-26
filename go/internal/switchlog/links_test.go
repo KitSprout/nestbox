@@ -32,3 +32,17 @@ func TestTheLinksMoveToAVersion(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 }
+
+func TestAJournalSetAsideNamesTheSetsThatLieThere(t *testing.T) {
+	t.Parallel()
+	lay, name := aSet(t)
+	put(t, lay.SwitchJournal(), "{")
+	put(t, filepath.Join(lay.BackupSet("set-20260101T000000Z-0.4.0"), "x"), "") // unfinished
+	kept, sets, err := SetAside(lay)
+	if err != nil || text(t, kept) != "{" || len(sets) != 2 || sets[0] != name {
+		t.Errorf("kept as %s beside %v, %v", kept, sets, err)
+	}
+	if _, sets, err := SetAside(lay); err == nil || len(sets) != 2 {
+		t.Errorf("without a journal: %v, %v", sets, err)
+	}
+}

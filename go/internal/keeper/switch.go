@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 
@@ -196,7 +195,7 @@ func (k *keeper) checkSwitch(j *switchlog.Journal) error {
 		return unusable("a switch of the kind %q is not carried on from the stage %q", j.Kind, j.Stage)
 	}
 	if j.Kind != switchlog.KindRolling && j.Stage != switchlog.StageKeeper {
-		err := checkSet(j.Set)
+		err := switchlog.CheckSet(j.Set)
 		if err == nil && j.Kind == switchlog.KindRestore {
 			err = k.hasList(j.Set)
 		}
@@ -208,14 +207,6 @@ func (k *keeper) checkSwitch(j *switchlog.Journal) error {
 		if _, err := k.checkTarget(v); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-// checkSet refuses a name that is not that of a backup set.
-func checkSet(name string) error {
-	if !strings.HasPrefix(name, "set-") || strings.ContainsAny(name, "/\x00") {
-		return fmt.Errorf("the journal names no backup set, but %q", name)
 	}
 	return nil
 }

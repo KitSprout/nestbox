@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 )
 
@@ -36,5 +37,6 @@ func moveLink(link, target string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	fsx.SyncDir(filepath.Dir(link)) // before anything is written that says so
 	return nil
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -43,7 +42,7 @@ func (k *keeper) settleSwitch() {
 	path := k.cfg.Layout.SwitchJournal()
 	j, err := switchlog.Read(path)
 	if err == nil && j.UnderWay() && j.Set != "" {
-		err = checkSet(j.Set)
+		err = switchlog.CheckSet(j.Set)
 	}
 	if err != nil {
 		k.unreadableJournal(path, err)
@@ -116,11 +115,7 @@ func (k *keeper) giveUpStart() {
 // Then the version starts that bin/nestbox names: the numbers of the stored
 // forms keep it from data it does not read.
 func (k *keeper) unreadableJournal(path string, err error) {
-	sets, _ := filepath.Glob(k.cfg.Layout.BackupSet("set-*"))
-	for i := range sets {
-		sets[i] = filepath.Base(sets[i])
-	}
-	aside, rerr := switchlog.SetAside(k.cfg.Layout)
+	aside, sets, rerr := switchlog.SetAside(k.cfg.Layout)
 	if rerr != nil {
 		k.log.WarnErr("switch.journal", logx.Code(rerr, "journal_not_moved"), "The journal of the last switch cannot be read and could not be moved aside either.", "path", path)
 	}
