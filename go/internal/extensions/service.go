@@ -93,7 +93,7 @@ func (s *services) look() {
 		if x.Manifest != nil && x.Manifest.Service == nil {
 			continue
 		}
-		w := wanted{keep: true, off: x.Record.ServiceOff, record: extension.RecordDigest(s.c.Layout(), x.Name)}
+		w := wanted{keep: true, off: x.Record.ServiceOff || x.ServiceHeld(), record: extension.RecordDigest(s.c.Layout(), x.Name)}
 		why := "no folder's service has an environment yet"
 		if known {
 			var spec ipc.LaunchSpec
@@ -153,9 +153,9 @@ func sortedKeys(m map[string]wanted) []string {
 }
 
 // changed follows an extension that was added, set, updated or removed: its
-// service is built again; one that was on and runs the same spec is
-// restarted, so that saving its settings restarts it and an update's stop
-// ends.
+// service is built again, and the problem of its ends cleared; one that was
+// on and runs the same spec is restarted, so that saving its settings
+// restarts it and an update's stop ends.
 func (s *services) changed(name string) {
 	key := ipc.ExtensionKey(name)
 	before, had := s.want[key]
@@ -171,6 +171,12 @@ func (s *services) changed(name string) {
 		delete(s.runs, key)
 		delete(s.stable, key)
 		return
+	}
+	// Its ends so far are those of what it was: the problem they made is
+	// not shown again unless it keeps ending as it is now.
+	if n := s.note(name); n.Ends > 0 {
+		n.Ends = 0
+		s.keep(name, n)
 	}
 	held, ok := s.c.Facts().ExtSpec(key)
 	if !had || before.off || now.off || now.spec == nil || !ok || held.SpecID != now.spec.SpecID {
@@ -233,6 +239,9 @@ func (s *services) state(ch facts.Change) {
 		}
 		end := &extension.ServiceEnd{At: n.Since, ExitCode: sp.ExitCode}
 		n.LastEnd = end
+		if end.Refused() {
+			break // it printed nothing; what the keeper holds is an earlier run's
+		}
 		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Folder: ch.Key}, func(out ipc.Message) {
 			if out.Type != ipc.TypeOutput {
 				return

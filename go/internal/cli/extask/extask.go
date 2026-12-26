@@ -230,8 +230,11 @@ func deliveryText(delivery string) string {
 	if i := slices.Index(deliveries, delivery); i >= 0 {
 		return strings.ToLower(delivered[i])
 	}
-	if delivery == events.WhenStart {
+	switch delivery {
+	case events.WhenStart:
 		return "when a new session starts"
+	case events.DoNotice: // an item written by hand with do notice
+		return "a notice line only"
 	}
 	return delivery
 }
@@ -308,7 +311,7 @@ func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) 
 			n.a.Report.On = k.Gains
 		}
 		if k.Service && m.Service != nil {
-			off := x.Record.ServiceOff
+			off := x.Record.ServiceOff || x.ServiceHeld() // one its folder gained is off until allowed
 			n.a.ServiceOff = &off
 		}
 	}

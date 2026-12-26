@@ -172,6 +172,12 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheF
 	if last := w.asked[len(w.asked)-1]; code != 0 || !last.Keep || last.When != "" || !strings.Contains(out, "when a new session starts") {
 		t.Fatalf("by hand: %d %q %+v\n%s", code, errOut, last, out)
 	}
+	// One that gives only a notice line says so, whatever its when.
+	w.ways = map[string]extension.DeliveryWay{"web": {When: "notice"}}
+	code, out, errOut = inMenu(env, down+down+down+enter, "extensions", "set", "nightly")
+	if last := w.asked[len(w.asked)-1]; code != 0 || !last.Keep || !strings.Contains(out, "a notice line only") {
+		t.Fatalf("a notice: %d %q %+v\n%s", code, errOut, last, out)
+	}
 	w.ways = nil
 	// remove takes the subscription items and the credential back.
 	w.saved = nil

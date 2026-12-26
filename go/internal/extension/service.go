@@ -46,7 +46,19 @@ const (
 	ServiceStarting   = "starting"
 	ServiceRestarting = "restarting" // between a run that ended and the next
 	ServiceOff        = "off"        // turned off by hand
+	ServiceHeld       = "held"       // gained by its folder, not yet allowed
 )
+
+// ServiceHeld says the extension's folder gained a background service that
+// the user has not allowed yet: it does not run.
+func (x *Installed) ServiceHeld() bool {
+	return x.Record.Source.Kind == FromFolder && !x.Record.ServiceAsked && x.Manifest != nil && x.Manifest.Service != nil
+}
+
+// heldText says why a held background service does not run.
+func (x *Installed) heldText() string {
+	return fmt.Sprintf("its folder gained a background service, which runs once you allow it: run 'nestbox extensions set %s'", x.Name)
+}
 
 const (
 	// ServiceEnds is how many ends in a row, with no run that reached the
@@ -86,6 +98,12 @@ type ServiceEnd struct {
 	At       time.Time `json:"at" doc:"when it ended"`
 	ExitCode *int      `json:"exit_code" doc:"its exit code; null when a signal ended it"`
 	Lines    []string  `json:"lines" doc:"the end of what it printed, at most 1,000 bytes"`
+}
+
+// Refused says the operating system refused to start the program: the run
+// printed nothing, and the lines of an earlier run are not its.
+func (e *ServiceEnd) Refused() bool {
+	return e.ExitCode != nil && *e.ExitCode == ipc.ExitStartRefused
 }
 
 // ServiceNote is what the warden keeps beside an extension's record of its
@@ -147,7 +165,7 @@ func ReadServiceNote(lay layout.Layout, name string) ServiceNote {
 // ListedService is an extension's background service in nestbox extensions
 // --json.
 type ListedService struct {
-	State   string      `json:"state" doc:"running; starting; restarting, between a run that ended and the next; or off, turned off by hand"`
+	State   string      `json:"state" doc:"running; starting; restarting, between a run that ended and the next; off, turned off by hand; or held, gained by the folder it runs in and not yet allowed"`
 	Since   *time.Time  `json:"since" doc:"since when it runs; null while it does not"`
 	LastEnd *ServiceEnd `json:"last_end" doc:"how its last run that ended by itself ended; null before any did"`
 }
@@ -159,6 +177,9 @@ func (x *Installed) listedService() *ListedService {
 	}
 	n := ReadServiceNote(x.lay, x.Name)
 	l := &ListedService{State: ServiceShown(n.State, x.Record.ServiceOff), LastEnd: n.LastEnd}
+	if x.ServiceHeld() {
+		l.State = ServiceHeld
+	}
 	if l.State == ServiceRunning && !n.Since.IsZero() {
 		since := n.Since
 		l.Since = &since
@@ -184,7 +205,7 @@ func ServiceShown(state string, off bool) string {
 // ended ServiceEnds times in a row before the keeper's stable time; "" when
 // it is not.
 func (x *Installed) keepsEnding() string {
-	if x.Manifest == nil || x.Manifest.Service == nil || x.Record.ServiceOff {
+	if x.Manifest == nil || x.Manifest.Service == nil || x.Record.ServiceOff || x.ServiceHeld() {
 		return ""
 	}
 	n := ReadServiceNote(x.lay, x.Name)
@@ -197,6 +218,8 @@ func (x *Installed) keepsEnding() string {
 	}
 	switch {
 	case last != "":
+	case n.LastEnd.Refused():
+		last = "its program could not be started"
 	case n.LastEnd.ExitCode != nil:
 		last = fmt.Sprintf("exit code %d", *n.LastEnd.ExitCode)
 	default:

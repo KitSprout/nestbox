@@ -22,6 +22,7 @@ func TestAnInboxExtensionDeclaresWhatItCarriesBesideItsMessagesAndNothingElseIsO
 		"no kinds":       {`, ` + both + `, "inbox": {}}`, "inbox.kinds is missing"},
 		"a bad limit":    {`, ` + both + `, "inbox": {"kinds": "person", "max_text_kb": 0}}`, "at least 1"},
 		"a bad field":    {`, ` + both + `, "inbox": {"kinds": "person", "sender": ["phone"]}}`, `the field "phone" is not known`},
+		"the name":       {`, ` + both + `, "inbox": {"kinds": "person", "sender": ["name"]}}`, `inbox.sender: name is always given and is not listed; the fields that may be are account_id, title`},
 		"state alone":    {`, "messages": {"subscribe": [{"kind": "state", "run": ["./x.sh"]}]}}`, "only an inbox extension takes"},
 	} {
 		if _, err := Parse([]byte(head+c[0]), "0.5.0"); err == nil || !strings.Contains(err.Error(), c[1]) {

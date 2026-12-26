@@ -398,7 +398,7 @@ func TestTheDeliveryQuestionSetsHowAnExtensionsMessagesComeIn(t *testing.T) {
 
 // When only the way changes, an item the user gave more fields keeps them,
 // and one shared with other senders keeps them and gets a copy for the
-// extension.
+// extension, which brings the messages in the way chosen and gives no notice.
 func TestAChangedWayKeepsTheItemsOtherFields(t *testing.T) {
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{from = \"extension:ci\", at = \"09:00\"}]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [{from = [\"extension:ci\", \"notes\"], do = \"notice\"}]\n"})
@@ -408,8 +408,32 @@ func TestAChangedWayKeepsTheItemsOtherFields(t *testing.T) {
 	w.h.Decode(r, &out)
 	want := `[{"key":"folder.subscribe","folder":"notes","value":"[{ at = \"09:00\", every = \"1h\", from = \"extension:ci\", when = \"auto\" }]"},` +
 		`{"key":"folder.subscribe","folder":"web","value":"[{ do = \"notice\", from = [\"notes\"] }, ` +
-		`{ do = \"notice\", every = \"1h\", from = \"extension:ci\", when = \"auto\" }]"}]`
+		`{ every = \"1h\", from = \"extension:ci\", when = \"auto\" }]"}]`
 	if asJSON(out.Edits) != want {
 		t.Fatalf("edits: %s", asJSON(out.Edits))
+	}
+}
+
+// An item written by hand that gives only a notice line is told as that,
+// whatever its when, and is kept as it is.
+func TestAnItemThatGivesANoticeIsToldAsOne(t *testing.T) {
+	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"web\"\npath = \"/w\"\n" +
+		"subscribe = [{from = \"extension:ci\", when = \"auto\", do = \"notice\"}]\n"})
+	ask := func(a inbox.DeliveryArgs) inbox.DeliveryReply {
+		a.Extension = "ci"
+		var out inbox.DeliveryReply
+		w.h.Decode(w.h.Call(coretest.Terminal(), false, inbox.OpDelivery, a), &out)
+		return out
+	}
+	if now := ask(inbox.DeliveryArgs{}); asJSON(now.Ways) != `{"web":{"when":"notice"}}` {
+		t.Fatalf("as it is: %s", asJSON(now.Ways))
+	}
+	if kept := ask(inbox.DeliveryArgs{Folders: []string{"web"}, Keep: true}); len(kept.Edits) != 0 {
+		t.Fatalf("kept: %s", asJSON(kept.Edits))
+	}
+	// A way that brings the messages in ends the notice alone.
+	want := `[{"key":"folder.subscribe","folder":"web","value":"[{ from = \"extension:ci\", when = \"auto\" }]"}]`
+	if chosen := ask(inbox.DeliveryArgs{Folders: []string{"web"}, When: "auto"}); asJSON(chosen.Edits) != want {
+		t.Fatalf("chosen: %s", asJSON(chosen.Edits))
 	}
 }

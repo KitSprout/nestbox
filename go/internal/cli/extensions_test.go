@@ -331,7 +331,7 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")}}); err != nil {
+	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")}, ServiceAsked: true}); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, _ := runExtension(t, home, "extensions"); code != 0 ||
@@ -350,6 +350,20 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" with exit code 1\n  connecting\n  refused: bad token\n") {
 		t.Errorf("-v after it ended: %d\n%s", code, out)
 	}
+	refused := ipc.ExitStartRefused
+	refusedNote := note
+	refusedNote.LastEnd = &extension.ServiceEnd{At: at, ExitCode: &refused}
+	if err := extension.NoteService(lay, "pinger", refusedNote); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runExtension(t, home, "extensions", "-v"); code != 0 ||
+		!strings.Contains(out, "keeps ending: its program could not be started") ||
+		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" as its program could not be started\n") {
+		t.Errorf("-v after a start was refused: %d\n%s", code, out)
+	}
+	if err := extension.NoteService(lay, "pinger", note); err != nil {
+		t.Fatal(err)
+	}
 	_, out, _ := runExtension(t, home, "extensions", "--json")
 	var l struct {
 		Rows []extension.Listed `json:"rows"`
@@ -359,10 +373,66 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 		t.Errorf("as JSON: %v\n%s", err, out)
 	}
 	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")},
-		ServiceOff: true}); err != nil {
+		ServiceOff: true, ServiceAsked: true}); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, _ := runExtension(t, home, "extensions"); code != 0 || !strings.Contains(out, "pinger  1.0.0  ok  off  -  keep in touch\n") {
 		t.Errorf("turned off: %d\n%s", code, out)
+	}
+}
+
+func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	const see = `"commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]}]`
+	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch", `+see+`}`, nil)
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./pinger"); code != 0 || !strings.Contains(out, "pinger was added") {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch", `+see+`,
+		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
+	if code, out, _ := runDemo(env, "extensions"); code != 0 || !strings.Contains(out,
+		"pinger  1.0.0  problem  held  its folder gained a background service, which runs once you allow it: run 'nestbox extensions set pinger'  keep in touch\n") {
+		t.Errorf("the list: %d\n%s", code, out)
+	}
+	if code, out, _ := runDemo(env, "extensions", "update", "pinger"); code != 0 ||
+		!strings.Contains(out, "; its background service runs once you allow it: run 'nestbox extensions set pinger'.") {
+		t.Errorf("update: %d %q", code, out)
+	}
+	// The menu says what it needs and starts with it off.
+	code, out, _ := inMenu(env, esc, "extensions", "set", "pinger")
+	if code != 0 || !strings.Contains(out, "A background service runs all the time and starts with nestbox.") ||
+		!strings.Contains(out, "Runs its background service") {
+		t.Errorf("set: %d\n%s", code, out)
+	}
+	if x, _ := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "pinger"); !x.ServiceHeld() {
+		t.Fatal("cancelled, it is allowed")
+	}
+	if code, out, _ := inMenu(env, enter+up+enter+down+enter, "extensions", "set", "pinger"); code != 0 || !strings.HasSuffix(out, "pinger was changed.\n") {
+		t.Errorf("allowed: %d\n%s", code, out)
+	}
+	if x, _ := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "pinger"); x.ServiceHeld() || x.Record.ServiceOff {
+		t.Errorf("after yes: %+v", x.Record)
+	}
+}
+
+func TestARemovalThatFailsHasTheServiceItStoppedStartedAgain(t *testing.T) {
+	env := demo(t, nil)
+	writeExtension(t, env.Layout.Home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
+		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./pinger"); code != 0 {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	dir := env.Layout.Extension("pinger")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(dir, 0o700) }()
+	// Without nestbox running, the warden cannot be told: the note says the
+	// service follows once it runs, which it is told when it does.
+	code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "pinger")
+	if code != 1 || !strings.Contains(errOut, "pinger was not removed whole") ||
+		!strings.Contains(errOut, "The background service of pinger follows this change once nestbox runs") {
+		t.Errorf("remove: %d %q", code, errOut)
 	}
 }

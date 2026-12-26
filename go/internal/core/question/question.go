@@ -31,7 +31,8 @@ var After = settings.DurationOrOff("inbox.waiting_notice_after", "off", decl.Hos
 		"conversation, where they are handled. `Later` leaves them for your next turn, and you are not asked about them "+
 		"again. The question goes to the conversation the message is for, otherwise to the idle one of the folder with "+
 		"the smallest context, one question for a folder at a time. With no conversation open nothing is asked.\n\n"+
-		"It asks only about messages that `folder.subscribe` or `entry.subscribe` brings in in full at your next turn. A "+
+		"It asks only about messages that `folder.subscribe` or `entry.subscribe` brings in in full at your next turn, and "+
+		"not about one that an item with `when` `auto` brings in by itself: that one waits for its own turn. A "+
 		"message held by `at` counts from its time on: with `1h` you are asked at 18:00 if you have not spoken in that "+
 		"folder for an hour. The setting counts for every folder that subscribes, day and night. Each question costs a "+
 		"turn that usually reads the conversation's whole context anew.\n\n"+

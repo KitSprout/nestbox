@@ -20,7 +20,8 @@ const Version = 1
 // PluginProtocol is the plugin protocol version the hook program and the tool
 // process of this build speak. The warden also serves the protocols before it
 // back to pluginProtocolsBack, so a service on an older plugin keeps working
-// until its next idle restart.
+// until its next idle restart, but for the tools that have another name since:
+// the warden does not know their old one.
 const PluginProtocol = 1
 
 // pluginProtocolsBack is the number of older plugin protocols the warden

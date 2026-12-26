@@ -336,3 +336,38 @@ func TestAnAutomaticTurnWaitsForWorkAnywhereInTheFolder(t *testing.T) {
 		t.Errorf("a session just opened: %+v, look %v", d, look)
 	}
 }
+
+func TestTheWaitingNoticeDoesNotAskAboutAMessageThatComesInByItself(t *testing.T) {
+	w := host("a")
+	// Silent for 13 hours with the setting at 12: a message at the next turn is
+	// asked about, one set to come in by itself is not, whether it still gathers
+	// or is due.
+	silent := []core.Talk{talkOf("a", 13, 0)}
+	for _, c := range []struct {
+		name string
+		m    Message
+	}{
+		{"still gathering", auto("m", t0.Add(time.Hour), "a")},
+		{"due", auto("m", t0, "a")},
+	} {
+		if q, look, _ := w.plan(folderPlan{messages: []Message{c.m}, talks: silent}); q != nil || !look.IsZero() {
+			t.Errorf("%s: asked %+v, look %v", c.name, q, look)
+		}
+		if _, ok := w.due(folderPlan{messages: []Message{c.m}, talks: silent}, "a"); ok {
+			t.Errorf("%s: the turn of the question finds it due", c.name)
+		}
+	}
+	if q, _, _ := w.plan(folderPlan{messages: []Message{to("m", "a")}, talks: silent}); q == nil {
+		t.Error("a message at the next turn is not asked about")
+	}
+	both := Message{ID: "m", Takers: []Taker{{Session: "a", Auto: t0.Add(time.Hour), Ask: t0}}}
+	if q, _, _ := w.plan(folderPlan{messages: []Message{both}, talks: silent}); q == nil {
+		t.Error("an item that asks first no longer asks")
+	}
+	// A reply starts no turn of its own, so it is asked about as in any folder.
+	reply := auto("m", t0, "a")
+	reply.Quiet = true
+	if q, _, _ := w.plan(folderPlan{messages: []Message{reply}, talks: silent}); q == nil {
+		t.Error("a reply that no turn of its own brings in is not asked about")
+	}
+}

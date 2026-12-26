@@ -56,7 +56,10 @@ func services(r *console.Run, l extension.Listing) {
 			}
 		case s.LastEnd != nil:
 			how := "by a signal"
-			if c := s.LastEnd.ExitCode; c != nil {
+			switch c := s.LastEnd.ExitCode; {
+			case s.LastEnd.Refused():
+				how = "as its program could not be started"
+			case c != nil:
 				how = fmt.Sprintf("with exit code %d", *c)
 			}
 			o.Heading(fmt.Sprintf("%s: its background service ended at %s %s", e.Name, textfmt.Time(s.LastEnd.At, nil), how))
@@ -163,7 +166,8 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return api.ExitOK
 	}
 	now := r.Env.Clock.Now().UTC()
-	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Report: chosen(a, nil, now), Added: now}
+	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Report: chosen(a, nil, now), Added: now,
+		ServiceAsked: m.Service != nil}
 	taken := ""
 	err = steps(r).Install(name, rec, m, f, func() error {
 		if taken = nameTaken(r, name); taken != "" { // added by another terminal meanwhile
@@ -343,6 +347,9 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	} else if m.Report != nil && !had.On {
 		sayReport(r, *had)
 	}
+	if x.ServiceHeld() {
+		r.Prose().Line(2, 4, extask.ServiceText)
+	}
 	// A folder no longer listed is left out of what is shown and kept.
 	if r.Env.Folders != nil {
 		folders := r.Env.Folders()
@@ -409,7 +416,7 @@ func set(r *console.Run, x *extension.Installed, m *extension.Manifest, a extask
 	rec := now.Record
 	rec.Settings, rec.Allowed = a.Settings, a.Allowed
 	if a.ServiceOff != nil {
-		rec.ServiceOff = *a.ServiceOff
+		rec.ServiceOff, rec.ServiceAsked = *a.ServiceOff, true
 	}
 	if a.Sending != nil {
 		s, err := sendingOf(r, x.Name, m, a, rec.Messages)
@@ -482,10 +489,12 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
 	if err != nil {
+		told(r, x.Name, service) // the service stopped above starts again at once
 		return failed(r, x.Name+" was not removed", err)
 	}
 	defer release()
 	if err := extension.Remove(r.Env.Layout, x.Name); err != nil {
+		told(r, x.Name, service) // what is left of it runs as it is, its service again at once
 		return failed(r, x.Name+" was not removed whole", err)
 	}
 	record(r, "extension.remove", "an extension was removed", x.Name)
