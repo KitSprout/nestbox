@@ -212,6 +212,11 @@ func MayBeClaude(p Info, uid int) bool {
 	return p.UID < 0 || p.UID == uid
 }
 
+// shellOutputWait bounds the wait for a shell's output once the shell has
+// ended or been stopped: a program its startup files left running may hold
+// the output open.
+const shellOutputWait = 500 * time.Millisecond
+
 // loginShellCommand prints the environment, NUL-separated so values may hold
 // newlines.
 const loginShellCommand = "env -0"
@@ -226,8 +231,9 @@ func LoginShellEnv(ctx context.Context, shell string) ([]string, error) {
 	cmd := exec.CommandContext(ctx, shell, "-l", "-c", loginShellCommand)
 	cmd.SysProcAttr = NewGroup(nil)
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = shellOutputWait
 	out, err := cmd.Output()
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) { // the shell itself ended well
 		return nil, fmt.Errorf("login shell %s: %w", shell, err)
 	}
 	var env []string
@@ -238,11 +244,6 @@ func LoginShellEnv(ctx context.Context, shell string) ([]string, error) {
 	}
 	return env, nil
 }
-
-// terminalLookWait bounds the wait for the shell's output once the shell has
-// ended or been stopped: a program its startup files left running may hold
-// the output open.
-const terminalLookWait = 500 * time.Millisecond
 
 // TerminalLookPath runs shell as a log-in or a macOS terminal starts it,
 // a login and interactive shell (`-l -i`, which bash, zsh, fish and the
@@ -259,7 +260,7 @@ func TerminalLookPath(ctx context.Context, shell string, env []string, name stri
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = terminalLookWait
+	cmd.WaitDelay = shellOutputWait
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("shell %s: %w", shell, ctx.Err())

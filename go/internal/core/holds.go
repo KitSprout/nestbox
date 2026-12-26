@@ -274,7 +274,8 @@ func (w *Warden) setWaits(folder string, list []whenidle.Wait) {
 // and the hold would keep it from starting again. It runs once the last hold
 // ends, or once the held service has ended by itself (a restart then stops
 // nothing, and the next start takes the newest spec). Just after the warden's
-// start they also wait a while for a launch spec that cannot be built yet. The restarts and
+// start they also wait a while for a launch spec that cannot be built yet, and
+// always for an input of it that is too old for a start (readFirst). The restarts and
 // applies due now, of every module, are carried out by one restart.
 func (w *Warden) folderIdle(folder string) {
 	if w.exiting || w.facts.Busy(folder) {
@@ -288,6 +289,9 @@ func (w *Warden) folderIdle(folder string) {
 	if !later && slices.ContainsFunc(w.waits[folder], restarts) && w.specSoon(folder) {
 		later = true
 		w.at(w.clk.Now().Add(specLook), Act, "idle_spec", func() { w.checkIdle(folder) })
+	}
+	if !later && slices.ContainsFunc(w.waits[folder], restarts) {
+		later = w.readFirst(func() { w.checkIdle(folder) })
 	}
 	var run, keep []whenidle.Wait
 	for _, wt := range w.waits[folder] {
@@ -340,7 +344,7 @@ func (w *Warden) heldRunning(folder string) bool {
 func (w *Warden) carryOut(folder string, a whenidle.Action) {
 	switch a.Kind {
 	case whenidle.Restart, whenidle.Apply:
-		w.restart(folder, []whenidle.Action{a}, true)
+		w.restartNow(folder, a)
 	case whenidle.Stop:
 		w.logCarryOut(folder, a)
 		w.sendKeeper(ipc.Message{Type: ipc.TypeStop, Folder: folder, Mode: ipc.StopGraceful}, nil)
@@ -348,6 +352,53 @@ func (w *Warden) carryOut(folder string, a whenidle.Action) {
 		w.logCarryOut(folder, a)
 		w.callback(folder, a)
 	}
+}
+
+// restartNow carries out a restart or an apply asked for at once. Where an
+// input of the launch specs is too old for a start, it is recorded as one that
+// waits, so that it can be cancelled and outlives the warden, and is carried
+// out once the input was read again, idle or not; where the folder is held by
+// then and its service runs, it waits on as folderIdle has it.
+func (w *Warden) restartNow(folder string, a whenidle.Action) {
+	if !w.readFirst(func() { w.restartRead(folder, a) }) {
+		w.restart(folder, []whenidle.Action{a}, true)
+		return
+	}
+	a.Now = false
+	w.whenIdle(folder, a)
+}
+
+// restartRead carries out a restart or an apply that waited for the inputs of
+// the launch specs, unless it is carried out or cancelled by now.
+func (w *Warden) restartRead(folder string, a whenidle.Action) {
+	i := slices.IndexFunc(w.waits[folder], func(wt whenidle.Wait) bool { return wt.Same(a) })
+	if i < 0 || w.exiting || w.heldRunning(folder) {
+		return
+	}
+	wt := w.waits[folder][i]
+	w.deleteWait(wt, func() {})
+	w.setWaits(folder, slices.Delete(slices.Clone(w.waits[folder]), i, i+1))
+	w.restart(folder, []whenidle.Action{wt.Action}, true)
+}
+
+// readFirst reports whether an input of the launch specs is too old for a
+// start and is read again now; then runs, in a message of its own, once every
+// such input was.
+func (w *Warden) readFirst(then func()) bool {
+	left := 0
+	done := func() {
+		if left--; left == 0 {
+			w.post(then)
+		}
+	}
+	for _, fn := range w.startInputs {
+		w.handle("core.start_input", "", func() {
+			if fn(done) {
+				left++
+			}
+		})
+	}
+	return left > 0
 }
 
 func (w *Warden) logCarryOut(folder string, a whenidle.Action) {

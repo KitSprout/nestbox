@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"syscall"
 	"time"
 
@@ -366,6 +367,16 @@ func (w *Warden) firstSpecsPending() bool {
 	return false
 }
 
+// startsService reports whether the desired state has the keeper start a
+// service it does not run: one of a folder enabled again, added, or no longer
+// held.
+func (w *Warden) startsService() bool {
+	return slices.ContainsFunc(w.facts.Folders(), func(f string) bool {
+		en, _ := w.facts.Enabled(f)
+		return en && len(w.holds[f]) == 0 && !w.serviceRuns(f)
+	})
+}
+
 // specWaits reports whether a newly built spec of the folder waits for its
 // service's next restart.
 func (w *Warden) specWaits(folder string) bool {
@@ -389,10 +400,14 @@ func (w *Warden) swapSpec(folder string) {
 // after the keeper's hello. Nothing is sent before the keeper's hello, which
 // names the specs it holds: a folder leaves the desired state only when it is
 // removed, never because its spec is not ready. The first one waits a while
-// for the specs of services that do not run (firstSpecsPending).
+// for the specs of services that do not run (firstSpecsPending); one that has a
+// service start waits for the inputs of its spec that are too old (readFirst).
 func (w *Warden) pushState() {
 	w.stateDirty = false
 	if w.dbRefused() || w.o.KeeperLink == nil || !w.keeper.helloSeen || w.firstSpecsPending() {
+		return
+	}
+	if w.startsService() && w.readFirst(func() { w.stateDirty = true }) {
 		return
 	}
 	w.keeper.firstBy = time.Time{}

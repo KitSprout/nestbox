@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
@@ -260,15 +261,106 @@ func TestTheLoginShellIsReadAgainBeforeAStartOnlyAfterTheReusePeriod(t *testing.
 	if w.reads != first {
 		t.Fatalf("a read of less than a minute ago is reused (%d reads)", w.reads)
 	}
-	w.login = append([]string{"NEWVAR=1"}, baseLogin...)
 	w.h.Clock.Advance(2 * time.Minute)
 	w.restartNow("alpha")
 	if w.reads == first {
 		t.Fatal("an old read is not reused for a start")
 	}
-	w.restartNow("alpha")
+}
+
+// profile changes the user's profile once the last read of it is too old to be
+// reused.
+func (w *world) profile() {
+	w.h.Clock.Advance(2 * time.Minute)
+	w.h.Settle()
+	w.mu.Lock()
+	w.login = append([]string{"NEWVAR=1"}, baseLogin...)
+	w.mu.Unlock()
+}
+
+// wantOneStartWithTheNewProfile checks that the folder's service has started
+// once since it ran as pid, with the profile's new variable.
+func (w *world) wantOneStartWithTheNewProfile(when string, pid int) {
+	w.t.Helper()
+	s := w.service("alpha")
+	if s.State != ipc.StateRunning || s.PID == pid {
+		w.t.Fatalf("%s: the service did not start: %+v", when, s)
+	}
 	if w.env("alpha")["NEWVAR"] != "1" {
-		t.Fatalf("the new profile reaches the service: %v", w.env("alpha"))
+		w.t.Fatalf("%s: the service started with the profile of before: %v", when, w.env("alpha"))
+	}
+	w.h.Advance(2 * time.Minute)
+	if again := w.service("alpha"); again.PID != s.PID {
+		w.t.Fatalf("%s: the service started twice", when)
+	}
+}
+
+func TestARestartStartsTheServiceWithTheProfileOfNow(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	pid := w.service("alpha").PID
+	w.profile()
+	w.restartNow("alpha")
+	w.wantOneStartWithTheNewProfile("a restart at once", pid)
+}
+
+func TestARestartThatWaitedForIdleStartsTheServiceWithTheProfileOfThen(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	pid := w.service("alpha").PID
+	w.setBusy("alpha", true)
+	w.c.Services().WhenIdle("alpha", whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
+	w.h.Settle()
+	w.profile()
+	w.setBusy("alpha", false)
+	w.wantOneStartWithTheNewProfile("a restart at idle", pid)
+}
+
+func TestAFolderEnabledAgainStartsWithTheProfileOfNow(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	pid := w.service("alpha").PID
+	w.h.SetEnabled("alpha", false)
+	w.h.Settle()
+	w.profile()
+	w.h.SetEnabled("alpha", true)
+	w.h.Settle()
+	w.wantOneStartWithTheNewProfile("a folder enabled again", pid)
+}
+
+func TestAnAddedFolderStartsWithTheProfileOfNow(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "beta")
+	w.profile()
+	w.h.SetEnabled("alpha", true)
+	w.wantOneStartWithTheNewProfile("an added folder", 0)
+}
+
+func TestAFolderNoLongerHeldStartsWithTheProfileOfNow(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	pid := w.service("alpha").PID
+	w.c.Services().Hold("alpha", "login_invalid")
+	w.h.Settle()
+	w.h.Keeper.Exit("alpha", 1)
+	w.h.Settle()
+	w.profile()
+	w.c.Services().Release("alpha", "login_invalid")
+	w.h.Settle()
+	w.wantOneStartWithTheNewProfile("a hold that ended", pid)
+}
+
+func TestARestartGoesOnWhenTheProfileCannotBeRead(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	pid := w.service("alpha").PID
+	w.profile()
+	w.mu.Lock()
+	w.loginErr = errShell
+	w.mu.Unlock()
+	w.restartNow("alpha")
+	if s := w.service("alpha"); s.State != ipc.StateRunning || s.PID == pid {
+		t.Fatalf("the service was not restarted: %+v", s)
 	}
 }
 

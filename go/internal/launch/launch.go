@@ -84,6 +84,7 @@ type loginEnv struct {
 	vars     []string
 	at       time.Time
 	fallback bool
+	waiting  []func() // the starts that wait for the read under way
 }
 
 // fileState is what the module knows of one service's settings files.
@@ -125,6 +126,7 @@ func (m *Module) Start(c core.Core) error {
 		c.Log().WarnErr("launch.start", logx.Code(err, "db_read"), "the record of the services' settings files could not be read")
 	}
 	c.Contribute(core.SpecPart(m.specPart))
+	c.Contribute(core.StartInput(m.readBeforeStart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.LineTaker(m.takesLine))
 	c.Contribute(core.ModeReader(m.startMode))
@@ -317,11 +319,30 @@ func (m *Module) readLogin() {
 			if changed {
 				m.c.Services().InvalidateSpecs()
 			}
+			waiting := m.login.waiting
+			m.login.waiting = nil
+			for _, done := range waiting {
+				done()
+			}
 		})
 }
 
+// readBeforeStart has a start wait while the environment is read again, when
+// the last read is older than loginShellReuse: the service gets the user's
+// present profile. Before the first read has ended no spec can be built, and
+// that is waited for already.
+func (m *Module) readBeforeStart(done func()) bool {
+	if !m.login.have || m.c.Now().Sub(m.login.at) < loginShellReuse {
+		return false
+	}
+	m.login.waiting = append(m.login.waiting, done)
+	m.readLogin()
+	return true
+}
+
 // refreshLogin reads the environment again when the last read is older than
-// loginShellReuse: a service about to start gets the user's present profile.
+// loginShellReuse, and keeps nothing waiting. A folder held for a variable of
+// the profile is looked at again so: its specs are built while it is held.
 func (m *Module) refreshLogin() {
 	if m.c.Now().Sub(m.login.at) >= loginShellReuse {
 		m.readLogin()

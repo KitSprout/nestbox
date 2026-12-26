@@ -465,3 +465,118 @@ func TestAWardenAskedToEndCarriesOutNoWaitingActionAndTheNextWardenDoes(t *testi
 		t.Fatal("the next warden did not carry it out")
 	}
 }
+
+// oldInput is an input of the launch specs that is too old for a start until
+// read is called.
+type oldInput struct {
+	testModule
+	fresh   bool
+	waiting []func()
+}
+
+func newOldInput() *oldInput {
+	o := &oldInput{testModule: testModule{name: "input"}}
+	o.start = func(c core.Core) error {
+		c.Contribute(core.StartInput(func(done func()) bool {
+			if o.fresh {
+				return false
+			}
+			o.waiting = append(o.waiting, done)
+			return true
+		}))
+		return nil
+	}
+	return o
+}
+
+func (o *oldInput) read(h *coretest.Harness) {
+	o.fresh = true
+	for _, done := range o.waiting {
+		done()
+	}
+	o.waiting = nil
+	h.Settle()
+}
+
+// restarting is a busy folder whose service was told to restart at once while
+// an input of its spec is read again.
+func restarting(t *testing.T) (h *coretest.Harness, input *oldInput, m *testModule, pid int) {
+	t.Helper()
+	exe := "/c/claude"
+	input, m = newOldInput(), &testModule{name: "online"}
+	input.fresh = true
+	h = coretest.New(t, coretest.Options{Folders: []string{"web"}}, exeModule(&exe), input, m)
+	m.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	h.Settle()
+	pid = h.Keeper.PID("web")
+	input.fresh = false
+	m.c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "requested", Now: true})
+	h.Settle()
+	if h.Keeper.PID("web") != pid {
+		t.Fatal("it did not wait for the input")
+	}
+	return h, input, m, pid
+}
+
+func TestARestartAtOnceFollowsOnceTheInputsOfTheSpecWereReadAgain(t *testing.T) {
+	h, input, _, pid := restarting(t)
+	input.read(h)
+	if got := h.Keeper.PID("web"); got == pid || got == 0 {
+		t.Fatalf("pid %d, was %d", got, pid)
+	}
+	if w := h.W.Waits("web"); len(w) != 0 {
+		t.Fatalf("still waiting: %+v", w)
+	}
+}
+
+func TestTwoRestartsAskedForDuringTheReadAreOne(t *testing.T) {
+	h, input, m, pid := restarting(t)
+	m.c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "requested", Now: true})
+	input.c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "apply", Now: true})
+	m.c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "at idle"})
+	input.read(h)
+	if got := h.Keeper.PID("web"); got != pid+1 {
+		t.Fatalf("pid %d, was %d", got, pid)
+	}
+	m.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	h.Settle()
+	if got := h.Keeper.PID("web"); got != pid+1 {
+		t.Fatalf("restarted again at idle: pid %d, was %d", got, pid)
+	}
+}
+
+// Carried out, it would stop the service and the hold would keep it down.
+func TestAFolderHeldDuringTheReadKeepsItsServiceUntilTheHoldEnds(t *testing.T) {
+	h, input, m, pid := restarting(t)
+	m.c.Services().Hold("web", "login_invalid")
+	input.read(h)
+	if got := h.Keeper.PID("web"); got != pid {
+		t.Fatalf("pid %d, was %d", got, pid)
+	}
+	m.c.Services().Release("web", "login_invalid")
+	m.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	h.Settle()
+	if got := h.Keeper.PID("web"); got != pid+1 {
+		t.Fatalf("not restarted after the hold: pid %d, was %d", got, pid)
+	}
+}
+
+func TestARestartCancelledDuringTheReadIsNotCarriedOut(t *testing.T) {
+	h, input, m, pid := restarting(t)
+	m.c.Services().CancelWait("web", whenidle.Restart, "")
+	input.read(h)
+	if got := h.Keeper.PID("web"); got != pid {
+		t.Fatalf("pid %d, was %d", got, pid)
+	}
+}
+
+func TestARestartAskedForBeforeTheWardenEndedIsNotLost(t *testing.T) {
+	h, input, m, pid := restarting(t)
+	h.Restart()
+	input.read(h)
+	m.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	h.Settle()
+	if got := h.Keeper.PID("web"); got != pid+1 {
+		t.Fatalf("pid %d, was %d", got, pid)
+	}
+}

@@ -40,6 +40,15 @@ func SpecPart(fn SpecContributor) Part {
 	return Part{func(h *handle) { h.w.specParts = append(h.w.specParts, fn) }}
 }
 
+// StartInput contributes an input of the launch specs that is read from the
+// host and can be too old for a service's start. Before the warden has a
+// service start, it asks fn: false when what was read may be used; true when
+// it is read again, and then fn calls done in the loop once that has ended,
+// whatever came of it. The start waits for it.
+func StartInput(fn func(done func()) bool) Part {
+	return Part{func(h *handle) { h.w.startInputs = append(h.w.startInputs, fn) }}
+}
+
 // ExtensionServices contributes the extensions' background services to the
 // keeper's desired state: their launch specs and the keys of those turned
 // off, each keyed by ipc.ExtensionKey. fn runs whenever the desired state is
