@@ -2,7 +2,13 @@ package claudecli
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/fsx"
 )
 
 func TestWhereAFoldersTrustIsRecordedIsAskedOfClaudeCode(t *testing.T) {
@@ -21,5 +27,97 @@ func TestWhereAFoldersTrustIsRecordedIsAskedOfClaudeCode(t *testing.T) {
 		if got != c.want || (err != nil) != c.fails {
 			t.Errorf("%s: %+v %v, want %+v", name, got, err, c.want)
 		}
+	}
+}
+
+// realClaude names real Claude Code executables, their full paths divided by
+// colons, that the test below runs. Without it the test is skipped: no other
+// test starts one.
+const realClaude = "NESTBOX_REAL_CLAUDE"
+
+// A real Claude Code names for each folder the root that fsx.TrustKey works
+// out, which nestbox goes by where the command is missing. The one known
+// difference, a worktree of a bare repository, is still there. The folders,
+// the home and the config folder are the test's own; no hook runs and no
+// session begins.
+func TestARealClaudeCodeRecordsTheTrustWhereTheDocumentedRuleSays(t *testing.T) {
+	exes := filepath.SplitList(os.Getenv(realClaude))
+	if len(exes) == 0 {
+		t.Skip(realClaude + " names no real Claude Code")
+	}
+	base, err := fsx.RealPath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(name string) string { return filepath.Join(base, name) }
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		cmd.Dir, cmd.Env = base, []string{"HOME=" + base, "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %q: %v\n%s", args, err, out)
+		}
+	}
+	for _, d := range []string{"plain", "repo/docs"} {
+		if err := os.MkdirAll(at(d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "repo")
+	git("-C", "repo", "commit", "-q", "--allow-empty", "-m", "x")
+	git("-C", "repo", "worktree", "add", "-q", at("worktree"))
+	git("init", "-q", "repo/nested")
+	git("clone", "-q", "--bare", "repo", "bare")
+	git("-C", "bare", "worktree", "add", "-q", at("of-bare"))
+	for link, to := range map[string]string{"link-plain": "plain", "link-docs": "repo/docs"} {
+		if err := os.Symlink(at(to), at(link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, exe := range exes {
+		t.Run(filepath.Base(exe), func(t *testing.T) {
+			home, config := t.TempDir(), t.TempDir()
+			ran := filepath.Join(home, "hook-ran")
+			hook := `[{"hooks":[{"type":"command","command":"touch '` + ran + `'"}]}]`
+			set := `{"hooks":{"Setup":` + hook + `,"SessionStart":` + hook + `,"UserPromptSubmit":` + hook + `,"SessionEnd":` + hook + `}}`
+			if err := os.WriteFile(filepath.Join(config, "settings.json"), []byte(set), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cli, err := New(exe, []string{"HOME=" + home, "CLAUDE_CONFIG_DIR=" + config, "TMPDIR=" + t.TempDir(),
+				"PATH=/usr/bin:/bin", "DISABLE_AUTOUPDATER=1", "DISABLE_UPDATES=1"}, clock.Real(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v, err := cli.Version(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.Less(Version{2, 1, 329}) {
+				t.Skipf("Claude Code %s has no workspace-trust", v)
+			}
+			for folder, want := range map[string]string{
+				"plain": "plain", "repo": "repo", "repo/docs": "repo", "worktree": "repo", "repo/nested": "repo/nested",
+				"link-plain": "plain", "link-docs": "repo", "of-bare": "bare",
+			} {
+				got, err := cli.WorkspaceTrust(t.Context(), at(folder))
+				if err != nil || got.Trusted || got.Root != at(want) {
+					t.Errorf("Claude Code %s gives %s %+v (%v), want the root %s, not trusted", v, folder, got, err, at(want))
+				}
+				key, err := fsx.TrustKey(at(folder))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if differs := folder == "of-bare"; (key != got.Root) != differs {
+					t.Errorf("%s: Claude Code %s gives the root %s, the documented rule %s; a difference expected: %v",
+						folder, v, got.Root, key, differs)
+				}
+			}
+			for what, path := range map[string]string{"a hook ran": ran, "a session began": filepath.Join(config, "projects")} {
+				if _, err := os.Stat(path); err == nil {
+					t.Errorf("%s: %s", what, path)
+				}
+			}
+		})
 	}
 }
