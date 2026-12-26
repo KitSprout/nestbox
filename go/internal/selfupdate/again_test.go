@@ -61,10 +61,10 @@ func TestAReleaseThatDescribesItselfWaitsWhereNoPartsVersionIsKnown(t *testing.T
 // own restart, and the site is not asked for it.
 func TestTheNoticeClosesOnceTheOldestPartHasCaughtUp(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{plugin: func(l layout.Layout) string { return l.NestboxPlugin("1.0.0") }})
+	e := newEnv(t, setup{update: hourly, plugin: func(l layout.Layout) string { return l.NestboxPlugin("1.0.0") }})
 	e.health("0.9.0", "1.0.0", nil)
 	publish(e.site, info("1.1.0", "1.0.0", "0.9.0"))
-	e.updateNow()
+	e.Advance(time.Hour)
 	if e.waits() != "1.1.0" {
 		t.Fatalf("waits %q", e.waits())
 	}

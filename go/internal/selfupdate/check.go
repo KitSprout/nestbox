@@ -48,7 +48,7 @@ func (m *Module) scheduleCheck() {
 			}
 		}
 	}
-	if soon := m.c.Now().Add(checkWait); m.checking && at.Before(soon) {
+	if soon := m.c.Now().Add(checkWait); (m.checking || m.going()) && at.Before(soon) {
 		at = soon
 	}
 	m.checkTimer = m.c.At(at, core.Act, "selfupdate.periodic", func() {
@@ -66,6 +66,7 @@ type checkIn struct {
 	skip    map[string]string // version -> its state, for refused and bad versions
 	clk     clock.Clock
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
+	checked func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error)
 }
 
 type checkOut struct {
@@ -74,6 +75,8 @@ type checkOut struct {
 	Version, SHA, Outcome string
 	Refused               *releases.RefusedError
 	Clashes               []string // installed extensions named as one of its commands
+	// Take is the release to take by itself, whose outcome is not known yet.
+	Take *releases.Contents
 	// Waiting is the highest release when it needs a conversion.
 	Waiting *conversion
 }
@@ -81,9 +84,9 @@ type checkOut struct {
 // check asks the site for the highest release and places it when it is
 // newer. requested is update now, which runs in either mode. Before the
 // keeper has said what runs, the check waits for it: which release can be
-// taken depends on the oldest part.
+// taken depends on the oldest part. None runs while a conversion is prepared.
 func (m *Module) check(requested bool) bool {
-	if m.src == nil || m.checking || m.platform() {
+	if m.src == nil || m.checking || m.platform() || m.going() {
 		if !requested {
 			m.scheduleCheck()
 		}
@@ -104,10 +107,36 @@ func (m *Module) check(requested bool) bool {
 		}
 	}
 	core.Go(m.c, "selfupdate.check", 0, in, runCheck, func(out checkOut, err error) {
+		if m.abandoned { // the user ended the update it was for
+			m.abandoned, m.checking = false, false
+			m.scheduleCheck()
+			return
+		}
+		m.found(in, out, err, requested)
+	})
+	return true
+}
+
+// found goes on once a check knows which releases there are. Update now takes
+// the highest one by the update it needs, and no lower one beside it.
+func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
+	if out.Waiting != nil && (requested || m.asked != nil) {
+		out.Take = nil
+	}
+	m.kindKnown(out, err)
+	if out.Take == nil {
+		m.checking = false
+		m.checkDone(out, err, requested)
+		return
+	}
+	core.Go(m.c, "selfupdate.take", 0, out, func(ctx context.Context, found checkOut) (checkOut, error) {
+		out, err := take(ctx, in, *found.Take)
+		out.Waiting = found.Waiting
+		return out, err
+	}, func(out checkOut, err error) {
 		m.checking = false
 		m.checkDone(out, err, requested)
 	})
-	return true
 }
 
 // refusedOr is the outcome of a release that failed verification; any other
@@ -292,12 +321,8 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		m.judgeClash(out.Version, out.Clashes)
 	}
 	switch {
-	case out.Refused != nil && m.vers[out.Version] != nil && m.vers[out.Version].State == stateRefused &&
-		m.vers[out.Version].Reason == out.Refused.Reason: // recorded already
 	case out.Refused != nil:
-		m.setVersion(out.Version, stateRefused, out.Refused.Reason, "")
-		m.c.Emit(codeRefused, events.Occurrence{Key: out.Version,
-			Fields: map[string]string{"version": out.Version, "reason": out.Refused.Reason}})
+		m.refused(out.Refused)
 	case out.Outcome == outcomeClash:
 		// Kept placed, so that it is not fetched again, but not tried.
 		m.setVersion(out.Version, statePlaced, "", out.SHA)
@@ -313,8 +338,21 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		m.keeperAsked, m.keeperRetry = false, true
 		defer m.advance()
 	}
+	if requested && out.Waiting != nil {
+		m.convert(out.Waiting)
+	}
 	m.saveState()
 	m.scheduleCheck()
+}
+
+// refused records a release that failed verification, once for each reason.
+func (m *Module) refused(ref *releases.RefusedError) {
+	if v := m.vers[ref.Version]; v != nil && v.State == stateRefused && v.Reason == ref.Reason {
+		return
+	}
+	m.setVersion(ref.Version, stateRefused, ref.Reason, "")
+	m.c.Emit(codeRefused, events.Occurrence{Key: ref.Version,
+		Fields: map[string]string{"version": ref.Version, "reason": ref.Reason}})
 }
 
 // upgradeWarden asks the keeper to trial version as the warden.

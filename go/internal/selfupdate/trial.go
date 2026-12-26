@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
+	"nestbox/internal/switching"
 )
 
 // newWarden notes, at the warden's start, that a new version runs: the
@@ -66,7 +67,9 @@ func (m *Module) keeperMessage(msg ipc.Message) {
 		if t := msg.KeeperTrial; t != nil && t.Stable {
 			m.moveBin(t.Version)
 		}
+		m.resume()
 		m.heldCheck()
+		m.goOn()
 	}
 }
 
@@ -79,6 +82,9 @@ func (m *Module) record(r ipc.Record) {
 		}
 		if r.Version == m.st.Forced {
 			m.endOpts()
+		}
+		if r.Version == m.c.Version() {
+			m.keeperFailed(switching.CodeStartFailed, "it failed its trial ("+r.Detail+")")
 		}
 		m.c.Log().Info("selfupdate.rollback", "a new nestbox version failed its trial and was rolled back",
 			"version", r.Version, "detail", r.Detail)
@@ -145,6 +151,7 @@ func (m *Module) advance() {
 		m.c.Resolve(codeFileRefused, "", v)
 	}
 	m.judgeWaiting()
+	m.goOn()
 	if !m.mayProceed() {
 		return
 	}
@@ -161,7 +168,9 @@ func (m *Module) advance() {
 			}
 		}
 	}
-	m.keeperUpgrade(k)
+	if m.st.ForcedBy == "" { // else goOn asks for it in its turn
+		m.keeperUpgrade(k, m.immediate())
+	}
 	if bin, _ := os.Readlink(m.c.Layout().Bin()); m.st.Forced == v && k.Version == v && versionOf(bin) == v && !m.anyStale() {
 		m.endOpts()
 	}
@@ -256,7 +265,7 @@ func (m *Module) giveOpts(v string, a coredecl.UpdateArgs) {
 	if m.st.Forced != v {
 		m.st.Opts = coredecl.UpdateArgs{}
 	}
-	m.st.Forced = v
+	m.st.Forced, m.st.ForcedBy = v, ""
 	m.st.Opts.Now, m.st.Opts.NoTrial = m.st.Opts.Now || a.Now, m.st.Opts.NoTrial || a.NoTrial
 }
 
@@ -281,7 +290,7 @@ func (m *Module) optsFor(v string) coredecl.UpdateArgs {
 // trialTime is how long version v runs on trial, as the keeper is told.
 func (m *Module) trialTime(v string) *ipc.Duration {
 	d := ipc.Duration(keyTrial.Get(m.c.Settings()))
-	if m.optsFor(v).NoTrial {
+	if m.optsFor(v).NoTrial || m.st.ForcedBy != "" {
 		d = 0
 	}
 	return &d
@@ -377,8 +386,9 @@ func (m *Module) restartInTurn() {
 }
 
 // keeperUpgrade asks the keeper to replace itself with this version once
-// this warden is known-good, the keeper older and every folder idle.
-func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
+// this warden is known-good, the keeper older and every folder idle; now does
+// not wait for idle.
+func (m *Module) keeperUpgrade(k facts.KeeperInfo, now bool) {
 	v := m.c.Version()
 	if !releases.ValidVersion(v) || !releases.ValidVersion(k.Version) || releases.Compare(v, k.Version) <= 0 ||
 		k.KnownGoodWarden != v || m.keeperAsked {
@@ -390,7 +400,7 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 	if x := m.vers[v]; x != nil && x.State == stateBad {
 		return
 	}
-	if m.c.Facts().RestartBlocked() || !m.immediate() && !m.c.Facts().AllIdle() {
+	if m.c.Facts().RestartBlocked() || !now && !m.c.Facts().AllIdle() {
 		if m.st.KeeperWaitSince.IsZero() {
 			m.st.KeeperWaitSince = clock.Calendar(m.c.Now()) // told after days
 			m.saveState()
@@ -411,7 +421,7 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 	m.keeperAsked = true
 	retry := m.keeperRetry
 	m.keeperRetry = false
-	m.c.Log().Info("selfupdate.upgrade", "every folder is idle: asking the keeper to trial the new keeper", "version", v,
+	m.c.Log().Info("selfupdate.upgrade", "asking the keeper to trial the new keeper", "version", v,
 		"keeper", k.Version)
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeKeeper, Exe: m.c.Layout().NestboxExe(v), Version: v, Retry: retry,
 		TrialTime: m.trialTime(v)},
@@ -422,6 +432,7 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 				if strings.Contains(r.Error, "bad list") {
 					m.setVersion(v, stateBad, r.Error, "")
 				}
+				m.keeperFailed(codeKeeperFailure, r.Error)
 			}
 		})
 }

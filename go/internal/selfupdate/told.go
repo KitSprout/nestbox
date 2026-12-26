@@ -1,0 +1,87 @@
+package selfupdate
+
+import (
+	"nestbox/internal/events"
+	"nestbox/internal/releases"
+	"nestbox/internal/switching"
+)
+
+// codeWords say why a switch did not take, where its journal has no words of
+// its own.
+var codeWords = map[string]string{
+	switching.CodeNoSpace:       "too little free disk",
+	switching.CodeSwitchRunning: "another switch was under way",
+	switching.CodeFileRefused:   "its executable failed the file check",
+	switching.CodeNotRecorded:   "the journal could not be written",
+	switching.CodeConvertFailed: "the conversion failed",
+	switching.CodeStartFailed:   "it did not start",
+	switching.CodeCutOff:        "the switch was cut off",
+}
+
+// whyNot is the stage in which a switch ended that did not take, and why.
+func whyNot(r *switching.Result) string {
+	why := r.Detail
+	if why == "" || r.Code == switching.CodeCutOff {
+		if w := codeWords[r.Code]; w != "" {
+			why = w
+		} else if why == "" {
+			why = r.Code
+		}
+	}
+	if why == "" {
+		return r.Stage
+	}
+	return r.Stage + ": " + oneLine(why)
+}
+
+// tellSwitch reads the journal of the last switch and tells, once, of one
+// that did not take: with the event, and by setting the version aside where an
+// update returned from it. One that was cut off says nothing of the version,
+// and what an install does is the user's own choice.
+func (m *Module) tellSwitch() {
+	j, err := switching.Read(m.c.Layout().SwitchJournal())
+	if err != nil {
+		m.c.Log().WarnErr("selfupdate.switch", err, "the journal of the last switch could not be read")
+		return
+	}
+	m.last = j
+	if j == nil || j.Kind == switching.KindClaude || !j.Ended() || j.Result.Outcome == switching.OutcomeDone || j.ID == m.st.SwitchTold {
+		return
+	}
+	form := ""
+	if j.Result.Outcome == switching.OutcomeReturned {
+		form = formReturned
+		if j.Caller != switching.CallerInstall && j.Result.Code != switching.CodeCutOff && releases.ValidVersion(j.To) {
+			m.setVersion(j.To, stateBad, j.Result.Stage, "")
+			if m.st.Waiting == j.To {
+				m.endWaiting()
+			}
+		}
+	} else {
+		form = formRefused
+	}
+	m.c.Log().Info("selfupdate.switch", "a switch to another version did not take", "version", j.To, "switch", j.ID,
+		"outcome", j.Result.Outcome, "stage", j.Result.Stage, "code", j.Result.Code, "detail", j.Result.Detail)
+	m.st.SwitchTold = j.ID
+	m.saveState()
+	m.c.Emit(codeRolledBack, events.Occurrence{Key: j.ID, Form: form,
+		Fields: map[string]string{"version": j.To, "from": j.From, "detail": whyNot(j.Result)}})
+}
+
+// lastTry is what the update list adds of the last switch, or of an update
+// that ended before its switch; "" for nothing.
+func (m *Module) lastTry() string {
+	v := m.c.Version()
+	if j := m.last; j != nil && j.Kind != switching.KindClaude && j.Ended() {
+		switch r := j.Result; {
+		case r.Outcome == switching.OutcomeDone && j.To == v && j.From != "":
+			return "; switched from " + j.From + " on " + r.At.Local().Format("2006-01-02 15:04")
+		case r.Outcome != switching.OutcomeDone && releases.Compare(j.To, v) > 0:
+			return "; the switch to " + j.To + " failed (" + whyNot(r) + ")"
+		}
+	}
+	if r := m.run; r != nil && r.p.State == runEnded && r.p.Outcome == outcomeFailed && r.p.To != "" {
+		return "; the last try failed: " + trimStop(r.p.Error)
+	}
+	return ""
+}

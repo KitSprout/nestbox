@@ -118,14 +118,16 @@ type Release struct {
 	ID      int64
 	Version string
 
-	assets map[string]bool // the names of its files; nil when not known
+	assets map[string]int64 // the sizes of its files by their names; nil when not known
 }
 
 // lacks says whether the release is known to have no file of this name.
-func (r Release) lacks(name string) bool { return r.assets != nil && !r.assets[name] }
+func (r Release) lacks(name string) bool { return r.assets != nil && !r.has(name) }
+
+func (r Release) has(name string) bool { _, ok := r.assets[name]; return ok }
 
 // Described says whether the release is listed with a release.json.
-func (r Release) Described() bool { return r.assets[InfoAsset] }
+func (r Release) Described() bool { return r.has(InfoAsset) }
 
 func (r Release) refused(reason string) *RefusedError {
 	return &RefusedError{ID: r.ID, Version: r.Version, Reason: reason}
@@ -138,6 +140,8 @@ type Contents struct {
 	Info *Info
 	// File is the name of this host's executable, SHA its signed SHA-256.
 	File, SHA string
+	// Size is its size as the site gives it; 0 when not known.
+	Size int64
 }
 
 // Config says where releases come from. Zero Repo and bases mean the
@@ -264,6 +268,7 @@ type listed struct {
 	Prerelease bool   `json:"prerelease"`
 	Assets     []struct {
 		Name string `json:"name"`
+		Size int64  `json:"size"`
 	} `json:"assets"`
 }
 
@@ -285,9 +290,9 @@ func (s *Source) List(ctx context.Context) ([]Release, error) {
 		if l.Draft || l.Prerelease || !tagged || !ValidVersion(v) {
 			continue
 		}
-		r := Release{ID: l.ID, Version: v, assets: map[string]bool{}}
+		r := Release{ID: l.ID, Version: v, assets: map[string]int64{}}
 		for _, a := range l.Assets {
-			r.assets[a.Name] = true
+			r.assets[a.Name] = a.Size
 		}
 		out = append(out, r)
 	}
@@ -368,6 +373,7 @@ func (s *Source) readOnce(ctx context.Context, r Release) (Contents, error) {
 	if r.lacks(c.File) {
 		return Contents{}, r.refused(RefusedMissingAssets)
 	}
+	c.Size = r.assets[c.File]
 	ok := false
 	if c.SHA, ok = sumOf(sums, c.File); !ok {
 		return Contents{}, fmt.Errorf("%w: SHA256SUMS has no line for %s", errMismatch, c.File)

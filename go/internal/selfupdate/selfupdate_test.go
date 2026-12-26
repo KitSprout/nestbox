@@ -28,6 +28,8 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
+	"nestbox/internal/sysinfo"
 )
 
 // world stands in for the modules that own the busy fact and read the
@@ -38,6 +40,17 @@ type world struct {
 	restarts []string                   // the restarts carried out: folder and reason
 	plugin   func(layout.Layout) string // the plugin folder the folder's spec names, if any
 	missing  string                     // why no launch spec can be built
+	wanted   *core.ClaudeWanted         // the Claude Code asked for last
+}
+
+// haveClaude makes v the Claude Code that services are started with, and
+// tells the one who asked for it.
+func (w *world) haveClaude(v string) {
+	w.c.Publish(facts.SetClaudeInUse(v))
+	if d := w.wanted; d != nil {
+		w.wanted = nil
+		d.Done("")
+	}
 }
 
 func (*world) Name() string       { return "world" }
@@ -58,6 +71,11 @@ func (w *world) Start(c core.Core) error {
 		r := d.(whenidle.Restarting)
 		w.restarts = append(w.restarts, r.Folder+" "+r.Reason)
 	}))
+	c.On(core.OnNotify(core.NotifyClaudeWanted, core.Act, func(d any) { x := d.(core.ClaudeWanted); w.wanted = &x }))
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
+		return []core.SessionRecord{{ID: "cse_1", LocalID: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2", Folder: "a"}}, nil
+	}))
+	c.Publish(facts.SetClaudeInUse("2.1.300"))
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, f, false))
 	}
@@ -84,6 +102,7 @@ type env struct {
 	m    *Module
 	w    *world
 	site *fakerelease.NestboxSite
+	disk *sysinfo.Fixed
 }
 
 type setup struct {
@@ -127,13 +146,16 @@ func newEnv(t *testing.T, s setup) *env {
 	}
 	m := New(WithSite(site.URL, fakerelease.NestboxRepo, site.Pub, site.Client()))
 	m.readExe = fakeReadExe
+	disk := &sysinfo.Fixed{}
+	disk.SetDisk(sysinfo.Disk{Total: 1 << 40, Free: 1 << 39})
+	m.sys = disk
 	w := &world{update: s.update, plugin: s.plugin, missing: s.missing}
 	folders := s.folders
 	if folders == nil {
 		folders = []string{"a"}
 	}
 	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Env: s.env, HostClock: s.laptop, NoKeeper: s.silent}, w, m)
-	return &env{Harness: h, m: m, w: w, site: site}
+	return &env{Harness: h, m: m, w: w, site: site, disk: disk}
 }
 
 func shaOf(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }

@@ -92,8 +92,6 @@ func TestAReleaseThatTheHostIsBelowWaitsWithOneNoticeAndWithoutItsExecutable(t *
 	look("a warden's restart")
 	e.Advance(3 * time.Hour)
 	look("checks after it")
-	e.updateNow()
-	look("update run")
 	if e.m.st.Forced != "" {
 		t.Errorf("an update to %s goes on by itself", e.m.st.Forced)
 	}
@@ -349,12 +347,12 @@ func TestADamagedExecutableOfAReleaseWithNewFileNamesIsFetchedAgain(t *testing.T
 	}
 }
 
-func TestUpdateRunsOptionsGoToTheReleaseThatIsTakenMeanwhile(t *testing.T) {
+func TestUpdateRunTakesTheHighestReleaseAndNoLowerOneBesideIt(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{})
+	e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
 	publish(e.site, info("1.1.0", "1.1.0", "1.0.0"), info("1.0.1", "1.0.0", "1.0.0"))
 	e.updateRun(coredecl.UpdateArgs{Now: true})
-	if !e.m.optsFor("1.0.1").Now || e.waits() != "1.1.0" {
-		t.Fatalf("asked for %q with %+v, waits %q", e.m.st.Forced, e.m.st.Opts, e.waits())
+	if j := e.journal(); len(e.tried()) != 0 || j == nil || j.To != "1.1.0" {
+		t.Fatalf("tried %v, journal %+v", e.tried(), j)
 	}
 }

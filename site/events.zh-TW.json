@@ -580,12 +580,20 @@
     "to": "拒絕了 <sender> 寄給 <target> 的訊息（<reason>）。"
   },
   "nestbox_rolled_back/doc": {
-    "en": "A new nestbox version failed its trial and the previous one runs again.",
-    "to": "新版 Nestbox 沒有通過試用，已恢復執行先前的版本。"
+    "en": "A new nestbox version failed its trial, or a switch to it with all services stopped did not work, and the previous one runs again, on its data as it was. The event names the stage and the reason.",
+    "to": "新版 Nestbox 沒有通過試用，或停止所有服務後切換到新版沒有成功，已恢復執行先前的版本，資料維持原樣。事件會寫出階段與原因。"
   },
   "nestbox_rolled_back/messages/1": {
     "en": "nestbox <version> failed its trial (<detail>); the previous version runs again.",
     "to": "Nestbox <version> 沒有通過試用（<detail>）；已恢復執行先前的版本。"
+  },
+  "nestbox_rolled_back/messages/2": {
+    "en": "nestbox <version> could not take over (<detail>); nestbox <from> runs again.",
+    "to": "Nestbox <version> 無法接手執行（<detail>）；已恢復執行 Nestbox <from>。"
+  },
+  "nestbox_rolled_back/messages/3": {
+    "en": "nestbox <version> was not switched to (<detail>); nestbox <from> goes on.",
+    "to": "沒有切換到 Nestbox <version>（<detail>）；Nestbox <from> 繼續執行。"
   },
   "nestbox_update_waiting/doc": {
     "en": "A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. It closes once that version or a newer one runs, or when a later check no longer finds it.",
@@ -593,11 +601,11 @@
   },
   "nestbox_update_waiting/messages/1": {
     "en": "nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update.",
-    "to": "nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update run' 更新。"
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update run' 更新。"
   },
   "nestbox_update_waiting/messages/2": {
     "en": "nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update. Extensions that do not run on it rest until they are updated; the command lists them.",
-    "to": "nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update run' 更新。無法在新版上執行的擴充功能會暫停，直到更新為止；指令會列出這些擴充功能。"
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止：請執行 'nestbox update run' 更新。無法在新版上執行的擴充功能會暫停，直到更新為止；指令會列出這些擴充功能。"
   },
   "nestbox_update_waiting/status": {
     "en": "<version> needs 'nestbox update run'",

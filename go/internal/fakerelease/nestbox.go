@@ -173,6 +173,7 @@ func (s *NestboxSite) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/repos/"+NestboxRepo+"/releases":
 		type asset struct {
 			Name string `json:"name"`
+			Size int    `json:"size"`
 		}
 		type rel struct {
 			ID         int64   `json:"id"`
@@ -183,8 +184,8 @@ func (s *NestboxSite) serve(w http.ResponseWriter, r *http.Request) {
 		list := []rel{}
 		for v, x := range s.releases {
 			e := rel{ID: x.id, Tag: "v" + v, Prerelease: x.prerelease}
-			for n := range x.assets {
-				e.Assets = append(e.Assets, asset{n})
+			for n, body := range x.assets {
+				e.Assets = append(e.Assets, asset{n, len(body)})
 			}
 			list = append(list, e)
 		}

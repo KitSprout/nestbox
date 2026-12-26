@@ -66,10 +66,10 @@ func below(oldest, minimum string) bool {
 	return oldest == "" || releases.Compare(oldest, minimum) < 0
 }
 
-// runCheck is the check's worker. It takes the highest release this host
-// comes to with its services running, and names the highest one of all when
-// that needs a conversion; which it is, the release.json says before any
-// executable is fetched. A refused release is never passed over for a lower
+// runCheck is the check's worker. It finds the highest release this host
+// comes to with its services running, and the highest one of all when that
+// needs a conversion; which it is, the release.json says, and no executable is
+// fetched for it. A refused release is never passed over for a lower
 // one.
 func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
 	list, err := in.src.List(ctx)
@@ -114,9 +114,7 @@ func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
 		if state == stateBad {
 			return checkOut{Version: r.Version, Outcome: outcomeBad, Waiting: waits}, nil
 		}
-		out, err := take(ctx, in, c)
-		out.Waiting = waits
-		return out, err
+		return checkOut{Version: r.Version, Take: &c, Waiting: waits}, nil
 	}
 	switch {
 	case waits != nil:
@@ -193,9 +191,9 @@ func anyExtension(lay layout.Layout) bool {
 	return false
 }
 
-// conversionFound is the one place where a check that found a conversion goes
-// on. The automatic check and update run both open the notice and leave the
-// rest to the user.
+// conversionFound opens the notice of a release that waits for the user. An
+// update run goes on with it (convert); the notice then stays until the
+// version runs, whatever becomes of the update.
 func (m *Module) conversionFound(w *conversion) {
 	v := w.Target.Version
 	if m.st.Waiting != v {

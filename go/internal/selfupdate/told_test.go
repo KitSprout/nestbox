@@ -1,0 +1,116 @@
+package selfupdate
+
+import (
+	"strings"
+	"testing"
+
+	"nestbox/internal/switching"
+)
+
+// afterSwitch is a host of 1.0.0 on which 1.1.0 waits and whose warden starts
+// after a switch to it ended as j says.
+func afterSwitch(t *testing.T, change func(*switching.Journal)) *env {
+	t.Helper()
+	e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
+	publish(e.site, toOne())
+	i := toOne()
+	e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), outcomeWaiting, i.Version
+	e.m.conversionFound(&conversion{Target: contentsOf(i)})
+	e.Settle()
+	j := &switching.Journal{ID: "sw-1", Caller: switching.CallerUpdate, Kind: switching.KindConversion, From: "1.0.0", To: "1.1.0"}
+	j.Begin(switching.StageConvert, e.Clock.Now())
+	change(j)
+	if err := switching.Write(e.Layout.SwitchJournal(), j); err != nil {
+		t.Fatal(err)
+	}
+	e.Restart()
+	return e
+}
+
+func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		change func(*env, *switching.Journal)
+		what   string // the event's text; "" for none
+		bad    bool   // the version is set aside
+		shown  string // in the update list
+	}{
+		"it returned": {func(e *env, j *switching.Journal) {
+			j.End(switching.OutcomeReturned, switching.CodeConvertFailed, "a table is damaged", e.Clock.Now())
+		}, "nestbox 1.1.0 could not take over (convert: a table is damaged); nestbox 1.0.0 runs again.", true,
+			"; the switch to 1.1.0 failed (convert: a table is damaged)"},
+		"it returned without a word": {func(e *env, j *switching.Journal) {
+			j.End(switching.OutcomeReturned, switching.CodeStartFailed, "", e.Clock.Now())
+		}, "nestbox 1.1.0 could not take over (convert: it did not start); nestbox 1.0.0 runs again.", true,
+			"; the switch to 1.1.0 failed (convert: it did not start)"},
+		"it was cut off": {func(e *env, j *switching.Journal) {
+			j.End(switching.OutcomeReturned, switching.CodeCutOff, "", e.Clock.Now())
+		}, "nestbox 1.1.0 could not take over (convert: the switch was cut off); nestbox 1.0.0 runs again.", false,
+			"1.1.0 needs 'nestbox update run'; the switch to 1.1.0 failed (convert: the switch was cut off)"},
+		"an install returned": {func(e *env, j *switching.Journal) {
+			j.Caller = switching.CallerInstall
+			j.End(switching.OutcomeReturned, switching.CodeConvertFailed, "x", e.Clock.Now())
+		}, "nestbox 1.1.0 could not take over (convert: x); nestbox 1.0.0 runs again.", false, "failed (convert: x)"},
+		"the keeper refused it": {func(e *env, j *switching.Journal) {
+			j.End(switching.OutcomeFailed, switching.CodeFileRefused, "the file is not the user's", e.Clock.Now())
+		}, "nestbox 1.1.0 was not switched to (convert: the file is not the user's); nestbox 1.0.0 goes on.", false,
+			"1.1.0 needs 'nestbox update run'; the switch to 1.1.0 failed (convert: the file is not the user's)"},
+		"it is under way": {func(*env, *switching.Journal) {}, "", false, ""},
+		"one of Claude Code alone": {func(e *env, j *switching.Journal) {
+			j.Kind = switching.KindClaude
+			j.End(switching.OutcomeReturned, "", "", e.Clock.Now())
+		}, "", false, ""},
+	} {
+		e := afterSwitch(t, func(j *switching.Journal) { c.change(&env{Harness: clockOf(t)}, j) })
+		e.Restart()
+		ev := e.EventsOf("nestbox_rolled_back")
+		if c.what == "" {
+			if len(ev) != 0 || strings.Contains(e.switchText(), "failed") {
+				t.Errorf("%s: %+v, shown as %q", name, ev, e.switchText())
+			}
+			continue
+		}
+		if len(ev) != 1 || ev[0].What != c.what || ev[0].Fields["version"] != "1.1.0" {
+			t.Errorf("%s: %+v", name, ev)
+		}
+		if v := e.m.vers["1.1.0"]; (v != nil && v.State == stateBad) != c.bad {
+			t.Errorf("%s: the version is %+v", name, v)
+		}
+		if (e.waits() == "") != c.bad {
+			t.Errorf("%s: %q waits", name, e.waits())
+		}
+		if s := e.switchText(); !strings.Contains(s, c.shown) {
+			t.Errorf("%s: shown as %q", name, s)
+		}
+	}
+}
+
+func TestASwitchToThisVersionIsShownAndOpensNothing(t *testing.T) {
+	t.Parallel()
+	e := afterSwitch(t, func(j *switching.Journal) {
+		j.From, j.To, j.Caller = "1.1.0", "1.0.0", switching.CallerInstall
+		j.End(switching.OutcomeDone, "", "", clockOf(t).Clock.Now())
+	})
+	if n := len(e.EventsOf("nestbox_rolled_back")); n != 0 {
+		t.Errorf("%d events", n)
+	}
+	if s := e.switchText(); !strings.Contains(s, "; switched from 1.1.0 on 2026-12-01") {
+		t.Errorf("shown as %q", s)
+	}
+}
+
+func TestTheTryThatFailedIsShownInTheUpdateList(t *testing.T) {
+	t.Parallel()
+	i := toOne()
+	i.ClaudeMinimum = "2.1.400"
+	e := convertEnv(t, setup{}, i)
+	e.updateNow()
+	if s := e.switchText(); s != "switching to 1.1.0" {
+		t.Errorf("under way: shown as %q", s)
+	}
+	e.w.wanted.Done("there is none")
+	e.Settle()
+	if s := e.switchText(); s != "1.1.0 needs 'nestbox update run'; the last try failed: nestbox 1.1.0 needs Claude Code 2.1.400 or newer: there is none" {
+		t.Errorf("shown as %q", s)
+	}
+}

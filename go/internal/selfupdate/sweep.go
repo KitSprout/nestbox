@@ -10,21 +10,23 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
+	"nestbox/internal/switching"
 )
 
 // sweep deletes the version folders nothing needs. Kept: bin/nestbox's
 // target and the previous one, the running warden's and the keeper's, the
 // known-good warden, a keeper on trial, a version placed and newer than the
 // running one (its trial is under way), and the previous warden's while a
-// service started before the update still runs on its plugin. Nothing is
-// deleted while a check or a repair runs. Executables of versions outside
+// service started before the update still runs on its plugin, and those that a
+// conversion being prepared or a switch without a result goes to or by way
+// of. Nothing is deleted while a check, a download or a repair runs. Executables of versions outside
 // this set are not started by anything, so removing them cannot kill a start.
 //
 // It works under the lock of the versions folder, which install holds from
 // writing a new version until bin/nestbox names it; while install holds it,
 // nothing is deleted, and the link is read under it.
 func (m *Module) sweep() {
-	if m.checking || m.repairing {
+	if m.checking || m.repairing || m.going() && !m.run.ready {
 		return
 	}
 	release, err := fsx.TryLock(m.c.Layout().NestboxVersionsLock())
@@ -50,6 +52,9 @@ func (m *Module) sweep() {
 		if v.State == statePlaced && releases.Compare(name, m.c.Version()) > 0 {
 			keep[name] = true
 		}
+	}
+	for _, v := range m.switchVersions() {
+		keep[v] = true
 	}
 	if m.oldPluginInUse() {
 		keep[m.st.PrevWarden] = true
@@ -100,6 +105,21 @@ func (m *Module) sweep() {
 	if err != nil {
 		m.c.Log().WarnErr("selfupdate.sweep", err, "the records of deleted versions could not be removed")
 	}
+}
+
+// switchVersions are the versions that a conversion being prepared, or the
+// journal of a switch that has no result yet, names.
+func (m *Module) switchVersions() []string {
+	out := []string{m.st.Forced}
+	if m.going() {
+		for _, c := range m.run.w.ByWay {
+			out = append(out, c.Version)
+		}
+	}
+	if j, err := switching.Read(m.c.Layout().SwitchJournal()); err == nil && j.Under() {
+		out = append(append(out, j.To), j.ByWay...)
+	}
+	return out
 }
 
 // oldPluginInUse says whether a service started before the update still runs.
