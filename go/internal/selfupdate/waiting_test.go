@@ -20,7 +20,7 @@ import (
 // info is the release.json of version: from minimum on a host comes to it
 // with its services running, and it converts the data of converts and later.
 func info(version, minimum, converts string) releases.Info {
-	return releases.Info{Version: version, MinimumCompatible: minimum, ConvertsFrom: converts}
+	return releases.Info{Version: version, MinimumCompatible: minimum, ConvertsFrom: converts, Reads: map[string]int{"database": 1}}
 }
 
 // hourly has the automatic check run every hour.

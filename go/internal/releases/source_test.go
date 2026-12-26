@@ -192,7 +192,7 @@ func TestAReleaseGivesTheVerifiedLineOfThisHostsExecutable(t *testing.T) {
 }
 
 func info(version string) releases.Info {
-	return releases.Info{Version: version, MinimumCompatible: version, ConvertsFrom: "0.9.0"}
+	return releases.Info{Version: version, MinimumCompatible: version, ConvertsFrom: "0.9.0", Reads: map[string]int{"database": 1}}
 }
 
 func TestAReleaseThatDescribesItselfNamesItsExecutable(t *testing.T) {
