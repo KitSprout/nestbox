@@ -337,9 +337,6 @@ func (m *Module) goOn() {
 		m.bringKeeper(k)
 		return
 	}
-	if t := k.Trial; t != nil && t.Version == v && t.Stable {
-		m.moveBin(v) // the new keeper's own hello may still be under way
-	}
 	m.lastLook()
 }
 
@@ -376,6 +373,7 @@ func (m *Module) keeperFailed(code, why string) {
 	if m.st.ForcedBy == "" || !m.st.Opts.Now || m.run == nil || m.run.p.State != runGoing && m.run.p.State != runChecking {
 		return
 	}
+	m.abandonCheck()
 	m.fail(code, "The keeper could not be brought to %s: %s.", m.c.Version(), oneLine(why))
 }
 
@@ -482,17 +480,26 @@ func (m *Module) cancelRun(call *core.Call) {
 		call.Reply(CancelReply{})
 		return
 	}
-	if r.p.State == runChecking {
-		m.asked = nil
-		if r.own && m.checking {
-			m.abandoned = true
-		} else if r.own && m.checkHeld {
-			m.checkHeld = false
-			m.scheduleCheck()
-		}
-	}
+	m.abandonCheck()
 	m.end(outcomeCancelled, switching.CodeCancelled, "")
 	call.Reply(CancelReply{Cancelled: true})
+}
+
+// abandonCheck has the check that only the run waits for count for nothing.
+func (m *Module) abandonCheck() {
+	r := m.checkingRun()
+	if r == nil {
+		return
+	}
+	m.asked = nil
+	switch {
+	case !r.own:
+	case m.checking:
+		m.abandoned = true
+	case m.checkHeld:
+		m.checkHeld = false
+		m.scheduleCheck()
+	}
 }
 
 // workIn is what a worker of a conversion needs of the host.

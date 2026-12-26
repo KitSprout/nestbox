@@ -120,8 +120,8 @@ func (m *Module) check(requested bool) bool {
 // found goes on once a check knows which releases there are. Update now takes
 // the highest one by the update it needs, and no lower one beside it.
 func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
-	if out.Waiting != nil && (requested || m.asked != nil) {
-		out.Take = nil
+	if out.Waiting != nil && out.Take != nil && (requested || m.asked != nil) {
+		out.Take, out.Version = nil, ""
 	}
 	m.kindKnown(out, err)
 	if out.Take == nil {
@@ -317,7 +317,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		}
 		m.giveOpts(out.Version, asked)
 	}
-	if err == nil && !m.platform() {
+	if err == nil && !m.platform() && !(requested && out.Waiting != nil) { // no lower release was looked at then
 		m.judgeClash(out.Version, out.Clashes)
 	}
 	switch {

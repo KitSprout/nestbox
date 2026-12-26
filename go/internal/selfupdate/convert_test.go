@@ -458,6 +458,39 @@ func TestAnUpdateIsCancelledUntilTheFirstServiceStops(t *testing.T) {
 	}
 }
 
+func TestAnUpdateCancelledDuringItsCheckTakesNothing(t *testing.T) {
+	t.Parallel()
+	ask := func(e *env, op string) {
+		req, err := api.NewRequest(op, "", struct{}{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.TTY = true
+		e.W.Request(coretest.Terminal(), req, func(api.Response) {})
+	}
+	for name, silent := range map[string]bool{"while it reads the site": false, "while it waits for the keeper": true} {
+		e := newEnv(t, setup{silent: silent, update: "nestbox = \"off\"\n"})
+		publish(e.site, info("1.1.0", "1.0.0", "1.0.0"))
+		ask(e, coredecl.OpUpdateNw)
+		ask(e, OpUpdateCancel) // handled before the check's result
+		e.Settle()
+		if silent {
+			e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHello, Version: "1.0.0", KnownGoodWarden: "1.0.0"})
+			e.Settle()
+		}
+		if p := e.progress(); p.Outcome != outcomeCancelled || e.m.vers["1.1.0"] != nil || e.m.st.Forced != "" || !e.m.st.LastCheck.IsZero() {
+			t.Errorf("%s: %+v, %+v", name, p, e.m.st)
+		}
+		e.m.run = nil
+		if ask(e, coredecl.OpUpdateNw); !silent {
+			e.Settle()
+			if e.m.vers["1.1.0"] == nil {
+				t.Errorf("%s: the next update run takes nothing", name)
+			}
+		}
+	}
+}
+
 func TestAKeepersRefusalOfTheSwitchIsWrittenAndShown(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, toOne())
@@ -519,6 +552,32 @@ func TestAnUpdateThatCannotBeFetchedEndsWithTheReason(t *testing.T) {
 	e.updateRun(coredecl.UpdateArgs{})
 	if p := e.progress(); p.Code != releases.RefusedHashMismatch || p.Error != "nestbox 1.1.0 was refused (hash_mismatch)." || len(e.EventsOf("nestbox_update_refused")) != 1 {
 		t.Errorf("%+v, %+v", p, e.EventsOf("nestbox_update_refused"))
+	}
+}
+
+// The next warden hears of the failed trial only after the keeper's hello, at
+// which it takes the update up again.
+func TestAKeeperTrialThatFailedBeforeTheWardensStartEndsTheUpdateTakenUpAgain(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, toOne(), info("1.0.1", "0.9.0", "0.9.0"))
+	e.health("0.9.0", "1.0.0", nil)
+	e.updateRun(coredecl.UpdateArgs{})
+	if !e.progress().Begun {
+		t.Fatalf("%+v", e.progress())
+	}
+	n := len(e.upgrades(ipc.TypeUpgradeKeeper))
+	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.0.0", Detail: "keeper 1.0.0 -> 0.9.0: no health"})
+	e.Restart()
+	if p := e.progress(); p.Outcome != outcomeFailed || p.Code != switching.CodeStartFailed || !strings.Contains(p.Error, "no health") {
+		t.Errorf("%+v", p)
+	}
+	if m := len(e.upgrades(ipc.TypeUpgradeKeeper)); m != n || e.standing() != nothingStands || e.journal() != nil || len(e.tried()) != 0 {
+		t.Errorf("asked %d times, then %d; standing %q, tried %v", n, m, e.standing(), e.tried())
+	}
+	e.Advance(time.Hour) // later checks are carried out again
+	e.updateNow()
+	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != n+1 {
+		t.Errorf("a new update run does nothing: %+v", e.progress())
 	}
 }
 
@@ -606,6 +665,74 @@ func TestTheToolNamesTheFoldersAtWorkWhereAConversionIsKnownToWait(t *testing.T)
 	}
 }
 
+// The keeper ends the warden as soon as it has the switch, and the data that
+// a failed switch puts back is as it was then: nothing in it may begin the
+// update once more.
+func TestNothingStandsInTheDatabaseWhenTheSwitchIsSent(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, toOne())
+	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.updateRun(coredecl.UpdateArgs{})
+	e.Keeper.Silent = true
+	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.Settle()
+	if len(e.upgrades(ipc.TypeSwitch)) != 1 || e.journal() == nil || e.progress().State != runGoing {
+		t.Fatalf("%+v", e.progress())
+	}
+	if s := e.standing(); s != nothingStands {
+		t.Errorf("%q stands", s)
+	}
+	if e.cancel() {
+		t.Error("cancelled after the switch was sent")
+	}
+}
+
+func TestAnotherSwitchUnderWayIsNotOverwritten(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, toOne())
+	other := &switching.Journal{ID: "sw-other", Caller: switching.CallerInstall, Kind: switching.KindConversion, From: "1.0.0", To: "1.5.0", Stage: switching.StageConvert}
+	if err := switching.Write(e.Layout.SwitchJournal(), other); err != nil {
+		t.Fatal(err)
+	}
+	e.updateRun(coredecl.UpdateArgs{})
+	if p := e.progress(); p.Code != switching.CodeSwitchRunning || p.Error != "Another switch, to nestbox 1.5.0, is under way (convert)." || p.Begun {
+		t.Errorf("%+v", p)
+	}
+	if j := e.journal(); j.ID != "sw-other" || j.Result != nil || len(e.upgrades(ipc.TypeSwitch)) != 0 {
+		t.Errorf("journal %+v", j)
+	}
+}
+
+// lateBackup is a host on which a backup begins while the free disk is looked
+// at the last time.
+type lateBackup struct {
+	sysinfo.Sysinfo
+	looks int
+	begin func()
+}
+
+func (l *lateBackup) Disk(path string) (sysinfo.Disk, error) {
+	if l.looks++; l.looks == 2 {
+		l.begin()
+	}
+	return l.Sysinfo.Disk(path)
+}
+
+func TestABackupThatBeginsAtTheLastMomentIsWaitedFor(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, toOne())
+	e.m.sys = &lateBackup{Sysinfo: e.disk, begin: func() { e.w.c.Publish(facts.SetRestartBlock("backup", true)) }}
+	e.updateRun(coredecl.UpdateArgs{})
+	if p := e.progress(); !slices.Equal(p.Lines, []string{"Waiting for the backup to end."}) || p.Begun || e.journal() != nil {
+		t.Fatalf("%+v", p)
+	}
+	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.Settle()
+	if e.progress().Outcome != outcomeStarted {
+		t.Errorf("%+v", e.progress())
+	}
+}
+
 func TestTheSweepLeavesTheVersionsOfASwitchWithoutAResult(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
@@ -641,6 +768,17 @@ func TestTheSweepLeavesTheVersionsOfASwitchWithoutAResult(t *testing.T) {
 	}
 	if got := left(); len(got) != 0 {
 		t.Errorf("ended: %v", got)
+	}
+	place()
+	e.m.st.Forced = "1.9.0" // an update that a warden started again is to go on with
+	if got := left(); !slices.Equal(got, []string{"1.9.0"}) {
+		t.Errorf("asked for: %v", got)
+	}
+	e.m.st.Forced = ""
+	place()
+	e.m.run = &run{w: &conversion{}, p: Progress{State: runGoing}} // its versions are being placed
+	if got := left(); len(got) != 3 {
+		t.Errorf("being prepared: %v", got)
 	}
 }
 
