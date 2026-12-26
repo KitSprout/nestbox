@@ -7,7 +7,8 @@ import (
 )
 
 // Call sends one operation. A request that was surely not sent is sent once
-// more on a new connection.
+// more on a new connection. Where no warden answers during a switch of versions,
+// the error says so.
 func (r *Run) Call(op string, args any) (api.Response, error) {
 	req, err := api.NewRequest(op, r.cid, args)
 	if err != nil {
@@ -19,7 +20,7 @@ func (r *Run) Call(op string, args any) (api.Response, error) {
 		resp, err = r.Env.Client.Call(req)
 	}
 	r.host = resp.Host
-	return resp, err
+	return resp, r.away(err)
 }
 
 // CallFailed ends a command whose request got no answer.

@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/cli/logcmd"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/switchlog"
 )
 
 // What the program gives a run of the command line, as package console names
@@ -203,6 +204,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	if c.Ext != nil {
 		return extcmd.Run(r, c, p)
 	}
+	if slices.Contains(storing, c.Name) && converting(r) {
+		return r.PrintError(console.Updating(r.Env.Layout))
+	}
 	if h, ok := locals[c.Name]; ok {
 		return h(r, c, p)
 	}
@@ -278,6 +282,16 @@ func pick(r *console.Run, c console.Command) error {
 	}
 	r.Pick = p
 	return nil
+}
+
+// storing are the commands that write what nestbox stores without the warden.
+var storing = []string{"extensions add", "extensions update", "extensions set", "extensions remove"}
+
+// converting says whether the stored data is being saved or converted, or may
+// still go back to what it was: what is written into it meanwhile is lost.
+func converting(r *console.Run) bool {
+	j, err := switchlog.Read(r.Env.Layout.SwitchJournal())
+	return err == nil && j.UnderWay() && j.Changed() && j.Converts()
 }
 
 // locals are the commands the command line runs itself, reading the data

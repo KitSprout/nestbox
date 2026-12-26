@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
 )
 
 // The operations of nestbox claude, and how long it waits for the answer to
@@ -66,7 +67,11 @@ func Open(r *console.Run, args []string) int {
 		return r.PrintError(e)
 	}
 	if !up {
-		r.ErrOut.Diagnostic("warning", "nestbox is not running or does not answer; Claude Code opens without it.")
+		why := "nestbox is not running or does not answer"
+		if j, err := switchlog.Read(r.Env.Layout.SwitchJournal()); err == nil && j.UnderWay() {
+			why = api.Updating(j.To, j.Stage)
+		}
+		r.ErrOut.Diagnostic("warning", why+"; Claude Code opens without it.")
 	}
 	plan := planClaude(args, here.RemoteControl, r.Env.Terminal)
 	if plan.listed && up {
