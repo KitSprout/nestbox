@@ -1,10 +1,10 @@
 package settings
 
 import (
-	"bytes"
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 
@@ -53,8 +53,18 @@ func Convert(content []byte, from int) ([]byte, error) {
 	if form != 0 && form != from {
 		return nil, fmt.Errorf("format version %d, where %d was expected", form, from)
 	}
-	return withFormat(content, from+1)
+	out, err := withFormat(content, from+1)
+	if err != nil {
+		return nil, err
+	}
+	if form, err := FormatOf(out); err != nil || form != from+1 {
+		return nil, fmt.Errorf("the format version cannot be changed in it (form %d: %v)", form, err)
+	}
+	return out, nil
 }
+
+// byteOrderMark stands at the start of a file that some editors write.
+const byteOrderMark = "\xef\xbb\xbf"
 
 // ByHand is content, a settings file that no nestbox has taken up yet, in the
 // form this version reads: somebody may have written it for the version of before.
@@ -77,7 +87,11 @@ func ByHand(content []byte) []byte {
 // withFormat is content that states the format version form, on the first line
 // where it stated none.
 func withFormat(content []byte, form int) ([]byte, error) {
-	src := string(content)
+	src, marked := strings.CutPrefix(string(content), byteOrderMark)
+	mark := ""
+	if marked {
+		mark = byteOrderMark
+	}
 	items, err := scan(src)
 	if err != nil {
 		return nil, err
@@ -87,14 +101,14 @@ func withFormat(content []byte, form int) ([]byte, error) {
 			break
 		}
 		if it.kind == itemKeyVal && it.key == "schema" {
-			return []byte(src[:it.valStart] + strconv.Itoa(form) + src[it.valEnd:]), nil
+			return []byte(mark + src[:it.valStart] + strconv.Itoa(form) + src[it.valEnd:]), nil
 		}
 	}
 	end := "\n"
-	if i := bytes.IndexByte(content, '\n'); i > 0 && content[i-1] == '\r' {
+	if i := strings.IndexByte(src, '\n'); i > 0 && src[i-1] == '\r' {
 		end = "\r\n"
 	}
-	return []byte("schema = " + strconv.Itoa(form) + end + src), nil
+	return []byte(mark + "schema = " + strconv.Itoa(form) + end + src), nil
 }
 
 // FormerCopy is the name, in the folder of the confirmed copies, of the copy
@@ -121,7 +135,7 @@ func ReadCopy(lay layout.Layout, f File) (content []byte, ok bool, err error) {
 // Count is how many values a settings file writes, its form aside; 0 for one
 // that does not read.
 func Count(content []byte) int {
-	items, err := scan(string(content))
+	items, err := scan(strings.TrimPrefix(string(content), byteOrderMark))
 	if err != nil {
 		return 0
 	}

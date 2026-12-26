@@ -25,6 +25,8 @@ func TestAFileOfTheFormerFormIsNotReadUntilItIsConverted(t *testing.T) {
 	}
 }
 
+const bom = "\xef\xbb\xbf"
+
 func TestAConversionChangesTheFormatVersionAndNothingElse(t *testing.T) {
 	for _, c := range []struct{ name, in, want string }{
 		{"on the first line", "schema = 1\n# mine\n[update]\nclaude=\"off\" # kept\n", "schema = 2\n# mine\n[update]\nclaude=\"off\" # kept\n"},
@@ -32,10 +34,16 @@ func TestAConversionChangesTheFormatVersionAndNothingElse(t *testing.T) {
 		{"not stated", "# mine\nhost_name = \"a\"\n", "schema = 2\n# mine\nhost_name = \"a\"\n"},
 		{"not stated, lines of another system", "# mine\r\n[update]\r\nschema = 1\r\n", "schema = 2\r\n# mine\r\n[update]\r\nschema = 1\r\n"},
 		{"empty", "", "schema = 2\n"},
+		{"after a byte order mark", bom + "schema = 1\nhost_name = \"a\"\n", bom + "schema = 2\nhost_name = \"a\"\n"},
+		{"after a byte order mark, not stated", bom + "# mine\n", bom + "schema = 2\n# mine\n"},
+		{"in a form's odd clothes", "'schema' = 0x1\n", "'schema' = 2\n"},
 	} {
 		got, err := settings.Convert([]byte(c.in), 1)
 		if err != nil || string(got) != c.want {
 			t.Errorf("%s: %q, want %q (%v)", c.name, got, c.want, err)
+		}
+		if form, err := settings.FormatOf(got); err != nil || form != 2 {
+			t.Errorf("%s: the result states form %d: %v", c.name, form, err)
 		}
 	}
 	for name, in := range map[string]string{"no TOML": "schema = 1\nupdate = [\n", "another form": "schema = 7\n", "no number": "schema = \"1\"\n"} {
