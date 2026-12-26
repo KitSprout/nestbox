@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -27,6 +28,34 @@ func thereAt(path string) error {
 	return err
 }
 
+// walMode are the bytes 18 and 19 of a database's file, by which it is changed
+// through a write-ahead log.
+var walMode = []byte{2, 2}
+
+// throughALog makes sure that the database at path, which nobody has open, is
+// changed through a write-ahead log: with a rollback journal instead, a
+// transaction that is cut leaves a file that SQLite plays into whatever
+// database is at the place then. A copy is not in that mode, and SQLite would
+// change it by such a journal.
+func throughALog(path string) error {
+	if hasSide(path) {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	mode := make([]byte, len(walMode))
+	if _, err := f.ReadAt(mode, 18); err != nil || bytes.Equal(mode, walMode) {
+		return err
+	}
+	if _, err := f.WriteAt(walMode, 18); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
 // openAny opens the database at path for writing whatever its form; a missing
 // or empty file is ErrMissing. The keys between tables are not enforced: a
 // conversion makes tables anew, and dropping one would else empty those that
@@ -35,7 +64,7 @@ func openAny(path string) (*sql.DB, error) {
 	if err := thereAt(path); err != nil {
 		return nil, err
 	}
-	s, err := openSQL("file:" + path + "?_pragma=busy_timeout(5000)&_pragma=synchronous(FULL)")
+	s, err := openSQL("file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)")
 	if err != nil {
 		return nil, fmt.Errorf("database %s: %w", path, err)
 	}
@@ -70,14 +99,44 @@ func openWhole(path string) (*sql.DB, error) {
 	if err := beginsAsOne(path); err != nil {
 		return nil, err
 	}
-	s, err := openSQL("file:" + path + "?mode=ro&_pragma=busy_timeout(5000)")
-	if err == nil {
-		if err = quickCheck(s); err != nil {
+	// While nobody has the database open there is no log, and SQLite is told that
+	// the file does not change: else it would make a log and its index, which stay.
+	// A log that has appeared meanwhile says that somebody opened it.
+	quiet := !hasSide(path)
+	s, err := readWhole(path, quiet)
+	if quiet && hasSide(path) {
+		if err == nil {
 			s.Close()
 		}
+		s, err = readWhole(path, false)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("database %s: %w", path, err)
+	}
+	return s, nil
+}
+
+func hasSide(path string) bool {
+	for _, side := range []string{"-wal", "-journal"} {
+		if _, err := os.Lstat(path + side); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func readWhole(path string, unchanging bool) (*sql.DB, error) {
+	dsn := "file:" + path + "?mode=ro&_pragma=busy_timeout(5000)"
+	if unchanging {
+		dsn += "&immutable=1"
+	}
+	s, err := openSQL(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if err := quickCheck(s); err != nil {
+		s.Close()
+		return nil, err
 	}
 	return s, nil
 }
@@ -211,10 +270,18 @@ type Conversion struct {
 // the tables of both. It gives the form it found; a database that is there
 // already, or missing, is left as it is.
 func Convert(ctx context.Context, path string, c Conversion) (from int, err error) {
-	s, err := openAny(path)
-	if errors.Is(err, ErrMissing) {
+	if err := thereAt(path); errors.Is(err, ErrMissing) {
 		return 0, nil
+	} else if err != nil {
+		return 0, err
 	}
+	if err := beginsAsOne(path); err != nil {
+		return 0, err
+	}
+	if err := throughALog(path); err != nil {
+		return 0, err
+	}
+	s, err := openAny(path)
 	if err != nil {
 		return 0, err
 	}

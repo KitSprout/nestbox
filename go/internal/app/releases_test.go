@@ -106,15 +106,10 @@ func form1Location(t *testing.T) layout.Layout {
 func aheadLocation(t *testing.T) layout.Layout {
 	t.Helper()
 	lay := form1Location(t)
-	db := openRaw(t, lay.DB())
-	for _, q := range []string{`ALTER TABLE selfupdate_state ADD COLUMN forced_by TEXT NOT NULL DEFAULT 'one'`,
+	execRaw(t, lay, `ALTER TABLE selfupdate_state ADD COLUMN forced_by TEXT NOT NULL DEFAULT 'one'`,
 		`ALTER TABLE selfupdate_state ADD COLUMN switch_told TEXT NOT NULL DEFAULT 'one'`,
 		`ALTER TABLE selfupdate_state ADD COLUMN waiting TEXT NOT NULL DEFAULT 'one'`,
-		`UPDATE schema SET version = 99 WHERE module = 'selfupdate'`} {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
+		`UPDATE schema SET version = 99 WHERE module = 'selfupdate'`)
 	return lay
 }
 
@@ -258,6 +253,21 @@ func columnsOf(t *testing.T, q querier) map[string][]column {
 	return out
 }
 
+// execRaw changes the database of lay as nothing of nestbox does, and closes it.
+func execRaw(t *testing.T, lay layout.Layout, statements ...string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+lay.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range statements {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func openRaw(t *testing.T, path string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+path)
@@ -269,7 +279,8 @@ func openRaw(t *testing.T, path string) *sql.DB {
 }
 
 // filesOf are the files of a data location by their paths, links as what they
-// name, without what belongs to a switch itself and to an open database.
+// name, those SQLite keeps beside the database included, without what belongs to
+// a switch itself.
 func filesOf(t *testing.T, lay layout.Layout) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -285,7 +296,7 @@ func filesOf(t *testing.T, lay layout.Layout) map[string]string {
 			}
 			return nil
 		}
-		if slices.Contains([]string{"state/switch.json", "state/switch.lock", databasePath + "-wal", databasePath + "-shm"}, rel) {
+		if slices.Contains([]string{"state/switch.json", "state/switch.lock"}, rel) {
 			return nil
 		}
 		if e.Type()&fs.ModeSymlink != 0 {
@@ -361,7 +372,7 @@ func converted(decls []*decl.Decl) map[string]bool {
 // converter nor keeps.txt names.
 func unnamed(t *testing.T, lay layout.Layout, decls []*decl.Decl, k keeps) []string {
 	t.Helper()
-	conv := converted(decls)
+	conv, files := converted(decls), filesOf(t, lay)
 	var out []string
 	for table, cols := range columnsOf(t, openRaw(t, lay.DB())) {
 		for _, c := range cols {
@@ -371,7 +382,7 @@ func unnamed(t *testing.T, lay layout.Layout, decls []*decl.Decl, k keeps) []str
 		}
 	}
 	patterns := append(slices.Collect(maps.Keys(conv)), k.files...)
-	for p := range filesOf(t, lay) {
+	for p := range files {
 		if !fileNamed(patterns, p) {
 			out = append(out, p)
 		}
@@ -499,7 +510,7 @@ func TestEveryFormAReleaseStoredIsConvertedOrKept(t *testing.T) {
 			if out := unnamed(t, lay, decls, k); len(out) > 0 {
 				t.Fatalf("no converter and no line of keeps.txt names:\n%s", strings.Join(out, "\n"))
 			}
-			rows, files := keptRows(t, lay, decls, k), filesOf(t, lay)
+			files, rows := filesOf(t, lay), keptRows(t, lay, decls, k)
 			convertData(t, newSwitching(lay))
 
 			if got := keptRows(t, lay, decls, k); !maps.EqualFunc(rows, got, slices.Equal[[]string]) {
@@ -579,12 +590,7 @@ func TestAStartAddsNothingToDataOfAnEarlierForm(t *testing.T) {
 func TestAStoredFormThatNothingNamesIsFound(t *testing.T) {
 	t.Parallel()
 	lay := form1Location(t)
-	db := openRaw(t, lay.DB())
-	for _, q := range []string{`CREATE TABLE surprise (x)`, `ALTER TABLE holds ADD COLUMN more TEXT`} {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
+	execRaw(t, lay, `CREATE TABLE surprise (x)`, `ALTER TABLE holds ADD COLUMN more TEXT`)
 	putFile(t, filepath.Join(lay.Data, "extensions", "notes", "new.json"), "{}")
 	putFile(t, filepath.Join(lay.Data, "state", "new.json"), "{}")
 	want := []string{"extensions/notes/new.json", "holds.more", "state/new.json", "surprise.x"}

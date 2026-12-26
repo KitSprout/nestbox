@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -413,16 +414,6 @@ var lostDatabases = map[string]func(*testing.T, layout.Layout){
 	},
 }
 
-// sidesOf are the files that belong to the database, which filesOf leaves out.
-func sidesOf(lay layout.Layout) string {
-	out := ""
-	for _, side := range []string{"", "-wal", "-shm"} {
-		b, err := os.ReadFile(lay.DB() + side)
-		out += fmt.Sprintf("%q %v\n", b, err != nil)
-	}
-	return out
-}
-
 func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
 	t.Parallel()
 	for name, lose := range lostDatabases {
@@ -431,7 +422,7 @@ func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
 			lay := form1Location(t)
 			putFile(t, filepath.Join(lay.DBBackups(), "daily-20270228-000000.db"), string(form1DB.bytes)) // the newer one is not whole
 			lose(t, lay)
-			before, sides := filesOf(t, lay), sidesOf(lay)
+			before := filesOf(t, lay)
 			s := newSwitching(lay)
 			j := save(t, s)
 			l, err := switchlog.ReadList(lay.BackupSet(j.Set))
@@ -462,9 +453,6 @@ func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
 				t.Fatal(err)
 			}
 			asBefore(t, lay, before, "put back")
-			if got := sidesOf(lay); got != sides {
-				t.Errorf("put back:\n%.300s\nwas\n%.300s", got, sides)
-			}
 		})
 	}
 }
@@ -473,9 +461,9 @@ func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
 	t.Parallel()
 	lay := form1Location(t)
 	lostDatabases["no database at all"](t, lay)
-	sides := sidesOf(lay)
+	was := filesOf(t, lay)
 	convertData(t, newSwitching(lay))
-	if got := sidesOf(lay); got != sides {
+	if now := filesOf(t, lay); now[databasePath] != was[databasePath] || now[databasePath+"-wal"] != was[databasePath+"-wal"] || now[databasePath+"-shm"] != was[databasePath+"-shm"] {
 		t.Error("the damaged database was changed")
 	}
 	if got := filesOf(t, lay)["config/host.toml"]; !strings.HasPrefix(got, "schema = 2\n") {
@@ -513,12 +501,12 @@ func TestSettingsOfAnEarlierFormWithoutADatabaseWaitForInstall(t *testing.T) {
 			t.Parallel()
 			lay := form1Location(t)
 			lostDatabases[name](t, lay)
-			before, sides := filesOf(t, lay), sidesOf(lay)
+			before := filesOf(t, lay)
 			if h := hostForms(lay); !h.NeedConversion() {
 				t.Errorf("install converts nothing: %+v", h)
 			}
 			startCore(t, lay).Close()
-			if after := filesOf(t, lay); !maps.Equal(before, after) || sidesOf(lay) != sides {
+			if after := filesOf(t, lay); !maps.Equal(before, after) {
 				t.Error("the start changed something")
 			}
 			convertData(t, newSwitching(lay))
@@ -629,9 +617,7 @@ func TestDataOfAnotherRangeIsNotConverted(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			lay := form1Location(t)
-			if _, err := openRaw(t, lay.DB()).Exec(c.sql); err != nil {
-				t.Fatal(err)
-			}
+			execRaw(t, lay, c.sql)
 			s := newSwitching(lay)
 			j := save(t, s)
 			atStage(t, lay, j, switchlog.StageConvert)
@@ -730,6 +716,38 @@ func TestSwitchChild(t *testing.T) {
 	os.Exit(Switch([]string{stage, "--journal", lay.SwitchJournal()}, os.Stdin, os.Stderr, testEnv{lay}))
 }
 
+// cutAt runs a step in a process of its own, closes its driver's pipe once it is
+// at the point, and waits for its end.
+func cutAt(t *testing.T, lay layout.Layout, stage, point string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSwitchChild$")
+	cmd.Env = append(os.Environ(), childEnv+"="+lay.Data+","+point, childEnv+"_STAGE="+stage)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	said := make([]byte, len("at "+point))
+	if _, err := out.Read(said); err != nil || string(said) != "at "+point {
+		t.Fatalf("the child said %q: %v, %s", said, err, errOut.String())
+	}
+	if _, err := fsx.TryLock(lay.SwitchLock()); !errors.Is(err, fsx.ErrLocked) {
+		t.Fatalf("the child holds no lock: %v", err)
+	}
+	in.Close()
+	if err := cmd.Wait(); err == nil || cmd.ProcessState.ExitCode() != 1 {
+		t.Errorf("exit %v", cmd.ProcessState)
+	}
+}
+
 // The driver ends in the middle of a step: the step ends at once, wherever it
 // is, and lets the lock go; the data is what it was.
 func TestAStepEndsWithItsDriver(t *testing.T) {
@@ -748,32 +766,7 @@ func TestAStepEndsWithItsDriver(t *testing.T) {
 					save(t, newSwitching(lay))
 					atStage(t, lay, j, stage)
 				}
-				cmd := exec.Command(os.Args[0], "-test.run=^TestSwitchChild$")
-				cmd.Env = append(os.Environ(), childEnv+"="+lay.Data+","+point, childEnv+"_STAGE="+stage)
-				in, err := cmd.StdinPipe()
-				if err != nil {
-					t.Fatal(err)
-				}
-				out, err := cmd.StdoutPipe()
-				if err != nil {
-					t.Fatal(err)
-				}
-				var errOut bytes.Buffer
-				cmd.Stderr = &errOut
-				if err := cmd.Start(); err != nil {
-					t.Fatal(err)
-				}
-				said := make([]byte, len("at "+point))
-				if _, err := out.Read(said); err != nil || string(said) != "at "+point {
-					t.Fatalf("the child said %q: %v, %s", said, err, errOut.String())
-				}
-				if _, err := fsx.TryLock(lay.SwitchLock()); !errors.Is(err, fsx.ErrLocked) {
-					t.Fatalf("the child holds no lock: %v", err)
-				}
-				in.Close()
-				if err := cmd.Wait(); err == nil || cmd.ProcessState.ExitCode() != 1 {
-					t.Errorf("exit %v", cmd.ProcessState)
-				}
+				cutAt(t, lay, stage, point)
 				release, err := fsx.TryLock(lay.SwitchLock())
 				if err != nil {
 					t.Fatalf("the lock is still held: %v", err)
@@ -785,6 +778,79 @@ func TestAStepEndsWithItsDriver(t *testing.T) {
 				asBefore(t, lay, before, "put back")
 			})
 		}
+	}
+}
+
+// bigCopy is a copy of a form 1 database larger than what SQLite keeps of it in
+// memory, so that a transaction that changes all of it writes to the disk before
+// it is done. Like every copy it is not in the mode with a write-ahead log.
+var bigCopy struct {
+	sync.Once
+	bytes []byte
+}
+
+const bigRows = 60
+
+func makeBigCopy(t *testing.T) []byte {
+	t.Helper()
+	lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+	form1Database(t, lay)
+	db := openRaw(t, lay.DB())
+	text := "schema = 1\n# " + strings.Repeat("a long remark ", 4000) + "\n"
+	for range bigRows {
+		if _, err := db.Exec(`INSERT INTO changes_snapshots VALUES ('host.toml', '2027-01-01T00:00:00Z', 'big', ?)`, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	to := filepath.Join(t.TempDir(), "copy.db")
+	if _, err := db.Exec(`VACUUM INTO ?`, to); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// The conversion is cut in the middle of its transaction, on a copy that took
+// the place of a lost database: nothing it left behind may reach the database
+// that is put back.
+func TestATransactionThatIsCutLeavesNothingBesideWhatIsPutBack(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"no database at all", "missing, its log left"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := form1Location(t)
+			bigCopy.Do(func() { bigCopy.bytes = makeBigCopy(t) })
+			putFile(t, filepath.Join(lay.DBBackups(), "daily-20270228-000000.db"), string(bigCopy.bytes))
+			lostDatabases[name](t, lay)
+			before := filesOf(t, lay)
+			j := save(t, newSwitching(lay))
+			atStage(t, lay, j, switchlog.StageConvert)
+			cutAt(t, lay, "convert", "in the database")
+			left, err := filepath.Glob(lay.DB() + "*")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range left {
+				if !slices.Contains([]string{"nestbox.db", "nestbox.db-wal", "nestbox.db-shm"}, filepath.Base(p)) {
+					t.Errorf("left beside the database: %s", filepath.Base(p))
+				}
+			}
+			if err := switchlog.PutBack(lay, j.Set); err != nil {
+				t.Fatal(err)
+			}
+			asBefore(t, lay, before, "put back")
+			db, err := store.Open(lay, store.Options{Reader: 1, Version: "0.4.1", Clock: clocktest.New(switchTime)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
+			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT count(*) FROM changes_snapshots WHERE change_id = 'big' AND content LIKE 'schema = 1%'`); got[0] != fmt.Sprint(bigRows) {
+				t.Errorf("the version before finds %s rows as they were", got[0])
+			}
+		})
 	}
 }
 
