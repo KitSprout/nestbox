@@ -20,7 +20,7 @@ func writeHostFile(t *testing.T, lay layout.Layout, text string) {
 	if err := os.MkdirAll(filepath.Dir(lay.HostSettings()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := fsx.WriteFile(lay.HostSettings(), []byte("schema = 1\n"+text), 0o644); err != nil {
+	if err := fsx.WriteFile(lay.HostSettings(), []byte("schema = 2\n"+text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -70,7 +70,7 @@ func TestTheWardensFirstReadingTakesTheConfirmedCopyNotAnUnconfirmedEdit(t *test
 	if err := os.MkdirAll(lay.Confirmed(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := fsx.WriteFile(filepath.Join(lay.Confirmed(), "host.toml"), []byte("schema = 1\n[folders]\nadd_wait = \"4m\"\n"), 0o644); err != nil {
+	if err := fsx.WriteFile(filepath.Join(lay.Confirmed(), "host.toml"), []byte("schema = 2\n[folders]\nadd_wait = \"4m\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	set := loadSettings(lay, nil, nil)
@@ -84,8 +84,8 @@ func TestAConfirmedValueThisVersionCannotUseKeepsTheRestInForceFromTheStart(t *t
 	if err := os.MkdirAll(lay.Confirmed(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for f, text := range map[string]string{"host.toml": "schema = 1\n[folders]\nadd_wait = \"4m\"\n[update]\nclaude = \"never\"\n",
-		"folders.toml": "schema = 1\n[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\ncapacity = \"many\"\n"} {
+	for f, text := range map[string]string{"host.toml": "schema = 2\n[folders]\nadd_wait = \"4m\"\n[update]\nclaude = \"never\"\n",
+		"folders.toml": "schema = 2\n[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\ncapacity = \"many\"\n"} {
 		if err := fsx.WriteFile(filepath.Join(lay.Confirmed(), f), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -112,7 +112,7 @@ func TestTheKeepersLogSettingsTakeTheConfirmedCopyNotAnUnconfirmedEdit(t *testin
 	if err := os.MkdirAll(lay.Confirmed(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := fsx.WriteFile(filepath.Join(lay.Confirmed(), "host.toml"), []byte("schema = 1\n"), 0o644); err != nil {
+	if err := fsx.WriteFile(filepath.Join(lay.Confirmed(), "host.toml"), []byte("schema = 2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	tuneKeeperLogs(lay, sink, levels, nil)

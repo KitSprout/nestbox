@@ -43,7 +43,7 @@ func (w *world) settings(h *coretest.Harness, text string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("schema = 1\n"+text), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("schema = 2\n"+text), 0o600); err != nil {
 		w.t.Fatal(err)
 	}
 	if _, err := w.c.SettingsFiles().Reload(); err != nil {

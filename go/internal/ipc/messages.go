@@ -30,6 +30,9 @@ const (
 	TypeUpgradeWarden  = "upgrade_warden"  // warden to keeper: trial a new warden
 	TypeUpgradeKeeper  = "upgrade_keeper"  // warden to keeper: trial a new keeper
 	TypeWardenEnding   = "warden_ending"   // warden to keeper: the warden asked itself to end; the keeper starts it again and does not count it as a failed start
+	TypeSwitch         = "switch"          // warden to keeper: carry out the switch of versions that the journal describes
+	TypeSwitchCanary   = "switch_canary"   // warden to keeper: how the first service on the new version did
+	TypeSwitchState    = "switch_state"    // keeper to warden: the switch under way, at each change, and at its end its result
 	TypeServiceState   = "service_state"   // keeper to warden: one service's process state
 	TypeHealthReply    = "health_reply"    // keeper to warden: answer to health
 	TypePendingRecords = "pending_records" // keeper to warden: what happened while the warden was away
@@ -40,7 +43,7 @@ const (
 var knownTypes = map[string]bool{
 	TypeHello: true, TypeSetState: true, TypeStart: true, TypeStop: true, TypeRestart: true, TypeGetOutput: true,
 	TypeHealth: true, TypeLogDebug: true, TypeUpgradeWarden: true, TypeUpgradeKeeper: true, TypeServiceState: true,
-	TypeWardenEnding: true, TypeHealthReply: true, TypePendingRecords: true, TypeAck: true, TypeOutput: true,
+	TypeSwitch: true, TypeSwitchCanary: true, TypeSwitchState: true, TypeWardenEnding: true, TypeHealthReply: true, TypePendingRecords: true, TypeAck: true, TypeOutput: true,
 }
 
 // Known reports whether this build knows a message type; a receiver ignores
@@ -130,9 +133,48 @@ type Message struct {
 	// pending_records.
 	Records []Record `json:"records,omitempty"`
 
-	// ack.
+	// switch: the absolute path of the journal; switch_canary; switch_state.
+	Journal string        `json:"journal,omitempty"`
+	Canary  *SwitchCanary `json:"canary,omitempty"`
+	Switch  *SwitchState  `json:"switch,omitempty"`
+
+	// ack. Code is the reason a program decides by; Error says it to a person.
 	OK    bool   `json:"ok,omitempty"`
+	Code  string `json:"code,omitempty"`
 	Error string `json:"error,omitempty"`
+}
+
+// SwitchCanary is how the first service started on a new version did, as the
+// warden judged it: OK for nestbox, ClaudeOK for a Claude Code version that
+// came with the switch (nil: none came). Folder is empty when there was none
+// to judge; Reason says why one that is not online says nothing against the
+// version, or what went wrong.
+type SwitchCanary struct {
+	Folder   string `json:"folder,omitempty"`
+	OK       bool   `json:"ok"`
+	ClaudeOK *bool  `json:"claude_ok,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// SwitchState is the switch of versions under way: the version it goes to, the
+// stage begun last and since when, the attempts made, and when the wait of a
+// trial ends. Result is set once, when the switch has ended.
+type SwitchState struct {
+	To       string        `json:"to"`
+	Stage    string        `json:"stage"`
+	Since    time.Time     `json:"since,omitzero"`
+	Attempts int           `json:"attempts,omitempty"`
+	EndsAt   time.Time     `json:"ends_at,omitzero"`
+	Result   *SwitchResult `json:"result,omitempty"`
+}
+
+// SwitchResult is how a switch ended, in the words of its journal.
+type SwitchResult struct {
+	Outcome string    `json:"outcome"`
+	Stage   string    `json:"stage,omitempty"`
+	Code    string    `json:"code,omitempty"`
+	Detail  string    `json:"detail,omitempty"`
+	At      time.Time `json:"at"`
 }
 
 // Hold is one reason, per folder, that keeps its service from being started.

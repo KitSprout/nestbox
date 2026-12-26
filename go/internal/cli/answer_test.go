@@ -70,6 +70,7 @@ func runBoxes(t *testing.T, args ...string) result {
 }
 
 func TestADocumentedAnswerIsLaidOutAsItsFormSays(t *testing.T) {
+	t.Parallel()
 	const head = `{"schema":2,"host":"studio","total":2,"truncated":false,"observed_at":"2026-12-01T09:00:00Z","recording":{"on":true,"kept":null},"rows":[`
 	for args, want := range map[string]string{
 		"--json": head +
@@ -86,12 +87,14 @@ func TestADocumentedAnswerIsLaidOutAsItsFormSays(t *testing.T) {
 }
 
 func TestTheTextOfADocumentedAnswerIsReadFromTheReplysOwnNames(t *testing.T) {
+	t.Parallel()
 	if res := runBoxes(t); res.code != 0 || !strings.Contains(res.out, "web  web works") {
 		t.Errorf("%+v", res)
 	}
 }
 
 func TestFieldsArePathsOfTheAnswerOrOfARowAndSomeAlwaysStay(t *testing.T) {
+	t.Parallel()
 	const head = `{"schema":2,"host":"studio","total":2,"truncated":false,`
 	for fields, want := range map[string]string{
 		"folder":                    head + `"rows":[{"folder":"web"},{"folder":"docs"}]}`,
@@ -118,6 +121,7 @@ func TestFieldsArePathsOfTheAnswerOrOfARowAndSomeAlwaysStay(t *testing.T) {
 }
 
 func TestVerboseGoesWithJSONAndHelpNamesItWhereItAddsAField(t *testing.T) {
+	t.Parallel()
 	if res := runBoxes(t, "--verbose"); res.code != api.ExitUsage || !strings.Contains(res.err, "--verbose goes with --json") {
 		t.Errorf("%+v", res)
 	}

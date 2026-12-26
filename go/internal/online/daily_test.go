@@ -422,7 +422,7 @@ func TestTheDefaultsAndBoundsOfTheRecordSettings(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("schema = 1\n[folders]\nhistory_retention = \"1h\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("schema = 2\n[folders]\nhistory_retention = \"1h\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.w.c.SettingsFiles().Reload(); err == nil || !strings.Contains(err.Error(), "at least 24h") {
@@ -666,7 +666,7 @@ func TestTheRolloverTimerFiresAtTheNextLocalMidnightOfTheZone(t *testing.T) {
 // writeSettings writes host.toml and has the warden read it.
 func (f *dayFixture) writeSettings(text string) {
 	f.t.Helper()
-	writeHostSettings(f.t, f.h, f.w.c, "schema = 1\n"+text)
+	writeHostSettings(f.t, f.h, f.w.c, "schema = 2\n"+text)
 }
 
 // sweepAt sends the log sweep's notification as of a time.

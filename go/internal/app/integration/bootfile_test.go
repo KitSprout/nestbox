@@ -43,7 +43,7 @@ func plantBootFiles(t *testing.T, m *host, root, plugin string) (path string, co
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(b.layout(m.home), store.Options{Reader: 1, Version: "planted"})
+	db, err := store.Open(b.layout(m.home), store.Options{Reader: store.Form, Version: "planted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestAMissingOrEditedStartAtBootFileIsPutBackOrLeftByTheSetting(t *testing.T
 	m.stopSystemService()
 
 	// With system_service.restore off the file is left as it is, and the event says so.
-	if err := os.WriteFile(m.data("config", "host.toml"), []byte("schema = 1\n[system_service]\nrestore = false\n"), 0o600); err != nil {
+	if err := os.WriteFile(m.data("config", "host.toml"), []byte("schema = 2\n[system_service]\nrestore = false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte("edited again\n"), 0o600); err != nil {

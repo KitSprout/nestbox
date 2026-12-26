@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -19,19 +20,15 @@ import (
 	"nestbox/internal/store"
 )
 
-// plantNewerForm adds to the running host's database a module form that
-// only a reader newer than this program may open, as a newer version that
-// ran on this host leaves it.
+// plantNewerForm brings the running host's database to the next form, which
+// only a newer program opens, as a newer version that ran on this host leaves
+// it.
 func plantNewerForm(t *testing.T, m *host) {
 	t.Helper()
 	b := m.p
-	db, err := store.Open(b.layout(m.home), store.Options{Reader: 2, Version: "9.0.0"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	err = db.Migrate(store.Module{Name: "future", Migrations: []decl.Migration{
-		{Version: 1, SQL: "CREATE TABLE future_things (x INTEGER)", MinReader: 2}}})
+	_, err := store.Convert(context.Background(), b.layout(m.home).DB(), store.Conversion{Reader: store.Form + 1, Version: "9.0.0",
+		Modules: []store.Module{{Name: "future", Migrations: []decl.Migration{{Version: 1, SQL: "CREATE TABLE future_things (x INTEGER)"}}}},
+		Step:    func(*sql.Tx, int) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +195,7 @@ func TestAFolderComesBackOnceASettingsFileThatCouldNotBeUsedIsPutRight(t *testin
 		if err != nil {
 			t.Fatal(err)
 		}
-		newer := []byte(strings.Replace(string(b), "schema = 1", "schema = 2", 1))
+		newer := []byte(strings.Replace(string(b), "schema = 2", "schema = 3", 1))
 		for _, f := range []string{p, copied} {
 			if err := os.WriteFile(f, newer, 0o600); err != nil {
 				t.Fatal(err)
@@ -253,7 +250,7 @@ func TestAFolderComesBackOnceASettingsFileThatCouldNotBeUsedIsPutRight(t *testin
 // reader that may open it.
 func countEventsInDB(t *testing.T, m *host) int {
 	t.Helper()
-	db, err := store.OpenReadOnly(m.p.layout(m.home).DB(), 2)
+	db, err := store.OpenReadOnly(m.p.layout(m.home).DB(), store.Form+1)
 	if err != nil {
 		t.Fatal(err)
 	}

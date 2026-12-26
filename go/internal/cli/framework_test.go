@@ -88,6 +88,7 @@ func runList(t *testing.T, n int, terminal bool, args ...string) (result, *rowsC
 }
 
 func TestAListPrintsOneTableWithAHeaderAndDashesForEmptyValues(t *testing.T) {
+	t.Parallel()
 	res, _ := runList(t, 3, false, "things")
 	if res.code != 0 || res.err != "" {
 		t.Fatalf("%+v", res)
@@ -108,6 +109,7 @@ func TestAListPrintsOneTableWithAHeaderAndDashesForEmptyValues(t *testing.T) {
 }
 
 func TestAnEmptyListSaysSoInOneLine(t *testing.T) {
+	t.Parallel()
 	res, _ := runList(t, 0, false, "things")
 	if res.out != "" || res.err != "No things.\n" || res.code != 0 {
 		t.Errorf("%+v", res)
@@ -118,6 +120,7 @@ func TestAnEmptyListSaysSoInOneLine(t *testing.T) {
 }
 
 func TestQuietPrintsOnlyTheKeyOfEachRow(t *testing.T) {
+	t.Parallel()
 	res, _ := runList(t, 3, false, "things", "-q")
 	if res.out != "t-01\nt-02\nt-03\n" {
 		t.Errorf("%q", res.out)
@@ -131,6 +134,7 @@ func TestQuietPrintsOnlyTheKeyOfEachRow(t *testing.T) {
 }
 
 func TestAGrowingListIsCutByDefaultAndTheCutIsTold(t *testing.T) {
+	t.Parallel()
 	res, _ := runList(t, 42, false, "things")
 	if n := strings.Count(res.out, "\n"); n != 31 {
 		t.Errorf("%d lines on standard output, want the header and 30 rows", n)
@@ -161,6 +165,7 @@ func TestAGrowingListIsCutByDefaultAndTheCutIsTold(t *testing.T) {
 }
 
 func TestACutListCarriesTruncatedAndTotalInJSON(t *testing.T) {
+	t.Parallel()
 	res, _ := runList(t, 42, false, "things", "--json")
 	var v struct {
 		Things    []map[string]any `json:"things"`
@@ -184,6 +189,7 @@ func TestACutListCarriesTruncatedAndTotalInJSON(t *testing.T) {
 }
 
 func TestSharedOptionsMayComeBeforeTheCommandWord(t *testing.T) {
+	t.Parallel()
 	res, _ := runList(t, 2, false, "--plain", "things")
 	if res.code != 0 || !strings.Contains(res.out, "t-01") {
 		t.Errorf("--plain things: %+v", res)
@@ -202,6 +208,7 @@ func TestSharedOptionsMayComeBeforeTheCommandWord(t *testing.T) {
 }
 
 func TestFieldsKeepsOnlyTheNamedMembersAndNeedsJSON(t *testing.T) {
+	t.Parallel()
 	res, _ := runList(t, 2, false, "things", "--json", "--fields", "id,state")
 	var v struct {
 		Things []map[string]any `json:"things"`
@@ -221,6 +228,7 @@ func TestFieldsKeepsOnlyTheNamedMembersAndNeedsJSON(t *testing.T) {
 }
 
 func TestSharedFilterOptionsReachTheOperation(t *testing.T) {
+	t.Parallel()
 	_, c := runList(t, 1, false, "things", "--folder", "web", "--since", "2h", "--all", "-v")
 	var a map[string]any
 	if err := json.Unmarshal(c.reqs[0].Args, &a); err != nil || a["folder"] != "web" || a["since"] != "2h" ||
@@ -230,6 +238,7 @@ func TestSharedFilterOptionsReachTheOperation(t *testing.T) {
 }
 
 func TestANounThatTakesNoObjectAnswersAnUnknownVerb(t *testing.T) {
+	t.Parallel()
 	res, c := runList(t, 1, false, "things", "mystery")
 	if res.code != api.ExitUsage || !strings.Contains(res.err, `unknown command "things mystery"`) || len(c.reqs) != 0 {
 		t.Errorf("%+v, %d requests", res, len(c.reqs))
@@ -240,6 +249,7 @@ func TestANounThatTakesNoObjectAnswersAnUnknownVerb(t *testing.T) {
 }
 
 func TestARemovedFormAnswersAnErrorAndTheUsageLineOfTheNewFormAndSendsNothing(t *testing.T) {
+	t.Parallel()
 	for args, want := range map[string]string{
 		"changes list":                     "nestbox changes",
 		"changes status chg-1":             "nestbox changes show <id>",
@@ -286,6 +296,7 @@ func TestARemovedFormAnswersAnErrorAndTheUsageLineOfTheNewFormAndSendsNothing(t 
 }
 
 func TestEveryRemovedFormIsAnsweredFromOneTableWithNoAliasAndAnExistingNewForm(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, f := range RemovedForms() {
 		key := strings.Join(f.Words, " ") + "|" + f.Flag
@@ -300,6 +311,7 @@ func TestEveryRemovedFormIsAnsweredFromOneTableWithNoAliasAndAnExistingNewForm(t
 }
 
 func TestHelpShowsJSONAndVersionOnce(t *testing.T) {
+	t.Parallel()
 	res, _ := runList(t, 1, false, "help", "all")
 	if res.code != 0 || strings.Count(res.out, "--json") != 0 {
 		t.Errorf("help all names --json %d times; a command's help names it:\n%s", strings.Count(res.out, "--json"), res.out)
@@ -319,6 +331,7 @@ func TestHelpShowsJSONAndVersionOnce(t *testing.T) {
 }
 
 func TestJSONIsIndentedOnlyOnATerminal(t *testing.T) {
+	t.Parallel()
 	res, _ := runList(t, 1, false, "things", "show", "t-01", "--json")
 	if strings.Count(strings.TrimRight(res.out, "\n"), "\n") != 0 || res.out[0] != '{' {
 		t.Errorf("not a terminal: %q", res.out)
@@ -330,6 +343,7 @@ func TestJSONIsIndentedOnlyOnATerminal(t *testing.T) {
 }
 
 func TestAnErrorInJSONFollowsTheSameIndentRule(t *testing.T) {
+	t.Parallel()
 	c := errClient{}
 	res := runWith(t, c, listDecls(), false, nil, nil, "things", "--json")
 	if strings.Count(strings.TrimRight(res.out, "\n"), "\n") != 0 || !strings.Contains(res.out, `"error"`) {
@@ -351,6 +365,7 @@ type pointerArgs struct {
 }
 
 func TestAnOptionOfAPointerFieldIsReadAndSentAsItsValue(t *testing.T) {
+	t.Parallel()
 	d := decl.New("pointers")
 	d.Op(decl.Op{Name: "pointed", Kind: decl.Query, Args: pointerArgs{}, Reply: struct{}{}})
 	d.Command(decl.Command{Name: "pointed", Synopsis: "nestbox pointed [--limit <n>] [--on <b>] [--name <s>] [--ratio <x>]",
@@ -378,6 +393,7 @@ func TestAnOptionOfAPointerFieldIsReadAndSentAsItsValue(t *testing.T) {
 }
 
 func TestJSONSetsTheArgumentANamedCommandAsksTheFullReplyWith(t *testing.T) {
+	t.Parallel()
 	_, c := runList(t, 1, false, "view")
 	if len(c.reqs) != 1 || strings.Contains(string(c.reqs[0].Args), "verbose") {
 		t.Fatalf("the plain view asked %s", c.reqs[0].Args)
@@ -389,6 +405,7 @@ func TestJSONSetsTheArgumentANamedCommandAsksTheFullReplyWith(t *testing.T) {
 }
 
 func TestAListWithCutOptionsIsCutOnlyWhenOneOfThemIsGiven(t *testing.T) {
+	t.Parallel()
 	res, _ := runList(t, 42, false, "recent")
 	if n := strings.Count(res.out, "\n"); n != 43 || res.err != "" {
 		t.Errorf("a plain listing: %d lines, standard error %q", n, res.err)
@@ -448,6 +465,7 @@ func cutDecls() []*decl.Decl {
 }
 
 func TestAListThatCutsItsOwnRowsIsSentTheCutAndTellsTheTotalFromTheReply(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		args  []string
 		limit float64
@@ -484,6 +502,7 @@ func TestAListThatCutsItsOwnRowsIsSentTheCutAndTellsTheTotalFromTheReply(t *test
 }
 
 func TestAListsFooterEndsTheTableButNotAnEmptyListNorQuietNorJSON(t *testing.T) {
+	t.Parallel()
 	const footer = "Close a thing with nestbox things run."
 	res, _ := runList(t, 2, false, "keys")
 	if res.err != "\n"+footer+"\n" {

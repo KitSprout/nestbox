@@ -783,7 +783,7 @@ Which folder gets a message sent without a target. They are in `rules.toml`.
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `rules.schedule` | `[]` | a list of words or tables | rules | C | The [[schedule]] tables: timed triggers, each naming a folder and a task. Reserved: nestbox has no timed triggers; setting it is refused. |
-| `rules.schema` | `1` | a whole number, at least 1 | rules | C | The format version; the first line of every nestbox settings file. |
+| `rules.schema` | `2` | a whole number, at least 1 | rules | C | The format version; the first line of every nestbox settings file. |
 | `rules.default_handler.untargeted` | `""` | a folder's short name | rules | C | The folder that handles messages sent with no target; empty: the entry. |
 | `rules.dispatch` | `unset` | a list of tables | rules | C | The [[dispatch]] rules: from, label and to; the first that matches an untargeted message names its folder. |
 

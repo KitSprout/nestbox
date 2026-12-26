@@ -27,14 +27,23 @@ var storeMigrations = []decl.Migration{
 	{Version: namesForm, SQL: `SELECT 1`},
 }
 
-// firstReader is the oldest reader version a new module's form allows until
-// a migration raises it.
+// firstReader is the first form of a database, from which on it is converted.
 const firstReader = 1
 
-// Declare adds the store's own table and migrations to its declarations.
+// FormatName is the name of the database among the long-kept formats.
+const FormatName = "database"
+
+// Form is the form of the databases this program makes, and the newest it
+// reads.
+const Form = 2
+
+// Declare adds the store's own table, its migrations and the database's form
+// to its declarations.
 func Declare(d *decl.Decl) {
 	d.Table("schema")
 	d.Migration(storeMigrations...)
+	d.Format(decl.Format{Name: FormatName, Label: "the database", Where: "state/nestbox.db", Writes: Form, Reads: Form, Copied: true,
+		Steps: []decl.Step{{From: 1, Version: "0.4.1"}}, Look: look})
 }
 
 type schemaRow struct {
@@ -68,9 +77,21 @@ func readSchema(s *sql.DB) (map[string]schemaRow, error) {
 	return rows, q.Err()
 }
 
-// guard refuses a database any of whose rows needs a newer reader, the
-// row asking for the newest reader named, and then one an earlier build
-// wrote under other names.
+// formOf is the form of a database: the newest reader any of its rows asks
+// for, or 0 for one an earlier build wrote under other names, or without rows.
+func formOf(rows map[string]schemaRow) int {
+	form := 0
+	for _, r := range rows {
+		form = max(form, r.minReader)
+	}
+	if r, ok := rows[storeModule]; ok && r.version < namesForm {
+		return 0
+	}
+	return form
+}
+
+// guard refuses a database of a newer form than reader, the row asking for
+// the newest reader named, and one of an earlier form.
 func guard(rows map[string]schemaRow, reader int) error {
 	var worst *NewerError
 	for m, r := range rows {
@@ -82,8 +103,8 @@ func guard(rows map[string]schemaRow, reader int) error {
 	if worst != nil {
 		return worst
 	}
-	if r, ok := rows[storeModule]; ok && r.version < namesForm {
-		return &OlderError{WrittenBy: r.writtenBy}
+	if form := formOf(rows); len(rows) > 0 && form < reader {
+		return &OlderError{WrittenBy: rows[storeModule].writtenBy, Form: form, Reader: reader}
 	}
 	return nil
 }
@@ -91,21 +112,22 @@ func guard(rows map[string]schemaRow, reader int) error {
 // Migrate brings each module's tables to the newest version its list
 // declares, one migration per transaction, in order. A module whose
 // recorded version is already at or past its list (a newer program added a
-// form) is left as it is. Before the first conversion of a database that
-// held data when it was opened, one copy of it is written in its old form.
-// A migration may raise the oldest reader allowed; it may not raise it past
-// this program's own reader version. The store's own module always runs
-// first.
+// form) is left as it is. Before the first change of a database that
+// held data when it was opened, one copy of it is written as it was.
+// It never changes the database's form: a migration that belongs to a
+// conversion (decl.Migration.MinReader) runs here only for a module that has no
+// tables yet, whose data therefore needs none. The store's own module always
+// runs first.
 func (d *DB) Migrate(mods ...Module) error {
 	if d.readOnly {
 		return errors.New("the database is open read-only")
 	}
 	if d.older {
-		return nil // an earlier build's database is read as it is, never converted
+		return nil // a database of an earlier form is read as it is
 	}
 	all := append([]Module{{Name: storeModule, Migrations: storeMigrations}}, mods...)
 	for _, m := range all {
-		if err := d.checkModule(m); err != nil {
+		if err := checkModule(m, d.opts.Reader); err != nil {
 			return err
 		}
 	}
@@ -115,41 +137,51 @@ func (d *DB) Migrate(mods ...Module) error {
 	}
 	pending := false
 	for _, m := range all {
-		pending = pending || len(m.Migrations) > rows[m.Name].version
+		v := rows[m.Name].version
+		pending = pending || len(m.Migrations) > v
+		if i := nextOfConversion(m, v); i >= 0 && v > 0 {
+			return fmt.Errorf("module %s, migration %d: it belongs to a conversion, which only a switch of versions runs",
+				m.Name, m.Migrations[i].Version)
+		}
 	}
 	if !pending {
 		return nil
 	}
 	if d.existed && !d.copied {
 		if err := d.conversionCopy(); err != nil {
-			return fmt.Errorf("the copy before a conversion: %w", err)
+			return fmt.Errorf("the copy before the tables change: %w", err)
 		}
 		d.copied = true
 	}
 	for _, m := range all {
-		row, had := rows[m.Name]
-		if !had {
-			row.minReader = firstReader
-		}
-		from := row.version
-		for _, mg := range m.Migrations[min(row.version, len(m.Migrations)):] {
-			if mg.MinReader > 0 {
-				row.minReader = mg.MinReader
+		from := rows[m.Name].version
+		for _, mg := range m.Migrations[min(from, len(m.Migrations)):] {
+			if err := d.step(m.Name, mg); err != nil {
+				return err
 			}
-			if err := d.step(m.Name, mg, row.minReader); err != nil {
-				return fmt.Errorf("module %s, migration %d: %w", m.Name, mg.Version, err)
-			}
-			row.version = mg.Version
 		}
-		if row.version != from {
-			d.opts.Log.Info("store.migrate", "a module's tables were converted", "module", m.Name,
-				"from", from, "to", row.version)
+		if len(m.Migrations) > from {
+			d.opts.Log.Info("store.migrate", "a module's tables were changed", "module", m.Name,
+				"from", from, "to", len(m.Migrations))
 		}
 	}
 	return nil
 }
 
-func (d *DB) checkModule(m Module) error {
+// nextOfConversion is the index of the first of m's migrations after version
+// that belongs to a conversion; -1 for none.
+func nextOfConversion(m Module, version int) int {
+	for i := min(version, len(m.Migrations)); i < len(m.Migrations); i++ {
+		if m.Migrations[i].MinReader > 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// checkModule refuses a list that this program, of reader version reader,
+// cannot run.
+func checkModule(m Module, reader int) error {
 	if m.Name == "" {
 		return errors.New("a module's migrations need its name")
 	}
@@ -157,28 +189,37 @@ func (d *DB) checkModule(m Module) error {
 		if mg.Version != i+1 {
 			return fmt.Errorf("module %s: migration versions must rise from 1 by one", m.Name)
 		}
-		if mg.MinReader > d.opts.Reader {
+		if mg.MinReader > reader {
 			return fmt.Errorf("module %s, migration %d: it needs reader version %d, and this program is %d",
-				m.Name, mg.Version, mg.MinReader, d.opts.Reader)
+				m.Name, mg.Version, mg.MinReader, reader)
 		}
 	}
 	return nil
 }
 
-func (d *DB) step(module string, mg decl.Migration, minReader int) error {
+func (d *DB) step(module string, mg decl.Migration) error {
 	tx, err := d.sql.Begin()
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(mg.SQL); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	if _, err := tx.Exec(`INSERT INTO schema (module, version, min_reader, written_by) VALUES (?, ?, ?, ?)
-		ON CONFLICT (module) DO UPDATE SET version = excluded.version, min_reader = excluded.min_reader,
-		written_by = excluded.written_by`, module, mg.Version, minReader, d.opts.Version); err != nil {
+	if err := runMigration(tx, module, mg, d.form, d.opts.Version); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	return tx.Commit()
+}
+
+// runMigration runs one migration in tx and notes it in the module's row,
+// which keeps the database at form.
+func runMigration(tx *sql.Tx, module string, mg decl.Migration, form int, version string) error {
+	_, err := tx.Exec(mg.SQL)
+	if err == nil {
+		_, err = tx.Exec(`INSERT INTO schema (module, version, min_reader, written_by) VALUES (?, ?, ?, ?)
+			ON CONFLICT (module) DO UPDATE SET version = excluded.version, min_reader = excluded.min_reader,
+			written_by = excluded.written_by`, module, mg.Version, form, version)
+	}
+	if err != nil {
+		return fmt.Errorf("module %s, migration %d: %w", module, mg.Version, err)
+	}
+	return nil
 }

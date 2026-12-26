@@ -1,0 +1,822 @@
+{
+  "note": "Counts and rows of the data that 0.4.0 left, and what the converters of this version make of them. Forms that no converter takes yet stay as they are; a later step changes the entry of its table or file.",
+  "tables": {
+    "backup_runs": {
+      "before": 1,
+      "after": 1,
+      "where": "trigger_kind = 'request'",
+      "row": {
+        "at": "1798312507176",
+        "bytes": "0",
+        "copied": "0",
+        "destination": "'/Users/you/backups'",
+        "files": "0",
+        "id": "1",
+        "manifest_sha256": "'9d69d420ed8681fd9869842a0878d93130045452405dcd30d7bdf7f420b8675d'",
+        "message": "''",
+        "result": "'ok'",
+        "run_dir": "'studio/20261226T191507Z'",
+        "trigger_kind": "'request'"
+      }
+    },
+    "blocked_entries": {
+      "before": 1,
+      "after": 1,
+      "where": "reason = 'target_unknown'",
+      "row": {
+        "at": "1798312488069",
+        "bytes": "216",
+        "fact": "''",
+        "file": "'blk-0c02b15c.json'",
+        "id": "'blk-0c02b15c'",
+        "kind": "'message'",
+        "reason": "'target_unknown'",
+        "sender": "'nestbox'",
+        "size": "20",
+        "target": "'studio/nowhere'",
+        "truncated": "0"
+      }
+    },
+    "changes": {
+      "before": 34,
+      "after": 34,
+      "where": "kind = 'direct_edit' AND state = 'pending'",
+      "row": {
+        "applied_at": "0",
+        "asked_by": "'unknown(0) (pid 0)'",
+        "confirmed_by": "''",
+        "content": "'{\"content\":\"schema = 1\\n# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.\\n\\n[[folder]]\\nshort = \\\"notes\\\"\\npath = \\\"/Users/you/notes\\\"\\n\\n[[folder]]\\nshort = \\\"web\\\"\\npath = \\\"/Users/you/web\\\"\\nsubscribe = [\\\"direct\\\", { do = \\\"deliver\\\", when = \\\"turn\\\" }]\\n\\n[[folder]]\\nshort = \\\"docs\\\"\\npath = \\\"/Users/you/docs\\\"\\n\\n[[folder]]\\nshort = \\\"api\\\"\\npath = \\\"/Users/you/api\\\"\\nsubscribe = [\\\"messages\\\", { kind = \\\"reply\\\" }, { do = \\\"notice\\\", from = \\\"web\\\", when = \\\"start\\\" }]\\n\\n[[folder]]\\nshort = \\\"mobile\\\"\\npath = \\\"/Users/you/mobile\\\"\\n\\n[[folder]]\\nshort = \\\"infra\\\"\\npath = \\\"/Users/you/infra\\\"\\n\\n[[folder]]\\nshort = \\\"data\\\"\\ncapacity = 3\\npath = \\\"/Users/you/data\\\"\\n\\n[[folder]]\\nshort = \\\"ops\\\"\\npath = \\\"/Users/you/ops\\\"\\n\\n[[folder]]\\nshort = \\\"blog\\\"\\npath = \\\"/Users/you/blog\\\"\\n\\n[[folder]]\\nshort = \\\"lab\\\"\\npath = \\\"/Users/you/lab\\\"\\nstate = \\\"disabled\\\"\\n\",\"file\":\"folders.toml\",\"hash\":\"aa628aa855ae9448\"}'",
+        "created_at": "1798312514900",
+        "decided_at": "0",
+        "description": "'Change chg-MQVD\nTarget: nestbox''s folders.toml\nChange: folders.toml: folder data: capacity: (absent) -\u003e 3\nSource: a direct edit\nTakes effect: at the service''s next restart, which nestbox arranges when the folder is idle\nRejecting restores the file; the edit is saved in /Users/you/Library/Application Support/nestbox/config/rejected.\n'",
+        "description_hash": "'db864b5a7d70d124245e77e938434efc28e9b82a2695dac2dfec6a01a220aa7f'",
+        "details": "'{\"changes\":[\"folders.toml: folder data: capacity: (absent) -\\u003e 3\"],\"keys\":[{\"folder\":\"data\",\"path\":\"capacity\",\"name\":\"folder.capacity\",\"old\":\"\",\"new\":\"3\"}],\"list\":{}}'",
+        "expires_at": "0",
+        "failures": "0",
+        "id": "'chg-MQVD'",
+        "kind": "'direct_edit'",
+        "lock": "'direct_edit:folders.toml'",
+        "needs_confirm": "1",
+        "new_value": "'3'",
+        "next_try_at": "0",
+        "old_value": "''",
+        "progress": "''",
+        "reason": "''",
+        "revert_of": "''",
+        "source": "'a direct edit'",
+        "state": "'pending'",
+        "statement": "'Keep your edit of nestbox''s folders.toml: folders.toml: folder data: capacity: (absent) -\u003e 3; it takes effect at the service''s next restart, which nestbox arranges when the folder is idle.\nAnswering no restores the file; the edit is saved in /Users/you/Library/Application Support/nestbox/config/rejected.'",
+        "target": "'nestbox''s folders.toml'"
+      },
+      "becomes": {
+        "content": "'{\"file\":\"folders.toml\",\"content\":\"schema = 2\\n# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.\\n\\n[[folder]]\\nshort = \\\"notes\\\"\\npath = \\\"/Users/you/notes\\\"\\n\\n[[folder]]\\nshort = \\\"web\\\"\\npath = \\\"/Users/you/web\\\"\\nsubscribe = [\\\"direct\\\", { do = \\\"deliver\\\", when = \\\"turn\\\" }]\\n\\n[[folder]]\\nshort = \\\"docs\\\"\\npath = \\\"/Users/you/docs\\\"\\n\\n[[folder]]\\nshort = \\\"api\\\"\\npath = \\\"/Users/you/api\\\"\\nsubscribe = [\\\"messages\\\", { kind = \\\"reply\\\" }, { do = \\\"notice\\\", from = \\\"web\\\", when = \\\"start\\\" }]\\n\\n[[folder]]\\nshort = \\\"mobile\\\"\\npath = \\\"/Users/you/mobile\\\"\\n\\n[[folder]]\\nshort = \\\"infra\\\"\\npath = \\\"/Users/you/infra\\\"\\n\\n[[folder]]\\nshort = \\\"data\\\"\\ncapacity = 3\\npath = \\\"/Users/you/data\\\"\\n\\n[[folder]]\\nshort = \\\"ops\\\"\\npath = \\\"/Users/you/ops\\\"\\n\\n[[folder]]\\nshort = \\\"blog\\\"\\npath = \\\"/Users/you/blog\\\"\\n\\n[[folder]]\\nshort = \\\"lab\\\"\\npath = \\\"/Users/you/lab\\\"\\nstate = \\\"disabled\\\"\\n\",\"hash\":\"cd4e790aa719aa3b\"}'"
+      }
+    },
+    "changes_applies": {
+      "before": 0,
+      "after": 0
+    },
+    "changes_fallen": {
+      "before": 0,
+      "after": 0
+    },
+    "changes_snapshots": {
+      "before": 25,
+      "after": 25,
+      "where": "rowid = (SELECT max(rowid) FROM changes_snapshots WHERE file = 'host.toml')",
+      "row": {
+        "change_id": "'chg-KVJA'",
+        "confirmed_at": "'2026-12-26T19:15:09.896391Z'",
+        "content": "'schema = 1\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nextra_flags = [\"--verbose\"]\nsubscribe = [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]\n\n[defaults]\nsubscribe = [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]\n\n[inbox]\nwaiting_notice_after = \"12h\" # twice a day\nclaim_warn_after = \"6h\"\n\n[log]\ndebug = [\"claudever\", \"selfupdate\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\n'",
+        "file": "'host.toml'"
+      },
+      "becomes": {
+        "content": "'schema = 2\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nextra_flags = [\"--verbose\"]\nsubscribe = [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]\n\n[defaults]\nsubscribe = [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]\n\n[inbox]\nwaiting_notice_after = \"12h\" # twice a day\nclaim_warn_after = \"6h\"\n\n[log]\ndebug = [\"claudever\", \"selfupdate\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\n'"
+      }
+    },
+    "claudever_state": {
+      "before": 1,
+      "after": 1,
+      "where": "id = 1",
+      "row": {
+        "active": "'2.1.330'",
+        "channel": "'latest'",
+        "failing_since": "0",
+        "id": "1",
+        "last_check_at": "1798312439752",
+        "last_found": "'2.1.330'",
+        "last_outcome": "'up_to_date'",
+        "last_success_at": "1798312439752",
+        "previous": "'2.1.329'",
+        "rollout": "'{\"version\":\"2.1.332\",\"previous\":\"2.1.330\",\"stage\":\"canary\",\"waiting\":\"0001-01-01T00:00:00Z\",\"started_at\":\"2026-12-26T19:15:22Z\"}'"
+      }
+    },
+    "claudever_versions": {
+      "before": 6,
+      "after": 6,
+      "where": "version = '2.1.332'",
+      "row": {
+        "asked": "0",
+        "asked_now": "0",
+        "held_by": "''",
+        "ran_here": "1",
+        "reason": "''",
+        "sha256": "'bb32'",
+        "state": "'canary'",
+        "verified_at": "1798312522218",
+        "version": "'2.1.332'"
+      }
+    },
+    "events": {
+      "before": 11,
+      "after": 11,
+      "where": "code = 'account_changed'",
+      "row": {
+        "code": "'account_changed'",
+        "content_key": "''",
+        "dedupe_key": "'[\"account_changed\",\"studio\",\"\",\"\"]'",
+        "ended_at": "-62135596800000",
+        "fields": "'{\"host\":\"studio\"}'",
+        "folder": "''",
+        "held": "0",
+        "host": "'studio'",
+        "id": "11",
+        "kind": "'action'",
+        "marked_by": "''",
+        "shown": "0",
+        "started_at": "1798312520857",
+        "state": "'open'",
+        "todo": "'If intended, acknowledge this; otherwise run ''nestbox login renew'' to log in again.'",
+        "updated_at": "1798312521135",
+        "what": "'Logged in to a different account; the services use it from their next start.'"
+      }
+    },
+    "folders_host_names": {
+      "before": 1,
+      "after": 1,
+      "where": "current = 1",
+      "row": {
+        "current": "1",
+        "name": "'studio'",
+        "since": "1798312439544"
+      }
+    },
+    "folders_names": {
+      "before": 11,
+      "after": 11,
+      "where": "short = 'web'",
+      "row": {
+        "path": "'/Users/you/web'",
+        "short": "'web'",
+        "since": "1798312446696",
+        "state": "'used'"
+      }
+    },
+    "folders_trust": {
+      "before": 10,
+      "after": 10,
+      "where": "key LIKE '%/web'",
+      "row": {
+        "covers_home": "0",
+        "folders": "'[\"web\"]'",
+        "key": "'/Users/you/web'",
+        "predates": "0",
+        "revoke_failed": "0",
+        "since": "1798312446769"
+      }
+    },
+    "holds": {
+      "before": 1,
+      "after": 1,
+      "where": "folder = 'infra'",
+      "row": {
+        "folder": "'infra'",
+        "module": "'claudever'",
+        "reason": "'claude_unavailable'",
+        "since": "1798312522218"
+      }
+    },
+    "inbox_history": {
+      "before": 16,
+      "after": 16,
+      "where": "msg_id = (SELECT id FROM inbox_messages WHERE body = 'retry')",
+      "row": {
+        "claimed_at": "0",
+        "claimed_by": "''",
+        "msg_id": "'msg-01MASWE36NYJRCD48E71YPEEQE'",
+        "notices": "''",
+        "read_by": "''",
+        "state": "'unread'",
+        "state_changed_at": "1798312496341",
+        "steps": "'[{\"at\":\"2026-12-26T19:14:56.341871Z\",\"what\":\"written\",\"by\":\"studio/web/1\",\"state\":\"unread\"}]'",
+        "target_removed": "0",
+        "unread_since": "1798312496341"
+      }
+    },
+    "inbox_messages": {
+      "before": 16,
+      "after": 16,
+      "where": "body = 'retry'",
+      "row": {
+        "body": "'retry'",
+        "created_at": "1798312496341",
+        "ended": "''",
+        "event": "''",
+        "expires_at": "1798917296341",
+        "id": "'msg-01MASWE36NYJRCD48E71YPEEQE'",
+        "kind": "'message'",
+        "labels": "''",
+        "reply_to": "''",
+        "schema": "1",
+        "source_address": "'studio/web/1'",
+        "source_folder": "'web'",
+        "source_id": "'cse_fake94745_1798312446810778000'",
+        "source_msg_id": "''",
+        "source_type": "'session'",
+        "target_address": "'extension:relay'",
+        "target_folder": "''",
+        "target_session": "''",
+        "target_type": "'extension'"
+      }
+    },
+    "inbox_progress": {
+      "before": 1,
+      "after": 1,
+      "where": "receiver = 'extension:relay'",
+      "row": {
+        "faults": "0",
+        "kind": "'item'",
+        "last_at": "1798312496971",
+        "msg_id": "'msg-01MASWE36NYJRCD48E71YPEEQE'",
+        "next_at": "1798312556971",
+        "receiver": "'extension:relay'",
+        "result": "'not now'",
+        "tries": "1"
+      }
+    },
+    "inbox_subscriptions": {
+      "before": 10,
+      "after": 10,
+      "where": "session = (SELECT id FROM sessions WHERE address = 'studio/web/1') AND pos = 1",
+      "row": {
+        "item": "'{\"from\":\"docs\",\"kind\":\"message\"}'",
+        "pos": "1",
+        "session": "'cse_fake94745_1798312446810778000'"
+      }
+    },
+    "launch_files": {
+      "before": 11,
+      "after": 11,
+      "where": "folder = 'web'",
+      "row": {
+        "content": "X'7B0A20202264697361626C65416C6C486F6F6B73223A2066616C73652C0A202022656E61626C6564506C7567696E73223A207B0A20202020226E657374626F7840696E6C696E65223A20747275650A20207D2C0A202022656E76223A207B0A2020202022434C415544455F434F44455F504C5547494E5F44495253223A20222F55736572732F796F752F4C6962726172792F4170706C69636174696F6E20537570706F72742F6E657374626F782F76657273696F6E732F6E657374626F782F302E342E302F706C7567696E222C0A202020202244495341424C455F4155544F55504441544552223A202231222C0A202020202244495341424C455F55504441544553223A202231222C0A2020202022464F5243455F4155544F5550444154455F504C5547494E53223A202231222C0A20202020224E455354424F585F524F4C45223A2022666F6C646572220A20207D2C0A2020227065726D697373696F6E73223A207B0A2020202022616C6C6F77223A205B0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F6261636B75705F6E6F77222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F626C6F636B65645F6C697374222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F636865636B5F757064617465222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F6576656E745F61636B222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F6576656E74735F6C697374222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F6578745F2A222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F666F6C646572735F686973746F7279222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F636C61696D222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F6C697374222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F6D61726B222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F72656164222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F726561737369676E222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F737562736372696265222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F696E626F785F756E737562736372696265222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F6C6973745F73657373696F6E73222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F70726F706F73655F6368616E6765222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F72656A6563745F6368616E6765222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F72656E65775F6C6F67696E5F636F6465222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F72656E65775F6C6F67696E5F7374617274222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F7265706C79222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F726573746172745F666F6C646572222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F7365617263685F73657373696F6E73222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F73656E64222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F73656E745F737461747573222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F73657373696F6E735F686973746F7279222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F73686F775F73657474696E6773222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F737461747573222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F7573616765222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F75736167655F686973746F7279222C0A202020202020226D63705F5F706C7567696E5F6E657374626F785F6E657374626F785F5F77686F616D69220A202020205D2C0A202020202264656E79223A205B0A2020202020202252656164282F2F55736572732F796F752F2E636C617564652F2E63726564656E7469616C732E6A736F6E29222C0A2020202020202252656164282F2F55736572732F796F752F4C6962726172792F4170706C69636174696F6E20537570706F72742F6E657374626F782F736563726574732F2A2A29222C0A2020202020202245646974282F2F55736572732F796F752F4C6962726172792F4170706C69636174696F6E20537570706F72742F6E657374626F782F2A2A29220A202020205D0A20207D0A7D0A'",
+        "folder": "'web'"
+      }
+    },
+    "login_accounts": {
+      "before": 2,
+      "after": 2,
+      "where": "email = 'sam@example.com'",
+      "row": {
+        "account": "'e302c5cbbdd7dd2e48f45fffa8b85a5f78797f68b64a0a2e65bb1ed979f85ba2'",
+        "email": "'sam@example.com'",
+        "organization": "''",
+        "read_at": "1798312521134"
+      }
+    },
+    "login_reads": {
+      "before": 2,
+      "after": 2,
+      "where": "id = 2",
+      "row": {
+        "account_changed": "1",
+        "earlier": "0",
+        "email_hash": "'cd25a6171969f2a3c6e35c7667e3908ef1bd2424241db04411a0eec454ca6c16'",
+        "id": "2",
+        "later": "0",
+        "method": "'claude.ai'",
+        "org_hash": "'c24787a75cb363e4bc33871cff23a407c2dc0db631898c35b4604a833bfab5f8'",
+        "read_at": "1798312521134",
+        "state": "'valid'"
+      }
+    },
+    "online_daily": {
+      "before": 11,
+      "after": 11,
+      "where": "folder = 'web'",
+      "row": {
+        "day": "'2026-12-27'",
+        "day_end": "1798387200000",
+        "day_start": "1798300800000",
+        "flushed_at": "1798312521795",
+        "folder": "'web'",
+        "offline_ms": "1803",
+        "restarts": "1",
+        "unobserved_ms": "0",
+        "unplanned": "1",
+        "versions": "'[\"2.1.330\"]'"
+      }
+    },
+    "online_runtime": {
+      "before": 11,
+      "after": 11,
+      "where": "folder = 'web'",
+      "row": {
+        "cut_from": "0",
+        "env_id": "'env_fake'",
+        "first_enable_done": "0",
+        "folder": "'web'",
+        "last_restart_at": "1798312520874",
+        "last_restart_by": "''",
+        "last_restart_reason": "'exited'",
+        "limited": "0",
+        "new_computer": "0",
+        "pending": "''",
+        "pending_by": "''",
+        "pid": "32786",
+        "reason": "''",
+        "seen": "1798312499763",
+        "state": "'starting'",
+        "version": "'2.1.330'"
+      }
+    },
+    "online_states": {
+      "before": 47,
+      "after": 47,
+      "where": "id = (SELECT min(id) FROM online_states WHERE folder = 'web')",
+      "row": {
+        "at": "1798312446807",
+        "folder": "'web'",
+        "id": "8",
+        "reason": "'stopped'",
+        "state": "'down'"
+      }
+    },
+    "reports_host": {
+      "before": 1,
+      "after": 1,
+      "where": "1 = 1",
+      "row": {
+        "id": "'e8a713f19de0369a2e3becce68b90aac'"
+      }
+    },
+    "reports_progress": {
+      "before": 1,
+      "after": 1,
+      "where": "extension = 'relay'",
+      "row": {
+        "began": "1797707695561",
+        "due": "0",
+        "extension": "'relay'",
+        "next": "1798312556057",
+        "reason": "'the receiver does not answer'",
+        "taken": "0",
+        "tokens": "1797706800000",
+        "tries": "1",
+        "until": "1797707695000"
+      }
+    },
+    "schema": {
+      "before": 17,
+      "after": 17,
+      "where": "module = 'inbox'",
+      "row": {
+        "min_reader": "1",
+        "module": "'inbox'",
+        "version": "2",
+        "written_by": "'0.4.0'"
+      },
+      "becomes": {
+        "min_reader": "2",
+        "version": "4",
+        "written_by": "'0.5.0'"
+      }
+    },
+    "selfupdate_state": {
+      "before": 1,
+      "after": 1,
+      "where": "id = 1",
+      "row": {
+        "failing_since": "0",
+        "forced": "'0.4.1'",
+        "forced_no_trial": "1",
+        "forced_now": "1",
+        "id": "1",
+        "keeper_wait_since": "0",
+        "last_check_at": "0",
+        "last_found": "''",
+        "last_outcome": "''",
+        "last_success_at": "0",
+        "prev_warden": "'0.3.1'",
+        "previous_bin": "''",
+        "updated_at": "0",
+        "warden_version": "'0.4.0'"
+      }
+    },
+    "selfupdate_versions": {
+      "before": 3,
+      "after": 3,
+      "where": "version = '0.4.1'",
+      "row": {
+        "placed_at": "1798312522218",
+        "reason": "'its signature is wrong'",
+        "sha256": "'ff41'",
+        "state": "'refused'",
+        "version": "'0.4.1'"
+      }
+    },
+    "sessions": {
+      "before": 18,
+      "after": 18,
+      "where": "address = 'studio/web/1'",
+      "row": {
+        "activity": "'idle'",
+        "address": "'studio/web/1'",
+        "created": "1798312446828",
+        "ended": "0",
+        "folder": "'web'",
+        "id": "'cse_fake94745_1798312446810778000'",
+        "kind": "'service'",
+        "last_signal": "'Stop'",
+        "last_signal_at": "1798312496436",
+        "local_id": "'351a5e9c-dabd-88c8-21cd-3ee3f510c11a'",
+        "model": "''",
+        "seq": "1",
+        "state": "'active'",
+        "title": "''",
+        "titled": "0",
+        "track": "'{\"Activity\":\"idle\",\"Since\":\"2026-12-26T19:14:56.436654Z\",\"LastSignal\":\"Stop\",\"LastSignalAt\":\"2026-12-26T19:14:56.436654Z\",\"Tasks\":null,\"Turns\":8,\"FirstTurnAt\":\"2026-12-26T19:14:45.479742Z\",\"Context\":null,\"ContextFor\":\"2026-12-26T19:14:56.4105Z\",\"ActivityAt\":\"2026-12-26T19:14:56.436654Z\",\"ActivityBy\":\"Stop\",\"PromptAt\":\"2026-12-26T19:14:56.4105Z\",\"RunEndedAt\":\"2026-12-26T19:15:20.874821Z\",\"SaidAt\":\"2026-12-26T19:14:56.4105Z\",\"HeardAt\":\"2026-12-26T19:14:56.4105Z\"}'",
+        "transcript": "''",
+        "updated": "1798312520994"
+      }
+    },
+    "sessions_history": {
+      "before": 27,
+      "after": 27,
+      "where": "id = (SELECT min(id) FROM sessions_history)",
+      "row": {
+        "activity": "'idle'",
+        "address": "'studio/entry/2'",
+        "at": "1798301720723",
+        "cache_ttl": "300",
+        "folder": "'entry'",
+        "id": "1",
+        "model": "'claude-sonnet-4-6'",
+        "response_at": "1798301720723",
+        "session": "'cse_fake92274_1798312441811249000'",
+        "state": "'active'",
+        "title": "''",
+        "turns": "0",
+        "used": "20000",
+        "window": "200000",
+        "window_source": "'model'"
+      }
+    },
+    "sessions_seq": {
+      "before": 11,
+      "after": 11,
+      "where": "short = 'web'",
+      "row": {
+        "next": "3",
+        "short": "'web'"
+      }
+    },
+    "sessions_signals": {
+      "before": 93,
+      "after": 93,
+      "where": "rowid = (SELECT min(rowid) FROM sessions_signals)",
+      "row": {
+        "at": "1798312441293",
+        "id": "'01MASWCDE8YZQDWYG07QBGDKJ3'"
+      }
+    },
+    "setup_steps": {
+      "before": 1,
+      "after": 1,
+      "where": "name = 'claude:info'",
+      "row": {
+        "at": "0",
+        "name": "'claude:info'",
+        "value": "'{\"version\":\"2.1.330\",\"exe\":\"/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude\"}'"
+      }
+    },
+    "usage_quotas": {
+      "before": 2,
+      "after": 2,
+      "where": "read_id = 1",
+      "row": {
+        "kind": "'weekly_all'",
+        "percent": "12.0",
+        "pos": "0",
+        "raw": "'{\"kind\":\"weekly_all\",\"percent\":12,\"resets_at\":\"2026-12-01T11:59:59Z\",\"scope\":null,\"severity\":\"normal\"}'",
+        "read_id": "1",
+        "resets_at": "1796126399000",
+        "scope": "''",
+        "severity": "'normal'"
+      }
+    },
+    "usage_reads": {
+      "before": 2,
+      "after": 2,
+      "where": "id = 1",
+      "row": {
+        "answer": "'{\"behaviors\":null,\"rate_limits\":{\"limits\":[{\"kind\":\"weekly_all\",\"percent\":12,\"resets_at\":\"2026-12-01T11:59:59Z\",\"scope\":null,\"severity\":\"normal\"}]},\"rate_limits_available\":true,\"session\":{\"model_usage\":{},\"total_cost_usd\":0}}'",
+        "cached_at": "0",
+        "id": "1",
+        "login": "'1b45388be83a4516fe9f4f7dc78cf5330e35f45f628df0e91512ecae82ab69de'",
+        "ok": "1",
+        "plan": "'Claude Max'",
+        "read_at": "1798312440939",
+        "reason": "''",
+        "source": "'2.1.345'",
+        "trigger_kind": "'record'"
+      }
+    },
+    "waits": {
+      "before": 1,
+      "after": 1,
+      "where": "folder = 'web'",
+      "row": {
+        "data": "'{\"change\":\"chg-TRUX\",\"previous\":{\"folder.service.extra_flags\":\"[]\"}}'",
+        "folder": "'web'",
+        "kind": "'apply'",
+        "module": "'changes'",
+        "name": "'applied'",
+        "reason": "'apply'",
+        "since": "1798312521793"
+      }
+    }
+  },
+  "files": {
+    "config/folders.toml": {
+      "values": {
+        "folder": [
+          {
+            "path": "/Users/you/notes",
+            "short": "notes"
+          },
+          {
+            "path": "/Users/you/web",
+            "service": {
+              "extra_flags": [
+                "--verbose"
+              ]
+            },
+            "short": "web",
+            "subscribe": [
+              "direct",
+              {
+                "do": "deliver",
+                "when": "turn"
+              }
+            ]
+          },
+          {
+            "path": "/Users/you/docs",
+            "short": "docs"
+          },
+          {
+            "path": "/Users/you/api",
+            "short": "api",
+            "subscribe": [
+              "messages",
+              {
+                "kind": "reply"
+              },
+              {
+                "do": "notice",
+                "from": "web",
+                "when": "start"
+              }
+            ]
+          },
+          {
+            "path": "/Users/you/mobile",
+            "short": "mobile"
+          },
+          {
+            "path": "/Users/you/infra",
+            "short": "infra"
+          },
+          {
+            "capacity": 3,
+            "path": "/Users/you/data",
+            "short": "data"
+          },
+          {
+            "path": "/Users/you/ops",
+            "short": "ops"
+          },
+          {
+            "path": "/Users/you/blog",
+            "short": "blog"
+          },
+          {
+            "path": "/Users/you/lab",
+            "short": "lab",
+            "state": "disabled"
+          }
+        ],
+        "schema": 2
+      }
+    },
+    "config/host.toml": {
+      "values": {
+        "backup": {
+          "destination": "/Users/you/backups"
+        },
+        "defaults": {
+          "subscribe": [
+            "direct",
+            "messages",
+            "events",
+            {
+              "from": "docs",
+              "kind": "message",
+              "label": "build"
+            }
+          ]
+        },
+        "entry": {
+          "extra_flags": [
+            "--verbose"
+          ],
+          "subscribe": [
+            "messages",
+            {
+              "at": "18:00",
+              "from": "notes"
+            },
+            {
+              "when": "start"
+            },
+            {
+              "do": "notice"
+            },
+            {
+              "code": "disk_low",
+              "kind": "event",
+              "when": "start"
+            }
+          ]
+        },
+        "inbox": {
+          "claim_warn_after": "6h",
+          "waiting_notice_after": "12h"
+        },
+        "log": {
+          "debug": [
+            "claudever",
+            "selfupdate",
+            "folder:web"
+          ]
+        },
+        "schema": 2
+      }
+    },
+    "config/rules.toml": {
+      "values": {
+        "schema": 2
+      }
+    },
+    "state/confirmed/folders.toml": {
+      "values": {
+        "folder": [
+          {
+            "path": "/Users/you/notes",
+            "short": "notes"
+          },
+          {
+            "path": "/Users/you/web",
+            "service": {
+              "extra_flags": [
+                "--verbose"
+              ]
+            },
+            "short": "web",
+            "subscribe": [
+              "direct",
+              {
+                "do": "deliver",
+                "when": "turn"
+              }
+            ]
+          },
+          {
+            "path": "/Users/you/docs",
+            "short": "docs"
+          },
+          {
+            "path": "/Users/you/api",
+            "short": "api",
+            "subscribe": [
+              "messages",
+              {
+                "kind": "reply"
+              },
+              {
+                "do": "notice",
+                "from": "web",
+                "when": "start"
+              }
+            ]
+          },
+          {
+            "path": "/Users/you/mobile",
+            "short": "mobile"
+          },
+          {
+            "path": "/Users/you/infra",
+            "short": "infra"
+          },
+          {
+            "path": "/Users/you/data",
+            "short": "data"
+          },
+          {
+            "path": "/Users/you/ops",
+            "short": "ops"
+          },
+          {
+            "path": "/Users/you/blog",
+            "short": "blog"
+          },
+          {
+            "path": "/Users/you/lab",
+            "short": "lab",
+            "state": "disabled"
+          }
+        ],
+        "schema": 2
+      }
+    },
+    "state/confirmed/host.toml": {
+      "values": {
+        "backup": {
+          "destination": "/Users/you/backups"
+        },
+        "defaults": {
+          "subscribe": [
+            "direct",
+            "messages",
+            "events",
+            {
+              "from": "docs",
+              "kind": "message",
+              "label": "build"
+            }
+          ]
+        },
+        "entry": {
+          "extra_flags": [
+            "--verbose"
+          ],
+          "subscribe": [
+            "messages",
+            {
+              "at": "18:00",
+              "from": "notes"
+            },
+            {
+              "when": "start"
+            },
+            {
+              "do": "notice"
+            },
+            {
+              "code": "disk_low",
+              "kind": "event",
+              "when": "start"
+            }
+          ]
+        },
+        "inbox": {
+          "claim_warn_after": "6h",
+          "waiting_notice_after": "12h"
+        },
+        "log": {
+          "debug": [
+            "claudever",
+            "selfupdate",
+            "folder:web"
+          ]
+        },
+        "schema": 2
+      }
+    },
+    "state/confirmed/rules.toml": {
+      "values": {
+        "schema": 2
+      }
+    }
+  },
+  "new": [
+    "logs/switch.jsonl"
+  ],
+  "copies": {
+    "config/rejected/*-unreadable-rules.toml": "config/rules.toml",
+    "state/confirmed/folders.toml.form-1": "state/confirmed/folders.toml",
+    "state/confirmed/host.toml.form-1": "state/confirmed/host.toml",
+    "state/confirmed/rules.toml.form-1": "state/confirmed/rules.toml"
+  }
+}

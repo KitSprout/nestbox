@@ -55,9 +55,9 @@ func newWorld(t *testing.T) (*world, *coretest.Harness) {
 // settings writes host.toml (and folders.toml when given) and reloads them.
 func (w *world) settings(h *coretest.Harness, host, folders string) {
 	w.t.Helper()
-	write(w.t, h.Layout.HostSettings(), "schema = 1\n"+host)
+	write(w.t, h.Layout.HostSettings(), "schema = 2\n"+host)
 	if folders != "" {
-		write(w.t, h.Layout.FolderSettings(), "schema = 1\n"+folders)
+		write(w.t, h.Layout.FolderSettings(), "schema = 2\n"+folders)
 	}
 	if _, err := w.c.SettingsFiles().Reload(); err != nil {
 		w.t.Fatal(err)

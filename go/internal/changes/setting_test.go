@@ -180,7 +180,7 @@ func TestAStartOptionWatchSurvivesAWardenRestart(t *testing.T) {
 
 func TestBlacklistedStartOptionsAndSettingKeysAreRefused(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "schema = 1\n\n[blacklist]\nflags = [\"--chrome\"]\nsettings = [\"model\"]\n")
+	w := newWorld(t, "schema = 2\n\n[blacklist]\nflags = [\"--chrome\"]\nsettings = [\"model\"]\n")
 	r := w.Call(coretest.Terminal(), true, changes.OpSet,
 		changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--chrome"]`, Folder: "web"})
 	if r.OK || r.Error.Exit != 1 || r.Error.Code != "blacklisted" {

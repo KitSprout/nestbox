@@ -9,6 +9,7 @@ import (
 )
 
 func TestAMessageShowsItsSourceTargetNumberAndTimeAndSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("c1", "notes", "1")
 	id := w.mustSend("c1", "web", "please check the build")
@@ -30,6 +31,7 @@ func TestAMessageShowsItsSourceTargetNumberAndTimeAndSurvivesARestart(t *testing
 }
 
 func TestTheSameMessageNumberFromTheSameSourceIsHeldOnce(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("c1", "notes", "1")
 	same := func(d *inbox.Draft) { d.SourceMsgID = "n-7" }
@@ -47,6 +49,7 @@ func TestTheSameMessageNumberFromTheSameSourceIsHeldOnce(t *testing.T) {
 }
 
 func TestAnUnknownTargetIsRefusedRecordedWithoutContentAndHandedToTheKeeper(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{keep: true})
 	w.open("c1", "notes", "1")
 	_, err := w.send("c1", "box/nowhere", "secret text")
@@ -72,6 +75,7 @@ func TestAnUnknownTargetIsRefusedRecordedWithoutContentAndHandedToTheKeeper(t *t
 }
 
 func TestWithNoKeeperTheRefusalSaysTheContentWasNotRecorded(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("c1", "notes", "1")
 	if _, err := w.send("c1", "ghost", "x"); err == nil {
@@ -83,6 +87,7 @@ func TestWithNoKeeperTheRefusalSaysTheContentWasNotRecorded(t *testing.T) {
 }
 
 func TestOverTheRateCapTheExcessIsRefusedAndRecorded(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[messaging]\nrate_per_minute = 2\n"})
 	w.open("c1", "notes", "1")
 	w.mustSend("c1", "web", "1")
@@ -99,6 +104,7 @@ func TestOverTheRateCapTheExcessIsRefusedAndRecorded(t *testing.T) {
 }
 
 func TestAMessageOverTheSizeCapIsRefusedAndTheAnswerSaysToSendAPath(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[messaging]\nmax_body_kb = 1\n"})
 	w.open("c1", "notes", "1")
 	_, err := w.send("c1", "web", strings.Repeat("a", 2000))
@@ -112,6 +118,7 @@ func TestAMessageOverTheSizeCapIsRefusedAndTheAnswerSaysToSendAPath(t *testing.T
 }
 
 func TestAFolderRestrictedToItselfReachesOnlyItsFolderTheEntryAndItsPairsAndRepliesPass(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[folder.messaging]\nscope = \"folder\"\n" +
 		"scope_pairs = [{ to = \"docs\" }]\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"})
 	w.open("c1", "notes", "1")
@@ -135,6 +142,7 @@ func TestAFolderRestrictedToItselfReachesOnlyItsFolderTheEntryAndItsPairsAndRepl
 }
 
 func TestAMessageForAnotherHostIsKeptAndAnsweredNotSupported(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("c1", "notes", "1")
 	r, err := w.send("c1", "otherbox/web", "hello")
@@ -147,6 +155,7 @@ func TestAMessageForAnotherHostIsKeptAndAnsweredNotSupported(t *testing.T) {
 }
 
 func TestAnEarlierHostNameAddressesThisHost(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("c1", "notes", "1")
 	w.open("c2", "web", "4")
@@ -157,6 +166,7 @@ func TestAnEarlierHostNameAddressesThisHost(t *testing.T) {
 }
 
 func TestOnlyASessionOrNestboxWritesToTheInbox(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	_, err := w.m.Write(inbox.Draft{Source: inbox.Source{Type: "program"}, To: "web", Body: "x"})
 	if rf, ok := err.(*inbox.Refusal); !ok || rf.Reason != inbox.ReasonSource {
@@ -165,6 +175,7 @@ func TestOnlyASessionOrNestboxWritesToTheInbox(t *testing.T) {
 }
 
 func TestAFullInboxClearsEndedMessagesFirstThenRefusesSessionsButNotRepliesOrNestbox(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[inbox]\ncapacity = 2\n"})
 	w.open("c1", "notes", "1")
 	a := w.mustSend("c1", "web", "a")
@@ -208,6 +219,7 @@ func TestAFullInboxClearsEndedMessagesFirstThenRefusesSessionsButNotRepliesOrNes
 }
 
 func TestInboxFullStaysClosedWhileEndedMessagesFillTheCountAndAnotherWriteIsAccepted(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[inbox]\ncapacity = 2\n"})
 	w.open("c1", "notes", "1")
 	a := w.mustSend("c1", "web", "a")
@@ -228,6 +240,7 @@ func TestInboxFullStaysClosedWhileEndedMessagesFillTheCountAndAnotherWriteIsAcce
 // The source types kept for messages from outside this host are refused as
 // reserved, not as an unknown writer.
 func TestTheReservedSourceTypesAreRefusedAsReserved(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	for _, typ := range []string{"external"} {
 		_, err := w.m.Write(inbox.Draft{Source: inbox.Source{Type: typ, ID: "x"}, To: "web", Body: "x"})

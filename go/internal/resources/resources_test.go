@@ -869,3 +869,25 @@ log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
 		t.Errorf("another file over the size was not rotated: %v %v", fi, err)
 	}
 }
+
+// What the conversions did stays, however old and however full the logs are:
+// its writer keeps it short.
+func TestTheSweepLeavesTheLogOfTheSwitches(t *testing.T) {
+	var switches, other string
+	newRig(t, rigOpts{limits: `log_file_mb = 1
+log_total_mb = 1
+log_retention = "24h"`, before: func(lay layout.Layout) {
+		switches, other = lay.SwitchLog(), filepath.Join(lay.Logs(), "install.jsonl")
+		file(t, coretest.Start, switches, 3*mb, 100*24*time.Hour)
+		file(t, coretest.Start, other, 3*mb, 100*24*time.Hour)
+	}})
+	if fi, err := os.Stat(switches); err != nil || fi.Size() != 3*mb {
+		t.Errorf("the sweep touched it: %v %v", fi, err)
+	}
+	if copies, _ := filepath.Glob(strings.TrimSuffix(switches, ".jsonl") + "-*.jsonl"); len(copies) != 0 {
+		t.Errorf("copies %v", copies)
+	}
+	if fi, err := os.Stat(other); err == nil && fi.Size() != 0 {
+		t.Error("an old log of another kind stayed whole")
+	}
+}

@@ -7,6 +7,7 @@ import (
 )
 
 func TestThePartsOfTheSessionStartTextFitTheHookAnswer(t *testing.T) {
+	t.Parallel()
 	if got := hooktext.EventsTextMax + startMessagesTextMax + startHeadroom; got > turnTextMax {
 		t.Fatalf("the parts take %d of %d", got, turnTextMax)
 	}

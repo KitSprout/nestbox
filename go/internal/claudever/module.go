@@ -349,6 +349,20 @@ func (m *Module) lookForInstall() {
 	m.advance()
 }
 
+// InUse reads the Claude Code version in use from the database as it stands,
+// for a program that works on it without a warden; "" when it says none.
+func InUse(tx *sql.Tx) (version string, err error) {
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'claudever_state'`).Scan(&n); err != nil || n == 0 {
+		return "", err
+	}
+	err = tx.QueryRow(`SELECT active FROM claudever_state WHERE id = 1`).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return version, err
+}
+
 // load reads the stored state; with none, it takes the version install
 // verified as the version in use.
 func (m *Module) load() error {
