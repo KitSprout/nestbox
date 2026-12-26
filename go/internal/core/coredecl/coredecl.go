@@ -277,11 +277,18 @@ var commands = []decl.Command{
 			{Line: "nestbox update run", Doc: "Check both programs now instead of waiting for the next check."},
 			{Line: "nestbox update run --now --no-trial", Doc: "Take a new version as fast as it goes, interrupting turns in progress."},
 		},
-		Details: "The command returns once the checks have started; the result shows in `nestbox update`, and a problem " +
+		Details: "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem " +
 			"in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a " +
 			"time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds " +
 			"waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is " +
-			"tried on one folder first all the same.",
+			"tried on one folder first all the same.\n\n" +
+			"A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is taken by this " +
+			"command alone. It fetches and checks the version while everything runs, names the extensions that cannot run on " +
+			"it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. " +
+			"Ctrl+C cancels the update until the first service is stopped. When the switch does not work, the earlier version runs " +
+			"again on its data as it was, and an event says why.\n\n" +
+			"As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the " +
+			"folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure.",
 		Flags: []decl.Flag{{Name: "now", Doc: "do not wait for the folders to be idle, as with update.restart now"},
 			{Name: "no-trial", Doc: "do not wait for a new nestbox to prove itself, as with update.trial 0"}},
 		Synopsis: "nestbox update run [--now] [--no-trial]", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",

@@ -1,0 +1,237 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
+	"nestbox/internal/clocktest"
+	"nestbox/internal/layout"
+	sw "nestbox/internal/switching"
+)
+
+// updates is a warden that follows an update by a script: each request to
+// follow takes the next step.
+type updates struct {
+	*warden
+	steps     []func() (api.Response, error)
+	next      int
+	cancelled bool // what a cancel answers
+	cancels   int
+	now       string // the answer of update_now
+}
+
+func (u *updates) Call(req api.Request) (api.Response, error) {
+	switch req.Op {
+	case "update_now":
+		return api.Response{V: 1, OK: true, Data: json.RawMessage(u.now)}, nil
+	case "update_follow":
+		i := min(u.next, len(u.steps)-1)
+		u.next++
+		return u.steps[i]()
+	case "update_cancel":
+		u.cancels++
+		return api.Reply(map[string]bool{"cancelled": u.cancelled})
+	}
+	return u.warden.Call(req)
+}
+
+const nowAnswer = `{"parts":[{"module":"claudever","text":"Claude Code is being checked on the latest channel.","key":"claude","state":{"checking":true}},` +
+	`{"module":"selfupdate","text":"nestbox is being checked for a new version.","key":"nestbox","state":{"checking":true,"started":true}}]}`
+
+// is a step that gives a state; seq and the empty lists are filled in.
+func is(state string) func() (api.Response, error) {
+	return func() (api.Response, error) { return api.Response{V: 1, OK: true, Data: json.RawMessage(state)}, nil }
+}
+
+func gone() (api.Response, error) {
+	return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+}
+
+type runOf struct {
+	steps     []func() (api.Response, error)
+	cancelled bool
+	sig       os.Signal // sent at the step sigAt, counted from 1
+	sigAt     int
+	journal   func(layout.Layout, int) // called before each step
+	args      []string
+}
+
+func (o runOf) run(t *testing.T) (result, *updates) {
+	t.Helper()
+	w := newWarden(t)
+	u := &updates{warden: w, cancelled: o.cancelled, now: nowAnswer}
+	sigs := make(chan os.Signal, 1)
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) })
+	for i, s := range o.steps {
+		u.steps = append(u.steps, func() (api.Response, error) {
+			if o.journal != nil {
+				o.journal(w.h.Layout, i+1)
+			}
+			if o.sig != nil && i+1 == o.sigAt {
+				sigs <- o.sig
+				<-block // the warden has nothing new
+			}
+			return s()
+		})
+	}
+	clk, stop := clocktest.Pumped()
+	defer stop()
+	var out, errOut safeBuffer
+	env := console.Env{Decls: w.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
+		Zone: time.UTC, Clock: clk, Layout: w.h.Layout, Signals: func() (<-chan os.Signal, func()) { return sigs, func() {} }}
+	code := Run(env, append([]string{"update", "run"}, o.args...))
+	return result{code, out.String(), strings.TrimPrefix(errOut.String(), "\nNext: nestbox update\n")}, u
+}
+
+const (
+	said     = "Claude Code is being checked on the latest channel; nestbox is being checked for a new version.\n"
+	onItsWay = "nestbox updates to 0.5.0 now and goes on without this command. Run 'nestbox version' to see which version runs."
+)
+
+func TestUpdateRunEndsWhereThereIsNoConversion(t *testing.T) {
+	res, u := runOf{steps: []func() (api.Response, error){is(`{"seq":1,"state":"checking"}`), is(`{"seq":2,"state":"none"}`)}}.run(t)
+	if res.code != 0 || !strings.HasPrefix(res.out, said) || strings.Contains(res.out, "without this command") || res.err != "" || u.next != 2 {
+		t.Errorf("%+v after %d requests", res, u.next)
+	}
+	old, _ := runOf{steps: []func() (api.Response, error){func() (api.Response, error) {
+		return api.Fail(&api.Error{Code: api.CodeUnknownOp, Message: "no such operation", Exit: 2}), nil
+	}}}.run(t)
+	if old.code != 0 || old.err != "" {
+		t.Errorf("a warden that knows no following: %+v", old)
+	}
+}
+
+func TestUpdateRunTellsWhyItsCheckFailed(t *testing.T) {
+	steps := []func() (api.Response, error){is(`{"seq":2,"state":"ended","outcome":"failed","code":"check_failed","error":"The check for a new nestbox failed: no route."}`)}
+	res, _ := runOf{steps: steps}.run(t)
+	if res.code != 1 || res.err != "error: the check for a new nestbox failed: no route\n" {
+		t.Errorf("%+v", res)
+	}
+	res, _ = runOf{steps: steps, args: []string{"--json"}}.run(t)
+	if res.code != 1 || !strings.Contains(res.out, `"check_failed"`) || strings.Count(res.out, "\n{") != 0 {
+		t.Errorf("as JSON: %+v", res)
+	}
+}
+
+func TestUpdateRunShowsAConversionUntilItIsHandedOn(t *testing.T) {
+	steps := []func() (api.Response, error){
+		is(`{"seq":1,"state":"going","to":"0.5.0"}`),
+		is(`{"seq":2,"state":"going","to":"0.5.0","lines":["Waiting for the backup to end."]}`),
+		is(`{"seq":3,"state":"going","to":"0.5.0","begun":true,"interrupts":["web"],"lines":["Waiting for the backup to end.","Working now and interrupted by the update: web.","Bringing the keeper to 0.4.1 first; all services restart."]}`),
+		gone, gone, // every service restarts, and the warden
+		is(`{"seq":1,"state":"checking","to":"0.5.0","begun":true}`),
+		is(`{"seq":9,"state":"ended","to":"0.5.0","begun":true,"extensions":[{"name":"notes","version":"1.2.0","problems":["p"]}],"outcome":"started","lines":["` + onItsWay + `"]}`),
+	}
+	res, _ := runOf{steps: steps}.run(t)
+	want := "Waiting for the backup to end.\nWorking now and interrupted by the update: web.\nBringing the keeper to 0.4.1 first; all services restart.\n" + onItsWay + "\n"
+	if res.code != 0 || !strings.HasPrefix(res.out, said) || !strings.HasSuffix(res.out, want) || res.err != "" {
+		t.Errorf("%+v", res)
+	}
+
+	res, _ = runOf{steps: steps, args: []string{"--json"}}.run(t)
+	var got struct {
+		Nestbox struct {
+			Checking   bool           `json:"checking"`
+			To         string         `json:"to"`
+			Extensions []sw.Extension `json:"extensions"`
+			Interrupts []string       `json:"interrupts"`
+			Outcome    string         `json:"outcome"`
+			Code       *string        `json:"code"`
+		} `json:"nestbox"`
+		Claude map[string]any `json:"claude"`
+	}
+	if err := json.Unmarshal([]byte(res.out), &got); err != nil {
+		t.Fatalf("standard output is not one object: %v\n%s", err, res.out)
+	}
+	n := got.Nestbox
+	if res.code != 0 || !n.Checking || n.To != "0.5.0" || len(n.Extensions) != 1 || len(n.Interrupts) != 1 || n.Outcome != "started" ||
+		n.Code == nil || *n.Code != "" || got.Claude["checking"] != true || !strings.Contains(res.err, "Waiting for the backup") {
+		t.Errorf("as JSON: %+v", res)
+	}
+}
+
+func TestAConversionThatFailsEndsUpdateRunWithTheReason(t *testing.T) {
+	steps := []func() (api.Response, error){is(`{"seq":3,"state":"ended","to":"0.5.0","outcome":"failed","code":"no_space","error":"nestbox 0.5.0 needs 1.2 GB free to update, and 0.8 GB are free."}`)}
+	res, _ := runOf{steps: steps}.run(t)
+	if res.code != 1 || res.err != "error: nestbox 0.5.0 needs 1.2 GB free to update, and 0.8 GB are free\n" {
+		t.Errorf("%+v", res)
+	}
+	res, _ = runOf{steps: steps, args: []string{"--json"}}.run(t)
+	if res.code != 1 || !strings.Contains(res.out, `"outcome": "failed"`) || !strings.Contains(res.out, `"code": "no_space"`) || !strings.Contains(res.err, "1.2 GB") {
+		t.Errorf("as JSON: %+v", res)
+	}
+}
+
+func TestCtrlCCancelsTheUpdateUntilTheFirstServiceStops(t *testing.T) {
+	quiet := is(`{"seq":2,"state":"going","to":"0.5.0"}`)
+	res, u := runOf{steps: []func() (api.Response, error){quiet, quiet}, sig: os.Interrupt, sigAt: 2, cancelled: true}.run(t)
+	if res.code != 1 || !strings.HasSuffix(res.out, "The update is cancelled; nothing was changed.\n") || u.cancels != 1 {
+		t.Errorf("before: %+v, %d cancels", res, u.cancels)
+	}
+	res, _ = runOf{steps: []func() (api.Response, error){quiet, quiet}, sig: os.Interrupt, sigAt: 2, cancelled: true, args: []string{"--json"}}.run(t)
+	if res.code != 1 || !strings.Contains(res.out, `"outcome": "cancelled"`) || !strings.Contains(res.out, `"code": "cancelled"`) {
+		t.Errorf("before, as JSON: %+v", res)
+	}
+
+	begun := is(`{"seq":3,"state":"going","to":"0.5.0","begun":true}`)
+	res, u = runOf{steps: []func() (api.Response, error){begun, begun}, sig: os.Interrupt, sigAt: 2}.run(t)
+	if res.code != 0 || !strings.HasSuffix(res.out, "The update goes on without this command.\n") || u.cancels != 0 {
+		t.Errorf("after: %+v, %d cancels", res, u.cancels)
+	}
+	// It began between the last answer and the signal.
+	res, u = runOf{steps: []func() (api.Response, error){quiet, quiet, begun}, sig: os.Interrupt, sigAt: 2}.run(t)
+	if res.code != 0 || !strings.HasSuffix(res.out, "The update goes on without this command.\n") || u.cancels != 1 {
+		t.Errorf("just begun: %+v, %d cancels", res, u.cancels)
+	}
+	// While all services restart.
+	res, _ = runOf{steps: []func() (api.Response, error){begun, gone, gone}, sig: os.Interrupt, sigAt: 3}.run(t)
+	if res.code != 0 || !strings.HasSuffix(res.out, "The update goes on without this command.\n") {
+		t.Errorf("with the warden away: %+v", res)
+	}
+}
+
+func TestATerminalThatClosesCancelsNothing(t *testing.T) {
+	quiet := is(`{"seq":2,"state":"going","to":"0.5.0"}`)
+	if res, u := (runOf{steps: []func() (api.Response, error){quiet, quiet}, sig: syscall.SIGHUP, sigAt: 2, cancelled: true}).run(t); u.cancels != 0 || res.code != 0 {
+		t.Errorf("%+v, %d cancels", res, u.cancels)
+	}
+}
+
+// The keeper ends the warden as soon as it has the switch: the last answer
+// may be lost, and the journal has it.
+func TestTheJournalSaysThatTheSwitchWasTakenWhereTheWardenEndedFirst(t *testing.T) {
+	write := func(change func(*sw.Journal)) func(layout.Layout, int) {
+		return func(l layout.Layout, step int) {
+			if step != 2 {
+				return
+			}
+			j := &sw.Journal{ID: "sw-2", Caller: sw.CallerUpdate, Kind: sw.KindConversion, From: "0.4.1", To: "0.5.0",
+				Stage: sw.StageBackup, Driver: &sw.Driver{PID: 1}}
+			change(j)
+			if err := sw.Write(l.SwitchJournal(), j); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	steps := []func() (api.Response, error){is(`{"seq":3,"state":"going","to":"0.5.0","begun":true}`), gone}
+	for name, change := range map[string]func(*sw.Journal){
+		"under way":     func(*sw.Journal) {},
+		"already ended": func(j *sw.Journal) { j.End(sw.OutcomeReturned, "", "", time.Unix(0, 0)) },
+	} {
+		res, u := runOf{steps: steps, journal: write(change)}.run(t)
+		if res.code != 0 || !strings.HasSuffix(res.out, onItsWay+"\n") || u.next != 2 {
+			t.Errorf("%s: %+v after %d requests", name, res, u.next)
+		}
+	}
+	res, _ := runOf{steps: steps}.run(t) // no journal, and no warden comes back
+	if res.code != api.ExitWardenDown || !strings.Contains(res.err, "not running") {
+		t.Errorf("no journal: %+v", res)
+	}
+}

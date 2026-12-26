@@ -1084,8 +1084,16 @@
     "to": "立刻檢查並安裝 Claude Code 與 Nestbox 的更新。Claude Code 的更新模式是 update.claude 這項設定（`nestbox settings set update.claude auto|off`）。"
   },
   "update run/details/1": {
-    "en": "The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.",
-    "to": "檢查一開始，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。服務會在閒置時換到新的 Claude Code；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。"
+    "en": "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.",
+    "to": "一知道有沒有新的 Nestbox，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。服務會在閒置時換到新的 Claude Code；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。"
+  },
+  "update run/details/2": {
+    "en": "A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is taken by this command alone. It fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.",
+    "to": "有些新版 Nestbox 必須停止所有服務才能切換過去，`nestbox update` 會寫出來；這種版本只有這個指令會採用。指令會在一切照常執行時下載並檢查新版，列出無法在新版上執行的擴充功能，以及正在工作、回合會被中斷的資料夾；切換一開始，指令就結束，切換會自行繼續。在第一個服務停止之前，都可以按 Ctrl+C 取消更新。切換沒有成功時，會恢復執行先前的版本，資料維持原樣，並由事件說明原因。"
+  },
+  "update run/details/3": {
+    "en": "As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure.",
+    "to": "以 JSON 輸出時，這種情況的 `nestbox` 之下還有：版本 `to`、無法在新版上執行的 `extensions`、被中斷的資料夾 `interrupts`、結果 `outcome`（started、cancelled 或 failed），以及失敗的 `code`。"
   },
   "update run/options/--now": {
     "en": "do not wait for the folders to be idle, as with update.restart now",

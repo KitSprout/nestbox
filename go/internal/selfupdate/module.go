@@ -72,7 +72,8 @@ const (
 var keyMode = settings.String("update.nestbox", modeAuto, decl.Host, settings.OneOf(modeAuto, modeOff),
 	settings.Confirm(decl.AtOnce),
 	settings.Doc("nestbox's own update mode: auto checks and updates by itself; off only on update run."),
-	settings.Details("A new version runs on trial first, and the earlier one comes back when the trial fails."),
+	settings.Details("A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only "+
+		"be switched to with all services stopped is never taken by itself: an event says so, and `nestbox update run` takes it."),
 	settings.Example("off", "Update nestbox only when you run nestbox update run."))
 
 // keyTrial is how long a new version runs on trial, as the warden and then
