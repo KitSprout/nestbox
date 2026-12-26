@@ -122,7 +122,7 @@ func TestASetWithoutAUsableListMovesNothing(t *testing.T) {
 		"null":                  {"null", "schema"},
 		"a later schema":        {strings.Replace(good, `"schema": 1`, `"schema": 2`, 1), "schema"},
 		"another set's list":    {strings.Replace(good, `"id": "set-2027`, `"id": "set-2026`, 1), "the id"},
-		"no files":              {`{"schema":1,"id":"` + setID + `"}`, "names no files"},
+		"no list of files":      {`{"schema":1,"id":"` + setID + `"}`, "names no files"},
 		"one copy for two":      {strings.Replace(good, `files/extensions/notes/record.json`, `files/config/host.toml`, 1), "twice"},
 		"one place twice":       {strings.Replace(good, `"path": "extensions/notes/record.json"`, `"path": "config/host.toml"`, 1), "twice"},
 		"absent above a file":   {strings.Replace(good, `["config/rules.toml"]`, `["config"]`, 1), "holds what stays"},
@@ -234,6 +234,46 @@ func TestASetDeletedInPartHasNoList(t *testing.T) {
 	}
 	if _, err := ReadSet(lay, setID); !errors.Is(err, ErrNoList) {
 		t.Errorf("the set deleted in part: %v", err)
+	}
+}
+
+// A host with nothing to save has a set without files; what the conversion
+// made goes all the same, a database with its side files too.
+func TestASetWithoutFilesTakesAwayWhatWasNotThere(t *testing.T) {
+	lay := converted(t)
+	write(t, filepath.Join(lay.BackupSet(setID), ListName),
+		`{"schema":1,"id":"`+setID+`","files":[],"absent":["config/rules.toml","state/nestbox.db"]}`)
+	if err := PutBack(lay, setID); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{lay.RulesSettings(), lay.DB(), lay.DB() + "-wal", lay.DB() + "-shm", lay.BackupSet(setID)} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is still there (%v)", path, err)
+		}
+	}
+	if b, _ := os.ReadFile(lay.HostSettings()); string(b) != "schema = 2\n" {
+		t.Errorf("a file the list does not name was changed to %q", b)
+	}
+}
+
+func TestALinkIntoAFolderThatIsGoneIsPutBackAtItsTarget(t *testing.T) {
+	lay := converted(t)
+	mine := filepath.Join(t.TempDir(), "gone", "nestbox", "host.toml")
+	if err := os.Remove(lay.HostSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(mine, lay.HostSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, setID); err != nil {
+		t.Fatal(err)
+	}
+	checkBack(t, lay)
+	if b, err := os.ReadFile(mine); string(b) != "schema = 1\n" {
+		t.Errorf("the link's target holds %q, %v", b, err)
+	}
+	if to, err := os.Readlink(lay.HostSettings()); to != mine {
+		t.Errorf("the link names %q, %v", to, err)
 	}
 }
 

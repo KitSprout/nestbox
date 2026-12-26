@@ -101,7 +101,7 @@ func under(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/"
 // check refuses the whole list when one entry of it cannot be used, so that
 // nothing is moved by half.
 func (l SetList) check(lay layout.Layout) error {
-	if len(l.Files) == 0 {
+	if l.Files == nil { // an empty list is one of a host with nothing to save
 		return errors.New("the list of the backup set names no files")
 	}
 	// What the switch itself works with is never put back or deleted.
@@ -162,8 +162,21 @@ func PutBack(lay layout.Layout, name string) error {
 		return err
 	}
 	place := func(p string) string { return filepath.Join(lay.Data, filepath.FromSlash(p)) }
-	// The database's own side files belong to the database that is replaced,
-	// as long as it has not been.
+	// The database's own side files belong to the database that is replaced or
+	// goes, as long as it has not been replaced.
+	removeSides := func() error {
+		for _, side := range []string{"-wal", "-shm"} {
+			if err := os.Remove(lay.DB() + side); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+		return nil
+	}
+	if slices.ContainsFunc(l.Absent, func(p string) bool { return place(p) == lay.DB() }) {
+		if err := removeSides(); err != nil {
+			return err
+		}
+	}
 	for _, f := range l.Files {
 		if place(f.Path) != lay.DB() {
 			continue
@@ -171,10 +184,8 @@ func PutBack(lay layout.Layout, name string) error {
 		if _, err := os.Lstat(filepath.Join(set, filepath.FromSlash(f.Stored))); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		for _, side := range []string{"-wal", "-shm"} {
-			if err := os.Remove(lay.DB() + side); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
+		if err := removeSides(); err != nil {
+			return err
 		}
 	}
 	// Every folder is flushed at the end, those of files moved before a cut
@@ -195,9 +206,6 @@ func PutBack(lay layout.Layout, name string) error {
 		}
 		mode, err := f.mode()
 		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(to), layout.DirMode); err != nil {
 			return err
 		}
 		if err := fsx.MoveFile(from, to, mode); err != nil {
