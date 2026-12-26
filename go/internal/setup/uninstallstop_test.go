@@ -2,7 +2,6 @@ package setup
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
+	"nestbox/internal/sysservice"
 )
 
 // lingering is a service manager that still has the system service for a
@@ -86,15 +86,12 @@ func (p *endingProcs) List() ([]proc.Info, error) {
 func (p *endingProcs) Signal(int, syscall.Signal) error    { return nil }
 func (p *endingProcs) KillGroup(int, syscall.Signal) error { return nil }
 
-// writeKeeperState writes the keeper's state file naming the warden and the
-// entry's service.
-func writeKeeperState(t *testing.T, lay layout.Layout, start time.Time) {
-	t.Helper()
-	ref := func(pid, pgid int) map[string]any { return map[string]any{"pid": pid, "pgid": pgid, "start": start} }
-	b, _ := json.Marshal(map[string]any{"schema": 1, "warden": ref(wardenPID, 4000),
-		"services": map[string]any{"entry": ref(servicePID, servicePID)}})
-	if err := os.WriteFile(lay.KeeperState(), b, 0o600); err != nil {
-		t.Fatal(err)
+// keeperState is what the keeper's state says of the warden and the entry's
+// service.
+func keeperState(start time.Time) func() KeeperProcs {
+	return func() KeeperProcs {
+		return KeeperProcs{Warden: &ProcRef{PID: wardenPID, PGID: 4000, Start: start},
+			Services: map[string]ProcRef{"entry": {PID: servicePID, PGID: servicePID, Start: start}}}
 	}
 }
 
@@ -104,7 +101,7 @@ func TestUninstallDeletesOnlyOnceTheSystemServiceAndEveryProcessOfTheInstallHave
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	start := time.Unix(1_800_000_000, 0)
-	writeKeeperState(t, m.lay, start)
+	m.cfg.KeeperProcs = keeperState(start)
 	procs := &endingProcs{start: start}
 	keeper, err := fsx.TryLock(m.lay.KeeperLock())
 	if err != nil {
@@ -149,7 +146,7 @@ func TestUninstallThatOutwaitsItsLimitNamesWhatStillRunsAndDeletesNothing(t *tes
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	start := time.Unix(1_800_000_000, 0)
-	writeKeeperState(t, m.lay, start)
+	m.cfg.KeeperProcs = keeperState(start)
 	keeper, err := fsx.TryLock(m.lay.KeeperLock())
 	if err != nil {
 		t.Fatal(err)
@@ -187,4 +184,51 @@ func TestUninstallSaysSoWhenTheDataLocationIsBackAfterItsDelete(t *testing.T) {
 		t.Fatalf("err %v, out:\n%s", err, out)
 	}
 	contains(t, out, m.lay.Data+" is there again after it was deleted")
+}
+
+// serviceStart is when a service started and muchLater a time after it.
+var serviceStart = time.Unix(1_800_000_000, 0)
+
+const muchLater = time.Hour
+
+// procTable is a process table that stands still.
+type procTable []proc.Info
+
+func (p procTable) Get(pid int) (proc.Info, error) {
+	for _, i := range p {
+		if i.PID == pid {
+			return i, nil
+		}
+	}
+	return proc.Info{}, proc.ErrNotFound
+}
+func (p procTable) List() ([]proc.Info, error)        { return p, nil }
+func (procTable) Signal(int, syscall.Signal) error    { return nil }
+func (procTable) KillGroup(int, syscall.Signal) error { return nil }
+
+// What the keeper's state names is matched with what runs now: a number that
+// another process has since is none of this install's.
+func TestAnOldStateOfTheKeeperNamesNothingThatRunsNow(t *testing.T) {
+	t.Parallel()
+	start := serviceStart
+	ours := ProcRef{PID: 40, PGID: 40, Start: start, Run: "boot-b:100"}
+	for name, c := range map[string]struct {
+		ref   ProcRef
+		procs procTable
+		runs  bool
+	}{
+		"the service":                       {ours, procTable{{PID: 40, PGID: 40, Start: start, Run: "boot-b:100"}}, true},
+		"its leader has ended":              {ours, procTable{{PID: 41, PGID: 40, Start: start.Add(muchLater), Run: "boot-b:900"}}, true},
+		"a leader of a later boot":          {ours, procTable{{PID: 40, PGID: 40, Start: start.Add(muchLater), Run: "boot-c:100"}, {PID: 41, PGID: 40, Start: start.Add(muchLater)}}, false},
+		"a leader without a noted start":    {ProcRef{PID: 40, PGID: 40, Start: start}, procTable{{PID: 40, PGID: 40, Start: start.Add(muchLater), Run: "x"}}, false},
+		"a member from before the service":  {ours, procTable{{PID: 41, PGID: 40, Start: start.Add(-muchLater)}}, false},
+		"the leader ended, not yet reaped":  {ours, procTable{{PID: 40, PGID: 40, Start: start, Run: "boot-b:100", Ended: true}}, false},
+		"the clock was set since the start": {ours, procTable{{PID: 40, PGID: 40, Start: start.Add(-muchLater), Run: "boot-b:100"}}, true},
+	} {
+		st := &state{cfg: Config{Layout: layout.Layout{Data: t.TempDir()}, Platform: fakePlatform{&sysservice.Fake{}}, Procs: c.procs}}
+		left, err := st.stillRunning(context.Background(), KeeperProcs{Services: map[string]ProcRef{"web": c.ref}})
+		if err != nil || (len(left) > 0) != c.runs {
+			t.Errorf("%s: %v, %v", name, left, err)
+		}
+	}
 }

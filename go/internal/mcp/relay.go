@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/switchlog"
 )
 
 // callTimeout bounds one relayed call: a restart waits for its service to stop
@@ -78,12 +79,30 @@ func (r relay) ask(ctx context.Context, op, cid string, args, reply any) result 
 	return res
 }
 
+// send sends one request. One that a job stands before is sent again until the
+// job has ended.
 func (r relay) send(ctx context.Context, op, cid string, args any) result {
+	wctx, cancel := clock.WithTimeout(ctx, r.clk, callTimeout)
+	defer cancel()
+	for {
+		res, job := r.try(ctx, op, cid, args)
+		if job == "" {
+			return res
+		}
+		if clock.Sleep(wctx, r.clk, api.AskAgain) != nil {
+			return failed(codeTimeout, "This request was not begun: it waits for "+api.JobEnd(job)+". Try again when it has ended.")
+		}
+	}
+}
+
+// try sends the request once; job names what it has to wait for, and nothing was
+// done then.
+func (r relay) try(ctx context.Context, op, cid string, args any) (res result, job string) {
 	dctx, cancel := clock.WithTimeout(ctx, r.clk, dialTimeout)
 	conn, err := api.Dial(dctx, r.lay.Socket())
 	cancel()
 	if err != nil {
-		return r.dialFailed(err)
+		return r.dialFailed(err), ""
 	}
 	defer conn.Close()
 	cctx, cancelCall := clock.WithTimeout(ctx, r.clk, callTimeout)
@@ -95,22 +114,32 @@ func (r relay) send(ctx context.Context, op, cid string, args any) result {
 
 	req, err := api.NewPluginRequest(op, cid, args)
 	if err != nil {
-		return failed(api.CodeBadArgs, "The arguments of this request could not be sent: "+err.Error()+".")
+		return failed(api.CodeBadArgs, "The arguments of this request could not be sent: "+err.Error()+"."), ""
 	}
 	resp, err := api.Call(conn, req)
 	switch {
 	case err == nil:
 	case cctx.Err() != nil && ctx.Err() == nil:
 		return failed(codeTimeout, "The nestbox warden did not answer in time, and it is not certain whether this "+
-			"request finished; check the result with a tool such as status first, then try again if needed.")
+			"request finished; check the result with a tool such as status first, then try again if needed."), ""
 	case errors.Is(err, api.ErrNotSent):
+		if why := r.updating(); why != "" {
+			return failed(codeNoWarden, notSent(why)), ""
+		}
 		return failed(codeNoWarden, "The nestbox warden cannot be reached right now, so this request was not sent. "+
-			"The warden is briefly unreachable while it restarts; try again in a moment.")
+			"The warden is briefly unreachable while it restarts; try again in a moment."), ""
 	default:
-		return failed(codeLost, "The connection to the nestbox warden broke during this request, and it is not "+
-			"certain whether it finished; check the result with a tool such as status first, then try again if needed.")
+		text := "The connection to the nestbox warden broke during this request, and it is not " +
+			"certain whether it finished; check the result with a tool such as status first, then try again if needed."
+		if why := r.updating(); why != "" {
+			text += " The reason: " + why + "."
+		}
+		return failed(codeLost, text), ""
 	}
-	return answer(resp)
+	if resp.OK && resp.WaitingFor != "" {
+		return result{}, resp.WaitingFor
+	}
+	return answer(resp), ""
 }
 
 // answer turns the warden's response into a result.
@@ -154,6 +183,20 @@ func answer(resp api.Response) result {
 	return res
 }
 
+// updating says that the host goes to another version of nestbox, as the
+// journal of the switch has it; "" when it does not.
+func (r relay) updating() string {
+	j := switchlog.Current(r.lay.SwitchJournal())
+	if j == nil {
+		return ""
+	}
+	return api.Updating(j.To, j.Stage)
+}
+
+func notSent(why string) string {
+	return why + ", so this request was not sent. Every service restarts with it; try again in a few minutes."
+}
+
 // dialFailed names why the socket could not be reached.
 func (r relay) dialFailed(err error) result {
 	switch {
@@ -162,6 +205,9 @@ func (r relay) dialFailed(err error) result {
 	case errors.Is(err, api.ErrNoWarden):
 		if _, serr := os.Stat(r.lay.Data); serr != nil {
 			return failed(codeNotInstall, "nestbox is not installed on this host, so this request was not sent.")
+		}
+		if why := r.updating(); why != "" {
+			return failed(codeNoWarden, notSent(why))
 		}
 		return failed(codeNoWarden, "The nestbox warden is not running, so this request was not sent. The keeper "+
 			"starts it again by itself; try again in a moment.")

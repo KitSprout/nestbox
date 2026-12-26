@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 )
@@ -221,7 +222,7 @@ func TestPlacesInstallWouldBreakAreRefusedWithTheReasonBeforeAnyStep(t *testing.
 		cfg := m.cfg
 		cfg.Entry = c.entry
 		cfg.Listed = []string{listed, m.home}
-		err := Run(context.Background(), cfg)
+		_, err := Run(context.Background(), cfg)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want a refusal with %q", c.name, err, c.want)
 		}
@@ -233,7 +234,7 @@ func TestPlacesInstallWouldBreakAreRefusedWithTheReasonBeforeAnyStep(t *testing.
 	cfg := m.cfg
 	cfg.Entry = filepath.Join(m.home, "my-entry")
 	cfg.Listed = []string{listed, m.home}
-	if err := Run(context.Background(), cfg); err != nil {
+	if _, err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("a place inside the listed home directory was refused: %v", err)
 	}
 }
@@ -404,5 +405,38 @@ func TestPurgeDeletesTheFolderOnlyIfNestboxCreatedItElseWhatNestboxPutThere(t *t
 		if !c.settingsF && fileExists(filepath.Join(dir, ".claude")) {
 			t.Errorf("%s: the emptied .claude folder is left", c.name)
 		}
+	}
+}
+
+// The records are gone with a lost database until the switch has put a copy
+// in its place: the entry stays where it was, not at the default.
+func TestAnEntryOfALostDatabaseKeepsItsPlace(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	place := filepath.Join(m.home, "my-entry")
+	m.cfg.Entry = place
+	m.mustRun()
+	m.cfg.Entry = ""
+	kept, err := os.ReadFile(m.lay.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, side := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(m.lay.DB() + side)
+	}
+	m.warden.version, m.cfg.Version = "1.0.0", "1.1.0"
+	takes := m.warden.begin
+	m.warden.begin = func() *api.Error {
+		if err := os.WriteFile(m.lay.DB(), kept, 0o600); err != nil {
+			t.Error(err)
+		}
+		return takes()
+	}
+	m.mustRun()
+	if p, ok, err := RecordedEntry(m.lay, m.cfg.Reader); err != nil || !ok || p.Path != place {
+		t.Errorf("the entry is recorded at %+v, %v, %v", p, ok, err)
+	}
+	if fileExists(m.lay.DefaultEntry()) {
+		t.Error("an entry was made at the default place")
 	}
 }

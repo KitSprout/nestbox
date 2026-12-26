@@ -122,6 +122,33 @@ func TestFailedRerunLeavesTheTimeProblemFailing(t *testing.T) {
 	}
 }
 
+func TestABudgetBrokenWithoutRaceStillLetsTheRacePackagesRunAgain(t *testing.T) {
+	r := &report{}
+	var alone []string
+	s := &stepTimes{e: &env{budgets: true}, r: r, load: loadOf(0), classes: map[string]string{"c/cli": "component"},
+		alone: func(path string, race bool) (*pkgResult, bool) {
+			alone = append(alone, fmt.Sprint(path, " ", race))
+			if race {
+				return pkgWith(14, nil), true
+			}
+			return pkgWith(5, map[string]float64{"TestSlow": 1.2}), true
+		}}
+	s.judge(&testRun{pkgs: map[string]*pkgResult{"c/cli": pkgWith(5, map[string]float64{"TestSlow": 1.3})}}, false)
+	if len(r.failures) != 1 {
+		t.Fatalf("failures %q, want the slow test", r.failures)
+	}
+	s.judge(&testRun{pkgs: map[string]*pkgResult{"c/cli": pkgWith(48, nil)}}, true)
+	if strings.Join(alone, ",") != "c/cli false,c/cli true" || len(r.failures) != 1 {
+		t.Errorf("run alone %q, failures %q: the race run should have been judged on its own second run", alone, r.failures)
+	}
+	// A failed test ends the second runs.
+	r.fail("a test failed")
+	s.judge(&testRun{pkgs: map[string]*pkgResult{"c/cli": pkgWith(48, nil)}}, true)
+	if len(alone) != 2 || len(r.failures) != 3 {
+		t.Errorf("run alone %q, failures %q after a failed test", alone, r.failures)
+	}
+}
+
 func TestLoadThresholdIsSeventyPercentOfTheCPUs(t *testing.T) {
 	if got := (&timeJudge{cpus: 10}).threshold(); got != 7 {
 		t.Errorf("threshold %v, want 7", got)

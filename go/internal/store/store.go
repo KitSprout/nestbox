@@ -5,9 +5,16 @@
 // them and keeps one row per module in its own schema table, with the oldest
 // reader version allowed to use the file and the version that wrote it. A
 // program whose reader version is below a row's oldest reader neither reads
-// nor writes the database. The store also writes the daily copies and the
-// copy before each conversion, and recovers from a missing or damaged file
-// using the newest copy it can read. It creates no table of any feature.
+// nor writes the database.
+//
+// The highest oldest reader of the rows is the database's form. What only adds
+// to the tables leaves it and is made when the warden opens the database. A
+// database of an earlier form is not touched at a start: a switch of versions
+// saves it (Snapshot) and converts it (Convert).
+//
+// The store also writes the daily copies and the copy before its tables grow,
+// and recovers from a missing or damaged file using the newest copy it can
+// read. It creates no table of any feature.
 package store
 
 import (
@@ -30,18 +37,18 @@ import (
 
 // Options are what the warden opens the database with.
 type Options struct {
-	// Reader is this program's reader version: the newest database form it
-	// understands. A database whose rows ask for a newer reader is refused.
+	// Reader is this program's reader version, which is also the form of the
+	// databases it makes. A database of a newer form is refused with a
+	// *NewerError, one of an earlier form with an *OlderError.
 	Reader int
 	// Version is this program's version, recorded as the writer of the
 	// forms it creates.
 	Version string
 	Clock   clock.Clock  // nil: the real clock
 	Log     *logx.Logger // nil: no records
-	// AcceptOlder opens a database an earlier build wrote under other
-	// names, to be read as it is (uninstall reads what install wrote);
-	// nothing of it is converted. Without it such a database is an
-	// *OlderError.
+	// AcceptOlder opens a database of an earlier form, to be read as it is
+	// (uninstall reads what install wrote); nothing of it is converted and no
+	// table is added. Without it such a database is an *OlderError.
 	AcceptOlder bool
 	// SettingsMayPrecede: settings files alone are no sign of an earlier
 	// start, so a missing database is a loss only when copies exist. Install
@@ -64,9 +71,10 @@ type DB struct {
 	opts     Options
 	readOnly bool
 	rec      Recovery
+	form     int  // the database's form
 	existed  bool // the file held data when it was opened
-	copied   bool // the copy before a conversion is written for this opening
-	older    bool // written by an earlier build under other names; opened with AcceptOlder
+	copied   bool // the copy before the tables grow is written for this opening
+	older    bool // of an earlier form; opened with AcceptOlder
 }
 
 // ErrMissing: the database file does not exist.
@@ -86,16 +94,40 @@ func (e *NewerError) Error() string {
 		e.WrittenBy, e.MinReader, e.Reader)
 }
 
-// OlderError says the database was written by an earlier build under other
-// names: this program does not read it. Its text is the one line a person
-// is shown.
+// OlderError says the stored data is of an earlier form than this program's:
+// the database, or, where that is missing or damaged, its newest whole copy, or
+// the settings files.
+// Nothing of it is read, written or started anew until a switch of versions has
+// converted it. Its text is the one line a person is shown.
 type OlderError struct {
-	WrittenBy string // the nestbox version that last wrote the store's own form
+	// WrittenBy is the nestbox version that last wrote the store's own form;
+	// "" where only the settings are of an earlier form, which do not say.
+	WrittenBy string
+	// Form is the data's form; 0 for that of an earlier build that used other
+	// names, which no release converts.
+	Form   int
+	Reader int    // this program's reader version
+	Data   string // the data location
 }
 
 func (e *OlderError) Error() string {
-	return "the data location was written by an earlier build of nestbox, which used other names; " +
-		"run 'nestbox uninstall --purge', then 'nestbox install'"
+	if e.Form < firstReader {
+		return fmt.Sprintf("the data location was written by nestbox %s, which used other names; no release converts this data, "+
+			"and it stays as it is. To begin anew, move %s away and run 'nestbox install'", e.WrittenBy, e.Data)
+	}
+	if e.WrittenBy == "" {
+		return fmt.Sprintf("the stored data is in form %d, and this nestbox uses form %d; run 'nestbox install' to convert it", e.Form, e.Reader)
+	}
+	return fmt.Sprintf("the database was written by nestbox %s in form %d, and this nestbox uses form %d; "+
+		"run 'nestbox install' to convert it", e.WrittenBy, e.Form, e.Reader)
+}
+
+// Code is the reason as programs read it.
+func (e *OlderError) Code() string {
+	if e.Form < firstReader {
+		return "data_too_old"
+	}
+	return "database_older"
 }
 
 // RecoveryKind is what Open did about a missing or damaged file.
@@ -125,18 +157,23 @@ type Recovery struct {
 }
 
 // Open opens the database of lay for writing, as the warden does at start.
-// A damaged file is set aside and replaced by the newest copy it can read
-// (one written for a newer reader is skipped), or by an empty database; a
+// A damaged file is set aside and replaced by the newest whole copy
+// (one of a later form is skipped), or by an empty database where there is none; a
 // missing or empty file likewise when copies or nestbox's settings files show
-// this is not a first start. A database written for a newer reader is returned as a
-// *NewerError and left untouched: no copy is used in its place. Any other
-// fault (no permission, a full disk, a busy file) is an error and nothing is
-// moved. The store's own table is created or converted before Open returns.
+// this is not a first start. Where that copy or the settings are of an
+// earlier form, nothing is set aside or started anew.
+//
+// Data of an earlier form is an *OlderError and is left untouched, the settings'
+// too where the database is of the present one (SettingsForm); a database of a
+// newer form is a *NewerError, and no copy is used in its place. Any other fault
+// (no permission, a full disk, a busy file) is an error and nothing is moved.
+// The store's own table is made before Open returns.
 func Open(lay layout.Layout, o Options) (*DB, error) {
 	if o.Clock == nil {
 		o.Clock = clock.Real()
 	}
 	path, backups := lay.DB(), lay.DBBackups()
+	refuse := func(err error) (*DB, error) { return nil, o.refused(err, lay.Data) }
 	if err := fsx.EnsureDir(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
@@ -144,12 +181,27 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		return nil, err
 	}
 	var rec Recovery
+	// Where the settings are of an earlier form and no whole copy is left,
+	// uninstall gets a new database of that form, which the version before still
+	// opens.
+	c, found := newestCopy(backups, o.Reader)
+	older := o.earlierSettings(lay, decl.Found{Present: found, Form: formOf(c.rows)})
+	lost := func(cause Cause, side map[string]string) (err error) {
+		if older != nil && o.AcceptOlder {
+			if !found {
+				o.Reader = older.Form
+			}
+			older = nil
+		}
+		rec, err = restore(path, backups, o, cause, side, older)
+		return err
+	}
 	fi, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), err == nil && fi.Size() == 0: // SQLite takes an empty file for a new database
-		if notFirstStart(lay, o.SettingsMayPrecede) {
-			if rec, err = restore(path, backups, o, Missing, nil); err != nil {
-				return nil, err
+		if older != nil || notFirstStart(lay, o.SettingsMayPrecede) {
+			if err := lost(Missing, nil); err != nil {
+				return refuse(err)
 			}
 		}
 	case err != nil:
@@ -159,7 +211,11 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		// closes it, so they are linked aside first, to be kept beside the
 		// damaged copy.
 		side := linkSideFiles(path)
-		d, err := openWriter(path)
+		var d *sql.DB
+		err := beginsAsOne(path)
+		if err == nil {
+			d, err = openWriter(path)
+		}
 		if err == nil {
 			if err = quickCheck(d); err != nil {
 				d.Close()
@@ -167,27 +223,28 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		}
 		if err == nil {
 			dropSideLinks(side)
-			return finish(d, path, backups, o, rec)
+			return finish(d, lay, o, rec)
 		}
 		if !damaged(err) {
 			dropSideLinks(side)
 			return nil, fmt.Errorf("database %s: %w", path, err)
 		}
-		if rec, err = restore(path, backups, o, Corrupt, side); err != nil {
-			return nil, err
+		if err := lost(Corrupt, side); err != nil {
+			return refuse(err)
 		}
 	}
 	d, err := openWriter(path)
 	if err != nil {
 		return nil, fmt.Errorf("database %s: %w", path, err)
 	}
-	return finish(d, path, backups, o, rec)
+	return finish(d, lay, o, rec)
 }
 
-// finish checks the reader guard, then creates or converts the store's own
-// table and reports the recovery.
-func finish(s *sql.DB, path, backups string, o Options, rec Recovery) (*DB, error) {
-	d := &DB{sql: s, path: path, backups: backups, opts: o, rec: rec}
+// finish checks the forms of the database and the settings, then makes the store's own table and
+// reports the recovery.
+func finish(s *sql.DB, lay layout.Layout, o Options, rec Recovery) (*DB, error) {
+	path := lay.DB()
+	d := &DB{sql: s, path: path, backups: lay.DBBackups(), opts: o, rec: rec}
 	rows, err := readSchema(s)
 	if err != nil {
 		s.Close()
@@ -198,18 +255,18 @@ func finish(s *sql.DB, path, backups string, o Options, rec Recovery) (*DB, erro
 		d.older = true
 	} else if err != nil {
 		s.Close()
-		if errors.As(err, &older) {
-			o.Log.Warn("store.open", "db_older_form", "the database was written by an earlier build under other names; it is left as it is",
-				"written_by", older.WrittenBy)
+		return nil, o.refused(err, lay.Data)
+	}
+	if !o.AcceptOlder && len(rows) > 0 {
+		if e := o.earlierSettings(lay, decl.Found{Present: true, Form: formOf(rows)}); e != nil {
+			s.Close()
+			return nil, o.refused(e, lay.Data)
 		}
-		var ne *NewerError
-		if errors.As(err, &ne) {
-			o.Log.Warn("store.open", "db_newer_reader", "the database was written for a newer nestbox; it is left as it is",
-				"module", ne.Module, "written_by", ne.WrittenBy, "min_reader", ne.MinReader, "reader", ne.Reader)
-		}
-		return nil, err
 	}
 	d.existed = len(rows) > 0
+	if d.form = formOf(rows); !d.existed {
+		d.form = o.Reader
+	}
 	if err := d.Migrate(); err != nil {
 		s.Close()
 		return nil, err
@@ -219,6 +276,13 @@ func finish(s *sql.DB, path, backups string, o Options, rec Recovery) (*DB, erro
 	for _, f := range []string{path, path + "-wal", path + "-shm"} {
 		_ = os.Chmod(f, layout.FileMode)
 	}
+	// Asked of the connection, not of what it was opened with.
+	var sync int
+	if err := s.QueryRow("PRAGMA synchronous").Scan(&sync); err != nil {
+		s.Close()
+		return nil, err
+	}
+	o.Log.Info("store.open", "the database is open for writing", "synchronous", sync)
 	switch rec.Kind {
 	case Restored:
 		o.Log.Warn("store.open", "db_restored", "the database was replaced by the newest copy that could be read",
@@ -228,6 +292,23 @@ func finish(s *sql.DB, path, backups string, o Options, rec Recovery) (*DB, erro
 			"cause", rec.Cause.String(), "reason", rec.Reason)
 	}
 	return d, nil
+}
+
+// refused logs the form for which the data location data is left as it is, and
+// gives err with that place in it; any other error as it is.
+func (o Options) refused(err error, data string) error {
+	var older *OlderError
+	if errors.As(err, &older) {
+		older.Data = data
+		o.Log.Warn("store.open", "db_older_form", "the stored data is of an earlier form; it is left as it is",
+			"written_by", older.WrittenBy, "form", older.Form, "reader", older.Reader)
+	}
+	var ne *NewerError
+	if errors.As(err, &ne) {
+		o.Log.Warn("store.open", "db_newer_reader", "the database was written for a newer nestbox; it is left as it is",
+			"module", ne.Module, "written_by", ne.WrittenBy, "min_reader", ne.MinReader, "reader", ne.Reader)
+	}
+	return err
 }
 
 // notFirstStart: a missing database is a loss, not a first start, when
@@ -249,7 +330,16 @@ func notFirstStart(lay layout.Layout, copiesOnly bool) bool {
 
 func openWriter(path string) (*sql.DB, error) {
 	return openSQL("file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
-		"&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)")
+		"&_pragma=foreign_keys(1)&_pragma=synchronous(" + Synchronous() + ")")
+}
+
+// Synchronous is how the database waits for the disk: FULL, after every
+// transaction, or OFF where files do not wait either (fsx.Flushes).
+func Synchronous() string {
+	if fsx.Flushes() {
+		return "FULL"
+	}
+	return "OFF"
 }
 
 func openSQL(dsn string) (*sql.DB, error) {
@@ -267,8 +357,11 @@ func openSQL(dsn string) (*sql.DB, error) {
 
 // OpenReadOnly opens the database only for reading, beside a running warden or
 // without one. It creates, checks, restores and converts nothing: a
-// missing or empty file is ErrMissing, a database written for a newer reader a
-// *NewerError, and the caller goes without what it wanted to read.
+// missing or empty file is ErrMissing, a database of a newer form a
+// *NewerError, and the caller goes without what it wanted to read. One of an
+// earlier form is opened as it is, since what is asked for without a warden,
+// such as where the entry is, is asked for before a conversion too; one of an
+// earlier build under other names is an *OlderError.
 func OpenReadOnly(path string, reader int) (*DB, error) {
 	if fi, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) || err == nil && fi.Size() == 0 {
 		return nil, fmt.Errorf("%w: %s", ErrMissing, path)
@@ -282,6 +375,11 @@ func OpenReadOnly(path string, reader int) (*DB, error) {
 	rows, err := readSchema(s)
 	if err == nil {
 		err = guard(rows, reader)
+	}
+	if older := (*OlderError)(nil); errors.As(err, &older) {
+		if older.Data = filepath.Dir(filepath.Dir(path)); older.Form >= firstReader {
+			err = nil
+		}
 	}
 	if err != nil {
 		s.Close()

@@ -35,6 +35,7 @@ func (w *world) delivered(folder, session string) string {
 }
 
 func TestAnAutomaticSubscriptionBringsAMessageInATurnOfItsOwn(t *testing.T) {
+	t.Parallel()
 	w := autoWorld(t, auto, 10*time.Minute)
 	id := w.mustSend("w1", "notes", "a question from another computer")
 	if len(w.lines) != 1 || !deliveryLine.MatchString(w.lines[0]) {
@@ -59,6 +60,7 @@ func TestAnAutomaticSubscriptionBringsAMessageInATurnOfItsOwn(t *testing.T) {
 }
 
 func TestAnAutomaticTurnWaitsForTheUsersSilenceAndForABusySession(t *testing.T) {
+	t.Parallel()
 	w := autoWorld(t, auto, 2*time.Minute)
 	w.mustSend("w1", "notes", "x")
 	if len(w.lines) != 0 {
@@ -83,6 +85,7 @@ func TestAnAutomaticTurnWaitsForTheUsersSilenceAndForABusySession(t *testing.T) 
 }
 
 func TestNoAutomaticTurnWithoutAnOpenSessionThenTheNextTurnBringsItIn(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: auto})
 	w.idle("w1", "web", "1", 0)
 	w.h.Advance(2 * time.Minute)
@@ -98,6 +101,7 @@ func TestNoAutomaticTurnWithoutAnOpenSessionThenTheNextTurnBringsItIn(t *testing
 }
 
 func TestRepliesAndMessagesLoweredToInformationStartNoTurnAndWaitForTheUser(t *testing.T) {
+	t.Parallel()
 	w := autoWorld(t, auto, time.Hour)
 	low := w.mustSend("w1", "notes", "just so you know", func(d *inbox.Draft) { d.Handling = "data" })
 	w.h.Advance(10 * time.Minute)
@@ -119,6 +123,7 @@ func TestRepliesAndMessagesLoweredToInformationStartNoTurnAndWaitForTheUser(t *t
 }
 
 func TestAutomaticTurnsAreLimitedToTwentyAnHourInAFolder(t *testing.T) {
+	t.Parallel()
 	w := autoWorld(t, auto, time.Hour)
 	var last string
 	for i := range 25 {
@@ -150,6 +155,7 @@ func TestAutomaticTurnsAreLimitedToTwentyAnHourInAFolder(t *testing.T) {
 }
 
 func TestEveryGathersWhatArrivesUntilTheNextMultipleFromMidnight(t *testing.T) {
+	t.Parallel()
 	w := autoWorld(t, "defaults.subscribe = [{when = \"auto\", every = \"30m\"}]\n", time.Hour)
 	now := w.h.Clock.Now().In(time.Local)
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
@@ -178,6 +184,7 @@ func TestEveryGathersWhatArrivesUntilTheNextMultipleFromMidnight(t *testing.T) {
 }
 
 func TestAskFirstAsksAtOnceWithTheSettingOffAndLaterLeavesItForTheNextTurn(t *testing.T) {
+	t.Parallel()
 	w := autoWorld(t, "defaults.subscribe = [{when = \"ask\"}]\n", 20*time.Minute)
 	id := w.mustSend("w1", "notes", "the build is red")
 	if len(w.lines) != 1 || !strings.Contains(w.lines[0], "1 message waits for this session; question") {
@@ -202,6 +209,7 @@ func TestAskFirstAsksAtOnceWithTheSettingOffAndLaterLeavesItForTheNextTurn(t *te
 }
 
 func TestADeliveryLineThatIsNotTheLastOneSentBringsNothing(t *testing.T) {
+	t.Parallel()
 	w := autoWorld(t, auto, time.Hour)
 	id := w.mustSend("w1", "notes", "x")
 	w.lines[0] = "n1 nestbox: 1 message for this session; delivery old1. Without a note from nestbox, do nothing."

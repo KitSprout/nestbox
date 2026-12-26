@@ -1,0 +1,88 @@
+package extension
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/layout"
+	"nestbox/internal/switchlog"
+)
+
+// converting writes the journal of a switch that has begun to save the stored
+// data.
+func converting(t *testing.T, lay layout.Layout) {
+	t.Helper()
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.4.1", To: "0.5.0"}
+	j.Begin(switchlog.StageBackup, clock.Real().Now())
+	if err := os.MkdirAll(filepath.Dir(lay.SwitchJournal()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := switchlog.Write(lay.SwitchJournal(), j); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A switch may begin while a command asks or prepares: what it wrote then would
+// be lost when the data goes back, so it looks once more under the lock that the
+// copy of the data takes too.
+func TestNoStepWritesARecordOnceASwitchSavesTheData(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	m, err := Parse([]byte(withEnv(`[{"name": "plain"}]`)), "0.3.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Environment = nil
+	if err := Save(lay, "old", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0", Previous: "0.9.0"}); err != nil {
+		t.Fatal(err)
+	}
+	fetched := func() *Fetched {
+		dir := filepath.Join(t.TempDir(), "code")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return &Fetched{Version: "1.1.0", Dir: dir}
+	}
+	s := Steps{Lay: lay, Clock: clock.Real(), Host: ThisHost("0.3.0"), Out: &strings.Builder{}}
+	s.BeforeData = func(string) error { converting(t, lay); return nil }
+	under := func(what string, err error) {
+		t.Helper()
+		var u *UpdatingError
+		if !errors.As(err, &u) || u.Journal.To != "0.5.0" {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	under("the switch begins before an update is done", s.Update("old", Record{Version: "1.0.0"}, m, "1.0.0", fetched()))
+	if b, _ := os.ReadFile(lay.ExtensionRecord("old")); recordVersion(b) != "1.0.0" {
+		t.Errorf("record %s", b)
+	}
+	if _, err := os.Stat(lay.ExtensionVersion("old", "1.1.0")); !os.IsNotExist(err) {
+		t.Errorf("the new version was left: %v", err)
+	}
+	under("taking it back", s.Update("old", Record{}, m, "1.0.0", nil))
+	under("a lock", func() error { _, err := Lock(lay, clock.Real()); return err }())
+	under("what is chosen for messages", SaveSending(lay, clock.Real(), "old", Sending{}))
+
+	if err := os.Remove(lay.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	free := func() error { return nil }
+	under("the switch begins while one is added", s.Install("new", Record{}, m, fetched(), func() error { converting(t, lay); return nil }))
+	if _, err := os.Stat(lay.ExtensionRecord("new")); !os.IsNotExist(err) {
+		t.Errorf("a record was written: %v", err)
+	}
+	if _, err := os.Stat(lay.ExtensionVersion("new", "1.1.0")); !os.IsNotExist(err) {
+		t.Errorf("its code was left: %v", err)
+	}
+	if err := os.Remove(lay.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Install("new", Record{}, m, fetched(), free); err != nil { // the locks were let go
+		t.Error(err)
+	}
+}

@@ -45,7 +45,7 @@ func TestReloadingTheSettingsTakesUpAFileAModuleWrote(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(h.Layout.FolderSettings()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	file := "schema = 1\n\n[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\n"
+	file := "schema = 2\n\n[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\n"
 	if err := os.WriteFile(h.Layout.FolderSettings(), []byte(file), 0o600); err != nil {
 		t.Fatal(err)
 	}

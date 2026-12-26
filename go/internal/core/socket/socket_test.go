@@ -116,6 +116,26 @@ func TestCallersAreClassifiedFromTheirAncestry(t *testing.T) {
 	}
 }
 
+func TestACommandOfASessionNamesTheSessionAndIsNothingMore(t *testing.T) {
+	const uid = 501
+	m := procs(uid)
+	m[33] = proc.Info{PID: 33, PPID: 31, UID: uid, Exe: "/bin/zsh", Args: []string{"zsh"}}
+	m[34] = proc.Info{PID: 34, PPID: 33, UID: uid, Exe: "/c/claude", Args: []string{"claude", "-p", "install it"}} // a session's own claude
+	m[35] = proc.Info{PID: 35, PPID: 34, UID: uid, Exe: "/usr/local/bin/nestbox", Args: []string{"nestbox", "install"}}
+	m[66] = proc.Info{PID: 66, PPID: 62, UID: uid, Exe: "/usr/local/bin/nestbox", Args: []string{"nestbox", "install"}}
+	for pid, want := range map[int][2]string{
+		26: {"entry", "cse_01ABCDEFGHJKMNPQRSTVWXYZ01"}, 35: {"web", "pid:31"}, 66: {"", ""}, 42: {"", ""}, 24: {"", ""},
+	} {
+		got := Classify(chain(m, pid), uid, data, held, 10)
+		if got.RunFolder != want[0] || got.RunSession != want[1] {
+			t.Errorf("pid %d: %+v", pid, got)
+		}
+		if want[0] != "" && (got.Class != decl.Other || got.Folder != "" || got.Session != "" || got.Hand) {
+			t.Errorf("pid %d is taken for more than a command: %+v", pid, got)
+		}
+	}
+}
+
 func TestAHookAndAToolProcessOfASessionOpenedByHandAreMarkedButNotTakenForAServicesOwn(t *testing.T) {
 	const uid = 501
 	m := procs(uid)

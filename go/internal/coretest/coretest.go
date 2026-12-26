@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -25,6 +26,8 @@ import (
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 )
 
 // startOf is the fake clock's first reading of a harness.
@@ -52,6 +55,8 @@ type Options struct {
 	// harness that stands in for the folder list (and so owns the enabled
 	// fact).
 	Folders []string
+	// Disabled are those of Folders that are turned off.
+	Disabled []string
 	// PluginProtocol is the warden's current plugin protocol; default the
 	// program's own.
 	PluginProtocol int
@@ -73,11 +78,33 @@ type Options struct {
 	TimerScale float64
 	// Socket serves the local socket; Serve answers its requests.
 	Socket bool
+	// Passed is core.Options.Passed.
+	Passed func()
 	// KeeperPID is the keeper's pid the warden signals when it hangs.
 	KeeperPID int
 	// Before runs on the data location before the warden starts: to plant
 	// a damaged database, say.
 	Before func(layout.Layout)
+}
+
+// PlantJournal writes the journal of a switch of versions, as its driver does.
+func PlantJournal(t testing.TB, lay layout.Layout, j *switchlog.Journal) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(lay.SwitchJournal()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := switchlog.Write(lay.SwitchJournal(), j); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// SwitchGoesTo writes the journal j and tells the warden of it, as the keeper
+// does when a stage begins and when the switch ends.
+func (h *Harness) SwitchGoesTo(j *switchlog.Journal) {
+	h.T.Helper()
+	PlantJournal(h.T, h.Layout, j)
+	h.Keeper.TellSwitch(j)
+	h.Settle()
 }
 
 // TempLayout is a data location in a fresh temporary folder, removed when
@@ -129,7 +156,7 @@ func New(t testing.TB, o Options, mods ...core.Module) *Harness {
 		o.Version = "1.0.0"
 	}
 	if o.Reader == 0 {
-		o.Reader = 1
+		o.Reader = store.Form
 	}
 	if o.Host == "" {
 		o.Host = "box"
@@ -151,13 +178,13 @@ func (h *Harness) start() {
 	h.T.Helper()
 	mods := h.mods
 	if h.o.Folders != nil {
-		h.list = &folderList{folders: append([]string{core.EntryFolder}, h.o.Folders...)}
+		h.list = &folderList{folders: append([]string{core.EntryFolder}, h.o.Folders...), off: h.o.Disabled}
 		mods = append([]core.Module{h.list},
 			mods...)
 	}
 	opts := core.Options{Layout: h.Layout, Version: h.o.Version, Reader: h.o.Reader, Host: h.o.Host, Env: h.o.Env, AsRoot: func() bool { return h.o.AsRoot }, PluginProtocol: h.o.PluginProtocol,
 		Clock: h.Clock, Log: logx.New(h.Logs, h.Clock, nil, "warden"), Proc: h.Proc, InlineWorkers: true,
-		KeeperPID: h.o.KeeperPID, Socket: h.o.Socket, UID: os.Getuid(), Settings: h.o.Settings, TimerScale: h.o.TimerScale}
+		KeeperPID: h.o.KeeperPID, Socket: h.o.Socket, Passed: h.o.Passed, UID: os.Getuid(), Settings: h.o.Settings, TimerScale: h.o.TimerScale}
 	if h.Keeper != nil {
 		opts.KeeperLink = h.Keeper
 	}
@@ -268,7 +295,7 @@ func (h *Harness) AllowUnattended(c core.Core) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		h.T.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("schema = 1\n[actions]\nunattended = true\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("schema = 2\n[actions]\nunattended = true\n"), 0o600); err != nil {
 		h.T.Fatal(err)
 	}
 	if _, err := c.SettingsFiles().Reload(); err != nil {
@@ -358,6 +385,7 @@ func (h *Harness) EventsOf(code string) []events.Event {
 // folders known and enabled, as the folders module will.
 type folderList struct {
 	folders []string
+	off     []string
 	c       core.Core
 }
 
@@ -366,7 +394,7 @@ func (f *folderList) Declare(d *decl.Decl) {}
 func (f *folderList) Start(c core.Core) error {
 	f.c = c
 	for _, folder := range f.folders {
-		c.Publish(facts.SetEnabled(folder, true))
+		c.Publish(facts.SetEnabled(folder, !slices.Contains(f.off, folder)))
 	}
 	return nil
 }

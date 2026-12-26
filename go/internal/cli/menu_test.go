@@ -7,6 +7,7 @@ import (
 )
 
 func TestAMenuIsDrawnInTheWindowAsItIsNow(t *testing.T) {
+	t.Parallel()
 	env := demo(t, nil)
 	writeExtension(t, env.Layout.Home, "asks", askingManifest, nil)
 	env.Window = func() (int, int) { return 30, 9 }

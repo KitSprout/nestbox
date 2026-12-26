@@ -709,8 +709,9 @@ var schemaKey = Int("rules.schema", FormatVersion, decl.Rules, Min(1),
 	Details("nestbox writes it. Leave it as it is."))
 
 // FormatVersion is the format version of the settings files this version
-// reads and writes.
-const FormatVersion = 1
+// reads and writes. A file of an earlier one is converted by a switch of
+// versions (Convert).
+const FormatVersion = decl.SettingsForm
 
 // Keys are the keys the settings package declares itself.
 func Keys() []decl.Key { return []decl.Key{schemaKey} }

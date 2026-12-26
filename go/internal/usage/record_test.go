@@ -84,7 +84,7 @@ func TestARecordingIntervalBelowTheFloorIsRefused(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	must(t, os.WriteFile(path, []byte("schema = 1\n[usage]\ninterval = \"4m\"\n"), 0o600))
+	must(t, os.WriteFile(path, []byte("schema = 2\n[usage]\ninterval = \"4m\"\n"), 0o600))
 	if _, err := w.c.SettingsFiles().Reload(); err == nil || !strings.Contains(err.Error(), "usage.interval") {
 		t.Fatalf("a recording interval under five minutes is refused: %v", err)
 	}

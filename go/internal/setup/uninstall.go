@@ -79,6 +79,10 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if err := notAnotherInstalls(ctx, cfg, toActOnThis); err != nil {
 		return err
 	}
+	st := &state{cfg: cfg, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
+	if err := st.settleBeforeRemoval(ctx); err != nil {
+		return err
+	}
 	// A database an earlier build wrote under other names is read as it
 	// is: what install wrote is still taken back.
 	db, err := store.Open(lay, store.Options{Reader: cfg.Reader, Version: cfg.Version, Clock: cfg.Clock, Log: cfg.Log,
@@ -90,7 +94,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if err := db.Migrate(Module()); err != nil {
 		return fmt.Errorf("preparing the records failed: %w", err)
 	}
-	st := &state{cfg: cfg, rec: records{db: db, clk: cfg.Clock}, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
+	st.rec = records{db: db, clk: cfg.Clock}
 	plan, err := st.uninstallActions(ctx, opt)
 	if err != nil {
 		return err
@@ -142,7 +146,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 			failed = append(failed, a.text)
 			if i == 0 {
 				// A failed removal may still have stopped everything.
-				left, lerr := st.stillRunning(ctx, readInstallProcs(lay.KeeperState()))
+				left, lerr := st.stillRunning(ctx, st.keeperProcs())
 				stopped = lerr == nil && len(left) == 0
 			}
 		}
@@ -191,7 +195,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 	// the keeper still stops the services (launchd's bootout returns at
 	// once), so it waits until nothing of the install runs.
 	add("stop every service and remove nestbox's system service", func(ctx context.Context) error {
-		ps := readInstallProcs(lay.KeeperState())
+		ps := st.keeperProcs()
 		if err := cfg.Platform.Remove(ctx); err != nil {
 			return err
 		}

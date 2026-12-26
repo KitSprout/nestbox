@@ -75,6 +75,16 @@ func (s Steps) locked(do func() error) error {
 	return do()
 }
 
+// unplace removes the code that was placed as version of the extension name when
+// a switch of versions kept its record from being written; for any other error
+// err it does nothing. The code is no part of the data that goes back.
+func (s Steps) unplace(name string, f *Fetched, err error) {
+	var u *UpdatingError
+	if f != nil && errors.As(err, &u) {
+		_ = os.RemoveAll(s.Lay.ExtensionVersion(name, f.Version))
+	}
+}
+
 func (s Steps) own(name string) (func(), error) {
 	return LockExtension(context.Background(), s.Lay, s.Clock, name, func() {
 		fmt.Fprintf(s.Out, "Waiting for another command that prepares %s...\n", name)
@@ -103,15 +113,17 @@ func (s Steps) Install(name string, rec Record, m *Manifest, f *Fetched, free fu
 		return err
 	}
 	if rec.Environment, err = s.prepare(name, m, at); err != nil {
-		_ = s.locked(func() error { return Remove(s.Lay, name) })
+		s.unplace(name, f, s.locked(func() error { return Remove(s.Lay, name) }))
 		return err
 	}
-	return s.locked(func() error {
+	err = s.locked(func() error {
 		if err := SaveWith(s.Lay, name, rec, m); err != nil {
 			return errors.Join(err, Remove(s.Lay, name))
 		}
 		return nil
 	})
+	s.unplace(name, f, err)
+	return err
 }
 
 // Update makes version, fetched as f, the extension's current one, with
@@ -156,7 +168,7 @@ func (s Steps) Update(name string, rec Record, m *Manifest, from string, f *Fetc
 			return err
 		}
 	}
-	return s.locked(func() error {
+	err = s.locked(func() error {
 		if err := unchanged(); err != nil {
 			return err
 		}
@@ -173,6 +185,8 @@ func (s Steps) Update(name string, rec Record, m *Manifest, from string, f *Fetc
 		}
 		return err
 	})
+	s.unplace(name, f, err)
+	return err
 }
 
 // PrepareAgain prepares the installed extension x again where it is and

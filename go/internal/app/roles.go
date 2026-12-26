@@ -113,6 +113,20 @@ func Keeper(stderr io.Writer, e env) int {
 // keeper's connection ends (the keeper is gone, and a new keeper starts a new
 // warden).
 func Warden(stderr io.Writer, e env) int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	// Before the layout, which reads the entry's place from the database.
+	places, err := platformLayout()
+	if err != nil {
+		fmt.Fprintf(stderr, "nestbox warden: the data location cannot be worked out: %v\n", err)
+		return 1
+	}
+	release, err := holdStoredData(ctx, places)
+	if err != nil {
+		fmt.Fprintf(stderr, "nestbox warden: %v\n", err)
+		return 1
+	}
+	defer release()
 	lay, err := e.Layout()
 	if err != nil {
 		fmt.Fprintf(stderr, "nestbox warden: the data location cannot be worked out: %v\n", err)
@@ -129,12 +143,10 @@ func Warden(stderr io.Writer, e env) int {
 		fmt.Fprintf(stderr, "nestbox warden: %v\n", err)
 		return 1
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
 	hostname, _ := os.Hostname()
 	kind, _ := sysservice.Environment() // an unsupported platform stops at layout above
 	err = runWarden(ctx, wardenSetup{lay: lay, env: kind, keeper: conn, clk: clock.Real(), host: hostName(hostname),
-		keeperPID: os.Getppid()})
+		keeperPID: os.Getppid(), passed: release})
 	if err != nil {
 		fmt.Fprintf(stderr, "nestbox warden: %v\n", err)
 		return 1
@@ -166,6 +178,7 @@ type wardenSetup struct {
 	clk       clock.Clock
 	host      string
 	keeperPID int
+	passed    func() // core.Options.Passed
 }
 
 // runWarden runs the core over the program's modules until ctx ends or the
@@ -188,6 +201,9 @@ func runWarden(ctx context.Context, s wardenSetup) error {
 	if host == "" {
 		host = defaultHostName
 	}
+	if isTestBuild() {
+		log.Info("warden.test_flush", "the tests' own build: whether written files wait for the disk", "files", fsx.Flushes())
+	}
 	mods, standIns := wardenModules(os.Getenv, isTestBuild())
 	if len(standIns) > 0 {
 		log.Info("warden.test_sites", "the tests' own build: stand-in release sites", "modules", strings.Join(standIns, ","))
@@ -199,7 +215,7 @@ func runWarden(ctx context.Context, s wardenSetup) error {
 	}
 	unknown := &settingsfile.UnknownKeys{}
 	w, err := core.New(core.Options{Layout: s.lay, Env: s.env, Version: version, Reader: readerVersion, Host: host,
-		Clock: s.clk, Log: log, Keeper: link, KeeperPID: s.keeperPID, Socket: true, UID: os.Getuid(),
+		Clock: s.clk, Log: log, Keeper: link, KeeperPID: s.keeperPID, Passed: s.passed, Socket: true, UID: os.Getuid(),
 		Settings: loadSettings(s.lay, log, unknown), UnknownKeys: unknown, TimerScale: wardenScale(os.Getenv, isTestBuild())}, mods...)
 	if err != nil {
 		return err

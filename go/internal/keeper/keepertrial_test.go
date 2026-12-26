@@ -595,7 +595,7 @@ func TestUpgradeKeeperStopsEverythingThenExecs(t *testing.T) {
 	var watch []ProcRef
 	h := startHarnessWith(t, l, func(c *Config) {
 		c.Exec = func(argv0 string, argv, env []string) error {
-			st, _ := loadState(l.KeeperState())
+			st, _ := loadState(l.KeeperFile())
 			cl := call{argv0: argv0, argv: argv, env: env, st: st}
 			mu.Lock()
 			for _, p := range watch {
@@ -937,7 +937,7 @@ func TestStopDuringKeeperUpgradeWins(t *testing.T) {
 		c.Exec = func(string, []string, []string) error { execs.Add(1); return nil }
 	})
 	h.hello()
-	slow := "trap 'while [ ! -f " + flag + " ]; do sleep 0.02; done; exit 0' INT; while :; do sleep 0.05; done"
+	slow := "trap 'while [ ! -f " + flag + " ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; exit 0' INT; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done"
 	h.send(ipc.Message{Type: ipc.TypeSetState, ID: "1", Specs: []ipc.LaunchSpec{shSpec("a", slow)}})
 	h.waitState("a", ipc.StateRunning)
 	if r := h.upgradeKeeper("u", nk.exe, "0.2.0"); !r.OK {
@@ -1171,7 +1171,7 @@ func TestUpgradeKeeperRecordNotSavedRefused(t *testing.T) {
 	}
 	// The state file's place is taken by a folder that is not empty, so the
 	// file cannot be replaced, whoever runs the test.
-	stateFile := l.KeeperState()
+	stateFile := l.KeeperFile()
 	if err := os.Remove(stateFile); err != nil {
 		t.Fatal(err)
 	}

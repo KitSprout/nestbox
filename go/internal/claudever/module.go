@@ -293,7 +293,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.tellDelays() }))
 	c.On(core.OnNotify(core.NotifySessionProcesses, core.Observe, m.processes))
 	c.On(core.OnNotify(core.NotifyServiceRunLog, core.Observe, m.runLogged))
-	for _, f := range []facts.Fact{facts.FactOnline, facts.FactBusy, facts.FactEnabled, facts.FactKeeper, facts.FactRestartBlock} {
+	for _, f := range []facts.Fact{facts.FactOnline, facts.FactBusy, facts.FactEnabled, facts.FactKeeper, facts.FactRestartBlock, facts.FactSwitch} {
 		c.On(core.OnFact(f, core.Act, func(facts.Change) { m.advance() }))
 	}
 	c.On(core.OnFact(facts.FactService, core.Observe, m.service))
@@ -347,6 +347,20 @@ func (m *Module) lookForInstall() {
 	m.checkSoon()
 	m.scheduleCheck()
 	m.advance()
+}
+
+// InUse reads the Claude Code version in use from the database as it stands,
+// for a program that works on it without a warden; "" when it says none.
+func InUse(tx *sql.Tx) (version string, err error) {
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'claudever_state'`).Scan(&n); err != nil || n == 0 {
+		return "", err
+	}
+	err = tx.QueryRow(`SELECT active FROM claudever_state WHERE id = 1`).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return version, err
 }
 
 // load reads the stored state; with none, it takes the version install
@@ -649,6 +663,17 @@ func heldElsewhere(holds []core.Hold) bool {
 func (m *Module) advance() {
 	m.holdBelowMinimum()
 	defer m.holdBelowMinimum()
+	if m.c.Facts().Switching() != nil {
+		// Everything stops and starts for nestbox's own version, and which
+		// service starts is the switch's to say. The rollout is taken up
+		// afterwards as after a restart of the warden, its wait begun anew.
+		m.resumed = false
+		if m.timer != nil {
+			m.timer.Stop()
+			m.timer = nil
+		}
+		return
+	}
 	if m.ro.Over() || m.c.Facts().Keeper().State != facts.KeeperRunning {
 		return
 	}

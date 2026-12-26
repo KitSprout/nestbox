@@ -74,7 +74,7 @@ func TestTheLogCommandsReadTheLogsWithAndWithoutTheWardenAndTheBundleHoldsThem(t
 		t.Fatalf("diag bundle: %s", b)
 	}
 	got := bundleNames(t, strings.Replace(path[1], "~", m.home, 1))
-	for _, want := range []string{"versions.json", "status.json", "keeper-state.json"} {
+	for _, want := range []string{"versions.json", "status.json", "keeper.json"} {
 		if !got[want] {
 			t.Errorf("the bundle lacks %s: %v", want, got)
 		}
@@ -108,4 +108,20 @@ func bundleNames(t *testing.T, path string) map[string]bool {
 		}
 		names[h.Name] = true
 	}
+}
+
+// Test binaries do not wait for the disk to flush what they write; a built
+// program always does.
+func TestABuiltProgramWaitsForTheDisk(t *testing.T) {
+	scenario(t)
+	m := newHost(t, under)
+	m.startSystemService()
+	m.waitStatus()
+	if got := m.logLines("warden.test_flush"); !strings.Contains(got, `"files":true`) {
+		t.Errorf("the built program says of its files: %s", got)
+	}
+	if got := m.logLines("store.open"); !strings.Contains(got, `"synchronous":2`) { // 2 is FULL
+		t.Errorf("the built program says of its database: %s", got)
+	}
+	m.stopSystemService()
 }

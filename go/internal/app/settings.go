@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/decl"
@@ -44,28 +43,40 @@ func loadSettings(lay layout.Layout, log *logx.Logger, unknown *settingsfile.Unk
 }
 
 // loadConfirmed reads each settings file as last confirmed: the copy in
-// state/confirmed/ when there is one, else the file itself. A direct edit that
+// state/confirmed/ when there is one (the one kept from before a conversion where
+// a newer version wrote it), else the file itself. A direct edit that
 // waits for its confirmation is not in force, and the processes that start
 // before the module that keeps the copies must not act on it either.
 func loadConfirmed(reg *settings.Registry, lay layout.Layout) (*settings.Set, settings.Report, error) {
-	raw, copies := map[settings.File][]byte{}, map[settings.File][]byte{}
+	copies, raw, err := confirmedFiles(lay)
+	if err != nil {
+		return nil, settings.Report{}, err
+	}
+	set, rep := reg.ParseOver(copies, raw)
+	return set, rep, nil
+}
+
+// confirmedFiles reads the texts loadConfirmed goes by: raw has every file
+// there is, copies those of them that are confirmed copies.
+func confirmedFiles(lay layout.Layout) (copies, raw map[settings.File][]byte, err error) {
+	raw, copies = map[settings.File][]byte{}, map[settings.File][]byte{}
 	for f, disk := range map[settings.File]string{settings.HostFile: lay.HostSettings(),
 		settings.FoldersFile: lay.FolderSettings(), settings.RulesFile: lay.RulesSettings()} {
-		b, ok, err := fsx.ReadIfExists(filepath.Join(lay.Confirmed(), f.Name()))
+		b, ok, err := settings.ReadCopy(lay, f)
 		if err == nil && ok {
 			copies[f] = b
 		} else if err == nil {
 			b, ok, err = fsx.ReadIfExists(disk)
+			b = settings.ByHand(b)
 		}
 		if err != nil {
-			return nil, settings.Report{}, fmt.Errorf("reading %s: %w", f.Name(), err)
+			return nil, nil, fmt.Errorf("reading %s: %w", f.Name(), err)
 		}
 		if ok {
 			raw[f] = b
 		}
 	}
-	set, rep := reg.ParseOver(copies, raw)
-	return set, rep, nil
+	return copies, raw, nil
 }
 
 // settingsOrDefaults is loadSettings for a role that always needs a value: the

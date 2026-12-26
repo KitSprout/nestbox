@@ -482,26 +482,26 @@ func TestKnownGoodUnusableStartsOwn(t *testing.T) {
 }
 
 // The state file only grows: a file written by a newer keeper, with keys this
-// one does not know, loads; written again it has schema 1 and every key of
+// one does not know, loads; written again it has schema 2 and every key of
 // this format; and a keeper started on it delivers its record and records its
 // own executable as the known-good warden.
 func TestStateFileGrowsOnly(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	newer := `{
-  "schema": 1,
-  "desired": {"specs": [{"folder": "a", "exe": "/bin/sh", "args": ["-c", "x"], "cwd": "/", "env": null, "tty": false,
+  "schema": 2,
+  "desired": {"specs": [{"kind": "folder", "name": "a", "exe": "/bin/sh", "args": ["-c", "x"], "cwd": "/", "env": null, "tty": false,
     "restart": {"delays": ["0s"], "stable_after": "10m0s"}, "stop_grace": "30s", "start_delay": "0s", "spec_id": "x",
-    "a_later_field": 1}], "disabled": ["b"], "holds": [{"folder": "a", "module": "online", "reason": "r"}], "a_later_list": []},
-  "services": {},
+    "a_later_field": 1}], "disabled": [{"kind": "folder", "name": "b"}], "holds": [{"kind": "folder", "name": "a", "module": "online", "reason": "r"}], "a_later_list": []},
+  "services": [],
   "pending_records": [{"at": "2026-11-18T08:00:00Z", "kind": "service_exited", "detail": "a exit 1"}],
   "a_later_key": {"x": 1}
 }
 `
-	if err := os.WriteFile(l.KeeperState(), []byte(newer), 0o600); err != nil {
+	if err := os.WriteFile(l.KeeperFile(), []byte(newer), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, err := loadState(l.KeeperState())
+	st, err := loadState(l.KeeperFile())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +509,7 @@ func TestStateFileGrowsOnly(t *testing.T) {
 		t.Fatalf("newer file loaded as %+v", st)
 	}
 
-	p := filepath.Join(t.TempDir(), "keeper-state.json")
+	p := filepath.Join(t.TempDir(), "keeper.json")
 	st.WardenVersions = &WardenVersions{KnownGood: &KnownGoodWarden{Exe: "/x/nestbox", Version: "0.2.0", Keeper: "0.2.0"}, Bad: []string{"0.1.9"}}
 	st.KeeperTrial = &KeeperTrial{Exe: "/x/versions/nestbox/0.3.0/nestbox", Version: "0.3.0", From: "0.2.0", Attempts: 1}
 	if err := saveState(p, st); err != nil {
@@ -528,8 +528,8 @@ func TestStateFileGrowsOnly(t *testing.T) {
 			t.Errorf("written file lacks %q:\n%s", k, b)
 		}
 	}
-	if string(keys["schema"]) != "1" {
-		t.Errorf("schema %s, want 1", keys["schema"])
+	if string(keys["schema"]) != "2" {
+		t.Errorf("schema %s, want 2", keys["schema"])
 	}
 
 	h := startHarness(t, l)
@@ -690,7 +690,7 @@ func TestTrialWardenUnprovenUntilHello(t *testing.T) {
 	flag := filepath.Join(l.Home, "b-exit")
 	h := startHarness(t, l)
 	h.hello()
-	bScript := "trap 'exit 0' INT; while [ ! -f " + flag + " ]; do sleep 0.05; done; rm -f " + flag + "; exit 1"
+	bScript := "trap 'exit 0' INT; while [ ! -f " + flag + " ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done; rm -f " + flag + "; exit 1"
 	a := h.startAll("1", shSpec("a", sleepy), shSpec("b", bScript))[0]
 	h.drainEvents()
 	if r := h.upgrade("u", fw.exe, "0.2.0"); !r.OK {

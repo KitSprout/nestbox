@@ -99,6 +99,13 @@ type entryChoice struct {
 	nonEmpty bool
 }
 
+// recordsUnread: the database that holds the records cannot be read, which a
+// switch of versions may change.
+type recordsUnread struct{ err error }
+
+func (e *recordsUnread) Error() string { return e.err.Error() }
+func (e *recordsUnread) Unwrap() error { return e.err }
+
 // chooseEntry decides the entry's place before anything is written: the
 // recorded one (an installation without the record is at the default
 // place), else the one given, else the default. A place given that differs
@@ -108,12 +115,12 @@ func chooseEntry(cfg Config) (entryChoice, error) {
 	lay := cfg.Layout
 	rec, recorded, err := RecordedEntry(lay, cfg.Reader)
 	if err != nil {
-		return entryChoice{}, err
+		return entryChoice{}, &recordsUnread{err}
 	}
 	if !recorded {
 		installed, err := installedBefore(lay, cfg.Reader)
 		if err != nil {
-			return entryChoice{}, err
+			return entryChoice{}, &recordsUnread{err}
 		}
 		if installed {
 			// made before the place was recorded: nestbox made the default

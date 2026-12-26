@@ -58,6 +58,7 @@ func removedPattern(f Removed) *regexp.Regexp {
 }
 
 func TestNoTextTheProgramPrintsNamesARemovedForm(t *testing.T) {
+	t.Parallel()
 	var patterns []*regexp.Regexp
 	for _, f := range RemovedForms() {
 		patterns = append(patterns, removedPattern(f))

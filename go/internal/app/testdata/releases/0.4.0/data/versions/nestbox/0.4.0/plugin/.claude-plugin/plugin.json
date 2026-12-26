@@ -1,0 +1,5 @@
+{
+  "description": "nestbox's hooks and tool server; loaded only by services nestbox starts",
+  "name": "nestbox",
+  "version": "0.4.0"
+}

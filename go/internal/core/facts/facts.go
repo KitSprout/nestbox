@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
 )
 
 // Fact names one of the facts more than one module needs. Each fact has one
@@ -40,6 +41,7 @@ const (
 	// (ipc.ExtensionKey).
 	FactExtService // per extension service: the keeper's process state (written by the core)
 	FactExtSpec    // per extension service: the launch spec the keeper holds (written by the core)
+	FactSwitch     // host: the last switch of versions as its journal had it when last read (written by the core)
 )
 
 var factNames = map[Fact]string{
@@ -48,7 +50,7 @@ var factNames = map[Fact]string{
 	FactPathPresent: "path_present", FactSettingsVersion: "settings_version",
 	FactPluginHealthy: "plugin_healthy", FactReadOthers: "read_others", FactPluginBehind: "plugin_behind",
 	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
-	FactExtService: "ext_service", FactExtSpec: "ext_spec",
+	FactExtService: "ext_service", FactExtSpec: "ext_spec", FactSwitch: "switch",
 }
 
 func (f Fact) String() string { return factNames[f] }
@@ -368,6 +370,62 @@ func (f *Facts) RestartBlocked() bool {
 		}
 	}
 	return false
+}
+
+// RestartBlockers names the sources that say so, sorted.
+func (f *Facts) RestartBlockers() []string {
+	var out []string
+	for source, v := range f.values[FactRestartBlock] {
+		if b, _ := v.(bool); b {
+			out = append(out, source)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// SwitchRecord is the value of FactSwitch: the journal, and whether the keeper
+// has a part in the switch by now. One that install has written and nobody has
+// taken over may end without the warden hearing of it.
+type SwitchRecord struct {
+	Journal *switchlog.Journal
+	Taken   bool
+}
+
+// Switch is the last switch of versions, under way or ended; nil when the host
+// has none on record. It is shared: nobody changes it.
+func (f *Facts) Switch() *switchlog.Journal {
+	v, _ := f.get(FactSwitch, "")
+	r, _ := v.(SwitchRecord)
+	return r.Journal
+}
+
+// Switching is the switch of nestbox under way that the keeper has taken over;
+// nil when there is none. One that is still being checked, or waits for
+// somebody to take it over, has not begun.
+func (f *Facts) Switching() *switchlog.Journal {
+	v, _ := f.get(FactSwitch, "")
+	if r, _ := v.(SwitchRecord); r.Taken && r.Journal.Begun() {
+		return r.Journal
+	}
+	return nil
+}
+
+// Restarting is Switching in the stages that stop and start everything; nil
+// otherwise.
+func (f *Facts) Restarting() *switchlog.Journal {
+	if j := f.Switching(); j != nil && (j.Stage == switchlog.StageKeeper || j.Stage == switchlog.StageStart) {
+		return j
+	}
+	return nil
+}
+
+// JobsWait says whether a job that may not be cut short, asked for now, has to
+// wait for the end of a switch of versions; one that waits for idle folders
+// lets it run.
+func (f *Facts) JobsWait() bool {
+	j := f.Switching()
+	return j != nil && (j.WaitingFor == nil || j.WaitingFor.What != switchlog.WaitIdle)
 }
 
 // SetRestartBlock writes one source's view: whether a job under way keeps

@@ -118,6 +118,23 @@ func AccountReader(fn func(tx *store.Tx) ([]AccountRead, error)) Part {
 	return Part{func(h *handle) { h.w.accountReader = fn }}
 }
 
+// OnlineReader contributes the folders whose services were online when an
+// earlier warden last recorded them.
+func OnlineReader(fn func() []string) Part {
+	return Part{func(h *handle) { h.w.onlineReader = fn }}
+}
+
+// WereOnline are the folders whose services were online when an earlier warden
+// last recorded them; during a switch of versions that is when it began. None
+// when no module keeps the record.
+func WereOnline(c Core) []string {
+	h, ok := c.(*handle)
+	if !ok || h.w.onlineReader == nil {
+		return nil
+	}
+	return h.w.onlineReader()
+}
+
 // ErrNoReader is the error of Sessions, Folders and Accounts when no module
 // contributed the reader.
 var ErrNoReader = errors.New("no module keeps these records")

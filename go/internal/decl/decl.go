@@ -103,6 +103,11 @@ func MayCallUnattended(c Class, op Op, allowed bool) bool {
 	return allowed && op.Unattended && c == Terminal
 }
 
+// MayCallAsCommand is the rule beside MayCall for the operations marked
+// AnyCommand: a command run anywhere on the host may call them, the hook
+// program and the tool process may not.
+func MayCallAsCommand(c Class, op Op) bool { return op.AnyCommand && (c == Terminal || c == Other) }
+
 // ToolConfirm is a tool's confirmation column.
 type ToolConfirm int
 
@@ -170,6 +175,9 @@ type Op struct {
 	// Unattended marks an action that actions.unattended lets programs on the
 	// host call without a terminal (MayCallUnattended).
 	Unattended bool
+	// AnyCommand marks an action that every command on the host may ask for,
+	// without a terminal and in a session too: the program run is its own yes.
+	AnyCommand bool
 }
 
 // Tool is a session tool of the tool process.
@@ -473,6 +481,11 @@ func (d *Decl) Noun(name, about string) { d.nouns = append(d.nouns, Noun{name, a
 
 // Migration is one forward-only step of a module's tables. MinReader, when
 // set, is the oldest reader version allowed once it ran; 0 leaves it.
+//
+// One without MinReader only adds, and a warden runs it at its start. One with
+// MinReader changes or removes what the form before had: on a database of that
+// form only a switch of versions runs it, after the converters have carried its
+// data over (Converter); on a new database it runs with the others.
 type Migration struct {
 	Version   int
 	SQL       string
@@ -501,6 +514,8 @@ type Decl struct {
 	tables     []string
 	migrations []Migration
 	limits     []Limit
+	formats    []Format
+	converters []Converter
 }
 
 // New starts the declarations of a module.
@@ -514,6 +529,8 @@ func (d *Decl) Command(c ...Command)     { d.commands = append(d.commands, c...)
 func (d *Decl) Table(names ...string)    { d.tables = append(d.tables, names...) }
 func (d *Decl) Migration(m ...Migration) { d.migrations = append(d.migrations, m...) }
 func (d *Decl) Limit(l ...Limit)         { d.limits = append(d.limits, l...) }
+func (d *Decl) Format(f ...Format)       { d.formats = append(d.formats, f...) }
+func (d *Decl) Converter(c ...Converter) { d.converters = append(d.converters, c...) }
 
 func (d *Decl) Module() string          { return d.module }
 func (d *Decl) Keys() []Key             { return d.keys }
@@ -525,6 +542,8 @@ func (d *Decl) Nouns() []Noun           { return d.nouns }
 func (d *Decl) Tables() []string        { return d.tables }
 func (d *Decl) Migrations() []Migration { return d.migrations }
 func (d *Decl) Limits() []Limit         { return d.limits }
+func (d *Decl) Formats() []Format       { return d.formats }
+func (d *Decl) Converters() []Converter { return d.converters }
 
 var (
 	keyName  = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
@@ -536,8 +555,8 @@ var (
 // declared twice (in one module or across modules), a module declared twice,
 // a name of the wrong shape, a tool or command calling an undeclared
 // operation, a tool description that is not one sentence, a tool without a
-// group, and migration
-// versions that do not rise 1, 2, 3 and so on.
+// group, migration versions that do not rise 1, 2, 3 and so on, and a
+// long-kept format or a converter that checkFormats refuses.
 func Check(decls ...*Decl) []error {
 	var errs []error
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
@@ -632,7 +651,11 @@ func Check(decls ...*Decl) []error {
 		for _, l := range d.limits {
 			claim("limit", l.Name, m)
 		}
+		for _, f := range d.formats {
+			claim("format", f.Name, m)
+		}
 	}
+	checkFormats(decls, bad)
 	return errs
 }
 

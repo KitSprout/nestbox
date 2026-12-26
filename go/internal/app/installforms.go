@@ -1,0 +1,156 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/decl"
+	"nestbox/internal/keeper"
+	"nestbox/internal/layout"
+	"nestbox/internal/releases"
+	"nestbox/internal/settings"
+	"nestbox/internal/setup"
+	"nestbox/internal/store"
+)
+
+// installForms looks at the forms of the data on this host for install. The
+// data is of the version bin/nestbox names, since that link moves only with
+// the data; one before the oldest version this program converts from is too
+// old, also where its forms have the same numbers.
+func installForms(lay layout.Layout) func(context.Context) (setup.DataForms, error) {
+	return func(context.Context) (setup.DataForms, error) {
+		forms := hostForms(lay)
+		if those := forms.TooNew(); len(those) > 0 {
+			by := ""
+			for _, f := range those {
+				if f.WrittenBy != "" {
+					by = f.WrittenBy
+				}
+			}
+			return setup.DataForms{State: setup.DataTooNew, Forms: dataFormsOf(those), By: by}, nil
+		}
+		first := ConvertsFrom()
+		if those := forms.TooOld(); len(those) > 0 {
+			for _, f := range those {
+				if f.NeverConverted() {
+					why := &store.OlderError{WrittenBy: f.WrittenBy, Form: f.Form, Reader: f.Reads, Data: lay.Data}
+					return setup.DataForms{State: setup.DataTooOld, Why: why.Error()}, nil
+				}
+			}
+			return setup.DataForms{State: setup.DataTooOld, Forms: dataFormsOf(those), By: first}, nil
+		}
+		for _, f := range forms {
+			if f.Problem != "" {
+				return setup.DataForms{}, fmt.Errorf("%s: %s", f.Label, f.Problem)
+			}
+		}
+		if forms.NeedConversion() {
+			if v := linkedVersion(lay); releases.ValidVersion(v) && releases.ValidVersion(first) && releases.Compare(v, first) < 0 {
+				return setup.DataForms{State: setup.DataTooOld, By: first}, nil
+			}
+			return setup.DataForms{State: setup.DataOlder}, nil
+		}
+		return setup.DataForms{}, nil
+	}
+}
+
+func dataFormsOf(those decl.HostForms) []setup.DataForm {
+	var out []setup.DataForm
+	for _, f := range those {
+		out = append(out, setup.DataForm{Name: f.Name, Have: f.Form, Reads: f.Reads})
+	}
+	return out
+}
+
+// linkedVersion is the version whose program bin/nestbox names, "" for none.
+func linkedVersion(lay layout.Layout) string {
+	link, err := os.Readlink(lay.Bin())
+	if err != nil {
+		return ""
+	}
+	v := filepath.Base(filepath.Dir(link))
+	if lay.NestboxExe(v) != link {
+		return ""
+	}
+	return v
+}
+
+// installSetSize is how many bytes the copy made before a conversion holds.
+func installSetSize(lay layout.Layout) func(context.Context) (int64, error) {
+	return func(context.Context) (int64, error) {
+		s := &switching{lay: lay, clk: clock.Real(), version: version, decls: programDecls()}
+		files, err := s.dataFiles()
+		if err != nil {
+			return 0, err
+		}
+		var size int64
+		for _, p := range files {
+			if fi, err := os.Stat(s.place(p)); err == nil {
+				size += fi.Size()
+			}
+		}
+		for _, p := range []string{lay.DB(), lay.DB() + "-wal"} {
+			if fi, err := os.Stat(p); err == nil {
+				size += fi.Size()
+			}
+		}
+		return size, nil
+	}
+}
+
+// installSettings are the settings install works with before it converts
+// anything: those in force on this host, read in their earlier form too, and
+// the defaults where they cannot be read.
+func installSettings(lay layout.Layout) *settings.Set {
+	reg, err := programRegistry()
+	if err != nil {
+		return nil
+	}
+	copies, raw, err := confirmedFiles(lay)
+	if err == nil {
+		for _, m := range []map[settings.File][]byte{copies, raw} {
+			for f, b := range m {
+				for form, ferr := settings.FormatOf(b); ferr == nil && form < settings.FormatVersion; form, ferr = settings.FormatOf(b) {
+					if form == 0 {
+						form = 1
+					}
+					next, cerr := settings.Convert(b, form)
+					if cerr != nil {
+						break
+					}
+					b = next
+				}
+				m[f] = b
+			}
+		}
+		if set, _ := reg.ParseOver(copies, raw); set != nil {
+			return set
+		}
+	}
+	set, _ := reg.Parse(nil)
+	return set
+}
+
+// keeperProcs are the processes that the state of the keeper that bin/nestbox
+// names tells of; none where it cannot be read.
+func keeperProcs(lay layout.Layout) setup.KeeperProcs {
+	st, err := keeper.ReadStateOf(lay, linkedVersion(lay))
+	if err != nil {
+		return setup.KeeperProcs{}
+	}
+	ref := func(r keeper.ProcRef) setup.ProcRef {
+		return setup.ProcRef{PID: r.PID, PGID: r.PGID, Start: r.Start, Run: r.Run}
+	}
+	out := setup.KeeperProcs{Services: map[string]setup.ProcRef{}}
+	if st.Warden != nil {
+		w := ref(*st.Warden)
+		out.Warden = &w
+	}
+	for key, r := range st.Services {
+		out.Services[key] = ref(r)
+	}
+	return out
+}

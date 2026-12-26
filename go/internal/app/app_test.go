@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup"
 	"nestbox/internal/store"
 )
 
@@ -341,11 +342,36 @@ func TestTheInstallCommandsJSONFormIsItsResultAsOneObject(t *testing.T) {
 		doc["message"] != "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry." {
 		t.Errorf("install --json: exit %d, stdout %q", code, out)
 	}
+	// An install that ran gives its whole answer, also when it failed, with
+	// the exit code that says how.
+	report := setup.Report{Outcome: setup.OutcomeFailed, Message: "it failed", Version: "1.1.0", From: "1.0.0", Stage: "start",
+		Code: "start_failed", NotOnline: []setup.NotOnline{{Folder: "web", Reason: "exit 1"}}}
+	var filled, errOut bytes.Buffer
+	code = cli.Run(cli.Env{Decls: programDecls(), Client: &recordingClient{}, Stdout: &filled, Stderr: &errOut, Zone: time.UTC,
+		Host: func() string { return "studio" }, Setup: func(_ string, o cli.SetupOptions) (int, string, error) {
+			*o.Install = installForm(report)
+			return api.ExitWardenDown, "", errors.New("it failed")
+		}}, []string{"install", "--json"})
+	want := `{"outcome":"failed","version":"1.1.0","from":"1.0.0","stage":"start","code":"start_failed","detail":null,"log":null,` +
+		`"extensions":[],"not_online":[{"folder":"web","reason":"exit 1"}],"copy_at":null,"entry":null,"message":"it failed",` +
+		`"host":"studio","schema":1}`
+	if got := filled.String(); code != api.ExitWardenDown || compactJSON(t, got) != want {
+		t.Errorf("a failed install --json: exit %d\n%s", code, got)
+	}
 	code, out, _ = run(api.ExitNotAllowed, "", errors.New("not from a terminal of your own"), "uninstall", "--json")
 	var e struct{ Error api.Error }
 	if code != api.ExitNotAllowed || json.Unmarshal([]byte(out), &e) != nil || e.Error.Exit != 3 || e.Error.Code != api.CodeNotAllowed {
 		t.Errorf("uninstall --json refused: exit %d, stdout %q", code, out)
 	}
+}
+
+func compactJSON(t *testing.T, text string) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := json.Compact(&b, []byte(text)); err != nil {
+		t.Fatalf("%v: %s", err, text)
+	}
+	return b.String()
 }
 
 func TestAutostartIsACommandOfInstallWithOnAndOffAndNothingElse(t *testing.T) {

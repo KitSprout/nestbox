@@ -36,7 +36,7 @@ import (
 
 // programDecls is every declaration of the program, which the command line
 // builds its commands from. A new module is added to the core's Decls here.
-func programDecls() []*decl.Decl { return core.Decls(programModules()...) }
+func programDecls() []*decl.Decl { return append(core.Decls(programModules()...), switchDecl()) }
 
 // Declarations is every declaration of the program, for the tests that
 // check the program's commands against what it declares.
@@ -133,7 +133,7 @@ func folderNames(lay layout.Layout) []string {
 // the keeper's launch specs and the confirmed settings, whose defaults count
 // when they cannot be read.
 func offline(lay layout.Layout) (cli.Offline, error) {
-	specs, err := keeper.ReadSpecs(lay.KeeperState())
+	specs, err := keeper.ReadSpecs(lay)
 	if err != nil {
 		return cli.Offline{}, err
 	}

@@ -116,7 +116,7 @@ func (s *systemd) install(ctx context.Context, spec Spec) error {
 	}
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", "--now", s.unit()}} {
 		if out, err := s.ctl(ctx, args...); err != nil {
-			return fmt.Errorf("systemctl --user %s: %v: %s", strings.Join(args, " "), err, outText(out))
+			return failed("systemctl --user "+strings.Join(args, " "), out, err)
 		}
 	}
 	// Run without a login session too (linger); a refusal is not a failure, and
@@ -141,8 +141,15 @@ func (s *systemd) running(ctx context.Context) (bool, error) {
 }
 
 func (s *systemd) restart(ctx context.Context) error {
-	if out, err := s.ctl(ctx, "restart", s.unit()); err != nil {
-		return fmt.Errorf("systemctl --user restart %s: %v: %s", s.unit(), err, outText(out))
+	return s.unitDo(ctx, "restart")
+}
+
+func (s *systemd) stop(ctx context.Context) error  { return s.unitDo(ctx, "stop") }
+func (s *systemd) start(ctx context.Context) error { return s.unitDo(ctx, "start") }
+
+func (s *systemd) unitDo(ctx context.Context, verb string) error {
+	if out, err := s.ctl(ctx, verb, s.unit()); err != nil {
+		return failed("systemctl --user "+verb+" "+s.unit(), out, err)
 	}
 	return nil
 }
@@ -152,7 +159,7 @@ func (s *systemd) restart(ctx context.Context) error {
 // stop can reach a waiting caller before systemctl's exit does.
 func (s *systemd) restartApart(ctx context.Context) error {
 	if out, err := s.cfg.Apart(ctx, "systemctl", "--user", "restart", "--no-block", s.unit()); err != nil {
-		return fmt.Errorf("systemctl --user restart --no-block %s: %v: %s", s.unit(), err, outText(out))
+		return failed("systemctl --user restart --no-block "+s.unit(), out, err)
 	}
 	return nil
 }
@@ -166,7 +173,7 @@ func (s *systemd) reload(ctx context.Context, back bool) error {
 	}
 	for _, args := range calls {
 		if out, err := s.ctl(ctx, args...); err != nil {
-			return fmt.Errorf("systemctl --user %s: %v: %s", strings.Join(args, " "), err, outText(out))
+			return failed("systemctl --user "+strings.Join(args, " "), out, err)
 		}
 	}
 	return nil

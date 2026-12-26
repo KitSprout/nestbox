@@ -588,12 +588,24 @@
     "to": "拒絕了 <sender> 寄給 <target> 的訊息（<reason>）。"
   },
   "nestbox_rolled_back/doc": {
-    "en": "A new nestbox version failed its trial and the previous one runs again.",
-    "to": "新版 Nestbox 沒有通過試用，已恢復執行先前的版本。"
+    "en": "A new nestbox version failed its trial, or the switch to it failed, and the previous one runs again; the stage and the code of the reason are in the event's fields.",
+    "to": "新版 Nestbox 沒有通過試用，或切換到新版失敗，已恢復執行先前的版本；事件的欄位裡有失敗的階段與原因代碼。"
   },
   "nestbox_rolled_back/messages/1": {
     "en": "nestbox <version> failed its trial (<detail>); the previous version runs again.",
     "to": "Nestbox <version> 沒有通過試用（<detail>）；已恢復執行先前的版本。"
+  },
+  "nestbox_rolled_back/messages/2": {
+    "en": "The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again.",
+    "to": "切換到 Nestbox <version> 時在 <stage> 階段失敗（<code>）；已恢復執行先前的版本。"
+  },
+  "nestbox_rolled_back/messages/3": {
+    "en": "The switch to nestbox <version> was cut off at its stage <stage>; the previous version runs again: run 'nestbox update run' to try again.",
+    "to": "切換到 Nestbox <version> 時在 <stage> 階段中斷；已恢復執行先前的版本：執行 'nestbox update run' 可再試一次。"
+  },
+  "nestbox_rolled_back/messages/4": {
+    "en": "The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update run' to try again.",
+    "to": "切換到 Nestbox <version> 時在 <stage> 階段失敗（<code>）；已恢復執行先前的版本：請先確認磁碟的可用空間，再執行 'nestbox update run' 重試。"
   },
   "nestbox_update_refused/doc": {
     "en": "A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays.",

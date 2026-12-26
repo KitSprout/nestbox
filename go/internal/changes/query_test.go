@@ -375,7 +375,7 @@ func TestTheFolderScreenCountsOnlyTheDenyRulesOfTheServiceSettingsFile(t *testin
 // row of values in effect per folder, the entry first.
 func TestWithNoFolderNamedTheCommandShowsTheHostsKeysAndEachFoldersValuesInEffect(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "schema = 1\nusage.interval = \"2d\"\n")
+	w := newWorld(t, "schema = 2\nusage.interval = \"2d\"\n")
 	writeFile(t, w.Layout.UserSettings(), `{"model":"claude-sonnet-5-5","crossSessionInbound":"hold"}`)
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.json"), `{"sandbox":{"enabled":true},"model":"opus"}`)
 	s := w.show(coretest.Terminal(), view.ShowArgs{})

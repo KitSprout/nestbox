@@ -29,7 +29,7 @@ func TestAModuleWriteKeepsAnUnconfirmedDirectEditOutOfForce(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	confirmed := "schema = 1\n"
+	confirmed := "schema = 2\n"
 	edited := confirmed + "\n[[folder]]\nshort = \"hand\"\npath = \"/srv/hand\"\n"
 	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)

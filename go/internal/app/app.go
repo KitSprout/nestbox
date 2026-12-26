@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/mcp"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup"
+	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
 
@@ -24,8 +25,9 @@ import (
 // -ldflags "-X nestbox/internal/app.version=X.Y.Z".
 var version = "0.0.0-dev"
 
-// readerVersion is the newest database form this program reads.
-const readerVersion = 1
+// readerVersion is the newest database form this program reads, and the form
+// it writes.
+const readerVersion = store.Form
 
 // hookHardStop ends a hook process that is still running this long past its
 // own deadline (stuck in a call that does not watch the deadline), still
@@ -47,6 +49,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) == 1 && args[0] == "warden" {
 		return Warden(stderr, osEnv{})
+	}
+	if len(args) >= 1 && args[0] == "switch" {
+		return Switch(args[1:], os.Stdin, stderr, hookEnv{})
 	}
 	if len(args) >= 1 && args[0] == "install" {
 		return Install(args[1:], os.Stdin, stdout, stderr)

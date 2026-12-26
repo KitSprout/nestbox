@@ -72,7 +72,7 @@ func (l *live) plan(w io.Writer) {
 	}
 	if c.From != "" {
 		made = append(made, filepath.Join(p.Versions, "<new>")+" (the build under test, and two files that start it at the right moment)",
-			p.KeeperState+" (written by the keeper; the run adds the update's trial to it while the keeper is stopped)")
+			p.KeeperFile+", or "+filepath.Base(p.KeeperState)+" beside it before 0.5.0 (written by the keeper; the run adds the update's trial to it while the keeper is stopped)")
 	}
 	for _, d := range made {
 		say("  %s", d)

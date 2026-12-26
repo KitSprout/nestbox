@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,35 +30,28 @@ import (
 // the system service definition starts nestbox, "<exe> keeper", with helperKeeperEnv
 // set (runHelperKeeper): the keeper's trial of a new keeper replaces the
 // keeper process by exec, so those tests run the keeper as a child process.
-// A process with helperKeeperEnv set but other arguments (a keeper that
-// executed a new keeper wrongly) exits at once: it must never run the test
-// suite itself, whose services would outlive it.
+// A test only ever starts this binary by a link named nestbox, and a process
+// named so has a role or exits at once (runPlaced): it must never run the test
+// suite itself, which would start the next one.
 //
 // The test binary is the first known-good warden and the keeper on trial (as
 // hard links, keptLinks), and the keeper refuses an executable writable by group or
 // others: its mode is set here, so a umask of 002 at build time does not make
 // the trials fail.
 func TestMain(m *testing.M) {
-	placedWarden()
-	if os.Getenv(helperKeeperEnv) != "" {
-		if len(os.Args) == 2 && os.Args[1] == "keeper" {
-			os.Exit(runHelperKeeper())
-		}
-		fmt.Fprintf(os.Stderr, "helper keeper started with %q, not \"keeper\": not running the tests\n", os.Args[1:])
-		os.Exit(3)
+	if isPlaced() {
+		os.Exit(runPlaced())
 	}
-	if os.Getenv("NESTBOX_HELPER_RELAY") == "" {
-		if fi, err := os.Stat(os.Args[0]); err == nil && fi.Mode().Perm()&0o022 != 0 {
-			if err := os.Chmod(os.Args[0], fi.Mode().Perm()&^0o022); err != nil {
-				fmt.Fprintf(os.Stderr, "making the test binary writable by its owner only: %v\n", err)
-				os.Exit(2)
-			}
-		}
-		// Made before any test runs: from here on only links start it.
-		if _, err := selfLinkPath(); err != nil {
-			fmt.Fprintf(os.Stderr, "linking the test binary: %v\n", err)
+	if fi, err := os.Stat(os.Args[0]); err == nil && fi.Mode().Perm()&0o022 != 0 {
+		if err := os.Chmod(os.Args[0], fi.Mode().Perm()&^0o022); err != nil {
+			fmt.Fprintf(os.Stderr, "making the test binary writable by its owner only: %v\n", err)
 			os.Exit(2)
 		}
+	}
+	// Made before any test runs: from here on only links start it.
+	if _, err := selfLinkPath(); err != nil {
+		fmt.Fprintf(os.Stderr, "linking the test binary: %v\n", err)
+		os.Exit(2)
 	}
 	limitParallel()
 	code := m.Run()
@@ -65,11 +59,55 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// isPlaced says whether this process was started by a link that a test placed,
+// by the name it was called by or by the file it runs.
+func isPlaced() bool {
+	exe, _ := os.Executable()
+	return filepath.Base(os.Args[0]) == "nestbox" || filepath.Base(exe) == "nestbox"
+}
+
+// runPlaced is a process that a test started, in the role its arguments and its
+// environment give it: the relay as a warden, the helper keeper, or another
+// version's `nestbox switch`. With any others it says what they were and exits
+// with status 3. It ends when the test that started it is gone.
+func runPlaced() int {
+	endWithParent()
+	placedWarden()
+	args := os.Args[1:]
+	switch {
+	case slices.Equal(args, []string{relayArg}) && os.Getenv("NESTBOX_HELPER_RELAY") != "":
+		runRelay()
+		return 0
+	case slices.Equal(args, []string{"keeper"}) && os.Getenv(helperKeeperEnv) != "":
+		return runHelperKeeper()
+	case len(args) > 0 && args[0] == "switch":
+		return standIn()
+	}
+	fmt.Fprintf(os.Stderr, "%s was started with the arguments %q and no role in its environment: not running the tests\n", os.Args[0], args)
+	return 3
+}
+
+// endWithParent ends this process once the one that started it is gone, which a
+// test binary that was killed or timed out is: a keeper first stops what it
+// runs. A keeper that replaces its program keeps its parent.
+func endWithParent() {
+	const look, grace = 200 * time.Millisecond, 10 * time.Second
+	parent := os.Getppid()
+	go func() {
+		for parent > 1 && os.Getppid() == parent {
+			sleepOS(realClock, look)
+		}
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		sleepOS(realClock, grace)
+		os.Exit(4)
+	}()
+}
+
 // testParallel is how many of these tests run at once unless -test.parallel
 // says otherwise. They mostly wait for processes, but each starts many, and
 // the other packages' tests run on the same host at the same time: more at
 // once makes this package little faster and the others slower.
-const testParallel = 4
+const testParallel = 6
 
 func limitParallel() {
 	flag.Parse()
@@ -116,6 +154,10 @@ func placedWarden() {
 
 const helperKeeperEnv = "NESTBOX_HELPER_KEEPER"
 
+// relayArg is the one argument a keeper starts the test's relay with, its
+// warden; TestHelperRelay is that relay's place among the tests.
+const relayArg = "-test.run=^TestHelperRelay$"
+
 // helperKeeperConf is a child keeper's setup, as JSON in helperKeeperEnv. The
 // keeper's exec keeps its environment, so a new keeper is set up the same way.
 type helperKeeperConf struct {
@@ -157,7 +199,7 @@ func runHelperKeeper() int {
 	defer sink.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	err = Run(ctx, Config{Layout: l, Clock: clock.Real(), WardenExe: exe, WardenArgs: []string{"-test.run=^TestHelperRelay$"},
+	err = Run(ctx, Config{Layout: l, Clock: clock.Real(), WardenExe: exe, WardenArgs: []string{relayArg},
 		WardenEnv: []string{"NESTBOX_HELPER_RELAY=" + c.Relay, "HOME=" + c.Home, "PATH=/usr/bin:/bin"},
 		Version:   ver, Log: logx.New(sink, clock.Real(), nil, "keeper"), TimerScale: c.Scale})
 	if err != nil {

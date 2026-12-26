@@ -267,7 +267,7 @@ func TestAPassedExpiryThatCannotBeCarriedOutIsMarkedAndTriedAgainWhenTheCauseIsG
 	}
 	// The list cannot be edited now, so the expiry of a folder already
 	// disabled cannot end.
-	if err := os.WriteFile(w.h.Layout.FolderSettings(), []byte("schema = 1\n[[folder\n"), 0o600); err != nil {
+	if err := os.WriteFile(w.h.Layout.FolderSettings(), []byte("schema = 2\n[[folder\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	w.jump(2 * time.Hour)

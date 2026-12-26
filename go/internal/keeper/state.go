@@ -1,19 +1,18 @@
 package keeper
 
 import (
-	"encoding/json"
-	"fmt"
 	"time"
 
-	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
-	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 )
 
-// StateSchema is the format version of run/keeper-state.json. The format only
-// grows: keys are added, never removed or changed, and a keeper ignores keys
-// it does not know.
-const StateSchema = 1
+// StateSchema is the form of run/keeper.json. Within it keys are only added,
+// never removed or changed, and a keeper ignores keys it does not know; a
+// changed form gets another file name, so that a version gone back to finds
+// its own file as it left it. The first form is run/keeper-state.json
+// (statefile.go).
+const StateSchema = 2
 
 // ProcRef identifies a process the keeper started: the pid alone is not
 // enough, because the system reuses pids.
@@ -21,6 +20,17 @@ type ProcRef struct {
 	PID   int       `json:"pid"`
 	PGID  int       `json:"pgid"`
 	Start time.Time `json:"start"`
+	// Run names the process's start (proc.Info.Run) and decides where it is
+	// known: on Linux Start moves when the host's clock is set.
+	Run string `json:"run,omitempty"`
+}
+
+// is says whether live, which has the reference's pid, is the process meant.
+func (r ProcRef) is(live proc.Info) bool {
+	if r.Run != "" && live.Run != "" {
+		return r.Run == live.Run
+	}
+	return proc.SameStart(live.Start, r.Start)
 }
 
 // Desired is the state the warden asks for in set_state: every launch spec,
@@ -33,9 +43,11 @@ type Desired struct {
 	Holds    []ipc.Hold       `json:"holds"`
 }
 
-// State is the keeper's own state file (run/keeper-state.json): the desired
-// state, the running processes, what happened while no warden listened, which
-// warden executable to start and a new keeper on trial.
+// State is the keeper's own state: the desired state, the running processes,
+// what happened while no warden listened, which warden executable to start and
+// a new keeper on trial. Services are named by the keys of the messages
+// (ipc.ExtensionKey), in the file by their kind and name; the tags are those of
+// the first form.
 type State struct {
 	Schema         int                `json:"schema"`
 	Desired        Desired            `json:"desired"`
@@ -101,39 +113,3 @@ type KeeperTrial struct {
 }
 
 func emptyState() State { return State{Schema: StateSchema, Services: map[string]ProcRef{}} }
-
-// loadState reads the state file; a missing file is an empty state, an
-// unreadable one an error (the caller starts empty and logs it).
-func loadState(path string) (State, error) {
-	b, ok, err := fsx.ReadIfExists(path)
-	if err != nil {
-		return emptyState(), err
-	}
-	if !ok {
-		return emptyState(), nil
-	}
-	st := emptyState()
-	if err := json.Unmarshal(b, &st); err != nil {
-		return emptyState(), fmt.Errorf("state file %s: %w", path, err)
-	}
-	if st.Services == nil {
-		st.Services = map[string]ProcRef{}
-	}
-	return st, nil
-}
-
-func saveState(path string, st State) error {
-	st.Schema = StateSchema
-	b, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	return fsx.WriteFile(path, append(b, '\n'), layout.FileMode)
-}
-
-// ReadSpecs reads the launch specs the keeper's state file holds, for a
-// command that has to do without the warden.
-func ReadSpecs(path string) ([]ipc.LaunchSpec, error) {
-	st, err := loadState(path)
-	return st.Desired.Specs, err
-}

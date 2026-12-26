@@ -278,6 +278,11 @@ func (w *Warden) changed(c *facts.Change) {
 		// Idle, or a held service ended: the waiting actions may run.
 		w.post(func() { w.folderIdle(c.Key) })
 	}
+	if c.Fact == facts.FactSwitch {
+		for folder := range w.waits { // what waited for the end of the switch
+			w.checkIdle(folder)
+		}
+	}
 	if c.Fact == facts.FactService {
 		w.stateDirty = true // a spec held aside goes once the service is not running
 	}

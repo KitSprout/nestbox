@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudedist"
 	"nestbox/internal/cli"
+	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
 	"nestbox/internal/folders"
 	"nestbox/internal/plugin"
@@ -27,7 +28,8 @@ import (
 
 // Install is the role "nestbox install": it runs the install steps of this
 // host and returns 0 when they are finished, 1 when one failed or the
-// run was interrupted, 2 for a usage error. The command line is read like
+// run was interrupted, 2 for a usage error, 4 when the version is in place and
+// the warden does not answer. The command line is read like
 // every command's; only the steps print their own progress lines.
 func Install(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runCLIWith(stdin, append([]string{"install"}, args...), stdout, stderr)
@@ -58,7 +60,7 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 			return api.ExitError, "", err
 		}
 		cfg.Terminal = realTerminal(stdin, stdout)
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		ctx, stop := signal.NotifyContext(context.Background(), endSignals()...)
 		defer stop()
 		code, err := runSetupStep(ctx, cfg, name, opts)
 		if held != nil {
@@ -66,6 +68,17 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 		}
 		return code, "", err
 	}
+}
+
+// endSignals are the signals on which a run ends in good order: an install that
+// changes the version puts everything back first. A run that is to outlive its
+// terminal ignores the one of its end.
+func endSignals() []os.Signal {
+	end := []os.Signal{syscall.SIGINT, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		end = append(end, syscall.SIGHUP)
+	}
+	return end
 }
 
 // setupStream is where the steps' lines go on a stream: on a styled terminal
@@ -82,10 +95,11 @@ func setupStream(w io.Writer, str textfmt.Stream) io.Writer {
 func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.SetupOptions) (int, error) {
 	switch name {
 	case "install":
-		if err := setup.Run(ctx, cfg); err != nil {
-			return api.ExitError, err
+		report, err := setup.Run(ctx, cfg)
+		if opts.Install != nil {
+			*opts.Install = installForm(report)
 		}
-		return 0, nil
+		return report.Exit, err
 	case "plugin full", "plugin off":
 		if err := setup.HandPlugin(ctx, cfg, name == "plugin full"); err != nil {
 			if errors.Is(err, setup.ErrNoTerminal) {
@@ -110,6 +124,26 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 		return api.ExitError, err
 	}
 	return 0, nil
+}
+
+// installForm is the JSON answer of an install.
+func installForm(r setup.Report) cli.InstallForm {
+	text := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	f := cli.InstallForm{Outcome: r.Outcome, Message: r.Message, Version: r.Version, From: text(r.From), Stage: text(r.Stage),
+		Code: text(r.Code), Detail: text(r.Detail), Log: text(r.Log), Entry: text(r.Entry),
+		Extensions: []console.InstallExtension{}, NotOnline: []console.InstallNotOnline{}}
+	for _, e := range r.Extensions {
+		f.Extensions = append(f.Extensions, console.InstallExtension{Name: e.Name, Version: e.Version, Reason: strings.Join(e.Problems, "; ")})
+	}
+	for _, n := range r.NotOnline {
+		f.NotOnline = append(f.NotOnline, console.InstallNotOnline(n))
+	}
+	return f
 }
 
 // lastLine passes what is written on to w, but for the last whole line,
@@ -192,7 +226,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
-	set := settingsOrDefaults(lay, nil)
+	set := installSettings(lay)
 	addWait := folders.AddWait(set)
 	hostname, _ := os.Hostname()
 	return setup.Config{
@@ -201,6 +235,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write, WriteMarket: plugin.WriteMarket,
 		Claude: func(exe string, env []string) (claudecli.Claude, error) { return claudecli.New(exe, env, clk, nil) },
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(),
-		TerminalLookPath: proc.TerminalLookPath,
+		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
+		KeeperProcs: func() setup.KeeperProcs { return keeperProcs(lay) },
 	}, nil
 }

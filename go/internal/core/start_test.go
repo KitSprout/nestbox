@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 )
 
 func TestAWardenOnADatabaseForANewerReaderManagesNothingAndSaysWhy(t *testing.T) {
@@ -80,8 +81,8 @@ func TestAWardenOnAnEarlierBuildsDatabaseManagesNothingAndSaysWhatToDo(t *testin
 		t.Fatal("a module started")
 	}
 	r := h.Call(coretest.Terminal(), true, coredecl.OpList, nil)
-	if r.OK || r.Error.Code != "database_older" ||
-		!strings.HasSuffix(r.Error.Message, "run 'nestbox uninstall --purge', then 'nestbox install'") {
+	if r.OK || r.Error.Code != "data_too_old" || !strings.Contains(r.Error.Message, "nestbox 1.0.0") ||
+		!strings.Contains(r.Error.Message, "no release converts this data") || !strings.Contains(r.Error.Where, h.Layout.Data) || strings.Contains(r.Error.Error(), "purge") {
 		t.Fatalf("answer %+v", r)
 	}
 	h.Keeper.Hello()
@@ -89,8 +90,46 @@ func TestAWardenOnAnEarlierBuildsDatabaseManagesNothingAndSaysWhatToDo(t *testin
 	if _, ok := h.Keeper.Last("set_state"); ok {
 		t.Fatal("a desired state was sent")
 	}
-	if len(h.Logs.Find("core", "core.start", "database_older", "")) != 1 {
+	if len(h.Logs.Find("core", "core.start", "data_too_old", "")) != 1 {
 		t.Fatal("not logged once")
+	}
+}
+
+// Data that this version would have to convert: it manages nothing until a
+// switch has converted it, and says who wrote the data, which version runs and
+// what to do.
+func TestAWardenOnDataOfAnEarlierFormManagesNothingAndSaysWhatToDo(t *testing.T) {
+	t.Parallel()
+	h := coretest.New(t, coretest.Options{Version: "0.5.0", Reader: 2, Before: func(lay layout.Layout) {
+		coretest.PlantJournal(t, lay, journalOf(switchlog.KindConversion, switchlog.CallerUpdate, switchlog.StageStart))
+		db, err := store.Open(lay, store.Options{Reader: 1, Version: "0.4.1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+	}})
+	for _, c := range []core.Caller{coretest.Terminal(), coretest.ToolOf("entry", "cse_1"), coretest.HookOf("entry", "cse_1", "Stop")} {
+		r := h.Call(c, false, coredecl.OpList, nil)
+		if r.OK || r.Error.Code != "database_older" {
+			t.Fatalf("%s: %+v", c.Class, r)
+		}
+		for _, part := range []string{"nestbox 0.4.1 in form 1", "nestbox 0.5.0 uses form 2", "'nestbox install'"} {
+			if !strings.Contains(r.Error.Error(), part) {
+				t.Errorf("%q lacks %q", r.Error.Error(), part)
+			}
+		}
+	}
+	if _, ok := h.Keeper.Last("hello"); !ok {
+		t.Error("no hello")
+	}
+	if _, ok := h.Keeper.Last("set_state"); ok {
+		t.Error("a desired state was sent")
+	}
+	if c, _ := h.Keeper.Last("switch_canary"); c.Canary == nil || c.Canary.OK || c.Canary.Reason != "database_older" {
+		t.Errorf("the start of the switch: %+v", c.Canary)
+	}
+	if len(h.Logs.Find("core", "core.start", "database_older", "")) != 1 {
+		t.Error("not logged once")
 	}
 }
 

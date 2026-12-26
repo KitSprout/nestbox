@@ -92,11 +92,17 @@ func (u *unraid) install(ctx context.Context, spec Spec) error {
 	if err := fsx.WriteFile(u.envPath(), []byte(u.envFile(spec)), 0o600); err != nil {
 		return err
 	}
+	return u.start(ctx)
+}
+
+// start enables the service, which the control script's minute check goes by,
+// and starts the keeper.
+func (u *unraid) start(ctx context.Context) error {
 	if err := fsx.WriteFile(u.enabledPath(), []byte("enabled\n"), 0o644); err != nil {
 		return err
 	}
 	if out, err := u.cfg.Run(ctx, u.ctl(), "start"); err != nil {
-		return fmt.Errorf("%s start: %v: %s", u.ctl(), err, outText(out))
+		return failed(u.ctl()+" start", out, err)
 	}
 	return nil
 }
@@ -127,7 +133,7 @@ func (u *unraid) running(ctx context.Context) (bool, error) {
 func (u *unraid) restart(ctx context.Context) error {
 	for _, verb := range []string{"stop", "start"} {
 		if out, err := u.cfg.Run(ctx, u.ctl(), verb); err != nil {
-			return fmt.Errorf("%s %s: %v: %s", u.ctl(), verb, err, outText(out))
+			return failed(u.ctl()+" "+verb, out, err)
 		}
 	}
 	return nil
@@ -139,7 +145,7 @@ func (u *unraid) restart(ctx context.Context) error {
 func (u *unraid) restartApart(ctx context.Context) error {
 	ctl := shQuote(u.ctl())
 	if out, err := u.cfg.Apart(ctx, "sh", "-c", ctl+" stop && "+ctl+" start"); err != nil {
-		return fmt.Errorf("%s stop and start: %v: %s", u.ctl(), err, outText(out))
+		return failed(u.ctl()+" stop and start", out, err)
 	}
 	return nil
 }
@@ -148,19 +154,26 @@ func (u *unraid) restartApart(ctx context.Context) error {
 // the keeper.
 func (u *unraid) reload(context.Context, bool) error { return nil }
 
-// remove disables the service first, so that the minute check does not start
-// the keeper again, then stops the keeper and its services.
 func (u *unraid) remove(ctx context.Context) error {
+	if err := u.stop(ctx); err != nil {
+		return err
+	}
+	if err := os.Remove(u.envPath()); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// stop disables the service first, so that the minute check does not start
+// the keeper again, then stops the keeper and its services.
+func (u *unraid) stop(ctx context.Context) error {
 	if err := os.Remove(u.enabledPath()); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	if u.hasCtl() {
 		if out, err := u.cfg.Run(ctx, u.ctl(), "stop"); err != nil {
-			return fmt.Errorf("%s stop: %v: %s", u.ctl(), err, outText(out))
+			return failed(u.ctl()+" stop", out, err)
 		}
-	}
-	if err := os.Remove(u.envPath()); err != nil && !os.IsNotExist(err) {
-		return err
 	}
 	return nil
 }

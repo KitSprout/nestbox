@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
@@ -49,6 +50,25 @@ func (w *world) whoami(session string) sessions.Identity {
 	var id sessions.Identity
 	w.Decode(r, &id)
 	return id
+}
+
+// A command that a session runs gets the same answer as the session's tool.
+func TestACommandRunByASessionLearnsWhichSessionItIs(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.330", nil)
+	w.Signal("web", "cse_a", "SessionStart", map[string]string{"transcript_path": w.transcript("cse_a", userLine)})
+	command := coretest.Other()
+	command.RunFolder, command.RunSession = "web", "cse_a"
+	var got sessions.Identity
+	w.Decode(w.Call(command, false, sessions.OpWhoami, nil), &got)
+	if want := w.whoami("cse_a"); got.ID != "cse_a" || got.Folder != "web" || got.Address == nil || *got.Address != *want.Address {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+	for _, c := range []core.Caller{coretest.Terminal(), coretest.Other()} {
+		if r := w.Call(c, true, sessions.OpWhoami, nil); r.OK || r.Error.Code != api.CodeNotAllowed {
+			t.Errorf("%s outside a session: %+v", c.Class, r)
+		}
+	}
 }
 
 func (w *world) entry(id string) sessions.Entry {

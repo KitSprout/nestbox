@@ -231,7 +231,10 @@ func Gather(src Source) ([]Entry, []string) {
 	}
 	settingsMask := func(b []byte) ([]byte, error) { t, err := MaskSecrets(string(b)); return []byte(t), err }
 	file("status.json", lay.StatusJSON(), nil)
-	file("keeper-state.json", lay.KeeperState(), maskEnv)
+	file("keeper.json", lay.KeeperFile(), maskEnv)
+	if _, err := os.Stat(lay.KeeperState()); err == nil { // of a version before this one's form
+		file("keeper-state.json", lay.KeeperState(), maskEnv)
+	}
 	file("settings/host.toml", lay.HostSettings(), settingsMask)
 	file("settings/folders.toml", lay.FolderSettings(), settingsMask)
 	file("settings/rules.toml", lay.RulesSettings(), settingsMask)

@@ -145,9 +145,9 @@ func newWorld(t *testing.T, o opt) *world {
 		folders = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
 	}
 	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, Before: func(l layout.Layout) {
-		write(t, l.HostSettings(), "schema = 1\n"+o.settings)
-		write(t, l.FolderSettings(), "schema = 1\n"+folders)
-		write(t, l.RulesSettings(), "schema = 1\n"+o.rules)
+		write(t, l.HostSettings(), "schema = 2\n"+o.settings)
+		write(t, l.FolderSettings(), "schema = 2\n"+folders)
+		write(t, l.RulesSettings(), "schema = 2\n"+o.rules)
 	}}, w, m)
 	w.h, w.m = h, m
 	if _, err := w.c.SettingsFiles().Reload(); err != nil {
@@ -170,7 +170,7 @@ func write(t *testing.T, path, text string) {
 // settings rewrites a settings file and reloads.
 func (w *world) settings(path func() string, body string) {
 	w.t.Helper()
-	write(w.t, path(), "schema = 1\n"+body)
+	write(w.t, path(), "schema = 2\n"+body)
 	if _, err := w.c.SettingsFiles().Reload(); err != nil {
 		w.t.Fatal(err)
 	}

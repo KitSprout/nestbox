@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,8 +18,11 @@ import (
 )
 
 // The copies in state/backups: one a day, of which the newest dbBackupsKept
-// stay, and the one before the newest conversion. Each name carries the UTC
-// time it was written, which orders them.
+// stay, and the one from when the tables last changed: before what only adds to
+// them, after a conversion. Each name carries the UTC
+// time it was written, which orders them. The folders beside them, each the
+// copy of all stored data that a switch of versions made before a conversion,
+// are none of the store's.
 const (
 	dbBackupsKept    = 3
 	dailyPrefix      = "daily-"
@@ -54,13 +58,14 @@ func (d *DB) BackupIfDue() error {
 	return pruneCopies(d.backups, dailyPrefix, dbBackupsKept)
 }
 
-// conversionCopy writes the copy before a conversion and removes older ones.
+// conversionCopy writes the copy before the tables change and removes older
+// ones.
 func (d *DB) conversionCopy() error {
 	name := conversionPrefix + d.stamp() + copySuffix
 	if err := d.vacuumInto(filepath.Join(d.backups, name)); err != nil {
 		return err
 	}
-	d.opts.Log.Info("store.copy", "a copy of the database was written before a conversion", "file", name)
+	d.opts.Log.Info("store.copy", "a copy of the database was written before its tables change", "file", name)
 	return pruneCopies(d.backups, conversionPrefix, 1)
 }
 
@@ -126,13 +131,27 @@ func copyTime(p string) time.Time {
 	return time.Time{}
 }
 
-// restore puts the newest copy it can read in place of a damaged or missing
-// database, or leaves no file, so a new one is made. A damaged file is moved
+// restore puts the newest whole copy in place of a damaged or missing
+// database, or leaves no file, so a new one is made. A copy of an earlier form
+// is not put in place unless that is accepted: it is an *OlderError, and what
+// is there stays; so it does where older says that the settings are of an earlier
+// form. A damaged file is moved
 // aside first, with its -wal and -shm under the same time, so what was
 // committed but not yet checkpointed is kept with it; a file that cannot be
 // moved aside is an error and nothing is written over it.
-func restore(path, dir string, o Options, cause Cause, side map[string]string) (Recovery, error) {
+func restore(path, dir string, o Options, cause Cause, side map[string]string, older *OlderError) (Recovery, error) {
 	rec := Recovery{Kind: StartedEmpty, Cause: cause}
+	c, found := newestCopy(dir, o.Reader)
+	if found && !o.AcceptOlder {
+		if err := guard(c.rows, o.Reader); err != nil {
+			putSideLinksBack(path, side, cause)
+			return rec, err
+		}
+	}
+	if older != nil {
+		putSideLinksBack(path, side, cause)
+		return rec, older
+	}
 	if cause == Corrupt {
 		kept := path + ".corrupt-" + o.Clock.Now().UTC().Format(stampFormat)
 		if err := os.Rename(path, kept); err != nil {
@@ -141,7 +160,7 @@ func restore(path, dir string, o Options, cause Cause, side map[string]string) (
 		}
 		for _, suffix := range sideSuffixes {
 			from := path + suffix
-			if l, ok := side[suffix]; ok { // the file as it was before SQLite opened it
+			if l := side[suffix]; l != "" { // the file as it was before SQLite opened it
 				from = l
 				_ = os.Remove(path + suffix)
 			}
@@ -154,41 +173,53 @@ func restore(path, dir string, o Options, cause Cause, side map[string]string) (
 	for _, suffix := range sideSuffixes { // a stale -wal must not join the restored or new database
 		_ = os.Remove(path + suffix)
 	}
-	copies, _ := listCopies(dir)
-	for _, c := range copies {
-		if !usableCopy(c, o.Reader) {
-			continue
-		}
-		b, err := os.ReadFile(c)
-		if err != nil {
-			continue
-		}
-		if err := fsx.WriteFile(path, b, layout.FileMode); err != nil {
-			return rec, err
-		}
-		rec.Kind, rec.From = Restored, filepath.Base(c)
+	if !found {
 		return rec, nil
 	}
+	b, err := os.ReadFile(c.path)
+	if err != nil {
+		return rec, err
+	}
+	if err := fsx.WriteFile(path, b, layout.FileMode); err != nil {
+		return rec, err
+	}
+	rec.Kind, rec.From = Restored, filepath.Base(c.path)
 	return rec, nil
 }
 
-// usableCopy: the copy reads, passes the integrity check and was not
-// written for a newer reader.
-func usableCopy(p string, reader int) bool {
+// wholeCopy is a copy that reads and passes the integrity check, with its
+// schema rows.
+type wholeCopy struct {
+	path string
+	rows map[string]schemaRow
+}
+
+// newestCopy finds the newest whole copy that is of no later form than reader.
+func newestCopy(dir string, reader int) (wholeCopy, bool) {
+	copies, _ := listCopies(dir)
+	for _, p := range copies {
+		if rows, ok := readCopy(p); ok && formOf(rows) <= reader {
+			return wholeCopy{p, rows}, true
+		}
+	}
+	return wholeCopy{}, false
+}
+
+// readCopy reads a copy's schema rows; ok is false for one that is not whole.
+func readCopy(p string) (rows map[string]schemaRow, ok bool) {
 	if fi, err := os.Stat(p); err != nil || fi.Size() == 0 { // SQLite takes an empty file for a database
-		return false
+		return nil, false
 	}
 	s, err := openSQL("file:" + p + "?mode=ro&immutable=1")
 	if err != nil {
-		return false
+		return nil, false
 	}
 	defer s.Close()
-	var res string
-	if err := s.QueryRow("PRAGMA quick_check").Scan(&res); err != nil || res != "ok" {
-		return false
+	if quickCheck(s) != nil {
+		return nil, false
 	}
-	rows, err := readSchema(s)
-	return err == nil && guard(rows, reader) == nil
+	rows, err = readSchema(s)
+	return rows, err == nil && len(rows) > 0
 }
 
 // errIntegrity: the integrity check ran and found damage.
@@ -230,15 +261,18 @@ func damaged(err error) bool {
 var sideSuffixes = []string{"-wal", "-shm"}
 
 // linkSideFiles hard-links the database's -wal and -shm to <path>.open-wal
-// and <path>.open-shm and returns the links made, by suffix. Where links
-// cannot be made the files are not kept, and the open goes on.
+// and <path>.open-shm and returns the links made, by suffix; "" stands for a
+// file that is there and could not be linked. Such a file is not kept, and the
+// open goes on.
 func linkSideFiles(path string) map[string]string {
 	out := map[string]string{}
 	for _, suffix := range sideSuffixes {
 		l := path + ".open" + suffix
 		_ = os.Remove(l)
-		if os.Link(path+suffix, l) == nil {
+		if err := os.Link(path+suffix, l); err == nil {
 			out[suffix] = l
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			out[suffix] = ""
 		}
 	}
 	return out
@@ -246,7 +280,25 @@ func linkSideFiles(path string) map[string]string {
 
 func dropSideLinks(side map[string]string) {
 	for _, l := range side {
-		_ = os.Remove(l)
+		if l != "" {
+			_ = os.Remove(l)
+		}
+	}
+}
+
+// putSideLinksBack leaves a damaged database's -wal and -shm as they were
+// before SQLite opened it.
+func putSideLinksBack(path string, side map[string]string, cause Cause) {
+	if cause != Corrupt {
+		return
+	}
+	for _, suffix := range sideSuffixes {
+		if l, was := side[suffix]; l != "" {
+			_ = os.Rename(l, path+suffix)
+			_ = os.Remove(l) // still there where both are the same file
+		} else if !was {
+			_ = os.Remove(path + suffix)
+		}
 	}
 }
 

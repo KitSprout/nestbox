@@ -28,7 +28,7 @@ func TestARerunKeepsTheHostNameTheUserChose(t *testing.T) {
 	m := newHost(t, layout.Linux)
 	m.cfg.HostName = "studio-2"
 	m.mustRun()
-	if err := os.WriteFile(m.lay.HostSettings(), []byte("schema = 1\nhost_name = \"kitchen\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(m.lay.HostSettings(), []byte("schema = 2\nhost_name = \"kitchen\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m.cfg.HostName = "other-host"
@@ -45,7 +45,7 @@ func TestInstallLeavesAHostNameTheFileAlreadyHas(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(m.lay.HostSettings()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(m.lay.HostSettings(), []byte("schema = 1\nhost_name = \"kitchen\"\n\n[usage]\nrecord = true\n"), 0o600); err != nil {
+	if err := os.WriteFile(m.lay.HostSettings(), []byte("schema = 2\nhost_name = \"kitchen\"\n\n[usage]\nrecord = true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m.cfg.HostName = "studio-2"

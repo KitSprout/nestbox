@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "id": "sw-20270302T141007Z-0.5.0",
+  "caller": "update",
+  "kind": "conversion",
+  "from": "0.4.1",
+  "to": "0.5.0",
+  "stage": "keeper",
+  "since": {
+    "backup": "2027-03-02T14:10:07Z",
+    "convert": "2027-03-02T14:10:12Z",
+    "keeper": "2027-03-02T14:10:15Z"
+  },
+  "on_failure": "return",
+  "set": "set-20270302T141007Z-0.4.1",
+  "extensions": [
+    {
+      "name": "notes",
+      "version": "1.2.0",
+      "problems": ["interface 1 is not served by this version"]
+    }
+  ],
+  "asked_by": {
+    "type": "session",
+    "folder": "web",
+    "session": "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10",
+    "address": "mini/web/2"
+  },
+  "driver": {
+    "pid": 812,
+    "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2291"
+  }
+}

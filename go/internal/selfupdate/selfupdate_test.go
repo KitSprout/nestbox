@@ -27,6 +27,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
+	"nestbox/internal/switchlog"
 )
 
 // world stands in for the modules that own the busy fact and read the
@@ -38,6 +39,10 @@ type world struct {
 	plugin   string            // the nestbox version whose plugin the launch specs name, if any
 	missing  map[string]string // why a folder's launch spec cannot be built
 	busy     bool              // the folders are busy at the warden's start
+	were     []string          // the folders whose services were online when the switch began
+	sessions []string          // the folders with an open session
+	held     []string          // the folders held at the warden's start
+	gone     []string          // the folders whose path is not there
 }
 
 func (*world) Name() string       { return "world" }
@@ -57,6 +62,16 @@ func (w *world) Start(c core.Core) error {
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, f, w.busy))
 	}
+	for _, f := range w.sessions {
+		c.Publish(facts.SetSession("cse_"+f, &facts.Session{ID: "cse_" + f, Folder: f}))
+	}
+	for _, f := range w.held {
+		c.Services().Hold(f, "test")
+	}
+	for _, f := range w.gone {
+		c.Publish(facts.SetPathPresent(f, false))
+	}
+	c.Contribute(core.OnlineReader(func() []string { return w.were }))
 	if w.update != "" {
 		w.set(w.update)
 	}
@@ -90,6 +105,12 @@ type setup struct {
 	plugin  string // the version whose plugin the services start with
 	folders []string
 	laptop  bool // the host's clock is one whose host can sleep
+	journal *switchlog.Journal
+	were    []string // online, with an open session, when the switch began
+	held    []string // held at the warden's start
+	off     []string // turned off
+	gone    []string // without their path
+	missing string   // the folder whose launch spec cannot be built
 }
 
 // script is a stand-in executable of a version; readVer below reads it.
@@ -118,12 +139,20 @@ func newEnv(t *testing.T, s setup) *env {
 	m := New(WithSite(site.URL, fakerelease.NestboxRepo, site.Pub, site.Client()))
 	m.readVer = fakeReadVer
 	m.readWords = func(context.Context, clock.Clock, string) ([]string, error) { return []string{"status", "notes"}, nil }
-	w := &world{update: s.update, plugin: s.plugin, missing: map[string]string{}}
+	w := &world{update: s.update, plugin: s.plugin, missing: map[string]string{}, were: s.were, sessions: s.were, held: s.held, gone: s.gone}
+	if s.missing != "" {
+		w.missing[s.missing] = "the login shell is not read yet"
+	}
 	folders := s.folders
 	if folders == nil {
 		folders = []string{"a"}
 	}
-	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Env: s.env, HostClock: s.laptop}, w, m)
+	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Disabled: s.off, Env: s.env, HostClock: s.laptop,
+		Before: func(lay layout.Layout) {
+			if s.journal != nil {
+				coretest.PlantJournal(t, lay, s.journal)
+			}
+		}}, w, m)
 	return &env{Harness: h, m: m, w: w, site: site}
 }
 

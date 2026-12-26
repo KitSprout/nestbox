@@ -232,6 +232,14 @@ func (k *keeper) startTrialWatchdog() {
 	if t == nil || t.Version != k.cfg.Version || t.Stable {
 		return
 	}
+	k.watchHealth(t.Version, t.Attempts)
+}
+
+// watchHealth ends a new keeper of version ver that has answered no health in
+// time: startTrialWatchdog's, and that of the start check of a switch
+// (switchstart.go).
+func (k *keeper) watchHealth(ver string, attempt int) {
+	k.stopTrialWatchdog()
 	d := scaled(keeperTrialHealthWithin, k.cfg.TimerScale)
 	timer := k.clk.NewTimer(d)
 	stop := make(chan struct{})
@@ -240,7 +248,6 @@ func (k *keeper) startTrialWatchdog() {
 	if exit == nil {
 		exit = os.Exit
 	}
-	ver, attempt := t.Version, t.Attempts
 	go func() {
 		select {
 		case <-stop:
@@ -259,6 +266,12 @@ func (k *keeper) startTrialWatchdog() {
 		}
 		k.log.Warn("keeper.trial.watchdog", "no_health", "The new keeper on trial answered no health in time: exiting, so that the system service manager starts bin/nestbox.",
 			"version", ver, "within", d, "attempt", attempt)
+		// Its services do not stay behind: not every system service manager ends
+		// them, and the keeper that starts next may be of a version that does not
+		// know them.
+		for _, pgid := range k.groups.end(func(pgid int) { _ = k.procs.KillGroup(pgid, syscall.SIGKILL) }) {
+			waitGroupGone(k.os, pgid, groupGoneWait)
+		}
 		exit(1)
 	}()
 }
@@ -331,7 +344,7 @@ func (k *keeper) onUpgradeKeeper(m ipc.Message, ack func(error)) {
 	t.Exe, t.From, t.Start = m.Exe, k.cfg.Version, k.clk.Now()
 	t.Attempts++
 	k.st.KeeperTrial = t
-	if err := saveState(k.cfg.Layout.KeeperState(), k.st); err != nil {
+	if err := saveState(k.cfg.Layout.KeeperFile(), k.st); err != nil {
 		k.st.KeeperTrial = prev
 		err = logx.Code(fmt.Errorf("the trial record could not be saved: %w", err), "state_write_failed")
 		log.WarnErr("keeper.upgrade", err, "The keeper upgrade is refused.")
@@ -400,11 +413,7 @@ func (k *keeper) replaceSelf(ctx context.Context) error {
 	_, err := k.checkVersionFile(t.Exe, t.Version)
 	if err == nil {
 		k.log.Info("keeper.exec", "Replacing this keeper with the new keeper on trial.", "from", k.cfg.Version, "pid", os.Getpid(), "version", t.Version, "exe", t.Exe)
-		exec := k.cfg.Exec
-		if exec == nil {
-			exec = syscall.Exec
-		}
-		if err = exec(t.Exe, []string{t.Exe, "keeper"}, os.Environ()); err == nil {
+		if err = k.execKeeper(t.Exe); err == nil {
 			return nil // only a test's Exec returns
 		}
 	}

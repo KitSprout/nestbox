@@ -38,8 +38,8 @@ func TestInstallOverAnEarlierBuildsDataRefusesInOneLineThatSaysWhatToDo(t *testi
 		t.Fatalf("install over an earlier build's data: %v", err)
 	}
 	if msg := err.Error(); strings.Contains(msg, "\n") ||
-		!strings.HasSuffix(msg, "run 'nestbox uninstall --purge', then 'nestbox install'") {
-		t.Errorf("the error is not one line ending in what to do: %q", msg)
+		!strings.Contains(msg, "no release converts this data") || strings.Contains(msg, "purge") {
+		t.Errorf("the error is not one line that says how it stands: %q", msg)
 	}
 }
 

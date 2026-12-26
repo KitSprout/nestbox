@@ -10,6 +10,7 @@ import (
 // The help of a command that heads others says which of them take options of
 // their own, and where those are.
 func TestACommandsHelpMarksTheCommandsUnderItThatTakeOptions(t *testing.T) {
+	t.Parallel()
 	d := decl.New("test")
 	d.Noun("things", "Things.")
 	d.Op(decl.Op{Name: "things", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}})

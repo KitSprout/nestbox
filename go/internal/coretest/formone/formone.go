@@ -1,0 +1,173 @@
+// Package formone makes the stored data of a host as the last release of its
+// first form left it, for the tests of the conversion and of a switch from that
+// release. This program writes the second form only, so what it cannot be made
+// to write is made here.
+package formone
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/decl"
+	"nestbox/internal/layout"
+	"nestbox/internal/store"
+)
+
+// Version is the last release of form 1.
+const Version = "0.4.1"
+
+// Migrations is how far each module's tables were in that release.
+var Migrations = map[string]int{"events": 3, "core": 3, "changes": 2, "folders": 1, "sessions": 4, "claudever": 4,
+	"launch": 1, "selfupdate": 3, "online": 6, "login": 2, "usage": 2, "backup": 1, "blocked": 1, "inbox": 2, "reports": 1, "setup": 1}
+
+// Open makes the empty database of that release in lay, which has none, with
+// the tables that decls declare. The caller closes it.
+func Open(t testing.TB, lay layout.Layout, clk clock.Clock, decls []*decl.Decl) *store.DB {
+	t.Helper()
+	db, err := store.Open(lay, store.Options{Reader: 1, Version: Version, Clock: clk, SettingsMayPrecede: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mods []store.Module
+	for _, d := range decls {
+		if n := Migrations[d.Module()]; n > 0 {
+			mods = append(mods, store.Module{Name: d.Module(), Migrations: d.Migrations()[:n]})
+		}
+	}
+	if len(mods) != len(Migrations) {
+		t.Fatalf("%d modules with tables, of %d", len(mods), len(Migrations))
+	}
+	if err := db.Migrate(mods...); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// Rewrite brings the stored data of lay, which no process has open, back to
+// form 1: the rows of the database in the tables of then, and the settings
+// files with their confirmed copies.
+func Rewrite(t testing.TB, lay layout.Layout, clk clock.Clock, decls []*decl.Decl) {
+	t.Helper()
+	aside := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+	old := Open(t, aside, clk, decls)
+	if err := copyRows(old, lay.DB()); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(aside.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, side := range []string{"-wal", "-shm"} {
+		if err := os.Remove(lay.DB() + side); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(lay.DB(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{filepath.Dir(lay.HostSettings()), lay.Confirmed()} {
+		files, err := filepath.Glob(filepath.Join(dir, "*.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(f, bytes.Replace(b, []byte("schema = 2"), []byte("schema = 1"), 1), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// copyRows copies every row of the database at path into db, of each table the
+// columns that both have.
+func copyRows(db *store.DB, path string) error {
+	from, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		return err
+	}
+	defer from.Close()
+	return db.Tx(context.Background(), func(tx *store.Tx) error {
+		if _, err := tx.Exec(`PRAGMA defer_foreign_keys = 1`); err != nil { // the tables come in no order
+			return err
+		}
+		tables, err := texts(tx.Tx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'schema'`)
+		if err != nil {
+			return err
+		}
+		for _, table := range tables {
+			to, err := texts(tx.Tx, `SELECT name FROM pragma_table_info(?)`, table)
+			if err != nil {
+				return err
+			}
+			has, err := texts(from, `SELECT name FROM pragma_table_info(?)`, table)
+			if err != nil {
+				return err
+			}
+			cols := slices.DeleteFunc(to, func(c string) bool { return !slices.Contains(has, c) })
+			if err := copyTable(tx, from, table, cols); err != nil {
+				return fmt.Errorf("%s: %w", table, err)
+			}
+		}
+		_, err = tx.Exec(`UPDATE changes_snapshots SET content = replace(content, 'schema = 2', 'schema = 1')`)
+		return err
+	})
+}
+
+func copyTable(tx *store.Tx, from *sql.DB, table string, cols []string) error {
+	rows, err := from.Query(`SELECT ` + strings.Join(cols, ", ") + ` FROM ` + table)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	insert := fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s)`, table, strings.Join(cols, ", "),
+		strings.TrimSuffix(strings.Repeat("?, ", len(cols)), ", "))
+	vals, at := make([]any, len(cols)), make([]any, len(cols))
+	for i := range vals {
+		at[i] = &vals[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(at...); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(insert, vals...); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+func texts(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, query string, args ...any) ([]string, error) {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
