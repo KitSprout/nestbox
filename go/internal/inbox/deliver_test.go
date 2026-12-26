@@ -19,6 +19,7 @@ const subscribeMessages = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscri
 	"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
 
 func TestAFolderMessageGoesInFullToTheFirstSessionToStartATurnAndIsNotClaimed(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: subscribeMessages})
 	w.open("a", "notes", "1")
 	w.open("b", "notes", "2")
@@ -44,6 +45,7 @@ func TestAFolderMessageGoesInFullToTheFirstSessionToStartATurnAndIsNotClaimed(t 
 }
 
 func TestWithoutASubscriptionNothingIsBroughtInAndTheSenderIsToldItWaits(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
@@ -60,6 +62,7 @@ func TestWithoutASubscriptionNothingIsBroughtInAndTheSenderIsToldItWaits(t *test
 }
 
 func TestAMessageTheHookDoesNotReportDeliveredIsUnreadAgainAfterTheWait(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: subscribeMessages})
 	w.open("a", "notes", "1")
 	w.open("b", "notes", "2")
@@ -82,6 +85,7 @@ func TestAMessageTheHookDoesNotReportDeliveredIsUnreadAgainAfterTheWait(t *testi
 }
 
 func TestADirectSubscriptionTakesOnlyWhatIsSentToTheSessionItself(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [\"direct\"]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
 	w.open("a", "notes", "1")
@@ -98,6 +102,7 @@ func TestADirectSubscriptionTakesOnlyWhatIsSentToTheSessionItself(t *testing.T) 
 }
 
 func TestANoticeIsOneLineWithCountAndSendersOnceAndLeavesTheMessageUnread(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"message\", do = \"notice\" }]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
 	w.open("a", "notes", "1")
@@ -121,6 +126,7 @@ func TestANoticeIsOneLineWithCountAndSendersOnceAndLeavesTheMessageUnread(t *tes
 }
 
 func TestASubscriptionAtStartBringsMessagesIntoANewSessionOnly(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"message\", when = \"start\" }]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
 	w.open("a", "notes", "1")
@@ -133,6 +139,7 @@ func TestASubscriptionAtStartBringsMessagesIntoANewSessionOnly(t *testing.T) {
 }
 
 func TestFromAndLabelNarrowATableAndAnEventCodeTakesNoMessage(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n" +
 		"subscribe = [{ from = \"web\", label = \"urgent\" }, { code = \"disk_low\" }]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"})
@@ -150,6 +157,7 @@ func TestFromAndLabelNarrowATableAndAnEventCodeTakesNoMessage(t *testing.T) {
 }
 
 func TestEachMessageIsCutAndTheTurnsTextBoundedTheRestCountedAndWaiting(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: subscribeMessages})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
@@ -171,6 +179,7 @@ func TestEachMessageIsCutAndTheTurnsTextBoundedTheRestCountedAndWaiting(t *testi
 }
 
 func TestTheEntryWithSenderOnlySeesSendersAndCountsUntilTheUserAsksAndOffTheMessage(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n[entry]\nsender_only = true\n"})
 	w.open("e", "entry", "1")
 	w.open("s", "web", "1")
@@ -197,6 +206,7 @@ func TestTheEntryWithSenderOnlySeesSendersAndCountsUntilTheUserAsksAndOffTheMess
 }
 
 func TestTheEntryGetsMessagesForTheHostAndUntargetedOnesThatFallToIt(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[entry]\nsubscribe = [\"messages\"]\n"})
 	w.open("e", "entry", "1")
 	w.open("s", "web", "1")
@@ -208,6 +218,7 @@ func TestTheEntryGetsMessagesForTheHostAndUntargetedOnesThatFallToIt(t *testing.
 }
 
 func TestNoTextIsBroughtIntoASessionOpenedByHand(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: subscribeMessages})
 	w.open("s", "web", "1")
 	w.mustSend("s", "notes", "x")
@@ -217,6 +228,7 @@ func TestNoTextIsBroughtIntoASessionOpenedByHand(t *testing.T) {
 }
 
 func TestAnEventSubscriptionAtATurnBringsAnOpenActionEventOnceAndNotAClosedOne(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"event\", code = \"test_action\" }]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
 	w.open("a", "notes", "1")
@@ -239,6 +251,7 @@ func TestAnEventSubscriptionAtATurnBringsAnOpenActionEventOnceAndNotAClosedOne(t
 }
 
 func TestAnEventThatDidNotFitAtATurnIsStillBroughtInAtALaterTurn(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n" +
 		"subscribe = [{ kind = \"event\", code = \"test_action\" }, { kind = \"message\", do = \"notice\" }]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
@@ -255,6 +268,7 @@ func TestAnEventThatDidNotFitAtATurnIsStillBroughtInAtALaterTurn(t *testing.T) {
 }
 
 func TestASessionsOwnSubscriptionAddsToItsFolderAndEndsWithIt(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("b", "notes", "2")
@@ -300,6 +314,7 @@ func TestASessionsOwnSubscriptionAddsToItsFolderAndEndsWithIt(t *testing.T) {
 // A stop and start of the service ends the session and resumes it: what
 // it subscribed to itself still acts.
 func TestASessionsOwnSubscriptionOutlivesARestartOfItsService(t *testing.T) {
+	t.Parallel()
 	w := ownSubscriber(t)
 	w.stop("a")
 	if r, _ := w.send("s", "box/notes/1", "while it is stopped"); r.Delivery != inbox.DeliveryWaits {
@@ -319,6 +334,7 @@ func TestASessionsOwnSubscriptionOutlivesARestartOfItsService(t *testing.T) {
 // Each session's items end by its own end: that of one leaves those of a
 // running one and of one that ended later.
 func TestTheEndOfOneSessionLeavesTheOwnSubscriptionsOfOthers(t *testing.T) {
+	t.Parallel()
 	w := ownSubscriber(t)
 	for _, id := range []string{"b", "c"} {
 		w.open(id, "notes", id)
@@ -346,6 +362,7 @@ func TestTheEndOfOneSessionLeavesTheOwnSubscriptionsOfOthers(t *testing.T) {
 }
 
 func TestASessionsOwnSubscriptionEndsWhenTheSessionCannotComeBack(t *testing.T) {
+	t.Parallel()
 	for name, over := range map[string]func(w *world){
 		"four hours after its end": func(w *world) { w.stop("a"); w.h.Advance(4 * time.Hour) },
 		"archived after its end":   func(w *world) { w.stop("a"); w.end("a") },
@@ -368,6 +385,7 @@ func TestASessionsOwnSubscriptionEndsWhenTheSessionCannotComeBack(t *testing.T) 
 
 // The warden judges by the session's record what ended while it was down.
 func TestTheWardenKeepsAtItsStartOnlyTheOwnSubscriptionsOfSessionsThatCanComeBack(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		ago  time.Duration
 		gone bool
@@ -407,6 +425,7 @@ func ownSubscriber(t *testing.T) *world {
 }
 
 func TestTheHooksReportComesFromTheHookProgramOnly(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	r := w.h.Call(coretest.Terminal(), true, inbox.OpDelivered, inbox.DeliveredArgs{Event: "UserPromptSubmit"})
 	if r.OK {
@@ -415,6 +434,7 @@ func TestTheHooksReportComesFromTheHookProgramOnly(t *testing.T) {
 }
 
 func TestAtAStartTheMessagesStayWithinTheirShareAndTheCountOfTheRestIsAlwaysGiven(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{1300, 1450, 1550, 1700} {
 		w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"message\", when = \"start\" }]\n" +
 			"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
@@ -433,6 +453,7 @@ func TestAtAStartTheMessagesStayWithinTheirShareAndTheCountOfTheRestIsAlwaysGive
 }
 
 func TestTheSendersTitleIsShownQuotedBesideItsAddress(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: subscribeMessages})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
@@ -453,6 +474,7 @@ func TestTheSendersTitleIsShownQuotedBesideItsAddress(t *testing.T) {
 }
 
 func TestATitleDoesNotKeepAMessageFromBeingGivenAtTheStart(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: strings.Replace(subscribeMessages, `"messages"`, `{ kind = "message", when = "start" }`, 1)})
 	w.open("s", "web", "1")
 	w.title("s", strings.Repeat("\U000e0001", 60))
@@ -468,6 +490,7 @@ func TestATitleDoesNotKeepAMessageFromBeingGivenAtTheStart(t *testing.T) {
 }
 
 func TestATurnTheUserDidNotStartBringsNothingInAndTheUsersNextOneDoes(t *testing.T) {
+	t.Parallel()
 	for name, prompt := range map[string]string{
 		"a subagent's report":        "<agent-message from=\"a1\">\n[Subagent hand-back] done\n</agent-message>",
 		"the end of background work": "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
@@ -496,6 +519,7 @@ func TestATurnTheUserDidNotStartBringsNothingInAndTheUsersNextOneDoes(t *testing
 }
 
 func TestANoticeWaitsForATurnOfTheUsers(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"message\", do = \"notice\" }]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
 	w.open("a", "notes", "1")
@@ -516,6 +540,7 @@ func timed(w *world, more string) string {
 }
 
 func TestAMessageHeldToATimeOfDayComesInAtTheFirstTurnAfterIt(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
 	w.open("a", "notes", "1")
@@ -549,6 +574,7 @@ func TestAMessageHeldToATimeOfDayComesInAtTheFirstTurnAfterIt(t *testing.T) {
 }
 
 func TestAHeldMessageComesInAtEachMatchingItemsMomentOnceDue(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.settings(w.h.Layout.FolderSettings, timed(w, ", when = \"start\""))
 	w.open("a", "notes", "1")
@@ -564,6 +590,7 @@ func TestAHeldMessageComesInAtEachMatchingItemsMomentOnceDue(t *testing.T) {
 }
 
 func TestAMessageWhoseValidityEndsBeforeItsTimeExpiresAndTheListSaysSo(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
 	w.open("a", "notes", "1")
@@ -585,6 +612,7 @@ func TestAMessageWhoseValidityEndsBeforeItsTimeExpiresAndTheListSaysSo(t *testin
 }
 
 func TestAMessageHandedOverWaitsForTheTimeAfterTheHandOver(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
 	w.open("a", "notes", "1")
@@ -611,6 +639,7 @@ func TestAMessageHandedOverWaitsForTheTimeAfterTheHandOver(t *testing.T) {
 }
 
 func TestTheAnswerToAHandOverSaysUntilWhenTheMessageIsHeld(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.settings(w.h.Layout.FolderSettings, timed(w, ""))
 	w.open("s", "web", "1")
@@ -623,6 +652,7 @@ func TestTheAnswerToAHandOverSaysUntilWhenTheMessageIsHeld(t *testing.T) {
 }
 
 func TestTheStepShownIsOfASessionThatIsOpen(t *testing.T) {
+	t.Parallel()
 	const web = "[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
 	notes := func(items string) string {
 		return "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = " + items + "\n" + web
@@ -685,6 +715,7 @@ func TestTheStepShownIsOfASessionThatIsOpen(t *testing.T) {
 }
 
 func TestAnEventIsHeldAtATurnByAnItemForAStartToo(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	clock := w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04")
 	w.settings(w.h.Layout.FolderSettings, "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"event\" }, "+
@@ -700,6 +731,7 @@ func TestAnEventIsHeldAtATurnByAnItemForAStartToo(t *testing.T) {
 }
 
 func TestAnEventAtATurnWaitsForItsTimeOfDay(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	clock := w.h.Clock.Now().Add(2 * time.Hour).In(time.Local).Format("15:04")
 	w.settings(w.h.Layout.FolderSettings, "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{ kind = \"event\", at = \""+clock+"\" }]\n")
@@ -714,6 +746,7 @@ func TestAnEventAtATurnWaitsForItsTimeOfDay(t *testing.T) {
 }
 
 func TestTheAnswerToATimedSubscriptionSaysWhenItsMessagesComeIn(t *testing.T) {
+	t.Parallel()
 	list := func(items string) string {
 		return "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = " + items + "\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
 	}

@@ -188,6 +188,9 @@ func runWarden(ctx context.Context, s wardenSetup) error {
 	if host == "" {
 		host = defaultHostName
 	}
+	if isTestBuild() {
+		log.Info("warden.test_flush", "the tests' own build: whether written files wait for the disk", "files", fsx.Flushes())
+	}
 	mods, standIns := wardenModules(os.Getenv, isTestBuild())
 	if len(standIns) > 0 {
 		log.Info("warden.test_sites", "the tests' own build: stand-in release sites", "modules", strings.Join(standIns, ","))

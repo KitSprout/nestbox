@@ -109,3 +109,19 @@ func bundleNames(t *testing.T, path string) map[string]bool {
 		names[h.Name] = true
 	}
 }
+
+// Test binaries do not wait for the disk to flush what they write; a built
+// program always does.
+func TestABuiltProgramWaitsForTheDisk(t *testing.T) {
+	scenario(t)
+	m := newHost(t, under)
+	m.startSystemService()
+	m.waitStatus()
+	if got := m.logLines("warden.test_flush"); !strings.Contains(got, `"files":true`) {
+		t.Errorf("the built program says of its files: %s", got)
+	}
+	if got := m.logLines("store.open"); !strings.Contains(got, `"synchronous":2`) { // 2 is FULL
+		t.Errorf("the built program says of its database: %s", got)
+	}
+	m.stopSystemService()
+}

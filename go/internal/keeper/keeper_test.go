@@ -840,10 +840,10 @@ func TestSecondKeeperExitsAndKillsNothing(t *testing.T) {
 	}
 }
 
-// A lock held only for a moment does not stop a keeper: a process forked by
-// anything in the same process (a service being started) shares the lock's
-// open file until its exec, so a keeper started right after another one ended
-// can find the lock briefly held. The keeper waits for it and then starts
+// A lock held only for a moment does not stop a keeper: a process that a keeper
+// forked (a service being started) shares the lock's open file until its exec,
+// so a keeper started right after another one was killed can find the lock
+// briefly held. The keeper waits for it and then starts
 // normally.
 func TestKeeperWaitsForABrieflyHeldLock(t *testing.T) {
 	t.Parallel()
@@ -1018,7 +1018,7 @@ func TestARestartDuringAStopInterruptsTheServiceOnce(t *testing.T) {
 	h.hello()
 	// Each interrupt is counted and the script goes on until the gate file
 	// exists; a beat after every pause shows the shell has run any trap due.
-	sp := shSpec("a", "trap 'echo i >> "+ints+"' INT; echo v >> "+file+"; while [ ! -f "+gate+" ]; do sleep 0.05; echo b >> "+beats+"; done; rm -f "+gate+"; exit 0")
+	sp := shSpec("a", "trap 'echo i >> "+ints+"' INT; echo v >> "+file+"; while [ ! -f "+gate+" ]; do sleep 0.01; echo b >> "+beats+"; done; rm -f "+gate+"; exit 0")
 	h.setState("1", []ipc.LaunchSpec{sp}, nil)
 	first := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, file, 1)
