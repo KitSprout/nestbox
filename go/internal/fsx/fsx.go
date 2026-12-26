@@ -298,9 +298,9 @@ func TryLock(path string) (release func(), err error) {
 }
 
 // LockWithin is TryLock tried again for up to d while the lock is held. A
-// lock taken for a moment stays held a little longer while a process that
-// forked meanwhile has not yet started its program; waiting a little tells
-// that apart from a holder that keeps it.
+// lock whose holder was killed stays held a little longer while a process that
+// it forked has not yet started its program; waiting a little tells that apart
+// from a holder that keeps it.
 func LockWithin(ctx context.Context, clk clock.Clock, path string, d time.Duration) (release func(), err error) {
 	deadline := clk.Now().Add(d)
 	for {

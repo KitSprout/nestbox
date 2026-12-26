@@ -23,7 +23,6 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/resources"
-	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
 
@@ -190,7 +189,7 @@ func runWarden(ctx context.Context, s wardenSetup) error {
 		host = defaultHostName
 	}
 	if isTestBuild() {
-		log.Info("warden.test_flush", "the tests' own build waits for the disk as the released one", "files", fsx.Flushes(), "database", store.Synchronous())
+		log.Info("warden.test_flush", "the tests' own build: whether written files wait for the disk", "files", fsx.Flushes())
 	}
 	mods, standIns := wardenModules(os.Getenv, isTestBuild())
 	if len(standIns) > 0 {

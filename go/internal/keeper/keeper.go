@@ -188,10 +188,9 @@ func Run(ctx context.Context, cfg Config) error {
 var ErrKeeperRunning = errors.New("another keeper is already running")
 
 // lock takes run/keeper.lock, waiting up to keeperLockWait while it is held:
-// a lock belongs to the open file, and a process forked by anything in the
-// same process shares that file until its exec (which macOS can delay by
-// seconds under load), so a lock released by a keeper that just ended can
-// stay held for a moment. A second keeper started while one runs gives up.
+// a lock belongs to the open file, and a process that a keeper forked shares
+// that file until its exec (which macOS can delay by seconds under load), so
+// the lock of a keeper that was killed can stay held for a moment. A second keeper started while one runs gives up.
 func (k *keeper) lock(ctx context.Context) (func(), error) {
 	path := k.cfg.Layout.KeeperLock()
 	release, err := fsx.LockWithin(ctx, k.clk, path, keeperLockWait)

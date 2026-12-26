@@ -840,10 +840,10 @@ func TestSecondKeeperExitsAndKillsNothing(t *testing.T) {
 	}
 }
 
-// A lock held only for a moment does not stop a keeper: a process forked by
-// anything in the same process (a service being started) shares the lock's
-// open file until its exec, so a keeper started right after another one ended
-// can find the lock briefly held. The keeper waits for it and then starts
+// A lock held only for a moment does not stop a keeper: a process that a keeper
+// forked (a service being started) shares the lock's open file until its exec,
+// so a keeper started right after another one was killed can find the lock
+// briefly held. The keeper waits for it and then starts
 // normally.
 func TestKeeperWaitsForABrieflyHeldLock(t *testing.T) {
 	t.Parallel()

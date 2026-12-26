@@ -117,8 +117,11 @@ func TestABuiltProgramWaitsForTheDisk(t *testing.T) {
 	m := newHost(t, under)
 	m.startSystemService()
 	m.waitStatus()
-	if got := m.logLines("warden.test_flush"); !strings.Contains(got, `"files":true`) || !strings.Contains(got, `"database":"FULL"`) {
-		t.Errorf("the built program says of its writes: %s", got)
+	if got := m.logLines("warden.test_flush"); !strings.Contains(got, `"files":true`) {
+		t.Errorf("the built program says of its files: %s", got)
+	}
+	if got := m.logLines("store.open"); !strings.Contains(got, `"synchronous":2`) { // 2 is FULL
+		t.Errorf("the built program says of its database: %s", got)
 	}
 	m.stopSystemService()
 }

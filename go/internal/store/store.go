@@ -219,6 +219,13 @@ func finish(s *sql.DB, path, backups string, o Options, rec Recovery) (*DB, erro
 	for _, f := range []string{path, path + "-wal", path + "-shm"} {
 		_ = os.Chmod(f, layout.FileMode)
 	}
+	// Asked of the connection, not of what it was opened with.
+	var sync int
+	if err := s.QueryRow("PRAGMA synchronous").Scan(&sync); err != nil {
+		s.Close()
+		return nil, err
+	}
+	o.Log.Info("store.open", "the database is open for writing", "synchronous", sync)
 	switch rec.Kind {
 	case Restored:
 		o.Log.Warn("store.open", "db_restored", "the database was replaced by the newest copy that could be read",
