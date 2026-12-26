@@ -44,6 +44,9 @@ func (s *switching) backup(ctx context.Context, j *switchlog.Journal) error {
 	if err := fsx.EnsureDir(s.lay.BackupSet(j.Set)); err != nil {
 		return err
 	}
+	if err := s.clearCutWrites(); err != nil {
+		return err
+	}
 	// What lies beside the database, read before anything opens it.
 	sides, err := s.databaseSides()
 	if err != nil {
@@ -62,6 +65,15 @@ func (s *switching) backup(ctx context.Context, j *switchlog.Journal) error {
 	if err != nil {
 		return err
 	}
+	for _, p := range s.mayMake(j.Set) {
+		there, err := s.standsAt(p)
+		if err != nil {
+			return err
+		}
+		if !there {
+			l.Absent = append(l.Absent, p)
+		}
+	}
 	if err := s.point("copying the database"); err != nil {
 		return err
 	}
@@ -73,6 +85,9 @@ func (s *switching) backup(ctx context.Context, j *switchlog.Journal) error {
 	}
 	for _, p := range paths {
 		b, err := os.ReadFile(s.place(p))
+		if errors.Is(err, fs.ErrPermission) {
+			return fmt.Errorf("%s may not be read by your account; allow it (chmod u+r '%s'), then %s", s.place(p), s.place(p), startAgain)
+		}
 		if err != nil {
 			return err
 		}
@@ -88,11 +103,6 @@ func (s *switching) backup(ctx context.Context, j *switchlog.Journal) error {
 			}
 		}
 	}
-	for _, p := range s.mayMake(j.Set) {
-		if !slices.Contains(paths, p) {
-			l.Absent = append(l.Absent, p)
-		}
-	}
 	if err := s.point("writing the list"); err != nil {
 		return err
 	}
@@ -104,6 +114,9 @@ func (s *switching) backup(ctx context.Context, j *switchlog.Journal) error {
 // damaged or missing is saved as it is, with the files beside it: the copy that
 // takes its place in the conversion is gone when the set is put back.
 func (s *switching) saveDatabase(ctx context.Context, l *switchlog.List, sides map[string][]byte) error {
+	if _, err := s.standsAt(databasePath); err != nil {
+		return err
+	}
 	inUse := func(tx *sql.Tx) (err error) {
 		l.Versions.ClaudeCode, err = claudever.InUse(tx)
 		return err
@@ -133,6 +146,80 @@ func (s *switching) saveDatabase(ctx context.Context, l *switchlog.List, sides m
 	for _, p := range slices.Sorted(maps.Keys(sides)) {
 		if err := s.save(l, p, sides[p]); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+const startAgain = "start the update or the install again"
+
+// standsAt says whether a file stands at the path p. What is there and cannot
+// be copied is an error that says what to do, a link whose target is away among
+// it: taken for absent, it would be deleted when the set is put back.
+func (s *switching) standsAt(p string) (bool, error) {
+	at := s.lay.Data
+	for _, name := range strings.Split(p, "/") {
+		at = filepath.Join(at, name)
+		fi, err := os.Lstat(at)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if fi.Mode()&fs.ModeSymlink != 0 {
+			if _, err := os.Stat(at); errors.Is(err, fs.ErrNotExist) {
+				to, _ := os.Readlink(at)
+				return false, fmt.Errorf("%s is a link to %s, which is not there; make it reachable, by mounting its volume say, or remove the link, then %s",
+					at, to, startAgain)
+			}
+		}
+	}
+	fi, err := os.Stat(at)
+	switch {
+	case err != nil:
+		return false, err
+	case fi.IsDir():
+		return false, fmt.Errorf("%s is a folder, where nestbox keeps a file; move it away, then %s", at, startAgain)
+	case !fi.Mode().IsRegular():
+		return false, fmt.Errorf("%s is no file; move it away, then %s", at, startAgain)
+	}
+	return true, nil
+}
+
+// ofCutWrite says whether a file is what a write that was cut left behind: a
+// file is replaced by one written beside it under such a name.
+func ofCutWrite(name string) bool {
+	return strings.HasPrefix(name, ".") && strings.Contains(name, ".tmp-")
+}
+
+// clearCutWrites deletes what cut writes of nestbox's own left where the
+// conversion works; nobody writes there now.
+func (s *switching) clearCutWrites() error {
+	var own []string // the files, by their paths
+	for _, f := range settings.AllFiles {
+		own = append(own, settingsPath(f), copyPath(f.Name()))
+		for form := 1; form < settings.FormatVersion; form++ {
+			own = append(own, copyPath(settings.FormerCopy(f, form)))
+		}
+	}
+	own = append(own, databasePath, "logs/"+filepath.Base(s.lay.SwitchLog()))
+	var patterns []string
+	for _, p := range own {
+		patterns = append(patterns, path.Join(path.Dir(p), "."+path.Base(p)+".tmp-*"))
+	}
+	for _, kind := range []string{"daily", "conversion"} {
+		patterns = append(patterns, "state/backups/"+kind+"-*.db.tmp", "state/backups/"+kind+"-*.db.tmp-*")
+	}
+	for _, p := range patterns {
+		left, err := filepath.Glob(s.place(p))
+		if err != nil {
+			return err
+		}
+		for _, f := range left {
+			if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
 		}
 	}
 	return nil
@@ -184,6 +271,9 @@ func (s *switching) dataFiles() ([]string, error) {
 	found := map[string]bool{}
 	walk := func(dir string, skip map[string]bool) error {
 		root := s.place(dir)
+		if real, err := filepath.EvalSymlinks(root); err == nil { // a walk does not go into a link
+			root = real
+		}
 		return filepath.WalkDir(root, func(at string, e fs.DirEntry, err error) error {
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
@@ -195,7 +285,7 @@ func (s *switching) dataFiles() ([]string, error) {
 					return fs.SkipDir
 				}
 				return nil
-			case e.IsDir():
+			case e.IsDir(), ofCutWrite(e.Name()):
 				return nil
 			}
 			// A link counts as the file it points to, whose content is what is
@@ -203,8 +293,8 @@ func (s *switching) dataFiles() ([]string, error) {
 			if fi, err := os.Stat(at); err != nil || !fi.Mode().IsRegular() {
 				return nil
 			}
-			rel, err := filepath.Rel(s.lay.Data, at)
-			found[filepath.ToSlash(rel)] = true
+			rel, err := filepath.Rel(root, at)
+			found[path.Join(dir, filepath.ToSlash(rel))] = true
 			return err
 		})
 	}

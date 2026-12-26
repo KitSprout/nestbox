@@ -854,6 +854,130 @@ func TestATransactionThatIsCutLeavesNothingBesideWhatIsPutBack(t *testing.T) {
 	}
 }
 
+// What cannot be copied stops the copy and is named with what to do; nothing is
+// taken for absent that is only out of reach.
+func TestAFileThatCannotBeCopiedStopsTheCopyByName(t *testing.T) {
+	t.Parallel()
+	link := func(t *testing.T, target, at string) {
+		t.Helper()
+		if err := os.RemoveAll(at); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		make func(*testing.T, layout.Layout)
+		want []string
+	}{
+		"a link to a volume that is away": {func(t *testing.T, lay layout.Layout) {
+			link(t, "/Volumes/away/host.toml", lay.HostSettings())
+		}, []string{"host.toml is a link to /Volumes/away/host.toml", "not there", "again"}},
+		"a folder that is such a link": {func(t *testing.T, lay layout.Layout) {
+			link(t, "/Volumes/away/config", filepath.Dir(lay.HostSettings()))
+		}, []string{"config is a link to /Volumes/away/config", "not there"}},
+		"a database that is such a link": {func(t *testing.T, lay layout.Layout) {
+			link(t, "/Volumes/away/nestbox.db", lay.DB())
+		}, []string{"nestbox.db is a link to /Volumes/away/nestbox.db"}},
+		"no permission": {func(t *testing.T, lay layout.Layout) {
+			if err := os.Chmod(lay.RulesSettings(), 0); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"rules.toml", "may not be read", "chmod u+r"}},
+		"a folder in its place": {func(t *testing.T, lay layout.Layout) {
+			if err := os.Remove(lay.RulesSettings()); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(lay.RulesSettings(), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"rules.toml is a folder", "move it away"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if name == "no permission" && os.Getuid() == 0 {
+				t.Skip("root reads every file")
+			}
+			lay := form1Location(t)
+			c.make(t, lay)
+			j := beginSwitch(t, lay)
+			err := newSwitching(lay).run(ctx, switchlog.StageBackup, lay.SwitchJournal())
+			if err == nil {
+				t.Fatal("no error")
+			}
+			for _, w := range c.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("%q does not say %q", err, w)
+				}
+			}
+			if l, err := switchlog.ReadList(lay.BackupSet(j.Set)); err != nil || l != nil {
+				t.Errorf("the copy counts as complete: %v %v", l, err)
+			}
+		})
+	}
+}
+
+// A folder that is a link to one elsewhere is copied like any other, and what
+// is put back is put back there.
+func TestASettingsFolderThatIsALinkIsCopied(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	config, elsewhere := filepath.Dir(lay.HostSettings()), filepath.Join(t.TempDir(), "config")
+	if err := os.Rename(config, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, config); err != nil {
+		t.Fatal(err)
+	}
+	j := convertData(t, newSwitching(lay))
+	host := filepath.Join(elsewhere, "host.toml")
+	if b, err := os.ReadFile(host); err != nil || !strings.HasPrefix(string(b), "schema = 2\n") {
+		t.Errorf("converted: %q %v", b, err)
+	}
+	if err := switchlog.PutBack(lay, j.Set); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(host); err != nil || string(b) != hostForm1 {
+		t.Errorf("put back: %q %v", b, err)
+	}
+	if to, err := os.Readlink(config); err != nil || to != elsewhere {
+		t.Errorf("the link: %s %v", to, err)
+	}
+}
+
+// What a write that was cut left behind is no stored data: it is not copied, and
+// what nestbox left goes.
+func TestTheRestOfACutWriteIsNotCopied(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	before := filesOf(t, lay)
+	mine := []string{"config/.host.toml.tmp-1", "state/confirmed/.rules.toml.tmp-22", "state/confirmed/.host.toml.form-1.tmp-3", "logs/.switch.jsonl.tmp-4",
+		"state/.nestbox.db.tmp-5", "state/backups/daily-20270301-000000.db.tmp", "state/backups/conversion-20270301-000000.db.tmp-journal"}
+	others := "config/.mine.toml.tmp-6"
+	for _, p := range append(mine, others) {
+		putFile(t, filepath.Join(lay.Data, p), "half")
+	}
+	j := save(t, newSwitching(lay))
+	l, err := switchlog.ReadList(lay.BackupSet(j.Set))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range l.Files {
+		if strings.Contains(f.Path, ".tmp-") {
+			t.Errorf("copied: %s", f.Path)
+		}
+	}
+	after := filesOf(t, lay)
+	if after[others] != "half" {
+		t.Error("a file of somebody else's is gone")
+	}
+	delete(after, others)
+	if !maps.Equal(before, after) {
+		t.Errorf("left: %q", slices.Sorted(maps.Keys(after)))
+	}
+}
+
 func TestTheRoleTellsItsDriverHowItEnded(t *testing.T) {
 	t.Parallel()
 	lay := form1Location(t)
