@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
@@ -48,12 +50,20 @@ func (e *switchRuns) Error() string {
 func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journal, err error) {
 	lay := st.cfg.Layout
 	j, err := switchlog.Read(lay.SwitchJournal())
-	if errors.Is(err, switchlog.ErrNewer) {
-		return nil, err
-	}
 	if err != nil {
-		// Nothing can be read from it; the next switch replaces it.
-		st.cfg.Log.WarnErr("switch.journal", err, "the journal of the last switch cannot be read")
+		// Damaged or of a later version: nothing can be settled by it. The
+		// numbers of the stored forms keep this version from data it does not
+		// read, and a copy that lies there stays.
+		sets, _ := filepath.Glob(lay.BackupSet("set-*"))
+		for i := range sets {
+			sets[i] = filepath.Base(sets[i])
+		}
+		aside, merr := switchlog.SetAside(lay)
+		if merr != nil {
+			return nil, errors.Join(err, merr)
+		}
+		st.cfg.Log.WarnErr("switch.journal", err, "the journal of the last switch cannot be read; it is moved aside, and the backup sets stay", "kept", aside,
+			"sets", strings.Join(sets, " "))
 		return nil, nil
 	}
 	if !j.UnderWay() {

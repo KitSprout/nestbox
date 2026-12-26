@@ -84,10 +84,27 @@ func (c switchChild) run(ctx context.Context) error {
 		return nil
 	}
 	var exit *exec.ExitError
-	if last := errOut.lastLine(); errors.As(err, &exit) && last != "" {
-		return errors.New(last)
+	if errors.As(err, &exit) {
+		if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return fmt.Errorf("%w (%s)", errSignalled, ws.Signal())
+		}
+		if last := errOut.lastLine(); last != "" {
+			return errors.New(last)
+		}
 	}
 	return err
+}
+
+// errSignalled: a signal that this process did not send ended the child, as
+// when the host shuts down. It says nothing against the version.
+var errSignalled = errors.New("it was ended by a signal")
+
+// childCode is the code of a switch whose child failed with err.
+func childCode(err error) string {
+	if errors.Is(err, errSignalled) {
+		return switchlog.CodeCutOff
+	}
+	return switchlog.CodeOf(err.Error())
 }
 
 func (c switchChild) kill(cmd *exec.Cmd) { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

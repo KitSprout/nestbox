@@ -23,6 +23,7 @@ const (
 	targetFailsBackup = "fail-backup"
 	targetFails       = "fail-convert"
 	targetHangs       = "hang-convert"
+	targetSignalled   = "signalled-convert"
 )
 
 // targetScript is the program of a new version that does what does says.
@@ -115,6 +116,9 @@ func target(does string, args []string) error {
 	switch does {
 	case targetFails:
 		return errors.New("folders.toml: entry 3 cannot be converted")
+	case targetSignalled:
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		select {}
 	case targetHangs:
 		fmt.Println("half of it is converted")
 		select {}

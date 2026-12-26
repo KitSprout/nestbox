@@ -255,9 +255,10 @@ func (w cutWarden) Call(ctx context.Context, req api.Request) (api.Response, err
 // the result and starts the version before, which finds a switch that ended.
 func TestAFailureBeforeTheNewVersionIsInPlacePutsEverythingBack(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ does, stage, says string }{
-		{targetFailsBackup, switchlog.StageBackup, "no space left on device"},
-		{targetFails, switchlog.StageConvert, "folders.toml: entry 3 cannot be converted"},
+	for _, c := range []struct{ does, stage, says, code string }{
+		{targetFailsBackup, switchlog.StageBackup, "no space left on device", switchlog.CodeNoSpace},
+		{targetFails, switchlog.StageConvert, "folders.toml: entry 3 cannot be converted", switchlog.CodeConvertFailed},
+		{targetSignalled, switchlog.StageConvert, "it was ended by a signal (terminated)", switchlog.CodeCutOff},
 	} {
 		t.Run(c.does, func(t *testing.T) {
 			t.Parallel()
@@ -268,13 +269,13 @@ func TestAFailureBeforeTheNewVersionIsInPlacePutsEverythingBack(t *testing.T) {
 			m.sh.onLoad = func() { found = m.journal() }
 			_, err := m.change()
 			e := switchError(t, err)
-			if e.Stage != c.stage || e.Code != switchlog.CodeOf(c.says) || e.Reason != c.says || e.InPlace || !e.Runs {
+			if e.Stage != c.stage || e.Code != c.code || e.Reason != c.says || e.InPlace || !e.Runs {
 				t.Errorf("the error is %+v", e)
 			}
 			if found == nil || found.Result == nil {
 				t.Error("the version before was started before the result was written")
 			}
-			m.wantResult(switchlog.OutcomeReturned, c.stage, switchlog.CodeOf(c.says))
+			m.wantResult(switchlog.OutcomeReturned, c.stage, c.code)
 			m.wantData(dataBefore)
 			m.wantLink("1.0.0")
 			if fileExists(m.lay.BackupSet(m.journal().Set)) {
@@ -567,9 +568,11 @@ func TestASwitchThatCannotBeRecordedIsNotBegun(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
 	m.cfg.Version = "1.0.0" // the same number, another file
-	if err := os.MkdirAll(filepath.Join(m.lay.SwitchJournal(), "x"), 0o700); err != nil {
+	state := filepath.Dir(m.lay.SwitchJournal())
+	if err := os.Chmod(state, 0o500); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.Chmod(state, 0o700) })
 	_, err := m.change()
 	if e := switchError(t, err); e.Code != switchlog.CodeNotRecorded || e.InPlace || !e.Runs {
 		t.Errorf("the error is %+v", e)

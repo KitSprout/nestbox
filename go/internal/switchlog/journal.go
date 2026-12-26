@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -212,6 +213,17 @@ func Read(path string) (*Journal, error) {
 		return nil, err
 	}
 	return &j, nil
+}
+
+// SetAside moves a journal that cannot be read out of the way, over one moved
+// there earlier, and returns where it is kept.
+func SetAside(lay layout.Layout) (kept string, err error) {
+	kept = lay.SwitchJournal() + ".unreadable"
+	if err := os.Rename(lay.SwitchJournal(), kept); err != nil {
+		return "", err
+	}
+	fsx.SyncDir(filepath.Dir(kept))
+	return kept, nil
 }
 
 // Write replaces the journal at path in one step.

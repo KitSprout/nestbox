@@ -313,3 +313,23 @@ func TestUninstallDoesNotWaitForASwitchThatWaitsForIdleFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A journal that cannot be read, damaged or of a later version, keeps no
+// install from its work: it is moved aside, and the copies stay.
+func TestAJournalThatCannotBeReadIsMovedAside(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{`{"schema":1,`, `{"schema":2,"stage":"convert"}`} {
+		m := killed(t, switchlog.StageConvert, func(m *host, j *switchlog.Journal) { m.saved(j, true) })
+		m.write(m.lay.SwitchJournal(), text)
+		if _, err := m.change(); err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		m.wantLink("1.1.0")
+		if b, err := os.ReadFile(m.lay.SwitchJournal() + ".unreadable"); string(b) != text {
+			t.Errorf("%s is kept as %q, %v", text, b, err)
+		}
+		if !fileExists(m.lay.BackupSet("set-20261212T080000Z-1.0.0")) {
+			t.Errorf("%s: the copy is gone", text)
+		}
+	}
+}
