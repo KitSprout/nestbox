@@ -1,0 +1,299 @@
+package store_test
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/decl"
+	"nestbox/internal/store"
+)
+
+// itemsForm2 is the module after a conversion: a column more, then the old one
+// gone, then a table more.
+var itemsForm2 = store.Module{Name: "items", Migrations: append(slices.Clone(items.Migrations),
+	decl.Migration{Version: 2, SQL: "ALTER TABLE items_list ADD COLUMN title TEXT NOT NULL DEFAULT ''"},
+	decl.Migration{Version: 3, MinReader: 2, SQL: `CREATE TABLE items_new (title TEXT PRIMARY KEY);
+		INSERT INTO items_new SELECT title FROM items_list; DROP TABLE items_list; ALTER TABLE items_new RENAME TO items_list`},
+	decl.Migration{Version: 4, SQL: "CREATE TABLE items_more (x)"})}
+
+// ofForm1 is a data location with a database of form 1 that holds one item.
+func ofForm1(t *testing.T) *env {
+	t.Helper()
+	e := newEnv(t)
+	d := e.open(t, 1, "0.4.1")
+	if err := d.Migrate(items); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d, "INSERT INTO items_list (name) VALUES ('a')")
+	d.Close()
+	return e
+}
+
+func upper(tx *sql.Tx, from int) error {
+	_, err := tx.Exec("UPDATE items_list SET title = upper(name)")
+	return err
+}
+
+func file(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestADatabaseOfAnEarlierFormIsLeftAsItIsAtAStart(t *testing.T) {
+	t.Parallel()
+	e := ofForm1(t)
+	before := file(t, e.lay.DB())
+	e.clk.Advance(48 * time.Hour)
+
+	_, err := store.Open(e.lay, e.opts(2, "0.5.0"))
+	var older *store.OlderError
+	if !errors.As(err, &older) || older.WrittenBy != "0.4.1" || older.Form != 1 || older.Reader != 2 {
+		t.Fatalf("error %v", err)
+	}
+	if !strings.Contains(err.Error(), "0.4.1") || !strings.Contains(err.Error(), "'nestbox install'") || strings.Contains(err.Error(), "purge") {
+		t.Errorf("the error does not say what to do: %v", err)
+	}
+	r, err := store.OpenReadOnly(e.lay.DB(), 2)
+	if err != nil {
+		t.Fatalf("reading it as it is: %v", err)
+	}
+	if got := query(t, r, "SELECT name FROM items_list"); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("rows %v", got)
+	}
+	r.Close()
+	o := e.opts(2, "0.5.0")
+	o.AcceptOlder = true
+	d, err := store.Open(e.lay, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Migrate(itemsForm2); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if !bytes.Equal(before, file(t, e.lay.DB())) || len(backups(t, e)) != 0 {
+		t.Error("the database was changed, or a copy was written")
+	}
+}
+
+func TestAConversionCarriesTheDataOverBetweenWhatIsAddedAndWhatGoes(t *testing.T) {
+	t.Parallel()
+	e := ofForm1(t)
+	var steps []int
+	from, err := store.Convert(ctx, e.lay.DB(), store.Conversion{Reader: 2, Version: "0.5.0", Modules: []store.Module{itemsForm2},
+		Step: func(tx *sql.Tx, from int) error { steps = append(steps, from); return upper(tx, from) }})
+	if err != nil || from != 1 || !slices.Equal(steps, []int{1}) {
+		t.Fatalf("from %d, steps %v: %v", from, steps, err)
+	}
+	d := e.open(t, 2, "0.5.0")
+	if err := d.Migrate(itemsForm2); err != nil {
+		t.Fatal(err)
+	}
+	if got := query(t, d, "SELECT title FROM items_list"); !slices.Equal(got, []string{"A"}) {
+		t.Errorf("rows %v", got)
+	}
+	if got := schemaRows(t, d); !slices.Equal(got, []string{"items 4 2 0.5.0", "store 2 2 0.5.0"}) {
+		t.Errorf("schema rows %v", got)
+	}
+	d.Close()
+	if _, err := store.Open(e.lay, e.opts(1, "0.4.1")); !errors.As(err, new(*store.NewerError)) {
+		t.Errorf("the version before opens it: %v", err)
+	}
+	// Once more: nothing is left to do.
+	if from, err := store.Convert(ctx, e.lay.DB(), store.Conversion{Reader: 2, Step: func(*sql.Tx, int) error { return errors.New("converted twice") }}); err != nil || from != 2 {
+		t.Errorf("again: from %d, %v", from, err)
+	}
+}
+
+func TestAConversionThatFailsLeavesTheDatabaseAsItWas(t *testing.T) {
+	t.Parallel()
+	failed := errors.New("the disk is full")
+	for name, c := range map[string]store.Conversion{
+		"in the converter": {Modules: []store.Module{itemsForm2}, Step: func(tx *sql.Tx, from int) error {
+			return errors.Join(upper(tx, from), failed)
+		}},
+		"in what goes": {Modules: []store.Module{{Name: "items", Migrations: append(slices.Clone(items.Migrations),
+			decl.Migration{Version: 2, MinReader: 2, SQL: "DROP TABLE items_list; DROP TABLE nothing"})}}, Step: func(*sql.Tx, int) error { return nil }},
+		"in a key that names nothing": {Modules: []store.Module{{Name: "items", Migrations: append(slices.Clone(items.Migrations),
+			decl.Migration{Version: 2, SQL: "CREATE TABLE items_of (name TEXT REFERENCES items_list (name))"})}},
+			Step: func(tx *sql.Tx, _ int) error { _, err := tx.Exec("INSERT INTO items_of VALUES ('gone')"); return err }},
+	} {
+		e := ofForm1(t)
+		before := file(t, e.lay.DB())
+		c.Reader, c.Version = 2, "0.5.0"
+		if from, err := store.Convert(ctx, e.lay.DB(), c); err == nil || from != 1 {
+			t.Errorf("%s: from %d, no error", name, from)
+		}
+		if !bytes.Equal(before, file(t, e.lay.DB())) {
+			t.Errorf("%s: the database was changed", name)
+		}
+	}
+}
+
+func TestOnlyFormsThisProgramConvertsAreConverted(t *testing.T) {
+	t.Parallel()
+	never := func(*sql.Tx, int) error { return errors.New("converted") }
+	e := newEnv(t)
+	if from, err := store.Convert(ctx, e.lay.DB(), store.Conversion{Reader: 2, Step: never}); err != nil || from != 0 {
+		t.Errorf("no database: from %d, %v", from, err)
+	}
+	if _, err := os.Stat(e.lay.DB()); err == nil {
+		t.Error("a database was made")
+	}
+	e = newEnv(t)
+	olderBuildDB(t, e)
+	if _, err := store.Convert(ctx, e.lay.DB(), store.Conversion{Reader: 2, Step: never}); !errors.As(err, new(*store.OlderError)) {
+		t.Errorf("an earlier build's database: %v", err)
+	}
+	e = newEnv(t)
+	e.open(t, 3, "0.6.0").Close()
+	if _, err := store.Convert(ctx, e.lay.DB(), store.Conversion{Reader: 2, Step: never}); !errors.As(err, new(*store.NewerError)) {
+		t.Errorf("a newer database: %v", err)
+	}
+}
+
+// A module that comes later finds a database of the present form without its
+// tables: all its migrations run, those of a conversion too, and nothing is to
+// be converted. One whose tables are there gets no such migration at a start.
+func TestAStartRunsMigrationsOfAConversionOnlyForANewModule(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d := e.open(t, 2, "0.5.0")
+	d.Close()
+	d = e.open(t, 2, "0.5.0")
+	if err := d.Migrate(itemsForm2); err != nil {
+		t.Fatal(err)
+	}
+	if got := schemaRows(t, d); !slices.Equal(got, []string{"items 4 2 0.5.0", "store 2 2 0.5.0"}) {
+		t.Errorf("schema rows %v", got)
+	}
+	d.Close()
+
+	e = newEnv(t)
+	d = e.open(t, 2, "0.5.0")
+	if err := d.Migrate(items); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Migrate(itemsForm2); err == nil || !strings.Contains(err.Error(), "migration 3") {
+		t.Errorf("a migration of a conversion ran at a start: %v", err)
+	}
+	if got := schemaRows(t, d); !slices.Equal(got, []string{"items 1 2 0.5.0", "store 2 2 0.5.0"}) {
+		t.Errorf("schema rows %v", got)
+	}
+}
+
+func TestASnapshotIsTheWholeDatabaseInOneFile(t *testing.T) {
+	t.Parallel()
+	e := ofForm1(t)
+	closed := file(t, e.lay.DB())
+	got, err := store.Snapshot(ctx, e.lay.DB(), nil)
+	if err != nil || !bytes.Equal(got, closed) {
+		t.Fatalf("not byte for byte the closed file: %d bytes and %d: %v", len(got), len(closed), err)
+	}
+	if !bytes.Equal(closed, file(t, e.lay.DB())) {
+		t.Error("taking it changed the database")
+	}
+
+	// What only the write-ahead log holds is in it.
+	d := e.open(t, 1, "0.4.1")
+	exec(t, d, "INSERT INTO items_list (name) VALUES ('in the log')")
+	if fi, err := os.Stat(e.lay.DB() + "-wal"); err != nil || fi.Size() == 0 {
+		t.Fatalf("the log is empty: %v", err)
+	}
+	var seen string
+	got, err = store.Snapshot(ctx, e.lay.DB(), func(tx *sql.Tx) error {
+		return tx.QueryRow("SELECT max(name) FROM items_list").Scan(&seen)
+	})
+	if err != nil || seen != "in the log" {
+		t.Fatalf("seen %q: %v", seen, err)
+	}
+	d.Close()
+	if want := file(t, e.lay.DB()); sha256.Sum256(got) != sha256.Sum256(want) {
+		t.Error("it is not the database as it is once the log is in it")
+	}
+
+	if _, err := store.Snapshot(ctx, filepath.Join(t.TempDir(), "none.db"), nil); !errors.Is(err, store.ErrMissing) {
+		t.Errorf("a missing database: %v", err)
+	}
+	garbage(t, e.lay.DB())
+	if _, err := store.Snapshot(ctx, e.lay.DB(), nil); err == nil {
+		t.Error("a damaged database was copied")
+	}
+}
+
+func TestACopyAtOnceIsOneAStartCanUseAndSetsAreNoCopies(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d := e.open(t, 2, "0.5.0")
+	if err := d.Migrate(items); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d, "INSERT INTO items_list (name) VALUES ('new form')")
+	d.Close()
+	for _, n := range []string{"daily-20261209-080000.db", "daily-20261210-080000.db", "daily-20261211-080000.db"} {
+		writeCopy(t, e, n, 1, "old form")
+	}
+	set := filepath.Join(e.lay.BackupSet("set-20261211T090000Z-0.4.1"), "files", "state")
+	if err := os.MkdirAll(set, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(set, "nestbox.db"), []byte("the set's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	name, err := store.CopyNow(e.lay.DB(), e.lay.DBBackups(), e.clk, 2)
+	if err != nil || name != "daily-20261212-080000.db" || len(backups(t, e)) != 4 {
+		t.Fatalf("%s: %v, copies %v", name, err, backups(t, e))
+	}
+	if _, err := store.CopyNow(e.lay.DB(), e.lay.DBBackups(), e.clk, 3); err == nil {
+		t.Error("a copy of another form passed")
+	}
+	garbage(t, e.lay.DB())
+	e.clk.Advance(24 * time.Hour)
+	d = e.open(t, 2, "0.5.0")
+	if rec := d.Recovery(); rec.From != name {
+		t.Errorf("recovery %+v", rec)
+	}
+	if err := d.BackupIfDue(); err != nil {
+		t.Fatal(err)
+	}
+	if got := backups(t, e); len(got) != 3 {
+		t.Errorf("copies %v", got)
+	}
+	if string(file(t, filepath.Join(set, "nestbox.db"))) != "the set's" {
+		t.Error("the clean-up of the copies touched a set")
+	}
+}
+
+func TestTheDeclaredFormIsLookedUpInTheDatabase(t *testing.T) {
+	t.Parallel()
+	d := decl.New("store")
+	store.Declare(d)
+	look := d.Formats()[0].Look
+	e := newEnv(t)
+	if f, err := look(e.lay.Data); err != nil || f.Present {
+		t.Errorf("no database: %+v %v", f, err)
+	}
+	if f, err := look(ofForm1(t).lay.Data); err != nil || f != (decl.Found{Present: true, Form: 1, WrittenBy: "0.4.1"}) {
+		t.Errorf("form 1: %+v %v", f, err)
+	}
+	olderBuildDB(t, e)
+	if f, err := look(e.lay.Data); err != nil || f != (decl.Found{Present: true, WrittenBy: "0.1.0"}) {
+		t.Errorf("an earlier build's: %+v %v", f, err)
+	}
+	garbage(t, e.lay.DB())
+	if _, err := look(e.lay.Data); err == nil {
+		t.Error("a damaged database has a form")
+	}
+}

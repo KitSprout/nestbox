@@ -82,7 +82,7 @@ func TestAConfirmedHandEditIsAppliedAndRestartsWhenIdle(t *testing.T) {
 func TestAHandEditOfSettingsAppliedAtOnceIsAppliedAndRecorded(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[limits]\nlog_retention = \"48h\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[limits]\nlog_retention = \"48h\"\n")
 	w.Advance(6 * time.Second)
 	if keyRetention.Get(w.o.c.Settings()) != 48*time.Hour {
 		t.Fatal("not applied")
@@ -104,13 +104,13 @@ func TestAHandEditOfSettingsAppliedAtOnceIsAppliedAndRecorded(t *testing.T) {
 
 func TestAMalformedSettingsFileOpensConfigInvalidAndTheCopyStays(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "schema = 1\n[usage]\ninterval = \"20m\"\n")
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[usage\n")
+	w := newWorld(t, "schema = 2\n[usage]\ninterval = \"20m\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[usage\n")
 	w.Advance(6 * time.Second)
 	if len(filterCode(w.Events(false), "config_invalid")) != 1 || keyInterval.Get(w.o.c.Settings()) != 20*time.Minute {
 		t.Fatal("no config_invalid, or the copy left force")
 	}
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[usage]\ninterval = \"20m\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[usage]\ninterval = \"20m\"\n")
 	w.Advance(6 * time.Second)
 	if len(filterCode(w.Events(false), "config_invalid")) != 0 {
 		t.Fatal("still open after the fix")
@@ -127,9 +127,9 @@ func (w *world) confirmAs(t *testing.T, f settings.File, content string) {
 
 func TestAConfirmedValueThisVersionCannotUseIsToldAndEveryFolderStays(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "schema = 1\n[usage]\ninterval = \"20m\"\n")
+	w := newWorld(t, "schema = 2\n[usage]\ninterval = \"20m\"\n")
 	w.confirmAs(t, settings.FoldersFile, w.folder+"capacity = \"many\"\n")
-	w.confirmAs(t, settings.HostFile, "schema = 1\n[usage]\ninterval = \"20m\"\n[update]\nclaude = \"never\"\n")
+	w.confirmAs(t, settings.HostFile, "schema = 2\n[usage]\ninterval = \"20m\"\n[update]\nclaude = \"never\"\n")
 	w.Restart()
 	set := w.o.c.Settings()
 	if !set.HasFolder("web") || keyInterval.Get(set) != 20*time.Minute {
@@ -172,7 +172,7 @@ func TestAConfirmedValueThisVersionCannotUseIsToldAndEveryFolderStays(t *testing
 func TestTheMenusSaveTakesOutAValueThisVersionCannotUse(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.confirmAs(t, settings.HostFile, "schema = 1\n[update]\nclaude = \"never\"\n")
+	w.confirmAs(t, settings.HostFile, "schema = 2\n[update]\nclaude = \"never\"\n")
 	w.Restart()
 	r := w.Call(coretest.Terminal(), true, changes.OpSave, changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "update.claude"}}})
 	if !r.OK {
@@ -192,14 +192,14 @@ func TestTheMenusSaveTakesOutAValueThisVersionCannotUse(t *testing.T) {
 func TestAHandEditBesideAValueThisVersionCannotUseIsTakenUp(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.confirmAs(t, settings.HostFile, "schema = 1\n[update]\nclaude = \"never\"\n")
+	w.confirmAs(t, settings.HostFile, "schema = 2\n[update]\nclaude = \"never\"\n")
 	w.Restart()
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[usage]\ninterval = \"20m\"\n[update]\nclaude = \"never\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[usage]\ninterval = \"20m\"\n[update]\nclaude = \"never\"\n")
 	w.Advance(6 * time.Second)
 	if keyInterval.Get(w.o.c.Settings()) != 20*time.Minute || len(filterCode(w.Events(false), "config_invalid")) != 1 {
 		t.Fatal("the edit was not taken up, or the event closed")
 	}
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[usage]\ninterval = \"20m\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[usage]\ninterval = \"20m\"\n")
 	w.Advance(6 * time.Second)
 	if keyInterval.Get(w.o.c.Settings()) != 20*time.Minute || len(filterCode(w.Events(false), "config_invalid")) != 0 {
 		t.Fatal("still open after the value is gone")
@@ -209,9 +209,9 @@ func TestAHandEditBesideAValueThisVersionCannotUseIsTakenUp(t *testing.T) {
 func TestAHandEditThatTakesOutAValueThisVersionCannotUseWaitsForConfirmation(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.confirmAs(t, settings.HostFile, "schema = 1\n[blacklist]\nflags = \"--a\"\n")
+	w.confirmAs(t, settings.HostFile, "schema = 2\n[blacklist]\nflags = \"--a\"\n")
 	w.Restart()
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n")
 	w.Advance(6 * time.Second)
 	if _, ok := w.pendingEdit(); !ok || len(filterCode(w.Events(false), "config_invalid")) != 1 {
 		t.Fatal("the edit was taken up unasked, or the event closed before it is in force")
@@ -223,7 +223,7 @@ func TestAHandEditThatTakesOutAValueThisVersionCannotUseWaitsForConfirmation(t *
 func TestAConfirmedCopyThatCannotBeUsedAtAllIsToldAndRefusesChanges(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.confirmAs(t, settings.HostFile, "schema = 2\n[usage]\ninterval = \"20m\"\n")
+	w.confirmAs(t, settings.HostFile, "schema = 3\n[usage]\ninterval = \"20m\"\n")
 	w.Restart()
 	open := filterCode(w.Events(false), "config_invalid")
 	if len(open) != 1 || !strings.Contains(open[0].What, "newer nestbox") {
@@ -233,7 +233,7 @@ func TestAConfirmedCopyThatCannotBeUsedAtAllIsToldAndRefusesChanges(t *testing.T
 	if r.OK || !strings.Contains(r.Error.Message, "newer nestbox") {
 		t.Fatalf("a change of the file: %+v", r)
 	}
-	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[entry]\npermission_mode = \"plan\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 3\n[entry]\npermission_mode = \"plan\"\n")
 	w.Advance(6 * time.Second)
 	if b := readFile(t, filepath.Join(w.Layout.Confirmed(), "host.toml")); strings.Contains(b, "plan") {
 		t.Fatal("an edit of it was taken for confirmed")
@@ -243,7 +243,7 @@ func TestAConfirmedCopyThatCannotBeUsedAtAllIsToldAndRefusesChanges(t *testing.T
 func TestAnAcknowledgedLeftOutValueDoesNotHideALaterInvalidEdit(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.confirmAs(t, settings.HostFile, "schema = 1\n[update]\nclaude = \"never\"\n")
+	w.confirmAs(t, settings.HostFile, "schema = 2\n[update]\nclaude = \"never\"\n")
 	w.Restart()
 	open := filterCode(w.Events(false), "config_invalid")
 	if len(open) != 1 {
@@ -252,7 +252,7 @@ func TestAnAcknowledgedLeftOutValueDoesNotHideALaterInvalidEdit(t *testing.T) {
 	if err := w.W.Events().Ack(t.Context(), open[0].ID, "user"); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[usage\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[usage\n")
 	w.Advance(6 * time.Second)
 	if open := filterCode(w.Events(false), "config_invalid"); len(open) != 1 || !strings.Contains(open[0].What, "TOML") {
 		t.Fatalf("the invalid edit is not told: %+v", open)
@@ -302,7 +302,7 @@ func TestAHandAddedFolderEntryIsPendingAndOnConfirmationGoesThroughTheFoldersAdd
 func TestAHandRemovedFolderEntryIsPendingAndOnConfirmationGoesThroughTheFoldersRemoval(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	writeFile(t, w.Layout.FolderSettings(), "schema = 1\n")
+	writeFile(t, w.Layout.FolderSettings(), "schema = 2\n")
 	w.Advance(6 * time.Second)
 	rec, ok := w.pendingEdit()
 	if !ok || !strings.Contains(rec.Description, "remove folder web") {
@@ -312,7 +312,7 @@ func TestAHandRemovedFolderEntryIsPendingAndOnConfirmationGoesThroughTheFoldersR
 	if !strings.Contains(readFile(t, w.Layout.FolderSettings()), "web") {
 		t.Fatal("rejecting did not put the entry back")
 	}
-	writeFile(t, w.Layout.FolderSettings(), "schema = 1\n")
+	writeFile(t, w.Layout.FolderSettings(), "schema = 2\n")
 	w.Advance(6 * time.Second)
 	rec, _ = w.pendingEdit()
 	p := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpDisplay, change.IDArgs{ID: rec.ID}))
@@ -369,7 +369,7 @@ func filterCode(ev []events.Event, code string) []events.Event {
 func TestAFileMadeByHandAfterTheFirstStartIsADirectEditAcrossARestart(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n[entry]\npermission_mode = \"plan\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[entry]\npermission_mode = \"plan\"\n")
 	w.Advance(6 * time.Second)
 	first, ok := w.pendingEdit()
 	if !ok {

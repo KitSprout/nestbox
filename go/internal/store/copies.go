@@ -17,8 +17,10 @@ import (
 )
 
 // The copies in state/backups: one a day, of which the newest dbBackupsKept
-// stay, and the one before the newest conversion. Each name carries the UTC
-// time it was written, which orders them.
+// stay, and the one before the tables last changed. Each name carries the UTC
+// time it was written, which orders them. The folders beside them, each the
+// copy of all stored data that a switch of versions made before a conversion,
+// are none of the store's.
 const (
 	dbBackupsKept    = 3
 	dailyPrefix      = "daily-"
@@ -46,21 +48,27 @@ func (d *DB) BackupIfDue() error {
 	if m, _ := filepath.Glob(filepath.Join(d.backups, dailyPrefix+today+"-*"+copySuffix)); len(m) > 0 {
 		return nil
 	}
-	name := dailyPrefix + d.stamp() + copySuffix
-	if err := d.vacuumInto(filepath.Join(d.backups, name)); err != nil {
+	name, err := d.dailyCopy()
+	if err != nil {
 		return err
 	}
 	d.opts.Log.Info("store.copy", "the daily copy of the database was written", "file", name)
 	return pruneCopies(d.backups, dailyPrefix, dbBackupsKept)
 }
 
-// conversionCopy writes the copy before a conversion and removes older ones.
+func (d *DB) dailyCopy() (name string, err error) {
+	name = dailyPrefix + d.stamp() + copySuffix
+	return name, d.vacuumInto(filepath.Join(d.backups, name))
+}
+
+// conversionCopy writes the copy before the tables change and removes older
+// ones.
 func (d *DB) conversionCopy() error {
 	name := conversionPrefix + d.stamp() + copySuffix
 	if err := d.vacuumInto(filepath.Join(d.backups, name)); err != nil {
 		return err
 	}
-	d.opts.Log.Info("store.copy", "a copy of the database was written before a conversion", "file", name)
+	d.opts.Log.Info("store.copy", "a copy of the database was written before its tables change", "file", name)
 	return pruneCopies(d.backups, conversionPrefix, 1)
 }
 
@@ -172,8 +180,8 @@ func restore(path, dir string, o Options, cause Cause, side map[string]string) (
 	return rec, nil
 }
 
-// usableCopy: the copy reads, passes the integrity check and was not
-// written for a newer reader.
+// usableCopy: the copy reads, passes the integrity check and is of the form
+// of this program.
 func usableCopy(p string, reader int) bool {
 	if fi, err := os.Stat(p); err != nil || fi.Size() == 0 { // SQLite takes an empty file for a database
 		return false

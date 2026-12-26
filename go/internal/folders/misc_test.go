@@ -73,7 +73,7 @@ func TestARenamedHostKeepsItsEarlierNamesAndTheStatusKeepsTheNameInUseUntilTheNe
 		first = n
 	}
 	os.MkdirAll(filepath.Dir(w.h.Layout.HostSettings()), 0o700)
-	if err := os.WriteFile(w.h.Layout.HostSettings(), []byte("schema = 1\nhost_name = \"studio\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(w.h.Layout.HostSettings(), []byte("schema = 2\nhost_name = \"studio\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.c.SettingsFiles().Reload(); err != nil {
@@ -90,7 +90,7 @@ func TestARenamedHostKeepsItsEarlierNamesAndTheStatusKeepsTheNameInUseUntilTheNe
 		t.Fatalf("host %v, in use %q", got, w.c.Host())
 	}
 	// A name that is not valid is not taken up.
-	os.WriteFile(w.h.Layout.HostSettings(), []byte("schema = 1\nhost_name = \"Not Valid\"\n"), 0o600)
+	os.WriteFile(w.h.Layout.HostSettings(), []byte("schema = 2\nhost_name = \"Not Valid\"\n"), 0o600)
 	if _, err := w.c.SettingsFiles().Reload(); err == nil {
 		t.Fatal("an invalid host name was read")
 	}
@@ -216,7 +216,7 @@ func TestAWardenRestartedInTheMiddleOfAnAddFinishesItWithoutRepeatingSteps(t *te
 func TestADirectlyEditedListIsReadAtStartAndAnUnreadableOneKeepsTheWardenUp(t *testing.T) {
 	w := newWorld(t)
 	dir := w.dir("hand")
-	toml := "schema = 1\n\n[[folder]]\nshort = \"hand\"\npath = \"" + dir + "\"\n\n[[folder]]\nshort = \"off\"\npath = \"" +
+	toml := "schema = 2\n\n[[folder]]\nshort = \"hand\"\npath = \"" + dir + "\"\n\n[[folder]]\nshort = \"off\"\npath = \"" +
 		w.dir("off") + "\"\nstate = \"disabled\"\n"
 	os.MkdirAll(filepath.Dir(w.h.Layout.FolderSettings()), 0o700)
 	os.WriteFile(w.h.Layout.FolderSettings(), []byte(toml), 0o600)

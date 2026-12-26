@@ -305,7 +305,7 @@ func TestADatabaseWrittenForANewerReaderIsNeitherReadNorWritten(t *testing.T) {
 func TestAnAddedFormKeepsOlderReaders(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	d := e.open(t, 2, "0.10.0")
+	d := e.open(t, 1, "0.10.0")
 	if err := d.Migrate(itemsV2); err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +489,7 @@ func TestAMissingDatabaseIsRestoredUnlessThisIsTheFirstStart(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(e.lay.FolderSettings()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(e.lay.FolderSettings(), []byte("schema = 1\n"), 0o600); err != nil {
+	if err := os.WriteFile(e.lay.FolderSettings(), []byte("schema = 2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d = e.open(t, 1, "0.9.1")
@@ -532,7 +532,7 @@ func TestAnEmptyDatabaseFileIsRestoredLikeAMissingOne(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(e.lay.FolderSettings()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(e.lay.FolderSettings(), []byte("schema = 1\n"), 0o600); err != nil {
+	if err := os.WriteFile(e.lay.FolderSettings(), []byte("schema = 2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	emptied(t, e)

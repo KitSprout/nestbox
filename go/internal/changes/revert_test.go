@@ -62,7 +62,7 @@ func TestRevertingAHandEditKeepsAFolderAddedLater(t *testing.T) {
 func TestRevertingAHandEditLeavesAPendingHandEditPending(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n\n[usage]\ninterval = \"20m\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n\n[usage]\ninterval = \"20m\"\n")
 	w.Advance(6 * time.Second)
 	if keyInterval.Get(w.o.c.Settings()) != 20*time.Minute {
 		t.Fatal("the first hand edit was not applied")
@@ -71,7 +71,7 @@ func TestRevertingAHandEditLeavesAPendingHandEditPending(t *testing.T) {
 	w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, map[string]bool{"all": true}), &l)
 	first := l.Changes[0].ID
 	writeFile(t, w.Layout.HostSettings(),
-		"schema = 1\n\n[usage]\ninterval = \"20m\"\n\n[entry]\npermission_mode = \"plan\"\n")
+		"schema = 2\n\n[usage]\ninterval = \"20m\"\n\n[entry]\npermission_mode = \"plan\"\n")
 	w.Advance(6 * time.Second)
 	pend, ok := w.pendingEdit()
 	if !ok {
@@ -124,7 +124,7 @@ func TestRevertingAHandAddedFolderGoesThroughTheFoldersRemoval(t *testing.T) {
 func TestRevertingAValueChangedSinceShowsBothValues(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	writeFile(t, w.Layout.HostSettings(), "schema = 1\n\n[usage]\ninterval = \"20m\"\n")
+	writeFile(t, w.Layout.HostSettings(), "schema = 2\n\n[usage]\ninterval = \"20m\"\n")
 	w.Advance(6 * time.Second)
 	var l change.ListReply
 	w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, map[string]bool{"all": true}), &l)

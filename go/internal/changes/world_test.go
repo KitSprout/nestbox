@@ -136,7 +136,7 @@ type world struct {
 	folder string // folders.toml as written at the start
 }
 
-const folders = "schema = 1\n\n[[folder]]\nshort = \"web\"\npath = %q\n"
+const folders = "schema = 2\n\n[[folder]]\nshort = \"web\"\npath = %q\n"
 
 func newWorld(t *testing.T, host string) *world {
 	t.Helper()

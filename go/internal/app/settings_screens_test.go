@@ -66,8 +66,8 @@ func TestTheSettingsScreensPrintTheirExpectedTexts(t *testing.T) {
 	h := coretest.New(t, coretest.Options{Folders: []string{"journal"}, Before: func(l layout.Layout) {
 		home = filepath.Dir(l.ConfigDir)
 		journal = filepath.Join(home, "git", "journal")
-		writeText(t, l.HostSettings(), "schema = 1\nhost_name = \"studio\"\n")
-		writeText(t, l.FolderSettings(), "schema = 1\n\n[[folder]]\nshort = \"journal\"\npath = \""+journal+
+		writeText(t, l.HostSettings(), "schema = 2\nhost_name = \"studio\"\n")
+		writeText(t, l.FolderSettings(), "schema = 2\n\n[[folder]]\nshort = \"journal\"\npath = \""+journal+
 			"\"\nsubscribe = [\"messages\"]\n\n  [folder.messaging]\n  scope = \"folder\"\n")
 		// The user settings as a real one holds them: beside the keys the
 		// screens show, keys of no kind they are for (the theme, the status

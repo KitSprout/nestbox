@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/mcp"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup"
+	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
 
@@ -25,7 +26,7 @@ import (
 var version = "0.0.0-dev"
 
 // readerVersion is the newest database form this program reads.
-const readerVersion = 1
+const readerVersion = store.Form
 
 // hookHardStop ends a hook process that is still running this long past its
 // own deadline (stuck in a call that does not watch the deadline), still

@@ -1,0 +1,101 @@
+package settings
+
+import (
+	"bytes"
+	"fmt"
+	"path/filepath"
+	"strconv"
+
+	"github.com/BurntSushi/toml"
+
+	"nestbox/internal/decl"
+	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
+)
+
+// FormatName is the name of the settings files among the long-kept formats.
+const FormatName = "settings"
+
+// Format declares the settings files and their confirmed copies as a
+// long-kept format. look finds their form, which takes more than the files
+// where none of them states it.
+func Format(look func(data string) (decl.Found, error)) decl.Format {
+	return decl.Format{Name: FormatName, Where: "config/ and state/confirmed/", Writes: FormatVersion, Reads: FormatVersion,
+		Copied: true, Steps: []decl.Step{{From: 1, Version: "0.4.1"}}, Look: look}
+}
+
+// AllFiles are nestbox's settings files.
+var AllFiles = allFiles
+
+// FormatOf is the format version a file's content states; 0 when it states
+// none, and an error when the content is no TOML.
+func FormatOf(content []byte) (int, error) {
+	var doc struct {
+		Schema any `toml:"schema"`
+	}
+	if _, err := toml.Decode(string(content), &doc); err != nil {
+		return 0, err
+	}
+	if doc.Schema == nil {
+		return 0, nil
+	}
+	return schemaKey.decode(doc.Schema)
+}
+
+// Convert is content, a settings file of the form from or one that states no
+// form, in the next form; comments and all else stay byte for byte. Content
+// that is no TOML is an error.
+func Convert(content []byte, from int) ([]byte, error) {
+	form, err := FormatOf(content)
+	if err != nil {
+		return nil, fmt.Errorf("not valid TOML: %w", err)
+	}
+	if form != 0 && form != from {
+		return nil, fmt.Errorf("format version %d, where %d was expected", form, from)
+	}
+	return withFormat(content, from+1)
+}
+
+// withFormat is content that states the format version form, on the first line
+// where it stated none.
+func withFormat(content []byte, form int) ([]byte, error) {
+	src := string(content)
+	items, err := scan(src)
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range items {
+		if it.kind == itemTable || it.kind == itemArrayTable {
+			break
+		}
+		if it.kind == itemKeyVal && it.key == "schema" {
+			return []byte(src[:it.valStart] + strconv.Itoa(form) + src[it.valEnd:]), nil
+		}
+	}
+	end := "\n"
+	if i := bytes.IndexByte(content, '\n'); i > 0 && content[i-1] == '\r' {
+		end = "\r\n"
+	}
+	return []byte("schema = " + strconv.Itoa(form) + end + src), nil
+}
+
+// FormerCopy is the name, in the folder of the confirmed copies, of the copy
+// of f as it was in the form given, kept when a version converted it.
+func FormerCopy(f File, form int) string { return f.Name() + ".form-" + strconv.Itoa(form) }
+
+// ReadCopy reads the confirmed copy of f; ok is false when there is none.
+// Where the copy is of a newer form than this version reads, it is the one kept
+// from before that conversion, if there is one.
+func ReadCopy(lay layout.Layout, f File) (content []byte, ok bool, err error) {
+	content, ok, err = fsx.ReadIfExists(filepath.Join(lay.Confirmed(), f.Name()))
+	if !ok || err != nil {
+		return nil, false, err
+	}
+	if form, ferr := FormatOf(content); ferr != nil || form <= FormatVersion {
+		return content, true, nil
+	}
+	if former, has, ferr := fsx.ReadIfExists(filepath.Join(lay.Confirmed(), FormerCopy(f, FormatVersion))); has && ferr == nil {
+		return former, true, nil
+	}
+	return content, true, nil
+}
