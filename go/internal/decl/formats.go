@@ -6,6 +6,11 @@ import (
 	"slices"
 )
 
+// SettingsForm is the form of nestbox's settings files that this program reads
+// and writes. It stands here since the database's package asks for it too and
+// cannot import the settings'.
+const SettingsForm = 2
+
 // Format is one long-kept format: a form of stored data that a later or an
 // earlier version of nestbox finds. Its number starts at 1 and rises when what
 // was there changes its meaning or goes; what is only added leaves it.

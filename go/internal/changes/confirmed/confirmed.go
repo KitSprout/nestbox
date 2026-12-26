@@ -61,7 +61,8 @@ func (s *Copies) path(f settings.File) string {
 // this version cannot use. For a copy that a newer version converted it reads
 // the one kept from before. A file with no copy yet (the first start)
 // is confirmed as it is when it reads, or as an empty file when there is
-// none; one that does not read gets no copy, and the compare reports it.
+// none, a file written by hand for an earlier version brought to the present
+// form first; one that does not read gets no copy, and the compare reports it.
 func (s *Copies) Load() error {
 	raw := map[settings.File][]byte{}
 	for _, f := range Files {
@@ -87,6 +88,12 @@ func (s *Copies) Load() error {
 			// made by hand later is a direct edit like any other.
 			s.Written(f, settings.NewFile(f))
 			continue
+		}
+		if now := settings.ByHand(b); !bytes.Equal(now, b) {
+			if err := fsx.WriteFile(settingsfile.Path(s.c.Layout(), f), now, layout.FileMode); err != nil {
+				return err
+			}
+			b = now
 		}
 		trial := cloneRaw(raw)
 		trial[f] = b

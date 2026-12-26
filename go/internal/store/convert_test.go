@@ -319,7 +319,11 @@ func stateFiles(t *testing.T, e *env) map[string]string {
 
 // The ways a database can be gone.
 var gone = map[string]func(*testing.T, *env){
-	"missing": func(*testing.T, *env) {},
+	"missing": func(t *testing.T, e *env) {
+		if err := os.MkdirAll(e.lay.DBBackups(), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	},
 	"empty": func(t *testing.T, e *env) {
 		garbage(t, e.lay.DB())
 		if err := os.Truncate(e.lay.DB(), 0); err != nil {
@@ -453,5 +457,116 @@ func TestASnapshotAfterACrashHoldsTheLogAndLeavesIt(t *testing.T) {
 	}
 	if !bytes.Equal(main, file(t, crashed.lay.DB())) || !bytes.Equal(wal, file(t, crashed.lay.DB()+"-wal")) {
 		t.Error("it changed the database or its log")
+	}
+}
+
+// put writes a file of the data location, as a person or another version left
+// it.
+func put(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func placed(t *testing.T, e *env) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(e.lay.Bin()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(e.lay.NestboxExe("0.4.1"), e.lay.Bin()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Settings of an earlier form are data like the database: without it, or
+// beside one of the present form, a start makes nothing until they are
+// converted.
+func TestSettingsOfAnEarlierFormStopAStart(t *testing.T) {
+	t.Parallel()
+	confirmed := func(t *testing.T, e *env) {
+		put(t, filepath.Join(e.lay.Confirmed(), "host.toml"), "schema = 2\n")
+		put(t, filepath.Join(e.lay.Confirmed(), "rules.toml"), "schema = 1\n")
+	}
+	filesAlone := func(t *testing.T, e *env) {
+		put(t, e.lay.FolderSettings(), "schema = 1\n")
+		put(t, e.lay.HostSettings(), "# none\n")
+		placed(t, e)
+	}
+	whole := func(t *testing.T, e *env) { e.open(t, 2, "0.5.0").Close() }
+	for name, c := range map[string]struct{ settings, database func(*testing.T, *env) }{
+		"copies, missing":     {confirmed, gone["missing"]},
+		"copies, empty":       {confirmed, gone["empty"]},
+		"copies, damaged":     {confirmed, gone["damaged"]},
+		"copies, a whole one": {confirmed, whole},
+		"copies, one of the database": {confirmed, func(t *testing.T, e *env) {
+			writeCopy(t, e, "daily-20261211-080000.db", 2, "of this form")
+		}},
+		"files alone, missing": {filesAlone, gone["missing"]},
+		"files alone, damaged": {filesAlone, gone["damaged"]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			c.database(t, e)
+			c.settings(t, e)
+			before := stateFiles(t, e)
+			for _, precede := range []bool{false, true} {
+				o := e.opts(2, "0.5.0")
+				o.SettingsMayPrecede = precede
+				_, err := store.Open(e.lay, o)
+				var older *store.OlderError
+				if !errors.As(err, &older) || older.Form != 1 || older.WrittenBy != "" || older.Reader != 2 || older.Code() != "database_older" {
+					t.Fatalf("error %v", err)
+				}
+				if s := err.Error(); strings.Contains(s, "written by") || !strings.Contains(s, "form 1") || !strings.Contains(s, "'nestbox install'") {
+					t.Errorf("text %q", s)
+				}
+			}
+			if after := stateFiles(t, e); !maps.Equal(before, after) {
+				t.Errorf("the start changed what was there: %q", slices.Sorted(maps.Keys(after)))
+			}
+			// Uninstall works on a database of the form of the settings, which
+			// the version before still opens.
+			o := e.opts(2, "0.5.0")
+			o.AcceptOlder = true
+			d, err := store.Open(e.lay, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := d.Migrate(items); err != nil {
+				t.Fatal(err)
+			}
+			d.Close()
+			if !strings.Contains(name, "whole") && !strings.Contains(name, "of the database") {
+				e.open(t, 1, "0.4.1").Close()
+			}
+		})
+	}
+}
+
+// Settings that somebody wrote before the first install are no earlier data,
+// at that install and at the start after it.
+func TestSettingsWrittenBeforeTheFirstInstallStopNothing(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"schema = 1\nhost_name = \"a\"\n", "host_name = \"a\"\n", "schema = 2\nhost_name = \"a\"\n"} {
+		e := newEnv(t)
+		put(t, e.lay.HostSettings(), text)
+		o := e.opts(2, "0.5.0")
+		o.SettingsMayPrecede = true
+		d, err := store.Open(e.lay, o)
+		if err != nil {
+			t.Fatalf("%q: %v", text, err)
+		}
+		d.Close()
+		placed(t, e)
+		d, err = store.Open(e.lay, e.opts(2, "0.5.0"))
+		if err != nil || d.Recovery().Kind != store.NotRecovered {
+			t.Fatalf("%q, the start after it: %v", text, err)
+		}
+		d.Close()
 	}
 }

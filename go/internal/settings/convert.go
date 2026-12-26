@@ -56,6 +56,24 @@ func Convert(content []byte, from int) ([]byte, error) {
 	return withFormat(content, from+1)
 }
 
+// ByHand is content, a settings file that no nestbox has taken up yet, in the
+// form this version reads: somebody may have written it for the version of before.
+// What cannot be converted stays as it is and is told as any file that does not
+// read.
+func ByHand(content []byte) []byte {
+	form, err := FormatOf(content)
+	if err != nil || form == 0 {
+		return content
+	}
+	out := content
+	for ; form < FormatVersion; form++ {
+		if out, err = Convert(out, form); err != nil {
+			return content
+		}
+	}
+	return out
+}
+
 // withFormat is content that states the format version form, on the first line
 // where it stated none.
 func withFormat(content []byte, form int) ([]byte, error) {

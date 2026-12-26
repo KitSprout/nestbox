@@ -56,6 +56,7 @@ func loadConfirmed(reg *settings.Registry, lay layout.Layout) (*settings.Set, se
 			copies[f] = b
 		} else if err == nil {
 			b, ok, err = fsx.ReadIfExists(disk)
+			b = settings.ByHand(b)
 		}
 		if err != nil {
 			return nil, settings.Report{}, fmt.Errorf("reading %s: %w", f.Name(), err)

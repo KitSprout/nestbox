@@ -79,39 +79,13 @@ func formsIn(lay layout.Layout, decls []*decl.Decl) decl.HostForms {
 	return out
 }
 
-// lookSettings finds the form of nestbox's settings files. The confirmed
-// copies, which nestbox writes, go before the files, which anybody edits: an
-// old first line in an edit does not make the whole host's data old. Where
-// nothing states a form, it is that of the database they were kept beside.
+// lookSettings finds the form of nestbox's settings files beside the database.
 func lookSettings(data string) (decl.Found, error) {
-	lay := layout.Layout{Data: data}
-	var out decl.Found
-	for _, dir := range []string{lay.Confirmed(), filepath.Dir(lay.HostSettings())} {
-		for _, f := range settings.AllFiles {
-			b, err := os.ReadFile(filepath.Join(dir, f.Name()))
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return out, err
-			}
-			out.Present = true
-			if form, err := settings.FormatOf(b); err == nil { // one that does not read says nothing
-				out.Form = max(out.Form, form)
-			}
-		}
-		if out.Form > 0 {
-			return out, nil
-		}
-	}
-	if !out.Present {
-		return out, nil
-	}
 	db, err := databaseLook(data)
-	if out.Form = settings.FormatVersion; err == nil && db.Present {
-		out.Form = max(1, db.Form)
+	if err != nil { // its own look reports it
+		db = decl.Found{}
 	}
-	return out, nil
+	return store.SettingsForm(layout.Layout{Data: data}, db)
 }
 
 // databaseLook is the look of the database's format, as the store declares it.

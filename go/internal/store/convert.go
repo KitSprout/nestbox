@@ -45,6 +45,21 @@ func openAny(path string) (*sql.DB, error) {
 // sqliteMagic begins every file of a database.
 const sqliteMagic = "SQLite format 3\x00"
 
+// beginsAsOne finds a file that is no database, as a damage, without opening it
+// as one: SQLite writes files beside even such a file.
+func beginsAsOne(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	head := make([]byte, len(sqliteMagic))
+	if _, err := io.ReadFull(f, head); err != nil || string(head) != sqliteMagic {
+		return fmt.Errorf("database %s: %w: it is not a database", path, errIntegrity)
+	}
+	return nil
+}
+
 // openWhole opens the database at path, of any form, only for reading: neither
 // the file nor its write-ahead log is changed. A missing or empty file is
 // ErrMissing, one that is not whole a damage (Damaged).
@@ -52,16 +67,8 @@ func openWhole(path string) (*sql.DB, error) {
 	if err := thereAt(path); err != nil {
 		return nil, err
 	}
-	// Looked at first, since SQLite makes files beside even what is no database.
-	f, err := os.Open(path)
-	if err != nil {
+	if err := beginsAsOne(path); err != nil {
 		return nil, err
-	}
-	head := make([]byte, len(sqliteMagic))
-	_, err = io.ReadFull(f, head)
-	f.Close()
-	if err != nil || string(head) != sqliteMagic {
-		return nil, fmt.Errorf("database %s: %w: it is not a database", path, errIntegrity)
 	}
 	s, err := openSQL("file:" + path + "?mode=ro&_pragma=busy_timeout(5000)")
 	if err == nil {

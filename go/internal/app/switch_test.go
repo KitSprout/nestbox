@@ -19,7 +19,9 @@ import (
 	"testing"
 
 	"nestbox/internal/clocktest"
+	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/events"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
@@ -107,7 +109,8 @@ func TestTheCopyHoldsAllThatAConversionCanChange(t *testing.T) {
 func TestAHostWithLittleDataIsSavedAndConverted(t *testing.T) {
 	t.Parallel()
 	lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
-	putFile(t, lay.HostSettings(), "host_name = \"studio\"\n")
+	putFile(t, lay.HostSettings(), "schema = 1\nhost_name = \"studio\"\n")
+	putFile(t, lay.Bin(), "placed")
 	s := newSwitching(lay)
 	j := save(t, s)
 	l, err := switchlog.ReadList(lay.BackupSet(j.Set))
@@ -485,6 +488,85 @@ func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
 	defer db.Close()
 	if db.Recovery().Kind != store.StartedEmpty {
 		t.Errorf("recovery %+v", db.Recovery())
+	}
+}
+
+// startCore starts the warden's core with all the program's modules on lay.
+func startCore(t *testing.T, lay layout.Layout) *core.Warden {
+	t.Helper()
+	w, err := core.New(core.Options{Layout: lay, Version: "0.5.0", Reader: readerVersion, Host: "box", Clock: clocktest.New(switchTime),
+		Settings: loadSettings(lay, nil, nil)}, programModules()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { w.Close() })
+	if err := w.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func TestSettingsOfAnEarlierFormWithoutADatabaseWaitForInstall(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"no database at all", "missing, its log left"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := form1Location(t)
+			lostDatabases[name](t, lay)
+			before, sides := filesOf(t, lay), sidesOf(lay)
+			if h := hostForms(lay); !h.NeedConversion() {
+				t.Errorf("install converts nothing: %+v", h)
+			}
+			startCore(t, lay).Close()
+			if after := filesOf(t, lay); !maps.Equal(before, after) || sidesOf(lay) != sides {
+				t.Error("the start changed something")
+			}
+			convertData(t, newSwitching(lay))
+			w := startCore(t, lay)
+			open, err := w.Events().List(ctx, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var codes []string
+			for _, e := range open {
+				codes = append(codes, e.Code)
+			}
+			if !slices.Contains(codes, "state_restored") || slices.Contains(codes, "config_invalid") {
+				t.Errorf("events %q", codes)
+			}
+		})
+	}
+}
+
+func TestSettingsWrittenByHandBeforeTheFirstInstallApply(t *testing.T) {
+	t.Parallel()
+	for _, first := range []string{"schema = 1\n", "", "schema = 2\n"} {
+		lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+		putFile(t, lay.HostSettings(), first+"# mine\nhost_name = \"studio\"\n")
+		for _, f := range hostForms(lay) {
+			if f.Present {
+				t.Errorf("%q: counts as data of before: %+v", first, f)
+			}
+		}
+		db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.5.0", Clock: clocktest.New(switchTime), SettingsMayPrecede: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+		putFile(t, lay.Bin(), "placed")
+		if h := hostForms(lay); h.NeedConversion() {
+			t.Errorf("%q: a rerun of install converts: %+v", first, h)
+		}
+		w := startCore(t, lay)
+		if got := queryAll(t, openRaw(t, lay.DB()), `SELECT name FROM folders_host_names WHERE current = 1`); !slices.Equal(got, []string{"studio"}) {
+			t.Errorf("%q: the host is named %q", first, got)
+		}
+		if evs, err := w.Events().List(ctx, true); err != nil || slices.ContainsFunc(evs, func(e events.Event) bool { return e.Code == "config_invalid" }) {
+			t.Errorf("%q: events %+v %v", first, evs, err)
+		}
+		if got := filesOf(t, lay)["config/host.toml"]; !strings.HasSuffix(got, "# mine\nhost_name = \"studio\"\n") || strings.Contains(got, "schema = 1") {
+			t.Errorf("%q: host.toml is %q", first, got)
+		}
 	}
 }
 

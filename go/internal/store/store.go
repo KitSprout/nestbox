@@ -95,11 +95,14 @@ func (e *NewerError) Error() string {
 }
 
 // OlderError says the stored data is of an earlier form than this program's:
-// the database, or, where that is missing or damaged, its newest whole copy.
+// the database, or, where that is missing or damaged, its newest whole copy, or
+// the settings files.
 // Nothing of it is read, written or started anew until a switch of versions has
 // converted it. Its text is the one line a person is shown.
 type OlderError struct {
-	WrittenBy string // the nestbox version that last wrote the store's own form
+	// WrittenBy is the nestbox version that last wrote the store's own form;
+	// "" where only the settings are of an earlier form, which do not say.
+	WrittenBy string
 	// Form is the data's form; 0 for that of an earlier build that used other
 	// names, which no release converts.
 	Form   int
@@ -111,6 +114,9 @@ func (e *OlderError) Error() string {
 	if e.Form < firstReader {
 		return fmt.Sprintf("the data location was written by nestbox %s, which used other names; no release converts this data, "+
 			"and it stays as it is. To begin anew, move %s away and run 'nestbox install'", e.WrittenBy, e.Data)
+	}
+	if e.WrittenBy == "" {
+		return fmt.Sprintf("the stored data is in form %d, and this nestbox uses form %d; run 'nestbox install' to convert it", e.Form, e.Reader)
 	}
 	return fmt.Sprintf("the database was written by nestbox %s in form %d, and this nestbox uses form %d; "+
 		"run 'nestbox install' to convert it", e.WrittenBy, e.Form, e.Reader)
@@ -154,12 +160,14 @@ type Recovery struct {
 // A damaged file is set aside and replaced by the newest whole copy
 // (one of a later form is skipped), or by an empty database where there is none; a
 // missing or empty file likewise when copies or nestbox's settings files show
-// this is not a first start. Where that copy is of an earlier form, nothing is
-// set aside or started anew: it is an *OlderError, as such a database is. A database of a newer form is returned as a
-// *NewerError, one of an earlier form as an *OlderError, and left untouched: no
-// copy is used in its place. Any other fault (no permission, a full disk, a
-// busy file) is an error and nothing is moved. The store's own table is made
-// before Open returns.
+// this is not a first start. Where that copy or the settings are of an
+// earlier form, nothing is set aside or started anew.
+//
+// Data of an earlier form is an *OlderError and is left untouched, the settings'
+// too where the database is of the present one (SettingsForm); a database of a
+// newer form is a *NewerError, and no copy is used in its place. Any other fault
+// (no permission, a full disk, a busy file) is an error and nothing is moved.
+// The store's own table is made before Open returns.
 func Open(lay layout.Layout, o Options) (*DB, error) {
 	if o.Clock == nil {
 		o.Clock = clock.Real()
@@ -173,11 +181,26 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		return nil, err
 	}
 	var rec Recovery
+	// Where the settings are of an earlier form and no whole copy is left,
+	// uninstall gets a new database of that form, which the version before still
+	// opens.
+	c, found := newestCopy(backups, o.Reader)
+	older := o.earlierSettings(lay, decl.Found{Present: found, Form: formOf(c.rows)})
+	lost := func(cause Cause, side map[string]string) (err error) {
+		if older != nil && o.AcceptOlder {
+			if !found {
+				o.Reader = older.Form
+			}
+			older = nil
+		}
+		rec, err = restore(path, backups, o, cause, side, older)
+		return err
+	}
 	fi, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), err == nil && fi.Size() == 0: // SQLite takes an empty file for a new database
-		if notFirstStart(lay, o.SettingsMayPrecede) {
-			if rec, err = restore(path, backups, o, Missing, nil); err != nil {
+		if older != nil || notFirstStart(lay, o.SettingsMayPrecede) {
+			if err := lost(Missing, nil); err != nil {
 				return refuse(err)
 			}
 		}
@@ -188,7 +211,11 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		// closes it, so they are linked aside first, to be kept beside the
 		// damaged copy.
 		side := linkSideFiles(path)
-		d, err := openWriter(path)
+		var d *sql.DB
+		err := beginsAsOne(path)
+		if err == nil {
+			d, err = openWriter(path)
+		}
 		if err == nil {
 			if err = quickCheck(d); err != nil {
 				d.Close()
@@ -196,13 +223,13 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		}
 		if err == nil {
 			dropSideLinks(side)
-			return finish(d, path, backups, o, rec)
+			return finish(d, lay, o, rec)
 		}
 		if !damaged(err) {
 			dropSideLinks(side)
 			return nil, fmt.Errorf("database %s: %w", path, err)
 		}
-		if rec, err = restore(path, backups, o, Corrupt, side); err != nil {
+		if err := lost(Corrupt, side); err != nil {
 			return refuse(err)
 		}
 	}
@@ -210,13 +237,14 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("database %s: %w", path, err)
 	}
-	return finish(d, path, backups, o, rec)
+	return finish(d, lay, o, rec)
 }
 
-// finish checks the database's form, then makes the store's own table and
+// finish checks the forms of the database and the settings, then makes the store's own table and
 // reports the recovery.
-func finish(s *sql.DB, path, backups string, o Options, rec Recovery) (*DB, error) {
-	d := &DB{sql: s, path: path, backups: backups, opts: o, rec: rec}
+func finish(s *sql.DB, lay layout.Layout, o Options, rec Recovery) (*DB, error) {
+	path := lay.DB()
+	d := &DB{sql: s, path: path, backups: lay.DBBackups(), opts: o, rec: rec}
 	rows, err := readSchema(s)
 	if err != nil {
 		s.Close()
@@ -227,7 +255,13 @@ func finish(s *sql.DB, path, backups string, o Options, rec Recovery) (*DB, erro
 		d.older = true
 	} else if err != nil {
 		s.Close()
-		return nil, o.refused(err, filepath.Dir(filepath.Dir(path)))
+		return nil, o.refused(err, lay.Data)
+	}
+	if !o.AcceptOlder && len(rows) > 0 {
+		if e := o.earlierSettings(lay, decl.Found{Present: true, Form: formOf(rows)}); e != nil {
+			s.Close()
+			return nil, o.refused(e, lay.Data)
+		}
 	}
 	d.existed = len(rows) > 0
 	if d.form = formOf(rows); !d.existed {
@@ -266,7 +300,7 @@ func (o Options) refused(err error, data string) error {
 	var older *OlderError
 	if errors.As(err, &older) {
 		older.Data = data
-		o.Log.Warn("store.open", "db_older_form", "the database is of an earlier form; it is left as it is",
+		o.Log.Warn("store.open", "db_older_form", "the stored data is of an earlier form; it is left as it is",
 			"written_by", older.WrittenBy, "form", older.Form, "reader", older.Reader)
 	}
 	var ne *NewerError

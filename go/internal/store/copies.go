@@ -138,11 +138,12 @@ func copyTime(p string) time.Time {
 // restore puts the newest whole copy in place of a damaged or missing
 // database, or leaves no file, so a new one is made. A copy of an earlier form
 // is not put in place unless that is accepted: it is an *OlderError, and what
-// is there stays. A damaged file is moved
+// is there stays; so it does where older says that the settings are of an earlier
+// form. A damaged file is moved
 // aside first, with its -wal and -shm under the same time, so what was
 // committed but not yet checkpointed is kept with it; a file that cannot be
 // moved aside is an error and nothing is written over it.
-func restore(path, dir string, o Options, cause Cause, side map[string]string) (Recovery, error) {
+func restore(path, dir string, o Options, cause Cause, side map[string]string, older *OlderError) (Recovery, error) {
 	rec := Recovery{Kind: StartedEmpty, Cause: cause}
 	c, found := newestCopy(dir, o.Reader)
 	if found && !o.AcceptOlder {
@@ -150,6 +151,10 @@ func restore(path, dir string, o Options, cause Cause, side map[string]string) (
 			putSideLinksBack(path, side, cause)
 			return rec, err
 		}
+	}
+	if older != nil {
+		putSideLinksBack(path, side, cause)
+		return rec, older
 	}
 	if cause == Corrupt {
 		kept := path + ".corrupt-" + o.Clock.Now().UTC().Format(stampFormat)
@@ -294,6 +299,7 @@ func putSideLinksBack(path string, side map[string]string, cause Cause) {
 	for _, suffix := range sideSuffixes {
 		if l, was := side[suffix]; l != "" {
 			_ = os.Rename(l, path+suffix)
+			_ = os.Remove(l) // still there where both are the same file
 		} else if !was {
 			_ = os.Remove(path + suffix)
 		}
