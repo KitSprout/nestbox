@@ -96,6 +96,12 @@ func (c *Call) Reply(data any) {
 	c.answer(r)
 }
 
+// ReplyWaiting answers that nothing was done yet, since what is under way
+// comes first; the caller asks again.
+func (c *Call) ReplyWaiting(what string) {
+	c.answer(api.Response{V: api.Version, OK: true, WaitingFor: what})
+}
+
 // Fail answers with an error.
 func (c *Call) Fail(e *api.Error) { c.answer(api.Fail(e)) }
 
@@ -149,6 +155,8 @@ type Signal struct {
 // maybe later.
 type UpdateRequest struct {
 	Now bool
+	// Caller is who asks.
+	Caller Caller
 	// Args are the options of update now.
 	Args    coredecl.UpdateArgs
 	pending int
@@ -461,7 +469,7 @@ func (w *Warden) update(call *Call, now bool) {
 	if now && !call.decode(&args) {
 		return
 	}
-	r := &UpdateRequest{Now: now, Args: args, pending: len(w.updateSubs), done: func(p []coredecl.UpdatePart) {
+	r := &UpdateRequest{Now: now, Caller: call.Caller, Args: args, pending: len(w.updateSubs), done: func(p []coredecl.UpdatePart) {
 		sort.SliceStable(p, func(i, j int) bool { return p[i].Module < p[j].Module })
 		call.Reply(coredecl.UpdateReply{Parts: p})
 	}}

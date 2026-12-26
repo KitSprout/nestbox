@@ -41,12 +41,14 @@ type Receiver interface {
 type FakeKeeper struct {
 	T testing.TB
 
-	mu      sync.Mutex
-	to      Receiver
-	sent    []ipc.Message // what the warden sent, in order
-	Silent  bool          // answer nothing: a hung keeper
-	Refuse  string        // answer every message but hello with this error (a warden on trial before its hello)
-	Version string        // its version, and the known-good warden's it names
+	mu     sync.Mutex
+	to     Receiver
+	sent   []ipc.Message // what the warden sent, in order
+	Silent bool          // answer nothing: a hung keeper
+	Refuse string        // answer every message but hello with this error (a warden on trial before its hello)
+	// RefuseCode is the code it gives beside Refuse.
+	RefuseCode string
+	Version    string // its version, and the known-good warden's it names
 	// KnownGood, when set, is the known-good warden's version it names
 	// instead of Version: a new warden that passed its trial.
 	KnownGood string
@@ -135,7 +137,7 @@ func (k *FakeKeeper) take(m ipc.Message) {
 	ack := func(err error) {
 		r := ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, OK: err == nil}
 		if err != nil {
-			r.Error = err.Error()
+			r.Error, r.Code = err.Error(), k.RefuseCode
 		}
 		k.queue(r)
 	}

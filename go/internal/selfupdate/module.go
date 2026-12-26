@@ -286,6 +286,7 @@ func (*Module) Name() string { return Name }
 func (*Module) Declare(d *decl.Decl) {
 	d.Key(keyMode, keyTrial)
 	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, codeNameClash, codeWaiting)
+	d.Op(opSwitchBegin)
 	d.Table("selfupdate_versions", "selfupdate_state")
 	d.Migration(migrations...)
 	d.Limit(limits...)
@@ -330,6 +331,7 @@ func (m *Module) Start(c core.Core) error {
 		m.src = src
 	}
 	c.Contribute(core.StatusPart(m.status))
+	c.Handle(OpSwitchBegin, m.switchBegin)
 	c.On(core.OnUpdate(m.update))
 	c.On(core.OnKeeper(m.keeperMessage))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.scheduleCheck() }))

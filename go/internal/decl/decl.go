@@ -56,12 +56,13 @@ const (
 type OpKind int
 
 const (
-	Query       OpKind = iota + 1 // reads state; anyone may ask
-	Read                          // reads kept content; a terminal caller with a real terminal
-	Action                        // does something; a terminal caller with a real terminal
-	Change                        // changes something through confirmation; likewise
-	HookRequest                   // a hook signal, or the session-start or turn text: the hook program's requests
-	ToolCall                      // a session tool's call: the tool process's requests
+	Query          OpKind = iota + 1 // reads state; anyone may ask
+	Read                             // reads kept content; a terminal caller with a real terminal
+	Action                           // does something; a terminal caller with a real terminal
+	Change                           // changes something through confirmation; likewise
+	HookRequest                      // a hook signal, or the session-start or turn text: the hook program's requests
+	ToolCall                         // a session tool's call: the tool process's requests
+	InstallRequest                   // an install's request: any command of the user, in a terminal or in a session
 )
 
 // Class is a caller of the warden's socket, recognised from the process
@@ -76,15 +77,15 @@ const (
 )
 
 // MayCall is the socket's rule of who may call which kind of operation: a
-// query a terminal command or any other caller; a read, an action or a
-// change only a terminal caller with a real terminal; a hook request only
+// query or an install's request a terminal command or any other caller; a read,
+// an action or a change only a terminal caller with a real terminal; a hook request only
 // the hook program; a tool call only the tool process. The two plugin
 // callers reach queries, actions and changes only through their own
 // requests. Which tools a tool process may call (entry-only ones only in the
 // entry) is decided by the tool's declaration, on top of this rule.
 func MayCall(c Class, k OpKind, realTerminal bool) bool {
 	switch k {
-	case Query:
+	case Query, InstallRequest:
 		return c == Terminal || c == Other
 	case Read, Action, Change:
 		return c == Terminal && realTerminal
@@ -554,7 +555,7 @@ func Check(decls ...*Decl) []error {
 			if !wordName.MatchString(o.Name) {
 				bad("operation %q: not a lowercase name", o.Name)
 			}
-			if o.Kind < Query || o.Kind > ToolCall {
+			if o.Kind < Query || o.Kind > InstallRequest {
 				bad("operation %q: no kind", o.Name)
 			}
 		}
@@ -679,7 +680,7 @@ func (e Effect) String() string { return name(int(e), "now", "r", "s", "i") }
 func (k EventKind) String() string { return name(int(k), "action", "record") }
 
 func (k OpKind) String() string {
-	return name(int(k), "query", "read", "action", "change", "hook", "tool")
+	return name(int(k), "query", "read", "action", "change", "hook", "tool", "install")
 }
 
 func (c Class) String() string { return name(int(c), "tool", "hook", "terminal", "other") }
