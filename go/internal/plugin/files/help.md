@@ -1,7 +1,9 @@
 # nestbox help
 
 nestbox keeps a Claude Code Remote Control service running for each folder on this host, and starts the
-sessions opened from the phone or the web in that folder. This session runs in one of those services.
+sessions opened from the phone or the web in that folder. This session runs in one of those services, or was
+opened by hand with `nestbox plugin full` on: then, outside the listed folders, it can only read and query, and
+every other tool is refused.
 
 ## What can be done from this session
 

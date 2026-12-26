@@ -1,7 +1,8 @@
 // Package fakeclaude is the stand-in for the Claude Code executable in
 // nestbox's tests. It imitates the parts nestbox runs: --version,
 // remote-control --help, remote-control as a service, auth status (--json and
-// --text), auth login on a terminal, and print mode with stream-json input
+// --text), auth login on a terminal, plugin commands (recorded only), and
+// print mode with stream-json input
 // answering a usage read, and a session opened in a terminal as a process that only
 // stays. Tests
 // that need more of Claude Code add keys to Control and modes here.
@@ -82,6 +83,10 @@ type Control struct {
 	// Trust is what `workspace-trust --json` prints; empty: the stand-in is a
 	// version without that command.
 	Trust string `json:"trust,omitempty"`
+	// PluginExit is the exit code of `plugin ...`, which otherwise ends with 0
+	// and changes nothing; PluginError is then its line on standard error.
+	PluginExit  int    `json:"plugin_exit,omitempty"`
+	PluginError string `json:"plugin_error,omitempty"`
 	// Hang names the commands that never answer: "version", "help",
 	// "auth", "login", "usage". The fake waits until it is killed.
 	Hang []string `json:"hang,omitempty"`
@@ -233,6 +238,12 @@ func Main() {
 	case args[0] == "workspace-trust" && c.Trust != "":
 		begin(c, "workspace-trust", args, "")
 		fmt.Println(c.Trust)
+	case args[0] == "plugin":
+		begin(c, "plugin", args, "")
+		if c.PluginExit != 0 {
+			fmt.Fprintln(os.Stderr, c.PluginError)
+			os.Exit(c.PluginExit)
+		}
 	case args[0] == "remote-control":
 		begin(c, "service", args, "")
 		refuseOptions(checkOptions(effectiveHelp(c), args[1:]))

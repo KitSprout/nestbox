@@ -44,8 +44,9 @@ func (installModule) Declare(d *decl.Decl) {
 			"register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, " +
 			"whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox " +
 			"uninstall and a new install. Steps already done are skipped, so it can be run again. " +
-			"Optional afterwards: nestbox autostart on (start at boot on macOS) and " +
-			"nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel)."})
+			"Optional afterwards: nestbox autostart on (start at boot on macOS), " +
+			"nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel) and " +
+			"nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself)."})
 	d.Command(decl.Command{Name: "autostart on", Brief: "start nestbox at boot",
 		Examples: []decl.Example{
 			{Line: "nestbox autostart on", Doc: "Start the folders after a reboot before anyone logs in."},
@@ -63,6 +64,35 @@ func (installModule) Declare(d *decl.Decl) {
 		Synopsis: "nestbox autostart off",
 		Kind:     decl.CommandInstall, Group: "install", NoFields: true,
 		Help: "Stop starting nestbox at boot on macOS: remove the system service; it asks for the administrator password."})
+	d.Noun("plugin", "nestbox's plugin in the sessions you open yourself.")
+	d.Command(decl.Command{Name: "plugin", JSON: cli.PluginForm{}, Brief: "show whether sessions you open yourself load nestbox's plugin",
+		Examples: []decl.Example{
+			{Line: "nestbox plugin", Doc: "See whether a claude you start yourself has nestbox's tools."},
+		},
+		Synopsis: "nestbox plugin", Kind: decl.CommandQuery, Group: "plugin", NoFields: true,
+		Help: "Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools and hooks) or off, " +
+			"the default. The value is read from your Claude Code user settings, where nestbox plugin full and off change it. " +
+			"Sessions of nestbox's services always load it."})
+	d.Command(decl.Command{Name: "plugin full", Brief: "load nestbox's plugin in sessions you open yourself",
+		Examples: []decl.Example{
+			{Line: "nestbox plugin full", Doc: "Give a claude you start yourself nestbox's tools and hooks."},
+		},
+		Details: "Outside the folders nestbox lists such a session can read and query only: anything else, sending a message " +
+			"among it, is refused, saying to open it in a listed folder or to list the folder. In a listed folder it acts as that " +
+			"folder's session, and in the entry's folder as the entry, whose changes still wait for your confirmation. " +
+			"Claude Code loads the files of the nestbox version in use, also after an update.",
+		Synopsis: "nestbox plugin full", Kind: decl.CommandInstall, Group: "plugin", NoFields: true,
+		Help: "Load nestbox's plugin in the Claude Code sessions you open yourself, from their next start. It lists Claude Code's " +
+			"own commands it runs (claude plugin marketplace add, then claude plugin install), which write your Claude Code user " +
+			"settings, and asks yes or no (default no)."})
+	d.Command(decl.Command{Name: "plugin off", Brief: "stop loading nestbox's plugin in sessions you open yourself",
+		Examples: []decl.Example{
+			{Line: "nestbox plugin off", Doc: "Leave nestbox out of the sessions you open yourself."},
+		},
+		Synopsis: "nestbox plugin off", Kind: decl.CommandInstall, Group: "plugin", NoFields: true,
+		Help: "Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs " +
+			"Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks " +
+			"the same."})
 	d.Command(decl.Command{Name: "uninstall", Brief: "remove nestbox from this host",
 		Examples: []decl.Example{
 			{Line: "nestbox uninstall", Doc: "Remove nestbox and keep its data.", Output: "uninstall"},

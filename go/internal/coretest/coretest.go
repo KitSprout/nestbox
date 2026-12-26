@@ -240,7 +240,7 @@ func (h *Harness) Call(c core.Caller, tty bool, op string, args any) api.Respons
 	if err != nil {
 		h.T.Fatal(err)
 	}
-	if c.Class == decl.Hook || c.Class == decl.ToolProcess {
+	if c.Class == decl.Hook || c.Class == decl.ToolProcess || c.Hand {
 		req.PV = api.PluginProtocol
 	}
 	req.TTY = tty

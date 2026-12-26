@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"nestbox/internal/ccsettings"
 	"time"
 
 	"nestbox/internal/api"
@@ -100,6 +101,37 @@ func switching(r *console.Run) (sw api.SwitchForm, running string) {
 	case <-t.C():
 	}
 	return none, ""
+}
+
+// PluginForm is the answer of nestbox plugin --json.
+type PluginForm struct {
+	Value      string `json:"value" doc:"full: sessions you open yourself load nestbox's plugin; off: they do not"`
+	Registered bool   `json:"registered" doc:"whether Claude Code knows nestbox's local marketplace, from which the plugin is loaded"`
+	Schema     int    `json:"schema" doc:"the version of this answer's form"`
+}
+
+// runPlugin says whether sessions opened by hand load nestbox's plugin, as
+// Claude Code's user settings say.
+func runPlugin(r *console.Run, c console.Command, p console.Parsed) int {
+	if len(p.Args) > 0 {
+		return r.Usage(&c, "unexpected argument %q", p.Args[0])
+	}
+	s, err := ccsettings.ReadHandPlugin(r.Env.Layout.UserSettings())
+	if err != nil {
+		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: err.Error() + "."})
+	}
+	if r.JSON {
+		return r.EmitJSON(PluginForm{Value: s.Value(), Registered: s.Registered, Schema: console.Schema})
+	}
+	line := "Sessions you open yourself: " + s.Value()
+	switch {
+	case s.On:
+		line += " (nestbox's tools and hooks)"
+	case s.Registered:
+		line += " (Claude Code knows nestbox's marketplace, but the plugin is not enabled)"
+	}
+	r.Out.Line(0, 0, line)
+	return api.ExitOK
 }
 
 // runSetup runs install or uninstall through the program's setup steps.

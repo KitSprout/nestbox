@@ -78,11 +78,19 @@ func setupStream(w io.Writer, str textfmt.Stream) io.Writer {
 	return textfmt.New(w, str.Mode, str.Width).LineWriter()
 }
 
-// runSetupStep runs install, autostart or uninstall.
+// runSetupStep runs install, autostart, plugin full or off, or uninstall.
 func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.SetupOptions) (int, error) {
 	switch name {
 	case "install":
 		if err := setup.Run(ctx, cfg); err != nil {
+			return api.ExitError, err
+		}
+		return 0, nil
+	case "plugin full", "plugin off":
+		if err := setup.HandPlugin(ctx, cfg, name == "plugin full"); err != nil {
+			if errors.Is(err, setup.ErrNoTerminal) {
+				return api.ExitNotAllowed, err
+			}
 			return api.ExitError, err
 		}
 		return 0, nil
@@ -190,7 +198,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	return setup.Config{
 		HostName: hostName(hostname), Terminal: realTerminal(stdin, stdout), Warden: setup.SocketWarden(lay, clk), AddWait: addWait,
 		Layout: lay, In: stdin, Out: stdout, Err: stderr, Self: self, Version: version, Reader: readerVersion,
-		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write,
+		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write, WriteMarket: plugin.WriteMarket,
 		Claude: func(exe string, env []string) (claudecli.Claude, error) { return claudecli.New(exe, env, clk, nil) },
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(),
 		TerminalLookPath: proc.TerminalLookPath,

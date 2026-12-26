@@ -1098,6 +1098,10 @@ func (s *Service) Status(id string) (StateReply, error) {
 // or the process id, which stays a field and is not said in the text.
 func RefusedBy(c Caller, reason string) (form string, fields map[string]string) {
 	fields = map[string]string{"caller": c.Class.String(), "reason": reason}
+	if c.Hand { // a session opened by hand
+		fields["session"] = c.Session
+		return events.RefusedSession, fields
+	}
 	switch c.Class {
 	case decl.Hook, decl.ToolProcess:
 		fields["session"] = c.Session

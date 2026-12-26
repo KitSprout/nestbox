@@ -128,3 +128,20 @@ func TestTheMenuOnlyShowsWhatItCannotChange(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 }
+
+// Whether sessions opened by hand load nestbox's plugin is one host row, read
+// from Claude Code's user settings at each request and only shown, with the
+// command that changes it.
+func TestTheMenuShowsThePluginOfSessionsOpenedByHandFromTheUserSettings(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	s := settingIn(t, w.menu(), "", "nestbox plugin")
+	if s.Value != "off" || s.From != "user settings" || !s.Claude || s.Group != "Other" ||
+		!strings.Contains(s.Fixed, "nestbox plugin full | off") || !strings.Contains(s.Fixed, "/plugin") {
+		t.Fatalf("off: %+v", s)
+	}
+	writeFile(t, w.Layout.UserSettings(), `{"extraKnownMarketplaces": {"nestbox-local": {}}, "enabledPlugins": {"nestbox@nestbox-local": true}}`)
+	if s := settingIn(t, w.menu(), "", "nestbox plugin"); s.Value != "full" {
+		t.Fatalf("full: %+v", s)
+	}
+}

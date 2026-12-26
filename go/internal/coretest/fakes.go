@@ -183,6 +183,13 @@ func (c *FakeClaude) StartLogin(context.Context) (claudecli.LoginSession, string
 	return fakeLogin{}, "https://claude.ai/login/fake", nil
 }
 
+// Plugin answers Claude Code's plugin commands; the warden runs none.
+func (c *FakeClaude) Plugin(context.Context, ...string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
+}
+
 type fakeLogin struct{}
 
 func (fakeLogin) Code(context.Context, logx.Secret) (claudecli.LoginResult, error) {

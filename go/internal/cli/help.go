@@ -178,7 +178,7 @@ func allList(r *console.Run) {
 // folders, the sessions history, the changes and settings, the versions, the login and usage, the
 // diagnostics, the backup, the messages, the extensions, the setup.
 var allOrder = []string{"folders", "expire", "sessions", "claude", "changes", "settings", "update", "login", "usage", "time", "logs", "diag",
-	"backup", "inbox", "blocked", "extensions", "report", "api", "install", "uninstall", "autostart", "version"}
+	"backup", "inbox", "blocked", "extensions", "report", "api", "install", "uninstall", "autostart", "plugin", "version"}
 
 func allRank(c console.Command) int {
 	if i := slices.Index(allOrder, c.Words[0]); i >= 0 {

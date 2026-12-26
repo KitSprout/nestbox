@@ -231,7 +231,8 @@ func captureHost(t *testing.T, env layout.Env) *host {
 
 // TestEveryInstallCommandIsRunAndItsOutputCaptured runs the commands that call
 // the system service manager (install, autostart on and off, uninstall) on hosts
-// with a fake one: a first install, a rerun, autostart on and off,
+// with a fake one, and plugin full and off with a stand-in Claude Code: a
+// first install, a rerun, autostart on and off, plugin full and off,
 // uninstall answered no and answered yes, uninstall --purge, and install
 // --entry with its question, a refused rerun and a purge. The
 // integration layer's command scenario counts these commands as covered only
@@ -256,6 +257,11 @@ func TestEveryInstallCommandIsRunAndItsOutputCaptured(t *testing.T) {
 	uninstallRules(t, out, true, false, false)
 	out, err = m.autostart(false)
 	c.ran(t, m, "autostart off", out, err)
+	m.claude.settings = m.lay.UserSettings()
+	out, err = m.handPlugin(true, false, "y")
+	c.ran(t, m, "plugin full  (answered yes)", answered(out, "y"), err)
+	out, err = m.handPlugin(false, false, "y")
+	c.ran(t, m, "plugin off  (answered yes)", answered(out, "y"), err)
 	out, err = m.uninstall(UninstallOptions{}, "n")
 	c.ran(t, m, "uninstall  (answered no)", answered(out, "n"), err)
 	uninstallRules(t, out, false, false, false)

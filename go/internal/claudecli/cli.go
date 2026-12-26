@@ -16,6 +16,7 @@ type Claude interface {
 	Verify(ctx context.Context, want Version) (Verified, error)
 	Usage(ctx context.Context, dir string) UsageResult
 	StartLogin(ctx context.Context) (LoginSession, string, error)
+	Plugin(ctx context.Context, args ...string) error
 }
 
 var _ Claude = (*CLI)(nil)

@@ -116,14 +116,14 @@ func TestCallersAreClassifiedFromTheirAncestry(t *testing.T) {
 	}
 }
 
-func TestAHookOfASessionOpenedByHandIsMarkedButNotTakenForAHook(t *testing.T) {
+func TestAHookAndAToolProcessOfASessionOpenedByHandAreMarkedButNotTakenForAServicesOwn(t *testing.T) {
 	const uid = 501
 	m := procs(uid)
 	got := Classify(chain(m, 64), uid, data, held, 10)
 	if got.Class != decl.Other || !got.Hand || got.Session != "pid:62" || got.Event != "Stop" || got.Folder != "" {
 		t.Fatalf("hook: %+v", got)
 	}
-	if got := Classify(chain(m, 65), uid, data, held, 10); got.Hand || got.Class != decl.Other {
+	if got := Classify(chain(m, 65), uid, data, held, 10); !got.Hand || got.Class != decl.Other || got.Session != "pid:62" {
 		t.Fatalf("tool process: %+v", got)
 	}
 	if got := Classify(chain(m, 24), uid, data, held, 10); got.Hand {

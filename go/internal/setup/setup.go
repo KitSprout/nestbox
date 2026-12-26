@@ -128,6 +128,10 @@ type Config struct {
 	// WritePlugin writes the plugin of this version into dir for the
 	// executable exe. nil: the plugin is written by a later part of install.
 	WritePlugin func(dir, exe, version string) error
+	// WriteMarket writes the local marketplace of sessions opened by hand
+	// into the folder of version and points its fixed path there. nil:
+	// nothing is written, and the warden writes it at its start.
+	WriteMarket func(lay layout.Layout, version string) error
 
 	// Procs is the process table uninstall reads to see that this install's
 	// warden and services have ended; nil: the system's.

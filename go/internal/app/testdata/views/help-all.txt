@@ -53,6 +53,9 @@ Commands:
   uninstall  remove nestbox from this host
   autostart on  start nestbox at boot
   autostart off  stop starting nestbox at boot
+  plugin  show whether sessions you open yourself load nestbox's plugin
+  plugin full  load nestbox's plugin in sessions you open yourself
+  plugin off  stop loading nestbox's plugin in sessions you open yourself
   version  show nestbox's version
 
 Run 'nestbox help' for the everyday commands.

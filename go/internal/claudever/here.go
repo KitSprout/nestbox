@@ -65,7 +65,7 @@ var commandClaude = decl.Command{Name: "claude", Brief: "open Claude Code here",
 		"is nestbox's own; `nestbox claude -- --help` shows Claude Code's.\n\n" +
 		"`claude.remote_control` turns Remote Control off for these sessions. It is also left out with `-p` and for Claude " +
 		"Code's own commands, such as `mcp` and `doctor`.\n\n" +
-		"`nestbox sessions` lists the session until you close it. It has none of nestbox's tools, and it does not keep the " +
+		"`nestbox sessions` lists the session until you close it. It has nestbox's tools only after `nestbox plugin full`, and it does not keep the " +
 		"folder's service from restarting.\n\n" +
 		"When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's " +
 		"Claude Code is the only one, type `nestbox claude --resume <id>`.\n\n" +
