@@ -564,13 +564,13 @@ func (st *state) drive(ctx context.Context, j *switchlog.Journal, loaded bool) e
 	}
 	if j.Stage == switchlog.StageBackup {
 		if err := st.runChild(ctx, j, saveData); err != nil {
-			return st.goBack(ctx, j, loaded, switchlog.CodeConvertFailed, err)
+			return st.goBack(ctx, j, loaded, switchlog.CodeOf(err.Error()), err)
 		}
 		if err := st.nextStage(ctx, j, switchlog.StageConvert); err != nil {
 			return st.goBack(ctx, j, loaded, switchlog.CodeNotRecorded, err)
 		}
 		if err := st.runChild(ctx, j, convertData); err != nil {
-			return st.goBack(ctx, j, loaded, switchlog.CodeConvertFailed, err)
+			return st.goBack(ctx, j, loaded, switchlog.CodeOf(err.Error()), err)
 		}
 		if err := st.nextStage(ctx, j, switchlog.StageKeeper); err != nil {
 			return st.goBack(ctx, j, loaded, switchlog.CodeNotRecorded, err)

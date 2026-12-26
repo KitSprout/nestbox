@@ -62,7 +62,7 @@ func Switch(args []string, stdin *os.File, stderr io.Writer, e env) int {
 		return api.ExitUsage
 	}
 	fail := func(err error) int {
-		fmt.Fprintln(stderr, strings.ReplaceAll(err.Error(), "\n", "; "))
+		fmt.Fprintln(stderr, switchlog.ErrorLine(err))
 		return api.ExitError
 	}
 	lay, err := e.Layout()

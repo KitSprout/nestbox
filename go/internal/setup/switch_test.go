@@ -268,13 +268,13 @@ func TestAFailureBeforeTheNewVersionIsInPlacePutsEverythingBack(t *testing.T) {
 			m.sh.onLoad = func() { found = m.journal() }
 			_, err := m.change()
 			e := switchError(t, err)
-			if e.Stage != c.stage || e.Code != switchlog.CodeConvertFailed || e.Reason != c.says || e.InPlace || !e.Runs {
+			if e.Stage != c.stage || e.Code != switchlog.CodeOf(c.says) || e.Reason != c.says || e.InPlace || !e.Runs {
 				t.Errorf("the error is %+v", e)
 			}
 			if found == nil || found.Result == nil {
 				t.Error("the version before was started before the result was written")
 			}
-			m.wantResult(switchlog.OutcomeReturned, c.stage, switchlog.CodeConvertFailed)
+			m.wantResult(switchlog.OutcomeReturned, c.stage, switchlog.CodeOf(c.says))
 			m.wantData(dataBefore)
 			m.wantLink("1.0.0")
 			if fileExists(m.lay.BackupSet(m.journal().Set)) {
