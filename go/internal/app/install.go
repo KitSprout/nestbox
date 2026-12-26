@@ -198,7 +198,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	return setup.Config{
 		HostName: hostName(hostname), Terminal: realTerminal(stdin, stdout), Warden: setup.SocketWarden(lay, clk), AddWait: addWait,
 		Layout: lay, In: stdin, Out: stdout, Err: stderr, Self: self, Version: version, Reader: readerVersion,
-		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write,
+		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write, WriteMarket: plugin.WriteMarket,
 		Claude: func(exe string, env []string) (claudecli.Claude, error) { return claudecli.New(exe, env, clk, nil) },
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(),
 		TerminalLookPath: proc.TerminalLookPath,

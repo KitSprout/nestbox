@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"nestbox/internal/ccsettings"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"nestbox/internal/fsx"
-	"nestbox/internal/plugin"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
@@ -112,13 +112,13 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	// Sessions opened by hand that load nestbox's plugin are not changed
 	// silently: the user's Claude Code settings are theirs. Asked first, it
 	// runs before anything of nestbox goes.
-	if hand, err := plugin.ReadHand(lay.UserSettings()); err == nil && (hand.Registered || hand.On) {
+	if hand, err := ccsettings.ReadHandPlugin(lay.UserSettings()); err == nil && (hand.Registered || hand.On) {
 		what := "its tools and hooks then fail in every such session"
 		if opt.Purge {
 			what = "Claude Code then reports the plugin as failing to load"
 		}
 		fmt.Fprintf(st.out, "Sessions you open yourself load nestbox's plugin; %s. Turn that off too (claude plugin marketplace "+
-			"remove %s)? [y/N] ", what, plugin.MarketName)
+			"remove %s)? [y/N] ", what, ccsettings.HandMarket)
 		line, err := st.lines.line(ctx)
 		st.endLine()
 		if ctx.Err() != nil {

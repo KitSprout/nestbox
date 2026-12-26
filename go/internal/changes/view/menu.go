@@ -117,6 +117,7 @@ func (rd *Reader) Menu(call *core.Call) {
 			return true
 		})
 	}
+	out.Settings = append(out.Settings, handPluginRow(rd.c.Layout().UserSettings()))
 	for _, short := range append([]string{core.EntryFolder}, set.Folders()...) {
 		own := keys[decl.Folder]
 		if short == core.EntryFolder {
@@ -130,6 +131,29 @@ func (rd *Reader) Menu(call *core.Call) {
 		out.Folders = append(out.Folders, MenuFolder{Folder: short, Settings: list})
 	}
 	call.Reply(out)
+}
+
+// handPluginRow is the one host row whose value is Claude Code's: whether
+// sessions opened by hand load nestbox's plugin, read from the user settings
+// at the request. It is only shown; a command changes it, which its text
+// names, since the menu saves files only.
+func handPluginRow(userSettings string) MenuSetting {
+	s := MenuSetting{Key: "nestbox plugin", Group: "Other", About: "Whether Claude Code sessions you open yourself load " +
+		"nestbox's plugin: full, its tools and hooks, or off.", Form: string(settings.FormTable), Value: "off",
+		From: levelWords([]string{"user"}), Under: "off", UnderFrom: fromDefault, Nothing: "off", Claude: true,
+		Fixed: "Changed with: nestbox plugin full | off; per project in Claude Code's /plugin."}
+	if h, err := ccsettings.ReadHandPlugin(userSettings); err != nil {
+		s.Value, s.Fixed = "", sentenceOf(err)+" "+s.Fixed
+	} else {
+		s.Value = h.Value()
+	}
+	return s
+}
+
+// sentenceOf is an error as a sentence.
+func sentenceOf(err error) string {
+	t := err.Error()
+	return strings.ToUpper(t[:1]) + t[1:] + "."
 }
 
 // menuSetting is one of nestbox's own settings as the menu shows it.

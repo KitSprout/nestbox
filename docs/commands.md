@@ -800,7 +800,7 @@ Setting up and removing nestbox on this host.
 
 ### `nestbox install [--entry <path>]`
 
-Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS) and nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel).
+Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel) and nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself).
 
 The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.
 

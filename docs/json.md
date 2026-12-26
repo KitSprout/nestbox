@@ -572,11 +572,11 @@ One object for each record, on a line of its own, the oldest first; nothing is p
 
 Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools and hooks) or off, the default.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `value` | text | full: sessions you open yourself load nestbox's plugin; off: they do not |
-| `registered` | true or false | whether Claude Code knows nestbox's local marketplace, from which the plugin is loaded |
-| `schema` | number | the version of this answer's form |
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `value` | text | by default | full: sessions you open yourself load nestbox's plugin; off: they do not |
+| `registered` | true or false | by default | whether Claude Code knows nestbox's local marketplace, from which the plugin is loaded |
+| `schema` | number | by default | the version of this answer's form |
 
 ## `nestbox sessions --json`
 

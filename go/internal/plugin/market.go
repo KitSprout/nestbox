@@ -2,12 +2,11 @@ package plugin
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
-	"time"
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/fsx"
@@ -23,9 +22,9 @@ import (
 // settings never change with an update.
 const (
 	// MarketName is the marketplace's name, as Claude Code's settings key it.
-	MarketName = "nestbox-local"
+	MarketName = ccsettings.HandMarket
 	// PluginID is the plugin as Claude Code's enabledPlugins keys it.
-	PluginID = pluginName + "@" + MarketName
+	PluginID = ccsettings.HandPluginID
 )
 
 // marketFile is the marketplace's file in a version's folder: one plugin,
@@ -70,48 +69,12 @@ func WriteMarket(lay layout.Layout, version string) error {
 		return nil
 	}
 	// The link is replaced by renaming a new one over it, never removed first.
-	tmp := fmt.Sprintf("%s.new-%d-%d", link, os.Getpid(), time.Now().UnixNano()) // two writers never share it
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	tmp := fmt.Sprintf("%s.new-%x", link, b) // two writers never share it
 	defer os.Remove(tmp)
 	if err := os.Symlink(dir, tmp); err != nil {
 		return err
 	}
 	return os.Rename(tmp, link)
-}
-
-// HandState is whether sessions the user opens by hand load nestbox's
-// plugin, as Claude Code's user settings say: Registered when its local
-// marketplace is known there, On when the plugin from it is enabled too.
-type HandState struct {
-	Registered, On bool
-	// Disabled: the plugin is installed and turned off there, as claude
-	// plugin disable leaves it.
-	Disabled bool
-}
-
-// Value is the state as the setting names it: full or off.
-func (s HandState) Value() string {
-	if s.On {
-		return "full"
-	}
-	return "off"
-}
-
-// ReadHand reads the state from the user settings file.
-func ReadHand(userSettings string) (HandState, error) {
-	c, err := ccsettings.Read(ccsettings.File{Scope: ccsettings.User, Path: userSettings})
-	if err != nil || !c.Exists {
-		return HandState{}, err
-	}
-	if c.ParseErr != nil {
-		return HandState{}, fmt.Errorf("%s cannot be read: %w", userSettings, c.ParseErr)
-	}
-	var s HandState
-	if v, err := c.Get(ccsettings.Path{"extraKnownMarketplaces", MarketName}); err == nil {
-		s.Registered = v.Present
-	}
-	if v, err := c.Get(ccsettings.Path{"enabledPlugins", PluginID}); err == nil {
-		s.On = v.Present && strings.TrimSpace(string(v.Raw)) == "true"
-		s.Disabled = v.Present && !s.On
-	}
-	return s, nil
 }

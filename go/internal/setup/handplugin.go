@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"nestbox/internal/ccsettings"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"nestbox/internal/plugin"
 	"nestbox/internal/store"
 )
 
@@ -26,7 +26,7 @@ func HandPlugin(ctx context.Context, cfg Config, on bool) error {
 		cfg.Err = devNull{}
 	}
 	lay := cfg.Layout
-	now, err := plugin.ReadHand(lay.UserSettings())
+	now, err := ccsettings.ReadHandPlugin(lay.UserSettings())
 	if err != nil {
 		return err
 	}
@@ -78,8 +78,8 @@ func HandPlugin(ctx context.Context, cfg Config, on bool) error {
 		fmt.Fprintln(st.out, "Not changed.")
 		return nil
 	}
-	if on {
-		if err := plugin.WriteMarket(lay, versionInUse(cfg)); err != nil {
+	if on && cfg.WriteMarket != nil {
+		if err := cfg.WriteMarket(lay, versionInUse(cfg)); err != nil {
 			return fmt.Errorf("the local marketplace could not be written: %w", err)
 		}
 	}
@@ -98,18 +98,18 @@ func HandPlugin(ctx context.Context, cfg Config, on bool) error {
 // turn the plugin on or off for sessions opened by hand, from the state now: a
 // marketplace Claude Code knows already is not added again, and a plugin
 // installed and turned off is turned on.
-func handPluginCommands(market string, on bool, now plugin.HandState) [][]string {
+func handPluginCommands(market string, on bool, now ccsettings.HandPlugin) [][]string {
 	if !on {
-		return [][]string{{"marketplace", "remove", plugin.MarketName}}
+		return [][]string{{"marketplace", "remove", ccsettings.HandMarket}}
 	}
 	var runs [][]string
 	if !now.Registered {
 		runs = append(runs, []string{"marketplace", "add", market})
 	}
 	if now.Disabled {
-		return append(runs, []string{"enable", plugin.PluginID})
+		return append(runs, []string{"enable", ccsettings.HandPluginID})
 	}
-	return append(runs, []string{"install", plugin.PluginID})
+	return append(runs, []string{"install", ccsettings.HandPluginID})
 }
 
 // runHandPlugin runs the commands with the Claude Code install verified.

@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
+	"nestbox/internal/ccsettings"
 	"strings"
 	"testing"
 
 	"nestbox/internal/layout"
-	"nestbox/internal/plugin"
 )
 
 // handPlugin runs nestbox plugin full or off with the lines as the user's
@@ -36,6 +35,8 @@ func TestThePluginInSessionsOpenedByHandIsTurnedOnAndOffByClaudeCodesOwnCommands
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	m.claude.settings = m.lay.UserSettings()
+	var marketAt []string
+	m.cfg.WriteMarket = func(_ layout.Layout, v string) error { marketAt = append(marketAt, v); return nil }
 	if out, err := m.handPlugin(true, true); !errors.Is(err, ErrNoTerminal) || len(m.claude.plugins) != 0 {
 		t.Fatalf("without a terminal: %v\n%s", err, out)
 	}
@@ -47,10 +48,10 @@ func TestThePluginInSessionsOpenedByHandIsTurnedOnAndOffByClaudeCodesOwnCommands
 	if err != nil || strings.Join(m.claude.plugins, "; ") != strings.Join(want, "; ") || !strings.Contains(out, "claude plugin install nestbox@nestbox-local") {
 		t.Fatalf("on: %v %v\n%s", err, m.claude.plugins, out)
 	}
-	if to, _ := os.Readlink(m.lay.PluginMarket()); to != m.lay.NestboxDir("1.0.0") {
-		t.Fatalf("the marketplace points at %q", to)
+	if strings.Join(marketAt, ",") != "1.0.0" {
+		t.Fatalf("the marketplace was written for %v", marketAt)
 	}
-	if s, _ := plugin.ReadHand(m.lay.UserSettings()); s.Value() != "full" || !s.Registered {
+	if s, _ := ccsettings.ReadHandPlugin(m.lay.UserSettings()); s.Value() != "full" || !s.Registered {
 		t.Fatalf("read back: %+v", s)
 	}
 	m.claude.plugins = nil
@@ -60,7 +61,7 @@ func TestThePluginInSessionsOpenedByHandIsTurnedOnAndOffByClaudeCodesOwnCommands
 	if _, err := m.handPlugin(false, false, "y"); err != nil || strings.Join(m.claude.plugins, "; ") != "marketplace remove nestbox-local" {
 		t.Fatalf("off: %v %v", err, m.claude.plugins)
 	}
-	if s, _ := plugin.ReadHand(m.lay.UserSettings()); s.Value() != "off" || s.Registered {
+	if s, _ := ccsettings.ReadHandPlugin(m.lay.UserSettings()); s.Value() != "off" || s.Registered {
 		t.Fatalf("read back after off: %+v", s)
 	}
 }
@@ -84,7 +85,7 @@ func TestUninstallAsksWhetherSessionsOpenedByHandStopLoadingThePlugin(t *testing
 		if err != nil || !strings.Contains(out, "reports the plugin as failing to load") {
 			t.Fatalf("%v: %v\n%s", yes, err, out)
 		}
-		if s, _ := plugin.ReadHand(m.lay.UserSettings()); s.On == yes || (len(m.claude.plugins) == 1) != yes {
+		if s, _ := ccsettings.ReadHandPlugin(m.lay.UserSettings()); s.On == yes || (len(m.claude.plugins) == 1) != yes {
 			t.Fatalf("answered %v: %+v %v", yes, s, m.claude.plugins)
 		}
 	}
@@ -117,7 +118,7 @@ func TestPluginFullTakesClaudeCodesStateAsItIs(t *testing.T) {
 		if out, err := m.handPlugin(true, false, "y"); err != nil || strings.Join(m.claude.plugins, "; ") != c.want {
 			t.Fatalf("%s: %v %v\n%s", c.want, err, m.claude.plugins, out)
 		}
-		if s, _ := plugin.ReadHand(m.lay.UserSettings()); !s.On {
+		if s, _ := ccsettings.ReadHandPlugin(m.lay.UserSettings()); !s.On {
 			t.Fatalf("%s: not on: %+v", c.want, s)
 		}
 	}

@@ -3,12 +3,12 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"nestbox/internal/ccsettings"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/extension"
-	"nestbox/internal/plugin"
 	"nestbox/internal/releases"
 )
 
@@ -116,7 +116,7 @@ func runPlugin(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unexpected argument %q", p.Args[0])
 	}
-	s, err := plugin.ReadHand(r.Env.Layout.UserSettings())
+	s, err := ccsettings.ReadHandPlugin(r.Env.Layout.UserSettings())
 	if err != nil {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: err.Error() + "."})
 	}
