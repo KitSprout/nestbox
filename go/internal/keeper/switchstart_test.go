@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -837,6 +838,48 @@ func TestAJournalThatCannotBeRead(t *testing.T) {
 				setThere(t, l, setName, true)
 			})
 		}
+	}
+}
+
+// An install whose target cannot be started leaves the links as they were: the
+// version before starts again by bin/nestbox and puts the data back.
+func TestTheLinksStayWhenTheTargetIsRefused(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	k, _ := quietKeeper(l)
+	k.sw.now = k.newSwitching(aSwitch(func(j *switchlog.Journal) {
+		byInstall(j)
+		j.Stage, j.Driver = switchlog.StageKeeper, ownDriver()
+	}))
+	if err := os.Rename(l.NestboxDir(switchTo), l.NestboxDir(switchTo)+".gone"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Rename(l.NestboxDir(switchTo)+".gone", l.NestboxDir(switchTo))
+	if err := k.handOn(context.Background()); err == nil {
+		t.Fatal("the keeper handed its process on to nothing")
+	}
+	if got := resolved(t, l.Bin()); got != ownExe(t) {
+		t.Errorf("bin/nestbox names %s", got)
+	}
+}
+
+// The warden ends right after it said that the first service did not come
+// online: the reason of the switch's end is what it said.
+func TestTheCanarysReasonStays(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	k, _ := quietKeeper(l)
+	k.sw.now = k.newSwitching(aSwitch(func(j *switchlog.Journal) {
+		j.Kind, j.Stage, j.Trial = switchlog.KindRolling, switchlog.StageStart, &switchlog.Trial{Attempts: 1}
+	}))
+	k.sw.now.hello = true
+	j := k.sw.now.j
+	k.onSwitchCanary(ipc.Message{Canary: &ipc.SwitchCanary{Folder: "web", Reason: "never registered"}}, func(error) {})
+	if !k.switchWardenExited(nil) {
+		t.Error("the warden's end was taken for one of its own")
+	}
+	if f := j.Trial.Failures; len(f) != 1 || !strings.Contains(f[0].Detail, "never registered") {
+		t.Errorf("the reasons: %+v", f)
 	}
 }
 

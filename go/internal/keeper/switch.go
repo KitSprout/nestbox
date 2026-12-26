@@ -331,6 +331,10 @@ func (k *keeper) withoutWarden(next func()) {
 // switchWardenExited is the switch's part in the end of the warden's process;
 // it says whether nothing else follows from it.
 func (k *keeper) switchWardenExited(err error) bool {
+	if k.leave != nil { // what the warden said last has decided it
+		k.stopGrace()
+		return true
+	}
 	s := k.sw.now
 	if s == nil {
 		return false
@@ -383,8 +387,10 @@ func (k *keeper) handOn(ctx context.Context) error {
 		s.log.Info("switch.hand_on", "Asked to stop while the version is switched: stopping, without starting the other keeper.")
 		return nil
 	}
-	k.installLinks()
 	exe, err := k.checkTarget(s.j.To)
+	if err == nil {
+		k.installLinks()
+	}
 	if err == nil && s.j.Result == nil {
 		if cerr := k.countAttempt(); cerr != nil && returns(s.j) {
 			// Not counted, it could be made without end.
@@ -481,8 +487,8 @@ func (k *keeper) execKeeper(exe string) error {
 	return exec(exe, []string{exe, "keeper"}, os.Environ())
 }
 
-// stopAll stops the services, then the warden, which hears of their end while
-// it still runs. The keeper starts nothing afterwards; it ends or becomes
+// stopAll stops the services, then the warden, so that it still takes what their
+// hooks send as they end; it is not told of their end. The keeper starts nothing afterwards; it ends or becomes
 // another program.
 func (k *keeper) stopAll() {
 	k.shuttingDown = true
