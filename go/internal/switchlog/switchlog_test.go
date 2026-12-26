@@ -18,7 +18,6 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
-	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 )
 
@@ -600,7 +599,7 @@ func TestTheLockIsWaitedFor(t *testing.T) {
 	}
 }
 
-func TestTheRecordOfAConversionIsReadBackByItsSwitch(t *testing.T) {
+func TestTheLogOfTheSwitchesHoldsTheLastTwoConversions(t *testing.T) {
 	t.Parallel()
 	lay := newLayout(t)
 	clk := clocktest.New(time.Date(2027, 3, 2, 14, 10, 12, 0, time.UTC))
@@ -613,35 +612,52 @@ func TestTheRecordOfAConversionIsReadBackByItsSwitch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("sw-1", "0.5.0", Line{What: "holds", Entries: 3}, Line{What: "config/host.toml", Entry: "at", Text: "The time is gone.", Tell: true})
-	if _, err := logx.Rotate(lay.SwitchLog(), clk); err != nil {
-		t.Fatal(err)
-	}
-	write("sw-2", "0.5.0", Line{What: "waits", Entries: 1})
-	b := text(t, lay.SwitchLog())
-	put(t, lay.SwitchLog(), "not a record\n"+b+`{"v":1,"op":"switch.stage","cid":"sw-1","msg":"another line of the switch"}`+"\n")
-	write("sw-1", "0.6.0", Line{What: "waits", Entry: "4", Text: "Dropped."})
-
-	got, err := ReadRecord(lay, "sw-1")
-	if err != nil {
-		t.Fatal(err)
+	read := func(id string) []Line {
+		t.Helper()
+		got, err := ReadRecord(lay, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
 	}
 	at := clk.Now()
-	want := []Line{{At: at, Version: "0.5.0", What: "holds", Entries: 3},
-		{At: at, Version: "0.5.0", What: "config/host.toml", Entry: "at", Text: "The time is gone.", Tell: true},
-		{At: at, Version: "0.6.0", What: "waits", Entry: "4", Text: "Dropped."}}
-	if !slices.Equal(got, want) {
+	first := []Line{{At: at, Version: "0.5.0", What: "holds", Entries: 3},
+		{At: at, Version: "0.5.0", What: "config/host.toml", Entry: "at", Text: "The time is gone.", Tell: true}}
+	write("sw-1", "0.5.0", first...)
+	put(t, lay.SwitchLog(), text(t, lay.SwitchLog())+"not a record\n"+`{"v":1,"op":"switch.stage","cid":"sw-1","msg":"another line of the switch"}`+"\n")
+	if got := read("sw-1"); !slices.Equal(got, first) {
 		t.Errorf("read %+v", got)
 	}
-	if told := Told(got); !slices.Equal(told, want[1:2]) {
+	if told := Told(first); !slices.Equal(told, first[1:]) {
 		t.Errorf("told %+v", told)
 	}
-	if err := os.Chmod(lay.SwitchLog(), 0o400); err != nil {
+
+	// The conversions of one switch by way of several releases are one.
+	write("sw-2", "0.6.0", Line{What: "waits", Entries: 1})
+	write("sw-2", "0.7.0", Line{What: "waits", Entry: "4", Text: "Dropped."})
+	if got := read("sw-1"); !slices.Equal(got, first) {
+		t.Errorf("the conversion before: %+v", got)
+	}
+	if got := read("sw-2"); len(got) != 2 || got[0].Version != "0.6.0" || got[1].Entry != "4" {
+		t.Errorf("by way: %+v", got)
+	}
+	if !strings.Contains(text(t, lay.SwitchLog()), "another line of the switch") {
+		t.Error("another line of a kept switch is gone")
+	}
+
+	write("sw-3", "0.8.0", Line{What: "waits", Entries: 2})
+	if s := text(t, lay.SwitchLog()); strings.Contains(s, "sw-1") || strings.Contains(s, "not a record") {
+		t.Errorf("the oldest conversion is still there:\n%s", s)
+	}
+	if len(read("sw-2")) != 2 || len(read("sw-3")) != 1 {
+		t.Errorf("the last two: %+v %+v", read("sw-2"), read("sw-3"))
+	}
+
+	if err := os.Remove(lay.SwitchLog()); err != nil {
 		t.Fatal(err)
 	}
-	if os.Getuid() != 0 {
-		if err := WriteRecord(lay, clk, "sw-1", "0.6.0", want); err == nil {
-			t.Error("a record that cannot be written passes")
-		}
+	put(t, filepath.Join(lay.SwitchLog(), "x"), "a folder in its place")
+	if err := WriteRecord(lay, clk, "sw-4", "0.9.0", first); err == nil {
+		t.Error("a record that cannot be written passes")
 	}
 }

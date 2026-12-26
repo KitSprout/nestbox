@@ -1,7 +1,6 @@
 package switchlog
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -10,11 +9,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 )
@@ -35,15 +34,24 @@ type Line struct {
 	Tell    bool   // the user is to know it
 }
 
+// records collects log records as the lines of a file.
+type records struct{ bytes.Buffer }
+
+func (r *records) Write(rec logx.Record) { r.Buffer.Write(logx.Encode(rec)) }
+
 // WriteRecord adds the lines of one conversion, made by the nestbox version in
-// the switch id, to the log of the switches.
+// the switch id, to the log of the switches. The log holds the last two
+// conversions, those of one switch being one, with whatever was written since
+// the earlier of them began; what is older goes. The file is replaced in one
+// step, so nobody else keeps it open.
 func WriteRecord(lay layout.Layout, clk clock.Clock, id, version string, lines []Line) error {
-	sink, err := logx.OpenFile(lay.SwitchLog(), clk, 0)
+	was, _, err := fsx.ReadIfExists(lay.SwitchLog())
 	if err != nil {
 		return err
 	}
-	defer sink.Close()
-	log := logx.New(sink, clk, nil, "switch").WithCID(id)
+	var out records
+	out.Buffer.Write(sincePrevious(was, id))
+	log := logx.New(&out, clk, nil, "switch").WithCID(id)
 	for _, l := range lines {
 		if l.Text == "" {
 			log.Info(opConvert, "converted", "what", l.What, "entries", l.Entries, "version", version)
@@ -51,39 +59,50 @@ func WriteRecord(lay layout.Layout, clk clock.Clock, id, version string, lines [
 		}
 		log.Info(opConvert, "not kept as it was", "what", l.What, "entry", l.Entry, "text", l.Text, "tell", l.Tell, "version", version)
 	}
-	return sink.Err()
+	if err := fsx.EnsureDir(filepath.Dir(lay.SwitchLog())); err != nil {
+		return err
+	}
+	return fsx.WriteFile(lay.SwitchLog(), out.Bytes(), layout.FileMode)
+}
+
+// sincePrevious is the log from the first line of the last conversion of a
+// switch other than id on; all of it when there is none.
+func sincePrevious(log []byte, id string) []byte {
+	starts := map[string]int{} // the switch -> where its first line is
+	previous, at := "", 0
+	for line := range bytes.Lines(log) {
+		if r, err := logx.Decode(line); err == nil && r.CID != "" {
+			if _, seen := starts[r.CID]; !seen {
+				starts[r.CID] = at
+			}
+			if r.Op == opConvert && r.CID != id {
+				previous = r.CID
+			}
+		}
+		at += len(line)
+	}
+	if previous == "" {
+		return log
+	}
+	return log[starts[previous]:]
 }
 
 // ReadRecord gives the lines that the conversions of the switch id wrote, in
-// their order; none where nothing was converted or the log is gone. A line
-// that cannot be read is passed over.
+// their order; none where nothing was converted. A line that cannot be read is
+// passed over.
 func ReadRecord(lay layout.Layout, id string) ([]Line, error) {
-	// The sweep may have set a full log aside meanwhile, under the same name
-	// with its time; the times sort before the log in use.
-	files, _ := filepath.Glob(strings.TrimSuffix(lay.SwitchLog(), ".jsonl") + "-*.jsonl")
-	slices.Sort(files)
+	b, _, err := fsx.ReadIfExists(lay.SwitchLog())
 	var out []Line
-	for _, path := range append(files, lay.SwitchLog()) {
-		b, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
+	for line := range bytes.Lines(b) {
+		r, err := logx.Decode(line)
+		if err != nil || r.CID != id || r.Op != opConvert {
 			continue
 		}
-		if err != nil {
-			return nil, err
-		}
-		sc := bufio.NewScanner(bytes.NewReader(b))
-		sc.Buffer(nil, len(b)+1)
-		for sc.Scan() {
-			r, err := logx.Decode(sc.Bytes())
-			if err != nil || r.CID != id || r.Op != opConvert {
-				continue
-			}
-			n, _ := strconv.Atoi(r.Attr("entries"))
-			out = append(out, Line{At: r.T, Version: r.Attr("version"), What: r.Attr("what"), Entries: n, Entry: r.Attr("entry"),
-				Text: r.Attr("text"), Tell: r.Attr("tell") == "true"})
-		}
+		n, _ := strconv.Atoi(r.Attr("entries"))
+		out = append(out, Line{At: r.T, Version: r.Attr("version"), What: r.Attr("what"), Entries: n, Entry: r.Attr("entry"),
+			Text: r.Attr("text"), Tell: r.Attr("tell") == "true"})
 	}
-	return out, nil
+	return out, err
 }
 
 // Told are the lines the user is to know.
