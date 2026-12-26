@@ -2,6 +2,7 @@ package integration
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -233,7 +234,9 @@ func TestAnInstallThatDoesNotStartStaysAndTheHostCanGoBackAndForthAgain(t *testi
 	o.steerSwitch("convert/recording hold")
 	done := o.atTerminal(newVersion)
 	o.waitHeld()
-	if err := os.Chmod(lay.DB(), 0); err != nil { // the new warden cannot open it
+	// The new warden cannot open the database: a folder lies in its place.
+	aside := filepath.Join(o.home, "database")
+	if err := errors.Join(os.Rename(lay.DB(), aside), os.Mkdir(lay.DB(), 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	o.steerSwitch("")
@@ -242,7 +245,7 @@ func TestAnInstallThatDoesNotStartStaysAndTheHostCanGoBackAndForthAgain(t *testi
 		"to go back, run 'nestbox install --version "+oldVersion+"'")
 	j := o.journal()
 	o.wantResult(j.ID, switchlog.OutcomeFailed, "start", "start_failed")
-	if err := os.Chmod(lay.DB(), 0o600); err != nil {
+	if err := errors.Join(os.Remove(lay.DB()), os.Rename(aside, lay.DB())); err != nil {
 		t.Fatal(err)
 	}
 	o.onlineOn(newVersion)

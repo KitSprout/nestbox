@@ -111,7 +111,7 @@ func newOlder(t *testing.T, folders ...string) *older {
 // nestbox on which no service comes online.
 func (o *older) refusable(t *testing.T, exe string) {
 	t.Helper()
-	script := fmt.Sprintf("#!/bin/sh\ncase \"$CLAUDE_CODE_PLUGIN_DIRS\" in */%s/*) if [ -e '%s' ]; then echo 'it does not start with this plugin'; exit 1; fi ;; esac\nexec '%s' \"$@\"\n",
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$1 $CLAUDE_CODE_PLUGIN_DIRS\" in remote-control*/%s/*) if [ -e '%s' ]; then echo 'it does not start with this plugin'; exit 1; fi ;; esac\nexec '%s' \"$@\"\n",
 		newVersion, o.refuse(), exe)
 	f, err := filepath.Glob(o.data("versions", "claude", "*", "claude"))
 	if err != nil || len(f) != 1 {
@@ -266,11 +266,11 @@ func (o *older) stored() map[string]string {
 				return nil // of a warden that looks at the database right now
 			}
 			b, err := os.ReadFile(at)
+			if strings.HasSuffix(at, "-wal") && (errors.Is(err, fs.ErrNotExist) || len(b) == 0) {
+				return nil // the same, which holds nothing
+			}
 			if err != nil {
 				return err
-			}
-			if strings.HasSuffix(at, "-wal") && len(b) == 0 {
-				return nil
 			}
 			fi, err := e.Info()
 			if err != nil {
