@@ -180,8 +180,7 @@ func (st *state) restartApart(ctx context.Context) error {
 	st.cfg.Log.Info("install.restart", "the system service's restart to run the new program is asked for; install ran inside it")
 	if err := st.cfg.Platform.RestartApart(ctx); err != nil {
 		st.cfg.Log.Error("install.restart", err, "the system service's restart could not be asked for")
-		return fmt.Errorf("the new nestbox program is in place but the system service's restart could not be asked for: %w; "+
-			"the new program runs from the system service's next start", err)
+		return fmt.Errorf("the system service's restart could not be asked for: %w", err)
 	}
 	return nil
 }

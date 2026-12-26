@@ -65,7 +65,13 @@ func TestARerunSwitchesOnlyWhereAnotherVersionIsKnownToRun(t *testing.T) {
 	}{{errors.New("no answer"), "no answer"}, {api.ErrNoWarden, "the warden is not answering yet"}} {
 		w := &failingWarden{err: c.err}
 		m.cfg.Warden = w
-		m.mustRun()
+		m.out.Reset()
+		m.warn.Reset()
+		report, err := Run(context.Background(), m.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exit, outcome := report.Exit, report.Outcome
 		if m.journal() != nil {
 			t.Errorf("%v: a switch was made", c.err)
 		}
@@ -74,6 +80,9 @@ func TestARerunSwitchesOnlyWhereAnotherVersionIsKnownToRun(t *testing.T) {
 		}
 		contains(t, m.warn.String(), "It is not known which nestbox version runs. If it is an earlier one, 1.1.0 runs from the "+
 			"system service's next start, such as after a restart of this host.")
+		if exit != api.ExitWardenDown || outcome != OutcomeAlreadyInstalled {
+			t.Errorf("exit %d, outcome %s", exit, outcome)
+		}
 		if n := w.calls.Load(); n != 1 {
 			t.Errorf("the warden was asked %d times", n)
 		}

@@ -90,6 +90,7 @@ func (m *host) changing(ctx context.Context) (*state, bool, error) {
 	m.out.Reset()
 	m.warn.Reset()
 	st := &state{cfg: m.cfg, out: m.out, warn: m.warn, report: Report{Version: m.cfg.Version}}
+	defer st.dropOwn()
 	ended, err := st.changeVersion(ctx)
 	return st, ended, err
 }
@@ -394,8 +395,8 @@ func TestAnInstallBeforeAPackageStartsNestboxEndsAtTheHandOver(t *testing.T) {
 	}
 	m.wantLink("1.1.0")
 	m.wantData(dataConverted)
-	if m.sh.loaded {
-		t.Errorf("install started nestbox itself: %v", m.sh.calls)
+	if m.sh.loaded || m.sh.count("systemctl --user stop") != 0 {
+		t.Errorf("install told the supervisor something itself: %v", m.sh.calls)
 	}
 }
 

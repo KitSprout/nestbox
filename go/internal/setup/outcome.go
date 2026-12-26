@@ -95,13 +95,16 @@ func (e *SwitchError) Error() string {
 // before says how the version before stands.
 func (e *SwitchError) before() string {
 	who := "nestbox " + e.From
-	if e.From == "" || e.From == e.To {
+	switch e.From {
+	case "":
+		return "The stored data is as it was"
+	case e.To:
 		who = "The nestbox before"
 	}
 	if e.Runs {
 		return who + " runs on"
 	}
-	return who + " stays in place"
+	return who + " stays in place and does not run; 'nestbox install' starts it"
 }
 
 // logTail is how many lines of the log a failed install shows.

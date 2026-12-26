@@ -188,8 +188,8 @@ func TestDataThatCannotBePutBackWholeStartsNothingOfAVersionThatDoesNotReadTheJo
 			t.Fatal(err)
 		}
 		m.sh.loaded = false
-		st := &state{cfg: m.cfg, out: m.out, warn: m.warn}
-		err := st.goBack(context.Background(), j, true, switchlog.CodeConvertFailed, errors.New("it failed"))
+		st := &state{cfg: m.cfg, out: m.out, warn: m.warn, wasUp: true}
+		err := st.goBack(context.Background(), j, switchlog.CodeConvertFailed, errors.New("it failed"))
 		if e := switchError(t, err); !e.Half || e.InPlace {
 			t.Errorf("%s: the error is %+v", from, e)
 		}

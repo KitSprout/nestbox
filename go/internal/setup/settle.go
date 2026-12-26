@@ -86,7 +86,16 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 			Reason: runs.Error(), Runs: st.runs(), err: runs}
 	}
 	if !j.Changed() {
+		st.cancel(j)
 		return nil, nil
+	}
+	if j.Caller == switchlog.CallerInstall && !st.cfg.Platform.Supervised() {
+		// Its install stopped the system service before its first stage.
+		on, err := st.up(ctx)
+		if err != nil {
+			return nil, err
+		}
+		st.leftDown = !on
 	}
 	st.cfg.Log.Info("switch.settle", "a switch that was cut off is settled", "to", j.To, "stage", j.Stage)
 	// Nobody took it, or its driver ended before it had copied anything: the
@@ -99,7 +108,15 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 			return nil, err
 		}
 		j.End(switchlog.OutcomeDone, "", "", st.cfg.Clock.Now())
-		return nil, st.record(j)
+		if err := st.record(j); err != nil {
+			return nil, err
+		}
+		if j.Kind == switchlog.KindConversion {
+			if err := switchlog.DropSets(lay, j.Set); err != nil {
+				st.cfg.Log.WarnErr("switch.sweep", logx.Code(err, "sweep_failed"), "not everything of earlier conversions could be deleted")
+			}
+		}
+		return nil, nil
 	case st.names(j):
 		// The version is in place, and the keeper that starts goes on.
 		return nil, st.leaveToKeeper(j)
@@ -119,7 +136,7 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		return j, nil
 	}
 	j.End(switchlog.OutcomeReturned, switchlog.CodeCutOff, "", st.cfg.Clock.Now())
-	st.putBefore(j.From)
+	st.putBefore(j.To)
 	return nil, st.record(j)
 }
 
@@ -136,17 +153,13 @@ func (st *state) settleData(ctx context.Context, j *switchlog.Journal) (stopped 
 		return false, fmt.Errorf("a switch to nestbox %s was cut off and the stored data has to be put back, which stops this session; "+
 			"run nestbox install in a terminal", j.To)
 	}
-	loaded, err := st.cfg.Platform.Running(ctx)
-	if err != nil {
-		return false, err
-	}
-	if err := st.stopService(ctx, loaded); err != nil {
-		return loaded, fmt.Errorf("stopping nestbox to put the stored data back: %w", err)
+	if stopped, err = st.stopService(ctx); err != nil {
+		return stopped, fmt.Errorf("stopping nestbox to put the stored data back: %w", err)
 	}
 	if err := st.putBack(ctx, j); err != nil {
-		return loaded, fmt.Errorf("putting the stored data back after a switch to nestbox %s that was cut off: %w", j.To, err)
+		return stopped, fmt.Errorf("putting the stored data back after a switch to nestbox %s that was cut off: %w", j.To, err)
 	}
-	return loaded, nil
+	return stopped, nil
 }
 
 // takeSwitchBack puts the stored data back as it was before the switch j.
@@ -159,9 +172,12 @@ func (st *state) takeSwitchBack(ctx context.Context, j *switchlog.Journal) error
 	if err := st.record(j); err != nil {
 		return err
 	}
-	st.putBefore(j.From)
+	st.putBefore(j.To)
 	fmt.Fprintf(st.warn, "A switch to nestbox %s was cut off; the stored data is as it was before it.\n", j.To)
-	return st.start(ctx, stopped)
+	if !stopped {
+		return nil
+	}
+	return st.startUp(ctx)
 }
 
 // goOn takes a switch that was cut off to its end, though this program is of
@@ -173,20 +189,34 @@ func (st *state) goOn(ctx context.Context, j *switchlog.Journal, loaded bool) er
 	inside := st.cfg.insideService()
 	if j.Caller == switchlog.CallerInstall && !inside {
 		j.Driver = nil // the one before is gone
-		if err := st.drive(ctx, j, loaded); err != nil {
+		if err := st.drive(ctx, j); err != nil {
 			return err
 		}
+		loaded = false // it was stopped
 	} else if err := st.leaveToKeeper(j); err != nil {
 		return err
 	}
+	return st.finish(ctx, j, loaded)
+}
+
+// finish starts the version of the switch j, or restarts the system service
+// where it runs, follows the switch to its end and ends this install, whose
+// program is that of the version before.
+func (st *state) finish(ctx context.Context, j *switchlog.Journal, loaded bool) error {
 	st.pending = ""
-	if inside {
+	if st.cfg.insideService() {
+		if j.Result == nil {
+			return st.leaveToRestart(ctx, j)
+		}
+		if err := st.restartApart(ctx); err != nil {
+			return st.inPlace(j, switchlog.CodeStartFailed, err)
+		}
 		st.handedOn(j)
-		return st.restartApart(ctx)
+		return nil
 	}
-	begin := st.cfg.Platform.Start
-	if loaded && j.Caller != switchlog.CallerInstall {
-		begin = st.cfg.Platform.Restart
+	begin := st.startUp
+	if loaded {
+		begin = func(ctx context.Context) error { return st.cfg.Platform.Restart(context.WithoutCancel(ctx)) }
 	}
 	if err := begin(ctx); err != nil {
 		return st.inPlace(j, switchlog.CodeStartFailed, fmt.Errorf("the system service could not be started: %w", err))

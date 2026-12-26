@@ -142,8 +142,8 @@ type Config struct {
 	// nothing is written, and the warden writes it at its start.
 	WriteMarket func(lay layout.Layout, version string) error
 
-	// Forms looks at the forms of the data stored on this host, before another
-	// version than the one in place is installed; nil: the data fits.
+	// Forms looks at the forms of the data stored on this host; nil: the data
+	// fits.
 	Forms func(ctx context.Context) (DataForms, error)
 	// SetSize is how many bytes the copy of the stored data holds that is made
 	// before a conversion; nil: free space is not checked.
@@ -187,6 +187,12 @@ type state struct {
 	// folders whose service was online before.
 	switched   bool
 	wereOnline []string
+	// wasUp: nestbox ran when install came, or an install that was killed had
+	// stopped it (leftDown), so it runs again whatever comes of this one.
+	wasUp, leftDown bool
+	// stopping are the processes of a stop that was asked for and whose end was
+	// not seen.
+	stopping *KeeperProcs
 	// pending is the switch that the keeper goes on with once the step of the
 	// system service has started it.
 	pending string
@@ -302,6 +308,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	}
 	st := &state{cfg: cfg, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
 	st.report = Report{Version: cfg.Version}
+	defer st.dropOwn()
 	err := st.install(ctx)
 	if err != nil {
 		if st.report.failed(err); st.report.Log != "" {
@@ -395,7 +402,9 @@ func (st *state) install(ctx context.Context) (err error) {
 	}
 	defer func() {
 		if st.restartLast {
-			err = st.restartApart(ctx)
+			if err = st.restartApart(ctx); err != nil {
+				err = fmt.Errorf("the new nestbox program is in place but %w; it runs from the system service's next start", err)
+			}
 		}
 	}()
 	// The result goes to standard output; progress and hint lines to
@@ -408,6 +417,7 @@ func (st *state) install(ctx context.Context) (err error) {
 	if !st.ran && said.n == 0 && told.n == 0 {
 		// A rerun that found every step done says so, and how the entry is.
 		end(OutcomeAlreadyInstalled, "nestbox is already installed. "+st.entryLine(ctx))
+		st.wardenSilent()
 		return nil
 	}
 	if st.switched {
@@ -426,6 +436,7 @@ func (st *state) install(ctx context.Context) (err error) {
 	}
 	if st.unread != nil || st.switched && !slices.Contains(st.wereOnline, entryShort) {
 		end(OutcomeInstalled, "nestbox is installed. "+st.entryLine(ctx))
+		st.wardenSilent()
 		return nil
 	}
 	// The entry starts with no session, so the app shows it only as a folder of
@@ -441,6 +452,14 @@ func (st *state) install(ctx context.Context) (err error) {
 		fmt.Fprintf(st.warn, "Next: %s add <path>\n", runAs)
 	}
 	return nil
+}
+
+// wardenSilent gives the exit code of an install beside a warden that did not
+// answer.
+func (st *state) wardenSilent() {
+	if st.unread != nil {
+		st.report.Exit = api.ExitWardenDown
+	}
 }
 
 // interrupted is the error of an install that was ended at a step.
