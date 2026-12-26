@@ -290,7 +290,7 @@ type (
 		Folder      string `json:"folder,omitempty" doc:"the folder it is for; null for the host"`
 		Source      string `json:"source" doc:"-"`
 		AskedBy     string `json:"asked_by" doc:"who asked: a session by its address, or its id where none is known, or a word such as terminal"`
-		ConfirmedBy string `json:"confirmed_by,omitempty" doc:"who confirmed or rejected it, written as asked_by is"`
+		ConfirmedBy string `json:"confirmed_by,omitempty" doc:"who confirmed or rejected it, written as asked_by is; terminal, by --yes where nestbox add was told not to ask"`
 		// AskedByAddress and ConfirmedByAddress are the addresses of the
 		// session that asked for the change and of the one that confirmed or
 		// rejected it, when a session did and its address is known.
