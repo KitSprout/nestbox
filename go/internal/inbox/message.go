@@ -15,9 +15,9 @@ import (
 // Source is who wrote a message: a session (its id, its address and its
 // folder, as the warden identified the caller) or nestbox itself.
 type Source struct {
-	Type    string `json:"type" doc:"session, extension or nestbox"`
-	ID      string `json:"id,omitempty" doc:"the session's id, or the extension's name"`
-	Address string `json:"address,omitempty" doc:"the session's address; extension:<name> for an extension"`
+	Type    string `json:"type" doc:"session, extension, person or nestbox"`
+	ID      string `json:"id,omitempty" doc:"the session's id, the extension's name, or the person's name"`
+	Address string `json:"address,omitempty" doc:"the session's address; extension:<name> for an extension, person:<name> for a person"`
 	// Folder is the short name of the session's folder; not part of
 	// the format, kept for the sending scope and the rules.
 	Folder string `json:"-"`
@@ -26,7 +26,7 @@ type Source struct {
 // Target is whom a message is for: a session, a folder, the host, or
 // none (an untargeted message, which the rules give a folder to).
 type Target struct {
-	Type    string `json:"type" doc:"session, folder, host, extension or none"`
+	Type    string `json:"type" doc:"session, folder, host, extension, person or none"`
 	Address string `json:"address,omitempty" doc:"its address"`
 	// Folder is the folder whose sessions the message is for: the
 	// session's folder, the folder itself, the entry for the host,
@@ -54,8 +54,29 @@ type Message struct {
 	// usual handling; the only value is data.
 	Handling string `json:"handling,omitempty" doc:"data when the sender lowered this message to information only"`
 	// Ended is of the kind status: how the message replied to ended.
-	Ended *Ended `json:"ended,omitempty" doc:"for the kind status: how the extension's own message, named by reply_to, ended"`
+	Ended *Ended `json:"ended,omitempty" doc:"for the kind status: how the extension's own message, named by reply_to, ended; for the kind state, the state the message named by reply_to has now"`
+	// Via is the inbox extension that brought the message in from a person,
+	// or carries it to one; "" for any other.
+	Via string `json:"via,omitempty" doc:"the inbox extension that brought the message in from a person or carries it to one"`
+	// Person is who wrote a message an inbox extension brought in.
+	Person *Person `json:"person,omitempty" doc:"for a message from a person: name, account_id, title, mail, device, host and sent_at, as the inbox extension gave them"`
 }
+
+// Person is who wrote a message from elsewhere, as the inbox extension that
+// brought it in says.
+type Person struct {
+	Name      string  `json:"name" doc:"the person's name"`
+	AccountID *string `json:"account_id" doc:"their account; null when not given"`
+	Title     *string `json:"title" doc:"the name they are shown by; null when not given"`
+	Mail      *string `json:"mail" doc:"their mail address; null when not given"`
+	Device    *string `json:"device" doc:"the device they wrote on; null when not given"`
+	Host      *string `json:"host" doc:"the host they wrote on; null when not given"`
+	SentAt    *string `json:"sent_at" doc:"when they sent it, as the extension gave it; null when not given"`
+}
+
+// Remote is how far a message to a person has come, as the inbox extension
+// that carries it last said.
+type Remote = messaging.Remote
 
 // Step is one entry of a message's history.
 type Step struct {
@@ -89,7 +110,9 @@ type Status struct {
 	ReadBy        []string  `json:"read_by,omitempty" doc:"the sessions that read it, written as claimed_by is"`
 	Notices       []string  `json:"-"`
 	TargetRemoved bool      `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
-	Steps         []Step    `json:"history,omitempty" doc:"what happened to it, the earliest first"`
+	// Remote is the progress of a message to a person; nil for any other.
+	Remote *Remote `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, read, done, answered or failed), at and note; null for any other"`
+	Steps  []Step  `json:"history,omitempty" doc:"what happened to it, the earliest first"`
 }
 
 // record is a message with its status.
@@ -239,6 +262,9 @@ func (r Row) stepBy(s Step) string {
 // status names.
 func (r Row) withNames(addresses, titles map[string]string) Row {
 	r.FromTitle = titles[r.Source.ID]
+	if r.Source.Type == SourcePerson {
+		r.FromTitle = personTitle(r.Message)
+	}
 	return r.withAddresses(addresses)
 }
 
@@ -332,11 +358,15 @@ func (m *Module) handling(msg Message, folder string) (how, task string) {
 			return extension.HandlingData, ""
 		}
 		return "", ""
-	case SourceExtension:
+	case SourceExtension, SourcePerson:
 		if msg.Kind == KindReply || msg.Handling == extension.HandlingData {
 			return extension.HandlingData, ""
 		}
-		s, _ := extension.SendingOf(m.c.Layout(), msg.Source.ID)
+		name := msg.Source.ID
+		if msg.Source.Type == SourcePerson {
+			name = msg.Via // a person's message is handled as its extension's
+		}
+		s, _ := extension.SendingOf(m.c.Layout(), name)
 		if s.Handling == extension.HandlingTask && strings.TrimSpace(s.Task) == "" {
 			return extension.HandlingData, ""
 		}
@@ -360,9 +390,12 @@ func (m *Module) closesWhenHad(msg Message, folder string) bool {
 // answers, when the inbox still holds it.
 func (m *Module) present(msg Message, title, folder string, answered *Message, max int) string {
 	how, task := m.handling(msg, folder)
+	if msg.Source.Type == SourcePerson {
+		title = personTitle(msg)
+	}
 	h := messaging.Header{ID: msg.ID, From: fromText(msg), Title: title, Handling: how, Task: task,
-		Extension: msg.Source.Type == SourceExtension, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo}
-	if h.Extension {
+		Extension: msg.Source.Type == SourceExtension || msg.Source.Type == SourcePerson, Reply: msg.Kind == KindReply, ReplyTo: msg.ReplyTo}
+	if msg.Source.Type == SourceExtension {
 		h.From = "extension " + msg.Source.ID
 	}
 	if answered != nil {

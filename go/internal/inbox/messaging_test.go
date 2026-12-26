@@ -387,7 +387,7 @@ func TestAMessageToAnArchivedSessionWaitsAndTheSenderSeesItUnread(t *testing.T) 
 
 func TestNestboxsMessagingToolsAreItsOwnAndNoneStandsForClaudeCodesMessaging(t *testing.T) {
 	want := []string{"inbox_claim", "inbox_list", "inbox_mark", "inbox_read", "inbox_reassign", "inbox_reply",
-		"inbox_send", "inbox_sent_status", "inbox_subscribe", "inbox_unsubscribe"}
+		"inbox_send", "inbox_sent_status", "inbox_subscribe", "inbox_targets", "inbox_unsubscribe"}
 	var got []string
 	for _, d := range core.Decls(inbox.New()) {
 		if d.Module() != inbox.Name && d.Module() != "messaging" {

@@ -58,6 +58,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `blocked_read` | read | blocked | Read one kept blocked item; from a terminal with a real terminal, or by a tool Claude Code asks the user about. |
 | `blocked_delete` | change | blocked | Propose deleting one kept blocked item. |
 | `inbox` | query | inbox | List the inbox's unhandled messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text. |
+| `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then each inbox extension's people. |
 | `inbox_read` | query | inbox | Give one message in full; a session that reads an unread message marks it read, a terminal changes nothing. |
 | `inbox_mark` | query | inbox | Mark a message done, skipped or unread. |
 | `inbox_claim` | action | inbox | Claim a message for the calling session, which handles it; it returns to unread if the session ends unfinished. |
@@ -68,8 +69,10 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `hook_text_delivered` | hook | inbox | The hook program's report that the turn's text reached Claude Code: the messages it carried are read. |
 | `api_send` | query | inbox | Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, or the session whose message it answers. |
 | `extension_delivery` | query | inbox | Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked. |
+| `api_people` | query | inbox | Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one. |
+| `api_progress` | query | inbox | Keep how far a message an inbox extension carries to a person has come. |
 | `extension_changed` | query | inbox | Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back. |
-| `send` | action | inbox | Send a message to a folder, a session, an extension or the host; the answer gives its id and whether the receiver subscribes. |
+| `send` | action | inbox | Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and whether the receiver subscribes. |
 | `reply` | action | inbox | Reply to a message this session was sent or handled; the reply goes to the sender's inbox, linked to it. |
 | `sent_status` | query | inbox | Give the state of the messages this session sent. |
 | `extension_caller` | tool | extensions | Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action. |

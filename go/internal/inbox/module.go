@@ -117,6 +117,9 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpDelete, m.deleteOp)
 	c.Handle(OpDelivered, m.delivered)
 	c.Handle(OpAPISend, m.apiSend)
+	c.Handle(OpAPIPeople, m.peopleOp)
+	c.Handle(OpAPIProgress, m.progressOp)
+	c.Handle(OpTargets, m.targetsOp)
 	c.Handle(OpDelivery, m.deliveryOp)
 	m.called = map[string][]string{}
 	c.On(core.OnNotify(core.NotifyExtensionCalled, core.Act, m.onExtensionCalled))
@@ -179,7 +182,7 @@ func (m *Module) sessionEnded(session string) {
 		}
 		for _, r := range claimed {
 			r.setState(StateUnread, "nestbox", now, "the claiming session ended unfinished")
-			if err := saveStatus(tx, r); err != nil {
+			if err := m.saveStatus(tx, r); err != nil {
 				return err
 			}
 			returned++
@@ -359,7 +362,7 @@ func (m *Module) onFolderRemoved(data any) {
 		for _, r := range list {
 			r.TargetRemoved = true
 			r.step(Step{At: now, What: stepRemoved, Note: "folder " + fr.Short + " was removed"})
-			if err := saveStatus(tx, r); err != nil {
+			if err := m.saveStatus(tx, r); err != nil {
 				return err
 			}
 		}

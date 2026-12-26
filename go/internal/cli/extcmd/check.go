@@ -44,7 +44,7 @@ func Check(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
 			Message: "The current folder cannot be read: " + err.Error() + "."})
 	}
-	rep := extension.Check(dir, host(r))
+	rep := extension.Check(dir, checkHost(r))
 	what := textfmt.HomePath(dir, r.Env.Layout.Home)
 	f := checkForm{OK: rep.OK(), Problems: append([]string{}, rep.Problems...), Warnings: append([]string{}, rep.Warnings...), Schema: console.Schema}
 	if rep.Environment != nil {

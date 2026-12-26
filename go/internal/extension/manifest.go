@@ -71,6 +71,9 @@ type Manifest struct {
 	Environment []Environment `json:"environment"`
 	// Messages is what it does with messages; nil when it has none.
 	Messages *Messages `json:"messages"`
+	// Inbox makes it an inbox extension, which carries messages to people
+	// elsewhere; nil for any other.
+	Inbox *Inbox `json:"inbox,omitempty"`
 	// Report is how it is given the report of the host; nil when it is not.
 	Report *Reporting `json:"report"`
 	// Service is its background service; nil when it has none.
@@ -364,7 +367,7 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 		p.bad("%s is not valid JSON: line %d: %v", File, line, err)
 		return nil
 	}
-	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "docs", "needs", "settings", "commands", "environment", "messages", "report", "service")
+	top, unknown := p.object(b, File, "interface", "name", "version", "brief", "docs", "needs", "settings", "commands", "environment", "messages", "inbox", "report", "service")
 	if top == nil {
 		return nil
 	}
@@ -418,6 +421,12 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 	}
 	if raw, ok := top["messages"]; ok {
 		m.Messages = p.messages(raw)
+	}
+	if raw, ok := top["inbox"]; ok {
+		m.Inbox = p.inbox(raw, m)
+	}
+	if m.Messages != nil && m.Inbox == nil && Takes(m.Messages.Subscribe, TakesState) {
+		p.bad("messages.subscribe takes the kind state, which only an inbox extension takes: one with inbox")
 	}
 	if raw, ok := top["report"]; ok {
 		m.Report = p.report(raw)

@@ -185,7 +185,7 @@ func (m *Module) compose(tx *store.Tx, folder, session, when string, budget int,
 		for _, r := range group.rs {
 			r.Notices = append(r.Notices, session)
 			r.step(Step{At: now, What: stepNotice, By: session})
-			if err := saveStatus(tx, r); err != nil {
+			if err := m.saveStatus(tx, r); err != nil {
 				return "", err
 			}
 		}

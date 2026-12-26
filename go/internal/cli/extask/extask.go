@@ -693,7 +693,7 @@ func GainsService(x *extension.Installed, m *extension.Manifest) bool {
 func gained(old *extension.Sending, m *extension.Manifest) (s extension.Sending, gains bool) {
 	now := m.Messages.Subscribe
 	if old == nil {
-		return extension.Sending{Handling: extension.HandlingData, From: takesFrom(m), Subscribe: now}, true
+		return extension.Sending{Handling: extension.HandlingData, From: takesFrom(m), Subscribe: now, Inbox: m.Inbox}, true
 	}
 	s = old.Under(m.Messages)
 	for _, t := range now {
@@ -702,7 +702,8 @@ func gained(old *extension.Sending, m *extension.Manifest) (s extension.Sending,
 	if extension.Takes(now, extension.TakesMessage) && !extension.Takes(old.Subscribe, extension.TakesMessage) {
 		s.From = takesFrom(m)
 	}
-	s.Subscribe = now
+	s.Subscribe, s.Inbox = now, m.Inbox
+	gains = gains || m.Inbox != nil && old.Inbox == nil
 	return s, gains || m.Messages.Send != "" && len(old.Folders) == 0
 }
 
@@ -710,7 +711,8 @@ func gained(old *extension.Sending, m *extension.Manifest) (s extension.Sending,
 func takesText(takes []extension.Take) string {
 	var parts []string
 	for _, k := range [][2]string{{extension.TakesMessage, "the messages sessions send to it"},
-		{extension.TakesReply, "the replies to its own messages"}, {extension.TakesStatus, "how its own messages ended"}} {
+		{extension.TakesReply, "the replies to its own messages"}, {extension.TakesStatus, "how its own messages ended"},
+		{extension.TakesState, "the state changes of the messages it brought in"}} {
 		if extension.Takes(takes, k[0]) {
 			parts = append(parts, k[1])
 		}
@@ -786,6 +788,12 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 	if m.Messages != nil {
 		if takes := takesText(m.Messages.Subscribe); takes != "" {
 			o.Line(2, 4, "Gets from the inbox, by running its program: "+takes)
+		}
+	}
+	if m.Inbox != nil {
+		o.Line(2, 4, extension.InboxText)
+		if len(m.Inbox.Sender) > 0 {
+			o.Line(2, 4, "Says of each sender: "+strings.Join(m.Inbox.Sender, ", "))
 		}
 	}
 	if m.Report != nil {

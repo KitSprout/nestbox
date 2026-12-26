@@ -120,6 +120,10 @@ func (m *Module) listOp(call *core.Call) {
 			w += " AND m.target_folder = ?"
 			args = append(args, folder)
 		}
+		if a.From != "" {
+			w += " AND (m.source_address = ? OR m.source_id = ? OR m.source_folder = ?)"
+			args = append(args, a.From, a.From, a.From)
+		}
 		if !since.IsZero() {
 			w += " AND m.created_at >= ?"
 			args = append(args, ms(since))
@@ -143,7 +147,7 @@ func (m *Module) listOp(call *core.Call) {
 				held[r.ID] = until.UTC()
 			}
 		}
-		if a.State == "" {
+		if a.State == "" && a.From == "" {
 			// --all lists the ended action events too, as it does the
 			// ended messages.
 			open, err = m.c.Events().ListTx(context.Background(), tx, a.All)
@@ -295,7 +299,7 @@ func (m *Module) update(call *core.Call, id string, fn func(r *record) *api.Erro
 		}
 		out = r
 		if r.State == before {
-			return saveStatus(tx, r) // it ended earlier, or goes on as it was
+			return m.saveStatus(tx, r) // it ended earlier, or goes on as it was
 		}
 		return m.saveEnding(tx, r)
 	})
@@ -404,7 +408,7 @@ func (m *Module) markOp(call *core.Call) {
 			return refusedErr("Message %s expired; it can only be deleted.", r.ID)
 		}
 		r.setState(a.State, by, m.c.Now(), "")
-		if a.State == StateUnread && r.Target.Type == TargetExtension {
+		if a.State == StateUnread && isItem(r.Target) {
 			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew
 		}
 		return nil
@@ -412,7 +416,7 @@ func (m *Module) markOp(call *core.Call) {
 	if !ok {
 		return
 	}
-	if r.Target.Type == TargetExtension {
+	if isItem(r.Target) {
 		m.armExpiry()
 	}
 	m.marked(r)
@@ -448,7 +452,7 @@ func (m *Module) claimOp(call *core.Call) {
 	now := m.c.Now()
 	r, ok := m.update(call, a.ID, func(r *record) *api.Error {
 		switch {
-		case r.Target.Type == TargetExtension:
+		case isItem(r.Target):
 			return noClaim(r)
 		case r.State == StateInProgress && r.ClaimedBy == session:
 			return nil
@@ -535,13 +539,13 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 			who = "terminal"
 		}
 		r.step(Step{At: now, What: stepReassigned, By: who, Note: toText(r.Message) + " -> " + toText(Message{Target: t.Target})})
-		if r.Target.Type == TargetExtension && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
+		if isItem(r.Target) && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
 			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
 		}
 		r.Target, r.TargetRemoved = t.Target, false
 		r.setState(StateUnread, who, now, "handed over")
 		r.UnreadSince = now
-		if err := saveStatus(tx, r); err != nil {
+		if err := m.saveStatus(tx, r); err != nil {
 			return err
 		}
 		// Where it goes, nobody was asked about it yet.
@@ -702,6 +706,9 @@ func (m *Module) applyDelete(a *change.Applying) {
 	var r record
 	if err := m.c.Tx(func(tx *store.Tx) error {
 		r, _ = get(tx, args.ID)
+		if err := m.handBack(tx, r, StateDeleted); err != nil {
+			return err
+		}
 		return remove(tx, args.ID)
 	}); err != nil {
 		a.Fail(err)
@@ -745,6 +752,24 @@ func renderRead(reply json.RawMessage, out decl.Out) error {
 	}
 	if r.TargetRemoved {
 		optional("Target", "removed")
+	}
+	optional("Via", r.Via)
+	if p := r.Person; p != nil {
+		for _, f := range []struct {
+			label string
+			v     *string
+		}{{"Account", p.AccountID}, {"Mail", p.Mail}, {"Device", p.Device}, {"Host", p.Host}, {"Sent at", p.SentAt}} {
+			if f.v != nil {
+				optional(f.label, *f.v)
+			}
+		}
+	}
+	if x := r.Remote; x != nil {
+		v := x.State + " (" + textfmt.Time(x.At, time.Local) + ")"
+		if x.Note != "" {
+			v += ": " + x.Note
+		}
+		optional("At the person", v)
 	}
 	out.Fields(rows)
 	out.Blank()

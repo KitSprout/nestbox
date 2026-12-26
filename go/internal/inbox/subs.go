@@ -279,7 +279,7 @@ func (p *planner) of(r record) *extension.Next {
 		return nil
 	}
 	switch r.Target.Type {
-	case TargetExtension:
+	case TargetExtension, TargetPerson:
 		if n, ok := p.items[r.ID]; ok {
 			return &n
 		}

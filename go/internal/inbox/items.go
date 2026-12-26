@@ -116,7 +116,7 @@ func (m *Module) tellEnded(tx *store.Tx, r record) error {
 // saveEnding saves the status of a message whose state changed, and tells
 // the extension that sent it when it ended.
 func (m *Module) saveEnding(tx *store.Tx, r record) error {
-	if err := saveStatus(tx, r); err != nil {
+	if err := m.saveStatus(tx, r); err != nil {
 		return err
 	}
 	return m.tellEnded(tx, r)
@@ -127,7 +127,23 @@ type itemSide struct{ m *Module }
 
 func itemsWhere(states ...string) (string, []any) {
 	w, args := inStates(states...)
-	return w + " AND m.target_type = ?", append(args, TargetExtension)
+	return w + " AND m.target_type IN (?, ?)", append(args, TargetExtension, TargetPerson)
+}
+
+// isItem says whether a message to t is handed to an extension's program: one
+// to the extension, or to a person it carries messages to.
+func isItem(t Target) bool { return t.Type == TargetExtension || t.Type == TargetPerson }
+
+// receiver is the extension a message is handed to; false for one that is
+// handed to none.
+func receiver(r record) (string, bool) {
+	switch r.Target.Type {
+	case TargetExtension:
+		return extension.Named(r.Target.Address)
+	case TargetPerson:
+		return r.Via, r.Via != ""
+	}
+	return "", false
 }
 
 func (s itemSide) Items(tx *store.Tx) ([]handover.Item, error) {
@@ -137,7 +153,7 @@ func (s itemSide) Items(tx *store.Tx) ([]handover.Item, error) {
 	list, err := query(tx, w+" AND (m.expires_at IS NULL OR m.expires_at > ?)", append(args, ms(s.m.c.Now()))...)
 	out := make([]handover.Item, 0, len(list))
 	for _, r := range list {
-		if name, ok := extension.Named(r.Target.Address); ok {
+		if name, ok := receiver(r); ok {
 			out = append(out, handover.Item{ID: r.ID, Extension: name})
 		}
 	}
@@ -152,11 +168,11 @@ func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 	if err != nil {
 		return handover.Task{}, false, err
 	}
-	name, _ := extension.Named(r.Target.Address)
+	name, _ := receiver(r)
 	t := handover.Task{ID: r.ID, Extension: name, Kind: r.Kind, Senders: namesOf(r.Source), Labels: r.Labels,
 		Form: handover.Form{Schema: handover.FormSchema, ID: r.ID, Kind: r.Kind, At: r.CreatedAt.UTC(), Text: r.Body, ReplyTo: r.ReplyTo}}
 	switch r.Kind {
-	case KindStatus:
+	case KindStatus, KindState:
 		if r.Ended != nil {
 			t.Form.State, t.Form.Reason, t.Form.SourceMsgID = r.Ended.State, r.Ended.Reason, r.Ended.SourceMsgID
 		}
@@ -179,12 +195,12 @@ func (s itemSide) end(tx *store.Tx, t handover.Task, state, note string) (bool, 
 		return false, nil
 	case err != nil:
 		return false, err
-	case r.Target.Address != extension.Address(t.Extension),
+	case func() bool { n, _ := receiver(r); return n != t.Extension }(),
 		r.ended() && (r.State != StateExpired || state != StateDone):
 		return false, nil
 	}
 	r.setState(state, "nestbox", s.m.c.Now(), note)
-	return true, saveStatus(tx, r)
+	return true, s.m.saveStatus(tx, r)
 }
 
 func (s itemSide) HandedOver(tx *store.Tx, t handover.Task) error {
@@ -229,7 +245,8 @@ func (m *Module) settleFailure(name string) {
 	failed := 0
 	err := m.c.Tx(func(tx *store.Tx) error {
 		w, args := itemsWhere(StateFailed)
-		list, err := query(tx, w+" AND m.target_address = ?", append(args, extension.Address(name))...)
+		list, err := query(tx, w+" AND (m.target_address = ? OR m.target_type = ? AND m.via = ?)",
+			append(args, extension.Address(name), TargetPerson, name)...)
 		failed = len(list)
 		return err
 	})
@@ -243,8 +260,8 @@ func (m *Module) settleFailure(name string) {
 // extension's problem is gone.
 func (m *Module) marked(r record) {
 	m.ask.Look()
-	name, ok := extension.Named(r.Target.Address)
-	if r.Target.Type != TargetExtension || !ok {
+	name, ok := receiver(r)
+	if !ok {
 		return
 	}
 	if err := m.c.Tx(func(tx *store.Tx) error { return handover.Forget(tx, r.ID) }); err != nil {
@@ -279,18 +296,21 @@ func (m *Module) changedOp(call *core.Call) {
 // have no messages any more.
 func (m *Module) takeBack() {
 	err := m.c.Tx(func(tx *store.Tx) error {
+		if err := m.dropPeople(tx); err != nil {
+			return err
+		}
 		w, args := itemsWhere(append([]string{StateFailed}, unhandled...)...)
 		list, err := query(tx, w, args...)
 		if err != nil {
 			return err
 		}
 		for _, r := range list {
-			name, _ := extension.Named(r.Target.Address)
-			if !extension.Gone(m.c.Layout(), name) {
+			name, _ := receiver(r)
+			if !extension.Gone(m.c.Layout(), name) && (r.Target.Type != TargetPerson || inboxNamed(m.c.Layout(), name)) {
 				continue
 			}
 			r.setState(StateSkipped, "nestbox", m.c.Now(), "the extension was removed")
-			if err := saveStatus(tx, r); err != nil {
+			if err := m.saveStatus(tx, r); err != nil {
 				return err
 			}
 		}

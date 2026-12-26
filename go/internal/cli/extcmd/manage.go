@@ -37,6 +37,10 @@ func List(r *console.Run, c console.Command, p console.Parsed) int {
 func services(r *console.Run, l extension.Listing) {
 	o := r.Prose()
 	for _, e := range l.Extensions {
+		if e.Inbox != nil && len(e.Inbox.Sender) > 0 {
+			o.Blank()
+			o.Line(0, 0, fmt.Sprintf("%s carries messages to people elsewhere and says of each sender: %s", e.Name, strings.Join(e.Inbox.Sender, ", ")))
+		}
 		s := e.Service
 		if s == nil {
 			continue
@@ -109,7 +113,7 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		}
 		defer f.Discard()
 	} else {
-		rep = extension.Check(src.Address, host(r))
+		rep = extension.Check(src.Address, checkHost(r))
 	}
 	if !rep.OK() {
 		return notInstallable(r, r.Home(src.Shown()), rep)

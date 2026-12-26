@@ -6,6 +6,7 @@ package messaging
 
 import (
 	"encoding/json"
+	"errors"
 
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -51,10 +52,43 @@ var (
 // address, an extension, or the host; empty lets the inbox rules choose), the text, the
 // labels for the rules and how long the message stays valid.
 type SendArgs struct {
-	To      string   `json:"to,omitempty"`
+	To string `json:"to,omitempty"`
+	// ToAll are the targets when to is a list: one message to each.
+	ToAll   []string `json:"-"`
 	Text    string   `json:"text"`
 	Labels  []string `json:"labels,omitempty"`
 	Expires string   `json:"expires,omitempty"`
+}
+
+// UnmarshalJSON reads to as one target or a list of them.
+func (a *SendArgs) UnmarshalJSON(b []byte) error {
+	type plain SendArgs
+	var aux struct {
+		plain
+		To json.RawMessage `json:"to,omitempty"`
+	}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	*a = SendArgs(aux.plain)
+	if len(aux.To) == 0 || string(aux.To) == "null" {
+		return nil
+	}
+	if json.Unmarshal(aux.To, &a.To) == nil {
+		return nil
+	}
+	if err := json.Unmarshal(aux.To, &a.ToAll); err != nil {
+		return errors.New("to is one target or a list of targets")
+	}
+	return nil
+}
+
+// Targets are the targets of a send: one, or each of a list.
+func (a SendArgs) Targets() []string {
+	if a.ToAll != nil {
+		return a.ToAll
+	}
+	return []string{a.To}
 }
 
 // ReplyArgs are what reply takes: the message replied to and the reply.
@@ -76,7 +110,7 @@ func Declare(d *decl.Decl) {
 	d.Key(keyFolderPeer, keyEntryPeer)
 	d.Op(
 		decl.Op{Name: OpSend, Kind: decl.Action, Args: SendArgs{}, Reply: Sent{},
-			Doc: "Send a message to a folder, a session, an extension or the host; the answer gives its id and whether the receiver subscribes."},
+			Doc: "Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and whether the receiver subscribes."},
 		decl.Op{Name: OpReply, Kind: decl.Action, Args: ReplyArgs{}, Reply: Sent{},
 			Doc: "Reply to a message this session was sent or handled; the reply goes to the sender's inbox, linked to it."},
 		decl.Op{Name: OpSentStatus, Kind: decl.Query, Args: StatusArgs{}, Reply: StatusReply{},
@@ -84,7 +118,7 @@ func Declare(d *decl.Decl) {
 	)
 	d.Tool(
 		decl.Tool{Name: ToolSend, Op: OpSend, Confirm: decl.NoConfirm, Group: "inbox",
-			Schema: schema(`{"type":"object","properties":{"to":{"type":"string","description":"A folder's short name, a session's id or address, an extension that takes messages (extension:<name>), or the host; empty: the inbox rules choose the folder."},` +
+			Schema: schema(`{"type":"object","properties":{"to":{"anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}],"description":"A folder's short name, a session's id or address, an extension that takes messages (extension:<name>), or the host; a list of them sends one message to each, and none is sent when one is refused; empty: the inbox rules choose the folder."},` +
 				`"text":{"type":"string","description":"The message, as plain text; send a file's path for more than a few pages."},` +
 				`"labels":{"type":"array","items":{"type":"string"},"description":"Labels the inbox rules match."},` +
 				`"expires":{"type":"string","description":"How long it stays valid: a duration such as 2h, or a time."}},"required":["text"]}`),

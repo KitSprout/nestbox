@@ -23,8 +23,10 @@ import (
 // The operations and their forms are the extension package's, which the
 // command line shares.
 const (
-	OpAPISend  = extension.OpAPISend
-	OpDelivery = extension.OpDelivery
+	OpAPISend     = extension.OpAPISend
+	OpDelivery    = extension.OpDelivery
+	OpAPIPeople   = extension.OpAPIPeople
+	OpAPIProgress = extension.OpAPIProgress
 )
 
 type (
@@ -81,6 +83,21 @@ func (m *Module) apiSend(call *core.Call) {
 		badArgs(call, "handling: a message can only be lowered to data, information only.")
 		return
 	}
+	if a.Person != nil {
+		if sending.Inbox == nil {
+			r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s is no inbox extension, so it cannot "+
+				"write a person's message; nothing was sent.", a.From)}
+			m.refuse(d, r, now)
+			call.Fail(refusedSend(r))
+			return
+		}
+		if err := extension.CheckPersonName(a.Person.Name); err != nil {
+			badArgs(call, "person: name: %v.", err)
+			return
+		}
+		d.Source = Source{Type: SourcePerson, ID: a.Person.Name, Address: extension.PersonAddress(a.Person.Name, "")}
+		d.Via, d.Person = a.From, personOf(a.Person)
+	}
 	if a.Expires != "" {
 		t, err := messaging.ParseTime(a.Expires, now, false)
 		if err != nil {
@@ -97,7 +114,27 @@ func (m *Module) apiSend(call *core.Call) {
 		_, open := m.c.Facts().Session(t.Session)
 		return t.Type == TargetSession && open && slices.Contains(m.called[a.From], t.Session)
 	}
+	if a.Person != nil && a.ReplyTo == "" {
+		// A person writes to a folder of this host, or the inbox's rules
+		// choose one.
+		d.MayReach = func(t Target) bool {
+			return t.Type == TargetFolder || t.Type == TargetHost || t.Type == TargetNone
+		}
+	}
 	switch {
+	case a.ReplyTo != "" && a.Person != nil:
+		var orig record
+		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = get(tx, a.ReplyTo); return })
+		if err != nil || orig.Target.Type != TargetPerson || orig.Via != a.From || orig.Source.Type != SourceSession {
+			r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s was not carried by extension %s, so a "+
+				"person's answer cannot reply to it.", a.ReplyTo, a.From)}
+			m.refuse(d, r, now)
+			call.Fail(refusedSend(r))
+			return
+		}
+		d.Kind, d.To = KindReply, orig.Source.ID
+		d.MayReach = func(Target) bool { return true }
+	case a.Person != nil:
 	case a.ReplyTo != "":
 		var orig record
 		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = get(tx, a.ReplyTo); return })

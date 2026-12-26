@@ -299,6 +299,8 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"extensions remove":    extcmd.Remove,
 	"extensions check":     extcmd.Check,
 	"api send":             extcmd.APISend,
+	"api people":           extcmd.APIPeople,
+	"api progress":         extcmd.APIProgress,
 	"report":               extcmd.Report,
 	"report send":          extcmd.ReportSend,
 }

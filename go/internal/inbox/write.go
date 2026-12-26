@@ -9,6 +9,7 @@ package inbox
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -40,6 +41,10 @@ type Draft struct {
 	SourceMsgID string
 	Event       json.RawMessage
 	Handling    string // data: lowered by its sender
+	// Via and Person are of a message from a person: the inbox extension that
+	// brought it in, and who wrote it.
+	Via    string
+	Person *Person
 	// MayReach says, for an extension's message, whether the user lets it
 	// send to the target.
 	MayReach func(Target) bool
@@ -95,87 +100,150 @@ func (m *Module) WriteReply(d Draft) (WriteReply, error) {
 }
 
 func (m *Module) write(d Draft, skipScope bool) (WriteReply, error) {
-	now := m.c.Now()
-	if d.Kind == "" {
-		d.Kind = KindMessage
+	out, err := m.writeAll([]Draft{d}, skipScope)
+	if err != nil {
+		return WriteReply{}, err
 	}
-	var out WriteReply
+	return out[0], nil
+}
+
+// WriteAll writes one message to each of several targets: every one is
+// checked first, and one refused refuses all; then all are written in one
+// transaction, so that none is written when that fails.
+func (m *Module) WriteAll(ds []Draft) ([]WriteReply, error) { return m.writeAll(ds, false) }
+
+// errRefusedAll rolls back the messages written before one was refused.
+var errRefusedAll = errors.New("one of the messages was refused")
+
+func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
+	now := m.c.Now()
+	for i := range ds {
+		if ds[i].Kind == "" {
+			ds[i].Kind = KindMessage
+		}
+	}
+	out := make([]WriteReply, len(ds))
 	var refusal *Refusal
+	var refused Draft
+	var counted map[string]int
 	err := m.c.Tx(func(tx *store.Tx) error {
+		counted = map[string]int{}
 		w, err := m.lookWorld(tx)
 		if err != nil {
 			return err
 		}
-		r, why, err := m.check(tx, w, &d, skipScope, now)
-		if err != nil {
-			return err
-		}
-		if why != nil {
-			refusal = why
-			return nil
-		}
-		if r == nil { // a duplicate
-			id, _, err := bySourceMsg(tx, d.Source, d.SourceMsgID)
-			out = WriteReply{ID: id, Duplicate: true, Delivery: DeliveryWaits}
-			if rec, gerr := get(tx, id); gerr == nil {
-				out.Next = m.nextOf(tx, rec)
-				out.Delivery = deliveryOf(out.Next)
+		for i := range ds {
+			d := &ds[i]
+			r, why, err := m.check(tx, w, d, skipScope, now, counted)
+			if err != nil {
+				return err
 			}
-			return err
-		}
-		if err := insert(tx, *r); err != nil {
-			return err
-		}
-		if err := answered(tx, *r, now); err != nil {
-			return err
-		}
-		out = WriteReply{ID: r.ID, NotSupported: r.State == StateSkipped, Next: m.nextOf(tx, *r)}
-		out.Delivery = deliveryOf(out.Next)
-		if r.Target.Type == TargetExtension {
-			tx.AfterCommit(m.hand.Look)
-		} else {
-			tx.AfterCommit(m.ask.Look)
+			if why != nil {
+				refusal, refused = why, *d
+				return errRefusedAll
+			}
+			if r == nil { // a duplicate
+				id, _, err := bySourceMsg(tx, d.Source, d.SourceMsgID)
+				out[i] = WriteReply{ID: id, Duplicate: true, Delivery: DeliveryWaits}
+				if rec, gerr := get(tx, id); gerr == nil {
+					out[i].Next = m.nextOf(tx, rec)
+					out[i].Delivery = deliveryOf(out[i].Next)
+				}
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			if err := insert(tx, *r); err != nil {
+				return err
+			}
+			if err := m.answered(tx, *r, now); err != nil {
+				return err
+			}
+			out[i] = WriteReply{ID: r.ID, NotSupported: r.State == StateSkipped, Next: m.nextOf(tx, *r)}
+			out[i].Delivery = deliveryOf(out[i].Next)
+			if isItem(r.Target) {
+				tx.AfterCommit(m.hand.Look)
+			} else {
+				tx.AfterCommit(m.ask.Look)
+			}
 		}
 		return nil
 	})
+	if refusal != nil {
+		if refusal.Reason == ReasonCapacity {
+			m.openFull() // after the roll-back, which would take the event too
+		}
+		m.refuse(refused, refusal, now)
+		return nil, refusal
+	}
 	if err != nil {
 		m.c.Log().WarnErr("inbox.write", logx.Code(err, "db_write"), "a message could not be written")
-		return WriteReply{}, logx.Code(err, "db_write")
+		return nil, logx.Code(err, "db_write")
 	}
-	if refusal != nil {
-		m.refuse(d, refusal, now)
-		return WriteReply{}, refusal
+	for key, n := range counted {
+		for range n {
+			m.rateAdd(key, now)
+		}
 	}
-	if !out.Duplicate {
-		m.armExpiry()
-		m.closeFullIfRoom() // the write may have cleared ended messages
-		m.c.Log().Info("inbox.write", "a message was written", "id", out.ID, "kind", d.Kind, "delivery", out.Delivery)
+	for i, o := range out {
+		if !o.Duplicate {
+			m.armExpiry()
+			m.closeFullIfRoom() // the write may have cleared ended messages
+			m.c.Log().Info("inbox.write", "a message was written", "id", o.ID, "kind", ds[i].Kind, "delivery", o.Delivery)
+		}
 	}
 	return out, nil
 }
 
 // check runs the checks in order and builds the record; nil without a
-// refusal is a duplicate.
-func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time.Time) (*record, *Refusal, error) {
+// refusal is a duplicate. counted are the messages of each sender already
+// checked in this write, which count against the rate and are counted here.
+func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time.Time, counted map[string]int) (*record, *Refusal, error) {
 	set := m.c.Settings()
-	nestbox, ext := d.Source.Type == SourceNestbox, d.Source.Type == SourceExtension
-	if d.Source.Type == SourceExternal || d.Source.Type == SourceRemote {
+	nestbox := d.Source.Type == SourceNestbox
+	fromPerson := d.Source.Type == SourcePerson
+	ext := d.Source.Type == SourceExtension || fromPerson
+	if d.Source.Type == SourceExternal {
 		return nil, &Refusal{Reason: ReasonSource, Message: fmt.Sprintf("The source type %s is reserved and not supported.", d.Source.Type)}, nil
 	}
 	if !nestbox && (d.Source.Type != SourceSession && !ext || d.Source.ID == "") {
 		return nil, &Refusal{Reason: ReasonSource, Message: "Only a session of a listed folder or of the entry, an installed " +
 			"extension that sends messages, or nestbox writes to the inbox."}, nil
 	}
-	t, ok := m.resolve(w, d.To)
-	if name, ext := extension.Named(strings.TrimSpace(d.To)); !ok && ext {
-		return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("No installed extension %s takes messages; nothing was sent.", name)}, nil
+	sender := d.Source.ID // the extension that sends, by its name
+	if fromPerson {
+		sender = d.Via
 	}
-	if !ok {
-		return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s; nothing was sent.", d.To)}, nil
+	var t resolved
+	var via *extension.InboxExtension
+	p, isPerson, why := m.resolvePerson(tx, w, d)
+	switch {
+	case why != nil:
+		return nil, why, nil
+	case isPerson:
+		t, via = p.target, &p.via
+	default:
+		var ok bool
+		t, ok = m.resolve(w, d.To)
+		if name, ext := extension.Named(strings.TrimSpace(d.To)); !ok && ext {
+			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("No installed extension %s takes messages; nothing was sent.", name)}, nil
+		}
+		if !ok {
+			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s; nothing was sent.", d.To)}, nil
+		}
+		if t.otherHost && t.Type == TargetFolder {
+			if why := m.otherHostRefusal(d.To); why != nil {
+				return nil, why, nil
+			}
+		}
 	}
 	r := &record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: d.Kind, Source: d.Source,
 		Target: t.Target, Body: d.Body, CreatedAt: now, ReplyTo: d.ReplyTo, Event: d.Event, Labels: d.Labels,
-		SourceMsgID: d.SourceMsgID, Handling: d.Handling}}
+		SourceMsgID: d.SourceMsgID, Handling: d.Handling, Person: d.Person}}
+	if fromPerson {
+		r.Via = d.Via
+	}
 	if !d.ExpiresAt.IsZero() {
 		e := d.ExpiresAt.UTC()
 		r.ExpiresAt = &e
@@ -192,9 +260,16 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 			r.ExpiresAt = lastDay(r.ExpiresAt, now)
 		}
 	}
-	if ext && (t.otherHost || t.Type == TargetNone || t.Type == TargetExtension || d.MayReach == nil || !d.MayReach(t.Target)) {
+	if via != nil {
+		if why := mayWritePerson(d, *via); why != nil {
+			return nil, why, nil
+		}
+		r.Via, r.ExpiresAt = via.Name, lastDay(r.ExpiresAt, now)
+		r.Remote = &Remote{State: RemoteHeld, At: now.UTC()}
+	}
+	if ext && (t.otherHost || t.Type == TargetNone && !fromPerson || isItem(t.Target) || d.MayReach == nil || !d.MayReach(t.Target)) {
 		return nil, &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s may not send to %s; run 'nestbox "+
-			"extensions set %s' in a terminal to choose the folders it sends to.", d.Source.ID, orNone(d.To), d.Source.ID)}, nil
+			"extensions set %s' in a terminal to choose the folders it sends to.", sender, orNone(d.To), sender)}, nil
 	}
 	r.State, r.StateChangedAt, r.UnreadSince = StateUnread, now, now
 	r.step(Step{At: now, What: stepWritten, By: fromText(r.Message), State: StateUnread})
@@ -203,26 +278,33 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 		r.Target.Folder = folder
 		r.step(Step{At: now, What: stepDispatched, Note: folder + " (" + why + ")"})
 	}
-	if !t.otherHost && !nestbox && !ext && t.Type != TargetExtension && !skipScope && !m.inScope(d.Source.Folder, r.Target.Folder) {
+	if !t.otherHost && !nestbox && !ext && !isItem(t.Target) && !skipScope && !m.inScope(d.Source.Folder, r.Target.Folder) {
 		return nil, &Refusal{Reason: ReasonScope, Message: fmt.Sprintf("Folder %s may send only to its own folder, the entry "+
 			"and its scope pairs (folder.messaging.scope); %s is outside it, so nothing was sent.", d.Source.Folder, toText(r.Message))}, nil
 	}
+	key := rateKey(d.Source, d.Via)
 	if !nestbox {
-		if l := keyRate.Get(set); !l.Off && m.rateCount(rateKey(d.Source), now) >= l.V {
+		if l := keyRate.Get(set); !l.Off && m.rateCount(key, now)+counted[key] >= l.V {
 			who := "This session"
 			if ext {
-				who = "Extension " + d.Source.ID
+				who = "Extension " + sender
 			}
 			return nil, &Refusal{Reason: ReasonRate, Message: fmt.Sprintf("%s sent %d messages in the last minute, "+
 				"the most messaging.rate_per_minute allows; wait and send again.", who, l.V)}, nil
 		}
 	}
-	if l := keyMaxBody.Get(set); !l.Off && len(d.Body) > l.V*1024 {
-		return nil, &Refusal{Reason: ReasonSize, Message: fmt.Sprintf("The message is %d KB, over the %d KB messaging.max_body_kb "+
-			"allows; write the content to a file and send its path instead.", (len(d.Body)+1023)/1024, l.V)}, nil
+	if l := keyMaxBody.Get(set); !l.Off || via != nil && via.Inbox.MaxTextKB > 0 {
+		limit, what := l.V, "messaging.max_body_kb"
+		if via != nil && via.Inbox.MaxTextKB > 0 && (l.Off || via.Inbox.MaxTextKB < limit) {
+			limit, what = via.Inbox.MaxTextKB, "extension "+via.Name
+		}
+		if len(d.Body) > limit*1024 {
+			return nil, &Refusal{Reason: ReasonSize, Message: fmt.Sprintf("The message is %d KB, over the %d KB %s "+
+				"allows; write the content to a file and send its path instead.", (len(d.Body)+1023)/1024, limit, what)}, nil
+		}
 	}
 	if !nestbox {
-		m.rateAdd(rateKey(d.Source), now)
+		counted[key]++
 	}
 	if d.SourceMsgID != "" {
 		if _, dup, err := bySourceMsg(tx, d.Source, d.SourceMsgID); err != nil || dup {
@@ -242,7 +324,6 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 		return nil, nil, err
 	}
 	if full && !nestbox && d.Kind == KindMessage {
-		m.openFull(tx)
 		return nil, &Refusal{Reason: ReasonCapacity, Message: fmt.Sprintf("The inbox is full (inbox.capacity, %d messages); "+
 			"nothing was sent. Handled messages are cleared first; unhandled ones wait to be handled or deleted.",
 			keyCapacity.Get(set))}, nil
@@ -250,10 +331,14 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 	return r, nil, nil
 }
 
-// rateKey is what a source's messages are counted under for the rate cap.
-func rateKey(s Source) string {
-	if s.Type == SourceExtension {
+// rateKey is what a source's messages are counted under for the rate cap: a
+// person's, under the extension that brought them in, via.
+func rateKey(s Source, via string) string {
+	switch s.Type {
+	case SourceExtension:
 		return extension.Address(s.ID)
+	case SourcePerson:
+		return extension.Address(via)
 	}
 	return s.ID
 }
@@ -261,7 +346,7 @@ func rateKey(s Source) string {
 // answered marks the message a reply answers done, when the reply comes from
 // whom the message is for or from its claimer, and no other session has
 // claimed it.
-func answered(tx *store.Tx, reply record, now time.Time) error {
+func (m *Module) answered(tx *store.Tx, reply record, now time.Time) error {
 	if reply.Kind != KindReply || reply.ReplyTo == "" {
 		return nil
 	}
@@ -282,7 +367,7 @@ func answered(tx *store.Tx, reply record, now time.Time) error {
 		return nil
 	}
 	orig.setState(StateDone, by, now, "answered with "+reply.ID)
-	return saveStatus(tx, orig)
+	return m.saveStatus(tx, orig)
 }
 
 // makeRoom clears ended messages, oldest first, while the inbox is full;
@@ -307,7 +392,7 @@ func (m *Module) makeRoom(tx *store.Tx, now time.Time) (bool, error) {
 }
 
 // openFull opens inbox_full.
-func (m *Module) openFull(tx *store.Tx) {
+func (m *Module) openFull() {
 	m.c.Emit(codeFull, events.Occurrence{
 		Fields: map[string]string{"capacity": fmt.Sprint(keyCapacity.Get(m.c.Settings()))}})
 }
@@ -329,7 +414,8 @@ func (m *Module) closeFullIfRoom() {
 func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	sender := fromText(Message{Source: d.Source})
 	target := strings.TrimSpace(d.To)
-	if _, ext := extension.Named(target); target != "" && !ext && !strings.Contains(target, "/") && target != m.c.Host() {
+	_, _, person := extension.PersonOf(target)
+	if _, ext := extension.Named(target); target != "" && !ext && !person && !strings.Contains(target, "/") && target != m.c.Host() {
 		// A folder's short name is written as its address on this host.
 		target = m.c.Host() + "/" + target
 	}

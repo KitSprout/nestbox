@@ -183,7 +183,8 @@ func capTable() []capForm {
 			atWidths("sessions", "history"))},
 		{name: "inbox", runs: join(both("inbox"), levels("inbox", "--all"),
 			both("inbox", "--folder", "web", "--state", "unread"),
-			both("inbox", "--since", "1d", "--until", "1h"), []capRun{plain("inbox", "-q")})},
+			both("inbox", "--since", "1d", "--until", "1h"), both("inbox", "--from", "person:amy"), []capRun{plain("inbox", "-q")})},
+		{name: "inbox targets", runs: join(both("inbox", "targets"))},
 		{name: "inbox read", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead} }),
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead, "--json"} }),
@@ -193,7 +194,13 @@ func capTable() []capForm {
 		{name: "api send", runs: []capRun{
 			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--to", "entry",
 				"--reply-to", "none", "--id", "build-1", "--label", "ci", "--expires", "1h", "--handling", "data"),
-			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--json")}},
+			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--json"),
+			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "hi", "--person", `{"name": "amy"}`)}},
+		{name: "api people", runs: []capRun{failing([]int{exitNotHere}, "api", "people", "--from", "notes"),
+			failing([]int{exitNotHere}, "api", "people", "--from", "notes", "--json")}},
+		{name: "api progress", runs: []capRun{
+			failing([]int{exitNotHere}, "api", "progress", "--from", "notes", "--id", "msg-nosuch", "--state", "delivered", "--note", "seen"),
+			failing([]int{exitNotHere}, "api", "progress", "--from", "notes", "--id", "msg-nosuch", "--state", "read", "--json")}},
 		{name: "changes", runs: join(both("changes"), levels("changes", "--all"), []capRun{plain("changes", "-q"), plain("changes", "--limit", "1")})},
 		{name: "changes show", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"changes", "show", s.chgShow} }),

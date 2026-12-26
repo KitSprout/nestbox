@@ -229,7 +229,7 @@ func TestInboxFullStaysClosedWhileEndedMessagesFillTheCountAndAnotherWriteIsAcce
 // reserved, not as an unknown writer.
 func TestTheReservedSourceTypesAreRefusedAsReserved(t *testing.T) {
 	w := newWorld(t, opt{})
-	for _, typ := range []string{"external", "remote"} {
+	for _, typ := range []string{"external"} {
 		_, err := w.m.Write(inbox.Draft{Source: inbox.Source{Type: typ, ID: "x"}, To: "web", Body: "x"})
 		rf, ok := err.(*inbox.Refusal)
 		if !ok || rf.Reason != inbox.ReasonSource || !strings.Contains(rf.Message, "reserved") {

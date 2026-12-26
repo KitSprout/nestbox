@@ -121,7 +121,7 @@ List the inbox's unhandled messages for this folder, or another folder's, with t
 
 - Confirmation: none
 - Operation: `inbox`
-- Parameters: `folder`, `state`, `all`, `since`, `until`, `limit`
+- Parameters: `folder`, `state`, `from`, `all`, `since`, `until`, `limit`
 
 ### `inbox_read`
 
@@ -154,6 +154,14 @@ Hand an inbox message over to another folder or session.
 - Confirmation: none
 - Operation: `inbox_reassign`
 - Parameters: `id` (required), `to` (required)
+
+### `inbox_targets`
+
+List whom this session can write to with inbox_send: this host's folders and the people each inbox extension reaches.
+
+- Confirmation: none
+- Operation: `inbox_targets`
+- Parameters: none
 
 ### `inbox_subscribe`
 

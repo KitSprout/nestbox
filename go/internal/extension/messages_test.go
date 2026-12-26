@@ -22,7 +22,7 @@ func TestAManifestMayHaveOnlyMessagesAndWhatIsNotBuiltYetRefusesIt(t *testing.T)
 		"a later capability": {`, "messages": {"send": "x", "stream": true}}`, `the field "stream" of messages is not known`},
 		"events":             {`, "messages": {"subscribe": [{"kind": "event", "code": "folder_down", "run": ["./x.sh"]}]}}`, "nestbox's events, which is reserved"},
 		"copies":             {`, "messages": {"subscribe": [{"kind": "message", "folders": true, "run": ["./x.sh"]}]}}`, "copies of the folders' messages, which is reserved"},
-		"another kind":       {`, "messages": {"subscribe": [{"kind": "result", "run": ["./x.sh"]}]}}`, `is message, reply or status, not "result"`},
+		"another kind":       {`, "messages": {"subscribe": [{"kind": "result", "run": ["./x.sh"]}]}}`, `is message, reply, status or state, not "result"`},
 		"nothing run":        {`, "messages": {"subscribe": [{"kind": "reply"}]}}`, "has no run"},
 		"a sender of status": {`, "messages": {"subscribe": [{"kind": "status", "from": "web", "run": ["./x.sh"]}]}}`, "from and label do not go with the kind status"},
 		"a bad timeout":      {`, "messages": {"subscribe": [{"kind": "reply", "run": ["./x.sh"], "timeout": "soon"}]}}`, "must be a duration"},

@@ -74,6 +74,9 @@ const (
 	KindEvent   = "event"
 	// KindStatus tells an extension how a message of its own ended.
 	KindStatus = "status"
+	// KindState tells an inbox extension that a message it brought in
+	// changed state.
+	KindState = "state"
 )
 
 // The types of a source and of a target.
@@ -83,9 +86,11 @@ const (
 	// SourceExtension is an installed extension that sends messages, proven
 	// by its credential; its id is its name.
 	SourceExtension = "extension"
+	// SourcePerson is a person elsewhere whose message an inbox extension
+	// brought in; its id is the person's name.
+	SourcePerson = "person"
 	// Reserved for messages from outside this host; refused until built.
 	SourceExternal = "external"
-	SourceRemote   = "remote"
 
 	TargetSession = "session"
 	TargetFolder  = "folder"
@@ -93,6 +98,9 @@ const (
 	TargetNone    = "none"
 	// TargetExtension is an extension that takes messages.
 	TargetExtension = "extension"
+	// TargetPerson is a person elsewhere, reached through the inbox
+	// extension that registered the name.
+	TargetPerson = "person"
 )
 
 // The answers on delivery: a subscription of the receiver matches the
@@ -112,6 +120,11 @@ const (
 	ReasonTargetUnknown = "target_unknown"
 	ReasonSource        = "source"
 	ReasonNotAllowed    = "not_allowed"
+	// ReasonTargetAmbiguous: two inbox extensions registered the name.
+	ReasonTargetAmbiguous = "target_ambiguous"
+	// ReasonExtensionRemoved: a reply to a message of an inbox extension
+	// that was removed.
+	ReasonExtensionRemoved = "extension_removed"
 )
 
 // Scopes of sending.
@@ -244,6 +257,7 @@ const (
 	OpSubscribe   = "inbox_subscribe"
 	OpUnsubscribe = "inbox_unsubscribe"
 	OpDelete      = "inbox_delete"
+	OpTargets     = "inbox_targets"
 	// OpDelivered is the hook program's report that the turn's text it was
 	// given reached Claude Code.
 	OpDelivered = "hook_text_delivered"
@@ -260,10 +274,13 @@ const (
 type ListArgs struct {
 	Folder string `json:"folder,omitempty"`
 	State  string `json:"state,omitempty"`
-	All    bool   `json:"all,omitempty"`
-	Since  string `json:"since,omitempty"`
-	Until  string `json:"until,omitempty"`
-	Limit  *int   `json:"limit,omitempty"`
+	// From keeps the messages of one sender: a session's address or id, a
+	// folder, extension:<name>, or person:<name>.
+	From  string `json:"from,omitempty"`
+	All   bool   `json:"all,omitempty"`
+	Since string `json:"since,omitempty"`
+	Until string `json:"until,omitempty"`
+	Limit *int   `json:"limit,omitempty"`
 }
 
 // IDArgs name one message.
@@ -395,6 +412,22 @@ CREATE TABLE inbox_progress (
 ALTER TABLE inbox_messages ADD COLUMN ended TEXT NOT NULL DEFAULT '';`},
 	// A message its sender lowered to information only.
 	{Version: 3, SQL: `ALTER TABLE inbox_messages ADD COLUMN handling TEXT NOT NULL DEFAULT '';`},
+	// Messages to and from people elsewhere, carried by inbox extensions:
+	// which extension, who wrote it, how far it has come, and the people each
+	// extension registered.
+	{Version: 4, SQL: `
+ALTER TABLE inbox_messages ADD COLUMN via TEXT NOT NULL DEFAULT '';
+ALTER TABLE inbox_messages ADD COLUMN person TEXT NOT NULL DEFAULT '';
+ALTER TABLE inbox_history ADD COLUMN remote TEXT NOT NULL DEFAULT '';
+CREATE TABLE extension_people (
+	extension TEXT NOT NULL,
+	pos INTEGER NOT NULL,
+	name TEXT NOT NULL,
+	title TEXT NOT NULL DEFAULT '',
+	folders TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (extension, pos)
+);
+CREATE INDEX extension_people_name ON extension_people (name);`},
 }
 
 func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
@@ -408,6 +441,8 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Op(
 		decl.Op{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
 			Doc: "List the inbox's unhandled messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text."},
+		decl.Op{Name: OpTargets, Kind: decl.Query, Args: TargetsArgs{}, Reply: TargetsReply{},
+			Doc: "List whom a session can write to: this host's folders, then each inbox extension's people."},
 		decl.Op{Name: OpRead, Kind: decl.Query, Args: IDArgs{}, Reply: Row{},
 			Doc: "Give one message in full; a session that reads an unread message marks it read, a terminal changes nothing."},
 		decl.Op{Name: OpMark, Kind: decl.Query, Args: MarkArgs{}, Reply: MarkReply{},
@@ -431,6 +466,10 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, or the session whose message it answers."},
 		decl.Op{Name: OpDelivery, Kind: decl.Query, Args: DeliveryArgs{}, Reply: DeliveryReply{},
 			Doc: "Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked."},
+		decl.Op{Name: extension.OpAPIPeople, Kind: decl.Query, Args: extension.PeopleArgs{}, Reply: extension.PeopleReply{},
+			Doc: "Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one."},
+		decl.Op{Name: extension.OpAPIProgress, Kind: decl.Query, Args: extension.ProgressArgs{}, Reply: extension.ProgressReply{},
+			Doc: "Keep how far a message an inbox extension carries to a person has come."},
 		decl.Op{Name: extension.OpChanged, Kind: decl.Query, Args: extension.ChangedArgs{}, Reply: struct{}{},
 			Doc: "Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back."},
 	)
@@ -439,7 +478,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: `nestbox api send --from nightly --text "Backup failed: the disk is full"`, Doc: "Send a message to the folder chosen for the extension nightly."},
 			{Line: `nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"`, Doc: "Send to the folder notes, once for this id, valid for two days."},
 		},
-		Synopsis: "nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data]",
+		Synopsis: "nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data] [--person <json>]",
 		Kind:     decl.CommandQuery, Group: "extensions",
 		Help: "Send a message into the inbox as an installed extension whose manifest has messages. It is run by the " +
 			"extension's program or a script of yours, as your user, and needs no terminal.",
@@ -449,7 +488,11 @@ func (*Module) Declare(d *decl.Decl) {
 			"nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON " +
 			"object with the same members is read from it.\n\n" +
 			"The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: " +
-			"nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.",
+			"nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.\n\n" +
+			"An inbox extension, one whose manifest has inbox, writes a message from a person elsewhere with `--person`, " +
+			"a JSON object with the person's name and, where known, account_id, title, mail, device, host and sent_at; `--to` names " +
+			"the folder the person chose, and without it the inbox's rules choose one. With `--reply-to` it is that " +
+			"person's answer to a message sent to them from this host. Any other extension is refused with `--person`.",
 		Flags: []decl.Flag{
 			{Name: "text", Value: "text", Doc: "the message's text; - reads it from standard input"},
 			{Name: "from", Value: "extension", Doc: "the extension that sends, by the name it is installed under"},
@@ -458,9 +501,41 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "id", Value: "own-id", Doc: "the extension's own id of the message; one id is taken once"},
 			{Name: "label", Value: "label", Doc: "a label, for subscriptions and rules; it may be given more than once"},
 			{Name: "expires", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"},
-			{Name: "handling", Value: "data", Doc: "this message is information only, whatever you chose for the extension's messages"}}})
+			{Name: "handling", Value: "data", Doc: "this message is information only, whatever you chose for the extension's messages"},
+			{Name: "person", Value: "json", Doc: "an inbox extension's only: the person elsewhere who wrote it, as JSON with name required"}}})
+	d.Command(decl.Command{Name: "api people", Brief: "register the people an inbox extension reaches", JSON: extension.PeopleReply{},
+		Examples: []decl.Example{
+			{Line: "nestbox api people --from relay", Doc: "Register the people the inbox extension relay reaches, read as JSON from standard input, such as {\"people\": [{\"name\": \"amy\", \"title\": \"Amy\", \"folders\": [\"notes\"]}]}."},
+		},
+		Synopsis: "nestbox api people [--from <extension>]",
+		Kind:     decl.CommandQuery, Group: "extensions",
+		Help: "Register the people an inbox extension carries messages to, read from standard input as one JSON object " +
+			"with people, a list of each one's name, title and folders, the whole list in place of the earlier one. Run by the extension's program.",
+		Details: "A name has letters, digits, dots, underscores and hyphens, at most 64 characters; title and folders may be left out. " +
+			"Sessions write to `person:<name>`, or `person:<name>/<folder>`, and `nestbox inbox targets` lists them.\n\n" +
+			"The exit code is 0 when the list was taken, 2 when one entry is wrong (the list is refused whole, naming it), " +
+			"3 when the extension is no inbox extension, and 7 when it can be sent again later.",
+		Flags: []decl.Flag{{Name: "from", Value: "extension", Doc: "the inbox extension, by the name it is installed under"}}})
+	d.Command(decl.Command{Name: "api progress", Brief: "say how far a message to a person has come", JSON: extension.ProgressReply{},
+		Examples: []decl.Example{
+			{Line: "nestbox api progress --from relay --id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered", Doc: "Say that a message the extension relay carries has reached the person."},
+		},
+		Synopsis: "nestbox api progress [--from <extension>] --id <id> --state <state> [--note <text>]",
+		Kind:     decl.CommandQuery, Group: "extensions",
+		Help: "Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered " +
+			"or failed, in any order, the last kept. Run by the extension's program.",
+		Details: "The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never " +
+			"brought into a conversation. `--note` is one line, cut at 500 characters.\n\n" +
+			"The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was " +
+			"not handed to this extension, and 7 when it can be sent again later.",
+		Flags: []decl.Flag{
+			{Name: "id", Value: "id", Doc: "the message, as nestbox handed it to the extension"},
+			{Name: "state", Value: "state", Doc: "held, delivered, read, done, answered or failed"},
+			{Name: "note", Value: "text", Doc: "one line said with it"},
+			{Name: "from", Value: "extension", Doc: "the inbox extension, by the name it is installed under"}}})
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
 		`"state":{"type":"string","description":"unread, read, in_progress, done, skipped, expired or failed."},` +
+		`"from":{"type":"string","description":"Only the messages of one sender: a session's address, a folder, extension:<name> or person:<name>."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","description":"With all: the most rows, 30 without it, 0 for every row."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
@@ -478,6 +553,8 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Tool{Name: OpReassign, Op: OpReassign, Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"to":{"type":"string","description":"A folder's short name or a session's address or id."}},"required":["id","to"]}`),
 			Description: "Hand an inbox message over to another folder or session."},
+		decl.Tool{Name: OpTargets, Op: OpTargets, Confirm: decl.NoConfirm, Group: "inbox", Schema: schemaOf(`{"type":"object","properties":{}}`),
+			Description: "List whom this session can write to with inbox_send: this host's folders and the people each inbox extension reaches."},
 		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
 			Description: "Subscribe this session to inbox messages or events, beside its folder's subscription, when the user asks."},
 		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
@@ -503,12 +580,13 @@ func (*Module) Declare(d *decl.Decl) {
 				"open again. A message an extension could not take is " +
 				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
 				"Ended messages are deleted after `inbox.finished_retention`.",
-			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--all] [--since <time>] [--until <time>]",
+			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>]",
 			Kind:     decl.CommandQuery, Op: OpList, Group: "inbox",
 			Help: "List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.",
 			Flags: []decl.Flag{
 				{Name: "folder", Value: "name", Doc: "only messages for this folder and its sessions"},
 				{Name: "state", Value: "state", Doc: "only messages in this state: unread, read, in_progress, done, skipped, expired or failed"},
+				{Name: "from", Value: "sender", Doc: "only messages of this sender: a session's address, a folder, extension:<name> or person:<name>"},
 				{Name: "all", Doc: "include handled, skipped and expired messages"},
 				{Name: "since", Value: "time", Doc: "only messages received from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only messages received up to this time or this long ago"}},
@@ -519,6 +597,16 @@ func (*Module) Declare(d *decl.Decl) {
 					{Head: "NEXT", Field: "next.what", After: "next.at", Words: map[string]string{extension.NextTurn: "next turn", extension.NextSession: "new session"}}, {Head: "FROM", Field: "from", Key: true},
 					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "CLAIMED BY", Field: "claimed_by", Key: true},
 					{Head: "TEXT", Field: "text", Sentence: true}}}},
+		decl.Command{Name: "inbox targets", JSON: TargetsReply{}, Brief: "list whom a session can write to",
+			Examples: []decl.Example{
+				{Line: "nestbox inbox targets", Doc: "List this host's folders and the people each inbox extension reaches."},
+			},
+			Details: "An inbox extension carries messages to people elsewhere: a session writes to `person:<name>`, or " +
+				"`person:<name>/<folder>` for one of their folders. Without one installed only the folders are listed.",
+			Synopsis: "nestbox inbox targets", Kind: decl.CommandQuery, Op: OpTargets, Group: "inbox",
+			Help: "List whom a session can write to: this host's folders, then each inbox extension's people.",
+			List: &decl.List{Rows: "rows", Empty: "No targets.", Columns: []decl.Column{{Head: "TARGET", Field: "target"},
+				{Head: "KIND", Field: "kind"}, {Head: "VIA", Field: "via"}, {Head: "TITLE", Field: "title", Text: true}}}},
 		decl.Command{Name: "inbox read", JSON: answerOne{}, Schema: 2, Answer: answerRead, Brief: "show one message",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox read msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y", Doc: "Read one message in full."},
@@ -541,7 +629,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Help: "Delete a message from the inbox after confirmation."},
 	)
 	messaging.Declare(d)
-	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress")
+	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress", "extension_people")
 	d.Migration(migrations...)
 	d.Limit(limits...)
 }

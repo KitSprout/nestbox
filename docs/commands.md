@@ -312,13 +312,15 @@ $ nestbox events ack evt-1
 
 Extensions: programs of their own that add commands to nestbox.
 
-### `nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data]`
+### `nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data] [--person <json>]`
 
 Send a message into the inbox as an installed extension whose manifest has messages. It is run by the extension's program or a script of yours, as your user, and needs no terminal.
 
 The message goes to a folder you chose for the extension when you added it, or to a session of one; `--to` may be left out when you chose one folder. Where the folder subscribes to the extension, it comes into a conversation at your next turn there; otherwise it waits in the inbox. `--from` may be left out in a program nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON object with the same members is read from it.
 
 The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.
+
+An inbox extension, one whose manifest has inbox, writes a message from a person elsewhere with `--person`, a JSON object with the person's name and, where known, account_id, title, mail, device, host and sent_at; `--to` names the folder the person chose, and without it the inbox's rules choose one. With `--reply-to` it is that person's answer to a message sent to them from this host. Any other extension is refused with `--person`.
 
 Kind: query.
 
@@ -332,6 +334,7 @@ Kind: query.
 | `--label <label>` | a label, for subscriptions and rules; it may be given more than once |
 | `--expires <time>` | when it expires unhandled: a time, or a duration from now |
 | `--handling <data>` | this message is information only, whatever you chose for the extension's messages |
+| `--person <json>` | an inbox extension's only: the person elsewhere who wrote it, as JSON with name required |
 
 ```console
 # Send a message to the folder chosen for the extension nightly.
@@ -339,6 +342,47 @@ $ nestbox api send --from nightly --text "Backup failed: the disk is full"
 
 # Send to the folder notes, once for this id, valid for two days.
 $ nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"
+```
+
+### `nestbox api people [--from <extension>]`
+
+Register the people an inbox extension carries messages to, read from standard input as one JSON object with people, a list of each one's name, title and folders, the whole list in place of the earlier one. Run by the extension's program.
+
+A name has letters, digits, dots, underscores and hyphens, at most 64 characters; title and folders may be left out. Sessions write to `person:<name>`, or `person:<name>/<folder>`, and `nestbox inbox targets` lists them.
+
+The exit code is 0 when the list was taken, 2 when one entry is wrong (the list is refused whole, naming it), 3 when the extension is no inbox extension, and 7 when it can be sent again later.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--from <extension>` | the inbox extension, by the name it is installed under |
+
+```console
+# Register the people the inbox extension relay reaches, read as JSON from standard input, such as {"people": [{"name": "amy", "title": "Amy", "folders": ["notes"]}]}.
+$ nestbox api people --from relay
+```
+
+### `nestbox api progress [--from <extension>] --id <id> --state <state> [--note <text>]`
+
+Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered or failed, in any order, the last kept. Run by the extension's program.
+
+The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 500 characters.
+
+The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was not handed to this extension, and 7 when it can be sent again later.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--id <id>` | the message, as nestbox handed it to the extension |
+| `--state <state>` | held, delivered, read, done, answered or failed |
+| `--note <text>` | one line said with it |
+| `--from <extension>` | the inbox extension, by the name it is installed under |
+
+```console
+# Say that a message the extension relay carries has reached the person.
+$ nestbox api progress --from relay --id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered
 ```
 
 ### `nestbox extensions [-v]`
@@ -723,7 +767,7 @@ $ nestbox folders states --since 2026-12-01 --limit 0 --json
 
 The host's inbox: messages for its folders and sessions.
 
-### `nestbox inbox [--folder <name>] [--state <state>] [--all] [--since <time>] [--until <time>]`
+### `nestbox inbox [--folder <name>] [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>]`
 
 List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.
 
@@ -741,6 +785,7 @@ A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `
 | --- | --- |
 | `--folder <name>` | only messages for this folder and its sessions |
 | `--state <state>` | only messages in this state: unread, read, in_progress, done, skipped, expired or failed |
+| `--from <sender>` | only messages of this sender: a session's address, a folder, extension:\<name> or person:\<name> |
 | `--all` | include handled, skipped and expired messages |
 | `--since <time>` | only messages received from this time or this long ago |
 | `--until <time>` | only messages received up to this time or this long ago |
@@ -754,6 +799,21 @@ $ nestbox inbox --folder notes --state unread
 
 # List at most 100 entries, ended messages and closed events included.
 $ nestbox inbox --all --limit 100
+```
+
+### `nestbox inbox targets`
+
+List whom a session can write to: this host's folders, then each inbox extension's people.
+
+An inbox extension carries messages to people elsewhere: a session writes to `person:<name>`, or `person:<name>/<folder>` for one of their folders. Without one installed only the folders are listed.
+
+Kind: query.
+
+A list with the columns TARGET, KIND, VIA, TITLE; `-q` prints only the targets, one per line.
+
+```console
+# List this host's folders and the people each inbox extension reaches.
+$ nestbox inbox targets
 ```
 
 ### `nestbox inbox read <id>`
