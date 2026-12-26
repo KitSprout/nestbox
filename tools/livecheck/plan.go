@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 )
 
@@ -28,7 +29,7 @@ func (l *live) plan(w io.Writer) {
 	say("")
 	say("Pre-checks (the run stops before anything if one fails):")
 	for _, s := range []string{
-		"the executable under test is an executable file given by its full path",
+		"the executable under test, and with --from the older one, is an executable file given by its full path",
 		"HOME is the account's home, and CLAUDE_CONFIG_DIR is not set",
 		"the run folder is new, of the form /tmp/nblive-<letters and digits>",
 		"the data location " + realPath(p.Data) + " is not the account's default data location " + p.DefaultData + ", inside it or around it",
@@ -62,12 +63,16 @@ func (l *live) plan(w io.Writer) {
 	}
 	say("")
 	say("Created inside the run folder:")
-	made := []string{p.Root, p.DataHome, p.HostTOML + " (host_name = \"" + c.HostName + "\")", p.Work, p.Expire,
+	made := []string{p.Root, p.DataHome, p.HostTOML + " (" + strings.Join(strings.Fields(c.hostText()), " ") + ")", p.Work, p.Expire,
 		p.Backup + " (the backup destination; the backup writes under it)", p.Restored + " (by the restore)",
 		p.Ext + " (the run's own extension, written before install)", p.Items + " (by its program)",
 		p.IO + " (each command's output files)", p.Data + " (by install)", p.Entry + entryMaker(c)}
 	if c.Turns {
 		made = append(made, p.Mail)
+	}
+	if c.From != "" {
+		made = append(made, filepath.Join(p.Versions, "<new>")+" (the build under test, and two files that start it at the right moment)",
+			p.KeeperState+" (written by the keeper; the run adds the update's trial to it while the keeper is stopped)")
 	}
 	for _, d := range made {
 		say("  %s", d)

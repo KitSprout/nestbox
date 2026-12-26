@@ -79,6 +79,8 @@ func exitProblem(r Result, want int) []string {
 // statusDoc is the part of status --json the run reads; the system service
 // comes with --verbose.
 type statusDoc struct {
+	Schema        int    `json:"schema"`
+	Version       string `json:"nestbox_version"`
 	Host          string `json:"host"`
 	SystemService struct {
 		Name       string `json:"name"`

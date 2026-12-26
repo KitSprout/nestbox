@@ -81,26 +81,38 @@ func (l *live) writeExtension() []string {
 // extensionSteps add the extension, send with it and have it told how a
 // message ended.
 func (l *live) extensionSteps() []step {
-	send := func(id, text string) []string {
-		return []string{"api", "send", "--from", extName, "--id", id, "--text", text}
+	var first []step
+	if l.cfg.From == "" {
+		first = l.extensionStart()
+		first[0].check, first[1].check = (*live).afterExtensionAdd, (*live).afterNotice
 	}
-	return []step{
-		{name: "add the extension " + extName, args: []string{"extensions", "add", l.p.Ext}, terminal: true, stop: true, keys: extKeys,
-			check: (*live).afterExtensionAdd},
-		{name: "the extension sends to " + workName, args: send(noticeID, noticeText), check: (*live).afterNotice},
-		{name: "the same message again", args: send(noticeID, noticeText), check: (*live).afterNotice},
+	return append(first, []step{
+		{name: "the same message again", args: extSend(noticeID, noticeText), check: (*live).afterNotice},
 		{name: "the extension sends where it may not", action: (*live).sendRefused,
 			plan: []string{l.p.Bin + " api send --from " + extName + " --to " + entryName + " --text " + skippedText + ": exit 3"}},
 		{name: "the extension is told of a message marked skipped", action: (*live).toldOfTheEnd,
 			plan: []string{
 				"write " + l.p.Away + ", with which the extension's program ends with 6",
-				l.p.Bin + " " + join(send(skippedID, skippedText)),
+				l.p.Bin + " " + join(extSend(skippedID, skippedText)),
 				l.p.Bin + " inbox mark <its id> skipped",
 				"wait until inbox --json gives the item for " + extAddress + " with next retry",
 				"remove " + l.p.Away + "; " + l.p.Bin + " extensions update " + extName + "  [terminal], which has it tried at once",
 				"wait until the program has kept the item under " + l.p.Items + ", before the time of its own next try, and check it",
 			}},
+	}...)
+}
+
+// extensionStart adds the extension and sends its first message. With --from
+// the older version runs both, and what they left is checked after the update.
+func (l *live) extensionStart() []step {
+	return []step{
+		{name: "add the extension " + extName, args: []string{"extensions", "add", l.p.Ext}, terminal: true, stop: true, keys: extKeys},
+		{name: "the extension sends to " + workName, args: extSend(noticeID, noticeText)},
 	}
+}
+
+func extSend(id, text string) []string {
+	return []string{"api", "send", "--from", extName, "--id", id, "--text", text}
 }
 
 // removeExtension takes the extension away; its folder stays.
