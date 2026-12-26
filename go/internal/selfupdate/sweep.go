@@ -138,15 +138,15 @@ func pluginVersion(versions string, env []string) string {
 	return ""
 }
 
-// servicePlugin is the nestbox version whose plugin the folder's running
-// service has: the one the launch spec names that it was started with. "" when
-// it does not run, when it was not started with the spec held for its folder,
-// or when that names no version's plugin.
+// servicePlugin is the nestbox version whose plugin the folder's service has,
+// also between two of its starts: the one the launch spec names that it was
+// started with. "" when it is stopped, when it was not started with the spec
+// held for its folder, or when that names no version's plugin.
 func (m *Module) servicePlugin(folder string) string {
 	f := m.c.Facts()
-	s, runs := f.Service(folder)
+	s, known := f.Service(folder)
 	spec, held := f.Spec(folder)
-	if !runs || s.State != ipc.StateRunning || !held || s.SpecID == "" || s.SpecID != spec.SpecID {
+	if !known || s.State == ipc.StateStopped || !held || s.SpecID == "" || s.SpecID != spec.SpecID {
 		return ""
 	}
 	return pluginVersion(m.c.Layout().NestboxVersions(), spec.Env)

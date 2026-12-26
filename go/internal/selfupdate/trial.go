@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
+	"nestbox/internal/store"
 )
 
 // newWarden notes, at the warden's start, that a new version runs: the
@@ -32,6 +33,25 @@ func (m *Module) newWarden() {
 	}
 	m.st.WardenVersion = v
 	m.saveState()
+	m.dropRefused()
+}
+
+// dropRefused forgets which releases were refused: another version of nestbox
+// refused them, which may not read them as this one does.
+func (m *Module) dropRefused() {
+	err := m.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`DELETE FROM selfupdate_versions WHERE state = ?`, stateRefused)
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("selfupdate.warden", err, "the releases refused before could not be forgotten")
+		return
+	}
+	for name, v := range m.vers {
+		if v.State == stateRefused {
+			delete(m.vers, name)
+		}
+	}
 }
 
 // keeperMessage reads what the keeper reports about the trials.
@@ -124,6 +144,7 @@ func (m *Module) advance() {
 	if k.KnownGoodWarden == v {
 		m.c.Resolve(codeFileRefused, "", v)
 	}
+	m.judgeWaiting()
 	if !m.mayProceed() {
 		return
 	}

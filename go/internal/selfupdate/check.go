@@ -97,8 +97,9 @@ func (m *Module) check(requested bool) bool {
 	in := checkIn{src: m.src, lay: m.c.Layout(), running: m.c.Version(), oldest: m.oldestPart(), skip: map[string]string{}, clk: m.c.Clock(),
 		readExe: m.readExe}
 	for name, v := range m.vers {
-		// Update now tries a version that failed its trial once more.
-		if v.State != statePlaced && !(requested && v.State == stateBad) {
+		// Update now tries a version that failed its trial once more, and
+		// reads a refused release anew.
+		if v.State != statePlaced && !requested {
 			in.skip[name] = v.State
 		}
 	}
@@ -291,6 +292,8 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		m.judgeClash(out.Version, out.Clashes)
 	}
 	switch {
+	case out.Refused != nil && m.vers[out.Version] != nil && m.vers[out.Version].State == stateRefused &&
+		m.vers[out.Version].Reason == out.Refused.Reason: // recorded already
 	case out.Refused != nil:
 		m.setVersion(out.Version, stateRefused, out.Refused.Reason, "")
 		m.c.Emit(codeRefused, events.Occurrence{Key: out.Version,

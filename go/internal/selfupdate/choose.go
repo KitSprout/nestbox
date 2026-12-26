@@ -57,7 +57,13 @@ func (m *Module) oldestPart() string {
 // converts says whether this host comes to the release c only by a
 // conversion.
 func (in checkIn) converts(c releases.Contents) bool {
-	return c.Info != nil && in.oldest != "" && releases.Compare(in.oldest, c.Info.MinimumCompatible) < 0
+	return c.Info != nil && below(in.oldest, c.Info.MinimumCompatible)
+}
+
+// below says whether a host whose oldest running part is of version oldest
+// is below a release's minimum; one where no part's version is known is.
+func below(oldest, minimum string) bool {
+	return oldest == "" || releases.Compare(oldest, minimum) < 0
 }
 
 // runCheck is the check's worker. It takes the highest release this host
@@ -195,7 +201,7 @@ func (m *Module) conversionFound(w *conversion) {
 	if m.st.Waiting != v {
 		m.endWaiting()
 	}
-	m.st.Waiting = v
+	m.st.Waiting, m.st.WaitingMinimum = v, w.Target.Info.MinimumCompatible
 	m.saveState() // first, so that a notice is never open unknown to it
 	form := ""
 	if w.Extensions {
@@ -211,8 +217,16 @@ func (m *Module) endWaiting() {
 		return
 	}
 	m.c.Resolve(codeWaiting, "", waitingKey(m.st.Waiting))
-	m.st.Waiting = ""
+	m.st.Waiting, m.st.WaitingMinimum = "", ""
 	m.saveState()
+}
+
+// judgeWaiting closes the notice once no running part is below the version's
+// minimum any more; the next check then takes it with the services running.
+func (m *Module) judgeWaiting() {
+	if m.st.Waiting != "" && !below(m.oldestPart(), m.st.WaitingMinimum) {
+		m.endWaiting()
+	}
 }
 
 func waitingKey(v string) string { return v + " " + reasonConversion }

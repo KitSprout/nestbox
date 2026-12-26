@@ -14,6 +14,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"nestbox/internal/clock"
@@ -151,7 +152,9 @@ CREATE TABLE selfupdate_state (
 ALTER TABLE selfupdate_state ADD COLUMN forced_now INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE selfupdate_state ADD COLUMN forced_no_trial INTEGER NOT NULL DEFAULT 0;`}, {Version: 3, SQL: `
 ALTER TABLE selfupdate_state ADD COLUMN last_found TEXT NOT NULL DEFAULT '';`}, {Version: 4, SQL: `
-ALTER TABLE selfupdate_state ADD COLUMN waiting TEXT NOT NULL DEFAULT '';`}}
+ALTER TABLE selfupdate_state ADD COLUMN waiting TEXT NOT NULL DEFAULT '';
+ALTER TABLE selfupdate_state ADD COLUMN forced_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE selfupdate_state ADD COLUMN switch_told TEXT NOT NULL DEFAULT '';`}}
 
 // The states of a version in selfupdate_versions.
 const (
@@ -245,6 +248,8 @@ type state struct {
 	Found string
 	// Waiting is the version nestbox_update_waiting is open for.
 	Waiting string
+	// WaitingMinimum is the minimum_compatible of that version.
+	WaitingMinimum string
 	// WardenVersion is the warden version that last ran; a new one orders
 	// the idle plugin restarts.
 	WardenVersion string
@@ -397,15 +402,17 @@ func fromUnix(s int64) time.Time {
 func (m *Module) load() error {
 	return m.c.Tx(func(tx *store.Tx) error {
 		var lc, ls, fs, kw, ua int64
+		var waiting string
 		err := tx.QueryRow(`SELECT last_check_at, last_outcome, last_success_at, failing_since, warden_version,
 			updated_at, prev_warden, keeper_wait_since, previous_bin, forced,
 			forced_now, forced_no_trial, last_found, waiting FROM selfupdate_state WHERE id = 1`).
 			Scan(&lc, &m.st.Outcome, &ls, &fs, &m.st.WardenVersion, &ua, &m.st.PrevWarden, &kw, &m.st.PreviousBin, &m.st.Forced,
-				&m.st.Opts.Now, &m.st.Opts.NoTrial, &m.st.Found, &m.st.Waiting)
+				&m.st.Opts.Now, &m.st.Opts.NoTrial, &m.st.Found, &waiting)
 		m.st.UpdatedAt = fromUnix(ua)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		m.st.Waiting, m.st.WaitingMinimum, _ = strings.Cut(waiting, " ")
 		m.st.LastCheck, m.st.LastSuccess, m.st.FailingSince, m.st.KeeperWaitSince = fromUnix(lc), fromUnix(ls), fromUnix(fs), fromUnix(kw)
 		rows, err := tx.Query(`SELECT version, state, reason, sha256, placed_at FROM selfupdate_versions`)
 		if err != nil {
@@ -428,6 +435,7 @@ func (m *Module) load() error {
 
 func (m *Module) saveState() {
 	s := m.st
+	waiting := strings.TrimSpace(s.Waiting + " " + s.WaitingMinimum)
 	err := m.c.Tx(func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT INTO selfupdate_state (id, last_check_at, last_outcome, last_success_at, failing_since,
 			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced, forced_now, forced_no_trial, last_found, waiting)
@@ -439,7 +447,7 @@ func (m *Module) saveState() {
 			forced_now = excluded.forced_now, forced_no_trial = excluded.forced_no_trial, last_found = excluded.last_found,
 			waiting = excluded.waiting`,
 			unix(s.LastCheck), s.Outcome, unix(s.LastSuccess), unix(s.FailingSince), s.WardenVersion, unix(s.UpdatedAt), s.PrevWarden,
-			unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial, s.Found, s.Waiting)
+			unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial, s.Found, waiting)
 		return err
 	})
 	if err != nil {
@@ -579,7 +587,10 @@ func (m *Module) stateWords() string {
 		return "not checked yet"
 	}
 	outcome := m.outcomeNow()
-	if outcome == outcomeWaiting {
+	switch {
+	case outcome == outcomeWaiting && m.waiting() == "":
+		return "new version found"
+	case outcome == outcomeWaiting:
 		return m.waiting() + " needs 'nestbox update run'"
 	}
 	if w, ok := outcomeWords[outcome]; ok {
@@ -606,7 +617,7 @@ func (m *Module) outcomeNow() string {
 	switch {
 	case m.st.Outcome == outcomeNew && !runs && !bad:
 		return outcomeNew
-	case m.waiting() != "":
+	case m.waiting() != "" || m.st.Outcome == outcomeWaiting && !runs && !bad:
 		return outcomeWaiting
 	case bad && !runs:
 		return outcomeBad

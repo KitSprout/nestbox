@@ -134,7 +134,8 @@ func TestTheNoticeClosesOnceItsVersionRunsOrIsNoLongerFound(t *testing.T) {
 	// The warden before this one left the notice open.
 	for _, v := range []string{"1.1.0", "1.0.5"} {
 		runs := newEnv(t, setup{version: "1.1.0"})
-		runs.m.conversionFound(&conversion{Target: releases.Contents{Release: releases.Release{Version: v}}})
+		i := info(v, "2.0.0", "1.0.0")
+		runs.m.conversionFound(&conversion{Target: releases.Contents{Release: releases.Release{Version: v}, Info: &i}})
 		runs.Settle()
 		if runs.waits() != v {
 			t.Fatalf("no notice for %s", v)
