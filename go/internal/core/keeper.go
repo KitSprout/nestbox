@@ -186,6 +186,9 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		if m.Switch != nil {
 			w.readSwitch(m.Switch, m.CID)
 		}
+		if w.o.Passed != nil && !w.notPassed() {
+			w.o.Passed()
+		}
 		w.openSocket()
 	case ipc.TypeAck, ipc.TypeOutput:
 		if answered := k.link != nil && k.link.Answer(m); !answered && m.Type == ipc.TypeAck && m.Error != "" {

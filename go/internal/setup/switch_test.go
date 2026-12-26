@@ -412,7 +412,7 @@ func TestAnInstallFromASessionHandsTheSwitchOnAndEnds(t *testing.T) {
 	if ended, err := m.change(); err != nil || !ended {
 		t.Fatal(ended, err)
 	}
-	if m.out.String() != "nestbox 1.1.0 is in place. The services restart now; the result follows in this session.\n" {
+	if m.out.String() != "nestbox 1.1.0 is in place. The services restart now; 'nestbox version' shows the result.\n" {
 		t.Errorf("the output is %q", m.out)
 	}
 	// No warden answers: the restart is asked for, and the keeper that starts

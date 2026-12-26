@@ -102,15 +102,20 @@ func TestOneBeingCheckedIsNoSwitchUnderWayForTheWarden(t *testing.T) {
 func TestAfterAConversionTheWardenAnswersNobodyUntilTheNewVersionHasPassed(t *testing.T) {
 	t.Parallel()
 	j := journalOf(switchlog.KindConversion, switchlog.CallerUpdate, switchlog.StageStart)
-	h := coretest.New(t, coretest.Options{Socket: true, Before: plant(t, j)})
+	passed := 0
+	h := coretest.New(t, coretest.Options{Socket: true, Before: plant(t, j), Passed: func() { passed++ }})
 	signal := socket.Spooled{Event: "Stop", ID: "1"}
-	if answers(h) || h.W.ReplaySignal(signal) != core.ReplayNotReady {
-		t.Error("the socket is open, or the spool is read")
+	h.SwitchGoesTo(j) // the start goes on
+	if answers(h) || h.W.ReplaySignal(signal) != core.ReplayNotReady || passed != 0 {
+		t.Error("the socket is open, the spool is read, or the stored data is let go")
 	}
 	j.Begin(switchlog.StageDone, h.Clock.Now())
 	h.SwitchGoesTo(j)
 	if !answers(h) || h.W.ReplaySignal(signal) == core.ReplayNotReady {
 		t.Error("the new version has passed, and answers nobody")
+	}
+	if passed != 1 {
+		t.Errorf("the stored data was let go %d times", passed)
 	}
 	j.End(switchlog.OutcomeDone, "", "", h.Clock.Now())
 	h.SwitchGoesTo(j) // the socket is open already

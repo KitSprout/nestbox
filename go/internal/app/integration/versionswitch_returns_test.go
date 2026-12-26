@@ -112,11 +112,9 @@ func TestASwitchThatIsCutOffOrFailsGivesTheDataBackByteForByte(t *testing.T) {
 		{name: "the new keeper is killed as it starts", stage: "start", code: "cut_off",
 			cut: func(t *testing.T, j *switchlog.Journal) {
 				o.waitStage(j.ID, switchlog.StageStart)
+				// The new version's warden still runs when the version before
+				// starts: the data goes back only once it is gone.
 				o.sys.kill(syscall.SIGKILL)
-				// The new version's warden ends by itself once its keeper is
-				// gone. Nothing keeps the version before from putting the data
-				// back while it still runs, so it is waited for here.
-				o.wardenEnded()
 				o.sys.up()
 			}},
 		{name: "the power goes as the new version starts", stage: "start", code: "cut_off",
@@ -182,22 +180,6 @@ func TestASwitchThatIsCutOffOrFailsGivesTheDataBackByteForByte(t *testing.T) {
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	o.onlineOn(newVersion)
 	o.sys.down()
-}
-
-// wardenEnded waits until no warden of this host runs, whoever started it.
-func (o *older) wardenEnded() {
-	o.t.Helper()
-	if !eventually(func() bool {
-		o.adopt()
-		for _, p := range o.group() {
-			if o.p.isWarden(processArgs(p.PID)) {
-				return false
-			}
-		}
-		return true
-	}) {
-		o.t.Fatal("a warden outlives its keeper")
-	}
 }
 
 // hurry shortens the wait for a first service that never comes online, from

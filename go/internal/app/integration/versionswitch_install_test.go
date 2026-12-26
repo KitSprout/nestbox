@@ -127,7 +127,7 @@ const (
 	saysChanging   = "Changing to nestbox " + newVersion + "; all services restart..."
 	saysStarting   = "Starting nestbox " + newVersion + "..."
 	saysInstalled  = "nestbox is installed. The entry is online"
-	saysHandedOn   = "nestbox " + newVersion + " is in place. The services restart now; the result follows in this session."
+	saysHandedOn   = "nestbox " + newVersion + " is in place. The services restart now; 'nestbox version' shows the result."
 )
 
 // nestbox install of a later version on a terminal, over a host that runs: the

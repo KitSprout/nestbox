@@ -743,7 +743,7 @@ func (st *state) registered() bool {
 // handedOn is the result of an install in a session: the service it runs in
 // restarts with the switch.
 func (st *state) handedOn(j *switchlog.Journal) {
-	st.result(j, "nestbox %s is in place. The services restart now; the result follows in this session.", j.To)
+	st.result(j, "nestbox %s is in place. The services restart now; 'nestbox version' shows the result.", j.To)
 }
 
 // result prints the last line of an install that ends when it hands the switch

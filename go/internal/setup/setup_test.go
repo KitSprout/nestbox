@@ -699,7 +699,7 @@ func TestAnInstallInsideTheSystemServiceRestartsItLastAndApart(t *testing.T) {
 		if j := m.journal(); j.Driver != nil || j.Result != nil || j.Stage != switchlog.StageKeeper || j.AskedBy.Type != switchlog.AskedBySession {
 			t.Errorf("%v: the switch is not left to the keeper: %+v", env, j)
 		}
-		contains(t, m.out.String(), "The services restart now; the result follows in this session.")
+		contains(t, m.out.String(), "The services restart now; 'nestbox version' shows the result.")
 	}
 }
 

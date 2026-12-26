@@ -78,6 +78,8 @@ type Options struct {
 	TimerScale float64
 	// Socket serves the local socket; Serve answers its requests.
 	Socket bool
+	// Passed is core.Options.Passed.
+	Passed func()
 	// KeeperPID is the keeper's pid the warden signals when it hangs.
 	KeeperPID int
 	// Before runs on the data location before the warden starts: to plant
@@ -182,7 +184,7 @@ func (h *Harness) start() {
 	}
 	opts := core.Options{Layout: h.Layout, Version: h.o.Version, Reader: h.o.Reader, Host: h.o.Host, Env: h.o.Env, AsRoot: func() bool { return h.o.AsRoot }, PluginProtocol: h.o.PluginProtocol,
 		Clock: h.Clock, Log: logx.New(h.Logs, h.Clock, nil, "warden"), Proc: h.Proc, InlineWorkers: true,
-		KeeperPID: h.o.KeeperPID, Socket: h.o.Socket, UID: os.Getuid(), Settings: h.o.Settings, TimerScale: h.o.TimerScale}
+		KeeperPID: h.o.KeeperPID, Socket: h.o.Socket, Passed: h.o.Passed, UID: os.Getuid(), Settings: h.o.Settings, TimerScale: h.o.TimerScale}
 	if h.Keeper != nil {
 		opts.KeeperLink = h.Keeper
 	}

@@ -50,6 +50,10 @@ type Options struct {
 	KeeperPID int
 	// Socket serves the local socket at the layout's path.
 	Socket bool
+	// Passed is called when the stored data can no longer go back to what it was
+	// before a conversion: the new version has passed, or the switch has ended.
+	// It may be called more than once.
+	Passed func()
 	// UID is the user the warden runs as; callers of another user are
 	// refused.
 	UID int
