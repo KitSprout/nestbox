@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/core/question"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -276,7 +277,7 @@ func sendersOf(rs []record) string {
 	var names []string
 	count := map[string]int{}
 	for _, r := range rs {
-		f := fromText(r.Message)
+		f := form.FromText(r.Message)
 		if count[f] == 0 {
 			names = append(names, f)
 		}

@@ -502,24 +502,6 @@ List the inbox's unhandled messages and the open action events.
 | `rows[].held_until` | time or null | by default | with held: when the hour has passed; else null |
 | `rows[].text_truncated` | true or false | by default | whether text is only the start of body |
 
-## `nestbox inbox targets --json`
-
-List whom a session can write to: this host's folders, then each inbox extension's people.
-
-| Field | Type | Given | Meaning |
-| --- | --- | --- | --- |
-| `schema` | number | by default | the version of this answer's form |
-| `host` | text | by default | this host's name |
-| `extensions` | list | by default | each inbox extension, which carries messages to people elsewhere; empty without one |
-| `extensions[].name` | text | by default | the extension |
-| `extensions[].state` | text | by default | ok, or problem, as nestbox extensions shows it |
-| `extensions[].service` | text | by default | its background service: running, starting, restarting, off, or - without one |
-| `rows` | list | by default | this host's folders, then each inbox extension's people |
-| `rows[].target` | text | by default | what to write as to |
-| `rows[].kind` | text | by default | folder or person |
-| `rows[].via` | text or null | by default | the inbox extension that carries messages to the person; null for a folder |
-| `rows[].title` | text or null | by default | the person's title; null for a folder, and for a person registered without one |
-
 ## `nestbox inbox read --json`
 
 Show one message in full, with its state and history.
@@ -588,6 +570,24 @@ Show one message in full, with its state and history.
 | `replies[].from` | text | by default | who replied |
 | `replies[].at` | time | by default | when |
 | `replies[].text` | text | by default | its first words |
+
+## `nestbox inbox targets --json`
+
+List whom a session can write to: this host's folders, then each inbox extension's people.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `extensions` | list | by default | each inbox extension, which carries messages to people elsewhere; empty without one |
+| `extensions[].name` | text | by default | the extension |
+| `extensions[].state` | text | by default | ok, or problem, as nestbox extensions shows it |
+| `extensions[].service` | text | by default | its background service: running, starting, restarting, off, or - without one |
+| `rows` | list | by default | this host's folders, then each inbox extension's people |
+| `rows[].target` | text | by default | what to write as to |
+| `rows[].kind` | text | by default | folder or person |
+| `rows[].via` | text or null | by default | the inbox extension that carries messages to the person; null for a folder |
+| `rows[].title` | text or null | by default | the person's title; null for a folder, and for a person registered without one |
 
 ## `nestbox login --json`
 

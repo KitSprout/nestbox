@@ -19,6 +19,8 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -146,7 +148,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 				return errRefusedAll
 			}
 			if r == nil { // a duplicate
-				id, _, err := bySourceMsg(tx, d.Source, d.Via, d.SourceMsgID)
+				id, _, err := tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.Via, d.SourceMsgID)
 				out[i] = WriteReply{ID: id, Duplicate: true, Delivery: DeliveryWaits}
 				if rec, gerr := get(tx, id); gerr == nil {
 					out[i].Next = m.nextOf(tx, rec)
@@ -279,7 +281,7 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 			"extensions set %s' in a terminal to choose the folders it sends to.", sender, orNone(d.To), sender)}, nil
 	}
 	r.State, r.StateChangedAt, r.UnreadSince = StateUnread, now, now
-	r.step(Step{At: now, What: stepWritten, By: fromText(r.Message), State: StateUnread})
+	r.step(Step{At: now, What: stepWritten, By: form.FromText(r.Message), State: StateUnread})
 	if t.Type == TargetNone {
 		folder, why := m.dispatch(w, d.Source, d.Labels)
 		r.Target.Folder = folder
@@ -287,7 +289,7 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 	}
 	if !t.otherHost && !nestbox && !ext && !isItem(t.Target) && !skipScope && !m.inScope(d.Source.Folder, r.Target.Folder) {
 		return nil, &Refusal{Reason: ReasonScope, Message: fmt.Sprintf("Folder %s may send only to its own folder, the entry "+
-			"and its scope pairs (folder.messaging.scope); %s is outside it, so nothing was sent.", d.Source.Folder, toText(r.Message))}, nil
+			"and its scope pairs (folder.messaging.scope); %s is outside it, so nothing was sent.", d.Source.Folder, form.ToText(r.Message))}, nil
 	}
 	key := rateKey(d.Source, d.Via)
 	if !nestbox {
@@ -318,7 +320,7 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 		counted[key]++
 	}
 	if d.SourceMsgID != "" {
-		if _, dup, err := bySourceMsg(tx, d.Source, d.Via, d.SourceMsgID); err != nil || dup {
+		if _, dup, err := tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.Via, d.SourceMsgID); err != nil || dup {
 			return nil, nil, err
 		}
 	}
@@ -384,7 +386,7 @@ func (m *Module) answered(tx *store.Tx, reply record, now time.Time) error {
 // makeRoom clears ended messages, oldest first, while the inbox is full;
 // it reports whether it is still full.
 func (m *Module) makeRoom(tx *store.Tx, now time.Time) (bool, error) {
-	n, err := count(tx)
+	n, err := tables.Count(tx)
 	if err != nil {
 		return false, err
 	}
@@ -392,7 +394,7 @@ func (m *Module) makeRoom(tx *store.Tx, now time.Time) (bool, error) {
 	if n < capacity {
 		return false, nil
 	}
-	gone, err := deleteEnded(tx, n-capacity+1, now)
+	gone, err := tables.DeleteEnded(tx, n-capacity+1, now, ended...)
 	if err != nil {
 		return false, err
 	}
@@ -412,7 +414,7 @@ func (m *Module) openFull() {
 // are still to be handled; handled ones are cleared when room is needed.
 func (m *Module) closeFullIfRoom() {
 	var n int
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = countUnhandled(tx); return }); err != nil {
+	if err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = tables.CountUnhandled(tx, unhandled...); return }); err != nil {
 		return
 	}
 	if n < keyCapacity.Get(m.c.Settings()) {
@@ -423,7 +425,7 @@ func (m *Module) closeFullIfRoom() {
 // refuse records a refusal: the content goes to the module that keeps it,
 // and message_rejected records the fact with the kept item's id.
 func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
-	sender := fromText(Message{Source: d.Source})
+	sender := form.FromText(Message{Source: d.Source})
 	target := strings.TrimSpace(d.To)
 	_, _, person := extension.PersonOf(target)
 	if _, ext := extension.Named(target); target != "" && !ext && !person && !strings.Contains(target, "/") && target != m.c.Host() {

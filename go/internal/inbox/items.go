@@ -16,7 +16,9 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
+	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -24,13 +26,6 @@ import (
 // outgoingExpiry is the life of a message for an extension that is not handed
 // over.
 const outgoingExpiry = 7 * 24 * time.Hour
-
-// Ended says how an extension's own message ended.
-type Ended struct {
-	State       string `json:"state" doc:"expired, skipped or done"`
-	Reason      string `json:"reason" doc:"why"`
-	SourceMsgID string `json:"source_msg_id,omitempty" doc:"the extension's own id of the message"`
-}
 
 // namesOf are the names a from can give a source by.
 func namesOf(s Source) []string {
@@ -99,7 +94,7 @@ func (m *Module) tellEnded(tx *store.Tx, r record) error {
 	}
 	it := record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: KindStatus, Source: Source{Type: SourceNestbox},
 		Target: Target{Type: TargetExtension, Address: r.Source.Address}, CreatedAt: now, ReplyTo: r.ID, Ended: &e,
-		Body:      fmt.Sprintf("The message to %s %s: %s", toText(r.Message), how, firstWords(r.Body, firstWordsMax)),
+		Body:      fmt.Sprintf("The message to %s %s: %s", form.ToText(r.Message), how, form.FirstWords(r.Body, firstWordsMax)),
 		ExpiresAt: lastDay(nil, now)}}
 	it.State, it.StateChangedAt, it.UnreadSince = StateUnread, now, now
 	it.step(Step{At: now, What: stepWritten, By: "nestbox", State: StateUnread})
@@ -126,7 +121,7 @@ func (m *Module) saveEnding(tx *store.Tx, r record) error {
 type itemSide struct{ m *Module }
 
 func itemsWhere(states ...string) (string, []any) {
-	w, args := inStates(states...)
+	w, args := tables.InStates(states...)
 	return w + " AND m.target_type IN (?, ?)", append(args, TargetExtension, TargetPerson)
 }
 
@@ -150,7 +145,7 @@ func (s itemSide) Items(tx *store.Tx) ([]handover.Item, error) {
 	// One whose validity passed is not handed over, also before it is marked
 	// expired: after a sleep of the host both fall due at once.
 	w, args := itemsWhere(unhandled...)
-	list, err := query(tx, w+" AND (m.expires_at IS NULL OR m.expires_at > ?)", append(args, ms(s.m.c.Now()))...)
+	list, err := query(tx, w+" AND (m.expires_at IS NULL OR m.expires_at > ?)", append(args, tables.MS(s.m.c.Now()))...)
 	out := make([]handover.Item, 0, len(list))
 	for _, r := range list {
 		if name, ok := receiver(r); ok {
@@ -177,7 +172,7 @@ func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 			t.Form.State, t.Form.Reason, t.Form.SourceMsgID = r.Ended.State, r.Ended.Reason, r.Ended.SourceMsgID
 		}
 	default:
-		t.Form.From, t.Form.To, t.Form.Labels = fromText(r.Message), toText(r.Message), r.Labels
+		t.Form.From, t.Form.To, t.Form.Labels = form.FromText(r.Message), form.ToText(r.Message), r.Labels
 		if orig, err := get(tx, r.ReplyTo); r.Kind == KindReply && err == nil {
 			t.Form.SourceMsgID = orig.SourceMsgID
 		}

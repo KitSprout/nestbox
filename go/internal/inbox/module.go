@@ -28,9 +28,12 @@ import (
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox/asking"
+	"nestbox/internal/inbox/extapi"
+	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/rules"
+	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -117,20 +120,17 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpDelete, m.deleteOp)
 	c.Handle(OpDelivered, m.delivered)
 	c.Handle(OpAPISend, m.apiSend)
-	c.Handle(OpAPIPeople, m.peopleOp)
-	c.Handle(OpAPIProgress, m.progressOp)
-	c.Handle(OpTargets, m.targetsOp)
-	c.Handle(OpDelivery, m.deliveryOp)
 	m.called = map[string][]string{}
 	c.On(core.OnNotify(core.NotifyExtensionCalled, core.Act, m.onExtensionCalled))
 	messaging.Start(c, inboxSide{m})
+	extapi.Start(c, apiSide{m})
 	c.Changes().Register(change.Kind{Name: KindDelete, Content: IDArgs{}, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.On(core.OnSignal(eventTurnStart, core.Act, m.onPrompt))
 	c.Contribute(core.TextPart(m.textPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Contribute(core.SettingPart(m.settingSays))
-	c.Contribute(core.SubscriptionReader(ownItems))
+	c.Contribute(core.SubscriptionReader(tables.OwnItems))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
 	c.On(core.OnNotify(core.NotifySessionArchived, core.Act, func(any) { m.endOwnItems() }))
@@ -175,7 +175,7 @@ func (m *Module) sessionEnded(session string) {
 	}
 	returned := 0
 	err := m.c.Tx(func(tx *store.Tx) error {
-		w, args := inStates(StateInProgress)
+		w, args := tables.InStates(StateInProgress)
 		claimed, err := query(tx, w+" AND h.claimed_by = ?", append(args, session)...)
 		if err != nil {
 			return err
@@ -215,7 +215,7 @@ func (m *Module) releaseEnded() {
 				active[cv.ID] = true
 			}
 		}
-		w, args := inStates(StateInProgress)
+		w, args := tables.InStates(StateInProgress)
 		claimed, err := query(tx, w, args...)
 		if err != nil {
 			return err
@@ -246,7 +246,7 @@ func (m *Module) endOwnItems() {
 	now := m.c.Now()
 	var next time.Time
 	err := m.c.Tx(func(tx *store.Tx) error {
-		subs, err := subscribers(tx)
+		subs, err := tables.Subscribers(tx)
 		if err != nil || len(subs) == 0 {
 			return err
 		}
@@ -267,7 +267,7 @@ func (m *Module) endOwnItems() {
 					continue
 				}
 			}
-			if err := setOwnItems(tx, id, nil); err != nil {
+			if err := tables.SetOwnItems(tx, id, nil); err != nil {
 				return err
 			}
 		}
@@ -290,7 +290,7 @@ func (m *Module) armExpiry() {
 	m.expiry = nil
 	var next time.Time
 	var ok bool
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { next, ok, err = nextExpiry(tx); return }); err != nil || !ok {
+	if err := m.c.Tx(func(tx *store.Tx) (err error) { next, ok, err = tables.NextExpiry(tx, unhandled...); return }); err != nil || !ok {
 		return
 	}
 	m.expiry = m.c.At(next, core.Act, "expire", m.expire)
@@ -301,8 +301,8 @@ func (m *Module) expire() {
 	m.expiry = nil
 	now := m.c.Now()
 	err := m.c.Tx(func(tx *store.Tx) error {
-		w, args := inStates(unhandled...)
-		list, err := query(tx, w+" AND m.expires_at IS NOT NULL AND m.expires_at <= ?", append(args, ms(now))...)
+		w, args := tables.InStates(unhandled...)
+		list, err := query(tx, w+" AND m.expires_at IS NOT NULL AND m.expires_at <= ?", append(args, tables.MS(now))...)
 		if err != nil {
 			return err
 		}
@@ -332,7 +332,7 @@ func (m *Module) sweep(data any) {
 	defer m.settleFailures()
 	cutoff := s.At.Add(-keyFinishedRetention.Get(m.c.Settings()))
 	var n int
-	err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = deleteEnded(tx, -1, cutoff); return })
+	err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = tables.DeleteEnded(tx, -1, cutoff, ended...); return })
 	if err != nil {
 		m.c.Log().WarnErr("inbox.sweep", logx.Code(err, "db_write"), "ended messages could not be deleted")
 		return
@@ -354,7 +354,7 @@ func (m *Module) onFolderRemoved(data any) {
 	}
 	now := m.c.Now()
 	err := m.c.Tx(func(tx *store.Tx) error {
-		w, args := inStates(unhandled...)
+		w, args := tables.InStates(unhandled...)
 		list, err := query(tx, w+" AND m.target_folder = ?", append(args, fr.Short)...)
 		if err != nil {
 			return err
@@ -374,7 +374,7 @@ func (m *Module) onFolderRemoved(data any) {
 			if s.Folder != fr.Short {
 				continue
 			}
-			if err := setOwnItems(tx, s.ID, nil); err != nil {
+			if err := tables.SetOwnItems(tx, s.ID, nil); err != nil {
 				return err
 			}
 		}
@@ -463,7 +463,7 @@ func (m *Module) rulesNaming(folder string) []string {
 func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	var n int
 	err := m.c.Tx(func(tx *store.Tx) error {
-		w, args := inStates(unhandled...)
+		w, args := tables.InStates(unhandled...)
 		return tx.QueryRow(`SELECT count(*) FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id WHERE `+w+
 			` AND m.target_folder = ?`, append(args, folder)...).Scan(&n)
 	})
@@ -496,7 +496,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	now := b.Now()
 	var list []record
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
-		w, args := inStates(append([]string{StateFailed}, unhandled...)...)
+		w, args := tables.InStates(append([]string{StateFailed}, unhandled...)...)
 		list, err = query(tx, w, args...)
 		return
 	}); err != nil {
@@ -513,7 +513,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 			r.State == StateRead && now.Sub(r.StateChangedAt) >= unreadAfter,
 			r.State == StateFailed:
 			unread++
-			t := toText(r.Message)
+			t := form.ToText(r.Message)
 			n, _ := per[t].(int)
 			per[t] = n + 1
 		case r.State == StateInProgress && now.Sub(r.ClaimedAt) >= claimAfter:

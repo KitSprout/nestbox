@@ -801,21 +801,6 @@ $ nestbox inbox --folder notes --state unread
 $ nestbox inbox --all --limit 100
 ```
 
-### `nestbox inbox targets`
-
-List whom a session can write to: this host's folders, then each inbox extension's people.
-
-An inbox extension carries messages to people elsewhere: a session writes to `person:<name>`, or `person:<name>/<folder>` for one of their folders. Without one installed only the folders are listed.
-
-Kind: query.
-
-A list with the columns TARGET, KIND, VIA, TITLE; `-q` prints only the targets, one per line.
-
-```console
-# List this host's folders and the people each inbox extension reaches.
-$ nestbox inbox targets
-```
-
 ### `nestbox inbox read <id>`
 
 Show one message in full, with its state and history; reading it here changes nothing.
@@ -852,6 +837,21 @@ Kind: change.
 ```console
 # Delete a message for good.
 $ nestbox inbox delete msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y
+```
+
+### `nestbox inbox targets`
+
+List whom a session can write to: this host's folders, then each inbox extension's people.
+
+An inbox extension carries messages to people elsewhere: a session writes to `person:<name>`, or `person:<name>/<folder>` for one of their folders. Without one installed only the folders are listed.
+
+Kind: query.
+
+A list with the columns TARGET, KIND, VIA, TITLE; `-q` prints only the targets, one per line.
+
+```console
+# List this host's folders and the people each inbox extension reaches.
+$ nestbox inbox targets
 ```
 
 ## install
