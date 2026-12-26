@@ -145,7 +145,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 // stopped, and an event says so.
 func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 	scenario(t)
-	broken := []byte("#!/bin/sh\ncase \"$1\" in version) echo \"nestbox " + newVersion + "\" ;; *) exit 1 ;; esac\n")
+	broken := []byte("#!/bin/sh\ncase \"$1\" in version) echo '{\"version\":\"" + newVersion + "\"}' ;; *) exit 1 ;; esac\n")
 	m, records := installed(t, func(s *fakerelease.NestboxSite) { s.Publish(newVersion, broken) })
 	first := m.services(records)
 	if len(first) != 1 {

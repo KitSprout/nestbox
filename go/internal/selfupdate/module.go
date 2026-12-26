@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
@@ -113,7 +114,7 @@ var (
 		events.Doc("A new nestbox version has a top-level word that an installed extension is named. An update does not switch to it, so that a script's 'nestbox <name> ...' never runs another command; where the platform updates nestbox, its own command wins. It closes once no extension has such a name."))
 	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
 		events.Says("", "nestbox {version} was not used ({reason}).", ""),
-		events.Doc("A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays."))
+		events.Doc("A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used; recorded once per release, and the version in use stays."))
 )
 
 var migrations = []decl.Migration{{Version: 1, SQL: `
@@ -199,11 +200,10 @@ type Module struct {
 	keeperAsked          bool
 	asked                *coredecl.UpdateArgs // update now's options, until the check under way ends
 	keeperRetry          bool                 // the next upgrade_keeper asks the keeper to forget its bad list
-	// readVer runs a new executable to read its version, readWords the
-	// first words of its commands; tests replace them.
-	readVer   func(ctx context.Context, clk clock.Clock, exe, want string) error
-	readWords func(ctx context.Context, clk clock.Clock, exe string) ([]string, error)
-	ordered   map[string]int // folder -> the service pid whose idle restart was ordered
+	// readExe runs an executable to read what it says of itself; tests
+	// replace it.
+	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
+	ordered map[string]int // folder -> the service pid whose idle restart was ordered
 	// orderedNow is the same for a restart ordered at once; a waiting idle
 	// restart does not stop the one at once.
 	orderedNow map[string]int
@@ -252,7 +252,7 @@ type state struct {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readVer: readVersion, readWords: readWords}
+	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readExe: readExe}
 	for _, o := range opts {
 		o(m)
 	}
@@ -329,13 +329,14 @@ func (m *Module) Start(c core.Core) error {
 	m.newWarden()
 	c.At(c.Now(), core.Act, "selfupdate.repair", m.repairCheck)
 	if m.platform() { // the platform switched already: its own command wins, and the user is told
-		in := checkIn{lay: c.Layout(), clk: c.Clock(), readWords: m.readWords}
+		in := checkIn{lay: c.Layout(), clk: c.Clock(), readExe: m.readExe}
 		core.Go(c, "selfupdate.names", 0, in, func(ctx context.Context, in checkIn) ([]string, error) {
 			exe, err := os.Executable()
 			if err != nil {
 				return nil, err
 			}
-			return clashes(ctx, in, exe)
+			says, err := in.readExe(ctx, in.clk, exe)
+			return extension.Clashes(in.lay, says.Words), err
 		}, func(names []string, err error) {
 			if err != nil { // the event stays as it is
 				c.Log().WarnErr("selfupdate.names", err, "the names of nestbox's own commands could not be read")

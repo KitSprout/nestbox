@@ -588,8 +588,8 @@
     "to": "Nestbox <version> 沒有通過試用（<detail>）；已恢復執行先前的版本。"
   },
   "nestbox_update_refused/doc": {
-    "en": "A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays.",
-    "to": "某個 Nestbox 版本沒有通過驗證（簽章、檢查碼、大小或版本），所以沒有採用；每個版本只記錄一次，使用中的版本不變。"
+    "en": "A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used; recorded once per release, and the version in use stays.",
+    "to": "某個 Nestbox 版本沒有通過驗證（簽章、檢查碼、大小、版本或 release.json），所以沒有採用；每個版本只記錄一次，使用中的版本不變。"
   },
   "nestbox_update_refused/messages/1": {
     "en": "nestbox <version> was not used (<reason>).",

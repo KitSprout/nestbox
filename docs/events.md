@@ -372,7 +372,7 @@ A new nestbox version failed its trial and the previous one runs again.
 
 ### `nestbox_update_refused`
 
-A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays.
+A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used; recorded once per release, and the version in use stays.
 
 - Message: `nestbox <version> was not used (<reason>).`
 - Module: selfupdate
