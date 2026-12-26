@@ -283,8 +283,25 @@ func TestPluginNameFromTheEnvironment(t *testing.T) {
 	}
 }
 
-// Stop and Start leave the definition as it is: a stop that nothing follows
-// is still undone by the next start of the host or of the package.
+// A command that says nothing leaves no empty place in the error, and what it
+// said stands there once.
+func TestAFailedCommandIsToldOnce(t *testing.T) {
+	m, run, _, _ := newPlatform(t, layout.Linux, "")
+	for out, want := range map[string]string{
+		"":             "systemctl --user stop " + SystemdUnit + ": exit status 5",
+		"no bus found": "systemctl --user stop " + SystemdUnit + ": exit status 5: no bus found",
+	} {
+		run.reply["systemctl --user stop"], run.out["systemctl --user stop"] = &ExitError{Code: 5, Out: []byte(out)}, out
+		err := m.Stop(context.Background())
+		if err == nil || strings.Replace(err.Error(), m.names.Unit, SystemdUnit, 1) != want {
+			t.Errorf("the error is %q, want %q", err, want)
+		}
+	}
+}
+
+// Stop and Start leave the definition as it is, so a stop that nothing follows
+// is undone by the next start of the host or of the package; on Unraid only by
+// a start (TestAStoppedUnraidServiceIsNotEnabledUntilItsStart).
 func TestStopAndStartOfTheSystemServiceKeepItsDefinition(t *testing.T) {
 	for _, c := range []struct {
 		env         layout.Env

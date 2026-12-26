@@ -71,7 +71,7 @@ func (s *s6) start(ctx context.Context) error   { return s.svc(ctx, "-u") }
 // svc sends the longrun one of s6-svc's requests.
 func (s *s6) svc(ctx context.Context, request string) error {
 	if out, err := s.cfg.Run(ctx, "s6-svc", request, s.cfg.S6Dir); err != nil {
-		return fmt.Errorf("s6-svc %s %s: %v: %s", request, s.cfg.S6Dir, err, outText(out))
+		return failed("s6-svc "+request+" "+s.cfg.S6Dir, out, err)
 	}
 	return nil
 }

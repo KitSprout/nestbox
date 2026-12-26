@@ -96,7 +96,20 @@ type ExitError struct {
 }
 
 func (e *ExitError) Error() string {
-	return fmt.Sprintf("exit status %d: %s", e.Code, strings.TrimSpace(string(e.Out)))
+	s := fmt.Sprintf("exit status %d", e.Code)
+	if out := outText(e.Out); out != "" {
+		s += ": " + out
+	}
+	return s
+}
+
+// failed is the error of a command: what it was, how it ended and, where that
+// does not say it already, what it printed.
+func failed(what string, out []byte, err error) error {
+	if text := outText(out); text != "" && !strings.Contains(err.Error(), text) {
+		return fmt.Errorf("%s: %w: %s", what, err, text)
+	}
+	return fmt.Errorf("%s: %w", what, err)
 }
 
 // Runner runs a system service manager's command and returns its combined output. A

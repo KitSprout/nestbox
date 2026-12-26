@@ -102,7 +102,7 @@ func (u *unraid) start(ctx context.Context) error {
 		return err
 	}
 	if out, err := u.cfg.Run(ctx, u.ctl(), "start"); err != nil {
-		return fmt.Errorf("%s start: %v: %s", u.ctl(), err, outText(out))
+		return failed(u.ctl()+" start", out, err)
 	}
 	return nil
 }
@@ -133,7 +133,7 @@ func (u *unraid) running(ctx context.Context) (bool, error) {
 func (u *unraid) restart(ctx context.Context) error {
 	for _, verb := range []string{"stop", "start"} {
 		if out, err := u.cfg.Run(ctx, u.ctl(), verb); err != nil {
-			return fmt.Errorf("%s %s: %v: %s", u.ctl(), verb, err, outText(out))
+			return failed(u.ctl()+" "+verb, out, err)
 		}
 	}
 	return nil
@@ -145,7 +145,7 @@ func (u *unraid) restart(ctx context.Context) error {
 func (u *unraid) restartApart(ctx context.Context) error {
 	ctl := shQuote(u.ctl())
 	if out, err := u.cfg.Apart(ctx, "sh", "-c", ctl+" stop && "+ctl+" start"); err != nil {
-		return fmt.Errorf("%s stop and start: %v: %s", u.ctl(), err, outText(out))
+		return failed(u.ctl()+" stop and start", out, err)
 	}
 	return nil
 }
@@ -172,7 +172,7 @@ func (u *unraid) stop(ctx context.Context) error {
 	}
 	if u.hasCtl() {
 		if out, err := u.cfg.Run(ctx, u.ctl(), "stop"); err != nil {
-			return fmt.Errorf("%s stop: %v: %s", u.ctl(), err, outText(out))
+			return failed(u.ctl()+" stop", out, err)
 		}
 	}
 	return nil
