@@ -1,6 +1,7 @@
 package extcmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -322,13 +323,15 @@ func APIPeople(r *console.Run, c console.Command, p console.Parsed) int {
 	var a extension.PeopleArgs
 	b, err := io.ReadAll(r.Env.Stdin)
 	if err == nil {
-		err = json.Unmarshal(b, &a)
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		err = dec.Decode(&a)
+	}
+	if err == nil && a.People == nil {
+		err = errors.New("people is missing; an empty list [] unregisters everyone")
 	}
 	if err != nil {
-		return r.Usage(&c, "standard input holds one JSON object {\"people\": [{\"name\": ...}]}: %v", err)
-	}
-	if a.People == nil {
-		a.People = []extension.Person{}
+		return r.Usage(&c, "standard input holds one JSON object {\"people\": [{\"name\": ...}]}: %v; nothing was changed", err)
 	}
 	a.From, a.Credential = name, cred
 	var out extension.PeopleReply

@@ -223,10 +223,13 @@ func mayWritePerson(d *Draft, x extension.InboxExtension) *Refusal {
 	if d.Kind == KindReply && d.ReplyTo != "" {
 		return nil
 	}
-	_, matches := extension.TakeFor(x.Sending.Subscribe, KindMessage, namesOf(d.Source), d.Labels)
-	if d.Source.Type != SourceSession || !x.Sending.From.In(d.Source.Folder) || !matches {
+	if d.Source.Type != SourceSession || !x.Sending.From.In(d.Source.Folder) {
 		return &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Sessions of %s may not write to people through "+
 			"extension %s; run 'nestbox extensions set %s' in a terminal to allow it.", orNone(d.Source.Folder), x.Name, x.Name)}
+	}
+	if _, matches := extension.TakeFor(x.Sending.Subscribe, KindMessage, namesOf(d.Source), d.Labels); !matches {
+		return &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s takes only %s; nothing was sent.",
+			x.Name, extension.What(x.Sending.Subscribe))}
 	}
 	return nil
 }
@@ -247,6 +250,10 @@ func (m *Module) peopleOp(call *core.Call) {
 	case s.Inbox == nil:
 		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s is no inbox "+
 			"extension: its manifest has no inbox. Nothing was changed.", a.From)})
+		return
+	}
+	if a.People == nil {
+		badArgs(call, "people: the list is missing; an empty list [] unregisters everyone. Nothing was changed.")
 		return
 	}
 	seen := map[string]bool{}
@@ -361,11 +368,14 @@ func (m *Module) targetsOp(call *core.Call) {
 	list := m.inboxes()
 	err := m.c.Tx(func(tx *store.Tx) error {
 		w, err := m.lookWorld(tx)
+		if err != nil {
+			return err
+		}
 		for _, f := range w.folders {
 			out.Rows = append(out.Rows, TargetRow{Target: f, Kind: TargetFolder})
 		}
-		if err != nil || len(list) == 0 {
-			return err
+		if len(list) == 0 {
+			return nil
 		}
 		all, err = registered(tx)
 		return err

@@ -310,6 +310,9 @@ func (m *Module) takeBack() {
 				continue
 			}
 			r.setState(StateSkipped, "nestbox", m.c.Now(), "the extension was removed")
+			if r.Target.Type == TargetPerson {
+				r.Remote = &Remote{State: "failed", At: m.c.Now().UTC(), Note: "the extension was removed"}
+			}
 			if err := m.saveStatus(tx, r); err != nil {
 				return err
 			}

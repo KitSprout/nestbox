@@ -49,8 +49,8 @@ const sendTool = "inbox_send"
 func receivers(list []*extension.Installed) string {
 	var out []string
 	for _, x := range list {
-		if x.Manifest == nil || !extension.Takes(x.Record.Sending().Subscribe, extension.TakesMessage) {
-			continue
+		if x.Manifest == nil || !extension.Takes(x.Record.Sending().Subscribe, extension.TakesMessage) || x.Record.Sending().Inbox != nil {
+			continue // an inbox extension is written to as person:<name>
 		}
 		if from := x.Record.Sending().From; from.All || len(from.Folders) > 0 {
 			out = append(out, fmt.Sprintf("%s (%s)", extension.Address(x.Name), x.Manifest.Brief))

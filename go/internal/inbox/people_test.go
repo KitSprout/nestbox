@@ -1,7 +1,10 @@
 package inbox_test
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,6 +14,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox"
+	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
 )
 
@@ -266,5 +270,152 @@ func TestAPersonsMessageWithoutAStateEntryHandsNothingBack(t *testing.T) {
 	w.mark(got.ID, "done")
 	if len(w.handed) != 0 {
 		t.Fatalf("handed: %+v", w.handed)
+	}
+}
+
+func TestAListOfOneTargetIsThatTarget(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	cred := w.inboxExt("relay", false, 0)
+	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
+		t.Fatal(e)
+	}
+	text, e := w.tool("notes", "a", "inbox_send", map[string]any{"to": []string{"person:amy"}, "text": "hi"})
+	w.h.Settle()
+	if e != nil || !strings.Contains(text, "sent to person:amy") || len(w.handed) != 1 || w.handed[0].Form.To != "person:amy" {
+		t.Fatalf("%q %v %+v", text, e, w.handed)
+	}
+}
+
+func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *testing.T) {
+	w := newWorld(t, opt{keep: true})
+	w.open("a", "notes", "1")
+	cred := w.inboxExt("relay", false, 1)
+	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := w.sendTool("notes", "a", "extension:relay", "hi"); e == nil || e.Code != "message_target_unknown" || !strings.Contains(e.Message, "write to person:<name>") {
+		t.Fatalf("as an extension: %v", e)
+	}
+	if _, e := w.sendTool("notes", "a", "person:amy", strings.Repeat("x", 2000)); e == nil || !strings.Contains(e.Message, "shorten the message or split it") {
+		t.Fatalf("too large: %v", e)
+	}
+	_, e := w.tool("notes", "a", "inbox_send", map[string]any{"to": []string{"web", "person:zed"}, "text": "x"})
+	if e == nil || !strings.HasPrefix(e.Message, "To person:zed: ") {
+		t.Fatalf("which target: %v", e)
+	}
+	// A list without people is refused, not taken as nobody.
+	r := w.h.Call(coretest.Other(), false, inbox.OpAPIPeople, map[string]any{"from": "relay", "credential": cred})
+	if r.OK || r.Error.Exit != api.ExitUsage || len(w.targets().Rows) != 4 {
+		t.Fatalf("no list: %+v", r.Error)
+	}
+	// An entry that takes only some labels says so.
+	lay := w.c.Layout()
+	s, _ := extension.SendingOf(lay, "relay")
+	s.Subscribe[0].Label = []string{"urgent"}
+	if err := extension.SaveSending(lay, w.h.Clock, "relay", s); err != nil {
+		t.Fatal(err)
+	}
+	if _, e := w.sendTool("notes", "a", "person:amy", "hi"); e == nil || !strings.Contains(e.Message, "takes only messages labelled urgent") {
+		t.Fatalf("labels: %v", e)
+	}
+}
+
+func TestTheSameOwnIdFromTwoInboxExtensionsIsTwoMessages(t *testing.T) {
+	w := newWorld(t, opt{})
+	a, b := w.inboxExt("relay", false, 0), w.inboxExt("pigeon", false, 0)
+	one, e1 := w.apiSend(inbox.APISendArgs{From: "relay", Credential: a, Text: "x", ID: "7", Person: &extension.PersonInput{Name: "amy"}})
+	two, e2 := w.apiSend(inbox.APISendArgs{From: "pigeon", Credential: b, Text: "x", ID: "7", Person: &extension.PersonInput{Name: "amy"}})
+	if e1 != nil || e2 != nil || two.Duplicate || one.ID == two.ID {
+		t.Fatalf("%+v %v %+v %v", one, e1, two, e2)
+	}
+}
+
+func TestAnItemNotTakenBeforeTheRemovalSaysSoAtThePerson(t *testing.T) {
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	cred := w.inboxExt("relay", false, 0)
+	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
+		t.Fatal(e)
+	}
+	w.ends = func(handover.Task) extension.Outcome {
+		return extension.Outcome{End: extension.Later, Reason: "offline"}
+	}
+	text, e := w.sendTool("notes", "a", "person:amy", "hi")
+	if e != nil {
+		t.Fatal(e)
+	}
+	id := idOf(t, text)
+	if err := os.Remove(w.c.Layout().ExtensionRecord("relay")); err != nil {
+		t.Fatal(err)
+	}
+	w.changed("relay")
+	if r := w.read(id); r.State != "skipped" || r.Remote == nil || r.Remote.State != "failed" || r.Remote.Note != "the extension was removed" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestAPersonsMessageComesInWhereASubscriptionNamesThePerson(t *testing.T) {
+	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{from = \"person:amy\"}]\n" +
+		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
+	w.open("a", "notes", "1")
+	cred := w.inboxExt("relay", false, 0)
+	amy, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "notes", Text: "from amy", Person: &extension.PersonInput{Name: "amy", Title: "Amy"}})
+	if e != nil || amy.Delivery != inbox.DeliverySubscribed {
+		t.Fatalf("%+v %v", amy, e)
+	}
+	bob, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "notes", Text: "from bob", Person: &extension.PersonInput{Name: "bob"}})
+	if e != nil || bob.Delivery != inbox.DeliveryWaits {
+		t.Fatalf("%+v %v", bob, e)
+	}
+	text := w.turn("notes", "a")
+	contains(t, text, "from person:amy \"Amy (via relay)\"")
+	lacks(t, text, "from bob")
+}
+
+// The example inbox extension's own program takes what is handed to it.
+func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("no python3")
+	}
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	cred := w.inboxExt("relay", true, 0)
+	dir, err := filepath.Abs("../../../examples/extensions/relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := t.TempDir()
+	lay := w.c.Layout()
+	rec := extension.Record{}
+	b, _ := os.ReadFile(lay.ExtensionRecord("relay"))
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	rec.Source.Address, rec.Settings = dir, map[string]string{"dir": server}
+	if err := extension.Save(lay, "relay", rec); err != nil {
+		t.Fatal(err)
+	}
+	w.run = handover.Programs(lay, "0.5.0", w.h.Clock)
+	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
+		t.Fatal(e)
+	}
+	text, e := w.sendTool("notes", "a", "person:amy/docs", "lunch?")
+	if e != nil {
+		t.Fatal(e)
+	}
+	id := idOf(t, text)
+	b, err = os.ReadFile(filepath.Join(server, "out", id+".json"))
+	var item map[string]any
+	if err != nil || json.Unmarshal(b, &item) != nil || item["to"] != "person:amy/docs" || item["text"] != "lunch?" || w.state(id) != "done" {
+		t.Fatalf("the item: %s %v, state %s", b, err, w.state(id))
+	}
+	in, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "notes", Text: "hi", ID: "srv-1", Person: &extension.PersonInput{Name: "amy"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	w.mark(in.ID, "done")
+	if b, err := os.ReadFile(filepath.Join(server, "states.log")); err != nil || string(b) != in.ID+" done srv-1\n" {
+		t.Fatalf("states: %q %v", b, err)
 	}
 }

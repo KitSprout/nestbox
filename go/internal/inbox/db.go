@@ -193,11 +193,12 @@ func unhandledRecords(tx *store.Tx) ([]record, error) {
 	return query(tx, w, args...)
 }
 
-// bySourceMsg finds a message by its source and the sender's own id.
-func bySourceMsg(tx *store.Tx, src Source, msgID string) (string, bool, error) {
+// bySourceMsg finds a message by its source, the inbox extension that
+// brought it in, and the sender's own id.
+func bySourceMsg(tx *store.Tx, src Source, via, msgID string) (string, bool, error) {
 	var id string
-	err := tx.QueryRow(`SELECT id FROM inbox_messages WHERE source_type = ? AND source_id = ? AND source_msg_id = ?`,
-		src.Type, src.ID, msgID).Scan(&id)
+	err := tx.QueryRow(`SELECT id FROM inbox_messages WHERE source_type = ? AND source_id = ? AND via = ? AND source_msg_id = ?`,
+		src.Type, src.ID, via, msgID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}

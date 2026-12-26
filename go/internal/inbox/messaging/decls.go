@@ -80,6 +80,9 @@ func (a *SendArgs) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(aux.To, &a.ToAll); err != nil {
 		return errors.New("to is one target or a list of targets")
 	}
+	if len(a.ToAll) == 1 { // a list of one is that one target
+		a.To, a.ToAll = a.ToAll[0], nil
+	}
 	return nil
 }
 

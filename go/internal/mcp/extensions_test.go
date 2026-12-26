@@ -281,7 +281,7 @@ func TestTheSendToolNamesTheExtensionsThatTakeMessages(t *testing.T) {
 	relay.Manifest.Inbox = &extension.Inbox{Kinds: []string{extension.KindPerson}}
 	relay.Record.Messages.Inbox = relay.Manifest.Inbox
 	if got := receivers([]*extension.Installed{relay}); !strings.Contains(got, "through the inbox extension relay, as to: person:<name>") ||
-		!strings.Contains(got, "inbox_targets") {
+		!strings.Contains(got, "inbox_targets") || strings.Contains(got, "extension:relay") {
 		t.Errorf("people: %q", got)
 	}
 }

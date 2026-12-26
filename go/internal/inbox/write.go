@@ -139,11 +139,14 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 				return err
 			}
 			if why != nil {
+				if len(ds) > 1 { // say which of the targets was refused
+					why.Message = fmt.Sprintf("To %s: %s", orNone(d.To), why.Message)
+				}
 				refusal, refused = why, *d
 				return errRefusedAll
 			}
 			if r == nil { // a duplicate
-				id, _, err := bySourceMsg(tx, d.Source, d.SourceMsgID)
+				id, _, err := bySourceMsg(tx, d.Source, d.Via, d.SourceMsgID)
 				out[i] = WriteReply{ID: id, Duplicate: true, Delivery: DeliveryWaits}
 				if rec, gerr := get(tx, id); gerr == nil {
 					out[i].Next = m.nextOf(tx, rec)
@@ -252,6 +255,10 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 	if t.Type == TargetExtension {
 		name, _ := extension.Named(t.Address)
 		s, _ := extension.SendingOf(m.c.Layout(), name)
+		if s.Inbox != nil && d.Kind == KindMessage {
+			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("Extension %s carries messages to people: "+
+				"write to person:<name>, and call inbox_targets to see whom it reaches. Nothing was sent.", name)}, nil
+		}
 		var why *Refusal
 		if taken, why = forExtension(tx, d, name, s); why != nil {
 			return nil, why, nil
@@ -299,15 +306,19 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 			limit, what = via.Inbox.MaxTextKB, "extension "+via.Name
 		}
 		if len(d.Body) > limit*1024 {
+			advice := "write the content to a file and send its path instead"
+			if via != nil {
+				advice = "a person elsewhere cannot read a file of this host, so shorten the message or split it"
+			}
 			return nil, &Refusal{Reason: ReasonSize, Message: fmt.Sprintf("The message is %d KB, over the %d KB %s "+
-				"allows; write the content to a file and send its path instead.", (len(d.Body)+1023)/1024, limit, what)}, nil
+				"allows; %s.", (len(d.Body)+1023)/1024, limit, what, advice)}, nil
 		}
 	}
 	if !nestbox {
 		counted[key]++
 	}
 	if d.SourceMsgID != "" {
-		if _, dup, err := bySourceMsg(tx, d.Source, d.SourceMsgID); err != nil || dup {
+		if _, dup, err := bySourceMsg(tx, d.Source, d.Via, d.SourceMsgID); err != nil || dup {
 			return nil, nil, err
 		}
 	}

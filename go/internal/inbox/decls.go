@@ -427,7 +427,9 @@ CREATE TABLE extension_people (
 	folders TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (extension, pos)
 );
-CREATE INDEX extension_people_name ON extension_people (name);`},
+CREATE INDEX extension_people_name ON extension_people (name);
+DROP INDEX inbox_messages_dedup;
+CREATE UNIQUE INDEX inbox_messages_dedup ON inbox_messages (source_type, source_id, via, source_msg_id) WHERE source_msg_id != '';`},
 }
 
 func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
