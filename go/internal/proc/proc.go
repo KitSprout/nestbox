@@ -29,7 +29,10 @@ type Info struct {
 	Start                time.Time
 	// Run names this start of the process, also after the host's clock was
 	// set, which moves Start on Linux; "" when it cannot be read.
-	Run     string
+	Run string
+	// Ended marks a process that has ended and whose parent has not taken
+	// note of it yet: it keeps its pid and does nothing any more.
+	Ended   bool
 	Exe     string
 	Args    []string
 	ArgsErr error

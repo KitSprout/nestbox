@@ -5,9 +5,11 @@
 #
 # Run at a checkout of the release commit. It builds the four executables
 # into <folder> from go/ (one build variant: the version set at link time,
-# the tests' own switch never set), checks them (scripts/check-release.sh)
+# the tests' own switch never set), writes <folder>/release.json (what the
+# program declares of this release), checks them (scripts/check-release.sh)
 # and writes <folder>/SHA256SUMS in the `shasum -a 256` format, names without
-# a path. Signing and publishing are the workflow's next steps.
+# a path: the executables' lines, then release.json's. Signing and publishing
+# are the workflow's next steps.
 set -eu
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
 root=$(cd "$here/.." && pwd)
@@ -46,10 +48,12 @@ for t in $targets; do
 		fail "building $os/$arch failed"
 	chmod 755 "$out/nestbox-$os-$arch"
 done
+(cd go && go run ./cmd/nestbox-release info --version "$ver" --out "$out/release.json") || fail "writing release.json failed"
 sh scripts/check-release.sh "$out" "$ver" "$commit"
 : >"$out/SHA256SUMS"
 for t in $targets; do
 	n=nestbox-${t%/*}-${t#*/}
 	printf '%s  %s\n' "$(sha256 <"$out/$n")" "$n" >>"$out/SHA256SUMS"
 done
+printf '%s  release.json\n' "$(sha256 <"$out/release.json")" >>"$out/SHA256SUMS"
 echo "release-build.sh: built $ver from $commit into $out" >&2

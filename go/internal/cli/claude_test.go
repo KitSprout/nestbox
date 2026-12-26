@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 )
 
 // opening is a run of nestbox claude: what the warden answers and what the
@@ -30,6 +31,7 @@ type opening struct {
 	off    console.Offline
 	offErr error
 	clk    clock.Clock
+	lay    layout.Layout
 
 	ops  []string
 	exe  string
@@ -60,7 +62,7 @@ func (o *opening) run(dir string, args ...string) (int, string, string) {
 	d.Command(decl.Command{Name: "claude", Brief: "open Claude Code here", Synopsis: "nestbox claude [<argument>...]",
 		Kind: decl.CommandAction, PassArgs: true})
 	var out, errb bytes.Buffer
-	code := Run(console.Env{Decls: []*decl.Decl{d}, Client: o, Clock: o.clk, Stdout: &out, Stderr: &errb, Terminal: true,
+	code := Run(console.Env{Decls: []*decl.Decl{d}, Layout: o.lay, Client: o, Clock: o.clk, Stdout: &out, Stderr: &errb, Terminal: true,
 		Getwd: func() (string, error) { return dir, nil },
 		Environ: func() []string {
 			return []string{"HOME=/h", "NESTBOX_ROLE=folder", "CLAUDE_CODE_PLUGIN_DIRS=/p", "DISABLE_UPDATES=0"}
@@ -134,6 +136,19 @@ func TestNestboxClaudeDoesNotStartWhereNoFolderIsListed(t *testing.T) {
 	if _, out, _ := o.run("/x", "--json", "claude"); !strings.Contains(out, `"not_found"`) {
 		t.Fatalf("--json before the command: %q", out)
 	}
+}
+
+func TestNestboxClaudeOpensDuringASwitchAndSaysSo(t *testing.T) {
+	t.Parallel()
+	exe := executable(t)
+	o := &opening{lay: layout.Layout{Data: t.TempDir()},
+		off: console.Offline{Specs: []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/entry", Exe: exe}}}}
+	writeJournal(t, o.lay, nil)
+	_, _, errb := o.run("/srv/entry", "claude")
+	if o.exe != exe {
+		t.Errorf("opened %q: %s", o.exe, errb)
+	}
+	contains(t, "standard error", errb, "warning: nestbox is updating to 0.5.0 (convert); Claude Code opens without it\n")
 }
 
 func TestNestboxClaudeOpensWithoutTheWardenFromTheKeepersState(t *testing.T) {

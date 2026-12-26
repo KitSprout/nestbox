@@ -1,25 +1,35 @@
-// Command nestbox-release makes the release signing key and signs and
-// verifies a release's SHA256SUMS. The release workflow runs it; the
-// private key reaches it only through NESTBOX_RELEASE_SIGNING_KEY.
+// Command nestbox-release makes the release signing key, signs and verifies
+// a release's SHA256SUMS, and writes and checks its release.json. The release
+// workflow and its scripts run it; the private key reaches it only through
+// NESTBOX_RELEASE_SIGNING_KEY.
 //
 //	nestbox-release keygen
 //	nestbox-release sign --version X.Y.Z --sums FILE --out FILE
 //	nestbox-release verify --version X.Y.Z --sums FILE --sig FILE [--key BASE64]
+//	nestbox-release info --version X.Y.Z --out FILE
+//	nestbox-release check-info --version X.Y.Z --dir FOLDER
 //
 // Exit status: 0 done, 1 failed, 2 usage error.
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"debug/buildinfo"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 
+	"nestbox/internal/claudecli"
 	"nestbox/internal/releases"
 )
 
@@ -35,6 +45,8 @@ const usage = `usage:
   nestbox-release keygen
   nestbox-release sign --version X.Y.Z --sums FILE --out FILE
   nestbox-release verify --version X.Y.Z --sums FILE --sig FILE [--key BASE64]
+  nestbox-release info --version X.Y.Z --out FILE
+  nestbox-release check-info --version X.Y.Z --dir FOLDER
 `
 
 // run is main without the process: getenv and keys are injected so tests
@@ -51,6 +63,10 @@ func run(args []string, getenv func(string) string, keys func() ([]ed25519.Publi
 		return sign(args[1:], getenv, stderr)
 	case "verify":
 		return verify(args[1:], keys, stdout, stderr)
+	case "info":
+		return info(args[1:], stderr)
+	case "check-info":
+		return checkInfo(args[1:], stderr)
 	}
 	fmt.Fprint(stderr, usage)
 	return 2
@@ -117,21 +133,24 @@ func sign(args []string, getenv func(string) string, stderr io.Writer) int {
 		return 1
 	}
 	line := releases.SigLine(priv, v["version"], sums) + "\n"
-	f, err := os.OpenFile(v["out"], os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		fmt.Fprintf(stderr, "nestbox-release sign: %v\n", err)
-		return 1
-	}
-	if _, err := f.WriteString(line); err != nil {
-		f.Close()
-		fmt.Fprintf(stderr, "nestbox-release sign: %v\n", err)
-		return 1
-	}
-	if err := f.Close(); err != nil {
+	if err := writeNew(v["out"], []byte(line)); err != nil {
 		fmt.Fprintf(stderr, "nestbox-release sign: %v\n", err)
 		return 1
 	}
 	return 0
+}
+
+// writeNew writes b to the file path, which must not exist yet.
+func writeNew(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func verify(args []string, builtin func() ([]ed25519.PublicKey, error), stdout, stderr io.Writer) int {
@@ -178,4 +197,118 @@ func verify(args []string, builtin func() ([]ed25519.PublicKey, error), stdout, 
 	}
 	fmt.Fprintf(stdout, "verified %s\n", v["version"])
 	return 0
+}
+
+// declared is the release.json of this program published as version, as the
+// file holds it.
+func declared(version string) ([]byte, error) {
+	b, err := json.MarshalIndent(releases.Declared(version, claudecli.MinVersion.String()), "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}
+
+func info(args []string, stderr io.Writer) int {
+	v, ok := parseFlags("info", args, stderr, []string{"version", "out"}, nil)
+	if !ok {
+		return 2
+	}
+	b, err := declared(v["version"])
+	if err == nil {
+		err = writeNew(v["out"], b)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "nestbox-release info: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func checkInfo(args []string, stderr io.Writer) int {
+	v, ok := parseFlags("check-info", args, stderr, []string{"version", "dir"}, nil)
+	if !ok {
+		return 2
+	}
+	if err := checkFolder(v["dir"], v["version"]); err != nil {
+		fmt.Fprintf(stderr, "nestbox-release check-info: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// checkFolder checks the release.json in the release folder dir: it is of
+// version and reaches back no further than that, it names exactly the
+// executables that are there, each for the platform it was built for, and it
+// is what this program declares.
+func checkFolder(dir, version string) error {
+	got, err := os.ReadFile(filepath.Join(dir, releases.InfoAsset))
+	if err != nil {
+		return err
+	}
+	in, err := releases.ParseInfo(got, version)
+	if err != nil {
+		return err
+	}
+	for name, v := range map[string]string{"minimum_compatible": in.MinimumCompatible, "converts_from": in.ConvertsFrom} {
+		if releases.Compare(v, version) > 0 {
+			return fmt.Errorf("%s gives %s as %s, above %s itself", releases.InfoAsset, name, v, version)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var there []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "nestbox-") {
+			there = append(there, e.Name())
+		}
+	}
+	var named []string
+	for _, f := range in.Files {
+		named = append(named, f)
+	}
+	slices.Sort(named)
+	for _, f := range named {
+		if !slices.Contains(there, f) {
+			return fmt.Errorf("%s names %s, which is not there", releases.InfoAsset, f)
+		}
+	}
+	for _, f := range there {
+		if !slices.Contains(named, f) {
+			return fmt.Errorf("%s does not name %s", releases.InfoAsset, f)
+		}
+	}
+	for p, f := range in.Files {
+		built, err := platformOf(filepath.Join(dir, f))
+		if err != nil {
+			return err
+		}
+		if built != p {
+			return fmt.Errorf("%s names %s for %s, and it was built for %s", releases.InfoAsset, f, p, built)
+		}
+	}
+	want, err := declared(version)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(got, want) {
+		return errors.New(releases.InfoAsset + " is not what the program at this commit declares")
+	}
+	return nil
+}
+
+// platformOf reads the platform an executable was built for from what Go
+// records in it; tests replace it.
+var platformOf = func(path string) (string, error) {
+	info, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	set := map[string]string{}
+	for _, s := range info.Settings {
+		set[s.Key] = s.Value
+	}
+	return set["GOOS"] + "-" + set["GOARCH"], nil
 }

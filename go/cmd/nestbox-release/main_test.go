@@ -3,11 +3,15 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
+	"nestbox/internal/claudecli"
 	"nestbox/internal/releases"
 )
 
@@ -164,5 +168,154 @@ func TestUsageErrors(t *testing.T) {
 		if code, _, _ := call(t, nil, noKeys, args...); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
 		}
+	}
+}
+
+func TestInfoWritesWhatTheProgramDeclares(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "release.json")
+	if code, _, e := call(t, nil, noKeys, "info", "--version", "1.2.3", "--out", out); code != 0 {
+		t.Fatalf("info exit %d: %s", code, e)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(b), "{\n  \"schema\": 1,\n") || !strings.HasSuffix(string(b), "\n}\n") {
+		t.Errorf("want indented JSON with a final newline: %q", b)
+	}
+	got, err := releases.ParseInfo(b, "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := releases.Declared("1.2.3", claudecli.MinVersion.String()); !reflect.DeepEqual(got, want) {
+		t.Errorf("read back %+v, want %+v", got, want)
+	}
+}
+
+func TestInfoRefusesExistingOut(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "release.json")
+	if err := os.WriteFile(out, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := call(t, nil, noKeys, "info", "--version", "1.2.3", "--out", out); code != 1 {
+		t.Fatalf("info over an existing file: exit %d, want 1", code)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "old\n" {
+		t.Fatalf("existing file changed to %q", b)
+	}
+}
+
+// The values themselves: hosts choose the executable and the kind of an update
+// by them.
+func TestInfoOfThisVersionStatesTheseValues(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "release.json")
+	if code, _, e := call(t, nil, noKeys, "info", "--version", "0.4.1", "--out", out); code != 0 {
+		t.Fatalf("exit %d: %s", code, e)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"schema":1,"version":"0.4.1","minimum_compatible":"0.4.0","converts_from":"0.4.1",` +
+		`"reads":{"backup_set":1,"database":1,"session_backup":1,"settings":1,"spool":1,"switch":1},` +
+		`"files":{"darwin-amd64":"nestbox-darwin-amd64","darwin-arm64":"nestbox-darwin-arm64",` +
+		`"linux-amd64":"nestbox-linux-amd64","linux-arm64":"nestbox-linux-arm64"},"claude_minimum":"` +
+		claudecli.MinVersion.String() + `"}`
+	var got bytes.Buffer
+	if err := json.Compact(&got, b); err != nil || got.String() != want {
+		t.Errorf("%v\n got %s\nwant %s", err, got.String(), want)
+	}
+}
+
+func TestAnExecutablesPlatformIsRead(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := platformOf(exe); err != nil || p != runtime.GOOS+"-"+runtime.GOARCH {
+		t.Errorf("%q, %v", p, err)
+	}
+}
+
+// releaseFolder is a folder with a release.json of 1.2.3 and a file for each
+// executable, which holds the platform it stands for.
+func releaseFolder(t *testing.T) string {
+	t.Helper()
+	real := platformOf
+	platformOf = func(path string) (string, error) {
+		b, err := os.ReadFile(path)
+		return string(b), err
+	}
+	t.Cleanup(func() { platformOf = real })
+	dir := t.TempDir()
+	for _, p := range releases.Platforms {
+		if err := os.WriteFile(filepath.Join(dir, "nestbox-"+p), []byte(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, _, e := call(t, nil, noKeys, "info", "--version", "1.2.3", "--out", filepath.Join(dir, "release.json")); code != 0 {
+		t.Fatalf("info exit %d: %s", code, e)
+	}
+	return dir
+}
+
+func TestCheckInfo(t *testing.T) {
+	rewrite := func(old, new string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) {
+			p := filepath.Join(dir, "release.json")
+			b, err := os.ReadFile(p)
+			if err != nil || !strings.Contains(string(b), old) {
+				t.Fatalf("release.json has no %q: %v", old, err)
+			}
+			if err := os.WriteFile(p, []byte(strings.Replace(string(b), old, new, 1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	remove := func(name string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		version string
+		change  func(*testing.T, string)
+		want    string // in the refusal; "" when accepted
+	}{
+		{name: "as written", version: "1.2.3"},
+		{name: "no file", version: "1.2.3", change: remove("release.json"), want: "release.json"},
+		{name: "another version", version: "1.2.4", want: `is of version "1.2.3", not 1.2.4`},
+		{name: "an executable is missing", version: "1.2.3", change: remove("nestbox-linux-arm64"),
+			want: "names nestbox-linux-arm64, which is not there"},
+		{name: "an executable it does not name", version: "1.2.3", change: func(t *testing.T, dir string) {
+			if err := os.WriteFile(filepath.Join(dir, "nestbox-linux-riscv64"), []byte("x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "does not name nestbox-linux-riscv64"},
+		{name: "one file for two platforms", version: "1.2.3",
+			change: rewrite(`"nestbox-linux-arm64"`, `"nestbox-linux-amd64"`), want: "does not name nestbox-linux-arm64"},
+		{name: "an executable of another platform", version: "1.2.3", change: func(t *testing.T, dir string) {
+			if err := os.WriteFile(filepath.Join(dir, "nestbox-linux-arm64"), []byte("linux-amd64"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "names nestbox-linux-arm64 for linux-arm64, and it was built for linux-amd64"},
+		{name: "a minimum above the release", version: "1.2.3",
+			change: rewrite(`"minimum_compatible": "`, `"minimum_compatible": "9`), want: "above 1.2.3 itself"},
+		{name: "not what the program declares", version: "1.2.3",
+			change: rewrite(`"database": 1`, `"database": 2`), want: "not what the program at this commit declares"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := releaseFolder(t)
+			if c.change != nil {
+				c.change(t, dir)
+			}
+			code, _, e := call(t, nil, noKeys, "check-info", "--version", c.version, "--dir", dir)
+			if c.want == "" && code != 0 || c.want != "" && (code != 1 || !strings.Contains(e, c.want)) {
+				t.Errorf("exit %d, %q; want %q", code, e, c.want)
+			}
+		})
 	}
 }
