@@ -37,6 +37,7 @@ import (
 //
 // The loop's interface: onSwitch for the request, switchStep at each turn,
 // onSwitchEnd when the goroutine has ended, handOver once the data is ready.
+// What a keeper that starts does with a switch it finds is in switchstart.go.
 
 // switchConvertLimit is how long one command of a switch (the copy, or one
 // release's conversion) may take before it is ended and the stage has failed.

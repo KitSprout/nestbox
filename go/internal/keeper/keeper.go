@@ -33,6 +33,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/switching"
 )
 
 // The keeper's fixed values.
@@ -131,8 +132,9 @@ type keeper struct {
 	// healthAnswered is set once a health request has been answered; the
 	// keeper trial's watchdog reads it from its own goroutine (keepertrial.go).
 	healthAnswered atomic.Bool
-	watchdogStop   chan struct{} // closed to end the watchdog (stopTrialWatchdog)
-	sw             *switchRun    // a switch to another version being carried out (switch.go)
+	watchdogStop   chan struct{}      // closed to end the watchdog (stopTrialWatchdog)
+	sw             *switchRun         // a switch to another version being carried out (switch.go)
+	landing        *switching.Journal // a switch to this version that ends at the warden's hello (switchstart.go)
 }
 
 func newKeeper(cfg Config) *keeper {
@@ -174,6 +176,13 @@ func Run(ctx context.Context, cfg Config) error {
 	k.killLeftovers()
 	k.st.Services = map[string]ProcRef{}
 	k.st.Warden = nil
+	// A switch to another version that has not ended, before anything reads
+	// the database. The leftovers go first: a warden of the last run must not
+	// write into data that the switch's driver converts while this keeper
+	// waits for it.
+	if usual, err := k.settleSwitch(ctx); !usual {
+		return err
+	}
 	// A new keeper's trial, counted or ended, before the warden's choice
 	// (keepertrial.go); a keeper whose version is not its trial's ends here.
 	if err := k.settleKeeperTrial(); err != nil {
@@ -546,6 +555,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 			ev := k.procsS[f]
 			k.write(ipc.Message{Type: ipc.TypeServiceState, Service: &ev})
 		}
+		k.landSwitch()
 	case ipc.TypeSetState:
 		k.specsSeen = true
 		if k.wardenWait != nil {
