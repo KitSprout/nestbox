@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"time"
 
 	"nestbox/internal/ipc"
@@ -232,6 +231,14 @@ func (k *keeper) startTrialWatchdog() {
 	if t == nil || t.Version != k.cfg.Version || t.Stable {
 		return
 	}
+	k.watchHealth(t.Version, t.Attempts)
+}
+
+// watchHealth ends a new keeper of version ver that has answered no health in
+// time: startTrialWatchdog's, and that of the start check of a switch
+// (switchstart.go).
+func (k *keeper) watchHealth(ver string, attempt int) {
+	k.stopTrialWatchdog()
 	d := scaled(keeperTrialHealthWithin, k.cfg.TimerScale)
 	timer := k.clk.NewTimer(d)
 	stop := make(chan struct{})
@@ -240,7 +247,6 @@ func (k *keeper) startTrialWatchdog() {
 	if exit == nil {
 		exit = os.Exit
 	}
-	ver, attempt := t.Version, t.Attempts
 	go func() {
 		select {
 		case <-stop:
@@ -400,11 +406,7 @@ func (k *keeper) replaceSelf(ctx context.Context) error {
 	_, err := k.checkVersionFile(t.Exe, t.Version)
 	if err == nil {
 		k.log.Info("keeper.exec", "Replacing this keeper with the new keeper on trial.", "from", k.cfg.Version, "pid", os.Getpid(), "version", t.Version, "exe", t.Exe)
-		exec := k.cfg.Exec
-		if exec == nil {
-			exec = syscall.Exec
-		}
-		if err = exec(t.Exe, []string{t.Exe, "keeper"}, os.Environ()); err == nil {
+		if err = k.execKeeper(t.Exe); err == nil {
 			return nil // only a test's Exec returns
 		}
 	}

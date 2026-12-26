@@ -67,7 +67,8 @@ func isPlaced() bool {
 }
 
 // runPlaced is a process that a test started, in the role its arguments and its
-// environment give it: the relay as a warden, or the helper keeper. With any others it says what they were and exits
+// environment give it: the relay as a warden, the helper keeper, or another
+// version's `nestbox switch`. With any others it says what they were and exits
 // with status 3. It ends when the test that started it is gone.
 func runPlaced() int {
 	endWithParent()
@@ -79,6 +80,8 @@ func runPlaced() int {
 		return 0
 	case slices.Equal(args, []string{"keeper"}) && os.Getenv(helperKeeperEnv) != "":
 		return runHelperKeeper()
+	case len(args) > 0 && args[0] == "switch":
+		return standIn()
 	}
 	fmt.Fprintf(os.Stderr, "%s was started with the arguments %q and no role in its environment: not running the tests\n", os.Args[0], args)
 	return 3
