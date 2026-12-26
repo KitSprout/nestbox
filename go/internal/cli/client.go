@@ -15,7 +15,6 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
-	switchfiles "nestbox/internal/switching"
 	"nestbox/internal/textfmt"
 )
 
@@ -104,8 +103,8 @@ func (c socketClient) noAnswer(req api.Request, wait time.Duration) error {
 // nestbox is switching to another version, that is what happened; a journal
 // that cannot be read says nothing.
 func (c socketClient) wardenDown(message, where string) *api.Error {
-	if j, err := switchfiles.Read(c.lay.SwitchJournal()); err == nil && j.Under() {
-		message, where = fmt.Sprintf("nestbox is updating to %s (%s).", j.To, j.Stage), ""
+	if s := console.Updating(c.lay); s != "" {
+		message, where = s+".", ""
 	}
 	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: message, Where: where}
 }
@@ -128,6 +127,5 @@ func (c socketClient) dialError(err error) error {
 		return c.wardenDown("The nestbox warden is not running.",
 			"Try again in a minute; if it is still not running, see "+c.keeperLog()+".")
 	}
-	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-		Message: "The nestbox warden cannot be reached: " + err.Error() + ".", Where: "See " + c.keeperLog() + "."}
+	return c.wardenDown("The nestbox warden cannot be reached: "+err.Error()+".", "See "+c.keeperLog()+".")
 }
