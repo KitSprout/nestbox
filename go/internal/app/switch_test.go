@@ -1,0 +1,769 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+
+	"nestbox/internal/clocktest"
+	"nestbox/internal/decl"
+	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
+	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
+)
+
+var ctx = context.Background()
+
+// drivers are the driver's ends of pipes that must not close.
+var drivers []*os.File
+
+// asBefore says that the stored data is byte for byte what it was. What a
+// conversion adds outside the copy, a database copy and the log, may be there.
+func asBefore(t *testing.T, lay layout.Layout, before map[string]string, when string) {
+	t.Helper()
+	after := filesOf(t, lay)
+	for p := range after {
+		_, was := before[p]
+		if !was && (p == "logs/switch.jsonl" || strings.HasPrefix(p, "state/backups/daily-")) {
+			delete(after, p)
+		}
+	}
+	for p := range maps.Keys(before) {
+		if after[p] != before[p] {
+			t.Errorf("%s: %s is not as it was", when, p)
+		}
+	}
+	for p := range after {
+		if _, was := before[p]; !was {
+			t.Errorf("%s: %s is left behind", when, p)
+		}
+	}
+	if fi, err := os.Stat(lay.HostSettings()); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Errorf("%s: the mode of host.toml: %v %v", when, fi.Mode(), err)
+	}
+}
+
+func TestTheCopyHoldsAllThatAConversionCanChange(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	before := filesOf(t, lay)
+	s := newSwitching(lay)
+	j := save(t, s)
+	l, err := switchlog.ReadList(lay.BackupSet(j.Set))
+	if err != nil || l == nil {
+		t.Fatalf("list %v: %v", l, err)
+	}
+	asBefore(t, lay, before, "after the copy")
+
+	var paths []string
+	for _, f := range l.Files {
+		paths = append(paths, f.Path)
+		b, err := os.ReadFile(filepath.Join(lay.BackupSet(j.Set), f.Stored))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(b)
+		if string(b) != before[f.Path] || f.SHA256 != hex.EncodeToString(sum[:]) || f.Size != int64(len(b)) {
+			t.Errorf("%s: %d bytes, listed %+v", f.Path, len(b), f)
+		}
+		if want := map[string]string{"config/host.toml": "0640"}[f.Path]; f.Mode != want && (want != "" || f.Mode != "0600") {
+			t.Errorf("%s: mode %s", f.Path, f.Mode)
+		}
+	}
+	if want := []string{"state/nestbox.db", "config/folders.toml", "config/host.toml", "config/rejected/20270101T000000Z-x-host.toml",
+		"config/removed/old.toml", "config/rules.toml", "extensions/notes/failure.json", "extensions/notes/record.json",
+		"extensions/notes/report.json", "state/confirmed/folders.toml", "state/confirmed/host.toml",
+		"state/confirmed/rules.toml"}; !slices.Equal(paths, want) {
+		t.Errorf("files %q", paths)
+	}
+	kept := "config/rejected/" + strings.TrimPrefix(j.Set, "set-") + "-unreadable-"
+	if want := []string{kept + "folders.toml", kept + "host.toml", kept + "rules.toml", "state/confirmed/folders.toml.form-1",
+		"state/confirmed/host.toml.form-1", "state/confirmed/rules.toml.form-1"}; !slices.Equal(l.Absent, want) {
+		t.Errorf("absent %q", l.Absent)
+	}
+	if l.ID != j.Set || l.WrittenBy != "0.5.0" || l.At != switchlog.At(switchTime) || l.Schema != 1 ||
+		!maps.Equal(l.Formats, map[string]int{"database": 1, "settings": 1}) {
+		t.Errorf("list %+v", l)
+	}
+	if v := l.Versions; v.Nestbox != "0.4.1" || v.ClaudeCode != "2.1.340" || !maps.Equal(v.Extensions, map[string]string{"notes": "1.2.0"}) {
+		t.Errorf("versions %+v", v)
+	}
+}
+
+func TestAHostWithLittleDataIsSavedAndConverted(t *testing.T) {
+	t.Parallel()
+	lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+	putFile(t, lay.HostSettings(), "host_name = \"studio\"\n")
+	s := newSwitching(lay)
+	j := save(t, s)
+	l, err := switchlog.ReadList(lay.BackupSet(j.Set))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"state/nestbox.db", "config/folders.toml", "state/confirmed/host.toml"} {
+		if !slices.Contains(l.Absent, p) {
+			t.Errorf("%s is not named as absent: %q", p, l.Absent)
+		}
+	}
+	if len(l.Files) != 1 || l.Versions.ClaudeCode != "" || len(l.Formats) != 1 {
+		t.Errorf("list %+v", l)
+	}
+	atStage(t, lay, j, switchlog.StageConvert)
+	if err := s.run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(lay.DB()); err == nil {
+		t.Error("a database was made")
+	}
+}
+
+func TestAnUnfinishedCopyIsMadeAnew(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	set := lay.BackupSet(switchlog.NewSet(switchTime, "0.4.1"))
+	putFile(t, filepath.Join(set, "files", "config", "gone.toml"), "of an earlier try")
+	save(t, newSwitching(lay))
+	if _, err := os.Stat(filepath.Join(set, "files", "config", "gone.toml")); err == nil {
+		t.Error("what an earlier try copied is still there")
+	}
+}
+
+func TestWhatIsConvertedAndHowItIsRecorded(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	broken := "schema = 1\nlimits = [\n"
+	putFile(t, lay.RulesSettings(), broken)
+	j := convertData(t, newSwitching(lay))
+	files := filesOf(t, lay)
+	to2 := func(s string) string { return strings.Replace(s, "schema = 1", "schema = 2", 1) }
+	kept := "config/rejected/20270302T141007Z-0.4.1-unreadable-rules.toml"
+	for p, want := range map[string]string{
+		"config/host.toml":                    to2(hostForm1),
+		"state/confirmed/host.toml":           to2(hostForm1),
+		"state/confirmed/host.toml.form-1":    hostForm1,
+		"config/folders.toml":                 to2(foldersEdit), // still an edit that waits
+		"state/confirmed/folders.toml":        to2(foldersForm1),
+		"state/confirmed/folders.toml.form-1": foldersForm1,
+		"config/rules.toml":                   "schema = 2\n",
+		kept:                                  broken,
+	} {
+		if files[p] != want {
+			t.Errorf("%s:\n%s\nwant\n%s", p, files[p], want)
+		}
+	}
+	if fi, err := os.Stat(lay.HostSettings()); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Errorf("the mode of host.toml: %v %v", fi.Mode(), err)
+	}
+
+	db := openRaw(t, lay.DB())
+	if got := queryAll(t, db, `SELECT DISTINCT min_reader || ' ' || written_by FROM schema`); !slices.Equal(got, []string{"2 0.5.0"}) {
+		t.Errorf("schema rows %q", got)
+	}
+	var dc struct{ File, Content, Hash string }
+	if err := json.Unmarshal([]byte(queryAll(t, db, `SELECT content FROM changes WHERE id = ?`, editID)[0]), &dc); err != nil {
+		t.Fatal(err)
+	}
+	if dc.File != "folders.toml" || dc.Content != files["config/folders.toml"] || dc.Hash != hashText(dc.Content) {
+		t.Errorf("the edit that waits is not that of the file: %+v", dc)
+	}
+	if got := queryAll(t, db, `SELECT content FROM changes_snapshots ORDER BY rowid`); !slices.Equal(got, []string{to2(hostForm1), "update = ["}) {
+		t.Errorf("snapshots %q", got)
+	}
+
+	// A copy of the new form, which a start can use.
+	copied := filepath.Join(lay.DBBackups(), "daily-20270302-141007.db")
+	if r, err := store.OpenReadOnly(copied, readerVersion); err != nil {
+		t.Errorf("no copy of the new form: %v", err)
+	} else {
+		r.Close()
+	}
+
+	lines, err := switchlog.ReadRecord(lay, j.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted := map[string]int{}
+	for _, l := range lines {
+		if l.Version != "0.5.0" {
+			t.Errorf("line %+v", l)
+		}
+		if l.Text == "" {
+			counted[l.What] = l.Entries
+		}
+	}
+	if want := map[string]int{"changes": 3, "changes_snapshots": 2, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
+		"state/confirmed/host.toml": 2, "state/confirmed/folders.toml": 3, "state/confirmed/rules.toml": 0}; !maps.Equal(counted, want) {
+		t.Errorf("counted %v", counted)
+	}
+	i := slices.IndexFunc(lines, func(l switchlog.Line) bool { return l.What == "changes_snapshots.content" })
+	if i < 0 || lines[i].Entry != "2" || lines[i].Tell {
+		t.Errorf("the text that does not read has no line of its own: %+v", lines)
+	}
+	told := switchlog.Told(lines)
+	if len(told) != 1 || told[0].What != "config/rules.toml" || !strings.Contains(told[0].Text, filepath.FromSlash(kept)) {
+		t.Errorf("told %+v", told)
+	}
+	if other, err := switchlog.ReadRecord(lay, "sw-another"); err != nil || len(other) != 0 {
+		t.Errorf("another switch: %+v %v", other, err)
+	}
+
+	// Once more there is nothing to do, as in a release by way that changes
+	// no form.
+	after := filesOf(t, lay)
+	if err := newSwitching(lay).run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	if again := filesOf(t, lay); !maps.Equal(after, again) {
+		t.Error("a second conversion changed something")
+	}
+}
+
+// The files as somebody can have left them. want is what the settings file and
+// its confirmed copy hold afterwards.
+func TestASettingsFileThatDoesNotReadGivesWayToTheCopyInForce(t *testing.T) {
+	t.Parallel()
+	const good = "schema = 1\nhost_name = \"studio\"\n"
+	for name, c := range map[string]struct {
+		file, copy         string // "" for none
+		wantFile, wantCopy string
+		rejected, told     bool
+	}{
+		"a refused value":              {"schema = 1\nhost_name = 3\n", good, "schema = 2\nhost_name = \"studio\"\n", "schema = 2\nhost_name = \"studio\"\n", true, true},
+		"a refused value in force too": {"schema = 1\nhost_name = 3\n", "schema = 1\nhost_name = 3\n", "schema = 2\nhost_name = 3\n", "schema = 2\nhost_name = 3\n", false, false},
+		"no copy":                      {"schema = 1\nhost_name = 3\n", "", "schema = 2\nhost_name = 3\n", "", false, false},
+		"no copy and no TOML":          {"update = [\n", "", "update = [\n", "", false, true},
+		"a copy that is no TOML":       {good, "update = [\n", "schema = 2\nhost_name = \"studio\"\n", "update = [\n", false, true},
+		"no form stated":               {"host_name = \"studio\"\n", good, "schema = 2\nhost_name = \"studio\"\n", "schema = 2\nhost_name = \"studio\"\n", false, false},
+		"written in the new form":      {"schema = 2\nhost_name = \"b\"\n", good, "schema = 2\nhost_name = \"b\"\n", "schema = 2\nhost_name = \"studio\"\n", false, false},
+		"a form nobody knows":          {"schema = 7\n", good, "schema = 2\nhost_name = \"studio\"\n", "schema = 2\nhost_name = \"studio\"\n", true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+			putFile(t, lay.FolderSettings(), "schema = 1\n")
+			putFile(t, filepath.Join(lay.Confirmed(), "folders.toml"), "schema = 1\n")
+			putFile(t, lay.HostSettings(), c.file)
+			if c.copy != "" {
+				putFile(t, filepath.Join(lay.Confirmed(), "host.toml"), c.copy)
+			}
+			before := filesOf(t, lay)
+			j := convertData(t, newSwitching(lay))
+			files := filesOf(t, lay)
+			if files["config/host.toml"] != c.wantFile || files["state/confirmed/host.toml"] != c.wantCopy {
+				t.Errorf("file %q, copy %q", files["config/host.toml"], files["state/confirmed/host.toml"])
+			}
+			kept, has := files["config/rejected/20270302T141007Z-0.4.1-unreadable-host.toml"]
+			if has != c.rejected || has && kept != c.file {
+				t.Errorf("kept %v %q", has, kept)
+			}
+			lines, _ := switchlog.ReadRecord(lay, j.ID)
+			if got := len(switchlog.Told(lines)) > 0; got != c.told {
+				t.Errorf("told %+v", lines)
+			}
+			if err := switchlog.PutBack(lay, j.Set); err != nil {
+				t.Fatal(err)
+			}
+			after := filesOf(t, lay)
+			delete(after, "logs/switch.jsonl")
+			if !maps.Equal(before, after) {
+				t.Errorf("put back: %q, was %q", after, before)
+			}
+		})
+	}
+}
+
+// Every point at which a step can fail, and every write that a full disk can
+// stop: the data is what it was, once the copy is put back or, being
+// unfinished, deleted; and the step can be done again.
+func TestAStepThatFailsAnywhereLeavesTheDataAsItWas(t *testing.T) {
+	t.Parallel()
+	type failing struct {
+		name string
+		set  func(*switching)
+	}
+	points := func(names ...string) []failing {
+		var out []failing
+		for _, n := range names {
+			out = append(out, failing{n, func(s *switching) {
+				s.at = func(p string) error {
+					if p == n {
+						return errors.New("failed " + n)
+					}
+					return nil
+				}
+			}})
+		}
+		return out
+	}
+	full := func(n int) failing {
+		return failing{fmt.Sprintf("a full disk at write %d", n), func(s *switching) {
+			i := 0
+			s.write = func(path string, data []byte, mode fs.FileMode) error {
+				if i++; i == n {
+					return &fs.PathError{Op: "write", Path: path, Err: syscall.ENOSPC}
+				}
+				return writeFast(path, data, mode)
+			}
+		}}
+	}
+	for stage, cases := range map[string][]failing{
+		switchlog.StageBackup:  append(points("copying the database", "copying the files", "writing the list"), full(1), full(5), full(12)),
+		switchlog.StageConvert: append(points("converting database", "in the database", "converting settings", "copying the database", "recording"), full(1), full(2), full(9)),
+	} {
+		for _, c := range cases {
+			t.Run(stage+" "+c.name, func(t *testing.T) {
+				t.Parallel()
+				lay := form1Location(t)
+				before := filesOf(t, lay)
+				s := newSwitching(lay)
+				var j *switchlog.Journal
+				if stage == switchlog.StageConvert {
+					j = save(t, s)
+					atStage(t, lay, j, stage)
+				} else {
+					j = beginSwitch(t, lay)
+				}
+				c.set(s)
+				err := s.run(ctx, stage, lay.SwitchJournal())
+				if err == nil || strings.Contains(c.name, "full") != errors.Is(err, syscall.ENOSPC) {
+					t.Fatalf("error %v", err)
+				}
+				if l, err := switchlog.ReadList(lay.BackupSet(j.Set)); err != nil || (l != nil) != (stage == switchlog.StageConvert) {
+					t.Errorf("the copy counts as complete: %v %v", l != nil, err)
+				}
+				if err := switchlog.PutBack(lay, j.Set); err != nil {
+					t.Fatal(err)
+				}
+				asBefore(t, lay, before, "put back")
+				if _, err := os.Stat(lay.BackupSet(j.Set)); err == nil {
+					t.Error("the copy is still there")
+				}
+				if lines, _ := switchlog.ReadRecord(lay, j.ID); len(lines) != 0 {
+					t.Errorf("a conversion that failed is recorded: %+v", lines)
+				}
+				if c.name == "a full disk at write 1" {
+					convertData(t, newSwitching(lay)) // it can be done again
+				}
+			})
+		}
+	}
+}
+
+func TestPuttingTheCopyBackAfterAConversionGivesTheDataOfBefore(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	putFile(t, lay.RulesSettings(), "schema = 1\nlimits = [\n")
+	before := filesOf(t, lay)
+	j := convertData(t, newSwitching(lay))
+	if maps.Equal(before, filesOf(t, lay)) {
+		t.Fatal("nothing was converted")
+	}
+	if err := switchlog.PutBack(lay, j.Set); err != nil {
+		t.Fatal(err)
+	}
+	asBefore(t, lay, before, "put back")
+	db, err := store.Open(lay, store.Options{Reader: 1, Version: "0.4.1", Clock: clocktest.New(switchTime)})
+	if err != nil {
+		t.Fatalf("the version before does not open it: %v", err)
+	}
+	db.Close()
+}
+
+func TestAStepIsRefusedWithoutASwitchThatNamesIt(t *testing.T) {
+	t.Parallel()
+	journal := func(change func(*switchlog.Journal)) func(*testing.T, layout.Layout) {
+		return func(t *testing.T, lay layout.Layout) {
+			j := beginSwitch(t, lay)
+			change(j)
+			if err := switchlog.Write(lay.SwitchJournal(), j); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		stage string
+		make  func(*testing.T, layout.Layout)
+		want  string
+	}{
+		"no journal":       {switchlog.StageBackup, func(*testing.T, layout.Layout) {}, "is not the journal"},
+		"another stage":    {switchlog.StageConvert, journal(func(*switchlog.Journal) {}), "names no switch at the stage convert"},
+		"ended":            {switchlog.StageBackup, journal(func(j *switchlog.Journal) { j.End(switchlog.OutcomeDone, "", "", switchTime) }), "names no switch"},
+		"another kind":     {switchlog.StageBackup, journal(func(j *switchlog.Journal) { j.Kind = switchlog.KindRestore }), "names no switch"},
+		"no name of a set": {switchlog.StageBackup, journal(func(j *switchlog.Journal) { j.Set = "" }), "names no switch"},
+		"a newer form": {switchlog.StageBackup, func(t *testing.T, lay layout.Layout) {
+			putFile(t, lay.SwitchJournal(), `{"schema": 2}`)
+		}, "newer form"},
+		"no complete copy": {switchlog.StageConvert, func(t *testing.T, lay layout.Layout) {
+			atStage(t, lay, beginSwitch(t, lay), switchlog.StageConvert)
+		}, "is not complete"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := form1Location(t)
+			c.make(t, lay)
+			before := filesOf(t, lay)
+			err := newSwitching(lay).run(ctx, c.stage, lay.SwitchJournal())
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%v, want %q", err, c.want)
+			}
+			asBefore(t, lay, before, name)
+		})
+	}
+
+	lay := form1Location(t)
+	beginSwitch(t, lay)
+	s := newSwitching(lay)
+	s.driverGone = func() bool { return true }
+	if err := s.run(ctx, switchlog.StageBackup, lay.SwitchJournal()); err == nil || !strings.Contains(err.Error(), "has ended") {
+		t.Errorf("without its driver: %v", err)
+	}
+}
+
+func TestDataOfAnotherRangeIsNotConverted(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ sql, want string }{
+		"newer":                        {"UPDATE schema SET min_reader = 3 WHERE module = 'events'", "reads up to 2"},
+		"older than what is converted": {"UPDATE schema SET version = 1 WHERE module = 'store'", "converts from 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := form1Location(t)
+			if _, err := openRaw(t, lay.DB()).Exec(c.sql); err != nil {
+				t.Fatal(err)
+			}
+			s := newSwitching(lay)
+			j := save(t, s)
+			atStage(t, lay, j, switchlog.StageConvert)
+			before := filesOf(t, lay)
+			if err := s.run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%v", err)
+			}
+			asBefore(t, lay, before, name)
+		})
+	}
+}
+
+// A converter that writes what the copy does not hold is a fault of the
+// program: it would not come back.
+func TestAConverterChangesOnlyWhatTheCopyHolds(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	for name, run := range map[string]func(decl.Conversion) error{
+		"write":  func(c decl.Conversion) error { return c.Write("state/s6-keeper.env", nil) },
+		"remove": func(c decl.Conversion) error { return c.Remove("extensions/notes/data/notes.txt") },
+	} {
+		s := newSwitching(lay)
+		d := decl.New("fault")
+		d.Converter(decl.Converter{Format: store.FormatName, From: 1, Converts: []string{"holds"}, Run: run})
+		j := save(t, s)
+		s.decls = append(s.decls, d)
+		atStage(t, lay, j, switchlog.StageConvert)
+		if err := s.run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err == nil || !strings.Contains(err.Error(), "not in the copy") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestAStepWaitsForACommandThatChangesTheExtensions(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		lock func(layout.Layout) string
+		says string
+	}{
+		"one extension": {func(l layout.Layout) string { return l.ExtensionLock("notes") }, "holds the extension notes"},
+		"all":           {layout.Layout.ExtensionsLock, "changing the extensions"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := form1Location(t)
+			release, err := fsx.TryLock(c.lock(lay))
+			if err != nil {
+				t.Fatal(err)
+			}
+			beginSwitch(t, lay)
+			s := newSwitching(lay)
+			clk, said := clocktest.New(switchTime), &bytes.Buffer{}
+			s.clk, s.errOut = clk, said
+			done := make(chan error, 1)
+			go func() { done <- s.run(ctx, switchlog.StageBackup, lay.SwitchJournal()) }()
+			for range 3 { // each try waits for the clock
+				clk.BlockUntil(1)
+				clk.Advance(extensionsLockTry)
+			}
+			clk.BlockUntil(1)
+			select {
+			case err := <-done:
+				t.Fatalf("did not wait: %v", err)
+			default:
+			}
+			release()
+			clk.Advance(extensionsLockTry)
+			if err := <-done; err != nil {
+				t.Errorf("%v", err)
+			}
+			if got := said.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, c.says) {
+				t.Errorf("said %q", got)
+			}
+		})
+	}
+}
+
+// childEnv makes this test binary the role itself: the data location, a comma
+// and the point of the work at which it stops until it is ended.
+const childEnv = "NESTBOX_TEST_SWITCH_CHILD"
+
+func TestSwitchChild(t *testing.T) {
+	data, point, ok := strings.Cut(os.Getenv(childEnv), ",")
+	if !ok {
+		t.Skip("only as the child of TestAStepEndsWithItsDriver")
+	}
+	switchPoint = func(p string) error {
+		if p == point {
+			fmt.Println("at " + p)
+			select {}
+		}
+		return nil
+	}
+	lay := layout.Layout{Data: data}
+	stage := os.Getenv(childEnv + "_STAGE")
+	os.Exit(Switch([]string{stage, "--journal", lay.SwitchJournal()}, os.Stdin, os.Stderr, testEnv{lay}))
+}
+
+// The driver ends in the middle of a step: the step ends at once, wherever it
+// is, and lets the lock go; the data is what it was.
+func TestAStepEndsWithItsDriver(t *testing.T) {
+	t.Parallel()
+	for stage, points := range map[string][]string{
+		"backup":  {"copying the files", "writing the list"},
+		"convert": {"in the database", "converting settings", "recording"},
+	} {
+		for _, point := range points {
+			t.Run(stage+" "+point, func(t *testing.T) {
+				t.Parallel()
+				lay := form1Location(t)
+				before := filesOf(t, lay)
+				j := beginSwitch(t, lay)
+				if stage == "convert" {
+					save(t, newSwitching(lay))
+					atStage(t, lay, j, stage)
+				}
+				cmd := exec.Command(os.Args[0], "-test.run=^TestSwitchChild$")
+				cmd.Env = append(os.Environ(), childEnv+"="+lay.Data+","+point, childEnv+"_STAGE="+stage)
+				in, err := cmd.StdinPipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				out, err := cmd.StdoutPipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				var errOut bytes.Buffer
+				cmd.Stderr = &errOut
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				said := make([]byte, len("at "+point))
+				if _, err := out.Read(said); err != nil || string(said) != "at "+point {
+					t.Fatalf("the child said %q: %v, %s", said, err, errOut.String())
+				}
+				if _, err := fsx.TryLock(lay.SwitchLock()); !errors.Is(err, fsx.ErrLocked) {
+					t.Fatalf("the child holds no lock: %v", err)
+				}
+				in.Close()
+				if err := cmd.Wait(); err == nil || cmd.ProcessState.ExitCode() != 1 {
+					t.Errorf("exit %v", cmd.ProcessState)
+				}
+				release, err := fsx.TryLock(lay.SwitchLock())
+				if err != nil {
+					t.Fatalf("the lock is still held: %v", err)
+				}
+				defer release()
+				if err := switchlog.PutBack(lay, j.Set); err != nil {
+					t.Fatal(err)
+				}
+				asBefore(t, lay, before, "put back")
+			})
+		}
+	}
+}
+
+func TestTheRoleTellsItsDriverHowItEnded(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	run := func(stdin *os.File, args ...string) (int, string) {
+		var errOut bytes.Buffer
+		return Switch(args, stdin, &errOut, testEnv{lay}), errOut.String()
+	}
+	// The writing end stays open to the end of the test binary: the role ends
+	// its process when it closes.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	drivers = append(drivers, w)
+	path := lay.SwitchJournal()
+	for _, args := range [][]string{{}, {"backup"}, {"backup", "--journal"}, {"backup", "--journal", "state/switch.json"}, {"restore", "--journal", path},
+		{"backup", "--journal", path, "more"}, {"--help"}} {
+		if code, said := run(r, args...); code != 2 || !strings.Contains(said, "nestbox runs 'nestbox switch' itself") {
+			t.Errorf("%q: exit %d, %q", args, code, said)
+		}
+	}
+	code, said := run(r, "backup", "--journal", path)
+	if code != 1 || strings.Count(said, "\n") != 1 || !strings.Contains(said, "is not the journal") {
+		t.Errorf("without a journal: exit %d, %q", code, said)
+	}
+	beginSwitch(t, lay)
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	if code, said := run(null, "backup", "--journal", path); code != 1 || !strings.Contains(said, "itself") {
+		t.Errorf("without a driver: exit %d, %q", code, said)
+	}
+	if code, said := run(r, "backup", "--journal="+path); code != 0 || said != "" {
+		t.Errorf("backup: exit %d, %q", code, said)
+	}
+	if sets, err := switchlog.Sets(lay); err != nil || len(sets) != 1 {
+		t.Errorf("sets %v %v", sets, err)
+	}
+}
+
+func TestAPipeIsLookedAtWithoutWaiting(t *testing.T) {
+	t.Parallel()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := driverPipe(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pipeClosed(in) {
+		t.Error("an open pipe counts as closed")
+	}
+	w.Close()
+	if !pipeClosed(in) {
+		t.Error("a closed pipe counts as open")
+	}
+}
+
+func TestTheRoleIsNoCommandOfTheHelp(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := Main([]string{"help", "all"}, &out, &errOut); code != 0 || strings.Contains(out.String(), "\n  switch") {
+		t.Errorf("exit %d, %s", code, out.String())
+	}
+	if code := Main([]string{"switch"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "nestbox update run") {
+		t.Errorf("exit %d, %q", code, errOut.String())
+	}
+}
+
+func TestTheFormsOnAHost(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	form := func(name string) decl.HostForm {
+		forms := hostForms(lay)
+		i := slices.IndexFunc(forms, hostFormNamed(name))
+		if i < 0 {
+			t.Fatalf("no format %s", name)
+		}
+		return forms[i]
+	}
+	if h := hostForms(lay); !h.NeedConversion() || len(h.TooNew())+len(h.TooOld()) != 0 {
+		t.Errorf("form 1: %+v", h)
+	}
+	if f := form("database"); f.WrittenBy != "0.4.1" || f.Form != 1 || f.Reads != 2 || f.ConvertsFrom != 1 {
+		t.Errorf("database %+v", f)
+	}
+	if f := form("session_backup"); f.Present {
+		t.Errorf("session_backup %+v", f)
+	}
+	putFile(t, lay.SwitchJournal(), `{"schema": 4}`)
+	putFile(t, filepath.Join(lay.BackupSet("set-a"), "manifest.json"), `{"schema": 1}`)
+	putFile(t, filepath.Join(lay.BackupSet("set-b"), "manifest.json"), `{"schema": 3}`)
+	putFile(t, filepath.Join(lay.Spool(), "sig-2.json"), `{"v": 5}`)
+	var newer []string
+	for _, f := range hostForms(lay).TooNew() {
+		newer = append(newer, fmt.Sprint(f.Name, " ", f.Form))
+	}
+	if !slices.Equal(newer, []string{"switch 4", "backup_set 3", "spool 5"}) || hostForms(lay).NeedConversion() {
+		t.Errorf("newer %q", newer)
+	}
+
+	// The settings: the confirmed copies say the form, then the files, then
+	// the database.
+	if err := os.RemoveAll(lay.Confirmed()); err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, lay.HostSettings(), "schema = 2\n")
+	if f := form("settings"); f.Form != 2 {
+		t.Errorf("by the files: %+v", f)
+	}
+	for _, p := range []string{lay.HostSettings(), lay.FolderSettings(), lay.RulesSettings()} {
+		putFile(t, p, "# nothing stated\n")
+	}
+	if f := form("settings"); f.Form != 1 {
+		t.Errorf("by the database: %+v", f)
+	}
+	if err := os.Remove(lay.DB()); err != nil {
+		t.Fatal(err)
+	}
+	if f := form("settings"); f.Form != 2 {
+		t.Errorf("by nothing: %+v", f)
+	}
+	putFile(t, filepath.Join(lay.Confirmed(), "host.toml"), "schema = 1\n")
+	if f := form("settings"); f.Form != 1 {
+		t.Errorf("by a copy: %+v", f)
+	}
+	lay = layout.Layout{Data: t.TempDir()}
+	for _, f := range hostForms(lay) {
+		if f.Present || f.Problem != "" {
+			t.Errorf("an empty data location: %+v", f)
+		}
+	}
+	putFile(t, lay.DB(), strings.Repeat("garbage!", 512))
+	if f := form("database"); f.Problem == "" {
+		t.Errorf("a damaged database: %+v", f)
+	}
+}
+
+func TestWhatAReleaseSaysOfItsForms(t *testing.T) {
+	t.Parallel()
+	if got := Reads(); !maps.Equal(got, map[string]int{"database": 2, "settings": 2, "switch": 1, "backup_set": 1, "spool": 1, "session_backup": 1}) {
+		t.Errorf("reads %v", got)
+	}
+	if got := ConvertsFrom(); got != "0.4.1" {
+		t.Errorf("converts from %s", got)
+	}
+	if errs := decl.Check(programDecls()...); len(errs) != 0 {
+		t.Errorf("declarations: %v", errs)
+	}
+	// The hook writes the signals of the spool in the form declared here.
+	lay := tempLayout(t)
+	putFile(t, filepath.Join(lay.Data, "run", "x"), "")
+	Hook([]string{"Stop"}, strings.NewReader(`{"session_id":"s","hook_event_name":"Stop"}`), &bytes.Buffer{}, testEnv{lay})
+	if f, err := lookSpool(lay.Data); err != nil || !f.Present || f.Form != Reads()["spool"] {
+		t.Errorf("a signal of the hook: %+v %v", f, err)
+	}
+	for _, d := range programDecls() {
+		for _, m := range d.Migrations() {
+			if m.MinReader > store.Form {
+				t.Errorf("%s, migration %d: of form %d", d.Module(), m.Version, m.MinReader)
+			}
+		}
+	}
+}

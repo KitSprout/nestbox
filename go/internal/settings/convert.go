@@ -99,3 +99,19 @@ func ReadCopy(lay layout.Layout, f File) (content []byte, ok bool, err error) {
 	}
 	return content, true, nil
 }
+
+// Count is how many values a settings file writes, its form aside; 0 for one
+// that does not read.
+func Count(content []byte) int {
+	items, err := scan(string(content))
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, it := range items {
+		if it.kind == itemKeyVal && it.key != "schema" {
+			n++
+		}
+	}
+	return n
+}

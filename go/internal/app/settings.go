@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/decl"
@@ -44,14 +43,15 @@ func loadSettings(lay layout.Layout, log *logx.Logger, unknown *settingsfile.Unk
 }
 
 // loadConfirmed reads each settings file as last confirmed: the copy in
-// state/confirmed/ when there is one, else the file itself. A direct edit that
+// state/confirmed/ when there is one (the one kept from before a conversion where
+// a newer version wrote it), else the file itself. A direct edit that
 // waits for its confirmation is not in force, and the processes that start
 // before the module that keeps the copies must not act on it either.
 func loadConfirmed(reg *settings.Registry, lay layout.Layout) (*settings.Set, settings.Report, error) {
 	raw, copies := map[settings.File][]byte{}, map[settings.File][]byte{}
 	for f, disk := range map[settings.File]string{settings.HostFile: lay.HostSettings(),
 		settings.FoldersFile: lay.FolderSettings(), settings.RulesFile: lay.RulesSettings()} {
-		b, ok, err := fsx.ReadIfExists(filepath.Join(lay.Confirmed(), f.Name()))
+		b, ok, err := settings.ReadCopy(lay, f)
 		if err == nil && ok {
 			copies[f] = b
 		} else if err == nil {

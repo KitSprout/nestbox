@@ -876,7 +876,7 @@ func (p *parser) output(raw json.RawMessage, where string) (*Output, string) {
 // reservedNames are words an extension cannot be named, beside the first
 // words of nestbox's own commands: words nestbox uses in another place of a
 // command line, and words kept for its own commands.
-var reservedNames = []string{"all", "help", "hook", "keeper", "mcp", "warden", "version",
+var reservedNames = []string{"all", "help", "hook", "keeper", "mcp", "switch", "warden", "version",
 	"accounts", "agent", "api", "extension", "extensions", "hosts", "message", "notify", "run", "runs", "run-guard",
 	"schedule", "source", "sources"}
 

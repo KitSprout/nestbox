@@ -240,6 +240,24 @@ func TestAConfirmedCopyThatCannotBeUsedAtAllIsToldAndRefusesChanges(t *testing.T
 	}
 }
 
+// After a newer version converted the copy and this one runs again, the copy
+// kept from before is in force; the file is told as one that does not read.
+func TestACopyThatANewerVersionConvertedGivesWayToTheOneOfBefore(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	w.confirmAs(t, settings.HostFile, "schema = 3\n[usage]\ninterval = \"30m\"\n")
+	writeFile(t, filepath.Join(w.Layout.Confirmed(), settings.FormerCopy(settings.HostFile, settings.FormatVersion)),
+		"schema = 2\n[usage]\ninterval = \"20m\"\n")
+	w.Restart()
+	w.Advance(6 * time.Second)
+	if got := keyInterval.Get(w.o.c.Settings()); got != 20*time.Minute {
+		t.Errorf("in force: %v", got)
+	}
+	if open := filterCode(w.Events(false), "config_invalid"); len(open) != 1 || open[0].Fields["file"] != "host.toml" {
+		t.Errorf("events %+v", open)
+	}
+}
+
 func TestAnAcknowledgedLeftOutValueDoesNotHideALaterInvalidEdit(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")

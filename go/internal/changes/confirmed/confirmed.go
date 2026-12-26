@@ -58,13 +58,14 @@ func (s *Copies) path(f settings.File) string {
 }
 
 // Load reads the confirmed copies, whatever they hold: Left and Unfit say what
-// this version cannot use. A file with no copy yet (the first start)
+// this version cannot use. For a copy that a newer version converted it reads
+// the one kept from before. A file with no copy yet (the first start)
 // is confirmed as it is when it reads, or as an empty file when there is
 // none; one that does not read gets no copy, and the compare reports it.
 func (s *Copies) Load() error {
 	raw := map[settings.File][]byte{}
 	for _, f := range Files {
-		b, ok, err := fsx.ReadIfExists(s.path(f))
+		b, ok, err := settings.ReadCopy(s.c.Layout(), f)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
