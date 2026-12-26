@@ -68,6 +68,7 @@ func (w *world) next(id string) string {
 }
 
 func TestASessionsMessageIsHandedToTheExtensionWhereTheUserLetsItsFolderSend(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{keep: true})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -110,6 +111,7 @@ func TestASessionsMessageIsHandedToTheExtensionWhereTheUserLetsItsFolderSend(t *
 }
 
 func TestAReplyToAnExtensionsMessageIsHandedToItWhateverItsRowSays(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "web", "1")
 	cred := w.takes("chat", []string{"reply"}, "notes")
@@ -130,6 +132,7 @@ func TestAReplyToAnExtensionsMessageIsHandedToItWhateverItsRowSays(t *testing.T)
 }
 
 func TestAnItemTheOutsideCannotTakeIsTriedAgainAndThoseBehindItWaitInOrder(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
@@ -165,6 +168,7 @@ func TestAnItemTheOutsideCannotTakeIsTriedAgainAndThoseBehindItWaitInOrder(t *te
 }
 
 func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
@@ -207,6 +211,7 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 }
 
 func TestAnExtensionIsToldOnceHowItsMessageEnded(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n"})
 	w.open("a", "notes", "1")
 	cred := w.takes("ci", []string{"status"})
@@ -254,6 +259,7 @@ func TestAnExtensionIsToldOnceHowItsMessageEnded(t *testing.T) {
 }
 
 func TestAnItemExpiresIsNotClaimedAndIsTakenBackWithItsExtension(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
@@ -278,6 +284,7 @@ func TestAnItemExpiresIsNotClaimedAndIsTakenBackWithItsExtension(t *testing.T) {
 }
 
 func TestTheListSaysWhatHappensNextWithAMessage(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{label = \"new\", when = \"start\"}, {label = \"turn\"}]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [\"messages\"]\n"})
 	w.open("a", "notes", "1")
@@ -310,6 +317,7 @@ func (w *world) mark(id, state string) {
 }
 
 func TestAFailedItemMarkedUnreadLateHasAnotherWeek(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
@@ -333,6 +341,7 @@ func TestAFailedItemMarkedUnreadLateHasAnotherWeek(t *testing.T) {
 }
 
 func TestThoseBehindAnItemThatIsGoneAreNextAtOnce(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
@@ -365,6 +374,7 @@ func TestThoseBehindAnItemThatIsGoneAreNextAtOnce(t *testing.T) {
 }
 
 func TestAnItemHandedOverToAFolderWhileItsProgramRunsStaysTheFolders(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
@@ -383,6 +393,7 @@ func TestAnItemHandedOverToAFolderWhileItsProgramRunsStaysTheFolders(t *testing.
 }
 
 func TestAnItemPastItsValidityIsNotHandedOverAfterASleep(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
@@ -397,6 +408,7 @@ func TestAnItemPastItsValidityIsNotHandedOverAfterASleep(t *testing.T) {
 }
 
 func TestAnExtensionIsNotToldOfAMessageThatEndedBeforeItAsked(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	cred := w.takes("ci", nil)
@@ -417,6 +429,7 @@ func TestAnExtensionIsNotToldOfAMessageThatEndedBeforeItAsked(t *testing.T) {
 }
 
 func TestTheProblemOfAnExtensionGoesWithItsLastFailedItemAndAnUnreadableRecordTakesNothingBack(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
@@ -447,6 +460,7 @@ func TestTheProblemOfAnExtensionGoesWithItsLastFailedItemAndAnUnreadableRecordTa
 
 // The week is the program's; a folder's message has no end of its own.
 func TestAMessageHandedOverFromAnExtensionToAFolderNoLongerEndsWithTheExtensionsWeek(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n"})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -462,7 +476,8 @@ func TestAMessageHandedOverFromAnExtensionToAFolderNoLongerEndsWithTheExtensions
 			t.Fatal(e)
 		}
 	}
-	w.h.Advance(8 * 24 * time.Hour)
+	w.h.Clock.Advance(8 * 24 * time.Hour)
+	w.h.Settle()
 	if s := w.state(own); s != "expired" {
 		t.Errorf("the end its sender gave it: %s", s)
 	}
@@ -470,6 +485,7 @@ func TestAMessageHandedOverFromAnExtensionToAFolderNoLongerEndsWithTheExtensions
 }
 
 func TestAnExtensionThatTakesNoMessagesAnyMoreHasNoProblemWithThem(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})

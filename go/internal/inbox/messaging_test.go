@@ -38,6 +38,7 @@ func (w *world) send2(folder, session, to, body string) (string, error) {
 }
 
 func TestASendsToBByAddressBReadsAndRepliesAndASeesItAllInItsInbox(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: twoSubscribed})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -83,6 +84,7 @@ func (w *world) mustMark(session, id, state string) {
 }
 
 func TestAReplyIsAllowedToTheSessionsThatWereSentClaimedOrReadItAndToNoOther(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -126,6 +128,7 @@ func TestAReplyIsAllowedToTheSessionsThatWereSentClaimedOrReadItAndToNoOther(t *
 }
 
 func TestAReplyFromASessionOutsideTheTargetStillMeetsTheSendingScope(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[folder.messaging]\nscope = \"folder\"\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"})
 	w.open("a", "notes", "1")
@@ -149,6 +152,7 @@ func TestAReplyFromASessionOutsideTheTargetStillMeetsTheSendingScope(t *testing.
 }
 
 func TestAFolderAtScopeFolderIsRefusedWithTheReasonAndRecordedAndTheReplyToItPasses(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[folder.messaging]\nscope = \"folder\"\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
 	w.open("a", "notes", "1")
@@ -171,6 +175,7 @@ func TestAFolderAtScopeFolderIsRefusedWithTheReasonAndRecordedAndTheReplyToItPas
 }
 
 func TestAMessageForAnotherHostIsKeptAndTheSenderIsToldItIsNotSupportedYet(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	text, err := w.send2("notes", "a", "other/web/1", "far away")
@@ -187,6 +192,7 @@ func TestAMessageForAnotherHostIsKeptAndTheSenderIsToldItIsNotSupportedYet(t *te
 }
 
 func TestNoToValueNamesTheUserAndNoEventIsRaisedForOne(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	before := len(w.h.EventsOf("message_rejected"))
@@ -208,6 +214,7 @@ func TestNoToValueNamesTheUserAndNoEventIsRaisedForOne(t *testing.T) {
 }
 
 func TestAReceiversPeerMessagesSettingLowersTheNextMessageToDataAtOnce(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: twoSubscribed})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -233,6 +240,7 @@ func TestAReceiversPeerMessagesSettingLowersTheNextMessageToDataAtOnce(t *testin
 }
 
 func TestTheEntrysPeerMessagesSettingLowersWhatTheEntryReceives(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: twoSubscribed, settings: "[entry]\nsubscribe = [\"messages\"]\n"})
 	w.open("a", "notes", "1")
 	w.open("e", "entry", "1")
@@ -245,6 +253,7 @@ func TestTheEntrysPeerMessagesSettingLowersWhatTheEntryReceives(t *testing.T) {
 }
 
 func TestTheRecordedSenderIsTheCallerAndTextThatLooksLikeAHeaderIsEscaped(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: twoSubscribed})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -266,6 +275,7 @@ func TestTheRecordedSenderIsTheCallerAndTextThatLooksLikeAHeaderIsEscaped(t *tes
 }
 
 func TestEveryMessageAndReplyIsInTheInboxAndASendOnlyWritesWhatASessionCalls(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -293,6 +303,7 @@ func mustText(t *testing.T, w *world, folder, session, to, body string) string {
 }
 
 func TestASentStatusShowsOnlyTheCallersOwnMessagesAndTheStatesOfTheInbox(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -324,6 +335,7 @@ func TestASentStatusShowsOnlyTheCallersOwnMessagesAndTheStatesOfTheInbox(t *test
 }
 
 func TestAMessageForARemovedFolderAndAnExpiredOneShowTheirStatesToTheSender(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	gone := idOf(t, mustText(t, w, "notes", "a", "web", "for web"))
@@ -344,6 +356,7 @@ func TestAMessageForARemovedFolderAndAnExpiredOneShowTheirStatesToTheSender(t *t
 }
 
 func TestTheEntryHandsWorkToAFolderAndTheReplyComesBackThroughTheInbox(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: twoSubscribed, settings: "[entry]\nsubscribe = [\"direct\"]\n"})
 	w.open("e", "entry", "1")
 	w.open("b", "web", "1")
@@ -368,6 +381,7 @@ func mustReply(t *testing.T, w *world, folder, session, id, body string) string 
 }
 
 func TestAMessageToAnArchivedSessionWaitsAndTheSenderSeesItUnread(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: twoSubscribed})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -386,6 +400,7 @@ func TestAMessageToAnArchivedSessionWaitsAndTheSenderSeesItUnread(t *testing.T) 
 }
 
 func TestNestboxsMessagingToolsAreItsOwnAndNoneStandsForClaudeCodesMessaging(t *testing.T) {
+	t.Parallel()
 	want := []string{"inbox_claim", "inbox_list", "inbox_mark", "inbox_read", "inbox_reassign", "inbox_reply",
 		"inbox_send", "inbox_sent_status", "inbox_subscribe", "inbox_targets", "inbox_unsubscribe"}
 	var got []string
