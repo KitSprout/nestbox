@@ -79,6 +79,10 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if err := notAnotherInstalls(ctx, cfg, toActOnThis); err != nil {
 		return err
 	}
+	st := &state{cfg: cfg, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
+	if err := st.settleBeforeRemoval(ctx); err != nil {
+		return err
+	}
 	// A database an earlier build wrote under other names is read as it
 	// is: what install wrote is still taken back.
 	db, err := store.Open(lay, store.Options{Reader: cfg.Reader, Version: cfg.Version, Clock: cfg.Clock, Log: cfg.Log,
@@ -90,7 +94,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if err := db.Migrate(Module()); err != nil {
 		return fmt.Errorf("preparing the records failed: %w", err)
 	}
-	st := &state{cfg: cfg, rec: records{db: db, clk: cfg.Clock}, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
+	st.rec = records{db: db, clk: cfg.Clock}
 	plan, err := st.uninstallActions(ctx, opt)
 	if err != nil {
 		return err

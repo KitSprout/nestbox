@@ -221,7 +221,7 @@ func TestPlacesInstallWouldBreakAreRefusedWithTheReasonBeforeAnyStep(t *testing.
 		cfg := m.cfg
 		cfg.Entry = c.entry
 		cfg.Listed = []string{listed, m.home}
-		err := Run(context.Background(), cfg)
+		_, err := Run(context.Background(), cfg)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want a refusal with %q", c.name, err, c.want)
 		}
@@ -233,7 +233,7 @@ func TestPlacesInstallWouldBreakAreRefusedWithTheReasonBeforeAnyStep(t *testing.
 	cfg := m.cfg
 	cfg.Entry = filepath.Join(m.home, "my-entry")
 	cfg.Listed = []string{listed, m.home}
-	if err := Run(context.Background(), cfg); err != nil {
+	if _, err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("a place inside the listed home directory was refused: %v", err)
 	}
 }

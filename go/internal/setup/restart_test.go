@@ -3,80 +3,84 @@ package setup
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/layout"
+	"nestbox/internal/switchlog"
 )
 
 const restartCall = "systemctl --user restart"
 
-func (m *host) wantRestarts(when string, want int) {
-	m.t.Helper()
-	if n := m.sh.count(restartCall); n != want {
-		m.t.Fatalf("%s: %d restarts of the system service, want %d\n%s%s", when, n, want, m.out, m.warn)
-	}
-}
-
-// upgradeStopped is a host whose install of 1.1.0 over a running 1.0.0
-// stopped at the login: bin/nestbox names 1.1.0, the system service runs
-// 1.0.0.
-func upgradeStopped(t *testing.T) *host {
-	t.Helper()
+// The switch to another version is made whole before the login is asked for, so
+// no question stands between its stages.
+//
+//gate:slow two installs in one test, each recording and fsyncing its steps; the time follows the host's load
+func TestAnInstallThatStopsAtTheLoginHasChangedTheVersionBefore(t *testing.T) {
+	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.warden.version = "1.0.0"
 	m.mustRun()
 	m.setSelf("nestbox program, build 2")
 	m.cfg.Version = "1.1.0"
 	m.claude.statuses, m.claude.asked = []claudecli.Auth{loggedOut}, 0
-	if err := m.run(); err == nil {
-		t.Fatal("the install did not stop at the login")
+	m.claude.session = &stubLogin{url: "https://login.example"}
+	report, err := Run(context.Background(), m.cfg)
+	if err == nil || report.Outcome != OutcomeNeedsLogin || report.Exit != api.ExitError {
+		t.Fatalf("install without a login: %v, %+v", err, report)
 	}
-	m.wantRestarts("after the install that stopped", 0)
-	m.claude.statuses, m.claude.asked = []claudecli.Auth{loggedIn}, 0
-	return m
-}
-
-//gate:slow several installs in one test, each recording and fsyncing its steps; the time follows the host's load
-func TestAnInstallAfterOneThatStoppedBeforeItsRestartMakesTheRestart(t *testing.T) {
-	t.Parallel()
-	m := upgradeStopped(t)
-	m.mustRun()
-	m.wantRestarts("while 1.0.0 runs", 1)
-	contains(t, m.out.String(), "Restarting the system service to run the new program")
-	m.warden.version = "1.1.0"
-	m.mustRun()
-	m.wantRestarts("once 1.1.0 runs", 1)
-	contains(t, m.out.String(), "nestbox is already installed")
-}
-
-//gate:slow several installs in one test, each recording and fsyncing its steps; the time follows the host's load
-func TestAnInstallDoesNotRestartAServiceThatRunsItsVersionOrALaterOne(t *testing.T) {
-	t.Parallel()
-	m := upgradeStopped(t)
-	for _, runs := range []string{"1.1.0", "1.2.0", "", "devel"} {
-		m.warden.version = runs
-		m.mustRun()
-		m.wantRestarts("while "+runs+" runs", 0)
+	if j := m.journal(); j.From != "1.0.0" || j.To != "1.1.0" || j.Result == nil || j.Result.Outcome != switchlog.OutcomeDone {
+		t.Errorf("the journal is %+v", j)
 	}
+	m.wantLink("1.1.0")
 }
 
+// A warden of another version than the one in place is a reason to switch; one
+// that names none, or cannot be asked, is not, and the latter is said.
+//
 //gate:slow several installs in one test, each recording and fsyncing its steps; the time follows the host's load
-func TestARestartThatFailedIsMadeByTheNextInstall(t *testing.T) {
+func TestARerunSwitchesOnlyWhereAnotherVersionIsKnownToRun(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
-	m.warden.version = "1.0.0"
-	m.mustRun()
-	m.setSelf("nestbox program, build 2")
 	m.cfg.Version = "1.1.0"
-	m.sh.fail[restartCall] = errors.New("no bus")
-	if err := m.run(); err == nil {
-		t.Fatal("a failed restart was not reported")
-	}
-	delete(m.sh.fail, restartCall)
 	m.mustRun()
-	m.wantRestarts("after the next install", 2)
+	for _, c := range []struct {
+		runs     string
+		switches bool
+	}{{"1.1.0", false}, {"", false}, {"devel", false}, {"1.0.0", true}, {"1.2.0", true}} {
+		m.clearJournal()
+		m.warden.version = c.runs
+		m.mustRun()
+		j := m.journal()
+		if (j != nil) != c.switches || j != nil && (j.From != c.runs || j.To != "1.1.0") {
+			t.Errorf("while %q runs: the journal is %+v", c.runs, j)
+		}
+	}
+	m.clearJournal()
+	for _, c := range []struct {
+		err  error
+		says string
+	}{{errors.New("no answer"), "no answer"}, {api.ErrNoWarden, "the warden is not answering yet"}} {
+		w := &failingWarden{err: c.err}
+		m.cfg.Warden = w
+		m.mustRun()
+		if m.journal() != nil {
+			t.Errorf("%v: a switch was made", c.err)
+		}
+		if want := "nestbox is already installed. The entry's state is unknown: " + c.says + ".\n"; m.out.String() != want {
+			t.Errorf("the output is %q, want %q", m.out, want)
+		}
+		contains(t, m.warn.String(), "It is not known which nestbox version runs. If it is an earlier one, 1.1.0 runs from the "+
+			"system service's next start, such as after a restart of this host.")
+		if n := w.calls.Load(); n != 1 {
+			t.Errorf("the warden was asked %d times", n)
+		}
+	}
+	if n := m.sh.count(restartCall); n != 0 {
+		t.Errorf("%d restarts of the system service", n)
+	}
 }
 
 // apartPlatform is a platform whose restart from inside is ask.
@@ -87,42 +91,24 @@ type apartPlatform struct {
 
 func (p apartPlatform) RestartApart(context.Context) error { return p.ask() }
 
-//gate:slow several installs in one test, each recording and fsyncing its steps; the time follows the host's load
 func TestARestartFromInsideThatCouldNotBeAskedForIsAskedForAgain(t *testing.T) {
 	t.Parallel()
-	m := upgradeStopped(t)
+	m := placed(t, layout.Linux)
+	m.warden.begin = nil
 	m.cfg.Environ = append(m.cfg.Environ, serviceRoleEnv+"=folder")
 	asked, answer := 0, errors.New("cannot ask")
 	m.cfg.Platform = apartPlatform{m.cfg.Platform, func() error { asked++; return answer }}
-	if err := m.run(); err == nil {
-		t.Fatal("a restart that could not be asked for was not reported")
+	if _, err := m.change(); err == nil || !strings.Contains(err.Error(), "cannot ask") {
+		t.Fatalf("a restart that could not be asked for was not reported: %v", err)
 	}
 	answer = nil
-	m.mustRun()
+	if ended, err := m.change(); err != nil || !ended {
+		t.Fatal(ended, err)
+	}
 	if asked != 2 {
 		t.Fatalf("the restart was asked for %d times, want 2", asked)
 	}
-}
-
-//gate:slow several installs in one test, each recording and fsyncing its steps; the time follows the host's load
-func TestAnInstallThatCannotReadTheRunningVersionSaysSoAndDoesNotRestart(t *testing.T) {
-	t.Parallel()
-	m := upgradeStopped(t)
-	for _, c := range []struct {
-		err  error
-		says string
-	}{{errors.New("no answer"), "no answer"}, {api.ErrNoWarden, "the warden is not answering yet"}} {
-		w := &failingWarden{err: c.err}
-		m.cfg.Warden = w
-		m.mustRun()
-		m.wantRestarts("with no answer", 0)
-		if want := "nestbox is already installed. The entry's state is unknown: " + c.says + ".\n"; m.out.String() != want {
-			t.Errorf("the output is %q, want %q", m.out, want)
-		}
-		contains(t, m.warn.String(), "It is not known which nestbox version runs. If it is an earlier one, 1.1.0 runs from the "+
-			"system service's next start, such as after a restart of this host.")
-		if n := w.calls.Load(); n != 1 {
-			t.Errorf("the warden was asked %d times", n)
-		}
+	if j := m.journal(); j.Driver != nil || j.Result != nil {
+		t.Errorf("the switch is not left to the keeper: %+v", j)
 	}
 }

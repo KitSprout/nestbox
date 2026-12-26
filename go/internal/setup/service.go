@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"nestbox/internal/layout"
-	"nestbox/internal/releases"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
@@ -147,12 +146,16 @@ func runSystemService(ctx context.Context, st *state) error {
 	return nil
 }
 
-// restartIfChanged restarts the system service when it ran before this install and
-// the executable bin/nestbox names changed, so the new keeper and warden take
-// over, or when an install before this one changed it and stopped before its
-// restart; a system service that was not running started with the new executable.
-func restartIfChanged(ctx context.Context, st *state) error {
-	if !st.wasRunning || !st.binChanged && !st.runsOlder(ctx) {
+// afterSystemService follows the switch of versions that the keeper goes on with
+// that this step started. Where no version was in place though the system service ran, it
+// restarts the system service, so that the new keeper and warden take over; a
+// change of the version is a switch (changeVersion).
+func afterSystemService(ctx context.Context, st *state) error {
+	if id := st.pending; id != "" {
+		st.pending, st.byItself = "", false
+		return st.follow(ctx, id)
+	}
+	if !st.wasRunning || !st.binChanged {
 		return nil
 	}
 	if st.cfg.insideService() {
@@ -168,23 +171,6 @@ func restartIfChanged(ctx context.Context, st *state) error {
 	}
 	st.restarted = true
 	return nil
-}
-
-// runsOlder says whether the running warden is of an earlier version than this
-// install. One that cannot be asked counts as not, and install says so at its
-// end.
-func (st *state) runsOlder(ctx context.Context) bool {
-	if st.cfg.Warden == nil {
-		return false
-	}
-	v, err := st.status(ctx)
-	if err != nil {
-		st.cfg.Log.WarnErr("install.restart", err, "the running nestbox version could not be read; no restart for it")
-		st.unread = err
-		return false
-	}
-	runs := v.Host.Version
-	return releases.ValidVersion(runs) && releases.ValidVersion(st.cfg.Version) && releases.Compare(runs, st.cfg.Version) < 0
 }
 
 // restartApart asks for the restart of an install inside the system service,

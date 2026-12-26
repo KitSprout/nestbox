@@ -27,7 +27,8 @@ import (
 
 // Install is the role "nestbox install": it runs the install steps of this
 // host and returns 0 when they are finished, 1 when one failed or the
-// run was interrupted, 2 for a usage error. The command line is read like
+// run was interrupted, 2 for a usage error, 4 when the version is in place and
+// the warden does not answer. The command line is read like
 // every command's; only the steps print their own progress lines.
 func Install(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runCLIWith(stdin, append([]string{"install"}, args...), stdout, stderr)
@@ -82,10 +83,8 @@ func setupStream(w io.Writer, str textfmt.Stream) io.Writer {
 func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.SetupOptions) (int, error) {
 	switch name {
 	case "install":
-		if err := setup.Run(ctx, cfg); err != nil {
-			return api.ExitError, err
-		}
-		return 0, nil
+		report, err := setup.Run(ctx, cfg)
+		return report.Exit, err
 	case "plugin full", "plugin off":
 		if err := setup.HandPlugin(ctx, cfg, name == "plugin full"); err != nil {
 			if errors.Is(err, setup.ErrNoTerminal) {

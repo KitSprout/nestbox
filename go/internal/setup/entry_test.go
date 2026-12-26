@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"runtime"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/layout"
 )
 
@@ -183,13 +185,12 @@ func TestTheEntryIsNotAskedAgainOnceSetupIsComplete(t *testing.T) {
 	}
 }
 
-// A rerun that put a new program in place restarts the running system service; the
-// new warden takes a while to answer and the entry to come back. Install
-// waits for the entry as a first install does, and says it is online only
-// once it is; the first install's next step is not offered again.
+// After a switch of versions the new warden takes a while to answer and the
+// entry to come back: install says it is online only once it is, and does not
+// offer the first install's next step again.
 //
 //gate:slow two installs in one test, each recording and fsyncing its steps; the time follows the host's load
-func TestARerunThatRestartsTheSystemServiceWaitsForTheEntryBeforeItSaysItIsOnline(t *testing.T) {
+func TestAnInstallThatChangesTheVersionWaitsForTheEntryBeforeItSaysItIsOnline(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
@@ -199,36 +200,35 @@ func TestARerunThatRestartsTheSystemServiceWaitsForTheEntryBeforeItSaysItIsOnlin
 	defer advanceWhileBlocked(m, m.warden.looked(), entryPollInterval)()
 	m.mustRun()
 	if n := m.warden.asked(); n < 4 {
-		t.Fatalf("install asked the warden %d times; it did not wait for the restarted entry", n)
+		t.Fatalf("install asked the warden %d times; it did not wait for the entry", n)
 	}
 	out := m.out.String() + m.warn.String()
-	contains(t, out, "Restarting the system service to run the new program")
+	contains(t, out, "Waiting for the services to come online: entry.")
 	contains(t, out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
 	if strings.Contains(out, "Next: nestbox add") {
 		t.Errorf("a rerun offers the first install's next step:\n%s", out)
 	}
 }
 
-// The same rerun whose entry does not come back within the wait ends as a
-// first install's does: with the step's error, and no line saying it is
-// online.
+// A warden that does not answer after the switch leaves the version in place
+// and is an error with the exit code of its own.
 //
 //gate:slow two installs in one test, each recording and fsyncing its steps; the time follows the host's load
-func TestARerunWhoseRestartedEntryStaysOfflineFailsTheEntryStep(t *testing.T) {
+func TestAnInstallAfterWhichTheWardenDoesNotAnswerSaysSo(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	m.setSelf("nestbox program, build 2")
-	m.cfg.AddWait = 10 * time.Second
 	m.warden = &fakeWarden{states: []string{"no warden"}}
 	m.cfg.Warden = m.warden
-	stop := advanceWhileBlocked(m, m.warden.looked(), entryPollInterval)
-	err := m.run()
+	stop := advanceWhileBlocked(m, m.warden.looked(), 10*entryPollInterval)
+	m.out.Reset()
+	report, err := Run(context.Background(), m.cfg)
 	stop()
-	if err == nil || !strings.Contains(err.Error(), "not online within 10s") {
-		t.Fatalf("the rerun ended with %v", err)
+	if err == nil || !strings.Contains(err.Error(), "nestbox 1.0.0 is in place but does not run") || report.Exit != api.ExitWardenDown {
+		t.Fatalf("install ended with %v, exit %d", err, report.Exit)
 	}
 	if strings.Contains(m.out.String(), "is online") {
-		t.Fatalf("the rerun said the entry is online:\n%s", m.out)
+		t.Fatalf("install said the entry is online:\n%s", m.out)
 	}
 }

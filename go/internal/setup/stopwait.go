@@ -76,10 +76,7 @@ func (st *state) stillRunning(ctx context.Context, ps installProcs) ([]string, e
 	default:
 		release()
 	}
-	procs := st.cfg.Procs
-	if procs == nil {
-		procs = proc.System()
-	}
+	procs := st.procs()
 	if w := ps.warden; w != nil && proc.Alive(procs, w.PID, w.Start) {
 		left = append(left, fmt.Sprintf("the warden (pid %d)", w.PID))
 	}

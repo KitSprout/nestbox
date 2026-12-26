@@ -57,7 +57,7 @@ func runLogin(ctx context.Context, st *state) error {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case err != nil || code == "":
-		return errors.New("no login code was entered; run nestbox install again")
+		return errNoLogin
 	}
 	if _, err := sess.Code(ctx, logx.Secret(code)); err != nil {
 		return fmt.Errorf("the login did not go through (%v); run nestbox install again to try another code", loginReason(err))
@@ -72,6 +72,9 @@ func runLogin(ctx context.Context, st *state) error {
 	fmt.Fprintln(st.out, "Logged in to Claude")
 	return nil
 }
+
+// errNoLogin: the login that install needs was not made.
+var errNoLogin = errors.New("no login code was entered; run nestbox install again")
 
 // loginReason names what went wrong without anything the login printed.
 func loginReason(err error) string {

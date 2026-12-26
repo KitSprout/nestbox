@@ -23,6 +23,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,6 +36,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
 
@@ -57,6 +59,13 @@ type Platform interface {
 	// OtherInstall is the other install whose definition file the loaded
 	// system service of this install's name came from; nil when none.
 	OtherInstall(ctx context.Context) (*sysservice.OtherInstall, error)
+	// Stop unloads the system service and leaves its definition, by which
+	// Start loads it again.
+	Stop(ctx context.Context) error
+	Start(ctx context.Context) error
+	// Supervised says that a package's own supervisor starts nestbox after
+	// install.
+	Supervised() bool
 	// RestartApart asks for the system service's restart from a process
 	// inside it, without waiting for it.
 	RestartApart(ctx context.Context) error
@@ -133,10 +142,24 @@ type Config struct {
 	// nothing is written, and the warden writes it at its start.
 	WriteMarket func(lay layout.Layout, version string) error
 
-	// Procs is the process table uninstall reads to see that this install's
-	// warden and services have ended; nil: the system's.
+	// Forms looks at the forms of the data stored on this host, before another
+	// version than the one in place is installed; nil: the data fits.
+	Forms func(ctx context.Context) (DataForms, error)
+	// SetSize is how many bytes the copy of the stored data holds that is made
+	// before a conversion; nil: free space is not checked.
+	SetSize func(ctx context.Context) (int64, error)
+	// FreeSpace is the free space of the disk that holds path; nil: the
+	// system's answer.
+	FreeSpace func(path string) (int64, error)
+	// CheckExtensions names the installed extensions that this version cannot
+	// run; nil: none is named.
+	CheckExtensions func(ctx context.Context) ([]switchlog.Extension, error)
+
+	// Procs is the process table install and uninstall read to see that this
+	// install's warden and services have ended, and who drives a switch of
+	// versions; nil: the system's.
 	Procs proc.Proc
-	// StopWait is how long uninstall waits for the system service and this
+	// StopWait is how long they wait for the system service and this
 	// install's processes to end; 0: stopWait.
 	StopWait time.Duration
 
@@ -153,9 +176,21 @@ type state struct {
 	out   io.Writer
 	warn  io.Writer
 
-	// binChanged: this run made bin/nestbox name other bytes than before, so
-	// a running keeper must restart to run them.
+	report Report
+
+	// binChanged: this run placed the first version beside a system service
+	// that ran, so a running keeper must restart to run it.
 	binChanged bool
+	// switched: this run changed the version in place; wereOnline are the
+	// folders whose service was online before.
+	switched   bool
+	wereOnline []string
+	// pending is the switch that the keeper goes on with once the step of the
+	// system service has started it.
+	pending string
+	// byItself: this process drives the switch, not the keeper.
+	byItself bool
+	said     map[string]bool // the stages of the switch already said
 	// wasRunning: the system service was loaded before the system service step.
 	wasRunning bool
 	// restarted: this run restarted the system service, so the entry is waited for
@@ -242,16 +277,18 @@ func steps() []step {
 		{name: stepClaude, text: "downloading and verifying Claude Code", run: runClaude, skip: claudeInPlace},
 		{name: stepLogin, text: "checking the login", run: runLogin, always: true},
 		{name: stepSystemService, text: "registering nestbox's system service and starting it", run: runSystemService,
-			skip: systemServiceInPlace, after: restartIfChanged},
+			skip: systemServiceInPlace, after: afterSystemService},
 		{name: stepEntry, text: "bringing the host entry online", run: runEntry, skip: entryUnchanged},
 		{name: stepShortcut, text: "linking the nestbox command", run: runShortcut, always: true},
 	}
 }
 
-// Run installs nestbox on this host, step by step. A failed step ends it
-// with an error that names the step and says to run install again; the steps
-// finished before are recorded and skipped then.
-func Run(ctx context.Context, cfg Config) (err error) {
+// Run installs nestbox on this host. Where another version is in place, it
+// switches to this one first; the steps then follow as a rerun's. A failed step
+// ends it with an error that names the step and says to run install again; the
+// steps finished before are recorded and skipped then. The report is filled
+// whether it failed or not.
+func Run(ctx context.Context, cfg Config) (Report, error) {
 	if cfg.Out == nil {
 		cfg.Out = io.Discard
 	}
@@ -261,15 +298,29 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	if cfg.Clock == nil {
 		cfg.Clock = clock.Real()
 	}
-	lay := cfg.Layout
+	st := &state{cfg: cfg, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
+	st.report = Report{Version: cfg.Version}
+	err := st.install(ctx)
+	if err != nil {
+		if st.report.failed(err); st.report.Log != "" {
+			st.showLog(st.report.Log)
+		}
+	}
+	return st.report, err
+}
+
+func (st *state) install(ctx context.Context) (err error) {
+	lay := st.cfg.Layout
 	if err := lay.CheckSocket(); err != nil {
 		return err
 	}
-	if err := notAnotherInstalls(ctx, cfg, toInstallApart); err != nil {
+	if err := notAnotherInstalls(ctx, st.cfg, toInstallApart); err != nil {
 		return err
 	}
-	entry, err := chooseEntry(cfg)
-	if err != nil {
+	entry, err := chooseEntry(st.cfg)
+	var unread *recordsUnread
+	later := errors.As(err, &unread) // chosen once the version has changed
+	if err != nil && !later {
 		return err
 	}
 	for _, dir := range lay.Dirs() {
@@ -277,15 +328,28 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			return fmt.Errorf("creating the data location failed: %w", err)
 		}
 	}
-	if cfg.Log == nil {
+	if st.cfg.Log == nil {
 		// install's own log file, so a failure that scrolled off the screen
 		// can still be read and a diagnostic bundle can include it
-		if sink, err := logx.OpenFile(lay.InstallLog(), cfg.Clock, installLogBytes); err == nil {
+		if sink, err := logx.OpenFile(lay.InstallLog(), st.cfg.Clock, installLogBytes); err == nil {
 			defer sink.Close()
-			cfg.Log = logx.New(sink, cfg.Clock, nil, "setup")
+			st.cfg.Log = logx.New(sink, st.cfg.Clock, nil, "setup")
 		}
 	}
+	cfg := st.cfg
 	cfg.Log.Info("install.start", "install started", "version", cfg.Version, "data", lay.Data)
+	ended, err := st.changeVersion(ctx)
+	if sw := (*SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || !sw.InPlace && !sw.Half) {
+		return interrupted(steps()[0])
+	}
+	if err != nil || ended {
+		return err
+	}
+	if later {
+		if entry, err = chooseEntry(cfg); err != nil {
+			return err
+		}
+	}
 	db, err := store.Open(lay, store.Options{Reader: cfg.Reader, Version: cfg.Version, Clock: cfg.Clock, Log: cfg.Log,
 		SettingsMayPrecede: true})
 	if older := (*store.OlderError)(nil); errors.As(err, &older) {
@@ -301,7 +365,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	if err := db.Migrate(Module()); err != nil {
 		return fmt.Errorf("preparing the database failed: %w", err)
 	}
-	st := &state{cfg: cfg, rec: records{db: db, clk: cfg.Clock}, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
+	st.rec = records{db: db, clk: cfg.Clock}
 	if err := st.setUpEntry(ctx, entry); err != nil {
 		return fmt.Errorf("setting up the entry's working folder failed: %w", err)
 	}
@@ -312,7 +376,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		if err := st.runStep(ctx, s); err != nil {
 			cfg.Log.Error("install.step", err, "an install step failed", "step", s.name, "result", "failed")
 			if ctx.Err() != nil {
-				return fmt.Errorf("install was interrupted at the step \"%s\"; run nestbox install again, steps already done are skipped", s.text)
+				return interrupted(s)
+			}
+			if sw := (*SwitchError)(nil); errors.As(err, &sw) {
+				return err
 			}
 			return stoppedAt(s, err)
 		}
@@ -330,22 +397,39 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}()
 	// The result goes to standard output; progress and hint lines to
 	// standard error.
+	end := func(outcome, line string) {
+		st.report.Outcome, st.report.Message = outcome, line
+		fmt.Fprintln(st.out, line)
+		fmt.Fprint(st.warn, st.hint)
+	}
 	if !st.ran && said.n == 0 && told.n == 0 {
 		// A rerun that found every step done says so, and how the entry is.
-		fmt.Fprintf(st.out, "nestbox is already installed. %s\n", st.entryLine(ctx))
-		fmt.Fprint(st.warn, st.hint)
+		end(OutcomeAlreadyInstalled, "nestbox is already installed. "+st.entryLine(ctx))
 		return nil
 	}
-	if st.unread != nil {
-		fmt.Fprintf(st.out, "nestbox is installed. %s\n", st.entryLine(ctx))
-		fmt.Fprint(st.warn, st.hint)
+	if st.switched {
+		left, err := st.waitOnline(ctx, st.wereOnline)
+		switch {
+		case ctx.Err() != nil:
+			return interrupted(steps()[0])
+		case err != nil:
+			return &SwitchError{From: st.report.From, To: cfg.Version, Stage: switchlog.StageStart, Code: switchlog.CodeStartFailed,
+				Reason: "the warden does not answer: " + err.Error(), InPlace: true, Log: lay.KeeperLog(), err: err}
+		case len(left) > 0:
+			st.report.NotOnline = left
+			end(OutcomeInstalled, notOnlineLine(left))
+			return nil
+		}
+	}
+	if st.unread != nil || st.switched && !slices.Contains(st.wereOnline, entryShort) {
+		end(OutcomeInstalled, "nestbox is installed. "+st.entryLine(ctx))
 		return nil
 	}
 	// The entry starts with no session, so the app shows it only as a folder of
 	// this computer.
-	fmt.Fprintf(st.out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, %s.\n",
-		filepath.Base(st.cfg.Layout.Entry))
-	fmt.Fprint(st.warn, st.hint)
+	st.report.Entry = stateOnline
+	end(OutcomeInstalled, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, "+
+		filepath.Base(st.cfg.Layout.Entry)+".")
 	if st.firstEntry {
 		runAs := st.runAs
 		if runAs == "" {
@@ -354,6 +438,11 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		fmt.Fprintf(st.warn, "Next: %s add <path>\n", runAs)
 	}
 	return nil
+}
+
+// interrupted is the error of an install that was ended at a step.
+func interrupted(s step) error {
+	return fmt.Errorf("install was interrupted at the step \"%s\"; run nestbox install again, steps already done are skipped", s.text)
 }
 
 // recoveryWarning is install's line for a database it found missing or
@@ -405,6 +494,9 @@ func (st *state) entryLine(ctx context.Context) string {
 		return "The entry's state is unknown: " + st.unread.Error() + "."
 	}
 	state, reason, err := st.entryState(ctx)
+	if err == nil {
+		st.report.Entry = state
+	}
 	switch {
 	case err != nil:
 		return "The entry's state is unknown: " + err.Error() + "."
