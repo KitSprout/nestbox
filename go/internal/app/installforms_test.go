@@ -110,6 +110,9 @@ func TestTheSizeOfTheCopyIsKnownBefore(t *testing.T) {
 // unknown.
 func TestInstallRefusesFormsThatCannotBeRead(t *testing.T) {
 	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root writes and reads where the mode forbids it")
+	}
 	lay := form1Location(t)
 	if err := os.Chmod(lay.DB(), 0); err != nil {
 		t.Fatal(err)

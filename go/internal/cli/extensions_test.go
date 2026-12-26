@@ -417,6 +417,9 @@ func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 }
 
 func TestARemovalThatFailsHasTheServiceItStoppedStartedAgain(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes and reads where the mode forbids it")
+	}
 	env := demo(t, nil)
 	writeExtension(t, env.Layout.Home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})

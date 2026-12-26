@@ -582,6 +582,9 @@ func TestFollowingSaysWhatTheSwitchWaitsForAndEndsWhereAStageDoesNot(t *testing.
 // The journal cannot be written: nothing is stopped or changed.
 func TestASwitchThatCannotBeRecordedIsNotBegun(t *testing.T) {
 	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root writes and reads where the mode forbids it")
+	}
 	m := placed(t, layout.Linux)
 	m.cfg.Version = "1.0.0" // the same number, another file
 	state := filepath.Dir(m.lay.SwitchJournal())

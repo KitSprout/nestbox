@@ -1,4 +1,4 @@
-package setup
+package switchlog
 
 import (
 	"context"
@@ -13,52 +13,52 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
-	"nestbox/internal/switchlog"
 )
 
 // What the driver of a switch runs of the new version's program.
 const (
-	saveData    = "backup"
-	convertData = "convert"
+	SaveData    = "backup"
+	ConvertData = "convert"
 )
 
-// childOutputWait is how long the output of an ended child is still read, for
+// outputWait is how long the output of an ended child is still read, for
 // one whose own child keeps it open.
-const childOutputWait = 2 * time.Second
+const outputWait = 2 * time.Second
 
-// switchChild is one run of `nestbox switch backup` or `nestbox switch
+// Command is one run of `nestbox switch backup` or `nestbox switch
 // convert`, by the contract that two versions of nestbox keep with each
 // other: the program of the version that is placed, in the data location, in
 // a process group of its own, with a pipe as its input on which nothing comes
-// and whose other end only this process holds, so that the child ends when its
+// and whose other end only this process holds, so that the command ends when its
 // driver does. Exit 0 is done; anything else, and no end within the limit, is
 // a failure.
-type switchChild struct {
-	exe     string // the placed executable
-	what    string // saveData or convertData
-	journal string // the journal's absolute path
-	dir     string // the data location
-	env     []string
-	clk     clock.Clock
-	// said gets each line the child writes on either stream.
-	said func(line string)
+type Command struct {
+	Exe     string // the placed executable
+	What    string // SaveData or ConvertData
+	Journal string // the journal's absolute path
+	Dir     string // the data location
+	Env     []string
+	Clock   clock.Clock
+	// Said gets each line the command writes on either stream.
+	Said func(line string)
 }
 
-// run runs the child to its end. The error of one that failed ends in the last
+// Run runs the command to its end; it is ended with its group when ctx ends or
+// the limit has passed. The error of one that failed ends in the last
 // line of its error output.
-func (c switchChild) run(ctx context.Context) error {
+func (c Command) Run(ctx context.Context) error {
 	in, hold, err := os.Pipe()
 	if err != nil {
 		return err
 	}
 	defer hold.Close()
-	cmd := exec.Command(c.exe, "switch", c.what, "--journal", c.journal)
-	cmd.Dir, cmd.Env, cmd.Stdin = c.dir, c.env, in
-	out, errOut := &lineWriter{said: c.said}, &lineWriter{said: c.said}
+	cmd := exec.Command(c.Exe, "switch", c.What, "--journal", c.Journal)
+	cmd.Dir, cmd.Env, cmd.Stdin = c.Dir, c.Env, in
+	out, errOut := &lineWriter{said: c.Said}, &lineWriter{said: c.Said}
 	cmd.Stdout, cmd.Stderr = out, errOut
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.WaitDelay = childOutputWait
-	limit := c.clk.NewTimer(switchlog.ConvertLimit) // it counts from before the start
+	cmd.WaitDelay = outputWait
+	limit := c.Clock.NewTimer(ConvertLimit) // it counts from before the start
 	defer limit.Stop()
 	err = cmd.Start()
 	in.Close()
@@ -72,7 +72,7 @@ func (c switchChild) run(ctx context.Context) error {
 	case <-limit.C():
 		c.kill(cmd)
 		<-ended
-		err = fmt.Errorf("it did not end within %d minutes", int(switchlog.ConvertLimit/time.Minute))
+		err = fmt.Errorf("it did not end within %d minutes", int(ConvertLimit/time.Minute))
 	case <-ctx.Done():
 		c.kill(cmd)
 		<-ended
@@ -95,19 +95,19 @@ func (c switchChild) run(ctx context.Context) error {
 	return err
 }
 
-// errSignalled: a signal that this process did not send ended the child, as
+// errSignalled: a signal that this process did not send ended the command, as
 // when the host shuts down. It says nothing against the version.
 var errSignalled = errors.New("it was ended by a signal")
 
-// childCode is the code of a switch whose child failed with err.
-func childCode(err error) string {
+// RunCode is the code of a switch whose command failed with err.
+func RunCode(err error) string {
 	if errors.Is(err, errSignalled) {
-		return switchlog.CodeCutOff
+		return CodeCutOff
 	}
-	return switchlog.CodeOf(err.Error())
+	return CodeOf(err.Error())
 }
 
-func (c switchChild) kill(cmd *exec.Cmd) { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+func (c Command) kill(cmd *exec.Cmd) { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
 // lineWriter gives on what is written to it line by line and keeps the last.
 type lineWriter struct {

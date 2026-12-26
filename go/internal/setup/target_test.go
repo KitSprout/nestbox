@@ -88,7 +88,7 @@ func target(does string, args []string) error {
 		return fmt.Errorf("the journal is at %s, driven by %v", j.Stage, j.Driver)
 	}
 	set := lay.BackupSet(j.Set)
-	if what == saveData {
+	if what == switchlog.SaveData {
 		stored := filepath.Join(set, "files", "config", "host.toml")
 		if err := os.MkdirAll(filepath.Dir(stored), 0o700); err != nil {
 			return err

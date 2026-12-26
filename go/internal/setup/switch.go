@@ -690,14 +690,14 @@ func (st *state) drive(ctx context.Context, j *switchlog.Journal) error {
 		return st.goBack(ctx, j, "", fmt.Errorf("stopping nestbox: %w", err))
 	}
 	if j.Stage == switchlog.StageBackup {
-		if err := st.runChild(ctx, j, saveData); err != nil {
-			return st.goBack(ctx, j, childCode(err), err)
+		if err := st.runChild(ctx, j, switchlog.SaveData); err != nil {
+			return st.goBack(ctx, j, switchlog.RunCode(err), err)
 		}
 		if err := st.nextStage(ctx, j, switchlog.StageConvert); err != nil {
 			return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
 		}
-		if err := st.runChild(ctx, j, convertData); err != nil {
-			return st.goBack(ctx, j, childCode(err), err)
+		if err := st.runChild(ctx, j, switchlog.ConvertData); err != nil {
+			return st.goBack(ctx, j, switchlog.RunCode(err), err)
 		}
 		if err := st.nextStage(ctx, j, switchlog.StageKeeper); err != nil {
 			return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
@@ -734,12 +734,12 @@ func (st *state) nextStage(ctx context.Context, j *switchlog.Journal, stage stri
 func (st *state) runChild(ctx context.Context, j *switchlog.Journal, what string) error {
 	lay := st.cfg.Layout
 	log := st.cfg.Log.WithCID(j.ID)
-	err := switchChild{exe: lay.NestboxExe(j.To), what: what, journal: lay.SwitchJournal(), dir: lay.Data, env: st.cfg.Environ,
-		clk: st.cfg.Clock, said: func(line string) {
+	err := switchlog.Command{Exe: lay.NestboxExe(j.To), What: what, Journal: lay.SwitchJournal(), Dir: lay.Data, Env: st.cfg.Environ,
+		Clock: st.cfg.Clock, Said: func(line string) {
 			log.Info("switch.child", "the new version's program said a line", "command", what, "line", line)
-		}}.run(ctx)
+		}}.Run(ctx)
 	if err != nil {
-		log.Error("switch.child", logx.Code(err, childCode(err)), "a step of the switch failed", "command", what)
+		log.Error("switch.child", logx.Code(err, switchlog.RunCode(err)), "a step of the switch failed", "command", what)
 	}
 	return err
 }

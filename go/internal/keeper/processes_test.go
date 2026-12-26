@@ -114,7 +114,7 @@ func TestTheListOfProcessesFollowsThem(t *testing.T) {
 	a := h.startAll("1", shSpec("a", sleepy))[0]
 	names := func(pid int) bool {
 		for _, p := range readProcesses(l.KeeperFile()) {
-			if p.PID == pid && p.Run != "" && p.PGID > 1 {
+			if p.PID == pid && p.Run != "" && p.PGID > 0 { // in a container the group can be 1
 				return true
 			}
 		}
