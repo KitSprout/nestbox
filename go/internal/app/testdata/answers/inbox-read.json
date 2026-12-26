@@ -6,7 +6,9 @@
   "source": {
     "type": "session",
     "id": "cse_1",
-    "address": "studio/entry/1"
+    "address": "studio/entry/1",
+    "via": null,
+    "person": null
   },
   "target": {
     "type": "folder",
@@ -31,6 +33,7 @@
     "cse_gone"
   ],
   "target_removed": false,
+  "remote": null,
   "history": [
     {
       "at": "2026-12-31T09:00:00Z",

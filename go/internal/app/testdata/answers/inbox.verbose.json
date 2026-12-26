@@ -1,16 +1,108 @@
 {
   "schema": 2,
   "host": "studio",
-  "total": 3,
+  "total": 5,
   "truncated": false,
   "rows": [
+    {
+      "id": "msg-4",
+      "kind": "message",
+      "source": {
+        "type": "session",
+        "id": "cse_2",
+        "address": "studio/web/1",
+        "via": null,
+        "person": null
+      },
+      "target": {
+        "type": "person",
+        "address": "person:amy/docs"
+      },
+      "body": "Lunch?",
+      "created_at": "2026-12-31T09:30:00Z",
+      "reply_to": null,
+      "labels": [],
+      "expires_at": null,
+      "source_msg_id": null,
+      "handling": null,
+      "ended": null,
+      "state": "done",
+      "state_changed_at": "2026-12-31T09:30:01Z",
+      "claimed_by": null,
+      "claimed_at": null,
+      "read_by": [],
+      "target_removed": false,
+      "remote": {
+        "state": "delivered",
+        "at": "2026-12-31T09:31:00Z",
+        "note": "on her phone"
+      },
+      "history": [],
+      "from": "studio/web/1",
+      "from_title": null,
+      "to": "person:amy/docs",
+      "text": "Lunch?",
+      "next": null,
+      "held": null,
+      "held_until": null,
+      "text_truncated": false
+    },
+    {
+      "id": "msg-3",
+      "kind": "message",
+      "source": {
+        "type": "person",
+        "id": "amy",
+        "address": "person:amy",
+        "via": "relay",
+        "person": {
+          "name": "amy",
+          "account_id": null,
+          "title": "Amy",
+          "mail": null,
+          "device": "laptop",
+          "host": null,
+          "sent_at": null
+        }
+      },
+      "target": {
+        "type": "folder",
+        "address": "studio/docs"
+      },
+      "body": "The report is ready.",
+      "created_at": "2026-12-31T09:20:00Z",
+      "reply_to": null,
+      "labels": [],
+      "expires_at": null,
+      "source_msg_id": "srv-9",
+      "handling": null,
+      "ended": null,
+      "state": "unread",
+      "state_changed_at": "2026-12-31T09:20:00Z",
+      "claimed_by": null,
+      "claimed_at": null,
+      "read_by": [],
+      "target_removed": false,
+      "remote": null,
+      "history": [],
+      "from": "person:amy",
+      "from_title": "Amy (via relay, laptop)",
+      "to": "studio/docs",
+      "text": "The report is ready.",
+      "next": null,
+      "held": null,
+      "held_until": null,
+      "text_truncated": false
+    },
     {
       "id": "evt-9",
       "kind": "event",
       "source": {
         "type": "nestbox",
         "id": null,
-        "address": null
+        "address": null,
+        "via": null,
+        "person": null
       },
       "target": {
         "type": "host",
@@ -30,6 +122,7 @@
       "claimed_at": null,
       "read_by": [],
       "target_removed": false,
+      "remote": null,
       "history": [],
       "from": "nestbox",
       "from_title": null,
@@ -46,7 +139,9 @@
       "source": {
         "type": "extension",
         "id": "notes",
-        "address": "extension:notes"
+        "address": "extension:notes",
+        "via": null,
+        "person": null
       },
       "target": {
         "type": "session",
@@ -66,6 +161,7 @@
       "claimed_at": null,
       "read_by": [],
       "target_removed": false,
+      "remote": null,
       "history": [],
       "from": "extension:notes",
       "from_title": null,
@@ -85,7 +181,9 @@
       "source": {
         "type": "session",
         "id": "cse_1",
-        "address": "studio/entry/1"
+        "address": "studio/entry/1",
+        "via": null,
+        "person": null
       },
       "target": {
         "type": "folder",
@@ -110,6 +208,7 @@
         "cse_gone"
       ],
       "target_removed": false,
+      "remote": null,
       "history": [
         {
           "at": "2026-12-31T09:00:00Z",

@@ -21,6 +21,9 @@ type Source struct {
 	// Folder is the short name of the session's folder; not part of
 	// the format, kept for the sending scope and the rules.
 	Folder string `json:"-"`
+	// Via and Person are given in the answers only, from the message's own.
+	Via    *string `json:"via,omitempty" doc:"for a message from a person, the inbox extension that brought it in; null for any other"`
+	Person *Person `json:"person,omitempty" doc:"for a message from a person: name, account_id, title, mail, device, host and sent_at, as the inbox extension gave them, null where not given; null for any other message"`
 }
 
 // Target is whom a message is for: a session, a folder, the host, or
@@ -57,9 +60,9 @@ type Message struct {
 	Ended *Ended `json:"ended,omitempty" doc:"for the kind status: how the extension's own message, named by reply_to, ended; for the kind state, the state the message named by reply_to has now"`
 	// Via is the inbox extension that brought the message in from a person,
 	// or carries it to one; "" for any other.
-	Via string `json:"via,omitempty" doc:"the inbox extension that brought the message in from a person or carries it to one"`
+	Via string `json:"via,omitempty" doc:"-"`
 	// Person is who wrote a message an inbox extension brought in.
-	Person *Person `json:"person,omitempty" doc:"for a message from a person: name, account_id, title, mail, device, host and sent_at, as the inbox extension gave them"`
+	Person *Person `json:"person,omitempty" doc:"-"`
 }
 
 // Person is who wrote a message from elsewhere, as the inbox extension that
@@ -223,6 +226,10 @@ func (r Row) forAnswer() answerRow {
 	}
 	for i, s := range r.Steps {
 		r.Steps[i].By = name(s.By)
+	}
+	if r.Source.Type == SourcePerson {
+		via := r.Via
+		r.Source.Via, r.Source.Person = &via, r.Person
 	}
 	if r.Kind == KindEvent && r.State == string(events.Resolved) {
 		r.State = "closed"

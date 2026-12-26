@@ -599,7 +599,7 @@ func (*Module) Declare(d *decl.Decl) {
 					{Head: "NEXT", Field: "next.what", After: "next.at", Words: map[string]string{extension.NextTurn: "next turn", extension.NextSession: "new session"}}, {Head: "FROM", Field: "from", Key: true},
 					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "CLAIMED BY", Field: "claimed_by", Key: true},
 					{Head: "TEXT", Field: "text", Sentence: true}}}},
-		decl.Command{Name: "inbox targets", JSON: TargetsReply{}, Brief: "list whom a session can write to",
+		decl.Command{Name: "inbox targets", JSON: TargetsReply{}, Schema: 2, Brief: "list whom a session can write to",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox targets", Doc: "List this host's folders and the people each inbox extension reaches."},
 			},

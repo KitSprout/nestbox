@@ -184,7 +184,7 @@ func capTable() []capForm {
 		{name: "inbox", runs: join(both("inbox"), levels("inbox", "--all"),
 			both("inbox", "--folder", "web", "--state", "unread"),
 			both("inbox", "--since", "1d", "--until", "1h"), both("inbox", "--from", "person:amy"), []capRun{plain("inbox", "-q")})},
-		{name: "inbox targets", runs: join(both("inbox", "targets"))},
+		{name: "inbox targets", runs: join(both("inbox", "targets"), []capRun{plain("inbox", "targets", "--json", "--fields", "target,kind")})},
 		{name: "inbox read", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead} }),
 			lazy(func(s *capStage) []string { return []string{"inbox", "read", s.msgRead, "--json"} }),
