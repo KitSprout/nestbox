@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -184,13 +185,28 @@ func saveState(path string, st State) error {
 }
 
 // ReadState is the keeper's state as its files hold it, for whoever has to do
-// without the keeper or the warden: its own file, else that of the first form.
+// without the keeper or the warden: that of the version bin/nestbox names, in
+// whose place the other counts only when it is missing.
 func ReadState(lay layout.Layout) (State, error) {
-	if _, err := os.Lstat(lay.KeeperFile()); !errors.Is(err, fs.ErrNotExist) {
+	older := wroteOlderFile(linkedVersion(lay))
+	if _, err := os.Lstat(lay.KeeperFile()); !older && !errors.Is(err, fs.ErrNotExist) {
 		return loadState(lay.KeeperFile())
 	}
-	st, _, err := loadOlder(lay.KeeperState())
-	return st, err
+	if st, ok, err := loadOlder(lay.KeeperState()); ok || err != nil {
+		return st, err
+	}
+	return loadState(lay.KeeperFile())
+}
+
+// linkedVersion is the version whose executable bin/nestbox names, "" when it
+// names none.
+func linkedVersion(lay layout.Layout) string {
+	exe, err := os.Readlink(lay.Bin())
+	v := filepath.Base(filepath.Dir(exe))
+	if err != nil || exe != lay.NestboxExe(v) {
+		return ""
+	}
+	return v
 }
 
 // ReadSpecs reads the launch specs the keeper holds, for a command that has to

@@ -101,3 +101,39 @@ func TestTheOlderStateIsTakenOverOnce(t *testing.T) {
 		t.Error("the older file was changed")
 	}
 }
+
+// Who reads the state without the keeper takes the file of the version that
+// bin/nestbox names: the other may be from before that version was gone back to.
+func TestTheStateIsReadFromTheFileOfTheVersionInUse(t *testing.T) {
+	t.Parallel()
+	const older, own = "web", "docs"
+	for name, tc := range map[string]struct {
+		bin  string
+		have []string
+		want string
+	}{
+		"an older version":               {"0.4.1", []string{older, own}, older},
+		"a version with this file":       {"0.5.0", []string{older, own}, own},
+		"a version without a number":     {"dev", []string{older, own}, own},
+		"no link":                        {"", []string{older, own}, own},
+		"an older version, its file out": {"0.4.1", []string{own}, own},
+		"a new version, its file out":    {"0.5.0", []string{older}, older},
+	} {
+		l := newLayout(t)
+		if tc.bin != "" {
+			repoint(t, l.Bin(), l.NestboxExe(tc.bin))
+		}
+		if slices.Contains(tc.have, older) {
+			if err := putFile(l.KeeperState(), olderState); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if slices.Contains(tc.have, own) {
+			writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec(own, "x")}}})
+		}
+		st, err := ReadState(l)
+		if err != nil || len(st.Desired.Specs) != 1 || st.Desired.Specs[0].Folder != tc.want {
+			t.Errorf("%s: read %+v, %v; want that of %s", name, st.Desired.Specs, err, tc.want)
+		}
+	}
+}
