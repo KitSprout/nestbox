@@ -246,12 +246,10 @@ func (k *keeper) save() {
 // endListed ends what run/keeper.json lists as running, whichever version wrote
 // it: this keeper holds the lock, so whoever started it is gone. Only the list
 // is read, which every version keeps as it is, and a process is ended only when
-// it still has the start noted.
+// it still has the start noted; an entry without one names none.
 func (k *keeper) endListed() {
 	for _, p := range readProcesses(k.cfg.Layout.KeeperFile()) {
-		if p.Run != "" {
-			k.endLeftover("listed", "", ProcRef{PID: p.PID, PGID: p.PGID, Run: p.Run})
-		}
+		k.endLeftover("listed", "", ProcRef{PID: p.PID, PGID: p.PGID, Run: p.Run})
 	}
 }
 

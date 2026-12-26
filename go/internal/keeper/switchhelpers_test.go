@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -40,6 +41,7 @@ const (
 	modeFail  = "fail"  // converts half, prints the text as its error output and exits 1
 	modeHang  = "hang"  // converts half, then waits for its standard input to close
 	modeKill  = "kill"  // converts half, then is ended by a signal
+	modeLeave = "leave" // does its work, but leaves a process of its group running
 	modeBlock = "block" // does its work, then puts a folder in the place of the journal
 )
 
@@ -133,6 +135,12 @@ func standIn() int {
 		_ = os.WriteFile(filepath.Join(l.Home, "hangs"), []byte(verb), 0o600)
 		<-gone
 		return 9
+	case modeLeave:
+		rest := exec.Command("/bin/sleep", "30")
+		if err := rest.Start(); err != nil {
+			return refuse(err)
+		}
+		_ = os.WriteFile(filepath.Join(l.Home, "left"), []byte(itoa(rest.Process.Pid)), 0o600)
 	case modeBlock:
 		_ = os.Remove(path)
 		if err := os.MkdirAll(filepath.Join(path, "in the way"), 0o700); err != nil {
