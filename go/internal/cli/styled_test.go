@@ -25,6 +25,7 @@ func runStyled(t *testing.T, out, errStream textfmt.Stream, c console.Client, ar
 }
 
 func TestAStyledTerminalGetsABoldHeaderAlignedColumnsAndKeepsATimeWholeInANarrowWindow(t *testing.T) {
+	t.Parallel()
 	res := runStyled(t, textfmt.Stream{Mode: textfmt.Styled, Width: 30}, textfmt.Stream{}, &rowsClient{n: 2}, "things")
 	lines := strings.Split(strings.TrimRight(res.out, "\n"), "\n")
 	if res.code != 0 || len(lines) != 3 || lines[0] != "\x1b[1mID    STATE  NOTE   CREATED\x1b[22m" {
@@ -40,6 +41,7 @@ func TestAStyledTerminalGetsABoldHeaderAlignedColumnsAndKeepsATimeWholeInANarrow
 }
 
 func TestPlainAsksForPlainTextOnAStyledTerminalForEveryCommand(t *testing.T) {
+	t.Parallel()
 	styled := textfmt.Stream{Mode: textfmt.Styled, Width: 30}
 	for _, args := range [][]string{{"things", "--plain"}, {"things", "show", "t-01", "--plain"}, {"help", "--plain"}, {"things", "--help", "--plain"}} {
 		res := runStyled(t, styled, styled, &rowsClient{n: 2}, args...)
@@ -54,6 +56,7 @@ func TestPlainAsksForPlainTextOnAStyledTerminalForEveryCommand(t *testing.T) {
 }
 
 func TestEachStreamIsStyledOnItsOwnAndAWarningNamesItsSeverity(t *testing.T) {
+	t.Parallel()
 	c := clientFunc(func(req api.Request) (api.Response, error) {
 		r, _ := api.Reply(map[string]any{"things": []any{}})
 		r.Notices = []string{"Claude Code is older than 2.1.321; services were not started."}
@@ -71,6 +74,7 @@ func TestEachStreamIsStyledOnItsOwnAndAWarningNamesItsSeverity(t *testing.T) {
 }
 
 func TestAnErrorAndAUsageErrorAreOneLineEachOnStandardError(t *testing.T) {
+	t.Parallel()
 	res := runStyled(t, textfmt.Stream{}, textfmt.Stream{}, &rowsClient{}, "things", "--nope")
 	if res.code != api.ExitUsage || res.err != "error: unknown option --nope\nUsage: nestbox things [--folder <name>] [--since <t>] [--all] [-v] [--json]\n" {
 		t.Errorf("%+v", res)
@@ -78,6 +82,7 @@ func TestAnErrorAndAUsageErrorAreOneLineEachOnStandardError(t *testing.T) {
 }
 
 func TestHelpIsAnsweredWithoutTheWardenAndHasTheOneSkeleton(t *testing.T) {
+	t.Parallel()
 	c := &rowsClient{}
 	res := runStyled(t, textfmt.Stream{}, textfmt.Stream{}, c, "things", "--help")
 	if res.code != 0 || len(c.reqs) != 0 {
@@ -101,6 +106,7 @@ func TestHelpIsAnsweredWithoutTheWardenAndHasTheOneSkeleton(t *testing.T) {
 // waits for, at a person's terminal only: a session's command, a pipe
 // or --plain gets no such line.
 func TestACommandThatWaitsSaysWhatForOnAPersonsTerminalOnly(t *testing.T) {
+	t.Parallel()
 	c := clientFunc(func(req api.Request) (api.Response, error) { return api.Reply(map[string]any{}) })
 	styled := textfmt.Stream{Mode: textfmt.Styled, Width: 80}
 	if res := runStyled(t, textfmt.Stream{}, styled, c, "things", "run"); !strings.HasPrefix(res.err, "Running the things...\n") {

@@ -38,6 +38,7 @@ func codeDecls() []*decl.Decl {
 }
 
 func TestAnActionWaitingForACodeAsksForItAndSendsItOn(t *testing.T) {
+	t.Parallel()
 	cl := &scripted{replies: map[string]any{
 		"begin":  map[string]string{"text": "open the URL", "code_op": "finish"},
 		"finish": map[string]string{"text": "done"}}}
@@ -56,6 +57,7 @@ func TestAnActionWaitingForACodeAsksForItAndSendsItOn(t *testing.T) {
 }
 
 func TestNoCodeTypedSendsNothing(t *testing.T) {
+	t.Parallel()
 	cl := &scripted{replies: map[string]any{"begin": map[string]string{"text": "open", "code_op": "finish"}}}
 	var out, errb bytes.Buffer
 	code := Run(console.Env{Decls: codeDecls(), Client: cl, Stdin: strings.NewReader("\n"), Stdout: &out, Stderr: &errb,
@@ -66,6 +68,7 @@ func TestNoCodeTypedSendsNothing(t *testing.T) {
 }
 
 func TestNoCodeTypedEndsTheWaitWhenTheReplyNamesHowToEndIt(t *testing.T) {
+	t.Parallel()
 	cl := &scripted{replies: map[string]any{"begin": map[string]string{"text": "open", "code_op": "finish", "cancel_op": "stop"}}}
 	var out, errb bytes.Buffer
 	code := Run(console.Env{Decls: codeDecls(), Client: cl, Stdin: strings.NewReader("\n"), Stdout: &out, Stderr: &errb,
