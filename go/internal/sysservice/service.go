@@ -198,6 +198,10 @@ type backend interface {
 	remove(ctx context.Context) error
 	running(ctx context.Context) (bool, error)
 	restart(ctx context.Context) error
+	// stop unloads the service and leaves its definition; start loads it by
+	// the definition that is there.
+	stop(ctx context.Context) error
+	start(ctx context.Context) error
 	// restartApart asks for a restart that ends the caller, apart from it
 	// and without waiting: an error only when it could not be asked for.
 	restartApart(ctx context.Context) error
@@ -292,6 +296,18 @@ func (m *Manager) Install(ctx context.Context, spec Spec) error { return m.b.ins
 func (m *Manager) Remove(ctx context.Context) error             { return m.b.remove(ctx) }
 func (m *Manager) Running(ctx context.Context) (bool, error)    { return m.b.running(ctx) }
 func (m *Manager) Restart(ctx context.Context) error            { return m.b.restart(ctx) }
+
+// Stop unloads the system service and leaves its definition, so that Start
+// loads it again as it was. It may return while the keeper still stops its
+// services, as Remove does.
+func (m *Manager) Stop(ctx context.Context) error { return m.b.stop(ctx) }
+
+// Start loads the system service by the definition that is there.
+func (m *Manager) Start(ctx context.Context) error { return m.b.start(ctx) }
+
+// Supervised says that a package's own supervisor starts nestbox after the
+// package ran install, so that install does not start it where it did not run.
+func (m *Manager) Supervised() bool { return m.cfg.Env == layout.HAAddon }
 
 // RestartApart restarts the system service from a process inside it, such as
 // a command in one of its sessions: the request is made so that the restart,

@@ -49,10 +49,7 @@ func (s *s6) install(ctx context.Context, spec Spec) error {
 	if err := fsx.WriteFile(s.path(), []byte(s6KeeperFile(spec)), 0o600); err != nil {
 		return err
 	}
-	if out, err := s.cfg.Run(ctx, "s6-svc", "-u", s.cfg.S6Dir); err != nil {
-		return fmt.Errorf("s6-svc -u %s: %v: %s", s.cfg.S6Dir, err, outText(out))
-	}
-	return nil
+	return s.start(ctx)
 }
 
 // running reports whether s6 has the longrun up and wanted up.
@@ -67,9 +64,14 @@ func (s *s6) running(ctx context.Context) (bool, error) {
 	return strings.Join(strings.Fields(string(out)), " ") == "true true", nil
 }
 
-func (s *s6) restart(ctx context.Context) error {
-	if out, err := s.cfg.Run(ctx, "s6-svc", "-r", s.cfg.S6Dir); err != nil {
-		return fmt.Errorf("s6-svc -r %s: %v: %s", s.cfg.S6Dir, err, outText(out))
+func (s *s6) restart(ctx context.Context) error { return s.svc(ctx, "-r") }
+func (s *s6) stop(ctx context.Context) error    { return s.svc(ctx, "-d") }
+func (s *s6) start(ctx context.Context) error   { return s.svc(ctx, "-u") }
+
+// svc sends the longrun one of s6-svc's requests.
+func (s *s6) svc(ctx context.Context, request string) error {
+	if out, err := s.cfg.Run(ctx, "s6-svc", request, s.cfg.S6Dir); err != nil {
+		return fmt.Errorf("s6-svc %s %s: %v: %s", request, s.cfg.S6Dir, err, outText(out))
 	}
 	return nil
 }

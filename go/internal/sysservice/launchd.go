@@ -180,16 +180,25 @@ func (s *launchd) reload(ctx context.Context, _ bool) error {
 // (up to ExitTimeOut): bootout returns before that, at once or with
 // "Operation now in progress". The caller waits for the end.
 func (s *launchd) remove(ctx context.Context) error {
-	out, err := s.cfg.Run(ctx, "launchctl", "bootout", s.target())
-	if err != nil && !strings.Contains(string(out), "No such process") && !strings.Contains(string(out), "Could not find") &&
-		!strings.Contains(string(out), "Operation now in progress") {
-		return fmt.Errorf("launchctl bootout: %v: %s", err, outText(out))
+	if err := s.stop(ctx); err != nil {
+		return err
 	}
 	if err := os.Remove(s.agentPath()); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil
 }
+
+func (s *launchd) stop(ctx context.Context) error {
+	out, err := s.cfg.Run(ctx, "launchctl", "bootout", s.target())
+	if err != nil && !strings.Contains(string(out), "No such process") && !strings.Contains(string(out), "Could not find") &&
+		!strings.Contains(string(out), "Operation now in progress") {
+		return fmt.Errorf("launchctl bootout: %v: %s", err, outText(out))
+	}
+	return nil
+}
+
+func (s *launchd) start(ctx context.Context) error { return s.load(ctx) }
 
 func (s *launchd) bootService() bootService { return boot{s} }
 

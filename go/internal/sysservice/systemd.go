@@ -141,8 +141,15 @@ func (s *systemd) running(ctx context.Context) (bool, error) {
 }
 
 func (s *systemd) restart(ctx context.Context) error {
-	if out, err := s.ctl(ctx, "restart", s.unit()); err != nil {
-		return fmt.Errorf("systemctl --user restart %s: %v: %s", s.unit(), err, outText(out))
+	return s.unitDo(ctx, "restart")
+}
+
+func (s *systemd) stop(ctx context.Context) error  { return s.unitDo(ctx, "stop") }
+func (s *systemd) start(ctx context.Context) error { return s.unitDo(ctx, "start") }
+
+func (s *systemd) unitDo(ctx context.Context, verb string) error {
+	if out, err := s.ctl(ctx, verb, s.unit()); err != nil {
+		return fmt.Errorf("systemctl --user %s %s: %v: %s", verb, s.unit(), err, outText(out))
 	}
 	return nil
 }

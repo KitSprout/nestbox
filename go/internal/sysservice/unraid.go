@@ -92,6 +92,12 @@ func (u *unraid) install(ctx context.Context, spec Spec) error {
 	if err := fsx.WriteFile(u.envPath(), []byte(u.envFile(spec)), 0o600); err != nil {
 		return err
 	}
+	return u.start(ctx)
+}
+
+// start enables the service, which the control script's minute check goes by,
+// and starts the keeper.
+func (u *unraid) start(ctx context.Context) error {
 	if err := fsx.WriteFile(u.enabledPath(), []byte("enabled\n"), 0o644); err != nil {
 		return err
 	}
@@ -148,9 +154,19 @@ func (u *unraid) restartApart(ctx context.Context) error {
 // the keeper.
 func (u *unraid) reload(context.Context, bool) error { return nil }
 
-// remove disables the service first, so that the minute check does not start
-// the keeper again, then stops the keeper and its services.
 func (u *unraid) remove(ctx context.Context) error {
+	if err := u.stop(ctx); err != nil {
+		return err
+	}
+	if err := os.Remove(u.envPath()); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// stop disables the service first, so that the minute check does not start
+// the keeper again, then stops the keeper and its services.
+func (u *unraid) stop(ctx context.Context) error {
 	if err := os.Remove(u.enabledPath()); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -158,9 +174,6 @@ func (u *unraid) remove(ctx context.Context) error {
 		if out, err := u.cfg.Run(ctx, u.ctl(), "stop"); err != nil {
 			return fmt.Errorf("%s stop: %v: %s", u.ctl(), err, outText(out))
 		}
-	}
-	if err := os.Remove(u.envPath()); err != nil && !os.IsNotExist(err) {
-		return err
 	}
 	return nil
 }

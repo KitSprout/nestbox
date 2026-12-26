@@ -282,3 +282,73 @@ func TestPluginNameFromTheEnvironment(t *testing.T) {
 		t.Error("plugin name")
 	}
 }
+
+// Stop and Start leave the definition as it is: a stop that nothing follows
+// is still undone by the next start of the host or of the package.
+func TestStopAndStartOfTheSystemServiceKeepItsDefinition(t *testing.T) {
+	for _, c := range []struct {
+		env         layout.Env
+		stop, start string
+	}{
+		{layout.MacOS, "launchctl bootout user/", "launchctl bootstrap user/"},
+		{layout.Linux, "systemctl --user stop nestbox", "systemctl --user start nestbox"},
+		{layout.HAAddon, "s6-svc -d /run/service/nestbox", "s6-svc -u /run/service/nestbox"},
+	} {
+		m, run, _, _ := newPlatform(t, c.env, "")
+		ctx := context.Background()
+		if err := m.Install(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+		_, file := m.b.definition()
+		want, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run.calls = nil
+		if err := errors.Join(m.Stop(ctx), m.Start(ctx)); err != nil {
+			t.Fatalf("%v: %v", c.env, err)
+		}
+		if len(run.calls) != 2 || !strings.HasPrefix(run.calls[0], c.stop) || !strings.HasPrefix(run.calls[1], c.start) {
+			t.Errorf("%v: calls %v", c.env, run.calls)
+		}
+		if got, err := os.ReadFile(file); err != nil || string(got) != string(want) {
+			t.Errorf("%v: the definition changed: %v", c.env, err)
+		}
+		if m.Supervised() != (c.env == layout.HAAddon) {
+			t.Errorf("%v: supervised is %v", c.env, m.Supervised())
+		}
+	}
+}
+
+// Unraid's control script starts an enabled keeper once a minute, so a
+// stopped one is not enabled until it is started again.
+func TestAStoppedUnraidServiceIsNotEnabledUntilItsStart(t *testing.T) {
+	m, run, _, root := newPlatform(t, layout.Unraid, "nestbox")
+	ctl := unraidCtl(root, "nestbox")
+	if err := os.MkdirAll(filepath.Dir(ctl), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ctl, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := m.Install(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	env, enabled := unraidFiles(root, "nestbox")
+	if err := m.Stop(ctx); err != nil || !run.has(ctl+" stop") {
+		t.Fatalf("%v, calls %v", err, run.calls)
+	}
+	if _, err := os.Stat(enabled); !os.IsNotExist(err) {
+		t.Error("the stopped service is still enabled")
+	}
+	if _, err := os.Stat(env); err != nil {
+		t.Errorf("the definition is gone: %v", err)
+	}
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(enabled); err != nil {
+		t.Errorf("the started service is not enabled: %v", err)
+	}
+}
