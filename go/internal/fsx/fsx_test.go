@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -406,4 +407,34 @@ func TestWritesThatWaitForTheDisk(t *testing.T) {
 	if b, err := os.ReadFile(path); err != nil || string(b) != "x" {
 		t.Errorf("%q, %v", b, err)
 	}
+}
+
+// A program started while the lock is held has the lock's file open until it
+// runs; the lock goes all the same when it is let go.
+func TestALockGoesAlthoughItsFileIsOpenElsewhere(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	release, err := TryLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fds []int
+	for fd := 3; fd < 256; fd++ { // the lock's file, as a fork would hold it
+		var a, b syscall.Stat_t
+		if syscall.Fstat(fd, &a) == nil && syscall.Stat(path, &b) == nil && a.Ino == b.Ino && a.Dev == b.Dev {
+			if d, err := syscall.Dup(fd); err == nil {
+				fds = append(fds, d)
+				defer syscall.Close(d)
+			}
+			break
+		}
+	}
+	if len(fds) == 0 {
+		t.Fatal("the lock's file is not among the open ones")
+	}
+	release()
+	again, err := TryLock(path)
+	if err != nil {
+		t.Fatalf("after it was let go: %v", err)
+	}
+	again()
 }

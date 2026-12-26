@@ -291,7 +291,10 @@ func TryLock(path string) (release func(), err error) {
 		}
 		return nil, err
 	}
-	return func() { f.Close() }, nil // closing the only descriptor lets the lock go
+	// A program that is being started at this moment holds the file open too, for
+	// as long as it has not begun to run; so closing it alone would let the lock
+	// go only then.
+	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
 }
 
 // LockWithin is TryLock tried again for up to d while the lock is held. A
