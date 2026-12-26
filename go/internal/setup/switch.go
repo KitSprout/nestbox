@@ -243,7 +243,7 @@ func (st *state) begin(ctx context.Context, from string, own bool) (*switchlog.J
 	}
 	now := st.cfg.Clock.Now()
 	j := &switchlog.Journal{ID: switchlog.NewID(now, st.cfg.Version), Caller: switchlog.CallerInstall, Kind: kind, From: from,
-		To: st.cfg.Version, OnFailure: switchlog.OnFailureReport, Extensions: st.report.Extensions, AskedBy: st.asker()}
+		To: st.cfg.Version, OnFailure: switchlog.OnFailureReport, Extensions: st.report.Extensions, AskedBy: st.asker(ctx)}
 	stage := switchlog.StageKeeper
 	if kind == switchlog.KindConversion {
 		stage = switchlog.StageBackup
@@ -269,14 +269,45 @@ func (st *state) record(j *switchlog.Journal) error {
 	return switchlog.Write(st.cfg.Layout.SwitchJournal(), j)
 }
 
-func (st *state) asker() *switchlog.Asker {
+// asker is who runs install. Which session it is the warden says; without its
+// answer only the kind is known.
+func (st *state) asker(ctx context.Context) *switchlog.Asker {
 	switch {
 	case st.cfg.insideService():
-		return &switchlog.Asker{Type: switchlog.AskedBySession}
+		a := &switchlog.Asker{Type: switchlog.AskedBySession}
+		if err := st.whoami(ctx, a); err != nil {
+			st.cfg.Log.WarnErr("switch.asker", err, "the warden did not say which session runs install")
+		}
+		return a
 	case st.cfg.Terminal:
 		return &switchlog.Asker{Type: switchlog.AskedByTerminal}
 	}
 	return &switchlog.Asker{Type: switchlog.AskedByProgram}
+}
+
+// whoami fills in the session of the caller as the warden knows it.
+func (st *state) whoami(ctx context.Context, a *switchlog.Asker) error {
+	if st.cfg.Warden == nil {
+		return api.ErrNoWarden
+	}
+	req, err := api.NewRequest("whoami", "install", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := st.cfg.Warden.Call(ctx, req)
+	if err != nil {
+		return err
+	}
+	var me struct {
+		ID      string `json:"id"`
+		Folder  string `json:"folder"`
+		Address string `json:"address"`
+	}
+	if err := resp.DecodeData(&me); err != nil {
+		return err
+	}
+	a.Folder, a.Session, a.Address = me.Folder, me.ID, me.Address
+	return nil
 }
 
 // checkHost finds which kind of switch this version needs on this host, and
@@ -379,7 +410,9 @@ func (st *state) claudeSize() int64 {
 // offer asks the warden to hand the switch to the keeper. It is false without
 // an error where the warden or the keeper does not know the request or did not
 // answer it, and no keeper took the switch. A refusal is written into the
-// journal as its result.
+// journal as its result. While the warden runs a job that may not be cut
+// short, nothing is handed on: the switch goes back to its check, which waits
+// for the job's end, and is offered again.
 func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, err error) {
 	req, err := api.NewRequest(opSwitchBegin, "install", switchArgs{Journal: st.cfg.Layout.SwitchJournal()})
 	if err != nil {
@@ -387,6 +420,7 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 	}
 	req.TTY = st.cfg.Terminal
 	began := st.cfg.Clock.Now()
+	stage, waits := j.Stage, ""
 	for {
 		resp, err := st.cfg.Warden.Call(ctx, req)
 		switch {
@@ -397,6 +431,11 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 			// cut its answer off.
 			st.cfg.Log.WarnErr("switch.begin", err, "the warden did not answer the request to begin the switch")
 			return st.taken(ctx, j)
+		case resp.OK && resp.WaitingFor != "":
+			if err := st.waitFor(ctx, j, stage, resp.WaitingFor, &waits); err != nil {
+				return false, err
+			}
+			continue
 		case resp.OK:
 			return true, nil
 		}
@@ -420,6 +459,44 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 		st.putBefore(j.From)
 		return false, st.refusal(j.Stage, refused.Code, refused)
 	}
+}
+
+// waitFor puts the switch j, which was to begin with stage, back into its
+// check for a moment, since job runs and may not be cut short, and says so
+// once. While it stands there nothing takes it up, whatever starts or ends.
+func (st *state) waitFor(ctx context.Context, j *switchlog.Journal, stage, job string, said *string) error {
+	self := switchlog.Self(st.procs())
+	delete(j.Since, stage)
+	j.Begin(switchlog.StageCheck, st.cfg.Clock.Now())
+	j.Driver, j.WaitingFor = &self, &switchlog.Waiting{What: job}
+	if err := st.record(j); err != nil {
+		return st.unrecorded(j, err)
+	}
+	if w := waitWords(j); w != *said {
+		*said = w
+		fmt.Fprintln(st.warn, w)
+	}
+	if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
+		j.End(switchlog.OutcomeFailed, switchlog.CodeCancelled, "", st.cfg.Clock.Now())
+		if rerr := st.record(j); rerr != nil {
+			st.cfg.Log.WarnErr("switch.journal", rerr, "the end of the switch could not be written into the journal")
+		}
+		st.putBefore(j.From)
+		return err
+	}
+	j.Begin(stage, st.cfg.Clock.Now())
+	j.Driver = nil
+	if err := st.record(j); err != nil {
+		return st.unrecorded(j, err)
+	}
+	return nil
+}
+
+// unrecorded is a switch whose next step could not be written down: it is not
+// begun.
+func (st *state) unrecorded(j *switchlog.Journal, err error) error {
+	st.putBefore(j.From)
+	return st.refusal(j.Stage, switchlog.CodeNotRecorded, fmt.Errorf("the journal of the switch could not be written: %w", err))
 }
 
 // taken waits a moment for a keeper to take the switch j, which nobody drives.
@@ -659,7 +736,7 @@ func (st *state) registered() bool {
 // handedOn is the result of an install in a session: the service it runs in
 // restarts with the switch.
 func (st *state) handedOn(j *switchlog.Journal) {
-	st.result(j, "nestbox %s is placed. The services now restart to run it; the result follows in this session.", j.To)
+	st.result(j, "nestbox %s is in place. The services restart now; the result follows in this session.", j.To)
 }
 
 // result prints the last line of an install that ends when it hands the switch

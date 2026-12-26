@@ -250,15 +250,21 @@ func notOnline(v statusView, folders []string) []NotOnline {
 
 // notOnlineLine says which services are not online after a switch.
 func notOnlineLine(left []NotOnline) string {
-	var b strings.Builder
-	for _, n := range left {
-		who := n.Folder
-		if who == entryShort {
-			who = "The entry"
+	who := make([]string, len(left))
+	for i, n := range left {
+		name, why := n.Folder, n.Reason
+		if name == entryShort {
+			name = "the entry"
 		}
-		fmt.Fprintf(&b, " %s is not online: %s.", who, n.Reason)
+		// By itself "exit 1" reads as the end of this command.
+		if code, ok := strings.CutPrefix(why, "exit "); ok {
+			why = "its service ended with exit code " + code
+		} else if sig, ok := strings.CutPrefix(why, "signal "); ok {
+			why = "its service was ended by the signal " + sig
+		}
+		who[i] = name + " (" + why + ")"
 	}
-	return "nestbox is installed." + b.String()
+	return "nestbox is installed. Not online: " + strings.Join(who, ", ") + "."
 }
 
 // entryShort is the short name of the host's entry in the status.

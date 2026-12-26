@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -401,7 +402,7 @@ func TestAnInstallFromASessionHandsTheSwitchOnAndEnds(t *testing.T) {
 	if ended, err := m.change(); err != nil || !ended {
 		t.Fatal(ended, err)
 	}
-	if m.out.String() != "nestbox 1.1.0 is placed. The services now restart to run it; the result follows in this session.\n" {
+	if m.out.String() != "nestbox 1.1.0 is in place. The services restart now; the result follows in this session.\n" {
 		t.Errorf("the output is %q", m.out)
 	}
 	// No warden answers: the restart is asked for, and the keeper that starts
@@ -504,7 +505,7 @@ func TestAServiceThatDoesNotComeOnlineAfterTheSwitchIsNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := notOnlineLine(left); got != "nestbox is installed. web is not online: exit 1. docs is not online: starting." {
+	if got := notOnlineLine(left); got != "nestbox is installed. Not online: web (its service ended with exit code 1), docs (starting)." {
 		t.Errorf("install says %q", got)
 	}
 }
@@ -650,4 +651,91 @@ func TestAnInstallOfAnotherVersionAfterAnUninstallStartsItOnceTheLoginIsThere(t 
 	m.wantResult(switchlog.OutcomeDone, switchlog.StageDone, "")
 	m.wantLink("1.1.0")
 	contains(t, m.out.String(), "nestbox is installed. The entry is online in the Claude app")
+}
+
+// jobWarden runs a job that may not be cut short when the switch is first
+// offered, and knows the session that asks.
+type jobWarden struct {
+	*fakeWarden
+	jobs []string // the answers to the first offers, "" none
+	look func()   // runs once an offer was answered with a job and install waits
+}
+
+func (w *jobWarden) Call(ctx context.Context, req api.Request) (api.Response, error) {
+	switch {
+	case req.Op == "whoami":
+		return api.Reply(map[string]any{"id": "6f0c1f0e", "folder": "web", "address": "mini/web/2", "title": nil})
+	case req.Op == opSwitchBegin && len(w.jobs) > 0:
+		job := w.jobs[0]
+		w.jobs = w.jobs[1:]
+		go w.look()
+		r, err := api.Reply(nil)
+		r.WaitingFor = job
+		return r, err
+	}
+	return w.fakeWarden.Call(ctx, req)
+}
+
+// untilWaiting returns once install sleeps on the test's clock.
+func (m *host) untilWaiting() {
+	for m.clk.Waiters() == 0 {
+		runtime.Gosched()
+	}
+}
+
+func TestAJobThatMayNotBeCutShortIsWaitedFor(t *testing.T) {
+	t.Parallel()
+	m := placed(t, layout.Linux)
+	w := &jobWarden{fakeWarden: m.warden, jobs: []string{"backup", "backup", "login_renewal"}}
+	m.cfg.Warden = w
+	w.look = func() {
+		m.untilWaiting()
+		// A keeper that starts now passes the switch over.
+		if j := m.journal(); j.Stage != switchlog.StageCheck || j.Driver == nil || j.WaitingFor == nil || j.Changed() {
+			t.Errorf("while it waits the journal holds %+v", j)
+		}
+		m.clk.Advance(entryPollInterval)
+	}
+	takes := m.warden.begin
+	m.warden.begin = func() *api.Error {
+		if j := m.journal(); j.Stage != switchlog.StageKeeper || j.Driver != nil || j.WaitingFor != nil {
+			t.Errorf("the keeper is given %+v", j)
+		}
+		return takes()
+	}
+	if ended, err := m.change(); ended || err != nil {
+		t.Fatal(ended, err)
+	}
+	m.wantLink("1.1.0")
+	said := m.warn.String()
+	if strings.Count(said, "Waiting for the backup to end.") != 1 || strings.Count(said, "Waiting for the login renewal to end.") != 1 {
+		t.Errorf("install says %q", said)
+	}
+}
+
+func TestAnInstallEndedWhileItWaitsForAJobChangesNothing(t *testing.T) {
+	t.Parallel()
+	m := placed(t, layout.Linux)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.cfg.Warden = &jobWarden{fakeWarden: m.warden, jobs: []string{"backup"}, look: func() { m.untilWaiting(); cancel() }}
+	if _, _, err := m.changing(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	m.wantResult(switchlog.OutcomeFailed, switchlog.StageCheck, switchlog.CodeCancelled)
+	m.wantLink("1.0.0")
+}
+
+func TestTheJournalNamesTheSessionThatAsked(t *testing.T) {
+	t.Parallel()
+	m := placed(t, layout.Linux)
+	m.cfg.Environ = append(m.cfg.Environ, serviceRoleEnv+"=folder")
+	m.warden.begin = func() *api.Error { return nil }
+	m.cfg.Warden = &jobWarden{fakeWarden: m.warden}
+	if _, err := m.change(); err != nil {
+		t.Fatal(err)
+	}
+	if a := m.journal().AskedBy; a == nil || a.Type != switchlog.AskedBySession || a.Folder != "web" || a.Session != "6f0c1f0e" || a.Address != "mini/web/2" {
+		t.Errorf("asked by %+v", a)
+	}
 }
