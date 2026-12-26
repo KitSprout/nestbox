@@ -73,6 +73,8 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `reply` | action | inbox | Reply to a message this session was sent or handled; the reply goes to the sender's inbox, linked to it. |
 | `sent_status` | query | inbox | Give the state of the messages this session sent. |
 | `extension_caller` | tool | extensions | Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action. |
+| `extension_service_stop` | action | extensions | Stop an extension's background service and answer once it has ended, before an update copies or swaps its data; the update's end starts it again. |
+| `extension_service_lines` | query | extensions | Answer the last lines an extension's running background service printed. |
 | `report` | query | reports | Make the report of this host from a time on, as an extension is given it. |
 | `report_send` | action | reports | Give an extension whose report is on the report of a period once, and answer how that ended; its interval goes on as it was. |
 | `report_tried` | query | reports | Answer how the last try to give an extension its report ended, once none is under way. |

@@ -18,6 +18,17 @@ func steps(r *console.Run) extension.Steps {
 	return extension.Steps{Lay: r.Env.Layout, Clock: r.Env.Clock, Host: host(r), Environ: r.Env.Environ(), Out: r.Env.Stderr}
 }
 
+// stopService stops the background service of the extension name and waits
+// for its end; an error says it may still run.
+func stopService(r *console.Run) func(name string) error {
+	return func(name string) error {
+		if e := ask(r, extension.OpServiceStop, extension.ServiceArgs{Extension: name}, nil); e != nil {
+			return fmt.Errorf("its background service could not be stopped: %s", strings.TrimSuffix(e.Message, "."))
+		}
+		return nil
+	}
+}
+
 // fetch gets a version of the extension at address, the highest when
 // version is "", and checks it; nil, with the reason in the report, when it
 // cannot be fetched.
@@ -108,7 +119,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			if err := extension.SaveSending(r.Env.Layout, r.Env.Clock, name, s); err != nil {
 				return "", failure("%s was not changed: %v", name, err)
 			}
-			defer tellWarden(r, name) // once it is prepared, below
+			defer told(r, name, x.Manifest.Service != nil) // once it is prepared, below
 		}
 		if x.Manifest.Messages == nil && x.Record.Messages != nil {
 			if _, e := messagesReady(r, name, "changed"); e != nil {
@@ -120,7 +131,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			if err := extension.DropSending(r.Env.Layout, r.Env.Clock, name); err != nil {
 				return "", failure("%s was not changed: %v", name, err)
 			}
-			defer tellWarden(r, name)
+			defer told(r, name, x.Manifest.Service != nil)
 		}
 		if m := x.Manifest.Messages; m != nil {
 			s := x.Record.Sending()
@@ -131,6 +142,9 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		}
 		if x.Manifest.Report != nil && x.Record.Report == nil {
 			said += fmt.Sprintf("; run 'nestbox extensions set %s' to choose whether it gets a report of this host", name)
+		}
+		if x.Manifest.Service != nil {
+			defer told(r, name, true) // its service starts again with what is in the folder now
 		}
 		if len(x.Manifest.Environment) == 0 {
 			return said + ".", nil
@@ -151,8 +165,8 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			to = f.Version
 		}
 		if f != nil && to == from && x.Problem == extension.EnvMissing && x.Manifest != nil {
-			if x.Record.Messages != nil || x.Record.Report != nil {
-				defer tellWarden(r, name)
+			if x.Record.Messages != nil || x.Record.Report != nil || x.Manifest.Service != nil {
+				defer told(r, name, x.Manifest.Service != nil)
 			}
 			return prepareAgain(r, x, fmt.Sprintf("%s is up to date (version %s)", name, from))
 		}
@@ -185,10 +199,15 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		return r.Cancelled(), nil
 	}
 	rec.Report = chosen(a, x.Record.Report, r.Env.Clock.Now())
-	if had || has || x.Record.Report != nil || rec.Report != nil {
-		defer tellWarden(r, name) // also after a failure: a message tried meanwhile waits
+	service := x.Manifest != nil && x.Manifest.Service != nil || rep.Manifest.Service != nil
+	if had || has || x.Record.Report != nil || rec.Report != nil || service {
+		defer told(r, name, service) // also after a failure: a message tried meanwhile waits, a service stopped starts
 	}
-	if err := steps(r).Update(name, rec, rep.Manifest, from, f); err != nil {
+	st := steps(r)
+	if x.Manifest != nil && x.Manifest.Service != nil {
+		st.BeforeData = stopService(r)
+	}
+	if err := st.Update(name, rec, rep.Manifest, from, f); err != nil {
 		var np *extension.NotPrepared
 		if errors.As(err, &np) {
 			return "", failure("%s stays at version %s: version %s: %s", name, from, to, err.Error())
@@ -246,6 +265,9 @@ func askNew(r *console.Run, x *extension.Installed, m *extension.Manifest, versi
 	r.Prose().Heading(fmt.Sprintf("%s %s adds", x.Name, version))
 	if m.Report != nil && x.Record.Report == nil {
 		sayReport(r, m.Report.Proposed())
+	}
+	if extask.GainsService(x, m) {
+		r.Prose().Line(2, 4, extask.ServiceText)
 	}
 	ask := asker(r, dir)
 	ask.Gains = true

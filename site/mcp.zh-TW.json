@@ -51,6 +51,18 @@
     "en": "Hand an inbox message over to another folder or session.",
     "to": "把一則收件夾訊息交給另一個資料夾或對話。"
   },
+  "inbox_reply/doc": {
+    "en": "Reply to an inbox message this session was sent or handled; the reply reaches the sender's inbox.",
+    "to": "回覆這個對話收到或處理過的收件夾訊息；回覆送到寄件者的收件夾。"
+  },
+  "inbox_send/doc": {
+    "en": "Send a message to another session, folder or extension on this host and learn whether the receiver subscribes.",
+    "to": "傳訊息給這台主機上的另一個對話、資料夾或擴充功能，並得知對方有沒有訂閱。"
+  },
+  "inbox_sent_status/doc": {
+    "en": "Show the state of the messages this session sent: unread, read or claimed by whom, done with its reply, or refused.",
+    "to": "顯示這個對話送出的訊息狀態：未讀、已讀或被誰認領、已完成並回覆，或被拒絕。"
+  },
   "inbox_subscribe/doc": {
     "en": "Subscribe this session to inbox messages or events, beside its folder's subscription, when the user asks.",
     "to": "在你要求時，讓這個對話在資料夾的訂閱之外，另外訂閱收件夾訊息或事件。"
@@ -111,10 +123,6 @@
     "en": "Start renewing the host's Claude login and get the URL to log in at in a browser.",
     "to": "開始更新主機的 Claude 登入，取得要在瀏覽器開啟的登入網址。"
   },
-  "reply/doc": {
-    "en": "Reply to an inbox message this session was sent or handled; the reply reaches the sender's inbox.",
-    "to": "回覆這個對話收到或處理過的收件夾訊息；回覆送到寄件者的收件夾。"
-  },
   "restart_folder/doc": {
     "en": "Restart a folder's service, by default this session's folder, once it is idle or at once with now; with all, restarts the warden, then every folder's service, this session's folder last.",
     "to": "重新啟動資料夾的服務，預設是這個對話的資料夾；等它閒置，或 now 立刻；all 先重啟 warden，再重啟每個資料夾的服務，這個對話的資料夾最後。"
@@ -122,14 +130,6 @@
   "search_sessions/doc": {
     "en": "Search the sessions of this host, ended, archived and removed folders' ones included, by folder, time of last signal, state and title words.",
     "to": "搜尋這台主機的對話，含已結束、已封存與已移除資料夾的；可依資料夾、最後訊號時間、狀態與標題字詞。"
-  },
-  "send/doc": {
-    "en": "Send a message to another session, folder or extension on this host and learn whether the receiver subscribes.",
-    "to": "傳訊息給這台主機上的另一個對話、資料夾或擴充功能，並得知對方有沒有訂閱。"
-  },
-  "sent_status/doc": {
-    "en": "Show the state of the messages this session sent: unread, read or claimed by whom, done with its reply, or refused.",
-    "to": "顯示這個對話送出的訊息狀態：未讀、已讀或被誰認領、已完成並回覆，或被拒絕。"
   },
   "sessions_history/doc": {
     "en": "List the sessions history, newest first: each session's state, model and context use over time, optionally by address_or_id, folder, since, until and limit.",

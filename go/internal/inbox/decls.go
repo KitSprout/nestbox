@@ -402,7 +402,7 @@ func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("inbox", "The host's inbox: messages for its folders and sessions.")
-	d.Key(keyCapacity, keyFinishedRetention, keyClaimWarn, keyUnreadWarn, question.After, keyRate, keyMaxBody, keySenderOnly,
+	d.Key(keyCapacity, keyFinishedRetention, keyClaimWarn, keyUnreadWarn, question.After, question.AutomaticAfter, keyRate, keyMaxBody, keySenderOnly,
 		keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyUntargeted, keyDispatch)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)
 	d.Op(
@@ -464,7 +464,7 @@ func (*Module) Declare(d *decl.Decl) {
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","description":"With all: the most rows, 30 without it, 0 for every row."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
-	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, at (a time of day), when and do.","items":{}}}}`)
+	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, at (a time of day), when (turn, start, auto or ask), every (15m, 30m or 1h, with auto or ask) and do.","items":{}}}}`)
 	d.Tool(
 		decl.Tool{Name: ToolList, Op: OpList, Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema,
 			Description: "List the inbox's unhandled messages for this folder, or another folder's, with their ids, senders and first words."},
@@ -496,7 +496,9 @@ func (*Module) Declare(d *decl.Decl) {
 				"NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a " +
 				"conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a " +
 				"subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` " +
-				"with a time, it is handed to an extension's program. " +
+				"with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` " +
+				"brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a " +
+				"line under the list says so. " +
 				"It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is " +
 				"open again. A message an extension could not take is " +
 				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
@@ -511,6 +513,8 @@ func (*Module) Declare(d *decl.Decl) {
 				{Name: "since", Value: "time", Doc: "only messages received from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only messages received up to this time or this long ago"}},
 			List: &decl.List{Rows: "messages", Key: "id", Limit: listCut, CutWith: []string{"all"}, Empty: "No messages.",
+				Footer:     "A folder started 20 turns by itself in the last hour: <id> and the like come in at your next turn there, or once the hour has passed (held_until in --json).",
+				FooterWhen: map[string]string{"held": "hourly_limit"},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state", Words: map[string]string{"resolved": "closed"}},
 					{Head: "NEXT", Field: "next.what", After: "next.at", Words: map[string]string{extension.NextTurn: "next turn", extension.NextSession: "new session"}}, {Head: "FROM", Field: "from", Key: true},
 					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "CLAIMED BY", Field: "claimed_by", Key: true},

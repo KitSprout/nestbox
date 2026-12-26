@@ -50,7 +50,7 @@ func TestAMessageToAnExtensionIsHandedToItsProgramWhichAnswersTheSession(t *test
 	}
 	hookAs(t, session, pids["web"], "SessionStart", "local-web")
 	sent := func(body string) string {
-		return reMsg.FindString(tool("send", map[string]any{"to": "extension:ci", "body": body}))
+		return reMsg.FindString(tool("inbox_send", map[string]any{"to": "extension:ci", "text": body}))
 	}
 	first := sent("main")
 	if !within(commandTime, func() bool { return m.inboxState(first) == "done" }) {

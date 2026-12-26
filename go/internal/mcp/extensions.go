@@ -42,7 +42,7 @@ func (s *server) installed() []*extension.Installed {
 
 // sendTool is the tool that sends a message, whose description names the
 // extensions that take messages.
-const sendTool = "send"
+const sendTool = "inbox_send"
 
 // receivers is what the send tool's description says of the extensions that
 // take messages; "" when none does.

@@ -243,6 +243,13 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].report.taken_at` | time or null | by default | when the last one was taken |
 | `rows[].report.next_at` | time or null | by default | when the next one is due, or tried again |
 | `rows[].report.reason` | text or null | by default | why the last one was not taken; null when it was |
+| `rows[].service` | object or null | by default | its background service; null when it has none |
+| `rows[].service.state` | text | by default | running; starting; restarting, between a run that ended and the next; or off, turned off by hand |
+| `rows[].service.since` | time or null | by default | since when it runs; null while it does not |
+| `rows[].service.last_end` | object or null | by default | how its last run that ended by itself ended; null before any did |
+| `rows[].service.last_end.at` | time | by default | when it ended |
+| `rows[].service.last_end.exit_code` | number or null | by default | its exit code; null when a signal ended it |
+| `rows[].service.last_end.lines` | list of text | `--verbose` | the end of what it printed, at most 1,000 bytes |
 
 ## `nestbox extensions available --json`
 
@@ -453,6 +460,8 @@ List the inbox's unhandled messages and the open action events.
 | `rows[].next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
 | `rows[].next.action` | text | by default | next_turn, new_session, after, expires, retry or queued |
 | `rows[].next.at` | time or null | by default | when, for after, expires and retry |
+| `rows[].held` | text or null | by default | null, or hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed |
+| `rows[].held_until` | time or null | by default | with held: when the hour has passed; else null |
 | `rows[].text_truncated` | true or false | by default | whether text is only the start of body |
 
 ## `nestbox inbox read --json`
@@ -502,6 +511,8 @@ Show one message in full, with its state and history.
 | `next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
 | `next.action` | text | by default | next_turn, new_session, after, expires, retry or queued |
 | `next.at` | time or null | by default | when, for after, expires and retry |
+| `held` | text or null | by default | null, or hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed |
+| `held_until` | time or null | by default | with held: when the hour has passed; else null |
 | `text_truncated` | true or false | by default | whether text is only the start of body |
 | `replies` | list | by default | the replies to it, the earliest first |
 | `replies[].id` | text | by default | the reply |

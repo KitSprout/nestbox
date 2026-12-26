@@ -36,11 +36,15 @@ func TestAnItemThatIsNotInTheFormIsRefusedWithItsNumberAndReason(t *testing.T) {
 		{3, "word or a table"},
 		{map[string]any{"colour": "red"}, `no field "colour"`},
 		{map[string]any{"kind": "news"}, `kind "news"`},
-		{map[string]any{"when": "tomorrow"}, "when is turn or start"},
-		{map[string]any{"when": "schedule"}, "when is turn or start; for a time of day use at"},
-		{map[string]any{"when": "wake"}, "when is turn or start; for a time of day use at"},
-		{map[string]any{"when": map[string]any{"on": "folder_down"}}, "when is turn or start; for a time of day use at"},
-		{map[string]any{"when": 3}, "when is turn or start; for a time of day use at"},
+		{map[string]any{"when": "tomorrow"}, "when is turn, start, auto or ask"},
+		{map[string]any{"when": "schedule"}, "when is turn, start, auto or ask; for a time of day use at"},
+		{map[string]any{"when": "wake"}, "when is turn, start, auto or ask; for a time of day use at"},
+		{map[string]any{"when": map[string]any{"on": "folder_down"}}, "when is turn, start, auto or ask; for a time of day use at"},
+		{map[string]any{"when": 3}, "when is turn, start, auto or ask; for a time of day use at"},
+		{map[string]any{"every": "30m"}, "every goes with when auto or ask"},
+		{map[string]any{"when": "turn", "every": "1h"}, "every goes with when auto or ask"},
+		{map[string]any{"when": "auto", "every": "20m"}, "every is 15m, 30m or 1h"},
+		{map[string]any{"when": "ask", "every": 30}, "every is 15m, 30m or 1h"},
 		{map[string]any{"do": "run"}, "do is deliver or notice"},
 		{map[string]any{"do": 3}, "do is deliver or notice"},
 		{map[string]any{"at": "9:00"}, `at "9:00" is no time of day; write it as "09:00"`},
@@ -265,5 +269,34 @@ func TestTwoItemsMeetWhereTheyCanMatchTheSame(t *testing.T) {
 		if subs[0].Meets(subs[1]) != c.want || subs[1].Meets(subs[0]) != c.want {
 			t.Errorf("%v and %v: want %v", c.a, c.b, c.want)
 		}
+	}
+}
+
+func TestAutoAndAskBringInAtATurnTooAndEveryGathersFromLocalMidnight(t *testing.T) {
+	subs, err := events.ParseSubscriptions([]any{
+		map[string]any{"from": "extension:pigeon", "when": "auto", "every": "30m"},
+		map[string]any{"when": "ask"}, map[string]any{"when": "turn"}, map[string]any{"when": "start"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []bool{true, true, true, false} {
+		if subs[i].AtTurn() != want {
+			t.Errorf("item %d: at a turn %v", i+1, !want)
+		}
+	}
+	zone := time.FixedZone("here", 8*3600)
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 26, h, m, 0, 0, zone) }
+	for _, c := range []struct{ arrival, want time.Time }{
+		{at(14, 5), at(14, 30)}, {at(14, 20), at(14, 30)}, {at(14, 30), at(14, 30)}, {at(23, 50), at(24, 0)},
+	} {
+		if got := subs[0].Moment(c.arrival, zone); !got.Equal(c.want) {
+			t.Errorf("%v: %v, want %v", c.arrival, got, c.want)
+		}
+	}
+	if got := subs[1].Moment(at(14, 5), zone); !got.Equal(at(14, 5)) {
+		t.Errorf("without every: %v", got)
+	}
+	if subs[0].Every != 30*time.Minute || subs[1].Every != 0 {
+		t.Errorf("every: %v, %v", subs[0].Every, subs[1].Every)
 	}
 }

@@ -140,6 +140,10 @@ type Row struct {
 	Text      string `json:"text" doc:"the first words"`
 	// Next is the step planned for it.
 	Next *extension.Next `json:"next" doc:"what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended"`
+	// Held says why a message that would come in by itself waits for the
+	// next turn.
+	Held      string     `json:"held,omitempty" doc:"null, or hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed"`
+	HeldUntil *time.Time `json:"held_until,omitempty" doc:"with held: when the hour has passed; else null"`
 	// Replies are the replies to it; a read gives them.
 	Replies []ReplyRef `json:"replies,omitempty" doc:"-"`
 	// SessionAddresses gives the address of each session the status

@@ -164,14 +164,28 @@ type LaunchSpec struct {
 	SpecID     string        `json:"spec_id"`
 }
 
+// extensionPrefix starts the key of an extension's background service in the
+// keeper, where the folders' services are keyed by their short names: a
+// folder's short name never holds a colon.
+const extensionPrefix = "ext:"
+
+// ExtensionKey is the keeper's key of the background service of the
+// extension name.
+func ExtensionKey(name string) string { return extensionPrefix + name }
+
+// ExtensionOf is the extension whose background service key is; false for a
+// folder's.
+func ExtensionOf(key string) (string, bool) { return strings.CutPrefix(key, extensionPrefix) }
+
 // SpecAt is the spec of the service whose folder holds one of dirs, the
 // deepest one when folders lie inside each other; false when none does. dirs
 // are the ways one place is written: as given, and with its links resolved.
+// An extension's service is no folder's and is passed over.
 func SpecAt(specs []LaunchSpec, dirs ...string) (LaunchSpec, bool) {
 	var best LaunchSpec
 	found := false
 	for _, s := range specs {
-		if s.Cwd == "" {
+		if _, ext := ExtensionOf(s.Folder); s.Cwd == "" || ext {
 			continue
 		}
 		root := filepath.Clean(s.Cwd)
@@ -287,6 +301,44 @@ type Record struct {
 	Kind    string    `json:"kind"`
 	Detail  string    `json:"detail,omitempty"`
 	Version string    `json:"version,omitempty"`
+}
+
+// outputEndBytes is how much of the end of a run's output OutputEnd keeps.
+const outputEndBytes = 1000
+
+// OutputEnd is the end of a run's output in an output message: standard
+// error when it has any, else standard output, at most 1,000 bytes cut at a
+// line. The run is the one of pid, the last one when pid is 0 or not among
+// them; the output of the runs after it is left out.
+func OutputEnd(out Message, pid int) string {
+	stdout, stderr := out.Stdout, out.Stderr
+	if n := len(out.Runs); n > 0 {
+		i := n - 1
+		for j, r := range out.Runs {
+			if pid != 0 && r.PID == pid {
+				i = j
+			}
+		}
+		if i+1 < n {
+			next := out.Runs[i+1]
+			stdout = stdout[:min(max(next.Stdout, 0), len(stdout))]
+			stderr = stderr[:min(max(next.Stderr, 0), len(stderr))]
+		}
+		run := out.Runs[i]
+		stdout = stdout[min(max(run.Stdout, 0), len(stdout)):]
+		stderr = stderr[min(max(run.Stderr, 0), len(stderr)):]
+	}
+	text := strings.TrimSpace(string(stderr))
+	if text == "" {
+		text = strings.TrimSpace(string(stdout))
+	}
+	if len(text) > outputEndBytes {
+		text = text[len(text)-outputEndBytes:]
+		if i := strings.IndexByte(text, '\n'); i >= 0 {
+			text = text[i+1:]
+		}
+	}
+	return text
 }
 
 // Encode returns a message's JSON with V set to this build's protocol

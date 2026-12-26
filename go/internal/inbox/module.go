@@ -71,6 +71,9 @@ type Module struct {
 	host    asking.Host
 	asked   map[string]string
 	answers map[string]bool
+	// delivering is the delivery whose line began each session's turn, for
+	// messages that come in by themselves.
+	delivering map[string]string
 
 	// hand gives the messages for extensions to their programs, with runner.
 	hand   *handover.Service
@@ -159,6 +162,7 @@ func (m *Module) sessionEnded(session string) {
 	delete(m.away, session)
 	delete(m.asked, session)
 	delete(m.answers, session)
+	delete(m.delivering, session)
 	for ext, list := range m.called {
 		m.called[ext] = slices.DeleteFunc(list, func(s string) bool { return s == session })
 	}

@@ -6,13 +6,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
 	"nestbox/internal/extension"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/textfmt"
 )
 
 // extensionDecls are the commands that manage extensions, as their module
@@ -20,10 +23,12 @@ import (
 func extensionDecls() []*decl.Decl {
 	d := decl.New("extensions")
 	d.Command(decl.Command{Name: "extensions check", Synopsis: "nestbox extensions check <path>", Kind: decl.CommandQuery, NoFields: true})
-	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions", Kind: decl.CommandQuery, JSON: extension.Listing{}, Schema: 2,
+	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions [-v]", Kind: decl.CommandQuery, JSON: extension.Listing{}, Schema: 2,
 		Verbose: []string{"rows.docs", "rows.commands.help"}, List: &decl.List{Rows: "extensions",
 			Empty: "No extensions installed.", Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"},
-				{Head: "STATE", Field: "state"}, {Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
+				{Head: "STATE", Field: "state"}, {Head: "SERVICE", Field: "service.state"}, {Head: "REASON", Field: "reason", Sentence: true},
+				{Head: "DESCRIPTION", Field: "description", Text: true}}},
+		Flags: []decl.Flag{{Name: "v", Short: true}}})
 	d.Command(decl.Command{Name: "extensions add", Synopsis: "nestbox extensions add <path> [--as <name>]", Kind: decl.CommandChange,
 		Flags: []decl.Flag{{Name: "as", Value: "name"}}, Cancelled: "Not added."})
 	d.Command(decl.Command{Name: "extensions available", Synopsis: "nestbox extensions available", Kind: decl.CommandQuery,
@@ -257,9 +262,9 @@ func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(data, "kept"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, _ := runDemo(env, "extensions"); code != 0 || out != "NAME  VERSION  STATE  REASON  DESCRIPTION\n"+
-		"demo  1.0.0  problem  \"watch\" is turned off: the field \"stream\" is not known to this version of nestbox; a newer one may know it  show a thing\n"+
-		"demo-two  1.0.0  problem  \"watch\" is turned off: the field \"stream\" is not known to this version of nestbox; a newer one may know it  show a thing\n" {
+	if code, out, _ := runDemo(env, "extensions"); code != 0 || out != "NAME  VERSION  STATE  SERVICE  REASON  DESCRIPTION\n"+
+		"demo  1.0.0  problem  -  \"watch\" is turned off: the field \"stream\" is not known to this version of nestbox; a newer one may know it  show a thing\n"+
+		"demo-two  1.0.0  problem  -  \"watch\" is turned off: the field \"stream\" is not known to this version of nestbox; a newer one may know it  show a thing\n" {
 		t.Errorf("the list: %d\n%s", code, out)
 	}
 	for _, args := range [][]string{{"extensions", "--json"}, {"extensions", "--json", "--verbose"}} {
@@ -318,5 +323,44 @@ func TestExtensionsCheckWarnsOfANameAnotherExtensionHas(t *testing.T) {
 	}
 	if code, _, errOut := runDemo(env, "extensions", "check", "demo"); code != 0 || strings.Contains(errOut, "already installed") {
 		t.Errorf("the folder it runs from: %d %q", code, errOut)
+	}
+}
+
+func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
+	home := t.TempDir()
+	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
+		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runExtension(t, home, "extensions"); code != 0 ||
+		out != "NAME  VERSION  STATE  SERVICE  REASON  DESCRIPTION\npinger  1.0.0  ok  starting  -  keep in touch\n" {
+		t.Errorf("before the warden noted it: %d\n%s", code, out)
+	}
+	code := 1
+	at := time.Date(2026, 12, 20, 1, 2, 0, 0, time.UTC)
+	note := extension.ServiceNote{State: ipc.StateBackoff, Since: at, Ends: extension.ServiceEnds,
+		LastEnd: &extension.ServiceEnd{At: at, ExitCode: &code, Lines: []string{"connecting", "refused: bad token"}}}
+	if err := extension.NoteService(lay, "pinger", note); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runExtension(t, home, "extensions", "-v"); code != 0 ||
+		!strings.Contains(out, "pinger  1.0.0  problem  restarting  its background service keeps ending: refused: bad token  keep in touch\n") ||
+		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" with exit code 1\n  connecting\n  refused: bad token\n") {
+		t.Errorf("-v after it ended: %d\n%s", code, out)
+	}
+	_, out, _ := runExtension(t, home, "extensions", "--json")
+	var l struct{ extension.Listing }
+	if err := json.Unmarshal([]byte(out), &l); err != nil || l.Extensions[0].Service == nil || l.Extensions[0].Service.State != "restarting" ||
+		l.Extensions[0].Service.Since != nil || l.Extensions[0].Service.LastEnd.ExitCode == nil {
+		t.Errorf("as JSON: %v\n%s", err, out)
+	}
+	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")},
+		ServiceOff: true}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runExtension(t, home, "extensions"); code != 0 || !strings.Contains(out, "pinger  1.0.0  ok  off  -  keep in touch\n") {
+		t.Errorf("turned off: %d\n%s", code, out)
 	}
 }

@@ -40,11 +40,24 @@ var After = settings.DurationOrOff("inbox.waiting_notice_after", "off", decl.Hos
 		"not set it yourself; messages that other sessions send there with Claude Code's own tools are then delivered too."),
 	settings.Example("12h", "Be asked about messages that wait once you have been silent for twelve hours."))
 
+// AutomaticAfter is how long the user has been silent in a folder before a
+// subscription with when auto starts a turn there.
+var AutomaticAfter = settings.DurationOrZero("inbox.automatic_after", "5m", decl.Host, settings.Confirm(decl.AtOnce),
+	settings.Doc("How long you have not spoken in a folder before a subscription with when auto brings messages in by themselves; 0: no wait."),
+	settings.Details("An idle conversation of the folder then gets what waits in a turn of its own, so nothing comes in "+
+		"while you work there. A conversation in a turn gets it after that turn. With no conversation open it waits "+
+		"for your next turn."),
+	settings.Example("0", "Bring such messages in as soon as a conversation is idle."),
+	settings.Example("30m", "Wait until you have not spoken in the folder for half an hour."))
+
 // alone is what the line says to a session whose hook does not answer: without
 // it Claude acts on the line.
 const alone = "Without a note from nestbox, do nothing."
 
-var line = regexp.MustCompile(`^\s*nestbox: \d+ messages? waits? for this session; question (\S+)\. ` + regexp.QuoteMeta(alone) + `\s*$`)
+var (
+	line     = regexp.MustCompile(`^\s*nestbox: \d+ messages? waits? for this session; question (\S+)\. ` + regexp.QuoteMeta(alone) + `\s*$`)
+	delivery = regexp.MustCompile(`^\s*nestbox: \d+ messages? for this session; delivery (\S+)\. ` + regexp.QuoteMeta(alone) + `\s*$`)
+)
 
 // Line is the line that starts the turn of the question id, about n messages.
 func Line(n int, id string) string {
@@ -62,4 +75,32 @@ func ID(prompt string) (string, bool) {
 		return "", false
 	}
 	return m[1], true
+}
+
+// DeliveryLine is the line that starts the turn of the delivery id, in which n
+// messages come in by themselves.
+func DeliveryLine(n int, id string) string {
+	what := "messages"
+	if n == 1 {
+		what = "message"
+	}
+	return fmt.Sprintf("nestbox: %d %s for this session; delivery %s. %s", n, what, id, alone)
+}
+
+// Delivery is the delivery a prompt starts, when it is nestbox's line for
+// messages that come in by themselves.
+func Delivery(prompt string) (string, bool) {
+	m := delivery.FindStringSubmatch(prompt)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// Own tells whether a prompt is one of nestbox's own lines: a question's or a
+// delivery's. Neither is the user speaking.
+func Own(prompt string) bool {
+	_, q := ID(prompt)
+	_, d := Delivery(prompt)
+	return q || d
 }

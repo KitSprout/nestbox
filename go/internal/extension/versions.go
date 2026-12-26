@@ -107,5 +107,8 @@ func Carry(rec Record, m *Manifest) Record {
 	if m.Report == nil {
 		rec.Report = nil
 	}
+	if m.Service == nil {
+		rec.ServiceOff = false
+	}
 	return rec
 }
