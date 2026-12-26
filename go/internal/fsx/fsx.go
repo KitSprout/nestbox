@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -62,6 +63,54 @@ func WriteFile(path string, data []byte, mode fs.FileMode) error {
 	return replace(target, data, mode)
 }
 
+// MoveFile moves the file from to the place to, over a file that is there,
+// and gives it mode; a folder that is missing there is made. Through a
+// symbolic link at to the file it points to is replaced and the link stays. Within one file system the file is moved in
+// one step and needs no space; to another one it is copied beside its place
+// first, then moved, and from goes last.
+func MoveFile(from, to string, mode fs.FileMode) error {
+	target, err := resolve(to)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), layout.DirMode); err != nil {
+		return err
+	}
+	if err := os.Chmod(from, mode); err != nil {
+		return err
+	}
+	err = os.Rename(from, target)
+	if errors.Is(err, syscall.EXDEV) {
+		return copyOver(from, target, mode)
+	}
+	if err == nil {
+		syncDir(filepath.Dir(target))
+	}
+	return err
+}
+
+// copyOver puts a copy of from at target in one step and removes from.
+func copyOver(from, target string, mode fs.FileMode) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp, err := tempFrom(target, in, mode)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	syncDir(filepath.Dir(target))
+	return os.Remove(from)
+}
+
+// SyncDir flushes a folder after a change of its entries.
+func SyncDir(dir string) { syncDir(dir) }
+
 // replace writes data to a temporary file beside target, flushes it, gives it
 // mode and renames it over target.
 func replace(target string, data []byte, mode fs.FileMode) error {
@@ -80,13 +129,18 @@ func replace(target string, data []byte, mode fs.FileMode) error {
 // writeTemp writes data to a new flushed temporary file in target's folder
 // and returns its name.
 func writeTemp(target string, data []byte, mode fs.FileMode) (string, error) {
+	return tempFrom(target, bytes.NewReader(data), mode)
+}
+
+// tempFrom is writeTemp with the data read from r.
+func tempFrom(target string, r io.Reader, mode fs.FileMode) (string, error) {
 	f, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".tmp-*")
 	if err != nil {
 		return "", err
 	}
 	name := f.Name()
 	err = func() error {
-		if _, err := f.Write(data); err != nil {
+		if _, err := io.Copy(f, r); err != nil {
 			return err
 		}
 		if err := f.Sync(); err != nil {
