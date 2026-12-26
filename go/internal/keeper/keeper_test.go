@@ -1018,7 +1018,7 @@ func TestARestartDuringAStopInterruptsTheServiceOnce(t *testing.T) {
 	h.hello()
 	// Each interrupt is counted and the script goes on until the gate file
 	// exists; a beat after every pause shows the shell has run any trap due.
-	sp := shSpec("a", "trap 'echo i >> "+ints+"' INT; echo v >> "+file+"; while [ ! -f "+gate+" ]; do sleep 0.05; echo b >> "+beats+"; done; rm -f "+gate+"; exit 0")
+	sp := shSpec("a", "trap 'echo i >> "+ints+"' INT; echo v >> "+file+"; while [ ! -f "+gate+" ]; do sleep 0.01; echo b >> "+beats+"; done; rm -f "+gate+"; exit 0")
 	h.setState("1", []ipc.LaunchSpec{sp}, nil)
 	first := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, file, 1)
