@@ -39,6 +39,7 @@ Other checks, when their part changes:
 | --- | --- |
 | `scripts/` (release and install scripts) | `sh tests/release/test-release.sh` and `sh tests/release/test-install.sh` |
 | `site/`, or the form of `docs/commands.md`, `events.md`, `settings.md` or `mcp.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
+| where a folder's trust is recorded (`go/internal/claudecli/trust.go`, `go/internal/fsx/trustkey.go`), or a new Claude Code version | `cd go && NESTBOX_REAL_CLAUDE=<full path of claude> go test -count=1 ./internal/claudecli -run RealClaude`; several paths are divided by colons; it uses a home of its own and needs no login |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
 | `tools/report/` | `cd tools/report && go test ./...` |
@@ -65,7 +66,8 @@ Update everything the change reaches in the same pull request:
 
 - **Tests.** A change of behaviour comes with the test that shows it. Tests take a clock instead of the real time
   (the gate's `time` step), and a test that starts processes uses the stand-in Claude Code (`go/internal/fakeclaude`,
-  `go/cmd/fakeclaude`), never a real one.
+  `go/cmd/fakeclaude`), never a real one. One test does ask a real one, and is skipped unless you name it: where Claude
+  Code records a folder's trust (the table above).
 - **The help**, when a command is added, renamed, removed or takes another option. `nestbox help all` and a command's
   own help follow its declaration; written by hand in `go/internal/cli/help.go` are the everyday list, the order of
   `help all` (`allOrder`) and the meanings of the arguments (`argDocs`). `TestTheHelpFollowsEveryDeclaredCommand`, which

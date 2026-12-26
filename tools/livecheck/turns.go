@@ -873,6 +873,7 @@ func lastTurn(path string) (turnRead, error) {
 type changeRow struct {
 	ID          string    `json:"id"`
 	Kind        string    `json:"kind"`
+	Folder      string    `json:"folder"`
 	State       string    `json:"state"`
 	What        string    `json:"what"`
 	AskedBy     string    `json:"asked_by"`

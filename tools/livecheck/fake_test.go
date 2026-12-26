@@ -78,6 +78,7 @@ type world struct {
 	// noExpiry keeps a passed expiry from being carried out.
 	noExpiry bool
 	ext      extFake
+	answers  answersFake
 }
 
 // fakeFolder is one listed folder of the world.
@@ -327,6 +328,10 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		er.Started = r.Started
 		return er
 	}
+	if er, ok := w.answer(line, c); ok {
+		er.Started = r.Started
+		return er
+	}
 	switch {
 	case strings.HasPrefix(line, "install"):
 		_, err := os.Stat(p.Bin)
@@ -366,7 +371,7 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		w.tickExpiry()
 		var folders []any
 		for short, st := range w.states {
-			row := map[string]any{"folder": short, "state": st, "expires": nil}
+			row := map[string]any{"folder": short, "state": st, "expires": nil, "last_restart": w.answers.lastRestart(short)}
 			if f := w.listed[short]; f != nil && !f.expiresAt.IsZero() {
 				row["expires"] = map[string]any{"at": f.expiresAt, "action": f.action}
 			}
@@ -381,10 +386,26 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		b, _ := json.Marshal(doc)
 		r.Stdout = string(b)
 	case strings.HasPrefix(line, "add "):
-		r.Answered = 1
 		args := c.Args[2:]
+		short := filepath.Base(args[0])
+		by := "terminal"
+		r.Stdout = "Add " + args[0] + " as " + short + " and start its service."
+		if len(args) > 1 {
+			r.Stdout += " It is removed\r\n  when idle at 2027-01-15 16:03; nothing on disk is deleted."
+		}
+		r.Stdout += "\r\nThis trusts the folder and everything under it, except git repositories nested in it.\r\n"
+		if n := len(args) - 1; args[n] == "--yes" && !w.answers.asksAnyway {
+			args, by = args[:n], w.answers.yesBy
+			if by == "" {
+				by = "terminal, by --yes"
+			}
+		} else {
+			r.Answered = 1
+			r.Stdout += "Continue? [y/N] y\r\n"
+		}
+		w.changes = append(w.changes, changeRow{ID: "chg-" + short, Kind: "folder_add", Folder: short, State: "applied",
+			AskedBy: "terminal", ConfirmedBy: by})
 		path := args[0]
-		short := filepath.Base(path)
 		f := &fakeFolder{path: realPath(path)}
 		for i := 1; i+1 < len(args); i += 2 {
 			switch args[i] {
@@ -406,11 +427,12 @@ func (w *world) Run(_ context.Context, c Cmd) Result {
 		w.mu.Unlock()
 		w.trust(path, true)
 		w.mu.Lock()
-		r.Stdout = "Add the folder " + short + "?  [y/N] y\r\n" + short + " added; it is online.\r\n"
+		r.Stdout += short + " is online in the Claude app.\r\n"
 	case strings.HasPrefix(line, "disable "):
 		r.Answered, w.states[workName] = 1, "disabled"
 	case strings.HasPrefix(line, "enable "), strings.HasPrefix(line, "restart "):
 		r.Answered, w.states[workName] = 1, "online"
+		w.answers.restarts++
 	case strings.HasPrefix(line, "remove "):
 		r.Answered = 1
 		short := c.Args[2]

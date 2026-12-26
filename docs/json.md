@@ -102,7 +102,7 @@ List the changes waiting for your answer.
 | `rows[].what` | text | by default | the change in one line |
 | `rows[].folder` | text or null | by default | the folder it is for; null for the host |
 | `rows[].asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
-| `rows[].confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is |
+| `rows[].confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is; terminal, by --yes where nestbox add was told not to ask |
 | `rows[].created_at` | time | by default | when it was asked for |
 | `rows[].decided_at` | time or null | by default | when it was confirmed or rejected |
 | `rows[].applied_at` | time or null | by default | when it was applied |
@@ -129,7 +129,7 @@ Show one recorded change and its state.
 | `what` | text | by default | the change in one line |
 | `folder` | text or null | by default | the folder it is for; null for the host |
 | `asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
-| `confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is |
+| `confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is; terminal, by --yes where nestbox add was told not to ask |
 | `created_at` | time | by default | when it was asked for |
 | `decided_at` | time or null | by default | when it was confirmed or rejected |
 | `applied_at` | time or null | by default | when it was applied |

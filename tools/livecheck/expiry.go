@@ -21,10 +21,10 @@ const expiryRecheck = time.Minute
 // the add asked for, beyond the add's own duration.
 const expiryMargin = 5 * time.Second
 
-// addExpiring adds the expiring folder.
+// addExpiring adds the expiring folder, without the question.
 func (l *live) addExpiring() step {
 	return step{name: "add " + expireName + " with an expiry",
-		args:     []string{"add", l.p.Expire, "--expires", spanArg(l.cfg.ExpireIn), "--expire-action", "remove"},
+		args:     []string{"add", l.p.Expire, "--expires", spanArg(l.cfg.ExpireIn), "--expire-action", "remove", "--yes"},
 		terminal: true, long: true, check: (*live).afterExpiringAdd}
 }
 
@@ -36,12 +36,19 @@ func spanArg(d time.Duration) string {
 	return d.String()
 }
 
-// afterExpiringAdd: the folder is online, and the folder list and the
-// status give its expiry, a removal at the time the add asked for.
+// afterExpiringAdd: nothing was asked and the change says so, the folder is
+// online, and the folder list and the status give its expiry, a removal at the
+// time the add asked for.
 func (l *live) afterExpiringAdd(r Result) []string {
 	l.expireAdded = r.Started.Add(r.Took)
-	out := l.waitState(expireName, "online")
-	res, p := l.call(false, "folders", "--json")
+	out := unaskedProblems(r)
+	out = append(out, l.waitState(expireName, "online")...)
+	res, p := l.call(false, "changes", "--all", "--json")
+	if out = append(out, p...); ended(res) {
+		d, _ := parseChanges(res.Stdout)
+		out = append(out, addedByYes(d)...)
+	}
+	res, p = l.call(false, "folders", "--json")
 	if out = append(out, p...); ended(res) {
 		d, err := parseFolders(res.Stdout)
 		f, ok := d.find(expireName)
@@ -73,6 +80,37 @@ func (l *live) afterExpiringAdd(r Result) []string {
 		out = append(out, "status -v does not name "+expireName)
 	}
 	return out
+}
+
+// unaskedProblems: an add with --yes asks nothing and says all the same what
+// it adds and trusts.
+func unaskedProblems(r Result) []string {
+	var out []string
+	text := strings.Join(strings.Fields(stripEscapes(r.Stdout)), " ")
+	if r.Answered > 0 || strings.Contains(text, "[y/N]") {
+		out = append(out, "add --yes asked a question")
+	}
+	for _, want := range []string{" as " + expireName + " and start its service. It is removed when idle at ", "This trusts the folder and everything under it"} {
+		if !strings.Contains(text, want) {
+			out = append(out, fmt.Sprintf("add --yes does not print %q", want))
+		}
+	}
+	return out
+}
+
+// addedByYes: the add's change is applied, and confirmed by --yes at the
+// terminal.
+func addedByYes(d changesDoc) []string {
+	for _, c := range d.Changes {
+		if c.Kind != "folder_add" || c.Folder != expireName {
+			continue
+		}
+		if c.State != "applied" || !strings.HasPrefix(c.ConfirmedBy, "terminal") || !strings.Contains(c.ConfirmedBy, "--yes") {
+			return []string{fmt.Sprintf("the add of %s is %s, confirmed by %s; expected applied, by --yes at the terminal", expireName, c.State, orNone(c.ConfirmedBy))}
+		}
+		return nil
+	}
+	return []string{"changes --all --json records no add of " + expireName}
 }
 
 // expiryProblems: the folder's expiry is a removal at the time the add

@@ -33,6 +33,7 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 | --- | --- |
 | `scripts/`（發行與安裝腳本） | `sh tests/release/test-release.sh` 與 `sh tests/release/test-install.sh` |
 | `site/`，或 `docs/commands.md`、`events.md`、`settings.md`、`mcp.md` 的格式 | `python3 tests/site/test_site.py`；照 [docs/development.md](docs/development.md#the-product-page) 建置，打開兩種語言的頁面 |
+| 資料夾的信任記在哪裡（`go/internal/claudecli/trust.go`、`go/internal/fsx/trustkey.go`），或有新的 Claude Code 版本 | `cd go && NESTBOX_REAL_CLAUDE=<claude 的完整路徑> go test -count=1 ./internal/claudecli -run RealClaude`；多個路徑以冒號分隔；它用自己的家目錄，不需要登入 |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
 | `tools/report/` | `cd tools/report && go test ./...` |
@@ -54,7 +55,7 @@ gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機�
 變更碰到的東西，都在同一個 pull request 裡更新：
 
 - **測試。** 行為變更要附上顯示它的測試。測試用注入的時鐘，不用真實時間（gate 的 `time` 步驟）；會啟動行程的測試用替身
-  Claude Code（`go/internal/fakeclaude`、`go/cmd/fakeclaude`），從不用真的。
+  Claude Code（`go/internal/fakeclaude`、`go/cmd/fakeclaude`），從不用真的。只有一個測試會問真的 Claude Code：資料夾的信任記在哪裡（見上表）；沒有指定執行檔時略過。
 - **help**：新增、改名、移除指令，或選項有變時更新。`nestbox help all` 和各指令自己的 help 跟著宣告走；`go/internal/cli/help.go`
   裡手寫的是日常指令清單、`help all` 的順序（`allOrder`）和引數的說明（`argDocs`）。gate 和 GitHub Actions 都會跑的
   `TestTheHelpFollowsEveryDeclaredCommand`，在指令漏列、沒有範例、或指令形式與選項不一致時會失敗。

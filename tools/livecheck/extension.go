@@ -224,10 +224,8 @@ func (l *live) afterNotice(Result) []string {
 }
 
 func (l *live) sendRefused() []string {
-	args := []string{"api", "send", "--from", extName, "--to", entryName, "--text", skippedText}
-	r := l.nestbox(l.context(), false, false, false, args...)
-	l.record(l.commandLine(step{args: args}), r)
-	return l.outputProblems(r, false, 3)
+	_, out := l.refused("api", "send", "--from", extName, "--to", entryName, "--text", skippedText)
+	return out
 }
 
 // itemRead is an item as nestbox gave it to the extension's program.

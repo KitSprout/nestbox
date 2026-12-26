@@ -281,7 +281,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 		return Result{Stdout: "Set blacklist.settings? [y/N] y\r\nApplied.\r\n", Answered: 1}, true
 	case line == "settings --json":
 		return ok(js(map[string]any{"schema": 2, "folder": nil, "nestbox": []map[string]any{
-			{"key": "backup.destination", "value": nil, "level": "default"}, {"key": probeKey, "value": json.RawMessage(f.probe), "level": "host"}}}))
+			{"key": "backup.destination", "value": nil, "level": "default"}, f.w.unattended(), {"key": probeKey, "value": json.RawMessage(f.probe), "level": "host"}}}))
 	case line == "settings":
 		return ok("host_name = nb-live\n" + probeKey + " = " + f.probe + "\n")
 	case line == "settings set "+probeKey+" []":
