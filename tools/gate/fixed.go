@@ -30,8 +30,9 @@ import (
 
 const fixedMark = "//nestbox:fixed"
 
-// markLike finds the comments meant as a mark, however they are written.
-var markLike = regexp.MustCompile(`^//\s*nestbox:`)
+// markLike finds the comments meant as a mark: a slip in its form, and no
+// sentence that begins with the program's name.
+var markLike = regexp.MustCompile(`^//\s*nestbox:fix|^//nestbox:`)
 
 // twice is a fixed value that stands a second time, unmarked, in the package in
 // (its folder under internal/), and why it does.
@@ -55,13 +56,14 @@ var defaultTwice = []twice{
 	{"download_redirects_max", "download", twoClients},
 }
 
-// constantAt is a package-level constant: where it stands and its value as text.
+// constantAt is a package-level constant, or a variable whose value can be read:
+// where it stands and that value as text.
 type constantAt struct {
 	name, pkg, where, value string
 }
 
-// fixed records the marked values of a file, all its package-level constants and
-// which constants and variables of the program it uses.
+// fixed records the marked values of a file, its package-level constants and
+// variables, and which of the program's it uses.
 func (s *defScan) fixed(e *env, tm *typedModule, p *typedPackage, f *ast.File) {
 	taken := map[*ast.Comment]bool{}
 	marks := func(doc *ast.CommentGroup) []*ast.Comment {
@@ -92,6 +94,9 @@ func (s *defScan) fixed(e *env, tm *typedModule, p *typedPackage, f *ast.File) {
 			name: strings.TrimSpace(strings.TrimPrefix(found[0].Text, fixedMark))}
 		var values []string
 		for _, id := range names {
+			if id.Name == "_" {
+				continue // a step of iota that is left out
+			}
 			obj := p.info.Defs[id]
 			value, ok := s.valueText(p.info, obj)
 			if !ok {
@@ -102,6 +107,9 @@ func (s *defScan) fixed(e *env, tm *typedModule, p *typedPackage, f *ast.File) {
 			}
 			d.holds = append(d.holds, varID(obj))
 			values = append(values, value)
+		}
+		if len(values) == 0 {
+			s.bad("%s: %s %q marks no value", where, d.kind, d.name)
 		}
 		d.value = strings.Join(values, ", ")
 		s.add(d)
@@ -124,10 +132,9 @@ func (s *defScan) fixed(e *env, tm *typedModule, p *typedPackage, f *ast.File) {
 		if g.Lparen.IsValid() && g.Tok == token.CONST && len(all) > 0 {
 			mark(g.Doc, all, true)
 		}
-		if g.Tok == token.CONST {
-			for _, id := range all {
-				if obj := p.info.Defs[id]; id.Name != "_" && obj != nil {
-					value, _ := s.valueText(p.info, obj)
+		for _, id := range all {
+			if obj := p.info.Defs[id]; id.Name != "_" && obj != nil {
+				if value, ok := s.valueText(p.info, obj); ok {
 					s.consts[varID(obj)] = constantAt{id.Name, p.path, tm.where(e, id.Pos()), value}
 				}
 			}
@@ -218,8 +225,8 @@ func constantText(t types.Type, v constant.Value) string {
 	return v.String()
 }
 
-// judgeFixed holds the marked values against the other constants: each is used
-// outside the tests, and no constant has the name (but for its first letter,
+// judgeFixed holds the marked values against the other constants and variables:
+// each is used outside the tests, and none has the name (but for its first letter,
 // which makes it exported) and the value of a marked one, but for those of the
 // table of exceptions. In a whole tree a line of that table without its
 // constant fails.
@@ -251,7 +258,8 @@ func (s *defScan) judgeFixed(table []twice, whole bool) {
 						continue others
 					}
 				}
-				s.bad("%s: %s has the name and the value of the %s %q (%s); use that one", c.where, c.name, d.kind, d.name, own.where)
+				s.bad("%s: %s has the name and the value of the %s %q (%s); use that one, or, where this is another matter, give it a name that says so or a mark of its own",
+					c.where, c.name, d.kind, d.name, own.where)
 			}
 		}
 	}

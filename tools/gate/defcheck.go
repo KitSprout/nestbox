@@ -68,7 +68,7 @@ type defScan struct {
 	used     map[string]bool        // key and code variables read or emitted, as "pkgpath.name"
 	given    map[string]bool        // what was given to a declaration: a variable or function as "pkgpath.name", a value by its position
 	problems map[string]bool
-	consts   map[string]constantAt // the package-level constants, by "pkgpath.name"
+	consts   map[string]constantAt // the package-level constants and variables whose value can be read, by "pkgpath.name"
 	uses     map[string]bool       // the package-level constants and variables used outside the tests, the same way
 
 	// What one platform's files hold; it is noted anew for each.

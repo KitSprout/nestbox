@@ -47,7 +47,17 @@ const (
 	window  = time.Hour
 )
 
-func Use() (any, any, any, any, any, any) { return stopGrace, rows, backoff, sizes, crashes, window }
+// nestbox: a sentence may begin with the name. The steps of a block may be left
+// out.
+//
+//nestbox:fixed steps
+const (
+	first = iota
+	_
+	third
+)
+
+func Use() []any { return []any{stopGrace, rows, backoff, sizes, crashes, window, first, third} }
 `
 
 func TestMarkedFixedValuesPassAndAreListed(t *testing.T) {
@@ -60,7 +70,7 @@ func TestMarkedFixedValuesPassAndAreListed(t *testing.T) {
 	if len(problems) > 0 {
 		t.Errorf("problems:\n  %s", strings.Join(problems, "\n  "))
 	}
-	if !strings.Contains(counts, "5 fixed values") {
+	if !strings.Contains(counts, "6 fixed values") {
 		t.Errorf("counts %q", counts)
 	}
 	var out bytes.Buffer
@@ -72,6 +82,7 @@ func TestMarkedFixedValuesPassAndAreListed(t *testing.T) {
 		"list_rows\t50" + at + "14:2\n" +
 		"model_sizes\t[\"a\": [200, 100], \"b\": [Window: 50, Compact: 1]]" + at + "30:5\n" +
 		"retry_backoff\t[0s, 30s, 1m0s]" + at + "21:5\n" +
+		"steps\tfirst 0, third 2" + at + "45:2\n" +
 		"stop_grace\t1m30s" + at + "8:7\n"
 	if out.String() != want {
 		t.Errorf("listed\n%s\nwant\n%s", out.String(), want)
@@ -87,6 +98,15 @@ func TestFixedValuesWithAFaultFail(t *testing.T) {
 import "time"
 
 const StopGrace = 90 * time.Second // its first letter makes no other name
+
+var Backoff = []time.Duration{0, 30 * time.Second, 60 * time.Second}
+
+var sizes = map[string]int{"a": 1} // another value
+
+// Nothing at all.
+//
+//nestbox:fixed nothing
+const _ = 1
 
 const (
 	rows   = 51   // another value
@@ -136,7 +156,7 @@ const typo = 8
 func Use() []any {
 	//nestbox:fixed inside
 	const inside = 9
-	return []any{StopGrace, rows, window, again, bare, bad, one, two, marks, made, spaced, typo, inside}
+	return []any{StopGrace, Backoff, sizes, rows, window, again, bare, bad, one, two, marks, made, spaced, typo, inside}
 }
 `,
 		"go/internal/other/other_test.go": "package other\n\nvar _ = tested\n",
@@ -147,13 +167,15 @@ func Use() []any {
 	}
 	problems, _ := checkDefinitions(e, tm)
 	for _, want := range [][]string{
-		{"other.go:5:7", "StopGrace has the name and the value", `"stop_grace"`, "waits.go:8:7"},
+		{"other.go:5:7", "StopGrace has the name and the value", `"stop_grace"`, "waits.go:8:7", "a mark of its own"},
+		{"other.go:7:5", "Backoff has the name and the value", `"retry_backoff"`},
+		{`"nothing" marks no value`},
 		{`fixed value "list_rows" is declared again`},
 		{`"no_comment" has no comment that says what it is`},
 		{`"Bad-Name" is not a lowercase name`},
 		{`"only_tested": tested is used nowhere outside the tests`},
-		{"other.go:33:7", "stands for one name at one constant"},
-		{"other.go:39:7", "stands for one name at one constant"},
+		{"other.go:42:7", "stands for one name at one constant"},
+		{"other.go:48:7", "stands for one name at one constant"},
 		{`"made_later": the value of made is not one that can be read here`},
 		{"// nestbox:fixed with_a_space", "marks nothing"},
 		{"//nestbox:fixes misspelled", "marks nothing"},
@@ -161,8 +183,8 @@ func Use() []any {
 	} {
 		wantProblem(t, problems, want...)
 	}
-	if len(problems) != 11 {
-		t.Errorf("%d problems, want 11:\n  %s", len(problems), strings.Join(problems, "\n  "))
+	if len(problems) != 13 {
+		t.Errorf("%d problems, want 13:\n  %s", len(problems), strings.Join(problems, "\n  "))
 	}
 }
 

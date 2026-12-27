@@ -131,10 +131,10 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   program, there is a comment beside the line, and each constant is used outside the tests and the test support. One
   value has one home, and other places use that constant: `api` where a front end and the warden share it, `ipc` where
   the keeper does, a sub-package of `core` (`coredecl` for most) where only features do, and a package's own files
-  otherwise. So an unmarked package-level constant with the name (its first letter may be a capital) and the value of
-  a marked one fails, but for those of the table of `fixed.go`, which is the table below; a line there that no
-  constant needs any more fails too, and a test compares the two tables. A line that begins with `//nestbox:` and
-  marks nothing, such as one with a slip in it, fails.
+  otherwise. So an unmarked package-level constant, or variable, with the name (in capitals or not) and the value of a
+  marked one fails, but for those of the table of `fixed.go`, which is the table below; a line there that nothing
+  needs any more fails too, and a test compares the two tables. Another line that begins with `//nestbox:` or, after a
+  space, with `nestbox:fix`, and marks nothing, fails.
 
   <!-- twice table -->
   | Fixed value | Also in | Why |
@@ -183,12 +183,13 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   installed extension, which `cli` makes while the program runs, are none of its declarations); whether an operation
   has more than one handler (the warden refuses a second one when it starts); whether the declared names match the
   reference documents (the generated reference is compared with them); a fixed value written a second time under
-  another name or as a bare number, or a limit that ought to be marked and is not; a key read or a code emitted only
-  through another variable or a slice; a hook event compared with a text of its own in a handler; an operation or a
-  hook event named where a function is called through a variable or an interface; a parameter or a package-level list
-  that is changed after it was given; whether a list of keys or codes reaches `Decl.Key` or `Decl.Code` (the registry
-  test of `app` checks that); a table created by SQL built at run time or outside a migration; files for platforms
-  other than darwin and linux.
+  another name (`const again = StopGrace` too), inside a function or as a bare number; a marked constant that only
+  another one uses, which nothing uses; a value that a variable is given later, which the tests do; a limit that ought
+  to be marked and is not; a key read or a code emitted only through another variable or a slice; a hook event
+  compared with a text of its own in a handler; an operation or a hook event named where a function is called through
+  a variable or an interface; a parameter or a package-level list that is changed after it was given; whether a list
+  of keys or codes reaches `Decl.Key` or `Decl.Code` (the registry test of `app` checks that); a table created by SQL
+  built at run time or outside a migration; files for platforms other than darwin and linux.
 - **logging**: every log call goes through `logx`'s `Logger`, whose methods take the operation, and on `Warn` the
   reason code, as parameters. In the production files:
   - a constant operation must be a non-empty dotted lowercase name, a constant reason code (of `Warn` and of
