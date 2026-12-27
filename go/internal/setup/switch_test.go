@@ -166,6 +166,28 @@ func TestAnInstallHandsTheSwitchToTheKeeperAndFollowsIt(t *testing.T) {
 	}
 }
 
+// The way back needs the lock on the stored data: where it can never be taken,
+// install stops nothing.
+func TestASwitchIsRefusedWhereTheLockCannotBeOpened(t *testing.T) {
+	t.Parallel()
+	m := placed(t, layout.Linux)
+	m.converts(targetOK)
+	m.silent()
+	if err := os.MkdirAll(m.lay.SwitchLock(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := m.change()
+	e := switchError(t, err)
+	if e.Code != switchlog.CodeNotRecorded || e.Stage != switchlog.StageCheck || !e.Runs || e.Half || !strings.Contains(e.Reason, m.lay.SwitchLock()) {
+		t.Errorf("the error is %+v", e)
+	}
+	if m.sh.count("systemctl --user stop") != 0 || m.journal() != nil {
+		t.Errorf("it had begun: %q, %+v", m.sh.calls, m.journal())
+	}
+	m.wantLink("1.0.0")
+	m.wantData(dataBefore)
+}
+
 func TestASwitchThatTheKeeperRefusesEndsAsFailedAndChangesNothing(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)

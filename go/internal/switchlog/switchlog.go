@@ -149,3 +149,17 @@ func Lock(ctx context.Context, clk clock.Clock, lay layout.Layout) (release func
 		}
 	}
 }
+
+// CheckLock says why the lock cannot be taken at all, for want of permission
+// say, as opposed to being held. No switch begins then: the way back from one
+// needs the lock too, and until it had it no warden would run.
+func CheckLock(lay layout.Layout) error {
+	release, err := fsx.TryLock(lay.SwitchLock())
+	switch {
+	case err == nil:
+		release()
+	case !errors.Is(err, fsx.ErrLocked):
+		return fmt.Errorf("the lock on the stored data cannot be taken: %w", err)
+	}
+	return nil
+}

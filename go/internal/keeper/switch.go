@@ -170,6 +170,9 @@ func (k *keeper) takeSwitch(path string) error {
 	if err := k.checkSwitch(j); err != nil {
 		return err
 	}
+	if err := switchlog.CheckLock(k.cfg.Layout); err != nil {
+		return logx.Code(err, switchlog.CodeNotRecorded)
+	}
 	k.sw.kept = nil
 	k.sw.save.clear()
 	k.sw.now = k.newSwitching(j)
