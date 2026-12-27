@@ -1,16 +1,10 @@
 package selfupdate
 
 import (
-	"errors"
-	"io/fs"
-	"os"
-
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/events"
-	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
-	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -116,7 +110,7 @@ func (m *Module) switchEnded(j *switchlog.Journal) {
 	returned := r.Outcome == switchlog.OutcomeReturned
 	// An install that stays or was refused says so itself, and what the user
 	// ended is no failure.
-	if !returned && install || r.Code == switchlog.CodeCancelled || m.wasTold(j.ID) {
+	if !returned && install || r.Code == switchlog.CodeCancelled || m.st.Told == j.ID {
 		return
 	}
 	m.c.Log().Info("selfupdate.switch", "a switch to another nestbox version did not succeed", "version", j.To, "outcome", r.Outcome,
@@ -129,7 +123,10 @@ func (m *Module) switchEnded(j *switchlog.Journal) {
 	case r.Code == switchlog.CodeNoSpace || r.Code == switchlog.CodeNotRecorded:
 		form = formDisk
 	}
+	before := m.st.Told
 	err := m.c.Tx(func(*store.Tx) error {
+		m.st.Told = j.ID // in the event's transaction
+		m.saveState()
 		if !install && r.AgainstVersion() && (returned || tried(r.Stage)) && releases.ValidVersion(j.To) && j.To != m.c.Version() {
 			m.setVersion(j.To, stateBad, r.Code, "")
 		}
@@ -141,10 +138,9 @@ func (m *Module) switchEnded(j *switchlog.Journal) {
 		return nil
 	})
 	if err != nil {
+		m.st.Told = before
 		m.c.Log().WarnErr("selfupdate.switch", err, "the end of a switch could not be recorded; the next warden tells it")
-		return
 	}
-	m.markTold(j.ID)
 }
 
 // tried says whether a switch that failed in stage had run anything of the new
@@ -155,22 +151,4 @@ func tried(stage string) bool {
 		return true
 	}
 	return false
-}
-
-// wasTold says whether the end of the switch id was told already, by this
-// warden or an earlier one; markTold notes it. The note is a file of its own
-// that holds the id.
-func (m *Module) wasTold(id string) bool {
-	b, err := os.ReadFile(m.c.Layout().SwitchTold())
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		m.c.Log().WarnErr("selfupdate.switch", err, "it could not be read whether the end of the last switch was told")
-	}
-	return m.told == id || string(b) == id
-}
-
-func (m *Module) markTold(id string) {
-	m.told = id
-	if err := fsx.WriteFile(m.c.Layout().SwitchTold(), []byte(id), layout.FileMode); err != nil {
-		m.c.Log().WarnErr("selfupdate.switch", err, "it could not be noted that the end of the switch was told; the next warden tells it again")
-	}
 }
