@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"nestbox/internal/coretest/formone"
 	"nestbox/internal/switchlog"
 )
 
@@ -140,7 +141,7 @@ const (
 func TestInstallOfALaterVersionConvertsARunningHostInOneOutage(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web", "docs")
-	o.change(`UPDATE schema SET min_reader = 1`) // the same tables, called of the earlier form
+	o.change(formone.Back) // the warden runs on
 	o.steerSwitch("convert/in the database hold")
 	done := o.atTerminal(newVersion)
 	o.waitHeld()
