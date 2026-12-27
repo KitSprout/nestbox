@@ -17,6 +17,7 @@ package setup
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -35,6 +36,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
@@ -126,6 +128,9 @@ type Config struct {
 	// EntryText is the entry's own CLAUDE.md, written over one already in
 	// the given place only when the user says yes.
 	EntryText []byte
+	// OwnText says whether a CLAUDE.md is a text of nestbox's own, of this version
+	// or an earlier one; nil: EntryText alone is.
+	OwnText func([]byte) bool
 
 	// TerminalLookPath runs shell as a login of this account starts it,
 	// with env, and returns the path `command -v name` gives there, ""
@@ -156,18 +161,38 @@ type Config struct {
 	CheckExtensions func(ctx context.Context) ([]switchlog.Extension, error)
 
 	// KeeperProcs reads which processes the keeper's state names; nil: none.
-	KeeperProcs func() KeeperProcs
+	KeeperProcs func() stopping.KeeperProcs
 	// Procs is the process table install and uninstall read to see that this
 	// install's warden and services have ended, and who drives a switch of
 	// versions; nil: the system's.
 	Procs proc.Proc
 	// StopWait is how long they wait for the system service and this
-	// install's processes to end; 0: stopWait.
+	// install's processes to end; 0: the package stopping's own limit.
 	StopWait time.Duration
 
 	// afterPurge runs right after uninstall deleted the data location: a
 	// test's writer that comes back.
 	afterPurge func()
+}
+
+// defaults fills in what a command needs and was not given.
+func (c *Config) defaults() {
+	if c.Out == nil {
+		c.Out = io.Discard
+	}
+	if c.Err == nil {
+		c.Err = io.Discard
+	}
+	if c.Clock == nil {
+		c.Clock = clock.Real()
+	}
+}
+
+func (c Config) ownText(b []byte) bool {
+	if c.OwnText != nil {
+		return c.OwnText(b)
+	}
+	return len(b) > 0 && bytes.Equal(b, c.EntryText)
 }
 
 // state is what the steps share during one run.
@@ -180,6 +205,13 @@ type state struct {
 
 	report Report
 
+	// removal are the options of an uninstall, nil for anything else.
+	removal *UninstallOptions
+	// during: a switch is under way, or it is not known; recordsGone: none of the
+	// records can be read for it.
+	during, recordsGone bool
+	saidWait            bool      // the wait for a switch was said
+	untaken             time.Time // when a switch that nobody drove was seen first
 	// binChanged: this run placed the first version beside a system service
 	// that ran, so a running keeper must restart to run it.
 	binChanged bool
@@ -190,9 +222,9 @@ type state struct {
 	// wasUp: nestbox ran when install came, or an install that was killed had
 	// stopped it (leftDown), so it runs again whatever comes of this one.
 	wasUp, leftDown bool
-	// stopping are the processes of a stop that was asked for and whose end was
+	// stopsYet are the processes of a stop that was asked for and whose end was
 	// not seen.
-	stopping *KeeperProcs
+	stopsYet *stopping.KeeperProcs
 	// pending is the switch that the keeper goes on with once the step of the
 	// system service has started it.
 	pending string
@@ -297,15 +329,7 @@ func steps() []step {
 // steps finished before are recorded and skipped then. The report is filled
 // whether it failed or not.
 func Run(ctx context.Context, cfg Config) (Report, error) {
-	if cfg.Out == nil {
-		cfg.Out = io.Discard
-	}
-	if cfg.Err == nil {
-		cfg.Err = io.Discard
-	}
-	if cfg.Clock == nil {
-		cfg.Clock = clock.Real()
-	}
+	cfg.defaults()
 	st := &state{cfg: cfg, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
 	st.report = Report{Version: cfg.Version}
 	defer st.dropOwn()

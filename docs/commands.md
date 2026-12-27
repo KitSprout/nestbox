@@ -917,6 +917,8 @@ Remove nestbox from this host: stop every service, remove its system service and
 
 Your folders, their trust and your Claude Code settings stay in both cases.
 
+Once you said yes, uninstall waits for an update that is under way, and first settles one that was cut off, so that the data that stays is whole. Where the update does not get on, for at least 20 minutes in one stage, uninstall removes nothing and names the log to read; the exit code is then 4. With --purge an update never holds it up: it waits at most 2 minutes, then stops everything and deletes the data.
+
 Kind: install.
 
 | Option | Does |

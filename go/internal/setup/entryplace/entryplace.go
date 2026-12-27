@@ -46,8 +46,12 @@ const (
 // Place is the entry's place as install recorded it.
 type Place struct {
 	Path string `json:"path"`
-	// Created: nestbox made the folder, so a purge deletes it whole.
+	// Created: nestbox made the folder, or took it over at the default place, so a
+	// purge deletes it whole (but see Whole).
 	Created bool `json:"created"`
+	// Made: install saw that nothing of anybody else's was in it. A record of an
+	// earlier version says Created of whatever stood at the default place.
+	Made bool `json:"made,omitempty"`
 	// ClaudeMD is what install did about a CLAUDE.md already there:
 	// "kept", "overwritten", or "" when none was there.
 	ClaudeMD string `json:"claude_md,omitempty"`
@@ -154,6 +158,49 @@ func writable(dir string) error {
 	}
 	f.Close()
 	return os.Remove(f.Name())
+}
+
+// OwnText says whether the CLAUDE.md of dir holds a text of nestbox's own, which
+// own knows.
+func OwnText(dir string, own func([]byte) bool) bool {
+	b, err := os.ReadFile(filepath.Join(dir, ClaudeMDFile))
+	return err == nil && own(b)
+}
+
+// OnlyOwn says whether dir is not there, is empty, or holds nothing but what
+// nestbox puts there: its own text and, beside that, the settings file. Without
+// the text the settings can be anybody's. What Finder leaves counts for nothing.
+func OnlyOwn(dir string, own func([]byte) bool) bool {
+	ours := map[string]bool{}
+	if OwnText(dir, own) {
+		ours[ClaudeMDFile], ours[SettingsFile] = true, true
+	}
+	var only func(sub string) bool
+	only = func(sub string) bool {
+		entries, err := os.ReadDir(filepath.Join(dir, sub))
+		if err != nil {
+			return errors.Is(err, fs.ErrNotExist)
+		}
+		for _, e := range entries {
+			name := filepath.Join(sub, e.Name())
+			switch {
+			case e.Name() == ".DS_Store" || ours[name] && e.Type().IsRegular():
+			case name == filepath.Dir(SettingsFile) && e.IsDir() && only(name):
+			default:
+				return false
+			}
+		}
+		return true
+	}
+	return only("")
+}
+
+// Whole says whether all of the folder is nestbox's. Where no install has made
+// sure of it, at the default place, what is in it now decides: a folder of the
+// user's could stand there before nestbox did, and nestbox put its text beside
+// what it held.
+func (p Place) Whole(lay layout.Layout, own func([]byte) bool) bool {
+	return p.Created && (p.Made || !SamePlace(p.Path, lay.DefaultEntry()) || OnlyOwn(p.Path, own))
 }
 
 // Purge is what uninstall --purge does to the entry's folder: the

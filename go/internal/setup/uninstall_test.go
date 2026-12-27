@@ -237,7 +237,8 @@ func TestAFailingPartDoesNotStopTheRestAndIsReported(t *testing.T) {
 	}
 }
 
-func TestAFailedStopLeavesWhatWaitsForItAndDoesTheRest(t *testing.T) {
+// The link stays too: the command is needed to finish it.
+func TestAFailedStopLeavesWhatWaitsForIt(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
@@ -249,8 +250,8 @@ func TestAFailedStopLeavesWhatWaitsForItAndDoesTheRest(t *testing.T) {
 	if !m.trusted(m.entryKey()) || !fileExists(m.lay.Data) {
 		t.Error("the trust was taken back, or the data deleted, while the system service still runs")
 	}
-	if _, err := os.Lstat(m.lay.Shortcut()); !os.IsNotExist(err) {
-		t.Error("the link, which does not wait for the stop, was not removed")
+	if _, err := os.Lstat(m.lay.Shortcut()); err != nil {
+		t.Error("the link was removed")
 	}
 }
 

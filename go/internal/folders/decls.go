@@ -1,10 +1,12 @@
 package folders
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"nestbox/internal/core/change"
@@ -46,6 +48,20 @@ func ListedPaths(s *settings.Set) []string {
 
 // EntryText is the entry's own CLAUDE.md, which says what the entry is.
 func EntryText() []byte { return []byte(entryNote) }
+
+// entryTexts are the SHA-256 of every text that a release has written there, the
+// one of now last. An entry keeps the text it was made with, so a text that is
+// changed is added here and none goes: a folder with one that is not known counts
+// as the user's.
+var entryTexts = []string{
+	"a5ca4ec09793eb1c44b09c3ddee11ab180c1be569930565064d3859c0443bb55", // since 0.2.0
+}
+
+// IsEntryText says whether b is the entry's text of this version or of an
+// earlier one.
+func IsEntryText(b []byte) bool {
+	return slices.Contains(entryTexts, fmt.Sprintf("%x", sha256.Sum256(b)))
+}
 
 // nameArg says the positional <name> of a folder command fills the
 // argument member short.

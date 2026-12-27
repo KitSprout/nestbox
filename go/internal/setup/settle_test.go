@@ -273,49 +273,6 @@ func TestAKilledInstallTakesItsConvertingProgramWithIt(t *testing.T) {
 	}
 }
 
-// Uninstall waits for a switch that runs, and settles one that was cut off, so
-// that the data that stays is of one version.
-func TestUninstallSettlesASwitchFirst(t *testing.T) {
-	t.Parallel()
-	d, stop := runningDriver(t)
-	m := killed(t, switchlog.StageConvert, func(m *host, j *switchlog.Journal) { m.saved(j, true); m.converted(); j.Driver = d })
-	st := &state{cfg: m.cfg, out: m.out, warn: m.warn}
-	ended := make(chan error, 1)
-	go func() { ended <- st.settleBeforeRemoval(context.Background()) }()
-	m.clk.BlockUntil(1)
-	m.wantData(dataConverted)
-	stop() // the driver is killed
-	for {
-		select {
-		case err := <-ended:
-			if err != nil {
-				t.Fatal(err)
-			}
-			contains(t, m.warn.String(), "Waiting for the switch to nestbox 1.1.0 to end (convert).\n")
-			m.wantData(dataBefore)
-			m.wantResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeCutOff)
-			m.wantLink("1.0.0")
-			return
-		default:
-			if m.clk.Waiters() > 0 {
-				m.clk.Advance(followPoll)
-			}
-		}
-	}
-}
-
-func TestUninstallDoesNotWaitForASwitchThatWaitsForIdleFolders(t *testing.T) {
-	t.Parallel()
-	d, _ := runningDriver(t)
-	m := killed(t, switchlog.StageServices, func(_ *host, j *switchlog.Journal) {
-		j.Kind, j.Set, j.Driver, j.WaitingFor = switchlog.KindRolling, "", d, &switchlog.Waiting{What: "idle", Folders: []string{"web"}}
-	})
-	st := &state{cfg: m.cfg, out: m.out, warn: m.warn}
-	if err := st.settleBeforeRemoval(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // A journal that cannot be read for the moment says nothing of the data: install
 // changes nothing, and the journal stays.
 func TestAJournalThatCannotBeReadForTheMomentStopsInstall(t *testing.T) {

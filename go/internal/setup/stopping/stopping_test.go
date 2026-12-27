@@ -1,0 +1,223 @@
+package stopping
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"nestbox/internal/coretest"
+	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
+	"nestbox/internal/proc"
+	"nestbox/internal/switchlog"
+)
+
+// serviceStart is when a service started and muchLater a time after it.
+var serviceStart = time.Unix(1_800_000_000, 0)
+
+const muchLater = time.Hour
+
+// procTable is a process table that stands still.
+type procTable []proc.Info
+
+func (p procTable) Get(pid int) (proc.Info, error) {
+	for _, i := range p {
+		if i.PID == pid {
+			return i, nil
+		}
+	}
+	return proc.Info{}, proc.ErrNotFound
+}
+func (p procTable) List() ([]proc.Info, error)        { return p, nil }
+func (procTable) Signal(int, syscall.Signal) error    { return nil }
+func (procTable) KillGroup(int, syscall.Signal) error { return nil }
+
+// What the keeper's state names is matched with what runs now: a number that
+// another process has since is none of this install's.
+func TestAnOldStateOfTheKeeperNamesNothingThatRunsNow(t *testing.T) {
+	t.Parallel()
+	start := serviceStart
+	ours := ProcRef{PID: 40, PGID: 40, Start: start, Run: "boot-b:100"}
+	for name, c := range map[string]struct {
+		ref   ProcRef
+		procs procTable
+		runs  bool
+	}{
+		"the service":                       {ours, procTable{{PID: 40, PGID: 40, Start: start, Run: "boot-b:100"}}, true},
+		"its leader has ended":              {ours, procTable{{PID: 41, PGID: 40, Start: start.Add(muchLater), Run: "boot-b:900"}}, true},
+		"a leader of a later boot":          {ours, procTable{{PID: 40, PGID: 40, Start: start.Add(muchLater), Run: "boot-c:100"}, {PID: 41, PGID: 40, Start: start.Add(muchLater)}}, false},
+		"a leader without a noted start":    {ProcRef{PID: 40, PGID: 40, Start: start}, procTable{{PID: 40, PGID: 40, Start: start.Add(muchLater), Run: "x"}}, false},
+		"a member from before the service":  {ours, procTable{{PID: 41, PGID: 40, Start: start.Add(-muchLater)}}, false},
+		"the leader ended, not yet reaped":  {ours, procTable{{PID: 40, PGID: 40, Start: start, Run: "boot-b:100", Ended: true}}, false},
+		"the clock was set since the start": {ours, procTable{{PID: 40, PGID: 40, Start: start.Add(-muchLater), Run: "boot-b:100"}}, true},
+	} {
+		in := Install{Layout: layout.Layout{Data: t.TempDir()}, Service: func(context.Context) (bool, error) { return false, nil }, Procs: c.procs}
+		left, err := in.StillRunning(context.Background(), KeeperProcs{Services: map[string]ProcRef{"web": c.ref}})
+		if err != nil || (len(left) > 0) != c.runs {
+			t.Errorf("%s: %v, %v", name, left, err)
+		}
+	}
+}
+
+// A removal waits for who works on the stored data. For a purge an install at
+// work elsewhere is asked to end and then killed, since it would go on writing;
+// a keeper ends with the system service, and a process that may be another one
+// by now is left alone.
+//
+//gate:slow waits past limits of a few tenths of a second on the real clock
+func TestAPurgeEndsWhoStillDrivesASwitch(t *testing.T) {
+	t.Parallel()
+	const pid = 812
+	for name, c := range map[string]struct {
+		run       string // as the journal names the start
+		purge     bool
+		keeper    bool // a keeper runs
+		endsAt    syscall.Signal
+		wantSent  []syscall.Signal
+		wantStops bool
+	}{
+		"asked":              {"a", true, false, syscall.SIGTERM, []syscall.Signal{syscall.SIGTERM}, true},
+		"killed":             {"a", true, false, syscall.SIGKILL, []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL}, true},
+		"no purge":           {"a", false, false, syscall.SIGTERM, nil, false},
+		"beside a keeper":    {"a", true, true, syscall.SIGTERM, nil, false},
+		"an unnamed start":   {"", true, false, syscall.SIGTERM, nil, false},
+		"ended, another pid": {"b", true, false, syscall.SIGTERM, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := layout.Layout{Data: t.TempDir()}
+			j := &switchlog.Journal{ID: "sw-1", Kind: switchlog.KindConversion, From: "1.0.0", To: "1.1.0", Driver: &switchlog.Driver{PID: pid, Run: c.run}}
+			j.Begin(switchlog.StageConvert, serviceStart)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(lay.SwitchJournal()), 0o700), switchlog.Write(lay.SwitchJournal(), j)); err != nil {
+				t.Fatal(err)
+			}
+			if c.keeper {
+				release, err := fsx.TryLock(lay.KeeperLock())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer release()
+			}
+			procs := &endedBy{FakeProc: coretest.NewFakeProc(), sig: c.endsAt}
+			procs.Add(proc.Info{PID: pid, UID: 1, Run: "a"})
+			in := Install{Layout: lay, Service: func(context.Context) (bool, error) { return false, nil }, Procs: procs, Limit: 300 * time.Millisecond,
+				Warn: io.Discard, Removed: true, EndDriver: c.purge}
+			err := in.Wait(context.Background(), KeeperProcs{})
+			if (err == nil) != c.wantStops || err != nil && !strings.Contains(err.Error(), "the switch to nestbox 1.1.0 (pid 812)") {
+				t.Errorf("%v", err)
+			}
+			if !slices.Equal(procs.sent, c.wantSent) {
+				t.Errorf("sent %v, want %v", procs.sent, c.wantSent)
+			}
+		})
+	}
+}
+
+// An install that was asked to end writes how its switch ended first and is at
+// work a little longer: it is waited for by its own process.
+//
+//gate:slow polls on the real clock for a few tenths of a second
+func TestAnInstallThatWasAskedToEndIsWaitedForUntilItHas(t *testing.T) {
+	t.Parallel()
+	lay := layout.Layout{Data: t.TempDir()}
+	j := &switchlog.Journal{ID: "sw-1", Kind: switchlog.KindConversion, To: "1.1.0", Driver: &switchlog.Driver{PID: 812, Run: "a"}}
+	j.Begin(switchlog.StageConvert, serviceStart)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(lay.SwitchJournal()), 0o700), switchlog.Write(lay.SwitchJournal(), j)); err != nil {
+		t.Fatal(err)
+	}
+	procs := &goesBack{FakeProc: coretest.NewFakeProc(), looks: 4, begun: func() {
+		j.End(switchlog.OutcomeReturned, switchlog.CodeCutOff, "", serviceStart)
+		if err := switchlog.Write(lay.SwitchJournal(), j); err != nil {
+			t.Error(err)
+		}
+	}}
+	procs.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
+	in := Install{Layout: lay, Service: func(context.Context) (bool, error) { return false, nil }, Procs: procs, Limit: 5 * time.Second,
+		Warn: io.Discard, Removed: true, EndDriver: true}
+	if err := in.Wait(context.Background(), KeeperProcs{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := procs.FakeProc.Get(812); err == nil {
+		t.Error("the wait ended while the install was still at work")
+	}
+}
+
+// goesBack is a process table whose process ends some looks after its signal.
+type goesBack struct {
+	*coretest.FakeProc
+	begun func()
+	asked bool
+	looks int
+}
+
+func (p *goesBack) Signal(int, syscall.Signal) error {
+	if !p.asked {
+		p.asked = true
+		p.begun()
+	}
+	return nil
+}
+
+func (p *goesBack) Get(pid int) (proc.Info, error) {
+	if p.asked && pid == 812 {
+		if p.looks--; p.looks <= 0 {
+			p.Remove(812)
+		}
+	}
+	return p.FakeProc.Get(pid)
+}
+
+// endedBy is a process table whose processes end by one signal.
+type endedBy struct {
+	*coretest.FakeProc
+	sig  syscall.Signal
+	sent []syscall.Signal
+}
+
+func (p *endedBy) Signal(pid int, sig syscall.Signal) error {
+	p.sent = append(p.sent, sig)
+	if sig == p.sig {
+		p.Remove(pid)
+	}
+	return nil
+}
+
+// Whoever converts the stored data, or puts it back, is waited for by the lock
+// it holds.
+func TestARemovalWaitsForTheLockOnTheStoredData(t *testing.T) {
+	t.Parallel()
+	lay := layout.Layout{Data: t.TempDir()}
+	release, err := fsx.TryLock(lay.SwitchLock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := Install{Layout: lay, Service: func(context.Context) (bool, error) { return false, nil }, Procs: coretest.NewFakeProc()}
+	if left, err := in.StillRunning(context.Background(), KeeperProcs{}); err != nil || len(left) != 0 {
+		t.Errorf("an install that goes on: %v, %v", left, err)
+	}
+	in.Removed = true
+	if left, err := in.StillRunning(context.Background(), KeeperProcs{}); err != nil || !slices.Equal(left, []string{"a program that converts the stored data"}) {
+		t.Errorf("a removal: %v, %v", left, err)
+	}
+	release()
+	if left, err := in.StillRunning(context.Background(), KeeperProcs{}); err != nil || len(left) != 0 {
+		t.Errorf("once it is let go: %v, %v", left, err)
+	}
+}
+
+func TestAWaitIsWrittenAsAPersonReadsIt(t *testing.T) {
+	t.Parallel()
+	for d, want := range map[time.Duration]string{time.Second: "1 second", 45 * time.Second: "45 seconds", 2 * time.Minute: "2 minutes",
+		90 * time.Second: "90 seconds", 20 * time.Minute: "20 minutes", 100 * time.Millisecond: "100ms"} {
+		if got := Seconds(d); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
+	}
+}

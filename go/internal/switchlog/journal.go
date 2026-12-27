@@ -302,6 +302,11 @@ func (j *Journal) Begun() bool { return j.UnderWay() && j.Changed() }
 // may still go back to what it was: what is written into it now is lost.
 func (j *Journal) AtRisk() bool { return j.Begun() && (j.Converts() || j.Kind == KindRestore) }
 
+// WaitsIdle says whether j is under way and only waits for idle folders.
+func (j *Journal) WaitsIdle() bool {
+	return j.UnderWay() && j.WaitingFor != nil && j.WaitingFor.What == WaitIdle
+}
+
 // Converts says whether the switch changes the form of the stored data. A kind
 // or a stage this program does not know counts as one that does.
 func (j *Journal) Converts() bool {

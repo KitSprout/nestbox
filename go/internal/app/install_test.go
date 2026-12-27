@@ -1,13 +1,23 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/cli"
+	"nestbox/internal/clocktest"
+	"nestbox/internal/layout"
 	"nestbox/internal/plugin"
+	"nestbox/internal/setup"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
 
@@ -64,5 +74,66 @@ func TestTheStepsLinesAreLaidOutOnAStyledTerminal(t *testing.T) {
 	}
 	if plain.String() != long {
 		t.Errorf("plain text changed: %q", plain.String())
+	}
+}
+
+// Where a switch to another version keeps uninstall from going on the exit code
+// is the one of a warden that is not there. An install is refused beside one that
+// runs: its version is not in place.
+func TestInstallAndUninstallEndWithAnExitCodeOfTheirOwnWhereASwitchStands(t *testing.T) {
+	home, err := os.MkdirTemp("/tmp", "nbexit") // the path of the socket has a limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	cfg, err := installConfig(strings.NewReader("y\n"), io.Discard, io.Discard, cli.SetupOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := clocktest.New(time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC))
+	cfg.Terminal, cfg.Clock = true, clk
+	cfg.Platform, err = sysservice.New(sysservice.Config{Layout: cfg.Layout, Env: layout.Linux,
+		Run: func(context.Context, string, ...string) ([]byte, error) { return nil, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.5.0", To: "0.6.0",
+		Driver: &switchlog.Driver{PID: os.Getppid()}}
+	j.Begin(switchlog.StageConvert, clk.Now())
+	if err := errors.Join(os.MkdirAll(filepath.Dir(cfg.Layout.SwitchJournal()), 0o700), switchlog.Write(cfg.Layout.SwitchJournal(), j)); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := runSetupStep(t.Context(), cfg, "install", cli.SetupOptions{}); code != api.ExitError || err == nil ||
+		!strings.Contains(err.Error(), "a switch to nestbox 0.6.0 is under way (convert)") {
+		t.Errorf("install beside a driver: exit %d, %v", code, err)
+	}
+	type result struct {
+		code int
+		err  error
+	}
+	ended := make(chan result, 1)
+	go func() {
+		code, err := runSetupStep(t.Context(), cfg, "uninstall", cli.SetupOptions{})
+		ended <- result{code, err}
+	}()
+	for {
+		select {
+		case r := <-ended:
+			if r.code != api.ExitWardenDown || !errors.Is(r.err, setup.ErrNotSettled) {
+				t.Errorf("uninstall beside a driver that does not get on: exit %d, %v", r.code, r.err)
+			}
+			for err, want := range map[error]int{nil: api.ExitOK, setup.ErrNoTerminal: api.ExitNotAllowed, errors.New("another"): api.ExitError} {
+				if code := setupExit(err); code != want {
+					t.Errorf("%v: exit %d, want %d", err, code, want)
+				}
+			}
+			return
+		default:
+			if clk.Waiters() > 0 {
+				clk.Advance(10 * time.Second)
+			}
+		}
 	}
 }

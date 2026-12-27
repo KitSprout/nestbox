@@ -19,12 +19,7 @@ import (
 // nestbox keeps no value of its own. It runs only in a real terminal, on a
 // host install has set up.
 func HandPlugin(ctx context.Context, cfg Config, on bool) error {
-	if cfg.Out == nil {
-		cfg.Out = devNull{}
-	}
-	if cfg.Err == nil {
-		cfg.Err = devNull{}
-	}
+	cfg.defaults()
 	lay := cfg.Layout
 	now, err := ccsettings.ReadHandPlugin(lay.UserSettings())
 	if err != nil {

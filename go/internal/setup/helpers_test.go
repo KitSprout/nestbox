@@ -48,6 +48,8 @@ type shell struct {
 	lingerDir string
 	// onLoad runs when the system service is loaded, that is started.
 	onLoad func()
+	// onStop runs when it is stopped.
+	onStop func()
 	// loadedFrom is the definition file the manager reports for the loaded
 	// system service; "": none named.
 	loadedFrom string
@@ -87,6 +89,9 @@ func (s *shell) run(_ context.Context, name string, args ...string) ([]byte, err
 		}
 	case strings.Contains(line, "disable --now"), strings.HasPrefix(line, "systemctl --user stop"), strings.HasPrefix(line, "launchctl bootout user"):
 		s.loaded = false
+		if s.onStop != nil {
+			s.onStop()
+		}
 	case strings.HasPrefix(line, "loginctl enable-linger"):
 		return nil, os.WriteFile(filepath.Join(s.lingerDir, args[1]), nil, 0o600)
 	case strings.HasPrefix(line, "sudo rm -f"):

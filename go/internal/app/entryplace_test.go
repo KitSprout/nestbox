@@ -126,7 +126,7 @@ func TestInstallIsGivenTheEntryOptionTheListedFoldersAndTheEntrysText(t *testing
 		t.Fatal(err)
 	}
 	if cfg.Entry != "/x/entry" || len(cfg.Listed) != 1 || cfg.Listed[0] != "/srv/web" ||
-		!bytes.Equal(cfg.EntryText, folders.EntryText()) || len(cfg.EntryText) == 0 {
+		!bytes.Equal(cfg.EntryText, folders.EntryText()) || len(cfg.EntryText) == 0 || cfg.OwnText == nil || !cfg.OwnText(cfg.EntryText) {
 		t.Fatalf("install is given entry %q, listed %v, text %q", cfg.Entry, cfg.Listed, cfg.EntryText)
 	}
 }

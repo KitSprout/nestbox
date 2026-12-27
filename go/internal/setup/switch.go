@@ -15,6 +15,8 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/stageclock"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/textfmt"
 )
@@ -67,13 +69,11 @@ const (
 	journalSince = "0.4.1"
 	// followPoll is the time between two looks at the journal.
 	followPoll = 500 * time.Millisecond
-	// takenWait is how long a switch that nobody drives, beside a keeper that
-	// runs, is left to that keeper.
+	// takenWait is how long a keeper has to take a switch that the warden was
+	// asked to hand to it.
 	takenWait = 5 * time.Second
-	// stageSlack is what a stage may take beyond the limits of its own work
-	// before install says that it does not end.
-	stageSlack = 2 * time.Minute
-	// startLimit is the same for a stage in which the program changes.
+	// startLimit is how long the journal may not be read while the program
+	// changes.
 	startLimit = 5 * time.Minute
 )
 
@@ -237,7 +237,7 @@ func (st *state) up(ctx context.Context) (bool, error) {
 	if on {
 		return true, nil
 	}
-	return st.keeperRuns()
+	return stopping.KeeperRuns(st.cfg.Layout)
 }
 
 // dataOlder says whether the stored data is of an earlier form that this program
@@ -630,36 +630,45 @@ func (st *state) unrecorded(j *switchlog.Journal, err error) error {
 
 // taken waits a moment for a keeper to take the switch j, which nobody drives.
 func (st *state) taken(ctx context.Context, j *switchlog.Journal) (bool, error) {
-	now, err := st.untilTaken(ctx, j)
-	return err == nil && (now == nil || now.ID != j.ID || now.Driver != nil || now.Result != nil || now.Stage != j.Stage), err
+	_, taken, err := st.untilTaken(ctx, j, takenWait)
+	return taken, err
 }
 
-// untilTaken reads the journal again until it is not as j holds it, at most
-// takenWait, and returns it as read last.
-func (st *state) untilTaken(ctx context.Context, j *switchlog.Journal) (*switchlog.Journal, error) {
+// untilTaken reads the journal again until it is not as j holds it, at most for
+// within, and returns it as read last, and whether it had changed. A wait that is
+// longer than a moment is said.
+func (st *state) untilTaken(ctx context.Context, j *switchlog.Journal, within time.Duration) (now *switchlog.Journal, changed bool, err error) {
 	began := st.cfg.Clock.Now()
 	for {
 		now, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		if now == nil || now.ID != j.ID || now.Result != nil || now.Stage != j.Stage || !sameDriver(now.Driver, j.Driver) {
-			return now, nil
+		if !sameState(now, j) {
+			return now, true, nil
 		}
-		if st.cfg.Clock.Now().Sub(began) >= takenWait {
-			return now, nil
+		waited := st.cfg.Clock.Now().Sub(began)
+		if waited >= within {
+			return now, false, nil
+		}
+		if waited >= takenWait {
+			st.sayWait(j)
 		}
 		if err := clock.Sleep(ctx, st.cfg.Clock, followPoll); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 }
 
-func sameDriver(a, b *switchlog.Driver) bool {
+// sameState says whether a and b are the same switch at the same point.
+func sameState(a, b *switchlog.Journal) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.PID == b.PID && a.Run == b.Run
+	if a.ID != b.ID || a.Stage != b.Stage || (a.Result == nil) != (b.Result == nil) || (a.Driver == nil) != (b.Driver == nil) {
+		return false
+	}
+	return a.Driver == nil || a.Driver.PID == b.Driver.PID && a.Driver.Run == b.Driver.Run
 }
 
 // drive goes through the stages of the switch j up to the links that name its
@@ -757,15 +766,15 @@ func (st *state) stopService(ctx context.Context) (ran bool, err error) {
 	st.wasUp = st.wasUp || ran
 	ps := st.keeperProcs()
 	if ran || st.registered() && !st.cfg.Platform.Supervised() {
-		st.stopping = &ps
+		st.stopsYet = &ps
 		if err := st.cfg.Platform.Stop(ctx); err != nil {
 			return ran, err
 		}
 	}
-	if err := st.waitStopped(ctx, ps); err != nil {
+	if err := st.ending().Wait(ctx, ps); err != nil {
 		return ran, err
 	}
-	st.stopping = nil
+	st.stopsYet = nil
 	return ran, nil
 }
 
@@ -781,9 +790,9 @@ const (
 // nothing.
 func (st *state) startUp(ctx context.Context) error {
 	ctx = context.WithoutCancel(ctx)
-	if ps := st.stopping; ps != nil {
-		st.stopping = nil
-		if err := st.waitStopped(ctx, *ps); err != nil {
+	if ps := st.stopsYet; ps != nil {
+		st.stopsYet = nil
+		if err := st.ending().Wait(ctx, *ps); err != nil {
 			st.cfg.Log.WarnErr("switch.stop", logx.Code(err, "still_running"), "the system service is started although not everything of it has ended")
 		}
 	}
@@ -854,7 +863,12 @@ func (st *state) putBack(ctx context.Context, j *switchlog.Journal) error {
 	if j.Set == "" {
 		return nil
 	}
-	release, err := switchlog.Lock(ctx, st.cfg.Clock, st.cfg.Layout)
+	lctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, stageclock.Limit)
+	defer cancel()
+	release, err := switchlog.Lock(lctx, st.cfg.Clock, st.cfg.Layout)
+	if err != nil && lctx.Err() != nil && ctx.Err() == nil {
+		return fmt.Errorf("another program has worked on it for %s", stopping.Seconds(stageclock.Limit))
+	}
 	if err != nil {
 		return err
 	}
@@ -918,7 +932,8 @@ func (st *state) result(j *switchlog.Journal, format string, a ...any) {
 // follow reads the journal until the switch id has ended and says each stage as
 // it begins and what it waits for.
 func (st *state) follow(ctx context.Context, id string) error {
-	seen, since := "", st.cfg.Clock.Now()
+	since := st.cfg.Clock.Now()
+	var stage stageclock.Clock
 	waits := ""
 	for {
 		j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
@@ -940,15 +955,9 @@ func (st *state) follow(ctx context.Context, id string) error {
 					fmt.Fprintln(st.warn, w)
 				}
 			}
-			at := j.Stage
-			if j.Trial != nil {
-				at += fmt.Sprint(j.Trial.Attempts)
-			}
-			if at != seen || j.WaitingFor != nil {
-				seen, since = at, now
-			}
-			if limit := stageLimit(j); now.Sub(since) > limit {
-				err := fmt.Errorf("it has not ended after %d minutes", int(limit/time.Minute))
+			since = now
+			if limit, over := stage.Over(j, now); over {
+				err := fmt.Errorf("it has not ended after %s", stopping.Seconds(limit))
 				if st.names(j) {
 					return st.inPlace(j, switchlog.CodeStartFailed, err)
 				}
@@ -959,18 +968,6 @@ func (st *state) follow(ctx context.Context, id string) error {
 			return err
 		}
 	}
-}
-
-// stageLimit is how long the stage of j may take before install says that it
-// does not end.
-func stageLimit(j *switchlog.Journal) time.Duration {
-	switch j.Stage {
-	case switchlog.StageBackup:
-		return switchlog.ConvertLimit + stageSlack
-	case switchlog.StageConvert:
-		return time.Duration(1+len(j.ByWay))*switchlog.ConvertLimit + stageSlack
-	}
-	return startLimit
 }
 
 // names says whether the version of j is in place: the stage is one in which
@@ -1047,7 +1044,7 @@ func waitWords(j *switchlog.Journal) string {
 		return ""
 	}
 	switch w.What {
-	case "idle":
+	case switchlog.WaitIdle:
 		return "Waiting for idle folders: " + strings.Join(w.Folders, ", ") + "."
 	}
 	return "Waiting for " + api.JobEnd(w.What) + "."

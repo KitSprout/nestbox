@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/plugin"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
@@ -37,7 +38,8 @@ func Install(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // Uninstall is the role "nestbox uninstall [--purge]": it removes the whole
 // host after a typed confirmation and returns 0 when it is done or the
-// user cancelled, 1 when a part failed, 2 for a usage error.
+// user cancelled, 1 when a part failed, 2 for a usage error, 4 when a switch to
+// another version was not settled and nothing was removed.
 func Uninstall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runCLIWith(stdin, append([]string{"uninstall"}, args...), stdout, stderr)
 }
@@ -101,29 +103,27 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 		}
 		return report.Exit, err
 	case "plugin full", "plugin off":
-		if err := setup.HandPlugin(ctx, cfg, name == "plugin full"); err != nil {
-			if errors.Is(err, setup.ErrNoTerminal) {
-				return api.ExitNotAllowed, err
-			}
-			return api.ExitError, err
-		}
-		return 0, nil
+		err := setup.HandPlugin(ctx, cfg, name == "plugin full")
+		return setupExit(err), err
 	case "autostart on", "autostart off":
-		if err := setup.Autostart(ctx, cfg, name == "autostart on"); err != nil {
-			if errors.Is(err, setup.ErrNoTerminal) {
-				return api.ExitNotAllowed, err
-			}
-			return api.ExitError, err
-		}
-		return 0, nil
+		err := setup.Autostart(ctx, cfg, name == "autostart on")
+		return setupExit(err), err
 	}
-	if err := setup.Uninstall(ctx, cfg, setup.UninstallOptions{Purge: opts.Purge}); err != nil {
-		if errors.Is(err, setup.ErrNoTerminal) {
-			return api.ExitNotAllowed, err
-		}
-		return api.ExitError, err
+	err := setup.Uninstall(ctx, cfg, setup.UninstallOptions{Purge: opts.Purge})
+	return setupExit(err), err
+}
+
+// setupExit is the exit code of a step that ended with err.
+func setupExit(err error) int {
+	switch {
+	case err == nil:
+		return api.ExitOK
+	case errors.Is(err, setup.ErrNoTerminal):
+		return api.ExitNotAllowed
+	case errors.Is(err, setup.ErrNotSettled):
+		return api.ExitWardenDown
 	}
-	return 0, nil
+	return api.ExitError
 }
 
 // installForm is the JSON answer of an install.
@@ -234,8 +234,8 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		Layout: lay, In: stdin, Out: stdout, Err: stderr, Self: self, Version: version, Reader: readerVersion,
 		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write, WriteMarket: plugin.WriteMarket,
 		Claude: func(exe string, env []string) (claudecli.Claude, error) { return claudecli.New(exe, env, clk, nil) },
-		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(),
+		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(), OwnText: folders.IsEntryText,
 		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
-		KeeperProcs: func() setup.KeeperProcs { return keeperProcs(lay) },
+		KeeperProcs: func() stopping.KeeperProcs { return keeperProcs(lay) },
 	}, nil
 }
