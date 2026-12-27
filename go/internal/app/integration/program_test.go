@@ -262,6 +262,9 @@ type host struct {
 	// termDelay, when set, is the seconds a command on a terminal waits
 	// before it asks (0.5 when empty).
 	termDelay string
+	// termTime, when set, is the longest a command on a terminal may run;
+	// commandTime when not.
+	termTime time.Duration
 	// termEnv is added to the environment of a command on a terminal.
 	termEnv []string
 	// cmdEnv is added to the environment of every command.
