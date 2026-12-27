@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -191,6 +192,12 @@ func (h *switchingHost) waitReturned(stage, code, detail string) *switching.Jour
 // switch, where the update sends the user.
 func (h *switchingHost) versionSays(want string) {
 	h.t.Helper()
+	// While the script of keepDataAtStart stands in the program's place, a
+	// command could be started as the script and read as the program.
+	own := h.data("versions", "nestbox", oldVersion, "nestbox") + ".own"
+	if !eventually(func() bool { _, err := os.Lstat(own); return errors.Is(err, os.ErrNotExist) }) {
+		h.t.Fatalf("the program of %s is not back in its place\n%s", oldVersion, h.switchLines())
+	}
 	if r := h.command("version"); r.code != 0 || r.stdout != "nestbox "+oldVersion+" ("+want+")\n" || r.stderr != "" {
 		h.t.Errorf("version, want %q: %s", want, r)
 	}
