@@ -144,6 +144,9 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 		} else {
 			changed, err = st.settleBeforeRemoval(ctx)
 		}
+		if err == nil {
+			err = ctx.Err() // a question that Ctrl+C cut off has no answer: nothing is removed
+		}
 		switch {
 		case err != nil:
 			return err

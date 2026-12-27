@@ -369,6 +369,43 @@ func TestPurgeIsNotRefusedForASwitchThatNeverEnds(t *testing.T) {
 	}
 }
 
+// asked is a service manager that is asked at the moment of Ctrl+C: press ends the
+// command, and the question, cut off, ends with err.
+type asked struct {
+	Platform
+	press   func()
+	err     error
+	removes int
+}
+
+func (p *asked) Running(context.Context) (bool, error) { p.press(); return false, p.err }
+
+func (p *asked) Remove(ctx context.Context) error { p.removes++; return p.Platform.Remove(ctx) }
+
+// Ctrl+C while uninstall asks the service manager whether a keeper will take a
+// switch up ends uninstall: it is no answer, and nothing is removed.
+//
+//gate:slow installs four times, each recording its steps
+func TestCtrlCAtTheLookForASwitchEndsUninstall(t *testing.T) {
+	t.Parallel()
+	for _, purge := range []bool{false, true} {
+		for says, cut := range map[string]error{"told as cut off": context.Canceled, "taken for a no": nil} {
+			m := switching(t, layout.Linux, switchlog.StageConvert, nil)
+			m.converting(true)
+			ctx, press := context.WithCancel(context.Background())
+			p := &asked{Platform: m.cfg.Platform, press: press, err: cut}
+			m.cfg.Platform = p
+			out, err := m.uninstallIn(ctx, UninstallOptions{Purge: purge}, "y")
+			if !errors.Is(err, context.Canceled) || errors.Is(err, ErrNotSettled) || strings.Contains(out, "warning:") {
+				t.Errorf("purge %v, %s: %v\n%s", purge, says, err, out)
+			}
+			if m.wantRemoved(false); p.removes != 0 || !fileExists(m.lay.DB()) {
+				t.Errorf("purge %v, %s: it went on", purge, says)
+			}
+		}
+	}
+}
+
 // A purge puts no data back that goes anyway: beside a switch that was cut off
 // and that no keeper takes up it waits for nothing. Without records it says what
 // may remain, finds start at boot by its file, and deletes the entry's folder
