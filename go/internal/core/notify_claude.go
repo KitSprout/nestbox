@@ -13,7 +13,8 @@ type ClaudeWanted struct {
 	// switched for it; nothing has stopped until then.
 	Begin func()
 	// Done is called once, in the loop: with "" when services are started with
-	// such a version, or with why there is none; a folder that cannot try it, for
-	// a cause that may last, is such a reason.
+	// such a version, or with why there is none for now: a version that failed,
+	// a switched folder that is held for another cause than the version, or a
+	// network that stays down. What was begun goes on by itself then.
 	Done func(why string)
 }

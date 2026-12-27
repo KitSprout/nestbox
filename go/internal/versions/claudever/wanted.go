@@ -3,6 +3,7 @@ package claudever
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
@@ -16,6 +17,9 @@ type wants struct {
 	begun  bool // a service was switched since
 	checks int  // how often the channel was checked for it
 	hurry  bool // the rollout does not wait for idle on its account alone
+	// outage is since when the host's network is down while a version is tried;
+	// zero while it is not.
+	outage time.Time
 }
 
 // wantedChecks is how often the channel is checked for one request: once
@@ -81,12 +85,47 @@ func (m *Module) wantedLook() {
 	}
 }
 
-// whileTrying ends the request where no folder can try the version, or the one
-// that does cannot.
+// whileTrying ends the request where the version being tried has failed, or gets
+// no verdict for now: what would follow may take days, and goes on by itself.
 func (m *Module) whileTrying() {
-	if why := m.cannotTry(); why != "" {
+	why := m.failedNow()
+	if why == "" {
+		why = m.cannotTry()
+	}
+	if why == "" && m.outageLasts() {
+		why = m.ro.Version + " cannot be tried now, since nothing can be reached from this host"
+	}
+	if why != "" {
 		m.tellWanted(why)
 	}
+}
+
+// failedNow says that the version being tried has failed; "" while it has not.
+// Its services go back once they are idle, and until then no other is tried.
+func (m *Module) failedNow() string {
+	if m.ro.Stage != rollout.Back {
+		return ""
+	}
+	why := m.ro.Version + " did not work here"
+	if lower(m.ro.Version, m.wanted.Minimum) {
+		why += ", and " + m.chk.found + " is not tried before every service is back from it"
+	}
+	return why
+}
+
+// outageLasts says whether the host's network, without which no version is
+// judged, has been down for as long as a service has to come online.
+func (m *Module) outageLasts() bool {
+	w, now := m.wanted, m.c.Now()
+	switch {
+	case !rollout.Outage(m.ro, m.observe()):
+		w.outage = time.Time{}
+	case w.outage.IsZero():
+		w.outage = now
+	default:
+		return !now.Before(w.outage.Add(m.scaledOnlineWait()))
+	}
+	return false
 }
 
 func (m *Module) tellWanted(why string) {
