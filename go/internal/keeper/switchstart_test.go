@@ -469,6 +469,47 @@ func TestAKeeperOfTheVersionSwitchedToEndsTheSwitchAtItsWardensHello(t *testing.
 	}
 }
 
+// The state file that a later version's ordinary update left names that
+// version's warden, and one on trial: a keeper of the version switched to starts
+// its own, and only its hello ends the switch.
+func TestTheVersionSwitchedToStartsItsOwnWarden(t *testing.T) {
+	t.Parallel()
+	const later, latest = "0.4.2", "0.4.3"
+	for _, kind := range []string{switching.KindRolling, switching.KindRestore} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			l := switchLayout(t)
+			// The later version's update began under this version's keeper.
+			good := KnownGoodWarden{Exe: resolved(t, linkKeeper(t, l, later)), Version: later, Keeper: oldVersion}
+			writeState(t, l, State{WardenVersions: &WardenVersions{KnownGood: &good,
+				Trial: &WardenTrial{Exe: resolved(t, linkKeeper(t, l, latest)), Version: latest, Attempts: 1}}})
+			writeJournal(t, l, switching.StageKeeper, func(j *switching.Journal) {
+				j.Caller, j.Kind, j.From, j.To, j.Set = switching.CallerInstall, kind, later, oldVersion, ""
+			})
+			h, _ := switchKeeper(t, l, nil)
+			h.keeperHello()
+			own := resolved(t, l.NestboxExe(oldVersion))
+			if r := h.findRecords("warden.start", nil); len(r) != 1 || r[0].Attr("exe") != own {
+				t.Fatalf("not its own warden was started; log:\n%s", h.logText())
+			}
+			st := readState(t, l)
+			if got := knownGood(st); got != (KnownGoodWarden{Exe: own, Version: oldVersion, Keeper: oldVersion}) || trialOf(st) != nil {
+				t.Errorf("the known-good warden is %+v, on trial %+v", got, trialOf(st))
+			}
+			h.sayHello("warden", later)
+			if r := h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"}); r.Type != ipc.TypeHealthReply {
+				t.Fatalf("health: %+v", r)
+			}
+			if j := readJournal(t, l); j.Ended() || j.Stage != switching.StageStart {
+				t.Errorf("after the hello of another version: %+v", j)
+			}
+			h.sayHello("warden", oldVersion)
+			eventually(t, "the result", func() bool { return readJournal(t, l).Ended() })
+			checkResult(t, l, switching.OutcomeDone, switching.StageDone, "", "")
+		})
+	}
+}
+
 // An install that goes back to this version and was cut off before the set was
 // back: the set is put back whole before this version starts, and the process
 // is not handed on to its own version.
@@ -1178,9 +1219,10 @@ func TestASwitchKeepsTheProcess(t *testing.T) {
 	runs := theSame(t, a)
 	writeJournal(t, l, switching.StageBackup, nil)
 	h.mustSwitch()
-	if m := h.hello(); m.Version != newVersion {
+	if m := h.keeperHello(); m.Version != newVersion {
 		t.Fatalf("the keeper is of version %s", m.Version)
 	}
+	h.sayHello("warden", newVersion)
 	h.send(ipc.Message{Type: ipc.TypeSetState, ID: "2", Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}})
 	eventually(t, "the result", func() bool { return readJournal(t, l).Ended() })
 	checkResult(t, l, switching.OutcomeDone, switching.StageDone, "", "")

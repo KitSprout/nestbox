@@ -201,9 +201,10 @@ func (k *keeper) keeperRollBack() {
 
 // keeperTrialOver ends this keeper's own trial: bin/nestbox resolves to it.
 // The known-good warden it started through the trial's lineage stays the
-// known-good one, now recorded under this keeper's version, so a later warden
+// known-good one, now recorded under this keeper's version: so a later warden
 // start does not switch to this keeper's own executable without a warden trial
-// (the reason a trial keeper starts the known-good warden, past the trial).
+// (the reason a trial keeper starts the known-good warden, past the trial), and
+// a keeper of the version before does not take it for its own (claimKnownGood).
 func (k *keeper) keeperTrialOver() {
 	t := k.st.KeeperTrial
 	if t == nil {
@@ -212,7 +213,7 @@ func (k *keeper) keeperTrialOver() {
 	kg := k.versions().KnownGood
 	held := kg != nil && k.ofLineage(*kg)
 	k.st.KeeperTrial = nil
-	if held && !k.ofLineage(*kg) {
+	if held {
 		kg.Keeper = k.cfg.Version
 	}
 	k.save()

@@ -590,7 +590,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 			ev := k.procsS[f]
 			k.write(ipc.Message{Type: ipc.TypeServiceState, Service: &ev})
 		}
-		k.landSwitch()
+		k.landSwitch(m)
 	case ipc.TypeSetState:
 		k.specsSeen = true
 		if k.wardenWait != nil {
