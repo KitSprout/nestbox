@@ -376,6 +376,9 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	if n := len(h.openEvents("nestbox_update_waiting")); n != 0 {
 		t.Error("the notice is still open")
 	}
+	if says := h.updateSays(); !strings.Contains(says, "switched from "+oldVersion+" on ") {
+		t.Errorf("update says %q", says)
+	}
 	h.stopSystemService()
 }
 

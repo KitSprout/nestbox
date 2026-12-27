@@ -74,11 +74,22 @@ func (m *Module) tellSwitch() {
 		Fields: map[string]string{"version": j.To, "from": j.From, "detail": whyNot(j.Result)}})
 }
 
+// lastSwitch is the last switch as its journal has it by now: the keeper
+// writes the end of one to this version only after the warden's start.
+func (m *Module) lastSwitch() *switching.Journal {
+	if m.last.Under() {
+		if j, err := switching.Read(m.c.Layout().SwitchJournal()); err == nil && j != nil {
+			m.last = j
+		}
+	}
+	return m.last
+}
+
 // lastTry is what the update list adds of the last switch, or of an update
 // that ended before its switch; "" for nothing.
 func (m *Module) lastTry() string {
 	v := m.c.Version()
-	if j := m.last; j != nil && j.Kind != switching.KindClaude && j.Ended() {
+	if j := m.lastSwitch(); j != nil && j.Kind != switching.KindClaude && j.Ended() {
 		switch r := j.Result; {
 		case r.Outcome == switching.OutcomeDone && j.To == v && j.From != "":
 			return "; switched from " + j.From + " on " + r.At.Local().Format("2006-01-02 15:04")

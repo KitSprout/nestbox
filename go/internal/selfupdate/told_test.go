@@ -96,17 +96,31 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 	}
 }
 
+// The keeper writes that a switch is done once this version's warden has said
+// hello, so the warden finds the switch still under way at its start.
 func TestASwitchToThisVersionIsShownAndOpensNothing(t *testing.T) {
 	t.Parallel()
-	e := afterSwitch(t, func(j *switching.Journal) {
-		j.From, j.To, j.Caller = "1.1.0", "1.0.0", switching.CallerInstall
-		j.End(switching.OutcomeDone, "", "", clockOf(t).Clock.Now())
+	j := &switching.Journal{}
+	e := afterSwitch(t, func(at *switching.Journal) {
+		at.From, at.To, at.Caller = "1.1.0", "1.0.0", switching.CallerInstall
+		at.Begin(switching.StageStart, clockOf(t).Clock.Now())
+		*j = *at
 	})
-	if n := len(e.EventsOf("nestbox_rolled_back")); n != 0 {
-		t.Errorf("%d events", n)
+	if s := e.switchText(); strings.Contains(s, "switched from") {
+		t.Errorf("before it is done: shown as %q", s)
 	}
-	if s := e.switchText(); !strings.Contains(s, "; switched from 1.1.0 on 2026-12-01") {
-		t.Errorf("shown as %q", s)
+	j.End(switching.OutcomeDone, "", "", e.Clock.Now())
+	if err := switching.Write(e.Layout.SwitchJournal(), j); err != nil {
+		t.Fatal(err)
+	}
+	for _, when := range []string{"once it is done", "after a restart"} {
+		if n := len(e.EventsOf("nestbox_rolled_back")); n != 0 {
+			t.Errorf("%s: %d events", when, n)
+		}
+		if s := e.switchText(); !strings.Contains(s, "; switched from 1.1.0 on 2026-12-01") {
+			t.Errorf("%s: shown as %q", when, s)
+		}
+		e.Restart()
 	}
 }
 
