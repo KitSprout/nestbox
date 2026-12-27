@@ -20,12 +20,15 @@ import (
 	"nestbox/internal/switchlog"
 )
 
-// The operations of nestbox claude, and how long it waits for the answer to
-// one: a warden that takes longer is gone round, for Claude Code is also
-// what repairs nestbox.
+// The operations of nestbox claude.
 const (
-	opClaudeHere  = "claude_here"
-	opOpened      = "session_opened"
+	opClaudeHere = "claude_here"
+	opOpened     = "session_opened"
+	// claudeTimeout is how long nestbox claude waits for the answer to one: a
+	// warden that takes longer is gone round, for Claude Code is also what
+	// repairs nestbox.
+	//
+	//nestbox:fixed claude_ask_timeout
 	claudeTimeout = 5 * time.Second
 )
 

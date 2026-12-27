@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
@@ -479,7 +480,7 @@ func (m *Module) watch(folder string, ap apply) {
 	if old, ok := m.applies[folder]; ok && old.timer != nil {
 		old.timer.Stop()
 	}
-	ap.timer = m.c.At(ap.Restarted.Add(onlineWait), core.Judge, "changes_online_wait", func() {
+	ap.timer = m.c.At(ap.Restarted.Add(api.OnlineWait), core.Judge, "changes_online_wait", func() {
 		if cur, ok := m.applies[folder]; ok && cur.Change == ap.Change {
 			if m.c.Facts().Online(folder).State == "online" {
 				m.endWatch(folder, cur)
@@ -491,7 +492,7 @@ func (m *Module) watch(folder string, ap apply) {
 				m.watch(folder, cur)
 				return
 			}
-			m.fallBack(folder, "the service did not come online within "+onlineWait.String())
+			m.fallBack(folder, "the service did not come online within "+api.OnlineWait.String())
 		}
 	})
 	m.applies[folder] = ap

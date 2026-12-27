@@ -32,6 +32,8 @@ const Name = "bootfile"
 
 // checkInterval is how often the files are compared after the check at
 // warden start.
+//
+//nestbox:fixed boot_file_check_interval
 const checkInterval = time.Hour
 
 // checkTimeout bounds one check: reading a few files and, when one is put

@@ -15,13 +15,19 @@ const Name = "reports"
 // Fixed values.
 const (
 	// countTimeout bounds the count of the tokens for one report.
+	//
+	//nestbox:fixed report_read_timeout
 	countTimeout = 5 * time.Minute
 	// hourWait is how long an hour has to be over before its tokens are
 	// given, so that every line of its calls is written.
+	//
+	//nestbox:fixed report_hour_wait
 	hourWait = 10 * time.Minute
 	// loginWait is how long a report waits for a read of the login.
 	loginWait = 90 * time.Second
 	// lateAfter is how long a report may be overdue before status marks it.
+	//
+	//nestbox:fixed report_late_after
 	lateAfter = 24 * time.Hour
 	// lookAgain is how long the module waits at most before it looks again, so
 	// that a clock put right is noticed.

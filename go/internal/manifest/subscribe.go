@@ -18,6 +18,8 @@ const (
 
 // ItemTimeout ends the run for one item or report when its entry gives no
 // time.
+//
+//nestbox:fixed ext_item_timeout
 const ItemTimeout = 2 * time.Minute
 
 // Take is one entry of what an extension takes: nestbox runs Run once for

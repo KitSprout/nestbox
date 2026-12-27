@@ -3,13 +3,14 @@ package sessions
 import (
 	"time"
 
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/ipc"
 	"nestbox/internal/proc"
 )
 
 // The sessions of an earlier service run. Claude Code resumes such a
-// session for resumeWindow after its run ended; one that has neither
+// session for coredecl.ResumeWindow after its run ended; one that has neither
 // signalled nor run under a later service by then is ended. When the run
 // ended is noted once on the session (RunEndedAt), so a warden restart
 // does not move it:
@@ -129,14 +130,14 @@ func signalledAfterRun(cv *session, at time.Time) {
 	}
 }
 
-// pastWindow ends an active session whose run ended resumeWindow ago
+// pastWindow ends an active session whose run ended coredecl.ResumeWindow ago
 // or more; it reports whether it did, else when it will (zero for never).
 // The end time is the run's end, when its process last ran.
 func (m *Module) pastWindow(cv *session, now time.Time) (bool, time.Time) {
 	if cv.tr.RunEndedAt.IsZero() || cv.kind == kindHand {
 		return false, time.Time{}
 	}
-	due := cv.tr.RunEndedAt.Add(resumeWindow)
+	due := cv.tr.RunEndedAt.Add(coredecl.ResumeWindow)
 	if now.Before(due) {
 		return false, due
 	}

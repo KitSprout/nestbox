@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/download"
@@ -79,7 +80,7 @@ func TestAWantedVersionThatCannotBeTakenIsToldWithTheReason(t *testing.T) {
 	fails := newEnv(t, setup{world: func(w *world) { off(w); w.bad[newV] = "down" }})
 	fails.publish(newV)
 	told = fails.wanted(newV)
-	fails.Advance(onlineWait * 2)
+	fails.Advance(api.OnlineWait * 2)
 	onlyTold(t, "it does not run here", told, "did not work")
 	if v := fails.w.c.Facts().ClaudeInUse(); v != oldV {
 		t.Errorf("in use %q", v)
@@ -140,7 +141,7 @@ func TestAVersionNoFolderCanTryIsToldAsThat(t *testing.T) {
 		e.w.c.Services().Hold(f, "login_invalid")
 	}
 	e.Settle()
-	e.Advance(2 * onlineWait)
+	e.Advance(2 * api.OnlineWait)
 	if len(*got) != 2 || !strings.Contains((*got)[1], "held (login_invalid)") {
 		t.Errorf("held while it is tried: %q", *got)
 	}
@@ -162,7 +163,7 @@ func TestAFolderHeldAfterTheFirstOnePassedIsNamed(t *testing.T) {
 	e.Settle()
 	e.w.c.Services().Hold("b", "login_invalid")
 	e.Settle()
-	e.Advance(3 * onlineWait)
+	e.Advance(3 * api.OnlineWait)
 	if !slices.Equal(got, []string{"waits: b is held (login_invalid)"}) {
 		t.Fatalf("%q, a runs %s, b %s", got, e.exeOf("a"), e.exeOf("b"))
 	}

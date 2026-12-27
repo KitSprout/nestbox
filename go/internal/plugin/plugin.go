@@ -8,9 +8,9 @@ import (
 	"context"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
-	"nestbox/internal/core/hooktext"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 )
@@ -44,21 +44,18 @@ type TextReply struct {
 
 // The values fixed for hook health and the text.
 const (
-	// recheckInterval is how often the self-test and the debug-log checks run.
-	recheckInterval = 60 * time.Second
 	// selfTestFailLimit is how many self-test failures in a row mark every
 	// service on that version.
+	//
+	//nestbox:fixed self_test_fail_limit
 	selfTestFailLimit = 3
-	// turnTextMax is the most characters a hook returns to the model: Claude
-	// Code saves a larger output to a file and shows a preview.
-	turnTextMax = hooktext.TurnTextMax
 )
 
 // The hook events the text requests answer.
 const (
-	eventSessionStart = "SessionStart"
-	eventTurnStart    = "UserPromptSubmit"
-	eventAnswer       = "PostToolUse"
+	eventSessionStart = decl.HookSessionStart
+	eventTurnStart    = decl.HookUserPromptSubmit
+	eventAnswer       = decl.HookPostToolUse
 )
 
 var (
@@ -105,9 +102,9 @@ func New(opts ...Option) *Module {
 	m := &Module{clk: clock.Real()}
 	m.selfTest = func(ctx context.Context, dir string, first bool) error {
 		if first {
-			warm(ctx, m.clk, dir)
+			warm(ctx, m.clk, m.c.Log(), dir)
 		}
-		return selfTest(ctx, m.clk, dir, hookTimeout)
+		return selfTest(ctx, m.clk, m.c.Log(), dir, api.HookTimeout)
 	}
 	for _, o := range opts {
 		o(m)
@@ -126,6 +123,7 @@ func (m *Module) Declare(d *decl.Decl) {
 			Doc: "Give the text that follows the answer to a question: the messages that wait, where the answer to nestbox's own question brings them in."})
 	d.Code(codeHookBroken, codeHookRecovered)
 	d.Limit(limits...)
+	d.HookEvent(hookEvents...)
 }
 
 func (m *Module) Start(c core.Core) error {

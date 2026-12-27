@@ -26,11 +26,15 @@ const PluginProtocol = 1
 
 // pluginProtocolsBack is the number of older plugin protocols the warden
 // serves beside the current one.
+//
+//nestbox:fixed plugin_protocols_back
 const pluginProtocolsBack = 2
 
 // MaxMessage bounds one message; a larger length is refused before
 // allocating. The largest answers are whole records, such as every usage
 // reading of the 90 days they are kept.
+//
+//nestbox:fixed message_max
 const MaxMessage = 32 << 20
 
 // Exit codes of the terminal commands. An error's Exit carries the one its

@@ -12,22 +12,25 @@ import (
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 )
 
 const (
-	// retry (fixed.question_retry) is how soon a question that is due is
-	// looked at again while no session is idle.
+	// retry is how soon a question that is due is looked at again while no
+	// session is idle.
+	//
+	//nestbox:fixed question_retry
 	retry = time.Minute
-	// ackWait is how long a line waits for its hook before it counts as not
-	// taken.
-	ackWait = 30 * time.Second
-	// ResumeWindow is how long after its end Claude Code may resume a session,
-	// with the box that stood in it.
-	ResumeWindow = 4 * time.Hour
+	// DeliveryAckWait is how long what nestbox brings to a session waits for
+	// the hook that reports it: a message brought into a turn then counts as
+	// unread again, and a line as not taken.
+	//
+	//nestbox:fixed delivery_ack_wait
+	DeliveryAckWait = 30 * time.Second
 	// standingLook is how often a box that stands is looked at.
 	standingLook = time.Hour
-	// TurnsPerHour (fixed.automatic_turns_per_hour) is how many turns that
-	// bring messages in by themselves start in a folder in an hour, at most.
+	// TurnsPerHour is how many turns that bring messages in by themselves start
+	// in a folder in an hour, at most.
 	TurnsPerHour = 20
 	// hour is the span TurnsPerHour counts in.
 	hour = time.Hour
@@ -272,7 +275,7 @@ func (w world) plan(f folderPlan) (q *question, look time.Time, needs bool) {
 		switch {
 		case !known || t.Archived:
 		case !t.Open:
-			if end := t.Ended.Add(ResumeWindow); end.After(w.now) {
+			if end := t.Ended.Add(coredecl.ResumeWindow); end.After(w.now) {
 				return nil, end, false
 			}
 		case w.open == nil:

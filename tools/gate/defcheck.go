@@ -7,28 +7,27 @@ import (
 	"go/token"
 	"go/types"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
 
 // The definitions step reads the program's declarations from its typed
-// syntax: settings keys (the settings package's constructors), event codes
-// (events.Define), operations, tools and commands (decl.Op, decl.Tool and
-// decl.Command values), tables (Decl.Table) and the tables the migrations
-// create (decl.Migration values). Each name must be a constant, well formed
-// and declared once in the program; each key must be read and each code
-// emitted somewhere outside the tests; tools and commands must call declared
-// operations; every table a migration creates must be declared by the same
-// package and the other way round. A code counts as emitted only when passed
-// to an Emit or EmitTx of the events package or of the core, and a key or
-// code counts as declared only when given to Decl.Key or Decl.Code or put in
-// a list of keys or codes. What it cannot see is listed in
-// the README.
+// syntax, one kind after the other as the table of registries.go lists them:
+// how a member is declared, given to the program and used. Each name must be a
+// constant, well formed and declared once in the program; each member must be
+// given to its declaration, and used outside the tests where its kind has a use;
+// tools and commands must call declared operations; every table a migration
+// creates must be declared by the same package and the other way round. The
+// fixed values are marked at their constants (fixed.go). It also holds the core's
+// contributors against their table (contributors.go). What it cannot see is
+// listed in the README.
 
 var (
 	keyNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
 	wordNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	cmdNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$`)
+	hookNamePattern = regexp.MustCompile(`^([A-Z][a-z]+)+$`)
 	// A table is created by CREATE TABLE in any of its forms (temporary,
 	// virtual, in a named schema) or by renaming another table to it.
 	createTable = regexp.MustCompile(`(?i)\bCREATE\s+(?:TEMP\s+|TEMPORARY\s+)?(?:VIRTUAL\s+)?TABLE\s+` +
@@ -45,32 +44,41 @@ func reservedAllowed(kind, name string) bool {
 	return kind == kindKey && (name == "folder.config_dir" || strings.HasPrefix(name, "runs.") || name == "rules.schedule")
 }
 
-const (
-	kindKey     = "settings key"
-	kindCode    = "event code"
-	kindOp      = "operation"
-	kindTool    = "tool"
-	kindCommand = "command"
-	kindTable   = "table"
-)
-
 // definition is one declared name.
 type definition struct {
-	kind, name, where, pkg string
-	varAt                  string // the variable a key or code is bound to, as "pkgpath.name"
-	doc                    bool
-	reserved               bool
-	shared                 bool
-	op                     string // the operation a tool or command calls
+	*registry
+	name, where, pkg string
+	heldBy           string // the variable it is bound to or in, or the function that makes it, as "pkgpath.name"
+	hasDoc           bool
+	reserved         bool
+	shared           bool
+	op               string // the operation a tool or command calls
+
+	// Of a fixed value: the constants or the variable that hold it, as
+	// "pkgpath.name", and what it is, in words.
+	holds []string
+	value string
 }
 
 type defScan struct {
+	module   string
 	paths    struct{ settings, events, decl, core string }
 	defs     map[string]*definition // by kind and position
 	created  map[string][]string    // table -> positions of the migrations creating it, as "pkg|where"
 	used     map[string]bool        // key and code variables read or emitted, as "pkgpath.name"
-	given    map[string]bool        // key and code variables given to their declaration, as "pkgpath.name"
+	given    map[string]bool        // what was given to a declaration: a variable or function as "pkgpath.name", a value by its position
 	problems map[string]bool
+	consts   map[string]constantAt // the package-level constants and variables whose value can be read, by "pkgpath.name"
+	uses     map[string]bool       // the package-level constants and variables used outside the tests, the same way
+
+	// What one platform's files hold; it is noted anew for each.
+	calls    map[string][]callIn        // the calls of the program's functions, by the function
+	params   map[types.Object]parameter // the parameters of the program's functions
+	values   map[string]value           // the values of package-level variables, by "pkgpath.name"
+	runsOver map[types.Object]span      // what the variables of a range run over
+	handsOn  []handing                  // the parameters to follow
+
+	nameUses []nameUse // the uses of members by their names
 }
 
 func stepDefinitions(e *env, r *report) {
@@ -80,40 +88,59 @@ func stepDefinitions(e *env, r *report) {
 		return
 	}
 	problems, counts := checkDefinitions(e, tm)
-	for _, p := range problems {
+	missing, contributors := checkContributors(e, tm)
+	for _, p := range append(problems, missing...) {
 		r.fail("%s", p)
 	}
-	r.note("%s", counts)
+	r.note("%s; %d contributors of the core", counts, contributors)
 }
 
 // checkDefinitions returns the problems, sorted, and a line of counts.
 func checkDefinitions(e *env, tm *typedModule) ([]string, string) {
-	s := &defScan{defs: map[string]*definition{}, created: map[string][]string{}, used: map[string]bool{},
-		given: map[string]bool{}, problems: map[string]bool{}}
-	s.paths.settings = tm.module + "/internal/settings"
-	s.paths.events = tm.module + "/internal/events"
-	s.paths.decl = tm.module + "/internal/decl"
-	s.paths.core = tm.module + "/internal/core"
-	for _, run := range tm.runs {
-		for _, p := range run {
-			for _, f := range p.files {
-				s.scanFile(e, tm, p, f)
-			}
-		}
-	}
+	s := scanDefinitions(e, tm)
 	s.judge()
+	s.judgeFixed(defaultTwice, !e.partial)
 	var out []string
 	for p := range s.problems {
 		out = append(out, p)
 	}
 	sort.Strings(out)
-	n := map[string]int{}
+	n := map[*registry]int{}
 	for _, d := range s.defs {
-		n[d.kind]++
+		n[d.registry]++
 	}
-	counts := fmt.Sprintf("%d settings keys, %d event codes, %d operations, %d tools, %d commands, %d tables declared",
-		n[kindKey], n[kindCode], n[kindOp], n[kindTool], n[kindCommand], n[kindTable])
-	return out, counts
+	var counts []string
+	for _, r := range registries {
+		counts = append(counts, fmt.Sprintf("%d %s", n[r], r.many))
+	}
+	return out, strings.Join(counts, ", ") + " declared"
+}
+
+// scanDefinitions reads what the program declares and uses.
+func scanDefinitions(e *env, tm *typedModule) *defScan {
+	s := &defScan{module: tm.module, defs: map[string]*definition{}, created: map[string][]string{}, used: map[string]bool{},
+		given: map[string]bool{}, problems: map[string]bool{}, consts: map[string]constantAt{}, uses: map[string]bool{}}
+	s.paths.settings = tm.module + "/internal/settings"
+	s.paths.events = tm.module + "/internal/events"
+	s.paths.decl = tm.module + "/internal/decl"
+	s.paths.core = tm.module + "/internal/core"
+	for _, run := range tm.runs {
+		s.calls, s.values = map[string][]callIn{}, map[string]value{}
+		s.params, s.runsOver = map[types.Object]parameter{}, map[types.Object]span{}
+		for _, p := range run {
+			for _, f := range p.files {
+				s.bindings(p, f)
+			}
+		}
+		for _, p := range run {
+			for _, f := range p.files {
+				s.scanFile(e, tm, p, f)
+				s.fixed(e, tm, p, f)
+			}
+		}
+		s.handOn()
+	}
+	return s
 }
 
 func (s *defScan) bad(format string, a ...any) { s.problems[fmt.Sprintf(format, a...)] = true }
@@ -125,23 +152,18 @@ func (s *defScan) add(d *definition) {
 	}
 }
 
-// declKind says whether call declares a settings key or an event code.
-func (s *defScan) declKind(info *types.Info, call *ast.CallExpr) string {
+// made says which kind of member call makes, such as a settings key; nil: none.
+func (s *defScan) made(info *types.Info, call *ast.CallExpr) *registry {
 	fn := calleeFunc(info, call)
 	if fn == nil || fn.Pkg() == nil {
-		return ""
+		return nil
 	}
-	switch {
-	case fn.Pkg().Path() == s.paths.events && fn.Name() == "Define":
-		return kindCode
-	case fn.Pkg().Path() == s.paths.settings && fn.Exported():
-		sig, ok := fn.Type().(*types.Signature)
-		if ok && sig.Recv() == nil && sig.Results().Len() == 1 &&
-			namedPath(sig.Results().At(0).Type()) == s.paths.settings+".Key" {
-			return kindKey
+	for _, r := range registries {
+		if r.makes != nil && r.makes(s, fn) {
+			return r
 		}
 	}
-	return ""
+	return nil
 }
 
 // rootCall unwraps calls chained on a constructor's result, such as
@@ -162,7 +184,7 @@ func rootCall(x ast.Expr) *ast.CallExpr {
 func (s *defScan) scanFile(e *env, tm *typedModule, p *typedPackage, f *ast.File) {
 	info := p.info
 	bound := map[*ast.CallExpr]bool{}
-	// Keys and codes bound to package-level variables.
+	// Members made by a function and bound to package-level variables.
 	for _, d := range f.Decls {
 		g, ok := d.(*ast.GenDecl)
 		if !ok {
@@ -178,54 +200,68 @@ func (s *defScan) scanFile(e *env, tm *typedModule, p *typedPackage, f *ast.File
 				if call == nil {
 					continue
 				}
-				kind := s.declKind(info, call)
-				if kind == "" {
+				r := s.made(info, call)
+				if r == nil {
 					continue
 				}
 				bound[call] = true
 				if vs.Names[i].Name == "_" {
-					s.bad("%s: %s bound to _; bind it to a variable so its uses can be found", tm.where(e, call.Pos()), kind)
+					s.bad("%s: %s bound to _; bind it to a variable so its uses can be found", tm.where(e, call.Pos()), r.kind)
 					continue
 				}
-				s.declared(e, tm, p, call, kind, p.path+"."+vs.Names[i].Name)
+				s.declared(e, tm, p, call, r, p.path+"."+vs.Names[i].Name)
 			}
 		}
 	}
-	for _, d := range f.Decls {
-		_, inFunc := d.(*ast.FuncDecl)
-		ast.Inspect(d, func(n ast.Node) bool {
+	scan := func(n ast.Node, heldBy string, inFunc bool) {
+		ast.Inspect(n, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.CallExpr:
 				s.call(e, tm, p, x, inFunc, bound)
 			case *ast.CompositeLit:
-				s.literal(e, tm, p, x)
+				s.literal(e, tm, p, x, heldBy)
 			}
 			return true
 		})
 	}
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			heldBy := ""
+			if fn, ok := info.Defs[d.Name].(*types.Func); ok {
+				heldBy = fn.FullName()
+			}
+			scan(d, heldBy, true)
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok || len(vs.Values) != len(vs.Names) {
+					scan(spec, "", false)
+					continue
+				}
+				for i, v := range vs.Values {
+					scan(v, p.path+"."+vs.Names[i].Name, false)
+				}
+			}
+		}
+	}
 }
 
-// declared records the key or code that call declares.
-func (s *defScan) declared(e *env, tm *typedModule, p *typedPackage, call *ast.CallExpr, kind, varAt string) {
+// declared records the member of r that call makes.
+func (s *defScan) declared(e *env, tm *typedModule, p *typedPackage, call *ast.CallExpr, r *registry, heldBy string) {
 	info := p.info
 	where := tm.where(e, call.Pos())
-	d := &definition{kind: kind, where: where, pkg: p.path, varAt: varAt}
+	d := &definition{registry: r, where: where, pkg: p.path, heldBy: heldBy}
 	if len(call.Args) == 0 {
 		return
 	}
 	name, ok := constString(info, call.Args[0])
 	if !ok {
-		s.bad("%s: the %s's name is not a constant", where, kind)
+		s.bad("%s: the %s's name is not a constant", where, r.kind)
 		return
 	}
 	d.name = name
-	optPkg := s.paths.settings
-	if kind == kindCode {
-		optPkg = s.paths.events
-		if len(call.Args) < 2 || info.Types[call.Args[1]].Value == nil {
-			s.bad("%s: event code %q: the kind is not a constant", where, name)
-		}
-	}
+	options := r.pkg(s)
 	for _, a := range call.Args[1:] {
 		oc, ok := ast.Unparen(a).(*ast.CallExpr)
 		if !ok {
@@ -233,69 +269,65 @@ func (s *defScan) declared(e *env, tm *typedModule, p *typedPackage, call *ast.C
 		}
 		fn := calleeFunc(info, oc)
 		switch {
-		case isFunc(fn, optPkg, "Doc"):
+		case isFunc(fn, options, "Doc"):
 			if len(oc.Args) == 1 {
-				text, ok := constString(info, oc.Args[0])
-				d.doc = !ok || strings.TrimSpace(text) != ""
+				d.hasDoc = isText(info, oc.Args[0])
 			}
-		case isFunc(fn, optPkg, "Reserved"):
+		case isFunc(fn, options, "Reserved"):
 			d.reserved = true
-		case isFunc(fn, optPkg, "Shared"):
+		case isFunc(fn, options, "Shared"):
 			d.shared = true
 		}
+	}
+	if r.more != nil {
+		r.more(s, written{in: p, of: d, args: call.Args})
 	}
 	s.add(d)
 }
 
+// isText says whether x is a text that is not empty, as far as can be seen.
+func isText(info *types.Info, x ast.Expr) bool {
+	text, ok := constString(info, x)
+	return !ok || strings.TrimSpace(text) != ""
+}
+
 func (s *defScan) call(e *env, tm *typedModule, p *typedPackage, call *ast.CallExpr, inFunc bool, bound map[*ast.CallExpr]bool) {
 	info := p.info
-	if kind := s.declKind(info, call); kind != "" && !bound[call] {
+	if r := s.made(info, call); r != nil && !bound[call] {
 		// The settings and events packages build keys and codes inside
 		// their own functions; everyone else declares them at package
 		// level.
-		own := kind == kindKey && p.path == s.paths.settings || kind == kindCode && p.path == s.paths.events
-		if !(own && inFunc) {
+		if !(p.path == r.pkg(s) && inFunc) {
 			s.bad("%s: %s declared outside a package-level variable; declare it at package level so its uses can be found",
-				tm.where(e, call.Pos()), kind)
+				tm.where(e, call.Pos()), r.kind)
 		}
 	}
 	fn := calleeFunc(info, call)
-	if fn == nil {
+	if fn == nil || fn.Pkg() == nil {
 		return
 	}
-	sel, isSel := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	switch {
-	case isSel && (fn.Name() == "Get" || fn.Name() == "For" || p.path == s.paths.settings && isMethod(fn)):
-		// A key is read through Get or For; the settings package also
-		// reads its own key through its other methods.
-		if obj := usedObject(info, sel.X); isPackageVar(obj) {
-			s.used[varID(obj)] = true
+	c := callIn{in: p, call: call, fn: fn, where: tm.where(e, call.Pos())}
+	s.calls[fn.Origin().FullName()] = append(s.calls[fn.Origin().FullName()], c)
+	for _, r := range registries {
+		if r.use != nil {
+			r.use(s, c)
 		}
-	case (fn.Name() == "Emit" || fn.Name() == "EmitTx") && (fn.Pkg().Path() == s.paths.events ||
-		fn.Pkg().Path() == s.paths.core || strings.HasPrefix(fn.Pkg().Path(), s.paths.core+"/")):
-		// Only the events store's emitting methods and the core's own
-		// emitting functions or methods (its sub-packages' included) count,
-		// not anything named Emit.
+		if !isFunc(fn, s.paths.decl, r.give) || !isMethod(fn) {
+			continue
+		}
 		for _, a := range call.Args {
-			if obj := usedObject(info, a); isPackageVar(obj) {
-				s.used[varID(obj)] = true
+			if r.makes != nil || r.value != "" {
+				s.give(giving{r, func(n ast.Node) string { return tm.where(e, n.Pos()) }}, info, a)
+				continue
 			}
-		}
-	case (isFunc(fn, s.paths.decl, "Key") || isFunc(fn, s.paths.decl, "Code")) && isMethod(fn):
-		for _, a := range call.Args {
-			if obj := usedObject(info, a); isPackageVar(obj) {
-				s.given[varID(obj)] = true
-			}
-		}
-	case isFunc(fn, s.paths.decl, "Table") && isMethod(fn):
-		for _, a := range call.Args {
 			where := tm.where(e, a.Pos())
 			name, ok := constString(info, a)
 			if !ok {
-				s.bad("%s: the table's name is not a constant", where)
+				s.bad("%s: the %s's name is not a constant", where, r.kind)
 				continue
 			}
-			s.add(&definition{kind: kindTable, name: name, where: where, pkg: p.path})
+			s.given[where] = true
+			s.add(&definition{registry: r, name: name, where: where, pkg: p.path})
 		}
 	}
 }
@@ -314,9 +346,19 @@ func isPackageVar(obj types.Object) bool {
 	return ok && v.Pkg() != nil && v.Parent() == v.Pkg().Scope()
 }
 
-// literal records the operation, tool, command or migration a composite
-// literal declares.
-func (s *defScan) literal(e *env, tm *typedModule, p *typedPackage, lit *ast.CompositeLit) {
+// written is a member as its declaration writes it: the fields of a value or the
+// arguments of the function that makes it.
+type written struct {
+	in     *typedPackage
+	of     *definition
+	fields map[string]ast.Expr
+	args   []ast.Expr
+}
+
+// literal records the member or migration a composite literal declares. One
+// without any field declares nothing: it is what a lookup answers when it finds
+// nothing.
+func (s *defScan) literal(e *env, tm *typedModule, p *typedPackage, lit *ast.CompositeLit, heldBy string) {
 	info := p.info
 	tv, ok := info.Types[lit]
 	if !ok {
@@ -335,54 +377,74 @@ func (s *defScan) literal(e *env, tm *typedModule, p *typedPackage, lit *ast.Com
 		}
 		return
 	}
-	var kind string
-	switch namedPath(tv.Type) {
-	case s.paths.decl + ".Op":
-		kind = kindOp
-	case s.paths.decl + ".Tool":
-		kind = kindTool
-	case s.paths.decl + ".Command":
-		kind = kindCommand
-	case s.paths.decl + ".Migration":
+	of := namedPath(tv.Type)
+	if of == s.paths.decl+".Migration" {
 		s.migration(e, tm, p, lit)
 		return
-	default:
+	}
+	i := slices.IndexFunc(registries, func(r *registry) bool { return r.value != "" && of == s.paths.decl+"."+r.value })
+	if i < 0 || len(lit.Elts) == 0 {
 		return
 	}
+	r := registries[i]
 	fields := literalFields(info, lit)
 	where := tm.where(e, lit.Pos())
-	d := &definition{kind: kind, where: where, pkg: p.path}
+	d := &definition{registry: r, where: where, pkg: p.path, heldBy: heldBy}
 	nameX, ok := fields["Name"]
 	if !ok {
-		s.bad("%s: %s without a name", where, kind)
+		s.bad("%s: %s without a name", where, r.kind)
 		return
 	}
 	if d.name, ok = constString(info, nameX); !ok {
-		s.bad("%s: the %s's name is not a constant", where, kind)
+		s.bad("%s: the %s's name is not a constant", where, r.kind)
 		return
 	}
-	switch kind {
-	case kindOp:
-		if k, ok := fields["Kind"]; !ok || info.Types[k].Value == nil {
-			s.bad("%s: operation %q: no constant kind", where, d.name)
-		} else if !namedConstant(info.Types[k]) {
-			s.bad("%s: operation %q: the kind %s is none of the declared operation kinds", where, d.name, info.Types[k].Value)
-		}
-	case kindTool:
-		desc, ok := constString(info, fields["Description"])
-		if fields["Description"] == nil || ok && !oneSentence(desc) {
-			s.bad("%s: tool %q: the description must be one sentence starting with a capital letter", where, d.name)
-		}
-		if op, ok := constString(info, fields["Op"]); fields["Op"] == nil || ok && op == "" {
-			s.bad("%s: tool %q calls no operation", where, d.name)
-		}
+	d.hasDoc = fields["Doc"] != nil && isText(info, fields["Doc"])
+	if r.more != nil {
+		r.more(s, written{in: p, of: d, fields: fields})
 	}
 	if x := fields["Op"]; x != nil {
 		if d.op, ok = constString(info, x); !ok {
-			s.bad("%s: %s %q: the operation's name is not a constant", where, kind, d.name)
+			s.bad("%s: %s %q: the operation's name is not a constant", where, r.kind, d.name)
 		}
 	}
 	s.add(d)
+}
+
+// checkCode: an event code has a constant kind, and is defined in the events
+// package when it is shared, and only then.
+func checkCode(s *defScan, v written) {
+	if len(v.args) < 2 || v.in.info.Types[v.args[1]].Value == nil {
+		s.bad("%s: event code %q: the kind is not a constant", v.of.where, v.of.name)
+	}
+	inEvents := v.in.path == s.paths.events
+	if v.of.shared && !inEvents {
+		s.bad("%s: event code %q is marked shared; a shared code is defined in the events package", v.of.where, v.of.name)
+	}
+	if inEvents && !v.of.shared {
+		s.bad("%s: event code %q is defined in the events package without being marked shared; "+
+			"a code one module emits is defined by that module", v.of.where, v.of.name)
+	}
+}
+
+func checkOp(s *defScan, v written) {
+	info := v.in.info
+	if k, ok := v.fields["Kind"]; !ok || info.Types[k].Value == nil {
+		s.bad("%s: operation %q: no constant kind", v.of.where, v.of.name)
+	} else if !namedConstant(info.Types[k]) {
+		s.bad("%s: operation %q: the kind %s is none of the declared operation kinds", v.of.where, v.of.name, info.Types[k].Value)
+	}
+}
+
+func checkTool(s *defScan, v written) {
+	info := v.in.info
+	desc, ok := constString(info, v.fields["Description"])
+	if v.fields["Description"] == nil || ok && !oneSentence(desc) {
+		s.bad("%s: tool %q: the description must be one sentence starting with a capital letter", v.of.where, v.of.name)
+	}
+	if op, ok := constString(info, v.fields["Op"]); v.fields["Op"] == nil || ok && op == "" {
+		s.bad("%s: tool %q calls no operation", v.of.where, v.of.name)
+	}
 }
 
 func (s *defScan) migration(e *env, tm *typedModule, p *typedPackage, lit *ast.CompositeLit) {
@@ -480,8 +542,20 @@ func (s *defScan) judge() {
 			}
 		}
 	}
+	byUse := map[string]bool{}
+	for _, u := range s.nameUses {
+		list := byName[u.kind+"|"+u.name]
+		if len(list) == 0 {
+			s.bad("%s: %s %q is used, and is not declared", u.where, u.kind, u.name)
+		}
+		for _, d := range list {
+			if !u.support || s.support(d.pkg) {
+				byUse[d.kind+"|"+d.where] = true
+			}
+		}
+	}
 	for _, d := range s.defs {
-		s.judgeOne(d, ops)
+		s.judgeOne(d, ops, byUse[d.kind+"|"+d.where] || s.used[d.heldBy])
 	}
 	for name, at := range s.created {
 		pkgs := map[string]bool{}
@@ -510,55 +584,25 @@ func (s *defScan) judge() {
 	}
 }
 
-func (s *defScan) judgeOne(d *definition, ops map[string]bool) {
-	switch d.kind {
-	case kindKey, kindCode:
-		pattern, what := keyNamePattern, "a dotted lowercase name"
-		if d.kind == kindCode {
-			pattern, what = wordNamePattern, "a lowercase name"
+func (s *defScan) judgeOne(d *definition, ops map[string]bool, used bool) {
+	if !d.registry.name.MatchString(d.name) {
+		s.bad("%s: %s %q is not %s", d.where, d.kind, d.name, d.nameIs)
+	}
+	if d.doc && !d.hasDoc {
+		text := "Doc text"
+		if d.give == "" {
+			text = "comment that says what it is"
 		}
-		if !pattern.MatchString(d.name) {
-			s.bad("%s: %s %q is not %s", d.where, d.kind, d.name, what)
-		}
-		if !d.doc {
-			s.bad("%s: %s %q has no Doc text", d.where, d.kind, d.name)
-		}
-		if d.reserved && !reservedAllowed(d.kind, d.name) {
-			s.bad("%s: %s %q is marked reserved; only folder.config_dir, the runs.* keys and rules.schedule may be", d.where, d.kind, d.name)
-		}
-		if !s.given[d.varAt] {
-			s.bad("%s: %s %q is never given to its declaration with Decl.%s, so the program does not know it",
-				d.where, d.kind, d.name, map[string]string{kindKey: "Key", kindCode: "Code"}[d.kind])
-		}
-		if !d.reserved && !s.used[d.varAt] {
-			if d.kind == kindKey {
-				s.bad("%s: settings key %q is never read with Get or For outside the tests", d.where, d.name)
-			} else {
-				s.bad("%s: event code %q is never passed to the events store's or the core's Emit outside the tests", d.where, d.name)
-			}
-		}
-		if d.kind == kindCode {
-			inEvents := d.pkg == s.paths.events
-			if d.shared && !inEvents {
-				s.bad("%s: event code %q is marked shared; a shared code is defined in the events package", d.where, d.name)
-			}
-			if inEvents && !d.shared {
-				s.bad("%s: event code %q is defined in the events package without being marked shared; "+
-					"a code one module emits is defined by that module", d.where, d.name)
-			}
-		}
-	case kindOp, kindTool:
-		if !wordNamePattern.MatchString(d.name) {
-			s.bad("%s: %s %q is not a lowercase name", d.where, d.kind, d.name)
-		}
-	case kindCommand:
-		if !cmdNamePattern.MatchString(d.name) {
-			s.bad("%s: command %q is not lowercase words", d.where, d.name)
-		}
-	case kindTable:
-		if !wordNamePattern.MatchString(d.name) {
-			s.bad("%s: table %q is not a lowercase name", d.where, d.name)
-		}
+		s.bad("%s: %s %q has no %s", d.where, d.kind, d.name, text)
+	}
+	if d.reserved && !reservedAllowed(d.kind, d.name) {
+		s.bad("%s: %s %q is marked reserved; only folder.config_dir, the runs.* keys and rules.schedule may be", d.where, d.kind, d.name)
+	}
+	if d.give != "" && !s.given[d.where] && !s.given[d.heldBy] {
+		s.bad("%s: %s %q is never given to its declaration with Decl.%s, so the program does not know it", d.where, d.kind, d.name, d.give)
+	}
+	if d.unused != "" && !d.reserved && !used {
+		s.bad("%s: %s %q %s", d.where, d.kind, d.name, d.unused)
 	}
 	if d.op != "" && !ops[d.op] {
 		s.bad("%s: %s %q calls operation %q, which is not declared", d.where, d.kind, d.name, d.op)

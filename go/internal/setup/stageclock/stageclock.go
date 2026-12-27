@@ -11,6 +11,8 @@ import (
 
 // Limit is how long a switch may work at one stage: longer than the limit of a
 // stage's own work.
+//
+//nestbox:fixed switch_stage_wait
 const Limit = 20 * time.Minute
 
 // Clock measures how long a switch has worked at one stage, each attempt at it

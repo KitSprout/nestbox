@@ -28,8 +28,10 @@ const (
 	ReasonSpentUsage   = "spent_usage"   // the read ran a model or cost something
 )
 
-// usageReadTimeout is the limit of one usage read.
-const usageReadTimeout = 20 * time.Second
+// UsageReadTimeout is the limit of one usage read.
+//
+//nestbox:fixed usage_read_timeout
+const UsageReadTimeout = 20 * time.Second
 
 // UsageFlags are the options a usage read starts Claude Code with: print mode
 // with stream-json in and out, no session kept, no MCP server, only the
@@ -82,7 +84,7 @@ type UsageResult struct {
 // (run/usage/ of the data location), which is emptied first: anything left
 // there, a settings file whose hooks the read would run included, is removed.
 // It asks for the data behind /usage and reads the answer, within
-// usageReadTimeout.
+// UsageReadTimeout.
 // The environment is the CLI's without the plugin variable, with Claude
 // Code's own updates off. The process group is ended after the read, so
 // nothing it started stays.
@@ -97,7 +99,7 @@ func (c *CLI) usage(ctx context.Context, dir string) UsageResult {
 		c.log.WarnErr("claude.usage", logx.Code(err, ReasonStartFailed), "usage read not started")
 		return UsageResult{Reason: ReasonStartFailed}
 	}
-	run, err := c.run(ctx, runSpec{args: UsageFlags, dir: dir, env: usageEnv(c.env), stdin: []byte(usageRequests), timeout: usageReadTimeout})
+	run, err := c.run(ctx, runSpec{args: UsageFlags, dir: dir, env: usageEnv(c.env), stdin: []byte(usageRequests), timeout: UsageReadTimeout})
 	switch {
 	case errors.Is(err, ErrNoAnswer):
 		return UsageResult{Reason: ReasonTimeout}

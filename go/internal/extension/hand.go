@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
+	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 )
 
@@ -24,6 +25,8 @@ type Handing struct {
 	Input []byte
 	// Item are the variables that tell of an item (Run.Item).
 	Item map[string]string
+	// Log gets what is wrong and is no part of the outcome; it may be nil.
+	Log *logx.Logger
 }
 
 // End is how a try to hand something over ended.
@@ -44,6 +47,8 @@ type Outcome struct {
 
 // waits are the times before something is handed over again; the last
 // repeats.
+//
+//nestbox:fixed ext_item_retry
 var waits = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
 
 // WaitAfter is the wait after the try numbered n, from 1.
@@ -75,6 +80,9 @@ func (h Handing) Do(ctx context.Context, lay layout.Layout, version string, clk 
 	}
 	res, err := Run{Ext: x, Command: manifest.Command{Run: run}, Caller: ByNestbox, Dir: lay.ExtensionData(h.Extension), Environ: environ,
 		Stdin: bytes.NewReader(h.Input), Item: h.Item, Apart: true, Timeout: limit, Clock: clk, LookPath: host.LookPath}.Do(ctx)
+	if res.KillErr != nil {
+		h.Log.WarnErr("extension.run", logx.Code(res.KillErr, "kill_failed"), "what the extension's program had started could not be ended", "extension", h.Extension)
+	}
 	return outcome(res, err, limit)
 }
 
@@ -102,6 +110,8 @@ func outcome(res Result, err error, limit time.Duration) Outcome {
 }
 
 // reasonMax is how much of what a program said is kept.
+//
+//nestbox:fixed ext_reason_max
 const reasonMax = 300
 
 // firstLine is the first line of what a program said, cut.

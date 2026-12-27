@@ -329,3 +329,51 @@ func TestOnlyThreeActionsMayRunWithoutATerminal(t *testing.T) {
 		t.Fatalf("%v, want %v", got, want)
 	}
 }
+
+// The texts that name how many rows a list gives, and the schemas that name the
+// largest limit of a tool, name the numbers the program goes by.
+func TestTheTextsNameTheRowsOfTheLists(t *testing.T) {
+	said := regexp.MustCompile(`(\d+) (?:rows )?unless --limit`)
+	texts, largest := map[string]bool{}, map[string]bool{}
+	for _, d := range programDecls() {
+		for _, c := range d.Commands() {
+			for _, m := range said.FindAllStringSubmatch(c.Help+" "+c.Details, -1) {
+				if c.List == nil {
+					t.Errorf("%s: %q, and it gives no list", c.Name, m[0])
+				} else if m[1] != strconv.Itoa(c.List.Limit) {
+					t.Errorf("%s: %q, and the list gives %d", c.Name, m[0], c.List.Limit)
+				}
+				texts[c.Name] = true
+			}
+		}
+		for _, tool := range d.Tools() {
+			var schema struct {
+				Properties struct {
+					Limit struct {
+						Maximum *int `json:"maximum"`
+					} `json:"limit"`
+				} `json:"properties"`
+			}
+			if len(tool.Schema) == 0 {
+				continue
+			}
+			if err := json.Unmarshal(tool.Schema, &schema); err != nil {
+				t.Fatalf("%s: %v", tool.Name, err)
+			}
+			if n := schema.Properties.Limit.Maximum; n != nil {
+				if *n != coredecl.ListMaxRows {
+					t.Errorf("%s: a limit of at most %d", tool.Name, *n)
+				}
+				largest[tool.Name] = true
+			}
+		}
+	}
+	for _, name := range []string{"usage history", "folders history", "folders states", "sessions history"} {
+		if !texts[name] {
+			t.Errorf("the help of %s does not say how many rows it gives", name)
+		}
+	}
+	if !largest["search_sessions"] {
+		t.Error("the schema of search_sessions names no largest limit")
+	}
+}

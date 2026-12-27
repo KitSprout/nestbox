@@ -6,7 +6,7 @@ package inbox
 // as at a subagent's report, brings nothing in. A message given in full waits
 // for the hook's report that the text reached Claude Code; it is then read by
 // the session, and without the report it is simply unread again after
-// deliveryAckWait (nothing was written meanwhile, so a restart loses
+// asking.DeliveryAckWait (nothing was written meanwhile, so a restart loses
 // nothing). A notice leaves the message unread and is given once per message
 // and session.
 
@@ -19,11 +19,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
@@ -32,8 +35,8 @@ import (
 
 // The hook events whose text the inbox adds to.
 const (
-	eventSessionStart = "SessionStart"
-	eventTurnStart    = "UserPromptSubmit"
+	eventSessionStart = decl.HookSessionStart
+	eventTurnStart    = decl.HookUserPromptSubmit
 )
 
 // pending is a batch of messages given in full to one session, waiting
@@ -76,7 +79,7 @@ func (m *Module) onPrompt(s core.Signal) {
 // textPart is the inbox's part of the session-start and turn-start text.
 func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	var when string
-	budget := turnTextMax
+	budget := api.TurnTextMax
 	id, own := m.asked[r.Session]
 	delivery, bySelf := m.delivering[r.Session]
 	switch r.Event {
@@ -374,13 +377,13 @@ func (m *Module) held(id string) bool {
 }
 
 // hold keeps the messages given to session until the hook reports the text
-// delivered, or deliveryAckWait passes.
+// delivered, or asking.DeliveryAckWait passes.
 func (m *Module) hold(session string, ids, whole []string) {
 	if old, ok := m.pending[session]; ok {
 		old.timer.Stop()
 	}
 	p := &pending{ids: ids, whole: whole}
-	p.timer = m.c.At(m.c.Now().Add(deliveryAckWait), core.Act, "deliver.unacknowledged", func() {
+	p.timer = m.c.At(m.c.Now().Add(asking.DeliveryAckWait), core.Act, "deliver.unacknowledged", func() {
 		if m.pending[session] == p {
 			delete(m.pending, session)
 			m.c.Log().Info("inbox.deliver", "the hook did not report the text delivered; the messages stay unread",

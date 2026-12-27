@@ -32,6 +32,8 @@ const (
 	day = 24 * time.Hour
 	// onTime is how late an occurrence still counts as on time where missed ones
 	// are not caught up.
+	//
+	//nestbox:fixed schedule_on_time
 	onTime = 2 * time.Minute
 	// corrected is how far ahead of now an occurrence done may lie and still be
 	// taken as done: a clock is corrected by so little without a day being done

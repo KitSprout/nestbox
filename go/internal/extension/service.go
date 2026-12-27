@@ -64,6 +64,8 @@ func (x *Installed) heldText() string {
 const (
 	// ServiceEnds is how many ends in a row, with no run that reached the
 	// keeper's stable time, make the extension's state problem.
+	//
+	//nestbox:fixed ext_service_ends
 	ServiceEnds = 3
 	// ServiceLinesShown is how many of a running service's last lines
 	// nestbox extensions -v shows.

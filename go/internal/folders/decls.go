@@ -20,10 +20,6 @@ const Name = "folders"
 
 // The fixed values of the folder list.
 const (
-	// recheckInterval is how often the warden compares confirmed expiries
-	// with the clock, and how often an expiry action that could not be
-	// prepared is tried again.
-	recheckInterval = 60 * time.Second
 	// expiryTextMax is the longest list of affected items an event carries
 	// in words; a longer one is given as counts.
 	expiryTextMax = 600

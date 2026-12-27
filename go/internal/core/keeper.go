@@ -14,14 +14,20 @@ import (
 
 const (
 	// healthInterval is the time between health requests to the keeper.
+	//
+	//nestbox:fixed health_interval
 	healthInterval = 30 * time.Second
 	// keeperKillAfter: a hung keeper is sent SIGTERM, then SIGKILL after
 	// this.
+	//
+	//nestbox:fixed keeper_kill_after
 	keeperKillAfter = 2 * time.Minute
 	// firstSpecsWait is how long a keeper that has just started, and so runs no
 	// service, is kept waiting for specs that cannot be built yet, and how long
 	// a restart that waited for idle waits for its folder's. It ends well
 	// before the keeper starts from its stored specs by itself (90 seconds).
+	//
+	//nestbox:fixed first_specs_wait
 	firstSpecsWait = 30 * time.Second
 )
 

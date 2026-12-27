@@ -147,7 +147,7 @@ func checkFormats(decls []*Decl, bad func(string, ...any)) {
 	key := func(format string, from int) string { return fmt.Sprintf("%s %d", format, from) }
 	for _, d := range decls {
 		for _, f := range d.formats {
-			if !wordName.MatchString(f.Name) || f.Label == "" || f.Where == "" {
+			if !wordName.form.MatchString(f.Name) || f.Label == "" || f.Where == "" {
 				bad("format %q: needs a lowercase name, what a person calls it and where it lies", f.Name)
 			}
 			if f.Writes < 1 || f.Reads < f.Writes {

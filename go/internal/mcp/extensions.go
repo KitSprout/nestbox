@@ -98,13 +98,19 @@ func (s *server) list() ([]listed, string) {
 
 // watch tells Claude Code when the extensions' tools change, so that an open
 // session takes up an extension that was added and loses one that was removed.
-func (s *server) watch(ctx context.Context) {
+// It closes looked once it knows the tools it compares with: one added after
+// the session asked for its first list and before that would never be told.
+func (s *server) watch(ctx context.Context, looked chan<- struct{}) {
 	defer func() { // a panic here would end the whole server
 		if r := recover(); r != nil {
 			fmt.Fprintf(s.errw, "nestbox mcp: internal error: %v\n", r)
 		}
 	}()
-	_, last := s.list()
+	last := func() string {
+		defer close(looked)
+		_, now := s.list()
+		return now
+	}()
 	t := s.env.Clock.NewTicker(extensionsRecheck)
 	defer t.Stop()
 	for {

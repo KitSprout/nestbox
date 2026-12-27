@@ -30,6 +30,8 @@ import (
 
 // ConvertLimit is how long saving the data, and each conversion of it, may
 // take before it has failed.
+//
+//nestbox:fixed switch_convert_limit
 const ConvertLimit = 15 * time.Minute
 
 // Time is a moment as the files hold it: RFC 3339 in UTC with whole seconds.

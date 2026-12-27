@@ -28,7 +28,7 @@ func TestWhatStartsAProgramIsFound(t *testing.T) {
 }
 
 func TestStartProblems(t *testing.T) {
-	table := []startFile{{path: "internal/a/a.go", what: "a"}, {path: "internal/b/b.go", what: "b", until: "until later"}}
+	table := []startFile{{path: "internal/a/a.go", what: "a"}, {path: "internal/b/b.go", what: "b"}}
 	both := map[string]string{"internal/a/a.go": "imports os/exec", "internal/b/b.go": "uses syscall.Exec"}
 	if p := startProblems(table, both, true); len(p) != 0 {
 		t.Errorf("a table that matches the tree has problems: %q", p)
@@ -51,18 +51,18 @@ func TestImportsStepFindsWhoStartsPrograms(t *testing.T) {
 	t.Parallel()
 	src := func(pkg string) string { return "package " + pkg + "\n\nimport _ \"os/exec\"\n" }
 	files := map[string]string{
-		"go/go.mod":                             fixtureGoMod,
-		"go/main.go":                            "package main\n\nimport _ \"nestbox/internal/app\"\n\nfunc main() {}\n",
-		"go/internal/app/app.go":                "package app\n",
-		"go/internal/proc/run.go":               src("proc"),
-		"go/internal/proc/other.go":             "package proc\n",
-		"go/internal/logx/logx.go":              "package logx\n",
-		"go/internal/logx/start_linux.go":       src("logx"),
-		"go/internal/logx/logx_test.go":         src("logx"),
-		"go/internal/logx/testdata/x.go":        src("x"),
-		"go/internal/fakeclaude/fakeclaude.go":  src("fakeclaude"),
-		"go/internal/fakeclaude/sub/sub.go":     src("sub"),
-		"go/internal/sysinfo/sysinfo_darwin.go": "package sysinfo\n",
+		"go/go.mod":                            fixtureGoMod,
+		"go/main.go":                           "package main\n\nimport _ \"nestbox/internal/app\"\n\nfunc main() {}\n",
+		"go/internal/app/app.go":               "package app\n",
+		"go/internal/proc/run.go":              src("proc"),
+		"go/internal/proc/other.go":            "package proc\n",
+		"go/internal/logx/logx.go":             "package logx\n",
+		"go/internal/logx/start_linux.go":      src("logx"),
+		"go/internal/logx/logx_test.go":        src("logx"),
+		"go/internal/logx/testdata/x.go":       src("x"),
+		"go/internal/fakeclaude/fakeclaude.go": src("fakeclaude"),
+		"go/internal/fakeclaude/sub/sub.go":    src("sub"),
+		"go/internal/claudecli/login.go":       "package claudecli\n",
 	}
 	e := fixture(t, files)
 	var r report
@@ -75,8 +75,8 @@ func TestImportsStepFindsWhoStartsPrograms(t *testing.T) {
 	e.partial = false // a listed file that starts none, and one that is not there
 	r = report{}
 	checkStarts(e, &r, "nestbox")
-	wantFailure(t, &r, "go/internal/sysinfo/sysinfo_darwin.go", "take its line out")
-	wantFailure(t, &r, "go/internal/plugin/selftest.go", "take its line out")
+	wantFailure(t, &r, "go/internal/claudecli/login.go", "take its line out")
+	wantFailure(t, &r, "go/internal/keeper/keeper.go", "take its line out")
 	wantNoFailureAbout(t, &r, "go/internal/proc/run.go")
 }
 

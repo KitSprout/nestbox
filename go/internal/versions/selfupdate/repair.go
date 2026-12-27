@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
@@ -46,8 +47,8 @@ type repairOut struct {
 }
 
 // repairCheck checks the versions the host relies on every
-// repairCheckInterval: missing, not executable, or not the SHA-256 recorded
-// when placed. Not executable: the mode is restored. Another build that
+// coredecl.RepairCheckInterval: missing, not executable, or not the SHA-256
+// recorded when placed. Not executable: the mode is restored. Another build that
 // install placed as the same version: its SHA-256 is recorded instead.
 // Otherwise the same version is fetched again and used only if its SHA-256
 // matches.
@@ -156,7 +157,7 @@ func (m *Module) repairDone(out repairOut) {
 		m.c.Log().Warn("selfupdate.repair", "damaged", "a nestbox executable is damaged and not repaired", "version", v, "why", why)
 		m.c.Emit(codeDamaged, events.Occurrence{Key: v, Fields: map[string]string{"version": v, "why": why}})
 	}
-	next := repairCheckInterval
+	next := coredecl.RepairCheckInterval
 	if out.Mismatch {
 		next = repairRetryAfter
 	}
