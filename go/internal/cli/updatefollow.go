@@ -30,6 +30,9 @@ const (
 	followAgain = time.Second
 	// followAway is how long it may be away.
 	followAway = 5 * time.Minute
+	// awayTold is how long it may be away before the command says what it
+	// waits for.
+	awayTold = 5 * time.Second
 	// cancelAway is how long a cancel is tried while the warden is away: it
 	// is back within moments where it only started again.
 	cancelAway = 30 * time.Second
@@ -87,7 +90,8 @@ func updateRun(r *console.Run, c console.Command, op decl.Op, data json.RawMessa
 
 func (f *updateFollower) follow() int {
 	after := -1
-	var away clock.Timer // since when the warden is away; nil while it answers
+	var away clock.Timer // how long the warden may still be away; nil while it answers
+	var since time.Time  // when it was found away
 	back := func() {
 		if away != nil {
 			away.Stop()
@@ -111,8 +115,9 @@ func (f *updateFollower) follow() int {
 				return f.end(updateStarted, "", "", api.ExitOK)
 			}
 			if away == nil {
-				away = f.r.Env.Clock.NewTimer(f.scaled(followAway))
+				away, since = f.r.Env.Clock.NewTimer(f.scaled(followAway)), f.r.Env.Clock.Now()
 			}
+			f.waits(since)
 			again := f.r.Env.Clock.NewTimer(f.scaled(followAgain))
 			select {
 			case <-again.C():
@@ -244,6 +249,7 @@ func (f *updateFollower) interrupted(sig os.Signal) (code int, over bool) {
 func (f *updateFollower) cancel() (cancelled, reached bool) {
 	last := f.r.Env.Clock.NewTimer(f.scaled(cancelAway))
 	defer last.Stop()
+	since := f.r.Env.Clock.Now()
 	for {
 		resp, err := f.r.Call(opUpdateCancel, struct{}{})
 		if err == nil {
@@ -255,6 +261,7 @@ func (f *updateFollower) cancel() (cancelled, reached bool) {
 		if f.takenOver() {
 			return false, false
 		}
+		f.waits(since)
 		again := f.r.Env.Clock.NewTimer(f.scaled(followAgain))
 		select {
 		case <-again.C():
@@ -265,6 +272,14 @@ func (f *updateFollower) cancel() (cancelled, reached bool) {
 			again.Stop()
 			return false, false
 		}
+	}
+}
+
+// waits says, once, that the command waits for the warden, which is away since
+// then.
+func (f *updateFollower) waits(since time.Time) {
+	if f.r.Env.Clock.Now().Sub(since) >= f.scaled(awayTold) {
+		f.tell("Waiting for nestbox to answer.")
 	}
 }
 

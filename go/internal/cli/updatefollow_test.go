@@ -165,6 +165,30 @@ func TestUpdateRunShowsAConversionUntilItIsHandedOn(t *testing.T) {
 	}
 }
 
+// A warden that is away for more than a moment is told of once.
+func TestUpdateRunSaysThatItWaitsForAWardenThatIsAway(t *testing.T) {
+	begun, last := is(`{"seq":1,"state":"going","to":"0.5.0","begun":true}`), is(`{"seq":9,"state":"ended","to":"0.5.0","begun":true,"outcome":"started","lines":["`+onItsWay+`"]}`)
+	const waits = "Waiting for nestbox to answer.\n"
+	for away, want := range map[int]int{3: 0, 12: 1} {
+		steps := []func() (api.Response, error){begun}
+		for range 2 {
+			for range away {
+				steps = append(steps, gone)
+			}
+			steps = append(steps, begun)
+		}
+		res, _ := runOf{steps: append(steps, last)}.run(t)
+		if res.code != 0 || strings.Count(res.out, waits) != want || !strings.HasSuffix(res.out, onItsWay+"\n") {
+			t.Errorf("away for %d s, twice: %+v", away, res)
+		}
+	}
+	quiet := is(`{"seq":2,"state":"going","to":"0.5.0"}`)
+	res, _ := runOf{steps: []func() (api.Response, error){quiet, quiet}, sig: os.Interrupt, sigAt: 2, cancelled: true, away: 10}.run(t)
+	if res.code != 1 || !strings.HasSuffix(res.out, waits+"The update is cancelled; nothing was changed.\n") {
+		t.Errorf("while it is to be cancelled: %+v", res)
+	}
+}
+
 func TestAConversionThatFailsEndsUpdateRunWithTheReason(t *testing.T) {
 	steps := []func() (api.Response, error){is(`{"seq":3,"state":"ended","to":"0.5.0","outcome":"failed","code":"no_space","error":"nestbox 0.5.0 needs 1.2 GB free to update, and 0.8 GB are free."}`)}
 	res, _ := runOf{steps: steps}.run(t)
