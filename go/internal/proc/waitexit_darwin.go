@@ -1,6 +1,6 @@
 //go:build darwin
 
-package keeper
+package proc
 
 import (
 	"errors"
@@ -8,11 +8,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// waitExited blocks until the child pid has ended, without reaping it (a
-// kqueue NOTE_EXIT): until the supervisor reaps it, neither its pid nor its
+// WaitExited blocks until the child pid has ended, without reaping it (a
+// kqueue NOTE_EXIT): until its parent reaps it, neither its pid nor its
 // process group's id can be given to another process. A child that already
 // ended is a zombie, which kqueue does not find (ESRCH): it has ended too.
-func waitExited(pid int) error {
+func WaitExited(pid int) error {
 	kq, err := unix.Kqueue()
 	if err != nil {
 		return err
