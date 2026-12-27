@@ -129,6 +129,12 @@ func (k *keeper) onSwitch(m ipc.Message, ack func(error)) {
 		return
 	}
 	ack(nil)
+	if j := k.sw.now.j; j.Kind != switchlog.KindConversion && j.AskedBy != nil && j.AskedBy.Type == switchlog.AskedBySession {
+		// The command that asked runs in a service, and nothing takes long
+		// before that one ends: it says first what follows, and ends itself.
+		k.sw.wait.set(k.clk, switchAskerEnds, k.carryOn)
+		return
+	}
 	k.carryOn()
 }
 

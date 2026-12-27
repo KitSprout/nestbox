@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/ipc"
 	"nestbox/internal/proc"
@@ -353,6 +354,31 @@ func TestAnInstallThatConvertsNothing(t *testing.T) {
 	wantData(t, l, dataBefore)
 	if len(standInCalls(t, l)) != 0 {
 		t.Error("a command of the other version ran")
+	}
+}
+
+// A command in a session ends with what follows, and its session ends with the
+// services: so these are left a moment, whatever else happens meanwhile.
+func TestTheServicesOutliveTheCommandOfASessionThatAsked(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	h, execs := switchKeeper(t, l, harnessVersion, "")
+	h.hello()
+	a := h.startAll("1", shSpec("a", sleepy))[0]
+	h.mustSwitch(aSwitch(func(j *switchlog.Journal) {
+		byInstall(j)
+		j.Kind, j.Stage, j.AskedBy = switchlog.KindRolling, switchlog.StageKeeper, &switchlog.Asker{Type: switchlog.AskedBySession, Folder: "a"}
+	}))
+	h.clk.Advance(switchAskerEnds - time.Millisecond)
+	h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"}) // the keeper has seen the time pass
+	mustAlive(t, "right after the acknowledgement", a)
+	if len(h.findRecords("keeper.stop", nil)) != 0 {
+		t.Error("the services are stopped already")
+	}
+	h.clk.Advance(time.Millisecond)
+	h.waitExec(execs, l.NestboxExe(switchTo))
+	if alive(a) {
+		t.Error("the service runs at the hand-over")
 	}
 }
 
