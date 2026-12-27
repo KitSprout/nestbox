@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/manifest"
 )
 
 // inboxExt installs an inbox extension that carries messages to people for
@@ -29,10 +30,10 @@ func (w *world) inboxExt(name string, state bool, maxKB int, from ...string) str
 		w.t.Fatal(err)
 	}
 	s := extension.Sending{Credential: hash, Handling: extension.HandlingData, From: extension.Allowed{All: len(from) == 0, Folders: from},
-		Subscribe: []extension.Take{{Kind: "message", Run: []string{"./relay"}}, {Kind: "reply", Run: []string{"./relay"}}},
-		Inbox:     &extension.Inbox{Kinds: []string{extension.KindPerson}, MaxTextKB: maxKB}}
+		Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./relay"}}, {Kind: "reply", Run: []string{"./relay"}}},
+		Inbox:     &manifest.Inbox{Kinds: []string{manifest.KindPerson}, MaxTextKB: maxKB}}
 	if state {
-		s.Subscribe = append(s.Subscribe, extension.Take{Kind: "state", Run: []string{"./relay"}})
+		s.Subscribe = append(s.Subscribe, manifest.Take{Kind: "state", Run: []string{"./relay"}})
 	}
 	if err := extension.Save(lay, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
 		w.t.Fatal(err)

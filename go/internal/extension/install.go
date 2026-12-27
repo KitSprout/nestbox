@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
@@ -23,7 +24,7 @@ import (
 type Steps struct {
 	Lay     layout.Layout
 	Clock   clock.Clock
-	Host    Host
+	Host    manifest.Host
 	Environ []string // the user's environment, for a setup
 	// Out gets a setup's output and the lines that say what is prepared,
 	// where they wait: standard error, so that an answer in JSON stays alone.
@@ -36,7 +37,7 @@ type Steps struct {
 
 // prepare prepares the extension name in dir with m, as Prepare does; an
 // interrupt or a hang-up ends it and tries no other entry.
-func (s Steps) prepare(name string, m *Manifest, dir string) (string, error) {
+func (s Steps) prepare(name string, m *manifest.Manifest, dir string) (string, error) {
 	if len(m.Environment) == 0 {
 		return "", nil
 	}
@@ -96,7 +97,7 @@ func (s Steps) own(name string) (func(), error) {
 // prepares it and writes its record. free says why the name cannot be
 // used, and is asked again once the lock is held. A failed preparation
 // removes what was placed, never a folder of the user's.
-func (s Steps) Install(name string, rec Record, m *Manifest, f *Fetched, free func() error) error {
+func (s Steps) Install(name string, rec Record, m *manifest.Manifest, f *Fetched, free func() error) error {
 	unlock, err := s.own(name)
 	if err != nil {
 		return err
@@ -132,7 +133,7 @@ func (s Steps) Install(name string, rec Record, m *Manifest, f *Fetched, free fu
 // is prepared in its own folder, so the one in use runs on meanwhile and
 // stays when the preparation fails. from is the version in use, which no
 // other command may have changed.
-func (s Steps) Update(name string, rec Record, m *Manifest, from string, f *Fetched) error {
+func (s Steps) Update(name string, rec Record, m *manifest.Manifest, from string, f *Fetched) error {
 	unlock, err := s.own(name)
 	if err != nil {
 		return err

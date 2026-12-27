@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
 
@@ -96,7 +97,7 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 		return nil
 	}
 	s, ok := extension.SendingOf(m.c.Layout(), r.Via)
-	if !ok || s.Inbox == nil || !extension.Takes(s.Subscribe, extension.TakesState) {
+	if !ok || s.Inbox == nil || !manifest.Takes(s.Subscribe, manifest.TakesState) {
 		return nil
 	}
 	now := m.c.Now()
@@ -144,7 +145,7 @@ type person struct {
 // x/y whose x is no host this host knows while an inbox extension is
 // installed. handled is false for any other target, which goes on as before.
 func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handled bool, why *Refusal) {
-	name, folder, isPerson := extension.PersonOf(d.To)
+	name, folder, isPerson := manifest.PersonOf(d.To)
 	if !isPerson {
 		return person{}, false, nil
 	}
@@ -164,7 +165,7 @@ func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handl
 	if says != "" {
 		return person{}, true, &Refusal{Reason: reason, Message: says}
 	}
-	return person{target: resolved{Target: Target{Type: TargetPerson, Address: extension.PersonAddress(name, folder)}}, via: x}, true, nil
+	return person{target: resolved{Target: Target{Type: TargetPerson, Address: manifest.PersonAddress(name, folder)}}, via: x}, true, nil
 }
 
 // otherHostRefusal is the refusal of an x/y whose x is no host this host

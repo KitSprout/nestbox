@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -257,7 +258,7 @@ func (s *switching) extensions() ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		if e.IsDir() && extension.CheckName(e.Name()) == nil {
+		if e.IsDir() && manifest.CheckName(e.Name()) == nil {
 			out = append(out, e.Name())
 		}
 	}

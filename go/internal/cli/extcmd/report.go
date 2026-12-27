@@ -9,12 +9,13 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
 // chosen is what the answers make of an extension's report, after old; nil
 // when it asks for none.
-func chosen(a extask.Answers, old *extension.ReportChoice, now time.Time) *extension.ReportChoice {
+func chosen(a extask.Answers, old *manifest.ReportChoice, now time.Time) *manifest.ReportChoice {
 	if a.Report == nil {
 		return nil
 	}
@@ -23,7 +24,7 @@ func chosen(a extask.Answers, old *extension.ReportChoice, now time.Time) *exten
 }
 
 // sayReport shows what goes out with a report that a menu can turn on.
-func sayReport(r *console.Run, c extension.ReportChoice) { r.Prose().Line(2, 4, extask.ReportText(c)) }
+func sayReport(r *console.Run, c manifest.ReportChoice) { r.Prose().Line(2, 4, extask.ReportText(c)) }
 
 // finish ends a command that wrote an extension's record with the line said.
 // With first, "first report" or "report", it then waits for how the try that
@@ -114,7 +115,7 @@ func Report(r *console.Run, c console.Command, p console.Parsed) int {
 			continue
 		}
 		any = true
-		live := x.Report.Every == (extension.ReportChoice{Live: true}).EveryText()
+		live := x.Report.Every == (manifest.ReportChoice{Live: true}).EveryText()
 		parts := []string{}
 		if t := x.Report.TakenAt; t != nil {
 			parts = append(parts, "last taken "+textfmt.Time(*t, r.Zone))

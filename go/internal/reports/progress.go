@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
 
@@ -37,7 +38,7 @@ func (p progress) righted(every time.Duration, now time.Time) progress {
 	if !p.until.After(ahead) && !p.due.After(ahead) && !p.taken.After(ahead) {
 		return p
 	}
-	again := begin(now.Add(-extension.ReportFirstSpan))
+	again := begin(now.Add(-manifest.ReportFirstSpan))
 	p.until, p.tokens, p.due, p.taken, p.tries, p.next = again.until, again.tokens, now.Add(-every), time.Time{}, 0, time.Time{}
 	return p
 }
@@ -91,7 +92,7 @@ func (p progress) failed(reason string, now time.Time) progress {
 func (p progress) late(every time.Duration, now time.Time) bool {
 	due := p.nextDue(every)
 	if due.IsZero() {
-		due = p.began.Add(extension.ReportFirstSpan) // when it was turned on
+		due = p.began.Add(manifest.ReportFirstSpan) // when it was turned on
 	}
 	return now.Sub(due) > lateAfter
 }

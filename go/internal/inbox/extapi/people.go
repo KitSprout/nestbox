@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
 
@@ -51,7 +52,7 @@ func badArgs(call *core.Call, format string, a ...any) {
 // Inboxes are the installed inbox extensions that carry messages to people.
 func Inboxes(lay layout.Layout) []extension.InboxExtension {
 	return slices.DeleteFunc(extension.InboxExtensions(lay), func(x extension.InboxExtension) bool {
-		return !x.Inbox.Carries(extension.KindPerson)
+		return !x.Inbox.Carries(manifest.KindPerson)
 	})
 }
 
@@ -129,7 +130,7 @@ func (s *service) peopleOp(call *core.Call) {
 			at = fmt.Sprintf("person %d (%s)", i+1, p.Name)
 		}
 		var bad string
-		if err := extension.CheckPersonName(p.Name); err != nil {
+		if err := manifest.CheckPersonName(p.Name); err != nil {
 			bad = err.Error()
 		} else if seen[p.Name] {
 			bad = "the name is there twice"
@@ -246,7 +247,7 @@ func (s *service) targetsOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	listed := extension.ListAll(s.c.Layout(), extension.ThisHost(s.c.Version()))
+	listed := extension.ListAll(s.c.Layout(), manifest.ThisHost(s.c.Version()))
 	for _, x := range list {
 		c := TargetsCarrier{Name: x.Name, State: "problem", Service: "-"}
 		for _, e := range listed.Extensions {
@@ -265,9 +266,9 @@ func (s *service) targetsOp(call *core.Call) {
 				t := p.Title
 				title = &t
 			}
-			out.Rows = append(out.Rows, TargetRow{Target: extension.PersonAddress(p.Name, ""), Kind: extension.KindPerson, Via: &via, Title: title})
+			out.Rows = append(out.Rows, TargetRow{Target: manifest.PersonAddress(p.Name, ""), Kind: manifest.KindPerson, Via: &via, Title: title})
 			for _, f := range p.Folders {
-				out.Rows = append(out.Rows, TargetRow{Target: extension.PersonAddress(p.Name, f), Kind: extension.KindPerson, Via: &via, Title: title})
+				out.Rows = append(out.Rows, TargetRow{Target: manifest.PersonAddress(p.Name, f), Kind: manifest.KindPerson, Via: &via, Title: title})
 			}
 		}
 	}
@@ -344,7 +345,7 @@ func Find(tx *store.Tx, list []extension.InboxExtension, name, to string) (x ext
 	}
 	unknown := fmt.Sprintf("No person %s is registered; call inbox_targets to see whom this session can write to. "+
 		"Nothing was sent.", strings.TrimSpace(to))
-	if extension.CheckPersonName(name) != nil {
+	if manifest.CheckPersonName(name) != nil {
 		return x, "target_unknown", unknown
 	}
 	all, err := Registered(tx)
@@ -377,8 +378,8 @@ func MayWrite(x extension.InboxExtension, session bool, folder string, names, la
 		return fmt.Sprintf("Sessions of %s may not write to people through extension %s; run 'nestbox extensions set %s' "+
 			"in a terminal to allow it.", folder, x.Name, x.Name)
 	}
-	if _, ok := extension.TakeFor(x.Sending.Subscribe, extension.TakesMessage, names, labels); !ok {
-		return fmt.Sprintf("Extension %s takes only %s; nothing was sent.", x.Name, extension.What(x.Sending.Subscribe))
+	if _, ok := manifest.TakeFor(x.Sending.Subscribe, manifest.TakesMessage, names, labels); !ok {
+		return fmt.Sprintf("Extension %s takes only %s; nothing was sent.", x.Name, manifest.What(x.Sending.Subscribe))
 	}
 	return ""
 }

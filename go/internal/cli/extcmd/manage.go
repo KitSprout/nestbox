@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
@@ -109,14 +110,14 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	_, byName := extension.ListAvailable().Find(p.Args[0])
 	var f *extension.Fetched
-	var rep extension.Report
+	var rep manifest.Report
 	if src.Kind == extension.FromGit {
 		if f, rep = fetch(r, src.Address, ""); f == nil {
 			return notInstallable(r, src.Shown(), rep)
 		}
 		defer f.Discard()
 	} else {
-		rep = extension.Check(src.Address, checkHost(r))
+		rep = manifest.Check(src.Address, checkHost(r))
 	}
 	if !rep.OK() {
 		return notInstallable(r, r.Home(src.Shown()), rep)
@@ -128,7 +129,7 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	name := m.Name
 	if as := p.Flags["as"]; len(as) > 0 {
 		name = as[len(as)-1]
-		if err := extension.CheckName(name); err != nil {
+		if err := manifest.CheckName(name); err != nil {
 			return r.Usage(&c, "option --as: %v", err)
 		}
 	}
@@ -225,7 +226,7 @@ func notListed(name string) *api.Error {
 }
 
 // notInstallable says why an extension cannot be added.
-func notInstallable(r *console.Run, what string, rep extension.Report) int {
+func notInstallable(r *console.Run, what string, rep manifest.Report) int {
 	if rep.Manifest != nil {
 		what = rep.Manifest.Name + " " + rep.Manifest.Version
 	}
@@ -242,7 +243,7 @@ func notInstallable(r *console.Run, what string, rep extension.Report) int {
 
 // nameTaken says why an extension cannot have the name; "" when it can.
 func nameTaken(r *console.Run, name string) string {
-	if extension.Reserved(name, r.OwnWords) {
+	if manifest.Reserved(name, r.OwnWords) {
 		return fmt.Sprintf("%q is a word of nestbox's own", name)
 	}
 	if _, err := extension.Open(r.Env.Layout, host(r), name); !errors.Is(err, extension.ErrNotInstalled) {
@@ -252,21 +253,21 @@ func nameTaken(r *console.Run, name string) string {
 }
 
 // describe shows what an extension is before anything is asked.
-func describe(r *console.Run, name string, src extension.Source, rep extension.Report) {
+func describe(r *console.Run, name string, src extension.Source, rep manifest.Report) {
 	data := ""
 	if extension.Data(r.Env.Layout, name) {
 		data = r.Home(r.Env.Layout.ExtensionData(name))
 	}
 	x := &extension.Installed{Name: name, Manifest: rep.Manifest}
 	extask.Describe(r.Prose(), name, src, rep.Manifest, rep.Environment, r.Home(src.Shown()), data,
-		func(c extension.Command) string { return console.ShortForm(commandOf(x, c)) })
+		func(c manifest.Command) string { return console.ShortForm(commandOf(x, c)) })
 }
 
 // menu shows the menu of an extension's settings and of what
 // Claude may run, when the terminal can show it, and prints what was chosen;
 // x is the installed extension, nil when it is added. shown: false when the
 // terminal cannot show it.
-func menu(r *console.Run, ask extask.Asker, name string, m *extension.Manifest, x *extension.Installed) (a extask.Answers, ok, shown bool) {
+func menu(r *console.Run, ask extask.Asker, name string, m *manifest.Manifest, x *extension.Installed) (a extask.Answers, ok, shown bool) {
 	screen, restore, ok := r.MenuScreen()
 	if !ok {
 		return a, false, false
@@ -329,7 +330,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, "The current folder cannot be read", err)
 	}
 	m := x.Manifest
-	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && m.Service == nil && !slices.ContainsFunc(m.Commands, func(c extension.Command) bool { return c.Kind == extension.Action && c.Disabled == "" }) {
+	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && m.Service == nil && !slices.ContainsFunc(m.Commands, func(c manifest.Command) bool { return c.Kind == manifest.Action && c.Disabled == "" }) {
 		return r.Result("%s has nothing to set.", x.Name)
 	}
 	asks := asker(r, dir)
@@ -393,7 +394,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 // set writes the answers of an installed extension's menu into its record. It
 // gives what of its report is tried next, "" when there is nothing to wait
 // for; the exit code says it was not written.
-func set(r *console.Run, x *extension.Installed, m *extension.Manifest, a extask.Answers) (first string, code *int) {
+func set(r *console.Run, x *extension.Installed, m *manifest.Manifest, a extask.Answers) (first string, code *int) {
 	stop := func(n int) (string, *int) { return "", &n }
 	unlock, err := extension.TryLockExtension(r.Env.Layout, x.Name) // an update being prepared would write over it
 	if err != nil {

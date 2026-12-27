@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // Advance makes version, placed beside the one that runs, the extension's
@@ -84,7 +85,7 @@ func renameIfThere(from, to string) error {
 // longer has is dropped, and so are the tick of a command that is gone or no
 // longer an action and what was chosen for messages or a report m does not
 // have.
-func Carry(rec Record, m *Manifest) Record {
+func Carry(rec Record, m *manifest.Manifest) Record {
 	settings, allowed := map[string]string{}, map[string]Allowed{}
 	for _, s := range m.Settings {
 		if v, ok := rec.Settings[s.Key]; ok {
@@ -92,7 +93,7 @@ func Carry(rec Record, m *Manifest) Record {
 		}
 	}
 	for _, c := range m.Commands {
-		if a, ok := rec.Allowed[c.Name]; ok && c.Kind == Action {
+		if a, ok := rec.Allowed[c.Name]; ok && c.Kind == manifest.Action {
 			allowed[c.Name] = a
 		}
 	}

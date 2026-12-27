@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 )
 
 // reportWarden answers what the commands ask of the warden about reports.
@@ -78,9 +79,9 @@ func shipping(t *testing.T) (console.Env, *reportWarden) {
 	return env, w
 }
 
-func choiceOf(t *testing.T, env console.Env, name string) *extension.ReportChoice {
+func choiceOf(t *testing.T, env console.Env, name string) *manifest.ReportChoice {
 	t.Helper()
-	x, err := extension.Open(env.Layout, extension.ThisHost("0.4.0"), name)
+	x, err := extension.Open(env.Layout, manifest.ThisHost("0.4.0"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +181,7 @@ func TestAnUpdateThatBringsAReportShowsWhatGoesOutAndAsks(t *testing.T) {
 	env.Environ = func() []string { return testGitEnv(home) }
 	repo := home + "/repo"
 	manifest := func(version, more string) map[string]string {
-		return map[string]string{extension.File: `{"interface": 1, "name": "chat", "version": "` + version + `", "brief": "b", "commands": [
+		return map[string]string{manifest.File: `{"interface": 1, "name": "chat", "version": "` + version + `", "brief": "b", "commands": [
 			{"name": "list", "kind": "query", "brief": "list", "run": ["sh"]}]` + more + `}`}
 	}
 	tagged(t, repo, "1.0.0", manifest("1.0.0", ""))

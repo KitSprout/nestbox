@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
 
@@ -107,7 +108,7 @@ func (m *Module) Start(c core.Core) error {
 func programs(c core.Core) Runner {
 	lay, version, clk := c.Layout(), c.Version(), c.Clock()
 	return func(ctx context.Context, name string, input []byte, environ []string) extension.Outcome {
-		return extension.Handing{Extension: name, Input: input, Entry: func(x *extension.Manifest) ([]string, time.Duration, string) {
+		return extension.Handing{Extension: name, Input: input, Entry: func(x *manifest.Manifest) ([]string, time.Duration, string) {
 			if x.Report == nil {
 				return nil, 0, "its manifest asks for no report any more"
 			}
@@ -150,7 +151,7 @@ func (m *Module) look() {
 		at := p.at(choice.Interval())
 		if m.read[name] {
 			// Sessions can ask for the usage again and again.
-			if soon := m.tried[name].Add(extension.ReportFloor); soon.Before(at) {
+			if soon := m.tried[name].Add(manifest.ReportFloor); soon.Before(at) {
 				at = soon
 			}
 		}
@@ -174,7 +175,7 @@ func (m *Module) look() {
 }
 
 // give makes the report that is due for an extension and hands it over.
-func (m *Module) give(name string, choice extension.ReportChoice, p progress, env []string) {
+func (m *Module) give(name string, choice manifest.ReportChoice, p progress, env []string) {
 	m.running[name] = true
 	delete(m.again, name)
 	delete(m.read, name)
@@ -212,7 +213,7 @@ func (m *Module) hand(name string, r reportdoc.Report, env []string, done func(e
 }
 
 // ended takes the end of a try by the interval.
-func (m *Module) ended(name string, choice extension.ReportChoice, p progress, w wanted, r reportdoc.Report, o extension.Outcome) {
+func (m *Module) ended(name string, choice manifest.ReportChoice, p progress, w wanted, r reportdoc.Report, o extension.Outcome) {
 	delete(m.running, name)
 	now := m.now()
 	switch o.End {
@@ -321,7 +322,7 @@ func (m *Module) since(call *core.Call, text string) (time.Time, bool) {
 	if text == "" {
 		return m.now().Add(-askedSpan), true
 	}
-	t, err := extension.ReadTime(text, m.now(), nil)
+	t, err := manifest.ReadTime(text, m.now(), nil)
 	if err == nil && t.After(m.now()) {
 		err = fmt.Errorf("%q is not in the past", text)
 	}

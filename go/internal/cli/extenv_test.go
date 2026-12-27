@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 )
 
 // envManifest is an extension whose command runs the program tool, which
@@ -34,11 +35,11 @@ func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAg
 	env.Environ = func() []string { return testGitEnv(home) }
 	repo := filepath.Join(home, "repo")
 	address := "file://" + repo
-	tagged(t, repo, "1.0.0", map[string]string{extension.File: envManifest("1.0.0", failing+", "+making)})
+	tagged(t, repo, "1.0.0", map[string]string{manifest.File: envManifest("1.0.0", failing+", "+making)})
 
 	// One that cannot be prepared is not added, and what was fetched goes.
 	other := filepath.Join(home, "other")
-	tagged(t, other, "1.0.0", map[string]string{extension.File: envManifest("1.0.0", failing)})
+	tagged(t, other, "1.0.0", map[string]string{manifest.File: envManifest("1.0.0", failing)})
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+other); code != 1 ||
 		!strings.Contains(errOut, "fetched cannot be installed: no environment could be prepared") {
 		t.Errorf("an add that cannot be prepared: %d %q", code, errOut)
@@ -59,7 +60,7 @@ func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAg
 	if b, _ := os.ReadFile(filepath.Join(dir, "cache")); strings.TrimSpace(string(b)) != filepath.Join(env.Layout.ExtensionsShared(), "cache") {
 		t.Errorf("the shared cache: %q", b)
 	}
-	if x, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "fetched"); err != nil || x.Record.Environment != "made" {
+	if x, err := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "fetched"); err != nil || x.Record.Environment != "made" {
 		t.Errorf("the record: %+v %v", x, err)
 	}
 
@@ -96,7 +97,7 @@ func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAg
 	}
 
 	// A version that cannot be prepared is not switched to, and its folder goes.
-	tagged(t, repo, "1.1.0", map[string]string{extension.File: envManifest("1.1.0", failing)})
+	tagged(t, repo, "1.1.0", map[string]string{manifest.File: envManifest("1.1.0", failing)})
 	code, _, errOut = manage(env, nil, "extensions", "update", "fetched")
 	if code != 1 || !strings.Contains(errOut, "fetched stays at version 1.0.0: version 1.1.0: no environment could be prepared:\n"+
 		"  broken: setup failed (exit 3)\n    one\n    two") {
@@ -110,7 +111,7 @@ func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAg
 	}
 
 	// A new version is prepared in its own folder; --back prepares nothing.
-	tagged(t, repo, "1.2.0", map[string]string{extension.File: envManifest("1.2.0", making)})
+	tagged(t, repo, "1.2.0", map[string]string{manifest.File: envManifest("1.2.0", making)})
 	if code, out, errOut := manage(env, nil, "extensions", "update", "fetched"); code != 0 || !strings.HasPrefix(out, "fetched was updated from version 1.0.0 to 1.2.0") {
 		t.Errorf("update: %d %q %q", code, out, errOut)
 	}
@@ -118,7 +119,7 @@ func TestAnExtensionFromAnAddressIsPreparedRunsWithItsEnvironmentAndIsPreparedAg
 		strings.Contains(errOut, "Preparing") || !strings.HasPrefix(out, "fetched went back from version 1.2.0 to 1.0.0") {
 		t.Errorf("back: %d %q %q", code, out, errOut)
 	}
-	if x, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "fetched"); err != nil || x.Problem != "" ||
+	if x, err := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "fetched"); err != nil || x.Problem != "" ||
 		x.Record.Environment != "made" || x.Record.PreviousEnvironment != "made" {
 		t.Errorf("the record after back: %+v %v", x, err)
 	}
@@ -148,7 +149,7 @@ func TestAnExtensionInPlaceIsPreparedInItsFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	write := func(entries string) {
-		if err := os.WriteFile(filepath.Join(folder, extension.File), []byte(envManifest("1.0.0", entries)), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(folder, manifest.File), []byte(envManifest("1.0.0", entries)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -164,7 +165,7 @@ func TestAnExtensionInPlaceIsPreparedInItsFolder(t *testing.T) {
 	if _, err := os.Stat(env.Layout.Extension("fetched")); !os.IsNotExist(err) {
 		t.Errorf("something of it stays: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(folder, extension.File)); err != nil {
+	if _, err := os.Stat(filepath.Join(folder, manifest.File)); err != nil {
 		t.Errorf("the author's folder was touched: %v", err)
 	}
 

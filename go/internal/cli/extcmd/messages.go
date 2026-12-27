@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
@@ -107,7 +108,7 @@ func deliver(r *console.Run, name string, folders []string, when, every string, 
 // sendingOf is what the menu's answers make of an extension's messages: the
 // credential it has is kept, one without gets a new one.
 // What the manifest m takes is kept with them.
-func sendingOf(r *console.Run, name string, m *extension.Manifest, a extask.Answers, old *extension.Sending) (extension.Sending, error) {
+func sendingOf(r *console.Run, name string, m *manifest.Manifest, a extask.Answers, old *extension.Sending) (extension.Sending, error) {
 	s := *a.Sending
 	s.Subscribe, s.Inbox = m.Messages.Subscribe, m.Inbox
 	if old != nil && old.Credential != "" && old.Holds(extension.Credential(r.Env.Layout, name)) {
@@ -153,7 +154,7 @@ func deliverAs(r *console.Run, name string, a extask.Answers) *api.Error {
 // setUpMessages writes what was chosen for the messages of an extension just
 // placed, and the folders' subscriptions; "" when all of it was done, else
 // what was not.
-func setUpMessages(r *console.Run, name string, m *extension.Manifest, a extask.Answers, old *extension.Sending) string {
+func setUpMessages(r *console.Run, name string, m *manifest.Manifest, a extask.Answers, old *extension.Sending) string {
 	if a.Sending == nil {
 		return ""
 	}

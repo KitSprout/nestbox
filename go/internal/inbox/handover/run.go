@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // Task is an item as it is handed over.
@@ -57,11 +58,11 @@ func (f Form) variables() map[string]string {
 }
 
 // entry is what the extension runs for the item.
-func (t Task) entry(m *extension.Manifest) (run []string, limit time.Duration, refused string) {
+func (t Task) entry(m *manifest.Manifest) (run []string, limit time.Duration, refused string) {
 	if m.Messages == nil {
 		return nil, 0, "the extension takes no messages any more"
 	}
-	take, ok := extension.TakeFor(m.Messages.Subscribe, t.Kind, t.Senders, t.Labels)
+	take, ok := manifest.TakeFor(m.Messages.Subscribe, t.Kind, t.Senders, t.Labels)
 	if !ok {
 		return nil, 0, "the extension takes no such message any more"
 	}

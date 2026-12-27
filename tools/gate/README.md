@@ -34,7 +34,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | foundation 2 | `logx`, `docgen` | foundation 1 | |
   | foundation 3 | `fsx`, `proc` | foundation 1-2 | |
   | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `claudetext`, `textfmt`, `releases`, `download`, `switchlog` | foundation 1-3 | `claudetext`: planned |
-  | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | `claudecheck`: planned; `manifest`: planned |
+  | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | `claudecheck`: planned |
   | extension | `extension` | foundation 1-5 | until extensions run through the warden |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
   | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `capabilities`: planned; `versions`: until the two parts of the updates are one; `claudever` and `selfupdate` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |

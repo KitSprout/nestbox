@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 const demoManifest = `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "show a thing", "commands": [
@@ -164,7 +165,7 @@ func TestTheHelpGrowsWithAnExtension(t *testing.T) {
 	}
 
 	// A broken manifest shows in its line only.
-	if err := os.WriteFile(filepath.Join(env.Layout.Home, "demo", extension.File), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(env.Layout.Home, "demo", manifest.File), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, _ := runDemo(env, "help"); code != 0 || !strings.Contains(out, "  demo                        problem; run 'nestbox extensions' to see it\n") {

@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 const (
@@ -48,7 +49,7 @@ var ErrCancelled = errors.New("it was interrupted")
 // is found with its path. A setup runs with environ and the shared cache
 // and data folders, its output going to out. "" and nil when m has no
 // environment.
-func Prepare(ctx context.Context, lay layout.Layout, m *Manifest, dir string, h Host, environ []string, out io.Writer) (string, error) {
+func Prepare(ctx context.Context, lay layout.Layout, m *manifest.Manifest, dir string, h manifest.Host, environ []string, out io.Writer) (string, error) {
 	if len(m.Environment) == 0 {
 		return "", nil
 	}
@@ -71,7 +72,7 @@ func Prepare(ctx context.Context, lay layout.Layout, m *Manifest, dir string, h 
 				continue
 			}
 		}
-		if t := m.targets(dir, h, e.Dirs(dir)); len(t) > 0 {
+		if t := m.Targets(dir, h, e.Dirs(dir)); len(t) > 0 {
 			reasons = append(reasons, e.Name+": "+t[0])
 			continue
 		}

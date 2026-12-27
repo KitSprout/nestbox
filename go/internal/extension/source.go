@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 	"nestbox/internal/switchlog"
 )
 
@@ -31,7 +32,7 @@ func SourceOf(text, home, dir string) (src Source, ok bool) {
 	case schemeForm.MatchString(text), scpForm.MatchString(text):
 		return Source{Kind: FromGit, Address: text}, true
 	case strings.Contains(text, "/"), strings.HasPrefix(text, "."), strings.HasPrefix(text, "~"):
-		return Source{Kind: FromFolder, Address: FullPath(text, home, dir)}, true
+		return Source{Kind: FromFolder, Address: manifest.FullPath(text, home, dir)}, true
 	}
 	e, ok := ListAvailable().Find(text)
 	return Source{Kind: FromGit, Address: e.Repository}, ok
@@ -125,7 +126,7 @@ func Remove(lay layout.Layout, name string) error {
 func Clashes(lay layout.Layout, words []string) []string {
 	var out []string
 	for _, w := range words {
-		if _, err := os.Stat(lay.ExtensionRecord(w)); err == nil && CheckName(w) == nil && !slices.Contains(out, w) {
+		if _, err := os.Stat(lay.ExtensionRecord(w)); err == nil && manifest.CheckName(w) == nil && !slices.Contains(out, w) {
 			out = append(out, w)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // Operations of an extension's background service.
@@ -69,29 +70,6 @@ const (
 	ServiceLinesShown = 5
 )
 
-// Service is an extension's background service: nestbox's keeper runs Run
-// all the time, and starts it again when it ends.
-type Service struct {
-	Run []string `json:"run"`
-}
-
-// service reads the manifest's service.
-func (p *parser) service(raw json.RawMessage) *Service {
-	const at = "service"
-	f, unknown := p.object(raw, at, "run")
-	if f == nil {
-		return nil
-	}
-	for _, k := range unknown {
-		p.bad("%s", notKnown(fmt.Sprintf("the field %q of %s", k, at)))
-	}
-	var c Command
-	if x := p.run(&c, f["run"], at); x != "" {
-		p.bad("%s", notKnown(x+" of "+at))
-	}
-	return &Service{Run: c.Run}
-}
-
 // ServiceEnd is how the last run of a background service that ended by
 // itself ended.
 type ServiceEnd struct {
@@ -136,7 +114,7 @@ func RecordDigest(lay layout.Layout, name string) string {
 // NoteService writes what the warden keeps of the extension name's
 // background service.
 func NoteService(lay layout.Layout, name string, n ServiceNote) error {
-	if CheckName(name) != nil {
+	if manifest.CheckName(name) != nil {
 		return nil
 	}
 	if _, err := os.Stat(lay.ExtensionRecord(name)); err != nil {
@@ -152,7 +130,7 @@ func NoteService(lay layout.Layout, name string, n ServiceNote) error {
 // ReadServiceNote is what NoteService kept; the zero note when nothing was.
 func ReadServiceNote(lay layout.Layout, name string) ServiceNote {
 	var n ServiceNote
-	if CheckName(name) != nil {
+	if manifest.CheckName(name) != nil {
 		return n
 	}
 	b, ok, err := fsx.ReadIfExists(lay.ExtensionService(name))
@@ -252,12 +230,12 @@ func (x *Installed) ServiceSpec(environ []string) (spec ipc.LaunchSpec, why stri
 		return spec, x.Problem
 	}
 	environ = FirstInPath(environ, []string{filepath.Dir(x.lay.Bin())})
-	r := Run{Ext: x, Command: Command{Run: x.Manifest.Service.Run}, Caller: ByNestbox, Environ: environ}
+	r := Run{Ext: x, Command: manifest.Command{Run: x.Manifest.Service.Run}, Caller: ByNestbox, Environ: environ}
 	env := r.Env()
 	args := r.Args()
 	exe := args[0]
 	if !strings.Contains(exe, "/") {
-		p, err := LookPathIn(env)(exe)
+		p, err := manifest.LookPathIn(env)(exe)
 		if err != nil {
 			return spec, fmt.Sprintf("its program %s is not found", exe)
 		}

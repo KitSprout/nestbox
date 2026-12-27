@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 func TestAManifestMayHaveOnlyMessagesAndWhatIsNotBuiltYetRefusesIt(t *testing.T) {
 	const head = `{"interface": 1, "name": "nightly", "version": "1.0.0", "brief": "b"`
-	m, err := Parse([]byte(head+`, "messages": {"send": "the result of each backup"}}`), "0.4.0")
+	m, err := manifest.Parse([]byte(head+`, "messages": {"send": "the result of each backup"}}`), "0.4.0")
 	if err != nil || m.Messages == nil || m.Messages.Send != "the result of each backup" || len(m.Commands) != 0 {
 		t.Fatalf("only messages: %+v %v", m, err)
 	}
@@ -28,7 +29,7 @@ func TestAManifestMayHaveOnlyMessagesAndWhatIsNotBuiltYetRefusesIt(t *testing.T)
 		"a bad timeout":      {`, "messages": {"subscribe": [{"kind": "reply", "run": ["./x.sh"], "timeout": "soon"}]}}`, "must be a duration"},
 		"nothing at all":     {`}`, "there is no command, no messages, no report and no service"},
 	} {
-		if _, err := Parse([]byte(head+c[0]), "0.4.0"); err == nil || !strings.Contains(err.Error(), c[1]) {
+		if _, err := manifest.Parse([]byte(head+c[0]), "0.4.0"); err == nil || !strings.Contains(err.Error(), c[1]) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -56,7 +57,7 @@ func TestACredentialIsKeptApartAndTheRecordHoldsOnlyItsHash(t *testing.T) {
 		t.Fatalf("the record's choice: %+v %v", s, ok)
 	}
 	// A record carried to a manifest without messages loses them.
-	if rec := Carry(Record{Messages: &Sending{}}, &Manifest{}); rec.Messages != nil {
+	if rec := Carry(Record{Messages: &Sending{}}, &manifest.Manifest{}); rec.Messages != nil {
 		t.Fatal("messages were carried to a manifest without them")
 	}
 	if name, ok := Named(Address("nightly")); !ok || name != "nightly" {
@@ -69,17 +70,17 @@ func TestACredentialIsKeptApartAndTheRecordHoldsOnlyItsHash(t *testing.T) {
 
 func TestWhatAnExtensionTakesIsReadWithItsEntriesInOrderAndAProgramThatIsMissingIsFound(t *testing.T) {
 	dir := t.TempDir()
-	const manifest = `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [
+	const manifestText = `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [
 		{"kind": "message", "label": "deploy", "run": ["./deploy.sh", "now"], "timeout": "30s"},
 		{"kind": "message", "from": ["web", "box/docs/1"], "run": ["./take.sh"]},
 		{"kind": "status", "run": ["./take.sh"]}]}}`
-	if err := os.WriteFile(filepath.Join(dir, File), []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(manifestText), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "take.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r := Check(dir, ThisHost("0.4.0"))
+	r := manifest.Check(dir, manifest.ThisHost("0.4.0"))
 	if len(r.Problems) != 1 || !strings.Contains(r.Problems[0], "deploy.sh is missing") {
 		t.Fatalf("problems: %q", r.Problems)
 	}
@@ -90,22 +91,22 @@ func TestWhatAnExtensionTakesIsReadWithItsEntriesInOrderAndAProgramThatIsMissing
 		labels  []string
 		run     string
 	}{
-		{TakesMessage, []string{"web", "box/web/2"}, []string{"deploy"}, "./deploy.sh"},
-		{TakesMessage, []string{"web", "box/web/2"}, nil, "./take.sh"},
-		{TakesMessage, []string{"docs", "box/docs/1"}, nil, "./take.sh"},
-		{TakesMessage, []string{"docs", "box/docs/2"}, nil, ""},
-		{TakesReply, []string{"web"}, nil, ""},
-		{TakesStatus, nil, nil, "./take.sh"},
+		{manifest.TakesMessage, []string{"web", "box/web/2"}, []string{"deploy"}, "./deploy.sh"},
+		{manifest.TakesMessage, []string{"web", "box/web/2"}, nil, "./take.sh"},
+		{manifest.TakesMessage, []string{"docs", "box/docs/1"}, nil, "./take.sh"},
+		{manifest.TakesMessage, []string{"docs", "box/docs/2"}, nil, ""},
+		{manifest.TakesReply, []string{"web"}, nil, ""},
+		{manifest.TakesStatus, nil, nil, "./take.sh"},
 	} {
-		got, ok := TakeFor(takes, c.kind, c.senders, c.labels)
+		got, ok := manifest.TakeFor(takes, c.kind, c.senders, c.labels)
 		if ok != (c.run != "") || ok && got.Run[0] != c.run {
 			t.Errorf("%+v: %+v %v", c, got, ok)
 		}
 	}
-	if takes[0].Limit() != 30*time.Second || takes[1].Limit() != ItemTimeout {
+	if takes[0].Limit() != 30*time.Second || takes[1].Limit() != manifest.ItemTimeout {
 		t.Errorf("limits: %s %s", takes[0].Limit(), takes[1].Limit())
 	}
-	if s := What(takes); s != "messages labelled deploy, and messages from web or box/docs/1" {
+	if s := manifest.What(takes); s != "messages labelled deploy, and messages from web or box/docs/1" {
 		t.Errorf("what it takes: %q", s)
 	}
 	if p := strings.Join(r.Manifest.Programs(), " "); p != "deploy.sh take.sh" {
@@ -115,14 +116,14 @@ func TestWhatAnExtensionTakesIsReadWithItsEntriesInOrderAndAProgramThatIsMissing
 
 func TestAnUpdateToAVersionThatOnlyAnswersTakesTheRightToSendBack(t *testing.T) {
 	rec := Record{Messages: &Sending{Credential: "c", Folders: []string{"web"}, Handling: HandlingTask, Task: "do it", From: Allowed{All: true}}}
-	only := &Manifest{Messages: &Messages{Subscribe: []Take{{Kind: TakesMessage}}}}
+	only := &manifest.Manifest{Messages: &manifest.Messages{Subscribe: []manifest.Take{{Kind: manifest.TakesMessage}}}}
 	if s := Carry(rec, only).Messages; s == nil || len(s.Folders) != 0 || s.Handling != HandlingData || s.Task != "" || s.Credential != "c" || !s.From.All {
 		t.Errorf("carried over: %+v", s)
 	}
 	if len(rec.Messages.Folders) != 1 {
 		t.Error("the record it comes from was changed")
 	}
-	both := &Manifest{Messages: &Messages{Send: "news"}}
+	both := &manifest.Manifest{Messages: &manifest.Messages{Send: "news"}}
 	if s := Carry(rec, both).Messages; len(s.Folders) != 1 || s.Task != "do it" {
 		t.Errorf("one that still sends: %+v", s)
 	}

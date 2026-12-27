@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 )
 
 // extensionsRecheck is how often the tool process looks whether the
@@ -35,7 +36,7 @@ func (s *server) extensionTools() []extension.Tool {
 }
 
 func (s *server) installed() []*extension.Installed {
-	host := extension.ThisHost(s.env.Version)
+	host := manifest.ThisHost(s.env.Version)
 	host.LookPath = func(name string) (string, error) { return name, nil }
 	return extension.List(s.env.Layout, host)
 }
@@ -49,7 +50,7 @@ const sendTool = "inbox_send"
 func receivers(list []*extension.Installed) string {
 	var out []string
 	for _, x := range list {
-		if x.Manifest == nil || !extension.Takes(x.Record.Sending().Subscribe, extension.TakesMessage) || x.Record.Sending().Inbox != nil {
+		if x.Manifest == nil || !manifest.Takes(x.Record.Sending().Subscribe, manifest.TakesMessage) || x.Record.Sending().Inbox != nil {
 			continue // an inbox extension is written to as person:<name>
 		}
 		if from := x.Record.Sending().From; from.All || len(from.Folders) > 0 {
@@ -58,7 +59,7 @@ func receivers(list []*extension.Installed) string {
 	}
 	var people []string
 	for _, x := range list {
-		if x.Manifest != nil && x.Manifest.Inbox.Carries(extension.KindPerson) && x.Record.Sending().Inbox != nil {
+		if x.Manifest != nil && x.Manifest.Inbox.Carries(manifest.KindPerson) && x.Record.Sending().Inbox != nil {
 			people = append(people, x.Name)
 		}
 	}
@@ -175,7 +176,7 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 			found = t
 		}
 	}
-	x, err := extension.Open(s.env.Layout, extension.ThisHost(s.env.Version), found.Extension)
+	x, err := extension.Open(s.env.Layout, manifest.ThisHost(s.env.Version), found.Extension)
 	if found.Name == "" || err != nil {
 		return failed(api.CodeNotFound, fmt.Sprintf("There is no tool %q: the extension it belonged to was removed or changed.", tool))
 	}
@@ -190,9 +191,9 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 	c, _ := x.Manifest.Command(found.Command)
 	dir, _ := os.Getwd()
 	flags, words, err := c.FromJSON(args)
-	var values extension.Values
+	var values manifest.Values
 	if err == nil {
-		at := extension.Places{Dir: dir, Home: s.env.Layout.Home, Now: s.env.Clock.Now()}
+		at := manifest.Places{Dir: dir, Home: s.env.Layout.Home, Now: s.env.Clock.Now()}
 		if _, ok := flags["folder"]; ok && s.env.Folders != nil {
 			at.Folders = append([]string{}, s.env.Folders()...)
 		}
@@ -204,7 +205,7 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 
 	var who extension.CallerReply
 	asked := s.relay.ask(ctx, extension.OpCaller, cid, extension.CallerArgs{Extension: x.Name, Command: c.Name}, &who)
-	if c.Kind != extension.Query {
+	if c.Kind != manifest.Query {
 		if asked.isError {
 			return asked
 		}
@@ -240,4 +241,4 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 }
 
 // isExtensionTool says whether a tool's name is one of an extension's.
-func isExtensionTool(name string) bool { return strings.HasPrefix(name, extension.ToolPrefix) }
+func isExtensionTool(name string) bool { return strings.HasPrefix(name, manifest.ToolPrefix) }

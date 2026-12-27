@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/cli/menu"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
@@ -32,7 +33,7 @@ type Answers struct {
 	Rechosen bool
 	// Report is what was chosen for the report of the host, its beginning
 	// left out; nil when the extension asks for none.
-	Report *extension.ReportChoice
+	Report *manifest.ReportChoice
 	// ServiceOff is whether its background service is turned off; nil when
 	// the menu does not ask.
 	ServiceOff *bool
@@ -101,14 +102,14 @@ var Everywhere = extension.Allowed{All: true, ByHand: true}
 // Defaults are the answers of an extension added without changing
 // anything; missing are the questions of the settings that have no value
 // then.
-func (k Asker) Defaults(m *extension.Manifest) (a Answers, missing []string) {
+func (k Asker) Defaults(m *manifest.Manifest) (a Answers, missing []string) {
 	a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}}
 	for _, s := range m.Settings {
 		switch {
 		case s.Default != nil:
 			a.Settings[s.Key] = s.Full(*s.Default, k.Home, k.Dir)
-		case s.Type == extension.TypeSwitch:
-			a.Settings[s.Key] = extension.Off
+		case s.Type == manifest.TypeSwitch:
+			a.Settings[s.Key] = manifest.Off
 		case !s.Optional:
 			missing = append(missing, s.Ask)
 		}
@@ -131,15 +132,15 @@ func (k Asker) Defaults(m *extension.Manifest) (a Answers, missing []string) {
 
 // takesFrom is who may send an extension messages when nothing was chosen:
 // the sessions of every folder, where it takes messages.
-func takesFrom(m *extension.Manifest) extension.Allowed {
-	return extension.Allowed{All: extension.Takes(m.Messages.Subscribe, extension.TakesMessage)}
+func takesFrom(m *manifest.Manifest) extension.Allowed {
+	return extension.Allowed{All: manifest.Takes(m.Messages.Subscribe, manifest.TakesMessage)}
 }
 
 // actions are the commands Claude may be let run.
-func actions(m *extension.Manifest) []extension.Command {
-	var out []extension.Command
+func actions(m *manifest.Manifest) []manifest.Command {
+	var out []manifest.Command
 	for _, c := range m.Commands {
-		if c.Kind == extension.Action && c.Disabled == "" {
+		if c.Kind == manifest.Action && c.Disabled == "" {
 			out = append(out, c)
 		}
 	}
@@ -147,7 +148,7 @@ func actions(m *extension.Manifest) []extension.Command {
 }
 
 // Rows are the answers as a label and a value each, as the menu shows them.
-func (k Asker) Rows(m *extension.Manifest, a Answers) [][2]string {
+func (k Asker) Rows(m *manifest.Manifest, a Answers) [][2]string {
 	var rows [][2]string
 	for _, s := range m.Settings {
 		v, ok := a.Settings[s.Key]
@@ -182,12 +183,12 @@ const (
 
 // messageRows are the rows of what was chosen for an extension's messages,
 // each where its manifest asks for it; none when it has none.
-func messageRows(m *extension.Manifest, a Answers) [][2]string {
+func messageRows(m *manifest.Manifest, a Answers) [][2]string {
 	if a.Sending == nil || m.Messages == nil {
 		return nil
 	}
 	var from [][2]string
-	if extension.Takes(m.Messages.Subscribe, extension.TakesMessage) {
+	if manifest.Takes(m.Messages.Subscribe, manifest.TakesMessage) {
 		from = [][2]string{{canSend, claudeText(a.Sending.From)}}
 	}
 	if m.Messages.Send == "" {
@@ -239,7 +240,7 @@ func deliveryText(delivery string) string {
 	return delivery
 }
 
-func (k Asker) valueText(s extension.Setting, v string, ok bool) string {
+func (k Asker) valueText(s manifest.Setting, v string, ok bool) string {
 	switch {
 	case !ok && s.Optional:
 		return "none"
@@ -247,9 +248,9 @@ func (k Asker) valueText(s extension.Setting, v string, ok bool) string {
 		return "needs a value"
 	case s.Secret:
 		return "set, not shown"
-	case s.Type == extension.TypeSwitch && v == extension.On:
+	case s.Type == manifest.TypeSwitch && v == manifest.On:
 		return "yes"
-	case s.Type == extension.TypeSwitch:
+	case s.Type == manifest.TypeSwitch:
 		return "no"
 	}
 	return textfmt.HomePath(v, k.Home)
@@ -281,7 +282,7 @@ func (k Asker) Yes(question string) bool {
 // extension, whose present values the menu starts with and which it saves;
 // else it adds, starting on the row that adds with the defaults. False: the
 // user cancelled, or the keys ended.
-func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) (Answers, bool) {
+func (k Asker) Menu(name string, m *manifest.Manifest, x *extension.Installed) (Answers, bool) {
 	n := &asked{Menu: menu.New(k.Keys, k.Screen), k: k, m: m, x: x}
 	n.a, _ = k.Defaults(m)
 	if x != nil {
@@ -306,7 +307,7 @@ func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) 
 		switch now := x.Record.Report; {
 		case n.a.Report == nil:
 		case now != nil:
-			n.a.Report = &extension.ReportChoice{On: now.On, Live: now.Live, Every: now.Every}
+			n.a.Report = &manifest.ReportChoice{On: now.On, Live: now.Live, Every: now.Every}
 		default:
 			n.a.Report.On = k.Gains
 		}
@@ -323,7 +324,7 @@ func (k Asker) Menu(name string, m *extension.Manifest, x *extension.Installed) 
 type asked struct {
 	*menu.Menu
 	k Asker
-	m *extension.Manifest
+	m *manifest.Manifest
 	x *extension.Installed
 	a Answers
 }
@@ -427,7 +428,7 @@ func (n *asked) service() {
 // firstMissing is the first setting that needs a value and has none; -1:
 // none.
 func (n *asked) firstMissing() int {
-	return slices.IndexFunc(n.m.Settings, func(s extension.Setting) bool {
+	return slices.IndexFunc(n.m.Settings, func(s manifest.Setting) bool {
 		_, ok := n.a.Settings[s.Key]
 		return !ok && !s.Optional
 	})
@@ -435,11 +436,11 @@ func (n *asked) firstMissing() int {
 
 // setting changes one setting: a switch turns over, choices are picked
 // from, any other value is typed.
-func (n *asked) setting(s extension.Setting) {
+func (n *asked) setting(s manifest.Setting) {
 	v, has := n.a.Settings[s.Key]
 	switch {
-	case s.Type == extension.TypeSwitch:
-		n.a.Settings[s.Key] = map[bool]string{true: extension.Off, false: extension.On}[v == extension.On]
+	case s.Type == manifest.TypeSwitch:
+		n.a.Settings[s.Key] = map[bool]string{true: manifest.Off, false: manifest.On}[v == manifest.On]
 	case len(s.Choices) > 0:
 		items := slices.Clone(s.Choices)
 		if s.Optional {
@@ -463,12 +464,12 @@ func (n *asked) setting(s extension.Setting) {
 }
 
 // edit has a value typed, until it fits or the user goes back.
-func (n *asked) edit(s extension.Setting, v string, has bool) {
+func (n *asked) edit(s manifest.Setting, v string, has bool) {
 	t := menu.Typing{Title: s.Ask, Secret: s.Secret, Hint: "type · Enter done · Esc back"}
 	if has && !s.Secret {
 		t.Text = v
 	}
-	if has && s.Type == extension.TypePath { // a path is shown as it can be typed again
+	if has && s.Type == manifest.TypePath { // a path is shown as it can be typed again
 		t.Text = textfmt.HomePath(v, n.k.Home)
 		if n.x != nil {
 			t.Note = "Files already in " + t.Text + " stay there; they are not moved."
@@ -506,7 +507,7 @@ func (n *asked) edit(s extension.Setting, v string, has bool) {
 }
 
 // claude chooses where Claude may run one action.
-func (n *asked) claude(c extension.Command) {
+func (n *asked) claude(c manifest.Command) {
 	if a, ok := n.where("Can Claude "+c.Brief+"?", "In which folders can Claude "+c.Brief+"?", n.a.Allowed[c.Name]); ok {
 		n.a.Allowed[c.Name] = a
 	}
@@ -636,7 +637,7 @@ func (n *asked) modes() string {
 // action m adds allowed as adding does, y the extension as it would be, now
 // the values then. asks: m adds an action or a setting without a value;
 // missing is the question of the first such setting.
-func Carry(x *extension.Installed, m *extension.Manifest) (rec extension.Record, y *extension.Installed, now Answers, missing string, asks bool) {
+func Carry(x *extension.Installed, m *manifest.Manifest) (rec extension.Record, y *extension.Installed, now Answers, missing string, asks bool) {
 	rec = extension.Carry(x.Record, m)
 	for _, c := range actions(m) {
 		if _, known := rec.Allowed[c.Name]; !known {
@@ -686,23 +687,23 @@ const ServiceText = "A background service runs all the time and starts with nest
 
 // GainsService says whether the manifest m brings the installed extension x
 // a background service it did not have.
-func GainsService(x *extension.Installed, m *extension.Manifest) bool {
+func GainsService(x *extension.Installed, m *manifest.Manifest) bool {
 	return m.Service != nil && (x.Manifest == nil || x.Manifest.Service == nil)
 }
 
 // gained is what the user chose for an extension's messages, old, nil when it
 // had none, carried over to the manifest m, and whether m sends or takes
 // what it did not before.
-func gained(old *extension.Sending, m *extension.Manifest) (s extension.Sending, gains bool) {
+func gained(old *extension.Sending, m *manifest.Manifest) (s extension.Sending, gains bool) {
 	now := m.Messages.Subscribe
 	if old == nil {
 		return extension.Sending{Handling: extension.HandlingData, From: takesFrom(m), Subscribe: now, Inbox: m.Inbox}, true
 	}
 	s = old.Under(m.Messages)
 	for _, t := range now {
-		gains = gains || !extension.Takes(old.Subscribe, t.Kind)
+		gains = gains || !manifest.Takes(old.Subscribe, t.Kind)
 	}
-	if extension.Takes(now, extension.TakesMessage) && !extension.Takes(old.Subscribe, extension.TakesMessage) {
+	if manifest.Takes(now, manifest.TakesMessage) && !manifest.Takes(old.Subscribe, manifest.TakesMessage) {
 		s.From = takesFrom(m)
 	}
 	s.Subscribe, s.Inbox = now, m.Inbox
@@ -711,12 +712,12 @@ func gained(old *extension.Sending, m *extension.Manifest) (s extension.Sending,
 }
 
 // takesText says what an extension gets from the inbox.
-func takesText(takes []extension.Take) string {
+func takesText(takes []manifest.Take) string {
 	var parts []string
-	for _, k := range [][2]string{{extension.TakesMessage, "the messages sessions send to it"},
-		{extension.TakesReply, "the replies to its own messages"}, {extension.TakesStatus, "how its own messages ended"},
-		{extension.TakesState, "the state changes of the messages it brought in"}} {
-		if extension.Takes(takes, k[0]) {
+	for _, k := range [][2]string{{manifest.TakesMessage, "the messages sessions send to it"},
+		{manifest.TakesReply, "the replies to its own messages"}, {manifest.TakesStatus, "how its own messages ended"},
+		{manifest.TakesState, "the state changes of the messages it brought in"}} {
+		if manifest.Takes(takes, k[0]) {
 			parts = append(parts, k[1])
 		}
 	}
@@ -730,14 +731,14 @@ func takesText(takes []extension.Take) string {
 // it is added under name, from src, written for a person as from; prep is
 // the entry of its environment tried first, nil when none; data is where its
 // data kept from before is, "" when none is; form is a command's form.
-func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Manifest, prep *extension.Environment, from, data string,
-	form func(extension.Command) string) {
+func Describe(o *textfmt.Out, name string, src extension.Source, m *manifest.Manifest, prep *manifest.Environment, from, data string,
+	form func(manifest.Command) string) {
 	title := m.Name + " " + m.Version
 	if name != m.Name {
 		title += ", added as " + name
 	}
 	o.Heading(title)
-	o.Line(2, 4, extension.Capital(m.Brief))
+	o.Line(2, 4, manifest.Capital(m.Brief))
 	if src.Kind == extension.FromFolder {
 		o.Line(2, 9, "From:  "+from+" (runs in place)")
 	} else {
@@ -767,9 +768,9 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 		switch {
 		case c.Disabled != "":
 			brief += " (turned off: it needs a newer nestbox)"
-		case c.Kind == extension.Action:
+		case c.Kind == manifest.Action:
 			brief += " (you choose below whether Claude may)"
-		case c.Kind == extension.Change:
+		case c.Kind == manifest.Change:
 			brief += " (only you, in a terminal)"
 		}
 		rows = append(rows, [2]string{form(c), brief})
@@ -794,7 +795,7 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *extension.Ma
 		}
 	}
 	if m.Inbox != nil {
-		o.Line(2, 4, extension.InboxText)
+		o.Line(2, 4, manifest.InboxText)
 		if len(m.Inbox.Sender) > 0 {
 			o.Line(2, 4, "Says of each sender: "+strings.Join(m.Inbox.Sender, ", "))
 		}

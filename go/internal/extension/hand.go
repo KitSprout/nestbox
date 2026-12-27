@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // Handing is one thing nestbox hands to an extension by itself, by running
@@ -19,7 +20,7 @@ type Handing struct {
 	Extension string
 	// Entry finds in the manifest what is run for it and how long that may
 	// take; refused says why there is nothing.
-	Entry func(m *Manifest) (run []string, limit time.Duration, refused string)
+	Entry func(m *manifest.Manifest) (run []string, limit time.Duration, refused string)
 	Input []byte
 	// Item are the variables that tell of an item (Run.Item).
 	Item map[string]string
@@ -51,8 +52,8 @@ func WaitAfter(n int) time.Duration { return waits[min(max(n, 1), len(waits))-1]
 // Do hands it over once, the program run with environ, and says how that
 // ended.
 func (h Handing) Do(ctx context.Context, lay layout.Layout, version string, clk clock.Clock, environ []string) Outcome {
-	host := ThisHost(version)
-	host.LookPath = LookPathIn(environ)
+	host := manifest.ThisHost(version)
+	host.LookPath = manifest.LookPathIn(environ)
 	release, err := TryLockExtension(lay, h.Extension)
 	if err != nil {
 		return Outcome{Later, "it is being updated"}
@@ -69,10 +70,10 @@ func (h Handing) Do(ctx context.Context, lay layout.Layout, version string, clk 
 	if refused != "" {
 		return Outcome{Refused, refused}
 	}
-	if missing := filesOf(Command{Run: run}, x.Dir, host, x.Env.Dirs(x.Dir)); len(missing) > 0 {
+	if missing := manifest.FilesOf(manifest.Command{Run: run}, x.Dir, host, x.Env.Dirs(x.Dir)); len(missing) > 0 {
 		return Outcome{Later, missing[0]}
 	}
-	res, err := Run{Ext: x, Command: Command{Run: run}, Caller: ByNestbox, Dir: lay.ExtensionData(h.Extension), Environ: environ,
+	res, err := Run{Ext: x, Command: manifest.Command{Run: run}, Caller: ByNestbox, Dir: lay.ExtensionData(h.Extension), Environ: environ,
 		Stdin: bytes.NewReader(h.Input), Item: h.Item, Apart: true, Timeout: limit, Clock: clk, LookPath: host.LookPath}.Do(ctx)
 	return outcome(res, err, limit)
 }

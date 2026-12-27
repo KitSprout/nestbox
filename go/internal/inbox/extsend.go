@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
 
@@ -90,11 +91,11 @@ func (m *Module) apiSend(call *core.Call) {
 			call.Fail(refusedSend(r))
 			return
 		}
-		if err := extension.CheckPersonName(a.Person.Name); err != nil {
+		if err := manifest.CheckPersonName(a.Person.Name); err != nil {
 			badArgs(call, "person: name: %v.", err)
 			return
 		}
-		d.Source = Source{Type: SourcePerson, ID: a.Person.Name, Address: extension.PersonAddress(a.Person.Name, "")}
+		d.Source = Source{Type: SourcePerson, ID: a.Person.Name, Address: manifest.PersonAddress(a.Person.Name, "")}
 		d.Via, d.Person = a.From, extapi.PersonOf(a.Person)
 	}
 	if a.Expires != "" {

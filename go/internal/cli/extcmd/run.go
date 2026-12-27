@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 	"nestbox/internal/proc"
 	"nestbox/internal/textfmt"
 )
@@ -34,7 +35,7 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 			return r.Usage(&c, "option --%s is given twice", f)
 		}
 		if flags[f] = v[0]; console.FlagValue(c, f) == "" {
-			flags[f] = extension.On
+			flags[f] = manifest.On
 		}
 	}
 	dir, err := r.Env.Getwd()
@@ -42,7 +43,7 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
 			Message: "The current folder cannot be read: " + err.Error() + "."})
 	}
-	at := extension.Places{Dir: dir, Home: r.Env.Layout.Home, Now: r.Env.Clock.Now(), Zone: r.Zone}
+	at := manifest.Places{Dir: dir, Home: r.Env.Layout.Home, Now: r.Env.Clock.Now(), Zone: r.Zone}
 	if _, ok := flags["folder"]; ok && r.Env.Folders != nil {
 		at.Folders = append([]string{}, r.Env.Folders()...)
 	}
@@ -63,9 +64,9 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 func mayRun(r *console.Run, c console.Command, session bool) *api.Error {
 	kind := c.ExtCommand.Kind
 	switch {
-	case kind == extension.Query:
+	case kind == manifest.Query:
 		return nil
-	case session && kind == extension.Action:
+	case session && kind == manifest.Action:
 		if c.Ext.Record.Allowed[c.ExtCommand.Name].ByHand {
 			return nil
 		}
@@ -84,17 +85,17 @@ func OwnTerminal(r *console.Run) *api.Error {
 		Message: "N" + decl.NotOwnTerminal[1:] + "; run it in your own terminal on the host."}
 }
 
-func start(r *console.Run, c console.Command, values extension.Values, dir string, session bool) int {
+func start(r *console.Run, c console.Command, values manifest.Values, dir string, session bool) int {
 	do := extension.Run{Ext: c.Ext, Command: c.ExtCommand, Values: values, Caller: extension.ByUser, Dir: dir, Environ: r.Env.Environ(),
 		Stdin: r.Env.Stdin, Stderr: r.Env.Stderr, Timeout: c.ExtCommand.Limit(), Clock: r.Env.Clock,
-		Apart: c.ExtCommand.Kind == extension.Query || !r.Env.Terminal}
+		Apart: c.ExtCommand.Kind == manifest.Query || !r.Env.Terminal}
 	if session {
 		do.Caller = extension.BySession
 	}
 	if f, ok := r.Env.Stdin.(*os.File); ok && do.Apart && proc.IsTerminal(f.Fd()) {
 		do.Stdin = nil // a program outside the terminal's group would stop at reading it
 	}
-	asText := r.JSON && c.List == nil && c.ExtCommand.Kind != extension.Change
+	asText := r.JSON && c.List == nil && c.ExtCommand.Kind != manifest.Change
 	told := &toldWriter{w: r.Env.Stderr}
 	switch {
 	case c.List == nil && !asText:

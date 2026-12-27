@@ -7,6 +7,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 )
 
 // wordMessages is the short subscription word for every message sent to a
@@ -60,7 +61,7 @@ func (s *service) deliveryOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	if extension.CheckName(a.Extension) != nil {
+	if manifest.CheckName(a.Extension) != nil {
 		badArgs(call, "%q is not an extension's name.", a.Extension)
 		return
 	}

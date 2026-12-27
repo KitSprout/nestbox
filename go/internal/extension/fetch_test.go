@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // gitEnv is an environment in which git reads no configuration of the
@@ -69,14 +70,14 @@ func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")
 	gitRepo(t, repo,
-		map[string]string{File: manifestOf("1.2.0"), "go": "#!/bin/sh\n", "tag": "v1.2.0"},
-		map[string]string{File: manifestOf("1.10.0"), "tag": "v1.10.0"},
-		map[string]string{File: manifestOf("1.9.0"), "tag": "v1.9.0"},
-		map[string]string{File: manifestOf("3.0"), "tag": "v3.0"},
+		map[string]string{manifest.File: manifestOf("1.2.0"), "go": "#!/bin/sh\n", "tag": "v1.2.0"},
+		map[string]string{manifest.File: manifestOf("1.10.0"), "tag": "v1.10.0"},
+		map[string]string{manifest.File: manifestOf("1.9.0"), "tag": "v1.9.0"},
+		map[string]string{manifest.File: manifestOf("3.0"), "tag": "v3.0"},
 		map[string]string{"tag": "latest"})
 	g := Git{Env: gitEnv(home)}
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	f, rep := g.Get(lay, "file://"+repo, "", ThisHost("0.3.0"))
+	f, rep := g.Get(lay, "file://"+repo, "", manifest.ThisHost("0.3.0"))
 	if f == nil || !rep.OK() || f.Version != "1.10.0" || rep.Manifest.Version != "1.10.0" {
 		t.Fatalf("got %+v %+v", f, rep)
 	}
@@ -94,13 +95,13 @@ func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
 	}
 
 	// A version asked for by name; one whose manifest says another.
-	if f, rep := g.Get(lay, "file://"+repo, "1.9.0", ThisHost("0.3.0")); f == nil || !rep.OK() {
+	if f, rep := g.Get(lay, "file://"+repo, "1.9.0", manifest.ThisHost("0.3.0")); f == nil || !rep.OK() {
 		t.Errorf("1.9.0: %+v", rep)
 	} else {
 		f.Discard()
 	}
-	gitRepo(t, filepath.Join(home, "wrong"), map[string]string{File: manifestOf("1.0.0"), "go": "#!/bin/sh\n", "tag": "v1.0.1"})
-	f, rep = g.Get(lay, "file://"+filepath.Join(home, "wrong"), "", ThisHost("0.3.0"))
+	gitRepo(t, filepath.Join(home, "wrong"), map[string]string{manifest.File: manifestOf("1.0.0"), "go": "#!/bin/sh\n", "tag": "v1.0.1"})
+	f, rep = g.Get(lay, "file://"+filepath.Join(home, "wrong"), "", manifest.ThisHost("0.3.0"))
 	if f == nil || rep.OK() || rep.Problems[0] != "its manifest says version 1.0.0, its tag v1.0.1" {
 		t.Errorf("a tag and a manifest that differ: %+v", rep)
 	}
@@ -117,20 +118,20 @@ func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Parallel() // once the program is written, see script
-	gitRepo(t, filepath.Join(home, "untagged"), map[string]string{File: manifestOf("1.0.0"), "tag": "v1"})
+	gitRepo(t, filepath.Join(home, "untagged"), map[string]string{manifest.File: manifestOf("1.0.0"), "tag": "v1"})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	g := Git{Env: gitEnv(home)}
 	address := "file://" + filepath.Join(home, "untagged")
-	if _, rep := g.Get(lay, address, "", ThisHost("0.3.0")); len(rep.Problems) != 1 ||
+	if _, rep := g.Get(lay, address, "", manifest.ThisHost("0.3.0")); len(rep.Problems) != 1 ||
 		rep.Problems[0] != address+" has no tag that names a version, as v1.0.0" {
 		t.Errorf("no version tag: %+v", rep)
 	}
-	if _, rep := g.Get(lay, "file://"+filepath.Join(home, "none"), "", ThisHost("0.3.0")); len(rep.Problems) != 1 ||
+	if _, rep := g.Get(lay, "file://"+filepath.Join(home, "none"), "", manifest.ThisHost("0.3.0")); len(rep.Problems) != 1 ||
 		!strings.HasPrefix(rep.Problems[0], "git ls-remote failed: ") {
 		t.Errorf("no repository: %+v", rep)
 	}
 	g.LookPath = func(string) (string, error) { return git, nil }
-	if _, rep := g.Get(lay, "https://tok@example.com/you/nestbox-x", "", ThisHost("0.3.0")); len(rep.Problems) != 1 ||
+	if _, rep := g.Get(lay, "https://tok@example.com/you/nestbox-x", "", manifest.ThisHost("0.3.0")); len(rep.Problems) != 1 ||
 		strings.Contains(rep.Problems[0], "tok") || !strings.Contains(rep.Problems[0], "https://example.com/you/nestbox-x") {
 		t.Errorf("the token is shown: %+v", rep)
 	}
@@ -157,7 +158,7 @@ func TestAnUpdateKeepsOnePreviousVersionAndItsData(t *testing.T) {
 	}
 	read := func(path string) string { b, _ := os.ReadFile(path); return string(b) }
 	for _, v := range []string{"1.0.0", "1.1.0", "1.2.0"} {
-		write(filepath.Join(lay.ExtensionVersion("xx", v), File), v)
+		write(filepath.Join(lay.ExtensionVersion("xx", v), manifest.File), v)
 	}
 	rec := Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0"}
 	write(filepath.Join(lay.ExtensionData("xx"), "n"), "one")
@@ -181,7 +182,7 @@ func TestAnUpdateKeepsOnePreviousVersionAndItsData(t *testing.T) {
 	if rec, err = Back(lay, "xx", rec); err != nil || rec.Version != "1.2.0" || read(filepath.Join(lay.ExtensionData("xx"), "n")) != "three" {
 		t.Errorf("back again: %+v %v", rec, err)
 	}
-	if x, err := Open(lay, ThisHost("0.3.0"), "xx"); err != nil || x.Record.Version != "1.2.0" || x.Record.Previous != "1.1.0" {
+	if x, err := Open(lay, manifest.ThisHost("0.3.0"), "xx"); err != nil || x.Record.Version != "1.2.0" || x.Record.Previous != "1.1.0" {
 		t.Errorf("the record: %+v %v", x, err)
 	}
 }
@@ -209,7 +210,7 @@ func TestAFailedCopyKeepsTheDataBeforeTheUpdate(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(prev, "n")); err != nil || string(b) != "one" {
 		t.Errorf("data.prev: %q %v", b, err)
 	}
-	if x, err := Open(lay, ThisHost("0.3.0"), "xx"); err != nil || x.Record.Version != "1.1.0" || x.Record.Previous != "1.0.0" {
+	if x, err := Open(lay, manifest.ThisHost("0.3.0"), "xx"); err != nil || x.Record.Version != "1.1.0" || x.Record.Previous != "1.0.0" {
 		t.Errorf("the record: %+v %v", x, err)
 	}
 	if entries, _ := os.ReadDir(lay.Extension("xx")); len(entries) != 3 {
@@ -218,7 +219,7 @@ func TestAFailedCopyKeepsTheDataBeforeTheUpdate(t *testing.T) {
 }
 
 func TestCarryDropsWhatTheOtherVersionHasNot(t *testing.T) {
-	m, err := Parse([]byte(`{"interface": 1, "name": "cc", "version": "2.0.0", "brief": "b",
+	m, err := manifest.Parse([]byte(`{"interface": 1, "name": "cc", "version": "2.0.0", "brief": "b",
 		"settings": [{"key": "kept", "ask": "k"}],
 		"commands": [{"name": "act", "kind": "action", "brief": "b", "run": ["sh"]},
 			{"name": "now-query", "kind": "query", "brief": "b", "run": ["sh"]}]}`), "0.3.0")
@@ -241,7 +242,7 @@ func TestASecretIsATextWithoutDefaultOrChoices(t *testing.T) {
 		`, "type": "number"`:      false,
 		`, "type": "path"`:        false,
 	} {
-		_, err := Parse([]byte(`{"interface": 1, "name": "cc", "version": "1.0.0", "brief": "b",
+		_, err := manifest.Parse([]byte(`{"interface": 1, "name": "cc", "version": "1.0.0", "brief": "b",
 			"settings": [{"key": "k", "ask": "k", "secret": true`+more+`}],
 			"commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]}`), "0.3.0")
 		if (err == nil) != ok {
@@ -254,7 +255,7 @@ func TestTheTagIsFetchedNotABranchOfTheSameName(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")
-	gitRepo(t, repo, map[string]string{File: manifestOf("1.0.0"), "go": "#!/bin/sh\n", "tag": "v1.0.0"})
+	gitRepo(t, repo, map[string]string{manifest.File: manifestOf("1.0.0"), "go": "#!/bin/sh\n", "tag": "v1.0.0"})
 	branch := exec.Command("git", "checkout", "--quiet", "-b", "v1.0.0")
 	branch.Dir, branch.Env = repo, gitEnv(repo)
 	if out, err := branch.CombinedOutput(); err != nil {
@@ -304,9 +305,9 @@ func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
 	t.Parallel() // once the program is written, see script
 	clk := clocktest.New(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))
 	g := Git{Env: gitEnv(home), Clock: clk, LookPath: func(string) (string, error) { return git, nil }}
-	done := make(chan Report)
+	done := make(chan manifest.Report)
 	go func() {
-		_, rep := g.Get(lay, "https://example.com/you/nestbox-x", "1.0.0", ThisHost("0.3.0"))
+		_, rep := g.Get(lay, "https://example.com/you/nestbox-x", "1.0.0", manifest.ThisHost("0.3.0"))
 		done <- rep
 	}()
 	b, err := os.ReadFile(pid) // once git runs

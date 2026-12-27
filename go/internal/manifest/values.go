@@ -1,4 +1,4 @@
-package extension
+package manifest
 
 import (
 	"fmt"
@@ -121,3 +121,14 @@ func ReadTime(text string, now time.Time, zone *time.Location) (time.Time, error
 	}
 	return time.Time{}, fmt.Errorf("%q is not a time (2026-12-31 18:00) or a duration (3h, 7d)", text)
 }
+
+// Full is a value of the setting as it is kept: a path made whole.
+func (s Setting) Full(value, home, dir string) string {
+	if s.Type == TypePath {
+		return FullPath(value, home, dir)
+	}
+	return value
+}
+
+// Check says why value, as it is typed, is none of the setting's.
+func (s Setting) Check(value string) error { return checkValue(s.Type, s.Choices, value) }

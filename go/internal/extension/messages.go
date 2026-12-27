@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // How a session takes an extension's messages, as the user chose.
@@ -34,7 +35,7 @@ func Address(name string) string { return AddressPrefix + name }
 // Named reads an address of the form extension:<name>.
 func Named(address string) (name string, ok bool) {
 	name, ok = strings.CutPrefix(address, AddressPrefix)
-	return name, ok && CheckName(name) == nil
+	return name, ok && manifest.CheckName(name) == nil
 }
 
 // Sending is what the user chose for an extension's messages.
@@ -52,10 +53,10 @@ type Sending struct {
 	// Subscribe is what its manifest said it takes when it was last added,
 	// set or updated: what the inbox goes by, also while the manifest cannot
 	// be read.
-	Subscribe []Take `json:"subscribe,omitempty"`
+	Subscribe []manifest.Take `json:"subscribe,omitempty"`
 	// Inbox is what its manifest declared of an inbox extension when it was
 	// last added, set or updated; nil for any other.
-	Inbox *Inbox `json:"inbox,omitempty"`
+	Inbox *manifest.Inbox `json:"inbox,omitempty"`
 }
 
 // Sending is the record's choice for messages; one without any is data sent
@@ -76,7 +77,7 @@ func (r Record) Sending() Sending {
 // under the name or it was given no credential.
 func SendingOf(lay layout.Layout, name string) (Sending, bool) {
 	var r Record
-	if CheckName(name) != nil {
+	if manifest.CheckName(name) != nil {
 		return Sending{}, false
 	}
 	b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name))
@@ -118,7 +119,7 @@ func IssueCredential(lay layout.Layout, name string) (string, error) {
 // Credential reads the credential of the extension name; "" when it has
 // none.
 func Credential(lay layout.Layout, name string) string {
-	if CheckName(name) != nil {
+	if manifest.CheckName(name) != nil {
 		return ""
 	}
 	b, _, _ := fsx.ReadIfExists(credentialFile(lay, name))
@@ -246,7 +247,7 @@ func SaveSending(lay layout.Layout, clk clock.Clock, name string, s Sending) err
 // messages.send the extension only answers, so the folders it might send to
 // and how Claude took its messages go. A folder's subscription to it stays,
 // since its answers come in by it.
-func (s Sending) Under(m *Messages) Sending {
+func (s Sending) Under(m *manifest.Messages) Sending {
 	if m.Send == "" {
 		s.Folders, s.Handling, s.Task = nil, HandlingData, ""
 	}

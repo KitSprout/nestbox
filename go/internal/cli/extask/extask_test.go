@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
@@ -17,9 +18,9 @@ const (
 	esc   = "\x1b"
 )
 
-func manifest(t *testing.T, settings string) *extension.Manifest {
+func manifestOf(t *testing.T, settings string) *manifest.Manifest {
 	t.Helper()
-	m, err := extension.Parse([]byte(`{"interface": 1, "name": "notes", "version": "1.0.0", "brief": "keep notes", "settings": [`+settings+`],
+	m, err := manifest.Parse([]byte(`{"interface": 1, "name": "notes", "version": "1.0.0", "brief": "keep notes", "settings": [`+settings+`],
 		"commands": [{"name": "list", "kind": "query", "brief": "list notes", "run": ["sh"]},
 		{"name": "add", "kind": "action", "brief": "add a note", "run": ["sh"]}]}`), "")
 	if err != nil {
@@ -32,7 +33,7 @@ const notesSettings = `{"key": "dir", "ask": "Where to keep the notes", "type": 
 
 // show runs the menu on the keys and gives the answers, the last screen
 // drawn and every screen drawn, without their escape codes.
-func show(t *testing.T, m *extension.Manifest, x *extension.Installed, keys string) (a Answers, ok bool, last, all string) {
+func show(t *testing.T, m *manifest.Manifest, x *extension.Installed, keys string) (a Answers, ok bool, last, all string) {
 	t.Helper()
 	var drawn strings.Builder
 	k := Asker{Home: "/home/u", Dir: "/home/u/here", Folders: []string{"entry", "web", "docs"},
@@ -49,7 +50,7 @@ func show(t *testing.T, m *extension.Manifest, x *extension.Installed, keys stri
 }
 
 func TestOneEnterAddsWithTheDefaults(t *testing.T) {
-	a, ok, last, _ := show(t, manifest(t, notesSettings), nil, enter)
+	a, ok, last, _ := show(t, manifestOf(t, notesSettings), nil, enter)
 	want := `  Where to keep the notes  ~/notes
   Claude can add a note    yes
 
@@ -68,14 +69,14 @@ func TestOneEnterAddsWithTheDefaults(t *testing.T) {
 
 func TestEscAndCtrlCAndTheEndOfTheKeysCancel(t *testing.T) {
 	for name, keys := range map[string]string{"esc": esc, "ctrl-c": up + up + "\x03", "end": up, "cancel": down + enter} {
-		if _, ok, _, _ := show(t, manifest(t, notesSettings), nil, keys); ok {
+		if _, ok, _, _ := show(t, manifestOf(t, notesSettings), nil, keys); ok {
 			t.Errorf("%s: not cancelled", name)
 		}
 	}
 }
 
 func TestAValueIsTypedAndCheckedAndClaudeIsLetInSomeFolders(t *testing.T) {
-	m := manifest(t, `{"key": "dir", "ask": "Where", "type": "path"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
+	m := manifestOf(t, `{"key": "dir", "ask": "Where", "type": "path"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
 		{"key": "lan", "ask": "Open it?", "type": "switch"}, {"key": "mode", "ask": "Mode", "choices": ["a", "b"], "optional": true}`)
 	// Adding without a value of its own: the menu says so and goes to it.
 	_, _, last, _ := show(t, m, nil, enter+esc)
@@ -90,7 +91,7 @@ func TestAValueIsTypedAndCheckedAndClaudeIsLetInSomeFolders(t *testing.T) {
 		down + enter + down + enter + " " + down + down + " " + enter + // Claude: only in entry and docs
 		down + enter
 	a, ok, _, _ := show(t, m, nil, keys)
-	if !ok || a.Settings["dir"] != "/home/u/here/my \u7b46\u8a18" || a.Settings["port"] != "8080" || a.Settings["lan"] != extension.On || a.Settings["mode"] != "a" {
+	if !ok || a.Settings["dir"] != "/home/u/here/my \u7b46\u8a18" || a.Settings["port"] != "8080" || a.Settings["lan"] != manifest.On || a.Settings["mode"] != "a" {
 		t.Errorf("%v settings %+v", ok, a.Settings)
 	}
 	if got := a.Allowed["add"]; got.All || got.ByHand || strings.Join(got.Folders, ",") != "entry,docs" {
@@ -103,7 +104,7 @@ func TestAValueIsTypedAndCheckedAndClaudeIsLetInSomeFolders(t *testing.T) {
 }
 
 func TestSetStartsWithThePresentValuesAndSaysFilesAreNotMoved(t *testing.T) {
-	m := manifest(t, notesSettings)
+	m := manifestOf(t, notesSettings)
 	x := &extension.Installed{Name: "notes", Manifest: m, Record: extension.Record{
 		Settings: map[string]string{"dir": "/home/u/old"}, Allowed: map[string]extension.Allowed{"add": {Folders: []string{"web"}}}}}
 	_, _, last, _ := show(t, m, x, esc)
@@ -127,18 +128,18 @@ func TestSetStartsWithThePresentValuesAndSaysFilesAreNotMoved(t *testing.T) {
 
 func TestDefaultsSayWhatHasNoValue(t *testing.T) {
 	k := Asker{Home: "/home/u", Dir: "/home/u"}
-	a, missing := k.Defaults(manifest(t, notesSettings+`, {"key": "token", "ask": "The token", "type": "text"}, {"key": "lan", "ask": "Open", "type": "switch"}`))
-	if strings.Join(missing, ",") != "The token" || a.Settings["dir"] != "/home/u/notes" || a.Settings["lan"] != extension.Off {
+	a, missing := k.Defaults(manifestOf(t, notesSettings+`, {"key": "token", "ask": "The token", "type": "text"}, {"key": "lan", "ask": "Open", "type": "switch"}`))
+	if strings.Join(missing, ",") != "The token" || a.Settings["dir"] != "/home/u/notes" || a.Settings["lan"] != manifest.Off {
 		t.Errorf("%v %+v", missing, a)
 	}
-	rows := k.Rows(manifest(t, notesSettings), a)
+	rows := k.Rows(manifestOf(t, notesSettings), a)
 	if len(rows) != 2 || rows[0] != [2]string{"Where to keep the notes", "~/notes"} || rows[1] != [2]string{"Claude can add a note", "yes"} {
 		t.Errorf("rows %v", rows)
 	}
 }
 
 func TestAnUnchangedTextIsKeptAsItWasEvenWhenItLooksLikeAPath(t *testing.T) {
-	m := manifest(t, `{"key": "title", "ask": "Title", "default": "x"}`)
+	m := manifestOf(t, `{"key": "title", "ask": "Title", "default": "x"}`)
 	x := &extension.Installed{Name: "notes", Manifest: m, Record: extension.Record{
 		Settings: map[string]string{"title": "/home/u/a"}, Allowed: map[string]extension.Allowed{}}}
 	a, ok, _, _ := show(t, m, x, enter+enter+down+down+enter)
@@ -148,7 +149,7 @@ func TestAnUnchangedTextIsKeptAsItWasEvenWhenItLooksLikeAPath(t *testing.T) {
 }
 
 func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
-	m, err := extension.Parse([]byte(`{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
+	m, err := manifest.Parse([]byte(`{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
 		"service": {"run": ["sh"]}}`), "")
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +174,7 @@ func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
 	}
 	var out strings.Builder
 	Describe(textfmt.New(&out, textfmt.Plain, 100), "pinger", extension.Source{Kind: extension.FromFolder}, m, nil, "~/pinger", "",
-		func(extension.Command) string { return "" })
+		func(manifest.Command) string { return "" })
 	if !strings.Contains(out.String(), "A background service runs all the time and starts with nestbox.") ||
 		strings.Contains(out.String(), "none needed") {
 		t.Errorf("add shows:\n%s", out.String())
@@ -181,8 +182,8 @@ func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
 }
 
 func TestAnUpdateThatBringsABackgroundServiceAsks(t *testing.T) {
-	old := manifest(t, notesSettings)
-	m, err := extension.Parse([]byte(`{"interface": 1, "name": "notes", "version": "1.1.0", "brief": "keep notes",
+	old := manifestOf(t, notesSettings)
+	m, err := manifest.Parse([]byte(`{"interface": 1, "name": "notes", "version": "1.1.0", "brief": "keep notes",
 		"settings": [`+notesSettings+`], "commands": [{"name": "add", "kind": "action", "brief": "add a note", "run": ["sh"]}],
 		"service": {"run": ["sh"]}}`), "")
 	if err != nil {
@@ -204,7 +205,7 @@ func TestAnUpdateThatBringsABackgroundServiceAsks(t *testing.T) {
 // delivery costs and where a folder's mode stops it; Ask first starts at
 // immediately.
 func TestMessageDeliveryAndItsTimingAreChosen(t *testing.T) {
-	m, err := extension.Parse([]byte(`{"interface": 1, "name": "chat", "version": "1.0.0", "brief": "b",
+	m, err := manifest.Parse([]byte(`{"interface": 1, "name": "chat", "version": "1.0.0", "brief": "b",
 		"messages": {"send": "what others write"}}`), "")
 	if err != nil {
 		t.Fatal(err)

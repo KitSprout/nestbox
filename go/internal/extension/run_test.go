@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // install writes the record of the extension in dir, as the user's answers
@@ -32,7 +33,7 @@ func install(t *testing.T, name, dir string, settings map[string]string) *Instal
 	if err := Save(lay, name, Record{Source: Source{Kind: FromFolder, Address: abs}, Settings: settings}); err != nil {
 		t.Fatal(err)
 	}
-	x, err := Open(lay, ThisHost("0.3.0"), name)
+	x, err := Open(lay, manifest.ThisHost("0.3.0"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func script(t *testing.T, body, extra string) *Installed {
 	dir := t.TempDir()
 	m := `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "b", "commands": [
 		{"name": "go", "kind": "query", "brief": "b", "run": ["./go.sh", "first"]` + extra + `}]}`
-	if err := os.WriteFile(filepath.Join(dir, File), []byte(m), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(m), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.sh"), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
@@ -60,7 +61,7 @@ func script(t *testing.T, body, extra string) *Installed {
 	return x
 }
 
-func run(x *Installed, name string, v Values) Run {
+func run(x *Installed, name string, v manifest.Values) Run {
 	c, _ := x.Manifest.Command(name)
 	return Run{Ext: x, Command: c, Values: v, Caller: ByUser, Environ: os.Environ(), Apart: true, Clock: clock.Real()}
 }
@@ -74,7 +75,7 @@ func TestTheExampleKeepsNotes(t *testing.T) {
 	do := func(name string, flags map[string]string, args ...string) Result {
 		t.Helper()
 		c, _ := x.Manifest.Command(name)
-		v, err := c.Bind(flags, args, Places{Dir: "/", Home: "/"})
+		v, err := c.Bind(flags, args, manifest.Places{Dir: "/", Home: "/"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,8 +134,8 @@ func TestTheProgramGetsItsArgumentsInOneOrder(t *testing.T) {
 	t.Parallel() // once the script is written, see script
 	c := x.Manifest.Commands[0]
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	v, err := c.Bind(map[string]string{"to": "~/a b", "all": On, "since": "2d"}, []string{"5", "--x", "~/y"},
-		Places{Dir: "/w", Home: "/h", Now: now})
+	v, err := c.Bind(map[string]string{"to": "~/a b", "all": manifest.On, "since": "2d"}, []string{"5", "--x", "~/y"},
+		manifest.Places{Dir: "/w", Home: "/h", Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,8 +151,8 @@ func TestTheProgramGetsItsArgumentsInOneOrder(t *testing.T) {
 }
 
 func TestBindNamesWhatIsWrong(t *testing.T) {
-	c := Command{Args: []Arg{{Name: "n", Type: TypeNumber}, {Name: "how", Type: TypeText, Choices: []string{"a", "b"}, Optional: true}},
-		Flags: []Flag{{Name: "folder", Type: TypeText}, {Name: "until", Type: TypeText}}}
+	c := manifest.Command{Args: []manifest.Arg{{Name: "n", Type: manifest.TypeNumber}, {Name: "how", Type: manifest.TypeText, Choices: []string{"a", "b"}, Optional: true}},
+		Flags: []manifest.Flag{{Name: "folder", Type: manifest.TypeText}, {Name: "until", Type: manifest.TypeText}}}
 	for _, b := range []struct {
 		flags map[string]string
 		args  []string
@@ -166,14 +167,14 @@ func TestBindNamesWhatIsWrong(t *testing.T) {
 		{map[string]string{"x": ""}, []string{"1"}, "unknown option --x"},
 		{map[string]string{"y": "", "x": ""}, []string{"1"}, "unknown option --x"}, // the first by name, each time
 	} {
-		if _, err := c.Bind(b.flags, b.args, Places{Folders: []string{"web"}}); err == nil || !strings.HasPrefix(err.Error(), b.want) {
+		if _, err := c.Bind(b.flags, b.args, manifest.Places{Folders: []string{"web"}}); err == nil || !strings.HasPrefix(err.Error(), b.want) {
 			t.Errorf("%v %v: %v, want %s", b.flags, b.args, err, b.want)
 		}
 	}
 	for text, want := range map[string]string{"3h": "2026-12-20T09:00:00Z", "2w": "2026-12-06T12:00:00Z", "2026-12-01": "2026-11-30T16:00:00Z",
 		"2026-12-01 18:00": "2026-12-01T10:00:00Z", "2026-12-01 18:00:30": "2026-12-01T10:00:30Z",
 		"2026-12-01T18:00:30": "2026-12-01T10:00:30Z", "2026-12-01T18:00:00+01:00": "2026-12-01T17:00:00Z"} {
-		v, err := c.Bind(map[string]string{"until": text}, []string{"1"}, Places{Now: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), Zone: time.FixedZone("", 8*3600)})
+		v, err := c.Bind(map[string]string{"until": text}, []string{"1"}, manifest.Places{Now: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), Zone: time.FixedZone("", 8*3600)})
 		if err != nil || v.Flags["until"] != want {
 			t.Errorf("%s is %s (%v), want %s", text, v.Flags["until"], err, want)
 		}
@@ -192,7 +193,7 @@ func TestTheExitCodesOfAProgram(t *testing.T) {
 		if err := os.WriteFile(how, []byte(code), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if res, err := run(x, "go", Values{}).Do(context.Background()); err != nil || res.Code != want {
+		if res, err := run(x, "go", manifest.Values{}).Do(context.Background()); err != nil || res.Code != want {
 			t.Errorf("%s: %+v %v, want %d", code, res, err, want)
 		}
 	}
@@ -231,13 +232,13 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 	}
 	t.Run("time over", func(t *testing.T) {
 		clk := clocktest.New(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))
-		r := run(x, "go", Values{})
+		r := run(x, "go", manifest.Values{})
 		r.Clock, r.Timeout = clk, r.Command.Limit()
 		got := make(chan Result, 1)
 		go func() { res, _ := r.Do(context.Background()); got <- res }()
 		started()
 		clk.BlockUntil(1) // the limit, begun after the start
-		clk.Advance(QueryTimeout)
+		clk.Advance(manifest.QueryTimeout)
 		if res := <-got; !res.TimedOut || res.Code != 1 {
 			t.Errorf("%+v", res)
 		}
@@ -247,7 +248,7 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 	t.Run("stopped", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		got := make(chan Result, 1)
-		go func() { res, _ := run(x, "go", Values{}).Do(ctx); got <- res }()
+		go func() { res, _ := run(x, "go", manifest.Values{}).Do(ctx); got <- res }()
 		started()
 		cancel()
 		if res := <-got; !res.Stopped || res.Code != 1 {
@@ -258,16 +259,16 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 }
 
 func TestRowsOfBothFormats(t *testing.T) {
-	cols := []Column{{Field: "name", As: AsText}, {Field: "size", As: AsBytes}, {Field: "at", As: AsTime}}
+	cols := []manifest.Column{{Field: "name", As: manifest.AsText}, {Field: "size", As: manifest.AsBytes}, {Field: "at", As: manifest.AsTime}}
 	want := `[{"at":"2026-12-20T01:00:00Z","name":"a b","size":12},{"at":null,"name":"","size":null}]`
 	for _, c := range []struct {
-		o  Output
+		o  manifest.Output
 		in string
 	}{
-		{Output{Format: FormatTab, Columns: cols}, "a b\t12\t2026-12-20T09:00:00+08:00\n\t\t\n"},
-		{Output{Format: FormatTab, Columns: cols}, "a b\t12\t2026-12-20T09:00:00+08:00\n\t \t  \n"}, // only spaces: empty too
-		{Output{Format: FormatJSON, Columns: cols}, `[{"name":"a b","size":12,"at":"2026-12-20T09:00:00+08:00","more":1},{"name":"","size":null}]`},
-		{Output{Format: FormatJSON, Rows: "items", Columns: cols}, `{"items":[{"name":"a b","size":12,"at":"2026-12-20T01:00:00Z"},{"name":""}]}`},
+		{manifest.Output{Format: manifest.FormatTab, Columns: cols}, "a b\t12\t2026-12-20T09:00:00+08:00\n\t\t\n"},
+		{manifest.Output{Format: manifest.FormatTab, Columns: cols}, "a b\t12\t2026-12-20T09:00:00+08:00\n\t \t  \n"}, // only spaces: empty too
+		{manifest.Output{Format: manifest.FormatJSON, Columns: cols}, `[{"name":"a b","size":12,"at":"2026-12-20T09:00:00+08:00","more":1},{"name":"","size":null}]`},
+		{manifest.Output{Format: manifest.FormatJSON, Rows: "items", Columns: cols}, `{"items":[{"name":"a b","size":12,"at":"2026-12-20T01:00:00Z"},{"name":""}]}`},
 	} {
 		rows, err := c.o.Read([]byte(c.in))
 		if b, _ := json.Marshal(rows); err != nil || string(b) != want {
@@ -276,21 +277,21 @@ func TestRowsOfBothFormats(t *testing.T) {
 	}
 	for in, want := range map[string]string{"a\t1\n": "line 1 has 2 values, not 3", "a\t1\t\nb\tx\t\n": `line 2, size: "x" is not a number`,
 		"a\t1.5\t": `line 1, size: "1.5" is not a whole number`, "a\t1\tnow": `line 1, at: "now" is not a time`} {
-		if _, err := (&Output{Format: FormatTab, Columns: cols}).Read([]byte(in)); err == nil || !strings.HasPrefix(err.Error(), want) {
+		if _, err := (&manifest.Output{Format: manifest.FormatTab, Columns: cols}).Read([]byte(in)); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%q: %v, want %s", in, err, want)
 		}
 	}
-	if _, err := (&Output{Format: FormatTab, Columns: []Column{{Field: "n", As: AsNumber}}}).Read([]byte("null\n")); err == nil ||
+	if _, err := (&manifest.Output{Format: manifest.FormatTab, Columns: []manifest.Column{{Field: "n", As: manifest.AsNumber}}}).Read([]byte("null\n")); err == nil ||
 		err.Error() != `line 1, n: "null" is not a number` {
 		t.Errorf("null in a number column: %v", err)
 	}
 	for in, want := range map[string]string{"{}": "it is not a JSON array", "null": "it is not a JSON array", "no": "it is not a JSON array",
 		`[{"size":"12"}]`: "row 1, size", `[null]`: "row 1 is null", `[{"name":{}}]`: "row 1, name"} {
-		if _, err := (&Output{Format: FormatJSON, Columns: cols}).Read([]byte(in)); err == nil || !strings.HasPrefix(err.Error(), want) {
+		if _, err := (&manifest.Output{Format: manifest.FormatJSON, Columns: cols}).Read([]byte(in)); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%q: %v, want %s", in, err, want)
 		}
 	}
-	if rows, err := (&Output{Format: FormatJSON, Columns: cols}).Read(nil); err != nil || len(rows) != 0 {
+	if rows, err := (&manifest.Output{Format: manifest.FormatJSON, Columns: cols}).Read(nil); err != nil || len(rows) != 0 {
 		t.Errorf("no output: %v %v", rows, err)
 	}
 }
@@ -307,14 +308,14 @@ func TestWhatKeepsAnInstalledExtensionFromRunning(t *testing.T) {
 	}
 	m := `{"interface": 1, "name": "a1", "version": "1.0.0", "brief": "b", "settings": [{"key": "host", "ask": "Host"}],
 		"commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]}`
-	if err := os.WriteFile(filepath.Join(dir, File), []byte(m), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(m), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	x := install(t, "a1", dir, nil)
-	if state, reason := x.State(ThisHost("0.3.0")); state != "problem" || reason != `the setting "host" has no value; run 'nestbox extensions set a1'` {
+	if state, reason := x.State(manifest.ThisHost("0.3.0")); state != "problem" || reason != `the setting "host" has no value; run 'nestbox extensions set a1'` {
 		t.Errorf("a setting without a value: %s", reason)
 	}
-	list := List(x.lay, ThisHost("0.3.0"))
+	list := List(x.lay, manifest.ThisHost("0.3.0"))
 	if len(list) != 1 || !slices.Contains([]string{"a1"}, list[0].Name) {
 		t.Errorf("the list is %v", list)
 	}
@@ -331,3 +332,6 @@ func zombie(pid int) bool {
 	i := bytes.LastIndexByte(b, ')') // the command name may hold spaces and parentheses
 	return i >= 0 && i+2 < len(b) && b[i+2] == 'Z'
 }
+
+// example is the extension in the repository that authors start from.
+const example = "../../../examples/extensions/notes"
