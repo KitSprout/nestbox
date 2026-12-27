@@ -63,12 +63,14 @@ type defScan struct {
 	given    map[string]bool        // what was given to a declaration: a variable or function as "pkgpath.name", a value by its position
 	problems map[string]bool
 
-	nameUses []nameUse                  // uses of members by their names
+	// What one platform's files hold; it is noted anew for each.
+	calls    map[string][]callIn        // the calls of the program's functions, by the function
 	params   map[types.Object]parameter // the parameters of the program's functions
-	values   map[types.Object]ast.Expr  // the values of package-level variables
-	runsOver map[types.Object]ast.Expr  // what the variable of a range runs over
-	handsOn  map[parameter][]string     // parameters that are given on as the name of a member of these kinds
-	handedTo map[parameter][]nameUse    // the constants given to a parameter
+	values   map[string]value           // the values of package-level variables, by "pkgpath.name"
+	runsOver map[types.Object]span      // what the variables of a range run over
+	handsOn  []handing                  // the parameters to follow
+
+	nameUses []nameUse // the uses of members by their names
 }
 
 func stepDefinitions(e *env, r *report) {
@@ -88,21 +90,25 @@ func stepDefinitions(e *env, r *report) {
 // checkDefinitions returns the problems, sorted, and a line of counts.
 func checkDefinitions(e *env, tm *typedModule) ([]string, string) {
 	s := &defScan{module: tm.module, defs: map[string]*definition{}, created: map[string][]string{}, used: map[string]bool{},
-		given: map[string]bool{}, problems: map[string]bool{}, params: map[types.Object]parameter{}, values: map[types.Object]ast.Expr{},
-		runsOver: map[types.Object]ast.Expr{}, handsOn: map[parameter][]string{}, handedTo: map[parameter][]nameUse{}}
+		given: map[string]bool{}, problems: map[string]bool{}}
 	s.paths.settings = tm.module + "/internal/settings"
 	s.paths.events = tm.module + "/internal/events"
 	s.paths.decl = tm.module + "/internal/decl"
 	s.paths.core = tm.module + "/internal/core"
 	for _, run := range tm.runs {
+		s.calls, s.values = map[string][]callIn{}, map[string]value{}
+		s.params, s.runsOver = map[types.Object]parameter{}, map[types.Object]span{}
 		for _, p := range run {
 			for _, f := range p.files {
 				s.bindings(p, f)
 			}
+		}
+		for _, p := range run {
 			for _, f := range p.files {
 				s.scanFile(e, tm, p, f)
 			}
 		}
+		s.handOn()
 	}
 	s.judge()
 	var out []string
@@ -239,9 +245,6 @@ func (s *defScan) declared(e *env, tm *typedModule, p *typedPackage, call *ast.C
 		return
 	}
 	d.name = name
-	if r.kind == kindCode && (len(call.Args) < 2 || info.Types[call.Args[1]].Value == nil) {
-		s.bad("%s: event code %q: the kind is not a constant", where, name)
-	}
 	options := r.pkg(s)
 	for _, a := range call.Args[1:] {
 		oc, ok := ast.Unparen(a).(*ast.CallExpr)
@@ -259,6 +262,9 @@ func (s *defScan) declared(e *env, tm *typedModule, p *typedPackage, call *ast.C
 		case isFunc(fn, options, "Shared"):
 			d.shared = true
 		}
+	}
+	if r.more != nil {
+		r.more(s, written{in: p, of: d, args: call.Args})
 	}
 	s.add(d)
 }
@@ -285,7 +291,7 @@ func (s *defScan) call(e *env, tm *typedModule, p *typedPackage, call *ast.CallE
 		return
 	}
 	c := callIn{in: p, call: call, fn: fn, where: tm.where(e, call.Pos())}
-	s.handed(c)
+	s.calls[fn.Origin().FullName()] = append(s.calls[fn.Origin().FullName()], c)
 	for _, r := range registries {
 		if r.use != nil {
 			r.use(s, c)
@@ -295,7 +301,7 @@ func (s *defScan) call(e *env, tm *typedModule, p *typedPackage, call *ast.CallE
 		}
 		for _, a := range call.Args {
 			if r.makes != nil || r.value != "" {
-				s.giveTo(func(n ast.Node) string { return tm.where(e, n.Pos()) }, info, a)
+				s.give(giving{r, func(n ast.Node) string { return tm.where(e, n.Pos()) }}, info, a)
 				continue
 			}
 			where := tm.where(e, a.Pos())
@@ -324,14 +330,18 @@ func isPackageVar(obj types.Object) bool {
 	return ok && v.Pkg() != nil && v.Parent() == v.Pkg().Scope()
 }
 
-// literal is a value of the decl package that declares a member.
-type literal struct {
+// written is a member as its declaration writes it: the fields of a value or the
+// arguments of the function that makes it.
+type written struct {
 	in     *typedPackage
 	of     *definition
 	fields map[string]ast.Expr
+	args   []ast.Expr
 }
 
-// literal records the member or migration a composite literal declares.
+// literal records the member or migration a composite literal declares. One
+// without any field declares nothing: it is what a lookup answers when it finds
+// nothing.
 func (s *defScan) literal(e *env, tm *typedModule, p *typedPackage, lit *ast.CompositeLit, heldBy string) {
 	info := p.info
 	tv, ok := info.Types[lit]
@@ -357,7 +367,7 @@ func (s *defScan) literal(e *env, tm *typedModule, p *typedPackage, lit *ast.Com
 		return
 	}
 	i := slices.IndexFunc(registries, func(r *registry) bool { return r.value != "" && of == s.paths.decl+"."+r.value })
-	if i < 0 {
+	if i < 0 || len(lit.Elts) == 0 {
 		return
 	}
 	r := registries[i]
@@ -375,7 +385,7 @@ func (s *defScan) literal(e *env, tm *typedModule, p *typedPackage, lit *ast.Com
 	}
 	d.hasDoc = fields["Doc"] != nil && isText(info, fields["Doc"])
 	if r.more != nil {
-		r.more(s, literal{p, d, fields})
+		r.more(s, written{in: p, of: d, fields: fields})
 	}
 	if x := fields["Op"]; x != nil {
 		if d.op, ok = constString(info, x); !ok {
@@ -385,7 +395,23 @@ func (s *defScan) literal(e *env, tm *typedModule, p *typedPackage, lit *ast.Com
 	s.add(d)
 }
 
-func checkOp(s *defScan, v literal) {
+// checkCode: an event code has a constant kind, and is defined in the events
+// package when it is shared, and only then.
+func checkCode(s *defScan, v written) {
+	if len(v.args) < 2 || v.in.info.Types[v.args[1]].Value == nil {
+		s.bad("%s: event code %q: the kind is not a constant", v.of.where, v.of.name)
+	}
+	inEvents := v.in.path == s.paths.events
+	if v.of.shared && !inEvents {
+		s.bad("%s: event code %q is marked shared; a shared code is defined in the events package", v.of.where, v.of.name)
+	}
+	if inEvents && !v.of.shared {
+		s.bad("%s: event code %q is defined in the events package without being marked shared; "+
+			"a code one module emits is defined by that module", v.of.where, v.of.name)
+	}
+}
+
+func checkOp(s *defScan, v written) {
 	info := v.in.info
 	if k, ok := v.fields["Kind"]; !ok || info.Types[k].Value == nil {
 		s.bad("%s: operation %q: no constant kind", v.of.where, v.of.name)
@@ -394,7 +420,7 @@ func checkOp(s *defScan, v literal) {
 	}
 }
 
-func checkTool(s *defScan, v literal) {
+func checkTool(s *defScan, v written) {
 	info := v.in.info
 	desc, ok := constString(info, v.fields["Description"])
 	if v.fields["Description"] == nil || ok && !oneSentence(desc) {
@@ -501,7 +527,7 @@ func (s *defScan) judge() {
 		}
 	}
 	byUse := map[string]bool{}
-	for _, u := range s.uses() {
+	for _, u := range s.nameUses {
 		list := byName[u.kind+"|"+u.name]
 		if len(list) == 0 {
 			s.bad("%s: %s %q is used, and is not declared", u.where, u.kind, u.name)
@@ -557,16 +583,6 @@ func (s *defScan) judgeOne(d *definition, ops map[string]bool, used bool) {
 	}
 	if d.unused != "" && !d.reserved && !used {
 		s.bad("%s: %s %q %s", d.where, d.kind, d.name, d.unused)
-	}
-	if d.kind == kindCode {
-		inEvents := d.pkg == s.paths.events
-		if d.shared && !inEvents {
-			s.bad("%s: event code %q is marked shared; a shared code is defined in the events package", d.where, d.name)
-		}
-		if inEvents && !d.shared {
-			s.bad("%s: event code %q is defined in the events package without being marked shared; "+
-				"a code one module emits is defined by that module", d.where, d.name)
-		}
 	}
 	if d.op != "" && !ops[d.op] {
 		s.bad("%s: %s %q calls operation %q, which is not declared", d.where, d.kind, d.name, d.op)

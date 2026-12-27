@@ -36,7 +36,7 @@ func StatusPart(fn func()) Part { return Part{} }
 
 func UsagePart(fn func()) Part { return Part{} }
 
-func NamedPart(name string) (*Part, error) { return nil, nil }
+func NamedPart(name string) (string, *Part) { return "", nil }
 
 func own() Part { return Part{} }
 
@@ -60,6 +60,12 @@ func Take(p Part) {}
 	if len(r.failures) != 2 {
 		t.Errorf("failures: %q", r.failures)
 	}
+	// In a whole tree every row has its function.
+	e.partial = false
+	r = report{}
+	stepDefinitions(e, &r)
+	wantFailure(t, &r, "core.SpecPart is in the table", "take its line out")
+	wantNoFailureAbout(t, &r, "core.StatusPart")
 }
 
 // The table in the code and the one in the README are the same table.

@@ -82,12 +82,15 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   linux (test files do not count), one kind after the other as the table of `registries.go` lists them. The step's
   note counts what it saw of each kind. Each name must be a constant, well formed, and declared once in the program;
   each member must be given to the program with the method of `Decl` for its kind (as a value there, a package-level
-  variable or list, or what a function returns); and where a kind has a use beside being listed, each member must be
-  used outside the tests or be marked reserved:
+  variable, a list of these, or what a function writes and returns); and where a kind has a use beside being listed,
+  each member must be used outside the tests. Only a settings key can be marked reserved instead. A value without any
+  field, as a lookup returns that finds nothing, declares nothing, and a member held by a local variable, or by a
+  variable that a function returns, counts as not given:
   - settings keys (any constructor of the settings package returning a key): bound to a package-level variable, a
     dotted lowercase name, a non-empty `Doc`, given to `Decl.Key` (or put in a list of keys), and read with `Get` or
     `For` somewhere (the settings package may read its own key through its other methods); only
-    `folder.config_dir` and the `runs.*` keys may be marked reserved, which exempts them from being read;
+    `folder.config_dir`, the `runs.*` keys and `rules.schedule` may be marked reserved, which exempts them from being
+    read;
   - event codes (`events.Define`): bound to a package-level variable, a lowercase name, a constant kind, a non-empty
     `Doc`, given to `Decl.Code` (or put in a list of codes), and passed to an `Emit` or `EmitTx` of the events
     package or of the core's packages (`internal/core` and its sub-packages) somewhere; a function of that name
@@ -97,13 +100,15 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - operations, tools and commands (`decl.Op`, `decl.Tool`, `decl.Command` values): operation and tool names are
     lowercase names, command names lowercase words; an operation's kind is a constant equal to one of the kinds the
     decl package declares (not 0); a tool's description is one sentence starting with a capital letter; a tool, and
-    a command that names one, calls a declared operation; an operation has a handler (`Handle` of the core, at once or
-    through a function that hands the name on), and what is handled is declared;
+    a command that names one, calls a declared operation; an operation has a handler (`Handle` of the core), and
+    what is handled is declared;
   - limits and long-kept formats (`decl.Limit`, `decl.Format` values): lowercase names;
   - hook events (`decl.HookEvent` values): a name as Claude Code writes it, a non-empty `Doc`, and a subscription to it
-    (`OnSignal` or `OnHandSignal` of the core) somewhere. What is subscribed to is a constant, one of a list of
-    constants, or the `Name` of a declared value, and it is declared; a subscription to every declared one, and one in
-    the test support, is no use;
+    (`OnSignal` or `OnHandSignal` of the core) somewhere, and what is subscribed to is declared; a subscription
+    to every declared one, and one in the test support, is no use;
+  - the name of an operation that is handled or a hook event that is subscribed to is a constant, one of a list or map
+    of constants that a range runs over, or the `Name` of a declared value; or it is the parameter of a function, and
+    then so is what each call of that function gives, through any number of functions. Anything else fails;
   - tables (`Decl.Table`) and the tables the migrations create (`CREATE TABLE`, also `TEMP`, `TEMPORARY`, `VIRTUAL`
     or with a schema name, and `ALTER TABLE ... RENAME TO`, in a `decl.Migration`'s SQL): every table created is
     declared by the same package, every declared table is created by one of its package's migrations, and no table
@@ -136,8 +141,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `ModeReader` | reader | the permission mode a folder's sessions start in |
   | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
   | `SubscriptionReader` | reader | what a session subscribed to itself |
-  | `KeepPart` | keeper of refused content | the place where the content of a refused input is kept |
-  | `BeforeHello` | start check | a check that a new warden passes before it answers the keeper |
+  | `KeepPart` | refused content | the place where the content of a refused input is kept |
+  | `BeforeHello` | hello check | a check that a new warden passes before it answers the keeper |
   <!-- end contributors table -->
 
   It cannot see: a name built at run time (such a declaration fails, so names stay constants; the commands of an
@@ -145,9 +150,10 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   has more than one handler (the warden refuses a second one when it starts); whether the declared names match the
   reference documents (the generated reference is compared with them); fixed values, which are plain constants with
   no declaration form; a key read or a code emitted only through another variable or a slice; a hook event compared
-  with a text of its own in a handler; whether a list of keys or codes reaches `Decl.Key` or `Decl.Code` (the
-  registry test of `app` checks that); a table created by SQL built at run time or outside a migration; files for
-  platforms other than darwin and linux.
+  with a text of its own in a handler; an operation or a hook event named where a function is called through a
+  variable or an interface; a parameter or a package-level list that is changed after it was given; whether a list
+  of keys or codes reaches `Decl.Key` or `Decl.Code` (the registry test of `app` checks that); a table created by
+  SQL built at run time or outside a migration; files for platforms other than darwin and linux.
 - **logging**: every log call goes through `logx`'s `Logger`, whose methods take the operation, and on `Warn` the
   reason code, as parameters. In the production files:
   - a constant operation must be a non-empty dotted lowercase name, a constant reason code (of `Warn` and of

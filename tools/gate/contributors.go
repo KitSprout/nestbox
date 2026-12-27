@@ -43,8 +43,8 @@ var defaultContributors = []contributor{
 	{"ModeReader", "reader", "the permission mode a folder's sessions start in"},
 	{"LineTaker", "reader", "whether a session in a permission mode takes a line from outside"},
 	{"SubscriptionReader", "reader", "what a session subscribed to itself"},
-	{"KeepPart", "keeper of refused content", "the place where the content of a refused input is kept"},
-	{"BeforeHello", "start check", "a check that a new warden passes before it answers the keeper"},
+	{"KeepPart", "refused content", "the place where the content of a refused input is kept"},
+	{"BeforeHello", "hello check", "a check that a new warden passes before it answers the keeper"},
 }
 
 // contributorProblems compares the functions of the core that return a Part with
