@@ -327,6 +327,44 @@ func slowMarks(e *env, pkgs map[string]*listedPackage) (map[string]map[string]st
 	return all, problems
 }
 
+// stepTimes reports the time problems of the step's runs. over counts those
+// already reported as failures, so that a budget broken without race does not
+// pass for a failed test when the race run is judged.
+type stepTimes struct {
+	e       *env
+	r       *report
+	classes map[string]string
+	slow    map[string]map[string]string
+	load    func() (float64, error)
+	alone   func(path string, race bool) (*pkgResult, bool)
+	over    int
+}
+
+// budget reports a broken budget: a failure, or only a warning where the
+// budgets are not enforced.
+func (s *stepTimes) budget(msg string) {
+	if s.e.budgets {
+		s.over++
+		s.r.fail("%s", msg)
+	} else {
+		s.r.warn("%s (reported only)", msg)
+	}
+}
+
+// judge reports the time problems of a run; only when nothing but times has
+// failed so far are the over-budget packages run again.
+func (s *stepTimes) judge(run *testRun, race bool) int {
+	if !s.e.budgets {
+		for _, msg := range budgetProblems(run, s.classes, s.slow, race) {
+			s.budget(msg)
+		}
+		return 0
+	}
+	j := s.e.timeJudge(len(s.r.failures) == s.over, func(path string) (*pkgResult, bool) { return s.alone(path, race) })
+	j.load = s.load
+	return j.judge(run, s.classes, s.slow, race, s.budget, func(m string) { s.r.warn("%s", m) })
+}
+
 // stepTests runs the selected unit and component tests without race (with
 // the per-package, per-test and total budgets), then with race on the race
 // selection (with the race budgets), then the gate's own tests when selected.
@@ -350,28 +388,11 @@ func stepTests(e *env, r *report, sel *selection) {
 		plain, race, gateSelf = sel.plain, sel.race, sel.gate
 		r.note("selected: %s", sel.why)
 	}
-	budget := func(msg string) {
-		if e.budgets {
-			r.fail("%s", msg)
-		} else {
-			r.warn("%s (reported only)", msg)
-		}
-	}
-	// judgeTimes reports the time problems of a run; only when no test or
-	// package has failed so far are the over-budget packages run again.
-	judgeTimes := func(run *testRun, race bool) int {
-		if !e.budgets {
-			for _, msg := range budgetProblems(run, classes, slow, race) {
-				budget(msg)
-			}
-			return 0
-		}
-		j := e.timeJudge(len(r.failures) == 0, func(path string) (*pkgResult, bool) {
+	times := &stepTimes{e: e, r: r, classes: classes, slow: slow, load: systemLoad,
+		alone: func(path string, race bool) (*pkgResult, bool) {
 			again, ok := goTestAlone(e, r, path, race)
 			return again.pkgs[path], ok && again.pkgs[path] != nil
-		})
-		return j.judge(run, classes, slow, race, budget, func(m string) { r.warn("%s", m) })
-	}
+		}}
 
 	var kept []runResult
 	if len(plain) > 0 {
@@ -380,7 +401,7 @@ func stepTests(e *env, r *report, sel *selection) {
 		kept = append(kept, resultOf("plain", run, classes))
 		wall := time.Since(t0).Seconds()
 		if ok {
-			notJudged := judgeTimes(run, false)
+			notJudged := times.judge(run, false)
 			r.note("without race: %s; the tests' own time %.1fs (budget %gs), %.1fs with building; time problems not judged: %d",
 				summarize(run), testsTime(run), totalBudget, wall, notJudged)
 		}
@@ -390,7 +411,7 @@ func stepTests(e *env, r *report, sel *selection) {
 		run, ok := goTest(e, r, race, true)
 		kept = append(kept, resultOf("race", run, classes))
 		if ok {
-			notJudged := judgeTimes(run, true)
+			notJudged := times.judge(run, true)
 			r.note("with race: %s; the tests' own time %.1fs, %.1fs with building; time problems not judged: %d",
 				summarize(run), testsTime(run), time.Since(t0).Seconds(), notJudged)
 		}
@@ -399,7 +420,7 @@ func stepTests(e *env, r *report, sel *selection) {
 		r.note("no program test selected")
 	}
 	if sel == nil {
-		if run := stepIntegration(e, r, budget); run != nil {
+		if run := stepIntegration(e, r, times.budget); run != nil {
 			kept = append(kept, resultOf("integration", run, classes))
 		}
 		keepRuns(e, r, kept)

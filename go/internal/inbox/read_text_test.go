@@ -9,6 +9,7 @@ import (
 )
 
 func TestAMessageReadAtATerminalIsItsListsColumnsAsLabelValueLinesThenItsText(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	data := []byte(`{"id":"msg-1","kind":"message","state":"unread","from":"a/web/1","to":"a/entry/1",` +
 		`"created_at":"2026-12-16T09:00:40Z","body":"hi","steps":[{"at":"2026-12-16T09:00:40Z","what":"written"}]}`)
@@ -23,6 +24,7 @@ func TestAMessageReadAtATerminalIsItsListsColumnsAsLabelValueLinesThenItsText(t 
 }
 
 func TestAMessageReadShowsItsHistoryOnlyWhenItHoldsMoreThanTheWrite(t *testing.T) {
+	t.Parallel()
 	render := func(history string) string {
 		var out strings.Builder
 		data := []byte(`{"id":"msg-1","kind":"message","state":"read","from":"a/web/1","to":"a/entry/1",` +
@@ -43,6 +45,7 @@ func TestAMessageReadShowsItsHistoryOnlyWhenItHoldsMoreThanTheWrite(t *testing.T
 }
 
 func TestAMessageReadNamesItsSessionsByAddressAndByIdOnlyWhenItHasNone(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	data := []byte(`{"id":"msg-1","kind":"message","state":"in_progress","from":"a/web/1","to":"a/entry/1",` +
 		`"created_at":"2026-12-16T09:00:40Z","body":"hi","claimed_by":"cse_x","read_by":["cse_x","cse_y"],` +
@@ -64,6 +67,7 @@ func TestAMessageReadNamesItsSessionsByAddressAndByIdOnlyWhenItHasNone(t *testin
 }
 
 func TestASenderOrTargetSessionWithoutAnAddressIsNamedAsASession(t *testing.T) {
+	t.Parallel()
 	m := Message{Source: Source{Type: SourceSession, ID: "cse_x"}, Target: Target{Type: TargetSession, Session: "cse_y"}}
 	if got := fromText(m); got != "session cse_x" {
 		t.Errorf("from %q", got)

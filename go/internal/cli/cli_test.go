@@ -72,6 +72,7 @@ func sentArgs(t *testing.T, rec *recorder) (string, map[string]any) {
 }
 
 func TestArgumentsAndFlagsFillTheOperationsArguments(t *testing.T) {
+	t.Parallel()
 	res, rec := runSynth(t, "count", "web", "7", "--mode", "fast", "--dry-run")
 	if res.code != 0 {
 		t.Fatalf("exit %d: %s", res.code, res.err)
@@ -91,6 +92,7 @@ func TestArgumentsAndFlagsFillTheOperationsArguments(t *testing.T) {
 }
 
 func TestAFlagThatNamesAnOperationSelectsIt(t *testing.T) {
+	t.Parallel()
 	res, rec := runSynth(t, "count", "web", "--now")
 	if res.code != 0 {
 		t.Fatalf("exit %d: %s", res.code, res.err)
@@ -101,6 +103,7 @@ func TestAFlagThatNamesAnOperationSelectsIt(t *testing.T) {
 }
 
 func TestACommandWithNoArgumentsSendsNone(t *testing.T) {
+	t.Parallel()
 	_, rec := runSynth(t, "plain")
 	if op, a := sentArgs(t, rec); op != "plain" || a != nil || len(rec.reqs[0].Args) != 0 {
 		t.Errorf("sent %s %v %s", op, a, rec.reqs[0].Args)
@@ -108,6 +111,7 @@ func TestACommandWithNoArgumentsSendsNone(t *testing.T) {
 }
 
 func TestTheRestArgumentsAndJSONValues(t *testing.T) {
+	t.Parallel()
 	_, rec := runSynth(t, "count", "many", "a", "b", "c")
 	if _, a := sentArgs(t, rec); len(a["items"].([]any)) != 3 {
 		t.Errorf("sent %v", a)
@@ -127,6 +131,7 @@ func TestTheRestArgumentsAndJSONValues(t *testing.T) {
 }
 
 func TestUsageErrorsExitTwoAndSendNothing(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		args []string
 		want string
@@ -157,11 +162,13 @@ func TestUsageErrorsExitTwoAndSendNothing(t *testing.T) {
 }
 
 func TestAMissingArgumentShowsTheCommandsForm(t *testing.T) {
+	t.Parallel()
 	res, _ := runSynth(t, "count")
 	contains(t, "usage", res.err, "Usage: nestbox count <name> [<n>]")
 }
 
 func TestAFlagThatServesNothingIsAUsageError(t *testing.T) {
+	t.Parallel()
 	d := decl.New("m")
 	d.Op(decl.Op{Name: "do", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}})
 	d.Command(decl.Command{Name: "do", Synopsis: "nestbox do [--mode auto|off]", Kind: decl.CommandQuery, Op: "do",
@@ -174,6 +181,7 @@ func TestAFlagThatServesNothingIsAUsageError(t *testing.T) {
 }
 
 func TestAGroupWordListsItsCommands(t *testing.T) {
+	t.Parallel()
 	d := decl.New("m")
 	d.Op(decl.Op{Name: "a", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}})
 	d.Command(decl.Command{Name: "inbox list", Synopsis: "nestbox inbox list", Op: "a"},
@@ -186,6 +194,7 @@ func TestAGroupWordListsItsCommands(t *testing.T) {
 }
 
 func TestHelpAllListsTheCommandsOutsideTheEverydayListAndACommandsHelpHasTheOneSkeleton(t *testing.T) {
+	t.Parallel()
 	res, rec := runSynth(t, "help")
 	if res.code != 0 || len(rec.reqs) != 0 {
 		t.Fatalf("exit %d, %d requests", res.code, len(rec.reqs))
@@ -213,6 +222,7 @@ func TestHelpAllListsTheCommandsOutsideTheEverydayListAndACommandsHelpHasTheOneS
 }
 
 func TestACommandWithNoOperationNeedsNoWarden(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	w.down = &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
 	res := w.run(false, nil, "sample", "hello")
@@ -222,6 +232,7 @@ func TestACommandWithNoOperationNeedsNoWarden(t *testing.T) {
 }
 
 func TestEveryDeclaredCommandCanBeRun(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	problems := Check(w.h.W.Declarations())
 	for _, p := range problems {
@@ -237,6 +248,7 @@ func TestEveryDeclaredCommandCanBeRun(t *testing.T) {
 }
 
 func TestNoticesComeFirstAndLeaveJSONClean(t *testing.T) {
+	t.Parallel()
 	c := clientFunc(func(req api.Request) (api.Response, error) {
 		r, _ := api.Reply(map[string]any{"changes": []any{}})
 		r.Notices = []string{"Claude Code is older than 2.1.321; services were not started."}
@@ -270,6 +282,7 @@ func coreLikeDecls() []*decl.Decl {
 }
 
 func TestAnErrorPrintsItsMessageAndExitsWithItsCode(t *testing.T) {
+	t.Parallel()
 	c := clientFunc(func(req api.Request) (api.Response, error) {
 		return api.Fail(&api.Error{Code: "custom", Message: "It broke.", Where: "Try elsewhere.", Exit: 5}), nil
 	})
@@ -293,6 +306,7 @@ func TestAnErrorPrintsItsMessageAndExitsWithItsCode(t *testing.T) {
 }
 
 func TestNoWardenIsExitFourWithWhatToDo(t *testing.T) {
+	t.Parallel()
 	down := clientFunc(func(req api.Request) (api.Response, error) {
 		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
 			Message: "The nestbox warden is not running.", Where: "The keeper starts it again by itself."}
@@ -305,6 +319,7 @@ func TestNoWardenIsExitFourWithWhatToDo(t *testing.T) {
 }
 
 func TestAReplyThatCannotBeUnderstoodIsAnErrorNotAPanic(t *testing.T) {
+	t.Parallel()
 	c := clientFunc(func(req api.Request) (api.Response, error) {
 		return api.Response{V: 1, OK: true, Data: json.RawMessage(`"text"`)}, nil
 	})
@@ -329,6 +344,7 @@ func (fakeKey) OffAllowed() bool         { return false }
 func (fakeKey) Reserved() string         { return "" }
 
 func TestACommandWithNoOperationGetsTheDeclaredKeys(t *testing.T) {
+	t.Parallel()
 	d := decl.New("keys")
 	d.Key(fakeKey{"usage.interval"}, fakeKey{"usage.record"})
 	d.Command(decl.Command{Name: "settings keys", Synopsis: "nestbox settings keys", Kind: decl.CommandQuery, Group: "g",
@@ -361,6 +377,7 @@ func TestACommandWithNoOperationGetsTheDeclaredKeys(t *testing.T) {
 }
 
 func TestNestboxAlonePrintsTheHelp(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	res, help := w.run(false, nil), w.run(false, nil, "help")
 	if res.code != api.ExitOK || res.err != "" || res.out != help.out || !strings.Contains(res.out, "Usage: nestbox <command>") {
@@ -369,6 +386,7 @@ func TestNestboxAlonePrintsTheHelp(t *testing.T) {
 }
 
 func TestOnlyTheProgramsOwnHelpNamesThePageOfTheCommands(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	const link = "https://kitsprout.github.io/nestbox/commands/\n"
 	for _, args := range [][]string{{"help"}, {"help", "all"}} {
@@ -382,6 +400,7 @@ func TestOnlyTheProgramsOwnHelpNamesThePageOfTheCommands(t *testing.T) {
 }
 
 func TestEveryUsageErrorIsItsErrorLineAndOneUsageLine(t *testing.T) {
+	t.Parallel()
 	d := decl.New("m")
 	d.Op(decl.Op{Name: "a", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}})
 	d.Command(decl.Command{Name: "inbox list", Synopsis: "nestbox inbox list", Op: "a"},
@@ -404,6 +423,7 @@ func TestEveryUsageErrorIsItsErrorLineAndOneUsageLine(t *testing.T) {
 }
 
 func TestAUsageErrorTheWardenFindsKeepsOnlyWhatHappenedBeforeTheUsageLine(t *testing.T) {
+	t.Parallel()
 	d := decl.New("m")
 	d.Op(decl.Op{Name: "a", Kind: decl.Query, Args: struct {
 		Key string `json:"key"`
@@ -425,6 +445,7 @@ func TestAUsageErrorTheWardenFindsKeepsOnlyWhatHappenedBeforeTheUsageLine(t *tes
 }
 
 func TestDashHIsTheShortFormOfHelpInEveryCommand(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	for _, c := range console.NewTable(w.h.W.Declarations()).Cmds {
 		long := w.run(false, nil, append(strings.Fields(c.Name), "--help")...)
@@ -439,6 +460,7 @@ func TestDashHIsTheShortFormOfHelpInEveryCommand(t *testing.T) {
 }
 
 func TestAUsageErrorWithJSONIsTheJSONErrorObject(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	for _, args := range [][]string{{"nosuchcommand", "--json"}, {"--json", "nosuchcommand"}, {"changes", "show", "--json"},
 		{"settings", "--json", "--fields", "a"}, {"changes", "--json", "-q"}, {"changes", "--bogus", "--json"},
