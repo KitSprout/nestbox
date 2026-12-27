@@ -3,8 +3,8 @@
 # workflow), scripts/release-floor.sh (the version floor),
 # scripts/release-notes.sh (the check of the release's text),
 # scripts/release-build.sh with scripts/check-release.sh (the build and its
-# checks), that the program of v0.4.0 takes what was built and leaves this
-# version's own columns of the database alone, and scripts/release-publish.sh
+# checks), that the program of v0.4.0 takes what was built, reads its version
+# and leaves this version's own columns of the database alone, and scripts/release-publish.sh
 # (the draft, the upload, the publish and the tag check). It cross-builds the four executables once, so it is kept out of the
 # gate: CI runs it, and it is run by hand (tests/release/test-release.sh) when
 # scripts/ changes.
@@ -225,6 +225,20 @@ grep -qF '"version": "1.2.3"' "$out/release.json" 2>/dev/null && ok "release.jso
 chk="sh scripts/check-release.sh"
 head=$(git rev-parse HEAD)
 expect_ok "check-release.sh accepts the build" $chk "$out" 1.2.3 "$head"
+# Beside an installed nestbox, version tells of its switch too: one that goes on,
+# one that nothing drives and one that returned.
+switches="$tmp/switches"
+switch() { # <name> <the journal's last members>
+	mkdir -p "$switches/$1/nestbox/state"
+	printf '{"schema":1,"id":"sw-1","caller":"update","kind":"conversion","from":"1.2.3","to":"1.3.0","stage":"convert"%s}\n' "$2" \
+		>"$switches/$1/nestbox/state/switch.json"
+}
+switch driven ',"driver":{"pid":1}'
+switch undriven ''
+switch returned ',"result":{"outcome":"returned","stage":"convert","code":"no_space","at":"2027-03-02T14:11:00Z"}'
+for h in driven undriven returned; do
+	expect_ok "check-release.sh accepts the build beside a switch that is $h" env NESTBOX_DATA_HOME="$switches/$h" $chk "$out" 1.2.3 "$head"
+done
 expect_fail "check-release.sh: another version" "prints" $chk "$out" 1.2.4 "$head"
 expect_fail "check-release.sh: another commit" "commit" $chk "$out" 1.2.3 0000000000000000000000000000000000000000
 cp -R "$out" "$tmp/o2"
@@ -327,6 +341,42 @@ func TestTakesTheReleaseInTheFolder(t *testing.T) {
 EOF
 	expect_ok "v0.4.0 takes a release with release.json" sh -c \
 		"cd '$tmp/v040/go' && RELEASE_FOLDER='$out' go test -count=1 -run '^TestTakesTheReleaseInTheFolder\$' ./internal/releases"
+
+	# v0.4.0 runs the program it fetched and reads its version from the first
+	# two words, whatever is said of a switch after them.
+	cat >"$tmp/v040/go/internal/selfupdate/reads_version_test.go" <<'EOF'
+package selfupdate
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"nestbox/internal/clock"
+	"nestbox/internal/releases"
+)
+
+func TestReadsTheVersionBesideASwitch(t *testing.T) {
+	exe := filepath.Join(os.Getenv("RELEASE_FOLDER"), releases.Asset())
+	for name, want := range map[string]string{
+		"driven":   "nestbox 1.2.3 (switching to 1.3.0: convert)\n",
+		"undriven": "nestbox 1.2.3 (switching to 1.3.0: convert, and nothing drives it: run 'nestbox install' to settle it)\n",
+		"returned": "nestbox 1.2.3 (the switch to 1.3.0 failed: convert, no_space)\n",
+	} {
+		t.Setenv("NESTBOX_DATA_HOME", filepath.Join(os.Getenv("SWITCHES"), name))
+		if out, err := exec.Command(exe, "version").Output(); err != nil || string(out) != want {
+			t.Errorf("%s: %q, %v; want %q", name, out, err, want)
+		}
+		if err := readVersion(context.Background(), clock.Real(), exe, "1.2.3"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+EOF
+	expect_ok "v0.4.0 reads the version beside a switch" sh -c \
+		"cd '$tmp/v040/go' && RELEASE_FOLDER='$out' SWITCHES='$switches' go test -count=1 -run '^TestReadsTheVersionBesideASwitch\$' ./internal/selfupdate"
 
 	# A host that goes back to v0.4.0 and comes again keeps its database: this
 	# program writes the state of nestbox's updates, v0.4.0's own code reads and

@@ -24,18 +24,27 @@ type VersionForm struct {
 }
 
 // runVersion prints this program's version, or with --json the version and
-// whether this is the tests' own build.
+// whether this is the tests' own build, with what the switch's journal or else
+// the warden says of a switch. The line begins with the program's name and its
+// version, by which v0.4.0 and the release's check read it.
 func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unexpected argument %q", p.Args[0])
 	}
-	to, done := switching(r)
+	to, words := console.SwitchOf(r.Env)
+	done := ""
+	if words == "" || r.JSON && to == "" { // the journal says nothing of it: the warden may
+		to, done = switching(r)
+	}
 	if r.JSON {
 		return r.EmitJSON(VersionForm{Version: r.Env.Version, Test: r.Env.TestBuild, Words: r.OwnWords,
 			SwitchForm: api.SwitchForm{SwitchingTo: to, SwitchingDoneAt: done}, Schema: console.Schema})
 	}
 	line := "nestbox " + r.Env.Version
-	if to != "" {
+	switch {
+	case words != "":
+		line += " (" + words + ")"
+	case to != "":
 		line += " (" + to + " switching, "
 		if at, err := time.Parse(time.RFC3339, done); err == nil {
 			line += "done about " + at.In(r.Zone).Format("15:04") + ")"

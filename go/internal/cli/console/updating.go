@@ -25,10 +25,40 @@ func UpdatingOrStuck(lay layout.Layout, procs proc.Proc) string {
 	switch {
 	case j == nil:
 		return ""
-	case j.PastCheck() && !switching.DriverOf(procs, j.Driver).Runs():
-		return updatingText(j) + ", and nothing drives it: run 'nestbox install' to settle it"
+	case undriven(j, procs):
+		return updatingText(j) + ", and " + switching.Undriven
 	}
 	return updatingText(j)
+}
+
+// undriven says whether the switch j may have changed the stored data and
+// nothing drives it.
+func undriven(j *switching.Journal, procs proc.Proc) bool {
+	return j.PastCheck() && !switching.DriverOf(procs, j.Driver).Runs()
+}
+
+// SwitchOf is what nestbox version says of the journal: a switch to the version
+// to that has come further than its check, or that the last one, from this
+// version, returned or failed; to is "" then. Both are "" where it says
+// neither, and where it cannot be read.
+func SwitchOf(env Env) (to, words string) {
+	j := journal(env.Layout)
+	switch {
+	case j.PastCheck():
+		words = fmt.Sprintf("switching to %s: %s", j.To, j.Stage)
+		if undriven(j, env.Proc) {
+			words += ", and " + switching.Undriven
+		}
+		return j.To, words
+	case j == nil || j.Kind == switching.KindClaude || !j.Ended() || j.From != env.Version ||
+		j.Result.Outcome == switching.OutcomeDone || j.Result.Code == switching.CodeCancelled:
+		return "", ""
+	}
+	words = fmt.Sprintf("the switch to %s failed: %s", j.To, j.Result.Stage)
+	if j.Result.Code != "" {
+		words += ", " + j.Result.Code
+	}
+	return "", words
 }
 
 // Converting is what UpdatingOrStuck says, for a command that writes stored
@@ -59,11 +89,20 @@ func updatingText(j *switching.Journal) string {
 
 // underWay is the journal of the switch that is under way; nil when none is.
 func underWay(lay layout.Layout) *switching.Journal {
+	if j := journal(lay); j.Under() {
+		return j
+	}
+	return nil
+}
+
+// journal is the journal of the last switch; nil when there is none or it
+// cannot be read.
+func journal(lay layout.Layout) *switching.Journal {
 	if lay.Data == "" { // no data location is known
 		return nil
 	}
 	j, err := switching.Read(lay.SwitchJournal())
-	if err != nil || !j.Under() {
+	if err != nil {
 		return nil
 	}
 	return j

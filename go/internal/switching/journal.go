@@ -329,6 +329,9 @@ func (j *Journal) PastCheck() bool {
 	return j.Under() && j.Stage != StageFetch && j.Stage != StageCheck
 }
 
+// Undriven is what is said of a switch past its check that no process drives.
+const Undriven = "nothing drives it: run 'nestbox install' to settle it"
+
 // ErrDamaged: the journal was read, and what it holds is damaged or of a later
 // form. Any other error of Read is one of the reading, which may pass.
 var ErrDamaged = errors.New("not a journal this version can use")

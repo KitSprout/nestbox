@@ -1286,7 +1286,7 @@ This program's version.
 
 ### `nestbox version [--json]`
 
-Print this program's version; with --json also whether this is the tests' own build.
+Print this program's version, and a switch to another version that is under way or was the last and failed; with --json also whether this is the tests' own build.
 
 Kind: query.
 
