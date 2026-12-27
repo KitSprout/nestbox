@@ -929,6 +929,196 @@ func TestAPurgeOfADataLocationThatIsALink(t *testing.T) {
 	}
 }
 
+// linkedDB moves the database of m into the folder volume of its home, links it
+// there by the links that way makes, whose first is the database's, and puts
+// beside it what nestbox leaves there and what is not nestbox's. It returns the
+// database's path, what goes with it and what stays.
+func (m *host) linkedDB(way func(volume, at string) error) (at string, goes, stays []string) {
+	m.t.Helper()
+	volume := filepath.Join(m.home, "volume")
+	at = filepath.Join(volume, "nestbox.db")
+	if err := errors.Join(os.MkdirAll(volume, 0o700), os.Rename(m.lay.DB(), at), way(volume, at)); err != nil {
+		m.t.Fatal(err)
+	}
+	for _, rest := range []string{".corrupt-20261212-080000", ".corrupt-20261212-080000-wal", ".open-shm"} {
+		goes = append(goes, at+rest)
+	}
+	goes = append(goes, filepath.Join(volume, ".nestbox.db.tmp-123"))
+	for _, name := range []string{"nestbox.db.corrupt-mine", "nestbox.db.old", "nestbox.db2", "nestbox.db2-wal", "nestbox.db2.corrupt-20261212-080000", "other.db-wal", ".nestbox.db.tmp-x"} {
+		stays = append(stays, filepath.Join(volume, name)) // of another install, or the user's
+	}
+	for _, p := range append(goes, stays...) {
+		m.write(p, "x")
+	}
+	return at, goes, stays
+}
+
+// absolute is a link that leads straight to the database.
+func (m *host) absolute(_, at string) error { return os.Symlink(at, m.lay.DB()) }
+
+func wantFiles(t *testing.T, there bool, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		if _, err := os.Lstat(p); (err == nil) != there {
+			t.Errorf("%s is there: %v, want %v", p, err == nil, there)
+		}
+	}
+}
+
+// A database that is a link is deleted where it lies, however the link leads
+// there: with what is nestbox's beside it and nothing else. The question names
+// the place. Of a settings file kept elsewhere only the link goes.
+//
+//gate:slow installs four times, each recording its steps
+func TestAPurgeOfADatabaseThatIsALink(t *testing.T) {
+	t.Parallel()
+	for name, way := range map[string]func(m *host) func(volume, at string) error{
+		"straight": func(m *host) func(string, string) error { return m.absolute },
+		"relative": func(m *host) func(string, string) error {
+			return func(_, at string) error {
+				to, err := filepath.Rel(filepath.Dir(m.lay.DB()), at)
+				return errors.Join(err, os.Symlink(to, m.lay.DB()))
+			}
+		},
+		"by links in the data location": func(m *host) func(string, string) error {
+			return func(volume, _ string) error {
+				folder, second := filepath.Join(m.lay.Data, "aside"), filepath.Join(m.lay.Data, "second.db")
+				return errors.Join(os.Symlink(volume, folder), os.Symlink(filepath.Join(folder, "nestbox.db"), second), os.Symlink("../second.db", m.lay.DB()))
+			}
+		},
+	} {
+		m := newHost(t, layout.Linux)
+		m.mustRun()
+		at, goes, stays := m.linkedDB(way(m))
+		mine := filepath.Join(m.home, "host.toml")
+		m.write(mine, "mine")
+		if err := os.Symlink(mine, m.lay.HostSettings()); err != nil {
+			t.Fatal(err)
+		}
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		const says = "~/volume/nestbox.db goes too, with its log and the copies set aside beside it; the folder they lie in stays) and the entry folder"
+		if err != nil || strings.Count(out, "deletes ~/.local/share/nestbox (its database is a link; ") != 1 || !strings.Contains(out, says) || !strings.HasSuffix(out, "nestbox and its data are deleted.\n") {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
+		wantFiles(t, false, append(goes, at, at+"-wal", at+"-shm", m.lay.Data)...)
+		wantFiles(t, true, append(stays, mine)...)
+	}
+
+	// Beside a data location that is a link both places are named.
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	at, _, _ := m.linkedDB(m.absolute)
+	to := filepath.Join(m.home, "data")
+	if err := errors.Join(os.Rename(m.lay.Data, to), os.Symlink(to, m.lay.Data)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	if err != nil || !strings.Contains(out, "deletes ~/.local/share/nestbox (a link; what is in ~/data goes, that folder stays; its database is a link; ~/volume/nestbox.db goes too,") {
+		t.Errorf("two links: %v\n%s", err, out)
+	}
+	wantFiles(t, false, at, m.lay.Data)
+}
+
+// A link to another place in the data location is nothing of its own: the
+// database goes with the rest, and as late as any.
+func TestAPurgeOfADatabaseLinkedInsideTheDataLocation(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	at := filepath.Join(m.lay.Data, "db", "own.db")
+	if err := errors.Join(os.Mkdir(filepath.Dir(at), 0o700), os.Rename(m.lay.DB(), at), os.Symlink("../db/own.db", m.lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	if err := purging.Contents(m.lay); err != nil || !fileExists(m.lay.DB()) || fileExists(m.lay.Extensions()) {
+		t.Errorf("the contents: %v, the database is there: %v", err, fileExists(m.lay.DB()))
+	}
+	if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || fileExists(m.lay.Data) || strings.Contains(out, "a link") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// Where not even the folder is there that the link leads to, a purge says so and
+// deletes the rest: a volume that never comes back does not keep nestbox on the
+// host.
+func TestAPurgeOfADatabaseOnAVolumeThatIsAway(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	at, _, _ := m.linkedDB(m.absolute)
+	away := filepath.Join(m.home, "unmounted")
+	copied := filepath.Join(m.lay.DBBackups(), "daily-20261211-080000.db")
+	b, err := os.ReadFile(at)
+	if err := errors.Join(err, os.MkdirAll(m.lay.DBBackups(), 0o700), os.WriteFile(copied, b, 0o600), os.Rename(filepath.Dir(at), away)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	if err != nil || !strings.Contains(out, "deletes ~/.local/share/nestbox (its database is a link to ~/volume/nestbox.db, which is not there now, so only the link goes) and the entry folder") ||
+		!strings.Contains(out, "warning: the records of what install wrote cannot be read") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	wantFiles(t, false, m.lay.Data)
+	wantFiles(t, true, filepath.Join(away, "nestbox.db"))
+}
+
+// stuckAtBoot is a service manager at whose last step before the deletions the
+// folder shut may no longer be changed.
+type stuckAtBoot struct {
+	Platform
+	shut string
+}
+
+func (p stuckAtBoot) RemoveBootService(ctx context.Context) error {
+	return errors.Join(p.Platform.RemoveBootService(ctx), os.Chmod(p.shut, 0o500))
+}
+
+// A database that may not be deleted where it lies stops the purge with the
+// place, before the program and the link go, by which the next one finds it. So
+// does a purge that is cut off once the database is gone.
+//
+//gate:slow installs twice, each recording its steps
+func TestAPurgeOfALinkedDatabaseThatDoesNotEndIsRunAgain(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() != 0 { // root deletes where the mode forbids it
+		m := newHost(t, layout.MacOS)
+		m.mustRun()
+		if _, err := m.autostart(true); err != nil {
+			t.Fatal(err)
+		}
+		at, goes, stays := m.linkedDB(m.absolute)
+		volume := filepath.Dir(at)
+		platform := m.cfg.Platform
+		m.cfg.Platform = stuckAtBoot{platform, volume}
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		m.cfg.Platform = platform
+		if cerr := os.Chmod(volume, 0o700); cerr != nil {
+			t.Fatal(cerr)
+		}
+		const says = "is still in ~/Library/Application Support/nestbox and in ~/volume/nestbox.db; run '"
+		if err == nil || !strings.Contains(err.Error(), says) || !strings.Contains(out, "volume/nestbox.db: permission denied") || strings.Contains(out, "are deleted") {
+			t.Errorf("%v\n%s", err, out)
+		}
+		wantFiles(t, true, at, goes[0], goes[1], m.lay.DB(), m.lay.Bin())
+		if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil {
+			t.Errorf("again: %v\n%s", err, out)
+		}
+		wantFiles(t, false, append(goes, at, m.lay.Data)...)
+		wantFiles(t, true, stays...)
+	}
+
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	at, goes, stays := m.linkedDB(m.absolute)
+	if err := errors.Join(purging.Contents(m.lay), os.Remove(at)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	if err != nil || !strings.Contains(out, "; ~/volume/nestbox.db goes too,") {
+		t.Errorf("cut off: %v\n%s", err, out)
+	}
+	wantFiles(t, false, append(goes, m.lay.Data)...)
+	wantFiles(t, true, stays...)
+}
+
 // Whoever is given up on is named with why its last attempt failed, and with its
 // log where that stays.
 func TestASwitchThatIsGivenUpOnIsNamedWithItsReason(t *testing.T) {

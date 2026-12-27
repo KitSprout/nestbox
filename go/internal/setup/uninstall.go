@@ -193,7 +193,8 @@ func (st *state) byVersion(v string) error {
 // can be read of them, only for reading, unless they are to be changed (look is
 // false) for a host whose data stays. For a purge a journal that cannot be read
 // counts as a switch. A database that is gone, with no copy that comes back, is
-// not begun anew: there are no records then. done closes them.
+// not begun anew: there are no records then, nor for a purge where the database
+// is a link to a folder that is away. done closes them.
 func (st *state) openRecords(look bool) (done func(), err error) {
 	cfg := st.cfg
 	j, err := switchlog.Read(cfg.Layout.SwitchJournal())
@@ -202,7 +203,7 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 	}
 	st.during = err != nil && st.removal.Purge || err == nil && j.Begun()
 	copies, _ := filepath.Glob(filepath.Join(cfg.Layout.DBBackups(), "*.db"))
-	if st.during && (look || st.removal.Purge) || len(copies) == 0 && !fileExists(cfg.Layout.DB()) {
+	if st.during && (look || st.removal.Purge) || len(copies) == 0 && !fileExists(cfg.Layout.DB()) || st.removal.Purge && purging.Linked(cfg.Layout).Away {
 		set := ""
 		if j != nil {
 			set = j.Set
@@ -359,9 +360,12 @@ func (st *state) uninstall(ctx context.Context, plan uninstallPlan, hand [][]str
 		return fmt.Errorf("uninstall did not finish: nestbox did not stop, so nothing was deleted or taken back; %s", st.toFinish(" once it has stopped"))
 	case before > 0 && len(failed) == before:
 		return fmt.Errorf("uninstall did not finish: %s; the rest was done; run 'claude plugin marketplace remove %s' to finish it", failed[0], ccsettings.HandMarket)
-	case left && st.removal.Purge:
-		return fmt.Errorf("uninstall did not finish: %s; your data, or what is left of it, is still in %s; %s", strings.Join(failed, "; "),
-			st.tilde(st.cfg.Layout.Data), st.toFinish(""))
+	case len(failed) > before && st.removal.Purge:
+		in := st.tilde(st.cfg.Layout.Data)
+		if db := purging.Linked(st.cfg.Layout); db.There {
+			in += " and in " + st.tilde(db.Path)
+		}
+		return fmt.Errorf("uninstall did not finish: %s; your data, or what is left of it, is still in %s; %s", strings.Join(failed, "; "), in, st.toFinish(""))
 	case left:
 		return fmt.Errorf("uninstall did not finish: %s; %s", strings.Join(failed, "; "), st.toFinish(""))
 	case len(failed) > 0:
@@ -464,8 +468,18 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		// What the plugin runs goes too: it is turned off without a question.
 		plan.hand = st.handPluginOff()
 		data := st.tilde(lay.Data)
+		var links []string
 		if to := purging.Target(lay); to != "" {
-			data += " (a link; what is in " + st.tilde(to) + " goes, that folder stays)"
+			links = append(links, "a link; what is in "+st.tilde(to)+" goes, that folder stays")
+		}
+		switch db := purging.Linked(lay); {
+		case db.There:
+			links = append(links, "its database is a link; "+st.tilde(db.Path)+" goes too, with its log and the copies set aside beside it; the folder they lie in stays")
+		case db.Away:
+			links = append(links, "its database is a link to "+st.tilde(db.Path)+", which is not there now, so only the link goes")
+		}
+		if len(links) > 0 {
+			data += " (" + strings.Join(links, "; ") + ")"
 		}
 		created := "not created by nestbox"
 		if entry.Created && !entry.Whole(lay, cfg.ownText) {

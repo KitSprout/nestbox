@@ -324,3 +324,47 @@ func pruneCorrupt(path string) {
 		stamps = stamps[1:]
 	}
 }
+
+// DatabaseFiles are the files at path that are the database's: itself, which
+// comes first, those that SQLite keeps beside it, the damaged ones set aside, and
+// what a write or a start that was cut left. They go by their whole names, so
+// that nothing else in the folder is taken for one of them.
+func DatabaseFiles(path string) ([]string, error) {
+	var out []string
+	for _, rest := range []string{"", "-wal", "-shm", "-journal", ".open-wal", ".open-shm"} {
+		if fi, err := os.Lstat(path + rest); err == nil && fi.Mode().IsRegular() {
+			out = append(out, path+rest)
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	dir, name := filepath.Dir(path), filepath.Base(path)
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return out, err
+	}
+	for _, e := range entries {
+		if e.Type().IsRegular() && (setAside(name, e.Name()) || cutWrite(name, e.Name())) {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out, nil
+}
+
+// setAside says whether file is a damaged database name that was set aside, or
+// one of the files beside it.
+func setAside(name, file string) bool {
+	stamp, ok := strings.CutPrefix(file, name+".corrupt-")
+	for _, side := range sideSuffixes {
+		stamp = strings.TrimSuffix(stamp, side)
+	}
+	_, err := time.Parse(stampFormat, stamp)
+	return ok && err == nil
+}
+
+// cutWrite says whether file is what a write of the database name left that was
+// cut (fsx.WriteFile).
+func cutWrite(name, file string) bool {
+	n, ok := strings.CutPrefix(file, "."+name+".tmp-")
+	return ok && n != "" && strings.Trim(n, "0123456789") == ""
+}
