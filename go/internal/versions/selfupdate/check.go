@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -167,21 +166,17 @@ type exeSays struct {
 // readExe runs exe version --json, whose two fields every version of nestbox
 // gives in the same place.
 func readExe(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
-	ctx, cancel := clock.WithTimeout(ctx, clk, versionRunTimeout)
-	defer cancel()
-	// The file was just written: a process another goroutine started at that
-	// moment may still hold it open for writing.
-	var out []byte
-	err := proc.RetryBusy(ctx, clk, func() error {
-		var err error
-		out, err = exec.CommandContext(ctx, exe, "version", "--json").Output()
-		return err
-	})
+	// Ended.KillErr is left: the command starts nothing, and there is no log here.
+	e, err := proc.Run(ctx, proc.Command{Path: exe, Args: []string{"version", "--json"},
+		Stdout: proc.Output{Keep: proc.All}, Limit: versionRunTimeout, Clock: clk})
+	if err == nil {
+		err = e.Err()
+	}
 	if err != nil {
 		return exeSays{}, fmt.Errorf("%s version --json: %w", exe, err)
 	}
 	var says exeSays
-	if err := json.Unmarshal(out, &says); err != nil {
+	if err := json.Unmarshal(e.Stdout, &says); err != nil {
 		return exeSays{}, fmt.Errorf("%w: %s version --json: %w", errOtherVersion, exe, err)
 	}
 	return says, nil
