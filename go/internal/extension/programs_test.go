@@ -519,7 +519,19 @@ func TestWhyASetupFailed(t *testing.T) {
 		`setup could not be started: no-such-program-here: exec: "no-such-program-here": executable file not found in $PATH` {
 		t.Errorf("a name that is not in PATH: %q", why)
 	}
-	if why := setupShell(context.Background(), "echo x", refusing{}); why != "setup could not be started: /bin/sh: full" {
-		t.Errorf("output that is not taken: %q", why)
+	for body, want := range map[string]string{
+		"echo x":             "setup ran, and its output could not be shown: full",
+		"echo x; exit 2":     "setup failed (exit 2)\n    x",
+		"echo x; kill -9 $$": "setup was ended by a signal\n    x",
+	} {
+		if why := setupShell(context.Background(), body, refusing{}); why != want {
+			t.Errorf("output that is not taken, %s: %q, want %q", body, why, want)
+		}
+	}
+	// A file that takes nothing: its reason alone, without the file's name.
+	closed, _ := said(t)
+	closed.Close()
+	if why := setupShell(context.Background(), "echo x", closed); why != "setup ran, and its output could not be shown: file already closed" {
+		t.Errorf("a file that is closed: %q", why)
 	}
 }

@@ -213,11 +213,7 @@ func (r Run) Do(ctx context.Context) (Result, error) {
 		if errors.Is(err, ctx.Err()) { // stopped before it began
 			return Result{Code: 1, Stopped: true}, nil
 		}
-		var pe *os.PathError
-		if errors.As(err, &pe) {
-			err = pe.Err
-		}
-		return Result{Code: 1}, fmt.Errorf("%s could not be started: %w", strings.TrimPrefix(r.Command.Run[0], "./"), err)
+		return Result{Code: 1}, fmt.Errorf("%s could not be started: %w", strings.TrimPrefix(r.Command.Run[0], "./"), bare(err))
 	}
 	res := Result{Code: exitCode(e), Stdout: e.Stdout, Stderr: string(e.Stderr),
 		TimedOut: e.Why == proc.AtLimit, Stopped: e.Why == proc.AtDeadline || e.Why == proc.Cancelled, KillErr: e.KillErr}

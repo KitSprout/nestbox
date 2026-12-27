@@ -105,20 +105,24 @@ func setup(ctx context.Context, words []string, dir string, env []string, out io
 	// Ended.KillErr is of a group of its own, which a setup has not.
 	switch {
 	case err != nil:
+		return fmt.Sprintf("setup could not be started: %s: %v", words[0], bare(err))
 	case e.Code < 0:
 		return "setup was ended by a signal" + lastLines(e.Stdout)
 	case e.Code > 0:
 		return fmt.Sprintf("setup failed (exit %d)", e.Code) + lastLines(e.Stdout)
-	case e.OutputErr == nil, errors.Is(e.OutputErr, proc.ErrOutputHeld): // it succeeded; a program it left running holds its output
-		return ""
-	default:
-		err = e.OutputErr
+	case e.OutputErr != nil && !errors.Is(e.OutputErr, proc.ErrOutputHeld): // held, it is by a program the setup left running
+		return fmt.Sprintf("setup ran, and its output could not be shown: %v", bare(e.OutputErr))
 	}
+	return ""
+}
+
+// bare is err without the operation and the path it names.
+func bare(err error) error {
 	var pe *os.PathError
 	if errors.As(err, &pe) {
-		err = pe.Err
+		return pe.Err
 	}
-	return fmt.Sprintf("setup could not be started: %s: %v", words[0], err)
+	return err
 }
 
 // lastLines are the last lines of b, each on a line of its own, indented.
