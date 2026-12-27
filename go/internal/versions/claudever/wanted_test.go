@@ -146,25 +146,37 @@ func TestAVersionNoFolderCanTryIsToldAsThat(t *testing.T) {
 	}
 }
 
-// Past the first folder a held one is not judged and not passed over once it
-// was switched: who waits is told for what, once.
-func TestAFolderHeldAfterTheFirstOnePassedIsNamed(t *testing.T) {
+// Past the first folder a switched one that is held is not judged and not passed
+// over until its hold ends, however long that takes: the request ends with the
+// reason. The rollout goes on by itself then.
+func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.update = "claude = \"off\"\n" }})
 	e.publish(newV)
-	var got []string
-	e.w.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{Minimum: newV,
-		Waits: func(why string) { got = append(got, "waits: "+why) }, Done: func(why string) { got = append(got, "done "+why) }})
-	e.Settle()
+	got := e.ask(newV)
 	e.w.bad[newV] = "starting" // the next one is not online, and does not come online
 	e.w.c.Publish(facts.SetOnline("b", facts.Verdict{State: "starting"}))
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Settle()
+	if len(*got) != 1 || e.m.ro.Moving != "b" {
+		t.Fatalf("%q, %+v", *got, e.m.ro)
+	}
 	e.w.c.Services().Hold("b", "login_invalid")
 	e.Settle()
 	e.Advance(3 * onlineWait)
-	if !slices.Equal(got, []string{"waits: b is held (login_invalid)"}) {
-		t.Fatalf("%q, a runs %s, b %s", got, e.exeOf("a"), e.exeOf("b"))
+	if want := []string{"begin", "done " + newV + " cannot be tried now, since b is held (login_invalid)"}; !slices.Equal(*got, want) {
+		t.Fatalf("%q, want %q", *got, want)
+	}
+	if e.m.ro.Over() || e.m.ro.Moving != "b" {
+		t.Errorf("the rollout does not wait for the hold: %+v", e.m.ro)
+	}
+	delete(e.w.bad, newV)
+	e.w.c.Publish(facts.SetOnline("b", facts.Verdict{State: "online"}))
+	e.w.c.Services().Release("b", "login_invalid")
+	e.Settle()
+	e.Advance(onlineWait)
+	if v := e.w.c.Facts().ClaudeInUse(); v != newV || len(*got) != 2 {
+		t.Errorf("after the hold: in use %s, %q, %+v", v, *got, e.m.ro)
 	}
 }
 

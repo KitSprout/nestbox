@@ -13,10 +13,9 @@ import (
 // wants is the request of another module for a version of at least a minimum.
 type wants struct {
 	core.ClaudeWanted
-	begun  bool   // a service was switched since
-	checks int    // how often the channel was checked for it
-	hurry  bool   // the rollout does not wait for idle on its account alone
-	waits  string // what it was told last that it waits for
+	begun  bool // a service was switched since
+	checks int  // how often the channel was checked for it
+	hurry  bool // the rollout does not wait for idle on its account alone
 }
 
 // wantedChecks is how often the channel is checked for one request: once
@@ -82,22 +81,12 @@ func (m *Module) wantedLook() {
 	}
 }
 
-// whileTrying ends the request where no folder can try the version, and tells
-// what holds the rollout up later: a folder that was switched and is held for
-// another cause is neither judged nor passed over until that ends.
+// whileTrying ends the request where no folder can try the version, or the one
+// that does cannot.
 func (m *Module) whileTrying() {
 	if why := m.cannotTry(); why != "" {
 		m.tellWanted(why)
-		return
 	}
-	w, why := m.wanted, ""
-	if m.ro.Stage == rollout.Rolling && m.ro.Moving != "" && !m.ro.At.IsZero() && heldElsewhere(m.heldForRollout(m.ro.Moving)) {
-		why = m.ro.Moving + " is held (" + m.holdReasons(m.ro.Moving) + ")"
-	}
-	if why != "" && why != w.waits && w.Waits != nil {
-		w.Waits(why)
-	}
-	w.waits = why
 }
 
 func (m *Module) tellWanted(why string) {
@@ -117,9 +106,11 @@ func (m *Module) dropWanted() {
 }
 
 // cannotTry says why the version being tried gets no verdict: no folder can
-// try it, or the one that does is held for another cause; "" while it can.
+// try it, or the one that does is held for another cause, the first or a later
+// one that was switched already; "" while it can. A later one held before that
+// is passed over.
 func (m *Module) cannotTry() string {
-	if m.ro.Stage != rollout.Canary {
+	if m.ro.Stage != rollout.Canary && (m.ro.Stage != rollout.Rolling || m.ro.Moving == "" || m.ro.At.IsZero()) {
 		return ""
 	}
 	var held []string // the folders that count, all held
