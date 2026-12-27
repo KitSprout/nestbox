@@ -389,6 +389,9 @@ func DriverOf(p proc.Proc, d *Driver) DriverState {
 	if d == nil {
 		return DriverNone
 	}
+	if d.PID <= 0 {
+		return DriverEnded // no process has such a pid
+	}
 	info, err := p.Get(d.PID)
 	if err != nil && !errors.Is(err, proc.ErrNotFound) {
 		return DriverRuns // not known now: whoever waits for it looks again

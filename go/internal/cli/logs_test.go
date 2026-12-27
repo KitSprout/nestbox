@@ -98,6 +98,7 @@ func (w *logWorld) seed() {
 }
 
 func TestLogsMergesTheChannelsInTimeOrderOneLineEach(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	w.seed()
 	res := w.run(nil, "logs")
@@ -121,6 +122,7 @@ func TestLogsMergesTheChannelsInTimeOrderOneLineEach(t *testing.T) {
 }
 
 func TestLogsFiltersByComponentFolderLevelAndCorrelationId(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	w.seed()
 	cases := []struct {
@@ -155,6 +157,7 @@ func TestLogsFiltersByComponentFolderLevelAndCorrelationId(t *testing.T) {
 }
 
 func TestLogsBadFilterValuesAreUsageErrors(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	for _, args := range [][]string{{"logs", "--level", "loud"}, {"logs", "--since", "yesterday-ish"}, {"logs", "--debug", "online"},
 		{"logs", "--for", "5m"}, {"logs", "a", "b"}} {
@@ -165,6 +168,7 @@ func TestLogsBadFilterValuesAreUsageErrors(t *testing.T) {
 }
 
 func TestLogsJSONPrintsTheRecordsAsTheyAreWritten(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	w.seed()
 	res := w.run(nil, "logs", "--json", "--level", "error")
@@ -179,6 +183,7 @@ func TestLogsJSONPrintsTheRecordsAsTheyAreWritten(t *testing.T) {
 }
 
 func TestLogsSkipsLinesItCannotRead(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	good := logx.Encode(logx.Record{T: at(5), Level: logx.Info, Comp: "core", Op: "a.b", Msg: "Fine."})
 	if err := os.WriteFile(w.lay.WardenLog(), append([]byte("not json\n{\"t\":5}\n"), good...), 0o600); err != nil {
@@ -191,6 +196,7 @@ func TestLogsSkipsLinesItCannotRead(t *testing.T) {
 }
 
 func TestLogsJSONKeepsOnlyTheFieldsNamed(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	w.seed()
 	res := w.run(nil, "logs", "--json", "--limit", "1", "--fields", "lvl,msg,none")
@@ -201,6 +207,7 @@ func TestLogsJSONKeepsOnlyTheFieldsNamed(t *testing.T) {
 }
 
 func TestLogsWithNoRecordSaysSoAndItsJSONIsEmpty(t *testing.T) {
+	t.Parallel()
 	l, _ := layout.New(layout.Linux, t.TempDir(), func(string) string { return "" })
 	var out, errOut safeBuffer
 	code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Layout: l}, []string{"logs"})
@@ -214,6 +221,7 @@ func TestLogsWithNoRecordSaysSoAndItsJSONIsEmpty(t *testing.T) {
 }
 
 func TestLogsDebugAsksTheWardenForTheSwitch(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	var got api.Request
 	c := clientFunc(func(req api.Request) (api.Response, error) {
@@ -232,6 +240,7 @@ func TestLogsDebugAsksTheWardenForTheSwitch(t *testing.T) {
 }
 
 func TestLogsDebugWithNoWardenSaysSo(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	c := clientFunc(func(api.Request) (api.Response, error) {
 		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Message: "The warden is not running.", Exit: api.ExitWardenDown}
@@ -252,6 +261,7 @@ func requestRec(min int, op string, d time.Duration, fail bool) logx.Record {
 }
 
 func TestDiagPerfSummarisesEachKindOfRequestTheSlowestFirst(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	var recs []logx.Record
 	for i := 1; i <= 100; i++ {
@@ -289,6 +299,7 @@ func TestDiagPerfSummarisesEachKindOfRequestTheSlowestFirst(t *testing.T) {
 }
 
 func TestALogFileThatCannotBeReadToItsEndIsSaid(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	w.seed()
 	f, err := os.OpenFile(w.lay.WardenLog(), os.O_APPEND|os.O_WRONLY, 0o600)
@@ -309,6 +320,7 @@ func TestALogFileThatCannotBeReadToItsEndIsSaid(t *testing.T) {
 }
 
 func TestDiagPerfWithNoTimingsSaysSo(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	res := w.run(nil, "diag", "perf")
 	if res.code != 0 || !strings.Contains(res.out, "No timing records") {
@@ -317,6 +329,7 @@ func TestDiagPerfWithNoTimingsSaysSo(t *testing.T) {
 }
 
 func TestLogsTakesTheFolderOnlyAsAnOptionAndNamesTheOldFormOtherwise(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	w.seed()
 	res := w.run(nil, "logs", "api")
@@ -340,6 +353,7 @@ func (w *logWorld) many(n int) {
 }
 
 func TestLogsShowsTheLastHundredRecordsUnlessSinceOrLimitIsGivenAndLeavesOutTimingRecords(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	w.many(250)
 	res := w.run(nil, "logs")

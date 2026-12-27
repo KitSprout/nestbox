@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logtest"
@@ -977,6 +978,35 @@ func TestTheKeepersStopKillsWhatOutlivesItsShutdownGrace(t *testing.T) {
 	}
 }
 
+// slowKill is the system's process table on a computer so busy that a kill
+// takes effect a moment after it was sent.
+type slowKill struct {
+	proc.Proc
+	clk clock.Clock
+}
+
+func (p slowKill) KillGroup(pgid int, sig syscall.Signal) error {
+	p.clk.AfterFunc(200*time.Millisecond, func() { _ = p.Proc.KillGroup(pgid, sig) })
+	return nil
+}
+
+// The keeper ends only once what it killed is gone: the next one, or the
+// program that takes this one's place, would find it still there.
+func TestTheKeepersStopWaitsForWhatItKilled(t *testing.T) {
+	t.Parallel()
+	h := startHarnessWith(t, newLayout(t), func(c *Config) { c.Procs = slowKill{proc.System(), clock.Real()} })
+	h.hello()
+	stubborn := shSpec("a", "trap '' INT; while :; do sleep 1; done")
+	stubborn.StopGrace = ipc.Duration(time.Hour)
+	stubborn = stubborn.WithID()
+	a := h.startAll("1", stubborn)[0]
+	h.stop()
+	if alive(a) {
+		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
+		t.Fatal("the keeper ended before the service it killed")
+	}
+}
+
 // The report of an ended run says whether the keeper was asked to end it: a
 // restart, a changed spec or a stop is asked for; an exit of the service's own
 // is not. The next run's report carries no such mark.
@@ -1018,7 +1048,7 @@ func TestARestartDuringAStopInterruptsTheServiceOnce(t *testing.T) {
 	h.hello()
 	// Each interrupt is counted and the script goes on until the gate file
 	// exists; a beat after every pause shows the shell has run any trap due.
-	sp := shSpec("a", "trap 'echo i >> "+ints+"' INT; echo v >> "+file+"; while [ ! -f "+gate+" ]; do sleep 0.05; echo b >> "+beats+"; done; rm -f "+gate+"; exit 0")
+	sp := shSpec("a", "trap 'echo i >> "+ints+"' INT; echo v >> "+file+"; while [ ! -f "+gate+" ]; do sleep 0.01; echo b >> "+beats+"; done; rm -f "+gate+"; exit 0")
 	h.setState("1", []ipc.LaunchSpec{sp}, nil)
 	first := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, file, 1)

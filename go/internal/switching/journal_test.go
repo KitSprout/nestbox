@@ -169,6 +169,9 @@ func (p table) Get(pid int) (proc.Info, error) {
 	if pid == 99 {
 		return proc.Info{}, errors.New("too many open files")
 	}
+	if pid <= 0 { // as macOS answers for them
+		return proc.Info{}, errors.New("invalid argument")
+	}
 	return proc.Info{}, proc.ErrNotFound
 }
 func (p table) List() ([]proc.Info, error)          { return nil, nil }
@@ -188,6 +191,8 @@ func TestADriverIsNamedByItsPidAndItsStart(t *testing.T) {
 		"another that runs":                  {&Driver{PID: 7, Run: "b:9"}, DriverRuns},
 		"a pid another process has now":      {&Driver{PID: 7, Run: "b:8"}, DriverEnded},
 		"ended, its parent has not noted it": {&Driver{PID: 5, Run: "b:3"}, DriverEnded},
+		"no pid":                             {&Driver{Run: "b:3"}, DriverEnded},
+		"a pid below 0":                      {&Driver{PID: -7, Run: "b:9"}, DriverEnded},
 		"one that cannot be looked up now":   {&Driver{PID: 99, Run: "b:3"}, DriverRuns},
 		"gone":                               {&Driver{PID: 6, Run: "b:9"}, DriverEnded},
 		"without its start, one that lives":  {&Driver{PID: 7}, DriverRuns},

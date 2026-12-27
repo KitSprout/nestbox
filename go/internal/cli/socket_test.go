@@ -40,6 +40,7 @@ func socketWarden(t *testing.T) (console.Client, []*decl.Decl, *coretest.Harness
 }
 
 func TestACommandReachesTheWardenOverItsSocket(t *testing.T) {
+	t.Parallel()
 	c, decls, _ := socketWarden(t)
 	res := runWith(t, c, decls, false, nil, nil, "changes")
 	if res.code != 0 || res.err != "No pending changes.\n" {
@@ -58,6 +59,7 @@ func TestACommandReachesTheWardenOverItsSocket(t *testing.T) {
 }
 
 func TestWithNoWardenTheUserIsToldWhatIsMissing(t *testing.T) {
+	t.Parallel()
 	lay := coretest.TempLayout(t)
 	res := runWith(t, NewClient(lay), nil, false, nil, nil, "changes")
 	if res.code != api.ExitUsage {
@@ -91,6 +93,7 @@ func TestWithNoWardenTheUserIsToldWhatIsMissing(t *testing.T) {
 }
 
 func TestASocketOfAnotherUserIsExitThree(t *testing.T) {
+	t.Parallel()
 	if os.Getuid() == 0 {
 		t.Skip("root reads any socket")
 	}
@@ -113,6 +116,7 @@ func TestASocketOfAnotherUserIsExitThree(t *testing.T) {
 // a pseudo-terminal: the real-terminal rule holds it, the person's typing is
 // the line the question reads.
 func TestAYesTypedAtAPseudoTerminalConfirmsTheChange(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	master, slave, err := proc.OpenPTY()
 	if err != nil {
@@ -120,19 +124,20 @@ func TestAYesTypedAtAPseudoTerminalConfirmsTheChange(t *testing.T) {
 	}
 	defer master.Close()
 	defer slave.Close()
-	// The person: reads the screen, answers yes.
+	// The person: reads the screen, answers yes, and reads on to the end, since
+	// closing a terminal waits for what nobody has read yet.
 	go func() {
 		var seen strings.Builder
 		buf := make([]byte, 512)
-		for {
+		for answered := false; ; {
 			n, err := master.Read(buf)
 			if err != nil {
 				return
 			}
 			seen.Write(buf[:n])
-			if promptCode.MatchString(seen.String()) {
+			if !answered && promptCode.MatchString(seen.String()) {
 				master.Write([]byte("y\n"))
-				return
+				answered = true
 			}
 		}
 	}()
@@ -227,6 +232,7 @@ func callSilent(t *testing.T, lay layout.Layout, op string, wait time.Duration) 
 }
 
 func TestACommandDoesNotWaitForEverForAWardenThatNeverAnswers(t *testing.T) {
+	t.Parallel()
 	_, err := callAfterSilence(t, "status", answerTimeout)
 	var e *api.Error
 	if !errors.As(err, &e) || e.Exit != api.ExitWardenDown {
@@ -238,6 +244,7 @@ func TestACommandDoesNotWaitForEverForAWardenThatNeverAnswers(t *testing.T) {
 }
 
 func TestAConfirmationWaitsLongerAndEndsAsAnUnknownResult(t *testing.T) {
+	t.Parallel()
 	_, err := callAfterSilence(t, opConfirm, confirmAnswerTimeout)
 	var e *api.Error
 	if err == nil || errors.As(err, &e) {
@@ -271,6 +278,7 @@ func leavingWarden(t *testing.T, lay layout.Layout) {
 }
 
 func TestAWardenThatGoesAwayWhileAnsweringIsTheWardenNotRunningWithWhatToDo(t *testing.T) {
+	t.Parallel()
 	lay := coretest.TempLayout(t)
 	leavingWarden(t, lay)
 	res := runWith(t, NewClient(lay), coreLikeDecls(), false, nil, nil, "changes")
@@ -303,6 +311,7 @@ func writeJournal(t *testing.T, lay layout.Layout, change func(*switchfiles.Jour
 }
 
 func TestWhileNestboxUpdatesACommandSaysSoInPlaceOfTheMissingWarden(t *testing.T) {
+	t.Parallel()
 	const updating = "nestbox is updating to 0.5.0 (convert)."
 	// Each way a command finds no warden, with the text it has of its own.
 	places := []struct {
