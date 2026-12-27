@@ -2,6 +2,7 @@ package purging_test
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -14,6 +15,20 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/setup/purging"
 )
+
+// TestMain gives the tests a temporary folder of their own: a true path is found by
+// reading every folder above it, and the system's can hold thousands of entries.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("/tmp", "nbpurge")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	os.Setenv("TMPDIR", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 // beside is all that lies below home but for the data location: the content of
 // each file, and where each link leads.
