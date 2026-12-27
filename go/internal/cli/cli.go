@@ -258,6 +258,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 			return codeFollow(r, c, op, resp.Data, f)
 		}
 	}
+	if op.Name == opUpdateNow {
+		return updateRun(r, c, op, resp.Data)
+	}
 	// An option that selects a change operation (settings set) makes the
 	// command a change.
 	if c.Kind == decl.CommandChange || op.Name != c.Op && op.Kind == decl.Change {
@@ -336,7 +339,7 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 		return r.ShowList(c, data)
 	}
 	if r.JSON {
-		if op.Name == "update" || op.Name == "update_now" {
+		if op.Name == "update" || op.Name == opUpdateNow {
 			data = updateFields(data)
 		}
 		return r.Answer(c, data)

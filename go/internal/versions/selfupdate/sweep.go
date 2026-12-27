@@ -15,15 +15,17 @@ import (
 // sweep deletes the version folders nothing needs. Kept: bin/nestbox's
 // target and the previous one, the running warden's and the keeper's, the
 // known-good warden, a keeper on trial, a version placed and newer than the
-// running one (its trial is under way), those whose plugin a service runs, and
-// those that a switch under way or a kept backup set names. Nothing is deleted while a check or a repair runs. Executables of versions outside
-// this set are not started by anything, so removing them cannot kill a start.
+// running one (its trial is under way), those whose plugin a service runs,
+// those that a switch under way or a kept backup set names, and those that an
+// update being prepared goes to or by way of. Nothing is deleted while a check,
+// a download or a repair runs. Executables of versions outside this set are not
+// started by anything, so removing them cannot kill a start.
 //
 // It works under the lock of the versions folder, which install holds from
 // writing a new version until bin/nestbox names it; while install holds it,
 // nothing is deleted, and the link is read under it.
 func (m *Module) sweep() {
-	if m.checking || m.repairing {
+	if m.checking || m.repairing || m.going() && !m.run.ready {
 		return
 	}
 	release, err := fsx.TryLock(m.c.Layout().NestboxVersionsLock())
@@ -62,6 +64,12 @@ func (m *Module) sweep() {
 	}
 	for v := range named.Nestbox {
 		keep[v] = true
+	}
+	keep[m.st.Forced] = true
+	if m.going() {
+		for _, c := range m.run.w.ByWay {
+			keep[c.Version] = true
+		}
 	}
 	// Every service runs the plugin, and so the hook program, of the version
 	// its spec names until it restarts, however many updates went by.

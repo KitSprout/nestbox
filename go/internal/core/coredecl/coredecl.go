@@ -214,8 +214,8 @@ var tools = []decl.Tool{
 		Description: "Withdraw or reject a pending nestbox change by its id.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
 	{Name: ToolCheckUpdate, Op: OpUpdateNw, Confirm: decl.NoConfirm, Group: "update",
-		Description: "Check for and start updates of Claude Code and nestbox now; folders switch as update.restart says; results " +
-			"come later in status and events.",
+		Description: "Check for and start updates of Claude Code and nestbox now; folders switch as update.restart says, but a " +
+			"nestbox that needs all services stopped is switched to at once and interrupts every turn; results come later in status and events.",
 		Schema: json.RawMessage(`{"type":"object","properties":{}}`)},
 }
 
@@ -289,13 +289,18 @@ var commands = []decl.Command{
 			{Line: "nestbox update run", Doc: "Check both programs now instead of waiting for the next check."},
 			{Line: "nestbox update run --now --no-trial", Doc: "Take a new version as fast as it goes, interrupting turns in progress."},
 		},
-		Details: "The command returns once the checks have started; the result shows in `nestbox update`, and a problem " +
+		Details: "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem " +
 			"in `nestbox events`. Every service moves to the new version of either program by itself once it is idle, or at once, one at a " +
 			"time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds " +
 			"waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is " +
 			"tried on one folder first all the same.\n\n" +
-			"A new nestbox that can only be switched to with all services stopped is not taken by this command: `nestbox update` " +
-			"then says so, and the event nestbox_update_waiting what to do.",
+			"A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by " +
+			"itself, only by this command and the tool check_update. The command fetches and checks the version while everything runs, " +
+			"names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch " +
+			"begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox " +
+			"before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.\n\n" +
+			"As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the " +
+			"folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure.",
 		Flags: []decl.Flag{{Name: "now", Doc: "do not wait for the folders to be idle, as with update.restart now"},
 			{Name: "no-trial", Doc: "do not wait for a new nestbox to prove itself, as with update.trial 0"}},
 		Synopsis: "nestbox update run [--now] [--no-trial]", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",

@@ -1140,8 +1140,8 @@
     "to": "Nestbox 自己的更新模式：auto 會自己檢查並更新；off 只在執行 `nestbox update run` 時更新。"
   },
   "update.nestbox/details/1": {
-    "en": "A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only be switched to with all services stopped is not taken by itself: an event says so, and what to do.",
-    "to": "新版本會先試用，沒有通過時就恢復先前的版本。必須停止所有服務才能切換的版本不會自動採用：會有事件通知，並說明該怎麼做。"
+    "en": "A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only be switched to with all services stopped is never taken by itself: an event says so, and `nestbox update run` takes it.",
+    "to": "新版本會先試用，沒有通過時就恢復先前的版本。必須停止所有服務才能切換的版本不會自動採用：會有事件通知，執行 `nestbox update run` 才會採用。"
   },
   "update.nestbox/examples/1": {
     "en": "Update nestbox only when you run nestbox update run.",

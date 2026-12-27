@@ -55,6 +55,7 @@ func TestASwitchWaitsForAJobThatMayNotBeCutShort(t *testing.T) {
 	trial := func(known string) func() {
 		return func() { e.Keeper.KnownGood = known; e.Keeper.Hello() }
 	}
+	keeper := func(t *ipc.KeeperTrial) func() { return func() { e.health("1.0.0", "1.0.0", t) } }
 	for _, c := range []struct {
 		job        string
 		begin, end func()
@@ -63,6 +64,7 @@ func TestASwitchWaitsForAJobThatMayNotBeCutShort(t *testing.T) {
 		{"backup", func() { e.job("backup", true) }, func() { e.job("backup", false) }},
 		{"usage_read", usage(true), usage(false)},
 		{"switch", trial("0.9.0"), trial("1.0.0")},
+		{"switch", keeper(&ipc.KeeperTrial{Version: "1.0.0", Attempts: 1}), keeper(nil)},
 	} {
 		c.begin()
 		e.Settle()
@@ -344,6 +346,9 @@ func TestASwitchThatFailedIsToldOnce(t *testing.T) {
 			var want []map[string]string
 			if c.told {
 				want = []map[string]string{{"version": "1.1.0", "stage": c.stage, "code": c.code, "detail": "why"}}
+				if c.outcome == switchlog.OutcomeFailed { // refused before anything stopped
+					want[0]["from"], want[0]["detail"] = "1.0.0", c.stage+": why"
+				}
 			}
 			check := func(when string) {
 				t.Helper()
@@ -421,9 +426,8 @@ func TestTheSweepLeavesTheVersionsThatASwitchNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	left := func() (out []string) {
-		e.w.c.Notify(core.NotifySweep, nil)
-		e.Settle()
+	left := func(gone string) (out []string) {
+		e.sweep(gone)
 		for _, v := range dirs {
 			if _, err := os.Stat(e.Layout.NestboxDir(v)); err == nil {
 				out = append(out, v)
@@ -431,19 +435,19 @@ func TestTheSweepLeavesTheVersionsThatASwitchNames(t *testing.T) {
 		}
 		return out
 	}
-	if got := left(); !slices.Equal(got, dirs[1:]) {
+	if got := left("0.6.0"); !slices.Equal(got, dirs[1:]) {
 		t.Fatalf("left %v", got)
 	}
 	// A journal that cannot be read may name any of them.
 	if err := os.WriteFile(e.Layout.SwitchJournal(), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := left(); !slices.Equal(got, dirs[1:]) {
+	if got := left(""); !slices.Equal(got, dirs[1:]) {
 		t.Fatalf("with a damaged journal %v are left", got)
 	}
 	j.End(switchlog.OutcomeFailed, switchlog.CodeCancelled, "", coretest.Start)
 	coretest.PlantJournal(t, e.Layout, j)
-	if got := left(); len(got) != 0 {
+	if got := left("0.7.0"); len(got) != 0 {
 		t.Errorf("after the switch %v are left", got)
 	}
 }

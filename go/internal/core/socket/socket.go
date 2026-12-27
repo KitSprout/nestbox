@@ -270,6 +270,8 @@ type Options struct {
 type Server struct {
 	o    Options
 	ln   net.Listener
+	path string
+	file os.FileInfo // the socket's own file at path, by which it is known at the end
 	wg   sync.WaitGroup
 	mu   sync.Mutex
 	open map[net.Conn]bool
@@ -293,15 +295,21 @@ func Listen(path string, o Options) (*Server, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	ln, err := net.Listen("unix", path)
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	file, err := os.Lstat(path)
+	if err == nil {
+		err = os.Chmod(path, 0o600)
+	}
+	if err != nil {
 		ln.Close()
 		return nil, err
 	}
-	return &Server{o: o, ln: ln, open: map[net.Conn]bool{}, stop: make(chan struct{})}, nil
+	// By itself it would delete whatever is at path when it closes; Close does.
+	ln.SetUnlinkOnClose(false)
+	return &Server{o: o, ln: ln, path: path, file: file, open: map[net.Conn]bool{}, stop: make(chan struct{})}, nil
 }
 
 func peerCred(c net.Conn) (int, int, error) {
@@ -374,9 +382,17 @@ func acceptFailure(err error) string {
 	return fmt.Sprintf("%T", err)
 }
 
-// Close stops listening and ends the open connections.
+// Close stops listening and ends the open connections. The socket's file goes
+// with it, unless another warden has put its own in its place: one can end
+// after the next has begun. It is looked at while this one still listens, as
+// nothing else gets its file's number until then.
 func (s *Server) Close() error {
-	s.once.Do(func() { close(s.stop) })
+	s.once.Do(func() {
+		close(s.stop)
+		if now, err := os.Lstat(s.path); err == nil && os.SameFile(now, s.file) {
+			_ = os.Remove(s.path)
+		}
+	})
 	err := s.ln.Close()
 	s.mu.Lock()
 	for c := range s.open {

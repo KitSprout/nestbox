@@ -33,7 +33,24 @@ const (
 // called, so the scenario has a service running on the old version first.
 func claudeSiteHost(t *testing.T, next fakeclaude.Service) (m *host, records string, release func()) {
 	t.Helper()
-	site := fakerelease.NewClaude(t)
+	m, records, exe := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true},
+		Versions: map[string]fakeclaude.Service{nextClaude: next}},
+		"NESTBOX_TEST_KEEPER_TIMER_SCALE="+versionScale, "NESTBOX_TEST_WARDEN_TIMER_SCALE="+versionScale)
+	site, plat := claudeSite(t, m)
+	m.startSystemService()
+	m.waitStatus()
+	m.stopSystemService()
+	under.plantVerifiedClaude(t, m.home, exe)
+	site.SetChannel("latest", nextClaude)
+	return m, records, site.Hold("/" + nextClaude + "/" + plat + "/claude")
+}
+
+// claudeSite gives the host, whose system service was not started yet, a
+// stand-in Claude Code release site that has the stand-in executable as
+// nextClaude, which no channel names yet. plat is the platform it is for.
+func claudeSite(t *testing.T, m *host) (site *fakerelease.ClaudeSite, plat string) {
+	t.Helper()
+	site = fakerelease.NewClaude(t)
 	plat, err := download.Platform()
 	switch {
 	case err == nil:
@@ -51,27 +68,18 @@ func claudeSiteHost(t *testing.T, next fakeclaude.Service) (m *host, records str
 	if err := os.WriteFile(keyFile, fakerelease.ArmoredPublicKey(t, site.Key), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var ctlPath string
-	m, records, exe := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true},
-		Versions: map[string]fakeclaude.Service{nextClaude: next}},
-		"NESTBOX_TEST_CLAUDE_SITE="+site.URL, "NESTBOX_TEST_CLAUDE_KEY_FILE="+keyFile,
-		"NESTBOX_TEST_CLAUDE_FINGERPRINT="+fakerelease.Fingerprint(site.Key),
-		"NESTBOX_TEST_KEEPER_TIMER_SCALE="+versionScale, "NESTBOX_TEST_WARDEN_TIMER_SCALE="+versionScale)
-	ctlPath = filepath.Join(filepath.Dir(exe), "control.json")
+	m.extraEnv = append(m.extraEnv, "NESTBOX_TEST_CLAUDE_SITE="+site.URL, "NESTBOX_TEST_CLAUDE_KEY_FILE="+keyFile,
+		"NESTBOX_TEST_CLAUDE_FINGERPRINT="+fakerelease.Fingerprint(site.Key))
 	// The warden runs the downloaded copy to verify it with its own
 	// environment; the services get the login shell's, here a profile in the
 	// temporary home.
+	ctlPath := filepath.Join(m.home, "claude", "control.json")
 	m.extraEnv = append(m.extraEnv, fakeclaude.EnvControlPassed+"="+ctlPath, "SHELL=/bin/sh")
 	profile := "export " + fakeclaude.EnvControl + "='" + ctlPath + "'\n"
 	if err := os.WriteFile(filepath.Join(m.home, ".profile"), []byte(profile), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m.startSystemService()
-	m.waitStatus()
-	m.stopSystemService()
-	under.plantVerifiedClaude(t, m.home, exe)
-	site.SetChannel("latest", nextClaude)
-	return m, records, site.Hold("/" + nextClaude + "/" + plat + "/claude")
+	return site, plat
 }
 
 // entryVersion is the Claude Code version the entry's service runs, as the
