@@ -65,7 +65,7 @@ type Place struct {
 // any install, and on an installation made before the place was recorded,
 // which is at the default place.
 func Recorded(lay layout.Layout, reader int) (p Place, ok bool, err error) {
-	db, err := store.OpenReadOnly(lay.DB(), reader)
+	db, err := records(lay, reader)
 	if NoDatabase(err) {
 		return Place{}, false, nil
 	}
@@ -93,6 +93,23 @@ func Recorded(lay layout.Layout, reader int) (p Place, ok bool, err error) {
 		return Place{}, false, fmt.Errorf("the recorded place of the entry %q cannot be read", value)
 	}
 	return p, true, nil
+}
+
+// records opens what install recorded, only for reading: in the database, or where
+// that is lost in the copy that will take its place. A copy that nobody can look
+// for may hold them too, which is an error.
+func records(lay layout.Layout, reader int) (*store.DB, error) {
+	db, err := store.OpenReadOnly(lay.DB(), reader)
+	if !NoDatabase(err) {
+		return db, err
+	}
+	if unread := store.CopiesUnread(lay); unread != nil {
+		return nil, unread
+	}
+	if c := store.NewestCopy(lay); c != "" {
+		return store.OpenReadOnly(c, reader)
+	}
+	return nil, err
 }
 
 // NoDatabase: there is no database to read, so nothing is recorded; a data

@@ -876,6 +876,56 @@ func TestUninstallOfAHostWhoseDatabaseIsGoneTakesTheCopy(t *testing.T) {
 	m.wantRemoved(true)
 }
 
+// A lost database whose copies may not be read is not taken for one that never was,
+// neither by an uninstall nor by an install.
+func TestCopiesThatMayNotBeReadStopUninstallAndInstall(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	m := newHost(t, layout.Linux)
+	entry := place(t, nil)
+	m.withEntry(entry)
+	m.mustRun()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.BackupIfDue()
+	db.Close()
+	vault := filepath.Join(t.TempDir(), "vault")
+	to := filepath.Join(vault, "backups")
+	t.Cleanup(func() { _ = os.Chmod(vault, 0o700) })
+	if err := errors.Join(err, os.Mkdir(vault, 0o700), os.Rename(m.lay.DBBackups(), to), os.Symlink(to, m.lay.DBBackups()), os.Chmod(vault, 0)); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{m.lay.DB(), m.lay.DB() + "-wal", m.lay.DB() + "-shm"} {
+		_ = os.Remove(p)
+	}
+	says := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), m.lay.DBBackups()+", cannot be read") || !strings.Contains(err.Error(), "chmod u+rwx") {
+			t.Errorf("%s: %v", what, err)
+		}
+		if fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) {
+			t.Errorf("%s: a new database, or the program is gone", what)
+		}
+	}
+	for _, purge := range []bool{false, true} {
+		_, err := m.uninstall(UninstallOptions{Purge: purge}, "y")
+		says("uninstall", err)
+	}
+	m.cfg.Entry = ""
+	says("install", m.run())
+	if err := os.Chmod(vault, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.mustRun()
+	if got := m.entryRecord(); got.Path != entry {
+		t.Errorf("the entry is at %s", got.Path)
+	}
+}
+
 // A keeper that takes a switch up and ends at once, again and again, does not
 // keep uninstall waiting: it has two minutes in all.
 //

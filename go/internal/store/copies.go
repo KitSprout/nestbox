@@ -120,6 +120,38 @@ func listCopies(dir string) ([]string, error) {
 	return m, nil
 }
 
+// copiesUnread refuses to go by the folder of the copies where it is there and
+// cannot be read: whether one could take the place of a lost database is not known.
+func copiesUnread(dir string) *OlderError {
+	if _, err := os.ReadDir(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return &OlderError{Copies: dir}
+	}
+	return nil
+}
+
+// AllowCopies is what lets this program read the folder of the copies.
+func (e *OlderError) AllowCopies() string {
+	return "allow your account to read it (chmod u+rwx '" + strings.ReplaceAll(e.Copies, "'", `'\''`) +
+		"', after sudo chown where it belongs to another account)"
+}
+
+// CopiesUnread is an *OlderError that names the folder of the copies (Copies) where
+// the database is lost and that folder cannot be read; else nil. It changes nothing.
+func CopiesUnread(lay layout.Layout) error {
+	_, err := look(lay.Data)
+	if !errors.As(err, new(*OlderError)) {
+		return nil
+	}
+	return err
+}
+
+// NothingLeft says that there is neither a database nor a copy of one.
+func NothingLeft(lay layout.Layout) bool {
+	copies, _ := listCopies(lay.DBBackups())
+	_, err := os.Stat(lay.DB())
+	return err != nil && len(copies) == 0 && copiesUnread(lay.DBBackups()) == nil
+}
+
 func copyTime(p string) time.Time {
 	base := strings.TrimSuffix(filepath.Base(p), copySuffix)
 	for _, prefix := range []string{dailyPrefix, conversionPrefix} {

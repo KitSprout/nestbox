@@ -553,6 +553,79 @@ func TestALostDatabaseComesBackInADataLocationOfAnyName(t *testing.T) {
 	}
 }
 
+// locked puts the copies where they may not be read: a folder that a link leads to,
+// so that nothing can allow it but the function given back.
+func (e *env) locked(t *testing.T) (unlock func()) {
+	t.Helper()
+	if os.Getuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	vault := filepath.Join(t.TempDir(), "vault")
+	to := filepath.Join(vault, "backups")
+	if err := errors.Join(os.Mkdir(vault, 0o700), os.Rename(e.lay.DBBackups(), to), os.Symlink(to, e.lay.DBBackups()), os.Chmod(vault, 0)); err != nil {
+		t.Fatal(err)
+	}
+	unlock = func() { _ = os.Chmod(vault, 0o700) }
+	t.Cleanup(unlock)
+	return unlock
+}
+
+// Where the database is lost and the folder of its copies may not be read, nothing
+// is begun anew, whoever opens it; once it may, the copy takes its place.
+func TestALostDatabaseWaitsForCopiesThatMayNotBeRead(t *testing.T) {
+	t.Parallel()
+	for name, lose := range map[string]func(path string) error{
+		"missing": os.Remove,
+		"empty":   func(path string) error { return os.Truncate(path, 0) },
+		"damaged": func(path string) error { return os.WriteFile(path, []byte("no database"), 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			d := e.open(t, 1, "0.9.1")
+			if err := d.Migrate(items); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, d, "INSERT INTO items_list (name) VALUES ('kept')")
+			if err := d.BackupIfDue(); err != nil {
+				t.Fatal(err)
+			}
+			d.Close()
+			unlock := e.locked(t)
+			whole := e.open(t, 1, "0.9.1") // the copies matter only where it is lost
+			whole.Close()
+			if store.CopiesUnread(e.lay) != nil {
+				t.Error("a whole database waits for its copies")
+			}
+			if err := lose(e.lay.DB()); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := os.ReadFile(e.lay.DB())
+			for _, o := range []store.Options{{Reader: 1}, {Reader: 1, AcceptOlder: true}, {Reader: 1, SettingsMayPrecede: true}} {
+				var why *store.OlderError
+				if _, err := store.Open(e.lay, o); !errors.As(err, &why) || why.Copies != e.lay.DBBackups() || why.Code() != "copies_unreadable" ||
+					!strings.Contains(err.Error(), "chmod u+rwx '"+e.lay.DBBackups()+"'") {
+					t.Errorf("%+v: %v", o, err)
+				}
+			}
+			if _, err := store.TakeNewestCopy(e.lay); err == nil {
+				t.Error("a conversion goes on without the copies")
+			}
+			if store.CopiesUnread(e.lay) == nil || store.NothingLeft(e.lay) {
+				t.Error("the copies count as absent")
+			}
+			if after, _ := os.ReadFile(e.lay.DB()); !bytes.Equal(before, after) {
+				t.Errorf("the database was changed: %q", after)
+			}
+			unlock()
+			d = e.open(t, 1, "0.9.1")
+			if got := query(t, d, "SELECT name FROM items_list"); !slices.Equal(got, []string{"kept"}) {
+				t.Errorf("rows %q", got)
+			}
+		})
+	}
+}
+
 // SQLite takes an empty file for a new database, so what it held would be
 // gone without a word.
 func TestAnEmptyDatabaseFileIsRestoredLikeAMissingOne(t *testing.T) {

@@ -2,7 +2,9 @@ package core_test
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -129,6 +131,47 @@ func TestAWardenOnDataOfAnEarlierFormManagesNothingAndSaysWhatToDo(t *testing.T)
 		t.Errorf("the start of the switch: %+v", c.Canary)
 	}
 	if len(h.Logs.Find("core", "core.start", "database_older", "")) != 1 {
+		t.Error("not logged once")
+	}
+}
+
+// A lost database whose copies may not be read: the warden begins nothing anew, says
+// what to do, and ends once it is done, so that the next one takes the copy.
+func TestAWardenWithoutItsCopiesWaitsForThem(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	vault := filepath.Join(t.TempDir(), "vault")
+	t.Cleanup(func() { _ = os.Chmod(vault, 0o700) })
+	h := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
+		if err := errors.Join(os.MkdirAll(filepath.Join(vault, "backups"), 0o700), os.MkdirAll(filepath.Dir(lay.DB()), 0o700),
+			os.Symlink(filepath.Join(vault, "backups"), lay.DBBackups()), os.Chmod(vault, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	r := h.Call(coretest.Terminal(), true, coredecl.OpList, nil)
+	if r.OK || r.Error.Code != "copies_unreadable" || !strings.Contains(r.Error.Message, h.Layout.DBBackups()) || !strings.Contains(r.Error.Where, "chmod u+rwx") {
+		t.Fatalf("answer %+v", r)
+	}
+	if _, ok := h.Keeper.Last("hello"); !ok {
+		t.Error("no hello")
+	}
+	h.Advance(time.Minute)
+	if h.W.Exiting() {
+		t.Error("ended while the copies may not be read")
+	}
+	if _, err := os.Stat(h.Layout.DB()); err == nil {
+		t.Error("a database was begun")
+	}
+	if err := os.Chmod(vault, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.Advance(time.Minute)
+	if !h.W.Exiting() {
+		t.Error("the warden goes on without its database")
+	}
+	if len(h.Logs.Find("core", "core.start", "copies_unreadable", "")) != 1 {
 		t.Error("not logged once")
 	}
 }

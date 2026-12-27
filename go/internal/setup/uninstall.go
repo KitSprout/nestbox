@@ -207,8 +207,7 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 		return nil, unreadForNow(err)
 	}
 	st.during = err != nil && st.removal.Purge || err == nil && j.Begun()
-	copies, _ := fsx.Match(cfg.Layout.DBBackups(), "*.db")
-	if st.during && (look || st.removal.Purge) || len(copies) == 0 && !fileExists(cfg.Layout.DB()) || st.removal.Purge && purging.NoDatabase(cfg.Layout) {
+	if st.during && (look || st.removal.Purge) || store.NothingLeft(cfg.Layout) || st.removal.Purge && purging.NoDatabase(cfg.Layout) {
 		set := ""
 		if j != nil {
 			set = j.Set

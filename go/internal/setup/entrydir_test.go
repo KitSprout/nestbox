@@ -271,8 +271,11 @@ func TestARerunKeepsTheRecordedPlaceAndRefusesAnother(t *testing.T) {
 	m.cfg.Entry = dir + "/"
 	m.mustRun()
 	// Another place stops with the way to change it.
-	m.cfg.Entry = place(t, nil)
+	m.cfg.Entry = place(t, nil) + " (2)"
 	err := m.run()
+	if want := "nestbox install --entry " + strings.TrimSuffix(m.cfg.Entry, " (2)") + `\ \(2\)'`; err != nil && !strings.Contains(err.Error(), want) {
+		t.Errorf("%v does not say %s", err, want)
+	}
 	if err == nil || !strings.Contains(err.Error(), "nestbox uninstall") || !strings.Contains(err.Error(), dir) {
 		t.Fatalf("got %v, want a refusal naming the place and nestbox uninstall", err)
 	}
