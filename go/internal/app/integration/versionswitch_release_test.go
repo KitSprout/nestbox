@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"nestbox/internal/app"
-	"nestbox/internal/claudecli"
 	"nestbox/internal/coretest/formone"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
@@ -114,41 +113,76 @@ func onOlderClaude(t *testing.T, lay layout.Layout) {
 	}
 }
 
-// A host of the release before whose Claude Code is too old for this version:
-// its own update run takes a newer Claude Code first, so that no service stays
-// down after the switch.
-func TestTheReleaseBeforeTakesANewerClaudeCodeWithThisOne(t *testing.T) {
-	before := releaseProgram(t)
-	scenario(t)
-	o := olderOf(t, before, func(lay layout.Layout) {
-		onOlderClaude(t, lay)
-		ofTheRelease(t, lay)
-	})
-	var site *fakerelease.ClaudeSite
-	func() {
-		o.sys.mu.Lock() // its loop reads the variables set here when it starts the system service
-		defer o.sys.mu.Unlock()
-		site, _ = claudeSite(t, o.host)
-	}()
+// releaseOnOlderClaude is a host of the release before that runs olderClaude,
+// with a Claude Code release site that has nothing newer yet.
+func releaseOnOlderClaude(t *testing.T, before string, folders ...string) (*older, *fakerelease.ClaudeSite) {
+	t.Helper()
+	o := olderOf(t, before, func(o *older) {
+		o.siteEnv = quietClaudeSite(t, olderClaude)
+		onOlderClaude(t, o.p.layout(o.home))
+		ofTheRelease(t, o.p.layout(o.home))
+	}, folders...)
+	o.sys.mu.Lock() // its loop reads the variables set here when it starts the system service
+	defer o.sys.mu.Unlock()
+	site, _ := claudeSite(t, o.host)
 	site.SetChannel("latest", olderClaude)
-	o.released(claudecli.MinVersion.String())
-	runs := func(want string) {
-		t.Helper()
-		info, err := proc.System().Get(o.running()["entry"].PID)
+	return o, site
+}
+
+// onClaude fails unless every folder's service runs that Claude Code and no
+// version was rolled back.
+func (o *older) onClaude(want string) {
+	o.t.Helper()
+	for f, r := range o.running() {
+		info, err := proc.System().Get(r.PID)
 		if err != nil || filepath.Base(filepath.Dir(info.Exe)) != want {
-			t.Errorf("the service runs %q, want Claude Code %s (%v)\n%s", info.Exe, want, err, o.logLines("claudever", "service."))
+			o.t.Errorf("%s runs %q, want Claude Code %s (%v)\n%s", f, info.Exe, want, err, o.logLines("claudever", "service."))
 		}
 	}
-	site.SetChannel("latest", nextClaude)
-	o.updateRun("Updating Claude Code first: nestbox " + newVersion + " needs " + claudecli.MinVersion.String() + " or newer.")
+	if ev := o.recordedEvents("version_rolled_back"); len(ev) != 0 {
+		o.t.Errorf("a version was rolled back: %v", ev)
+	}
+}
+
+// A host of the release before whose Claude Code is too old for this version,
+// brought to it without a newer one: no service starts, status and an event say why, and the update that the event
+// names brings every service online at the first try.
+func TestTheUpdateNamedOnAHostBelowTheMinimumBringsEveryServiceOnline(t *testing.T) {
+	before := releaseProgram(t)
+	scenario(t)
+	o, site := releaseOnOlderClaude(t, before, "web")
+	o.released("") // a release that says nothing of Claude Code: the switch goes ahead
+	o.updateRun()
 	if !eventually(func() bool { return o.journal() != nil }) {
-		t.Fatalf("no switch began\n%s", o.logLines("selfupdate", "claudever"))
+		t.Fatalf("no switch began\n%s", o.logLines("selfupdate"))
 	}
 	o.wantResult(o.journal().ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	if !eventually(func() bool {
+		doc, _, ok := o.statusJSON()
+		for _, f := range []string{"entry", "web"} {
+			s := folderStatus(doc, f)
+			ok = ok && s != nil && s["state"] == "needs_action" && s["reason"] == "claude_unavailable"
+		}
+		return ok
+	}) {
+		t.Fatalf("status does not say that the services wait for a Claude Code: %s", o.command("status"))
+	}
+	if n := len(o.running()); n != 0 {
+		t.Errorf("%d services run below the minimum", n)
+	}
+	if ev := o.command("events"); !strings.Contains(unwrapped(ev.stdout), "nestbox update run") {
+		t.Errorf("no event says what to do: %s", ev)
+	}
+
+	site.SetChannel("latest", nextClaude)
+	out, code := o.onTerminal("update", "run")
+	if code != 0 {
+		t.Fatalf("the update: exit %d\n%s", code, out)
+	}
 	o.onlineOn(newVersion)
-	runs(nextClaude)
-	if ev := o.command("events", "--all", "--json"); ev.code != 0 || strings.Contains(ev.stdout, "claude_unavailable") {
-		t.Errorf("a service had no usable Claude Code: %s", ev)
+	o.onClaude(nextClaude)
+	if n := len(o.openEvents("claude_unavailable")); n != 0 {
+		t.Errorf("%d events are open", n)
 	}
 	o.sys.down()
 }
@@ -161,7 +195,7 @@ func TestTheReleaseBeforeTakesANewerClaudeCodeWithThisOne(t *testing.T) {
 func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	before := releaseProgram(t) // alone, not beside scenarios whose waits are real time
 	scenario(t)
-	o := olderOf(t, before, func(lay layout.Layout) { ofTheRelease(t, lay) }, "web", "docs", "off")
+	o := olderOf(t, before, func(o *older) { ofTheRelease(t, o.p.layout(o.home)) }, "web", "docs", "off")
 	lay := o.p.layout(o.home)
 	addCI(t, o)
 	o.confirmAtTerminal("disable", "off", "--now")

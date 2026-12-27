@@ -638,6 +638,12 @@ func (m *Module) observe() rollout.Obs {
 		p, _ := f.Service(name)
 		sp, _ := f.Spec(name)
 		v := f.Online(name)
+		if v.State == "needs_action" && v.Reason == holdUnavailable {
+			// This module's own hold gave that verdict. It says nothing of the
+			// version that ends the hold, whose service starts before it is
+			// judged anew.
+			v = facts.Verdict{}
+		}
 		o.Folders = append(o.Folders, rollout.Folder{
 			Name: name, Entry: name == core.EntryFolder, Idle: !f.Busy(name), Sessions: len(f.Sessions(name)) > 0,
 			Running: p.State == ipc.StateRunning, Version: versionOfExe(m.c.Layout(), sp.Exe),

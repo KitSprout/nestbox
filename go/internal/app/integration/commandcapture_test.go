@@ -834,16 +834,16 @@ func noNewClaude(t *testing.T) []string {
 	if _, err := download.Platform(); err != nil {
 		t.Skipf("no Claude Code release for this platform: %v", err)
 	}
-	return append([]string{stagedZone}, quietClaudeSite(t)...)
+	return append([]string{stagedZone}, quietClaudeSite(t, activeClaude)...)
 }
 
 // quietClaudeSite is the environment of a stand-in Claude Code release site
-// whose latest version is the one in use: an update check finds nothing new,
+// whose latest version is inUse: an update check finds nothing new,
 // the same on every host, and nothing is fetched from the network. Every
 // host's system service gets one unless its scenario gives its own; without it the
 // test build reaches the real site, and a real Claude Code taken up mid-scenario
 // is logged out in the temporary home. Empty on a platform with no release.
-func quietClaudeSite(t *testing.T) []string {
+func quietClaudeSite(t *testing.T, inUse string) []string {
 	t.Helper()
 	plat, err := download.Platform()
 	if err != nil {
@@ -854,9 +854,9 @@ func quietClaudeSite(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	site := fakerelease.NewClaude(t)
-	site.AddVersion(t, activeClaude, plat, exe)
-	site.SetChannel("latest", activeClaude)
-	site.SetChannel("stable", activeClaude)
+	site.AddVersion(t, inUse, plat, exe)
+	site.SetChannel("latest", inUse)
+	site.SetChannel("stable", inUse)
 	keyFile := filepath.Join(t.TempDir(), "claude-key.asc")
 	if err := os.WriteFile(keyFile, fakerelease.ArmoredPublicKey(t, site.Key), 0o600); err != nil {
 		t.Fatal(err)

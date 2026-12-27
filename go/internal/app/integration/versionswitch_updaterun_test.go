@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"testing"
 
+	"nestbox/internal/claudecli"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/proc"
@@ -161,25 +162,21 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	o.sys.down()
 }
 
-// The new version needs a newer Claude Code than the one in use: the same
-// command has it fetched and the service switched to it, and only then
-// everything switches to the new version.
+// The release before runs a Claude Code that is too old for this version: its
+// own update run has a newer one fetched and the service switched to it, and
+// only then everything switches to this version. No service is left without a
+// usable Claude Code.
 func TestAVersionThatNeedsANewerClaudeCodeGetsItFirst(t *testing.T) {
+	before := releaseProgram(t)
 	scenario(t)
-	o := newOlder(t)
-	var site *fakerelease.ClaudeSite
-	func() {
-		o.sys.mu.Lock() // its loop reads the variables set here when it starts the system service
-		defer o.sys.mu.Unlock()
-		site, _ = claudeSite(t, o.host)
-	}()
-	site.SetChannel("latest", activeClaude)
-	o.released(nextClaude)
+	needed := claudecli.MinVersion.String()
+	o, site := releaseOnOlderClaude(t, before)
+	o.released(needed)
 	o.beginTurn("entry")
 	site.SetChannel("latest", nextClaude)
 
 	goOn := o.holdBackup()
-	o.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+nextClaude+" or newer.", "Working now and interrupted by the update: entry.")
+	o.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+needed+" or newer.", "Working now and interrupted by the update: entry.")
 	o.waitLocked()
 	runsNext := func(when, plugin string) {
 		t.Helper()
@@ -196,5 +193,8 @@ func TestAVersionThatNeedsANewerClaudeCodeGetsItFirst(t *testing.T) {
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	o.startedOnceOn(newVersion)
 	runsNext("after it", newVersion)
+	if ev := o.command("events", "--all", "--json"); ev.code != 0 || strings.Contains(ev.stdout, "claude_unavailable") {
+		t.Errorf("a service had no usable Claude Code: %s", ev)
+	}
 	o.sys.down()
 }

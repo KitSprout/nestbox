@@ -256,3 +256,26 @@ func TestANewerVersionThatFailsBringsNoServiceBackBelowTheMinimum(t *testing.T) 
 		}
 	}
 }
+
+// The verdict that this module's own hold gave a folder says nothing of the
+// version that ends the hold.
+func TestTheHoldOfTheMinimumIsNoVerdictOnTheVersionThatEndsIt(t *testing.T) {
+	t.Parallel()
+	e := belowEnv(t, func(w *world) { w.late = true })
+	folders := []string{core.EntryFolder, "a", "b"}
+	for _, f := range folders {
+		e.w.c.Publish(facts.SetOnline(f, facts.Verdict{State: "needs_action", Reason: holdUnavailable}))
+	}
+	e.Settle()
+	e.publish(newV)
+	e.updateNow()
+	e.Advance(4 * api.OnlineWait)
+	for _, f := range folders {
+		if e.exeOf(f) != e.Layout.ClaudeExe(newV) || len(e.W.Holds(f)) != 0 {
+			t.Errorf("%s has %q, holds %+v", f, e.exeOf(f), e.W.Holds(f))
+		}
+	}
+	if s, n := e.versionState(newV), len(e.EventsOf("version_rolled_back")); s != "active" || n != 0 {
+		t.Errorf("the version is %q, %d rollbacks", s, n)
+	}
+}

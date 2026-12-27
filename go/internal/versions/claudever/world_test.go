@@ -58,6 +58,9 @@ type world struct {
 	// list, when set, makes the world the folder list (so a test can remove
 	// a folder) instead of the harness.
 	list []string
+	// late has the verdict on a service follow its state only after the module
+	// under test has seen that state, as the online module's does.
+	late bool
 	// cwd gives every folder but c the path /srv/<name> in its launch spec.
 	cwd bool
 }
@@ -96,6 +99,10 @@ func (w *world) Start(c core.Core) error {
 			v.Limited = true
 		} else if w.bad[versionOfExe(c.Layout(), sp.Exe)] != "" {
 			v = facts.Verdict{State: w.bad[versionOfExe(c.Layout(), sp.Exe)], Reason: "not_online_after_start"}
+		}
+		if w.late {
+			c.At(c.Now(), core.Act, "world.verdict", func() { c.Publish(facts.SetOnline(ch.Key, v)) })
+			return
 		}
 		c.Publish(facts.SetOnline(ch.Key, v))
 	}))
