@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
@@ -125,7 +126,13 @@ type Runner func(ctx context.Context, name string, args ...string) ([]byte, erro
 // cancelled ends with whatever it started. One that ends by ctx or by a signal
 // has not answered: its error is that of ctx or names the signal.
 func RealRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
-	c := proc.Command{Path: name, Args: args, Stdout: proc.Output{Keep: proc.All}, Joined: true, Clock: clock.Real()}
+	return runReal(ctx, 0, name, args...)
+}
+
+// runReal is RealRunner with the time for which an output that stayed open is
+// read; 0 is proc.Run's own.
+func runReal(ctx context.Context, outputWait time.Duration, name string, args ...string) ([]byte, error) {
+	c := proc.Command{Path: name, Args: args, Stdout: proc.Output{Keep: proc.All}, Joined: true, OutputWait: outputWait, Clock: clock.Real()}
 	if name == "loginctl" {
 		// It may ask for a password at the terminal. For any other, Ctrl+C there is
 		// for the caller, not for a stop or a start that is under way.

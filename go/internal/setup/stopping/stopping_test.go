@@ -214,10 +214,11 @@ func TestARemovalWaitsForTheLockOnTheStoredData(t *testing.T) {
 }
 
 // A wait that is cancelled while the service manager is asked has not seen the end
-// of anything. A script stands in for the service manager, alone in PATH.
+// of anything. The shell stands in for the service manager.
 func TestAWaitThatIsCancelledAtItsQuestionIsNoEnd(t *testing.T) {
-	home, bin := t.TempDir(), t.TempDir()
-	pipe := filepath.Join(bin, "begun")
+	t.Parallel()
+	home := t.TempDir()
+	pipe := filepath.Join(home, "begun")
 	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -226,15 +227,14 @@ func TestAWaitThatIsCancelledAtItsQuestionIsNoEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err := os.WriteFile(filepath.Join(bin, "launchctl"), []byte("#!/bin/sh\necho >'"+pipe+"'; exec /bin/sleep 60\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
 	lay, err := layout.New(layout.MacOS, home, func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := sysservice.New(sysservice.Config{Layout: lay, Env: layout.MacOS, UID: 501, SystemDir: home, AccountHome: home})
+	m, err := sysservice.New(sysservice.Config{Layout: lay, Env: layout.MacOS, UID: 501, SystemDir: home, AccountHome: home,
+		Run: func(ctx context.Context, _ string, _ ...string) ([]byte, error) {
+			return sysservice.RealRunner(ctx, "/bin/sh", "-c", "echo >'"+pipe+"'; exec sleep 60")
+		}})
 	if err != nil {
 		t.Fatal(err)
 	}
