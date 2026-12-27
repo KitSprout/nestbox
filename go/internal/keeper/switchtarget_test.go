@@ -104,6 +104,7 @@ func switchStandIn() int {
 		fmt.Fprintf(os.Stderr, "reading\n%s\n\n", line)
 		return 1
 	case "hold", "live-on":
+		fmt.Fprintln(os.Stderr, "still working")
 		closed := make(chan struct{})
 		if verb == "hold" {
 			go func() { _, _ = io.Copy(io.Discard, os.Stdin); close(closed) }()

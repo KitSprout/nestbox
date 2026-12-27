@@ -47,10 +47,10 @@ func (k *keeper) switchCommand(ctx context.Context, j *switching.Journal, versio
 	defer limit.Stop()
 	ended := make(chan error, 1)
 	go func() { ended <- waitExited(pid) }()
-	late := false
+	late, lost := false, false
 	select {
 	case err := <-ended:
-		if err != nil {
+		if lost = err != nil; lost {
 			log.WarnErr("keeper.switch.command", logx.Code(err, "wait_failed"), "The command cannot be waited for; ending it.", "command_pid", pid)
 		}
 	case <-ctx.Done():
@@ -64,12 +64,16 @@ func (k *keeper) switchCommand(ctx context.Context, j *switching.Journal, versio
 	waitGroupGone(k.os, pid, groupGoneWait)
 	last := c.close(k)
 	took := k.clk.Now().Sub(began)
-	if err != nil && ctx.Err() == nil && !late && endedBySignal(err) {
+	if err != nil && ctx.Err() == nil && !late && !lost && endedBySignal(err) {
 		// Not this keeper's signal. The system service manager's stop reaches
 		// the command too, maybe before this keeper: that is no failure.
 		if clock.Sleep(ctx, k.clk, switchStopWait) == nil {
 			log.Warn("keeper.switch.command", "ended_by_signal", "The command was ended by a signal that is not this keeper's.", "command_pid", pid, "exit", exitErrText(err))
-			return failedAs(switching.CodeCutOff, fmt.Errorf("switch %s of version %s: %w", what, version, err))
+			err = fmt.Errorf("switch %s of version %s: %w", what, version, err)
+			if last != "" {
+				err = fmt.Errorf("%w: %s", err, last)
+			}
+			return failedAs(switching.CodeCutOff, err)
 		}
 	}
 	switch {

@@ -65,6 +65,7 @@ const (
 	switchReady                     // the process can be handed on
 	switchReturned                  // a stage failed, and the data is as it was before
 	switchHere                      // this version is the one switched to, and starts
+	switchFound                     // a keeper that starts has its journal, and settles it (settleFound)
 )
 
 // stageError is why a stage failed, as the journal's result tells it.
@@ -248,27 +249,39 @@ func (k *keeper) switchDone() <-chan switchEnd {
 
 // onSwitchEnd is the loop's turn after the stages before the hand-over. Where
 // this version runs on, its warden starts; in a keeper that has just started
-// all of the usual start follows, whose error it returns.
-func (k *keeper) onSwitchEnd(end switchEnd) error {
+// all of the usual start follows. It says whether the keeper goes on; if not,
+// everything is stopped and the keeper returns err.
+func (k *keeper) onSwitchEnd(ctx context.Context, end switchEnd) (goOn bool, err error) {
+	j := k.sw.j
 	switch end {
 	case switchReady:
 		k.sw.ready = true
-		return nil
+		return true, nil
 	case switchReturned:
-		k.untold = k.sw.j
+		k.untold = j
 	case switchHere:
-		k.startOfSwitch(k.sw.j)
+		k.startOfSwitch(j)
+	case switchFound:
 	default:
-		return nil
+		return true, nil
 	}
 	k.sw = nil
-	if k.starting {
-		k.starting = false
-		return k.startUsual()
+	if !k.starting {
+		k.wardenTries = 0
+		k.startWarden()
+		return true, nil
 	}
-	k.wardenTries = 0
-	k.startWarden()
-	return nil
+	k.starting = false
+	if end == switchFound {
+		if goOn, err := k.settleFound(ctx, j); !goOn || k.sw != nil {
+			return goOn, err
+		}
+	}
+	if err := k.startUsual(); err != nil {
+		k.shutdown()
+		return false, err
+	}
+	return true, nil
 }
 
 // onSwitchHeldUp is the loop's turn when the switch waits for something that
@@ -276,7 +289,7 @@ func (k *keeper) onSwitchEnd(end switchEnd) error {
 // that has just started the services then start from the stored desired state
 // after the wait for a warden, without one; the tries go on.
 func (k *keeper) onSwitchHeldUp() {
-	if k.starting && k.wardenWait == nil && len(k.sups) == 0 {
+	if k.starting && k.wardenWait == nil && !k.fellBack {
 		k.wardenWait = k.clk.NewTimer(scaled(keeperWardenWait, k.cfg.TimerScale))
 	}
 }
@@ -374,10 +387,9 @@ func (k *keeper) runStage(ctx context.Context, j *switching.Journal) error {
 // is logged and tried again later (tellResult), and the version before runs on
 // its data all the same.
 func (k *keeper) switchBack(ctx context.Context, j *switching.Journal, cause error) switchEnd {
-	log := k.switchLog(j)
 	why := &stageError{code: switching.CodeConvertFailed, detail: cause.Error()}
 	errors.As(cause, &why)
-	log.Warn("keeper.switch.fail", why.code, "The switch has failed; the version before goes on with the data as it was.", "detail", why.detail)
+	k.switchLog(j).Warn("keeper.switch.fail", why.code, "The switch has failed; the version before goes on with the data as it was.", "detail", why.detail)
 	if err := k.putBack(ctx, j); err != nil {
 		return switchStopped
 	}
@@ -409,20 +421,32 @@ func (k *keeper) endSwitch(j *switching.Journal, outcome, code, detail string) {
 }
 
 // tellResult writes the result of the last switch if the journal still lacks
-// it: before a warden starts, and whenever the state is saved.
+// it: before a warden starts, whenever the state is saved, and by the restart
+// delays, since commands are refused until it is there. A journal that cannot
+// be read stays as it is: it may be another switch's.
 func (k *keeper) tellResult() {
 	j := k.untold
 	if j == nil {
 		return
 	}
 	now, err := switching.Read(k.cfg.Layout.SwitchJournal())
-	if err != nil || now != nil && now.ID == j.ID && !now.Ended() {
-		if switching.Write(k.cfg.Layout.SwitchJournal(), j) != nil {
-			return // logged at the first try
+	if err == nil && now != nil && now.ID == j.ID && !now.Ended() {
+		if err = switching.Write(k.cfg.Layout.SwitchJournal(), j); err == nil {
+			k.switchLog(j).Info("keeper.switch.result", "The result of the switch is written now.", "outcome", j.Result.Outcome, "result", j.Result.Code)
 		}
-		k.switchLog(j).Info("keeper.switch.result", "The result of the switch is written now.", "outcome", j.Result.Outcome, "result", j.Result.Code)
 	}
-	k.untold = nil
+	if err != nil { // logged at the first try
+		if k.tellTimer == nil {
+			k.tellTimer = k.clk.NewTimer(scaled(ipc.DefaultRestart().DelayFor(k.tellTries), k.cfg.TimerScale))
+			k.tellTries++
+		}
+		return
+	}
+	k.untold, k.tellTries = nil, 0
+	if k.tellTimer != nil {
+		k.tellTimer.Stop()
+		k.tellTimer = nil
+	}
 }
 
 // putBack puts the data back as the journal's set holds it, and deletes a set
@@ -430,16 +454,22 @@ func (k *keeper) tellResult() {
 // done: no warden may start on data that is half back. An error means that
 // ctx has ended.
 func (k *keeper) putBack(ctx context.Context, j *switching.Journal) error {
-	return k.underSwitchLock(ctx, j, func() error {
-		if j.Set == "" {
-			return nil // nothing was copied, so nothing was converted
-		}
-		err := switching.PutBack(k.cfg.Layout, j.Set)
-		if errors.Is(err, switching.ErrNoList) {
-			return switching.DeleteSet(k.cfg.Layout, j.Set)
-		}
-		return err
-	})
+	return k.underSwitchLock(ctx, j, func() error { return k.putBackOnce(j) })
+}
+
+// putBackOnce is one try of putBack; the caller holds the lock.
+func (k *keeper) putBackOnce(j *switching.Journal) error {
+	if j.Set == "" {
+		return nil // nothing was copied, so nothing was converted
+	}
+	err := switching.PutBack(k.cfg.Layout, j.Set)
+	if errors.Is(err, switching.ErrNoList) {
+		err = switching.DeleteSet(k.cfg.Layout, j.Set)
+	}
+	if err != nil {
+		return logx.Code(fmt.Errorf("the data cannot be put back: %w", err), "put_back_failed")
+	}
+	return nil
 }
 
 // underSwitchLock calls do under the lock over the data, both again until they
@@ -457,10 +487,7 @@ func (k *keeper) underSwitchLock(ctx context.Context, j *switching.Journal, do f
 			return logx.Code(fmt.Errorf("the lock over the data cannot be taken: %w", err), "lock_failed")
 		}
 		defer release()
-		if err := do(); err != nil {
-			return logx.Code(fmt.Errorf("the data cannot be put back: %w", err), "put_back_failed")
-		}
-		return nil
+		return do()
 	})
 }
 
@@ -505,10 +532,13 @@ func (k *keeper) handOver(ctx context.Context, j *switching.Journal) error {
 	if install && !over {
 		if err := k.moveBin(exe); err != nil {
 			err = logx.Code(fmt.Errorf("bin/nestbox cannot be moved to version %s: %w", j.To, err), "bin_not_moved")
-			if j.Kind == switching.KindRestore { // the next keeper goes on with it
-				log.Error("keeper.bin", err, "Exiting, so that the system service manager starts bin/nestbox.")
-			} else {
-				k.switchBack(ctx, j, failedAs(switching.CodeStartFailed, err))
+			log.Error("keeper.bin", err, "The new version cannot take this one's place; exiting, so that the system service manager starts bin/nestbox.")
+			// Nothing runs any more, so the data is put back only if that
+			// goes at once. Otherwise, and where an install puts a set back,
+			// the journal stays for the next keeper, which can wait with the
+			// services running.
+			if j.Kind != switching.KindRestore && k.putBackAtOnce(j) {
+				k.endSwitch(j, switching.OutcomeReturned, switching.CodeStartFailed, err.Error())
 			}
 			return err
 		}
@@ -528,6 +558,19 @@ func (k *keeper) handOver(ctx context.Context, j *switching.Journal) error {
 		k.endSwitch(j, switching.OutcomeReturned, switching.CodeStartFailed, err.Error())
 	}
 	return err
+}
+
+// putBackAtOnce puts the data back if one try does it.
+func (k *keeper) putBackAtOnce(j *switching.Journal) bool {
+	release, err := fsx.TryLock(k.cfg.Layout.SwitchLock())
+	if err == nil {
+		err = k.putBackOnce(j)
+		release()
+	}
+	if err != nil {
+		k.switchLog(j).WarnErr("keeper.switch.back", logx.Code(err, "put_back_failed"), "The data cannot be put back now; the next keeper does it.", "set", j.Set)
+	}
+	return err == nil
 }
 
 // moveBin points bin/nestbox, which the system service manager starts, at exe

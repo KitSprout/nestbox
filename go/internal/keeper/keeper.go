@@ -138,7 +138,10 @@ type keeper struct {
 	handedOn       bool               // a switch handed on waits for the end of a trial (switchstart.go)
 	starting       bool               // the work in sw comes before the usual start (switchstart.go)
 	heldUp         chan struct{}      // the switch's goroutine waits for what may not come (holdUp)
-	untold         *switching.Journal // the last switch, until the journal has its result (switch.go)
+	untold         *switching.Journal // the last switch, until the journal has its result (tellResult)
+	tellTimer      clock.Timer        // the next try to write it
+	tellTries      int
+	fellBack       bool // the services were started from the stored desired state
 }
 
 func newKeeper(cfg Config) *keeper {
@@ -439,6 +442,10 @@ func (k *keeper) loop(ctx context.Context) error {
 		if k.wardenTimer != nil {
 			wardenTimerC = k.wardenTimer.C()
 		}
+		var tellC <-chan time.Time
+		if k.tellTimer != nil {
+			tellC = k.tellTimer.C()
+		}
 		trialWaitC, wardenGraceC := k.upgradeTimers()
 		select {
 		case <-ctx.Done():
@@ -486,15 +493,18 @@ func (k *keeper) loop(ctx context.Context) error {
 		case <-wardenGraceC:
 			k.onWardenGrace()
 		case end := <-k.switchDone():
-			if err := k.onSwitchEnd(end); err != nil {
-				k.shutdown()
+			if goOn, err := k.onSwitchEnd(ctx, end); !goOn {
 				return err
 			}
 		case <-k.heldUp:
 			k.onSwitchHeldUp()
+		case <-tellC:
+			k.tellTimer = nil
+			k.tellResult()
 		case <-wardenWaitC:
 			k.wardenWait = nil
-			if !k.specsSeen {
+			if !k.specsSeen && !k.fellBack {
+				k.fellBack = true
 				k.log.Info("keeper.fallback", "No desired state from the warden in time; starting from the stored one.",
 					"wait", scaled(keeperWardenWait, k.cfg.TimerScale), "specs", len(k.fallback.Specs))
 				k.applyDesired(k.fallback)

@@ -217,7 +217,7 @@ func TestASwitchIsRefusedWithACode(t *testing.T) {
 	}{
 		{what: "another path", code: switching.CodeNotRecorded, says: "is not", path: filepath.Join(l.Home, "switch.json")},
 		{what: "no journal", code: switching.CodeNotRecorded, says: "there is no journal", prepare: func() { os.Remove(l.SwitchJournal()) }},
-		{what: "an unreadable one", code: switching.CodeNotRecorded, says: "cannot be read", prepare: func() { mustPut(t, l.SwitchJournal(), "{") }},
+		{what: "an unreadable one", code: switching.CodeNotRecorded, says: "not a journal", prepare: func() { mustPut(t, l.SwitchJournal(), "{") }},
 		{what: "one that has ended", code: switching.CodeNotRecorded, says: "under way", edit: func(j *switching.Journal) { j.End(switching.OutcomeFailed, "", "", h.clk.Now()) }},
 		{what: "one of Claude Code alone", code: switching.CodeNotRecorded, says: "under way", edit: func(j *switching.Journal) { j.Kind = switching.KindClaude }},
 		{what: "a stage before the keeper's", code: switching.CodeNotRecorded, says: "cannot begin with", stage: switching.StageCheck},
@@ -429,6 +429,7 @@ func TestAStageThatCannotBeWrittenIsNotBegun(t *testing.T) {
 	want := dataNow(t, l)
 	h, _ := switchKeeper(t, l, nil)
 	h.hello()
+	h.setState("1", nil, nil) // ends the wait for the warden's desired state
 	writeJournal(t, l, switching.StageBackup, nil)
 	h.mustSwitch()
 	h.hello()
@@ -438,14 +439,52 @@ func TestAStageThatCannotBeWrittenIsNotBegun(t *testing.T) {
 	}
 	h.waitRecord("keeper.switch.fail", func(r logx.Record) bool { return r.Code == switching.CodeNotRecorded })
 	h.waitRecord("keeper.switch.result", func(r logx.Record) bool { return r.Code == switching.CodeNotRecorded })
-	// The result is written with the next change of the state.
+	// The result is written later, although nothing else happens.
 	if err := os.RemoveAll(l.SwitchJournal()); err != nil {
 		t.Fatal(err)
 	}
 	writeJournal(t, l, switching.StageBackup, nil)
-	h.startAll("1", shSpec("a", sleepy))
+	h.waitWaiters(1, "the next try")
+	h.clk.Advance(5 * time.Minute)
 	eventually(t, "the result", func() bool { return readJournal(t, l).Ended() })
 	checkResult(t, l, switching.OutcomeReturned, switching.StageConvert, switching.CodeNotRecorded, "journal")
+}
+
+// The late result goes only into the journal of its own switch: a journal that
+// cannot be read or used is left as it is and looked at again, and another
+// switch's ends the tries.
+func TestALateResultIsWrittenIntoItsOwnJournalAlone(t *testing.T) {
+	t.Parallel()
+	l := switchLayout(t)
+	clk := clocktest.New(time.Unix(0, 0))
+	k := newKeeper(Config{Layout: l, Clock: clk})
+	late := func(id string) *switching.Journal {
+		j := writeJournal(t, l, switching.StageConvert, func(j *switching.Journal) { j.ID = id })
+		j.End(switching.OutcomeReturned, switching.CodeCutOff, "", clk.Now())
+		return j
+	}
+	k.untold = late("sw-1")
+	const later = `{"schema": 2, "id": "sw-2", "to": "0.6.0"}`
+	mustPut(t, l.SwitchJournal(), later)
+	for range 3 {
+		k.tellResult()
+		next := k.tellTimer
+		k.tellResult() // as at a save of the state in between
+		if b, _ := os.ReadFile(l.SwitchJournal()); string(b) != later || k.untold == nil || next == nil || k.tellTimer != next {
+			t.Fatalf("a journal of a later form: %s, still to tell %v, timers %v, %v", b, k.untold != nil, next, k.tellTimer)
+		}
+		k.tellTimer = nil // as the loop does when it has fired
+	}
+	writeJournal(t, l, switching.StageConvert, func(j *switching.Journal) { j.ID = "sw-2" })
+	k.tellResult()
+	if j := readJournal(t, l); j.Ended() || k.untold != nil {
+		t.Errorf("another switch's journal: %+v, still to tell %v", j, k.untold)
+	}
+	k.untold = late("sw-3")
+	k.tellResult()
+	if j := readJournal(t, l); !j.Ended() || k.untold != nil || k.tellTimer != nil {
+		t.Errorf("its own journal: %+v, still to tell %v", j, k.untold)
+	}
 }
 
 // A stage of an install that puts a set back is written again until it is; of
@@ -529,7 +568,7 @@ func TestACommandEndedBySomebodyElsesSignal(t *testing.T) {
 			}
 			h.clk.Advance(switchStopWait)
 			h.hello()
-			checkResult(t, l, switching.OutcomeReturned, switching.StageConvert, switching.CodeCutOff, "signal: terminated")
+			checkResult(t, l, switching.OutcomeReturned, switching.StageConvert, switching.CodeCutOff, "signal: terminated: still working")
 			checkData(t, l, want)
 		})
 	}
@@ -595,7 +634,7 @@ func TestAStopAfterTheEndOfTheSwitchWasTakenGoesOn(t *testing.T) {
 	cancel()
 	k.switchStep(ctx)
 	end := <-k.switchDone()
-	_ = k.onSwitchEnd(end)
+	_, _ = k.onSwitchEnd(ctx, end)
 	stopped := make(chan struct{})
 	go func() { k.stopSwitch(); close(stopped) }()
 	select {

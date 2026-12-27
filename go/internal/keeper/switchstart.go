@@ -14,6 +14,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/switching"
@@ -33,17 +34,26 @@ const switchLook = time.Second
 // warden runs and anything reads the database. It says whether the keeper goes
 // on: as usual, or first with the work it leaves in k.sw, which the loop
 // carries out before the usual start (startUsual). If not, the keeper returns
-// err: it was asked to stop, or its process was to be handed on.
+// err: its process was to be handed on.
+func (k *keeper) settleSwitch(ctx context.Context) (goOn bool, err error) {
+	j, again, _ := k.findSwitch()
+	if !again {
+		return k.settleFound(ctx, j)
+	}
+	s := &switchRun{}
+	s.work = func(ctx context.Context) (end switchEnd) { s.j, end = k.waitForSwitch(ctx); return end }
+	k.starting, k.sw = true, s // settleFound once it has ended
+	return true, nil
+}
+
+// settleFound settles the switch j that a keeper has found at its start, nil
+// for none.
 //
 // The order of the cases matters: a switch that had reached done has
 // succeeded, whatever became of its driver; at keeper and start the version
 // switched to runs, and goes on with its start; only then does it count
 // whether the data was being converted.
-func (k *keeper) settleSwitch(ctx context.Context) (goOn bool, err error) {
-	j, err := k.waitForDriver(ctx)
-	if err != nil {
-		return false, nil // asked to stop
-	}
+func (k *keeper) settleFound(ctx context.Context, j *switching.Journal) (goOn bool, err error) {
 	if j == nil {
 		return true, nil
 	}
@@ -66,7 +76,7 @@ func (k *keeper) settleSwitch(ctx context.Context) (goOn bool, err error) {
 	case known && own && startStage(j.Stage):
 		k.startOfSwitch(j)
 		return true, nil
-	case known && handedOn && k.onTrial():
+	case known && handedOn && !own && !dataTouched(j) && k.onTrial():
 		log.Info("keeper.switch.found", "A new warden or keeper is on trial; the switch begins when the trial is over.")
 		k.handedOn = true // takeHandedOn
 		return true, nil
@@ -76,6 +86,12 @@ func (k *keeper) settleSwitch(ctx context.Context) (goOn bool, err error) {
 	k.starting = true
 	k.sw = &switchRun{to: j.To, j: j, work: work}
 	return true, nil
+}
+
+// dataTouched says whether a switch that was handed on may have changed the
+// data already, so that this version's warden must not start on it.
+func dataTouched(j *switching.Journal) bool {
+	return j.Kind != switching.KindRolling && (j.Stage == switching.StageConvert || startStage(j.Stage))
 }
 
 // startStage says whether the version switched to runs at stage.
@@ -88,8 +104,8 @@ func startStage(stage string) bool {
 func (k *keeper) cutOff(j *switching.Journal) func(context.Context) switchEnd {
 	return func(ctx context.Context) switchEnd {
 		k.writeDriver(j)
-		if startStage(j.Stage) {
-			if k.untilDone(ctx, j, k.endOtherKeepers) != nil {
+		if startStage(j.Stage) || !knownStage(j.Stage) {
+			if k.untilDone(ctx, j, func() error { return k.endOtherKeepers(ctx) }) != nil {
 				return switchStopped
 			}
 		}
@@ -155,7 +171,7 @@ type otherKeeperState struct {
 // name of the start both still name, with its group where leftoverTarget
 // allows it (the warden is in the keeper's group, which this process may have
 // kept). It returns once they are gone. Without the file nothing is ended.
-func (k *keeper) endOtherKeepers() error {
+func (k *keeper) endOtherKeepers(ctx context.Context) error {
 	path := filepath.Join(filepath.Dir(k.cfg.Layout.KeeperState()), "keeper.json")
 	b, ok, err := fsx.ReadIfExists(path)
 	if !ok && err == nil {
@@ -171,30 +187,42 @@ func (k *keeper) endOtherKeepers() error {
 	}
 	var left []error
 	for _, p := range st.Processes {
-		still := func() (proc.Info, bool) {
-			live, err := k.procs.Get(p.PID)
-			return live, err == nil && !live.Ended && p.Run != "" && live.Run == p.Run
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		r := ProcRef{PID: p.PID, PGID: p.PGID}
-		if !leftoverCandidate(r) || p.PID == os.Getpid() {
+		if !leftoverCandidate(r) || p.PID == os.Getpid() || p.Run == "" {
 			continue
 		}
-		live, ok := still()
-		if !ok {
+		// Only a process table that names no such process says that it is
+		// gone; one that cannot be asked says nothing.
+		runs := func() (live proc.Info, still bool, err error) {
+			live, err = k.procs.Get(p.PID)
+			if errors.Is(err, proc.ErrNotFound) {
+				return live, false, nil
+			}
+			return live, err != nil || !live.Ended && live.Run == p.Run, err
+		}
+		live, still, err := runs()
+		if err != nil {
+			left = append(left, err)
+			continue
+		}
+		if !still {
 			continue
 		}
 		target, group := leftoverTarget(r, live, syscall.Getpgrp())
 		k.log.Info("keeper.leftover", "Ending a process left by a later version's keeper.", "pid", p.PID, "with_group", group)
 		if group {
 			_ = k.procs.KillGroup(target, syscall.SIGKILL)
-			waitGroupGone(k.os, target, groupGoneWait)
 		} else {
 			_ = k.procs.Signal(target, syscall.SIGKILL)
 		}
-		for deadline := k.os.Now().Add(groupGoneWait); ok && k.os.Now().Before(deadline); _, ok = still() {
+		groupGone := func() bool { return !group || errors.Is(syscall.Kill(-target, 0), syscall.ESRCH) }
+		for deadline := k.os.Now().Add(groupGoneWait); (still || !groupGone()) && ctx.Err() == nil && k.os.Now().Before(deadline); _, still, _ = runs() {
 			sleepOS(k.os, osPoll)
 		}
-		if ok {
+		if still {
 			left = append(left, fmt.Errorf("process %d of a later version's keeper does not end", p.PID))
 		}
 	}
@@ -217,7 +245,11 @@ func (k *keeper) takeHandedOn() {
 	}
 	k.handedOn = false
 	j, err := switching.Read(k.cfg.Layout.SwitchJournal())
-	if err != nil || !j.Under() || j.Driver != nil || !knownKind(j.Kind) || !knownStage(j.Stage) || j.Stage == switching.StageDone {
+	if err != nil {
+		k.log.WarnErr("keeper.switch", err, "The switch that was handed on cannot be taken up; the next keeper that starts looks at it.")
+		return
+	}
+	if !j.Under() || j.Driver != nil || !knownKind(j.Kind) || !knownStage(j.Stage) || j.Stage == switching.StageDone {
 		return // no longer the switch that was left
 	}
 	log := k.switchLog(j)
@@ -257,36 +289,54 @@ func (k *keeper) goOnFrom(j *switching.Journal) error {
 	return k.beginStage(j, j.Stage)
 }
 
-// waitForDriver reads the journal at the keeper's start, and again while
-// another process that still runs drives the switch. It returns the switch to
+// findSwitch reads the journal at the keeper's start. It returns the switch to
 // settle, nil when there is none: no journal, one that has ended, one of
-// Claude Code alone, or one that was cut off before it had changed anything.
-// An error means that ctx has ended. No warden runs meanwhile, so nobody asks
-// this keeper for health.
-func (k *keeper) waitForDriver(ctx context.Context) (*switching.Journal, error) {
-	for waits := false; ; waits = true {
-		j, err := switching.Read(k.cfg.Layout.SwitchJournal())
+// Claude Code alone, one that was cut off before it had changed anything, or
+// one that is damaged, which is set aside. It says whether to look again
+// instead: another process that still runs drives the switch, or, with an
+// error, the journal cannot be read now.
+func (k *keeper) findSwitch() (j *switching.Journal, again bool, err error) {
+	j, err = switching.Read(k.cfg.Layout.SwitchJournal())
+	switch {
+	case errors.Is(err, switching.ErrDamaged):
+		k.setJournalAside(err)
+		return nil, false, nil
+	case err != nil:
+		return nil, true, err
+	case !j.Under() || j.Stage == switching.StageFetch || j.Stage == switching.StageCheck:
+		return nil, false, nil
+	}
+	return j, switching.DriverOf(k.procs, j.Driver) == switching.DriverRuns, nil
+}
+
+// waitForSwitch looks at the journal until findSwitch has an answer: often at
+// one that another process drives, and by the restart delays at one that
+// cannot be read, of which nobody knows whether it ever can (holdUp). No warden
+// runs meanwhile, so nobody asks this keeper for health.
+func (k *keeper) waitForSwitch(ctx context.Context) (*switching.Journal, switchEnd) {
+	told := false
+	for failed := 0; ; {
+		j, again, err := k.findSwitch()
+		if !again {
+			return j, switchFound
+		}
+		d := switchLook
 		if err != nil {
-			k.setJournalAside(err)
-			return nil, nil
-		}
-		if !j.Under() || j.Stage == switching.StageFetch || j.Stage == switching.StageCheck {
-			return nil, nil
-		}
-		if switching.DriverOf(k.procs, j.Driver) != switching.DriverRuns {
-			return j, nil
-		}
-		if !waits {
+			k.holdUp()
+			d = scaled(ipc.DefaultRestart().DelayFor(failed), k.cfg.TimerScale)
+			failed++
+			k.log.WarnErr("keeper.switch.found", err, "The switch's journal cannot be read now; no warden starts before it is, and it is tried again after a delay.", "delay", d)
+		} else if failed = 0; !told {
+			told = true
 			k.switchLog(j).Info("keeper.switch.wait", "Another process drives a switch to another version; waiting for it to end.", "pid", j.Driver.PID)
 		}
-		if err := clock.Sleep(ctx, k.clk, switchLook); err != nil {
-			return nil, err
+		if clock.Sleep(ctx, k.clk, d) != nil {
+			return nil, switchStopped
 		}
 	}
 }
 
-// setJournalAside moves a journal that cannot be read, damaged or of a later
-// form, out of the way, in place of an earlier one, and names the backup sets
+// setJournalAside moves a journal that is damaged or of a later form out of the way, in place of an earlier one, and names the backup sets
 // that lie there: what they are for, no journal says any more.
 func (k *keeper) setJournalAside(why error) {
 	journal := k.cfg.Layout.SwitchJournal()
@@ -330,6 +380,7 @@ func (k *keeper) finishSwitch(j *switching.Journal) {
 	}
 	k.endSwitch(j, switching.OutcomeDone, "", "")
 	k.untold = j
+	k.tellResult()
 }
 
 // knownStage says whether this version knows a stage; a switch in another one
