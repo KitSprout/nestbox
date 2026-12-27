@@ -727,6 +727,10 @@
     "en": "Your folders, their trust and your Claude Code settings stay in both cases.",
     "to": "不論哪一種方式，你的資料夾、它們的信任與你的 Claude Code 設定都會保留。"
   },
+  "uninstall/details/2": {
+    "en": "Once you said yes, uninstall waits for an update that is under way, and first settles one that was cut off, so that the data that stays is whole. Where the update does not get on, for 20 minutes in one stage or 2 minutes with nothing driving it, uninstall removes nothing and names the log to read; the exit code is then 4. With --purge an update never holds it up: it waits at most 2 minutes, then stops everything and deletes the data.",
+    "to": "你回答 yes 之後，uninstall 會等候進行中的更新結束；如果先前的更新中途中斷，則會先收尾，確保保留的資料完整。如果更新沒有進展（同一階段達 20 分鐘，或沒有任何程式在進行達 2 分鐘），uninstall 不會移除任何東西，並指出要查看的日誌檔，結束代碼為 4。加上 --purge 則不受更新限制：最多等候 2 分鐘，然後停止所有服務並刪除資料。"
+  },
   "uninstall/options/--purge": {
     "en": "also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it)",
     "to": "同時刪除資料位置與入口的工作資料夾（不是 Nestbox 建立的資料夾會保留，只移除 Nestbox 放進去的內容）"
