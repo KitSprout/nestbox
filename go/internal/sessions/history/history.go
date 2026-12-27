@@ -1,34 +1,43 @@
-package sessions
-
-// The sessions history: at every sessions.history_interval each active
-// service session whose turns, context use, state or activity, title or
-// model changed since its last row gets a row with its stored figures, and a
-// session that left active gets one last row with its new state. Only the
-// record is read: no transcript, no model call, no usage.
+// Package history is the sessions history: at every sessions.history_interval
+// each active service session whose turns, context use, state or activity,
+// title or model changed since its last row gets a row with its stored
+// figures, and a session that left active gets one last row with its new
+// state. Only the record is read: no transcript, no model call, no usage.
+//
+// The sessions module declares the history's table, limits and settings and
+// gives the History what it asks of the sessions through the functions of its
+// Config; the History never imports the module. What the History keeps (the
+// last rows, the timer, the times of the looks) belongs to the warden's loop,
+// as every handler and timer it sets runs there; the token reader locks
+// itself for the workers.
+package history
 
 import (
 	"database/sql"
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/logx"
+	"nestbox/internal/sessions/tokens"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
 
-// historySchema is the version of the history's reply.
-const historySchema = 1
+// schema is the version of the history's reply.
+const schema = 1
 
-// HistoryArgs select rows of the sessions history. AddressOrID names one
+// Args select rows of the sessions history. AddressOrID names one
 // session; Since and Until are a time (RFC 3339 or a date) or a duration
 // back from now. Limit 0 is the default for a tool call and no cap for a
 // command, whose command line sends its own cut.
-type HistoryArgs struct {
+type Args struct {
 	AddressOrID string `json:"address_or_id,omitempty"`
 	Folder      string `json:"folder,omitempty"`
 	Since       string `json:"since,omitempty"`
@@ -36,10 +45,10 @@ type HistoryArgs struct {
 	Limit       int    `json:"limit,omitempty"`
 }
 
-// HistoryRecord is one row: the session's figures at the look that wrote
+// Record is one row: the session's figures at the look that wrote
 // it. Context is null while the session had no model reply; its cache end
 // is given only for a row of an active session.
-type HistoryRecord struct {
+type Record struct {
 	ReadAt   time.Time   `json:"read_at" doc:"when the row was written"`
 	ID       string      `json:"id" doc:"the session's id"`
 	Address  *string     `json:"address" doc:"its address"`
@@ -52,277 +61,271 @@ type HistoryRecord struct {
 	Context  *ContextUse `json:"context" doc:"its context use then"`
 }
 
-// HistoryRecording is the history's settings as a reply states them:
+// Recording is the history's settings as a reply states them:
 // whether it is on, its interval and how long rows are kept ("off" keeps
 // them).
-type HistoryRecording struct {
+type Recording struct {
 	On        bool   `json:"on" doc:"whether rows are written"`
 	Interval  string `json:"interval" doc:"how often the active sessions are checked for changes"`
 	Retention string `json:"retention" doc:"how long rows are kept; null when they are not deleted" is:"text or null" words:"off="`
 }
 
-// HistoryReply is the sessions history, newest first.
-type HistoryReply struct {
-	Schema    int              `json:"schema" doc:"the version of this answer's form"`
-	Host      string           `json:"host" doc:"this host's name"`
-	Truncated bool             `json:"truncated" doc:"whether rows were left out at the limit"`
-	Total     int              `json:"total" doc:"how many rows match, those left out included"`
-	Records   []HistoryRecord  `json:"records" as:"rows" doc:"the rows, newest first"`
-	Recording HistoryRecording `json:"recording" doc:"the settings of this record"`
+// Reply is the sessions history, newest first.
+type Reply struct {
+	Schema    int       `json:"schema" doc:"the version of this answer's form"`
+	Host      string    `json:"host" doc:"this host's name"`
+	Truncated bool      `json:"truncated" doc:"whether rows were left out at the limit"`
+	Total     int       `json:"total" doc:"how many rows match, those left out included"`
+	Records   []Record  `json:"records" as:"rows" doc:"the rows, newest first"`
+	Recording Recording `json:"recording" doc:"the settings of this record"`
 }
 
-// histMark is what a row is compared by: a new row is written only when
-// one of these differs from the session's last row.
-type histMark struct {
-	turns           int
-	hasUsed         bool
-	used            int64
-	state, activity string
-	title, model    string
+// Mark is what a row is compared by: a new row is written only when one of
+// these differs from the session's last row.
+type Mark struct {
+	Turns           int
+	HasUsed         bool
+	Used            int64
+	State, Activity string
+	Title, Model    string
 }
 
-// histRow is one row as it is written.
-type histRow struct {
-	at               time.Time
-	session, address string
-	folder           string
-	mark             histMark
-	window           *int64
-	windowSource     string
-	responseAt       time.Time
-	cacheTTL         time.Duration
+// Row is one row as it is written.
+type Row struct {
+	At               time.Time
+	Session, Address string
+	Folder           string
+	Mark             Mark
+	Window           *int64
+	WindowSource     string
+	ResponseAt       time.Time
+	CacheTTL         time.Duration
 }
 
-// startHistory reads each session's last row and arms the first look.
-func (m *Module) startHistory() {
-	m.histLast, m.histTimer = map[string]histMark{}, nil
-	m.histBase, m.histPrev = clock.Calendar(m.c.Now()), m.c.Now()
-	err := m.c.Tx(func(tx *store.Tx) error { return lastHistoryRows(tx, m.histLast) })
+// Candidate is a service session as one look sees it: its mark, and its row,
+// worked out only when the row is written.
+type Candidate struct {
+	ID   string
+	Mark Mark
+	Row  func() Row
+}
+
+// Looker is what the sessions module shows one look; the module makes one for
+// each look, so what it reads for the look (the windows of the folders) is
+// read once.
+type Looker interface {
+	// Live are the live service sessions, with their activity.
+	Live() []Candidate
+	// Left are the service sessions of the tracked ids that are no longer
+	// active and need a last row, with those that ended since the time since
+	// without a row. forget are tracked ids that are recorded no more: it is
+	// returned also with an error, as what was found before it.
+	Left(tx *store.Tx, tracked []string, since time.Time) (left []Candidate, forget []string, err error)
+}
+
+// Config is what the module declares and gives.
+type Config struct {
+	// Active is the state of an active session; Rows is how many rows a
+	// tool's reply has without a limit and MaxRows the largest limit it takes.
+	Active        string
+	Rows, MaxRows int
+	// The settings of the history, read when they are needed.
+	On        func() bool
+	Interval  func() time.Duration
+	Retention func() settings.Cap[time.Duration]
+	// Look starts one look at now.
+	Look func(now time.Time) Looker
+	// When reads a time or a duration back from now of a filter; BadArgs
+	// answers a call that is wrong in its arguments.
+	When    func(s string, now time.Time) (time.Time, error)
+	BadArgs func(call *core.Call, format string, a ...any)
+}
+
+// History is the sessions history of one module.
+type History struct {
+	cfg Config
+	c   core.Core
+	// last holds each session's last row while it is of an active session;
+	// timer is the next look, base the time the interval counts from and prev
+	// the last look's time. The warden's loop owns them.
+	last       map[string]Mark
+	timer      *core.Timer
+	base, prev time.Time
+	// tokens counts for the report of the host; it locks itself, for workers.
+	tokens tokens.Reader
+}
+
+// New returns the history of a module.
+func New(cfg Config) *History { return &History{cfg: cfg} }
+
+// Start reads each session's last row and arms the first look.
+func (h *History) Start(c core.Core) {
+	h.c = c
+	h.last, h.timer = map[string]Mark{}, nil
+	h.base, h.prev = clock.Calendar(h.c.Now()), h.c.Now()
+	err := h.c.Tx(func(tx *store.Tx) error { return h.lastRows(tx, h.last) })
 	if err != nil {
-		m.c.Log().WarnErr("sessions.history", logx.Code(err, "db_read"), "the sessions history could not be read")
+		h.c.Log().WarnErr("sessions.history", logx.Code(err, "db_read"), "the sessions history could not be read")
 	}
-	m.c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.armHistory() }))
-	m.c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweepHistory))
-	m.armHistory()
+	h.c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { h.arm() }))
+	h.c.On(core.OnNotify(core.NotifySweep, core.Act, h.sweep))
+	h.arm()
 }
 
-// lastHistoryRows reads the last row of each session whose last row is of
-// an active session: those are compared at the next look, and one that is
-// no longer active then gets its last row.
-func lastHistoryRows(tx *store.Tx, into map[string]histMark) error {
+// lastRows reads the last row of each session whose last row is of an active
+// session: those are compared at the next look, and one that is no longer
+// active then gets its last row.
+func (h *History) lastRows(tx *store.Tx, into map[string]Mark) error {
 	rows, err := tx.Query(`SELECT h.session, h.turns, h.used, h.state, h.activity, h.title, h.model
 		FROM sessions_history h JOIN (SELECT session, MAX(id) AS id FROM sessions_history GROUP BY session) l
-		ON h.id = l.id WHERE h.state = ?`, stateActive)
+		ON h.id = l.id WHERE h.state = ?`, h.cfg.Active)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
-		var mk histMark
+		var mk Mark
 		var used sql.NullInt64
-		if err := rows.Scan(&id, &mk.turns, &used, &mk.state, &mk.activity, &mk.title, &mk.model); err != nil {
+		if err := rows.Scan(&id, &mk.Turns, &used, &mk.State, &mk.Activity, &mk.Title, &mk.Model); err != nil {
 			return err
 		}
-		mk.hasUsed, mk.used = used.Valid, used.Int64
+		mk.HasUsed, mk.Used = used.Valid, used.Int64
 		into[id] = mk
 	}
 	return rows.Err()
 }
 
-// historyInterval is the time between two looks.
-func (m *Module) historyInterval() time.Duration {
-	return max(keyHistoryInterval.Get(m.c.Settings()), time.Minute)
+// interval is the time between two looks.
+func (h *History) interval() time.Duration {
+	return max(h.cfg.Interval(), time.Minute)
 }
 
-// armHistory sets the timer of the next look from the settings and the time
-// of the last one.
-func (m *Module) armHistory() {
-	if m.histTimer != nil {
-		m.histTimer.Stop()
-		m.histTimer = nil
+// arm sets the timer of the next look from the settings and the time of the
+// last one.
+func (h *History) arm() {
+	if h.timer != nil {
+		h.timer.Stop()
+		h.timer = nil
 	}
-	if !keyHistory.Get(m.c.Settings()) {
+	if !h.cfg.On() {
 		return
 	}
-	m.histTimer = m.c.At(m.histBase.Add(m.historyInterval()), core.Observe, "sessions_history", m.historyTick)
+	h.timer = h.c.At(h.base.Add(h.interval()), core.Observe, "sessions_history", h.tick)
 }
 
-func (m *Module) historyTick() {
-	m.histTimer = nil
-	m.histBase = clock.Calendar(m.c.Now())
-	if keyHistory.Get(m.c.Settings()) {
-		m.recordHistory()
+func (h *History) tick() {
+	h.timer = nil
+	h.base = clock.Calendar(h.c.Now())
+	if h.cfg.On() {
+		h.record()
 	}
-	m.armHistory()
+	h.arm()
 }
 
-// markOf is what a session's row would be compared by now.
-func markOf(cv *session, activity string) histMark {
-	mk := histMark{turns: cv.tr.Turns, state: cv.state, activity: activity, title: cv.title}
-	if r := cv.tr.Context; r != nil {
-		mk.hasUsed, mk.used, mk.model = true, r.Used, r.Model
-	}
-	return mk
-}
-
-// rowOf is a session's row at now; the window is the one in effect now.
-func (m *Module) rowOf(cv *session, mk histMark, now time.Time, confs windowConfs) histRow {
-	r := histRow{at: now, session: cv.id, address: cv.address, folder: cv.folder, mark: mk}
-	if c := cv.tr.Context; c != nil {
-		u := contextUse(m.confOf(confs, cv.folder), c.Model, c.Used, c.At)
-		r.window, r.windowSource, r.responseAt = u.WindowTokens, u.WindowSource, c.At
-		if cv.state == stateActive {
-			r.cacheTTL = c.TTL
-		}
-	}
-	return r
-}
-
-// recordHistory is one look: a row for each active service session whose
-// figures changed, and a last row for each that left active since.
-func (m *Module) recordHistory() {
-	now := m.c.Now()
-	confs := windowConfs{}
-	var rows []histRow
-	for _, cv := range m.sessions {
-		if cv.kind != kindService {
+// record is one look: a row for each active service session whose figures
+// changed, and a last row for each that left active since.
+func (h *History) record() {
+	now := h.c.Now()
+	look := h.cfg.Look(now)
+	var rows []Row
+	for _, cd := range look.Live() {
+		if last, ok := h.last[cd.ID]; ok && last == cd.Mark {
 			continue
 		}
-		mk := markOf(cv, m.activity(cv))
-		if last, ok := m.histLast[cv.id]; ok && last == mk {
-			continue
-		}
-		rows = append(rows, m.rowOf(cv, mk, now, confs))
+		rows = append(rows, cd.Row())
 	}
-	err := m.c.Tx(func(tx *store.Tx) error {
-		left, err := m.leftActive(tx)
+	err := h.c.Tx(func(tx *store.Tx) error {
+		tracked := make([]string, 0, len(h.last))
+		for id := range h.last {
+			tracked = append(tracked, id)
+		}
+		left, forget, err := look.Left(tx, tracked, h.prev)
+		for _, id := range forget {
+			delete(h.last, id)
+		}
 		if err != nil {
 			return err
 		}
-		for _, cv := range left {
-			rows = append(rows, m.rowOf(cv, markOf(cv, ""), now, confs))
+		for _, cd := range left {
+			rows = append(rows, cd.Row())
 		}
-		slices.SortFunc(rows, func(a, b histRow) int { return strings.Compare(a.address+a.session, b.address+b.session) })
+		slices.SortFunc(rows, func(a, b Row) int { return strings.Compare(a.Address+a.Session, b.Address+b.Session) })
 		for _, r := range rows {
-			if err := insertHistoryRow(tx, r); err != nil {
+			if err := insertRow(tx, r); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		m.c.Log().WarnErr("sessions.history", logx.Code(err, "db_write"), "the sessions history could not be written")
+		h.c.Log().WarnErr("sessions.history", logx.Code(err, "db_write"), "the sessions history could not be written")
 		return
 	}
 	for _, r := range rows {
-		if r.mark.state == stateActive {
-			m.histLast[r.session] = r.mark
+		if r.Mark.State == h.cfg.Active {
+			h.last[r.Session] = r.Mark
 		} else {
-			delete(m.histLast, r.session)
+			delete(h.last, r.Session)
 		}
 	}
-	m.histPrev = now
+	h.prev = now
 }
 
-// leftActive are the service sessions that are no longer active and need a
-// last row: those whose last row is of an active session, and those that
-// ended since the last look without a row.
-func (m *Module) leftActive(tx *store.Tx) ([]*session, error) {
-	var out []*session
-	seen := map[string]bool{}
-	for id := range m.histLast {
-		if m.sessions[id] != nil {
-			continue
-		}
-		cv, err := loadSession(tx, id)
-		if err != nil {
-			return nil, err
-		}
-		seen[id] = true
-		if cv == nil || cv.state == stateActive {
-			// Not recorded any more, or active but not live (a session the
-			// warden has not taken up): nothing to write.
-			if cv == nil {
-				delete(m.histLast, id)
-			}
-			continue
-		}
-		out = append(out, cv)
-	}
-	rows, err := tx.Query(`SELECT `+sessionColumns+` FROM sessions WHERE kind = ? AND state <> ? AND ended >= ?`,
-		kindService, stateActive, m.histPrev.UnixMilli())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		cv, err := scanSession(rows)
-		if err != nil {
-			return nil, err
-		}
-		if !seen[cv.id] && m.sessions[cv.id] == nil {
-			out = append(out, cv)
-		}
-	}
-	return out, rows.Err()
-}
-
-func insertHistoryRow(tx *store.Tx, r histRow) error {
+func insertRow(tx *store.Tx, r Row) error {
 	var used, window, responseAt any
-	if r.mark.hasUsed {
-		used = r.mark.used
+	if r.Mark.HasUsed {
+		used = r.Mark.Used
 	}
-	if r.window != nil {
-		window = *r.window
+	if r.Window != nil {
+		window = *r.Window
 	}
 	responseAt = int64(0)
-	if !r.responseAt.IsZero() {
-		responseAt = r.responseAt.UnixMilli()
+	if !r.ResponseAt.IsZero() {
+		responseAt = r.ResponseAt.UnixMilli()
 	}
 	_, err := tx.Exec(`INSERT INTO sessions_history (at, session, address, folder, title, state, activity, turns, model,
 		used, window, window_source, response_at, cache_ttl) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.at.UnixMilli(), r.session, r.address, r.folder, r.mark.title, r.mark.state, r.mark.activity, r.mark.turns,
-		r.mark.model, used, window, r.windowSource, responseAt, int64(r.cacheTTL/time.Second))
+		r.At.UnixMilli(), r.Session, r.Address, r.Folder, r.Mark.Title, r.Mark.State, r.Mark.Activity, r.Mark.Turns,
+		r.Mark.Model, used, window, r.WindowSource, responseAt, int64(r.CacheTTL/time.Second))
 	return err
 }
 
-// sweepHistory deletes the rows older than sessions.history_retention in the
+// sweep deletes the rows older than sessions.history_retention in the
 // pass of the log sweep that sent the notification; nothing is deleted while
 // the retention is off.
-func (m *Module) sweepHistory(data any) {
+func (h *History) sweep(data any) {
 	s, ok := data.(core.Sweep)
-	ret := keyHistoryRetention.Get(m.c.Settings())
+	ret := h.cfg.Retention()
 	if !ok || ret.Off {
 		return
 	}
-	err := m.c.Tx(func(tx *store.Tx) error {
+	err := h.c.Tx(func(tx *store.Tx) error {
 		_, err := tx.Exec(`DELETE FROM sessions_history WHERE at < ?`, s.At.Add(-ret.V).UnixMilli())
 		return err
 	})
 	if err != nil {
-		m.c.Log().WarnErr("sessions.sweep", logx.Code(err, "db_write"), "old sessions history rows could not be deleted")
+		h.c.Log().WarnErr("sessions.sweep", logx.Code(err, "db_write"), "old sessions history rows could not be deleted")
 	}
 }
 
-// historyRecording is the history's settings as a reply states them.
-func (m *Module) historyRecording() HistoryRecording {
-	s := m.c.Settings()
-	r := HistoryRecording{On: keyHistory.Get(s), Interval: textfmt.Duration(m.historyInterval()), Retention: "off"}
-	if ret := keyHistoryRetention.Get(s); !ret.Off {
+// recording is the history's settings as a reply states them.
+func (h *History) recording() Recording {
+	r := Recording{On: h.cfg.On(), Interval: textfmt.Duration(h.interval()), Retention: "off"}
+	if ret := h.cfg.Retention(); !ret.Off {
 		r.Retention = textfmt.Duration(ret.V)
 	}
 	return r
 }
 
-// history answers the sessions history.
-func (m *Module) history(call *core.Call) {
-	var a HistoryArgs
+// Answer answers the sessions history.
+func (h *History) Answer(call *core.Call) {
+	var a Args
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
 	}
-	now := m.c.Now()
+	now := h.c.Now()
 	where, args := []string{"1 = 1"}, []any{}
 	if a.AddressOrID != "" {
 		where, args = append(where, "(session = ? OR address = ?)"), append(args, a.AddressOrID, a.AddressOrID)
@@ -336,9 +339,9 @@ func (m *Module) history(call *core.Call) {
 		if f.value == "" {
 			continue
 		}
-		t, err := when(f.value, now)
+		t, err := h.cfg.When(f.value, now)
 		if err != nil {
-			badArgs(call, "%s: %v", f.name, err)
+			h.cfg.BadArgs(call, "%s: %v", f.name, err)
 			return
 		}
 		where, args = append(where, f.cond), append(args, t.UnixMilli())
@@ -348,14 +351,14 @@ func (m *Module) history(call *core.Call) {
 	limit := a.Limit
 	switch {
 	case limit == 0 && call.Tool != "":
-		limit = historyRows
-	case limit < 0 || call.Tool != "" && limit > historyMaxRows:
-		badArgs(call, "limit: must be from 1 to %d", historyMaxRows)
+		limit = h.cfg.Rows
+	case limit < 0 || call.Tool != "" && limit > h.cfg.MaxRows:
+		h.cfg.BadArgs(call, "limit: must be from 1 to %d", h.cfg.MaxRows)
 		return
 	}
-	rep := HistoryReply{Schema: historySchema, Host: m.c.Host(), Records: []HistoryRecord{}, Recording: m.historyRecording()}
+	rep := Reply{Schema: schema, Host: h.c.Host(), Records: []Record{}, Recording: h.recording()}
 	cond := strings.Join(where, " AND ")
-	err := m.c.Tx(func(tx *store.Tx) error {
+	err := h.c.Tx(func(tx *store.Tx) error {
 		if err := tx.QueryRow(`SELECT count(*) FROM sessions_history WHERE `+cond, args...).Scan(&rep.Total); err != nil {
 			return err
 		}
@@ -370,7 +373,7 @@ func (m *Module) history(call *core.Call) {
 		}
 		defer rows.Close()
 		for rows.Next() {
-			rec, err := scanHistoryRecord(rows)
+			rec, err := scanRecord(rows)
 			if err != nil {
 				return err
 			}
@@ -384,14 +387,14 @@ func (m *Module) history(call *core.Call) {
 	}
 	rep.Truncated = rep.Total > len(rep.Records)
 	if call.Tool != "" {
-		call.Reply(historyText(rep))
+		call.Reply(h.text(rep))
 		return
 	}
 	call.Reply(rep)
 }
 
-func scanHistoryRecord(sc interface{ Scan(...any) error }) (HistoryRecord, error) {
-	var r HistoryRecord
+func scanRecord(sc interface{ Scan(...any) error }) (Record, error) {
+	var r Record
 	var at, responseAt, ttl int64
 	var address, title, model, source string
 	var used, window sql.NullInt64
@@ -414,17 +417,17 @@ func scanHistoryRecord(sc interface{ Scan(...any) error }) (HistoryRecord, error
 			p := math.Round(float64(used.Int64)*1000/float64(w)) / 10
 			u.WindowTokens, u.Percent = &w, &p
 		}
-		r.Context = u.withCache(time.Duration(ttl) * time.Second)
+		r.Context = u.WithCache(time.Duration(ttl) * time.Second)
 	}
 	return r, nil
 }
 
-// historyText is the history as a session's tool call gets it: whether it
+// text is the history as a session's tool call gets it: whether it
 // is kept, a table of the rows, and a line when more match than are shown.
-func historyText(r HistoryReply) string {
+func (h *History) text(r Reply) string {
 	var b strings.Builder
 	out := textfmt.New(&b, textfmt.Plain, 0)
-	out.Line(0, 0, historyRecordingLine(r.Recording))
+	out.Line(0, 0, recordingLine(r.Recording))
 	if len(r.Records) == 0 {
 		out.Line(0, 0, "No sessions history matches.")
 		return b.String()
@@ -437,7 +440,7 @@ func historyText(r HistoryReply) string {
 		}
 		context, cache := "-", "-"
 		if c := rec.Context; c != nil {
-			context = contextText(c)
+			context = ContextText(c)
 		}
 		if c := rec.Context; c != nil && c.CacheUntil != nil {
 			cache = leftAt(c.CacheUntil.Sub(rec.ReadAt))
@@ -447,7 +450,7 @@ func historyText(r HistoryReply) string {
 	}
 	out.Grid([]string{"READ AT", "ADDRESS", "ID", "STATE", "MODEL", "CONTEXT", "CACHE", "TITLE"}, rows)
 	if r.Truncated {
-		out.Line(0, 0, fmt.Sprintf("... %d more (raise limit, up to %d)", r.Total-len(r.Records), historyMaxRows))
+		out.Line(0, 0, fmt.Sprintf("... %d more (raise limit, up to %d)", r.Total-len(r.Records), h.cfg.MaxRows))
 	}
 	return b.String()
 }
@@ -472,11 +475,46 @@ func orDash(s *string) string {
 	return *s
 }
 
-// historyRecordingLine says whether the history is kept, as the reply's
+// recordingLine says whether the history is kept, as the reply's
 // recording member does.
-func historyRecordingLine(r HistoryRecording) string {
+func recordingLine(r Recording) string {
 	if !r.On {
 		return "Recording is off."
 	}
 	return fmt.Sprintf("Recording is on (every %s, kept %s).", r.Interval, r.Retention)
+}
+
+// ContextUse is a session's context at its last model reply. The window
+// is null with the source "unknown" when the model is not in the table.
+type ContextUse struct {
+	UsedTokens   int64     `json:"used_tokens" doc:"the tokens in use at the last reply"`
+	WindowTokens *int64    `json:"window_tokens" doc:"the size of the window it is compacted at; null when not known"`
+	WindowSource string    `json:"window_source" doc:"where that size comes from: env, model_setting, setting, default, raised or unknown"`
+	Percent      *float64  `json:"percent" doc:"used_tokens as a percentage of the window; above 100 when more is in use than the window set"`
+	ResponseAt   time.Time `json:"response_at" doc:"when the last reply came"`
+	// CacheUntil is when the prompt cache runs out, estimated from the
+	// local records: the last reply's time and the lifetime in use
+	// (CacheTTL, in seconds). Null when the lifetime is unknown or the
+	// session is not active.
+	CacheUntil *time.Time `json:"cache_until" as:"cache_expires_at" doc:"when the prompt cache runs out, estimated"`
+	CacheTTL   *int64     `json:"cache_ttl" as:"cache_ttl_seconds" doc:"the cache's lifetime in seconds"`
+}
+
+// ContextText is the context as the sessions tables write it: the tokens in
+// use and, when the window is known, their share of it (102k (51.1%)).
+func ContextText(u *ContextUse) string {
+	s := textfmt.Count(u.UsedTokens)
+	if u.Percent != nil {
+		s += " (" + strconv.FormatFloat(*u.Percent, 'f', -1, 64) + "%)"
+	}
+	return s
+}
+
+// WithCache adds the cache's end for a lifetime ttl; 0 leaves it unknown.
+func (u *ContextUse) WithCache(ttl time.Duration) *ContextUse {
+	if ttl > 0 {
+		until, secs := u.ResponseAt.Add(ttl), int64(ttl/time.Second)
+		u.CacheUntil, u.CacheTTL = &until, &secs
+	}
+	return u
 }

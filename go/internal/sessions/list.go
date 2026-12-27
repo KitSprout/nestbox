@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
+	"nestbox/internal/sessions/history"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
@@ -369,7 +370,7 @@ func (m *Module) listAnswer(call *core.Call, q query, cands []cand, read map[str
 		if r := c.rec; r != nil {
 			e.Model, e.Context = r.Model, contextUse(m.confOf(confs, e.Folder), r.Model, r.Used, r.At)
 			if e.State == stateActive {
-				e.Context.withCache(r.TTL)
+				e.Context.WithCache(r.TTL)
 			}
 		}
 		rep.Sessions = append(rep.Sessions, e)
@@ -514,7 +515,7 @@ func (m *Module) identity(folder, id string, cv *session, out whoamiOut) Identit
 		model := r.Model
 		ident.Model, ident.Context = &model, contextUse(m.confOf(windowConfs{}, cv.folder), r.Model, r.Used, r.At)
 		if cv.state == stateActive {
-			ident.Context.withCache(r.TTL)
+			ident.Context.WithCache(r.TTL)
 		}
 	}
 	return ident
@@ -538,7 +539,7 @@ func listText(r ListReply) string {
 		if c := e.Context; c != nil && c.Percent == nil && c.WindowSource == ccsettings.WindowUnknown {
 			fmt.Fprintf(&b, "  context %s (unknown window)", textfmt.Count(c.UsedTokens))
 		} else if c != nil {
-			b.WriteString("  context " + contextText(c))
+			b.WriteString("  context " + history.ContextText(c))
 		}
 		if e.Title != "" {
 			fmt.Fprintf(&b, "  %q", e.Title)

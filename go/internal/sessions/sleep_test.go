@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"nestbox/internal/coretest"
-	"nestbox/internal/sessions"
+	"nestbox/internal/sessions/history"
 )
 
 // The host sleeps longer than the turn timeout, two minutes in this world, while a turn is under way.
@@ -34,7 +34,7 @@ func TestTheHistoryLooksByTheCalendarOnAHostThatSleeps(t *testing.T) {
 	w.Advance(time.Minute)
 	w.Clock.Sleep(8 * time.Hour)
 	w.Advance(2 * time.Minute)
-	if got := rowsOf(w.history(sessions.HistoryArgs{}).Records); got != "cse_a:active:0" {
+	if got := rowsOf(w.history(history.Args{}).Records); got != "cse_a:active:0" {
 		t.Fatalf("rows two minutes after a sleep longer than the interval: %q", got)
 	}
 	// The look after that one too.
@@ -42,7 +42,7 @@ func TestTheHistoryLooksByTheCalendarOnAHostThatSleeps(t *testing.T) {
 	w.Signal("web", "cse_a", "Stop", nil)
 	w.Clock.Sleep(8 * time.Hour)
 	w.Advance(2 * time.Minute)
-	if got := rowsOf(w.history(sessions.HistoryArgs{}).Records); got != "cse_a:active:1,cse_a:active:0" {
+	if got := rowsOf(w.history(history.Args{}).Records); got != "cse_a:active:1,cse_a:active:0" {
 		t.Fatalf("rows two minutes after the second sleep: %q", got)
 	}
 }
@@ -55,7 +55,7 @@ func TestAClockSetBackHoldsUpNoLookOfTheHistory(t *testing.T) {
 	w.Clock.SetBack(8 * time.Hour)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(11 * time.Minute)
-	if got := rowsOf(w.history(sessions.HistoryArgs{}).Records); got != "cse_a:active:0" {
+	if got := rowsOf(w.history(history.Args{}).Records); got != "cse_a:active:0" {
 		t.Fatalf("rows eleven minutes after the clock was set back: %q", got)
 	}
 }

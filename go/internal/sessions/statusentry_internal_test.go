@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"encoding/json"
+	"nestbox/internal/sessions/history"
 	"strings"
 	"testing"
 )
@@ -20,7 +21,7 @@ func TestTheStatusGivesNullForALastSignalNotYetSeen(t *testing.T) {
 func TestARowWhoseWindowIsUnknownSaysSoInTheText(t *testing.T) {
 	t.Parallel()
 	r := ListReply{Sessions: []Entry{{ID: "x", Folder: "web", State: "active", Activity: "idle",
-		Context: &ContextUse{UsedTokens: 5, WindowSource: "unknown"}}}}
+		Context: &history.ContextUse{UsedTokens: 5, WindowSource: "unknown"}}}}
 	if text := listText(r); !strings.Contains(text, "  context 5 (unknown window)") {
 		t.Fatalf("text %q", text)
 	}
@@ -30,7 +31,7 @@ func TestARowsContextInTheTextIsItsTokensAndItsShare(t *testing.T) {
 	t.Parallel()
 	p := 51.1
 	r := ListReply{Sessions: []Entry{{ID: "x", Folder: "web", State: "active", Activity: "idle",
-		Context: &ContextUse{UsedTokens: 102345, Percent: &p}}}}
+		Context: &history.ContextUse{UsedTokens: 102345, Percent: &p}}}}
 	if text := listText(r); !strings.Contains(text, "  context 102k (51.1%)") {
 		t.Fatalf("text %q", text)
 	}
