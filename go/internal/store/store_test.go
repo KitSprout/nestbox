@@ -931,3 +931,25 @@ func TestADatabaseThatIsALinkIsRestoredWhereItLeads(t *testing.T) {
 		})
 	}
 }
+
+func TestAFolderInThePlaceOfTheDatabaseIsNamed(t *testing.T) {
+	t.Parallel()
+	for _, linked := range []bool{false, true} {
+		e := newEnv(t)
+		e.open(t, 1, "0.9.1").Close()
+		folder, want := t.TempDir(), e.lay.DB()+" is a folder, where nestbox keeps the database's file; move it away"
+		err := os.Remove(e.lay.DB())
+		if linked {
+			want = e.lay.DB() + " is a link to the folder " + folder
+			err = errors.Join(err, os.Symlink(folder, e.lay.DB()))
+		} else {
+			err = errors.Join(err, os.Mkdir(e.lay.DB(), 0o700))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Open(e.lay, e.opts(1, "0.9.1")); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("linked %v: %v", linked, err)
+		}
+	}
+}
