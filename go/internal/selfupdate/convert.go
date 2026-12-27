@@ -68,6 +68,7 @@ type run struct {
 	asksHealth   bool // the keeper's next answer to a health request is awaited
 	siteTries    int  // how often the site was read in vain after a restart
 	keeperTries  int  // how often the keeper was asked for the switch in vain
+	ended        time.Time
 }
 
 // follower is a request that waits for something new.
@@ -202,7 +203,7 @@ func (m *Module) end(outcome, code, text string) {
 		r.claudeAsked = false
 		m.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{})
 	}
-	r.p.State, r.p.Outcome, r.p.Code, r.p.Error = runEnded, outcome, code, text
+	r.p.State, r.p.Outcome, r.p.Code, r.p.Error, r.ended = runEnded, outcome, code, text, m.c.Now()
 	m.dropStanding()
 	if outcome == outcomeFailed {
 		m.c.Log().Warn("selfupdate.convert", code, "an update that needs a conversion did not come to its switch", "version", r.p.To, "error", text)
@@ -273,7 +274,7 @@ func (m *Module) dropUnbegun() {
 	}
 	m.dropStanding()
 	if releases.Compare(v, m.c.Version()) > 0 {
-		m.dropped = v
+		m.dropped, m.droppedAt = v, m.c.Now()
 		m.c.Log().Info("selfupdate.convert", "an update asked for was dropped at the warden's restart, before it began", "version", v)
 	}
 }
@@ -621,6 +622,7 @@ func (m *Module) handOver() {
 			return
 		}
 		m.fail(m.switchRefused(j, a), "nestbox %s was not switched to: %s.", r.p.To, oneLine(a.Error))
+		r.ended = j.Result.At.Time // one end, which the journal tells
 	})
 }
 

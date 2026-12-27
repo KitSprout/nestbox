@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"slices"
+	"time"
 
 	"nestbox/internal/events"
 	"nestbox/internal/releases"
@@ -95,24 +96,35 @@ func (m *Module) lastSwitch() *switching.Journal {
 }
 
 // lastTry is what the update list adds of the last switch, or of an update
-// that ended before its switch; "" for nothing.
+// that ended before its switch, whichever ended later; "" for nothing.
 func (m *Module) lastTry() string {
 	v := m.c.Version()
-	if j := m.lastSwitch(); j != nil && j.Kind != switching.KindClaude && j.Ended() {
-		switch r := j.Result; {
-		case r.Outcome == switching.OutcomeDone && j.To == v && j.From != "":
-			return "; switched from " + j.From + " on " + r.At.Local().Format("2006-01-02 15:04")
-		case r.Code == switching.CodeCancelled && releases.Compare(j.To, v) > 0:
-			return "; the switch to " + j.To + " was cancelled"
-		case r.Outcome != switching.OutcomeDone && releases.Compare(j.To, v) > 0:
-			return "; the switch to " + j.To + " failed (" + whyNot(r) + ")"
-		}
+	unswitched, at := m.lastUnswitched()
+	j := m.lastSwitch()
+	if j == nil || j.Kind == switching.KindClaude || !j.Ended() ||
+		unswitched != "" && j.Result.At.Before(at.Truncate(time.Second)) { // a journal has whole seconds
+		return unswitched
 	}
+	switch r := j.Result; {
+	case r.Outcome == switching.OutcomeDone && j.To == v && j.From != "":
+		return "; switched from " + j.From + " on " + r.At.Local().Format("2006-01-02 15:04")
+	case r.Code == switching.CodeCancelled && releases.Compare(j.To, v) > 0:
+		return "; the switch to " + j.To + " was cancelled"
+	case r.Outcome != switching.OutcomeDone && releases.Compare(j.To, v) > 0:
+		return "; the switch to " + j.To + " failed (" + whyNot(r) + ")"
+	}
+	return unswitched
+}
+
+// lastUnswitched is what the update list adds of an update that failed or was
+// dropped before its switch, and when that was; "" for none since the
+// warden's start.
+func (m *Module) lastUnswitched() (string, time.Time) {
 	if r := m.run; r != nil && r.p.State == runEnded && r.p.Outcome == outcomeFailed && r.p.To != "" {
-		return "; the last try failed: " + trimStop(r.p.Error)
+		return "; the last try failed: " + trimStop(r.p.Error), r.ended
 	}
-	if releases.Compare(m.dropped, v) > 0 {
-		return "; the update to " + m.dropped + " was dropped: nestbox restarted before it began"
+	if releases.Compare(m.dropped, m.c.Version()) > 0 {
+		return "; the update to " + m.dropped + " was dropped: nestbox restarted before it began", m.droppedAt
 	}
-	return ""
+	return "", time.Time{}
 }

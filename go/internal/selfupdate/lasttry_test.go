@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switching"
 )
@@ -117,4 +118,55 @@ func TestAPeriodicCheckLeavesAnUpdateTakenUpAgainAlone(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestTheUpdateListShowsWhatEndedLast(t *testing.T) {
+	t.Parallel()
+	const switched = "1.1.0 needs 'nestbox update run'; switched from 1.1.0 on 2026-12-01"
+	i := toOne()
+	i.ClaudeMinimum = "2.1.400"
+	back := func(e *env) *switching.Journal {
+		j := &switching.Journal{ID: "sw-1", Caller: switching.CallerInstall, Kind: switching.KindConversion, From: "1.1.0", To: "1.0.0"}
+		j.Begin(switching.StageStart, e.Clock.Now())
+		return j
+	}
+	write := func(e *env, j *switching.Journal) {
+		if err := switching.Write(e.Layout.SwitchJournal(), j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shows := func(when string, e *env, want string) {
+		if s := e.switchText(); !strings.HasPrefix(s, want) {
+			t.Errorf("%s: shown as %q", when, s)
+		}
+	}
+
+	e := convertEnv(t, setup{}, i)
+	j := back(e)
+	j.End(switching.OutcomeDone, "", "", e.Clock.Now())
+	write(e, j)
+	e.Restart()
+	e.Advance(time.Minute)
+	e.updateRun(coredecl.UpdateArgs{})
+	e.w.wanted.Done("there is none")
+	e.Settle()
+	shows("a try that failed after a switch", e, "1.1.0 needs 'nestbox update run'; the last try failed: nestbox 1.1.0 needs Claude Code 2.1.400")
+
+	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.updateRun(coredecl.UpdateArgs{})
+	e.Restart()
+	shows("a request dropped after a switch", e, "1.1.0 needs 'nestbox update run'; the update to 1.1.0 was dropped")
+
+	// The keeper writes the end of a switch only after the warden's start.
+	e = convertEnv(t, setup{}, i)
+	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.updateRun(coredecl.UpdateArgs{})
+	j = back(e)
+	write(e, j)
+	e.Restart()
+	shows("a request dropped while a switch ends", e, "1.1.0 needs 'nestbox update run'; the update to 1.1.0 was dropped")
+	e.Advance(time.Minute)
+	j.End(switching.OutcomeDone, "", "", e.Clock.Now())
+	write(e, j)
+	shows("the switch has ended since", e, switched)
 }

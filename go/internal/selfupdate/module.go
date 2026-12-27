@@ -225,6 +225,7 @@ type Module struct {
 	abandoned            bool      // the check under way was for an update that was cancelled
 	taking               *checkOut // the release the check found, while it is fetched
 	dropped              string    // the version of an update that was asked for and ended with the last warden
+	droppedAt            time.Time // when this warden dropped it
 	unsent               int       // how often a switch that an earlier warden did not send may still be sent
 	unsentOut            bool      // it is sent, and the keeper has not answered yet
 	trialEndAsked        bool      // the keeper was asked to look whether its trial is over
