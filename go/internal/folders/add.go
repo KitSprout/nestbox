@@ -168,7 +168,7 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	// The command waits for the service; a session's tools answer at once.
 	timing := fmt.Sprintf("now; waits up to %s for the service to come online", shortDuration(keyAddWait.Get(m.c.Settings())))
 	if r.Caller.Class == decl.ToolProcess {
-		timing = "now; confirm_change does not wait for the service to come online, 'nestbox status' shows when it is"
+		timing = "now; changes_confirm does not wait for the service to come online, 'nestbox status' shows when it is"
 	}
 	notes := m.addNotes(d, key, real)
 	shown := m.homeShort(real)

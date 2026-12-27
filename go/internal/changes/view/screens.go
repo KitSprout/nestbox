@@ -103,7 +103,7 @@ func renderFolder(s *Shown, out decl.Out) {
 		lines = append(lines, "A deny rule turns off these nestbox tools: "+strings.Join(s.DeniedTools, ", ")+".")
 	}
 	if s.Folder == core.EntryFolder && mode == "dontAsk" {
-		lines = append(lines, "The entry's dontAsk mode denies confirm_change; run 'nestbox changes confirm <id>' "+
+		lines = append(lines, "The entry's dontAsk mode denies changes_confirm; run 'nestbox changes confirm <id>' "+
 			"at a terminal to confirm a change.")
 	}
 	if len(lines) > 0 {

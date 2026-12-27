@@ -139,7 +139,7 @@ func switching(r *console.Run) (sw api.SwitchForm, running string) {
 	go func() {
 		a := answer{SwitchForm: none}
 		defer func() { got <- a }()
-		resp, err := ask.Call("update", struct{}{})
+		resp, err := ask.Call("version_show", struct{}{})
 		if err != nil || !resp.OK {
 			return
 		}

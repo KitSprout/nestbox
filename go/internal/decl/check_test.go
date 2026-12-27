@@ -9,9 +9,9 @@ import (
 func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 	op := Op{Name: "op", Kind: Query}
 	tool := func(f func(*Tool)) func(*Decl) {
-		c := Tool{Name: "show", Op: "op", Description: "Show the things.", Group: "things"}
+		c := Tool{Name: "things_look", Op: "things_look", Alone: "it is a test", Description: "Show the things.", Group: "things"}
 		f(&c)
-		return func(d *Decl) { d.Op(op); d.Tool(c) }
+		return func(d *Decl) { d.Op(Op{Name: "things_look", Kind: Query}); d.Tool(c) }
 	}
 	command := func(f func(*Command)) func(*Decl) {
 		c := Command{Name: "things", Op: "op", Kind: CommandQuery, Examples: []Example{{Line: "nestbox things", Doc: "List the things."}}}
@@ -37,15 +37,18 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"an operation of a kind that is none", func(d *Decl) { d.Op(Op{Name: "op", Kind: ToolCall + 1}) }, []string{`operation "op": no kind`}},
 		{"a query without a terminal", func(d *Decl) { d.Op(Op{Name: "op", Kind: Query, Unattended: true}) },
 			[]string{`operation "op": only an action can be called without a terminal`}},
-		{"a tool's name", tool(func(t *Tool) { t.Name = "Show-It" }), []string{`tool "Show-It": not a lowercase name`}},
-		{"a tool's operation", tool(func(t *Tool) { t.Op = "gone" }), []string{`tool "show": operation "gone" is not declared`}},
+		{"a tool's name", tool(func(t *Tool) { t.Name = "things_Look" }), []string{`tool "things_Look": not a lowercase name`,
+			`tool "things_Look": its operation "things_look" has another name`}},
+		{"a tool's operation", tool(func(t *Tool) { t.Op = "gone" }), []string{`tool "things_look": operation "gone" is not declared`,
+			`tool "things_look": its operation "gone" has another name`}},
 		{"a tool's description", tool(func(t *Tool) { t.Description = "Show! All of it." }),
-			[]string{`tool "show": the description must be one sentence starting with a capital letter`}},
-		{"a tool's group", tool(func(t *Tool) { t.Group = "The things" }), []string{`tool "show": no group, or a group that is not a lowercase name`}},
+			[]string{`tool "things_look": the description must be one sentence starting with a capital letter`}},
+		{"a tool's group", tool(func(t *Tool) { t.Group = "The things" }), []string{`tool "things_look": without a command its name begins with its group, The things_`,
+			`tool "things_look": no group, or a group that is not a lowercase name`}},
 		{"a tool of a change", func(d *Decl) {
-			d.Op(Op{Name: "op", Kind: Change})
-			d.Tool(Tool{Name: "set", Op: "op", Description: "Set it.", Group: "things"})
-		}, []string{`tool "set": a tool of the change operation "op" must be entry-only`}},
+			d.Op(Op{Name: "things_set", Kind: Change})
+			d.Tool(Tool{Name: "things_set", Op: "things_set", Alone: "it is a test", Description: "Set it.", Group: "things"})
+		}, []string{`tool "things_set": a tool of the change operation "things_set" must be entry-only`}},
 		{"a command's name", command(func(c *Command) { c.Name, c.Examples[0].Line = "Things", "nestbox Things" }), []string{`command "Things": not lowercase words`}},
 		{"a command's operation", command(func(c *Command) { c.Op = "gone" }), []string{`command "things": operation "gone" is not declared`}},
 		{"no example", command(func(c *Command) { c.Examples = nil }), []string{`command "things": help needs at least one example`}},
@@ -107,8 +110,8 @@ func TestCheckKeepsTheOrderOfItsProblems(t *testing.T) {
 		d.Migration(Migration{Version: 2})
 		d.Table("t")
 		d.Command(Command{Name: "C", Kind: CommandInternal, JSON: shelf{}, Verbose: []string{"lamps"}})
-		d.Tool(Tool{Name: "T", Op: "Op", Description: "Do.", Group: "g"})
-		d.Op(Op{Name: "Op", Kind: Query})
+		d.Tool(Tool{Name: "g_T", Op: "g_T", Alone: "it is a test", Description: "Do.", Group: "g"})
+		d.Op(Op{Name: "g_T", Kind: Query})
 		d.Code(testCode{"E"})
 		d.Key(testKey{"K", Host})
 		d.Format(Format{Name: "f"})
@@ -126,8 +129,8 @@ func TestCheckKeepsTheOrderOfItsProblems(t *testing.T) {
 		}
 		add("settings key", "K", "a dotted lowercase name")
 		add("event code", "E", "a lowercase name")
-		add("operation", "Op", "a lowercase name")
-		add("tool", "T", "a lowercase name")
+		add("operation", "g_T", "a lowercase name")
+		add("tool", "g_T", "a lowercase name")
 		add("command", "C", "lowercase words")
 		out = append(out, `the JSON of nestbox C: there is no field "lamps" to give with --verbose`)
 		add("table", "t", "")

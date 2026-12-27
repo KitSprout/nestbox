@@ -112,7 +112,7 @@ var (
 )
 
 // OpLogs is the operation behind the debug switch of nestbox logs.
-const OpLogs = "logs"
+const OpLogs = "logs_debug"
 
 // DebugArgs turn debug records on: for the selector (a component,
 // folder:<name> or *) and for a time, such as "10m".
@@ -188,7 +188,7 @@ var commands = []decl.Command{
 		Help: "Show, from the timing records of the logs, how often nestbox answered each kind of request, how often it " +
 			"failed, and the p50, p95, p99 and maximum time the answer took, the kind with the highest p95 first.",
 		Flags: []decl.Flag{{Name: "since", Value: "duration", Doc: "only records from this long ago, or from a time"},
-			{Name: "op", Value: "name", Doc: "only this kind of request, as the first column names it, such as status"}}},
+			{Name: "op", Value: "name", Doc: "only this kind of request, as the first column names it, such as status_show"}}},
 	{Name: "diag bundle", Brief: "write a report archive",
 		Examples: []decl.Example{
 			{Line: "nestbox diag bundle", Doc: "Write the archive for a bug report into the current folder."},

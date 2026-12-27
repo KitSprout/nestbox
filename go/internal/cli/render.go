@@ -42,10 +42,12 @@ func declaredKeys(decls []*decl.Decl) json.RawMessage {
 // Operation names the command line acts on itself: the confirmation of a
 // change by a yes at a terminal.
 const (
-	opConfirm = "change_confirm"
-	opReject  = "change_reject"
-	opDisplay = "change_display"
-	opStatus  = "change_status"
+	opVersionShow = "version_show"
+
+	opConfirm = "changes_confirm"
+	opReject  = "changes_reject"
+	opDisplay = "changes_statement"
+	opStatus  = "changes_status"
 )
 
 // proposed is the reply of an operation that makes a change, or shows one to
@@ -105,11 +107,11 @@ type record struct {
 // builtin gives the text of the replies of the operations the command line
 // itself knows: the recorded changes, and the update state.
 var builtin = map[string]func(data json.RawMessage, out decl.Out, zone *time.Location) error{
-	"change_show":   renderRecord,
-	"change_status": renderState,
-	"change_reject": renderRejected,
-	"update":        renderUpdate,
-	"update_now":    renderUpdateRun,
+	"changes_show":   renderRecord,
+	"changes_status": renderState,
+	"changes_reject": renderRejected,
+	opVersionShow:    renderUpdate,
+	"update_run":     renderUpdateRun,
 }
 
 // renderRecord is nestbox changes show: one change as Label: value lines,

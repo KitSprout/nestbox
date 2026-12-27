@@ -177,7 +177,7 @@ const (
 )
 
 // The kinds of change the module registers; the entry proposes them by name
-// with propose_change.
+// with changes_propose.
 const (
 	KindAdd    = "folder_add"
 	KindState  = "folder_state"

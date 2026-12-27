@@ -275,8 +275,8 @@ func (f clientFunc) Call(r api.Request) (api.Response, error) { return f(r) }
 // operation names, for the tests that need no warden.
 func coreLikeDecls() []*decl.Decl {
 	d := decl.New("core")
-	d.Op(decl.Op{Name: "change_list", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}})
-	d.Command(decl.Command{Name: "changes", Synopsis: "nestbox changes", Kind: decl.CommandQuery, Op: "change_list",
+	d.Op(decl.Op{Name: "changes_list", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}})
+	d.Command(decl.Command{Name: "changes", Synopsis: "nestbox changes", Kind: decl.CommandQuery, Op: "changes_list",
 		List: &decl.List{Rows: "changes", Columns: []decl.Column{{Head: "ID", Field: "id"}}}})
 	return []*decl.Decl{d}
 }

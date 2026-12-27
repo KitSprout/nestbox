@@ -784,7 +784,7 @@ func (s *Service) lookup(id string) (confirm.Record, error) {
 }
 
 // Confirm confirms a pending change: with its description through the
-// entry's confirm_change (viaTool), or with the code shown to a real
+// entry's changes_confirm (viaTool), or with the code shown to a real
 // terminal (tty). Any other caller is refused.
 func (s *Service) Confirm(by Caller, viaTool, tty bool, a ConfirmArgs) (StateReply, error) {
 	r, err := s.get(a.ID)

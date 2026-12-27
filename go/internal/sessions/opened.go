@@ -13,7 +13,7 @@ import (
 
 // OpOpened is the operation nestbox claude sends before it becomes Claude
 // Code.
-const OpOpened = "session_opened"
+const OpOpened = "sessions_open"
 
 // OpenedArgs says what nestbox claude is about to open: where, with which
 // session id when it knows one, and which Claude Code version. The process is

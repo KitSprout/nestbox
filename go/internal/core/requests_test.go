@@ -59,8 +59,8 @@ func TestAToolCallOfASessionOpenedByHandIsPlacedByItsFolder(t *testing.T) {
 	var seen []core.Caller
 	m := &testModule{name: "sessions",
 		declare: func(d *decl.Decl) {
-			d.Op(decl.Op{Name: "look", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}, Doc: "Look."})
-			d.Tool(decl.Tool{Name: "look", Op: "look", Group: "status", Description: "Look.", Schema: json.RawMessage(`{"type":"object"}`)})
+			d.Op(decl.Op{Name: "status_look", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}, Doc: "Look."})
+			d.Tool(decl.Tool{Name: "status_look", Op: "status_look", Alone: "it is a test", Group: "status", Description: "Look.", Schema: json.RawMessage(`{"type":"object"}`)})
 		},
 		start: func(c core.Core) error {
 			c.Contribute(core.HandPlacer(func(session string) (string, string, bool) {
@@ -72,7 +72,7 @@ func TestAToolCallOfASessionOpenedByHandIsPlacedByItsFolder(t *testing.T) {
 				}
 				return "", "", false
 			}))
-			c.Handle("look", func(call *core.Call) { seen = append(seen, call.Caller); call.Reply(struct{}{}) })
+			c.Handle("status_look", func(call *core.Call) { seen = append(seen, call.Caller); call.Reply(struct{}{}) })
 			return nil
 		}}
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, m)
@@ -80,10 +80,10 @@ func TestAToolCallOfASessionOpenedByHandIsPlacedByItsFolder(t *testing.T) {
 		c := coretest.HandHookOf(session, "")
 		return h.Call(c, false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: name, Args: json.RawMessage(`{}`)})
 	}
-	if r := tool("pid:62", "look"); !r.OK || seen[0].Class != decl.ToolProcess || seen[0].Folder != "web" || seen[0].Session != "local-1" {
+	if r := tool("pid:62", "status_look"); !r.OK || seen[0].Class != decl.ToolProcess || seen[0].Folder != "web" || seen[0].Session != "local-1" {
 		t.Fatalf("in a listed folder: %+v %+v", r, seen)
 	}
-	if r := tool("pid:63", "look"); !r.OK || seen[1].Class != decl.Other || seen[1].Folder != "" {
+	if r := tool("pid:63", "status_look"); !r.OK || seen[1].Class != decl.Other || seen[1].Folder != "" {
 		t.Fatalf("a query outside: %+v %+v", r, seen)
 	}
 	r := tool("pid:63", coredecl.ToolCheckUpdate)
@@ -191,7 +191,7 @@ func TestQueriesRunAnywhereAndActionsNeedARealTerminal(t *testing.T) {
 	}
 	// The refusal says what to do, in a terminal and in a session.
 	r := h.Call(coretest.Other(), true, coredecl.OpUpdateNw, nil)
-	if got, want := r.Error.Error(), "N"+decl.NotOwnTerminal[1:]+"; run it in your own terminal on the host. In a session nestbox started the tool check_update does it."; got != want {
+	if got, want := r.Error.Error(), "N"+decl.NotOwnTerminal[1:]+"; run it in your own terminal on the host. In a session nestbox started the tool update_run does it."; got != want {
 		t.Fatalf("the refusal reads %q, want %q", got, want)
 	}
 	if n := len(h.EventsOf("change_refused")); n != 0 {
@@ -427,5 +427,31 @@ func TestAHookSignalWhoseIDWasAlreadyTakenIsDropped(t *testing.T) {
 	}
 	if len(h.Logs.Find("core", "core.signal_repeated", "", "")) != 1 {
 		t.Error("the dropped signal is not logged once")
+	}
+}
+
+// A plugin of the protocol before the tools and operations had the names of
+// their commands is told to start again, whatever it asks for.
+func TestAPluginThatKnowsTheFormerNamesIsToldToStartAgain(t *testing.T) {
+	h := coretest.New(t, coretest.Options{NoKeeper: true})
+	for name, call := range map[string]struct {
+		c  core.Caller
+		op string
+	}{
+		"a tool":         {coretest.ToolOf("web", "cse_1"), coredecl.OpToolCall},
+		"a hook's text":  {coretest.HookOf("web", "cse_1", decl.HookUserPromptSubmit), "hook_turn_text"},
+		"another's name": {coretest.Other(), "hook_turn_text"},
+	} {
+		req, err := api.NewPluginRequest(call.op, "", coredecl.ToolCallArgs{Name: "status"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.PV = 1
+		var r api.Response
+		h.W.Request(call.c, req, func(got api.Response) { r = got })
+		h.Settle()
+		if r.Error == nil || r.Error.Code != api.CodePluginProtocol || !strings.Contains(r.Error.Message, "until the session starts again") {
+			t.Errorf("%s: %+v", name, r.Error)
+		}
 	}
 }

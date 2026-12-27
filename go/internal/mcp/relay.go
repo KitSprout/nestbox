@@ -121,7 +121,7 @@ func (r relay) try(ctx context.Context, op, cid string, args any) (res result, j
 	case err == nil:
 	case cctx.Err() != nil && ctx.Err() == nil:
 		return failed(codeTimeout, "The nestbox warden did not answer in time, and it is not certain whether this "+
-			"request finished; check the result with a tool such as status first, then try again if needed."), ""
+			"request finished; check the result with a tool such as status_show first, then try again if needed."), ""
 	case errors.Is(err, api.ErrNotSent):
 		if why := r.notSent(); why != "" {
 			return failed(codeNoWarden, why), ""
@@ -130,7 +130,7 @@ func (r relay) try(ctx context.Context, op, cid string, args any) (res result, j
 			"The warden is briefly unreachable while it restarts; try again in a moment."), ""
 	default:
 		text := "The connection to the nestbox warden broke during this request, and it is not " +
-			"certain whether it finished; check the result with a tool such as status first, then try again if needed."
+			"certain whether it finished; check the result with a tool such as status_show first, then try again if needed."
 		if why := switchlog.Away(r.lay.SwitchJournal()); why != "" {
 			text += " The reason: " + why + "."
 		}

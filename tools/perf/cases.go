@@ -48,8 +48,8 @@ func cases() []benchCase {
 			return command{Args: h.Hooks[e.event], Stdin: string(b)}
 		}})
 	}
-	for _, t := range []struct{ name, tool string }{
-		{"tool process, one status", "status"},
+	for _, t := range []struct{ name, tool string }{ // the last release has them by the same names
+		{"tool process, one list of events", "events_list"},
 		{"tool process, one extension tool", "ext_notes_list"},
 	} {
 		out = append(out, benchCase{name: t.name, inSession: true, wrong: toolFailed, command: func(h host) command {

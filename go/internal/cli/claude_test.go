@@ -49,7 +49,7 @@ func (o *opening) Call(req api.Request) (api.Response, error) {
 	if o.fails != nil {
 		return api.Response{}, o.fails
 	}
-	if req.Op == "session_opened" && o.refuse {
+	if req.Op == "sessions_open" && o.refuse {
 		return api.Fail(&api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed}), nil
 	}
 	return api.Response{V: api.Version, OK: true, Data: json.RawMessage(o.here)}, nil
@@ -97,7 +97,7 @@ func TestNestboxClaudeOpensTheVerifiedVersionInAListedFolder(t *testing.T) {
 			!slices.Contains(o.argv, "--remote-control") || out != "" {
 			t.Fatalf("opened %s %q, printed %q", o.exe, o.argv, out)
 		}
-		if !slices.Equal(o.ops, []string{"claude_here", "session_opened"}) {
+		if !slices.Equal(o.ops, []string{"claude_here", "sessions_open"}) {
 			t.Fatalf("asked the warden %q", o.ops)
 		}
 		if want := []string{"CLAUDE_CONFIG_DIR=/cfg", "DISABLE_AUTOUPDATER=1", "DISABLE_UPDATES=1", "HOME=/h"}; !slices.Equal(o.env, want) {
@@ -184,7 +184,7 @@ func TestNestboxClaudeGoesRoundAWardenThatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	exe := executable(t)
 	specs := []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/web", Exe: exe}}
-	for _, op := range []string{"claude_here", "session_opened"} {
+	for _, op := range []string{"claude_here", "sessions_open"} {
 		clk := clocktest.New(time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
 		o := &opening{here: answer("web", exe), off: console.Offline{Specs: specs}, hangs: op, hung: make(chan struct{}), clk: clk}
 		done := make(chan string, 1)

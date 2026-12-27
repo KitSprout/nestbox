@@ -168,7 +168,7 @@ func TestTheEventsToolListsOpenEventsAsText(t *testing.T) {
 	ev.c.Emit(codeDown, eventOf("web"))
 	h.Settle()
 	got := toolText(t, h, status.ToolEvents, map[string]bool{"all": true})
-	if !strings.HasSuffix(got, "Acknowledge an event with the tool event_ack and its id.\n") {
+	if !strings.HasSuffix(got, "Acknowledge an event with the tool events_ack and its id.\n") {
 		t.Fatalf("the list does not end with how to acknowledge: %q", got)
 	}
 	if !strings.HasPrefix(got, "evt-1 needs you (folder_down, box/web, since ") || !strings.Contains(got, "10 minutes: look at its log") {

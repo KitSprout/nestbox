@@ -71,7 +71,7 @@ func TestChangesShowPrintsTheRecordedStateAndNothingMore(t *testing.T) {
 	res := w.run(false, nil, "changes", "show", id)
 	hasField(t, res.out, "State", "pending")
 	contains(t, "pending", res.out)
-	if w.callsOf("change_display") != 0 {
+	if w.callsOf("changes_statement") != 0 {
 		t.Error("show asked for a display")
 	}
 	res = w.run(true, nil, "changes", "reject", id)
@@ -142,12 +142,12 @@ func TestUpdateShowsTheStateAndUpdateRunNeedsATerminal(t *testing.T) {
 	t.Parallel()
 	w := newWarden(t)
 	res := w.run(false, nil, "update")
-	if res.code != 0 || res.out != "Nothing to report.\n" || w.callsOf("update_now") != 0 {
+	if res.code != 0 || res.out != "Nothing to report.\n" || w.callsOf("update_run") != 0 {
 		t.Errorf("update: %+v", res)
 	}
 	res = w.run(true, nil, "update", "run")
-	if res.code != 0 || w.callsOf("update_now") != 1 {
-		t.Errorf("update run with a terminal: %+v; update_now %d", res, w.callsOf("update_now"))
+	if res.code != 0 || w.callsOf("update_run") != 1 {
+		t.Errorf("update run with a terminal: %+v; update_run %d", res, w.callsOf("update_run"))
 	}
 	res = w.run(false, nil, "update", "run")
 	if res.code != api.ExitNotAllowed {

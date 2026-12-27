@@ -25,7 +25,7 @@ import (
 // subscriptions as a recorded change.
 const (
 	opSettingsSave = "settings_save"
-	opConfirm      = "change_confirm"
+	opConfirm      = "changes_confirm"
 )
 
 const (

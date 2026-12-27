@@ -66,18 +66,11 @@ func badArgs(call *core.Call, format string, a ...any) {
 	call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: fmt.Sprintf(format, a...)})
 }
 
-// queryOf reads the arguments. search_sessions is always the search; the
-// command is one when it has any search filter; list_sessions never is.
+// queryOf reads the arguments, which are a search when they have any search
+// filter.
 func (m *Module) queryOf(call *core.Call, a ListArgs) (query, error) {
 	q := query{folder: a.Folder, one: a.AddressOrID}
-	switch call.Tool {
-	case ToolList:
-		return q, nil
-	case ToolSearch:
-		q.search = true
-	default:
-		q.search = a.All || a.Since != "" || a.Until != "" || a.Title != "" || len(a.State) > 0
-	}
+	q.search = a.All || a.Since != "" || a.Until != "" || a.Title != "" || len(a.State) > 0
 	if q.one != "" {
 		q.search = false // an address or id names one session
 		return q, nil

@@ -76,26 +76,26 @@ const (
 
 // Operation names of the core.
 const (
-	OpPropose  = "change_propose"
-	OpConfirm  = "change_confirm"
-	OpReject   = "change_reject"
-	OpRevert   = "change_revert"
-	OpDisplay  = "change_display"
-	OpList     = "change_list"
-	OpShow     = "change_show"
-	OpStatus   = "change_status"
-	OpUpdate   = "update"
-	OpUpdateNw = "update_now"
+	OpPropose  = "changes_propose"
+	OpConfirm  = "changes_confirm"
+	OpReject   = "changes_reject"
+	OpRevert   = "changes_revert"
+	OpDisplay  = "changes_statement"
+	OpList     = "changes_list"
+	OpShow     = "changes_show"
+	OpStatus   = "changes_status"
+	OpUpdate   = "version_show"
+	OpUpdateNw = "update_run"
 	OpToolCall = "tool_call"
 	OpSignal   = "hook_signal"
 )
 
 // Tool names of the core.
 const (
-	ToolPropose     = "propose_change"
-	ToolConfirm     = "confirm_change"
-	ToolReject      = "reject_change"
-	ToolCheckUpdate = "check_update"
+	ToolPropose     = "changes_propose"
+	ToolConfirm     = "changes_confirm"
+	ToolReject      = "changes_reject"
+	ToolCheckUpdate = "update_run"
 )
 
 // SignalArgs are the arguments of a hook signal. ID is the hook's own id
@@ -136,14 +136,14 @@ type UpdateRow struct {
 	State string `json:"state"`
 }
 
-// UpdateArgs are the options of update_now, for the updates it starts or
+// UpdateArgs are the options of update_run, for the updates it starts or
 // finds waiting.
 type UpdateArgs struct {
 	Now     bool `json:"now,omitempty"`      // do not wait for idle, as update.restart now
 	NoTrial bool `json:"no_trial,omitempty"` // as update.trial 0
 }
 
-// UpdateReply is the answer of update and update_now.
+// UpdateReply is the answer of update and update_run.
 type UpdateReply struct {
 	Parts []UpdatePart `json:"parts"`
 }
@@ -202,18 +202,18 @@ var proposeSchema = json.RawMessage(`{"type":"object","properties":{"kind":{"typ
 	`"content":{"type":"object","description":"` + contentFields() + `"}},"required":["kind","content"]}`)
 
 var tools = []decl.Tool{
-	{Name: ToolPropose, Op: OpPropose, Confirm: decl.Propose, EntryOnly: true, Group: "changes",
+	{Name: ToolPropose, Op: OpPropose, Alone: "each kind of change has a command of its own", Confirm: decl.Propose, EntryOnly: true, Group: "changes",
 		Description: "Propose a nestbox change, or apply one that needs no confirmation.",
 		Schema:      proposeSchema, Kinds: changeKinds},
-	{Name: ToolConfirm, Op: OpConfirm, Confirm: decl.Asks, EntryOnly: true, Group: "changes",
+	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, EntryOnly: true, Group: "changes",
 		Description: "Confirm a pending nestbox change by its id and the description it was proposed with; it answers at once, " +
 			"and status shows when an added folder's service is online.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
 			`"description":{"type":"string"}},"required":["id","description"]}`)},
-	{Name: ToolReject, Op: OpReject, Confirm: decl.NoConfirm, EntryOnly: true, Group: "changes",
+	{Name: ToolReject, Op: OpReject, Command: "changes reject", Confirm: decl.NoConfirm, EntryOnly: true, Group: "changes",
 		Description: "Withdraw or reject a pending nestbox change by its id.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
-	{Name: ToolCheckUpdate, Op: OpUpdateNw, Confirm: decl.NoConfirm, Group: "update",
+	{Name: ToolCheckUpdate, Op: OpUpdateNw, Command: "update run", Confirm: decl.NoConfirm, Group: "update",
 		Description: "Check for and start updates of Claude Code and nestbox now; folders switch as update.restart says, but a " +
 			"nestbox that needs all services stopped is switched to at once and interrupts every turn; results come later in status and events.",
 		Schema: json.RawMessage(`{"type":"object","properties":{}}`)},
@@ -278,7 +278,7 @@ var commands = []decl.Command{
 		},
 		Details: "With `update.claude` and `update.nestbox` on auto, a new version is checked for every " +
 			"`update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox " +
-			"that needs all services stopped is taken only by `nestbox update run` and the tool check_update. Set to off, a program " +
+			"that needs all services stopped is taken only by `nestbox update run` and the tool update_run. Set to off, a program " +
 			"changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.\n\n" +
 			"After an update of nestbox every service comes onto the new version by itself once it is idle; " +
 			"until then the folders it still waits for are named here and in `nestbox version`.",
@@ -295,7 +295,7 @@ var commands = []decl.Command{
 			"waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is " +
 			"tried on one folder first all the same.\n\n" +
 			"A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by " +
-			"itself, only by this command and the tool check_update. The command fetches and checks the version while everything runs, " +
+			"itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, " +
 			"names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch " +
 			"begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox " +
 			"before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.\n\n" +
@@ -376,7 +376,7 @@ var limits = []decl.Limit{
 			"commands can edit nestbox's files or pose as another caller; such an edit is held as a pending " +
 			"change, and status shows the bypass mark."},
 	{Name: "dontask_entry_confirms_by_terminal",
-		Text: "An entry started in dontAsk mode cannot use confirm_change, which Claude Code denies in that " +
+		Text: "An entry started in dontAsk mode cannot use changes_confirm, which Claude Code denies in that " +
 			"mode; such an entry's changes are confirmed only at a terminal."},
 }
 

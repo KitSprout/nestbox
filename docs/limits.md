@@ -7,7 +7,7 @@ Rules that cannot be met in some environments or with some Claude Code versions,
 | Limit | Where | Text |
 | --- | --- | --- |
 | `commands_bypass_confirmation` | everywhere | Without a sandbox in effect, or where nestbox runs as root (as with its Home Assistant and Unraid service backends), a session's commands can edit nestbox's files or pose as another caller; such an edit is held as a pending change, and status shows the bypass mark. |
-| `dontask_entry_confirms_by_terminal` | everywhere | An entry started in dontAsk mode cannot use confirm_change, which Claude Code denies in that mode; such an entry's changes are confirmed only at a terminal. |
+| `dontask_entry_confirms_by_terminal` | everywhere | An entry started in dontAsk mode cannot use changes_confirm, which Claude Code denies in that mode; such an entry's changes are confirmed only at a terminal. |
 | `no_active_notification` | everywhere | nestbox has no channel of its own, such as push or mail, that notifies you; you learn by status, events, the inbox and new sessions, and a session may still notify through Claude Code's own push. |
 | `changes_messaging_deny_rule` | everywhere | A deny rule for Claude Code's messaging tool has no recipient, so it also stops messages to the session's own subagents. |
 | `changes_ask_in_dontask` | everywhere | In dontAsk mode a call an ask rule covers is refused. |
@@ -36,7 +36,7 @@ Rules that cannot be met in some environments or with some Claude Code versions,
 | `launch_login_values` | everywhere | Variables such as SSH_AUTH_SOCK are whatever the login shell gives when it is read; when it cannot be read, the system service manager's environment with the install shell's PATH is used. |
 | `launch_project_session_settings` | everywhere | With a service settings file given, Claude Code lets the computer's settings decide the auto-compact and the mode of sessions started from a claude.ai project; nestbox writes nothing for them. |
 | `release_signature_relies_on_repository_host` | everywhere | A release is signed by the release workflow of the repository host, so anyone who can write to the repository can have a version signed; a signed bad version stays valid until a newer one replaces it, and a host can be held on an old version when nothing new is published. The first install relies on where nestbox was obtained. |
-| `keeper_update_all_offline` | everywhere | A new keeper takes every folder briefly offline together: it waits until every folder is idle, or goes at once when update.restart is now, when update run says --now, and when update run or check_update switches to a version that needs all services stopped. |
+| `keeper_update_all_offline` | everywhere | A new keeper takes every folder briefly offline together: it waits until every folder is idle, or goes at once when update.restart is now, when update run says --now, and when update run or update_run switches to a version that needs all services stopped. |
 | `platform_restarts_everything` | ha-addon | In the Home Assistant add-on the platform installs nestbox's updates and decides when; each update restarts everything, so every folder goes briefly offline together. |
 | `online_no_network` | everywhere | Without a network no folder is online; status shows unreachable. |
 | `online_slow_retry` | everywhere | A folder that keeps failing with no known cause is retried every five minutes; it is then not back within five minutes of the cause clearing. |

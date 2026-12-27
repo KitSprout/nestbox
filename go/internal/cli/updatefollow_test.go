@@ -25,12 +25,12 @@ type updates struct {
 	cancelled bool // what a cancel answers
 	away      int  // how many cancels find no warden
 	cancels   int
-	now       string // the answer of update_now
+	now       string // the answer of update_run
 }
 
 func (u *updates) Call(req api.Request) (api.Response, error) {
 	switch req.Op {
-	case "update_now":
+	case "update_run":
 		return api.Response{V: 1, OK: true, Data: json.RawMessage(u.now)}, nil
 	case "update_follow":
 		i := min(u.next, len(u.steps)-1)
@@ -61,7 +61,7 @@ type runOf struct {
 	steps     []func() (api.Response, error)
 	cancelled bool
 	away      int
-	now       string    // the answer of update_now; "" for nowAnswer
+	now       string    // the answer of update_run; "" for nowAnswer
 	sig       os.Signal // sent at the step sigAt, counted from 1
 	sigAt     int
 	journal   func(layout.Layout, int) // called before each step

@@ -89,8 +89,7 @@ const (
 	OpList       = "sessions_list"
 	OpWhoami     = "whoami"
 	ToolWhoami   = "whoami"
-	ToolList     = "list_sessions"
-	ToolSearch   = "search_sessions"
+	ToolList     = "sessions_list"
 	OpHistory    = "sessions_history"
 	ToolHistory  = "sessions_history"
 	commandGroup = "sessions"
@@ -98,7 +97,7 @@ const (
 
 // ListArgs are the arguments of the list and of the search. An address or
 // id names one session. The search filters (All, Since, Until, Title,
-// State) make a command's query a search; search_sessions always is one.
+// State) make a query a search.
 // Since and Until are RFC 3339 times, dates or durations back from now
 // (24h, 7d); Title holds words that must all be in the title; State is one
 // or more of active, ended, archived and folder_removed.
@@ -264,7 +263,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Code(codeOpenFailed)
 	d.Op(
 		decl.Op{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
-			Doc: "List the sessions in state active, or one by address or id; with a search filter or from search_sessions, search every session of the host, earlier ones included, newest first."},
+			Doc: "List the sessions in state active, or one by address or id; with a search filter, search every session of the host, earlier ones included, newest first."},
 		decl.Op{Name: OpHistory, Kind: decl.Query, Args: history.Args{}, Reply: history.Reply{},
 			Doc: "List the sessions history, newest first: a row per session and look whose turns, context, state, title or model changed, by session, folder and time range."},
 		decl.Op{Name: OpWhoami, Kind: decl.Query, Reply: Identity{},
@@ -273,19 +272,19 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "List the session the calling nestbox claude is about to open, known by its process until that ends."},
 	)
 	d.Tool(
-		decl.Tool{Name: ToolWhoami, Op: OpWhoami, Confirm: decl.NoConfirm, Group: commandGroup, Schema: emptySchema,
+		decl.Tool{Name: ToolWhoami, Op: OpWhoami, Alone: "nestbox does not know which session a command runs in", Confirm: decl.NoConfirm, Group: commandGroup, Schema: emptySchema,
 			Description: "Show this session's id, address, title, host, folder, model, start time, context use and transcript path, and the host's date, time and time zone."},
-		decl.Tool{Name: ToolList, Op: OpList, Confirm: decl.NoConfirm, Group: commandGroup,
-			Description: "List the sessions that are active on this host with address, title, state, activity and context use; address_or_id shows one.",
-			Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},` +
-				`"address_or_id":{"type":"string"}}}`)},
-		decl.Tool{Name: ToolSearch, Op: OpList, Confirm: decl.NoConfirm, Group: commandGroup,
-			Description: "Search the sessions of this host, ended, archived and removed folders' ones included, by folder, time of last signal, state and title words.",
-			Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},"since":{"type":"string"},` +
-				`"until":{"type":"string"},"state":{"type":"array","items":{"type":"string","enum":` +
-				`["active","ended","archived","folder_removed"]}},"title":{"type":"string"},` +
-				`"limit":{"type":"integer","minimum":1,"maximum":500}}}`)},
-		decl.Tool{Name: ToolHistory, Op: OpHistory, Confirm: decl.NoConfirm, Group: commandGroup,
+		decl.Tool{Name: ToolList, Op: OpList, Command: "sessions", Confirm: decl.NoConfirm, Group: commandGroup,
+			Description: "List the active sessions of this host with address, title, state, activity and context use, one of them, or with a search filter earlier ones too.",
+			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string","description":"One session."},` +
+				`"folder":{"type":"string","description":"Only this folder's sessions."},` +
+				`"all":{"type":"boolean","description":"Search every state: ended, archived and removed folders' sessions too."},` +
+				`"since":{"type":"string","description":"Search: the last signal is from this time or this long ago (7d)."},` +
+				`"until":{"type":"string","description":"Search: the last signal is before this time."},` +
+				`"state":{"type":"array","description":"Search: only these states.","items":{"type":"string","enum":` +
+				`["active","ended","archived","folder_removed"]}},"title":{"type":"string","description":"Search: the title has all these words."},` +
+				`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most sessions a search lists; 30 without it."}}}`)},
+		decl.Tool{Name: ToolHistory, Op: OpHistory, Command: "sessions history", Confirm: decl.NoConfirm, Group: commandGroup,
 			Description: "List the sessions history, newest first: each session's state, model and context use over time, optionally by address_or_id, folder, since, until and limit.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string"},"folder":{"type":"string"},` +
 				`"since":{"type":"string"},"until":{"type":"string"},"limit":{"type":"integer"}}}`)},

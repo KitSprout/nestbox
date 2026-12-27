@@ -84,7 +84,7 @@ func (m *Module) onUsageRead(data any) {
 	}
 }
 
-// startOp is renew_login_start and nestbox login renew: one renewal per
+// startOp is login_renew and nestbox login renew: one renewal per
 // host; the session that started one waiting for its code may start
 // again (a fresh URL). A usage read under way ends first, as it may rewrite
 // the login file; during a switch of versions, which would cut the renewal
@@ -279,7 +279,7 @@ func (m *Module) abandon(why string) {
 	}, func(struct{}, error) {})
 }
 
-// cancelOp is renew_login_cancel: whoever started the renewal that waits for
+// cancelOp is login_renew_cancel: whoever started the renewal that waits for
 // its code gives none, so it ends now and the lock is free again.
 func (m *Module) cancelOp(call *core.Call) {
 	_, session := who(call)
@@ -338,7 +338,7 @@ type codeOut struct {
 	result   claudecli.LoginResult // how the login command ended, for the log line; never its output
 }
 
-// codeOp is renew_login_code: the code from whoever started the renewal is
+// codeOp is login_renew_code: the code from whoever started the renewal is
 // handed to the login command, and the answer is how it ended.
 func (m *Module) codeOp(call *core.Call) {
 	var a CodeArgs

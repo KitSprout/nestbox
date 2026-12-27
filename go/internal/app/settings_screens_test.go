@@ -87,7 +87,7 @@ func TestTheSettingsScreensPrintTheirExpectedTexts(t *testing.T) {
 		for _, f := range []string{core.EntryFolder, "journal"} {
 			writeText(t, l.NestSettings(f), `{"disableAllHooks":false,"enabledPlugins":{"nestbox@inline":true},
   "env":{"NESTBOX_FOLDER":"`+f+`"},
-  "permissions":{"allow":["mcp__plugin_nestbox_nestbox__status"],"deny":["Read(//c/.credentials.json)","Edit(//d/**)"]}}`)
+  "permissions":{"allow":["mcp__plugin_nestbox_nestbox__status_show"],"deny":["Read(//c/.credentials.json)","Edit(//d/**)"]}}`)
 		}
 		writeText(t, filepath.Join(journal, ".claude", "settings.json"),
 			`{"model":"sonnet","crossSessionInbound":"accept","permissions":{"deny":["Bash(rm *)"]}}`)

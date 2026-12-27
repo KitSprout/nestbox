@@ -89,12 +89,12 @@ var (
 
 // Operation names; the two renewal tools have the names of their operations.
 const (
-	OpStatus     = "login_status"
-	OpRenewStart = "renew_login_start"
-	OpRenewCode  = "renew_login_code"
+	OpStatus     = "login_show"
+	OpRenewStart = "login_renew"
+	OpRenewCode  = "login_renew_code"
 	// OpRenewCancel ends the renewal that waits for its code, for a terminal
 	// whose person gave none.
-	OpRenewCancel = "renew_login_cancel"
+	OpRenewCancel = "login_renew_cancel"
 )
 
 // NoArgs are the arguments of the operations that take none.
@@ -233,9 +233,9 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "End the renewal that waits for its code, when whoever started it gives none; the earlier login stays."},
 	)
 	d.Tool(
-		decl.Tool{Name: OpRenewStart, Op: OpRenewStart, Confirm: decl.NoConfirm, Group: "login", Schema: schemaObject,
+		decl.Tool{Name: OpRenewStart, Op: OpRenewStart, Command: "login renew", Confirm: decl.NoConfirm, Group: "login", Schema: schemaObject,
 			Description: "Start renewing the host's Claude login and get the URL to log in at in a browser."},
-		decl.Tool{Name: OpRenewCode, Op: OpRenewCode, Confirm: decl.NoConfirm, Group: "login",
+		decl.Tool{Name: OpRenewCode, Op: OpRenewCode, Alone: "nestbox login renew asks for the code itself", Confirm: decl.NoConfirm, Group: "login",
 			Description: "Finish renewing the host's Claude login with the code the login page showed.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`)},
 	)

@@ -12,7 +12,7 @@ import (
 const listSchema = 1
 
 // OpList is the query that reads the folder list.
-const OpList = "folders"
+const OpList = "folders_list"
 
 // ListArgs: the list takes none.
 type ListArgs struct{}

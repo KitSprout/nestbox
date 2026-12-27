@@ -188,6 +188,6 @@ func (w *warden) stateOf(id string) string {
 	var s struct {
 		State string `json:"state"`
 	}
-	w.h.Decode(w.h.Call(coretest.Terminal(), false, "change_status", map[string]string{"id": id}), &s)
+	w.h.Decode(w.h.Call(coretest.Terminal(), false, "changes_status", map[string]string{"id": id}), &s)
 	return s.State
 }

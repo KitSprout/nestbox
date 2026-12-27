@@ -47,12 +47,12 @@ const maxInput = 8<<20 - 64<<10
 // are written; a spooled signal gets no text request.
 const (
 	OpSignal           = "hook_signal"
-	OpSessionStartText = "hook_session_start_text"
-	OpTurnText         = "hook_turn_text"
-	OpAnswerText       = "hook_answer_text"
+	OpSessionStartText = "hook_session_start"
+	OpTurnText         = "hook_turn"
+	OpAnswerText       = "hook_answer"
 	// OpDelivered reports, on the same connection, that the text was written
 	// for Claude Code: what the text carried counts as delivered only then.
-	OpDelivered = "hook_text_delivered"
+	OpDelivered = "hook_delivered"
 )
 
 // SelfTestEvent is the event the warden runs the hook program with to check

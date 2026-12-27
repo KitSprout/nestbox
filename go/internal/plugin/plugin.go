@@ -24,9 +24,9 @@ const Name = "plugin"
 // reply's context as the text the model reads and the title, when there is
 // one, for the session.
 const (
-	OpSessionStartText = "hook_session_start_text"
-	OpTurnText         = "hook_turn_text"
-	OpAnswerText       = "hook_answer_text"
+	OpSessionStartText = "hook_session_start"
+	OpTurnText         = "hook_turn"
+	OpAnswerText       = "hook_answer"
 )
 
 // TextArgs are the arguments of every text request.

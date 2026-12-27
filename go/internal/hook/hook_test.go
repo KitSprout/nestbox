@@ -119,7 +119,7 @@ func TestWithNoWardenTheSignalIsSpooledAndTheSessionGoesOn(t *testing.T) {
 	}
 	tr := traces(t, lay, t0)
 	if len(tr) != 1 || tr[0]["outcome"] != logx.Spooled || tr[0]["event"] != "Stop" || tr[0]["session"] != "sess-1" ||
-		tr[0]["cid"] != s.ID || tr[0]["input_bytes"] != float64(len(stopInput)) || tr[0]["pv"] != float64(1) {
+		tr[0]["cid"] != s.ID || tr[0]["input_bytes"] != float64(len(stopInput)) || tr[0]["pv"] != float64(api.PluginProtocol) {
 		t.Fatalf("trace %v", tr)
 	}
 	if strings.Contains(fileText(t, lay.HookTrace(t0)), "transcript_path") {

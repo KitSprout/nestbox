@@ -70,11 +70,11 @@ const (
 	OpSave      = "settings_save"
 	OpShow      = "settings_show"
 	OpMenu      = "settings_menu"
-	ToolShow    = "show_settings"
+	ToolShow    = "settings_show"
 )
 
 // The kinds of change the module registers; the entry proposes them by name
-// with propose_change.
+// with changes_propose.
 const (
 	KindSetting       = "setting"
 	KindClaudeSetting = "claude_setting"
@@ -119,7 +119,7 @@ var ops = []decl.Op{
 }
 
 var tools = []decl.Tool{
-	{Name: ToolShow, Op: OpShow, Confirm: decl.NoConfirm, Group: "settings",
+	{Name: ToolShow, Op: OpShow, Command: "settings", Confirm: decl.NoConfirm, Group: "settings",
 		Description: "Show nestbox settings, start options and Claude Code settings by file, or the settings in effect.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},` +
 			`"effective":{"type":"boolean"},"json":{"type":"boolean"}}}`)},

@@ -204,10 +204,10 @@ func statementRules(args []string, term bool, shown string) []string {
 // TestTheReaderRulesCatchWhatTheyAreMadeFor holds each rule above to a good
 // and a bad sample.
 func TestTheReaderRulesCatchWhatTheyAreMadeFor(t *testing.T) {
-	ops := []string{"change_display"}
-	if len(internalNames(ops, []string{"events"}, "The change request change_display was refused")) != 1 ||
+	ops := []string{"changes_statement"}
+	if len(internalNames(ops, []string{"events"}, "The change request changes_statement was refused")) != 1 ||
 		len(internalNames(ops, []string{"events"}, "nestbox changes confirm was refused")) != 0 ||
-		len(internalNames(ops, []string{"logs"}, "op=change_display")) != 0 {
+		len(internalNames(ops, []string{"logs"}, "op=changes_statement")) != 0 {
 		t.Error("the internal name rule")
 	}
 	ok := result{stdout: "Enable docs: its service starts again now. [y/N] y\nApplied change chg-AB12: docs is enabled and online.\n"}

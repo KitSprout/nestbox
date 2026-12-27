@@ -68,9 +68,9 @@ var (
 
 // Operation names; the tools have the same names.
 const (
-	OpBackup    = "backup"
-	OpBackupNow = "backup_now"
-	OpRestore   = "restore"
+	OpBackup    = "backup_show"
+	OpBackupNow = "backup_run"
+	OpRestore   = "backup_restore"
 	// KindRestore is the change kind of a restore.
 	KindRestore = "restore"
 )
@@ -134,7 +134,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Propose restoring a session or a folder from the backups, to its place or under another path."},
 	)
 	d.Tool(
-		decl.Tool{Name: OpBackupNow, Op: OpBackupNow, Confirm: decl.NoConfirm, Group: "backup",
+		decl.Tool{Name: OpBackupNow, Op: OpBackupNow, Command: "backup run", Confirm: decl.NoConfirm, Group: "backup",
 			Schema:      json.RawMessage(`{"type":"object","properties":{}}`),
 			Description: "Run a backup of the sessions' records now; nestbox backup shows its result."},
 	)

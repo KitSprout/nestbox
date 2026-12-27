@@ -141,7 +141,7 @@ func TestAProposedAddTakesTheNameOfTheCommandAndRefusesAFieldItDoesNotHave(t *te
 	var p change.Proposed
 	w.h.Decode(r, &p)
 	if !strings.Contains(p.Description, "folder site") || strings.Contains(p.Description, "waits up to") ||
-		!strings.Contains(p.Description, "confirm_change does not wait") {
+		!strings.Contains(p.Description, "changes_confirm does not wait") {
 		t.Errorf("proposal %+v", p)
 	}
 	if r = propose(folders.KindAdd, `{"path":"`+web+`","name":"site","short":"web"}`); r.OK || r.Error.Code != "bad_content" {

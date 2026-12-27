@@ -248,8 +248,8 @@
     "to": "只計入這段時間以內，或某個時間以後的紀錄"
   },
   "diag perf/options/--op <name>": {
-    "en": "only this kind of request, as the first column names it, such as status",
-    "to": "只計入這種要求，名稱同第一欄，例如 status"
+    "en": "only this kind of request, as the first column names it, such as status_show",
+    "to": "只計入這種要求，名稱同第一欄，例如 status_show"
   },
   "diag perf/examples/1": {
     "en": "See how fast nestbox answered its requests in the last day.",
@@ -1132,8 +1132,8 @@
     "to": "顯示 Claude Code 與 Nestbox 的版本、通道與更新狀態。"
   },
   "update/details/1": {
-    "en": "With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox that needs all services stopped is taken only by `nestbox update run` and the tool check_update. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.",
-    "to": "`update.claude` 與 `update.nestbox` 設為 auto 時，每隔 `update.check_interval` 檢查一次新版本，驗證後自動採用；失敗的版本會退回。需要停止所有服務的 Nestbox 版本，只有 `nestbox update run` 與工具 check_update 會採用。設為 off 時，只有執行 `nestbox update run` 才會更新。通道（latest 或 stable）是 Claude Code 自己的設定 `autoUpdatesChannel`。"
+    "en": "With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox that needs all services stopped is taken only by `nestbox update run` and the tool update_run. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.",
+    "to": "`update.claude` 與 `update.nestbox` 設為 auto 時，每隔 `update.check_interval` 檢查一次新版本，驗證後自動採用；失敗的版本會退回。需要停止所有服務的 Nestbox 版本，只有 `nestbox update run` 與工具 update_run 會採用。設為 off 時，只有執行 `nestbox update run` 才會更新。通道（latest 或 stable）是 Claude Code 自己的設定 `autoUpdatesChannel`。"
   },
   "update/details/2": {
     "en": "After an update of nestbox every service comes onto the new version by itself once it is idle; until then the folders it still waits for are named here and in `nestbox version`.",
@@ -1152,8 +1152,8 @@
     "to": "一知道有沒有新的 Nestbox，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。不論更新的是哪一個程式，每個服務都會在閒置時自動換到新版本；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。"
   },
   "update run/details/2": {
-    "en": "A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool check_update. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.",
-    "to": "有些新版 Nestbox 必須停止所有服務才能切換過去，`nestbox update` 會寫出來；這種版本不會自動採用，只有這個指令與工具 check_update 會採用。指令會在一切照常執行時下載並檢查新版，列出無法在新版上執行的擴充功能，以及正在工作、回合會被中斷的資料夾；切換一開始，指令就結束，切換會自行繼續。在第一個服務停止之前，都可以按 Ctrl+C 取消更新；Nestbox 在那之前重新啟動，更新也會結束。切換沒有成功時，會恢復執行先前的版本，資料維持原樣，並由事件說明原因。"
+    "en": "A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.",
+    "to": "有些新版 Nestbox 必須停止所有服務才能切換過去，`nestbox update` 會寫出來；這種版本不會自動採用，只有這個指令與工具 update_run 會採用。指令會在一切照常執行時下載並檢查新版，列出無法在新版上執行的擴充功能，以及正在工作、回合會被中斷的資料夾；切換一開始，指令就結束，切換會自行繼續。在第一個服務停止之前，都可以按 Ctrl+C 取消更新；Nestbox 在那之前重新啟動，更新也會結束。切換沒有成功時，會恢復執行先前的版本，資料維持原樣，並由事件說明原因。"
   },
   "update run/details/3": {
     "en": "As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure.",

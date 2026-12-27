@@ -183,7 +183,7 @@ func modeNotes(t target, now string) []string {
 	}
 	out := []string{"It reaches sessions created afterwards; the app's own mode is not changed."}
 	if now == `"dontAsk"` && t.service == core.EntryFolder {
-		out = append(out, "In dontAsk mode the entry cannot use confirm_change; changes are confirmed "+
+		out = append(out, "In dontAsk mode the entry cannot use changes_confirm; changes are confirmed "+
 			"only at a terminal.")
 	}
 	return out

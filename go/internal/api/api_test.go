@@ -68,7 +68,7 @@ func TestRequestVersionCheck(t *testing.T) {
 func TestPluginProtocolsServedAreTheCurrentAndTwoBefore(t *testing.T) {
 	cur := PluginProtocol
 	for pv := cur - pluginProtocolsBack; pv <= cur; pv++ {
-		if pv < 1 {
+		if pv < pluginProtocolOldest {
 			continue
 		}
 		if e := CheckPluginAgainst(PluginProtocol, pv); e != nil {
@@ -81,6 +81,10 @@ func TestPluginProtocolsServedAreTheCurrentAndTwoBefore(t *testing.T) {
 	}
 	if e := CheckPluginAgainst(5, 3); e != nil {
 		t.Fatalf("two protocols back refused: %v", e)
+	}
+	former := CheckPluginAgainst(PluginProtocol, 1)
+	if former == nil || former.Code != CodePluginProtocol || !strings.Contains(former.Message, "until the session starts again") {
+		t.Fatalf("a plugin that knows the tools by their former names: %+v", former)
 	}
 	newer := CheckPluginAgainst(5, 6)
 	if newer == nil || newer.Code != CodePluginProtocol || !strings.Contains(newer.Message, "newer") {

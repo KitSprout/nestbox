@@ -20,9 +20,14 @@ const Version = 1
 // PluginProtocol is the plugin protocol version the hook program and the tool
 // process of this build speak. The warden also serves the protocols before it
 // back to pluginProtocolsBack, so a service on an older plugin keeps working
-// until its next idle restart, but for the tools that have another name since:
-// the warden does not know their old one.
-const PluginProtocol = 1
+// until its next idle restart. In 2 the tools and the operations have the names
+// of their commands.
+const PluginProtocol = 2
+
+// pluginProtocolOldest is the oldest plugin protocol served, whatever
+// pluginProtocolsBack allows: a tool process of 1 knows the tools by names that
+// are gone.
+const pluginProtocolOldest = 2
 
 // pluginProtocolsBack is the number of older plugin protocols the warden
 // serves beside the current one.
@@ -196,7 +201,7 @@ func CheckPluginAgainst(current, pv int) *Error {
 	case pv > current:
 		return &Error{Code: CodePluginProtocol, Exit: ExitError, Message: fmt.Sprintf(
 			"The plugin's protocol %d is newer than this warden's %d.", pv, current)}
-	case pv < current-pluginProtocolsBack:
+	case pv < max(current-pluginProtocolsBack, pluginProtocolOldest):
 		return &Error{Code: CodePluginProtocol, Exit: ExitError, Message: fmt.Sprintf(
 			"The plugin's protocol %d is no longer served; signals and tools pause until the session starts again (a service's session at the service's next restart).", pv)}
 	}

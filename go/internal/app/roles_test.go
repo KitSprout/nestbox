@@ -159,7 +159,7 @@ func TestTheWardenServesTheSocketAndEndsWhenTheKeeperConnectionCloses(t *testing
 	}()
 
 	// The warden answers a status query on its socket, from the module list.
-	resp := callSocket(t, lay.Socket(), "status")
+	resp := callSocket(t, lay.Socket(), "status_show")
 	if !resp.OK {
 		t.Fatalf("status: %+v", resp.Error)
 	}
@@ -197,7 +197,7 @@ func TestTheWardenEndsOnItsContext(t *testing.T) {
 	go func() {
 		done <- runWarden(ctx, wardenSetup{lay: lay, keeper: wardenEnd, clk: clock.Real(), modules: offlineModules})
 	}()
-	callSocket(t, lay.Socket(), "status")
+	callSocket(t, lay.Socket(), "status_show")
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("the warden ended with %v", err)

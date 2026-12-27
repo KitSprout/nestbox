@@ -199,7 +199,7 @@ func (m *Module) listOp(call *core.Call) {
 }
 
 // eventRow is an open action event as the inbox lists it: for the whole
-// host, its id prefixed evt-, handled with event_ack.
+// host, its id prefixed evt-, handled with events_ack.
 func eventRow(e events.Event, host string) Row {
 	body := e.Text()
 	msg := Message{Schema: schema, ID: fmt.Sprintf("evt-%d", e.ID), Kind: KindEvent, Source: Source{Type: SourceNestbox},

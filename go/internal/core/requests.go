@@ -254,6 +254,11 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		return
 	}
 	op, ok := w.ops[req.Op]
+	if e := api.CheckPluginAgainst(w.plugin, req.PV); !ok && req.PV != 0 && e != nil {
+		// A plugin of an older protocol asks for an operation by its former name.
+		call.Fail(e)
+		return
+	}
 	if !ok {
 		call.Fail(&api.Error{Code: api.CodeUnknownOp, Message: fmt.Sprintf("nestbox has no operation %q.", req.Op),
 			Exit: api.ExitUsage})

@@ -63,7 +63,7 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 			w.saved = append(w.saved, k.Key+" "+k.Folder+" "+k.Value)
 		}
 		return reply(map[string]any{"id": "chg-1", "needs_confirmation": true})
-	case "change_confirm":
+	case "changes_confirm":
 		w.confirm++
 		return reply(map[string]any{"id": "chg-1", "state": "applied"})
 	case extension.OpChanged:

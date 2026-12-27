@@ -339,7 +339,7 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 		return r.ShowList(c, data)
 	}
 	if r.JSON {
-		if op.Name == "update" || op.Name == opUpdateNow {
+		if op.Name == opVersionShow || op.Name == opUpdateNow {
 			data = updateFields(data)
 		}
 		return r.Answer(c, data)
