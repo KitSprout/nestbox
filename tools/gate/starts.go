@@ -20,12 +20,10 @@ import (
 // same table, and a test compares the two.
 
 // startFile is a production file, by its path under go/, that imports os/exec or
-// starts a program with os, syscall or unix. until, in words a reader of the
-// repository understands, says what ends a line that stands only for now.
+// starts a program with os, syscall or unix.
 type startFile struct {
-	path  string
-	what  string
-	until string
+	path string
+	what string
 }
 
 const (
@@ -165,7 +163,7 @@ func startProblems(table []startFile, found map[string]string, whole bool) []str
 func startRows(table []startFile) [][]string {
 	var out [][]string
 	for _, s := range table {
-		out = append(out, []string{"`" + s.path + "`", s.what, s.until})
+		out = append(out, []string{"`" + s.path + "`", s.what})
 	}
 	return out
 }
@@ -180,11 +178,5 @@ func checkStarts(e *env, r *report, module string) {
 	for _, p := range startProblems(defaultStarts, found, !e.partial) {
 		r.fail("%s", p)
 	}
-	left := 0
-	for _, s := range defaultStarts {
-		if s.until != "" {
-			left++
-		}
-	}
-	r.note("%d files start programs beside the runner; %d of them until they use it", max(len(found)-1, 0), left)
+	r.note("%d files start programs beside the runner", max(len(found)-1, 0))
 }

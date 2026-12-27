@@ -28,7 +28,7 @@ func TestWhatStartsAProgramIsFound(t *testing.T) {
 }
 
 func TestStartProblems(t *testing.T) {
-	table := []startFile{{path: "internal/a/a.go", what: "a"}, {path: "internal/b/b.go", what: "b", until: "until later"}}
+	table := []startFile{{path: "internal/a/a.go", what: "a"}, {path: "internal/b/b.go", what: "b"}}
 	both := map[string]string{"internal/a/a.go": "imports os/exec", "internal/b/b.go": "uses syscall.Exec"}
 	if p := startProblems(table, both, true); len(p) != 0 {
 		t.Errorf("a table that matches the tree has problems: %q", p)

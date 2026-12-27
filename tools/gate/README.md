@@ -57,20 +57,20 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   imports `os/exec` or `golang.org/x/sys/execabs`, or uses `os.StartProcess`, `syscall.Exec`, `syscall.ForkExec`,
   `syscall.StartProcess`, `unix.Exec`, or `SYS_EXECVE`, `SYS_EXECVEAT` or `SYS_POSIX_SPAWN` of `syscall` or `unix`, must
   be in the table of `starts.go`, which is the table below. A file that is not listed fails, and so does a listed one
-  that has none of these any more: its line is taken out of both tables, which a test compares. A line with nothing in
-  the last column stays for good. A program is looked for in PATH with `proc.LookPath`.
+  that has none of these any more: its line is taken out of both tables, which a test compares. A program is
+  looked for in PATH with `proc.LookPath`.
 
   <!-- starts table -->
-  | File under `go/` | What it starts | Until |
-  | --- | --- | --- |
-  | `internal/proc/run.go` | the runner itself | |
-  | `internal/proc/pty.go` | a program on a pseudo-terminal, for the keeper's services | |
-  | `internal/keeper/supervisor.go` | the services, which run on for days and which the keeper watches itself | |
-  | `internal/keeper/keeper.go` | the warden, which runs beside the keeper | |
-  | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process | |
-  | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process | |
-  | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own | |
-  | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller | |
+  | File under `go/` | What it starts |
+  | --- | --- |
+  | `internal/proc/run.go` | the runner itself |
+  | `internal/proc/pty.go` | a program on a pseudo-terminal, for the keeper's services |
+  | `internal/keeper/supervisor.go` | the services, which run on for days and which the keeper watches itself |
+  | `internal/keeper/keeper.go` | the warden, which runs beside the keeper |
+  | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process |
+  | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process |
+  | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own |
+  | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller |
   <!-- end starts table -->
 
   Test files and the test support are free to start programs. The step cannot see a program that a file starts with a
