@@ -22,16 +22,32 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   (test-only behaviour is switched by a link-time variable, not a tag; a test binary, known by `testing.Testing()`,
   does not wait for the disk), and `go/go.mod` is the only `go.mod`. Then
   each import of the program's packages, for both platforms and for test files, against the layer table in
-  `imports.go`:
-  - foundation packages, in five levels, import only lower levels;
-  - the core imports the foundation; a core sub-package also imports other core sub-packages, never the core root;
-  - a feature module imports the core, the foundation and its own sub-packages, never another feature module;
-  - the front ends (`cli`, `hook`, `mcp`, `setup`) and the release tool import the foundation;
-  - the keeper imports the foundation without `store` and `events`;
-  - `app` imports everything but test support; `main` imports only `app`;
-  - test support (`coretest`, `clocktest`, `logtest`, `fakerelease`, `fakeclaude`, `cmd/fakeclaude`) imports
-    anything and is imported only by test files. `fakeclaude` holds the stand-in Claude Code's logic, so a test
-    binary can run itself as the stand-in instead of building `cmd/fakeclaude`, its thin executable.
+  `table.go`, which is the table below. A package imports only what its row allows; foundation packages import only
+  lower levels. "Foundation" in another row takes in every foundation package, `extension` too. `fakeclaude` holds the
+  stand-in Claude Code's logic, so a test binary can run itself as the stand-in instead of building `cmd/fakeclaude`,
+  its thin executable.
+
+  <!-- package table -->
+  | Layer | Packages | May import | Until or planned |
+  | --- | --- | --- | --- |
+  | foundation 1 | `clock`, `layout`, `decl`, `ipc`, `api`, `schedule` | none of the module | `schedule`: planned |
+  | foundation 2 | `logx`, `docgen` | foundation 1 | |
+  | foundation 3 | `fsx`, `proc` | foundation 1-2 | |
+  | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `claudetext`, `textfmt`, `releases`, `download`, `switchlog`, `claudedist` | foundation 1-3 | `claudetext`: planned; `download`: planned; `claudedist`: until it is renamed |
+  | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | `claudecheck`: planned; `manifest`: planned |
+  | extension | `extension` | foundation 1-5 | until extensions run through the warden |
+  | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
+  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries`, `claudever`, `selfupdate` | core, foundation, their own sub-packages | `capabilities`: planned; `versions`: planned; `claudever` and `selfupdate` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned; `claudever`: until the two parts of the updates are one part `versions`; `selfupdate`: until the two parts of the updates are one part `versions` |
+  | front ends | `cli`, `hook`, `mcp`, `setup` | foundation | |
+  | keeper | `keeper` | foundation without `store` and `events` | |
+  | wiring | `app` | everything above except test support; `main`, the module's root, imports `app` alone | |
+  | release tool | `cmd/nestbox-release` | foundation | |
+  | test support | `coretest`, `clitest`, `clocktest`, `logtest`, `fakerelease`, `fakeclaude`, `cmd/fakeclaude` | anything; imported by tests only | |
+  <!-- end package table -->
+
+  A row or package that stands only for now says what ends it; a planned package is listed by the architecture and
+  not there yet. A package that is listed, neither planned nor there, fails as a stale row; a planned one that exists
+  fails until its mark is taken off. A test compares this table with the one in the code, in both directions.
 
   A package missing from the table fails, so a new package is placed in it on purpose. Each package's non-test lines,
   for every platform, are counted: over 3000 warns, over 5000 fails.
