@@ -313,6 +313,11 @@ type ServiceProc struct {
 	Asked bool `json:"asked,omitempty"`
 }
 
+// OutputRunsKept is how many recent runs of a service the output reply marks.
+//
+//nestbox:fixed output_runs_kept
+const OutputRunsKept = 4
+
 // OutputRun is where one service run's output begins in an output message's
 // Stdout and Stderr. Cut: the run's first bytes were overwritten in the ring
 // buffer, so its output begins before the offsets, which are then 0.

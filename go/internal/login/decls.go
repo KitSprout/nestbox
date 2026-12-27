@@ -19,9 +19,6 @@ const Name = "login"
 const (
 	// readInterval is the time between two regular reads of the login.
 	readInterval = time.Hour
-	// recheckInterval is the time between reads after a read failed and
-	// while the login is invalid.
-	recheckInterval = 60 * time.Second
 	// renewalCodeWait is how long a started renewal waits for its code.
 	renewalCodeWait = 15 * time.Minute
 	// urlWait bounds the wait for the login URL of a renewal.

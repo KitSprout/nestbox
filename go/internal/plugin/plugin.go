@@ -8,9 +8,9 @@ import (
 	"context"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
-	"nestbox/internal/core/hooktext"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 )
@@ -44,14 +44,9 @@ type TextReply struct {
 
 // The values fixed for hook health and the text.
 const (
-	// recheckInterval is how often the self-test and the debug-log checks run.
-	recheckInterval = 60 * time.Second
 	// selfTestFailLimit is how many self-test failures in a row mark every
 	// service on that version.
 	selfTestFailLimit = 3
-	// turnTextMax is the most characters a hook returns to the model: Claude
-	// Code saves a larger output to a file and shows a preview.
-	turnTextMax = hooktext.TurnTextMax
 )
 
 // The hook events the text requests answer.
@@ -107,7 +102,7 @@ func New(opts ...Option) *Module {
 		if first {
 			warm(ctx, m.clk, m.c.Log(), dir)
 		}
-		return selfTest(ctx, m.clk, m.c.Log(), dir, hookTimeout)
+		return selfTest(ctx, m.clk, m.c.Log(), dir, api.HookTimeout)
 	}
 	for _, o := range opts {
 		o(m)

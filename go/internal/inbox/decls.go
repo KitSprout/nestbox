@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"nestbox/internal/core/change"
-	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -24,13 +23,9 @@ const Name = "inbox"
 
 // Fixed values.
 const (
-	// deliveryAckWait is how long a message brought into a turn waits for the
-	// hook to report it delivered before it counts as unread again.
-	deliveryAckWait = 30 * time.Second
 	// turnTextPerMessage is the most of one message's body a turn's text
-	// carries; turnTextMax bounds all the inbox brings into a turn.
+	// carries; api.TurnTextMax bounds all the inbox brings into a turn.
 	turnTextPerMessage = 1500
-	turnTextMax        = hooktext.TurnTextMax
 	// startMessagesTextMax is the share of the session-start text the
 	// messages get: what is left of the whole answer after the events'
 	// share and the headroom for the session's address and title lines.

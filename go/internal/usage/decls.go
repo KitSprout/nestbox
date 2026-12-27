@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/claudecli"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -14,23 +16,16 @@ const Name = "usage"
 
 // Fixed values.
 const (
-	// readTimeout is the limit of one usage read; Claude Code's own start is
-	// bounded by the same value inside claudecli.
-	readTimeout = 20 * time.Second
 	// reuseWithin is how old a successful or rate-limited read may be to
 	// answer a direct query instead of a new read.
 	reuseWithin = 30 * time.Second
 	// intervalFloor is the smallest recording interval.
 	intervalFloor = 5 * time.Minute
-	// historyRows is the number of rows usage_history returns without a limit;
-	// historyMaxRows is the largest limit.
-	historyRows    = 50
-	historyMaxRows = 500
 	// capWindow is the span the per-session cap counts reads over.
 	capWindow = time.Hour
 	// workerTimeout bounds the worker of one read: the account check, then the
 	// read itself, each limited by Claude Code's own command limits.
-	workerTimeout = readTimeout + 40*time.Second
+	workerTimeout = claudecli.UsageReadTimeout + 40*time.Second
 	// schema is the version of every structured reply.
 	schema = 1
 )
@@ -181,7 +176,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Name: "until", Value: "time", Doc: "only readings up to this time or this long ago"},
 				{Name: "kind", Value: "kind", Doc: "only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped"},
 				{Name: "login", Value: "login", Doc: "only this login, by the first digits of its id"}},
-			List: &decl.List{Rows: "records", Key: "id", Limit: historyRows, LimitArg: true, Empty: "No usage records.",
+			List: &decl.List{Rows: "records", Key: "id", Limit: coredecl.ListRows, LimitArg: true, Empty: "No usage records.",
 				EmptyBecause: []decl.EmptyReason{{Member: "recording.on", Value: "false",
 					Line: "No usage records: recording is off; usage.record turns it on."}},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "READ AT", Field: "read_at", Time: true},

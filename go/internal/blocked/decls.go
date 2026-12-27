@@ -17,10 +17,8 @@ const Name = "blocked"
 const (
 	// capEventInterval is how seldom the event of the total cap is recorded.
 	capEventInterval = 24 * time.Hour
-	// listRows is the number of rows a list returns when no limit is given;
-	// listMaxRows is a tool's largest limit.
-	listRows    = 30
-	listMaxRows = 500
+	// listRows is the number of rows a list returns when no limit is given.
+	listRows = 30
 	// schema is the version of every structured reply.
 	schema = 1
 	// idPrefix starts the id of a kept item.

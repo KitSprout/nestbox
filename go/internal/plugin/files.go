@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
@@ -34,8 +35,8 @@ const (
 
 // Claude Code's limits on a hook entry, in seconds.
 const (
-	hookTimeoutSeconds             = 5
-	hookTimeoutSessionStartSeconds = 10
+	hookTimeoutSeconds             = int(api.HookTimeout / time.Second)
+	hookTimeoutSessionStartSeconds = int(api.HookTimeoutSessionStart / time.Second)
 )
 
 // Modes of what the plugin writes: the plugin folder holds only text Claude
@@ -230,7 +231,3 @@ func InPlace(dir, exe, version string) bool {
 	}
 	return true
 }
-
-// hookTimeout is Claude Code's limit on a hook entry, which the self-test
-// is held to as well.
-const hookTimeout = hookTimeoutSeconds * time.Second

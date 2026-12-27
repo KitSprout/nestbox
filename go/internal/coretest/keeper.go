@@ -80,9 +80,6 @@ type fakeOutput struct {
 	runs           []ipc.OutputRun
 }
 
-// outputRunsKept is how many recent runs the keeper's output reply marks.
-const outputRunsKept = 4
-
 // fakeSup is one folder's supervisor, as the keeper has one: it exists from
 // the folder's first spec for the keeper's lifetime.
 type fakeSup struct {
@@ -496,8 +493,8 @@ func (k *FakeKeeper) launch(s *fakeSup) {
 	s.pid = k.nextPID
 	o := k.output(s.folder)
 	o.runs = append(o.runs, ipc.OutputRun{PID: s.pid, Stdout: len(o.stdout), Stderr: len(o.stderr)})
-	if len(o.runs) > outputRunsKept {
-		o.runs = o.runs[len(o.runs)-outputRunsKept:]
+	if len(o.runs) > ipc.OutputRunsKept {
+		o.runs = o.runs[len(o.runs)-ipc.OutputRunsKept:]
 	}
 	k.emit(s, ipc.StateRunning, nil)
 }

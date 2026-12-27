@@ -27,8 +27,6 @@ const (
 	// reasonAlreadyServed is the status' reason of an entry Claude Code
 	// refuses for some minutes, after its way of starting changed.
 	reasonAlreadyServed = "already_served"
-	// refusedWait is how long install waits for that to end.
-	refusedWait = 15 * time.Minute
 )
 
 // statusView is what install reads of the status: the version of the running
@@ -130,7 +128,7 @@ func runEntry(ctx context.Context, st *state) error {
 				refused = st.cfg.Clock.Now()
 				fmt.Fprintf(st.warn, "The entry is %s; this takes about five minutes, once.\n", seen)
 			}
-			if st.cfg.Clock.Now().Sub(refused) < refusedWait {
+			if st.cfg.Clock.Now().Sub(refused) < api.ServedMax {
 				// It comes back by itself: the wait begins when this ends.
 				last = seen
 				if clock.Sleep(kctx, st.cfg.Clock, entryPollInterval) == nil {

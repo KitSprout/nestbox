@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -40,17 +41,12 @@ import (
 const Name = "claudever"
 
 const (
-	// onlineWait is how long a switched service has to come online.
-	onlineWait = 3 * time.Minute
 	// silentRunsRepair is how many runs in a row with nothing in the debug
 	// log start a check of the executable's content.
 	silentRunsRepair = 3
 	// executableCheckInterval is the time between checks of each launch
 	// spec's executable.
 	executableCheckInterval = 30 * time.Second
-	// repairCheckInterval is the time between tries of a repair that found
-	// nothing usable.
-	repairCheckInterval = time.Hour
 )
 
 // The waiting actions' callbacks and the restart reasons.
@@ -810,10 +806,10 @@ func defaultClaude(c core.Core, exe string) (claudecli.Claude, error) {
 	return claudecli.New(exe, env, c.Clock(), c.Log())
 }
 
-// scaledOnlineWait is onlineWait at the module's timer scale.
+// scaledOnlineWait is api.OnlineWait at the module's timer scale.
 func (m *Module) scaledOnlineWait() time.Duration {
 	if m.scale > 0 {
-		return time.Duration(float64(onlineWait) * m.scale)
+		return time.Duration(float64(api.OnlineWait) * m.scale)
 	}
-	return onlineWait
+	return api.OnlineWait
 }

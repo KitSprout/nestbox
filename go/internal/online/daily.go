@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
@@ -27,10 +28,6 @@ import (
 
 // Fixed values of the daily record.
 const (
-	// fixedHistoryRows is the number of rows a query returns without a
-	// limit; fixedHistoryMaxRows is the largest limit a tool call may give.
-	fixedHistoryRows    = 50
-	fixedHistoryMaxRows = 500
 	// dailyFlushInterval is how often the time passed is added to the rows.
 	dailyFlushInterval = time.Minute
 	// unseenAfter is the longest stretch between two looks that still counts
@@ -530,13 +527,13 @@ func (m *Module) historyOp(call *core.Call) {
 	}
 	// A session's tool call is cut at the default; a command gets every
 	// row and the command line cuts it.
-	limit := fixedHistoryRows
+	limit := coredecl.ListRows
 	switch {
 	case a.Limit == nil && call.Tool == "":
 		limit = 0
 	case a.Limit == nil:
-	case call.Tool != "" && (*a.Limit < 1 || *a.Limit > fixedHistoryMaxRows):
-		badArgs(call, "limit: must be from 1 to %d", fixedHistoryMaxRows)
+	case call.Tool != "" && (*a.Limit < 1 || *a.Limit > coredecl.ListMaxRows):
+		badArgs(call, "limit: must be from 1 to %d", coredecl.ListMaxRows)
 		return
 	case *a.Limit < 0:
 		badArgs(call, "limit: must be 0 or more")
@@ -621,7 +618,7 @@ func historyText(r HistoryReply) string {
 	}
 	out.Grid([]string{"DAY", "FOLDER", "RESTARTS", "UNPLANNED", "OFFLINE", "UNOBSERVED", "VERSIONS"}, rows)
 	if r.Truncated {
-		out.Line(0, 0, fmt.Sprintf("... %d more (raise limit, up to %d)", r.Total-len(r.Days), fixedHistoryMaxRows))
+		out.Line(0, 0, fmt.Sprintf("... %d more (raise limit, up to %d)", r.Total-len(r.Days), coredecl.ListMaxRows))
 	}
 	return b.String()
 }

@@ -19,9 +19,6 @@ const (
 	// settingsCompareInterval is how often nestbox's settings files are
 	// compared with their confirmed copies.
 	settingsCompareInterval = 5 * time.Second
-	// onlineWait is how long a service restarted with new start options has
-	// to come online before they fall back.
-	onlineWait = 3 * time.Minute
 	// fallbackTries is how many failed starts after a start-option change
 	// make the options fall back.
 	fallbackTries = 3

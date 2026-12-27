@@ -26,9 +26,9 @@ import (
 )
 
 // scheduleCheck arms the periodic check: one update.check_interval after
-// the last one (at once when none ran), releaseCheckRetry after a failed
-// one, and no sooner than checkWait while one runs. In off mode nothing is
-// armed.
+// the last one (at once when none ran), coredecl.ReleaseCheckRetry after a
+// failed one, and no sooner than checkWait while one runs. In off mode nothing
+// is armed.
 func (m *Module) scheduleCheck() {
 	if m.checkTimer != nil {
 		m.checkTimer.Stop()
@@ -42,7 +42,7 @@ func (m *Module) scheduleCheck() {
 	if !m.st.LastCheck.IsZero() {
 		at = m.st.LastCheck.Add(coredecl.KeyCheckInterval.Get(m.c.Settings()))
 		if m.st.Outcome == outcomeFailed || m.trialRefused {
-			if retry := m.st.LastCheck.Add(releaseCheckRetry); retry.Before(at) {
+			if retry := m.st.LastCheck.Add(coredecl.ReleaseCheckRetry); retry.Before(at) {
 				at = retry
 			}
 		}

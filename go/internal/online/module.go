@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/fsx"
 	"nestbox/internal/textfmt"
 	"runtime"
@@ -263,7 +264,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnSignal(signalConfigChange, core.Judge, func(core.Signal) { m.readSettings() }))
 	m.startDaily()
 	c.At(c.Now(), core.Observe, "online.probe", m.runProbe)
-	c.At(c.Now().Add(recheckInterval), core.Judge, "online.settings", m.settingsTick)
+	c.At(c.Now().Add(coredecl.RecheckInterval), core.Judge, "online.settings", m.settingsTick)
 	c.At(c.Now().Add(m.scaled(signalInterval)), core.Judge, "online.judge", m.tick)
 	return nil
 }
@@ -710,7 +711,7 @@ func (m *Module) judgeRunning(folder string, output []byte, dbg debugSignals) {
 	s := m.state(folder)
 	line, has := LastStatusLine(output)
 	in := inputs{Now: m.c.Now(), Started: s.started, Probe: m.probeState, Line: line, HasLine: has,
-		Connected: connectedOnce(output), Debug: dbg, Wait: m.scaled(onlineWait)}
+		Connected: connectedOnce(output), Debug: dbg, Wait: m.scaled(api.OnlineWait)}
 	j := judge(in)
 	switch {
 	case !j.Registered && servedLine(output) != "":
@@ -796,7 +797,7 @@ func (m *Module) noteRunLog(folder string, s *folderState, dbg debugSignals) {
 	case dbg.Readable && s.logRead != s.pid:
 		s.logRead = s.pid
 		m.c.Notify(core.NotifyServiceRunLog, core.ServiceRunLog{Folder: folder, PID: s.pid})
-	case !dbg.Readable && s.logTold != s.pid && m.c.Now().Sub(s.started) >= m.scaled(onlineWait):
+	case !dbg.Readable && s.logTold != s.pid && m.c.Now().Sub(s.started) >= m.scaled(api.OnlineWait):
 		s.logTold = s.pid
 		m.c.Notify(core.NotifyServiceRunLog, core.ServiceRunLog{Folder: folder, PID: s.pid, Silent: true})
 	}
@@ -1031,7 +1032,7 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 	switch {
 	case v.State == StateOnline:
 		s.refused = time.Time{}
-	case !s.refused.IsZero() && now.Sub(s.refused) < m.scaled(servedMax) && v.State != StateNeedsAction && len(m.c.Services().Holds(folder)) == 0 && j.Reason != reasonUnreachable &&
+	case !s.refused.IsZero() && now.Sub(s.refused) < m.scaled(api.ServedMax) && v.State != StateNeedsAction && len(m.c.Services().Holds(folder)) == 0 && j.Reason != reasonUnreachable &&
 		j.Reason != reasonStopped:
 		v = facts.Verdict{State: StateStarting, Reason: reasonAlreadyServed}
 	}
@@ -1404,7 +1405,7 @@ func (m *Module) recheck(folder string) {
 		s.needsDetail = m.rcOffSetting(folder)
 	}
 	if s.needs == reasonRCDisabled && s.needsDetail != "" {
-		return // held by a settings file: re-read every recheckInterval and on ConfigChange, no trial start
+		return // held by a settings file: re-read every coredecl.RecheckInterval and on ConfigChange, no trial start
 	}
 	if !m.c.Now().Before(s.trialAt) {
 		s.trial = true
@@ -1889,9 +1890,9 @@ const signalConfigChange = decl.HookConfigChange
 // from any settings level.
 const settingDisableRC = "disableRemoteControl"
 
-// settingsTick re-reads the settings files every recheckInterval.
+// settingsTick re-reads the settings files every coredecl.RecheckInterval.
 func (m *Module) settingsTick() {
-	defer m.c.At(m.c.Now().Add(recheckInterval), core.Judge, "online.settings", m.settingsTick)
+	defer m.c.At(m.c.Now().Add(coredecl.RecheckInterval), core.Judge, "online.settings", m.settingsTick)
 	m.readSettings()
 }
 

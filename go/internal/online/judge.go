@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core/facts"
 )
 
@@ -39,8 +40,6 @@ const (
 const (
 	// signalInterval is the time between judgements of each service.
 	signalInterval = 30 * time.Second
-	// onlineWait is how long a started service may take to register.
-	onlineWait = 3 * time.Minute
 	// failureLineWindow: a failure line this recent, with nothing after it
 	// that shows it is over, keeps a service from being online; it is also
 	// how old the newest heartbeat may be before the heartbeats count as stale.
@@ -54,13 +53,6 @@ const (
 	// trialStartInterval spaces the trial starts of a held folder whose
 	// cause shows only by starting.
 	trialStartInterval = 5 * time.Minute
-	// servedMax is how long a folder that Claude Code refuses as already
-	// served counts as starting. It lets a folder go within minutes; one
-	// refused for longer is served by something else, and counts as any other
-	// failed start.
-	servedMax = 15 * time.Minute
-	// recheckInterval spaces the re-reads of a held folder's cause.
-	recheckInterval = 60 * time.Second
 	// bootProbeRetryDelay and bootProbeRetries: a warden's first probe that
 	// fails is tried again this often, this many times, so a network that
 	// comes up seconds after boot is seen before the next regular probe.
@@ -94,7 +86,7 @@ type inputs struct {
 	// Connected: the run printed a connected status line at some point.
 	Connected bool
 	Debug     debugSignals
-	Wait      time.Duration // how long a started service may take to register; zero is onlineWait
+	Wait      time.Duration // how long a started service may take to register; zero is api.OnlineWait
 }
 
 // judgement is the verdict on one running service.
@@ -152,7 +144,7 @@ func disconnectedFor(text string) (time.Duration, bool) {
 // nor given up, no failure line still standing (debugSignals.LastFailure) is
 // younger than failureLineWindow, and, while the heartbeats are stale, none is
 // newer than every heartbeat. Stale heartbeats alone never make it offline. A run that has
-// not registered is starting for onlineWait, then down; unless nothing of its
+// not registered is starting for api.OnlineWait, then down; unless nothing of its
 // text can be read while the probe answers, when it is online and limited.
 func judge(in inputs) judgement {
 	registered := in.Debug.Registered || in.Connected || (in.HasLine && in.Line.Kind == KindConnected) ||
@@ -160,7 +152,7 @@ func judge(in inputs) judgement {
 	readable := in.HasLine || in.Debug.Readable
 	wait := in.Wait
 	if wait <= 0 {
-		wait = onlineWait
+		wait = api.OnlineWait
 	}
 	j := judgement{Registered: registered}
 	if in.Probe == probeFailed {

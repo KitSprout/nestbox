@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/whenidle"
@@ -152,7 +153,7 @@ func TestARestartOnAFolderHeldByAVariableThatIsStillSetKeepsTheHold(t *testing.T
 	f := newFixture(t, w)
 	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
-	f.h.Advance(onlineWait + signalInterval)
+	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateNeedsAction, reasonRCEnv)
 	var r RestartReply
 	f.h.Decode(f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: true}), &r)

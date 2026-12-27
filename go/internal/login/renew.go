@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
@@ -458,7 +459,7 @@ func (m *Module) finished(call *core.Call, r *renewal, out codeOut) {
 		m.judge(out.auth)
 	} else {
 		m.settle = true
-		m.arm(recheckInterval)
+		m.arm(coredecl.RecheckInterval)
 	}
 	reply := CodeReply{Outcome: out.outcome, Renewed: out.outcome == "renewed"}
 	switch out.outcome {

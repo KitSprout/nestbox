@@ -38,14 +38,9 @@ const Name = "selfupdate"
 
 // The fixed values of nestbox's own updates.
 const (
-	// releaseCheckRetry is the retry of an unfinished release check.
-	releaseCheckRetry = time.Hour
 	// checkWait is how long a check that falls due while one runs waits
 	// before it looks again.
 	checkWait = time.Minute
-	// repairCheckInterval is the time between checks of the executables the
-	// host relies on, and the retry of an unfinished repair.
-	repairCheckInterval = time.Hour
 	// repairRetryAfter is the retry of a repair whose download did not match.
 	repairRetryAfter = 24 * time.Hour
 	// trialUnknown is the trial time of a keeper that does not say when its
@@ -259,7 +254,7 @@ type Module struct {
 	run                  *run      // the update asked for last; nil when none was since the start
 	seq                  int       // counts the changes of run
 	followers            []*follower
-	trialRefused         bool // the keeper refused the last warden trial; the next check comes after releaseCheckRetry
+	trialRefused         bool // the keeper refused the last warden trial; the next check comes after coredecl.ReleaseCheckRetry
 	checkTimer           *core.Timer
 	warnTimer, waitTimer *core.Timer
 	warned               bool

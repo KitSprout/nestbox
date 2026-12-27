@@ -4,13 +4,10 @@ package hooktext
 
 import "strings"
 
-// TurnTextMax is the most characters a hook returns to the model, and
-// EventsTextMax the share of the session-start text the plugin gives to the
-// subscribed events. Both the plugin and the inbox build to these.
-const (
-	TurnTextMax   = 9000
-	EventsTextMax = 6000
-)
+// EventsTextMax is the share of the session-start text the plugin gives to the
+// subscribed events, of the api.TurnTextMax characters a hook returns to the
+// model. Both the plugin and the inbox build to these.
+const EventsTextMax = 6000
 
 // Request is what the contributors are asked: the hook event
 // ("SessionStart" or "UserPromptSubmit"), the folder and the session of

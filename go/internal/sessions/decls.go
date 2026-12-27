@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/history"
@@ -27,18 +28,8 @@ const (
 	// titleFirstWords: how much of the first message goes into the
 	// first-turn title, in characters.
 	titleFirstWords = 40
-	// searchRows is how many rows a session search gives without a
-	// limit; searchMaxRows is the largest limit a tool takes.
-	searchRows    = 30
-	searchMaxRows = 500
-	// resumeWindow: Claude Code resumes a session of a service run that
-	// ended up to this long ago; after it, such a session that has not
-	// come back is ended.
-	resumeWindow = 4 * time.Hour
-	// historyRows is how many rows the sessions history gives without a
-	// limit; historyMaxRows is the largest limit a tool takes.
-	historyRows    = 50
-	historyMaxRows = 500
+	// searchRows is how many rows a session search gives without a limit.
+	searchRows = 30
 )
 
 // Bounds of the spool and of the remembered signal ids.
@@ -336,7 +327,7 @@ func (*Module) Declare(d *decl.Decl) {
 		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "only this folder's sessions"},
 			{Name: "since", Value: "time", Doc: "only rows from this time or this long ago"},
 			{Name: "until", Value: "time", Doc: "only rows up to this time or this long ago"}},
-		List: &decl.List{Rows: "records", Key: "address", Limit: historyRows, LimitArg: true, Empty: "No sessions history.",
+		List: &decl.List{Rows: "records", Key: "address", Limit: coredecl.ListRows, LimitArg: true, Empty: "No sessions history.",
 			EmptyFiltered: "No sessions history matches.",
 			EmptyBecause: []decl.EmptyReason{{Member: "recording.on", Value: "false",
 				Line: "No sessions history: recording is off; sessions.history turns it on."}},

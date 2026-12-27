@@ -30,6 +30,8 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
+	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
@@ -144,7 +146,7 @@ func (m *Module) Start(c core.Core) error {
 			m.refreshLogin()
 		}
 	}))
-	c.At(c.Now().Add(recheckInterval), core.Observe, "launch_recheck", m.recheck)
+	c.At(c.Now().Add(coredecl.RecheckInterval), core.Observe, "launch_recheck", m.recheck)
 	m.readLogin()
 	return nil
 }
@@ -457,10 +459,7 @@ func (m *Module) record(folder string, content []byte) {
 // that order is then given again, since the core forgets it once a spec that
 // could not be built has been dealt with.
 func (m *Module) failed(folder string, st *fileState, err error, restart bool) {
-	wait := retryMax
-	if st.failed < len(retryBackoff) {
-		wait = retryBackoff[st.failed]
-	}
+	wait := confirm.RetryAfter(st.failed + 1)
 	if st.failed == 0 {
 		m.c.Log().WarnErr("launch.file", logx.Code(err, "service_file_failed"),
 			"a service settings file could not be written; the spec stays as it was and the step is tried again",
@@ -486,7 +485,7 @@ func (m *Module) failed(folder string, st *fileState, err error, restart bool) {
 // matter is recorded as a record that needs nothing, and the service restarts when its folder is idle: it
 // opens no new session with a file that changed after its start.
 func (m *Module) recheck() {
-	defer m.c.At(m.c.Now().Add(recheckInterval), core.Observe, "launch_recheck", m.recheck)
+	defer m.c.At(m.c.Now().Add(coredecl.RecheckInterval), core.Observe, "launch_recheck", m.recheck)
 	l := m.c.Layout()
 	for folder, st := range m.files {
 		if st.current == nil {

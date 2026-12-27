@@ -15,9 +15,6 @@ const Name = "resources"
 
 // Fixed values of this module.
 const (
-	// recheckInterval is how often free disk, free memory and the figures of
-	// each folder are read.
-	recheckInterval = 60 * time.Second
 	// sweepInterval is the time between sweeps of the logs and what is
 	// cleaned with them; one more runs at warden start.
 	sweepInterval = time.Hour

@@ -24,12 +24,6 @@ import (
 	"nestbox/internal/proc"
 )
 
-// Claude Code's limits on a hook entry, which the plugin's hook entries set.
-const (
-	hookTimeout             = 5 * time.Second
-	hookTimeoutSessionStart = 10 * time.Second
-)
-
 // ownDeadlineMargin keeps the program's own deadline below Claude Code's
 // limit, so it ends by itself (exit 1) before Claude Code would kill it.
 const ownDeadlineMargin = time.Second
@@ -37,10 +31,6 @@ const ownDeadlineMargin = time.Second
 // spoolReserve is the part of the own deadline kept back from the warden's
 // answer for spooling the signal when the answer does not come.
 const spoolReserve = time.Second
-
-// turnTextMax bounds the text a hook returns to the model; Claude Code saves
-// larger output to a file and shows only a preview.
-const turnTextMax = 9000
 
 // maxInput bounds the hook input sent to the warden; a larger input is sent
 // without its payload. It is well within one socket message (api.MaxMessage).
@@ -103,9 +93,9 @@ type Options struct {
 // limit for that event.
 func Deadline(event string) time.Duration {
 	if event == "SessionStart" {
-		return hookTimeoutSessionStart - ownDeadlineMargin
+		return api.HookTimeoutSessionStart - ownDeadlineMargin
 	}
-	return hookTimeout - ownDeadlineMargin
+	return api.HookTimeout - ownDeadlineMargin
 }
 
 // callBudget is the time the warden is given to answer within deadline d.
@@ -377,7 +367,7 @@ func writeOutput(w io.Writer, event string, t textReply) bool {
 	}
 	out := struct {
 		Specific specific `json:"hookSpecificOutput"`
-	}{specific{Name: event, Context: cutRunes(t.Context, turnTextMax), Title: t.Title}}
+	}{specific{Name: event, Context: cutRunes(t.Context, api.TurnTextMax), Title: t.Title}}
 	b, err := json.Marshal(out)
 	if err != nil {
 		return false

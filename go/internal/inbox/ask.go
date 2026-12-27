@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
@@ -139,7 +140,7 @@ func (m *Module) questionText(tx *store.Tx, folder, session, id string) (string,
 // answerText is what follows the answer "Bring it in": the text a turn of the
 // user's would have had, or that nothing is left.
 func (m *Module) answerText(tx *store.Tx, folder, session string) (string, error) {
-	text, err := m.compose(tx, folder, session, events.WhenTurn, turnTextMax, false)
+	text, err := m.compose(tx, folder, session, events.WhenTurn, api.TurnTextMax, false)
 	if err == nil && text == "" {
 		text = asking.Elsewhere
 	}
@@ -155,7 +156,7 @@ func (m *Module) deliveryText(tx *store.Tx, folder, session, id string) (string,
 	if !m.ask.Delivering(session, id) {
 		return asking.NoDelivery, nil
 	}
-	text, err := m.compose(tx, folder, session, events.WhenTurn, turnTextMax, true)
+	text, err := m.compose(tx, folder, session, events.WhenTurn, api.TurnTextMax, true)
 	if err != nil || text == "" {
 		return asking.NoDelivery, err
 	}

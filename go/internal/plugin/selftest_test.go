@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 )
@@ -136,13 +137,13 @@ func TestTheSelfTestIsHeldToTheLimitAndKillsWhatTheHookStarted(t *testing.T) {
 	dir := pluginWith(t, `sleep 30 & echo $! > `+fifo+"\nwait")
 	clk := clocktest.New(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
 	res := make(chan error, 1)
-	go func() { res <- selfTest(t.Context(), clk, nil, dir, hookTimeout) }()
+	go func() { res <- selfTest(t.Context(), clk, nil, dir, api.HookTimeout) }()
 	pid, err := os.ReadFile(fifo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	clk.BlockUntil(1) // the timer of the limit is made once the program runs
-	clk.Advance(hookTimeout - time.Second)
+	clk.Advance(api.HookTimeout - time.Second)
 	select {
 	case err := <-res:
 		t.Fatalf("ended before the limit: %v", err)
