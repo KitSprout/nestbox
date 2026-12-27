@@ -98,8 +98,8 @@ func dataSetSize(lay layout.Layout) (int64, error) {
 			size += fi.Size()
 		}
 	}
-	for _, p := range []string{lay.DB(), lay.DB() + "-wal"} {
-		if fi, err := os.Stat(p); err == nil {
+	for _, p := range []string{databasePath, databasePath + "-wal"} {
+		if fi, err := os.Stat(s.place(p)); err == nil {
 			size += fi.Size()
 		}
 	}

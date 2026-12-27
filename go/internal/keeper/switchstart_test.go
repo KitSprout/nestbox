@@ -864,6 +864,34 @@ func TestASwitchThatHadSucceededWithoutItsLink(t *testing.T) {
 	}
 }
 
+// A link that cannot be moved at the end of a switch is tried again, and the
+// switch has no result until it is.
+func TestTheLinkIsTriedAgainAtTheEnd(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	converted(t, l)
+	blocked := l.Bin() + ".switch"
+	if err := putFile(filepath.Join(blocked, "in the way"), ""); err != nil {
+		t.Fatal(err)
+	}
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { byInstall(j); handedOver(j) }))
+	h, _ := nextKeeper(t, l)
+	h.keeperHello()
+	h.sayHello("warden", switchTo)
+	h.waitRecord("switch.done", nil)
+	if j := readJournal(t, l); j.Stage != switchlog.StageDone || j.Result != nil {
+		t.Errorf("without its link: %+v", j)
+	}
+	if err := os.RemoveAll(blocked); err != nil {
+		t.Fatal(err)
+	}
+	h.untilResult()
+	h.waitResult(switchlog.OutcomeDone, switchlog.StageDone, "")
+	if got, _ := os.Readlink(l.Bin()); got != l.NestboxExe(switchTo) {
+		t.Errorf("bin/nestbox names %s", got)
+	}
+}
+
 // A process that cannot be handed on ends the keeper; the attempt counts.
 func TestAProcessThatCannotBeHandedOn(t *testing.T) {
 	t.Parallel()

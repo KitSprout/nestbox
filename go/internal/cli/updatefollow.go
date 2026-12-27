@@ -355,18 +355,20 @@ func (f *updateFollower) end(outcome, code, failure string, exit int) int {
 		f.r.Errf("The reply could not be shown: %v.", err)
 		return api.ExitError
 	}
-	if f.p.To != "" {
+	if f.p.To != "" || exit != api.ExitOK { // also one ended while the release was being read
 		n := out["nestbox"]
 		if n == nil {
 			n = map[string]any{}
 			out["nestbox"] = n
 		}
-		rests := f.p.Extensions
-		if len(rests) == 0 || string(rests) == "null" {
-			rests = json.RawMessage("[]")
-		}
-		n["to"], n["extensions"], n["interrupts"] = f.p.To, rests, append([]string{}, f.p.Interrupts...)
 		n["outcome"], n["code"] = outcome, code
+		if f.p.To != "" {
+			rests := f.p.Extensions
+			if len(rests) == 0 || string(rests) == "null" {
+				rests = json.RawMessage("[]")
+			}
+			n["to"], n["extensions"], n["interrupts"] = f.p.To, rests, append([]string{}, f.p.Interrupts...)
+		}
 	}
 	b, err := json.Marshal(out)
 	if err != nil {
