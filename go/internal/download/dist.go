@@ -1,4 +1,4 @@
-// Package claudedist obtains Claude Code versions: which version a release
+// Package download obtains Claude Code versions: which version a release
 // channel names, the version's signed manifest, the download of this
 // platform's executable with its limits, the check of what was downloaded,
 // and the folder of installed versions. Deciding which version to take, and
@@ -10,7 +10,7 @@
 // come from the pinned release key. Only a manifest that passed that check is
 // installed, and an executable appears in its version folder only after its
 // size and SHA-256 matched.
-package claudedist
+package download
 
 import (
 	"bytes"

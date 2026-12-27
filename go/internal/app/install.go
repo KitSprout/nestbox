@@ -14,10 +14,10 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/cli"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
+	"nestbox/internal/download"
 	"nestbox/internal/folders"
 	"nestbox/internal/plugin"
 	"nestbox/internal/proc"
@@ -218,7 +218,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	if err != nil {
 		return setup.Config{}, err
 	}
-	dist, err := claudedist.Official(lay, clk, nil)
+	dist, err := download.Official(lay, clk, nil)
 	if err != nil {
 		return setup.Config{}, err
 	}

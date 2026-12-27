@@ -29,8 +29,8 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/clock"
+	"nestbox/internal/download"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -100,7 +100,7 @@ type Config struct {
 	Log   *logx.Logger
 
 	Platform Platform
-	Dist     claudedist.Dist
+	Dist     download.Dist
 	// Claude returns the Claude Code at exe run with env; the real one is
 	// claudecli.New.
 	Claude func(exe string, env []string) (claudecli.Claude, error)

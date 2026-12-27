@@ -7,11 +7,11 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
+	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -113,14 +113,14 @@ type release struct {
 // readUpdateSettings reads autoUpdatesChannel ("latest" when absent or not
 // a channel Claude Code knows) and minimumVersion from the user settings.
 func readUpdateSettings(path string) (channel, minimum string, err error) {
-	channel = claudedist.ChannelLatest
+	channel = download.ChannelLatest
 	c, err := ccsettings.Read(ccsettings.File{Scope: ccsettings.User, Path: path})
 	if err != nil || !c.Exists {
 		return channel, "", err
 	}
 	if v, err := c.Get(pathChannel); err == nil {
 		var s string
-		if v.Present && json.Unmarshal(v.Raw, &s) == nil && (s == claudedist.ChannelLatest || s == claudedist.ChannelStable) {
+		if v.Present && json.Unmarshal(v.Raw, &s) == nil && (s == download.ChannelLatest || s == download.ChannelStable) {
 			channel = s
 		}
 	} else {
@@ -152,7 +152,7 @@ func (m *Module) check(requested bool) bool {
 		if err != nil {
 			// A file Claude Code itself cannot read either says nothing of
 			// the channel: the check goes on as without one.
-			r = release{Channel: claudedist.ChannelLatest, Unreadable: err}
+			r = release{Channel: download.ChannelLatest, Unreadable: err}
 		}
 		r.Version, err = dist.Channel(ctx, r.Channel)
 		return r, err

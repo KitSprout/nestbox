@@ -10,14 +10,14 @@ import (
 	"slices"
 	"time"
 
-	"nestbox/internal/claudedist"
-	"nestbox/internal/claudever/repair"
-	"nestbox/internal/claudever/rollout"
 	"nestbox/internal/core"
 	"nestbox/internal/core/whenidle"
+	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
+	"nestbox/internal/versions/claudever/repair"
+	"nestbox/internal/versions/claudever/rollout"
 )
 
 // repairs is the little a repair keeps between checks; the rest is read
@@ -122,14 +122,14 @@ func inspect(t target, deep bool) repair.Files {
 		return f
 	}
 	if f.Exists && f.Regular {
-		if sum, _, err := claudedist.FileSHA256(t.Exe); err == nil {
+		if sum, _, err := download.FileSHA256(t.Exe); err == nil {
 			f.Hashed, f.SHA = true, sum
 		}
 	}
 	if f.Hashed && f.SHA == t.Recorded && !f.Executable {
 		return f // only the permissions: the link is not needed
 	}
-	if sum, _, err := claudedist.FileSHA256(t.Link); err == nil {
+	if sum, _, err := download.FileSHA256(t.Link); err == nil {
 		f.LinkSHA = sum
 	}
 	return f
@@ -238,7 +238,7 @@ func (m *Module) fix(t target, step repair.Step) {
 }
 
 // fixFile carries out a repair step on the files; it runs in a worker.
-func fixFile(ctx context.Context, dist claudedist.Dist, t target, step repair.Step) error {
+func fixFile(ctx context.Context, dist download.Dist, t target, step repair.Step) error {
 	switch step {
 	case repair.Permissions:
 		return os.Chmod(t.Exe, 0o755)

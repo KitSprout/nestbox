@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/claudever/rollout"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
@@ -18,6 +17,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/versions/claudever/rollout"
 )
 
 func TestMain(m *testing.M) {

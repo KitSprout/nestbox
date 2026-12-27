@@ -16,12 +16,12 @@ import (
 	"slices"
 	"strings"
 
-	"nestbox/internal/claudever"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/claudever"
 )
 
 const (

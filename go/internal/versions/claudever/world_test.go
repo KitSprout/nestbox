@@ -10,12 +10,12 @@ import (
 	"testing"
 
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/download"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
@@ -191,8 +191,8 @@ func newEnv(t *testing.T, s setup) *env {
 			return f, nil
 		}
 	}
-	e.m = New(WithDist(func(c core.Core) (claudedist.Dist, error) {
-		return claudedist.New(e.site.Config(t, c.Layout(), platform, c.Clock(), c.Log()))
+	e.m = New(WithDist(func(c core.Core) (download.Dist, error) {
+		return download.New(e.site.Config(t, c.Layout(), platform, c.Clock(), c.Log()))
 	}), WithClaude(verify))
 	if s.folders == nil {
 		s.folders = []string{"a", "b"}

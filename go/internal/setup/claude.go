@@ -8,7 +8,7 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
+	"nestbox/internal/download"
 	"nestbox/internal/sysservice"
 )
 
@@ -35,7 +35,7 @@ func followedChannel(ctx context.Context, st *state) (string, error) {
 		return "", fmt.Errorf("the update channel cannot be read: %w", c.ParseErr)
 	}
 	if !c.Exists {
-		return claudedist.ChannelLatest, nil
+		return download.ChannelLatest, nil
 	}
 	var doc struct {
 		Channel *string `json:"autoUpdatesChannel"`
@@ -45,8 +45,8 @@ func followedChannel(ctx context.Context, st *state) (string, error) {
 	}
 	switch {
 	case doc.Channel == nil:
-		return claudedist.ChannelLatest, nil
-	case *doc.Channel == claudedist.ChannelLatest, *doc.Channel == claudedist.ChannelStable:
+		return download.ChannelLatest, nil
+	case *doc.Channel == download.ChannelLatest, *doc.Channel == download.ChannelStable:
 		return *doc.Channel, nil
 	}
 	return "", fmt.Errorf("autoUpdatesChannel in %s is %q, which is neither latest nor stable", c.File.Path, *doc.Channel)
@@ -95,7 +95,7 @@ func runClaude(ctx context.Context, st *state) error {
 	// recorded, so it never deletes this one in between.
 	var r claudeRecord
 	placed := false
-	_, err = st.cfg.Dist.InstallThen(ctx, m, func(inst claudedist.Installed) error {
+	_, err = st.cfg.Dist.InstallThen(ctx, m, func(inst download.Installed) error {
 		placed = true
 		c, err := st.cfg.Claude(inst.Exe, st.cfg.claudeEnv())
 		if err != nil {

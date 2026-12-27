@@ -15,8 +15,8 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/download"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
@@ -267,7 +267,7 @@ func newHost(t *testing.T, env layout.Env) *host {
 	site := fakerelease.NewClaude(t)
 	site.SetChannel("latest", claudeVersion)
 	site.AddVersion(t, claudeVersion, "linux-x64", []byte("#!/bin/sh\necho stand-in\n"))
-	dist, err := claudedist.New(site.Config(t, lay, "linux-x64", clk, nil))
+	dist, err := download.New(site.Config(t, lay, "linux-x64", clk, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

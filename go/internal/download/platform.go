@@ -1,4 +1,4 @@
-package claudedist
+package download
 
 import (
 	"fmt"
