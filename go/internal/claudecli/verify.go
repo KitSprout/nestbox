@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"nestbox/internal/claudetext"
 )
 
 var (
@@ -21,7 +23,7 @@ var (
 // Verified is what the verification of an executable learned.
 type Verified struct {
 	Version Version
-	Help    Help
+	Help    claudetext.Help
 }
 
 // Verify runs the background verification of a version without opening a
@@ -73,17 +75,15 @@ func (c *CLI) checkAuthFormat(ctx context.Context) error {
 		return err
 	}
 	if res.code != 0 && res.code != 1 {
-		return fmt.Errorf("auth status --json exited %d: %s", res.code, firstLine(res.stderr))
+		return fmt.Errorf("auth status --json exited %d: %s", res.code, claudetext.FirstLine(res.stderr))
 	}
-	doc, err := jsonObject(res.stdout)
-	if err != nil {
-		return fmt.Errorf("auth status --json: %w", err)
-	}
-	loggedIn, ok := boolField(doc, "loggedIn")
-	if !ok {
+	l, err := claudetext.ParseLogin(res.stdout)
+	switch {
+	case errors.Is(err, claudetext.ErrNoLoggedIn):
 		return errors.New("auth status --json has no boolean loggedIn")
-	}
-	if _, ok := stringField(doc, "authMethod"); loggedIn && !ok {
+	case err != nil:
+		return fmt.Errorf("auth status --json: %w", err)
+	case l.LoggedIn && !l.HasMethod:
 		return errors.New("auth status --json of a logged-in account has no authMethod")
 	}
 	return nil

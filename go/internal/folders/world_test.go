@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
@@ -93,8 +93,8 @@ func (o onlineModule) Start(c core.Core) error {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	return newWorldAsking(t, func(context.Context, string, []string, string) (claudecli.Trust, error) {
-		return claudecli.Trust{}, errors.New("unknown command")
+	return newWorldAsking(t, func(context.Context, string, []string, string) (claudetext.Trust, error) {
+		return claudetext.Trust{}, errors.New("unknown command")
 	})
 }
 

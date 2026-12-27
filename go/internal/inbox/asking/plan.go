@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 )
@@ -243,7 +243,7 @@ type world struct {
 	retry time.Duration
 	// open are Claude Code's own records of the sessions, by local id; nil when
 	// they were not read, and the plan then says whether it needs them.
-	open map[string]claudecli.OpenSession
+	open map[string]claudetext.OpenSession
 	// takes: a session of the folder in the mode takes a line and can ask.
 	takes func(folder, mode string) bool
 }
@@ -282,7 +282,7 @@ func (w world) plan(f folderPlan) (q *question, look time.Time, needs bool) {
 			return nil, time.Time{}, true
 		case w.now.Sub(t.Signalled) < w.retry:
 			return nil, w.now.Add(w.retry), false // just resumed: its box may not be back yet
-		case w.open[t.LocalID].Status != claudecli.SessionIdle:
+		case w.open[t.LocalID].Status != claudetext.SessionIdle:
 			return nil, w.now.Add(standingLook), false
 		}
 		lost[r.session] = true
@@ -334,7 +334,7 @@ func (w world) pick(f folderPlan, m Message, lost map[string]bool, at func(time.
 	}
 	able = slices.DeleteFunc(able, func(t core.Talk) bool {
 		o := w.open[t.LocalID]
-		return !t.Idle && !lost[t.ID] || o.Status != claudecli.SessionIdle || o.Socket == ""
+		return !t.Idle && !lost[t.ID] || o.Status != claudetext.SessionIdle || o.Socket == ""
 	})
 	if len(able) == 0 {
 		at(w.now.Add(w.retry))
