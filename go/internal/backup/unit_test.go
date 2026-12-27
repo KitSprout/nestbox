@@ -301,11 +301,15 @@ func TestARestoreWithADamagedCopyWritesNothing(t *testing.T) {
 
 func TestTheScheduleIsDueOnceADayAndCatchesUp(t *testing.T) {
 	now := time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)
-	if !due(now, time.Time{}, 3, 30) || due(now, now.Add(-10*time.Minute), 3, 30) || !due(now, now.Add(-25*time.Hour), 3, 30) {
-		t.Fatal("due")
+	isDue := func(last time.Time) bool {
+		due, next := daily(3, 30).Due(time.Time{}, last, now, time.UTC)
+		if !next.Equal(time.Date(2026, 12, 3, 3, 30, 0, 0, time.UTC)) {
+			t.Errorf("next %s", next)
+		}
+		return !due.IsZero()
 	}
-	if n := nextSlot(now, 3, 30); !n.Equal(time.Date(2026, 12, 3, 3, 30, 0, 0, time.UTC)) {
-		t.Fatalf("next %s", n)
+	if !isDue(time.Time{}) || isDue(now.Add(-10*time.Minute)) || !isDue(now.Add(-25*time.Hour)) {
+		t.Fatal("due")
 	}
 	if _, _, err := parseSchedule("3:30"); err == nil {
 		t.Fatal("3:30 was read")

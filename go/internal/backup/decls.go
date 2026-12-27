@@ -102,6 +102,13 @@ CREATE TABLE backup_runs (
 	message TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX backup_runs_at ON backup_runs (at);`},
+	{Version: 2, SQL: `
+CREATE TABLE backup_state (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	destination TEXT NOT NULL,
+	schedule TEXT NOT NULL,
+	set_at INTEGER NOT NULL
+);`},
 }
 
 var limits = []decl.Limit{
@@ -167,7 +174,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Name: "folder", Value: "name", Doc: "restore this folder's sessions and memory"},
 				{Name: "to", Value: "path", Doc: "restore under this absolute path instead of the original place"}}},
 	)
-	d.Table("backup_runs")
+	d.Table("backup_runs", "backup_state")
 	d.Migration(migrations...)
 	d.Limit(limits...)
 }

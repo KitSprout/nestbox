@@ -30,7 +30,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   <!-- package table -->
   | Layer | Packages | May import | Until or planned |
   | --- | --- | --- | --- |
-  | foundation 1 | `clock`, `layout`, `decl`, `ipc`, `api`, `schedule` | none of the module | `schedule`: planned |
+  | foundation 1 | `clock`, `layout`, `decl`, `ipc`, `api`, `schedule` | none of the module | |
   | foundation 2 | `logx`, `docgen` | foundation 1 | |
   | foundation 3 | `fsx`, `proc` | foundation 1-2 | |
   | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `claudetext`, `textfmt`, `releases`, `download`, `switchlog` | foundation 1-3 | `claudetext`: planned |

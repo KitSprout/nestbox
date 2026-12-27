@@ -93,6 +93,87 @@ func TestAScheduleTimeMissedWhileTheWardenWasStoppedIsCaughtUpAtStart(t *testing
 	}
 }
 
+func TestADestinationSetExactlyAtTheScheduleTimeWaitsForTheNextDay(t *testing.T) {
+	w, h := newWorld(t)
+	d := dest(t, h)
+	w.settings(h, destSettings(h, d, 0), "")
+	h.Advance(23 * time.Hour)
+	if runs := runDirs(t, d); len(runs) != 0 {
+		t.Fatalf("runs before the next day's time: %v", runs)
+	}
+	h.Advance(time.Hour)
+	if runs := runDirs(t, d); len(runs) != 1 {
+		t.Fatalf("runs at the next day's time: %v", runs)
+	}
+}
+
+// The clock is set back half an hour after a backup. The next one comes within 24
+// hours awake, and so does each after it, whether the warden goes on or starts
+// again, right after the change and after the next backup; a start makes none.
+func TestAClockSetBackHoldsNoBackupUpAndARestartRepeatsNone(t *testing.T) {
+	const step = 30 * time.Minute
+	for _, back := range []time.Duration{5 * time.Second, 20 * time.Hour, 49 * time.Hour, 72 * time.Hour, 73 * time.Hour, 240 * time.Hour} {
+		for name, restarts := range map[string]bool{"goes on": false, "starts again": true} {
+			t.Run(back.String()+", "+name, func(t *testing.T) {
+				t.Parallel()
+				w := &world{t: t}
+				h := coretest.New(t, coretest.Options{Folders: []string{}, HostClock: true}, w, backup.New())
+				d := dest(t, h)
+				w.settings(h, destSettings(h, d, time.Hour), "")
+				made, waited := 1, time.Duration(0)
+				restart := func() {
+					if !restarts || made > 2 {
+						return
+					}
+					for range 3 {
+						h.Restart()
+						h.Settle()
+					}
+					if n := len(runDirs(t, d)); n != made {
+						t.Fatalf("%d backups after three restarts, %d before", n, made)
+					}
+				}
+				h.Advance(90 * time.Minute)
+				h.Clock.SetBack(back)
+				restart()
+				for range int(48 * time.Hour / step) {
+					h.Advance(step)
+					waited += step
+					if n := len(runDirs(t, d)); n != made {
+						made, waited = n, 0
+						restart()
+					}
+					if waited > 24*time.Hour {
+						t.Fatalf("no backup for %v awake, after %d", waited, made)
+					}
+				}
+				if made != 3 {
+					t.Errorf("%d backups in the 48 hours after the change, want 2", made-1)
+				}
+			})
+		}
+	}
+}
+
+func TestATimeMissedAfterAClockSetBackIsCaughtUpOnce(t *testing.T) {
+	w := &world{t: t}
+	h := coretest.New(t, coretest.Options{Folders: []string{}, HostClock: true}, w, backup.New())
+	d := dest(t, h)
+	w.settings(h, destSettings(h, d, time.Hour), "")
+	h.Advance(61 * time.Minute)
+	h.Clock.SetBack(240 * time.Hour)
+	h.Advance(24 * time.Hour)
+	h.W.Close()
+	h.Clock.Advance(24 * time.Hour)
+	for range 3 {
+		h.Restart()
+		h.Settle()
+	}
+	if runs := runDirs(t, d); len(runs) != 3 {
+		t.Fatalf("runs, one of them missed while the warden was stopped: %v", runs)
+	}
+}
+
 func TestAScheduleTimeThatComesDuringARetentionPassStillRunsTheBackup(t *testing.T) {
 	var h *coretest.Harness
 	var slot atomic.Pointer[time.Time]

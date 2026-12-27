@@ -505,25 +505,3 @@ func parseSchedule(s string) (hour, minute int, err error) {
 	}
 	return hour, minute, nil
 }
-
-// lastSlot is the latest scheduled time at or before now, in now's zone.
-func lastSlot(now time.Time, hour, minute int) time.Time {
-	slot := time.Date(now.Year(), now.Month(), now.Day(), hour, minute, 0, 0, now.Location())
-	if now.Before(slot) {
-		slot = time.Date(now.Year(), now.Month(), now.Day()-1, hour, minute, 0, 0, now.Location())
-	}
-	return slot
-}
-
-// nextSlot is the first scheduled time after now.
-func nextSlot(now time.Time, hour, minute int) time.Time {
-	s := lastSlot(now, hour, minute)
-	return time.Date(s.Year(), s.Month(), s.Day()+1, hour, minute, 0, 0, s.Location())
-}
-
-// due says whether the scheduled backup is due: the latest scheduled time
-// at or before now has no run at or after it. A host that was off at the
-// time catches up.
-func due(now, last time.Time, hour, minute int) bool {
-	return last.Before(lastSlot(now, hour, minute))
-}

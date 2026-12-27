@@ -315,6 +315,13 @@ func (o *older) asBefore(when string, want map[string]string) {
 func (o *older) prepare(change func(*switchlog.Journal)) *switchlog.Journal {
 	o.t.Helper()
 	lay := o.p.layout(o.home)
+	// Under this lock, as install and an update do it, the running warden's sweep
+	// does not take the version away before the journal names it.
+	release, err := fsx.LockWithin(context.Background(), realClock, lay.NestboxVersionsLock(), patience)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	defer release()
 	if _, err := os.Stat(lay.NestboxExe(newVersion)); err != nil {
 		if err := os.MkdirAll(lay.NestboxDir(newVersion), 0o755); err != nil {
 			o.t.Fatal(err)
