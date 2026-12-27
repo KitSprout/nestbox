@@ -248,6 +248,10 @@ func TestANewerVersionThatFailsBringsNoServiceBackBelowTheMinimum(t *testing.T) 
 	if open != 1 {
 		t.Fatalf("events %+v", e.EventsOf("claude_unavailable"))
 	}
+	if evs := e.EventsOf("version_rolled_back"); len(evs) != 1 ||
+		evs[0].What != "Claude Code 2.1.351 failed (not_online), and 2.1.338, used before, is below the minimum, so no service starts." {
+		t.Errorf("events %+v", evs)
+	}
 	e.publish("2.1.352")
 	e.updateNow()
 	e.Advance(2 * api.OnlineWait)
@@ -312,6 +316,12 @@ func TestBelowTheMinimumTheWardenChecksAtItsStartAndThenEveryHour(t *testing.T) 
 	e.publish("2.1.338")
 	e.Advance(time.Hour)
 	want("after a failed check", 3)
+	if got := e.m.stateWords(); got != "below the minimum" {
+		t.Errorf("the update list says %q", got)
+	}
+	if got := e.m.summary(); !strings.HasSuffix(got, " (below the minimum).") {
+		t.Errorf("the summary says %q", got)
+	}
 	e.publish(newV)
 	e.Advance(time.Hour)
 	want("after a check that found nothing newer", 4)

@@ -80,11 +80,13 @@ const (
 	formBelowMinimum = "below_minimum"
 	formUnrepaired   = "unrepaired"
 	formMoved        = "moved"
+	formNoReturn     = "no_return"
 )
 
 var (
 	codeRolledBack = events.Define("version_rolled_back", events.Record, events.PerFolder(), events.Brief("rolled back from {version}"),
 		events.Says("", "Claude Code {version} failed ({reason}); the services went back to {to}.", ""),
+		events.Says(formNoReturn, "Claude Code {version} failed ({reason}), and {to}, used before, is below the minimum, so no service starts.", ""),
 		events.Doc("A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update run tries it once more."))
 	codeSwitchDelayed = events.Define("version_switch_delayed", events.Action, events.PerFolder(), events.Brief("switch waiting"),
 		events.Says(waitsClaude, "Busy, so its switch to Claude Code {version} waits.", "If its work can stop, run 'nestbox restart {folder} --now' to switch now."),
@@ -750,7 +752,11 @@ func (m *Module) effect(e rollout.Effect) {
 			m.setVersion(e.Version, e.State, e.Reason)
 		}
 	case rollout.RolledBack:
-		c.Emit(codeRolledBack, events.Occurrence{Folder: e.Folder,
+		form := ""
+		if belowMinimum(m.active) {
+			form = formNoReturn
+		}
+		c.Emit(codeRolledBack, events.Occurrence{Folder: e.Folder, Form: form,
 			Fields: map[string]string{"version": e.Version, "reason": e.Reason, "to": m.active}})
 	case rollout.Delayed, rollout.Undelayed:
 		m.tellDelay(e.Folder)
