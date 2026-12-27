@@ -11,12 +11,12 @@ package files
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"os"
 	"strings"
 	"time"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/fsx"
 )
 
@@ -24,25 +24,6 @@ import (
 //
 //nestbox:fixed context_read_tail
 const contextReadTail = 1 << 20
-
-type transcriptLine struct {
-	Type        string    `json:"type"`
-	IsSidechain bool      `json:"isSidechain"`
-	Timestamp   time.Time `json:"timestamp"`
-	Message     struct {
-		Model string `json:"model"`
-		Usage *struct {
-			Input         int64 `json:"input_tokens"`
-			CacheCreation int64 `json:"cache_creation_input_tokens"`
-			CacheRead     int64 `json:"cache_read_input_tokens"`
-			// Writes, by the lifetime the request gave the cache.
-			Writes *struct {
-				Hour    int64 `json:"ephemeral_1h_input_tokens"`
-				Minutes int64 `json:"ephemeral_5m_input_tokens"`
-			} `json:"cache_creation"`
-		} `json:"usage"`
-	} `json:"message"`
-}
 
 // Figure is what a transcript's last main-thread model reply says; Model is
 // empty when the read found none.
@@ -54,20 +35,6 @@ type Figure struct {
 	// main-thread reply that wrote cache (one hour if it wrote any one-hour
 	// tokens, else five minutes); 0 when the read found no such reply.
 	CacheTTL time.Duration
-}
-
-// cacheTTL is the cache lifetime a reply's writes used; 0 when it wrote none.
-func (l *transcriptLine) cacheTTL() time.Duration {
-	w := l.Message.Usage.Writes
-	switch {
-	case w == nil:
-		return 0
-	case w.Hour > 0:
-		return time.Hour
-	case w.Minutes > 0:
-		return 5 * time.Minute
-	}
-	return 0
 }
 
 // LastContext reads the end of the transcript at path (at most
@@ -102,18 +69,14 @@ func LastContext(path string) (Figure, error) {
 	lines := bytes.Split(buf, []byte{'\n'})
 	var fig Figure
 	for i := len(lines) - 1; i >= 0; i-- {
-		var l transcriptLine
-		if len(bytes.TrimSpace(lines[i])) == 0 || json.Unmarshal(lines[i], &l) != nil {
-			continue
-		}
-		if l.Type != "assistant" || l.IsSidechain || l.Message.Usage == nil || l.Message.Model == "" || l.Message.Model == "<synthetic>" {
+		r, ok := claudetext.ParseReply(lines[i])
+		if !ok {
 			continue
 		}
 		if fig.Model == "" {
-			u := l.Message.Usage
-			fig = Figure{Used: u.Input + u.CacheCreation + u.CacheRead, Model: l.Message.Model, At: l.Timestamp}
+			fig = Figure{Used: r.Used, Model: r.Model, At: r.At}
 		}
-		if fig.CacheTTL = l.cacheTTL(); fig.CacheTTL > 0 {
+		if fig.CacheTTL = r.CacheTTL; fig.CacheTTL > 0 {
 			break
 		}
 	}

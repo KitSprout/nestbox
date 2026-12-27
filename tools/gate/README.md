@@ -32,9 +32,9 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | Layer | Packages | May import | Until or planned |
   | --- | --- | --- | --- |
   | foundation 1 | `clock`, `layout`, `decl`, `ipc`, `api`, `schedule` | none of the module | |
-  | foundation 2 | `logx`, `docgen` | foundation 1 | |
+  | foundation 2 | `logx`, `docgen`, `claudetext` | foundation 1 | |
   | foundation 3 | `fsx`, `proc` | foundation 1-2 | |
-  | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `claudetext`, `textfmt`, `releases`, `download`, `switchlog` | foundation 1-3 | `claudetext`: planned |
+  | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `textfmt`, `releases`, `download`, `switchlog` | foundation 1-3 | |
   | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | `claudecheck`: planned |
   | extension | `extension` | foundation 1-5 | until extensions run through the warden |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |

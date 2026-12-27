@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/layout"
 )
 
@@ -87,8 +88,8 @@ type asking struct {
 	err  error
 }
 
-func (a asking) WorkspaceTrust(context.Context, string) (claudecli.Trust, error) {
-	return claudecli.Trust{Root: a.root}, a.err
+func (a asking) WorkspaceTrust(context.Context, string) (claudetext.Trust, error) {
+	return claudetext.Trust{Root: a.root}, a.err
 }
 
 // Nobody is told of the entry's trust, so Claude Code's answer is taken only
