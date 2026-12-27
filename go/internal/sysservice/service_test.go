@@ -366,16 +366,16 @@ func TestACommandIsNotInTheTerminalsGroup(t *testing.T) {
 }
 
 // loginctl may ask for a password at the terminal, so it stays in the group of
-// the caller. A script stands in for it.
+// the caller. The shell stands in for it, under its name.
 func TestLoginctlStaysInTheCallersGroup(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "loginctl"), []byte("#!/bin/sh\necho \"$*\"; ps -o pgid= -p $$\n"), 0o755); err != nil {
+	if err := os.Symlink("/bin/sh", filepath.Join(dir, "loginctl")); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
-	out, err := RealRunner(context.Background(), "loginctl", "enable-linger", "someone")
+	out, err := RealRunner(context.Background(), "loginctl", "-c", `echo "$0"; ps -o pgid= -p $$`, "enable-linger")
 	f := strings.Fields(string(out))
-	if err != nil || len(f) != 3 || f[0] != "enable-linger" || f[2] != strconv.Itoa(syscall.Getpgrp()) {
+	if err != nil || len(f) != 2 || f[0] != "enable-linger" || f[1] != strconv.Itoa(syscall.Getpgrp()) {
 		t.Errorf("%q, %v; the caller's group is %d", out, err, syscall.Getpgrp())
 	}
 }
@@ -423,42 +423,29 @@ func TestACommandOfACallerThatHasStoppedIsNotStarted(t *testing.T) {
 	}
 }
 
-// asked is a manager whose commands are run for real, with a script that runs
-// body in the place of each: nothing else is in PATH. begun waits until a script
-// has said so with $begun.
-func asked(t *testing.T, env layout.Env, body string) (m *Manager, begun func()) {
+// asked is a manager whose commands are run for real, with the shell and body in
+// the place of each.
+func asked(t *testing.T, env layout.Env, body string) *Manager {
 	t.Helper()
-	home, bin := t.TempDir(), t.TempDir()
-	pipe := filepath.Join(bin, "begun")
-	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.OpenFile(pipe, os.O_RDWR, 0) // both ways, so that neither end waits for the other to open it
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { f.Close() })
-	for _, name := range []string{"launchctl", "systemctl", "s6-svstat"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nbegun='"+pipe+"'\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", bin)
+	home := t.TempDir()
 	l, err := layout.New(env, home, func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m, err = New(Config{Layout: l, Env: env, UID: 501, SystemDir: home, AccountHome: home}); err != nil {
+	m, err := New(Config{Layout: l, Env: env, UID: 501, SystemDir: home, AccountHome: home,
+		Run: func(ctx context.Context, _ string, _ ...string) ([]byte, error) {
+			return RealRunner(ctx, "/bin/sh", "-c", body)
+		}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	return m, func() { _, _ = f.Read(make([]byte, 1)) }
+	return m
 }
 
 // A question to the service manager that was cut off has no answer: it does not
 // say that the service is not loaded.
-//
-//gate:slow it starts many scripts written anew, which macOS checks first
 func TestAQuestionThatWasCutOffIsNotAnsweredWithNo(t *testing.T) {
+	t.Parallel()
 	questions := map[string]func(*Manager, context.Context) (bool, error){
 		"Running": func(m *Manager, ctx context.Context) (bool, error) { return m.Running(ctx) },
 		"OtherInstall": func(m *Manager, ctx context.Context) (bool, error) {
@@ -472,19 +459,26 @@ func TestAQuestionThatWasCutOffIsNotAnsweredWithNo(t *testing.T) {
 				continue // asks nobody
 			}
 			t.Run(fmt.Sprint(env, " ", name), func(t *testing.T) {
-				m, _ := asked(t, env, "exit 3")
-				if yes, err := ask(m, t.Context()); yes || err != nil {
+				t.Parallel()
+				if yes, err := ask(asked(t, env, "exit 3"), t.Context()); yes || err != nil {
 					t.Errorf("answered with a status: %v, %v", yes, err)
 				}
-				m, _ = asked(t, env, "kill -9 $$")
-				if _, err := ask(m, t.Context()); err == nil || !strings.Contains(err.Error(), "signal: killed") {
+				if _, err := ask(asked(t, env, "kill -9 $$"), t.Context()); err == nil || !strings.Contains(err.Error(), "signal: killed") {
 					t.Errorf("ended by a signal: %v", err)
 				}
-				m, begun := asked(t, env, `echo >"$begun"; exec /bin/sleep 60`)
+				pipe := filepath.Join(t.TempDir(), "begun")
+				if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				f, err := os.OpenFile(pipe, os.O_RDWR, 0) // both ways, so that neither end waits for the other to open it
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				go func() { begun(); cancel() }()
-				if _, err := ask(m, ctx); !errors.Is(err, context.Canceled) {
+				go func() { _, _ = f.Read(make([]byte, 1)); cancel() }()
+				if _, err := ask(asked(t, env, "echo >'"+pipe+"'; exec sleep 60"), ctx); !errors.Is(err, context.Canceled) {
 					t.Errorf("cancelled: %v", err)
 				}
 			})
@@ -536,12 +530,10 @@ func TestACancelledCommandEndsWithItsGroup(t *testing.T) {
 
 // What a command leaves running, with its output open, does not hold it up and is
 // no failure of it.
-//
-//gate:slow it waits out the time for which that output is read
 func TestACommandThatLeavesItsOutputOpenSucceeds(t *testing.T) {
 	t.Parallel()
 	began := clock.Real().Now()
-	out, err := RealRunner(context.Background(), "sh", "-c", "sleep 40 & echo $!")
+	out, err := runReal(context.Background(), 50*time.Millisecond, "sh", "-c", "sleep 40 & echo $!")
 	if took := clock.Real().Now().Sub(began); took > 20*time.Second {
 		t.Errorf("it took %s", took)
 	}
