@@ -174,7 +174,8 @@ func Run(ctx context.Context, cfg Config) error {
 	// start the warden, wait for its desired state, then start services. The
 	// journal is only looked at here for the state's file; settleSwitch says
 	// what cannot be read.
-	j, _ := switchlog.Read(k.cfg.Layout.SwitchJournal())
+	j, err := switchlog.Read(k.cfg.Layout.SwitchJournal())
+	k.sw.blind = switchlog.ForNow(err)
 	k.open(j)
 	defer k.stopTrialWatchdog()
 	k.settleSwitch()
@@ -201,12 +202,21 @@ func (k *keeper) startAsUsual() {
 	// A new keeper's trial, counted or ended, before the warden's choice
 	// (keepertrial.go); a keeper whose version is not its trial's ends here.
 	if err := k.settleKeeperTrial(); err != nil {
-		k.leave = func(context.Context) error { return err }
+		k.leave = func(context.Context) error { k.stopStarted(); return err }
 		return
 	}
 	k.startTrialWatchdog()
 	k.startFirstWarden() // the known-good warden, or a trial's next start (upgrade.go)
 	k.armWardenWait()
+}
+
+// stopStarted stops the services that a keeper with no warden has started while
+// the journal could not be read, before its process ends or becomes another
+// program.
+func (k *keeper) stopStarted() {
+	if len(k.sups) > 0 {
+		k.stopAll()
+	}
 }
 
 // armWardenWait begins the wait for the warden's desired state, after which the

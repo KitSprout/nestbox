@@ -237,6 +237,9 @@ func (st *state) dropBefore(version string) {
 func (st *state) settlePrograms() {
 	versions, _ := os.ReadDir(st.cfg.Layout.NestboxVersions())
 	j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+	if switchlog.ForNow(err) {
+		return // the next install looks
+	}
 	for _, v := range versions {
 		keeps := st.keptOf(v.Name())
 		if len(keeps) == 0 {

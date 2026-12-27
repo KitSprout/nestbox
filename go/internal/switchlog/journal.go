@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
@@ -214,9 +216,30 @@ func NewID(now time.Time, to string) string { return "sw-" + stamp(now) + "-" + 
 // first written at now.
 func NewSet(now time.Time, from string) string { return setPrefix + stamp(now) + "-" + from }
 
+// unread is a journal that is there and that the system did not let be read.
+type unread struct{ why error }
+
+func (e unread) Error() string {
+	return "the journal of the last switch of versions cannot be read for now: " + e.why.Error()
+}
+
+func (e unread) Unwrap() error { return e.why }
+
+// ForNow says whether Read failed with err because the journal is there and
+// could not be read, for want of permission say or by an error of the disk: what
+// it holds is not known, and it stays where it is. Any other error is one of
+// what it holds.
+func ForNow(err error) bool {
+	var u unread
+	return errors.As(err, &u)
+}
+
 // Read reads the journal at path; nil without an error when there is none.
 func Read(path string) (*Journal, error) {
 	b, ok, err := fsx.ReadIfExists(path)
+	if err != nil && !errors.Is(err, syscall.EISDIR) { // a folder in its place holds no journal
+		return nil, unread{err}
+	}
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -371,6 +394,33 @@ func Current(path string) *Journal {
 		}
 	}
 	return j
+}
+
+// Away says why no warden answers, as far as the journal at path tells: the
+// host goes to another version, or the journal cannot be read for now, and until
+// it can no warden starts. It is "" when the journal tells neither.
+func Away(path string) string {
+	if j := Current(path); j != nil {
+		return api.Updating(j.To, j.Stage)
+	}
+	if _, err := Read(path); ForNow(err) {
+		return err.Error()
+	}
+	return ""
+}
+
+// Risk is the switch that may still put the stored data back, by which what is
+// written into it now would be lost; nil when there is none. The error says that
+// it cannot be told for now (ForNow).
+func Risk(path string) (*Journal, error) {
+	j, err := Read(path)
+	if ForNow(err) {
+		return nil, err
+	}
+	if err != nil || !j.AtRisk() {
+		return nil, nil
+	}
+	return j, nil
 }
 
 // Exe is the executable of version in the data location, "" for a version

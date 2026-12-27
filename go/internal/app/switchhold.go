@@ -27,7 +27,10 @@ func holdStoredData(ctx context.Context, lay layout.Layout) (release func(), err
 }
 
 func holdWith(lay layout.Layout, lock func() (func(), error)) (release func(), err error) {
-	started := startedByConversion(lay)
+	started, err := startedByConversion(lay)
+	if err != nil {
+		return nil, err
+	}
 	if started == "" {
 		return func() {}, nil
 	}
@@ -35,9 +38,13 @@ func holdWith(lay layout.Layout, lock func() (func(), error)) (release func(), e
 	if err != nil {
 		return nil, err
 	}
-	if startedByConversion(lay) != started {
+	now, err := startedByConversion(lay)
+	if err == nil && now != started {
+		err = errSwitchOver
+	}
+	if err != nil {
 		free()
-		return nil, errSwitchOver
+		return nil, err
 	}
 	done := make(chan struct{})
 	go endOrphan(clock.Real(), done, os.Getppid, orphanLimit, func() { os.Exit(1) })
@@ -79,12 +86,15 @@ func endOrphan(clk clock.Clock, done <-chan struct{}, parent func() int, limit t
 }
 
 // startedByConversion is the switch, by its id, that is at its start with the
-// stored data converted; "" for none. A journal that cannot be read names none:
-// no copy is put back by it.
-func startedByConversion(lay layout.Layout) string {
+// stored data converted; "" for none. A damaged journal names none: no copy is
+// put back by it. The error is that it cannot be read for now.
+func startedByConversion(lay layout.Layout) (string, error) {
 	j, err := switchlog.Read(lay.SwitchJournal())
-	if err != nil || !j.UnderWay() || j.Stage != switchlog.StageStart || !j.Converts() {
-		return ""
+	if switchlog.ForNow(err) {
+		return "", err
 	}
-	return j.ID
+	if err != nil || !j.UnderWay() || j.Stage != switchlog.StageStart || !j.Converts() {
+		return "", nil
+	}
+	return j.ID, nil
 }

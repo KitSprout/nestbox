@@ -882,6 +882,108 @@ func TestAJournalThatCannotBeRead(t *testing.T) {
 	}
 }
 
+// A journal that cannot be read for the moment stays where it is: no warden
+// starts, since the data may be half converted, the services do after the usual
+// wait, and the switch is settled as soon as the journal can be read.
+func TestAJournalThatCannotBeReadForTheMoment(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+	halfConverted(t, l, false)
+	unreadable(t, l)
+	h, _ := switchKeeper(t, l, harnessVersion, "")
+	for n := range 3 {
+		h.waitRecords("switch.journal", n+1)
+		h.waitWaiters(2, "the next try and the desired state")
+		h.clk.Advance(h.retry(n))
+	}
+	h.waitWaiters(2, "the next try and the desired state")
+	h.clk.Advance(keeperWardenWait)
+	h.waitRecord("service.start", nil)
+	h.noWarden("with a journal that cannot be read")
+	h.waitRecords("switch.journal", 5)
+	h.waitWaiters(1, "the next try")
+	h.clk.Advance(h.retry(9))
+	h.waitRecords("switch.journal", 6)
+	h.waitWaiters(1, "the next try")
+	if n := len(h.findRecords("keeper.fallback", nil)); n != 1 {
+		t.Errorf("the services were started %d times", n)
+	}
+	if _, err := os.Lstat(l.SwitchJournal() + ".unreadable"); err == nil {
+		t.Fatal("the journal was moved aside")
+	}
+	if err := os.Remove(l.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.Stage, j.Driver = switchlog.StageConvert, goneDriver() }))
+	h.untilResult()
+	h.waitResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeCutOff)
+	h.hello()
+	if a := h.waitState("a", ipc.StateRunning); a.Restarts != 0 {
+		t.Errorf("the service was started again: %+v", a)
+	}
+	wantData(t, l, dataBefore)
+}
+
+// Which file has the state is known by the journal alone: the state is opened
+// again once that can be read.
+func TestTheStateIsOpenedAgainOnceTheJournalCanBeRead(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	converted(t, l)
+	if err := putFile(l.KeeperState(), olderState); err != nil {
+		t.Fatal(err)
+	}
+	writeState(t, l, State{Desired: Desired{Disabled: []string{"stale"}}})
+	unreadable(t, l)
+	h, _ := nextKeeper(t, l)
+	h.waitRecords("switch.journal", 2) // the first try again comes at once
+	h.waitWaiters(2, "the next try and the desired state")
+	if err := os.Remove(l.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { handedOver(j); j.From = "0.4.1" }))
+	h.clk.Advance(h.retry(1))
+	h.keeperHello()
+	if st := readState(t, l); !slices.Equal(st.Desired.Disabled, []string{"api"}) {
+		t.Errorf("the state: %+v", st.Desired)
+	}
+}
+
+// The services that started meanwhile end before the process goes to the
+// version that bin/nestbox names, whose keeper starts its own.
+func TestNoServiceIsLeftWhereADamagedJournalSendsTheProcessBack(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+	converted(t, l)
+	unreadable(t, l)
+	h, execs := switchKeeper(t, l, switchTo, l.NestboxExe(switchTo))
+	h.waitRecords("switch.journal", 2)
+	h.waitWaiters(2, "the next try and the desired state")
+	h.clk.Advance(keeperWardenWait)
+	eventually(t, "the service", func() bool { st, _ := loadState(l.KeeperFile()); return st.Services["a"].PID != 0 })
+	a := readState(t, l).Services["a"]
+	if err := errors.Join(os.Remove(l.SwitchJournal()), putFile(l.SwitchJournal(), "{")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the way back", func() bool { h.clk.Advance(h.retry(9)); return len(execs) > 0 })
+	c := h.waitExec(execs, ownExe(t))
+	if proc.Alive(sysProcs, a.PID, a.Start) || len(c.state.Services) != 0 {
+		t.Errorf("left at the hand-over: %+v, alive %v", c.state.Services, proc.Alive(sysProcs, a.PID, a.Start))
+	}
+}
+
+// unreadable puts a journal in its place that no user can read: a link to
+// itself.
+func unreadable(t *testing.T, l layout.Layout) {
+	t.Helper()
+	if err := errors.Join(os.MkdirAll(filepath.Dir(l.SwitchJournal()), 0o700), os.RemoveAll(l.SwitchJournal()),
+		os.Symlink(l.SwitchJournal(), l.SwitchJournal())); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // An install whose target cannot be started leaves the links as they were: the
 // version before starts again by bin/nestbox and puts the data back.
 func TestTheLinksStayWhenTheTargetIsRefused(t *testing.T) {

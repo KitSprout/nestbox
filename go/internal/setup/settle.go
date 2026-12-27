@@ -50,6 +50,9 @@ func (e *switchRuns) Error() string {
 func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journal, err error) {
 	lay := st.cfg.Layout
 	j, err := switchlog.Read(lay.SwitchJournal())
+	if switchlog.ForNow(err) {
+		return nil, fmt.Errorf("nothing was changed: %w; make the file readable, then run the command again", err)
+	}
 	if err != nil {
 		// Damaged or of a later version: nothing can be settled by it. The
 		// numbers of the stored forms keep this version from data it does not

@@ -68,8 +68,8 @@ func Open(r *console.Run, args []string) int {
 	}
 	if !up {
 		why := "nestbox is not running or does not answer"
-		if j := switchlog.Current(r.Env.Layout.SwitchJournal()); j != nil {
-			why = api.Updating(j.To, j.Stage)
+		if away := switchlog.Away(r.Env.Layout.SwitchJournal()); away != "" {
+			why = away
 		}
 		r.ErrOut.Diagnostic("warning", why+"; Claude Code opens without it.")
 	}

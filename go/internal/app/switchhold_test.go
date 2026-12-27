@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
@@ -94,6 +95,24 @@ func TestAWardenThatComesAfterTheReturnOfTheDataEnds(t *testing.T) {
 	})
 	if !errors.Is(err, errSwitchOver) || locked(t, lay) {
 		t.Errorf("it gave %v; still held: %v", err, locked(t, lay))
+	}
+}
+
+// A warden that cannot be told what the switch does opens nothing.
+func TestAWardenEndsWhenTheJournalCannotBeRead(t *testing.T) {
+	t.Parallel()
+	lay := switchAt(t, switchlog.KindConversion, switchlog.StageStart, nil)
+	hide := func() {
+		if err := errors.Join(os.Remove(lay.SwitchJournal()), os.Symlink(lay.SwitchJournal(), lay.SwitchJournal())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := holdWith(lay, func() (func(), error) { hide(); return switchlog.Lock(context.Background(), clock.Real(), lay) })
+	if !switchlog.ForNow(err) || locked(t, lay) {
+		t.Errorf("while it waited: %v; still held: %v", err, locked(t, lay))
+	}
+	if _, err := holdStoredData(context.Background(), lay); !switchlog.ForNow(err) {
+		t.Errorf("from the start: %v", err)
 	}
 }
 

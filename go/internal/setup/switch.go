@@ -340,9 +340,11 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	defer release()
 	// Another install may have begun one meanwhile: of two the lock lets the
 	// first write its journal, and the second finds it here.
-	if now, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); err == nil && now.UnderWay() && now.ID != replaces {
-		runs := &switchRuns{now}
-		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeRunning, runs)
+	switch now, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); {
+	case switchlog.ForNow(err):
+		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeNotRecorded, err)
+	case err == nil && now.UnderWay() && now.ID != replaces:
+		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeRunning, &switchRuns{now})
 	}
 	st.say(switchlog.StageFetch, st.cfg.Version)
 	now := st.cfg.Clock.Now()

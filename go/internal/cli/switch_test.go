@@ -51,6 +51,7 @@ func runOn(t *testing.T, lay layout.Layout, c console.Client, args ...string) re
 	t.Helper()
 	d := coreLikeDecls()
 	d[0].Command(decl.Command{Name: "extensions remove", Kind: decl.CommandAction, Synopsis: "nestbox extensions remove <name>"},
+		decl.Command{Name: "plugin off", Kind: decl.CommandInstall, Synopsis: "nestbox plugin off"},
 		decl.Command{Name: "extensions check", Kind: decl.CommandQuery, Synopsis: "nestbox extensions check <folder>"})
 	var out, errb bytes.Buffer
 	code := Run(console.Env{Decls: d, Client: c, Stdout: &out, Stderr: &errb, Layout: lay, Terminal: true, Zone: time.UTC}, args)
@@ -79,6 +80,30 @@ func TestACommandThatFindsNoWardenSaysThatNestboxIsUpdating(t *testing.T) {
 		if strings.Contains(res.err, "updating") {
 			t.Errorf("%s: %+v", name, res)
 		}
+	}
+}
+
+// Nor is anything stored while it cannot be told whether a switch is under way.
+func TestNoCommandStoresAnythingWhileTheJournalCannotBeRead(t *testing.T) {
+	t.Parallel()
+	lay := coretest.TempLayout(t)
+	coretest.PlantUnreadableJournal(t, lay)
+	const why = "the journal of the last switch of versions cannot be read for now: open "
+	const says = "error: nothing is changed: " + why
+	if res := runOn(t, lay, downClient{}, "plugin", "off"); res.code != api.ExitWardenDown || !strings.HasPrefix(res.err, says) {
+		t.Errorf("%+v", res)
+	}
+	if res := runOn(t, lay, downClient{}, "extensions", "remove", "notes"); res.code == 0 || !strings.HasPrefix(res.err, says) {
+		t.Errorf("%+v", res)
+	}
+	// Whoever finds no warden is told the reason.
+	if res := runOn(t, lay, downClient{}, "changes"); res.code != api.ExitWardenDown || !strings.HasPrefix(res.err, "error: "+why) {
+		t.Errorf("%+v", res)
+	}
+	var out bytes.Buffer
+	Run(console.Env{Decls: versionDecls(), Client: downClient{}, Stdout: &out, Stderr: &bytes.Buffer{}, Zone: time.UTC, Layout: lay, Version: "0.5.0"}, []string{"version"})
+	if !strings.HasPrefix(out.String(), "nestbox 0.5.0 ("+why) {
+		t.Errorf("version: %q", out.String())
 	}
 }
 
