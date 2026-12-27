@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/store"
 )
 
@@ -50,9 +51,9 @@ func (m *host) answering(lines ...string) {
 }
 
 // entryRecord is the recorded place, failing the test when there is none.
-func (m *host) entryRecord() EntryPlace {
+func (m *host) entryRecord() entryplace.Place {
 	m.t.Helper()
-	p, ok, err := RecordedEntry(m.lay, 1)
+	p, ok, err := entryplace.Recorded(m.lay, 1)
 	if err != nil || !ok {
 		m.t.Fatalf("no recorded entry place (%v): %v", err, m.rows(""))
 	}
@@ -71,7 +72,7 @@ func readText(t *testing.T, p string) string {
 func TestTheDefaultPlaceIsRecordedAsCreatedByNestbox(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
-	if _, ok, err := RecordedEntry(m.lay, 1); ok || err != nil {
+	if _, ok, err := entryplace.Recorded(m.lay, 1); ok || err != nil {
 		t.Fatalf("a place is recorded before install: %v %v", ok, err)
 	}
 	m.mustRun()
@@ -138,11 +139,11 @@ func TestAClaudeMDAlreadyThereIsOverwrittenOnlyOnYesAndARerunDoesNotAskAgain(t *
 		want     string // the file afterwards
 		recorded string
 	}{
-		{"yes", true, "y", testEntryText, claudeMDOverwritten},
-		{"YES in capitals", true, "YES", testEntryText, claudeMDOverwritten},
-		{"no", true, "n", "mine\n", claudeMDKept},
-		{"an empty answer is the default no", true, "", "mine\n", claudeMDKept},
-		{"no terminal", false, "y", "mine\n", claudeMDKept},
+		{"yes", true, "y", testEntryText, entryplace.ClaudeMDOverwritten},
+		{"YES in capitals", true, "YES", testEntryText, entryplace.ClaudeMDOverwritten},
+		{"no", true, "n", "mine\n", entryplace.ClaudeMDKept},
+		{"an empty answer is the default no", true, "", "mine\n", entryplace.ClaudeMDKept},
+		{"no terminal", false, "y", "mine\n", entryplace.ClaudeMDKept},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -164,7 +165,7 @@ func TestAClaudeMDAlreadyThereIsOverwrittenOnlyOnYesAndARerunDoesNotAskAgain(t *
 			if strings.Contains(out, "not empty") {
 				t.Errorf("a folder with only its CLAUDE.md is said to be not empty:\n%s", out)
 			}
-			if c.recorded == claudeMDKept && strings.Count(out, "Kept your CLAUDE.md; the entry runs without nestbox's text.\n") != 1 {
+			if c.recorded == entryplace.ClaudeMDKept && strings.Count(out, "Kept your CLAUDE.md; the entry runs without nestbox's text.\n") != 1 {
 				t.Errorf("no one line saying the entry runs without nestbox's text:\n%s", out)
 			}
 			if got := m.entryRecord(); got.ClaudeMD != c.recorded {
@@ -172,7 +173,7 @@ func TestAClaudeMDAlreadyThereIsOverwrittenOnlyOnYesAndARerunDoesNotAskAgain(t *
 			}
 			// A rerun asks nothing and leaves the file, even answered otherwise.
 			m.answering("y")
-			if c.recorded == claudeMDOverwritten {
+			if c.recorded == entryplace.ClaudeMDOverwritten {
 				m.answering("n")
 			}
 			m.mustRun()
@@ -284,8 +285,8 @@ func TestAnInstallMadeBeforeThePlaceWasRecordedIsAtTheDefaultPlace(t *testing.T)
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
-	m.dropRows(rowEntryDir)
-	if _, ok, err := RecordedEntry(m.lay, 1); ok || err != nil {
+	m.dropRows(entryplace.RowEntryDir)
+	if _, ok, err := entryplace.Recorded(m.lay, 1); ok || err != nil {
 		t.Fatalf("still recorded: %v %v", ok, err)
 	}
 	m.cfg.Entry = place(t, nil)
@@ -331,7 +332,7 @@ func TestUninstallClearsThePlaceAndTakesBackTheTrustWrittenThere(t *testing.T) {
 	if m.trusted(real) {
 		t.Error("the trust written for the given place is still there")
 	}
-	if _, ok, _ := RecordedEntry(m.lay, 1); ok {
+	if _, ok, _ := entryplace.Recorded(m.lay, 1); ok {
 		t.Fatal("the place is still recorded after uninstall")
 	}
 	if !fileExists(dir) {
@@ -433,7 +434,7 @@ func TestAnEntryOfALostDatabaseKeepsItsPlace(t *testing.T) {
 		return takes()
 	}
 	m.mustRun()
-	if p, ok, err := RecordedEntry(m.lay, m.cfg.Reader); err != nil || !ok || p.Path != place {
+	if p, ok, err := entryplace.Recorded(m.lay, m.cfg.Reader); err != nil || !ok || p.Path != place {
 		t.Errorf("the entry is recorded at %+v, %v, %v", p, ok, err)
 	}
 	if fileExists(m.lay.DefaultEntry()) {

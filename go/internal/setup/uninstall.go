@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"nestbox/internal/ccsettings"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"nestbox/internal/ccsettings"
 	"nestbox/internal/fsx"
+	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
@@ -254,7 +255,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		text := "delete the data location " + lay.Data + " and the entry's working folder " + entry.Path + " (the records, settings, inbox and extensions go)"
 		if !entry.Created {
 			var own []string
-			for _, f := range ownEntryFiles(entry) {
+			for _, f := range entryplace.OwnFiles(entry) {
 				if fileThere(filepath.Join(entry.Path, f)) {
 					own = append(own, f)
 				}
@@ -272,7 +273,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		}
 		afterStop(text, func(context.Context) error {
 			st.rec.db.Close()
-			if err := errors.Join(os.RemoveAll(lay.Data), purgeEntry(entry)); err != nil {
+			if err := errors.Join(os.RemoveAll(lay.Data), entryplace.Purge(entry)); err != nil {
 				return err
 			}
 			if cfg.afterPurge != nil {
@@ -287,7 +288,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		afterStop("keep the data location "+lay.Data+" (records, settings, inbox), your folders' trust, the Claude Code settings "+
 			"written through nestbox and the login", func(ctx context.Context) error {
 			names := []string{stepSystemService, stepEntry, stepAnswers, stepShortcut, sysservice.SpecRow, rowAutostart, legacyBootAnswer, rowSetupComplete,
-				writtenConsent, writtenEntryTrst, rowEntryDir}
+				writtenConsent, writtenEntryTrst, entryplace.RowEntryDir}
 			for row := range mustList(ctx, st.rec, sysservice.BootFilePrefix) {
 				names = append(names, sysservice.BootFileRow(row))
 			}
