@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/schedule"
 	"nestbox/internal/settings"
 )
 
@@ -227,14 +228,11 @@ func timesOfDay(t map[string]any) ([]int, error) {
 	}
 	var out []int
 	for _, w := range list {
-		c, err := time.Parse("15:04", w)
+		minute, err := schedule.ReadTime(w)
 		if err != nil {
-			return nil, fmt.Errorf(`at %q is no time of day; write it as HH:MM, such as "09:00"`, w)
+			return nil, fmt.Errorf("at %w", err)
 		}
-		if c.Format("15:04") != w {
-			return nil, fmt.Errorf("at %q is no time of day; write it as %q", w, c.Format("15:04"))
-		}
-		out = append(out, c.Hour()*60+c.Minute())
+		out = append(out, minute)
 	}
 	slices.Sort(out)
 	return slices.Compact(out), nil
@@ -253,13 +251,7 @@ func (s Subscription) Moment(arrival time.Time, zone *time.Location) time.Time {
 	if s.Every <= 0 {
 		return arrival
 	}
-	local := arrival.In(zone)
-	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, zone)
-	for t := midnight; ; t = t.Add(s.Every) {
-		if !t.Before(arrival) {
-			return t
-		}
-	}
+	return schedule.Schedule{Every: s.Every, CatchUp: true}.First(arrival, zone)
 }
 
 // HeldUntil is when a subscription list lets in what arrived at arrival: for
@@ -272,29 +264,11 @@ func HeldUntil(subs []Subscription, matches func(Subscription) bool, arrival tim
 		if len(s.At) == 0 || !matches(s) {
 			continue
 		}
-		if t := s.next(arrival, zone); t.After(until) {
+		if t := (schedule.Schedule{At: s.At, CatchUp: true}).First(arrival, zone); t.After(until) {
 			until = t
 		}
 	}
 	return until
-}
-
-// next is the first of the item's times of day that begins after t.
-func (s Subscription) next(t time.Time, zone *time.Location) time.Time {
-	local := t.In(zone)
-	for day := 0; ; day++ {
-		for _, m := range s.At {
-			c := time.Date(local.Year(), local.Month(), local.Day()+day, m/60, m%60, 0, 0, zone)
-			// A time that the change to summer time skips may come out before
-			// the change: as much later is after it.
-			if early := (m - c.Hour()*60 - c.Minute() + 24*60) % (24 * 60); early < 12*60 {
-				c = c.Add(time.Duration(early) * time.Minute)
-			}
-			if c.After(t) {
-				return c
-			}
-		}
-	}
 }
 
 // Meets reports whether one message or event can match both items, as far as
