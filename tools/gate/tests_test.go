@@ -170,7 +170,7 @@ func TestPackageClass(t *testing.T) {
 	if got := packageClass(m, &listedPackage{ImportPath: m + "/internal/fakeclaude"}); got != "component" {
 		t.Errorf("the stand-in's own package: %s, want component", got)
 	}
-	p = &listedPackage{ImportPath: m + "/internal/claudedist", TestImports: []string{m + "/internal/fakerelease"}}
+	p = &listedPackage{ImportPath: m + "/internal/download", TestImports: []string{m + "/internal/fakerelease"}}
 	if got := packageClass(m, p); got != "unit" {
 		t.Errorf("a package whose tests use other test support: %s, want unit", got)
 	}

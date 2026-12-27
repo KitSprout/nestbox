@@ -18,8 +18,8 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
-	"nestbox/internal/claudedist"
 	"nestbox/internal/clock"
+	"nestbox/internal/download"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 )
@@ -81,9 +81,9 @@ func (s *ClaudeSite) serve(w http.ResponseWriter, r *http.Request) {
 
 // Config is a claudedist configuration for this site with its key pinned,
 // installing into l.
-func (s *ClaudeSite) Config(t testing.TB, l layout.Layout, platform string, clk clock.Clock, log *logx.Logger) claudedist.Config {
+func (s *ClaudeSite) Config(t testing.TB, l layout.Layout, platform string, clk clock.Clock, log *logx.Logger) download.Config {
 	t.Helper()
-	return claudedist.Config{BaseURL: s.URL, Key: ArmoredPublicKey(t, s.Key), Fingerprint: Fingerprint(s.Key),
+	return download.Config{BaseURL: s.URL, Key: ArmoredPublicKey(t, s.Key), Fingerprint: Fingerprint(s.Key),
 		Platform: platform, Layout: l, HTTP: s.Client(), Clock: clk, Log: log}
 }
 

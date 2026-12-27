@@ -6,12 +6,12 @@ import (
 	"fmt"
 
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
-	"nestbox/internal/claudever/rollout"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/store"
+	"nestbox/internal/versions/claudever/rollout"
 )
 
 // update answers the update request: the state, or with r.Now a check of
@@ -52,7 +52,7 @@ func (m *Module) update(r *core.UpdateRequest) {
 // channelShown is the channel followed, "latest" before the first check.
 func (m *Module) channelShown() string {
 	if m.channel == "" {
-		return claudedist.ChannelLatest
+		return download.ChannelLatest
 	}
 	return m.channel
 }
@@ -192,7 +192,7 @@ func (m *Module) take(name, minimum string, requested bool) string {
 }
 
 type fetched struct {
-	inst claudedist.Installed
+	inst download.Installed
 	// keeps is whether the version can keep an environment; keepsErr why its
 	// program file could not be read for it, which is no verdict on it.
 	keeps    bool
@@ -231,7 +231,7 @@ func (m *Module) fetched(name string, r fetched, err error) {
 	v.Asked, v.Now = false, false
 	switch {
 	case err == nil:
-	case claudedist.KindOf(err) == claudedist.Content && !errors.Is(err, claudecli.ErrUnverified):
+	case download.KindOf(err) == download.Content && !errors.Is(err, claudecli.ErrUnverified):
 		// Wrong release content: nothing is placed, the version in use stays.
 		delete(m.vers, name)
 		m.write(func(*store.Tx) error {

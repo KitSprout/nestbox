@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"nestbox/internal/app"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/decl"
+	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/fakerelease"
 )
@@ -833,7 +833,7 @@ func (s *capStage) settleRemovals(removed ...string) {
 // files are written in.
 func noNewClaude(t *testing.T) []string {
 	t.Helper()
-	if _, err := claudedist.Platform(); err != nil {
+	if _, err := download.Platform(); err != nil {
 		t.Skipf("no Claude Code release for this platform: %v", err)
 	}
 	return append([]string{stagedZone}, quietClaudeSite(t)...)
@@ -847,7 +847,7 @@ func noNewClaude(t *testing.T) []string {
 // is logged out in the temporary home. Empty on a platform with no release.
 func quietClaudeSite(t *testing.T) []string {
 	t.Helper()
-	plat, err := claudedist.Platform()
+	plat, err := download.Platform()
 	if err != nil {
 		return []string{}
 	}

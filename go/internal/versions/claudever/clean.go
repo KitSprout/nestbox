@@ -12,14 +12,14 @@ import (
 	"strings"
 	"time"
 
-	"nestbox/internal/claudedist"
-	"nestbox/internal/claudever/rollout"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/download"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/versions/claudever/rollout"
 )
 
 // keep lists the versions whose files stay: the one in use, the previous
@@ -127,8 +127,8 @@ func (m *Module) sweep(any) {
 	if _, err := os.Stat(l.ClaudeVersions()); err != nil {
 		return
 	}
-	release, err := claudedist.Lock(l)
-	if errors.Is(err, claudedist.ErrBusy) {
+	release, err := download.Lock(l)
+	if errors.Is(err, download.ErrBusy) {
 		m.c.Log().Info("claudever.sweep", "a Claude Code install is under way; the versions are swept next time")
 		return
 	}

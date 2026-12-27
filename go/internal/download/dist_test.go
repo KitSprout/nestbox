@@ -1,4 +1,4 @@
-package claudedist_test
+package download_test
 
 import (
 	"bytes"
@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/claudedist"
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/download"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
@@ -24,7 +24,7 @@ const platform = "darwin-arm64"
 
 type env struct {
 	site *fakerelease.ClaudeSite
-	src  *claudedist.Source
+	src  *download.Source
 	clk  *clocktest.Fake
 	logs *logtest.Sink
 	lay  layout.Layout
@@ -39,7 +39,7 @@ func newEnv(t *testing.T) env {
 	site := fakerelease.NewClaude(t)
 	clk := clocktest.New(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
 	logs := &logtest.Sink{}
-	src, err := claudedist.New(site.Config(t, lay, platform, clk, logx.New(logs, clk, nil, "test")))
+	src, err := download.New(site.Config(t, lay, platform, clk, logx.New(logs, clk, nil, "test")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestChannelNamesAVersion(t *testing.T) {
 	e := newEnv(t)
 	e.site.SetChannel("latest", "2.1.330")
 	e.site.SetChannel("stable", "2.1.322")
-	for ch, want := range map[string]string{claudedist.ChannelLatest: "2.1.330", claudedist.ChannelStable: "2.1.322"} {
+	for ch, want := range map[string]string{download.ChannelLatest: "2.1.330", download.ChannelStable: "2.1.322"} {
 		got, err := e.src.Channel(context.Background(), ch)
 		if err != nil || got != want {
 			t.Errorf("%s: %q, %v", ch, got, err)
@@ -78,19 +78,19 @@ func TestChannelBadAnswers(t *testing.T) {
 		"too large":     bytes.Repeat([]byte("1"), 2000),
 	} {
 		e.site.Set("/latest", body)
-		_, err := e.src.Channel(context.Background(), claudedist.ChannelLatest)
-		if claudedist.KindOf(err) != claudedist.Content {
-			t.Errorf("%s: err = %v, kind %q", name, err, claudedist.KindOf(err))
+		_, err := e.src.Channel(context.Background(), download.ChannelLatest)
+		if download.KindOf(err) != download.Content {
+			t.Errorf("%s: err = %v, kind %q", name, err, download.KindOf(err))
 		}
 	}
 	e.site.SetChannel("latest", "")
-	if _, err := e.src.Channel(context.Background(), claudedist.ChannelLatest); claudedist.KindOf(err) != claudedist.Content {
+	if _, err := e.src.Channel(context.Background(), download.ChannelLatest); download.KindOf(err) != download.Content {
 		t.Errorf("missing channel: err = %v", err)
 	}
 	e.site.Set("/latest", nil)
 	e.site.Close()
-	if _, err := e.src.Channel(context.Background(), claudedist.ChannelLatest); claudedist.KindOf(err) != claudedist.Network {
-		t.Errorf("site down: err = %v, kind %q", err, claudedist.KindOf(err))
+	if _, err := e.src.Channel(context.Background(), download.ChannelLatest); download.KindOf(err) != download.Network {
+		t.Errorf("site down: err = %v, kind %q", err, download.KindOf(err))
 	}
 }
 
@@ -100,12 +100,12 @@ func TestChannelPastItsLimit(t *testing.T) {
 	release := e.site.Hold("/latest")
 	defer release()
 	errc := make(chan error, 1)
-	go func() { _, err := e.src.Channel(context.Background(), claudedist.ChannelLatest); errc <- err }()
+	go func() { _, err := e.src.Channel(context.Background(), download.ChannelLatest); errc <- err }()
 	e.clk.BlockUntil(1)
 	e.clk.Advance(time.Minute)
 	err := <-errc
-	if claudedist.KindOf(err) != claudedist.Network || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("err = %v, kind %q", err, claudedist.KindOf(err))
+	if download.KindOf(err) != download.Network || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, kind %q", err, download.KindOf(err))
 	}
 }
 
@@ -121,7 +121,7 @@ func TestManifestWithAGoodSignature(t *testing.T) {
 	if m.Version != "2.1.327" || m.Commit != "f467840f2a4cef7025c988cdd4deac9aba5e264a" || m.BuildDate != "2026-11-17T18:29:12Z" {
 		t.Errorf("manifest header %+v", m)
 	}
-	want := map[string]claudedist.Binary{
+	want := map[string]download.Binary{
 		"darwin-arm64":   {Name: "claude", Checksum: "76d48205c926c8a6978cfc2171b631bcd01e20bbadd085638bb2ec57bea91c5b", Size: 354515104},
 		"linux-x64-musl": {Name: "claude", Checksum: "d2b02e78664c1347aff8fcee045356ee044116be41d7f412721a6c50182b6d98", Size: 359267592},
 	}
@@ -141,7 +141,7 @@ func TestManifestWithTheRealSignatureAndKey(t *testing.T) {
 	e := newEnv(t)
 	e.site.Set("/2.1.327/manifest.json", testdata(t, "manifest-2.1.327.json"))
 	e.site.Set("/2.1.327/manifest.json.sig", testdata(t, "manifest-2.1.327.json.sig"))
-	src, err := claudedist.New(claudedist.Config{BaseURL: e.site.URL, Platform: platform, Layout: e.lay, HTTP: e.site.Client(), Clock: e.clk})
+	src, err := download.New(download.Config{BaseURL: e.site.URL, Platform: platform, Layout: e.lay, HTTP: e.site.Client(), Clock: e.clk})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestManifestRefusals(t *testing.T) {
 	for name, mk := range cases {
 		e := newEnv(t)
 		if name == "signed by a subkey" {
-			src, err := claudedist.New(claudedist.Config{BaseURL: e.site.URL, Key: fakerelease.ArmoredPublicKey(t, subkeyed),
+			src, err := download.New(download.Config{BaseURL: e.site.URL, Key: fakerelease.ArmoredPublicKey(t, subkeyed),
 				Fingerprint: fakerelease.Fingerprint(subkeyed), Platform: platform, Layout: e.lay, HTTP: e.site.Client(), Clock: e.clk})
 			if err != nil {
 				t.Fatal(err)
@@ -186,7 +186,7 @@ func TestManifestRefusals(t *testing.T) {
 		e.site.Set("/2.1.327/manifest.json", m)
 		e.site.Set("/2.1.327/manifest.json.sig", sig)
 		_, err := e.src.Manifest(context.Background(), "2.1.327")
-		if !errors.Is(err, claudedist.ErrSignature) || claudedist.KindOf(err) != claudedist.Content {
+		if !errors.Is(err, download.ErrSignature) || download.KindOf(err) != download.Content {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
@@ -209,7 +209,7 @@ func TestManifestOfAnotherVersionIsRefused(t *testing.T) {
 	e.site.AddManifest(t, "2.1.327", e.site.Key, map[string]any{"version": "2.1.300",
 		"platforms": map[string]any{platform: map[string]any{"binary": "claude", "checksum": "00", "size": 1}}})
 	_, err := e.src.Manifest(context.Background(), "2.1.327")
-	if !errors.Is(err, claudedist.ErrRelease) {
+	if !errors.Is(err, download.ErrRelease) {
 		t.Fatalf("err = %v", err)
 	}
 	if _, err := e.src.Manifest(context.Background(), "../2.1.327"); err == nil {
@@ -219,19 +219,19 @@ func TestManifestOfAnotherVersionIsRefused(t *testing.T) {
 
 func TestANewSourceNeedsAPinnedKey(t *testing.T) {
 	e := newEnv(t)
-	if _, err := claudedist.New(claudedist.Config{Key: fakerelease.ArmoredPublicKey(t, e.site.Key), Layout: e.lay, Clock: e.clk}); err == nil {
+	if _, err := download.New(download.Config{Key: fakerelease.ArmoredPublicKey(t, e.site.Key), Layout: e.lay, Clock: e.clk}); err == nil {
 		t.Error("a key without its fingerprint was accepted")
 	}
-	src, err := claudedist.New(claudedist.Config{BaseURL: e.site.URL, Key: fakerelease.ArmoredPublicKey(t, e.site.Key),
-		Fingerprint: claudedist.OfficialFingerprint, Platform: platform, Layout: e.lay, HTTP: e.site.Client(), Clock: e.clk})
+	src, err := download.New(download.Config{BaseURL: e.site.URL, Key: fakerelease.ArmoredPublicKey(t, e.site.Key),
+		Fingerprint: download.OfficialFingerprint, Platform: platform, Layout: e.lay, HTTP: e.site.Client(), Clock: e.clk})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.site.AddVersion(t, "2.1.330", platform, []byte("exe"))
-	if _, err := src.Manifest(context.Background(), "2.1.330"); !errors.Is(err, claudedist.ErrSignature) {
+	if _, err := src.Manifest(context.Background(), "2.1.330"); !errors.Is(err, download.ErrSignature) {
 		t.Errorf("a keyring without the pinned key verified: %v", err)
 	}
-	if _, err := claudedist.Official(e.lay, e.clk, nil); err != nil {
+	if _, err := download.Official(e.lay, e.clk, nil); err != nil {
 		t.Errorf("the official source: %v", err)
 	}
 }
@@ -285,7 +285,7 @@ func TestInstallRefusesAWrongExecutable(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = e.src.Install(context.Background(), m)
-		if !errors.Is(err, claudedist.ErrIntegrity) || claudedist.KindOf(err) != claudedist.Content {
+		if !errors.Is(err, download.ErrIntegrity) || download.KindOf(err) != download.Content {
 			t.Errorf("%s: err = %v", name, err)
 		}
 		if _, err := os.Stat(filepath.Dir(e.lay.ClaudeExe("2.1.330"))); !os.IsNotExist(err) {
@@ -317,8 +317,8 @@ func TestInstallChecksAVersionInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = e.src.Install(context.Background(), m)
-	if !errors.Is(err, claudedist.ErrIntegrity) || claudedist.KindOf(err) != claudedist.Local {
-		t.Fatalf("err = %v, kind %q", err, claudedist.KindOf(err))
+	if !errors.Is(err, download.ErrIntegrity) || download.KindOf(err) != download.Local {
+		t.Fatalf("err = %v, kind %q", err, download.KindOf(err))
 	}
 	if b, _ := os.ReadFile(e.lay.ClaudeExe("2.1.330")); string(b) != "evil" {
 		t.Error("a version in place was replaced")
@@ -346,8 +346,8 @@ func TestInstallRemovesAPartialLeftover(t *testing.T) {
 
 func TestInstallRefusesAManifestNotVerified(t *testing.T) {
 	e := newEnv(t)
-	m := claudedist.Manifest{Version: "2.1.330", Platforms: map[string]claudedist.Binary{platform: {Name: "claude", Checksum: "00", Size: 1}}}
-	if _, err := e.src.Install(context.Background(), m); !errors.Is(err, claudedist.ErrSignature) {
+	m := download.Manifest{Version: "2.1.330", Platforms: map[string]download.Binary{platform: {Name: "claude", Checksum: "00", Size: 1}}}
+	if _, err := e.src.Install(context.Background(), m); !errors.Is(err, download.ErrSignature) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -368,7 +368,7 @@ func TestInstallRefusesBadEntries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := e.src.Install(context.Background(), m); !errors.Is(err, claudedist.ErrRelease) {
+		if _, err := e.src.Install(context.Background(), m); !errors.Is(err, download.ErrRelease) {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
@@ -379,7 +379,7 @@ func TestInstallOfAMissingExecutable(t *testing.T) {
 	e.site.AddVersion(t, "2.1.330", platform, []byte("good"))
 	e.site.Set("/2.1.330/"+platform+"/claude", nil)
 	m, _ := e.src.Manifest(context.Background(), "2.1.330")
-	if _, err := e.src.Install(context.Background(), m); claudedist.KindOf(err) != claudedist.Content {
+	if _, err := e.src.Install(context.Background(), m); download.KindOf(err) != download.Content {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -394,8 +394,8 @@ func TestADownloadWithNoFirstByteIsAbandoned(t *testing.T) {
 	go func() { _, err := e.src.Install(context.Background(), m); errc <- err }()
 	e.clk.BlockUntil(1)
 	e.clk.Advance(time.Minute)
-	if err := <-errc; claudedist.KindOf(err) != claudedist.Network {
-		t.Fatalf("err = %v, kind %q", err, claudedist.KindOf(err))
+	if err := <-errc; download.KindOf(err) != download.Network {
+		t.Fatalf("err = %v, kind %q", err, download.KindOf(err))
 	}
 }
 
@@ -410,8 +410,8 @@ func TestAStalledDownloadIsAbandoned(t *testing.T) {
 	e.clk.BlockUntil(1)
 	e.clk.Advance(2 * time.Minute)
 	err := <-errc
-	if claudedist.KindOf(err) != claudedist.Network {
-		t.Fatalf("err = %v, kind %q", err, claudedist.KindOf(err))
+	if download.KindOf(err) != download.Network {
+		t.Fatalf("err = %v, kind %q", err, download.KindOf(err))
 	}
 	if _, serr := os.Stat(filepath.Dir(e.lay.ClaudeExe("2.1.330")) + ".partial"); !os.IsNotExist(serr) {
 		t.Errorf("the partial download stayed: %v", serr)
@@ -437,14 +437,14 @@ func TestOneInstallAtATime(t *testing.T) {
 	// A second install waits for the lock a short time, then gives up.
 	cfg := e.site.Config(t, e.lay, platform, e.clk, nil)
 	cfg.LockWait = 100 * time.Millisecond
-	second, err := claudedist.New(cfg)
+	second, err := download.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.Install(context.Background(), m2); !errors.Is(err, claudedist.ErrBusy) {
+	if _, err := second.Install(context.Background(), m2); !errors.Is(err, download.ErrBusy) {
 		t.Errorf("a second install during a download: err = %v", err)
 	}
-	if err := e.src.Remove("2.1.330"); !errors.Is(err, claudedist.ErrBusy) {
+	if err := e.src.Remove("2.1.330"); !errors.Is(err, download.ErrBusy) {
 		t.Errorf("a remove during an install: err = %v", err)
 	}
 	release()
@@ -473,7 +473,7 @@ func TestDownloadForARepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := claudedist.Matches(path, b); err != nil {
+	if err := download.Matches(path, b); err != nil {
 		t.Fatal(err)
 	}
 	if v, _ := e.src.Versions(); len(v) != 0 {
@@ -482,10 +482,10 @@ func TestDownloadForARepair(t *testing.T) {
 	if err := os.WriteFile(path, []byte("the executablE"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := claudedist.Matches(path, b); !errors.Is(err, claudedist.ErrIntegrity) {
+	if err := download.Matches(path, b); !errors.Is(err, download.ErrIntegrity) {
 		t.Errorf("damaged content matched: %v", err)
 	}
-	if _, err := e.src.Download(context.Background(), m, path); claudedist.KindOf(err) != claudedist.Local {
+	if _, err := e.src.Download(context.Background(), m, path); download.KindOf(err) != download.Local {
 		t.Errorf("a download over an existing file: %v", err)
 	}
 }
@@ -516,7 +516,7 @@ func TestAnInstallWaitsForASweepsShortHoldOfTheLock(t *testing.T) {
 	e := newEnv(t)
 	e.site.AddVersion(t, "2.1.330", platform, []byte("good"))
 	m, _ := e.src.Manifest(context.Background(), "2.1.330")
-	release, err := claudedist.Lock(e.lay)
+	release, err := download.Lock(e.lay)
 	if err != nil {
 		t.Fatal(err)
 	}

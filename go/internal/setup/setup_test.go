@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
 	"nestbox/internal/clock"
+	"nestbox/internal/download"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -642,13 +642,13 @@ func TestTheClaudeStepHoldsTheInstallLockUntilItRecordedTheVersion(t *testing.T)
 	m := newHost(t, layout.Linux)
 	held := false
 	m.claude.onVerify = func() {
-		held = errors.Is(claudedist.Locked(m.lay, func() error { return nil }), claudedist.ErrBusy)
+		held = errors.Is(download.Locked(m.lay, func() error { return nil }), download.ErrBusy)
 	}
 	m.mustRun()
 	if !held {
 		t.Error("the version was verified without the install lock")
 	}
-	if err := claudedist.Locked(m.lay, func() error { return nil }); err != nil {
+	if err := download.Locked(m.lay, func() error { return nil }); err != nil {
 		t.Fatalf("the install lock after install: %v", err)
 	}
 	if _, ok := m.rows("")[sysservice.ClaudeRow]; !ok {

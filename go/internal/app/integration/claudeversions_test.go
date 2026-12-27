@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"nestbox/internal/claudedist"
+	"nestbox/internal/download"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fakerelease"
 )
@@ -34,7 +34,7 @@ const (
 func claudeSiteHost(t *testing.T, next fakeclaude.Service) (m *host, records string, release func()) {
 	t.Helper()
 	site := fakerelease.NewClaude(t)
-	plat, err := claudedist.Platform()
+	plat, err := download.Platform()
 	switch {
 	case err == nil:
 	case !slices.Contains([]string{"darwin", "linux"}, runtime.GOOS) || !slices.Contains([]string{"arm64", "amd64"}, runtime.GOARCH):
@@ -146,14 +146,14 @@ func TestAFirstInstallsDownloadOutlastsTheWardensFirstSweep(t *testing.T) {
 	b := under
 	m := newHost(t, under)
 	site := fakerelease.NewClaude(t)
-	plat, err := claudedist.Platform()
+	plat, err := download.Platform()
 	if err != nil {
 		t.Skipf("no Claude Code release for %s/%s: %v", runtime.GOOS, runtime.GOARCH, err)
 	}
 	site.AddVersion(t, nextClaude, plat, []byte("#!/bin/sh\necho "+nextClaude+"\n"))
 	// The installer's download, as install's step makes it in its own
 	// process, waits until it is released.
-	src, err := claudedist.New(site.Config(t, b.layout(m.home), plat, realClock, nil))
+	src, err := download.New(site.Config(t, b.layout(m.home), plat, realClock, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

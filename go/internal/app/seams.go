@@ -10,15 +10,15 @@ import (
 	"time"
 
 	"nestbox/internal/bootfile"
-	"nestbox/internal/claudedist"
-	"nestbox/internal/claudever"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/download"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/online"
 	"nestbox/internal/releases"
-	"nestbox/internal/selfupdate"
+	"nestbox/internal/versions/claudever"
+	"nestbox/internal/versions/selfupdate"
 )
 
 // The test build's release sites: read only when testBuild is set, so a
@@ -173,8 +173,8 @@ func claudeSite(getenv func(string) string) (claudever.Option, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return claudever.WithDist(func(c core.Core) (claudedist.Dist, error) {
-		return claudedist.New(claudedist.Config{BaseURL: base, Key: key, Fingerprint: pin, Layout: c.Layout(),
+	return claudever.WithDist(func(c core.Core) (download.Dist, error) {
+		return download.New(download.Config{BaseURL: base, Key: key, Fingerprint: pin, Layout: c.Layout(),
 			Clock: c.Clock(), Log: c.Log()})
 	}), true
 }

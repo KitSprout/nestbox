@@ -50,8 +50,7 @@ var defaultTable = &packageTable{rows: []tableRow{
 		"fsx", "proc")},
 	{layer: "foundation 4", kind: kindFoundation, level: 4, mayImport: "foundation 1-3", pkgs: pkgs(
 		"settings", "store", "ccsettings", "sysservice", "sysinfo", "claudecli", planned("claudetext"),
-		"textfmt", "releases", planned("download"), "switchlog",
-		pkgUntil("claudedist", "until it is renamed"))},
+		"textfmt", "releases", "download", "switchlog")},
 	{layer: "foundation 5", kind: kindFoundation, level: 5, mayImport: "foundation 1-4", pkgs: pkgs(
 		"events", planned("claudecheck"), planned("manifest"))},
 	{layer: "extension", kind: kindFoundation, level: 6, mayImport: "foundation 1-5",
@@ -60,11 +59,9 @@ var defaultTable = &packageTable{rows: []tableRow{
 		"core")},
 	{layer: "features", kind: kindFeature, mayImport: "core, foundation, their own sub-packages", pkgs: pkgs(
 		"folders", "online", "launch", "changes", "sessions", "plugin", "status", "bootfile",
-		planned("capabilities"), withApart(planned("versions"), "claudever", "selfupdate"),
+		planned("capabilities"), withApart(pkgUntil("versions", "until the two parts of the updates are one"), "claudever", "selfupdate"),
 		"login", "usage", "resources", "backup", "inbox", "blocked", "extensions", "reports",
-		planned("runs"), planned("triggers"), planned("summaries"),
-		pkgUntil("claudever", "until the two parts of the updates are one part `versions`"),
-		pkgUntil("selfupdate", "until the two parts of the updates are one part `versions`"))},
+		planned("runs"), planned("triggers"), planned("summaries"))},
 	{layer: "front ends", kind: kindFrontEnd, mayImport: "foundation", pkgs: pkgs(
 		"cli", "hook", "mcp", "setup")},
 	{layer: "keeper", kind: kindKeeper, mayImport: "foundation without `store` and `events`", pkgs: pkgs(

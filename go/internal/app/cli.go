@@ -11,7 +11,6 @@ import (
 	"nestbox/internal/blocked"
 	"nestbox/internal/bootfile"
 	"nestbox/internal/changes"
-	"nestbox/internal/claudever"
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
@@ -27,11 +26,12 @@ import (
 	"nestbox/internal/proc"
 	"nestbox/internal/reports"
 	"nestbox/internal/resources"
-	"nestbox/internal/selfupdate"
 	"nestbox/internal/sessions"
 	"nestbox/internal/status"
 	"nestbox/internal/textfmt"
 	"nestbox/internal/usage"
+	"nestbox/internal/versions/claudever"
+	"nestbox/internal/versions/selfupdate"
 )
 
 // programDecls is every declaration of the program, which the command line

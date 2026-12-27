@@ -21,19 +21,19 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudedist"
-	"nestbox/internal/claudever/rollout"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
+	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/versions/claudever/rollout"
 )
 
 // Name is the module's name; its tables are prefixed with it.
@@ -140,7 +140,7 @@ type Option func(*Module)
 
 // WithDist sets how the release site is reached; the default is the
 // official site installing into the data location.
-func WithDist(f func(c core.Core) (claudedist.Dist, error)) Option {
+func WithDist(f func(c core.Core) (download.Dist, error)) Option {
 	return func(m *Module) { m.newDist = f }
 }
 
@@ -164,9 +164,9 @@ func WithClaude(f func(c core.Core, exe string) (claudecli.Claude, error)) Optio
 // Module manages the Claude Code versions.
 type Module struct {
 	c         core.Core
-	newDist   func(core.Core) (claudedist.Dist, error)
+	newDist   func(core.Core) (download.Dist, error)
 	newClaude func(core.Core, string) (claudecli.Claude, error)
-	dist      claudedist.Dist
+	dist      download.Dist
 	scale     float64 // WithTimerScale; zero is 1
 
 	channel, active, previous string
@@ -217,8 +217,8 @@ const stateDownloading = "downloading"
 // New returns the module.
 func New(opts ...Option) *Module {
 	m := &Module{vers: map[string]*version{}, keeps: map[string]*bool{}, hookAt: map[string]time.Time{}, silent: map[string]time.Time{}, runLog: map[string]runLogState{}, silentRuns: map[string]int{}, told: map[string]string{}}
-	m.newDist = func(c core.Core) (claudedist.Dist, error) {
-		return claudedist.Official(c.Layout(), c.Clock(), c.Log())
+	m.newDist = func(c core.Core) (download.Dist, error) {
+		return download.Official(c.Layout(), c.Clock(), c.Log())
 	}
 	m.newClaude = defaultClaude
 	for _, o := range opts {

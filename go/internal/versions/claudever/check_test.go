@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/claudedist"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/download"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -358,7 +358,7 @@ func TestTheSweepLeavesAFolderAloneWhenADownloadStartsAfterItsKeepListWasTaken(t
 func otherInstall(t *testing.T, e *env, v string) (release func(), done <-chan error) {
 	t.Helper()
 	e.site.AddVersion(t, v, platform, content(v))
-	other, err := claudedist.New(e.site.Config(t, e.Layout, platform, clock.Real(), e.w.c.Log()))
+	other, err := download.New(e.site.Config(t, e.Layout, platform, clock.Real(), e.w.c.Log()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func TestTheSweepKeepsTheVersionARerunOfInstallHasJustRecorded(t *testing.T) {
 func TestTheSweepTakesTheInstallLockBeforeItReadsWhatToKeep(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{before: func(l layout.Layout) { plant(t, l, "2.1.328", content("2.1.328")) }})
-	release, err := claudedist.Lock(e.Layout)
+	release, err := download.Lock(e.Layout)
 	if err != nil {
 		t.Fatal(err)
 	}
