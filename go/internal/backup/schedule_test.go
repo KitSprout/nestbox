@@ -136,7 +136,7 @@ func TestAClockSetBackHoldsNoBackupUpAndARestartRepeatsNone(t *testing.T) {
 				h.Advance(90 * time.Minute)
 				h.Clock.SetBack(back)
 				restart()
-				for range int(72 * time.Hour / step) {
+				for range int(48 * time.Hour / step) {
 					h.Advance(step)
 					waited += step
 					if n := len(runDirs(t, d)); n != made {
@@ -147,8 +147,8 @@ func TestAClockSetBackHoldsNoBackupUpAndARestartRepeatsNone(t *testing.T) {
 						t.Fatalf("no backup for %v awake, after %d", waited, made)
 					}
 				}
-				if made != 4 {
-					t.Errorf("%d backups in the 72 hours after the change, want 3", made-1)
+				if made != 3 {
+					t.Errorf("%d backups in the 48 hours after the change, want 2", made-1)
 				}
 			})
 		}

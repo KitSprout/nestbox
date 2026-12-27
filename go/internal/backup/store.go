@@ -56,6 +56,32 @@ func lastRun(tx *store.Tx) (runRecord, bool, error) {
 	return r, err == nil, err
 }
 
+// target is where the daily backups go and when, as the settings say it; the zero
+// value is no destination.
+type target struct{ destination, schedule string }
+
+// readTarget is the target stored and when it was set; the zero value for none.
+func readTarget(tx *store.Tx) (t target, since time.Time, err error) {
+	var at int64
+	err = tx.QueryRow(`SELECT destination, schedule, set_at FROM backup_state WHERE id = 1`).Scan(&t.destination, &t.schedule, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, since, nil
+	}
+	return t, fromMs(at), err
+}
+
+// writeTarget stores the target and when it was set.
+func writeTarget(tx *store.Tx, t target, since time.Time) error {
+	if t == (target{}) {
+		_, err := tx.Exec(`DELETE FROM backup_state`)
+		return err
+	}
+	_, err := tx.Exec(`INSERT INTO backup_state (id, destination, schedule, set_at) VALUES (1, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET destination = excluded.destination, schedule = excluded.schedule, set_at = excluded.set_at`,
+		t.destination, t.schedule, ms(since))
+	return err
+}
+
 // deleteRunsBefore removes the run records older than the time, never the
 // newest, which the schedule judges by, nor each destination's newest done
 // run, which tells that its host folder must be there.
