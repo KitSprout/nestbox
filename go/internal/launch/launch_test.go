@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -566,6 +567,49 @@ func (w *world) writeFailures() int {
 		}
 	}
 	return n
+}
+
+// runsEnded are the failures of each run that the log says has ended.
+func (w *world) runsEnded() []string {
+	var out []string
+	for _, r := range w.h.Logs.Records() {
+		if r.Op == "launch.file" && strings.Contains(r.Msg, "after tries that failed") {
+			out = append(out, r.Folder+" "+r.Attr("failures"))
+		}
+	}
+	return out
+}
+
+//gate:slow a whole warden with its database, a fake keeper and several fsynced file writes, run beside other tests
+func TestTheEndOfARunOfFailuresIsLoggedOnceWithTheirNumber(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	next := w.h.Layout.NestSettingsNext("alpha")
+	w.block(next)
+	w.writeSettings("[protect]\nfiles = false\n", "") // a file that waits for its restart
+	w.advance(stepWaits[0])
+	w.advance(stepWaits[1])
+	w.unblock(next)
+	if n := w.runsEnded(); len(n) != 0 {
+		t.Fatalf("a run that goes on is logged as ended: %v", n)
+	}
+	w.advance(stepWaits[2])
+	if w.fileText(next) == "" {
+		t.Fatal("the file waits now")
+	}
+	if n := w.runsEnded(); !slices.Equal(n, []string{"alpha 3"}) {
+		t.Fatalf("runs ended after %v failures, want one after 3", n)
+	}
+
+	w.block(prevFile(w))
+	w.restartNow("alpha") // the file cannot be put in place
+	w.unblock(prevFile(w))
+	w.advance(stepWaits[0])
+	w.restartNow("alpha") // and steps that did not fail say nothing
+	w.advance(10 * time.Minute)
+	if n := w.runsEnded(); !slices.Equal(n, []string{"alpha 3", "alpha 1"}) {
+		t.Fatalf("runs ended after %v failures, want 3 and 1", n)
+	}
 }
 
 //gate:slow a whole warden with its database, a fake keeper and several fsynced file writes, run beside other tests

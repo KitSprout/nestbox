@@ -396,6 +396,10 @@ func (m *Module) place(folder string, d *core.SpecDraft, want []byte) error {
 	if staged && st.swap {
 		return nil // the file waits; the step that fails is to put it in place
 	}
+	if st.failed > 0 {
+		m.c.Log().Info("launch.file", "a service settings file is as it should be after tries that failed",
+			"folder", folder, "failures", st.failed)
+	}
 	st.ended()
 	return nil
 }
@@ -469,10 +473,10 @@ func (m *Module) record(folder string, content []byte) {
 	}
 }
 
-// failed logs the first failure of a run and arms the next try: after 30
-// seconds, then 1, 2 and 4 minutes, then every 5 minutes. The spec keeps what it
-// was meanwhile. A try that something else brings before that time changes
-// nothing when it fails too.
+// failed logs the first failure of a run, whose end place logs, and arms the
+// next try: after 30 seconds, then 1, 2 and 4 minutes, then every 5 minutes. The
+// spec keeps what it was meanwhile. A try that something else brings before that
+// time changes nothing when it fails too, and is not counted.
 //
 // The failing step was part of a restart or an apply when restart is true;
 // that order is then given again, since the core forgets it once a spec that
