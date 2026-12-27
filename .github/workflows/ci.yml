@@ -9,6 +9,7 @@
 # one), a push to main and a manual run; a pull request into a version's
 # branch runs Linux only, since macOS runners often wait several minutes to
 # start, and a macOS-only failure is then found on the version's pull request.
+# A macOS job that got no machine at all is run again by rerun-unstarted.yml.
 #
 # Left to the gate on a developer's machine: the tests step's time budgets,
 # which are set for the development Mac and judge a runner's speed rather
@@ -134,6 +135,10 @@ jobs:
       # translation is not current, which fail nothing.
       - name: The site's build and its tests
         run: python3 tests/site/test_site.py
+
+      # Its decision, against a stand-in of gh.
+      - name: The tests of the workflow that runs unstarted jobs again
+        run: sh tests/ci/test-rerun.sh
 
       - name: The live check's format and vet
         working-directory: tools/livecheck

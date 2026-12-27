@@ -1,0 +1,67 @@
+# Runs a macOS job of CI again that never started, since GitHub had no machine
+# for it: GitHub gives such a job up after a quarter of an hour, which leaves
+# it cancelled, without a runner and without a step, in a run that failed.
+#
+# Only such a job is run again, and only while the run has had fewer than
+# three attempts. A job that failed is not, nor one of a run that a person or
+# a newer push cancelled (that run is cancelled, not failed), nor one of a run
+# that has a newer one of the same branch: the two share a concurrency group,
+# so running the older again would cancel the newer.
+#
+# A workflow_run workflow is taken from the default branch: this file does
+# nothing before it is on main, and what a pull request changes in it counts
+# only after its merge. It runs with that branch's rights, also for a pull
+# request from a fork. So it checks nothing out, its token can do no more than
+# read and run Actions, and of the run it hears about only two numbers reach
+# the shell; the rest is compared inside jq.
+name: Rerun unstarted jobs
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # tests/ci/test-rerun.sh runs this script against a stand-in of gh. It
+      # is the last thing of this file. One job is run again at a time, as
+      # GitHub takes no second one while the first runs; another that got no
+      # machine is found when that attempt ends.
+      - name: Run a job again that got no machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          gh api "repos/$REPO/actions/runs/$RUN_ID" >run.json
+          gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" >jobs.json
+          gh api "repos/$REPO/actions/workflows/ci.yml/runs?per_page=100" >runs.json
+          answer=$(jq -nr --argjson attempt "$ATTEMPT" \
+            --slurpfile run run.json --slurpfile jobs jobs.json --slurpfile runs runs.json '
+            def of_pull_request: .event == "pull_request";
+            def waited: (.completed_at | fromdate) - (.started_at | fromdate);
+            def unstarted: .conclusion == "cancelled" and (.steps | length) == 0 and (.runner_id // 0) == 0
+              and any(.labels[]; startswith("macos")) and waited >= 14 * 60;
+            $run[0] as $r
+            | if $r.run_attempt != $attempt then "nothing: the run has a later attempt"
+              elif $attempt >= 3 then "nothing: this was the third attempt"
+              elif $r.conclusion != "failure" then "nothing: the run succeeded or was cancelled"
+              elif any($runs[0].workflow_runs[]; .run_number > $r.run_number and .head_branch == $r.head_branch
+                and .head_repository.id == $r.head_repository.id and of_pull_request == ($r | of_pull_request))
+              then "nothing: the branch has a newer run"
+              else [$jobs[0].jobs[] | select(unstarted) | .id][0] // "nothing: no macOS job was left without a machine"
+              end')
+          echo "To run again: $answer"
+          case $answer in
+            nothing*) ;;
+            *) gh api --method POST "repos/$REPO/actions/jobs/$answer/rerun" ;;
+          esac
