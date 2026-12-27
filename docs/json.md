@@ -958,7 +958,7 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `nestbox.version` | text | by default | the version that runs |
 | `nestbox.no_checks` | text or null | by default | why it checks for no new version: platform_updates (the platform updates it) or no_release_key; null when it does check |
 | `nestbox.switching_to` | text or null | by default | the version a switch under way goes to, if there is one |
-| `nestbox.switching_done_at` | time or null | by default | when that switch should end, not known while it waits for idle folders |
+| `nestbox.switching_done_at` | time or null | by default | when that switch should end, where that is known: not while it waits for idle folders or while the stored data is converted |
 | `nestbox.other_version_in` | list of text | by default | the folders whose service still runs another nestbox version than the one running; empty when none does |
 | `nestbox.mode` | text | by default | auto or off |
 | `nestbox.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
@@ -1031,7 +1031,7 @@ List recorded usage readings, newest first.
 
 ## `nestbox version --json`
 
-Print this program's version.
+Print this program's version, and a switch to another version that is under way.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
@@ -1039,6 +1039,6 @@ Print this program's version.
 | `test` | true or false | by default | whether it is a build for tests |
 | `words` | list of text | by default | the first words of its own commands, the earlier ones included |
 | `switching_to` | text or empty | by default | the version a switch under way goes to, if there is one |
-| `switching_done_at` | time or empty | by default | when that switch should end, not known while it waits for idle folders |
+| `switching_done_at` | time or empty | by default | when that switch should end, where that is known: not while it waits for idle folders or while the stored data is converted |
 | `other_version_in` | list of text | by default | the folders whose service still runs another nestbox version than the one running; empty when none does |
 | `schema` | number | by default | the version of this answer's form |

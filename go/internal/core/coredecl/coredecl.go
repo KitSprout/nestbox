@@ -277,9 +277,9 @@ var commands = []decl.Command{
 			{Line: "nestbox update", Doc: "See which versions run and when they were last checked."},
 		},
 		Details: "With `update.claude` and `update.nestbox` on auto, a new version is checked for every " +
-			"`update.check_interval`, verified, and taken by itself; a version that fails is rolled back. Set to " +
-			"off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's " +
-			"own setting `autoUpdatesChannel`.\n\n" +
+			"`update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox " +
+			"that needs all services stopped is taken only by `nestbox update run` and the tool check_update. Set to off, a program " +
+			"changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.\n\n" +
 			"After an update of nestbox every service comes onto the new version by itself once it is idle; " +
 			"until then the folders it still waits for are named here and in `nestbox version`.",
 		Synopsis: "nestbox update", Kind: decl.CommandQuery, Op: OpUpdate, Group: "update",
