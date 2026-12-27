@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	sw "nestbox/internal/switching"
 )
 
 // opening is a run of nestbox claude: what the warden answers and what the
@@ -149,6 +150,9 @@ func TestNestboxClaudeOpensDuringASwitchAndSaysSo(t *testing.T) {
 		t.Errorf("opened %q: %s", o.exe, errb)
 	}
 	contains(t, "standard error", errb, "warning: nestbox is updating to 0.5.0 (convert); Claude Code opens without it\n")
+	writeJournal(t, o.lay, func(j *sw.Journal) { j.Stage = sw.StageCheck }) // left there: it had changed nothing
+	_, _, errb = o.run("/srv/entry", "claude")
+	contains(t, "standard error", errb, "warning: nestbox is not running or does not answer; Claude Code opens without it\n")
 }
 
 func TestNestboxClaudeOpensWithoutTheWardenFromTheKeepersState(t *testing.T) {

@@ -744,7 +744,7 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `nestbox` | object | nestbox itself |
 | `nestbox.version` | text | the version that runs |
 | `nestbox.switching_to` | text | the version a switch under way goes to; empty when there is none |
-| `nestbox.switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
+| `nestbox.switching_done_at` | time or empty | when that switch should end; empty when that is not known, as while it waits for idle folders |
 | `nestbox.mode` | text | auto or off |
 | `nestbox.last_check_at` | time or empty | when it last checked for a new version; empty before the first time |
 | `nestbox.last_outcome` | text | what that check found, as a code |
@@ -818,7 +818,7 @@ List recorded usage readings, newest first.
 
 ## `nestbox version --json`
 
-Print this program's version.
+Print this program's version, and a switch to another version that is under way or was the last and failed.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -826,5 +826,5 @@ Print this program's version.
 | `test` | true or false | whether it is a build for tests |
 | `words` | list of text | the first words of its own commands, the earlier ones included |
 | `switching_to` | text | the version a switch under way goes to; empty when there is none |
-| `switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
+| `switching_done_at` | time or empty | when that switch should end; empty when that is not known, as while it waits for idle folders |
 | `schema` | number | the version of this answer's form |

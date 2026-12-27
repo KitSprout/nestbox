@@ -389,7 +389,7 @@ func (m *Module) convert(w *conversion) {
 	}
 	m.stand(v, r.by, r.p.Begun)
 	in := prepareIn{checkIn: m.workIn(), ctx: r.ctx, w: w, sys: m.sys, claude: m.c.Facts().ClaudeInUse()}
-	core.Go(m.c, "selfupdate.prepare", 0, in, prepare, func(rests []switching.Extension, err error) {
+	core.Go(m.c, "selfupdate.prepare", 0, in, prepare, func(rests []resting, err error) {
 		if m.run != r || r.p.State != runGoing {
 			return // cancelled meanwhile
 		}
@@ -397,10 +397,12 @@ func (m *Module) convert(w *conversion) {
 			m.prepareFailed(err)
 			return
 		}
-		r.p.Extensions, r.ready = rests, true
+		r.p.Extensions, r.ready = nil, true
 		for _, x := range rests {
-			m.tell(fmt.Sprintf("%s rests until it is updated: %s. Then run 'nestbox extensions update %s'; nestbox updates it after the switch where a version is out.",
-				strings.TrimSpace(x.Name+" "+x.Version), oneLine(strings.Join(x.Problems, "; ")), x.Name))
+			r.p.Extensions = append(r.p.Extensions, x.Extension)
+		}
+		for _, x := range rests {
+			m.tell(x.line(v))
 		}
 		m.goOn()
 	})
@@ -484,10 +486,14 @@ func (m *Module) claudeCame(r *run, low, why string) {
 // otherSwitch ends the run when a switch of nestbox is under way already.
 func (m *Module) otherSwitch() bool {
 	j, err := switching.Read(m.c.Layout().SwitchJournal())
-	if err != nil || !j.Under() {
+	if err != nil || !j.Stands(m.procs) {
 		return false
 	}
-	m.fail(switching.CodeSwitchRunning, "Another switch, to nestbox %s, is under way (%s).", j.To, j.Stage)
+	end := ""
+	if j.Undriven(m.procs) {
+		end = ", and " + switching.UndrivenWords
+	}
+	m.fail(switching.CodeSwitchRunning, "Another switch, to nestbox %s, is under way (%s)%s.", j.To, j.Stage, end)
 	return true
 }
 

@@ -26,6 +26,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -239,6 +240,7 @@ type Module struct {
 	asked                *coredecl.UpdateArgs // update now's options, until the check under way ends
 	keeperRetry          bool                 // the next upgrade_keeper asks the keeper to forget its bad list
 	sys                  sysinfo.Sysinfo      // the host's free disk; tests replace it
+	procs                proc.Proc            // looks up the process that drives a switch; tests replace it
 	// readExe runs an executable to read what it says of itself; tests
 	// replace it.
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
@@ -306,7 +308,7 @@ type state struct {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{vers: map[string]*version{}, owed: map[string]bool{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readExe: readExe, checked: checkedBy, sys: sysinfo.Real()}
+	m := &Module{vers: map[string]*version{}, owed: map[string]bool{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readExe: readExe, checked: checkedBy, sys: sysinfo.Real(), procs: proc.System()}
 	for _, o := range opts {
 		o(m)
 	}

@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switching"
 	"nestbox/internal/sysservice"
@@ -88,6 +89,10 @@ func SettleForInstall(ctx context.Context, cfg Config) (settled bool, runs strin
 	return err == nil, runs, err
 }
 
+// runningShare is the part of the wait for a keeper that one which runs
+// already has to take a switch up that was just handed to it: 5 seconds.
+const runningShare = 24
+
 // settle waits for the end of the switch j. Once nothing drives it, it starts
 // the system service, whose keeper settles it. runs is the version that runs
 // now where the switch was finished and bin/nestbox names another than this
@@ -112,13 +117,16 @@ func settle(ctx context.Context, cfg Config, j *switching.Journal, purge bool) (
 	rc := clock.Real() // it waits for another process
 	began := rc.Now()
 	last, since := began, began // when a driver was seen last, and since when the stage is the same
+	// again is when a system service that ran already is started again: its
+	// keeper looks for a switch only when it starts.
+	var again time.Time
 	for told := false; ; {
 		now, err := switching.Read(lay.SwitchJournal())
 		at := rc.Now()
 		switch {
 		case err != nil: // damaged, which a keeper sets aside, or not readable now
 		case !now.Under():
-			if v := binVersion(lay.Bin()); now != nil && now.Ended() && now.Result.Outcome == switching.OutcomeDone && v != "" && v != cfg.Version {
+			if v := releases.VersionAt(lay.Bin()); now != nil && now.Ended() && now.Result.Outcome == switching.OutcomeDone && v != "" && v != cfg.Version {
 				return v, nil
 			}
 			return "", nil
@@ -128,7 +136,7 @@ func settle(ctx context.Context, cfg Config, j *switching.Journal, purge bool) (
 			}
 			j = now
 			if switching.DriverOf(cfg.procs(), now.Driver).Runs() {
-				last = at
+				last, again = at, time.Time{} // this keeper has taken it up
 				if !told && !started {
 					fmt.Fprintf(cfg.Err, "Waiting for the switch to %s to end.\n", j.To)
 				}
@@ -137,10 +145,22 @@ func settle(ctx context.Context, cfg Config, j *switching.Journal, purge bool) (
 			}
 			if !started {
 				fmt.Fprintf(cfg.Err, "Settling the switch to %s that was cut off.\n", j.To)
+				ran, _ := cfg.Platform.Running(ctx)
 				if err := startForSwitch(ctx, cfg); err != nil {
 					return "", notSettled("the system service did not start: " + err.Error())
 				}
 				started, last = true, at
+				if ran && !cfg.insideService() {
+					again = at.Add(take / runningShare)
+				}
+			}
+			if !again.IsZero() && !at.Before(again) {
+				again = time.Time{}
+				if err := cfg.Platform.Restart(ctx); err != nil {
+					started = false // whether it runs is not known
+					return "", notSettled("the system service did not start again: " + err.Error())
+				}
+				last = rc.Now()
 			}
 		}
 		switch {
@@ -165,16 +185,6 @@ func startForSwitch(ctx context.Context, cfg Config) error {
 		return cfg.Platform.Install(ctx, (&state{cfg: cfg}).systemServiceSpec())
 	}
 	return err
-}
-
-// binVersion is the version whose program the link bin names; "" when it
-// cannot be read.
-func binVersion(bin string) string {
-	exe, err := os.Readlink(bin)
-	if err != nil {
-		return ""
-	}
-	return filepath.Base(filepath.Dir(exe))
 }
 
 // recordsBefore opens, only for reading, the records as they were before the

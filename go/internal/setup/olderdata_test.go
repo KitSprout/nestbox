@@ -3,9 +3,14 @@ package setup
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"nestbox/internal/decl"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 )
@@ -58,5 +63,84 @@ func TestUninstallPurgeRemovesAnEarlierBuildsData(t *testing.T) {
 	}
 	if doc := m.globalDoc(); doc["remoteDialogSeen"] != nil || m.trusted(key) {
 		t.Errorf("the consent or the trust install wrote is still there: %v", doc)
+	}
+}
+
+// tree is every file and link under the data location and the entry's folder,
+// with what it holds, but for the two that a reader of the database leaves.
+func (m *host) tree() map[string]string {
+	m.t.Helper()
+	out := map[string]string{}
+	for _, root := range []string{m.lay.Data, m.lay.Entry} {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if p == m.lay.DB()+"-wal" || p == m.lay.DB()+"-shm" {
+				return nil
+			}
+			var b []byte
+			switch {
+			case d.Type()&fs.ModeSymlink != 0:
+				var to string
+				to, err = os.Readlink(p)
+				b = []byte(to)
+			case d.Type().IsRegular():
+				b, err = os.ReadFile(p)
+			}
+			out[p] = string(b)
+			return err
+		})
+		if err != nil {
+			m.t.Fatal(err)
+		}
+	}
+	return out
+}
+
+func TestInstallOverALaterVersionsDataNamesTheWayBackAndChangesNothing(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	db, err := store.Open(m.lay, store.Options{Reader: 2, Version: "1.1.0", Clock: m.clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(db.Migrate(store.Module{Name: "future", Migrations: []decl.Migration{
+		{Version: 1, SQL: "CREATE TABLE future_things (x INTEGER)", MinReader: 2}}}), db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		refused = "the stored data is of nestbox 1.1.0, which nestbox 1.0.0 does not read; nothing was changed. "
+		back    = "run 'nestbox install --version 1.0.0': "
+		again   = refused + "To go back, install nestbox 1.1.0 again and " + back + "it puts back the copy from before its update."
+	)
+	for bin, want := range map[string]string{
+		"1.1.0": refused + "To go back, " + back + "the nestbox in place puts back the copy from before its update.",
+		"1.0.0": again, // the link was moved by hand
+		"0.9.0": again,
+		"":      again,
+	} {
+		_ = os.Remove(m.lay.Bin())
+		if bin != "" {
+			m.binNames(bin)
+		}
+		before, calls := m.tree(), len(m.calls())
+		m.out.Reset()
+		m.warn.Reset()
+		if err := m.run(); err == nil || err.Error() != want {
+			t.Errorf("with %q in place: %v\nwant %s", bin, err, want)
+		}
+		if after := m.tree(); !maps.Equal(after, before) {
+			t.Errorf("with %q in place: %d files before, %d after, or one that is not as before", bin, len(before), len(after))
+		}
+		for _, c := range m.calls()[calls:] {
+			if !strings.Contains(c, " show ") {
+				t.Errorf("with %q in place: the system service manager was asked for %q", bin, c)
+			}
+		}
+		if m.out.String()+m.warn.String() != "" {
+			t.Errorf("with %q in place: printed %q", bin, m.out.String()+m.warn.String())
+		}
 	}
 }

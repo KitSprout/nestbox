@@ -362,9 +362,19 @@ func TestWhileNestboxUpdatesACommandSaysSoInPlaceOfTheMissingWarden(t *testing.T
 		}, updating + "."},
 		{"a conversion that nothing drives", func(t *testing.T, lay layout.Layout) { writeJournal(t, lay, nil) },
 			updating + ", and nothing drives it: run 'nestbox install' to settle it."},
-		{"one that has not begun to change anything", func(t *testing.T, lay layout.Layout) {
-			writeJournal(t, lay, func(j *switchfiles.Journal) { j.Stage = switchfiles.StageCheck })
+		{"one at its check", func(t *testing.T, lay layout.Layout) {
+			writeJournal(t, lay, func(j *switchfiles.Journal) {
+				j.Stage, j.Driver = switchfiles.StageCheck, &switchfiles.Driver{PID: os.Getpid()}
+			})
 		}, "nestbox is updating to 0.5.0 (check)."},
+		{"one left at its check", func(t *testing.T, lay layout.Layout) {
+			writeJournal(t, lay, func(j *switchfiles.Journal) {
+				j.Stage, j.Driver = switchfiles.StageCheck, &switchfiles.Driver{PID: -1}
+			})
+		}, ""},
+		{"one at its check without a driver", func(t *testing.T, lay layout.Layout) {
+			writeJournal(t, lay, func(j *switchfiles.Journal) { j.Stage = switchfiles.StageCheck })
+		}, ""},
 		{"one with a result", func(t *testing.T, lay layout.Layout) {
 			writeJournal(t, lay, func(j *switchfiles.Journal) {
 				j.End(switchfiles.OutcomeReturned, switchfiles.CodeConvertFailed, "", time.Date(2027, 3, 2, 14, 11, 0, 0, time.UTC))

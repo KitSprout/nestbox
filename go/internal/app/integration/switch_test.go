@@ -183,7 +183,17 @@ func (h *switchingHost) waitReturned(stage, code, detail string) *switching.Jour
 	if r := *j.Result; r.Outcome != switching.OutcomeReturned || r.Stage != stage || r.Code != code || r.Detail != detail {
 		h.t.Errorf("the switch ended with %+v", r)
 	}
+	h.versionSays("the switch to " + newVersion + " failed: " + stage + ", " + code)
 	return j
+}
+
+// versionSays checks what nestbox version of the version before says of the
+// switch, where the update sends the user.
+func (h *switchingHost) versionSays(want string) {
+	h.t.Helper()
+	if r := h.command("version"); r.code != 0 || r.stdout != "nestbox "+oldVersion+" ("+want+")\n" || r.stderr != "" {
+		h.t.Errorf("version, want %q: %s", want, r)
+	}
 }
 
 func (h *switchingHost) switchLines() string {
@@ -318,7 +328,7 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	keeper, services := h.systemServicePID(), h.running()
 	h.tell("convert.do", "hold")
 
-	h.updateRun("notes 1.0.0 rests until it is updated: interface 1 is not served by this version. Then run 'nestbox extensions update notes'",
+	h.updateRun("notes 1.0.0 rests until it is changed: interface 1 is not served by this version. It runs in place from ",
 		"Working now and interrupted by the update: web.")
 	h.waitHeld("convert")
 	if now := h.running(); len(now) != 2 || !slices.Equal(now, services) {
@@ -328,6 +338,7 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	if r := h.command("status"); r.code != 4 || r.stderr != "error: "+updating+"\n" {
 		t.Errorf("status: %s", r)
 	}
+	h.versionSays("switching to " + newVersion + ": convert")
 	h.termAnswer = "n"
 	for _, args := range [][]string{{"extensions", "add", exampleDir(), "--as", "more"}, {"uninstall"}} {
 		if out, code := h.onTerminal(args...); code != 4 || !strings.Contains(out, updating) {

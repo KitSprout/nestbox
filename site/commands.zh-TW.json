@@ -1176,8 +1176,8 @@
     "to": "這個程式的版本。"
   },
   "version/help": {
-    "en": "Print this program's version; with --json also whether this is the tests' own build.",
-    "to": "印出這個程式的版本；加上 --json 也顯示是否為測試專用的版本。"
+    "en": "Print this program's version, and a switch to another version that is under way or was the last and failed; with --json also whether this is the tests' own build.",
+    "to": "印出這個程式的版本，以及正在進行、或上一次失敗的版本切換；加上 --json 也顯示是否為測試專用的版本。"
   },
   "version/examples/1": {
     "en": "Print the version, as a bug report asks for it.",

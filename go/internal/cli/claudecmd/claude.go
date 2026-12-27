@@ -66,7 +66,7 @@ func Open(r *console.Run, args []string) int {
 		return r.PrintError(e)
 	}
 	if !up {
-		why := console.Updating(r.Env.Layout)
+		why := console.Updating(r.Env.Layout, r.Env.Proc)
 		if why == "" {
 			why = "nestbox is not running or does not answer"
 		}

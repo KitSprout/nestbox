@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/logx"
+	"nestbox/internal/releases"
 )
 
 const (
@@ -383,9 +384,9 @@ func (w *Warden) newerError() *api.Error {
 	n := w.newer
 	return &api.Error{Code: "database_newer", Exit: api.ExitError,
 		Message: fmt.Sprintf("The database was written by nestbox %s for readers of version %d or newer; this "+
-			"nestbox %s reads version %d, so it manages nothing. Run 'nestbox update run' to update it, or the install command "+
-			"of a newer version, or move %s away to start with an empty database.",
-			n.WrittenBy, n.MinReader, w.o.Version, n.Reader, w.o.Layout.DB())}
+			"nestbox %s reads version %d, so it manages nothing. %s Or run the install command of a newer version, or move "+
+			"%s away to start with an empty database.", n.WrittenBy, n.MinReader, w.o.Version, n.Reader,
+			releases.WayBack(w.o.Layout.Bin(), w.o.Version, n.WrittenBy), w.o.Layout.DB())}
 }
 
 // registerOwn registers the core's own handlers.

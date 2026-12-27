@@ -314,7 +314,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions, swi
 			return err
 		})
 	}
-	entry, err := st.entryPlaceOf(ctx)
+	entry, named, err := st.entryPlaceOf(ctx)
 	if err != nil {
 		return uninstallPlan{}, err
 	}
@@ -343,7 +343,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions, swi
 			}
 			plan.kept = "Kept: the entry folder " + st.tilde(entry.Path) + " (not created by nestbox), " + keptRest
 		}
-		if !entry.Created && st.unread {
+		if !entry.Created && !named {
 			// Nothing says what of it is nestbox's.
 			text = "delete the data location " + lay.Data + " (the records, settings, inbox and extensions go); keep the folder " + entry.Path
 			deletes = st.tilde(lay.Data)

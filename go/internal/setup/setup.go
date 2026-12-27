@@ -33,6 +33,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
@@ -267,6 +268,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		return err
 	}
 	entry, err := chooseEntry(cfg)
+	if newer := (*store.NewerError)(nil); errors.As(err, &newer) {
+		return fmt.Errorf("the stored data is of nestbox %s, which nestbox %s does not read; nothing was changed. %s",
+			newer.WrittenBy, cfg.Version, releases.WayBack(lay.Bin(), cfg.Version, newer.WrittenBy))
+	}
 	if err != nil {
 		return err
 	}

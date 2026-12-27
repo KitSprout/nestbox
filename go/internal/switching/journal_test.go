@@ -222,3 +222,29 @@ func TestADriverIsNamedByItsPidAndItsStart(t *testing.T) {
 		t.Errorf("this process by the system's table: %v", got)
 	}
 }
+
+// Before its check has ended a switch has changed nothing: without a process
+// that drives it, it stands in nothing's way.
+func TestAJournalOfTheCheckStandsOnlyWhileItsDriverRuns(t *testing.T) {
+	procs := table{812: {PID: 812, Run: "a"}}
+	runs, gone, other := &Driver{PID: 812, Run: "a"}, &Driver{PID: 813, Run: "a"}, &Driver{PID: 812, Run: "b"}
+	for _, stage := range []string{StageFetch, StageCheck, StageBackup, StageKeeper, StageDone, "later"} {
+		early := stage == StageFetch || stage == StageCheck
+		for _, d := range []*Driver{runs, gone, other, nil} {
+			j := &Journal{Kind: KindConversion, To: "0.5.0", Stage: stage, Driver: d}
+			if got, want := j.Stands(procs), d == runs || !early; got != want {
+				t.Errorf("at %s, driven by %+v: %v", stage, d, got)
+			}
+			if got, want := j.Undriven(procs), d != runs && !early; got != want {
+				t.Errorf("at %s, driven by %+v: undriven %v", stage, d, got)
+			}
+			j.End(OutcomeReturned, "", "", time.Unix(0, 0))
+			if j.Stands(procs) || j.Undriven(procs) {
+				t.Errorf("at %s, driven by %+v: it stands though it has ended", stage, d)
+			}
+		}
+	}
+	if j := (*Journal)(nil); j.Stands(procs) || j.Undriven(procs) {
+		t.Error("no journal stands")
+	}
+}

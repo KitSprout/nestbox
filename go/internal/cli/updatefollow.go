@@ -187,7 +187,7 @@ func (f *updateFollower) see(resp api.Response) (code int, over bool) {
 		switch {
 		case was.Begun:
 			return f.end(updateFailed, codeRestarted, "The update ended while nestbox restarted; 'nestbox update' shows how it stands.", api.ExitError), true
-		case p.State == "" && (was.State != "" || f.checks()):
+		case p.State == "" && (was.State != "" || f.checks("nestbox")):
 			return f.end(updateFailed, codeRestarted, "nestbox restarted before the update began; run 'nestbox update run' to ask for it again.", api.ExitError), true
 		}
 		return f.end("", "", "", api.ExitOK), true
@@ -201,14 +201,14 @@ func (f *updateFollower) see(resp api.Response) (code int, over bool) {
 	return f.end(updateFailed, p.Code, p.Error, api.ExitError), true
 }
 
-// checks says whether the warden answered that nestbox is being checked.
-func (f *updateFollower) checks() bool {
-	var parts struct {
-		Nestbox struct {
-			Checking bool `json:"checking"`
-		} `json:"nestbox"`
+// checks says whether the warden answered that the program of the part key,
+// nestbox or claude, is being checked.
+func (f *updateFollower) checks(key string) bool {
+	parts := map[string]json.RawMessage{}
+	var part struct {
+		Checking bool `json:"checking"`
 	}
-	return json.Unmarshal(updateFields(f.data), &parts) == nil && parts.Nestbox.Checking
+	return json.Unmarshal(updateFields(f.data), &parts) == nil && json.Unmarshal(parts[key], &part) == nil && part.Checking
 }
 
 // interrupted ends the update on Ctrl+C while no service was stopped for it,
@@ -284,7 +284,11 @@ func (f *updateFollower) waits(since time.Time) {
 }
 
 func (f *updateFollower) cancelled() int {
-	f.tell("The update is cancelled; nothing was changed.")
+	said := "The update of nestbox is cancelled; nothing of it was changed."
+	if f.checks("claude") { // which goes on by itself
+		said += " A new Claude Code is still taken."
+	}
+	f.tell(said)
 	return f.end(updateCancelled, sw.CodeCancelled, "", api.ExitError)
 }
 
@@ -320,10 +324,11 @@ func (f *updateFollower) journal() *sw.Journal {
 }
 
 // takenOver says whether the journal has the switch of this update: one to
-// its version that is under way, or that was not there before.
+// its version that is under way, or that was not there before. One left at its
+// check before is neither.
 func (f *updateFollower) takenOver() bool {
 	j := f.journal()
-	return j != nil && f.p.To != "" && j.To == f.p.To && (j.Under() || j.ID != f.before)
+	return j != nil && f.p.To != "" && j.To == f.p.To && (j.Stands(f.r.Env.Proc) || j.ID != f.before)
 }
 
 func (f *updateFollower) scaled(d time.Duration) time.Duration {

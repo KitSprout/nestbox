@@ -329,6 +329,24 @@ func (j *Journal) PastCheck() bool {
 	return j.Under() && j.Stage != StageFetch && j.Stage != StageCheck
 }
 
+// Stands says whether the switch is under way and in the way of what it
+// excludes: of another switch, and of the warden's answers. One that has not
+// come further than its check had changed nothing, so it stands only while its
+// driver runs: a driver that was killed there left no result. It is safe on
+// nil.
+func (j *Journal) Stands(p proc.Proc) bool {
+	return j.PastCheck() || j.Under() && DriverOf(p, j.Driver).Runs()
+}
+
+// Undriven says whether the switch may have changed the stored data and no
+// process drives it. It is safe on nil.
+func (j *Journal) Undriven(p proc.Proc) bool {
+	return j.PastCheck() && !DriverOf(p, j.Driver).Runs()
+}
+
+// UndrivenWords are what is said of such a switch.
+const UndrivenWords = "nothing drives it: run 'nestbox install' to settle it"
+
 // ErrDamaged: the journal was read, and what it holds is damaged or of a later
 // form. Any other error of Read is one of the reading, which may pass.
 var ErrDamaged = errors.New("not a journal this version can use")

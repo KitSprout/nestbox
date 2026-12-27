@@ -64,6 +64,7 @@ type runOf struct {
 	sig       os.Signal // sent at the step sigAt, counted from 1
 	sigAt     int
 	journal   func(layout.Layout, int) // called before each step
+	before    func(layout.Layout)      // called before the command
 	args      []string
 }
 
@@ -89,6 +90,9 @@ func (o runOf) run(t *testing.T) (result, *updates) {
 			return s()
 		})
 	}
+	if o.before != nil {
+		o.before(w.h.Layout)
+	}
 	clk, stop := clocktest.Pumped()
 	defer stop()
 	var out, errOut safeBuffer
@@ -98,7 +102,12 @@ func (o runOf) run(t *testing.T) (result, *updates) {
 	return result{code, out.String(), strings.TrimPrefix(errOut.String(), "\nNext: nestbox update\n")}, u
 }
 
+// claudeNot is nowAnswer where Claude Code's check was not started.
+var claudeNot = strings.Replace(nowAnswer, `"state":{"checking":true}`, `"state":{"checking":false}`, 1)
+
 const (
+	cancelled = "The update of nestbox is cancelled; nothing of it was changed. A new Claude Code is still taken.\n"
+
 	said     = "Claude Code is being checked on the latest channel; nestbox is being checked for a new version.\n"
 	onItsWay = "nestbox updates to 0.5.0 now and goes on without this command. Run 'nestbox version' to see which version runs."
 )
@@ -184,7 +193,7 @@ func TestUpdateRunSaysThatItWaitsForAWardenThatIsAway(t *testing.T) {
 	}
 	quiet := is(`{"seq":2,"state":"going","to":"0.5.0"}`)
 	res, _ := runOf{steps: []func() (api.Response, error){quiet, quiet}, sig: os.Interrupt, sigAt: 2, cancelled: true, away: 10}.run(t)
-	if res.code != 1 || !strings.HasSuffix(res.out, waits+"The update is cancelled; nothing was changed.\n") {
+	if res.code != 1 || !strings.HasSuffix(res.out, waits+cancelled) {
 		t.Errorf("while it is to be cancelled: %+v", res)
 	}
 }
@@ -204,12 +213,28 @@ func TestAConversionThatFailsEndsUpdateRunWithTheReason(t *testing.T) {
 func TestCtrlCCancelsTheUpdateUntilTheFirstServiceStops(t *testing.T) {
 	quiet := is(`{"seq":2,"state":"going","to":"0.5.0"}`)
 	res, u := runOf{steps: []func() (api.Response, error){quiet, quiet}, sig: os.Interrupt, sigAt: 2, cancelled: true}.run(t)
-	if res.code != 1 || !strings.HasSuffix(res.out, "The update is cancelled; nothing was changed.\n") || u.cancels != 1 {
+	if res.code != 1 || !strings.HasSuffix(res.out, cancelled) || u.cancels != 1 {
 		t.Errorf("before: %+v, %d cancels", res, u.cancels)
 	}
 	res, _ = runOf{steps: []func() (api.Response, error){quiet, quiet}, sig: os.Interrupt, sigAt: 2, cancelled: true, args: []string{"--json"}}.run(t)
 	if res.code != 1 || !strings.Contains(res.out, `"outcome": "cancelled"`) || !strings.Contains(res.out, `"code": "cancelled"`) {
 		t.Errorf("before, as JSON: %+v", res)
+	}
+
+	// Claude Code is taken all the same only where this command had it checked.
+	const alone = "The update of nestbox is cancelled; nothing of it was changed.\n"
+	noClaude := `{"parts":[{"module":"selfupdate","text":"nestbox is being checked for a new version.","key":"nestbox","state":{"checking":true,"started":true}}]}`
+	for name, now := range map[string]string{"not checked": claudeNot, "no answer of it": noClaude} {
+		res, _ = runOf{steps: []func() (api.Response, error){quiet, quiet}, sig: os.Interrupt, sigAt: 2, cancelled: true, now: now}.run(t)
+		if res.code != 1 || !strings.HasSuffix(res.out, "\n"+alone) {
+			t.Errorf("Claude Code %s: %+v", name, res)
+		}
+	}
+	for now, want := range map[string]string{nowAnswer: cancelled, claudeNot: alone} {
+		res, _ = runOf{steps: []func() (api.Response, error){quiet, quiet}, sig: os.Interrupt, sigAt: 2, cancelled: true, now: now, args: []string{"--json"}}.run(t)
+		if res.code != 1 || !strings.HasSuffix(res.err, want) || strings.Contains(res.out, "nothing of it") {
+			t.Errorf("as JSON: %+v, want %q on standard error", res, want)
+		}
 	}
 
 	begun := is(`{"seq":3,"state":"going","to":"0.5.0","begun":true}`)
@@ -225,7 +250,7 @@ func TestCtrlCCancelsTheUpdateUntilTheFirstServiceStops(t *testing.T) {
 	// While the warden is away: it is asked again until it is back, or for a
 	// while.
 	res, u = runOf{steps: []func() (api.Response, error){quiet, gone, gone}, sig: os.Interrupt, sigAt: 3, cancelled: true, away: 2}.run(t)
-	if res.code != 1 || !strings.HasSuffix(res.out, "The update is cancelled; nothing was changed.\n") || u.cancels != 3 {
+	if res.code != 1 || !strings.HasSuffix(res.out, cancelled) || u.cancels != 3 {
 		t.Errorf("a warden that comes back: %+v, %d cancels", res, u.cancels)
 	}
 	res, u = runOf{steps: []func() (api.Response, error){quiet, gone, gone}, sig: os.Interrupt, sigAt: 3, away: 1000}.run(t)
@@ -291,6 +316,12 @@ func TestTheJournalSaysThatTheSwitchWasTakenWhereTheWardenEndedFirst(t *testing.
 		if res.code != 0 || !strings.HasSuffix(res.out, onItsWay+"\n") || u.next != 2 {
 			t.Errorf("%s: %+v after %d requests", name, res, u.next)
 		}
+	}
+	left := func(l layout.Layout) { // by an install that was killed at its check
+		writeJournal(t, l, func(j *sw.Journal) { j.Stage, j.Driver = sw.StageCheck, &sw.Driver{PID: -1} })
+	}
+	if res, _ := (runOf{steps: steps, before: left}).run(t); res.code != api.ExitWardenDown || strings.Contains(res.out, onItsWay) {
+		t.Errorf("a journal left at its check: %+v", res)
 	}
 	res, _ := runOf{steps: steps}.run(t) // no journal, and no warden comes back
 	if res.code != api.ExitWardenDown || !strings.Contains(res.err, "not running") {

@@ -2,7 +2,9 @@ package core_test
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -21,7 +23,7 @@ import (
 func TestAWardenOnADatabaseForANewerReaderManagesNothingAndSaysWhy(t *testing.T) {
 	started := false
 	m := &testModule{name: "feature", start: func(core.Core) error { started = true; return nil }}
-	h := coretest.New(t, coretest.Options{Reader: 1, Before: func(lay layout.Layout) {
+	h := coretest.New(t, coretest.Options{Reader: 1, Version: "0.4.1", Before: func(lay layout.Layout) {
 		if err := os.MkdirAll(lay.Data+"/state", 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -42,6 +44,24 @@ func TestAWardenOnADatabaseForANewerReaderManagesNothingAndSaysWhy(t *testing.T)
 	r := h.Call(coretest.Terminal(), true, coredecl.OpList, nil)
 	if r.OK || r.Error.Code != "database_newer" {
 		t.Fatalf("answer %+v", r)
+	}
+	// It names the way back that works, whichever nestbox is in place: the
+	// later one, this one, or none.
+	const back = "run 'nestbox install --version 0.4.1': "
+	again := "To go back, install nestbox 9.0.0 again and " + back + "it puts back the copy from before its update."
+	for bin, way := range map[string]string{"9.1.0": "To go back, " + back + "the nestbox in place puts back the copy from before its update.",
+		"0.4.1": again, "0.4.0": again, "": again} {
+		_ = os.Remove(h.Layout.Bin())
+		if bin != "" {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(h.Layout.Bin()), 0o755), os.Symlink(h.Layout.NestboxExe(bin), h.Layout.Bin())); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := "The database was written by nestbox 9.0.0 for readers of version 2 or newer; this nestbox 0.4.1 reads version 1, so it " +
+			"manages nothing. " + way + " Or run the install command of a newer version, or move " + h.Layout.DB() + " away to start with an empty database."
+		if r := h.Call(coretest.Terminal(), true, coredecl.OpList, nil); r.OK || r.Error.Message != want {
+			t.Errorf("with %q in place: %+v\nwant %s", bin, r.Error, want)
+		}
 	}
 	// The keeper still gets the hello, and nothing of the desired state.
 	if _, ok := h.Keeper.Last("hello"); !ok {
