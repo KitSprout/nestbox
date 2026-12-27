@@ -3,6 +3,7 @@ package sysservice
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -390,7 +391,7 @@ func TestWhatACommandPrintedComesWithItsEnd(t *testing.T) {
 	}{
 		"exit 0":     {0, ""},
 		"exit 5":     {5, "exit status 5: one\ntwo\nthree"},
-		"kill -9 $$": {-1, "exit status -1: one\ntwo\nthree"},
+		"kill -9 $$": {-1, "signal: killed"}, // cut off, so not a status
 	} {
 		out, err := RealRunner(context.Background(), "sh", "-c", body+end)
 		if string(out) != "one\ntwo\nthree\n" {
@@ -401,7 +402,7 @@ func TestWhatACommandPrintedComesWithItsEnd(t *testing.T) {
 			if err != nil {
 				t.Errorf("%s: %v", end, err)
 			}
-		} else if !asExit(err, &ee) || ee.Code != want.code || err.Error() != want.text {
+		} else if asExit(err, &ee) != (want.code > 0) || ee != nil && ee.Code != want.code || err.Error() != want.text {
 			t.Errorf("%s: %v", end, err)
 		}
 	}
@@ -419,6 +420,75 @@ func TestACommandOfACallerThatHasStoppedIsNotStarted(t *testing.T) {
 	}
 	if _, err := os.Stat(ran); err == nil {
 		t.Error("it was started")
+	}
+}
+
+// asked is a manager whose commands are run for real, with a script that runs
+// body in the place of each: nothing else is in PATH. begun waits until a script
+// has said so with $begun.
+func asked(t *testing.T, env layout.Env, body string) (m *Manager, begun func()) {
+	t.Helper()
+	home, bin := t.TempDir(), t.TempDir()
+	pipe := filepath.Join(bin, "begun")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(pipe, os.O_RDWR, 0) // both ways, so that neither end waits for the other to open it
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	for _, name := range []string{"launchctl", "systemctl", "s6-svstat"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nbegun='"+pipe+"'\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	l, err := layout.New(env, home, func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err = New(Config{Layout: l, Env: env, UID: 501, SystemDir: home, AccountHome: home}); err != nil {
+		t.Fatal(err)
+	}
+	return m, func() { _, _ = f.Read(make([]byte, 1)) }
+}
+
+// A question to the service manager that was cut off has no answer: it does not
+// say that the service is not loaded.
+//
+//gate:slow it starts many scripts written anew, which macOS checks first
+func TestAQuestionThatWasCutOffIsNotAnsweredWithNo(t *testing.T) {
+	questions := map[string]func(*Manager, context.Context) (bool, error){
+		"Running": func(m *Manager, ctx context.Context) (bool, error) { return m.Running(ctx) },
+		"OtherInstall": func(m *Manager, ctx context.Context) (bool, error) {
+			o, err := m.OtherInstall(ctx)
+			return o != nil, err
+		},
+	}
+	for _, env := range []layout.Env{layout.MacOS, layout.Linux, layout.HAAddon} {
+		for name, ask := range questions {
+			if env == layout.HAAddon && name == "OtherInstall" {
+				continue // asks nobody
+			}
+			t.Run(fmt.Sprint(env, " ", name), func(t *testing.T) {
+				m, _ := asked(t, env, "exit 3")
+				if yes, err := ask(m, t.Context()); yes || err != nil {
+					t.Errorf("answered with a status: %v, %v", yes, err)
+				}
+				m, _ = asked(t, env, "kill -9 $$")
+				if _, err := ask(m, t.Context()); err == nil || !strings.Contains(err.Error(), "signal: killed") {
+					t.Errorf("ended by a signal: %v", err)
+				}
+				m, begun := asked(t, env, `echo >"$begun"; exec /bin/sleep 60`)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go func() { begun(); cancel() }()
+				if _, err := ask(m, ctx); !errors.Is(err, context.Canceled) {
+					t.Errorf("cancelled: %v", err)
+				}
+			})
+		}
 	}
 }
 
@@ -449,7 +519,7 @@ func TestACancelledCommandEndsWithItsGroup(t *testing.T) {
 	}
 	cancelled := clock.Real().Now()
 	cancel()
-	if err := <-ended; !exitedNonZero(err) || err.Error() != "exit status -1" {
+	if err := <-ended; !errors.Is(err, context.Canceled) || exitedNonZero(err) {
 		t.Errorf("a cancelled command: %v", err)
 	}
 	if took := clock.Real().Now().Sub(cancelled); took > 20*time.Second {

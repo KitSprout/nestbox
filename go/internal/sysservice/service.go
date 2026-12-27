@@ -90,8 +90,9 @@ type Spec struct {
 	User string            `json:"user,omitempty"` // account name, for systemd's linger; may be empty
 }
 
-// ExitError is a command that ran and exited with a status other than 0. A
-// command that could not be started is any other error.
+// ExitError is a command that ran and exited with a status other than 0, which
+// can be its answer. One that could not be started, or that RealRunner saw cut off
+// before it answered, is any other error.
 type ExitError struct {
 	Code int
 	Out  []byte
@@ -119,7 +120,8 @@ func failed(what string, out []byte, err error) error {
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
 // RealRunner runs the command for real, without a terminal. One that is
-// cancelled ends with whatever it started.
+// cancelled ends with whatever it started. One that ends by ctx or by a signal
+// has not answered: its error is that of ctx or names the signal.
 func RealRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
 	c := proc.Command{Path: name, Args: args, Stdout: proc.Output{Keep: proc.All}, Joined: true, Clock: clock.Real()}
 	if name == "loginctl" {
@@ -134,11 +136,18 @@ func RealRunner(ctx context.Context, name string, args ...string) ([]byte, error
 	// Ended.OutputErr is no failure: something the command started keeps its
 	// output open. Ended.KillErr has no place here: there is no log, and that the
 	// command was cut off is told.
+	switch {
+	case e.Why != proc.ByItself:
+		return e.Stdout, ctx.Err()
+	case e.Signal != 0:
+		return e.Stdout, e.Err()
+	}
 	return e.Stdout, wrapExit(e.Stdout, e.Err())
 }
 
 // TerminalRunner runs the command for real attached to the user's terminal,
-// for a command that asks for the administrator password.
+// for a command that asks for the administrator password. An end by a signal is
+// an *ExitError here too.
 func TerminalRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
