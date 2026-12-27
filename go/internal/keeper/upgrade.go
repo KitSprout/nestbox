@@ -242,6 +242,7 @@ func (k *keeper) startFirstWarden() {
 // by the keeper's own executable, recorded and logged; any other failed start
 // is retried with the restart delays.
 func (k *keeper) startWarden() {
+	k.tellResult()
 	if k.trial() != nil {
 		k.startTrialWarden()
 		return
@@ -426,6 +427,9 @@ func (k *keeper) checkUpgrade(exe, version string) (string, error) {
 	if k.shuttingDown {
 		return "", logx.Code(errors.New("the keeper is shutting down"), "shutting_down")
 	}
+	if k.sw != nil {
+		return "", errSwitching(k.sw.to)
+	}
 	if t := k.trial(); t != nil {
 		return "", logx.Code(fmt.Errorf("a warden trial is already running (%s, start %d of %d)", t.Version, t.Attempts, trialFailLimit), "trial_running")
 	}
@@ -526,10 +530,10 @@ func (k *keeper) trialUnproven() bool {
 }
 
 // wardenListens says whether service states go to the warden: not while the
-// old warden ends for an upgrade or the new one is unproven, when the keeper
-// notes a service's end for whichever warden says hello next.
+// old warden ends for an upgrade or a switch or the new one is unproven, when
+// the keeper notes a service's end for whichever warden says hello next.
 func (k *keeper) wardenListens() bool {
-	return k.conn != nil && (k.trial() == nil || k.up.proven)
+	return k.conn != nil && k.sw == nil && (k.trial() == nil || k.up.proven)
 }
 
 // trialHello decides what a hello means during a trial: a hello of the trial's
@@ -569,6 +573,7 @@ func (k *keeper) trialHello(m ipc.Message) bool {
 func (k *keeper) onWardenExited(err error) {
 	k.stopGrace()
 	switch {
+	case k.sw != nil: // the switch goes on (switchStep); it starts the next one
 	case k.up.stoppingOld:
 		k.up.stoppingOld = false
 		k.startWarden()

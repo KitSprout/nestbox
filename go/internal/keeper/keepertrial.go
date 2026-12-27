@@ -357,6 +357,9 @@ func (k *keeper) checkKeeperUpgrade(exe, version string) error {
 	if k.shuttingDown {
 		return logx.Code(errors.New("the keeper is shutting down"), "shutting_down")
 	}
+	if k.sw != nil {
+		return errSwitching(k.sw.to)
+	}
 	if k.onKeeperTrial() {
 		return errOnTrial(k.st.KeeperTrial)
 	}
@@ -400,11 +403,7 @@ func (k *keeper) replaceSelf(ctx context.Context) error {
 	_, err := k.checkVersionFile(t.Exe, t.Version)
 	if err == nil {
 		k.log.Info("keeper.exec", "Replacing this keeper with the new keeper on trial.", "from", k.cfg.Version, "pid", os.Getpid(), "version", t.Version, "exe", t.Exe)
-		exec := k.cfg.Exec
-		if exec == nil {
-			exec = syscall.Exec
-		}
-		if err = exec(t.Exe, []string{t.Exe, "keeper"}, os.Environ()); err == nil {
+		if err = k.exec(t.Exe); err == nil {
 			return nil // only a test's Exec returns
 		}
 	}
@@ -413,4 +412,14 @@ func (k *keeper) replaceSelf(ctx context.Context) error {
 	err = logx.Code(fmt.Errorf("starting the new keeper %s: %w", t.Exe, err), "keeper_exec_failed")
 	k.log.Error("keeper.exec", err, "Starting the new keeper on trial failed; exiting, so that the system service manager starts bin/nestbox.", "version", t.Version)
 	return err
+}
+
+// exec replaces this process by exe as the keeper, with this keeper's
+// environment; it returns only when it fails, or in a test.
+func (k *keeper) exec(exe string) error {
+	exec := k.cfg.Exec
+	if exec == nil {
+		exec = syscall.Exec
+	}
+	return exec(exe, []string{exe, "keeper"}, os.Environ())
 }

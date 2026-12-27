@@ -1082,7 +1082,7 @@ func TestTrialWardenThatAskedToEndIsNotAFailedStart(t *testing.T) {
 	h.keeperHello()
 	h.sayHello("warden", "0.2.0")
 	h.waitTrialHello("0.2.0", 1)
-	h.send(ipc.Message{Type: ipc.TypeWardenEnding, ID: "e"})
+	h.request(ipc.Message{Type: ipc.TypeWardenEnding, ID: "e"}) // heard before the link closes
 	h.endWarden()
 	waitLaunches(t, fw.launches, 2)
 	h.keeperHello()

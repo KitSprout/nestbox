@@ -30,6 +30,13 @@ type procRef struct {
 	PID   int       `json:"pid"`
 	PGID  int       `json:"pgid"`
 	Start time.Time `json:"start"`
+	Run   string    `json:"run"` // names the start; absent in an earlier keeper's file
+}
+
+// runs says whether the process the keeper recorded still runs.
+func (r procRef) runs(procs proc.Proc) bool {
+	live, err := procs.Get(r.PID)
+	return r.PID > 0 && err == nil && live.Is(r.Start, r.Run)
 }
 
 // installProcs are the processes of this install the keeper's state file
@@ -79,7 +86,7 @@ func (st *state) stillRunning(ctx context.Context, ps installProcs) ([]string, e
 	if procs == nil {
 		procs = proc.System()
 	}
-	if w := ps.warden; w != nil && proc.Alive(procs, w.PID, w.Start) {
+	if w := ps.warden; w != nil && w.runs(procs) {
 		left = append(left, fmt.Sprintf("the warden (pid %d)", w.PID))
 	}
 	if len(ps.services) == 0 {

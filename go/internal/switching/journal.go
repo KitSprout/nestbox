@@ -322,6 +322,10 @@ func (j *Journal) Ended() bool { return j.Result != nil }
 // no result and is not one of Claude Code alone. It is safe on nil.
 func (j *Journal) Under() bool { return j != nil && !j.Ended() && j.Kind != KindClaude }
 
+// ErrDamaged: the journal was read, and what it holds is damaged or of a later
+// form. Any other error of Read is one of the reading, which may pass.
+var ErrDamaged = errors.New("not a journal this version can use")
+
 // Read reads the journal at path; nil when there is none. An error carries
 // the code not_recorded.
 func Read(path string) (*Journal, error) {
@@ -334,10 +338,10 @@ func Read(path string) (*Journal, error) {
 	}
 	var j Journal
 	if err := json.Unmarshal(b, &j); err != nil {
-		return nil, logx.Code(fmt.Errorf("the switch's journal %s cannot be read: %w", path, err), CodeNotRecorded)
+		return nil, logx.Code(fmt.Errorf("the switch's journal %s is %w: %w", path, ErrDamaged, err), CodeNotRecorded)
 	}
 	if j.Schema != Schema {
-		return nil, logx.Code(fmt.Errorf("the switch's journal %s has the schema %d, not %d", path, j.Schema, Schema), CodeNotRecorded)
+		return nil, logx.Code(fmt.Errorf("the switch's journal %s is %w: it has the schema %d, not %d", path, ErrDamaged, j.Schema, Schema), CodeNotRecorded)
 	}
 	return &j, nil
 }

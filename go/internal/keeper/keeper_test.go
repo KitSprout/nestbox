@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -234,6 +235,127 @@ func TestKillsLeftoversOnlyWhenStartMatches(t *testing.T) {
 	}
 	if len(h2.findRecords("keeper.leftover", attrs("what", "service", "pgid", itoa(info.PGID)))) != 1 {
 		t.Fatalf("no record of the leftover ended with its group; log:\n%s", h2.logText())
+	}
+}
+
+// movedStarts is the process table with the start time of pid told by apart
+// from the true one, as Linux does after the host's clock was set.
+type movedStarts struct {
+	proc.Proc
+	pid int
+	by  time.Duration
+	// unnamed leaves out the name of its start.
+	unnamed bool
+}
+
+func (m movedStarts) Get(pid int) (proc.Info, error) {
+	i, err := m.Proc.Get(pid)
+	if err == nil && pid == m.pid {
+		i.Start = i.Start.Add(m.by)
+		if m.unnamed {
+			i.Run = ""
+		}
+	}
+	return i, err
+}
+
+// What a killed keeper left is known by its pid and the name of its start,
+// which stays the same when the host's clock is set and with it the start
+// time. A record without that name, as an earlier keeper wrote it, goes by the
+// start time.
+func TestALeftoverIsKnownByTheNameOfItsStart(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		moved time.Duration
+		run   func(string) string
+		live  bool // the system names the start now
+		ended bool
+	}{
+		{"the clock was set", 3 * time.Second, func(r string) string { return r }, true, true},
+		{"another process at the same second", 0, func(r string) string { return r + "0" }, true, false},
+		{"no name, the same start", 0, func(string) string { return "" }, true, true},
+		{"no name, another start", 3 * time.Second, func(string) string { return "" }, true, false},
+		{"no name now, the same start", 0, func(r string) string { return r }, false, true},
+		{"no name now, another start", 3 * time.Second, func(r string) string { return r }, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			l := newLayout(t)
+			// One left alone and one with its group, the warden's way and a service's.
+			w, s, other := detached(t), detached(t), detached(t)
+			if w.Run == "" {
+				t.Fatal("the system names no start")
+			}
+			writeState(t, l, State{Warden: &ProcRef{PID: w.PID, PGID: other.PGID, Start: w.Start, Run: c.run(w.Run)},
+				Services: map[string]ProcRef{"a": {PID: s.PID, PGID: s.PGID, Start: s.Start, Run: c.run(s.Run)}}})
+			h := startHarnessWith(t, l, func(cfg *Config) {
+				cfg.Procs = movedStarts{movedStarts{sysProcs, w.PID, c.moved, !c.live}, s.PID, c.moved, !c.live}
+			})
+			h.hello() // the keeper ends leftovers before it starts the warden
+			for what, p := range map[string]proc.Info{"the warden": w, "the service": s} {
+				if now, err := sysProcs.Get(p.PID); (err != nil || now.Run != p.Run) != c.ended {
+					t.Errorf("%s: %+v, %v; want ended %v", what, now, err, c.ended)
+				}
+			}
+		})
+	}
+}
+
+// countedGets is the process table that counts how often it is asked.
+type countedGets struct {
+	proc.Proc
+	n int
+}
+
+func (c *countedGets) Get(pid int) (proc.Info, error) { c.n++; return c.Proc.Get(pid) }
+
+// The wait for a process to be gone knows it by the name of its start too.
+func TestTheWaitForAProcessKnowsItByTheNameOfItsStart(t *testing.T) {
+	t.Parallel()
+	p := detached(t)
+	for run, waits := range map[string]bool{p.Run: true, p.Run + "0": false} {
+		procs := &countedGets{Proc: movedStarts{Proc: sysProcs, pid: p.PID, by: 3 * time.Second}}
+		k := newKeeper(Config{Layout: newLayout(t), Procs: procs})
+		k.waitPidGone(ProcRef{PID: p.PID, PGID: p.PGID, Start: p.Start, Run: run}, 5*osPoll)
+		if (procs.n > 1) != waits {
+			t.Errorf("recorded as %q, runs as %q: asked %d times, want a wait %v", run, p.Run, procs.n, waits)
+		}
+	}
+}
+
+// Both kinds of process are recorded with the name of their start, which a
+// program that does not know the field passes over.
+func TestTheStateFileNamesTheStartOfEachProcess(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	h := startHarness(t, l)
+	h.hello()
+	a := h.startAll("1", shSpec("a", sleepy))[0]
+	st := waitStateFile(t, l, "service a", func(st State) bool { return st.Services["a"].PID == a.PID })
+	for what, r := range map[string]ProcRef{"the service": st.Services["a"], "the warden": *st.Warden} {
+		if now, err := sysProcs.Get(r.PID); err != nil || r.Run == "" || r.Run != now.Run {
+			t.Errorf("%s is recorded as %+v, runs as %+v (%v)", what, r, now, err)
+		}
+	}
+	b, err := os.ReadFile(l.KeeperState())
+	if err != nil {
+		t.Fatal(err)
+	}
+	type ref struct { // the form before the field
+		PID   int       `json:"pid"`
+		PGID  int       `json:"pgid"`
+		Start time.Time `json:"start"`
+	}
+	var before struct {
+		Warden   *ref           `json:"warden"`
+		Services map[string]ref `json:"services"`
+	}
+	if err := json.Unmarshal(b, &before); err != nil {
+		t.Fatal(err)
+	}
+	if r := before.Services["a"]; r.PID != a.PID || r.PGID != a.PGID || !r.Start.Equal(a.Start) || before.Warden == nil || before.Warden.PID != st.Warden.PID {
+		t.Errorf("read without the field: %+v, warden %+v", before.Services, before.Warden)
 	}
 }
 
@@ -960,6 +1082,18 @@ func TestDesiredStateStored(t *testing.T) {
 	}
 }
 
+// startStubborn starts service a, which ignores SIGINT from here on and whose
+// own stop grace never passes.
+func (h *harness) startStubborn() ipc.ServiceProc {
+	h.t.Helper()
+	ready := filepath.Join(h.layout.Home, "ready-a")
+	s := shSpec("a", "trap '' INT; echo x > "+ready+"; while :; do sleep 1; done")
+	s.StopGrace = ipc.Duration(time.Hour)
+	a := h.startAll("1", s.WithID())[0]
+	waitLaunches(h.t, ready, 1)
+	return a
+}
+
 // The keeper's own stop kills a service that ignores SIGINT once its shutdown
 // grace has passed, before the service's own stop grace: nothing it started
 // outlives it (a new keeper would start a second service for the folder).
@@ -967,11 +1101,9 @@ func TestTheKeepersStopKillsWhatOutlivesItsShutdownGrace(t *testing.T) {
 	t.Parallel()
 	h := startHarness(t, newLayout(t))
 	h.hello()
-	stubborn := shSpec("a", "trap '' INT; while :; do sleep 1; done")
-	stubborn.StopGrace = ipc.Duration(time.Hour)
-	stubborn = stubborn.WithID()
-	a := h.startAll("1", stubborn)[0]
+	a := h.startStubborn()
 	h.stop()
+	h.waitRecord("keeper.stop", func(r logx.Record) bool { return r.Code == "shutdown_grace_passed" })
 	if alive(a) {
 		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
 		t.Fatal("a service that ignores SIGINT outlived the keeper's stop")
@@ -996,11 +1128,9 @@ func TestTheKeepersStopWaitsForWhatItKilled(t *testing.T) {
 	t.Parallel()
 	h := startHarnessWith(t, newLayout(t), func(c *Config) { c.Procs = slowKill{proc.System(), clock.Real()} })
 	h.hello()
-	stubborn := shSpec("a", "trap '' INT; while :; do sleep 1; done")
-	stubborn.StopGrace = ipc.Duration(time.Hour)
-	stubborn = stubborn.WithID()
-	a := h.startAll("1", stubborn)[0]
+	a := h.startStubborn()
 	h.stop()
+	h.waitRecord("keeper.stop", func(r logx.Record) bool { return r.Code == "shutdown_grace_passed" })
 	if alive(a) {
 		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
 		t.Fatal("the keeper ended before the service it killed")

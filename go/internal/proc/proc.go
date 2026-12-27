@@ -144,6 +144,16 @@ func Alive(p Proc, pid int, start time.Time) bool {
 	return err == nil && SameStart(i.Start, start)
 }
 
+// Is reports whether i, the process that has a recorded pid now, is the one
+// that was recorded with start and run: by the name of its start where both
+// have one, else by the start time, which moves with the clock on Linux.
+func (i Info) Is(start time.Time, run string) bool {
+	if run != "" && i.Run != "" {
+		return run == i.Run
+	}
+	return SameStart(i.Start, start)
+}
+
 // SameStart reports whether two start times name the same process start; the
 // systems report them to the second.
 func SameStart(a, b time.Time) bool {
