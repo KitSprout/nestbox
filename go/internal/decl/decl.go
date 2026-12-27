@@ -575,7 +575,7 @@ func (d *Decl) Formats() []Format       { return d.formats }
 func (d *Decl) Converters() []Converter { return d.converters }
 
 // A shape is what the names of a kind of declaration look like, and the words
-// for it.
+// for it; the zero shape takes any name.
 type shape struct {
 	form *regexp.Regexp
 	says string
@@ -586,25 +586,29 @@ var (
 	wordName = shape{regexp.MustCompile(`^[a-z][a-z0-9_]*$`), "a lowercase name"}
 	cmdName  = shape{regexp.MustCompile(`^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$`), "lowercase words"}
 	hookName = shape{regexp.MustCompile(`^([A-Z][a-z]+)+$`), "a name as Claude Code writes its hook events"}
-	anyName  = shape{regexp.MustCompile(``), "a name"}
 )
 
 // registries are the kinds of declaration, in the order Check reads them in
 // each module: what a problem calls a member, the shape of its name, the
-// members, their names, and the check a member has beside that, or nil. A new
-// kind takes a line here, its type, its methods of Decl and a row in the gate
-// (tools/gate/registries.go), which sees whether each member is used.
+// members, their names, and the check a member has beside that, or nil. The
+// groups of commands and the converters are not among them: nothing of a
+// group is checked here, and checkFormats checks the converters with the formats.
+//
+// A new kind takes its type, a field and two methods of Decl, a line here and a
+// row in the gate (tools/gate/registries.go). The gate sees that each member is
+// given to a Decl, and used where the kind has a use beside being declared;
+// tools, commands, limits and formats have none.
 var registries = []registry{
 	members("settings key", keyName, (*Decl).Keys, Key.Name, nil),
 	members("event code", wordName, (*Decl).Codes, Code.Name, nil),
 	members("operation", wordName, (*Decl).Ops, func(o Op) string { return o.Name }, (*checker).op),
 	members("tool", wordName, (*Decl).Tools, func(t Tool) string { return t.Name }, (*checker).tool),
 	members("command", cmdName, (*Decl).Commands, func(c Command) string { return c.Name }, (*checker).command),
-	members("table", anyName, (*Decl).Tables, func(name string) string { return name }, nil),
+	members("table", shape{}, (*Decl).Tables, func(name string) string { return name }, nil),
 	(*checker).migrations,
-	members("limit", anyName, (*Decl).Limits, func(l Limit) string { return l.Name }, nil),
+	members("limit", shape{}, (*Decl).Limits, func(l Limit) string { return l.Name }, nil),
 	members("hook event", hookName, (*Decl).HookEvents, func(h HookEvent) string { return h.Name }, (*checker).hookEvent),
-	members("format", anyName, (*Decl).Formats, func(f Format) string { return f.Name }, nil), // and checkFormats
+	members("format", shape{}, (*Decl).Formats, func(f Format) string { return f.Name }, nil), // and checkFormats
 }
 
 // registry checks one kind of declaration of a module.
@@ -617,7 +621,7 @@ func members[T any](what string, names shape, of func(*Decl) []T, name func(T) s
 		for _, m := range of(d) {
 			n := name(m)
 			c.claim(what, n, d.module)
-			if !names.form.MatchString(n) {
+			if names.form != nil && !names.form.MatchString(n) {
 				c.bad("%s %q: not %s", what, n, names.says)
 			}
 			if own != nil {
