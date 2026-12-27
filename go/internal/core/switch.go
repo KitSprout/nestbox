@@ -126,7 +126,7 @@ const (
 	firstReason = "first_service"
 )
 
-// StartFirst has the keeper start only the service of until StartRest;
+// StartFirst has the keeper start only this service until StartRest;
 // one that runs is not stopped. No hold is recorded or shown for the others.
 func (s Services) StartFirst(of ipc.Service) {
 	s.h.w.keeper.first = of

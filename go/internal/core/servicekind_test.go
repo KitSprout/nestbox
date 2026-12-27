@@ -46,6 +46,27 @@ func TestASubscriberHearsOnlyOfTheKindsItAsksFor(t *testing.T) {
 	}
 }
 
+// A fact about services cannot be followed without saying which kinds: a cast to
+// the other type is refused at the start.
+func TestAFactAboutServicesIsNotFollowedWithoutAKind(t *testing.T) {
+	refused := func(f facts.Fact) (yes bool) {
+		defer func() { yes = recover() != nil }()
+		core.OnFact(f, core.Observe, func(facts.Change) {})
+		return
+	}
+	for _, f := range []facts.ServiceFact{facts.FactService, facts.FactSpec, facts.FactOnline, facts.FactBusy, facts.FactClaudeVersion,
+		facts.FactPluginHealthy, facts.FactPluginBehind} {
+		if !refused(facts.Fact(f)) {
+			t.Errorf("%s is followed as any other fact", facts.Fact(f))
+		}
+	}
+	for _, f := range []facts.Fact{facts.FactEnabled, facts.FactKeeper, facts.FactSwitch, facts.FactClaudeInUse} {
+		if refused(f) {
+			t.Errorf("%s is refused", f)
+		}
+	}
+}
+
 // What the core itself does when a service's process changes is done for the
 // folder alone: a restart that waits for a hold goes on waiting, and a signal is
 // not placed under an extension's process.

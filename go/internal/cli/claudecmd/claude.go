@@ -120,8 +120,8 @@ func askHere(r *console.Run, dir string) (here claudeHere, up bool, err error) {
 }
 
 // offlineHere is what the specs say of dir: the folder that holds it, with the entry's
-// executable, as every service's version but one on trial is the entry's. of says
-// for a kind of service whether it is a folder's.
+// executable, as every service's version but one on trial is the entry's. "of" says
+// for a kind whether its services are folders' Remote Control servers.
 func offlineHere(o console.Offline, of func(kind string) bool, dir string) claudeHere {
 	dirs := []string{dir}
 	if real, err := fsx.RealPath(dir); err == nil {

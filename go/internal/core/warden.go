@@ -488,7 +488,7 @@ func (w *Warden) joinTx(ctx context.Context, fn func(*store.Tx) error) error {
 	})
 }
 
-// write runs one write of the core about the service of through tx and applies after, its change
+// write runs one write of the core about one service through tx and applies after, its change
 // of the core's memory, once that is committed: with the caller's transaction
 // at its commit (never on a rollback), else at once. A failed write is logged
 // and applied all the same, so the keeper and the loop still follow it.

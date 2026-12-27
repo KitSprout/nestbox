@@ -120,18 +120,25 @@ func OnHandSignal(event string, p Phase, f func(Signal)) Subscription {
 
 // OnFact subscribes to changes of a fact that is about no service.
 func OnFact(f facts.Fact, p Phase, fn func(facts.Change)) Subscription {
+	if f.OfService() {
+		panic(fmt.Sprintf("the fact %s is about services: OnService says of which kinds", f))
+	}
+	return onFact(f, p, fn)
+}
+
+func onFact(f facts.Fact, p Phase, fn func(facts.Change)) Subscription {
 	return Subscription{func(h *handle) {
 		h.w.seq++
 		h.w.factSubs[f] = append(h.w.factSubs[f], subscriber[func(facts.Change)]{p, h.w.seq, h.module, fn})
 	}}
 }
 
-// OnService subscribes to changes of a fact about services of the kinds that of
-// says yes to (decl.JudgedOnline, ...). Every kind of service has the facts, so a
+// OnService subscribes to changes of a fact about services, those of the kinds
+// for which the question "of" is answered with yes (decl.JudgedOnline, ...). Every kind of service has the facts, so a
 // subscriber says which it means; of any other it hears nothing.
 func OnService(f facts.ServiceFact, of func(decl.ServiceKind) bool, p Phase, fn func(facts.Change)) Subscription {
 	return Subscription{func(h *handle) {
-		h.On(OnFact(facts.Fact(f), p, func(c facts.Change) {
+		h.On(onFact(facts.Fact(f), p, func(c facts.Change) {
 			if !h.w.kinds.Is(c.Service.Kind, of) {
 				return
 			}

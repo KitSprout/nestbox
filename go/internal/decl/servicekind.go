@@ -17,9 +17,9 @@ type ServiceKind struct {
 	// ClaudeCode says that its program is Claude Code, of a version that
 	// nestbox chose.
 	ClaudeCode bool
-	// SpecAtOnce says that a launch spec that changed replaces the running
-	// service at once; without it the spec is held aside until the service's
-	// next restart or start.
+	// SpecAtOnce says that the module that builds its launch spec has a changed
+	// one sent at once. Without it the core holds the spec aside until the
+	// service's next restart or start, and looks again when its process ends.
 	SpecAtOnce bool
 }
 

@@ -57,6 +57,15 @@ var factNames = map[Fact]string{
 
 func (f Fact) String() string { return factNames[f] }
 
+// OfService reports whether the fact is one about a service.
+func (f Fact) OfService() bool {
+	switch ServiceFact(f) {
+	case FactService, FactSpec, FactOnline, FactBusy, FactClaudeVersion, FactPluginHealthy, FactPluginBehind:
+		return true
+	}
+	return false
+}
+
 // Change is one change of a fact: Service is the service for a fact about one,
 // Key the folder or session for one about these, and both are empty for a host
 // fact; Old and New are the values (nil when absent).

@@ -215,8 +215,8 @@ type LaunchSpec struct {
 // SpecAt is the spec of the service whose folder holds one of dirs, the
 // deepest one when folders lie inside each other; false when none does. dirs
 // are the ways one place is written: as given, and with its links resolved.
-// A service of a kind that of says no to is passed over: every service has a
-// working folder, an extension's too, and only the caller can ask what a kind is.
+// Every service has a working folder, an extension's too, and only the caller can
+// ask what a kind is: "of" says for a kind whether its services count here.
 func SpecAt(specs []LaunchSpec, of func(kind string) bool, dirs ...string) (LaunchSpec, bool) {
 	var best LaunchSpec
 	found := false
