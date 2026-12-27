@@ -312,7 +312,7 @@ func writeJournal(t *testing.T, lay layout.Layout, change func(*switchfiles.Jour
 
 func TestWhileNestboxUpdatesACommandSaysSoInPlaceOfTheMissingWarden(t *testing.T) {
 	t.Parallel()
-	const updating = "nestbox is updating to 0.5.0 (convert)."
+	const updating = "nestbox is updating to 0.5.0 (convert)"
 	// Each way a command finds no warden, with the text it has of its own.
 	places := []struct {
 		name, own string
@@ -354,24 +354,31 @@ func TestWhileNestboxUpdatesACommandSaysSoInPlaceOfTheMissingWarden(t *testing.T
 	journals := []struct {
 		name  string
 		write func(*testing.T, layout.Layout)
-		under bool
+		says  string // "" for no word of a switch
 	}{
-		{"none", func(*testing.T, layout.Layout) {}, false},
-		{"a conversion under way", func(t *testing.T, lay layout.Layout) { writeJournal(t, lay, nil) }, true},
+		{"none", func(*testing.T, layout.Layout) {}, ""},
+		{"a conversion under way", func(t *testing.T, lay layout.Layout) {
+			writeJournal(t, lay, func(j *switchfiles.Journal) { j.Driver = &switchfiles.Driver{PID: os.Getpid()} })
+		}, updating + "."},
+		{"a conversion that nothing drives", func(t *testing.T, lay layout.Layout) { writeJournal(t, lay, nil) },
+			updating + ", and nothing drives it: run 'nestbox install' to settle it."},
+		{"one that has not begun to change anything", func(t *testing.T, lay layout.Layout) {
+			writeJournal(t, lay, func(j *switchfiles.Journal) { j.Stage = switchfiles.StageCheck })
+		}, "nestbox is updating to 0.5.0 (check)."},
 		{"one with a result", func(t *testing.T, lay layout.Layout) {
 			writeJournal(t, lay, func(j *switchfiles.Journal) {
 				j.End(switchfiles.OutcomeReturned, switchfiles.CodeConvertFailed, "", time.Date(2027, 3, 2, 14, 11, 0, 0, time.UTC))
 			})
-		}, false},
+		}, ""},
 		{"one of Claude Code alone", func(t *testing.T, lay layout.Layout) {
 			writeJournal(t, lay, func(j *switchfiles.Journal) { j.Kind = switchfiles.KindClaude })
-		}, false},
+		}, ""},
 		{"one that cannot be read", func(t *testing.T, lay layout.Layout) {
 			writeJournal(t, lay, nil)
 			if err := os.WriteFile(lay.SwitchJournal(), []byte("{"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-		}, false},
+		}, ""},
 	}
 	for _, p := range places {
 		for _, j := range journals {
@@ -383,10 +390,10 @@ func TestWhileNestboxUpdatesACommandSaysSoInPlaceOfTheMissingWarden(t *testing.T
 				if !errors.As(err, &e) || e.Code != console.CodeWardenDown || e.Exit != api.ExitWardenDown {
 					t.Fatalf("error %v, want warden_down with exit 4", err)
 				}
-				if j.under && (e.Message != updating || e.Where != "") {
-					t.Errorf("message %q, where %q; want %q alone", e.Message, e.Where, updating)
+				if j.says != "" && (e.Message != j.says || e.Where != "") {
+					t.Errorf("message %q, where %q; want %q alone", e.Message, e.Where, j.says)
 				}
-				if !j.under && e.Message != p.own {
+				if j.says == "" && e.Message != p.own {
 					t.Errorf("message %q, want %q", e.Message, p.own)
 				}
 			})

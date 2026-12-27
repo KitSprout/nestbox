@@ -42,6 +42,8 @@ type uninstallAction struct {
 type uninstallPlan struct {
 	does, kept string
 	actions    []uninstallAction
+	// what is what the two sentences say apart from the number of services.
+	what string
 }
 
 // Uninstall removes the whole host: every service stops and the start-at-
@@ -54,6 +56,10 @@ type uninstallPlan struct {
 // question whose default is no; it runs only on yes, and anything else
 // cancels with nothing changed. Once confirmed it prints only what differs
 // from the list (a result worth knowing, a failure) and the last line.
+//
+// A switch to another version that nothing drives is settled after the yes,
+// before the stored data is opened; where that does not work, only Purge goes
+// on.
 func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if cfg.Out == nil {
 		cfg.Out = devNull{}
@@ -72,6 +78,31 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if err := notAnotherInstalls(ctx, cfg, toActOnThis); err != nil {
 		return err
 	}
+	st := &state{cfg: cfg, rec: records{clk: cfg.Clock}, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
+	confirmed := "" // what of the plan was said yes to
+	if j := unsettled(cfg); j != nil {
+		db, done := recordsBefore(cfg, j)
+		defer done()
+		st.rec.db = db
+		plan, err := st.uninstallActions(ctx, opt, keptServices(lay.KeeperState()))
+		if err != nil {
+			return err
+		}
+		if yes, err := st.confirmUninstall(ctx, plan); err != nil || !yes {
+			return err
+		}
+		runs, err := settle(ctx, cfg, j)
+		switch {
+		case runs != "":
+			return fmt.Errorf("nestbox %s runs now. Run '%s' again to uninstall it", runs, uninstallCommand(opt))
+		case errors.Is(err, ErrNotSettled) && opt.Purge:
+			fmt.Fprintf(st.warn, "warning: %v; the data is deleted all the same\n", err)
+			return st.uninstall(ctx, plan, opt)
+		case err != nil:
+			return err
+		}
+		confirmed = plan.what
+	}
 	// A database an earlier build wrote under other names is read as it
 	// is: what install wrote is still taken back.
 	db, err := store.Open(lay, store.Options{Reader: cfg.Reader, Version: cfg.Version, Clock: cfg.Clock, Log: cfg.Log,
@@ -83,27 +114,49 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if err := db.Migrate(Module()); err != nil {
 		return fmt.Errorf("preparing the records failed: %w", err)
 	}
-	st := &state{cfg: cfg, rec: records{db: db, clk: cfg.Clock}, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
-	plan, err := st.uninstallActions(ctx, opt)
+	st.rec.db = db
+	plan, err := st.uninstallActions(ctx, opt, len(cfg.Listed)+1)
 	if err != nil {
 		return err
 	}
-	actions := plan.actions
+	if plan.what != confirmed { // asked before, it is asked again only where it is not what was said
+		if yes, err := st.confirmUninstall(ctx, plan); err != nil || !yes {
+			return err
+		}
+	}
+	return st.uninstall(ctx, plan, opt)
+}
+
+// uninstallCommand is the command as it is typed again.
+func uninstallCommand(opt UninstallOptions) string {
+	if opt.Purge {
+		return "nestbox uninstall --purge"
+	}
+	return "nestbox uninstall"
+}
+
+// confirmUninstall says what uninstall does and asks; the default is no.
+func (st *state) confirmUninstall(ctx context.Context, plan uninstallPlan) (yes bool, err error) {
 	fmt.Fprintln(st.out, plan.does)
 	fmt.Fprintln(st.out, plan.kept)
 	fmt.Fprint(st.out, "Continue? [y/N] ")
 	line, err := st.lines.line(ctx)
 	st.endLine()
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 	if answer := strings.ToLower(strings.TrimSpace(line)); err != nil || (answer != "y" && answer != "yes") {
 		fmt.Fprintln(st.out, "Not uninstalled.")
-		return nil
+		return false, nil
 	}
+	return true, nil
+}
+
+// uninstall carries out the plan that was confirmed.
+func (st *state) uninstall(ctx context.Context, plan uninstallPlan, opt UninstallOptions) error {
 	var failed []string
 	stopped, waiting := true, false
-	for i, a := range actions {
+	for i, a := range plan.actions {
 		if a.afterStop && !stopped {
 			waiting = true
 			continue
@@ -113,15 +166,12 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 			failed = append(failed, a.text)
 			if i == 0 {
 				// A failed removal may still have stopped everything.
-				left, lerr := st.stillRunning(ctx, readInstallProcs(lay.KeeperState()))
+				left, lerr := st.stillRunning(ctx, readInstallProcs(st.cfg.Layout.KeeperState()))
 				stopped = lerr == nil && len(left) == 0
 			}
 		}
 	}
-	again := "nestbox uninstall"
-	if opt.Purge {
-		again += " --purge"
-	}
+	again := uninstallCommand(opt)
 	if waiting {
 		return fmt.Errorf("uninstall did not finish: nestbox did not stop, so nothing was deleted or taken back; run '%s' to finish it once it has stopped", again)
 	}
@@ -143,8 +193,9 @@ type devNull struct{}
 func (devNull) Write(p []byte) (int, error) { return len(p), nil }
 
 // uninstallActions is what uninstall will do on this host, in the order it
-// does it, worked out from the records and from what is there now.
-func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (uninstallPlan, error) {
+// does it, worked out from the records and from what is there now; services is
+// how many there are.
+func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions, services int) (uninstallPlan, error) {
 	cfg := st.cfg
 	lay := cfg.Layout
 	var acts []uninstallAction
@@ -238,7 +289,9 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			plan.kept = "Kept: the entry folder " + st.tilde(entry.Path) + " (not created by nestbox), " + keptRest
 		}
 		afterStop(text, func(context.Context) error {
-			st.rec.db.Close()
+			if st.rec.db != nil {
+				st.rec.db.Close()
+			}
 			if err := errors.Join(os.RemoveAll(lay.Data), purgeEntry(entry)); err != nil {
 				return err
 			}
@@ -261,7 +314,8 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			return st.rec.deleteRows(ctx, names...)
 		})
 	}
-	plan.does = uninstallSentence(len(cfg.Listed)+1, removes, bootOff, deletes)
+	plan.does = uninstallSentence(services, removes, bootOff, deletes)
+	plan.what = uninstallSentence(0, removes, bootOff, deletes) + plan.kept
 	plan.actions = acts
 	return plan, nil
 }

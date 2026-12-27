@@ -63,6 +63,22 @@ func TestNoCommandWritesStoredDataWhileItIsConverted(t *testing.T) {
 				t.Errorf("%s in the stage %s: exit %d, %q", name, stage, code, errOut)
 			}
 		}
+		if refused { // what goes on once nothing drives it is told, and by what
+			driven := j.Driver
+			for _, d := range []*sw.Driver{nil, {PID: 813, Run: "a"}} {
+				j.Driver = d
+				put()
+				want := "error: nestbox is updating to 0.5.0 (" + stage + "), and nothing drives it: run 'nestbox install' to settle it\n"
+				for name := range heldBack {
+					code, _, errOut := run(name)
+					if settles := name == "install" || name == "uninstall"; settles != (code == 0) || !settles && (code != api.ExitWardenDown || errOut != want) {
+						t.Errorf("%s in the stage %s, driven by %+v: exit %d, %q", name, stage, d, code, errOut)
+					}
+				}
+			}
+			j.Driver, called = driven, 0
+			put()
+		}
 		if called != 0 && refused {
 			t.Errorf("in the stage %s a step ran", stage)
 		}
@@ -77,9 +93,8 @@ func TestNoCommandWritesStoredDataWhileItIsConverted(t *testing.T) {
 	}
 }
 
-// install is the way to repair a host whose switch is stuck: it goes on where
-// nothing drives the switch any more.
-func TestInstallIsRefusedOnlyWhileTheSwitchsDriverRuns(t *testing.T) {
+// install and uninstall settle a switch that nothing drives any more.
+func TestInstallAndUninstallAreRefusedOnlyWhileTheSwitchsDriverRuns(t *testing.T) {
 	for name, c := range map[string]struct {
 		driver  *sw.Driver
 		refused bool
@@ -95,15 +110,17 @@ func TestInstallIsRefusedOnlyWhileTheSwitchsDriverRuns(t *testing.T) {
 		if err := sw.Write(w.h.Layout.SwitchJournal(), j); err != nil {
 			t.Fatal(err)
 		}
-		ran := false
-		var out, errOut strings.Builder
-		r := console.New(console.Env{Decls: w.h.W.Declarations(), Client: w, Layout: w.h.Layout, Terminal: true, Proc: w.h.Proc, Stdout: &out, Stderr: &errOut,
-			Setup: func(string, console.SetupOptions) (int, string, error) { ran = true; return 0, "", nil }}, nil)
-		install := console.Command{}
-		install.Name = "install"
-		code := runCommand(r, install, nil)
-		if refused := code == api.ExitWardenDown && errOut.String() == "error: nestbox is updating to 0.5.0 (convert)\n" && !ran; refused != c.refused || ran == c.refused {
-			t.Errorf("%s: exit %d, ran %v, %q", name, code, ran, errOut.String())
+		for _, command := range []string{"install", "uninstall"} {
+			ran := false
+			var out, errOut strings.Builder
+			r := console.New(console.Env{Decls: w.h.W.Declarations(), Client: w, Layout: w.h.Layout, Terminal: true, Proc: w.h.Proc, Stdout: &out, Stderr: &errOut,
+				Setup: func(string, console.SetupOptions) (int, string, error) { ran = true; return 0, "", nil }}, nil)
+			cmd := console.Command{}
+			cmd.Name = command
+			code := runCommand(r, cmd, nil)
+			if refused := code == api.ExitWardenDown && errOut.String() == "error: nestbox is updating to 0.5.0 (convert)\n" && !ran; refused != c.refused || ran == c.refused {
+				t.Errorf("%s, %s: exit %d, ran %v, %q", command, name, code, ran, errOut.String())
+			}
 		}
 	}
 }

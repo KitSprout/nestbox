@@ -131,6 +131,9 @@ type Config struct {
 	// StopWait is how long uninstall waits for the system service and this
 	// install's processes to end; 0: stopWait.
 	StopWait time.Duration
+	// SettleWait is how long a keeper has to take up a switch that was cut
+	// off; 0: settleWait.
+	SettleWait time.Duration
 
 	// afterPurge runs right after uninstall deleted the data location: a
 	// test's writer that comes back.

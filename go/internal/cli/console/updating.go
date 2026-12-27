@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 	"nestbox/internal/switching"
 )
 
@@ -17,35 +18,38 @@ func Updating(lay layout.Layout) string {
 	return ""
 }
 
-// Converting is what Updating says, for a command that writes stored data
-// without the warden: from the copy made of the data on, until the switch has
-// a result, what it writes would be lost when the data goes back. "" before
-// that and when there is no switch.
+// UpdatingOrStuck is what Updating says, and what to do where the switch may
+// have changed the stored data and nothing drives it.
+func UpdatingOrStuck(lay layout.Layout, procs proc.Proc) string {
+	j := underWay(lay)
+	switch {
+	case j == nil:
+		return ""
+	case j.PastCheck() && !switching.DriverOf(procs, j.Driver).Runs():
+		return updatingText(j) + ", and nothing drives it: run 'nestbox install' to settle it"
+	}
+	return updatingText(j)
+}
+
+// Converting is what UpdatingOrStuck says, for a command that writes stored
+// data without the warden: from the copy made of the data on, until the switch
+// has a result, what it writes would be lost when the data goes back. ""
+// before that and when there is no switch.
 func Converting(env Env) string {
-	if j := converted(env.Layout); j != nil {
-		return updatingText(j)
+	if underWay(env.Layout).PastCheck() {
+		return UpdatingOrStuck(env.Layout, env.Proc)
 	}
 	return ""
 }
 
 // Driven is what Converting says, but only while the process that drives the
-// switch still runs. install goes by it: where nothing drives the switch any
-// more it repairs the host, and the keeper that starts settles the journal.
+// switch still runs. install and uninstall go by it: where nothing drives the
+// switch any more they have it settled first.
 func Driven(env Env) string {
-	if j := converted(env.Layout); j != nil && switching.DriverOf(env.Proc, j.Driver) == switching.DriverRuns {
+	if j := underWay(env.Layout); j.PastCheck() && switching.DriverOf(env.Proc, j.Driver).Runs() {
 		return updatingText(j)
 	}
 	return ""
-}
-
-// converted is the journal of a switch at its copy of the data or later that
-// has no result; nil when there is none.
-func converted(lay layout.Layout) *switching.Journal {
-	j := underWay(lay)
-	if j == nil || j.Stage == switching.StageFetch || j.Stage == switching.StageCheck {
-		return nil
-	}
-	return j
 }
 
 func updatingText(j *switching.Journal) string {

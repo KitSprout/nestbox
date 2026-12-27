@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 	"nestbox/internal/textfmt"
 )
 
@@ -103,7 +104,7 @@ func (c socketClient) noAnswer(req api.Request, wait time.Duration) error {
 // nestbox is switching to another version, that is what happened; a journal
 // that cannot be read says nothing.
 func (c socketClient) wardenDown(message, where string) *api.Error {
-	if s := console.Updating(c.lay); s != "" {
+	if s := console.UpdatingOrStuck(c.lay, proc.System()); s != "" {
 		message, where = s+".", ""
 	}
 	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: message, Where: where}

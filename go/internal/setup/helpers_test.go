@@ -69,7 +69,7 @@ func (s *shell) run(_ context.Context, name string, args ...string) ([]byte, err
 		if s.loaded {
 			return []byte("FragmentPath=" + s.loadedFrom + "\n"), nil
 		}
-	case strings.Contains(line, "enable --now"), strings.HasPrefix(line, "launchctl bootstrap gui"), strings.HasPrefix(line, "launchctl bootstrap user"):
+	case strings.Contains(line, "enable --now"), strings.HasPrefix(line, "systemctl --user start"), strings.HasPrefix(line, "launchctl bootstrap gui"), strings.HasPrefix(line, "launchctl bootstrap user"):
 		s.loaded = true
 		if s.onLoad != nil {
 			s.onLoad()

@@ -297,7 +297,7 @@ var heldBack = map[string]func(console.Env) string{
 	"extensions remove": console.Converting,
 	"autostart on":      console.Converting,
 	"autostart off":     console.Converting,
-	"uninstall":         console.Converting,
+	"uninstall":         console.Driven,
 	"install":           console.Driven,
 }
 

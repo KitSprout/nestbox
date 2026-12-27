@@ -215,6 +215,22 @@ func (b program) plantClaude(t *testing.T, home, exe, version string) {
 	}
 }
 
+// plantStep records a finished step of install in the stopped host's data.
+func (m *host) plantStep(t *testing.T, name, value string) {
+	t.Helper()
+	db, err := store.Open(m.p.layout(m.home), store.Options{Reader: 1, Version: "planted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Tx(context.Background(), func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps (name, value, at) VALUES (?, ?, 0)`, name, value)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // claudeControl is the control file's content that steers the stand-in
 // as c describes.
 func (b program) claudeControl(t *testing.T, c fakeclaude.Control) []byte {

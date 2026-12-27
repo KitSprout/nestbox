@@ -473,6 +473,65 @@ func TestASwitchCutOffInTheConversionLeavesTheVersionBeforeOnItsData(t *testing.
 	h.stopSystemService()
 }
 
+// The same with the system service stopped after the keeper was killed, so that
+// nothing drives the switch any more: commands say what to do, and install has
+// the keeper settle the switch before it goes on as usual. So does uninstall,
+// after its question.
+func TestASwitchThatNothingDrivesIsSettledByInstallAndUninstall(t *testing.T) {
+	scenario(t)
+	h := switchHost(t, func(m *host) { m.plantStep(t, "claude", "done") })
+	sys := newSysManager(t, h.host)
+	installer := &host{t: t, p: program{exe: versioned[oldVersion]}, home: h.home, cmdEnv: h.cmdEnv}
+	if r := installer.command("install"); r.code != 0 {
+		t.Fatalf("install: %s\n%s", r, h.systemServiceOutput())
+	}
+	h.tell("convert.do", "hold")
+	cut := func() {
+		_ = os.Remove(filepath.Join(h.target, "convert.held"))
+		h.updateRun()
+		h.waitHeld("convert")
+		h.adopt() // the conversion's own group
+		sys.kill(syscall.SIGKILL)
+		sys.down()
+		if _, err := os.Stat(h.data("config", "rules.toml")); err != nil {
+			t.Fatalf("the data is not converted: %v", err)
+		}
+	}
+	settled := func(command string, args ...string) string {
+		t.Helper()
+		out, code := installer.onTerminal(append([]string{command}, args...)...)
+		out = strings.Join(strings.Fields(out), " ")
+		if code != 0 || !strings.Contains(out, "Settling the switch to "+newVersion+" that was cut off.") {
+			t.Fatalf("%s: exit %d\n%s\n%s", command, code, out, h.switchLines())
+		}
+		h.waitReturned("convert", switching.CodeCutOff, "")
+		if _, err := os.Stat(h.data("config", "rules.toml")); err == nil {
+			t.Errorf("%s: the data is still converted", command)
+		}
+		return out
+	}
+
+	cut()
+	stuck := "nestbox is updating to " + newVersion + " (convert), and nothing drives it: run 'nestbox install' to settle it"
+	if r := h.command("status"); r.code != 4 || r.stderr != "error: "+stuck+"\n" {
+		t.Errorf("status: %s", r)
+	}
+	if out := settled("install"); !strings.Contains(out, "nestbox is already installed.") {
+		t.Errorf("install went on with %q", out)
+	}
+	h.waitEntryOnline("online", isOnline)
+	h.waitTold("convert: the switch was cut off", 1, false)
+
+	cut()
+	out := settled("uninstall")
+	if asked, settling := strings.Index(out, "Continue? [y/N]"), strings.Index(out, "Settling"); asked < 0 || settling < asked || !strings.Contains(out, "nestbox is uninstalled.") {
+		t.Errorf("uninstall says %q", out)
+	}
+	if now := h.running(); len(now) != 0 || sys.runs() {
+		t.Errorf("the services %v run", now)
+	}
+}
+
 // The keeper is still the one of the release before, which knows no such
 // switch: the update names the folder at work, brings the keeper to this
 // version, which restarts everything, and goes on by itself.
