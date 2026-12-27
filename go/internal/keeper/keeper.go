@@ -135,6 +135,10 @@ type keeper struct {
 	watchdogStop   chan struct{}      // closed to end the watchdog (stopTrialWatchdog)
 	sw             *switchRun         // a switch to another version being carried out (switch.go)
 	landing        *switching.Journal // a switch to this version that ends at the warden's hello (switchstart.go)
+	handedOn       bool               // a switch handed on waits for the end of a trial (switchstart.go)
+	starting       bool               // the work in sw comes before the usual start (switchstart.go)
+	heldUp         chan struct{}      // the switch's goroutine waits for what may not come (holdUp)
+	untold         *switching.Journal // the last switch, until the journal has its result (switch.go)
 }
 
 func newKeeper(cfg Config) *keeper {
@@ -147,7 +151,7 @@ func newKeeper(cfg Config) *keeper {
 	return &keeper{
 		cfg: cfg, clk: cfg.Clock, os: clock.Real(), procs: cfg.Procs, log: cfg.Log.WithComp("keeper"),
 		st: emptyState(), sups: map[string]*supervisor{}, held: map[string]bool{},
-		procsS: map[string]ipc.ServiceProc{}, events: make(chan ipc.ServiceProc, 64),
+		procsS: map[string]ipc.ServiceProc{}, events: make(chan ipc.ServiceProc, 64), heldUp: make(chan struct{}, 1),
 	}
 }
 
@@ -180,19 +184,32 @@ func Run(ctx context.Context, cfg Config) error {
 	// the database. The leftovers go first: a warden of the last run must not
 	// write into data that the switch's driver converts while this keeper
 	// waits for it.
-	if usual, err := k.settleSwitch(ctx); !usual {
+	if goOn, err := k.settleSwitch(ctx); !goOn {
 		return err
 	}
+	defer k.stopTrialWatchdog()
+	if k.sw == nil {
+		if err := k.startUsual(); err != nil {
+			return err
+		}
+	}
+	return k.loop(ctx)
+}
+
+// startUsual is the start of a keeper with no switch in its way.
+func (k *keeper) startUsual() error {
 	// A new keeper's trial, counted or ended, before the warden's choice
 	// (keepertrial.go); a keeper whose version is not its trial's ends here.
 	if err := k.settleKeeperTrial(); err != nil {
 		return err
 	}
 	k.startTrialWatchdog()
-	defer k.stopTrialWatchdog()
 	k.startFirstWarden() // the known-good warden, or a trial's next start (upgrade.go)
+	if k.wardenWait != nil {
+		k.wardenWait.Stop()
+	}
 	k.wardenWait = k.clk.NewTimer(scaled(keeperWardenWait, k.cfg.TimerScale))
-	return k.loop(ctx)
+	return nil
 }
 
 // ErrKeeperRunning is returned by Run when another keeper holds the lock.
@@ -217,6 +234,7 @@ func (k *keeper) lock(ctx context.Context) (func(), error) {
 }
 
 func (k *keeper) save() {
+	k.tellResult()
 	if err := saveState(k.cfg.Layout.KeeperState(), k.st); err != nil {
 		k.log.WarnErr("keeper.state", logx.Code(err, "state_write_failed"), "Writing the state file failed.")
 	}
@@ -412,6 +430,7 @@ func (k *keeper) loop(ctx context.Context) error {
 		if k.ready() { // a switch whose data is ready: stop everything and exec
 			return k.handOver(ctx, k.sw.j)
 		}
+		k.takeHandedOn()
 		k.switchStep(ctx)
 		var wardenWaitC, wardenTimerC <-chan time.Time
 		if k.wardenWait != nil {
@@ -467,7 +486,12 @@ func (k *keeper) loop(ctx context.Context) error {
 		case <-wardenGraceC:
 			k.onWardenGrace()
 		case end := <-k.switchDone():
-			k.onSwitchEnd(end)
+			if err := k.onSwitchEnd(end); err != nil {
+				k.shutdown()
+				return err
+			}
+		case <-k.heldUp:
+			k.onSwitchHeldUp()
 		case <-wardenWaitC:
 			k.wardenWait = nil
 			if !k.specsSeen {

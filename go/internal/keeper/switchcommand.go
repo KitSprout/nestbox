@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/switching"
@@ -63,6 +64,14 @@ func (k *keeper) switchCommand(ctx context.Context, j *switching.Journal, versio
 	waitGroupGone(k.os, pid, groupGoneWait)
 	last := c.close(k)
 	took := k.clk.Now().Sub(began)
+	if err != nil && ctx.Err() == nil && !late && endedBySignal(err) {
+		// Not this keeper's signal. The system service manager's stop reaches
+		// the command too, maybe before this keeper: that is no failure.
+		if clock.Sleep(ctx, k.clk, switchStopWait) == nil {
+			log.Warn("keeper.switch.command", "ended_by_signal", "The command was ended by a signal that is not this keeper's.", "command_pid", pid, "exit", exitErrText(err))
+			return failedAs(switching.CodeCutOff, fmt.Errorf("switch %s of version %s: %w", what, version, err))
+		}
+	}
 	switch {
 	case ctx.Err() != nil:
 		log.Info("keeper.switch.command", "The keeper is stopping; the command was ended.", "command_pid", pid)
@@ -80,6 +89,19 @@ func (k *keeper) switchCommand(ctx context.Context, j *switching.Journal, versio
 	}
 	log.Info("keeper.switch.command", "The command ended.", "command_pid", pid, "took", took)
 	return nil
+}
+
+// switchStopWait is how long the keeper waits, after a command was ended by a
+// signal it did not send, for its own stop.
+const switchStopWait = 2 * time.Second
+
+func endedBySignal(err error) bool {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return false
+	}
+	ws, ok := ee.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled()
 }
 
 // switchCommandFailed is the failure of a command: last, the last line of its

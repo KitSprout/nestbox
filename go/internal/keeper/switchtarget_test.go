@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 	"nestbox/internal/switching"
 )
 
@@ -32,6 +33,8 @@ import (
 //	              standard input closes
 //	live-on       as hold, but does not end when its standard input closes
 //	hang          as live-on, for ever, with a process of its own group
+//	leave-behind  starts a process of a group of its own that keeps its output
+//	              open, and exits 0
 //	bury-journal  puts a folder in the journal's place, which cannot be replaced
 //	wedge         puts a folder where a file is to be put back and exits 1
 
@@ -124,6 +127,11 @@ func switchStandIn() int {
 		for {
 			<-within(time.Hour)
 		}
+	case "leave-behind":
+		other := exec.Command("/bin/sleep", "600")
+		other.Stdout, other.Stderr, other.SysProcAttr = os.Stdout, os.Stderr, proc.NewGroup(nil)
+		_ = other.Start()
+		_ = os.WriteFile(held, []byte(fmt.Sprint(other.Process.Pid)), 0o600)
 	case "bury-journal":
 		_ = os.Remove(journal)
 		_ = os.MkdirAll(filepath.Join(journal, "in-the-way"), 0o700)

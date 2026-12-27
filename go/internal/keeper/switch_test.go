@@ -1,7 +1,10 @@
 package keeper
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -351,7 +355,7 @@ func TestAFailedStagePutsTheDataBack(t *testing.T) {
 		during              func(t *testing.T, h *harness, l layout.Layout)
 		stage, code, detail string
 	}{
-		{name: "backup", ver: newVersion, what: "backup", do: "fail the database is damaged",
+		{name: "backup", ver: newVersion, what: "backup", do: "fail the database\tis damaged",
 			stage: switching.StageBackup, code: switching.CodeConvertFailed, detail: "the database is damaged"},
 		{name: "backup on a full disk", ver: newVersion, what: "backup", do: "fail " + full,
 			stage: switching.StageBackup, code: switching.CodeNoSpace, detail: full},
@@ -431,6 +435,198 @@ func TestAStageThatCannotBeWrittenIsNotBegun(t *testing.T) {
 	}
 	h.waitRecord("keeper.switch.fail", func(r logx.Record) bool { return r.Code == switching.CodeNotRecorded })
 	h.waitRecord("keeper.switch.result", func(r logx.Record) bool { return r.Code == switching.CodeNotRecorded })
+	// The result is written with the next change of the state.
+	if err := os.RemoveAll(l.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	writeJournal(t, l, switching.StageBackup, nil)
+	h.startAll("1", shSpec("a", sleepy))
+	eventually(t, "the result", func() bool { return readJournal(t, l).Ended() })
+	checkResult(t, l, switching.OutcomeReturned, switching.StageConvert, switching.CodeNotRecorded, "journal")
+}
+
+// A stage of an install that puts a set back is written again until it is; of
+// any other switch it has failed.
+func TestAStageOfAnInstallThatPutsASetBackIsWrittenAgain(t *testing.T) {
+	t.Parallel()
+	k := newKeeper(Config{Layout: newLayout(t), Clock: clocktest.New(time.Unix(0, 0))})
+	for kind, want := range map[string]int{switching.KindRestore: 2, switching.KindConversion: 1} {
+		tries := 0
+		err := k.begin(context.Background(), &switching.Journal{Kind: kind}, func() error {
+			if tries++; tries == 1 { // the first delay is none
+				return errors.New("no luck")
+			}
+			return nil
+		})
+		var failed *stageError
+		if tries != want || (err == nil) != (want == 2) || err != nil && (!errors.As(err, &failed) || failed.code != switching.CodeNotRecorded) {
+			t.Errorf("%s: %d tries, %v", kind, tries, err)
+		}
+	}
+}
+
+// A keeper that is healthy in its trial takes a switch as soon as bin/nestbox
+// names it, also before a health request has told it so.
+func TestASwitchIsTakenOnceTheLinkNamesTheKeeperOnTrial(t *testing.T) {
+	t.Parallel()
+	l := switchLayout(t)
+	repoint(t, l.Bin(), selfLink(t))
+	writeState(t, l, State{KeeperTrial: &KeeperTrial{Exe: l.NestboxExe(oldVersion), Version: oldVersion, From: "0.4.0", Attempts: 1, Stable: true}})
+	h, calls := switchKeeper(t, l, nil)
+	h.hello()
+	writeJournal(t, l, switching.StageBackup, nil)
+	if r := h.askSwitch("1"); r.OK || r.Code != switching.CodeSwitchRunning {
+		t.Errorf("before the link moved: %+v", r)
+	}
+	repoint(t, l.Bin(), l.NestboxExe(oldVersion))
+	h.mustSwitch()
+	if cl := h.handedOn(calls); cl.st.KeeperTrial != nil {
+		t.Errorf("the state at the exec names the trial %+v", cl.st.KeeperTrial)
+	}
+}
+
+// The result's detail is one line that can be shown.
+func TestTheDetailOfAResultIsOneShortLine(t *testing.T) {
+	if got := oneLine("a\n b\tc "); got != "a b c" {
+		t.Errorf("%q", got)
+	}
+	if got := oneLine(strings.Repeat("é", 1000)); len([]rune(got)) != switchDetailChars || !strings.HasSuffix(got, "é...") {
+		t.Errorf("%d characters: %q", len([]rune(got)), got)
+	}
+}
+
+// A command that was ended by a signal which is not the keeper's: with the
+// keeper's own stop, which reaches both, nothing is written; alone, the switch
+// was cut off, and the conversion has not failed.
+func TestACommandEndedBySomebodyElsesSignal(t *testing.T) {
+	t.Parallel()
+	for _, stop := range []bool{true, false} {
+		t.Run(fmt.Sprintf("the keeper stops too %v", stop), func(t *testing.T) {
+			t.Parallel()
+			l := switchLayout(t)
+			want := dataNow(t, l)
+			tell(t, l, newVersion, "convert", "live-on")
+			h, _ := switchKeeper(t, l, nil)
+			h.hello()
+			h.setState("1", nil, nil) // ends the wait for the warden's desired state
+			writeJournal(t, l, switching.StageBackup, nil)
+			h.mustSwitch()
+			waitHeld(t, l, newVersion, "convert")
+			c := switchCalls(t, l)
+			if err := syscall.Kill(c[len(c)-1].PID, syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			h.waitWaiters(2, "the command's limit and the wait for the keeper's own stop")
+			if stop {
+				h.stop()
+				if j := readJournal(t, l); j.Ended() || j.Stage != switching.StageConvert {
+					t.Errorf("the journal after the stop: %+v", j)
+				}
+				return
+			}
+			h.clk.Advance(switchStopWait)
+			h.hello()
+			checkResult(t, l, switching.OutcomeReturned, switching.StageConvert, switching.CodeCutOff, "signal: terminated")
+			checkData(t, l, want)
+		})
+	}
+}
+
+// A process that a command left behind with its output open does not hold the
+// switch up.
+//
+//gate:slow the wait for the output of a command that has ended is real time
+func TestACommandThatLeavesItsOutputOpenIsNotWaitedFor(t *testing.T) {
+	t.Parallel()
+	l := switchLayout(t)
+	tell(t, l, newVersion, "convert", "leave-behind")
+	h, calls := switchKeeper(t, l, nil)
+	h.hello()
+	writeJournal(t, l, switching.StageConvert, nil)
+	h.mustSwitch()
+	other, _ := strconv.Atoi(waitHeld(t, l, newVersion, "convert"))
+	defer func() { _ = syscall.Kill(other, syscall.SIGKILL) }()
+	h.handedOn(calls)
+	if _, err := sysProcs.Get(other); err != nil {
+		t.Errorf("the process left behind has ended: %v", err)
+	}
+}
+
+// slowKills is the process table in which the end of a group takes a while.
+type slowKills struct{ proc.Proc }
+
+func (s slowKills) KillGroup(pgid int, sig syscall.Signal) error {
+	pause(200 * time.Millisecond)
+	return s.Proc.KillGroup(pgid, sig)
+}
+
+// The keeper has not ended before the command of its switch has.
+func TestAStoppingKeeperWaitsForTheCommandsEnd(t *testing.T) {
+	t.Parallel()
+	l := switchLayout(t)
+	tell(t, l, newVersion, "convert", "live-on")
+	h := startHarnessWith(t, l, func(c *Config) {
+		c.Version, c.WardenExe, c.Procs = oldVersion, l.NestboxExe(oldVersion), slowKills{sysProcs}
+	})
+	h.hello()
+	writeJournal(t, l, switching.StageConvert, nil)
+	h.mustSwitch()
+	waitHeld(t, l, newVersion, "convert")
+	h.cancel()
+	if err := h.runReturned(); err != nil {
+		t.Errorf("Run at a stop: %v", err)
+	}
+	if _, err := sysProcs.Get(switchCalls(t, l)[0].PID); err == nil {
+		t.Error("the command still runs after the keeper")
+	}
+}
+
+// The loop may take the end of a stopped switch before it sees the stop
+// itself; the stop does not wait for that end a second time.
+func TestAStopAfterTheEndOfTheSwitchWasTakenGoesOn(t *testing.T) {
+	t.Parallel()
+	l := switchLayout(t)
+	k := newKeeper(Config{Layout: l, Version: oldVersion})
+	k.sw = &switchRun{to: newVersion, j: writeJournal(t, l, switching.StageBackup, nil)}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	k.switchStep(ctx)
+	end := <-k.switchDone()
+	_ = k.onSwitchEnd(end)
+	stopped := make(chan struct{})
+	go func() { k.stopSwitch(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-within(5 * time.Second):
+		t.Fatalf("the stop waits for ever after the end %v was taken", end)
+	}
+}
+
+// A stop while the services end for the hand-over wins: nothing is executed,
+// and the journal stays for the next keeper.
+func TestAStopDuringTheHandOverWins(t *testing.T) {
+	t.Parallel()
+	l := switchLayout(t)
+	h, calls := switchKeeper(t, l, nil)
+	h.hello()
+	asked, end := filepath.Join(l.Home, "asked"), filepath.Join(l.Home, "end")
+	ready := filepath.Join(l.Home, "ready")
+	h.startAll("1", shSpec("a", "trap 'echo x > "+asked+"' INT; echo x > "+ready+"; while [ ! -e "+end+" ]; do sleep 0.02; done"))
+	waitLaunches(t, ready, 1)
+	writeJournal(t, l, switching.StageKeeper, func(j *switching.Journal) {
+		j.Caller, j.Kind, j.Set = switching.CallerInstall, switching.KindRolling, ""
+	})
+	h.mustSwitch()
+	waitLaunches(t, asked, 1)
+	h.cancel()
+	mustPut(t, end, "")
+	if err := h.runReturned(); err != nil {
+		t.Errorf("Run at a stop: %v", err)
+	}
+	bin, _ := os.Readlink(l.Bin())
+	if j := readJournal(t, l); len(calls) != 0 || j.Ended() || j.Stage != switching.StageKeeper || bin != l.NestboxExe(oldVersion) {
+		t.Errorf("after the stop: %d execs, bin/nestbox at %s, journal %+v", len(calls), bin, j)
+	}
 }
 
 // Data that cannot be put back whole: no warden starts on it and no result is

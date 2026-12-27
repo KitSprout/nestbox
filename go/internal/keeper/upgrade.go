@@ -242,6 +242,7 @@ func (k *keeper) startFirstWarden() {
 // by the keeper's own executable, recorded and logged; any other failed start
 // is retried with the restart delays.
 func (k *keeper) startWarden() {
+	k.tellResult()
 	if k.trial() != nil {
 		k.startTrialWarden()
 		return
