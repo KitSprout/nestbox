@@ -272,6 +272,14 @@ func TestEachRestingExtensionIsToldWithWhatHelpsIt(t *testing.T) {
 	}
 	e.fetched("jobs", "2.0.0", 2)
 	e.installExtension("runs", "2.1.0", 1) // both: a change in the folder leaves the name
+	e.fetched("known", "1.0.0", 2)         // only the target's own check names the clash
+	check := e.m.checked
+	e.m.checked = func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error) {
+		if dir == e.Layout.ExtensionVersion("known", "1.0.0") {
+			return []string{"nestbox has a command of this name"}, nil
+		}
+		return check(ctx, clk, exe, dir)
+	}
 	e.updateRun(coredecl.UpdateArgs{})
 
 	const old, taken = "interface 1 is not served by this version", "nestbox has a command of this name"
@@ -281,6 +289,7 @@ func TestEachRestingExtensionIsToldWithWhatHelpsIt(t *testing.T) {
 	want := []string{
 		"homely 0.4.0 rests until it is changed: " + old + ". It runs in place from ~/ext/homely; change it there.",
 		renamed("jobs 2.0.0", "jobs"),
+		renamed("known 1.0.0", "known"),
 		"mine 0.3.0 rests until it is changed: " + old + ". It runs in place from " + mine + "; change it there.",
 		"notes 1.2.0 rests until it is updated: " + old + ". Then run 'nestbox extensions update notes'.",
 		renamed("runs 2.1.0", "runs"),
@@ -290,7 +299,7 @@ func TestEachRestingExtensionIsToldWithWhatHelpsIt(t *testing.T) {
 		t.Errorf("told\n%s\nwant\n%s", strings.Join(p.Lines, "\n"), strings.Join(want, "\n"))
 	}
 	rests := []switchlog.Extension{{Name: "homely", Version: "0.4.0", Problems: []string{old}}, {Name: "jobs", Version: "2.0.0", Problems: []string{taken}},
-		{Name: "mine", Version: "0.3.0", Problems: []string{old}}, {Name: "notes", Version: "1.2.0", Problems: []string{old}},
+		{Name: "known", Version: "1.0.0", Problems: []string{taken}}, {Name: "mine", Version: "0.3.0", Problems: []string{old}}, {Name: "notes", Version: "1.2.0", Problems: []string{old}},
 		{Name: "runs", Version: "2.1.0", Problems: []string{old, taken}}}
 	if j := e.journal(); j == nil || !reflect.DeepEqual(j.Extensions, rests) {
 		t.Errorf("the journal has %+v", j)

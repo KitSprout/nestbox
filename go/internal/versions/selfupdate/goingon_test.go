@@ -501,3 +501,35 @@ func TestASwitchThatWasNeverSentIsSentByTheNextWarden(t *testing.T) {
 		}
 	}
 }
+
+// While this warden has yet to send a switch that an earlier one left, an update
+// run is refused by it without the word that nothing drives it.
+func TestASwitchThatIsYetToBeSentIsNotSaidToBeUndriven(t *testing.T) {
+	t.Parallel()
+	const refusal = "Another switch, to nestbox 1.5.0, is under way (backup)"
+	for name, c := range map[string]struct {
+		caller string
+		before func(*env) // the start of this warden
+		sent   int
+		want   string
+	}{
+		"it waits for the end of a trial": {switchlog.CallerUpdate, func(e *env) { e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1} }, 0, refusal + "."},
+		"the keeper has not answered yet": {switchlog.CallerUpdate, func(e *env) { e.Keeper.Silent = true }, 1, refusal + "."},
+		"an install's, which no warden sends": {switchlog.CallerInstall, func(*env) {}, 0,
+			refusal + ", and nothing drives it: run 'nestbox install' to settle it."},
+	} {
+		e := convertEnv(t, setup{}, toOne())
+		j := &switchlog.Journal{ID: "sw-9", Caller: c.caller, Kind: switchlog.KindConversion, From: "1.0.0", To: "1.5.0"}
+		j.Begin(switchlog.StageBackup, e.Clock.Now())
+		coretest.PlantJournal(t, e.Layout, j)
+		c.before(e)
+		e.Restart()
+		e.updateRun(coredecl.UpdateArgs{})
+		if p := e.progress(); p.Code != switchlog.CodeRunning || p.Error != c.want {
+			t.Errorf("%s: %+v", name, p)
+		}
+		if n := len(e.upgrades(ipc.TypeSwitch)); n != c.sent {
+			t.Errorf("%s: sent %d times", name, n)
+		}
+	}
+}

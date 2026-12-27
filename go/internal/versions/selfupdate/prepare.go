@@ -92,7 +92,7 @@ func (in prepareIn) resting(words []string) []resting {
 			problems = p
 		}
 		const named = "nestbox has a command of this name"
-		taken := slices.Contains(words, x.Name)
+		taken := slices.Contains(words, x.Name) || slices.Contains(problems, named)
 		if taken && !slices.Contains(problems, named) {
 			problems = append(problems, named)
 		}

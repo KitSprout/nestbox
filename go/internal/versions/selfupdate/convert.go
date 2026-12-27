@@ -453,7 +453,11 @@ func (m *Module) otherSwitch() bool {
 	if j == nil {
 		return false
 	}
-	m.fail(switchlog.CodeRunning, "Another switch, to nestbox %s, is under way (%s)%s.", j.To, j.Stage, j.ToSettle())
+	settle := j.ToSettle()
+	if m.unsent > 0 || m.unsentOut { // this warden sends it
+		settle = ""
+	}
+	m.fail(switchlog.CodeRunning, "Another switch, to nestbox %s, is under way (%s)%s.", j.To, j.Stage, settle)
 	return true
 }
 
