@@ -45,7 +45,8 @@ type socketClient struct {
 // NewClient returns the client of the warden at the data location's socket.
 // A warden that does not run, a host without nestbox and a socket that
 // belongs to another user each come back as an *api.Error saying so, with
-// the exit code the command ends with.
+// the exit code the command ends with. While nestbox switches to another
+// version, a warden that is not there is told as that.
 func NewClient(l layout.Layout) console.Client { return socketClient{l, clock.Real()} }
 
 func (c socketClient) Call(req api.Request) (api.Response, error) {
@@ -79,9 +80,8 @@ func (c socketClient) Call(req api.Request) (api.Response, error) {
 	// unknown, so it keeps the plain error the confirm flow follows.
 	if err != nil && req.Op != opConfirm && !errors.Is(err, api.ErrNotSent) &&
 		(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)) {
-		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-			Message: "The nestbox warden stopped while it was answering; it is probably restarting.",
-			Where:   "Run the command again in a few seconds."}
+		return api.Response{}, c.wardenDown("The nestbox warden stopped while it was answering; it is probably restarting.",
+			"Run the command again in a few seconds.")
 	}
 	return resp, err
 }
@@ -94,9 +94,19 @@ func (c socketClient) noAnswer(req api.Request, wait time.Duration) error {
 	if req.Op == opConfirm {
 		return fmt.Errorf("no answer within %s", wait)
 	}
-	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-		Message: fmt.Sprintf("The nestbox warden accepted the request but did not answer within %s.", wait),
-		Where:   "See " + c.keeperLog() + "."}
+	return c.wardenDown(fmt.Sprintf("The nestbox warden accepted the request but did not answer within %s.", wait),
+		"See "+c.keeperLog()+".")
+}
+
+// wardenDown is the error of a command that found no warden to answer it,
+// with what happened and where to look. While the switch's journal says that
+// nestbox is switching to another version, that is what happened; a journal
+// that cannot be read says nothing.
+func (c socketClient) wardenDown(message, where string) *api.Error {
+	if s := console.Updating(c.lay); s != "" {
+		message, where = s+".", ""
+	}
+	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: message, Where: where}
 }
 
 // keeperLog is the keeper's log, the place to look when the warden does not
@@ -114,10 +124,8 @@ func (c socketClient) dialError(err error) error {
 			return &api.Error{Code: console.CodeNotInstalled, Exit: api.ExitWardenDown,
 				Message: "nestbox is not installed on this host.", Where: "Run 'nestbox install' to install it."}
 		}
-		return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-			Message: "The nestbox warden is not running.",
-			Where:   "Try again in a minute; if it is still not running, see " + c.keeperLog() + "."}
+		return c.wardenDown("The nestbox warden is not running.",
+			"Try again in a minute; if it is still not running, see "+c.keeperLog()+".")
 	}
-	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
-		Message: "The nestbox warden cannot be reached: " + err.Error() + ".", Where: "See " + c.keeperLog() + "."}
+	return c.wardenDown("The nestbox warden cannot be reached: "+err.Error()+".", "See "+c.keeperLog()+".")
 }
