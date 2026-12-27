@@ -1236,7 +1236,7 @@ func logged(t *testing.T, lay layout.Layout, statements ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", "file:"+lay.DB()+"?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)")
+	db, err := sql.Open("sqlite", rawAddress(lay.DB())+"?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1265,16 +1265,25 @@ func logged(t *testing.T, lay layout.Layout, statements ...string) {
 // the converted database does not reach the one that is put back.
 func TestTheLogOfADatabaseBehindALink(t *testing.T) {
 	t.Parallel()
-	for name, linked := range map[string]func(layout.Layout) string{
-		"the database": func(lay layout.Layout) string { return lay.DB() },
-		"its folder":   func(lay layout.Layout) string { return filepath.Dir(lay.DB()) },
+	database := func(lay layout.Layout) string { return lay.DB() }
+	for name, c := range map[string]struct {
+		linked func(layout.Layout) string
+		to     string // the folder it leads into
+	}{
+		"the database": {database, "elsewhere"},
+		"its folder":   {func(lay layout.Layout) string { return filepath.Dir(lay.DB()) }, "elsewhere"},
+		// Names that mean something in SQLite's address of a file.
+		"into Disk #1": {database, "Disk #1"},
+		"into what?":   {database, "what?"},
+		"into 100%41":  {database, "100%41"},
+		"into a b":     {database, "a b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			lay := form1Location(t)
-			link := linked(lay)
-			to := filepath.Join(t.TempDir(), "elsewhere")
-			if err := errors.Join(os.Rename(link, to), os.Symlink(to, link)); err != nil {
+			link := c.linked(lay)
+			to := filepath.Join(t.TempDir(), c.to, "moved")
+			if err := errors.Join(os.Mkdir(filepath.Dir(to), 0o700), os.Rename(link, to), os.Symlink(to, link)); err != nil {
 				t.Fatal(err)
 			}
 			logged(t, lay, `UPDATE claudever_state SET active = 'in the log'`)

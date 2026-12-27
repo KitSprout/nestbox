@@ -25,6 +25,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
 
@@ -334,8 +335,8 @@ func notFirstStart(lay layout.Layout, copiesOnly bool) bool {
 }
 
 func openWriter(path string) (*sql.DB, error) {
-	return openSQL("file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
-		"&_pragma=foreign_keys(1)&_pragma=synchronous(" + Synchronous() + ")")
+	return openSQL(path, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"+
+		"&_pragma=foreign_keys(1)&_pragma=synchronous("+Synchronous()+")")
 }
 
 // Synchronous is how the database waits for the disk: FULL, after every
@@ -347,8 +348,14 @@ func Synchronous() string {
 	return "OFF"
 }
 
-func openSQL(dsn string) (*sql.DB, error) {
-	s, err := sql.Open("sqlite", dsn)
+// asAddress escapes what has a meaning of its own in an address.
+var asAddress = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
+
+// openSQL opens the database file at path with options, which are the parameters
+// of SQLite's address of a file. No other function makes such an address: a
+// folder can have a name that ends the path in it early.
+func openSQL(path, options string) (*sql.DB, error) {
+	s, err := sql.Open("sqlite", "file:"+asAddress.Replace(path)+"?"+options)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +380,7 @@ func OpenReadOnly(path string, reader int) (*DB, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	s, err := openSQL("file:" + path + "?mode=ro&_pragma=busy_timeout(1000)&_pragma=query_only(1)")
+	s, err := openSQL(path, "mode=ro&_pragma=busy_timeout(1000)&_pragma=query_only(1)")
 	if err != nil {
 		return nil, fmt.Errorf("database %s (read-only): %w", path, err)
 	}

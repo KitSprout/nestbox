@@ -64,7 +64,7 @@ func openAny(path string) (*sql.DB, error) {
 	if err := thereAt(path); err != nil {
 		return nil, err
 	}
-	s, err := openSQL("file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)")
+	s, err := openSQL(path, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)")
 	if err != nil {
 		return nil, fmt.Errorf("database %s: %w", path, err)
 	}
@@ -133,11 +133,11 @@ func hasSide(path string) bool {
 }
 
 func readWhole(path string, unchanging bool) (*sql.DB, error) {
-	dsn := "file:" + path + "?mode=ro&_pragma=busy_timeout(5000)"
+	options := "mode=ro&_pragma=busy_timeout(5000)"
 	if unchanging {
-		dsn += "&immutable=1"
+		options += "&immutable=1"
 	}
-	s, err := openSQL(dsn)
+	s, err := openSQL(path, options)
 	if err != nil {
 		return nil, err
 	}

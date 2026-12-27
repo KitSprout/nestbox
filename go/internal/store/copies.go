@@ -210,7 +210,7 @@ func readCopy(p string) (rows map[string]schemaRow, ok bool) {
 	if fi, err := os.Stat(p); err != nil || fi.Size() == 0 { // SQLite takes an empty file for a database
 		return nil, false
 	}
-	s, err := openSQL("file:" + p + "?mode=ro&immutable=1")
+	s, err := openSQL(p, "mode=ro&immutable=1")
 	if err != nil {
 		return nil, false
 	}
