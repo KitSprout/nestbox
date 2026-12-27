@@ -482,7 +482,8 @@ func TestTheVersionSwitchedToStartsItsOwnWarden(t *testing.T) {
 			// The later version's update began under this version's keeper.
 			good := KnownGoodWarden{Exe: resolved(t, linkKeeper(t, l, later)), Version: later, Keeper: oldVersion}
 			writeState(t, l, State{WardenVersions: &WardenVersions{KnownGood: &good,
-				Trial: &WardenTrial{Exe: resolved(t, linkKeeper(t, l, latest)), Version: latest, Attempts: 1}}})
+				Trial: &WardenTrial{Exe: resolved(t, linkKeeper(t, l, latest)), Version: latest, Attempts: 1}},
+				KeeperTrial: &KeeperTrial{Exe: l.NestboxExe(later), Version: later, From: oldVersion, Attempts: 1, Stable: true}})
 			writeJournal(t, l, switching.StageKeeper, func(j *switching.Journal) {
 				j.Caller, j.Kind, j.From, j.To, j.Set = switching.CallerInstall, kind, later, oldVersion, ""
 			})
@@ -496,6 +497,11 @@ func TestTheVersionSwitchedToStartsItsOwnWarden(t *testing.T) {
 			if got := knownGood(st); got != (KnownGoodWarden{Exe: own, Version: oldVersion, Keeper: oldVersion}) || trialOf(st) != nil {
 				t.Errorf("the known-good warden is %+v, on trial %+v", got, trialOf(st))
 			}
+			// The warden would point bin/nestbox at a stable keeper on trial.
+			if st.KeeperTrial != nil {
+				t.Errorf("a keeper is still on trial: %+v", st.KeeperTrial)
+			}
+			h.sayHello("command", oldVersion)
 			h.sayHello("warden", later)
 			if r := h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"}); r.Type != ipc.TypeHealthReply {
 				t.Fatalf("health: %+v", r)

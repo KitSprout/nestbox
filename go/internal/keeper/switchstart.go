@@ -268,14 +268,20 @@ func (k *keeper) takeHandedOn() {
 // startOfSwitch begins the start of the version switched to, this one; the
 // warden's hello ends it (landSwitch). The warden is this keeper's own: the
 // state file may name one of the version the switch came from, known-good or
-// on trial, that an update begun under this version left there.
+// on trial, or a keeper on trial, that an update begun under this version left
+// there.
 func (k *keeper) startOfSwitch(j *switching.Journal) {
 	v, own := k.versions(), k.ownWarden()
 	v.KnownGood = &own
-	if v.Trial != nil && v.Trial.Version != own.Version {
-		k.log.Info("warden.trial", "The warden trial is of another version than the one switched to; it is dropped.",
+	if v.Trial != nil {
+		k.log.Info("warden.trial", "The warden trial is from before the switch to this version; it is dropped.",
 			"version", v.Trial.Version, "starts", v.Trial.Attempts, "of", trialFailLimit)
 		v.Trial = nil
+	}
+	if t := k.st.KeeperTrial; t != nil && t.Version != own.Version {
+		k.log.Info("keeper.trial", "The keeper trial is of another version than the one switched to; it is dropped.",
+			"version", t.Version, "from", t.From, "attempts", t.Attempts)
+		k.st.KeeperTrial = nil
 	}
 	k.save()
 	if err := k.beginStage(j, switching.StageStart); err != nil {
