@@ -89,5 +89,8 @@ func (m *Module) lastTry() string {
 	if r := m.run; r != nil && r.p.State == runEnded && r.p.Outcome == outcomeFailed && r.p.To != "" {
 		return "; the last try failed: " + trimStop(r.p.Error)
 	}
+	if releases.Compare(m.dropped, v) > 0 {
+		return "; the update to " + m.dropped + " was dropped: nestbox restarted before it began"
+	}
 	return ""
 }

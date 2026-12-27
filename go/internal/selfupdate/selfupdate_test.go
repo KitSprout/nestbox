@@ -71,7 +71,12 @@ func (w *world) Start(c core.Core) error {
 		r := d.(whenidle.Restarting)
 		w.restarts = append(w.restarts, r.Folder+" "+r.Reason)
 	}))
-	c.On(core.OnNotify(core.NotifyClaudeWanted, core.Act, func(d any) { x := d.(core.ClaudeWanted); w.wanted = &x }))
+	c.On(core.OnNotify(core.NotifyClaudeWanted, core.Act, func(d any) {
+		x := d.(core.ClaudeWanted)
+		if w.wanted = &x; x.Minimum == "" {
+			w.wanted = nil
+		}
+	}))
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
 		return []core.SessionRecord{{ID: "cse_1", LocalID: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2", Folder: "a"}}, nil
 	}))
@@ -155,6 +160,12 @@ func newEnv(t *testing.T, s setup) *env {
 		folders = []string{"a"}
 	}
 	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Env: s.env, HostClock: s.laptop, NoKeeper: s.silent}, w, m)
+	if h.Keeper != nil {
+		h.Keeper.TrialEnds = func(k ipc.KeeperTrial) bool {
+			l, err := os.Readlink(h.Layout.Bin())
+			return err == nil && k.Stable && l == h.Layout.NestboxExe(k.Version)
+		}
+	}
 	return &env{Harness: h, m: m, w: w, site: site, disk: disk}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
@@ -78,6 +79,12 @@ func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
 	}
 	if err != nil {
 		return checkOut{}, err
+	}
+	if in.want != "" {
+		list = slices.DeleteFunc(list, func(r releases.Release) bool { return releases.Compare(r.Version, in.want) > 0 })
+		if len(list) == 0 || list[0].Version != in.want {
+			return checkOut{Gone: true}, nil
+		}
 	}
 	read := in.reader()
 	var waits *conversion

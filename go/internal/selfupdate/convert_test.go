@@ -67,15 +67,28 @@ func convertEnv(t *testing.T, s setup, i releases.Info, also ...releases.Info) *
 	if s.update == "" {
 		s.update = "nestbox = \"off\"\n"
 	}
+	if s.version == "" {
+		s.version = "1.0.0"
+	}
 	if s.plugin == nil {
-		s.plugin = func(l layout.Layout) string { return l.NestboxPlugin("1.0.0") }
+		s.plugin = func(l layout.Layout) string { return l.NestboxPlugin(s.version) }
 	}
 	e := newEnv(t, s)
 	e.m.readExe = runTarget
 	e.m.checked = func(ctx context.Context, _ clock.Clock, exe, dir string) ([]string, error) {
 		return checkedBy(ctx, clock.Real(), exe, dir)
 	}
-	e.health("1.0.0", "1.0.0", nil)
+	e.health(s.version, s.version, nil)
+	return e
+}
+
+// oldKeeperEnv is a host whose warden is of 0.4.1 while its keeper is still
+// of 0.4.0, which knows no switch; its site has 0.5.0, which it converts to.
+func oldKeeperEnv(t *testing.T, also ...releases.Info) *env {
+	t.Helper()
+	e := convertEnv(t, setup{version: "0.4.1"}, info("0.5.0", "0.5.0", "0.4.1"), also...)
+	e.binAt("0.4.0")
+	e.health("0.4.0", "0.4.1", nil)
 	return e
 }
 
@@ -214,9 +227,14 @@ func TestTheFoldersAtWorkAreNamedBeforeTheFirstServiceStops(t *testing.T) {
 	i.ClaudeMinimum = "2.1.400"
 	e = busyEnv(i)
 	e.updateRun(coredecl.UpdateArgs{})
-	want := []string{named, "Updating Claude Code first: nestbox 1.1.0 needs 2.1.400 or newer."}
-	if p := e.progress(); !slices.Equal(p.Lines, want) || !p.Begun || p.State != runGoing || e.w.wanted == nil || e.journal() != nil {
-		t.Fatalf("Claude Code first: %+v", p)
+	want := []string{"Updating Claude Code first: nestbox 1.1.0 needs 2.1.400 or newer."}
+	if p := e.progress(); !slices.Equal(p.Lines, want) || p.Begun || p.State != runGoing || e.w.wanted == nil || e.journal() != nil {
+		t.Fatalf("Claude Code is looked for: %+v", p)
+	}
+	e.w.wanted.Begin() // it is there, and the first service is about to be switched
+	want = append(want, named)
+	if p := e.progress(); !slices.Equal(p.Lines, want) || !p.Begun || !slices.Equal(p.Interrupts, []string{"a", "c"}) {
+		t.Fatalf("Claude Code is switched to: %+v", p)
 	}
 	e.w.haveClaude("2.1.401")
 	e.Settle()
@@ -224,14 +242,14 @@ func TestTheFoldersAtWorkAreNamedBeforeTheFirstServiceStops(t *testing.T) {
 		t.Errorf("then the switch: %+v", p)
 	}
 
-	e = busyEnv(toOne())
-	e.health("0.9.0", "1.0.0", nil)
+	e = oldKeeperEnv(t)
+	e.busy("a", true)
 	e.updateRun(coredecl.UpdateArgs{})
-	want = []string{named, "Bringing the keeper to 1.0.0 first; all services restart."}
+	want = []string{"Working now and interrupted by the update: a.", "Bringing the keeper to 0.4.1 first; all services restart."}
 	if p := e.progress(); !slices.Equal(p.Lines, want) || !p.Begun || e.journal() != nil {
 		t.Errorf("the keeper first: %+v", p)
 	}
-	if up := e.upgrades(ipc.TypeUpgradeKeeper); len(up) != 1 || up[0].Version != "1.0.0" || trialOf(up[0]) != "0s" {
+	if up := e.upgrades(ipc.TypeUpgradeKeeper); len(up) != 1 || up[0].Version != "0.4.1" || trialOf(up[0]) != "0s" {
 		t.Errorf("upgrade_keeper %+v", up)
 	}
 }
@@ -329,17 +347,12 @@ func TestAnUpdateWithoutEnoughDiskIsRefusedWithBothFigures(t *testing.T) {
 func TestAKeeperOfTheVersionBeforeIsBroughtUpFirstAndTheUpdateGoesOnByItself(t *testing.T) {
 	t.Parallel()
 	for name, bad := range map[string]bool{"a keeper that waits": false, "a keeper whose trial failed": true} {
-		e := convertEnv(t, setup{}, toOne())
-		if err := os.MkdirAll(filepath.Dir(e.Layout.Bin()), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(e.Layout.NestboxExe("0.9.0"), e.Layout.Bin()); err != nil {
-			t.Fatal(err)
-		}
+		e := convertEnv(t, setup{version: "0.4.1"}, info("0.5.0", "0.5.0", "0.4.1"))
+		e.binAt("0.4.0")
 		if bad {
-			e.m.setVersion("1.0.0", stateBad, "keeper", "")
+			e.m.setVersion("0.4.1", stateBad, "keeper", "")
 		}
-		e.health("0.9.0", "1.0.0", nil)
+		e.health("0.4.0", "0.4.1", nil)
 		e.busy("a", true)
 		if n := len(e.upgrades(ipc.TypeUpgradeKeeper)); n != 0 {
 			t.Fatalf("%s: asked for %d times before", name, n)
@@ -366,8 +379,8 @@ func TestAKeeperOfTheVersionBeforeIsBroughtUpFirstAndTheUpdateGoesOnByItself(t *
 		}
 
 		// The new keeper runs, and with it a new warden.
-		e.Keeper.Version, e.Keeper.KnownGood = "1.0.0", "1.0.0"
-		e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1, Stable: true}
+		e.Keeper.Version, e.Keeper.KnownGood = "0.4.1", "0.4.1"
+		e.Keeper.Trial = &ipc.KeeperTrial{Version: "0.4.1", Attempts: 1, Stable: true}
 		e.Restart()
 		j := e.journal()
 		if j == nil || len(e.upgrades(ipc.TypeSwitch)) != 1 {
@@ -377,7 +390,7 @@ func TestAKeeperOfTheVersionBeforeIsBroughtUpFirstAndTheUpdateGoesOnByItself(t *
 			Session: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2"}) {
 			t.Errorf("%s: asked by %+v", name, j.AskedBy)
 		}
-		if l, _ := os.Readlink(e.Layout.Bin()); l != e.Layout.NestboxExe("1.0.0") {
+		if l, _ := os.Readlink(e.Layout.Bin()); l != e.Layout.NestboxExe("0.4.1") {
 			t.Errorf("%s: bin/nestbox still names %s", name, l)
 		}
 		if s := e.standing(); s != nothingStands {
@@ -388,20 +401,18 @@ func TestAKeeperOfTheVersionBeforeIsBroughtUpFirstAndTheUpdateGoesOnByItself(t *
 
 func TestAKeeperThatCannotBeBroughtUpEndsTheUpdate(t *testing.T) {
 	t.Parallel()
-	refused := convertEnv(t, setup{}, toOne())
-	refused.health("0.9.0", "1.0.0", nil)
+	refused := oldKeeperEnv(t)
 	refused.busy("a", true)
 	refused.Keeper.Refuse = "no room"
 	refused.updateRun(coredecl.UpdateArgs{})
-	if p := refused.progress(); p.Outcome != outcomeFailed || p.Error != "The keeper could not be brought to 1.0.0: no room." || refused.standing() != nothingStands {
+	if p := refused.progress(); p.Outcome != outcomeFailed || p.Error != "The keeper could not be brought to 0.4.1: no room." || refused.standing() != nothingStands {
 		t.Errorf("refused: %+v, standing %q", p, refused.standing())
 	}
 
-	fails := convertEnv(t, setup{}, toOne())
+	fails := oldKeeperEnv(t)
 	fails.busy("a", true)
-	fails.health("0.9.0", "1.0.0", nil)
 	fails.updateRun(coredecl.UpdateArgs{})
-	fails.rolledBack("1.0.0")
+	fails.rolledBack("0.4.1")
 	if p := fails.progress(); p.Outcome != outcomeFailed || p.Code != switching.CodeStartFailed || fails.standing() != nothingStands {
 		t.Errorf("rolled back: %+v, standing %q", p, fails.standing())
 	}
@@ -447,8 +458,7 @@ func TestAnUpdateIsCancelledUntilTheFirstServiceStops(t *testing.T) {
 		t.Errorf("%d services restarted", n)
 	}
 
-	later := convertEnv(t, setup{}, toOne())
-	later.health("0.9.0", "1.0.0", nil)
+	later := oldKeeperEnv(t)
 	later.updateRun(coredecl.UpdateArgs{})
 	if later.cancel() || later.standing() == nothingStands || later.progress().State != runGoing {
 		t.Errorf("cancelled after the keeper was asked: %+v", later.progress())
@@ -481,12 +491,10 @@ func TestAnUpdateCancelledDuringItsCheckTakesNothing(t *testing.T) {
 		if p := e.progress(); p.Outcome != outcomeCancelled || e.m.vers["1.1.0"] != nil || e.m.st.Forced != "" || !e.m.st.LastCheck.IsZero() {
 			t.Errorf("%s: %+v, %+v", name, p, e.m.st)
 		}
-		e.m.run = nil
-		if ask(e, coredecl.OpUpdateNw); !silent {
-			e.Settle()
-			if e.m.vers["1.1.0"] == nil {
-				t.Errorf("%s: the next update run takes nothing", name)
-			}
+		ask(e, coredecl.OpUpdateNw)
+		e.Settle()
+		if e.m.vers["1.1.0"] == nil || e.progress().State != runNone {
+			t.Errorf("%s: the next update run takes nothing: %+v", name, e.progress())
 		}
 	}
 }
@@ -559,14 +567,13 @@ func TestAnUpdateThatCannotBeFetchedEndsWithTheReason(t *testing.T) {
 // which it takes the update up again.
 func TestAKeeperTrialThatFailedBeforeTheWardensStartEndsTheUpdateTakenUpAgain(t *testing.T) {
 	t.Parallel()
-	e := convertEnv(t, setup{}, toOne(), info("1.0.1", "0.9.0", "0.9.0"))
-	e.health("0.9.0", "1.0.0", nil)
+	e := oldKeeperEnv(t, info("0.4.2", "0.4.0", "0.4.1"))
 	e.updateRun(coredecl.UpdateArgs{})
 	if !e.progress().Begun {
 		t.Fatalf("%+v", e.progress())
 	}
 	n := len(e.upgrades(ipc.TypeUpgradeKeeper))
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.0.0", Detail: "keeper 1.0.0 -> 0.9.0: no health"})
+	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "0.4.1", Detail: "keeper 0.4.1 -> 0.4.0: no health"})
 	e.Restart()
 	if p := e.progress(); p.Outcome != outcomeFailed || p.Code != switching.CodeStartFailed || !strings.Contains(p.Error, "no health") {
 		t.Errorf("%+v", p)
@@ -786,13 +793,12 @@ func TestTheSweepLeavesTheVersionsOfASwitchWithoutAResult(t *testing.T) {
 // run finds that a conversion waits.
 func TestInOffModeUpdateRunFinishesThisVersionsUpdateOnTheWayToAConversion(t *testing.T) {
 	t.Parallel()
-	e := convertEnv(t, setup{plugin: func(l layout.Layout) string { return l.NestboxPlugin("1.0.0") }}, toOne())
-	e.health("0.9.0", "1.0.0", nil)
+	e := oldKeeperEnv(t)
 	if n := len(e.upgrades(ipc.TypeUpgradeKeeper)); n != 0 {
 		t.Fatalf("asked %d times in off mode", n)
 	}
 	e.updateNow()
-	if up := e.upgrades(ipc.TypeUpgradeKeeper); len(up) != 1 || up[0].Version != "1.0.0" {
+	if up := e.upgrades(ipc.TypeUpgradeKeeper); len(up) != 1 || up[0].Version != "0.4.1" {
 		t.Errorf("upgrade_keeper %+v", up)
 	}
 }

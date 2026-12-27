@@ -53,6 +53,10 @@ type FakeKeeper struct {
 	// instead of Version: a new warden that passed its trial.
 	KnownGood string
 	Trial     *ipc.KeeperTrial
+	// TrialEnds, asked at each health request, says that the trial of its own
+	// version is over, as the keeper sees it by bin/nestbox; nil: never. It
+	// takes no switch while it reports a trial.
+	TrialEnds func(ipc.KeeperTrial) bool
 	services  map[string]ipc.ServiceProc // each folder's last reported state
 	sups      map[string]*fakeSup
 	specs     map[string]ipc.LaunchSpec
@@ -156,6 +160,9 @@ func (k *FakeKeeper) take(m ipc.Message) {
 			k.queue(ipc.Message{Type: ipc.TypeServiceState, Service: &s})
 		}
 	case ipc.TypeHealth:
+		if t := k.Trial; t != nil && k.TrialEnds != nil && k.TrialEnds(*t) {
+			k.Trial = nil
+		}
 		var services []ipc.ServiceProc
 		for _, f := range k.reported() {
 			services = append(services, k.services[f])
@@ -198,6 +205,10 @@ func (k *FakeKeeper) take(m ipc.Message) {
 		}
 		ack(nil)
 	case ipc.TypeSwitch: // it takes the switch; the journal is left alone and the warden runs on
+		if k.Trial != nil {
+			k.queue(ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, Error: "a keeper trial is under way", Code: "switch_running"})
+			return
+		}
 		ack(nil)
 	default:
 		ack(nil)

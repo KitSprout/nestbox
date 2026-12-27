@@ -220,10 +220,15 @@ type Module struct {
 	st   state
 
 	checking, repairing  bool
-	checkHeld            bool // a check waits for the keeper's hello
-	abandoned            bool // the check under way was for an update that was cancelled
-	run                  *run // the update asked for last; nil when none was since the start
-	seq                  int  // counts the changes of run
+	checkHeld            bool      // a check waits for the keeper's hello
+	abandoned            bool      // the check under way was for an update that was cancelled
+	taking               *checkOut // the release the check found, while it is fetched
+	dropped              string    // the version of an update that was asked for and ended with the last warden
+	unsent               int       // how often a switch that an earlier warden did not send may still be sent
+	unsentOut            bool      // it is sent, and the keeper has not answered yet
+	trialEndAsked        bool      // the keeper was asked to look whether its trial is over
+	run                  *run      // the update asked for last; nil when none was since the start
+	seq                  int       // counts the changes of run
 	followers            []*follower
 	last                 *switching.Journal // of the last switch; nil when there was none
 	trialRefused         bool               // the keeper refused the last warden trial; the next check comes after releaseCheckRetry
@@ -327,7 +332,8 @@ var limits = []decl.Limit{
 			"install relies on where nestbox was obtained."},
 	{Name: "keeper_update_all_offline",
 		Text: "A new keeper takes every folder briefly offline together: it waits until every folder is idle, or " +
-			"goes at once when update.restart is now or update run says --now."},
+			"goes at once when update.restart is now, when update run says --now, and before a version that needs all " +
+			"services stopped, whose own switch update run and check_update begin at once too."},
 	{Name: "platform_restarts_everything", Environments: []string{"ha-addon"},
 		Text: "In the Home Assistant add-on the platform installs nestbox's updates and decides when; each update " +
 			"restarts everything, so every folder goes briefly offline together."},
@@ -336,7 +342,7 @@ var limits = []decl.Limit{
 // Start loads the stored state and registers the module's parts.
 func (m *Module) Start(c core.Core) error {
 	m.c, m.started = c, c.Now()
-	m.run, m.followers = nil, nil
+	m.run, m.followers, m.dropped, m.unsent, m.unsentOut, m.trialEndAsked = nil, nil, "", 0, false, false
 	if err := m.load(); err != nil {
 		return err
 	}
@@ -382,6 +388,11 @@ func (m *Module) Start(c core.Core) error {
 		m.endWaiting()
 	}
 	m.tellSwitch()
+	if j := m.last; j.Under() && j.Caller == switching.CallerUpdate && j.Kind == switching.KindConversion &&
+		j.Stage == switching.StageBackup && j.Driver == nil {
+		m.unsent = switchTries
+	}
+	m.dropUnbegun()
 	c.At(c.Now(), core.Act, "selfupdate.repair", m.repairCheck)
 	if m.platform() { // the platform switched already: its own command wins, and the user is told
 		in := checkIn{lay: c.Layout(), clk: c.Clock(), readExe: m.readExe}
@@ -582,8 +593,10 @@ func (m *Module) update(r *core.UpdateRequest) {
 		m.newRun(m.askedBy(r.Caller))
 	}
 	m.askUpdate(r.Args)
-	m.hurryWaiting(r.Args)
 	if !m.check(true) {
+		if m.taking != nil && m.taking.Waiting == nil && m.checkingRun() != nil {
+			m.settleNone() // which release there is, is known already
+		}
 		r.AnswerState(Name, "nestbox", "nestbox is already being checked.",
 			map[string]any{"checking": true, "started": false})
 		return

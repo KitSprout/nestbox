@@ -57,11 +57,12 @@ func (m *Module) standsBefore() string {
 }
 
 // onTrial says whether this version is on trial, as the warden or as the
-// keeper.
+// keeper. A keeper counts itself on trial, and takes no switch, until it sees
+// that bin/nestbox names it.
 func (m *Module) onTrial(k facts.KeeperInfo) bool {
 	v := m.c.Version()
 	return k.KnownGoodWarden != "" && k.KnownGoodWarden != v ||
-		k.Trial != nil && k.Trial.Version == v && k.Version == v && !k.Trial.Stable || m.keeperAsked
+		k.Trial != nil && k.Trial.Version == v && k.Version == v || m.keeperAsked
 }
 
 // switchBegin hands an install's switch to the keeper and answers what the

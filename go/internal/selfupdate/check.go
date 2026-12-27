@@ -64,6 +64,7 @@ type checkIn struct {
 	running string
 	oldest  string            // the lowest version of a running part; "" when none is known
 	skip    map[string]string // version -> its state, for refused and bad versions
+	want    string            // the one version looked for; "" for the highest
 	clk     clock.Clock
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
 	checked func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error)
@@ -79,6 +80,8 @@ type checkOut struct {
 	Take *releases.Contents
 	// Waiting is the highest release when it needs a conversion.
 	Waiting *conversion
+	// Gone: the version wanted is not on the site.
+	Gone bool
 }
 
 // check asks the site for the highest release and places it when it is
@@ -97,19 +100,15 @@ func (m *Module) check(requested bool) bool {
 		return true
 	}
 	m.checking = true
-	in := checkIn{src: m.src, lay: m.c.Layout(), running: m.c.Version(), oldest: m.oldestPart(), skip: map[string]string{}, clk: m.c.Clock(),
-		readExe: m.readExe}
-	for name, v := range m.vers {
-		// Update now tries a version that failed its trial once more, and
-		// reads a refused release anew.
-		if v.State != statePlaced && !requested {
-			in.skip[name] = v.State
-		}
-	}
+	in := m.checkIn(requested)
 	core.Go(m.c, "selfupdate.check", 0, in, runCheck, func(out checkOut, err error) {
 		if m.abandoned { // the user ended the update it was for
 			m.abandoned, m.checking = false, false
-			m.scheduleCheck()
+			if r := m.checkingRun(); r != nil { // asked for since
+				r.own = m.check(true)
+			} else {
+				m.scheduleCheck()
+			}
 			return
 		}
 		m.found(in, out, err, requested)
@@ -129,12 +128,13 @@ func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
 		m.checkDone(out, err, requested)
 		return
 	}
+	m.taking = &out
 	core.Go(m.c, "selfupdate.take", 0, out, func(ctx context.Context, found checkOut) (checkOut, error) {
 		out, err := take(ctx, in, *found.Take)
 		out.Waiting = found.Waiting
 		return out, err
 	}, func(out checkOut, err error) {
-		m.checking = false
+		m.checking, m.taking = false, nil
 		m.checkDone(out, err, requested)
 	})
 }
@@ -280,6 +280,12 @@ func fileSHA(path string) (string, error) {
 
 // checkDone records a check's outcome and acts on it.
 func (m *Module) checkDone(out checkOut, err error, requested bool) {
+	if out.Outcome == outcomeNew && out.Waiting != nil && (requested || m.asked != nil) {
+		// Asked for while the lower release was fetched: update now takes
+		// the highest one instead.
+		m.setVersion(out.Version, statePlaced, "", out.SHA)
+		out.Version, out.Outcome = "", ""
+	}
 	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
 	m.st.LastCheck = now
 	m.trialRefused = false
@@ -310,7 +316,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	if m.asked != nil {
 		asked, requested, m.asked = *m.asked, true, nil
 	}
-	if older := out.Outcome == outcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && !older &&
+	if older := out.Outcome == outcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && out.Waiting == nil && !older &&
 		out.Outcome != outcomeRefused && out.Outcome != outcomeBad && out.Outcome != outcomeClash {
 		if err != nil {
 			asked = coredecl.UpdateArgs{} // no update started for them
@@ -340,6 +346,9 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	}
 	if requested && out.Waiting != nil {
 		m.convert(out.Waiting)
+	}
+	if m.checkingRun() != nil && !m.checking {
+		m.settleNone()
 	}
 	m.saveState()
 	m.scheduleCheck()

@@ -66,7 +66,15 @@ func (m *Module) keeperMessage(msg ipc.Message) {
 		m.keeperAsked = false
 		if t := msg.KeeperTrial; t != nil && t.Stable {
 			m.moveBin(t.Version)
+			if t.Version == m.c.Version() && !m.trialEndAsked {
+				m.trialEndAsked = true
+				m.askHealth() // it looks at bin/nestbox then, and its trial is over
+			}
 		}
+		if m.run != nil {
+			m.run.asksHealth = false
+		}
+		m.sendUnsent()
 		m.resume()
 		m.heldCheck()
 		m.goOn()

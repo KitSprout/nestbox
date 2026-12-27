@@ -129,12 +129,17 @@ func (e *noSpace) figures() (need, free string) {
 // space compares the free disk with what the switch still needs: the
 // executables of fetch that are not placed yet, twice what the backup set
 // will hold (the set, and the data converted beside it), and once the Claude
-// Code in use, which stays as long as the set does. A disk whose free space
-// cannot be read holds nothing up.
+// Code in use, which stays as long as the set does. While a newer Claude Code
+// is still to be fetched, it counts as large as the one in use. A disk whose
+// free space cannot be read holds nothing up.
 func (in prepareIn) space(fetch []releases.Contents) error {
 	need := 2 * in.setSize()
 	if in.claude != "" {
-		need += sizeOf(in.lay.ClaudeExe(in.claude))
+		n := sizeOf(in.lay.ClaudeExe(in.claude))
+		need += n
+		if low := in.w.Target.Info.ClaudeMinimum; low != "" && releases.Compare(in.claude, low) < 0 {
+			need += n
+		}
 	}
 	for _, c := range fetch {
 		if sum, err := fileSHA(in.lay.NestboxExe(c.Version)); err != nil || sum != c.SHA {
