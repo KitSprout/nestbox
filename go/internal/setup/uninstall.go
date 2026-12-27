@@ -167,6 +167,11 @@ func (st *state) anotherInPlace() error {
 	if err != nil || j == nil || v != j.To || v == st.cfg.Version || j.UnderWay() && st.removal.Purge {
 		return nil
 	}
+	return st.byVersion(v)
+}
+
+// byVersion leaves the rest to the version v, which is in place.
+func (st *state) byVersion(v string) error {
 	now := "is in place"
 	if st.runs() {
 		now = "runs"
@@ -198,6 +203,9 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 		return func() { end(); st.rec.db = nil }, nil
 	}
 	db, err := store.Open(cfg.Layout, store.Options{Reader: cfg.Reader, Version: cfg.Version, Clock: cfg.Clock, Log: cfg.Log, AcceptOlder: true})
+	if v := st.standing().version; errors.As(err, new(*store.NewerError)) && v != "" && v != cfg.Version {
+		return nil, st.byVersion(v)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("opening the records failed: %w", err)
 	}
@@ -329,6 +337,9 @@ func (st *state) uninstall(ctx context.Context, plan uninstallPlan, hand [][]str
 		return fmt.Errorf("uninstall did not finish: nestbox did not stop, so nothing was deleted or taken back; %s", st.toFinish(" once it has stopped"))
 	case before > 0 && len(failed) == before:
 		return fmt.Errorf("uninstall did not finish: %s; the rest was done; run 'claude plugin marketplace remove %s' to finish it", failed[0], ccsettings.HandMarket)
+	case left && st.removal.Purge:
+		return fmt.Errorf("uninstall did not finish: %s; your data, or what is left of it, is still in %s; %s", strings.Join(failed, "; "),
+			st.tilde(st.cfg.Layout.Data), st.toFinish(""))
 	case left:
 		return fmt.Errorf("uninstall did not finish: %s; %s", strings.Join(failed, "; "), st.toFinish(""))
 	case len(failed) > 0:

@@ -341,8 +341,13 @@ func (st *state) finish(ctx context.Context, j *switchlog.Journal, loaded bool) 
 func (st *state) settleBeforeRemoval(ctx context.Context) (changed bool, err error) {
 	clk := st.cfg.Clock
 	var stage stageclock.Clock
+	var install *switchlog.Journal // the switch as an install drove it
+	var ended time.Time            // when that switch was seen to have ended
 	for {
 		j, _ := switchlog.Read(st.cfg.Layout.SwitchJournal())
+		if keeper, err := stopping.KeeperRuns(st.cfg.Layout); err == nil && !keeper && j.UnderWay() && st.driven(j) {
+			install = j
+		}
 		_, err := st.settle(ctx, false)
 		var runs *switchRuns
 		switch {
@@ -353,7 +358,21 @@ func (st *state) settleBeforeRemoval(ctx context.Context) (changed bool, err err
 			return changed, err
 		default:
 			now, _ := switchlog.Read(st.cfg.Layout.SwitchJournal())
-			return changed || !sameState(now, j), nil
+			if install == nil || !st.driven(install) {
+				return changed || !sameState(now, j), nil
+			}
+			// It goes on with its other steps, and writes what they did.
+			if ended.IsZero() {
+				ended = clk.Now()
+			}
+			if clk.Now().Sub(ended) >= stageclock.Limit {
+				return changed, st.notSettled(install, fmt.Sprintf("the install that drove it (pid %d) has not ended within %s", install.Driver.PID,
+					stopping.Seconds(stageclock.Limit)))
+			}
+			if err := clock.Sleep(ctx, clk, followPoll); err != nil {
+				return changed, err
+			}
+			continue
 		}
 		if runs.j.WaitsIdle() {
 			return changed, nil

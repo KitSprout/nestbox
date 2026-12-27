@@ -942,3 +942,77 @@ func drives(d *switchlog.Driver) bool {
 	p := proc.System()
 	return (&switchlog.Journal{Driver: d}).DrivenBy(p, switchlog.Self(p)) == switchlog.Running
 }
+
+// A purge that the administrator password holds up says that the data is still
+// there, and where.
+func TestAPurgeHeldUpByThePasswordSaysWhereTheDataIs(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	m.mustRun()
+	if _, err := m.autostart(true); err != nil {
+		t.Fatal(err)
+	}
+	m.sh.fail["sudo rm"] = errors.New("a password is required")
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	if err == nil || !fileExists(m.lay.DB()) ||
+		!strings.Contains(err.Error(), "; your data, or what is left of it, is still in ~/Library/Application Support/nestbox; run 'nestbox uninstall --purge' to finish it") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// An install that drove a switch goes on with its other steps once that has
+// ended: uninstall waits for its process too, and does not end it.
+//
+//gate:slow installs twice, each recording its steps
+func TestUninstallWaitsForAnInstallThatDroveASwitch(t *testing.T) {
+	t.Parallel()
+	for name, ends := range map[string]bool{"it ends": true, "it does not end": false} {
+		m := switching(t, layout.Linux, switchlog.StageConvert, nil)
+		m.goesTo(switchlog.StageConvert, &switchlog.Driver{PID: 812, Run: "a"})
+		procs := coretest.NewFakeProc()
+		procs.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
+		m.cfg.Procs = procs
+		out, waited, err := m.waiting(UninstallOptions{}, func(waited time.Duration) {
+			switch {
+			case waited == time.Minute:
+				m.ends(switchlog.OutcomeReturned, switchlog.CodeConvertFailed)
+			case waited == 3*time.Minute && ends:
+				m.wantRemoved(false)
+				procs.Remove(812)
+			}
+		}, "y")
+		if ends && (err != nil || waited < 3*time.Minute || waited > 4*time.Minute) {
+			t.Errorf("%s: %v after %s\n%s", name, err, waited, out)
+		}
+		if !ends && (!errors.Is(err, ErrNotSettled) || !strings.Contains(err.Error(), "the install that drove it (pid 812) has not ended within 20 minutes") || waited > 22*time.Minute) {
+			t.Errorf("%s: %v after %s\n%s", name, err, waited, out)
+		}
+		m.wantRemoved(ends)
+		if len(procs.Signals()) != 0 {
+			t.Errorf("%s: it was sent %v", name, procs.Signals())
+		}
+	}
+}
+
+// A database that the later version has converted is for that one to open.
+func TestADatabaseOfTheVersionInPlaceIsLeftToThat(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	lay := m.lay
+	lay.Data = filepath.Join(m.home, "later")
+	db, err := store.Open(lay, store.Options{Reader: 2, Version: "1.1.0", Clock: m.clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(db.Close(), os.Rename(lay.DB(), m.lay.DB()), os.MkdirAll(m.lay.NestboxDir("1.1.0"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	m.write(m.lay.NestboxExe("1.1.0"), "nestbox program of 1.1.0")
+	m.point("1.1.0")
+	out, err := m.uninstall(UninstallOptions{}, "y")
+	if err == nil || err.Error() != "nestbox 1.1.0 runs now. Run 'nestbox uninstall' again to uninstall it" {
+		t.Errorf("%v\n%s", err, out)
+	}
+	m.wantRemoved(false)
+}
