@@ -17,7 +17,7 @@ import (
 
 func host(extra map[string]any) map[string]any {
 	m := map[string]any{"name": "box", "summary": "online", "nestbox_version": "1.4.0",
-		"claude_code":   map[string]any{"state": "ok", "version": "2.1.330"},
+		"claude_code":   map[string]any{"state": "ok", "version": "2.1.339"},
 		"claude_update": map[string]any{"waiting": "", "rollout": ""},
 		"logins":        []any{map[string]any{"state": "valid"}},
 		"keeper":        map[string]any{"state": "running"}}
@@ -28,7 +28,7 @@ func host(extra map[string]any) map[string]any {
 }
 
 func fol(short, state string, extra map[string]any) map[string]any {
-	f := map[string]any{"short": short, "state": state, "reason": nil, "version": "2.1.330", "sessions": []any{}}
+	f := map[string]any{"short": short, "state": state, "reason": nil, "version": "2.1.339", "sessions": []any{}}
 	for k, v := range extra {
 		f[k] = v
 	}
@@ -55,7 +55,7 @@ func TestEveryFolderOnlineAndNothingOpenGivesDashesAndNoOtherLine(t *testing.T) 
 		fol("entry", "online", map[string]any{"sessions": []any{session("box/entry/1", at("12:57"))}}),
 		fol("web", "online", nil)}}
 	got := status.DefaultText(d, taipei, "", 0)
-	want := "box  online  nestbox 1.4.0  Claude Code 2.1.330  login valid  zone +08:00\n\n" +
+	want := "box  online  nestbox 1.4.0  Claude Code 2.1.339  login valid  zone +08:00\n\n" +
 		"FOLDER  STATE  SESSIONS  LAST ACTIVE  EVENTS  REASON\n" +
 		"entry  online  1  2026-12-16 20:57  -  -\n" +
 		"web  online  0  -  -  -\n"
@@ -100,7 +100,7 @@ func TestAnOnlineFolderWithAnEventOfItsOwnShowsItOnItsRowOnly(t *testing.T) {
 		Events: []status.EventItem{{ID: 4, Code: "session_open_failed", Kind: "action", Folder: "docs",
 			What: "A new session cannot open: the service is full.", ToDo: "Run nestbox sessions --folder docs.", Brief: "service full"}}}
 	got := status.DefaultText(d, taipei, "", 0)
-	want := "box  online  nestbox 1.4.0  Claude Code 2.1.330  login valid  zone +08:00\n\n" +
+	want := "box  online  nestbox 1.4.0  Claude Code 2.1.339  login valid  zone +08:00\n\n" +
 		"FOLDER  STATE  SESSIONS  LAST ACTIVE  EVENTS  REASON\n" +
 		"docs  online  2  2026-12-16 20:30  1  service full\n" +
 		"\nWhat to do: nestbox events\n"
@@ -222,18 +222,18 @@ func TestARolloutShowsBothVersionsTheStageAndTheProgressAndADifferentVersionIsTh
 	m := host(map[string]any{"claude_update": map[string]any{"waiting": "2.1.340", "rollout": "rollout"}})
 	d := status.Doc{Host: m, Folders: []map[string]any{
 		fol("entry", "online", map[string]any{"version": "2.1.340"}),
-		fol("web", "online", map[string]any{"version": "2.1.330"}),
+		fol("web", "online", map[string]any{"version": "2.1.339"}),
 		fol("docs", "online", map[string]any{"version": "2.1.300"}),
 		fol("old", "disabled", map[string]any{"version": "unknown"})}}
 	got := lines(status.DefaultText(d, time.UTC, "", 0))
-	if got[0] != "box  online  nestbox 1.4.0  Claude Code 2.1.330 -> 2.1.340 (rollout 1/3)  login valid  zone +00:00" {
+	if got[0] != "box  online  nestbox 1.4.0  Claude Code 2.1.339 -> 2.1.340 (rollout 1/3)  login valid  zone +00:00" {
 		t.Errorf("host line %q", got[0])
 	}
 	if got[5] != "docs  online  0  -  -  Claude Code 2.1.300" || got[4] != "web  online  0  -  -  -" || got[6] != "old  disabled  0  -  -  disabled" {
 		t.Errorf("versions:\n%s", strings.Join(got, "\n"))
 	}
 	m["claude_update"] = map[string]any{"waiting": "2.1.340", "rollout": "rollback"}
-	if got := lines(status.DefaultText(d, time.UTC, "", 0)); got[0] != "box  online  nestbox 1.4.0  Claude Code 2.1.330 (rolling back from 2.1.340)  login valid  zone +00:00" {
+	if got := lines(status.DefaultText(d, time.UTC, "", 0)); got[0] != "box  online  nestbox 1.4.0  Claude Code 2.1.339 (rolling back from 2.1.340)  login valid  zone +00:00" {
 		t.Errorf("rollback host line %q", got[0])
 	}
 }
@@ -274,7 +274,7 @@ func TestNamingAFolderShowsTheHostLineAndThatFoldersRowOnly(t *testing.T) {
 			{ID: 1, Code: "folder_down", Kind: "action", Folder: "docs", Brief: "down 20m"},
 			{ID: 2, Code: "disk_low", Kind: "action", Brief: "low disk"}}}
 	text := status.DefaultText(d, time.UTC, "web", 2)
-	if want := "box  online  nestbox 1.4.0  Claude Code 2.1.330  login valid  zone +00:00\n\n" +
+	if want := "box  online  nestbox 1.4.0  Claude Code 2.1.339  login valid  zone +00:00\n\n" +
 		"FOLDER  STATE  SESSIONS  LAST ACTIVE  EVENTS  REASON\nweb  online  0  -  -  -\n"; text != want {
 		t.Errorf("one folder:\n%s", text)
 	}

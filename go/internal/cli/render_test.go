@@ -28,11 +28,11 @@ func TestUpdateIsATableOfTheProgramsWithTheSentenceOfAPartWithoutARow(t *testing
 	t.Parallel()
 	var out bytes.Buffer
 	err := renderUpdate([]byte(`{"parts":[`+
-		`{"text":"x","row":{"program":"Claude Code","version":"2.1.330","channel":"latest","mode":"auto","last_check":"2026-12-16T13:59:00Z","state":"switching to 2.1.348, one folder first"}},`+
+		`{"text":"x","row":{"program":"Claude Code","version":"2.1.350","channel":"latest","mode":"auto","last_check":"2026-12-16T13:59:00Z","state":"switching to 2.1.368, one folder first"}},`+
 		`{"text":"y","row":{"program":"nestbox","version":"0.2.0","mode":"auto","state":"no checks: this build has no release key"}},`+
 		`{"text":"Something else is up to date."}]}`), textfmt.New(&out, textfmt.Plain, 0), time.UTC)
 	want := "PROGRAM  VERSION  CHANNEL  MODE  LAST CHECK  STATE\n" +
-		"Claude Code  2.1.330  latest  auto  2026-12-16 13:59  switching to 2.1.348, one folder first\n" +
+		"Claude Code  2.1.350  latest  auto  2026-12-16 13:59  switching to 2.1.368, one folder first\n" +
 		"nestbox  0.2.0  -  auto  -  no checks: this build has no release key\n\nSomething else is up to date.\n"
 	if err != nil || out.String() != want {
 		t.Errorf("%v:\n%s\nwant\n%s", err, out.String(), want)

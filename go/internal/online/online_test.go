@@ -1018,9 +1018,9 @@ func TestEnablingAFolderLastOnlineThirtyDaysAgoWarnsOfANewComputer(t *testing.T)
 		t.Fatalf("just online: %v", got)
 	}
 	// As if the folder had been disabled that long ago.
-	f.m.state("a").seen = f.h.Clock.Now().Add(-newComputerAfterOld)
+	f.m.state("a").seen = f.h.Clock.Now().Add(-newComputerAfter + 1)
 	if got := f.h.W.Impact("a", core.ImpactEnable); len(got) != 0 {
-		t.Fatalf("four hours away on a current version: %v", got)
+		t.Fatalf("just under thirty days away: %v", got)
 	}
 	f.m.state("a").seen = f.h.Clock.Now().Add(-newComputerAfter)
 	got := f.h.W.Impact("a", core.ImpactEnable)

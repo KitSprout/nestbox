@@ -517,13 +517,12 @@ type Migration struct {
 	MinReader int
 }
 
-// Limit is a marked limit: a rule that cannot be met in some environments or
-// with some Claude Code versions, stated in status and the documentation.
+// Limit is a marked limit: a rule that cannot be met in some environments,
+// stated in status and the documentation.
 type Limit struct {
 	Name         string
 	Text         string   // the rule and what holds instead, in plain English
 	Environments []string // where it holds; none: everywhere
-	ClaudeBelow  string   // Claude Code versions below this one; "" for any
 	AsRoot       bool     // holds only while nestbox runs as root
 }
 

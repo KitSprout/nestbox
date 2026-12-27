@@ -26,8 +26,8 @@ import (
 )
 
 const (
-	oldV     = "2.1.330"
-	newV     = "2.1.331"
+	oldV     = "2.1.350"
+	newV     = "2.1.351"
 	platform = "darwin-arm64"
 )
 

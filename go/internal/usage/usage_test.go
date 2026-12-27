@@ -24,7 +24,7 @@ func TestAUsageQueryWithRecordingOffGivesEachQuotaAndReadsOnce(t *testing.T) {
 	if l.Login == nil || *l.Login != "01234567" {
 		t.Fatalf("login id %v: the first eight digits of the account hash are wanted", l.Login)
 	}
-	if l.Source == nil || *l.Source != "claude /usage (2.1.330)" || l.ReadAt != h.Clock.Now().UTC().Format(time.RFC3339) {
+	if l.Source == nil || *l.Source != "claude /usage (2.1.350)" || l.ReadAt != h.Clock.Now().UTC().Format(time.RFC3339) {
 		t.Fatalf("source %v, read at %s", l.Source, l.ReadAt)
 	}
 	if len(l.Quotas) != 1 {
@@ -167,7 +167,7 @@ func TestASessionAtItsCapGetsTheLatestReadingAndAnotherStillReads(t *testing.T) 
 func TestAUsageIsNotReadForAMissingClaudeAnInvalidLoginOrARenewal(t *testing.T) {
 	t.Run("no Claude Code", func(t *testing.T) {
 		w := &world{t: t, noExe: true}
-		w.claude.FakeClaude = coretest.NewFakeClaude("2.1.330")
+		w.claude.FakeClaude = coretest.NewFakeClaude("2.1.350")
 		h := coretest.New(t, coretest.Options{Folders: []string{}}, w, usage.New(usage.WithClaude(
 			func(core2 coreCore, exe string, env []string) (claudecli.Claude, error) { return &w.claude, nil })))
 		l := query(t, h).Logins[0]
@@ -225,7 +225,7 @@ func TestAFailureThatClaudeCodeGivesIsNamedByItsReason(t *testing.T) {
 func TestAReadWorkerThatEndsInAnErrorIsAFailedRead(t *testing.T) {
 	// The claude stand-in cannot be made at all: the read does not start.
 	w := &world{t: t}
-	w.claude.FakeClaude = coretest.NewFakeClaude("2.1.330")
+	w.claude.FakeClaude = coretest.NewFakeClaude("2.1.350")
 	h := coretest.New(t, coretest.Options{Folders: []string{}}, w, usage.New(usage.WithClaude(
 		func(coreCore, string, []string) (claudecli.Claude, error) { return nil, errCannotStart })))
 	l := query(t, h).Logins[0]

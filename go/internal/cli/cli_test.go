@@ -251,12 +251,12 @@ func TestNoticesComeFirstAndLeaveJSONClean(t *testing.T) {
 	t.Parallel()
 	c := clientFunc(func(req api.Request) (api.Response, error) {
 		r, _ := api.Reply(map[string]any{"changes": []any{}})
-		r.Notices = []string{"Claude Code is older than 2.1.321; services were not started."}
+		r.Notices = []string{"Claude Code is older than 2.1.339; services were not started."}
 		return r, nil
 	})
 	decls := coreLikeDecls()
 	res := runWith(t, c, decls, true, nil, nil, "changes")
-	if !strings.HasPrefix(res.err, "warning: Claude Code is older than 2.1.321; services were not started\n") || strings.Contains(res.out, "Claude Code is older") {
+	if !strings.HasPrefix(res.err, "warning: Claude Code is older than 2.1.339; services were not started\n") || strings.Contains(res.out, "Claude Code is older") {
 		t.Errorf("standard error %q does not start with the warning, or the notice is on standard output", res.err)
 	}
 	res = runWith(t, c, decls, true, nil, nil, "changes", "--json")

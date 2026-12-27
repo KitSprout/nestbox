@@ -304,14 +304,14 @@ func TestAShownChangeKeepsTheValuesItsDescriptionDoesNotSay(t *testing.T) {
 
 func TestTheUpdateJSONGivesEachModulesFieldsNotItsSentences(t *testing.T) {
 	t.Parallel()
-	data := []byte(`{"parts":[{"module":"claudever","text":"Claude Code 2.1.330 in use.","key":"claude","state":{"mode":"auto","in_use":"2.1.330"}},` +
+	data := []byte(`{"parts":[{"module":"claudever","text":"Claude Code 2.1.350 in use.","key":"claude","state":{"mode":"auto","in_use":"2.1.350"}},` +
 		`{"module":"selfupdate","text":"nestbox 1.0.0, update mode auto","key":"nestbox","state":{"mode":"auto","version":"1.0.0"}},` +
 		`{"module":"other","text":"checking now"}]}`)
 	var got map[string]map[string]any
 	if err := json.Unmarshal(api.UpdateFields(data), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["claude"]["in_use"] != "2.1.330" || got["nestbox"]["version"] != "1.0.0" || got["other"]["message"] != "checking now" {
+	if got["claude"]["in_use"] != "2.1.350" || got["nestbox"]["version"] != "1.0.0" || got["other"]["message"] != "checking now" {
 		t.Errorf("%+v", got)
 	}
 	if strings.Contains(string(api.UpdateFields(data)), "in use.") {

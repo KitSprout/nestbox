@@ -23,7 +23,7 @@ func fullDoc(t *testing.T) status.Doc {
 	  "claude_logs_outside":{"bytes":0,"path":"/home/u/.claude"},
 	  "logins":[{"account_changed":false,"expires":{"earlier":"unknown","later":"unknown"},"state":"valid","source":"claude auth status"}],
 	  "blocked":{"bytes":192,"count":1,"caps":{"max_entry_kb":64,"retention":"720h","total_mb":100}}},
-	 "folders":[{"short":"entry","state":"online","reason":null,"version":"2.1.330","observed_at":"2026-12-01T09:00:00Z",
+	 "folders":[{"short":"entry","state":"online","reason":null,"version":"2.1.350","observed_at":"2026-12-01T09:00:00Z",
 	  "hook_broken":false,"limited":false,"sandbox":{"in_effect":false,"source":""},
 	  "sessions":[{"activity":"turn","address":"box/entry/1","id":"pid:7","last_signal_at":"2026-12-01T08:58:00Z"}]}],
 	 "events":[],"sources":{}}`
@@ -137,13 +137,13 @@ func TestAValueReadFiveMinutesBeforeItsBlockSaysWhen(t *testing.T) {
 
 func TestTheFullTextIsTheHostLineThenLabelValueLinesInWordsAndOneLineASession(t *testing.T) {
 	d := fullDoc(t)
-	d.Host["claude_code"] = map[string]any{"state": "ok", "version": "2.1.330"}
+	d.Host["claude_code"] = map[string]any{"state": "ok", "version": "2.1.350"}
 	text := status.Text(d, time.UTC, 0)
-	if first := strings.SplitN(text, "\n", 2)[0]; first != "box  online  nestbox 1.4.0  Claude Code 2.1.330  login valid  keeper unknown  zone +00:00" {
+	if first := strings.SplitN(text, "\n", 2)[0]; first != "box  online  nestbox 1.4.0  Claude Code 2.1.350  login valid  keeper unknown  zone +00:00" {
 		t.Errorf("the first line is the default status's host line, not %q", first)
 	}
 	for label, value := range map[string]string{"logins": "valid, expiry unknown", "blocked": "1 item, 192 B",
-		"claude_code": "2.1.330 ok", "session": "box/entry/1  working, last signal 2026-12-01 08:58"} {
+		"claude_code": "2.1.350 ok", "session": "box/entry/1  working, last signal 2026-12-01 08:58"} {
 		if !hasValue(text, label, value) {
 			t.Errorf("the text lacks %s: %s:\n%s", label, value, text)
 		}

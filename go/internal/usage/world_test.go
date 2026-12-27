@@ -25,7 +25,7 @@ import (
 	"nestbox/internal/usage"
 )
 
-const testExe = "/opt/claude/2.1.330/claude"
+const testExe = "/opt/claude/2.1.350/claude"
 
 // claude is the stand-in Claude Code of a usage read: it counts the reads
 // and gives the result a test sets.
@@ -126,7 +126,7 @@ func newWorldOn(t *testing.T, hostText string, o coretest.Options) (*world, *cor
 	t.Helper()
 	o.Folders = []string{}
 	w := &world{t: t, exe: testExe, hostText: hostText}
-	w.claude.FakeClaude = coretest.NewFakeClaude("2.1.330")
+	w.claude.FakeClaude = coretest.NewFakeClaude("2.1.350")
 	w.claude.FakeClaude.SetUsage(good(42))
 	w.claude.FakeClaude.SetAuth(claudecli.Auth{LoggedIn: true, Method: claudecli.MethodClaudeAI,
 		EmailHash: "0123456789abcdef0123456789abcdef"})
@@ -158,7 +158,7 @@ func (f *fresh) Start(c core.Core) error { f.m = f.mk(); return f.m.Start(c) }
 // good is a successful /usage result with one quota at the percent.
 func good(pct float64) claudecli.UsageResult {
 	reset := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
-	return claudecli.UsageResult{OK: true, Source: "2.1.330", Quotas: []claudetext.Quota{{
+	return claudecli.UsageResult{OK: true, Source: "2.1.350", Quotas: []claudetext.Quota{{
 		Kind: "five_hour", Percent: &pct, ResetsAt: &reset, Severity: "ok",
 		Raw: json.RawMessage(`{"kind":"five_hour","percent":42,"extra":1}`)}}}
 }

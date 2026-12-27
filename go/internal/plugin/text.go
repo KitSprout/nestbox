@@ -166,9 +166,8 @@ func cut(s string, n int) string {
 }
 
 // sessionPart is the session's own part of the text, from what the
-// sessions module published of it: its address at the start, and its title:
-// the one the answer gives Claude Code, or, for a Claude Code that takes no
-// title from a hook, the sentence that asks the session to set it.
+// sessions module published of it: its address at the start, and the title
+// that the answer gives Claude Code.
 func (m *Module) sessionPart(r hooktext.Request) hooktext.Piece {
 	cv, ok := m.c.Facts().Session(r.Session)
 	if !ok || r.Event == eventAnswer { // no title is taken after a tool call
@@ -179,10 +178,5 @@ func (m *Module) sessionPart(r hooktext.Request) hooktext.Piece {
 		return piece
 	}
 	piece.Context = "This session's address in nestbox is " + cv.Address + "."
-	if cv.AskTitle {
-		_, short, _ := strings.Cut(cv.Address, "/")
-		piece.Context += " nestbox's convention: after your first reply, set this session's title with your " +
-			"title tool to \"" + short + " <topic>\", <topic> being a few words on what it is about."
-	}
 	return piece
 }

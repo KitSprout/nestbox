@@ -292,7 +292,7 @@ func TestVerificationRunsTheDownloadedVersionsCommands(t *testing.T) {
 func TestAStandInOfAnotherVersionFailsVerification(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{claude: func(c core.Core, exe string) (claudecliClaude, error) {
-		return standIn(t, c, "2.1.329")
+		return standIn(t, c, "2.1.349")
 	}})
 	e.publish(newV)
 	e.updateNow()
@@ -448,7 +448,7 @@ func TestLostPermissionsAreRestored(t *testing.T) {
 	}
 }
 
-const ranV = "2.1.329"
+const ranV = "2.1.349"
 
 func withRan(w *world) {
 	w.rows = append(w.rows, `('`+ranV+`', 'verified', '', '`+sum(content(ranV))+`', 0, 1)`)
@@ -667,7 +667,7 @@ func TestALimitedCanaryHoldsTheVersionAndTheServicesGoBack(t *testing.T) {
 func TestAnOlderOrTheSameVersionOnTheChannelIsNeverTaken(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	for _, v := range []string{"2.1.329", oldV} {
+	for _, v := range []string{"2.1.349", oldV} {
 		e.publish(v)
 		e.updateNow()
 		if e.site.Hits("/"+v+"/manifest.json") != 0 || !e.m.ro.Over() || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {

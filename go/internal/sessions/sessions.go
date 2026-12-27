@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
@@ -413,14 +412,10 @@ func (m *Module) session(tx *store.Tx, id, folder string, now time.Time) (*sessi
 	return cv, nil
 }
 
-// titles gives the title for the hook now handled, by Claude Code's
-// version: the short address at session start, the short address and the
-// first words of the message on the user's first prompt; users tells whether
-// the prompt is the user's.
+// titles gives the title for the hook now handled: the short address at
+// session start, the short address and the first words of the message on the
+// user's first prompt; users tells whether the prompt is the user's.
 func (m *Module) titles(cv *session, event string, sig activity.HookSignal, users bool) string {
-	if !m.hookTitles(cv.folder) {
-		return ""
-	}
 	short := cv.folder + "/" + strconv.Itoa(cv.seq)
 	switch {
 	case event == "SessionStart" && !cv.titled:
@@ -482,40 +477,6 @@ func (m *Module) ownTitle(cv *session, t string) bool {
 		strings.HasPrefix(t, host+"-"+cv.folder)
 }
 
-// hookTitles reports whether the folder's Claude Code takes titles from
-// hooks.
-func (m *Module) hookTitles(folder string) bool {
-	v, err := claudecli.ParseVersion(m.c.Facts().ClaudeVersion(folder))
-	if err != nil {
-		return false
-	}
-	min, _ := claudecli.ParseVersion(hookTitleVersion)
-	return !v.Less(min)
-}
-
-// autoMode reports whether the folder's service starts sessions in auto
-// mode, from the launch specification the keeper holds: only there is a
-// session asked to set its title, as in other modes each change would
-// need the user's approval.
-func (m *Module) autoMode(folder string) bool {
-	sp, ok := m.c.Facts().Spec(folder)
-	if !ok {
-		return false
-	}
-	for i, a := range sp.Args {
-		if a == "--permission-mode" && i+1 < len(sp.Args) {
-			return sp.Args[i+1] == autoPermissionMode
-		}
-		if v, ok := strings.CutPrefix(a, "--permission-mode="); ok {
-			return v == autoPermissionMode
-		}
-	}
-	return false
-}
-
-// autoPermissionMode is the name of Claude Code's auto permission mode.
-const autoPermissionMode = "auto"
-
 // firstWords is the message's first words within max characters, cut at a
 // word's end where it can be.
 func firstWords(msg string, max int) string {
@@ -554,7 +515,7 @@ func (m *Module) publish(cv *session, hookTitle string) {
 		return
 	}
 	m.c.Publish(facts.SetSession(cv.id, &facts.Session{ID: cv.id, Folder: cv.folder, Address: cv.address,
-		Title: cv.title, HookTitle: hookTitle, AskTitle: !m.hookTitles(cv.folder) && !cv.titled && m.autoMode(cv.folder)}))
+		Title: cv.title, HookTitle: hookTitle}))
 }
 
 // sessionBusy reports whether a session is busy at now, and when that

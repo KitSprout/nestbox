@@ -64,7 +64,7 @@ func (w *world) stopAll(pid int) {
 // not start.
 func TestASessionTheBackendRefusesToResumeAfterAFullStopIsArchivedAndRaisesNoEvent(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_old", coretest.Start)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.Advance(5 * time.Second)
@@ -95,7 +95,7 @@ func TestASessionTheBackendRefusesToResumeAfterAFullStopIsArchivedAndRaisesNoEve
 // own and resumes the earlier session, which the backend refuses.
 func TestASessionTheBackendRefusesToResumeAfterAServiceRestartIsArchivedAndRaisesNoEvent(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_old", coretest.Start)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.Advance(5 * time.Second)
@@ -119,7 +119,7 @@ func TestASessionTheBackendRefusesToResumeAfterAServiceRestartIsArchivedAndRaise
 // leaves the session active and raises nothing.
 func TestAWardenRestartAloneKeepsARunningSessionActive(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(5 * time.Second)
@@ -139,7 +139,7 @@ func TestAWardenRestartAloneKeepsARunningSessionActive(t *testing.T) {
 // new session that could not start.
 func TestARegisteredSessionsResumeThatFailsForAnotherReasonIsItsDeathNotAFailedOpen(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_old", coretest.Start)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.Advance(5 * time.Second)
@@ -163,7 +163,7 @@ func TestARegisteredSessionsResumeThatFailsForAnotherReasonIsItsDeathNotAFailedO
 // exit already meets the event's own closing rule.
 func TestAnExitFollowedByANewSessionRaisesNoEventAndOneWithoutStillDoes(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.serviceLog(lineExitError)
 	w.Advance(time.Second)
 	w.sessionProc(701, "cse_new", w.Clock.Now())
@@ -184,7 +184,7 @@ func TestAnExitFollowedByANewSessionRaisesNoEventAndOneWithoutStillDoes(t *testi
 // command that shows that log.
 func TestAFailedNewSessionsEventGivesTheCauseFromItsOwnDebugLog(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	debug := filepath.Join(w.Layout.NestLogs("web"), "debug-cse_new.log")
 	w.appendLog(debug, "[DEBUG] starting", "[ERROR] Error: Workspace not trusted.")
 	w.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_new", 1), lineExitError)
@@ -204,7 +204,7 @@ func TestAFailedNewSessionsEventGivesTheCauseFromItsOwnDebugLog(t *testing.T) {
 // the cause, and the debug log stays in the event's fields.
 func TestAFailedNewSessionWithoutACauseOfItsOwnGivesTheServicesLine(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	debug := filepath.Join(w.Layout.NestLogs("web"), "debug-cse_new.log")
 	w.appendLog(debug, "[DEBUG] starting", "[ERROR] Error: The model is overloaded.")
 	w.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_new", 1), lineExitError)
@@ -213,7 +213,7 @@ func TestAFailedNewSessionWithoutACauseOfItsOwnGivesTheServicesLine(t *testing.T
 	if len(evs) != 1 || evs[0].Text() != "Could not start (The model is overloaded)." {
 		t.Fatalf("events %+v", evs)
 	}
-	w2 := newWorld(t, "2.1.330", nil)
+	w2 := newWorld(t, "2.1.350", nil)
 	debug2 := filepath.Join(w2.Layout.NestLogs("web"), "debug-cse_new.log")
 	w2.appendLog(debug2, "[DEBUG] starting")
 	w2.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_new", 1), lineExitError)
@@ -229,7 +229,7 @@ func TestAFailedNewSessionWithoutACauseOfItsOwnGivesTheServicesLine(t *testing.T
 // cause.
 func TestAFailedOpenWithNoSessionNamedGivesTheServicesLineAsItsCause(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.serviceLog("[ERROR] Bridge session failed: working folder not found")
 	w.Advance(30 * time.Second)
 	evs := w.EventsOf("session_open_failed")
@@ -248,7 +248,7 @@ func TestAFailedOpenWithNoSessionNamedGivesTheServicesLineAsItsCause(t *testing.
 // folder opens, as its rule says.
 func TestAtTheNextStartASessionWhoseRefusalIsInItsDebugLogIsArchived(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.Advance(time.Hour)
 	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_old.log"), lineRefused)

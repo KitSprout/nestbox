@@ -11,8 +11,11 @@ import (
 	"testing"
 
 	"nestbox/internal/app"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/coretest/formone"
+	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -91,6 +94,63 @@ func ofTheRelease(t *testing.T, lay layout.Layout) {
 	if err := os.WriteFile(lay.HostSettings(), []byte(strings.Replace(hostSettings, "schema = 2", "schema = 1", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// olderClaude is a Claude Code that the release before still starts services
+// with and this version does not.
+const olderClaude = "2.1.330"
+
+// onOlderClaude changes what install recorded, before anything has read it, so
+// that the host runs olderClaude.
+func onOlderClaude(t *testing.T, lay layout.Layout) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+lay.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`UPDATE setup_steps SET value = replace(value, ?, ?) WHERE name = 'claude:info'`, activeClaude, olderClaude)
+	if err := errors.Join(err, db.Close(), os.Rename(filepath.Dir(lay.ClaudeExe(activeClaude)), filepath.Dir(lay.ClaudeExe(olderClaude)))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A host of the release before whose Claude Code is too old for this version:
+// its own update run takes a newer Claude Code first, so that no service stays
+// down after the switch.
+func TestTheReleaseBeforeTakesANewerClaudeCodeWithThisOne(t *testing.T) {
+	before := releaseProgram(t)
+	scenario(t)
+	o := olderOf(t, before, func(lay layout.Layout) {
+		onOlderClaude(t, lay)
+		ofTheRelease(t, lay)
+	})
+	var site *fakerelease.ClaudeSite
+	func() {
+		o.sys.mu.Lock() // its loop reads the variables set here when it starts the system service
+		defer o.sys.mu.Unlock()
+		site, _ = claudeSite(t, o.host)
+	}()
+	site.SetChannel("latest", olderClaude)
+	o.released(claudecli.MinVersion.String())
+	runs := func(want string) {
+		t.Helper()
+		info, err := proc.System().Get(o.running()["entry"].PID)
+		if err != nil || filepath.Base(filepath.Dir(info.Exe)) != want {
+			t.Errorf("the service runs %q, want Claude Code %s (%v)\n%s", info.Exe, want, err, o.logLines("claudever", "service."))
+		}
+	}
+	site.SetChannel("latest", nextClaude)
+	o.updateRun("Updating Claude Code first: nestbox " + newVersion + " needs " + claudecli.MinVersion.String() + " or newer.")
+	if !eventually(func() bool { return o.journal() != nil }) {
+		t.Fatalf("no switch began\n%s", o.logLines("selfupdate", "claudever"))
+	}
+	o.wantResult(o.journal().ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	o.onlineOn(newVersion)
+	runs(nextClaude)
+	if ev := o.command("events", "--all", "--json"); ev.code != 0 || strings.Contains(ev.stdout, "claude_unavailable") {
+		t.Errorf("a service had no usable Claude Code: %s", ev)
+	}
+	o.sys.down()
 }
 
 // The program of the release before, built from its tag, goes to this one by

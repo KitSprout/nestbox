@@ -20,8 +20,8 @@ import (
 const versionScale = "0.1"
 
 const (
-	activeClaude = "2.1.330" // the version planted as verified and in use
-	nextClaude   = "2.1.340"
+	activeClaude = "2.1.350" // the version planted as verified and in use
+	nextClaude   = "2.1.360"
 )
 
 // claudeSiteHost is an installed host, the system service not started, whose

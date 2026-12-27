@@ -111,10 +111,10 @@ func TestTheFakeKeeperKeepsItsStateAndAnswersLikeTheKeeper(t *testing.T) {
 func TestTheFakeClaudeAndProcAnswerFromTheirFields(t *testing.T) {
 	h := coretest.New(t, coretest.Options{NoKeeper: true})
 	v, err := h.Claude.Version(t.Context())
-	if err != nil || v.String() != "2.1.330" {
+	if err != nil || v.String() != "2.1.350" {
 		t.Fatalf("%v %v", v, err)
 	}
-	h.Claude.SetVersion("2.1.331")
+	h.Claude.SetVersion("2.1.351")
 	if _, err := claudecheck.Verify(t.Context(), h.Claude, v, nil); err == nil {
 		t.Fatal("verified the wrong version")
 	}

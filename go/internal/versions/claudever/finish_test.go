@@ -6,7 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -14,7 +16,7 @@ import (
 )
 
 // freshV is a verified version that never ran on this host.
-const freshV = "2.1.332"
+const freshV = "2.1.352"
 
 func withFresh(w *world) {
 	w.rows = append(w.rows, `('`+freshV+`', 'verified', '', '`+sum(content(freshV))+`', 0, 0)`)
@@ -23,7 +25,7 @@ func withFresh(w *world) {
 func TestAnUnverifiedVersionIsNeverStartedEvenWhenAServiceCrashes(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{claude: func(c core.Core, exe string) (claudecliClaude, error) {
-		return standIn(t, c, "2.1.329") // the downloaded version does not verify
+		return standIn(t, c, "2.1.349") // the downloaded version does not verify
 	}})
 	e.publish(newV)
 	e.updateNow()
@@ -100,8 +102,8 @@ func TestTheBriefOfflineSwitchIsADeclaredLimit(t *testing.T) {
 
 func TestAVersionBelowTheMinimumGivesNoServiceAnExecutableAndRecordsOneEvent(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{world: func(w *world) { w.installV = "2.1.320" }, before: func(l layout.Layout) {
-		plant(t, l, "2.1.320", content("2.1.320"))
+	e := newEnv(t, setup{world: func(w *world) { w.installV = "2.1.338" }, before: func(l layout.Layout) {
+		plant(t, l, "2.1.338", content("2.1.338"))
 	}})
 	for _, f := range []string{core.EntryFolder, "a", "b"} {
 		if exe := e.exeOf(f); exe != "" {
@@ -109,8 +111,8 @@ func TestAVersionBelowTheMinimumGivesNoServiceAnExecutableAndRecordsOneEvent(t *
 		}
 	}
 	evs := e.EventsOf("claude_unavailable")
-	if len(evs) != 1 || evs[0].State != "open" || !strings.Contains(evs[0].What, "2.1.320") ||
-		!strings.Contains(evs[0].What, "2.1.321") || evs[0].ToDo != "Run 'nestbox update run' to take a newer version." {
+	if len(evs) != 1 || evs[0].State != "open" || !strings.Contains(evs[0].What, "2.1.338") ||
+		!strings.Contains(evs[0].What, "2.1.339") || evs[0].ToDo != "Run 'nestbox update run' to take a newer version." {
 		t.Fatalf("events %+v (install changes nothing here; update run takes a newer version)", evs)
 	}
 	if cc, _ := e.w.c.Status().Host["claude_code"].Value.(map[string]string); cc["state"] != "unavailable" {
@@ -125,10 +127,10 @@ func TestAVersionBelowTheMinimumGivesNoServiceAnExecutableAndRecordsOneEvent(t *
 
 func TestAVersionAtTheMinimumIsGivenToTheServicesAndRecordsNoEvent(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{world: func(w *world) { w.installV = "2.1.321" }, before: func(l layout.Layout) {
-		plant(t, l, "2.1.321", content("2.1.321"))
+	e := newEnv(t, setup{world: func(w *world) { w.installV = "2.1.339" }, before: func(l layout.Layout) {
+		plant(t, l, "2.1.339", content("2.1.339"))
 	}})
-	if e.exeOf("a") != e.Layout.ClaudeExe("2.1.321") || len(e.EventsOf("claude_unavailable")) != 0 {
+	if e.exeOf("a") != e.Layout.ClaudeExe("2.1.339") || len(e.EventsOf("claude_unavailable")) != 0 {
 		t.Fatalf("exe %q events %+v", e.exeOf("a"), e.EventsOf("claude_unavailable"))
 	}
 }
@@ -138,8 +140,8 @@ func TestAVersionAtTheMinimumIsGivenToTheServicesAndRecordsNoEvent(t *testing.T)
 // again even with a launch spec from before.
 func TestAVersionBelowTheMinimumHoldsEveryFolderAlsoOneAddedLater(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{world: func(w *world) { w.installV = "2.1.320"; w.list = []string{} }, before: func(l layout.Layout) {
-		plant(t, l, "2.1.320", content("2.1.320"))
+	e := newEnv(t, setup{world: func(w *world) { w.installV = "2.1.338"; w.list = []string{} }, before: func(l layout.Layout) {
+		plant(t, l, "2.1.338", content("2.1.338"))
 	}})
 	held := func(f string) bool {
 		for _, h := range e.W.Holds(f) {
@@ -166,8 +168,8 @@ func TestAVersionBelowTheMinimumHoldsEveryFolderAlsoOneAddedLater(t *testing.T) 
 // hold ends as it moves to the new version.
 func TestAVersionAboveTheMinimumRollsOutAndEndsTheHolds(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{world: func(w *world) { w.installV = "2.1.320" }, before: func(l layout.Layout) {
-		plant(t, l, "2.1.320", content("2.1.320"))
+	e := newEnv(t, setup{world: func(w *world) { w.installV = "2.1.338" }, before: func(l layout.Layout) {
+		plant(t, l, "2.1.338", content("2.1.338"))
 	}})
 	e.publish(newV)
 	e.updateNow()
@@ -183,5 +185,74 @@ func TestAVersionAboveTheMinimumRollsOutAndEndsTheHolds(t *testing.T) {
 	}
 	if evs := e.EventsOf("claude_unavailable"); len(evs) != 1 || evs[0].State != "resolved" {
 		t.Fatalf("events %+v", evs)
+	}
+}
+
+// belowEnv is a host whose only Claude Code is below the minimum.
+func belowEnv(t *testing.T, change func(*world)) *env {
+	t.Helper()
+	return newEnv(t, setup{world: func(w *world) { w.installV = "2.1.338"; change(w) }, before: func(l layout.Layout) {
+		plant(t, l, "2.1.338", content("2.1.338"))
+	}})
+}
+
+// In auto mode the next check brings the services back by itself; in off mode
+// nothing is looked for until the user asks for an update, and the mode stays.
+func TestBelowTheMinimumTheNextCheckOrAnUpdateAskedForBringsTheServicesBack(t *testing.T) {
+	t.Parallel()
+	for mode, lines := range map[string]string{"auto": fast, "off": "claude = \"off\"\n" + fast} {
+		e := belowEnv(t, func(w *world) { w.update = lines })
+		e.publish(newV)
+		e.Advance(2 * time.Hour)
+		if mode == "off" {
+			if e.exeOf("a") != "" || len(e.W.Holds("a")) != 1 || e.versionState(newV) != "none" || e.EventsOf("claude_unavailable")[0].State != "open" {
+				t.Fatalf("off mode looked for a version by itself: %q %+v %s", e.exeOf("a"), e.W.Holds("a"), e.versionState(newV))
+			}
+			e.updateNow()
+			e.Advance(2 * api.OnlineWait) // the first service passes, the others follow
+		}
+		if e.exeOf("a") != e.Layout.ClaudeExe(newV) || len(e.W.Holds("a")) != 0 {
+			t.Fatalf("%s: a %q holds %+v", mode, e.exeOf("a"), e.W.Holds("a"))
+		}
+		if evs := e.EventsOf("claude_unavailable"); len(evs) != 1 || evs[0].State != "resolved" {
+			t.Fatalf("%s: events %+v", mode, evs)
+		}
+	}
+}
+
+// A newer version that does not work leaves no version to go back to: the
+// services are held again, never started below the minimum, the event says
+// what to do, and the next version is taken as the first one was.
+func TestANewerVersionThatFailsBringsNoServiceBackBelowTheMinimum(t *testing.T) {
+	t.Parallel()
+	e := belowEnv(t, func(w *world) { w.bad[newV] = "down" })
+	e.publish(newV)
+	e.updateNow()
+	e.Advance(10 * time.Minute)
+	if e.versionState(newV) != "bad" || e.versionState("2.1.338") == "bad" {
+		t.Fatalf("states %s %s", e.versionState(newV), e.versionState("2.1.338"))
+	}
+	for _, f := range []string{core.EntryFolder, "a", "b"} {
+		held := slices.ContainsFunc(e.W.Holds(f), func(h core.Hold) bool { return h.Module == Name && h.Reason == holdUnavailable })
+		if e.exeOf(f) == e.Layout.ClaudeExe("2.1.338") || !held {
+			t.Fatalf("%s has %q, holds %+v, rollout %+v", f, e.exeOf(f), e.W.Holds(f), e.m.ro)
+		}
+	}
+	open := 0
+	for _, ev := range e.EventsOf("claude_unavailable") {
+		if ev.State == "open" {
+			open++
+		}
+	}
+	if open != 1 {
+		t.Fatalf("events %+v", e.EventsOf("claude_unavailable"))
+	}
+	e.publish("2.1.352")
+	e.updateNow()
+	e.Advance(2 * api.OnlineWait)
+	for _, f := range []string{core.EntryFolder, "a", "b"} {
+		if e.exeOf(f) != e.Layout.ClaudeExe("2.1.352") || len(e.W.Holds(f)) != 0 {
+			t.Fatalf("%s has %q, holds %+v after the next version", f, e.exeOf(f), e.W.Holds(f))
+		}
 	}
 }

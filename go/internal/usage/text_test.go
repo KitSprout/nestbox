@@ -48,7 +48,7 @@ func TestCommandTextGivesEachQuotaWithPercentResetAndSource(t *testing.T) {
 	// The only login needs no column; a quota is named as Claude Code's
 	// /usage names it.
 	for _, want := range []string{"QUOTA  USED  RESETS  SEVERITY\n", "Current session  42%  2026-12-01 14:00  ok\n",
-		"\nRead 2026-12-01 09:00 by Claude Code 2.1.330 /usage.\n"} {
+		"\nRead 2026-12-01 09:00 by Claude Code 2.1.350 /usage.\n"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in\n%s", want, text)
 		}
@@ -126,7 +126,7 @@ func TestEveryCommandNamesAnOperationAndIsAListOrHasARenderer(t *testing.T) {
 func TestAResetTimeBeforeTheReadingIsShownAsPassed(t *testing.T) {
 	_, h := newWorld(t)
 	reply := map[string]any{"schema": 1, "host": "box", "logins": []any{map[string]any{
-		"state": "ok", "read_at": "2026-12-16T11:22:58Z", "source": "claude /usage (2.1.330)",
+		"state": "ok", "read_at": "2026-12-16T11:22:58Z", "source": "claude /usage (2.1.350)",
 		"quotas": []any{
 			map[string]any{"kind": "weekly_all", "percent": 12, "resets_at": "2026-12-01T11:59:59Z", "severity": "normal"},
 			map[string]any{"kind": "weekly_scoped", "scope": "Fable", "percent": 68, "resets_at": "2026-12-22T12:00:00Z", "severity": "normal"},

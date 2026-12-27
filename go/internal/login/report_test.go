@@ -152,7 +152,7 @@ func TestTheLoginQuerySaysWhoseTheLoginInUseIsAndNothingElseDoes(t *testing.T) {
 func TestALogoutNamesNoAccountAfterARestartEither(t *testing.T) {
 	t.Parallel()
 	dana := account("dana@example.com", "acme")
-	f := &fixture{t: t, w: &world{}, cl: &claude{FakeClaude: coretest.NewFakeClaude("2.1.330"), keychain: &dana}}
+	f := &fixture{t: t, w: &world{}, cl: &claude{FakeClaude: coretest.NewFakeClaude("2.1.350"), keychain: &dana}}
 	f.h = coretest.New(t, coretest.Options{}, f.w, &fresh{cl: f.cl})
 	f.h.Settle()
 	if a := f.status().Logins[0].Account; a == nil || text(a.Email) != "dana@example.com" {

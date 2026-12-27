@@ -461,9 +461,6 @@ type Session struct {
 	// HookTitle is the title the answer to the hook now being handled
 	// gives Claude Code (session start, the first prompt); "" for none.
 	HookTitle string
-	// AskTitle says the session-start text asks the session to set
-	// its own title with its title tool (Claude Code too old for HookTitle).
-	AskTitle bool
 }
 
 // Session reads what nestbox knows of a session.

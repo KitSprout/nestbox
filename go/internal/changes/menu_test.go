@@ -45,7 +45,7 @@ func TestTheMenuSaysEachValueAndWhereItComesFrom(t *testing.T) {
 	w := newWorld(t, "[usage]\ninterval = \"24h\"\n[defaults.messaging]\nscope = \"folder\"\n")
 	writeFile(t, w.Layout.UserSettings(), `{"model": "opus", "permissions": {"defaultMode": "plan"}}`)
 	writeFile(t, w.local(), `{"sandbox": {"enabled": true}, "model": "sonnet"}`)
-	w.o.c.Publish(facts.SetClaudeVersion("web", "2.1.331"))
+	w.o.c.Publish(facts.SetClaudeVersion("web", "2.1.351"))
 	w.Settle()
 	m := w.menu()
 	for _, c := range []struct {

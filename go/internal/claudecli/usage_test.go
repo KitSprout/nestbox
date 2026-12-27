@@ -13,11 +13,11 @@ import (
 
 func TestUsageReadStartsAFreshClaudeCodeWithTheUsageFlags(t *testing.T) {
 	rec := t.TempDir()
-	c := newTestCLI(t, fakeControl{Version: "2.1.330", RecordDir: rec})
+	c := newTestCLI(t, fakeControl{Version: "2.1.350", RecordDir: rec})
 	c.env = append(c.env, "CLAUDE_CODE_PLUGIN_DIRS=/plugin", "DISABLE_UPDATES=0", "CLAUDE_CONFIG_DIR=/config")
 	dir := filepath.Join(t.TempDir(), "run", "usage")
 	res := c.Usage(context.Background(), dir)
-	if !res.OK || res.Source != "2.1.330" || len(res.Quotas) != 1 || res.Quotas[0].Kind != "weekly_all" || !res.ReadAt.Equal(testStart) {
+	if !res.OK || res.Source != "2.1.350" || len(res.Quotas) != 1 || res.Quotas[0].Kind != "weekly_all" || !res.ReadAt.Equal(testStart) {
 		t.Fatalf("result %+v", res)
 	}
 	if res.Plan != "Claude Max" || !strings.Contains(string(res.Answer), `"rate_limits_available":true`) {

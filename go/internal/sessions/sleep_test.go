@@ -11,7 +11,7 @@ import (
 // The host sleeps longer than the turn timeout, two minutes in this world, while a turn is under way.
 func TestASleepNeitherEndsATurnNorKeepsTheLoopBusy(t *testing.T) {
 	t.Parallel()
-	w := newWorldOn(t, coretest.Options{HostClock: true}, "2.1.330", "", nil, nil)
+	w := newWorldOn(t, coretest.Options{HostClock: true}, "2.1.350", "", nil, nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "Bash"})
 	w.Advance(30 * time.Second)
@@ -28,7 +28,7 @@ func TestASleepNeitherEndsATurnNorKeepsTheLoopBusy(t *testing.T) {
 
 func TestTheHistoryLooksByTheCalendarOnAHostThatSleeps(t *testing.T) {
 	t.Parallel()
-	w := newWorldOn(t, coretest.Options{HostClock: true}, "2.1.336", "", nil, nil)
+	w := newWorldOn(t, coretest.Options{HostClock: true}, "2.1.356", "", nil, nil)
 	w.historySettings(`sessions.history_interval = "6h"`)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(time.Minute)
@@ -49,7 +49,7 @@ func TestTheHistoryLooksByTheCalendarOnAHostThatSleeps(t *testing.T) {
 
 func TestAClockSetBackHoldsUpNoLookOfTheHistory(t *testing.T) {
 	t.Parallel()
-	w := newWorldOn(t, coretest.Options{HostClock: true}, "2.1.336", "", nil, nil)
+	w := newWorldOn(t, coretest.Options{HostClock: true}, "2.1.356", "", nil, nil)
 	w.historySettings(`sessions.history_interval = "10m"`)
 	w.Advance(5 * time.Minute)
 	w.Clock.SetBack(8 * time.Hour)

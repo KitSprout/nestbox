@@ -239,7 +239,7 @@ func (m *Module) checkWarning() bool {
 // floor is the lowest version that may be adopted: nestbox's own minimum
 // and minimumVersion of the user settings, whichever is higher.
 func floor(minimum string) claudecli.Version {
-	f := claudecli.Since(claudecli.ServiceSettingsFile)
+	f := claudecli.MinVersion
 	if v, err := claudecli.ParseVersion(minimum); err == nil && f.Less(v) {
 		f = v
 	}

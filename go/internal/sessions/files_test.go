@@ -59,7 +59,7 @@ func (w *world) appendLog(path string, msgs ...string) {
 
 func TestATurnIsIdleOnceItsTranscriptCopyShowsItsEndWithoutWaitingForTheFallback(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
 	w.writeCopy("cse_a", recStart, recUser, recResult)
@@ -72,7 +72,7 @@ func TestATurnIsIdleOnceItsTranscriptCopyShowsItsEndWithoutWaitingForTheFallback
 
 func TestATurnWhoseTranscriptCopyShowsNoEndStaysBusyUntilTheCopyShowsIt(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
 	w.writeCopy("cse_a", recStart, recUser)
@@ -90,7 +90,7 @@ func TestATurnWhoseTranscriptCopyShowsNoEndStaysBusyUntilTheCopyShowsIt(t *testi
 
 func TestAnInterruptedTurnWithNoStopEndsWhenItsTranscriptCopyShowsItsEnd(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
 	w.writeCopy("cse_a", recStart, recUser, recResult)
@@ -106,7 +106,7 @@ func TestAnInterruptedTurnWithNoStopEndsWhenItsTranscriptCopyShowsItsEnd(t *test
 
 func TestAProcessWithNoSignalsKeepsItsFolderBusyUnlessItsTranscriptCopyShowsNoTurn(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_q", coretest.Start)
 	w.writeCopy("cse_q", recStart, recUser)
 	w.Advance(20 * time.Second)
@@ -122,7 +122,7 @@ func TestAProcessWithNoSignalsKeepsItsFolderBusyUnlessItsTranscriptCopyShowsNoTu
 
 func TestATranscriptCopyOlderThanItsProcessIsNotRead(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_q", coretest.Start)
 	w.writeCopy("cse_q", recStart, recUser, recResult)
 	old := coretest.Start.Add(-time.Minute) // written before the process started
@@ -137,7 +137,7 @@ func TestATranscriptCopyOlderThanItsProcessIsNotRead(t *testing.T) {
 
 func TestASessionWhoseProcessEndedIsArchivedWhenItsDebugLogSaysSo(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.sessionProc(701, "cse_b", coretest.Start)
 	w.Signal("web", "cse_a", "SessionStart", nil)
@@ -159,7 +159,7 @@ func TestASessionWhoseProcessEndedIsArchivedWhenItsDebugLogSaysSo(t *testing.T) 
 
 func TestAFullServiceRaisesOneEventNamingTheIdleSessionsThatANewSessionCloses(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.serviceLog("[ERROR] [bridge:work] At capacity (1/1), cannot spawn new session")
@@ -168,7 +168,7 @@ func TestAFullServiceRaisesOneEventNamingTheIdleSessionsThatANewSessionCloses(t 
 	w.Advance(5 * time.Second)
 	evs := w.EventsOf("session_open_failed")
 	if len(evs) != 1 || evs[0].Folder != "web" || evs[0].Key != "at_capacity" ||
-		evs[0].Text() != "Service full, a new session could not open: close idle sessions, such as box/web/1." {
+		evs[0].Text() != "Service full, a new session could not open: close idle sessions, such as box/web/1 (web/1)." {
 		t.Fatalf("events %+v: want one at_capacity event naming the idle session", evs)
 	}
 	if len(w.list(false)) != 1 {
@@ -182,7 +182,7 @@ func TestAFullServiceRaisesOneEventNamingTheIdleSessionsThatANewSessionCloses(t 
 
 func TestAProcessExitOfARegisteredSessionCountsOnlyAtTheCrashLimit(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	for i := 0; i < 3; i++ {
 		w.sessionProc(700, "cse_a", coretest.Start)
 		w.Signal("web", "cse_a", "SessionStart", nil)
@@ -242,7 +242,7 @@ func TestAnotherModuleLearnsAServicesSessionProcessesIncludingOnesThatSentNoSign
 // (no archive line) stays ended.
 func TestASessionArchivedFromTheAppIsArchivedThoughItsSessionEndCameFirst(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.sessionProc(701, "cse_b", coretest.Start)
 	w.Signal("web", "cse_a", "SessionStart", nil)

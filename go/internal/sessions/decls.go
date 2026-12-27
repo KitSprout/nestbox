@@ -56,10 +56,6 @@ const (
 	processScanInterval = idleDetectBound / 2
 )
 
-// hookTitleVersion is the first Claude Code version that takes a title from
-// the session-start and first-prompt hooks.
-const hookTitleVersion = "2.1.336"
-
 var keyTurnTimeout = settings.Duration("sessions.turn_timeout", "6h", decl.Host,
 	settings.Confirm(decl.AtOnce), settings.Min(time.Minute),
 	settings.Doc("A turn with no signal this long counts as ended, except while it waits for the user."),

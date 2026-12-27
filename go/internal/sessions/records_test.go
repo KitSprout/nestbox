@@ -13,7 +13,7 @@ import (
 
 func TestOtherModulesReadTheRecordedSessionsThroughTheCore(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "startup"})
 	w.Signal("web", "cse_b", "SessionStart", map[string]string{"source": "startup"})
 	w.Signal("web", "cse_b", "SessionEnd", map[string]string{"reason": "logout"})
@@ -37,7 +37,7 @@ func TestOtherModulesReadTheRecordedSessionsThroughTheCore(t *testing.T) {
 
 func TestTheRecordOfASessionArchivedOrOfARemovedFolderSaysThatItDoesNotComeBack(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	var archived []string
 	w.c.On(core.OnNotify(core.NotifySessionArchived, core.Observe, func(d any) { archived = append(archived, d.(string)) }))
 	w.sessionProc(700, "cse_a", coretest.Start)

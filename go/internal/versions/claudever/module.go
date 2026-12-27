@@ -256,7 +256,7 @@ var limits = []decl.Limit{
 		Text: "When no Claude Code version can be used and the fallback version fails too, no service starts until " +
 			"a person acts; status shows each folder as needs_action (claude_unavailable)."},
 	{Name: "claude_minimum_version",
-		Text: "Claude Code below 2.1.321 runs no service: status shows each folder as needs_action " +
+		Text: "Claude Code below " + claudecli.MinVersion.String() + " runs no service: status shows each folder as needs_action " +
 			"(claude_unavailable), an event is recorded, and a rollback never goes below that version."},
 }
 
@@ -784,6 +784,11 @@ func (m *Module) applied(kind, folder string) {
 	}
 	m.c.Log().Info("claudever.rollout", "service switched", "folder", folder, "kind", kind,
 		"version", m.versionFor(folder))
+	if kind == rollout.ReturnApplied && belowMinimum(m.versionFor(folder)) {
+		// The version before is not started, so no change of the service
+		// follows that would end the rollout and hold the folder.
+		m.advance()
+	}
 }
 
 // ranHere marks the version of an online folder as one that ran here.

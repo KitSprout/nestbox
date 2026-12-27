@@ -169,7 +169,7 @@ func hookChainTB(t testing.TB, h *coretest.Harness, service int, event string) {
 	if err := os.WriteFile(exe, nil, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	claude := filepath.Join(h.Layout.Data, "versions", "claude", "2.1.330", "claude")
+	claude := filepath.Join(h.Layout.Data, "versions", "claude", "2.1.350", "claude")
 	uid := os.Getuid()
 	h.Proc.Add(proc.Info{PID: os.Getpid(), PPID: 7000, UID: uid, Exe: exe, Args: []string{"nestbox", "hook", event}},
 		proc.Info{PID: 7000, PPID: 7001, UID: uid, Exe: "/bin/sh", Args: []string{"/bin/sh", "-c", "x"}},

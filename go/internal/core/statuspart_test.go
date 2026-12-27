@@ -14,7 +14,7 @@ func TestStatusIsMadeFromTheContributorsInTheOrderTheyRegistered(t *testing.T) {
 	first := &testModule{name: "first", start: func(c core.Core) error {
 		c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
 			b.Host("keeper", "ok", "keeper hello")
-			b.Folder("web", "version", "2.1.330", "claude --version")
+			b.Folder("web", "version", "2.1.350", "claude --version")
 			b.UnknownFolder("web", "memory_mb", "process table")
 		}))
 		return nil
@@ -23,7 +23,7 @@ func TestStatusIsMadeFromTheContributorsInTheOrderTheyRegistered(t *testing.T) {
 		c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
 			b.HostAt("login", "valid", "claude auth status", b.Now().Add(-time.Minute))
 			b.Host("keeper", "down", "second opinion") // a field is given once
-			b.Folder("entry", "version", "2.1.330", "claude --version")
+			b.Folder("entry", "version", "2.1.350", "claude --version")
 		}))
 		return nil
 	}}

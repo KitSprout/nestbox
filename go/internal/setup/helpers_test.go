@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-const claudeVersion = "2.1.327"
+const claudeVersion = "2.1.347"
 
 // shell stands for the system service manager's commands: it records them and
 // answers like a manager that has the system service loaded once it was enabled or

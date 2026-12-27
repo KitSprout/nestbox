@@ -1048,7 +1048,7 @@ $ nestbox settings claude-set autoUpdatesChannel stable --user
 The lowest version of Claude Code nestbox switches to. nestbox reads it from your user settings.
 
 ```console
-$ nestbox settings claude-set minimumVersion 2.1.323 --user
+$ nestbox settings claude-set minimumVersion 2.1.345 --user
 ```
 
 ### `disableRemoteControl`

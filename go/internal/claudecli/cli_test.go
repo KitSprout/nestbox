@@ -22,9 +22,9 @@ func TestNewRefusesARelativeExecutable(t *testing.T) {
 }
 
 func TestVersionReadsTheExecutablesAnswer(t *testing.T) {
-	c := newTestCLI(t, fakeControl{Version: "2.1.330"})
+	c := newTestCLI(t, fakeControl{Version: "2.1.350"})
 	v, err := c.Version(context.Background())
-	if err != nil || v.String() != "2.1.330" {
+	if err != nil || v.String() != "2.1.350" {
 		t.Fatalf("got %v, %v", v, err)
 	}
 }
@@ -67,7 +67,7 @@ func TestARunPastItsLimitEndsItsProcessGroup(t *testing.T) {
 
 func TestARunThatEndsLeavesNothingOfItsGroup(t *testing.T) {
 	rec := t.TempDir()
-	c := newTestCLI(t, fakeControl{Version: "2.1.330", Child: []string{"version"}, RecordDir: rec})
+	c := newTestCLI(t, fakeControl{Version: "2.1.350", Child: []string{"version"}, RecordDir: rec})
 	if _, err := c.Version(context.Background()); err != nil {
 		t.Fatal(err)
 	}

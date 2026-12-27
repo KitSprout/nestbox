@@ -184,7 +184,7 @@ func (b program) plantHistory(t *testing.T, home string, rows []historyRow) {
 // in the stopped host's data, which a warden has opened once.
 func (b program) plantVerifiedClaude(t *testing.T, home, exe string) {
 	t.Helper()
-	b.plantClaude(t, home, exe, "2.1.330")
+	b.plantClaude(t, home, exe, "2.1.350")
 }
 
 // plantClaude records exe as the verified Claude Code install of version.

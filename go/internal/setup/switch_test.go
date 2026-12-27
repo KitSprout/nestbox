@@ -480,7 +480,7 @@ func TestACheckThatFailsChangesNothing(t *testing.T) {
 			"the stored data is in an earlier form than nestbox 1.1.0 converts; install nestbox 0.9.0 first"},
 	} {
 		m := placed(t, layout.Linux)
-		claude := m.lay.ClaudeExe("2.1.327")
+		claude := m.lay.ClaudeExe("2.1.347")
 		if err := os.MkdirAll(filepath.Dir(claude), 0o700); err != nil {
 			t.Fatal(err)
 		}

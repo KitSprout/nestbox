@@ -130,35 +130,18 @@ func TestTheFullTextLeavesOutValuesAtTheirNormalStateAndCountsThem(t *testing.T)
 type limited struct{ feature }
 
 func (l *limited) Declare(d *decl.Decl) {
-	d.Limit(decl.Limit{Name: "old_claude", Text: "Older Claude Code lacks a feature.", ClaudeBelow: "2.1.300"},
+	d.Limit(decl.Limit{Name: "one_place", Text: "One service for each folder."},
 		decl.Limit{Name: "unraid_boot", Text: "Unraid starts nestbox at array start.", Environments: []string{"unraid"}})
 }
 
-func TestALimitTiedToClaudeCodeVersionsHoldsOnlyWhereAFolderRunsOne(t *testing.T) {
-	lim := &limited{feature{name: "limited"}}
-	online := &feature{name: "online"}
-	h := coretest.New(t, coretest.Options{Env: layout.Linux, Folders: []string{"web"}}, status.New(), online, lim)
-	names := func() []string {
-		var out []string
-		for _, l := range getStatus(t, h).Host["limits"].([]any) {
-			out = append(out, l.(map[string]any)["name"].(string))
-		}
-		return out
+func TestTheStatusListsTheLimitsOfThisEnvironmentAlone(t *testing.T) {
+	h := coretest.New(t, coretest.Options{Env: layout.Linux, Folders: []string{"web"}}, status.New(), &limited{feature{name: "limited"}})
+	var names []string
+	for _, l := range getStatus(t, h).Host["limits"].([]any) {
+		names = append(names, l.(map[string]any)["name"].(string))
 	}
-	// The folders' versions are not known yet: the limit cannot be ruled out.
-	if !slices.Contains(names(), "old_claude") || slices.Contains(names(), "unraid_boot") {
-		t.Fatalf("limits %v", names())
-	}
-	online.c.Publish(facts.SetClaudeVersion("web", "2.1.330"))
-	online.c.Publish(facts.SetClaudeVersion(core.EntryFolder, "2.1.330"))
-	h.Settle()
-	if slices.Contains(names(), "old_claude") {
-		t.Fatalf("a limit of older versions holds with every folder newer: %v", names())
-	}
-	online.c.Publish(facts.SetClaudeVersion("web", "2.1.200"))
-	h.Settle()
-	if !slices.Contains(names(), "old_claude") {
-		t.Fatalf("limits %v", names())
+	if !slices.Contains(names, "one_place") || slices.Contains(names, "unraid_boot") {
+		t.Fatalf("limits %v", names)
 	}
 }
 

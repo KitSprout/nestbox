@@ -586,11 +586,7 @@ func limits(decls []*decl.Decl) string {
 					where += ", only while running as root"
 				}
 			}
-			text := l.Text
-			if l.ClaudeBelow != "" {
-				text += " (Claude Code below " + l.ClaudeBelow + ".)"
-			}
-			rows = append(rows, []string{mono(l.Name), where, cell(text)})
+			rows = append(rows, []string{mono(l.Name), where, cell(l.Text)})
 		}
 	}
 	table(b, []string{"Limit", "Where", "Text"}, rows)

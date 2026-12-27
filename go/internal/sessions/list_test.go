@@ -51,7 +51,7 @@ func ids(es []sessions.Entry) string {
 // an hour ago, cse_c active) and one of docs, whose folder is then removed.
 func worldWithHistory(t *testing.T) *world {
 	t.Helper()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("docs", "cse_d", "SessionStart", nil)
 	w.Advance(time.Hour)
 	w.Signal("web", "cse_b", "SessionStart", nil)
@@ -86,7 +86,7 @@ func TestTheListGivesTheActiveSessionsOnlyAndAFolderFiltersThem(t *testing.T) {
 
 func TestTheListIsNeverTruncated(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	for i := 0; i < 34; i++ {
 		w.Signal("web", fmt.Sprintf("cse_x%02d", i), "SessionStart", nil)
@@ -119,7 +119,7 @@ func TestAnAddressOrAnIDReturnsThatOneSessionAndNothingElseMatches(t *testing.T)
 
 func TestAQueryOfOneSessionReadsItsTranscriptWhileTheListShowsTheStoredFigure(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	at := w.Clock.Now()
 	// The first reply wrote one-hour cache: with a lifetime stored, the list
 	// does not read the transcript again.
@@ -191,7 +191,7 @@ func TestTheSearchFiltersByTheTimeOfTheLastSignal(t *testing.T) {
 
 func TestTheSearchTakesTitleWordsFromTheRecordAndFromAnUntitledSessionsTranscript(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil) // title "web/1"
 	tr := w.transcript("local-1", `{"type":"ai-title","aiTitle":"Fix the login page"}`, userLine,
 		`{"type":"custom-title","customTitle":"Fix the Login page for Ünicode"}`)
@@ -215,7 +215,7 @@ func TestTheSearchTakesTitleWordsFromTheRecordAndFromAnUntitledSessionsTranscrip
 
 func TestASessionOpenedByHandIsListedWithTheTitleItsTranscriptsHeadGives(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	tr := w.transcript("local-1", userLine, `{"type":"ai-title","aiTitle":"Fix the login page"}`)
 	hand := handSignals(t, w)
 	hand("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-1", "transcript_path": tr})
@@ -260,7 +260,7 @@ func TestTheSearchIsCutAtItsLimitAndTellsTheTotal(t *testing.T) {
 
 func TestTheSearchWithoutALimitGivesThirtyRowsAndAFullSetByTheLimit(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	for i := 0; i < 33; i++ {
 		w.Signal("web", fmt.Sprintf("cse_x%02d", i), "SessionStart", nil)
 	}
@@ -313,7 +313,7 @@ func appendTo(t *testing.T, path string, line string) {
 
 func TestAnUnknownValueInTheListIsNullNotLeftOut(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hand := handSignals(t, w)
 	hand("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-2"})
 	rep := w.query(sessions.ListArgs{})
