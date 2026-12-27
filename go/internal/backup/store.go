@@ -41,12 +41,13 @@ func hadOKRun(tx *store.Tx, dest string) (bool, error) {
 	return n > 0, err
 }
 
-// lastRun is the newest recorded run, or false.
+// lastRun is the run recorded last, or false: after a clock set back an earlier
+// one may bear a later time.
 func lastRun(tx *store.Tx) (runRecord, bool, error) {
 	var r runRecord
 	var at int64
 	err := tx.QueryRow(`SELECT at, trigger_kind, destination, run_dir, files, copied, bytes, manifest_sha256, result,
-		message FROM backup_runs ORDER BY at DESC, id DESC LIMIT 1`).Scan(&at, &r.Trigger, &r.Destination, &r.RunDir,
+		message FROM backup_runs ORDER BY id DESC LIMIT 1`).Scan(&at, &r.Trigger, &r.Destination, &r.RunDir,
 		&r.Files, &r.Copied, &r.Bytes, &r.ManifestSHA256, &r.Result, &r.Message)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, false, nil
@@ -60,7 +61,7 @@ func lastRun(tx *store.Tx) (runRecord, bool, error) {
 // run, which tells that its host folder must be there.
 func deleteRunsBefore(tx *store.Tx, before time.Time) error {
 	_, err := tx.Exec(`DELETE FROM backup_runs WHERE at < ?
-		AND id <> (SELECT id FROM backup_runs ORDER BY at DESC, id DESC LIMIT 1)
+		AND id <> (SELECT MAX(id) FROM backup_runs)
 		AND id NOT IN (SELECT MAX(id) FROM backup_runs WHERE result = ? GROUP BY destination)`,
 		ms(before), resultOK)
 	return err

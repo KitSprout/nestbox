@@ -30,6 +30,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/schedule"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
@@ -62,10 +63,11 @@ type Module struct {
 	lastDest  string       // the destination of the newest recorded run
 	retainAt  time.Time    // when retention last ran, in a backup or a pass
 	// since is when the destination and schedule in force (sinceKey) were
-	// first seen: a scheduled time before it was not missed.
+	// first seen: a scheduled time up to it was not missed.
 	since    time.Time
 	sinceKey string
 	timer    *core.Timer
+	reached  time.Time // a scheduled time that has come and whose backup has not begun
 	// afterRead is a test hook run after each file copy; beforeRetain one
 	// run in the sweep's retention worker.
 	afterRead    func(path string, attempt int)
@@ -120,16 +122,18 @@ func (m *Module) destination() string { return strings.TrimSpace(keyDestination.
 
 // schedule is the daily time; a value that does not read falls back to the
 // default, which the settings check reports.
-func (m *Module) schedule() (int, int) {
+func (m *Module) schedule() schedule.Schedule {
 	h, mi, err := parseSchedule(keySchedule.Get(m.c.Settings()))
 	if err != nil {
 		h, mi, _ = parseSchedule(keySchedule.Default())
 	}
-	return h, mi
+	return daily(h, mi)
 }
 
-// local is the time now in the host's zone.
-func (m *Module) local() time.Time { return m.c.Now().In(time.Local) }
+// daily is the schedule of a time of day; one missed is caught up.
+func daily(hour, minute int) schedule.Schedule {
+	return schedule.Schedule{At: []int{hour*60 + minute}, CatchUp: true}
+}
 
 // armKey is the destination and schedule in force.
 func (m *Module) armKey() string {
@@ -147,15 +151,17 @@ func (m *Module) arm() {
 	m.timer.Stop()
 	m.timer = nil
 	if m.destination() == "" {
-		m.sinceKey = ""
+		m.sinceKey, m.reached = "", time.Time{}
 		return
 	}
 	if k := m.armKey(); k != m.sinceKey {
-		m.sinceKey, m.since = k, m.c.Now()
+		m.sinceKey, m.since, m.reached = k, m.c.Now(), time.Time{}
 	}
-	h, mi := m.schedule()
-	now := m.local()
-	if due(now, m.lastAt, h, mi) && !lastSlot(now, h, mi).Before(m.since) {
+	due, next := m.schedule().Due(m.since, m.lastAt, m.c.Now(), time.Local)
+	if m.reached.IsZero() {
+		m.reached = due
+	}
+	if !m.reached.IsZero() {
 		if m.busy() || m.c.Facts().JobsWait() {
 			return
 		}
@@ -164,7 +170,18 @@ func (m *Module) arm() {
 		}
 		return
 	}
-	m.timer = m.c.At(nextSlot(now, h, mi), core.Act, "backup.schedule", m.arm)
+	m.timer = m.c.At(next, core.Act, "backup.schedule", func() { m.reach(next) })
+}
+
+// reach begins the backup of the scheduled time that the timer has run for. After
+// a clock set back the timer runs before that time, once the host has been awake
+// for as long as was left: the backup is due then too, and only the seconds of a
+// small correction are waited for.
+func (m *Module) reach(slot time.Time) {
+	if early := slot.Sub(m.c.Now()); early <= 0 || early > time.Minute {
+		m.reached = slot
+	}
+	m.arm()
 }
 
 // busy: a backup or a retention pass is under way.
@@ -253,6 +270,7 @@ func (m *Module) begin(trigger string, call *core.Call) bool {
 		return false
 	}
 	m.running = true
+	m.reached = time.Time{}
 	m.c.Publish(facts.SetRestartBlock(Name, true))
 	if call != nil {
 		call.Later()
