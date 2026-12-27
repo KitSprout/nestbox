@@ -405,6 +405,51 @@ func TestAPurgeLeavesAPlaceInTheEntrysFolder(t *testing.T) {
 	}
 }
 
+// A folder without rights can hide a link that leads out of the data location. The
+// purge finds it before anything is deleted, ends and names it, and the next one says
+// what stays before its question.
+//
+//gate:slow installs three times, each recording its steps
+func TestAPurgeFindsALinkInAFolderWithoutRights(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	for name, c := range map[string]struct {
+		folder, link func(*host) string
+		to           string
+	}{
+		"secrets":            {func(m *host) string { return m.lay.Secrets() }, func(m *host) string { return m.lay.ExtensionSecrets("") }, "volume/secrets"},
+		"an extension's":     {func(m *host) string { return m.lay.Extensions() }, func(m *host) string { return m.lay.Extension("notes") }, "volume/notes"},
+		"the entry's folder": {func(m *host) string { return m.lay.Secrets() }, func(m *host) string { return m.lay.ExtensionSecrets("") }, "mine/secrets"},
+	} {
+		m := newHost(t, layout.Linux)
+		m.cfg.EntryText = []byte("what the entry is\n")
+		m.cfg.Entry = filepath.Join(m.home, "mine")
+		m.mustRun()
+		folder, link, to := c.folder(m), c.link(m), filepath.Join(m.home, filepath.FromSlash(c.to))
+		m.put(filepath.Join(to, "kept"), "made up")
+		if err := errors.Join(os.MkdirAll(folder, 0o700), os.RemoveAll(link), os.Symlink(to, link), os.Chmod(folder, 0)); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		if want := "~/" + strings.TrimPrefix(link, m.home+"/") + " leads to ~/" + c.to + " now, which was not so when you were asked, so nothing was deleted; run '"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
+		if !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) || !fileExists(m.cfg.Entry) {
+			t.Errorf("%s: something was deleted", name)
+		}
+		if out, err = m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || strings.Count(out, "Stays: nestbox's data at ~/"+c.to) != 2 {
+			t.Errorf("%s, again: %v\n%s", name, err, out)
+		}
+		m.wantGone(m.lay.Data)
+		if !fileExists(filepath.Join(to, "kept")) {
+			t.Errorf("%s: what the link leads to is gone", name)
+		}
+	}
+}
+
 // Daily copies kept on a volume that is away, or in the place of whose folder a
 // file lies, keep nobody from uninstalling.
 //

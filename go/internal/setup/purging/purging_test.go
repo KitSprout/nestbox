@@ -261,6 +261,7 @@ func TestFoldersWithoutRightsGo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	purging.Allow(lay)
 	if err := purging.Contents(lay); err != nil {
 		t.Errorf("the contents: %v", err)
 	}
