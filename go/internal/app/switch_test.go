@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -1167,11 +1168,44 @@ func TestTheFormsOnAHost(t *testing.T) {
 
 func TestWhatAReleaseSaysOfItsForms(t *testing.T) {
 	t.Parallel()
-	if got := Reads(); !maps.Equal(got, map[string]int{"database": 2, "settings": 2, "switch": 1, "backup_set": 1, "spool": 1, "session_backup": 1}) {
-		t.Errorf("reads %v", got)
+	// Each stored format with the form this program reads, and the oldest
+	// version that comes to this one with its services running, as far as that
+	// form decides: the first that wrote it. A format's first form asks for none.
+	// Who raises a form writes its own minimum here, and the release's is then
+	// another.
+	want, minimum := map[string]int{}, ""
+	for _, f := range []struct {
+		name    string
+		form    int
+		minimum string
+	}{
+		{"database", 2, "0.5.0"},
+		{"settings", 2, "0.5.0"},
+		{"switch", 1, ""},
+		{"backup_set", 1, ""},
+		{"spool", 1, ""},
+		{"session_backup", 1, ""},
+	} {
+		want[f.name] = f.form
+		if (f.form > 1) != (f.minimum != "") {
+			t.Errorf("%s: the form %d with the minimum %q", f.name, f.form, f.minimum)
+		}
+		if minimum == "" || f.minimum != "" && releases.Compare(f.minimum, minimum) > 0 {
+			minimum = f.minimum
+		}
+	}
+	if got := Reads(); !maps.Equal(got, want) {
+		t.Errorf("reads %v, listed %v", got, want)
+	}
+	if got := releases.Declared("9.9.9", "").MinimumCompatible; got != minimum {
+		t.Errorf("release.json gives the minimum %s, the forms ask for %s", got, minimum)
 	}
 	if got := ConvertsFrom(); got != "0.4.1" {
 		t.Errorf("converts from %s", got)
+	}
+	// The release.json is written without the modules' declarations.
+	if i := releases.Declared("9.9.9", ""); !maps.Equal(i.Reads, Reads()) || i.ConvertsFrom != ConvertsFrom() {
+		t.Errorf("release.json says it reads %v and converts from %s, the program %v and %s", i.Reads, i.ConvertsFrom, Reads(), ConvertsFrom())
 	}
 	if errs := decl.Check(programDecls()...); len(errs) != 0 {
 		t.Errorf("declarations: %v", errs)
