@@ -5,13 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -40,10 +36,6 @@ const (
 	// commandTimeout bounds each short command: --version, remote-control
 	// --help and auth status.
 	commandTimeout = 30 * time.Second
-	// drainWait bounds the wait for the end of a run's output once its
-	// process group is gone: a process that left the group could hold it
-	// open.
-	drainWait = 2 * time.Second
 	// outputCap bounds what is kept of a run's standard output or error; the
 	// rest is read and dropped.
 	outputCap = 4 << 20
@@ -56,6 +48,8 @@ type CLI struct {
 	clk   clock.Clock
 	log   *logx.Logger
 	procs proc.Proc
+
+	outputWait time.Duration // 0 is what the runner takes; tests shorten it
 }
 
 // New returns a CLI for the executable at exe, an absolute path, run with
@@ -86,7 +80,6 @@ type runSpec struct {
 type runResult struct {
 	stdout, stderr []byte
 	code           int
-	took           time.Duration
 }
 
 // run starts the executable as the leader of a new process group, waits for
@@ -96,158 +89,58 @@ type runResult struct {
 // first ctx's error.
 func (c *CLI) run(ctx context.Context, s runSpec) (runResult, error) {
 	what := c.describe(s.args)
-	start := c.clk.Now()
-	dir := s.dir
-	if dir == "" {
-		dir = filepath.Dir(c.exe)
+	cmd := proc.Command{
+		Path: c.exe, Args: s.args, Dir: s.dir, Env: s.env,
+		Stdout: proc.Output{Keep: outputCap}, Stderr: proc.Output{Keep: outputCap},
+		Limit: s.timeout, EndGroup: true, OutputWait: c.outputWait, Clock: c.clk,
 	}
-	env := s.env
-	if env == nil {
-		env = c.env
+	if cmd.Dir == "" {
+		cmd.Dir = filepath.Dir(c.exe)
 	}
-	outR, outW, err := os.Pipe()
-	if err != nil {
-		return runResult{}, fmt.Errorf("%s: %w: %w", what, ErrStart, err)
+	if cmd.Env == nil {
+		cmd.Env = c.env
 	}
-	errR, errW, err := os.Pipe()
-	if err != nil {
-		closeAll(outR, outW)
-		return runResult{}, fmt.Errorf("%s: %w: %w", what, ErrStart, err)
-	}
-	var inR *os.File
 	if s.stdin != nil {
-		var inW *os.File
-		if inR, inW, err = os.Pipe(); err != nil {
-			closeAll(outR, outW, errR, errW)
-			return runResult{}, fmt.Errorf("%s: %w: %w", what, ErrStart, err)
-		}
-		// The input is small: written before the start into the pipe's
-		// buffer, its write end closed, so the executable reads it and then
-		// the end of its input.
-		_, werr := inW.Write(s.stdin)
-		inW.Close()
-		if werr != nil {
-			closeAll(inR, outR, outW, errR, errW)
-			return runResult{}, fmt.Errorf("%s: %w: writing its input: %w", what, ErrStart, werr)
-		}
+		cmd.Input = bytes.NewReader(s.stdin)
 	}
-	cmd := exec.Command(c.exe, s.args...)
-	cmd.Dir = dir
-	cmd.Env = env
-	if inR != nil {
-		cmd.Stdin = inR
-	}
-	cmd.Stdout, cmd.Stderr = outW, errW // files: Wait has no copying of its own to wait for
-	cmd.SysProcAttr = proc.NewGroup(nil)
-	err = cmd.Start()
-	closeAll(inR, outW, errW)
-	if err != nil {
-		closeAll(outR, errR)
-		if errors.Is(err, syscall.ENOEXEC) {
-			return runResult{}, fmt.Errorf("%s: %w: %w: %w", what, ErrStart, ErrDamaged, err)
-		}
+	ended, err := proc.Run(ctx, cmd)
+	switch {
+	case err == nil:
+	case ctx.Err() != nil && errors.Is(err, ctx.Err()): // it was not started any more
+		return runResult{}, fmt.Errorf("%s: %w", what, err)
+	case errors.Is(err, syscall.ENOEXEC):
+		return runResult{}, fmt.Errorf("%s: %w: %w: %w", what, ErrStart, ErrDamaged, err)
+	default:
 		return runResult{}, fmt.Errorf("%s: %w: %w", what, ErrStart, err)
 	}
-	pgid := cmd.Process.Pid
-
-	var stdout, stderr capped
-	var readers sync.WaitGroup
-	readers.Add(2)
-	go func() { defer readers.Done(); _, _ = io.Copy(&stdout, outR) }()
-	go func() { defer readers.Done(); _, _ = io.Copy(&stderr, errR) }()
-	waited := make(chan error, 1)
-	go func() { waited <- cmd.Wait() }()
-
-	tctx, cancel := clock.WithTimeout(ctx, c.clk, s.timeout)
-	defer cancel()
-	var werr error
-	ended := false
-	select {
-	case werr = <-waited:
-		ended = true
-	case <-tctx.Done():
+	if ended.KillErr != nil {
+		c.log.WarnErr("claude.run", logx.Code(ended.KillErr, "kill_failed"), "ending the process group failed", "cmd", what)
 	}
-	// End the whole group: at the limit the executable and all it started;
-	// after a normal end whatever it left running.
-	if kerr := c.procs.KillGroup(pgid, syscall.SIGKILL); kerr != nil {
-		c.log.WarnErr("claude.run", logx.Code(kerr, "kill_failed"), "ending the process group failed", "cmd", what)
-	}
-	if !ended {
-		werr = <-waited
-	}
-	c.drain(&readers, outR, errR)
-	took := c.clk.Now().Sub(start)
-
-	if !ended {
+	// First why it ended: past the limit or a cancel the signal is our own and
+	// says nothing about the executable.
+	if ended.Why != proc.ByItself {
 		if ctx.Err() != nil {
 			return runResult{}, fmt.Errorf("%s: %w", what, ctx.Err())
 		}
 		c.log.Warn("claude.run", "no_answer", "no answer in time; its process group was ended", "cmd", what, "limit", s.timeout.String())
 		return runResult{}, fmt.Errorf("%s: %w within %s", what, ErrNoAnswer, s.timeout)
 	}
-	res := runResult{stdout: stdout.b.Bytes(), stderr: stderr.b.Bytes(), took: took}
-	var ee *exec.ExitError
 	switch {
-	case errors.As(werr, &ee):
-		res.code = ee.ExitCode()
-		if res.code < 0 {
-			// The group is killed only after the run ended, so a SIGKILL
-			// here came from elsewhere.
-			if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() && ws.Signal() == syscall.SIGKILL {
-				return runResult{}, fmt.Errorf("%s: ended by SIGKILL: %w: %w", what, ErrDamaged, werr)
-			}
-			return runResult{}, fmt.Errorf("%s: ended by a signal: %w", what, werr)
-		}
-	case werr != nil:
-		return runResult{}, fmt.Errorf("%s: %w", what, werr)
+	case ended.Signal == syscall.SIGKILL: // sent from elsewhere
+		return runResult{}, fmt.Errorf("%s: ended by SIGKILL: %w: %w", what, ErrDamaged, ended.Err())
+	case ended.Signal != 0:
+		return runResult{}, fmt.Errorf("%s: ended by a signal: %w", what, ended.Err())
+	case ended.Code < 0: // its end could not be read
+		return runResult{}, fmt.Errorf("%s: %w", what, ended.Err())
 	}
-	c.log.Debug("claude.run", "run ended", "cmd", what, "exit", res.code, "ms", took.Milliseconds())
-	return res, nil
-}
-
-// drain waits for the readers to reach the end of the output, at most
-// drainWait, then closes the read ends.
-func (c *CLI) drain(readers *sync.WaitGroup, files ...*os.File) {
-	done := make(chan struct{})
-	go func() { readers.Wait(); close(done) }()
-	t := c.clk.NewTimer(drainWait)
-	defer t.Stop()
-	select {
-	case <-done:
-	case <-t.C():
-		closeAll(files...) // a process outside the group holds the output: stop reading
-		<-done
-	}
-	closeAll(files...)
+	c.log.Debug("claude.run", "run ended", "cmd", what, "exit", ended.Code, "ms", ended.Took.Milliseconds())
+	return runResult{stdout: ended.Stdout, stderr: ended.Stderr, code: ended.Code}, nil
 }
 
 // describe names a run for logs and errors: the executable's name and the
 // arguments.
 func (c *CLI) describe(args []string) string {
 	return strings.Join(append([]string{filepath.Base(c.exe)}, args...), " ")
-}
-
-func closeAll(files ...*os.File) {
-	for _, f := range files {
-		if f != nil {
-			_ = f.Close()
-		}
-	}
-}
-
-// capped keeps the first outputCap bytes written to it and drops the rest, so
-// the writer is never blocked.
-type capped struct{ b bytes.Buffer }
-
-func (c *capped) Write(p []byte) (int, error) {
-	if room := outputCap - c.b.Len(); room > 0 {
-		if len(p) > room {
-			c.b.Write(p[:room])
-		} else {
-			c.b.Write(p)
-		}
-	}
-	return len(p), nil
 }
 
 // emailLike matches a word that may be an e-mail address.

@@ -1,7 +1,9 @@
 package claudecli
 
 import (
+	"fmt"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -12,10 +14,28 @@ import (
 )
 
 // TestMain lets this test binary act as the stand-in Claude Code when a test
-// runs it so.
+// runs it so, or as a program that leaves another one behind.
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == leaveOutsider {
+		os.Exit(startOutsider())
+	}
 	fakeclaude.RunIfAsked()
 	os.Exit(m.Run())
+}
+
+// leaveOutsider is the argument with which this test binary starts a program in
+// a session of its own that holds its output open, prints its process id and
+// ends.
+const leaveOutsider = "leave-outsider"
+
+func startOutsider() int {
+	p, err := os.StartProcess("/bin/sleep", []string{"sleep", "300"}, &os.ProcAttr{
+		Files: []*os.File{nil, os.Stdout, os.Stderr}, Sys: &syscall.SysProcAttr{Setsid: true}})
+	if err != nil {
+		return 1
+	}
+	fmt.Print(p.Pid)
+	return 0
 }
 
 // testCLI is a CLI running the stand-in steered by c, on a fake clock, with
