@@ -160,6 +160,23 @@ func TestALateResultLeavesAnotherSwitchAlone(t *testing.T) {
 	if j := readJournal(t, l); j.ID != "another" || j.Result != nil || k.sw.save.timer != nil {
 		t.Errorf("the journal is %+v", j)
 	}
+
+	// One of a later form is that of a later version's switch: it is left as it
+	// is, and looked at again.
+	k, _, _ = driving(t, l, harnessVersion, aSwitch(nil))
+	const later = `{"schema": 2, "id": "another"}`
+	if err := putFile(l.SwitchJournal(), later); err != nil {
+		t.Fatal(err)
+	}
+	k.endSwitch(switchlog.OutcomeReturned, switchlog.CodeCutOff, "x")
+	if b, _ := os.ReadFile(l.SwitchJournal()); string(b) != later || k.sw.kept == nil || k.sw.save.timer == nil {
+		t.Errorf("a journal of a later form: %s, still to be written: %v", b, k.sw.kept != nil)
+	}
+	writeJournal(t, l, aSwitch(nil))
+	k.sw.save.fire()
+	if j := readJournal(t, l); j.Result == nil || k.sw.kept != nil || k.sw.save.timer != nil {
+		t.Errorf("its own journal is %+v", j)
+	}
 }
 
 // A version that failed before is no longer listed bad once the user asks for
