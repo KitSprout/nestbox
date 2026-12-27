@@ -510,7 +510,7 @@ func goTestWith(e *env, r *report, args, extraEnv []string, label string) (*test
 		}
 		sort.Strings(names)
 		for _, n := range names {
-			r.fail("%s %s failed %s:%s", path, n, label, lastLines(strings.Join(p.tests[n].output, ""), 15))
+			r.fail("%s %s failed %s:%s", path, n, label, ends(strings.Join(p.tests[n].output, ""), 15))
 		}
 		if len(names) == 0 {
 			r.fail("%s failed %s outside any test:%s", path, label,
