@@ -56,7 +56,7 @@ func TestTheNewVersionTakesOverFromAnOlderKeeper(t *testing.T) {
 	}
 	older := []byte(olderState)
 	if err := errors.Join(putFile(l.SwitchJournal(), string(journal)), putFile(l.KeeperState(), olderState),
-		putFile(filepath.Join(l.BackupSet(set), "manifest.json"), `{"schema": 1, "id": "`+set+`"}`),
+		putFile(filepath.Join(l.BackupSet(set), "manifest.json"), `{"schema": 1, "id": "`+set+`", "files": []}`),
 		putFile(filepath.Join(l.BackupSet("set-20260101T000000Z-0.4.0"), "manifest.json"), `{"schema": 1}`)); err != nil {
 		t.Fatal(err)
 	}

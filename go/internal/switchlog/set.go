@@ -174,7 +174,7 @@ func (l *List) check(name string) error {
 	}
 	for _, k := range kept() {
 		for _, f := range l.Files {
-			if holds(k, f.Path) {
+			if holds(k, f.Path) || holds(f.Path, k) {
 				return fmt.Errorf("%s is no stored data", f.Path)
 			}
 		}
@@ -201,6 +201,9 @@ func ReadList(dir string) (*List, error) {
 	}
 	if err := checkSchema(file, l.Schema, ListSchema); err != nil {
 		return nil, err
+	}
+	if l.Files == nil { // an empty list is one of a host with nothing to save
+		return nil, fmt.Errorf("%s names no files", file)
 	}
 	if err := l.check(filepath.Base(dir)); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
