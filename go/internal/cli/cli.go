@@ -205,7 +205,10 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		return extcmd.Run(r, c, p)
 	}
 	if stores(c.Command) {
-		if j := switchlog.Current(r.Env.Layout.SwitchJournal()); j.AtRisk() {
+		switch j, err := switchlog.Risk(r.Env.Layout.SwitchJournal()); {
+		case err != nil:
+			return r.PrintError(&api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "nothing is changed: " + err.Error()})
+		case j != nil:
 			return r.PrintError(console.Updating(j))
 		}
 	}

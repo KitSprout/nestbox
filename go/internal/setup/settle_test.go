@@ -316,6 +316,24 @@ func TestUninstallDoesNotWaitForASwitchThatWaitsForIdleFolders(t *testing.T) {
 	}
 }
 
+// A journal that cannot be read for the moment says nothing of the data: install
+// changes nothing, and the journal stays.
+func TestAJournalThatCannotBeReadForTheMomentStopsInstall(t *testing.T) {
+	t.Parallel()
+	m := killed(t, switchlog.StageConvert, func(m *host, j *switchlog.Journal) { m.saved(j, true) })
+	path := m.lay.SwitchJournal()
+	if err := errors.Join(os.Remove(path), os.Symlink(path, path)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.change(); err == nil || !strings.Contains(err.Error(), "nothing was changed: the journal of the last switch of versions cannot be read for now: ") {
+		t.Fatalf("install: %v", err)
+	}
+	m.wantLink("1.0.0")
+	if to, err := os.Readlink(path); err != nil || to != path {
+		t.Errorf("the journal is moved: %q, %v", to, err)
+	}
+}
+
 // A journal that cannot be read, damaged or of a later version, keeps no
 // install from its work: it is moved aside, and the copies stay.
 //

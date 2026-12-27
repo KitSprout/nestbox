@@ -43,6 +43,10 @@ type switches struct {
 	save later              // the next try to write it
 	// waited: another process drove the switch when this keeper started.
 	waited bool
+	// unread counts how often the journal could not be read for the moment;
+	// blind: the state was opened without knowing what it says.
+	unread int
+	blind  bool
 }
 
 // switching is a switch under way.

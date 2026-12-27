@@ -28,6 +28,30 @@ func converting(t *testing.T, lay layout.Layout) {
 	}
 }
 
+// While the journal cannot be read nothing is changed either: the data may go
+// back later.
+func TestNothingIsChangedWhileTheJournalCannotBeRead(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	converting(t, lay)
+	path := lay.SwitchJournal()
+	if err := errors.Join(os.Remove(path), os.Symlink(path, path)); err != nil { // a link to itself: no user can read it
+		t.Fatal(err)
+	}
+	if _, err := Lock(lay, clock.Real()); err == nil || !strings.HasPrefix(err.Error(), "nothing is changed: the journal of the last switch of versions cannot be read for now: ") {
+		t.Errorf("a lock: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	free, err := Lock(lay, clock.Real()) // and the refused one has let the lock go
+	if err != nil {
+		t.Fatal(err)
+	}
+	free()
+}
+
 // A switch may begin while a command asks or prepares: what it wrote then would
 // be lost when the data goes back, so it looks once more under the lock that the
 // copy of the data takes too.

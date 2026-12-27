@@ -3,6 +3,7 @@ package extension
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"regexp"
@@ -75,7 +76,8 @@ func (e *UpdatingError) Error() string { return api.Updating(e.Journal.To, e.Jou
 
 // Lock keeps other changes of the installed extensions out until release, the
 // copy of the stored data that a switch of versions makes among them. Once that
-// has begun nothing is changed: the error is an *UpdatingError.
+// has begun nothing is changed: the error is an *UpdatingError. Nor is anything
+// while it cannot be told whether one has.
 func Lock(lay layout.Layout, clk clock.Clock) (release func(), err error) {
 	if err := fsx.EnsureDir(lay.Extensions()); err != nil {
 		return nil, err
@@ -87,7 +89,12 @@ func Lock(lay layout.Layout, clk clock.Clock) (release func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	if j := switchlog.Current(lay.SwitchJournal()); j.AtRisk() {
+	j, err := switchlog.Risk(lay.SwitchJournal())
+	if err != nil {
+		release()
+		return nil, fmt.Errorf("nothing is changed: %w", err)
+	}
+	if j != nil {
 		release()
 		return nil, &UpdatingError{j}
 	}

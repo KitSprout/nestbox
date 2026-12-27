@@ -167,11 +167,15 @@ func (k *keeper) switchEnded(j *switchlog.Journal) {
 // begun since, and tries again later when that fails.
 func (k *keeper) saveResult(tries int) {
 	path, j := k.cfg.Layout.SwitchJournal(), k.sw.kept
-	if now, err := switchlog.Read(path); err == nil && now != nil && now.ID != j.ID {
+	now, err := switchlog.Read(path)
+	if err == nil && now != nil && now.ID != j.ID {
 		k.sw.kept = nil
 		return
 	}
-	if err := switchlog.Write(path, j); err != nil {
+	if !switchlog.ForNow(err) { // else it may be another switch's
+		err = switchlog.Write(path, j)
+	}
+	if err != nil {
 		k.log.WithCID(j.ID).WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "The result of the switch could not be written; it is tried again.")
 		k.sw.save.set(k.clk, k.retryDelay(tries+1), func() { k.saveResult(tries + 1) })
 		return

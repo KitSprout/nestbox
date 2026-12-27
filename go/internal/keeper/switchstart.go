@@ -39,14 +39,22 @@ const (
 //   - any other was cut off while the data was converted, or after: the data is
 //     put back.
 //
-// Anything else in the journal is over or had changed nothing, and the keeper
-// starts as usual.
+// A journal that cannot be read for the moment is tried again. Anything else in
+// the journal is over or had changed nothing, and the keeper starts as usual.
 func (k *keeper) settleSwitch() {
 	path := k.cfg.Layout.SwitchJournal()
 	j, err := switchlog.Read(path)
 	if err == nil && j.UnderWay() && j.Set != "" {
 		err = switchlog.CheckSet(j.Set)
 	}
+	if switchlog.ForNow(err) {
+		k.journalLater(path, err)
+		return
+	}
+	if k.sw.blind && len(k.sups) == 0 {
+		k.open(j) // the state as the journal has it, which can be read now
+	}
+	k.sw.blind = false
 	if err != nil {
 		k.unreadableJournal(path, err)
 		return
@@ -64,7 +72,7 @@ func (k *keeper) settleSwitch() {
 		k.sw.wait.set(k.clk, scaled(switchLook, k.cfg.TimerScale), k.settleSwitch)
 		return
 	}
-	if k.sw.waited {
+	if k.sw.waited && len(k.sups) == 0 {
 		k.open(j) // the state as the switch stands now
 	}
 	k.sw.now = k.newSwitching(j)
@@ -113,6 +121,20 @@ func (k *keeper) giveUpStart() {
 	k.startAsUsual()
 }
 
+// journalLater is a journal that cannot be read for the moment: it is tried
+// again after the restart delays, and until then no warden starts, since the
+// data may be another version's. The services start after the usual wait.
+func (k *keeper) journalLater(path string, err error) {
+	if k.sw.unread == 0 {
+		k.armWardenWait()
+	}
+	d := k.retryDelay(k.sw.unread)
+	k.sw.unread++
+	k.log.WarnErr("switch.journal", logx.Code(err, "journal_unreadable_now"),
+		"The journal of the last switch cannot be read for now; no warden starts until it can, and it is tried again.", "path", path, "wait", d)
+	k.sw.wait.set(k.clk, d, k.settleSwitch)
+}
+
 // unreadableJournal moves a journal that cannot be read, damaged or of a later
 // form, out of the way and names the backup sets that lie there, which stay.
 // Then the version starts that bin/nestbox names: the numbers of the stored
@@ -126,7 +148,10 @@ func (k *keeper) unreadableJournal(path string, err error) {
 		"The journal of the last switch cannot be read; it is moved aside, and the version that bin/nestbox names starts. The backup sets stay.",
 		"moved_to", aside, "sets", strings.Join(sets, " "))
 	if exe, err := k.binTarget(); err == nil && exe != k.ownWarden().Exe && !k.onKeeperTrial() {
-		k.leave = func(ctx context.Context) error { return k.backToBin(ctx, k.log) }
+		k.leave = func(ctx context.Context) error {
+			k.stopStarted()
+			return k.backToBin(ctx, k.log)
+		}
 		return
 	}
 	k.startAsUsual()
