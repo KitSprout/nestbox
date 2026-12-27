@@ -102,9 +102,10 @@ func (m *Module) dropWanted() {
 }
 
 // cannotTry says why the version being tried gets no verdict: no folder can
-// try it, or the one that does is held for another cause; "" while it can.
+// try it, or the one that does is held for another cause, the first or a later
+// one; "" while it can.
 func (m *Module) cannotTry() string {
-	if m.ro.Stage != rollout.Canary {
+	if m.ro.Stage != rollout.Canary && (m.ro.Stage != rollout.Rolling || m.ro.Moving == "") {
 		return ""
 	}
 	var held []string // the folders that count, all held
