@@ -39,6 +39,8 @@ const (
 	// LaunchdExitTimeoutSeconds is how long launchd waits after SIGTERM
 	// before SIGKILL: the keeper stops every service gracefully and gives up
 	// waiting after 15 s.
+	//
+	//nestbox:fixed launchd_exit_timeout
 	LaunchdExitTimeoutSeconds = 30
 	// DefaultPlugin is the Unraid plugin's name when the environment names none.
 	DefaultPlugin = "nestbox"

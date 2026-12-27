@@ -167,11 +167,13 @@ func (s *FileSink) Close() error {
 }
 
 // TraceLineMax is the most bytes one trace line may have, newline included.
+//
+//nestbox:fixed trace_line_max
 const TraceLineMax = 4096
 
-// traceFieldMax bounds each text field of a trace line, so the whole line
-// stays under TraceLineMax.
-const traceFieldMax = 512
+// traceFieldMax bounds each text field of a trace line, of which there are at
+// most six, so the whole line stays under TraceLineMax.
+const traceFieldMax = TraceLineMax / 8
 
 // Trace outcomes.
 const (

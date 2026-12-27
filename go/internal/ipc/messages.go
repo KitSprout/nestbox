@@ -259,15 +259,23 @@ func (s LaunchSpec) WithID() LaunchSpec {
 	return s
 }
 
-// The keeper's restart delays: 0, 10, 30, 60, 120 and 300 seconds, then every
-// 300 seconds, back to the first after 10 minutes of normal running.
+// keeperRestartBackoff are the keeper's restart delays: 0, 10, 30, 60, 120 and
+// 300 seconds, then every 300 seconds, back to the first after 10 minutes of
+// normal running.
+//
+//nestbox:fixed keeper_restart_backoff
 var keeperRestartBackoff = []time.Duration{0, 10 * time.Second, 30 * time.Second, 60 * time.Second,
 	120 * time.Second, 300 * time.Second}
 
+// keeperBackoffReset is the normal running after which the delays begin anew.
+//
+//nestbox:fixed keeper_backoff_reset
 const keeperBackoffReset = 10 * time.Minute
 
 // StopGrace is the wait of a graceful stop before the service's group is
 // killed.
+//
+//nestbox:fixed stop_grace
 const StopGrace = 30 * time.Second
 
 // RestartPolicy is the keeper's restart rule for one service.
@@ -351,6 +359,8 @@ type Record struct {
 }
 
 // outputEndBytes is how much of the end of a run's output OutputEnd keeps.
+//
+//nestbox:fixed output_tail
 const outputEndBytes = 1000
 
 // OutputEnd is the end of a run's output in an output message: standard

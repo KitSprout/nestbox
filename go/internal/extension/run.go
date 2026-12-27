@@ -19,11 +19,15 @@ import (
 )
 
 // StopGrace is how long a program that is asked to end may take.
+//
+//nestbox:fixed ext_stop_grace
 const StopGrace = 5 * time.Second
 
 // Variables for the tests.
 var (
 	// outputMax bounds what is kept of a program's output.
+	//
+	//nestbox:fixed ext_output_max
 	outputMax = 32 << 20
 	// pipeGrace is how long after the program's end its output is still read,
 	// when something it started holds it open.

@@ -24,7 +24,11 @@ import (
 // copy of all stored data that a switch of versions made before a conversion,
 // are none of the store's.
 const (
-	dbBackupsKept    = 3
+	// dbBackupsKept is how many of the daily copies stay.
+	//
+	//nestbox:fixed db_backups_kept
+	dbBackupsKept = 3
+
 	dailyPrefix      = "daily-"
 	conversionPrefix = "conversion-"
 	copySuffix       = ".db"

@@ -26,10 +26,15 @@ import (
 	"nestbox/internal/logx"
 )
 
-// A shared-file write whose original changed meanwhile is retried up to
-// writeRetryCount times within writeRetryWindow, spaced evenly.
 const (
-	writeRetryCount  = 5
+	// writeRetryCount is how many times a shared-file write whose original
+	// changed meanwhile is retried within writeRetryWindow, spaced evenly.
+	//
+	//nestbox:fixed write_retry_count
+	writeRetryCount = 5
+	// writeRetryWindow is the time of those retries.
+	//
+	//nestbox:fixed write_retry_window
 	writeRetryWindow = 2 * time.Second
 )
 
