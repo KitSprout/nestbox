@@ -5,6 +5,7 @@ package proc
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -55,7 +56,8 @@ func boot() time.Time {
 func stat(pid int) (Info, error) {
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
-		if os.IsNotExist(err) {
+		// A process that ends between the opening and the read gives ESRCH.
+		if os.IsNotExist(err) || errors.Is(err, unix.ESRCH) {
 			return Info{}, fmt.Errorf("pid %d: %w", pid, ErrNotFound)
 		}
 		return Info{}, err
@@ -74,7 +76,11 @@ func stat(pid int) (Info, error) {
 	pgid, _ := strconv.Atoi(f[2])
 	ticks, _ := strconv.ParseInt(f[19], 10, 64)
 	start := boot().Add(time.Duration(ticks) * time.Second / clockTicks)
-	return Info{PID: pid, PPID: ppid, PGID: pgid, Start: start, Run: bootID() + ":" + f[19], UID: uidOf(pid)}, nil
+	run := ""
+	if id := bootID(); id != "" {
+		run = id + ":" + f[19]
+	}
+	return Info{PID: pid, PPID: ppid, PGID: pgid, Start: start, Run: run, Ended: f[0] == "Z" || f[0] == "X", UID: uidOf(pid)}, nil
 }
 
 func uidOf(pid int) int {

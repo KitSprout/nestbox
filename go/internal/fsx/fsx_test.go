@@ -390,3 +390,32 @@ func TestTheGiveUpErrorDoesNotClaimNothingWasWritten(t *testing.T) {
 		t.Fatalf("ErrChanged says %q", msg)
 	}
 }
+
+func TestMoveFileGivesTheModeAndCopiesWhereItCannotMove(t *testing.T) {
+	dir := t.TempDir()
+	from, to := filepath.Join(dir, "from"), filepath.Join(dir, "to")
+	put := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for what, move := range map[string]func() error{
+		"moved":  func() error { return MoveFile(from, to, 0o600) },
+		"copied": func() error { return copyOver(from, to, 0o600) },
+	} {
+		put(from, "new")
+		put(to, "old")
+		if err := move(); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		b, err := os.ReadFile(to)
+		fi, _ := os.Stat(to)
+		if err != nil || string(b) != "new" || fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: %q, %v, %v", what, b, fi.Mode(), err)
+		}
+		if left, _ := os.ReadDir(dir); len(left) != 1 {
+			t.Errorf("%s: %d files are left", what, len(left))
+		}
+	}
+}
