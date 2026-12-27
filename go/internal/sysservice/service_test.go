@@ -257,6 +257,7 @@ func TestTheSystemdUnitIsWhereTheUsersSystemdLooksForIt(t *testing.T) {
 	}{
 		{path: "UnitPath=/cfg/x/systemd/user.control /run/user/1/systemd/transient /cfg/x/systemd/user /etc/systemd/user\n", dir: "/cfg/x/systemd/user"},
 		{path: "UnitPath=\n"},
+		{path: "UnitPath=/home/a b/.config/systemd/user.control /home/a b/.config/systemd/user /etc/xdg/systemd/user /etc/systemd/user /run/user/1/systemd/user\n"},
 		{path: "UnitPath=/cfg/x/systemd/user\n", fails: true},
 	} {
 		m, run, _, l, _ := newMgr(t, layout.Linux)

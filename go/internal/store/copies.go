@@ -47,7 +47,7 @@ func (d *DB) BackupIfDue() error {
 		return errors.New("the database is open read-only")
 	}
 	today := d.opts.Clock.Now().UTC().Format(dayFormat)
-	if m, _ := filepath.Glob(filepath.Join(d.backups, dailyPrefix+today+"-*"+copySuffix)); len(m) > 0 {
+	if m, _ := fsx.Match(d.backups, dailyPrefix+today+"-*"+copySuffix); len(m) > 0 {
 		return nil
 	}
 	name := dailyPrefix + d.stamp() + copySuffix
@@ -87,7 +87,7 @@ func (d *DB) vacuumInto(dest string) error {
 
 // pruneCopies keeps the newest keep copies whose names start with prefix.
 func pruneCopies(dir, prefix string, keep int) error {
-	m, err := filepath.Glob(filepath.Join(dir, prefix+"*"+copySuffix))
+	m, err := fsx.Match(dir, prefix+"*"+copySuffix)
 	if err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func pruneCopies(dir, prefix string, keep int) error {
 // listCopies lists the copies, newest first: by the time in the name, or the
 // file's time for a copy named otherwise.
 func listCopies(dir string) ([]string, error) {
-	m, err := filepath.Glob(filepath.Join(dir, "*"+copySuffix))
+	m, err := fsx.Match(dir, "*"+copySuffix)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +305,7 @@ func putSideLinksBack(path string, side map[string]string, cause Cause) {
 // pruneCorrupt keeps the newest corruptKept damaged files of path, each
 // time's file with its -wal and -shm. The times sort in order.
 func pruneCorrupt(path string) {
-	m, _ := filepath.Glob(path + ".corrupt-*")
+	m, _ := beside(path, setAside)
 	prefix := path + ".corrupt-"
 	byStamp := map[string][]string{}
 	for _, f := range m {

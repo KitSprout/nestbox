@@ -1371,3 +1371,36 @@ func TestTheRestOfACutWriteOfALinkedDatabaseGoes(t *testing.T) {
 		t.Errorf("left: %q, %v", left, err)
 	}
 }
+
+// Every file is found in a data location whose name means something in a pattern.
+func TestADataLocationWithBracketsIsSavedWhole(t *testing.T) {
+	t.Parallel()
+	plain, odd := form1Location(t), form1Location(t)
+	to := filepath.Join(t.TempDir(), "Disk [1]")
+	if err := os.Rename(odd.Data, to); err != nil {
+		t.Fatal(err)
+	}
+	odd.Data = to
+	half := filepath.Join(odd.DBBackups(), "daily-20270301-000000.db.tmp")
+	putFile(t, half, "half")
+	var paths [2][]string
+	for i, lay := range []layout.Layout{plain, odd} {
+		j := save(t, newSwitching(lay))
+		l, err := switchlog.ReadList(lay.BackupSet(j.Set))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range l.Files {
+			paths[i] = append(paths[i], f.Path)
+		}
+	}
+	if _, err := os.Stat(half); err == nil {
+		t.Error("what a cut write left is still there")
+	}
+	if !slices.Equal(paths[0], paths[1]) {
+		t.Errorf("saved %q, in a plain place %q", paths[1], paths[0])
+	}
+	if got, err := newSwitching(odd).matching("extensions/*/record.json"); err != nil || !slices.Equal(got, []string{"extensions/notes/record.json"}) {
+		t.Errorf("the records of extensions: %q, %v", got, err)
+	}
+}

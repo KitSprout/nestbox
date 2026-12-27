@@ -112,6 +112,12 @@ func startsPrograms(name string, src []byte) (string, error) {
 // and returns those that can start a program, by their path under go/, each with
 // how.
 func programStarts(e *env, module string) (map[string]string, error) {
+	return productionFiles(e, module, startsPrograms)
+}
+
+// productionFiles gives what look says of each production file, by the file's
+// path under go/, where it says anything.
+func productionFiles(e *env, module string, look func(name string, src []byte) (string, error)) (map[string]string, error) {
 	out := map[string]string{}
 	err := filepath.WalkDir(e.goDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -138,7 +144,7 @@ func programStarts(e *env, module string) (map[string]string, error) {
 		if err != nil {
 			return err
 		}
-		how, err := startsPrograms(in, src)
+		how, err := look(in, src)
 		if how != "" {
 			out[in] = how
 		}

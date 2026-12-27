@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/textfmt"
 )
 
 // ErrNoTerminal: a step that asks something runs only in a real terminal.
@@ -202,7 +203,7 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 		return nil, unreadForNow(err)
 	}
 	st.during = err != nil && st.removal.Purge || err == nil && j.Begun()
-	copies, _ := filepath.Glob(filepath.Join(cfg.Layout.DBBackups(), "*.db"))
+	copies, _ := fsx.Match(cfg.Layout.DBBackups(), "*.db")
 	if st.during && (look || st.removal.Purge) || len(copies) == 0 && !fileExists(cfg.Layout.DB()) || st.removal.Purge && purging.Linked(cfg.Layout).Away {
 		set := ""
 		if j != nil {
@@ -243,7 +244,7 @@ func (st *state) typed() string {
 	if fsx.ShortcutState(lay.Shortcut(), lay.Bin()) == fsx.ShortcutOurs || !fileExists(lay.Bin()) {
 		return "nestbox"
 	}
-	return strings.ReplaceAll(st.tilde(lay.Bin()), " ", `\ `)
+	return textfmt.ShellPath(st.tilde(lay.Bin()))
 }
 
 // toFinish says how an uninstall that did not finish is finished.

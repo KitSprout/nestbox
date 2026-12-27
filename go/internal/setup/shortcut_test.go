@@ -163,3 +163,16 @@ func TestAnotherLinkOfTheShortcutNameIsLeftAlone(t *testing.T) {
 		t.Errorf("the link was changed: %q", link)
 	}
 }
+
+// The path of the program is shown as it can be typed: on macOS it has a space.
+func TestTheProgramsPathIsShownAsItIsTyped(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	if err := os.MkdirAll(filepath.Dir(m.lay.Shortcut()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m.write(m.lay.Shortcut(), "another program")
+	m.mustRun()
+	typed := strings.ReplaceAll(m.lay.Bin(), "Application Support", `Application\ Support`)
+	contains(t, m.warn.String(), "; run nestbox as "+typed+", or remove that file")
+}

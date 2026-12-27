@@ -4,12 +4,17 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"nestbox/internal/textfmt"
 )
 
 // ShellWord writes a path so that a shell reads it back as one word.
 func ShellWord(p string) string {
 	if plainWord.MatchString(p) {
 		return filepath.Clean(p)
+	}
+	if strings.Contains(p, "!") { // a shell that is typed into looks for it in double quotes too
+		return textfmt.ShellQuoted(p)
 	}
 	return `"` + shellSpecial.ReplaceAllString(p, `\$0`) + `"`
 }

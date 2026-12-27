@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/setup/shellpath"
+	"nestbox/internal/textfmt"
 )
 
 // runShortcut links ~/.local/bin/nestbox to bin/nestbox when nothing is
@@ -23,19 +24,20 @@ import (
 // login shell finds it; no shell file is edited.
 func runShortcut(ctx context.Context, st *state) error {
 	sc, bin := st.cfg.Layout.Shortcut(), st.cfg.Layout.Bin()
+	typed := textfmt.ShellPath(bin)
 	switch fsx.ShortcutState(sc, bin) {
 	case fsx.ShortcutNone:
 		return nil
 	case fsx.ShortcutTaken:
-		fmt.Fprintf(st.warn, "warning: %s is another file (or cannot be read), so it was left as it is; run nestbox as %s, or remove that file and run nestbox install again\n", sc, bin)
+		fmt.Fprintf(st.warn, "warning: %s is another file (or cannot be read), so it was left as it is; run nestbox as %s, or remove that file and run nestbox install again\n", sc, typed)
 		return nil
 	case fsx.ShortcutMissing:
 		if err := os.MkdirAll(filepath.Dir(sc), 0o755); err != nil {
-			fmt.Fprintf(st.warn, "warning: could not create the link %s (%v); run nestbox as %s\n", sc, err, bin)
+			fmt.Fprintf(st.warn, "warning: could not create the link %s (%v); run nestbox as %s\n", sc, err, typed)
 			return nil
 		}
 		if err := os.Symlink(bin, sc); err != nil {
-			fmt.Fprintf(st.warn, "warning: could not create the link %s (%v); run nestbox as %s\n", sc, err, bin)
+			fmt.Fprintf(st.warn, "warning: could not create the link %s (%v); run nestbox as %s\n", sc, err, typed)
 			return nil
 		}
 	}
@@ -55,7 +57,7 @@ func runShortcut(ctx context.Context, st *state) error {
 	if shell == "" {
 		shell = "/bin/sh"
 	}
-	st.runAs = st.tilde(sc)
+	st.runAs = textfmt.ShellPath(st.tilde(sc))
 	goos := st.cfg.GOOS
 	if goos == "" {
 		goos = runtime.GOOS
