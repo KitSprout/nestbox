@@ -236,6 +236,7 @@ func TestAProgramIsEndedWithWhatItStarted(t *testing.T) {
 		got := make(chan Result, 1)
 		go func() { res, _ := r.Do(context.Background()); got <- res }()
 		started()
+		clk.BlockUntil(1) // the limit, begun after the start
 		clk.Advance(QueryTimeout)
 		if res := <-got; !res.TimedOut || res.Code != 1 {
 			t.Errorf("%+v", res)
