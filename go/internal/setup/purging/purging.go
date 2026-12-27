@@ -1,7 +1,8 @@
 // Package purging deletes a data location in an order by which a purge that
 // failed or was cut off can be run again: the database, whose records say what
 // else is nestbox's, and the program stay until everything else is gone, and so
-// do the links, by which either may be reached.
+// do the links by which either is reached, but for one that lies in a folder
+// where nothing else of them does.
 //
 // It never goes through a link in the data location: only the link goes, and the
 // place it leads to stays as it is, nestbox's own data there too.
@@ -34,13 +35,13 @@ func Places(lay layout.Layout) []Place {
 		if !isLink(link) {
 			return
 		}
-		if to := truePath(link); link == lay.Data || !fsx.Holds(root, to) {
+		if to := truePath(link); link == lay.Data || !lies(root, to) {
 			out = append(out, Place{Link: link, To: to, Settings: settings})
 		}
 	}
 	folders := append(lay.Dirs(), lay.SecretsBlocked(), lay.SecretsSources(), lay.ExtensionSecrets(""))
 	for _, dir := range []string{lay.Extensions(), lay.ExtensionSecrets(""), lay.DBBackups(), lay.Nest(""), lay.NestLogs(""), lay.ClaudeVersions(), lay.NestboxVersions()} {
-		if !fsx.Holds(root, truePath(dir)) {
+		if !lies(root, truePath(dir)) {
 			continue // what lies at another place is not looked through
 		}
 		entries, _ := os.ReadDir(dir)
@@ -86,8 +87,8 @@ func deleteBut(dir string, keep []string) error {
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
 		switch {
-		case e.Type()&fs.ModeSymlink != 0 || slices.Contains(keep, p):
-		case slices.ContainsFunc(keep, func(k string) bool { return fsx.Holds(p, k) }):
+		case e.Type()&fs.ModeSymlink != 0 || slices.ContainsFunc(keep, func(k string) bool { return lies(k, p) }):
+		case slices.ContainsFunc(keep, func(k string) bool { return lies(p, k) }):
 			err = errors.Join(err, deleteBut(p, keep))
 		default:
 			err = errors.Join(err, os.RemoveAll(p)) // which deletes a link, not what it leads to
@@ -103,7 +104,7 @@ func Rest(lay layout.Layout) error {
 		return os.Remove(lay.Data)
 	}
 	for _, p := range databaseFiles(lay) {
-		if !fsx.Holds(truePath(lay.Data), p) {
+		if !lies(lay.Data, p) {
 			break // a link leads there
 		}
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -117,6 +118,24 @@ func Rest(lay layout.Layout) error {
 func databaseFiles(lay layout.Layout) []string {
 	at := truePath(lay.DB())
 	return []string{at, at + "-wal", at + "-shm"}
+}
+
+// lies says whether the true path p is dir or lies below it, by the folders
+// themselves: one can have several paths, as by the form of its letters or its
+// volume on macOS.
+func lies(dir, p string) bool {
+	d, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for at := p; ; at = filepath.Dir(at) {
+		if fi, err := os.Stat(at); err == nil && os.SameFile(d, fi) {
+			return true
+		}
+		if at == filepath.Dir(at) {
+			return false
+		}
+	}
 }
 
 func isLink(p string) bool {

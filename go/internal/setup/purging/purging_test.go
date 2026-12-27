@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -151,6 +152,49 @@ func TestNothingGoesWhereALinkLeads(t *testing.T) {
 				t.Errorf("beside it is %q\nwas %q", now, was)
 			}
 		})
+	}
+}
+
+// macOS knows a folder by more than one path. A link that leads back into the data
+// location by another one of them leads to no other place.
+func TestAPlaceIsKnownByTheFolderAndNotByItsSpelling(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" {
+		t.Skip("a folder has one spelling here")
+	}
+	for name, spelled := range map[string]func(string) string{
+		"the other form of a letter": func(p string) string { return strings.ReplaceAll(p, "\u00e9", "e\u0301") },
+		"by the volume":              func(p string) string { return "/System/Volumes/Data" + p },
+	} {
+		home, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		lay := layout.Layout{Data: filepath.Join(home, "caf\u00e9", "nestbox")}
+		store, extension := filepath.Join(lay.Data, "store"), filepath.Join(lay.Extension("notes"), "record.json")
+		for _, p := range []string{filepath.Join(store, "nestbox.db"), filepath.Join(store, "nestbox.db-wal"), lay.NestboxExe("1.0.0"), extension} {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("x"), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := os.Stat(spelled(store)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := os.Symlink(spelled(store), filepath.Dir(lay.DB())); err != nil {
+			t.Fatal(err)
+		}
+		if p := purging.Places(lay); len(p) != 0 {
+			t.Errorf("%s: places outside: %+v", name, p)
+		}
+		if err := purging.Contents(lay); err != nil || !readable(lay.DB()) || !readable(lay.DB()+"-wal") || readable(extension) {
+			t.Errorf("%s: %v, the database can be read: %v, its log: %v", name, err, readable(lay.DB()), readable(lay.DB()+"-wal"))
+		}
+		if err := purging.Rest(lay); err != nil || readable(store) {
+			t.Error(name, err)
+		}
+		if _, err := os.Lstat(lay.Data); err == nil {
+			t.Errorf("%s: the data location is still there", name)
+		}
 	}
 }
 
