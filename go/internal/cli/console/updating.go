@@ -10,7 +10,7 @@ import (
 // Updating is the error of a command that finds no warden, or may not write
 // what nestbox stores, because of the switch of versions j.
 func Updating(j *switchlog.Journal) *api.Error {
-	return &api.Error{Code: CodeWardenDown, Exit: api.ExitWardenDown, Message: api.Updating(j.To, j.Stage) + "."}
+	return &api.Error{Code: CodeWardenDown, Exit: api.ExitWardenDown, Message: j.Updating() + "."}
 }
 
 // away is err, or what the journal of the last switch tells of why the request
