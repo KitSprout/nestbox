@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 
@@ -110,19 +109,17 @@ func (in prepareIn) resting(words []string) []resting {
 // checkedBy has the nestbox exe check the extension in dir; every version
 // answers with ok and problems.
 func checkedBy(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error) {
-	ctx, cancel := clock.WithTimeout(ctx, clk, versionRunTimeout)
-	defer cancel()
-	var out []byte
-	err := proc.RetryBusy(ctx, clk, func() error {
-		var err error
-		out, err = exec.CommandContext(ctx, exe, "extensions", "check", dir, "--json").Output()
-		return err
-	})
+	// Ended.KillErr is left: the command starts nothing, and there is no log here.
+	e, err := proc.Run(ctx, proc.Command{Path: exe, Args: []string{"extensions", "check", dir, "--json"},
+		Stdout: proc.Output{Keep: proc.All}, Limit: versionRunTimeout, Clock: clk})
+	if err == nil {
+		err = e.Err()
+	}
 	var r struct {
 		OK       *bool    `json:"ok"`
 		Problems []string `json:"problems"`
 	}
-	if bad := json.Unmarshal(out, &r); bad != nil || r.OK == nil { // exit 1 with an answer is one that is not ok
+	if bad := json.Unmarshal(e.Stdout, &r); bad != nil || r.OK == nil { // exit 1 with an answer is one that is not ok
 		if err == nil {
 			err = errors.New("the check gave no answer")
 		}

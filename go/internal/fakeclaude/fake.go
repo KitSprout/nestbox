@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -194,10 +195,19 @@ func loadControl() Control {
 const childArg = "__fakeclaude_child"
 
 // RunIfAsked runs the stand-in, and exits, when EnvRun is 1; a test binary
-// calls it first in its TestMain.
-func RunIfAsked() {
+// calls it first in its TestMain. A test binary started with a command but
+// without its mark ends here: it would run all its tests, which would start it
+// again, without end. One started with no argument, or with an option first,
+// still runs its tests, as go test and a person start it. others are the
+// variables that mark what else the binary stands in for.
+func RunIfAsked(others ...string) {
 	if os.Getenv(EnvRun) == "1" {
 		Main()
+	}
+	marked := slices.ContainsFunc(others, func(name string) bool { return os.Getenv(name) != "" })
+	if !marked && len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		fmt.Fprintf(os.Stderr, "fakeclaude: started with %q without %s in the environment\n", os.Args[1:], EnvRun)
+		os.Exit(2)
 	}
 }
 

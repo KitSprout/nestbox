@@ -263,6 +263,7 @@ func TestAFailureBeforeTheNewVersionIsInPlacePutsEverythingBack(t *testing.T) {
 		{targetFailsBackup, switchlog.StageBackup, "no space left on device", switchlog.CodeNoSpace},
 		{targetFails, switchlog.StageConvert, "folders.toml: entry 3 cannot be converted", switchlog.CodeConvertFailed},
 		{targetSignalled, switchlog.StageConvert, "it was ended by a signal (terminated)", switchlog.CodeCutOff},
+		{targetSilent, switchlog.StageConvert, "exit status 4", switchlog.CodeConvertFailed},
 	} {
 		t.Run(c.does, func(t *testing.T) {
 			t.Parallel()

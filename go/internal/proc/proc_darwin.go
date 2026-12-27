@@ -5,16 +5,18 @@ package proc
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"nestbox/internal/clock"
 )
 
 func fromKinfo(kp *unix.KinfoProc) Info {
@@ -123,14 +125,27 @@ func PeerCred(c *net.UnixConn) (pid, uid int, err error) {
 	return pid, uid, serr
 }
 
+// lsofLimit ends a run of lsof that does not answer.
+const lsofLimit = 10 * time.Second
+
 // Cwd returns pid's working folder, read with lsof: the system call that
 // gives it is not reachable without cgo.
-func Cwd(pid int) (string, error) {
-	out, err := exec.Command("/usr/sbin/lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
+func Cwd(pid int) (string, error) { return cwd(clock.Real(), "/usr/sbin/lsof", pid) }
+
+func cwd(clk clock.Clock, lsof string, pid int) (string, error) {
+	ran, err := Run(context.Background(), Command{Path: lsof, Args: []string{"-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn"},
+		Stdout: Output{Keep: All}, Limit: lsofLimit, Clock: clk})
+	switch {
+	case err != nil:
+	case ran.Why == AtLimit:
+		err = fmt.Errorf("no answer within %s", lsofLimit)
+	default:
+		err = ran.Err()
+	}
 	if err != nil {
 		return "", fmt.Errorf("lsof pid %d: %w", pid, err)
 	}
-	sc := bufio.NewScanner(bytes.NewReader(out))
+	sc := bufio.NewScanner(bytes.NewReader(ran.Stdout))
 	for sc.Scan() {
 		if line := sc.Text(); strings.HasPrefix(line, "n") {
 			return line[1:], nil
