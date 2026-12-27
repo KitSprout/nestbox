@@ -108,18 +108,19 @@ func (g Git) Fetch(ctx context.Context, lay layout.Layout, address, version stri
 	return f, nil
 }
 
-// Place makes what was fetched the code of version of the extension name,
-// replacing a folder of that version left from before.
+// Place makes what was fetched the code of version of the extension name. A
+// folder of that version from before, to which --back can go, is kept beside it
+// until the step has ended (settle).
 func (f Fetched) Place(lay layout.Layout, name string) error {
 	to := lay.ExtensionVersion(name, f.Version)
 	if err := fsx.EnsureDir(filepath.Dir(to)); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(to); err != nil {
+	if err := renameIfThere(to, before(lay, name, f.Version)); err != nil {
 		return err
 	}
 	if err := os.Rename(f.Dir, to); err != nil {
-		return err
+		return errors.Join(err, renameIfThere(before(lay, name, f.Version), to))
 	}
 	f.Discard()
 	return nil

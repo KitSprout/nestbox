@@ -17,6 +17,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -70,7 +72,7 @@ func Flushes() bool { return !noFlush }
 // Through a symbolic link the file it points to is replaced and the link
 // stays.
 func WriteFile(path string, data []byte, mode fs.FileMode) error {
-	target, err := resolve(path)
+	target, err := Resolve(path)
 	if err != nil {
 		return err
 	}
@@ -121,8 +123,9 @@ func writeTemp(target string, data []byte, mode fs.FileMode) (string, error) {
 	return name, nil
 }
 
-// resolve follows symbolic links at path; the file may not exist yet.
-func resolve(path string) (string, error) {
+// Resolve follows symbolic links at path to the file they lead to, which may not
+// exist yet.
+func Resolve(path string) (string, error) {
 	for range 40 {
 		fi, err := os.Lstat(path)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -138,12 +141,53 @@ func resolve(path string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if !filepath.IsAbs(dest) {
-			dest = filepath.Join(filepath.Dir(path), dest)
+		if !filepath.IsAbs(dest) || slices.Contains(strings.Split(dest, "/"), "..") {
+			if dest, err = leadsTo(filepath.Dir(path), dest); err != nil {
+				return "", fmt.Errorf("the link %s: %w", path, err)
+			}
 		}
 		path = dest
 	}
 	return "", fmt.Errorf("%s: too many levels of symbolic links", path)
+}
+
+// leadsTo is where a link in the folder dir leads whose text is dest: from one
+// true folder to the next, since ".." leads up from there. Only the last name is
+// not followed. What is not there may still be made, but nothing leads up from
+// it.
+func leadsTo(dir, dest string) (string, error) {
+	at := "/"
+	if !filepath.IsAbs(dest) {
+		at = dir
+	}
+	at, err := filepath.EvalSymlinks(at)
+	if err != nil {
+		return "", err
+	}
+	names := slices.DeleteFunc(strings.Split(dest, "/"), func(n string) bool { return n == "" || n == "." })
+	there := true
+	for i, name := range names {
+		switch {
+		case name == ".." && !there:
+			return "", fmt.Errorf("%s: %w", at, fs.ErrNotExist)
+		case name == "..":
+			at = filepath.Dir(at)
+			continue
+		}
+		at = filepath.Join(at, name)
+		if i == len(names)-1 || !there {
+			continue
+		}
+		to, err := filepath.EvalSymlinks(at)
+		if there = !errors.Is(err, fs.ErrNotExist); !there {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		at = to
+	}
+	return at, nil
 }
 
 // syncDir flushes a folder after a rename; some file systems refuse it, and
@@ -164,7 +208,7 @@ func syncDir(dir string) {
 // goes afterwards. Doing it again after an interruption finds src still there
 // or already moved.
 func MoveOver(src, path string, mode fs.FileMode) error {
-	target, err := resolve(path)
+	target, err := Resolve(path)
 	if err != nil {
 		return err
 	}
@@ -262,7 +306,7 @@ func UpdateShared(ctx context.Context, clk clock.Clock, path string, change func
 // updateOnce makes one attempt; done is false when the original changed and
 // the attempt should be repeated.
 func updateOnce(path string, change func([]byte, bool) ([]byte, error), opts SharedOptions) (done bool, err error) {
-	target, err := resolve(path)
+	target, err := Resolve(path)
 	if err != nil {
 		return false, err
 	}

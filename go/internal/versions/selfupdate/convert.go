@@ -417,10 +417,6 @@ func (m *Module) goOn() {
 			if m.run == r && r.p.State == runGoing {
 				m.beginStops()
 			}
-		}, Waits: func(why string) {
-			if m.run == r && r.p.State == runGoing {
-				m.tell("Waiting for Claude Code: " + why + ".")
-			}
 		}, Done: func(why string) { m.claudeCame(r, low, why) }})
 		return
 	}

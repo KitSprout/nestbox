@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 )
 
@@ -533,6 +534,54 @@ func TestTheWriteAheadLogGoesFirst(t *testing.T) {
 	}
 }
 
+// Where the database is a link, its log lies beside the file that it leads to;
+// one beside the link is from before it was made. Both go.
+func TestTheWriteAheadLogOfADatabaseThatIsALinkGoes(t *testing.T) {
+	t.Parallel()
+	lay, name := aSet(t)
+	to := filepath.Join(t.TempDir(), "elsewhere.db")
+	if err := errors.Join(os.Rename(lay.DB(), to), os.Symlink(to, lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	put(t, to+"-wal", "log")
+	put(t, to+"-shm", "index")
+	if err := PutBack(lay, name); err != nil {
+		t.Fatal(err)
+	}
+	wantBefore(t, lay, name)
+	if text(t, to) != "old db" || text(t, to+"-wal") != "(none)" || text(t, to+"-shm") != "(none)" {
+		t.Errorf("where it leads: %q, its log %q, its index %q", text(t, to), text(t, to+"-wal"), text(t, to+"-shm"))
+	}
+}
+
+// Where the set says that there was no database, a link made since goes alone:
+// the database that it leads to is not the set's, and its log stays with it.
+func TestWhatALinkMadeSinceLeadsToStays(t *testing.T) {
+	t.Parallel()
+	lay, name := aSet(t)
+	dir := lay.BackupSet(name)
+	put(t, filepath.Join(dir, "files/state/nestbox.db-wal"), "old log")
+	if err := WriteList(dir, &List{ID: name, Files: []File{{Path: "state/nestbox.db-wal", Stored: "files/state/nestbox.db-wal", Mode: "0600"}},
+		Absent: []string{"state/nestbox.db"}}); err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(t.TempDir(), "elsewhere.db")
+	put(t, to, "another")
+	put(t, to+"-wal", "its log")
+	if err := errors.Join(os.Remove(lay.DB()), os.Symlink(to, lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, name); err != nil {
+		t.Fatal(err)
+	}
+	if text(t, to) != "another" || text(t, to+"-wal") != "its log" {
+		t.Errorf("where the link led: %q, its log %q", text(t, to), text(t, to+"-wal"))
+	}
+	if _, err := os.Lstat(lay.DB()); err == nil || text(t, lay.DB()+"-wal") != "old log" {
+		t.Errorf("the link: %v, the log %q", err, text(t, lay.DB()+"-wal"))
+	}
+}
+
 // What is left of a set that was put back, or never finished, and cannot be
 // deleted, does not count as data that is not put back.
 func TestALeftoverThatCannotBeDeletedIsNoFailure(t *testing.T) {
@@ -672,6 +721,34 @@ func TestTheLockIsWaitedFor(t *testing.T) {
 	cancel()
 	if _, err := Lock(ctx, clock.Real(), lay); !errors.Is(err, context.Canceled) {
 		t.Errorf("a wait that was given up gave %v", err)
+	}
+}
+
+// A lock that is held is no reason against a switch; one that can never be taken
+// is, and a full disk, on which its file cannot be made, has a code of its own.
+func TestWhyTheLockCannotBeTaken(t *testing.T) {
+	t.Parallel()
+	lay := newLayout(t)
+	if err := CheckLock(lay); err != nil {
+		t.Error(err)
+	}
+	held, err := Lock(context.Background(), clock.Real(), lay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckLock(lay); err != nil {
+		t.Errorf("held: %v", err)
+	}
+	held()
+	if err := errors.Join(os.Remove(lay.SwitchLock()), os.Mkdir(lay.SwitchLock(), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckLock(lay); logx.CodeOf(err) != CodeNotRecorded || !strings.Contains(err.Error(), lay.SwitchLock()) {
+		t.Errorf("a folder in its place: %v", err)
+	}
+	full := &fs.PathError{Op: "open", Path: lay.SwitchLock(), Err: syscall.ENOSPC}
+	if err := lockRefused(full); logx.CodeOf(err) != CodeNoSpace || !errors.Is(err, syscall.ENOSPC) {
+		t.Errorf("a full disk: %v, %s", err, logx.CodeOf(err))
 	}
 }
 
