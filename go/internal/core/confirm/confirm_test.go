@@ -31,10 +31,13 @@ func pending() Record {
 
 func TestAConfirmationNeedsThePendingChangeAndItsExactDescription(t *testing.T) {
 	r := pending()
+	if e := CheckDescription(r, strings.ReplaceAll(strings.TrimSpace(r.Description), "\n", "  \n\t"), t0); e != nil {
+		t.Fatalf("the same words, spaced otherwise: %+v", e)
+	}
 	if e := CheckDescription(r, r.Description, t0); e != nil {
 		t.Fatal(e)
 	}
-	if e := CheckDescription(r, r.Description+" ", t0); e == nil || e.Code != "description_mismatch" {
+	if e := CheckDescription(r, r.Description+" too", t0); e == nil || e.Code != "description_mismatch" {
 		t.Fatalf("changed description: %v", e)
 	}
 	if e := CheckDescription(r, r.Description, t0.Add(24*time.Hour)); e == nil || e.Code != "change_expired" {

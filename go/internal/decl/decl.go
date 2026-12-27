@@ -193,7 +193,10 @@ type Tool struct {
 	// Render is the text of a tool without a command: what is true now, with
 	// whatever a next call takes, each whole. One with a command answers in the
 	// text of that.
-	Render    func(reply json.RawMessage, out Out) error
+	Render func(reply json.RawMessage, out Out) error
+	// Before is a line that a session is given in front of the text, for a tool
+	// whose text holds what others wrote.
+	Before    string
 	Schema    json.RawMessage
 	Confirm   ToolConfirm
 	EntryOnly bool   // listed only in the entry's sessions

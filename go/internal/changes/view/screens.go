@@ -50,7 +50,8 @@ func renderOverview(s *Shown, out decl.Out) {
 	// the subscription gives way first in a narrow window.
 	out.GridText([]string{"FOLDER", "PERMISSION MODE", "SANDBOX", "MODEL", "SUBSCRIBE", "MESSAGING", "INBOUND"},
 		cells, []int{0, 1, 3}, []int{4})
-	out.Hint("Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.")
+	out.Do(decl.Hint{Text: "Run {do} for one folder, 'nestbox settings keys' for every key.", Command: "settings",
+		Args: []decl.HintArg{{Name: "folder", Value: "<name>", Flag: true}}})
 }
 
 // noted is a value as the overview lists it, with the note of a value that

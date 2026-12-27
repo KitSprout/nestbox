@@ -65,7 +65,10 @@ func badArgs(call *core.Call, format string, a ...any) {
 // queryOf reads the arguments, which are a search when they have any search
 // filter.
 func (m *Module) queryOf(call *core.Call, a ListArgs) (query, error) {
-	q := query{folder: a.Folder, one: a.AddressOrID}
+	q := query{folder: a.Folder, one: a.AddressOrID, limit: a.Limit}
+	if q.limit < 0 {
+		return q, fmt.Errorf("limit: must be 0 or more")
+	}
 	q.search = a.All || a.Since != "" || a.Until != "" || a.Title != "" || len(a.State) > 0
 	if q.one != "" {
 		q.search = false // an address or id names one session

@@ -708,10 +708,8 @@ func stageCapture(t *testing.T) *capStage {
 		var content any
 		_ = json.Unmarshal([]byte(fmt.Sprintf(`{"key":%q,"value":%q}`, key, value)), &content)
 		text, isErr := toolText(t, ask(t, session, entryPID, name, call(1, "changes_propose", map[string]any{"kind": "setting", "content": content}))[1])
-		var p struct {
-			ID string `json:"id"`
-		}
-		if isErr || json.Unmarshal([]byte(text), &p) != nil || p.ID == "" {
+		p := readProposal(text)
+		if isErr || p.ID == "" {
 			t.Fatalf("changes_propose: %q (error %v)", text, isErr)
 		}
 		return p.ID

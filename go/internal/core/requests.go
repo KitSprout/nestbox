@@ -530,13 +530,15 @@ func (w *Warden) toolCall(call *Call) {
 		return
 	}
 	if t.Render != nil {
-		call.text = &toolText{w: w, command: decl.Command{Name: t.Name, Render: t.Render}}
+		call.text = &toolText{w: w}
+		call.text.command.Name, call.text.command.Render = t.Name, t.Render
 	} else if c, ok := decl.CommandNamed(w.decls, t.Command); ok {
 		text, args, err := w.asCommand(c, a.Args)
 		if err != nil {
 			call.FailErr(logx.Code(err, api.CodeBadArgs))
 			return
 		}
+		text.before = t.Before
 		call.text, call.args = text, args
 	}
 	w.run(call, op)

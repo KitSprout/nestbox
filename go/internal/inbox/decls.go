@@ -382,7 +382,7 @@ func (*Module) Declare(d *decl.Decl) {
 		`"state":{"type":"string","description":"unread, read, in_progress, done, skipped, expired or failed."},` +
 		`"from":{"type":"string","description":"Only the messages of one sender: a session's address, a folder, extension:<name> or person:<name>."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
-		`"limit":{"type":"integer","description":"With all: the most rows, 30 without it, 0 for every row."}}}`)
+		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unhandled ones are all listed."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
 	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, at (a time of day), when (turn, start, auto or ask), every (15m, 30m or 1h, with auto or ask) and do.","items":{}}}}`)
 	d.Tool(

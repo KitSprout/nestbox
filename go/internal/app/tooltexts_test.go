@@ -19,6 +19,10 @@ import (
 func TestAToolGivesTheTextOfItsCommand(t *testing.T) {
 	h := coretest.New(t, coretest.Options{}, programModules()...)
 	h.W.Emit(events.CodeChangeRefused, events.Occurrence{Folder: "entry", Form: "", Fields: map[string]string{"subject": "The tool x"}})
+	h.Signal("entry", "cse_1", "SessionStart", nil)
+	h.Signal("entry", "cse_1", "UserPromptSubmit", map[string]string{"prompt": "look at the logs"})
+	h.Advance(11 * time.Minute)
+	h.Tool("entry", "cse_1", "inbox_send", map[string]any{"to": "entry", "text": "a word\tto the entry"})
 	h.Settle()
 	decls := h.W.Declarations()
 	kinds := map[string]decl.OpKind{}
@@ -68,7 +72,7 @@ func TestAToolGivesTheTextOfItsCommand(t *testing.T) {
 func withoutHints(text string) string {
 	var out []string
 	for _, l := range strings.Split(text, "\n") {
-		if strings.Contains(l, "nestbox ") && (strings.Contains(l, "un '") || strings.Contains(l, ": nestbox ")) || strings.Contains(l, " with ") ||
+		if strings.Contains(l, "nestbox ") && (strings.Contains(l, "un '") || strings.Contains(l, ": nestbox ")) || strings.Contains(l, " with folder ") || strings.Contains(l, " with id ") ||
 			strings.HasPrefix(l, "What to do:") || strings.HasPrefix(l, "When done:") {
 			continue
 		}

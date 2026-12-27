@@ -22,8 +22,9 @@ type toolText struct {
 	w        *Warden
 	command  decl.Command
 	verbose  bool
-	filtered bool // an argument narrows the list
-	limit    int  // the most rows shown; 0 for all
+	filtered bool   // an argument narrows the list
+	limit    int    // the most rows shown; 0 for all
+	before   string // a line in front of the text
 }
 
 // notFilters are the arguments of a list's tool that narrow nothing.
@@ -83,6 +84,10 @@ func (t *toolText) of(data any) (string, error) {
 	}
 	var b strings.Builder
 	out := t.w.sessionOut(&b)
+	if t.before != "" {
+		out.Line(0, 0, t.before)
+		out.Blank()
+	}
 	if c.List == nil {
 		err = c.Render(reply, out)
 		return b.String(), err

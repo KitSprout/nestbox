@@ -121,7 +121,7 @@ var ops = []decl.Op{
 var tools = []decl.Tool{
 	{Name: ToolShow, Op: OpShow, Command: "settings", Confirm: decl.NoConfirm, Group: "settings",
 		Description: "Show nestbox settings, start options and Claude Code settings by file, or the settings in effect.",
-		Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string","description":"The folder to show, entry for the entry; without it the host's settings and a row for each folder."},` +
+		Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string","description":"The folder to show, entry for the entry; without it the host's settings and a row for each folder, or with effective the entry's."},` +
 			`"effective":{"type":"boolean","description":"The settings in effect, combined."}}}`)},
 }
 

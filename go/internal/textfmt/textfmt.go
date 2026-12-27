@@ -213,6 +213,10 @@ func (o *Out) emphasisedAt(style, pad, text string) {
 // Verbatim writes text that must be read in full (a JSON document, a log
 // line): never wrapped, never cut.
 func (o *Out) Verbatim(text string) {
+	if o.toolOf != nil { // a session takes it on as it is
+		o.raw(strings.TrimSuffix(text, "\n"))
+		return
+	}
 	for _, l := range lines(text) {
 		o.raw(l)
 	}

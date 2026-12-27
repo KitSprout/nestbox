@@ -106,7 +106,6 @@ type record struct {
 var builtin = map[string]func(data json.RawMessage, out decl.Out, zone *time.Location) error{
 	"changes_show":   renderRecord,
 	"changes_status": renderState,
-	"changes_reject": renderRejected,
 	opVersionShow:    renderUpdate,
 }
 
@@ -226,30 +225,6 @@ func renderState(data json.RawMessage, out decl.Out, zone *time.Location) error 
 	var s stateReply
 	if err := json.Unmarshal(data, &s); err != nil {
 		return err
-	}
-	out.Line(0, 4, stateLine(s, zone))
-	return nil
-}
-
-func renderRejected(data json.RawMessage, out decl.Out, zone *time.Location) error {
-	var s stateReply
-	if err := json.Unmarshal(data, &s); err != nil {
-		return err
-	}
-	if s.State == "rejected" && s.Stopped {
-		steps := s.Steps
-		if steps == "" {
-			steps = "none"
-		}
-		out.Line(0, 4, fmt.Sprintf("Stopped: change %s; steps already made: %s.", s.ID, steps))
-		return nil
-	}
-	if s.State == "rejected" {
-		if s.Outcome == "" {
-			s.Outcome = "Rejected; nothing is changed."
-		}
-		out.Line(0, 4, s.Outcome)
-		return nil
 	}
 	out.Line(0, 4, stateLine(s, zone))
 	return nil

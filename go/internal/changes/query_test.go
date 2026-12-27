@@ -242,7 +242,8 @@ func TestAToolWithoutAFolderGetsTheHostsSettingsAsTheCommandDoes(t *testing.T) {
 	w := newWorld(t, "")
 	var text string
 	w.Decode(w.Tool("web", "cse_w", changes.ToolShow, map[string]any{}), &text)
-	if want := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{})); text != want || !strings.Contains(text, "\nweb  ") {
+	if want := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{})); beforeHint(text) != beforeHint(want) || !strings.Contains(text, "\nweb  ") ||
+		!strings.Contains(text, "Use settings_show with folder <name> for one folder") {
 		t.Errorf("the tool gives\n%s\nthe command\n%s", text, want)
 	}
 	w.Decode(w.Tool("web", "cse_w", changes.ToolShow, view.ShowArgs{Folder: "web"}), &text)
@@ -460,4 +461,12 @@ func TestTheFolderScreenShowsKeysOfTheKnownKindsAndCountsTheOthersInItsHint(t *t
 	if strings.Count(text, "Run '")+strings.Count(text, "; run '") != 1 {
 		t.Errorf("want one hint line:\n%s", text)
 	}
+}
+
+// beforeHint is a screen without its last line, which names the command or the
+// tool to go on with.
+func beforeHint(s string) string {
+	s, _, _ = strings.Cut(s, "\n\nRun ")
+	s, _, _ = strings.Cut(s, "\n\nUse ")
+	return s
 }

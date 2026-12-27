@@ -18,18 +18,29 @@ func RenderState(reply json.RawMessage, out decl.Out) error {
 	if err := json.Unmarshal(reply, &s); err != nil {
 		return err
 	}
-	if s.Outcome != "" {
-		out.Line(0, 2, s.Outcome)
-		return nil
+	text := s.Outcome
+	switch {
+	case s.Stopped:
+		steps := s.Steps
+		if steps == "" {
+			steps = "none"
+		}
+		text = fmt.Sprintf("Stopped: change %s; steps already made: %s.", s.ID, steps)
+	case text != "":
+	case s.State == string(confirm.Rejected):
+		text = "Rejected; nothing is changed."
+	case s.State == string(confirm.Applying):
+		text = s.ID + " is confirmed and is being applied."
+	default:
+		text = s.ID + " is " + s.State + "."
 	}
-	text := s.ID + " is " + s.State
-	if s.State == string(confirm.Applying) {
-		text = s.ID + " is confirmed and is being applied"
+	if s.State == string(confirm.Applying) && s.Failures > 0 {
+		text += fmt.Sprintf(" It failed %d %s and is tried again.", s.Failures, map[bool]string{true: "time", false: "times"}[s.Failures == 1])
 	}
 	if s.Reason != "" {
-		text += ": " + strings.Join(strings.Fields(s.Reason), " ")
+		text += " Reason: " + strings.TrimSuffix(strings.Join(strings.Fields(s.Reason), " "), ".") + "."
 	}
-	out.Line(0, 2, strings.TrimSuffix(text, ".")+".")
+	out.Line(0, 4, text)
 	return nil
 }
 

@@ -138,7 +138,7 @@ func (*Module) Declare(d *decl.Decl) {
 				`"verbose":{"type":"boolean","description":"The full status, with each value's source and time."}}}`)},
 		decl.Tool{Name: ToolEvents, Op: OpEvents, Command: "events", Confirm: decl.NoConfirm, Group: eventsGroup,
 			Description: "List the open events of this host, or with all every event, with their ids.",
-			Schema:      json.RawMessage(`{"type":"object","properties":{"all":{"type":"boolean"},"limit":{"type":"integer","description":"With all: the most rows to show, from 1; 30 without it."}}}`)},
+			Schema:      json.RawMessage(`{"type":"object","properties":{"all":{"type":"boolean"},"limit":{"type":"integer","description":"The most rows to show, up to 500; without it all lists 30, and the open events are all listed."}}}`)},
 		decl.Tool{Name: ToolEventAck, Op: OpEventAck, Command: "events ack", Confirm: decl.NoConfirm, Group: eventsGroup,
 			Description: "Mark an open event handled by its id; it closes and your session is recorded as who marked it.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":["integer","string"],"description":"An event's id, as listed: evt-5."}},"required":["id"]}`)},

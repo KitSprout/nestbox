@@ -310,7 +310,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "until", Value: "time", Doc: "only sessions whose last signal is before this time"},
 			{Name: "title", Value: "words", Doc: "only sessions whose title has all these words"},
 			{Name: "state", Value: "state", Doc: "only this state: active, ended, archived or folder_removed (repeat it for more)"}},
-		List: &decl.List{Rows: "sessions", Key: "address", Limit: searchRows, CutWith: []string{"all", "since", "until", "title", "state"},
+		List: &decl.List{Rows: "sessions", Key: "address", Limit: searchRows, LimitArg: true, CutWith: []string{"all", "since", "until", "title", "state"},
 			Empty: "No sessions.",
 			Columns: []decl.Column{{Head: "ADDRESS", Field: "address"}, {Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
 				{Head: "STATE", Field: "activity", Else: "state", Words: activityWords},

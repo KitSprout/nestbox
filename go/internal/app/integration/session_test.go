@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -201,13 +202,11 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 	if isErr {
 		t.Fatalf("the entry's proposal was refused: %q", text)
 	}
-	var proposed struct {
-		ID          string `json:"id"`
-		Description string `json:"description"`
+	proposed := readProposal(text)
+	if proposed.ID == "" || proposed.Description == "" {
+		t.Fatalf("the proposal's answer %q", text)
 	}
-	if err := json.Unmarshal([]byte(text), &proposed); err != nil || proposed.ID == "" || proposed.Description == "" {
-		t.Fatalf("the proposal's answer %q: %v", text, err)
-	}
+
 	if b, _ := os.ReadFile(m.data("config", "host.toml")); strings.Contains(string(b), "capacity = 3") {
 		t.Fatalf("the change was applied before it was confirmed:\n%s", b)
 	}
@@ -244,4 +243,19 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 	}
 
 	m.stopSystemService()
+}
+
+// proposal is what a session takes of the answer to a proposal for its next call.
+type proposal struct{ ID, Description string }
+
+// readProposal reads it as a session does: the id, and the description from its
+// first line on to the hint.
+func readProposal(text string) proposal {
+	id := regexp.MustCompile(`(?m)^ID: +(chg-\S+)$`).FindStringSubmatch(text)
+	if id == nil {
+		return proposal{}
+	}
+	_, after, _ := strings.Cut(text, "Change "+id[1])
+	desc, _, _ := strings.Cut(after, "\n\nTo confirm it")
+	return proposal{ID: id[1], Description: "Change " + id[1] + desc}
 }
