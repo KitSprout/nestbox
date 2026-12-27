@@ -81,8 +81,8 @@ func (m *Module) startHealth() {
 	own := testIn{version: v, dir: lay.NestboxPlugin(v), exe: lay.NestboxExe(v), own: true, warm: true}
 	c.Contribute(core.BeforeHello("hook_self_test", func(ctx context.Context) error { return m.runTest(ctx, own) },
 		func(err error) { m.tested(own.version, err) }))
-	for _, ev := range HookEvents() {
-		c.On(core.OnSignal(ev, core.Observe, m.onSignal))
+	for _, ev := range hookEvents {
+		c.On(core.OnSignal(ev.Name, core.Observe, m.onSignal))
 	}
 	c.On(core.OnFact(facts.FactService, core.Observe, m.onService))
 	c.On(core.OnFact(facts.FactEnabled, core.Observe, m.onEnabled))

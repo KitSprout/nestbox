@@ -3,6 +3,7 @@ package sysservice
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -364,6 +365,133 @@ func TestACommandIsNotInTheTerminalsGroup(t *testing.T) {
 	}
 }
 
+// loginctl may ask for a password at the terminal, so it stays in the group of
+// the caller. A script stands in for it.
+func TestLoginctlStaysInTheCallersGroup(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "loginctl"), []byte("#!/bin/sh\necho \"$*\"; ps -o pgid= -p $$\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	out, err := RealRunner(context.Background(), "loginctl", "enable-linger", "someone")
+	f := strings.Fields(string(out))
+	if err != nil || len(f) != 3 || f[0] != "enable-linger" || f[2] != strconv.Itoa(syscall.Getpgrp()) {
+		t.Errorf("%q, %v; the caller's group is %d", out, err, syscall.Getpgrp())
+	}
+}
+
+// What a command printed, on both its outputs in the order it wrote them, comes
+// with how it ended.
+func TestWhatACommandPrintedComesWithItsEnd(t *testing.T) {
+	t.Parallel()
+	const body = "echo one; echo two >&2; echo three; "
+	for end, want := range map[string]struct {
+		code int
+		text string
+	}{
+		"exit 0":     {0, ""},
+		"exit 5":     {5, "exit status 5: one\ntwo\nthree"},
+		"kill -9 $$": {-1, "signal: killed"}, // cut off, so not a status
+	} {
+		out, err := RealRunner(context.Background(), "sh", "-c", body+end)
+		if string(out) != "one\ntwo\nthree\n" {
+			t.Errorf("%s: %q", end, out)
+		}
+		var ee *ExitError
+		if want.code == 0 {
+			if err != nil {
+				t.Errorf("%s: %v", end, err)
+			}
+		} else if asExit(err, &ee) != (want.code > 0) || ee != nil && ee.Code != want.code || err.Error() != want.text {
+			t.Errorf("%s: %v", end, err)
+		}
+	}
+}
+
+// Where the caller has stopped already nothing is started, and that is not a
+// command that failed.
+func TestACommandOfACallerThatHasStoppedIsNotStarted(t *testing.T) {
+	t.Parallel()
+	ran := filepath.Join(t.TempDir(), "ran")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := RealRunner(ctx, "sh", "-c", `: >"$0"`, ran); !errors.Is(err, context.Canceled) || exitedNonZero(err) {
+		t.Errorf("%v", err)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("it was started")
+	}
+}
+
+// asked is a manager whose commands are run for real, with a script that runs
+// body in the place of each: nothing else is in PATH. begun waits until a script
+// has said so with $begun.
+func asked(t *testing.T, env layout.Env, body string) (m *Manager, begun func()) {
+	t.Helper()
+	home, bin := t.TempDir(), t.TempDir()
+	pipe := filepath.Join(bin, "begun")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(pipe, os.O_RDWR, 0) // both ways, so that neither end waits for the other to open it
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	for _, name := range []string{"launchctl", "systemctl", "s6-svstat"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nbegun='"+pipe+"'\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	l, err := layout.New(env, home, func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err = New(Config{Layout: l, Env: env, UID: 501, SystemDir: home, AccountHome: home}); err != nil {
+		t.Fatal(err)
+	}
+	return m, func() { _, _ = f.Read(make([]byte, 1)) }
+}
+
+// A question to the service manager that was cut off has no answer: it does not
+// say that the service is not loaded.
+//
+//gate:slow it starts many scripts written anew, which macOS checks first
+func TestAQuestionThatWasCutOffIsNotAnsweredWithNo(t *testing.T) {
+	questions := map[string]func(*Manager, context.Context) (bool, error){
+		"Running": func(m *Manager, ctx context.Context) (bool, error) { return m.Running(ctx) },
+		"OtherInstall": func(m *Manager, ctx context.Context) (bool, error) {
+			o, err := m.OtherInstall(ctx)
+			return o != nil, err
+		},
+	}
+	for _, env := range []layout.Env{layout.MacOS, layout.Linux, layout.HAAddon} {
+		for name, ask := range questions {
+			if env == layout.HAAddon && name == "OtherInstall" {
+				continue // asks nobody
+			}
+			t.Run(fmt.Sprint(env, " ", name), func(t *testing.T) {
+				m, _ := asked(t, env, "exit 3")
+				if yes, err := ask(m, t.Context()); yes || err != nil {
+					t.Errorf("answered with a status: %v, %v", yes, err)
+				}
+				m, _ = asked(t, env, "kill -9 $$")
+				if _, err := ask(m, t.Context()); err == nil || !strings.Contains(err.Error(), "signal: killed") {
+					t.Errorf("ended by a signal: %v", err)
+				}
+				m, begun := asked(t, env, `echo >"$begun"; exec /bin/sleep 60`)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go func() { begun(); cancel() }()
+				if _, err := ask(m, ctx); !errors.Is(err, context.Canceled) {
+					t.Errorf("cancelled: %v", err)
+				}
+			})
+		}
+	}
+}
+
 // A cancelled command ends with all that it has started, also where something
 // keeps its output open.
 //
@@ -391,8 +519,8 @@ func TestACancelledCommandEndsWithItsGroup(t *testing.T) {
 	}
 	cancelled := clock.Real().Now()
 	cancel()
-	if err := <-ended; err == nil {
-		t.Error("a cancelled command succeeded")
+	if err := <-ended; !errors.Is(err, context.Canceled) || exitedNonZero(err) {
+		t.Errorf("a cancelled command: %v", err)
 	}
 	if took := clock.Real().Now().Sub(cancelled); took > 20*time.Second {
 		t.Errorf("it was waited for %s", took)
@@ -413,11 +541,15 @@ func TestACancelledCommandEndsWithItsGroup(t *testing.T) {
 func TestACommandThatLeavesItsOutputOpenSucceeds(t *testing.T) {
 	t.Parallel()
 	began := clock.Real().Now()
-	out, err := RealRunner(context.Background(), "sh", "-c", "sleep 40 & echo done")
+	out, err := RealRunner(context.Background(), "sh", "-c", "sleep 40 & echo $!")
 	if took := clock.Real().Now().Sub(began); took > 20*time.Second {
 		t.Errorf("it took %s", took)
 	}
-	if err != nil || strings.TrimSpace(string(out)) != "done" {
-		t.Errorf("%q, %v", out, err)
+	pid, perr := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || perr != nil || pid <= 1 {
+		t.Fatalf("%q, %v", out, err)
+	}
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		t.Errorf("what it left running was ended: %v", err)
 	}
 }

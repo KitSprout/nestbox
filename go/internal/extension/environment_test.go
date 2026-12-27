@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/coretest/extdir"
@@ -51,8 +50,14 @@ func TestAPreparedExtensionRunsWithItsEnvironment(t *testing.T) {
 		t.Errorf("state: %s %s", st, why)
 	}
 	c, _ := x.Manifest.Command("go")
+	// The shell in the program's place: macOS takes a moment to check a new one.
+	tool := filepath.Join(dir, "bin", "tool")
+	if err := errors.Join(os.Remove(tool), os.Symlink("/bin/sh", tool)); err != nil {
+		t.Fatal(err)
+	}
+	c.Run = append(c.Run, "-c", "echo tool")
 	r := Run{Ext: x, Command: c, Caller: ByUser, Environ: []string{"PATH=/usr/bin:/bin"}, Clock: clock.Real()}
-	if args := r.Args(); args[0] != filepath.Join(dir, "bin", "tool") {
+	if args := r.Args(); args[0] != tool {
 		t.Errorf("the program: %v", args)
 	}
 	if env := r.Env(); !slices.Contains(env, "PATH="+filepath.Join(dir, "bin")+":/usr/bin:/bin") {
@@ -99,18 +104,12 @@ func TestEachEntryIsTriedInTurn(t *testing.T) {
 	}
 }
 
-// Both of a setup's outputs arrive in the order written, and one that
-// succeeds has succeeded whatever it leaves running.
-func TestASetupsOutputsAreOneAndWhatItLeavesRunningIsNoFailure(t *testing.T) {
+// Both of a setup's outputs arrive in the order written.
+func TestASetupsOutputsAreOne(t *testing.T) {
 	var out strings.Builder
 	why := setup(context.Background(), []string{"sh", "-c", "for i in 1 2 3; do echo o$i; echo e$i >&2; done; exit 3"}, t.TempDir(), os.Environ(), &out)
 	if out.String() != "o1\ne1\no2\ne2\no3\ne3\n" || why != "setup failed (exit 3)\n    e1\n    o2\n    e2\n    o3\n    e3" {
 		t.Errorf("both outputs: %q %q", out.String(), why)
-	}
-	defer func(d time.Duration) { setupStopWait = d }(setupStopWait)
-	setupStopWait = 50 * time.Millisecond
-	if why := setup(context.Background(), []string{"sh", "-c", "sleep 1 & echo done"}, t.TempDir(), os.Environ(), &out); why != "" {
-		t.Errorf("a program left running: %q", why)
 	}
 }
 

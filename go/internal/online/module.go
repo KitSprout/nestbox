@@ -1883,7 +1883,7 @@ func firstNonEmpty(a, b string) string {
 
 // signalConfigChange is the hook signal Claude Code sends when one of its
 // settings files changed.
-const signalConfigChange = "ConfigChange"
+const signalConfigChange = decl.HookConfigChange
 
 // settingDisableRC is the Claude Code setting that turns Remote Control off
 // from any settings level.

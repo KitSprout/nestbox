@@ -1,15 +1,20 @@
 package plugin
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
@@ -67,7 +72,7 @@ func TestTheSelfTestPassesWhenTheHookProgramAnswers(t *testing.T) {
 	// The script checks that it is run as the hook line runs it: argument
 	// 1 is "hook", argument 2 the self-test's event.
 	dir := pluginWith(t, `[ "$1 $2" = "hook SelfTest" ] || exit 9`+"\n"+answer)
-	if err := selfTest(t.Context(), clock.Real(), dir, 5*time.Second); err != nil {
+	if err := selfTest(t.Context(), clock.Real(), nil, dir, 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -84,7 +89,7 @@ func TestTheSelfTestFailsOnAnExitStatusAnAnswerThatIsNotTheSelfTestsAndAMissingP
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := pluginWith(t, c.body)
-			err := selfTest(t.Context(), clock.Real(), dir, 5*time.Second)
+			err := selfTest(t.Context(), clock.Real(), nil, dir, 5*time.Second)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("%v, want %q", err, c.want)
 			}
@@ -96,7 +101,7 @@ func TestTheSelfTestFailsOnAnExitStatusAnAnswerThatIsNotTheSelfTestsAndAMissingP
 		if err := os.Remove(filepath.Join(dir, "..", "nestbox")); err != nil {
 			t.Fatal(err)
 		}
-		if err := selfTest(t.Context(), clock.Real(), dir, 5*time.Second); err == nil || !strings.Contains(err.Error(), "exit status 1: ") {
+		if err := selfTest(t.Context(), clock.Real(), nil, dir, 5*time.Second); err == nil || !strings.Contains(err.Error(), "exit status 1: ") {
 			t.Fatalf("%v", err)
 		}
 	})
@@ -109,13 +114,13 @@ func TestTheSelfTestFailsWhenTheHooksFileIsMissingOrNotTheShellLine(t *testing.T
 	if err := os.WriteFile(hooks, []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/bin/echo","args":["x"]}]}]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := selfTest(t.Context(), clock.Real(), dir, time.Second); err == nil || !strings.Contains(err.Error(), "not the shell line") {
+	if err := selfTest(t.Context(), clock.Real(), nil, dir, time.Second); err == nil || !strings.Contains(err.Error(), "not the shell line") {
 		t.Fatalf("%v", err)
 	}
 	if err := os.Remove(hooks); err != nil {
 		t.Fatal(err)
 	}
-	if err := selfTest(t.Context(), clock.Real(), dir, time.Second); err == nil || !strings.Contains(err.Error(), "hooks file") {
+	if err := selfTest(t.Context(), clock.Real(), nil, dir, time.Second); err == nil || !strings.Contains(err.Error(), "hooks file") {
 		t.Fatalf("%v", err)
 	}
 }
@@ -131,11 +136,12 @@ func TestTheSelfTestIsHeldToTheLimitAndKillsWhatTheHookStarted(t *testing.T) {
 	dir := pluginWith(t, `sleep 30 & echo $! > `+fifo+"\nwait")
 	clk := clocktest.New(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
 	res := make(chan error, 1)
-	go func() { res <- selfTest(t.Context(), clk, dir, hookTimeout) }()
+	go func() { res <- selfTest(t.Context(), clk, nil, dir, hookTimeout) }()
 	pid, err := os.ReadFile(fifo)
 	if err != nil {
 		t.Fatal(err)
 	}
+	clk.BlockUntil(1) // the timer of the limit is made once the program runs
 	clk.Advance(hookTimeout - time.Second)
 	select {
 	case err := <-res:
@@ -156,8 +162,156 @@ func TestASelfTestStoppedByItsCallerIsNoResult(t *testing.T) {
 	dir := pluginWith(t, "sleep 30")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := selfTest(ctx, clock.Real(), dir, time.Minute); !errors.Is(err, context.Canceled) {
+	if err := selfTest(ctx, clock.Real(), nil, dir, time.Minute); !errors.Is(err, context.Canceled) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// said is a named pipe a line of a test tells its test something through: next
+// gives what it wrote last, once there is something. It is open for both ways
+// from the start, so that neither end waits for the other to open it.
+func said(t *testing.T) (path string, next func() string) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "said")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	r := bufio.NewReader(f)
+	return path, func() string {
+		t.Helper()
+		s, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(s)
+	}
+}
+
+// killed ends the process pid, which a line left running, with the test.
+func killed(t *testing.T, pid string) {
+	t.Helper()
+	n, err := strconv.Atoi(pid)
+	if err != nil || n <= 1 {
+		t.Fatalf("no process id: %q", pid)
+	}
+	t.Cleanup(func() {
+		if alive(pid) {
+			_ = syscall.Kill(n, syscall.SIGKILL)
+		}
+	})
+}
+
+func shell(body string) []string { return []string{"/bin/sh", "-c", body} }
+
+func TestALineRunsAsClaudeCodeRunsAHook(t *testing.T) {
+	t.Parallel()
+	out, err := runSession(t.Context(), clock.Real(), nil,
+		shell(`pwd; [ "$(ps -o pgid= -p $$ | tr -d ' ')" = $$ ] && echo leads; cat; echo end`), time.Minute)
+	if f := strings.Fields(string(out)); err != nil || !slices.Equal(f, []string{"/", "leads", "end"}) {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
+func TestASelfTestStoppedWhileItRunsKillsWhatItStarted(t *testing.T) {
+	t.Parallel()
+	path, next := said(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	res := make(chan error, 1)
+	go func() {
+		_, err := runSession(ctx, clock.Real(), nil, shell("sleep 60 & echo $$ $! >'"+path+"'; wait"), time.Minute)
+		res <- err
+	}()
+	line, pid, _ := strings.Cut(next(), " ")
+	killed(t, pid)
+	leader, err := strconv.Atoi(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sid, err := unix.Getsid(leader); err != nil || sid != leader {
+		t.Errorf("the line %d is in the session %d, %v", leader, sid, err)
+	}
+	cancel()
+	if err := <-res; !errors.Is(err, context.Canceled) || err.Error() != "stopped before it ended: context canceled" {
+		t.Errorf("%v", err)
+	}
+	if alive(pid) {
+		t.Error("what the line started is still running")
+	}
+}
+
+// The deadline of a caller is told as the limit is, before the start too.
+func TestACallerWhoseTimeIsOverIsToldAsTheLimit(t *testing.T) {
+	t.Parallel()
+	clk := clocktest.New(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
+	ctx, cancel := clock.WithTimeout(t.Context(), clk, time.Second)
+	defer cancel()
+	path, next := said(t)
+	res := make(chan error, 1)
+	go func() {
+		_, err := runSession(ctx, clk, nil, shell("echo runs >'"+path+"'; sleep 60"), time.Minute)
+		res <- err
+	}()
+	next()
+	clk.Advance(time.Second)
+	const want = "no answer within the time limit (1m0s)"
+	if err := <-res; err == nil || err.Error() != want {
+		t.Errorf("while it runs: %v", err)
+	}
+	if _, err := runSession(ctx, clk, nil, shell("exit 0"), time.Minute); err == nil || err.Error() != want {
+		t.Errorf("before the start: %v", err)
+	}
+}
+
+func TestWhatALineLeavesRunningGoesOn(t *testing.T) {
+	t.Parallel()
+	out, err := runSession(t.Context(), clock.Real(), nil, shell("sleep 60 >/dev/null 2>&1 & echo $!"), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := strings.TrimSpace(string(out))
+	killed(t, pid)
+	if !alive(pid) {
+		t.Error("it was ended")
+	}
+}
+
+// An output that something left running holds open is a failure, unless the line
+// failed by itself.
+//
+//gate:slow it waits out the time for which that output is read
+func TestALineWhoseOutputStaysOpenFails(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ end, want string }{
+		"ended well": {"exit 0", exec.ErrWaitDelay.Error()},
+		"failed":     {"echo why >&2; exit 3", "exit status 3: why"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "pid")
+			out, err := runSession(t.Context(), clock.Real(), nil, shell("sleep 60 & echo $! >'"+path+"'; "+c.end), time.Minute)
+			if err == nil || err.Error() != c.want || out != nil {
+				t.Errorf("%q, %v", out, err)
+			}
+			pid, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			killed(t, strings.TrimSpace(string(pid)))
+		})
+	}
+}
+
+func TestOfALongOutputTheBeginningIsKept(t *testing.T) {
+	t.Parallel()
+	out, err := runSession(t.Context(), clock.Real(), nil, shell("echo begin; head -c 200000 /dev/zero"), time.Minute)
+	if err != nil || len(out) != outputKept || !strings.HasPrefix(string(out), "begin\n") {
+		t.Errorf("%d bytes, %v", len(out), err)
 	}
 }
 

@@ -35,7 +35,7 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 		Messages: &extension.Sending{Credential: "x"}}); err != nil {
 		t.Fatal(err)
 	}
-	return lay, Programs(lay, "0.4.0", clock.Real()), []string{"PATH=/usr/bin:/bin", "NESTBOX_EXT_NAME=other"}
+	return lay, Programs(lay, "0.4.0", clock.Real(), nil), []string{"PATH=/usr/bin:/bin", "NESTBOX_EXT_NAME=other"}
 }
 
 func reply() Task {

@@ -385,7 +385,7 @@ func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
 	if err := extension.Save(lay, "relay", rec); err != nil {
 		t.Fatal(err)
 	}
-	w.run = handover.Programs(lay, "0.5.0", w.h.Clock)
+	w.run = handover.Programs(lay, "0.5.0", w.h.Clock, nil)
 	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
 		t.Fatal(e)
 	}
