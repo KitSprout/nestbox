@@ -319,6 +319,9 @@ type state struct {
 	Forced string
 	// Opts are the options update now gave for Forced.
 	Opts coredecl.UpdateArgs
+	// ForcedBy is who asked for Forced where that stops all services
+	// (standingBy as JSON), else "".
+	ForcedBy string
 	// Told is the switch, by its id, whose failure the user was told.
 	Told string
 }
@@ -412,6 +415,7 @@ func (m *Module) Start(c core.Core) error {
 	if m.wasOff = m.off(); m.wasOff || m.waiting() == "" { // that version runs now, or a newer one
 		m.endWaiting()
 	}
+	m.dropStanding()
 	m.switchChanged()
 	c.At(c.Now(), core.Act, "selfupdate.first", m.chooseFirst)
 	c.At(c.Now(), core.Act, "selfupdate.repair", m.repairCheck)
@@ -469,9 +473,9 @@ func (m *Module) load() error {
 		var waiting string
 		err := tx.QueryRow(`SELECT last_check_at, last_outcome, last_success_at, failing_since, warden_version,
 			updated_at, prev_warden, keeper_wait_since, previous_bin, forced,
-			forced_now, forced_no_trial, last_found, waiting, switch_told FROM selfupdate_state WHERE id = 1`).
+			forced_now, forced_no_trial, last_found, waiting, forced_by, switch_told FROM selfupdate_state WHERE id = 1`).
 			Scan(&lc, &m.st.Outcome, &ls, &fs, &m.st.WardenVersion, &ua, &m.st.PrevWarden, &kw, &m.st.PreviousBin, &m.st.Forced,
-				&m.st.Opts.Now, &m.st.Opts.NoTrial, &m.st.Found, &waiting, &m.st.Told)
+				&m.st.Opts.Now, &m.st.Opts.NoTrial, &m.st.Found, &waiting, &m.st.ForcedBy, &m.st.Told)
 		m.st.UpdatedAt = fromUnix(ua)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -508,16 +512,16 @@ func (m *Module) writeState(tx *store.Tx) error {
 	s := m.st
 	waiting := strings.TrimSpace(s.Waiting + " " + s.WaitingMinimum + " " + s.WaitingFirst)
 	_, err := tx.Exec(`INSERT INTO selfupdate_state (id, last_check_at, last_outcome, last_success_at, failing_since,
-			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced, forced_now, forced_no_trial, last_found, waiting, switch_told)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced, forced_now, forced_no_trial, last_found, waiting,
+			forced_by, switch_told) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET last_check_at = excluded.last_check_at, last_outcome = excluded.last_outcome,
 			last_success_at = excluded.last_success_at, failing_since = excluded.failing_since,
 			warden_version = excluded.warden_version, updated_at = excluded.updated_at, prev_warden = excluded.prev_warden,
 			keeper_wait_since = excluded.keeper_wait_since, previous_bin = excluded.previous_bin, forced = excluded.forced,
 			forced_now = excluded.forced_now, forced_no_trial = excluded.forced_no_trial, last_found = excluded.last_found,
-			waiting = excluded.waiting, switch_told = excluded.switch_told`,
+			waiting = excluded.waiting, forced_by = excluded.forced_by, switch_told = excluded.switch_told`,
 		unix(s.LastCheck), s.Outcome, unix(s.LastSuccess), unix(s.FailingSince), s.WardenVersion, unix(s.UpdatedAt), s.PrevWarden,
-		unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial, s.Found, waiting, s.Told)
+		unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial, s.Found, waiting, s.ForcedBy, s.Told)
 	return err
 }
 
