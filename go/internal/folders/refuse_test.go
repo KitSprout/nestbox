@@ -46,6 +46,20 @@ func TestEachRefusedFolderIsRefusedWithItsReason(t *testing.T) {
 	}
 }
 
+// macOS takes a letter with an accent for the same name in both ways of writing
+// it: as one character, and as the letter with the accent behind it.
+func TestAFolderSpelledInAnotherWayIsListedOnce(t *testing.T) {
+	w := newWorld(t)
+	w.add(w.dir("cafe\u0301"), "")
+	other := filepath.Join(w.projects, "caf\u00e9")
+	if _, err := os.Stat(other); err != nil {
+		t.Skip("the file system tells the two apart")
+	}
+	if _, r := w.propose(folders.OpAdd, folders.AddArgs{Path: other}); w.errCode(r) != "already_listed" {
+		t.Errorf("listed twice: %+v", r)
+	}
+}
+
 //gate:slow ten confirmed changes in a row on one warden, each written and fsynced to disk
 func TestShortNamesAreCheckedSuggestedNeverReusedAndACancelledAddReleasesItsName(t *testing.T) {
 	w := newWorld(t)
