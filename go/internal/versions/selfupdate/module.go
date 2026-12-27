@@ -14,6 +14,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"nestbox/internal/api"
@@ -24,6 +25,7 @@ import (
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
@@ -69,7 +71,8 @@ const (
 var keyMode = settings.String("update.nestbox", modeAuto, decl.Host, settings.OneOf(modeAuto, modeOff),
 	settings.Confirm(decl.AtOnce),
 	settings.Doc("nestbox's own update mode: auto checks and updates by itself; off only on update run."),
-	settings.Details("A new version runs on trial first, and the earlier one comes back when the trial fails."),
+	settings.Details("A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only "+
+		"be switched to with all services stopped is not taken by itself: an event says so, and what to do."),
 	settings.Example("off", "Update nestbox only when you run nestbox update run."))
 
 // keyTrial is how long a new version runs on trial, as the warden and then
@@ -117,9 +120,31 @@ var (
 		events.Says("", "nestbox {version} has a command of its own named {extension}, which an installed extension is named.",
 			"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
 		events.Doc("A new nestbox version has a top-level word that an installed extension is named. An update does not switch to it, so that a script's 'nestbox <name> ...' never runs another command; where the platform updates nestbox, its own command wins. It closes once no extension has such a name."))
+	codeWaiting = events.Define("nestbox_update_waiting", events.Action, events.Brief("{version} needs all services to stop"),
+		events.Says("", waitingWhat, waitingToDo),
+		events.Says(formExtensions, waitingWhat, waitingToDo+waitingRest),
+		events.Says(formFirst, waitingFirstWhat, waitingFirstToDo),
+		events.Says(formFirstExtensions, waitingFirstWhat, waitingFirstToDo+waitingRest),
+		events.Doc("A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where the new version does not convert this host's data, the event names the version to install first. "+
+			"It closes once that version or a newer one runs, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits."))
 	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
 		events.Says("", "nestbox {version} was not used ({reason}).", ""),
-		events.Doc("A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays."))
+		events.Doc("A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used, and the version in use stays. It is recorded once for each release and reason, and once more when another version of nestbox reads the release."))
+)
+
+// nestbox_update_waiting's sentences, which update run answers with too: as
+// they are, where the version does not convert this host's data and another
+// comes first, and what is added where an extension is installed.
+const (
+	waitingWhat      = "nestbox {version} is available and needs all services to stop briefly."
+	waitingToDo      = "Download nestbox {version} and run its 'install'."
+	waitingFirstWhat = "nestbox {version} is available, needs all services to stop briefly and does not convert this host's data."
+	waitingFirstToDo = "Download nestbox {first} from {address} and run its 'install' first."
+	waitingRest      = " Extensions that do not run on it rest until they are updated; install names them."
+
+	formExtensions      = "extensions"
+	formFirst           = "first"
+	formFirstExtensions = "first_extensions"
 )
 
 // The forms of nestbox_rolled_back for a switch with a journal.
@@ -172,6 +197,7 @@ const (
 	outcomeFailed  = "failed"  // the site could not be read
 	outcomeBad     = "bad"     // the newest release failed its trial before
 	outcomeClash   = "clash"   // the newest release has a command named as an installed extension
+	outcomeWaiting = "waiting" // the newest release needs a conversion, and none was placed
 	// outcomeNoKey: the build has no release key, so it does not check.
 	outcomeNoKey = "no_key"
 )
@@ -212,6 +238,8 @@ type Module struct {
 	st   state
 
 	checking, repairing  bool
+	checkHeld            bool // a check waits for the keeper's hello
+	wasOff               bool // the update mode was off when it was last looked at
 	trialRefused         bool // the keeper refused the last warden trial; the next check comes after releaseCheckRetry
 	checkTimer           *core.Timer
 	warnTimer, waitTimer *core.Timer
@@ -223,12 +251,11 @@ type Module struct {
 	// the end of a login renewal or a backup, wardenRetry its retry.
 	wardenWaits string
 	wardenRetry bool
-	// readVer runs a new executable to read its version, readWords the
-	// first words of its commands; tests replace them.
-	readVer   func(ctx context.Context, clk clock.Clock, exe, want string) error
-	readWords func(ctx context.Context, clk clock.Clock, exe string) ([]string, error)
-	ordered   map[string]int            // folder -> the service pid whose idle restart was ordered
-	running   map[string]runningService // what each folder's service was last seen to run
+	// readExe runs an executable to read what it says of itself; tests
+	// replace it.
+	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
+	ordered map[string]int            // folder -> the service pid whose idle restart was ordered
+	running map[string]runningService // what each folder's service was last seen to run
 	// orderedNow is the same for a restart ordered at once; a waiting idle
 	// restart does not stop the one at once.
 	orderedNow map[string]int
@@ -268,6 +295,12 @@ type state struct {
 	Outcome                              string
 	// Found is the version the last check that reached the site read.
 	Found string
+	// Waiting is the version nestbox_update_waiting is open for.
+	Waiting string
+	// WaitingMinimum is the minimum_compatible of that version.
+	WaitingMinimum string
+	// WaitingFirst is the version to install before that version, "" for none.
+	WaitingFirst string
 	// WardenVersion is the warden version that last ran; a new one orders
 	// the idle plugin restarts.
 	WardenVersion string
@@ -286,6 +319,9 @@ type state struct {
 	Forced string
 	// Opts are the options update now gave for Forced.
 	Opts coredecl.UpdateArgs
+	// ForcedBy is who asked for Forced where that stops all services
+	// (standingBy as JSON), else "".
+	ForcedBy string
 	// Told is the switch, by its id, whose failure the user was told.
 	Told string
 }
@@ -293,7 +329,7 @@ type state struct {
 // New returns the module.
 func New(opts ...Option) *Module {
 	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{},
-		running: map[string]runningService{}, readVer: readVersion, readWords: readWords}
+		running: map[string]runningService{}, readExe: readExe}
 	for _, o := range opts {
 		o(m)
 	}
@@ -306,7 +342,7 @@ func (*Module) Name() string { return Name }
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Key(keyMode, keyTrial)
-	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, codeNameClash)
+	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, codeNameClash, codeWaiting)
 	d.Table("selfupdate_versions", "selfupdate_state")
 	d.Migration(migrations...)
 	d.Op(decl.Op{Name: opSwitchBegin, Kind: decl.Action, AnyCommand: true, Args: SwitchArgs{}, Reply: SwitchReply{},
@@ -356,7 +392,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.StatusPart(m.status))
 	c.On(core.OnUpdate(m.update))
 	c.On(core.OnKeeper(m.keeperMessage))
-	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.scheduleCheck() }))
+	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.modeChanged(); m.scheduleCheck() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.sweep() }))
 	c.On(core.OnFact(facts.FactBusy, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnFact(facts.FactService, core.Act, func(facts.Change) { m.advance() }))
@@ -376,17 +412,22 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnFact(facts.FactNetwork, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	m.newWarden()
+	if m.wasOff = m.off(); m.wasOff || m.waiting() == "" { // that version runs now, or a newer one
+		m.endWaiting()
+	}
+	m.dropStanding()
 	m.switchChanged()
 	c.At(c.Now(), core.Act, "selfupdate.first", m.chooseFirst)
 	c.At(c.Now(), core.Act, "selfupdate.repair", m.repairCheck)
 	if m.platform() { // the platform switched already: its own command wins, and the user is told
-		in := checkIn{lay: c.Layout(), clk: c.Clock(), readWords: m.readWords}
+		in := checkIn{lay: c.Layout(), clk: c.Clock(), readExe: m.readExe}
 		core.Go(c, "selfupdate.names", 0, in, func(ctx context.Context, in checkIn) ([]string, error) {
 			exe, err := os.Executable()
 			if err != nil {
 				return nil, err
 			}
-			return clashes(ctx, in, exe)
+			says, err := in.readExe(ctx, in.clk, exe)
+			return extension.Clashes(in.lay, says.Words), err
 		}, func(names []string, err error) {
 			if err != nil { // the event stays as it is
 				c.Log().WarnErr("selfupdate.names", err, "the names of nestbox's own commands could not be read")
@@ -429,15 +470,18 @@ func fromUnix(s int64) time.Time {
 func (m *Module) load() error {
 	return m.c.Tx(func(tx *store.Tx) error {
 		var lc, ls, fs, kw, ua int64
+		var waiting string
 		err := tx.QueryRow(`SELECT last_check_at, last_outcome, last_success_at, failing_since, warden_version,
 			updated_at, prev_warden, keeper_wait_since, previous_bin, forced,
-			forced_now, forced_no_trial, last_found, switch_told FROM selfupdate_state WHERE id = 1`).
+			forced_now, forced_no_trial, last_found, waiting, forced_by, switch_told FROM selfupdate_state WHERE id = 1`).
 			Scan(&lc, &m.st.Outcome, &ls, &fs, &m.st.WardenVersion, &ua, &m.st.PrevWarden, &kw, &m.st.PreviousBin, &m.st.Forced,
-				&m.st.Opts.Now, &m.st.Opts.NoTrial, &m.st.Found, &m.st.Told)
+				&m.st.Opts.Now, &m.st.Opts.NoTrial, &m.st.Found, &waiting, &m.st.ForcedBy, &m.st.Told)
 		m.st.UpdatedAt = fromUnix(ua)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		m.st.Waiting, waiting, _ = strings.Cut(waiting, " ")
+		m.st.WaitingMinimum, m.st.WaitingFirst, _ = strings.Cut(waiting, " ")
 		m.st.LastCheck, m.st.LastSuccess, m.st.FailingSince, m.st.KeeperWaitSince = fromUnix(lc), fromUnix(ls), fromUnix(fs), fromUnix(kw)
 		rows, err := tx.Query(`SELECT version, state, reason, sha256, placed_at FROM selfupdate_versions`)
 		if err != nil {
@@ -459,24 +503,26 @@ func (m *Module) load() error {
 }
 
 func (m *Module) saveState() {
+	if err := m.c.Tx(m.writeState); err != nil {
+		m.c.Log().WarnErr("selfupdate.save", err, "the update state could not be stored")
+	}
+}
+
+func (m *Module) writeState(tx *store.Tx) error {
 	s := m.st
-	err := m.c.Tx(func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT INTO selfupdate_state (id, last_check_at, last_outcome, last_success_at, failing_since,
-			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced, forced_now, forced_no_trial, last_found, switch_told)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	waiting := strings.TrimSpace(s.Waiting + " " + s.WaitingMinimum + " " + s.WaitingFirst)
+	_, err := tx.Exec(`INSERT INTO selfupdate_state (id, last_check_at, last_outcome, last_success_at, failing_since,
+			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced, forced_now, forced_no_trial, last_found, waiting,
+			forced_by, switch_told) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET last_check_at = excluded.last_check_at, last_outcome = excluded.last_outcome,
 			last_success_at = excluded.last_success_at, failing_since = excluded.failing_since,
 			warden_version = excluded.warden_version, updated_at = excluded.updated_at, prev_warden = excluded.prev_warden,
 			keeper_wait_since = excluded.keeper_wait_since, previous_bin = excluded.previous_bin, forced = excluded.forced,
 			forced_now = excluded.forced_now, forced_no_trial = excluded.forced_no_trial, last_found = excluded.last_found,
-			switch_told = excluded.switch_told`,
-			unix(s.LastCheck), s.Outcome, unix(s.LastSuccess), unix(s.FailingSince), s.WardenVersion, unix(s.UpdatedAt), s.PrevWarden,
-			unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial, s.Found, s.Told)
-		return err
-	})
-	if err != nil {
-		m.c.Log().WarnErr("selfupdate.save", err, "the update state could not be stored")
-	}
+			waiting = excluded.waiting, forced_by = excluded.forced_by, switch_told = excluded.switch_told`,
+		unix(s.LastCheck), s.Outcome, unix(s.LastSuccess), unix(s.FailingSince), s.WardenVersion, unix(s.UpdatedAt), s.PrevWarden,
+		unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial, s.Found, waiting, s.ForcedBy, s.Told)
+	return err
 }
 
 func (m *Module) saveVersion(name string) {
@@ -517,7 +563,7 @@ func (m *Module) status(b *statusdoc.Builder) {
 // A build without a release key does not check, whatever the mode says, so
 // its mode is off and its outcome no_key.
 func (m *Module) updateState() map[string]any {
-	mode, outcome := m.mode(), m.st.Outcome
+	mode, outcome := m.mode(), m.lastOutcome()
 	if m.noChecks() == noChecksKey {
 		outcome = outcomeNoKey
 	}
@@ -575,7 +621,11 @@ func (m *Module) update(r *core.UpdateRequest) {
 			map[string]any{"checking": true, "started": false})
 		return
 	}
-	r.AnswerState(Name, "nestbox", "nestbox is being checked for a new version.", map[string]any{"checking": true, "started": true})
+	text := "nestbox is being checked for a new version."
+	if m.waiting() != "" { // this command does not take it, and says so
+		text += m.waitingText()
+	}
+	r.AnswerState(Name, "nestbox", text, map[string]any{"checking": true, "started": true})
 }
 
 // noKeyWords say that a build without a release key does not check.
@@ -620,30 +670,51 @@ func (m *Module) stateWords() string {
 		return "not checked yet"
 	}
 	outcome := m.outcomeNow()
+	if outcome == outcomeWaiting {
+		if v := m.waiting(); v != "" {
+			return v + " needs all services to stop"
+		}
+		return "new version found" // no part that runs is below its minimum any more
+	}
 	if w, ok := outcomeWords[outcome]; ok {
 		return w
 	}
 	return outcome
 }
 
+// lastOutcome is what the last check found, as a code. One that found a version
+// waiting stands as outcomeNow judges it: that version may run by now.
+func (m *Module) lastOutcome() string {
+	if m.st.Outcome == outcomeWaiting {
+		return m.outcomeNow()
+	}
+	return m.st.Outcome
+}
+
 // outcomeNow is the last check's outcome as it stands by now: the version it
-// found may since have become the running one, or failed its trial. A check
-// of an earlier nestbox kept no version: it found the one that runs now.
+// found may since have become the running one, or failed its trial, which
+// leaves the one that waits for the user, if one does. A check of an earlier
+// nestbox kept no version: it found the one that runs now.
 func (m *Module) outcomeNow() string {
-	if m.st.Outcome != outcomeNew {
+	if m.st.Outcome != outcomeNew && m.st.Outcome != outcomeWaiting {
 		return m.st.Outcome
 	}
 	found := m.st.Found
 	if found == "" {
 		found = m.c.Version()
 	}
-	if releases.Compare(found, m.c.Version()) <= 0 {
-		return outcomeCurrent
-	}
-	if v := m.vers[found]; v != nil && v.State == stateBad {
+	runs := releases.Compare(found, m.c.Version()) <= 0
+	v := m.vers[found]
+	bad := v != nil && v.State == stateBad
+	switch {
+	case m.st.Outcome == outcomeNew && !runs && !bad:
+		return outcomeNew
+	case m.waiting() != "" || m.st.Outcome == outcomeWaiting && !runs && !bad:
+		return outcomeWaiting
+	case bad && !runs:
 		return outcomeBad
 	}
-	return outcomeNew
+	return outcomeCurrent
 }
 
 // outcomeWords write a check's outcome in words; the JSON keeps the codes.
@@ -664,8 +735,8 @@ func (m *Module) checkText() string {
 		return "not checked yet"
 	}
 	s := "last check " + m.st.LastCheck.Local().Format("2006-01-02 15:04")
-	if m.st.Outcome != "" {
-		s += " (" + m.st.Outcome + ")"
+	if o := m.lastOutcome(); o != "" {
+		s += " (" + o + ")"
 	}
 	return s
 }

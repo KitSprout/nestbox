@@ -258,23 +258,6 @@ func TestAVersionListedBadIsNoSwitch(t *testing.T) {
 	}
 }
 
-// The check of a new version reads its name and version only: the line may
-// go on with a switch under way.
-func TestANewVersionThatTellsOfASwitchIsStillThatVersion(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{})
-	exe := filepath.Join(t.TempDir(), "nestbox")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\necho 'nestbox 1.2.0 (1.3.0 switching, done about 14:20)'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := readVersion(t.Context(), e.Clock, exe, "1.2.0"); err != nil {
-		t.Error(err)
-	}
-	if err := readVersion(t.Context(), e.Clock, exe, "1.3.0"); err == nil {
-		t.Error("taken for another version")
-	}
-}
-
 // rolledBack has the keeper report that version v failed its trial.
 func (e *env) rolledBack(v string) {
 	e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypePendingRecords,
@@ -327,7 +310,7 @@ func TestUpdateRunsOptionsReachAWaitingUpdateWhateverTheCheckFinds(t *testing.T)
 		"an older release": func(e *env) { e.site.Publish("1.0.0", script("1.0.0")) },
 		"a bad release": func(e *env) {
 			e.site.Publish("1.2.0", script("1.2.0"))
-			e.m.setVersion("1.2.0", stateRefused, "signature", "")
+			e.site.SetAsset("1.2.0", "SHA256SUMS.sig", []byte("ed25519 0000000000000000 AAAA\n"))
 		},
 		"a check under way": func(e *env) { e.m.checking = true },
 	} {
@@ -403,17 +386,5 @@ func TestNoTrialIsWrittenAsAnyZeroTime(t *testing.T) {
 		if _, err := settings.ParseText(keyTrial, v); err == nil {
 			t.Errorf("%s is taken", v)
 		}
-	}
-}
-
-func TestTheWordsOfANewVersionAreReadFromItsVersionAsJSON(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{})
-	exe := filepath.Join(t.TempDir(), "nestbox")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n[ \"$1 $2\" = \"version --json\" ] && echo '{\"version\": \"1.2.0\", \"words\": [\"status\", \"notes\"]}'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if words, err := readWords(t.Context(), e.Clock, exe); err != nil || strings.Join(words, " ") != "status notes" {
-		t.Errorf("%v %v", words, err)
 	}
 }

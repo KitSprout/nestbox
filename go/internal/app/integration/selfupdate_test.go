@@ -86,6 +86,17 @@ func installedWith(t *testing.T, release func(site *fakerelease.NestboxSite), pr
 	return m, records
 }
 
+// runsVersion says whether the process runs the nestbox placed as version v.
+// macOS names a program by the path it was started by, which may be the link
+// bin/nestbox.
+func runsVersion(info proc.Info, v string) bool {
+	exe := info.Exe
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	return strings.HasSuffix(exe, filepath.Join(v, "nestbox"))
+}
+
 func (m *host) nestboxVersion() string {
 	doc, _, ok := m.statusJSON()
 	if !ok {
@@ -128,7 +139,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	keeper := m.systemServicePID()
 	if !eventually(func() bool {
 		info, err := proc.System().Get(keeper)
-		return err == nil && strings.HasSuffix(info.Exe, filepath.Join(newVersion, "nestbox"))
+		return err == nil && runsVersion(info, newVersion)
 	}) {
 		info, _ := proc.System().Get(keeper)
 		t.Fatalf("the system service process %d runs %q\n%s\n%s", keeper, info.Exe, m.systemServiceOutput(),
@@ -149,7 +160,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 		l, _ := os.Readlink(m.data("bin", "nestbox"))
 		t.Fatalf("bin/nestbox never moved to the new version: %q\n%s", l, m.logLines("keeper.", "selfupdate"))
 	}
-	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !strings.HasSuffix(info.Exe, filepath.Join(newVersion, "nestbox")) {
+	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !runsVersion(info, newVersion) {
 		t.Fatalf("the system service no longer runs the new version after the move: %v %q", err, info.Exe)
 	}
 	m.stopSystemService()
@@ -343,7 +354,7 @@ func TestAfterAnInstallOverAnOlderVersionEveryServiceRunsTheNewOne(t *testing.T)
 // stopped, and an event says so.
 func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 	scenario(t)
-	broken := []byte("#!/bin/sh\ncase \"$1\" in version) echo \"nestbox " + newVersion + "\" ;; *) exit 1 ;; esac\n")
+	broken := []byte("#!/bin/sh\ncase \"$1\" in version) echo '{\"version\":\"" + newVersion + "\"}' ;; *) exit 1 ;; esac\n")
 	m, records := installed(t, func(s *fakerelease.NestboxSite) { s.Publish(newVersion, broken) })
 	first := m.services(records)
 	if len(first) != 1 {

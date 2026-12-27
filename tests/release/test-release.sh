@@ -216,16 +216,30 @@ echo "== release-build.sh and check-release.sh (one cross-build)"
 out="$tmp/out-1.2.3"
 expect_fail "release-build.sh: no argument" "usage" $rb
 expect_fail "release-build.sh: v1.2.3" "X.Y.Z" $rb v1.2.3 "$out"
+# The check refuses the executables' former names; everything else is tried
+# with them all the same.
+export NESTBOX_RELEASE_FORMER_NAMES=1
 expect_ok "release-build.sh 1.2.3" $rb 1.2.3 "$out"
-[ "$(wc -l <"$out/SHA256SUMS" | tr -d ' ')" = 4 ] && ok "SHA256SUMS has four lines" || bad "SHA256SUMS: $(cat "$out/SHA256SUMS")"
+[ "$(wc -l <"$out/SHA256SUMS" | tr -d ' ')" = 5 ] && ok "SHA256SUMS has five lines" || bad "SHA256SUMS: $(cat "$out/SHA256SUMS")"
+[ "$(awk 'END { print $2 }' "$out/SHA256SUMS")" = release.json ] && ok "release.json's line follows the executables'" || bad "SHA256SUMS: $(cat "$out/SHA256SUMS")"
 awk 'NF != 2 || $2 ~ /\// { exit 1 }' "$out/SHA256SUMS" && ok "SHA256SUMS names carry no path" || bad "SHA256SUMS: $(cat "$out/SHA256SUMS")"
 (cd "$out" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1) && ok "SHA256SUMS matches the binaries" || bad "SHA256SUMS does not match"
-[ "$(ls "$out" | wc -l | tr -d ' ')" = 5 ] && ok "out holds the four binaries and SHA256SUMS" || bad "out holds $(ls "$out" | tr '\n' ' ')"
+[ "$(ls "$out" | wc -l | tr -d ' ')" = 6 ] && ok "out holds the four binaries, release.json and SHA256SUMS" || bad "out holds $(ls "$out" | tr '\n' ' ')"
+grep -qF '"version": "1.2.3"' "$out/release.json" 2>/dev/null && ok "release.json is of 1.2.3" || bad "release.json: $(cat "$out/release.json" 2>&1)"
 [ -z "$(git status --porcelain)" ] && ok "the build changed nothing in the tree" || bad "tree changed: $(git status --porcelain | head -3)"
+mkdir "$tmp/nohash"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/nohash/sha256sum"
+cp "$tmp/nohash/sha256sum" "$tmp/nohash/shasum"
+chmod 755 "$tmp/nohash/sha256sum" "$tmp/nohash/shasum"
+expect_fail "release-build.sh: a hash command that fails" "SHA-256 of nestbox-darwin-amd64 could not be computed" \
+	env PATH="$tmp/nohash:$PATH" $rb 1.2.3 "$tmp/out-nohash"
+rm -rf "$tmp/out-nohash"
 
 chk="sh scripts/check-release.sh"
 head=$(git rev-parse HEAD)
 expect_ok "check-release.sh accepts the build" $chk "$out" 1.2.3 "$head"
+expect_fail "check-release.sh: the executables' former names" "the names nestbox_1.2.3_<os>_<arch> are missing" \
+	env -u NESTBOX_RELEASE_FORMER_NAMES $chk "$out" 1.2.3 "$head"
 expect_fail "check-release.sh: another version" "prints" $chk "$out" 1.2.4 "$head"
 expect_fail "check-release.sh: another commit" "commit" $chk "$out" 1.2.3 0000000000000000000000000000000000000000
 cp -R "$out" "$tmp/o2"
@@ -240,7 +254,23 @@ chmod 755 "$tmp/o2/nestbox-linux-arm64"
 case $(uname -m) in x86_64 | amd64) harch=amd64 ;; *) harch=arm64 ;; esac
 hbin="$tmp/o2/nestbox-$(uname -s | tr 'A-Z' 'a-z')-$harch"
 (cd go && go build -buildvcs=true -ldflags "-X nestbox/internal/app.version=1.2.3 -X nestbox/internal/app.testBuild=1" -o "$hbin" .)
+chmod 755 "$hbin" # whatever the umask
 expect_fail "check-release.sh: the tests' own build" "test switch" $chk "$tmp/o2" 1.2.3 "$head"
+rm -rf "$tmp/o2"
+cp -R "$out" "$tmp/o2"
+rm -f "$tmp/o2/release.json"
+expect_fail "check-release.sh: no release.json" "release.json" $chk "$tmp/o2" 1.2.3 "$head"
+sed 's/"version": "1.2.3"/"version": "1.2.4"/' "$out/release.json" >"$tmp/o2/release.json"
+expect_fail "check-release.sh: release.json of another version" "is of version" $chk "$tmp/o2" 1.2.3 "$head"
+sed 's/"database": 2/"database": 1/' "$out/release.json" >"$tmp/o2/release.json"
+expect_fail "check-release.sh: release.json the program does not declare" "not what the program at this commit declares" $chk "$tmp/o2" 1.2.3 "$head"
+cp "$out/release.json" "$tmp/o2/release.json"
+cp "$tmp/o2/nestbox-linux-amd64" "$tmp/o2/nestbox-linux-riscv64"
+expect_fail "check-release.sh: an executable release.json does not name" "does not name" $chk "$tmp/o2" 1.2.3 "$head"
+rm -rf "$tmp/o2" && cp -Rp "$out" "$tmp/o2"
+mv "$tmp/o2/nestbox-darwin-arm64" "$tmp/o2/swap" && mv "$tmp/o2/nestbox-darwin-amd64" "$tmp/o2/nestbox-darwin-arm64" &&
+	mv "$tmp/o2/swap" "$tmp/o2/nestbox-darwin-amd64"
+expect_fail "check-release.sh: two executables under each other's names" "it was built for" $chk "$tmp/o2" 1.2.3 "$head"
 rm -rf "$tmp/o2"
 echo '// changed after the build' >>go/main.go
 git commit -q -am "a later commit"
@@ -261,7 +291,8 @@ grep -q 'release create v1.2.3 .*--draft' "$GH_STUB/log" && ok "created as a dra
 [ "$(cat "$d/notes")" = "Nestbox v1.2.3, built by the release workflow from $c1." ] && ok "a one-line note without a notes file" || bad "notes $(cat "$d/notes")"
 [ "$(cat "$d/draft")" = false ] && ok "published" || bad "still a draft"
 [ "$(cat "$GH_STUB/latest" 2>/dev/null)" = v1.2.3 ] && ok "marked latest" || bad "not latest"
-[ "$(ls "$d/assets" | wc -l | tr -d ' ')" = 6 ] && ok "six assets" || bad "assets: $(ls "$d/assets" | tr '\n' ' ')"
+[ "$(ls "$d/assets" | wc -l | tr -d ' ')" = 7 ] && ok "seven assets" || bad "assets: $(ls "$d/assets" | tr '\n' ' ')"
+cmp -s "$d/assets/release.json" "$out/release.json" && ok "release.json is uploaded" || bad "release.json not uploaded"
 [ "$(cat "$GH_STUB/tags/v1.2.3")" = "$c1" ] && ok "the tag names the commit" || bad "tag $(cat "$GH_STUB/tags/v1.2.3")"
 expect_fail "publish 1.2.3 again: already published" "published" $rp 1.2.3 "$c1" "$out"
 

@@ -607,9 +607,33 @@
     "en": "The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update run' to try again.",
     "to": "切換到 Nestbox <version> 時在 <stage> 階段失敗（<code>）；已恢復執行先前的版本：請先確認磁碟的可用空間，再執行 'nestbox update run' 重試。"
   },
+  "nestbox_update_waiting/doc": {
+    "en": "A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where the new version does not convert this host's data, the event names the version to install first. It closes once that version or a newer one runs, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits.",
+    "to": "有新版 Nestbox，但必須停止所有服務才能切換過去，所以 Nestbox 不會自行切換，也不會下載它的執行檔；比它低、不需要停止服務的版本仍會照常更新。新版不會轉換這台主機的資料時，事件會寫出必須先安裝的版本。事件會在下列情況關閉：這個版本或更新的版本開始執行；之後的檢查不再找到它；造成必須停止服務的較舊部分已重新啟動，換到使用中的版本，這時下一次檢查會在服務繼續執行的情況下更新到新版。關閉 update.nestbox 時，事件也會關閉；重新開啟後，如果新版仍在等待，下一次檢查會再次開啟事件。"
+  },
+  "nestbox_update_waiting/messages/1": {
+    "en": "nestbox <version> is available and needs all services to stop briefly: download nestbox <version> and run its 'install'.",
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止：請下載 Nestbox <version>，並執行它的 'install'。"
+  },
+  "nestbox_update_waiting/messages/2": {
+    "en": "nestbox <version> is available and needs all services to stop briefly: download nestbox <version> and run its 'install'. Extensions that do not run on it rest until they are updated; install names them.",
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止：請下載 Nestbox <version>，並執行它的 'install'。無法在新版上執行的擴充功能會暫停，直到更新為止；install 會列出這些擴充功能。"
+  },
+  "nestbox_update_waiting/messages/3": {
+    "en": "nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first.",
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而且它不會轉換這台主機的資料：請先從 <address> 下載 Nestbox <first>，並執行它的 'install'。"
+  },
+  "nestbox_update_waiting/messages/4": {
+    "en": "nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it rest until they are updated; install names them.",
+    "to": "Nestbox <version> 已推出，更新時所有服務需要短暫停止，而且它不會轉換這台主機的資料：請先從 <address> 下載 Nestbox <first>，並執行它的 'install'。無法在該版本上執行的擴充功能會暫停，直到更新為止；install 會列出這些擴充功能。"
+  },
+  "nestbox_update_waiting/status": {
+    "en": "<version> needs all services to stop",
+    "to": "<version> 需要停止所有服務"
+  },
   "nestbox_update_refused/doc": {
-    "en": "A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays.",
-    "to": "某個 Nestbox 版本沒有通過驗證（簽章、檢查碼、大小或版本），所以沒有採用；每個版本只記錄一次，使用中的版本不變。"
+    "en": "A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used, and the version in use stays. It is recorded once for each release and reason, and once more when another version of nestbox reads the release.",
+    "to": "某個 Nestbox 版本沒有通過驗證（簽章、檢查碼、大小、版本或 release.json），所以沒有採用，使用中的版本不變。每個版本的每種原因只記錄一次；換成另一版 Nestbox 讀取同一個版本時，會再記錄一次。"
   },
   "nestbox_update_refused/messages/1": {
     "en": "nestbox <version> was not used (<reason>).",
