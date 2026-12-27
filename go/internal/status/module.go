@@ -17,7 +17,6 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
-	"nestbox/internal/logx"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
@@ -170,7 +169,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Help:  "List the open events with their ids, newest first; --all adds the closed ones and the records.",
 			Flags: []decl.Flag{{Name: "all", Doc: "include closed events and records"}},
 			List: &decl.List{Rows: "events", Limit: eventsCut, CutWith: []string{"all"}, Key: "id",
-				Empty: "No open events.", Footer: "When done: nestbox events ack <id>", FooterWhen: map[string]string{"kind": "action", "state": "open"},
+				Empty: "No open events.", Footer: decl.Hint{Text: "When done: {do}", Command: "events ack", Args: []decl.HintArg{{Name: "id", Value: "<id>"}}}, FooterWhen: map[string]string{"kind": "action", "state": "open"},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "CODE", Field: "code"}, {Head: "FOLDER", Field: "folder", Key: true},
 					{Head: "STATE", Field: "state", Words: map[string]string{"resolved": "closed", "": "record"}},
 					{Head: "CREATED", Field: "started_at", Time: true}, {Head: "MESSAGE", Field: "text", Sentence: true}}}},
@@ -250,10 +249,6 @@ func replyStatus(c core.Core, call *core.Call) {
 		whole.PendingChanges = 0
 	}
 	switch {
-	case call.Tool != "" && a.Verbose:
-		call.Reply(Text(shown, time.Local, whole.PendingChanges))
-	case call.Tool != "":
-		call.Reply(BuildDefault(doc, time.Local, folder, waiting).Text())
 	case a.Verbose:
 		call.Reply(whole)
 	default:
@@ -298,10 +293,7 @@ func listEvents(c core.Core, call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	if call.Tool != "" && a.Limit != nil && *a.Limit < 1 {
-		call.FailErr(logx.Code(fmt.Errorf("limit: must be at least 1"), api.CodeBadArgs))
-		return
-	}
+
 	evs, err := c.Events().List(context.Background(), a.All)
 	if err != nil {
 		call.FailErr(err)
@@ -310,24 +302,7 @@ func listEvents(c core.Core, call *core.Call) {
 	// Newest first, with or without the closed ones and the records.
 	items := itemsNewestFirst(evs)
 	_ = c.Tx(func(tx *store.Tx) error { withAddresses(items, core.SessionAddresses(c, tx)); return nil })
-	if call.Tool != "" {
-		text, more := EventsText(items, time.Local)+ackLine(items), 0
-		if a.All {
-			limit := eventsCut
-			if a.Limit != nil {
-				limit = *a.Limit
-			}
-			if limit > 0 && len(items) > limit {
-				more = len(items) - limit
-				text = EventsText(items[:limit], time.Local) + ackLine(items[:limit])
-			}
-		}
-		if more > 0 {
-			text += fmt.Sprintf("... %d more (a larger limit shows more)\n", more)
-		}
-		call.Reply(text)
-		return
-	}
+
 	call.Reply(EventsReply{Events: items})
 }
 
@@ -442,17 +417,4 @@ func (w *writer) record(d Doc) {
 		short := str(f["short"])
 		note("folder "+short, short, str(f["state"]), "scope", "folder")
 	}
-}
-
-// ackLine ends a list of events for a session with how to acknowledge
-// one; a list with no open action event has none.
-func ackLine(items []EventItem) string {
-	open := false
-	for _, e := range items {
-		open = open || e.Kind == "action" && e.State == "open"
-	}
-	if !open {
-		return ""
-	}
-	return "Acknowledge an event with the tool " + ToolEventAck + " and its id.\n"
 }

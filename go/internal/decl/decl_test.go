@@ -275,6 +275,7 @@ func TestCheckFindsCommandOptionsAndListsThatBreakTheSharedRules(t *testing.T) {
 // verbatimOut is an Out that keeps what was written verbatim.
 type verbatimOut struct{ text string }
 
+func (o *verbatimOut) Do(Hint)                                        {}
 func (o *verbatimOut) Heading(string)                                 {}
 func (o *verbatimOut) Line(int, int, string)                          {}
 func (o *verbatimOut) Detail(int, int, string)                        {}

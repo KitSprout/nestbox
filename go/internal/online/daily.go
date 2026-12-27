@@ -4,14 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
@@ -527,21 +525,14 @@ func (m *Module) historyOp(call *core.Call) {
 		}
 		where, args = append(where, "day_start <= ?"), append(args, t.UnixMilli())
 	}
-	// A session's tool call is cut at the default; a command gets every
-	// row and the command line cuts it.
-	limit := coredecl.ListRows
-	switch {
-	case a.Limit == nil && call.Tool == "":
-		limit = 0
-	case a.Limit == nil:
-	case call.Tool != "" && (*a.Limit < 1 || *a.Limit > coredecl.ListMaxRows):
-		badArgs(call, "limit: must be from 1 to %d", coredecl.ListMaxRows)
-		return
-	case *a.Limit < 0:
+	// The limit is the cut that is asked for; without one, or 0, every row.
+	limit := 0
+	if a.Limit != nil {
+		limit = *a.Limit
+	}
+	if limit < 0 {
 		badArgs(call, "limit: must be 0 or more")
 		return
-	default:
-		limit = *a.Limit // 0: no cap
 	}
 	m.settleAll() // today's row is up to date
 	rep := HistoryReply{Schema: historySchema, Host: m.c.Host(), Days: []DayRow{}, Recording: m.recordingState()}
@@ -562,10 +553,6 @@ func (m *Module) historyOp(call *core.Call) {
 		return
 	}
 	rep.Truncated = limit > 0 && rep.Total > len(rep.Days)
-	if call.Tool != "" {
-		call.Reply(historyText(rep))
-		return
-	}
 	call.Reply(rep)
 }
 
@@ -600,29 +587,6 @@ func (m *Module) recordingState() Recording {
 		r.Retention = textfmt.Duration(ret.V)
 	}
 	return r
-}
-
-// historyText is the daily record as plain text, for a tool call: a table of
-// the days, and a line when more match than are shown.
-func historyText(r HistoryReply) string {
-	var b strings.Builder
-	out := textfmt.New(&b, textfmt.Plain, 0)
-	if len(r.Days) == 0 {
-		out.Line(0, 0, recordingLine(r.Recording))
-		out.Line(0, 0, "No daily record matches.")
-		return b.String()
-	}
-	out.Line(0, 0, recordingLine(r.Recording))
-	rows := make([][]string, len(r.Days))
-	for i, d := range r.Days {
-		rows[i] = []string{d.Day, d.Folder, strconv.Itoa(d.Restarts), strconv.Itoa(d.UnplannedRestarts),
-			secondsText(d.OfflineSeconds), secondsText(d.UnobservedSeconds), strings.Join(d.Versions, ", ")}
-	}
-	out.Grid([]string{"DAY", "FOLDER", "RESTARTS", "UNPLANNED", "OFFLINE", "UNOBSERVED", "VERSIONS"}, rows)
-	if r.Truncated {
-		out.Line(0, 0, fmt.Sprintf("... %d more (raise limit, up to %d)", r.Total-len(r.Days), coredecl.ListMaxRows))
-	}
-	return b.String()
 }
 
 // recordingLine says whether the record is kept, as the reply's recording

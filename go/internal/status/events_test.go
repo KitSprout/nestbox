@@ -110,7 +110,7 @@ func TestTheEventsOfAllAreNewestFirstAndRecordsShowNoClosingMark(t *testing.T) {
 	if len(all) != 3 || all[0].Code != "note_taken" || all[2].Code != "setup_done" {
 		t.Fatalf("order: %+v", all)
 	}
-	text := status.EventsText(all, time.UTC)
+	text := toolText(t, h, "events_list", map[string]bool{"all": true})
 	if strings.Contains(text, "[ ") || strings.Contains(text, "resolved") {
 		t.Errorf("a record carries a state mark:\n%s", text)
 	}
@@ -162,16 +162,16 @@ func TestAnOpenEventIsMarkedHandledByTheTerminalOrByASessionAndWhoIsRecorded(t *
 
 func TestTheEventsToolListsOpenEventsAsText(t *testing.T) {
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}})
-	if got := toolText(t, h, status.ToolEvents, nil); got != "No events.\n" {
+	if got := toolText(t, h, status.ToolEvents, nil); got != "No open events.\n" {
 		t.Fatalf("%q", got)
 	}
 	ev.c.Emit(codeDown, eventOf("web"))
 	h.Settle()
 	got := toolText(t, h, status.ToolEvents, map[string]bool{"all": true})
-	if !strings.HasSuffix(got, "Acknowledge an event with the tool events_ack and its id.\n") {
+	if !strings.HasSuffix(got, "\n\nWhen done: events_ack with id evt-1\n") {
 		t.Fatalf("the list does not end with how to acknowledge: %q", got)
 	}
-	if !strings.HasPrefix(got, "evt-1 needs you (folder_down, box/web, since ") || !strings.Contains(got, "10 minutes: look at its log") {
+	if !strings.HasPrefix(got, "ID  CODE  FOLDER  STATE  CREATED  MESSAGE\nevt-1  folder_down  web  open  ") || !strings.Contains(got, "10 minutes: look at its log") {
 		t.Fatalf("%q", got)
 	}
 }
@@ -238,15 +238,15 @@ func TestTheEventsToolWithAllShowsThirtyRowsUnlessALimitSaysOtherwise(t *testing
 	}
 	h.Settle()
 	got := toolText(t, h, status.ToolEvents, map[string]any{"all": true})
-	if n := strings.Count(got, "needs you ("); n != 30 || !strings.Contains(got, "5 more") {
+	if n := strings.Count(got, "  folder_down  "); n != 30 || !strings.Contains(got, "5 more") {
 		t.Fatalf("%d rows:\n%s", n, got)
 	}
 	got = toolText(t, h, status.ToolEvents, map[string]any{"all": true, "limit": 33})
-	if n := strings.Count(got, "needs you ("); n != 33 {
+	if n := strings.Count(got, "  folder_down  "); n != 33 {
 		t.Fatalf("limit 33 gave %d rows", n)
 	}
 	got = toolText(t, h, status.ToolEvents, map[string]any{"all": true, "limit": 100})
-	if n := strings.Count(got, "needs you ("); n != 35 {
+	if n := strings.Count(got, "  folder_down  "); n != 35 {
 		t.Fatalf("limit 100 gave %d rows", n)
 	}
 	for _, bad := range []int{0, -3} {
@@ -264,7 +264,7 @@ func TestAnEventIsAckedByItsEvtNameOrItsNumberAndTheListEndsWithTheAckLineOnlyFo
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}})
 	ev.c.Emit(codeDown, eventOf("web"))
 	h.Settle()
-	if got := toolText(t, h, status.ToolEvents, nil); !strings.Contains(got, "evt-1 ") || !strings.HasSuffix(got, "and its id.\n") {
+	if got := toolText(t, h, status.ToolEvents, nil); !strings.Contains(got, "evt-1 ") || !strings.HasSuffix(got, "\nWhen done: events_ack with id evt-1\n") {
 		t.Fatalf("open: %q", got)
 	}
 	for _, id := range []string{"evt-1", "1"} {
@@ -276,7 +276,7 @@ func TestAnEventIsAckedByItsEvtNameOrItsNumberAndTheListEndsWithTheAckLineOnlyFo
 	if r := h.Call(coretest.Terminal(), true, status.OpEventAck, status.AckArgs{ID: 1}); !r.OK {
 		t.Fatalf("ack: %+v", r)
 	}
-	if got := toolText(t, h, status.ToolEvents, map[string]bool{"all": true}); strings.Contains(got, "Acknowledge") {
+	if got := toolText(t, h, status.ToolEvents, map[string]bool{"all": true}); strings.Contains(got, "When done") {
 		t.Errorf("nothing is open, yet: %q", got)
 	}
 	r := h.Call(coretest.Terminal(), true, status.OpEventAck, status.AckArgs{ID: 99})
@@ -331,12 +331,12 @@ func TestAnEventMarkedHandledByASessionNamesItByItsAddress(t *testing.T) {
 	if len(all) != 1 || all[0].MarkedBy != "session abc in web" || all[0].MarkedByAddress != "box/web/1" {
 		t.Fatalf("events %+v", all)
 	}
-	if text := status.EventsText(all, time.UTC); !strings.Contains(text, " by box/web/1]") {
-		t.Errorf("text:\n%s", text)
+	var got struct {
+		Rows []struct {
+			MarkedBy string `json:"marked_by"`
+		}
 	}
-	// Without a known address the recorded name stays.
-	all[0].MarkedByAddress = ""
-	if text := status.EventsText(all, time.UTC); !strings.Contains(text, " by session abc in web]") {
-		t.Errorf("text:\n%s", text)
+	if err := json.Unmarshal(h.Public(status.OpEvents, status.EventsArgs{All: true}, false), &got); err != nil || got.Rows[0].MarkedBy != "box/web/1" {
+		t.Errorf("%v %+v", err, got)
 	}
 }

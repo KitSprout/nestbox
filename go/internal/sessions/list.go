@@ -9,19 +9,15 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/ccsettings"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
-	"nestbox/internal/sessions/history"
 	"nestbox/internal/store"
-	"nestbox/internal/textfmt"
 )
 
 // activity is what the session does as listed: unknown until the
@@ -74,15 +70,6 @@ func (m *Module) queryOf(call *core.Call, a ListArgs) (query, error) {
 	if q.one != "" {
 		q.search = false // an address or id names one session
 		return q, nil
-	}
-	if call.Tool != "" {
-		q.limit = a.Limit
-		if q.limit == 0 && q.search {
-			q.limit = searchRows
-		}
-		if q.limit < 0 || a.Limit > coredecl.ListMaxRows {
-			return q, fmt.Errorf("limit: must be from 1 to %d", coredecl.ListMaxRows)
-		}
 	}
 	if !q.search {
 		return q, nil
@@ -369,9 +356,6 @@ func (m *Module) listAnswer(call *core.Call, q query, cands []cand, read map[str
 		}
 		rep.Sessions = append(rep.Sessions, e)
 	}
-	if call.Tool != "" {
-		return listText(rep)
-	}
 	return rep
 }
 
@@ -513,37 +497,6 @@ func (m *Module) identity(folder, id string, cv *session, out whoamiOut) Identit
 		}
 	}
 	return ident
-}
-
-// listText is the list as a session's tool call gets it.
-func listText(r ListReply) string {
-	if len(r.Sessions) == 0 {
-		return "No sessions.\n"
-	}
-	var b strings.Builder
-	for _, e := range r.Sessions {
-		addr := e.Address
-		if addr == "" {
-			addr = "-"
-		}
-		fmt.Fprintf(&b, "%s  %s  %s  %s  %s", addr, e.Folder, e.State, e.Activity, e.ID)
-		if !e.LastSignalAt.IsZero() {
-			fmt.Fprintf(&b, "  last signal %s", e.LastSignalAt.Local().Format("2006-01-02 15:04"))
-		}
-		if c := e.Context; c != nil && c.Percent == nil && c.WindowSource == ccsettings.WindowUnknown {
-			fmt.Fprintf(&b, "  context %s (unknown window)", textfmt.Count(c.UsedTokens))
-		} else if c != nil {
-			b.WriteString("  context " + history.ContextText(c))
-		}
-		if e.Title != "" {
-			fmt.Fprintf(&b, "  %q", e.Title)
-		}
-		b.WriteString("\n")
-	}
-	if r.Truncated {
-		fmt.Fprintf(&b, "%d of %d shown; narrow the search or raise the limit.\n", len(r.Sessions), r.Total)
-	}
-	return b.String()
 }
 
 // statusEntry is one session in a folder's status.

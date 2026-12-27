@@ -44,13 +44,6 @@ func runText(r runRecord, home string) string {
 	return "The backup did not finish: " + r.Message
 }
 
-// stateText is nestbox backup as plain text.
-func stateText(r StateReply, home string) string {
-	var b strings.Builder
-	textfmt.New(&b, textfmt.Plain, 0).Fields(stateRows(r, home))
-	return b.String()
-}
-
 // stateRows are nestbox backup's Label: value lines.
 func stateRows(r StateReply, home string) [][2]string {
 	if r.Destination == "" {

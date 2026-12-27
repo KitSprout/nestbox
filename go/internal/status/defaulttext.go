@@ -136,10 +136,11 @@ func (v DefaultView) Write(out decl.Out) {
 		out.Blank()
 		out.GridKeys(v.EventHead, v.Events, 0)
 	}
-	for _, l := range []string{v.ToDo, v.Changes} {
-		if l != "" {
-			out.Hint(l)
-		}
+	if v.ToDo != "" {
+		out.Do(decl.Hint{Text: "What to do: {do}", Command: "events"})
+	}
+	if v.Changes != "" {
+		out.Hint(v.Changes)
 	}
 }
 

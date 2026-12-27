@@ -112,10 +112,10 @@ func renderFolder(s *Shown, out decl.Out) {
 			out.Line(0, 2, l)
 		}
 	}
-	more := "run 'nestbox settings --folder " + s.Folder + " --effective' to list every key and rule with its file."
+	more := decl.Hint{Text: "Run {do} to list every key and rule with its file.", Command: "settings",
+		Args: []decl.HintArg{{Name: "folder", Value: s.Folder, Flag: true}, {Name: "effective", Flag: true}}}
 	if s.OtherKeys > 0 {
-		out.Hint(strconv.Itoa(s.OtherKeys) + " " + values.Plural(s.OtherKeys, "other key", "other keys") + "; " + more)
-		return
+		more.Text = strconv.Itoa(s.OtherKeys) + " " + values.Plural(s.OtherKeys, "other key", "other keys") + "; r" + more.Text[1:]
 	}
-	out.Hint("R" + more[1:])
+	out.Do(more)
 }

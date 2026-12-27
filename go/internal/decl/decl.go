@@ -188,8 +188,12 @@ type Tool struct {
 	Op          string // the operation it calls, which has the tool's name
 	// Command is the command that does the same, from which the tool has its
 	// name (ToolName); Alone says instead why no command does.
-	Command   string
-	Alone     string
+	Command string
+	Alone   string
+	// Render is the text of a tool without a command: what is true now, with
+	// whatever a next call takes, each whole. One with a command answers in the
+	// text of that.
+	Render    func(reply json.RawMessage, out Out) error
 	Schema    json.RawMessage
 	Confirm   ToolConfirm
 	EntryOnly bool   // listed only in the entry's sessions
@@ -322,10 +326,11 @@ type List struct {
 	// EmptyBecause are lines printed instead of Empty when there is no row
 	// and a member of the reply says why: the first that holds wins.
 	EmptyBecause []EmptyReason
-	// Footer is a line printed under the table, in the text form only; ""
-	// prints none. "<id>" in it stands for the key of the first row it
-	// applies to, so the line names one a reader can type back.
-	Footer string
+	// Footer is a line printed under the table, in the text form only; one
+	// without a text prints none. "<id>" in its text or its arguments stands for
+	// the key of the first row it applies to, so the line names one a reader can
+	// hand back.
+	Footer Hint
 	// FooterWhen, when set, shows the Footer only when a listed row holds
 	// all of these members with these values.
 	FooterWhen map[string]string
@@ -383,6 +388,9 @@ type Out interface {
 	// Hint is a line that names a command to run next; it goes to standard
 	// error, after one empty line when the output printed something before.
 	Hint(text string)
+	// Do is Hint for a line that is declared as a command and its arguments: a
+	// session is given the tool that does the same.
+	Do(h Hint)
 	// Notice is a line that is not the answer, as an empty list's line; it
 	// goes to standard error.
 	Notice(text string)

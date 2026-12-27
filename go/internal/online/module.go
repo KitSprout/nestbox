@@ -1775,10 +1775,6 @@ func askedBy(call *core.Call) string {
 }
 
 func (m *Module) reply(call *core.Call, r RestartReply) {
-	if call.Tool != "" {
-		call.Reply(r.Text())
-		return
-	}
 	call.Reply(r)
 }
 

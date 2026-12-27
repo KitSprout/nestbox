@@ -12,7 +12,6 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
-	"nestbox/internal/textfmt"
 )
 
 // Display headings of the Claude Code settings; a key nestbox does not know is
@@ -195,9 +194,6 @@ func (rd *Reader) Show(call *core.Call) {
 		return
 	}
 	short := a.Folder
-	if short == "" && call.Caller.Folder != "" {
-		short = call.Caller.Folder
-	}
 	host := short == "" && !a.Effective
 	if short == "" {
 		short = core.EntryFolder
@@ -211,25 +207,6 @@ func (rd *Reader) Show(call *core.Call) {
 	}
 	if err != nil {
 		call.FailErr(err)
-		return
-	}
-	if call.Tool != "" && !a.JSON {
-		var b strings.Builder
-		if err := Render(mustJSON(out), textfmt.New(&b, textfmt.Plain, 0)); err != nil {
-			call.FailErr(err)
-			return
-		}
-		call.Reply(b.String())
-		return
-	}
-	if call.Tool != "" {
-		c, _ := decl.CommandNamed(rd.c.Declarations(), CommandName)
-		laid, err := c.Lay(mustJSON(out), rd.c.Host(), decl.Pick{Verbose: true})
-		if err != nil {
-			call.FailErr(err)
-			return
-		}
-		call.Reply(laid)
 		return
 	}
 	call.Reply(out)
@@ -280,12 +257,6 @@ func (rd *Reader) noteOf(key string) string {
 		return "not in effect: this build has no release key"
 	}
 	return ""
-}
-
-// mustJSON is the JSON of a reply that is made of plain values.
-func mustJSON(v any) json.RawMessage {
-	b, _ := json.Marshal(v)
-	return b
 }
 
 func (rd *Reader) shown(short string, effective bool) (Shown, error) {

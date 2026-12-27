@@ -272,42 +272,7 @@ func (s *service) targetsOp(call *core.Call) {
 			}
 		}
 	}
-	if call.Tool == "" {
-		call.Reply(out)
-		return
-	}
-	call.Reply(targetsText(out))
-}
-
-// targetsText is the list of targets as a tool gives it.
-func targetsText(t TargetsReply) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "This host (%s), its folders:", t.Host)
-	for _, r := range t.Rows {
-		if r.Kind == kindFolder {
-			b.WriteString(" " + r.Target)
-		}
-	}
-	b.WriteString("\n")
-	for _, c := range t.Extensions {
-		fmt.Fprintf(&b, "People through %s (%s):\n", c.Name, c.State)
-		n := 0
-		for _, r := range t.Rows {
-			if r.Via == nil || *r.Via != c.Name {
-				continue
-			}
-			n++
-			if r.Title != nil {
-				fmt.Fprintf(&b, "  %s (%s)\n", r.Target, *r.Title)
-			} else {
-				fmt.Fprintf(&b, "  %s\n", r.Target)
-			}
-		}
-		if n == 0 {
-			b.WriteString("  none registered\n")
-		}
-	}
-	return b.String()
+	call.Reply(out)
 }
 
 // Person is who wrote a message from elsewhere, as the inbox extension that

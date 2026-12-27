@@ -460,15 +460,13 @@ func TestAToolCallGetsFiftyRowsByDefaultAndACommandGetsEveryRow(t *testing.T) {
 	}
 	var text string
 	f.h.Decode(f.h.Tool(core.EntryFolder, "c1", ToolHistory, map[string]any{"folder": "seed"}), &text)
-	if n := strings.Count(text, "seed"); n != coredecl.ListRows || !strings.Contains(text, "... 10 more (raise limit, up to 500)") {
+	if n := strings.Count(text, "seed"); n != coredecl.ListRows || !strings.Contains(text, "... 10 more (limit takes up to 500)") {
 		t.Fatalf("a tool call: %d rows\n%s", n, text)
 	}
 	if strings.Contains(text, "limit 0") {
 		t.Fatalf("a tool is not told to give a limit of 0:\n%s", text)
 	}
-	if !strings.Contains(text, "Recording is") {
-		t.Fatalf("the tool's text carries the recording state:\n%s", text)
-	}
+
 	if rep := f.history(HistoryArgs{Folder: "seed", Limit: ptr(5)}); len(rep.Days) != 5 || !rep.Truncated || rep.Total != 60 {
 		t.Fatalf("limit 5: %d rows, truncated %v, total %d", len(rep.Days), rep.Truncated, rep.Total)
 	}

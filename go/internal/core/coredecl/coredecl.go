@@ -228,7 +228,7 @@ var proposeSchema = json.RawMessage(`{"type":"object","properties":{"kind":{"typ
 	`"content":{"type":"object","description":"` + contentFields() + `"}},"required":["kind","content"]}`)
 
 var tools = []decl.Tool{
-	{Name: ToolPropose, Op: OpPropose, Alone: "each kind of change has a command of its own", Confirm: decl.Propose, EntryOnly: true, Group: "changes",
+	{Name: ToolPropose, Op: OpPropose, Render: change.RenderProposed, Alone: "each kind of change has a command of its own", Confirm: decl.Propose, EntryOnly: true, Group: "changes",
 		Description: "Propose a nestbox change, or apply one that needs no confirmation.",
 		Schema:      proposeSchema, Kinds: changeKinds},
 	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, EntryOnly: true, Group: "changes",
@@ -261,7 +261,7 @@ var commands = []decl.Command{
 		Help:  "List the changes waiting for your answer; --all adds the others with their state, newest first.",
 		Flags: []decl.Flag{{Name: "all", Doc: "include the changes that are not pending"}},
 		List: &decl.List{Rows: "changes", Limit: 30, Empty: "No pending changes.", EmptyFiltered: "No changes are recorded.",
-			Footer:     "To answer one: nestbox changes confirm <id>",
+			Footer:     decl.Hint{Text: "To answer one: {do}", Command: "changes confirm", Args: []decl.HintArg{{Name: "id", Value: "<id>"}}},
 			FooterWhen: map[string]string{"state": "pending"},
 			Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"}, {Head: "FOLDER", Field: "folder"},
 				{Head: "DESCRIPTION", Field: "what", Sentence: true, Note: "reverted_by", NoteLabel: "reverted by"},
@@ -278,7 +278,7 @@ var commands = []decl.Command{
 		},
 		Details:  "Any answer but yes leaves the change pending; `nestbox changes reject` ends it.",
 		Synopsis: "nestbox changes confirm <id>", Kind: decl.CommandConfirm, Op: OpConfirm,
-		Group: "changes", Render: renderJSON,
+		Group: "changes", Render: change.RenderState,
 		Help: "Show a pending change and confirm it when you answer yes."},
 	{Name: "changes reject", Brief: "reject a pending change, or end a stalled one",
 		Examples: []decl.Example{
@@ -287,7 +287,7 @@ var commands = []decl.Command{
 		Details: "A confirmed change that keeps failing to apply is ended the same way: it is not tried again, and the " +
 			"steps already made stay.",
 		Synopsis: "nestbox changes reject <id>", Kind: decl.CommandConfirm, Op: OpReject,
-		Group: "changes", Help: "Reject a pending change.", Render: renderJSON},
+		Group: "changes", Help: "Reject a pending change.", Render: change.RenderState},
 	{Name: "changes revert", Brief: "undo a recorded change",
 		Examples: []decl.Example{
 			{Line: "nestbox changes revert chg-7K3M", Doc: "Put back what an applied change replaced."},
@@ -330,7 +330,7 @@ var commands = []decl.Command{
 		Flags: []decl.Flag{{Name: "now", Doc: "do not wait for the folders to be idle, as with update.restart now"},
 			{Name: "no-trial", Doc: "do not wait for a new nestbox to prove itself, as with update.trial 0"}},
 		Synopsis: "nestbox update run [--now] [--no-trial]", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",
-		Render: renderJSON, Help: "Check for updates of Claude Code and nestbox and install them now. The Claude Code " +
+		Render: renderUpdateRun, Help: "Check for updates of Claude Code and nestbox and install them now. The Claude Code " +
 			"update mode is the setting update.claude (nestbox settings set update.claude auto|off)."},
 }
 

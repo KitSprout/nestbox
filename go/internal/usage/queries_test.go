@@ -72,7 +72,7 @@ func TestToolsGiveTextAndTheirOperationsAreQueriesNeedingNoConfirmation(t *testi
 	inZonePlus8(t)
 	_, h := newWorld(t)
 	text := toolQuery(t, h, "entry", "session-a")
-	for _, want := range []string{"Current session  42%", "42%", "2026-12-01 22:00", "ok", "Host ", "observed "} {
+	for _, want := range []string{"Current session  42%", "42%", "2026-12-01 22:00", "ok", "Read "} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("a tool's text carries %q:\n%s", want, text)
 		}
@@ -159,7 +159,7 @@ func TestAToolCallIsCutAtFiftyRowsAndACommandGetsEveryRow(t *testing.T) {
 		}
 	}
 	viaTool := toolText(t, h, "entry", "session-a", usage.OpHistory, usage.HistoryArgs{Limit: 2})
-	if !strings.Contains(viaTool, "53 more") || !strings.Contains(viaTool, "Recording is on") {
+	if !strings.Contains(viaTool, "... 53 more (limit takes up to 500)") {
 		t.Fatalf("%s", viaTool)
 	}
 }
@@ -192,8 +192,7 @@ func TestAToolAnswersTextCarryingTheFields(t *testing.T) {
 	}
 	var text string
 	h.Decode(h.Tool("entry", "session-a", usage.OpHistory, map[string]any{}), &text)
-	if !strings.Contains(text, "FIGURES") || !strings.Contains(text, "Current session 42% (resets 2026-12-01 22:00, ok)") ||
-		!strings.Contains(text, "Recording is on (every 10m, kept 90d)") {
+	if !strings.Contains(text, "FIGURES") || !strings.Contains(text, "Current session 42%") {
 		t.Errorf("history text:\n%s", text)
 	}
 	// A tool never answers structured data, whatever it is given.

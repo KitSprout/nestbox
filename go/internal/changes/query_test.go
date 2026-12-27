@@ -237,17 +237,17 @@ func TestTheStatedLimitsOfConfirmationAndOfClaudeCodesRulesAreDeclared(t *testin
 	}
 }
 
-func TestAToolGetsTheSettingsAsTextUnlessItGivesJSON(t *testing.T) {
+func TestAToolWithoutAFolderGetsTheHostsSettingsAsTheCommandDoes(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	var text string
-	w.Decode(w.Tool(core.EntryFolder, "cse_e", changes.ToolShow, view.ShowArgs{}), &text)
-	if !strings.HasPrefix(text, "entry  ") || !strings.Contains(text, "\nKEY  VALUE  LEVEL\n") {
-		t.Errorf("without json: %q", text)
+	w.Decode(w.Tool("web", "cse_w", changes.ToolShow, map[string]any{}), &text)
+	if want := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{})); text != want || !strings.Contains(text, "\nweb  ") {
+		t.Errorf("the tool gives\n%s\nthe command\n%s", text, want)
 	}
-	r := w.Tool(core.EntryFolder, "cse_e", changes.ToolShow, view.ShowArgs{JSON: true})
-	if err := docgen.CheckJSON(settingsCommand(t), r.Data, true); err != nil {
-		t.Errorf("with json: %v\n%s", err, r.Data)
+	w.Decode(w.Tool("web", "cse_w", changes.ToolShow, view.ShowArgs{Folder: "web"}), &text)
+	if !strings.HasPrefix(text, "web  ") || !strings.Contains(text, "\nKEY  VALUE  LEVEL\n") {
+		t.Errorf("one folder: %q", text)
 	}
 }
 

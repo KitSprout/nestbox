@@ -278,8 +278,9 @@ func (s *server) handle(ctx context.Context, line []byte) {
 	}
 }
 
-// call relays one tools/call and answers with the result as text, and with
-// its structured form when the tool has one.
+// call relays one tools/call and answers with the result as text alone: Claude is
+// given the structured form in its place where there is one, at several times the
+// size.
 func (s *server) call(ctx context.Context, m message) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -311,9 +312,6 @@ func (s *server) call(ctx context.Context, m message) {
 		res = s.relay.call(ctx, cid, p.Name, p.Arguments)
 	}
 	out := map[string]any{"content": []map[string]string{{"type": "text", "text": res.text}}, "isError": res.isError}
-	if len(res.structured) > 0 && !res.isError {
-		out["structuredContent"] = res.structured
-	}
 	s.reply(m.ID, out)
 	s.trace(start, cid, p.Name, res)
 }

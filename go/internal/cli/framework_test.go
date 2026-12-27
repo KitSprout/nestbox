@@ -76,7 +76,7 @@ func listDecls() []*decl.Decl {
 			Help: "A short view, or the full reply.", JSONArg: "verbose", NoFields: true,
 			Flags: []decl.Flag{{Name: "v", Short: true, Field: "verbose", Doc: "the full reply"}}},
 		decl.Command{Name: "keys", Synopsis: "nestbox keys", Kind: decl.CommandQuery, Op: "things", Group: "t",
-			Help: "An unbounded list.", List: &decl.List{Rows: "things", Columns: cols[:2], Footer: "Close a thing with nestbox things run."}},
+			Help: "An unbounded list.", List: &decl.List{Rows: "things", Columns: cols[:2], Footer: decl.Hint{Text: "Close a thing with {do}.", Command: "things run"}}},
 	)
 	return []*decl.Decl{d}
 }

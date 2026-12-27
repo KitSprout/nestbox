@@ -368,6 +368,13 @@ func (h *Harness) Signal(folder, session, event string, payload any) {
 // error response.
 func (h *Harness) Decode(r api.Response, v any) {
 	h.T.Helper()
+	if _, text := v.(*string); r.Reply != nil && !text { // a tool's text: the reply it was laid out from
+		b, err := json.Marshal(r.Reply)
+		if err != nil {
+			h.T.Fatal(err)
+		}
+		r.Data = b
+	}
 	if err := r.DecodeData(v); err != nil {
 		h.T.Fatalf("response: %v", err)
 	}

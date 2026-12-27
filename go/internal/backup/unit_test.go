@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"nestbox/internal/textfmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -318,14 +319,14 @@ func TestTheScheduleIsDueOnceADayAndCatchesUp(t *testing.T) {
 
 func TestTheBackupStateIsLabelValueLinesWithTimesWithTheirYearAndDurationsInDays(t *testing.T) {
 	at := time.Date(2026, 12, 17, 3, 30, 0, 0, time.UTC)
-	text := stateText(StateReply{Destination: "/h/u/backups", Schedule: "03:30", KeepCount: 14, KeepAge: "2160h", Next: at}, "/h/u")
+	text := stateLines(StateReply{Destination: "/h/u/backups", Schedule: "03:30", KeepCount: 14, KeepAge: "2160h", Next: at}, "/h/u")
 	local := at.Local().Format("2006-01-02 15:04")
 	want := "Destination:  ~/backups\nSchedule:     daily at 03:30\nKeeps:        the newest 14 runs and any younger than 90d\n" +
 		"Next run:     " + local + "\nLast run:     -\n"
 	if text != want {
 		t.Errorf("got\n%s\nwant\n%s", text, want)
 	}
-	text = stateText(StateReply{Destination: "/d", Schedule: "03:30", KeepCount: 14, KeepAge: "2160h",
+	text = stateLines(StateReply{Destination: "/d", Schedule: "03:30", KeepCount: 14, KeepAge: "2160h",
 		Last: &runRecord{At: at, Trigger: "request", Destination: "/d", Result: resultOK, Files: 1, Copied: 1, Bytes: 46, RunDir: "m/20261217T033000Z"}}, "/h/u")
 	if !strings.Contains(text, "Last run:     "+local+": backup 20261217T033000Z is in /d/m: 1 file, 1 copied (46 B).\n") {
 		t.Errorf("the last run:\n%s", text)
@@ -346,4 +347,10 @@ func TestTheStateWithNoDestinationNamesTheKeyInWords(t *testing.T) {
 	if len(rows) != 1 || rows[0][1] != "not set in backup.destination; nothing is backed up" {
 		t.Errorf("rows %v", rows)
 	}
+}
+
+func stateLines(r StateReply, home string) string {
+	var b strings.Builder
+	textfmt.New(&b, textfmt.Plain, 0).Fields(stateRows(r, home))
+	return b.String()
 }

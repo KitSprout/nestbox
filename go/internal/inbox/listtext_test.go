@@ -36,8 +36,4 @@ func TestAListRowCarriesAnEventWholeAndAMessagesFirstCharacters(t *testing.T) {
 	if msg.Body != body {
 		t.Error("the row's body is cut")
 	}
-	text := listText(ListReply{Messages: []Row{ev, msg}})
-	if !strings.Contains(text, ev.Text) || !strings.Contains(text, msg.Text) {
-		t.Errorf("the tool's list does not give the rows' text:\n%s", text)
-	}
 }

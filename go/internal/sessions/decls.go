@@ -272,7 +272,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "List the session the calling nestbox claude is about to open, known by its process until that ends."},
 	)
 	d.Tool(
-		decl.Tool{Name: ToolWhoami, Op: OpWhoami, Alone: "nestbox does not know which session a command runs in", Confirm: decl.NoConfirm, Group: commandGroup, Schema: emptySchema,
+		decl.Tool{Name: ToolWhoami, Op: OpWhoami, Render: renderWhoami, Alone: "nestbox does not know which session a command runs in", Confirm: decl.NoConfirm, Group: commandGroup, Schema: emptySchema,
 			Description: "Show this session's id, address, title, host, folder, model, start time, context use and transcript path, and the host's date, time and time zone."},
 		decl.Tool{Name: ToolList, Op: OpList, Command: "sessions", Confirm: decl.NoConfirm, Group: commandGroup,
 			Description: "List the active sessions of this host with address, title, state, activity and context use, one of them, or with a search filter earlier ones too.",

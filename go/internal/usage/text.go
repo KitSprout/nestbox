@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
@@ -250,42 +249,6 @@ func renderTime(reply json.RawMessage, out decl.Out) error {
 	}
 	out.Line(0, 2, strings.TrimSuffix(timeText(r), "\n"))
 	return nil
-}
-
-// usageText is the usage reply as plain text, for a tool call: the host
-// and the time of the observation, then each login.
-func usageText(r UsageReply, loc *time.Location) string {
-	var b strings.Builder
-	out := textfmt.New(&b, textfmt.Plain, 0)
-	out.Line(0, 0, fmt.Sprintf("Host %s, observed %s.", r.Host, at(r.ObservedAt, loc)))
-	writeUsage(out, r.Logins, loc)
-	return b.String()
-}
-
-// historyText is the history reply as plain text, for a tool call: the
-// recorded readings as a table, and a line when more match than are shown.
-func historyText(r HistoryReply, loc *time.Location) string {
-	var b strings.Builder
-	out := textfmt.New(&b, textfmt.Plain, 0)
-	out.Line(0, 0, recordingLine(r.Recording))
-	if len(r.Records) == 0 {
-		out.Line(0, 0, "No recorded usage matches.")
-		return b.String()
-	}
-	rows := make([][]string, len(r.Records))
-	for i, rec := range r.Records {
-		who := ""
-		if rec.Login != nil {
-			who = *rec.Login
-		}
-		rows[i] = []string{fmt.Sprint(rec.ID), at(rec.ReadAt, loc), rec.Trigger, who, rec.State,
-			orNone(rec.Source), recordFigures(rec, loc)}
-	}
-	out.Grid([]string{"ID", "READ AT", "TRIGGER", "LOGIN", "STATE", "SOURCE", "FIGURES"}, rows)
-	if r.Truncated {
-		out.Line(0, 0, fmt.Sprintf("... %d more (raise limit, up to %d)", r.Total-len(r.Records), coredecl.ListMaxRows))
-	}
-	return b.String()
 }
 
 // recordingLine says whether recording is on, as the reply's recording member

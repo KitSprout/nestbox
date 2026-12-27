@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"nestbox/internal/decl"
 )
 
 // Mode is how text is laid out. The zero value is Plain.
@@ -57,6 +59,8 @@ type Out struct {
 	// hints is the stream hint and notice lines go to (standard error);
 	// nil writes them here.
 	hints *Out
+	// toolOf names the tool of a command, for a session; nil at a terminal.
+	toolOf func(command string) string
 	// wrote says this stream has printed a line; hinted that a hint line
 	// followed it.
 	wrote, hinted bool
@@ -85,6 +89,19 @@ func (o *Out) Hint(text string) {
 	}
 	o.hinted = true
 	h.prose("", 0, 2, text)
+}
+
+// ForSession makes the declared hints name tools: toolOf gives the one that does
+// what a command does, "" for none.
+func (o *Out) ForSession(toolOf func(command string) string) { o.toolOf = toolOf }
+
+// Do writes a declared hint for the reader at hand.
+func (o *Out) Do(h decl.Hint) {
+	tool := ""
+	if o.toolOf != nil {
+		tool = o.toolOf(h.Command)
+	}
+	o.Hint(h.Line(tool))
 }
 
 // Notice writes a line that is not the answer, such as an empty list's

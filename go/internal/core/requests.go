@@ -47,6 +47,7 @@ type Call struct {
 	// actions.unattended.
 	Unattended bool
 	args       json.RawMessage
+	text       *toolText // a tool's answer is the text of its command
 	log        *logx.Logger
 	reply      func(api.Response)
 	start      time.Time
@@ -95,11 +96,21 @@ func (c *Call) Later() { c.later = true }
 
 // Reply answers with data.
 func (c *Call) Reply(data any) {
+	var from any
+	if _, said := data.(string); c.text != nil && !said {
+		text, err := c.text.of(data)
+		if err != nil {
+			c.Fail(&api.Error{Code: api.CodeInternal, Message: "The answer could not be laid out: " + err.Error() + ".", Exit: api.ExitError})
+			return
+		}
+		data, from = text, data
+	}
 	r, err := api.Reply(data)
 	if err != nil {
 		c.Fail(&api.Error{Code: api.CodeInternal, Message: "The answer could not be encoded.", Exit: api.ExitError})
 		return
 	}
+	r.Reply = from
 	c.answer(r)
 }
 
@@ -517,6 +528,16 @@ func (w *Warden) toolCall(call *Call) {
 	if (t.EntryOnly || op.Kind == decl.Change) && call.Caller.Folder != EntryFolder {
 		w.refuse(call, op, "not_entry", change.NotFromHere())
 		return
+	}
+	if t.Render != nil {
+		call.text = &toolText{w: w, command: decl.Command{Name: t.Name, Render: t.Render}}
+	} else if c, ok := decl.CommandNamed(w.decls, t.Command); ok {
+		text, args, err := w.asCommand(c, a.Args)
+		if err != nil {
+			call.FailErr(logx.Code(err, api.CodeBadArgs))
+			return
+		}
+		call.text, call.args = text, args
 	}
 	w.run(call, op)
 }

@@ -348,14 +348,9 @@ func (h *History) Answer(call *core.Call) {
 		}
 		where, args = append(where, f.cond), append(args, t.UnixMilli())
 	}
-	// A session's tool call is cut at the default; a command's limit is the
-	// cut its command line sends (0: every row).
-	limit := a.Limit
-	switch {
-	case limit == 0 && call.Tool != "":
-		limit = h.cfg.Rows
-	case limit < 0 || call.Tool != "" && limit > h.cfg.MaxRows:
-		h.cfg.BadArgs(call, "limit: must be from 1 to %d", h.cfg.MaxRows)
+	limit := a.Limit // the cut that is asked for; 0: every row
+	if limit < 0 {
+		h.cfg.BadArgs(call, "limit: must be 0 or more")
 		return
 	}
 	rep := Reply{Schema: schema, Host: h.c.Host(), Records: []Record{}, Recording: h.recording()}
@@ -388,10 +383,6 @@ func (h *History) Answer(call *core.Call) {
 		return
 	}
 	rep.Truncated = rep.Total > len(rep.Records)
-	if call.Tool != "" {
-		call.Reply(h.text(rep))
-		return
-	}
 	call.Reply(rep)
 }
 
@@ -422,39 +413,6 @@ func scanRecord(sc interface{ Scan(...any) error }) (Record, error) {
 		r.Context = u.WithCache(time.Duration(ttl) * time.Second)
 	}
 	return r, nil
-}
-
-// text is the history as a session's tool call gets it: whether it
-// is kept, a table of the rows, and a line when more match than are shown.
-func (h *History) text(r Reply) string {
-	var b strings.Builder
-	out := textfmt.New(&b, textfmt.Plain, 0)
-	out.Line(0, 0, recordingLine(r.Recording))
-	if len(r.Records) == 0 {
-		out.Line(0, 0, "No sessions history matches.")
-		return b.String()
-	}
-	rows := make([][]string, len(r.Records))
-	for i, rec := range r.Records {
-		state := rec.State
-		if rec.Activity != "" {
-			state = rec.Activity
-		}
-		context, cache := "-", "-"
-		if c := rec.Context; c != nil {
-			context = ContextText(c)
-		}
-		if c := rec.Context; c != nil && c.CacheUntil != nil {
-			cache = leftAt(c.CacheUntil.Sub(rec.ReadAt))
-		}
-		rows[i] = []string{rec.ReadAt.Local().Format("2006-01-02 15:04"), orDash(rec.Address), rec.ID, state,
-			orDash(rec.Model), context, cache, orDash(rec.Title)}
-	}
-	out.Grid([]string{"READ AT", "ADDRESS", "ID", "STATE", "MODEL", "CONTEXT", "CACHE", "TITLE"}, rows)
-	if r.Truncated {
-		out.Line(0, 0, fmt.Sprintf("... %d more (raise limit, up to %d)", r.Total-len(r.Records), h.cfg.MaxRows))
-	}
-	return b.String()
 }
 
 // leftAt is the time a cache had left, in its largest whole unit, or cold.
