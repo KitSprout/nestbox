@@ -105,17 +105,24 @@ func (m *Module) check(requested bool) bool {
 	in := m.checkIn(requested)
 	core.Go(m.c, "selfupdate.check", 0, in, runCheck, func(out checkOut, err error) {
 		if m.abandoned { // the user ended the update it was for
-			m.abandoned, m.checking = false, false
-			if r := m.checkingRun(); r != nil { // asked for since
-				r.own = m.check(true)
-			} else {
-				m.scheduleCheck()
-			}
+			m.checking = false
+			m.afterAbandoned()
 			return
 		}
 		m.found(in, out, err, requested)
 	})
 	return true
+}
+
+// afterAbandoned goes on once a check has ended that counts for nothing: with
+// one for the update asked for since, or with the periodic ones.
+func (m *Module) afterAbandoned() {
+	m.abandoned = false
+	if r := m.checkingRun(); r != nil {
+		r.own = m.check(true)
+	} else {
+		m.scheduleCheck()
+	}
 }
 
 // found goes on once a check knows which releases there are. Update now takes

@@ -61,14 +61,14 @@ type run struct {
 	ctx          context.Context // ends with it, and so do its workers
 	cancel       context.CancelFunc
 	w            *conversion
-	ready        bool // everything is fetched and judged
-	claudeAsked  bool // the Claude Code it needs was asked for
-	bringing     bool // the keeper was asked to take this version
-	handing      bool // the last look before the switch, or the switch, is under way
-	asksHealth   bool // the keeper's next answer to a health request is awaited
-	siteTries    int  // how often the site was read in vain after a restart
-	keeperTries  int  // how often the keeper was asked for the switch in vain
-	ended        time.Time
+	ready        bool      // everything is fetched and judged
+	claudeAsked  bool      // the Claude Code it needs was asked for
+	bringing     bool      // the keeper was asked to take this version
+	handing      bool      // the last look before the switch, or the switch, is under way
+	asksHealth   bool      // the keeper's next answer to a health request is awaited
+	siteTries    int       // how often the site was read in vain after a restart
+	keeperTries  int       // how often the keeper was asked for the switch in vain
+	ended        time.Time // when it ended, to tell the later of it and a switch
 }
 
 // follower is a request that waits for something new.
@@ -274,7 +274,7 @@ func (m *Module) dropUnbegun() {
 	}
 	m.dropStanding()
 	if releases.Compare(v, m.c.Version()) > 0 {
-		m.dropped, m.droppedAt = v, m.c.Now()
+		m.dropped, m.droppedAt = v, m.st.LastCheck
 		m.c.Log().Info("selfupdate.convert", "an update asked for was dropped at the warden's restart, before it began", "version", v)
 	}
 }
@@ -312,8 +312,7 @@ func (m *Module) findAgain(r *run) {
 		m.checking = false
 		switch {
 		case m.run != r || r.p.State != runChecking:
-			m.abandoned = false
-			m.scheduleCheck()
+			m.afterAbandoned()
 		case err != nil && out.Waiting == nil:
 			if r.siteTries++; r.siteTries < resumeTries {
 				again()

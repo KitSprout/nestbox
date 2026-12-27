@@ -169,4 +169,38 @@ func TestTheUpdateListShowsWhatEndedLast(t *testing.T) {
 	j.End(switching.OutcomeDone, "", "", e.Clock.Now())
 	write(e, j)
 	shows("the switch has ended since", e, switched)
+
+	// An install switches and returns while a request waits: the drop at the
+	// start after it, some seconds later, does not hide why it returned.
+	e = convertEnv(t, setup{}, i)
+	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.updateRun(coredecl.UpdateArgs{})
+	e.Advance(time.Minute)
+	e.ended("sw-2", func(j *switching.Journal) {
+		j.Caller = switching.CallerInstall
+		j.End(switching.OutcomeReturned, switching.CodeConvertFailed, "a table is damaged", e.Clock.Now())
+	})
+	e.Advance(2 * time.Second)
+	e.Restart()
+	shows("a switch returned while a request waited", e, "1.1.0 needs 'nestbox update run'; the switch to 1.1.0 failed (convert: a table is damaged)")
+}
+
+// The keeper's record that this version was rolled back ends an update taken
+// up again while the site is being read for it; the next request is not left
+// to a read that no longer counts.
+func TestAnUpdateRunAfterOneTakenUpAgainHasFailedIsCheckedForAnew(t *testing.T) {
+	t.Parallel()
+	e := oldKeeperEnv(t)
+	e.updateRun(coredecl.UpdateArgs{})
+	e.newKeeper()
+	r := e.m.newRun(switching.AskedBy{Type: switching.AskedTerminal})
+	r.resumed, r.own, r.p.Begun, r.p.To = true, true, true, "0.5.0"
+	e.m.findAgain(r)
+	e.m.abandonCheck()
+	e.m.fail(switching.CodeStartFailed, "it failed its trial")
+	e.post(coredecl.OpUpdateNw, struct{}{}) // before the read is back
+	e.Settle()
+	if p := e.progress(); p.State == runChecking {
+		t.Errorf("%+v", p)
+	}
 }
