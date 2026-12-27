@@ -18,9 +18,17 @@ const Name = "usage"
 const (
 	// reuseWithin is how old a successful or rate-limited read may be to
 	// answer a direct query instead of a new read.
+	//
+	//nestbox:fixed usage_reuse
 	reuseWithin = 30 * time.Second
 	// intervalFloor is the smallest recording interval.
+	//
+	//nestbox:fixed usage_interval_floor
 	intervalFloor = 5 * time.Minute
+	// retentionFloor is the shortest time the readings are kept.
+	//
+	//nestbox:fixed usage_retention_floor
+	retentionFloor = time.Hour
 	// capWindow is the span the per-session cap counts reads over.
 	capWindow = time.Hour
 	// workerTimeout bounds the worker of one read: the account check, then the
@@ -42,7 +50,7 @@ var (
 		settings.Doc("The time between two recorded usage readings; at least five minutes."),
 		settings.Example("30m", "Keep a reading every half hour."))
 	keyRetention = settings.DurationOrOff("usage.retention", "2160h", decl.Host,
-		settings.Confirm(decl.AtOnce), settings.Min(time.Hour),
+		settings.Confirm(decl.AtOnce), settings.Min(retentionFloor),
 		settings.Doc("Recorded usage readings are deleted after this; off keeps them."),
 		settings.Example("365d", "Keep the readings for a year."))
 	keyReadsPerHour = settings.IntOrOff("usage.session_reads_per_hour", settings.Off[int](), decl.Host,

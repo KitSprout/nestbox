@@ -25,6 +25,8 @@ import (
 const Name = "status"
 
 // writeInterval is how often run/status.json is rewritten.
+//
+//nestbox:fixed status_write_interval
 const writeInterval = 30 * time.Second
 
 // writeTimeout bounds one write of the file, which a worker makes.

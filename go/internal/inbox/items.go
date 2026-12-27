@@ -26,6 +26,8 @@ import (
 
 // outgoingExpiry is the life of a message for an extension that is not handed
 // over.
+//
+//nestbox:fixed outgoing_expiry
 const outgoingExpiry = 7 * 24 * time.Hour
 
 // namesOf are the names a from can give a source by.

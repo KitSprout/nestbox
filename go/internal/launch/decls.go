@@ -18,9 +18,13 @@ const Name = "launch"
 // The fixed values of starting a service.
 const (
 	// loginShellTimeout bounds one read of the login shell's environment.
+	//
+	//nestbox:fixed login_shell_timeout
 	loginShellTimeout = 10 * time.Second
 	// loginShellReuse is how long a read of the login shell's environment is
 	// used before a service start reads it again.
+	//
+	//nestbox:fixed login_shell_reuse
 	loginShellReuse = 60 * time.Second
 )
 

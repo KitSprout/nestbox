@@ -10,6 +10,8 @@ import (
 )
 
 // shortNameMax is the longest short name, in characters.
+//
+//nestbox:fixed short_name_max
 const shortNameMax = 24
 
 // hostNameMax is the longest host name.

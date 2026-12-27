@@ -32,6 +32,8 @@ const (
 	dailyFlushInterval = time.Minute
 	// unseenAfter is the longest stretch between two looks that still counts
 	// as time the warden watched.
+	//
+	//nestbox:fixed daily_unobserved_gap
 	unseenAfter = 3 * time.Minute
 	// historySchema is the version of the query's reply.
 	historySchema = 1

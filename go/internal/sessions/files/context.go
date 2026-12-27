@@ -20,6 +20,8 @@ import (
 )
 
 // contextReadTail is the most of a transcript's end a context read takes.
+//
+//nestbox:fixed context_read_tail
 const contextReadTail = 1 << 20
 
 type transcriptLine struct {

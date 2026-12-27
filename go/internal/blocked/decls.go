@@ -16,6 +16,8 @@ const Name = "blocked"
 // Fixed values.
 const (
 	// capEventInterval is how seldom the event of the total cap is recorded.
+	//
+	//nestbox:fixed blocked_cap_event_interval
 	capEventInterval = 24 * time.Hour
 	// listRows is the number of rows a list returns when no limit is given.
 	listRows = 30

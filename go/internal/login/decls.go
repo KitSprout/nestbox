@@ -18,8 +18,12 @@ const Name = "login"
 // Fixed values.
 const (
 	// readInterval is the time between two regular reads of the login.
+	//
+	//nestbox:fixed login_read_interval
 	readInterval = time.Hour
 	// renewalCodeWait is how long a started renewal waits for its code.
+	//
+	//nestbox:fixed renewal_code_wait
 	renewalCodeWait = 15 * time.Minute
 	// urlWait bounds the wait for the login URL of a renewal.
 	urlWait = 60 * time.Second

@@ -46,6 +46,8 @@ type TextReply struct {
 const (
 	// selfTestFailLimit is how many self-test failures in a row mark every
 	// service on that version.
+	//
+	//nestbox:fixed self_test_fail_limit
 	selfTestFailLimit = 3
 )
 

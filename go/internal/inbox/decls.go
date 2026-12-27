@@ -25,6 +25,8 @@ const Name = "inbox"
 const (
 	// turnTextPerMessage is the most of one message's body a turn's text
 	// carries; api.TurnTextMax bounds all the inbox brings into a turn.
+	//
+	//nestbox:fixed turn_text_per_message
 	turnTextPerMessage = 1500
 	// startMessagesTextMax is the share of the session-start text the
 	// messages get: what is left of the whole answer after the events'
@@ -42,8 +44,10 @@ const (
 	// firstWordsMax is the length of a message's first words in the
 	// statement of a deletion.
 	firstWordsMax = 60
-	// inboxTextChars (fixed.inbox_text_chars) is how much of a message's
-	// body a row of the inbox list carries; inbox read gives it whole.
+	// inboxTextChars is how much of a message's body a row of the inbox list
+	// carries; inbox read gives it whole.
+	//
+	//nestbox:fixed inbox_text_chars
 	inboxTextChars = 200
 	// schema is the message format's version.
 	schema = 1

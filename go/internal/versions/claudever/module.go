@@ -43,9 +43,13 @@ const Name = "claudever"
 const (
 	// silentRunsRepair is how many runs in a row with nothing in the debug
 	// log start a check of the executable's content.
+	//
+	//nestbox:fixed silent_runs_repair
 	silentRunsRepair = 3
 	// executableCheckInterval is the time between checks of each launch
 	// spec's executable.
+	//
+	//nestbox:fixed executable_check_interval
 	executableCheckInterval = 30 * time.Second
 )
 

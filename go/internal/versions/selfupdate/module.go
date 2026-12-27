@@ -42,6 +42,8 @@ const (
 	// before it looks again.
 	checkWait = time.Minute
 	// repairRetryAfter is the retry of a repair whose download did not match.
+	//
+	//nestbox:fixed repair_retry_after
 	repairRetryAfter = 24 * time.Hour
 	// trialUnknown is the trial time of a keeper that does not say when its
 	// trial ends.
@@ -50,6 +52,8 @@ const (
 	trialMin = time.Minute
 	// keeperUpdateDelayedAfter is how long a new keeper may wait for every
 	// folder to be idle before an event says so.
+	//
+	//nestbox:fixed keeper_update_delayed_after
 	keeperUpdateDelayedAfter = 7 * 24 * time.Hour
 	// versionRunTimeout bounds the run of a new executable that reads its
 	// version (the system holds the first start of a new file a moment).

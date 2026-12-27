@@ -18,9 +18,13 @@ const Name = "changes"
 const (
 	// settingsCompareInterval is how often nestbox's settings files are
 	// compared with their confirmed copies.
+	//
+	//nestbox:fixed settings_compare_interval
 	settingsCompareInterval = 5 * time.Second
 	// fallbackTries is how many failed starts after a start-option change
 	// make the options fall back.
+	//
+	//nestbox:fixed fallback_tries
 	fallbackTries = 3
 )
 

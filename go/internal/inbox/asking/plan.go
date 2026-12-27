@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	// retry (fixed.question_retry) is how soon a question that is due is
-	// looked at again while no session is idle.
+	// retry is how soon a question that is due is looked at again while no
+	// session is idle.
+	//
+	//nestbox:fixed question_retry
 	retry = time.Minute
 	// DeliveryAckWait is how long what nestbox brings to a session waits for
 	// the hook that reports it: a message brought into a turn then counts as
@@ -27,8 +29,8 @@ const (
 	DeliveryAckWait = 30 * time.Second
 	// standingLook is how often a box that stands is looked at.
 	standingLook = time.Hour
-	// TurnsPerHour (fixed.automatic_turns_per_hour) is how many turns that
-	// bring messages in by themselves start in a folder in an hour, at most.
+	// TurnsPerHour is how many turns that bring messages in by themselves start
+	// in a folder in an hour, at most.
 	TurnsPerHour = 20
 	// hour is the span TurnsPerHour counts in.
 	hour = time.Hour

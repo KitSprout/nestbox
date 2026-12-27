@@ -52,6 +52,8 @@ import (
 // remoteControlOffVars are the variables that stop Remote Control, as
 // Claude Code's Remote Control documentation names them. ANTHROPIC_BASE_URL
 // counts only when it names another host than the backend's.
+//
+//nestbox:fixed remote_control_off_vars
 var remoteControlOffVars = []string{
 	"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "DISABLE_GROWTHBOOK",
 	"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
@@ -2017,11 +2019,14 @@ func (m *Module) unarranged(folder string, pid int, p ipc.ServiceProc) bool {
 	return !p.Asked && s.stopAsked != pid
 }
 
-// newComputerAfter is how long a service may be away before it may come back
-// as a new computer in the app; newComputerAfterOld on the Claude Code
-// versions that forget the computer sooner.
 const (
-	newComputerAfter    = 30 * 24 * time.Hour
+	// newComputerAfter is how long a service may be away before it may come
+	// back as a new computer in the app.
+	//
+	//nestbox:fixed new_computer_after
+	newComputerAfter = 30 * 24 * time.Hour
+	// newComputerAfterOld is that time on the Claude Code versions that forget
+	// the computer sooner.
 	newComputerAfterOld = 4 * time.Hour
 )
 

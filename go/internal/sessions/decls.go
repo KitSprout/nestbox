@@ -18,15 +18,23 @@ const Name = "sessions"
 const (
 	// idleDetectBound: idle is judged within this of a session's work
 	// ending; the checks that judge it run at least this often.
+	//
+	//nestbox:fixed idle_detect_bound
 	idleDetectBound = 10 * time.Second
 	// idleFallbackAfter: with the transcript copy unreadable, a turn whose
 	// Stop came counts as ended this long after its last signal.
+	//
+	//nestbox:fixed idle_fallback_after
 	idleFallbackAfter = 8 * time.Second
 	// unregisteredProcessAge: a session process this old that never
 	// sent a signal has no signals (its hooks do not run).
+	//
+	//nestbox:fixed unregistered_process_age
 	unregisteredProcessAge = 15 * time.Second
 	// titleFirstWords: how much of the first message goes into the
 	// first-turn title, in characters.
+	//
+	//nestbox:fixed title_first_words
 	titleFirstWords = 40
 	// searchRows is how many rows a session search gives without a limit.
 	searchRows = 30

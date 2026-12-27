@@ -39,31 +39,48 @@ const (
 // The fixed values of the online judgement.
 const (
 	// signalInterval is the time between judgements of each service.
+	//
+	//nestbox:fixed signal_interval
 	signalInterval = 30 * time.Second
 	// failureLineWindow: a failure line this recent, with nothing after it
 	// that shows it is over, keeps a service from being online; it is also
 	// how old the newest heartbeat may be before the heartbeats count as stale.
+	//
+	//nestbox:fixed failure_line_window
 	failureLineWindow = 3 * time.Minute
 	// staleLogAfter is how old the newest heartbeat must be before the log
 	// says so. An idle session sends one about every five minutes, so an age
 	// past failureLineWindow alone is nothing unusual.
+	//
+	//nestbox:fixed stale_heartbeat_logged
 	staleLogAfter = 10 * time.Minute
 	// youngProcessAge: sessions younger than this are not counted.
+	//
+	//nestbox:fixed young_process_age
 	youngProcessAge = 60 * time.Second
 	// trialStartInterval spaces the trial starts of a held folder whose
 	// cause shows only by starting.
+	//
+	//nestbox:fixed trial_start_interval
 	trialStartInterval = 5 * time.Minute
-	// bootProbeRetryDelay and bootProbeRetries: a warden's first probe that
-	// fails is tried again this often, this many times, so a network that
-	// comes up seconds after boot is seen before the next regular probe.
+	// bootProbeRetryDelay is how soon a warden's first probe that fails is
+	// tried again, so a network that comes up seconds after boot is seen before
+	// the next regular probe.
+	//
+	//nestbox:fixed first_probe_retry
 	bootProbeRetryDelay = 5 * time.Second
-	bootProbeRetries    = 10
+	// bootProbeRetries is how many times it is tried again.
+	//
+	//nestbox:fixed first_probe_retries
+	bootProbeRetries = 10
 	// unreachableStopAfter: a service whose own text shows it cut off from
 	// the backend this long, by its own clock where it says, is stopped
 	// normally (and held while the probe fails). Claude Code gives up by
 	// itself about 10 minutes after it loses the backend and may then drop
 	// its environment, so that the next start is a new computer in the app;
 	// a normal stop keeps the environment.
+	//
+	//nestbox:fixed unreachable_stop_after
 	unreachableStopAfter = 8 * time.Minute
 )
 
