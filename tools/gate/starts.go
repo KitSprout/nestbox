@@ -20,18 +20,15 @@ import (
 // same table, and a test compares the two.
 
 // startFile is a production file, by its path under go/, that imports os/exec or
-// starts a program with os, syscall or unix. until, in words a reader of the
-// repository understands, says what ends a line that stands only for now.
+// starts a program with os, syscall or unix.
 type startFile struct {
-	path  string
-	what  string
-	until string
+	path string
+	what string
 }
 
 const (
 	startsStart = "<!-- starts table -->"
 	startsEnd   = "<!-- end starts table -->"
-	onTheRunner = "until it uses the runner"
 )
 
 var defaultStarts = []startFile{
@@ -42,11 +39,7 @@ var defaultStarts = []startFile{
 	{path: "internal/keeper/switch.go", what: "the keeper's next version, which takes its place in the same process"},
 	{path: "internal/app/cli.go", what: "Claude Code for `nestbox claude`, which takes the command's place in the same process"},
 	{path: "internal/claudecli/login.go", what: "`claude auth login`, a dialogue on a terminal of its own"},
-	{path: "internal/sysservice/service.go", what: "a system command at the user's terminal, and a restart that ends its caller",
-		until: "its commands without a terminal: " + onTheRunner},
-	{path: "internal/plugin/selftest.go", what: "the plugin's self-test", until: onTheRunner},
-	{path: "internal/versions/selfupdate/check.go", what: "`nestbox version` of a new version", until: onTheRunner},
-	{path: "internal/sysinfo/sysinfo_darwin.go", what: "`vm_stat` and `ps`", until: onTheRunner},
+	{path: "internal/sysservice/service.go", what: "a system command at the user's terminal, and a restart that ends its caller"},
 }
 
 // startPackages are the packages whose import alone counts.
@@ -170,7 +163,7 @@ func startProblems(table []startFile, found map[string]string, whole bool) []str
 func startRows(table []startFile) [][]string {
 	var out [][]string
 	for _, s := range table {
-		out = append(out, []string{"`" + s.path + "`", s.what, s.until})
+		out = append(out, []string{"`" + s.path + "`", s.what})
 	}
 	return out
 }
@@ -185,11 +178,5 @@ func checkStarts(e *env, r *report, module string) {
 	for _, p := range startProblems(defaultStarts, found, !e.partial) {
 		r.fail("%s", p)
 	}
-	left := 0
-	for _, s := range defaultStarts {
-		if s.until != "" {
-			left++
-		}
-	}
-	r.note("%d files start programs beside the runner; %d of them until they use it", max(len(found)-1, 0), left)
+	r.note("%d files start programs beside the runner", max(len(found)-1, 0))
 }

@@ -21,7 +21,9 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 )
 
 // Fixed values.
@@ -89,8 +91,9 @@ type Spec struct {
 	User string            `json:"user,omitempty"` // account name, for systemd's linger; may be empty
 }
 
-// ExitError is a command that ran and exited with a status other than 0. A
-// command that could not be started is any other error.
+// ExitError is a command that ran and exited with a status other than 0, which
+// can be its answer. One that could not be started, or that RealRunner saw cut off
+// before it answered, is any other error.
 type ExitError struct {
 	Code int
 	Out  []byte
@@ -117,34 +120,41 @@ func failed(what string, out []byte, err error) error {
 // non-zero exit is an *ExitError.
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// outputWait is how long the output of a command that was ended is still read.
-const outputWait = 2 * time.Second
-
-// RealRunner runs the command for real, without a terminal.
+// RealRunner runs the command for real, without a terminal. One that is
+// cancelled ends with whatever it started. One that ends by ctx or by a signal
+// has not answered: its error is that of ctx or names the signal.
 func RealRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	if name != "loginctl" { // that may ask for a password at the terminal
-		// Ctrl+C at the terminal is for the caller, not for a stop or a start that
-		// is under way.
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		// What ends the caller ends the command and whatever it started.
-		cmd.Cancel = func() error {
-			if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); !errors.Is(err, syscall.ESRCH) {
-				return err
-			}
-			return os.ErrProcessDone
-		}
+	return runReal(ctx, 0, name, args...)
+}
+
+// runReal is RealRunner with the time for which an output that stayed open is
+// read; 0 is proc.Run's own.
+func runReal(ctx context.Context, outputWait time.Duration, name string, args ...string) ([]byte, error) {
+	c := proc.Command{Path: name, Args: args, Stdout: proc.Output{Keep: proc.All}, Joined: true, OutputWait: outputWait, Clock: clock.Real()}
+	if name == "loginctl" {
+		// It may ask for a password at the terminal. For any other, Ctrl+C there is
+		// for the caller, not for a stop or a start that is under way.
+		c.Group = proc.CallersGroup
 	}
-	cmd.WaitDelay = outputWait
-	out, err := cmd.CombinedOutput()
-	if errors.Is(err, exec.ErrWaitDelay) {
-		err = nil // it succeeded, and something it started keeps its output open
+	e, err := proc.Run(ctx, c)
+	if err != nil {
+		return nil, err
 	}
-	return out, wrapExit(out, err)
+	// Ended.OutputErr is no failure: something the command started keeps its
+	// output open. Ended.KillErr has no place here: there is no log, and that the
+	// command was cut off is told.
+	switch {
+	case e.Why != proc.ByItself:
+		return e.Stdout, ctx.Err()
+	case e.Signal != 0:
+		return e.Stdout, e.Err()
+	}
+	return e.Stdout, wrapExit(e.Stdout, e.Err())
 }
 
 // TerminalRunner runs the command for real attached to the user's terminal,
-// for a command that asks for the administrator password.
+// for a command that asks for the administrator password. An end by a signal is
+// an *ExitError here too.
 func TerminalRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
