@@ -41,7 +41,7 @@ func TestAnEventIsListedOnceWhileOpenAndOnceMoreAfterItsCauseClearsAndReturns(t 
 	// It states the host, the folder, what happened, that the user must
 	// act and what to do.
 	e := got[0]
-	if e.Host != "box" || e.Folder != "web" || e.What == "" || e.ToDo == "" || !e.NeedsYou || e.Kind != "action" ||
+	if e.Host != "box" || e.Folder != "web" || e.What == "" || e.ToDo == "" || e.Kind != "action" ||
 		!e.Known || e.State != "open" || e.Ended != nil {
 		t.Fatalf("event %+v", e)
 	}
@@ -53,13 +53,8 @@ func TestAnEventIsListedOnceWhileOpenAndOnceMoreAfterItsCauseClearsAndReturns(t 
 	ev.c.Emit(codeDown, eventOf("web"))
 	h.Settle()
 	all := listed(t, h, true)
-	if len(all) != 2 || all[0].State != "open" || all[1].State != "resolved" ||
-		!all[0].NeedsYou || all[1].NeedsYou {
+	if len(all) != 2 || all[0].State != "open" || all[1].State != "resolved" {
 		t.Fatalf("all events %+v", all)
-	}
-	if open, ended := status.EventLine(all[0], time.UTC), status.EventLine(all[1], time.UTC); !strings.Contains(open, " needs you (") ||
-		!strings.Contains(ended, " needed you (") {
-		t.Fatalf("their lines: %q, %q", open, ended)
 	}
 }
 
@@ -80,7 +75,7 @@ func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryWithNoState(t *testin
 	var all []string
 	for _, e := range listed(t, h, true) {
 		all = append(all, e.Code)
-		if e.Kind == "record" && (e.State != "" || e.NeedsYou) {
+		if e.Kind == "record" && e.State != "" {
 			t.Errorf("a record has a state or needs the user: %+v", e)
 		}
 	}
@@ -171,7 +166,7 @@ func TestTheEventsToolListsOpenEventsAsText(t *testing.T) {
 	if !strings.HasSuffix(got, "\n\nWhen done: events_ack with id evt-1\n") {
 		t.Fatalf("the list does not end with how to acknowledge: %q", got)
 	}
-	if !strings.HasPrefix(got, "ID  CODE  FOLDER  STATE  CREATED  MESSAGE\nevt-1  folder_down  web  open  ") || !strings.Contains(got, "10 minutes: look at its log") {
+	if !strings.HasPrefix(got, "ID  CODE  FOLDER  STATE  CREATED\nevt-1  folder_down  web  open  ") || !strings.Contains(got, "10 minutes: look at its log") {
 		t.Fatalf("%q", got)
 	}
 }
@@ -200,16 +195,6 @@ func TestAnEventOfACodeANewerVersionStoredIsShownGenerically(t *testing.T) {
 	if r := h.Call(coretest.Terminal(), true, status.OpEventAck, status.AckArgs{ID: 1}); !r.OK {
 		t.Fatalf("%+v", r)
 	}
-}
-
-func TestTimesInTextAreInTheZoneGiven(t *testing.T) {
-	e := status.EventItem{ID: 3, Code: "folder_down", Kind: "action", Known: true, Host: "box", Folder: "web",
-		What: "Down.", Started: time.Date(2026, 12, 1, 22, 30, 0, 0, time.UTC), State: "open"}
-	got := status.EventLine(e, time.FixedZone("x", -5*3600))
-	if !strings.Contains(got, "since 2026-12-01 17:30)") {
-		t.Fatal(got)
-	}
-	_ = core.EntryFolder
 }
 
 func TestMarkingAnEventHandledTellsTheModulesWhichEventItWas(t *testing.T) {

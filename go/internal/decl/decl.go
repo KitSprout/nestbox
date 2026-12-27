@@ -329,6 +329,9 @@ type List struct {
 	// EmptyBecause are lines printed instead of Empty when there is no row
 	// and a member of the reply says why: the first that holds wins.
 	EmptyBecause []EmptyReason
+	// Below gives the paragraphs under the table, made of the answer's rows: what
+	// is too long for a column.
+	Below func(rows []map[string]json.RawMessage) []string
 	// Footer is a line printed under the table, in the text form only; one
 	// without a text prints none. "<id>" in its text or its arguments stands for
 	// the key of the first row it applies to, so the line names one a reader can

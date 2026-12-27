@@ -89,7 +89,7 @@ const eventsCut = 30
 
 // EventsReply is the events listing.
 type EventsReply struct {
-	Events []EventItem `json:"events" as:"rows" doc:"the events, newest first"`
+	Events []EventItem `json:"events"`
 }
 
 // AckArgs name the open event to mark handled.
@@ -157,7 +157,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Group: statusGroup, Render: renderStatus, JSONArg: "verbose",
 			Help:  "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); <name> shows one folder.",
 			Flags: []decl.Flag{{Name: "v", Short: true, Field: "verbose", Doc: "the full status"}}},
-		decl.Command{Name: "events", JSON: EventsReply{}, Schema: 3, Answer: answerEvents, TextOfReply: true, Verbose: []string{"rows.brief"}, Brief: "list open events",
+		decl.Command{Name: "events", JSON: eventsForm{}, Schema: 3, Answer: answerEvents, Verbose: eventsVerbose, Brief: "list open events",
 			Examples: []decl.Example{
 				{Line: "nestbox events", Doc: "List what needs you now.", Output: "events"},
 				{Line: "nestbox events --all --limit 100", Doc: "List the last 100 events, closed ones and records included."},
@@ -169,10 +169,10 @@ func (*Module) Declare(d *decl.Decl) {
 			Help:  "List the open events with their ids, newest first; --all adds the closed ones and the records.",
 			Flags: []decl.Flag{{Name: "all", Doc: "include closed events and records"}},
 			List: &decl.List{Rows: "events", Limit: eventsCut, CutWith: []string{"all"}, Key: "id",
-				Empty: "No open events.", Footer: decl.Hint{Text: "When done: {do}", Command: "events ack", Args: []decl.HintArg{{Name: "id", Value: "<id>"}}}, FooterWhen: map[string]string{"kind": "action", "state": "open"},
+				Empty: "No open events.", Below: belowEvents, Footer: decl.Hint{Text: "When done: {do}", Command: "events ack", Args: []decl.HintArg{{Name: "id", Value: "<id>"}}}, FooterWhen: map[string]string{"kind": "action", "state": "open"},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "CODE", Field: "code"}, {Head: "FOLDER", Field: "folder", Key: true},
-					{Head: "STATE", Field: "state", Words: map[string]string{"resolved": "closed", "": "record"}},
-					{Head: "CREATED", Field: "started_at", Time: true}, {Head: "MESSAGE", Field: "text", Sentence: true}}}},
+					{Head: "STATE", Field: "state"},
+					{Head: "CREATED", Field: "created_at", Time: true}}}},
 		decl.Command{Name: "events ack", JSON: ackForm{}, Schema: 2, Answer: answerAck, TextOfReply: true, Brief: "acknowledge an event",
 			Examples: []decl.Example{
 				{Line: "nestbox events ack evt-1", Doc: "Close an event you have dealt with."},

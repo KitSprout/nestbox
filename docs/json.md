@@ -181,17 +181,16 @@ List the open events with their ids, newest first.
 | `rows` | list | by default | the events, newest first |
 | `rows[].id` | text | by default | the event, as nestbox events ack takes it |
 | `rows[].code` | text | by default | what happened; docs/events.md lists the codes |
-| `rows[].kind` | text | by default | action (it needs you) or record; unknown when a code this version does not have was kept without it |
 | `rows[].folder` | text or null | by default | the folder it is about; null for the host |
 | `rows[].what` | text | by default | what happened, as a sentence |
 | `rows[].todo` | text or null | by default | what to do, as a sentence; null when nothing |
-| `rows[].brief` | text or null | `--verbose` | the event in a few words; null for a record |
-| `rows[].needs_user` | true or false | by default | whether it waits for you now |
-| `rows[].state` | text | by default | open, closed, acknowledged, record for a record, or unknown |
+| `rows[].state` | text | by default | open while it needs you, closed, acknowledged, record for what only tells what happened, or unknown |
 | `rows[].created_at` | time | by default | when it began |
-| `rows[].updated_at` | time | by default | when it last changed |
 | `rows[].closed_at` | time or null | by default | when it was closed |
 | `rows[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or its id where none is known, or terminal |
+| `rows[].kind` | text | `--verbose` | action (it needs you) or record; unknown when a code this version does not have was kept without it |
+| `rows[].brief` | text or null | `--verbose` | the event in a few words; null for a record |
+| `rows[].updated_at` | time | `--verbose` | when it last changed |
 
 ## `nestbox events ack --json`
 
@@ -1000,17 +999,12 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `events` | list or null | by default | the open events, as in nestbox events; null when they could not be read |
 | `events[].id` | text | by default | the event, as nestbox events ack takes it |
 | `events[].code` | text | by default | what happened; docs/events.md lists the codes |
-| `events[].kind` | text | by default | action (it needs you) or record; unknown when a code this version does not have was kept without it |
 | `events[].folder` | text or null | by default | the folder it is about; null for the host |
+| `events[].brief` | text or null | by default | the event in a few words |
 | `events[].what` | text | by default | what happened, as a sentence |
 | `events[].todo` | text or null | by default | what to do, as a sentence; null when nothing |
-| `events[].brief` | text or null | `--verbose` | the event in a few words; null for a record |
-| `events[].needs_user` | true or false | by default | whether it waits for you now |
-| `events[].state` | text | by default | open, closed, acknowledged, record for a record, or unknown |
 | `events[].created_at` | time | by default | when it began |
-| `events[].updated_at` | time | by default | when it last changed |
-| `events[].closed_at` | time or null | by default | when it was closed |
-| `events[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or its id where none is known, or terminal |
+| `events[].updated_at` | time | `--verbose` | when it last changed |
 | `limits` | list | `--verbose` | the marked limits that hold on this host |
 | `limits[].name` | text | `--verbose` | its name; docs/limits.md lists them all |
 | `limits[].text` | text | `--verbose` | the rule and what holds instead |
