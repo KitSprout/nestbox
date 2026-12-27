@@ -112,7 +112,7 @@ func runSession(ctx context.Context, clk clock.Clock, log *logx.Logger, argv []s
 		Stdout: proc.Output{Keep: outputKept}, Stderr: proc.Output{Keep: errorKept},
 		Limit: limit, OutputWait: outputWait, Clock: clk})
 	if e.KillErr != nil {
-		log.WarnErr("plugin.self_test", logx.Code(e.KillErr, "kill_failed"), "what the self-test had started could not be ended")
+		log.WarnErr("plugin.self_test", logx.Code(e.KillErr, "kill_failed"), "what the plugin's hook program had started could not be ended")
 	}
 	switch {
 	case e.Why == proc.AtLimit, e.Why == proc.AtDeadline, err != nil && errors.Is(context.Cause(ctx), context.DeadlineExceeded):

@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"bufio"
 	"context"
 	"os"
 	"path/filepath"
@@ -15,37 +16,37 @@ import (
 	"nestbox/internal/proc"
 )
 
-// program is a stand-in for a new executable: a script that runs body.
-func program(t *testing.T, body string) string {
+// program is a stand-in for a new executable: a script that runs body. It tells
+// with $said the process id of what it started, which started gives once it is
+// there; that is killed when the test ends.
+func program(t *testing.T, body string) (exe string, started func() int) {
 	t.Helper()
-	exe := filepath.Join(t.TempDir(), "nestbox")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+	exe = filepath.Join(t.TempDir(), "nestbox")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nsaid=\"$0.said\"\n"+body+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return exe
-}
-
-// startedBy waits until the program exe has written the process id of what it
-// started beside itself, and gives it; that is killed when the test ends.
-func startedBy(t *testing.T, exe string) int {
-	t.Helper()
-	for range 5000 {
-		if b, _ := os.ReadFile(exe + ".pid"); strings.HasSuffix(string(b), "\n") {
-			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-			if err != nil || pid <= 1 {
-				t.Fatalf("no process id: %q", b)
-			}
-			t.Cleanup(func() {
-				if runs(pid) {
-					_ = syscall.Kill(pid, syscall.SIGKILL)
-				}
-			})
-			return pid
-		}
-		_ = clock.Sleep(context.Background(), clock.Real(), time.Millisecond)
+	if err := syscall.Mkfifo(exe+".said", 0o600); err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("the program did not begin")
-	return 0
+	f, err := os.OpenFile(exe+".said", os.O_RDWR, 0) // both ways, so that neither end waits for the other to open it
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	return exe, func() int {
+		t.Helper()
+		line, _ := bufio.NewReader(f).ReadString('\n')
+		pid, err := strconv.Atoi(strings.TrimSpace(line))
+		if err != nil || pid <= 1 {
+			t.Fatalf("no process id: %q", line)
+		}
+		t.Cleanup(func() {
+			if runs(pid) {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		})
+		return pid
+	}
 }
 
 func runs(pid int) bool {
@@ -56,7 +57,7 @@ func runs(pid int) bool {
 // A new executable that gives no answer is ended with what it started, at the
 // limit or when the check is stopped.
 //
-//gate:slow it waits for programs to begin
+//gate:slow it starts scripts written anew, which macOS checks first
 func TestANewExecutableThatDoesNotAnswerIsEnded(t *testing.T) {
 	t.Parallel()
 	for name, end := range map[string]func(clk *clocktest.Fake, cancel func()){
@@ -68,10 +69,11 @@ func TestANewExecutableThatDoesNotAnswerIsEnded(t *testing.T) {
 			clk := clocktest.New(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			exe := program(t, `sleep 60 & echo $! >"$0.pid"; wait`)
+			exe, started := program(t, `sleep 60 & echo $! >"$said"; wait`)
 			done := make(chan error, 1)
 			go func() { _, err := readExe(ctx, clk, exe); done <- err }()
-			pid := startedBy(t, exe)
+			pid := started()
+			clk.BlockUntil(1) // the timer of the limit is made once the program runs
 			clk.Advance(versionRunTimeout - time.Second)
 			select {
 			case err := <-done:
@@ -95,12 +97,12 @@ func TestANewExecutableThatDoesNotAnswerIsEnded(t *testing.T) {
 //gate:slow it waits out the time for which that output is read
 func TestWhatANewExecutableLeavesRunningDoesNotHoldUpTheCheck(t *testing.T) {
 	t.Parallel()
-	exe := program(t, `sleep 60 & echo $! >"$0.pid"; echo '{"version":"1.1.0"}'`)
+	exe, started := program(t, `sleep 60 & echo $! >"$said"; echo '{"version":"1.1.0"}'`)
 	says, err := readExe(t.Context(), clock.Real(), exe)
 	if err != nil || says.Version != "1.1.0" {
 		t.Errorf("%+v, %v", says, err)
 	}
-	if !runs(startedBy(t, exe)) {
+	if !runs(started()) {
 		t.Error("what it left running was ended")
 	}
 }

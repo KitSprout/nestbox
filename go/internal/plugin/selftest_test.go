@@ -7,11 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
@@ -138,6 +141,7 @@ func TestTheSelfTestIsHeldToTheLimitAndKillsWhatTheHookStarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	clk.BlockUntil(1) // the timer of the limit is made once the program runs
 	clk.Advance(hookTimeout - time.Second)
 	select {
 	case err := <-res:
@@ -207,8 +211,8 @@ func shell(body string) []string { return []string{"/bin/sh", "-c", body} }
 func TestALineRunsAsClaudeCodeRunsAHook(t *testing.T) {
 	t.Parallel()
 	out, err := runSession(t.Context(), clock.Real(), nil,
-		shell(`pwd; [ "$(ps -o pgid= -p $$ | tr -d ' ')" = $$ ] && echo leads; ps -o tty= -p $$; cat; echo end`), time.Minute)
-	if f := strings.Fields(string(out)); err != nil || len(f) != 4 || f[0] != "/" || f[1] != "leads" || !strings.HasPrefix(f[2], "?") || f[3] != "end" {
+		shell(`pwd; [ "$(ps -o pgid= -p $$ | tr -d ' ')" = $$ ] && echo leads; cat; echo end`), time.Minute)
+	if f := strings.Fields(string(out)); err != nil || !slices.Equal(f, []string{"/", "leads", "end"}) {
 		t.Errorf("%q, %v", out, err)
 	}
 }
@@ -220,11 +224,18 @@ func TestASelfTestStoppedWhileItRunsKillsWhatItStarted(t *testing.T) {
 	defer cancel()
 	res := make(chan error, 1)
 	go func() {
-		_, err := runSession(ctx, clock.Real(), nil, shell("sleep 60 & echo $! >'"+path+"'; wait"), time.Minute)
+		_, err := runSession(ctx, clock.Real(), nil, shell("sleep 60 & echo $$ $! >'"+path+"'; wait"), time.Minute)
 		res <- err
 	}()
-	pid := next()
+	line, pid, _ := strings.Cut(next(), " ")
 	killed(t, pid)
+	leader, err := strconv.Atoi(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sid, err := unix.Getsid(leader); err != nil || sid != leader {
+		t.Errorf("the line %d is in the session %d, %v", leader, sid, err)
+	}
 	cancel()
 	if err := <-res; !errors.Is(err, context.Canceled) || err.Error() != "stopped before it ended: context canceled" {
 		t.Errorf("%v", err)
