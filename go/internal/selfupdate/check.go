@@ -28,8 +28,8 @@ import (
 
 // scheduleCheck arms the periodic check: one update.check_interval after
 // the last one (at once when none ran), releaseCheckRetry after a failed
-// one, and no sooner than checkWait while one runs. In off mode nothing is
-// armed.
+// one, and no sooner than checkWait while one runs or an update goes on. In
+// off mode nothing is armed.
 func (m *Module) scheduleCheck() {
 	if m.checkTimer != nil {
 		m.checkTimer.Stop()
@@ -48,7 +48,7 @@ func (m *Module) scheduleCheck() {
 			}
 		}
 	}
-	if soon := m.c.Now().Add(checkWait); (m.checking || m.going()) && at.Before(soon) {
+	if soon := m.c.Now().Add(checkWait); (m.checking || m.going() || m.resuming()) && at.Before(soon) {
 		at = soon
 	}
 	m.checkTimer = m.c.At(at, core.Act, "selfupdate.periodic", func() {
@@ -87,9 +87,11 @@ type checkOut struct {
 // check asks the site for the highest release and places it when it is
 // newer. requested is update now, which runs in either mode. Before the
 // keeper has said what runs, the check waits for it: which release can be
-// taken depends on the oldest part. None runs while a conversion is prepared.
+// taken depends on the oldest part. None runs while a conversion is prepared,
+// and no periodic one between the tries of an update that goes on after a
+// restart, which it would end.
 func (m *Module) check(requested bool) bool {
-	if m.src == nil || m.checking || m.platform() || m.going() {
+	if m.src == nil || m.checking || m.platform() || m.going() || !requested && m.resuming() {
 		if !requested {
 			m.scheduleCheck()
 		}

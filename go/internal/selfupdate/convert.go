@@ -89,6 +89,14 @@ func (m *Module) newRun(by switching.AskedBy) *run {
 // going says whether a conversion is being prepared.
 func (m *Module) going() bool { return m.run != nil && m.run.p.State == runGoing }
 
+// resuming says whether an update that goes on after a restart has yet to
+// read what the site says of its version. Between its tries no check runs,
+// but it is under way all the same.
+func (m *Module) resuming() bool {
+	r := m.checkingRun()
+	return r != nil && r.resumed
+}
+
 // checkingRun is the run that waits to learn which update there is; nil when
 // none does.
 func (m *Module) checkingRun() *run {

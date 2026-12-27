@@ -82,3 +82,39 @@ func TestASwitchWhoseRefusalCannotBeWrittenNeverBeginsByItself(t *testing.T) {
 		}
 	}
 }
+
+func TestAPeriodicCheckLeavesAnUpdateTakenUpAgainAlone(t *testing.T) {
+	t.Parallel()
+	for name, back := range map[string]bool{"the network comes back": true, "it does not": false} {
+		e := convertEnv(t, setup{version: "0.4.1", update: hourly}, info("0.5.0", "0.5.0", "0.4.1"))
+		e.busy("a", true) // the keeper is not replaced by itself while a turn runs
+		e.binAt("0.4.0")
+		e.health("0.4.0", "0.4.1", nil)
+		e.updateRun(coredecl.UpdateArgs{})
+		// The next check falls due between the first try and the second.
+		e.m.st.LastCheck = e.Clock.Now().Add(resumeAgain/2 - time.Hour)
+		e.m.saveState()
+		src := e.m.src
+		e.m.site.APIBase, e.m.site.DownloadBase = "http://127.0.0.1:1", "http://127.0.0.1:1"
+		e.newKeeper()
+		if back {
+			e.m.src = src
+		}
+		e.Advance(resumeAgain - time.Second)
+		if p := e.progress(); p.State != runChecking || !p.Begun {
+			t.Errorf("%s: the check ended the update: %+v", name, p)
+		}
+		e.Advance(resumeTries * resumeAgain)
+		p := e.progress()
+		if back && (p.Outcome != outcomeStarted || e.journal() == nil) || !back && (p.Outcome != outcomeFailed || p.Code != codeCheckFailure) {
+			t.Errorf("%s: %+v", name, p)
+		}
+		if !back { // the periodic checks go on after it
+			e.m.src = src
+			e.Advance(time.Hour)
+			if e.m.st.Outcome != outcomeWaiting {
+				t.Errorf("%s: no check since: %q", name, e.m.st.Outcome)
+			}
+		}
+	}
+}
