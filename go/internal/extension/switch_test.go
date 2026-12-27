@@ -257,3 +257,29 @@ func TestAVersionThatCannotBePutBackIsNamed(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// A record that cannot be read does not say which version is in use: what is
+// kept stays where it is, and the one in use where it is.
+func TestARecordThatCannotBeReadSettlesNothing(t *testing.T) {
+	t.Parallel()
+	for name, spoil := range map[string]func(record string) error{
+		"damaged":    func(p string) error { return os.WriteFile(p, []byte("{"), 0o600) },
+		"not a file": func(p string) error { return errors.Join(os.Remove(p), os.Mkdir(p, 0o700)) },
+	} {
+		home := t.TempDir()
+		lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+		kept, at := before(lay, "notes", "1.1.0"), lay.ExtensionVersion("notes", "1.1.0")
+		if err := errors.Join(Save(lay, "notes", Record{Version: "1.1.0"}), os.MkdirAll(kept, 0o700), os.MkdirAll(at, 0o700),
+			os.WriteFile(filepath.Join(at, "in use"), nil, 0o600), spoil(lay.ExtensionRecord("notes"))); err != nil {
+			t.Fatal(err)
+		}
+		if err := Settle(lay, "notes"); err == nil || !strings.Contains(err.Error(), "is kept in "+kept+", since its record cannot be read: ") {
+			t.Errorf("%s: %v", name, err)
+		}
+		for _, p := range []string{kept, filepath.Join(at, "in use")} {
+			if _, err := os.Lstat(p); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	}
+}

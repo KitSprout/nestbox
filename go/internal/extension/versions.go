@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -143,8 +144,15 @@ func settle(lay layout.Layout, name string) error {
 		}
 		return err
 	}
-	b, _ := os.ReadFile(lay.ExtensionRecord(name))
-	now := recordVersion(b)
+	// Without a record nothing is in use. One that cannot be read says nothing,
+	// and then a folder could take the place of the one in use.
+	var record Record
+	b, rerr := os.ReadFile(lay.ExtensionRecord(name))
+	if rerr == nil {
+		rerr = json.Unmarshal(b, &record)
+	} else if errors.Is(rerr, os.ErrNotExist) {
+		rerr = nil
+	}
 	var errs []error
 	for _, e := range entries {
 		at := lay.ExtensionVersion(name, e.Name())
@@ -155,7 +163,11 @@ func settle(lay layout.Layout, name string) error {
 		if !ok {
 			continue
 		}
-		if version == now {
+		if rerr != nil {
+			errs = append(errs, fmt.Errorf("its version %s is kept in %s, since its record cannot be read: %w", version, at, rerr))
+			continue
+		}
+		if version == record.Version {
 			removeTree(at)
 			continue
 		}
