@@ -446,9 +446,10 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		created := "not created by nestbox"
 		if entry.Created && !entry.Whole(lay, cfg.ownText) {
 			// Nobody made sure that what else is in it is not the user's.
-			created, entry.Created = "it holds more than nestbox's own files", false
+			// The settings can be theirs as well; only nestbox's text is known.
+			created, entry.Created, entry.HadSettings = "it holds more than nestbox's own files", false, true
 			if !entryplace.OwnText(entry.Path, cfg.ownText) {
-				entry.ClaudeMD, entry.HadSettings = entryplace.ClaudeMDKept, true
+				entry.ClaudeMD = entryplace.ClaudeMDKept
 			}
 		}
 		plan.kept = "Kept: " + keptRest

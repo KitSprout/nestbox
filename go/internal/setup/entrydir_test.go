@@ -465,6 +465,8 @@ func TestAFolderOfTheUsersAtTheDefaultPlaceStaysTheirs(t *testing.T) {
 		"the text of an earlier version":    {map[string]string{"CLAUDE.md": earlier}, false, true, true, nil},
 		"nestbox's text and settings":       {map[string]string{"CLAUDE.md": earlier, ".claude/settings.json": "{}"}, false, true, true, nil},
 		"nestbox's text beside their files": {map[string]string{"CLAUDE.md": earlier, "notes.md": "mine"}, false, true, false, []string{"notes.md"}},
+		"both beside their files": {map[string]string{"CLAUDE.md": earlier, "notes.md": "mine", ".claude/settings.json": "{}"}, false, true, false,
+			[]string{"notes.md", ".claude/settings.json"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -548,7 +550,7 @@ func TestAFolderAtTheDefaultPlaceOfAnEarlierInstallIsJudgedByWhatIsInIt(t *testi
 		"nestbox's text beside their files": {map[string]string{"CLAUDE.md": testEntryText, "notes.md": "mine"}, []string{"notes.md"}},
 		"nestbox's text and settings":       {map[string]string{"CLAUDE.md": testEntryText, ".claude/settings.json": "{}", ".DS_Store": "x", ".claude/.DS_Store": "x"}, nil},
 		"both beside their files": {map[string]string{"CLAUDE.md": testEntryText, ".claude/settings.json": "{}", ".claude/notes.md": "mine"},
-			[]string{".claude/notes.md"}},
+			[]string{".claude/notes.md", ".claude/settings.json"}},
 		"settings without the text": {map[string]string{".claude/settings.json": "{}"}, []string{".claude/settings.json"}},
 		"settings beside their own text": {map[string]string{"CLAUDE.md": "mine", ".claude/settings.json": "{}"},
 			[]string{"CLAUDE.md", ".claude/settings.json"}},
