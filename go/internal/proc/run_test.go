@@ -439,17 +439,20 @@ func TestRunHoldsAnInputOpen(t *testing.T) {
 		"something given":   {strings.NewReader("given\n"), "read a; echo $a; " + reads, "given\nopen\n"},
 		"a file with input": {given(t, "given\n"), "read a; echo $a; " + reads, "given\nopen\n"},
 	} {
-		cmd, clk := shell(c.script)
-		cmd.Input, cmd.HoldInput, cmd.Limit = c.in, true, time.Minute
-		cmd.Stdout.Keep = All
-		cmd.Stdout.Line = func(l string) {
-			if l == "open" {
-				clk.Advance(time.Minute)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cmd, clk := shell(c.script)
+			cmd.Input, cmd.HoldInput, cmd.Limit = c.in, true, time.Minute
+			cmd.Stdout.Keep = All
+			cmd.Stdout.Line = func(l string) {
+				if l == "open" {
+					clk.Advance(time.Minute)
+				}
 			}
-		}
-		if e := mustRun(t, context.Background(), cmd); e.Why != AtLimit || string(e.Stdout) != c.want {
-			t.Errorf("%s: ended %+v with %q", name, e, e.Stdout)
-		}
+			if e := mustRun(t, context.Background(), cmd); e.Why != AtLimit || string(e.Stdout) != c.want {
+				t.Errorf("ended %+v with %q", e, e.Stdout)
+			}
+		})
 	}
 	c, _ := shell("exit 0") // one that does not care ends as ever
 	c.HoldInput = true
