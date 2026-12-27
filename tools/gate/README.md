@@ -71,9 +71,6 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process | |
   | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own | |
   | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller | its commands without a terminal: until it uses the runner |
-  | `internal/extension/run.go` | an extension's commands and items | until it uses the runner |
-  | `internal/extension/fetch.go` | git | until it uses the runner |
-  | `internal/extension/prepare.go` | the set-up of an extension's environment | until it uses the runner |
   | `internal/plugin/selftest.go` | the plugin's self-test | until it uses the runner |
   | `internal/versions/selfupdate/check.go` | `nestbox version` of a new version | until it uses the runner |
   | `internal/sysinfo/sysinfo_darwin.go` | `vm_stat` and `ps` | until it uses the runner |

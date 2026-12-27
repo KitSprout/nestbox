@@ -323,7 +323,7 @@ func (m *Module) takeBack() {
 // startHandover starts handing items over.
 func (m *Module) startHandover(c core.Core) {
 	if m.runner == nil {
-		m.runner = handover.Programs(c.Layout(), c.Version(), c.Clock())
+		m.runner = handover.Programs(c.Layout(), c.Version(), c.Clock(), c.Log())
 	}
 	m.hand = handover.New(c, itemSide{m}, m.runner)
 	c.Handle(extension.OpChanged, m.changedOp)
