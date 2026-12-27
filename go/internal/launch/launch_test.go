@@ -542,6 +542,74 @@ func TestAWaitingFileThatCannotBeWrittenIsTriedLessAndLessOften(t *testing.T) {
 		func(w *world) bool { return w.fileText(next(w)) != "" })
 }
 
+// protectionsOff changes the service settings file of alpha, which waits for
+// the next restart, and restarts at once.
+func (w *world) protectionsOff() {
+	w.writeSettings("[protect]\nfiles = false\n", "")
+	w.restartNow("alpha")
+}
+
+func prevFile(w *world) string { return w.h.Layout.NestSettingsPrev("alpha") }
+
+//gate:slow seven whole wardens, each with its database, a fake keeper and several fsynced file writes
+func TestARestartWhoseFileCannotBePutInPlaceIsTriedLessAndLessOften(t *testing.T) {
+	t.Parallel()
+	wantStepWaits(t, prevFile, (*world).protectionsOff, func(w *world) bool { return len(w.denyRules("alpha")) == 0 })
+}
+
+// writeFailures counts the warnings that a run of failures began.
+func (w *world) writeFailures() int {
+	n := 0
+	for _, r := range w.h.Logs.Records() {
+		if r.Op == "launch.file" && strings.Contains(r.Msg, "could not be written") {
+			n++
+		}
+	}
+	return n
+}
+
+//gate:slow a whole warden with its database, a fake keeper and several fsynced file writes, run beside other tests
+func TestARunOfFailuresIsLoggedOnceAndEndsWithTheRestartThatSucceeds(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	w.block(prevFile(w))
+	w.protectionsOff()
+	for _, wait := range stepWaits[:4] {
+		w.advance(wait)
+	}
+	w.advance(time.Minute)
+	w.restartNow("alpha") // tried at once, and it changes no later try
+	if n := w.writeFailures(); n != 1 {
+		t.Fatalf("%d warnings for one run of failures", n)
+	}
+	w.unblock(prevFile(w))
+	w.restartNow("alpha")
+	if len(w.denyRules("alpha")) != 0 {
+		t.Fatal("a restart asked for now tries the step at once")
+	}
+	pid := w.service("alpha").PID
+	w.advance(10 * time.Minute)
+	if got := w.service("alpha").PID; got != pid {
+		t.Fatal("the service restarted again for a step that had succeeded")
+	}
+
+	// The next failure is another run: logged, and tried again after 30 seconds.
+	if err := os.Remove(prevFile(w)); err != nil {
+		t.Fatal(err)
+	}
+	w.block(prevFile(w))
+	w.writeSettings("", "")
+	w.restartNow("alpha")
+	if n := w.writeFailures(); n != 2 {
+		t.Fatalf("%d warnings for two runs of failures", n)
+	}
+	w.unblock(prevFile(w))
+	w.advance(stepWaits[0])
+	if len(w.denyRules("alpha")) == 0 {
+		t.Fatal("a new run of failures begins with the first wait")
+	}
+}
+
 func TestTheModulesDeclarationsAreValidAndTheKeysHaveTheirDefaults(t *testing.T) {
 	t.Parallel()
 	d := decl.New(launch.Name)

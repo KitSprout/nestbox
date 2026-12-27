@@ -94,8 +94,20 @@ type fileState struct {
 	current []byte // the file the service started with, as nestbox wrote it
 	next    []byte // the file waiting beside it; nil when none
 	cleaned bool   // a stray next file was looked for
-	failed  int    // tries of the file step that fails
-	retryAt time.Time
+
+	// A run of failures of the file step: how many tries of it failed, whether
+	// putting the file in place is among what failed, whether a restart waits
+	// for it, and the next try.
+	failed  int
+	swap    bool
+	restart bool
+	retry   *core.Timer
+}
+
+// ended ends a run of failures.
+func (st *fileState) ended() {
+	st.retry.Stop()
+	st.failed, st.swap, st.restart, st.retry = 0, false, false, nil
 }
 
 // New returns the module.
@@ -366,19 +378,25 @@ func (m *Module) place(folder string, d *core.SpecDraft, want []byte) error {
 		}
 	}
 	var err error
+	staged := false
 	switch {
 	case bytes.Equal(st.current, want):
 		err = m.dropNext(folder, st)
 	case d.Sending:
-		err = m.swap(folder, st, want)
+		if err = m.swap(folder, st, want); err != nil {
+			st.swap = true
+		}
 	default:
-		err = m.stage(folder, st, want)
+		err, staged = m.stage(folder, st, want), true
 	}
 	if err != nil {
 		m.failed(folder, st, err, d.Sending && d.Running != nil)
 		return err
 	}
-	st.failed = 0
+	if staged && st.swap {
+		return nil // the file waits; the step that fails is to put it in place
+	}
+	st.ended()
 	return nil
 }
 
@@ -451,28 +469,28 @@ func (m *Module) record(folder string, content []byte) {
 	}
 }
 
-// failed logs a file step that failed and arms its next try: after 30 seconds,
-// then 1, 2 and 4 minutes, then every 5 minutes. The spec keeps what it was
-// meanwhile.
+// failed logs the first failure of a run and arms the next try: after 30
+// seconds, then 1, 2 and 4 minutes, then every 5 minutes. The spec keeps what it
+// was meanwhile. A try that something else brings before that time changes
+// nothing when it fails too.
 //
 // The failing step was part of a restart or an apply when restart is true;
 // that order is then given again, since the core forgets it once a spec that
 // could not be built has been dealt with.
 func (m *Module) failed(folder string, st *fileState, err error, restart bool) {
-	wait := confirm.RetryAfter(st.failed + 1)
+	st.restart = st.restart || restart
 	if st.failed == 0 {
 		m.c.Log().WarnErr("launch.file", logx.Code(err, "service_file_failed"),
 			"a service settings file could not be written; the spec stays as it was and the step is tried again",
 			"folder", folder)
 	}
-	st.failed++
-	now := m.c.Now()
-	if now.Before(st.retryAt) {
+	if st.retry != nil {
 		return
 	}
-	st.retryAt = now.Add(wait)
-	m.c.At(st.retryAt, core.Act, "launch_retry", func() {
-		if restart {
+	st.failed++
+	st.retry = m.c.At(m.c.Now().Add(confirm.RetryAfter(st.failed)), core.Act, "launch_retry", func() {
+		st.retry = nil
+		if st.restart {
 			m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: "apply", Now: true})
 			return
 		}
@@ -514,6 +532,9 @@ func (m *Module) recheck() {
 
 // forget takes a removed folder's files away.
 func (m *Module) forget(folder string) {
+	if st := m.files[folder]; st != nil {
+		st.ended()
+	}
 	delete(m.files, folder)
 	_ = os.RemoveAll(m.c.Layout().Nest(folder))
 	if err := m.c.Tx(func(tx *store.Tx) error {
