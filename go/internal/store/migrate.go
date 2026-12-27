@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/logx"
 )
 
 // The store's own module: its schema table, one row per module.
@@ -149,11 +148,7 @@ func (d *DB) Migrate(mods ...Module) error {
 		return nil
 	}
 	if d.existed && !d.copied {
-		if err := d.conversionCopy(); err != nil && copiesUnread(d.backups, false) != nil {
-			// The folder cannot be used at all. What is made here only adds to the
-			// tables, so the start does not wait for it.
-			d.opts.Log.WarnErr("store.copy", logx.Code(err, "copy_failed"), "the database could not be copied before its tables change; they change all the same")
-		} else if err != nil {
+		if err := d.conversionCopy(); err != nil {
 			return fmt.Errorf("the copy before the tables change: %w", err)
 		}
 		d.copied = true

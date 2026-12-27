@@ -94,7 +94,7 @@ func TestWithNoWardenTheUserIsToldWhatIsMissing(t *testing.T) {
 // starting: a command names it, not only the log.
 func TestAFolderOfTheDataLocationThatIsAwayIsNamed(t *testing.T) {
 	t.Parallel()
-	for _, of := range []func(layout.Layout) string{layout.Layout.Logs, layout.Layout.Extensions, func(l layout.Layout) string { return l.Data }} {
+	for _, of := range []func(layout.Layout) string{layout.Layout.Logs, layout.Layout.DBBackups, func(l layout.Layout) string { return l.Data }} {
 		lay := coretest.TempLayout(t)
 		link, away := of(lay), filepath.Join(t.TempDir(), "volume")
 		if err := errors.Join(os.MkdirAll(filepath.Dir(link), 0o700), os.Symlink(away, link)); err != nil {
@@ -104,14 +104,6 @@ func TestAFolderOfTheDataLocationThatIsAwayIsNamed(t *testing.T) {
 		if res.code != api.ExitWardenDown || !strings.Contains(res.out, link+" is a link to "+away+", which is not there") {
 			t.Errorf("exit %d: %s", res.code, res.out)
 		}
-	}
-	// The copies are not needed for a start.
-	lay := coretest.TempLayout(t)
-	if err := errors.Join(os.MkdirAll(filepath.Dir(lay.DBBackups()), 0o700), os.Symlink("/nowhere/backups", lay.DBBackups())); err != nil {
-		t.Fatal(err)
-	}
-	if res := runWith(t, NewClient(lay), coreLikeDecls(), false, nil, nil, "changes"); !strings.Contains(res.err, "try again in a minute") {
-		t.Errorf("with the copies away: %s", res.err)
 	}
 }
 

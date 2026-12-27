@@ -268,11 +268,10 @@ func LeadsNowhere(path string) error {
 }
 
 // AwayDir names a folder of the data location that keeps nestbox from starting,
-// since it is a link to a place that is away; nil where there is none. The folder
-// of the database's copies is not needed for a start.
+// since it is a link to a place that is away; nil where there is none.
 func AwayDir(lay layout.Layout) error {
 	for _, dir := range lay.Dirs() {
-		if err := LeadsNowhere(dir); err != nil && dir != lay.DBBackups() {
+		if err := LeadsNowhere(dir); err != nil {
 			return err
 		}
 	}

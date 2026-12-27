@@ -19,7 +19,6 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
-	"nestbox/internal/store"
 	"nestbox/internal/versions/claudever"
 	"nestbox/internal/versions/selfupdate"
 )
@@ -185,61 +184,33 @@ func TestTheWardenServesTheSocketAndEndsWhenTheKeeperConnectionCloses(t *testing
 	}
 }
 
-// Copies on a volume that is away end no start: a whole database is opened without
-// them, and a lost one waits for them and says so.
-func TestAStartWithTheFolderOfTheCopiesAway(t *testing.T) {
-	t.Setenv("SHELL", "") // the warden would run the user's login shell for the services' environment
-	for _, lost := range []bool{false, true} {
+// Every folder of the data location is needed for a start, that of the database's
+// copies too, where a switch keeps what it goes back to: the error names the one that
+// is away. Copies that another account's folder holds are no reason to end: the
+// opening of the database says what that means.
+func TestAStartWithoutAFolderNamesIt(t *testing.T) {
+	for _, of := range []func(layout.Layout) string{layout.Layout.UsageDir, layout.Layout.DBBackups} {
 		lay := tempLayout(t)
 		if err := prepare(lay); err != nil {
 			t.Fatal(err)
 		}
-		if !lost {
-			d, err := store.Open(lay, store.Options{Reader: readerVersion, Version: version})
-			if err != nil {
-				t.Fatal(err)
-			}
-			d.Close()
-		}
-		if err := errors.Join(os.Remove(lay.DBBackups()), os.Symlink(filepath.Join(t.TempDir(), "volume"), lay.DBBackups())); err != nil {
+		link, away := of(lay), filepath.Join(t.TempDir(), "volume")
+		if err := errors.Join(os.Remove(link), os.Symlink(away, link)); err != nil {
 			t.Fatal(err)
 		}
-		if err := prepare(lay); err != nil {
-			t.Fatalf("lost %v: %v", lost, err)
-		}
-		wardenEnd, keeperEnd := net.Pipe()
-		_, _ = fakeKeeperEnd(t, keeperEnd)
-		done := make(chan error, 1)
-		go func() {
-			done <- runWarden(context.Background(), wardenSetup{lay: lay, keeper: wardenEnd, clk: clock.Real(), modules: offlineModules})
-		}()
-		switch resp := callSocket(t, lay.Socket(), "status"); {
-		case !lost && !resp.OK:
-			t.Errorf("with a whole database: %+v", resp.Error)
-		case lost && (resp.OK || resp.Error.Code != "copies_unreadable" || !strings.Contains(resp.Error.Message, lay.DBBackups()) ||
-			!strings.Contains(resp.Error.Where, "bring that folder back")):
-			t.Errorf("with a lost one: %+v", resp)
-		}
-		keeperEnd.Close()
-		if err := <-done; err != nil {
-			t.Errorf("lost %v: the warden ended with %v", lost, err)
+		if err := prepare(lay); err == nil || !strings.Contains(err.Error(), link+" is a link to "+away+", which is not there") {
+			t.Errorf("%v", err)
 		}
 	}
-}
-
-// The other folders of the data location are needed: the error names the one that is
-// away.
-func TestAStartWithoutAFolderNamesIt(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root owns every folder")
+	}
 	lay := tempLayout(t)
+	if err := errors.Join(prepare(lay), os.Remove(lay.DBBackups()), os.Symlink("/usr", lay.DBBackups())); err != nil {
+		t.Fatal(err)
+	}
 	if err := prepare(lay); err != nil {
-		t.Fatal(err)
-	}
-	away := filepath.Join(t.TempDir(), "volume")
-	if err := errors.Join(os.Remove(lay.UsageDir()), os.Symlink(away, lay.UsageDir())); err != nil {
-		t.Fatal(err)
-	}
-	if err := prepare(lay); err == nil || !strings.Contains(err.Error(), lay.UsageDir()+" is a link to "+away+", which is not there") {
-		t.Errorf("%v", err)
+		t.Errorf("with copies in a folder of another account: %v", err)
 	}
 }
 
