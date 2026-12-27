@@ -63,7 +63,7 @@ func TestTheFolderListShowsTheEntryFirstThenEachFolderWithPathStateAndExpiry(t *
 
 func TestTheFolderListCommandDeclaresItsColumnsAndKey(t *testing.T) {
 	c := commandNamed(t, "folders")
-	if c.List == nil || c.List.Rows != "folders" || c.List.Key != "short" || c.List.Limit != 0 {
+	if c.List == nil || c.List.Rows != "folders" || c.List.Key != "folder" || c.List.Limit != 0 {
 		t.Fatalf("list %+v", c.List)
 	}
 	var heads []string

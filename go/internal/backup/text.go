@@ -82,21 +82,22 @@ func lowerFirst(s string) string {
 	return strings.ToLower(s[:1]) + s[1:]
 }
 
-func renderState(reply json.RawMessage, out decl.Out) error {
+func renderState(answer json.RawMessage, out decl.Out) error {
 	home, _ := os.UserHomeDir()
 	var r StateReply
-	if err := json.Unmarshal(reply, &r); err != nil || r.Schedule == "" {
-		// backup run answers with a run.
-		var run RunReply
-		if err2 := json.Unmarshal(reply, &run); err2 == nil && run.State != "" {
-			out.Line(0, 2, run.Message)
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+	if err := decl.ReadAnswer(answer, &r); err != nil {
+		return err
 	}
 	out.Fields(stateRows(r, home))
+	return nil
+}
+
+func renderRun(reply json.RawMessage, out decl.Out) error {
+	var r RunReply
+	if err := json.Unmarshal(reply, &r); err != nil {
+		return err
+	}
+	out.Line(0, 2, r.Message)
 	return nil
 }
 

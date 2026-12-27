@@ -283,7 +283,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "since", Value: "time", Doc: "only states that lasted into this time or this long ago"},
 			{Name: "until", Value: "time", Doc: "only states that began up to this time or this long ago"}},
 		List: &decl.List{Rows: "states", Limit: coredecl.ListRows, LimitArg: true, Key: "folder", Empty: "No state record matches.",
-			Columns: []decl.Column{{Head: "FROM", Field: "from", Time: true}, {Head: "UNTIL", Field: "until", Time: true},
+			Columns: []decl.Column{{Head: "FROM", Field: "since", Time: true}, {Head: "UNTIL", Field: "until", Time: true},
 				{Head: "FOLDER", Field: "folder", Key: true}, {Head: "STATE", Field: "state"},
 				{Head: "REASON", Field: "reason", Words: textfmt.StateReasons}}}})
 	d.Table("online_runtime", "online_daily", "online_states")

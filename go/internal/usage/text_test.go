@@ -30,6 +30,9 @@ func render(t *testing.T, h *coretest.Harness, command string, reply any) string
 		for _, c := range d.Commands() {
 			if c.Name == command {
 				var out bytes.Buffer
+				if c.JSON != nil && c.Shaped() && !c.TextOfReply {
+					b = coretest.AnswerOf(t, d, command, string(b))
+				}
 				must(t, c.Render(b, textfmt.New(&out, textfmt.Plain, 0)))
 				return out.String()
 			}

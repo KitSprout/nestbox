@@ -206,10 +206,10 @@ var commands = []decl.Command{
 		},
 		Kind: decl.CommandQuery, Group: "settings", Synopsis: "nestbox settings keys",
 		Help: "List every nestbox settings key with its default, scope, confirmation, effect and meaning.",
-		List: &decl.List{Rows: "keys", Key: "name", Columns: []decl.Column{{Head: "KEY", Field: "name"},
+		List: &decl.List{Rows: "keys", Key: "key", Columns: []decl.Column{{Head: "KEY", Field: "key"},
 			{Head: "DEFAULT", Field: "default", Key: true, Setting: true}, {Head: "SCOPE", Field: "scope"},
-			{Head: "CONFIRM", Field: "confirmation", Words: confirmWords}, {Head: "EFFECT", Field: "effect", Words: effectWords},
-			{Head: "MEANING", Field: "description", Sentence: true, Note: "reserved", NoteLabel: "Reserved"}}}},
+			{Head: "CONFIRM", Field: "confirm", Words: confirmWords}, {Head: "EFFECT", Field: "effect", Words: effectWords},
+			{Head: "MEANING", Field: "what", Sentence: true, Note: "reserved", NoteLabel: "Reserved"}}}},
 }
 
 // confirmWords and effectWords write the codes of the CONFIRM and EFFECT
@@ -218,6 +218,6 @@ var commands = []decl.Command{
 // at the service's next restart, which nestbox arranges when the folder is
 // idle; at each service's next start; when the folder is idle).
 var (
-	confirmWords = map[string]string{"C": "yes", "A": "no"}
+	confirmWords = map[string]string{"true": "yes", "false": "no"}
 	effectWords  = map[string]string{"now": "now", "r": "restart", "s": "next start", "i": "when idle"}
 )

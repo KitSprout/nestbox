@@ -420,6 +420,9 @@ type Command struct {
 	// added to while the answer's schema stays the same. A command without one
 	// has JSON whose form may change.
 	JSON any
+	// TextOfReply says that Render still reads the operation's reply, as what the
+	// text shows is not in the form yet.
+	TextOfReply bool
 	// Schema is the version of that form; 0 is 1. From 2 on Lay
 	// lays the answer out as the form says: the reply keeps its own names,
 	// which the text and the program's other versions read, and the tags of
@@ -716,10 +719,17 @@ func (c *checker) command(cmd Command) {
 	}
 	checkFlags(cmd, c.bad)
 	if cmd.JSON != nil {
-		if _, err := cmd.Form(); err != nil {
+		if f, err := cmd.Form(); err != nil {
 			c.bad("%v", err)
-		} else if cmd.Op != "" && cmd.Shaped() {
-			c.claim("the public form of the operation", cmd.Op, "nestbox "+cmd.Name)
+		} else if cmd.Shaped() {
+			if cmd.Op != "" {
+				c.claim("the public form of the operation", cmd.Op, "nestbox "+cmd.Name)
+			}
+			if cmd.List != nil && !cmd.TextOfReply {
+				for _, path := range cmd.checkText(f) {
+					c.bad("command %q: its table reads %q, which its answer does not have", cmd.Name, path)
+				}
+			}
 		}
 	}
 }

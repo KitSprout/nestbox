@@ -156,7 +156,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Line: "nestbox backup run", Doc: "Back up now, outside the daily schedule."},
 			},
 			Synopsis: "nestbox backup run", Kind: decl.CommandAction, Op: OpBackupNow,
-			Group: "backup", Render: renderState,
+			Group: "backup", Render: renderRun,
 			Help: "Run a backup now, without confirmation; nestbox backup shows its result."},
 		decl.Command{Name: "backup restore", Brief: "restore a backup",
 			Examples: []decl.Example{

@@ -373,3 +373,99 @@ func (f *Form) Names() []string {
 	add("", rest)
 	return out
 }
+
+// checkText finds what the table of a list with a laid-out form reads and its
+// answer does not have: the text is made from the answer.
+func (c Command) checkText(f *Form) (missing []string) {
+	at := slices.IndexFunc(f.Fields, func(x FormField) bool { return x.Name == Rows })
+	if at < 0 {
+		return []string{Rows}
+	}
+	l, rows := c.List, f.Fields[at].Fields
+	look := func(in []FormField, path string) {
+		if path != "" && !has(in, path) {
+			missing = append(missing, path)
+		}
+	}
+	look(rows, l.Key)
+	for _, x := range l.Columns {
+		for _, path := range []string{x.Field, x.From, x.Note, x.After, x.Else, x.Share, x.Repeats} {
+			look(rows, path)
+		}
+	}
+	for path := range l.FooterWhen {
+		look(rows, path)
+	}
+	for _, e := range l.EmptyBecause {
+		look(f.Fields, e.Member)
+	}
+	return missing
+}
+
+// ReadAnswer reads a public answer, or an object of one, into a value of the
+// type whose tags describe it: the names and words of the form go back to those
+// of the type, and a value that could not be read to the text that says so. So a
+// text is laid out from the answer with the type it was made of.
+func ReadAnswer(answer json.RawMessage, v any) error {
+	f := &Form{Shaped: true}
+	fields, err := f.object(reflect.TypeOf(v).Elem(), nil)
+	if err != nil {
+		return err
+	}
+	back, err := former(answer, fields, false)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(back, v)
+}
+
+// former is an object, or a list of them, under the names of its type.
+func former(raw json.RawMessage, fields []FormField, list bool) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return json.RawMessage("null"), nil
+	}
+	if list {
+		var rows []json.RawMessage
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			return nil, err
+		}
+		for i, row := range rows {
+			var err error
+			if rows[i], err = former(row, fields, false); err != nil {
+				return nil, err
+			}
+		}
+		return json.Marshal(rows)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	var notRead []string
+	_ = json.Unmarshal(m[NotRead], &notRead)
+	out := map[string]json.RawMessage{}
+	for _, x := range fields {
+		v, there := m[x.Name]
+		if !there {
+			continue
+		}
+		switch {
+		case x.Unread != "" && slices.Contains(notRead, x.Name):
+			v, _ = json.Marshal(x.Unread)
+		case len(x.Fields) > 0:
+			var err error
+			if v, err = former(v, x.Fields, x.List); err != nil {
+				return nil, err
+			}
+		case x.Words != nil:
+			said := strings.Trim(string(v), `"`)
+			for from, to := range x.Words {
+				if to == said {
+					v, _ = json.Marshal(from)
+				}
+			}
+		}
+		out[x.From] = v
+	}
+	return json.Marshal(out)
+}

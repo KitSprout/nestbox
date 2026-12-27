@@ -2,6 +2,7 @@ package coretest
 
 import (
 	"encoding/json"
+	"testing"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
@@ -44,4 +45,19 @@ func (h *Harness) Public(op string, args any, verbose bool) json.RawMessage {
 		h.T.Fatalf("%s: %+v", op, r.Error)
 	}
 	return r.Data
+}
+
+// AnswerOf is the public answer of the declared command, with all its fields,
+// made of a module's reply: what the command's text is laid out from.
+func AnswerOf(t testing.TB, d *decl.Decl, command, reply string) json.RawMessage {
+	t.Helper()
+	c, ok := decl.CommandNamed([]*decl.Decl{d}, command)
+	if !ok {
+		t.Fatalf("no command %q", command)
+	}
+	b, err := c.Public(json.RawMessage(reply), "box", decl.Pick{Verbose: true}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

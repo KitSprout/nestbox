@@ -54,8 +54,8 @@ func TestTheKeyListIsATableOfEachKeyWithItsDefaultAndMeaning(t *testing.T) {
 	for _, c := range keys.List.Columns {
 		fields = append(fields, c.Field)
 	}
-	want := []string{"name", "default", "scope", "confirmation", "effect", "description"}
-	if strings.Join(fields, ",") != strings.Join(want, ",") || keys.List.Key != "name" {
+	want := []string{"key", "default", "scope", "confirm", "effect", "what"}
+	if strings.Join(fields, ",") != strings.Join(want, ",") || keys.List.Key != "key" {
 		t.Errorf("columns %v, -q key %q", fields, keys.List.Key)
 	}
 	// A reserved key says so in its meaning, not in a column of its own

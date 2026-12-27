@@ -236,7 +236,7 @@ func orElse(s, other string) string {
 
 func renderUsage(reply json.RawMessage, out decl.Out) error {
 	var r UsageReply
-	if err := json.Unmarshal(reply, &r); err != nil {
+	if err := decl.ReadAnswer(reply, &r); err != nil {
 		return err
 	}
 	writeUsage(out, r.Logins, time.Local)

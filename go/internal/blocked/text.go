@@ -56,7 +56,7 @@ func readText(r ReadReply, loc *time.Location) string {
 // is a person, so nothing is said to an assistant.
 func renderRead(reply json.RawMessage, out decl.Out) error {
 	var r ReadReply
-	if err := json.Unmarshal(reply, &r); err != nil {
+	if err := decl.ReadAnswer(reply, &r); err != nil {
 		return err
 	}
 	size := textfmt.Size(int64(r.Size))

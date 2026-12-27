@@ -1,4 +1,4 @@
-package console
+package textfmt
 
 import (
 	"bytes"
@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/textfmt"
 )
 
 func TestAListsKeyColumnIsNeverCutAndAColumnWithNoValueStillShows(t *testing.T) {
@@ -18,7 +17,7 @@ func TestAListsKeyColumnIsNeverCutAndAColumnWithNoValueStillShows(t *testing.T) 
 	var rows []map[string]json.RawMessage
 	json.Unmarshal([]byte(`[{"state":"x","name":"usage.something.very_long_key_name","text":"a meaning that is long enough to be cut"}]`), &rows)
 	var buf bytes.Buffer
-	r := &Run{Out: textfmt.New(&buf, textfmt.Styled, 80), Zone: time.UTC}
+	r := &ListText{Out: New(&buf, Styled, 80), Zone: time.UTC}
 	cols := l.Columns
 	if len(cols) != 4 {
 		t.Fatalf("columns %+v", cols)
@@ -50,7 +49,7 @@ func TestAListsFreeTextIsCutInItsColumnAndAValueIsShownAsItsWord(t *testing.T) {
 	var rows []map[string]json.RawMessage
 	json.Unmarshal([]byte(`[{"name":"usage.something.very_long_key_name","c":"C","text":"a meaning that is long enough to be cut"}]`), &rows)
 	var buf bytes.Buffer
-	r := &Run{Out: textfmt.New(&buf, textfmt.Styled, 50), Zone: time.UTC}
+	r := &ListText{Out: New(&buf, Styled, 50), Zone: time.UTC}
 	r.table(l, rows)
 	got := buf.String()
 	if !strings.Contains(got, "KEY                                 CONFIRM  MEANING") ||
@@ -67,7 +66,7 @@ func TestAColumnDeclaredAsAKeyIsNeverCutAndANoteIsWrittenInItsRow(t *testing.T) 
 	}
 	var rows []map[string]json.RawMessage
 	json.Unmarshal([]byte(`[{"state":"x","from":"a","text":"The folder.","reserved":"for later"},{"state":"y","from":"b","text":"Other."}]`), &rows)
-	r := &Run{Zone: time.UTC}
+	r := &ListText{Zone: time.UTC}
 	if got := r.noted(rows[0], l.Columns[2]); got != "The folder. Reserved: for later." {
 		t.Errorf("the note: %q", got)
 	}
@@ -89,7 +88,7 @@ func TestAColumnDeclaredAsAKeyIsNeverCutAndANoteIsWrittenInItsRow(t *testing.T) 
 // A setting's default is written as a person types it: a text without its
 // quotes, and an unset default as an empty cell.
 func TestASettingsDefaultIsWrittenWithoutQuotesAndUnsetIsEmpty(t *testing.T) {
-	r := &Run{Zone: time.UTC}
+	r := &ListText{Zone: time.UTC}
 	col := decl.Column{Setting: true}
 	for raw, want := range map[string]string{`"\"1d\""`: "1d", `"unset"`: "", `"[7, 3, 1]"`: "[7, 3, 1]",
 		`"required"`: "required", `"10"`: "10"} {
@@ -106,7 +105,7 @@ func TestATitleThatOnlyRepeatsTheEndOfItsAddressIsEmpty(t *testing.T) {
 	col := decl.Column{Head: "TITLE", Field: "title", Text: true, Repeats: "address"}
 	var rows []map[string]json.RawMessage
 	json.Unmarshal([]byte(`[{"address":"studio/entry/1","title":"entry/1"},{"address":"studio/entry/2","title":"entry/2 fix the build"},{"address":"-","title":"notes"}]`), &rows)
-	r := &Run{Zone: time.UTC}
+	r := &ListText{Zone: time.UTC}
 	for i, want := range []string{"", "entry/2 fix the build", "notes"} {
 		if got := r.noted(rows[i], col); got != want {
 			t.Errorf("row %d: %q, want %q", i, got, want)
@@ -117,8 +116,8 @@ func TestATitleThatOnlyRepeatsTheEndOfItsAddressIsEmpty(t *testing.T) {
 // A path under the home folder is written with ~, as settings --folder
 // writes it.
 func TestAPathColumnWritesTheHomeFolderWithATilde(t *testing.T) {
-	r := &Run{Zone: time.UTC}
-	r.Env.Layout.Home = "/home/u"
+	r := &ListText{Zone: time.UTC}
+	r.Home = "/home/u"
 	col := decl.Column{Path: true}
 	for raw, want := range map[string]string{`"/home/u/git/web"`: "~/git/web", `"/srv/web"`: "/srv/web",
 		`"/home/u"`: "~", `"/home/uv/web"`: "/home/uv/web"} {
@@ -132,7 +131,7 @@ func TestAPathColumnWritesTheHomeFolderWithATilde(t *testing.T) {
 // holds a table as its count of items, as the settings screen writes a
 // subscription.
 func TestAColumnOfWordListsWritesATableAsACountOfItems(t *testing.T) {
-	r := &Run{Zone: time.UTC}
+	r := &ListText{Zone: time.UTC}
 	col := decl.Column{Words: nil, WordList: true}
 	for raw, want := range map[string]string{
 		`["messages","events"]`:                         "messages,events",
@@ -175,7 +174,7 @@ func TestACountColumnWritesItsShareInParenthesesWhenThereIsOne(t *testing.T) {
 		if err := json.Unmarshal([]byte(in), &row); err != nil {
 			t.Fatal(err)
 		}
-		if got := (&Run{}).noted(row, col); got != want {
+		if got := (ListText{}).noted(row, col); got != want {
 			t.Errorf("%s gives %q, want %q", in, got, want)
 		}
 	}
@@ -211,7 +210,7 @@ func TestATimeWrittenAfterAValueIsNeverCut(t *testing.T) {
 	json.Unmarshal([]byte(`[{"id":"msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y","state":"unread","from":"box/website/1","to":"documents","what":"after","at":"2026-12-24T18:00:00Z","received":"2026-12-24T09:00:00Z","text":"The docs were built."}]`), &rows)
 	for _, width := range []int{80, 100, 120} {
 		var buf bytes.Buffer
-		r := &Run{Out: textfmt.New(&buf, textfmt.Styled, width), Zone: time.UTC}
+		r := &ListText{Out: New(&buf, Styled, width), Zone: time.UTC}
 		r.table(l, rows)
 		if !strings.Contains(buf.String(), "after 2026-12-24 18:00") {
 			t.Errorf("%d columns:\n%s", width, buf.String())

@@ -81,27 +81,24 @@ type stateReply struct {
 
 // record is one recorded change.
 type record struct {
-	ID          string `json:"id"`
-	Kind        string `json:"kind"`
-	Target      string `json:"target"`
-	Folder      string `json:"folder"`
-	What        string `json:"what"`
-	State       string `json:"state"`
-	Reason      string `json:"reason"`
-	Description string `json:"description"`
-	Source      string `json:"source"`
-	AskedBy     string `json:"asked_by"`
-	ConfirmedBy string `json:"confirmed_by"`
-	// ConfirmedByAddress is the deciding session's address, when known.
-	ConfirmedByAddress string    `json:"confirmed_by_address"`
-	Created            time.Time `json:"created_at"`
-	Decided            time.Time `json:"decided_at"`
-	Applied            time.Time `json:"applied_at"`
-	Old                string    `json:"old"`
-	New                string    `json:"new"`
-	RevertOf           string    `json:"revert_of"`
-	RevertedBy         string    `json:"reverted_by"`
-	Expires            time.Time `json:"expires_at"`
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind"`
+	Target      string    `json:"target"`
+	Folder      string    `json:"folder"`
+	What        string    `json:"what"`
+	State       string    `json:"state"`
+	Reason      string    `json:"reason"`
+	Description string    `json:"statement"`
+	AskedBy     string    `json:"asked_by"`
+	ConfirmedBy string    `json:"confirmed_by"`
+	Created     time.Time `json:"created_at"`
+	Decided     time.Time `json:"decided_at"`
+	Applied     time.Time `json:"applied_at"`
+	Old         string    `json:"old"`
+	New         string    `json:"new"`
+	RevertOf    string    `json:"revert_of"`
+	RevertedBy  string    `json:"reverted_by"`
+	Expires     time.Time `json:"expires_at"`
 }
 
 // builtin gives the text of the replies of the operations the command line
@@ -129,12 +126,9 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 	if what == "" {
 		what = parts.change
 	}
-	from := c.Source
+	from := parts.source
 	if from == "" {
-		from = parts.source
-	}
-	if from == "" {
-		from = callerName(c.AskedBy, "")
+		from = callerName(c.AskedBy)
 	}
 	rows := [][2]string{{"ID", c.ID}, {"State", c.State}}
 	if c.State == "pending" {
@@ -161,7 +155,7 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 	if c.State == "rejected" {
 		decider = "Rejected by"
 	}
-	optional(decider, callerName(c.ConfirmedBy, c.ConfirmedByAddress))
+	optional(decider, callerName(c.ConfirmedBy))
 	optional("Decided", textfmt.Time(c.Decided, zone))
 	optional("Applied", textfmt.Time(c.Applied, zone))
 	if parts.change == "" {
@@ -183,17 +177,15 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 // "tool of session <id> in <folder>") for a reader: the session's address
 // when known, else the session by its id and folder; a terminal is
 // "terminal".
-func callerName(by, address string) string {
+func callerName(by string) string {
 	switch {
-	case address != "":
-		return address
 	case strings.HasPrefix(by, "terminal") && strings.HasSuffix(by, ", by --yes"):
 		return "terminal, by --yes"
 	case strings.HasPrefix(by, "terminal"):
 		return "terminal"
 	}
-	if _, rest, ok := strings.Cut(by, " of session "); ok {
-		return "session " + rest
+	if strings.Contains(by, "_") && !strings.ContainsAny(by, "/ ") {
+		return "session " + by // the id of one whose address is not known
 	}
 	return by
 }
