@@ -79,10 +79,21 @@ func TestAWardenOnADatabaseForANewerReaderKeepsServicesUpUntilTheDatabaseIsMoved
 		t.Fatalf("changes: %s\n%s", r, m.systemServiceOutput())
 	}
 	out := r.stdout + r.stderr
-	for _, want := range []string{"9.0.0", "nestbox update run", m.data("state"), "move"} {
+	for _, want := range []string{"9.0.0", "nestbox install --version ", m.data("state"), "move"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the answer does not name %q:\n%s", want, out)
 		}
+	}
+	// An install names the way back too, before it changes anything.
+	newSysManager(t, m)
+	installer := &host{t: t, p: program{exe: versioned[oldVersion]}, home: m.home, cmdEnv: m.cmdEnv}
+	refused := "the stored data is of nestbox 9.0.0, which nestbox " + oldVersion + " does not read; nothing was changed; to go back, install nestbox " +
+		"9.0.0 again and run 'nestbox install --version " + oldVersion + "': it puts back the copy from before its update"
+	if r := installer.command("install"); r.code != 1 || r.stdout != "" || r.stderr != "error: "+refused+"\n" {
+		t.Errorf("install: %s", r)
+	}
+	if r := installer.command("install", "--json"); r.code != 1 || !strings.Contains(r.stdout, `"message":"`+refused+`"`) {
+		t.Errorf("install --json: %s", r)
 	}
 	// No restart loop: the same warden still runs a while later.
 	deadline := realClock.Now().Add(5 * time.Second)

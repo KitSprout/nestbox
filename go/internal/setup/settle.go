@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switching"
 	"nestbox/internal/sysservice"
@@ -118,7 +119,7 @@ func settle(ctx context.Context, cfg Config, j *switching.Journal, purge bool) (
 		switch {
 		case err != nil: // damaged, which a keeper sets aside, or not readable now
 		case !now.Under():
-			if v := binVersion(lay.Bin()); now != nil && now.Ended() && now.Result.Outcome == switching.OutcomeDone && v != "" && v != cfg.Version {
+			if v := releases.VersionAt(lay.Bin()); now != nil && now.Ended() && now.Result.Outcome == switching.OutcomeDone && v != "" && v != cfg.Version {
 				return v, nil
 			}
 			return "", nil
@@ -165,16 +166,6 @@ func startForSwitch(ctx context.Context, cfg Config) error {
 		return cfg.Platform.Install(ctx, (&state{cfg: cfg}).systemServiceSpec())
 	}
 	return err
-}
-
-// binVersion is the version whose program the link bin names; "" when it
-// cannot be read.
-func binVersion(bin string) string {
-	exe, err := os.Readlink(bin)
-	if err != nil {
-		return ""
-	}
-	return filepath.Base(filepath.Dir(exe))
 }
 
 // recordsBefore opens, only for reading, the records as they were before the
