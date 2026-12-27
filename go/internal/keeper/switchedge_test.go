@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"syscall"
 	"testing"
 
 	"nestbox/internal/clocktest"
@@ -288,6 +289,29 @@ func TestTheStateIsReadAgainAfterAnotherDriver(t *testing.T) {
 	if !slices.Equal(k.st.Desired.Disabled, []string{"api"}) {
 		t.Errorf("after it: %+v", k.st.Desired)
 	}
+}
+
+// A process that a command left outside its group, with its output open, does
+// not hold the switch up, and runs on.
+//
+//gate:slow the wait for the output of a command that has ended is real time
+func TestTheOutputOfAnEndedCommandIsNotWaitedForWithoutEnd(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	tellStandIn(t, l, switchTo, "backup open")
+	k, _, _ := driving(t, l, harnessVersion, aSwitch(func(j *switchlog.Journal) { j.Driver = ownDriver() }))
+	if err := k.runTarget(context.Background(), l.NestboxExe(switchTo), "backup"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(l.Home, "left"))
+	pid, err := strconv.Atoi(string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i, err := sysProcs.Get(pid); err != nil || i.Ended {
+		t.Errorf("the process left behind: %+v, %v", i, err)
+	}
+	_ = sysProcs.Signal(pid, syscall.SIGKILL)
 }
 
 // What a command of the other version leaves in its group goes with it.

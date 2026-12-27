@@ -45,4 +45,8 @@ func TestAJournalSetAsideNamesTheSetsThatLieThere(t *testing.T) {
 	if _, sets, err := SetAside(lay); err == nil || len(sets) != 2 {
 		t.Errorf("without a journal: %v, %v", sets, err)
 	}
+	put(t, lay.SwitchJournal(), "[")
+	if kept, _, err := SetAside(lay); err != nil || text(t, kept) != "[" {
+		t.Errorf("over an earlier one: %v", err)
+	}
 }

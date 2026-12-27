@@ -605,6 +605,16 @@ func TestAKeeperOfTheVersionBeforeFindsASwitch(t *testing.T) {
 		"cut off in the start":          {journal: at(switchlog.StageStart, goneDriver), ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff, disk: converted},
 		"at a stage of a later version": {journal: at("polish", goneDriver), ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff, disk: converted},
 		"handed on":                     {journal: at(switchlog.StageBackup, nobody), handsOn: true, disk: none, data: dataConverted()},
+		"handed on at its conversion": {journal: at(switchlog.StageConvert, nobody), handsOn: true, data: dataConverted(), disk: func(t *testing.T, l layout.Layout) {
+			if err := saveSet(l, aSwitch(nil), true); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"handed on at a stage of a later version": {journal: at("polish", nobody), ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff, disk: converted},
+		"of a later kind": {journal: func(j *switchlog.Journal) { at(switchlog.StageKeeper, goneDriver)(j); j.Kind = "sideways" }, ended: switchlog.OutcomeReturned,
+			code: switchlog.CodeCutOff, disk: converted},
+		"without a conversion, on trial as the warden":     {journal: rolling(at(switchlog.StageWarden, goneDriver)), handsOn: true, disk: none},
+		"without a conversion, while the services restart": {journal: rolling(at(switchlog.StageServices, goneDriver)), handsOn: true, disk: none},
 		"handed on, and its conversion fails": {journal: at(switchlog.StageBackup, nobody), ended: switchlog.OutcomeReturned, code: switchlog.CodeConvertFailed,
 			disk: func(t *testing.T, l layout.Layout) { tellStandIn(t, l, switchTo, "convert fail x") }, bad: true},
 		"without a conversion, while the services stopped": {journal: rolling(at(switchlog.StageKeeper, goneDriver)), handsOn: true, disk: none},
@@ -709,27 +719,69 @@ func TestASwitchToTheSameNumberIsCutOff(t *testing.T) {
 // with the start itself; nothing counts as done before.
 func TestAWayBackCutOffIsFinishedByItsOwnVersion(t *testing.T) {
 	t.Parallel()
+	for name, tc := range map[string]struct {
+		stage  string
+		driver *switchlog.Driver
+	}{
+		"cut off while it was put back":       {switchlog.StageConvert, goneDriver()},
+		"cut off before":                      {switchlog.StageBackup, goneDriver()},
+		"handed on":                           {switchlog.StageBackup, nil},
+		"handed on when it is to be put back": {switchlog.StageConvert, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := switchHost(t)
+			halfConverted(t, l, tc.driver != nil && tc.stage == switchlog.StageConvert)
+			writeJournal(t, l, aSwitch(func(j *switchlog.Journal) {
+				byInstall(j)
+				j.Kind, j.From, j.Stage, j.Driver = switchlog.KindRestore, "0.6.0", tc.stage, tc.driver
+			}))
+			h, execs := nextKeeper(t, l)
+			h.keeperHello()
+			if j := readJournal(t, l); j.Stage != switchlog.StageStart || j.Result != nil || !reflect.DeepEqual(j.Driver, ownDriver()) {
+				t.Errorf("the journal when the warden starts: %+v", j)
+			}
+			wantData(t, l, dataBefore)
+			setThere(t, l, setName, false)
+			if got, _ := os.Readlink(l.Bin()); got != l.NestboxExe(switchTo) {
+				t.Errorf("bin/nestbox names %s", got)
+			}
+			h.sayHello("warden", switchTo)
+			h.waitResult(switchlog.OutcomeDone, switchlog.StageDone, "")
+			if len(execs) != 0 {
+				t.Error("the keeper handed its process on to its own version")
+			}
+		})
+	}
+}
+
+// A keeper that is stopped while a set cannot be put back leaves no result and
+// has started no warden: the next one goes on.
+func TestAStopWhileTheDataIsPutBack(t *testing.T) {
+	t.Parallel()
 	l := switchHost(t)
-	halfConverted(t, l, true)
-	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) {
-		byInstall(j)
-		j.Kind, j.From, j.Stage, j.Driver = switchlog.KindRestore, "0.6.0", switchlog.StageConvert, goneDriver()
-	}))
-	h, execs := nextKeeper(t, l)
-	h.keeperHello()
-	if j := readJournal(t, l); j.Stage != switchlog.StageStart || j.Result != nil || !reflect.DeepEqual(j.Driver, ownDriver()) {
-		t.Errorf("the journal when the warden starts: %+v", j)
+	halfConverted(t, l, false)
+	if err := errors.Join(os.Remove(l.HostSettings()), putFile(filepath.Join(l.HostSettings(), "in the way"), "")); err != nil {
+		t.Fatal(err)
+	}
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.Stage, j.Driver = switchlog.StageConvert, goneDriver() }))
+	h, _ := switchKeeper(t, l, harnessVersion, "")
+	h.waitRecords("switch.put_back", 2) // tried at once, and after a wait
+	h.waitWaiters(2, "the next try and the desired state")
+	h.stop()
+	if j := readJournal(t, l); j.Result != nil || !reflect.DeepEqual(j.Driver, ownDriver()) || len(h.wardenExes()) != 0 {
+		t.Errorf("after the stop: %+v, the wardens %q", j, h.wardenExes())
+	}
+	if err := os.RemoveAll(l.HostSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if found := findSwitch(t, l, harnessVersion); !found.usual {
+		t.Errorf("the next keeper: %+v", found)
+	}
+	if r := readJournal(t, l).Result; r == nil || r.Code != switchlog.CodeCutOff {
+		t.Errorf("the result: %+v", r)
 	}
 	wantData(t, l, dataBefore)
-	setThere(t, l, setName, false)
-	if got, _ := os.Readlink(l.Bin()); got != l.NestboxExe(switchTo) {
-		t.Errorf("bin/nestbox names %s", got)
-	}
-	h.sayHello("warden", switchTo)
-	h.waitResult(switchlog.OutcomeDone, switchlog.StageDone, "")
-	if len(execs) != 0 {
-		t.Error("the keeper handed its process on to its own version")
-	}
 }
 
 // unfinishedSet is a copy cut off before its list was written.
@@ -780,6 +832,34 @@ func TestASwitchThatHadSucceededIsEnded(t *testing.T) {
 	setThere(t, l, setName, true)
 	if _, err := os.Stat(l.KeeperState()); err == nil {
 		t.Error("the older state file is still there")
+	}
+}
+
+// Without its link a switch that had succeeded gets no result: the process goes
+// to the new version all the same, whose keeper finds the same journal.
+func TestASwitchThatHadSucceededWithoutItsLink(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	converted(t, l)
+	if err := putFile(filepath.Join(l.Bin()+".switch", "in the way"), ""); err != nil {
+		t.Fatal(err)
+	}
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.Stage, j.Driver = switchlog.StageDone, goneDriver() }))
+	found := findSwitch(t, l, harnessVersion)
+	if found.exec == nil || found.exec.argv[0] != l.NestboxExe(switchTo) || found.exec.journal.Result != nil || found.exec.journal.Stage != switchlog.StageDone {
+		t.Fatalf("the keeper did %+v", found)
+	}
+	wantData(t, l, dataConverted())
+	setThere(t, l, setName, true)
+	if err := os.RemoveAll(l.Bin() + ".switch"); err != nil {
+		t.Fatal(err)
+	}
+	findSwitch(t, l, switchTo)
+	if r := readJournal(t, l).Result; r == nil || r.Outcome != switchlog.OutcomeDone {
+		t.Errorf("the result: %+v", r)
+	}
+	if got, _ := os.Readlink(l.Bin()); got != l.NestboxExe(switchTo) {
+		t.Errorf("bin/nestbox names %s", got)
 	}
 }
 
