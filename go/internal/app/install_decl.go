@@ -111,8 +111,8 @@ func (installModule) Declare(d *decl.Decl) {
 			"that stays is whole. Where the update does not get on, for at least 20 minutes in one stage, uninstall removes nothing and " +
 			"names the log to read; the exit code is then 4. With --purge an update never holds it up: it waits " +
 			"at most 2 minutes, then stops everything and deletes the data.\n\n" +
-			"Where the data location, a folder in it or its database is a link, uninstall names the place it leads to, and --purge deletes " +
-			"only nestbox's own files there; the folder and what else is in it stay.",
+			"Where the data location is a link, or a folder in it, its database or a settings file is one that leads out of it, --purge " +
+			"deletes only the link: what is at the place it leads to stays, nestbox's data too, and uninstall names that place.",
 		Synopsis: "nestbox uninstall [--purge]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "purge", Doc: "also delete the data location and the entry's working folder (a folder nestbox " +
 			"did not create stays, without what nestbox put in it)"}},

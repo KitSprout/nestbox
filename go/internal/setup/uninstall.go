@@ -67,9 +67,10 @@ type uninstallPlan struct {
 	// hand are the commands with which a purge turns nestbox's plugin off in
 	// sessions opened by hand.
 	hand [][]string
-	// stays is what the last line of a purge says of the folders that links of
-	// the data location lead to.
-	stays string
+	// places are those that links of the data location lead to, which a purge
+	// leaves as they are; stays says so, a line for each.
+	places []purging.Place
+	stays  string
 }
 
 // Uninstall removes the whole host: every service stops and the start-at-
@@ -117,7 +118,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 			hand = plan.hand
 		}
 		if plan.what != confirmed { // asked again only where it is not what was said yes to
-			if yes, err := st.confirm(ctx, plan.does+"\n"+plan.kept+"\nContinue? [y/N] "); err != nil || !yes {
+			if yes, err := st.confirm(ctx, plan.does+"\n"+plan.kept+"\n"+plan.stays+"Continue? [y/N] "); err != nil || !yes {
 				if err == nil {
 					fmt.Fprintln(st.out, "Not uninstalled.")
 				}
@@ -198,8 +199,8 @@ func (st *state) byVersion(v string) error {
 // can be read of them, only for reading, unless they are to be changed (look is
 // false) for a host whose data stays. For a purge a journal that cannot be read
 // counts as a switch. A database that is gone, with no copy that comes back, is
-// not begun anew: there are no records then, nor for a purge where a link leads to
-// its place and it is not there. done closes them.
+// not begun anew: there are no records then. A purge only reads one that a link
+// leads to, since what is there stays as it is. done closes them.
 func (st *state) openRecords(look bool) (done func(), err error) {
 	cfg := st.cfg
 	j, err := switchlog.Read(cfg.Layout.SwitchJournal())
@@ -208,7 +209,7 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 	}
 	st.during = err != nil && st.removal.Purge || err == nil && j.Begun()
 	copies, _ := filepath.Glob(filepath.Join(cfg.Layout.DBBackups(), "*.db"))
-	if st.during && (look || st.removal.Purge) || len(copies) == 0 && !fileExists(cfg.Layout.DB()) || st.removal.Purge && purging.NoDatabase(cfg.Layout) {
+	if st.during && (look || st.removal.Purge) || len(copies) == 0 && !fileExists(cfg.Layout.DB()) || st.removal.Purge && purging.Linked(cfg.Layout) {
 		set := ""
 		if j != nil {
 			set = j.Set
@@ -312,7 +313,7 @@ func (st *state) uninstall(ctx context.Context, plan uninstallPlan, hand [][]str
 	}
 	var failed []string
 	if len(hand) > 0 {
-		done, err := st.openRecords(false)
+		done, err := st.openConfirmed(plan)
 		if err != nil {
 			return err
 		}
@@ -343,7 +344,7 @@ func (st *state) uninstall(ctx context.Context, plan uninstallPlan, hand [][]str
 		}
 	}
 	if stopped {
-		done, err := st.openRecords(false)
+		done, err := st.openConfirmed(plan)
 		if err != nil {
 			return err
 		}
@@ -365,20 +366,17 @@ func (st *state) uninstall(ctx context.Context, plan uninstallPlan, hand [][]str
 		return fmt.Errorf("uninstall did not finish: nestbox did not stop, so nothing was deleted or taken back; %s", st.toFinish(" once it has stopped"))
 	case before > 0 && len(failed) == before:
 		return fmt.Errorf("uninstall did not finish: %s; the rest was done; run 'claude plugin marketplace remove %s' to finish it", failed[0], ccsettings.HandMarket)
-	case len(failed) > before && st.removal.Purge:
-		in := []string{st.tilde(st.cfg.Layout.Data)}
-		for _, p := range purging.Look(st.cfg.Layout) {
-			if p.Own {
-				in = append(in, st.placeName(p))
-			}
-		}
-		return fmt.Errorf("uninstall did not finish: %s; your data, or what is left of it, is still in %s; %s", strings.Join(failed, "; "), stopping.AndList(in), st.toFinish(""))
+	case left && st.removal.Purge:
+		return fmt.Errorf("uninstall did not finish: %s; your data, or what is left of it, is still in %s; %s", strings.Join(failed, "; "),
+			st.tilde(st.cfg.Layout.Data), st.toFinish(""))
 	case left:
 		return fmt.Errorf("uninstall did not finish: %s; %s", strings.Join(failed, "; "), st.toFinish(""))
 	case len(failed) > 0:
 		return fmt.Errorf("uninstall did not finish: %s; the rest was done; %s", strings.Join(failed, "; "), st.toFinish(""))
+	case plan.stays != "":
+		fmt.Fprint(st.out, "nestbox is deleted.\n"+plan.stays)
 	case st.removal.Purge:
-		fmt.Fprintln(st.out, "nestbox and its data are deleted."+plan.stays)
+		fmt.Fprintln(st.out, "nestbox and its data are deleted.")
 	default: // a result line, which stays on standard output though it ends in a hint
 		fmt.Fprintln(st.out, "nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.")
 	}
@@ -475,21 +473,8 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		// What the plugin runs goes too: it is turned off without a question.
 		plan.hand = st.handPluginOff()
 		data := st.tilde(lay.Data)
-		places := purging.Look(lay)
-		data += st.placesText(places)
-		var stay []string
-		for _, p := range places {
-			at := st.placeName(p)
-			if p.Path == purging.Database {
-				at = filepath.Dir(at)
-			}
-			if p.Own && !slices.Contains(stay, at) {
-				stay = append(stay, at)
-			}
-		}
-		if len(stay) > 0 {
-			plan.stays = " What else is in " + stopping.AndList(stay) + " stays."
-		}
+		plan.places = purging.Places(lay)
+		plan.stays = st.staysText(plan.places)
 		created := "not created by nestbox"
 		if entry.Created && !entry.Whole(lay, cfg.ownText) {
 			// Nobody made sure that what else is in it is not the user's.
@@ -532,11 +517,11 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			if st.rec.db != nil {
 				st.rec.db.Close()
 			}
-			return purging.Contents(lay, places)
+			return purging.Contents(lay)
 		})
 		link()
 		last(text, func(context.Context) error {
-			if err := purging.Rest(lay, places); err != nil {
+			if err := purging.Rest(lay); err != nil {
 				return err
 			}
 			if cfg.afterPurge != nil {
@@ -570,43 +555,45 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		services = max(services, folders)
 	}
 	plan.does = uninstallSentence(services, removes, bootOff, plan.hand != nil, deletes)
-	plan.what = uninstallSentence(0, removes, bootOff, plan.hand != nil, deletes) + plan.kept
+	plan.what = uninstallSentence(0, removes, bootOff, plan.hand != nil, deletes) + plan.kept + plan.stays
 	plan.actions = acts
 	return plan, nil
 }
 
-// placeName is the place p as a person reads it.
-func (st *state) placeName(p purging.Place) string { return textfmt.HomePath(p.To, st.cfg.Layout.Home) }
-
-// placesText says in brackets, after the data location, where its links lead and
-// what goes there; "" where there is none.
-func (st *state) placesText(places purging.Places) string {
-	var out []string
+// staysText says of each place that a link of the data location leads to that it
+// stays.
+func (st *state) staysText(places []purging.Place) string {
+	var out strings.Builder
 	for _, p := range places {
-		what, to := p.Path+" in it is a link", st.placeName(p)
-		switch p.Path {
-		case "":
-			what = "a link"
-		case purging.Database:
-			what = "its database is a link"
+		at, link := textfmt.HomePath(p.To, st.cfg.Layout.Home), st.tilde(p.Link)
+		if p.Settings {
+			fmt.Fprintf(&out, "Stays: %s; %s is a link to it.\n", at, link)
+			continue
 		}
-		switch {
-		case p.Own && p.Path == purging.Database:
-			out = append(out, what+"; "+to+" goes too, with its log and the copies set aside beside it; the folder they lie in stays")
-		case p.Own:
-			out = append(out, what+"; what nestbox made in "+to+" goes, that folder and what else is in it stay")
-		case p.Away:
-			out = append(out, what+" to "+to+", which is not there now; only the link goes")
-		case p.Whole:
-			out = append(out, what+" to "+to+"; only the link goes")
-		default:
-			out = append(out, what+" to "+to+", which holds nothing of nestbox's; only the link goes")
+		fmt.Fprintf(&out, "Stays: nestbox's data at %s, saved logins and secrets included; %s is a link to it. Delete what you do not need there yourself.\n", at, link)
+	}
+	return out.String()
+}
+
+// openConfirmed opens the records for what was confirmed. Where a link of the data
+// location is not what a purge said of it, nothing is opened: the error names it.
+func (st *state) openConfirmed(plan uninstallPlan) (done func(), err error) {
+	if !st.removal.Purge {
+		return st.openRecords(false)
+	}
+	now := purging.Places(st.cfg.Layout)
+	for _, p := range append(slices.Clone(now), plan.places...) {
+		is, was := slices.Contains(now, p), slices.Contains(plan.places, p)
+		if is == was {
+			continue
 		}
+		says := "%s leads to %s now, which was not so when you were asked"
+		if was {
+			says = "%s led to %s when you were asked and does not now"
+		}
+		return nil, fmt.Errorf("uninstall did not finish: "+says+", so nothing was deleted; %s", st.tilde(p.Link), textfmt.HomePath(p.To, st.cfg.Layout.Home), st.toFinish(""))
 	}
-	if len(out) == 0 {
-		return ""
-	}
-	return " (" + strings.Join(out, "; ") + ")"
+	return st.openRecords(false)
 }
 
 // uninstallSentence is the one sentence of what uninstall does: the services

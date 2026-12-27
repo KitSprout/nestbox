@@ -27,7 +27,6 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
-	"nestbox/internal/setup/purging"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -1370,29 +1369,5 @@ func TestTheRestOfACutWriteOfALinkedDatabaseGoes(t *testing.T) {
 	}
 	if err != nil || !slices.Equal(left, []string{".nestbox.db.tmp-5", ".other.db.tmp-5", "own.db"}) {
 		t.Errorf("left: %q, %v", left, err)
-	}
-}
-
-// The names by which a purge knows nestbox's files where a link leads are those of
-// all that nestbox stores: a data location of the earlier form, and after its
-// conversion, is gone whole.
-func TestTheNamesInTheDataLocationAreKnown(t *testing.T) {
-	t.Parallel()
-	for _, convert := range []bool{false, true} {
-		lay := form1Location(t)
-		if convert {
-			convertData(t, newSwitching(lay))
-		}
-		to := filepath.Join(t.TempDir(), "volume")
-		if err := errors.Join(os.Rename(lay.Data, to), os.Symlink(to, lay.Data)); err != nil {
-			t.Fatal(err)
-		}
-		places := purging.Look(lay)
-		if err := errors.Join(purging.Contents(lay, places), purging.Rest(lay, places)); err != nil {
-			t.Fatal(err)
-		}
-		if left := filesOf(t, layout.Layout{Data: to}); len(left) > 0 {
-			t.Errorf("converted %v: left %q", convert, slices.Sorted(maps.Keys(left)))
-		}
 	}
 }
