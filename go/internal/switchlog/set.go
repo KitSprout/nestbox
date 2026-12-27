@@ -280,8 +280,28 @@ func DropSet(lay layout.Layout, name string) error {
 	return nil
 }
 
+// databaseSides end the names of the files that SQLite keeps beside the
+// database: what its write-ahead log holds belongs to that one file.
+var databaseSides = []string{"-wal", "-shm"}
+
+// Place is where the file stands that a list names by path. The files that
+// SQLite keeps beside the database lie where the database itself does: beside
+// the file it leads to where it is a link.
+func Place(lay layout.Layout, path string) string {
+	at := filepath.Join(lay.Data, filepath.FromSlash(path))
+	for _, side := range databaseSides {
+		if at != lay.DB()+side {
+			continue
+		}
+		if db, err := fsx.Resolve(lay.DB()); err == nil {
+			return db + side
+		}
+	}
+	return at
+}
+
 func (l *List) putBack(lay layout.Layout, dir string) error {
-	place := func(p string) string { return filepath.Join(lay.Data, filepath.FromSlash(p)) }
+	place := func(p string) string { return Place(lay, p) }
 	stored := func(f File) string { return filepath.Join(dir, filepath.FromSlash(f.Stored)) }
 	left := map[string]bool{} // the places whose copy is still in the set
 	database := false
@@ -303,14 +323,26 @@ func (l *List) putBack(lay layout.Layout, dir string) error {
 	}
 	if database {
 		// What the database's write-ahead log holds belongs to the file that is
-		// replaced or goes.
-		for _, side := range []string{"-wal", "-shm"} {
-			p := lay.DB() + side
-			if rel := l.pathOf(lay, p); rel != "" && !left[rel] {
-				continue // put back before an interruption
-			}
-			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// replaced or goes. Beside a link one lies from before the link was made.
+		for _, side := range databaseSides {
+			link := lay.DB() + side
+			rel, err := filepath.Rel(lay.Data, link)
+			if err != nil {
 				return err
+			}
+			rel = filepath.ToSlash(rel)
+			at := place(rel)
+			var goes []string
+			if !l.names(rel) || left[rel] { // else put back before an interruption
+				goes = append(goes, at)
+			}
+			if at != link {
+				goes = append(goes, link)
+			}
+			for _, p := range goes {
+				if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
 			}
 		}
 	}
@@ -336,14 +368,9 @@ func (l *List) putBack(lay layout.Layout, dir string) error {
 	return nil
 }
 
-// pathOf is the entry of the file at, "" when the list has none.
-func (l *List) pathOf(lay layout.Layout, at string) string {
-	for _, f := range l.Files {
-		if filepath.Join(lay.Data, filepath.FromSlash(f.Path)) == at {
-			return f.Path
-		}
-	}
-	return ""
+// names says whether the list has a file at path.
+func (l *List) names(path string) bool {
+	return slices.ContainsFunc(l.Files, func(f File) bool { return f.Path == path })
 }
 
 // Set is one complete backup set on the disk.

@@ -96,6 +96,10 @@ func beginsAsOne(path string) error {
 // the file nor its write-ahead log is changed. A missing or empty file is
 // ErrMissing, one that is not whole a damage (Damaged).
 func openWhole(path string) (*sql.DB, error) {
+	path, err := fsx.Resolve(path) // its log lies beside the file that a link leads to
+	if err != nil {
+		return nil, err
+	}
 	if err := thereAt(path); err != nil {
 		return nil, err
 	}
@@ -193,7 +197,11 @@ type TakenCopy struct {
 // database. Nothing is set aside: the caller has saved what is there. A whole
 // database stays, and so does what is there when there is no such copy.
 func TakeNewestCopy(lay layout.Layout) (TakenCopy, error) {
-	s, err := openWhole(lay.DB())
+	path, err := fsx.Resolve(lay.DB())
+	if err != nil {
+		return TakenCopy{}, err
+	}
+	s, err := openWhole(path)
 	if err == nil {
 		return TakenCopy{}, s.Close()
 	}
@@ -210,11 +218,11 @@ func TakeNewestCopy(lay layout.Layout) (TakenCopy, error) {
 		return TakenCopy{}, err
 	}
 	for _, suffix := range sideSuffixes { // of the file that is replaced
-		if err := os.Remove(lay.DB() + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return TakenCopy{}, err
 		}
 	}
-	return TakenCopy{Name: filepath.Base(c.path), At: copyTime(c.path), Damaged: hurt}, fsx.WriteFile(lay.DB(), b, layout.FileMode)
+	return TakenCopy{Name: filepath.Base(c.path), At: copyTime(c.path), Damaged: hurt}, fsx.WriteFile(path, b, layout.FileMode)
 }
 
 // Snapshot is the database at path, of any form, as the bytes of one file that
@@ -273,6 +281,9 @@ type Conversion struct {
 // the tables of both. It gives the form it found; a database that is there
 // already, or missing, is left as it is.
 func Convert(ctx context.Context, path string, c Conversion) (from int, err error) {
+	if path, err = fsx.Resolve(path); err != nil {
+		return 0, err
+	}
 	if err := thereAt(path); errors.Is(err, ErrMissing) {
 		return 0, nil
 	} else if err != nil {

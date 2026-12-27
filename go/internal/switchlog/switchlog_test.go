@@ -533,6 +533,26 @@ func TestTheWriteAheadLogGoesFirst(t *testing.T) {
 	}
 }
 
+// Where the database is a link, its log lies beside the file that it leads to;
+// one beside the link is from before it was made. Both go.
+func TestTheWriteAheadLogOfADatabaseThatIsALinkGoes(t *testing.T) {
+	t.Parallel()
+	lay, name := aSet(t)
+	to := filepath.Join(t.TempDir(), "elsewhere.db")
+	if err := errors.Join(os.Rename(lay.DB(), to), os.Symlink(to, lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	put(t, to+"-wal", "log")
+	put(t, to+"-shm", "index")
+	if err := PutBack(lay, name); err != nil {
+		t.Fatal(err)
+	}
+	wantBefore(t, lay, name)
+	if text(t, to) != "old db" || text(t, to+"-wal") != "(none)" || text(t, to+"-shm") != "(none)" {
+		t.Errorf("where it leads: %q, its log %q, its index %q", text(t, to), text(t, to+"-wal"), text(t, to+"-shm"))
+	}
+}
+
 // What is left of a set that was put back, or never finished, and cannot be
 // deleted, does not count as data that is not put back.
 func TestALeftoverThatCannotBeDeletedIsNoFailure(t *testing.T) {

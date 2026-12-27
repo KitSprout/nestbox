@@ -65,7 +65,7 @@ func Flushes() bool { return !noFlush }
 // Through a symbolic link the file it points to is replaced and the link
 // stays.
 func WriteFile(path string, data []byte, mode fs.FileMode) error {
-	target, err := resolve(path)
+	target, err := Resolve(path)
 	if err != nil {
 		return err
 	}
@@ -116,8 +116,9 @@ func writeTemp(target string, data []byte, mode fs.FileMode) (string, error) {
 	return name, nil
 }
 
-// resolve follows symbolic links at path; the file may not exist yet.
-func resolve(path string) (string, error) {
+// Resolve follows symbolic links at path to the file they lead to, which may not
+// exist yet.
+func Resolve(path string) (string, error) {
 	for range 40 {
 		fi, err := os.Lstat(path)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -159,7 +160,7 @@ func syncDir(dir string) {
 // goes afterwards. Doing it again after an interruption finds src still there
 // or already moved.
 func MoveOver(src, path string, mode fs.FileMode) error {
-	target, err := resolve(path)
+	target, err := Resolve(path)
 	if err != nil {
 		return err
 	}
@@ -257,7 +258,7 @@ func UpdateShared(ctx context.Context, clk clock.Clock, path string, change func
 // updateOnce makes one attempt; done is false when the original changed and
 // the attempt should be repeated.
 func updateOnce(path string, change func([]byte, bool) ([]byte, error), opts SharedOptions) (done bool, err error) {
-	target, err := resolve(path)
+	target, err := Resolve(path)
 	if err != nil {
 		return false, err
 	}

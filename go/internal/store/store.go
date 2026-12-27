@@ -172,12 +172,18 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	if o.Clock == nil {
 		o.Clock = clock.Real()
 	}
-	path, backups := lay.DB(), lay.DBBackups()
+	backups := lay.DBBackups()
 	refuse := func(err error) (*DB, error) { return nil, o.refused(err, lay.Data) }
-	if err := fsx.EnsureDir(filepath.Dir(path)); err != nil {
+	if err := fsx.EnsureDir(filepath.Dir(lay.DB())); err != nil {
 		return nil, err
 	}
 	if err := fsx.EnsureDir(backups); err != nil {
+		return nil, err
+	}
+	// Where the database is a link, SQLite keeps its files beside the one it
+	// leads to; that one is set aside and replaced, and the link stays.
+	path, err := fsx.Resolve(lay.DB())
+	if err != nil {
 		return nil, err
 	}
 	var rec Recovery
@@ -223,7 +229,7 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		}
 		if err == nil {
 			dropSideLinks(side)
-			return finish(d, lay, o, rec)
+			return finish(d, path, lay, o, rec)
 		}
 		if !damaged(err) {
 			dropSideLinks(side)
@@ -237,13 +243,12 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("database %s: %w", path, err)
 	}
-	return finish(d, lay, o, rec)
+	return finish(d, path, lay, o, rec)
 }
 
-// finish checks the forms of the database and the settings, then makes the store's own table and
-// reports the recovery.
-func finish(s *sql.DB, lay layout.Layout, o Options, rec Recovery) (*DB, error) {
-	path := lay.DB()
+// finish checks the forms of the database at path and of the settings, then
+// makes the store's own table and reports the recovery.
+func finish(s *sql.DB, path string, lay layout.Layout, o Options, rec Recovery) (*DB, error) {
 	d := &DB{sql: s, path: path, backups: lay.DBBackups(), opts: o, rec: rec}
 	rows, err := readSchema(s)
 	if err != nil {

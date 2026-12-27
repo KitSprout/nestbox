@@ -230,7 +230,7 @@ func (s *switching) clearCutWrites() error {
 func (s *switching) databaseSides() (map[string][]byte, error) {
 	out := map[string][]byte{}
 	for _, suffix := range []string{"-wal", "-shm"} {
-		b, ok, err := fsx.ReadIfExists(s.lay.DB() + suffix)
+		b, ok, err := fsx.ReadIfExists(s.place(databasePath + suffix))
 		if err != nil {
 			return nil, err
 		}
@@ -241,7 +241,7 @@ func (s *switching) databaseSides() (map[string][]byte, error) {
 	return out, nil
 }
 
-func (s *switching) place(p string) string { return filepath.Join(s.lay.Data, filepath.FromSlash(p)) }
+func (s *switching) place(p string) string { return switchlog.Place(s.lay, p) }
 
 // save writes one copy into the set and enters it in the list.
 func (s *switching) save(l *switchlog.List, p string, content []byte) error {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1223,5 +1224,117 @@ func TestWhatAReleaseSaysOfItsForms(t *testing.T) {
 				t.Errorf("%s, migration %d: of form %d", d.Module(), m.Version, m.MinReader)
 			}
 		}
+	}
+}
+
+// logged changes the database of lay by statements that only its write-ahead log
+// holds, as a program leaves it that was killed: the log beside the file that a
+// link leads to.
+func logged(t *testing.T, lay layout.Layout, statements ...string) {
+	t.Helper()
+	at, err := filepath.EvalSymlinks(lay.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+lay.DB()+"?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	for _, q := range statements {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string][]byte{}
+	for _, p := range []string{at, at + "-wal", at + "-shm"} {
+		if files[p], err = os.ReadFile(p); err != nil || len(files[p]) == 0 {
+			t.Fatalf("%s: %d bytes, %v", p, len(files[p]), err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for p, b := range files {
+		putFile(t, p, string(b))
+	}
+}
+
+// Where the database, or its folder, is a link, SQLite keeps its log beside the
+// file that the link leads to. The copy has what that log holds, and the log of
+// the converted database does not reach the one that is put back.
+func TestTheLogOfADatabaseBehindALink(t *testing.T) {
+	t.Parallel()
+	for name, linked := range map[string]func(layout.Layout) string{
+		"the database": func(lay layout.Layout) string { return lay.DB() },
+		"its folder":   func(lay layout.Layout) string { return filepath.Dir(lay.DB()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := form1Location(t)
+			link := linked(lay)
+			to := filepath.Join(t.TempDir(), "elsewhere")
+			if err := errors.Join(os.Rename(link, to), os.Symlink(to, link)); err != nil {
+				t.Fatal(err)
+			}
+			logged(t, lay, `UPDATE claudever_state SET active = 'in the log'`)
+			j := convertData(t, newSwitching(lay))
+			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT active FROM claudever_state`); !slices.Equal(got, []string{"in the log"}) {
+				t.Errorf("converted: %q", got)
+			}
+			logged(t, lay, `UPDATE claudever_state SET active = 'after the conversion'`, `CREATE TABLE later (x)`)
+			if err := switchlog.PutBack(lay, j.Set); err != nil {
+				t.Fatal(err)
+			}
+			if now, err := os.Readlink(link); err != nil || now != to {
+				t.Errorf("the link: %s, %v", now, err)
+			}
+			db, err := store.Open(lay, store.Options{Reader: 1, Version: "0.4.1", Clock: clocktest.New(switchTime)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r := db.Recovery(); r.Kind != store.NotRecovered {
+				t.Errorf("recovery %+v", r)
+			}
+			db.Close()
+			raw := openRaw(t, lay.DB())
+			if got := queryAll(t, raw, `SELECT active FROM claudever_state`); !slices.Equal(got, []string{"in the log"}) {
+				t.Errorf("put back: %q", got)
+			}
+			if got := queryAll(t, raw, `SELECT name FROM sqlite_master WHERE name = 'later'`); len(got) != 0 {
+				t.Error("the log of the converted database is in the one put back")
+			}
+		})
+	}
+}
+
+// A damaged database behind a link is saved with its log and put back with it,
+// each where it was; neither reaches the copy that was converted meanwhile.
+func TestADamagedDatabaseBehindALinkGoesBackAsItWas(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	putFile(t, filepath.Join(lay.DBBackups(), "daily-20270228-000000.db"), string(form1DB.bytes))
+	to := filepath.Join(t.TempDir(), "elsewhere.db")
+	if err := errors.Join(os.Remove(lay.DB()), os.Symlink(to, lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	was := map[string]string{to: strings.Repeat("garbage!", 512), to + "-wal": "a log", to + "-shm": "its index"}
+	for p, b := range was {
+		putFile(t, p, b)
+	}
+	j := convertData(t, newSwitching(lay))
+	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT active FROM claudever_state`); !slices.Equal(got, []string{"2.1.340"}) {
+		t.Errorf("converted: %q", got)
+	}
+	if err := switchlog.PutBack(lay, j.Set); err != nil {
+		t.Fatal(err)
+	}
+	for p, b := range was {
+		if got, err := os.ReadFile(p); err != nil || string(got) != b {
+			t.Errorf("%s holds %d bytes, %v", filepath.Base(p), len(got), err)
+		}
+	}
+	if now, err := os.Readlink(lay.DB()); err != nil || now != to {
+		t.Errorf("the link: %s, %v", now, err)
 	}
 }
