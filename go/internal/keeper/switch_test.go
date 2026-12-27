@@ -281,6 +281,16 @@ func TestASwitchIsRefused(t *testing.T) {
 			t.Errorf("a journal that cannot be written: %+v", r)
 		}
 	}
+	// A lock that can never be taken would keep every warden away.
+	if err := os.MkdirAll(l.SwitchLock(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.sendSwitch(aSwitch(nil)); r.OK || r.Code != switchlog.CodeNotRecorded || !strings.Contains(r.Error, l.SwitchLock()) {
+		t.Errorf("a lock that cannot be opened: %+v", r)
+	}
+	if err := os.Remove(l.SwitchLock()); err != nil {
+		t.Fatal(err)
+	}
 	if now := readState(t, l).Warden; now == nil || now.PID != warden.PID || !alive(a) {
 		t.Errorf("after the refusals: the warden %+v, was %+v; the service runs: %v", now, warden, alive(a))
 	}
