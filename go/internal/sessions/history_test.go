@@ -111,7 +111,7 @@ func TestASessionThatLeavesActiveGetsOneLastRowWithItsState(t *testing.T) {
 }
 
 // A session that left the live ones and whose record is gone has no state to
-// write: it gets no last row, and nothing is asked of it at the looks after.
+// write: it gets no last row.
 func TestASessionWhoseRecordIsGoneGetsNoLastRow(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.336", nil)

@@ -2,10 +2,10 @@ package sessions
 
 import (
 	"encoding/json"
-	"nestbox/internal/sessions/activity"
 	"time"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/history"
 	"nestbox/internal/settings"
 )

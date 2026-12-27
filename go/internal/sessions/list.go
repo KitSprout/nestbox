@@ -3,8 +3,6 @@ package sessions
 import (
 	"context"
 	"fmt"
-	"nestbox/internal/sessions/activity"
-	"nestbox/internal/sessions/files"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +16,8 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
+	"nestbox/internal/sessions/activity"
+	"nestbox/internal/sessions/files"
 	"nestbox/internal/sessions/history"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"

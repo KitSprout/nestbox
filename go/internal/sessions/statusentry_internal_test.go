@@ -2,9 +2,10 @@ package sessions
 
 import (
 	"encoding/json"
-	"nestbox/internal/sessions/history"
 	"strings"
 	"testing"
+
+	"nestbox/internal/sessions/history"
 )
 
 func TestTheStatusGivesNullForALastSignalNotYetSeen(t *testing.T) {

@@ -8,9 +8,6 @@
 package sessions
 
 import (
-	"nestbox/internal/sessions/activity"
-	"nestbox/internal/sessions/files"
-	"nestbox/internal/sessions/scan"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +21,10 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/sessions/activity"
+	"nestbox/internal/sessions/files"
 	"nestbox/internal/sessions/history"
+	"nestbox/internal/sessions/scan"
 	"nestbox/internal/store"
 )
 

@@ -8,12 +8,12 @@ package sessions
 import (
 	"encoding/json"
 	"math"
-	"nestbox/internal/sessions/activity"
 	"runtime"
 	"strings"
 	"time"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
 	"nestbox/internal/sessions/history"
 )
