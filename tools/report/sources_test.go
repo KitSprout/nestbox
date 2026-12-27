@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -195,6 +196,15 @@ func TestTheCommandWritesThePageAndPrintsWhereItIs(t *testing.T) {
 	for _, args := range [][]string{{"--days", "0"}, {"--nonsense"}, {"word"}} {
 		if code := run(args, &said, &warned); code != 2 {
 			t.Errorf("%q: exit %d", args, code)
+		}
+	}
+}
+
+func TestTheRequestTimingsAreReadInBothForms(t *testing.T) {
+	for _, form := range []string{`[{"op":"usage","count":3}]`, `{"schema":1,"host":"studio","rows":[{"op":"usage","count":3}]}`} {
+		var got opRows
+		if err := json.Unmarshal([]byte(form), &got); err != nil || len(got) != 1 || got[0].Count != 3 {
+			t.Errorf("%s: %+v, %v", form, got, err)
 		}
 	}
 }
