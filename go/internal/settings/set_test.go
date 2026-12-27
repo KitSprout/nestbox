@@ -10,7 +10,7 @@ import (
 	"nestbox/internal/settings"
 )
 
-const hostTOML = `schema = 1
+const hostTOML = `schema = 2
 # this host
 host_name = "studio"
 
@@ -34,7 +34,7 @@ session_reads_per_hour = 12
 remind_days = [5, 1]
 `
 
-const foldersTOML = `schema = 1
+const foldersTOML = `schema = 2
 
 [[folder]]
 short = "work"
@@ -51,7 +51,7 @@ path = "/home/u/notes"
 state = "disabled"
 `
 
-const rulesTOML = `schema = 1
+const rulesTOML = `schema = 2
 
 [default_handler]
 untargeted = "work"
@@ -88,8 +88,8 @@ func parse(t *testing.T, raw map[settings.File][]byte) *settings.Set {
 func TestAbsentKeysAndAbsentFilesTakeTheirDefaults(t *testing.T) {
 	for name, raw := range map[string]map[settings.File][]byte{
 		"no files":     files("", "", ""),
-		"schema only":  files("schema = 1\n", "schema = 1\n", "schema = 1\n"),
-		"empty tables": files("schema = 1\n[update]\n[limits]\n", "schema = 1\n", "schema = 1\n[default_handler]\n"),
+		"schema only":  files("schema = 2\n", "schema = 2\n", "schema = 2\n"),
+		"empty tables": files("schema = 2\n[update]\n[limits]\n", "schema = 2\n", "schema = 2\n[default_handler]\n"),
 	} {
 		s := parse(t, raw)
 		if updateClaude.Get(s) != "auto" || checkInterval.Get(s) != 24*time.Hour ||
@@ -155,7 +155,7 @@ func TestFolderValuesFallBackToTheHostDefaults(t *testing.T) {
 	if got := entryCapacity.Get(s); got != (settings.Opt[int]{V: 4, Set: true}) {
 		t.Errorf("entry %+v", got)
 	}
-	s = parse(t, files("schema = 1\n", foldersTOML, ""))
+	s = parse(t, files("schema = 2\n", foldersTOML, ""))
 	if folderCapacity.For(s, "notes").Set || entryCapacity.Get(s).Set {
 		t.Error("an unset host default became set")
 	}
@@ -206,20 +206,20 @@ func TestMalformedFilesAreRefusedWithTheFileAndKey(t *testing.T) {
 		raw  map[settings.File][]byte
 		want string
 	}{
-		{"not TOML", files("schema = 1\nupdate = [\n", "", ""), "host.toml "},
-		{"wrong type", files("schema = 1\n[update]\nclaude = 3\n", "", ""), "host.toml update.claude"},
-		{"not a choice", files("schema = 1\n[update]\nclaude = \"never\"\n", "", ""), "host.toml update.claude"},
-		{"below the floor", files("schema = 1\n[usage]\ninterval = \"1m\"\n", "", ""), "host.toml usage.interval"},
-		{"bad duration", files("schema = 1\n[update]\ncheck_interval = \"daily\"\n", "", ""),
+		{"not TOML", files("schema = 2\nupdate = [\n", "", ""), "host.toml "},
+		{"wrong type", files("schema = 2\n[update]\nclaude = 3\n", "", ""), "host.toml update.claude"},
+		{"not a choice", files("schema = 2\n[update]\nclaude = \"never\"\n", "", ""), "host.toml update.claude"},
+		{"below the floor", files("schema = 2\n[usage]\ninterval = \"1m\"\n", "", ""), "host.toml usage.interval"},
+		{"bad duration", files("schema = 2\n[update]\ncheck_interval = \"daily\"\n", "", ""),
 			"host.toml update.check_interval"},
-		{"bad item", files("schema = 1\n[login]\nremind_days = [1, \"x\"]\n", "", ""), "host.toml login.remind_days"},
-		{"a table where a value belongs", files("schema = 1\n[update.claude]\nx = 1\n", "", ""),
+		{"bad item", files("schema = 2\n[login]\nremind_days = [1, \"x\"]\n", "", ""), "host.toml login.remind_days"},
+		{"a table where a value belongs", files("schema = 2\n[update.claude]\nx = 1\n", "", ""),
 			"host.toml update.claude"},
-		{"folder value", files("", "schema = 1\n[[folder]]\nshort = \"a\"\npath = \"/a\"\nstate = \"paused\"\n", ""),
+		{"folder value", files("", "schema = 2\n[[folder]]\nshort = \"a\"\npath = \"/a\"\nstate = \"paused\"\n", ""),
 			"folders.toml folder.a.state"},
-		{"required key missing", files("", "schema = 1\n[[folder]]\nshort = \"a\"\n", ""), "folders.toml folder.a.path"},
-		{"rules value", files("", "", "schema = 1\n[[dispatch]]\nfrom = 3\n"), "rules.toml dispatch"},
-		{"folder not a table", files("", "schema = 1\nfolder = 3\n", ""), "folders.toml folder"},
+		{"required key missing", files("", "schema = 2\n[[folder]]\nshort = \"a\"\n", ""), "folders.toml folder.a.path"},
+		{"rules value", files("", "", "schema = 2\n[[dispatch]]\nfrom = 3\n"), "rules.toml dispatch"},
+		{"folder not a table", files("", "schema = 2\nfolder = 3\n", ""), "folders.toml folder"},
 		{"schema not a number", files("schema = \"one\"\n", "", ""), "host.toml schema"},
 		{"schema zero", files("", "", "schema = 0\n"), "rules.toml schema"},
 	}
@@ -232,7 +232,7 @@ func TestMalformedFilesAreRefusedWithTheFileAndKey(t *testing.T) {
 }
 
 func TestAFileWrittenForANewerVersionIsNotRead(t *testing.T) {
-	s, rep := registry(t).Parse(files("schema = 2\n", "schema = 1\n", ""))
+	s, rep := registry(t).Parse(files("schema = 3\n", "schema = 2\n", ""))
 	if s != nil || len(rep.Problems) != 1 || !rep.Problems[0].Newer || rep.Problems[0].File != settings.HostFile {
 		t.Fatalf("problems %+v", rep.Problems)
 	}
@@ -250,8 +250,8 @@ func TestAValueOfTheConfirmedFilesThatCannotBeUsedIsLeftOutAndTheRestApplies(t *
 		}
 		return out
 	}
-	inForce := files("schema = 1\nhost_name = \"studio\"\n[update]\nclaude = \"never\"\n",
-		"schema = 1\n[[folder]]\nshort = \"a\"\npath = \"/a\"\nstate = \"paused\"\ncapacity = 4\n", "")
+	inForce := files("schema = 2\nhost_name = \"studio\"\n[update]\nclaude = \"never\"\n",
+		"schema = 2\n[[folder]]\nshort = \"a\"\npath = \"/a\"\nstate = \"paused\"\ncapacity = 4\n", "")
 	s, rep := r.ParseOver(inForce, inForce)
 	if s == nil {
 		t.Fatalf("problems %v", rep.Problems)
@@ -271,17 +271,17 @@ func TestAValueOfTheConfirmedFilesThatCannotBeUsedIsLeftOutAndTheRestApplies(t *
 	if s, rep := r.ParseOver(inForce, next); s == nil || hostName.Get(s) != "desk" {
 		t.Errorf("a change beside it: %v", rep.Problems)
 	}
-	next = files("schema = 1\n[update]\nclaude = \"never\"\ncheck_interval = \"daily\"\n", "", "")
+	next = files("schema = 2\n[update]\nclaude = \"never\"\ncheck_interval = \"daily\"\n", "", "")
 	if s, rep := r.ParseOver(inForce, next); s != nil || len(rep.Problems) != 1 || rep.Problems[0].Key != "update.check_interval" {
 		t.Errorf("a new value that cannot be used: %v", rep.Problems)
 	}
 
 	// What is not a value of an optional key is refused as before.
 	for name, inForce := range map[string]map[settings.File][]byte{
-		"a folder without a usable path": files("", "schema = 1\n[[folder]]\nshort = \"a\"\npath = 3\n", ""),
-		"a folder without a short name":  files("", "schema = 1\n[[folder]]\npath = \"/a\"\n", ""),
-		"a file for a newer version":     files("schema = 2\n", foldersTOML, ""),
-		"a file that is not TOML":        files("schema = 1\nupdate = [\n", foldersTOML, ""),
+		"a folder without a usable path": files("", "schema = 2\n[[folder]]\nshort = \"a\"\npath = 3\n", ""),
+		"a folder without a short name":  files("", "schema = 2\n[[folder]]\npath = \"/a\"\n", ""),
+		"a file for a newer version":     files("schema = 3\n", foldersTOML, ""),
+		"a file that is not TOML":        files("schema = 2\nupdate = [\n", foldersTOML, ""),
 	} {
 		if s, rep := r.ParseOver(inForce, inForce); s != nil || len(rep.Problems) == 0 {
 			t.Errorf("%s: taken", name)
@@ -294,9 +294,9 @@ func TestAValueOfTheConfirmedFilesThatCannotBeUsedIsLeftOutAndTheRestApplies(t *
 // be used either is not taken for it.
 func TestAChangeOfAValueThatIsLeftOutIsSeen(t *testing.T) {
 	r := registry(t)
-	inForce := files("schema = 1\n[defaults]\ncapacity = \"many\"\n", "", "")
+	inForce := files("schema = 2\n[defaults]\ncapacity = \"many\"\n", "", "")
 	old, _ := r.ParseOver(inForce, inForce)
-	for name, text := range map[string]string{"taken out": "schema = 1\n", "put right": "schema = 1\n[defaults]\ncapacity = 4\n"} {
+	for name, text := range map[string]string{"taken out": "schema = 2\n", "put right": "schema = 2\n[defaults]\ncapacity = 4\n"} {
 		now, rep := r.ParseOver(inForce, files(text, "", ""))
 		if now == nil {
 			t.Fatalf("%s: %v", name, rep.Problems)
@@ -305,7 +305,7 @@ func TestAChangeOfAValueThatIsLeftOutIsSeen(t *testing.T) {
 			t.Errorf("%s: %v", name, d)
 		}
 	}
-	if s, _ := r.ParseOver(inForce, files("schema = 1\n[defaults]\ncapacity = \"more\"\n", "", "")); s != nil {
+	if s, _ := r.ParseOver(inForce, files("schema = 2\n[defaults]\ncapacity = \"more\"\n", "", "")); s != nil {
 		t.Error("another value with the same fault was taken")
 	}
 }
@@ -334,7 +334,7 @@ func TestRegisteredChecksRunOverTheWholeSet(t *testing.T) {
 		t.Errorf("problems %v", rep.Problems)
 	}
 	// The checks see only sets whose keys are valid one by one.
-	if s, rep := r.Parse(files("schema = 1\n[update]\nclaude = 3\n", string(twice[settings.FoldersFile]), "")); s != nil ||
+	if s, rep := r.Parse(files("schema = 2\n[update]\nclaude = 3\n", string(twice[settings.FoldersFile]), "")); s != nil ||
 		len(rep.Problems) != 1 || rep.Problems[0].Key != "update.claude" {
 		t.Errorf("problems %v", rep.Problems)
 	}
@@ -343,7 +343,7 @@ func TestRegisteredChecksRunOverTheWholeSet(t *testing.T) {
 func TestNewFilesStartWithTheirFormatVersion(t *testing.T) {
 	for _, f := range []settings.File{settings.HostFile, settings.FoldersFile, settings.RulesFile} {
 		text := string(settings.NewFile(f))
-		if !strings.HasPrefix(text, "schema = 1\n") {
+		if !strings.HasPrefix(text, "schema = 2\n") {
 			t.Errorf("%s starts %q", f.Name(), text)
 		}
 		if s, rep := registry(t).Parse(map[settings.File][]byte{f: []byte(text)}); s == nil || len(rep.Unknown) != 0 {
@@ -383,7 +383,7 @@ func TestAValueNamesTheScopeItIsWrittenAt(t *testing.T) {
 			t.Errorf("%s: %v %v, want %v %v", c.name, got, ok, c.want, c.ok)
 		}
 	}
-	s = parse(t, files("schema = 1\n", foldersTOML, ""))
+	s = parse(t, files("schema = 2\n", foldersTOML, ""))
 	if _, ok := folderCapacity.WrittenAt(s, "notes"); ok {
 		t.Error("no file writes the capacity of notes")
 	}

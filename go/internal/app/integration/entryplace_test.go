@@ -18,7 +18,7 @@ func plantEntryPlace(t *testing.T, m *host, dir string) {
 	if err := os.MkdirAll(filepath.Dir(lay.DB()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(lay, store.Options{Reader: 1, Version: "planted"})
+	db, err := store.Open(lay, store.Options{Reader: store.Form, Version: "planted"})
 	if err != nil {
 		t.Fatal(err)
 	}

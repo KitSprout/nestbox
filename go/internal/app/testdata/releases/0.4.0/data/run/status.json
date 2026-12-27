@@ -1,0 +1,1727 @@
+{
+  "schema": 1,
+  "host": {
+    "backup": {
+      "destination": "not set"
+    },
+    "blocked": {
+      "bytes": 216,
+      "caps": {
+        "max_entry_kb": 64,
+        "retention": "720h",
+        "total_mb": 100
+      },
+      "count": 1,
+      "oldest_at": "2026-12-26T19:14:48.069Z"
+    },
+    "claude_code": {
+      "reason": "",
+      "state": "ok",
+      "version": "2.1.330"
+    },
+    "claude_logs_outside": {
+      "bytes": 0,
+      "limit_mb": 500,
+      "path": "/Users/you/.claude"
+    },
+    "claude_update": {
+      "channel": "latest",
+      "check_warning": false,
+      "last_check_at": "2026-12-26T19:13:59Z",
+      "last_outcome": "up_to_date",
+      "last_success_at": "2026-12-26T19:13:59Z",
+      "mode": "auto",
+      "rollout": "",
+      "waiting": ""
+    },
+    "entry_sender_only": false,
+    "keeper": {
+      "since": "2026-12-26T19:13:59.747349Z",
+      "state": "running"
+    },
+    "late_reports": {
+      "count": 0,
+      "extensions": []
+    },
+    "limits": [
+      {
+        "name": "backup_files_as_they_are",
+        "text": "A backup copies each file as it is at that moment; a session writing meanwhile may leave its newest lines for the next run."
+      },
+      {
+        "name": "backup_unusable_only_an_event",
+        "text": "An unusable backup destination shows only as the event backup_destination_unusable; nothing notifies you of it."
+      },
+      {
+        "name": "blocked_not_recorded_while_down",
+        "text": "What is refused while the warden is not running is not recorded."
+      },
+      {
+        "name": "boot_encrypted_mac_needs_unlock",
+        "text": "On a Mac with an encrypted disk and no automatic login, someone must unlock it after a reboot before nestbox can run."
+      },
+      {
+        "name": "boot_mac_needs_autostart",
+        "text": "On macOS nestbox starts at boot only after nestbox autostart on has installed its start-at-boot system service; without it, nestbox runs again after a reboot only once nestbox install or nestbox autostart on is run."
+      },
+      {
+        "name": "changes_ask_in_dontask",
+        "text": "In dontAsk mode a call an ask rule covers is refused."
+      },
+      {
+        "name": "changes_claude_settings_reach_hand_started",
+        "text": "A Claude Code setting written to the user or project settings file also applies to sessions started by hand, not only to nestbox's."
+      },
+      {
+        "name": "changes_managed_unreadable",
+        "text": "Where managed settings cannot be read, the settings in effect show the managed level as unknown: any value shown may be overridden."
+      },
+      {
+        "name": "changes_messaging_deny_rule",
+        "text": "A deny rule for Claude Code's messaging tool has no recipient, so it also stops messages to the session's own subagents."
+      },
+      {
+        "name": "changes_no_temporary_mode",
+        "text": "The settings in effect do not show a mode a running session was switched to."
+      },
+      {
+        "name": "changes_remote_control_tools_by_name",
+        "text": "Rules on Remote Control's tools match by tool name only."
+      },
+      {
+        "name": "claude_minimum_version",
+        "text": "Claude Code below 2.1.321 runs no service: status shows each folder as needs_action (claude_unavailable), an event is recorded, and a rollback never goes below that version."
+      },
+      {
+        "name": "claude_nothing_usable",
+        "text": "When no Claude Code version can be used and the fallback version fails too, no service starts until a person acts; status shows each folder as needs_action (claude_unavailable)."
+      },
+      {
+        "name": "commands_bypass_confirmation",
+        "text": "Without a sandbox in effect, or where nestbox runs as root (as with its Home Assistant and Unraid service backends), a session's commands can edit nestbox's files or pose as another caller; such an edit is held as a pending change, and status shows the bypass mark."
+      },
+      {
+        "name": "dontask_entry_confirms_by_terminal",
+        "text": "An entry started in dontAsk mode cannot use confirm_change, which Claude Code denies in that mode; such an entry's changes are confirmed only at a terminal."
+      },
+      {
+        "name": "folder_offline_while_switching",
+        "text": "Each folder's service restarts to switch Claude Code versions, so the folder is briefly offline while it switches; a host with a single folder is unreachable for that moment."
+      },
+      {
+        "name": "folders_home_directory",
+        "text": "The home directory can be listed, but its recorded trust stays: Claude Code started there or in a folder under it asks no trust question, and that folder's hook and environment settings take effect at once. Everything under it, the other listed folders, the config folder and the data location, is inside its working folder, with a sandbox in effect commands can still write the whole home directory, and its sessions can read the login file and nestbox's stored sensitive content with commands. It is refused where it is the file system root or cannot be listed."
+      },
+      {
+        "name": "folders_home_trust_not_accepted",
+        "text": "If a Claude Code version stops accepting the trust nestbox writes for the home directory, its service is handled like a folder that needs a person."
+      },
+      {
+        "name": "folders_hooks_and_mcp_run",
+        "text": "A folder's hooks (.claude/settings*.json) and the MCP servers in its .mcp.json run with the user's rights when Claude Code starts there; nestbox does not check them."
+      },
+      {
+        "name": "folders_one_service_each",
+        "text": "Each listed folder has one service that always runs, and the entry has one more."
+      },
+      {
+        "name": "folders_prewritten_answers_refused",
+        "text": "If a Claude Code version stops accepting the trust or consent that nestbox writes ahead of time, the user answers once in a terminal; status marks the folder that needs it."
+      },
+      {
+        "name": "folders_removed_sessions_stay",
+        "text": "A removed folder's sessions are not archived: Claude Code has no command that archives a Remote Control session, so they stay listed in the Claude app until archived there by hand."
+      },
+      {
+        "name": "folders_trust_above_home",
+        "text": "When the home directory, or a folder above it, is the root of the git repository that holds a listed folder, adding that folder may record trust on or above the home directory, which Claude Code then extends to everything under it."
+      },
+      {
+        "name": "folders_trust_asked_again",
+        "text": "After a removed folder's trust is revoked, Claude Code asks again when the user opens that path by hand."
+      },
+      {
+        "name": "inbox_no_delivery_without_hook",
+        "text": "Where the hook cannot bring text into a session, or in a session not opened by a nestbox service, the inbox brings nothing in; messages stay unread and are found by query."
+      },
+      {
+        "name": "inbox_prompts_that_look_like_the_users",
+        "text": "A prompt scheduled inside a session, the first prompt of a session that another session opened, or a line a local program writes to one looks like the user's: messages that wait for the user's next turn come in with it."
+      },
+      {
+        "name": "keeper_update_all_offline",
+        "text": "A new keeper takes every folder briefly offline together: it waits until every folder is idle, or goes at once when update.restart is now or update run says --now."
+      },
+      {
+        "name": "launch_login_values",
+        "text": "Variables such as SSH_AUTH_SOCK are whatever the login shell gives when it is read; when it cannot be read, the system service manager's environment with the install shell's PATH is used."
+      },
+      {
+        "name": "launch_other_folders_records_readable",
+        "text": "Other folders' session records are readable by file tools and commands unless Claude Code's rules or a sandbox deny it."
+      },
+      {
+        "name": "launch_plugins_update_by_marketplace",
+        "text": "In the services Claude Code's own updates are off; plugins still update by themselves only from a marketplace that has autoUpdate on, and others are not updated there."
+      },
+      {
+        "name": "launch_project_session_settings",
+        "text": "With a service settings file given, Claude Code lets the computer's settings decide the auto-compact and the mode of sessions started from a claude.ai project; nestbox writes nothing for them."
+      },
+      {
+        "name": "launch_settings_file_changeable",
+        "text": "Without a sandbox in effect a session's command can change its service's settings file; nestbox puts it back within a minute and records it, and sessions opened before that use the changed file until their service restarts."
+      },
+      {
+        "name": "launch_start_mode_by_restart",
+        "text": "A start mode applies by restart: sessions that existed keep their mode, and a re-adopted session runs in the mode recorded on the backend. A model changed in the app returns to the folder's model when a pre-created session is re-adopted, while the switched mode is kept. After a plan is approved, the mode recorded on the backend may stay \"plan\" until the next switch in the app."
+      },
+      {
+        "name": "login_commands_read_login",
+        "text": "Without a sandbox in effect, commands can read the login data; status marks such services."
+      },
+      {
+        "name": "login_first_at_host",
+        "text": "The first login needs the host: its terminal, local or over SSH."
+      },
+      {
+        "name": "login_hosts_separate",
+        "text": "Logins on different hosts are reminded and renewed separately."
+      },
+      {
+        "name": "login_keychain_locked",
+        "text": "While nobody is logged in to the desktop the keychain login cannot be read; the login then shows as unknown."
+      },
+      {
+        "name": "login_keychain_no_backup",
+        "text": "A login kept only in the macOS keychain cannot be copied before a renewal, so a failed renewal may not keep the old login."
+      },
+      {
+        "name": "login_one_at_a_time",
+        "text": "Each login needs its own browser login; several logins are renewed one after another."
+      },
+      {
+        "name": "login_renew_at_host",
+        "text": "After the login has expired, sessions cannot reach the host; renew at the host."
+      },
+      {
+        "name": "messaging_label_is_a_hint",
+        "text": "Whether a message is a request or data is a hint to the model; a session may still act on a message labelled data."
+      },
+      {
+        "name": "no_active_notification",
+        "text": "nestbox has no channel of its own, such as push or mail, that notifies you; you learn by status, events, the inbox and new sessions, and a session may still notify through Claude Code's own push."
+      },
+      {
+        "name": "online_new_computer_after_long_stop",
+        "text": "A service stopped for 30 days or more may come back as a new computer in the app."
+      },
+      {
+        "name": "online_no_network",
+        "text": "Without a network no folder is online; status shows unreachable."
+      },
+      {
+        "name": "online_old_sessions_after_four_hours",
+        "text": "A folder down for more than about four hours keeps its old sessions, but they cannot be continued."
+      },
+      {
+        "name": "online_slow_retry",
+        "text": "A folder that keeps failing with no known cause is retried every five minutes; it is then not back within five minutes of the cause clearing."
+      },
+      {
+        "name": "online_unseen_failures",
+        "text": "Failures only session heartbeats show, a cut on a service with no session, a gap on the phone's side, a service with a running turn and a service whose hook program is not running are not guaranteed back within five minutes."
+      },
+      {
+        "name": "release_signature_relies_on_repository_host",
+        "text": "A release is signed by the release workflow of the repository host, so anyone who can write to the repository can have a version signed; a signed bad version stays valid until a newer one replaces it, and a host can be held on an old version when nothing new is published. The first install relies on where nestbox was obtained."
+      },
+      {
+        "name": "text_relay_depends_on_model",
+        "text": "The events listed at the start of a session reach the user only when the model relays them in its first reply, which the phone app does not show by itself; the events stay findable by status and the events tool."
+      },
+      {
+        "name": "two_installs_consent_shared",
+        "text": "Two installs under one login share Claude Code's Remote Control consent: uninstalling the one that wrote it takes it back, though the other still relies on it."
+      },
+      {
+        "name": "two_installs_folder_in_both",
+        "text": "When two installs share one login and both list the same folder, each runs its own service there and acts on it, unaware of the other."
+      },
+      {
+        "name": "two_installs_locks_separate",
+        "text": "Two installs under one login each keep their own lock for login renewal and usage reads, so one may renew the login or read usage while the other renews it."
+      },
+      {
+        "name": "usage_experimental",
+        "text": "Claude Code's /usage result is experimental and may change; other kinds of login than claude.ai cannot be read."
+      },
+      {
+        "name": "usage_figures_old",
+        "text": "A usage figure may be up to about a minute old; when the usage backend gives Claude Code none, nestbox shows none rather than an older one."
+      },
+      {
+        "name": "usage_gaps_while_down",
+        "text": "While the host sleeps or nestbox is down nothing is recorded; the history shows the gap."
+      },
+      {
+        "name": "usage_read_spent_stops_reading",
+        "text": "A read that spent usage stops the reading: an event that needs you is recorded, and reading resumes when it is acknowledged or another Claude Code version is in use."
+      },
+      {
+        "name": "usage_read_starts_claude",
+        "text": "Each usage read starts Claude Code twice, for the login and for the figures; it may leave an empty folder in the config folder and runs none of your hooks and plugins."
+      },
+      {
+        "name": "usage_whole_account",
+        "text": "Usage is the whole account's; several hosts that record read separately."
+      }
+    ],
+    "link": {
+      "path": "/Users/you/.local/bin/nestbox",
+      "state": "missing"
+    },
+    "logins": [
+      {
+        "state": "valid",
+        "expires": {
+          "earlier": "unknown",
+          "later": "unknown"
+        },
+        "source": "claude auth status",
+        "observed_at": "2026-12-26T19:14:00Z",
+        "account_changed": false
+      }
+    ],
+    "long_claimed_messages": 0,
+    "name": "studio",
+    "nestbox_update": {
+      "check_warning": false,
+      "last_check_at": "",
+      "last_outcome": "no_key",
+      "last_success_at": "",
+      "mode": "off",
+      "switching_done_at": "",
+      "switching_to": ""
+    },
+    "nestbox_version": "0.4.0",
+    "observed_at": "2026-12-26T19:14:59.758064Z",
+    "schema": 1,
+    "start_at_boot": {
+      "checked_at": null,
+      "state": "not_checked",
+      "when": null
+    },
+    "summary": "online",
+    "system_service": {
+      "definition": "/Users/you/Library/LaunchAgents/nestbox.keeper.27328845.plist",
+      "name": "nestbox.keeper.27328845"
+    },
+    "unread_messages": {
+      "count": 0,
+      "per_target": {}
+    },
+    "usage_recording": {
+      "interval": "10m",
+      "last_record_at": "2026-12-26T19:14:00.939598Z",
+      "on": true
+    }
+  },
+  "folders": [
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": {
+        "at": "2026-12-26T19:14:01Z",
+        "reason": "apply"
+      },
+      "limited": false,
+      "logs_mb": 0,
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [
+        {
+          "id": "cse_fake92274_1798312441811249000",
+          "address": "studio/entry/2",
+          "title": null,
+          "activity": "idle",
+          "last_signal_at": "2026-12-26T19:14:45.321659Z"
+        }
+      ],
+      "settings_rolled_back": false,
+      "short": "entry",
+      "state": "online",
+      "version": "2.1.330"
+    },
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": null,
+      "limited": false,
+      "logs_mb": "unknown",
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [
+        {
+          "id": "cse_fake96848_1798312452476257000",
+          "address": "studio/api/1",
+          "title": null,
+          "activity": "idle",
+          "last_signal_at": "2026-12-26T19:14:49.756841Z"
+        }
+      ],
+      "settings_rolled_back": false,
+      "short": "api",
+      "state": "online",
+      "version": "2.1.330"
+    },
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": null,
+      "limited": false,
+      "logs_mb": "unknown",
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [
+        {
+          "id": "cse_fake4927_1798312467902818000",
+          "address": "studio/blog/1",
+          "title": null,
+          "activity": "idle",
+          "last_signal_at": "2026-12-26T19:14:27.914692Z"
+        }
+      ],
+      "settings_rolled_back": false,
+      "short": "blog",
+      "state": "online",
+      "version": "2.1.330"
+    },
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": null,
+      "limited": false,
+      "logs_mb": "unknown",
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [
+        {
+          "id": "cse_fake2077_1798312462192009000",
+          "address": "studio/data/1",
+          "title": null,
+          "activity": "idle",
+          "last_signal_at": "2026-12-26T19:14:22.201419Z"
+        }
+      ],
+      "settings_rolled_back": false,
+      "short": "data",
+      "state": "online",
+      "version": "2.1.330"
+    },
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": null,
+      "limited": false,
+      "logs_mb": "unknown",
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [],
+      "settings_rolled_back": false,
+      "short": "docs",
+      "state": "online",
+      "version": "2.1.330"
+    },
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": null,
+      "limited": false,
+      "logs_mb": "unknown",
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [
+        {
+          "id": "cse_fake287_1798312458262308000",
+          "address": "studio/infra/1",
+          "title": null,
+          "activity": "idle",
+          "last_signal_at": "2026-12-26T19:14:18.283991Z"
+        }
+      ],
+      "settings_rolled_back": false,
+      "short": "infra",
+      "state": "online",
+      "version": "2.1.330"
+    },
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": null,
+      "limited": false,
+      "logs_mb": "unknown",
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [],
+      "settings_rolled_back": false,
+      "short": "lab",
+      "state": "disabled",
+      "version": "2.1.330"
+    },
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": null,
+      "limited": false,
+      "logs_mb": "unknown",
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [
+        {
+          "id": "cse_fake98632_1798312455449511000",
+          "address": "studio/mobile/1",
+          "title": null,
+          "activity": "idle",
+          "last_signal_at": "2026-12-26T19:14:49.607353Z"
+        }
+      ],
+      "settings_rolled_back": false,
+      "short": "mobile",
+      "state": "online",
+      "version": "2.1.330"
+    },
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": null,
+      "limited": false,
+      "logs_mb": "unknown",
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [
+        {
+          "id": "cse_fake93270_1798312443933270000",
+          "address": "studio/notes/1",
+          "title": null,
+          "activity": "idle",
+          "last_signal_at": "2026-12-26T19:14:49.843677Z"
+        }
+      ],
+      "settings_rolled_back": false,
+      "short": "notes",
+      "state": "online",
+      "version": "2.1.330"
+    },
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": null,
+      "limited": false,
+      "logs_mb": "unknown",
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [
+        {
+          "id": "cse_fake3358_1798312464947884000",
+          "address": "studio/ops/1",
+          "title": null,
+          "activity": "idle",
+          "last_signal_at": "2026-12-26T19:14:24.959507Z"
+        }
+      ],
+      "settings_rolled_back": false,
+      "short": "ops",
+      "state": "online",
+      "version": "2.1.330"
+    },
+    {
+      "adding": null,
+      "can_bypass_confirmation": true,
+      "expires": null,
+      "expiry_blocked": null,
+      "hook_broken": false,
+      "last_restart": null,
+      "limited": false,
+      "logs_mb": "unknown",
+      "memory_mb": "unknown",
+      "needs_restart": false,
+      "new_computer": false,
+      "observed_at": "2026-12-26T19:14:59.758064Z",
+      "pending_action": null,
+      "pending_version": null,
+      "reason": null,
+      "sandbox": {
+        "in_effect": false,
+        "source": ""
+      },
+      "sessions": [
+        {
+          "id": "cse_fake94745_1798312446810778000",
+          "address": "studio/web/1",
+          "title": null,
+          "activity": "idle",
+          "last_signal_at": "2026-12-26T19:14:56.436654Z"
+        }
+      ],
+      "settings_rolled_back": false,
+      "short": "web",
+      "state": "online",
+      "version": "2.1.330"
+    }
+  ],
+  "events": [
+    {
+      "id": "evt-1",
+      "code": "disk_low",
+      "kind": "action",
+      "known": true,
+      "host": "studio",
+      "folder": "",
+      "what": "Free disk 2.5% (limit 10%).",
+      "todo": "Free some space.",
+      "brief": "2.5% free (limit 10%)",
+      "text": "Free disk 2.5% (limit 10%): free some space.",
+      "needs_user": true,
+      "state": "open",
+      "started_at": "2026-12-26T19:13:59.601Z",
+      "updated_at": "2026-12-26T19:13:59.747Z",
+      "ended_at": null,
+      "marked_by": ""
+    }
+  ],
+  "sources": {
+    "folders.api.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.reason": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.state": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.api.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.reason": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.state": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.blog.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.reason": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.state": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.data.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.reason": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.state": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.docs.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:13:59.747362Z"
+    },
+    "folders.entry.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:13:59.747362Z"
+    },
+    "folders.entry.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.reason": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.state": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.entry.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.reason": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.state": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.infra.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.reason": {
+      "source": "folder list",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.state": {
+      "source": "folder list",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.lab.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.reason": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.state": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.mobile.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.reason": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.state": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.notes.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.reason": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.state": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.ops.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.adding": {
+      "source": "the change that adds it",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.can_bypass_confirmation": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.expires": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.expiry_blocked": {
+      "source": "the folder's expiry",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.hook_broken": {
+      "source": "hook self-test and debug logs",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.last_restart": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.limited": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.logs_mb": {
+      "source": "data location",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.memory_mb": {
+      "source": "process table",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.needs_restart": {
+      "source": "plugin requests",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.new_computer": {
+      "source": "online",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.pending_action": {
+      "source": "waiting actions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.pending_version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.reason": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.sandbox": {
+      "source": "Claude Code's settings files",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.sessions": {
+      "source": "hook signals",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.settings_rolled_back": {
+      "source": "the start options' fall-back",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.short": {
+      "source": "folders.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.state": {
+      "source": "online verdict",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "folders.web.version": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.backup": {
+      "source": "backup settings",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.blocked": {
+      "source": "kept blocked content",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.claude_code": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.claude_logs_outside": {
+      "source": "Claude Code's config folder",
+      "read_at": "2026-12-26T19:13:59.738015Z"
+    },
+    "host.claude_update": {
+      "source": "Claude Code versions",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.entry_sender_only": {
+      "source": "host.toml",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.keeper": {
+      "source": "keeper",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.late_reports": {
+      "source": "the reports",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.limits": {
+      "source": "declared limits",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.link": {
+      "source": "the nestbox command's link",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.logins": {
+      "source": "claude auth status",
+      "read_at": "2026-12-26T19:14:00.939304Z"
+    },
+    "host.long_claimed_messages": {
+      "source": "the inbox",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.name": {
+      "source": "nestbox settings",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.nestbox_update": {
+      "source": "nestbox updates",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.nestbox_version": {
+      "source": "this program",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.observed_at": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.schema": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.start_at_boot": {
+      "source": "the start-at-boot check",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.summary": {
+      "source": "status",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.system_service": {
+      "source": "the system service manager",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.unread_messages": {
+      "source": "the inbox",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    },
+    "host.usage_recording": {
+      "source": "usage settings and recorded readings",
+      "read_at": "2026-12-26T19:14:59.758064Z"
+    }
+  }
+}

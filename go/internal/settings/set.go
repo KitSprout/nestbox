@@ -346,6 +346,10 @@ func schemaProblem(f File, doc map[string]any) (Problem, bool) {
 		return Problem{File: f, Key: "schema", Newer: true, Reason: fmt.Sprintf(
 			"written for a newer nestbox: format version %d, and this version reads up to %d", n, FormatVersion)}, false
 	}
+	if n < FormatVersion {
+		return Problem{File: f, Key: "schema", Reason: fmt.Sprintf(
+			"written for an earlier nestbox: format version %d, and this version reads %d", n, FormatVersion)}, false
+	}
 	return Problem{}, true
 }
 

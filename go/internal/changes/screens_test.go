@@ -131,7 +131,7 @@ func TestAnIgnoredDefaultModeInAFolderFileShowsTheModeThatCountsAndAWarning(t *t
 // host's messaging scope it sends under.
 func TestTheEntrysScreenShowsTheEntrysOwnKeys(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "schema = 1\n\n[entry]\npermission_mode = \"dontAsk\"\npeer_messages = \"accept\"\n"+
+	w := newWorld(t, "schema = 2\n\n[entry]\npermission_mode = \"dontAsk\"\npeer_messages = \"accept\"\n"+
 		"subscribe = [\"messages\", \"events\"]\n\n[defaults.messaging]\nscope = \"folder\"\n")
 	s := w.show(coretest.Other(), view.ShowArgs{Folder: core.EntryFolder})
 	wantRows(t, s, map[string]string{

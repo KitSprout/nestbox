@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -545,4 +546,28 @@ func TestThisProcessesOwnProcessorTimeAndOpenFiles(t *testing.T) {
 	if after, err := SelfFiles(); err != nil || after != before+1 {
 		t.Errorf("%d open files, then %d with one more (%v)", before, after, err)
 	}
+}
+
+func TestAProcessThatEndedAndIsNotNotedSaysSo(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "exit 0")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Wait()
+	_, _ = io.ReadAll(out) // ends as the process does
+	for range 1000 {
+		i, err := System().Get(cmd.Process.Pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i.Ended {
+			return
+		}
+		runtime.Gosched()
+	}
+	t.Error("the ended process is shown as running")
 }

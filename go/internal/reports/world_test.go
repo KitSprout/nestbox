@@ -150,7 +150,7 @@ func (w *world) settings(text string) {
 	if err := os.MkdirAll(filepath.Dir(w.Layout.HostSettings()), 0o700); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := os.WriteFile(w.Layout.HostSettings(), []byte("schema = 1\n"+text), 0o600); err != nil {
+	if err := os.WriteFile(w.Layout.HostSettings(), []byte("schema = 2\n"+text), 0o600); err != nil {
 		w.t.Fatal(err)
 	}
 	if _, err := w.c.SettingsFiles().Reload(); err != nil {

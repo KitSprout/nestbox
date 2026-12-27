@@ -1413,7 +1413,7 @@ func TestAFolderRefusedForLongIsNoLongerWaitedFor(t *testing.T) {
 func TestAFolderWaitingForClaudeCodeToLetItGoIsNotToldAsDown(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	writeHostSettings(t, f.h, f.w.c, "schema = 1\n[online]\ndown_event_after = \"1m\"\n")
+	writeHostSettings(t, f.h, f.w.c, "schema = 2\n[online]\ndown_event_after = \"1m\"\n")
 	for range int(5*time.Minute/signalInterval) + 1 {
 		f.h.Keeper.Output("a", alreadyServed, "")
 		f.h.Advance(signalInterval)

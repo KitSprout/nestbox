@@ -53,8 +53,8 @@ func newMenuHost(t *testing.T) *menuHost {
 		programKeys{versions: map[string]string{core.EntryFolder: "2.1.345", "journal": "2.1.345"}}}
 	m.Harness = coretest.New(t, coretest.Options{Folders: []string{"journal"}, Before: func(l layout.Layout) {
 		m.journal = filepath.Join(filepath.Dir(l.ConfigDir), "git", "journal")
-		writeText(t, l.HostSettings(), "schema = 1\nhost_name = \"studio\"\n")
-		writeText(t, l.FolderSettings(), "schema = 1\n\n[[folder]]\nshort = \"journal\"\npath = \""+m.journal+"\"\n")
+		writeText(t, l.HostSettings(), "schema = 2\nhost_name = \"studio\"\n")
+		writeText(t, l.FolderSettings(), "schema = 2\n\n[[folder]]\nshort = \"journal\"\npath = \""+m.journal+"\"\n")
 		writeText(t, l.UserSettings(), `{"model":"opus"}`)
 	}}, mods...)
 	t.Setenv("HOME", m.Layout.Home)

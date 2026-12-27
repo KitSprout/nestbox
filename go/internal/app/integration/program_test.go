@@ -79,7 +79,7 @@ func plantHost() string {
 // know, as a newer version would have, in the stopped host's data.
 func (b program) plantForeignEvent(t *testing.T, home, code, what string) {
 	t.Helper()
-	db, err := store.Open(b.layout(home), store.Options{Reader: 1, Version: "planted"})
+	db, err := store.Open(b.layout(home), store.Options{Reader: store.Form, Version: "planted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func (b program) plantEvent(t *testing.T, home, code string, o events.Occurrence
 	if c == nil {
 		t.Fatalf("the program declares no event code %s", code)
 	}
-	db, err := store.Open(b.layout(home), store.Options{Reader: 1, Version: "planted"})
+	db, err := store.Open(b.layout(home), store.Options{Reader: store.Form, Version: "planted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ type historyRow struct {
 // as the warden's looks write them over an hour, without waiting for them.
 func (b program) plantHistory(t *testing.T, home string, rows []historyRow) {
 	t.Helper()
-	db, err := store.Open(b.layout(home), store.Options{Reader: 1, Version: "planted"})
+	db, err := store.Open(b.layout(home), store.Options{Reader: store.Form, Version: "planted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func (b program) plantVerifiedClaude(t *testing.T, home, exe string) {
 // plantClaude records exe as the verified Claude Code install of version.
 func (b program) plantClaude(t *testing.T, home, exe, version string) {
 	t.Helper()
-	db, err := store.Open(b.layout(home), store.Options{Reader: 1, Version: "planted"})
+	db, err := store.Open(b.layout(home), store.Options{Reader: store.Form, Version: "planted"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -81,7 +81,7 @@ func TestAWardenOnAnEarlierBuildsDatabaseManagesNothingAndSaysWhatToDo(t *testin
 	}
 	r := h.Call(coretest.Terminal(), true, coredecl.OpList, nil)
 	if r.OK || r.Error.Code != "database_older" ||
-		!strings.HasSuffix(r.Error.Message, "run 'nestbox uninstall --purge', then 'nestbox install'") {
+		!strings.Contains(r.Error.Message, "no release converts this data") || strings.Contains(r.Error.Message, "purge") {
 		t.Fatalf("answer %+v", r)
 	}
 	h.Keeper.Hello()

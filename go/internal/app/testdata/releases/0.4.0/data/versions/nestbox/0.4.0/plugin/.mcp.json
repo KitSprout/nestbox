@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "nestbox": {
+      "command": "/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.0/nestbox",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

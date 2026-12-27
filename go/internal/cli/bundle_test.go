@@ -71,7 +71,7 @@ func TestBundleHoldsLogsStatusVersionsSettingsAndTheKeeperState(t *testing.T) {
 	for path, text := range map[string]string{
 		w.lay.StatusJSON():     `{"state":"ok"}`,
 		w.lay.KeeperState():    `{"desired":[]}`,
-		w.lay.HostSettings():   "schema = 1\n[update]\ncheck_interval = \"24h\"\napi_token = \"abc123\"\n",
+		w.lay.HostSettings():   "schema = 2\n[update]\ncheck_interval = \"24h\"\napi_token = \"abc123\"\n",
 		w.lay.FolderSettings(): "[[folder]]\nshort = \"web\"\n[folder.env]\nGITHUB_TOKEN = \"ghp_x\"\nsecrets = [\n  \"one\",\n  \"two\",\n]\nkeep = 1\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

@@ -45,7 +45,7 @@ func TestAPendingDirectEditOutlivesAWardenRestart(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(file, []byte("schema = 1\n\n[entry]\ncapacity = 3\n"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte("schema = 2\n\n[entry]\ncapacity = 3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var first []string

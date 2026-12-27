@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
 )
 
 // startOf is the fake clock's first reading of a harness.
@@ -129,7 +130,7 @@ func New(t testing.TB, o Options, mods ...core.Module) *Harness {
 		o.Version = "1.0.0"
 	}
 	if o.Reader == 0 {
-		o.Reader = 1
+		o.Reader = store.Form
 	}
 	if o.Host == "" {
 		o.Host = "box"
@@ -268,7 +269,7 @@ func (h *Harness) AllowUnattended(c core.Core) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		h.T.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("schema = 1\n[actions]\nunattended = true\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("schema = 2\n[actions]\nunattended = true\n"), 0o600); err != nil {
 		h.T.Fatal(err)
 	}
 	if _, err := c.SettingsFiles().Reload(); err != nil {

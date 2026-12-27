@@ -72,6 +72,17 @@ review the diff:
 
     cd go && NESTBOX_WRITE_ANSWERS=1 go test -count=1 ./internal/app -run TestEveryQuerysAnswer
 
+## Stored data
+
+A form of stored data that another version of Nestbox finds is declared once, with its number (`decl.Format`): the database, the
+settings files and a few more. What only adds to it leaves the number, and the warden makes it at its start. What changes or
+removes something raises the number and comes with a converter (`decl.Converter`), declared by the module that owns it and run
+only by a switch of versions: `nestbox switch backup` saves the data first, `nestbox switch convert` converts it.
+
+`go/internal/app/testdata/releases/` holds what a test of this needs. `keeps.txt` names every table, column and file that a
+conversion leaves as it is; the test fails for one that neither it nor a converter names. A folder `<version>/data/` is the whole
+data location of a stopped host as that version left it, made with made-up names; the test finds it by itself.
+
 ## The product page
 
 `site/` builds the product page and its reference pages (commands, events, settings, MCP tools) and the page of the

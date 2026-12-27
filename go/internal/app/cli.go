@@ -36,7 +36,7 @@ import (
 
 // programDecls is every declaration of the program, which the command line
 // builds its commands from. A new module is added to the core's Decls here.
-func programDecls() []*decl.Decl { return core.Decls(programModules()...) }
+func programDecls() []*decl.Decl { return append(core.Decls(programModules()...), switchDecl()) }
 
 // Declarations is every declaration of the program, for the tests that
 // check the program's commands against what it declares.

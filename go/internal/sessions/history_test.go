@@ -18,7 +18,7 @@ import (
 // lines, and has the warden read them.
 func (w *world) historySettings(lines ...string) {
 	w.t.Helper()
-	text := "schema = 1\nsessions.turn_timeout = \"2m\"\n" + strings.Join(lines, "\n") + "\n"
+	text := "schema = 2\nsessions.turn_timeout = \"2m\"\n" + strings.Join(lines, "\n") + "\n"
 	if err := os.WriteFile(w.Layout.HostSettings(), []byte(text), 0o600); err != nil {
 		w.t.Fatal(err)
 	}

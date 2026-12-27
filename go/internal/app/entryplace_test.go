@@ -117,7 +117,7 @@ func TestInstallIsGivenTheEntryOptionTheListedFoldersAndTheEntrysText(t *testing
 	if err := os.MkdirAll(filepath.Dir(lay.FolderSettings()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	list := "schema = 1\n[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\n"
+	list := "schema = 2\n[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\n"
 	if err := os.WriteFile(lay.FolderSettings(), []byte(list), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -245,6 +245,16 @@ func (l Layout) DB() string        { return l.data("state", "nestbox.db") }
 func (l Layout) DBBackups() string { return l.data("state", "backups") }
 func (l Layout) Confirmed() string { return l.data("state", "confirmed") }
 
+// BackupSet is the folder of the copy made before a conversion, by its name.
+func (l Layout) BackupSet(name string) string { return l.data("state", "backups", name) }
+
+// SwitchJournal records the last switch of versions; SwitchLock is held by
+// whoever saves or converts the stored data, or puts it back; SwitchLog holds
+// what a conversion did.
+func (l Layout) SwitchJournal() string { return l.data("state", "switch.json") }
+func (l Layout) SwitchLock() string    { return l.data("state", "switch.lock") }
+func (l Layout) SwitchLog() string     { return l.data("logs", "switch.jsonl") }
+
 // ClaudeLinks holds hard links to the in-use and previous Claude Code
 // executables, outside versions/ so deleting a version folder leaves them.
 func (l Layout) ClaudeLinks() string              { return l.data("state", "claude-links") }

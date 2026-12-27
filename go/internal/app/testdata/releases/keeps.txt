@@ -1,0 +1,85 @@
+# The stored forms that a conversion of this version leaves as they are; the test
+# of the releases' data locations fails for any other that no converter names.
+# A converter that takes one takes its name out of here.
+#
+# Tables, each with its columns.
+backup_runs: at, bytes, copied, destination, files, id, manifest_sha256, message, result, run_dir, trigger_kind
+blocked_entries: at, bytes, fact, file, id, kind, reason, sender, size, target, truncated
+changes: applied_at, asked_by, confirmed_by, created_at, decided_at, description, description_hash, details, expires_at, failures, id, kind, lock, needs_confirm, new_value, next_try_at, old_value, progress, reason, revert_of, source, state, statement, target
+changes_applies: change_id, folder, previous, restarted_at, tries
+changes_fallen: at, folder
+changes_snapshots: change_id, confirmed_at, file
+claudever_state: active, channel, failing_since, id, last_check_at, last_found, last_outcome, last_success_at, previous, rollout
+claudever_versions: asked, asked_now, held_by, ran_here, reason, sha256, state, verified_at, version
+events: code, content_key, dedupe_key, ended_at, fields, folder, held, host, id, kind, marked_by, shown, started_at, state, todo, updated_at, what
+folders_host_names: current, name, since
+folders_names: path, short, since, state
+folders_trust: covers_home, folders, key, predates, revoke_failed, since
+holds: folder, module, reason, since
+inbox_history: claimed_at, claimed_by, msg_id, notices, read_by, state, state_changed_at, steps, target_removed, unread_since
+inbox_messages: body, created_at, ended, event, expires_at, id, kind, labels, reply_to, schema, source_address, source_folder, source_id, source_msg_id, source_type, target_address, target_folder, target_session, target_type
+inbox_progress: faults, kind, last_at, msg_id, next_at, receiver, result, tries
+inbox_subscriptions: item, pos, session
+launch_files: content, folder
+login_accounts: account, email, organization, read_at
+login_reads: account_changed, earlier, email_hash, id, later, method, org_hash, read_at, state
+online_daily: day, day_end, day_start, flushed_at, folder, offline_ms, restarts, unobserved_ms, unplanned, versions
+online_runtime: cut_from, env_id, first_enable_done, folder, last_restart_at, last_restart_by, last_restart_reason, limited, new_computer, pending, pending_by, pid, reason, seen, state, version
+online_states: at, folder, id, reason, state
+reports_host: id
+reports_progress: began, due, extension, next, reason, taken, tokens, tries, until
+selfupdate_state: failing_since, forced, forced_no_trial, forced_now, id, keeper_wait_since, last_check_at, last_found, last_outcome, last_success_at, prev_warden, previous_bin, updated_at, warden_version
+selfupdate_versions: placed_at, reason, sha256, state, version
+sessions: activity, address, created, ended, folder, id, kind, last_signal, last_signal_at, local_id, model, seq, state, title, titled, track, transcript, updated
+sessions_history: activity, address, at, cache_ttl, folder, id, model, response_at, session, state, title, turns, used, window, window_source
+sessions_seq: next, short
+sessions_signals: at, id
+setup_steps: at, name, value
+usage_quotas: kind, percent, pos, raw, read_id, resets_at, scope, severity
+usage_reads: answer, cached_at, id, login, ok, plan, read_at, reason, source, trigger_kind
+waits: data, folder, kind, module, name, reason, since
+# Columns that the last release of form 1 has and those before it have not.
+selfupdate_state: forced_by, switch_told, waiting
+
+# Files and folders of the data location.
+bin/nestbox
+config/rejected/*
+config/removed/*
+extensions/.lock
+extensions/.shared/cache/**
+extensions/.shared/data/**
+extensions/*/lock
+extensions/*/record.json
+extensions/*/failure.json
+extensions/*/report.json
+extensions/*/versions/**
+extensions/*/data/**
+extensions/*/data.prev/**
+logs/warden*.jsonl
+logs/keeper*.jsonl
+logs/install*.jsonl
+logs/hooks/hooks-*.jsonl
+logs/hooks/tools-*.jsonl
+logs/nests/*/debug*.log
+logs/nests/*/service*.log
+logs/nests/*/bridge-transcript-*.jsonl
+run/keeper-state.json
+run/keeper.lock
+run/renew.lock
+run/logdebug.json
+run/status.json
+run/spool/*.json
+run/tmp/*
+run/usage/*
+run/nests/*/settings.json
+run/nests/*/settings.next.json
+run/nests/*/settings.prev.json
+secrets/blocked/**
+secrets/extensions/**
+state/backups/daily-*.db
+state/backups/conversion-*.db
+state/claude-links/*
+state/nestbox.db.corrupt-*
+state/s6-keeper.env
+versions/claude/**
+versions/nestbox/**

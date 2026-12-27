@@ -255,7 +255,7 @@ func TestARecordTurnedOffWhileNestboxWasStoppedEndsAtTheLastLook(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(f.h.Layout.HostSettings()), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(f.h.Layout.HostSettings(), []byte("schema = 1\n[folders]\nhistory = false\n"), 0o600); err != nil {
+		if err := os.WriteFile(f.h.Layout.HostSettings(), []byte("schema = 2\n[folders]\nhistory = false\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		f.sw.reread = true

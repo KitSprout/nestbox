@@ -88,7 +88,7 @@ func newWorldOn(t *testing.T, o coretest.Options, claude, mode string, env []str
 	w := &world{Harness: h, t: t, proc: p, c: v.c, v: v}
 	// A short turn timeout keeps the tests' clock walks short.
 	os.MkdirAll(filepath.Dir(h.Layout.HostSettings()), 0o700)
-	if err := os.WriteFile(h.Layout.HostSettings(), []byte("schema = 1\nsessions.turn_timeout = \"2m\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(h.Layout.HostSettings(), []byte("schema = 2\nsessions.turn_timeout = \"2m\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.c.SettingsFiles().Reload(); err != nil {

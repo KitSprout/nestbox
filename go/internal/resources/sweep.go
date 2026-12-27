@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,12 +144,19 @@ func ownSink(lay layout.Layout, path string) bool {
 	return path == lay.WardenLog() || path == lay.KeeperLog()
 }
 
+// logFiles are the files the caps are for: all under logs/ but the log of the
+// switches, which its own writer keeps to the last two conversions.
+func logFiles(lay layout.Layout) ([]logx.File, error) {
+	files, err := logx.ListFiles(lay.Logs())
+	return slices.DeleteFunc(files, func(f logx.File) bool { return f.Path == lay.SwitchLog() }), err
+}
+
 // rotateAndTrim keeps the log files within their caps: a file over the size
 // is rotated by copy and truncate (a process may keep it open), then the old
 // files go, then the oldest until the total is under its cap.
 func (o *sweepOut) rotateAndTrim(ctx context.Context, in sweepIn) {
 	lay := in.Layout
-	files, err := logx.ListFiles(lay.Logs())
+	files, err := logFiles(lay)
 	if err != nil {
 		o.Errors = append(o.Errors, err.Error())
 		return
@@ -167,7 +175,7 @@ func (o *sweepOut) rotateAndTrim(ctx context.Context, in sweepIn) {
 			rotated = true
 		}
 		if rotated {
-			if files, err = logx.ListFiles(lay.Logs()); err != nil {
+			if files, err = logFiles(lay); err != nil {
 				o.Errors = append(o.Errors, err.Error())
 				return
 			}

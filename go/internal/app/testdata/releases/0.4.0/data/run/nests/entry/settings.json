@@ -1,0 +1,52 @@
+{
+  "disableAllHooks": false,
+  "enabledPlugins": {
+    "nestbox@inline": true
+  },
+  "env": {
+    "CLAUDE_CODE_PLUGIN_DIRS": "/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.0/plugin",
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_UPDATES": "1",
+    "FORCE_AUTOUPDATE_PLUGINS": "1",
+    "NESTBOX_ROLE": "entry"
+  },
+  "permissions": {
+    "allow": [
+      "mcp__plugin_nestbox_nestbox__backup_now",
+      "mcp__plugin_nestbox_nestbox__blocked_list",
+      "mcp__plugin_nestbox_nestbox__check_update",
+      "mcp__plugin_nestbox_nestbox__event_ack",
+      "mcp__plugin_nestbox_nestbox__events_list",
+      "mcp__plugin_nestbox_nestbox__ext_*",
+      "mcp__plugin_nestbox_nestbox__folders_history",
+      "mcp__plugin_nestbox_nestbox__inbox_claim",
+      "mcp__plugin_nestbox_nestbox__inbox_list",
+      "mcp__plugin_nestbox_nestbox__inbox_mark",
+      "mcp__plugin_nestbox_nestbox__inbox_read",
+      "mcp__plugin_nestbox_nestbox__inbox_reassign",
+      "mcp__plugin_nestbox_nestbox__inbox_subscribe",
+      "mcp__plugin_nestbox_nestbox__inbox_unsubscribe",
+      "mcp__plugin_nestbox_nestbox__list_sessions",
+      "mcp__plugin_nestbox_nestbox__propose_change",
+      "mcp__plugin_nestbox_nestbox__reject_change",
+      "mcp__plugin_nestbox_nestbox__renew_login_code",
+      "mcp__plugin_nestbox_nestbox__renew_login_start",
+      "mcp__plugin_nestbox_nestbox__reply",
+      "mcp__plugin_nestbox_nestbox__restart_folder",
+      "mcp__plugin_nestbox_nestbox__search_sessions",
+      "mcp__plugin_nestbox_nestbox__send",
+      "mcp__plugin_nestbox_nestbox__sent_status",
+      "mcp__plugin_nestbox_nestbox__sessions_history",
+      "mcp__plugin_nestbox_nestbox__show_settings",
+      "mcp__plugin_nestbox_nestbox__status",
+      "mcp__plugin_nestbox_nestbox__usage",
+      "mcp__plugin_nestbox_nestbox__usage_history",
+      "mcp__plugin_nestbox_nestbox__whoami"
+    ],
+    "deny": [
+      "Read(//Users/you/.claude/.credentials.json)",
+      "Read(//Users/you/Library/Application Support/nestbox/secrets/**)",
+      "Edit(//Users/you/Library/Application Support/nestbox/**)"
+    ]
+  }
+}
