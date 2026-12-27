@@ -57,7 +57,7 @@ func runShortcut(ctx context.Context, st *state) error {
 	if shell == "" {
 		shell = "/bin/sh"
 	}
-	st.runAs = textfmt.ShellPath(st.tilde(sc))
+	st.runAs = st.tilde(sc)
 	goos := st.cfg.GOOS
 	if goos == "" {
 		goos = runtime.GOOS

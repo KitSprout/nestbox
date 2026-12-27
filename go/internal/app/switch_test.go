@@ -925,6 +925,11 @@ func TestAFileThatCannotBeCopiedStopsTheCopyByName(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{"rules.toml", "may not be read", "chmod u+r"}},
+		"no permission, and a quote in the name": {func(t *testing.T, lay layout.Layout) {
+			if err := os.WriteFile(filepath.Join(lay.Removed(), "it's.toml"), nil, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{`/config/removed/it'\''s.toml')`}},
 		"a folder in its place": {func(t *testing.T, lay layout.Layout) {
 			if err := os.Remove(lay.RulesSettings()); err != nil {
 				t.Fatal(err)
@@ -936,7 +941,7 @@ func TestAFileThatCannotBeCopiedStopsTheCopyByName(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if name == "no permission" && os.Getuid() == 0 {
+			if strings.HasPrefix(name, "no permission") && os.Getuid() == 0 {
 				t.Skip("root reads every file")
 			}
 			lay := form1Location(t)
