@@ -119,8 +119,14 @@ func (m *Module) check(requested bool) bool {
 // found goes on once a check knows which releases there are. Update now takes
 // the highest one by the update it needs, and no lower one beside it.
 func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
-	if out.Waiting != nil && out.Take != nil && (requested || m.asked != nil) {
-		out.Take, out.Version = nil, ""
+	if out.Waiting != nil && (requested || m.asked != nil) {
+		if out.Take != nil {
+			out.Take, out.Version = nil, ""
+		}
+		if err != nil {
+			m.c.Log().WarnErr("selfupdate.check", err, "a release below the one that update run takes could not be read", "taken", out.Waiting.Target.Version)
+			out.Version, err = "", nil
+		}
 	}
 	m.kindKnown(out, err)
 	if out.Take == nil {

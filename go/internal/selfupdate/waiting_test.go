@@ -356,3 +356,35 @@ func TestUpdateRunTakesTheHighestReleaseAndNoLowerOneBesideIt(t *testing.T) {
 		t.Fatalf("tried %v, journal %+v", e.tried(), j)
 	}
 }
+
+// A lower release that the site names and does not serve fails the automatic
+// check, which would take it, but not update run, which takes the highest one,
+// also where that goes on after a restart.
+func TestUpdateRunDoesNotNeedALowerReleaseToBeReadable(t *testing.T) {
+	t.Parallel()
+	unread := func(s *fakerelease.NestboxSite) {
+		s.PublishAssets("1.0.5", map[string][]byte{"SHA256SUMS": nil, "SHA256SUMS.sig": nil, releases.InfoAsset: nil, fakerelease.Asset(): nil})
+	}
+	e := convertEnv(t, setup{}, toOne())
+	unread(e.site)
+	e.updateNow()
+	if p := e.progress(); p.To != "1.1.0" || p.Outcome != outcomeStarted {
+		t.Errorf("update run: %+v", p)
+	}
+	if j := e.journal(); j == nil || j.To != "1.1.0" {
+		t.Errorf("the journal: %+v", j)
+	}
+
+	e = newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, toOne()); unread(s) }})
+	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != outcomeFailed {
+		t.Errorf("the automatic check: %q waits, %+v", e.waits(), e.nestboxUpdate())
+	}
+
+	e = oldKeeperEnv(t)
+	e.site.PublishAssets("0.4.5", map[string][]byte{"SHA256SUMS": nil, "SHA256SUMS.sig": nil, releases.InfoAsset: nil, fakerelease.Asset(): nil})
+	e.updateRun(coredecl.UpdateArgs{})
+	e.newKeeper()
+	if p := e.progress(); p.To != "0.5.0" || p.Outcome != outcomeStarted {
+		t.Errorf("after a restart: %+v", p)
+	}
+}

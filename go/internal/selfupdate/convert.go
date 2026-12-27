@@ -305,7 +305,7 @@ func (m *Module) findAgain(r *run) {
 		case m.run != r || r.p.State != runChecking:
 			m.abandoned = false
 			m.scheduleCheck()
-		case err != nil:
+		case err != nil && out.Waiting == nil:
 			if r.siteTries++; r.siteTries < resumeTries {
 				again()
 				return
@@ -315,7 +315,7 @@ func (m *Module) findAgain(r *run) {
 			m.fail(codeGone, "nestbox %s is no longer published.", r.p.To)
 		default:
 			m.checking = true
-			m.found(in, out, nil, true)
+			m.found(in, out, err, true)
 		}
 	})
 }
