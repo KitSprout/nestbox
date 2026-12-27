@@ -1,6 +1,7 @@
 package launch_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -484,6 +485,61 @@ func TestAFailedWriteKeepsTheSpecAndIsTriedAgain(t *testing.T) {
 	if len(w.denyRules("alpha")) != 0 {
 		t.Fatal("the step is tried again and the file put in place")
 	}
+}
+
+// stepWaits are the times between the tries of a file step that keeps failing.
+var stepWaits = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute,
+	5 * time.Minute, 5 * time.Minute}
+
+// wantStepWaits checks these times in a world for each number of failures: the
+// step fails while a folder stands at path, first at fail; once the folder is
+// gone, the next try does it, not a second before its time.
+func wantStepWaits(t *testing.T, path func(*world) string, fail func(*world), done func(*world) bool) {
+	t.Helper()
+	for i, wait := range stepWaits {
+		t.Run(fmt.Sprintf("after failure %d", i+1), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, "alpha")
+			w.block(path(w))
+			fail(w)
+			for _, earlier := range stepWaits[:i] {
+				w.advance(earlier)
+			}
+			w.unblock(path(w))
+			w.advance(wait - time.Second)
+			if done(w) {
+				t.Fatalf("tried again within %v", wait-time.Second)
+			}
+			w.advance(time.Second)
+			if !done(w) {
+				t.Fatalf("not tried again after %v", wait)
+			}
+		})
+	}
+}
+
+// block has a write of the file at path fail: a folder with something in it
+// stands there.
+func (w *world) block(path string) {
+	w.t.Helper()
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) unblock(path string) {
+	w.t.Helper()
+	if err := os.RemoveAll(path); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+//gate:slow seven whole wardens, each with its database, a fake keeper and several fsynced file writes
+func TestAWaitingFileThatCannotBeWrittenIsTriedLessAndLessOften(t *testing.T) {
+	t.Parallel()
+	next := func(w *world) string { return w.h.Layout.NestSettingsNext("alpha") }
+	wantStepWaits(t, next, func(w *world) { w.writeSettings("[protect]\nfiles = false\n", "") },
+		func(w *world) bool { return w.fileText(next(w)) != "" })
 }
 
 func TestTheModulesDeclarationsAreValidAndTheKeysHaveTheirDefaults(t *testing.T) {
