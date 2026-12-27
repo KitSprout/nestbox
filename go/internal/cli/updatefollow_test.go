@@ -238,6 +238,24 @@ func TestCtrlCCancelsTheUpdateUntilTheFirstServiceStops(t *testing.T) {
 		}
 	}
 
+	// While the release is still being read there is no version to name.
+	reading := is(`{"seq":1,"state":"checking"}`)
+	for want, o := range map[string]runOf{"cancelled": {cancelled: true}, "not_cancelled": {away: 1000}} {
+		o.steps, o.sig, o.sigAt, o.args = []func() (api.Response, error){reading, reading}, os.Interrupt, 2, []string{"--json"}
+		res, _ = o.run(t)
+		var got struct {
+			Nestbox struct {
+				Outcome string  `json:"outcome"`
+				Code    string  `json:"code"`
+				To      *string `json:"to"`
+			} `json:"nestbox"`
+		}
+		outcome := map[string]string{"cancelled": "cancelled", "not_cancelled": "failed"}[want]
+		if err := json.Unmarshal([]byte(res.out), &got); err != nil || res.code != 1 || got.Nestbox.Outcome != outcome || got.Nestbox.Code != want || got.Nestbox.To != nil {
+			t.Errorf("while it is checked, %s: %+v, %v", want, res, err)
+		}
+	}
+
 	begun := is(`{"seq":3,"state":"going","to":"0.5.0","begun":true}`)
 	res, u = runOf{steps: []func() (api.Response, error){begun, begun}, sig: os.Interrupt, sigAt: 2}.run(t)
 	if res.code != 0 || !strings.HasSuffix(res.out, "The update goes on without this command.\n") || u.cancels != 0 {

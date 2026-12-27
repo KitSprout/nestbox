@@ -244,7 +244,7 @@ func columnsOf(t *testing.T, q querier) map[string][]column {
 // execRaw changes the database of lay as nothing of nestbox does, and closes it.
 func execRaw(t *testing.T, lay layout.Layout, statements ...string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+lay.DB())
+	db, err := sql.Open("sqlite", rawAddress(lay.DB()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,9 +256,15 @@ func execRaw(t *testing.T, lay layout.Layout, statements ...string) {
 	}
 }
 
+// rawAddress is SQLite's address of the file at path. A test's folder has the
+// test's name in it, which can have what means something there.
+func rawAddress(path string) string {
+	return "file:" + strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path)
+}
+
 func openRaw(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path)
+	db, err := sql.Open("sqlite", rawAddress(path))
 	if err != nil {
 		t.Fatal(err)
 	}

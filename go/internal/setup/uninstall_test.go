@@ -16,12 +16,17 @@ import (
 // uninstall runs uninstall on the host with the lines as the user's input.
 func (m *host) uninstall(opt UninstallOptions, lines ...string) (string, error) {
 	m.t.Helper()
+	return m.uninstallIn(context.Background(), opt, lines...)
+}
+
+func (m *host) uninstallIn(ctx context.Context, opt UninstallOptions, lines ...string) (string, error) {
+	m.t.Helper()
 	cfg := m.cfg
 	cfg.Terminal = true
 	cfg.In = strings.NewReader(strings.Join(lines, "\n") + "\n")
 	var out, warn bytes.Buffer
 	cfg.Out, cfg.Err = &out, &warn
-	err := Uninstall(context.Background(), cfg, opt)
+	err := Uninstall(ctx, cfg, opt)
 	return out.String() + warn.String(), err
 }
 
