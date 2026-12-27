@@ -1,7 +1,6 @@
 package setup
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +22,7 @@ type entryChoice struct {
 	record   bool // the place is new to the records: it is recorded, and asked about
 	exists   bool // the folder was there before this run
 	nonEmpty bool
+	inUse    bool // by an install before the place was recorded: nothing is asked
 }
 
 // recordsUnread: the database that holds the records cannot be read, which a
@@ -49,10 +49,10 @@ func chooseEntry(cfg Config) (entryChoice, error) {
 			return entryChoice{}, &recordsUnread{err}
 		}
 		if installed {
-			// made before the place was recorded: nestbox made the default
-			rec, recorded = entryplace.Place{Path: lay.DefaultEntry(), Created: true}, true
+			// made before the place was recorded, so at the default
+			rec, recorded = foundAtDefault(cfg), true
 			if cfg.Entry == "" || entryplace.SamePlace(cfg.Entry, rec.Path) {
-				return entryChoice{place: rec, record: true, exists: true}, nil
+				return entryChoice{place: rec, record: true, exists: true, inUse: true}, nil
 			}
 		}
 	}
@@ -73,8 +73,8 @@ func chooseEntry(cfg Config) (entryChoice, error) {
 		}
 		return entryChoice{place: rec}, nil
 	}
-	// The default place is nestbox's own, whatever is there from an earlier
-	// install: it is never asked about and a purge deletes it.
+	// The default place is nestbox's own where nothing is there but what an
+	// earlier install put there. A folder of the user's is taken as a given one.
 	isDefault := given == "" || entryplace.SamePlace(given, lay.DefaultEntry())
 	if isDefault {
 		given = lay.DefaultEntry()
@@ -83,16 +83,18 @@ func chooseEntry(cfg Config) (entryChoice, error) {
 	if err := entryplace.CheckPlace(given, lay, cfg.Listed); err != nil {
 		return entryChoice{}, err
 	}
-	c := entryChoice{place: entryplace.Place{Path: given, Created: isDefault}, record: true}
+	c := entryChoice{place: entryplace.Place{Path: given}, record: true}
 	entries, err := os.ReadDir(given)
 	switch {
+	case err == nil && isDefault && (len(entries) == 0 || entryplace.OwnText(given, cfg.ownText)):
+		c.exists, c.place.Created, c.place.Made = true, true, entryplace.OnlyOwn(given, cfg.ownText)
 	case err == nil:
 		c.exists = true
 		for _, e := range entries {
 			c.nonEmpty = c.nonEmpty || e.Name() != entryplace.ClaudeMDFile
 		}
 	case errors.Is(err, fs.ErrNotExist):
-		c.place.Created, c.nonEmpty = true, false
+		c.place.Created, c.place.Made = true, true
 	default:
 		return entryChoice{}, fmt.Errorf("nestbox cannot create or write the entry's working folder %s (%v); give another place", given, err)
 	}
@@ -100,8 +102,21 @@ func chooseEntry(cfg Config) (entryChoice, error) {
 	return c, nil
 }
 
-// installedRows are the rows of the steps that make and use the entry's folder.
-var installedRows = [...]string{stepAnswers, stepEntry, rowSetupComplete}
+// foundAtDefault is the entry's place where nothing records it: the default. The
+// folder there counts as nestbox's if it holds nestbox's own text or nothing;
+// else what is in it stays.
+func foundAtDefault(cfg Config) entryplace.Place {
+	p := entryplace.Place{Path: cfg.Layout.DefaultEntry()}
+	if p.Made = entryplace.OnlyOwn(p.Path, cfg.ownText); p.Made || entryplace.OwnText(p.Path, cfg.ownText) {
+		p.Created = true
+		return p
+	}
+	p.HadSettings = true
+	if fileThere(filepath.Join(p.Path, entryplace.ClaudeMDFile)) {
+		p.ClaudeMD = entryplace.ClaudeMDKept
+	}
+	return p
+}
 
 // installedBefore says whether an install already set this host up: a
 // row of the steps that make and use the entry's folder.
@@ -120,7 +135,7 @@ func installedBefore(lay layout.Layout, reader int) (bool, error) {
 		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, tableSteps).Scan(&t); err != nil || t == 0 {
 			return err
 		}
-		return tx.QueryRow(`SELECT count(*) FROM setup_steps WHERE name IN (?, ?, ?)`, installedRows[0], installedRows[1], installedRows[2]).Scan(&n)
+		return tx.QueryRow(`SELECT count(*) FROM setup_steps WHERE name IN (?, ?, ?)`, stepAnswers, stepEntry, rowSetupComplete).Scan(&n)
 	})
 	return n > 0, err
 }
@@ -134,7 +149,7 @@ func (st *state) setUpEntry(ctx context.Context, c entryChoice) error {
 		return nil
 	}
 	p := c.place
-	if c.exists && !p.Created {
+	if c.exists && !p.Created && !c.inUse {
 		if c.nonEmpty {
 			fmt.Fprintf(st.warn, "%s is not empty.\n", st.tilde(p.Path))
 		}
@@ -187,10 +202,8 @@ func (st *state) askClaudeMD(ctx context.Context, dir string) (string, error) {
 }
 
 // entryPlaceOf is the recorded place of an open database, or the default when
-// none is recorded. That one was made by nestbox where the records tell of an
-// install, one before the place was recorded; where they tell of none, or are
-// gone, it counts as made by nestbox only if it holds nestbox's own text, and
-// known is false if it does not.
+// none is recorded, with whether it is known that nestbox made the folder or
+// not: without a record it did if the folder is empty or holds its own text.
 func (st *state) entryPlaceOf(ctx context.Context) (p entryplace.Place, known bool, err error) {
 	v, ok, err := st.rec.get(ctx, entryplace.RowEntryDir)
 	if err != nil {
@@ -203,14 +216,7 @@ func (st *state) entryPlaceOf(ctx context.Context) (p entryplace.Place, known bo
 		return p, true, nil
 	}
 	p.Path = st.cfg.Layout.DefaultEntry()
-	for _, row := range installedRows {
-		if _, ok, err := st.rec.get(ctx, row); err != nil || ok {
-			p.Created = ok
-			return p, ok, err
-		}
-	}
-	b, err := os.ReadFile(filepath.Join(p.Path, entryplace.ClaudeMDFile))
-	p.Created = err == nil && len(b) > 0 && bytes.Equal(b, st.cfg.EntryText)
+	p.Created = fileThere(p.Path) && (entryplace.OnlyOwn(p.Path, st.cfg.ownText) || entryplace.OwnText(p.Path, st.cfg.ownText))
 	return p, p.Created, nil
 }
 

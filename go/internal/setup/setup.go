@@ -17,6 +17,7 @@ package setup
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -127,6 +128,9 @@ type Config struct {
 	// EntryText is the entry's own CLAUDE.md, written over one already in
 	// the given place only when the user says yes.
 	EntryText []byte
+	// OwnText says whether a CLAUDE.md is a text of nestbox's own, of this version
+	// or an earlier one; nil: EntryText alone is.
+	OwnText func([]byte) bool
 
 	// TerminalLookPath runs shell as a login of this account starts it,
 	// with env, and returns the path `command -v name` gives there, ""
@@ -182,6 +186,13 @@ func (c *Config) defaults() {
 	if c.Clock == nil {
 		c.Clock = clock.Real()
 	}
+}
+
+func (c Config) ownText(b []byte) bool {
+	if c.OwnText != nil {
+		return c.OwnText(b)
+	}
+	return len(b) > 0 && bytes.Equal(b, c.EntryText)
 }
 
 // state is what the steps share during one run.

@@ -432,6 +432,14 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		if to := purging.Target(lay); to != "" {
 			data += " (a link; what is in " + st.tilde(to) + " goes, that folder stays)"
 		}
+		created := "not created by nestbox"
+		if entry.Created && !entry.Whole(lay, cfg.ownText) {
+			// Nobody made sure that what else is in it is not the user's.
+			created, entry.Created, entry.HadSettings = "it holds more than nestbox's own text", false, true
+			if !entryplace.OwnText(entry.Path, cfg.ownText) {
+				entry.ClaudeMD = entryplace.ClaudeMDKept
+			}
+		}
 		plan.kept = "Kept: " + keptRest
 		deletes = data + " and the entry folder " + st.tilde(entry.Path)
 		text := "delete the entry's working folder " + entry.Path
@@ -447,7 +455,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			if len(own) > 0 {
 				deletes += " and what nestbox put in " + st.tilde(entry.Path) + " (" + strings.Join(own, ", ") + ")"
 			}
-			plan.kept = "Kept: the entry folder " + st.tilde(entry.Path) + " (not created by nestbox), " + keptRest
+			plan.kept = "Kept: the entry folder " + st.tilde(entry.Path) + " (" + created + "), " + keptRest
 		}
 		if !known { // nothing says what of it is nestbox's
 			deletes = data

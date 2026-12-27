@@ -441,3 +441,129 @@ func TestAnEntryOfALostDatabaseKeepsItsPlace(t *testing.T) {
 		t.Error("an entry was made at the default place")
 	}
 }
+
+// A folder of the user's at the default place, there before the first install, is
+// taken as one given by --entry: it is asked about, and a purge leaves what is
+// theirs.
+//
+//gate:slow installs in every case, each recording its steps
+func TestAFolderOfTheUsersAtTheDefaultPlaceStaysTheirs(t *testing.T) {
+	t.Parallel()
+	const earlier = "nestbox's text of an earlier version"
+	for name, c := range map[string]struct {
+		files   map[string]string
+		asked   bool
+		created bool
+		made    bool
+		stays   []string
+	}{
+		"their files":                       {map[string]string{"notes.md": "mine", ".claude/settings.json": "{}"}, false, false, false, []string{"notes.md", ".claude/settings.json"}},
+		"their CLAUDE.md":                   {map[string]string{"CLAUDE.md": "mine"}, true, false, false, []string{"CLAUDE.md"}},
+		"empty":                             {nil, false, true, true, nil},
+		"nestbox's text and no more":        {map[string]string{"CLAUDE.md": testEntryText}, false, true, true, nil},
+		"the text of an earlier version":    {map[string]string{"CLAUDE.md": earlier}, false, true, true, nil},
+		"nestbox's text beside their files": {map[string]string{"CLAUDE.md": earlier, "notes.md": "mine"}, false, true, false, []string{"notes.md"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newHost(t, layout.Linux)
+			m.cfg.EntryText = []byte(testEntryText)
+			m.cfg.OwnText = func(b []byte) bool { return string(b) == testEntryText || string(b) == earlier }
+			m.fillEntry(c.files)
+			m.answering("n")
+			m.mustRun()
+			if asked := strings.Contains(m.out.String(), "Overwrite "); asked != c.asked {
+				t.Errorf("asked %v\n%s", asked, m.out)
+			}
+			if p := m.entryRecord(); p.Created != c.created || p.Made != c.made {
+				t.Errorf("recorded as %+v", p)
+			}
+			m.wardenWritesText()
+			m.wantPurge(len(c.stays) > 0, c.stays...)
+		})
+	}
+}
+
+// fillEntry makes the folder at the default place with files in it.
+func (m *host) fillEntry(files map[string]string) {
+	m.t.Helper()
+	claude := filepath.Join(m.lay.DefaultEntry(), ".claude")
+	if err := os.MkdirAll(claude, 0o700); err != nil {
+		m.t.Fatal(err)
+	}
+	for name, text := range files {
+		m.write(filepath.Join(m.lay.DefaultEntry(), name), text)
+	}
+	_ = os.Remove(claude) // unless it is used
+}
+
+// wardenWritesText puts nestbox's text into the entry where no CLAUDE.md is.
+func (m *host) wardenWritesText() {
+	if p := filepath.Join(m.lay.DefaultEntry(), "CLAUDE.md"); !fileExists(p) {
+		m.write(p, testEntryText)
+	}
+}
+
+// wantPurge runs uninstall --purge: the folder at the default place stays or goes,
+// and of what is in it what stays names, but no text of nestbox's own.
+func (m *host) wantPurge(folder bool, stays ...string) {
+	m.t.Helper()
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	if err != nil || fileExists(m.lay.Data) || fileExists(m.lay.DefaultEntry()) != folder || strings.Contains(out, "Kept: the entry folder") != folder {
+		m.t.Errorf("%v, the entry's folder is there: %v, want %v\n%s", err, fileExists(m.lay.DefaultEntry()), folder, out)
+	}
+	for _, f := range stays {
+		if !fileExists(filepath.Join(m.lay.DefaultEntry(), f)) {
+			m.t.Errorf("%s is gone", f)
+		}
+	}
+	if m.cfg.ownText([]byte(readIfThere(filepath.Join(m.lay.DefaultEntry(), "CLAUDE.md")))) {
+		m.t.Error("nestbox's own text stays")
+	}
+}
+
+func readIfThere(p string) string {
+	b, _ := os.ReadFile(p)
+	return string(b)
+}
+
+// A record of an earlier version calls a folder at the default place nestbox's
+// whatever was in it, and one older still names no place. A purge then goes by
+// what is in the folder, and so does an install that makes up for the record.
+//
+//gate:slow installs in every case, each recording its steps
+func TestAFolderAtTheDefaultPlaceOfAnEarlierInstallIsJudgedByWhatIsInIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		files map[string]string
+		stays []string
+	}{
+		"empty":                             {nil, nil},
+		"nestbox's text alone":              {map[string]string{"CLAUDE.md": testEntryText}, nil},
+		"nestbox's text beside their files": {map[string]string{"CLAUDE.md": testEntryText, "notes.md": "mine"}, []string{"notes.md"}},
+		"their own text":                    {map[string]string{"CLAUDE.md": "mine", "notes.md": "mine"}, []string{"CLAUDE.md", "notes.md"}},
+		"no text":                           {map[string]string{"notes.md": "mine"}, []string{"notes.md"}},
+	} {
+		for _, record := range []string{"earlier", "none", "none, installed again"} {
+			t.Run(name+", record: "+record, func(t *testing.T) {
+				t.Parallel()
+				m := newHost(t, layout.Linux)
+				m.cfg.EntryText = []byte(testEntryText)
+				m.mustRun()
+				m.fillEntry(c.files)
+				m.dropRows(entryplace.RowEntryDir)
+				if record == "earlier" {
+					m.record(entryplace.RowEntryDir, `{"path":"`+m.lay.DefaultEntry()+`","created":true}`)
+				}
+				if record == "none, installed again" {
+					m.answering("y")
+					m.mustRun()
+					if strings.Contains(m.out.String(), "Overwrite ") || strings.Contains(m.warn.String(), "is not empty") {
+						t.Errorf("a rerun asks about the entry in use:\n%s%s", m.out, m.warn)
+					}
+				}
+				m.wantPurge(len(c.stays) > 0, c.stays...)
+			})
+		}
+	}
+}

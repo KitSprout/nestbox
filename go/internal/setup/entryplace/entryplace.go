@@ -46,8 +46,12 @@ const (
 // Place is the entry's place as install recorded it.
 type Place struct {
 	Path string `json:"path"`
-	// Created: nestbox made the folder, so a purge deletes it whole.
+	// Created: nestbox made the folder, or took it over at the default place, so a
+	// purge deletes it whole (but see Whole).
 	Created bool `json:"created"`
+	// Made: install saw that nothing of anybody else's was in it. A record of an
+	// earlier version says Created of whatever stood at the default place.
+	Made bool `json:"made,omitempty"`
 	// ClaudeMD is what install did about a CLAUDE.md already there:
 	// "kept", "overwritten", or "" when none was there.
 	ClaudeMD string `json:"claude_md,omitempty"`
@@ -154,6 +158,31 @@ func writable(dir string) error {
 	}
 	f.Close()
 	return os.Remove(f.Name())
+}
+
+// OwnText says whether the CLAUDE.md of dir holds a text of nestbox's own, which
+// own knows.
+func OwnText(dir string, own func([]byte) bool) bool {
+	b, err := os.ReadFile(filepath.Join(dir, ClaudeMDFile))
+	return err == nil && own(b)
+}
+
+// OnlyOwn says whether dir is not there, is empty, or holds nothing but
+// nestbox's own text.
+func OnlyOwn(dir string, own func([]byte) bool) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	return len(entries) == 0 || len(entries) == 1 && entries[0].Name() == ClaudeMDFile && OwnText(dir, own)
+}
+
+// Whole says whether all of the folder is nestbox's. Where no install has made
+// sure of it, at the default place, what is in it now decides: a folder of the
+// user's could stand there before nestbox did, and nestbox put its text beside
+// what it held.
+func (p Place) Whole(lay layout.Layout, own func([]byte) bool) bool {
+	return p.Created && (p.Made || !SamePlace(p.Path, lay.DefaultEntry()) || OnlyOwn(p.Path, own))
 }
 
 // Purge is what uninstall --purge does to the entry's folder: the
