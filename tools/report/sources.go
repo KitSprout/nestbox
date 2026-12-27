@@ -74,9 +74,8 @@ type folderDay struct {
 }
 
 type event struct {
-	Kind      string    `json:"kind"`
+	State     string    `json:"state"`
 	CreatedAt time.Time `json:"created_at"`
-	ClosedAt  string    `json:"closed_at"` // "": it is open, or a record
 }
 
 // op is one kind of request the warden answered.

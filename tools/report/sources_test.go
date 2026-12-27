@@ -31,7 +31,7 @@ case "$*" in
 "status --json") echo '{"schema":2,"host":"studio","nestbox_version":"0.3.0","claude_code":{"version":"2.1.353"},"folders":[{"folder":"web","memory_mb":536}]}' ;;
 "folders states "*) echo '{"schema":2,"rows":[{"folder":"web","since":"2026-12-21T04:00:00Z","reason":null,"state":"online","until":null}]}' ;;
 "folders history "*) echo '{"schema":2,"rows":[{"day":"2026-12-21","folder":"web","restarts":2,"unplanned_restarts":1}]}' ;;
-"events "*) echo '{"schema":2,"rows":[{"kind":"record","created_at":"2026-12-21T05:00:00Z","closed_at":null}]}' ;;
+"events "*) echo '{"schema":3,"rows":[{"state":"record","created_at":"2026-12-21T05:00:00Z","closed_at":null}]}' ;;
 "diag perf "*) echo 'error: the logs could not be read' >&2; exit 1 ;;
 esac
 `)

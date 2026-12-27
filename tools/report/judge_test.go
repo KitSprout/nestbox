@@ -92,7 +92,7 @@ func TestEachThingThatIsWrongAsksForALookAndSaysWhat(t *testing.T) {
 		}},
 		"restarts":     {"use", "1 unplanned restart.", func(s *sources) { s.history[0].Unplanned = 1 }},
 		"lost signals": {"use", "2 hook signals lost.", func(s *sources) { s.hooks.Lost = 2 }},
-		"open events":  {"use", "1 event open.", func(s *sources) { s.events = []event{{Kind: "problem", CreatedAt: ago(time.Hour)}} }},
+		"open events":  {"use", "1 event open.", func(s *sources) { s.events = []event{{State: "open", CreatedAt: ago(time.Hour)}} }},
 		"a slow hook":  {"speed", "A hook takes 120 ms in 5 of 100 runs.", func(s *sources) { s.perf.Cases[0].New.High = 120 }},
 		"slower": {"speed", "Slower than v0.3.0: nestbox status.", func(s *sources) {
 			s.perf.Cases[1].Verdict = "slower"

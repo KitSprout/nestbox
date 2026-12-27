@@ -137,30 +137,34 @@ func answerEvents(reply json.RawMessage, _ bool) (any, error) {
 
 // belowEvents says under the table of the events what happened and what to do,
 // whole: a paragraph for each code. Events of one code that say the same share
-// it, others have each its own with the id in front.
+// it; where they do not, each paragraph has in front the ids it is for.
 func belowEvents(rows []map[string]json.RawMessage) []string {
 	text := func(r map[string]json.RawMessage, name string) (s string) {
 		_ = json.Unmarshal(r[name], &s)
 		return s
 	}
-	said := map[string][]string{} // a code's sentences, each once
-	sentence := func(r map[string]json.RawMessage) string { return events.Compose(text(r, "what"), text(r, "todo")) }
-	for _, r := range rows {
-		if c, s := text(r, "code"), sentence(r); !slices.Contains(said[c], s) {
-			said[c] = append(said[c], s)
-		}
+	type paragraph struct {
+		code, sentence string
+		ids            []string
 	}
-	var out []string
-	done := map[string]bool{}
+	var all []*paragraph
+	of := map[string]int{} // how many paragraphs a code has
 	for _, r := range rows {
-		c, s := text(r, "code"), sentence(r)
-		switch {
-		case len(said[c]) > 1:
-			out = append(out, text(r, "id")+" "+c+": "+s)
-		case !done[c]:
-			out = append(out, c+": "+s)
+		c, s := text(r, "code"), events.Compose(text(r, "what"), text(r, "todo"))
+		at := slices.IndexFunc(all, func(p *paragraph) bool { return p.code == c && p.sentence == s })
+		if at < 0 {
+			at = len(all)
+			all = append(all, &paragraph{code: c, sentence: s})
+			of[c]++
 		}
-		done[c] = true
+		all[at].ids = append(all[at].ids, text(r, "id"))
+	}
+	out := make([]string, len(all))
+	for i, p := range all {
+		out[i] = p.code + ": " + p.sentence
+		if of[p.code] > 1 {
+			out[i] = strings.Join(p.ids, ", ") + " " + out[i]
+		}
 	}
 	return out
 }

@@ -996,7 +996,7 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `folders[].sessions[].last_signal_at` | time or null | by default | when it last told of itself |
 | `folders[].sessions[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `folders[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `events` | list or null | by default | the open events, as in nestbox events; null when they could not be read |
+| `events` | list or null | by default | the open events; null when they could not be read |
 | `events[].id` | text | by default | the event, as nestbox events ack takes it |
 | `events[].code` | text | by default | what happened; docs/events.md lists the codes |
 | `events[].folder` | text or null | by default | the folder it is about; null for the host |

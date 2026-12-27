@@ -119,7 +119,8 @@ func (d statusDoc) folderState(short string) string {
 	return ""
 }
 
-// unexpectedEvents lists the open events whose code is not allowed.
+// unexpectedEvents lists the open events whose code is not allowed. The status
+// holds open events alone; one that says a state is an earlier version's.
 func (d statusDoc) unexpectedEvents(allowed []string) []string {
 	ok := map[string]bool{}
 	for _, c := range allowed {
@@ -127,7 +128,7 @@ func (d statusDoc) unexpectedEvents(allowed []string) []string {
 	}
 	var out []string
 	for _, e := range d.Events {
-		if e.State == "open" && !ok[e.Code] {
+		if (e.State == "open" || e.State == "") && !ok[e.Code] {
 			out = append(out, fmt.Sprintf("open event %s %s (folder %s): %s", e.ID, e.Code, orNone(e.Folder), e.What))
 		}
 	}

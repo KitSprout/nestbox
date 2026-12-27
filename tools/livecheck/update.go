@@ -340,7 +340,7 @@ func (l *live) olderHolds() []string {
 		}
 	}
 	for _, e := range d.Events {
-		if e.State == "open" {
+		if e.State == "open" || e.State == "" { // as in unexpectedEvents
 			l.openBefore = append(l.openBefore, e.Code)
 		}
 	}

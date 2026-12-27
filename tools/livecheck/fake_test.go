@@ -394,7 +394,7 @@ func (w *world) play(c Cmd) Result {
 		doc["folders"] = folders
 		events := []any{}
 		if w.openEvent != "" {
-			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "state": "open", "folder": workName, "what": "Something."})
+			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "folder": workName, "what": "Something."})
 		}
 		doc["events"] = events
 		b, _ := json.Marshal(doc)

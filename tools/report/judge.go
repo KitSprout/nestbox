@@ -221,7 +221,7 @@ func judgeUse(p *page, s *sources, now time.Time) aspect {
 	if s.events != nil {
 		open, recorded := 0, 0
 		for _, e := range s.events {
-			if e.ClosedAt == "" && e.Kind != "record" {
+			if e.State == "open" {
 				open++
 			}
 			if !e.CreatedAt.Before(s.from) {

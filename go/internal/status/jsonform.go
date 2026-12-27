@@ -24,7 +24,7 @@ type jsonForm struct {
 	PendingChanges *int           `json:"pending_changes" doc:"how many changes wait for your answer"`
 	NotRead        []string       `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 	Folders        []folderForm   `json:"folders" doc:"the entry first, then each listed folder"`
-	Events         *[]statusEvent `json:"events" doc:"the open events, as in nestbox events; null when they could not be read"`
+	Events         *[]statusEvent `json:"events" doc:"the open events; null when they could not be read"`
 	Limits         []limit        `json:"limits" doc:"the marked limits that hold on this host"`
 	// Sources has a key for each value, by the names of this form.
 	Sources map[string]Source `json:"sources" doc:"where each value was read from (source) and when (read_at), by its name: summary, or folders.<name>.state for a folder's"`
