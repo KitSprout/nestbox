@@ -7,12 +7,13 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/proc"
 	sw "nestbox/internal/switching"
 )
 
 // notStored are the commands that the command line carries out itself and that
 // write nothing into nestbox's stored data by themselves, each with why. A
-// new one of its own belongs here or in writesStored.
+// new one of its own belongs here or in heldBack.
 var notStored = map[string]string{
 	"version":              "it reads",
 	"logs":                 "it reads",
@@ -24,19 +25,20 @@ var notStored = map[string]string{
 	"api send":             "the warden writes",
 	"report":               "the warden writes",
 	"report send":          "the warden writes",
-	"install":              "it is a switch of its own, and the way to repair a host",
 }
 
 func TestNoCommandWritesStoredDataWhileItIsConverted(t *testing.T) {
 	for name := range locals {
-		if writesStored[name] == (notStored[name] != "") {
-			t.Errorf("%s: say whether it writes stored data without the warden, in writesStored or in this test", name)
+		if (heldBack[name] != nil) == (notStored[name] != "") {
+			t.Errorf("%s: say whether it writes stored data without the warden, in heldBack or in this test", name)
 		}
 	}
 	args := map[string][]string{"extensions add": {"/nowhere"}, "extensions update": {"notes"}, "extensions set": {"notes"}, "extensions remove": {"notes"}}
 	for _, stage := range []string{sw.StageFetch, sw.StageCheck, sw.StageBackup, sw.StageConvert, sw.StageKeeper, sw.StageStart, "later"} {
 		w := newWarden(t)
-		j := &sw.Journal{ID: "sw-1", Caller: sw.CallerInstall, Kind: sw.KindConversion, From: "0.4.1", To: "0.5.0", Stage: stage}
+		w.h.Proc.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
+		j := &sw.Journal{ID: "sw-1", Caller: sw.CallerInstall, Kind: sw.KindConversion, From: "0.4.1", To: "0.5.0", Stage: stage,
+			Driver: &sw.Driver{PID: 812, Run: "a"}}
 		put := func() {
 			if err := sw.Write(w.h.Layout.SwitchJournal(), j); err != nil {
 				t.Fatal(err)
@@ -45,7 +47,7 @@ func TestNoCommandWritesStoredDataWhileItIsConverted(t *testing.T) {
 		put()
 		called := 0
 		run := func(name string, more ...string) (int, string, string) {
-			env := console.Env{Decls: w.h.W.Declarations(), Client: w, Layout: w.h.Layout, Terminal: true,
+			env := console.Env{Decls: w.h.W.Declarations(), Client: w, Layout: w.h.Layout, Terminal: true, Proc: w.h.Proc,
 				Setup: func(string, console.SetupOptions) (int, string, error) { called++; return 0, "", nil }}
 			var out, errOut strings.Builder
 			env.Stdout, env.Stderr = &out, &errOut
@@ -55,7 +57,7 @@ func TestNoCommandWritesStoredDataWhileItIsConverted(t *testing.T) {
 			return runCommand(r, c, append(slices.Clone(args[name]), more...)), out.String(), errOut.String()
 		}
 		refused := stage != sw.StageFetch && stage != sw.StageCheck
-		for name := range writesStored {
+		for name := range heldBack {
 			code, _, errOut := run(name)
 			if got := code == api.ExitWardenDown && errOut == "error: nestbox is updating to 0.5.0 ("+stage+")\n"; got != refused {
 				t.Errorf("%s in the stage %s: exit %d, %q", name, stage, code, errOut)
@@ -71,6 +73,37 @@ func TestNoCommandWritesStoredDataWhileItIsConverted(t *testing.T) {
 		put()
 		if code, _, errOut := run("autostart on"); code != 0 {
 			t.Errorf("once it has ended: exit %d, %q", code, errOut)
+		}
+	}
+}
+
+// install is the way to repair a host whose switch is stuck: it goes on where
+// nothing drives the switch any more.
+func TestInstallIsRefusedOnlyWhileTheSwitchsDriverRuns(t *testing.T) {
+	for name, c := range map[string]struct {
+		driver  *sw.Driver
+		refused bool
+	}{
+		"a driver that runs":                        {&sw.Driver{PID: 812, Run: "a"}, true},
+		"a driver that is gone":                     {&sw.Driver{PID: 813, Run: "a"}, false},
+		"another process that has the driver's pid": {&sw.Driver{PID: 812, Run: "b"}, false},
+		"no driver":                                 {nil, false},
+	} {
+		w := newWarden(t)
+		w.h.Proc.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
+		j := &sw.Journal{ID: "sw-1", Caller: sw.CallerUpdate, Kind: sw.KindConversion, From: "0.4.1", To: "0.5.0", Stage: sw.StageConvert, Driver: c.driver}
+		if err := sw.Write(w.h.Layout.SwitchJournal(), j); err != nil {
+			t.Fatal(err)
+		}
+		ran := false
+		var out, errOut strings.Builder
+		r := console.New(console.Env{Decls: w.h.W.Declarations(), Client: w, Layout: w.h.Layout, Terminal: true, Proc: w.h.Proc, Stdout: &out, Stderr: &errOut,
+			Setup: func(string, console.SetupOptions) (int, string, error) { ran = true; return 0, "", nil }}, nil)
+		install := console.Command{}
+		install.Name = "install"
+		code := runCommand(r, install, nil)
+		if refused := code == api.ExitWardenDown && errOut.String() == "error: nestbox is updating to 0.5.0 (convert)\n" && !ran; refused != c.refused || ran == c.refused {
+			t.Errorf("%s: exit %d, ran %v, %q", name, code, ran, errOut.String())
 		}
 	}
 }
