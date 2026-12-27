@@ -81,6 +81,10 @@ type Result struct {
 	// TimedOut says the run was ended at its Timeout, Stopped that it was
 	// ended by its context.
 	TimedOut, Stopped bool
+	// KillErr says why what the program had started could not be ended with
+	// it. Only the warden has a log for it; the command line and a session's
+	// tool leave it, as the run itself ended as the rest says.
+	KillErr error
 }
 
 // Args is the command line of the run: the program, its first words, the
@@ -216,7 +220,7 @@ func (r Run) Do(ctx context.Context) (Result, error) {
 		return Result{Code: 1}, fmt.Errorf("%s could not be started: %w", strings.TrimPrefix(r.Command.Run[0], "./"), err)
 	}
 	res := Result{Code: exitCode(e), Stdout: e.Stdout, Stderr: string(e.Stderr),
-		TimedOut: e.Why == proc.AtLimit, Stopped: e.Why == proc.AtDeadline || e.Why == proc.Cancelled}
+		TimedOut: e.Why == proc.AtLimit, Stopped: e.Why == proc.AtDeadline || e.Why == proc.Cancelled, KillErr: e.KillErr}
 	if e.StdoutCut && res.Code == 0 {
 		res.Code = 1
 		return res, &OutputError{}

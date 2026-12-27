@@ -113,7 +113,7 @@ func programs(c core.Core) Runner {
 				return nil, 0, "its manifest asks for no report any more"
 			}
 			return x.Report.Run, x.Report.Limit(), ""
-		}}.Do(ctx, lay, version, clk, environ)
+		}, Log: c.Log()}.Do(ctx, lay, version, clk, environ)
 	}
 }
 
