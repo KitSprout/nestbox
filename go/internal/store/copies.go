@@ -329,74 +329,23 @@ func pruneCorrupt(path string) {
 	}
 }
 
-// DatabaseFiles are the files at path that are the database's: itself, which
-// comes first, those that SQLite keeps beside it, the damaged ones set aside, and
-// what a write or a start that was cut left. They go by their whole names, so
-// that nothing else in the folder is taken for one of them.
-func DatabaseFiles(path string) ([]string, error) {
-	var out []string
-	for _, rest := range databaseFiles {
-		if fi, err := os.Lstat(path + rest); err == nil && fi.Mode().IsRegular() {
-			out = append(out, path+rest)
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-	}
-	more, err := beside(path, func(name, file string) bool { return setAside(name, file) || cutWrite(name, file) })
-	return append(out, more...), err
-}
-
 // CutWrites are the files that writes of the database at path left which were
-// cut. They lie where it does, also where path is a link.
+// cut (fsx.WriteFile). They lie where it does, also where path is a link.
 func CutWrites(path string) ([]string, error) {
 	at, err := fsx.Resolve(path)
 	if err != nil {
 		return nil, err
 	}
-	return beside(at, cutWrite)
-}
-
-// beside are the files in the folder of path that are of its name, as is says.
-func beside(path string, is func(name, file string) bool) ([]string, error) {
-	dir := filepath.Dir(path)
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(filepath.Dir(at))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	var out []string
 	for _, e := range entries {
-		if e.Type().IsRegular() && is(filepath.Base(path), e.Name()) {
-			out = append(out, filepath.Join(dir, e.Name()))
+		n, ok := strings.CutPrefix(e.Name(), "."+filepath.Base(at)+".tmp-")
+		if ok && n != "" && strings.Trim(n, "0123456789") == "" && e.Type().IsRegular() {
+			out = append(out, filepath.Join(filepath.Dir(at), e.Name()))
 		}
 	}
 	return out, nil
-}
-
-// OfDatabase says whether file is one of those of the database name in the same
-// folder (DatabaseFiles).
-func OfDatabase(name, file string) bool {
-	rest, ok := strings.CutPrefix(file, name)
-	return ok && slices.Contains(databaseFiles, rest) || setAside(name, file) || cutWrite(name, file)
-}
-
-// databaseFiles end the names of the database and of those beside it that are
-// always named alike.
-var databaseFiles = []string{"", "-wal", "-shm", "-journal", ".open-wal", ".open-shm"}
-
-// setAside says whether file is a damaged database name that was set aside, or
-// one of the files beside it.
-func setAside(name, file string) bool {
-	stamp, ok := strings.CutPrefix(file, name+".corrupt-")
-	for _, side := range sideSuffixes {
-		stamp = strings.TrimSuffix(stamp, side)
-	}
-	_, err := time.Parse(stampFormat, stamp)
-	return ok && err == nil
-}
-
-// cutWrite says whether file is what a write of the database name left that was
-// cut (fsx.WriteFile).
-func cutWrite(name, file string) bool {
-	n, ok := strings.CutPrefix(file, "."+name+".tmp-")
-	return ok && n != "" && strings.Trim(n, "0123456789") == ""
 }
