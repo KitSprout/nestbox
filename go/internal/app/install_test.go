@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli"
+	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
 	"nestbox/internal/plugin"
@@ -135,5 +137,48 @@ func TestInstallAndUninstallEndWithAnExitCodeOfTheirOwnWhereASwitchStands(t *tes
 				clk.Advance(10 * time.Second)
 			}
 		}
+	}
+}
+
+// Ctrl+C goes to an install by itself, which says what it ends; it ends the other
+// steps, as the other signals do an install.
+func TestCtrlCIsGivenToAnInstallAndEndsTheOtherSteps(t *testing.T) {
+	limit := clock.Real().NewTimer(5 * time.Second)
+	defer limit.Stop()
+	send := func(sig syscall.Signal) {
+		t.Helper()
+		if err := syscall.Kill(os.Getpid(), sig); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var cfg setup.Config
+	ctx, stop := stepSignals("install", &cfg)
+	send(syscall.SIGINT)
+	select {
+	case <-cfg.CtrlC:
+	case <-ctx.Done():
+		t.Error("Ctrl+C ended the install")
+	case <-limit.C():
+		t.Error("Ctrl+C did not reach the install")
+	}
+	send(syscall.SIGTERM)
+	select {
+	case <-ctx.Done():
+	case <-limit.C():
+		t.Error("SIGTERM did not end the install")
+	}
+	stop()
+
+	cfg = setup.Config{}
+	ctx, stop = stepSignals("uninstall", &cfg)
+	defer stop()
+	send(syscall.SIGINT)
+	select {
+	case <-ctx.Done():
+	case <-limit.C():
+		t.Error("Ctrl+C did not end the uninstall")
+	}
+	if cfg.CtrlC != nil {
+		t.Error("an uninstall is given Ctrl+C")
 	}
 }

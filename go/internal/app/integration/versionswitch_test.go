@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/keeper"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/socket"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -370,7 +371,7 @@ func (o *older) handOver() {
 		o.t.Fatal(err)
 	}
 	req.TTY = true
-	r, err := setup.SocketWarden(lay, realClock).Call(context.Background(), req)
+	r, err := socket.New(lay, realClock).Call(context.Background(), req)
 	if err != nil || !r.OK || r.WaitingFor != "" {
 		o.t.Fatalf("the switch was not taken: %+v %v\n%s", r, err, o.logLines("switch."))
 	}

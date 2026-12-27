@@ -348,3 +348,14 @@ func TestRealRunnerWrapsAStartFailureNotAsExitStatus(t *testing.T) {
 		t.Fatalf("a command that cannot start is not an exit status: %v", err)
 	}
 }
+
+// A command of the service manager is in a process group of its own, so that
+// Ctrl+C at the terminal does not end it.
+func TestACommandIsNotInTheTerminalsGroup(t *testing.T) {
+	t.Parallel()
+	out, err := RealRunner(context.Background(), "sh", "-c", "ps -o pgid= -p $$; echo $$")
+	f := strings.Fields(string(out))
+	if err != nil || len(f) != 2 || f[0] != f[1] {
+		t.Errorf("the group and the pid are %q, %v", f, err)
+	}
+}

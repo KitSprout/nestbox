@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/socket"
 	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
@@ -216,9 +217,15 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 			return true, nil
 		}
 		if taken {
+			st.goingOn.Store(true)
 			return false, st.follow(ctx, j.ID)
 		}
 	}
+	if st.handOver.Pressed() {
+		st.cancel(j)
+		return false, st.cancelled(j.Stage)
+	}
+	st.goingOn.Store(true)
 	if inside {
 		return true, st.leaveToRestart(ctx, j)
 	}
@@ -311,6 +318,35 @@ func otherVersion(a, b string) bool {
 	return releases.ValidVersion(a) && releases.ValidVersion(b) && releases.Compare(a, b) != 0
 }
 
+// cancelled is a switch that the user ended at stage, before anything changed.
+func (st *state) cancelled(stage string) error {
+	return &outcome.SwitchError{From: st.report.From, To: st.cfg.Version, Stage: stage, Code: switchlog.CodeCancelled, Runs: st.runs()}
+}
+
+// beginHandOver begins the part of the switch to version to from which on
+// Ctrl+C cancels nothing that has begun: it says that the switch goes on.
+func (st *state) beginHandOver(to string) {
+	warn := st.warn
+	st.handOver = st.keys.Begin(func() {
+		if st.goingOn.Load() {
+			fmt.Fprintf(warn, "The switch to nestbox %s goes on; this command ends once it is handed on.\n", to)
+		}
+	})
+}
+
+// goesOn is a switch that goes on after the user has ended this command.
+type goesOn struct{ j *switchlog.Journal }
+
+func (e *goesOn) Error() string {
+	return fmt.Sprintf("The switch to nestbox %s goes on; 'nestbox version' shows the result.", e.j.To)
+}
+
+// leave ends the command beside a switch that goes on.
+func (st *state) leave(on *goesOn) error {
+	st.result(on.j, "%s", on.Error())
+	return nil
+}
+
 // refusal is a switch that is refused before anything changed.
 func (st *state) refusal(stage, code string, err error) error {
 	return &outcome.SwitchError{From: st.report.From, To: st.cfg.Version, Stage: stage, Code: code, Reason: err.Error(), Runs: st.runs(), Err: err}
@@ -328,6 +364,9 @@ func (st *state) runs() bool {
 func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*switchlog.Journal, error) {
 	st.say(switchlog.StageCheck, st.cfg.Version)
 	kind, err := st.checkHost(ctx)
+	if st.all.Pressed() {
+		return nil, st.cancelled(switchlog.StageCheck)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -335,6 +374,12 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	// works under this lock: it never comes between the program and the
 	// journal that names it.
 	release, err := st.lockVersions(ctx)
+	if st.all.Pressed() {
+		if err == nil {
+			release()
+		}
+		return nil, st.cancelled(switchlog.StageFetch)
+	}
 	if err != nil {
 		return nil, st.refusal(switchlog.StageFetch, "", err)
 	}
@@ -373,6 +418,11 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	if own {
 		self := switchlog.Self(st.procs())
 		j.Driver = &self
+	}
+	st.beginHandOver(j.To)
+	if st.all.Pressed() {
+		st.putBefore(j.To)
+		return nil, st.cancelled(switchlog.StageFetch)
 	}
 	if err := st.record(j); err != nil {
 		st.putBefore(j.To)
@@ -570,10 +620,13 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 		if refused.Code == api.CodeUnknownOp {
 			return false, nil
 		}
-		if refused.Code == api.CodeStarting && st.cfg.Clock.Now().Sub(began) < callTimeout {
+		if refused.Code == api.CodeStarting && st.cfg.Clock.Now().Sub(began) < socket.CallTimeout {
 			if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
 				st.cancel(j)
 				return false, err
+			}
+			if st.handOver.Pressed() {
+				return false, nil // it is cancelled before anything else is done
 			}
 			continue
 		}
@@ -606,13 +659,17 @@ func (st *state) waitFor(ctx context.Context, j *switchlog.Journal, stage, job s
 	if err := st.record(j); err != nil {
 		return st.unrecorded(j, err)
 	}
-	if w := waitWords(j); w != *said {
+	if w := outcome.WaitWords(j); w != *said {
 		*said = w
 		fmt.Fprintln(st.warn, w)
 	}
 	if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
 		st.cancel(j)
 		return err
+	}
+	if st.handOver.Pressed() {
+		st.cancel(j)
+		return st.cancelled(switchlog.StageCheck)
 	}
 	j.Begin(stage, st.cfg.Clock.Now())
 	j.Driver = nil
@@ -931,8 +988,11 @@ func (st *state) result(j *switchlog.Journal, format string, a ...any) {
 }
 
 // follow reads the journal until the switch id has ended and says each stage as
-// it begins and what it waits for.
+// it begins and what it waits for. Ctrl+C ends the following alone (goesOn).
 func (st *state) follow(ctx context.Context, id string) error {
+	kctx, key := st.keys.Context(ctx)
+	defer key.End()
+	on := &switchlog.Journal{To: st.report.Version}
 	since := st.cfg.Clock.Now()
 	var stage stageclock.Clock
 	waits := ""
@@ -951,7 +1011,7 @@ func (st *state) follow(ctx context.Context, id string) error {
 			if j.Result != nil {
 				return st.ended(j)
 			}
-			if w := waitWords(j); w != waits {
+			if w := outcome.WaitWords(j); w != waits {
 				if waits = w; w != "" {
 					fmt.Fprintln(st.warn, w)
 				}
@@ -965,7 +1025,13 @@ func (st *state) follow(ctx context.Context, id string) error {
 				return &outcome.SwitchError{From: j.From, To: j.To, Stage: j.Stage, Reason: err.Error(), Log: st.switchLog(), Runs: st.runs(), Err: err}
 			}
 		}
-		if err := clock.Sleep(ctx, st.cfg.Clock, followPoll); err != nil {
+		if j != nil {
+			on = j
+		}
+		if key.Pressed() || st.handOver.Pressed() {
+			return &goesOn{on}
+		}
+		if err := clock.Sleep(kctx, st.cfg.Clock, followPoll); err != nil && !key.Pressed() {
 			return err
 		}
 	}
@@ -1004,25 +1070,12 @@ func (st *state) ended(j *switchlog.Journal) error {
 	return e
 }
 
-// stageBegins is the line that says a stage begins; a stage without one is
-// followed at once by the result.
-var stageBegins = map[string]string{
-	switchlog.StageFetch:    "Placing nestbox %s...",
-	switchlog.StageCheck:    "Checking this host for nestbox %s...",
-	switchlog.StageWarden:   "Starting the warden of nestbox %s...",
-	switchlog.StageServices: "Restarting the services on nestbox %s...",
-	switchlog.StageBackup:   "Copying the stored data before nestbox %s converts it...",
-	switchlog.StageConvert:  "Converting the stored data for nestbox %s...",
-	switchlog.StageKeeper:   "Changing to nestbox %s; all services restart...",
-	switchlog.StageStart:    "Starting nestbox %s...",
-}
-
 // say prints that a stage begins, once for each.
 func (st *state) say(stage, to string) {
 	if st.said == nil {
 		st.said = map[string]bool{}
 	}
-	if text := stageBegins[stage]; text != "" && !st.said[stage] {
+	if text := outcome.StageBegins[stage]; text != "" && !st.said[stage] {
 		fmt.Fprintf(st.warn, text+"\n", to)
 	}
 	st.said[stage] = true
@@ -1036,17 +1089,4 @@ func (st *state) sayStages(j *switchlog.Journal) {
 			st.say(s, j.To)
 		}
 	}
-}
-
-// waitWords is the line that says what a switch waits for, "" for nothing.
-func waitWords(j *switchlog.Journal) string {
-	w := j.WaitingFor
-	if w == nil || j.Result != nil {
-		return ""
-	}
-	switch w.What {
-	case switchlog.WaitIdle:
-		return "Waiting for idle folders: " + strings.Join(w.Folders, ", ") + "."
-	}
-	return "Waiting for " + api.JobEnd(w.What) + "."
 }

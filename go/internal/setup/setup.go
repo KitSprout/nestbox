@@ -23,12 +23,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/clock"
 	"nestbox/internal/download"
@@ -36,6 +34,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/ctrlc"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
@@ -101,6 +100,8 @@ type Config struct {
 
 	Clock clock.Clock
 	Log   *logx.Logger
+	// CtrlC gives each Ctrl+C that is typed while install runs; nil: none.
+	CtrlC <-chan os.Signal
 
 	Platform Platform
 	Dist     download.Dist
@@ -109,7 +110,7 @@ type Config struct {
 	Claude func(exe string, env []string) (claudecli.Claude, error)
 
 	// Warden is the running warden, which install asks about the entry. The
-	// real one is SocketWarden.
+	// real one is that of the package socket.
 	Warden Warden
 	// AddWait is how long install waits for the entry to come online: the
 	// value of the setting for a new folder's wait.
@@ -205,6 +206,19 @@ type state struct {
 	warn  io.Writer
 
 	report outcome.Report
+
+	// keys gives Ctrl+C to the part of install that is at work: all of it, or one
+	// in which it means something else. handOver is the part of a switch in which
+	// it cancels nothing any more once that is goingOn.
+	keys          *ctrlc.Keys
+	all, handOver *ctrlc.Part
+	goingOn       atomic.Bool
+	// What is left once the steps have run: why there is no login on a host where
+	// nestbox was in place, why the entry is not online, and a warden that does
+	// not answer. waitEnded: the user ended the wait.
+	noLogin, entryIs string
+	late             error
+	waitEnded        bool
 
 	// removal are the options of an uninstall, nil for anything else.
 	removal *UninstallOptions
@@ -331,9 +345,15 @@ func steps() []step {
 // whether it failed or not.
 func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 	cfg.defaults()
+	cfg.Err = &ctrlc.Writer{W: cfg.Err}
 	st := &state{cfg: cfg, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
 	st.report = outcome.Report{Version: cfg.Version}
 	defer st.dropOwn()
+	keys, stop := ctrlc.Watch(cfg.CtrlC)
+	defer stop()
+	st.keys = keys
+	ctx, st.all = keys.Context(ctx)
+	defer st.all.End()
 	err := st.install(ctx)
 	if err != nil {
 		if st.failed(err); st.report.Log != "" {
@@ -373,7 +393,11 @@ func (st *state) install(ctx context.Context) (err error) {
 	cfg := st.cfg
 	cfg.Log.Info("install.start", "install started", "version", cfg.Version, "data", lay.Data)
 	ended, err := st.changeVersion(ctx)
-	if sw := (*outcome.SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || !sw.InPlace && !sw.Half) {
+	st.handOver.End()
+	if on := (*goesOn)(nil); errors.As(err, &on) {
+		return st.leave(on)
+	}
+	if sw := (*outcome.SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || !sw.InPlace && !sw.Half && sw.Code != switchlog.CodeCancelled) {
 		return interrupted(steps()[0])
 	}
 	if err != nil || ended {
@@ -401,7 +425,9 @@ func (st *state) install(ctx context.Context) (err error) {
 		return fmt.Errorf("preparing the database failed: %w", err)
 	}
 	st.rec = records{db: db, clk: cfg.Clock}
-	if err := st.setUpEntry(ctx, entry); err != nil {
+	if err := st.setUpEntry(ctx, entry); ctx.Err() != nil {
+		return interrupted(step{text: "setting up the entry's working folder"})
+	} else if err != nil {
 		return fmt.Errorf("setting up the entry's working folder failed: %w", err)
 	}
 	said := &countingWriter{w: st.out}
@@ -409,11 +435,16 @@ func (st *state) install(ctx context.Context) (err error) {
 	st.out, st.warn = said, told
 	for _, s := range steps() {
 		if err := st.runStep(ctx, s); err != nil {
+			if on := (*goesOn)(nil); errors.As(err, &on) {
+				return st.leave(on)
+			}
 			cfg.Log.Error("install.step", err, "an install step failed", "step", s.name, "result", "failed")
 			if ctx.Err() != nil {
 				return interrupted(s)
 			}
-			if sw := (*outcome.SwitchError)(nil); errors.As(err, &sw) {
+			var sw *outcome.SwitchError
+			var login *outcome.NoLogin
+			if errors.As(err, &sw) || errors.As(err, &login) {
 				return err
 			}
 			return stoppedAt(s, err)
@@ -421,70 +452,7 @@ func (st *state) install(ctx context.Context) (err error) {
 	}
 	cfg.Log.Info("install.end", "install finished")
 	st.out, st.warn = said.w, told.w
-	if st.unread != nil {
-		defer fmt.Fprintf(st.warn, "It is not known which nestbox version runs. If it is an earlier one, %s runs from the "+
-			"system service's next start, such as after a restart of this host.\n", st.cfg.Version)
-	}
-	defer func() {
-		if st.restartLast {
-			if err = st.restartApart(ctx); err != nil {
-				err = fmt.Errorf("the new nestbox program is in place but %w; it runs from the system service's next start", err)
-			}
-		}
-	}()
-	// The result goes to standard output; progress and hint lines to
-	// standard error.
-	end := func(how, line string) {
-		st.report.Outcome, st.report.Message = how, line
-		fmt.Fprintln(st.out, line)
-		fmt.Fprint(st.warn, st.hint)
-	}
-	if !st.ran && said.n == 0 && told.n == 0 {
-		// A rerun that found every step done says so, and how the entry is.
-		end(outcome.AlreadyInstalled, "nestbox is already installed. "+st.entryLine(ctx))
-		st.wardenSilent()
-		return nil
-	}
-	if st.switched {
-		left, err := st.waitOnline(ctx, st.wereOnline)
-		switch {
-		case ctx.Err() != nil:
-			return interrupted(steps()[0])
-		case err != nil:
-			return &outcome.SwitchError{From: st.report.From, To: cfg.Version, Stage: switchlog.StageStart, Code: switchlog.CodeStartFailed,
-				Reason: "the warden does not answer: " + err.Error(), InPlace: true, Log: lay.KeeperLog(), Err: err}
-		case len(left) > 0:
-			st.report.NotOnline = left
-			end(outcome.Installed, notOnlineLine(left))
-			return nil
-		}
-	}
-	if st.unread != nil || st.switched && !slices.Contains(st.wereOnline, entryShort) {
-		end(outcome.Installed, "nestbox is installed. "+st.entryLine(ctx))
-		st.wardenSilent()
-		return nil
-	}
-	// The entry starts with no session, so the app shows it only as a folder of
-	// this computer.
-	st.report.Entry = stateOnline
-	end(outcome.Installed, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, "+
-		filepath.Base(st.cfg.Layout.Entry)+".")
-	if st.firstEntry {
-		runAs := st.runAs
-		if runAs == "" {
-			runAs = "nestbox"
-		}
-		fmt.Fprintf(st.warn, "Next: %s add <path>\n", runAs)
-	}
-	return nil
-}
-
-// wardenSilent gives the exit code of an install beside a warden that did not
-// answer.
-func (st *state) wardenSilent() {
-	if st.unread != nil {
-		st.report.Exit = api.ExitWardenDown
-	}
+	return st.conclude(ctx, !st.ran && said.n == 0 && told.n == 0)
 }
 
 // interrupted is the error of an install that was ended at a step.
@@ -529,30 +497,6 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// entryLine is the entry's state as a rerun reads it: online, another
-// state with its reason, or unknown when the warden does not answer.
-func (st *state) entryLine(ctx context.Context) string {
-	switch {
-	case st.cfg.Warden == nil:
-		return "The entry's state is unknown."
-	case errors.Is(st.unread, api.ErrNoWarden):
-		return "The entry's state is unknown: the warden is not answering yet."
-	case st.unread != nil:
-		return "The entry's state is unknown: " + st.unread.Error() + "."
-	}
-	state, reason, err := st.entryState(ctx)
-	if err == nil {
-		st.report.Entry = state
-	}
-	switch {
-	case err != nil:
-		return "The entry's state is unknown: " + err.Error() + "."
-	case reason != "":
-		return fmt.Sprintf("The entry is %s (%s).", state, reasonWords(reason))
-	}
-	return "The entry is " + state + "."
-}
-
 func (st *state) runStep(ctx context.Context, s step) error {
 	_, done, err := st.rec.get(ctx, s.name)
 	if err != nil {
@@ -571,7 +515,10 @@ func (st *state) runStep(ctx context.Context, s step) error {
 		if !done {
 			st.ran = true
 		}
-		if err := s.run(ctx, st); err != nil {
+		if err := s.run(ctx, st); errors.Is(err, errNotDone) {
+			st.cfg.Log.Info("install.step", "an install step is left to the next install", "step", s.name, "result", "not_done")
+			return nil
+		} else if err != nil {
 			return err
 		}
 		if err := st.rec.put(ctx, s.name, "done"); err != nil {
@@ -638,6 +585,7 @@ func (l *lineReader) line(ctx context.Context) (string, error) {
 	}()
 	select {
 	case <-ctx.Done():
+		l.ended = false
 		return "", ctx.Err()
 	case r := <-ch:
 		l.ended = strings.HasSuffix(r.s, "\n")

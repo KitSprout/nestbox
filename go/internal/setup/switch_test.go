@@ -523,7 +523,7 @@ func TestAServiceThatDoesNotComeOnlineAfterTheSwitchIsNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := notOnlineLine(left); got != "nestbox is installed. Not online: web (its service ended with exit code 1), docs (starting)." {
+	if got := outcome.NotOnlineLine(left); got != "nestbox is installed. Not online: web (its service ended with exit code 1), docs (starting)." {
 		t.Errorf("install says %q", got)
 	}
 }

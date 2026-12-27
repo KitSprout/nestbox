@@ -29,8 +29,8 @@ func (installModule) Declare(d *decl.Decl) {
 		Kind:     decl.CommandQuery, Group: "version",
 		Help: "Print this program's version; with --json also whether this is the tests' own build."})
 	d.Command(decl.Command{Name: "install", JSON: cli.InstallForm{},
-		JSONNote: "An install that ran gives this answer also when it failed: exit code 1, or 4 when the version is in place " +
-			"and nestbox does not answer. An object with `error` stands for an install that did not begin: a command line that is not " +
+		JSONNote: "An install that ran gives this answer also when it failed: exit code 1, 3 when a first install found no login and " +
+			"ran without a terminal, or 4 when the version is in place and nestbox does not answer. An object with `error` stands for an install that did not begin: a command line that is not " +
 			"one this version takes, an installed extension with the name of one of its commands, or a host whose places cannot be worked out.",
 		Brief: "set up nestbox on this host",
 		Examples: []decl.Example{
@@ -40,7 +40,10 @@ func (installModule) Declare(d *decl.Decl) {
 		Details: "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be " +
 			"changed. If the folder of the " +
 			"`nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, " +
-			"or which line to add to which startup file.",
+			"or which line to add to which startup file.\n\n" +
+			"Ctrl+C ends install, and the next one goes on from there. Once a change of version has begun to stop or convert something, " +
+			"it goes on by itself and install says so. While install waits for the login, or for a service to come online, Ctrl+C ends " +
+			"that wait alone.",
 		Synopsis: "nestbox install [--entry <path>]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "entry", Value: "path", Doc: "the absolute path of the entry's working folder, " +
 			"instead of nestbox-entry beside the data location; given only at install"}},

@@ -118,7 +118,7 @@ func TestAnEndOfInputWithoutACodeStopsInstall(t *testing.T) {
 	if err == nil {
 		t.Fatal("install went on")
 	}
-	contains(t, err.Error(), "no login code was entered")
+	contains(t, err.Error(), "no code was entered")
 	if len(m.claude.session.codes) != 0 || !m.claude.session.closed {
 		t.Error("the login was not abandoned")
 	}

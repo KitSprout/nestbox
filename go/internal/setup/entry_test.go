@@ -91,7 +91,7 @@ func TestInstallWaitsOnWhileClaudeCodeRefusesTheEntryForNow(t *testing.T) {
 	contains(t, out, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, ")
 }
 
-func TestAnEntryThatIsNotOnlineAfterClaudeCodesRefusalEndedFailsTheStepAfterTheWait(t *testing.T) {
+func TestAnEntryThatIsNotOnlineAfterClaudeCodesRefusalEndedIsSaidAfterTheWait(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.cfg.AddWait = 10 * time.Second
@@ -99,8 +99,8 @@ func TestAnEntryThatIsNotOnlineAfterClaudeCodesRefusalEndedFailsTheStepAfterTheW
 	stop := advanceWhileBlocked(m, m.warden.looked(), entryPollInterval)
 	err := m.run()
 	stop()
-	if err == nil || !strings.Contains(err.Error(), "not online after 50s (it was starting (registering))") {
-		t.Fatalf("the install ended with %v", err)
+	if err != nil || m.out.String() != "nestbox is installed. The entry is not online: registering.\n" {
+		t.Fatalf("the install ended with %v\n%s", err, m.out)
 	}
 	if n := m.warden.asked(); n < 22 || n > 28 {
 		t.Errorf("the warden was asked %d times; the wait begins again when the refusal ends, and ends after 10 s", n)
@@ -108,15 +108,17 @@ func TestAnEntryThatIsNotOnlineAfterClaudeCodesRefusalEndedFailsTheStepAfterTheW
 }
 
 // The status ends that reason in time; install does not rest on it.
-func TestAnEntryRefusedWithoutEndFailsTheStepAfterAQuarterOfAnHour(t *testing.T) {
+func TestAnEntryRefusedWithoutEndIsNotWaitedForLongerThanAQuarterOfAnHour(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.warden.states = []string{"starting/already_served"}
+	began := m.clk.Now()
 	stop := advanceWhileBlocked(m, m.warden.looked(), 30*time.Second)
 	err := m.run()
 	stop()
-	if err == nil || !strings.Contains(err.Error(), "not online after 18m") || !strings.Contains(err.Error(), "waiting for Claude Code to accept it") {
-		t.Fatalf("the install ended with %v", err)
+	if waited := m.clk.Now().Sub(began); err != nil || waited < 18*time.Minute || waited > 20*time.Minute ||
+		m.out.String() != "nestbox is installed. The entry is not online: waiting for Claude Code to accept it.\n" {
+		t.Fatalf("the install ended after %s with %v\n%s", waited, err, m.out)
 	}
 	// Run again, it says how the entry is in the same words.
 	m.warden.states = []string{"online"}
@@ -128,7 +130,7 @@ func TestAnEntryRefusedWithoutEndFailsTheStepAfterAQuarterOfAnHour(t *testing.T)
 	contains(t, m.out.String(), "The entry is starting (waiting for Claude Code to accept it).")
 }
 
-func TestAnEntryThatStaysOfflineFailsTheStepAfterTheWaitAndARerunTriesAgain(t *testing.T) {
+func TestAnEntryThatStaysOfflineIsNoFailureAndARerunWaitsAgain(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.cfg.AddWait = 10 * time.Second
@@ -137,13 +139,12 @@ func TestAnEntryThatStaysOfflineFailsTheStepAfterTheWaitAndARerunTriesAgain(t *t
 	stop := advanceWhileBlocked(m, m.warden.looked(), entryPollInterval)
 	err := m.run()
 	stop()
-	if err == nil {
-		t.Fatalf("install finished with the entry never online:\n%s", m.out)
+	if err != nil || m.out.String() != "nestbox is installed. The entry is not online: registering.\n" {
+		t.Fatalf("%v\n%s", err, m.out)
 	}
-	for _, want := range []string{"bringing the host entry online", "not online within 10s", "starting (registering)", "run nestbox install again"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the error lacks %q: %v", want, err)
-		}
+	contains(t, m.warn.String(), "Not done yet: waiting for the entry to come online. 'nestbox install' goes on from there.\n")
+	if !fileExists(m.lay.Shortcut()) {
+		t.Error("the link was not made")
 	}
 	if _, ok := m.rows("")[rowSetupComplete]; ok {
 		t.Error("setup was recorded as complete")

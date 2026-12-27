@@ -118,7 +118,13 @@ type Runner func(ctx context.Context, name string, args ...string) ([]byte, erro
 
 // RealRunner runs the command for real, without a terminal.
 func RealRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	if name != "loginctl" { // that may ask for a password at the terminal
+		// Ctrl+C at the terminal is for the caller, not for a stop or a start that
+		// is under way.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
+	out, err := cmd.CombinedOutput()
 	return out, wrapExit(out, err)
 }
 

@@ -289,6 +289,8 @@ func (st *state) goOn(ctx context.Context, j *switchlog.Journal, loaded bool) er
 	st.report.From, st.report.Version = j.From, j.To
 	st.said = map[string]bool{switchlog.StageCheck: true, switchlog.StageFetch: true}
 	inside := st.cfg.insideService()
+	st.beginHandOver(j.To)
+	st.goingOn.Store(true)
 	if j.Caller == switchlog.CallerInstall && !inside {
 		j.Driver = nil // the one before is gone
 		if err := st.drive(ctx, j); err != nil {

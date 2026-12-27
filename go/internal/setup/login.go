@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/outcome"
 )
 
 // runLogin reads the login every time. A login that cannot be read with
@@ -40,41 +41,68 @@ func runLogin(ctx context.Context, st *state) error {
 	release, err := fsx.TryLock(st.cfg.Layout.RenewLock())
 	switch {
 	case errors.Is(err, fsx.ErrLocked):
-		return errors.New("a login renewal is under way on this host; run nestbox install again once it has ended")
+		return st.withoutALogin(ctx, "a login renewal is under way on this host")
 	case err != nil:
 		return fmt.Errorf("the renewal lock cannot be taken: %w", err)
 	}
 	defer release()
-	sess, url, err := c.StartLogin(ctx)
+	// Ctrl+C ends the wait for the login alone.
+	kctx, key := st.keys.Context(ctx)
+	defer key.End()
+	sess, url, err := c.StartLogin(kctx)
+	if ctx.Err() == nil && key.Pressed() {
+		return st.withoutALogin(ctx, loginCancelled)
+	}
 	if err != nil {
 		return fmt.Errorf("starting the login: %w", err)
 	}
 	defer sess.Close()
 	fmt.Fprintf(st.out, "Not logged in to Claude. Open this address, log in, and paste the code:\n  %s\nCode: ", url)
-	code, err := st.lines.line(ctx)
+	code, err := st.lines.line(kctx)
 	st.endLine()
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
+	case key.Pressed():
+		return st.withoutALogin(ctx, loginCancelled)
 	case err != nil || code == "":
-		return errNoLogin
+		return st.withoutALogin(ctx, "no code was entered")
 	}
-	if _, err := sess.Code(ctx, logx.Secret(code)); err != nil {
-		return fmt.Errorf("the login did not go through (%v); run nestbox install again to try another code", loginReason(err))
+	if _, err := sess.Code(kctx, logx.Secret(code)); key.Pressed() {
+		return st.withoutALogin(ctx, loginCancelled)
+	} else if err != nil {
+		return st.withoutALogin(ctx, "the login did not go through: "+loginReason(err))
 	}
 	a, err = c.AuthStatus(ctx)
 	if err != nil {
 		return fmt.Errorf("after the login the status cannot be read: %w", err)
 	}
 	if !a.Valid() {
-		return errors.New("after the login the status is still not a claude.ai login (Remote Control accepts only a claude.ai login, not an API key)")
+		return st.withoutALogin(ctx, "after the login the status is still not a claude.ai login; Remote Control accepts only that, not an API key")
 	}
 	fmt.Fprintln(st.out, "Logged in to Claude")
 	return nil
 }
 
-// errNoLogin: the login that install needs was not made.
-var errNoLogin = errors.New("no login code was entered; run nestbox install again")
+const loginCancelled = "the login was cancelled"
+
+// withoutALogin ends the login step where there is none, why saying how that
+// came. A first install ends there; where nestbox was in place the steps go on,
+// since it can run and says itself what it lacks.
+func (st *state) withoutALogin(ctx context.Context, why string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	_, ran, err := st.rec.get(ctx, stepSystemService)
+	if err != nil {
+		return err
+	}
+	if !ran && !st.registered() {
+		return &outcome.NoLogin{Why: why, Terminal: st.cfg.Terminal}
+	}
+	st.noLogin = why
+	return errNotDone
+}
 
 // loginReason names what went wrong without anything the login printed.
 func loginReason(err error) string {

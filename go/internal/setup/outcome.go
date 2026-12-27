@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"nestbox/internal/api"
@@ -28,8 +27,10 @@ func (st *state) showLog(path string) {
 func (st *state) failed(err error) {
 	r := &st.report
 	r.Outcome, r.Message, r.Exit = outcome.Failed, err.Error(), api.ExitError
-	if errors.Is(err, errNoLogin) {
-		r.Outcome = outcome.NeedsLogin
+	if n := (*outcome.NoLogin)(nil); errors.As(err, &n) {
+		if r.Outcome = outcome.NeedsLogin; !n.Terminal {
+			r.Exit = api.ExitNotAllowed
+		}
 	}
 	var s *outcome.SwitchError
 	if !errors.As(err, &s) {
@@ -66,9 +67,14 @@ func (st *state) waitOnline(ctx context.Context, folders []string) ([]outcome.No
 	if st.cfg.Warden == nil {
 		return nil, nil
 	}
-	wctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, onlineWait)
+	kctx, key := st.keys.Context(ctx)
+	defer key.End()
+	wctx, cancel := clock.WithTimeout(kctx, st.cfg.Clock, onlineWait)
 	defer cancel()
 	var left []outcome.NotOnline
+	for _, f := range folders { // until the warden says more
+		left = append(left, outcome.NotOnline{Folder: f, Reason: wardenNotYet})
+	}
 	var last error
 	told := false
 	for {
@@ -84,7 +90,7 @@ func (st *state) waitOnline(ctx context.Context, folders []string) ([]outcome.No
 				return nil, nil
 			}
 			if !told {
-				fmt.Fprintf(st.warn, "Waiting for the services to come online: %s.\n", strings.Join(folderNames(left), ", "))
+				fmt.Fprintf(st.warn, "Waiting for the services to come online: %s.\n", outcome.Folders(left))
 				told = true
 			}
 		}
@@ -92,17 +98,12 @@ func (st *state) waitOnline(ctx context.Context, folders []string) ([]outcome.No
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if st.waitEnded = key.Pressed(); st.waitEnded {
+				return left, nil
+			}
 			return left, last
 		}
 	}
-}
-
-func folderNames(left []outcome.NotOnline) []string {
-	out := make([]string, len(left))
-	for i, n := range left {
-		out[i] = n.Folder
-	}
-	return out
 }
 
 // notOnline are those of folders that the status lists and whose service is
@@ -120,32 +121,11 @@ func notOnline(v statusView, folders []string) []outcome.NotOnline {
 		if !listed || f["state"] == stateOnline {
 			continue
 		}
+		state, _ := f["state"].(string)
 		reason, _ := f["reason"].(string)
-		if reason = reasonWords(reason); reason == "" {
-			reason, _ = f["state"].(string)
-		}
-		out = append(out, outcome.NotOnline{Folder: name, Reason: reason})
+		out = append(out, outcome.NotOnline{Folder: name, Reason: notOnlineWhy(state, reason)})
 	}
 	return out
-}
-
-// notOnlineLine says which services are not online after a switch.
-func notOnlineLine(left []outcome.NotOnline) string {
-	who := make([]string, len(left))
-	for i, n := range left {
-		name, why := n.Folder, n.Reason
-		if name == entryShort {
-			name = "the entry"
-		}
-		// By itself "exit 1" reads as the end of this command.
-		if code, ok := strings.CutPrefix(why, "exit "); ok {
-			why = "its service ended with exit code " + code
-		} else if sig, ok := strings.CutPrefix(why, "signal "); ok {
-			why = "its service was ended by the signal " + sig
-		}
-		who[i] = name + " (" + why + ")"
-	}
-	return "nestbox is installed. Not online: " + strings.Join(who, ", ") + "."
 }
 
 // entryShort is the short name of the host's entry in the status.

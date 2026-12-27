@@ -118,7 +118,7 @@ type SetupOptions struct {
 // InstallForm is the answer of nestbox install --json. It is given when the
 // install failed too.
 type InstallForm struct {
-	Outcome string  `json:"outcome" doc:"installed: this version is in place, or its switch is handed on to nestbox's own start; already_installed: nothing was to be done; needs_login: the login was not made; failed" is:"installed, already_installed, needs_login or failed"`
+	Outcome string  `json:"outcome" doc:"installed: this version is in place, or its switch is handed on to nestbox's own start; already_installed: nothing was to be done; needs_login: a first install ended without a login, so nestbox does not run yet; failed" is:"installed, already_installed, needs_login or failed"`
 	Version string  `json:"version" doc:"the version that was installed"`
 	From    *string `json:"from" doc:"the version before, where another one was in place" is:"text or null"`
 	// Stage and what follows it say how a switch of versions failed.

@@ -8,7 +8,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
-	"nestbox/internal/layout"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
@@ -23,8 +22,6 @@ type Warden interface {
 const (
 	// entryPollInterval is the time between two looks at the status.
 	entryPollInterval = 2 * time.Second
-	// callTimeout bounds one request to the warden.
-	callTimeout = 30 * time.Second
 	// rowSetupComplete is the row that records the entry came online.
 	rowSetupComplete = sysservice.SetupCompleteRow
 	// reasonAlreadyServed is the status' reason of an entry Claude Code
@@ -33,34 +30,6 @@ const (
 	// refusedWait is how long install waits for that to end.
 	refusedWait = 15 * time.Minute
 )
-
-// SocketWarden is the warden at the data location's socket. A warden that is
-// not running, or has not opened its socket yet, answers with an error that
-// wraps api.ErrNoWarden.
-func SocketWarden(lay layout.Layout, clk clock.Clock) Warden { return socketWarden{lay, clk} }
-
-type socketWarden struct {
-	lay layout.Layout
-	clk clock.Clock
-}
-
-func (w socketWarden) Call(ctx context.Context, req api.Request) (api.Response, error) {
-	actx, cancel := clock.WithTimeout(ctx, w.clk, callTimeout)
-	defer cancel()
-	conn, err := api.Dial(actx, w.lay.Socket())
-	if err != nil {
-		return api.Response{}, err
-	}
-	defer conn.Close()
-	// closing the connection ends the read of an answer that does not come
-	stop := context.AfterFunc(actx, func() { conn.Close() })
-	defer stop()
-	resp, err := api.Call(conn, req)
-	if err != nil && actx.Err() != nil {
-		return api.Response{}, fmt.Errorf("the warden did not answer within %s: %w", callTimeout, actx.Err())
-	}
-	return resp, err
-}
 
 // statusView is what install reads of the status: the version of the running
 // warden and the entry's state.
@@ -91,7 +60,7 @@ func (st *state) status(ctx context.Context) (v statusView, err error) {
 func (st *state) entryState(ctx context.Context) (state, reason string, err error) {
 	v, err := st.status(ctx)
 	if errors.Is(err, api.ErrNoWarden) {
-		return "no warden", "the warden is not answering yet", nil
+		return "no warden", wardenNotYet, nil
 	}
 	if err != nil {
 		return "", "", err
@@ -121,18 +90,34 @@ func runEntry(ctx context.Context, st *state) error {
 	if st.cfg.Warden == nil {
 		return errors.New("install has no connection to the warden")
 	}
+	if st.noLogin != "" {
+		return errNotDone // it does not come online without a login
+	}
+	// Ctrl+C ends the wait alone.
+	kctx, key := st.keys.Context(ctx)
+	defer key.End()
 	wait := max(st.cfg.AddWait, entryPollInterval) // the caller gives the setting's value
-	wctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, wait)
+	wctx, cancel := clock.WithTimeout(kctx, st.cfg.Clock, wait)
 	defer func() { cancel() }()
-	began, last := st.cfg.Clock.Now(), ""
-	var refused time.Time // when Claude Code was first seen to refuse the entry
+	last := ""
+	is, why := "", wardenNotYet // the entry's state as the warden said it last
+	silent := api.ErrNoWarden   // why it does not say it
+	var refused time.Time       // when Claude Code was first seen to refuse the entry
 	for {
 		state, reason, err := st.entryState(wctx)
 		if err != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err == nil && state == "online" {
+		if err == nil && state == stateOnline {
 			return st.rec.put(ctx, rowSetupComplete, st.cfg.Clock.Now().UTC().Format(time.RFC3339))
+		}
+		switch {
+		case err == nil && state != "no warden":
+			is, why, silent = state, notOnlineWhy(state, reason), nil
+		case wctx.Err() == nil: // else the wait ended in the middle of the question
+			if silent = err; err == nil {
+				silent = api.ErrNoWarden
+			}
 		}
 		seen := state
 		if err != nil {
@@ -148,29 +133,44 @@ func runEntry(ctx context.Context, st *state) error {
 			if st.cfg.Clock.Now().Sub(refused) < refusedWait {
 				// It comes back by itself: the wait begins when this ends.
 				last = seen
-				if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
-					return err
+				if clock.Sleep(kctx, st.cfg.Clock, entryPollInterval) == nil {
+					cancel()
+					wctx, cancel = clock.WithTimeout(kctx, st.cfg.Clock, wait)
+					continue
 				}
-				cancel()
-				wctx, cancel = clock.WithTimeout(ctx, st.cfg.Clock, wait)
-				continue
 			}
 		} else if seen != last && err == nil && reason != "" && state != "no warden" {
 			// Only a state with a cause is said: where it is stuck and why.
 			fmt.Fprintf(st.warn, "The entry is %s.\n", seen)
 		}
 		last = seen
-		if err := clock.Sleep(wctx, st.cfg.Clock, entryPollInterval); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			after := "within " + wait.String()
-			if !refused.IsZero() {
-				after = "after " + st.cfg.Clock.Now().Sub(began).Truncate(time.Second).String()
-			}
-			return fmt.Errorf("the host entry was not online %s (it was %s); see nestbox status and the logs, then run nestbox install again", after, last)
+		if err := clock.Sleep(wctx, st.cfg.Clock, entryPollInterval); err == nil {
+			continue
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		// It comes online by itself once what holds it is gone; only a warden that
+		// does not answer in all this time is a failure.
+		if st.waitEnded = key.Pressed(); silent != nil && !st.waitEnded {
+			st.late = st.silent(silent)
+			return errNotDone
+		}
+		st.entryIs, st.report.Entry = why, is
+		return errNotDone
 	}
+}
+
+// wardenNotYet is why nothing is known of a service while the warden starts.
+const wardenNotYet = "the warden is not answering yet"
+
+// notOnlineWhy says why a service in state is not online: the reason in the
+// words of the status, else the state.
+func notOnlineWhy(state, reason string) string {
+	if w := reasonWords(reason); w != "" {
+		return w
+	}
+	return state
 }
 
 // reasonWords is a state's reason as the status says it to a person.

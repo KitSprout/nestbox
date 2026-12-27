@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"nestbox/internal/api"
 	"nestbox/internal/switchlog"
 )
 
@@ -53,6 +54,22 @@ type SwitchError struct {
 	Err  error
 }
 
+// NoLogin is a first install that ended without a login: nothing of nestbox runs
+// before there is one.
+type NoLogin struct {
+	Why      string
+	Terminal bool // the install ran at a terminal, where a person can log in
+}
+
+func (e *NoLogin) Error() string {
+	where := ""
+	if !e.Terminal {
+		where = " in a terminal"
+	}
+	return fmt.Sprintf("nestbox does not run yet, since it has no login to Claude (%s). Run 'nestbox install' again%s to log in; "+
+		"the steps already done are kept", e.Why, where)
+}
+
 // Unwrap gives the cause.
 func (e *SwitchError) Unwrap() error { return e.Err }
 
@@ -82,6 +99,8 @@ func (e *SwitchError) Error() string {
 			s += fmt.Sprintf(" To go back, run 'nestbox install --version %s'", e.From)
 		}
 		return s
+	case e.Code == switchlog.CodeCancelled && e.Reason == "":
+		return fmt.Sprintf("nestbox %s is not installed: it was cancelled before anything had changed. %s", e.To, e.before())
 	case e.Half:
 		return fmt.Sprintf("nestbox %s is not installed: %s failed (%s): %s. The stored data is put back in part only, so nothing of "+
 			"nestbox may run on it: run nestbox install again once the cause is gone", e.To, what, e.Stage, reason)
@@ -132,4 +151,58 @@ func LastLines(path string, n int) []string {
 		lines = lines[1:] // the first is not whole
 	}
 	return lines[max(0, len(lines)-n):]
+}
+
+// StageBegins is the line that says a stage begins; a stage without one is
+// followed at once by the result.
+var StageBegins = map[string]string{
+	switchlog.StageFetch:    "Placing nestbox %s...",
+	switchlog.StageCheck:    "Checking this host for nestbox %s...",
+	switchlog.StageWarden:   "Starting the warden of nestbox %s...",
+	switchlog.StageServices: "Restarting the services on nestbox %s...",
+	switchlog.StageBackup:   "Copying the stored data before nestbox %s converts it...",
+	switchlog.StageConvert:  "Converting the stored data for nestbox %s...",
+	switchlog.StageKeeper:   "Changing to nestbox %s; all services restart...",
+	switchlog.StageStart:    "Starting nestbox %s...",
+}
+
+// WaitWords is the line that says what a switch waits for, "" for nothing.
+func WaitWords(j *switchlog.Journal) string {
+	w := j.WaitingFor
+	if w == nil || j.Result != nil {
+		return ""
+	}
+	switch w.What {
+	case switchlog.WaitIdle:
+		return "Waiting for idle folders: " + strings.Join(w.Folders, ", ") + "."
+	}
+	return "Waiting for " + api.JobEnd(w.What) + "."
+}
+
+// Folders names the folders of left.
+func Folders(left []NotOnline) string {
+	out := make([]string, len(left))
+	for i, n := range left {
+		out[i] = n.Folder
+	}
+	return strings.Join(out, ", ")
+}
+
+// NotOnlineLine says which services are not online after a switch.
+func NotOnlineLine(left []NotOnline) string {
+	who := make([]string, len(left))
+	for i, n := range left {
+		name, why := n.Folder, n.Reason
+		if name == "entry" {
+			name = "the entry"
+		}
+		// By itself "exit 1" reads as the end of this command.
+		if code, ok := strings.CutPrefix(why, "exit "); ok {
+			why = "its service ended with exit code " + code
+		} else if sig, ok := strings.CutPrefix(why, "signal "); ok {
+			why = "its service was ended by the signal " + sig
+		}
+		who[i] = name + " (" + why + ")"
+	}
+	return "nestbox is installed. Not online: " + strings.Join(who, ", ") + "."
 }
