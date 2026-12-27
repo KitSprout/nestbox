@@ -224,12 +224,19 @@ func (m *Module) endOpts() {
 // still runs the plugin of the version before; 0 when it does not. One known
 // to run this version's plugin does not, whatever its start says: the system
 // may give a start too early (on Linux by up to a second, by more once the
-// clock was set forward). Any other is one of the version before when it
-// started before the update.
+// clock was set forward). One known to run another version's plugin does, also
+// when it started after the update: the keeper starts services by the launch
+// specs it holds until this version's can be built. That counts for one
+// restart, since a spec that is never built would bring the same plugin back
+// each time. Any other is one of the version before when it started before the
+// update.
 func (m *Module) staleService(folder string) int {
 	s, ok := m.c.Facts().Service(folder)
-	if ok && s.State == ipc.StateRunning && !s.Start.IsZero() && s.Start.Before(m.st.UpdatedAt) &&
-		m.servicePlugin(folder) != m.c.Version() {
+	runs := m.servicePlugin(folder)
+	if !ok || s.State != ipc.StateRunning || s.Start.IsZero() || runs == m.c.Version() {
+		return 0
+	}
+	if pid := m.ordered[folder]; s.Start.Before(m.st.UpdatedAt) || runs != "" && (pid == 0 || pid == s.PID) {
 		return s.PID
 	}
 	return 0
