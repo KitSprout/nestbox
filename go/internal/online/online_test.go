@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
@@ -158,10 +159,10 @@ func TestAFailedHeartbeatFollowedByGoodOnesNeitherTakesTheFolderDownNorRestartsI
 	}
 	now := f.h.Clock.Now()
 	log := stamp(now.Add(-100*time.Second), "DEBUG", "spawned") +
-		stamp(now.Add(-30*time.Second), "ERROR", patHeartFailed+": ECONNRESET") +
-		stamp(now.Add(-10*time.Second), "ERROR", patHeartFailed+": ECONNRESET")
+		stamp(now.Add(-30*time.Second), "ERROR", claudetext.PatHeartFailed+": ECONNRESET") +
+		stamp(now.Add(-10*time.Second), "ERROR", claudetext.PatHeartFailed+": ECONNRESET")
 	for i := 0; i < 20; i++ {
-		log += stamp(f.h.Clock.Now(), "DEBUG", patHeartbeat)
+		log += stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatHeartbeat)
 		if err := os.WriteFile(session, []byte(log), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -353,12 +354,12 @@ func TestALongNetworkLossStopsEveryServiceBeforeClaudeCodeGivesUpAndStartsItOnce
 	if p := f.service("a"); p.State != ipc.StateRunning {
 		t.Fatalf("no trial start: %+v", p)
 	}
-	f.h.Keeper.Exit("a", exitCannotRegister)
+	f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 	f.h.Settle()
 	if p := f.service("a"); p.State != ipc.StateHeld {
 		t.Fatalf("not held again after the trial: %+v", p)
 	}
-	f.h.Keeper.Exit(core.EntryFolder, exitCannotRegister)
+	f.h.Keeper.Exit(core.EntryFolder, claudetext.ExitCannotRegister)
 	f.h.Advance(minutes(3))
 	f.wantState("a", StateDown, reasonUnreachable)
 	if ev := f.open(codeFolderDown.Name(), "a"); len(ev) != 1 || ev[0].Fields["reason"] != reasonUnreachable ||
@@ -451,9 +452,9 @@ func TestTheTimeCutOffIsTakenFromTheServicesDebugLog(t *testing.T) {
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
 	now := f.h.Clock.Now()
-	os.WriteFile(log, []byte(stamp(now.Add(-9*time.Minute), "DEBUG", patWatch+"connected -> backoff after network")+
-		stamp(now.Add(-9*time.Minute), "DEBUG", patServiceFailed+" for sessionId=x: connect ECONNREFUSED")+
-		stamp(now.Add(-time.Minute), "DEBUG", patServiceFailed+" for sessionId=x: connect ECONNREFUSED")), 0o600)
+	os.WriteFile(log, []byte(stamp(now.Add(-9*time.Minute), "DEBUG", claudetext.PatWatch+"connected -> backoff after network")+
+		stamp(now.Add(-9*time.Minute), "DEBUG", claudetext.PatServiceFailed+" for sessionId=x: connect ECONNREFUSED")+
+		stamp(now.Add(-time.Minute), "DEBUG", claudetext.PatServiceFailed+" for sessionId=x: connect ECONNREFUSED")), 0o600)
 	f.reconnecting("a", "") // a status line that gives no time
 	f.net.down = true
 	f.h.Advance(keyProbeInterval.Get(f.w.c.Settings()))
@@ -563,7 +564,7 @@ func TestALoginErrorIsSentOnToTheLoginOnceARunAndItsHoldShowsTheFolderNeedingAct
 	f.h.Keeper.Output("a", "Error: You must be logged in to use Remote Control.\n", "")
 	f.h.Advance(signalInterval)
 	f.h.Advance(signalInterval)
-	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0] != (core.LoginCheck{Folder: "a", Reason: NeedLogin}) {
+	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0] != (core.LoginCheck{Folder: "a", Reason: claudetext.NeedLogin}) {
 		t.Fatalf("login checks %+v", f.w.loginChecks)
 	}
 	if len(f.h.W.Holds("a")) != 0 || len(f.h.EventsOf(events.CodeFolderNeedsAction.Name())) != 0 {
@@ -571,7 +572,7 @@ func TestALoginErrorIsSentOnToTheLoginOnceARunAndItsHoldShowsTheFolderNeedingAct
 	}
 	// The login's module holds every service: the folder needs action, with
 	// no event of its own, and no run is started.
-	f.w.c.Services().Hold("a", NeedLogin)
+	f.w.c.Services().Hold("a", claudetext.NeedLogin)
 	f.h.Settle()
 	f.h.Keeper.Exit("a", 1)
 	f.h.Advance(trialStartInterval * 2)
@@ -583,7 +584,7 @@ func TestALoginErrorIsSentOnToTheLoginOnceARunAndItsHoldShowsTheFolderNeedingAct
 		t.Fatalf("events %+v", f.h.Events(true))
 	}
 	// The login is valid again: the hold ends and the folder comes online.
-	f.w.c.Services().Release("a", NeedLogin)
+	f.w.c.Services().Release("a", claudetext.NeedLogin)
 	f.h.Advance(signalInterval)
 	if f.service("a").State != ipc.StateRunning {
 		t.Fatalf("service %+v", f.service("a"))
@@ -597,7 +598,7 @@ func TestAnAccountChangeInTheOutputIsSentOnAndHoldsNothing(t *testing.T) {
 	f.h.Keeper.Output("a", "Remote Control stopped: the signed-in claude.ai account or organization changed on this machine\n", "")
 	f.h.Keeper.Exit("a", 1)
 	f.h.Settle()
-	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0].Reason != NeedAccount || len(f.h.W.Holds("a")) != 0 {
+	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0].Reason != claudetext.NeedAccount || len(f.h.W.Holds("a")) != 0 {
 		t.Fatalf("login checks %+v holds %+v", f.w.loginChecks, f.h.W.Holds("a"))
 	}
 }
@@ -672,7 +673,7 @@ func TestExit69WithTheProbeFailingIsTheNetworkNotACause(t *testing.T) {
 	f := newFixture(t, w)
 	f.net.down = true
 	f.h.Advance(keyProbeInterval.Get(f.w.c.Settings()))
-	f.h.Keeper.Exit("a", exitCannotRegister)
+	f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 	f.h.Settle()
 	if len(f.h.W.Holds("a")) != 0 {
 		t.Fatalf("held: %+v", f.h.W.Holds("a"))
@@ -772,13 +773,13 @@ func TestARegistrationAsADifferentComputerIsAnEventAndNoRestart(t *testing.T) {
 	f := newFixture(t, nil)
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_1")), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatRegistered+"env_1")), 0o600)
 	f.h.Advance(signalInterval)
 	f.wantState("a", StateOnline, "")
 	f.h.Keeper.Exit("a", 0)
 	f.h.Settle()
 	pid := f.service("a").PID
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_2")), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatRegistered+"env_2")), 0o600)
 	f.h.Advance(signalInterval)
 	if ev := f.open(codeFolderNewComputer.Name(), "a"); len(ev) != 1 || ev[0].Fields["environment_id"] != "env_2" {
 		t.Fatalf("events %+v", ev)
@@ -795,11 +796,11 @@ func TestNewComputerClearsWhenItsEventIsAcknowledged(t *testing.T) {
 	f := newFixture(t, nil)
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_1")), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatRegistered+"env_1")), 0o600)
 	f.h.Advance(signalInterval)
 	f.h.Keeper.Exit("a", 0)
 	f.h.Settle()
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_2")), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatRegistered+"env_2")), 0o600)
 	f.h.Advance(signalInterval)
 	ev := f.open(codeFolderNewComputer.Name(), "a")
 	if len(ev) != 1 || !f.m.state("a").newComputer {
@@ -1253,10 +1254,10 @@ func TestThe401LineOfARegisteredServiceAsksForALoginRead(t *testing.T) {
 	f.online("a")
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "ERROR", patAuthFailed)), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "ERROR", claudetext.PatAuthFailed)), 0o600)
 	f.h.Advance(signalInterval)
 	f.h.Advance(signalInterval)
-	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0] != (core.LoginCheck{Folder: "a", Reason: NeedLogin}) {
+	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0] != (core.LoginCheck{Folder: "a", Reason: claudetext.NeedLogin}) {
 		t.Fatalf("login checks %+v", f.w.loginChecks)
 	}
 }
@@ -1270,10 +1271,10 @@ func TestThe401LineOfAServiceThatEndedAsksForALoginRead(t *testing.T) {
 	f.online("a")
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "ERROR", patAuthFailed)), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "ERROR", claudetext.PatAuthFailed)), 0o600)
 	f.h.Keeper.Exit("a", 1)
 	f.h.Settle()
-	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0] != (core.LoginCheck{Folder: "a", Reason: NeedLogin}) {
+	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0] != (core.LoginCheck{Folder: "a", Reason: claudetext.NeedLogin}) {
 		t.Fatalf("login checks %+v", f.w.loginChecks)
 	}
 }
@@ -1336,7 +1337,7 @@ func TestAFolderClaudeCodeStillHoldsAsServedIsStartingThroughItsRefusedRuns(t *t
 		f.h.Keeper.Output("a", alreadyServed, "")
 		f.h.Advance(signalInterval)
 		f.wantState("a", StateStarting, reasonAlreadyServed)
-		f.h.Keeper.Exit("a", exitCannotRegister)
+		f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 		f.h.Settle()
 		f.wantState("a", StateStarting, reasonAlreadyServed)
 	}
@@ -1351,7 +1352,7 @@ func TestARunThatEndsForAnotherCauseIsNoLongerCalledAlreadyServed(t *testing.T) 
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.h.Keeper.Output("a", alreadyServed, "")
-	f.h.Keeper.Exit("a", exitCannotRegister)
+	f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 	f.h.Settle()
 	f.h.Advance(signalInterval)
 	f.wantState("a", StateStarting, reasonAlreadyServed)
@@ -1368,7 +1369,7 @@ func TestARunRefusedAsAlreadyServedIsNotHeldForAVariable(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, &world{env: []string{"ANTHROPIC_API_KEY=x"}})
 	f.h.Keeper.Output("a", alreadyServed, "")
-	f.h.Keeper.Exit("a", exitCannotRegister)
+	f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 	f.h.Settle()
 	if h := f.h.W.Holds("a"); len(h) != 0 {
 		t.Fatalf("held: %+v", h)
@@ -1382,7 +1383,7 @@ func TestARunThatHangsAfterARefusedOneIsDownAndRestarted(t *testing.T) {
 	f := newFixture(t, nil)
 	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
 	f.h.Keeper.Output("a", alreadyServed, "")
-	f.h.Keeper.Exit("a", exitCannotRegister)
+	f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 	f.h.Settle()
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start.Add(time.Second), "DEBUG", "starting")), 0o600)
 	f.h.Advance(api.OnlineWait + signalInterval)
@@ -1398,7 +1399,7 @@ func TestAFolderRefusedForLongIsNoLongerWaitedFor(t *testing.T) {
 	for range int(api.ServedMax/signalInterval) + 2 {
 		f.h.Keeper.Output("a", alreadyServed, "")
 		f.h.Advance(signalInterval)
-		f.h.Keeper.Exit("a", exitCannotRegister)
+		f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 		f.h.Settle()
 	}
 	if v := f.verdict("a"); v.Reason == reasonAlreadyServed {
@@ -1417,7 +1418,7 @@ func TestAFolderWaitingForClaudeCodeToLetItGoIsNotToldAsDown(t *testing.T) {
 	for range int(5*time.Minute/signalInterval) + 1 {
 		f.h.Keeper.Output("a", alreadyServed, "")
 		f.h.Advance(signalInterval)
-		f.h.Keeper.Exit("a", exitCannotRegister)
+		f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 		f.h.Settle()
 	}
 	if ev := f.open(codeFolderDown.Name(), "a"); len(ev) != 0 {
@@ -1428,7 +1429,7 @@ func TestAFolderWaitingForClaudeCodeToLetItGoIsNotToldAsDown(t *testing.T) {
 func TestBothWordingsOfTheRefusalAreRead(t *testing.T) {
 	t.Parallel()
 	for _, by := range []string{"a terminal `claude remote-control`", "another Claude Code"} {
-		if servedLine([]byte("Error: This folder is already served by "+by+" on this device. Stop it first.\nExiting in about 53 seconds.\n")) == "" {
+		if claudetext.ServedLine([]byte("Error: This folder is already served by "+by+" on this device. Stop it first.\nExiting in about 53 seconds.\n")) == "" {
 			t.Errorf("not read: %s", by)
 		}
 	}

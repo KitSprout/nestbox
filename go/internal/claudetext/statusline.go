@@ -1,4 +1,4 @@
-package online
+package claudetext
 
 import (
 	"regexp"
@@ -239,15 +239,15 @@ var reasonPhrases = []struct{ phrase, reason string }{
 // about a minute, exit 69.
 const phraseServed = "This folder is already served by "
 
-// servedLine is the line by which Claude Code refused a run that has not
+// ServedLine is the line by which Claude Code refused a run that has not
 // registered, as the folder is held as served; "" when it did not.
-func servedLine(output []byte) string {
-	if connectedOnce(output) {
+func ServedLine(output []byte) string {
+	if ConnectedOnce(output) {
 		return ""
 	}
 	for _, l := range strings.Split(string(StripANSI(output)), "\n") {
 		if strings.Contains(l, phraseServed) {
-			return lastLine([]byte(l))
+			return LastLine([]byte(l))
 		}
 	}
 	return ""
@@ -264,13 +264,13 @@ func reasonOf(line string) string {
 	return ""
 }
 
-// reasonOfMessage reads a reason from a message of the service's own debug
+// ReasonOfMessage reads a reason from a message of the service's own debug
 // log: only when the message is the reason's text, or "Error: " and the text
 // (the form the service prints it in, a captured run). No real
 // debug log of 2.1.328 holds one (the trust refusal of
 // a captured run went to the output only), so the match stays
 // this narrow.
-func reasonOfMessage(msg string) string {
+func ReasonOfMessage(msg string) string {
 	msg = strings.TrimPrefix(msg, "Error: ")
 	for _, p := range reasonPhrases {
 		if strings.HasPrefix(msg, p.phrase) {
@@ -297,4 +297,32 @@ func DetectReason(output []byte) string {
 		}
 	}
 	return reason
+}
+
+// outputLineMax bounds the line of a service's output an event quotes.
+const outputLineMax = 300
+
+// LastLine is the last line of a run's output that holds text, without
+// terminal codes, as an event quotes it; "" when none.
+func LastLine(output []byte) string {
+	lines := strings.Split(string(StripANSI(output)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.Join(strings.Fields(lines[i]), " "); l != "" {
+			if r := []rune(l); len(r) > outputLineMax {
+				l = string(r[:outputLineMax-1]) + "…"
+			}
+			return l
+		}
+	}
+	return ""
+}
+
+// ConnectedOnce reports whether the run printed a connected status line.
+func ConnectedOnce(output []byte) bool {
+	for _, l := range StatusLines(output) {
+		if l.Kind == KindConnected {
+			return true
+		}
+	}
+	return false
 }

@@ -45,11 +45,11 @@ var defaultTable = &packageTable{rows: []tableRow{
 	{layer: "foundation 1", kind: kindFoundation, level: 1, mayImport: "none of the module", pkgs: pkgs(
 		"clock", "layout", "decl", "ipc", "api", "schedule")},
 	{layer: "foundation 2", kind: kindFoundation, level: 2, mayImport: "foundation 1", pkgs: pkgs(
-		"logx", "docgen")},
+		"logx", "docgen", "claudetext")},
 	{layer: "foundation 3", kind: kindFoundation, level: 3, mayImport: "foundation 1-2", pkgs: pkgs(
 		"fsx", "proc")},
 	{layer: "foundation 4", kind: kindFoundation, level: 4, mayImport: "foundation 1-3", pkgs: pkgs(
-		"settings", "store", "ccsettings", "sysservice", "sysinfo", "claudecli", planned("claudetext"),
+		"settings", "store", "ccsettings", "sysservice", "sysinfo", "claudecli",
 		"textfmt", "releases", "download", "switchlog")},
 	{layer: "foundation 5", kind: kindFoundation, level: 5, mayImport: "foundation 1-4", pkgs: pkgs(
 		"events", planned("claudecheck"), "manifest")},
