@@ -74,6 +74,9 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 			t.Errorf("%s: exit %d, nothing sent: %s%s", c.args, code, out, errOut)
 			continue
 		}
+		if len(reqs) == 2 && c.op == coredecl.OpUpdateNw && reqs[1].Op == selfupdate.OpUpdateFollow {
+			reqs = reqs[:1] // the command then stays with the update
+		}
 		if len(reqs) != 1 || reqs[0].Op != c.op {
 			t.Errorf("%s: sent %v, want one %s", c.args, reqs, c.op)
 			continue
