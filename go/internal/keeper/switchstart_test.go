@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -16,6 +19,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/proc"
 	"nestbox/internal/switching"
 )
 
@@ -657,6 +661,160 @@ func TestTheServicesStartWhileTheDataCannotBePutBack(t *testing.T) {
 	if now := h.waitState("a", ipc.StateRunning); now.PID != st.Services["a"].PID || !alive(now) {
 		t.Errorf("service a runs as %+v, was %+v", now, st.Services["a"])
 	}
+}
+
+// Both platforms' samples of the state file of a later version's keeper, the
+// same byte for byte in the tests of the version that writes them.
+func TestTheProcessesOfALaterKeeperAreRead(t *testing.T) {
+	for name, run := range map[string]string{"keeper.json": "1803996607.104233", "keeper-linux.json": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2291"} {
+		b, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st otherKeeperState
+		if err := json.Unmarshal(b, &st); err != nil {
+			t.Fatal(err)
+		}
+		if len(st.Processes) != 4 || st.Processes[0].PID != 813 || st.Processes[0].PGID != 812 || st.Processes[0].Run != run || st.Processes[3].PID != 822 {
+			t.Errorf("%s: %+v", name, st.Processes)
+		}
+	}
+}
+
+// watchedKills is the process table that tells each signal before it is sent.
+type watchedKills struct {
+	proc.Proc
+	told func(target int, group bool)
+}
+
+func (w watchedKills) KillGroup(pgid int, sig syscall.Signal) error {
+	w.told(pgid, true)
+	return w.Proc.KillGroup(pgid, sig)
+}
+
+func (w watchedKills) Signal(pid int, sig syscall.Signal) error {
+	w.told(pid, false)
+	return w.Proc.Signal(pid, sig)
+}
+
+// What the killed keeper of the version switched to left running ends before
+// the data is taken back from it: what its state file names by pid and start,
+// each with its group, but for one in this keeper's own group, and nothing
+// else. A switch that was cut off earlier had no such keeper.
+func TestWhatALaterKeeperLeftEndsBeforeTheDataIsPutBack(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, stage string
+		ends        bool
+		spoil       string
+	}{
+		{"keeper", switching.StageKeeper, true, ""},
+		{"start", switching.StageStart, true, ""},
+		{"convert", switching.StageConvert, false, ""},
+		{"no such field", switching.StageStart, false, `{"schema": 2}`},
+		{"unreadable", switching.StageStart, false, "{"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			l := switchLayout(t)
+			want := dataNow(t, l)
+			cutAt(t, l, c.stage)
+			service, other, unnamed := detached(t), detached(t), detached(t)
+			warden := detachedHere(t)
+			var state map[string]any
+			if err := json.Unmarshal(sampleKeeper(t), &state); err != nil {
+				t.Fatal(err)
+			}
+			type entry map[string]any
+			state["processes"] = []entry{
+				{"pid": warden.PID, "run": warden.Run, "pgid": warden.PGID},
+				{"pid": 1 << 30, "run": service.Run, "pgid": 1 << 30},
+				{"pid": other.PID, "run": other.Run + "0", "pgid": other.PGID},
+				{"pid": unnamed.PID, "pgid": unnamed.PGID},
+				{"pid": os.Getpid(), "run": warden.Run, "pgid": warden.PGID},
+				{"pid": service.PID, "run": service.Run, "pgid": service.PGID},
+			}
+			b, _ := json.Marshal(state)
+			if c.spoil != "" {
+				b = []byte(c.spoil)
+			}
+			mustPut(t, filepath.Join(filepath.Dir(l.KeeperState()), "keeper.json"), string(b))
+			d := gone(t)
+			writeJournal(t, l, c.stage, func(j *switching.Journal) { j.Driver = d })
+			var mu sync.Mutex
+			sent := map[int]bool{}
+			h := startHarnessWith(t, l, func(cfg *Config) {
+				cfg.Version, cfg.WardenExe = oldVersion, l.NestboxExe(oldVersion)
+				cfg.Procs = watchedKills{sysProcs, func(target int, group bool) {
+					mu.Lock()
+					defer mu.Unlock()
+					sent[target] = group
+					if _, err := os.Stat(filepath.Join(l.BackupSet(setID), switching.ListName)); err != nil {
+						t.Errorf("%d is ended after the set was taken: %v", target, err)
+					}
+				}}
+			})
+			h.hello()
+			checkResult(t, l, switching.OutcomeReturned, c.stage, switching.CodeCutOff, "")
+			checkData(t, l, want)
+			mu.Lock()
+			got := fmt.Sprint(sent)
+			mu.Unlock()
+			wanted := map[int]bool{}
+			if c.ends {
+				wanted = map[int]bool{warden.PID: false, service.PGID: true}
+			}
+			if got != fmt.Sprint(wanted) {
+				t.Errorf("signals to %s, want %v", got, wanted)
+			}
+			for what, p := range map[string]proc.Info{"the service": service, "the warden": warden} {
+				if now, err := sysProcs.Get(p.PID); (err != nil || now.Ended || now.Run != p.Run) != c.ends {
+					t.Errorf("%s: %+v, %v; want ended %v", what, now, err, c.ends)
+				}
+			}
+			for what, p := range map[string]proc.Info{"one with another start": other, "one without a start": unnamed} {
+				if now, err := sysProcs.Get(p.PID); err != nil || now.Run != p.Run {
+					t.Errorf("%s was ended: %+v, %v", what, now, err)
+				}
+			}
+		})
+	}
+}
+
+func sampleKeeper(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "keeper-linux.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// detachedHere is detached in this process's own group, as a warden is in its
+// keeper's.
+func detachedHere(t *testing.T) proc.Info {
+	t.Helper()
+	out, err := exec.Command("sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := sysProcs.Get(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if now, err := sysProcs.Get(pid); err == nil && now.Run == info.Run {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	if info.PGID != syscall.Getpgrp() {
+		t.Fatalf("process group %d is not this one's", info.PGID)
+	}
+	return info
 }
 
 // Also where nothing was converted, a command of the driver that is gone ends

@@ -2,14 +2,20 @@ package keeper
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
+	"nestbox/internal/proc"
 	"nestbox/internal/switching"
 )
 
@@ -82,6 +88,11 @@ func startStage(stage string) bool {
 func (k *keeper) cutOff(j *switching.Journal) func(context.Context) switchEnd {
 	return func(ctx context.Context) switchEnd {
 		k.writeDriver(j)
+		if startStage(j.Stage) {
+			if k.untilDone(ctx, j, k.endOtherKeepers) != nil {
+				return switchStopped
+			}
+		}
 		return k.switchBack(ctx, j, &stageError{code: switching.CodeCutOff})
 	}
 }
@@ -126,6 +137,68 @@ func (k *keeper) carryOn(j *switching.Journal, handedOn bool) func(context.Conte
 		}
 		return end
 	}
+}
+
+// otherKeeperState is what this version reads of run/keeper.json, the state
+// file of later versions' keepers: the processes that keeper runs, its warden
+// and the services.
+type otherKeeperState struct {
+	Processes []struct {
+		PID  int    `json:"pid"`
+		Run  string `json:"run"`
+		PGID int    `json:"pgid"`
+	} `json:"processes"`
+}
+
+// endOtherKeepers ends what a later version's keeper that is gone left
+// running, before its data is taken back: each process that the pid and the
+// name of the start both still name, with its group where leftoverTarget
+// allows it (the warden is in the keeper's group, which this process may have
+// kept). It returns once they are gone. Without the file nothing is ended.
+func (k *keeper) endOtherKeepers() error {
+	path := filepath.Join(filepath.Dir(k.cfg.Layout.KeeperState()), "keeper.json")
+	b, ok, err := fsx.ReadIfExists(path)
+	if !ok && err == nil {
+		return nil
+	}
+	var st otherKeeperState
+	if err == nil {
+		err = json.Unmarshal(b, &st)
+	}
+	if err != nil {
+		k.log.WarnErr("keeper.leftover", logx.Code(err, "state_unreadable"), "The state file of a later version's keeper is unreadable; nothing it names is ended.")
+		return nil
+	}
+	var left []error
+	for _, p := range st.Processes {
+		still := func() (proc.Info, bool) {
+			live, err := k.procs.Get(p.PID)
+			return live, err == nil && !live.Ended && p.Run != "" && live.Run == p.Run
+		}
+		r := ProcRef{PID: p.PID, PGID: p.PGID}
+		if !leftoverCandidate(r) || p.PID == os.Getpid() {
+			continue
+		}
+		live, ok := still()
+		if !ok {
+			continue
+		}
+		target, group := leftoverTarget(r, live, syscall.Getpgrp())
+		k.log.Info("keeper.leftover", "Ending a process left by a later version's keeper.", "pid", p.PID, "with_group", group)
+		if group {
+			_ = k.procs.KillGroup(target, syscall.SIGKILL)
+			waitGroupGone(k.os, target, groupGoneWait)
+		} else {
+			_ = k.procs.Signal(target, syscall.SIGKILL)
+		}
+		for deadline := k.os.Now().Add(groupGoneWait); ok && k.os.Now().Before(deadline); _, ok = still() {
+			sleepOS(k.os, osPoll)
+		}
+		if ok {
+			left = append(left, fmt.Errorf("process %d of a later version's keeper does not end", p.PID))
+		}
+	}
+	return logx.Code(errors.Join(left...), "leftover_runs")
 }
 
 // onTrial says whether the state holds a trial of a new warden, or this
