@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
 )
 
@@ -401,7 +402,7 @@ func TestASystemServiceThatCameUpMeanwhileIsStoppedForTheSwitch(t *testing.T) {
 	m := placed(t, layout.Linux)
 	m.converts(targetFails)
 	m.sh.loaded = false
-	m.cfg.StopWait = stopPoll
+	m.cfg.StopWait = stopping.Poll
 	m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) { m.sh.loaded = true; return nil, nil }
 	_, err := m.change()
 	if e := switchError(t, err); e.Stage != switchlog.StageConvert || !e.Runs {

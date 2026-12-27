@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/textfmt"
 )
@@ -237,7 +238,7 @@ func (st *state) up(ctx context.Context) (bool, error) {
 	if on {
 		return true, nil
 	}
-	return st.keeperRuns()
+	return stopping.KeeperRuns(st.cfg.Layout)
 }
 
 // dataOlder says whether the stored data is of an earlier form that this program
@@ -757,15 +758,15 @@ func (st *state) stopService(ctx context.Context) (ran bool, err error) {
 	st.wasUp = st.wasUp || ran
 	ps := st.keeperProcs()
 	if ran || st.registered() && !st.cfg.Platform.Supervised() {
-		st.stopping = &ps
+		st.stopsYet = &ps
 		if err := st.cfg.Platform.Stop(ctx); err != nil {
 			return ran, err
 		}
 	}
-	if err := st.waitStopped(ctx, ps); err != nil {
+	if err := st.ending().Wait(ctx, ps); err != nil {
 		return ran, err
 	}
-	st.stopping = nil
+	st.stopsYet = nil
 	return ran, nil
 }
 
@@ -781,9 +782,9 @@ const (
 // nothing.
 func (st *state) startUp(ctx context.Context) error {
 	ctx = context.WithoutCancel(ctx)
-	if ps := st.stopping; ps != nil {
-		st.stopping = nil
-		if err := st.waitStopped(ctx, *ps); err != nil {
+	if ps := st.stopsYet; ps != nil {
+		st.stopsYet = nil
+		if err := st.ending().Wait(ctx, *ps); err != nil {
 			st.cfg.Log.WarnErr("switch.stop", logx.Code(err, "still_running"), "the system service is started although not everything of it has ended")
 		}
 	}

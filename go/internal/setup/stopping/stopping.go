@@ -1,9 +1,12 @@
-package setup
+// Package stopping says what of an install still runs and waits for its end,
+// before the files that its processes write are changed or deleted.
+package stopping
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -13,17 +16,30 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 )
 
-// Waits of uninstall's stop. The keeper's own stop waits up to 15 seconds
+// Waits of the stop. The keeper's own stop waits up to 15 seconds
 // for the services before it kills them, and the service manager kills the
 // keeper 30 seconds after asking it to stop; stopWait is above both.
 const (
 	stopWait  = 45 * time.Second
-	stopPoll  = 100 * time.Millisecond
 	stopQuiet = time.Second // a wait longer than this is announced
 )
+
+// Poll is the time between two looks at what still runs.
+const Poll = 100 * time.Millisecond
+
+// Install is one install whose end is waited for.
+type Install struct {
+	Layout layout.Layout
+	// Service says whether the service manager has the system service.
+	Service func(context.Context) (bool, error)
+	Procs   proc.Proc
+	Limit   time.Duration // 0: stopWait
+	Warn    io.Writer     // is told of a wait that takes longer than a moment
+}
 
 // ProcRef is one process the keeper started, as its state names it. Run names
 // its start and decides where it is known; the time of the start can move with
@@ -51,44 +67,46 @@ type KeeperProcs struct {
 	Services map[string]ProcRef
 }
 
-// keeperProcs reads them; without a state that can be read there are none:
-// the keeper's lock and the service manager are still waited for.
-func (st *state) keeperProcs() KeeperProcs {
-	if st.cfg.KeeperProcs == nil {
-		return KeeperProcs{}
+// KeeperRuns says whether a keeper of the install at lay runs, whoever started
+// it.
+func KeeperRuns(lay layout.Layout) (bool, error) {
+	release, err := fsx.TryLock(lay.KeeperLock())
+	if errors.Is(err, fsx.ErrLocked) {
+		return true, nil
 	}
-	return st.cfg.KeeperProcs()
+	if err != nil {
+		return false, err
+	}
+	release()
+	return false, nil
 }
 
-// stillRunning names what of this install still runs: the system service
+// StillRunning names what of this install still runs: the system service
 // while the service manager has it, the keeper while it holds its lock, the
 // warden, and each folder whose service's process group has a process left.
-func (st *state) stillRunning(ctx context.Context, ps KeeperProcs) ([]string, error) {
+func (in Install) StillRunning(ctx context.Context, ps KeeperProcs) ([]string, error) {
 	var left []string
-	running, err := st.cfg.Platform.Running(ctx)
+	running, err := in.Service(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if running {
 		left = append(left, "nestbox's system service")
 	}
-	release, err := fsx.TryLock(st.cfg.Layout.KeeperLock())
-	switch {
-	case errors.Is(err, fsx.ErrLocked):
-		left = append(left, "the keeper")
-	case err != nil:
+	keeper, err := KeeperRuns(in.Layout)
+	if err != nil {
 		return nil, err
-	default:
-		release()
 	}
-	procs := st.procs()
-	if w := ps.Warden; w != nil && w.alive(procs) {
+	if keeper {
+		left = append(left, "the keeper")
+	}
+	if w := ps.Warden; w != nil && w.alive(in.Procs) {
 		left = append(left, fmt.Sprintf("the warden (pid %d)", w.PID))
 	}
 	if len(ps.Services) == 0 {
 		return left, nil
 	}
-	all, err := procs.List()
+	all, err := in.Procs.List()
 	if err != nil {
 		return nil, err
 	}
@@ -153,12 +171,12 @@ func joinInts(ns []int) string {
 	return strings.Join(s, ", ")
 }
 
-// waitStopped waits until nothing of this install runs, up to the stop
+// Wait waits until nothing of this install runs, up to the stop
 // limit, polling on the real clock: what it waits for is the operating
 // system. A wait longer than a moment says so in one line. Past the limit it
 // returns an error that names what still runs.
-func (st *state) waitStopped(ctx context.Context, ps KeeperProcs) error {
-	limit := st.cfg.StopWait
+func (in Install) Wait(ctx context.Context, ps KeeperProcs) error {
+	limit := in.Limit
 	if limit <= 0 {
 		limit = stopWait
 	}
@@ -166,7 +184,7 @@ func (st *state) waitStopped(ctx context.Context, ps KeeperProcs) error {
 	start := rc.Now()
 	told := false
 	for {
-		left, err := st.stillRunning(ctx, ps)
+		left, err := in.StillRunning(ctx, ps)
 		if err != nil {
 			return err
 		}
@@ -175,20 +193,28 @@ func (st *state) waitStopped(ctx context.Context, ps KeeperProcs) error {
 		}
 		waited := rc.Now().Sub(start)
 		if waited >= limit {
-			return fmt.Errorf("after %s these still run: %s", seconds(limit), andList(left))
+			return fmt.Errorf("after %s these still run: %s", Seconds(limit), AndList(left))
 		}
 		if !told && waited >= stopQuiet {
-			fmt.Fprintf(st.warn, "Waiting for nestbox's services to stop (up to %s).\n", seconds(limit))
+			fmt.Fprintf(in.Warn, "Waiting for nestbox's services to stop (up to %s).\n", Seconds(limit))
 			told = true
 		}
-		if err := clock.Sleep(ctx, rc, stopPoll); err != nil {
+		if err := clock.Sleep(ctx, rc, Poll); err != nil {
 			return err
 		}
 	}
 }
 
-// seconds writes a wait as a person reads it: "45 seconds".
-func seconds(d time.Duration) string {
+// AndList joins items as a sentence does: "a", "a and b", "a, b and c".
+func AndList(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+// Seconds writes a wait as a person reads it: "45 seconds".
+func Seconds(d time.Duration) string {
 	n := int(d.Round(time.Second) / time.Second)
 	if n == 1 {
 		return "1 second"

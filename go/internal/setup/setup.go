@@ -35,6 +35,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
@@ -156,13 +157,13 @@ type Config struct {
 	CheckExtensions func(ctx context.Context) ([]switchlog.Extension, error)
 
 	// KeeperProcs reads which processes the keeper's state names; nil: none.
-	KeeperProcs func() KeeperProcs
+	KeeperProcs func() stopping.KeeperProcs
 	// Procs is the process table install and uninstall read to see that this
 	// install's warden and services have ended, and who drives a switch of
 	// versions; nil: the system's.
 	Procs proc.Proc
 	// StopWait is how long they wait for the system service and this
-	// install's processes to end; 0: stopWait.
+	// install's processes to end; 0: the package stopping's own limit.
 	StopWait time.Duration
 
 	// afterPurge runs right after uninstall deleted the data location: a
@@ -190,9 +191,9 @@ type state struct {
 	// wasUp: nestbox ran when install came, or an install that was killed had
 	// stopped it (leftDown), so it runs again whatever comes of this one.
 	wasUp, leftDown bool
-	// stopping are the processes of a stop that was asked for and whose end was
+	// stopsYet are the processes of a stop that was asked for and whose end was
 	// not seen.
-	stopping *KeeperProcs
+	stopsYet *stopping.KeeperProcs
 	// pending is the switch that the keeper goes on with once the step of the
 	// system service has started it.
 	pending string

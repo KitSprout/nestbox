@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/fsx"
 	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
@@ -147,7 +148,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 			failed = append(failed, a.text)
 			if i == 0 {
 				// A failed removal may still have stopped everything.
-				left, lerr := st.stillRunning(ctx, st.keeperProcs())
+				left, lerr := st.ending().StillRunning(ctx, st.keeperProcs())
 				stopped = lerr == nil && len(left) == 0
 			}
 		}
@@ -200,7 +201,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		if err := cfg.Platform.Remove(ctx); err != nil {
 			return err
 		}
-		return st.waitStopped(ctx, ps)
+		return st.ending().Wait(ctx, ps)
 	})
 	if sc := lay.Shortcut(); fsx.ShortcutState(sc, lay.Bin()) == fsx.ShortcutOurs {
 		removes = append(removes, "the nestbox command")
@@ -310,7 +311,7 @@ func uninstallSentence(services int, removes []string, bootOff bool, deletes str
 	if services == 1 {
 		stops = "stops 1 service"
 	}
-	parts := []string{stops, "removes " + andList(removes)}
+	parts := []string{stops, "removes " + stopping.AndList(removes)}
 	if bootOff {
 		parts = append(parts, "turns off start at boot (asks for the administrator password)")
 	}
@@ -323,14 +324,6 @@ func uninstallSentence(services int, removes []string, bootOff bool, deletes str
 		return head + parts[0] + " and " + parts[1] + "."
 	}
 	return head + strings.Join(parts[:len(parts)-1], ", ") + ", and " + parts[len(parts)-1] + "."
-}
-
-// andList joins items as a sentence does: "a", "a and b", "a, b and c".
-func andList(items []string) string {
-	if len(items) < 2 {
-		return strings.Join(items, "")
-	}
-	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
 func mustList(ctx context.Context, r records, prefix string) map[string]string {

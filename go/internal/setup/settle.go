@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"nestbox/internal/clock"
-	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
 )
 
@@ -20,17 +20,19 @@ func (st *state) procs() proc.Proc {
 	return proc.System()
 }
 
-// keeperRuns says whether a keeper of this install runs, whoever started it.
-func (st *state) keeperRuns() (bool, error) {
-	release, err := fsx.TryLock(st.cfg.Layout.KeeperLock())
-	if errors.Is(err, fsx.ErrLocked) {
-		return true, nil
+// ending is this install as its end is waited for.
+func (st *state) ending() stopping.Install {
+	return stopping.Install{Layout: st.cfg.Layout, Service: st.cfg.Platform.Running, Procs: st.procs(), Limit: st.cfg.StopWait, Warn: st.warn}
+}
+
+// keeperProcs reads which processes the keeper's state names; without a state
+// that can be read there are none: the keeper's lock and the service manager are
+// still waited for.
+func (st *state) keeperProcs() stopping.KeeperProcs {
+	if st.cfg.KeeperProcs == nil {
+		return stopping.KeeperProcs{}
 	}
-	if err != nil {
-		return false, err
-	}
-	release()
-	return false, nil
+	return st.cfg.KeeperProcs()
 }
 
 // switchRuns is a switch of versions that another process drives.
@@ -68,7 +70,7 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 	if !j.UnderWay() {
 		return nil, nil
 	}
-	keeper, err := st.keeperRuns()
+	keeper, err := stopping.KeeperRuns(lay)
 	if err != nil {
 		return nil, err
 	}

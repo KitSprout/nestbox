@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 )
 
@@ -136,15 +137,15 @@ func installSettings(lay layout.Layout) *settings.Set {
 
 // keeperProcs are the processes that the state of the keeper that bin/nestbox
 // names tells of; none where it cannot be read.
-func keeperProcs(lay layout.Layout) setup.KeeperProcs {
+func keeperProcs(lay layout.Layout) stopping.KeeperProcs {
 	st, err := keeper.ReadStateOf(lay, linkedVersion(lay))
 	if err != nil {
-		return setup.KeeperProcs{}
+		return stopping.KeeperProcs{}
 	}
-	ref := func(r keeper.ProcRef) setup.ProcRef {
-		return setup.ProcRef{PID: r.PID, PGID: r.PGID, Start: r.Start, Run: r.Run}
+	ref := func(r keeper.ProcRef) stopping.ProcRef {
+		return stopping.ProcRef{PID: r.PID, PGID: r.PGID, Start: r.Start, Run: r.Run}
 	}
-	out := setup.KeeperProcs{Services: map[string]setup.ProcRef{}}
+	out := stopping.KeeperProcs{Services: map[string]stopping.ProcRef{}}
 	if st.Warden != nil {
 		w := ref(*st.Warden)
 		out.Warden = &w
