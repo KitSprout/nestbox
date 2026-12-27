@@ -369,8 +369,9 @@ func TestTheServicesOutliveTheCommandOfASessionThatAsked(t *testing.T) {
 		byInstall(j)
 		j.Kind, j.Stage, j.AskedBy = switchlog.KindRolling, switchlog.StageKeeper, &switchlog.Asker{Type: switchlog.AskedBySession, Folder: "a"}
 	}))
+	h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h1"}) // the wait has begun: the acknowledgement comes just before
 	h.clk.Advance(switchAskerEnds - time.Millisecond)
-	h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h"}) // the keeper has seen the time pass
+	h.request(ipc.Message{Type: ipc.TypeHealth, ID: "h2"}) // the keeper has seen the time pass
 	mustAlive(t, "right after the acknowledgement", a)
 	if len(h.findRecords("keeper.stop", nil)) != 0 {
 		t.Error("the services are stopped already")
