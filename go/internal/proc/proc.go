@@ -1,6 +1,7 @@
 // Package proc reads and controls processes: who is at the other end of a
 // local socket, a process's facts and ancestors, whether one of them is
-// Claude Code, process groups and signals, running a command on a
+// Claude Code, process groups and signals, running a program to its end (Run,
+// the one runner of nestbox's outside programs), running a command on a
 // pseudo-terminal, reading the login shell's environment, and asking a new
 // terminal's shell where a command is.
 package proc
@@ -10,12 +11,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
 	"time"
+
+	"nestbox/internal/clock"
 )
 
 // Info describes one process. When its command line cannot be read (the
@@ -241,16 +243,19 @@ func LoginShellEnv(ctx context.Context, shell string) ([]string, error) {
 	if shell == "" {
 		return nil, errors.New("no login shell")
 	}
-	cmd := exec.CommandContext(ctx, shell, "-l", "-c", loginShellCommand)
-	cmd.SysProcAttr = NewGroup(nil)
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = shellOutputWait
-	out, err := cmd.Output()
-	if err != nil && !errors.Is(err, exec.ErrWaitDelay) { // the shell itself ended well
+	ran, err := Run(ctx, Command{Path: shell, Args: []string{"-l", "-c", loginShellCommand},
+		Stdout: Output{Keep: All}, OutputWait: shellOutputWait, Clock: clock.Real()})
+	if err == nil {
+		err = ran.Err() // an output still held open is no fault: the shell itself ended well
+	}
+	if err == nil && ran.Why != ByItself {
+		err = ctx.Err()
+	}
+	if err != nil {
 		return nil, fmt.Errorf("login shell %s: %w", shell, err)
 	}
 	var env []string
-	for _, e := range bytes.Split(out, []byte{0}) {
+	for _, e := range bytes.Split(ran.Stdout, []byte{0}) {
 		if i := bytes.IndexByte(e, '='); i > 0 {
 			env = append(env, string(e))
 		}
@@ -269,24 +274,26 @@ func TerminalLookPath(ctx context.Context, shell string, env []string, name stri
 	if shell == "" {
 		return "", errors.New("no shell")
 	}
-	cmd := exec.CommandContext(ctx, shell, "-l", "-i", "-c", "command -v "+name)
-	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = shellOutputWait
-	out, err := cmd.Output()
+	ran, err := Run(ctx, Command{Path: shell, Args: []string{"-l", "-i", "-c", "command -v " + name}, Env: env, Group: OwnSession,
+		Stdout: Output{Keep: All}, OutputWait: shellOutputWait, Clock: clock.Real()})
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("shell %s: %w", shell, ctx.Err())
 	}
 	// the last line that is a path to the name: startup files may print
 	// before it, paths of their own too
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(ran.Stdout)), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		if l := strings.TrimSpace(lines[i]); filepath.IsAbs(l) && filepath.Base(l) == name {
 			return l, nil
 		}
 	}
-	if err == nil {
+	switch {
+	case err != nil: // it did not start
+	case ran.Err() != nil:
+		err = ran.Err()
+	case ran.OutputErr != nil:
+		err = ran.OutputErr
+	default:
 		err = errors.New("no path was given")
 	}
 	return "", fmt.Errorf("shell %s: %w", shell, err)
