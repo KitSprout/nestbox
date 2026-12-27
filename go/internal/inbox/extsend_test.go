@@ -44,6 +44,7 @@ func (w *world) apiSend(a inbox.APISendArgs) (inbox.APISendReply, *api.Error) {
 }
 
 func TestAnExtensionSendsToTheFoldersChosenForItWithItsCredentialAndToNoOther(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{keep: true})
 	cred := w.install("backup", extension.HandlingData, "", "notes")
 	got, e := w.apiSend(inbox.APISendArgs{From: "backup", Credential: cred, Text: "backup failed", ID: "run-1"})
@@ -83,6 +84,7 @@ func TestAnExtensionSendsToTheFoldersChosenForItWithItsCredentialAndToNoOther(t 
 }
 
 func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToTakeIt(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{from = \"extension:backup\"}]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [{from = \"extension:ci\"}]\n"})
 	w.open("a", "notes", "1")
@@ -124,6 +126,7 @@ func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToT
 }
 
 func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswersThatReply(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n"})
 	w.open("a", "notes", "1")
 	cred := w.install("ci", extension.HandlingRequest, "", "notes")
@@ -185,6 +188,7 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 }
 
 func TestAnExtensionReportsToAnOpenSessionThatCalledItWhateverItsFolder(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "web", "1")
 	w.open("b", "web", "2")
@@ -204,6 +208,7 @@ func TestAnExtensionReportsToAnOpenSessionThatCalledItWhateverItsFolder(t *testi
 }
 
 func TestASessionsOwnMessageToItsFolderIsNotBroughtBackToItAndAShortAddressNamesASession(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n"})
 	w.open("a", "notes", "1")
 	w.open("b", "notes", "2")
@@ -217,6 +222,7 @@ func TestASessionsOwnMessageToItsFolderIsNotBroughtBackToItAndAShortAddressNames
 }
 
 func TestAReplyClosesWhatItAnswersUnlessAnotherSessionClaimedItAndALongReadMessageIsCounted(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -269,6 +275,7 @@ func TestAReplyClosesWhatItAnswersUnlessAnotherSessionClaimedItAndALongReadMessa
 // fields is kept as it is, or taken away whole; from a list of several
 // senders only the extension's name goes.
 func TestTheDeliveryQuestionFindsTheExtensionsItemsByTheirFrom(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{from = \"extension:ci\", when = \"start\"}]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [{from = [\"extension:ci\", \"notes\"], do = \"notice\"}]\n"})
 	ask := func(folders ...string) inbox.DeliveryReply {
@@ -288,6 +295,7 @@ func TestTheDeliveryQuestionFindsTheExtensionsItemsByTheirFrom(t *testing.T) {
 }
 
 func TestTheDeliveryQuestionSaysWhereAnExtensionsMessagesComeInAndWhatWouldChangeThat(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"direct\"]\n",
 		folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [\"messages\", {from = \"extension:ci\"}]\n"})
 	ask := func(folders ...string) inbox.DeliveryReply {

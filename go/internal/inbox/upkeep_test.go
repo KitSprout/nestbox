@@ -16,6 +16,7 @@ import (
 )
 
 func TestOneSessionClaimsAndAClaimerArchivedUnfinishedReturnsTheMessageToUnread(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("b", "notes", "2")
@@ -44,6 +45,7 @@ func TestOneSessionClaimsAndAClaimerArchivedUnfinishedReturnsTheMessageToUnread(
 }
 
 func TestAClaimerThatEndedWhileTheWardenWasDownReturnsItsClaimAtTheStart(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
@@ -57,6 +59,7 @@ func TestAClaimerThatEndedWhileTheWardenWasDownReturnsItsClaimAtTheStart(t *test
 }
 
 func TestAMessagePastItsValidityExpiresAndIsNotDelivered(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: subscribeMessages})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
@@ -71,6 +74,7 @@ func TestAMessagePastItsValidityExpiresAndIsNotDelivered(t *testing.T) {
 }
 
 func TestAMessageUnreadPastTheWarnTimeIsCountedByTargetWithoutSenderOrContentAndLeavesWhenHandled(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("s", "web", "1")
 	id := w.mustSend("s", "notes", "private words")
@@ -96,6 +100,7 @@ func TestAMessageUnreadPastTheWarnTimeIsCountedByTargetWithoutSenderOrContentAnd
 }
 
 func TestTheSweepDeletesEndedMessagesPastTheRetentionAndKeepsUnhandledOnesOfAnyAge(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("s", "web", "1")
 	old := w.mustSend("s", "notes", "old")
@@ -114,6 +119,7 @@ func TestTheSweepDeletesEndedMessagesPastTheRetentionAndKeepsUnhandledOnesOfAnyA
 }
 
 func TestAnUntargetedMessageFollowsTheFirstMatchingRuleThenTheDefaultHandlerThenTheEntry(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{rules: "[default_handler]\nuntargeted = \"web\"\n[[dispatch]]\nfrom = \"notes\"\nlabel = \"docs\"\nto = \"notes\"\n"})
 	w.open("n", "notes", "1")
 	w.open("s", "web", "1")
@@ -132,6 +138,7 @@ func TestAnUntargetedMessageFollowsTheFirstMatchingRuleThenTheDefaultHandlerThen
 }
 
 func TestARemovedFolderMarksItsMessagesSkipsItsRulesAndOpensRulesDisabled(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{rules: "[default_handler]\nuntargeted = \"web\"\n"})
 	w.open("s", "notes", "1")
 	id := w.mustSend("s", "web", "for web")
@@ -158,6 +165,7 @@ func TestARemovedFolderMarksItsMessagesSkipsItsRulesAndOpensRulesDisabled(t *tes
 }
 
 func TestAHandOverIsRecordedRestartsTheUnreadTimeAndPassesTheScope(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[folder.messaging]\nscope = \"folder\"\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
 	w.open("e", "entry", "1")
@@ -182,6 +190,7 @@ func TestAHandOverIsRecordedRestartsTheUnreadTimeAndPassesTheScope(t *testing.T)
 }
 
 func TestAnExpiredMessageCannotBeHandedOver(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
@@ -197,6 +206,7 @@ func TestAnExpiredMessageCannotBeHandedOver(t *testing.T) {
 }
 
 func TestADeletionWaitsForConfirmation(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("s", "web", "1")
 	id := w.mustSend("s", "notes", "x")
@@ -225,6 +235,7 @@ func TestADeletionWaitsForConfirmation(t *testing.T) {
 }
 
 func TestOpenActionEventsAreListedWithTheHostAsTarget(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.c.Emit(codeAction, events.Occurrence{What: "Disk is low."})
 	w.h.Settle()
@@ -241,6 +252,7 @@ func TestOpenActionEventsAreListedWithTheHostAsTarget(t *testing.T) {
 }
 
 func TestTheTimeFiltersOfTheInboxHoldForEventsToo(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.c.Emit(codeAction, events.Occurrence{What: "Disk is low."})
 	w.h.Settle()
@@ -262,6 +274,7 @@ func TestTheTimeFiltersOfTheInboxHoldForEventsToo(t *testing.T) {
 }
 
 func TestATerminalReadChangesNothingASessionsReadMarksItRead(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
@@ -276,6 +289,7 @@ func TestATerminalReadChangesNothingASessionsReadMarksItRead(t *testing.T) {
 }
 
 func TestASessionOutsideTheTargetThatReadsAMessageLeavesItUnreadForTheReceiver(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
@@ -299,6 +313,7 @@ func TestASessionOutsideTheTargetThatReadsAMessageLeavesItUnreadForTheReceiver(t
 }
 
 func TestASessionListsItsFolderByDefaultAndOthersOnRequestAsText(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
@@ -318,6 +333,7 @@ func TestASessionListsItsFolderByDefaultAndOthersOnRequestAsText(t *testing.T) {
 }
 
 func TestTheListWithAllIsCutAndTheFiltersSelect(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("s", "web", "1")
 	for i := 0; i < 3; i++ {
@@ -349,6 +365,7 @@ func TestTheListWithAllIsCutAndTheFiltersSelect(t *testing.T) {
 }
 
 func TestARuleNamingAFolderThatWasNeverAddedIsSkippedAndOpensRulesDisabled(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{rules: "[default_handler]\nuntargeted = \"ghost\"\n"})
 	w.open("s", "notes", "1")
 	ev := w.h.EventsOf("rules_disabled")
@@ -384,6 +401,7 @@ func TestARuleNamingAFolderThatWasNeverAddedIsSkippedAndOpensRulesDisabled(t *te
 // announced again; an event not yet acknowledged stays open while the rule is
 // whole, since only an acknowledgement closes it.
 func TestARuleBrokenAgainAfterItsAcknowledgedEventAndAFixIsAnnouncedAgain(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{rules: "[default_handler]\nuntargeted = \"ghost\"\n"})
 	w.open("s", "notes", "1")
 	ev := w.h.EventsOf("rules_disabled")
@@ -414,6 +432,7 @@ func TestARuleBrokenAgainAfterItsAcknowledgedEventAndAFixIsAnnouncedAgain(t *tes
 // --all lists the ended action events as it lists the ended messages; the
 // default list only the open ones.
 func TestInboxAllListsAnAcknowledgedEventTooAndTheDefaultListDoesNot(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{rules: "[default_handler]\nuntargeted = \"ghost\"\n"})
 	w.open("s", "notes", "1")
 	ev := w.h.EventsOf("rules_disabled")
@@ -441,6 +460,7 @@ func TestInboxAllListsAnAcknowledgedEventTooAndTheDefaultListDoesNot(t *testing.
 }
 
 func TestTheSessionsThatReadOrClaimedAMessageAreNamedByAddressBesideTheirIds(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
