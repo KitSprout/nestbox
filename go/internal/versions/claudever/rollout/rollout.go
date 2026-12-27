@@ -280,6 +280,13 @@ func judge(s State, f Folder, o Obs) (State, bool, []Effect) {
 	return s, false, nil
 }
 
+// Outage reports whether the switched folder being judged gets no verdict
+// because the host's network is down.
+func Outage(s State, o Obs) bool {
+	f, ok := o.folder(s.Moving)
+	return ok && !s.Over() && !s.At.IsZero() && outage(s, f, o)
+}
+
 // outage reports whether the switched folder is unreachable while no service
 // on the version before is online either: the host's network is down
 // (the probe fails), which no version can be judged by.

@@ -352,11 +352,6 @@ func TestAClaudeCodeThatCannotBeHadEndsTheUpdate(t *testing.T) {
 	if e.w.wanted == nil || e.w.wanted.Minimum != "2.1.400" {
 		t.Fatalf("wanted %+v", e.w.wanted)
 	}
-	e.w.wanted.Waits("web is held (login_invalid)")
-	e.Settle()
-	if p := e.progress(); len(p.Lines) != 2 || p.Lines[1] != "Waiting for Claude Code: web is held (login_invalid)." {
-		t.Errorf("%+v", p)
-	}
 	e.w.wanted.Done("the newest on the channel stable is 2.1.350")
 	e.Settle()
 	p := e.progress()

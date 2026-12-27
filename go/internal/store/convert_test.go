@@ -604,3 +604,75 @@ func TestSettingsWrittenBeforeTheFirstInstallStopNothing(t *testing.T) {
 		d.Close()
 	}
 }
+
+// A folder may have a name that means something in SQLite's address of a file:
+// the data location, or the one that the database's link leads to.
+func TestAFolderOfAnyNameHoldsTheDatabase(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"Disk #1", "what?", "100%41", "a b"} {
+		for _, linked := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, linked %v", name, linked), func(t *testing.T) {
+				t.Parallel()
+				e := ofForm1(t)
+				dir := filepath.Join(t.TempDir(), name)
+				if err := os.Mkdir(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				at := filepath.Join(dir, "own.db")
+				if linked {
+					if err := errors.Join(os.Rename(e.lay.DB(), at), os.Symlink(at, e.lay.DB())); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					to := filepath.Join(dir, "nestbox")
+					if err := os.Rename(e.lay.Data, to); err != nil {
+						t.Fatal(err)
+					}
+					e.lay.Data = to
+					at = e.lay.DB()
+				}
+				d := e.open(t, 1, "0.4.1")
+				if r := d.Recovery(); r.Kind != store.NotRecovered {
+					t.Errorf("recovery %+v", r)
+				}
+				exec(t, d, "INSERT INTO items_list (name) VALUES ('written')")
+				if err := d.BackupIfDue(); err != nil {
+					t.Fatal(err)
+				}
+				d.Close()
+				rows := func(tx *sql.Tx) error {
+					var n int
+					err := tx.QueryRow("SELECT count(*) FROM items_list WHERE name = 'written'").Scan(&n)
+					if err == nil && n != 1 {
+						err = fmt.Errorf("%d rows", n)
+					}
+					return err
+				}
+				if b, err := store.Snapshot(ctx, e.lay.DB(), rows); err != nil || !bytes.Equal(b, file(t, at)) {
+					t.Errorf("a snapshot: %d bytes, %v", len(b), err)
+				}
+				if c := store.NewestCopy(e.lay); c == "" {
+					t.Error("the daily copy is not found")
+				} else if _, err := store.Snapshot(ctx, c, rows); err != nil {
+					t.Errorf("the daily copy: %v", err)
+				}
+				if ro, err := store.OpenReadOnly(e.lay.DB(), 1); err != nil {
+					t.Errorf("only for reading: %v", err)
+				} else {
+					ro.Close()
+				}
+				from, err := store.Convert(ctx, e.lay.DB(), store.Conversion{Reader: 2, Version: "0.5.0", Modules: []store.Module{itemsForm2}, Step: upper})
+				if err != nil || from != 1 {
+					t.Errorf("converted from %d: %v", from, err)
+				}
+				if name, err := store.CopyNow(e.lay.DB(), e.lay.DBBackups(), e.clk, 2); err != nil || name == "" {
+					t.Errorf("a copy at once: %v", err)
+				}
+				left, err := os.ReadDir(filepath.Dir(dir))
+				if err != nil || len(left) != 1 {
+					t.Errorf("beside the folder: %v, %v", left, err)
+				}
+			})
+		}
+	}
+}

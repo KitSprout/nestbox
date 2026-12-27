@@ -1,9 +1,11 @@
-// Package oldrecords reads what install recorded while a switch of versions is
-// under way: the database may by then be in the form of another version, or
-// half way there.
+// Package oldrecords reads what install recorded where the records are only to be
+// read: while a switch of versions is under way, when the database may be in the
+// form of another version or half way there, and where a purge leaves the database
+// as it is.
 package oldrecords
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 
@@ -16,10 +18,12 @@ import (
 // reads it, else the copy of it in the backup set, "" for none. It returns nil
 // where neither can be read. done closes them.
 func Open(lay layout.Layout, reader int, set string) (db *store.DB, done func()) {
-	none := func() {}
-	if db, err := store.OpenReadOnly(lay.DB(), reader); err == nil {
-		return db, func() { db.Close() }
+	if b, err := store.Snapshot(context.Background(), lay.DB(), nil); err == nil {
+		if db, done := apart(b, reader); db != nil {
+			return db, done
+		}
 	}
+	none := func() {}
 	if switchlog.CheckSet(set) != nil {
 		return nil, none
 	}
@@ -31,25 +35,31 @@ func Open(lay layout.Layout, reader int, set string) (db *store.DB, done func())
 		if filepath.Join(lay.Data, filepath.FromSlash(f.Path)) != lay.DB() {
 			continue
 		}
-		// Read apart from the set: a reader leaves files of its own.
-		dir, err := os.MkdirTemp("", "nestbox-records-")
-		if err != nil {
-			break
-		}
-		gone := func() { os.RemoveAll(dir) }
-		copied := filepath.Join(dir, "nestbox.db")
 		b, err := os.ReadFile(filepath.Join(lay.BackupSet(set), filepath.FromSlash(f.Stored)))
-		if err == nil {
-			err = os.WriteFile(copied, b, layout.FileMode)
-		}
-		if err == nil {
-			db, err = store.OpenReadOnly(copied, reader)
-		}
 		if err != nil {
-			gone()
 			break
 		}
-		return db, func() { db.Close(); gone() }
+		return apart(b, reader)
 	}
 	return nil, none
+}
+
+// apart opens a copy of the database, which is b, in a folder of its own: a reader
+// leaves files beside what it reads.
+func apart(b []byte, reader int) (db *store.DB, done func()) {
+	none := func() {}
+	dir, err := os.MkdirTemp("", "nestbox-records-")
+	if err != nil {
+		return nil, none
+	}
+	gone := func() { os.RemoveAll(dir) }
+	path := filepath.Join(dir, "nestbox.db")
+	if err = os.WriteFile(path, b, layout.FileMode); err == nil {
+		db, err = store.OpenReadOnly(path, reader)
+	}
+	if err != nil {
+		gone()
+		return nil, none
+	}
+	return db, func() { db.Close(); gone() }
 }

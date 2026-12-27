@@ -25,6 +25,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
 
@@ -48,7 +49,8 @@ type Options struct {
 	Log     *logx.Logger // nil: no records
 	// AcceptOlder opens a database of an earlier form, to be read as it is
 	// (uninstall reads what install wrote); nothing of it is converted and no
-	// table is added. Without it such a database is an *OlderError.
+	// table is added. Without it such a database is an *OlderError. It also
+	// opens a whole database whose folder of copies cannot be used.
 	AcceptOlder bool
 	// SettingsMayPrecede: settings files alone are no sign of an earlier
 	// start, so a missing database is a loss only when copies exist. Install
@@ -172,12 +174,19 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	if o.Clock == nil {
 		o.Clock = clock.Real()
 	}
-	path, backups := lay.DB(), lay.DBBackups()
+	backups := lay.DBBackups()
 	refuse := func(err error) (*DB, error) { return nil, o.refused(err, lay.Data) }
-	if err := fsx.EnsureDir(filepath.Dir(path)); err != nil {
+	if err := fsx.EnsureDir(filepath.Dir(lay.DB())); err != nil {
 		return nil, err
 	}
-	if err := fsx.EnsureDir(backups); err != nil {
+	noCopies := fsx.EnsureDir(backups)
+	if noCopies != nil && !o.AcceptOlder {
+		return nil, noCopies
+	}
+	// Where the database is a link, SQLite keeps its files beside the one it
+	// leads to; that one is set aside and replaced, and the link stays.
+	path, err := fsx.Resolve(lay.DB())
+	if err != nil {
 		return nil, err
 	}
 	var rec Recovery
@@ -187,6 +196,10 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	c, found := newestCopy(backups, o.Reader)
 	older := o.earlierSettings(lay, decl.Found{Present: found, Form: formOf(c.rows)})
 	lost := func(cause Cause, side map[string]string) (err error) {
+		if noCopies != nil { // the copy that is to take its place can be there
+			putSideLinksBack(path, side, cause)
+			return noCopies
+		}
 		if older != nil && o.AcceptOlder {
 			if !found {
 				o.Reader = older.Form
@@ -206,6 +219,11 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		}
 	case err != nil:
 		return nil, err
+	case fi.IsDir() && path != lay.DB():
+		return nil, fmt.Errorf("%s is a link to the folder %s, where the database's file has to be; make it a link to that file, or remove it, then start again",
+			lay.DB(), path)
+	case fi.IsDir():
+		return nil, fmt.Errorf("%s is a folder, where nestbox keeps the database's file; move it away, then start again", path)
 	default:
 		// SQLite consumes a damaged file's -wal and -shm while it opens and
 		// closes it, so they are linked aside first, to be kept beside the
@@ -223,7 +241,7 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		}
 		if err == nil {
 			dropSideLinks(side)
-			return finish(d, lay, o, rec)
+			return finish(d, path, lay, o, rec)
 		}
 		if !damaged(err) {
 			dropSideLinks(side)
@@ -237,13 +255,12 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("database %s: %w", path, err)
 	}
-	return finish(d, lay, o, rec)
+	return finish(d, path, lay, o, rec)
 }
 
-// finish checks the forms of the database and the settings, then makes the store's own table and
-// reports the recovery.
-func finish(s *sql.DB, lay layout.Layout, o Options, rec Recovery) (*DB, error) {
-	path := lay.DB()
+// finish checks the forms of the database at path and of the settings, then
+// makes the store's own table and reports the recovery.
+func finish(s *sql.DB, path string, lay layout.Layout, o Options, rec Recovery) (*DB, error) {
 	d := &DB{sql: s, path: path, backups: lay.DBBackups(), opts: o, rec: rec}
 	rows, err := readSchema(s)
 	if err != nil {
@@ -329,8 +346,8 @@ func notFirstStart(lay layout.Layout, copiesOnly bool) bool {
 }
 
 func openWriter(path string) (*sql.DB, error) {
-	return openSQL("file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
-		"&_pragma=foreign_keys(1)&_pragma=synchronous(" + Synchronous() + ")")
+	return openSQL(path, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"+
+		"&_pragma=foreign_keys(1)&_pragma=synchronous("+Synchronous()+")")
 }
 
 // Synchronous is how the database waits for the disk: FULL, after every
@@ -342,8 +359,14 @@ func Synchronous() string {
 	return "OFF"
 }
 
-func openSQL(dsn string) (*sql.DB, error) {
-	s, err := sql.Open("sqlite", dsn)
+// asAddress escapes what has a meaning of its own in an address.
+var asAddress = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
+
+// openSQL opens the database file at path with options, which are the parameters
+// of SQLite's address of a file. No other function makes such an address: a
+// folder can have a name that ends the path in it early.
+func openSQL(path, options string) (*sql.DB, error) {
+	s, err := sql.Open("sqlite", "file:"+asAddress.Replace(path)+"?"+options)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +391,7 @@ func OpenReadOnly(path string, reader int) (*DB, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	s, err := openSQL("file:" + path + "?mode=ro&_pragma=busy_timeout(1000)&_pragma=query_only(1)")
+	s, err := openSQL(path, "mode=ro&_pragma=busy_timeout(1000)&_pragma=query_only(1)")
 	if err != nil {
 		return nil, fmt.Errorf("database %s (read-only): %w", path, err)
 	}
