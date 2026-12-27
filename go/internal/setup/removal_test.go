@@ -112,7 +112,9 @@ func (m *host) waiting(opt UninstallOptions, at func(waited time.Duration), line
 	return out, waited, err
 }
 
-// goesOn runs run while the clock goes on in steps of ten seconds.
+// goesOn runs run while the clock goes on: by ten seconds each time that run
+// sleeps until its next look, and not while it works. The deadline of a wait
+// that it has set is no sleep: it stands also while run works.
 func (m *host) goesOn(run func(), at func(waited time.Duration)) (waited time.Duration) {
 	m.t.Helper()
 	began := m.clk.Now()
@@ -124,8 +126,8 @@ func (m *host) goesOn(run func(), at func(waited time.Duration)) (waited time.Du
 			return m.clk.Now().Sub(began)
 		default:
 		}
-		if m.clk.Waiters() == 0 {
-			_ = clock.Sleep(context.Background(), clock.Real(), 100*time.Microsecond) // it works
+		if next, armed := m.clk.Next(); !armed || next.Sub(m.clk.Now()) > followPoll {
+			_ = clock.Sleep(context.Background(), clock.Real(), 100*time.Microsecond)
 			continue
 		}
 		if at != nil {
