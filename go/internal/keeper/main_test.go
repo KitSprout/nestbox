@@ -37,7 +37,13 @@ import (
 // hard links, keptLinks), and the keeper refuses an executable writable by group or
 // others: its mode is set here, so a umask of 002 at build time does not make
 // the trials fail.
+//
+// Started as `<exe> switch <command> ...` it is the target of a switch
+// (switchStandIn).
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "switch" {
+		os.Exit(switchStandIn())
+	}
 	placedWarden()
 	if os.Getenv(helperKeeperEnv) != "" {
 		if len(os.Args) == 2 && os.Args[1] == "keeper" {
@@ -158,7 +164,7 @@ func runHelperKeeper() int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	err = Run(ctx, Config{Layout: l, Clock: clock.Real(), WardenExe: exe, WardenArgs: []string{"-test.run=^TestHelperRelay$"},
-		WardenEnv: []string{"NESTBOX_HELPER_RELAY=" + c.Relay, "HOME=" + c.Home, "PATH=/usr/bin:/bin"},
+		WardenEnv: []string{"NESTBOX_HELPER_RELAY=" + c.Relay, "HOME=" + c.Home, "PATH=/usr/bin:/bin", raceEnv},
 		Version:   ver, Log: logx.New(sink, clock.Real(), nil, "keeper"), TimerScale: c.Scale})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "helper keeper: %v\n", err)
@@ -326,7 +332,7 @@ const childScale = 0.01
 
 // startChildHarness runs the keeper as a child process, started by a system service
 // stand-in through bin/nestbox, a link to this test binary: the known-good
-// keeper, version harnessVersion. The test plays its warden through the relay,
+// keeper, version harnessVersion, or the one the test has made. The test plays its warden through the relay,
 // as with startHarness; the harness has no fake clock (the child keeper runs
 // on the real clock, its waits scaled) and reads the keeper's records from its
 // log file.
@@ -344,15 +350,17 @@ func startChildHarnessScaled(t *testing.T, l layout.Layout, scale float64) (*har
 	if err := os.MkdirAll(filepath.Dir(l.Bin()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(selfLink(t), l.Bin()); err != nil {
-		t.Fatal(err)
+	if _, err := os.Lstat(l.Bin()); err != nil { // unless the test has placed its own
+		if err := os.Symlink(selfLink(t), l.Bin()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	b, err := json.Marshal(helperKeeperConf{Data: l.Data, Entry: l.Entry, Home: l.Home, ConfigDir: l.ConfigDir, Relay: h.ln.Addr().String(),
 		Version: harnessVersion, Scale: scale, Starts: keeperStartsFile(l)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := &systemService{t: t, l: l, out: io.Discard, env: []string{helperKeeperEnv + "=" + string(b), "HOME=" + l.Home, "PATH=/usr/bin:/bin"}}
+	svc := &systemService{t: t, l: l, out: io.Discard, env: []string{helperKeeperEnv + "=" + string(b), "HOME=" + l.Home, "PATH=/usr/bin:/bin", raceEnv}}
 	h.cancel = func() { h.done <- svc.stop() }
 	t.Cleanup(h.stop)
 	svc.start()

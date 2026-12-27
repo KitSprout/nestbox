@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -55,6 +56,7 @@ type endingProcs struct {
 	mu    sync.Mutex
 	ended bool
 	start time.Time
+	run   string
 }
 
 const (
@@ -71,7 +73,7 @@ func (p *endingProcs) Get(pid int) (proc.Info, error) {
 	if p.ended || pid != wardenPID {
 		return proc.Info{}, proc.ErrNotFound
 	}
-	return proc.Info{PID: pid, Start: p.start}, nil
+	return proc.Info{PID: pid, Start: p.start, Run: p.run}, nil
 }
 
 func (p *endingProcs) List() ([]proc.Info, error) {
@@ -95,6 +97,35 @@ func writeKeeperState(t *testing.T, lay layout.Layout, start time.Time) {
 		"services": map[string]any{"entry": ref(servicePID, servicePID)}})
 	if err := os.WriteFile(lay.KeeperState(), b, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The warden is known as the keeper knows it: by the name of its start where
+// the record and the system have one, since the start time moves with the
+// host's clock on Linux, else by that time.
+func TestUninstallKnowsTheWardenByTheNameOfItsStart(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
+	for _, c := range []struct {
+		recorded, live string
+		moved          time.Duration
+		runs           bool
+	}{
+		{"b:5", "b:5", 3 * time.Second, true},
+		{"b:5", "b:6", 0, false},
+		{"", "b:5", 0, true},
+		{"", "b:5", 3 * time.Second, false},
+		{"b:5", "", 0, true},
+		{"b:5", "", 3 * time.Second, false},
+	} {
+		path := filepath.Join(t.TempDir(), "keeper-state.json")
+		b, _ := json.Marshal(map[string]any{"warden": map[string]any{"pid": wardenPID, "pgid": 4000, "start": start, "run": c.recorded}})
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w := readInstallProcs(path).warden
+		if got := w.runs(&endingProcs{start: start.Add(c.moved), run: c.live}); got != c.runs {
+			t.Errorf("recorded %q, runs as %q %s apart: %v, want %v", c.recorded, c.live, c.moved, got, c.runs)
+		}
 	}
 }
 

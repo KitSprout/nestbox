@@ -1,0 +1,161 @@
+{
+  "schema": 2,
+  "desired": {
+    "specs": [
+      {
+        "kind": "entry",
+        "name": "entry",
+        "exe": "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude",
+        "args": [
+          "remote-control"
+        ],
+        "cwd": "/home/you/nestbox-entry",
+        "env": [
+          "HOME=/home/you"
+        ],
+        "tty": false,
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "stop_grace": "30s",
+        "start_delay": "0s",
+        "spec_id": "16b5af4412d8bd499ce65a15cb8f442a158bd9a8561dd8966e434b9e32940e68"
+      },
+      {
+        "kind": "folder",
+        "name": "web",
+        "exe": "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude",
+        "args": [
+          "remote-control"
+        ],
+        "cwd": "/home/you/web",
+        "env": [
+          "HOME=/home/you"
+        ],
+        "tty": false,
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "stop_grace": "30s",
+        "start_delay": "0s",
+        "spec_id": "127de200308378084eecdd08c587ed45b610fb648be36d519ffd598867771182"
+      },
+      {
+        "kind": "extension",
+        "name": "notes",
+        "exe": "/home/you/notes/run",
+        "args": null,
+        "cwd": "/home/you/notes",
+        "env": [
+          "HOME=/home/you"
+        ],
+        "tty": false,
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "stop_grace": "30s",
+        "start_delay": "0s",
+        "spec_id": "284bddf8980101157a0aaae3d4a1f73be4ee49faefe1c7b2616fe797197341d9"
+      }
+    ],
+    "disabled": [
+      {
+        "kind": "folder",
+        "name": "api"
+      }
+    ],
+    "holds": [
+      {
+        "kind": "folder",
+        "name": "docs",
+        "module": "online",
+        "reason": "login_invalid"
+      }
+    ]
+  },
+  "warden": {
+    "pid": 813,
+    "pgid": 812,
+    "start": "2027-03-02T14:10:07Z",
+    "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2291"
+  },
+  "services": [
+    {
+      "kind": "entry",
+      "name": "entry",
+      "pid": 821,
+      "pgid": 821,
+      "start": "2027-03-02T14:10:09Z",
+      "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2513"
+    },
+    {
+      "kind": "extension",
+      "name": "notes",
+      "pid": 823,
+      "pgid": 823,
+      "start": "2027-03-02T14:10:13Z",
+      "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2915"
+    },
+    {
+      "kind": "folder",
+      "name": "web",
+      "pid": 822,
+      "pgid": 822,
+      "start": "2027-03-02T14:10:11Z",
+      "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2714"
+    }
+  ],
+  "processes": [
+    {
+      "pid": 813,
+      "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2291",
+      "pgid": 812
+    },
+    {
+      "pid": 821,
+      "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2513",
+      "pgid": 821
+    },
+    {
+      "pid": 823,
+      "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2915",
+      "pgid": 823
+    },
+    {
+      "pid": 822,
+      "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2714",
+      "pgid": 822
+    }
+  ],
+  "warden_versions": {
+    "known_good": {
+      "exe": "/home/you/.local/share/nestbox/versions/nestbox/0.5.0/nestbox",
+      "version": "0.5.0",
+      "keeper": "0.5.0"
+    }
+  }
+}

@@ -38,7 +38,7 @@ type supervisor struct {
 	procs  proc.Proc
 	scale  float64 // Config.TimerScale: start delay, restart delays, stop grace
 	log    *logx.Logger
-	out    chan<- ipc.ServiceProc
+	out    chan<- serviceEvent
 	cmds   chan supCmd
 	done   chan struct{}
 	stdout *Ring
@@ -65,6 +65,13 @@ type supervisor struct {
 	runs []runMark
 }
 
+// serviceEvent is a service's state as the loop gets it: what the warden is
+// told, and the name of the process's start for the state file.
+type serviceEvent struct {
+	ipc.ServiceProc
+	run string
+}
+
 // runMark is where one run's output begins in the rings.
 type runMark struct {
 	pid      int
@@ -76,6 +83,7 @@ type running struct {
 	cmd       *exec.Cmd
 	pid, pgid int
 	osStart   time.Time // the process start time the system reports
+	run       string    // the name of its start (ProcRef.Run)
 	startedAt time.Time // the keeper's clock, for the stable-run rule
 	exited    chan exitInfo
 	copied    chan struct{} // closed once its output is copied to the end
@@ -107,7 +115,7 @@ type supConfig struct {
 	procs    proc.Proc
 	scale    float64
 	log      *logx.Logger
-	out      chan<- ipc.ServiceProc
+	out      chan<- serviceEvent
 	held     bool
 	disabled bool
 }
@@ -185,7 +193,11 @@ func (s *supervisor) emit() {
 	if s.p != nil {
 		sp.PID, sp.PGID, sp.Start = s.p.pid, s.p.pgid, s.p.osStart
 	}
-	s.out <- sp
+	ev := serviceEvent{ServiceProc: sp}
+	if s.p != nil {
+		ev.run = s.p.run
+	}
+	s.out <- ev
 }
 
 func (s *supervisor) setState(st string) {
@@ -436,7 +448,7 @@ func (s *supervisor) launch() {
 	go func() { wg.Wait(); close(r.copied) }()
 	r.osStart = s.os.Now()
 	if info, err := s.procs.Get(r.pid); err == nil {
-		r.osStart = info.Start
+		r.osStart, r.run = info.Start, info.Run
 	}
 	mark.pid, mark.start = r.pid, r.osStart
 	s.runs = append(s.runs, mark)

@@ -339,6 +339,7 @@ func TestTrialKeeperKilledCounts(t *testing.T) {
 	h.healthTrial("h", info("0.2.0", 1, 0, false)) // so its watchdog leaves it be
 	a2 := h.waitState("a", ipc.StateRunning)       // started by the keeper on trial
 	waitLaunches(t, file, 2)
+	runs := theSame(t, a2)
 	if err := svc.kill(); err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +351,7 @@ func TestTrialKeeperKilledCounts(t *testing.T) {
 	if m := h.hello(); m.Version != harnessVersion || !reflect.DeepEqual(noEnds(m.KeeperTrial), info("0.2.0", 1, 1, false)) {
 		t.Fatalf("the known-good keeper's hello: %+v (keeper trial %+v)", m, m.KeeperTrial)
 	}
-	if alive(a2) {
+	if runs() {
 		t.Fatal("the killed keeper's service still runs")
 	}
 	if a3 := h.waitState("a", ipc.StateRunning); a3.PID == a2.PID {

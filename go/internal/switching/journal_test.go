@@ -135,8 +135,20 @@ func TestAJournalThatCannotBeReadOrWrittenSaysSo(t *testing.T) {
 	if err := os.WriteFile(bad, []byte(`{"id": `), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Read(bad); logx.CodeOf(err) != CodeNotRecorded {
+	if _, err := Read(bad); logx.CodeOf(err) != CodeNotRecorded || !errors.Is(err, ErrDamaged) {
 		t.Errorf("a broken journal: %v", err)
+	}
+	later := filepath.Join(dir, "later.json")
+	if err := os.WriteFile(later, []byte(`{"schema": 2, "id": "sw-1"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(later); logx.CodeOf(err) != CodeNotRecorded || !errors.Is(err, ErrDamaged) {
+		t.Errorf("a journal of a later form: %v", err)
+	}
+	// A folder stands for a file that cannot be read now: what it holds is
+	// not known.
+	if _, err := Read(dir); logx.CodeOf(err) != CodeNotRecorded || errors.Is(err, ErrDamaged) {
+		t.Errorf("a journal that is not read: %v", err)
 	}
 	if err := Write(filepath.Join(bad, "switch.json"), &Journal{}); logx.CodeOf(err) != CodeNotRecorded {
 		t.Errorf("a journal under a file: %v", err)
