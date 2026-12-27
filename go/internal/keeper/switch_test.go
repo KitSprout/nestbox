@@ -50,6 +50,9 @@ func switchKeeper(t *testing.T, l layout.Layout, execErr error) (*harness, chan 
 			return execErr
 		}
 	})
+	ended := make(chan struct{})
+	t.Cleanup(func() { close(ended) })
+	go h.passSwitchLock(ended)
 	return h, calls
 }
 

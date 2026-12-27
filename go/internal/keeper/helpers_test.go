@@ -372,6 +372,28 @@ func (h *harness) passLock() {
 	}
 }
 
+// passSwitchLock moves the fake clock while the keeper waits for the lock over
+// the data, as passLock does for its own: that lock too can stay held for a
+// moment by a child that has not yet started its program.
+func (h *harness) passSwitchLock(ended <-chan struct{}) {
+	for {
+		select {
+		case <-ended:
+			return
+		case <-within(5 * time.Millisecond):
+		}
+		if len(h.findRecords("keeper.switch.lock", nil)) == 0 {
+			continue
+		}
+		if next, ok := h.clk.Next(); ok && next.Sub(h.clk.Now()) <= switchLockLook {
+			h.clk.AdvanceTo(next)
+		}
+	}
+}
+
+// switchLockLook is the wait between two looks at the lock over the data.
+const switchLockLook = 100 * time.Millisecond
+
 // lockRetryAtMost bounds the wait between two tries of the keeper's lock.
 const lockRetryAtMost = 10 * time.Millisecond
 
