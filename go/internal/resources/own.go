@@ -4,6 +4,7 @@ import (
 	"os"
 	"runtime"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/proc"
 )
 
@@ -32,7 +33,11 @@ func ownFigures(in sweepIn) []any {
 	if n, err := proc.SelfFiles(); err == nil {
 		add("warden_files", int64(n))
 	}
-	for _, f := range [][2]string{{"db_bytes", in.Layout.DB()}, {"wal_bytes", in.Layout.DB() + "-wal"}} {
+	db, err := fsx.Resolve(in.Layout.DB()) // its log lies beside the file that a link leads to
+	if err != nil {
+		db = in.Layout.DB()
+	}
+	for _, f := range [][2]string{{"db_bytes", db}, {"wal_bytes", db + "-wal"}} {
 		if fi, err := os.Stat(f[1]); err == nil {
 			add(f[0], fi.Size())
 		}

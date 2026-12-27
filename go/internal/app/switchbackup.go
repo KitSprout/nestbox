@@ -203,7 +203,7 @@ func (s *switching) clearCutWrites() error {
 			own = append(own, copyPath(settings.FormerCopy(f, form)))
 		}
 	}
-	own = append(own, databasePath, "logs/"+filepath.Base(s.lay.SwitchLog()))
+	own = append(own, "logs/"+filepath.Base(s.lay.SwitchLog()))
 	var patterns []string
 	for _, p := range own {
 		patterns = append(patterns, path.Join(path.Dir(p), "."+path.Base(p)+".tmp-*"))
@@ -211,15 +211,20 @@ func (s *switching) clearCutWrites() error {
 	for _, kind := range []string{"daily", "conversion"} {
 		patterns = append(patterns, "state/backups/"+kind+"-*.db.tmp", "state/backups/"+kind+"-*.db.tmp-*")
 	}
+	left, err := store.CutWrites(s.lay.DB())
+	if err != nil {
+		return err
+	}
 	for _, p := range patterns {
-		left, err := filepath.Glob(s.place(p))
+		more, err := filepath.Glob(s.place(p))
 		if err != nil {
 			return err
 		}
-		for _, f := range left {
-			if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
+		left = append(left, more...)
+	}
+	for _, f := range left {
+		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
 	}
 	return nil
@@ -230,7 +235,7 @@ func (s *switching) clearCutWrites() error {
 func (s *switching) databaseSides() (map[string][]byte, error) {
 	out := map[string][]byte{}
 	for _, suffix := range []string{"-wal", "-shm"} {
-		b, ok, err := fsx.ReadIfExists(s.lay.DB() + suffix)
+		b, ok, err := fsx.ReadIfExists(s.place(databasePath + suffix))
 		if err != nil {
 			return nil, err
 		}
@@ -241,7 +246,7 @@ func (s *switching) databaseSides() (map[string][]byte, error) {
 	return out, nil
 }
 
-func (s *switching) place(p string) string { return filepath.Join(s.lay.Data, filepath.FromSlash(p)) }
+func (s *switching) place(p string) string { return switchlog.Place(s.lay, p) }
 
 // save writes one copy into the set and enters it in the list.
 func (s *switching) save(l *switchlog.List, p string, content []byte) error {

@@ -148,6 +148,9 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		}
 		return prepareAgain(r, x, said)
 	}
+	if err := extension.Settle(r.Env.Layout, name); err != nil {
+		return "", failure("%s stays at version %s: %v", name, x.Record.Version, err)
+	}
 	from, to := x.Record.Version, x.Record.Previous
 	var rep manifest.Report
 	var f *extension.Fetched
