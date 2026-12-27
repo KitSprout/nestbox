@@ -20,6 +20,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
@@ -68,10 +69,10 @@ type Module struct {
 // New returns the module.
 func New(opts ...Option) *Module {
 	m := &Module{opts: Options{served: serving(proc.System()), clock: clock.Real()}}
-	m.opts.trust = func(ctx context.Context, exe string, env []string, dir string) (claudecli.Trust, error) {
+	m.opts.trust = func(ctx context.Context, exe string, env []string, dir string) (claudetext.Trust, error) {
 		c, err := claudecli.New(exe, append(env[:len(env):len(env)], "DISABLE_TELEMETRY=1"), m.opts.clock, m.c.Log())
 		if err != nil {
-			return claudecli.Trust{}, err
+			return claudetext.Trust{}, err
 		}
 		return c.WorkspaceTrust(ctx, dir)
 	}

@@ -1,17 +1,14 @@
 package claudecli
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/logx"
 )
 
@@ -42,6 +39,18 @@ type Owner struct {
 	Organization string      // its name
 }
 
+// authOf is the login that the status JSON gives.
+func authOf(out []byte) (Auth, error) {
+	l, err := claudetext.ParseLogin(out)
+	if err != nil {
+		return Auth{}, err
+	}
+	a := Auth{LoggedIn: l.LoggedIn, Method: l.Method, Later: l.Ends, OrgHash: HashID(l.OrgID),
+		EmailHash: hash(strings.ToLower(strings.TrimSpace(l.Email)))}
+	a.Owner = Owner{Email: logx.Secret(strings.TrimSpace(l.Email)), Organization: strings.TrimSpace(l.OrgName)}
+	return a, nil
+}
+
 // Valid reports whether the login is one Remote Control can use: logged in
 // with claude.ai.
 func (a Auth) Valid() bool { return a.LoggedIn && a.Method == MethodClaudeAI }
@@ -66,9 +75,9 @@ func (c *CLI) Login(ctx context.Context) (Auth, error) {
 		return Auth{}, err
 	}
 	if res.code != 0 && res.code != 1 {
-		return Auth{}, fmt.Errorf("auth status --json exited %d: %s", res.code, firstLine(res.stderr))
+		return Auth{}, fmt.Errorf("auth status --json exited %d: %s", res.code, claudetext.FirstLine(res.stderr))
 	}
-	a, err := parseAuth(res.stdout)
+	a, err := authOf(res.stdout)
 	if err != nil {
 		return Auth{}, fmt.Errorf("auth status --json: %w", err)
 	}
@@ -91,7 +100,7 @@ func (c *CLI) AuthStatus(ctx context.Context) (Auth, error) {
 		return a, nil
 	}
 	jsonLater := a.Later
-	a.Earlier, a.Later = parseWindow(string(text.stdout), time.Local)
+	a.Earlier, a.Later = claudetext.ParseLoginWindow(string(text.stdout), time.Local)
 	if jsonLater != nil {
 		// The JSON gives the later end with its time; the text line gives
 		// only its day.
@@ -100,49 +109,17 @@ func (c *CLI) AuthStatus(ctx context.Context) (Auth, error) {
 			a.Earlier = nil
 		}
 	}
+	line, there := claudetext.LoginWindowLine(text.stdout)
 	switch {
 	case a.Earlier != nil:
-	case windowPresent.Match(text.stdout):
+	case there:
 		// A line in a form this version does not read: the login reminders
 		// cannot work until it does, so it is not left at debug level.
 		c.log.Warn("claude.auth", "login_window_unparsed", "the login window line could not be read",
-			"line", firstLine(windowPresent.Find(text.stdout)))
+			"line", claudetext.FirstLine(line))
 	default:
 		c.log.Debug("claude.auth", "no login window in the text status")
 	}
-	return a, nil
-}
-
-// parseAuth reads the status JSON. Unknown keys are ignored; a missing
-// loggedIn is an error.
-func parseAuth(out []byte) (Auth, error) {
-	doc, err := jsonObject(out)
-	if err != nil {
-		return Auth{}, err
-	}
-	loggedIn, ok := boolField(doc, "loggedIn")
-	if !ok {
-		return Auth{}, errors.New("no boolean loggedIn")
-	}
-	a := Auth{LoggedIn: loggedIn}
-	a.Method, _ = stringField(doc, "authMethod")
-	// Only the later end of the window is in the JSON; the earlier end comes
-	// from the text line.
-	if v, ok := stringField(doc, "loginExpiresAt"); ok {
-		if t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(v)); err == nil {
-			t = t.UTC()
-			a.Later = &t
-		}
-	}
-	if e, ok := stringField(doc, "email"); ok {
-		a.EmailHash = hash(strings.ToLower(strings.TrimSpace(e)))
-		a.Owner.Email = logx.Secret(strings.TrimSpace(e))
-	}
-	if o, ok := stringField(doc, "orgId"); ok {
-		a.OrgHash = HashID(o)
-	}
-	name, _ := stringField(doc, "orgName")
-	a.Owner.Organization = strings.TrimSpace(name)
 	return a, nil
 }
 
@@ -172,106 +149,4 @@ func ShortName(account string) string {
 		}
 	}
 	return h
-}
-
-// windowPresent finds a line about the login's end, readable or not.
-var windowPresent = regexp.MustCompile(`(?mi)^\s*Sign-in ends:.*$`)
-
-// windowLine finds the line that gives the login's end as a window, with the
-// exact later end in brackets when Claude Code adds it.
-var windowLine = regexp.MustCompile(`(?mi)^\s*Sign-in ends:\s*between\s+(.+?)\s+and\s+(.+?)(?:\s*\(([^)]*)\))?\.?\s*$`)
-
-// windowLayouts are the forms of a time the window line may use. A form
-// without a zone is read in the host's zone; a form without a time of day
-// gives the start of that day for the earlier end (so reminders come early
-// rather than late) and the start of the next
-// day for the later end, so the window never shrinks.
-var windowLayouts = []struct {
-	layout  string
-	dayOnly bool
-}{
-	{time.RFC3339Nano, false},
-	{"2006-01-02T15:04:05", false},
-	{"2006-01-02 15:04:05 MST", false},
-	{"2006-01-02 15:04 MST", false},
-	{"2006-01-02 15:04:05", false},
-	{"2006-01-02 15:04", false},
-	{"Jan 2, 2006, 3:04 PM", false},
-	{"Jan 2, 2006 3:04 PM", false},
-	{"January 2, 2006, 3:04 PM", false},
-	{"January 2, 2006 3:04 PM", false},
-	{"2006-01-02", true},
-	{"Jan 2, 2006", true},
-	{"January 2, 2006", true},
-	{"Mon, Jan 2, 2006", true},
-	{"Mon Jan 2 2006", true},
-}
-
-// parseWindow reads both ends of the window line; nil, nil when there is no
-// such line or either end is not a time it knows, or the later end comes
-// before the earlier one.
-func parseWindow(text string, loc *time.Location) (earlier, later *time.Time) {
-	m := windowLine.FindStringSubmatch(text)
-	if m == nil {
-		return nil, nil
-	}
-	e, _, ok1 := parseWindowTime(m[1], loc)
-	l, lDay, ok2 := parseWindowTime(m[2], loc)
-	if !ok1 || !ok2 {
-		return nil, nil
-	}
-	if lDay {
-		l = l.AddDate(0, 0, 1)
-	}
-	if m[3] != "" {
-		if x, xDay, ok := parseWindowTime(m[3], loc); ok && !xDay {
-			l = x
-		}
-	}
-	if l.Before(e) {
-		return nil, nil
-	}
-	e, l = e.UTC(), l.UTC()
-	return &e, &l
-}
-
-func parseWindowTime(s string, loc *time.Location) (t time.Time, dayOnly, ok bool) {
-	s = strings.TrimSpace(s)
-	for _, f := range windowLayouts {
-		if t, err := time.ParseInLocation(f.layout, s, loc); err == nil {
-			return t, f.dayOnly, true
-		}
-	}
-	return time.Time{}, false, false
-}
-
-// jsonObject parses out as one JSON object.
-func jsonObject(out []byte) (map[string]json.RawMessage, error) {
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(bytes.TrimSpace(out), &doc); err != nil || doc == nil {
-		return nil, fmt.Errorf("not a JSON object: %q", firstLine(out))
-	}
-	return doc, nil
-}
-
-func boolField(doc map[string]json.RawMessage, key string) (v, ok bool) {
-	switch string(bytes.TrimSpace(doc[key])) {
-	case "true":
-		return true, true
-	case "false":
-		return false, true
-	}
-	return false, false
-}
-
-func stringField(doc map[string]json.RawMessage, key string) (string, bool) {
-	raw, ok := doc[key]
-	if !ok {
-		return "", false
-	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return "", false
-	}
-	return s, true
 }

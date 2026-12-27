@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 
 	"nestbox/internal/ccsettings"
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 )
@@ -21,7 +21,7 @@ import (
 // record of each says whether install wrote it and whether it was absent
 // before, so that uninstall takes back only what install wrote by itself.
 const (
-	consentKey = "remoteDialogSeen"
+	consentKey = claudetext.ConsentKey
 	trustField = "hasTrustDialogAccepted"
 )
 
@@ -191,7 +191,7 @@ func (st *state) entryTrust(ctx context.Context, entry string) (key string, err 
 	if st.claudeExe != "" {
 		c, err := st.cfg.Claude(st.claudeExe, append(st.cfg.claudeEnv(), "DISABLE_TELEMETRY=1"))
 		if q, ok := c.(interface {
-			WorkspaceTrust(ctx context.Context, dir string) (claudecli.Trust, error)
+			WorkspaceTrust(ctx context.Context, dir string) (claudetext.Trust, error)
 		}); ok && err == nil {
 			t, err := q.WorkspaceTrust(ctx, entry)
 			if err == nil {

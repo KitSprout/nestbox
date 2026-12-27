@@ -115,6 +115,16 @@ func ParsePrompt(line []byte) (p Prompt, ok bool) {
 	return Prompt{Text: messageText(r.Message.Content), BySystem: r.IsMeta || r.PromptSource == "system"}, true
 }
 
+// Is tells whether the record is that of the prompt the hook was given. Around a line
+// that a local program wrote to the session Claude Code puts words of its own.
+func (r Prompt) Is(prompt string) bool {
+	if r.Text == prompt {
+		return true
+	}
+	rest, ok := strings.CutPrefix(r.Text, SessionLead+"\n"+prompt)
+	return ok && r.BySystem && (rest == "" || rest[0] == '\n')
+}
+
 // messageText is a message's content: a string, or its text parts joined.
 func messageText(content json.RawMessage) string {
 	var s string

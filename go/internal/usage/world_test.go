@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -157,7 +158,7 @@ func (f *fresh) Start(c core.Core) error { f.m = f.mk(); return f.m.Start(c) }
 // good is a successful /usage result with one quota at the percent.
 func good(pct float64) claudecli.UsageResult {
 	reset := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
-	return claudecli.UsageResult{OK: true, Source: "2.1.330", Quotas: []claudecli.Quota{{
+	return claudecli.UsageResult{OK: true, Source: "2.1.330", Quotas: []claudetext.Quota{{
 		Kind: "five_hour", Percent: &pct, ResetsAt: &reset, Severity: "ok",
 		Raw: json.RawMessage(`{"kind":"five_hour","percent":42,"extra":1}`)}}}
 }
