@@ -25,6 +25,7 @@ type sysManager struct {
 	loaded   bool   // the system service runs, or is to run again
 	file     string // the definition it was loaded from
 	throttle bool   // an end is not followed by a new start: a test starts it
+	clean    bool   // the test fails when it ended by itself with an error
 	asked    []string
 }
 
@@ -81,6 +82,9 @@ func (s *sysManager) serve() {
 		}
 		s.mu.Lock()
 		if s.loaded && !s.throttle && !s.runs() {
+			if err := s.m.endedWith(); s.clean && err != nil {
+				s.m.t.Errorf("the system service ended by itself with %v\n%s", err, s.m.systemServiceOutput())
+			}
 			s.m.startSystemService()
 		}
 		s.mu.Unlock()

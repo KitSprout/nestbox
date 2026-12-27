@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/login"
 	"nestbox/internal/online"
+	"nestbox/internal/versions/selfupdate"
 )
 
 // recordingClient answers every request with an empty object and keeps it.
@@ -72,6 +73,9 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 		if code != 0 && len(reqs) == 0 {
 			t.Errorf("%s: exit %d, nothing sent: %s%s", c.args, code, out, errOut)
 			continue
+		}
+		if len(reqs) == 2 && c.op == coredecl.OpUpdateNw && reqs[1].Op == selfupdate.OpUpdateFollow {
+			reqs = reqs[:1] // the command then stays with the update
 		}
 		if len(reqs) != 1 || reqs[0].Op != c.op {
 			t.Errorf("%s: sent %v, want one %s", c.args, reqs, c.op)
@@ -308,7 +312,9 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 	}
 }
 
-// What programs of the host may do without a terminal is a fixed, short list.
+// What programs of the host may do without a terminal is a fixed, short list:
+// restart, update run, by which the command stays with the update or ends it,
+// and backup run.
 func TestOnlyThreeActionsMayRunWithoutATerminal(t *testing.T) {
 	var got []string
 	for _, d := range programDecls() {
@@ -319,7 +325,7 @@ func TestOnlyThreeActionsMayRunWithoutATerminal(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	if want := []string{backup.OpBackupNow, online.OpRestart, coredecl.OpUpdateNw}; !slices.Equal(got, want) {
+	if want := []string{backup.OpBackupNow, online.OpRestart, selfupdate.OpUpdateCancel, selfupdate.OpUpdateFollow, coredecl.OpUpdateNw}; !slices.Equal(got, want) {
 		t.Fatalf("%v, want %v", got, want)
 	}
 }

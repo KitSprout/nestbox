@@ -39,9 +39,10 @@ const (
 	// Extensions' background services are kept apart from the folders', so
 	// that nothing that goes by folder sees them; their key is the keeper's
 	// (ipc.ExtensionKey).
-	FactExtService // per extension service: the keeper's process state (written by the core)
-	FactExtSpec    // per extension service: the launch spec the keeper holds (written by the core)
-	FactSwitch     // host: the last switch of versions as its journal had it when last read (written by the core)
+	FactExtService  // per extension service: the keeper's process state (written by the core)
+	FactExtSpec     // per extension service: the launch spec the keeper holds (written by the core)
+	FactSwitch      // host: the last switch of versions as its journal had it when last read (written by the core)
+	FactClaudeInUse // host: the Claude Code version a service is started with now
 )
 
 var factNames = map[Fact]string{
@@ -51,6 +52,7 @@ var factNames = map[Fact]string{
 	FactPluginHealthy: "plugin_healthy", FactReadOthers: "read_others", FactPluginBehind: "plugin_behind",
 	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
 	FactExtService: "ext_service", FactExtSpec: "ext_spec", FactSwitch: "switch",
+	FactClaudeInUse: "claude_in_use",
 }
 
 func (f Fact) String() string { return factNames[f] }
@@ -275,6 +277,14 @@ func (f *Facts) AllIdle() bool {
 // unknown.
 func (f *Facts) ClaudeVersion(folder string) string {
 	v, _ := f.get(FactClaudeVersion, folder)
+	s, _ := v.(string)
+	return s
+}
+
+// ClaudeInUse is the Claude Code version a service is started with now; ""
+// when there is none, or when that is not known.
+func (f *Facts) ClaudeInUse() string {
+	v, _ := f.get(FactClaudeInUse, "")
 	s, _ := v.(string)
 	return s
 }
@@ -521,6 +531,9 @@ func SetBusy(source BusySource, folder string, busy bool) Update {
 func SetClaudeVersion(folder, version string) Update {
 	return Update{fact: FactClaudeVersion, key: folder, value: version}
 }
+
+// SetClaudeInUse writes the Claude Code version a service is started with.
+func SetClaudeInUse(version string) Update { return Update{fact: FactClaudeInUse, value: version} }
 
 // SetLogin writes whether the login is valid.
 func SetLogin(valid bool) Update { return Update{fact: FactLogin, value: valid} }

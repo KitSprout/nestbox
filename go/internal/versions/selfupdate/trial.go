@@ -61,8 +61,18 @@ func (m *Module) keeperMessage(msg ipc.Message) {
 		m.keeperAsked = false
 		if t := msg.KeeperTrial; t != nil && t.Stable {
 			m.moveBin(t.Version)
+			if t.Version == m.c.Version() && !m.trialEndAsked {
+				m.trialEndAsked = true
+				m.askHealth() // it looks at bin/nestbox then, and its trial is over
+			}
 		}
+		if m.run != nil {
+			m.run.asksHealth = false
+		}
+		m.sendUnsent()
+		m.resume()
 		m.heldCheck()
+		m.goOn()
 	}
 }
 
@@ -146,6 +156,7 @@ func (m *Module) advance() {
 		m.c.Resolve(codeFileRefused, "", v)
 	}
 	m.judgeWaiting()
+	m.goOn()
 	if m.immediate() {
 		m.restartInTurn()
 	} else {
@@ -163,7 +174,11 @@ func (m *Module) advance() {
 	if v := m.wardenWaits; v != "" && !f.RestartBlocked() && (!m.off() || m.st.Forced == v) {
 		m.upgradeWarden(m.wardenWaits, m.wardenRetry)
 	}
-	m.keeperUpgrade(k)
+	// A conversion that stands, or that the keeper is asked for, brings its
+	// own keeper.
+	if m.st.ForcedBy == "" && !m.unsentOut && (m.run == nil || !m.run.handing) {
+		m.keeperUpgrade(k)
+	}
 	if bin, _ := os.Readlink(m.c.Layout().Bin()); m.st.Forced == v && k.Version == v && versionOf(bin) == v && len(m.behind()) == 0 {
 		m.endOpts()
 	}
@@ -334,7 +349,7 @@ func (m *Module) giveOpts(v string, a coredecl.UpdateArgs) {
 	if m.st.Forced != v {
 		m.st.Opts = coredecl.UpdateArgs{}
 	}
-	m.st.Forced = v
+	m.st.Forced, m.st.ForcedBy = v, ""
 	m.st.Opts.Now, m.st.Opts.NoTrial = m.st.Opts.Now || a.Now, m.st.Opts.NoTrial || a.NoTrial
 }
 

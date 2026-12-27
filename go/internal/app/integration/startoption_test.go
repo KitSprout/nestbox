@@ -82,7 +82,11 @@ func (m *host) onTerminal(args ...string) (string, int) {
 // answer is closed; nil: at once.
 func (m *host) onTerminalHeld(answer <-chan struct{}, args ...string) (string, int) {
 	m.t.Helper()
-	ctx, cancel := clock.WithTimeout(context.Background(), realClock, commandTime)
+	limit := commandTime
+	if m.termTime > 0 {
+		limit = m.termTime
+	}
+	ctx, cancel := clock.WithTimeout(context.Background(), realClock, limit)
 	defer cancel()
 	// The command runs detached from this test's process tree, as a
 	// person's terminal is: the warden takes a command with Claude Code

@@ -81,25 +81,29 @@ func linkedVersion(lay layout.Layout) string {
 
 // installSetSize is how many bytes the copy made before a conversion holds.
 func installSetSize(lay layout.Layout) func(context.Context) (int64, error) {
-	return func(context.Context) (int64, error) {
-		s := &switching{lay: lay, clk: clock.Real(), version: version, decls: programDecls()}
-		files, err := s.dataFiles()
-		if err != nil {
-			return 0, err
-		}
-		var size int64
-		for _, p := range files {
-			if fi, err := os.Stat(s.place(p)); err == nil {
-				size += fi.Size()
-			}
-		}
-		for _, p := range []string{lay.DB(), lay.DB() + "-wal"} {
-			if fi, err := os.Stat(p); err == nil {
-				size += fi.Size()
-			}
-		}
-		return size, nil
+	return func(context.Context) (int64, error) { return dataSetSize(lay) }
+}
+
+// dataSetSize is installSetSize for the warden too, which looks before an
+// update that converts.
+func dataSetSize(lay layout.Layout) (int64, error) {
+	s := &switching{lay: lay, clk: clock.Real(), version: version, decls: programDecls()}
+	files, err := s.dataFiles()
+	if err != nil {
+		return 0, err
 	}
+	var size int64
+	for _, p := range files {
+		if fi, err := os.Stat(s.place(p)); err == nil {
+			size += fi.Size()
+		}
+	}
+	for _, p := range []string{lay.DB(), lay.DB() + "-wal"} {
+		if fi, err := os.Stat(p); err == nil {
+			size += fi.Size()
+		}
+	}
+	return size, nil
 }
 
 // installSettings are the settings install works with before it converts

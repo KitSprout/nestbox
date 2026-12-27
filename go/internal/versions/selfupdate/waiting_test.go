@@ -11,7 +11,6 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core/coredecl"
-	"nestbox/internal/coretest"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
@@ -78,10 +77,10 @@ func TestAReleaseThatTheHostIsBelowWaitsWithOneNoticeAndWithoutItsExecutable(t *
 			t.Fatalf("%s: %+v", when, ev)
 		}
 		if ev[0].Fields["version"] != "1.1.0" || ev[0].Fields["reason"] != "conversion" ||
-			ev[0].What+" "+ev[0].ToDo != "nestbox 1.1.0 is available and needs all services to stop briefly. Download nestbox 1.1.0 and run its 'install'." {
+			ev[0].What+" "+ev[0].ToDo != "nestbox 1.1.0 is available and needs all services to stop briefly. Run 'nestbox update run' to update." {
 			t.Errorf("%s: %+v", when, ev[0])
 		}
-		if s := e.switchText(); s != "1.1.0 needs all services to stop" || e.nestboxUpdate()["last_outcome"] != outcomeWaiting {
+		if s := e.switchText(); s != "1.1.0 needs 'nestbox update run'" || e.nestboxUpdate()["last_outcome"] != outcomeWaiting {
 			t.Errorf("%s: shown as %q, %+v", when, s, e.nestboxUpdate())
 		}
 		if n := e.site.Hits("1.1.0", fakerelease.Named("1.1.0")); n != 0 || len(e.tried()) != 0 {
@@ -109,8 +108,8 @@ func TestTheNoticeSaysThatExtensionsMayRestWhereOneIsInstalled(t *testing.T) {
 	publish(e.site, info("1.1.0", "1.1.0", "1.0.0"))
 	e.updateNow()
 	ev := e.EventsOf("nestbox_update_waiting")
-	if len(ev) != 1 || ev[0].ToDo != "Download nestbox 1.1.0 and run its 'install'. "+
-		"Extensions that do not run on it rest until they are updated; install names them." {
+	if len(ev) != 1 || ev[0].ToDo != "Run 'nestbox update run' to update. "+
+		"Extensions that do not run on it rest until they are updated; the command lists them." {
 		t.Fatalf("%+v", ev)
 	}
 	if err := extension.Remove(e.Layout, "notes"); err != nil {
@@ -162,7 +161,7 @@ func TestANewerReleaseTakesTheNoticeOverUnlessItIsRefused(t *testing.T) {
 	}
 	publish(e.site, info("1.3.0", "1.1.0", "1.0.0"))
 	e.Advance(time.Hour)
-	if e.waits() != "1.3.0" || e.switchText() != "1.3.0 needs all services to stop" {
+	if e.waits() != "1.3.0" || e.switchText() != "1.3.0 needs 'nestbox update run'" {
 		t.Errorf("a newer release: %q waits, shown as %q", e.waits(), e.switchText())
 	}
 }
@@ -185,7 +184,7 @@ func TestALowerReleaseIsTakenMeanwhile(t *testing.T) {
 		t.Errorf("shown as %q", s)
 	}
 	e.rolledBack("1.0.2")
-	if s := e.switchText(); s != "1.2.0 needs all services to stop" {
+	if s := e.switchText(); s != "1.2.0 needs 'nestbox update run'" {
 		t.Errorf("after the lower one failed its trial: shown as %q", s)
 	}
 }
@@ -199,7 +198,7 @@ func TestARefusedLowerReleaseIsNotPassedOverForOneBelowIt(t *testing.T) {
 	}})
 	e.Advance(2 * time.Hour)
 	if n := len(e.EventsOf("nestbox_update_refused")); n != 1 || len(e.tried()) != 0 || e.waits() != "1.2.0" ||
-		e.switchText() != "1.2.0 needs all services to stop" {
+		e.switchText() != "1.2.0 needs 'nestbox update run'" {
 		t.Fatalf("%d refused, tried %v, waits %q, shown as %q", n, e.tried(), e.waits(), e.switchText())
 	}
 }
@@ -290,9 +289,9 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 	}{
 		{"the target converts it", []releases.Info{info("1.5.0", "1.5.0", "1.0.0")}, "", "1.0.0", nil, "", ""},
 		{"by way of the highest one that does", []releases.Info{info("1.5.0", "1.5.0", "1.2.0"), info("1.4.0", "1.4.0", "1.0.0"),
-			info("1.3.0", "1.3.0", "1.0.0")}, "", "1.3.0", []string{"1.4.0"}, "", "1.4.0"},
+			info("1.3.0", "1.3.0", "1.0.0")}, "", "1.3.0", []string{"1.4.0"}, "", ""},
 		{"by way of two", []releases.Info{info("1.6.0", "1.6.0", "1.3.0"), info("1.5.0", "1.5.0", "1.4.0"), info("1.3.0", "1.3.0", "1.0.0")},
-			"", "1.6.0", []string{"1.3.0", "1.6.0"}, "", "1.3.0"},
+			"", "1.6.0", []string{"1.3.0", "1.6.0"}, "", ""},
 		{"no release between", nil, "", "1.3.0", nil, dataTooOld, "1.3.0"},
 		{"none that converts it", []releases.Info{info("1.5.0", "1.5.0", "1.2.0")}, "", "1.3.0", nil, dataTooOld, "1.3.0"},
 		{"a way that ends below", []releases.Info{info("1.2.0", "1.2.0", "1.0.0")}, "", "1.3.0", nil, dataTooOld, "1.3.0"},
@@ -333,38 +332,42 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 	}
 }
 
-// An install of the release that waits would be refused here, so the notice
-// and the answer name the one to install first.
-func TestWhereAReleaseDoesNotConvertThisHostsDataTheOneToInstallFirstIsNamed(t *testing.T) {
+// Update run does not take such a release, so the notice, the list and the
+// answer name the version to install first; one between that converts the data
+// makes that needless.
+func TestWhereNothingConvertsThisHostsDataTheOneToInstallFirstIsNamed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.9.0", "1.9.0", "1.3.0")) }})
-	const what = "nestbox 1.9.0 is available, needs all services to stop briefly and does not convert this host's data."
-	page := func(v string) string { return e.site.URL + "/" + fakerelease.NestboxRepo + "/releases/tag/v" + v }
-	look := func(first, code, rest string) {
-		t.Helper()
-		todo := "Download nestbox " + first + " from " + page(first) + " and run its 'install' first."
-		ev := e.EventsOf("nestbox_update_waiting")
-		if len(ev) != 1 || ev[0].What != what || ev[0].ToDo != todo+rest || ev[0].Fields["first"] != first ||
-			ev[0].Fields["address"] != page(first) || ev[0].Fields["code"] != code {
-			t.Errorf("the notice: %+v", ev)
-		}
-		var u coredecl.UpdateReply
-		e.Decode(e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{}), &u)
-		if len(u.Parts) != 1 || !strings.HasSuffix(u.Parts[0].Text, "new version. "+what+" "+todo) {
-			t.Errorf("answered %+v", u.Parts)
-		}
-		e.Settle()
-	}
-	look("1.3.0", dataTooOld, "")
-	e.Restart()
-	look("1.3.0", dataTooOld, "")
-
-	publish(e.site, info("1.4.0", "1.4.0", "1.0.0"))
 	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
 		t.Fatal(err)
 	}
+	page := e.site.URL + "/" + fakerelease.NestboxRepo + "/releases/tag/v1.3.0"
+	look := func(rest string) {
+		t.Helper()
+		ev := e.EventsOf("nestbox_update_waiting")
+		if len(ev) != 1 || ev[0].What != "nestbox 1.9.0 is available, needs all services to stop briefly and does not convert this host's data." ||
+			ev[0].ToDo != "Download nestbox 1.3.0 from "+page+" and run its 'install' first."+rest ||
+			ev[0].Fields["first"] != "1.3.0" || ev[0].Fields["address"] != page || ev[0].Fields["code"] != dataTooOld {
+			t.Errorf("the notice: %+v", ev)
+		}
+		if s := e.switchText(); !strings.HasPrefix(s, "1.9.0 needs nestbox 1.3.0 first") {
+			t.Errorf("shown as %q", s)
+		}
+	}
+	look("")
+	e.Restart()
+	look("")
+	e.updateNow()
+	look(" Extensions that do not run on it rest until they are updated; install names them.")
+	if p := e.progress(); p.Error != "nestbox 1.9.0 does not convert the data of 1.0.0. Update to 1.3.0 first." {
+		t.Errorf("update run: %+v", p)
+	}
+
+	publish(e.site, info("1.4.0", "1.4.0", "1.0.0"))
 	e.Advance(time.Hour)
-	look("1.4.0", "", " Extensions that do not run on it rest until they are updated; install names them.")
+	if ev := e.EventsOf("nestbox_update_waiting"); len(ev) != 1 || !strings.HasPrefix(ev[0].ToDo, "Run 'nestbox update run' to update.") || ev[0].Fields["first"] != "" {
+		t.Errorf("with a release between: %+v", ev)
+	}
 }
 
 func TestAReleaseWithoutAReleaseJSONIsRefusedAndNotPassedOver(t *testing.T) {
@@ -422,7 +425,7 @@ func TestTurningTheUpdatesOffClosesTheNoticeAndOnAgainOpensItAnew(t *testing.T) 
 func TestAnUnreachableSiteChangesNothingAboutAReleaseThatWaits(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.1.0", "1.1.0", "1.0.0")) }})
-	e.site.Close()
+	e.offline()
 	e.Advance(time.Hour)
 	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != outcomeFailed || len(e.EventsOf("nestbox_update_refused")) != 0 {
 		t.Fatalf("waits %q, %+v", e.waits(), e.nestboxUpdate())
@@ -449,21 +452,43 @@ func TestADamagedExecutableOfAReleaseWithNewFileNamesIsFetchedAgain(t *testing.T
 	}
 }
 
-// Update run switches with the services running only: the release that needs
-// them stopped is told, and the highest one below that is taken.
-func TestUpdateRunTakesTheLowerReleaseAndSaysWhatTheHigherOneNeeds(t *testing.T) {
+func TestUpdateRunTakesTheHighestReleaseAndNoLowerOneBesideIt(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
 	publish(e.site, info("1.1.0", "1.1.0", "1.0.0"), info("1.0.1", "1.0.0", "1.0.0"))
 	e.updateRun(coredecl.UpdateArgs{Now: true})
-	if !slices.Equal(e.tried(), []string{"1.0.1"}) || e.waits() != "1.1.0" || !e.m.optsFor("1.0.1").Now {
-		t.Fatalf("tried %v, waits %q, %+v", e.tried(), e.waits(), e.m.st)
+	if j := e.journal(); len(e.tried()) != 0 || j == nil || j.To != "1.1.0" {
+		t.Fatalf("tried %v, journal %+v", e.tried(), j)
 	}
-	var u coredecl.UpdateReply
-	e.Decode(e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{}), &u)
-	if len(u.Parts) != 1 || u.Parts[0].Text != "nestbox is being checked for a new version. nestbox 1.1.0 is available and needs all "+
-		"services to stop briefly. Download nestbox 1.1.0 and run its 'install'." {
-		t.Errorf("answered %+v", u.Parts)
+}
+
+// A lower release that the site names and does not serve fails the automatic
+// check, which would take it, but not update run, which takes the highest one,
+// also where that goes on after a restart.
+func TestUpdateRunDoesNotNeedALowerReleaseToBeReadable(t *testing.T) {
+	t.Parallel()
+	unread := func(s *fakerelease.NestboxSite) {
+		s.PublishAssets("1.0.5", map[string][]byte{"SHA256SUMS": nil, "SHA256SUMS.sig": nil, releases.InfoAsset: nil, fakerelease.Asset(): nil})
 	}
-	e.Settle()
+	e := convertEnv(t, setup{}, toOne())
+	unread(e.site)
+	e.updateNow()
+	if p := e.progress(); p.To != "1.1.0" || p.Outcome != outcomeStarted {
+		t.Errorf("update run: %+v", p)
+	}
+	if j := e.journal(); j == nil || j.To != "1.1.0" {
+		t.Errorf("the journal: %+v", j)
+	}
+
+	e = newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, toOne()); unread(s) }})
+	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != outcomeFailed {
+		t.Errorf("the automatic check: %q waits, %+v", e.waits(), e.nestboxUpdate())
+	}
+
+	e = begunEnv(t)
+	unread(e.site)
+	e.restarted()
+	if p := e.progress(); p.To != "1.1.0" || p.Outcome != outcomeStarted {
+		t.Errorf("after a restart: %+v", p)
+	}
 }

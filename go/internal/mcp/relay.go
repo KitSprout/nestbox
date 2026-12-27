@@ -187,11 +187,13 @@ func answer(resp api.Response) result {
 // last switch of versions tells (switchlog.Away); "" when it does not.
 func (r relay) notSent() string {
 	path := r.lay.SwitchJournal()
-	why := switchlog.Away(path)
+	why, j := switchlog.Away(path), switchlog.Current(path)
 	switch {
 	case why == "":
 		return ""
-	case switchlog.Current(path) != nil:
+	case j != nil && j.Undriven():
+		return why + ". This request was not sent."
+	case j != nil:
 		return why + ", so this request was not sent. Every service restarts with it; try again in a few minutes."
 	}
 	return "The nestbox warden is not running, so this request was not sent: " + why + "."

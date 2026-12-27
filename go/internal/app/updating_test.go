@@ -42,7 +42,7 @@ func TestNoCommandWritesStoredDataDuringASwitch(t *testing.T) {
 				}
 				var out, errb bytes.Buffer
 				code := cli.Run(console.Env{Decls: programDecls(), Stdout: &out, Stderr: &errb, Layout: lay, Terminal: true}, args)
-				if code != api.ExitWardenDown || errb.String() != "error: nestbox is updating to 0.5.0 (convert)\n" {
+				if code != api.ExitWardenDown || errb.String() != "error: nestbox is updating to 0.5.0 (convert), and nothing drives it: run 'nestbox install' to settle it\n" {
 					t.Errorf("%s: exit %d, %s%s", c.Name, code, out.String(), errb.String())
 				}
 				refused = append(refused, c.Name)
