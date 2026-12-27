@@ -245,9 +245,15 @@ func TestTheSearchIsCutAtItsLimitAndTellsTheTotal(t *testing.T) {
 	if err != nil || strings.Contains(text, "shown") || !strings.Contains(text, "box/docs/1") || !strings.Contains(text, "folder_removed") {
 		t.Fatalf("default limit (%v):\n%s", err, text)
 	}
+	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{Limit: 1})
+	if err != nil || strings.Count(text, "\n") != 2 || !strings.Contains(text, "1 of ") {
+		t.Fatalf("limit 1 of the active ones (%v):\n%s", err, text)
+	}
 	for _, limit := range []int{-1, 501} {
-		if _, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: limit}); err == nil {
-			t.Errorf("limit %d was taken", limit)
+		for _, all := range []bool{true, false} {
+			if _, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: all, Limit: limit}); err == nil {
+				t.Errorf("limit %d was taken", limit)
+			}
 		}
 	}
 }

@@ -100,7 +100,7 @@ type ReplyArgs struct {
 	Text string `json:"text"`
 }
 
-// StatusArgs are what sent_status takes: one message, or the messages since a
+// StatusArgs are what inbox_sent_status takes: one message, or the messages since a
 // time or a duration back, at most limit of them.
 type StatusArgs struct {
 	ID    string `json:"id,omitempty"`

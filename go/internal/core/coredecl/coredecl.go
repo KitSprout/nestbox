@@ -143,7 +143,7 @@ type UpdateArgs struct {
 	NoTrial bool `json:"no_trial,omitempty"` // as update.trial 0
 }
 
-// UpdateReply is the answer of update and update_run.
+// UpdateReply is the answer of version_show and update_run.
 type UpdateReply struct {
 	Parts []UpdatePart `json:"parts"`
 }

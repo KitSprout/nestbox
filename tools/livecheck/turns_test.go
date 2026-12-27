@@ -706,7 +706,7 @@ func TestThePauseNamesTheSessionByAddressAndTitle(t *testing.T) {
 // the last text; a tool result is no prompt.
 func TestTheLastTurnOfATranscript(t *testing.T) {
 	tr, err := lastTurn("testdata/transcript.jsonl")
-	if err != nil || !tr.called("whoami") || tr.called("send") || tr.Said != `{"schema":1}` {
+	if err != nil || !tr.called("whoami") || tr.called("inbox_send") || tr.Said != `{"schema":1}` {
 		t.Fatalf("turn %+v, error %v", tr, err)
 	}
 	path := filepath.Join(t.TempDir(), "t.jsonl")
@@ -730,7 +730,7 @@ func TestRequested(t *testing.T) {
 	for _, c := range []struct {
 		session, op string
 		since       time.Time
-	}{{"cse_b", "whoami", at}, {"cse_a", "send", at},
+	}{{"cse_b", "whoami", at}, {"cse_a", "inbox_send", at},
 		{"cse_a", "whoami", at.Add(time.Minute)}} {
 		if requested(rec, c.session, c.op, c.since) {
 			t.Errorf("found for %+v", c)

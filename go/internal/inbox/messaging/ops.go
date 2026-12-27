@@ -128,7 +128,7 @@ type Service struct {
 	h Inbox
 }
 
-// Start registers the handlers of send, reply and sent_status.
+// Start registers the handlers of send, reply and inbox_sent_status.
 func Start(c core.Core, h Inbox) {
 	s := &Service{c: c, h: h}
 	c.Handle(OpSend, s.send)

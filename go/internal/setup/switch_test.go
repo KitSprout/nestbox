@@ -132,6 +132,7 @@ func TestAnInstallHandsTheSwitchToTheKeeperAndFollowsIt(t *testing.T) {
 	t.Parallel()
 	for _, convert := range []bool{false, true} {
 		m := placed(t, layout.Linux)
+		m.warden.former = true // the version before is asked first
 		m.cfg.Terminal = true
 		stage, kind := switchlog.StageKeeper, switchlog.KindRolling
 		if convert {

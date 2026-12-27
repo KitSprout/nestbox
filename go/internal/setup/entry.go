@@ -38,19 +38,31 @@ type statusView struct {
 	Folders []map[string]any `json:"folders"`
 }
 
+// The operation that answers the status, and its name up to 0.4: the warden
+// that install asks can be the one of the version before.
+const (
+	opStatus       = "status_show"
+	opStatusFormer = "status"
+)
+
 // status asks the warden for the status.
 func (st *state) status(ctx context.Context) (v statusView, err error) {
-	req, err := api.NewRequest("status", "install", nil)
-	if err != nil {
-		return v, err
+	for _, op := range []string{opStatus, opStatusFormer} {
+		req, err := api.NewRequest(op, "install", nil)
+		if err != nil {
+			return v, err
+		}
+		req.TTY = true
+		resp, err := st.cfg.Warden.Call(ctx, req)
+		if err != nil {
+			return v, err
+		}
+		if resp.Error == nil || resp.Error.Code != api.CodeUnknownOp || op == opStatusFormer {
+			err = resp.DecodeData(&v)
+			return v, err
+		}
 	}
-	req.TTY = true
-	resp, err := st.cfg.Warden.Call(ctx, req)
-	if err != nil {
-		return v, err
-	}
-	err = resp.DecodeData(&v)
-	return v, err
+	return v, nil
 }
 
 // entryState asks the warden for the status and returns the host entry's

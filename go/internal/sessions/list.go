@@ -75,6 +75,15 @@ func (m *Module) queryOf(call *core.Call, a ListArgs) (query, error) {
 		q.search = false // an address or id names one session
 		return q, nil
 	}
+	if call.Tool != "" {
+		q.limit = a.Limit
+		if q.limit == 0 && q.search {
+			q.limit = searchRows
+		}
+		if q.limit < 0 || a.Limit > coredecl.ListMaxRows {
+			return q, fmt.Errorf("limit: must be from 1 to %d", coredecl.ListMaxRows)
+		}
+	}
 	if !q.search {
 		return q, nil
 	}
@@ -100,15 +109,6 @@ func (m *Module) queryOf(call *core.Call, a ListArgs) (query, error) {
 		q.states[s] = true
 	}
 	q.words = strings.Fields(strings.ToLower(a.Title))
-	if call.Tool != "" {
-		q.limit = a.Limit
-		if q.limit == 0 {
-			q.limit = searchRows
-		}
-		if q.limit < 1 || q.limit > coredecl.ListMaxRows {
-			return q, fmt.Errorf("limit: must be from 1 to %d", coredecl.ListMaxRows)
-		}
-	}
 	return q, nil
 }
 

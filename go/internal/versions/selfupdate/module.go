@@ -384,7 +384,7 @@ var limits = []decl.Limit{
 			"install relies on where nestbox was obtained."},
 	{Name: "keeper_update_all_offline",
 		Text: "A new keeper takes every folder briefly offline together: it waits until every folder is idle, or " +
-			"goes at once when update.restart is now, when update run says --now, and when update run or update_run " +
+			"goes at once when update.restart is now, when update run says --now, and when update run or the tool update_run " +
 			"switches to a version that needs all services stopped."},
 	{Name: "platform_restarts_everything", Environments: []string{"ha-addon"},
 		Text: "In the Home Assistant add-on the platform installs nestbox's updates and decides when; each update " +

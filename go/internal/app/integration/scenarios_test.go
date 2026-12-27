@@ -164,8 +164,8 @@ func TestTheToolProcessListsToolsByRoleAndAnswersEveryCallWithAReason(t *testing
 		}
 	}
 	rest := slices.DeleteFunc(slices.Clone(entry), func(n string) bool { return slices.Contains(change, n) })
-	if !slices.Equal(rest, folder) || !slices.Contains(folder, "status") {
-		t.Errorf("the entry's other tools %v, a folder's %v; want the same, status among them", rest, folder)
+	if !slices.Equal(rest, folder) || !slices.Contains(folder, "status_show") {
+		t.Errorf("the entry's other tools %v, a folder's %v; want the same, status_show among them", rest, folder)
 	}
 
 	// No data location yet: the call is answered, not failed.

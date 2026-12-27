@@ -283,7 +283,7 @@ func (*Module) Declare(d *decl.Decl) {
 				`"until":{"type":"string","description":"Search: the last signal is before this time."},` +
 				`"state":{"type":"array","description":"Search: only these states.","items":{"type":"string","enum":` +
 				`["active","ended","archived","folder_removed"]}},"title":{"type":"string","description":"Search: the title has all these words."},` +
-				`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most sessions a search lists; 30 without it."}}}`)},
+				`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most sessions to list; without it a search lists 30, and the active ones are all listed."}}}`)},
 		decl.Tool{Name: ToolHistory, Op: OpHistory, Command: "sessions history", Confirm: decl.NoConfirm, Group: commandGroup,
 			Description: "List the sessions history, newest first: each session's state, model and context use over time, optionally by address_or_id, folder, since, until and limit.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string"},"folder":{"type":"string"},` +
