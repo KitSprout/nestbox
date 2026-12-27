@@ -22,6 +22,7 @@ type updates struct {
 	steps     []func() (api.Response, error)
 	next      int
 	cancelled bool // what a cancel answers
+	away      int  // how many cancels find no warden
 	cancels   int
 	now       string // the answer of update_now
 }
@@ -35,7 +36,9 @@ func (u *updates) Call(req api.Request) (api.Response, error) {
 		u.next++
 		return u.steps[i]()
 	case "update_cancel":
-		u.cancels++
+		if u.cancels++; u.cancels <= u.away {
+			return gone()
+		}
 		return api.Reply(map[string]bool{"cancelled": u.cancelled})
 	}
 	return u.warden.Call(req)
@@ -56,6 +59,8 @@ func gone() (api.Response, error) {
 type runOf struct {
 	steps     []func() (api.Response, error)
 	cancelled bool
+	away      int
+	now       string    // the answer of update_now; "" for nowAnswer
 	sig       os.Signal // sent at the step sigAt, counted from 1
 	sigAt     int
 	journal   func(layout.Layout, int) // called before each step
@@ -65,7 +70,10 @@ type runOf struct {
 func (o runOf) run(t *testing.T) (result, *updates) {
 	t.Helper()
 	w := newWarden(t)
-	u := &updates{warden: w, cancelled: o.cancelled, now: nowAnswer}
+	u := &updates{warden: w, cancelled: o.cancelled, away: o.away, now: nowAnswer}
+	if o.now != "" {
+		u.now = o.now
+	}
 	sigs := make(chan os.Signal, 1)
 	block := make(chan struct{})
 	t.Cleanup(func() { close(block) })
@@ -190,10 +198,40 @@ func TestCtrlCCancelsTheUpdateUntilTheFirstServiceStops(t *testing.T) {
 	if res.code != 0 || !strings.HasSuffix(res.out, "The update goes on without this command.\n") || u.cancels != 1 {
 		t.Errorf("just begun: %+v, %d cancels", res, u.cancels)
 	}
+	// While the warden is away: it is asked again until it is back, or for a
+	// while.
+	res, u = runOf{steps: []func() (api.Response, error){quiet, gone, gone}, sig: os.Interrupt, sigAt: 3, cancelled: true, away: 2}.run(t)
+	if res.code != 1 || !strings.HasSuffix(res.out, "The update is cancelled; nothing was changed.\n") || u.cancels != 3 {
+		t.Errorf("a warden that comes back: %+v, %d cancels", res, u.cancels)
+	}
+	res, u = runOf{steps: []func() (api.Response, error){quiet, gone, gone}, sig: os.Interrupt, sigAt: 3, away: 1000}.run(t)
+	if res.code != 1 || !strings.HasSuffix(res.out, "The update could not be cancelled; it may go on.\n") || u.cancels < 5 {
+		t.Errorf("a warden that does not: %+v, %d cancels", res, u.cancels)
+	}
 	// While all services restart.
 	res, _ = runOf{steps: []func() (api.Response, error){begun, gone, gone}, sig: os.Interrupt, sigAt: 3}.run(t)
 	if res.code != 0 || !strings.HasSuffix(res.out, "The update goes on without this command.\n") {
 		t.Errorf("with the warden away: %+v", res)
+	}
+}
+
+// A request that had only waited, or whose check had not ended, ends with the
+// warden.
+func TestAnUpdateThatEndedWithTheWardenIsToldAsThat(t *testing.T) {
+	const want = "error: nestbox restarted before the update began; run 'nestbox update run' to ask for it again\n"
+	for name, first := range map[string]string{"checking": `{"seq":1,"state":"checking"}`, "waiting": `{"seq":2,"state":"going","to":"0.5.0"}`} {
+		res, _ := runOf{steps: []func() (api.Response, error){is(first), gone, is(`{"seq":0,"state":""}`)}}.run(t)
+		if res.code != 1 || res.err != want {
+			t.Errorf("%s: %+v", name, res)
+		}
+	}
+	none := []func() (api.Response, error){is(`{"seq":0,"state":""}`)}
+	if res, _ := (runOf{steps: none}).run(t); res.code != 1 || res.err != want {
+		t.Errorf("before the first answer: %+v", res)
+	}
+	res, _ := runOf{steps: none, now: `{"parts":[{"module":"selfupdate","text":"nestbox is not checked (this build has no release key).","key":"nestbox","state":{"checking":false,"reason":"no_release_key"}}]}`}.run(t)
+	if res.code != 0 || res.err != "" {
+		t.Errorf("a build that does not check: %+v", res)
 	}
 }
 

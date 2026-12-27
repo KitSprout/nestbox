@@ -205,8 +205,8 @@ var tools = []decl.Tool{
 		Description: "Withdraw or reject a pending nestbox change by its id.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
 	{Name: ToolCheckUpdate, Op: OpUpdateNw, Confirm: decl.NoConfirm, Group: "update",
-		Description: "Check for and start updates of Claude Code and nestbox now; folders switch as update.restart says; results " +
-			"come later in status and events.",
+		Description: "Check for and start updates of Claude Code and nestbox now; folders switch as update.restart says, but a " +
+			"nestbox that needs all services stopped is switched to at once and interrupts every turn; results come later in status and events.",
 		Schema: json.RawMessage(`{"type":"object","properties":{}}`)},
 }
 
@@ -285,7 +285,7 @@ var commands = []decl.Command{
 			"A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is taken by this " +
 			"command alone. It fetches and checks the version while everything runs, names the extensions that cannot run on " +
 			"it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. " +
-			"Ctrl+C cancels the update until the first service is stopped. When the switch does not work, the earlier version runs " +
+			"Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs " +
 			"again on its data as it was, and an event says why.\n\n" +
 			"As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the " +
 			"folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure.",

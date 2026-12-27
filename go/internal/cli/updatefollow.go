@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/clock"
 	"nestbox/internal/decl"
 	sw "nestbox/internal/switching"
 )
@@ -29,6 +30,9 @@ const (
 	followAgain = time.Second
 	// followAway is how long it may be away.
 	followAway = 5 * time.Minute
+	// cancelAway is how long a cancel is tried while the warden is away: it
+	// is back within moments where it only started again.
+	cancelAway = 30 * time.Second
 )
 
 // updateProgress is where the update stands, as the warden says it.
@@ -50,6 +54,9 @@ const (
 	updateStarted   = "started"
 	updateCancelled = "cancelled"
 	updateFailed    = "failed"
+
+	codeNotCancelled = "not_cancelled" // no warden took the cancel
+	codeRestarted    = "restarted"     // the update ended with the warden
 )
 
 // updateFollower stays with one update.
@@ -80,11 +87,19 @@ func updateRun(r *console.Run, c console.Command, op decl.Op, data json.RawMessa
 
 func (f *updateFollower) follow() int {
 	after := -1
-	var away <-chan time.Time
+	var away clock.Timer // since when the warden is away; nil while it answers
+	back := func() {
+		if away != nil {
+			away.Stop()
+			away = nil
+		}
+	}
+	defer back()
 	for {
 		resp, err, sig := f.ask(after)
 		switch {
 		case sig != nil:
+			back()
 			if code, over := f.interrupted(sig); over {
 				return code
 			}
@@ -96,18 +111,17 @@ func (f *updateFollower) follow() int {
 				return f.end(updateStarted, "", "", api.ExitOK)
 			}
 			if away == nil {
-				t := f.r.Env.Clock.NewTimer(f.scaled(followAway))
-				defer t.Stop()
-				away = t.C()
+				away = f.r.Env.Clock.NewTimer(f.scaled(followAway))
 			}
 			again := f.r.Env.Clock.NewTimer(f.scaled(followAgain))
 			select {
 			case <-again.C():
-			case <-away:
+			case <-away.C():
 				again.Stop()
 				return f.r.CallFailed(err)
 			case s := <-f.r.Sig:
 				again.Stop()
+				back()
 				if code, over := f.interrupted(s); over {
 					return code
 				}
@@ -119,7 +133,7 @@ func (f *updateFollower) follow() int {
 		case !resp.OK:
 			return f.r.Refused(resp)
 		}
-		away = nil
+		back()
 		if code, over := f.see(resp); over {
 			return code
 		}
@@ -152,7 +166,7 @@ func (f *updateFollower) see(resp api.Response) (code int, over bool) {
 	if err := resp.DecodeData(&p); err != nil {
 		return f.r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The reply could not be read: " + err.Error() + "."}), true
 	}
-	known := f.p.To
+	was := f.p
 	if p.Begun && len(p.Interrupts) == 0 {
 		p.Interrupts = f.p.Interrupts // told by the warden before a restart
 	}
@@ -164,9 +178,12 @@ func (f *updateFollower) see(resp api.Response) (code int, over bool) {
 	case "checking", "going":
 		return 0, false
 	case "none", "":
-		if known != "" {
-			f.p.To = known
-			return f.end(updateFailed, "", "The update ended while nestbox restarted; 'nestbox update' shows how it stands.", api.ExitError), true
+		f.p.To = was.To
+		switch {
+		case was.Begun:
+			return f.end(updateFailed, codeRestarted, "The update ended while nestbox restarted; 'nestbox update' shows how it stands.", api.ExitError), true
+		case p.State == "" && (was.State != "" || f.checks()):
+			return f.end(updateFailed, codeRestarted, "nestbox restarted before the update began; run 'nestbox update run' to ask for it again.", api.ExitError), true
 		}
 		return f.end("", "", "", api.ExitOK), true
 	}
@@ -179,6 +196,16 @@ func (f *updateFollower) see(resp api.Response) (code int, over bool) {
 	return f.end(updateFailed, p.Code, p.Error, api.ExitError), true
 }
 
+// checks says whether the warden answered that nestbox is being checked.
+func (f *updateFollower) checks() bool {
+	var parts struct {
+		Nestbox struct {
+			Checking bool `json:"checking"`
+		} `json:"nestbox"`
+	}
+	return json.Unmarshal(updateFields(f.data), &parts) == nil && parts.Nestbox.Checking
+}
+
 // interrupted ends the update on Ctrl+C while no service was stopped for it,
 // and the command alone later; a terminal that closes ends the command alone.
 // It is not over where the update turns out to have ended otherwise.
@@ -187,28 +214,58 @@ func (f *updateFollower) interrupted(sig os.Signal) (code int, over bool) {
 		return api.ExitOK, true
 	}
 	if !f.p.Begun {
-		resp, err := f.r.Call(opUpdateCancel, struct{}{})
-		if err != nil {
-			if f.takenOver() {
-				return f.goesOn(), true
-			}
-			return f.r.CallFailed(err), true
-		}
-		var a struct {
-			Cancelled bool `json:"cancelled"`
-		}
-		if resp.DecodeData(&a) == nil && a.Cancelled {
+		cancelled, reached := f.cancel()
+		switch {
+		case !reached && f.takenOver():
+			return f.goesOn(), true
+		case !reached:
+			f.tell("The update could not be cancelled; it may go on.")
+			return f.end(updateFailed, codeNotCancelled, "", api.ExitError), true
+		case cancelled:
 			return f.cancelled(), true
 		}
-		resp, err = f.r.Call(opUpdateFollow, map[string]int{"after": -1})
+		resp, err := f.r.Call(opUpdateFollow, map[string]int{"after": -1})
 		if err != nil {
 			return f.goesOn(), true
+		}
+		var p updateProgress
+		if resp.DecodeData(&p) == nil && p.State == "" { // it ended with the warden, before it began
+			return f.cancelled(), true
 		}
 		if code, over := f.see(resp); over || !f.p.Begun {
 			return code, over
 		}
 	}
 	return f.goesOn(), true
+}
+
+// cancel asks the warden to end the update, and again for a while where it is
+// away; reached is false where no warden took it.
+func (f *updateFollower) cancel() (cancelled, reached bool) {
+	last := f.r.Env.Clock.NewTimer(f.scaled(cancelAway))
+	defer last.Stop()
+	for {
+		resp, err := f.r.Call(opUpdateCancel, struct{}{})
+		if err == nil {
+			var a struct {
+				Cancelled bool `json:"cancelled"`
+			}
+			return resp.DecodeData(&a) == nil && a.Cancelled, true
+		}
+		if f.takenOver() {
+			return false, false
+		}
+		again := f.r.Env.Clock.NewTimer(f.scaled(followAgain))
+		select {
+		case <-again.C():
+		case <-last.C():
+			again.Stop()
+			return false, false
+		case <-f.r.Sig: // asked to end once more
+			again.Stop()
+			return false, false
+		}
+	}
 }
 
 func (f *updateFollower) cancelled() int {
