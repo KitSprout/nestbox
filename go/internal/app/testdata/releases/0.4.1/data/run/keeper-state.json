@@ -1,0 +1,570 @@
+{
+  "desired": {
+    "disabled": [
+      "lab"
+    ],
+    "holds": null,
+    "specs": [
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/api",
+          "--remote-control-session-name-prefix",
+          "studio-api",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/api/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/api/debug.log"
+        ],
+        "cwd": "/Users/you/api",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=folder",
+          "NESTBOX_SERVICE_SETTINGS=da7fe32b1ca4",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "api",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "5b748595b42e8a5396be6160bdc3686d9d00aaf3a7207290995da0ce253793ce",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      },
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/blog",
+          "--remote-control-session-name-prefix",
+          "studio-blog",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/blog/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/blog/debug.log"
+        ],
+        "cwd": "/Users/you/blog",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=folder",
+          "NESTBOX_SERVICE_SETTINGS=da7fe32b1ca4",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "blog",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "44d63aaee232b3e59f8e34ea1e43f09ef647332256a0059145219525e0bd8206",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      },
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/data",
+          "--remote-control-session-name-prefix",
+          "studio-data",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/data/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/data/debug.log"
+        ],
+        "cwd": "/Users/you/data",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=folder",
+          "NESTBOX_SERVICE_SETTINGS=da7fe32b1ca4",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "data",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "f78f049af33ae49e45654882f6e889e6501fc13cdf9b32642965de0aadb8aa07",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      },
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/docs",
+          "--remote-control-session-name-prefix",
+          "studio-docs",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/docs/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/docs/debug.log"
+        ],
+        "cwd": "/Users/you/docs",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=folder",
+          "NESTBOX_SERVICE_SETTINGS=da7fe32b1ca4",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "docs",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "bc33d5afd662af10eedcedc96a4ffaee059c72af54deda7d1a5378e3e95d9d55",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      },
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/entry",
+          "--remote-control-session-name-prefix",
+          "studio-entry",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/entry/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/entry/debug.log",
+          "--verbose"
+        ],
+        "cwd": "/Users/you/Library/Application Support/nestbox-entry",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=entry",
+          "NESTBOX_SERVICE_SETTINGS=4917174241e1",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "entry",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "74f21e9c11288e4c63110567095d9d0a65352a6961faf47e706b23e166fa1eb1",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      },
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/infra",
+          "--remote-control-session-name-prefix",
+          "studio-infra",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/infra/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/infra/debug.log"
+        ],
+        "cwd": "/Users/you/infra",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=folder",
+          "NESTBOX_SERVICE_SETTINGS=da7fe32b1ca4",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "infra",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "e4530f3fdff16576a34581ab1d5e2039bda72abcbf6edd75fb1175a4af3bd018",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      },
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/lab",
+          "--remote-control-session-name-prefix",
+          "studio-lab",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/lab/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/lab/debug.log"
+        ],
+        "cwd": "/Users/you/lab",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=folder",
+          "NESTBOX_SERVICE_SETTINGS=da7fe32b1ca4",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "lab",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "e80e3c7bf8126d2a452dd45a9517fe5e4328db6f6c0c15b9e58fc4ad4b19db5a",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      },
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/mobile",
+          "--remote-control-session-name-prefix",
+          "studio-mobile",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/mobile/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/mobile/debug.log"
+        ],
+        "cwd": "/Users/you/mobile",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=folder",
+          "NESTBOX_SERVICE_SETTINGS=da7fe32b1ca4",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "mobile",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "de5874289c5da90000c090d278b8e5677f1f4c7ff89edf7ed03f77042143f482",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      },
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/notes",
+          "--remote-control-session-name-prefix",
+          "studio-notes",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/notes/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/notes/debug.log"
+        ],
+        "cwd": "/Users/you/notes",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=folder",
+          "NESTBOX_SERVICE_SETTINGS=da7fe32b1ca4",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "notes",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "fd1e22d4e6c44e3534a1f7629cd32623b7812ad1dc580def880087269a190ef8",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      },
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/ops",
+          "--remote-control-session-name-prefix",
+          "studio-ops",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/ops/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/ops/debug.log"
+        ],
+        "cwd": "/Users/you/ops",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=folder",
+          "NESTBOX_SERVICE_SETTINGS=da7fe32b1ca4",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "ops",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "f0397fbc62c0f88f2d371240770dff1709667f541b869d8a6d67630aeb5f7490",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      },
+      {
+        "args": [
+          "remote-control",
+          "--name",
+          "studio/web",
+          "--remote-control-session-name-prefix",
+          "studio-web",
+          "--settings",
+          "/Users/you/Library/Application Support/nestbox/run/nests/web/settings.json",
+          "--debug-file",
+          "/Users/you/Library/Application Support/nestbox/logs/nests/web/debug.log"
+        ],
+        "cwd": "/Users/you/web",
+        "env": [
+          "CLAUDE_CODE_PLUGIN_DIRS=/Users/you/Library/Application Support/nestbox/versions/nestbox/0.4.1/plugin",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_UPDATES=1",
+          "FORCE_AUTOUPDATE_PLUGINS=1",
+          "HOME=/Users/you",
+          "LANG=C",
+          "NESTBOX_ROLE=folder",
+          "NESTBOX_SERVICE_SETTINGS=da7fe32b1ca4",
+          "PATH=/usr/bin:/bin",
+          "TZ=UTC",
+          "XDG_DATA_HOME=/Users/you/data"
+        ],
+        "exe": "/Users/you/Library/Application Support/nestbox/versions/claude/2.1.330/claude",
+        "folder": "web",
+        "restart": {
+          "delays": [
+            "0s",
+            "10s",
+            "30s",
+            "1m0s",
+            "2m0s",
+            "5m0s"
+          ],
+          "stable_after": "10m0s"
+        },
+        "spec_id": "e8733870c2b33bf6bb12827a1399048c75c458ad54e990ad38e04ac1031d0efa",
+        "start_delay": "0s",
+        "stop_grace": "30s",
+        "tty": false
+      }
+    ]
+  },
+  "schema": 1,
+  "services": {
+    "api": {
+      "pgid": 51918,
+      "pid": 51918,
+      "run": "1798387224.324714",
+      "start": "2026-12-27T16:00:24.324714Z"
+    },
+    "blog": {
+      "pgid": 51938,
+      "pid": 51938,
+      "run": "1798387224.387801",
+      "start": "2026-12-27T16:00:24.387801Z"
+    },
+    "data": {
+      "pgid": 51933,
+      "pid": 51933,
+      "run": "1798387224.375495",
+      "start": "2026-12-27T16:00:24.375495Z"
+    },
+    "docs": {
+      "pgid": 51974,
+      "pid": 51974,
+      "start": "2026-12-27T16:00:24.493209Z"
+    },
+    "entry": {
+      "pgid": 51925,
+      "pid": 51925,
+      "run": "1798387224.360567",
+      "start": "2026-12-27T16:00:24.360567Z"
+    },
+    "infra": {
+      "pgid": 51931,
+      "pid": 51931,
+      "run": "1798387224.371127",
+      "start": "2026-12-27T16:00:24.371127Z"
+    },
+    "mobile": {
+      "pgid": 51960,
+      "pid": 51960,
+      "run": "1798387224.439100",
+      "start": "2026-12-27T16:00:24.4391Z"
+    },
+    "notes": {
+      "pgid": 51916,
+      "pid": 51916,
+      "run": "1798387224.323048",
+      "start": "2026-12-27T16:00:24.323048Z"
+    },
+    "ops": {
+      "pgid": 51948,
+      "pid": 51948,
+      "run": "1798387224.419776",
+      "start": "2026-12-27T16:00:24.419776Z"
+    },
+    "web": {
+      "pgid": 51961,
+      "pid": 51961,
+      "run": "1798387224.448198",
+      "start": "2026-12-27T16:00:24.448198Z"
+    }
+  },
+  "warden": {
+    "pgid": 34607,
+    "pid": 52410,
+    "run": "1798387228.282337",
+    "start": "2026-12-27T16:00:28.282337Z"
+  },
+  "warden_versions": {
+    "known_good": {
+      "exe": "/Users/you/bin/nestbox",
+      "keeper": "0.4.1",
+      "version": "0.4.1"
+    }
+  }
+}

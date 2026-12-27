@@ -163,3 +163,31 @@ func TestAnotherLinkOfTheShortcutNameIsLeftAlone(t *testing.T) {
 		t.Errorf("the link was changed: %q", link)
 	}
 }
+
+// The path of the program is shown as it can be typed: on macOS it has a space.
+func TestTheProgramsPathIsShownAsItIsTyped(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	if err := os.MkdirAll(filepath.Dir(m.lay.Shortcut()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m.write(m.lay.Shortcut(), "another program")
+	m.mustRun()
+	typed := strings.NewReplacer(" ", `\ `, "[", `\[`, "]", `\]`).Replace(m.lay.Bin())
+	contains(t, m.warn.String(), "; run nestbox as "+typed+", or remove that file")
+}
+
+// So it is where another program is run by the name.
+func TestACommandToRunAgainIsShownAsItIsTyped(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.lay.Data = filepath.Join(m.home, "Disk (1)", "it's", "nestbox")
+	if err := os.MkdirAll(filepath.Dir(m.lay.Bin()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.write(m.lay.Bin(), "nestbox")
+	st := &state{cfg: Config{Layout: m.lay}}
+	if got, want := st.typed(), `~/Disk\ \(1\)/it\'s/nestbox/bin/nestbox`; got != want {
+		t.Errorf("shown as %s, want %s", got, want)
+	}
+}

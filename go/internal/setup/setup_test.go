@@ -339,7 +339,11 @@ func TestAChannelThatCannotBeReadStopsTheStep(t *testing.T) {
 func TestAClaudeCodeThatFailsVerificationIsNotRecorded(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
-	m.claude.verify = errors.Join(claudecli.ErrUnverified, errors.New("no service options"))
+	m.claude.verify = claudecli.ErrNoAnswer
+	if err := m.run(); err == nil || !strings.Contains(err.Error(), "did not answer in time") {
+		t.Fatalf("without an answer: %v", err)
+	}
+	m.claude.verify = errors.New("no service options")
 	err := m.run()
 	if err == nil {
 		t.Fatal("install went on")
@@ -591,7 +595,7 @@ func TestADatabaseMissingAtInstallIsSaidToBeMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copies, _ := filepath.Glob(filepath.Join(m.lay.DBBackups(), "daily-*"))
+	copies, _ := fsx.Match(m.lay.DBBackups(), "daily-*")
 	if len(copies) != 1 {
 		t.Fatalf("copies %v", copies)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/keeper"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
@@ -149,13 +150,13 @@ func keeperProcs(lay layout.Layout) stopping.KeeperProcs {
 	ref := func(r keeper.ProcRef) stopping.ProcRef {
 		return stopping.ProcRef{PID: r.PID, PGID: r.PGID, Start: r.Start, Run: r.Run}
 	}
-	out := stopping.KeeperProcs{Services: map[string]stopping.ProcRef{}}
+	out := stopping.KeeperProcs{Services: map[ipc.Service]stopping.ProcRef{}}
 	if st.Warden != nil {
 		w := ref(*st.Warden)
 		out.Warden = &w
 	}
-	for key, r := range st.Services {
-		out.Services[key] = ref(r)
+	for svc, r := range st.Services {
+		out.Services[svc] = ref(r)
 	}
 	return out
 }

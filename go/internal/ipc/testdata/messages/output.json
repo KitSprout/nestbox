@@ -1,0 +1,24 @@
+{
+  "v": 2,
+  "type": "output",
+  "id": "w6",
+  "kind": "extension",
+  "name": "notes",
+  "stdout": "b25lCnR3bwo=",
+  "stderr": "bGF0ZQo=",
+  "runs": [
+    {
+      "pid": 820,
+      "start": "2027-03-02T14:10:07Z",
+      "stdout": 0,
+      "stderr": 0,
+      "cut": true
+    },
+    {
+      "pid": 823,
+      "start": "2027-03-02T14:10:07Z",
+      "stdout": 4,
+      "stderr": 0
+    }
+  ]
+}

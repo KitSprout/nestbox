@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"nestbox/internal/ipc"
 )
 
 func TestStateRoundTrip(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "keeper-state.json")
-	st := State{Schema: 1, Services: map[string]ProcRef{"a": {PID: 12, PGID: 12, Start: time.Unix(1700000000, 0).UTC()}}, Desired: Desired{Disabled: []string{"b"}}}
+	st := State{Schema: 1, Services: map[ipc.Service]ProcRef{ipc.Folder("a"): {PID: 12, PGID: 12, Start: time.Unix(1700000000, 0).UTC()}}, Desired: Desired{Disabled: []ipc.Service{ipc.Folder("b")}}}
 	if err := saveState(p, st); err != nil {
 		t.Fatal(err)
 	}
@@ -17,7 +19,7 @@ func TestStateRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Services["a"].PID != 12 || len(got.Desired.Disabled) != 1 || got.Desired.Disabled[0] != "b" {
+	if got.Services[ipc.Folder("a")].PID != 12 || len(got.Desired.Disabled) != 1 || got.Desired.Disabled[0] != ipc.Folder("b") {
 		t.Fatalf("round trip %+v", got)
 	}
 	fi, _ := os.Stat(p)

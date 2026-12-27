@@ -162,7 +162,7 @@ func (f *fixture) service(folder string) ipc.ServiceProc {
 func (f *fixture) sentFor(typ, folder string) []ipc.Message {
 	var out []ipc.Message
 	for _, m := range f.h.Keeper.Sent(typ) {
-		if m.Folder == folder {
+		if m.Name == folder {
 			out = append(out, m)
 		}
 	}

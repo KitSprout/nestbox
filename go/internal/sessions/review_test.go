@@ -155,7 +155,7 @@ func TestAnotherModuleLearnsThatAStoppedServiceHasNoSessionProcesses(t *testing.
 	w.serviceUp()
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Advance(5 * time.Second)
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 	last := wa.got[len(wa.got)-1]
 	if last.Folder != "web" || len(last.Running) != 0 || len(last.Unsignalled) != 0 {

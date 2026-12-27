@@ -1,0 +1,7 @@
+{
+  "v": 2,
+  "type": "switch",
+  "id": "w12",
+  "cid": "sw-1",
+  "journal": "/data/state/switch.json"
+}

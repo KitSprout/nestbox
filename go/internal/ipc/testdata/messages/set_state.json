@@ -1,0 +1,91 @@
+{
+  "v": 2,
+  "type": "set_state",
+  "id": "w2",
+  "cid": "01JCID",
+  "specs": [
+    {
+      "kind": "entry",
+      "name": "entry",
+      "exe": "/home/you/claude",
+      "args": [
+        "remote-control"
+      ],
+      "cwd": "/home/you/nestbox-entry",
+      "env": [
+        "HOME=/home/you"
+      ],
+      "tty": true,
+      "restart": {
+        "delays": [
+          "0s",
+          "10s"
+        ],
+        "stable_after": "10m0s"
+      },
+      "stop_grace": "30s",
+      "start_delay": "2s",
+      "spec_id": "1f0e"
+    },
+    {
+      "kind": "folder",
+      "name": "notes",
+      "exe": "/home/you/claude",
+      "args": [
+        "remote-control"
+      ],
+      "cwd": "/home/you/notes",
+      "env": [
+        "HOME=/home/you"
+      ],
+      "tty": true,
+      "restart": {
+        "delays": [
+          "0s",
+          "10s"
+        ],
+        "stable_after": "10m0s"
+      },
+      "stop_grace": "30s",
+      "start_delay": "2s",
+      "spec_id": "2a7c"
+    },
+    {
+      "kind": "extension",
+      "name": "notes",
+      "exe": "/home/you/bin/notes",
+      "args": [
+        "serve"
+      ],
+      "cwd": "/home/you/data",
+      "env": [
+        "HOME=/home/you"
+      ],
+      "tty": false,
+      "restart": {
+        "delays": [
+          "0s",
+          "10s"
+        ],
+        "stable_after": "10m0s"
+      },
+      "stop_grace": "30s",
+      "start_delay": "2s",
+      "spec_id": "3b91"
+    }
+  ],
+  "disabled": [
+    {
+      "kind": "extension",
+      "name": "notes"
+    }
+  ],
+  "holds": [
+    {
+      "kind": "folder",
+      "name": "notes",
+      "module": "login",
+      "reason": "login_invalid"
+    }
+  ]
+}

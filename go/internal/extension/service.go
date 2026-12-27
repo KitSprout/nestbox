@@ -219,8 +219,7 @@ func Lines(text string) []string {
 	return out
 }
 
-// ServiceSpec is the launch spec of the extension's background service,
-// keyed by ipc.ExtensionKey: run in its data folder with environ, the
+// ServiceSpec is the launch spec of the extension's background service: run in its data folder with environ, the
 // environment of a folder's service, with the folder of the nestbox program
 // first in PATH, as nestbox runs a program for an item of the inbox. why
 // says why there is none now.
@@ -243,7 +242,7 @@ func (x *Installed) ServiceSpec(environ []string) (spec ipc.LaunchSpec, why stri
 		}
 		exe = p
 	}
-	spec = ipc.LaunchSpec{Folder: ipc.ExtensionKey(x.Name), Exe: exe, Args: args[1:], Cwd: x.lay.ExtensionData(x.Name),
+	spec = ipc.LaunchSpec{Service: ipc.Extension(x.Name), Exe: exe, Args: args[1:], Cwd: x.lay.ExtensionData(x.Name),
 		Env: env, Restart: ipc.DefaultRestart(), StopGrace: ipc.Duration(ipc.StopGrace)}
 	return spec.WithID(), ""
 }

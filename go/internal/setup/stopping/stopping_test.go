@@ -14,6 +14,7 @@ import (
 
 	"nestbox/internal/coretest"
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
@@ -60,10 +61,29 @@ func TestAnOldStateOfTheKeeperNamesNothingThatRunsNow(t *testing.T) {
 		"the clock was set since the start": {ours, procTable{{PID: 40, PGID: 40, Start: start.Add(-muchLater), Run: "boot-b:100"}}, true},
 	} {
 		in := Install{Layout: layout.Layout{Data: t.TempDir()}, Service: func(context.Context) (bool, error) { return false, nil }, Procs: c.procs}
-		left, err := in.StillRunning(context.Background(), KeeperProcs{Services: map[string]ProcRef{"web": c.ref}})
+		left, err := in.StillRunning(context.Background(), KeeperProcs{Services: map[ipc.Service]ProcRef{ipc.Folder("web"): c.ref}})
 		if err != nil || (len(left) > 0) != c.runs {
 			t.Errorf("%s: %v, %v", name, left, err)
 		}
+	}
+}
+
+// What still runs is named by its service, in the order of the names: an
+// extension with a folder's name is not taken for the folder.
+func TestWhatStillRunsIsNamedByItsService(t *testing.T) {
+	t.Parallel()
+	services, procs := map[ipc.Service]ProcRef{}, procTable{}
+	for i, svc := range []ipc.Service{ipc.Folder("web"), ipc.Extension("notes"), ipc.Folder("notes"), ipc.Folder("entry"), ipc.Folder("api")} {
+		pid := 40 + i
+		services[svc] = ProcRef{PID: pid, PGID: pid, Start: serviceStart, Run: "boot-b:100"}
+		procs = append(procs, proc.Info{PID: pid, PGID: pid, Start: serviceStart, Run: "boot-b:100"})
+	}
+	in := Install{Layout: layout.Layout{Data: t.TempDir()}, Service: func(context.Context) (bool, error) { return false, nil }, Procs: procs}
+	left, err := in.StillRunning(context.Background(), KeeperProcs{Services: services})
+	want := []string{"the service of api (pid 44)", "the service of entry (pid 43)", "the background service of the extension notes (pid 41)",
+		"the service of notes (pid 42)", "the service of web (pid 40)"}
+	if err != nil || !slices.Equal(left, want) {
+		t.Errorf("%q, %v; want %q", left, err, want)
 	}
 }
 

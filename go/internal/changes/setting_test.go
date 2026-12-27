@@ -401,8 +401,8 @@ func TestRunsTheKeeperWasAskedToEndAreNotFailedStartsOfTheNewOptions(t *testing.
 	w.Settle()
 	interrupted := 130
 	for i := range 3 {
-		w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateExited, ExitCode: &interrupted, Asked: true})
-		w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 9000 + i})
+		w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateExited, ExitCode: &interrupted, Asked: true})
+		w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 9000 + i})
 		w.Settle()
 	}
 	if v := keyCapacity.For(w.o.c.Settings(), "web"); !v.Set || len(w.EventsOf("settings_rolled_back")) != 0 {

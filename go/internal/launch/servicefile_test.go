@@ -86,6 +86,27 @@ func TestTheFileProtectionsDenyTheLoginDataAndTheDataLocation(t *testing.T) {
 	}
 }
 
+// A sign of a pattern in the path of a folder stands for itself in a rule, which
+// else denies nothing there; the "**" that nestbox puts at the end stays a sign.
+func TestTheFileProtectionsHoldInFoldersOfAnyName(t *testing.T) {
+	t.Parallel()
+	for name, written := range map[string]string{"Disk [1]": `Disk \[1\]`, "a*b?": `a\*b\?`, `back\slash`: `back\\slash`,
+		"a b (2)": "a b (2)", "\u6587 #1!": "\u6587 #1!"} {
+		in := testInput(t)
+		in.lay = lay(t, layout.Linux, map[string]string{"XDG_DATA_HOME": "/x/" + name, "CLAUDE_CONFIG_DIR": "/c/" + name})
+		var file struct {
+			Permissions struct{ Deny []string }
+		}
+		if err := json.Unmarshal(buildServiceFile(in), &file); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"Read(//c/" + written + "/.credentials.json)", "Read(//x/" + written + "/nestbox/secrets/**)",
+			"Edit(//x/" + written + "/nestbox/**)"}; !slices.Equal(file.Permissions.Deny, want) {
+			t.Errorf("%s: %q, want %q", name, file.Permissions.Deny, want)
+		}
+	}
+}
+
 func TestTheWarningPromptIsSkippedOnlyForTheBypassMode(t *testing.T) {
 	t.Parallel()
 	in := testInput(t)
@@ -112,7 +133,7 @@ func TestTheSameInputsGiveTheSameBytes(t *testing.T) {
 func TestTheFileProtectionsCoverTheFolderOfKeptBlockedContent(t *testing.T) {
 	t.Parallel()
 	l := lay(t, layout.Linux, nil)
-	rule := "Read(" + absolute(filepath.Join(l.Secrets(), "**")) + ")"
+	rule := "Read(" + absolute(l.Secrets()) + "/**)"
 	if !slices.Contains(denyRules(l), rule) {
 		t.Fatalf("no deny rule %s in %v", rule, denyRules(l))
 	}

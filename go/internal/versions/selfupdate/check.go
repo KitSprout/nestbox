@@ -414,13 +414,13 @@ func (m *Module) upgradeWarden(v string, retry bool) {
 	m.c.Log().Info("selfupdate.upgrade", "asking the keeper to trial a new warden", "version", v)
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeWarden, Exe: exe, Version: v, Retry: retry,
 		TrialTime: m.trialTime(v)}, func(r ipc.Message) {
-		if r.Error != "" {
+		if r.Refused() {
 			m.c.Log().Warn("selfupdate.upgrade", "warden_refused", "the keeper refused the warden trial",
-				"version", v, "error", r.Error)
+				"version", v, "code", r.Code, "error", r.Error)
 			// The placed version is offered again by the next check, which
 			// then comes sooner than the periodic one.
 			m.trialRefused = true
-			if strings.Contains(r.Error, "bad list") {
+			if r.Code == ipc.CodeBadVersion {
 				m.setVersion(v, stateBad, r.Error, "") // update now tries it once more
 			}
 			m.scheduleCheck()

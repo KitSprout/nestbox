@@ -37,8 +37,8 @@ const (
 	FactRestartBlock                    // per source: a job under way that no service may be restarted during (any module writes its own)
 	FactNetwork                         // host: whether the network probe reaches the backend
 	// Extensions' background services are kept apart from the folders', so
-	// that nothing that goes by folder sees them; their key is the keeper's
-	// (ipc.ExtensionKey).
+	// that nothing that goes by folder sees them; their key is the extension's
+	// name.
 	FactExtService  // per extension service: the keeper's process state (written by the core)
 	FactExtSpec     // per extension service: the launch spec the keeper holds (written by the core)
 	FactSwitch      // host: the last switch of versions as its journal had it when last read (written by the core)
@@ -159,7 +159,7 @@ func equalFact(a, b any) bool {
 		return ok && sameProc(x, y)
 	case ipc.LaunchSpec:
 		y, ok := b.(ipc.LaunchSpec)
-		return ok && x.Folder == y.Folder && x.SpecID == y.SpecID
+		return ok && x.Service == y.Service && x.SpecID == y.SpecID
 	case KeeperInfo:
 		y, ok := b.(KeeperInfo)
 		return ok && x.State == y.State && x.Version == y.Version && x.KnownGoodWarden == y.KnownGoodWarden &&
@@ -176,7 +176,7 @@ func sameProc(a, b ipc.ServiceProc) bool {
 	if b.ExitCode != nil {
 		be = *b.ExitCode
 	}
-	return a.Folder == b.Folder && a.State == b.State && a.PID == b.PID && a.PGID == b.PGID &&
+	return a.Service == b.Service && a.State == b.State && a.PID == b.PID && a.PGID == b.PGID &&
 		a.Start.Equal(b.Start) && ae == be && a.Signal == b.Signal && a.Restarts == b.Restarts &&
 		a.Since.Equal(b.Since) && a.SpecID == b.SpecID
 }
@@ -191,9 +191,9 @@ func (f *Facts) Service(folder string) (ipc.ServiceProc, bool) {
 }
 
 // ExtService is the keeper's last report of an extension's background
-// service, by its key.
-func (f *Facts) ExtService(key string) (ipc.ServiceProc, bool) {
-	v, ok := f.get(FactExtService, key)
+// service.
+func (f *Facts) ExtService(name string) (ipc.ServiceProc, bool) {
+	v, ok := f.get(FactExtService, name)
 	if !ok {
 		return ipc.ServiceProc{}, false
 	}
@@ -201,9 +201,9 @@ func (f *Facts) ExtService(key string) (ipc.ServiceProc, bool) {
 }
 
 // ExtSpec is the launch spec the keeper holds for an extension's background
-// service, by its key.
-func (f *Facts) ExtSpec(key string) (ipc.LaunchSpec, bool) {
-	v, ok := f.get(FactExtSpec, key)
+// service.
+func (f *Facts) ExtSpec(name string) (ipc.LaunchSpec, bool) {
+	v, ok := f.get(FactExtSpec, name)
 	if !ok {
 		return ipc.LaunchSpec{}, false
 	}

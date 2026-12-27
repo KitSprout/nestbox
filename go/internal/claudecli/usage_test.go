@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"nestbox/internal/claudetext"
 )
 
 func TestUsageReadStartsAFreshClaudeCodeWithTheUsageFlags(t *testing.T) {
@@ -25,7 +27,7 @@ func TestUsageReadStartsAFreshClaudeCodeWithTheUsageFlags(t *testing.T) {
 	if !reflect.DeepEqual(r.Args, UsageFlags) {
 		t.Errorf("arguments %q", r.Args)
 	}
-	if r.Input != strings.TrimSpace(usageRequests) {
+	if r.Input != strings.TrimSpace(claudetext.UsageRequests) {
 		t.Errorf("input %q", r.Input)
 	}
 	if !strings.Contains(r.Input, `"subtype":"get_usage","skip_behaviors":true`) || strings.Contains(r.Input, `"type":"user"`) {
@@ -91,7 +93,7 @@ func TestUsageReadReplacesALinkAtItsFolder(t *testing.T) {
 
 func TestUsageReadOutcomes(t *testing.T) {
 	abs := func(name string) string {
-		p, _ := filepath.Abs(filepath.Join("testdata", name))
+		p, _ := filepath.Abs(filepath.Join("..", "claudetext", "testdata", name))
 		return p
 	}
 	empty := filepath.Join(t.TempDir(), "empty.jsonl")

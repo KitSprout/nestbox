@@ -6,7 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 )
 
@@ -15,12 +17,12 @@ const helpTimeout = 30 * time.Second
 
 // WithHelp replaces how a Claude Code version's remote-control help is read,
 // for tests.
-func WithHelp(f func(ctx context.Context, version string) (claudecli.Help, error)) Option {
+func WithHelp(f func(ctx context.Context, version string) (claudetext.Help, error)) Option {
 	return func(m *Module) { m.readHelp = f }
 }
 
 // defaultHelp runs the version's executable with the warden's environment.
-func (m *Module) defaultHelp(c core.Core) func(context.Context, string) (claudecli.Help, error) {
+func (m *Module) defaultHelp(c core.Core) func(context.Context, string) (claudetext.Help, error) {
 	exe := func(v string) string { return c.Layout().ClaudeExe(v) }
 	var env []string
 	for _, e := range os.Environ() {
@@ -32,12 +34,12 @@ func (m *Module) defaultHelp(c core.Core) func(context.Context, string) (claudec
 		env = append(env, "CLAUDE_CONFIG_DIR="+l.ConfigDir)
 	}
 	clk, log := c.Clock(), c.Log()
-	return func(ctx context.Context, v string) (claudecli.Help, error) {
+	return func(ctx context.Context, v string) (claudetext.Help, error) {
 		cli, err := claudecli.New(exe(v), env, clk, log)
 		if err != nil {
-			return claudecli.Help{}, err
+			return claudetext.Help{}, err
 		}
-		return cli.Help(ctx)
+		return claudecheck.Help(ctx, cli)
 	}
 }
 
@@ -50,9 +52,9 @@ func (m *Module) wantHelp(version string) {
 	}
 	m.reading[version] = true
 	read := m.readHelp
-	core.Go(m.c, "claude_help", helpTimeout, version, func(ctx context.Context, v string) (claudecli.Help, error) {
+	core.Go(m.c, "claude_help", helpTimeout, version, func(ctx context.Context, v string) (claudetext.Help, error) {
 		return read(ctx, v)
-	}, func(h claudecli.Help, err error) {
+	}, func(h claudetext.Help, err error) {
 		delete(m.reading, version)
 		if err != nil {
 			m.c.Log().Warn("changes", "help_unreadable", "a Claude Code version's help could not be read",
@@ -65,7 +67,7 @@ func (m *Module) wantHelp(version string) {
 
 // helpFor is the help of the version a folder's service uses; nil when it is
 // not read yet.
-func (m *Module) helpFor(folder string) *claudecli.Help {
+func (m *Module) helpFor(folder string) *claudetext.Help {
 	v := m.c.Facts().ClaudeVersion(folder)
 	m.wantHelp(v)
 	return m.helps[v]

@@ -9,6 +9,7 @@
 # one), a push to main and a manual run; a pull request into a version's
 # branch runs Linux only, since macOS runners often wait several minutes to
 # start, and a macOS-only failure is then found on the version's pull request.
+# A macOS job that got no machine at all is run again by rerun-unstarted.yml.
 #
 # Left to the gate on a developer's machine: the tests step's time budgets,
 # which are set for the development Mac and judge a runner's speed rather
@@ -39,20 +40,20 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  # Decides whether the test and release-scripts jobs run, and on which
-  # systems the test job does. They are skipped when every changed file is one
-  # that none of their tests reads: the root documents, brand/, site/ (built
-  # and tested by the checks job) and the pull request template. Any other
-  # path, a new one included, runs the tests; so do a workflow_dispatch and a
-  # range git cannot read. The jobs are skipped by their condition rather than
-  # by a paths filter on the workflow, so a required check of one reports as
-  # passed instead of waiting.
+  # Decides whether the test and release-scripts jobs run, and with which
+  # suites on which systems the test job does. They are skipped when every
+  # changed file is one that none of their tests reads: the root documents,
+  # brand/, site/ (built and tested by the checks job) and the pull request
+  # template. Any other path, a new one included, runs the tests; so do a
+  # workflow_dispatch and a range git cannot read. The jobs are skipped by
+  # their condition rather than by a paths filter on the workflow, so a
+  # required check of one reports as passed instead of waiting.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
-      os: ${{ steps.diff.outputs.os }}
+      tests: ${{ steps.diff.outputs.tests }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,13 +75,12 @@ jobs:
           printf '%s\n' "$files" | sed 's/^/  /'
           echo "tests run: $code"
           echo "code=$code" >>"$GITHUB_OUTPUT"
-          if [ "$EVENT" = pull_request ] && [ "$BASE_REF" != main ]; then
-            os='["ubuntu-latest"]'
-          else
-            os='["ubuntu-latest","macos-latest"]'
+          tests='{"os":"ubuntu-latest","suite":"unit","minutes":30},{"os":"ubuntu-latest","suite":"integration","minutes":30}'
+          if [ "$EVENT" != pull_request ] || [ "$BASE_REF" = main ]; then
+            tests="$tests,"'{"os":"macos-latest","suite":"unit and integration","minutes":50}'
           fi
-          echo "tests on: $os"
-          echo "os=$os" >>"$GITHUB_OUTPUT"
+          echo "tests on: $tests"
+          echo "tests=[$tests]" >>"$GITHUB_OUTPUT"
 
   # timeout-minutes: about five times the job's run on the development Mac,
   # and more than go test's own -timeout, so that a hung test is reported by
@@ -136,6 +136,10 @@ jobs:
       - name: The site's build and its tests
         run: python3 tests/site/test_site.py
 
+      # Its decision, against a stand-in of gh.
+      - name: The tests of the workflow that runs unstarted jobs again
+        run: sh tests/ci/test-rerun.sh
+
       - name: The live check's format and vet
         working-directory: tools/livecheck
         run: |
@@ -182,21 +186,27 @@ jobs:
       - name: The install script's tests
         run: sh tests/release/test-install.sh
 
-  # The unit tests and the integration layer run side by side on each system,
-  # so a pull request waits for the slower of the two, not for their sum.
+  # The unit tests and the integration layer run side by side on Linux, so a
+  # pull request waits for the slower of the two, not for their sum. On macOS
+  # one job runs both, one after the other: GitHub often has no macOS machine
+  # free, and one is found sooner than two. Its time limit holds both go
+  # tests' own -timeout.
   test:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.changes.outputs.os) }}
-        suite: [unit, integration]
+        include: ${{ fromJSON(needs.changes.outputs.tests) }}
     name: ${{ matrix.suite }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.minutes }}
     steps:
+      # With the tags: a scenario of the integration layer runs the program of an
+      # earlier release, built from its tag.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-go@v7
         with:
@@ -206,7 +216,7 @@ jobs:
       # GORACE as the gate sets it: no one-second sleep before each test
       # binary exits.
       - name: Unit tests with race
-        if: matrix.suite == 'unit'
+        if: matrix.suite != 'integration'
         working-directory: go
         env:
           GORACE: atexit_sleep_ms=0
@@ -215,14 +225,14 @@ jobs:
       # Against a stand-in of the program and launchd; its terminal tests run
       # on macOS only and skip elsewhere.
       - name: The live check's own tests
-        if: matrix.suite == 'unit'
+        if: matrix.suite != 'integration'
         working-directory: tools/livecheck
         run: go test -count=1 ./...
 
       # The example extensions are programs of their own: their tests run
       # them without nestbox.
       - name: The example extensions' own tests
-        if: matrix.suite == 'unit'
+        if: matrix.suite != 'integration'
         working-directory: examples/extensions
         run: |
           sh notes/tests/test.sh
@@ -234,9 +244,10 @@ jobs:
           cd sample && "$RUNNER_TEMP/sample/bin/python" -m unittest discover tests
 
       # Builds the program and the stand-in Claude Code, then runs them as
-      # processes in temporary homes.
+      # processes in temporary homes. After unit tests that failed it runs
+      # too, so that one run tells of both.
       - name: Integration layer
-        if: matrix.suite == 'integration'
+        if: ${{ !cancelled() && matrix.suite != 'unit' }}
         working-directory: go
         env:
           NESTBOX_INTEGRATION: "1"

@@ -581,9 +581,9 @@ func TestEachFoldersMemoryAndLogUseAreInTheStatus(t *testing.T) {
 		proc.Info{PID: 100, PPID: 1, PGID: 100}, proc.Info{PID: 101, PPID: 100, PGID: 100},
 		proc.Info{PID: 200, PPID: 1, PGID: 200}, proc.Info{PID: 300, PPID: 1, PGID: 300})
 	r.sys.SetResident(map[int]int64{100: 300 * mb, 101: 50 * mb, 200: 120 * mb, 300: 999 * mb})
-	r.h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 100, PGID: 100})
-	r.h.Keeper.Report(ipc.ServiceProc{Folder: "docs", State: ipc.StateRunning, PID: 200, PGID: 200})
-	r.h.Keeper.Report(ipc.ServiceProc{Folder: "idle", State: ipc.StateStopped})
+	r.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 100, PGID: 100})
+	r.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("docs"), State: ipc.StateRunning, PID: 200, PGID: 200})
+	r.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("idle"), State: ipc.StateStopped})
 	r.h.Advance(time.Minute)
 	doc := r.status()
 	want := map[string][2]any{"web": {int64(350), int64(3)}, "docs": {int64(120), int64(1)}, "idle": {int64(0), int64(0)}}
@@ -600,8 +600,8 @@ func TestEachFoldersMemoryAndLogUseAreInTheStatus(t *testing.T) {
 
 func TestAFigureThatCannotBeReadIsUnknownNeverAGuess(t *testing.T) {
 	r := newRig(t, rigOpts{folders: []string{"web", "fresh"}})
-	r.h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 100, PGID: 100})
-	r.h.Keeper.Report(ipc.ServiceProc{Folder: "fresh", State: ipc.StateStarting, PID: 400, PGID: 400})
+	r.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 100, PGID: 100})
+	r.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("fresh"), State: ipc.StateStarting, PID: 400, PGID: 400})
 	r.procs.Add(proc.Info{PID: 100, PPID: 1, PGID: 100})
 	r.sys.SetErr(os.ErrPermission)
 	r.h.Advance(time.Minute)
@@ -836,7 +836,7 @@ log_total_partition_pct = "off"`})
 	other := filepath.Join(r.h.Layout.Logs(), "hooks", "tools-20261130.jsonl")
 	file(t, r.h.Clock.Now(), path, 2*mb, 5*time.Hour)
 	file(t, r.h.Clock.Now(), other, 100<<10, 6*time.Hour)
-	r.h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 4242})
+	r.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 4242})
 	r.jump(3 * time.Hour)
 	if fi, err := os.Stat(path); err != nil || fi.Size() != 0 {
 		t.Errorf("the debug log of a running service that was quiet for hours: %v %v", fi, err)

@@ -118,18 +118,3 @@ func TestRenewalThatDoesNotEndAfterTheCode(t *testing.T) {
 	}
 	waitGone(t, records(t, rec)[0].PID)
 }
-
-func TestFindURL(t *testing.T) {
-	cases := map[string]string{
-		"Visit https://claude.ai/oauth/authorize?x=1 to sign in\n":    "https://claude.ai/oauth/authorize?x=1",
-		"\x1b[1mhttps://example.com/authorize?a=b\x1b[0m.\n":          "https://example.com/authorize?a=b",
-		"see https://claude.ai/help then https://claude.ai/oauth/x\n": "https://claude.ai/oauth/x",
-		"https://claude.ai/oauth/authorize?still-coming":              "",
-		"https://claude.ai/docs\n":                                    "",
-	}
-	for in, want := range cases {
-		if got := findURL([]byte(in)); got != want {
-			t.Errorf("%q: %q, want %q", in, got, want)
-		}
-	}
-}

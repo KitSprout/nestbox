@@ -164,7 +164,10 @@ func look(data string) (decl.Found, error) {
 	}
 	s, err := openWhole(lay.DB())
 	if isGone(err) {
-		c, _ := newestCopy(lay.DBBackups(), Form)
+		c, ok := newestCopy(lay.DBBackups(), Form)
+		if unread := copiesUnread(lay.DBBackups(), ok); unread != nil {
+			return decl.Found{}, unread
+		}
 		return found(c.rows), nil
 	}
 	if err != nil {
@@ -211,7 +214,7 @@ func TakeNewestCopy(lay layout.Layout) (TakenCopy, error) {
 	hurt := damaged(err)
 	c, ok := newestCopy(lay.DBBackups(), Form)
 	if !ok {
-		return TakenCopy{}, nil
+		return TakenCopy{}, CopiesUnread(lay)
 	}
 	b, err := os.ReadFile(c.path)
 	if err != nil {

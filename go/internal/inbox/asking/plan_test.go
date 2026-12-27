@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 )
 
@@ -22,9 +22,9 @@ func talkOf(id string, hours int, tokens int64) core.Talk {
 // host is a plan's world with every given session idle in Claude Code's own
 // records, the setting at 12 hours.
 func host(sessions ...string) world {
-	w := world{now: t0, on: true, after: 12 * time.Hour, wait: 5 * time.Minute, retry: retry, open: map[string]claudecli.OpenSession{}, takes: func(string, string) bool { return true }}
+	w := world{now: t0, on: true, after: 12 * time.Hour, wait: 5 * time.Minute, retry: retry, open: map[string]claudetext.OpenSession{}, takes: func(string, string) bool { return true }}
 	for _, s := range sessions {
-		w.open["l-"+s] = claudecli.OpenSession{ID: "l-" + s, Status: claudecli.SessionIdle, Socket: "/s/" + s}
+		w.open["l-"+s] = claudetext.OpenSession{ID: "l-" + s, Status: claudetext.SessionIdle, Socket: "/s/" + s}
 	}
 	return w
 }
@@ -141,7 +141,7 @@ func TestOneQuestionStandsForAFolderUntilItIsAnsweredOrLost(t *testing.T) {
 	resumed := talkOf("b", 30, 0)
 	resumed.Signalled = t0.Add(-10 * time.Second)
 	standing := host("a")
-	standing.open["l-b"] = claudecli.OpenSession{ID: "l-b", Status: "waiting", Socket: "/s/b"}
+	standing.open["l-b"] = claudetext.OpenSession{ID: "l-b", Status: "waiting", Socket: "/s/b"}
 	for _, c := range []struct {
 		name  string
 		w     world
