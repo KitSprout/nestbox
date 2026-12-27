@@ -66,7 +66,7 @@ func TestTheStateFileNamesServicesByKindAndName(t *testing.T) {
 	for _, x := range []struct{ got, want []string }{
 		{names(f.Desired.Specs), []string{"entry/entry", "folder/notes", "extension/notes", "run/7"}},
 		{names(f.Desired.Disabled), []string{"folder/notes"}}, {names(f.Desired.Holds), []string{"extension/notes"}},
-		{names(f.Services), []string{"extension/notes", "folder/notes", "run/7"}},
+		{names(f.Services), []string{"extension/notes", "run/7", "folder/notes"}},
 	} {
 		if !slices.Equal(x.got, x.want) {
 			t.Errorf("the file names %q, want %q", x.got, x.want)

@@ -847,7 +847,7 @@ func waitStateFile(t *testing.T, l layout.Layout, what string, ok func(State) bo
 			}
 		}
 	}
-	b, _ := json.MarshalIndent(st, "", "  ")
+	b, _ := json.MarshalIndent(toFile(st), "", "  ")
 	t.Fatalf("state file never had %s:\n%s", what, b)
 	return st
 }
