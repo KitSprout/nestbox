@@ -156,7 +156,7 @@ func TestTheStepFindsStaleRowsInAWholeTree(t *testing.T) {
 	stepImports(e, &r)
 	wantFailure(t, &r, "folders", "not there")
 	wantNoFailureAbout(t, &r, "clock is")
-	wantNoFailureAbout(t, &r, "schedule") // planned and missing
+	wantNoFailureAbout(t, &r, "summaries") // planned and missing
 }
 
 func wantNoFailureAbout(t *testing.T, r *report, part string) {
