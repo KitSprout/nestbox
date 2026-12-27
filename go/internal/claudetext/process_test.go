@@ -44,7 +44,7 @@ func TestBackendID(t *testing.T) {
 			t.Errorf("BackendID(%q) = %q, want %q", c.args, got, c.want)
 		}
 	}
-	if !ValidBackendID("cse_A1") || ValidBackendID("cse_") || ValidBackendID("x cse_A1") {
-		t.Error("ValidBackendID")
+	if !validBackendID("cse_A1") || validBackendID("cse_") || validBackendID("x cse_A1") {
+		t.Error("validBackendID")
 	}
 }

@@ -14,15 +14,15 @@ var backendIDArg = regexp.MustCompile(`^cse_[A-Za-z0-9_]+$`)
 // process's command line, or "" when there is none of that shape.
 func BackendID(args []string) string {
 	for i, a := range args {
-		if a == "--session-id" && i+1 < len(args) && ValidBackendID(args[i+1]) {
+		if a == "--session-id" && i+1 < len(args) && validBackendID(args[i+1]) {
 			return args[i+1]
 		}
 	}
 	return ""
 }
 
-// ValidBackendID tells whether id has the shape of a backend session id.
-func ValidBackendID(id string) bool { return backendIDArg.MatchString(id) }
+// validBackendID tells whether id has the shape of a backend session id.
+func validBackendID(id string) bool { return backendIDArg.MatchString(id) }
 
 // IsClaude reports whether a process with that executable and those arguments is
 // Claude Code: its executable is named claude, lies under a Claude Code versions

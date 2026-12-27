@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -37,7 +38,7 @@ const (
 	commandTimeout = 30 * time.Second
 	// outputCap bounds what is kept of a run's standard output or error; the
 	// rest is read and dropped.
-	outputCap = 4 << 20
+	outputCap = claudetext.OutputMax
 )
 
 // CLI runs one Claude Code executable with one environment.

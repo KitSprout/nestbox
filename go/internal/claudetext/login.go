@@ -22,11 +22,16 @@ type Login struct {
 	Email, OrgID, OrgName string     // "" when not given
 }
 
+// Format prints a login without the address and the names, whatever the verb.
+func (l Login) Format(f fmt.State, _ rune) {
+	fmt.Fprintf(f, "login (logged in: %v, method: %q)", l.LoggedIn, l.Method)
+}
+
 // ErrNoLoggedIn says that a status does not tell whether anyone is logged in.
 var ErrNoLoggedIn = errors.New("no boolean loggedIn")
 
 // ParseLogin reads the status JSON. Unknown keys are ignored; a missing
-// loggedIn is an error. No error holds an e-mail address.
+// loggedIn is an error. What looks like an e-mail address is masked in an error.
 func ParseLogin(out []byte) (Login, error) {
 	doc, err := jsonObject(out)
 	if err != nil {
@@ -179,10 +184,11 @@ func Plain(out []byte) []byte {
 	return escSeq.ReplaceAll(t, nil)
 }
 
-// LoginURL is the login URL in what `claude auth login` printed so far: the first https URL that names an
-// OAuth authorization ("oauth" or "authorize" in it) and is complete (some
-// other character follows it, so the next read cannot make it longer),
-// without punctuation that only ends a sentence; "" when there is none yet.
+// LoginURL is the login URL in what `claude auth login` printed so far: the
+// first https URL that names an OAuth authorization ("oauth" or "authorize" in
+// it) and is complete (some other character follows it, so the next read cannot
+// make it longer), without punctuation that only ends a sentence; "" when there
+// is none yet.
 func LoginURL(out []byte) string {
 	t := Plain(out)
 	for _, loc := range urlRe.FindAllIndex(t, -1) {

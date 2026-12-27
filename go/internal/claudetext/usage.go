@@ -57,8 +57,9 @@ type UsageAnswer struct {
 	Answer json.RawMessage // with OK, the whole usage answer as it came
 }
 
-// streamLineMax is the longest line of a stream that is read.
-const streamLineMax = 4 << 20
+// OutputMax is the most of what a command prints that is kept, and so the
+// longest line of a stream there can be.
+const OutputMax = 4 << 20
 
 // streamLine is the part of a stream-json line the parser looks at: a control
 // response, and what a result line says was spent. Each field is decoded on
@@ -127,7 +128,7 @@ func ParseUsage(stream []byte) (UsageAnswer, error) {
 		spent   bool
 	)
 	sc := bufio.NewScanner(bytes.NewReader(stream))
-	sc.Buffer(make([]byte, 0, 64<<10), streamLineMax)
+	sc.Buffer(make([]byte, 0, 64<<10), OutputMax)
 	for sc.Scan() {
 		l, ok := lineOf(append(json.RawMessage(nil), sc.Bytes()...))
 		switch {
