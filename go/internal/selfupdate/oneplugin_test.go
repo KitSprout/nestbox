@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -66,20 +67,47 @@ func TestAServiceThatRunsThePluginOfTheVersionBeforeIsRestartedForTheUpdate(t *t
 
 // Until the new version's launch specs can be built the keeper starts services
 // by those it holds: such a service runs the plugin of the version before,
-// however late it started. It is restarted, once, however often it comes back
-// with that plugin.
-func TestAServiceStartedAfterTheUpdateByAnOldSpecIsRestartedOnce(t *testing.T) {
+// however late it started. It is restarted, at the latest after specWait, and
+// once more when the spec can be built only later; never again, however often it
+// comes back with that plugin.
+func TestAServiceStartedAfterTheUpdateByAnOldSpecIsRestarted(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", plugin: func(l layout.Layout) string { return l.NestboxPlugin("1.0.0") }})
-	e.m.st.UpdatedAt, e.m.st.PrevWarden = e.Clock.Now(), "1.0.0"
-	spec := e.w.c.Facts().SpecID("a")
-	for pid := 100; pid < 104; pid++ {
-		e.Advance(time.Second)
-		e.report(pid, spec, e.Clock.Now())
-		e.Settle()
-		e.health("1.0.0", "1.0.0", nil)
-		if len(e.w.restarts) != 1 {
-			t.Fatalf("process %d: restarts %q", pid, e.w.restarts)
+	for name, c := range map[string]struct {
+		pending bool // the spec cannot be built at first
+		early   time.Duration
+		want    []int // the restarts after each process, then once the spec can be built, and after two more
+	}{
+		"the spec is there":                    {false, 0, []int{1, 1, 1, 1, 1, 1}},
+		"it comes late":                        {true, 0, []int{1, 1, 1, 2, 2, 2}},
+		"it comes late, starts told too early": {true, 2 * time.Hour, []int{1, 1, 1, 2, 2, 2}},
+	} {
+		plugin := func(l layout.Layout) string { return l.NestboxPlugin("1.0.0") }
+		e := newEnv(t, setup{version: "1.1.0", plugin: plugin})
+		e.m.st.UpdatedAt, e.m.st.PrevWarden = e.Clock.Now(), "1.0.0"
+		if c.pending {
+			e.w.missing = "not read yet"
+		}
+		spec, pid := e.w.c.Facts().SpecID("a"), 100
+		var got []int
+		start := func() {
+			e.Advance(time.Second)
+			e.report(pid, spec, e.Clock.Now().Add(-c.early))
+			pid++
+			e.Settle()
+			e.health("1.0.0", "1.0.0", nil)
+			e.Advance(specWait + time.Second)
+			got = append(got, len(e.w.restarts))
+		}
+		for range 3 {
+			start()
+		}
+		e.w.missing = ""
+		e.Advance(specWait + time.Second)
+		got = append(got, len(e.w.restarts))
+		start()
+		start()
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v restarts, want %v", name, got, c.want)
 		}
 	}
 }

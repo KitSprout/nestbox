@@ -170,12 +170,13 @@ func (m *Module) advance() {
 			for _, folder := range f.Folders() {
 				if pid := m.staleService(folder); pid != 0 && m.ordered[folder] != pid && !m.specPending(folder) {
 					// Once per service process: the restart gives a new one.
-					m.ordered[folder] = pid
+					m.order(folder, pid)
 					m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
 				}
 			}
 		}
 	}
+	m.awaitSpecs()
 	if m.st.ForcedBy == "" { // else goOn asks for it in its turn
 		m.keeperUpgrade(k, m.immediate())
 	}
@@ -200,10 +201,33 @@ func (m *Module) specPending(folder string) bool {
 	if !m.c.Services().SpecPending(folder) || !m.c.Now().Before(m.started.Add(specWait)) {
 		return false
 	}
-	if m.specTimer == nil {
-		m.specTimer = m.c.At(m.c.Now().Add(specLook), core.Act, "selfupdate.spec", func() { m.specTimer = nil; m.advance() })
-	}
+	m.lookAgain(specLook)
 	return true
+}
+
+func (m *Module) lookAgain(after time.Duration) {
+	if m.specTimer == nil {
+		m.specTimer = m.c.At(m.c.Now().Add(after), core.Act, "selfupdate.spec", func() { m.specTimer = nil; m.advance() })
+	}
+}
+
+// order notes that the folder's service pid is restarted for the update. One
+// restarted before its launch spec could be built comes back with the plugin
+// it had, and is owed one more restart.
+func (m *Module) order(folder string, pid int) {
+	first := m.ordered[folder] == 0 || m.ordered[folder] == pid
+	m.owed[folder] = first && m.c.Services().SpecPending(folder)
+	m.ordered[folder] = pid
+}
+
+// awaitSpecs looks now and then whether the launch spec can be built that a
+// service is owed a restart for.
+func (m *Module) awaitSpecs() {
+	for folder, owed := range m.owed {
+		if owed && m.c.Services().SpecPending(folder) {
+			m.lookAgain(specWait)
+		}
+	}
 }
 
 // anyStale says whether some service still runs the previous plugin.
@@ -227,8 +251,9 @@ func (m *Module) endOpts() {
 // clock was set forward). One known to run another version's plugin does, also
 // when it started after the update: the keeper starts services by the launch
 // specs it holds until this version's can be built. That counts for one
-// restart, since a spec that is never built would bring the same plugin back
-// each time. Any other is one of the version before when it started before the
+// restart, and for one more where that came before the spec could be built
+// (order): a spec that is never built would bring the same plugin back each
+// time. Any other is one of the version before when it started before the
 // update.
 func (m *Module) staleService(folder string) int {
 	s, ok := m.c.Facts().Service(folder)
@@ -236,10 +261,15 @@ func (m *Module) staleService(folder string) int {
 	if !ok || s.State != ipc.StateRunning || s.Start.IsZero() || runs == m.c.Version() {
 		return 0
 	}
-	if pid := m.ordered[folder]; s.Start.Before(m.st.UpdatedAt) || runs != "" && (pid == 0 || pid == s.PID) {
-		return s.PID
+	stale := s.Start.Before(m.st.UpdatedAt)
+	if runs != "" {
+		pid := m.ordered[folder]
+		stale = pid == 0 || pid == s.PID || m.owed[folder] && !m.c.Services().SpecPending(folder)
 	}
-	return 0
+	if !stale {
+		return 0
+	}
+	return s.PID
 }
 
 // immediate says services restart without waiting for idle: update.restart is
@@ -392,7 +422,8 @@ func (m *Module) restartInTurn() {
 			if m.specPending(folder) {
 				return
 			}
-			m.ordered[folder], m.orderedNow[folder] = pid, pid
+			m.order(folder, pid)
+			m.orderedNow[folder] = pid
 			m.moving, m.movingPID, m.movingAt = folder, pid, m.c.Now()
 			m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate, Now: true})
 			return

@@ -64,7 +64,7 @@ func (w *world) Start(c core.Core) error {
 			d.Env = append(d.Env, "CLAUDE_CODE_PLUGIN_DIRS="+dir)
 		}))
 	}
-	if w.missing != "" {
+	if w.missing != "" || w.plugin != nil {
 		c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe, d.Missing = "/c/claude", w.missing }))
 	}
 	c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, func(d any) {

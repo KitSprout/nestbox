@@ -244,6 +244,9 @@ type Module struct {
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
 	// checked has an executable check an extension's folder; tests replace it.
 	checked func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error)
+	// owed are the folders whose service was restarted for the update before its
+	// launch spec could be built.
+	owed    map[string]bool
 	ordered map[string]int // folder -> the service pid whose idle restart was ordered
 	// orderedNow is the same for a restart ordered at once; a waiting idle
 	// restart does not stop the one at once.
@@ -303,7 +306,7 @@ type state struct {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{vers: map[string]*version{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readExe: readExe, checked: checkedBy, sys: sysinfo.Real()}
+	m := &Module{vers: map[string]*version{}, owed: map[string]bool{}, ordered: map[string]int{}, orderedNow: map[string]int{}, readExe: readExe, checked: checkedBy, sys: sysinfo.Real()}
 	for _, o := range opts {
 		o(m)
 	}
