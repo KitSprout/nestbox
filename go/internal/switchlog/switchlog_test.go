@@ -200,6 +200,9 @@ func (p table) Get(pid int) (proc.Info, error) {
 	if i, ok := p[pid]; ok {
 		return i, nil
 	}
+	if pid == 99 || pid < 0 { // as macOS answers for the latter
+		return proc.Info{}, errors.New("not to be told now")
+	}
 	return proc.Info{}, proc.ErrNotFound
 }
 func (p table) List() ([]proc.Info, error)          { return nil, nil }
@@ -225,6 +228,8 @@ func TestWhoDrives(t *testing.T) {
 		"one that ended":                  {&Driver{PID: 13, Run: "b"}, Gone},
 		"one that ended and is not noted": {&Driver{PID: 14, Run: "e"}, Gone},
 		"no process":                      {&Driver{}, Gone},
+		"a pid below 0":                   {&Driver{PID: -7, Run: "b"}, Gone},
+		"one that cannot be looked up":    {&Driver{PID: 99, Run: "b"}, Running},
 	} {
 		if got := (&Journal{Driver: c.d}).DrivenBy(procs, self); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
