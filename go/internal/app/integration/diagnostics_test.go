@@ -35,6 +35,10 @@ func TestTheLogCommandsReadTheLogsWithAndWithoutTheWardenAndTheBundleHoldsThem(t
 		t.Errorf("a bad selector: %s", bad)
 	}
 
+	// The sweep runs in a worker: what it records is looked at below.
+	if !eventually(func() bool { return strings.Contains(m.command("logs", "--comp", "resources").stdout, "the sweep ran") }) {
+		t.Fatal("no record of the sweep at the start")
+	}
 	m.stopSystemService()
 	// No warden answers now; the logs are read from the files.
 	if down := m.command("status"); down.code != 4 {
