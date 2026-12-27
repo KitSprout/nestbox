@@ -169,6 +169,25 @@ func TestVersionTellsOfTheLastSwitchThatFailed(t *testing.T) {
 	}
 }
 
+// A last switch that did not fail, or that says nothing of this version, is
+// not told, whether the warden answers or not.
+func TestVersionIsSilentOfALastSwitchThatDidNotFail(t *testing.T) {
+	t.Parallel()
+	for name, journal := range map[string]func(*sw.Journal){
+		"cancelled":              ended(sw.OutcomeFailed, sw.CodeCancelled),
+		"done":                   ended(sw.OutcomeDone, ""),
+		"from another version":   func(j *sw.Journal) { j.From = "0.4.0"; ended(sw.OutcomeReturned, sw.CodeCutOff)(j) },
+		"of Claude Code":         func(j *sw.Journal) { j.Kind = sw.KindClaude },
+		"of Claude Code, failed": func(j *sw.Journal) { j.Kind = sw.KindClaude; ended(sw.OutcomeReturned, sw.CodeStartFailed)(j) },
+	} {
+		for who, warden := range map[string]updateClient{"no switch": `{"switching_to":"","switching_done_at":""}`, "no warden": ""} {
+			if out := versionOn(t, warden, journal); out != "nestbox 0.4.1\n" {
+				t.Errorf("%s, %s: %q", name, who, out)
+			}
+		}
+	}
+}
+
 // A warden that does not answer is not waited for where the journal has a
 // switch that is under way.
 func TestVersionAsksNoWardenWhereTheJournalSaysIt(t *testing.T) {
