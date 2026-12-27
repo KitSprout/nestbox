@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -106,7 +107,8 @@ func pruneCopies(dir, prefix string, keep int) error {
 }
 
 // listCopies lists the copies, newest first: by the time in the name, or the
-// file's time for a copy named otherwise.
+// file's time for a copy named otherwise. Of one second the daily one comes first:
+// it is made after the one from before the tables change.
 func listCopies(dir string) ([]string, error) {
 	m, err := fsx.Match(dir, "*"+copySuffix)
 	if err != nil {
@@ -116,7 +118,7 @@ func listCopies(dir string) ([]string, error) {
 	for _, p := range m {
 		when[p] = copyTime(p)
 	}
-	slices.SortStableFunc(m, func(a, b string) int { return when[b].Compare(when[a]) })
+	slices.SortStableFunc(m, func(a, b string) int { return cmp.Or(when[b].Compare(when[a]), strings.Compare(b, a)) })
 	return m, nil
 }
 

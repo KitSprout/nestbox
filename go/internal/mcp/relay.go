@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
@@ -205,6 +206,9 @@ func (r relay) dialFailed(err error) result {
 	case errors.Is(err, fs.ErrPermission):
 		return failed(codeOtherUser, "The nestbox warden's socket belongs to another user, so this request was not sent.")
 	case errors.Is(err, api.ErrNoWarden):
+		if away := fsx.AwayDir(r.lay); away != nil {
+			return failed(codeNoWarden, "The nestbox warden is not running, so this request was not sent: "+away.Error()+". It starts by itself once that place is back.")
+		}
 		if _, serr := os.Stat(r.lay.Data); serr != nil {
 			return failed(codeNotInstall, "nestbox is not installed on this host, so this request was not sent.")
 		}

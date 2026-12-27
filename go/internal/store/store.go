@@ -205,6 +205,8 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	c, found := newestCopy(backups, o.Reader)
 	if unread := copiesUnread(backups, found); unread != nil {
 		noCopies = unread
+	} else if _, err := os.Stat(backups); err == nil {
+		noCopies = nil // what is there can be read, though its mode could not be set
 	}
 	older := o.earlierSettings(lay, decl.Found{Present: found, Form: formOf(c.rows)})
 	lost := func(cause Cause, side map[string]string) (err error) {

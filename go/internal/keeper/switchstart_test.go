@@ -268,6 +268,68 @@ func TestAWayBackThatIsHeldUp(t *testing.T) {
 	}
 }
 
+// A backup set on a volume that is away is not one that was put back: the switch has
+// no end and no warden starts before the volume is there again, while the services
+// run.
+func TestAWayBackWithoutTheVolumeOfTheSet(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{switchlog.StageConvert, switchlog.StageStart} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			l := switchHost(t)
+			volume := filepath.Join(l.Home, "volume")
+			if err := errors.Join(os.MkdirAll(filepath.Join(volume, "backups"), 0o700), os.MkdirAll(filepath.Dir(l.DBBackups()), 0o700),
+				os.Symlink(filepath.Join(volume, "backups"), l.DBBackups())); err != nil {
+				t.Fatal(err)
+			}
+			converted(t, l)
+			writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+			gone := func(there bool) {
+				t.Helper()
+				from, to := volume, volume+".away"
+				if there {
+					from, to = to, from
+				}
+				if err := os.Rename(from, to); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if stage == switchlog.StageStart { // it goes away under the new version's keeper
+				writeJournal(t, l, aSwitch(handedOver))
+				h, execs := nextKeeper(t, l)
+				h.keeperHello()
+				h.helloTo()
+				gone(false)
+				h.endWarden()
+				if c := h.waitExec(execs, ownExe(t)); c.journal.Result != nil {
+					t.Fatalf("a result without the volume: %+v", c.journal.Result)
+				}
+			} else {
+				writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.Stage, j.Driver = stage, goneDriver() }))
+				gone(false)
+			}
+			h, _ := switchKeeper(t, l, harnessVersion, "")
+			h.waitRecords("switch.put_back", 2) // tried at once, and after a wait
+			h.waitWaiters(2, "the next try and the desired state")
+			h.clk.Advance(keeperWardenWait)
+			h.waitRecord("service.start", nil)
+			h.noWarden("without the volume of the set")
+			if r := readJournal(t, l).Result; r != nil {
+				t.Errorf("a result was written without the volume: %+v", r)
+			}
+			wantData(t, l, dataConverted())
+			gone(true)
+			h.untilResult()
+			if r := readJournal(t, l).Result; r.Outcome != switchlog.OutcomeReturned || r.Stage != stage {
+				t.Errorf("the result: %+v", r)
+			}
+			h.hello()
+			wantData(t, l, dataBefore)
+			setThere(t, l, setName, false)
+		})
+	}
+}
+
 // untilResult lets the time pass until the journal has a result.
 func (h *harness) untilResult() {
 	h.t.Helper()

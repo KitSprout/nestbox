@@ -514,7 +514,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			if st.rec.db != nil {
 				st.rec.db.Close()
 			}
-			return purging.Contents(lay)
+			return cfg.contents(lay)
 		})
 		link()
 		last(text, func(context.Context) error {
@@ -558,9 +558,11 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 }
 
 // openConfirmed opens the records for what was confirmed. Where a link of the data
-// location is not what a purge said of it, nothing is opened: the error names it.
+// location is not what a purge said of it, one that a folder without rights hid too,
+// nothing is opened: the error names it.
 func (st *state) openConfirmed(plan uninstallPlan) (done func(), err error) {
 	if st.removal.Purge {
+		purging.Allow(st.cfg.Layout)
 		if err := purging.Changed(plan.places, purging.Places(st.cfg.Layout), st.cfg.Layout.Home); err != nil {
 			return nil, fmt.Errorf("uninstall did not finish: %w, so nothing was deleted; %s", err, st.toFinish(""))
 		}

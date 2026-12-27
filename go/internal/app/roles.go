@@ -259,13 +259,19 @@ func (c *endOnClose) Read(p []byte) (int, error) {
 func (c *endOnClose) Write(p []byte) (int, error) { return c.rw.Write(p) }
 
 // prepare makes the fixed directories of the data location, so the keeper
-// and the warden find the places they write.
+// and the warden find the places they write. The folder of the database's copies can
+// be another account's, whose mode stays as it is: what that means the opening of
+// the database says.
 func prepare(lay layout.Layout) error {
 	if err := lay.CheckSocket(); err != nil {
 		return err
 	}
 	for _, d := range lay.Dirs() {
-		if err := fsx.EnsureDir(d); err != nil {
+		err := fsx.EnsureDir(d)
+		if fi, serr := os.Stat(d); d == lay.DBBackups() && serr == nil && fi.IsDir() {
+			continue
+		}
+		if err != nil {
 			return err
 		}
 	}

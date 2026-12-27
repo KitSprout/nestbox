@@ -39,6 +39,7 @@ import (
 	"nestbox/internal/setup/ctrlc"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/purging"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -178,6 +179,8 @@ type Config struct {
 	// afterPurge runs right after uninstall deleted the data location: a
 	// test's writer that comes back.
 	afterPurge func()
+	// contents is purging.Contents; a test has it fail.
+	contents func(layout.Layout) error
 }
 
 // defaults fills in what a command needs and was not given.
@@ -190,6 +193,9 @@ func (c *Config) defaults() {
 	}
 	if c.Clock == nil {
 		c.Clock = clock.Real()
+	}
+	if c.contents == nil {
+		c.contents = purging.Contents
 	}
 }
 
