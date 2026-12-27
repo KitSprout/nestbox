@@ -688,8 +688,8 @@
     "to": "不論哪一種方式，你的資料夾、它們的信任與你的 Claude Code 設定都會保留。"
   },
   "uninstall/details/2": {
-    "en": "After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, as install does, since the records it goes by may be converted. When that does not work it removes nothing, unless --purge is given.",
-    "to": "如果先前的更新中途中斷，而且已經沒有任何程式在進行，uninstall 會在你回答 yes 之後，先像 install 一樣讓 Nestbox 收尾，因為移除時依據的紀錄可能已經轉換。收尾沒有成功時不會移除任何東西，除非加上 --purge。"
+    "en": "After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, as install does, since the records it goes by may be converted. When that does not work it removes nothing, and nestbox's system service, which it started for that, runs on. While an update is under way uninstall is refused. With --purge neither keeps it: it waits 2 minutes for the update to end, then stops everything and deletes the data.",
+    "to": "如果先前的更新中途中斷，而且已經沒有任何程式在進行，uninstall 會在你回答 yes 之後，先像 install 一樣讓 Nestbox 收尾，因為移除時依據的紀錄可能已經轉換。收尾沒有成功時不會移除任何東西，而為了收尾所啟動的 Nestbox 系統服務會繼續執行。更新進行期間，uninstall 會被拒絕。加上 --purge 則不受這兩種情況限制：等候更新結束最多 2 分鐘，然後停止所有服務並刪除資料。"
   },
   "uninstall/options/--purge": {
     "en": "also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it)",

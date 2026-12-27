@@ -834,7 +834,7 @@ Remove nestbox from this host: stop every service, remove its system service and
 
 Your folders, their trust and your Claude Code settings stay in both cases.
 
-After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, as install does, since the records it goes by may be converted. When that does not work it removes nothing, unless --purge is given.
+After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, as install does, since the records it goes by may be converted. When that does not work it removes nothing, and nestbox's system service, which it started for that, runs on. While an update is under way uninstall is refused. With --purge neither keeps it: it waits 2 minutes for the update to end, then stops everything and deletes the data.
 
 Kind: install.
 

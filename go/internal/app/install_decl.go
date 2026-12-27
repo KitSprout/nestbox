@@ -73,8 +73,9 @@ func (installModule) Declare(d *decl.Decl) {
 		},
 		Details: "Your folders, their trust and your Claude Code settings stay in both cases.\n\n" +
 			"After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, " +
-			"as install does, since the records it goes by may be converted. When that does not work it removes nothing, unless " +
-			"--purge is given.",
+			"as install does, since the records it goes by may be converted. When that does not work it removes nothing, and " +
+			"nestbox's system service, which it started for that, runs on. While an update is under way uninstall is refused. " +
+			"With --purge neither keeps it: it waits 2 minutes for the update to end, then stops everything and deletes the data.",
 		Synopsis: "nestbox uninstall [--purge]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "purge", Doc: "also delete the data location and the entry's working folder (a folder nestbox " +
 			"did not create stays, without what nestbox put in it)"}},
