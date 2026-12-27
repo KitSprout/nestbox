@@ -32,6 +32,10 @@ import (
 // fake clock.
 var realClock = clock.Real()
 
+// raceEnv is in the environment of this test binary's own processes: built
+// with race, each would otherwise sleep a second before it ends.
+const raceEnv = "GORACE=atexit_sleep_ms=0"
+
 // patience bounds every wait for a real process: generous for a loaded
 // host, reached only by a test that would never finish.
 const patience = 2 * time.Minute
@@ -333,7 +337,7 @@ func startHarnessWith(t *testing.T, l layout.Layout, tweak func(*Config)) *harne
 	cfg := Config{
 		Layout: l, Clock: h.clk, WardenExe: selfLink(t),
 		WardenArgs: []string{"-test.run=^TestHelperRelay$"},
-		WardenEnv:  []string{"NESTBOX_HELPER_RELAY=" + h.ln.Addr().String(), "HOME=" + l.Home, "PATH=/usr/bin:/bin"},
+		WardenEnv:  []string{"NESTBOX_HELPER_RELAY=" + h.ln.Addr().String(), "HOME=" + l.Home, "PATH=/usr/bin:/bin", raceEnv},
 		Version:    harnessVersion, Log: logx.New(h.sink, h.clk, h.levels, "keeper"), Levels: h.levels,
 		// A real exec would replace the test process: an in-process keeper
 		// that tries one fails the test, unless the test sets its own.

@@ -164,7 +164,7 @@ func runHelperKeeper() int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	err = Run(ctx, Config{Layout: l, Clock: clock.Real(), WardenExe: exe, WardenArgs: []string{"-test.run=^TestHelperRelay$"},
-		WardenEnv: []string{"NESTBOX_HELPER_RELAY=" + c.Relay, "HOME=" + c.Home, "PATH=/usr/bin:/bin"},
+		WardenEnv: []string{"NESTBOX_HELPER_RELAY=" + c.Relay, "HOME=" + c.Home, "PATH=/usr/bin:/bin", raceEnv},
 		Version:   ver, Log: logx.New(sink, clock.Real(), nil, "keeper"), TimerScale: c.Scale})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "helper keeper: %v\n", err)
@@ -360,7 +360,7 @@ func startChildHarnessScaled(t *testing.T, l layout.Layout, scale float64) (*har
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := &systemService{t: t, l: l, out: io.Discard, env: []string{helperKeeperEnv + "=" + string(b), "HOME=" + l.Home, "PATH=/usr/bin:/bin"}}
+	svc := &systemService{t: t, l: l, out: io.Discard, env: []string{helperKeeperEnv + "=" + string(b), "HOME=" + l.Home, "PATH=/usr/bin:/bin", raceEnv}}
 	h.cancel = func() { h.done <- svc.stop() }
 	t.Cleanup(h.stop)
 	svc.start()
