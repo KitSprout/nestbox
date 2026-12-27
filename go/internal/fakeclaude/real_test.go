@@ -520,7 +520,20 @@ func TestATitleFromAHookAndALaterRenameAreWrittenToTheSessionsTranscript(t *test
 		t.Fatalf("the hook named no transcript of the session: %s", started)
 	}
 	waitForAll(t, transcript, `"customTitle":"web/1"`, `"agentName":"web/1"`)
-	if err := writeRequest(filepath.Join(mine, "rename.a.in"), []byte("my name\n")); err != nil {
+	// A request seen before its text is there is not taken for a rename to
+	// nothing: requests are looked at by name, so the turn comes after it.
+	rename := filepath.Join(mine, "rename.a.in")
+	if err := os.WriteFile(rename, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeRequest(filepath.Join(mine, "turn.in"), []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, filepath.Join(mine, "turn.out"))
+	if _, err := os.Stat(filepath.Join(mine, "rename.a.out")); err == nil {
+		t.Fatal("a rename without its text was taken")
+	}
+	if err := os.WriteFile(rename, []byte("my name\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, filepath.Join(mine, "rename.a.out"))

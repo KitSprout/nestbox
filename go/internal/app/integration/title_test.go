@@ -62,9 +62,14 @@ func TestARenamedSessionIsListedWithItsNewNameAndNestboxSendsNoTitleOverIt(t *te
 	}) {
 		t.Fatalf("no session titled from its first prompt: %v", m.sessionTitles())
 	}
-	// The app's rename: the stand-in writes it to the transcript.
+	// The app's rename: the stand-in writes it to the transcript. It looks for
+	// requests all the time, so it is given a whole one.
 	dir := filepath.Join(session, strconv.Itoa(pid))
-	if err := os.WriteFile(filepath.Join(dir, "rename.app.in"), []byte("renamed by hand"), 0o600); err != nil {
+	in := filepath.Join(dir, "rename.app.in")
+	if err := os.WriteFile(in+".tmp", []byte("renamed by hand"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(in+".tmp", in); err != nil {
 		t.Fatal(err)
 	}
 	if !within(commandTime, func() bool { _, err := os.Stat(filepath.Join(dir, "rename.app.out")); return err == nil }) {
