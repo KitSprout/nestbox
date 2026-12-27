@@ -44,7 +44,6 @@ var defaultStarts = []startFile{
 	{path: "internal/claudecli/login.go", what: "`claude auth login`, a dialogue on a terminal of its own"},
 	{path: "internal/sysservice/service.go", what: "a system command at the user's terminal, and a restart that ends its caller",
 		until: "its commands without a terminal: " + onTheRunner},
-	{path: "internal/extension/prepare.go", what: "the set-up of an extension's environment", until: onTheRunner},
 	{path: "internal/plugin/selftest.go", what: "the plugin's self-test", until: onTheRunner},
 	{path: "internal/versions/selfupdate/check.go", what: "`nestbox version` of a new version", until: onTheRunner},
 	{path: "internal/sysinfo/sysinfo_darwin.go", what: "`vm_stat` and `ps`", until: onTheRunner},

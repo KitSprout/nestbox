@@ -381,3 +381,69 @@ func TestWhatGitLeavesRunningGoesOn(t *testing.T) {
 		t.Error("what holds git's output was ended")
 	}
 }
+
+func setupShell(ctx context.Context, body string, out io.Writer) string {
+	return setup(ctx, []string{"/bin/sh", "-c", body}, "", []string{"PATH=/usr/bin:/bin"}, out)
+}
+
+// A set-up is asked nothing: when nestbox is interrupted it is killed, alone, as
+// what it started is in nestbox's own group.
+func TestASetupIsKilledAloneWhenInterrupted(t *testing.T) {
+	t.Parallel()
+	w, next := said(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan string, 1)
+	go func() {
+		got <- setupShell(ctx, "trap '' INT TERM; sleep 300 >/dev/null 2>&1 & echo $!; echo $$; ps -o pgid= -p $$; while :; do sleep 0.01; done", w)
+	}()
+	left, pid, group := child(t, next()), child(t, next()), strings.TrimSpace(next())
+	if group != strconv.Itoa(syscall.Getpgrp()) {
+		t.Errorf("group %s, want this process's, %d", group, syscall.Getpgrp())
+	}
+	cancel()
+	if why := <-got; !strings.HasPrefix(why, "setup was ended by a signal\n") {
+		t.Errorf("%q", why)
+	}
+	gone(t, "the set-up", pid)
+	if !runs(left) {
+		t.Error("what it started was ended with it")
+	}
+}
+
+func TestWhatASetupLeavesRunningGoesOn(t *testing.T) {
+	during(t, &setupStopWait, short)
+	together(t, func(t *testing.T, code int, body string) {
+		var out strings.Builder
+		why := setupShell(context.Background(), body, &out)
+		if (why == "") != (code == 0) || code != 0 && !strings.HasPrefix(why, "setup failed (exit 3)\n") {
+			t.Errorf("%q", why)
+		}
+		if left := child(t, out.String()); !runs(left) {
+			t.Error("what it left running was ended")
+		}
+	})
+}
+
+func TestWhyASetupFailed(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	// Its last line alone is longer than what is kept.
+	why := setupShell(context.Background(), fmt.Sprintf("echo first; head -c %d /dev/zero | tr '\\0' x; echo y; exit 2", tailMax), &out)
+	if want := "setup failed (exit 2)\n    " + strings.Repeat("x", tailMax-2) + "y"; why != want || out.Len() != len("first\n")+tailMax+len("y\n") {
+		t.Errorf("a long line: %d bytes of %d, %.60q", len(why), out.Len(), why)
+	}
+	if why := setupShell(context.Background(), "echo bad; kill -9 $$", &out); why != "setup was ended by a signal\n    bad" {
+		t.Errorf("a signal: %q", why)
+	}
+	if why := setup(context.Background(), []string{"/no/such/program"}, "", nil, &out); why != "setup could not be started: /no/such/program: no such file or directory" {
+		t.Errorf("a file that is not there: %q", why)
+	}
+	if why := setup(context.Background(), []string{"no-such-program-here"}, "", nil, &out); why !=
+		`setup could not be started: no-such-program-here: exec: "no-such-program-here": executable file not found in $PATH` {
+		t.Errorf("a name that is not in PATH: %q", why)
+	}
+	if why := setupShell(context.Background(), "echo x", refusing{}); why != "setup could not be started: /bin/sh: full" {
+		t.Errorf("output that is not taken: %q", why)
+	}
+}
