@@ -19,11 +19,13 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/logx"
 )
 
 // ConvertLimit is how long saving the data, and each conversion of it, may
@@ -150,4 +152,27 @@ func Lock(ctx context.Context, clk clock.Clock, lay layout.Layout) (release func
 			return release, err
 		}
 	}
+}
+
+// CheckLock says why the lock cannot be taken at all, for want of permission
+// say, as opposed to being held. No switch begins then: the way back from one
+// needs the lock too, and until it had it no warden would run. The error has the
+// code that such a refusal has.
+func CheckLock(lay layout.Layout) error {
+	release, err := fsx.TryLock(lay.SwitchLock())
+	switch {
+	case err == nil:
+		release()
+	case !errors.Is(err, fsx.ErrLocked):
+		return lockRefused(err)
+	}
+	return nil
+}
+
+func lockRefused(err error) error {
+	code := CodeNotRecorded
+	if errors.Is(err, syscall.ENOSPC) {
+		code = CodeNoSpace
+	}
+	return logx.Code(fmt.Errorf("the lock on the stored data cannot be taken: %w", err), code)
 }

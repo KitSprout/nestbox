@@ -203,6 +203,16 @@ func (p Place) Whole(lay layout.Layout, own func([]byte) bool) bool {
 	return p.Created && (p.Made || !SamePlace(p.Path, lay.DefaultEntry()) || OnlyOwn(p.Path, own))
 }
 
+// Shared is the place where the folder holds more than nestbox's own files. The
+// settings can be the user's as well; only nestbox's text is known.
+func (p Place) Shared(own func([]byte) bool) Place {
+	p.Created, p.HadSettings = false, true
+	if !OwnText(p.Path, own) {
+		p.ClaudeMD = ClaudeMDKept
+	}
+	return p
+}
+
 // Purge is what uninstall --purge does to the entry's folder: the
 // folder goes whole if nestbox created it; otherwise only what nestbox put
 // there goes (its CLAUDE.md, the settings file a confirmed write created, and
@@ -220,7 +230,7 @@ func Purge(p Place) error {
 	for _, name := range OwnFiles(p) {
 		rm(name)
 	}
-	if entries, err := os.ReadDir(filepath.Join(p.Path, ".claude")); err == nil && len(entries) == 0 {
+	if entries, err := os.ReadDir(filepath.Join(p.Path, ".claude")); err == nil && len(entries) == 0 && !p.HadSettings {
 		rm(".claude")
 	}
 	return errors.Join(errs...)

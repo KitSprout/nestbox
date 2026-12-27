@@ -3,6 +3,7 @@ package claudever
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
@@ -13,10 +14,12 @@ import (
 // wants is the request of another module for a version of at least a minimum.
 type wants struct {
 	core.ClaudeWanted
-	begun  bool   // a service was switched since
-	checks int    // how often the channel was checked for it
-	hurry  bool   // the rollout does not wait for idle on its account alone
-	waits  string // what it was told last that it waits for
+	begun  bool // a service was switched since
+	checks int  // how often the channel was checked for it
+	hurry  bool // the rollout does not wait for idle on its account alone
+	// outage is since when the host's network is down while a version is tried;
+	// zero while it is not.
+	outage time.Time
 }
 
 // wantedChecks is how often the channel is checked for one request: once
@@ -82,22 +85,47 @@ func (m *Module) wantedLook() {
 	}
 }
 
-// whileTrying ends the request where no folder can try the version, and tells
-// what holds the rollout up later: a folder that was switched and is held for
-// another cause is neither judged nor passed over until that ends.
+// whileTrying ends the request where the version being tried has failed, or gets
+// no verdict for now: what would follow may take days, and goes on by itself.
 func (m *Module) whileTrying() {
-	if why := m.cannotTry(); why != "" {
+	why := m.failedNow()
+	if why == "" {
+		why = m.cannotTry()
+	}
+	if why == "" && m.outageLasts() {
+		why = m.ro.Version + " cannot be tried now, since nothing can be reached from this host"
+	}
+	if why != "" {
 		m.tellWanted(why)
-		return
 	}
-	w, why := m.wanted, ""
-	if m.ro.Stage == rollout.Rolling && m.ro.Moving != "" && !m.ro.At.IsZero() && heldElsewhere(m.heldForRollout(m.ro.Moving)) {
-		why = m.ro.Moving + " is held (" + m.holdReasons(m.ro.Moving) + ")"
+}
+
+// failedNow says that the version being tried has failed; "" while it has not.
+// Its services go back once they are idle, and until then no other is tried.
+func (m *Module) failedNow() string {
+	if m.ro.Stage != rollout.Back {
+		return ""
 	}
-	if why != "" && why != w.waits && w.Waits != nil {
-		w.Waits(why)
+	why := m.ro.Version + " did not work here"
+	if lower(m.ro.Version, m.wanted.Minimum) {
+		why += ", and " + m.chk.found + " is not tried before every service is back from it"
 	}
-	w.waits = why
+	return why
+}
+
+// outageLasts says whether the host's network, without which no version is
+// judged, has been down for as long as a service has to come online.
+func (m *Module) outageLasts() bool {
+	w, now := m.wanted, m.c.Now()
+	switch {
+	case !rollout.Outage(m.ro, m.observe()):
+		w.outage = time.Time{}
+	case w.outage.IsZero():
+		w.outage = now
+	default:
+		return !now.Before(w.outage.Add(m.scaledOnlineWait()))
+	}
+	return false
 }
 
 func (m *Module) tellWanted(why string) {
@@ -117,9 +145,11 @@ func (m *Module) dropWanted() {
 }
 
 // cannotTry says why the version being tried gets no verdict: no folder can
-// try it, or the one that does is held for another cause; "" while it can.
+// try it, or the one that does is held for another cause, the first or a later
+// one that was switched already; "" while it can. A later one held before that
+// is passed over.
 func (m *Module) cannotTry() string {
-	if m.ro.Stage != rollout.Canary {
+	if m.ro.Stage != rollout.Canary && (m.ro.Stage != rollout.Rolling || m.ro.Moving == "" || m.ro.At.IsZero()) {
 		return ""
 	}
 	var held []string // the folders that count, all held

@@ -1,10 +1,14 @@
 package extension
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
@@ -112,4 +116,113 @@ func Carry(rec Record, m *manifest.Manifest) Record {
 		rec.ServiceOff = false
 	}
 	return rec
+}
+
+// Beside the folders of an extension's versions, each named by its number, a
+// step keeps the one whose place it takes, and moves away what it could not
+// use.
+const (
+	beforePrefix = ".before-"
+	unusedPrefix = ".unused-"
+)
+
+// before is where the folder of version is kept while a step puts another in
+// its place.
+func before(lay layout.Layout, name, version string) string {
+	return lay.ExtensionVersion(name, beforePrefix+version)
+}
+
+// settle ends what a step left of the versions it replaced, one that was cut off
+// too: where the record names the version, the step was done and the folder
+// before it goes; else that is put back. The caller holds the extension's own
+// lock. An error says where a folder that could not be put back is.
+func settle(lay layout.Layout, name string) error {
+	entries, err := os.ReadDir(lay.ExtensionVersion(name, ""))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	// Without a record nothing is in use. One that cannot be read says nothing,
+	// and then a folder could take the place of the one in use.
+	var record Record
+	b, rerr := os.ReadFile(lay.ExtensionRecord(name))
+	if rerr == nil {
+		rerr = json.Unmarshal(b, &record)
+	} else if errors.Is(rerr, os.ErrNotExist) {
+		rerr = nil
+	}
+	var errs []error
+	for _, e := range entries {
+		at := lay.ExtensionVersion(name, e.Name())
+		if strings.HasPrefix(e.Name(), unusedPrefix) {
+			removeTree(at)
+		}
+		version, ok := strings.CutPrefix(e.Name(), beforePrefix)
+		if !ok {
+			continue
+		}
+		if rerr != nil {
+			errs = append(errs, fmt.Errorf("its version %s is kept in %s, since its record cannot be read: %w", version, at, rerr))
+			continue
+		}
+		if version == record.Version {
+			removeTree(at)
+			continue
+		}
+		if err := unplace(lay, name, version); err != nil {
+			errs = append(errs, fmt.Errorf("its version %s is kept in %s and could not be put back: %w", version, at, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// unplace takes the folder of version away and puts the one from before in its
+// place, if there is one. The folder is moved first: what a set-up left in it
+// may not be deletable, which must not stand in the way of the other.
+func unplace(lay layout.Layout, name, version string) error {
+	to := lay.ExtensionVersion(name, version)
+	aside, err := os.MkdirTemp(filepath.Dir(to), unusedPrefix)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(aside); err != nil { // only its name is wanted
+		return err
+	}
+	if err := renameIfThere(to, aside); err != nil {
+		return err
+	}
+	err = renameIfThere(before(lay, name, version), to)
+	removeTree(aside)
+	return err
+}
+
+// removeTree deletes path with all that it holds, folders that are only for
+// reading too. What stays is tried again by the next step.
+func removeTree(path string) {
+	if os.RemoveAll(path) == nil {
+		return
+	}
+	_ = filepath.WalkDir(path, func(at string, e os.DirEntry, _ error) error {
+		if e != nil && e.IsDir() {
+			_ = os.Chmod(at, 0o700)
+		}
+		return nil
+	})
+	_ = os.RemoveAll(path)
+}
+
+// Settle puts back what a step on the extension name that was cut off had
+// replaced, unless another is at work on it.
+func Settle(lay layout.Layout, name string) error {
+	release, err := fsx.TryLock(lay.ExtensionLock(name))
+	if errors.Is(err, fsx.ErrLocked) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
+	return settle(lay, name)
 }
