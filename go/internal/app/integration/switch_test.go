@@ -429,7 +429,7 @@ func TestAFailedConversionAndAFailedStartLeaveTheVersionBeforeOnItsData(t *testi
 	if b, err := os.ReadFile(filepath.Join(h.target, "keeper.json")); err != nil || !strings.Contains(string(b), `"Converted":true`) {
 		t.Errorf("the new keeper found %s (%v)", b, err)
 	}
-	if info, err := proc.System().Get(keeper); err != nil || !strings.HasSuffix(info.Exe, filepath.Join(oldVersion, "nestbox")) {
+	if info, err := proc.System().Get(keeper); err != nil || !runsVersion(info, oldVersion) {
 		t.Errorf("the system service's process %d runs %q (%v)", keeper, info.Exe, err)
 	}
 	h.stopSystemService()
@@ -636,7 +636,7 @@ func TestAnUpdateBringsAKeeperThatKnowsNoSwitchUpFirst(t *testing.T) {
 		}
 	})
 	keeper := h.systemServicePID()
-	if info, err := proc.System().Get(keeper); err != nil || !strings.HasSuffix(info.Exe, filepath.Join(taggedVersion, "nestbox")) || h.nestboxVersion() != oldVersion {
+	if info, err := proc.System().Get(keeper); err != nil || !runsVersion(info, taggedVersion) || h.nestboxVersion() != oldVersion {
 		t.Fatalf("the keeper is %q (%v), the warden of %s", info.Exe, err, h.nestboxVersion())
 	}
 	// The command of the running warden's version: bin/nestbox is still the

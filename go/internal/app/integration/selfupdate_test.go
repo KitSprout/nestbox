@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -76,6 +77,17 @@ func installedAs(t *testing.T, version, exe, settings string, release func(site 
 	return m, records
 }
 
+// runsVersion says whether the process runs the nestbox placed as version v.
+// macOS names a program by the path it was started by, which may be the link
+// bin/nestbox.
+func runsVersion(info proc.Info, v string) bool {
+	exe := info.Exe
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	return strings.HasSuffix(exe, filepath.Join(v, "nestbox"))
+}
+
 func (m *host) nestboxVersion() string {
 	doc, _, ok := m.statusJSON()
 	if !ok {
@@ -118,7 +130,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	keeper := m.systemServicePID()
 	if !eventually(func() bool {
 		info, err := proc.System().Get(keeper)
-		return err == nil && strings.HasSuffix(info.Exe, filepath.Join(newVersion, "nestbox"))
+		return err == nil && runsVersion(info, newVersion)
 	}) {
 		info, _ := proc.System().Get(keeper)
 		t.Fatalf("the system service process %d runs %q\n%s\n%s", keeper, info.Exe, m.systemServiceOutput(),
@@ -139,7 +151,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 		l, _ := os.Readlink(m.data("bin", "nestbox"))
 		t.Fatalf("bin/nestbox never moved to the new version: %q\n%s", l, m.logLines("keeper.", "selfupdate"))
 	}
-	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !strings.HasSuffix(info.Exe, filepath.Join(newVersion, "nestbox")) {
+	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !runsVersion(info, newVersion) {
 		t.Fatalf("the system service no longer runs the new version after the move: %v %q", err, info.Exe)
 	}
 	m.stopSystemService()
@@ -168,7 +180,7 @@ func TestTheReleaseBeforeUpdatesItselfToThisOne(t *testing.T) {
 	}) {
 		t.Fatalf("bin/nestbox never moved\n%s\n%s", m.logLines("keeper.", "selfupdate", "warden."), m.systemServiceOutput())
 	}
-	if info, err := proc.System().Get(keeper); err != nil || m.systemServicePID() != keeper || !strings.HasSuffix(info.Exe, filepath.Join(oldVersion, "nestbox")) {
+	if info, err := proc.System().Get(keeper); err != nil || m.systemServicePID() != keeper || !runsVersion(info, oldVersion) {
 		t.Errorf("the keeper %d runs %q (%v)", keeper, info.Exe, err)
 	}
 	if v := m.nestboxVersion(); v != oldVersion {
@@ -179,11 +191,26 @@ func TestTheReleaseBeforeUpdatesItselfToThisOne(t *testing.T) {
 	for _, r := range m.services(records) {
 		started = append(started, servicePlugin(r))
 	}
-	if !slices.Equal(started, []string{taggedVersion, oldVersion, oldVersion}) {
+	// On a slow host the update can come before the first service starts,
+	// which then starts with the new plugin at once.
+	if want := []string{taggedVersion, oldVersion, oldVersion}; !slices.Equal(started, want) && !slices.Equal(started, want[1:]) {
 		t.Errorf("the services started with the plugins of %q", started)
 	}
-	if r := m.command("events", "--all", "--json"); r.code != 0 || strings.Contains(r.stdout, `"code"`) {
-		t.Errorf("events: %s", r)
+	// The setting on the free disk space takes effect a moment after the
+	// start, so a computer with little of it has that one event.
+	r := m.command("events", "--all", "--json")
+	var l struct {
+		Events []struct {
+			Code string `json:"code"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &l); r.code != 0 || err != nil {
+		t.Fatalf("events: %s (%v)", r, err)
+	}
+	for _, e := range l.Events {
+		if e.Code != "disk_low" {
+			t.Errorf("an event of the update: %s", r)
+		}
 	}
 	m.stopSystemService()
 }
