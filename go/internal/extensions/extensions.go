@@ -25,6 +25,7 @@ func (*Module) Name() string { return Name }
 
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
+	d.ServiceKind(extension.KindOfService)
 	d.Op(decl.Op{Name: extension.OpCaller, Kind: decl.ToolCall, Args: extension.CallerArgs{}, Reply: extension.CallerReply{},
 		Doc: "Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action."},
 		decl.Op{Name: extension.OpToolsList, Kind: decl.ToolCall, Args: extension.ToolsListArgs{}, Reply: extension.ToolsListReply{},

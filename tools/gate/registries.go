@@ -22,6 +22,7 @@ const (
 	kindLimit   = "limit"
 	kindFormat  = "format"
 	kindHook    = "hook event"
+	kindService = "kind of service"
 	kindFixed   = "fixed value"
 )
 
@@ -72,6 +73,7 @@ func init() {
 		{kind: kindHook, many: "hook events", name: hookNamePattern, nameIs: "a name as Claude Code writes its hook events",
 			give: "HookEvent", value: "HookEvent", doc: true, use: names(kindHook, "OnSignal", "OnHandSignal"),
 			unused: "is never subscribed to with OnSignal or OnHandSignal outside the tests"},
+		{kind: kindService, many: "kinds of service", name: wordNamePattern, nameIs: "a lowercase name", give: "ServiceKind", value: "ServiceKind", doc: true},
 		{kind: kindFixed, many: "fixed values", name: wordNamePattern, nameIs: "a lowercase name", doc: true}, // judgeFixed looks at the uses
 	}
 }
