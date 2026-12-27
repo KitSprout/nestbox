@@ -8,7 +8,10 @@ import (
 )
 
 func TestARequestIsTakenOnceRenamedAndAnsweredBesideItself(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "Disk [1]")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "a.json"), []byte(`{"session":"c1","body":"hi"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -501,6 +503,53 @@ func TestAMissingDatabaseIsRestoredUnlessThisIsTheFirstStart(t *testing.T) {
 	d = e.open(t, 1, "0.9.1")
 	if rec := d.Recovery(); rec.Kind != store.NotRecovered {
 		t.Errorf("a first start: %+v", rec)
+	}
+}
+
+// The copies are found, and the older ones go, in a data location whose name means
+// something in a pattern.
+func TestALostDatabaseComesBackInADataLocationOfAnyName(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"Disk [1]", "[a", "what?", "a*b", `back\slash`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.lay.Data = filepath.Join(t.TempDir(), name, "nestbox")
+			d := e.open(t, 1, "0.9.1")
+			if err := d.Migrate(items); err != nil {
+				t.Fatal(err)
+			}
+			for day := range 4 {
+				exec(t, d, "INSERT INTO items_list (name) VALUES (?)", fmt.Sprintf("day %d", day))
+				for range 2 { // the day's second one is not due
+					if err := d.BackupIfDue(); err != nil {
+						t.Fatal(err)
+					}
+					e.clk.Advance(12 * time.Hour)
+				}
+			}
+			d.Close()
+			days := map[string]bool{}
+			copies, err := os.ReadDir(e.lay.DBBackups())
+			for _, c := range copies {
+				days[c.Name()[:len("daily-20261210")]] = true
+			}
+			if err != nil || len(copies) != 3 || len(days) != 3 {
+				t.Errorf("copies %v, %v", copies, err)
+			}
+			for _, suffix := range []string{"", "-wal", "-shm"} {
+				if err := os.Remove(e.lay.DB() + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					t.Fatal(err)
+				}
+			}
+			d = e.open(t, 1, "0.9.1")
+			if rec := d.Recovery(); rec.Kind != store.Restored || rec.Cause != store.Missing {
+				t.Errorf("%+v", rec)
+			}
+			if got := query(t, d, "SELECT name FROM items_list ORDER BY name"); !slices.Equal(got, []string{"day 0", "day 1", "day 2", "day 3"}) {
+				t.Errorf("rows %q", got)
+			}
+		})
 	}
 }
 

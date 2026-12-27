@@ -841,12 +841,36 @@ func TestUninstallOfAHostWhoseDatabaseIsGone(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
-	copies, _ := filepath.Glob(filepath.Join(m.lay.DBBackups(), "*.db"))
+	copies, _ := fsx.Match(m.lay.DBBackups(), "*.db")
 	for _, p := range append(copies, m.lay.DB(), m.lay.DB()+"-wal", m.lay.DB()+"-shm") {
 		_ = os.Remove(p)
 	}
 	out, err := m.uninstall(UninstallOptions{}, "y")
 	if err != nil || fileExists(m.lay.DB()) || !strings.Contains(out, "warning: the records of what install wrote cannot be read") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	m.wantRemoved(true)
+}
+
+// Where a copy of the lost database is there, the records come from it.
+func TestUninstallOfAHostWhoseDatabaseIsGoneTakesTheCopy(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.BackupIfDue()
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{m.lay.DB(), m.lay.DB() + "-wal", m.lay.DB() + "-shm"} {
+		_ = os.Remove(p)
+	}
+	out, err := m.uninstall(UninstallOptions{}, "y")
+	if err != nil || strings.Contains(out, "cannot be read") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	m.wantRemoved(true)
