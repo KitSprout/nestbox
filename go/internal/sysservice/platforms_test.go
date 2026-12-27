@@ -368,4 +368,15 @@ func TestAStoppedUnraidServiceIsNotEnabledUntilItsStart(t *testing.T) {
 	if _, err := os.Stat(enabled); err != nil {
 		t.Errorf("the started service is not enabled: %v", err)
 	}
+	// Without the plugin a start says what is missing and changes nothing.
+	if err := errors.Join(m.Stop(ctx), os.Remove(ctl)); err != nil {
+		t.Fatal(err)
+	}
+	run.calls = nil
+	if err := m.Start(ctx); err == nil || !strings.Contains(err.Error(), "install the plugin first") || len(run.calls) != 0 {
+		t.Errorf("without the control script: %v, calls %v", err, run.calls)
+	}
+	if _, err := os.Stat(enabled); !os.IsNotExist(err) {
+		t.Error("a service that cannot be started was enabled")
+	}
 }

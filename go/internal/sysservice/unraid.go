@@ -76,12 +76,19 @@ func (u *unraid) hasCtl() bool {
 	return err == nil
 }
 
+func (u *unraid) needCtl() error {
+	if !u.hasCtl() {
+		return fmt.Errorf("the control script nestboxctl of the Unraid plugin %s is not at %s: install the plugin first", u.cfg.Plugin, u.ctl())
+	}
+	return nil
+}
+
 func (u *unraid) install(ctx context.Context, spec Spec) error {
 	if err := checkEnv(spec.Env); err != nil {
 		return err
 	}
-	if !u.hasCtl() {
-		return fmt.Errorf("the control script nestboxctl of the Unraid plugin %s is not at %s: install the plugin first", u.cfg.Plugin, u.ctl())
+	if err := u.needCtl(); err != nil {
+		return err
 	}
 	if err := fsx.EnsureDir(u.cfg.Layout.Logs()); err != nil {
 		return err
@@ -98,6 +105,9 @@ func (u *unraid) install(ctx context.Context, spec Spec) error {
 // start enables the service, which the control script's minute check goes by,
 // and starts the keeper.
 func (u *unraid) start(ctx context.Context) error {
+	if err := u.needCtl(); err != nil {
+		return err
+	}
 	if err := fsx.WriteFile(u.enabledPath(), []byte("enabled\n"), 0o644); err != nil {
 		return err
 	}
