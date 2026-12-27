@@ -1,6 +1,7 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
+  "not_read": [],
   "folder": "web",
   "nestbox": [
     {
@@ -62,7 +63,8 @@
         "count": 1,
         "levels": [
           "user"
-        ]
+        ],
+        "not_read": []
       },
       {
         "key": "model",
@@ -70,13 +72,15 @@
         "count": null,
         "levels": [
           "shared"
-        ]
+        ],
+        "not_read": []
       },
       {
         "key": "crossSessionInbound",
         "value": null,
         "count": null,
-        "levels": []
+        "levels": [],
+        "not_read": []
       },
       {
         "key": "folder.subscribe",
@@ -84,7 +88,8 @@
         "count": 2,
         "levels": [
           "folder"
-        ]
+        ],
+        "not_read": []
       },
       {
         "key": "folder.messaging.scope",
@@ -103,7 +108,8 @@
         "count": null,
         "levels": [
           "user"
-        ]
+        ],
+        "not_read": []
       }
     ],
     "other_keys": 2,

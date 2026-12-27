@@ -25,9 +25,9 @@ type StateReply struct {
 
 // RunReply is the answer of backup_run.
 type RunReply struct {
-	State   string     `json:"state"` // ok, started, busy
-	Message string     `json:"message"`
-	Run     *runRecord `json:"run,omitempty"`
+	State   string     `json:"state" doc:"ok, started or busy"`
+	Message string     `json:"message" doc:"what became of it, in one line"`
+	Run     *runRecord `json:"run,omitempty" doc:"the run; null while it goes on"`
 }
 
 // runText is a backup run's result in one line: where the backup is now,

@@ -52,7 +52,7 @@ func TestAFormSaysWhatEachFieldIsAndWhenItComes(t *testing.T) {
 	c := Command{Name: "shelves", JSON: shelf{}, Schema: 2, Verbose: []string{"rows.loans"}}
 	want := map[string]string{"schema": "number", "host": "text", "rows": "list", "rows.name": "text", "rows.until": "time or null",
 		"rows.seen": "time or null", "rows.note": "text or null", "rows.bad": "true or false", "rows.books": "list of text",
-		"rows.loans": "list or null; verbose", "rows.loans.by": "text; verbose", "rows.expiry": "time or null", "rows.not_read": "list of text, may be absent"}
+		"rows.loans": "list or null; verbose", "rows.loans.by": "text; verbose", "rows.expiry": "time or null", "rows.not_read": "list of text", "not_read": "list of text"}
 	if got := kinds(t, c); len(got) != len(want) {
 		t.Errorf("%v\nwant\n%v", got, want)
 	} else {
@@ -87,7 +87,7 @@ func TestTheNamesOfFieldsAreThoseOfARowThenTheAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := f.Names(); !slices.Equal(got, []string{"name", "until", "seen", "note", "bad", "books", "loans", "loans.by", "expiry", "not_read", "schema", "host"}) {
+	if got := f.Names(); !slices.Equal(got, []string{"name", "until", "seen", "note", "bad", "books", "loans", "loans.by", "expiry", "not_read", "schema", "host", "not_read"}) {
 		t.Errorf("%v", got)
 	}
 }

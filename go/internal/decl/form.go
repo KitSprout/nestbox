@@ -17,8 +17,11 @@ const Rows = "rows"
 // read; those are null.
 const NotRead = "not_read"
 
-// notReadKind is its type where only an object with such a field has it.
-const notReadKind = "list of text, may be absent"
+// notReadField is that field, of the object of a name.
+func notReadField(object string) FormField {
+	return FormField{Name: NotRead, From: NotRead, Kind: "list of text", None: json.RawMessage("[]"),
+		Doc: "the names of the fields of " + object + " that could not be read"}
+}
 
 // shapedFrom is the first version of an answer's form that is laid out
 // (Lay): its fields under the names of the form, none left out.
@@ -90,6 +93,9 @@ func (c Command) Form() (*Form, error) {
 	cut := c.List != nil && c.List.Limit > 0
 	share("total", "number", "how many rows match, those left out included", cut)
 	share("truncated", "true or false", "whether rows were left out at the limit", cut)
+	if f.Shaped && !slices.ContainsFunc(fields, func(x FormField) bool { return x.Name == NotRead }) {
+		shared = append(shared, notReadField("this object"))
+	}
 	f.Fields = append(shared, fields...)
 	for _, path := range c.Verbose {
 		if err := f.mark(path); err != nil {
@@ -168,9 +174,6 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 		x.List = strings.HasPrefix(x.Kind, "list") && inner != nil
 		f.say(&x, sf.Tag.Get("is"), strings.Contains(opts, "omit"))
 		unread = unread || x.Unread != ""
-		if x.Name == NotRead && strings.Contains(opts, "omit") {
-			x.Kind, x.None = notReadKind, nil
-		}
 		if inner != nil {
 			var err error
 			if x.Fields, err = f.object(inner, in); err != nil {
@@ -180,9 +183,9 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 		out = append(out, x)
 	}
 	if unread && f.Shaped && !slices.ContainsFunc(out, func(x FormField) bool { return x.Name == NotRead }) {
-		out = append(out, FormField{Name: NotRead, From: NotRead, Kind: notReadKind,
-			Doc: "the names of the fields of this object that could not be read; absent when all were"})
+		out = append(out, notReadField("this object"))
 	}
+
 	return out, nil
 }
 

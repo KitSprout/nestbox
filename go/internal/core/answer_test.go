@@ -36,9 +36,9 @@ func TestAnAnswerHasThePublicFormThatItsRequestAsksFor(t *testing.T) {
 		answer   string // "" for the code of a refusal
 	}{
 		{"no form asked for", "things_list", nil, reply},
-		{"the default", "things_list", &api.Want{}, `{"schema":2,"host":"box","total":2,"truncated":false,"rows":[{"folder":"a"},{"folder":"b"}]}`},
-		{"one row, whole", "things_list", &api.Want{Verbose: true, Limit: 1}, `{"schema":2,"host":"box","total":2,"truncated":true,"rows":[{"folder":"a","size":1}]}`},
-		{"named", "things_list", &api.Want{Fields: []string{"size"}}, `{"schema":2,"host":"box","total":2,"truncated":false,"rows":[{"size":1},{"size":2}]}`},
+		{"the default", "things_list", &api.Want{}, `{"schema":2,"host":"box","total":2,"truncated":false,"not_read":[],"rows":[{"folder":"a"},{"folder":"b"}]}`},
+		{"one row, whole", "things_list", &api.Want{Verbose: true, Limit: 1}, `{"schema":2,"host":"box","total":2,"truncated":true,"not_read":[],"rows":[{"folder":"a","size":1}]}`},
+		{"named", "things_list", &api.Want{Fields: []string{"size"}}, `{"schema":2,"host":"box","total":2,"truncated":false,"not_read":[],"rows":[{"size":1},{"size":2}]}`},
 		{"a name it has not", "things_list", &api.Want{Fields: []string{"short"}}, ""},
 		{"a form that is not laid out", "things_free", &api.Want{}, reply},
 	} {
@@ -104,7 +104,7 @@ func TestTheSocketGivesTheFormAskedForAndSurvivesOneThatFails(t *testing.T) {
 			}
 		}
 	}
-	if r := ask("things_good"); !r.OK || !r.Public || string(r.Data) != `{"schema":2,"host":"box","thing":"a"}` {
+	if r := ask("things_good"); !r.OK || !r.Public || string(r.Data) != `{"schema":2,"host":"box","not_read":[],"thing":"a"}` {
 		t.Errorf("%+v %s", r, r.Data)
 	}
 	if r := ask("things_bad"); r.OK || r.Error.Code != api.CodeInternal {

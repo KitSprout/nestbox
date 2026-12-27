@@ -1,6 +1,7 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
+  "not_read": [],
   "observed_at": "2026-12-31T09:30:10Z",
   "rows": [
     {

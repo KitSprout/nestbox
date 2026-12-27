@@ -1,12 +1,14 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
+  "not_read": [],
   "rows": [
     {
       "state": "valid",
       "expires": {
         "earlier": "2026-12-31T09:00:00Z",
-        "later": "2027-01-01T09:00:00Z"
+        "later": "2027-01-01T09:00:00Z",
+        "not_read": []
       },
       "read_at": "2026-12-24T09:00:00Z",
       "account_changed": false,

@@ -1,6 +1,7 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
+  "not_read": [],
   "extensions": [
     {
       "name": "relay",

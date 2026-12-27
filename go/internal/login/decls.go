@@ -240,7 +240,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      json.RawMessage(`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`)},
 	)
 	d.Command(
-		decl.Command{Name: "login", JSON: StatusReply{}, Schema: 2, Verbose: []string{"rows.source"}, Brief: "show the login state",
+		decl.Command{Name: "login", JSON: StatusReply{}, Schema: 3, Verbose: []string{"rows.source"}, Brief: "show the login state",
 			Examples: []decl.Example{
 				{Line: "nestbox login", Doc: "See whether the login is valid, whose it is and when it ends."},
 			},

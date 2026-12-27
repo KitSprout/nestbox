@@ -1,8 +1,9 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
   "total": 6,
   "truncated": false,
+  "not_read": [],
   "rows": [
     {
       "id": "evt-9",

@@ -1,0 +1,19 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "not_read": [],
+  "state": "ok",
+  "message": "Backup 20261217T033000Z is in ~/b/m: 1 file, 1 copied (46 B).",
+  "run": {
+    "at": "2026-12-17T03:30:00Z",
+    "trigger": "request",
+    "destination": "/Users/you/b",
+    "run_dir": "m/20261217T033000Z",
+    "files": 1,
+    "copied": 1,
+    "copied_bytes": 46,
+    "manifest_sha256": null,
+    "result": "ok",
+    "what": null
+  }
+}

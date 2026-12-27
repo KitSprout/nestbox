@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -32,12 +34,15 @@ func created(r *console.Run, p proposed) int {
 
 // appliedAtOnce tells a change that needed no confirmation in one line:
 // what is true now, as its kind says it.
-func appliedAtOnce(r *console.Run, p proposed) int {
-	if p.State == "applied" {
-		r.Say("%s", appliedLine(p.Outcome))
-		return api.ExitOK
+func appliedAtOnce(r *console.Run, p proposed, reply json.RawMessage) int {
+	line := appliedLine(p.Outcome)
+	if p.State != "applied" {
+		line = fmt.Sprintf("%s is %s; run 'nestbox changes show %s' to follow it.", p.ID, p.State, p.ID)
 	}
-	r.Say("%s is %s; run 'nestbox changes show %s' to follow it.", p.ID, p.State, p.ID)
+	if r.JSON {
+		return r.EmitResult(line, reply)
+	}
+	r.Say("%s", line)
 	return api.ExitOK
 }
 
@@ -224,22 +229,22 @@ func finishConfirmed(r *console.Run, s stateReply, resp api.Response) int {
 	if s.State == "applied" || s.State == "applying" {
 		code = api.ExitOK
 	}
+	line := stateLine(s, r.Zone)
+	switch {
+	case s.State == "applied":
+		line = appliedLine(s.Outcome)
+	case s.State == "applying" && s.Outcome != "":
+		line = s.Outcome
+	case s.State == "applying":
+		line = fmt.Sprintf("%s is still being applied; run 'nestbox changes show %s' to follow it.", s.ID, s.ID)
+	}
 	if r.JSON {
-		if r.PrintJSON(resp.Data) != api.ExitOK {
+		if r.EmitResult(line, resp.Data) != api.ExitOK {
 			return api.ExitError
 		}
 		return code
 	}
-	switch {
-	case s.State == "applied":
-		r.Say("%s", appliedLine(s.Outcome))
-	case s.State == "applying" && s.Outcome != "":
-		r.Say("%s", s.Outcome)
-	case s.State == "applying":
-		r.Say("%s is still being applied; run 'nestbox changes show %s' to follow it.", s.ID, s.ID)
-	default:
-		r.Say("%s", stateLine(s, r.Zone))
-	}
+	r.Say("%s", line)
 	return code
 }
 

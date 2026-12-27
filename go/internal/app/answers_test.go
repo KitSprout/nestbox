@@ -68,7 +68,7 @@ func asWritten(t *testing.T, answer []byte) string {
 
 // more are the further replies of a query whose answer has more than one shape:
 // settings about one folder, and a status of which much could not be read.
-var more = map[string][]string{"settings": {"settings-one"}, "status": {"status-unread"}}
+var more = map[string][]string{"restart": {"restart-all"}, "settings": {"settings-one"}, "status": {"status-unread"}}
 
 // local are the queries whose answer is not made of a reply; tests of the
 // command line hold them to their form.
@@ -78,7 +78,7 @@ func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T)
 	seen := map[string]bool{}
 	for _, d := range Declarations() {
 		for _, c := range d.Commands() {
-			if c.JSON == nil || c.Schema < 2 || local[c.Name] {
+			if c.JSON == nil || !c.Shaped() || local[c.Name] {
 				continue
 			}
 			base := strings.ReplaceAll(c.Name, " ", "-")
@@ -120,7 +120,7 @@ func TestTheAnswersMadeWithoutTheWardenAreAsTheirFormSays(t *testing.T) {
 				Host   string
 				Rows   []map[string]any
 			}
-			if err := json.Unmarshal(answer, &v); err != nil || v.Schema != 2 || v.Host != "studio" || len(v.Rows) == 0 {
+			if err := json.Unmarshal(answer, &v); err != nil || v.Schema != 3 || v.Host != "studio" || len(v.Rows) == 0 {
 				t.Errorf("%v: %v, %.200s", args, err, answer)
 			}
 		}
@@ -145,10 +145,10 @@ func TestTheStatusNamesAsNotReadOnlyWhatItHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for fields, want := range map[string]string{
-		"events,summary":               `{"schema":2,"host":"studio","summary":"online","not_read":["events"],"events":null}`,
-		"summary":                      `{"schema":2,"host":"studio","summary":"online","not_read":[]}`,
-		"folders.folder":               `{"schema":2,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
-		"unread_messages.count,limits": `{"schema":2,"host":"studio","unread_messages":null,"not_read":["unread_messages"],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
+		"events,summary":               `{"schema":3,"host":"studio","summary":"online","not_read":["events"],"events":null}`,
+		"summary":                      `{"schema":3,"host":"studio","summary":"online","not_read":[]}`,
+		"folders.folder":               `{"schema":3,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
+		"unread_messages.count,limits": `{"schema":3,"host":"studio","unread_messages":null,"not_read":["unread_messages"],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
 	} {
 		if got := strings.TrimSpace(string(answerOf(t, reply, "status", "--json", "--fields", fields))); got != want {
 			t.Errorf("--fields %s:\n%s\nwant\n%s", fields, got, want)
@@ -163,7 +163,7 @@ func TestTheStatusNamesAsNotReadOnlyWhatItHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for fields, there := range map[string]bool{"claude_code.rows.key": false, "claude_code.rows.value": true} {
-		if got := string(answerOf(t, reply, "settings", "--json", "--fields", fields)); strings.Contains(got, `"not_read":["value"]`) != there || strings.Contains(got, `"not_read":[]`) {
+		if got := string(answerOf(t, reply, "settings", "--json", "--fields", fields)); strings.Contains(got, `"not_read":["value"]`) != there || !strings.Contains(got, `"not_read":[]`) {
 			t.Errorf("--fields %s: %s", fields, got)
 		}
 	}
@@ -180,6 +180,16 @@ func commandsNamed(names ...string) (out []decl.Command) {
 	return out
 }
 
+// needed are arguments for those the command cannot do without.
+func needed(c decl.Command) (args []string) {
+	for _, p := range strings.Fields(c.Synopsis) {
+		if v := map[string]string{"<id>": "evt-1", "<name>": "web", "<state>": "done"}[p]; v != "" {
+			args = append(args, v)
+		}
+	}
+	return args
+}
+
 func checkAnswers(t *testing.T, c decl.Command, name string, reply []byte) {
 	t.Helper()
 	checkText(t, c, name+".txt", reply)
@@ -194,11 +204,7 @@ func checkAnswers(t *testing.T, c decl.Command, name string, reply []byte) {
 		if level.verbose {
 			args = append(args, "--verbose")
 		}
-		for _, p := range strings.Fields(c.Synopsis) {
-			if p == "<id>" {
-				args = append(args, "x-1")
-			}
-		}
+		args = append(args, needed(c)...)
 		answer := answerOf(t, reply, args...)
 		if err := docgen.CheckJSON(c, answer, level.verbose); err != nil {
 			t.Error(err)
@@ -225,9 +231,7 @@ func checkAnswers(t *testing.T, c decl.Command, name string, reply []byte) {
 func checkText(t *testing.T, c decl.Command, file string, reply []byte) {
 	t.Helper()
 	args := strings.Fields(c.Name)
-	if strings.Contains(c.Synopsis, "<id>") && !strings.Contains(c.Synopsis, "[<") {
-		args = append(args, "x-1")
-	}
+	args = append(args, needed(c)...)
 	local := time.Local // no parallel test runs meanwhile
 	time.Local = time.UTC
 	defer func() { time.Local = local }()

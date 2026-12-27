@@ -3,6 +3,7 @@ package online
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"nestbox/internal/core/coredecl"
@@ -127,6 +128,27 @@ func (r RestartReply) Text() string {
 	return fmt.Sprintf("%s is restarting.\n", r.Short)
 }
 
+// restartForm is the answer of nestbox restart --json.
+type restartForm struct {
+	Message string `json:"message" doc:"what is true now, as a person reads it"`
+	Folder  string `json:"folder" doc:"the folder whose service restarts; null for all of them" is:"text or null"`
+	All     bool   `json:"all" doc:"whether every folder's service restarts"`
+	Folders int    `json:"folders" doc:"with all, how many restart"`
+	Now     bool   `json:"now" doc:"whether it was asked for at once"`
+	Waiting bool   `json:"waiting" doc:"whether it waits for the folder to be idle"`
+	EndsJob bool   `json:"ends_job" doc:"whether a login renewal or a backup under way ends with it"`
+}
+
+func answerRestart(reply json.RawMessage, _ bool) (any, error) {
+	var r RestartReply
+	err := json.Unmarshal(reply, &r)
+	folder := r.Short
+	if r.All {
+		folder = ""
+	}
+	return restartForm{strings.Join(strings.Fields(r.Text()), " "), folder, r.All, r.Folders, r.Now, r.Waiting, r.EndsJob}, err
+}
+
 func renderRestart(reply json.RawMessage, out decl.Out) error {
 	var r RestartReply
 	if err := json.Unmarshal(reply, &r); err != nil {
@@ -221,7 +243,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Tool(decl.Tool{Name: ToolRestart, Op: OpRestart, Command: "restart", Confirm: decl.NoConfirm, Group: "folders",
 		Description: "Restart a folder's service, by default this session's folder, once it is idle or at once with now; with all, restarts the warden, then every folder's service, this session's folder last.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},"now":{"type":"boolean"},"all":{"type":"boolean"}}}`)})
-	d.Command(decl.Command{Name: "restart", Brief: "restart a folder's service",
+	d.Command(decl.Command{Name: "restart", JSON: restartForm{}, Schema: 2, Answer: answerRestart, TextOfReply: true, Brief: "restart a folder's service",
 		Examples: []decl.Example{
 			{Line: "nestbox restart journal", Doc: "Restart a folder's service once the folder is idle.", Output: "restart"},
 			{Line: "nestbox restart journal --now", Doc: "Restart it at once, in the middle of a turn if need be."},
@@ -242,7 +264,7 @@ func (*Module) Declare(d *decl.Decl) {
 		Description: "List the daily record per folder, newest first, optionally by folder, since, until and limit.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},"since":{"type":"string"},` +
 			`"until":{"type":"string"},"limit":{"type":"integer"}}}`)})
-	d.Command(decl.Command{Name: "folders history", JSON: HistoryReply{}, Schema: 2, Brief: "list the daily record per folder",
+	d.Command(decl.Command{Name: "folders history", JSON: HistoryReply{}, Schema: 3, Brief: "list the daily record per folder",
 		Examples: []decl.Example{
 			{Line: "nestbox folders history --folder journal --since 7d", Doc: "See how a folder did in the last seven days."},
 			{Line: "nestbox folders history --since 2026-12-01 --limit 0", Doc: "List every day since a date, for every folder."},
@@ -266,7 +288,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "VERSIONS", Field: "versions"}}}})
 	d.Op(decl.Op{Name: OpStates, Kind: decl.Query, Args: StatesArgs{}, Reply: StatesReply{},
 		Doc: "List when each folder's state changed, newest first: the state, its reason, from when and until when; a time nobody watched is listed as unobserved."})
-	d.Command(decl.Command{Name: "folders states", JSON: StatesReply{}, Schema: 2, Brief: "list when folders came online or went offline",
+	d.Command(decl.Command{Name: "folders states", JSON: StatesReply{}, Schema: 3, Brief: "list when folders came online or went offline",
 		Examples: []decl.Example{
 			{Line: "nestbox folders states --folder journal --since 7d", Doc: "See when a folder was offline in the last seven days, and why."},
 			{Line: "nestbox folders states --since 2026-12-01 --limit 0 --json", Doc: "Give a program every change since a date."},

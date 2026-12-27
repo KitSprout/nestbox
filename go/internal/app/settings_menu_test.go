@@ -234,7 +234,7 @@ func TestWhereNoMenuCanBeShownTheCommandSaysHow(t *testing.T) {
 		says string
 	}{
 		{"a pipe", func(e *cli.Env) { e.Terminal, e.KeysMode = false, nil }, nil, 2, "error: missing <key>\n" + usage},
-		{"--json", nil, []string{"--json"}, 2, `"missing \u003ckey\u003e"`},
+		{"--json", nil, []string{"--json"}, 2, `"missing \u003ckey\u003e; usage: nestbox settings set [`},
 		{"--now", nil, []string{"--now"}, 2, "error: option --now goes with a key\n" + usage},
 		{"a key alone", nil, []string{"usage.record"}, 2, "error: missing <value>\n" + usage},
 		{"a dumb terminal", func(e *cli.Env) { e.KeysMode = nil }, nil, 1, "error: the settings are changed in a menu, and this terminal cannot show one; " +

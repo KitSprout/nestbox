@@ -1,6 +1,7 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
+  "not_read": [],
   "destination": "/Users/you/backups",
   "schedule": "03:30",
   "keep_count": 14,

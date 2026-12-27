@@ -269,8 +269,8 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 			switch {
 			case pr.NeedsConfirm:
 				return created(r, pr)
-			case !r.JSON:
-				return appliedAtOnce(r, pr)
+			default:
+				return appliedAtOnce(r, pr, resp.Data)
 			}
 		}
 	}

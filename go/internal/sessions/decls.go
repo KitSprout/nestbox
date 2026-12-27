@@ -289,7 +289,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string"},"folder":{"type":"string"},` +
 				`"since":{"type":"string"},"until":{"type":"string"},"limit":{"type":"integer"}}}`)},
 	)
-	d.Command(decl.Command{Name: "sessions", JSON: ListReply{}, Schema: 2, Verbose: contextVerbose, Brief: "list sessions",
+	d.Command(decl.Command{Name: "sessions", JSON: ListReply{}, Schema: 3, Verbose: contextVerbose, Brief: "list sessions",
 		Examples: []decl.Example{
 			{Line: "nestbox sessions", Doc: "List the active sessions.", Output: "sessions"},
 			{Line: "nestbox sessions studio/journal/1", Doc: "Show one session."},
@@ -317,7 +317,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
 				{Head: "CACHE", Field: "context.cache_expires_at", Left: true, Past: "cold"},
 				{Head: "LAST ACTIVE", Field: "last_signal_at", Time: true}}}})
-	d.Command(decl.Command{Name: "sessions history", JSON: history.Reply{}, Schema: 2, Verbose: contextVerbose, Brief: "list the sessions history",
+	d.Command(decl.Command{Name: "sessions history", JSON: history.Reply{}, Schema: 3, Verbose: contextVerbose, Brief: "list the sessions history",
 
 		Examples: []decl.Example{
 			{Line: "nestbox sessions history", Doc: "See how the sessions changed over time.", Output: "sessions-history-100"},

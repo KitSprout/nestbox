@@ -144,7 +144,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":["integer","string"],"description":"An event's id, as listed: evt-5."}},"required":["id"]}`)},
 	)
 	d.Command(
-		decl.Command{Name: "status", JSON: jsonForm{}, Schema: 2, Answer: answer, TextOfReply: true, Verbose: verboseFields, Loose: []string{"", "folders"},
+		decl.Command{Name: "status", JSON: jsonForm{}, Schema: 3, Answer: answer, TextOfReply: true, Verbose: verboseFields, Loose: []string{"", "folders"},
 			JSONNote: "With `--verbose` it is the whole status, and holds more parts of the host and of a folder than are listed here; those may change.", Brief: "show the host, its folders and what needs attention",
 			Examples: []decl.Example{
 				{Line: "nestbox status", Doc: "See at a glance which folders are online and what needs you.", Output: "status"},
@@ -157,7 +157,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Group: statusGroup, Render: renderStatus, JSONArg: "verbose",
 			Help:  "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); <name> shows one folder.",
 			Flags: []decl.Flag{{Name: "v", Short: true, Field: "verbose", Doc: "the full status"}}},
-		decl.Command{Name: "events", JSON: EventsReply{}, Schema: 2, Answer: answerEvents, TextOfReply: true, Verbose: []string{"rows.brief"}, Brief: "list open events",
+		decl.Command{Name: "events", JSON: EventsReply{}, Schema: 3, Answer: answerEvents, TextOfReply: true, Verbose: []string{"rows.brief"}, Brief: "list open events",
 			Examples: []decl.Example{
 				{Line: "nestbox events", Doc: "List what needs you now.", Output: "events"},
 				{Line: "nestbox events --all --limit 100", Doc: "List the last 100 events, closed ones and records included."},
@@ -173,7 +173,7 @@ func (*Module) Declare(d *decl.Decl) {
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "CODE", Field: "code"}, {Head: "FOLDER", Field: "folder", Key: true},
 					{Head: "STATE", Field: "state", Words: map[string]string{"resolved": "closed", "": "record"}},
 					{Head: "CREATED", Field: "started_at", Time: true}, {Head: "MESSAGE", Field: "text", Sentence: true}}}},
-		decl.Command{Name: "events ack", Brief: "acknowledge an event",
+		decl.Command{Name: "events ack", JSON: ackForm{}, Schema: 2, Answer: answerAck, TextOfReply: true, Brief: "acknowledge an event",
 			Examples: []decl.Example{
 				{Line: "nestbox events ack evt-1", Doc: "Close an event you have dealt with."},
 			},
@@ -200,12 +200,27 @@ func renderStatus(reply json.RawMessage, out decl.Out) error {
 	return nil
 }
 
+// ackForm is the answer of nestbox events ack --json.
+type ackForm struct {
+	Message  string  `json:"message" doc:"what is true now, in one line"`
+	ID       EventID `json:"id" doc:"the event"`
+	MarkedBy string  `json:"marked_by" doc:"who acknowledged it: terminal, or a session"`
+}
+
+func answerAck(reply json.RawMessage, _ bool) (any, error) {
+	var r AckReply
+	err := json.Unmarshal(reply, &r)
+	return ackForm{r.line(), r.ID, r.MarkedBy}, err
+}
+
+func (r AckReply) line() string { return EventName(int64(r.ID)) + " is acknowledged." }
+
 func renderAck(reply json.RawMessage, out decl.Out) error {
 	var r AckReply
 	if err := json.Unmarshal(reply, &r); err != nil {
 		return err
 	}
-	out.Line(0, 2, fmt.Sprintf("%s is acknowledged.", EventName(int64(r.ID))))
+	out.Line(0, 2, r.line())
 	return nil
 }
 

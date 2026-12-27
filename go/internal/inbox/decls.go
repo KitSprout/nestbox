@@ -404,7 +404,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Description: "Remove items of this session's own inbox subscription, or all of them without items."},
 	)
 	d.Command(
-		decl.Command{Name: "inbox", JSON: form.AnswerList{}, Schema: 2, Answer: form.Answer, Verbose: form.VerboseFields, Brief: "list unhandled messages",
+		decl.Command{Name: "inbox", JSON: form.AnswerList{}, Schema: 3, Answer: form.Answer, Verbose: form.VerboseFields, Brief: "list unhandled messages",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox", Doc: "List the messages still to be handled, and the open events."},
 				{Line: "nestbox inbox --folder notes --state unread", Doc: "List what a folder has not read yet."},
@@ -440,13 +440,13 @@ func (*Module) Declare(d *decl.Decl) {
 					{Head: "NEXT", Field: "next.action", After: "next.at", Words: map[string]string{extension.NextTurn: "next turn", extension.NextSession: "new session"}}, {Head: "FROM", Field: "from", Key: true},
 					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "CLAIMED BY", Field: "claimed_by", Key: true},
 					{Head: "TEXT", Field: "text", Sentence: true}}}},
-		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 2, TextOfReply: true, Answer: form.AnswerRead, Brief: "show one message",
+		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 3, TextOfReply: true, Answer: form.AnswerRead, Brief: "show one message",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox read msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y", Doc: "Read one message in full."},
 			},
 			Synopsis: "nestbox inbox read <id>", Kind: decl.CommandQuery, Op: OpRead, Group: "inbox", Render: form.RenderRead,
 			Help: "Show one message in full, with its state and history; reading it here changes nothing."},
-		decl.Command{Name: "inbox mark", Brief: "mark a message done, skipped or unread",
+		decl.Command{Name: "inbox mark", JSON: markForm{}, Schema: 2, Answer: answerMark, TextOfReply: true, Brief: "mark a message done, skipped or unread",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y done", Doc: "Close a message you have dealt with yourself."},
 				{Line: "nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y unread", Doc: "Put a message back to be handled again."},

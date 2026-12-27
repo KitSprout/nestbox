@@ -40,7 +40,7 @@ type FolderValues struct {
 	Subscribe      json.RawMessage `json:"subscribe" doc:"its subscriptions, a list as folder.subscribe takes it"`
 	Messaging      string          `json:"messaging" doc:"its messaging scope" is:"text or null"`
 	Inbound        string          `json:"inbound" doc:"Claude Code's crossSessionInbound, if it is set" is:"text or null"`
-	NotRead        []string        `json:"not_read,omitempty" doc:"the names of the fields of this object that could not be read; absent when all were"`
+	NotRead        []string        `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
 
 // ClaudeCode is what holds for Claude Code in one folder.
@@ -64,7 +64,7 @@ type MainKey struct {
 	Value   json.RawMessage `json:"value" doc:"its value in effect; when no level sets it, what Claude Code then does, such as default or false; null for a list or an object, and when there is none" is:"any or null"`
 	Count   *int            `json:"count" doc:"how many a list or an object holds; null for another value"`
 	Levels  []string        `json:"levels" doc:"the levels it comes from, the highest first: user, shared, local, service or managed, or folder, entry or host for nestbox's own; empty for a default"`
-	NotRead []string        `json:"not_read,omitempty" doc:"value, when a settings file that could set it could not be read; absent when all were"`
+	NotRead []string        `json:"not_read" doc:"value, when a settings file that could set it could not be read"`
 }
 
 // Restart is what waits for a folder's restart.
@@ -105,7 +105,7 @@ type InSandbox struct {
 	InEffect  *bool    `json:"in_effect" doc:"whether it is on"`
 	Source    string   `json:"source" doc:"the file it comes from; null when none sets it" is:"text or null"`
 	CanBypass *bool    `json:"can_bypass_confirmation" doc:"whether commands can edit nestbox's files"`
-	NotRead   []string `json:"not_read,omitempty" doc:"in_effect and can_bypass_confirmation, when the managed settings could not be read; absent when they were"`
+	NotRead   []string `json:"not_read" doc:"in_effect and can_bypass_confirmation, when the managed settings could not be read"`
 }
 
 // InEffect are the Claude Code settings in effect in a folder.
@@ -121,7 +121,7 @@ type InEffect struct {
 	ManagedLevel string     `json:"managed_level" doc:"read, or unknown when the managed settings could not be read"`
 	UnreadFiles  []string   `json:"unread_files" doc:"files left out, not being valid JSON"`
 	Sandbox      InSandbox  `json:"sandbox" doc:"the sandbox in effect"`
-	NotRead      []string   `json:"not_read,omitempty" doc:"mode, mode_source and mode_file, when a settings file that could set the mode could not be read; absent when all were"`
+	NotRead      []string   `json:"not_read" doc:"mode, mode_source and mode_file, when a settings file that could set the mode could not be read"`
 }
 
 // CommandName is the command whose JSON is Answered.

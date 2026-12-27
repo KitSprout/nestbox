@@ -1,6 +1,7 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
+  "not_read": [],
   "id": "blk-1a2b3c4d",
   "kind": "message",
   "from": "studio/web/1",

@@ -439,7 +439,7 @@ func TestAUsageErrorTheWardenFindsKeepsOnlyWhatHappenedBeforeTheUsageLine(t *tes
 	}
 	res = runWith(t, c, []*decl.Decl{d}, true, nil, nil, "put", "x", "--json")
 	var e struct{ Error api.Error }
-	if json.Unmarshal([]byte(res.out), &e) != nil || e.Error.Message != "nestbox has no setting x" || e.Error.Usage != "nestbox put <key>" {
+	if json.Unmarshal([]byte(res.out), &e) != nil || e.Error.Message != "nestbox has no setting x; usage: nestbox put <key>" || e.Error.Exit != api.ExitUsage {
 		t.Errorf("JSON %q", res.out)
 	}
 }
