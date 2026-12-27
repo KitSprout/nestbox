@@ -1151,10 +1151,6 @@
     "en": "The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.",
     "to": "檢查一開始，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。不論更新的是哪一個程式，每個服務都會在閒置時自動換到新版本；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。"
   },
-  "update run/details/2": {
-    "en": "A new nestbox that can only be switched to with all services stopped is not taken by this command: `nestbox update` then says so, and the event nestbox_update_waiting what to do.",
-    "to": "必須停止所有服務才能切換過去的新版 Nestbox，這個指令不會採用：`nestbox update` 會寫出這種情況，事件 nestbox_update_waiting 則說明該怎麼做。"
-  },
   "update run/options/--now": {
     "en": "do not wait for the folders to be idle, as with update.restart now",
     "to": "不等資料夾閒置，與 update.restart 設為 now 相同"

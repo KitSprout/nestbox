@@ -161,6 +161,10 @@ type Signal struct {
 // maybe later.
 type UpdateRequest struct {
 	Now bool
+	// Caller is who asks, Unattended that it is a program without a terminal
+	// (Call.Unattended).
+	Caller     Caller
+	Unattended bool
 	// Args are the options of update now.
 	Args    coredecl.UpdateArgs
 	pending int
@@ -537,7 +541,7 @@ func (w *Warden) update(call *Call, now bool) {
 	if now && !call.decode(&args) {
 		return
 	}
-	r := &UpdateRequest{Now: now, Args: args, pending: len(w.updateSubs), done: func(p []coredecl.UpdatePart) {
+	r := &UpdateRequest{Now: now, Caller: call.Caller, Unattended: call.Unattended, Args: args, pending: len(w.updateSubs), done: func(p []coredecl.UpdatePart) {
 		sort.SliceStable(p, func(i, j int) bool { return p[i].Module < p[j].Module })
 		call.Reply(coredecl.UpdateReply{Parts: p})
 	}}

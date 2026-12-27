@@ -312,7 +312,7 @@ func TestUpdateRunsOptionsReachAWaitingUpdateWhateverTheCheckFinds(t *testing.T)
 			e.site.Publish("1.2.0", script("1.2.0"))
 			e.site.SetAsset("1.2.0", "SHA256SUMS.sig", []byte("ed25519 0000000000000000 AAAA\n"))
 		},
-		"a check under way": func(e *env) { e.m.checking = true },
+		"a check under way": func(e *env) { e.post(coredecl.OpUpdateNw, struct{}{}) },
 	} {
 		e := newEnv(t, setup{version: "1.1.0"})
 		e.binAt("1.0.0")

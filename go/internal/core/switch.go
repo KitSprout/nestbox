@@ -67,6 +67,10 @@ func (w *Warden) readSwitch(told *ipc.SwitchState, id string) {
 	}
 }
 
+// ReadSwitch reads the journal of a switch once more, for a module that has
+// just written it.
+func (s Services) ReadSwitch() { s.h.w.readSwitch(nil, "") }
+
 // readSwitchAgain reads the journal of a switch that is under way as far as is
 // known: install can end one by itself, and what the keeper told can be lost.
 func (w *Warden) readSwitchAgain() {

@@ -1350,8 +1350,6 @@ Check for updates of Claude Code and nestbox and install them now. The Claude Co
 
 The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.
 
-A new nestbox that can only be switched to with all services stopped is not taken by this command: `nestbox update` then says so, and the event nestbox_update_waiting what to do.
-
 Kind: action.
 
 | Option | Does |
