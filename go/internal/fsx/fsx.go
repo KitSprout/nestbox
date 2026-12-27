@@ -249,14 +249,14 @@ func SyncDir(dir string) { syncDir(dir) }
 // location's directory mode. The error of a link to a place that is away says so.
 func EnsureDir(path string) error {
 	if err := os.MkdirAll(path, layout.DirMode); err != nil {
-		return cmp.Or(leadsNowhere(path), err)
+		return cmp.Or(LeadsNowhere(path), err)
 	}
 	return os.Chmod(path, layout.DirMode)
 }
 
-// leadsNowhere is an error where path is a link to what is not there, as on a
+// LeadsNowhere is an error where path is a link to what is not there, as on a
 // volume that is away; else nil.
-func leadsNowhere(path string) error {
+func LeadsNowhere(path string) error {
 	to, err := os.Readlink(path)
 	if err != nil {
 		return nil
@@ -272,7 +272,7 @@ func leadsNowhere(path string) error {
 // of the database's copies is not needed for a start.
 func AwayDir(lay layout.Layout) error {
 	for _, dir := range lay.Dirs() {
-		if err := leadsNowhere(dir); err != nil && dir != lay.DBBackups() {
+		if err := LeadsNowhere(dir); err != nil && dir != lay.DBBackups() {
 			return err
 		}
 	}
