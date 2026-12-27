@@ -27,6 +27,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -128,7 +129,7 @@ func (m *Module) Start(c core.Core) error {
 		m.read()
 	}))
 	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, m.onUsageRead))
-	c.On(core.OnSignal("StopFailure", core.Observe, m.onStopFailure))
+	c.On(core.OnSignal(decl.HookStopFailure, core.Observe, m.onStopFailure))
 	c.On(core.OnNotify(core.NotifyEventAcknowledged, core.Observe, m.onAcknowledged))
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, func(facts.Change) {
 		if m.state == StateInvalid {

@@ -99,7 +99,7 @@ func (h *handle) On(s Subscription) {
 // functions of this package and registered with Core.On.
 type Subscription struct{ add func(h *handle) }
 
-// OnSignal subscribes to a hook event ("SessionStart", "Stop", ...).
+// OnSignal subscribes to a hook event that the plugin declares (decl.HookStop, ...).
 func OnSignal(event string, p Phase, f func(Signal)) Subscription {
 	return Subscription{func(h *handle) {
 		h.w.seq++

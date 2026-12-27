@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/form"
@@ -32,8 +33,8 @@ import (
 
 // The hook events whose text the inbox adds to.
 const (
-	eventSessionStart = "SessionStart"
-	eventTurnStart    = "UserPromptSubmit"
+	eventSessionStart = decl.HookSessionStart
+	eventTurnStart    = decl.HookUserPromptSubmit
 )
 
 // pending is a batch of messages given in full to one session, waiting

@@ -66,6 +66,13 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"a table twice", func(d *Decl) { d.Table("things", "things") }, []string{`table "things" is declared by m and m`}},
 		{"the first migration", func(d *Decl) { d.Migration(Migration{Version: 2}, Migration{Version: 4}) }, []string{`m: migration versions must rise from 1 by one`}},
 		{"a limit twice", func(d *Decl) { d.Limit(Limit{Name: "slow"}, Limit{Name: "slow"}) }, []string{`limit "slow" is declared by m and m`}},
+		{"a hook event's name", func(d *Decl) { d.HookEvent(HookEvent{Name: "stop", Doc: "A turn ended."}) },
+			[]string{`hook event "stop": not a name as Claude Code writes its hook events`}},
+		{"a hook event's description", func(d *Decl) { d.HookEvent(HookEvent{Name: HookStop}) },
+			[]string{`hook event "Stop": the description must be one sentence starting with a capital letter`}},
+		{"a hook event twice", func(d *Decl) {
+			d.HookEvent(HookEvent{Name: HookStop, Doc: "A turn ended."}, HookEvent{Name: "Stop", Doc: "Again."})
+		}, []string{`hook event "Stop" is declared by m and m`}},
 		{"a format twice", func(d *Decl) { d.Format(format, format) }, []string{`format "database" is declared by m and m`}},
 		{"a format's words", func(d *Decl) { d.Format(Format{Name: "database", Writes: 1, Reads: 1}) },
 			[]string{`format "database": needs a lowercase name, what a person calls it and where it lies`}},

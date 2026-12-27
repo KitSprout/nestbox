@@ -1,6 +1,7 @@
 // Package decl holds the declarations each module fills in: its settings
 // keys, event codes, warden operations, session tools, terminal
-// commands, database tables and migrations, and marked limits. Every name is
+// commands, database tables and migrations, marked limits and the hook events
+// of its plugin. Every name is
 // declared once, by the module that owns it; help, the tool list, settings
 // validation and the generated reference are built from these values, so any
 // role of the executable can read them without starting the warden. The
@@ -502,6 +503,31 @@ type Limit struct {
 	AsRoot       bool     // holds only while nestbox runs as root
 }
 
+// The names of Claude Code's hook events that the plugin registers. A module
+// that subscribes to one names it with these; that each is declared, once, is
+// for the plugin's HookEvent values to say.
+const (
+	HookSessionStart     = "SessionStart"
+	HookUserPromptSubmit = "UserPromptSubmit"
+	HookStop             = "Stop"
+	HookStopFailure      = "StopFailure"
+	HookInterrupt        = "Interrupt"
+	HookSubagentStart    = "SubagentStart"
+	HookSubagentStop     = "SubagentStop"
+	HookNotification     = "Notification"
+	HookPreToolUse       = "PreToolUse"
+	HookPostToolUse      = "PostToolUse"
+	HookConfigChange     = "ConfigChange"
+	HookSessionEnd       = "SessionEnd"
+)
+
+// HookEvent is a hook event of Claude Code that nestbox's plugin registers, so
+// that modules can subscribe to its signals.
+type HookEvent struct {
+	Name string // Claude Code's own name of it
+	Doc  string // when Claude Code sends it, in one sentence
+}
+
 // Decl collects one module's declarations.
 type Decl struct {
 	module     string
@@ -514,6 +540,7 @@ type Decl struct {
 	tables     []string
 	migrations []Migration
 	limits     []Limit
+	hooks      []HookEvent
 	formats    []Format
 	converters []Converter
 }
@@ -529,6 +556,7 @@ func (d *Decl) Command(c ...Command)     { d.commands = append(d.commands, c...)
 func (d *Decl) Table(names ...string)    { d.tables = append(d.tables, names...) }
 func (d *Decl) Migration(m ...Migration) { d.migrations = append(d.migrations, m...) }
 func (d *Decl) Limit(l ...Limit)         { d.limits = append(d.limits, l...) }
+func (d *Decl) HookEvent(h ...HookEvent) { d.hooks = append(d.hooks, h...) }
 func (d *Decl) Format(f ...Format)       { d.formats = append(d.formats, f...) }
 func (d *Decl) Converter(c ...Converter) { d.converters = append(d.converters, c...) }
 
@@ -542,6 +570,7 @@ func (d *Decl) Nouns() []Noun           { return d.nouns }
 func (d *Decl) Tables() []string        { return d.tables }
 func (d *Decl) Migrations() []Migration { return d.migrations }
 func (d *Decl) Limits() []Limit         { return d.limits }
+func (d *Decl) HookEvents() []HookEvent { return d.hooks }
 func (d *Decl) Formats() []Format       { return d.formats }
 func (d *Decl) Converters() []Converter { return d.converters }
 
@@ -556,6 +585,7 @@ var (
 	keyName  = shape{regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`), "a dotted lowercase name"}
 	wordName = shape{regexp.MustCompile(`^[a-z][a-z0-9_]*$`), "a lowercase name"}
 	cmdName  = shape{regexp.MustCompile(`^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$`), "lowercase words"}
+	hookName = shape{regexp.MustCompile(`^([A-Z][a-z]+)+$`), "a name as Claude Code writes its hook events"}
 	anyName  = shape{regexp.MustCompile(``), "a name"}
 )
 
@@ -572,6 +602,7 @@ var registries = []registry{
 	members("table", anyName, (*Decl).Tables, func(name string) string { return name }, nil),
 	(*checker).migrations,
 	members("limit", anyName, (*Decl).Limits, func(l Limit) string { return l.Name }, nil),
+	members("hook event", hookName, (*Decl).HookEvents, func(h HookEvent) string { return h.Name }, (*checker).hookEvent),
 	members("format", anyName, (*Decl).Formats, func(f Format) string { return f.Name }, nil), // and checkFormats
 }
 
@@ -620,8 +651,8 @@ func (c *checker) claim(what, name, module string) {
 // declared twice (in one module or across modules), a module declared twice,
 // a name of the wrong shape, a tool or command calling an undeclared
 // operation, a tool description that is not one sentence, a tool without a
-// group, migration versions that do not rise 1, 2, 3 and so on, and a
-// long-kept format or a converter that checkFormats refuses.
+// group, migration versions that do not rise 1, 2, 3 and so on, a hook event
+// whose description is not one sentence, and a long-kept format or a converter that checkFormats refuses.
 func Check(decls ...*Decl) []error {
 	c := &checker{owners: map[string]map[string]string{}, ops: map[string]OpKind{}}
 	for _, d := range decls {
@@ -673,6 +704,12 @@ func (c *checker) command(cmd Command) {
 		if _, err := cmd.Form(); err != nil {
 			c.bad("%v", err)
 		}
+	}
+}
+
+func (c *checker) hookEvent(h HookEvent) {
+	if !oneSentence(h.Doc) {
+		c.bad("hook event %q: the description must be one sentence starting with a capital letter", h.Name)
 	}
 }
 

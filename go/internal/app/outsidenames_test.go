@@ -43,8 +43,8 @@ var outsideNames = []outsideName{
 	{"`json:\"hookEventName\"`", "hook/hook.go", "Claude Code hook output", "Claude Code hooks reference"},
 	{"`json:\"additionalContext,omitempty\"`", "hook/hook.go", "Claude Code hook output", "Claude Code hooks reference"},
 	{"`json:\"sessionTitle,omitempty\"`", "hook/hook.go", "Claude Code hook output", "Claude Code changelog 2.1.336"},
-	{"\"SessionStart\"", "plugin/files.go", "Claude Code hook event", "Claude Code hooks reference"},
-	{"\"SessionEnd\"", "plugin/files.go", "Claude Code hook event", "Claude Code hooks reference"},
+	{"\"SessionStart\"", "decl/decl.go", "Claude Code hook event", "Claude Code hooks reference"},
+	{"\"SessionEnd\"", "decl/decl.go", "Claude Code hook event", "Claude Code hooks reference"},
 	// Claude Code's command line.
 	{"\"--remote-control-session-name-prefix\"", "launch/launch.go", "claude remote-control option", "the captured remote-control help"},
 	{"\"--session-id\"", "claudecli/startopts.go", "claude remote-control option", "the captured remote-control help"},

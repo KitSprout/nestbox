@@ -56,9 +56,9 @@ const (
 
 // The hook events the text requests answer.
 const (
-	eventSessionStart = "SessionStart"
-	eventTurnStart    = "UserPromptSubmit"
-	eventAnswer       = "PostToolUse"
+	eventSessionStart = decl.HookSessionStart
+	eventTurnStart    = decl.HookUserPromptSubmit
+	eventAnswer       = decl.HookPostToolUse
 )
 
 var (
@@ -126,6 +126,7 @@ func (m *Module) Declare(d *decl.Decl) {
 			Doc: "Give the text that follows the answer to a question: the messages that wait, where the answer to nestbox's own question brings them in."})
 	d.Code(codeHookBroken, codeHookRecovered)
 	d.Limit(limits...)
+	d.HookEvent(hookEvents...)
 }
 
 func (m *Module) Start(c core.Core) error {
