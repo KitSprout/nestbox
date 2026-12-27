@@ -138,7 +138,7 @@ func TestAHookOfANewServiceBeforeItsStateIsHandledIsPlacedOnceItIsAndMakesNoHand
 			t.Fatalf("a hook under the keeper's new service made a session opened by hand: %+v", e)
 		}
 	}
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 600, Start: coretest.Start})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 600, Start: coretest.Start})
 	w.Settle()
 	var got []sessions.Entry
 	for _, e := range w.list(true) {
@@ -162,7 +162,7 @@ func TestTheSpoolWaitsUntilANewVersionOnConvertedDataHasPassed(t *testing.T) {
 	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.9.0", To: "1.0.0", Driver: &switchlog.Driver{PID: 1}}
 	j.Begin(switchlog.StageStart, coretest.Start)
 	w := newWorld(t, "2.1.330", func(lay layout.Layout) { coretest.PlantJournal(t, lay, j) })
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 600, Start: coretest.Start})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 600, Start: coretest.Start})
 	w.spoolAs("sig-1", "SessionStart", json.RawMessage(`{"session_id":"local-9","source":"startup"}`), "cse_new", 600, keeperPID)
 	w.Advance(2 * time.Minute)
 	if f := spoolFiles(t, w.Layout); len(f) != 1 || len(w.list(true)) != 0 {
@@ -205,7 +205,7 @@ func TestAServiceIsKnownToAWardenStartedAfterTheClockWasSet(t *testing.T) {
 	t.Parallel()
 	w := socketWorld(t)
 	w.hookUnder(500, keeperPID, "cse_a", "SessionStart")
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 500, Start: coretest.Start.Add(-3 * time.Hour)})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 500, Start: coretest.Start.Add(-3 * time.Hour)})
 	w.Settle()
 	payload := json.RawMessage(`{"session_id":"local-9","cwd":"/srv/web","hook_event_name":"SessionStart","source":"startup"}`)
 	if r := w.socketSignal(coredecl.SignalArgs{Event: "SessionStart", ID: "sig-a", Payload: payload}); !r.OK {

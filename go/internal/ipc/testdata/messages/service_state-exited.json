@@ -1,0 +1,13 @@
+{
+  "v": 2,
+  "type": "service_state",
+  "service": {
+    "kind": "extension",
+    "name": "notes",
+    "state": "exited",
+    "exit_code": 1,
+    "restarts": 2,
+    "since": "2027-03-02T14:10:07Z",
+    "spec_id": "3b91"
+  }
+}

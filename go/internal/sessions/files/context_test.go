@@ -66,3 +66,22 @@ func TestOnlyTheEndOfALongTranscriptIsReadAndItsCutFirstLineIsDropped(t *testing
 		t.Fatalf("a reply beyond the tail was read: %+v %v", f, err)
 	}
 }
+
+// Without a transcript named by its hooks, a session's is found by its id, also in
+// a config folder whose name means something in a pattern.
+func TestATranscriptIsFoundByTheIdOfItsSession(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "config [1]")
+	want := filepath.Join(config, "projects", "-srv-web", "local-9.jsonl")
+	if err := os.MkdirAll(filepath.Dir(want), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(want, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := TranscriptOf("", "local-9", "cse_1", config); got != want {
+		t.Errorf("found %q", got)
+	}
+	if got := TranscriptOf("", "local-8", "cse_1", config); got != "" {
+		t.Errorf("of another session: %q", got)
+	}
+}

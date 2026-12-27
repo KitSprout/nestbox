@@ -1,0 +1,10 @@
+{
+  "v": 2,
+  "type": "hello",
+  "id": "w1",
+  "program": "warden",
+  "version": "0.5.0",
+  "versions": [
+    2
+  ]
+}

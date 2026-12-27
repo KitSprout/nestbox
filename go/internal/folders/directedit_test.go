@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
@@ -118,5 +119,44 @@ func TestAConfirmedDirectEditBringsAFolderBackUnderItsOwnName(t *testing.T) {
 	}
 	if edit(dir); !w.c.Settings().HasFolder("api") {
 		t.Fatalf("not back on the list:\n%s", w.foldersToml())
+	}
+}
+
+// A list that could not be used is put right, and the path in it is written in other
+// letters than on the disk: the folder is served under its own name.
+func TestAListPutRightInOtherLettersServesItsFolder(t *testing.T) {
+	t.Parallel()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	w := &world{t: t, projects: root, served: map[string]bool{}, impact: map[string][]string{}, busy: map[string]bool{}}
+	w.mod = folders.New(folders.WithServed(func(p string) bool { return w.served[p] }))
+	ed := &editKind{}
+	w.h = coretest.New(t, coretest.Options{}, w.mod, standIn{w}, onlineModule{w}, ed)
+	dir := w.dir("Api")
+	other := inOtherLetters(t, dir)
+	w.add(dir, "")
+	list := strings.ReplaceAll(w.foldersToml(), dir, other)
+	write := func(text []byte) {
+		t.Helper()
+		if _, err := w.c.SettingsFiles().Edit(settings.FoldersFile, func([]byte) ([]byte, error) { return text, nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(settings.NewFile(settings.FoldersFile))
+	w.h.Restart()
+	write([]byte(list))
+	if _, served := w.c.Facts().Enabled("api"); served {
+		t.Fatal("served before the edit is taken up")
+	}
+	body, _ := json.Marshal(folders.AddContent{Path: other, Short: "api"})
+	content, _ := json.Marshal(map[string]any{"Kind": folders.KindAdd, "Body": json.RawMessage(body)})
+	if _, err := ed.c.Changes().Propose(change.Proposal{Kind: "direct_edit", Content: content}); err != nil {
+		t.Fatal(err)
+	}
+	w.h.Advance(2 * time.Minute)
+	if len(ed.props) != 1 || w.state(ed.props[0].ID) != "applied" || !w.running("api") {
+		t.Errorf("proposed %+v, running %v", ed.props, w.running("api"))
+	}
+	if got := core.FolderAt(w.c, dir); got != "api" {
+		t.Errorf("%s is taken for the folder %q", dir, got)
 	}
 }

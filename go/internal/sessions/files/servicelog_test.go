@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nestbox/internal/claudetext"
 )
 
 // The lines below are as a real service (2.1.345) and a resumed session
@@ -67,11 +69,12 @@ func TestAnExitLineWithADurationOfSeveralPartsPlacesTheProcessStartByTheWholeDur
 		"1m 27s":     time.Minute + 27*time.Second,
 		"6h 28m 37s": 6*time.Hour + 28*time.Minute + 37*time.Second,
 	} {
-		l, ok := parseDebugLine(at + " [DEBUG] [bridge:session] sessionId=[REDACTED] workId=cse_1 exited status=interrupted duration=" + text)
+		l, ok := claudetext.ParseDebugLine(at + " [DEBUG] [bridge:session] sessionId=[REDACTED] workId=cse_1 exited status=interrupted duration=" + text)
 		if !ok {
 			t.Fatal("the line does not parse")
 		}
-		e, ok := parseExit(l)
+		v, ok := l.OfProcesses().(claudetext.ProcessEnded)
+		e := exitOf(l.At, v)
 		if !ok || e.session != "cse_1" {
 			t.Fatalf("%s: %+v %v", text, e, ok)
 		}

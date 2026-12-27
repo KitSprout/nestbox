@@ -177,12 +177,13 @@ func (m *host) eventsListed(code string, args ...string) []map[string]any {
 	r := m.command(args...)
 	var l struct {
 		Events []map[string]any `json:"rows"`
+		Before []map[string]any `json:"events"` // of the release before
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		return nil
 	}
 	var out []map[string]any
-	for _, e := range l.Events {
+	for _, e := range append(l.Events, l.Before...) {
 		if e["code"] == code {
 			out = append(out, e)
 		}

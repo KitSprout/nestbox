@@ -174,7 +174,7 @@ func TestUpgradeWardenHealthy(t *testing.T) {
 	if r := h.healthKnownGood("h1", harnessVersion); len(r.Services) != 2 {
 		t.Fatalf("the new warden's health: %+v", r)
 	}
-	if r := h.upgrade("u2", fw.exe, "0.2.0"); r.OK || !strings.Contains(r.Error, "trial is already running") {
+	if r := h.upgrade("u2", fw.exe, "0.2.0"); r.OK || r.Code != ipc.CodeTrialRunning {
 		t.Fatalf("upgrade_warden while the trial is open: %+v, want refused", r)
 	}
 	h.stillWaiting(1, "the 10 minutes from the start")
@@ -425,7 +425,7 @@ func TestKeeperOfAnotherVersionStartsItsOwn(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	fw, fw2 := placeWarden(t, l, "0.2.0"), placeWarden(t, l, "0.2.1")
-	writeState(t, l, State{Services: map[string]ProcRef{}, WardenVersions: &WardenVersions{
+	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
 		KnownGood: &KnownGoodWarden{Exe: resolved(t, fw.exe), Version: "0.2.0", Keeper: harnessVersion},
 		Trial:     &WardenTrial{Exe: resolved(t, fw2.exe), Version: "0.2.1", Attempts: 1},
 		Bad:       []string{"0.3.0"},
@@ -463,7 +463,7 @@ func TestKnownGoodUnusableStartsOwn(t *testing.T) {
 			t.Parallel()
 			l := newLayout(t)
 			fw := placeWarden(t, l, "0.2.0")
-			writeState(t, l, State{Services: map[string]ProcRef{}, WardenVersions: &WardenVersions{
+			writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
 				KnownGood: &KnownGoodWarden{Exe: resolved(t, fw.exe), Version: "0.2.0", Keeper: harnessVersion},
 			}})
 			fw.private(t)
@@ -548,7 +548,7 @@ func TestStateFileGrowsOnly(t *testing.T) {
 func TestUpgradeWardenRefused(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	writeState(t, l, State{Services: map[string]ProcRef{}, WardenVersions: &WardenVersions{
+	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
 		KnownGood: &KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion},
 		Bad:       []string{"0.0.9"},
 	}})
@@ -705,13 +705,13 @@ func TestTrialWardenUnprovenUntilHello(t *testing.T) {
 		t.Helper()
 		for i, m := range []ipc.Message{
 			{Type: ipc.TypeSetState}, // no specs: would stop a and b
-			{Type: ipc.TypeSetState, Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}, Holds: []ipc.Hold{{Folder: "a", Module: "online", Reason: "x"}}},
-			{Type: ipc.TypeStop, Folder: "a", Mode: ipc.StopNow},
-			{Type: ipc.TypeRestart, Folder: "a", Mode: ipc.StopNow},
-			{Type: ipc.TypeStart, Folder: "a"},
+			{Type: ipc.TypeSetState, Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}, Holds: []ipc.Hold{{Service: ipc.Folder("a"), Module: "online", Reason: "x"}}},
+			{Type: ipc.TypeStop, Service: ipc.Folder("a"), Mode: ipc.StopNow},
+			{Type: ipc.TypeRestart, Service: ipc.Folder("a"), Mode: ipc.StopNow},
+			{Type: ipc.TypeStart, Service: ipc.Folder("a")},
 			{Type: ipc.TypeLogDebug, Debug: []ipc.DebugSelector{{Selector: "*"}}},
 			{Type: ipc.TypeUpgradeKeeper, Exe: fw.exe, Version: "0.2.0"},
-			{Type: ipc.TypeGetOutput, Folder: "a"},
+			{Type: ipc.TypeGetOutput, Service: ipc.Folder("a")},
 			{Type: ipc.TypeHealth},
 			{Type: ipc.TypeUpgradeWarden, Exe: fw.exe, Version: "0.2.0"},
 		} {
@@ -743,7 +743,7 @@ func TestTrialWardenUnprovenUntilHello(t *testing.T) {
 	}
 	for _, e := range h.pending {
 		if e.Type == ipc.TypeServiceState {
-			t.Fatalf("the warden on trial was told a service state before its hello: %+v", *e.Service)
+			t.Fatalf("the warden on trial was told a service state before its hello: %+v", *e.Proc)
 		}
 	}
 	h.waitState("a", ipc.StateRunning)
@@ -813,7 +813,7 @@ func TestTrialOfThreeStartsRollsBackAtKeeperStart(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	fw := placeWarden(t, l, "0.2.0")
-	writeState(t, l, State{Services: map[string]ProcRef{}, WardenVersions: &WardenVersions{
+	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
 		KnownGood: &KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion},
 		Trial:     &WardenTrial{Exe: resolved(t, fw.exe), Version: "0.2.0", Attempts: 3},
 	}})
@@ -933,7 +933,7 @@ func TestRollbackFallsBackToOwnWhenKnownGoodUnusable(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	prev := placeWarden(t, l, "0.1.9")
-	writeState(t, l, State{Services: map[string]ProcRef{}, WardenVersions: &WardenVersions{
+	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
 		KnownGood: &KnownGoodWarden{Exe: resolved(t, prev.exe), Version: "0.1.9", Keeper: harnessVersion},
 	}})
 	next := placeWarden(t, l, "0.2.0")
@@ -1114,7 +1114,7 @@ func TestKnownGoodThatCannotRunStartsOwn(t *testing.T) {
 			}
 			exe := filepath.Join(dir, "nestbox")
 			writeExecutable(t, exe, []byte(tc.content), 0o700)
-			writeState(t, l, State{Services: map[string]ProcRef{}, WardenVersions: &WardenVersions{
+			writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
 				KnownGood: &KnownGoodWarden{Exe: resolved(t, exe), Version: "0.2.0", Keeper: harnessVersion},
 			}})
 			h := startHarness(t, l)
@@ -1150,7 +1150,7 @@ func TestOldWardenIgnoringTermDuringUpgrade(t *testing.T) {
 		t.Fatalf("upgrade refused: %s", r.Error)
 	}
 	h.waitRecord("warden.upgrade", func(r logx.Record) bool { return r.Level == logx.Info })
-	if r := h.upgrade("u2", other.exe, "0.2.1"); r.OK || !strings.Contains(r.Error, "trial is already running") {
+	if r := h.upgrade("u2", other.exe, "0.2.1"); r.OK || r.Code != ipc.CodeTrialRunning {
 		t.Fatalf("a second upgrade while the old warden ends: %+v, want refused", r)
 	}
 	h.stillWaiting(1, "stop_grace for the old warden")
@@ -1187,7 +1187,7 @@ func TestWardenWaitFallbackDuringContinuedTrial(t *testing.T) {
 	l := newLayout(t)
 	fw := placeWarden(t, l, "0.2.0")
 	file := filepath.Join(l.Home, "launches-a")
-	writeState(t, l, State{Services: map[string]ProcRef{}, Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", launchLog(file, "a"))}},
+	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", launchLog(file, "a"))}},
 		WardenVersions: &WardenVersions{
 			KnownGood: &KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion},
 			Trial:     &WardenTrial{Exe: resolved(t, fw.exe), Version: "0.2.0", Attempts: 1},
@@ -1224,7 +1224,7 @@ func TestRollbackLogNamesTheWardenStarted(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	prev := placeWarden(t, l, "0.1.9")
-	writeState(t, l, State{Services: map[string]ProcRef{}, WardenVersions: &WardenVersions{
+	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
 		KnownGood: &KnownGoodWarden{Exe: resolved(t, prev.exe), Version: "0.1.9", Keeper: harnessVersion},
 	}})
 	next := placeWarden(t, l, "0.2.0")
@@ -1286,11 +1286,11 @@ func TestATrialWardenFileSpoiledAfterTheUpgradeIsNotStarted(t *testing.T) {
 	if n := fw.starts(t); n != 1 {
 		t.Fatalf("the spoiled file was started: %d starts", n)
 	}
-	h.waitRecord("warden.file_refused", attrs("version", "0.2.0", "check", checkWritableCode))
+	h.waitRecord("warden.file_refused", attrs("version", "0.2.0", "check", ipc.CodeWritable))
 	st := readState(t, l)
 	found := false
 	for _, r := range st.PendingRecords {
-		found = found || r.Kind == ipc.RecordWardenFileRefused && r.Version == "0.2.0" && strings.HasPrefix(r.Detail, checkWritableCode)
+		found = found || r.Kind == ipc.RecordWardenFileRefused && r.Version == "0.2.0" && strings.HasPrefix(r.Detail, ipc.CodeWritable)
 	}
 	if !found {
 		t.Fatalf("no warden_file_refused record: %+v", st.PendingRecords)

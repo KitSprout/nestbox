@@ -90,6 +90,23 @@ func TestWithNoWardenTheUserIsToldWhatIsMissing(t *testing.T) {
 	contains(t, "JSON", res.out, `"code":"warden_down"`, `"exit":4`)
 }
 
+// A folder of the data location on a volume that is away keeps the warden from
+// starting: a command names it, not only the log.
+func TestAFolderOfTheDataLocationThatIsAwayIsNamed(t *testing.T) {
+	t.Parallel()
+	for _, of := range []func(layout.Layout) string{layout.Layout.Logs, layout.Layout.DBBackups, func(l layout.Layout) string { return l.Data }} {
+		lay := coretest.TempLayout(t)
+		link, away := of(lay), filepath.Join(t.TempDir(), "volume")
+		if err := errors.Join(os.MkdirAll(filepath.Dir(link), 0o700), os.Symlink(away, link)); err != nil {
+			t.Fatal(err)
+		}
+		res := runWith(t, NewClient(lay), coreLikeDecls(), false, nil, nil, "changes", "--json")
+		if res.code != api.ExitWardenDown || !strings.Contains(res.out, link+" is a link to "+away+", which is not there") {
+			t.Errorf("exit %d: %s", res.code, res.out)
+		}
+	}
+}
+
 func TestASocketOfAnotherUserIsExitThree(t *testing.T) {
 	t.Parallel()
 	if os.Getuid() == 0 {

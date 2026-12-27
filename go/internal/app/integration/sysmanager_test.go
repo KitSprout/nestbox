@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -27,6 +28,7 @@ type sysManager struct {
 	throttle bool   // an end is not followed by a new start: a test starts it
 	clean    bool   // the test fails when it ended by itself with an error
 	asked    []string
+	after    string // a restart waits for this file; "": it does not
 }
 
 // managerScript hands a command to the manager and gives its answer: the first
@@ -34,7 +36,7 @@ type sysManager struct {
 const managerScript = `#!/bin/sh
 r="${0%/*}/req.$$"
 printf '%s\n' "${0##*/} $*" > "$r.new" && mv "$r.new" "$r.in"
-while [ ! -e "$r.out" ]; do sleep 0.02; done
+while [ ! -e "$r.out" ]; do [ -e "$0" ] || exit 1; sleep 0.02; done
 read -r code < "$r.out"
 tail -n +2 "$r.out"
 rm -f "$r.out"
@@ -74,8 +76,12 @@ func (s *sysManager) serve() {
 		reqs, _ := filepath.Glob(filepath.Join(s.dir, "req.*.in"))
 		for _, r := range reqs {
 			b, _ := os.ReadFile(r)
+			args := strings.Fields(string(b))
+			if s.waits(args) {
+				continue
+			}
 			_ = os.Remove(r)
-			code, out := s.do(strings.Fields(string(b)))
+			code, out := s.do(args)
 			ans := strings.TrimSuffix(r, ".in") + ".out"
 			_ = os.WriteFile(ans+".new", []byte(fmt.Sprintf("%d\n%s", code, out)), 0o600)
 			_ = os.Rename(ans+".new", ans)
@@ -174,6 +180,25 @@ func (s *sysManager) do(args []string) (code int, out string) {
 		s.stop()
 	}
 	return 0, ""
+}
+
+// restartAfter has a restart that is asked for wait until file holds
+// something; "" for one that comes at once.
+func (s *sysManager) restartAfter(file string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.after = file
+}
+
+// waits says whether args ask for a restart that is to wait.
+func (s *sysManager) waits(args []string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.after == "" || !slices.Contains(args, "restart") && !slices.Contains(args, "kickstart") {
+		return false
+	}
+	fi, err := os.Stat(s.after)
+	return err != nil || fi.Size() == 0
 }
 
 // kill ends the system service's process alone by sig and leaves it down until

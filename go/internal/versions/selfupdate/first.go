@@ -193,8 +193,8 @@ func (m *Module) firstDone(folder string, ok bool, reason string) {
 	}
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeSwitchCanary, Canary: &ipc.SwitchCanary{Folder: folder, OK: ok, Reason: reason}},
 		func(r ipc.Message) {
-			if r.Error != "" {
-				m.c.Log().Warn("selfupdate.first", "keeper_refused", "the keeper did not take how the first service did", "error", r.Error)
+			if r.Refused() {
+				m.c.Log().Warn("selfupdate.first", "keeper_refused", "the keeper did not take how the first service did", "code", r.Code, "error", r.Error)
 			}
 		})
 }

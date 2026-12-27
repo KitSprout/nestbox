@@ -120,7 +120,7 @@ type Warden struct {
 	db        *store.DB
 	ev        *events.Store
 	newer     *store.NewerError // set: the database is for a newer reader; nothing is managed
-	older     *store.OlderError // set: the stored data is of an earlier form; nothing is managed
+	older     *store.OlderError // set: the stored data is of an earlier form, or lost with copies that cannot be read; nothing is managed
 	set       *settings.Set
 	files     settingsfile.Files // nestbox's settings files, read against reg
 	facts     *facts.Table
@@ -136,7 +136,7 @@ type Warden struct {
 	factSubs       map[facts.Fact][]subscriber[func(facts.Change)]
 	notifySubs     map[string][]subscriber[func(any)]
 	keeperSubs     []func(ipc.Message)
-	extServices    []func() ([]ipc.LaunchSpec, []string)
+	extServices    []func() ([]ipc.LaunchSpec, []ipc.Service)
 	updateSubs     []subscriber[func(*UpdateRequest)]
 	idleFns        map[string]func(string, []byte)
 	specParts      []SpecContributor
@@ -275,7 +275,10 @@ func (w *Warden) Start(ctx context.Context) error {
 	switch {
 	case errors.As(err, &older):
 		w.older = older
-		w.log.Warn("core.start", older.Code(), "the stored data is of an earlier form and is not converted at a start; managing nothing",
+		if older.Copies != "" {
+			w.copiesAgain()
+		}
+		w.log.Warn("core.start", older.Code(), "the stored data is not converted, nor begun anew, at a start; managing nothing",
 			"written_by", older.WrittenBy, "form", older.Form, "reader", older.Reader)
 		w.connect()
 		w.unreadableIsNoStart(older.Code())
@@ -437,9 +440,24 @@ func (w *Warden) Declarations() []*decl.Decl { return w.decls }
 // Newer is the reason the warden manages nothing, or nil.
 func (w *Warden) Newer() *store.NewerError { return w.newer }
 
-// dbRefused says the database is not read: written for a newer reader, or of an
-// earlier form.
+// dbRefused says the database is not read: written for a newer reader, of an
+// earlier form, or lost.
 func (w *Warden) dbRefused() bool { return w.newer != nil || w.older != nil }
+
+// copiesAgain ends a warden without its database once the copies can be read: the
+// next one takes the newest.
+func (w *Warden) copiesAgain() {
+	w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, "copies_unread", func() {
+		w.work("copies_unread", 0, func(context.Context) (any, error) { return nil, store.CopiesUnread(w.o.Layout) },
+			func(_ any, err error) {
+				if err == nil {
+					w.exit()
+				} else {
+					w.copiesAgain()
+				}
+			})
+	})
+}
 
 // tx runs fn in the transaction the loop has open, or in one of its own,
 // which stays the loop's open transaction while fn runs: every write of the

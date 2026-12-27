@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"nestbox/internal/clocktest"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
@@ -262,7 +263,7 @@ func TestASwitchBesideTrials(t *testing.T) {
 func TestTheStateIsReadAgainAfterAnotherDriver(t *testing.T) {
 	t.Parallel()
 	l := switchHost(t)
-	writeState(t, l, State{Desired: Desired{Disabled: []string{"stale"}}})
+	writeState(t, l, State{Desired: Desired{Disabled: []ipc.Service{ipc.Folder("stale")}}})
 	if err := putFile(l.KeeperState(), olderState); err != nil {
 		t.Fatal(err)
 	}
@@ -282,12 +283,12 @@ func TestTheStateIsReadAgainAfterAnotherDriver(t *testing.T) {
 	k.sw.now = nil
 	k.open(readJournal(t, l))
 	k.settleSwitch()
-	if !slices.Equal(k.st.Desired.Disabled, []string{"stale"}) || k.sw.now != nil {
+	if !slices.Equal(k.st.Desired.Disabled, []ipc.Service{ipc.Folder("stale")}) || k.sw.now != nil {
 		t.Fatalf("while another process drives: %+v", k.st.Desired)
 	}
 	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { byInstall(j); j.Stage = switchlog.StageKeeper }))
 	k.sw.wait.fire()
-	if !slices.Equal(k.st.Desired.Disabled, []string{"api"}) {
+	if !slices.Equal(k.st.Desired.Disabled, []ipc.Service{ipc.Folder("api")}) {
 		t.Errorf("after it: %+v", k.st.Desired)
 	}
 }

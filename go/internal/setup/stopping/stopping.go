@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -67,11 +68,11 @@ func (r ProcRef) alive(p proc.Proc) bool {
 func (r ProcRef) isStart(i proc.Info) bool { return i.Is(r.Start, r.Run) }
 
 // KeeperProcs are the processes of this install that the keeper's state
-// names: the warden and each service by its key, whose sessions run in the
+// names: the warden and each service, whose sessions run in the
 // service's process group.
 type KeeperProcs struct {
 	Warden   *ProcRef
-	Services map[string]ProcRef
+	Services map[ipc.Service]ProcRef
 }
 
 // KeeperRuns says whether a keeper of the install at lay runs, whoever started
@@ -133,40 +134,35 @@ func (in Install) StillRunning(ctx context.Context, ps KeeperProcs) ([]string, e
 			leaders[p.PID] = p
 		}
 	}
-	groups := map[int]string{}
-	for folder, r := range ps.Services {
+	groups := map[int]ipc.Service{}
+	for svc, r := range ps.Services {
 		// A command run in a session of this install is in its service's
 		// group; it does not wait for itself.
 		if r.PGID <= 1 || r.PGID == ownGroup() {
 			continue
 		}
 		if l, there := leaders[r.PGID]; !there || r.isStart(l) {
-			groups[r.PGID] = folder
+			groups[r.PGID] = svc
 		}
 	}
-	pids := map[string][]int{}
+	pids := map[ipc.Service][]int{}
 	for _, p := range all {
-		folder, ok := groups[p.PGID]
+		svc, ok := groups[p.PGID]
 		if !ok || p.Ended {
 			continue
 		}
-		if r := ps.Services[folder]; p.PID != p.PGID && !p.Start.IsZero() && p.Start.Before(r.Start) && !proc.SameStart(p.Start, r.Start) {
+		if r := ps.Services[svc]; p.PID != p.PGID && !p.Start.IsZero() && p.Start.Before(r.Start) && !proc.SameStart(p.Start, r.Start) {
 			continue // from before the service, so of another group of this number
 		}
-		pids[folder] = append(pids[folder], p.PID)
+		pids[svc] = append(pids[svc], p.PID)
 	}
-	folders := make([]string, 0, len(pids))
-	for f := range pids {
-		folders = append(folders, f)
-	}
-	sort.Strings(folders)
-	for _, f := range folders {
-		sort.Ints(pids[f])
-		what := "the service of " + f
-		if name, ext := ipc.ExtensionOf(f); ext {
-			what = "the background service of the extension " + name
+	for _, svc := range slices.SortedFunc(maps.Keys(pids), ipc.CompareServices) {
+		sort.Ints(pids[svc])
+		what := "the service of " + svc.Name
+		if svc.Kind == ipc.KindExtension {
+			what = "the background service of the extension " + svc.Name
 		}
-		left = append(left, fmt.Sprintf("%s (pid %s)", what, joinInts(pids[f])))
+		left = append(left, fmt.Sprintf("%s (pid %s)", what, joinInts(pids[svc])))
 	}
 	return left, nil
 }

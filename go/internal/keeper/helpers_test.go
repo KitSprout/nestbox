@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ import (
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/switchlog"
 )
 
 // Real time in these tests is only ever a bound for a test that would never
@@ -516,6 +518,13 @@ func (h *harness) send(m ipc.Message) {
 	}
 }
 
+// declared says whether a refusal may have the code: one of ipc's, or one that a
+// refused switch has.
+func declared(code string) bool {
+	return ipc.Refusal(code) || slices.Contains([]string{switchlog.CodeRunning, switchlog.CodeNotRecorded, switchlog.CodeFileRefused,
+		switchlog.CodeNoSpace}, code)
+}
+
 func (h *harness) request(m ipc.Message) ipc.Message {
 	h.t.Helper()
 	h.send(m)
@@ -526,6 +535,9 @@ func (h *harness) request(m ipc.Message) ipc.Message {
 			if r.ID != m.ID { // an earlier request's ack (set_state is sent without waiting)
 				continue
 			}
+			if r.Refused() && !declared(r.Code) {
+				h.t.Errorf("%s is refused with the code %q, which is not declared: %s", m.Type, r.Code, r.Error)
+			}
 			return r
 		case <-deadline:
 			h.t.Fatalf("no reply to %s; log:\n%s", m.Type, h.logText())
@@ -533,10 +545,15 @@ func (h *harness) request(m ipc.Message) ipc.Message {
 	}
 }
 
-// setState sends the desired state without waiting for its ack.
+// setState sends the desired state, with the folders disabled, without waiting
+// for its ack.
 func (h *harness) setState(id string, specs []ipc.LaunchSpec, disabled []string, holds ...ipc.Hold) {
 	h.t.Helper()
-	h.send(ipc.Message{Type: ipc.TypeSetState, ID: id, Specs: specs, Disabled: disabled, Holds: holds})
+	var off []ipc.Service
+	for _, short := range disabled {
+		off = append(off, ipc.Folder(short))
+	}
+	h.send(ipc.Message{Type: ipc.TypeSetState, ID: id, Specs: specs, Disabled: off, Holds: holds})
 }
 
 // startAll sends specs of folders new to the keeper and waits until each
@@ -548,10 +565,10 @@ func (h *harness) startAll(id string, specs ...ipc.LaunchSpec) []ipc.ServiceProc
 	var out []ipc.ServiceProc
 	for i, sp := range specs {
 		if i > 0 {
-			h.waitState(sp.Folder, ipc.StateStarting)
+			h.waitStateOf(sp.Service, ipc.StateStarting)
 			h.clk.Advance(keeperStartSpacing)
 		}
-		out = append(out, h.waitState(sp.Folder, ipc.StateRunning))
+		out = append(out, h.waitStateOf(sp.Service, ipc.StateRunning))
 	}
 	return out
 }
@@ -561,10 +578,16 @@ func (h *harness) startAll(id string, specs ...ipc.LaunchSpec) []ipc.ServiceProc
 // order.
 func (h *harness) waitState(folder, state string) ipc.ServiceProc {
 	h.t.Helper()
-	m := h.waitFor(folder+"/"+state+" state", func(m ipc.Message) bool {
-		return m.Type == ipc.TypeServiceState && m.Service != nil && m.Service.Folder == folder && m.Service.State == state
+	return h.waitStateOf(ipc.Folder(folder), state)
+}
+
+// waitStateOf is waitState for the service svc.
+func (h *harness) waitStateOf(svc ipc.Service, state string) ipc.ServiceProc {
+	h.t.Helper()
+	m := h.waitFor(svc.Kind+" "+svc.Name+"/"+state+" state", func(m ipc.Message) bool {
+		return m.Type == ipc.TypeServiceState && m.Proc != nil && m.Proc.Service == svc && m.Proc.State == state
 	})
-	return *m.Service
+	return *m.Proc
 }
 
 // waitMsg waits for a message of type typ; others are kept for later waits.
@@ -620,7 +643,7 @@ func (h *harness) noState(folder, state string, d time.Duration) {
 func (h *harness) countStates(folder, state string, d time.Duration) int {
 	n := 0
 	for i := 0; i < len(h.pending); i++ {
-		if m := h.pending[i]; m.Type == ipc.TypeServiceState && m.Service.Folder == folder && m.Service.State == state {
+		if m := h.pending[i]; m.Type == ipc.TypeServiceState && m.Proc.Service == ipc.Folder(folder) && m.Proc.State == state {
 			n++
 			h.pending = append(h.pending[:i], h.pending[i+1:]...)
 			i--
@@ -630,7 +653,7 @@ func (h *harness) countStates(folder, state string, d time.Duration) int {
 	for {
 		select {
 		case m := <-h.events:
-			if m.Type == ipc.TypeServiceState && m.Service != nil && m.Service.Folder == folder && m.Service.State == state {
+			if m.Type == ipc.TypeServiceState && m.Proc != nil && m.Proc.Service == ipc.Folder(folder) && m.Proc.State == state {
 				n++
 			} else {
 				h.pending = append(h.pending, m)
@@ -756,7 +779,7 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 func shSpec(folder, script string) ipc.LaunchSpec {
 	return ipc.LaunchSpec{
-		Folder: folder, Exe: "/bin/sh", Args: []string{"-c", script}, Cwd: "/",
+		Service: ipc.Folder(folder), Exe: "/bin/sh", Args: []string{"-c", script}, Cwd: "/",
 		Env: []string{"PATH=/usr/bin:/bin"}, Restart: ipc.DefaultRestart(), StopGrace: ipc.Duration(ipc.StopGrace),
 	}.WithID()
 }
@@ -824,7 +847,7 @@ func waitStateFile(t *testing.T, l layout.Layout, what string, ok func(State) bo
 			}
 		}
 	}
-	b, _ := json.MarshalIndent(st, "", "  ")
+	b, _ := json.MarshalIndent(toFile(st), "", "  ")
 	t.Fatalf("state file never had %s:\n%s", what, b)
 	return st
 }
@@ -833,7 +856,7 @@ func mustAlive(t *testing.T, what string, ps ...ipc.ServiceProc) {
 	t.Helper()
 	for _, p := range ps {
 		if !alive(p) {
-			t.Fatalf("%s: service %s (pid %d) is gone", what, p.Folder, p.PID)
+			t.Fatalf("%s: service %s (pid %d) is gone", what, p.Name, p.PID)
 		}
 	}
 }

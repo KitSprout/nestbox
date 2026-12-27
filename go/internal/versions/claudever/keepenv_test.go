@@ -52,6 +52,9 @@ func TestWhatANewVersionCanDoIsKnownBeforeItsFirstSwitch(t *testing.T) {
 	if k := d.last[core.EntryFolder].KeepsEnvironment; e.exeOf(core.EntryFolder) != e.Layout.ClaudeExe(newV) || k == nil || !*k || unknown != 0 {
 		t.Fatalf("exe %q, keeps %v, asked %d times before it was known", e.exeOf(core.EntryFolder), k, unknown)
 	}
+	if r := e.Logs.Find("claudecli", "claude.verify", "", ""); len(r) != 1 {
+		t.Fatalf("the log tells %d times that the version was verified", len(r))
+	}
 }
 
 func TestAProgramFileThatCannotBeReadCountsAsOneWithoutTheOption(t *testing.T) {

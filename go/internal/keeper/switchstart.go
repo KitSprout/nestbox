@@ -333,7 +333,7 @@ func (k *keeper) greeted() {
 func (k *keeper) onSwitchCanary(m ipc.Message, ack func(error)) {
 	s := k.sw.now
 	if s == nil || s.j.Stage != switchlog.StageStart || !s.hello || m.Canary == nil {
-		ack(errors.New("no switch of versions waits for how a first service did"))
+		ack(logx.Code(errors.New("no switch of versions waits for how a first service did"), ipc.CodeNoCanaryAwaited))
 		return
 	}
 	ack(nil)
