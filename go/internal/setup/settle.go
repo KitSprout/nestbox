@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
@@ -140,8 +141,8 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 	}
 	if st.driven(j) {
 		runs := &switchRuns{j}
-		return nil, &SwitchError{From: j.From, To: st.cfg.Version, Stage: switchlog.StageCheck, Code: switchlog.CodeRunning,
-			Reason: runs.Error(), Runs: st.runs(), err: runs}
+		return nil, &outcome.SwitchError{From: j.From, To: st.cfg.Version, Stage: switchlog.StageCheck, Code: switchlog.CodeRunning,
+			Reason: runs.Error(), Runs: st.runs(), Err: runs}
 	}
 	if !j.Changed() {
 		st.cancel(j)
@@ -288,6 +289,8 @@ func (st *state) goOn(ctx context.Context, j *switchlog.Journal, loaded bool) er
 	st.report.From, st.report.Version = j.From, j.To
 	st.said = map[string]bool{switchlog.StageCheck: true, switchlog.StageFetch: true}
 	inside := st.cfg.insideService()
+	st.beginHandOver(j.To)
+	st.goingOn.Store(true)
 	if j.Caller == switchlog.CallerInstall && !inside {
 		j.Driver = nil // the one before is gone
 		if err := st.drive(ctx, j); err != nil {
@@ -326,7 +329,7 @@ func (st *state) finish(ctx context.Context, j *switchlog.Journal, loaded bool) 
 	if err := st.follow(ctx, j.ID); err != nil {
 		return err
 	}
-	st.report.Outcome = OutcomeInstalled
+	st.report.Outcome = outcome.Installed
 	st.report.Message = "nestbox " + j.To + " is installed."
 	fmt.Fprintln(st.out, st.report.Message)
 	return nil

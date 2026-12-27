@@ -174,7 +174,7 @@ func TestAnInterruptedInstallResumesAtTheStepThatFailed(t *testing.T) {
 		t.Fatal("install passed without a readable channel")
 	}
 	contains(t, err.Error(), "downloading and verifying Claude Code")
-	contains(t, err.Error(), "run nestbox install again")
+	contains(t, err.Error(), "run ~/.local/share/nestbox/bin/nestbox install again")
 	if _, err := os.Lstat(m.lay.Shortcut()); err == nil {
 		t.Error("a step after the failed one ran")
 	}

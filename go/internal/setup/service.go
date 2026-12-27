@@ -125,6 +125,10 @@ func runSystemService(ctx context.Context, st *state) error {
 	if err := p.Install(ctx, spec); err != nil {
 		return err
 	}
+	if !st.wasRunning {
+		// The entry is waited for, on a rerun too: only then nestbox runs again.
+		st.restarted, st.ran = true, true
+	}
 	if todo := p.BootTodo(); todo != "" {
 		fmt.Fprintf(st.warn, "nestbox ends when you log out of this host and does not start with it. To change that: %s\n", todo)
 	}

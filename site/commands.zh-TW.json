@@ -655,6 +655,10 @@
     "en": "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.",
     "to": "入口是 Nestbox 自己的資料夾：在 Claude App 裡，從它的對話提出資料夾與設定的變更。如果 `nestbox` 指令所在的資料夾不在你的 PATH 裡，安裝時會說明開新的終端機（Linux 上是重新登入）是否就能找到它，或要把哪一行加到哪個啟動檔。"
   },
+  "install/details/2": {
+    "en": "Ctrl+C ends install, and the next one goes on from there. Once a change of version has begun to stop or convert something, it goes on by itself and install says so. While install waits for the login, or for a service to come online, Ctrl+C ends that wait alone.",
+    "to": "按 Ctrl+C 會結束 install，下次執行會從中斷的地方繼續。更換版本時，一旦開始停止或轉換任何東西，就會自行繼續完成，install 會說明這一點。在等候登入或等候服務上線時，Ctrl+C 只結束這段等候。"
+  },
   "install/options/--entry <path>": {
     "en": "the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install",
     "to": "入口工作資料夾的絕對路徑，取代資料位置旁的 nestbox-entry；只能在安裝時指定"
@@ -712,8 +716,8 @@
     "to": "讓你自己啟動的 claude 有 Nestbox 的工具與 hook。"
   },
   "plugin off/help": {
-    "en": "Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same.",
-    "to": "讓你自己開啟的 Claude Code 對話不再載入 Nestbox 的外掛程式，從下次啟動起生效：詢問是或否（預設否）後，執行 Claude Code 自己的 claude plugin marketplace remove。nestbox uninstall 也會詢問同一件事。"
+    "en": "Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same, and with --purge turns it off without asking.",
+    "to": "讓你自己開啟的 Claude Code 對話不再載入 Nestbox 的外掛程式，從下次啟動起生效：詢問是或否（預設否）後，執行 Claude Code 自己的 claude plugin marketplace remove。nestbox uninstall 也會詢問同一件事，加上 --purge 則不詢問，直接關閉。"
   },
   "plugin off/examples/1": {
     "en": "Leave nestbox out of the sessions you open yourself.",

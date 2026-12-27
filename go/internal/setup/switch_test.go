@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
 )
 
@@ -89,7 +90,7 @@ func (m *host) change() (ended bool, err error) {
 func (m *host) changing(ctx context.Context) (*state, bool, error) {
 	m.out.Reset()
 	m.warn.Reset()
-	st := &state{cfg: m.cfg, out: m.out, warn: m.warn, report: Report{Version: m.cfg.Version}}
+	st := &state{cfg: m.cfg, out: m.out, warn: m.warn, report: outcome.Report{Version: m.cfg.Version}}
 	defer st.dropOwn()
 	ended, err := st.changeVersion(ctx)
 	return st, ended, err
@@ -115,9 +116,9 @@ func (m *host) wantResult(outcome, stage, code string) {
 	}
 }
 
-func switchError(t *testing.T, err error) *SwitchError {
+func switchError(t *testing.T, err error) *outcome.SwitchError {
 	t.Helper()
-	var e *SwitchError
+	var e *outcome.SwitchError
 	if !errors.As(err, &e) {
 		t.Fatalf("the error is %v, want one of a switch", err)
 	}
@@ -368,14 +369,14 @@ func TestAFailureOfTheNewVersionInPlaceLeavesItThere(t *testing.T) {
 		t.Errorf("the error is %+v", e)
 	}
 	if want := "nestbox 1.1.0 is in place but does not run: starting it failed (start): the warden said no hello within 30 seconds. " +
-		"To go back, run 'nestbox install --version 1.0.0'"; err.Error() != want {
+		"To go back, run '~/.local/share/nestbox/bin/nestbox install --version 1.0.0'"; err.Error() != want {
 		t.Errorf("the error says %q", err)
 	}
-	if report.Exit != api.ExitWardenDown || report.Outcome != OutcomeFailed || report.From != "1.0.0" || report.Version != "1.1.0" ||
+	if report.Exit != api.ExitWardenDown || report.Outcome != outcome.Failed || report.From != "1.0.0" || report.Version != "1.1.0" ||
 		report.Code != switchlog.CodeStartFailed || report.Log != m.lay.KeeperLog() {
 		t.Errorf("the report is %+v", report)
 	}
-	if n := strings.Count(m.warn.String(), "an older line"); n != logTail-1 || !strings.Contains(m.warn.String(), "  the last line\n") {
+	if n := strings.Count(m.warn.String(), "an older line"); n != outcome.LogTail-1 || !strings.Contains(m.warn.String(), "  the last line\n") {
 		t.Errorf("%d lines of the log are shown:\n%s", n+1, m.warn)
 	}
 	m.wantData(dataConverted)
@@ -522,7 +523,7 @@ func TestAServiceThatDoesNotComeOnlineAfterTheSwitchIsNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := notOnlineLine(left); got != "nestbox is installed. Not online: web (its service ended with exit code 1), docs (starting)." {
+	if got := outcome.NotOnlineLine(left); got != "nestbox is installed. Not online: web (its service ended with exit code 1), docs (starting)." {
 		t.Errorf("install says %q", got)
 	}
 }

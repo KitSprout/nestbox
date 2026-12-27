@@ -127,7 +127,7 @@ func (m *host) goesOn(run func(), at func(waited time.Duration)) (waited time.Du
 			return m.clk.Now().Sub(began)
 		default:
 		}
-		if next, armed := m.clk.Next(); !armed || next.Sub(m.clk.Now()) > followPoll {
+		if next, armed := m.clk.Next(); !armed || next.Sub(m.clk.Now()) > entryPollInterval {
 			_ = clock.Sleep(context.Background(), clock.Real(), 100*time.Microsecond)
 			continue
 		}

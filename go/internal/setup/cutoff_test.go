@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
 )
@@ -456,10 +457,10 @@ func TestASwitchThatNobodyWillTakeIsEnded(t *testing.T) {
 func TestTheWaitForAnUpdateOnTrialIsNamed(t *testing.T) {
 	t.Parallel()
 	j := &switchlog.Journal{WaitingFor: &switchlog.Waiting{What: "switch"}}
-	if w := waitWords(j); w != "Waiting for the update on trial to end." {
+	if w := outcome.WaitWords(j); w != "Waiting for the update on trial to end." {
 		t.Errorf("install says %q", w)
 	}
-	if strings.Contains(waitWords(&switchlog.Journal{}), "Waiting") {
+	if strings.Contains(outcome.WaitWords(&switchlog.Journal{}), "Waiting") {
 		t.Error("a switch that waits for nothing waits")
 	}
 }

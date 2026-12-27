@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -22,15 +23,18 @@ import (
 	"nestbox/internal/plugin"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/socket"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
 
 // Install is the role "nestbox install": it runs the install steps of this
-// host and returns 0 when they are finished, 1 when one failed or the
-// run was interrupted, 2 for a usage error, 4 when the version is in place and
-// the warden does not answer. The command line is read like
+// host and returns 0 when nestbox is in place and its warden answers, 1 when a
+// step failed or the run was interrupted, 2 for a usage error, 3 when a first
+// install has no login and no terminal to log in at, 4 when the version is in
+// place and the warden does not answer. The command line is read like
 // every command's; only the steps print their own progress lines.
 func Install(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runCLIWith(stdin, append([]string{"install"}, args...), stdout, stderr)
@@ -62,7 +66,7 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 			return api.ExitError, "", err
 		}
 		cfg.Terminal = realTerminal(stdin, stdout)
-		ctx, stop := signal.NotifyContext(context.Background(), endSignals()...)
+		ctx, stop := stepSignals(name, &cfg)
 		defer stop()
 		code, err := runSetupStep(ctx, cfg, name, opts)
 		if held != nil {
@@ -72,13 +76,31 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 	}
 }
 
+// stepSignals gives the context of a run of name, which the signals end. What
+// Ctrl+C ends of an install is install's to say: that goes to it by cfg.
+func stepSignals(name string, cfg *setup.Config) (ctx context.Context, stop func()) {
+	end := endSignals()
+	if name != "install" || signal.Ignored(syscall.SIGINT) {
+		return signal.NotifyContext(context.Background(), end...)
+	}
+	end = slices.DeleteFunc(end, func(s os.Signal) bool { return s == syscall.SIGINT })
+	keys := make(chan os.Signal, 1)
+	signal.Notify(keys, syscall.SIGINT)
+	cfg.CtrlC = keys
+	ctx, cancel := signal.NotifyContext(context.Background(), end...)
+	return ctx, func() { cancel(); signal.Stop(keys) }
+}
+
 // endSignals are the signals on which a run ends in good order: an install that
-// changes the version puts everything back first. A run that is to outlive its
-// terminal ignores the one of its end.
+// changes the version puts everything back first. One that was ignored when the
+// run began stays so: a run that is to outlive its terminal, or that a script put
+// into the background.
 func endSignals() []os.Signal {
-	end := []os.Signal{syscall.SIGINT, syscall.SIGTERM}
-	if !signal.Ignored(syscall.SIGHUP) {
-		end = append(end, syscall.SIGHUP)
+	end := []os.Signal{syscall.SIGTERM}
+	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGHUP} {
+		if !signal.Ignored(sig) {
+			end = append(end, sig)
+		}
 	}
 	return end
 }
@@ -127,7 +149,7 @@ func setupExit(err error) int {
 }
 
 // installForm is the JSON answer of an install.
-func installForm(r setup.Report) cli.InstallForm {
+func installForm(r outcome.Report) cli.InstallForm {
 	text := func(s string) *string {
 		if s == "" {
 			return nil
@@ -230,7 +252,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	addWait := folders.AddWait(set)
 	hostname, _ := os.Hostname()
 	return setup.Config{
-		HostName: hostName(hostname), Terminal: realTerminal(stdin, stdout), Warden: setup.SocketWarden(lay, clk), AddWait: addWait,
+		HostName: hostName(hostname), Terminal: realTerminal(stdin, stdout), Warden: socket.New(lay, clk), AddWait: addWait,
 		Layout: lay, In: stdin, Out: stdout, Err: stderr, Self: self, Version: version, Reader: readerVersion,
 		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write, WriteMarket: plugin.WriteMarket,
 		Claude: func(exe string, env []string) (claudecli.Claude, error) { return claudecli.New(exe, env, clk, nil) },

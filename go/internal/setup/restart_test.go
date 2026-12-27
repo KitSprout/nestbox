@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
 )
 
@@ -18,7 +19,7 @@ const restartCall = "systemctl --user restart"
 // no question stands between its stages.
 //
 //gate:slow two installs in one test, each recording and fsyncing its steps; the time follows the host's load
-func TestAnInstallThatStopsAtTheLoginHasChangedTheVersionBefore(t *testing.T) {
+func TestAnInstallWithoutALoginHasChangedTheVersionBefore(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.warden.version = "1.0.0"
@@ -28,7 +29,7 @@ func TestAnInstallThatStopsAtTheLoginHasChangedTheVersionBefore(t *testing.T) {
 	m.claude.statuses, m.claude.asked = []claudecli.Auth{loggedOut}, 0
 	m.claude.session = &stubLogin{url: "https://login.example"}
 	report, err := Run(context.Background(), m.cfg)
-	if err == nil || report.Outcome != OutcomeNeedsLogin || report.Exit != api.ExitError {
+	if err != nil || report.Outcome != outcome.Installed || report.Exit != api.ExitOK {
 		t.Fatalf("install without a login: %v, %+v", err, report)
 	}
 	if j := m.journal(); j.From != "1.0.0" || j.To != "1.1.0" || j.Result == nil || j.Result.Outcome != switchlog.OutcomeDone {
@@ -71,7 +72,6 @@ func TestARerunSwitchesOnlyWhereAnotherVersionIsKnownToRun(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		exit, outcome := report.Exit, report.Outcome
 		if m.journal() != nil {
 			t.Errorf("%v: a switch was made", c.err)
 		}
@@ -80,8 +80,8 @@ func TestARerunSwitchesOnlyWhereAnotherVersionIsKnownToRun(t *testing.T) {
 		}
 		contains(t, m.warn.String(), "It is not known which nestbox version runs. If it is an earlier one, 1.1.0 runs from the "+
 			"system service's next start, such as after a restart of this host.")
-		if exit != api.ExitWardenDown || outcome != OutcomeAlreadyInstalled {
-			t.Errorf("exit %d, outcome %s", exit, outcome)
+		if report.Exit != api.ExitWardenDown || report.Outcome != outcome.AlreadyInstalled {
+			t.Errorf("exit %d, outcome %s", report.Exit, report.Outcome)
 		}
 		if n := w.calls.Load(); n != 1 {
 			t.Errorf("the warden was asked %d times", n)
