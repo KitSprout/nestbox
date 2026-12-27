@@ -44,7 +44,8 @@ func Converting(env Env) string {
 
 // Driven is what Converting says, but only while the process that drives the
 // switch still runs. install and uninstall go by it: where nothing drives the
-// switch any more they have it settled first.
+// switch any more they have it settled first. uninstall --purge goes by nothing:
+// it is the way out where a switch never ends.
 func Driven(env Env) string {
 	if j := underWay(env.Layout); j.PastCheck() && switching.DriverOf(env.Proc, j.Driver).Runs() {
 		return updatingText(j)

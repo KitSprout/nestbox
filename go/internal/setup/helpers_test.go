@@ -42,6 +42,8 @@ type shell struct {
 	sysDir string
 	// onLoad runs when the system service is loaded, that is started.
 	onLoad func()
+	// onStop runs when it is stopped.
+	onStop func()
 	// loadedFrom is the definition file the manager reports for the loaded
 	// system service; "": none named.
 	loadedFrom string
@@ -76,6 +78,9 @@ func (s *shell) run(_ context.Context, name string, args ...string) ([]byte, err
 		}
 	case strings.Contains(line, "disable --now"), strings.HasPrefix(line, "launchctl bootout user"):
 		s.loaded = false
+		if s.onStop != nil {
+			s.onStop()
+		}
 	case strings.HasPrefix(line, "sudo rm -f"):
 		_ = os.Remove(args[len(args)-1])
 	case strings.HasPrefix(line, "sudo /usr/bin/install"):

@@ -195,7 +195,8 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		return extcmd.Run(r, c, p)
 	}
 	if h, ok := locals[c.Name]; ok {
-		if held := heldBack[c.Name]; held != nil {
+		if _, purge := p.Flags["purge"]; heldBack[c.Name] != nil && !purge {
+			held := heldBack[c.Name]
 			if s := held(r.Env); s != "" {
 				return r.PrintError(&api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: s + "."})
 			}
@@ -289,7 +290,8 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 }
 
 // heldBack are the commands of locals that write stored data, without the
-// warden, each with what says that a switch keeps it from that now.
+// warden, each with what says that a switch keeps it from that now. An
+// uninstall --purge is not held back.
 var heldBack = map[string]func(console.Env) string{
 	"extensions add":    console.Converting,
 	"extensions update": console.Converting,

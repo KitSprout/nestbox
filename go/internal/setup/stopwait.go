@@ -83,6 +83,9 @@ func (st *state) stillRunning(ctx context.Context, ps installProcs) ([]string, e
 		release()
 	}
 	procs := st.cfg.procs()
+	if j, driven := switchUnder(st.cfg); driven { // an install of another version may drive it
+		left = append(left, fmt.Sprintf("the switch to %s (pid %d)", j.To, j.Driver.PID))
+	}
 	if w := ps.warden; w != nil && w.runs(procs) {
 		left = append(left, fmt.Sprintf("the warden (pid %d)", w.PID))
 	}

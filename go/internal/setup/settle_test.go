@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
+	"nestbox/internal/store"
 	"nestbox/internal/switching"
 )
 
@@ -122,7 +124,7 @@ func TestTheKeeperThatSettlesASwitchIsWaitedForWhileItDrives(t *testing.T) {
 	m.cfg.Procs = procs
 	m.cutOff(switching.StageBackup, nil)
 	settled, _, out, err := m.settle()
-	want := "the switch was not settled (to 1.1.0, backup): no keeper took it up within 300ms; see ~/.local/share/nestbox/logs/keeper.jsonl"
+	want := "the switch was not settled (to 1.1.0, backup): no keeper took it up within 300ms; nestbox's system service runs now; see ~/.local/share/nestbox/logs/keeper.jsonl"
 	if settled || !errors.Is(err, ErrNotSettled) || err.Error() != want || out != settling {
 		t.Errorf("settled %v, %v, printed %q", settled, err, out)
 	}
@@ -227,7 +229,9 @@ func TestNothingIsStartedWhereNoSwitchIsToBeSettled(t *testing.T) {
 	m.cutOff(switching.StageCheck, nil)
 	check("nothing was changed yet")
 	m.cutOff(switching.StageConvert, &switching.Driver{PID: 700, Run: "k"})
-	check("it is driven")
+	if _, _, out, err := m.settle(); !errors.Is(err, ErrNotSettled) || err.Error() != "nestbox is updating to 1.1.0 (convert)" || out != "" || len(m.calls()) != 0 {
+		t.Errorf("it is driven: %v, %q, %q", err, out, m.calls())
+	}
 	j := m.cutOff(switching.StageConvert, nil)
 	j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
 	m.writeSwitch(j)
@@ -291,7 +295,203 @@ func TestUninstallSettlesASwitchAfterItsQuestion(t *testing.T) {
 		t.Errorf("no keeper settles it: %v", err)
 	}
 	out, err = m.uninstall(UninstallOptions{Purge: true}, "y")
-	if err != nil || fileExists(m.lay.Data) || !strings.Contains(out, "warning: the switch was not settled") || !strings.Contains(out, "; the data is deleted all the same\n") {
+	if err != nil || fileExists(m.lay.Data) || !strings.Contains(out, "warning: the switch was not settled") || !strings.Contains(out, "; nestbox is stopped and its data deleted all the same\n") {
 		t.Errorf("--purge: %v\n%s", err, out)
+	}
+}
+
+// unreadable is a host with the switch stage under way, whose records nothing
+// can read: neither the database nor a copy of it.
+func unreadable(t *testing.T, env layout.Env, driver *switching.Driver) *host {
+	t.Helper()
+	m := newHost(t, env)
+	m.cfg.EntryText = []byte("what the entry is\n")
+	m.mustRun()
+	m.sh.loaded = false
+	m.cutOff(switching.StageConvert, driver)
+	if err := os.WriteFile(m.lay.DB(), []byte("another version's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// A keeper that works at one stage without an end is not waited for for ever;
+// each new stage has its own time.
+//
+//gate:slow waits past its own limits on the real clock
+func TestADriverThatDoesNotGetOnIsNotWaitedForWithoutEnd(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.cfg.StageWait, m.cfg.SettleWait = 400*time.Millisecond, 200*time.Millisecond
+	procs := coretest.NewFakeProc()
+	procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
+	m.cfg.Procs = procs
+	keeper := &switching.Driver{PID: 700, Run: "k"}
+	m.sh.onLoad = func() {
+		m.cutOff(switching.StageBackup, keeper)
+		clock.Real().AfterFunc(300*time.Millisecond, func() { m.cutOff(switching.StageConvert, keeper) })
+	}
+	m.cutOff(switching.StageBackup, nil)
+	began := clock.Real().Now()
+	_, _, _, err := m.settle()
+	want := "the switch was not settled (to 1.1.0, convert): it did not get on within 400ms; nestbox's system service runs now; see ~/.local/share/nestbox/logs/keeper.jsonl"
+	if !errors.Is(err, ErrNotSettled) || err.Error() != want {
+		t.Errorf("%v", err)
+	}
+	if took := clock.Real().Now().Sub(began); took < 600*time.Millisecond {
+		t.Errorf("given up after %v, in the time of the first stage", took)
+	}
+}
+
+// uninstall --purge is the way out where a keeper tries for ever: it waits for
+// a while, says so and removes everything.
+//
+//gate:slow installs twice, and waits past a limit on the real clock
+func TestPurgeIsNotRefusedForASwitchThatNeverEnds(t *testing.T) {
+	t.Parallel()
+	keeper := &switching.Driver{PID: 700, Run: "k"}
+	run := func(opt UninstallOptions) (*host, string, error) {
+		m := unreadable(t, layout.Linux, keeper)
+		procs := coretest.NewFakeProc()
+		procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
+		m.cfg.Procs, m.cfg.SettleWait = procs, 100*time.Millisecond
+		m.sh.loaded = true
+		m.sh.onStop = func() { procs.Remove(700) }
+		out, err := m.uninstall(opt, "y")
+		return m, out, err
+	}
+	m, out, err := run(UninstallOptions{})
+	if err == nil || err.Error() != "nestbox is updating to 1.1.0 (convert)" || out != "" || !errors.Is(err, ErrNotSettled) {
+		t.Errorf("without --purge: %v\n%s", err, out)
+	}
+	m, out, err = run(UninstallOptions{Purge: true})
+	if err != nil || fileExists(m.lay.Data) || m.sh.count("systemctl --user disable --now") == 0 {
+		t.Errorf("--purge: %v\n%s", err, out)
+	}
+	for _, want := range []string{"Continue?", "Waiting for the switch to 1.1.0 to end.\n",
+		"warning: the switch was not settled (to 1.1.0, convert): it did not end within 100ms; see", "warning: the records of what install wrote cannot be read"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+	if m.sh.count("systemctl --user start") != 0 {
+		t.Error("the system service was started beside the driver")
+	}
+}
+
+// Without records a purge says what may remain, finds start at boot by its
+// file, and deletes the entry's folder only where it shows that it is
+// nestbox's.
+//
+//gate:slow installs three times
+func TestAPurgeWithoutRecordsDeletesOnlyWhatIsNestboxs(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		text  string // the CLAUDE.md of the default entry
+		boot  bool
+		stays bool
+	}{
+		"nestbox's own entry":         {"what the entry is\n", true, false},
+		"a folder that is the user's": {"my own notes\n", false, true},
+	} {
+		m := unreadable(t, layout.MacOS, nil)
+		m.cfg.SettleWait = 100 * time.Millisecond
+		boot := ""
+		for _, f := range m.svc.Files((&state{cfg: m.cfg}).systemServiceSpec()) {
+			if !f.Restorable {
+				boot = f.Path
+			}
+		}
+		if err := os.MkdirAll(m.lay.Entry, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(m.lay.Entry, "CLAUDE.md"), []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if c.boot {
+			if err := os.WriteFile(boot, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		if err != nil || fileExists(m.lay.Data) || fileExists(m.lay.Entry) != c.stays || fileExists(boot) {
+			t.Errorf("%s: %v, the entry stays %v, start at boot stays %v\n%s", name, err, fileExists(m.lay.Entry), fileExists(boot), out)
+		}
+		if strings.Contains(out, "turns off start at boot") != c.boot || strings.Contains(out, "nestbox-entry (nothing says that nestbox created it)") != c.stays ||
+			!strings.Contains(out, ": the Remote Control consent and the entry folder's trust\n") {
+			t.Errorf("%s: it says\n%s", name, out)
+		}
+	}
+}
+
+// onQuestion is the input of a command whose question something happens at.
+type onQuestion struct {
+	answers *strings.Reader
+	first   func()
+}
+
+func (q *onQuestion) Read(p []byte) (int, error) {
+	if q.first != nil {
+		q.first()
+		q.first = nil
+	}
+	return q.answers.Read(p)
+}
+
+// A switch can begin while the question stands. The records are then not those
+// that the question was asked by, and what they say now is asked again where it
+// differs.
+//
+//gate:slow installs three times
+func TestUninstallLooksForASwitchAgainAfterItsQuestion(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	var said bytes.Buffer
+	cfg := m.cfg
+	cfg.Terminal, cfg.Out, cfg.Err = true, &said, &said
+	cfg.In = &onQuestion{strings.NewReader("y\nn\n"), func() { // cut off at once; settled with another entry in the records
+		m.sh.loaded = false
+		j := m.cutOff(switching.StageConvert, nil)
+		m.sh.onLoad = func() {
+			j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
+			m.record(rowEntryDir, `{"path":"`+filepath.Join(m.home, "mine")+`","created":false}`)
+			m.writeSwitch(j)
+		}
+	}}
+	err := Uninstall(context.Background(), cfg, UninstallOptions{Purge: true})
+	out := said.String()
+	if err != nil || strings.Count(out, "Continue?") != 2 || !strings.Contains(out, settling) || !strings.Contains(out, "~/mine (not created by nestbox)") ||
+		!strings.HasSuffix(out, "Not uninstalled.\n") || !fileExists(m.lay.Data) {
+		t.Errorf("settled: %v\n%s", err, out)
+	}
+
+	m = newHost(t, layout.Linux)
+	m.mustRun()
+	procs := coretest.NewFakeProc()
+	procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
+	m.cfg.Procs = procs
+	cfg = m.cfg
+	cfg.Terminal = true
+	cfg.In = &onQuestion{strings.NewReader("y\n"), func() { m.cutOff(switching.StageBackup, &switching.Driver{PID: 700, Run: "k"}) }}
+	before := m.sh.count("systemctl --user disable")
+	if err := Uninstall(context.Background(), cfg, UninstallOptions{}); err == nil || err.Error() != "nestbox is updating to 1.1.0 (backup)" {
+		t.Errorf("driven: %v", err)
+	}
+	if m.sh.count("systemctl --user disable") != before {
+		t.Error("the system service was removed during a switch")
+	}
+}
+
+// record writes a row of install's records.
+func (m *host) record(name, value string) {
+	m.t.Helper()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer db.Close()
+	if err := (records{db: db, clk: m.clk}).put(context.Background(), name, value); err != nil {
+		m.t.Fatal(err)
 	}
 }
