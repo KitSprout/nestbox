@@ -3,7 +3,8 @@
 ## Supported versions
 
 Security fixes go into the latest release only. Machines in the default update mode take it at their next daily
-check; you can also run `nestbox update run`, or install the latest release from the
+check, except a release that needs all services to stop: `nestbox update` names it, and it waits for `nestbox update
+run`. You can also run that at any time, or install the latest release from the
 [Releases](https://github.com/KitSprout/nestbox/releases/latest) page.
 
 ## Reporting a vulnerability

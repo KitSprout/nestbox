@@ -77,7 +77,8 @@ func (installModule) Declare(d *decl.Decl) {
 			"as install does, since the records it goes by may be converted. When that does not work it removes nothing, and " +
 			"nestbox's system service, which it started for that, runs on. While a switch to a version that needs all " +
 			"services stopped is under way uninstall is refused. " +
-			"With --purge neither keeps it: it waits 2 minutes for the update to end, then stops everything and deletes the data.",
+			"With --purge neither keeps it: it waits up to 2 minutes for the update to end, then stops everything and deletes the data. " +
+			"Where the update ends meanwhile and another version runs then, uninstall removes nothing, with --purge too, and says to run it again.",
 		Synopsis: "nestbox uninstall [--purge]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "purge", Doc: "also delete the data location and the entry's working folder (a folder nestbox " +
 			"did not create stays, without what nestbox put in it)"}},
