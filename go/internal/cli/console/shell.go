@@ -14,7 +14,7 @@ func ShellWord(p string) string {
 		return filepath.Clean(p)
 	}
 	if strings.Contains(p, "!") { // a shell that is typed into looks for it in double quotes too
-		return textfmt.ShellQuoted(p)
+		return textfmt.ShellPath(p)
 	}
 	return `"` + shellSpecial.ReplaceAllString(p, `\$0`) + `"`
 }

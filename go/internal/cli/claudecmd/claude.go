@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/textfmt"
 )
 
 // The operations of nestbox claude.
@@ -64,7 +65,7 @@ func Open(r *console.Run, args []string) int {
 	if here.Folder == "" {
 		return r.PrintError(&api.Error{Code: api.CodeNotFound, Exit: api.ExitError,
 			Message: dir + " is not in a folder nestbox lists.",
-			Where:   "Run 'nestbox add " + console.ShellWord(dir) + "' to list it, then 'nestbox claude' again."})
+			Where:   "Run 'nestbox add " + textfmt.ShellPath(dir) + "' to list it, then 'nestbox claude' again."})
 	}
 	if e := usableClaude(here, up); e != nil {
 		return r.PrintError(e)
@@ -125,6 +126,9 @@ func offlineHere(o console.Offline, dir string) claudeHere {
 		dirs = append(dirs, real)
 	}
 	sp, ok := ipc.SpecAt(o.Specs, dirs...)
+	if !ok {
+		sp, ok = ipc.SpecAt(ipc.Respelled(o.Specs, fsx.RealPath), dirs...)
+	}
 	if !ok {
 		return claudeHere{}
 	}

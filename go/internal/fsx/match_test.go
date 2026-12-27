@@ -28,6 +28,9 @@ func TestTheFolderOfAPatternIsTakenAsItStands(t *testing.T) {
 			t.Errorf("%s: %q, %v", name, got, err)
 		}
 	}
+	if got, err := Match(t.TempDir(), "../*"); len(got) != 0 || err != nil {
+		t.Errorf("above the folder: %q, %v", got, err)
+	}
 	if got, err := Match(filepath.Join(t.TempDir(), "none"), "*"); len(got) != 0 || err != nil {
 		t.Errorf("a folder that is not there: %q, %v", got, err)
 	}
