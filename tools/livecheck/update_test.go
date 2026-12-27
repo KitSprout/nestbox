@@ -416,6 +416,20 @@ func TestThePlanOfAnUpdate(t *testing.T) {
 	}
 }
 
+// An extension's service with a folder's name is not taken for the folder's.
+func TestTheServicesOfTheKeepersState(t *testing.T) {
+	for form, services := range map[string]string{
+		"the present form": `[{"kind":"entry","name":"entry","pid":7},{"kind":"folder","name":"notes","pid":8},{"kind":"extension","name":"notes","pid":9},{"kind":"extension","name":"web","pid":10}]`,
+		"the older form":   `{"entry":{"pid":7},"notes":{"pid":8}}`,
+	} {
+		var st keeperState
+		err := json.Unmarshal([]byte(`{"services":`+services+`}`), &st)
+		if err != nil || len(st.Services) != 2 || st.Services["entry"].PID != 7 || st.Services["notes"].PID != 8 {
+			t.Errorf("%s: %+v, %v", form, st.Services, err)
+		}
+	}
+}
+
 // The trial goes into the state file beside what is there.
 func TestTheTrialInTheKeepersState(t *testing.T) {
 	got, err := addTrial([]byte(`{"schema":1,"later":[1.50],"warden_versions":{"known_good":{"version":"0.4.0"},"bad":["0.3.0"]}}`), "/d/start", "0.5.0")

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/stopping"
@@ -207,7 +208,7 @@ func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) 
 				if m.program("1.0.0") != build {
 					t.Errorf("the program in place is %q", m.program("1.0.0"))
 				}
-				if left, _ := filepath.Glob(m.lay.NestboxExe("1.0.0") + ".*"); len(left) > 0 {
+				if left, _ := fsx.Match(m.lay.NestboxDir("1.0.0"), filepath.Base(m.lay.NestboxExe("1.0.0"))+".*"); len(left) > 0 {
 					t.Errorf("beside it there is %v", left)
 				}
 			})

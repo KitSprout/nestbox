@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/fakeclaude"
 )
 
@@ -47,7 +48,7 @@ func TestEveryOptionNestboxSetsItselfIsRefused(t *testing.T) {
 
 func TestStartOptionsAreCheckedAgainstTheVersionsHelp(t *testing.T) {
 	t.Parallel()
-	help := ParseHelp(fakeclaude.DefaultHelp())
+	help := claudetext.ParseHelp(fakeclaude.DefaultHelp())
 	got := CheckStartOptions(StartOptions{Mode: "wild", ExtraFlags: []string{"--verbose", "--nonsense", "--blocked", "--name=x"}},
 		[]string{"--blocked"}, &help)
 	text := strings.Join(got, "\n")

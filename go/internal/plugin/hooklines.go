@@ -5,23 +5,10 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-)
 
-// A hook's line in a session's debug log, as Claude Code writes it:
-// "<time> [DEBUG] Hooks: <event>[:<value>] [command hook] (plugin
-// nestbox@inline) <ending>". The plugin loaded through
-// CLAUDE_CODE_PLUGIN_DIRS is named nestbox@inline.
-const (
-	hooksPrefix  = "Hooks: "
-	pluginMark   = "] (plugin " + pluginName + "@inline) "
-	endFinished  = "finished with status "
-	endCompleted = "completed with status "
-	endTimedOut  = "timed out after "
-	endNoStart   = "failed to start"
-	commandStart = " ["
+	"nestbox/internal/claudetext"
 )
 
 // hookFailure is one hook of the plugin that did not run to its end, as a
@@ -33,98 +20,17 @@ type hookFailure struct {
 }
 
 // parseHooksLine reads one line of a debug log: ok when it is a failure of a
-// hook of nestbox's plugin. A non-zero status, a time-out and a hook that
-// failed to start count; "moved to the background" and "cancelled" do not.
-// The line counts only as the logger's own message: it begins with "Hooks: "
-// and names one of the plugin's events before the command, or it is the
-// second form (parseSecondForm), which begins with the event. The same words
-// elsewhere in a line, above all in the echo of a hook's output that the log
-// writes, are not a hook's end.
+// hook of nestbox's plugin, on one of the plugin's events.
 func parseHooksLine(line string) (hookFailure, bool) {
-	at, msg, ok := parseDebugLine(line)
+	l, ok := claudetext.ParseDebugLine(line)
 	if !ok {
 		return hookFailure{}, false
 	}
-	if !strings.HasPrefix(msg, hooksPrefix) {
-		return parseSecondForm(at, msg)
-	}
-	rest := msg[len(hooksPrefix):]
-	j := strings.Index(rest, pluginMark)
-	if j < 0 {
+	h, ok := l.HookEnd(pluginName)
+	if !ok || !h.Failed || !slices.Contains(HookEvents(), h.Event) {
 		return hookFailure{}, false
 	}
-	hook, _, _ := strings.Cut(rest[:j], commandStart)
-	event, _, _ := strings.Cut(hook, ":")
-	if strings.ContainsAny(hook, " \t") || !slices.Contains(HookEvents(), event) {
-		return hookFailure{}, false
-	}
-	ending := strings.TrimSpace(rest[j+len(pluginMark):])
-	if !failedEnding(ending) {
-		return hookFailure{}, false
-	}
-	return hookFailure{At: at, Hook: hook, Ending: ending}, true
-}
-
-// The second form of a hook's end, which names no plugin:
-// "<event>[:<value>] [command hook N] completed with status S", or
-// "[command hook]" when the event has one hook only. nestbox's plugin is
-// the first hook of each of its events (the first form names it as command
-// hook 1), so only hook 1, or the only hook, is taken as nestbox's.
-var secondFormHooks = []string{" [command hook 1] ", " [command hook] "}
-
-func parseSecondForm(at time.Time, msg string) (hookFailure, bool) {
-	for _, mark := range secondFormHooks {
-		hook, ending, ok := strings.Cut(msg, mark)
-		if !ok {
-			continue
-		}
-		event, _, _ := strings.Cut(hook, ":")
-		if hook == "" || strings.ContainsAny(hook, " \t") || !slices.Contains(HookEvents(), event) ||
-			!strings.HasPrefix(ending, endCompleted) || !failedEnding(ending) {
-			return hookFailure{}, false
-		}
-		return hookFailure{At: at, Hook: hook, Ending: strings.TrimSpace(ending)}, true
-	}
-	return hookFailure{}, false
-}
-
-// parseDebugLine splits a stamped line, "2026-11-20T14:54:38.306Z [DEBUG]
-// message": its time and its message after the level tag. ok is false for
-// anything else, such as the continuation of an entry.
-func parseDebugLine(s string) (at time.Time, msg string, ok bool) {
-	tok, rest, found := strings.Cut(s, " ")
-	if !found || len(tok) < 20 || tok[4] != '-' || tok[10] != 'T' || len(rest) < 3 || rest[0] != '[' {
-		return time.Time{}, "", false
-	}
-	at, err := time.Parse(time.RFC3339Nano, tok)
-	if err != nil {
-		return time.Time{}, "", false
-	}
-	end := strings.Index(rest, "] ")
-	if end < 2 {
-		return time.Time{}, "", false
-	}
-	for _, c := range rest[1:end] {
-		if c < 'A' || c > 'Z' {
-			return time.Time{}, "", false
-		}
-	}
-	return at, rest[end+2:], true
-}
-
-// failedEnding tells whether a hook's ending is one that counts as a
-// failure.
-func failedEnding(ending string) bool {
-	switch {
-	case strings.HasPrefix(ending, endFinished), strings.HasPrefix(ending, endCompleted):
-		rest := strings.TrimPrefix(strings.TrimPrefix(ending, endFinished), endCompleted)
-		word, _, _ := strings.Cut(rest, " ")
-		n, err := strconv.Atoi(word)
-		return err == nil && n != 0
-	case strings.HasPrefix(ending, endTimedOut), strings.HasPrefix(ending, endNoStart):
-		return true
-	}
-	return false
+	return hookFailure{At: l.At, Hook: h.Hook, Ending: h.Ending}, true
 }
 
 // tailKept is the most of a log's end one scan reads.

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/fsx"
@@ -19,7 +19,7 @@ func realPath(p string) (string, error) { return fsx.RealPath(p) }
 
 // TrustQuery asks Claude Code, the program exe run with env, for its trust in
 // a folder.
-type TrustQuery func(ctx context.Context, exe string, env []string, dir string) (claudecli.Trust, error)
+type TrustQuery func(ctx context.Context, exe string, env []string, dir string) (claudetext.Trust, error)
 
 // WithTrustQuery replaces the question to Claude Code (tests).
 func WithTrustQuery(f TrustQuery) Option { return func(o *Options) { o.trust = f } }
@@ -45,9 +45,9 @@ func (m *Module) askTrust(real string, then func()) {
 			break
 		}
 	}
-	ask := func(ctx context.Context) (claudecli.Trust, error) {
+	ask := func(ctx context.Context) (claudetext.Trust, error) {
 		if exe == "" {
-			return claudecli.Trust{}, errors.New("no usable Claude Code")
+			return claudetext.Trust{}, errors.New("no usable Claude Code")
 		}
 		t, err := m.opts.trust(ctx, exe, env, real)
 		if err == nil {
@@ -63,7 +63,7 @@ func (m *Module) askTrust(real string, then func()) {
 		}
 		return t, err
 	}
-	worker(m.c, "trust_ask", ask, func(t claudecli.Trust, err error) {
+	worker(m.c, "trust_ask", ask, func(t claudetext.Trust, err error) {
 		if err != nil {
 			m.c.Log().Info("folders.trust", "Claude Code gave no usable answer where a folder's trust is recorded; its documented rule is followed",
 				"reason", logx.CodeOf(err), "detail", err.Error())

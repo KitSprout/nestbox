@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // HandPlugin is nestbox plugin full or off: after the user confirms, it runs
@@ -61,7 +62,11 @@ func HandPlugin(ctx context.Context, cfg Config, on bool) error {
 	runs := handPluginCommands(lay.PluginMarket(), on, now)
 	fmt.Fprintln(st.out, "nestbox runs Claude Code's own commands, which write your Claude Code user settings:")
 	for _, c := range runs {
-		fmt.Fprintln(st.out, "  claude plugin "+strings.Join(c, " "))
+		line := "  claude plugin"
+		for _, word := range c {
+			line += " " + textfmt.ShellPath(word)
+		}
+		fmt.Fprintln(st.out, line)
 	}
 	fmt.Fprint(st.out, "Continue? [y/N] ")
 	line, err := st.lines.line(ctx)

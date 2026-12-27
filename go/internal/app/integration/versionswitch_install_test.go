@@ -27,7 +27,9 @@ func (o *older) atTerminal(v string) <-chan result {
 }
 
 // inSession has the session of folder run nestbox install of version v as a
-// command of its own, and returns once it has ended.
+// command of its own, and returns once it has ended. A restart of the system
+// service that it asks for comes only then: a real one ends the session, install
+// in it included, however far install is, so no exit code is sure to be seen.
 func (o *older) inSession(t *testing.T, folder, v string) result {
 	t.Helper()
 	name := fmt.Sprintf("run.install-%d", dropSeq.Add(1))
@@ -37,6 +39,8 @@ func (o *older) inSession(t *testing.T, folder, v string) result {
 	if !within(commandTime, func() bool { _, err := os.Stat(dir); return err == nil }) {
 		t.Fatalf("no session of %s", folder)
 	}
+	o.sys.restartAfter(code)
+	defer o.sys.restartAfter("")
 	in := filepath.Join(dir, name+".in")
 	if err := os.WriteFile(in+".tmp", []byte(line), 0o600); err != nil {
 		t.Fatal(err)

@@ -62,7 +62,7 @@ func TestAServiceOutsideTheListedFoldersIsNeitherJudgedNorRestarted(t *testing.T
 	f.online("a")
 	before := len(f.h.Keeper.Sent(ipc.TypeRestart)) + len(f.h.Keeper.Sent(ipc.TypeStart))
 	evBefore := len(f.h.Events(true))
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "elsewhere", State: ipc.StateExited, ExitCode: new(int)})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("elsewhere"), State: ipc.StateExited, ExitCode: new(int)})
 	f.h.Settle()
 	f.h.Advance(minutes(30))
 	if v := f.verdict("elsewhere"); v.State != "" {
@@ -72,7 +72,7 @@ func TestAServiceOutsideTheListedFoldersIsNeitherJudgedNorRestarted(t *testing.T
 		t.Fatalf("%d messages to the keeper, %d before", n, before)
 	}
 	for _, m := range f.h.Keeper.Sent(ipc.TypeStart) {
-		if m.Folder == "elsewhere" {
+		if m.Name == "elsewhere" {
 			t.Fatalf("started %+v", m)
 		}
 	}

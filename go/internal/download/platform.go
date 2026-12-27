@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"nestbox/internal/fsx"
 )
 
 // Platform names this host the way manifests do: darwin-arm64,
@@ -42,12 +44,12 @@ func musl(root, libcArch string) bool {
 	if _, err := os.Stat(filepath.Join(root, "lib", "libc.musl-"+libcArch+".so.1")); err == nil {
 		return true
 	}
-	if m, _ := filepath.Glob(filepath.Join(root, "lib", "ld-musl-*")); len(m) == 0 {
+	if m, _ := fsx.Match(root, "lib/ld-musl-*"); len(m) == 0 {
 		return false
 	}
 	for _, pat := range []string{"lib/ld-linux-*", "lib64/ld-linux-*", "lib/*-linux-gnu/ld-linux-*",
 		"usr/lib/ld-linux-*", "usr/lib64/ld-linux-*"} {
-		if m, _ := filepath.Glob(filepath.Join(root, pat)); len(m) > 0 {
+		if m, _ := fsx.Match(root, pat); len(m) > 0 {
 			return false
 		}
 	}

@@ -162,7 +162,7 @@ func (st *state) kept(version, id string) string {
 
 // keptOf are the programs of version that are kept, for whatever switch.
 func (st *state) keptOf(version string) []string {
-	out, _ := filepath.Glob(st.kept(version, "*"))
+	out, _ := fsx.Match(st.cfg.Layout.NestboxDir(version), filepath.Base(st.kept(version, "*")))
 	return out
 }
 

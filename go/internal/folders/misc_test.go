@@ -207,7 +207,7 @@ func TestAWardenRestartedInTheMiddleOfAnAddFinishesItWithoutRepeatingSteps(t *te
 		t.Fatalf("%d entries", n)
 	}
 	for _, s := range w.h.Keeper.Services() {
-		if s.Folder == "web" && s.State != ipc.StateRunning {
+		if s.Name == "web" && s.State != ipc.StateRunning {
 			t.Fatalf("service %+v", s)
 		}
 	}

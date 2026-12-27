@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup/stopping"
@@ -91,7 +92,7 @@ func (p *endingProcs) KillGroup(int, syscall.Signal) error { return nil }
 func keeperState(start time.Time) func() stopping.KeeperProcs {
 	return func() stopping.KeeperProcs {
 		return stopping.KeeperProcs{Warden: &stopping.ProcRef{PID: wardenPID, PGID: 4000, Start: start},
-			Services: map[string]stopping.ProcRef{"entry": {PID: servicePID, PGID: servicePID, Start: start}}}
+			Services: map[ipc.Service]stopping.ProcRef{ipc.Folder("entry"): {PID: servicePID, PGID: servicePID, Start: start}}}
 	}
 }
 

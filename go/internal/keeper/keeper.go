@@ -1,7 +1,7 @@
 // Package keeper is nestbox's keeper: the small process that holds every
 // service and the warden, so that services outlive warden restarts and updates.
 // It starts them from launch specs it does not interpret, restarts them with
-// one rule, keeps the desired state (launch specs, disabled folders, holds) in
+// one rule, keeps the desired state (launch specs, services turned off, holds) in
 // its state file, and keeps their output in memory. It never interprets
 // Claude Code, judges exit codes, uses the network or touches the database;
 // beyond which warden executable it starts (the known-good one or a new one
@@ -20,7 +20,6 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"sort"
 	"strconv"
 	"sync/atomic"
 	"syscall"
@@ -116,10 +115,10 @@ type keeper struct {
 	procs  proc.Proc
 	log    *logx.Logger
 	st     State
-	sups   map[string]*supervisor
-	held   map[string]bool // folders with at least one hold
-	procsS map[string]ipc.ServiceProc
-	listed map[string]bool // folders in the current specs
+	sups   map[ipc.Service]*supervisor
+	held   map[ipc.Service]bool // services with at least one hold
+	procsS map[ipc.Service]ipc.ServiceProc
+	listed map[ipc.Service]bool // services in the current specs
 	events chan ipc.ServiceProc
 
 	conn         net.Conn
@@ -159,8 +158,8 @@ func newKeeper(cfg Config) *keeper {
 	}
 	return &keeper{
 		cfg: cfg, clk: cfg.Clock, os: clock.Real(), procs: cfg.Procs, log: cfg.Log.WithComp("keeper"),
-		st: emptyState(), sups: map[string]*supervisor{}, held: map[string]bool{},
-		procsS: map[string]ipc.ServiceProc{}, events: make(chan ipc.ServiceProc, 64),
+		st: emptyState(), sups: map[ipc.Service]*supervisor{}, held: map[ipc.Service]bool{},
+		procsS: map[ipc.Service]ipc.ServiceProc{}, events: make(chan ipc.ServiceProc, 64),
 		sw: switches{jobs: make(chan func(), 1)},
 	}
 }
@@ -267,7 +266,7 @@ func (k *keeper) save() {
 // it still has the start noted; an entry without one names none.
 func (k *keeper) endListed() {
 	for _, p := range readProcesses(k.cfg.Layout.KeeperFile()) {
-		k.endLeftover("listed", "", ProcRef{PID: p.PID, PGID: p.PGID, Run: p.Run})
+		k.endLeftover("listed", k.log, ProcRef{PID: p.PID, PGID: p.PGID, Run: p.Run})
 	}
 }
 
@@ -275,15 +274,15 @@ func (k *keeper) endListed() {
 // those that still run by their pid and start (ProcRef.is); each with its process
 // group when leftoverTarget allows it, else alone.
 func (k *keeper) killLeftovers() {
-	for f, r := range k.st.Services {
-		k.endLeftover("service", f, r)
+	for svc, r := range k.st.Services {
+		k.endLeftover("service", ofService(k.log, svc), r)
 	}
 	if k.st.Warden != nil {
-		k.endLeftover("warden", "", *k.st.Warden)
+		k.endLeftover("warden", k.log, *k.st.Warden)
 	}
 }
 
-func (k *keeper) endLeftover(what, folder string, r ProcRef) {
+func (k *keeper) endLeftover(what string, log *logx.Logger, r ProcRef) {
 	if !leftoverCandidate(r) {
 		return
 	}
@@ -291,7 +290,6 @@ func (k *keeper) endLeftover(what, folder string, r ProcRef) {
 	if err != nil || !r.is(live) {
 		return
 	}
-	log := k.log.WithFolder(folder)
 	target, group := leftoverTarget(r, live, syscall.Getpgrp())
 	if group {
 		log.Info("keeper.leftover", "Ending a process left by the previous run, with its group.", "what", what, "pid", r.PID, "pgid", target)
@@ -396,13 +394,13 @@ func (k *keeper) launchWarden(exe string) (int, error) {
 	go func() { exit <- cmd.Wait() }()
 	// The known-good warden's version: a warden of another version is on
 	// trial and proves its hooks before it answers. The specs it holds: the
-	// new warden keeps them for any folder whose spec it cannot build yet, so
+	// new warden keeps them for any service whose spec it cannot build yet, so
 	// its desired state never drops a service it does not know enough about.
 	// The services' states: from the hello on the new warden knows which
 	// processes are services, and so who calls it.
 	var services []ipc.ServiceProc
-	for _, f := range k.sortedFolders() {
-		services = append(services, k.procsS[f])
+	for _, svc := range k.reported() {
+		services = append(services, k.procsS[svc])
 	}
 	k.write(ipc.Message{Type: ipc.TypeHello, Versions: []int{ipc.ProtocolVersion}, Program: "keeper", Version: k.cfg.Version,
 		KnownGoodWarden: k.knownGoodVersion(), KeeperTrial: k.keeperTrialInfo(), WardenTrialEnds: k.wardenTrialEnds(), Specs: slices.Clone(k.st.Desired.Specs),
@@ -530,17 +528,17 @@ func (k *keeper) loop(ctx context.Context) error {
 }
 
 func (k *keeper) onServiceState(ev ipc.ServiceProc) {
-	k.procsS[ev.Folder] = ev
+	k.procsS[ev.Service] = ev
 	changed := false
 	if ev.State == ipc.StateRunning && ev.PID > 0 {
 		ref := ProcRef{PID: ev.PID, PGID: ev.PGID, Start: ev.Start}
 		if live, err := k.procs.Get(ev.PID); err == nil && proc.SameStart(live.Start, ev.Start) {
 			ref.Run = live.Run
 		}
-		k.st.Services[ev.Folder] = ref
+		k.st.Services[ev.Service] = ref
 		changed = true
-	} else if _, ok := k.st.Services[ev.Folder]; ok {
-		delete(k.st.Services, ev.Folder)
+	} else if _, ok := k.st.Services[ev.Service]; ok {
+		delete(k.st.Services, ev.Service)
 		changed = true
 	}
 	if changed {
@@ -548,10 +546,10 @@ func (k *keeper) onServiceState(ev ipc.ServiceProc) {
 	}
 	if k.wardenListens() {
 		e := ev
-		k.write(ipc.Message{Type: ipc.TypeServiceState, Service: &e})
+		k.write(ipc.Message{Type: ipc.TypeServiceState, Proc: &e})
 	} else if ev.State == ipc.StateExited {
 		k.st.PendingRecords = append(k.st.PendingRecords, ipc.Record{At: k.clk.Now(), Kind: ipc.RecordServiceExited,
-			Detail: ev.Folder + " " + exitText(ev.ExitCode, ev.Signal)})
+			Service: &ev.Service, Detail: ev.Name + " " + exitText(ev.ExitCode, ev.Signal)})
 		k.save()
 	}
 }
@@ -566,7 +564,10 @@ func exitText(code *int, signal string) string {
 	return "exit"
 }
 
-var errUnknownFolder = errors.New("unknown folder")
+// errUnknownService refuses a request about a service the keeper does not have.
+func errUnknownService(svc ipc.Service) error {
+	return logx.Code(fmt.Errorf("unknown service: %s %s", svc.Kind, svc.Name), ipc.CodeUnknownService)
+}
 
 func (k *keeper) onWardenMessage(b []byte) {
 	m, err := ipc.Decode(b)
@@ -584,7 +585,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 	}
 	if (k.trialUnproven() || k.switchUnproven()) && m.Type != ipc.TypeHello {
 		// An unproven warden cannot stop, restart or re-spec a service.
-		log.Warn("warden.trial", "unproven", "A message from the warden on trial is refused: no hello yet.", "type", m.Type)
+		log.Warn("warden.trial", ipc.CodeUnproven, "A message from the warden on trial is refused: no hello yet.", "type", m.Type)
 		if m.Type == ipc.TypeSwitch { // a refused switch always has one of the journal's codes
 			ack(logx.Code(errUnproven, switchlog.CodeRunning))
 			return
@@ -605,9 +606,9 @@ func (k *keeper) onWardenMessage(b []byte) {
 		}
 		// Tell the new warden what runs now; it compares with its desired
 		// state.
-		for _, f := range k.sortedFolders() {
-			ev := k.procsS[f]
-			k.write(ipc.Message{Type: ipc.TypeServiceState, Service: &ev})
+		for _, svc := range k.reported() {
+			ev := k.procsS[svc]
+			k.write(ipc.Message{Type: ipc.TypeServiceState, Proc: &ev})
 		}
 		k.greeted()
 	case ipc.TypeSetState:
@@ -619,16 +620,16 @@ func (k *keeper) onWardenMessage(b []byte) {
 		k.applyDesired(Desired{Specs: m.Specs, Disabled: m.Disabled, Holds: m.Holds})
 		ack(nil)
 	case ipc.TypeStart, ipc.TypeStop, ipc.TypeRestart:
-		s := k.sups[m.Folder]
+		s := k.sups[m.Service]
 		if s == nil {
-			ack(fmt.Errorf("%w %s", errUnknownFolder, m.Folder))
+			ack(errUnknownService(m.Service))
 			return
 		}
 		mode := m.Mode
 		if mode == "" {
 			mode = ipc.StopGraceful
 		}
-		log.WithFolder(m.Folder).Info("service.request", "The warden asked for a service change.", "type", m.Type, "mode", mode)
+		ofService(log, m.Service).Info("service.request", "The warden asked for a service change.", "type", m.Type, "mode", mode)
 		switch m.Type {
 		case ipc.TypeStart:
 			s.start()
@@ -639,18 +640,18 @@ func (k *keeper) onWardenMessage(b []byte) {
 		}
 		ack(nil)
 	case ipc.TypeGetOutput:
-		s := k.sups[m.Folder]
+		s := k.sups[m.Service]
 		if s == nil {
-			ack(fmt.Errorf("%w %s", errUnknownFolder, m.Folder))
+			ack(errUnknownService(m.Service))
 			return
 		}
 		out := s.output()
-		k.write(ipc.Message{Type: ipc.TypeOutput, ID: m.ID, CID: m.CID, Folder: m.Folder, Stdout: out.stdout, Stderr: out.stderr, Runs: out.runs})
+		k.write(ipc.Message{Type: ipc.TypeOutput, ID: m.ID, CID: m.CID, Service: m.Service, Stdout: out.stdout, Stderr: out.stderr, Runs: out.runs})
 	case ipc.TypeHealth:
 		k.keeperTrialHealth()
 		var services []ipc.ServiceProc
-		for _, f := range k.sortedFolders() {
-			services = append(services, k.procsS[f])
+		for _, svc := range k.reported() {
+			services = append(services, k.procsS[svc])
 		}
 		// Marked before the reply goes: the watchdog may run as soon as the
 		// warden has the reply.
@@ -679,7 +680,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 		// A message this keeper does not know is not acted on; it is answered,
 		// as every warden message is, so the warden does not wait for it.
 		log.Debug("warden.message", "A message of an unknown type is not acted on.", "type", m.Type)
-		ack(errors.New("unknown message type " + m.Type))
+		ack(logx.Code(errors.New("unknown message type "+m.Type), ipc.CodeUnknownMessage))
 	}
 }
 
@@ -688,7 +689,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 func (k *keeper) onLogDebug(sel []ipc.DebugSelector, fileBytes *int64) error {
 	for _, s := range sel {
 		if err := logx.CheckSelector(s.Selector); err != nil {
-			return err
+			return logx.Code(err, ipc.CodeBadSelector)
 		}
 	}
 	if k.cfg.Levels != nil {
@@ -701,65 +702,60 @@ func (k *keeper) onLogDebug(sel []ipc.DebugSelector, fileBytes *int64) error {
 	return nil
 }
 
-// sortedFolders lists the folders worth reporting: listed ones and any
-// still running.
-func (k *keeper) sortedFolders() []string {
-	var fs []string
-	for f, p := range k.procsS {
-		if k.listed[f] || p.State == ipc.StateRunning {
-			fs = append(fs, f)
-		}
-	}
-	sort.Strings(fs)
-	return fs
+// reported lists the services worth reporting: listed ones and any still
+// running.
+func (k *keeper) reported() []ipc.Service {
+	return slices.DeleteFunc(sortedServices(k.procsS), func(svc ipc.Service) bool {
+		return !k.listed[svc] && k.procsS[svc].State != ipc.StateRunning
+	})
 }
 
 // applyDesired makes the running set match a desired state: the specs, the
-// disabled folders and the holds. A folder with at least one hold is not
-// started; a hold does not stop a service that runs. Folders seen for the first
+// services turned off and the holds. A service with at least one hold is not
+// started; a hold does not stop one that runs. Services seen for the first
 // time start keeperStartSpacing apart.
 func (k *keeper) applyDesired(d Desired) {
-	dis := map[string]bool{}
-	for _, f := range d.Disabled {
-		dis[f] = true
+	dis := map[ipc.Service]bool{}
+	for _, svc := range d.Disabled {
+		dis[svc] = true
 	}
-	held := map[string]bool{}
+	held := map[ipc.Service]bool{}
 	for _, h := range d.Holds {
-		held[h.Folder] = true
+		held[h.Service] = true
 	}
-	want := map[string]bool{}
+	want := map[ipc.Service]bool{}
 	fresh := 0
 	for i := range d.Specs {
 		sp := d.Specs[i]
 		if sp.SpecID == "" {
 			sp.SpecID = sp.ComputeID()
 		}
-		want[sp.Folder] = true
-		// One supervisor per folder for the keeper's lifetime, so a folder
+		want[sp.Service] = true
+		// One supervisor per service for the keeper's lifetime, so a service
 		// that leaves and comes back can never have two processes.
-		s := k.sups[sp.Folder]
+		s := k.sups[sp.Service]
 		if s == nil {
-			s = newSupervisor(supConfig{folder: sp.Folder, groups: &k.groups, clk: k.clk, os: k.os, procs: k.procs, scale: k.cfg.TimerScale,
-				log: k.log, out: k.events, held: held[sp.Folder], disabled: dis[sp.Folder]})
-			k.sups[sp.Folder] = s
+			s = newSupervisor(supConfig{svc: sp.Service, groups: &k.groups, clk: k.clk, os: k.os, procs: k.procs, scale: k.cfg.TimerScale,
+				log: k.log, out: k.events, held: held[sp.Service], disabled: dis[sp.Service]})
+			k.sups[sp.Service] = s
 			spacing := time.Duration(0)
-			if !held[sp.Folder] && !dis[sp.Folder] {
+			if !held[sp.Service] && !dis[sp.Service] {
 				spacing = time.Duration(fresh) * keeperStartSpacing
 				fresh++
 			}
 			s.setSpec(sp, spacing)
 			continue
 		}
-		hold, wasHeld := held[sp.Folder], k.held[sp.Folder]
+		hold, wasHeld := held[sp.Service], k.held[sp.Service]
 		if hold && !wasHeld {
 			s.setHeld(true) // first, so nothing below starts it
 		}
-		if dis[sp.Folder] {
+		if dis[sp.Service] {
 			s.setDisabled(true)
 			s.setSpec(sp, 0)
 		} else {
-			// The new spec goes in before the folder is enabled, so a
-			// disabled folder enabled in the same message starts once, with
+			// The new spec goes in before the service is enabled, so a
+			// disabled one enabled in the same message starts once, with
 			// the new spec, and a stopped one is not started with the old.
 			s.setSpec(sp, 0)
 			s.setDisabled(false)
@@ -768,10 +764,10 @@ func (k *keeper) applyDesired(d Desired) {
 			s.setHeld(false) // last, so it starts with the new spec
 		}
 	}
-	for f, s := range k.sups {
-		if !want[f] {
+	for svc, s := range k.sups {
+		if !want[svc] {
 			s.unlist()
-			if !held[f] && k.held[f] {
+			if !held[svc] && k.held[svc] {
 				s.setHeld(false)
 			}
 		}
@@ -797,7 +793,7 @@ func (k *keeper) shutdown() {
 
 // noProcesses notes that nothing of this keeper's runs.
 func (k *keeper) noProcesses() {
-	k.st.Services = map[string]ProcRef{}
+	k.st.Services = map[ipc.Service]ProcRef{}
 	k.st.Warden = nil
 }
 
@@ -867,8 +863,8 @@ func (k *keeper) endProcesses(warden bool) {
 
 // noteState notes a service's state while the services end.
 func (k *keeper) noteState(ev ipc.ServiceProc) {
-	k.procsS[ev.Folder] = ev
+	k.procsS[ev.Service] = ev
 	if ev.State != ipc.StateRunning {
-		delete(k.st.Services, ev.Folder)
+		delete(k.st.Services, ev.Service)
 	}
 }

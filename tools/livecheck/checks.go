@@ -10,12 +10,14 @@ import (
 
 // The words nestbox's own text does not use. A quoted part of a line (text
 // in double quotes, or after "said: ", which is how the program quotes
-// another program's words) and the phrase "machine-readable" are not read.
+// another program's words) is not read, nor are the phrase "machine-readable"
+// and the servers Claude Code itself has: "MCP servers", also where a terminal
+// wraps between the two, and their count beside a key of its settings.
 var (
 	bannedWord  = regexp.MustCompile(`(?i)\b(machines?|servers?)\b`)
 	quotedPart  = regexp.MustCompile(`"[^"]*"|“[^”]*”`)
 	saidPart    = regexp.MustCompile(`(?i)\bsaid: .*$`)
-	allowPhrase = regexp.MustCompile(`(?i)\bmachine-readable\b`)
+	allowPhrase = regexp.MustCompile(`(?i:\bmachine-readable\b)|\bMCP(\s+)servers\b|\b(?:mcp|(?:en|dis)abledMcpjson)Servers +\d+ servers?\b`)
 	escapeCode  = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]|\x1b\\][^\x07]*\x07")
 )
 
@@ -27,11 +29,12 @@ func stripEscapes(s string) string {
 // wordProblems finds the banned words in a command's output.
 func wordProblems(stream, text string) []string {
 	var out []string
-	for i, l := range strings.Split(stripEscapes(text), "\n") {
-		read := allowPhrase.ReplaceAllString(l, "")
+	text = stripEscapes(text)
+	lines := strings.Split(text, "\n")
+	for i, read := range strings.Split(allowPhrase.ReplaceAllString(text, "$1"), "\n") { // $1 keeps a line's end
 		read = saidPart.ReplaceAllString(quotedPart.ReplaceAllString(read, ""), "")
 		if w := bannedWord.FindAllString(read, -1); len(w) > 0 {
-			out = append(out, fmt.Sprintf("%s line %d uses %q: %s", stream, i+1, strings.Join(w, ", "), l))
+			out = append(out, fmt.Sprintf("%s line %d uses %q: %s", stream, i+1, strings.Join(w, ", "), lines[i]))
 		}
 	}
 	return out

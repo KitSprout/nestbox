@@ -9,9 +9,10 @@ package files
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"os"
+
+	"nestbox/internal/claudetext"
 )
 
 // How much of a transcript a title read takes.
@@ -93,22 +94,14 @@ func titleIn(buf []byte) string {
 		} else {
 			buf = nil
 		}
-		if len(line) > titleLineMax || !bytes.Contains(line, []byte(`-title"`)) {
+		if len(line) > titleLineMax {
 			continue
 		}
-		var rec struct {
-			Type        string `json:"type"`
-			CustomTitle string `json:"customTitle"`
-			AITitle     string `json:"aiTitle"`
-		}
-		if json.Unmarshal(line, &rec) != nil {
-			continue
-		}
-		switch {
-		case rec.Type == "custom-title" && rec.CustomTitle != "":
-			custom = rec.CustomTitle
-		case rec.Type == "ai-title" && rec.AITitle != "":
-			ai = rec.AITitle
+		switch t, ok := claudetext.ParseTitle(line); {
+		case ok && t.Given:
+			custom = t.Text
+		case ok:
+			ai = t.Text
 		}
 	}
 	if custom != "" {

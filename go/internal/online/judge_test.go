@@ -7,9 +7,22 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudetext"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+// The beginnings of the debug logs' lines, as Claude Code writes them.
+const (
+	patRegistered    = "[bridge:init] Registered, server environmentId="
+	patServiceFailed = "[bridge:heartbeat] Failed"
+	patAuthFailed    = "Poll: Authentication failed (401)"
+	patWatch         = "[bridge:watch] "
+	patHeartbeat     = "CCRClient: Heartbeat sent"
+	patHeartFailed   = "CCRClient: Heartbeat failed"
+	patNoResponse    = "SSETransport: No response within"
+	patConnError     = "SSETransport: Connection error"
+)
 
 func stamp(at time.Time, level, msg string) string {
 	return at.UTC().Format("2006-01-02T15:04:05.000Z") + " [" + level + "] " + msg + "\n"
@@ -17,7 +30,7 @@ func stamp(at time.Time, level, msg string) string {
 
 func TestTheVerdictFollowsTheOnlineRule(t *testing.T) {
 	t.Parallel()
-	conn := StatusLine{Kind: KindConnected, Text: "Connected · box/a"}
+	conn := claudetext.StatusLine{Kind: claudetext.KindConnected, Text: "Connected · box/a"}
 	now := t0.Add(10 * time.Minute)
 	cases := []struct {
 		name string
@@ -30,9 +43,9 @@ func TestTheVerdictFollowsTheOnlineRule(t *testing.T) {
 			Debug: debugSignals{Readable: true, Registered: true}}, judgement{State: StateOnline, Registered: true}},
 		{"probe failing", inputs{Now: now, Started: t0, Probe: probeFailed, Line: conn, HasLine: true},
 			judgement{State: StateDown, Reason: reasonUnreachable, Registered: true}},
-		{"reconnecting", inputs{Now: now, Started: t0, Probe: probeOK, Line: StatusLine{Kind: KindReconnecting}, HasLine: true,
+		{"reconnecting", inputs{Now: now, Started: t0, Probe: probeOK, Line: claudetext.StatusLine{Kind: claudetext.KindReconnecting}, HasLine: true,
 			Debug: debugSignals{Registered: true}}, judgement{State: StateDown, Reason: reasonUnreachable, Registered: true}},
-		{"gave up", inputs{Now: now, Started: t0, Probe: probeOK, Line: StatusLine{Kind: KindGaveUp}, HasLine: true,
+		{"gave up", inputs{Now: now, Started: t0, Probe: probeOK, Line: claudetext.StatusLine{Kind: claudetext.KindGaveUp}, HasLine: true,
 			Debug: debugSignals{Registered: true}}, judgement{State: StateDown, Reason: reasonUnreachable, Registered: true}},
 		{"a recent failure line", inputs{Now: now, Started: t0, Probe: probeOK, Line: conn, HasLine: true,
 			Debug: debugSignals{LastFailure: now.Add(-time.Minute)}}, judgement{State: StateDown, Reason: reasonUnreachable, Registered: true}},
@@ -98,28 +111,6 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 	}
 }
 
-// How long a Reconnecting line says the service has been disconnected
-// (Claude Code 2.1.345's lines), and lines that say nothing of it.
-func TestTheDisconnectedTimeIsReadFromAReconnectingLine(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		text string
-		want time.Duration
-		ok   bool
-	}{
-		{"Reconnecting · retrying in 36.9s · disconnected 9m 29s", 9*time.Minute + 29*time.Second, true},
-		{"Reconnecting · retrying in 412ms · disconnected 0s", 0, true},
-		{"Reconnecting · retrying in 2.3s · disconnected 1h 2m 3s", time.Hour + 2*time.Minute + 3*time.Second, true},
-		{"Reconnecting · retrying in 2.3s", 0, false},
-		{"Reconnecting · disconnected soon", 0, false},
-	}
-	for _, c := range cases {
-		if d, ok := disconnectedFor(c.text); ok != c.ok || d != c.want {
-			t.Errorf("%q: %s %v, want %s %v", c.text, d, ok, c.want, c.ok)
-		}
-	}
-}
-
 // The debug log's connection state: leaving connected starts the cut, its
 // return to connected ends it; a close followed at once by a reconnect is
 // no cut.
@@ -151,14 +142,14 @@ func TestAConnectedStatusLineWinsOverAFailureLine(t *testing.T) {
 	t.Parallel()
 	now := t0.Add(10 * time.Minute)
 	dbg := debugSignals{LastFailure: now.Add(-time.Minute)}
-	conn := StatusLine{Kind: KindConnected, Text: "Connected · box/a"}
+	conn := claudetext.StatusLine{Kind: claudetext.KindConnected, Text: "Connected · box/a"}
 	if cut, _ := cutOff(inputs{Now: now, Line: conn, HasLine: true, Debug: dbg}); cut {
 		t.Fatal("cut off while the status line says Connected")
 	}
 	if cut, _ := cutOff(inputs{Now: now, Debug: dbg}); !cut {
 		t.Fatal("not cut off by a recent failure line without a status line")
 	}
-	rec := StatusLine{Kind: KindReconnecting, Text: "Reconnecting · retrying in 2.3s"}
+	rec := claudetext.StatusLine{Kind: claudetext.KindReconnecting, Text: "Reconnecting · retrying in 2.3s"}
 	if cut, _ := cutOff(inputs{Now: now, Line: rec, HasLine: true}); !cut {
 		t.Fatal("not cut off by a Reconnecting line")
 	}
@@ -203,5 +194,17 @@ func TestAFailureLineCountsOnlyUntilTheSameThingWorksAgain(t *testing.T) {
 		if !s.LastFailure.Equal(c.want) {
 			t.Errorf("%s: last failure %s, want %s", c.name, s.LastFailure, c.want)
 		}
+	}
+}
+
+// A cause that only a person can fix, told in the service's log; and a change
+// between two states that are not connected, which begins no cut.
+func TestTheServicesLogGivesACauseAndNoCutWithoutAConnection(t *testing.T) {
+	t.Parallel()
+	var s debugSignals
+	scanServiceLog([]byte(stamp(t0, "ERROR", "Error: Workspace not trusted. Please run `claude` first.")+
+		stamp(t0, "DEBUG", patWatch+"backoff -> connecting")), t0, &s)
+	if s.Reason != reasonTrustRefused || !s.CutSince.IsZero() {
+		t.Fatalf("%+v", s)
 	}
 }

@@ -110,7 +110,7 @@ func TestASessionWhoseProcessOrServiceEndedIsIdle(t *testing.T) {
 	}
 	w.sessionProc(701, "cse_b", coretest.Start)
 	w.Signal("web", "cse_b", "UserPromptSubmit", nil)
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 	if w.busy("web") {
 		t.Fatal("a session of a stopped service keeps its folder busy")
@@ -644,15 +644,15 @@ func TestTheSessionsOfADisabledFolderEndWhenItsServiceStops(t *testing.T) {
 	}
 	// A service that stops while its folder is enabled keeps the session
 	// (it is resumed with the service).
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 	if n := len(w.list(false)); n != 1 {
 		t.Fatalf("%d active sessions after a stop, want 1", n)
 	}
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 600, Start: coretest.Start})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 600, Start: coretest.Start})
 	w.Settle()
 	w.SetEnabled("web", false)
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 	if n := len(w.list(false)); n != 0 {
 		t.Fatalf("%d active sessions of a disabled folder whose service stopped, want 0", n)

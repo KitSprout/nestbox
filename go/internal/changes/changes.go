@@ -20,7 +20,7 @@ import (
 	"nestbox/internal/changes/confirmed"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/changes/view"
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
@@ -40,8 +40,8 @@ type Module struct {
 	// status; rebuilt at start from the open settings_rolled_back events,
 	// which are the lasting record.
 	rolledBack map[string]time.Time
-	readHelp   func(ctx context.Context, version string) (claudecli.Help, error)
-	helps      map[string]*claudecli.Help // by Claude Code version
+	readHelp   func(ctx context.Context, version string) (claudetext.Help, error)
+	helps      map[string]*claudetext.Help // by Claude Code version
 	reading    map[string]bool
 }
 
@@ -55,7 +55,7 @@ func WithManagedDir(dir string) Option { return func(m *Module) { m.managed = &d
 // New returns the module.
 func New(opts ...Option) *Module {
 	m := &Module{applies: map[string]apply{}, rolledBack: map[string]time.Time{},
-		helps: map[string]*claudecli.Help{}, reading: map[string]bool{}}
+		helps: map[string]*claudetext.Help{}, reading: map[string]bool{}}
 	for _, o := range opts {
 		o(m)
 	}

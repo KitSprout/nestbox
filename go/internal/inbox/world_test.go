@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -72,7 +72,7 @@ func (w *world) Start(c core.Core) error {
 			if s.Folder == folder {
 				tk := w.talks[s.ID]
 				tk.ID, tk.LocalID, tk.Open = s.ID, s.LocalID, s.Active
-				tk.Idle = w.status[s.ID] == claudecli.SessionIdle
+				tk.Idle = w.status[s.ID] == claudetext.SessionIdle
 				out = append(out, tk)
 			}
 		}
@@ -112,13 +112,13 @@ type opt struct {
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
 	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]core.Talk{}, status: map[string]string{}}
-	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudecli.OpenSession {
-		out := map[string]claudecli.OpenSession{}
+	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudetext.OpenSession {
+		out := map[string]claudetext.OpenSession{}
 		for id, st := range w.status {
-			out[id] = claudecli.OpenSession{ID: id, Status: st, Socket: id}
+			out[id] = claudetext.OpenSession{ID: id, Status: st, Socket: id}
 		}
 		if w.reads++; w.reads > 1 && w.turned != "" {
-			out[w.turned] = claudecli.OpenSession{ID: w.turned, Status: "busy", Socket: w.turned}
+			out[w.turned] = claudetext.OpenSession{ID: w.turned, Status: "busy", Socket: w.turned}
 		}
 		return out
 	}, Send: func(_ context.Context, socket, text string) error {

@@ -7,12 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/fsx"
 )
 
 // interval is how often the folder is read.
@@ -47,7 +47,7 @@ type Request struct {
 
 // Take reads the folder's requests and renames each one taken.
 func Take(_ context.Context, dir string) ([]Request, error) {
-	names, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	names, err := fsx.Match(dir, "*.json")
 	if err != nil {
 		return nil, err
 	}

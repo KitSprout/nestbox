@@ -453,8 +453,8 @@ func (e *env) runs(folder string) string {
 	e.T.Helper()
 	specs, _, _ := e.Keeper.State()
 	for _, s := range e.Keeper.Services() {
-		if s.Folder == folder && s.State == ipc.StateRunning && s.SpecID == specs[folder].SpecID {
-			return pluginVersion(e.Layout.NestboxVersions(), specs[folder].Env)
+		if s.Name == folder && s.State == ipc.StateRunning && s.SpecID == specs[ipc.Folder(folder)].SpecID {
+			return pluginVersion(e.Layout.NestboxVersions(), specs[ipc.Folder(folder)].Env)
 		}
 	}
 	return ""
@@ -1021,13 +1021,13 @@ func TestTheKeeperUpdateWaitsForAJobThatARestartWouldCutEvenWhenEveryFolderIsIdl
 func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.0.0", script("1.0.0")) }})
-	e.Keeper.Refuse = "the keeper is stopping"
+	e.Keeper.Refuse = &ipc.Message{Code: ipc.CodeShuttingDown, Error: "the keeper is stopping"}
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.updateNow()
 	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 1 {
 		t.Fatalf("first ask: %d", n)
 	}
-	e.Keeper.Refuse = ""
+	e.Keeper.Refuse = nil
 	e.Advance(coredecl.ReleaseCheckRetry + time.Minute)
 	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 2 {
 		t.Fatalf("after the retry interval: %d asks", n)

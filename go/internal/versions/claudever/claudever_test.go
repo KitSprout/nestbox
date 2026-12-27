@@ -736,7 +736,7 @@ func TestAStartEndedBySIGKILLChecksTheContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Advance(executableCheckInterval)
-	e.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateExited, Signal: "killed"})
+	e.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateExited, Signal: "killed"})
 	e.Settle()
 	b, _ := os.ReadFile(e.Layout.ClaudeExe(oldV))
 	if string(b) != string(content(oldV)) {
@@ -754,7 +754,7 @@ func TestAnAskedStopBySIGKILLIsNoSignOfDamage(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Advance(executableCheckInterval)
-	e.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateExited, Signal: "killed", Asked: true})
+	e.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateExited, Signal: "killed", Asked: true})
 	e.Settle()
 	if b, _ := os.ReadFile(e.Layout.ClaudeExe(oldV)); string(b) != "junk" {
 		t.Fatalf("repaired after an asked stop: %q", b)
