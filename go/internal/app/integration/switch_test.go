@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -575,7 +576,12 @@ func TestAVersionThatNeedsANewerClaudeCodeGetsItFirst(t *testing.T) {
 	}
 	h.tell("backup.go", "")
 	if !eventually(func() bool { return runs(newVersion) && h.nestboxVersion() == newVersion }) {
-		t.Errorf("no service runs under the new version: %v\n%s", h.running(), h.switchLines())
+		var all []string
+		for _, r := range h.services(h.records) {
+			info, _ := proc.System().Get(r.PID)
+			all = append(all, fmt.Sprintf("%d with the plugin of %s, now %q", r.PID, servicePlugin(r), info.Exe))
+		}
+		t.Errorf("no service runs under the new version; %v run of %q\n%s", h.running(), all, h.logLines("claudever", "core.wait", "service.", "selfupdate", "online", "launch"))
 	}
 	h.waitEntryOnline("online under the new version", isOnline)
 	h.stopSystemService()
