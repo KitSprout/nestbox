@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/plugin"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
@@ -127,7 +128,7 @@ func setupExit(err error) int {
 }
 
 // installForm is the JSON answer of an install.
-func installForm(r setup.Report) cli.InstallForm {
+func installForm(r outcome.Report) cli.InstallForm {
 	text := func(s string) *string {
 		if s == "" {
 			return nil

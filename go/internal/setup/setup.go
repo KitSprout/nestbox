@@ -36,6 +36,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -203,7 +204,7 @@ type state struct {
 	out   io.Writer
 	warn  io.Writer
 
-	report Report
+	report outcome.Report
 
 	// removal are the options of an uninstall, nil for anything else.
 	removal *UninstallOptions
@@ -328,14 +329,14 @@ func steps() []step {
 // ends it with an error that names the step and says to run install again; the
 // steps finished before are recorded and skipped then. The report is filled
 // whether it failed or not.
-func Run(ctx context.Context, cfg Config) (Report, error) {
+func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 	cfg.defaults()
 	st := &state{cfg: cfg, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
-	st.report = Report{Version: cfg.Version}
+	st.report = outcome.Report{Version: cfg.Version}
 	defer st.dropOwn()
 	err := st.install(ctx)
 	if err != nil {
-		if st.report.failed(err); st.report.Log != "" {
+		if st.failed(err); st.report.Log != "" {
 			st.showLog(st.report.Log)
 		}
 	}
@@ -372,7 +373,7 @@ func (st *state) install(ctx context.Context) (err error) {
 	cfg := st.cfg
 	cfg.Log.Info("install.start", "install started", "version", cfg.Version, "data", lay.Data)
 	ended, err := st.changeVersion(ctx)
-	if sw := (*SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || !sw.InPlace && !sw.Half) {
+	if sw := (*outcome.SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || !sw.InPlace && !sw.Half) {
 		return interrupted(steps()[0])
 	}
 	if err != nil || ended {
@@ -412,7 +413,7 @@ func (st *state) install(ctx context.Context) (err error) {
 			if ctx.Err() != nil {
 				return interrupted(s)
 			}
-			if sw := (*SwitchError)(nil); errors.As(err, &sw) {
+			if sw := (*outcome.SwitchError)(nil); errors.As(err, &sw) {
 				return err
 			}
 			return stoppedAt(s, err)
@@ -433,14 +434,14 @@ func (st *state) install(ctx context.Context) (err error) {
 	}()
 	// The result goes to standard output; progress and hint lines to
 	// standard error.
-	end := func(outcome, line string) {
-		st.report.Outcome, st.report.Message = outcome, line
+	end := func(how, line string) {
+		st.report.Outcome, st.report.Message = how, line
 		fmt.Fprintln(st.out, line)
 		fmt.Fprint(st.warn, st.hint)
 	}
 	if !st.ran && said.n == 0 && told.n == 0 {
 		// A rerun that found every step done says so, and how the entry is.
-		end(OutcomeAlreadyInstalled, "nestbox is already installed. "+st.entryLine(ctx))
+		end(outcome.AlreadyInstalled, "nestbox is already installed. "+st.entryLine(ctx))
 		st.wardenSilent()
 		return nil
 	}
@@ -450,23 +451,23 @@ func (st *state) install(ctx context.Context) (err error) {
 		case ctx.Err() != nil:
 			return interrupted(steps()[0])
 		case err != nil:
-			return &SwitchError{From: st.report.From, To: cfg.Version, Stage: switchlog.StageStart, Code: switchlog.CodeStartFailed,
-				Reason: "the warden does not answer: " + err.Error(), InPlace: true, Log: lay.KeeperLog(), err: err}
+			return &outcome.SwitchError{From: st.report.From, To: cfg.Version, Stage: switchlog.StageStart, Code: switchlog.CodeStartFailed,
+				Reason: "the warden does not answer: " + err.Error(), InPlace: true, Log: lay.KeeperLog(), Err: err}
 		case len(left) > 0:
 			st.report.NotOnline = left
-			end(OutcomeInstalled, notOnlineLine(left))
+			end(outcome.Installed, notOnlineLine(left))
 			return nil
 		}
 	}
 	if st.unread != nil || st.switched && !slices.Contains(st.wereOnline, entryShort) {
-		end(OutcomeInstalled, "nestbox is installed. "+st.entryLine(ctx))
+		end(outcome.Installed, "nestbox is installed. "+st.entryLine(ctx))
 		st.wardenSilent()
 		return nil
 	}
 	// The entry starts with no session, so the app shows it only as a folder of
 	// this computer.
 	st.report.Entry = stateOnline
-	end(OutcomeInstalled, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, "+
+	end(outcome.Installed, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, "+
 		filepath.Base(st.cfg.Layout.Entry)+".")
 	if st.firstEntry {
 		runAs := st.runAs

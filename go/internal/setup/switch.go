@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
@@ -115,7 +116,7 @@ func (st *state) changeVersion(ctx context.Context) (ended bool, err error) {
 	if err == nil || !st.leftDown || !st.registered() || st.runs() {
 		return ended, err
 	}
-	var e *SwitchError
+	var e *outcome.SwitchError
 	is := errors.As(err, &e)
 	if is && (e.InPlace || e.Half || e.Runs) || !is && ctx.Err() == nil {
 		return ended, err
@@ -312,7 +313,7 @@ func otherVersion(a, b string) bool {
 
 // refusal is a switch that is refused before anything changed.
 func (st *state) refusal(stage, code string, err error) error {
-	return &SwitchError{From: st.report.From, To: st.cfg.Version, Stage: stage, Code: code, Reason: err.Error(), Runs: st.runs(), err: err}
+	return &outcome.SwitchError{From: st.report.From, To: st.cfg.Version, Stage: stage, Code: code, Reason: err.Error(), Runs: st.runs(), Err: err}
 }
 
 // runs says whether the system service runs, for the sentence of a failure.
@@ -824,8 +825,8 @@ func (st *state) goBack(ctx context.Context, j *switchlog.Journal, code string, 
 	if code == "" {
 		code = switchlog.CodeCutOff
 	}
-	e := &SwitchError{From: j.From, To: j.To, Stage: j.Stage, Code: code, Reason: cause.Error(),
-		Log: st.cfg.Layout.InstallLog(), err: cause}
+	e := &outcome.SwitchError{From: j.From, To: j.To, Stage: j.Stage, Code: code, Reason: cause.Error(),
+		Log: st.cfg.Layout.InstallLog(), Err: cause}
 	st.cfg.Log.Error("switch.failed", logx.Code(cause, code), "the switch failed; the version before stays", "stage", j.Stage)
 	rest := context.WithoutCancel(ctx)
 	if err := st.putBack(rest, j); err != nil {
@@ -878,7 +879,7 @@ func (st *state) putBack(ctx context.Context, j *switchlog.Journal) error {
 
 // inPlace is a failure after which the new version stays in place.
 func (st *state) inPlace(j *switchlog.Journal, code string, err error) error {
-	return &SwitchError{From: j.From, To: j.To, Stage: j.Stage, Code: code, Reason: err.Error(), InPlace: true, Log: st.switchLog(), err: err}
+	return &outcome.SwitchError{From: j.From, To: j.To, Stage: j.Stage, Code: code, Reason: err.Error(), InPlace: true, Log: st.switchLog(), Err: err}
 }
 
 // switchLog is the log of whoever drove the switch.
@@ -924,7 +925,7 @@ func (st *state) handedOn(j *switchlog.Journal) {
 // result prints the last line of an install that ends when it hands the switch
 // on.
 func (st *state) result(j *switchlog.Journal, format string, a ...any) {
-	st.report.Outcome, st.report.Stage = OutcomeInstalled, j.Stage
+	st.report.Outcome, st.report.Stage = outcome.Installed, j.Stage
 	st.report.Message = fmt.Sprintf(format, a...)
 	fmt.Fprintln(st.out, st.report.Message)
 }
@@ -961,7 +962,7 @@ func (st *state) follow(ctx context.Context, id string) error {
 				if st.names(j) {
 					return st.inPlace(j, switchlog.CodeStartFailed, err)
 				}
-				return &SwitchError{From: j.From, To: j.To, Stage: j.Stage, Reason: err.Error(), Log: st.switchLog(), Runs: st.runs(), err: err}
+				return &outcome.SwitchError{From: j.From, To: j.To, Stage: j.Stage, Reason: err.Error(), Log: st.switchLog(), Runs: st.runs(), Err: err}
 			}
 		}
 		if err := clock.Sleep(ctx, st.cfg.Clock, followPoll); err != nil {
@@ -992,7 +993,7 @@ func (st *state) ended(j *switchlog.Journal) error {
 	if reason == "" {
 		reason = r.Code
 	}
-	e := &SwitchError{From: j.From, To: j.To, Stage: r.Stage, Code: r.Code, Reason: reason, Log: st.switchLog()}
+	e := &outcome.SwitchError{From: j.From, To: j.To, Stage: r.Stage, Code: r.Code, Reason: reason, Log: st.switchLog()}
 	if r.Outcome == switchlog.OutcomeFailed && st.names(j) {
 		e.InPlace = true
 		st.dropBefore(j.To)

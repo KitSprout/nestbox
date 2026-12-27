@@ -18,7 +18,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/store"
 )
 
@@ -344,8 +344,8 @@ func TestTheInstallCommandsJSONFormIsItsResultAsOneObject(t *testing.T) {
 	}
 	// An install that ran gives its whole answer, also when it failed, with
 	// the exit code that says how.
-	report := setup.Report{Outcome: setup.OutcomeFailed, Message: "it failed", Version: "1.1.0", From: "1.0.0", Stage: "start",
-		Code: "start_failed", NotOnline: []setup.NotOnline{{Folder: "web", Reason: "exit 1"}}}
+	report := outcome.Report{Outcome: outcome.Failed, Message: "it failed", Version: "1.1.0", From: "1.0.0", Stage: "start",
+		Code: "start_failed", NotOnline: []outcome.NotOnline{{Folder: "web", Reason: "exit 1"}}}
 	var filled, errOut bytes.Buffer
 	code = cli.Run(cli.Env{Decls: programDecls(), Client: &recordingClient{}, Stdout: &filled, Stderr: &errOut, Zone: time.UTC,
 		Host: func() string { return "studio" }, Setup: func(_ string, o cli.SetupOptions) (int, string, error) {
