@@ -42,27 +42,33 @@ type wanted struct {
 	record string
 }
 
-// The reasons of the holds on a background service. The user's choice and
-// nothing else ends them.
+// The reasons of the holds on a background service. The user's choice ends them,
+// or the end of the service: the extension is removed or has none any more.
 const (
 	holdOff        = "off"         // the user turned it off
 	holdNotAllowed = "not_allowed" // its folder gained it, and the user has not allowed it yet
 )
 
 // heldFor is why the background service of x is not to run, and "" when it is.
-// now is what it is held for: an extension that does not read now says nothing
-// of its service, so that stays.
+// now is what it is held for, which stays where the extension does not say: its
+// record does not read, or its manifest does not and nobody has allowed the
+// service. A record that reads says by itself whether the user turned it off.
 func heldFor(x *extension.Installed, now string) string {
 	switch {
+	case x.Dir == "": // the record does not read
+		return now
 	case x.Record.ServiceOff:
 		return holdOff
 	case x.ServiceHeld():
 		return holdNotAllowed
-	case x.Manifest == nil:
+	case x.Manifest == nil && now == holdNotAllowed && !x.Record.ServiceAsked:
 		return now
 	}
 	return ""
 }
+
+// stopAgain is after how long a stop that the keeper did not take is sent again.
+const stopAgain = 30 * time.Second
 
 // services runs the extensions' background services under the keeper,
 // beside the folders' services. It keeps, beside each extension's record,
@@ -166,8 +172,20 @@ func (s *services) hold(holds []core.Hold) {
 	}
 }
 
+// stop ends the run of a service that is held, and asks again while the keeper
+// refuses: a run that goes on is not reported a second time.
 func (s *services) stop(name string) {
-	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Extension(name), Mode: ipc.StopGraceful}, nil)
+	of := ipc.Extension(name)
+	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: of, Mode: ipc.StopGraceful}, func(ack ipc.Message) {
+		if !ack.Refused() {
+			return
+		}
+		s.c.At(s.c.Now().Add(stopAgain), core.Act, "extensions.service_stop_again", func() {
+			if sp, ok := s.c.Facts().Service(of); ok && sp.State == ipc.StateRunning && s.want[name].held != "" {
+				s.stop(name)
+			}
+		})
+	})
 }
 
 // desired is the services' part of the keeper's desired state.

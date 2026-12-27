@@ -632,7 +632,7 @@ func TestTheConversionNamesServicesByKindAndDropsTheVersionsRestarts(t *testing.
 		}
 	}
 	record := filesOf(t, lay)["logs/switch.jsonl"]
-	if n := strings.Count(record, "A restart that waited for a new version is dropped"); n != 2 {
+	if n := strings.Count(record, "A waiting move to another version is dropped"); n != 2 {
 		t.Errorf("%d dropped restarts are recorded:\n%s", n, record)
 	}
 }

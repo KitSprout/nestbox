@@ -241,6 +241,40 @@ func TestAHeldServiceThatRunsIsStopped(t *testing.T) {
 	}
 }
 
+// A service turned off is stopped and nothing else, however long it takes to end:
+// a restart asked for meanwhile would start it again.
+func TestAServiceTurnedOffIsNotAskedToRestartWhileItStops(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	w.Keeper.Lingers = true
+	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
+	w.changed()
+	if n := len(w.Keeper.Sent(ipc.TypeRestart)); n != 0 {
+		t.Errorf("%d restarts were asked for", n)
+	}
+	w.Keeper.EndStopped()
+	w.Settle()
+	if w.Keeper.PIDOf(service) != 0 {
+		t.Error("it runs again")
+	}
+}
+
+// A stop that the keeper did not take is sent again.
+func TestARefusedStopOfAHeldServiceIsSentAgain(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	w.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeStop: {Code: "busy", Error: "not now"}}
+	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
+	if w.Keeper.PIDOf(service) == 0 {
+		t.Fatal("it was stopped all the same")
+	}
+	w.Keeper.Refusals = nil
+	w.Advance(time.Minute)
+	if w.Keeper.PIDOf(service) != 0 {
+		t.Error("it runs on, held")
+	}
+}
+
 // What the extension's folder holds is not known while its manifest does not
 // read: a service held stays held. With the extension the hold goes.
 func TestAHoldOnAServiceEndsByTheUsersChoiceOrWithTheExtension(t *testing.T) {
@@ -262,6 +296,23 @@ func TestAHoldOnAServiceEndsByTheUsersChoiceOrWithTheExtension(t *testing.T) {
 	w.add(extension.Record{ServiceOff: true})
 	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("off")) {
 		t.Errorf("turned off it is held as %v", holds)
+	}
+	// Turned on again: the record says so, whether or not the folder reads.
+	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.away(extension.Record{ServiceAsked: true})
+	if _, _, holds := w.Keeper.State(); len(holds) > 0 || w.Keeper.PIDOf(service) == 0 {
+		t.Errorf("turned on with a manifest that does not read it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
+	}
+	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
+	if err := os.WriteFile(w.Layout.ExtensionRecord("pinger"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Restart()
+	w.Settle()
+	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("off")) || w.Keeper.PIDOf(service) != 0 {
+		t.Errorf("with a record that does not read it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
 	}
 	if err := extension.Remove(w.Layout, "pinger"); err != nil {
 		t.Fatal(err)

@@ -415,6 +415,7 @@ var migrations = []decl.Migration{
 	{Version: 2, SQL: "CREATE TABLE folders_names (short TEXT)"},
 	{Version: 3, SQL: "CREATE TEMP TABLE online_temp (x TEXT); CREATE VIRTUAL TABLE IF NOT EXISTS online_fts USING fts5(x);" +
 		" ALTER TABLE online_runtime RENAME TO online_renamed; CREATE TABLE main.online_schema (x TEXT)"},
+	{Version: 4, SQL: "CREATE TABLE online_again (x TEXT); ALTER TABLE online_again RENAME TO online_renamed; CREATE TABLE online_again (x TEXT)"},
 }
 
 func Declare(d *decl.Decl) {
@@ -600,6 +601,7 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `creates table "online_fts"`, "does not declare it"},
 		{"online.go", `creates table "online_renamed"`, "does not declare it"},
 		{"online.go", `creates table "online_schema"`, "does not declare it"},
+		{"online.go", `creates table "online_again"`, "does not declare it"},
 		{"online.go", `operation "plant_change" has no handler outside the tests`},
 		{"online.go", `operation "not_declared" is used, and is not declared`},
 		{"online.go", `operation "handed_on" is used, and is not declared`},

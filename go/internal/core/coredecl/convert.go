@@ -26,7 +26,7 @@ var convertServices = decl.Converter{Format: store.FormatName, From: 1, Converts
 			return fmt.Errorf("waits: %w", err)
 		}
 		for _, folder := range gone {
-			c.Changed("waits", folder, "A restart that waited for a new version is dropped: the update restarts every service.", false)
+			c.Changed("waits", folder, "A waiting move to another version is dropped: the update restarts every service.", false)
 		}
 		if _, err := c.Tx().Exec(`DELETE FROM waits WHERE module IN ('claudever', 'selfupdate')`); err != nil {
 			return fmt.Errorf("waits: %w", err)

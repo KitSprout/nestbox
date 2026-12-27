@@ -462,17 +462,18 @@ func (s *defScan) migration(e *env, tm *typedModule, p *typedPackage, lit *ast.C
 	}
 	// A table that the migration makes and renames within itself is none
 	// afterwards: a table is rebuilt in this way.
-	passing := map[string]bool{}
-	for _, m := range renamedAway.FindAllStringSubmatch(sql, -1) {
-		passing[m[1]] = true
+	renamedAt := map[string]int{}
+	for _, at := range renamedAway.FindAllStringSubmatchIndex(sql, -1) {
+		renamedAt[sql[at[2]:at[3]]] = at[0]
 	}
-	for _, m := range append(createTable.FindAllStringSubmatch(sql, -1), renameTable.FindAllStringSubmatch(sql, -1)...) {
-		if passing[m[1]] {
+	for _, at := range append(createTable.FindAllStringSubmatchIndex(sql, -1), renameTable.FindAllStringSubmatchIndex(sql, -1)...) {
+		name := sql[at[2]:at[3]]
+		if later, ok := renamedAt[name]; ok && at[0] < later {
 			continue
 		}
 		entry := p.path + "|" + where
-		if !contains(s.created[m[1]], entry) {
-			s.created[m[1]] = append(s.created[m[1]], entry)
+		if !contains(s.created[name], entry) {
+			s.created[name] = append(s.created[name], entry)
 		}
 	}
 }
