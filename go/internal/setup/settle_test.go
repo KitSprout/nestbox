@@ -322,7 +322,7 @@ func unreadable(t *testing.T, env layout.Env, driver *switching.Driver) *host {
 func TestADriverThatDoesNotGetOnIsNotWaitedForWithoutEnd(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
-	m.cfg.StageWait, m.cfg.SettleWait = 300*time.Millisecond, 100*time.Millisecond
+	m.cfg.StageWait, m.cfg.SettleWait = time.Second, 100*time.Millisecond
 	procs := coretest.NewFakeProc()
 	procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
 	m.cfg.Procs = procs
@@ -334,11 +334,11 @@ func TestADriverThatDoesNotGetOnIsNotWaitedForWithoutEnd(t *testing.T) {
 	m.cutOff(switching.StageBackup, nil)
 	began := clock.Real().Now()
 	_, _, _, err := m.settle()
-	want := "the switch was not settled (to 1.1.0, convert): it did not get on within 300ms; nestbox's system service runs now; see ~/.local/share/nestbox/logs/keeper.jsonl"
+	want := "the switch was not settled (to 1.1.0, convert): it did not get on within 1 second; nestbox's system service runs now; see ~/.local/share/nestbox/logs/keeper.jsonl"
 	if !errors.Is(err, ErrNotSettled) || err.Error() != want {
 		t.Errorf("%v", err)
 	}
-	if took := clock.Real().Now().Sub(began); took < 450*time.Millisecond {
+	if took := clock.Real().Now().Sub(began); took < 1150*time.Millisecond {
 		t.Errorf("given up after %v, in the time of the first stage", took)
 	}
 }
