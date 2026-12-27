@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 )
 
 // tagged commits files to the git repository in dir, which it makes when
@@ -77,7 +78,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	repo := filepath.Join(home, "repo")
 	address := "file://" + repo
 	script := "#!/bin/sh\necho \"$NESTBOX_EXT_DIR\" | sed 's,.*/,,'\nls \"$NESTBOX_EXT_DATA\" 2>/dev/null\n"
-	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": script})
+	tagged(t, repo, "1.0.0", map[string]string{manifest.File: fetchedManifest("1.0.0", "", ""), "go": script})
 
 	code, out, errOut := manage(env, []string{"y"}, "extensions", "add", address)
 	if code != 0 || !strings.HasPrefix(out, "fetched 1.0.0\n  Fetched from a repository\n  From:  "+address+", tag v1.0.0\n") ||
@@ -95,7 +96,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(env.Layout.ExtensionData("fetched"), "first"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tagged(t, repo, "1.1.0", map[string]string{extension.File: fetchedManifest("1.1.0", "", "")})
+	tagged(t, repo, "1.1.0", map[string]string{manifest.File: fetchedManifest("1.1.0", "", "")})
 	if code, out, _ := manage(env, nil, "extensions", "update", "fetched"); code != 0 ||
 		out != "fetched was updated from version 1.0.0 to 1.1.0; 'nestbox extensions update fetched --back' goes back.\n" {
 		t.Errorf("update: %d %q", code, out)
@@ -106,7 +107,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 
 	// A new action and a new setting without a value are asked; without a
 	// menu the setting cannot be given.
-	tagged(t, repo, "1.2.0", map[string]string{extension.File: fetchedManifest("1.2.0",
+	tagged(t, repo, "1.2.0", map[string]string{manifest.File: fetchedManifest("1.2.0",
 		`, {"name": "drop", "kind": "action", "brief": "drop", "run": ["sh", "./go"]}`, `{"key": "where", "ask": "Where", "type": "path"}`)})
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "update", "fetched"); code != 1 ||
 		!strings.HasPrefix(errOut, `error: fetched needs a value for "Where", which is given in a menu`) {
@@ -121,7 +122,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 		"'nestbox extensions update fetched --back' goes back.\n") {
 		t.Errorf("update with a menu: %d\n%s", code, out)
 	}
-	x, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "fetched")
+	x, err := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "fetched")
 	if err != nil || x.Record.Version != "1.2.0" || x.Record.Previous != "1.1.0" || x.Record.Settings["where"] != filepath.Join(home, "w") ||
 		!x.Record.Allowed["drop"].All || !x.Record.Allowed["put"].All {
 		t.Errorf("the record: %+v %v", x.Record, err)
@@ -131,7 +132,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	}
 
 	// A version that fails its check is not switched to.
-	tagged(t, repo, "1.3.0", map[string]string{extension.File: fetchedManifest("1.3.1", "", "")})
+	tagged(t, repo, "1.3.0", map[string]string{manifest.File: fetchedManifest("1.3.1", "", "")})
 	if code, _, errOut := manage(env, nil, "extensions", "update", "fetched"); code != 1 ||
 		errOut != "error: fetched stays at version 1.2.0: its manifest says version 1.3.1, its tag v1.3.0\n" {
 		t.Errorf("a version that fails: %d %q", code, errOut)
@@ -165,7 +166,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 		}
 	}
 	// One that runs in place with a manifest that cannot be read says so.
-	if err := os.WriteFile(filepath.Join(env.Layout.Home, "demo", extension.File), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(env.Layout.Home, "demo", manifest.File), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, errOut := manage(env, nil, "extensions", "update", "demo"); code != 1 || out != "" ||
@@ -186,8 +187,8 @@ func TestAnUpdateNeverStepsBackToAnEarlierTag(t *testing.T) {
 	home := env.Layout.Home
 	env.Environ = func() []string { return testGitEnv(home) }
 	repo := filepath.Join(home, "repo")
-	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
-	tagged(t, repo, "1.1.0", map[string]string{extension.File: fetchedManifest("1.1.0", "", "")})
+	tagged(t, repo, "1.0.0", map[string]string{manifest.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
+	tagged(t, repo, "1.1.0", map[string]string{manifest.File: fetchedManifest("1.1.0", "", "")})
 	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+repo); code != 0 {
 		t.Fatalf("add: %d\n%s%s", code, out, errOut)
 	}
@@ -221,8 +222,8 @@ func TestAnExtensionIsAddedByItsNameOnTheList(t *testing.T) {
 	home := env.Layout.Home
 	env.Environ = func() []string { return testGitEnv(home) }
 	repo, other := filepath.Join(home, "repo"), filepath.Join(home, "other")
-	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
-	tagged(t, other, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
+	tagged(t, repo, "1.0.0", map[string]string{manifest.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
+	tagged(t, other, "1.0.0", map[string]string{manifest.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
 
 	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{}})()
 	if code, out, errOut := manage(env, nil, "extensions", "available"); code != 0 || out != "" || errOut != "No extensions listed.\n" {
@@ -252,13 +253,13 @@ func TestAnExtensionIsAddedByItsNameOnTheList(t *testing.T) {
 		!strings.Contains(errOut, `cannot be installed: the list names it "renamed" and its manifest "fetched"`) {
 		t.Errorf("a name the manifest does not have: %d %q", code, errOut)
 	}
-	if _, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "renamed"); err == nil {
+	if _, err := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "renamed"); err == nil {
 		t.Error("the refused extension was installed")
 	}
 	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "fetched"); code != 0 || !strings.Contains(out, "fetched was added") {
 		t.Fatalf("add by name: %d\n%s%s", code, out, errOut)
 	}
-	if x, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "fetched"); err != nil || x.Record.Source.Address != "file://"+repo {
+	if x, err := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "fetched"); err != nil || x.Record.Source.Address != "file://"+repo {
 		t.Errorf("the record: %+v %v", x, err)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 const toolManifest = `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "show things", "commands": [
@@ -45,7 +46,7 @@ func addDemo(t *testing.T, lay layout.Layout) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for name, text := range map[string]string{extension.File: toolManifest, "demo.sh": toolScript} {
+	for name, text := range map[string]string{manifest.File: toolManifest, "demo.sh": toolScript} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -262,13 +263,13 @@ func TestTheSendToolNamesTheExtensionsThatTakeMessages(t *testing.T) {
 	x := func(name string, from extension.Allowed, kinds ...string) *extension.Installed {
 		s := &extension.Sending{From: from}
 		for _, k := range kinds {
-			s.Subscribe = append(s.Subscribe, extension.Take{Kind: k})
+			s.Subscribe = append(s.Subscribe, manifest.Take{Kind: k})
 		}
-		return &extension.Installed{Name: name, Manifest: &extension.Manifest{Brief: "does " + name}, Record: extension.Record{Messages: s}}
+		return &extension.Installed{Name: name, Manifest: &manifest.Manifest{Brief: "does " + name}, Record: extension.Record{Messages: s}}
 	}
 	all := extension.Allowed{All: true}
-	list := []*extension.Installed{x("ci", all, extension.TakesMessage), x("asks", all, extension.TakesReply),
-		x("closed", extension.Allowed{}, extension.TakesMessage), x("chat", extension.Allowed{Folders: []string{"web"}}, extension.TakesMessage),
+	list := []*extension.Installed{x("ci", all, manifest.TakesMessage), x("asks", all, manifest.TakesReply),
+		x("closed", extension.Allowed{}, manifest.TakesMessage), x("chat", extension.Allowed{Folders: []string{"web"}}, manifest.TakesMessage),
 		{Name: "broken"}}
 	if got := receivers(list); got != " Extensions that take messages, as to: extension:ci (does ci); extension:chat (does chat)." {
 		t.Errorf("receivers: %q", got)
@@ -277,8 +278,8 @@ func TestTheSendToolNamesTheExtensionsThatTakeMessages(t *testing.T) {
 		t.Errorf("none: %q", got)
 	}
 	// An inbox extension adds people, and names itself.
-	relay := x("relay", all, extension.TakesMessage, extension.TakesReply)
-	relay.Manifest.Inbox = &extension.Inbox{Kinds: []string{extension.KindPerson}}
+	relay := x("relay", all, manifest.TakesMessage, manifest.TakesReply)
+	relay.Manifest.Inbox = &manifest.Inbox{Kinds: []string{manifest.KindPerson}}
 	relay.Record.Messages.Inbox = relay.Manifest.Inbox
 	if got := receivers([]*extension.Installed{relay}); !strings.Contains(got, "through the inbox extension relay, as to: person:<name>") ||
 		!strings.Contains(got, "inbox_targets") || strings.Contains(got, "extension:relay") {

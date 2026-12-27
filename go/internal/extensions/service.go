@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 )
 
 // updateWait is how long a service stopped for an update stays stopped when
@@ -84,9 +85,9 @@ func newServices(c core.Core) *services {
 // sent when it differs.
 func (s *services) look() {
 	env, known := core.ServiceEnviron(s.c)
-	host := extension.ThisHost(s.c.Version())
+	host := manifest.ThisHost(s.c.Version())
 	if known {
-		host.LookPath = extension.LookPathIn(env)
+		host.LookPath = manifest.LookPathIn(env)
 	}
 	want := map[string]wanted{}
 	for _, x := range extension.List(s.c.Layout(), host) {

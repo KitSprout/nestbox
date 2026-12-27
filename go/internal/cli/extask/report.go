@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"nestbox/internal/cli/menu"
-	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
@@ -12,10 +12,10 @@ const getsReport = "Gets a report of this host"
 
 // ReportText says what an extension that is given the report of the host
 // gets, all of it: what the user agrees to.
-func ReportText(c extension.ReportChoice) string {
+func ReportText(c manifest.ReportChoice) string {
 	often := "every " + textfmt.Span(c.Every)
 	if c.Live {
-		often = "with each reading of the usage (`usage.interval`), at least every " + textfmt.Span(extension.LiveAtLeast) + ","
+		often = "with each reading of the usage (`usage.interval`), at least every " + textfmt.Span(manifest.LiveAtLeast) + ","
 	}
 	return "Gets a report " + often + " and sends it where it likes: this computer's name, system and time " +
 		"zone, an id of this installation, your user name and the versions in use; your accounts with e-mail address, organisation, plan and the end of the sign-in, their usage, " +
@@ -25,7 +25,7 @@ func ReportText(c extension.ReportChoice) string {
 
 // reportRow is the row of what was chosen for the report; none when the
 // extension asks for none.
-func reportRow(m *extension.Manifest, a Answers) [][2]string {
+func reportRow(m *manifest.Manifest, a Answers) [][2]string {
 	if m.Report == nil || a.Report == nil {
 		return nil
 	}
@@ -61,15 +61,15 @@ func (n *asked) report(name string) {
 	case i == 3:
 		now.On = false
 	default:
-		typed, ok := n.Type(menu.Typing{Title: "How often?", About: "At least every " + textfmt.Span(extension.ReportFloor) + "; such as 30m, 6h or 1d.",
+		typed, ok := n.Type(menu.Typing{Title: "How often?", About: "At least every " + textfmt.Span(manifest.ReportFloor) + "; such as 30m, 6h or 1d.",
 			Text: textfmt.Span(now.Every), Hint: "type · Enter done · Esc back", Check: func(t string) string {
-				if _, err := extension.ParseInterval(t); err != nil {
+				if _, err := manifest.ParseInterval(t); err != nil {
 					return strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
 				}
 				return ""
 			}})
 		if ok {
-			now.Every, _ = extension.ParseInterval(typed)
+			now.Every, _ = manifest.ParseInterval(typed)
 			now.On, now.Live = true, false
 		}
 	}

@@ -1,9 +1,7 @@
-// Package extension knows what an extension of nestbox is: a program of its
-// own that adds commands, described by a manifest. It reads and checks the
-// manifest, keeps the record of what is installed, and runs a command the
-// same way for every caller (the command line and the tool process). It asks
-// nothing of the user and needs no warden.
-package extension
+// Package manifest reads and checks the manifest of an extension: a program of
+// its own that adds commands to nestbox. It knows nothing of the extensions
+// that are installed and runs none of them.
+package manifest
 
 import (
 	"bytes"
@@ -915,4 +913,19 @@ func (p *parser) messages(raw json.RawMessage) *Messages {
 		p.bad("messages has neither send, one line that says what the extension sends, nor subscribe, what it takes")
 	}
 	return m
+}
+
+// QueryTimeout ends a query that gives no time of its own.
+const QueryTimeout = 2 * time.Minute
+
+// Limit is how long a command may run: a query its own time or the usual one,
+// another command as long as it takes.
+func (c Command) Limit() time.Duration {
+	switch {
+	case c.Kind != Query:
+		return 0
+	case c.Timeout > 0:
+		return c.Timeout
+	}
+	return QueryTimeout
 }

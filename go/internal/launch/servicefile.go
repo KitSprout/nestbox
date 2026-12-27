@@ -9,8 +9,8 @@ import (
 	"sort"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // fileInput is what a service's settings file is made from. Nothing else
@@ -71,7 +71,7 @@ func allowRules(tools []decl.Tool) []string {
 	}
 	// One rule for the tools of every extension, so that adding one changes no
 	// settings file: whether an action may run, nestbox checks at each call.
-	out = append(out, toolPrefix+extension.ToolPrefix+"*")
+	out = append(out, toolPrefix+manifest.ToolPrefix+"*")
 	sort.Strings(out)
 	return out
 }

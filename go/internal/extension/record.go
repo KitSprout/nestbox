@@ -1,3 +1,7 @@
+// Package extension keeps the record of the extensions that are installed,
+// fetches and prepares them, and runs a command the same way for every caller
+// (the command line and the tool process). What an extension says of itself is
+// read by package manifest. It asks nothing of the user and needs no warden.
 package extension
 
 import (
@@ -12,6 +16,7 @@ import (
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // Kinds of a source.
@@ -61,7 +66,7 @@ type Record struct {
 	Messages *Sending `json:"messages,omitempty"`
 	// Report is what the user chose for the report of the host; nil when the
 	// user was not asked.
-	Report *ReportChoice `json:"report,omitempty"`
+	Report *manifest.ReportChoice `json:"report,omitempty"`
 	// ServiceOff says the user turned its background service off.
 	ServiceOff bool `json:"service_off,omitempty"`
 	// ServiceAsked says the user was asked about its background service, at
@@ -77,11 +82,11 @@ const recordForm = 1
 type Installed struct {
 	Name     string // as it is installed
 	Record   Record
-	Dir      string    // where its manifest and code are
-	Manifest *Manifest // nil when it cannot be read
+	Dir      string             // where its manifest and code are
+	Manifest *manifest.Manifest // nil when it cannot be read
 	// Env is the entry of the manifest's environment its commands run with;
 	// nil when there is none.
-	Env *Environment
+	Env *manifest.Environment
 	// Problem is why none of its commands runs: the record or the manifest
 	// cannot be read, something it needs is missing, or a setting has no
 	// value. Fix is what to do about it, "" when the problem says so.
@@ -106,8 +111,8 @@ var ErrNotInstalled = errors.New("no extension has this name")
 
 // Open reads the installed extension name. The error is ErrNotInstalled or
 // nil: one that is broken is returned with its Problem.
-func Open(lay layout.Layout, h Host, name string) (*Installed, error) {
-	if CheckName(name) != nil {
+func Open(lay layout.Layout, h manifest.Host, name string) (*Installed, error) {
+	if manifest.CheckName(name) != nil {
 		return nil, ErrNotInstalled
 	}
 	b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name))
@@ -133,7 +138,7 @@ func Open(lay layout.Layout, h Host, name string) (*Installed, error) {
 // read from its record alone.
 func AllowedFor(lay layout.Layout, name, command string) Allowed {
 	var r Record
-	if CheckName(name) == nil {
+	if manifest.CheckName(name) == nil {
 		if b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name)); ok && err == nil {
 			_ = json.Unmarshal(b, &r)
 		}
@@ -142,12 +147,12 @@ func AllowedFor(lay layout.Layout, name, command string) Allowed {
 }
 
 // look reads the manifest and finds what keeps the extension from running.
-func (x *Installed) look(h Host) {
+func (x *Installed) look(h manifest.Host) {
 	if _, err := os.Stat(x.Dir); err != nil {
 		x.Problem = fmt.Sprintf("its folder %s is missing", x.Dir)
 		return
 	}
-	m, err := Load(x.Dir, h)
+	m, err := manifest.Load(x.Dir, h)
 	if err != nil {
 		x.Problem = err.Error()
 		return
@@ -159,7 +164,7 @@ func (x *Installed) look(h Host) {
 	}
 	if len(m.Environment) > 0 {
 		if x.Env = m.Prepared(x.Dir, x.Record.Environment); x.Env == nil {
-			x.Problem, x.Fix = EnvMissing, fmt.Sprintf("run 'nestbox extensions update %s'", x.Name)
+			x.Problem, x.Fix = manifest.EnvMissing, fmt.Sprintf("run 'nestbox extensions update %s'", x.Name)
 			return
 		}
 	}
@@ -176,14 +181,14 @@ func (x *Installed) look(h Host) {
 // running, a program that is missing, commands that are turned off, or an
 // item of the inbox or a report it did not take, or a background service
 // that keeps ending, which hold up nothing else.
-func (x *Installed) State(h Host) (state, reason string) {
+func (x *Installed) State(h manifest.Host) (state, reason string) {
 	switch {
 	case x.Problem != "" && x.Fix != "":
 		return "problem", x.Problem + "; " + x.Fix
 	case x.Problem != "":
 		return "problem", x.Problem
 	}
-	r := CheckPrepared(x.Dir, h, x.Record.Environment)
+	r := manifest.CheckPrepared(x.Dir, h, x.Record.Environment)
 	for _, why := range append(r.Problems, r.Warnings...) {
 		return "problem", why
 	}
@@ -210,34 +215,23 @@ func (x *Installed) State(h Host) (state, reason string) {
 // default; false when it has none. A value given that the manifest no longer
 // takes counts as none. A secret's is the path of the file that holds it,
 // false while the file is missing or empty.
-func (x *Installed) Value(s Setting) (string, bool) {
+func (x *Installed) Value(s manifest.Setting) (string, bool) {
 	if s.Secret {
 		path := x.SecretFile(s.Key)
 		info, err := os.Stat(path)
 		return path, err == nil && info.Size() > 0
 	}
-	if v, ok := x.Record.Settings[s.Key]; ok && checkValue(s.Type, s.Choices, v) == nil {
+	if v, ok := x.Record.Settings[s.Key]; ok && s.Check(v) == nil {
 		return v, true
 	}
 	if s.Default != nil {
 		return s.Full(*s.Default, x.lay.Home, x.lay.Home), true
 	}
-	if s.Type == TypeSwitch {
-		return Off, true
+	if s.Type == manifest.TypeSwitch {
+		return manifest.Off, true
 	}
 	return "", false
 }
-
-// Full is a value of the setting as it is kept: a path made whole.
-func (s Setting) Full(value, home, dir string) string {
-	if s.Type == TypePath {
-		return FullPath(value, home, dir)
-	}
-	return value
-}
-
-// Check says why value, as it is typed, is none of the setting's.
-func (s Setting) Check(value string) error { return checkValue(s.Type, s.Choices, value) }
 
 // Save writes the extension's record.
 func Save(lay layout.Layout, name string, r Record) error {
@@ -253,7 +247,7 @@ func Save(lay layout.Layout, name string, r Record) error {
 }
 
 // List reads every installed extension, by name.
-func List(lay layout.Layout, h Host) []*Installed {
+func List(lay layout.Layout, h manifest.Host) []*Installed {
 	entries, err := os.ReadDir(lay.Extensions())
 	if err != nil {
 		return nil
@@ -269,7 +263,7 @@ func List(lay layout.Layout, h Host) []*Installed {
 
 // With is the extension as it would be with the manifest m and the record
 // rec, as for another version.
-func (x *Installed) With(m *Manifest, rec Record) *Installed {
+func (x *Installed) With(m *manifest.Manifest, rec Record) *Installed {
 	y := *x
 	y.Manifest, y.Record, y.Problem, y.Fix, y.Env = m, rec, "", "", m.Env(rec.Environment)
 	return &y
@@ -287,7 +281,7 @@ const KeptSecret = "\x00kept"
 // SaveSecrets writes the secrets among settings, the values given by key,
 // each to a file of its own that only the user can read, and gives the
 // other values. A secret not given, or given as KeptSecret, is not touched.
-func SaveSecrets(lay layout.Layout, name string, m *Manifest, settings map[string]string) (map[string]string, error) {
+func SaveSecrets(lay layout.Layout, name string, m *manifest.Manifest, settings map[string]string) (map[string]string, error) {
 	out := map[string]string{}
 	for k, v := range settings {
 		out[k] = v
@@ -315,7 +309,7 @@ func SaveSecrets(lay layout.Layout, name string, m *Manifest, settings map[strin
 
 // SaveWith writes the extension's record with the manifest m, its secret
 // settings apart (SaveSecrets).
-func SaveWith(lay layout.Layout, name string, rec Record, m *Manifest) error {
+func SaveWith(lay layout.Layout, name string, rec Record, m *manifest.Manifest) error {
 	settings, err := SaveSecrets(lay, name, m, rec.Settings)
 	if err != nil {
 		return err

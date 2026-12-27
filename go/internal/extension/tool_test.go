@@ -1,18 +1,22 @@
 package extension
 
-import "testing"
+import (
+	"testing"
+
+	"nestbox/internal/manifest"
+)
 
 func TestABriefIsCapitalisedWhateverItsFirstLetter(t *testing.T) {
 	for in, want := range map[string]string{"list notes": "List notes", "\u8a18\u9304": "\u8a18\u9304",
 		"\u00e9t\u00e9": "\u00c9t\u00e9", "": ""} {
-		if got := Capital(in); got != want {
+		if got := manifest.Capital(in); got != want {
 			t.Errorf("Capital(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
 
 func TestNullIsNoValueOfAList(t *testing.T) {
-	c := Command{Name: "add", Args: []Arg{{Name: "words", Brief: "text", Many: true}}}
+	c := manifest.Command{Name: "add", Args: []manifest.Arg{{Name: "words", Brief: "text", Many: true}}}
 	if _, args, err := c.FromJSON([]byte(`{"words": ["a", null]}`)); err == nil {
 		t.Errorf("taken as %q", args)
 	}
@@ -22,19 +26,19 @@ func TestNullIsNoValueOfAList(t *testing.T) {
 }
 
 func TestAToolsDescriptionSaysWhichFieldsAreSecondsBytesOrATime(t *testing.T) {
-	cols := func(as ...string) *Output {
-		o := &Output{}
+	cols := func(as ...string) *manifest.Output {
+		o := &manifest.Output{}
 		for i, a := range as {
-			o.Columns = append(o.Columns, Column{Field: string(rune('a' + i)), As: a})
+			o.Columns = append(o.Columns, manifest.Column{Field: string(rune('a' + i)), As: a})
 		}
 		return o
 	}
-	x := &Installed{Name: "demo", Manifest: &Manifest{Brief: "show things", Commands: []Command{
-		{Name: "none", Kind: Query, Brief: "list them", Output: cols(AsText, AsNumber)},
-		{Name: "one", Kind: Query, Brief: "list them", Help: "More.", Output: cols(AsText, AsSeconds)},
-		{Name: "open", Kind: Query, Brief: "list them", Help: "More", Output: cols(AsSeconds)},
-		{Name: "three", Kind: Query, Brief: "list them", Output: cols(AsBytes, AsSeconds, AsText, AsTime)},
-		{Name: "text", Kind: Action, Brief: "do it"},
+	x := &Installed{Name: "demo", Manifest: &manifest.Manifest{Brief: "show things", Commands: []manifest.Command{
+		{Name: "none", Kind: manifest.Query, Brief: "list them", Output: cols(manifest.AsText, manifest.AsNumber)},
+		{Name: "one", Kind: manifest.Query, Brief: "list them", Help: "More.", Output: cols(manifest.AsText, manifest.AsSeconds)},
+		{Name: "open", Kind: manifest.Query, Brief: "list them", Help: "More", Output: cols(manifest.AsSeconds)},
+		{Name: "three", Kind: manifest.Query, Brief: "list them", Output: cols(manifest.AsBytes, manifest.AsSeconds, manifest.AsText, manifest.AsTime)},
+		{Name: "text", Kind: manifest.Action, Brief: "do it"},
 	}}}
 	want := []string{
 		"List them (demo: show things).",

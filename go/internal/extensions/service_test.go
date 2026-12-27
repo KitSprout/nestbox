@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
 	"nestbox/internal/ipc"
+	"nestbox/internal/manifest"
 )
 
 // world gives the folders' services an environment, as the modules that
@@ -55,7 +56,7 @@ func (w *world) add(rec extension.Record) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, extension.File), []byte(`{"interface": 1, "name": "pinger", "version": "1.0.0",
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"interface": 1, "name": "pinger", "version": "1.0.0",
 		"brief": "b", "settings": [{"key": "server", "ask": "Server", "default": "one"}],
 		"service": {"run": ["sh", "./run.sh", "--quiet"]}}`), 0o600); err != nil {
 		w.t.Fatal(err)
@@ -77,7 +78,7 @@ func (w *world) changed() {
 
 func (w *world) listed() extension.Listed {
 	w.t.Helper()
-	for _, e := range extension.ListAll(w.Layout, extension.ThisHost("1.0.0")).Extensions {
+	for _, e := range extension.ListAll(w.Layout, manifest.ThisHost("1.0.0")).Extensions {
 		if e.Name == "pinger" {
 			return e
 		}

@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 	"nestbox/internal/switchlog"
 )
 
@@ -33,7 +35,7 @@ func TestNoStepWritesARecordOnceASwitchSavesTheData(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	m, err := Parse([]byte(withEnv(`[{"name": "plain"}]`)), "0.3.0")
+	m, err := manifest.Parse([]byte(extdir.WithEnv(`[{"name": "plain"}]`)), "0.3.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +50,7 @@ func TestNoStepWritesARecordOnceASwitchSavesTheData(t *testing.T) {
 		}
 		return &Fetched{Version: "1.1.0", Dir: dir}
 	}
-	s := Steps{Lay: lay, Clock: clock.Real(), Host: ThisHost("0.3.0"), Out: &strings.Builder{}}
+	s := Steps{Lay: lay, Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{}}
 	s.BeforeData = func(string) error { converting(t, lay); return nil }
 	under := func(what string, err error) {
 		t.Helper()

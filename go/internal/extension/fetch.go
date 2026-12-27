@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // versionTag is the form of a tag that names a version.
@@ -210,10 +211,10 @@ func later(a, b [3]int) bool {
 	return false
 }
 
-// Check checks what was fetched as Check does, and that its manifest names
+// Check checks what was fetched as manifest.Check does, and that its manifest names
 // the version its tag does.
-func (f Fetched) Check(h Host) Report {
-	r := Check(f.Dir, h)
+func (f Fetched) Check(h manifest.Host) manifest.Report {
+	r := manifest.Check(f.Dir, h)
 	if r.Manifest != nil && r.Manifest.Version != f.Version {
 		r.Problems = append(r.Problems, fmt.Sprintf("its manifest says version %s, its tag v%s", r.Manifest.Version, f.Version))
 	}
@@ -223,7 +224,7 @@ func (f Fetched) Check(h Host) Report {
 // Get fetches a version of the extension at address, the highest when
 // version is "", and checks it; nil, with the reason in the report, when it
 // cannot be fetched.
-func (g Git) Get(lay layout.Layout, address, version string, h Host) (*Fetched, Report) {
+func (g Git) Get(lay layout.Layout, address, version string, h manifest.Host) (*Fetched, manifest.Report) {
 	// Ctrl+C or a stalled remote ends git and what it fetched, not nestbox
 	// alone, which would leave them behind.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -244,7 +245,7 @@ func (g Git) Get(lay layout.Layout, address, version string, h Host) (*Fetched, 
 	}
 	if err != nil { // git may name the address, token and all
 		why := strings.ReplaceAll(err.Error(), address, Source{Kind: FromGit, Address: address}.Shown())
-		return nil, Report{Problems: []string{why}}
+		return nil, manifest.Report{Problems: []string{why}}
 	}
 	return &f, f.Check(h)
 }

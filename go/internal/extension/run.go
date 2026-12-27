@@ -16,12 +16,11 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/proc"
 )
 
 const (
-	// QueryTimeout ends a query that gives no time of its own.
-	QueryTimeout = 2 * time.Minute
 	// StopGrace is how long a program that is asked to end may take.
 	StopGrace = 5 * time.Second
 	// outputMax bounds what is kept of a program's output.
@@ -47,8 +46,8 @@ const (
 // Run is one run of an installed extension's command.
 type Run struct {
 	Ext     *Installed
-	Command Command
-	Values  Values
+	Command manifest.Command
+	Values  manifest.Values
 	Caller  string // ByUser, BySession or ByNestbox
 	// Item are the variables that tell of the item it is run for, by their
 	// names after NESTBOX_EXT_ITEM_.
@@ -84,18 +83,6 @@ type Result struct {
 	TimedOut, Stopped bool
 }
 
-// Limit is how long a command may run: a query its own time or the usual one,
-// another command as long as it takes.
-func (c Command) Limit() time.Duration {
-	switch {
-	case c.Kind != Query:
-		return 0
-	case c.Timeout > 0:
-		return c.Timeout
-	}
-	return QueryTimeout
-}
-
 // Args is the command line of the run: the program, its first words, the
 // options and, after --, the arguments. A program without a path is found in
 // the environment's path first.
@@ -104,7 +91,7 @@ func (r Run) Args() []string {
 	for i, w := range r.Command.Run {
 		if strings.HasPrefix(w, "./") {
 			w = filepath.Join(r.Ext.Dir, w)
-		} else if p := inDirs(w, r.Ext.Env.Dirs(r.Ext.Dir)); i == 0 && !strings.Contains(w, "/") && p != "" {
+		} else if p := manifest.InDirs(w, r.Ext.Env.Dirs(r.Ext.Dir)); i == 0 && !strings.Contains(w, "/") && p != "" {
 			w = p
 		}
 		out = append(out, w)
@@ -112,8 +99,8 @@ func (r Run) Args() []string {
 	for _, f := range r.Command.Flags {
 		v, ok := r.Values.Flags[f.Name]
 		switch {
-		case !ok || f.Type == TypeSwitch && v != On:
-		case f.Type == TypeSwitch:
+		case !ok || f.Type == manifest.TypeSwitch && v != manifest.On:
+		case f.Type == manifest.TypeSwitch:
 			out = append(out, "--"+f.Name)
 		default:
 			out = append(out, "--"+f.Name, v)
@@ -212,7 +199,7 @@ func (r Run) Do(ctx context.Context) (Result, error) {
 	if err := fsx.EnsureDir(r.Ext.lay.ExtensionData(r.Ext.Name)); err != nil {
 		return Result{Code: 1}, err
 	}
-	if slices.ContainsFunc(r.Ext.Manifest.Settings, func(s Setting) bool { return s.Secret }) {
+	if slices.ContainsFunc(r.Ext.Manifest.Settings, func(s manifest.Setting) bool { return s.Secret }) {
 		if err := fsx.EnsureDir(r.Ext.lay.ExtensionSecrets(r.Ext.Name)); err != nil {
 			return Result{Code: 1}, err
 		}

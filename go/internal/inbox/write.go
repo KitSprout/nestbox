@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
 
@@ -427,7 +428,7 @@ func (m *Module) closeFullIfRoom() {
 func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	sender := form.FromText(Message{Source: d.Source})
 	target := strings.TrimSpace(d.To)
-	_, _, person := extension.PersonOf(target)
+	_, _, person := manifest.PersonOf(target)
 	if _, ext := extension.Named(target); target != "" && !ext && !person && !strings.Contains(target, "/") && target != m.c.Host() {
 		// A folder's short name is written as its address on this host.
 		target = m.c.Host() + "/" + target

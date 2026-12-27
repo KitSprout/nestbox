@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 )
 
 // taker installs an extension whose program is the shell script body, run for
@@ -23,9 +24,9 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	const manifest = `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [
+	const manifestText = `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [
 		{"kind": "reply", "run": ["./take.sh"]}, {"kind": "message", "label": "deploy", "run": ["sh", "./take.sh", "deploy"]}]}}`
-	for name, text := range map[string]string{extension.File: manifest, "take.sh": "#!/bin/sh\n" + body} {
+	for name, text := range map[string]string{manifest.File: manifestText, "take.sh": "#!/bin/sh\n" + body} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -38,8 +39,8 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 }
 
 func reply() Task {
-	return Task{ID: "msg-1", Extension: "ci", Kind: extension.TakesReply, Senders: []string{"web"},
-		Form: Form{Schema: FormSchema, ID: "msg-1", Kind: extension.TakesReply, At: start, Text: "use 'main'\n$HOME", From: "box/web/3",
+	return Task{ID: "msg-1", Extension: "ci", Kind: manifest.TakesReply, Senders: []string{"web"},
+		Form: Form{Schema: FormSchema, ID: "msg-1", Kind: manifest.TakesReply, At: start, Text: "use 'main'\n$HOME", From: "box/web/3",
 			To: "extension:ci", ReplyTo: "msg-0", SourceMsgID: "run-41"}}
 }
 
@@ -68,7 +69,7 @@ echo "$1" > arg`)
 	}
 	// A program without a path is found in the environment's PATH, and the entry's words are given.
 	task := reply()
-	task.Kind, task.Labels = extension.TakesMessage, []string{"deploy"}
+	task.Kind, task.Labels = manifest.TakesMessage, []string{"deploy"}
 	if o := run(context.Background(), task, env); o.End != extension.Done || read("arg") != "deploy\n" {
 		t.Fatalf("the other entry: %+v", o)
 	}
@@ -99,8 +100,8 @@ func TestTheEndOfAProgramSaysWhetherItsItemIsTriedAgain(t *testing.T) {
 func TestAnItemWaitsWhileItsExtensionCannotRunAndIsDeclinedOnceItTakesNoSuchThing(t *testing.T) {
 	lay, run, env := taker(t, "exit 0")
 	dir := filepath.Join(lay.Home, "ci")
-	manifest := filepath.Join(dir, extension.File)
-	good, err := os.ReadFile(manifest)
+	path := filepath.Join(dir, manifest.File)
+	good, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +121,7 @@ func TestAnItemWaitsWhileItsExtensionCannotRunAndIsDeclinedOnceItTakesNoSuchThin
 		t.Errorf("the program missing: %+v", o)
 	}
 	for text, want := range map[string]extension.End{"{": extension.Later, strings.Replace(string(good), `"reply"`, `"status"`, 1): extension.Refused} {
-		if err := os.WriteFile(manifest, []byte(text), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if o := try(); o.End != want {

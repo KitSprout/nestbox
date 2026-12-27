@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/reports"
 )
 
@@ -119,15 +120,15 @@ func (w *world) choose(name string, on bool, every time.Duration) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, extension.File), []byte(`{"interface": 1, "name": "`+name+`", "version": "1.0.0", "brief": "b",
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"interface": 1, "name": "`+name+`", "version": "1.0.0", "brief": "b",
 		"report": {"every": "1h", "run": ["sh"]}}`), 0o600); err != nil {
 		w.t.Fatal(err)
 	}
-	var old *extension.ReportChoice
-	if x, err := extension.Open(w.Layout, extension.ThisHost("0.4.0"), name); err == nil {
+	var old *manifest.ReportChoice
+	if x, err := extension.Open(w.Layout, manifest.ThisHost("0.4.0"), name); err == nil {
 		old = x.Record.Report
 	}
-	c := extension.ReportChoice{On: on, Live: w.live, Every: every}.After(old, w.Clock.Now())
+	c := manifest.ReportChoice{On: on, Live: w.live, Every: every}.After(old, w.Clock.Now())
 	if err := extension.Save(w.Layout, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}, Report: &c}); err != nil {
 		w.t.Fatal(err)
 	}
@@ -171,7 +172,7 @@ func (w *world) last(name string) reportdoc.Report {
 
 func (w *world) note(name string) extension.ListedReport {
 	w.t.Helper()
-	for _, x := range extension.ListAll(w.Layout, extension.ThisHost("0.4.0")).Extensions {
+	for _, x := range extension.ListAll(w.Layout, manifest.ThisHost("0.4.0")).Extensions {
 		if x.Name == name {
 			return *x.Report
 		}
@@ -182,7 +183,7 @@ func (w *world) note(name string) extension.ListedReport {
 
 func (w *world) state(name string) string {
 	w.t.Helper()
-	for _, x := range extension.ListAll(w.Layout, extension.ThisHost("0.4.0")).Extensions {
+	for _, x := range extension.ListAll(w.Layout, manifest.ThisHost("0.4.0")).Extensions {
 		if x.Name == name {
 			return x.State + " " + x.Reason
 		}

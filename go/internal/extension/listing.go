@@ -1,6 +1,9 @@
 package extension
 
-import "nestbox/internal/layout"
+import (
+	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
+)
 
 // Listing is the answer of nestbox extensions --json: what another program
 // needs to show the extensions and to run their queries.
@@ -21,7 +24,7 @@ type Listed struct {
 	Settings    []SettingValue  `json:"settings" doc:"its settings"`
 	Commands    []ListedCommand `json:"commands" doc:"its commands"`
 	Messages    *ListedMessages `json:"messages" doc:"what it does with messages; null when it has none"`
-	Inbox       *Inbox          `json:"inbox" doc:"for an inbox extension, which carries messages to people elsewhere: kinds, the kinds of target (person); max_text_kb, its own limit of a message's text; sender, the fields of a sender it fills in; null for any other"`
+	Inbox       *manifest.Inbox `json:"inbox" doc:"for an inbox extension, which carries messages to people elsewhere: kinds, the kinds of target (person); max_text_kb, its own limit of a message's text; sender, the fields of a sender it fills in; null for any other"`
 	Report      *ListedReport   `json:"report" doc:"the report of this host it is given; null when it asks for none"`
 	Service     *ListedService  `json:"service" doc:"its background service; null when it has none"`
 }
@@ -50,15 +53,15 @@ type SettingValue struct {
 
 // ListedCommand is one command as its manifest declares it.
 type ListedCommand struct {
-	Name     string  `json:"name" doc:"its words after the extension's name"`
-	Kind     string  `json:"kind" doc:"query (reads), action (does something) or change (changes the extension itself); null when this version cannot read it" is:"text or null"`
-	Brief    string  `json:"brief" doc:"what it does, in one line"`
-	Help     string  `json:"help" doc:"more about it; null when there is none" is:"text or null"`
-	Disabled string  `json:"disabled" doc:"why this version of nestbox does not run it; null when it does" is:"text or null"`
-	Args     []Arg   `json:"args" doc:"its arguments, in order"`
-	Flags    []Flag  `json:"flags" doc:"its options"`
-	Output   *Output `json:"output" doc:"the form of its rows, for a command that gives rows"`
-	Sessions *InUse  `json:"sessions" doc:"for an action, which sessions the user lets run it"`
+	Name     string           `json:"name" doc:"its words after the extension's name"`
+	Kind     string           `json:"kind" doc:"query (reads), action (does something) or change (changes the extension itself); null when this version cannot read it" is:"text or null"`
+	Brief    string           `json:"brief" doc:"what it does, in one line"`
+	Help     string           `json:"help" doc:"more about it; null when there is none" is:"text or null"`
+	Disabled string           `json:"disabled" doc:"why this version of nestbox does not run it; null when it does" is:"text or null"`
+	Args     []manifest.Arg   `json:"args" doc:"its arguments, in order"`
+	Flags    []manifest.Flag  `json:"flags" doc:"its options"`
+	Output   *manifest.Output `json:"output" doc:"the form of its rows, for a command that gives rows"`
+	Sessions *InUse           `json:"sessions" doc:"for an action, which sessions the user lets run it"`
 }
 
 // InUse is what the user allowed sessions to run, as another program reads it.
@@ -69,7 +72,7 @@ type InUse struct {
 }
 
 // ListAll is the listing of every installed extension.
-func ListAll(lay layout.Layout, h Host) Listing {
+func ListAll(lay layout.Layout, h manifest.Host) Listing {
 	l := Listing{Extensions: []Listed{}}
 	for _, x := range List(lay, h) {
 		l.Extensions = append(l.Extensions, x.listed(h))
@@ -77,7 +80,7 @@ func ListAll(lay layout.Layout, h Host) Listing {
 	return l
 }
 
-func (x *Installed) listed(h Host) Listed {
+func (x *Installed) listed(h manifest.Host) Listed {
 	e := Listed{Name: x.Name, Source: x.Record.Source.Shown(), InPlace: x.Record.Source.Kind == FromFolder,
 		Settings: []SettingValue{}, Commands: []ListedCommand{}}
 	e.State, e.Reason = x.State(h)
@@ -101,14 +104,14 @@ func (x *Installed) listed(h Host) Listed {
 		s := x.Record.Sending()
 		e.Messages = &ListedMessages{Send: x.Manifest.Messages.Send, Folders: append([]string{}, s.Folders...),
 			Handling: s.Handling, Task: s.Task}
-		if Takes(x.Manifest.Messages.Subscribe, TakesMessage) && (s.From.All || len(s.From.Folders) > 0) {
+		if manifest.Takes(x.Manifest.Messages.Subscribe, manifest.TakesMessage) && (s.From.All || len(s.From.Folders) > 0) {
 			e.Messages.From = &InFrom{All: s.From.All, Folders: append([]string{}, s.From.Folders...)}
 		}
 	}
 	for _, c := range x.Manifest.Commands {
 		lc := ListedCommand{Name: c.Name, Kind: c.Kind, Brief: c.Brief, Help: c.Help, Disabled: c.Disabled,
 			Args: c.Args, Flags: c.Flags, Output: c.Output}
-		if c.Kind == Action && c.Disabled == "" {
+		if c.Kind == manifest.Action && c.Disabled == "" {
 			a := x.Record.Allowed[c.Name]
 			lc.Sessions = &InUse{All: a.All, Folders: append([]string{}, a.Folders...), ByHand: a.ByHand}
 		}

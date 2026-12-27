@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
 
@@ -36,7 +37,7 @@ func namesOf(s Source) []string {
 // A reply to a message of its own is always let through, and kept as done
 // where it takes none.
 func forExtension(tx *store.Tx, d *Draft, name string, s extension.Sending) (taken bool, refusal *Refusal) {
-	_, matches := extension.TakeFor(s.Subscribe, d.Kind, namesOf(d.Source), d.Labels)
+	_, matches := manifest.TakeFor(s.Subscribe, d.Kind, namesOf(d.Source), d.Labels)
 	if d.Kind == KindReply {
 		if orig, err := get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourceExtension && orig.Source.ID == name {
 			return matches, nil
@@ -46,13 +47,13 @@ func forExtension(tx *store.Tx, d *Draft, name string, s extension.Sending) (tak
 		return false, &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf(format, a...)}
 	}
 	switch {
-	case d.Kind != KindMessage || !extension.Takes(s.Subscribe, KindMessage):
+	case d.Kind != KindMessage || !manifest.Takes(s.Subscribe, KindMessage):
 		return no("Extension %s takes no messages; a session can only reply to a message the extension sent.", name)
 	case d.Source.Type != SourceSession || !s.From.In(d.Source.Folder):
 		return no("Sessions of %s may not send to extension %s; run 'nestbox extensions set %s' in a terminal to allow it.",
 			orNone(d.Source.Folder), name, name)
 	case !matches:
-		return no("Extension %s takes only %s; nothing was sent.", name, extension.What(s.Subscribe))
+		return no("Extension %s takes only %s; nothing was sent.", name, manifest.What(s.Subscribe))
 	}
 	return true, nil
 }
@@ -74,7 +75,7 @@ func (m *Module) tellEnded(tx *store.Tx, r record) error {
 		return nil
 	}
 	s, ok := extension.SendingOf(m.c.Layout(), r.Source.ID)
-	if !ok || !extension.Takes(s.Subscribe, KindStatus) {
+	if !ok || !manifest.Takes(s.Subscribe, KindStatus) {
 		return nil
 	}
 	linked, err := query(tx, "m.reply_to = ?", r.ID)

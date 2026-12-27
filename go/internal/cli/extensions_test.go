@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
@@ -53,13 +54,13 @@ func runExtension(t *testing.T, home string, args ...string) (code int, out, err
 }
 
 // writeExtension writes an extension in a folder of home.
-func writeExtension(t *testing.T, home, folder, manifest string, files map[string]string) {
+func writeExtension(t *testing.T, home, folder, manifestText string, files map[string]string) {
 	t.Helper()
 	dir := filepath.Join(home, folder)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, extension.File), []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(manifestText), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for name, text := range files {
@@ -187,7 +188,7 @@ asks was added; run 'nestbox help asks' to see its commands.
 	if _, out, _ := runDemo(env, "asks", "put"); out != home+"/my things 8080 1 a\n" {
 		t.Errorf("the settings reach the program as %q", out)
 	}
-	x, err := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "asks")
+	x, err := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "asks")
 	if err != nil || !x.Record.Allowed["put"].In("docs") || x.Record.Allowed["put"].In("entry") || x.Record.Allowed["put"].ByHand ||
 		!x.Record.Allowed["drop"].All || !x.Record.Allowed["drop"].ByHand {
 		t.Errorf("allowed: %+v %v", x.Record.Allowed, err)
@@ -203,7 +204,7 @@ asks was added; run 'nestbox help asks' to see its commands.
 	if _, out, _ := runDemo(env, "asks", "put"); out != home+"/my things 8080 1 none\n" {
 		t.Errorf("after set the settings reach the program as %q", out)
 	}
-	x, _ = extension.Open(env.Layout, extension.ThisHost("0.3.0"), "asks")
+	x, _ = extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "asks")
 	if !x.Record.Allowed["put"].In("web") || x.Record.Allowed["drop"].All || x.Record.Allowed["drop"].ByHand {
 		t.Errorf("after set allowed: %+v", x.Record.Allowed)
 	}
@@ -405,13 +406,13 @@ func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 		!strings.Contains(out, "Runs its background service") {
 		t.Errorf("set: %d\n%s", code, out)
 	}
-	if x, _ := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "pinger"); !x.ServiceHeld() {
+	if x, _ := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "pinger"); !x.ServiceHeld() {
 		t.Fatal("cancelled, it is allowed")
 	}
 	if code, out, _ := inMenu(env, enter+up+enter+down+enter, "extensions", "set", "pinger"); code != 0 || !strings.HasSuffix(out, "pinger was changed.\n") {
 		t.Errorf("allowed: %d\n%s", code, out)
 	}
-	if x, _ := extension.Open(env.Layout, extension.ThisHost("0.3.0"), "pinger"); x.ServiceHeld() || x.Record.ServiceOff {
+	if x, _ := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "pinger"); x.ServiceHeld() || x.Record.ServiceOff {
 		t.Errorf("after yes: %+v", x.Record)
 	}
 }

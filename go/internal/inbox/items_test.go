@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/manifest"
 )
 
 // takes installs an extension that takes what kinds name, from the sessions
@@ -27,7 +28,7 @@ func (w *world) takes(name string, kinds []string, from ...string) string {
 	s := extension.Sending{Credential: hash, Folders: []string{"notes", "web"}, From: extension.Allowed{All: len(from) == 0, Folders: from}}
 	for _, k := range kinds {
 		kind, label, _ := strings.Cut(k, ":")
-		t := extension.Take{Kind: kind, Run: []string{"./take.sh"}}
+		t := manifest.Take{Kind: kind, Run: []string{"./take.sh"}}
 		if label != "" {
 			t.Label = []string{label}
 		}

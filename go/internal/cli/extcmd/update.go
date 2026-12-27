@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
@@ -31,7 +32,7 @@ func stopService(r *console.Run) func(name string) error {
 // fetch gets a version of the extension at address, the highest when
 // version is "", and checks it; nil, with the reason in the report, when it
 // cannot be fetched.
-func fetch(r *console.Run, address, version string) (*extension.Fetched, extension.Report) {
+func fetch(r *console.Run, address, version string) (*extension.Fetched, manifest.Report) {
 	return extension.Git{Env: r.Env.Environ(), Clock: r.Env.Clock}.Get(r.Env.Layout, address, version, checkHost(r))
 }
 
@@ -134,7 +135,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		}
 		if m := x.Manifest.Messages; m != nil {
 			s := x.Record.Sending()
-			if x.Record.Messages == nil || extension.Takes(m.Subscribe, extension.TakesMessage) && !s.From.All && len(s.From.Folders) == 0 ||
+			if x.Record.Messages == nil || manifest.Takes(m.Subscribe, manifest.TakesMessage) && !s.From.All && len(s.From.Folders) == 0 ||
 				m.Send != "" && len(s.Folders) == 0 {
 				said += fmt.Sprintf("; run 'nestbox extensions set %s' to choose where its messages go and who may send to it", name)
 			}
@@ -154,19 +155,19 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		return prepareAgain(r, x, said)
 	}
 	from, to := x.Record.Version, x.Record.Previous
-	var rep extension.Report
+	var rep manifest.Report
 	var f *extension.Fetched
 	switch {
 	case back && to == "":
 		return "", failure("%s has no previous version to go back to", name)
 	case back: // it was prepared, and is not prepared again
-		rep = extension.CheckPrepared(r.Env.Layout.ExtensionVersion(name, to), checkHost(r), x.Record.PreviousEnvironment)
+		rep = manifest.CheckPrepared(r.Env.Layout.ExtensionVersion(name, to), checkHost(r), x.Record.PreviousEnvironment)
 	default:
 		if f, rep = fetch(r, x.Record.Source.Address, ""); f != nil {
 			defer f.Discard()
 			to = f.Version
 		}
-		if f != nil && to == from && x.Problem == extension.EnvMissing && x.Manifest != nil {
+		if f != nil && to == from && x.Problem == manifest.EnvMissing && x.Manifest != nil {
 			if x.Record.Messages != nil || x.Record.Report != nil || x.Manifest.Service != nil {
 				defer told(r, name, x.Manifest.Service != nil)
 			}
@@ -255,7 +256,7 @@ func prepareAgain(r *console.Run, x *extension.Installed, said string) (string, 
 // setting without a value that the record does not know, or sends or takes
 // messages it did not; in is where its messages come in now. false:
 // cancelled.
-func askNew(r *console.Run, x *extension.Installed, m *extension.Manifest, version string, in extension.DeliveryReply) (extension.Record, extask.Answers, bool, *api.Error) {
+func askNew(r *console.Run, x *extension.Installed, m *manifest.Manifest, version string, in extension.DeliveryReply) (extension.Record, extask.Answers, bool, *api.Error) {
 	rec, y, now, missing, asks := extask.Carry(x, m)
 	if !asks {
 		return rec, now, true, nil

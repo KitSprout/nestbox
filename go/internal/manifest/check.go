@@ -1,4 +1,4 @@
-package extension
+package manifest
 
 import (
 	"errors"
@@ -78,7 +78,7 @@ func Check(dir string, h Host) Report {
 		}
 	}
 	if len(m.Environment) == 0 {
-		r.Problems = append(r.Problems, m.targets(dir, h, nil)...)
+		r.Problems = append(r.Problems, m.Targets(dir, h, nil)...)
 		return r
 	}
 	var why []string
@@ -89,7 +89,7 @@ func Check(dir string, h Host) Report {
 			continue
 		}
 		if len(e.Setup) == 0 {
-			if t := m.targets(dir, h, e.Dirs(dir)); len(t) > 0 {
+			if t := m.Targets(dir, h, e.Dirs(dir)); len(t) > 0 {
 				why = append(why, e.Name+": "+t[0])
 				continue
 			}
@@ -117,7 +117,7 @@ func CheckPrepared(dir string, h Host, env string) Report {
 		}
 		dirs = r.Environment.Dirs(dir)
 	}
-	r.Problems = append(r.Problems, r.Manifest.targets(dir, h, dirs)...)
+	r.Problems = append(r.Problems, r.Manifest.Targets(dir, h, dirs)...)
 	return r
 }
 
@@ -186,15 +186,15 @@ func (m *Manifest) runs() []Command {
 	return out
 }
 
-// targets names the files the commands run that are missing or cannot be
+// Targets names the files the commands run that are missing or cannot be
 // run, a program without a path looked up in dirs first, then in PATH.
-func (m *Manifest) targets(dir string, h Host, dirs []string) []string {
+func (m *Manifest) Targets(dir string, h Host, dirs []string) []string {
 	var out []string
 	for _, c := range m.runs() {
 		if c.Disabled != "" {
 			continue
 		}
-		for _, w := range filesOf(c, dir, h, dirs) {
+		for _, w := range FilesOf(c, dir, h, dirs) {
 			if !slices.Contains(out, w) {
 				out = append(out, w)
 			}
@@ -214,9 +214,9 @@ func (e *Environment) Unmet(h Host) string {
 	return ""
 }
 
-// inDirs finds the program name in the first of dirs that has it as an
+// InDirs finds the program name in the first of dirs that has it as an
 // executable file; "" when none does.
-func inDirs(name string, dirs []string) string {
+func InDirs(name string, dirs []string) string {
 	for _, d := range dirs {
 		p := filepath.Join(d, name)
 		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
@@ -243,8 +243,8 @@ func (m *Manifest) Unmet(h Host) []string {
 	return out
 }
 
-// filesOf names the files a command runs that are missing or cannot be run.
-func filesOf(c Command, dir string, h Host, dirs []string) []string {
+// FilesOf names the files a command runs that are missing or cannot be run.
+func FilesOf(c Command, dir string, h Host, dirs []string) []string {
 	var out []string
 	for i, w := range c.Run {
 		switch {
@@ -261,7 +261,7 @@ func filesOf(c Command, dir string, h Host, dirs []string) []string {
 			if fi, err := os.Stat(w); err != nil || !fi.Mode().IsRegular() || fi.Mode()&0o111 == 0 {
 				out = append(out, fmt.Sprintf("%s is missing or cannot be run", w))
 			}
-		case inDirs(w, dirs) != "":
+		case InDirs(w, dirs) != "":
 		default:
 			if _, err := h.LookPath(w); err != nil {
 				out = append(out, fmt.Sprintf("the program %q is not in PATH", w))

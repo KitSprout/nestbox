@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"nestbox/internal/manifest"
 )
 
 // availableFile is the list of the extensions that can be added by name: it
@@ -55,7 +57,7 @@ func ParseAvailable(b []byte) (Available, error) {
 	var problems []error
 	for i, e := range file.Extensions {
 		where := fmt.Sprintf("entry %d (%s)", i+1, e.Name)
-		if err := CheckName(e.Name); err != nil {
+		if err := manifest.CheckName(e.Name); err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", where, err))
 		}
 		if !strings.HasPrefix(e.Repository, "https://") || strings.ContainsAny(e.Repository, "@ \t\n") {

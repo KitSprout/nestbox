@@ -79,7 +79,7 @@ func (s *ClaudeSite) serve(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-// Config is a claudedist configuration for this site with its key pinned,
+// Config is a download configuration for this site with its key pinned,
 // installing into l.
 func (s *ClaudeSite) Config(t testing.TB, l layout.Layout, platform string, clk clock.Clock, log *logx.Logger) download.Config {
 	t.Helper()

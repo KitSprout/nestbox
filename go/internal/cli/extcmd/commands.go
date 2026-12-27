@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 )
 
 // codeExtension is the reason code of an extension's command that failed.
@@ -38,11 +39,11 @@ func unusable(format string, a ...any) *api.Error {
 }
 
 // host is the host as an extension is checked against it.
-func host(r *console.Run) extension.Host { return extension.ThisHost(r.Env.Version) }
+func host(r *console.Run) manifest.Host { return manifest.ThisHost(r.Env.Version) }
 
 // checkHost is the host as an extension is checked against it before it is
 // added or updated, with the largest message the host takes.
-func checkHost(r *console.Run) extension.Host {
+func checkHost(r *console.Run) manifest.Host {
 	h := host(r)
 	h.MaxBodyKB = maxBodyKB(r)
 	return h
@@ -57,7 +58,7 @@ func maxBodyKB(r *console.Run) int {
 		} `toml:"messaging"`
 	}
 	if _, err := toml.DecodeFile(r.Env.Layout.HostSettings(), &set); err != nil {
-		return extension.DefaultMaxBodyKB
+		return manifest.DefaultMaxBodyKB
 	}
 	switch v := set.Messaging.MaxBodyKB.(type) {
 	case int64:
@@ -67,7 +68,7 @@ func maxBodyKB(r *console.Run) int {
 			return 0
 		}
 	}
-	return extension.DefaultMaxBodyKB
+	return manifest.DefaultMaxBodyKB
 }
 
 // Find opens an installed extension and adds its commands to the table,
@@ -106,12 +107,12 @@ func All(r *console.Run) []*extension.Installed {
 // commandOf is an extension's command as the command line handles a
 // declared one. It is made while nestbox runs, so it is no declaration of the
 // program and stands in no document.
-func commandOf(x *extension.Installed, c extension.Command) console.Command {
+func commandOf(x *extension.Installed, c manifest.Command) console.Command {
 	var d decl.Command
 	d.Name = x.Name + " " + c.Name
 	d.Brief, d.Help, d.Group = c.Brief, c.Help, x.Name
-	d.Kind = map[string]decl.CommandKind{extension.Query: decl.CommandQuery, extension.Action: decl.CommandAction,
-		extension.Change: decl.CommandChange}[c.Kind]
+	d.Kind = map[string]decl.CommandKind{manifest.Query: decl.CommandQuery, manifest.Action: decl.CommandAction,
+		manifest.Change: decl.CommandChange}[c.Kind]
 	d.NoFields = c.Output == nil
 	docs := map[string]string{}
 	form := []string{"nestbox", d.Name}
@@ -129,10 +130,10 @@ func commandOf(x *extension.Installed, c extension.Command) console.Command {
 	for _, f := range c.Flags {
 		o := decl.Flag{Name: f.Name, Doc: withChoices(f.Brief, f.Choices)}
 		switch f.Type {
-		case extension.TypeSwitch:
-		case extension.TypeNumber:
+		case manifest.TypeSwitch:
+		case manifest.TypeNumber:
 			o.Value = "n"
-		case extension.TypePath:
+		case manifest.TypePath:
 			o.Value = "path"
 		default:
 			o.Value = f.Name
@@ -151,8 +152,8 @@ func commandOf(x *extension.Installed, c extension.Command) console.Command {
 	if c.Output != nil {
 		d.List = &decl.List{Rows: "rows", Empty: "No rows."}
 		for i, col := range c.Output.Columns {
-			d.List.Columns = append(d.List.Columns, decl.Column{Head: col.Head, Field: col.Field, Time: col.As == extension.AsTime,
-				Bytes: col.As == extension.AsBytes, Seconds: col.As == extension.AsSeconds, Text: i > 0 && col.As == extension.AsText})
+			d.List.Columns = append(d.List.Columns, decl.Column{Head: col.Head, Field: col.Field, Time: col.As == manifest.AsTime,
+				Bytes: col.As == manifest.AsBytes, Seconds: col.As == manifest.AsSeconds, Text: i > 0 && col.As == manifest.AsText})
 		}
 	}
 	return console.Command{Command: d, Words: strings.Fields(d.Name), Pos: console.Positionals(d), Ext: x, ExtCommand: c, ArgDocs: docs}
