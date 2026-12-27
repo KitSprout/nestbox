@@ -320,7 +320,7 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 func TestAnUnreachableSiteChangesNothingAboutAReleaseThatWaits(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.1.0", "1.1.0", "1.0.0")) }})
-	e.site.Close()
+	e.offline()
 	e.Advance(time.Hour)
 	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != outcomeFailed || len(e.EventsOf("nestbox_update_refused")) != 0 {
 		t.Fatalf("waits %q, %+v", e.waits(), e.nestboxUpdate())

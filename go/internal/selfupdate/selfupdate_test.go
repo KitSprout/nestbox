@@ -151,6 +151,10 @@ func newEnv(t *testing.T, s setup) *env {
 	}
 	m := New(WithSite(site.URL, fakerelease.NestboxRepo, site.Pub, site.Client()))
 	m.readExe = fakeReadExe
+	// Run on the real clock, as runTarget is.
+	m.checked = func(ctx context.Context, _ clock.Clock, exe, dir string) ([]string, error) {
+		return checkedBy(ctx, clock.Real(), exe, dir)
+	}
 	disk := &sysinfo.Fixed{}
 	disk.SetDisk(sysinfo.Disk{Total: 1 << 40, Free: 1 << 39})
 	m.sys = disk
@@ -280,7 +284,7 @@ func TestARefusedReleaseIsRecordedOncePerReleaseAndNothingOpens(t *testing.T) {
 func TestFailingChecksPastTheLimitOpenOneEventAndASuccessClosesIt(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\ncheck_failed_after = \"3h\"\n"})
-	e.site.Close() // nothing answers
+	e.offline()
 	e.Advance(4 * time.Hour)
 	if e.open("nestbox_check_failed") != 1 || e.nestboxUpdate()["check_warning"] != true {
 		t.Fatalf("open %d, status %+v", e.open("nestbox_check_failed"), e.nestboxUpdate())
