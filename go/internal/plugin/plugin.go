@@ -105,9 +105,9 @@ func New(opts ...Option) *Module {
 	m := &Module{clk: clock.Real()}
 	m.selfTest = func(ctx context.Context, dir string, first bool) error {
 		if first {
-			warm(ctx, m.clk, dir)
+			warm(ctx, m.clk, m.c.Log(), dir)
 		}
-		return selfTest(ctx, m.clk, dir, hookTimeout)
+		return selfTest(ctx, m.clk, m.c.Log(), dir, hookTimeout)
 	}
 	for _, o := range opts {
 		o(m)
