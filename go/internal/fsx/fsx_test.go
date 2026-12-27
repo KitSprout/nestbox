@@ -76,6 +76,29 @@ func TestWriteFileThroughASymlinkRewritesTheTarget(t *testing.T) {
 	}
 }
 
+// A relative link leads on from where its folder really is.
+func TestARelativeLinkInAFolderThatIsALink(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	real := filepath.Join(dir, "volume", "config")
+	target := filepath.Join(dir, "volume", "shared.toml")
+	path := filepath.Join(dir, "data", "config", "host.toml")
+	if err := errors.Join(os.MkdirAll(real, 0o700), os.Mkdir(filepath.Join(dir, "data"), 0o700), os.WriteFile(target, []byte("old"), 0o600),
+		os.Symlink(real, filepath.Dir(path)), os.Symlink("../shared.toml", filepath.Join(real, "host.toml"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(path, []byte("new"), 0o600); err != nil || read(t, target) != "new" {
+		t.Errorf("written: %v, the file holds %q", err, read(t, target))
+	}
+	src := filepath.Join(dir, "copy")
+	if err := os.WriteFile(src, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MoveOver(src, path, 0o600); err != nil || read(t, target) != "before" {
+		t.Errorf("moved: %v, the file holds %q", err, read(t, target))
+	}
+}
+
 func TestWriteFileFailsWithoutLeavingATemporaryFile(t *testing.T) {
 	dir := t.TempDir()
 	if err := WriteFile(filepath.Join(dir, "missing", "x"), []byte("x"), 0o600); err == nil {
