@@ -7,28 +7,46 @@ import (
 	"nestbox/internal/switching"
 )
 
-// afterSwitch is a host of 1.0.0 on which 1.1.0 waits and whose warden starts
-// after a switch to it ended as j says.
-func afterSwitch(t *testing.T, change func(*switching.Journal)) *env {
+// beforeSwitch is a host of 1.0.0 on which 1.1.0 waits.
+func beforeSwitch(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
 	publish(e.site, toOne())
-	i := toOne()
-	e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), outcomeWaiting, i.Version
-	e.m.conversionFound(&conversion{Target: contentsOf(i)})
+	e.waitsForOne()
+	return e
+}
+
+// waitsForOne has 1.1.0 wait as a check has found it.
+func (e *env) waitsForOne() {
+	e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), outcomeWaiting, "1.1.0"
+	e.m.conversionFound(&conversion{Target: contentsOf(toOne())})
 	e.Settle()
-	j := &switching.Journal{ID: "sw-1", Caller: switching.CallerUpdate, Kind: switching.KindConversion, From: "1.0.0", To: "1.1.0"}
+}
+
+// ended leaves the journal of a switch to 1.1.0 as change makes it.
+func (e *env) ended(id string, change func(*switching.Journal)) {
+	e.T.Helper()
+	j := &switching.Journal{ID: id, Caller: switching.CallerUpdate, Kind: switching.KindConversion, From: "1.0.0", To: "1.1.0"}
 	j.Begin(switching.StageConvert, e.Clock.Now())
 	change(j)
 	if err := switching.Write(e.Layout.SwitchJournal(), j); err != nil {
-		t.Fatal(err)
+		e.T.Fatal(err)
 	}
+}
+
+// afterSwitch is that host once its warden has started after a switch that
+// ended as change says.
+func afterSwitch(t *testing.T, change func(*switching.Journal)) *env {
+	t.Helper()
+	e := beforeSwitch(t)
+	e.ended("sw-1", change)
 	e.Restart()
 	return e
 }
 
 func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 	t.Parallel()
+	e := beforeSwitch(t)
 	for name, c := range map[string]struct {
 		change func(*env, *switching.Journal)
 		what   string // the event's text; "" for none
@@ -73,19 +91,20 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 			j.End(switching.OutcomeReturned, "", "", e.Clock.Now())
 		}, "", false, ""},
 	} {
-		e := afterSwitch(t, func(j *switching.Journal) { c.change(&env{Harness: clockOf(t)}, j) })
-		e.Restart()
-		ev := e.EventsOf("nestbox_rolled_back")
+		// One host reads each journal as its warden does at a start.
+		n := len(e.EventsOf("nestbox_rolled_back"))
+		clear(e.m.vers)
+		e.waitsForOne()
+		e.ended("sw-"+name, func(j *switching.Journal) { c.change(e, j) })
+		e.m.tellSwitch()
+		e.m.tellSwitch()
+		e.Settle()
+		ev := e.EventsOf("nestbox_rolled_back")[n:]
 		if c.what == "" {
 			if len(ev) != 0 || strings.Contains(e.switchText(), "failed") {
 				t.Errorf("%s: %+v, shown as %q", name, ev, e.switchText())
 			}
-			if s := e.switchText(); !strings.Contains(s, c.shown) {
-				t.Errorf("%s: shown as %q", name, s)
-			}
-			continue
-		}
-		if len(ev) != 1 || ev[0].What != c.what || ev[0].Fields["version"] != "1.1.0" {
+		} else if len(ev) != 1 || ev[0].What != c.what || ev[0].Fields["version"] != "1.1.0" {
 			t.Errorf("%s: %+v", name, ev)
 		}
 		if v := e.m.vers["1.1.0"]; (v != nil && v.State == stateBad) != c.bad {
@@ -97,8 +116,24 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 		if s := e.switchText(); !strings.Contains(s, c.shown) {
 			t.Errorf("%s: shown as %q", name, s)
 		}
+	}
+}
+
+// Over two starts of the warden, and with update run after them, which tries
+// the version again whether it was set aside or not.
+func TestASwitchThatDidNotTakeIsNotToldAgainAndIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{switching.CodeConvertFailed, switching.CodeCutOff} {
+		e := afterSwitch(t, func(j *switching.Journal) { j.End(switching.OutcomeReturned, code, "", clockOf(t).Clock.Now()) })
+		e.Restart()
+		if n := len(e.EventsOf("nestbox_rolled_back")); n != 1 {
+			t.Errorf("%s: %d events", code, n)
+		}
+		if v := e.m.vers["1.1.0"]; (v != nil && v.State == stateBad) != (code == switching.CodeConvertFailed) {
+			t.Errorf("%s: the version is %+v", code, v)
+		}
 		if e.updateNow(); e.progress().To != "1.1.0" {
-			t.Errorf("%s: update run does not try it again: %+v", name, e.progress())
+			t.Errorf("%s: update run does not try it again: %+v", code, e.progress())
 		}
 	}
 }

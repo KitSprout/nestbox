@@ -349,15 +349,15 @@ func TestASwitchThatWasNeverSentIsSentByTheNextWarden(t *testing.T) {
 	if j := refused.journal(); j.Result == nil || j.Result.Code != switching.CodeFileRefused || len(refused.EventsOf("nestbox_rolled_back")) != 1 {
 		t.Errorf("refused: %+v, %+v", j.Result, refused.EventsOf("nestbox_rolled_back"))
 	}
+	other := newEnv(t, setup{})
 	for name, change := range map[string]func(*switching.Journal){
 		"an install's":      func(j *switching.Journal) { j.Caller = switching.CallerInstall },
 		"one with a driver": func(j *switching.Journal) { j.Driver = &switching.Driver{PID: 1} },
 		"a later stage":     func(j *switching.Journal) { j.Stage = switching.StageConvert },
 		"one that ended":    func(j *switching.Journal) { j.End(switching.OutcomeFailed, "", "", time.Unix(0, 0)) },
 	} {
-		e := newEnv(t, setup{})
-		write(e, change)
-		if n := len(e.upgrades(ipc.TypeSwitch)); n != 0 {
+		write(other, change)
+		if n := len(other.upgrades(ipc.TypeSwitch)); n != 0 {
 			t.Errorf("%s: sent %d times", name, n)
 		}
 	}

@@ -119,12 +119,12 @@ func TestASwitchThatNothingDrivesIsSettledByTheKeeper(t *testing.T) {
 func TestTheKeeperThatSettlesASwitchIsWaitedForWhileItDrives(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
-	m.cfg.SettleWait = 300 * time.Millisecond
+	m.cfg.SettleWait = 150 * time.Millisecond
 	procs := coretest.NewFakeProc()
 	m.cfg.Procs = procs
 	m.cutOff(switching.StageBackup, nil)
 	settled, _, out, err := m.settle()
-	want := "the switch was not settled (to 1.1.0, backup): no keeper took it up within 300ms; nestbox's system service runs now; see ~/.local/share/nestbox/logs/keeper.jsonl"
+	want := "the switch was not settled (to 1.1.0, backup): no keeper took it up within 150ms; nestbox's system service runs now; see ~/.local/share/nestbox/logs/keeper.jsonl"
 	if settled || !errors.Is(err, ErrNotSettled) || err.Error() != want || out != settling {
 		t.Errorf("settled %v, %v, printed %q", settled, err, out)
 	}
@@ -137,7 +137,7 @@ func TestTheKeeperThatSettlesASwitchIsWaitedForWhileItDrives(t *testing.T) {
 	m.sh.onLoad = func() { // the keeper takes it up and ends it well past the limit
 		procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
 		j := m.cutOff(switching.StageConvert, &switching.Driver{PID: 700, Run: "k"})
-		clock.Real().AfterFunc(900*time.Millisecond, func() {
+		clock.Real().AfterFunc(450*time.Millisecond, func() {
 			j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
 			m.writeSwitch(j)
 		})
@@ -322,23 +322,23 @@ func unreadable(t *testing.T, env layout.Env, driver *switching.Driver) *host {
 func TestADriverThatDoesNotGetOnIsNotWaitedForWithoutEnd(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
-	m.cfg.StageWait, m.cfg.SettleWait = 400*time.Millisecond, 200*time.Millisecond
+	m.cfg.StageWait, m.cfg.SettleWait = 300*time.Millisecond, 100*time.Millisecond
 	procs := coretest.NewFakeProc()
 	procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
 	m.cfg.Procs = procs
 	keeper := &switching.Driver{PID: 700, Run: "k"}
 	m.sh.onLoad = func() {
 		m.cutOff(switching.StageBackup, keeper)
-		clock.Real().AfterFunc(300*time.Millisecond, func() { m.cutOff(switching.StageConvert, keeper) })
+		clock.Real().AfterFunc(200*time.Millisecond, func() { m.cutOff(switching.StageConvert, keeper) })
 	}
 	m.cutOff(switching.StageBackup, nil)
 	began := clock.Real().Now()
 	_, _, _, err := m.settle()
-	want := "the switch was not settled (to 1.1.0, convert): it did not get on within 400ms; nestbox's system service runs now; see ~/.local/share/nestbox/logs/keeper.jsonl"
+	want := "the switch was not settled (to 1.1.0, convert): it did not get on within 300ms; nestbox's system service runs now; see ~/.local/share/nestbox/logs/keeper.jsonl"
 	if !errors.Is(err, ErrNotSettled) || err.Error() != want {
 		t.Errorf("%v", err)
 	}
-	if took := clock.Real().Now().Sub(began); took < 600*time.Millisecond {
+	if took := clock.Real().Now().Sub(began); took < 450*time.Millisecond {
 		t.Errorf("given up after %v, in the time of the first stage", took)
 	}
 }
