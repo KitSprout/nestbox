@@ -1,20 +1,19 @@
 package plugin
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/logx"
+	"nestbox/internal/proc"
 )
 
 // selfTestEvent is the event the warden runs the hook program with to see
@@ -22,9 +21,9 @@ import (
 // prints {"ok":true,"pv":<protocol>}.
 const selfTestEvent = "SelfTest"
 
-// killWait is how long after the self-test's process group was killed its
-// output pipes are waited for.
-const killWait = time.Second
+// outputWait is how long the output is still read once the self-test's line
+// has ended or was killed.
+const outputWait = time.Second
 
 // outputKept and errorKept bound what is read from the self-test's output
 // and what an error quotes of its standard error.
@@ -48,13 +47,13 @@ type selfTestAnswer struct {
 // failed: the file, the line, the time limit, the exit status or the answer.
 // A test that ctx stopped first is no result: its error wraps
 // context.Canceled.
-func selfTest(ctx context.Context, clk clock.Clock, dir string, limit time.Duration) error {
+func selfTest(ctx context.Context, clk clock.Clock, log *logx.Logger, dir string, limit time.Duration) error {
 	argv, err := hookLine(dir)
 	if err != nil {
 		return err
 	}
 	argv[len(argv)-1] = selfTestEvent
-	out, err := runSession(ctx, clk, argv, limit)
+	out, err := runSession(ctx, clk, log, argv, limit)
 	if err != nil {
 		return err
 	}
@@ -106,48 +105,28 @@ func hookLine(dir string) ([]string, error) {
 // runSession runs argv as Claude Code runs a hook (in a session of its own,
 // no input) and returns its output. At the limit, on clk, it kills the whole
 // session, whatever the line started. A start failure, an exit status other
-// than 0 and the limit are errors.
-func runSession(ctx context.Context, clk clock.Clock, argv []string, limit time.Duration) ([]byte, error) {
-	ctx, cancel := clock.WithTimeout(ctx, clk, limit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = "/"
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // the session leader's group: the line and what it started
+// than 0, the limit and an output that something left running still holds open
+// are errors.
+func runSession(ctx context.Context, clk clock.Clock, log *logx.Logger, argv []string, limit time.Duration) ([]byte, error) {
+	e, err := proc.Run(ctx, proc.Command{Path: argv[0], Args: argv[1:], Dir: "/", Group: proc.OwnSession,
+		Stdout: proc.Output{Keep: outputKept}, Stderr: proc.Output{Keep: errorKept},
+		Limit: limit, OutputWait: outputWait, Clock: clk})
+	if e.KillErr != nil {
+		log.WarnErr("plugin.self_test", logx.Code(e.KillErr, "kill_failed"), "what the plugin's hook program had started could not be ended")
 	}
-	cmd.WaitDelay = killWait
-	stdout, stderr := &capped{max: outputKept}, &capped{max: errorKept}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	err := cmd.Run()
-	var exit *exec.ExitError
 	switch {
-	case err == nil:
-		return stdout.b.Bytes(), nil
-	case errors.Is(context.Cause(ctx), context.DeadlineExceeded):
+	case e.Why == proc.AtLimit, e.Why == proc.AtDeadline, err != nil && errors.Is(context.Cause(ctx), context.DeadlineExceeded):
 		return nil, fmt.Errorf("no answer within the time limit (%v)", limit)
-	case ctx.Err() != nil:
+	case e.Why == proc.Cancelled, err != nil && ctx.Err() != nil:
 		return nil, fmt.Errorf("stopped before it ended: %w", context.Canceled)
-	case errors.As(err, &exit):
-		return nil, fmt.Errorf("exit status %d: %s", exit.ExitCode(), quote(stderr.b.String()))
+	case err != nil:
+		return nil, err
+	case e.Err() != nil:
+		return nil, fmt.Errorf("exit status %d: %s", e.Code, quote(string(e.Stderr)))
+	case e.OutputErr != nil:
+		return nil, e.OutputErr
 	}
-	return nil, err
-}
-
-// capped keeps the first max bytes written to it.
-type capped struct {
-	b   bytes.Buffer
-	max int
-}
-
-func (c *capped) Write(p []byte) (int, error) {
-	if room := c.max - c.b.Len(); room > 0 {
-		c.b.Write(p[:min(len(p), room)])
-	}
-	return len(p), nil
+	return e.Stdout, nil
 }
 
 // quote bounds a text from the line for an error (the warden's log, an
@@ -172,10 +151,10 @@ const warmLimit = 15 * time.Second
 // version`, its result ignored), so that the self-test that follows does not
 // pay for the system's first-start check of a newly placed executable. It
 // returns once the program ended or warmLimit passed.
-func warm(ctx context.Context, clk clock.Clock, dir string) {
+func warm(ctx context.Context, clk clock.Clock, log *logx.Logger, dir string) {
 	argv, err := hookLine(dir)
 	if err != nil {
 		return
 	}
-	_, _ = runSession(ctx, clk, []string{argv[3], "version"}, warmLimit)
+	_, _ = runSession(ctx, clk, log, []string{argv[3], "version"}, warmLimit)
 }

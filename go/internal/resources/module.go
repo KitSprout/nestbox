@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -142,9 +143,9 @@ func (m *Module) Start(c core.Core) error {
 }
 
 // recheck reads the host and the folders' figures now and again after
-// recheckInterval.
+// coredecl.RecheckInterval.
 func (m *Module) recheck() {
-	m.c.At(m.c.Now().Add(recheckInterval), core.Observe, "resources.recheck", m.recheck)
+	m.c.At(m.c.Now().Add(coredecl.RecheckInterval), core.Observe, "resources.recheck", m.recheck)
 	m.observe()
 }
 

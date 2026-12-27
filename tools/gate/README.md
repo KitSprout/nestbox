@@ -9,6 +9,7 @@ go run . all             # every step on the whole tree
 go run . all --linux     # the same, then every step again in a golang:1.27.5 container
 go run . auto [<base>]   # every step, with only the tests the change since the merge base with <base> (default main, else origin/main) selects
 go run . <step>          # one step on the whole tree: build, imports, time, definitions, logging, text, tests
+go run . fixed           # no check: prints the program's fixed values, one a line
 ```
 
 Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
@@ -57,26 +58,20 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   imports `os/exec` or `golang.org/x/sys/execabs`, or uses `os.StartProcess`, `syscall.Exec`, `syscall.ForkExec`,
   `syscall.StartProcess`, `unix.Exec`, or `SYS_EXECVE`, `SYS_EXECVEAT` or `SYS_POSIX_SPAWN` of `syscall` or `unix`, must
   be in the table of `starts.go`, which is the table below. A file that is not listed fails, and so does a listed one
-  that has none of these any more: its line is taken out of both tables, which a test compares. A line with nothing in
-  the last column stays for good. A program is looked for in PATH with `proc.LookPath`.
+  that has none of these any more: its line is taken out of both tables, which a test compares. A program is
+  looked for in PATH with `proc.LookPath`.
 
   <!-- starts table -->
-  | File under `go/` | What it starts | Until |
-  | --- | --- | --- |
-  | `internal/proc/run.go` | the runner itself | |
-  | `internal/proc/pty.go` | a program on a pseudo-terminal, for the keeper's services | |
-  | `internal/keeper/supervisor.go` | the services, which run on for days and which the keeper watches itself | |
-  | `internal/keeper/keeper.go` | the warden, which runs beside the keeper | |
-  | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process | |
-  | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process | |
-  | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own | |
-  | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller | its commands without a terminal: until it uses the runner |
-  | `internal/extension/run.go` | an extension's commands and items | until it uses the runner |
-  | `internal/extension/fetch.go` | git | until it uses the runner |
-  | `internal/extension/prepare.go` | the set-up of an extension's environment | until it uses the runner |
-  | `internal/plugin/selftest.go` | the plugin's self-test | until it uses the runner |
-  | `internal/versions/selfupdate/check.go` | `nestbox version` of a new version | until it uses the runner |
-  | `internal/sysinfo/sysinfo_darwin.go` | `vm_stat` and `ps` | until it uses the runner |
+  | File under `go/` | What it starts |
+  | --- | --- |
+  | `internal/proc/run.go` | the runner itself |
+  | `internal/proc/pty.go` | a program on a pseudo-terminal, for the keeper's services |
+  | `internal/keeper/supervisor.go` | the services, which run on for days and which the keeper watches itself |
+  | `internal/keeper/keeper.go` | the warden, which runs beside the keeper |
+  | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process |
+  | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process |
+  | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own |
+  | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller |
   <!-- end starts table -->
 
   Test files and the test support are free to start programs. The step cannot see a program that a file starts with a
@@ -88,11 +83,18 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   `After`, `AfterFunc`, `NewTimer`, `NewTicker`, `Tick`, `Since`, `Until`, and `context.WithTimeout`, `WithDeadline`
   and their `Cause` forms. Everything else is given a clock, so tests move time instead of waiting.
 - **definitions**: the program's declarations, read from its type-checked production files for darwin and for
-  linux (test files do not count). Each name must be a constant, well formed, and declared once in the program:
+  linux (test files do not count), one kind after the other as the table of `registries.go` lists them. The step's
+  note counts what it saw of each kind. Each name must be a constant, well formed, and declared once in the program;
+  each member must be given to the program with the method of `Decl` for its kind (as a value there, a package-level
+  variable, a list of these, or what a function writes and returns); and where a kind has a use beside being listed,
+  each member must be used outside the tests. Only a settings key can be marked reserved instead. A value without any
+  field, as a lookup returns that finds nothing, declares nothing, and a member held by a local variable, or by a
+  variable that a function returns, counts as not given:
   - settings keys (any constructor of the settings package returning a key): bound to a package-level variable, a
     dotted lowercase name, a non-empty `Doc`, given to `Decl.Key` (or put in a list of keys), and read with `Get` or
     `For` somewhere (the settings package may read its own key through its other methods); only
-    `folder.config_dir` and the `runs.*` keys may be marked reserved, which exempts them from being read;
+    `folder.config_dir`, the `runs.*` keys and `rules.schedule` may be marked reserved, which exempts them from being
+    read;
   - event codes (`events.Define`): bound to a package-level variable, a lowercase name, a constant kind, a non-empty
     `Doc`, given to `Decl.Code` (or put in a list of codes), and passed to an `Emit` or `EmitTx` of the events
     package or of the core's packages (`internal/core` and its sub-packages) somewhere; a function of that name
@@ -102,20 +104,95 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - operations, tools and commands (`decl.Op`, `decl.Tool`, `decl.Command` values): operation and tool names are
     lowercase names, command names lowercase words; an operation's kind is a constant equal to one of the kinds the
     decl package declares (not 0); a tool's description is one sentence starting with a capital letter; a tool, and
-    a command that names one, calls a declared operation;
+    a command that names one, calls a declared operation; an operation has a handler (`Handle` of the core), and
+    what is handled is declared;
+  - limits and long-kept formats (`decl.Limit`, `decl.Format` values): lowercase names;
+  - hook events (`decl.HookEvent` values): a name as Claude Code writes it, a non-empty `Doc`, and a subscription to it
+    (`OnSignal` or `OnHandSignal` of the core) somewhere, and what is subscribed to is declared; a subscription
+    to every declared one, and one in the test support, is no use;
+  - the name of an operation that is handled or a hook event that is subscribed to is a constant, one of a list or map
+    of constants that a range runs over, or the `Name` of a declared value; or it is the parameter of a function, and
+    then so is what each call of that function gives, through any number of functions. Anything else fails;
   - tables (`Decl.Table`) and the tables the migrations create (`CREATE TABLE`, also `TEMP`, `TEMPORARY`, `VIRTUAL`
     or with a schema name, and `ALTER TABLE ... RENAME TO`, in a `decl.Migration`'s SQL): every table created is
     declared by the same package, every declared table is created by one of its package's migrations, and no table
     is created by two packages.
 
+  And the fixed values: limits, waits, lists and tables that are no settings and have a name of their own. Some stand
+  in packages that import nothing of the program, so one is declared by a comment line at the constant that holds it,
+  whose own comment is its meaning:
+
+  ```go
+  // StopGrace is how long a service has to end before its group is killed.
+  //
+  //nestbox:fixed stop_grace
+  const StopGrace = 30 * time.Second
+  ```
+
+  A list or a table has the line at its package-level variable. Constants that make one value together stand in a
+  `const` block of their own, which has the line and the comment. The name is a lowercase name marked once in the
+  program, there is a comment beside the line, and each constant is used outside the tests and the test support. One
+  value has one home, and other places use that constant: `api` where a front end and the warden share it, `ipc` where
+  the keeper does, a sub-package of `core` (`coredecl` for most) where only features do, and a package's own files
+  otherwise. So an unmarked package-level constant, or variable, with the name (in capitals or not) and the value of a
+  marked one fails, but for those of the table of `fixed.go`, which is the table below; a line there that nothing
+  needs any more fails too, and a test compares the two tables. Another line that begins with `//nestbox:` or, after a
+  space, with `nestbox:fix`, and marks nothing, fails.
+
+  <!-- twice table -->
+  | Fixed value | Also in | Why |
+  | --- | --- | --- |
+  | `download_small_timeout` | `download` | the client for Claude Code's releases, until there is one for both |
+  | `download_first_byte` | `download` | the client for Claude Code's releases, until there is one for both |
+  | `download_stall` | `download` | the client for Claude Code's releases, until there is one for both |
+  | `download_redirects_max` | `download` | the client for Claude Code's releases, until there is one for both |
+  <!-- end twice table -->
+
+  `go run . fixed` prints each one's name, value and place, with tabs between them, sorted by the name: a duration as
+  `1m30s`, a list as `[0s, 10s]`, the constants of a block each with its own name.
+
+  It also holds the contributors: what a module can add to an answer or a decision that another part of the program
+  makes. Each is an exported function of the core that returns a `core.Part`, and stands in the table of
+  `contributors.go`, which is the table below. One that is not listed fails, and so does a line without its function; a
+  test compares the two tables. A new one is added only where no fact, notification or kind that is here serves.
+
+  <!-- contributors table -->
+  | Function of `core` | Kind | Provides |
+  | --- | --- | --- |
+  | `StatusPart` | status part | a module's fields in the status |
+  | `TextPart` | text part | what a session is told at its start, at a turn and after an answer |
+  | `ReportPart` | report part | a module's part of the host's report |
+  | `ReportAccounts` | report part | whose logins there are, for the report |
+  | `TokenCounter` | report part | the count of the tokens used in a time, for the report |
+  | `SpecPart` | spec part | options, environment and settings of a service's launch spec |
+  | `ExtensionServices` | spec part | the launch specs of the extensions' background services, and which are turned off |
+  | `StartInput` | spec part | whether what the launch specs were made from is read again before a service starts |
+  | `ImpactPart` | impact part | what disabling or removing a folder interrupts |
+  | `SettingPart` | setting part | what a changed setting means now |
+  | `SessionReader` | reader | the recorded sessions |
+  | `HandPlacer` | reader | the folder and the id of a session opened by hand |
+  | `TalkReader` | reader | a folder's sessions as conversations with the user |
+  | `FolderReader` | reader | the folders' short names and paths, and the names the host has had |
+  | `OnlineReader` | reader | the folders that were online when an earlier warden recorded them |
+  | `AccountReader` | reader | the accounts the login was read as |
+  | `ModeReader` | reader | the permission mode a folder's sessions start in |
+  | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
+  | `SubscriptionReader` | reader | what a session subscribed to itself |
+  | `KeepPart` | refused content | the place where the content of a refused input is kept |
+  | `BeforeHello` | hello check | a check that a new warden passes before it answers the keeper |
+  <!-- end contributors table -->
+
   It cannot see: a name built at run time (such a declaration fails, so names stay constants; the commands of an
-  installed extension, which `cli` makes while the program runs, are none of its declarations); whether each
-  operation has exactly one handler and each handler a declaration (the registry test of `app` checks that once
-  modules register handlers); whether the declared names match the reference documents (the generated reference
-  is compared with them); fixed values, which are plain constants with no declaration form; a key read or a code
-  emitted only through another variable or a slice; whether a list of keys or codes reaches `Decl.Key` or
-  `Decl.Code` (the registry test of `app` checks that); a table created by SQL built at run time or outside a
-  migration; files for platforms other than darwin and linux.
+  installed extension, which `cli` makes while the program runs, are none of its declarations); whether an operation
+  has more than one handler (the warden refuses a second one when it starts); whether the declared names match the
+  reference documents (the generated reference is compared with them); a fixed value written a second time under
+  another name (`const again = StopGrace` too), inside a function or as a bare number; a marked constant that only
+  another one uses, which nothing uses; a value that a variable is given later, which the tests do; a limit that ought
+  to be marked and is not; a key read or a code emitted only through another variable or a slice; a hook event
+  compared with a text of its own in a handler; an operation or a hook event named where a function is called through
+  a variable or an interface; a parameter or a package-level list that is changed after it was given; whether a list
+  of keys or codes reaches `Decl.Key` or `Decl.Code` (the registry test of `app` checks that); a table created by SQL
+  built at run time or outside a migration; files for platforms other than darwin and linux.
 - **logging**: every log call goes through `logx`'s `Logger`, whose methods take the operation, and on `Warn` the
   reason code, as parameters. In the production files:
   - a constant operation must be a non-empty dotted lowercase name, a constant reason code (of `Warn` and of

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/events"
@@ -45,7 +46,7 @@ func (m *Module) answer(call *core.Call, event string) {
 	}
 	req := hooktext.Request{Event: event, Folder: call.Caller.Folder, Session: call.Caller.Session, LocalSession: a.LocalSession}
 	piece := m.c.Text(req)
-	call.Reply(TextReply{Context: cut(piece.Context, turnTextMax), Title: piece.Title})
+	call.Reply(TextReply{Context: cut(piece.Context, api.TurnTextMax), Title: piece.Title})
 }
 
 // eventsPart is the plugin's own contribution to the session-start text: the

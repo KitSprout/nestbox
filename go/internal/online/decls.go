@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -257,7 +258,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "folder", Value: "name", Doc: "only this folder"},
 			{Name: "since", Value: "time", Doc: "only days from this time or this long ago"},
 			{Name: "until", Value: "time", Doc: "only days up to this time or this long ago"}},
-		List: &decl.List{Rows: "days", Limit: fixedHistoryRows, LimitArg: true, Key: "folder", Empty: "No daily record matches.",
+		List: &decl.List{Rows: "days", Limit: coredecl.ListRows, LimitArg: true, Key: "folder", Empty: "No daily record matches.",
 			Columns: []decl.Column{{Head: "DAY", Field: "day"}, {Head: "FOLDER", Field: "folder", Key: true},
 				{Head: "RESTARTS", Field: "restarts"}, {Head: "UNPLANNED", Field: "unplanned_restarts"},
 				{Head: "OFFLINE", Field: "offline_seconds", Seconds: true},
@@ -281,7 +282,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "folder", Value: "name", Doc: "only this folder"},
 			{Name: "since", Value: "time", Doc: "only states that lasted into this time or this long ago"},
 			{Name: "until", Value: "time", Doc: "only states that began up to this time or this long ago"}},
-		List: &decl.List{Rows: "states", Limit: fixedStatesRows, LimitArg: true, Key: "folder", Empty: "No state record matches.",
+		List: &decl.List{Rows: "states", Limit: coredecl.ListRows, LimitArg: true, Key: "folder", Empty: "No state record matches.",
 			Columns: []decl.Column{{Head: "FROM", Field: "from", Time: true}, {Head: "UNTIL", Field: "until", Time: true},
 				{Head: "FOLDER", Field: "folder", Key: true}, {Head: "STATE", Field: "state"},
 				{Head: "REASON", Field: "reason", Words: textfmt.StateReasons}}}})

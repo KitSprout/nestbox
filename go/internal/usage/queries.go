@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -87,9 +88,9 @@ func (m *Module) historyOp(call *core.Call) {
 	// travels whole. Only a tool's limit is bounded by the largest value.
 	switch {
 	case q.Limit == 0 && call.Tool != "":
-		q.Limit = historyRows
-	case q.Limit < 0 || call.Tool != "" && q.Limit > historyMaxRows:
-		badArgs(call, "limit: must be from 1 to %d", historyMaxRows)
+		q.Limit = coredecl.ListRows
+	case q.Limit < 0 || call.Tool != "" && q.Limit > coredecl.ListMaxRows:
+		badArgs(call, "limit: must be from 1 to %d", coredecl.ListMaxRows)
 		return
 	}
 	var got []storedRead

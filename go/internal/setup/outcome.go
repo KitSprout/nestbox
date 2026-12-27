@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
@@ -43,10 +42,6 @@ func (st *state) failed(err error) {
 	}
 }
 
-// onlineWait is how long install waits after a switch for the services that
-// were online when it began.
-const onlineWait = 3 * time.Minute
-
 // stateOnline is the status' word for a service that is online.
 const stateOnline = "online"
 
@@ -62,7 +57,7 @@ func onlineIn(v statusView) []string {
 }
 
 // waitOnline waits until the warden answers and the service of each of
-// folders is online, at most onlineWait. It returns those that are not, each
+// folders is online, at most api.OnlineWait. It returns those that are not, each
 // with its reason, and the error of a warden that does not answer.
 func (st *state) waitOnline(ctx context.Context, folders []string) ([]outcome.NotOnline, error) {
 	if st.cfg.Warden == nil {
@@ -70,7 +65,7 @@ func (st *state) waitOnline(ctx context.Context, folders []string) ([]outcome.No
 	}
 	kctx, key := st.keys.Context(ctx)
 	defer key.End()
-	wctx, cancel := clock.WithTimeout(kctx, st.cfg.Clock, onlineWait)
+	wctx, cancel := clock.WithTimeout(kctx, st.cfg.Clock, api.OnlineWait)
 	defer cancel()
 	var left []outcome.NotOnline
 	for _, f := range folders { // until the warden says more

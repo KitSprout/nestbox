@@ -16,8 +16,6 @@ import (
 const (
 	// OpStates is the query of the state record.
 	OpStates = "folders_states"
-	// fixedStatesRows is the number of rows the command shows without a limit.
-	fixedStatesRows = 50
 	// statesSchema is the version of the query's reply.
 	statesSchema = 1
 )

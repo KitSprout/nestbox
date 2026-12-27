@@ -5,6 +5,8 @@ import "sync"
 // keeperOutputBuffer is the memory kept for each of a service's standard
 // output and standard error: a fixed block overwritten in a circle, not
 // interpreted.
+//
+//nestbox:fixed keeper_output_buffer
 const keeperOutputBuffer = 256 * 1024
 
 // Ring keeps the newest bytes written to it.

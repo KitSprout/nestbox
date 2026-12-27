@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/sysservice"
 )
 
 // serviceStart is when a service started and muchLater a time after it.
@@ -209,6 +210,40 @@ func TestARemovalWaitsForTheLockOnTheStoredData(t *testing.T) {
 	release()
 	if left, err := in.StillRunning(context.Background(), KeeperProcs{}); err != nil || len(left) != 0 {
 		t.Errorf("once it is let go: %v, %v", left, err)
+	}
+}
+
+// A wait that is cancelled while the service manager is asked has not seen the end
+// of anything. The shell stands in for the service manager.
+func TestAWaitThatIsCancelledAtItsQuestionIsNoEnd(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	pipe := filepath.Join(home, "begun")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(pipe, os.O_RDWR, 0) // both ways, so that neither end waits for the other to open it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	lay, err := layout.New(layout.MacOS, home, func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := sysservice.New(sysservice.Config{Layout: lay, Env: layout.MacOS, UID: 501, SystemDir: home, AccountHome: home,
+		Run: func(ctx context.Context, _ string, _ ...string) ([]byte, error) {
+			return sysservice.RealRunner(ctx, "/bin/sh", "-c", "echo >'"+pipe+"'; exec sleep 60")
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _, _ = f.Read(make([]byte, 1)); cancel() }()
+	in := Install{Layout: lay, Service: m.Running, Procs: procTable{}, Warn: io.Discard}
+	if err := in.Wait(ctx, KeeperProcs{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v", err)
 	}
 }
 

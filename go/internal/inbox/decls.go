@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"nestbox/internal/core/change"
-	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -24,13 +23,11 @@ const Name = "inbox"
 
 // Fixed values.
 const (
-	// deliveryAckWait is how long a message brought into a turn waits for the
-	// hook to report it delivered before it counts as unread again.
-	deliveryAckWait = 30 * time.Second
 	// turnTextPerMessage is the most of one message's body a turn's text
-	// carries; turnTextMax bounds all the inbox brings into a turn.
+	// carries; api.TurnTextMax bounds all the inbox brings into a turn.
+	//
+	//nestbox:fixed turn_text_per_message
 	turnTextPerMessage = 1500
-	turnTextMax        = hooktext.TurnTextMax
 	// startMessagesTextMax is the share of the session-start text the
 	// messages get: what is left of the whole answer after the events'
 	// share and the headroom for the session's address and title lines.
@@ -47,8 +44,10 @@ const (
 	// firstWordsMax is the length of a message's first words in the
 	// statement of a deletion.
 	firstWordsMax = 60
-	// inboxTextChars (fixed.inbox_text_chars) is how much of a message's
-	// body a row of the inbox list carries; inbox read gives it whole.
+	// inboxTextChars is how much of a message's body a row of the inbox list
+	// carries; inbox read gives it whole.
+	//
+	//nestbox:fixed inbox_text_chars
 	inboxTextChars = 200
 	// schema is the message format's version.
 	schema = 1

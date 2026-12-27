@@ -26,6 +26,8 @@ import (
 
 // outgoingExpiry is the life of a message for an extension that is not handed
 // over.
+//
+//nestbox:fixed outgoing_expiry
 const outgoingExpiry = 7 * 24 * time.Hour
 
 // namesOf are the names a from can give a source by.
@@ -323,7 +325,7 @@ func (m *Module) takeBack() {
 // startHandover starts handing items over.
 func (m *Module) startHandover(c core.Core) {
 	if m.runner == nil {
-		m.runner = handover.Programs(c.Layout(), c.Version(), c.Clock())
+		m.runner = handover.Programs(c.Layout(), c.Version(), c.Clock(), c.Log())
 	}
 	m.hand = handover.New(c, itemSide{m}, m.runner)
 	c.Handle(extension.OpChanged, m.changedOp)

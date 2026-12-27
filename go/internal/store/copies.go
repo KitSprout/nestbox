@@ -24,7 +24,11 @@ import (
 // copy of all stored data that a switch of versions made before a conversion,
 // are none of the store's.
 const (
-	dbBackupsKept    = 3
+	// dbBackupsKept is how many of the daily copies stay.
+	//
+	//nestbox:fixed db_backups_kept
+	dbBackupsKept = 3
+
 	dailyPrefix      = "daily-"
 	conversionPrefix = "conversion-"
 	copySuffix       = ".db"
@@ -331,7 +335,7 @@ func pruneCorrupt(path string) {
 // that nothing else in the folder is taken for one of them.
 func DatabaseFiles(path string) ([]string, error) {
 	var out []string
-	for _, rest := range []string{"", "-wal", "-shm", "-journal", ".open-wal", ".open-shm"} {
+	for _, rest := range databaseFiles {
 		if fi, err := os.Lstat(path + rest); err == nil && fi.Mode().IsRegular() {
 			out = append(out, path+rest)
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -367,6 +371,17 @@ func beside(path string, is func(name, file string) bool) ([]string, error) {
 	}
 	return out, nil
 }
+
+// OfDatabase says whether file is one of those of the database name in the same
+// folder (DatabaseFiles).
+func OfDatabase(name, file string) bool {
+	rest, ok := strings.CutPrefix(file, name)
+	return ok && slices.Contains(databaseFiles, rest) || setAside(name, file) || cutWrite(name, file)
+}
+
+// databaseFiles end the names of the database and of those beside it that are
+// always named alike.
+var databaseFiles = []string{"", "-wal", "-shm", "-journal", ".open-wal", ".open-shm"}
 
 // setAside says whether file is a damaged database name that was set aside, or
 // one of the files beside it.

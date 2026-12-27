@@ -9,6 +9,8 @@ import (
 
 // trustTimeout bounds the question where a folder's trust is recorded: the
 // caller has a way of its own to work it out.
+//
+//nestbox:fixed trust_query_timeout
 const trustTimeout = 5 * time.Second
 
 // Trust is what Claude Code says of its trust in a folder.

@@ -17,7 +17,6 @@ import (
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/outcome"
-	"nestbox/internal/setup/socket"
 	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
@@ -626,7 +625,7 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 		if refused.Code == api.CodeUnknownOp {
 			return false, nil
 		}
-		if refused.Code == api.CodeStarting && st.cfg.Clock.Now().Sub(began) < socket.CallTimeout {
+		if refused.Code == api.CodeStarting && st.cfg.Clock.Now().Sub(began) < api.AnswerWait {
 			if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
 				st.cancel(j)
 				return false, err

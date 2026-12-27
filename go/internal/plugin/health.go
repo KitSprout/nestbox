@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/events"
@@ -24,7 +26,7 @@ import (
 // Worker limits: a self-test is the program's start and its own answer, so
 // warm and the test together stay below the check before the hello's limit.
 const (
-	testWorkerLimit = warmLimit + hookTimeout + 2*time.Second
+	testWorkerLimit = warmLimit + api.HookTimeout + 2*time.Second
 	scanWorkerLimit = 10 * time.Second
 )
 
@@ -82,8 +84,8 @@ func (m *Module) startHealth() {
 	own := testIn{version: v, dir: lay.NestboxPlugin(v), exe: lay.NestboxExe(v), own: true, warm: true}
 	c.Contribute(core.BeforeHello("hook_self_test", func(ctx context.Context) error { return m.runTest(ctx, own) },
 		func(err error) { m.tested(own.version, err) }))
-	for _, ev := range HookEvents() {
-		c.On(core.OnSignal(ev, core.Observe, m.onSignal))
+	for _, ev := range hookEvents {
+		c.On(core.OnSignal(ev.Name, core.Observe, m.onSignal))
 	}
 	c.On(core.OnFact(facts.FactService, core.Observe, m.onService))
 	c.On(core.OnFact(facts.FactEnabled, core.Observe, m.onEnabled))
@@ -92,7 +94,7 @@ func (m *Module) startHealth() {
 			b.Folder(f, "hook_broken", !c.Facts().PluginHealthy(f), sourceHealth)
 		}
 	}))
-	c.At(c.Now().Add(recheckInterval), core.Observe, "plugin_recheck", m.recheck)
+	c.At(c.Now().Add(coredecl.RecheckInterval), core.Observe, "plugin_recheck", m.recheck)
 }
 
 // restoreMarks takes the folders with an open hook_broken event as marked by
@@ -201,7 +203,7 @@ func (m *Module) recheck() {
 	for _, f := range c.Facts().Folders() {
 		m.scanLogs(f)
 	}
-	c.At(c.Now().Add(recheckInterval), core.Observe, "plugin_recheck", m.recheck)
+	c.At(c.Now().Add(coredecl.RecheckInterval), core.Observe, "plugin_recheck", m.recheck)
 }
 
 // startTest runs the self-test of a version in a worker; while one runs,

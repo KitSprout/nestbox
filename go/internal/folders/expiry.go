@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/events"
 )
@@ -204,7 +205,7 @@ func (m *Module) tickExpiry() {
 		}
 		m.c.Services().WhenIdle(e.Short, whenidle.Action{Kind: whenidle.Callback, Name: callbackExpiry, Reason: "expiry"})
 	}
-	m.expiryTimer = m.c.At(now.Add(recheckInterval), core.Act, "expiry", m.tickExpiry)
+	m.expiryTimer = m.c.At(now.Add(coredecl.RecheckInterval), core.Act, "expiry", m.tickExpiry)
 }
 
 // callbackExpiry is the name of the callback that carries out a passed expiry.

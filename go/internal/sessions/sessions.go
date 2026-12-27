@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -106,8 +107,9 @@ func New(opts ...Option) *Module {
 func (*Module) Name() string { return Name }
 
 // hookEvents are the hook events the module reads.
-var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "SubagentStart",
-	"SubagentStop", "Notification", "PreToolUse", "PostToolUse", "SessionEnd", "ConfigChange"}
+var hookEvents = []string{decl.HookSessionStart, decl.HookUserPromptSubmit, decl.HookStop, decl.HookStopFailure,
+	decl.HookInterrupt, decl.HookSubagentStart, decl.HookSubagentStop, decl.HookNotification, decl.HookPreToolUse,
+	decl.HookPostToolUse, decl.HookSessionEnd, decl.HookConfigChange}
 
 // Start loads the active sessions and registers the module's handlers.
 func (m *Module) Start(c core.Core) error {

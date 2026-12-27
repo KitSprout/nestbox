@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -539,7 +540,7 @@ func TestWithRestartNowAFolderThatDoesNotComeBackDoesNotStopTheOthersForever(t *
 	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "starting"}))
 	e.health("1.0.0", "1.0.0", nil)
 	e.wantRestarts("at first", "a")
-	e.Advance(restartWait)
+	e.Advance(api.OnlineWait)
 	e.wantRestarts("after the wait", "a", "b", core.EntryFolder)
 }
 
@@ -550,7 +551,7 @@ func TestWithRestartNowTheNextFolderWaitsWhileClaudeCodeRefusesTheOneBefore(t *t
 	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
 	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "starting", Reason: facts.ReasonAlreadyServed}))
 	e.health("1.0.0", "1.0.0", nil)
-	e.Advance(2 * restartWait)
+	e.Advance(2 * api.OnlineWait)
 	e.wantRestarts("while a is refused", "a")
 	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "down", Reason: "exit 1"}))
 	e.Settle()
@@ -669,7 +670,7 @@ func TestTheSweepKeepsTheEarlierVersionUntilTheServiceOnItHasEnded(t *testing.T)
 	}
 	e.Keeper.Lingers = true
 	e.health("1.1.0", "1.1.0", nil)
-	e.Advance(restartWait) // the entry's turn comes too
+	e.Advance(api.OnlineWait) // the entry's turn comes too
 	if !kept("") {
 		t.Fatal("deleted while services still use it")
 	}
@@ -714,27 +715,27 @@ func TestADamagedRunningExecutableIsFetchedAgainAndUsedOnceItsSHA256Matches(t *t
 	if err := os.WriteFile(exe, good, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.Advance(repairCheckInterval) // first sight records the SHA-256
+	e.Advance(coredecl.RepairCheckInterval) // first sight records the SHA-256
 	if v := e.m.vers["1.0.0"]; v == nil || v.SHA != shaOf(good) {
 		t.Fatalf("record %+v", v)
 	}
 	if err := os.WriteFile(exe, []byte("broken"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.Advance(repairCheckInterval)
+	e.Advance(coredecl.RepairCheckInterval)
 	if b, _ := os.ReadFile(exe); string(b) != string(good) || e.open("nestbox_damaged") != 0 {
 		t.Fatalf("after repair %q, damaged open %d", b, e.open("nestbox_damaged"))
 	}
 	if err := os.Chmod(exe, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	e.Advance(repairCheckInterval)
+	e.Advance(coredecl.RepairCheckInterval)
 	if fi, _ := os.Stat(exe); fi.Mode().Perm() != 0o755 {
 		t.Fatalf("mode %v", fi.Mode())
 	}
 	e.site.SetAsset("1.0.0", fakerelease.Asset(), []byte("other"))
 	os.Remove(exe)
-	e.Advance(repairCheckInterval)
+	e.Advance(coredecl.RepairCheckInterval)
 	if e.open("nestbox_damaged") != 1 {
 		t.Fatal("an unrepaired executable opened no event")
 	}
@@ -763,19 +764,19 @@ func TestAnotherBuildInstalledAsTheSameVersionIsNotDamaged(t *testing.T) {
 	}
 	first, second := []byte("build 1"), []byte("build 2")
 	write(exe, first)
-	e.Advance(repairCheckInterval) // first sight records the SHA-256
+	e.Advance(coredecl.RepairCheckInterval) // first sight records the SHA-256
 	write(exe, second)
-	e.Advance(repairCheckInterval)
+	e.Advance(coredecl.RepairCheckInterval)
 	if e.open("nestbox_damaged") != 1 {
 		t.Fatal("other bytes that install did not place opened no event")
 	}
 	write(sum, []byte(shaOf(second)))
-	e.Advance(repairCheckInterval)
+	e.Advance(coredecl.RepairCheckInterval)
 	if v := e.m.vers["1.0.0"]; v == nil || v.SHA != shaOf(second) || e.open("nestbox_damaged") != 0 {
 		t.Fatalf("after install placed them: record %+v, damaged open %d", v, e.open("nestbox_damaged"))
 	}
 	write(exe, []byte("broken"))
-	e.Advance(repairCheckInterval)
+	e.Advance(coredecl.RepairCheckInterval)
 	if e.open("nestbox_damaged") != 1 {
 		t.Fatal("a damaged executable that install placed opened no event")
 	}
@@ -895,7 +896,7 @@ func TestADamagedEventLeftByAnEarlierWardenClosesOnceTheVersionIsSound(t *testin
 		t.Fatal(err)
 	}
 	e.Restart()
-	e.Advance(repairCheckInterval)
+	e.Advance(coredecl.RepairCheckInterval)
 	if e.open("nestbox_damaged") != 0 {
 		t.Fatal("the event of a sound version stays open after a warden restart")
 	}
@@ -912,7 +913,7 @@ func TestADamagedEventOfAVersionNoLongerReliedOnCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.w.c.Emit(codeDamaged, events.Occurrence{Key: "0.9.0", What: "damaged"})
-	e.Advance(repairCheckInterval)
+	e.Advance(coredecl.RepairCheckInterval)
 	if e.open("nestbox_damaged") != 0 {
 		t.Fatal("the event of a version nothing relies on stays open")
 	}
@@ -975,7 +976,7 @@ func TestAFolderWhoseHookProgramStopsRunningStartsARepairCheck(t *testing.T) {
 	if err := os.WriteFile(exe, good, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.Advance(repairCheckInterval) // the SHA-256 is recorded
+	e.Advance(coredecl.RepairCheckInterval) // the SHA-256 is recorded
 	if err := os.WriteFile(exe, []byte("broken"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1027,7 +1028,7 @@ func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testin
 		t.Fatalf("first ask: %d", n)
 	}
 	e.Keeper.Refuse = ""
-	e.Advance(releaseCheckRetry + time.Minute)
+	e.Advance(coredecl.ReleaseCheckRetry + time.Minute)
 	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 2 {
 		t.Fatalf("after the retry interval: %d asks", n)
 	}

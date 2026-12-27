@@ -37,6 +37,8 @@ const (
 	manifestSchema = 1
 	// recheckTries is how many times a file that changed while it was
 	// copied is copied.
+	//
+	//nestbox:fixed backup_copy_tries
 	recheckTries = 3
 	// runDirLayout is the UTC time a run folder is named after.
 	runDirLayout = "20060102T150405Z"

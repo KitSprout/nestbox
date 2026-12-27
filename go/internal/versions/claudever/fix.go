@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/download"
 	"nestbox/internal/events"
@@ -389,9 +390,9 @@ func (m *Module) another(broken string, cands []repair.Candidate) {
 }
 
 // giveUp holds the services of a version nothing could repair (running ones
-// keep running) and tries again every repairCheckInterval.
+// keep running) and tries again every coredecl.RepairCheckInterval.
 func (m *Module) giveUp(version string) {
-	m.rep.retryAt[version] = m.c.Now().Add(repairCheckInterval)
+	m.rep.retryAt[version] = m.c.Now().Add(coredecl.RepairCheckInterval)
 	delete(m.rep.how, version)
 	m.write(func(*store.Tx) error {
 		folders := m.foldersOn(version)

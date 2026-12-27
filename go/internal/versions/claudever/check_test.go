@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -199,7 +200,7 @@ func TestACanaryWhoseSessionSendsNoHookSignalHoldsTheVersion(t *testing.T) {
 	e.w.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "a",
 		Running: []string{"c1"}, Unsignalled: []string{"c1"}})
 	e.Settle()
-	e.Advance(onlineWait)
+	e.Advance(api.OnlineWait)
 	if e.versionState(newV) != "held" || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Fatalf("state %q a %q", e.versionState(newV), e.exeOf("a"))
 	}

@@ -25,6 +25,8 @@ const usage = `usage:
                        selects
   gate <step>          one step on the whole tree: build, imports, time,
                        definitions, logging, text, tests
+  gate fixed           prints the program's fixed values: name, value and place, one
+                       a line, with tabs between them
   gate <any>  --strict-time  every time problem fails: no second run, no allowance for a
                        loaded machine (also NESTBOX_GATE_STRICT_TIME=1)
 
@@ -102,6 +104,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		steps = allSteps(sel, base)
+	case "fixed":
+		if len(rest) > 0 {
+			fmt.Fprintln(stderr, usage)
+			return 2
+		}
+		if err := printFixed(e, stdout); err != nil {
+			fmt.Fprintf(stderr, "gate: %v\n", err)
+			return 2
+		}
+		return 0
 	default:
 		if len(rest) > 0 {
 			fmt.Fprintln(stderr, usage)

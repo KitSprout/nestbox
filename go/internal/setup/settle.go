@@ -18,6 +18,8 @@ import (
 
 // settleWait is how long a keeper that runs has to take up a switch that was
 // cut off, and how long uninstall --purge waits for the end of one.
+//
+//nestbox:fixed switch_settle_wait
 const settleWait = 2 * time.Minute
 
 // unreadForNow refuses a command while the journal cannot be read.

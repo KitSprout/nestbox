@@ -87,6 +87,8 @@ func runShortcut(ctx context.Context, st *state) error {
 
 // terminalLookTimeout bounds the run of the user's shell that tells whether
 // a new login shell finds the link.
+//
+//nestbox:fixed install_shell_timeout
 const terminalLookTimeout = 2 * time.Second
 
 // newTerminalFinds reports whether a new login shell of shell would run

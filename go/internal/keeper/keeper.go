@@ -41,15 +41,23 @@ import (
 const (
 	// keeperShutdownGrace is how long the keeper's own stop waits for the
 	// services and the warden to end before it kills what is left.
+	//
+	//nestbox:fixed keeper_shutdown_grace
 	keeperShutdownGrace = 15 * time.Second
 	// keeperLockWait is how long a second keeper waits for the lock before it
 	// exits without touching anything.
+	//
+	//nestbox:fixed keeper_lock_wait
 	keeperLockWait = 10 * time.Second
 	// keeperStartSpacing spaces the first starts of services that start
 	// together.
+	//
+	//nestbox:fixed keeper_start_spacing
 	keeperStartSpacing = 2 * time.Second
 	// keeperWardenWait is how long the keeper waits for the warden's desired
 	// state before it starts from the one it stored.
+	//
+	//nestbox:fixed keeper_warden_wait
 	keeperWardenWait = 90 * time.Second
 )
 
