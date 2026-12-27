@@ -10,13 +10,14 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/question"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/store"
 )
 
 // eventAnswer is the hook event of an answered question.
-const eventAnswer = "PostToolUse"
+const eventAnswer = decl.HookPostToolUse
 
 type askSide struct{ m *Module }
 
@@ -116,7 +117,7 @@ func (m *Module) onAnswer(s core.Signal) {
 }
 
 // askSignals are the other signals a question is followed by.
-var askSignals = []string{"PreToolUse", "Notification", "Stop", "StopFailure", "Interrupt"}
+var askSignals = []string{decl.HookPreToolUse, decl.HookNotification, decl.HookStop, decl.HookStopFailure, decl.HookInterrupt}
 
 // onAskSignal follows a question and ends what is kept of an answer with the
 // turn.

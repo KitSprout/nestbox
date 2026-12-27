@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/question"
+	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
 )
 
@@ -50,22 +51,39 @@ type hookGroup struct {
 	Seconds int
 }
 
+// hookEvents are the hook events the plugin declares: those a module can
+// subscribe to. hookGroups says how each is registered.
+var hookEvents = []decl.HookEvent{
+	{Name: decl.HookSessionStart, Doc: "A session starts, or starts anew after it was resumed, cleared or compacted."},
+	{Name: decl.HookUserPromptSubmit, Doc: "A prompt was given to the session, before its turn starts."},
+	{Name: decl.HookStop, Doc: "A turn ended."},
+	{Name: decl.HookStopFailure, Doc: "A turn ended with an error of the service behind Claude."},
+	{Name: decl.HookInterrupt, Doc: "The user interrupted a turn."},
+	{Name: decl.HookSubagentStart, Doc: "A subagent starts."},
+	{Name: decl.HookSubagentStop, Doc: "A subagent ended."},
+	{Name: decl.HookNotification, Doc: "A question or a permission request waits for the user, or was answered."},
+	{Name: decl.HookPreToolUse, Doc: "A tool is about to run."},
+	{Name: decl.HookPostToolUse, Doc: "The user answered a question that Claude asked with its tool."},
+	{Name: decl.HookConfigChange, Doc: "One of Claude Code's settings files changed while the session ran."},
+	{Name: decl.HookSessionEnd, Doc: "A session ended."},
+}
+
 // hookGroups are the always-on hook events. No group decides or blocks
 // anything. The self-test event is not among them: only the warden runs it.
 var hookGroups = []hookGroup{
-	{Event: "SessionStart", Seconds: hookTimeoutSessionStartSeconds},
-	{Event: "UserPromptSubmit", Seconds: hookTimeoutSeconds},
-	{Event: "Stop", Seconds: hookTimeoutSeconds},
-	{Event: "StopFailure", Seconds: hookTimeoutSeconds},
-	{Event: "Interrupt", Seconds: hookTimeoutSeconds},
-	{Event: "SubagentStart", Seconds: hookTimeoutSeconds},
-	{Event: "SubagentStop", Seconds: hookTimeoutSeconds},
-	{Event: "Notification", Matcher: "permission_prompt|elicitation_dialog", Seconds: hookTimeoutSeconds},
-	{Event: "Notification", Matcher: "elicitation_complete|elicitation_response", Seconds: hookTimeoutSeconds},
-	{Event: "PreToolUse", Matcher: "*", Async: true, Seconds: hookTimeoutSeconds},
-	{Event: "PostToolUse", Matcher: question.Tool, Seconds: hookTimeoutSeconds},
-	{Event: "ConfigChange", Seconds: hookTimeoutSeconds},
-	{Event: "SessionEnd", Seconds: hookTimeoutSeconds},
+	{Event: decl.HookSessionStart, Seconds: hookTimeoutSessionStartSeconds},
+	{Event: decl.HookUserPromptSubmit, Seconds: hookTimeoutSeconds},
+	{Event: decl.HookStop, Seconds: hookTimeoutSeconds},
+	{Event: decl.HookStopFailure, Seconds: hookTimeoutSeconds},
+	{Event: decl.HookInterrupt, Seconds: hookTimeoutSeconds},
+	{Event: decl.HookSubagentStart, Seconds: hookTimeoutSeconds},
+	{Event: decl.HookSubagentStop, Seconds: hookTimeoutSeconds},
+	{Event: decl.HookNotification, Matcher: "permission_prompt|elicitation_dialog", Seconds: hookTimeoutSeconds},
+	{Event: decl.HookNotification, Matcher: "elicitation_complete|elicitation_response", Seconds: hookTimeoutSeconds},
+	{Event: decl.HookPreToolUse, Matcher: "*", Async: true, Seconds: hookTimeoutSeconds},
+	{Event: decl.HookPostToolUse, Matcher: question.Tool, Seconds: hookTimeoutSeconds},
+	{Event: decl.HookConfigChange, Seconds: hookTimeoutSeconds},
+	{Event: decl.HookSessionEnd, Seconds: hookTimeoutSeconds},
 }
 
 // HookEvents are the names of the hook events the plugin registers, once

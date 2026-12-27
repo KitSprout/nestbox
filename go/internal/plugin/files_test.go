@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nestbox/internal/decl"
 )
 
 const testExe = "/Users/test/Library/Application Support/nestbox/versions/nestbox/1.2.3/nestbox"
@@ -125,6 +127,17 @@ func TestEveryHookEntryRunsTheOneLineShellWithTheExecutableAndTheEvent(t *testin
 	}
 	if !slices.Equal(HookEvents()[:2], []string{"SessionStart", "UserPromptSubmit"}) || len(HookEvents()) != len(want) {
 		t.Fatalf("HookEvents %v", HookEvents())
+	}
+	// What is registered is what the plugin declares, so what a module can
+	// subscribe to.
+	d := decl.New(Name)
+	New().Declare(d)
+	var declared []string
+	for _, h := range d.HookEvents() {
+		declared = append(declared, h.Name)
+	}
+	if !slices.Equal(declared, HookEvents()) {
+		t.Fatalf("declared %v, registered %v", declared, HookEvents())
 	}
 	if n := len(f.Hooks["Notification"]); n != 2 {
 		t.Fatalf("%d notification groups", n)

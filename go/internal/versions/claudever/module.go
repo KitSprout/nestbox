@@ -306,7 +306,7 @@ func (m *Module) Start(c core.Core) error {
 	for _, f := range []facts.Fact{facts.FactBusy, facts.FactService} {
 		c.On(core.OnFact(f, core.Act, func(facts.Change) { m.tellDelays() }))
 	}
-	for _, ev := range []string{"SessionStart", "UserPromptSubmit", "Stop"} {
+	for _, ev := range []string{decl.HookSessionStart, decl.HookUserPromptSubmit, decl.HookStop} {
 		c.On(core.OnSignal(ev, core.Observe, func(s core.Signal) {
 			m.hookAt[s.Folder] = c.Now()
 			m.advance()
