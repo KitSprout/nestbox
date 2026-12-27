@@ -142,6 +142,14 @@ func TestVersionShowsASwitchAndHowTheLastOneEndedWithoutAWarden(t *testing.T) {
 	}{
 		"under way":              {switchlog.StageConvert, nil, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: convert)\n"},
 		"under way, the new one": {switchlog.StageStart, nil, "0.5.0", "nestbox 0.5.0 (switching to 0.5.0: start)\n"},
+		"its driver is gone": {switchlog.StageConvert, func(j *switchlog.Journal) { j.Driver = &switchlog.Driver{PID: os.Getpid(), Run: "another start"} }, "0.4.1",
+			"nestbox 0.4.1 (switching to 0.5.0: convert, and nothing drives it: run 'nestbox install' to settle it)\n"},
+		"nobody has taken it": {switchlog.StageBackup, func(j *switchlog.Journal) { j.Driver = nil }, "0.4.1",
+			"nestbox 0.4.1 (switching to 0.5.0: backup, and nothing drives it: run 'nestbox install' to settle it)\n"},
+		"with an end that nothing brings": {switchlog.StageStart, func(j *switchlog.Journal) {
+			at := switchlog.At(switchedAt)
+			j.Trial, j.Driver = &switchlog.Trial{EndsAt: &at}, nil
+		}, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: start, and nothing drives it: run 'nestbox install' to settle it)\n"},
 		"with an end": {switchlog.StageStart, func(j *switchlog.Journal) {
 			at := switchlog.At(switchedAt)
 			j.Trial = &switchlog.Trial{EndsAt: &at}

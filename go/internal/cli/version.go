@@ -56,7 +56,9 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	switch {
 	case underWay != nil:
 		line += " (switching to " + underWay.To + ": " + underWay.Stage
-		if t := underWay.Trial; t != nil && t.EndsAt != nil {
+		if settle := underWay.ToSettle(); settle != "" {
+			line += settle // nothing brings its end
+		} else if t := underWay.Trial; t != nil && t.EndsAt != nil {
 			line += ", done about " + t.EndsAt.In(r.Zone).Format("15:04")
 		}
 		line += ")"
