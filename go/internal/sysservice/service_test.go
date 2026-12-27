@@ -364,6 +364,64 @@ func TestACommandIsNotInTheTerminalsGroup(t *testing.T) {
 	}
 }
 
+// loginctl may ask for a password at the terminal, so it stays in the group of
+// the caller. A script stands in for it.
+func TestLoginctlStaysInTheCallersGroup(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "loginctl"), []byte("#!/bin/sh\necho \"$*\"; ps -o pgid= -p $$\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	out, err := RealRunner(context.Background(), "loginctl", "enable-linger", "someone")
+	f := strings.Fields(string(out))
+	if err != nil || len(f) != 3 || f[0] != "enable-linger" || f[2] != strconv.Itoa(syscall.Getpgrp()) {
+		t.Errorf("%q, %v; the caller's group is %d", out, err, syscall.Getpgrp())
+	}
+}
+
+// What a command printed, on both its outputs in the order it wrote them, comes
+// with how it ended.
+func TestWhatACommandPrintedComesWithItsEnd(t *testing.T) {
+	t.Parallel()
+	const body = "echo one; echo two >&2; echo three; "
+	for end, want := range map[string]struct {
+		code int
+		text string
+	}{
+		"exit 0":     {0, ""},
+		"exit 5":     {5, "exit status 5: one\ntwo\nthree"},
+		"kill -9 $$": {-1, "exit status -1: one\ntwo\nthree"},
+	} {
+		out, err := RealRunner(context.Background(), "sh", "-c", body+end)
+		if string(out) != "one\ntwo\nthree\n" {
+			t.Errorf("%s: %q", end, out)
+		}
+		var ee *ExitError
+		if want.code == 0 {
+			if err != nil {
+				t.Errorf("%s: %v", end, err)
+			}
+		} else if !asExit(err, &ee) || ee.Code != want.code || err.Error() != want.text {
+			t.Errorf("%s: %v", end, err)
+		}
+	}
+}
+
+// Where the caller has stopped already nothing is started, and that is not a
+// command that failed.
+func TestACommandOfACallerThatHasStoppedIsNotStarted(t *testing.T) {
+	t.Parallel()
+	ran := filepath.Join(t.TempDir(), "ran")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := RealRunner(ctx, "sh", "-c", `: >"$0"`, ran); !errors.Is(err, context.Canceled) || exitedNonZero(err) {
+		t.Errorf("%v", err)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("it was started")
+	}
+}
+
 // A cancelled command ends with all that it has started, also where something
 // keeps its output open.
 //
@@ -391,8 +449,8 @@ func TestACancelledCommandEndsWithItsGroup(t *testing.T) {
 	}
 	cancelled := clock.Real().Now()
 	cancel()
-	if err := <-ended; err == nil {
-		t.Error("a cancelled command succeeded")
+	if err := <-ended; !exitedNonZero(err) || err.Error() != "exit status -1" {
+		t.Errorf("a cancelled command: %v", err)
 	}
 	if took := clock.Real().Now().Sub(cancelled); took > 20*time.Second {
 		t.Errorf("it was waited for %s", took)
@@ -413,11 +471,15 @@ func TestACancelledCommandEndsWithItsGroup(t *testing.T) {
 func TestACommandThatLeavesItsOutputOpenSucceeds(t *testing.T) {
 	t.Parallel()
 	began := clock.Real().Now()
-	out, err := RealRunner(context.Background(), "sh", "-c", "sleep 40 & echo done")
+	out, err := RealRunner(context.Background(), "sh", "-c", "sleep 40 & echo $!")
 	if took := clock.Real().Now().Sub(began); took > 20*time.Second {
 		t.Errorf("it took %s", took)
 	}
-	if err != nil || strings.TrimSpace(string(out)) != "done" {
-		t.Errorf("%q, %v", out, err)
+	pid, perr := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || perr != nil || pid <= 1 {
+		t.Fatalf("%q, %v", out, err)
+	}
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		t.Errorf("what it left running was ended: %v", err)
 	}
 }

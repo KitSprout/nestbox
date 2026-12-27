@@ -19,9 +19,10 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
-	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 )
 
 // Fixed values.
@@ -117,30 +118,23 @@ func failed(what string, out []byte, err error) error {
 // non-zero exit is an *ExitError.
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// outputWait is how long the output of a command that was ended is still read.
-const outputWait = 2 * time.Second
-
-// RealRunner runs the command for real, without a terminal.
+// RealRunner runs the command for real, without a terminal. One that is
+// cancelled ends with whatever it started.
 func RealRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	if name != "loginctl" { // that may ask for a password at the terminal
-		// Ctrl+C at the terminal is for the caller, not for a stop or a start that
-		// is under way.
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		// What ends the caller ends the command and whatever it started.
-		cmd.Cancel = func() error {
-			if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); !errors.Is(err, syscall.ESRCH) {
-				return err
-			}
-			return os.ErrProcessDone
-		}
+	c := proc.Command{Path: name, Args: args, Stdout: proc.Output{Keep: proc.All}, Joined: true, Clock: clock.Real()}
+	if name == "loginctl" {
+		// It may ask for a password at the terminal. For any other, Ctrl+C there is
+		// for the caller, not for a stop or a start that is under way.
+		c.Group = proc.CallersGroup
 	}
-	cmd.WaitDelay = outputWait
-	out, err := cmd.CombinedOutput()
-	if errors.Is(err, exec.ErrWaitDelay) {
-		err = nil // it succeeded, and something it started keeps its output open
+	e, err := proc.Run(ctx, c)
+	if err != nil {
+		return nil, err
 	}
-	return out, wrapExit(out, err)
+	// Ended.OutputErr is no failure: something the command started keeps its
+	// output open. Ended.KillErr has no place here: there is no log, and that the
+	// command was cut off is told.
+	return e.Stdout, wrapExit(e.Stdout, e.Err())
 }
 
 // TerminalRunner runs the command for real attached to the user's terminal,

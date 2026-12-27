@@ -70,7 +70,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process | |
   | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process | |
   | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own | |
-  | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller | its commands without a terminal: until it uses the runner |
+  | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller | |
   | `internal/versions/selfupdate/check.go` | `nestbox version` of a new version | until it uses the runner |
   <!-- end starts table -->
 
