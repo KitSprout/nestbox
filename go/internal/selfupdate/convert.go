@@ -389,7 +389,7 @@ func (m *Module) convert(w *conversion) {
 	}
 	m.stand(v, r.by, r.p.Begun)
 	in := prepareIn{checkIn: m.workIn(), ctx: r.ctx, w: w, sys: m.sys, claude: m.c.Facts().ClaudeInUse()}
-	core.Go(m.c, "selfupdate.prepare", 0, in, prepare, func(rests []switching.Extension, err error) {
+	core.Go(m.c, "selfupdate.prepare", 0, in, prepare, func(rests []resting, err error) {
 		if m.run != r || r.p.State != runGoing {
 			return // cancelled meanwhile
 		}
@@ -397,10 +397,12 @@ func (m *Module) convert(w *conversion) {
 			m.prepareFailed(err)
 			return
 		}
-		r.p.Extensions, r.ready = rests, true
+		r.p.Extensions, r.ready = nil, true
 		for _, x := range rests {
-			m.tell(fmt.Sprintf("%s rests until it is updated: %s. Then run 'nestbox extensions update %s'; nestbox updates it after the switch where a version is out.",
-				strings.TrimSpace(x.Name+" "+x.Version), oneLine(strings.Join(x.Problems, "; ")), x.Name))
+			r.p.Extensions = append(r.p.Extensions, x.Extension)
+		}
+		for _, x := range rests {
+			m.tell(x.line(v))
 		}
 		m.goOn()
 	})

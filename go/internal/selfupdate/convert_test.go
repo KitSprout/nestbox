@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -146,11 +147,26 @@ func (e *env) installExtension(name, version string, n int) string {
 	return dir
 }
 
+// fetched makes an installed extension one of a version fetched from a
+// repository.
+func (e *env) fetched(name, version string, n int) {
+	e.T.Helper()
+	dir := e.installExtension(name, version, n)
+	at := e.Layout.ExtensionVersion(name, version)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o700), os.Rename(dir, at)); err != nil {
+		e.T.Fatal(err)
+	}
+	r := extension.Record{V: 1, Version: version, Source: extension.Source{Kind: extension.FromGit, Address: "https://git.example/" + name}}
+	if err := extension.Save(e.Layout, name, r); err != nil {
+		e.T.Fatal(err)
+	}
+}
+
 func TestUpdateRunHandsAConversionToTheKeeper(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, info("1.9.0", "1.9.0", "1.4.0"), info("1.4.0", "1.4.0", "1.0.0"))
-	e.installExtension("notes", "1.2.0", 1)
-	e.installExtension("jobs", "2.0.0", 2)
+	e.fetched("notes", "1.2.0", 1)
+	e.fetched("jobs", "2.0.0", 2)
 	e.updateRun(coredecl.UpdateArgs{})
 
 	p := e.progress()
@@ -204,6 +220,50 @@ func TestAnExtensionNamedAsACommandOfTheTargetRests(t *testing.T) {
 	}
 	if e.open("extension_name_clash") != 0 {
 		t.Error("the clash was told as one that stops the update")
+	}
+}
+
+// What makes an extension run again depends on where it came from: an update
+// of it, a change in its author's folder, or another name. The journal has the
+// same for each.
+func TestEachRestingExtensionIsToldWithWhatHelpsIt(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, toOne())
+	e.site.PublishInfo(toOne(), target("1.1.0", "jobs", "runs"))
+	e.fetched("notes", "1.2.0", 1)
+	mine := e.installExtension("mine", "0.3.0", 1)
+	home := filepath.Join(e.Layout.Home, "ext", "homely")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(home), 0o700), os.Rename(e.installExtension("homely", "0.4.0", 1), home),
+		extension.Save(e.Layout, "homely", extension.Record{V: 1, Version: "0.4.0", Source: extension.Source{Kind: extension.FromFolder, Address: home}})); err != nil {
+		t.Fatal(err)
+	}
+	e.fetched("jobs", "2.0.0", 2)
+	e.installExtension("runs", "2.1.0", 1) // both: a change in the folder leaves the name
+	e.updateRun(coredecl.UpdateArgs{})
+
+	const old, taken = "interface 1 is not served by this version", "nestbox has a command of this name"
+	renamed := func(x, name string) string {
+		return x + " rests: nestbox 1.1.0 has a command of this name. Run 'nestbox extensions remove " + name + "', then add it again with --as <another name>."
+	}
+	want := []string{
+		"homely 0.4.0 rests until it is changed: " + old + ". It runs in place from ~/ext/homely; change it there.",
+		renamed("jobs 2.0.0", "jobs"),
+		"mine 0.3.0 rests until it is changed: " + old + ". It runs in place from " + mine + "; change it there.",
+		"notes 1.2.0 rests until it is updated: " + old + ". Then run 'nestbox extensions update notes'; nestbox updates it after the switch where a version is out.",
+		renamed("runs 2.1.0", "runs"),
+	}
+	p := e.progress()
+	if len(p.Lines) != len(want)+1 || !slices.Equal(p.Lines[:len(want)], want) {
+		t.Errorf("told\n%s\nwant\n%s", strings.Join(p.Lines, "\n"), strings.Join(want, "\n"))
+	}
+	rests := []switching.Extension{{Name: "homely", Version: "0.4.0", Problems: []string{old}}, {Name: "jobs", Version: "2.0.0", Problems: []string{taken}},
+		{Name: "mine", Version: "0.3.0", Problems: []string{old}}, {Name: "notes", Version: "1.2.0", Problems: []string{old}},
+		{Name: "runs", Version: "2.1.0", Problems: []string{old, taken}}}
+	if j := e.journal(); j == nil || !reflect.DeepEqual(j.Extensions, rests) {
+		t.Errorf("the journal has %+v", j)
+	}
+	if !reflect.DeepEqual(p.Extensions, rests) {
+		t.Errorf("the answer has %+v", p.Extensions)
 	}
 }
 
