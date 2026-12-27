@@ -159,12 +159,11 @@ func (r *Run) listJSON(c Command, obj map[string]json.RawMessage, rows []map[str
 func (r *Run) listAnswer(c Command, data json.RawMessage) int {
 	code := r.Answer(c, data)
 	var cut struct {
-		Truncated bool              `json:"truncated"`
-		Total     int               `json:"total"`
-		Rows      []json.RawMessage `json:"rows"`
+		Truncated bool `json:"truncated"`
+		Total     int  `json:"total"`
 	}
 	if json.Unmarshal(data, &cut) == nil && cut.Truncated && code == api.ExitOK {
-		r.Note("... %d more (--limit 0 for all)", cut.Total-len(cut.Rows))
+		r.Note("... %d more (--limit 0 for all)", cut.Total-r.Cut(c.List))
 	}
 	return code
 }

@@ -2,11 +2,14 @@ package core_test
 
 import (
 	"encoding/json"
+	"net"
+	"runtime"
 	"strings"
 	"testing"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 )
 
@@ -52,5 +55,62 @@ func TestAnAnswerHasThePublicFormThatItsRequestAsksFor(t *testing.T) {
 		if got := core.PublicAnswer(forms, api.Request{Op: "things_list", Want: &api.Want{}}, r); got.OK != r.OK || got.WaitingFor != r.WaitingFor || got.Data != nil {
 			t.Errorf("%s became %+v", what, got)
 		}
+	}
+}
+
+// The socket gives the form, and one that cannot be made ends no warden.
+func TestTheSocketGivesTheFormAskedForAndSurvivesOneThatFails(t *testing.T) {
+	type form struct {
+		Name string `json:"name" as:"thing" doc:"its name"`
+	}
+	m := &testModule{name: "things", declare: func(d *decl.Decl) {
+		for _, name := range []string{"things_good", "things_bad"} {
+			d.Op(decl.Op{Name: name, Kind: decl.Query})
+			c := decl.Command{Name: "things " + strings.TrimPrefix(name, "things_"), Op: name, Kind: decl.CommandQuery, JSON: form{}, Schema: 2}
+			if c.Examples = []decl.Example{{Line: "nestbox " + c.Name, Doc: "Show it."}}; name == "things_bad" {
+				c.Answer = func(json.RawMessage, bool) (any, error) { panic("no form") }
+			}
+			d.Command(c)
+		}
+	}, start: func(c core.Core) error {
+		for _, name := range []string{"things_good", "things_bad"} {
+			c.Handle(name, func(call *core.Call) { call.Reply(map[string]string{"name": "a"}) })
+		}
+		return nil
+	}}
+	h := coretest.New(t, coretest.Options{Socket: true, NoKeeper: true}, m)
+	ask := func(op string) api.Response {
+		t.Helper()
+		conn, err := net.Dial("unix", h.Layout.Socket())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		got := make(chan api.Response, 1)
+		go func() {
+			r, err := api.Call(conn, api.Request{V: api.Version, Op: op, Want: &api.Want{}})
+			if err != nil {
+				t.Error(err)
+			}
+			got <- r
+		}()
+		for {
+			select {
+			case r := <-got:
+				return r
+			default:
+				h.Settle()
+				runtime.Gosched()
+			}
+		}
+	}
+	if r := ask("things_good"); !r.OK || !r.Public || string(r.Data) != `{"schema":2,"host":"box","thing":"a"}` {
+		t.Errorf("%+v %s", r, r.Data)
+	}
+	if r := ask("things_bad"); r.OK || r.Error.Code != api.CodeInternal {
+		t.Errorf("%+v", r)
+	}
+	if r := ask("things_good"); !r.OK {
+		t.Errorf("after a form that failed: %+v", r.Error)
 	}
 }

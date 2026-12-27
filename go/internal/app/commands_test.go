@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/login"
 	"nestbox/internal/online"
@@ -35,7 +36,7 @@ func runProgram(t *testing.T, args ...string) (int, string, string, []api.Reques
 	t.Helper()
 	c := &recordingClient{}
 	var out, errOut bytes.Buffer
-	code := cli.Run(cli.Env{Decls: programDecls(), Client: c, Stdout: &out, Stderr: &errOut, Terminal: true, Zone: time.UTC}, args)
+	code := cli.Run(cli.Env{Decls: programDecls(), Client: coretest.Wire(programDecls(), c), Stdout: &out, Stderr: &errOut, Terminal: true, Zone: time.UTC}, args)
 	return code, out.String(), errOut.String(), c.reqs
 }
 
@@ -154,7 +155,7 @@ func (c cannedClient) Call(req api.Request) (api.Response, error) {
 func runCanned(t *testing.T, c cannedClient, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	code := cli.Run(cli.Env{Decls: programDecls(), Client: c, Stdout: &out, Stderr: &errOut, Terminal: true, Zone: time.UTC}, args)
+	code := cli.Run(cli.Env{Decls: programDecls(), Client: coretest.Wire(programDecls(), c), Stdout: &out, Stderr: &errOut, Terminal: true, Zone: time.UTC}, args)
 	return code, out.String(), errOut.String()
 }
 
@@ -191,7 +192,12 @@ func TestUsageHistoryIsCutAtFiftyRowsAndTellsTheRest(t *testing.T) {
 	code, out, errOut := runCanned(t, c, "usage", "history", "--kind", "five_hour")
 	if code != 0 || strings.Count(out, "\n") != 51 || errOut != "... 5 more (--limit 0 for all)\n" {
 		t.Errorf("exit %d, %d lines, stderr %q", code, strings.Count(out, "\n"), errOut)
+	} // The count is of the rows, whatever --fields leaves of them.
+	code, out, errOut = runCanned(t, c, "usage", "history", "--json", "--fields", "total")
+	if code != 0 || !strings.Contains(out, `"total": 55`) || errOut != "... 5 more (--limit 0 for all)\n" {
+		t.Errorf("--fields total: exit %d\n%s%s", code, out, errOut)
 	}
+
 	if code, out, errOut := runCanned(t, c, "usage", "history", "--limit", "0"); code != 0 || strings.Count(out, "\n") != 56 || errOut != "" {
 		t.Errorf("--limit 0: exit %d, %d lines, stderr %q", code, strings.Count(out, "\n"), errOut)
 	}

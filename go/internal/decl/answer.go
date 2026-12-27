@@ -72,7 +72,7 @@ func (c Command) Pick(names []string, verbose bool) (Pick, error) {
 // list that is ever cut, how many there are and whether some were left out.
 func (l *List) cut(reply json.RawMessage, limit int) (json.RawMessage, error) {
 	obj := map[string]json.RawMessage{}
-	if len(reply) > 0 {
+	if len(reply) > 0 && string(reply) != "null" {
 		if err := json.Unmarshal(reply, &obj); err != nil {
 			return nil, err
 		}
@@ -130,7 +130,7 @@ func formed(c Command, data json.RawMessage, verbose bool) (f *Form, m map[strin
 		return nil, nil, err
 	}
 	m = map[string]json.RawMessage{}
-	if len(data) > 0 {
+	if len(data) > 0 && string(data) != "null" {
 		if err = json.Unmarshal(data, &m); err != nil {
 			return nil, nil, err
 		}

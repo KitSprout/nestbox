@@ -11,7 +11,7 @@ import (
 // a command whose answer has none.
 func (r *Run) want(op string) *api.Want {
 	c := r.Cmd
-	if !r.JSON || op != c.Op || !made(c) {
+	if !r.JSON || op != c.Op || c.JSON == nil || !c.Shaped() {
 		return nil
 	}
 	w := &api.Want{Verbose: r.Verbose, Fields: r.Fields}
@@ -21,16 +21,13 @@ func (r *Run) want(op string) *api.Want {
 	return w
 }
 
-// made says whether the warden makes the command's public answer.
-func made(c Command) bool { return c.Op != "" && c.JSON != nil && c.Shaped() }
-
 // Answer prints a command's JSON. An answer the warden made is printed as it
-// came; of a reply that this executable read itself the answer is made here, in
-// the same way. A form that is not laid out is printed as the reply is, but for
+// came; of a reply that this executable read itself, or that a warden of before gave,
+// the answer is made here, in the same way. A form that is not laid out is printed as the reply is, but for
 // what --fields leaves out, and so is an answer without one.
 func (r *Run) Answer(c Command, data json.RawMessage) int {
 	switch {
-	case made(c):
+	case r.made:
 		return r.EmitJSON(data)
 	case c.JSON == nil || !c.Shaped() && !r.Pick.Named():
 		return r.PrintJSON(data)

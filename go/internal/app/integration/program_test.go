@@ -645,8 +645,8 @@ func (m *host) answer(req api.Request) api.Response {
 	return r
 }
 
-// statusFile waits for run/status.json, the document as the warden holds it,
-// and reads it.
+// statusFile waits for run/status.json, the answer of status --json
+// --verbose, and reads it.
 func (m *host) statusFile() (doc map[string]any) {
 	m.t.Helper()
 	if !eventually(func() bool {

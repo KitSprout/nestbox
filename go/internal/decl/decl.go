@@ -718,6 +718,8 @@ func (c *checker) command(cmd Command) {
 	if cmd.JSON != nil {
 		if _, err := cmd.Form(); err != nil {
 			c.bad("%v", err)
+		} else if cmd.Op != "" && cmd.Shaped() {
+			c.claim("the public form of the operation", cmd.Op, "nestbox "+cmd.Name)
 		}
 	}
 }

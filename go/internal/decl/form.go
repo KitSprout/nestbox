@@ -27,7 +27,7 @@ const shapedFrom = 2
 // declaration names in JSON.
 type Form struct {
 	Schema int // the version of the form
-	// Shaped says the command line lays the answer out: under the names of
+	// Shaped says the answer is laid out (Command.Public): under the names of
 	// the form, every field of the level asked for there, an empty text as
 	// null. An answer that is not is printed as it is.
 	Shaped bool
@@ -71,8 +71,8 @@ func (c Command) Form() (*Form, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the JSON of nestbox %s: %w", c.Name, err)
 	}
-	// What answers share comes first, whether the reply's type has it or the
-	// command line adds it.
+	// What answers share comes first, whether the reply's type has it or it is
+	// added.
 	var shared []FormField
 	share := func(name, kind, doc string, given bool) {
 		if at := slices.IndexFunc(fields, func(x FormField) bool { return x.Name == name }); at >= 0 {

@@ -324,8 +324,14 @@ func (w *Warden) run(call *Call, op decl.Op) {
 // Public gives a successful answer the public form when the request asks for it
 // and the operation has one. It touches nothing of the loop's: the socket calls
 // it where it writes the answer.
-func (w *Warden) Public(req api.Request, r api.Response) api.Response {
-	made := PublicAnswer(w.forms, req, r)
+func (w *Warden) Public(req api.Request, r api.Response) (made api.Response) {
+	defer func() { // no answer's form may end the warden
+		if p := recover(); p != nil {
+			w.log.Error("core.answer", logx.Code(fmt.Errorf("panic: %v", p), "panic"), "making the public form of an answer failed", "op", req.Op)
+			made = refusedIn(r.Host, &api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The answer could not be written in its form."})
+		}
+	}()
+	made = PublicAnswer(w.forms, req, r)
 	if r.OK && !made.OK {
 		w.log.Warn("core.answer", made.Error.Code, "an answer could not be given its public form", "op", req.Op, "why", made.Error.Message)
 	}
@@ -343,6 +349,7 @@ func PublicAnswer(forms map[string]decl.Command, req api.Request, r api.Response
 	if err != nil {
 		return refusedIn(r.Host, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: err.Error()})
 	}
+	r.Public = true
 	if r.Data, err = c.Public(r.Data, r.Host, pick, req.Want.Limit); err != nil {
 		return refusedIn(r.Host, &api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The answer could not be written in its form: " + err.Error() + "."})
 	}

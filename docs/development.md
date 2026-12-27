@@ -38,11 +38,11 @@ regenerate:
 that breaks one raises that number (`Schema` in the command's declaration). The integration layer holds every command's
 real answer to the document.
 
-A reply of the warden's keeps its members' names: while an update waits for its last step, the command line of one
-version reads the replies of another. So a field of an answer that is named otherwise than the reply's member has the
+A module's reply keeps its members' names, and the warden makes the public answer of it, once for every reader: the command
+line prints that answer, and `run/status.json` is one. A field of an answer that is named otherwise than the reply's member has the
 tag `as`, a word that differs the tag `words`, and a member only the text uses `doc:"-"`; `Verbose` in the declaration
 lists the fields that come only with `--verbose`, and `Answer` makes the value where more differs (`go/internal/decl/form.go`
-describes the tags). The command line then lays the answer out: every field of the level asked for, an empty text as null.
+describes the tags). `Command.Public` lays the answer out: every field of the level asked for, an empty text as null.
 
 A command's declaration holds its one-sentence `Help`, which `--help` prints, and what only the documents and the page
 show: a description of each example and, where the sentence is not enough, `Details`. An example whose `Output` names a
@@ -66,8 +66,8 @@ them: the command line, the output with standard error's lines marked `2>`, and 
     cd go && NESTBOX_INTEGRATION=1 NESTBOX_WRITE_VIEWS=1 go test -count=1 ./internal/app/integration \
       -run TestEveryDeclaredCommandFormIsRunAndItsOutputKeepsTheRulesOfAllOutputs
 
-`go/internal/app/testdata/answers/` holds, for each query whose `--json` answer the command line lays out, a made-up reply
-of the warden's and the answers made of it, by default and with `--verbose`. To write the answers after a change, then
+`go/internal/app/testdata/answers/` holds, for each query whose `--json` answer is laid out, a made-up reply
+of its module and the answers made of it, by default and with `--verbose`. To write the answers after a change, then
 review the diff:
 
     cd go && NESTBOX_WRITE_ANSWERS=1 go test -count=1 ./internal/app -run TestEveryQuerysAnswer

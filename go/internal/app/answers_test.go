@@ -37,7 +37,7 @@ func answerOf(t *testing.T, reply []byte, args ...string) []byte {
 	return []byte(out.String())
 }
 
-// answersDir holds, for each query whose answer the command line lays out, a
+// answersDir holds, for each query whose answer the warden lays out, a
 // reply of the warden's and the answers made of it: <command>.reply.json,
 // .json and, where --verbose adds a field, .verbose.json, the spaces of the command written as dashes.
 const answersDir = "testdata/answers"

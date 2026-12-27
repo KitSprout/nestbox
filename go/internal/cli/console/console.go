@@ -161,6 +161,7 @@ type Run struct {
 	Env   Env
 	Table *Table
 	cid   string // the correlation id of the run's requests
+	made  bool   // the last answer has the public form its request asked for
 	host  string // the host's name as the warden last gave it
 	JSON  bool   // --json
 	// Out and ErrOut are the renderers of standard output and standard

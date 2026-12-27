@@ -25,7 +25,7 @@ func (r *Run) Call(op string, args any) (api.Response, error) {
 		if errors.Is(err, api.ErrNotSent) {
 			resp, err = r.Env.Client.Call(req)
 		}
-		r.host = resp.Host
+		r.host, r.made = resp.Host, resp.Public
 		updating := false
 		if err != nil {
 			err, updating = r.away(err)

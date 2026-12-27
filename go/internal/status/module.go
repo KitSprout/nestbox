@@ -276,7 +276,8 @@ func wholeStatus(c core.Core, doc Doc) StatusReply {
 
 // pendingChanges counts the changes waiting for the user's confirmation.
 func pendingChanges(c core.Core) (int, error) {
-	recs, err := c.Changes().Records()
+	var recs []confirm.Record
+	err := c.Tx(func(tx *store.Tx) (err error) { recs, err = confirm.Active(tx.Tx); return })
 	if err != nil {
 		return 0, err
 	}
