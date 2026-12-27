@@ -101,7 +101,7 @@ var (
 		events.Says("", "nestbox {version} failed its trial ({detail}); the previous version runs again.", ""),
 		events.Says(formReturned, "nestbox {version} could not take over ({detail}); nestbox {from} runs again.", ""),
 		events.Says(formRefused, "nestbox {version} was not switched to ({detail}); nestbox {from} goes on.", ""),
-		events.Doc("A new nestbox version failed its trial, or a switch to it with all services stopped did not work, and the previous one runs again, on its data as it was. The event names the stage and the reason."))
+		events.Doc("A new nestbox version failed its trial, or a switch to it with all services stopped did not work, and the previous one runs again; after such a switch, on its data as it was. The event names the stage and the reason."))
 	codeKeeperDelayed = events.Define("keeper_update_delayed", events.Action, events.Brief("keeper update waiting"),
 		events.Says("", "The new keeper of nestbox {version} has waited since {since:time} for every folder to be idle.",
 			"Leave them idle a moment, or restart nestbox's system service, which 'nestbox status -v' names."),
@@ -126,7 +126,7 @@ var (
 		events.Doc("A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. It closes once that version or a newer one runs, or when a later check no longer finds it."))
 	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
 		events.Says("", "nestbox {version} was not used ({reason}).", ""),
-		events.Doc("A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used; recorded once per release, and the version in use stays."))
+		events.Doc("A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used, and the version in use stays. It is recorded once for each release and reason, and once more when another version of nestbox reads the release."))
 )
 
 // formExtensions is nestbox_update_waiting's text where an extension is

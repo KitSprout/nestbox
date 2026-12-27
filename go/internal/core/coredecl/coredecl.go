@@ -282,8 +282,8 @@ var commands = []decl.Command{
 			"time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds " +
 			"waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is " +
 			"tried on one folder first all the same.\n\n" +
-			"A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is taken by this " +
-			"command alone. It fetches and checks the version while everything runs, names the extensions that cannot run on " +
+			"A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by " +
+			"itself, only by this command and the tool check_update. The command fetches and checks the version while everything runs, names the extensions that cannot run on " +
 			"it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. " +
 			"Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs " +
 			"again on its data as it was, and an event says why.\n\n" +

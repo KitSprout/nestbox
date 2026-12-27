@@ -580,8 +580,8 @@
     "to": "拒絕了 <sender> 寄給 <target> 的訊息（<reason>）。"
   },
   "nestbox_rolled_back/doc": {
-    "en": "A new nestbox version failed its trial, or a switch to it with all services stopped did not work, and the previous one runs again, on its data as it was. The event names the stage and the reason.",
-    "to": "新版 Nestbox 沒有通過試用，或停止所有服務後切換到新版沒有成功，已恢復執行先前的版本，資料維持原樣。事件會寫出階段與原因。"
+    "en": "A new nestbox version failed its trial, or a switch to it with all services stopped did not work, and the previous one runs again; after such a switch, on its data as it was. The event names the stage and the reason.",
+    "to": "新版 Nestbox 沒有通過試用，或停止所有服務後切換到新版沒有成功，已恢復執行先前的版本；如果是切換沒有成功，資料維持原樣。事件會寫出階段與原因。"
   },
   "nestbox_rolled_back/messages/1": {
     "en": "nestbox <version> failed its trial (<detail>); the previous version runs again.",
@@ -612,8 +612,8 @@
     "to": "<version> 需要執行 'nestbox update run'"
   },
   "nestbox_update_refused/doc": {
-    "en": "A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used; recorded once per release, and the version in use stays.",
-    "to": "某個 Nestbox 版本沒有通過驗證（簽章、檢查碼、大小、版本或 release.json），所以沒有採用；每個版本只記錄一次，使用中的版本不變。"
+    "en": "A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used, and the version in use stays. It is recorded once for each release and reason, and once more when another version of nestbox reads the release.",
+    "to": "某個 Nestbox 版本沒有通過驗證（簽章、檢查碼、大小、版本或 release.json），所以沒有採用，使用中的版本不變。每個版本的每種原因只記錄一次；換成另一版 Nestbox 讀取同一個版本時，會再記錄一次。"
   },
   "nestbox_update_refused/messages/1": {
     "en": "nestbox <version> was not used (<reason>).",

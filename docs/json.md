@@ -9,7 +9,7 @@ What another program reads from nestbox: the JSON of the queries, `nestbox <comm
 - **Times** are in RFC 3339, such as `2026-12-31T09:30:00Z`. A duration is written with its units, such as `10m`, `2160h` or `90d`.
 - **Type.** "or null": the field is there with no value. "may be absent": the field is left out when it has none.
 - **Not read.** In `nestbox status`, a value that could not be read is the text `unknown`, whatever the field's type.
-- **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. Exit code 4: nestbox is not running, not installed, or did not answer.
+- **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. Exit code 4: nestbox is not running, not installed, did not answer, or is being updated.
 - **Lists** that keep growing are cut: `total` counts the rows that match, and `--limit 0` gives all.
 
 A field of an object inside another is written with a dot, and `[]` stands for each row of a list.

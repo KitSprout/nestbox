@@ -779,6 +779,8 @@ Set up nestbox on this host: place the program, download and verify Claude Code,
 
 The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.
 
+After an update that was cut off and that nothing drives any more, install first starts the system service, which settles it: the earlier version's data comes back, or the update is finished. When a newer nestbox runs then, install says so and does nothing else.
+
 Kind: install.
 
 | Option | Does |
@@ -831,6 +833,8 @@ $ nestbox autostart off
 Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings, inbox and extensions stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.
 
 Your folders, their trust and your Claude Code settings stay in both cases.
+
+After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, as install does, since the records it goes by may be converted. When that does not work it removes nothing, unless --purge is given.
 
 Kind: install.
 
@@ -1215,7 +1219,7 @@ Check for updates of Claude Code and nestbox and install them now. The Claude Co
 
 The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.
 
-A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is taken by this command alone. It fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.
+A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool check_update. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.
 
 As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure.
 
