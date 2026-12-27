@@ -1333,7 +1333,7 @@ Versions of Claude Code and nestbox, and updating them.
 
 Show the versions, the channel and the update state of Claude Code and nestbox.
 
-With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.
+With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox that needs all services stopped is taken only by `nestbox update run` and the tool check_update. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.
 
 After an update of nestbox every service comes onto the new version by itself once it is idle; until then the folders it still waits for are named here and in `nestbox version`.
 
@@ -1417,7 +1417,7 @@ This program's version.
 
 ### `nestbox version [--json]`
 
-Print this program's version; with --json also whether this is the tests' own build.
+Print this program's version, and a switch to another version that is under way; as text also one that was the last and failed, with --json also whether this is the tests' own build.
 
 Kind: query.
 

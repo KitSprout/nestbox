@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
@@ -167,6 +169,21 @@ func (e *env) installExtension(name, version string, n int) string {
 	return dir
 }
 
+// fetched makes an installed extension one of a version fetched from a
+// repository.
+func (e *env) fetched(name, version string, n int) {
+	e.T.Helper()
+	dir := e.installExtension(name, version, n)
+	at := e.Layout.ExtensionVersion(name, version)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o700), os.Rename(dir, at)); err != nil {
+		e.T.Fatal(err)
+	}
+	r := extension.Record{V: 1, Version: version, Source: extension.Source{Kind: extension.FromGit, Address: "https://git.example/" + name}}
+	if err := extension.Save(e.Layout, name, r); err != nil {
+		e.T.Fatal(err)
+	}
+}
+
 // The stand-ins really run here, and nowhere else in these tests.
 //
 //gate:slow the system looks at each new file at its first start
@@ -181,8 +198,8 @@ func TestUpdateRunHandsAConversionToTheKeeper(t *testing.T) {
 	e.m.checked = func(ctx context.Context, _ clock.Clock, exe, dir string) ([]string, error) {
 		return checkedBy(ctx, clock.Real(), exe, dir)
 	}
-	e.installExtension("notes", "1.2.0", 1)
-	e.installExtension("jobs", "2.0.0", 2)
+	e.fetched("notes", "1.2.0", 1)
+	e.fetched("jobs", "2.0.0", 2)
 	e.updateRun(coredecl.UpdateArgs{})
 
 	p := e.progress()
@@ -236,6 +253,59 @@ func TestAnExtensionNamedAsACommandOfTheTargetRests(t *testing.T) {
 	}
 	if e.open("extension_name_clash") != 0 {
 		t.Error("the clash was told as one that stops the update")
+	}
+}
+
+// What makes an extension run again depends on where it came from: an update
+// of it, a change in its author's folder, or another name. The journal has the
+// same for each.
+func TestEachRestingExtensionIsToldWithWhatHelpsIt(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, toOne())
+	e.site.PublishInfo(toOne(), target("1.1.0", "jobs", "runs"))
+	e.fetched("notes", "1.2.0", 1)
+	mine := e.installExtension("mine", "0.3.0", 1)
+	home := filepath.Join(e.Layout.Home, "ext", "homely")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(home), 0o700), os.Rename(e.installExtension("homely", "0.4.0", 1), home),
+		extension.Save(e.Layout, "homely", extension.Record{V: 1, Version: "0.4.0", Source: extension.Source{Kind: extension.FromFolder, Address: home}})); err != nil {
+		t.Fatal(err)
+	}
+	e.fetched("jobs", "2.0.0", 2)
+	e.installExtension("runs", "2.1.0", 1) // both: a change in the folder leaves the name
+	e.fetched("known", "1.0.0", 2)         // only the target's own check names the clash
+	check := e.m.checked
+	e.m.checked = func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error) {
+		if dir == e.Layout.ExtensionVersion("known", "1.0.0") {
+			return []string{"nestbox has a command of this name"}, nil
+		}
+		return check(ctx, clk, exe, dir)
+	}
+	e.updateRun(coredecl.UpdateArgs{})
+
+	const old, taken = "interface 1 is not served by this version", "nestbox has a command of this name"
+	renamed := func(x, name string) string {
+		return x + " rests: nestbox 1.1.0 has a command of this name. Run 'nestbox extensions remove " + name + "', then add it again with --as <another name>."
+	}
+	want := []string{
+		"homely 0.4.0 rests until it is changed: " + old + ". It runs in place from ~/ext/homely; change it there.",
+		renamed("jobs 2.0.0", "jobs"),
+		renamed("known 1.0.0", "known"),
+		"mine 0.3.0 rests until it is changed: " + old + ". It runs in place from " + mine + "; change it there.",
+		"notes 1.2.0 rests until it is updated: " + old + ". Then run 'nestbox extensions update notes'.",
+		renamed("runs 2.1.0", "runs"),
+	}
+	p := e.progress()
+	if len(p.Lines) != len(want)+1 || !slices.Equal(p.Lines[:len(want)], want) {
+		t.Errorf("told\n%s\nwant\n%s", strings.Join(p.Lines, "\n"), strings.Join(want, "\n"))
+	}
+	rests := []switchlog.Extension{{Name: "homely", Version: "0.4.0", Problems: []string{old}}, {Name: "jobs", Version: "2.0.0", Problems: []string{taken}},
+		{Name: "known", Version: "1.0.0", Problems: []string{taken}}, {Name: "mine", Version: "0.3.0", Problems: []string{old}}, {Name: "notes", Version: "1.2.0", Problems: []string{old}},
+		{Name: "runs", Version: "2.1.0", Problems: []string{old, taken}}}
+	if j := e.journal(); j == nil || !reflect.DeepEqual(j.Extensions, rests) {
+		t.Errorf("the journal has %+v", j)
+	}
+	if !reflect.DeepEqual(p.Extensions, rests) {
+		t.Errorf("the answer has %+v", p.Extensions)
 	}
 }
 
@@ -607,17 +677,45 @@ func TestNothingStandsInTheDatabaseWhenTheSwitchIsSent(t *testing.T) {
 	}
 }
 
+// What still drives a switch, or did, decides: one that is past its check is not
+// written over, and where nothing drives it the refusal says what settles it.
+// One left at its check had changed nothing.
 func TestAnotherSwitchUnderWayIsNotOverwritten(t *testing.T) {
 	t.Parallel()
-	e := convertEnv(t, setup{}, toOne())
-	other := &switchlog.Journal{ID: "sw-other", Caller: switchlog.CallerInstall, Kind: switchlog.KindConversion, From: "1.0.0", To: "1.5.0", Stage: switchlog.StageConvert}
-	coretest.PlantJournal(t, e.Layout, other)
-	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); p.Code != switchlog.CodeRunning || p.Error != "Another switch, to nestbox 1.5.0, is under way (convert)." || p.Begun {
-		t.Errorf("%+v", p)
-	}
-	if j := e.journal(); j.ID != "sw-other" || j.Result != nil || len(e.upgrades(ipc.TypeSwitch)) != 0 {
-		t.Errorf("journal %+v", j)
+	self := switchlog.Self(proc.System())
+	runs, gone := &self, &switchlog.Driver{PID: self.PID, Run: "another start"}
+	const undriven = ", and nothing drives it: run 'nestbox install' to settle it"
+	for name, c := range map[string]struct {
+		stage  string
+		driver *switchlog.Driver
+		want   string // how the refusal ends; "" where the update goes on
+	}{
+		"converting":                     {switchlog.StageConvert, runs, "(convert)."},
+		"converting, its driver gone":    {switchlog.StageConvert, gone, "(convert)" + undriven + "."},
+		"handed on":                      {switchlog.StageBackup, nil, "(backup)" + undriven + "."},
+		"at its check":                   {switchlog.StageCheck, runs, "(check)."},
+		"fetching":                       {switchlog.StageFetch, runs, "(fetch)."},
+		"at its check, its driver gone":  {switchlog.StageCheck, gone, ""},
+		"at its check, without a driver": {switchlog.StageCheck, nil, ""},
+		"fetching, its driver gone":      {switchlog.StageFetch, gone, ""},
+	} {
+		e := convertEnv(t, setup{}, toOne())
+		coretest.PlantJournal(t, e.Layout, &switchlog.Journal{ID: "sw-other", Caller: switchlog.CallerInstall, Kind: switchlog.KindConversion,
+			From: "1.0.0", To: "1.5.0", Stage: c.stage, Driver: c.driver})
+		e.updateRun(coredecl.UpdateArgs{})
+		p, j, sent := e.progress(), e.journal(), len(e.upgrades(ipc.TypeSwitch))
+		if c.want == "" {
+			if p.Outcome != outcomeStarted || j.ID == "sw-other" || j.To != "1.1.0" || j.Stage != switchlog.StageBackup || j.Driver != nil || sent != 1 {
+				t.Errorf("%s: %+v, journal %+v", name, p, j)
+			}
+			continue
+		}
+		if p.Code != switchlog.CodeRunning || p.Error != "Another switch, to nestbox 1.5.0, is under way "+c.want || p.Begun {
+			t.Errorf("%s: %+v", name, p)
+		}
+		if j.ID != "sw-other" || j.Result != nil || sent != 0 {
+			t.Errorf("%s: journal %+v", name, j)
+		}
 	}
 }
 

@@ -27,7 +27,8 @@ func (installModule) Declare(d *decl.Decl) {
 		},
 		Synopsis: "nestbox version [--json]",
 		Kind:     decl.CommandQuery, Group: "version",
-		Help: "Print this program's version; with --json also whether this is the tests' own build."})
+		Help: "Print this program's version, and a switch to another version that is under way; as text also one " +
+			"that was the last and failed, with --json also whether this is the tests' own build."})
 	d.Command(decl.Command{Name: "install", JSON: cli.InstallForm{},
 		JSONNote: "An install that ran gives this answer also when it failed: exit code 1, 3 when a first install found no login and " +
 			"ran without a terminal, or 4 when the version is in place and nestbox does not answer. An object with `error` stands for an install that did not begin: a command line that is not " +

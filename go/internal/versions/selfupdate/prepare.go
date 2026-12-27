@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strings"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
@@ -17,6 +18,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
+	"nestbox/internal/textfmt"
 )
 
 // prepareIn is what the worker that prepares a conversion needs.
@@ -32,7 +34,7 @@ type prepareIn struct {
 // prepare fetches and verifies the target and the releases the data goes by
 // way of, and gives the installed extensions that the target cannot run. The
 // free disk is looked at before the first download.
-func prepare(_ context.Context, in prepareIn) ([]switchlog.Extension, error) {
+func prepare(_ context.Context, in prepareIn) ([]resting, error) {
 	all := append(slices.Clone(in.w.ByWay), in.w.Target)
 	if err := in.space(all); err != nil {
 		return nil, err
@@ -48,11 +50,33 @@ func prepare(_ context.Context, in prepareIn) ([]switchlog.Extension, error) {
 	return in.resting(words), nil
 }
 
+// resting is an extension that the target cannot run, and what makes it run
+// again: another name where the target has a command of its name (taken), a
+// change in the folder of its author's that it runs from, else an update of it.
+type resting struct {
+	switchlog.Extension
+	taken  bool
+	folder string // "" for one that was fetched
+}
+
+// line tells the user of it; to is the version switched to.
+func (x resting) line(to string) string {
+	what, problems := strings.TrimSpace(x.Name+" "+x.Version), oneLine(strings.Join(x.Problems, "; "))
+	switch {
+	case x.taken:
+		return fmt.Sprintf("%s rests: nestbox %s has a command of this name. Run 'nestbox extensions remove %s', then add it again with --as <another name>.",
+			what, to, x.Name)
+	case x.folder != "":
+		return fmt.Sprintf("%s rests until it is changed: %s. It runs in place from %s; change it there.", what, problems, x.folder)
+	}
+	return fmt.Sprintf("%s rests until it is updated: %s. Then run 'nestbox extensions update %s'.", what, problems, x.Name)
+}
+
 // resting are the installed extensions that the target cannot run, one that
 // has the name of a command of its own included, judged by the target itself.
-func (in prepareIn) resting(words []string) []switchlog.Extension {
+func (in prepareIn) resting(words []string) []resting {
 	exe := in.lay.NestboxExe(in.w.Target.Version)
-	var out []switchlog.Extension
+	var out []resting
 	for _, x := range extension.List(in.lay, manifest.ThisHost(in.running)) {
 		version := x.Record.Version
 		if x.Manifest != nil && x.Record.Source.Kind == extension.FromFolder {
@@ -66,12 +90,17 @@ func (in prepareIn) resting(words []string) []switchlog.Extension {
 		} else {
 			problems = p
 		}
-		const taken = "nestbox has a command of this name"
-		if slices.Contains(words, x.Name) && !slices.Contains(problems, taken) {
-			problems = append(problems, taken)
+		const named = "nestbox has a command of this name"
+		taken := slices.Contains(words, x.Name) || slices.Contains(problems, named)
+		if taken && !slices.Contains(problems, named) {
+			problems = append(problems, named)
 		}
 		if len(problems) > 0 {
-			out = append(out, switchlog.Extension{Name: x.Name, Version: version, Problems: problems})
+			r := resting{Extension: switchlog.Extension{Name: x.Name, Version: version, Problems: problems}, taken: taken}
+			if x.Record.Source.Kind == extension.FromFolder {
+				r.folder = textfmt.HomePath(x.Record.Source.Address, in.lay.Home)
+			}
+			out = append(out, r)
 		}
 	}
 	return out

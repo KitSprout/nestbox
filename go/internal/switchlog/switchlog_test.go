@@ -240,6 +240,46 @@ func TestWhoDrives(t *testing.T) {
 	}
 }
 
+// Before its check has ended a switch has changed nothing: without a process
+// that drives it, it stands in nothing's way.
+func TestAJournalOfTheCheckStandsOnlyWhileItsDriverRuns(t *testing.T) {
+	t.Parallel()
+	self := Self(proc.System())
+	runs, gone := &self, &Driver{PID: self.PID, Run: "another start"}
+	path := newLayout(t).SwitchJournal()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stands := func(j *Journal) bool {
+		if err := Write(path, j); err != nil {
+			t.Fatal(err)
+		}
+		return Current(path) != nil
+	}
+	for _, stage := range []string{StageFetch, StageCheck, StageBackup, StageKeeper, StageDone, "later"} {
+		early := stage == StageFetch || stage == StageCheck
+		for _, d := range []*Driver{runs, gone, nil} {
+			j := &Journal{Kind: KindConversion, To: "0.5.0", Stage: stage, Driver: d}
+			if got, want := stands(j), d == runs || !early; got != want {
+				t.Errorf("at %s, driven by %+v: %v", stage, d, got)
+			}
+			if got, want := j.Undriven(), d != runs && !early; got != want {
+				t.Errorf("at %s, driven by %+v: undriven %v", stage, d, got)
+			}
+			j.End(OutcomeReturned, "", "", time.Unix(0, 0))
+			if stands(j) || j.Undriven() {
+				t.Errorf("at %s, driven by %+v: it stands though it has ended", stage, d)
+			}
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if Current(path) != nil || (*Journal)(nil).Undriven() {
+		t.Error("no journal stands")
+	}
+}
+
 // aSet makes a data location as after a conversion, with the set of before.
 func aSet(t *testing.T) (layout.Layout, string) {
 	t.Helper()

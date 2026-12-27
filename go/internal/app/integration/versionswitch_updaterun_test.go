@@ -133,7 +133,7 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 
 	goOn := o.holdBackup()
 	o.steerSwitch("convert/in the database hold")
-	o.updateRun("ci 1.0.0 rests until it is updated: ", "Then run 'nestbox extensions update ci'", "Working now and interrupted by the update: web.")
+	o.updateRun("ci 1.0.0 rests until it is changed: ", "It runs in place from ", "Working now and interrupted by the update: web.")
 	o.waitLocked()
 	o.sameServices("while the data is saved")
 	j := o.journal()

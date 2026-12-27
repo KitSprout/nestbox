@@ -51,7 +51,12 @@ esac
 hostbin=$dir/nestbox-$os-$arch
 [ -x "$hostbin" ] || fail "no release executable for $os/$arch"
 printed=$("$hostbin" version) || fail "$hostbin version failed"
-[ "$printed" = "nestbox $version" ] || fail "the host executable prints \"$printed\", not nestbox $version"
+# After the version it may say how a switch of an installed nestbox stands, and
+# in further lines what that could not keep.
+case $(printf '%s\n' "$printed" | sed -n 1p) in
+"nestbox $version" | "nestbox $version "*) ;;
+*) fail "the host executable prints \"$printed\", not nestbox $version" ;;
+esac
 js=$("$hostbin" version --json) || fail "$hostbin version --json failed"
 # The object starts with these two fields; fields added after them are not
 # judged here.
