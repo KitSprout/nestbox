@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/textfmt"
@@ -71,9 +72,6 @@ const (
 	// takenWait is how long a keeper has to take a switch that the warden was
 	// asked to hand to it.
 	takenWait = 5 * time.Second
-	// stageSlack is what a conversion may take beyond the limits of its own work
-	// before install says that it does not end.
-	stageSlack = 2 * time.Minute
 	// startLimit is how long the journal may not be read while the program
 	// changes.
 	startLimit = 5 * time.Minute
@@ -865,11 +863,11 @@ func (st *state) putBack(ctx context.Context, j *switchlog.Journal) error {
 	if j.Set == "" {
 		return nil
 	}
-	lctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, stageWait)
+	lctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, stageclock.Limit)
 	defer cancel()
 	release, err := switchlog.Lock(lctx, st.cfg.Clock, st.cfg.Layout)
 	if err != nil && lctx.Err() != nil && ctx.Err() == nil {
-		return fmt.Errorf("another program has worked on it for %s", stopping.Seconds(stageWait))
+		return fmt.Errorf("another program has worked on it for %s", stopping.Seconds(stageclock.Limit))
 	}
 	if err != nil {
 		return err
@@ -934,7 +932,8 @@ func (st *state) result(j *switchlog.Journal, format string, a ...any) {
 // follow reads the journal until the switch id has ended and says each stage as
 // it begins and what it waits for.
 func (st *state) follow(ctx context.Context, id string) error {
-	seen, since := "", st.cfg.Clock.Now()
+	since := st.cfg.Clock.Now()
+	var stage stageclock.Clock
 	waits := ""
 	for {
 		j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
@@ -956,15 +955,9 @@ func (st *state) follow(ctx context.Context, id string) error {
 					fmt.Fprintln(st.warn, w)
 				}
 			}
-			at := j.Stage
-			if j.Trial != nil {
-				at += fmt.Sprint(j.Trial.Attempts)
-			}
-			if at != seen || j.WaitingFor != nil {
-				seen, since = at, now
-			}
-			if limit := stageLimit(j); now.Sub(since) > limit {
-				err := fmt.Errorf("it has not ended after %d minutes", int(limit/time.Minute))
+			since = now
+			if limit, over := stage.Over(j, now); over {
+				err := fmt.Errorf("it has not ended after %s", stopping.Seconds(limit))
 				if st.names(j) {
 					return st.inPlace(j, switchlog.CodeStartFailed, err)
 				}
@@ -975,15 +968,6 @@ func (st *state) follow(ctx context.Context, id string) error {
 			return err
 		}
 	}
-}
-
-// stageLimit is how long the stage of j may take before install says that it
-// does not end.
-func stageLimit(j *switchlog.Journal) time.Duration {
-	if j.Stage == switchlog.StageConvert { // each release on the way has a limit of its own
-		return max(stageWait, time.Duration(1+len(j.ByWay))*switchlog.ConvertLimit+stageSlack)
-	}
-	return stageWait
 }
 
 // names says whether the version of j is in place: the stage is one in which

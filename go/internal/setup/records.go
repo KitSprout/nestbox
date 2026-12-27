@@ -85,6 +85,9 @@ func (r records) put(ctx context.Context, name, value string) error {
 // list reads the rows whose names start with prefix, name to value.
 func (r records) list(ctx context.Context, prefix string) (map[string]string, error) {
 	out := map[string]string{}
+	if r.db == nil {
+		return out, nil
+	}
 	err := r.db.Tx(ctx, func(tx *store.Tx) error {
 		rows, err := tx.Query(`SELECT name, value FROM setup_steps WHERE substr(name, 1, ?) = ?`, len(prefix), prefix)
 		if err != nil {
@@ -105,6 +108,9 @@ func (r records) list(ctx context.Context, prefix string) (map[string]string, er
 
 // deleteRows removes the row of each name; a name with no row is fine.
 func (r records) deleteRows(ctx context.Context, names ...string) error {
+	if r.db == nil {
+		return nil
+	}
 	return r.db.Tx(ctx, func(tx *store.Tx) error {
 		for _, n := range names {
 			if _, err := tx.Exec(`DELETE FROM setup_steps WHERE name = ?`, n); err != nil {

@@ -10,19 +10,14 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
 )
 
-// How long install and uninstall wait for a switch of versions.
-const (
-	// settleWait is how long a keeper that runs has to take up a switch that was
-	// cut off, and how long uninstall --purge waits for the end of one.
-	settleWait = 2 * time.Minute
-	// stageWait is how long a switch may work at one stage: longer than a
-	// stage's own limit.
-	stageWait = 20 * time.Minute
-)
+// settleWait is how long a keeper that runs has to take up a switch that was
+// cut off, and how long uninstall --purge waits for the end of one.
+const settleWait = 2 * time.Minute
 
 // unreadForNow refuses a command while the journal cannot be read.
 func unreadForNow(err error) error {
@@ -33,9 +28,25 @@ func unreadForNow(err error) error {
 // from removing anything.
 var ErrNotSettled = errors.New("the switch was not settled")
 
-// notSettled says why the switch j was given up on, and where to read more.
+// notSettled says why the switch j was given up on, with the reason its last
+// attempt failed for and, but for a purge, which deletes it, the log of whoever
+// drives it.
 func (st *state) notSettled(j *switchlog.Journal, why string) error {
-	return logx.Code(fmt.Errorf("%w (to %s, %s): %s; see %s", ErrNotSettled, j.To, j.Stage, why, st.tilde(st.cfg.Layout.KeeperLog())), "not_settled")
+	if j.Trial != nil && len(j.Trial.Failures) > 0 {
+		last := j.Trial.Failures[len(j.Trial.Failures)-1]
+		if last.Detail == "" {
+			last.Detail = last.Code
+		}
+		why += " (" + strings.TrimRight(last.Detail, ". \n") + ")"
+	}
+	if !st.removal.Purge {
+		log := st.cfg.Layout.KeeperLog()
+		if keeper, err := stopping.KeeperRuns(st.cfg.Layout); err == nil && !keeper && j.Caller == switchlog.CallerInstall && st.driven(j) {
+			log = st.cfg.Layout.InstallLog()
+		}
+		why += "; see " + st.tilde(log)
+	}
+	return logx.Code(fmt.Errorf("%w (to %s, %s): %s", ErrNotSettled, j.To, j.Stage, why), "not_settled")
 }
 
 // sayWait says once that the end of the switch j is waited for.
@@ -79,11 +90,12 @@ func (e *switchRuns) Error() string {
 // settle ends a switch of versions that was cut off, by the rules that a keeper
 // goes by when it starts, so that what follows finds the stored data whole and
 // of one version. One that another process drives is refused with a
-// *switchRuns. One that nobody drives is left for settleWait to a keeper that
-// runs; an uninstall gives up then. rerun says that this program is the version
-// in place, whose install has nothing else to do: a switch that nobody took, or
-// that converts nothing, is then given back to be gone on with. Otherwise it is
-// ended, since the caller's own takes its place.
+// *switchRuns. One that nobody drives is left for settleWait to the keeper of a
+// system service that runs; then that is stopped, and this process is the driver.
+// rerun says that this program is the version in place, whose install has nothing
+// else to do: a switch that nobody took, or that converts nothing, is then given
+// back to be gone on with. Otherwise it is ended, since the caller's own takes
+// its place.
 func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journal, err error) {
 	lay := st.cfg.Layout
 	j, err := switchlog.Read(lay.SwitchJournal())
@@ -106,20 +118,23 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		return nil, nil
 	}
 	if !st.driven(j) && j.Changed() {
-		keeper, err := stopping.KeeperRuns(st.cfg.Layout)
+		on, err := st.up(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if keeper {
-			now, taken, err := st.untilTaken(ctx, j, settleWait)
-			if err != nil {
+		if on {
+			if st.untaken.IsZero() {
+				st.untaken = st.cfg.Clock.Now()
+			}
+			// A keeper that comes and goes has no more time than one that stays.
+			_, taken, err := st.untilTaken(ctx, j, settleWait-st.cfg.Clock.Now().Sub(st.untaken))
+			switch {
+			case err != nil:
 				return nil, err
-			}
-			if !taken && st.removal != nil {
-				return nil, st.notSettled(j, "no keeper took it up within "+stopping.Seconds(settleWait))
-			}
-			if j = now; !j.UnderWay() {
-				return nil, nil
+			case taken:
+				return st.settle(ctx, rerun)
+			case !st.cfg.insideService():
+				return st.settleStopped(ctx, rerun)
 			}
 		}
 	}
@@ -138,12 +153,19 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		if err != nil {
 			return nil, err
 		}
-		st.leftDown = !on
+		st.leftDown = st.leftDown || !on
 	}
 	st.cfg.Log.Info("switch.settle", "a switch that was cut off is settled", "to", j.To, "stage", j.Stage)
 	// Nobody took it, or its driver ended before it had copied anything: the
 	// stored data was not touched.
-	untouched := j.Stage == switchlog.StageBackup && (j.Driver == nil || !fileExists(lay.BackupSet(j.Set)))
+	handedOn := j.Driver == nil
+	untouched := j.Stage == switchlog.StageBackup && (handedOn || !fileExists(lay.BackupSet(j.Set)))
+	// A keeper that starts meanwhile waits for this process.
+	self := switchlog.Self(st.procs())
+	j.Driver = &self
+	if err := st.record(j); err != nil {
+		st.cfg.Log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "the journal could not be written; the switch is settled all the same")
+	}
 	switch {
 	case j.Stage == switchlog.StageDone:
 		// It had succeeded; only the links and the result were missing.
@@ -175,12 +197,32 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		return nil, st.leaveToKeeper(j)
 	case j.Converts() && !untouched:
 		return nil, st.takeSwitchBack(ctx, j)
-	case rerun && j.Kind != switchlog.KindRestore && (j.Driver == nil || !j.Converts()) && fileExists(switchlog.Exe(lay, j.To)):
+	case rerun && j.Kind != switchlog.KindRestore && (handedOn || !j.Converts()) && fileExists(switchlog.Exe(lay, j.To)):
 		return j, nil
 	}
 	j.End(switchlog.OutcomeReturned, switchlog.CodeCutOff, "", st.cfg.Clock.Now())
 	st.putBefore(j.To)
 	return nil, st.record(j)
+}
+
+// settleStopped stops the system service, whose keeper does not take the switch
+// up, and settles that then. For an uninstall, and where it fails, the system
+// service runs again afterwards; an install starts it in its own time.
+func (st *state) settleStopped(ctx context.Context, rerun bool) (goOn *switchlog.Journal, err error) {
+	stopped, err := st.stopService(ctx)
+	st.leftDown = stopped
+	if err != nil {
+		err = fmt.Errorf("stopping nestbox to settle a switch that was cut off: %w", err)
+	} else {
+		goOn, err = st.settle(ctx, rerun)
+	}
+	if !stopped || st.runs() || err == nil && st.removal == nil || err != nil && !readsJournal(st.standing().version) {
+		return goOn, err
+	}
+	if serr := st.startUp(ctx); serr != nil {
+		err = errors.Join(err, fmt.Errorf("the system service could not be started again: %w", serr))
+	}
+	return goOn, err
 }
 
 // driven says whether another process that still runs drives j. A journal that
@@ -298,7 +340,7 @@ func (st *state) finish(ctx context.Context, j *switchlog.Journal, loaded bool) 
 // ErrNotSettled.
 func (st *state) settleBeforeRemoval(ctx context.Context) (changed bool, err error) {
 	clk := st.cfg.Clock
-	at, since := "", clk.Now()
+	var stage stageclock.Clock
 	for {
 		j, _ := switchlog.Read(st.cfg.Layout.SwitchJournal())
 		_, err := st.settle(ctx, false)
@@ -318,11 +360,8 @@ func (st *state) settleBeforeRemoval(ctx context.Context) (changed bool, err err
 		}
 		st.sayWait(runs.j)
 		changed = true
-		if now := runs.j.ID + " " + runs.j.Stage; now != at {
-			at, since = now, clk.Now()
-		}
-		if clk.Now().Sub(since) >= stageWait {
-			return changed, st.notSettled(runs.j, "it did not get on within "+stopping.Seconds(stageWait))
+		if limit, over := stage.Over(runs.j, clk.Now()); over {
+			return changed, st.notSettled(runs.j, "it did not get on within "+stopping.Seconds(limit))
 		}
 		if err := clock.Sleep(ctx, clk, followPoll); err != nil {
 			return changed, err
@@ -334,7 +373,7 @@ func (st *state) settleBeforeRemoval(ctx context.Context) (changed bool, err err
 // data, at most settleWait from since on: that data goes too, and a switch that
 // never ends, or a journal that cannot be read, must not keep nestbox on the
 // host. The error then says so. A switch that was cut off is not settled where
-// no keeper runs that will do it.
+// no system service runs whose keeper will do it.
 func (st *state) waitBeforePurge(ctx context.Context, since time.Time) (changed bool, err error) {
 	clk := st.cfg.Clock
 	for {
@@ -346,8 +385,8 @@ func (st *state) waitBeforePurge(ctx context.Context, since time.Time) (changed 
 			return changed, nil
 		}
 		if !st.driven(j) {
-			if keeper, err := stopping.KeeperRuns(st.cfg.Layout); err != nil || !keeper {
-				return changed, nil
+			if on, err := st.up(ctx); err != nil || !on {
+				return changed, nil // nobody will take it up
 			}
 		}
 		st.sayWait(j)

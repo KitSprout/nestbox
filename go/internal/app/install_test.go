@@ -13,7 +13,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli"
 	"nestbox/internal/clocktest"
-	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/plugin"
 	"nestbox/internal/setup"
@@ -100,25 +99,16 @@ func TestInstallAndUninstallEndWithAnExitCodeOfTheirOwnWhereASwitchStands(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	stands := func(driver *switchlog.Driver) {
-		t.Helper()
-		j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.5.0", To: "0.6.0", Driver: driver}
-		j.Begin(switchlog.StageConvert, clk.Now())
-		if err := errors.Join(os.MkdirAll(filepath.Dir(cfg.Layout.SwitchJournal()), 0o700), switchlog.Write(cfg.Layout.SwitchJournal(), j)); err != nil {
-			t.Fatal(err)
-		}
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.5.0", To: "0.6.0",
+		Driver: &switchlog.Driver{PID: os.Getppid()}}
+	j.Begin(switchlog.StageConvert, clk.Now())
+	if err := errors.Join(os.MkdirAll(filepath.Dir(cfg.Layout.SwitchJournal()), 0o700), switchlog.Write(cfg.Layout.SwitchJournal(), j)); err != nil {
+		t.Fatal(err)
 	}
-	stands(&switchlog.Driver{PID: os.Getppid()})
 	if code, err := runSetupStep(t.Context(), cfg, "install", cli.SetupOptions{}); code != api.ExitError || err == nil ||
 		!strings.Contains(err.Error(), "a switch to nestbox 0.6.0 is under way (convert)") {
 		t.Errorf("install beside a driver: exit %d, %v", code, err)
 	}
-	stands(nil)
-	keeper, err := fsx.TryLock(cfg.Layout.KeeperLock()) // it does not take the switch up
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer keeper()
 	type result struct {
 		code int
 		err  error
@@ -132,7 +122,7 @@ func TestInstallAndUninstallEndWithAnExitCodeOfTheirOwnWhereASwitchStands(t *tes
 		select {
 		case r := <-ended:
 			if r.code != api.ExitWardenDown || !errors.Is(r.err, setup.ErrNotSettled) {
-				t.Errorf("uninstall that no keeper answers: exit %d, %v", r.code, r.err)
+				t.Errorf("uninstall beside a driver that does not get on: exit %d, %v", r.code, r.err)
 			}
 			for err, want := range map[error]int{nil: api.ExitOK, setup.ErrNoTerminal: api.ExitNotAllowed, errors.New("another"): api.ExitError} {
 				if code := setupExit(err); code != want {
@@ -142,7 +132,7 @@ func TestInstallAndUninstallEndWithAnExitCodeOfTheirOwnWhereASwitchStands(t *tes
 			return
 		default:
 			if clk.Waiters() > 0 {
-				clk.Advance(time.Second)
+				clk.Advance(10 * time.Second)
 			}
 		}
 	}

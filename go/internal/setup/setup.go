@@ -171,6 +171,19 @@ type Config struct {
 	afterPurge func()
 }
 
+// defaults fills in what a command needs and was not given.
+func (c *Config) defaults() {
+	if c.Out == nil {
+		c.Out = io.Discard
+	}
+	if c.Err == nil {
+		c.Err = io.Discard
+	}
+	if c.Clock == nil {
+		c.Clock = clock.Real()
+	}
+}
+
 // state is what the steps share during one run.
 type state struct {
 	cfg   Config
@@ -186,7 +199,8 @@ type state struct {
 	// during: a switch is under way, or it is not known; recordsGone: none of the
 	// records can be read for it.
 	during, recordsGone bool
-	saidWait            bool // the wait for a switch was said
+	saidWait            bool      // the wait for a switch was said
+	untaken             time.Time // when a switch that nobody drove was seen first
 	// binChanged: this run placed the first version beside a system service
 	// that ran, so a running keeper must restart to run it.
 	binChanged bool
@@ -304,15 +318,7 @@ func steps() []step {
 // steps finished before are recorded and skipped then. The report is filled
 // whether it failed or not.
 func Run(ctx context.Context, cfg Config) (Report, error) {
-	if cfg.Out == nil {
-		cfg.Out = io.Discard
-	}
-	if cfg.Err == nil {
-		cfg.Err = io.Discard
-	}
-	if cfg.Clock == nil {
-		cfg.Clock = clock.Real()
-	}
+	cfg.defaults()
 	st := &state{cfg: cfg, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
 	st.report = Report{Version: cfg.Version}
 	defer st.dropOwn()

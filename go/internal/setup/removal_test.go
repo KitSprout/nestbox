@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/purging"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -216,36 +217,71 @@ func TestUninstallSettlesASwitchFirst(t *testing.T) {
 	m.wantResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeCutOff)
 }
 
-// The wait has an end, and then nothing is removed: 20 minutes in one stage, and
-// 2 minutes for a keeper that does not take the switch up.
+// The wait for a switch that runs has an end, and then nothing is removed: 20
+// minutes in one stage, and in a conversion 15 more for each release on the way.
 //
 //gate:slow installs twice, each recording its steps
 func TestUninstallRemovesNothingWhereASwitchIsNotSettled(t *testing.T) {
 	t.Parallel()
-	const log = "; see ~/.local/share/nestbox/logs/keeper.jsonl"
-	m := switching(t, layout.Linux, switchlog.StageBackup, keeperDriver())
-	_, waited, err := m.waiting(UninstallOptions{}, func(waited time.Duration) {
-		if waited == 5*time.Minute { // each stage has its own time
-			m.goesTo(switchlog.StageConvert, keeperDriver())
+	for _, c := range []struct {
+		byWay []string
+		limit time.Duration
+		says  string
+	}{{nil, 20 * time.Minute, "20 minutes"}, {[]string{"1.0.5", "1.0.6"}, 50 * time.Minute, "50 minutes"}} {
+		m := switching(t, layout.Linux, switchlog.StageBackup, keeperDriver())
+		_, waited, err := m.waiting(UninstallOptions{}, func(waited time.Duration) {
+			if waited == 5*time.Minute { // each stage has its own time
+				j := m.goesTo(switchlog.StageConvert, keeperDriver())
+				j.ByWay = c.byWay
+				m.putJournal(j)
+			}
+		}, "y")
+		want := "the switch was not settled (to 1.1.0, convert): it did not get on within " + c.says + "; see ~/.local/share/nestbox/logs/keeper.jsonl"
+		if !errors.Is(err, ErrNotSettled) || err.Error() != want || waited < 5*time.Minute+c.limit || waited > 6*time.Minute+c.limit {
+			t.Errorf("%v after %s", err, waited)
 		}
-	}, "y")
-	if want := "the switch was not settled (to 1.1.0, convert): it did not get on within 20 minutes" + log; !errors.Is(err, ErrNotSettled) || err.Error() != want ||
-		waited < 25*time.Minute || waited > 26*time.Minute {
-		t.Errorf("a stage without an end: %v after %s", err, waited)
+		m.wantRemoved(false)
 	}
-	m.wantRemoved(false)
+}
 
-	m = switching(t, layout.Linux, switchlog.StageBackup, keeperDriver())
+// A keeper that runs and does not take a switch up has two minutes for it. Then
+// uninstall stops it and settles the switch itself; the system service runs
+// again until it is removed.
+//
+//gate:slow installs twice, each recording its steps
+func TestUninstallSettlesASwitchThatTheKeeperDoesNotTake(t *testing.T) {
+	t.Parallel()
+	m := switching(t, layout.Linux, switchlog.StageConvert, keeperDriver())
 	m.goesTo(switchlog.StageConvert, nil)
+	m.converting(true)
+	var starts int
+	m.sh.onLoad = func() {
+		starts++
+		if j := m.journal(); j.Result == nil {
+			t.Errorf("the keeper that starts finds %+v", j)
+		}
+	}
 	out, waited, err := m.waiting(UninstallOptions{}, nil, "y")
-	if want := "the switch was not settled (to 1.1.0, convert): no keeper took it up within 2 minutes" + log; !errors.Is(err, ErrNotSettled) || err.Error() != want ||
-		waited != 2*time.Minute || strings.Count(out, saysWaiting) != 1 {
-		t.Errorf("a keeper that does not take it: %v after %s\n%s", err, waited, out)
+	if err != nil || waited != 2*time.Minute || strings.Count(out, saysWaiting) != 1 || strings.Count(out, "Continue?") != 1 || starts != 1 {
+		t.Errorf("%v after %s, started %d times\n%s", err, waited, starts, out)
+	}
+	m.wantRemoved(true)
+	m.wantResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeCutOff)
+	if m.sh.count("systemctl --user stop") == 0 {
+		t.Errorf("the keeper was not stopped before the data was put back: %q", m.sh.calls)
+	}
+
+	// Data that cannot be put back: nothing is removed, and it runs again.
+	m = switching(t, layout.Linux, switchlog.StageConvert, keeperDriver())
+	m.goesTo(switchlog.StageConvert, nil)
+	m.converting(true)
+	if err := errors.Join(os.Remove(m.lay.DB()), os.MkdirAll(filepath.Join(m.lay.DB(), "x"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.waiting(UninstallOptions{}, nil, "y"); !errors.Is(err, ErrNotSettled) || !m.sh.loaded {
+		t.Errorf("%v, runs %v", err, m.sh.loaded)
 	}
 	m.wantRemoved(false)
-	if j := m.journal(); j.Result != nil || !m.sh.loaded {
-		t.Errorf("the journal is %+v, the system service runs: %v", j, m.sh.loaded)
-	}
 }
 
 // Stored data that cannot be put back: nothing is removed, and what was stopped
@@ -258,12 +294,12 @@ func TestAnUninstallThatCannotSettleASwitchLeavesNestboxRunning(t *testing.T) {
 	if err := errors.Join(os.Remove(m.lay.DB()), os.MkdirAll(filepath.Join(m.lay.DB(), "x"), 0o700)); err != nil {
 		t.Fatal(err)
 	}
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, _, err := m.waiting(UninstallOptions{}, nil, "y")
 	if !errors.Is(err, ErrNotSettled) || !strings.Contains(err.Error(), "putting the stored data back") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	m.wantRemoved(false)
-	if !m.sh.loaded || m.sh.count("systemctl --user stop") != 1 {
+	if !m.sh.loaded || m.sh.count("systemctl --user stop") == 0 {
 		t.Errorf("nestbox runs: %v; %q", m.sh.loaded, m.sh.calls)
 	}
 }
@@ -300,8 +336,7 @@ func TestPurgeIsNotRefusedForASwitchThatNeverEnds(t *testing.T) {
 			t.Errorf("%s: %v after %s\n%s", name, err, waited, out)
 		}
 		m.wantRemoved(true)
-		for _, want := range []string{"Continue?", saysWaiting, "warning: the switch was not settled (to 1.1.0, convert): it did not end within 2 minutes; see ",
-			"; nestbox is stopped and its data deleted all the same\n", "warning: the records of what install wrote cannot be read", "nestbox and its data are deleted.\n"} {
+		for _, want := range []string{"Continue?", saysWaiting, "warning: the switch was not settled (to 1.1.0, convert): it did not end within 2 minutes; nestbox is stopped and its data deleted all the same\n", "warning: the records of what install wrote cannot be read", "nestbox and its data are deleted.\n"} {
 			if strings.Count(out, want) != 1 {
 				t.Errorf("%s: not once %q in\n%s", name, want, out)
 			}
@@ -567,23 +602,53 @@ func TestAPurgeThatWasCutOffIsRunAgain(t *testing.T) {
 
 // An install finds a keeper that runs and does not take a switch up, as after an
 // install that was killed while it asked: it leaves it to the keeper for a
-// while, then settles it itself.
+// while, then stops it and settles the switch itself.
 func TestInstallSettlesASwitchThatTheKeeperDoesNotTake(t *testing.T) {
 	t.Parallel()
-	m := killed(t, switchlog.StageBackup, func(_ *host, j *switchlog.Journal) { j.Driver = nil })
-	release, err := fsx.TryLock(m.lay.KeeperLock())
-	if err != nil {
-		t.Fatal(err)
+	for name, c := range map[string]struct {
+		stage   string
+		change  func(m *host, j *switchlog.Journal)
+		version string // of the program that installs
+	}{
+		"not begun": {switchlog.StageBackup, func(*host, *switchlog.Journal) {}, "1.1.0"},
+		"converted": {switchlog.StageConvert, func(m *host, j *switchlog.Journal) { m.saved(j, true); m.converted() }, "1.1.0"},
+		"by the program in place, which goes on with it": {switchlog.StageKeeper,
+			func(_ *host, j *switchlog.Journal) { j.Kind, j.Set = switchlog.KindRolling, "" }, "1.0.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := killed(t, c.stage, func(m *host, j *switchlog.Journal) { j.Driver, j.Caller = nil, switchlog.CallerUpdate; c.change(m, j) })
+			if c.version == "1.0.0" {
+				m.cfg.Version, m.cfg.Self = "1.0.0", m.lay.NestboxExe("1.0.0")
+			}
+			found := m.journal()
+			release, err := fsx.TryLock(m.lay.KeeperLock())
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.sh.loaded = true
+			stops := 0
+			m.sh.onStop = func() {
+				if stops++; stops > 1 { // before the data is put back
+					if d := m.journal().Driver; d == nil || d.PID != os.Getpid() {
+						t.Errorf("the switch is settled while its driver is %+v", d)
+					}
+					return
+				}
+				if j := m.journal(); !sameState(j, found) {
+					t.Errorf("the switch was settled beside the keeper: %+v", j)
+				}
+				release()
+			}
+			waited := m.goesOn(func() { _, err = m.change() }, nil)
+			if err != nil || waited != 2*time.Minute || stops == 0 || !m.sh.loaded {
+				t.Errorf("%v after %s, stopped %d times, runs %v", err, waited, stops, m.sh.loaded)
+			}
+			contains(t, m.warn.String(), "Waiting for the switch to nestbox 1.1.0 to end ("+c.stage+").\n")
+			m.wantLink("1.1.0")
+			m.wantResult(switchlog.OutcomeDone, switchlog.StageDone, "")
+		})
 	}
-	m.sh.loaded = true
-	m.sh.onStop = func() { release() }
-	waited := m.goesOn(func() { _, err = m.change() }, nil)
-	if err != nil || waited != 2*time.Minute {
-		t.Errorf("%v after %s", err, waited)
-	}
-	contains(t, m.warn.String(), "Waiting for the switch to nestbox 1.1.0 to end (backup).\n")
-	m.wantLink("1.1.0")
-	m.wantResult(switchlog.OutcomeDone, switchlog.StageDone, "")
 }
 
 // Whoever holds the stored data without an end does not hold install up without
@@ -601,4 +666,279 @@ func TestTheWaitForTheStoredDataHasAnEnd(t *testing.T) {
 		t.Error(err)
 	}
 	m.wantData(dataConverted)
+}
+
+// A purge goes by the records until everything they name is gone: wherever it is
+// cut off, the next one deletes what the first was to delete and no more. The
+// folder at the default place of the entry is the user's here.
+//
+//gate:slow installs six times, each recording its steps
+func TestAPurgeCutOffAfterAnyStepDeletesNothingElseWhenItIsRunAgain(t *testing.T) {
+	t.Parallel()
+	steps := []struct {
+		name string
+		do   func(m *host) error
+	}{
+		{"the stop", func(*host) error { return nil }},
+		{"the entry", func(m *host) error { return os.RemoveAll(filepath.Join(m.home, "mine")) }},
+		{"the contents", func(m *host) error { return purging.Contents(m.lay) }},
+		{"the database", func(m *host) error { return os.Remove(m.lay.DB()) }},
+		{"the link", func(m *host) error { return os.Remove(m.lay.Shortcut()) }},
+		{"the program", func(m *host) error { return os.RemoveAll(m.lay.NestboxVersions()) }},
+	}
+	for last := range steps {
+		m := newHost(t, layout.Linux)
+		m.cfg.EntryText = []byte("what the entry is\n")
+		m.cfg.Entry = filepath.Join(m.home, "mine")
+		m.mustRun()
+		theirs := filepath.Join(m.lay.DefaultEntry(), "notes.md")
+		if err := os.MkdirAll(m.lay.DefaultEntry(), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		m.write(theirs, "the user's")
+		m.sh.loaded = false
+		for _, s := range steps[:last+1] {
+			if err := s.do(m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		if err != nil || fileExists(m.lay.Data) || fileExists(m.cfg.Entry) || !fileExists(theirs) {
+			t.Errorf("after %s: %v, the entry is there: %v, the user's file: %v\n%s", steps[last].name, err, fileExists(m.cfg.Entry), fileExists(theirs), out)
+		}
+		if _, err := os.Lstat(m.lay.Shortcut()); err == nil {
+			t.Errorf("after %s the link is still there", steps[last].name)
+		}
+	}
+}
+
+// What cannot be deleted stops a purge before its records and its command go.
+//
+//gate:slow installs twice, each recording its steps
+func TestAPurgeThatFailsIsFinishedByTheNextOne(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root deletes where the mode forbids it")
+	}
+	for name, at := range map[string]func(m *host) string{
+		"the entry":         func(m *host) string { return filepath.Join(m.home, "mine", "in") },
+		"the data location": func(m *host) string { return filepath.Join(m.lay.Extensions(), "in") },
+	} {
+		m := newHost(t, layout.Linux)
+		m.cfg.EntryText = []byte("what the entry is\n")
+		m.cfg.Entry = filepath.Join(m.home, "mine")
+		m.mustRun()
+		theirs := filepath.Join(m.lay.DefaultEntry(), "notes.md")
+		stuck := at(m)
+		if err := errors.Join(os.MkdirAll(m.lay.DefaultEntry(), 0o700), os.MkdirAll(stuck, 0o700), os.WriteFile(filepath.Join(stuck, "f"), nil, 0o600),
+			os.WriteFile(theirs, nil, 0o600), os.Chmod(stuck, 0o500)); err != nil {
+			t.Fatal(err)
+		}
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		if err == nil || !strings.HasSuffix(err.Error(), "; run 'nestbox uninstall --purge' to finish it") || strings.Contains(out, "are deleted") {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
+		if _, err := os.Lstat(m.lay.Shortcut()); err != nil || !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) {
+			t.Errorf("%s: the link, the records or the program are gone", name)
+		}
+		if err := os.Chmod(stuck, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || fileExists(m.lay.Data) || fileExists(m.cfg.Entry) || !fileExists(theirs) {
+			t.Errorf("%s, again: %v, the entry is there: %v, the user's file: %v\n%s", name, err, fileExists(m.cfg.Entry), fileExists(theirs), out)
+		}
+	}
+}
+
+// A switch that began just before the stop is cut off by it: the data that stays
+// is of one version all the same.
+func TestASwitchThatTheStopOfAnUninstallCutsOffIsSettled(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	m.cfg.Procs = coretest.NewFakeProc()
+	m.sh.onLoad = nil
+	m.sh.onStop = func() {
+		m.sh.onStop = nil
+		m.goesTo(switchlog.StageConvert, &switchlog.Driver{PID: 812, Run: "a"})
+		m.converting(true)
+	}
+	out, err := m.uninstall(UninstallOptions{}, "y")
+	if err != nil || !strings.HasSuffix(out, "nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.\n"+
+		"A switch to nestbox 1.1.0 was cut off; the stored data is as it was before it.\n") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	m.wantRemoved(true)
+	m.wantResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeCutOff)
+	if rows := m.rows(""); len(rows) == 0 || rows[stepSystemService] != "" || m.sh.loaded {
+		t.Errorf("the records that stay are %v, nestbox runs: %v", rows, m.sh.loaded)
+	}
+}
+
+// Beside a journal that cannot be used a purge reads what it can: a database of
+// a later form does not refuse it.
+func TestAPurgeGoesOnBesideAJournalAndADatabaseOfALaterVersion(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	lay := m.lay
+	lay.Data = filepath.Join(m.home, "later")
+	db, err := store.Open(lay, store.Options{Reader: 2, Version: "2.0.0", Clock: m.clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(db.Close(), os.Rename(lay.DB(), m.lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	m.write(m.lay.SwitchJournal(), `{"schema":2,"stage":"convert"}`)
+	if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || fileExists(m.lay.Data) ||
+		!strings.Contains(out, "warning: the records of what install wrote cannot be read") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// A host whose database is gone, with no copy of it, is uninstalled all the same,
+// and its data location gets no new one.
+func TestUninstallOfAHostWhoseDatabaseIsGone(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	copies, _ := filepath.Glob(filepath.Join(m.lay.DBBackups(), "*.db"))
+	for _, p := range append(copies, m.lay.DB(), m.lay.DB()+"-wal", m.lay.DB()+"-shm") {
+		_ = os.Remove(p)
+	}
+	out, err := m.uninstall(UninstallOptions{}, "y")
+	if err != nil || fileExists(m.lay.DB()) || !strings.Contains(out, "warning: the records of what install wrote cannot be read") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	m.wantRemoved(true)
+}
+
+// A keeper that takes a switch up and ends at once, again and again, does not
+// keep uninstall waiting: it has two minutes in all.
+//
+//gate:slow installs once, recording its steps
+func TestUninstallDoesNotWaitForAKeeperThatComesAndGoes(t *testing.T) {
+	t.Parallel()
+	m := switching(t, layout.Linux, switchlog.StageConvert, keeperDriver())
+	m.converting(true)
+	procs := m.cfg.Procs.(*coretest.FakeProc)
+	on := true
+	out, waited, err := m.waiting(UninstallOptions{}, func(time.Duration) {
+		if on = !on; on {
+			procs.Add(proc.Info{PID: keeperPID, UID: 1, Run: "k"})
+		} else {
+			procs.Remove(keeperPID)
+		}
+		if j := m.journal(); j.Result == nil {
+			j.Driver.Run = map[bool]string{true: "k", false: "gone"}[on]
+			m.putJournal(j)
+		}
+	}, "y")
+	if err != nil || waited > 3*time.Minute {
+		t.Errorf("%v after %s\n%s", err, waited, out)
+	}
+	m.wantRemoved(true)
+	m.wantResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeCutOff)
+}
+
+// Of two uninstalls at once the slower one finds nothing left, and makes nothing
+// anew.
+//
+//gate:slow installs twice, each recording its steps
+func TestOfTwoUninstallsAtOnceTheSecondFindsNothingLeft(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	var said bytes.Buffer
+	cfg := m.cfg
+	cfg.Terminal, cfg.Out, cfg.Err = true, &said, &said
+	cfg.In = &onQuestion{strings.NewReader("y\n"), func() {
+		if _, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil {
+			t.Error(err)
+		}
+	}}
+	if err := Uninstall(context.Background(), cfg, UninstallOptions{Purge: true}); err != nil || !strings.Contains(said.String(), "Nothing to do.") || fileExists(m.lay.Data) {
+		t.Errorf("%v\n%s", err, said.String())
+	}
+
+	m = newHost(t, layout.Linux)
+	m.mustRun()
+	m.sh.onStop = func() { _ = os.Remove(m.lay.Shortcut()) }
+	if out, err := m.uninstall(UninstallOptions{}, "y"); err != nil {
+		t.Errorf("a link that is gone: %v\n%s", err, out)
+	}
+}
+
+// A data location that is a link: what it leads to is nestbox's and goes, the
+// folder there is the user's and stays.
+func TestAPurgeOfADataLocationThatIsALink(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	volume := filepath.Join(m.home, "volume")
+	if err := errors.Join(os.MkdirAll(volume, 0o700), os.MkdirAll(filepath.Dir(m.lay.Data), 0o700), os.Symlink(volume, m.lay.Data)); err != nil {
+		t.Fatal(err)
+	}
+	m.mustRun()
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	if err != nil || !strings.Contains(out, "deletes ~/.local/share/nestbox (a link; what is in ~/volume goes, that folder stays) and the entry folder") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if left, err := os.ReadDir(volume); err != nil || len(left) != 0 {
+		t.Errorf("the folder that it leads to holds %v, %v", left, err)
+	}
+	if _, err := os.Lstat(m.lay.Data); err == nil {
+		t.Error("the link is still there")
+	}
+}
+
+// Whoever is given up on is named with why its last attempt failed, and with its
+// log where that stays.
+func TestASwitchThatIsGivenUpOnIsNamedWithItsReason(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	procs := coretest.NewFakeProc()
+	procs.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
+	m.cfg.Procs = procs
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerInstall, To: "1.1.0", Stage: switchlog.StageConvert, Driver: &switchlog.Driver{PID: 812, Run: "a"}}
+	st := &state{cfg: m.cfg, removal: &UninstallOptions{}}
+	if err := st.notSettled(j, "it failed"); err.Error() != "the switch was not settled (to 1.1.0, convert): it failed; see ~/.local/share/nestbox/logs/install.jsonl" {
+		t.Error(err)
+	}
+	j.Trial = &switchlog.Trial{Failures: []switchlog.Failure{{Code: "start_failed"}, {Code: "start_failed", Detail: "the disk is gone."}}}
+	st.removal.Purge = true
+	if err := st.notSettled(j, "it failed"); err.Error() != "the switch was not settled (to 1.1.0, convert): it failed (the disk is gone)" {
+		t.Error(err)
+	}
+}
+
+// A purge ends an install that drives a switch in another terminal: a process of
+// the system, found by the journal, that no service manager ends.
+//
+//gate:slow polls the processes on the real clock
+func TestAPurgeEndsAnInstallAtWorkElsewhere(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	d, _ := runningDriver(t)
+	i, err := proc.System().Get(d.PID)
+	if err != nil || i.Run == "" {
+		t.Skip("the start of a process has no name here: ", err)
+	}
+	d.Run = i.Run
+	m.goesTo(switchlog.StageConvert, d)
+	m.sh.loaded = false
+	out, waited, err := m.waiting(UninstallOptions{Purge: true}, func(time.Duration) {
+		if !drives(d) {
+			t.Error("it was ended before its two minutes had passed")
+		}
+	}, "y")
+	if err != nil || waited != 2*time.Minute || fileExists(m.lay.Data) || drives(d) {
+		t.Errorf("%v after %s, it runs: %v\n%s", err, waited, drives(d), out)
+	}
+}
+
+func drives(d *switchlog.Driver) bool {
+	p := proc.System()
+	return (&switchlog.Journal{Driver: d}).DrivenBy(p, switchlog.Self(p)) == switchlog.Running
 }

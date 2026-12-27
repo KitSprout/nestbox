@@ -128,3 +128,20 @@ func TestPluginFullTakesClaudeCodesStateAsItIs(t *testing.T) {
 		t.Fatalf("a failing command: %v %v", err, m.claude.plugins)
 	}
 }
+
+// What a purge leaves of the plugin in the user's settings can no longer be
+// taken away by nestbox: the command that does it is named.
+func TestAPurgeThatCannotTurnThePluginOffNamesTheCommand(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	m.claude.settings = m.lay.UserSettings()
+	if _, err := m.handPlugin(true, false, "y"); err != nil {
+		t.Fatal(err)
+	}
+	m.claude.pluginErr = errors.New("refused")
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y", "y")
+	if err == nil || !strings.HasSuffix(err.Error(), "; the rest was done; run 'claude plugin marketplace remove nestbox-local' to finish it") || fileExists(m.lay.Data) {
+		t.Errorf("%v\n%s", err, out)
+	}
+}

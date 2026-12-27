@@ -104,8 +104,8 @@ func (installModule) Declare(d *decl.Decl) {
 		},
 		Details: "Your folders, their trust and your Claude Code settings stay in both cases.\n\n" +
 			"Once you said yes, uninstall waits for an update that is under way, and first settles one that was cut off, so that the data " +
-			"that stays is whole. Where the update does not get on, for 20 minutes in one stage or 2 minutes with nothing driving it, " +
-			"uninstall removes nothing and names the log to read; the exit code is then 4. With --purge an update never holds it up: it waits " +
+			"that stays is whole. Where the update does not get on, for at least 20 minutes in one stage, uninstall removes nothing and " +
+			"names the log to read; the exit code is then 4. With --purge an update never holds it up: it waits " +
 			"at most 2 minutes, then stops everything and deletes the data.",
 		Synopsis: "nestbox uninstall [--purge]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "purge", Doc: "also delete the data location and the entry's working folder (a folder nestbox " +

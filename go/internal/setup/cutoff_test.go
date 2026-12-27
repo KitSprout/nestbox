@@ -94,7 +94,10 @@ func TestTheProgramBeforeDoesNotUndoASwitchThatHadSucceeded(t *testing.T) {
 		}
 		m.sh.loaded = runs
 		m.cfg.Version, m.cfg.Self, m.cfg.Forms = "1.0.0", m.lay.NestboxExe("1.0.0"), nil
-		st, ended, err := m.changing(context.Background())
+		var st *state
+		var ended bool
+		var err error
+		m.goesOn(func() { st, ended, err = m.changing(context.Background()) }, nil)
 		if !ended || err != nil {
 			t.Fatal(ended, err)
 		}
@@ -104,7 +107,7 @@ func TestTheProgramBeforeDoesNotUndoASwitchThatHadSucceeded(t *testing.T) {
 		if j := m.journal(); j.To != "1.1.0" {
 			t.Errorf("the journal is %+v", j)
 		}
-		if !m.sh.loaded || runs && m.sh.count(restartCall) != 1 {
+		if !m.sh.loaded || runs && m.sh.count("systemctl --user stop") == 0 {
 			t.Errorf("the new version was not started: %v", m.sh.calls)
 		}
 		if st.report.Version != "1.1.0" || m.out.String() != "nestbox 1.1.0 is installed.\n" {
@@ -193,7 +196,9 @@ func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) 
 				if typed { // by the command on the PATH, which bin/nestbox names
 					m.cfg.Self = m.lay.NestboxExe("1.0.0")
 				}
-				if _, err := m.change(); err != nil {
+				var err error
+				m.goesOn(func() { _, err = m.change() }, nil)
+				if err != nil {
 					t.Fatal(err)
 				}
 				m.wantData(dataConverted)
@@ -219,9 +224,10 @@ func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) 
 				}
 				m.cfg.SetSize = func(context.Context) (int64, error) { return 1 << 30, nil }
 				m.cfg.FreeSpace = func(string) (int64, error) { return 0, nil }
-				_, err := m.change()
-				if e := switchError(t, err); e.Code != switchlog.CodeNoSpace {
-					t.Errorf("the error is %+v", e)
+				var err error
+				m.goesOn(func() { _, err = m.change() }, nil)
+				if e := switchError(t, err); e.Code != switchlog.CodeNoSpace || !m.sh.loaded {
+					t.Errorf("the error is %+v, nestbox runs: %v", e, m.sh.loaded)
 				}
 				if m.program("1.0.0") != before {
 					t.Errorf("the program in place is %q", m.program("1.0.0"))

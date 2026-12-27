@@ -100,6 +100,9 @@ func chooseEntry(cfg Config) (entryChoice, error) {
 	return c, nil
 }
 
+// installedRows are the rows of the steps that make and use the entry's folder.
+var installedRows = [...]string{stepAnswers, stepEntry, rowSetupComplete}
+
 // installedBefore says whether an install already set this host up: a
 // row of the steps that make and use the entry's folder.
 func installedBefore(lay layout.Layout, reader int) (bool, error) {
@@ -117,7 +120,7 @@ func installedBefore(lay layout.Layout, reader int) (bool, error) {
 		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, tableSteps).Scan(&t); err != nil || t == 0 {
 			return err
 		}
-		return tx.QueryRow(`SELECT count(*) FROM setup_steps WHERE name IN (?, ?, ?)`, stepAnswers, stepEntry, rowSetupComplete).Scan(&n)
+		return tx.QueryRow(`SELECT count(*) FROM setup_steps WHERE name IN (?, ?, ?)`, installedRows[0], installedRows[1], installedRows[2]).Scan(&n)
 	})
 	return n > 0, err
 }
@@ -183,25 +186,32 @@ func (st *state) askClaudeMD(ctx context.Context, dir string) (string, error) {
 	return entryplace.ClaudeMDKept, nil
 }
 
-// entryPlaceOf is the recorded place of an open database, or the default
-// when none is recorded (an installation made before the record), created by
-// nestbox. Where the records cannot be read, the default counts as created by
-// nestbox only if it holds nestbox's own text.
-func (st *state) entryPlaceOf(ctx context.Context) (entryplace.Place, error) {
-	if st.recordsGone {
-		p := st.cfg.Layout.DefaultEntry()
-		b, err := os.ReadFile(filepath.Join(p, entryplace.ClaudeMDFile))
-		return entryplace.Place{Path: p, Created: err == nil && len(b) > 0 && bytes.Equal(b, st.cfg.EntryText)}, nil
-	}
+// entryPlaceOf is the recorded place of an open database, or the default when
+// none is recorded. That one was made by nestbox where the records tell of an
+// install, one before the place was recorded; where they tell of none, or are
+// gone, it counts as made by nestbox only if it holds nestbox's own text, and
+// known is false if it does not.
+func (st *state) entryPlaceOf(ctx context.Context) (p entryplace.Place, known bool, err error) {
 	v, ok, err := st.rec.get(ctx, entryplace.RowEntryDir)
-	if err != nil || !ok {
-		return entryplace.Place{Path: st.cfg.Layout.DefaultEntry(), Created: true}, err
+	if err != nil {
+		return p, false, err
 	}
-	var p entryplace.Place
-	if err := json.Unmarshal([]byte(v), &p); err != nil || !filepath.IsAbs(p.Path) {
-		return entryplace.Place{}, fmt.Errorf("the recorded place of the entry %q cannot be read", v)
+	if ok {
+		if err := json.Unmarshal([]byte(v), &p); err != nil || !filepath.IsAbs(p.Path) {
+			return p, false, fmt.Errorf("the recorded place of the entry %q cannot be read", v)
+		}
+		return p, true, nil
 	}
-	return p, nil
+	p.Path = st.cfg.Layout.DefaultEntry()
+	for _, row := range installedRows {
+		if _, ok, err := st.rec.get(ctx, row); err != nil || ok {
+			p.Created = ok
+			return p, ok, err
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(p.Path, entryplace.ClaudeMDFile))
+	p.Created = err == nil && len(b) > 0 && bytes.Equal(b, st.cfg.EntryText)
+	return p, p.Created, nil
 }
 
 func fileThere(p string) bool {
