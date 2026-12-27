@@ -40,10 +40,9 @@ func (h *handle) Services() Services { return Services{h} }
 // started; Release removes it. Both persist and reach the keeper's desired
 // state.
 func (s Services) Hold(of ipc.Service, reason string) {
-	if _, ok := of.Folder(); !ok {
-		// The table of the holds goes by the folder's name alone.
-		s.h.w.log.Error("core.hold", logx.Code(fmt.Errorf("module %s holds a service of the kind %q", s.h.module, of.Kind), "not_a_folder"),
-			"a hold was refused: only a folder's service can be held")
+	if !s.h.w.knows(of) {
+		s.h.w.log.Error("core.hold", logx.Code(fmt.Errorf("module %s holds a service of the kind %q", s.h.module, of.Kind), "unknown_kind"),
+			"a hold was refused: no module declares this kind of service")
 		return
 	}
 	s.h.w.hold(s.h.module, of, reason)
@@ -54,6 +53,17 @@ func (s Services) Release(of ipc.Service, reason string) { s.h.w.release(s.h.mod
 // oldest first.
 func (s Services) Holds(of ipc.Service) []Hold          { return s.h.w.Holds(of) }
 func (s Services) Waits(of ipc.Service) []whenidle.Wait { return s.h.w.Waits(of) }
+
+// OwnHolds are the module's holds on the services of a kind, in no order.
+func (s Services) OwnHolds(kind string) []Hold {
+	var out []Hold
+	for of := range s.h.w.holds {
+		if of.Kind == kind {
+			out = append(out, slices.DeleteFunc(s.h.w.Holds(of), func(h Hold) bool { return h.Module != s.h.module })...)
+		}
+	}
+	return out
+}
 
 // WhenIdle carries out a once the service is idle, or at once with a.Now. A
 // Restart or Apply also waits while the service is held and runs
@@ -128,8 +138,8 @@ func (w *Warden) hold(module string, of ipc.Service, reason string) {
 	}
 	now := w.clk.Now()
 	w.write("core.hold", "a hold could not be recorded", func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT OR IGNORE INTO holds (folder, module, reason, since) VALUES (?, ?, ?, ?)`,
-			of.Name, module, reason, now.UnixMilli())
+		_, err := tx.Exec(`INSERT OR IGNORE INTO holds (service_kind, service_name, module, reason, since) VALUES (?, ?, ?, ?, ?)`,
+			of.Kind, of.Name, module, reason, now.UnixMilli())
 		return err
 	}, func() {
 		if _, ok := w.holds[of][k]; ok {
@@ -150,7 +160,8 @@ func (w *Warden) release(module string, of ipc.Service, reason string) {
 		return
 	}
 	w.write("core.hold", "a hold could not be removed", func(tx *store.Tx) error {
-		_, err := tx.Exec(`DELETE FROM holds WHERE folder = ? AND module = ? AND reason = ?`, of.Name, module, reason)
+		_, err := tx.Exec(`DELETE FROM holds WHERE service_kind = ? AND service_name = ? AND module = ? AND reason = ?`,
+			of.Kind, of.Name, module, reason)
 		return err
 	}, func() {
 		if _, ok := w.holds[of][k]; !ok {
@@ -176,18 +187,18 @@ func (w *Warden) dropHolds(of ipc.Service) {
 
 func (w *Warden) loadHolds() error {
 	return w.tx(func(tx *store.Tx) error {
-		rows, err := tx.Query(`SELECT folder, module, reason, since FROM holds`)
+		rows, err := tx.Query(`SELECT service_kind, service_name, module, reason, since FROM holds`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var folder, module, reason string
+			var of ipc.Service
+			var module, reason string
 			var since int64
-			if err := rows.Scan(&folder, &module, &reason, &since); err != nil {
+			if err := rows.Scan(&of.Kind, &of.Name, &module, &reason, &since); err != nil {
 				return err
 			}
-			of := ipc.Folder(folder)
 			if w.holds[of] == nil {
 				w.holds[of] = map[holdKey]time.Time{}
 			}
@@ -257,17 +268,17 @@ func (w *Warden) checkIdle(of ipc.Service) {
 
 func (w *Warden) saveWait(wt whenidle.Wait, after func()) {
 	w.write("core.wait", "a waiting action could not be recorded", func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT INTO waits (folder, kind, module, name, reason, data, since) VALUES (?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (folder, kind, module, name) DO UPDATE SET reason = excluded.reason, data = excluded.data`,
-			wt.Service.Name, string(wt.Kind), wt.Module, wt.Name, wt.Reason, string(wt.Data), wt.Since.UnixMilli())
+		_, err := tx.Exec(`INSERT INTO waits (service_kind, service_name, kind, module, name, reason, data, since) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (service_kind, service_name, kind, module, name) DO UPDATE SET reason = excluded.reason, data = excluded.data`,
+			wt.Service.Kind, wt.Service.Name, string(wt.Kind), wt.Module, wt.Name, wt.Reason, string(wt.Data), wt.Since.UnixMilli())
 		return err
 	}, after, wt.Service)
 }
 
 func (w *Warden) deleteWait(wt whenidle.Wait, after func()) {
 	w.write("core.wait", "a waiting action could not be removed", func(tx *store.Tx) error {
-		_, err := tx.Exec(`DELETE FROM waits WHERE folder = ? AND kind = ? AND module = ? AND name = ?`,
-			wt.Service.Name, string(wt.Kind), wt.Module, wt.Name)
+		_, err := tx.Exec(`DELETE FROM waits WHERE service_kind = ? AND service_name = ? AND kind = ? AND module = ? AND name = ?`,
+			wt.Service.Kind, wt.Service.Name, string(wt.Kind), wt.Module, wt.Name)
 		return err
 	}, after, wt.Service)
 }
@@ -510,19 +521,18 @@ func (w *Warden) prepare(of ipc.Service, acts []whenidle.Action) (done []whenidl
 
 func (w *Warden) loadWaits() error {
 	return w.tx(func(tx *store.Tx) error {
-		rows, err := tx.Query(`SELECT folder, kind, module, name, reason, data, since FROM waits ORDER BY since, rowid`)
+		rows, err := tx.Query(`SELECT service_kind, service_name, kind, module, name, reason, data, since FROM waits ORDER BY since, rowid`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var wt whenidle.Wait
-			var folder, kind, data string
+			var kind, data string
 			var since int64
-			if err := rows.Scan(&folder, &kind, &wt.Module, &wt.Name, &wt.Reason, &data, &since); err != nil {
+			if err := rows.Scan(&wt.Service.Kind, &wt.Service.Name, &kind, &wt.Module, &wt.Name, &wt.Reason, &data, &since); err != nil {
 				return err
 			}
-			wt.Service = ipc.Folder(folder) // no service of another kind has any
 			wt.Kind, wt.Since = whenidle.ActionKind(kind), time.UnixMilli(since).UTC()
 			if data != "" {
 				wt.Data = json.RawMessage(data)

@@ -116,7 +116,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     then so is what each call of that function gives, through any number of functions. Anything else fails;
   - tables (`Decl.Table`) and the tables the migrations create (`CREATE TABLE`, also `TEMP`, `TEMPORARY`, `VIRTUAL`
     or with a schema name, and `ALTER TABLE ... RENAME TO`, in a `decl.Migration`'s SQL): every table created is
-    declared by the same package, every declared table is created by one of its package's migrations, and no table
+    declared by the same package but one that the same migration renames, by which a table is rebuilt, every declared table is created by one of its package's migrations, and no table
     is created by two packages.
 
   And the fixed values: limits, waits, lists and tables that are no settings and have a name of their own. Some stand

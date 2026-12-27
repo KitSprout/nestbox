@@ -241,6 +241,7 @@ var (
 
 var migrations = []decl.Migration{
 	{Version: 1, SQL: "CREATE TABLE folders_names (short TEXT PRIMARY KEY)"},
+	{Version: 2, SQL: "CREATE TABLE folders_names_next (short TEXT); DROP TABLE folders_names; ALTER TABLE folders_names_next RENAME TO folders_names"},
 }
 
 func Declare(d *decl.Decl) {

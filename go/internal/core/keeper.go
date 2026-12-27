@@ -432,13 +432,14 @@ func (w *Warden) swapSpec(of ipc.Service) {
 	w.stateDirty = true
 }
 
-// pushState sends the desired state (a spec for every known folder and
-// every extension's background service, the disabled ones, the holds) when it differs from what was last sent, or
-// after the keeper's hello. Nothing is sent before the keeper's hello, which
-// names the specs it holds: a folder leaves the desired state only when it is
-// removed, never because its spec is not ready. The first one waits a while
-// for the specs of services that do not run (firstSpecsPending); one that has a
-// service start waits for the inputs of its spec that are too old (readFirst).
+// pushState sends the desired state (a spec for every known folder and every
+// extension's background service, the disabled folders, the holds) when it
+// differs from what was last sent, or after the keeper's hello. Nothing is sent
+// before the keeper's hello, which names the specs it holds: a folder leaves the
+// desired state only when it is removed, never because its spec is not ready. The
+// first one waits a while for the specs of services that do not run
+// (firstSpecsPending); one that has a service start waits for the inputs of its
+// spec that are too old (readFirst).
 func (w *Warden) pushState() {
 	w.stateDirty = false
 	if w.dbRefused() || w.o.KeeperLink == nil || !w.keeper.helloSeen || w.firstSpecsPending() {
@@ -460,8 +461,7 @@ func (w *Warden) pushState() {
 	}
 	w.keeper.swap = nil
 	for _, fn := range w.extServices {
-		more, off := fn()
-		specs, disabled = append(specs, more...), append(disabled, off...)
+		specs = append(specs, fn()...)
 	}
 	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: append(w.allHolds(), w.waitForFirst(specs)...)}
 	if last := w.keeper.lastState; last != nil && keeperlink.SameState(*last, m) {

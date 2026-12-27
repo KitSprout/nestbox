@@ -522,12 +522,12 @@ func TestEveryLineOfTheKeptFormsStillHolds(t *testing.T) {
 	if got := staleKeeps(t, k, programDecls(), lay); len(got) > 0 {
 		t.Errorf("stale lines of keeps.txt:\n%s", strings.Join(got, "\n"))
 	}
-	k.columns["holds.gone"] = true
+	k.columns["events.gone"] = true
 	k.files = append(k.files, "run/gone.json")
 	d := decl.New("later")
-	d.Converter(decl.Converter{Converts: []string{"waits", "changes.lock", "extensions/*/report.json"}})
+	d.Converter(decl.Converter{Converts: []string{"inbox_progress", "changes.lock", "extensions/*/report.json"}})
 	got := staleKeeps(t, k, append(programDecls(), d), lay)
-	for _, want := range []string{"holds.gone", "run/gone.json", "waits.kind", "changes.lock", "extensions/*/report.json"} {
+	for _, want := range []string{"events.gone", "run/gone.json", "inbox_progress.kind", "changes.lock", "extensions/*/report.json"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%s is not found stale: %q", want, got)
 		}
@@ -602,6 +602,38 @@ func TestEveryFormAReleaseStoredIsConvertedOrKept(t *testing.T) {
 				t.Errorf("the settings in force: %v %v", rep.Problems, err)
 			}
 		})
+	}
+}
+
+// The holds, the waiting actions and the recorded settings files name their
+// services by kind and name. A restart that waited for a new version is dropped and
+// recorded; whatever else waited stays, in its order.
+func TestTheConversionNamesServicesByKindAndDropsTheVersionsRestarts(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	execRaw(t, lay, `INSERT INTO holds VALUES ('entry', 'login', 'login_invalid', 7)`,
+		`INSERT INTO waits VALUES ('web', 'apply', 'claudever', 'switch', 'version_switch', '', 1), ('entry', 'restart', 'selfupdate', '', 'nestbox_update', '', 2),
+			('entry', 'restart', 'login', '', 'renewal', '', 1798387226335), ('web', 'restart', 'online', '', 'requested', '{"by":"terminal"}', 3)`)
+	before := queryAll(t, openRaw(t, lay.DB()), `SELECT folder || ' ' || hex(content) FROM launch_files ORDER BY folder`)
+	convertData(t, newSwitching(lay))
+	db := openRaw(t, lay.DB())
+	for q, want := range map[string][]string{
+		`SELECT service_kind || ' ' || service_name || ' ' || module || ' ' || reason || ' ' || since FROM holds ORDER BY rowid`: {
+			"folder infra claudever claude_unavailable 1798387228567", "entry entry login login_invalid 7"},
+		`SELECT service_kind || ' ' || service_name || ' ' || kind || ' ' || module || ' ' || data FROM waits ORDER BY since, rowid`: {
+			`folder web restart online {"by":"terminal"}`, `folder web apply changes {"change":"chg-NFKE","previous":{"folder.service.extra_flags":"[]"}}`,
+			"entry entry restart login "},
+		`SELECT service_kind FROM launch_files WHERE service_name = 'entry'`:                 {"entry"},
+		`SELECT DISTINCT service_kind FROM launch_files WHERE service_name != 'entry'`:       {"folder"},
+		`SELECT service_name || ' ' || hex(content) FROM launch_files ORDER BY service_name`: before,
+	} {
+		if got := queryAll(t, db, q); !slices.Equal(got, want) {
+			t.Errorf("%s\n got  %q\n want %q", q, got, want)
+		}
+	}
+	record := filesOf(t, lay)["logs/switch.jsonl"]
+	if n := strings.Count(record, "A restart that waited for a new version is dropped"); n != 2 {
+		t.Errorf("%d dropped restarts are recorded:\n%s", n, record)
 	}
 }
 
@@ -687,10 +719,10 @@ func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
 func TestAStoredFormThatNothingNamesIsFound(t *testing.T) {
 	t.Parallel()
 	lay := form1Location(t)
-	execRaw(t, lay, `CREATE TABLE surprise (x)`, `ALTER TABLE holds ADD COLUMN more TEXT`)
+	execRaw(t, lay, `CREATE TABLE surprise (x)`, `ALTER TABLE online_states ADD COLUMN more TEXT`)
 	putFile(t, filepath.Join(lay.Data, "extensions", "notes", "new.json"), "{}")
 	putFile(t, filepath.Join(lay.Data, "state", "new.json"), "{}")
-	want := []string{"extensions/notes/new.json", "holds.more", "state/new.json", "surprise.x"}
+	want := []string{"extensions/notes/new.json", "online_states.more", "state/new.json", "surprise.x"}
 	if got := unnamed(t, lay, programDecls(), readKeeps(t)); !slices.Equal(got, want) {
 		t.Errorf("found %q, want %q", got, want)
 	}

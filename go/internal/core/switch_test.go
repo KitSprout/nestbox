@@ -240,8 +240,8 @@ func TestOnlyTheFirstServiceStartsAndTheOthersAreNoHoldOfTheUsers(t *testing.T) 
 	m := &testModule{name: "feature", start: func(cc core.Core) error {
 		c = cc
 		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe = "/c/claude" }))
-		c.Contribute(core.ExtensionServices(func() ([]ipc.LaunchSpec, []ipc.Service) {
-			return []ipc.LaunchSpec{{Service: ipc.Extension("web"), Exe: "/x/notes"}}, nil
+		c.Contribute(core.ExtensionServices(func() []ipc.LaunchSpec {
+			return []ipc.LaunchSpec{{Service: ipc.Extension("web"), Exe: "/x/notes"}}
 		}))
 		c.Services().Hold(ipc.Folder("held"), "login_invalid")
 		c.Services().StartFirst(ipc.Folder("web"))

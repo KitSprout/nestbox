@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
+	"nestbox/internal/store"
 )
 
 // Name is the module's name; its table is prefixed with it.
@@ -207,7 +208,31 @@ CREATE TABLE launch_files (
 	folder TEXT PRIMARY KEY,
 	content BLOB NOT NULL
 )`},
+	// A service is named by its kind and its name; before, only the entry and
+	// the folders had rows, by the folder's name.
+	{Version: 2, MinReader: 2, SQL: `
+CREATE TABLE launch_files_next (
+	service_kind TEXT NOT NULL,
+	service_name TEXT NOT NULL,
+	content BLOB NOT NULL,
+	PRIMARY KEY (service_kind, service_name)
+);
+INSERT INTO launch_files_next SELECT CASE folder WHEN 'entry' THEN 'entry' ELSE 'folder' END, folder, content FROM launch_files ORDER BY rowid;
+DROP TABLE launch_files;
+ALTER TABLE launch_files_next RENAME TO launch_files;`},
 }
+
+// convertFiles only counts the recorded files: the table's own migration names
+// their services by kind and name, and their content stays as it is.
+var convertFiles = decl.Converter{Format: store.FormatName, From: 1, Converts: []string{"launch_files"},
+	Run: func(c decl.Conversion) error {
+		var n int
+		if err := c.Tx().QueryRow(`SELECT count(*) FROM launch_files`).Scan(&n); err != nil {
+			return fmt.Errorf("launch_files: %w", err)
+		}
+		c.Count("launch_files", n)
+		return nil
+	}}
 
 // codeSettingsRestored records a service settings file that a command changed
 // and nestbox put back; nothing is left for the user to do.
@@ -223,6 +248,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Code(codeSettingsRestored)
 	d.Table("launch_files")
 	d.Migration(migrations...)
+	d.Converter(convertFiles)
 	d.Limit(limits...)
 }
 

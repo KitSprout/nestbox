@@ -120,8 +120,14 @@ func copyRows(db *store.DB, path string) error {
 			if err != nil {
 				return err
 			}
-			cols := slices.DeleteFunc(to, func(c string) bool { return !slices.Contains(has, c) })
-			if err := copyTable(tx, from, table, cols); err != nil {
+			// A service was named by its folder; there was no other.
+			if slices.Contains(to, "folder") && slices.Contains(has, "service_name") {
+				if err := copyTable(tx, from, table, shared(to, append(has, "folder")), map[string]string{"folder": "service_name"}); err != nil {
+					return fmt.Errorf("%s: %w", table, err)
+				}
+				continue
+			}
+			if err := copyTable(tx, from, table, shared(to, has), nil); err != nil {
 				return fmt.Errorf("%s: %w", table, err)
 			}
 		}
@@ -130,8 +136,20 @@ func copyRows(db *store.DB, path string) error {
 	})
 }
 
-func copyTable(tx *store.Tx, from *sql.DB, table string, cols []string) error {
-	rows, err := from.Query(`SELECT ` + strings.Join(cols, ", ") + ` FROM ` + table)
+// shared are the columns of to that has holds too.
+func shared(to, has []string) []string {
+	return slices.DeleteFunc(slices.Clone(to), func(c string) bool { return !slices.Contains(has, c) })
+}
+
+// copyTable copies the rows of table; now is what a column is called there.
+func copyTable(tx *store.Tx, from *sql.DB, table string, cols []string, now map[string]string) error {
+	there := slices.Clone(cols)
+	for i, c := range cols {
+		if n := now[c]; n != "" {
+			there[i] = n
+		}
+	}
+	rows, err := from.Query(`SELECT ` + strings.Join(there, ", ") + ` FROM ` + table)
 	if err != nil {
 		return err
 	}

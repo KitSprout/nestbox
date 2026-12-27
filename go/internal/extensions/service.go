@@ -34,10 +34,34 @@ type wanted struct {
 	// keep: while none can be built, the spec the keeper holds stays; an
 	// extension without a service any more has none.
 	keep bool
-	off  bool
+	// held is why it is not to run: the reason of this module's hold; "" when
+	// it is.
+	held string
 	// record is the digest of the extension's record the spec was built
 	// from.
 	record string
+}
+
+// The reasons of the holds on a background service. The user's choice and
+// nothing else ends them.
+const (
+	holdOff        = "off"         // the user turned it off
+	holdNotAllowed = "not_allowed" // its folder gained it, and the user has not allowed it yet
+)
+
+// heldFor is why the background service of x is not to run, and "" when it is.
+// now is what it is held for: an extension that does not read now says nothing
+// of its service, so that stays.
+func heldFor(x *extension.Installed, now string) string {
+	switch {
+	case x.Record.ServiceOff:
+		return holdOff
+	case x.ServiceHeld():
+		return holdNotAllowed
+	case x.Manifest == nil:
+		return now
+	}
+	return ""
 }
 
 // services runs the extensions' background services under the keeper,
@@ -89,12 +113,17 @@ func (s *services) look() {
 	if known {
 		host.LookPath = manifest.LookPathIn(env)
 	}
+	holds := s.c.Services().OwnHolds(ipc.KindExtension)
+	held := map[string]string{}
+	for _, h := range holds {
+		held[h.Service.Name] = h.Reason
+	}
 	want := map[string]wanted{}
 	for _, x := range extension.List(s.c.Layout(), host) {
 		if x.Manifest != nil && x.Manifest.Service == nil {
 			continue
 		}
-		w := wanted{keep: true, off: x.Record.ServiceOff || x.ServiceHeld(), record: extension.RecordDigest(s.c.Layout(), x.Name)}
+		w := wanted{keep: true, held: heldFor(x, held[x.Name]), record: extension.RecordDigest(s.c.Layout(), x.Name)}
 		why := "no folder's service has an environment yet"
 		if known {
 			var spec ipc.LaunchSpec
@@ -112,11 +141,38 @@ func (s *services) look() {
 		want[x.Name] = w
 	}
 	s.want = want
+	s.hold(holds)
 	s.c.Services().InvalidateSpecs()
 }
 
+// hold brings the holds in line with what is wanted; holds are those of before. A
+// hold stops nothing that runs, so a service that is held now is stopped too;
+// should the warden end before, state does it.
+func (s *services) hold(holds []core.Hold) {
+	for _, name := range sortedKeys(s.want) {
+		why := s.want[name].held
+		same := func(h core.Hold) bool { return h.Service.Name == name && h.Reason == why }
+		if why != "" && !slices.ContainsFunc(holds, same) {
+			s.c.Services().Hold(ipc.Extension(name), why)
+			if sp, ok := s.c.Facts().Service(ipc.Extension(name)); ok && sp.State == ipc.StateRunning {
+				s.stop(name)
+			}
+		}
+	}
+	for _, h := range holds {
+		if s.want[h.Service.Name].held != h.Reason {
+			s.c.Services().Release(h.Service, h.Reason)
+		}
+	}
+}
+
+func (s *services) stop(name string) {
+	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Extension(name), Mode: ipc.StopGraceful}, nil)
+}
+
 // desired is the services' part of the keeper's desired state.
-func (s *services) desired() (specs []ipc.LaunchSpec, off []ipc.Service) {
+func (s *services) desired() []ipc.LaunchSpec {
+	var specs []ipc.LaunchSpec
 	for _, name := range sortedKeys(s.want) {
 		w := s.want[name]
 		held, has := s.c.Facts().Spec(ipc.Extension(name))
@@ -132,15 +188,11 @@ func (s *services) desired() (specs []ipc.LaunchSpec, off []ipc.Service) {
 		case has && w.keep:
 			spec = &held
 		}
-		if spec == nil {
-			continue
-		}
-		specs = append(specs, *spec)
-		if w.off {
-			off = append(off, ipc.Extension(name))
+		if spec != nil {
+			specs = append(specs, *spec)
 		}
 	}
-	return specs, off
+	return specs
 }
 
 func sortedKeys(m map[string]wanted) []string {
@@ -178,7 +230,7 @@ func (s *services) changed(name string) {
 		s.keep(name, n)
 	}
 	held, ok := s.c.Facts().Spec(ipc.Extension(name))
-	if !had || before.off || now.off || now.spec == nil || !ok || held.SpecID != now.spec.SpecID {
+	if !had || before.held != "" || now.held != "" || now.spec == nil || !ok || held.SpecID != now.spec.SpecID {
 		return // the desired state starts, stops or replaces it
 	}
 	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeRestart, Service: ipc.Extension(name), Mode: ipc.StopGraceful}, nil)
@@ -216,6 +268,9 @@ func (s *services) state(ch facts.Change) {
 	stable := time.Duration(ipc.DefaultRestart().StableAfter)
 	switch sp.State {
 	case ipc.StateRunning:
+		if s.want[name].held != "" {
+			s.stop(name) // it was started before the hold reached the keeper, or ran on without a warden
+		}
 		if r, ok := s.runs[name]; ok && r.pid == sp.PID {
 			break // the same run, told again
 		}
@@ -258,9 +313,9 @@ func (s *services) state(ch facts.Change) {
 		delete(s.runs, name)
 		s.stable[name].Stop()
 		s.stopped(name)
-		// Stopped while it is neither off nor stopped for an update: it is
+		// Stopped while it is neither held nor stopped for an update: it is
 		// started again.
-		if w, ok := s.want[name]; ok && !w.off && s.updating[name] == nil {
+		if w, ok := s.want[name]; ok && w.held == "" && s.updating[name] == nil {
 			s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Service: sp.Service}, nil)
 		}
 	}

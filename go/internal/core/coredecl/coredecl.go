@@ -400,6 +400,34 @@ ALTER TABLE changes DROP COLUMN code_tries;`},
 	// A change made at a terminal is from "terminal"; earlier builds wrote
 	// "the terminal".
 	{Version: 3, SQL: `UPDATE changes SET source = 'terminal' WHERE source = 'the terminal';`},
+	// A service is named by its kind and its name; before, only the entry and
+	// the folders had rows, by the folder's name.
+	{Version: 4, MinReader: 2, SQL: `
+CREATE TABLE holds_next (
+	service_kind TEXT NOT NULL,
+	service_name TEXT NOT NULL,
+	module TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	since INTEGER NOT NULL,
+	PRIMARY KEY (service_kind, service_name, module, reason)
+);
+INSERT INTO holds_next SELECT CASE folder WHEN 'entry' THEN 'entry' ELSE 'folder' END, folder, module, reason, since FROM holds ORDER BY rowid;
+DROP TABLE holds;
+ALTER TABLE holds_next RENAME TO holds;
+CREATE TABLE waits_next (
+	service_kind TEXT NOT NULL,
+	service_name TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	module TEXT NOT NULL,
+	name TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	data TEXT NOT NULL DEFAULT '',
+	since INTEGER NOT NULL,
+	PRIMARY KEY (service_kind, service_name, kind, module, name)
+);
+INSERT INTO waits_next SELECT CASE folder WHEN 'entry' THEN 'entry' ELSE 'folder' END, folder, kind, module, name, reason, data, since FROM waits ORDER BY rowid;
+DROP TABLE waits;
+ALTER TABLE waits_next RENAME TO waits;`},
 }
 
 // limits are the stated limits of confirmation.
@@ -423,6 +451,7 @@ func Declare(d *decl.Decl) {
 	d.Command(commands...)
 	d.Table("changes", "holds", "waits")
 	d.Migration(migrations...)
+	d.Converter(convertServices)
 	d.Key(KeyUnattended, KeyChangeExpiry, KeyCheckInterval, KeyCheckFailedAfter, KeyRestart,
 		KeyRunsTimeout, KeyRunsMaxCost, KeyRunsPerFolder, KeySchedule)
 	d.Limit(limits...)

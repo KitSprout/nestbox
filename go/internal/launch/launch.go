@@ -164,7 +164,7 @@ func (m *Module) Start(c core.Core) error {
 }
 
 func (m *Module) load(tx *store.Tx) error {
-	rows, err := tx.Query(`SELECT folder, content FROM launch_files`)
+	rows, err := tx.Query(`SELECT service_name, content FROM launch_files WHERE service_kind IN (?, ?)`, ipc.KindEntry, ipc.KindFolder)
 	if err != nil {
 		return err
 	}
@@ -463,8 +463,9 @@ func (m *Module) dropNext(folder string, st *fileState) error {
 // restart knows what to put back.
 func (m *Module) record(folder string, content []byte) {
 	err := m.c.Tx(func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT INTO launch_files (folder, content) VALUES (?, ?)
-			ON CONFLICT (folder) DO UPDATE SET content = excluded.content`, folder, content)
+		of := ipc.Folder(folder)
+		_, err := tx.Exec(`INSERT INTO launch_files (service_kind, service_name, content) VALUES (?, ?, ?)
+			ON CONFLICT (service_kind, service_name) DO UPDATE SET content = excluded.content`, of.Kind, of.Name, content)
 		return err
 	})
 	if err != nil {
@@ -542,7 +543,8 @@ func (m *Module) forget(folder string) {
 	delete(m.files, folder)
 	_ = os.RemoveAll(m.c.Layout().Nest(folder))
 	if err := m.c.Tx(func(tx *store.Tx) error {
-		_, err := tx.Exec(`DELETE FROM launch_files WHERE folder = ?`, folder)
+		of := ipc.Folder(folder)
+		_, err := tx.Exec(`DELETE FROM launch_files WHERE service_kind = ? AND service_name = ?`, of.Kind, of.Name)
 		return err
 	}); err != nil {
 		m.c.Log().WarnErr("launch.file", logx.Code(err, "db_write"), "a removed folder's record could not be deleted",

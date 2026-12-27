@@ -139,7 +139,7 @@ type Warden struct {
 	factSubs       map[facts.Fact][]subscriber[func(facts.Change)]
 	notifySubs     map[string][]subscriber[func(any)]
 	keeperSubs     []func(ipc.Message)
-	extServices    []func() ([]ipc.LaunchSpec, []ipc.Service)
+	extServices    []func() []ipc.LaunchSpec
 	updateSubs     []subscriber[func(*UpdateRequest)]
 	idleFns        map[string]func(ipc.Service, []byte)
 	specParts      []SpecContributor
