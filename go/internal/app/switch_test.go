@@ -483,7 +483,7 @@ func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
 func startCore(t *testing.T, lay layout.Layout) *core.Warden {
 	t.Helper()
 	w, err := core.New(core.Options{Layout: lay, Version: "0.5.0", Reader: readerVersion, Host: "box", Clock: clocktest.New(switchTime),
-		Settings: loadSettings(lay, nil, nil)}, programModules()...)
+		Settings: loadSettings(lay, nil, nil)}, offlineModules()...)
 	if err != nil {
 		t.Fatal(err)
 	}
