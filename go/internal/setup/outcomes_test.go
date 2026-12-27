@@ -16,11 +16,11 @@ import (
 )
 
 // ctrlC gives a function that is one Ctrl+C at the install of m. It returns once
-// that has been taken; the second one in the same part of install does nothing.
+// that has had its effect.
 func (m *host) ctrlC() (press func()) {
 	keys := make(chan os.Signal)
 	m.cfg.CtrlC = keys
-	return func() { keys <- os.Interrupt; keys <- os.Interrupt }
+	return func() { keys <- os.Interrupt; keys <- nil }
 }
 
 // installs runs install while the clock goes on.

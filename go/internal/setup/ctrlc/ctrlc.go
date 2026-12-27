@@ -24,15 +24,18 @@ type Part struct {
 	pressed bool
 }
 
-// Watch hands on what comes from events until stop is called.
+// Watch hands on what comes from events until stop is called. A nil among them
+// is no Ctrl+C: once it is taken, what came before it has been handed on.
 func Watch(events <-chan os.Signal) (k *Keys, stop func()) {
 	k = &Keys{}
 	done := make(chan struct{})
 	go func() {
 		for {
 			select {
-			case <-events:
-				k.press()
+			case s := <-events:
+				if s != nil {
+					k.press()
+				}
 			case <-done:
 				return
 			}

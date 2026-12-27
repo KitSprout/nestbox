@@ -11,8 +11,9 @@ func TestThePartThatBeganLastHasTheKeys(t *testing.T) {
 	events := make(chan os.Signal)
 	k, stop := Watch(events)
 	defer stop()
-	// The second one of each pair is taken once the first has had its effect.
-	press := func() { events <- os.Interrupt; events <- os.Interrupt }
+	// Twice, as another one in the same part changes nothing; the nil is taken
+	// once both have had their effect.
+	press := func() { events <- os.Interrupt; events <- os.Interrupt; events <- nil }
 	press() // in no part
 
 	all, whole := k.Context(context.Background())
