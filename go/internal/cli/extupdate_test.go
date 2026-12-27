@@ -207,11 +207,16 @@ func TestNoExtensionIsChangedWhereASwitchBeganDuringTheQuestion(t *testing.T) {
 	env.Environ = func() []string { return testGitEnv(home) }
 	repo := filepath.Join(home, "repo")
 	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
-	during := func(want string, args ...string) {
+	during := func(want, keys string, args ...string) {
 		t.Helper()
 		was, _ := os.ReadFile(env.Layout.ExtensionRecord("fetched"))
 		env := env
-		env.Stdin = &asked{strings.NewReader("y\n"), func() {
+		if keys == "" {
+			keys = "y\n"
+		} else {
+			env.KeysMode = func() (func(), error) { return func() {}, nil }
+		}
+		env.Stdin = &asked{strings.NewReader(keys), func() {
 			writeJournal(t, env.Layout, func(j *switchfiles.Journal) { j.Driver = &switchfiles.Driver{PID: os.Getpid()} })
 		}}
 		code, out, errOut := runDemo(env, args...)
@@ -229,7 +234,7 @@ func TestNoExtensionIsChangedWhereASwitchBeganDuringTheQuestion(t *testing.T) {
 		all, _ := os.ReadDir(env.Layout.ExtensionVersion("fetched", ""))
 		return len(all)
 	}
-	during("added", "extensions", "add", "file://"+repo)
+	during("added", "", "extensions", "add", "file://"+repo)
 	if versions() != 0 {
 		t.Error("the version fetched stays")
 	}
@@ -238,11 +243,12 @@ func TestNoExtensionIsChangedWhereASwitchBeganDuringTheQuestion(t *testing.T) {
 	}
 	tagged(t, repo, "1.1.0", map[string]string{extension.File: fetchedManifest("1.1.0",
 		`, {"name": "drop", "kind": "action", "brief": "drop", "run": ["sh", "./go"]}`, "")})
-	during("updated", "extensions", "update", "fetched")
+	during("updated", "", "extensions", "update", "fetched")
 	if versions() != 1 {
 		t.Error("the version fetched stays")
 	}
-	during("removed", "extensions", "remove", "fetched")
+	during("changed", enter+down+enter+down+enter, "extensions", "set", "fetched") // Claude may not put any more
+	during("removed", "", "extensions", "remove", "fetched")
 }
 
 func TestAnUpdateNeverStepsBackToAnEarlierTag(t *testing.T) {

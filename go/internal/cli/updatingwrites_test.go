@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/decl"
 	"nestbox/internal/proc"
 	sw "nestbox/internal/switching"
 )
@@ -110,15 +111,16 @@ func TestInstallAndUninstallAreRefusedOnlyWhileTheSwitchsDriverRuns(t *testing.T
 		if err := sw.Write(w.h.Layout.SwitchJournal(), j); err != nil {
 			t.Fatal(err)
 		}
-		for _, command := range []string{"install", "uninstall"} {
+		for _, command := range []string{"install", "uninstall", "uninstall --purge"} { // the last never
 			ran := false
 			var out, errOut strings.Builder
 			r := console.New(console.Env{Decls: w.h.W.Declarations(), Client: w, Layout: w.h.Layout, Terminal: true, Proc: w.h.Proc, Stdout: &out, Stderr: &errOut,
 				Setup: func(string, console.SetupOptions) (int, string, error) { ran = true; return 0, "", nil }}, nil)
 			cmd := console.Command{}
-			cmd.Name = command
-			code := runCommand(r, cmd, nil)
-			if refused := code == api.ExitWardenDown && errOut.String() == "error: nestbox is updating to 0.5.0 (convert)\n" && !ran; refused != c.refused || ran == c.refused {
+			words := strings.Fields(command)
+			cmd.Name, cmd.Flags = words[0], []decl.Flag{{Name: "purge"}}
+			code, want := runCommand(r, cmd, words[1:]), c.refused && len(words) == 1
+			if refused := code == api.ExitWardenDown && errOut.String() == "error: nestbox is updating to 0.5.0 (convert)\n" && !ran; refused != want || ran == want {
 				t.Errorf("%s, %s: exit %d, ran %v, %q", command, name, code, ran, errOut.String())
 			}
 		}
