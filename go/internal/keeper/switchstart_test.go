@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -169,6 +170,46 @@ func TestAnUpdateWhoseStartFailsGoesBack(t *testing.T) {
 			setThere(t, l, setName, false)
 		})
 	}
+}
+
+// A service that had to be killed takes nothing from the end of the warden,
+// which is stopped after the services: it is told to end, and waited for,
+// before the data is put back and the process handed on.
+func TestAWayBackEndsTheWardenAfterAServiceThatHadToBeKilled(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	converted(t, l)
+	writeJournal(t, l, aSwitch(handedOver))
+	mark := filepath.Join(l.Home, "warden-term")
+	h, execs := nextKeeper(t, l, func(c *Config) {
+		c.WardenEnv = append(c.WardenEnv, "NESTBOX_HELPER_TERM_MARK="+mark) // only SIGTERM ends it
+		c.Procs = slowKill{proc.System(), clock.Real()}                     // the grace of the warden begins later than that of the services
+	})
+	h.keeperHello()
+	h.helloTo()
+	stubborn, deaf := stubbornSpec(l, "web")
+	h.send(ipc.Message{Type: ipc.TypeSetState, ID: "s", Specs: []ipc.LaunchSpec{stubborn}})
+	web := h.waitState("web", ipc.StateRunning)
+	eventually(t, "the trap", deaf)
+	h.request(ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c", Canary: &ipc.SwitchCanary{Folder: "web", Reason: "never registered"}})
+	eventually(t, "the end of the grace", func() bool {
+		if len(h.findRecords("keeper.stop", func(r record) bool { return r.Code == "shutdown_grace_passed" })) > 0 {
+			return true
+		}
+		h.clk.Advance(keeperShutdownGrace)
+		return false
+	})
+	c := h.waitExec(execs, ownExe(t))
+	if _, err := os.Stat(mark); err != nil {
+		t.Errorf("the warden was not told to end: %v; log:\n%s", err, h.logText())
+	}
+	if len(h.findRecords("warden.exit", nil)) == 0 {
+		t.Error("the warden was not waited for")
+	}
+	if alive(web) || c.state.Warden != nil || len(c.state.Services) != 0 {
+		t.Errorf("left at the hand-over: the service %v, %+v", alive(web), c.state)
+	}
+	wantData(t, l, dataBefore)
 }
 
 // While the set cannot be put back whole no warden starts and no result is
