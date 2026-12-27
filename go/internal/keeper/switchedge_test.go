@@ -202,11 +202,20 @@ func TestASwitchBesideTrials(t *testing.T) {
 	t.Parallel()
 	l := switchHost(t)
 	k, _, _ := driving(t, l, "0.5.5", aSwitch(nil))
-	k.sw.now = nil
+	k.sw.now, k.cfg.WardenExe = nil, ownExe(t)
+	repoint(t, l.Bin(), l.NestboxExe(switchTo)) // of another keeper than this one
 	k.st.KeeperTrial = &KeeperTrial{Version: "0.5.5", Attempts: 1}
 	if err := take(t, k); err == nil || logx.CodeOf(err) != switchlog.CodeRunning {
 		t.Errorf("beside this keeper's own trial: %v", err)
 	}
+	// The warden moves bin/nestbox to a keeper that was healthy and may ask at
+	// once: its trial is over then.
+	repoint(t, l.Bin(), ownExe(t))
+	if err := take(t, k); err != nil || k.st.KeeperTrial != nil || readState(t, l).KeeperTrial != nil {
+		t.Errorf("once bin/nestbox names this keeper: %v, the trial %+v", err, k.st.KeeperTrial)
+	}
+	k.sw.now = nil
+	writeJournal(t, l, aSwitch(nil))
 	k.st.KeeperTrial = &KeeperTrial{Version: "0.5.6", From: "0.5.5", Attempts: 1, Failures: []string{"x"}} // failed, and over
 	if err := take(t, k); err != nil {
 		t.Errorf("beside another keeper's trial that is over: %v", err)
