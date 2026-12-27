@@ -15,7 +15,35 @@ import (
 
 // steps adds, updates and prepares extensions again for this command.
 func steps(r *console.Run) extension.Steps {
-	return extension.Steps{Lay: r.Env.Layout, Clock: r.Env.Clock, Host: host(r), Environ: r.Env.Environ(), Out: r.Env.Stderr}
+	return extension.Steps{Lay: r.Env.Layout, Clock: r.Env.Clock, Host: host(r), Environ: r.Env.Environ(), Out: r.Env.Stderr,
+		May: func() error { return switchBegan(r) }}
+}
+
+// switchUnder is a switch of nestbox to another version that keeps a command
+// from writing.
+type switchUnder string
+
+func (s switchUnder) Error() string { return string(s) }
+
+// switchBegan looks once more for such a switch, right before something is
+// written: it may have begun while a question stood or an extension was
+// prepared. The caller holds the extensions' lock, which a conversion takes
+// before it reads anything.
+func switchBegan(r *console.Run) error {
+	if s := console.Converting(r.Env); s != "" {
+		return switchUnder(s)
+	}
+	return nil
+}
+
+// notWritten is the error of a change that such a switch kept from being
+// written; nil for any other error.
+func notWritten(err error, name, what string) *api.Error {
+	var s switchUnder
+	if !errors.As(err, &s) {
+		return nil
+	}
+	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: fmt.Sprintf("%s; %s was not %s", s, name, what)}
 }
 
 // fetch gets a version of the extension at address, the highest when
@@ -189,6 +217,9 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		defer tellWarden(r, name) // also after a failure: a message tried meanwhile waits
 	}
 	if err := steps(r).Update(name, rec, rep.Manifest, from, f); err != nil {
+		if e := notWritten(err, name, "updated"); e != nil {
+			return "", e
+		}
 		var np *extension.NotPrepared
 		if errors.As(err, &np) {
 			return "", failure("%s stays at version %s: version %s: %s", name, from, to, err.Error())
@@ -219,6 +250,9 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 func prepareAgain(r *console.Run, x *extension.Installed, said string) (string, *api.Error) {
 	env, err := steps(r).PrepareAgain(x)
 	var np *extension.NotPrepared
+	if e := notWritten(err, x.Name, "changed"); e != nil {
+		return "", e
+	}
 	switch {
 	case errors.As(err, &np):
 		return "", failure("%s; its environment was not prepared: %v", said, err)

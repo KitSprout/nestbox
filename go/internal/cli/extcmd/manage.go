@@ -128,6 +128,9 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return nil
 	})
 	var np *extension.NotPrepared
+	if e := notWritten(err, name, "added"); e != nil {
+		return r.PrintError(e)
+	}
 	switch {
 	case taken != "":
 		return r.PrintError(&api.Error{Code: "name_taken", Exit: api.ExitError, Message: taken})
@@ -353,6 +356,9 @@ func set(r *console.Run, x *extension.Installed, m *extension.Manifest, a extask
 		return stop(failed(r, x.Name+" was not changed", err))
 	}
 	defer release()
+	if e := notWritten(switchBegan(r), x.Name, "changed"); e != nil {
+		return stop(r.PrintError(e))
+	}
 	now, e := open(r, x.Name)
 	if e != nil {
 		return stop(r.PrintError(e))
@@ -431,6 +437,9 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, x.Name+" was not removed", err)
 	}
 	defer release()
+	if e := notWritten(switchBegan(r), x.Name, "removed"); e != nil {
+		return r.PrintError(e)
+	}
 	if err := extension.Remove(r.Env.Layout, x.Name); err != nil {
 		return failed(r, x.Name+" was not removed whole", err)
 	}

@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/extension"
+	switchfiles "nestbox/internal/switching"
 )
 
 // tagged commits files to the git repository in dir, which it makes when
@@ -179,6 +181,68 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	if entries, _ := os.ReadDir(env.Layout.Extension("fetched")); len(entries) != 1 || entries[0].Name() != "data" {
 		t.Errorf("after remove, beside its data: %v", entries)
 	}
+}
+
+// asked is what is typed at a question, with what happens before the answer.
+type asked struct {
+	io.Reader
+	before func()
+}
+
+func (a *asked) Read(p []byte) (int, error) {
+	if a.before != nil {
+		a.before()
+		a.before = nil
+	}
+	return a.Reader.Read(p)
+}
+
+// A switch to another version can begin while a question stands: what is
+// answered then is not written into data that is being converted.
+//
+//gate:slow it starts git some ten times
+func TestNoExtensionIsChangedWhereASwitchBeganDuringTheQuestion(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	env.Environ = func() []string { return testGitEnv(home) }
+	repo := filepath.Join(home, "repo")
+	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
+	during := func(want string, args ...string) {
+		t.Helper()
+		was, _ := os.ReadFile(env.Layout.ExtensionRecord("fetched"))
+		env := env
+		env.Stdin = &asked{strings.NewReader("y\n"), func() {
+			writeJournal(t, env.Layout, func(j *switchfiles.Journal) { j.Driver = &switchfiles.Driver{PID: os.Getpid()} })
+		}}
+		code, out, errOut := runDemo(env, args...)
+		if code != api.ExitWardenDown || !strings.HasSuffix(errOut, "error: nestbox is updating to 0.5.0 (convert); fetched was not "+want+"\n") {
+			t.Errorf("%v: %d %q\n%s", args, code, errOut, out)
+		}
+		if now, _ := os.ReadFile(env.Layout.ExtensionRecord("fetched")); string(now) != string(was) {
+			t.Errorf("%v: the record changed from %q to %q", args, was, now)
+		}
+		if err := os.Remove(env.Layout.SwitchJournal()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	versions := func() (n int) {
+		all, _ := os.ReadDir(env.Layout.ExtensionVersion("fetched", ""))
+		return len(all)
+	}
+	during("added", "extensions", "add", "file://"+repo)
+	if versions() != 0 {
+		t.Error("the version fetched stays")
+	}
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+repo); code != 0 {
+		t.Fatalf("add: %d\n%s%s", code, out, errOut)
+	}
+	tagged(t, repo, "1.1.0", map[string]string{extension.File: fetchedManifest("1.1.0",
+		`, {"name": "drop", "kind": "action", "brief": "drop", "run": ["sh", "./go"]}`, "")})
+	during("updated", "extensions", "update", "fetched")
+	if versions() != 1 {
+		t.Error("the version fetched stays")
+	}
+	during("removed", "extensions", "remove", "fetched")
 }
 
 func TestAnUpdateNeverStepsBackToAnEarlierTag(t *testing.T) {
