@@ -44,12 +44,30 @@ type Migration struct {
 	SQL     string
 }
 
+type Limit struct{ Name, Text string }
+
+type Format struct{ Name string }
+
+type HookEvent struct{ Name, Doc string }
+
+const (
+	HookStop  = "Stop"
+	HookStart = "SessionStart"
+	HookAsk   = "Notification"
+)
+
 type Decl struct{}
 
 func (d *Decl) Key(k ...Key)             {}
 func (d *Decl) Code(c ...Code)           {}
 func (d *Decl) Table(names ...string)    {}
 func (d *Decl) Migration(m ...Migration) {}
+func (d *Decl) Op(o ...Op)               {}
+func (d *Decl) Tool(t ...Tool)           {}
+func (d *Decl) Command(c ...Command)     {}
+func (d *Decl) Limit(l ...Limit)         {}
+func (d *Decl) Format(f ...Format)       {}
+func (d *Decl) HookEvent(h ...HookEvent) {}
 `,
 	"go/internal/settings/settings.go": `package settings
 
@@ -126,6 +144,12 @@ var codeKeeper = events.Define("keeper_unresponsive", events.Action, events.Doc(
 func Declare(d *decl.Decl) { d.Code(codeKeeper) }
 
 func check(w *Warden) { w.Emit(codeKeeper, "x") }
+
+func (w *Warden) Handle(op string, fn func()) {}
+
+func OnSignal(event string, fn func()) {}
+
+func OnHandSignal(event string, fn func()) {}
 `,
 	"go/internal/core/change/change.go": `package change
 
@@ -142,6 +166,28 @@ var CodeStalled = events.Define("change_apply_stalled", events.Action, events.Do
 func Declare(d *decl.Decl) { d.Code(CodeStalled) }
 
 func fail(h Host) { h.Emit(CodeStalled, "x") }
+`,
+	"go/internal/plugin/plugin.go": `package plugin
+
+import (
+	"nestbox/internal/core"
+	"nestbox/internal/decl"
+)
+
+var hookEvents = []decl.HookEvent{
+	{Name: decl.HookStop, Doc: "A turn ended."},
+	{Name: decl.HookStart, Doc: "A session starts."},
+	{Name: decl.HookAsk, Doc: "A question waits."},
+}
+
+func Declare(d *decl.Decl) { d.HookEvent(hookEvents...) }
+
+// Subscribing to each declared one is a use of none of them.
+func start() {
+	for _, h := range hookEvents {
+		core.OnSignal(h.Name, nil)
+	}
+}
 `,
 	"go/internal/logx/logx.go": `package logx
 
@@ -176,6 +222,7 @@ type Record struct {
 const cleanModule = `package folders
 
 import (
+	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -197,9 +244,38 @@ func Declare(d *decl.Decl) {
 	d.Migration(migrations...)
 	d.Key(keyMissing, keyName, keyRuns)
 	d.Code(codeMissing)
+	d.Op(ops...)
+	d.Op(decl.Op{Name: "folder_list", Kind: decl.Query})
+	d.Tool(tools...)
+	for _, c := range commands {
+		d.Command(c)
+	}
+	d.Limit(limitSlow)
+	d.Format(format())
 }
 
-var ops = []decl.Op{{Name: "folder_add", Kind: decl.Query}}
+var limitSlow = decl.Limit{Name: "slow_disk"}
+
+func format() decl.Format { return decl.Format{Name: "folder_list"} }
+
+const opAdd = "folder_add"
+
+var ops = []decl.Op{{Name: opAdd, Kind: decl.Query}}
+
+var signals = []string{decl.HookStart, decl.HookAsk}
+
+// Handlers are registered at once or through a function of the module's own;
+// signals by their constants or over a list of them.
+func start(w *core.Warden) {
+	w.Handle("folder_list", nil)
+	handle(w, "add", opAdd)
+	core.OnSignal(decl.HookStop, nil)
+	for _, ev := range signals {
+		core.OnHandSignal(ev, nil)
+	}
+}
+
+func handle(w *core.Warden, kind, op string) { w.Handle(op, nil) }
 
 var tools = []decl.Tool{{Name: "add_folder", Description: "Add a folder to the list.", Op: "folder_add"}}
 
@@ -261,6 +337,7 @@ func TestDefinitionsStepFindsPlantedViolations(t *testing.T) {
 		"go/internal/online/online.go": `package online
 
 import (
+	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -297,7 +374,34 @@ func Declare(d *decl.Decl) {
 	d.Migration(migrations...)
 	d.Key(keyAgain, keyUnread, keyBadName, keyNoDoc, keyReserved, keyTestOnly, keyLinux, keyDynamic)
 	d.Code(codeSilent, codeShared, codeKind, codeFake)
+	d.Op(ops...)
+	d.Tool(tools...)
+	d.Command(commands...)
+	d.Limit(decl.Limit{Name: "Bad Limit"}, decl.Limit{Name: "slow_disk"})
+	d.Format(decl.Format{})
+	d.HookEvent(decl.HookEvent{Name: "Stop", Doc: "Again."}, decl.HookEvent{Name: "Unheard", Doc: "Never subscribed to."},
+		decl.HookEvent{Name: "bad_name", Doc: "Not Claude Code's."}, decl.HookEvent{Name: "Undescribed"})
 }
+
+var lost = []decl.HookEvent{{Name: "Lost", Doc: "Never given."}}
+
+var limitLost = decl.Limit{Name: "never_given"}
+
+func signals(w *core.Warden, table map[string]string) {
+	core.OnSignal("Stpo", nil)
+	core.OnSignal("Undescribed", nil)
+	core.OnSignal("Lost", nil)
+	for _, ev := range []string{"SessionStart", "Sessionend"} {
+		core.OnHandSignal(ev, nil)
+	}
+	for _, ev := range table {
+		core.OnSignal(ev, nil)
+	}
+	w.Handle("not_declared", nil)
+	handle(w, "handed_on")
+}
+
+func handle(w *core.Warden, op string) { w.Handle(op, nil) }
 
 // Emit is not the events store's: what it is given is not emitted.
 func Emit(...any) {}
@@ -344,6 +448,25 @@ import (
 
 func TestRead(t *testing.T) { _ = keyTestOnly.Get(&settings.Set{}) }
 `,
+		// The test support declares and handles its own; what it subscribes to
+		// is no use of what the program declares.
+		"go/internal/coretest/sample.go": `package coretest
+
+import (
+	"nestbox/internal/core"
+	"nestbox/internal/decl"
+)
+
+func declare(d *decl.Decl) { d.Op(decl.Op{Name: "sample_get", Kind: decl.Query}) }
+
+func start(w *core.Warden, events []string) {
+	w.Handle("sample_get", nil)
+	core.OnSignal("Unheard", nil)
+	for _, ev := range events {
+		core.OnSignal(ev, nil)
+	}
+}
+`,
 		"go/internal/events/own.go": `package events
 
 var codeOwn = Define("state_restored", Action, Doc("Not shared."))
@@ -386,6 +509,21 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `creates table "online_fts"`, "does not declare it"},
 		{"online.go", `creates table "online_renamed"`, "does not declare it"},
 		{"online.go", `creates table "online_schema"`, "does not declare it"},
+		{"online.go", `operation "plant_change" has no handler outside the tests`},
+		{"online.go", `operation "not_declared" is used, and is not declared`},
+		{"online.go", `operation "handed_on" is used, and is not declared`},
+		{"online.go", `limit "Bad Limit" is not a lowercase name`},
+		{"online.go", `limit "slow_disk" is declared again`},
+		{"online.go", `limit "never_given" is never given to its declaration with Decl.Limit`},
+		{"online.go", "format without a name"},
+		{`hook event "Stop" is declared again`},
+		{"online.go", `hook event "Unheard" is never subscribed to with OnSignal or OnHandSignal`},
+		{"online.go", `hook event "bad_name" is not a name as Claude Code writes its hook events`},
+		{"online.go", `hook event "Undescribed" has no Doc`},
+		{"online.go", `hook event "Lost" is never given to its declaration with Decl.HookEvent`},
+		{"online.go", `hook event "Stpo" is used, and is not declared`},
+		{"online.go", `hook event "Sessionend" is used, and is not declared`},
+		{"online.go", "the hook event given to OnSignal is not a constant nor one of a list of constants"},
 	} {
 		wantProblem(t, problems, want...)
 	}
@@ -393,12 +531,13 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 	// the clean module's file as the place of a problem.
 	for _, p := range problems {
 		for _, clean := range []string{`"online.down_event_after"`, `"runs.timeout"`, `"rules.schema"`, `"change_refused"`,
-			`"keeper_unresponsive"`, `"change_apply_stalled"`, `"plant_change"`} {
+			`"keeper_unresponsive"`, `"change_apply_stalled"`, `"folder_list"`,
+			`"SessionStart"`, `"Notification"`, `"sample_get"`} {
 			if strings.Contains(p, clean) {
 				t.Errorf("a problem reported for %s, which follows the rules: %s", clean, p)
 			}
 		}
-		if strings.Contains(strings.SplitN(p, ": ", 2)[0], "folders.go") {
+		if where := strings.SplitN(p, ": ", 2)[0]; strings.Contains(where, "folders.go") || strings.Contains(where, "sample.go") {
 			t.Errorf("a problem reported in the clean module: %s", p)
 		}
 	}
@@ -413,7 +552,7 @@ func TestDefinitionsStepReportsThroughTheGate(t *testing.T) {
 	if len(r.failures) != 1 {
 		t.Errorf("failures: %q", r.failures)
 	}
-	if len(r.notes) != 1 || !strings.Contains(r.notes[0], "4 settings keys") {
+	if len(r.notes) != 1 || !strings.Contains(r.notes[0], "4 settings keys") || !strings.Contains(r.notes[0], "3 hook events") {
 		t.Errorf("notes: %q", r.notes)
 	}
 }
