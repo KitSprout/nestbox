@@ -111,4 +111,14 @@ func TestNoStepWritesARecordOnceASwitchSavesTheData(t *testing.T) {
 	if err := s.Install("new", Record{}, m, fetched(), free); err != nil { // the locks were let go
 		t.Error(err)
 	}
+
+	// Nor does code stay whose record could not be written for another reason:
+	// here the journal cannot be read any more.
+	s.BeforeData = func(string) error { return os.Symlink(lay.SwitchJournal(), lay.SwitchJournal()) }
+	if err := s.Update("old", Record{Version: "1.0.0"}, m, "1.0.0", fetched()); err == nil {
+		t.Error("an update was recorded without the lock")
+	}
+	if _, err := os.Stat(lay.ExtensionVersion("old", "1.1.0")); !os.IsNotExist(err) {
+		t.Errorf("the new version was left: %v", err)
+	}
 }
