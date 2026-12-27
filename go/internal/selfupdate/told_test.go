@@ -63,6 +63,10 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 			j.End(switching.OutcomeFailed, switching.CodeFileRefused, "the file is not the user's", e.Clock.Now())
 		}, "nestbox 1.1.0 was not switched to (convert: the file is not the user's); nestbox 1.0.0 goes on.", false,
 			"1.1.0 needs 'nestbox update run'; the switch to 1.1.0 failed (convert: the file is not the user's)"},
+		"the user ended the install": {func(e *env, j *switching.Journal) {
+			j.Caller = switching.CallerInstall
+			j.End(switching.OutcomeFailed, switching.CodeCancelled, "", e.Clock.Now())
+		}, "", false, "1.1.0 needs 'nestbox update run'; the switch to 1.1.0 was cancelled"},
 		"it is under way": {func(*env, *switching.Journal) {}, "", false, ""},
 		"one of Claude Code alone": {func(e *env, j *switching.Journal) {
 			j.Kind = switching.KindClaude
@@ -75,6 +79,9 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 		if c.what == "" {
 			if len(ev) != 0 || strings.Contains(e.switchText(), "failed") {
 				t.Errorf("%s: %+v, shown as %q", name, ev, e.switchText())
+			}
+			if s := e.switchText(); !strings.Contains(s, c.shown) {
+				t.Errorf("%s: shown as %q", name, s)
 			}
 			continue
 		}

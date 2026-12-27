@@ -43,7 +43,8 @@ func whyNot(r *switching.Result) string {
 // tellSwitch reads the journal of the last switch and tells, once, of one
 // that did not take: with the event, and by setting the version aside where an
 // update returned from it for a reason that says something of the version. What
-// an install does is the user's own choice.
+// an install does is the user's own choice, and one that the user ended before
+// it changed anything is not told.
 func (m *Module) tellSwitch() {
 	j, err := switching.Read(m.c.Layout().SwitchJournal())
 	if err != nil {
@@ -51,7 +52,8 @@ func (m *Module) tellSwitch() {
 		return
 	}
 	m.last = j
-	if j == nil || j.Kind == switching.KindClaude || !j.Ended() || j.Result.Outcome == switching.OutcomeDone || j.ID == m.st.SwitchTold {
+	if j == nil || j.Kind == switching.KindClaude || !j.Ended() || j.Result.Outcome == switching.OutcomeDone ||
+		j.Result.Code == switching.CodeCancelled || j.ID == m.st.SwitchTold {
 		return
 	}
 	form := ""
@@ -93,6 +95,8 @@ func (m *Module) lastTry() string {
 		switch r := j.Result; {
 		case r.Outcome == switching.OutcomeDone && j.To == v && j.From != "":
 			return "; switched from " + j.From + " on " + r.At.Local().Format("2006-01-02 15:04")
+		case r.Code == switching.CodeCancelled && releases.Compare(j.To, v) > 0:
+			return "; the switch to " + j.To + " was cancelled"
 		case r.Outcome != switching.OutcomeDone && releases.Compare(j.To, v) > 0:
 			return "; the switch to " + j.To + " failed (" + whyNot(r) + ")"
 		}
