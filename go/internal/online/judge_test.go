@@ -12,6 +12,18 @@ import (
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 
+// The beginnings of the debug logs' lines, as Claude Code writes them.
+const (
+	patRegistered    = "[bridge:init] Registered, server environmentId="
+	patServiceFailed = "[bridge:heartbeat] Failed"
+	patAuthFailed    = "Poll: Authentication failed (401)"
+	patWatch         = "[bridge:watch] "
+	patHeartbeat     = "CCRClient: Heartbeat sent"
+	patHeartFailed   = "CCRClient: Heartbeat failed"
+	patNoResponse    = "SSETransport: No response within"
+	patConnError     = "SSETransport: Connection error"
+)
+
 func stamp(at time.Time, level, msg string) string {
 	return at.UTC().Format("2006-01-02T15:04:05.000Z") + " [" + level + "] " + msg + "\n"
 }
@@ -66,17 +78,17 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 	service := filepath.Join(dir, "debug.log")
 	start := t0
 	now := t0.Add(10 * time.Minute)
-	log := stamp(start.Add(-time.Hour), "DEBUG", claudetext.PatServiceFailed+" for an earlier run") +
-		stamp(start.Add(time.Second), "DEBUG", claudetext.PatRegistered+"env_abc, other") +
-		stamp(start.Add(2*time.Minute), "DEBUG", claudetext.PatServiceFailed+" for sessionId=x") +
-		stamp(start.Add(3*time.Minute), "DEBUG", "Hooks: echoed "+claudetext.PatServiceFailed)
+	log := stamp(start.Add(-time.Hour), "DEBUG", patServiceFailed+" for an earlier run") +
+		stamp(start.Add(time.Second), "DEBUG", patRegistered+"env_abc, other") +
+		stamp(start.Add(2*time.Minute), "DEBUG", patServiceFailed+" for sessionId=x") +
+		stamp(start.Add(3*time.Minute), "DEBUG", "Hooks: echoed "+patServiceFailed)
 	if err := os.WriteFile(service, []byte(log), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	session := stamp(start.Add(time.Minute), "DEBUG", "spawned") +
-		stamp(start.Add(90*time.Second), "DEBUG", claudetext.PatHeartFailed+": young, not counted") +
-		stamp(start.Add(5*time.Minute), "DEBUG", claudetext.PatHeartbeat) +
-		stamp(start.Add(6*time.Minute), "DEBUG", claudetext.PatConnError+": reset")
+		stamp(start.Add(90*time.Second), "DEBUG", patHeartFailed+": young, not counted") +
+		stamp(start.Add(5*time.Minute), "DEBUG", patHeartbeat) +
+		stamp(start.Add(6*time.Minute), "DEBUG", patConnError+": reset")
 	if err := os.WriteFile(filepath.Join(dir, "debug-cse_abc.log"), []byte(session), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +99,7 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 		t.Fatalf("got %+v\nwant %+v", s, want)
 	}
 
-	auth := stamp(start.Add(time.Second), "ERROR", claudetext.PatAuthFailed)
+	auth := stamp(start.Add(time.Second), "ERROR", patAuthFailed)
 	if err := os.WriteFile(service, []byte(auth), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -105,20 +117,20 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 func TestTheDebugLogTellsWhenTheConnectionWasCut(t *testing.T) {
 	t.Parallel()
 	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
-	log := stamp(at(1), "DEBUG", claudetext.PatWatch+"connected -> backoff after closed") +
-		stamp(at(1), "DEBUG", claudetext.PatWatch+"backoff -> connecting") +
-		stamp(at(1), "DEBUG", claudetext.PatWatch+"connecting -> connected") +
-		stamp(at(5), "DEBUG", claudetext.PatWatch+"connected -> backoff after network") +
-		stamp(at(6), "DEBUG", claudetext.PatWatch+"backoff -> connecting") +
-		stamp(at(6), "DEBUG", claudetext.PatWatch+"connecting -> backoff after network") +
-		stamp(at(7), "DEBUG", claudetext.PatWatch+"poll (fallback): unreachable")
+	log := stamp(at(1), "DEBUG", patWatch+"connected -> backoff after closed") +
+		stamp(at(1), "DEBUG", patWatch+"backoff -> connecting") +
+		stamp(at(1), "DEBUG", patWatch+"connecting -> connected") +
+		stamp(at(5), "DEBUG", patWatch+"connected -> backoff after network") +
+		stamp(at(6), "DEBUG", patWatch+"backoff -> connecting") +
+		stamp(at(6), "DEBUG", patWatch+"connecting -> backoff after network") +
+		stamp(at(7), "DEBUG", patWatch+"poll (fallback): unreachable")
 	var s debugSignals
 	scanServiceLog([]byte(log), t0, &s)
 	if !s.CutSince.Equal(at(5)) {
 		t.Fatalf("cut since %s, want %s", s.CutSince, at(5))
 	}
 	s = debugSignals{}
-	scanServiceLog([]byte(log+stamp(at(8), "DEBUG", claudetext.PatWatch+"connecting -> connected")), t0, &s)
+	scanServiceLog([]byte(log+stamp(at(8), "DEBUG", patWatch+"connecting -> connected")), t0, &s)
 	if !s.CutSince.IsZero() {
 		t.Fatalf("cut since %s after the reconnect", s.CutSince)
 	}
@@ -156,22 +168,22 @@ func TestAFailureLineCountsOnlyUntilTheSameThingWorksAgain(t *testing.T) {
 		sessions []string
 		want     time.Time
 	}{
-		{"a heartbeat after the failed ones", "", []string{spawned + stamp(at(5), "ERROR", claudetext.PatHeartFailed+": ECONNRESET") +
-			stamp(at(6), "ERROR", claudetext.PatHeartFailed+": ECONNRESET") + stamp(at(7), "DEBUG", claudetext.PatHeartbeat)}, time.Time{}},
-		{"a heartbeat failing again", "", []string{spawned + stamp(at(5), "ERROR", claudetext.PatHeartFailed) +
-			stamp(at(6), "DEBUG", claudetext.PatHeartbeat) + stamp(at(7), "ERROR", claudetext.PatHeartFailed)}, at(7)},
-		{"a stream connected again", "", []string{spawned + stamp(at(5), "ERROR", claudetext.PatConnError+": reset") +
-			stamp(at(6), "ERROR", claudetext.PatNoResponse+" 30s") + stamp(at(7), "DEBUG", "SSETransport: Connected")}, time.Time{}},
-		{"a stream still failing while the heartbeats go out", "", []string{spawned + stamp(at(5), "ERROR", claudetext.PatConnError) +
-			stamp(at(6), "DEBUG", claudetext.PatHeartbeat)}, at(5)},
-		{"a failed heartbeat and a stream connected again", "", []string{spawned + stamp(at(5), "ERROR", claudetext.PatHeartFailed) +
+		{"a heartbeat after the failed ones", "", []string{spawned + stamp(at(5), "ERROR", patHeartFailed+": ECONNRESET") +
+			stamp(at(6), "ERROR", patHeartFailed+": ECONNRESET") + stamp(at(7), "DEBUG", patHeartbeat)}, time.Time{}},
+		{"a heartbeat failing again", "", []string{spawned + stamp(at(5), "ERROR", patHeartFailed) +
+			stamp(at(6), "DEBUG", patHeartbeat) + stamp(at(7), "ERROR", patHeartFailed)}, at(7)},
+		{"a stream connected again", "", []string{spawned + stamp(at(5), "ERROR", patConnError+": reset") +
+			stamp(at(6), "ERROR", patNoResponse+" 30s") + stamp(at(7), "DEBUG", "SSETransport: Connected")}, time.Time{}},
+		{"a stream still failing while the heartbeats go out", "", []string{spawned + stamp(at(5), "ERROR", patConnError) +
+			stamp(at(6), "DEBUG", patHeartbeat)}, at(5)},
+		{"a failed heartbeat and a stream connected again", "", []string{spawned + stamp(at(5), "ERROR", patHeartFailed) +
 			stamp(at(6), "DEBUG", "SSETransport: Connected")}, at(5)},
-		{"another session's heartbeats", "", []string{spawned + stamp(at(5), "ERROR", claudetext.PatHeartFailed),
-			spawned + stamp(at(6), "DEBUG", claudetext.PatHeartbeat)}, at(5)},
-		{"the service connected again", stamp(at(5), "DEBUG", claudetext.PatServiceFailed+" for sessionId=x") +
-			stamp(at(6), "DEBUG", claudetext.PatWatch+"connecting -> connected"), nil, time.Time{}},
-		{"the service failing after it connected", stamp(at(5), "DEBUG", claudetext.PatWatch+"connecting -> connected") +
-			stamp(at(6), "DEBUG", claudetext.PatServiceFailed+" for sessionId=x"), nil, at(6)},
+		{"another session's heartbeats", "", []string{spawned + stamp(at(5), "ERROR", patHeartFailed),
+			spawned + stamp(at(6), "DEBUG", patHeartbeat)}, at(5)},
+		{"the service connected again", stamp(at(5), "DEBUG", patServiceFailed+" for sessionId=x") +
+			stamp(at(6), "DEBUG", patWatch+"connecting -> connected"), nil, time.Time{}},
+		{"the service failing after it connected", stamp(at(5), "DEBUG", patWatch+"connecting -> connected") +
+			stamp(at(6), "DEBUG", patServiceFailed+" for sessionId=x"), nil, at(6)},
 	}
 	for _, c := range cases {
 		var s debugSignals
@@ -182,5 +194,17 @@ func TestAFailureLineCountsOnlyUntilTheSameThingWorksAgain(t *testing.T) {
 		if !s.LastFailure.Equal(c.want) {
 			t.Errorf("%s: last failure %s, want %s", c.name, s.LastFailure, c.want)
 		}
+	}
+}
+
+// A cause that only a person can fix, told in the service's log; and a change
+// between two states that are not connected, which begins no cut.
+func TestTheServicesLogGivesACauseAndNoCutWithoutAConnection(t *testing.T) {
+	t.Parallel()
+	var s debugSignals
+	scanServiceLog([]byte(stamp(t0, "ERROR", "Error: Workspace not trusted. Please run `claude` first.")+
+		stamp(t0, "DEBUG", patWatch+"backoff -> connecting")), t0, &s)
+	if s.Reason != reasonTrustRefused || !s.CutSince.IsZero() {
+		t.Fatalf("%+v", s)
 	}
 }

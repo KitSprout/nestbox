@@ -4,6 +4,7 @@ package sessions
 // archiving, read from a session's own files.
 
 import (
+	"nestbox/internal/claudetext"
 	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
 	"nestbox/internal/sessions/scan"
@@ -197,9 +198,9 @@ func (m *Module) openFailed(folder string, l files.OpenLine) {
 	if cause == "" {
 		cause = l.Detail
 	}
-	cause = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(cause), "Error: "), ".")
+	cause = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(cause), claudetext.ErrorLead), ".")
 	if cause == "" {
-		cause = lineProcessExited
+		cause = claudetext.ProcessExited
 	}
 	form := ""
 	switch {
@@ -209,7 +210,7 @@ func (m *Module) openFailed(folder string, l files.OpenLine) {
 		if len(idle) == 0 {
 			form = formFullNoneIdle
 		}
-	case strings.Contains(cause, causeUntrusted):
+	case claudetext.SaysUntrusted(cause):
 		form = formTrust
 	}
 	fields["cause"] = cause
@@ -223,14 +224,6 @@ const (
 	formTrust        = "untrusted"
 	formFullNoneIdle = "at_capacity_none_idle"
 )
-
-// causeUntrusted is how Claude Code says a folder's workspace trust was not
-// accepted; running claude there once asks for it.
-const causeUntrusted = "Workspace not trusted"
-
-// lineProcessExited is the service's line for a session process that
-// ended with an error: the cause when the line read is empty.
-const lineProcessExited = "Process exited with error"
 
 // longestIdle names the folder's idle sessions, longest idle first.
 func (m *Module) longestIdle(folder string) []string {

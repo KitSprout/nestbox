@@ -203,6 +203,13 @@ const (
 	NeedLoginPolicy = "login_policy"
 )
 
+// phraseUntrusted is how Claude Code says that the trust in a folder was not
+// accepted; running claude there once asks for it.
+const phraseUntrusted = "Workspace not trusted"
+
+// SaysUntrusted tells whether the text of an error says so.
+func SaysUntrusted(text string) bool { return strings.Contains(text, phraseUntrusted) }
+
 // reasonPhrases are the texts `claude remote-control` prints for each reason,
 // from the official remote-control and errors pages (troubleshooting
 // entries, saved 2026-11-16) and the T24 test. The first match on a line
@@ -211,7 +218,7 @@ const (
 // The phrases are Claude Code's words, kept exactly as it prints them: where
 // it says machine or server, nestbox's own words (host, service) do not apply.
 var reasonPhrases = []struct{ phrase, reason string }{
-	{"Workspace not trusted", NeedTrust},
+	{phraseUntrusted, NeedTrust},
 	{`"Enable Remote Control?" got no answer`, NeedConsent},
 	{"Enable Remote Control? (y/n)", NeedConsent},
 	{`Remote Control did not start: "`, NeedQuestion},
@@ -264,14 +271,14 @@ func reasonOf(line string) string {
 	return ""
 }
 
-// ReasonOfMessage reads a reason from a message of the service's own debug
+// reasonOfMessage reads a reason from a message of the service's own debug
 // log: only when the message is the reason's text, or "Error: " and the text
 // (the form the service prints it in, a captured run). No real
 // debug log of 2.1.328 holds one (the trust refusal of
 // a captured run went to the output only), so the match stays
 // this narrow.
-func ReasonOfMessage(msg string) string {
-	msg = strings.TrimPrefix(msg, "Error: ")
+func reasonOfMessage(msg string) string {
+	msg = strings.TrimPrefix(msg, ErrorLead)
 	for _, p := range reasonPhrases {
 		if strings.HasPrefix(msg, p.phrase) {
 			return p.reason

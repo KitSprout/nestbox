@@ -159,10 +159,10 @@ func TestAFailedHeartbeatFollowedByGoodOnesNeitherTakesTheFolderDownNorRestartsI
 	}
 	now := f.h.Clock.Now()
 	log := stamp(now.Add(-100*time.Second), "DEBUG", "spawned") +
-		stamp(now.Add(-30*time.Second), "ERROR", claudetext.PatHeartFailed+": ECONNRESET") +
-		stamp(now.Add(-10*time.Second), "ERROR", claudetext.PatHeartFailed+": ECONNRESET")
+		stamp(now.Add(-30*time.Second), "ERROR", patHeartFailed+": ECONNRESET") +
+		stamp(now.Add(-10*time.Second), "ERROR", patHeartFailed+": ECONNRESET")
 	for i := 0; i < 20; i++ {
-		log += stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatHeartbeat)
+		log += stamp(f.h.Clock.Now(), "DEBUG", patHeartbeat)
 		if err := os.WriteFile(session, []byte(log), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -452,9 +452,9 @@ func TestTheTimeCutOffIsTakenFromTheServicesDebugLog(t *testing.T) {
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
 	now := f.h.Clock.Now()
-	os.WriteFile(log, []byte(stamp(now.Add(-9*time.Minute), "DEBUG", claudetext.PatWatch+"connected -> backoff after network")+
-		stamp(now.Add(-9*time.Minute), "DEBUG", claudetext.PatServiceFailed+" for sessionId=x: connect ECONNREFUSED")+
-		stamp(now.Add(-time.Minute), "DEBUG", claudetext.PatServiceFailed+" for sessionId=x: connect ECONNREFUSED")), 0o600)
+	os.WriteFile(log, []byte(stamp(now.Add(-9*time.Minute), "DEBUG", patWatch+"connected -> backoff after network")+
+		stamp(now.Add(-9*time.Minute), "DEBUG", patServiceFailed+" for sessionId=x: connect ECONNREFUSED")+
+		stamp(now.Add(-time.Minute), "DEBUG", patServiceFailed+" for sessionId=x: connect ECONNREFUSED")), 0o600)
 	f.reconnecting("a", "") // a status line that gives no time
 	f.net.down = true
 	f.h.Advance(keyProbeInterval.Get(f.w.c.Settings()))
@@ -773,13 +773,13 @@ func TestARegistrationAsADifferentComputerIsAnEventAndNoRestart(t *testing.T) {
 	f := newFixture(t, nil)
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatRegistered+"env_1")), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_1")), 0o600)
 	f.h.Advance(signalInterval)
 	f.wantState("a", StateOnline, "")
 	f.h.Keeper.Exit("a", 0)
 	f.h.Settle()
 	pid := f.service("a").PID
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatRegistered+"env_2")), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_2")), 0o600)
 	f.h.Advance(signalInterval)
 	if ev := f.open(codeFolderNewComputer.Name(), "a"); len(ev) != 1 || ev[0].Fields["environment_id"] != "env_2" {
 		t.Fatalf("events %+v", ev)
@@ -796,11 +796,11 @@ func TestNewComputerClearsWhenItsEventIsAcknowledged(t *testing.T) {
 	f := newFixture(t, nil)
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatRegistered+"env_1")), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_1")), 0o600)
 	f.h.Advance(signalInterval)
 	f.h.Keeper.Exit("a", 0)
 	f.h.Settle()
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatRegistered+"env_2")), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_2")), 0o600)
 	f.h.Advance(signalInterval)
 	ev := f.open(codeFolderNewComputer.Name(), "a")
 	if len(ev) != 1 || !f.m.state("a").newComputer {
@@ -1254,7 +1254,7 @@ func TestThe401LineOfARegisteredServiceAsksForALoginRead(t *testing.T) {
 	f.online("a")
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "ERROR", claudetext.PatAuthFailed)), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "ERROR", patAuthFailed)), 0o600)
 	f.h.Advance(signalInterval)
 	f.h.Advance(signalInterval)
 	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0] != (core.LoginCheck{Folder: "a", Reason: claudetext.NeedLogin}) {
@@ -1271,7 +1271,7 @@ func TestThe401LineOfAServiceThatEndedAsksForALoginRead(t *testing.T) {
 	f.online("a")
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "ERROR", claudetext.PatAuthFailed)), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "ERROR", patAuthFailed)), 0o600)
 	f.h.Keeper.Exit("a", 1)
 	f.h.Settle()
 	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0] != (core.LoginCheck{Folder: "a", Reason: claudetext.NeedLogin}) {
