@@ -80,7 +80,7 @@ func (l *Link) Send(m ipc.Message, done func(ipc.Message)) error {
 	if err := l.to.Send(m); err != nil {
 		delete(l.pending, m.ID)
 		if done != nil {
-			done(ipc.Message{Type: ipc.TypeAck, ID: m.ID, Error: err.Error()})
+			done(ipc.Message{Type: ipc.TypeAck, ID: m.ID, Code: ipc.CodeNotSent, Error: err.Error()})
 		}
 		return err
 	}
@@ -144,13 +144,13 @@ func (h *Health) Terminate(allIdle bool) bool {
 func (h *Health) Unresponsive() bool { return h.unresponsive }
 
 // SameState reports whether two set_state messages say the same: the same
-// specs by id, the same disabled folders and holds.
+// specs by id, the same services turned off, the same holds.
 func SameState(a, b ipc.Message) bool {
 	if len(a.Specs) != len(b.Specs) || !slices.Equal(a.Disabled, b.Disabled) || !slices.Equal(a.Holds, b.Holds) {
 		return false
 	}
 	for i := range a.Specs {
-		if a.Specs[i].SpecID != b.Specs[i].SpecID || a.Specs[i].Folder != b.Specs[i].Folder {
+		if a.Specs[i].SpecID != b.Specs[i].SpecID || a.Specs[i].Service != b.Specs[i].Service {
 			return false
 		}
 	}

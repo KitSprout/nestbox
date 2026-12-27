@@ -540,7 +540,7 @@ func (m *Module) handOver() {
 	m.c.Services().ReadSwitch()
 	m.c.Log().Info("selfupdate.convert", "the switch is handed to the keeper", "version", r.p.To, "switch", j.ID)
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeSwitch, CID: j.ID, Journal: path}, func(a ipc.Message) {
-		if a.Error == "" && a.Code == "" {
+		if !a.Refused() {
 			m.handed(r.p.To)
 			return
 		}
@@ -578,7 +578,7 @@ func (m *Module) askHealth() { m.c.Services().Keeper(ipc.Message{Type: ipc.TypeH
 // switchRefused writes the keeper's refusal into the journal, by which it is
 // told (switchEnded), and gives its code.
 func (m *Module) switchRefused(j *switchlog.Journal, a ipc.Message) string {
-	code := a.Code
+	code := switchCode(a)
 	if code == "" {
 		code = codeKeeperRefused
 	}
@@ -630,7 +630,7 @@ func (m *Module) sendUnsent() {
 			return
 		}
 		m.unsent = 0
-		if a.Error != "" || a.Code != "" {
+		if a.Refused() {
 			m.switchRefused(j, a)
 		}
 	})

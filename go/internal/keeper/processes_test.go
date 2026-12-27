@@ -25,19 +25,19 @@ func TestTheStateFileIsAsOtherVersionsReadIt(t *testing.T) {
 			start := time.Date(2027, 3, 2, 14, 10, second, 0, time.UTC)
 			return ProcRef{PID: pid, PGID: pgid, Start: start, Run: run(itoa(int(start.Unix())), ticks)}
 		}
-		spec := func(key, exe, dir string, args ...string) ipc.LaunchSpec {
-			s := ipc.LaunchSpec{Folder: key, Exe: exe, Args: args, Cwd: dir, Env: []string{"HOME=/home/you"},
-				Restart: ipc.DefaultRestart(), StopGrace: ipc.Duration(ipc.StopGrace)}
-			return s.WithID()
+		// The ids are any texts: what is written here is the form.
+		spec := func(svc ipc.Service, id, exe, dir string, args ...string) ipc.LaunchSpec {
+			return ipc.LaunchSpec{Service: svc, Exe: exe, Args: args, Cwd: dir, Env: []string{"HOME=/home/you"},
+				Restart: ipc.DefaultRestart(), StopGrace: ipc.Duration(ipc.StopGrace), SpecID: id}
 		}
 		warden := at(813, 812, 7, "2291")
-		st := State{Warden: &warden, Services: map[string]ProcRef{
-			"entry": at(821, 821, 9, "2513"), "web": at(822, 822, 11, "2714"), "ext:notes": at(823, 823, 13, "2915")},
+		st := State{Warden: &warden, Services: map[ipc.Service]ProcRef{
+			ipc.Folder("entry"): at(821, 821, 9, "2513"), ipc.Folder("web"): at(822, 822, 11, "2714"), ipc.Extension("notes"): at(823, 823, 13, "2915")},
 			Desired: Desired{Specs: []ipc.LaunchSpec{
-				spec("entry", "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude", "/home/you/nestbox-entry", "remote-control"),
-				spec("web", "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude", "/home/you/web", "remote-control"),
-				spec("ext:notes", "/home/you/notes/run", "/home/you/notes")},
-				Disabled: []string{"api"}, Holds: []ipc.Hold{{Folder: "docs", Module: "online", Reason: "login_invalid"}}},
+				spec(ipc.Folder("entry"), "16b5af4412d8bd499ce65a15cb8f442a158bd9a8561dd8966e434b9e32940e68", "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude", "/home/you/nestbox-entry", "remote-control"),
+				spec(ipc.Folder("web"), "127de200308378084eecdd08c587ed45b610fb648be36d519ffd598867771182", "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude", "/home/you/web", "remote-control"),
+				spec(ipc.Extension("notes"), "284bddf8980101157a0aaae3d4a1f73be4ee49faefe1c7b2616fe797197341d9", "/home/you/notes/run", "/home/you/notes")},
+				Disabled: []ipc.Service{ipc.Folder("api")}, Holds: []ipc.Hold{{Service: ipc.Folder("docs"), Module: "online", Reason: "login_invalid"}}},
 			WardenVersions: &WardenVersions{KnownGood: &KnownGoodWarden{Exe: "/home/you/.local/share/nestbox/versions/nestbox/0.5.0/nestbox", Version: "0.5.0", Keeper: "0.5.0"}}}
 		path := filepath.Join(t.TempDir(), "keeper.json")
 		if err := saveState(path, st); err != nil {
@@ -121,7 +121,7 @@ func TestTheListOfProcessesFollowsThem(t *testing.T) {
 		return false
 	}
 	eventually(t, "the service and the warden in the list", func() bool { return names(a.PID) && names(readState(t, l).Warden.PID) })
-	h.request(ipc.Message{Type: ipc.TypeStop, ID: "s", Folder: "a", Mode: ipc.StopNow})
+	h.request(ipc.Message{Type: ipc.TypeStop, ID: "s", Service: ipc.Folder("a"), Mode: ipc.StopNow})
 	h.waitState("a", ipc.StateStopped)
 	eventually(t, "the service out of the list", func() bool { return !names(a.PID) })
 	h.stop()

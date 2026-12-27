@@ -25,7 +25,7 @@ func TestSpecsAreSentOnlyWhenTheyDiffer(t *testing.T) {
 		t.Fatalf("set_state %+v", sets)
 	}
 	web := sets[0].Specs[1]
-	if web.Folder != "web" || web.SpecID == "" || web.SpecID != web.ComputeID() {
+	if web.Name != "web" || web.SpecID == "" || web.SpecID != web.ComputeID() {
 		t.Fatalf("spec %+v", web)
 	}
 	if h.W.Facts().SpecID("web") != web.SpecID {
@@ -68,7 +68,7 @@ func TestAFolderWhoseSpecCannotBeBuiltIsLeftOut(t *testing.T) {
 	}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, exeModule(&exe), versions)
 	specs, missing := h.W.Specs()
-	if len(specs) != 1 || specs[0].Folder != "entry" || missing["web"] != "no verified Claude Code" {
+	if len(specs) != 1 || specs[0].Name != "entry" || missing["web"] != "no verified Claude Code" {
 		t.Fatalf("specs %+v missing %v", specs, missing)
 	}
 }
@@ -90,13 +90,13 @@ func TestAFolderWhoseSpecIsNotReadyKeepsTheSpecTheKeeperRuns(t *testing.T) {
 	}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, exeModule(&exe), env)
 	before := h.Keeper.Services()[1]
-	if before.Folder != "web" || before.State != ipc.StateRunning {
+	if before.Name != "web" || before.State != ipc.StateRunning {
 		t.Fatalf("web %+v", before)
 	}
 	check := func(when string) {
 		t.Helper()
 		specs, _, _ := h.Keeper.State()
-		if s, ok := specs["web"]; !ok || s.SpecID != before.SpecID {
+		if s, ok := specs[ipc.Folder("web")]; !ok || s.SpecID != before.SpecID {
 			t.Fatalf("%s: the keeper's spec of web %+v, want %s", when, s, before.SpecID)
 		}
 		if s := h.Keeper.Services()[1]; s.State != ipc.StateRunning || s.PID != before.PID {
@@ -123,13 +123,13 @@ func TestADisabledFolderIsInTheDesiredState(t *testing.T) {
 	}}
 	h := coretest.New(t, coretest.Options{}, exeModule(&exe), folders)
 	_, disabled, _ := h.Keeper.State()
-	if len(disabled) != 1 || disabled[0] != "web" {
+	if len(disabled) != 1 || disabled[0] != ipc.Folder("web") {
 		t.Fatalf("disabled %v", disabled)
 	}
 	folders.c.Publish(facts.RemoveFolder("web"))
 	h.Settle()
 	specs, disabled, _ := h.Keeper.State()
-	if _, ok := specs["web"]; ok || len(disabled) != 0 {
+	if _, ok := specs[ipc.Folder("web")]; ok || len(disabled) != 0 {
 		t.Fatal("a removed folder stayed in the desired state")
 	}
 }
@@ -147,7 +147,7 @@ func TestKeeperStatesBecomeFactsAndReachTheModules(t *testing.T) {
 	}}
 	h := coretest.New(t, coretest.Options{}, m)
 	code := 1
-	h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateExited, ExitCode: &code})
+	h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateExited, ExitCode: &code})
 	h.Settle()
 	if s, ok := h.W.Facts().Service("web"); !ok || s.State != ipc.StateExited || *s.ExitCode != 1 {
 		t.Fatalf("service fact %+v", s)
@@ -254,7 +254,7 @@ func TestAChangedSpecWaitsForTheServicesNextRestartOrStart(t *testing.T) {
 	h.Settle()
 	old := map[string]ipc.ServiceProc{}
 	for _, s := range h.Keeper.Services() {
-		old[s.Folder] = s
+		old[s.Name] = s
 	}
 	sets := len(h.Keeper.Sent(ipc.TypeSetState))
 
@@ -270,7 +270,7 @@ func TestAChangedSpecWaitsForTheServicesNextRestartOrStart(t *testing.T) {
 	h.Settle()
 	specs, _, _ := h.Keeper.State()
 	for _, f := range []string{"web", "api", "doc"} {
-		if specs[f].SpecID != old[f].SpecID {
+		if specs[ipc.Folder(f)].SpecID != old[f].SpecID {
 			t.Fatalf("%s: the changed spec reached the keeper while its service runs", f)
 		}
 		if s, _ := h.W.Facts().Spec(f); s.SpecID != old[f].SpecID {
@@ -283,7 +283,7 @@ func TestAChangedSpecWaitsForTheServicesNextRestartOrStart(t *testing.T) {
 	sessions.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
 	h.Settle()
 	web := h.Keeper.Services()[3]
-	if web.Folder != "web" || web.State != ipc.StateRunning || web.PID == old["web"].PID || web.SpecID == old["web"].SpecID {
+	if web.Name != "web" || web.State != ipc.StateRunning || web.PID == old["web"].PID || web.SpecID == old["web"].SpecID {
 		t.Fatalf("web after its restart %+v, was %+v", web, old["web"])
 	}
 	if s, _ := h.W.Facts().Spec("web"); s.SpecID != web.SpecID {
@@ -294,7 +294,7 @@ func TestAChangedSpecWaitsForTheServicesNextRestartOrStart(t *testing.T) {
 	launch.c.Services().WhenIdle("doc", whenidle.Action{Kind: whenidle.Apply, Name: "swap", Reason: "apply"})
 	sessions.c.Publish(facts.SetBusy(facts.BusySessions, "doc", false))
 	h.Settle()
-	if doc := h.Keeper.Services()[1]; doc.Folder != "doc" || doc.PID == old["doc"].PID || doc.SpecID == old["doc"].SpecID {
+	if doc := h.Keeper.Services()[2]; doc.Name != "doc" || doc.PID == old["doc"].PID || doc.SpecID == old["doc"].SpecID {
 		t.Fatalf("doc after its apply %+v", doc)
 	}
 
@@ -303,12 +303,12 @@ func TestAChangedSpecWaitsForTheServicesNextRestartOrStart(t *testing.T) {
 	h.Keeper.Exit("api", 1)
 	h.Settle()
 	specs, _, _ = h.Keeper.State()
-	if specs["api"].SpecID == old["api"].SpecID {
+	if specs[ipc.Folder("api")].SpecID == old["api"].SpecID {
 		t.Fatal("api: the new spec did not reach the keeper once its service ended")
 	}
 	online.c.Services().Release("api", "login_invalid")
 	h.Settle()
-	if api := h.Keeper.Services()[0]; api.State != ipc.StateRunning || api.SpecID != specs["api"].SpecID {
+	if api := h.Keeper.Services()[1]; api.Name != "api" || api.State != ipc.StateRunning || api.SpecID != specs[ipc.Folder("api")].SpecID {
 		t.Fatalf("api after its hold %+v", api)
 	}
 }
@@ -319,13 +319,13 @@ func TestARefusedDesiredStateIsSentAgain(t *testing.T) {
 	exe := "/c/claude"
 	online := &testModule{name: "online"}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, exeModule(&exe), online)
-	h.Keeper.Refuse = "not yet"
+	h.Keeper.Refuse = &ipc.Message{Code: ipc.CodeUnproven, Error: "not yet"}
 	online.c.Services().Hold("web", "login_invalid")
 	h.Settle()
 	if _, _, holds := h.Keeper.State(); len(holds) != 0 {
 		t.Fatalf("a refused state was kept: %+v", holds)
 	}
-	h.Keeper.Refuse = ""
+	h.Keeper.Refuse = nil
 	h.Advance(30 * time.Second)
 	if _, _, holds := h.Keeper.State(); len(holds) != 1 {
 		t.Fatalf("the refused state was not sent again: %+v", holds)
@@ -396,5 +396,40 @@ func TestTheKeeperTimerScaleShortensTheHealthWait(t *testing.T) {
 	h.Advance(12 * time.Second)
 	if s := h.Proc.Signals(); len(s) != 2 || s[1].Sig != syscall.SIGKILL {
 		t.Fatalf("signals %+v", s)
+	}
+}
+
+// A service is taken for what its kind says: an extension's with a folder's
+// name, and one of a kind this version does not know, change nothing of the
+// folder's, in the keeper's hello, its reports and its answers to a health check.
+func TestAServiceOfAnotherKindIsNotTakenForAFolders(t *testing.T) {
+	exe := "/c/claude"
+	var told []string
+	m := &testModule{name: "watch", start: func(c core.Core) error {
+		c.On(core.OnFact(facts.FactService, core.Observe, func(ch facts.Change) { told = append(told, ch.Key) }))
+		return nil
+	}}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, exeModule(&exe), m)
+	before, _ := h.W.Facts().Service("web")
+	spec, _ := h.W.Facts().Spec("web")
+	told = nil
+	ext, run := ipc.Extension("web"), ipc.Service{Kind: "run", Name: "web"}
+	procs := []ipc.ServiceProc{{Service: ext, State: ipc.StateRunning, PID: 71}, {Service: run, State: ipc.StateRunning, PID: 72}}
+	h.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHealthReply, Version: "1.0.0", KnownGoodWarden: "1.0.0", Services: procs})
+	for _, p := range procs {
+		h.Keeper.Report(p)
+	}
+	h.Settle()
+	if now, _ := h.W.Facts().Service("web"); now.PID != before.PID || len(told) != 0 {
+		t.Errorf("the folder's service is %+v, was %+v; told of %q", now, before, told)
+	}
+	if now, _ := h.W.Facts().Spec("web"); now.SpecID != spec.SpecID {
+		t.Errorf("the folder's spec is %+v", now)
+	}
+	if p, ok := h.W.Facts().ExtService("web"); !ok || p.PID != 71 {
+		t.Errorf("the extension's service is %+v", p)
+	}
+	if got := h.W.Facts().Folders(); !slices.Equal(got, []string{"entry", "web"}) {
+		t.Errorf("the folders are %q", got)
 	}
 }

@@ -42,7 +42,7 @@ func TestInstallHandsItsSwitchToTheKeeperAndGetsTheKeepersAnswer(t *testing.T) {
 		t.Errorf("a refusal: %+v", r)
 	}
 	// A keeper of before the message existed names no code.
-	e.Keeper.Refusals[ipc.TypeSwitch] = &ipc.Message{Error: "unknown message type switch"}
+	e.Keeper.Refusals[ipc.TypeSwitch] = &ipc.Message{Code: ipc.CodeUnknownMessage, Error: "unknown message type switch"}
 	if r, _ := begin(); r.OK || r.Error.Code != api.CodeUnknownOp {
 		t.Errorf("a keeper that does not know it: %+v", r)
 	}
@@ -137,9 +137,10 @@ func TestWhatTheFirstServiceSaysOfTheNewVersion(t *testing.T) {
 func (e *env) running() (out []string) {
 	for _, s := range e.Keeper.Services() {
 		if s.State == ipc.StateRunning {
-			out = append(out, s.Folder)
+			out = append(out, s.Name)
 		}
 	}
+	slices.Sort(out)
 	return out
 }
 

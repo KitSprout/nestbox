@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"slices"
 	"time"
 
 	"nestbox/internal/api"
@@ -61,6 +62,16 @@ func (m *Module) jobUnderWay() string {
 	return ""
 }
 
+// switchCode is the code with which the keeper refused the switch it was handed;
+// "" when it did not come to judging it: it does not know the message, or was
+// not reached.
+func switchCode(r ipc.Message) string {
+	if slices.Contains([]string{ipc.CodeUnknownMessage, ipc.CodeNoKeeper, ipc.CodeNotSent}, r.Code) {
+		return ""
+	}
+	return r.Code
+}
+
 // switchBegin hands the journal's switch to the keeper and answers what the
 // keeper answered. It judges nothing: install has checked the host.
 func (m *Module) switchBegin(call *core.Call) {
@@ -76,9 +87,9 @@ func (m *Module) switchBegin(call *core.Call) {
 	call.Later()
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeSwitch, CID: call.CID, Journal: a.Journal}, func(r ipc.Message) {
 		switch {
-		case r.Error == "" && r.Code == "":
+		case !r.Refused():
 			call.Reply(nil)
-		case r.Code == "": // a keeper of before the message
+		case switchCode(r) == "":
 			call.Fail(&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitError, Message: "The running keeper does not know a switch of versions: " + r.Error + "."})
 		default:
 			call.Fail(&api.Error{Code: r.Code, Exit: api.ExitError, Message: r.Error})

@@ -117,7 +117,7 @@ func TestNestboxClaudeOpensTheVerifiedVersionInAListedFolder(t *testing.T) {
 
 func TestNestboxClaudeDoesNotStartWhereNoFolderIsListed(t *testing.T) {
 	t.Parallel()
-	specs := []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/entry", Exe: executable(t)}}
+	specs := []ipc.LaunchSpec{{Service: ipc.Folder("entry"), Cwd: "/srv/entry", Exe: executable(t)}}
 	for _, o := range []*opening{{here: answer("", executable(t))}, {off: console.Offline{Specs: specs}}} {
 		for _, args := range [][]string{{"claude"}, {"claude", "-p", "hi"}, {"claude", "doctor"}} {
 			code, out, errb := o.run("/srv/my notes", args...)
@@ -143,8 +143,8 @@ func TestNestboxClaudeOpensWithoutTheWardenFromTheKeepersState(t *testing.T) {
 	t.Parallel()
 	exe, trial := executable(t), executable(t)
 	specs := []ipc.LaunchSpec{
-		{Folder: "entry", Cwd: "/srv/entry", Exe: exe, Env: []string{"CLAUDE_CONFIG_DIR=/cfg"}},
-		{Folder: "web", Cwd: "/srv/web", Exe: trial},
+		{Service: ipc.Folder("entry"), Cwd: "/srv/entry", Exe: exe, Env: []string{"CLAUDE_CONFIG_DIR=/cfg"}},
+		{Service: ipc.Folder("web"), Cwd: "/srv/web", Exe: trial},
 	}
 	o := &opening{off: console.Offline{Specs: specs, RemoteControl: false}}
 	_, _, errb := o.run("/srv/web/src", "claude", "-c")
@@ -172,7 +172,7 @@ func TestNestboxClaudeOpensInAFolderListedInOtherLetters(t *testing.T) {
 		t.Skip("the file system tells letter cases apart")
 	}
 	exe := executable(t)
-	o := &opening{off: console.Offline{Specs: []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/entry", Exe: exe}, {Folder: "web", Cwd: listed}}}}
+	o := &opening{off: console.Offline{Specs: []ipc.LaunchSpec{{Service: ipc.Folder("entry"), Cwd: "/srv/entry", Exe: exe}, {Service: ipc.Folder("web"), Cwd: listed}}}}
 	if _, _, errb := o.run(dir, "claude"); o.exe != exe {
 		t.Errorf("opened %q: %s", o.exe, errb)
 	}
@@ -185,7 +185,7 @@ func TestNestboxClaudeSaysWhyThereIsNoClaudeCode(t *testing.T) {
 		if code, _, errb := o.run("/srv/web", "claude"); code != api.ExitNoClaude || !strings.Contains(errb, "nestbox update run") {
 			t.Fatalf("%q: exit %d, %q", exe, code, errb)
 		}
-		o = &opening{off: console.Offline{Specs: []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/web", Exe: exe}}}}
+		o = &opening{off: console.Offline{Specs: []ipc.LaunchSpec{{Service: ipc.Folder("entry"), Cwd: "/srv/web", Exe: exe}}}}
 		if code, _, errb := o.run("/srv/web", "claude"); code != api.ExitNoClaude || !strings.Contains(errb, "nestbox install") {
 			t.Fatalf("%q without a warden: exit %d, %q", exe, code, errb)
 		}
@@ -204,7 +204,7 @@ func TestNestboxClaudesOwnHelpComesOnlyAsTheFirstArgument(t *testing.T) {
 func TestNestboxClaudeGoesRoundAWardenThatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	exe := executable(t)
-	specs := []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/web", Exe: exe}}
+	specs := []ipc.LaunchSpec{{Service: ipc.Folder("entry"), Cwd: "/srv/web", Exe: exe}}
 	for _, op := range []string{"claude_here", "session_opened"} {
 		clk := clocktest.New(time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
 		o := &opening{here: answer("web", exe), off: console.Offline{Specs: specs}, hangs: op, hung: make(chan struct{}), clk: clk}
@@ -227,7 +227,7 @@ func TestNestboxClaudeGoesRoundAWardenThatDoesNotAnswer(t *testing.T) {
 func TestNestboxClaudeOpensWithoutAWardenThatRefusesButNotForAnotherUsersHost(t *testing.T) {
 	t.Parallel()
 	exe := executable(t)
-	specs := []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/web", Exe: exe}}
+	specs := []ipc.LaunchSpec{{Service: ipc.Folder("entry"), Cwd: "/srv/web", Exe: exe}}
 	for code, opens := range map[string]bool{api.CodeUnknownOp: true, api.CodeStarting: true, console.CodeOtherUser: false, console.CodeNotInstalled: false} {
 		o := &opening{here: "{}", off: console.Offline{Specs: specs}, fails: &api.Error{Code: code, Exit: api.ExitNotAllowed, Message: "No."}}
 		if o.run("/srv/web", "claude"); (o.exe != "") != opens {

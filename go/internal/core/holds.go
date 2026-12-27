@@ -178,7 +178,7 @@ func (w *Warden) allHolds() []ipc.Hold {
 	sort.Strings(folders)
 	for _, f := range folders {
 		for _, h := range w.Holds(f) {
-			out = append(out, ipc.Hold{Folder: f, Module: h.Module, Reason: h.Reason})
+			out = append(out, ipc.Hold{Service: ipc.Folder(f), Module: h.Module, Reason: h.Reason})
 		}
 	}
 	return out
@@ -349,7 +349,7 @@ func (w *Warden) carryOut(folder string, a whenidle.Action) {
 		w.restartNow(folder, a)
 	case whenidle.Stop:
 		w.logCarryOut(folder, a)
-		w.sendKeeper(ipc.Message{Type: ipc.TypeStop, Folder: folder, Mode: ipc.StopGraceful}, nil)
+		w.sendKeeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Folder(folder), Mode: ipc.StopGraceful}, nil)
 	case whenidle.Callback:
 		w.logCarryOut(folder, a)
 		w.callback(folder, a)
@@ -464,7 +464,7 @@ func (w *Warden) restart(folder string, acts []whenidle.Action, now bool) {
 	case swap:
 		w.swapSpec(folder) // the keeper replaces the service with the new spec
 	case restart:
-		w.sendKeeper(ipc.Message{Type: ipc.TypeRestart, Folder: folder}, nil)
+		w.sendKeeper(ipc.Message{Type: ipc.TypeRestart, Service: ipc.Folder(folder)}, nil)
 	}
 }
 

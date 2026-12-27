@@ -14,6 +14,7 @@ import (
 
 	"nestbox/internal/coretest"
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
@@ -60,7 +61,7 @@ func TestAnOldStateOfTheKeeperNamesNothingThatRunsNow(t *testing.T) {
 		"the clock was set since the start": {ours, procTable{{PID: 40, PGID: 40, Start: start.Add(-muchLater), Run: "boot-b:100"}}, true},
 	} {
 		in := Install{Layout: layout.Layout{Data: t.TempDir()}, Service: func(context.Context) (bool, error) { return false, nil }, Procs: c.procs}
-		left, err := in.StillRunning(context.Background(), KeeperProcs{Services: map[string]ProcRef{"web": c.ref}})
+		left, err := in.StillRunning(context.Background(), KeeperProcs{Services: map[ipc.Service]ProcRef{ipc.Folder("web"): c.ref}})
 		if err != nil || (len(left) > 0) != c.runs {
 			t.Errorf("%s: %v, %v", name, left, err)
 		}

@@ -22,7 +22,7 @@ const (
 
 // serviceRun reports web's service running as pid, started now.
 func (w *world) serviceRun(pid int) {
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: pid, Start: w.Clock.Now()})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: pid, Start: w.Clock.Now()})
 	w.Settle()
 }
 
@@ -52,7 +52,7 @@ func (w *world) states() map[string]string {
 // whole system service does.
 func (w *world) stopAll(pid int) {
 	w.proc.Remove(pid)
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 }
 

@@ -753,7 +753,7 @@ func TestAVersionOfAServiceThatIsNotRunningIsNotListedForTheDay(t *testing.T) {
 	f.h.Settle()
 	f.h.Advance(minutes(10))
 	// The service stops; the version fact keeps its last value.
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateStopped, SpecID: f.service("a").SpecID})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateStopped, SpecID: f.service("a").SpecID})
 	f.h.Settle()
 	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.331"))
 	f.h.Settle()

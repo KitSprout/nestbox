@@ -64,7 +64,7 @@ func TestTheHarnessRunsAModuleAgainstTheFakeKeeperAndClock(t *testing.T) {
 	if s.checks != 11 {
 		t.Fatalf("%d checks in five minutes", s.checks)
 	}
-	h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	h.Advance(30 * time.Second)
 	if ev := h.EventsOf("sample_down"); len(ev) != 1 || ev[0].State != "open" {
 		t.Fatalf("events %+v", ev)
@@ -80,7 +80,7 @@ func TestTheHarnessRunsAModuleAgainstTheFakeKeeperAndClock(t *testing.T) {
 	h.Restart()
 	s.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
 	h.Settle()
-	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Folder != "web" {
+	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Name != "web" {
 		t.Fatal("the waiting restart was lost over the warden restart")
 	}
 	h.Advance(30 * time.Second)
@@ -95,7 +95,7 @@ func TestTheFakeKeeperKeepsItsStateAndAnswersLikeTheKeeper(t *testing.T) {
 		t.Fatal("no hello")
 	}
 	specs, _, _ := h.Keeper.State()
-	if _, ok := specs["entry"]; !ok {
+	if _, ok := specs[ipc.Folder("entry")]; !ok {
 		t.Fatalf("specs %v", specs)
 	}
 	h.Advance(30 * time.Second)
@@ -127,14 +127,14 @@ func TestTheFakeKeeperAnswersOutputWithWhereEachRunBegins(t *testing.T) {
 	k := coretest.NewFakeKeeper(t)
 	rec := &outputRecorder{}
 	k.Attach(rec)
-	if err := k.Send(ipc.Message{Type: ipc.TypeSetState, Specs: []ipc.LaunchSpec{{Folder: "a", Exe: "/x"}}}); err != nil {
+	if err := k.Send(ipc.Message{Type: ipc.TypeSetState, Specs: []ipc.LaunchSpec{{Service: ipc.Folder("a"), Exe: "/x"}}}); err != nil {
 		t.Fatal(err)
 	}
 	k.Output("a", "first run\n", "")
 	first := k.PID("a")
 	k.Exit("a", 1)
 	k.Output("a", "second run\n", "oops\n")
-	if err := k.Send(ipc.Message{Type: ipc.TypeGetOutput, ID: "o1", Folder: "a"}); err != nil {
+	if err := k.Send(ipc.Message{Type: ipc.TypeGetOutput, ID: "o1", Service: ipc.Folder("a")}); err != nil {
 		t.Fatal(err)
 	}
 	var out *ipc.Message

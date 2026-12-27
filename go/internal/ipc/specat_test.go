@@ -7,32 +7,43 @@ import (
 
 func TestSpecAtIsTheDeepestFolderThatHoldsThePlace(t *testing.T) {
 	t.Parallel()
-	specs := []LaunchSpec{{Folder: "web", Cwd: "/srv/web"}, {Folder: "api", Cwd: "/srv/web/api/"}, {Folder: "none"}}
+	specs := []LaunchSpec{{Service: Folder("web"), Cwd: "/srv/web"}, {Service: Folder("api"), Cwd: "/srv/web/api/"}, {Service: Folder("none")}}
 	for dir, want := range map[string]string{"/srv/web": "web", "/srv/web/": "web", "/srv/web/api/x": "api", "/srv/web/apis": "web",
 		"/srv/webs": "", "/srv": "", "/": ""} {
-		if s, ok := SpecAt(specs, dir); s.Folder != want || ok != (want != "") {
-			t.Errorf("%s: %q, want %q", dir, s.Folder, want)
+		if s, ok := SpecAt(specs, dir); s.Name != want || ok != (want != "") {
+			t.Errorf("%s: %q, want %q", dir, s.Name, want)
 		}
 	}
-	if s, ok := SpecAt(specs, "/link", "/srv/web/src"); !ok || s.Folder != "web" {
-		t.Errorf("a link's target: %q", s.Folder)
+	if s, ok := SpecAt(specs, "/link", "/srv/web/src"); !ok || s.Name != "web" {
+		t.Errorf("a link's target: %q", s.Name)
 	}
-	if s, ok := SpecAt([]LaunchSpec{{Folder: "all", Cwd: "/"}}, "/x"); !ok || s.Folder != "all" {
-		t.Errorf("under the root: %q", s.Folder)
+	if s, ok := SpecAt([]LaunchSpec{{Service: Folder("all"), Cwd: "/"}}, "/x"); !ok || s.Name != "all" {
+		t.Errorf("under the root: %q", s.Name)
 	}
 }
 
+// A folder and an extension can have one name: they stay two services, and only
+// the folder's is found by a place.
 func TestAnExtensionsServiceIsNoFolder(t *testing.T) {
-	key := ExtensionKey("pinger")
-	if name, ok := ExtensionOf(key); !ok || name != "pinger" {
-		t.Fatalf("%s is read as %q, %v", key, name, ok)
+	folder, ext := Folder("notes"), Extension("notes")
+	if folder == ext {
+		t.Fatal("a folder and an extension of one name are one service")
 	}
-	if _, ok := ExtensionOf("web"); ok {
-		t.Error("a folder is read as an extension")
+	if _, ok := ext.Folder(); ok {
+		t.Error("an extension's service is read as a folder's")
 	}
-	specs := []LaunchSpec{{Folder: key, Cwd: "/data/extensions/pinger/data"}, {Folder: "web", Cwd: "/data"}}
-	if sp, ok := SpecAt(specs, "/data/extensions/pinger/data/x"); !ok || sp.Folder != "web" {
-		t.Errorf("the place is taken for %q", sp.Folder)
+	for _, short := range []string{"notes", "entry"} {
+		if got, ok := Folder(short).Folder(); !ok || got != short {
+			t.Errorf("%s is read as %q, %v", short, got, ok)
+		}
+	}
+	if k := Folder("entry").Kind; k != KindEntry {
+		t.Errorf("the entry's service is of the kind %q", k)
+	}
+	specs := []LaunchSpec{{Service: ext, Cwd: "/data/extensions/notes/data"}, {Service: Service{Kind: "run", Name: "7"}, Cwd: "/data/extensions/notes"},
+		{Service: folder, Cwd: "/data"}}
+	if sp, ok := SpecAt(specs, "/data/extensions/notes/data/x"); !ok || sp.Service != folder {
+		t.Errorf("the place is taken for %+v", sp.Service)
 	}
 }
 

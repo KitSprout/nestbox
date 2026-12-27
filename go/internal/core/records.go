@@ -260,7 +260,7 @@ func FolderAt(c Core, dir string) string {
 	listed := c.Facts().Folders()
 	for _, f := range listed {
 		if sp, ok := c.Facts().Spec(f); ok {
-			places = append(places, ipc.LaunchSpec{Folder: f, Cwd: sp.Cwd})
+			places = append(places, ipc.LaunchSpec{Service: ipc.Folder(f), Cwd: sp.Cwd})
 		}
 	}
 	// Without the records the specs alone answer.
@@ -268,7 +268,7 @@ func FolderAt(c Core, dir string) string {
 		recs, err := Folders(c, tx)
 		for _, k := range recs.Known {
 			if slices.Contains(listed, k.Short) {
-				places = append(places, ipc.LaunchSpec{Folder: k.Short, Cwd: k.Path})
+				places = append(places, ipc.LaunchSpec{Service: ipc.Folder(k.Short), Cwd: k.Path})
 			}
 		}
 		return err
@@ -277,5 +277,5 @@ func FolderAt(c Core, dir string) string {
 	if !ok {
 		sp, _ = ipc.SpecAt(ipc.Respelled(places, fsx.RealPath), dirs...)
 	}
-	return sp.Folder
+	return sp.Name
 }

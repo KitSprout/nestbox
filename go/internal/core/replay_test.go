@@ -21,7 +21,7 @@ func TestASpooledSignalIsPlacedByItsAncestorsAndItsIDCheckedAgainstLiveSignals(t
 	}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, m)
 	start := coretest.Start.Add(-time.Hour)
-	h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 500, Start: start})
+	h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 500, Start: start})
 	h.Settle()
 	at := coretest.Start.Add(-time.Minute)
 	sp := socket.Spooled{Event: "Stop", ID: "s1", At: at, Payload: json.RawMessage(`{}`),

@@ -20,8 +20,8 @@ func TestEveryServiceGetsTheExecutableInstallVerified(t *testing.T) {
 	f := newFixture(t, nil)
 	specs, _, _ := f.h.Keeper.State()
 	for _, folder := range []string{core.EntryFolder, "a"} {
-		if specs[folder].Exe != testExe {
-			t.Fatalf("%s: spec %+v", folder, specs[folder])
+		if specs[ipc.Folder(folder)].Exe != testExe {
+			t.Fatalf("%s: spec %+v", folder, specs[ipc.Folder(folder)])
 		}
 	}
 }
@@ -747,7 +747,7 @@ func TestARestartFromTheTerminalWaitsForIdleUnlessAskedForAtOnce(t *testing.T) {
 func TestAStoppedServiceOfAnEnabledFolderWithNoHoldIsStarted(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateStopped, SpecID: f.service("a").SpecID})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateStopped, SpecID: f.service("a").SpecID})
 	f.h.Settle()
 	if len(f.sentFor(ipc.TypeStart, "a")) == 0 {
 		t.Fatal("no start sent")
@@ -1075,9 +1075,9 @@ func TestARunWhoseDebugLogHasLinesIsReportedNotSilent(t *testing.T) {
 func shortRuns(f *fixture, first, n int) {
 	zero := 0
 	for i := 0; i < n; i++ {
-		f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateRunning, PID: first + i})
+		f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateRunning, PID: first + i})
 		f.h.Advance(signalInterval)
-		f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateExited, ExitCode: &zero})
+		f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateExited, ExitCode: &zero})
 		f.h.Advance(signalInterval)
 	}
 }
@@ -1106,11 +1106,11 @@ func TestAShortRunWithLinesInItsDebugLogIsReportedNotSilent(t *testing.T) {
 	w := &world{}
 	f := newFixture(t, w)
 	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateRunning, PID: 9001})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateRunning, PID: 9001})
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(f.h.Clock.Now().Add(time.Second), "DEBUG", "starting")), 0o600)
 	f.h.Advance(signalInterval)
 	zero := 0
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateExited, ExitCode: &zero})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateExited, ExitCode: &zero})
 	f.h.Advance(signalInterval)
 	for _, r := range w.runLogsOf("a") {
 		if r.PID == 9001 {

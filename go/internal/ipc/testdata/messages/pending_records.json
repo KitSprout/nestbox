@@ -1,0 +1,26 @@
+{
+  "v": 2,
+  "type": "pending_records",
+  "records": [
+    {
+      "at": "2027-03-02T14:10:07Z",
+      "kind": "service_exited",
+      "service": {
+        "kind": "extension",
+        "name": "notes"
+      },
+      "detail": "notes exit 1"
+    },
+    {
+      "at": "2027-03-02T14:10:07Z",
+      "kind": "nestbox_rolled_back",
+      "detail": "warden",
+      "version": "0.5.1"
+    },
+    {
+      "at": "2027-03-02T14:10:07Z",
+      "kind": "warden_file_refused",
+      "detail": "writable"
+    }
+  ]
+}

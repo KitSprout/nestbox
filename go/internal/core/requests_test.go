@@ -343,7 +343,7 @@ func TestEachRequestOnTheSocketIsIdentifiedAgainstTheCurrentServices(t *testing.
 	if r := call(); !r.OK {
 		t.Fatalf("the tool call was refused: %+v", r.Error)
 	}
-	h.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	h.Settle()
 	// Under no service it is one of a session opened by hand, here outside every listed folder.
 	if r := call(); r.OK || r.Error.Code != core.CodeScope {

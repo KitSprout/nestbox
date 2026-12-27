@@ -1,0 +1,41 @@
+package ipc
+
+// The codes with which a request to the keeper is refused, beside the text
+// that says it to a person. A refused switch of versions has one of the
+// journal's codes instead (switchlog). Codes are only ever added.
+const (
+	CodeUnknownService  = "unknown_service"    // the keeper has no such service
+	CodeUnknownMessage  = "unknown_message"    // it does not know the type of the message
+	CodeUnproven        = "unproven"           // the warden is on trial and has not said its hello
+	CodeBadSelector     = "bad_selector"       // log_debug: not a debug selector
+	CodeNoCanaryAwaited = "no_canary_awaited"  // switch_canary: no switch waits for how a first service did
+	CodeShuttingDown    = "shutting_down"      // the keeper is ending
+	CodeTrialRunning    = "trial_running"      // a new warden is on trial
+	CodeKeeperOnTrial   = "keeper_on_trial"    // the keeper is itself on trial
+	CodeSameVersion     = "same_version"       // the version is the one in use
+	CodeBadVersion      = "bad_version"        // the version is on the keeper's bad list
+	CodeStateNotSaved   = "state_write_failed" // the trial could not be written down
+
+	// The checks of a new version's file, which warden_file_refused names too.
+	CodeNotVersionPath = "not_version_path"
+	CodeOutsideVersion = "outside_version"
+	CodeMissing        = "missing"
+	CodeNotRegular     = "not_regular"
+	CodeNotExecutable  = "not_executable"
+	CodeWritable       = "writable"
+	CodeNotOwner       = "not_owner"
+
+	// The warden's own answers for a keeper that the request did not reach.
+	CodeNoKeeper = "no_keeper" // it has no connection to one
+	CodeNotSent  = "not_sent"  // the message could not be written
+)
+
+var refusals = map[string]bool{
+	CodeUnknownService: true, CodeUnknownMessage: true, CodeUnproven: true, CodeBadSelector: true, CodeNoCanaryAwaited: true,
+	CodeShuttingDown: true, CodeTrialRunning: true, CodeKeeperOnTrial: true, CodeSameVersion: true, CodeBadVersion: true,
+	CodeStateNotSaved: true, CodeNotVersionPath: true, CodeOutsideVersion: true, CodeMissing: true, CodeNotRegular: true,
+	CodeNotExecutable: true, CodeWritable: true, CodeNotOwner: true, CodeNoKeeper: true, CodeNotSent: true,
+}
+
+// Refusal reports whether code is one of those declared here.
+func Refusal(code string) bool { return refusals[code] }
