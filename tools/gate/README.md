@@ -51,6 +51,39 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
 
   A package missing from the table fails, so a new package is placed in it on purpose. Each package's non-test lines,
   for every platform, are counted: over 3000 warns, over 5000 fails.
+
+  Then who starts programs. A program that nestbox runs and waits for is started with `proc.Run` alone, so its limit,
+  the signals it gets, the end of its process group and its output are treated in one way. A production file that
+  imports `os/exec`, or uses `os.StartProcess`, `syscall.Exec`, `syscall.ForkExec`, `syscall.StartProcess` or
+  `unix.Exec`, must be in the table of `starts.go`, which is the table below. A file that is not listed fails, and so
+  does a listed one that has none of these any more: its line is taken out of both tables, which a test compares. A
+  line with nothing in the last column stays for good.
+
+  <!-- starts table -->
+  | File under `go/` | What it starts | Until |
+  | --- | --- | --- |
+  | `internal/proc/run.go` | the runner itself | |
+  | `internal/proc/pty.go` | a program on a pseudo-terminal, for the keeper's services | |
+  | `internal/keeper/supervisor.go` | the services, which nobody waits for and which run on for days | |
+  | `internal/keeper/keeper.go` | the warden, which runs beside the keeper | |
+  | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process | |
+  | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process | |
+  | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own | |
+  | `internal/manifest/check.go` | nothing: it looks for a program in PATH | |
+  | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller | its commands without a terminal: until it uses the runner |
+  | `internal/claudecli/run.go` | the short commands of Claude Code | until it uses the runner |
+  | `internal/extension/run.go` | an extension's commands and items | until it uses the runner |
+  | `internal/extension/fetch.go` | git | until it uses the runner |
+  | `internal/extension/prepare.go` | the set-up of an extension's environment | until it uses the runner |
+  | `internal/keeper/switchchild.go` | `nestbox switch` of another version | until it uses the runner |
+  | `internal/switchlog/run.go` | `nestbox switch` of another version | until it uses the runner |
+  | `internal/plugin/selftest.go` | the plugin's self-test | until it uses the runner |
+  | `internal/versions/selfupdate/check.go` | `nestbox version` of a new version | until it uses the runner |
+  | `internal/sysinfo/sysinfo_darwin.go` | `vm_stat` and `ps` | until it uses the runner |
+  <!-- end starts table -->
+
+  Test files and the test support are free to start programs. The step cannot see a program that a file starts with a
+  function it was given; the file that names the function is the one listed.
 - **time**: no real-time call outside `go/internal/clock`, in production and test files: `time.Now`, `Sleep`,
   `After`, `AfterFunc`, `NewTimer`, `NewTicker`, `Tick`, `Since`, `Until`, and `context.WithTimeout`, `WithDeadline`
   and their `Cause` forms. Everything else is given a clock, so tests move time instead of waiting.
