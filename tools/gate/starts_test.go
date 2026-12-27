@@ -9,6 +9,10 @@ func TestWhatStartsAProgramIsFound(t *testing.T) {
 	for _, c := range []struct{ src, want string }{
 		{"package x\n\nimport \"os/exec\"\n\nvar _ = exec.Command\n", "imports os/exec"},
 		{"package x\n\nimport run \"os/exec\"\n\nvar _ = run.LookPath\n", "imports os/exec"},
+		{"package x\n\nimport exec \"golang.org/x/sys/execabs\"\n\nvar _ = exec.Command\n", "imports golang.org/x/sys/execabs"},
+		{"package x\n\nimport \"syscall\"\n\nfunc f() { syscall.RawSyscall(syscall.SYS_EXECVE, 0, 0, 0) }\n", "uses syscall.SYS_EXECVE"},
+		{"package x\n\nimport \"golang.org/x/sys/unix\"\n\nconst n = unix.SYS_EXECVEAT\n", "uses unix.SYS_EXECVEAT"},
+		{"package x\n\nimport \"syscall\"\n\nconst n = syscall.SYS_POSIX_SPAWN\n", "uses syscall.SYS_POSIX_SPAWN"},
 		{"package x\n\nimport \"syscall\"\n\nvar f = syscall.Exec\n", "uses syscall.Exec"}, // taken as a value
 		{"package x\n\nimport sys \"syscall\"\n\nfunc f() { sys.ForkExec(\"\", nil, nil) }\n", "uses sys.ForkExec"},
 		{"package x\n\nimport \"os\"\n\nfunc f() { os.StartProcess(\"\", nil, nil) }\n", "uses os.StartProcess"},

@@ -20,7 +20,7 @@ import (
 // same table, and a test compares the two.
 
 // startFile is a production file, by its path under go/, that imports os/exec or
-// starts a program with os or syscall. until, in words a reader of the
+// starts a program with os, syscall or unix. until, in words a reader of the
 // repository understands, says what ends a line that stands only for now.
 type startFile struct {
 	path  string
@@ -37,12 +37,11 @@ const (
 var defaultStarts = []startFile{
 	{path: "internal/proc/run.go", what: "the runner itself"},
 	{path: "internal/proc/pty.go", what: "a program on a pseudo-terminal, for the keeper's services"},
-	{path: "internal/keeper/supervisor.go", what: "the services, which nobody waits for and which run on for days"},
+	{path: "internal/keeper/supervisor.go", what: "the services, which run on for days and which the keeper watches itself"},
 	{path: "internal/keeper/keeper.go", what: "the warden, which runs beside the keeper"},
 	{path: "internal/keeper/switch.go", what: "the keeper's next version, which takes its place in the same process"},
 	{path: "internal/app/cli.go", what: "Claude Code for `nestbox claude`, which takes the command's place in the same process"},
 	{path: "internal/claudecli/login.go", what: "`claude auth login`, a dialogue on a terminal of its own"},
-	{path: "internal/manifest/check.go", what: "nothing: it looks for a program in PATH"},
 	{path: "internal/sysservice/service.go", what: "a system command at the user's terminal, and a restart that ends its caller",
 		until: "its commands without a terminal: " + onTheRunner},
 	{path: "internal/claudecli/run.go", what: "the short commands of Claude Code", until: onTheRunner},
@@ -56,17 +55,21 @@ var defaultStarts = []startFile{
 	{path: "internal/sysinfo/sysinfo_darwin.go", what: "`vm_stat` and `ps`", until: onTheRunner},
 }
 
-// startFuncs are the functions that start a program without os/exec.
+// startPackages are the packages whose import alone counts.
+var startPackages = set("os/exec", "golang.org/x/sys/execabs")
+
+// startFuncs are the names of other packages with which a program is started: the
+// functions, and the numbers of the system calls for syscall.Syscall and its kin.
 var startFuncs = map[string]map[string]bool{
 	"os":                    set("StartProcess"),
-	"syscall":               set("Exec", "ForkExec", "StartProcess"),
-	"golang.org/x/sys/unix": set("Exec"),
+	"syscall":               set("Exec", "ForkExec", "StartProcess", "SYS_EXECVE", "SYS_EXECVEAT", "SYS_POSIX_SPAWN"),
+	"golang.org/x/sys/unix": set("Exec", "SYS_EXECVE", "SYS_EXECVEAT", "SYS_POSIX_SPAWN"),
 }
 
 // startsPrograms says with what one Go file can start a program: its import of
-// os/exec, or its first use of a function of startFuncs, called or taken as a
-// value; "" when it has neither. A dot import of a package that has such a
-// function counts as its use.
+// one of startPackages, or its first use of a name of startFuncs, called or taken
+// as a value; "" when it has neither. A dot import of a package that has such a
+// name counts as its use.
 func startsPrograms(name string, src []byte) (string, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
@@ -76,8 +79,8 @@ func startsPrograms(name string, src []byte) (string, error) {
 	local := map[string]string{} // import name in this file -> package path
 	for _, imp := range f.Imports {
 		path, _ := strconv.Unquote(imp.Path.Value)
-		if path == "os/exec" {
-			return "imports os/exec", nil
+		if startPackages[path] {
+			return "imports " + path, nil
 		}
 		if startFuncs[path] == nil {
 			continue

@@ -54,22 +54,22 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
 
   Then who starts programs. A program that nestbox runs and waits for is started with `proc.Run` alone, so its limit,
   the signals it gets, the end of its process group and its output are treated in one way. A production file that
-  imports `os/exec`, or uses `os.StartProcess`, `syscall.Exec`, `syscall.ForkExec`, `syscall.StartProcess` or
-  `unix.Exec`, must be in the table of `starts.go`, which is the table below. A file that is not listed fails, and so
-  does a listed one that has none of these any more: its line is taken out of both tables, which a test compares. A
-  line with nothing in the last column stays for good.
+  imports `os/exec` or `golang.org/x/sys/execabs`, or uses `os.StartProcess`, `syscall.Exec`, `syscall.ForkExec`,
+  `syscall.StartProcess`, `unix.Exec`, or `SYS_EXECVE`, `SYS_EXECVEAT` or `SYS_POSIX_SPAWN` of `syscall` or `unix`, must
+  be in the table of `starts.go`, which is the table below. A file that is not listed fails, and so does a listed one
+  that has none of these any more: its line is taken out of both tables, which a test compares. A line with nothing in
+  the last column stays for good. A program is looked for in PATH with `proc.LookPath`.
 
   <!-- starts table -->
   | File under `go/` | What it starts | Until |
   | --- | --- | --- |
   | `internal/proc/run.go` | the runner itself | |
   | `internal/proc/pty.go` | a program on a pseudo-terminal, for the keeper's services | |
-  | `internal/keeper/supervisor.go` | the services, which nobody waits for and which run on for days | |
+  | `internal/keeper/supervisor.go` | the services, which run on for days and which the keeper watches itself | |
   | `internal/keeper/keeper.go` | the warden, which runs beside the keeper | |
   | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process | |
   | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process | |
   | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own | |
-  | `internal/manifest/check.go` | nothing: it looks for a program in PATH | |
   | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller | its commands without a terminal: until it uses the runner |
   | `internal/claudecli/run.go` | the short commands of Claude Code | until it uses the runner |
   | `internal/extension/run.go` | an extension's commands and items | until it uses the runner |
