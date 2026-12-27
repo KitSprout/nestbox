@@ -566,7 +566,7 @@ func TestFollowingSaysWhatTheSwitchWaitsForAndEndsWhereAStageDoesNot(t *testing.
 	for {
 		select {
 		case err := <-ended:
-			if e := switchError(t, err); e.InPlace || e.Reason != "it has not ended after 17 minutes" {
+			if e := switchError(t, err); e.InPlace || e.Reason != "it has not ended after 20 minutes" {
 				t.Errorf("the error is %+v", e)
 			}
 			contains(t, m.warn.String(), "Waiting for the login renewal to end.\n")

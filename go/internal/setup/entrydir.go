@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -184,8 +185,14 @@ func (st *state) askClaudeMD(ctx context.Context, dir string) (string, error) {
 
 // entryPlaceOf is the recorded place of an open database, or the default
 // when none is recorded (an installation made before the record), created by
-// nestbox.
+// nestbox. Where the records cannot be read, the default counts as created by
+// nestbox only if it holds nestbox's own text.
 func (st *state) entryPlaceOf(ctx context.Context) (entryplace.Place, error) {
+	if st.recordsGone {
+		p := st.cfg.Layout.DefaultEntry()
+		b, err := os.ReadFile(filepath.Join(p, entryplace.ClaudeMDFile))
+		return entryplace.Place{Path: p, Created: err == nil && len(b) > 0 && bytes.Equal(b, st.cfg.EntryText)}, nil
+	}
 	v, ok, err := st.rec.get(ctx, entryplace.RowEntryDir)
 	if err != nil || !ok {
 		return entryplace.Place{Path: st.cfg.Layout.DefaultEntry(), Created: true}, err

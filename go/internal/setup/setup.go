@@ -181,6 +181,12 @@ type state struct {
 
 	report Report
 
+	// removal are the options of an uninstall, nil for anything else.
+	removal *UninstallOptions
+	// during: a switch is under way, or it is not known; recordsGone: none of the
+	// records can be read for it.
+	during, recordsGone bool
+	saidWait            bool // the wait for a switch was said
 	// binChanged: this run placed the first version beside a system service
 	// that ran, so a running keeper must restart to run it.
 	binChanged bool

@@ -49,7 +49,8 @@ const (
 	rowAnswer = "answer:"
 )
 
-// records is the setup_steps table of an open database.
+// records is the setup_steps table of an open database; without one nothing is
+// recorded.
 type records struct {
 	db  *store.DB
 	clk clock.Clock
@@ -57,6 +58,9 @@ type records struct {
 
 // get reads a row; ok is false when there is none.
 func (r records) get(ctx context.Context, name string) (value string, ok bool, err error) {
+	if r.db == nil {
+		return "", false, nil
+	}
 	err = r.db.Tx(ctx, func(tx *store.Tx) error {
 		e := tx.QueryRow(`SELECT value FROM setup_steps WHERE name = ?`, name).Scan(&value)
 		if errors.Is(e, sql.ErrNoRows) {

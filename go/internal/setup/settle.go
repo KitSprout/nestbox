@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/logx"
@@ -12,6 +13,38 @@ import (
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
 )
+
+// How long install and uninstall wait for a switch of versions.
+const (
+	// settleWait is how long a keeper that runs has to take up a switch that was
+	// cut off, and how long uninstall --purge waits for the end of one.
+	settleWait = 2 * time.Minute
+	// stageWait is how long a switch may work at one stage: longer than a
+	// stage's own limit.
+	stageWait = 20 * time.Minute
+)
+
+// unreadForNow refuses a command while the journal cannot be read.
+func unreadForNow(err error) error {
+	return fmt.Errorf("nothing was changed: %w; make the file readable, then run the command again", err)
+}
+
+// ErrNotSettled is every error of a switch of versions that keeps uninstall
+// from removing anything.
+var ErrNotSettled = errors.New("the switch was not settled")
+
+// notSettled says why the switch j was given up on, and where to read more.
+func (st *state) notSettled(j *switchlog.Journal, why string) error {
+	return logx.Code(fmt.Errorf("%w (to %s, %s): %s; see %s", ErrNotSettled, j.To, j.Stage, why, st.tilde(st.cfg.Layout.KeeperLog())), "not_settled")
+}
+
+// sayWait says once that the end of the switch j is waited for.
+func (st *state) sayWait(j *switchlog.Journal) {
+	if !st.saidWait {
+		fmt.Fprintf(st.warn, "Waiting for the switch to nestbox %s to end (%s).\n", j.To, j.Stage)
+	}
+	st.saidWait = true
+}
 
 func (st *state) procs() proc.Proc {
 	if st.cfg.Procs != nil {
@@ -22,7 +55,8 @@ func (st *state) procs() proc.Proc {
 
 // ending is this install as its end is waited for.
 func (st *state) ending() stopping.Install {
-	return stopping.Install{Layout: st.cfg.Layout, Service: st.cfg.Platform.Running, Procs: st.procs(), Limit: st.cfg.StopWait, Warn: st.warn}
+	return stopping.Install{Layout: st.cfg.Layout, Service: st.cfg.Platform.Running, Procs: st.procs(), Limit: st.cfg.StopWait, Warn: st.warn,
+		Removed: st.removal != nil, EndDriver: st.removal != nil && st.removal.Purge}
 }
 
 // keeperProcs reads which processes the keeper's state names; without a state
@@ -45,15 +79,16 @@ func (e *switchRuns) Error() string {
 // settle ends a switch of versions that was cut off, by the rules that a keeper
 // goes by when it starts, so that what follows finds the stored data whole and
 // of one version. One that another process drives is refused with a
-// *switchRuns. rerun says that this program is the version in place, whose
-// install has nothing else to do: a switch that nobody took, or that converts
-// nothing, is then given back to be gone on with. Otherwise it is ended, since
-// the caller's own takes its place.
+// *switchRuns. One that nobody drives is left for settleWait to a keeper that
+// runs; an uninstall gives up then. rerun says that this program is the version
+// in place, whose install has nothing else to do: a switch that nobody took, or
+// that converts nothing, is then given back to be gone on with. Otherwise it is
+// ended, since the caller's own takes its place.
 func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journal, err error) {
 	lay := st.cfg.Layout
 	j, err := switchlog.Read(lay.SwitchJournal())
 	if switchlog.ForNow(err) {
-		return nil, fmt.Errorf("nothing was changed: %w; make the file readable, then run the command again", err)
+		return nil, unreadForNow(err)
 	}
 	if err != nil {
 		// Damaged or of a later version: nothing can be settled by it. The
@@ -70,22 +105,25 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 	if !j.UnderWay() {
 		return nil, nil
 	}
-	keeper, err := stopping.KeeperRuns(lay)
-	if err != nil {
-		return nil, err
-	}
-	if keeper {
-		// A keeper that has just started takes it.
-		if j, err = st.untilTaken(ctx, j); err != nil {
+	if !st.driven(j) && j.Changed() {
+		keeper, err := stopping.KeeperRuns(st.cfg.Layout)
+		if err != nil {
 			return nil, err
 		}
-		if !j.UnderWay() {
-			return nil, nil
+		if keeper {
+			now, taken, err := st.untilTaken(ctx, j, settleWait)
+			if err != nil {
+				return nil, err
+			}
+			if !taken && st.removal != nil {
+				return nil, st.notSettled(j, "no keeper took it up within "+stopping.Seconds(settleWait))
+			}
+			if j = now; !j.UnderWay() {
+				return nil, nil
+			}
 		}
 	}
-	// A journal that names this process is one of an earlier process with this
-	// pid.
-	if j.DrivenBy(st.procs(), switchlog.Self(st.procs())) == switchlog.Running {
+	if st.driven(j) {
 		runs := &switchRuns{j}
 		return nil, &SwitchError{From: j.From, To: st.cfg.Version, Stage: switchlog.StageCheck, Code: switchlog.CodeRunning,
 			Reason: runs.Error(), Runs: st.runs(), err: runs}
@@ -145,6 +183,12 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 	return nil, st.record(j)
 }
 
+// driven says whether another process that still runs drives j. A journal that
+// names this process is one of an earlier process with this pid.
+func (st *state) driven(j *switchlog.Journal) bool {
+	return j.DrivenBy(st.procs(), switchlog.Self(st.procs())) == switchlog.Running
+}
+
 func (st *state) leaveToKeeper(j *switchlog.Journal) error {
 	j.Driver = nil
 	st.pending = j.ID
@@ -152,12 +196,22 @@ func (st *state) leaveToKeeper(j *switchlog.Journal) error {
 }
 
 // settleData stops what of this install runs and puts the copy of the switch j
-// back. It says whether the system service was stopped.
+// back. It says whether the system service was stopped. Where that fails for an
+// uninstall, which then ends, what it stopped runs again: a keeper that reads
+// the journal tries it too.
 func (st *state) settleData(ctx context.Context, j *switchlog.Journal) (stopped bool, err error) {
 	if st.cfg.insideService() {
 		return false, fmt.Errorf("a switch to nestbox %s was cut off and the stored data has to be put back, which stops this session; "+
 			"run nestbox install in a terminal", j.To)
 	}
+	defer func() {
+		if err == nil || !stopped || st.removal == nil || !readsJournal(st.standing().version) {
+			return
+		}
+		if serr := st.startUp(ctx); serr != nil {
+			err = fmt.Errorf("%w; the system service could not be started again: %v", err, serr)
+		}
+	}()
 	if stopped, err = st.stopService(ctx); err != nil {
 		return stopped, fmt.Errorf("stopping nestbox to put the stored data back: %w", err)
 	}
@@ -238,24 +292,71 @@ func (st *state) finish(ctx context.Context, j *switchlog.Journal, loaded bool) 
 
 // settleBeforeRemoval waits for a switch that runs, but not for one that only
 // waits for idle folders, which ends with the services, and settles one that
-// was cut off: the data that stays is of one version.
-func (st *state) settleBeforeRemoval(ctx context.Context) error {
-	told := false
+// was cut off: the data that stays is of one version. changed says that one
+// ended or was settled, after which the records can be others than before. The
+// wait has an end: then, and where it cannot be settled, the error is an
+// ErrNotSettled.
+func (st *state) settleBeforeRemoval(ctx context.Context) (changed bool, err error) {
+	clk := st.cfg.Clock
+	at, since := "", clk.Now()
 	for {
+		j, _ := switchlog.Read(st.cfg.Layout.SwitchJournal())
 		_, err := st.settle(ctx, false)
 		var runs *switchRuns
-		if !errors.As(err, &runs) {
-			return err
+		switch {
+		case errors.As(err, &runs):
+		case err != nil && j.UnderWay() && ctx.Err() == nil && !switchlog.ForNow(err) && !errors.Is(err, ErrNotSettled):
+			return changed, st.notSettled(j, err.Error())
+		case err != nil:
+			return changed, err
+		default:
+			now, _ := switchlog.Read(st.cfg.Layout.SwitchJournal())
+			return changed || !sameState(now, j), nil
 		}
-		if w := runs.j.WaitingFor; w != nil && w.What == "idle" {
-			return nil
+		if runs.j.WaitsIdle() {
+			return changed, nil
 		}
-		if !told {
-			fmt.Fprintf(st.warn, "Waiting for the switch to nestbox %s to end (%s).\n", runs.j.To, runs.j.Stage)
-			told = true
+		st.sayWait(runs.j)
+		changed = true
+		if now := runs.j.ID + " " + runs.j.Stage; now != at {
+			at, since = now, clk.Now()
 		}
-		if err := clock.Sleep(ctx, st.cfg.Clock, followPoll); err != nil {
-			return err
+		if clk.Now().Sub(since) >= stageWait {
+			return changed, st.notSettled(runs.j, "it did not get on within "+stopping.Seconds(stageWait))
+		}
+		if err := clock.Sleep(ctx, clk, followPoll); err != nil {
+			return changed, err
+		}
+	}
+}
+
+// waitBeforePurge waits for the end of a switch that is at work on the stored
+// data, at most settleWait from since on: that data goes too, and a switch that
+// never ends, or a journal that cannot be read, must not keep nestbox on the
+// host. The error then says so. A switch that was cut off is not settled where
+// no keeper runs that will do it.
+func (st *state) waitBeforePurge(ctx context.Context, since time.Time) (changed bool, err error) {
+	clk := st.cfg.Clock
+	for {
+		j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+		if switchlog.ForNow(err) {
+			return changed, err
+		}
+		if err != nil || !j.Begun() || j.WaitsIdle() {
+			return changed, nil
+		}
+		if !st.driven(j) {
+			if keeper, err := stopping.KeeperRuns(st.cfg.Layout); err != nil || !keeper {
+				return changed, nil
+			}
+		}
+		st.sayWait(j)
+		changed = true
+		if clk.Now().Sub(since) >= settleWait {
+			return changed, st.notSettled(j, "it did not end within "+stopping.Seconds(settleWait))
+		}
+		if err := clock.Sleep(ctx, clk, followPoll); err != nil {
+			return changed, err
 		}
 	}
 }
