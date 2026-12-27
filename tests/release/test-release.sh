@@ -239,7 +239,8 @@ chk="sh scripts/check-release.sh"
 head=$(git rev-parse HEAD)
 expect_ok "check-release.sh accepts the build" $chk "$out" 1.2.3 "$head"
 # Beside an installed nestbox, version tells of its switch too: one that goes on,
-# one that nothing drives and one that returned.
+# one that nothing drives, one that returned, and in a line of its own what one to
+# this version could not keep.
 switches="$tmp/switches"
 switch() { # <name> <the journal's last members>
 	mkdir -p "$switches/$1/nestbox/state"
@@ -249,7 +250,14 @@ switch() { # <name> <the journal's last members>
 switch driven ',"driver":{"pid":1}'
 switch undriven ''
 switch returned ',"result":{"outcome":"returned","stage":"convert","code":"no_space","at":"2027-03-02T14:11:00Z"}'
-for h in driven undriven returned; do
+mkdir -p "$switches/done/nestbox/state" "$switches/done/nestbox/logs"
+printf '{"schema":1,"id":"sw-1","caller":"update","kind":"conversion","from":"1.2.2","to":"1.2.3","stage":"done","result":{"outcome":"done","stage":"done","at":"2027-03-02T14:11:00Z"}}\n' \
+	>"$switches/done/nestbox/state/switch.json"
+printf '{"v":1,"t":"2027-03-02T14:10:30.000Z","lvl":"info","comp":"switch","op":"switch.convert","msg":"not kept as it was","cid":"sw-1","what":"config/rules.toml","text":"config/rules.toml could not be read and stays as it is.","tell":true}\n' \
+	>"$switches/done/nestbox/logs/switch.jsonl"
+expect_ok "nestbox version prints more than a line on that host" sh -c \
+	"test \"\$(NESTBOX_DATA_HOME='$switches/done' '$out'/nestbox-$(uname -s | tr 'A-Z' 'a-z')-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') version | wc -l)\" -eq 2"
+for h in driven undriven returned done; do
 	expect_ok "check-release.sh accepts the build beside a switch that is $h" env NESTBOX_DATA_HOME="$switches/$h" $chk "$out" 1.2.3 "$head"
 done
 expect_fail "check-release.sh: the executables' former names" "the names nestbox_1.2.3_<os>_<arch> are missing" \

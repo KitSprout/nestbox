@@ -51,8 +51,9 @@ esac
 hostbin=$dir/nestbox-$os-$arch
 [ -x "$hostbin" ] || fail "no release executable for $os/$arch"
 printed=$("$hostbin" version) || fail "$hostbin version failed"
-# After the version it may say how a switch of an installed nestbox stands.
-case $printed in
+# After the version it may say how a switch of an installed nestbox stands, and
+# in further lines what that could not keep.
+case $(printf '%s\n' "$printed" | sed -n 1p) in
 "nestbox $version" | "nestbox $version "*) ;;
 *) fail "the host executable prints \"$printed\", not nestbox $version" ;;
 esac
