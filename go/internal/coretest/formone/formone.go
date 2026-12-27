@@ -28,7 +28,7 @@ const Version = "0.4.1"
 
 // Migrations is how far each module's tables were in that release.
 var Migrations = map[string]int{"events": 3, "core": 3, "changes": 2, "folders": 1, "sessions": 4, "claudever": 4,
-	"launch": 1, "selfupdate": 3, "online": 6, "login": 2, "usage": 2, "backup": 1, "blocked": 1, "inbox": 2, "reports": 1, "setup": 1}
+	"launch": 1, "selfupdate": 4, "online": 6, "login": 2, "usage": 2, "backup": 1, "blocked": 1, "inbox": 2, "reports": 1, "setup": 1}
 
 // Open makes the empty database of that release in lay, which has none, with
 // the tables that decls declare. The caller closes it.

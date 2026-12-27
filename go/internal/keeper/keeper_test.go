@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,8 +16,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -964,16 +967,64 @@ func TestDesiredStateStored(t *testing.T) {
 // outlives it (a new keeper would start a second service for the folder).
 func TestTheKeepersStopKillsWhatOutlivesItsShutdownGrace(t *testing.T) {
 	t.Parallel()
-	h := startHarness(t, newLayout(t))
+	l := newLayout(t)
+	h := startHarness(t, l)
 	h.hello()
-	stubborn := shSpec("a", "trap '' INT; while kill -0 $PPID 2>/dev/null; do sleep 1; done")
-	stubborn.StopGrace = ipc.Duration(time.Hour)
-	stubborn = stubborn.WithID()
+	stubborn, deaf := stubbornSpec(l, "a")
 	a := h.startAll("1", stubborn)[0]
+	eventually(t, "the trap", deaf)
 	h.stop()
+	h.wasKilled()
 	if alive(a) {
 		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
 		t.Fatal("a service that ignores SIGINT outlived the keeper's stop")
+	}
+}
+
+// stubbornSpec is a service that no SIGINT ends; deaf says that it is past the
+// moment in which one still would.
+func stubbornSpec(l layout.Layout, folder string) (sp ipc.LaunchSpec, deaf func() bool) {
+	file := filepath.Join(l.Home, folder+"-deaf")
+	sp = shSpec(folder, "trap '' INT; : > "+file+"; while kill -0 $PPID 2>/dev/null; do sleep 1; done")
+	sp.StopGrace = ipc.Duration(time.Hour)
+	return sp.WithID(), func() bool { _, err := os.Stat(file); return err == nil }
+}
+
+// wasKilled fails if everything ended within the shutdown grace.
+func (h *harness) wasKilled() {
+	h.t.Helper()
+	if len(h.findRecords("keeper.stop", func(r logx.Record) bool { return r.Code == "shutdown_grace_passed" })) == 0 {
+		h.t.Fatalf("nothing had to be killed; log:\n%s", h.logText())
+	}
+}
+
+// slowKill is the system's process table on a computer so busy that a kill
+// takes effect a moment after it was sent.
+type slowKill struct {
+	proc.Proc
+	clk clock.Clock
+}
+
+func (p slowKill) KillGroup(pgid int, sig syscall.Signal) error {
+	p.clk.AfterFunc(200*time.Millisecond, func() { _ = p.Proc.KillGroup(pgid, sig) })
+	return nil
+}
+
+// The keeper ends only once what it killed is gone: the next one, or the
+// program that takes this one's place, would find it still there.
+func TestTheKeepersStopWaitsForWhatItKilled(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	h := startHarnessWith(t, l, func(c *Config) { c.Procs = slowKill{proc.System(), clock.Real()} })
+	h.hello()
+	stubborn, deaf := stubbornSpec(l, "a")
+	a := h.startAll("1", stubborn)[0]
+	eventually(t, "the trap", deaf)
+	h.stop()
+	h.wasKilled()
+	if alive(a) {
+		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
+		t.Fatal("the keeper ended before the service it killed")
 	}
 }
 

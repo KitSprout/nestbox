@@ -16,6 +16,9 @@ const (
 	// switchLook is how often a keeper looks again at a switch that another
 	// process drives.
 	switchLook = time.Second
+	// switchAskerEnds is how long the command that asked for a switch from a
+	// session has to end before the services are stopped.
+	switchAskerEnds = time.Second
 	// switchLockTold is how long the lock on the data may be held before the log
 	// says that the keeper waits for it.
 	switchLockTold = 5 * time.Second

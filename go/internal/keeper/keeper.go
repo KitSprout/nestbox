@@ -812,30 +812,45 @@ func (k *keeper) endProcesses(warden bool) {
 		case <-done:
 			servicesDone, done = true, nil
 		case ev := <-k.events:
-			k.procsS[ev.Folder] = ev
-			if ev.State != ipc.StateRunning {
-				delete(k.st.Services, ev.Folder)
-			}
+			k.noteState(ev)
 		case err := <-k.wardenExit:
 			k.wardenExit, wardenRuns = nil, false
 			k.log.Info("warden.exit", "The warden exited.", "exit", exitErrText(err))
 		case <-grace.C():
-			k.log.Warn("keeper.stop", "shutdown_grace_passed", "Services or the warden still run after the shutdown grace; killing them.",
-				"services", len(k.st.Services), "warden", wardenRuns)
-			for _, r := range k.st.Services {
-				_ = k.procs.KillGroup(r.PGID, syscall.SIGKILL)
-			}
+			killed := k.groups.end(func(pgid int) { _ = k.procs.KillGroup(pgid, syscall.SIGKILL) })
+			k.log.Warn("keeper.stop", "shutdown_grace_passed", "Services or the warden still ran after the shutdown grace; killed them.",
+				"services", len(killed), "warden", wardenRuns)
 			if wardenRuns {
 				_ = k.wcmd.Process.Kill()
-				drain := k.os.NewTimer(groupGoneWait)
-				select {
-				case <-k.wardenExit:
-				case <-drain.C():
-				}
-				drain.Stop()
-				k.wardenExit = nil
 			}
-			servicesDone, wardenRuns = true, false
+			// A kill takes a moment. The keeper goes only once what it killed
+			// is gone and reaped, so neither a new keeper nor the program
+			// that takes its place in this process finds any of it.
+			drain := k.os.NewTimer(groupGoneWait)
+			defer drain.Stop()
+			for !servicesDone || wardenRuns {
+				select {
+				case <-done:
+					servicesDone, done = true, nil
+				case ev := <-k.events:
+					k.noteState(ev)
+				case <-k.wardenExit:
+					k.wardenExit, wardenRuns = nil, false
+				case <-drain.C():
+					if wardenRuns {
+						k.wardenExit = nil // no longer waited for
+					}
+					return
+				}
+			}
 		}
+	}
+}
+
+// noteState notes a service's state while the services end.
+func (k *keeper) noteState(ev ipc.ServiceProc) {
+	k.procsS[ev.Folder] = ev
+	if ev.State != ipc.StateRunning {
+		delete(k.st.Services, ev.Folder)
 	}
 }

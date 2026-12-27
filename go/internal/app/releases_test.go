@@ -112,10 +112,7 @@ func form1Location(t *testing.T) layout.Layout {
 func aheadLocation(t *testing.T) layout.Layout {
 	t.Helper()
 	lay := form1Location(t)
-	execRaw(t, lay, `ALTER TABLE selfupdate_state ADD COLUMN forced_by TEXT NOT NULL DEFAULT 'one'`,
-		`ALTER TABLE selfupdate_state ADD COLUMN switch_told TEXT NOT NULL DEFAULT 'one'`,
-		`ALTER TABLE selfupdate_state ADD COLUMN waiting TEXT NOT NULL DEFAULT 'one'`,
-		`UPDATE schema SET version = 99 WHERE module = 'selfupdate'`)
+	execRaw(t, lay, `UPDATE schema SET version = 99 WHERE module = 'selfupdate'`)
 	return lay
 }
 
@@ -383,16 +380,18 @@ func unnamed(t *testing.T, lay layout.Layout, decls []*decl.Decl, k keeps) []str
 }
 
 // keptRows are the rows of every table, of the columns that a conversion
-// leaves as they are.
-func keptRows(t *testing.T, lay layout.Layout, decls []*decl.Decl, k keeps) map[string][]string {
+// leaves as they are. had takes the columns looked at when it is empty, and
+// else says them: a column that the conversion adds is none that it keeps.
+func keptRows(t *testing.T, lay layout.Layout, decls []*decl.Decl, k keeps, had map[string]bool) map[string][]string {
 	t.Helper()
-	conv := converted(decls)
+	conv, first := converted(decls), len(had) == 0
 	db := openRaw(t, lay.DB())
 	out := map[string][]string{}
 	for table, cols := range columnsOf(t, db) {
 		var names []string
 		for _, c := range cols {
-			if name := table + "." + c.name; !conv[table] && !conv[name] && k.columns[name] {
+			if name := table + "." + c.name; !conv[table] && !conv[name] && k.columns[name] && (first || had[name]) {
+				had[name] = true
 				names = append(names, "quote("+c.name+")")
 			}
 		}
@@ -558,10 +557,11 @@ func TestEveryFormAReleaseStoredIsConvertedOrKept(t *testing.T) {
 			if out := unnamed(t, lay, decls, k); len(out) > 0 {
 				t.Fatalf("no converter and no line of keeps.txt names:\n%s", strings.Join(out, "\n"))
 			}
-			files, rows := filesOf(t, lay), keptRows(t, lay, decls, k)
+			had := map[string]bool{}
+			files, rows := filesOf(t, lay), keptRows(t, lay, decls, k, had)
 			convertData(t, newSwitching(lay))
 
-			if got := keptRows(t, lay, decls, k); !maps.EqualFunc(rows, got, slices.Equal[[]string]) {
+			if got := keptRows(t, lay, decls, k, had); !maps.EqualFunc(rows, got, slices.Equal[[]string]) {
 				for table := range rows {
 					if !slices.Equal(rows[table], got[table]) {
 						t.Errorf("%s:\n%q\nbecame\n%q", table, rows[table], got[table])

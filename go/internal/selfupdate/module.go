@@ -152,7 +152,10 @@ CREATE TABLE selfupdate_state (
 );`}, {Version: 2, SQL: `
 ALTER TABLE selfupdate_state ADD COLUMN forced_now INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE selfupdate_state ADD COLUMN forced_no_trial INTEGER NOT NULL DEFAULT 0;`}, {Version: 3, SQL: `
-ALTER TABLE selfupdate_state ADD COLUMN last_found TEXT NOT NULL DEFAULT '';`}}
+ALTER TABLE selfupdate_state ADD COLUMN last_found TEXT NOT NULL DEFAULT '';`}, {Version: 4, SQL: `
+ALTER TABLE selfupdate_state ADD COLUMN waiting TEXT NOT NULL DEFAULT '';
+ALTER TABLE selfupdate_state ADD COLUMN forced_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE selfupdate_state ADD COLUMN switch_told TEXT NOT NULL DEFAULT '';`}}
 
 // The states of a version in selfupdate_versions.
 const (
@@ -243,9 +246,7 @@ type Module struct {
 	// there is none; scale is WithTimerScale.
 	first *firstService
 	scale float64
-	// told is the switch whose end this warden told last; readsUsage says that
-	// a usage read runs.
-	told       string
+	// readsUsage says that a usage read runs.
 	readsUsage bool
 }
 
@@ -285,6 +286,8 @@ type state struct {
 	Forced string
 	// Opts are the options update now gave for Forced.
 	Opts coredecl.UpdateArgs
+	// Told is the switch, by its id, whose failure the user was told.
+	Told string
 }
 
 // New returns the module.
@@ -329,7 +332,7 @@ var limits = []decl.Limit{
 // Start loads the stored state and registers the module's parts.
 func (m *Module) Start(c core.Core) error {
 	m.c, m.started = c, c.Now()
-	m.first, m.told, m.readsUsage = nil, "", false
+	m.first, m.readsUsage = nil, false
 	if err := m.load(); err != nil {
 		return err
 	}
@@ -428,9 +431,9 @@ func (m *Module) load() error {
 		var lc, ls, fs, kw, ua int64
 		err := tx.QueryRow(`SELECT last_check_at, last_outcome, last_success_at, failing_since, warden_version,
 			updated_at, prev_warden, keeper_wait_since, previous_bin, forced,
-			forced_now, forced_no_trial, last_found FROM selfupdate_state WHERE id = 1`).
+			forced_now, forced_no_trial, last_found, switch_told FROM selfupdate_state WHERE id = 1`).
 			Scan(&lc, &m.st.Outcome, &ls, &fs, &m.st.WardenVersion, &ua, &m.st.PrevWarden, &kw, &m.st.PreviousBin, &m.st.Forced,
-				&m.st.Opts.Now, &m.st.Opts.NoTrial, &m.st.Found)
+				&m.st.Opts.Now, &m.st.Opts.NoTrial, &m.st.Found, &m.st.Told)
 		m.st.UpdatedAt = fromUnix(ua)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -459,15 +462,16 @@ func (m *Module) saveState() {
 	s := m.st
 	err := m.c.Tx(func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT INTO selfupdate_state (id, last_check_at, last_outcome, last_success_at, failing_since,
-			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced, forced_now, forced_no_trial, last_found)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			warden_version, updated_at, prev_warden, keeper_wait_since, previous_bin, forced, forced_now, forced_no_trial, last_found, switch_told)
+			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET last_check_at = excluded.last_check_at, last_outcome = excluded.last_outcome,
 			last_success_at = excluded.last_success_at, failing_since = excluded.failing_since,
 			warden_version = excluded.warden_version, updated_at = excluded.updated_at, prev_warden = excluded.prev_warden,
 			keeper_wait_since = excluded.keeper_wait_since, previous_bin = excluded.previous_bin, forced = excluded.forced,
-			forced_now = excluded.forced_now, forced_no_trial = excluded.forced_no_trial, last_found = excluded.last_found`,
+			forced_now = excluded.forced_now, forced_no_trial = excluded.forced_no_trial, last_found = excluded.last_found,
+			switch_told = excluded.switch_told`,
 			unix(s.LastCheck), s.Outcome, unix(s.LastSuccess), unix(s.FailingSince), s.WardenVersion, unix(s.UpdatedAt), s.PrevWarden,
-			unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial, s.Found)
+			unix(s.KeeperWaitSince), s.PreviousBin, s.Forced, s.Opts.Now, s.Opts.NoTrial, s.Found, s.Told)
 		return err
 	})
 	if err != nil {
