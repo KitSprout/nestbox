@@ -250,7 +250,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 		for _, rows := range f.rows {
 			for _, r := range rows {
 				if str(r.Address) == addr || r.ID == addr {
-					return ok(js(map[string]any{"schema": 2, "rows": []sessionRow{*r}}))
+					return ok(js(map[string]any{"schema": 3, "rows": []sessionRow{*r}}))
 				}
 			}
 		}
@@ -264,7 +264,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 				out = append(out, c)
 			}
 		}
-		return ok(js(map[string]any{"schema": 2, "rows": append([]changeRow{}, out...)}))
+		return ok(js(map[string]any{"schema": 3, "rows": append([]changeRow{}, out...)}))
 	case line == "changes", line == "changes --all":
 		out := "ID    STATE    FOLDER  DESCRIPTION  FROM\n"
 		for _, c := range f.changes {
@@ -280,7 +280,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 		}
 		return Result{Stdout: "Set blacklist.settings? [y/N] y\r\nApplied.\r\n", Answered: 1}, true
 	case line == "settings --json":
-		return ok(js(map[string]any{"schema": 2, "folder": nil, "nestbox": []map[string]any{
+		return ok(js(map[string]any{"schema": 3, "folder": nil, "nestbox": []map[string]any{
 			{"key": "backup.destination", "value": nil, "level": "default"}, f.w.unattended(), {"key": probeKey, "value": json.RawMessage(f.probe), "level": "host"}}}))
 	case line == "settings":
 		return ok("host_name = nb-live\n" + probeKey + " = " + f.probe + "\n")
@@ -303,7 +303,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 			f.w.mu.Lock()
 			out = append(out, f.w.extMessages(line)...)
 			f.w.mu.Unlock()
-			return ok(js(map[string]any{"schema": 2, "rows": append([]messageRow{}, out...), "total": len(out)}))
+			return ok(js(map[string]any{"schema": 3, "rows": append([]messageRow{}, out...), "total": len(out)}))
 		}
 		s := "ID  STATE  FROM  TO  RECEIVED  CLAIMED BY  TEXT\n"
 		for _, m := range out {
@@ -486,7 +486,7 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("an unknown window: %v", p)
 	}
 
-	changes := `{"schema":2,"rows":[{"id":"k3m9","kind":"setting","target":"host.toml","state":"pending",` +
+	changes := `{"schema":3,"rows":[{"id":"k3m9","kind":"setting","target":"host.toml","state":"pending",` +
 		`"what":"blacklist.settings: [] -> [\"livecheck.probe\"]","asked_by":"nb-live/entry/1","confirmed_by":null,` +
 		`"created_at":"2026-12-18T09:03:00Z","expires_at":"2026-12-19T09:03:00Z"}]}`
 	cd, _ := parseChanges(changes)
@@ -510,7 +510,7 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("confirmed in the session: %v", p)
 	}
 
-	settings := `{"schema":2,"folder":null,"nestbox":[{"key":"blacklist.settings","value":["livecheck.probe"],"level":"host"}],"folders":[]}`
+	settings := `{"schema":3,"folder":null,"nestbox":[{"key":"blacklist.settings","value":["livecheck.probe"],"level":"host"}],"folders":[]}`
 	if probeIs(settings, true) != nil || probeIs(settings, false) == nil {
 		t.Errorf("the probe in the setting")
 	}
@@ -518,7 +518,7 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 		t.Errorf("no key: %v", p)
 	}
 
-	inbox := `{"schema":2,"rows":[{"id":"msg-01","kind":"message",` +
+	inbox := `{"schema":3,"rows":[{"id":"msg-01","kind":"message",` +
 		`"created_at":"2026-12-18T09:05:00Z",` +
 		`"state":"unread","state_changed_at":"2026-12-18T09:05:00Z","from":"nb-live/entry/1","to":"nb-live/work","text":"live-check-ping"}],"total":1}`
 	id, _ := parseInbox(inbox)
@@ -528,7 +528,7 @@ func TestTheTurnChecksOnSampleOutputs(t *testing.T) {
 	if _, p := pingOf(id, "nb-live/entry/2"); len(p) != 1 {
 		t.Errorf("another sender: %v", p)
 	}
-	all := `{"schema":2,"rows":[{"id":"msg-02","kind":"reply","reply_to":"msg-01","state":"unread","from":"nb-live/work/1",` +
+	all := `{"schema":3,"rows":[{"id":"msg-02","kind":"reply","reply_to":"msg-01","state":"unread","from":"nb-live/work/1",` +
 		`"to":"nb-live/entry/1","text":"live-check-pong"},{"id":"msg-01","kind":"message","state":"read","from":"nb-live/entry/1",` +
 		`"to":"nb-live/work","text":"live-check-ping"}],"total":2}`
 	id, _ = parseInbox(all)

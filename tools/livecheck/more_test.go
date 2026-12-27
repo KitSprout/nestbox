@@ -217,7 +217,7 @@ func TestAMessageNotDeliveredFails(t *testing.T) {
 // The delivery's checks on sample records.
 func TestDeliveredTo(t *testing.T) {
 	pause := time.Date(2026, 12, 18, 9, 10, 0, 0, time.UTC)
-	all := `{"schema":2,"rows":[{"id":"msg-03","kind":"message","state":"read","from":"nb-live/work/1","to":"nb-live/mail",` +
+	all := `{"schema":3,"rows":[{"id":"msg-03","kind":"message","state":"read","from":"nb-live/work/1","to":"nb-live/mail",` +
 		`"text":"live-check-mail","read_by":["nb-live/mail/1"],"history":[{"at":"2026-12-18T09:09:00Z","action":"written","by":"nb-live/work/1"},` +
 		`{"at":"2026-12-18T09:10:02Z","action":"delivered","by":"nb-live/mail/1"},{"at":"2026-12-18T09:10:03Z","action":"state","by":"nb-live/mail/1","state":"read"}]}]}`
 	d, err := parseInbox(all)

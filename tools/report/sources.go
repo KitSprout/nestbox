@@ -39,8 +39,9 @@ type sources struct {
 	useGaps []string
 }
 
-// answerForm is the form of nestbox's answers in JSON that this tool reads.
-const answerForm = 2
+// answerForm is the form of nestbox's answers in JSON that this tool reads. The
+// one before has the same names for all that it reads, so it is taken too.
+const answerForm = 3
 
 type hostStatus struct {
 	Schema  int    `json:"schema"`
@@ -245,7 +246,7 @@ func askStatus(ctx context.Context, exe string) (*hostStatus, error) {
 	if err := json.Unmarshal(b, &form); err != nil {
 		return nil, err
 	}
-	if form.Schema != answerForm {
+	if form.Schema != answerForm && form.Schema != answerForm-1 {
 		return nil, fmt.Errorf("the installed nestbox answers in form %d, and this tool reads form %d", form.Schema, answerForm)
 	}
 	s := new(hostStatus)

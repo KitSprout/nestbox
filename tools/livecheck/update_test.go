@@ -161,7 +161,7 @@ func (u *updateFake) run(w *world, c Cmd) Result {
 	}
 	if line == "folders history --json" {
 		rows := []any{map[string]any{"day": "2027-01-15", "folder": entryName}}
-		return asJSON(w.t, map[string]any{"schema": 2, map[bool]string{true: "days", false: "rows"}[version == u.oldV]: rows})
+		return asJSON(w.t, map[string]any{"schema": 3, map[bool]string{true: "days", false: "rows"}[version == u.oldV]: rows})
 	}
 	if version != u.oldV {
 		r := w.play(c)
