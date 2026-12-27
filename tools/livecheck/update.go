@@ -375,11 +375,13 @@ type keeperState struct {
 	} `json:"keeper_trial"`
 }
 
-// serviceProcs are the running services by name: a list in the present form,
-// an object in that of versions before 0.5.0.
+// serviceProcs are the running services of the entry and the folders by their
+// short names: a list in the present form, where an extension's service can have
+// a folder's name, an object in that of versions before 0.5.0.
 type serviceProcs map[string]serviceProc
 
 type serviceProc struct {
+	Kind string `json:"kind"`
 	Name string `json:"name"`
 	PID  int    `json:"pid"`
 }
@@ -391,7 +393,9 @@ func (s *serviceProcs) UnmarshalJSON(b []byte) error {
 	}
 	*s = serviceProcs{}
 	for _, p := range list {
-		(*s)[p.Name] = p
+		if p.Kind == "entry" || p.Kind == "folder" {
+			(*s)[p.Name] = p
+		}
 	}
 	return nil
 }

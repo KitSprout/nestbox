@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"nestbox/internal/claudetext"
 )
 
 // pluginTimeout bounds one `claude plugin` command: adding a marketplace from
@@ -19,9 +21,9 @@ func (c *CLI) Plugin(ctx context.Context, args ...string) error {
 		return err
 	}
 	if res.code != 0 {
-		why := firstLine(res.stderr)
+		why := claudetext.FirstLine(res.stderr)
 		if why == "" {
-			why = firstLine(res.stdout)
+			why = claudetext.FirstLine(res.stdout)
 		}
 		return fmt.Errorf("claude plugin %s exited %d: %s", strings.Join(args, " "), res.code, why)
 	}

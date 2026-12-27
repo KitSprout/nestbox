@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/textfmt"
 )
@@ -108,6 +109,10 @@ func (c socketClient) dialError(err error) error {
 			Message: "The warden's socket belongs to another user.",
 			Where:   "Run nestbox as the user who installed it."}
 	case errors.Is(err, api.ErrNoWarden):
+		if away := fsx.AwayDir(c.lay); away != nil {
+			return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
+				Message: "The nestbox warden is not running: " + away.Error() + ".", Where: "Bring that place back; nestbox then starts by itself."}
+		}
 		if _, serr := os.Stat(c.lay.Data); serr != nil {
 			return &api.Error{Code: console.CodeNotInstalled, Exit: api.ExitWardenDown,
 				Message: "nestbox is not installed on this host.", Where: "Run 'nestbox install' to install it."}

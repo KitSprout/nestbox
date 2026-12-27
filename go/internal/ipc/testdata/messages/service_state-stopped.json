@@ -1,0 +1,14 @@
+{
+  "v": 2,
+  "type": "service_state",
+  "service": {
+    "kind": "entry",
+    "name": "entry",
+    "state": "stopped",
+    "signal": "interrupt",
+    "restarts": 0,
+    "since": "2027-03-02T14:10:07Z",
+    "spec_id": "1f0e",
+    "asked": true
+  }
+}

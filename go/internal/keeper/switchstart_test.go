@@ -61,15 +61,15 @@ func TestTheNewVersionTakesOverFromAnOlderKeeper(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Its own file from an earlier time counts for nothing.
-	writeState(t, l, State{Desired: Desired{Disabled: []string{"stale"}}})
+	writeState(t, l, State{Desired: Desired{Disabled: []ipc.Service{ipc.Folder("stale")}}})
 
 	h, _ := switchKeeper(t, l, to, exe)
 	m := h.keeperHello()
-	if m.Version != to || m.KnownGoodWarden != "0.4.1" || m.KeeperTrial != nil || len(m.Specs) != 1 || m.Specs[0].Folder != "web" {
+	if m.Version != to || m.KnownGoodWarden != "0.4.1" || m.KeeperTrial != nil || len(m.Specs) != 1 || m.Specs[0].Name != "web" {
 		t.Fatalf("the keeper's hello: %+v", m)
 	}
 	st := readState(t, l)
-	if !slices.Equal(st.Desired.Disabled, []string{"api"}) || st.Desired.Holds[0].Folder != "ext:notes" || len(st.PendingRecords) != 1 {
+	if !slices.Equal(st.Desired.Disabled, []ipc.Service{ipc.Folder("api")}) || st.Desired.Holds[0].Name != "docs" || len(st.PendingRecords) != 1 {
 		t.Errorf("the state taken over: %+v", st)
 	}
 	if badOf(st) != nil || st.KeeperTrial != nil || knownGood(st).Exe != resolved(t, exe) {
@@ -237,7 +237,7 @@ func TestAWayBackThatIsHeldUp(t *testing.T) {
 	if c.journal.Result != nil || c.journal.Trial == nil || len(c.journal.Trial.Failures) != 1 {
 		t.Fatalf("the journal at the way back: %+v, %+v", c.journal, c.journal.Trial)
 	}
-	if sp := c.state.Desired.Specs; len(sp) != 1 || sp[0].Folder != "a" {
+	if sp := c.state.Desired.Specs; len(sp) != 1 || sp[0].Name != "a" {
 		t.Errorf("the state at the way back: %+v", sp)
 	}
 
@@ -265,6 +265,68 @@ func TestAWayBackThatIsHeldUp(t *testing.T) {
 	wantData(t, l, dataBefore)
 	if got := badOf(readState(t, l)); !slices.Equal(got, []string{switchTo}) {
 		t.Errorf("listed bad: %v", got)
+	}
+}
+
+// A backup set on a volume that is away is not one that was put back: the switch has
+// no end and no warden starts before the volume is there again, while the services
+// run.
+func TestAWayBackWithoutTheVolumeOfTheSet(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{switchlog.StageConvert, switchlog.StageStart} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			l := switchHost(t)
+			volume := filepath.Join(l.Home, "volume")
+			if err := errors.Join(os.MkdirAll(filepath.Join(volume, "backups"), 0o700), os.MkdirAll(filepath.Dir(l.DBBackups()), 0o700),
+				os.Symlink(filepath.Join(volume, "backups"), l.DBBackups())); err != nil {
+				t.Fatal(err)
+			}
+			converted(t, l)
+			writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+			gone := func(there bool) {
+				t.Helper()
+				from, to := volume, volume+".away"
+				if there {
+					from, to = to, from
+				}
+				if err := os.Rename(from, to); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if stage == switchlog.StageStart { // it goes away under the new version's keeper
+				writeJournal(t, l, aSwitch(handedOver))
+				h, execs := nextKeeper(t, l)
+				h.keeperHello()
+				h.helloTo()
+				gone(false)
+				h.endWarden()
+				if c := h.waitExec(execs, ownExe(t)); c.journal.Result != nil {
+					t.Fatalf("a result without the volume: %+v", c.journal.Result)
+				}
+			} else {
+				writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.Stage, j.Driver = stage, goneDriver() }))
+				gone(false)
+			}
+			h, _ := switchKeeper(t, l, harnessVersion, "")
+			h.waitRecords("switch.put_back", 2) // tried at once, and after a wait
+			h.waitWaiters(2, "the next try and the desired state")
+			h.clk.Advance(keeperWardenWait)
+			h.waitRecord("service.start", nil)
+			h.noWarden("without the volume of the set")
+			if r := readJournal(t, l).Result; r != nil {
+				t.Errorf("a result was written without the volume: %+v", r)
+			}
+			wantData(t, l, dataConverted())
+			gone(true)
+			h.untilResult()
+			if r := readJournal(t, l).Result; r.Outcome != switchlog.OutcomeReturned || r.Stage != stage {
+				t.Errorf("the result: %+v", r)
+			}
+			h.hello()
+			wantData(t, l, dataBefore)
+			setThere(t, l, setName, false)
+		})
 	}
 }
 
@@ -386,14 +448,14 @@ func TestAnInstallCutOffInItsStart(t *testing.T) {
 	if err := putFile(l.KeeperState(), olderState); err != nil {
 		t.Fatal(err)
 	}
-	writeState(t, l, State{Desired: Desired{Disabled: []string{"mine"}}})
+	writeState(t, l, State{Desired: Desired{Disabled: []ipc.Service{ipc.Folder("mine")}}})
 	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) {
 		byInstall(j)
 		j.From, j.Stage, j.Driver, j.Trial = "0.4.1", switchlog.StageStart, goneDriver(), &switchlog.Trial{Attempts: 1}
 	}))
 	h, _ := nextKeeper(t, l)
 	h.keeperHello()
-	if st := readState(t, l); !slices.Equal(st.Desired.Disabled, []string{"mine"}) {
+	if st := readState(t, l); !slices.Equal(st.Desired.Disabled, []ipc.Service{ipc.Folder("mine")}) {
 		t.Errorf("the state: %+v", st.Desired)
 	}
 	h.sayHello("warden", switchTo)
@@ -1043,7 +1105,7 @@ func TestTheStateIsOpenedAgainOnceTheJournalCanBeRead(t *testing.T) {
 	if err := putFile(l.KeeperState(), olderState); err != nil {
 		t.Fatal(err)
 	}
-	writeState(t, l, State{Desired: Desired{Disabled: []string{"stale"}}})
+	writeState(t, l, State{Desired: Desired{Disabled: []ipc.Service{ipc.Folder("stale")}}})
 	unreadable(t, l)
 	h, _ := nextKeeper(t, l)
 	h.waitRecords("switch.journal", 2) // the first try again comes at once
@@ -1054,7 +1116,7 @@ func TestTheStateIsOpenedAgainOnceTheJournalCanBeRead(t *testing.T) {
 	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { handedOver(j); j.From = "0.4.1" }))
 	h.clk.Advance(h.retry(1))
 	h.keeperHello()
-	if st := readState(t, l); !slices.Equal(st.Desired.Disabled, []string{"api"}) {
+	if st := readState(t, l); !slices.Equal(st.Desired.Disabled, []ipc.Service{ipc.Folder("api")}) {
 		t.Errorf("the state: %+v", st.Desired)
 	}
 }
@@ -1071,8 +1133,8 @@ func TestNoServiceIsLeftWhereADamagedJournalSendsTheProcessBack(t *testing.T) {
 	h.waitRecords("switch.journal", 2)
 	h.waitWaiters(2, "the next try and the desired state")
 	h.clk.Advance(keeperWardenWait)
-	eventually(t, "the service", func() bool { st, _ := loadState(l.KeeperFile()); return st.Services["a"].PID != 0 })
-	a := readState(t, l).Services["a"]
+	eventually(t, "the service", func() bool { st, _ := loadState(l.KeeperFile()); return st.Services[ipc.Folder("a")].PID != 0 })
+	a := readState(t, l).Services[ipc.Folder("a")]
 	if err := errors.Join(os.Remove(l.SwitchJournal()), putFile(l.SwitchJournal(), "{")); err != nil {
 		t.Fatal(err)
 	}

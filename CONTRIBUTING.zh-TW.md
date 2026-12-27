@@ -33,10 +33,11 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 | --- | --- |
 | `scripts/`（發行與安裝腳本） | `sh tests/release/test-release.sh` 與 `sh tests/release/test-install.sh` |
 | `site/`，或 `docs/commands.md`、`events.md`、`settings.md`、`mcp.md` 的格式 | `python3 tests/site/test_site.py`；照 [docs/development.md](docs/development.md#the-product-page) 建置，打開兩種語言的頁面 |
-| 資料夾的信任記在哪裡（`go/internal/claudecli/trust.go`、`go/internal/fsx/trustkey.go`），或有新的 Claude Code 版本 | `cd go && NESTBOX_REAL_CLAUDE=<claude 的完整路徑> go test -count=1 ./internal/claudecli -run RealClaude`；多個路徑以冒號分隔；它用自己的家目錄，不需要登入 |
+| 資料夾的信任記在哪裡（`go/internal/claudecli/trust.go`、`go/internal/claudetext/trust.go`、`go/internal/fsx/trustkey.go`），或有新的 Claude Code 版本 | `cd go && NESTBOX_REAL_CLAUDE=<claude 的完整路徑> go test -count=1 ./internal/claudecli -run RealClaude`；多個路徑以冒號分隔；它用自己的家目錄，不需要登入 |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
 | `tools/report/` | `cd tools/report && go test ./...` |
+| `.github/workflows/rerun-unstarted.yml` | `sh tests/ci/test-rerun.sh` |
 | `examples/extensions/` | 在 `notes/` 和 `jobs/` 跑 `sh tests/test.sh`；在 `post-report/` 跑 `python3 tests/test_post_report.py`；在 `sample/` 跑 `uv run python -m unittest discover tests`，沒有 uv 時跑 `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
 
 `tools/livecheck/` 也是在 Mac 上對真正的 Claude Code 與 launchd 做的實機檢查，手動執行；送 pull request 不需要它。`cd tools/perf && go run .` 約一分鐘比較程式與上一次發行的
@@ -47,7 +48,7 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 每個合併進 `main` 或 `feat/<版本>` 分支的 pull request，與每次推送到 `main`：在 Linux 上跑 gate 的 `build`、`imports`、`time`、`definitions`、
 `logging`、`text` 步驟、gate、`tools/perf/` 與 `tools/report/` 自己的測試、網站建置的測試；在 Linux 上跑開啟 race 的單元測試、整合層、livecheck 自己的測試，以及 extension 範例的測試，合併進 `main` 的 pull request 與推送到 `main` 時也在 macOS 上跑；發行與安裝腳本的測試在 Linux 上跑；改動的檔案若全是根目錄文件（README、CONTRIBUTING、SECURITY、LICENSE）、`brand/` 或 `site/` 底下的檔案、
 或 pull request 範本，這幾項測試就略過。
-gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機設定的；Linux 容器那一輪留給 gate。`govulncheck` 每週檢查一次程式的
+gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機設定的；Linux 容器那一輪留給 gate。GitHub 沒有機器可用而未啟動的 macOS 工作會自動重跑，連同第一次最多三次。`govulncheck` 每週檢查一次程式的
 模組。
 
 ## 變更要一起更新什麼

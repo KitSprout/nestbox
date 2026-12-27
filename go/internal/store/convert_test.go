@@ -605,11 +605,12 @@ func TestSettingsWrittenBeforeTheFirstInstallStopNothing(t *testing.T) {
 	}
 }
 
-// A folder may have a name that means something in SQLite's address of a file:
-// the data location, or the one that the database's link leads to.
+// A folder may have a name that means something in SQLite's address of a file, or
+// in a pattern of names: the data location, or the one that the database's link
+// leads to.
 func TestAFolderOfAnyNameHoldsTheDatabase(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"Disk #1", "what?", "100%41", "a b"} {
+	for _, name := range []string{"Disk #1", "what?", "100%41", "a b", "Disk [1]"} {
 		for _, linked := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, linked %v", name, linked), func(t *testing.T) {
 				t.Parallel()

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/core"
 	"nestbox/internal/folders"
 )
 
@@ -43,6 +44,25 @@ func TestEachRefusedFolderIsRefusedWithItsReason(t *testing.T) {
 	}
 	if n := len(w.h.EventsOf("change_refused")); n != 0 {
 		t.Errorf("%d refusals of a person's own request were recorded, want none", n)
+	}
+}
+
+// macOS takes a letter with an accent for the same name in both ways of writing
+// it: as one character, and as the letter with the accent behind it.
+func TestAFolderSpelledInAnotherWayIsListedOnce(t *testing.T) {
+	w := newWorld(t)
+	short := w.add(w.dir("cafe\u0301"), "")
+	other := filepath.Join(w.projects, "caf\u00e9")
+	if _, err := os.Stat(other); err != nil {
+		t.Skip("the file system tells the two apart")
+	}
+	if _, r := w.propose(folders.OpAdd, folders.AddArgs{Path: other}); w.errCode(r) != "already_listed" {
+		t.Errorf("listed twice: %+v", r)
+	}
+	for _, at := range []string{other, filepath.Join(w.projects, "cafe\u0301")} {
+		if got := core.FolderAt(w.c, at); got != short {
+			t.Errorf("%q is taken for the folder %q", at, got)
+		}
 	}
 }
 

@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fsx"
 	"nestbox/internal/keeper"
+	"nestbox/internal/layout"
 	"nestbox/internal/setup"
 	"nestbox/internal/setup/socket"
 	"nestbox/internal/store"
@@ -52,6 +53,7 @@ type older struct {
 	sys              *sysManager
 	records, session string
 	at               string         // the file that steers the steps of a switch
+	before           string         // the program of the version before
 	pids             map[string]int // the services by folder, as they ran at the last look
 	seen             map[int]bool   // every service started until then
 	folders          []string
@@ -61,8 +63,16 @@ const hostSettings = "schema = 2\n# my host\nhost_name = \"studio\"   # as on th
 
 func newOlder(t *testing.T, folders ...string) *older {
 	t.Helper()
+	return olderOf(t, versioned[oldVersion], nil, folders...)
+}
+
+// olderOf is newOlder with before as the program of the version before. plant, when
+// set, changes the stored data of install, which nothing has read yet.
+func olderOf(t *testing.T, before string, plant func(lay layout.Layout), folders ...string) *older {
+	t.Helper()
 	m, records, exe := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}})
-	o := &older{host: m, records: records, session: filepath.Join(m.home, "session"), at: filepath.Join(m.home, "at"), folders: folders}
+	o := &older{host: m, records: records, session: filepath.Join(m.home, "session"), at: filepath.Join(m.home, "at"),
+		before: before, folders: folders}
 	m.extraEnv = []string{"NESTBOX_TEST_KEEPER_TIMER_SCALE=" + switchKeeperScale, "NESTBOX_TEST_WARDEN_TIMER_SCALE=" + switchWardenScale,
 		"NESTBOX_TEST_SWITCH_AT=" + o.at}
 	m.cmdEnv = []string{"NESTBOX_TEST_SWITCH_AT=" + o.at}
@@ -95,6 +105,9 @@ func newOlder(t *testing.T, folders ...string) *older {
 	db.Close()
 	under.plantVerifiedClaude(t, m.home, exe)
 	o.refusable(t, exe)
+	if plant != nil {
+		plant(lay)
+	}
 	m.p = program{exe: bin}
 	if r := o.version(oldVersion).command("install"); r.code != 0 {
 		t.Fatalf("installing the version before: %s\n%s", r, m.systemServiceOutput())
@@ -128,7 +141,11 @@ func (o *older) refuse() string { return filepath.Join(o.home, "refuse") }
 // version is the same host for commands of the numbered build v, run from the
 // file it was downloaded to.
 func (o *older) version(v string) *host {
-	c := &host{t: o.t, p: program{exe: versioned[v]}, home: o.home, cmdEnv: o.cmdEnv, termDelay: o.termDelay, termEnv: []string{"COLUMNS=200"}}
+	exe := versioned[v]
+	if v == oldVersion {
+		exe = o.before
+	}
+	c := &host{t: o.t, p: program{exe: exe}, home: o.home, cmdEnv: o.cmdEnv, termDelay: o.termDelay, termEnv: []string{"COLUMNS=200"}}
 	return c
 }
 
@@ -229,7 +246,39 @@ func (o *older) plantFormOne() {
 	if err != nil {
 		o.t.Fatal(err)
 	}
-	b, err := json.Marshal(st)
+	// That version names the entry and the folders by one text and has no other
+	// service.
+	specs, off, holds, services := []map[string]any{}, []string{}, []map[string]string{}, map[string]keeper.ProcRef{}
+	for _, sp := range st.Desired.Specs {
+		if short, ok := sp.Folder(); ok {
+			b, err := json.Marshal(sp)
+			spec := map[string]any{}
+			if err := errors.Join(err, json.Unmarshal(b, &spec)); err != nil {
+				o.t.Fatal(err)
+			}
+			delete(spec, "kind")
+			delete(spec, "name")
+			spec["folder"] = short
+			specs = append(specs, spec)
+		}
+	}
+	for _, svc := range st.Desired.Disabled {
+		if short, ok := svc.Folder(); ok {
+			off = append(off, short)
+		}
+	}
+	for _, h := range st.Desired.Holds {
+		if short, ok := h.Folder(); ok {
+			holds = append(holds, map[string]string{"folder": short, "module": h.Module, "reason": h.Reason})
+		}
+	}
+	for svc, r := range st.Services {
+		if short, ok := svc.Folder(); ok {
+			services[short] = r
+		}
+	}
+	b, err := json.Marshal(map[string]any{"schema": 1, "desired": map[string]any{"specs": specs, "disabled": off, "holds": holds},
+		"warden": st.Warden, "services": services, "pending_records": st.PendingRecords, "warden_versions": st.WardenVersions})
 	if err != nil {
 		o.t.Fatal(err)
 	}
@@ -242,8 +291,13 @@ func (o *older) plantFormOne() {
 // what a return has to give back byte for byte.
 func (o *older) stored() map[string]string {
 	o.t.Helper()
+	return storedIn(o.t, o.p.layout(o.home).Data)
+}
+
+func storedIn(t *testing.T, data string) map[string]string {
+	t.Helper()
 	out := map[string]string{}
-	lay := o.p.layout(o.home)
+	lay := layout.Layout{Data: data}
 	for _, dir := range []string{"config", "state", "extensions"} {
 		err := filepath.WalkDir(filepath.Join(lay.Data, dir), func(at string, e fs.DirEntry, err error) error {
 			if errors.Is(err, fs.ErrNotExist) {
@@ -281,7 +335,7 @@ func (o *older) stored() map[string]string {
 			return nil
 		})
 		if err != nil {
-			o.t.Fatal(err)
+			t.Fatal(err)
 		}
 	}
 	return out
@@ -290,7 +344,15 @@ func (o *older) stored() map[string]string {
 // asBefore fails unless the stored data is what want holds.
 func (o *older) asBefore(when string, want map[string]string) {
 	o.t.Helper()
-	got := o.stored()
+	o.sameData(when, want, o.stored())
+	if sets, _ := filepath.Glob(o.data("state", "backups", "set-*")); len(sets) != 0 {
+		o.t.Fatalf("%s: sets left: %q\n%s", when, sets, o.logLines("switch.", "keeper."))
+	}
+}
+
+// sameData fails unless got is the stored data of want.
+func (o *older) sameData(when string, want, got map[string]string) {
+	o.t.Helper()
 	for p, was := range want {
 		if now, ok := got[p]; !ok {
 			o.t.Errorf("%s: %s is gone", when, p)
@@ -302,9 +364,6 @@ func (o *older) asBefore(when string, want map[string]string) {
 		if _, ok := want[p]; !ok {
 			o.t.Errorf("%s: %s is new", when, p)
 		}
-	}
-	if sets, _ := filepath.Glob(o.data("state", "backups", "set-*")); len(sets) != 0 {
-		o.t.Errorf("%s: sets left: %q", when, sets)
 	}
 	if o.t.Failed() {
 		o.t.Fatalf("the switch:\n%s", o.logLines("switch.", "keeper."))
@@ -371,7 +430,13 @@ func (o *older) handOver() {
 		o.t.Fatal(err)
 	}
 	req.TTY = true
-	r, err := socket.New(lay, realClock).Call(context.Background(), req)
+	// Told to wait, it asks again as install does: right after another switch the
+	// warden hears only with the keeper's next answer that it is over.
+	var r api.Response
+	eventually(func() bool {
+		r, err = socket.New(lay, realClock).Call(context.Background(), req)
+		return err != nil || r.WaitingFor == ""
+	})
 	if err != nil || !r.OK || r.WaitingFor != "" {
 		o.t.Fatalf("the switch was not taken: %+v %v\n%s", r, err, o.logLines("switch."))
 	}

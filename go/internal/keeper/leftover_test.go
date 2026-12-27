@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/clocktest"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 )
@@ -49,9 +50,9 @@ func TestALeftoverIsKnownByItsStart(t *testing.T) {
 			}
 			ref := ProcRef{PID: info.PID, PGID: info.PGID, Start: info.Start, Run: info.Run}
 			tc.change(&ref)
-			st := State{Services: map[string]ProcRef{"a": ref}}
+			st := State{Services: map[ipc.Service]ProcRef{ipc.Folder("a"): ref}}
 			if tc.older {
-				b, err := json.Marshal(st) // the tags of State are those of that form
+				b, err := json.Marshal(olderFile{Schema: 1, Services: map[string]ProcRef{"a": ref}})
 				if err == nil {
 					err = putFile(l.KeeperState(), string(b))
 				}
@@ -70,7 +71,7 @@ func TestALeftoverIsKnownByItsStart(t *testing.T) {
 			if gone := !proc.Alive(sysProcs, info.PID, info.Start); gone != tc.ended {
 				t.Errorf("the process was ended: %v, want %v", gone, tc.ended)
 			}
-			if got := readState(t, l).Services["a"]; got.Run != ref.Run {
+			if got := readState(t, l).Services[ipc.Folder("a")]; got.Run != ref.Run {
 				t.Errorf("the keeper's file names the start %q, want %q", got.Run, ref.Run)
 			}
 		})

@@ -32,9 +32,9 @@ func startedKeeper(t *testing.T, folders ...string) (*coretest.Harness, *newVers
 		}
 		c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe, d.Missing = m.exe, m.missing }))
 		c.On(core.OnKeeper(func(msg ipc.Message) {
-			if s := msg.Service; s != nil && s.State == ipc.StateRunning {
-				sp, _ := c.Facts().Spec(s.Folder)
-				m.started = append(m.started, s.Folder+" "+sp.Exe)
+			if s := msg.Proc; s != nil && s.State == ipc.StateRunning {
+				sp, _ := c.Facts().Spec(s.Name)
+				m.started = append(m.started, s.Name+" "+sp.Exe)
 			}
 		}))
 		return nil

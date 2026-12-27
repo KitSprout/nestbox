@@ -233,7 +233,7 @@ func (e *env) updateNow() {
 // exeOf is the executable the keeper holds for the folder.
 func (e *env) exeOf(folder string) string {
 	specs, _, _ := e.Keeper.State()
-	return specs[folder].Exe
+	return specs[ipc.Folder(folder)].Exe
 }
 
 func (e *env) versionState(v string) string {

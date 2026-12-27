@@ -1,7 +1,7 @@
 package claudever
 
 import (
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
 	"nestbox/internal/logx"
 )
@@ -19,7 +19,7 @@ func (m *Module) learnKeeps(name string) {
 		return
 	}
 	m.keeps[name] = nil
-	core.Go(m.c, "claudever.keeps", 0, m.c.Layout().ClaudeExe(name), claudecli.KeepsEnvironment, func(yes bool, err error) {
+	core.Go(m.c, "claudever.keeps", 0, m.c.Layout().ClaudeExe(name), claudecheck.KeepsEnvironment, func(yes bool, err error) {
 		m.setKeeps(name, yes, err)
 		m.c.Services().InvalidateSpecs()
 	})

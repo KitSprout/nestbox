@@ -522,10 +522,10 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeKeeper, Exe: m.c.Layout().NestboxExe(v), Version: v, Retry: retry,
 		TrialTime: m.trialTime(v)},
 		func(r ipc.Message) {
-			if r.Error != "" {
+			if r.Refused() {
 				m.c.Log().Warn("selfupdate.upgrade", "keeper_refused", "the keeper refused the keeper trial",
-					"version", v, "error", r.Error)
-				if strings.Contains(r.Error, "bad list") {
+					"version", v, "code", r.Code, "error", r.Error)
+				if r.Code == ipc.CodeBadVersion {
 					m.setVersion(v, stateBad, r.Error, "")
 				}
 			}

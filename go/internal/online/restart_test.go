@@ -21,7 +21,7 @@ import (
 func (f *fixture) restartOrder() []string {
 	var out []string
 	for _, m := range f.h.Keeper.Sent(ipc.TypeRestart) {
-		out = append(out, m.Folder)
+		out = append(out, m.Name)
 	}
 	return out
 }
