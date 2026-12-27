@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"nestbox/internal/core"
 	"regexp"
 	"strings"
 	"testing"
@@ -254,7 +253,7 @@ func TestTheClockOfTheHarnessIsTheOneTimesAreShownIn(t *testing.T) {
 func showText(t *testing.T, js string) string {
 	t.Helper()
 	var out strings.Builder
-	if err := renderRecord(coretest.AnswerOf(t, core.Decls()[2], "changes show", js), textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil {
+	if err := renderRecord(coretest.CoreAnswerOf(t, "changes show", js), textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil {
 		t.Fatal(err)
 	}
 	return out.String()

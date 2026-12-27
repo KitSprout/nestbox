@@ -61,3 +61,15 @@ func AnswerOf(t testing.TB, d *decl.Decl, command, reply string) json.RawMessage
 	}
 	return b
 }
+
+// CoreAnswerOf is AnswerOf for a command the core itself declares.
+func CoreAnswerOf(t testing.TB, command, reply string) json.RawMessage {
+	t.Helper()
+	for _, d := range core.Decls() {
+		if _, ok := decl.CommandNamed([]*decl.Decl{d}, command); ok {
+			return AnswerOf(t, d, command, reply)
+		}
+	}
+	t.Fatalf("the core has no command %q", command)
+	return nil
+}
