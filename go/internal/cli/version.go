@@ -116,6 +116,8 @@ func lastFailed(j *switchlog.Journal, running string) bool {
 
 // versionAskTimeout is how long the version command waits for the warden to
 // say whether a switch is under way.
+//
+//nestbox:fixed version_ask_timeout
 const versionAskTimeout = time.Second
 
 // switching asks the warden which newer version this host is switching to

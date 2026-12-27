@@ -19,13 +19,20 @@ import (
 const (
 	// changeIDChars is the number of characters after "chg-" in a change
 	// id.
+	//
+	//nestbox:fixed change_id_chars
 	changeIDChars = 4
 	// applyStallCount: the failed apply that opens the stalled-apply event.
+	//
+	//nestbox:fixed apply_stall_count
 	applyStallCount = 3
 )
 
 // applyRetryBackoff are the waits before retrying a confirmed change that
-// failed partway, from the failed step; past the list the last one repeats.
+// failed partway, from the failed step, and a step of a service's start that
+// failed; past the list the last one repeats.
+//
+//nestbox:fixed apply_retry_backoff
 var applyRetryBackoff = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute,
 	5 * time.Minute}
 
@@ -276,8 +283,8 @@ func SupersededBy(pending []Record, lock, id string) []Record {
 	return out
 }
 
-// RetryAfter is the wait before the next try of a change that has failed
-// failures times.
+// RetryAfter is the wait before the next try of a change, or of a step of a
+// service's start, that has failed failures times.
 func RetryAfter(failures int) time.Duration {
 	if failures < 1 {
 		return 0

@@ -17,9 +17,6 @@ import (
 	"nestbox/internal/proc"
 )
 
-// outputRunsKept is how many recent runs of a service the output reply marks.
-const outputRunsKept = 4
-
 // groupGoneWait bounds the wait for a killed process group to be gone, and
 // outputDrainWait the wait for an ended service's last output to be copied:
 // both are waits on the operating system, measured on the real clock.
@@ -64,7 +61,7 @@ type supervisor struct {
 	asked        bool // the last run ended because the keeper was asked to end it
 	// runs marks where each recent run's output begins in stdout and stderr
 	// (the rings' Written before its start), oldest first, at most
-	// outputRunsKept: the output reply names them (ipc.OutputRun).
+	// ipc.OutputRunsKept: the output reply names them (ipc.OutputRun).
 	runs []runMark
 }
 
@@ -494,8 +491,8 @@ func (s *supervisor) launch() {
 	}
 	mark.pid, mark.start = r.pid, r.osStart
 	s.runs = append(s.runs, mark)
-	if len(s.runs) > outputRunsKept {
-		s.runs = s.runs[len(s.runs)-outputRunsKept:]
+	if len(s.runs) > ipc.OutputRunsKept {
+		s.runs = s.runs[len(s.runs)-ipc.OutputRunsKept:]
 	}
 	// The end is noticed without reaping the process (proc.WaitExited): onExit
 	// ends its group while its pid, and so the group's id, still cannot be

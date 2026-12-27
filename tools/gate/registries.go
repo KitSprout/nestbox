@@ -22,6 +22,7 @@ const (
 	kindLimit   = "limit"
 	kindFormat  = "format"
 	kindHook    = "hook event"
+	kindFixed   = "fixed value"
 )
 
 type registry struct {
@@ -33,13 +34,14 @@ type registry struct {
 	// give is the method of decl.Decl a member is given to. A member is made by
 	// a function that makes says yes to and bound to a package-level variable,
 	// with options of the same package (Doc, Reserved, Shared); or it is a value
-	// of the decl package's type value; with neither, give takes its name.
+	// of the decl package's type value; with neither, give takes its name. A
+	// kind without give is declared by a mark at its constant (fixed.go).
 	give  string
 	makes func(s *defScan, fn *types.Func) bool
 	pkg   func(s *defScan) string // the package of makes
 	value string
 
-	doc  bool                        // it needs a text in Doc
+	doc  bool                        // it needs a text in Doc, or in the comment that marks it
 	more func(s *defScan, m written) // further checks of a member
 
 	// use records what a call uses of the kind, and unused says what a member
@@ -70,6 +72,7 @@ func init() {
 		{kind: kindHook, many: "hook events", name: hookNamePattern, nameIs: "a name as Claude Code writes its hook events",
 			give: "HookEvent", value: "HookEvent", doc: true, use: names(kindHook, "OnSignal", "OnHandSignal"),
 			unused: "is never subscribed to with OnSignal or OnHandSignal outside the tests"},
+		{kind: kindFixed, many: "fixed values", name: wordNamePattern, nameIs: "a lowercase name", doc: true}, // judgeFixed looks at the uses
 	}
 }
 

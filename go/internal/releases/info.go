@@ -8,13 +8,9 @@ import (
 	"strings"
 )
 
-const (
-	// InfoAsset is the name of the file in which a release says what it needs
-	// and what it holds.
-	InfoAsset = "release.json"
-	// capInfo is that file's size cap.
-	capInfo = 64 << 10
-)
+// InfoAsset is the name of the file in which a release says what it needs and
+// what it holds.
+const InfoAsset = "release.json"
 
 // Info is a release's release.json. Every version reads it, so it only
 // grows: a field this version does not know is passed over.

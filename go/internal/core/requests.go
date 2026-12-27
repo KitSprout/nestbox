@@ -26,9 +26,13 @@ const (
 	// /usage takes seconds, an add waits for the folder to come online),
 	// which is no fault; a handler holding the loop warns on its own, and
 	// diag perf gives every request's timing.
+	//
+	//nestbox:fixed slow_request_debug
 	slowRequest = 1 * time.Second
 	// refusalLogInterval: a refused plugin request is logged at most once
 	// per operation and reason per this.
+	//
+	//nestbox:fixed refusal_log_interval
 	refusalLogInterval = 1 * time.Hour
 )
 

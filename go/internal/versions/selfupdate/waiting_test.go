@@ -442,11 +442,11 @@ func TestADamagedExecutableOfAReleaseWithNewFileNamesIsFetchedAgain(t *testing.T
 	if err := os.WriteFile(exe, script("1.0.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.Advance(repairCheckInterval) // first sight records the SHA-256
+	e.Advance(coredecl.RepairCheckInterval) // first sight records the SHA-256
 	if err := os.WriteFile(exe, []byte("broken"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.Advance(repairCheckInterval)
+	e.Advance(coredecl.RepairCheckInterval)
 	if b, _ := os.ReadFile(exe); string(b) != string(script("1.0.0")) || e.open("nestbox_damaged") != 0 {
 		t.Fatalf("after repair %q, %+v", b, e.EventsOf("nestbox_damaged"))
 	}

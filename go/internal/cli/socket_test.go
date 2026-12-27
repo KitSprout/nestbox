@@ -226,7 +226,7 @@ func callAfterSilence(t *testing.T, op string, wait time.Duration) (api.Response
 
 func TestACommandDoesNotWaitForEverForAWardenThatNeverAnswers(t *testing.T) {
 	t.Parallel()
-	_, err := callAfterSilence(t, "status", answerTimeout)
+	_, err := callAfterSilence(t, "status", api.AnswerWait)
 	var e *api.Error
 	if !errors.As(err, &e) || e.Exit != api.ExitWardenDown {
 		t.Fatalf("error %v, want the warden-down exit", err)

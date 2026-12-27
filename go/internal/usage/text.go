@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
@@ -282,7 +283,7 @@ func historyText(r HistoryReply, loc *time.Location) string {
 	}
 	out.Grid([]string{"ID", "READ AT", "TRIGGER", "LOGIN", "STATE", "SOURCE", "FIGURES"}, rows)
 	if r.Truncated {
-		out.Line(0, 0, fmt.Sprintf("... %d more (raise limit, up to %d)", r.Total-len(r.Records), historyMaxRows))
+		out.Line(0, 0, fmt.Sprintf("... %d more (raise limit, up to %d)", r.Total-len(r.Records), coredecl.ListMaxRows))
 	}
 	return b.String()
 }

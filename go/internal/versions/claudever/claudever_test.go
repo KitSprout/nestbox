@@ -1,6 +1,7 @@
 package claudever
 
 import (
+	"nestbox/internal/api"
 	"nestbox/internal/core/whenidle"
 	"os"
 	"slices"
@@ -113,7 +114,7 @@ func TestAVersionThatCannotConnectRollsBackAndIsNeverRetried(t *testing.T) {
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 		t.Fatalf("a %q", e.exeOf("a"))
 	}
-	e.Advance(onlineWait)
+	e.Advance(api.OnlineWait)
 	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) || e.exeOf("b") != e.Layout.ClaudeExe(oldV) {
 		t.Fatalf("a %q b %q", e.exeOf("a"), e.exeOf("b"))
 	}
@@ -148,16 +149,16 @@ func TestASwitchOfNestboxDoesNotJudgeAClaudeCodeVersion(t *testing.T) {
 	e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down" }})
 	e.publish(newV)
 	e.updateNow()
-	e.Advance(onlineWait - time.Second)
+	e.Advance(api.OnlineWait - time.Second)
 	j := startingSwitch()
 	e.SwitchGoesTo(j)
-	e.Advance(2 * onlineWait)
+	e.Advance(2 * api.OnlineWait)
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.versionState(newV) != "canary" {
 		t.Fatalf("during the switch a runs %q, state %q", e.exeOf("a"), e.versionState(newV))
 	}
 	j.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
 	e.SwitchGoesTo(j)
-	e.Advance(onlineWait - time.Second)
+	e.Advance(api.OnlineWait - time.Second)
 	if e.versionState(newV) != "canary" {
 		t.Fatalf("state %q before its wait, begun anew, is over", e.versionState(newV))
 	}
@@ -228,7 +229,7 @@ func TestUpdateNowTriesABadVersionOnceMoreAndLeavesItBadWhenItFailsAgain(t *test
 	e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down" }})
 	e.publish(newV)
 	e.updateNow()
-	e.Advance(onlineWait)
+	e.Advance(api.OnlineWait)
 	if e.versionState(newV) != "bad" {
 		t.Fatalf("state %q", e.versionState(newV))
 	}
@@ -237,7 +238,7 @@ func TestUpdateNowTriesABadVersionOnceMoreAndLeavesItBadWhenItFailsAgain(t *test
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 		t.Fatalf("update now did not try it: a %q", e.exeOf("a"))
 	}
-	e.Advance(onlineWait)
+	e.Advance(api.OnlineWait)
 	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) || e.versionState(newV) != "bad" || len(e.EventsOf("version_rolled_back")) < 1 {
 		t.Fatalf("a %q state %q", e.exeOf("a"), e.versionState(newV))
 	}
@@ -248,7 +249,7 @@ func TestUpdateNowTriesABadVersionAndItPassesOnceTheCauseIsGone(t *testing.T) {
 	e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down" }})
 	e.publish(newV)
 	e.updateNow()
-	e.Advance(onlineWait)
+	e.Advance(api.OnlineWait)
 	delete(e.w.bad, newV)
 	e.updateNow()
 	e.Settle()
@@ -379,7 +380,7 @@ func TestARollbackUnderWayEndsAfterAWardenRestart(t *testing.T) {
 	e.publish(newV)
 	e.updateNow()
 	e.w.setBusy("a", true) // the canary's return waits for idle
-	e.Advance(onlineWait)
+	e.Advance(api.OnlineWait)
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.versionState(newV) != "bad" {
 		t.Fatalf("a %q state %q", e.exeOf("a"), e.versionState(newV))
 	}
@@ -601,7 +602,7 @@ func TestAFolderRemovedWhileItsReturnWaitsEndsTheRollbackAlsoAfterAWardenRestart
 		e.publish(newV)
 		e.updateNow()
 		e.w.setBusy("a", true) // the canary's return waits for idle
-		e.Advance(onlineWait)
+		e.Advance(api.OnlineWait)
 		if e.m.ro.Stage != "rollback" {
 			t.Fatalf("rollout %+v", e.m.ro)
 		}
@@ -631,11 +632,11 @@ func TestALoginHoldDuringTheCanaryWaitDoesNotMarkTheVersionAlsoAfterAWardenResta
 	e.w.c.Services().Hold("a", "login_invalid")
 	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "needs_action", Reason: "login_invalid"}))
 	e.Settle()
-	e.Advance(onlineWait)
+	e.Advance(api.OnlineWait)
 	e.Restart()
 	e.Keeper.Hello()
 	e.Settle()
-	e.Advance(2 * onlineWait)
+	e.Advance(2 * api.OnlineWait)
 	if e.versionState(newV) != "canary" || len(e.EventsOf("version_rolled_back")) != 0 {
 		t.Fatalf("state %q rollout %+v", e.versionState(newV), e.m.ro)
 	}

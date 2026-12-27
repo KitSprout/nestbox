@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core/facts"
 )
 
@@ -38,40 +39,48 @@ const (
 // The fixed values of the online judgement.
 const (
 	// signalInterval is the time between judgements of each service.
+	//
+	//nestbox:fixed signal_interval
 	signalInterval = 30 * time.Second
-	// onlineWait is how long a started service may take to register.
-	onlineWait = 3 * time.Minute
 	// failureLineWindow: a failure line this recent, with nothing after it
 	// that shows it is over, keeps a service from being online; it is also
 	// how old the newest heartbeat may be before the heartbeats count as stale.
+	//
+	//nestbox:fixed failure_line_window
 	failureLineWindow = 3 * time.Minute
 	// staleLogAfter is how old the newest heartbeat must be before the log
 	// says so. An idle session sends one about every five minutes, so an age
 	// past failureLineWindow alone is nothing unusual.
+	//
+	//nestbox:fixed stale_heartbeat_logged
 	staleLogAfter = 10 * time.Minute
 	// youngProcessAge: sessions younger than this are not counted.
+	//
+	//nestbox:fixed young_process_age
 	youngProcessAge = 60 * time.Second
 	// trialStartInterval spaces the trial starts of a held folder whose
 	// cause shows only by starting.
+	//
+	//nestbox:fixed trial_start_interval
 	trialStartInterval = 5 * time.Minute
-	// servedMax is how long a folder that Claude Code refuses as already
-	// served counts as starting. It lets a folder go within minutes; one
-	// refused for longer is served by something else, and counts as any other
-	// failed start.
-	servedMax = 15 * time.Minute
-	// recheckInterval spaces the re-reads of a held folder's cause.
-	recheckInterval = 60 * time.Second
-	// bootProbeRetryDelay and bootProbeRetries: a warden's first probe that
-	// fails is tried again this often, this many times, so a network that
-	// comes up seconds after boot is seen before the next regular probe.
+	// bootProbeRetryDelay is how soon a warden's first probe that fails is
+	// tried again, so a network that comes up seconds after boot is seen before
+	// the next regular probe.
+	//
+	//nestbox:fixed first_probe_retry
 	bootProbeRetryDelay = 5 * time.Second
-	bootProbeRetries    = 10
+	// bootProbeRetries is how many times it is tried again.
+	//
+	//nestbox:fixed first_probe_retries
+	bootProbeRetries = 10
 	// unreachableStopAfter: a service whose own text shows it cut off from
 	// the backend this long, by its own clock where it says, is stopped
 	// normally (and held while the probe fails). Claude Code gives up by
 	// itself about 10 minutes after it loses the backend and may then drop
 	// its environment, so that the next start is a new computer in the app;
 	// a normal stop keeps the environment.
+	//
+	//nestbox:fixed unreachable_stop_after
 	unreachableStopAfter = 8 * time.Minute
 )
 
@@ -94,7 +103,7 @@ type inputs struct {
 	// Connected: the run printed a connected status line at some point.
 	Connected bool
 	Debug     debugSignals
-	Wait      time.Duration // how long a started service may take to register; zero is onlineWait
+	Wait      time.Duration // how long a started service may take to register; zero is api.OnlineWait
 }
 
 // judgement is the verdict on one running service.
@@ -152,7 +161,7 @@ func disconnectedFor(text string) (time.Duration, bool) {
 // nor given up, no failure line still standing (debugSignals.LastFailure) is
 // younger than failureLineWindow, and, while the heartbeats are stale, none is
 // newer than every heartbeat. Stale heartbeats alone never make it offline. A run that has
-// not registered is starting for onlineWait, then down; unless nothing of its
+// not registered is starting for api.OnlineWait, then down; unless nothing of its
 // text can be read while the probe answers, when it is online and limited.
 func judge(in inputs) judgement {
 	registered := in.Debug.Registered || in.Connected || (in.HasLine && in.Line.Kind == KindConnected) ||
@@ -160,7 +169,7 @@ func judge(in inputs) judgement {
 	readable := in.HasLine || in.Debug.Readable
 	wait := in.Wait
 	if wait <= 0 {
-		wait = onlineWait
+		wait = api.OnlineWait
 	}
 	j := judgement{Registered: registered}
 	if in.Probe == probeFailed {

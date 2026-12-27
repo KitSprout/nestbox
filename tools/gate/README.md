@@ -9,6 +9,7 @@ go run . all             # every step on the whole tree
 go run . all --linux     # the same, then every step again in a golang:1.27.5 container
 go run . auto [<base>]   # every step, with only the tests the change since the merge base with <base> (default main, else origin/main) selects
 go run . <step>          # one step on the whole tree: build, imports, time, definitions, logging, text, tests
+go run . fixed           # no check: prints the program's fixed values, one a line
 ```
 
 Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
@@ -114,6 +115,39 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     declared by the same package, every declared table is created by one of its package's migrations, and no table
     is created by two packages.
 
+  And the fixed values: limits, waits, lists and tables that are no settings and have a name of their own. Some stand
+  in packages that import nothing of the program, so one is declared by a comment line at the constant that holds it,
+  whose own comment is its meaning:
+
+  ```go
+  // StopGrace is how long a service has to end before its group is killed.
+  //
+  //nestbox:fixed stop_grace
+  const StopGrace = 30 * time.Second
+  ```
+
+  A list or a table has the line at its package-level variable. Constants that make one value together stand in a
+  `const` block of their own, which has the line and the comment. The name is a lowercase name marked once in the
+  program, there is a comment beside the line, and each constant is used outside the tests and the test support. One
+  value has one home, and other places use that constant: `api` where a front end and the warden share it, `ipc` where
+  the keeper does, a sub-package of `core` (`coredecl` for most) where only features do, and a package's own files
+  otherwise. So an unmarked package-level constant, or variable, with the name (in capitals or not) and the value of a
+  marked one fails, but for those of the table of `fixed.go`, which is the table below; a line there that nothing
+  needs any more fails too, and a test compares the two tables. Another line that begins with `//nestbox:` or, after a
+  space, with `nestbox:fix`, and marks nothing, fails.
+
+  <!-- twice table -->
+  | Fixed value | Also in | Why |
+  | --- | --- | --- |
+  | `download_small_timeout` | `download` | the client for Claude Code's releases, until there is one for both |
+  | `download_first_byte` | `download` | the client for Claude Code's releases, until there is one for both |
+  | `download_stall` | `download` | the client for Claude Code's releases, until there is one for both |
+  | `download_redirects_max` | `download` | the client for Claude Code's releases, until there is one for both |
+  <!-- end twice table -->
+
+  `go run . fixed` prints each one's name, value and place, with tabs between them, sorted by the name: a duration as
+  `1m30s`, a list as `[0s, 10s]`, the constants of a block each with its own name.
+
   It also holds the contributors: what a module can add to an answer or a decision that another part of the program
   makes. Each is an exported function of the core that returns a `core.Part`, and stands in the table of
   `contributors.go`, which is the table below. One that is not listed fails, and so does a line without its function; a
@@ -148,12 +182,14 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   It cannot see: a name built at run time (such a declaration fails, so names stay constants; the commands of an
   installed extension, which `cli` makes while the program runs, are none of its declarations); whether an operation
   has more than one handler (the warden refuses a second one when it starts); whether the declared names match the
-  reference documents (the generated reference is compared with them); fixed values, which are plain constants with
-  no declaration form; a key read or a code emitted only through another variable or a slice; a hook event compared
-  with a text of its own in a handler; an operation or a hook event named where a function is called through a
-  variable or an interface; a parameter or a package-level list that is changed after it was given; whether a list
-  of keys or codes reaches `Decl.Key` or `Decl.Code` (the registry test of `app` checks that); a table created by
-  SQL built at run time or outside a migration; files for platforms other than darwin and linux.
+  reference documents (the generated reference is compared with them); a fixed value written a second time under
+  another name (`const again = StopGrace` too), inside a function or as a bare number; a marked constant that only
+  another one uses, which nothing uses; a value that a variable is given later, which the tests do; a limit that ought
+  to be marked and is not; a key read or a code emitted only through another variable or a slice; a hook event
+  compared with a text of its own in a handler; an operation or a hook event named where a function is called through
+  a variable or an interface; a parameter or a package-level list that is changed after it was given; whether a list
+  of keys or codes reaches `Decl.Key` or `Decl.Code` (the registry test of `app` checks that); a table created by SQL
+  built at run time or outside a migration; files for platforms other than darwin and linux.
 - **logging**: every log call goes through `logx`'s `Logger`, whose methods take the operation, and on `Warn` the
   reason code, as parameters. In the production files:
   - a constant operation must be a non-empty dotted lowercase name, a constant reason code (of `Warn` and of

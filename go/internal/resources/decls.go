@@ -15,17 +15,20 @@ const Name = "resources"
 
 // Fixed values of this module.
 const (
-	// recheckInterval is how often free disk, free memory and the figures of
-	// each folder are read.
-	recheckInterval = 60 * time.Second
 	// sweepInterval is the time between sweeps of the logs and what is
 	// cleaned with them; one more runs at warden start.
+	//
+	//nestbox:fixed log_sweep_interval
 	sweepInterval = time.Hour
 	// tmpFileAge is the age from which an entry of the temporary folder is
 	// deleted.
+	//
+	//nestbox:fixed tmp_file_age
 	tmpFileAge = time.Hour
 	// capEventInterval is the shortest time between two log_cap_reached
 	// events.
+	//
+	//nestbox:fixed log_cap_event_interval
 	capEventInterval = 24 * time.Hour
 )
 

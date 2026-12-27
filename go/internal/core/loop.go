@@ -13,12 +13,17 @@ import (
 	"nestbox/internal/logx"
 )
 
-// A handler holds the one loop: nothing else is answered meanwhile. One
-// slower than slowHandlerWarn is what a person notices and logs a warn
-// record; one slower than slowHandlerDebug, which a loaded host makes
-// common, logs a debug record.
+// A handler holds the one loop: nothing else is answered meanwhile.
 const (
-	slowHandlerWarn  = 1 * time.Second
+	// slowHandlerWarn: a handler slower than this is what a person notices and
+	// logs a warn record.
+	//
+	//nestbox:fixed slow_handler_warn
+	slowHandlerWarn = 1 * time.Second
+	// slowHandlerDebug: one slower than this, which a loaded host makes common,
+	// logs a debug record.
+	//
+	//nestbox:fixed slow_handler_debug
 	slowHandlerDebug = 100 * time.Millisecond
 )
 
@@ -135,6 +140,8 @@ func (w *Warden) disarm(t *Timer) {
 // calendarLook is how long the loop waits at most on a host's own clock. Its
 // clock timer stands still while the host sleeps, so what came due by the
 // calendar meanwhile is found by looking.
+//
+//nestbox:fixed calendar_look
 const calendarLook = time.Minute
 
 // armClock keeps one clock timer for the timer that is due next. When it fires

@@ -12,13 +12,20 @@ import (
 
 const (
 	// ReportFloor is the shortest interval at which an extension is given
-	// the report of the host.
+	// the report of the host, and the shortest time between two tries of
+	// one.
+	//
+	//nestbox:fixed report_interval_floor
 	ReportFloor = 5 * time.Minute
 	// ReportFirstSpan is how long before it is turned on the report begins,
 	// so that a receiver starts with a whole week of the quotas.
+	//
+	//nestbox:fixed report_first_span
 	ReportFirstSpan = 7 * 24 * time.Hour
 	// LiveAtLeast is how long a live report waits at most for a reading of
 	// the usage: there may be none, and the tokens go on.
+	//
+	//nestbox:fixed report_live_at_least
 	LiveAtLeast = time.Hour
 	// live is the word for a report with each reading, in a manifest and in
 	// JSON.

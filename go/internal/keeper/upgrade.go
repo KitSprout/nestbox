@@ -34,9 +34,14 @@ import (
 // The fixed values of the trials.
 const (
 	// trialFailLimit is how many failed trials of a new warden or keeper
-	// version list it bad.
+	// version list it bad, and how many attempts the switch of an install,
+	// or of an automatic update that converts nothing, has when it is cut off.
+	//
+	//nestbox:fixed trial_fail_limit
 	trialFailLimit = 3
 	// wardenHelloTimeout is how long a warden on trial has for its hello.
+	//
+	//nestbox:fixed warden_hello_timeout
 	wardenHelloTimeout = 60 * time.Second
 	// knownGoodAfter is the running time that makes a new warden known-good,
 	// and the answering time that makes a new keeper healthy, when the warden

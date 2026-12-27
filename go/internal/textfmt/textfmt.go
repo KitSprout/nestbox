@@ -29,8 +29,12 @@ const (
 const (
 	// DefaultWidth is the width of styled text when neither the terminal nor
 	// COLUMNS gives one.
+	//
+	//nestbox:fixed text_width_default
 	DefaultWidth = 80
 	// WrapMax is the widest line styled prose is wrapped to.
+	//
+	//nestbox:fixed text_wrap_max
 	WrapMax = 100
 	// entryNameMax is the widest name of an entry that keeps its description
 	// on the same line.

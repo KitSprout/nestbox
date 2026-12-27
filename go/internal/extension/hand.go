@@ -47,6 +47,8 @@ type Outcome struct {
 
 // waits are the times before something is handed over again; the last
 // repeats.
+//
+//nestbox:fixed ext_item_retry
 var waits = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
 
 // WaitAfter is the wait after the try numbered n, from 1.
@@ -108,6 +110,8 @@ func outcome(res Result, err error, limit time.Duration) Outcome {
 }
 
 // reasonMax is how much of what a program said is kept.
+//
+//nestbox:fixed ext_reason_max
 const reasonMax = 300
 
 // firstLine is the first line of what a program said, cut.

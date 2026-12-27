@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -111,8 +112,8 @@ func (m *Module) queryOf(call *core.Call, a ListArgs) (query, error) {
 		if q.limit == 0 {
 			q.limit = searchRows
 		}
-		if q.limit < 1 || q.limit > searchMaxRows {
-			return q, fmt.Errorf("limit: must be from 1 to %d", searchMaxRows)
+		if q.limit < 1 || q.limit > coredecl.ListMaxRows {
+			return q, fmt.Errorf("limit: must be from 1 to %d", coredecl.ListMaxRows)
 		}
 	}
 	return q, nil

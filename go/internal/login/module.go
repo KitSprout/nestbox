@@ -25,6 +25,7 @@ import (
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
@@ -188,18 +189,18 @@ func (m *Module) read() {
 		return
 	}
 	if m.ren != nil {
-		m.arm(recheckInterval)
+		m.arm(coredecl.RecheckInterval)
 		return
 	}
 	exe, env, ok := m.target()
 	if !ok {
-		m.arm(recheckInterval)
+		m.arm(coredecl.RecheckInterval)
 		return
 	}
 	claude, err := m.newClaude(m.c, exe, env)
 	if err != nil {
 		m.c.Log().WarnErr("login.read", logx.Code(err, "claude_unavailable"), "the Claude Code to read the login with cannot be run")
-		m.arm(recheckInterval)
+		m.arm(coredecl.RecheckInterval)
 		return
 	}
 	m.reading, m.again, m.readThisRun = true, false, true
@@ -231,7 +232,7 @@ func (m *Module) readDone(out readOut, err error) {
 	if err != nil {
 		// Not an invalid login: the last state stays.
 		m.c.Log().WarnErr("login.read", logx.Code(err, "read_failed"), "the login could not be read; the last state stays")
-		m.arm(recheckInterval)
+		m.arm(coredecl.RecheckInterval)
 	} else {
 		m.noteSettled(out.settled)
 		m.judge(out.auth)
@@ -273,7 +274,7 @@ func (m *Module) judge(a claudecli.Auth) {
 	m.syncHolds(state == StateInvalid, state != was)
 	m.remindNow()
 	if state == StateInvalid {
-		m.arm(recheckInterval)
+		m.arm(coredecl.RecheckInterval)
 	} else {
 		m.arm(readInterval)
 	}

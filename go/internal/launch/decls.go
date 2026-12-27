@@ -17,21 +17,16 @@ const Name = "launch"
 
 // The fixed values of starting a service.
 const (
-	// recheckInterval is how often a service's settings file is compared with
-	// the one nestbox wrote.
-	recheckInterval = 60 * time.Second
 	// loginShellTimeout bounds one read of the login shell's environment.
+	//
+	//nestbox:fixed login_shell_timeout
 	loginShellTimeout = 10 * time.Second
 	// loginShellReuse is how long a read of the login shell's environment is
 	// used before a service start reads it again.
+	//
+	//nestbox:fixed login_shell_reuse
 	loginShellReuse = 60 * time.Second
-	// retryMax is the longest wait between tries of a file step that fails.
-	retryMax = 5 * time.Minute
 )
-
-// retryBackoff are the waits between tries of a failing file step, then
-// retryMax each time.
-var retryBackoff = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute}
 
 // Claude Code's values that nestbox names.
 const (
