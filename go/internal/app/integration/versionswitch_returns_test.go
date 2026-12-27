@@ -182,8 +182,9 @@ func TestASwitchThatIsCutOffOrFailsGivesTheDataBackByteForByte(t *testing.T) {
 	o.sys.down()
 }
 
-// hurry shortens the wait for a first service that never comes online, from
-// the next start of the system service on: 5 s instead of 18 s.
+// hurry shortens the wait for a first service that never comes online, or that
+// has no session to show that its hooks work, from the next start of the system
+// service on: 5 s instead of 18 s.
 func (o *older) hurry() { o.extraEnv = append(o.extraEnv, "NESTBOX_TEST_WARDEN_TIMER_SCALE=0.03") }
 
 func (o *older) touch(path string) {

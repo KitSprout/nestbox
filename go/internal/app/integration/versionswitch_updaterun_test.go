@@ -171,6 +171,7 @@ func TestAVersionThatNeedsANewerClaudeCodeGetsItFirst(t *testing.T) {
 	scenario(t)
 	needed := claudecli.MinVersion.String()
 	o, site := releaseOnOlderClaude(t, before)
+	o.hurry()
 	o.released(needed)
 	o.beginTurn("entry")
 	site.SetChannel("latest", nextClaude)

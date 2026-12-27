@@ -151,6 +151,7 @@ func TestTheUpdateNamedOnAHostBelowTheMinimumBringsEveryServiceOnline(t *testing
 	before := releaseProgram(t)
 	scenario(t)
 	o, site := releaseOnOlderClaude(t, before, "web")
+	o.hurry()
 	o.released("") // a release that says nothing of Claude Code: the switch goes ahead
 	o.updateRun()
 	if !eventually(func() bool { return o.journal() != nil }) {
