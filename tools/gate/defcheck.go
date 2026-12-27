@@ -18,7 +18,8 @@ import (
 // constant, well formed and declared once in the program; each member must be
 // given to its declaration, and used outside the tests where its kind has a use;
 // tools and commands must call declared operations; every table a migration
-// creates must be declared by the same package and the other way round. What it
+// creates must be declared by the same package and the other way round. It also
+// holds the core's contributors against their table (contributors.go). What it
 // cannot see is listed in the README.
 
 var (
@@ -77,10 +78,11 @@ func stepDefinitions(e *env, r *report) {
 		return
 	}
 	problems, counts := checkDefinitions(e, tm)
-	for _, p := range problems {
+	missing, contributors := checkContributors(e, tm)
+	for _, p := range append(problems, missing...) {
 		r.fail("%s", p)
 	}
-	r.note("%s", counts)
+	r.note("%s; %d contributors of the core", counts, contributors)
 }
 
 // checkDefinitions returns the problems, sorted, and a line of counts.

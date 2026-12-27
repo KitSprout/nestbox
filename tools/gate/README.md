@@ -109,6 +109,37 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     declared by the same package, every declared table is created by one of its package's migrations, and no table
     is created by two packages.
 
+  It also holds the contributors: what a module can add to an answer or a decision that another part of the program
+  makes. Each is an exported function of the core that returns a `core.Part`, and stands in the table of
+  `contributors.go`, which is the table below. One that is not listed fails, and so does a line without its function; a
+  test compares the two tables. A new one is added only where no fact, notification or kind that is here serves.
+
+  <!-- contributors table -->
+  | Function of `core` | Kind | Provides |
+  | --- | --- | --- |
+  | `StatusPart` | status part | a module's fields in the status |
+  | `TextPart` | text part | what a session is told at its start, at a turn and after an answer |
+  | `ReportPart` | report part | a module's part of the host's report |
+  | `ReportAccounts` | report part | whose logins there are, for the report |
+  | `TokenCounter` | report part | the count of the tokens used in a time, for the report |
+  | `SpecPart` | spec part | options, environment and settings of a service's launch spec |
+  | `ExtensionServices` | spec part | the launch specs of the extensions' background services, and which are turned off |
+  | `StartInput` | spec part | whether what the launch specs were made from is read again before a service starts |
+  | `ImpactPart` | impact part | what disabling or removing a folder interrupts |
+  | `SettingPart` | setting part | what a changed setting means now |
+  | `SessionReader` | reader | the recorded sessions |
+  | `HandPlacer` | reader | the folder and the id of a session opened by hand |
+  | `TalkReader` | reader | a folder's sessions as conversations with the user |
+  | `FolderReader` | reader | the folders' short names and paths, and the names the host has had |
+  | `OnlineReader` | reader | the folders that were online when an earlier warden recorded them |
+  | `AccountReader` | reader | the accounts the login was read as |
+  | `ModeReader` | reader | the permission mode a folder's sessions start in |
+  | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
+  | `SubscriptionReader` | reader | what a session subscribed to itself |
+  | `KeepPart` | keeper of refused content | the place where the content of a refused input is kept |
+  | `BeforeHello` | start check | a check that a new warden passes before it answers the keeper |
+  <!-- end contributors table -->
+
   It cannot see: a name built at run time (such a declaration fails, so names stay constants; the commands of an
   installed extension, which `cli` makes while the program runs, are none of its declarations); whether an operation
   has more than one handler (the warden refuses a second one when it starts); whether the declared names match the
