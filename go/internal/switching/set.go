@@ -163,11 +163,18 @@ func PutBack(lay layout.Layout, name string) error {
 	}
 	place := func(p string) string { return filepath.Join(lay.Data, filepath.FromSlash(p)) }
 	// The database's own side files belong to the database that is replaced or
-	// goes, as long as it has not been replaced.
+	// goes, as long as it has not been replaced. SQLite keeps them beside the
+	// file itself, also where the database's place is a symbolic link.
 	removeSides := func() error {
-		for _, side := range []string{"-wal", "-shm"} {
-			if err := os.Remove(lay.DB() + side); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
+		at := []string{lay.DB()}
+		if file, err := filepath.EvalSymlinks(lay.DB()); err == nil && file != lay.DB() {
+			at = append(at, file)
+		}
+		for _, db := range at {
+			for _, side := range []string{"-wal", "-shm"} {
+				if err := os.Remove(db + side); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
 			}
 		}
 		return nil
@@ -225,7 +232,8 @@ func PutBack(lay layout.Layout, name string) error {
 }
 
 // DeleteSet deletes the set name, its list first, so that a cut leaves an
-// unfinished set and never a list whose files are gone.
+// unfinished set and never a list whose files are gone. Without its list the
+// rest does no harm, and what cannot be deleted of it is left.
 func DeleteSet(lay layout.Layout, name string) error {
 	set, err := setFolder(lay, name)
 	if err != nil {
@@ -235,9 +243,7 @@ func DeleteSet(lay layout.Layout, name string) error {
 		return err
 	}
 	fsx.SyncDir(set)
-	if err := os.RemoveAll(set); err != nil {
-		return err
-	}
+	_ = os.RemoveAll(set)
 	fsx.SyncDir(filepath.Dir(set))
 	return nil
 }

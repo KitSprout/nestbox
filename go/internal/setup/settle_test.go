@@ -559,3 +559,47 @@ func (m *host) record(name, value string) {
 		m.t.Fatal(err)
 	}
 }
+
+// interrupted is a system service manager whose command is ended by a Ctrl+C.
+type interrupted struct {
+	Platform
+	cancel  context.CancelFunc
+	restart bool // the second start, of one that runs
+}
+
+func (i interrupted) Start(ctx context.Context) error {
+	if i.restart {
+		return nil
+	}
+	i.cancel()
+	return errors.New("signal: killed")
+}
+
+func (i interrupted) Restart(context.Context) error {
+	i.cancel()
+	return errors.New("signal: killed")
+}
+
+// Ctrl+C while the system service is started for a cut-off switch ends the
+// command: a purge does not take it for a switch that never ends.
+//
+//gate:slow installs twice
+func TestCtrlCWhileASwitchIsSettledEndsAPurge(t *testing.T) {
+	t.Parallel()
+	for name, restart := range map[string]bool{"at the start": false, "at the start again": true} {
+		m := unreadable(t, layout.Linux, nil)
+		m.sh.loaded = true
+		ctx, cancel := context.WithCancel(context.Background())
+		var out bytes.Buffer
+		cfg := m.cfg
+		cfg.Terminal, cfg.In, cfg.Out, cfg.Err = true, strings.NewReader("y\n"), &out, &out
+		cfg.Platform, cfg.SettleWait = interrupted{cfg.Platform, cancel, restart}, 480*time.Millisecond
+		err := Uninstall(ctx, cfg, UninstallOptions{Purge: true})
+		if !errors.Is(err, context.Canceled) || strings.Contains(out.String(), "all the same") || !fileExists(m.lay.Data) || !fileExists(m.lay.Bin()) {
+			t.Errorf("%s: %v\n%s", name, err, out.String())
+		}
+		if m.sh.count("systemctl --user disable --now") != 0 {
+			t.Errorf("%s: the system service was removed", name)
+		}
+	}
+}

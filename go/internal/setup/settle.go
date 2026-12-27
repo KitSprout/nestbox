@@ -109,6 +109,9 @@ func settle(ctx context.Context, cfg Config, j *switching.Journal, purge bool) (
 	}
 	started := false
 	notSettled := func(why string) error {
+		if err := ctx.Err(); err != nil {
+			return err // Ctrl+C ended the command that was running, too
+		}
 		if started {
 			why += "; nestbox's system service runs now"
 		}

@@ -217,23 +217,61 @@ func TestPuttingBackStopsAndGoesOn(t *testing.T) {
 	}
 }
 
-// A set that cannot be deleted whole has lost its list, so it counts as
-// unfinished afterwards.
-func TestASetDeletedInPartHasNoList(t *testing.T) {
+// What cannot be deleted of a set does no harm once its list is gone, and
+// keeps nobody from going on: the data is back.
+func TestWhatCannotBeDeletedOfASetIsLeft(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root deletes from a folder without write permission")
 	}
 	lay := converted(t)
-	locked := filepath.Join(lay.BackupSet(setID), "files", "state")
+	locked := filepath.Join(lay.BackupSet(setID), "locked")
+	write(t, filepath.Join(locked, "left"), "x")
 	if err := os.Chmod(locked, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
-	if err := DeleteSet(lay, setID); err == nil {
-		t.Fatal("the set was deleted")
+	if err := PutBack(lay, setID); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := ReadSet(lay, setID); !errors.Is(err, ErrNoList) {
 		t.Errorf("the set deleted in part: %v", err)
+	}
+	if b, _ := os.ReadFile(lay.DB()); string(b) != "old database" {
+		t.Errorf("the database holds %q", b)
+	}
+	if err := DeleteSet(lay, setID); err != nil {
+		t.Errorf("once more: %v", err)
+	}
+}
+
+// SQLite keeps the side files of a database behind a symbolic link beside the
+// file itself. Those of the converted one must not be left to the one put back.
+func TestTheSideFilesOfALinkedDatabaseGoToo(t *testing.T) {
+	lay := converted(t)
+	real := filepath.Join(t.TempDir(), "elsewhere.db")
+	for _, side := range []string{"", "-wal", "-shm"} {
+		b, err := os.ReadFile(lay.DB() + side)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, real+side, string(b))
+		if err := os.Remove(lay.DB() + side); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(real, lay.DB()); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, setID); err != nil {
+		t.Fatal(err)
+	}
+	for _, side := range []string{"-wal", "-shm"} {
+		if _, err := os.Lstat(real + side); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is still there (%v)", real+side, err)
+		}
+	}
+	if b, _ := os.ReadFile(real); string(b) != "old database" {
+		t.Errorf("the database holds %q", b)
 	}
 }
 

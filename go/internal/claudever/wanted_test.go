@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/claudever/rollout"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 )
@@ -129,6 +130,27 @@ func TestAVersionNoFolderCanTryIsToldAsThat(t *testing.T) {
 	e.Advance(2 * onlineWait)
 	if len(*got) != 2 || !strings.Contains((*got)[1], "held (login_invalid)") {
 		t.Errorf("held while it is tried: %q", *got)
+	}
+
+	// Held after the first folder has passed: the rest would wait for the end
+	// of the hold, however long that takes.
+	e = newEnv(t, setup{world: func(w *world) { w.update = "claude = \"off\"\n" }})
+	e.publish(newV)
+	got = e.ask(newV)
+	e.w.bad[newV] = "down" // the next folder does not come online by itself
+	for _, f := range []string{"b", core.EntryFolder} {
+		e.w.c.Publish(facts.SetOnline(f, facts.Verdict{State: "down", Reason: "stopped"}))
+	}
+	e.Signal("a", "c1", "SessionStart", nil)
+	moving := e.m.ro.Moving
+	if len(*got) != 1 || e.m.ro.Stage != rollout.Rolling || moving == "" {
+		t.Fatalf("%q, %+v", *got, e.m.ro)
+	}
+	e.w.c.Services().Hold(moving, "login_invalid")
+	e.Settle()
+	e.Advance(2 * onlineWait)
+	if want := "done " + newV + " cannot be tried now, since " + moving + " is held (login_invalid)"; len(*got) != 2 || (*got)[1] != want {
+		t.Errorf("held after the first has passed: %q, want %q", *got, want)
 	}
 }
 
