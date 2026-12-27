@@ -592,7 +592,8 @@ var (
 // registries are the kinds of declaration, in the order Check reads them in
 // each module: what a problem calls a member, the shape of its name, the
 // members, their names, and the check a member has beside that, or nil. A new
-// kind takes a line here, its type and its methods of Decl.
+// kind takes a line here, its type, its methods of Decl and a row in the gate
+// (tools/gate/registries.go), which sees whether each member is used.
 var registries = []registry{
 	members("settings key", keyName, (*Decl).Keys, Key.Name, nil),
 	members("event code", wordName, (*Decl).Codes, Code.Name, nil),
