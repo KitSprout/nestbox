@@ -27,7 +27,6 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
-	"nestbox/internal/setup/purging"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -925,6 +924,11 @@ func TestAFileThatCannotBeCopiedStopsTheCopyByName(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{"rules.toml", "may not be read", "chmod u+r"}},
+		"no permission, and a quote in the name": {func(t *testing.T, lay layout.Layout) {
+			if err := os.WriteFile(filepath.Join(lay.Removed(), "it's.toml"), nil, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{`/config/removed/it'\''s.toml')`}},
 		"a folder in its place": {func(t *testing.T, lay layout.Layout) {
 			if err := os.Remove(lay.RulesSettings()); err != nil {
 				t.Fatal(err)
@@ -936,7 +940,7 @@ func TestAFileThatCannotBeCopiedStopsTheCopyByName(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if name == "no permission" && os.Getuid() == 0 {
+			if strings.HasPrefix(name, "no permission") && os.Getuid() == 0 {
 				t.Skip("root reads every file")
 			}
 			lay := form1Location(t)
@@ -1373,26 +1377,35 @@ func TestTheRestOfACutWriteOfALinkedDatabaseGoes(t *testing.T) {
 	}
 }
 
-// The names by which a purge knows nestbox's files where a link leads are those of
-// all that nestbox stores: a data location of the earlier form, and after its
-// conversion, is gone whole.
-func TestTheNamesInTheDataLocationAreKnown(t *testing.T) {
+// Every file is found in a data location whose name means something in a pattern.
+func TestADataLocationWithBracketsIsSavedWhole(t *testing.T) {
 	t.Parallel()
-	for _, convert := range []bool{false, true} {
-		lay := form1Location(t)
-		if convert {
-			convertData(t, newSwitching(lay))
-		}
-		to := filepath.Join(t.TempDir(), "volume")
-		if err := errors.Join(os.Rename(lay.Data, to), os.Symlink(to, lay.Data)); err != nil {
+	plain, odd := form1Location(t), form1Location(t)
+	to := filepath.Join(t.TempDir(), "Disk [1]")
+	if err := os.Rename(odd.Data, to); err != nil {
+		t.Fatal(err)
+	}
+	odd.Data = to
+	half := filepath.Join(odd.DBBackups(), "daily-20270301-000000.db.tmp")
+	putFile(t, half, "half")
+	var paths [2][]string
+	for i, lay := range []layout.Layout{plain, odd} {
+		j := save(t, newSwitching(lay))
+		l, err := switchlog.ReadList(lay.BackupSet(j.Set))
+		if err != nil {
 			t.Fatal(err)
 		}
-		places := purging.Look(lay)
-		if err := errors.Join(purging.Contents(lay, places), purging.Rest(lay, places)); err != nil {
-			t.Fatal(err)
+		for _, f := range l.Files {
+			paths[i] = append(paths[i], f.Path)
 		}
-		if left := filesOf(t, layout.Layout{Data: to}); len(left) > 0 {
-			t.Errorf("converted %v: left %q", convert, slices.Sorted(maps.Keys(left)))
-		}
+	}
+	if _, err := os.Stat(half); err == nil {
+		t.Error("what a cut write left is still there")
+	}
+	if !slices.Equal(paths[0], paths[1]) {
+		t.Errorf("saved %q, in a plain place %q", paths[1], paths[0])
+	}
+	if got, err := newSwitching(odd).matching("extensions/*/record.json"); err != nil || !slices.Equal(got, []string{"extensions/notes/record.json"}) {
+		t.Errorf("the records of extensions: %q, %v", got, err)
 	}
 }

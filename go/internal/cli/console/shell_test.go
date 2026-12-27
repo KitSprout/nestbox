@@ -11,6 +11,7 @@ func TestATypedPathIsOneWordWhenTypedAgain(t *testing.T) {
 		"/tmp/a b":          `"/tmp/a b"`,
 		"https://x.test/r":  "https://x.test/r",
 		"~/a$b":             `"~/a\$b"`,
+		"/tmp/wow!":         `/tmp/wow\!`,
 		"../examples/notes": "../examples/notes",
 	} {
 		if got := TypedPath(in); got != want {

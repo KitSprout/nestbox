@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"net"
 	"os"
-	"path/filepath"
 	"time"
+
+	"nestbox/internal/fsx"
 )
 
 // SessionIdle is the status of a session that waits for the next prompt.
@@ -23,7 +24,7 @@ type OpenSession struct {
 // that cannot be read is left out, and of two with one id, as a killed process
 // may leave, the newer counts.
 func OpenSessions(configDir string) map[string]OpenSession {
-	files, _ := filepath.Glob(filepath.Join(configDir, "sessions", "*.json"))
+	files, _ := fsx.Match(configDir, "sessions/*.json")
 	out := map[string]OpenSession{}
 	written := map[string]time.Time{}
 	for _, f := range files {

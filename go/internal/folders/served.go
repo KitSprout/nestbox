@@ -17,7 +17,7 @@ func serving(p proc.Proc) func(string) bool {
 			if err != nil || !proc.IsClaude(full) || !hasArg(full.Args, "remote-control") {
 				continue
 			}
-			if cwd, err := proc.Cwd(i.PID); err == nil && resolveLoose(cwd) == path {
+			if cwd, err := proc.Cwd(i.PID); err == nil && sameFolder(cwd, path) {
 				return true
 			}
 		}

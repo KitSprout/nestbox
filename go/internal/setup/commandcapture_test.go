@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/textfmt"
 )
 
 // captureEnv names a file the integration layer's command scenario writes
@@ -185,7 +186,7 @@ func (c *setupCapture) record(t *testing.T, m *host, line string, out string, er
 	}
 	// Rule: no output holds a temporary path of the test, other than under
 	// the host's own home and a value the test gave.
-	for _, p := range setupTempPath.FindAllString(out, -1) {
+	for _, p := range setupTempPath.FindAllString(strings.ReplaceAll(out, textfmt.ShellPath(m.home), "~"), -1) {
 		p = strings.TrimPrefix(p, "/private")
 		ok := strings.HasPrefix(p, strings.TrimPrefix(m.home, "/private"))
 		for _, g := range given {

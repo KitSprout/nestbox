@@ -245,7 +245,8 @@ func goosOf(env layout.Env) string {
 func newHost(t *testing.T, env layout.Env) *host {
 	t.Helper()
 	// a short path: the socket path of the data location has a length limit
-	home, err := os.MkdirTemp("/tmp", "nbset")
+	// and a name that a pattern would read as another one
+	home, err := os.MkdirTemp("/tmp", "nb[1]set")
 	if err != nil {
 		t.Fatal(err)
 	}

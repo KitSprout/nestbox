@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -118,5 +119,23 @@ func TestAFailedHookInTheSecondLineFormCountsWhenItIsTheFirstHook(t *testing.T) 
 	}
 	if f, _ := parseHooksLine(cases[0].line); f.Hook != "SessionEnd:other" || f.Ending != "completed with status 1" {
 		t.Fatalf("%+v", f)
+	}
+}
+
+// The debug logs are read in a folder whose name means something in a pattern.
+func TestTheDebugLogsAreReadInAFolderOfAnyName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Disk [1]")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(dir, "debug-cse_1.log")
+	for _, p := range []string{log, filepath.Join(dir, "service.log")} {
+		if err := os.WriteFile(p, []byte("a line\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := scanDir(context.Background(), scanIn{dir: dir})
+	if err != nil || len(out.pos) != 1 || out.pos[log] == 0 {
+		t.Errorf("read %v, %v", out.pos, err)
 	}
 }

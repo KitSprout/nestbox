@@ -48,6 +48,12 @@ func (s *systemd) locate(ctx context.Context) {
 		return // asked again the next time
 	}
 	for _, dir := range strings.Fields(fieldOf(out, "UnitPath")) {
+		// The folders for every user of the host come after the user's own. They
+		// are met first where that has a space in its path, which this list cannot
+		// hold.
+		if strings.HasPrefix(dir, "/etc/") {
+			return
+		}
 		if filepath.IsAbs(dir) && strings.HasSuffix(dir, "/systemd/user") {
 			s.mu.Lock()
 			s.dir = dir

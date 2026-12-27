@@ -355,6 +355,22 @@ func TestCwd(t *testing.T) {
 	}
 }
 
+// A working folder is told by its name as it is, whatever that holds, also to a
+// service that has no locale.
+func TestCwdOfAnyName(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+	for _, name := range []string{"a b", "Disk [1]", "caf\u00e9", "cafe\u0301", "\u6587", `back\slash`, `x\x41`, "^A", "two\nlines", "tab\t.", "\x7f", "-n", " end "} {
+		dir := filepath.Join(t.TempDir(), name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Cwd(startSleeper(t, dir, nil).Process.Pid)
+		if want := realPath(t, dir); got != want || err != nil {
+			t.Errorf("%q: %q, %v", name, strings.TrimPrefix(got, filepath.Dir(want)), err)
+		}
+	}
+}
+
 func TestIsTerminal(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {
