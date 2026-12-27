@@ -326,3 +326,82 @@ func TestAPurgeAsksAgainWhereALinkIsNew(t *testing.T) {
 	}
 	sameTree(t, filepath.Join(m.home, "volume"), was)
 }
+
+// The entry's folder does not go whole where a place that stays lies in it, and
+// nothing of it goes where it lies in such a place, though nestbox made it.
+//
+//gate:slow installs seven times, each recording its steps
+func TestAPurgeLeavesAPlaceInTheEntrysFolder(t *testing.T) {
+	t.Parallel()
+	const own = "what the entry is\n"
+	for name, c := range map[string]struct {
+		entry, at, to string // the entry's folder, and what is moved where, in the home
+		theirs        bool   // the entry's folder was there before
+		kept, deletes string
+		goes          []string // of the folder that the place or the entry lies in
+	}{
+		"in a given one": {entry: "mine", at: "state", to: "mine/state", goes: []string{"CLAUDE.md"},
+			kept: "~/mine (~/mine/state in it stays)", deletes: " and what nestbox put in ~/mine (CLAUDE.md)"},
+		"in the default one": {entry: ".local/share/nestbox-entry", at: "state/nestbox.db", to: ".local/share/nestbox-entry/own.db", goes: []string{"CLAUDE.md"},
+			kept: "~/.local/share/nestbox-entry (~/.local/share/nestbox-entry/own.db in it stays)", deletes: " and what nestbox put in ~/.local/share/nestbox-entry (CLAUDE.md)"},
+		"where its settings lie": {entry: "mine", at: "state", to: "mine/.claude", theirs: true, goes: []string{"CLAUDE.md"},
+			kept: "~/mine (not created by nestbox)", deletes: " and what nestbox put in ~/mine (CLAUDE.md)"},
+		"in place of the folder of its settings": {entry: "mine", at: "logs/hooks", to: "mine/.claude", theirs: true, goes: []string{"CLAUDE.md"},
+			kept: "~/mine (not created by nestbox)", deletes: " and what nestbox put in ~/mine (CLAUDE.md)"},
+		"around it":            {entry: "stuff/mine", at: "extensions", to: "stuff", kept: "~/stuff/mine (it lies in ~/stuff, which stays)"},
+		"around it, by a link": {entry: "way/mine", at: "extensions", to: "stuff", kept: "~/way/mine (it lies in ~/stuff, which stays)"},
+		"the same":             {entry: "mine", at: "logs", to: "mine", kept: "~/mine (it lies in ~/mine, which stays)"},
+	} {
+		m := newHost(t, layout.Linux)
+		m.cfg.EntryText = []byte(own)
+		m.cfg.Entry = filepath.Join(m.home, c.entry)
+		place, top := filepath.Join(m.home, c.to), filepath.Join(m.home, strings.SplitAfter(c.to, "/")[0])
+		if strings.HasPrefix(c.entry, ".local") {
+			top = m.cfg.Entry
+		}
+		if name == "around it, by a link" {
+			if err := errors.Join(os.MkdirAll(filepath.Join(place, "sub"), 0o700), os.Symlink(filepath.Join(place, "sub"), filepath.Join(m.home, "way"))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c.theirs {
+			m.put(filepath.Join(m.cfg.Entry, "notes.md"), "the user's")
+		}
+		m.mustRun()
+		m.put(filepath.Join(m.cfg.Entry, "CLAUDE.md"), own)
+		from := filepath.Join(m.lay.Data, c.at)
+		if fi, err := os.Stat(place); err == nil && fi.IsDir() { // its content goes there
+			inside, err := os.ReadDir(from)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range inside {
+				if err := os.Rename(filepath.Join(from, e.Name()), filepath.Join(place, e.Name())); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := errors.Join(os.Remove(from), os.Symlink(place, from)); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			m.movedTo(c.at, c.to)
+		}
+		if fi, err := os.Stat(place); err == nil && fi.IsDir() && c.at != "logs/hooks" { // which is empty
+			m.put(filepath.Join(place, "photo.jpg"), "the user's")
+			m.put(filepath.Join(place, "settings.json"), "{}")
+		}
+		was := tree(t, top)
+		for _, p := range c.goes {
+			if was[p] == "" {
+				t.Fatalf("%s: %s is not there", name, p)
+			}
+			delete(was, p)
+		}
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		if err != nil || !strings.Contains(out, " and deletes ~/.local/share/nestbox"+c.deletes+".\nKept: the entry folder "+c.kept+", the folders' trust, Claude Code settings.\nStays: ") {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
+		sameTree(t, top, was)
+		m.wantGone(m.lay.Data)
+	}
+}

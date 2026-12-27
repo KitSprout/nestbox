@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +20,6 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
-	"nestbox/internal/textfmt"
 )
 
 // ErrNoTerminal: a step that asks something runs only in a real terminal.
@@ -474,15 +472,15 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		plan.hand = st.handPluginOff()
 		data := st.tilde(lay.Data)
 		plan.places = purging.Places(lay)
-		plan.stays = st.staysText(plan.places)
+		plan.stays = purging.Says(plan.places, lay.Home)
 		created := "not created by nestbox"
 		if entry.Created && !entry.Whole(lay, cfg.ownText) {
 			// Nobody made sure that what else is in it is not the user's.
-			// The settings can be theirs as well; only nestbox's text is known.
-			created, entry.Created, entry.HadSettings = "it holds more than nestbox's own files", false, true
-			if !entryplace.OwnText(entry.Path, cfg.ownText) {
-				entry.ClaudeMD = entryplace.ClaudeMDKept
-			}
+			created, entry = "it holds more than nestbox's own files", entry.Shared(cfg.ownText)
+		}
+		var why string
+		if entry, why = purging.Entry(plan.places, entry, cfg.ownText, lay.Home); why != "" {
+			created = why
 		}
 		plan.kept = "Kept: " + keptRest
 		deletes = data + " and the entry folder " + st.tilde(entry.Path)
@@ -560,38 +558,13 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 	return plan, nil
 }
 
-// staysText says of each place that a link of the data location leads to that it
-// stays.
-func (st *state) staysText(places []purging.Place) string {
-	var out strings.Builder
-	for _, p := range places {
-		at, link := textfmt.HomePath(p.To, st.cfg.Layout.Home), st.tilde(p.Link)
-		if p.Settings {
-			fmt.Fprintf(&out, "Stays: %s; %s is a link to it.\n", at, link)
-			continue
-		}
-		fmt.Fprintf(&out, "Stays: nestbox's data at %s, saved logins and secrets included; %s is a link to it. Delete what you do not need there yourself.\n", at, link)
-	}
-	return out.String()
-}
-
 // openConfirmed opens the records for what was confirmed. Where a link of the data
 // location is not what a purge said of it, nothing is opened: the error names it.
 func (st *state) openConfirmed(plan uninstallPlan) (done func(), err error) {
-	if !st.removal.Purge {
-		return st.openRecords(false)
-	}
-	now := purging.Places(st.cfg.Layout)
-	for _, p := range append(slices.Clone(now), plan.places...) {
-		is, was := slices.Contains(now, p), slices.Contains(plan.places, p)
-		if is == was {
-			continue
+	if st.removal.Purge {
+		if err := purging.Changed(plan.places, purging.Places(st.cfg.Layout), st.cfg.Layout.Home); err != nil {
+			return nil, fmt.Errorf("uninstall did not finish: %w, so nothing was deleted; %s", err, st.toFinish(""))
 		}
-		says := "%s leads to %s now, which was not so when you were asked"
-		if was {
-			says = "%s led to %s when you were asked and does not now"
-		}
-		return nil, fmt.Errorf("uninstall did not finish: "+says+", so nothing was deleted; %s", st.tilde(p.Link), textfmt.HomePath(p.To, st.cfg.Layout.Home), st.toFinish(""))
 	}
 	return st.openRecords(false)
 }
