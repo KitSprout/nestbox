@@ -49,7 +49,8 @@ type Options struct {
 	Log     *logx.Logger // nil: no records
 	// AcceptOlder opens a database of an earlier form, to be read as it is
 	// (uninstall reads what install wrote); nothing of it is converted and no
-	// table is added. Without it such a database is an *OlderError.
+	// table is added. Without it such a database is an *OlderError. It also
+	// opens a whole database whose folder of copies cannot be used.
 	AcceptOlder bool
 	// SettingsMayPrecede: settings files alone are no sign of an earlier
 	// start, so a missing database is a loss only when copies exist. Install
@@ -178,8 +179,9 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	if err := fsx.EnsureDir(filepath.Dir(lay.DB())); err != nil {
 		return nil, err
 	}
-	if err := fsx.EnsureDir(backups); err != nil {
-		return nil, err
+	noCopies := fsx.EnsureDir(backups)
+	if noCopies != nil && !o.AcceptOlder {
+		return nil, noCopies
 	}
 	// Where the database is a link, SQLite keeps its files beside the one it
 	// leads to; that one is set aside and replaced, and the link stays.
@@ -194,6 +196,10 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	c, found := newestCopy(backups, o.Reader)
 	older := o.earlierSettings(lay, decl.Found{Present: found, Form: formOf(c.rows)})
 	lost := func(cause Cause, side map[string]string) (err error) {
+		if noCopies != nil { // the copy that is to take its place can be there
+			putSideLinksBack(path, side, cause)
+			return noCopies
+		}
 		if older != nil && o.AcceptOlder {
 			if !found {
 				o.Reader = older.Form

@@ -127,9 +127,11 @@ func TestNothingGoesWhereALinkLeads(t *testing.T) {
 			if !maps.Equal(said, c.says) {
 				t.Errorf("the places are %q, want %q", said, c.says)
 			}
-			linked := slices.ContainsFunc(c.steps, func(s step) bool { return slices.Contains([]string{"", "state", "state/nestbox.db"}, s.at) })
+			linked := slices.ContainsFunc(c.steps, func(s step) bool {
+				return slices.Contains([]string{"", "state", "state/nestbox.db", "state/backups"}, s.at)
+			})
 			if purging.Linked(lay) != linked {
-				t.Errorf("the database is reached by a link: %v", !linked)
+				t.Errorf("the database or its copies are reached by a link: %v", !linked)
 			}
 
 			if err := purging.Contents(lay); err != nil {

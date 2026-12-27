@@ -61,9 +61,10 @@ func Places(lay layout.Layout) []Place {
 	return out
 }
 
-// Linked says whether the database is reached by a link in the data location.
+// Linked says whether the database or its copies are reached by a link in the data
+// location.
 func Linked(lay layout.Layout) bool {
-	return isLink(lay.Data) || isLink(filepath.Dir(lay.DB())) || isLink(lay.DB())
+	return slices.ContainsFunc([]string{lay.Data, filepath.Dir(lay.DB()), lay.DB(), lay.DBBackups()}, isLink)
 }
 
 // Contents deletes what the data location holds but for the database, the program

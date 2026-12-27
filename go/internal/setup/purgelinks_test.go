@@ -405,3 +405,63 @@ func TestAPurgeLeavesAPlaceInTheEntrysFolder(t *testing.T) {
 		m.wantGone(m.lay.Data)
 	}
 }
+
+// Daily copies kept on a volume that is away, or in the place of whose folder a
+// file lies, keep nobody from uninstalling.
+//
+//gate:slow installs four times, each recording its steps
+func TestUninstallWhereTheFolderOfTheDailyCopiesIsAway(t *testing.T) {
+	t.Parallel()
+	for _, purge := range []bool{false, true} {
+		for _, to := range []string{"away/backups", "photo.jpg"} {
+			m := newHost(t, layout.Linux)
+			m.mustRun()
+			m.put(filepath.Join(m.home, "photo.jpg"), "the user's")
+			copies := m.lay.DBBackups()
+			if err := errors.Join(os.RemoveAll(copies), os.Symlink(filepath.Join(m.home, to), copies)); err != nil {
+				t.Fatal(err)
+			}
+			out, err := m.uninstall(UninstallOptions{Purge: purge}, "y")
+			if err != nil || strings.Contains(out, "warning:") {
+				t.Errorf("purge %v, %s: %v\n%s", purge, to, err, out)
+			}
+			m.wantRemoved(true)
+			if fileExists(m.lay.Data) == purge || !fileExists(filepath.Join(m.home, "photo.jpg")) || fileExists(filepath.Join(m.home, "away")) {
+				t.Errorf("purge %v, %s: the wrong things are left", purge, to)
+			}
+			if !purge {
+				if err := os.Remove(copies); err != nil {
+					t.Fatal(err)
+				}
+				if rows := m.rows(""); rows[stepSystemService] != "" {
+					t.Errorf("%s: the records still say %v", to, rows)
+				}
+			}
+		}
+	}
+}
+
+// A purge changes nothing at the place of a link, not even the mode of the folder,
+// and the less so on a no.
+//
+//gate:slow installs twice, each recording its steps
+func TestAPurgeLeavesTheModeOfALinkedFolder(t *testing.T) {
+	t.Parallel()
+	for _, at := range []string{"state", "state/backups"} {
+		m := newHost(t, layout.Linux)
+		m.mustRun()
+		m.movedTo(at, "volume")
+		volume := filepath.Join(m.home, "volume")
+		if err := os.Chmod(volume, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, answer := range []string{"n", "y"} {
+			if out, err := m.uninstall(UninstallOptions{Purge: true}, answer); err != nil {
+				t.Errorf("%s: %v\n%s", at, err, out)
+			}
+			if fi, err := os.Stat(volume); err != nil || fi.Mode().Perm() != 0o755 {
+				t.Errorf("%s, after %s: %v, %v", at, answer, fi.Mode(), err)
+			}
+		}
+	}
+}

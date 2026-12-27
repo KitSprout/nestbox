@@ -197,8 +197,8 @@ func (st *state) byVersion(v string) error {
 // can be read of them, only for reading, unless they are to be changed (look is
 // false) for a host whose data stays. For a purge a journal that cannot be read
 // counts as a switch. A database that is gone, with no copy that comes back, is
-// not begun anew: there are no records then. A purge only reads one that a link
-// leads to, since what is there stays as it is. done closes them.
+// not begun anew: there are no records then. A purge only reads one that is, or
+// whose copies are, where a link leads: that stays as it is. done closes them.
 func (st *state) openRecords(look bool) (done func(), err error) {
 	cfg := st.cfg
 	j, err := switchlog.Read(cfg.Layout.SwitchJournal())

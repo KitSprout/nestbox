@@ -953,3 +953,30 @@ func TestAFolderInThePlaceOfTheDatabaseIsNamed(t *testing.T) {
 		}
 	}
 }
+
+// Only uninstall opens a database whose folder of copies cannot be used, and not a
+// damaged one, whose copy may lie there.
+func TestADatabaseWithoutTheFolderOfItsCopies(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.open(t, 1, "0.9.1").Close()
+	away := filepath.Join(t.TempDir(), "away")
+	if err := errors.Join(os.RemoveAll(e.lay.DBBackups()), os.Symlink(away, e.lay.DBBackups())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Open(e.lay, e.opts(1, "0.9.1")); err == nil {
+		t.Error("it is opened for work")
+	}
+	o := e.opts(1, "0.9.1")
+	o.AcceptOlder = true
+	d, err := store.Open(e.lay, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	garbage(t, e.lay.DB())
+	was := file(t, e.lay.DB())
+	if _, err := store.Open(e.lay, o); err == nil || !strings.Contains(err.Error(), e.lay.DBBackups()) || !bytes.Equal(file(t, e.lay.DB()), was) {
+		t.Errorf("a damaged one: %v", err)
+	}
+}
