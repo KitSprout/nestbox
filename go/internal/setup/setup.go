@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -217,9 +218,11 @@ type state struct {
 	// What is left once the steps have run: why there is no login on a host where
 	// nestbox was in place, why the entry is not online, and a warden that does
 	// not answer. waitEnded: the user ended the wait.
-	noLogin, entryIs string
-	late             error
-	waitEnded        bool
+	// entryAgain: the next install waits for the entry. handUnread is why it is not known whether the
+	// plugin is on in the sessions that the user opens.
+	noLogin, entryIs      string
+	late, handUnread      error
+	waitEnded, entryAgain bool
 
 	// removal are the options of an uninstall, nil for anything else.
 	removal *UninstallOptions
@@ -355,7 +358,7 @@ func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 	st.keys = keys
 	ctx, st.all = keys.Context(ctx)
 	defer st.all.End()
-	err := st.install(ctx)
+	err := st.byName(st.install(ctx))
 	if err != nil {
 		if st.failed(err); st.report.Log != "" {
 			st.showLog(st.report.Log)
@@ -454,6 +457,28 @@ func (st *state) install(ctx context.Context) (err error) {
 	cfg.Log.Info("install.end", "install finished")
 	st.out, st.warn = said.w, told.w
 	return st.conclude(ctx, !st.ran && said.n == 0 && told.n == 0)
+}
+
+// installCommand is the command as the errors of install name it.
+var installCommand = regexp.MustCompile(`\bnestbox install\b`)
+
+// said is an error in other words.
+type said struct {
+	text string
+	err  error
+}
+
+func (e *said) Error() string { return e.text }
+func (e *said) Unwrap() error { return e.err }
+
+// byName has err name a command that can be typed: the link is the last step, so
+// before that nestbox is run by its path.
+func (st *state) byName(err error) error {
+	exe := st.typed()
+	if err == nil || exe == "nestbox" {
+		return err
+	}
+	return &said{installCommand.ReplaceAllLiteralString(err.Error(), exe+" install"), err}
 }
 
 // interrupted is the error of an install that was ended at a step.

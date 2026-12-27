@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"nestbox/internal/ccsettings"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -162,6 +164,23 @@ func TestAPurgeThatCannotTurnThePluginOffNamesTheCommand(t *testing.T) {
 	m.claude.pluginErr = errors.New("refused")
 	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
 	if err == nil || !strings.HasSuffix(err.Error(), "; the rest was done; run 'claude plugin marketplace remove nestbox-local' to finish it") || fileExists(m.lay.Data) {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// User settings that cannot be read do not say whether the plugin is on: a purge
+// names the command that turns it off.
+func TestAPurgeBesideUserSettingsThatCannotBeReadNamesTheCommand(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	if err := os.MkdirAll(filepath.Dir(m.lay.UserSettings()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.write(m.lay.UserSettings(), "{not json")
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	if err != nil || fileExists(m.lay.Data) || !strings.Contains(out, "cannot be read") ||
+		!strings.Contains(out, "so nestbox's plugin may stay on in the sessions you open yourself; run 'claude plugin marketplace remove nestbox-local' to turn it off\n") {
 		t.Errorf("%v\n%s", err, out)
 	}
 }

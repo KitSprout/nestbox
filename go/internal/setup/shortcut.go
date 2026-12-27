@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
+	"nestbox/internal/setup/shellpath"
 )
 
 // runShortcut links ~/.local/bin/nestbox to bin/nestbox when nothing is
@@ -48,7 +49,7 @@ func runShortcut(ctx context.Context, st *state) error {
 			shell = v
 		}
 	}
-	if onPath(dir, path, st.cfg.Layout.Home) {
+	if shellpath.Holds(dir, path, st.cfg.Layout.Home) {
 		return nil
 	}
 	if shell == "" {
@@ -59,12 +60,12 @@ func runShortcut(ctx context.Context, st *state) error {
 	if goos == "" {
 		goos = runtime.GOOS
 	}
-	sh := shellOf(shell, goos)
+	sh := shellpath.Of(shell, goos)
 	entry := dir
 	if home := st.cfg.Layout.Home; home != "" && filepath.Clean(dir) == filepath.Join(home, ".local", "bin") {
 		entry = "$HOME/.local/bin"
 	}
-	line := sh.pathLine(entry)
+	line := sh.Line(entry)
 	if st.newTerminalFinds(ctx, shell, sc) {
 		// A macOS terminal starts a login shell, so a new one finds the
 		// link. A Linux desktop's terminal inherits the PATH read at the
@@ -78,7 +79,7 @@ func runShortcut(ctx context.Context, st *state) error {
 		return nil
 	}
 	st.hint = fmt.Sprintf("\n%s is not on PATH. To run nestbox by name, add this line to %s:\n  %s\nOr run it as %s.\n",
-		st.tilde(dir), sh.startupFile, line, st.runAs)
+		st.tilde(dir), sh.StartupFile, line, st.runAs)
 	return nil
 }
 
@@ -105,54 +106,4 @@ func (st *state) newTerminalFinds(ctx context.Context, shell, sc string) bool {
 	a, err1 := os.Stat(found)
 	b, err2 := os.Stat(sc)
 	return err1 == nil && err2 == nil && os.SameFile(a, b)
-}
-
-// shellKind is what the hints say for one kind of shell: the file its
-// interactive startup reads, and the line that puts a folder on PATH.
-type shellKind struct {
-	startupFile string
-	fish        bool
-}
-
-// shellOf tells the kind of the shell at path on the system goos. A shell
-// not known by name is given a generic file name and the POSIX line.
-func shellOf(path, goos string) shellKind {
-	switch strings.TrimPrefix(filepath.Base(path), "-") {
-	case "zsh":
-		return shellKind{startupFile: "~/.zshrc"}
-	case "bash":
-		if goos == "darwin" {
-			// a macOS terminal starts bash as a login shell, which reads
-			// ~/.bash_profile and not ~/.bashrc
-			return shellKind{startupFile: "~/.bash_profile"}
-		}
-		return shellKind{startupFile: "~/.bashrc"}
-	case "fish":
-		return shellKind{startupFile: "~/.config/fish/config.fish", fish: true}
-	case "sh", "dash", "ash", "ksh", "mksh", "yash":
-		return shellKind{startupFile: "~/.profile"}
-	}
-	return shellKind{startupFile: "your shell's startup file"}
-}
-
-// pathLine is the shell's line that puts dir first on PATH.
-func (k shellKind) pathLine(dir string) string {
-	if k.fish {
-		return "set -gx PATH " + dir + " $PATH"
-	}
-	return fmt.Sprintf("export PATH=\"%s:$PATH\"", dir)
-}
-
-// onPath reports whether dir is one of path's entries; an entry starting
-// with "~/" is read from home, as shells do.
-func onPath(dir, path, home string) bool {
-	for _, p := range strings.Split(path, ":") {
-		if home != "" && strings.HasPrefix(p, "~/") {
-			p = filepath.Join(home, p[2:])
-		}
-		if p != "" && filepath.Clean(p) == filepath.Clean(dir) {
-			return true
-		}
-	}
-	return false
 }

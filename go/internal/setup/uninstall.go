@@ -226,17 +226,20 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 // command is the command as it is typed again: by its whole path once the link is
 // gone.
 func (st *state) command() string {
-	lay, exe := st.cfg.Layout, "nestbox"
-	if fsx.ShortcutState(lay.Shortcut(), lay.Bin()) != fsx.ShortcutOurs && fileExists(lay.Bin()) {
-		exe = st.tilde(lay.Bin())
-		if strings.Contains(exe, " ") {
-			exe = `"` + lay.Bin() + `"`
-		}
-	}
 	if st.removal.Purge {
-		return exe + " uninstall --purge"
+		return st.typed() + " uninstall --purge"
 	}
-	return exe + " uninstall"
+	return st.typed() + " uninstall"
+}
+
+// typed is how a person types this install's nestbox: by its name where the link
+// is this install's, else by the path of the program that is placed.
+func (st *state) typed() string {
+	lay := st.cfg.Layout
+	if fsx.ShortcutState(lay.Shortcut(), lay.Bin()) == fsx.ShortcutOurs || !fileExists(lay.Bin()) {
+		return "nestbox"
+	}
+	return strings.ReplaceAll(st.tilde(lay.Bin()), " ", `\ `)
 }
 
 // toFinish says how an uninstall that did not finish is finished.
@@ -280,7 +283,7 @@ func (st *state) askHandPlugin(ctx context.Context) ([][]string, error) {
 func (st *state) handPluginOff() [][]string {
 	lay := st.cfg.Layout
 	hand, err := ccsettings.ReadHandPlugin(lay.UserSettings())
-	if err != nil || !hand.Registered && !hand.On {
+	if st.handUnread = err; err != nil || !hand.Registered && !hand.On {
 		return nil
 	}
 	return handPluginCommands(lay.PluginMarket(), false, hand)
@@ -293,6 +296,10 @@ func (st *state) uninstall(ctx context.Context, plan uninstallPlan, hand [][]str
 	if st.recordsGone {
 		fmt.Fprintf(st.warn, "warning: the records of what install wrote cannot be read, so these may remain in %s: the Remote Control consent and the entry folder's trust\n",
 			st.tilde(st.cfg.Layout.GlobalConfig()))
+	}
+	if st.handUnread != nil && st.removal.Purge {
+		fmt.Fprintf(st.warn, "warning: %v, so nestbox's plugin may stay on in the sessions you open yourself; run 'claude plugin marketplace remove %s' to turn it off\n",
+			st.handUnread, ccsettings.HandMarket)
 	}
 	var failed []string
 	if len(hand) > 0 {

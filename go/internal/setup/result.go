@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"nestbox/internal/api"
 	"nestbox/internal/setup/outcome"
@@ -24,6 +25,11 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 			"system service's next start, such as after a restart of this host.\n", st.cfg.Version)
 	}
 	defer func() {
+		if err != nil {
+			fmt.Fprint(st.warn, st.hint) // how the command is found, which the failure's text names
+		}
+	}()
+	defer func() {
 		if st.restartLast {
 			if err = st.restartApart(ctx); err != nil {
 				err = fmt.Errorf("the new nestbox program is in place but %w; it runs from the system service's next start", err)
@@ -41,7 +47,11 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 		return nil
 	case st.entryIs != "":
 		st.end(outcome.Installed, "nestbox is installed. The entry is not online: "+st.entryIs+".")
-		st.notDoneYet("the entry")
+		if st.entryAgain {
+			fmt.Fprintln(st.warn, "Not done yet: waiting for the entry to come online. 'nestbox install' goes on from there.")
+		} else if st.waitEnded {
+			st.waitedNoMore("the entry comes")
+		}
 		return nil
 	}
 	if st.switched {
@@ -55,7 +65,7 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 			st.report.NotOnline = left
 			st.end(outcome.Installed, outcome.NotOnlineLine(left))
 			if st.waitEnded {
-				st.notDoneYet("the services")
+				st.waitedNoMore("the services come")
 			}
 			return nil
 		}
@@ -88,15 +98,21 @@ func (st *state) end(how, line string) {
 	fmt.Fprint(st.warn, st.hint)
 }
 
-// notDoneYet names what an install did not wait for any longer.
-func (st *state) notDoneYet(who string) {
-	fmt.Fprintf(st.warn, "Not done yet: waiting for %s to come online. 'nestbox install' goes on from there.\n", who)
+// waitedNoMore says of who comes online that it does so without this command.
+func (st *state) waitedNoMore(comes string) {
+	fmt.Fprintf(st.warn, "The wait was ended; %s online without it. 'nestbox status' shows how it stands.\n", comes)
 }
 
 // withoutLogin is the end of an install of a nestbox that was in place, whose
-// login has ended: that is no failure where its warden answers.
+// login has ended: that is no failure where its warden answers. After a switch
+// it names the services that ran before and do not come online for it.
 func (st *state) withoutLogin(ctx context.Context) error {
-	if _, err := st.waitOnline(ctx, nil); ctx.Err() != nil {
+	var before []string
+	if st.switched {
+		before = st.wereOnline
+	}
+	left, err := st.waitOnline(ctx, before)
+	if ctx.Err() != nil {
 		return interrupted(steps()[0])
 	} else if err != nil {
 		return st.silent(err)
@@ -104,11 +120,14 @@ func (st *state) withoutLogin(ctx context.Context) error {
 	if state, _, err := st.entryState(ctx); err == nil {
 		st.report.Entry = state
 	}
-	how, is := outcome.AlreadyInstalled, "nestbox is already installed"
+	how, line := outcome.AlreadyInstalled, "nestbox is already installed"
 	if st.ran || st.switched {
-		how, is = outcome.Installed, "nestbox is installed"
+		how, line = outcome.Installed, "nestbox is installed"
 	}
-	st.end(how, is+", but its login to Claude has ended ("+st.noLogin+"): run 'nestbox login renew'.")
+	if st.report.NotOnline = left; len(left) > 0 {
+		line = strings.TrimSuffix(outcome.NotOnlineLine(left), ".")
+	}
+	st.end(how, line+". "+st.noLogin)
 	return nil
 }
 

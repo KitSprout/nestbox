@@ -156,7 +156,7 @@ func runEntry(ctx context.Context, st *state) error {
 			st.late = st.silent(silent)
 			return errNotDone
 		}
-		st.entryIs, st.report.Entry = why, is
+		st.entryIs, st.report.Entry, st.entryAgain = why, is, st.fresh
 		return errNotDone
 	}
 }

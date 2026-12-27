@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -82,20 +83,24 @@ func stepSignals(name string, cfg *setup.Config) (ctx context.Context, stop func
 	if name != "install" || signal.Ignored(syscall.SIGINT) {
 		return signal.NotifyContext(context.Background(), end...)
 	}
+	end = slices.DeleteFunc(end, func(s os.Signal) bool { return s == syscall.SIGINT })
 	keys := make(chan os.Signal, 1)
 	signal.Notify(keys, syscall.SIGINT)
 	cfg.CtrlC = keys
-	ctx, cancel := signal.NotifyContext(context.Background(), end[1:]...)
+	ctx, cancel := signal.NotifyContext(context.Background(), end...)
 	return ctx, func() { cancel(); signal.Stop(keys) }
 }
 
 // endSignals are the signals on which a run ends in good order: an install that
-// changes the version puts everything back first. A run that is to outlive its
-// terminal ignores the one of its end.
+// changes the version puts everything back first. One that was ignored when the
+// run began stays so: a run that is to outlive its terminal, or that a script put
+// into the background.
 func endSignals() []os.Signal {
-	end := []os.Signal{syscall.SIGINT, syscall.SIGTERM}
-	if !signal.Ignored(syscall.SIGHUP) {
-		end = append(end, syscall.SIGHUP)
+	end := []os.Signal{syscall.SIGTERM}
+	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGHUP} {
+		if !signal.Ignored(sig) {
+			end = append(end, sig)
+		}
 	}
 	return end
 }

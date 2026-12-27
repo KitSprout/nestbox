@@ -369,7 +369,7 @@ func TestAFailureOfTheNewVersionInPlaceLeavesItThere(t *testing.T) {
 		t.Errorf("the error is %+v", e)
 	}
 	if want := "nestbox 1.1.0 is in place but does not run: starting it failed (start): the warden said no hello within 30 seconds. " +
-		"To go back, run 'nestbox install --version 1.0.0'"; err.Error() != want {
+		"To go back, run '~/.local/share/nestbox/bin/nestbox install --version 1.0.0'"; err.Error() != want {
 		t.Errorf("the error says %q", err)
 	}
 	if report.Exit != api.ExitWardenDown || report.Outcome != outcome.Failed || report.From != "1.0.0" || report.Version != "1.1.0" ||

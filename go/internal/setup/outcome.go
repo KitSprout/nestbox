@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"nestbox/internal/api"
@@ -88,6 +89,9 @@ func (st *state) waitOnline(ctx context.Context, folders []string) ([]outcome.No
 		if err == nil {
 			if left = notOnline(v, folders); len(left) == 0 {
 				return nil, nil
+			}
+			if st.noLogin != "" && !slices.ContainsFunc(v.Folders, func(f map[string]any) bool { return f["state"] == "starting" }) {
+				return left, nil // they are held until there is one
 			}
 			if !told {
 				fmt.Fprintf(st.warn, "Waiting for the services to come online: %s.\n", outcome.Folders(left))

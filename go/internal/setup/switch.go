@@ -330,6 +330,8 @@ func (st *state) beginHandOver(to string) {
 	st.handOver = st.keys.Begin(func() {
 		if st.goingOn.Load() {
 			fmt.Fprintf(warn, "The switch to nestbox %s goes on; this command ends once it is handed on.\n", to)
+		} else {
+			fmt.Fprintf(warn, "Cancelling the switch to nestbox %s, unless it has begun already.\n", to)
 		}
 	})
 }

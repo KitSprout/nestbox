@@ -2,12 +2,14 @@ package setup
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
@@ -84,8 +86,9 @@ func (m *host) wantEnd(r outcome.Report, err error, want ended) {
 const (
 	saysNoLogin     = "nestbox does not run yet, since it has no login to Claude ("
 	saysEntryLeft   = "Not done yet: waiting for the entry to come online. 'nestbox install' goes on from there.\n"
-	saysLoginEnded  = ", but its login to Claude has ended ("
-	saysRenew       = "): run 'nestbox login renew'."
+	saysLoginEnded  = " Its login to Claude has ended: run 'nestbox login renew'."
+	saysByItself    = "The wait was ended; %s online without it. 'nestbox status' shows how it stands.\n"
+	placedInstall   = "~/.local/share/nestbox/bin/nestbox install"
 	saysEntryOnline = "The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry."
 )
 
@@ -102,13 +105,13 @@ func TestHowAFirstInstallEnds(t *testing.T) {
 	}{
 		"complete": {func(*host, func()) {}, ended{outcome.Installed, 0, "nestbox is installed. " + saysEntryOnline, "Next: "}, "", "nestbox is already installed. The entry is online."},
 		"no login, no terminal": {func(m *host, _ func()) { m.loggedOutNow() },
-			ended{outcome.NeedsLogin, api.ExitNotAllowed, saysNoLogin + "no code was entered). Run 'nestbox install' again in a terminal to log in", ""}, stepLogin,
+			ended{outcome.NeedsLogin, api.ExitNotAllowed, saysNoLogin + "no code was entered). Run '" + placedInstall + "' again in a terminal to log in", ""}, stepLogin,
 			"nestbox is installed. " + saysEntryOnline},
 		"no login at a terminal": {func(m *host, _ func()) { m.loggedOutNow(); m.cfg.Terminal = true },
-			ended{outcome.NeedsLogin, api.ExitError, saysNoLogin + "no code was entered). Run 'nestbox install' again to log in", ""}, stepLogin,
+			ended{outcome.NeedsLogin, api.ExitError, saysNoLogin + "no code was entered). Run '" + placedInstall + "' again to log in", ""}, stepLogin,
 			"nestbox is installed. " + saysEntryOnline},
 		"Ctrl+C at the login": {func(m *host, press func()) { m.loggedOutNow(); m.cfg.Terminal, m.cfg.In = true, atRead{press} },
-			ended{outcome.NeedsLogin, api.ExitError, saysNoLogin + "the login was cancelled). Run 'nestbox install' again to log in", ""}, stepLogin,
+			ended{outcome.NeedsLogin, api.ExitError, saysNoLogin + "the login was cancelled). Run '" + placedInstall + "' again to log in", ""}, stepLogin,
 			"nestbox is installed. " + saysEntryOnline},
 		"a code that is not accepted": {func(m *host, _ func()) {
 			m.loggedOutNow()
@@ -134,7 +137,7 @@ func TestHowAFirstInstallEnds(t *testing.T) {
 			ended{outcome.Failed, api.ExitWardenDown, "nestbox 1.0.0 is in place but does not run: starting it failed (start): the warden does not answer: ", ""}, stepEntry,
 			"nestbox is installed. " + saysEntryOnline},
 		"Ctrl+C in another step": {func(m *host, press func()) { m.claude.onVerify = press },
-			ended{outcome.Failed, api.ExitError, "install was interrupted at the step \"downloading and verifying Claude Code\"; run nestbox install again, steps already done are skipped", ""},
+			ended{outcome.Failed, api.ExitError, "install was interrupted at the step \"downloading and verifying Claude Code\"; run " + placedInstall + " again, steps already done are skipped", ""},
 			stepLogin, "nestbox is installed. " + saysEntryOnline},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -148,7 +151,12 @@ func TestHowAFirstInstallEnds(t *testing.T) {
 			if rows[stepCopy] != "done" || c.rows != "" && rows[c.rows] != "" || (rows[rowSetupComplete] != "") != (name == "complete") {
 				t.Errorf("the records are %v", rows)
 			}
-			// Without a login nothing of nestbox runs, and the next step is named.
+			// The link is the last step; before it a failure names the program by its path.
+			if _, err := os.Lstat(m.lay.Shortcut()); (err != nil) != strings.Contains(c.want.says, placedInstall) && c.want.exit != 0 {
+				if name != "a code that is not accepted" { // of whose text a part is held against
+					t.Errorf("the link: %v", err)
+				}
+			}
 			if noLogin := c.want.outcome == outcome.NeedsLogin; noLogin && m.sh.loaded {
 				t.Error("the system service was started without a login")
 			}
@@ -172,14 +180,47 @@ func TestHowAnInstallEndsWhereNestboxWasInPlace(t *testing.T) {
 		want    ended
 	}{
 		"nothing to do": {func(*host, func()) {}, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed. The entry is online.", ""}},
-		"the login has ended": {func(m *host, _ func()) { m.loggedOutNow() },
-			ended{outcome.AlreadyInstalled, 0, "nestbox is already installed" + saysLoginEnded + "no code was entered" + saysRenew, ""}},
-		"Ctrl+C at the login": {func(m *host, press func()) { m.loggedOutNow(); m.cfg.Terminal, m.cfg.In = true, atRead{press} },
-			ended{outcome.AlreadyInstalled, 0, "nestbox is already installed" + saysLoginEnded + "the login was cancelled" + saysRenew, ""}},
-		"the login has ended, another version": {func(m *host, _ func()) { m.loggedOutNow(); next(m) },
-			ended{outcome.Installed, 0, "nestbox is installed" + saysLoginEnded + "no code was entered" + saysRenew, ""}},
-		"the login has ended and nestbox was stopped": {func(m *host, _ func()) { m.loggedOutNow(); m.sh.loaded = false },
-			ended{outcome.AlreadyInstalled, 0, "nestbox is already installed" + saysLoginEnded + "no code was entered" + saysRenew, ""}},
+		"the login has ended": {func(m *host, _ func()) { m.loggedOutNow(); m.claude.session = nil }, // no login is started
+			ended{outcome.AlreadyInstalled, 0, "nestbox is already installed." + saysLoginEnded, ""}},
+		"the login is by a key": {func(m *host, _ func()) {
+			m.claude.statuses, m.claude.asked = []claudecli.Auth{{LoggedIn: true, Method: "api_key"}}, 0
+		}, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed. Its login is by \"api_key\", and Remote Control needs a claude.ai login: run 'nestbox login renew'.", ""}},
+		"the login is being renewed": {func(m *host, _ func()) {
+			m.loggedOutNow()
+			release, err := fsx.TryLock(m.lay.RenewLock())
+			if err != nil {
+				m.t.Fatal(err)
+			}
+			m.t.Cleanup(release)
+		}, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed. Its login to Claude has ended, and a renewal of it is under way.", ""}},
+		"the login has ended, another version": {func(m *host, _ func()) {
+			m.loggedOutNow()
+			next(m)
+			m.warden.begin = func() *api.Error {
+				m.warden.states, m.warden.calls = []string{"no warden", "starting/registering", "held/login_invalid"}, 0
+				return m.keeperTakes()
+			}
+		}, ended{outcome.Installed, 0, "nestbox is installed. Not online: the entry (login invalid)." + saysLoginEnded, ""}},
+		"stopped, the login has ended": {func(m *host, _ func()) { m.loggedOutNow(); m.sh.loaded = false },
+			ended{outcome.Installed, 0, "nestbox is installed. It has no login to Claude (no code was entered): run 'nestbox login renew'.", ""}},
+		"stopped, Ctrl+C at the login": {func(m *host, press func()) {
+			m.loggedOutNow()
+			m.sh.loaded, m.cfg.Terminal, m.cfg.In = false, true, atRead{press}
+		}, ended{outcome.Installed, 0, "nestbox is installed. It has no login to Claude (the login was cancelled): run 'nestbox login renew'.", ""}},
+		"stopped": {func(m *host, _ func()) {
+			m.sh.loaded = false
+			m.warden.states = []string{"no warden", "starting", "online"}
+			m.warden.calls = 0
+		},
+			ended{outcome.Installed, 0, "nestbox is installed. " + saysEntryOnline, ""}},
+		"stopped, the entry does not come online": {func(m *host, _ func()) { m.sh.loaded = false; m.warden.states = []string{"starting/registering"} },
+			ended{outcome.Installed, 0, "nestbox is installed. The entry is not online: registering.", ""}},
+		"stopped, the warden does not answer": {func(m *host, _ func()) { m.sh.loaded = false; m.warden.states = []string{"no warden"} },
+			ended{outcome.Failed, api.ExitWardenDown, "nestbox 1.0.0 is in place but does not run: starting it failed (start): the warden does not answer: ", ""}},
+		"stopped, Ctrl+C at the wait for the entry": {func(m *host, press func()) {
+			m.sh.loaded, m.warden.states = false, []string{"starting/registering"}
+			m.cfg.Warden = atCall{m.warden, func(api.Request) { press() }}
+		}, ended{outcome.Installed, 0, "nestbox is installed. The entry is not online: registering.", fmt.Sprintf(saysByItself, "the entry comes")}},
 		"the login has ended and the warden does not answer": {func(m *host, _ func()) { m.loggedOutNow(); m.warden.states = []string{"no warden"} },
 			ended{outcome.Failed, api.ExitWardenDown, "nestbox 1.0.0 is in place but does not run: starting it failed (start): the warden does not answer: ", ""}},
 		"the entry is not online": {func(m *host, _ func()) { m.warden.states, m.warden.reason = []string{"held"}, "login_invalid" },
@@ -204,7 +245,7 @@ func TestHowAnInstallEndsWhereNestboxWasInPlace(t *testing.T) {
 				return m.keeperTakes()
 			}
 			m.cfg.Warden = &pressing{Warden: m.warden}
-		}, ended{outcome.Installed, 0, "nestbox is installed. Not online: the entry (starting).", "Not done yet: waiting for the services to come online. 'nestbox install' goes on from there.\n"}},
+		}, ended{outcome.Installed, 0, "nestbox is installed. Not online: the entry (starting).", fmt.Sprintf(saysByItself, "the services come")}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -216,6 +257,12 @@ func TestHowAnInstallEndsWhereNestboxWasInPlace(t *testing.T) {
 			m.wantEnd(r, err, c.want)
 			if !m.sh.loaded {
 				t.Error("the system service does not run")
+			}
+			if strings.Contains(m.warn.String(), "Next: ") {
+				t.Errorf("the next step of a first install is named:\n%s", m.warn)
+			}
+			if held := strings.Contains(c.want.says, "Not online: the entry"); held != (len(r.NotOnline) == 1) {
+				t.Errorf("not online: %+v", r.NotOnline)
 			}
 		})
 	}
@@ -241,9 +288,10 @@ func (w *pressing) Call(ctx context.Context, req api.Request) (api.Response, err
 func TestWhatCtrlCDoesToASwitch(t *testing.T) {
 	t.Parallel()
 	const (
-		cancelled = "nestbox 1.1.0 is not installed: it was cancelled before anything had changed. nestbox 1.0.0 runs on"
-		goesOn    = "The switch to nestbox 1.1.0 goes on; 'nestbox version' shows the result."
-		says      = "The switch to nestbox 1.1.0 goes on; this command ends once it is handed on.\n"
+		cancelled  = "nestbox 1.1.0 is not installed: it was cancelled before anything had changed. nestbox 1.0.0 runs on"
+		goesOn     = "The switch to nestbox 1.1.0 goes on; 'nestbox version' shows the result."
+		cancelling = "Cancelling the switch to nestbox 1.1.0, unless it has begun already.\n"
+		says       = "The switch to nestbox 1.1.0 goes on; this command ends once it is handed on.\n"
 	)
 	for name, c := range map[string]struct {
 		prepare func(m *host, press func())
@@ -259,7 +307,7 @@ func TestWhatCtrlCDoesToASwitch(t *testing.T) {
 		}, ended{outcome.Failed, api.ExitError, cancelled, ""}, "1.0.0", ""},
 		"while a job is waited for": {func(m *host, press func()) {
 			m.cfg.Warden = waitsFor{m.warden, press}
-		}, ended{outcome.Failed, api.ExitError, cancelled, "Waiting for the backup to end.\n"}, "1.0.0", switchlog.OutcomeFailed},
+		}, ended{outcome.Failed, api.ExitError, cancelled, cancelling + "Waiting for the backup to end.\n"}, "1.0.0", switchlog.OutcomeFailed},
 		"as a warden is asked that does not know the request": {func(m *host, press func()) {
 			m.warden.begin = nil
 			m.cfg.Warden = atCall{m.warden, func(req api.Request) {
@@ -267,7 +315,7 @@ func TestWhatCtrlCDoesToASwitch(t *testing.T) {
 					press()
 				}
 			}}
-		}, ended{outcome.Failed, api.ExitError, cancelled, ""}, "1.0.0", switchlog.OutcomeFailed},
+		}, ended{outcome.Failed, api.ExitError, cancelled, cancelling}, "1.0.0", switchlog.OutcomeFailed},
 		"while the keeper drives it": {func(m *host, press func()) {
 			m.warden.begin = func() *api.Error {
 				j := m.journal()
@@ -324,4 +372,21 @@ func (w waitsFor) Call(ctx context.Context, req api.Request) (api.Response, erro
 	}
 	w.press()
 	return api.Response{OK: true, WaitingFor: "backup"}, nil
+}
+
+// A failure after the link was made still says how the command is found, and one
+// before it names the program by a path that can be typed as it stands.
+func TestAFailedInstallNamesACommandThatIsFound(t *testing.T) {
+	t.Parallel()
+	m := everydayHost(t, false)
+	m.warden.states = []string{"no warden"}
+	r, err := m.installs()
+	if err == nil || r.Exit != api.ExitWardenDown || !strings.Contains(m.warn.String(), "~/.local/bin is not on PATH. To run nestbox by name, add this line to ~/.zshrc:\n") {
+		t.Errorf("%v\n%s", err, m.warn)
+	}
+	m = newHost(t, layout.MacOS)
+	m.loggedOutNow()
+	if _, err := m.installs(); err == nil || !strings.Contains(err.Error(), `Run '~/Library/Application\ Support/nestbox/bin/nestbox install' again in a terminal`) {
+		t.Error(err)
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -140,11 +141,30 @@ func TestInstallAndUninstallEndWithAnExitCodeOfTheirOwnWhereASwitchStands(t *tes
 	}
 }
 
+// What was ignored when a run began, as Ctrl+C is for one that a script put into
+// the background, stays ignored.
+func TestAnIgnoredCtrlCIsNotListenedTo(t *testing.T) {
+	signal.Ignore(syscall.SIGINT)
+	defer func() { // listening to it is what ends the ignoring
+		c := make(chan os.Signal, 1)
+		signal.Notify(c, syscall.SIGINT)
+		signal.Stop(c)
+	}()
+	for _, name := range []string{"install", "uninstall"} {
+		var cfg setup.Config
+		_, stop := stepSignals(name, &cfg)
+		if !signal.Ignored(syscall.SIGINT) || cfg.CtrlC != nil {
+			t.Errorf("%s listens to it", name)
+		}
+		stop()
+	}
+}
+
 // Ctrl+C goes to an install by itself, which says what it ends; it ends the other
 // steps, as the other signals do an install.
 func TestCtrlCIsGivenToAnInstallAndEndsTheOtherSteps(t *testing.T) {
-	limit := clock.Real().NewTimer(5 * time.Second)
-	defer limit.Stop()
+	limit, stopLimit := clock.WithTimeout(t.Context(), clock.Real(), 5*time.Second)
+	defer stopLimit()
 	send := func(sig syscall.Signal) {
 		t.Helper()
 		if err := syscall.Kill(os.Getpid(), sig); err != nil {
@@ -158,13 +178,13 @@ func TestCtrlCIsGivenToAnInstallAndEndsTheOtherSteps(t *testing.T) {
 	case <-cfg.CtrlC:
 	case <-ctx.Done():
 		t.Error("Ctrl+C ended the install")
-	case <-limit.C():
+	case <-limit.Done():
 		t.Error("Ctrl+C did not reach the install")
 	}
 	send(syscall.SIGTERM)
 	select {
 	case <-ctx.Done():
-	case <-limit.C():
+	case <-limit.Done():
 		t.Error("SIGTERM did not end the install")
 	}
 	stop()
@@ -175,7 +195,7 @@ func TestCtrlCIsGivenToAnInstallAndEndsTheOtherSteps(t *testing.T) {
 	send(syscall.SIGINT)
 	select {
 	case <-ctx.Done():
-	case <-limit.C():
+	case <-limit.Done():
 		t.Error("Ctrl+C did not end the uninstall")
 	}
 	if cfg.CtrlC != nil {
