@@ -533,6 +533,12 @@ func TestATitleFromAHookAndALaterRenameAreWrittenToTheSessionsTranscript(t *test
 	if _, err := os.Stat(filepath.Join(mine, "rename.a.out")); err == nil {
 		t.Fatal("a rename without its text was taken")
 	}
+	// The turn's last records come after its answer; the end of the next one is
+	// told by a Stop of its own.
+	waitForAll(t, hooks, "hook Stop")
+	if err := os.Truncate(hooks, 0); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(rename, []byte("my name\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
