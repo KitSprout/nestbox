@@ -98,6 +98,28 @@ const (
 	ToolCheckUpdate = "update_run"
 )
 
+// FormerTools are the tools that had another name up to 0.4, by that name: a
+// permission rule of the user's can still hold it.
+var FormerTools = map[string]string{
+	"backup_now":        "backup_run",
+	"check_update":      ToolCheckUpdate,
+	"propose_change":    ToolPropose,
+	"confirm_change":    ToolConfirm,
+	"reject_change":     ToolReject,
+	"event_ack":         "events_ack",
+	"list_sessions":     "sessions_list",
+	"search_sessions":   "sessions_list",
+	"renew_login_start": "login_renew",
+	"renew_login_code":  "login_renew_code",
+	"restart_folder":    "folder_restart",
+	"send":              "inbox_send",
+	"reply":             "inbox_reply",
+	"sent_status":       "inbox_sent_status",
+	"show_settings":     "settings_show",
+	"status":            "status_show",
+	"usage":             "usage_show",
+}
+
 // SignalArgs are the arguments of a hook signal. ID is the hook's own id
 // for it, which a spooled copy of the same signal carries too.
 type SignalArgs struct {

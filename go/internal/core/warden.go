@@ -54,6 +54,9 @@ type Options struct {
 	// before a conversion: the new version has passed, or the switch has ended.
 	// It may be called more than once.
 	Passed func()
+	// BeforeSocket is called once with the settings in force, before the first
+	// answer to anybody: the stored data stays as it is by then.
+	BeforeSocket func(*settings.Set)
 	// UID is the user the warden runs as; callers of another user are
 	// refused.
 	UID int

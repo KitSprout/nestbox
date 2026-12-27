@@ -2,6 +2,8 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,6 +50,21 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 		t.Fatalf("no retry in the list:\n%s", o.command("inbox").stdout)
 	}
 
+	// A rule of the user's on a tool that has another name in the new version.
+	rules := lay.UserSettings()
+	user := map[string]any{}
+	if b, err := os.ReadFile(rules); err == nil {
+		if err := json.Unmarshal(b, &user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const former = "mcp__plugin_nestbox_nestbox__usage"
+	user["permissions"] = map[string]any{"deny": []string{former}}
+	b, _ := json.Marshal(user)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(rules), 0o700), os.WriteFile(rules, b, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+
 	before := map[string]map[string]string{"web": o.sessionStates("web"), "docs": o.sessionStates("docs")}
 
 	// The first step waits for the extensions' lock before it reads anything.
@@ -88,12 +105,19 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 	go func() {
 		posted <- o.command("api", "send", "--from", "ci", "--reply-to", item, "--text", "from outside")
 	}()
+	if b, _ := os.ReadFile(rules); strings.Contains(string(b), former+"_show") {
+		t.Error("the rule was written while the data can still go back")
+	}
 	o.steerSwitch("")
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	o.startedOnceOn(newVersion)
 
-	if r := o.command("version"); r.code != 0 || !strings.HasPrefix(r.stdout, "nestbox "+newVersion+"\n") {
+	if r := o.command("version"); r.code != 0 || !strings.HasPrefix(r.stdout, "nestbox "+newVersion+"\n") ||
+		!strings.Contains(strings.Join(strings.Fields(r.stdout), " "), "the deny rule "+former+"_show was added beside "+former) {
 		t.Errorf("version after: %s", r)
+	}
+	if b, _ := os.ReadFile(rules); !strings.Contains(string(b), `"`+former+`"`) || !strings.Contains(string(b), `"`+former+`_show"`) {
+		t.Errorf("the rules after:\n%s", b)
 	}
 	if b, _ := os.ReadFile(lay.HostSettings()); string(b) != hostSettings {
 		t.Errorf("host.toml after:\n%s", b)
