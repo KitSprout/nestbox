@@ -167,14 +167,32 @@ func OwnText(dir string, own func([]byte) bool) bool {
 	return err == nil && own(b)
 }
 
-// OnlyOwn says whether dir is not there, is empty, or holds nothing but
-// nestbox's own text.
+// OnlyOwn says whether dir is not there, is empty, or holds nothing but what
+// nestbox puts there: its own text and, beside that, the settings file. Without
+// the text the settings can be anybody's. What Finder leaves counts for nothing.
 func OnlyOwn(dir string, own func([]byte) bool) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return errors.Is(err, fs.ErrNotExist)
+	ours := map[string]bool{}
+	if OwnText(dir, own) {
+		ours[ClaudeMDFile], ours[SettingsFile] = true, true
 	}
-	return len(entries) == 0 || len(entries) == 1 && entries[0].Name() == ClaudeMDFile && OwnText(dir, own)
+	var only func(sub string) bool
+	only = func(sub string) bool {
+		entries, err := os.ReadDir(filepath.Join(dir, sub))
+		if err != nil {
+			return errors.Is(err, fs.ErrNotExist)
+		}
+		for _, e := range entries {
+			name := filepath.Join(sub, e.Name())
+			switch {
+			case e.Name() == ".DS_Store" || ours[name] && e.Type().IsRegular():
+			case name == filepath.Dir(SettingsFile) && e.IsDir() && only(name):
+			default:
+				return false
+			}
+		}
+		return true
+	}
+	return only("")
 }
 
 // Whole says whether all of the folder is nestbox's. Where no install has made

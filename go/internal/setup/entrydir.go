@@ -86,7 +86,7 @@ func chooseEntry(cfg Config) (entryChoice, error) {
 	c := entryChoice{place: entryplace.Place{Path: given}, record: true}
 	entries, err := os.ReadDir(given)
 	switch {
-	case err == nil && isDefault && (len(entries) == 0 || entryplace.OwnText(given, cfg.ownText)):
+	case err == nil && isDefault && (entryplace.OnlyOwn(given, cfg.ownText) || entryplace.OwnText(given, cfg.ownText)):
 		c.exists, c.place.Created, c.place.Made = true, true, entryplace.OnlyOwn(given, cfg.ownText)
 	case err == nil:
 		c.exists = true

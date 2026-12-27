@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -462,6 +463,7 @@ func TestAFolderOfTheUsersAtTheDefaultPlaceStaysTheirs(t *testing.T) {
 		"empty":                             {nil, false, true, true, nil},
 		"nestbox's text and no more":        {map[string]string{"CLAUDE.md": testEntryText}, false, true, true, nil},
 		"the text of an earlier version":    {map[string]string{"CLAUDE.md": earlier}, false, true, true, nil},
+		"nestbox's text and settings":       {map[string]string{"CLAUDE.md": earlier, ".claude/settings.json": "{}"}, false, true, true, nil},
 		"nestbox's text beside their files": {map[string]string{"CLAUDE.md": earlier, "notes.md": "mine"}, false, true, false, []string{"notes.md"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -517,6 +519,9 @@ func (m *host) wantPurge(folder bool, stays ...string) {
 			m.t.Errorf("%s is gone", f)
 		}
 	}
+	if p := ".claude/settings.json"; !slices.Contains(stays, p) && fileExists(filepath.Join(m.lay.DefaultEntry(), p)) {
+		m.t.Errorf("%s stays", p)
+	}
 	if m.cfg.ownText([]byte(readIfThere(filepath.Join(m.lay.DefaultEntry(), "CLAUDE.md")))) {
 		m.t.Error("nestbox's own text stays")
 	}
@@ -541,8 +546,14 @@ func TestAFolderAtTheDefaultPlaceOfAnEarlierInstallIsJudgedByWhatIsInIt(t *testi
 		"empty":                             {nil, nil},
 		"nestbox's text alone":              {map[string]string{"CLAUDE.md": testEntryText}, nil},
 		"nestbox's text beside their files": {map[string]string{"CLAUDE.md": testEntryText, "notes.md": "mine"}, []string{"notes.md"}},
-		"their own text":                    {map[string]string{"CLAUDE.md": "mine", "notes.md": "mine"}, []string{"CLAUDE.md", "notes.md"}},
-		"no text":                           {map[string]string{"notes.md": "mine"}, []string{"notes.md"}},
+		"nestbox's text and settings":       {map[string]string{"CLAUDE.md": testEntryText, ".claude/settings.json": "{}", ".DS_Store": "x", ".claude/.DS_Store": "x"}, nil},
+		"both beside their files": {map[string]string{"CLAUDE.md": testEntryText, ".claude/settings.json": "{}", ".claude/notes.md": "mine"},
+			[]string{".claude/notes.md"}},
+		"settings without the text": {map[string]string{".claude/settings.json": "{}"}, []string{".claude/settings.json"}},
+		"settings beside their own text": {map[string]string{"CLAUDE.md": "mine", ".claude/settings.json": "{}"},
+			[]string{"CLAUDE.md", ".claude/settings.json"}},
+		"their own text": {map[string]string{"CLAUDE.md": "mine", "notes.md": "mine"}, []string{"CLAUDE.md", "notes.md"}},
+		"no text":        {map[string]string{"notes.md": "mine"}, []string{"notes.md"}},
 	} {
 		for _, record := range []string{"earlier", "none", "none, installed again"} {
 			t.Run(name+", record: "+record, func(t *testing.T) {
