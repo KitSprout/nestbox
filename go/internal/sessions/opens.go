@@ -27,6 +27,8 @@ var codeOpenFailed = events.Define("session_open_failed", events.Action, events.
 // sessionCrashLimit: a registered session that dies this often
 // within crashWindow counts as one that cannot start; fewer deaths are
 // restarted on its next message and are not reported.
+//
+//nestbox:fixed session_crash_limit
 const (
 	sessionCrashLimit = 3
 	crashWindow       = time.Hour
@@ -37,6 +39,8 @@ const (
 const goneKeep = 5 * time.Minute
 
 // idleListed is how many of the longest-idle sessions the event names.
+//
+//nestbox:fixed open_failed_listed
 const idleListed = 3
 
 type goneSession struct {

@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -459,7 +460,7 @@ func TestAToolCallGetsFiftyRowsByDefaultAndACommandGetsEveryRow(t *testing.T) {
 	}
 	var text string
 	f.h.Decode(f.h.Tool(core.EntryFolder, "c1", ToolHistory, map[string]any{"folder": "seed"}), &text)
-	if n := strings.Count(text, "seed"); n != fixedHistoryRows || !strings.Contains(text, "... 10 more (raise limit, up to 500)") {
+	if n := strings.Count(text, "seed"); n != coredecl.ListRows || !strings.Contains(text, "... 10 more (raise limit, up to 500)") {
 		t.Fatalf("a tool call: %d rows\n%s", n, text)
 	}
 	if strings.Contains(text, "limit 0") {
@@ -479,7 +480,7 @@ func TestAToolCallGetsFiftyRowsByDefaultAndACommandGetsEveryRow(t *testing.T) {
 func TestALimitOutsideOneToFiveHundredIsRefusedForATool(t *testing.T) {
 	t.Parallel()
 	f := newDay(t, time.UTC)
-	for _, n := range []int{0, -1, fixedHistoryMaxRows + 1} {
+	for _, n := range []int{0, -1, coredecl.ListMaxRows + 1} {
 		r := f.h.Tool(core.EntryFolder, "c1", ToolHistory, map[string]any{"limit": n})
 		if r.OK || r.Error.Code != api.CodeBadArgs {
 			t.Fatalf("limit %d: %+v", n, r)
@@ -798,10 +799,10 @@ func TestAToolAnswersTextAndOnlyItsLimitIsBounded(t *testing.T) {
 			}
 		}
 	}
-	if r := f.h.Tool(core.EntryFolder, "c1", ToolHistory, map[string]any{"limit": fixedHistoryMaxRows + 1}); r.OK {
+	if r := f.h.Tool(core.EntryFolder, "c1", ToolHistory, map[string]any{"limit": coredecl.ListMaxRows + 1}); r.OK {
 		t.Error("a tool's limit above the largest is refused")
 	}
-	if r := f.h.Call(coretest.Terminal(), false, OpHistory, HistoryArgs{Limit: ptr(fixedHistoryMaxRows + 1)}); !r.OK {
+	if r := f.h.Call(coretest.Terminal(), false, OpHistory, HistoryArgs{Limit: ptr(coredecl.ListMaxRows + 1)}); !r.OK {
 		t.Errorf("a command's limit above the largest is taken: %+v", r.Error)
 	}
 }

@@ -14,18 +14,19 @@ import (
 	"os"
 )
 
+// How much of a transcript a title read takes.
+//
+//nestbox:fixed sessions_title_read
 const (
-	// titleRead is how much of a transcript's head a title read takes when
-	// the end holds none.
-	titleRead = 2 << 20
-	// titleTail is how much of a transcript's end a title read takes:
-	// the newest title is well within it, unless very long records were
-	// written after it.
+	// titleTail is what it takes of the end: the newest title is well within
+	// it, unless very long records were written after it.
 	titleTail = 256 << 10
-	// titleLineMax is the longest line decoded as a title record, which is
-	// short.
-	titleLineMax = 64 << 10
+	// titleRead is what it takes of the head when the end holds none.
+	titleRead = 2 << 20
 )
+
+// titleLineMax is the longest line decoded as a title record, which is short.
+const titleLineMax = 64 << 10
 
 // TitleOf is the newest title the transcript at path records: read from
 // its end, else from its head. "" when the file cannot be read or records

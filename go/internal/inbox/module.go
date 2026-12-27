@@ -24,6 +24,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/events"
@@ -260,7 +261,7 @@ func (m *Module) endOwnItems() {
 				continue
 			}
 			if i >= 0 && !sessions[i].Gone {
-				if until := sessions[i].Ended.Add(asking.ResumeWindow); until.After(now) {
+				if until := sessions[i].Ended.Add(coredecl.ResumeWindow); until.After(now) {
 					if next.IsZero() || until.Before(next) {
 						next = until
 					}

@@ -279,9 +279,11 @@ func shownPart(k string, v any) any {
 	return v
 }
 
-// StaleAfter (fixed.status_stale_after) is how much earlier than its block a
-// value must have been read for its line to say when: a value sampled a
-// minute or two before is as current as the block.
+// StaleAfter is how much earlier than its block a value must have been read for
+// its line to say when: a value sampled a minute or two before is as current as
+// the block.
+//
+//nestbox:fixed status_stale_after
 const StaleAfter = 5 * time.Minute
 
 // readNote is ", read <time>" for a value read well before its block's

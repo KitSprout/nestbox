@@ -129,7 +129,7 @@ func TestUsageReadPastItsLimitEndsTheGroup(t *testing.T) {
 	go func() { done <- c.Usage(context.Background(), t.TempDir()) }()
 	waitForRecords(t, rec, 1)
 	c.clk.BlockUntil(1)
-	c.clk.Advance(usageReadTimeout)
+	c.clk.Advance(UsageReadTimeout)
 	res := <-done
 	if res.Reason != ReasonTimeout {
 		t.Fatalf("result %+v", res)

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/proc"
 )
 
 const (
@@ -99,43 +99,35 @@ func setupEnv(lay layout.Layout, environ []string) ([]string, error) {
 
 // setup runs one entry's setup and says why it failed; "" when it did not.
 func setup(ctx context.Context, words []string, dir string, env []string, out io.Writer) string {
-	var tail tailKept
-	cmd := exec.CommandContext(ctx, words[0], words[1:]...)
-	cmd.Dir, cmd.Env = dir, env
-	both := io.MultiWriter(out, &tail) // one writer, so exec writes one at a time, in order
-	cmd.Stdout, cmd.Stderr = both, both
-	cmd.WaitDelay = setupStopWait
-	err := cmd.Run()
-	var exit *exec.ExitError
+	e, err := proc.Run(ctx, proc.Command{Path: words[0], Args: words[1:], Dir: dir, Env: env, Group: proc.CallersGroup,
+		Stdout: proc.Output{Keep: tailMax, Tail: true, To: out}, Joined: true,
+		OutputWait: setupStopWait, Clock: clock.Real()}) // no limit: the clock only tells how long it took
+	// Ended.KillErr is of a group of its own, which a setup has not.
 	switch {
-	case err == nil, errors.Is(err, exec.ErrWaitDelay): // it succeeded; a program it left running holds its output
-		return ""
-	case errors.As(err, &exit) && exit.ExitCode() >= 0:
-		return fmt.Sprintf("setup failed (exit %d)", exit.ExitCode()) + tail.lines()
-	case errors.As(err, &exit):
-		return "setup was ended by a signal" + tail.lines()
+	case err != nil:
+		return fmt.Sprintf("setup could not be started: %s: %v", words[0], bare(err))
+	case e.Code < 0:
+		return "setup was ended by a signal" + lastLines(e.Stdout)
+	case e.Code > 0:
+		return fmt.Sprintf("setup failed (exit %d)", e.Code) + lastLines(e.Stdout)
+	case e.OutputErr != nil && !errors.Is(e.OutputErr, proc.ErrOutputHeld): // held, it is by a program the setup left running
+		return fmt.Sprintf("setup ran, and its output could not be shown: %v", bare(e.OutputErr))
 	}
+	return ""
+}
+
+// bare is err without the operation and the path it names.
+func bare(err error) error {
 	var pe *os.PathError
 	if errors.As(err, &pe) {
-		err = pe.Err
+		return pe.Err
 	}
-	return fmt.Sprintf("setup could not be started: %s: %v", words[0], err)
+	return err
 }
 
-// tailKept keeps the end of what is written.
-type tailKept struct{ b []byte }
-
-func (t *tailKept) Write(p []byte) (int, error) {
-	t.b = append(t.b, p...)
-	if len(t.b) > tailMax {
-		t.b = t.b[len(t.b)-tailMax:]
-	}
-	return len(p), nil
-}
-
-// lines are the last lines kept, each on a line of its own, indented.
-func (t *tailKept) lines() string {
-	all := strings.Split(strings.TrimRight(string(bytes.ToValidUTF8(t.b, []byte("?"))), "\n"), "\n")
+// lastLines are the last lines of b, each on a line of its own, indented.
+func lastLines(b []byte) string {
+	all := strings.Split(strings.TrimRight(string(bytes.ToValidUTF8(b, []byte("?"))), "\n"), "\n")
 	if len(all) == 1 && all[0] == "" {
 		return ""
 	}

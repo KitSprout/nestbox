@@ -221,7 +221,7 @@ func (b boot) install(ctx context.Context, spec Spec) error {
 	} {
 		if _, err := s.cfg.RunTTY(ctx, a[0], a[1:]...); err != nil {
 			if a[1] == "launchctl" && exitedNonZero(err) {
-				continue // already loaded: it runs at the next boot anyway
+				continue // already loaded, or cut off: its file is in place, so it runs at the next boot anyway
 			}
 			return fmt.Errorf("installing the boot system service: %s: %v", strings.Join(a[1:], " "), err)
 		}

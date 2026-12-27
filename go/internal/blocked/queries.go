@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -108,8 +109,8 @@ func (m *Module) listOp(call *core.Call) {
 	switch {
 	case a.Limit == nil && call.Tool != "":
 		q.Limit = listRows
-	case q.Limit < 0 || call.Tool != "" && (q.Limit < 1 || q.Limit > listMaxRows):
-		badArgs(call, "limit: must be from 1 to %d", listMaxRows)
+	case q.Limit < 0 || call.Tool != "" && (q.Limit < 1 || q.Limit > coredecl.ListMaxRows):
+		badArgs(call, "limit: must be from 1 to %d", coredecl.ListMaxRows)
 		return
 	}
 	var got []row

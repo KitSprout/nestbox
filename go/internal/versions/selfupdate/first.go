@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/ipc"
@@ -14,9 +15,6 @@ import (
 // when the switch began starts first, and the others follow once it is online.
 // The warden says to the keeper how it did. An install has no such step: a
 // service that does not come online is no failure there.
-
-// onlineWait is how long the first service on a new version has to come online.
-const onlineWait = 3 * time.Minute
 
 // Why the first service is not online, when its verdict names no reason.
 const (
@@ -106,7 +104,7 @@ func (m *Module) chooseFirst() {
 		return
 	}
 	m.c.Log().Info("selfupdate.first", "one service starts first on the new version", "folder", folder, "were_online", len(from))
-	m.first = &firstService{folder: folder, by: m.c.Now().Add(m.scaled(onlineWait))}
+	m.first = &firstService{folder: folder, by: m.c.Now().Add(m.scaled(api.OnlineWait))}
 	m.c.Services().StartFirst(folder)
 	m.lookAtFirst()
 }
@@ -163,7 +161,7 @@ func (m *Module) lookAtFirst() {
 	p, _ := f.Service(s.folder)
 	running := p.State == ipc.StateRunning
 	if running && !s.ran {
-		s.ran, s.by = true, now.Add(m.scaled(onlineWait))
+		s.ran, s.by = true, now.Add(m.scaled(api.OnlineWait))
 	}
 	reachable, known := f.Network()
 	done, ok, reason := firstLook{verdict: f.Online(s.folder), running: running, network: reachable || !known, waited: !now.Before(s.by)}.judge()

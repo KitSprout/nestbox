@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -427,15 +428,11 @@ func switchWords(done time.Time) string {
 	return "switching, done about " + done.Local().Format("15:04")
 }
 
-// restartWait is how long a restarted service has to come online before the
-// next one restarts anyway.
-const restartWait = 3 * time.Minute
-
 // restartInTurn restarts the services still on the previous plugin at once,
 // one at a time: the entry last, a held folder once its hold has ended and it
 // is idle (a restart would stop its service and the hold keep it from
 // starting). The next one waits
-// until the one before is online on its new process, or restartWait passed;
+// until the one before is online on its new process, or api.OnlineWait passed;
 // while Claude Code refuses the one before for now, it waits on (the online
 // module ends that state in time).
 func (m *Module) restartInTurn() {
@@ -444,7 +441,7 @@ func (m *Module) restartInTurn() {
 		s, ok := f.Service(m.moving)
 		en, _ := f.Enabled(m.moving)
 		back := ok && s.State == ipc.StateRunning && s.PID != m.movingPID && f.Online(m.moving).State == "online"
-		due := m.movingAt.Add(restartWait)
+		due := m.movingAt.Add(api.OnlineWait)
 		early := m.c.Now().Before(due)
 		if en && !back && (early || f.Online(m.moving).Reason == facts.ReasonAlreadyServed) {
 			if early && m.moveTimer == nil {

@@ -333,7 +333,7 @@ func TestPastItsOwnDeadlineTheHookExitsOne(t *testing.T) {
 	if code := <-done; code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	if Deadline("Stop") >= hookTimeout || Deadline("SessionStart") >= hookTimeoutSessionStart {
+	if Deadline("Stop") >= api.HookTimeout || Deadline("SessionStart") >= api.HookTimeoutSessionStart {
 		t.Fatal("the hook's own deadline is not below Claude Code's limit")
 	}
 }
@@ -424,7 +424,7 @@ func TestInputTooLargeIsSentWithoutPayload(t *testing.T) {
 
 func TestSessionStartBringsTheWardensTextAndTitle(t *testing.T) {
 	lay := coretest.TempLayout(t)
-	long := strings.Repeat("e", turnTextMax+100)
+	long := strings.Repeat("e", api.TurnTextMax+100)
 	reqs := fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
 		if req.Op == OpSessionStartText {
 			r, _ := api.Reply(textReply{Context: long, Title: "box/web 1"})
@@ -453,7 +453,7 @@ func TestSessionStartBringsTheWardensTextAndTitle(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.stdout), &out); err != nil {
 		t.Fatalf("stdout %q: %v", r.stdout, err)
 	}
-	if out.Specific.Name != "SessionStart" || len([]rune(out.Specific.Context)) != turnTextMax ||
+	if out.Specific.Name != "SessionStart" || len([]rune(out.Specific.Context)) != api.TurnTextMax ||
 		out.Specific.Title != "box/web 1" {
 		t.Fatalf("output %+v", out.Specific)
 	}

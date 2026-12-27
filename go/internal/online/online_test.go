@@ -52,7 +52,7 @@ func TestAServiceThatNeverRegistersIsDownAfterTheWaitAndRestartedWhenIdle(t *tes
 	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	pid := f.service("a").PID
-	f.h.Advance(onlineWait + signalInterval)
+	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateDown, reasonNotOnline)
 	f.h.Advance(keyRestartAfter.Get(f.w.c.Settings()))
 	if p := f.service("a"); p.PID == pid || p.State != ipc.StateRunning {
@@ -66,7 +66,7 @@ func TestAServiceThatNeverRegistersIsDownAfterTheWaitAndRestartedWhenIdle(t *tes
 func TestAServiceWithNothingReadableIsOnlineAndLimitedWhileTheProbeAnswers(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	f.h.Advance(onlineWait + signalInterval)
+	f.h.Advance(api.OnlineWait + signalInterval)
 	// The verdict carries it, so the module that rolls out a version sees a
 	// limited canary.
 	f.wantState("a", StateOnline, "")
@@ -632,7 +632,7 @@ func TestTheVariableThatTurnsFeatureFlagsOffIsNamedAsWhatStopsRemoteControl(t *t
 	f := newFixture(t, w)
 	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
-	f.h.Advance(onlineWait + signalInterval)
+	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateNeedsAction, reasonRCEnv)
 	if ev := f.open(events.CodeFolderNeedsAction.Name(), "a"); len(ev) != 1 || !strings.Contains(ev[0].What, "DISABLE_GROWTHBOOK") {
 		t.Fatalf("events %+v", ev)
@@ -645,7 +645,7 @@ func TestARemoteControlVariableHoldsTheFolderNamingItUntilItIsLeftOut(t *testing
 	f := newFixture(t, w)
 	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
-	f.h.Advance(onlineWait + signalInterval)
+	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateNeedsAction, reasonRCEnv)
 	ev := f.open(events.CodeFolderNeedsAction.Name(), "a")
 	if len(ev) != 1 || !strings.Contains(ev[0].What, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC") ||
@@ -883,7 +883,7 @@ func TestAHeldRemoteControlVariableIsReReadAfterAWardenRestart(t *testing.T) {
 	f := newFixture(t, w)
 	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
-	f.h.Advance(onlineWait + signalInterval)
+	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateNeedsAction, reasonRCEnv)
 	f.h.Restart()
 	f.w.idle(core.EntryFolder, "a")
@@ -976,7 +976,7 @@ func TestARemoteControlVariableInTheFoldersSettingsIsNamedWithThatFile(t *testin
 	os.WriteFile(file, []byte(`{"env":{"CLAUDE_CODE_OAUTH_TOKEN":"x"}}`), 0o600)
 	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
-	f.h.Advance(onlineWait + signalInterval)
+	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateNeedsAction, reasonRCEnv)
 	ev := f.open(events.CodeFolderNeedsAction.Name(), "a")
 	if len(ev) != 1 || ev[0].Fields["variable"] != "CLAUDE_CODE_OAUTH_TOKEN" || ev[0].Fields["source"] != file ||
@@ -1037,7 +1037,7 @@ func TestTheTimerScaleShortensTheWaitForARegistration(t *testing.T) {
 	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	f.service("a")
-	f.h.Advance(onlineWait/10 + signalInterval/10)
+	f.h.Advance(api.OnlineWait/10 + signalInterval/10)
 	f.wantState("a", StateDown, reasonNotOnline)
 }
 
@@ -1045,11 +1045,11 @@ func TestARunWhoseDebugLogStaysEmptyAfterTheWaitIsReportedSilentOnce(t *testing.
 	t.Parallel()
 	w := &world{}
 	f := newFixture(t, w)
-	f.h.Advance(onlineWait / 2)
+	f.h.Advance(api.OnlineWait / 2)
 	if len(w.runLogsOf("a")) != 0 {
 		t.Fatalf("reported before the wait: %+v", w.runLogs)
 	}
-	f.h.Advance(onlineWait + 2*signalInterval)
+	f.h.Advance(api.OnlineWait + 2*signalInterval)
 	f.h.Advance(2 * signalInterval)
 	pid := f.service("a").PID
 	if got := w.runLogsOf("a"); len(got) != 1 || got[0] != (core.ServiceRunLog{Folder: "a", PID: pid, Silent: true}) {
@@ -1063,7 +1063,7 @@ func TestARunWhoseDebugLogHasLinesIsReportedNotSilent(t *testing.T) {
 	f := newFixture(t, w)
 	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
-	f.h.Advance(onlineWait + 2*signalInterval)
+	f.h.Advance(api.OnlineWait + 2*signalInterval)
 	pid := f.service("a").PID
 	if got := w.runLogsOf("a"); len(got) != 1 || got[0] != (core.ServiceRunLog{Folder: "a", PID: pid}) {
 		t.Fatalf("reports %+v", w.runLogs)
@@ -1385,7 +1385,7 @@ func TestARunThatHangsAfterARefusedOneIsDownAndRestarted(t *testing.T) {
 	f.h.Keeper.Exit("a", exitCannotRegister)
 	f.h.Settle()
 	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start.Add(time.Second), "DEBUG", "starting")), 0o600)
-	f.h.Advance(onlineWait + signalInterval)
+	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateDown, reasonNotOnline)
 }
 
@@ -1395,7 +1395,7 @@ func TestARunThatHangsAfterARefusedOneIsDownAndRestarted(t *testing.T) {
 func TestAFolderRefusedForLongIsNoLongerWaitedFor(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	for range int(servedMax/signalInterval) + 2 {
+	for range int(api.ServedMax/signalInterval) + 2 {
 		f.h.Keeper.Output("a", alreadyServed, "")
 		f.h.Advance(signalInterval)
 		f.h.Keeper.Exit("a", exitCannotRegister)

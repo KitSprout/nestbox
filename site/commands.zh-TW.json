@@ -735,6 +735,10 @@
     "en": "Once you said yes, uninstall waits for an update that is under way, and first settles one that was cut off, so that the data that stays is whole. Where the update does not get on, for at least 20 minutes in one stage, uninstall removes nothing and names the log to read; the exit code is then 4. With --purge an update never holds it up: it waits at most 2 minutes, then stops everything and deletes the data. Where the update ends meanwhile and another version runs then, uninstall removes nothing, with --purge too, and says to run it again.",
     "to": "你回答 yes 之後，uninstall 會等候進行中的更新結束；如果先前的更新中途中斷，則會先收尾，確保保留的資料完整。如果更新在同一階段至少 20 分鐘沒有進展，uninstall 不會移除任何東西，並指出要查看的日誌檔，結束代碼為 4。加上 --purge 則不受更新限制：最多等候 2 分鐘，然後停止所有服務並刪除資料。如果更新在這段期間結束，而且執行的已經是另一個版本，uninstall 不會移除任何東西，加上 --purge 也一樣，並會提示再執行一次。"
   },
+  "uninstall/details/3": {
+    "en": "Where the data location, a folder in it or its database is a link, uninstall names the place it leads to, and --purge deletes only nestbox's own files there; the folder and what else is in it stay.",
+    "to": "資料位置、其中的資料夾或資料庫是連結時，uninstall 會指出連結所指的位置，--purge 只刪除該處屬於 Nestbox 的檔案；該資料夾與其中的其他內容會保留。"
+  },
   "uninstall/options/--purge": {
     "en": "also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it)",
     "to": "同時刪除資料位置與入口的工作資料夾（不是 Nestbox 建立的資料夾會保留，只移除 Nestbox 放進去的內容）"

@@ -921,6 +921,8 @@ Your folders, their trust and your Claude Code settings stay in both cases.
 
 Once you said yes, uninstall waits for an update that is under way, and first settles one that was cut off, so that the data that stays is whole. Where the update does not get on, for at least 20 minutes in one stage, uninstall removes nothing and names the log to read; the exit code is then 4. With --purge an update never holds it up: it waits at most 2 minutes, then stops everything and deletes the data. Where the update ends meanwhile and another version runs then, uninstall removes nothing, with --purge too, and says to run it again.
 
+Where the data location, a folder in it or its database is a link, uninstall names the place it leads to, and --purge deletes only nestbox's own files there; the folder and what else is in it stay.
+
 Kind: install.
 
 | Option | Does |

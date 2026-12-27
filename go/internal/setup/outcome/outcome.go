@@ -124,6 +124,8 @@ func (e *SwitchError) before() string {
 }
 
 // LogTail is how many lines of the log a failed install shows.
+//
+//nestbox:fixed install_log_tail
 const LogTail = 20
 
 // tailBytes is how much of the log's end is read for them.

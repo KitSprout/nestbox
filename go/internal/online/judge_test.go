@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"nestbox/internal/api"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -45,9 +47,9 @@ func TestTheVerdictFollowsTheOnlineRule(t *testing.T) {
 			judgement{State: StateOnline, Registered: true}},
 		{"not registered yet", inputs{Now: t0.Add(time.Minute), Started: t0, Probe: probeOK, Debug: debugSignals{Readable: true}},
 			judgement{State: StateStarting}},
-		{"not registered within the wait", inputs{Now: t0.Add(onlineWait), Started: t0, Probe: probeOK, Debug: debugSignals{Readable: true}},
+		{"not registered within the wait", inputs{Now: t0.Add(api.OnlineWait), Started: t0, Probe: probeOK, Debug: debugSignals{Readable: true}},
 			judgement{State: StateDown, Reason: reasonNotOnline}},
-		{"nothing readable, probe fine", inputs{Now: t0.Add(onlineWait), Started: t0, Probe: probeOK},
+		{"nothing readable, probe fine", inputs{Now: t0.Add(api.OnlineWait), Started: t0, Probe: probeOK},
 			judgement{State: StateOnline, Limited: true}},
 	}
 	for _, c := range cases {

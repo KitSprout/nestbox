@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/download"
@@ -81,7 +82,7 @@ func TestAWantedVersionThatCannotBeTakenIsToldWithTheReason(t *testing.T) {
 	fails := newEnv(t, setup{world: func(w *world) { off(w); w.bad[newV] = "down" }})
 	fails.publish(newV)
 	told = fails.wanted(newV)
-	fails.Advance(onlineWait * 2)
+	fails.Advance(api.OnlineWait * 2)
 	onlyTold(t, "it does not run here", told, "did not work")
 	if v := fails.w.c.Facts().ClaudeInUse(); v != oldV {
 		t.Errorf("in use %q", v)
@@ -142,7 +143,7 @@ func TestAVersionNoFolderCanTryIsToldAsThat(t *testing.T) {
 		e.w.c.Services().Hold(f, "login_invalid")
 	}
 	e.Settle()
-	e.Advance(2 * onlineWait)
+	e.Advance(2 * api.OnlineWait)
 	if len(*got) != 2 || !strings.Contains((*got)[1], "held (login_invalid)") {
 		t.Errorf("held while it is tried: %q", *got)
 	}
@@ -165,7 +166,7 @@ func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 	}
 	e.w.c.Services().Hold("b", "login_invalid")
 	e.Settle()
-	e.Advance(3 * onlineWait)
+	e.Advance(3 * api.OnlineWait)
 	if want := []string{"begin", "done " + newV + " cannot be tried now, since b is held (login_invalid)"}; !slices.Equal(*got, want) {
 		t.Fatalf("%q, want %q", *got, want)
 	}
@@ -176,7 +177,7 @@ func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 	e.w.c.Publish(facts.SetOnline("b", facts.Verdict{State: "online"}))
 	e.w.c.Services().Release("b", "login_invalid")
 	e.Settle()
-	e.Advance(onlineWait)
+	e.Advance(api.OnlineWait)
 	if v := e.w.c.Facts().ClaudeInUse(); v != newV || len(*got) != 2 {
 		t.Errorf("after the hold: in use %s, %q, %+v", v, *got, e.m.ro)
 	}
@@ -235,11 +236,11 @@ func TestARequestDoesNotWaitForTheNetwork(t *testing.T) {
 	}
 	down, up := facts.Verdict{State: "down", Reason: rollout.ReasonUnreachable}, facts.Verdict{State: "online"}
 	network(down)
-	e.Advance(onlineWait / 2)
+	e.Advance(api.OnlineWait / 2)
 	network(up) // a short one does not count for the next
 	network(facts.Verdict{State: "starting"})
 	network(down)
-	e.Advance(onlineWait - time.Second)
+	e.Advance(api.OnlineWait - time.Second)
 	if len(*told) != 0 {
 		t.Fatalf("told %q before its time", *told)
 	}

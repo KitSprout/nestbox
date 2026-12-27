@@ -179,7 +179,7 @@ func TestOneServiceStartsFirstOnAnUpdatedVersionAndTheOthersOnceItIsOnline(t *te
 	if got := e.running(); !slices.Equal(got, []string{"docs", "entry", "web"}) {
 		t.Errorf("running %v", got)
 	}
-	e.Advance(2 * onlineWait)
+	e.Advance(2 * api.OnlineWait)
 	if n := len(e.judged()); n != 1 {
 		t.Errorf("told %d times", n)
 	}
@@ -188,14 +188,14 @@ func TestOneServiceStartsFirstOnAnUpdatedVersionAndTheOthersOnceItIsOnline(t *te
 func TestAFirstServiceThatDoesNotComeOnlineFailsTheNewVersion(t *testing.T) {
 	t.Parallel()
 	e := startOf(t, switchlog.CallerUpdate, "web")
-	e.Advance(onlineWait / 2)
+	e.Advance(api.OnlineWait / 2)
 	e.Keeper.Exit("web", 1) // started again at once: the time goes on
 	e.w.c.Publish(facts.SetOnline("web", facts.Verdict{State: "down", Reason: "exit 1"}))
 	e.Settle()
 	if len(e.judged()) != 0 {
 		t.Fatalf("judged too soon: %+v", e.judged())
 	}
-	e.Advance(onlineWait/2 + 1)
+	e.Advance(api.OnlineWait/2 + 1)
 	if got := e.judged(); !slices.Equal(got, []ipc.SwitchCanary{{Folder: "web", Reason: "exit 1"}}) {
 		t.Fatalf("told the keeper %+v", got)
 	}
@@ -215,13 +215,13 @@ func TestTheTimeOfTheFirstServiceCountsFromWhenItRuns(t *testing.T) {
 	t.Parallel()
 	j := journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageStart)
 	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", folders: []string{"web"}, journal: j, were: []string{"web"}, held: []string{"web"}})
-	e.Advance(onlineWait - time.Minute)
+	e.Advance(api.OnlineWait - time.Minute)
 	if got := e.running(); len(got) != 0 {
 		t.Fatalf("running %v", got)
 	}
 	e.w.c.Services().Release("web", "test")
 	e.Settle()
-	e.Advance(onlineWait - time.Second)
+	e.Advance(api.OnlineWait - time.Second)
 	if len(e.judged()) != 0 {
 		t.Fatalf("judged by the time it was not running: %+v", e.judged())
 	}

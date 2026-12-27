@@ -916,6 +916,8 @@ func (p *parser) messages(raw json.RawMessage) *Messages {
 }
 
 // QueryTimeout ends a query that gives no time of its own.
+//
+//nestbox:fixed ext_query_timeout
 const QueryTimeout = 2 * time.Minute
 
 // Limit is how long a command may run: a query its own time or the usual one,

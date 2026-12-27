@@ -213,6 +213,11 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 		}
 	case err != nil:
 		return nil, err
+	case fi.IsDir() && path != lay.DB():
+		return nil, fmt.Errorf("%s is a link to the folder %s, where the database's file has to be; make it a link to that file, or remove it, then start again",
+			lay.DB(), path)
+	case fi.IsDir():
+		return nil, fmt.Errorf("%s is a folder, where nestbox keeps the database's file; move it away, then start again", path)
 	default:
 		// SQLite consumes a damaged file's -wal and -shm while it opens and
 		// closes it, so they are linked aside first, to be kept beside the

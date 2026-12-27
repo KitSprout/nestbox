@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -718,7 +719,7 @@ func TestAPurgeCutOffAfterAnyStepDeletesNothingElseWhenItIsRunAgain(t *testing.T
 	}{
 		{"the stop", func(*host) error { return nil }},
 		{"the entry", func(m *host) error { return os.RemoveAll(filepath.Join(m.home, "mine")) }},
-		{"the contents", func(m *host) error { return purging.Contents(m.lay) }},
+		{"the contents", func(m *host) error { return purging.Contents(m.lay, purging.Look(m.lay)) }},
 		{"the database", func(m *host) error { return os.Remove(m.lay.DB()) }},
 		{"the link", func(m *host) error { return os.Remove(m.lay.Shortcut()) }},
 		{"the program", func(m *host) error { return os.RemoveAll(m.lay.NestboxVersions()) }},
@@ -907,8 +908,8 @@ func TestOfTwoUninstallsAtOnceTheSecondFindsNothingLeft(t *testing.T) {
 	}
 }
 
-// A data location that is a link: what it leads to is nestbox's and goes, the
-// folder there is the user's and stays.
+// A data location that is a link: what nestbox made where it leads goes, which here
+// is all of it, and the folder stays.
 func TestAPurgeOfADataLocationThatIsALink(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
@@ -918,7 +919,7 @@ func TestAPurgeOfADataLocationThatIsALink(t *testing.T) {
 	}
 	m.mustRun()
 	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-	if err != nil || !strings.Contains(out, "deletes ~/.local/share/nestbox (a link; what is in ~/volume goes, that folder stays) and the entry folder") {
+	if err != nil || !strings.Contains(out, "deletes ~/.local/share/nestbox (a link; what nestbox made in ~/volume goes, that folder and what else is in it stay) and the entry folder") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	if left, err := os.ReadDir(volume); err != nil || len(left) != 0 {
@@ -997,7 +998,7 @@ func TestAPurgeOfADatabaseThatIsALink(t *testing.T) {
 		}
 		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
 		const says = "~/volume/nestbox.db goes too, with its log and the copies set aside beside it; the folder they lie in stays) and the entry folder"
-		if err != nil || strings.Count(out, "deletes ~/.local/share/nestbox (its database is a link; ") != 1 || !strings.Contains(out, says) || !strings.HasSuffix(out, "nestbox and its data are deleted.\n") {
+		if err != nil || strings.Count(out, "its database is a link; ") != 1 || !strings.Contains(out, says) || !strings.HasSuffix(out, "nestbox and its data are deleted. What else is in ~/volume stays.\n") {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
 		wantFiles(t, false, append(goes, at, at+"-wal", at+"-shm", m.lay.Data)...)
@@ -1013,7 +1014,7 @@ func TestAPurgeOfADatabaseThatIsALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-	if err != nil || !strings.Contains(out, "deletes ~/.local/share/nestbox (a link; what is in ~/data goes, that folder stays; its database is a link; ~/volume/nestbox.db goes too,") {
+	if err != nil || !strings.Contains(out, "deletes ~/.local/share/nestbox (a link; what nestbox made in ~/data goes, that folder and what else is in it stay; its database is a link; ~/volume/nestbox.db goes too,") {
 		t.Errorf("two links: %v\n%s", err, out)
 	}
 	wantFiles(t, false, at, m.lay.Data)
@@ -1029,7 +1030,7 @@ func TestAPurgeOfADatabaseLinkedInsideTheDataLocation(t *testing.T) {
 	if err := errors.Join(os.Mkdir(filepath.Dir(at), 0o700), os.Rename(m.lay.DB(), at), os.Symlink("../db/own.db", m.lay.DB())); err != nil {
 		t.Fatal(err)
 	}
-	if err := purging.Contents(m.lay); err != nil || !fileExists(m.lay.DB()) || fileExists(m.lay.Extensions()) {
+	if err := purging.Contents(m.lay, purging.Look(m.lay)); err != nil || !fileExists(m.lay.DB()) || fileExists(m.lay.Extensions()) {
 		t.Errorf("the contents: %v, the database is there: %v", err, fileExists(m.lay.DB()))
 	}
 	if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || fileExists(m.lay.Data) || strings.Contains(out, "a link") {
@@ -1052,7 +1053,7 @@ func TestAPurgeOfADatabaseOnAVolumeThatIsAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-	if err != nil || !strings.Contains(out, "deletes ~/.local/share/nestbox (its database is a link to ~/volume/nestbox.db, which is not there now, so only the link goes) and the entry folder") ||
+	if err != nil || !strings.Contains(out, "deletes ~/.local/share/nestbox (its database is a link to ~/volume/nestbox.db, which is not there now; only the link goes) and the entry folder") ||
 		!strings.Contains(out, "warning: the records of what install wrote cannot be read") {
 		t.Errorf("%v\n%s", err, out)
 	}
@@ -1093,7 +1094,7 @@ func TestAPurgeOfALinkedDatabaseThatDoesNotEndIsRunAgain(t *testing.T) {
 		if cerr := os.Chmod(volume, 0o700); cerr != nil {
 			t.Fatal(cerr)
 		}
-		const says = "is still in ~/Library/Application Support/nestbox and in ~/volume/nestbox.db; run '"
+		const says = "is still in ~/Library/Application Support/nestbox and ~/volume/nestbox.db; run '"
 		if err == nil || !strings.Contains(err.Error(), says) || !strings.Contains(out, "volume/nestbox.db: permission denied") || strings.Contains(out, "are deleted") {
 			t.Errorf("%v\n%s", err, out)
 		}
@@ -1108,7 +1109,7 @@ func TestAPurgeOfALinkedDatabaseThatDoesNotEndIsRunAgain(t *testing.T) {
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	at, goes, stays := m.linkedDB(m.absolute)
-	if err := errors.Join(purging.Contents(m.lay), os.Remove(at)); err != nil {
+	if err := errors.Join(purging.Contents(m.lay, purging.Look(m.lay)), os.Remove(at)); err != nil {
 		t.Fatal(err)
 	}
 	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
@@ -1117,6 +1118,213 @@ func TestAPurgeOfALinkedDatabaseThatDoesNotEndIsRunAgain(t *testing.T) {
 	}
 	wantFiles(t, false, append(goes, m.lay.Data)...)
 	wantFiles(t, true, stays...)
+}
+
+// filesBelow are the files and links below dir, by their paths in it.
+func filesBelow(t *testing.T, dir string) (out []string) {
+	t.Helper()
+	err := filepath.WalkDir(dir, func(p string, e os.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			out = append(out, rel)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Where the data location or a folder in it is a link, a person's files can lie
+// beside nestbox's, under the same names of folders too. Those stay, and so does
+// the folder; the question names it and the result says so.
+//
+//gate:slow installs six times, each recording its steps
+func TestAPurgeLeavesAPersonsFilesWhereALinkLeads(t *testing.T) {
+	t.Parallel()
+	for at, theirs := range map[string][]string{
+		"":           {"photo.jpg", "logs/other.log", "state/backups/mine.db", "config/host.toml.bak", "notes/versions/nestbox/1.0.0/x"},
+		"state":      {"photo.jpg", "backups/photos/a.jpg", "backups/daily.txt", "nestbox.db.old", "confirmed/readme.md"},
+		"versions":   {"photo.jpg", "nestbox/mine/x", "claude/notes.txt", "1.0.0/x"},
+		"logs":       {"other.log", "warden.jsonl.gz", "hooks/pre-commit", "install.sh"},
+		"config":     {"zshrc", "removed/old.txt", "host.toml.bak"},
+		"extensions": {"project/data/x", "project/versions/1.0.0/x", "project/lock"},
+	} {
+		m := newHost(t, layout.Linux)
+		m.mustRun()
+		for p, text := range map[string]string{"logs/hooks/hooks-20261212.jsonl": "{}", "logs/keeper-20261212T080000.000Z.jsonl": "{}", "extensions/notes/record.json": "{}",
+			"extensions/notes/data/x": "x", "extensions/.shared/cache/x": "x", "state/backups/daily-20261211-080000.db": "x", "state/confirmed/host.toml": "",
+			"config/removed/web.toml": "", "versions/claude/2.1.340/claude": "x", "state/.switch.json.tmp-12": "{", "run/tmp/x": ""} {
+			f := filepath.Join(m.lay.Data, p)
+			if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			m.write(f, text)
+		}
+		link, volume := filepath.Join(m.lay.Data, at), filepath.Join(m.home, "volume")
+		if err := errors.Join(os.Rename(link, volume), os.Symlink(volume, link)); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range theirs {
+			f = filepath.Join(volume, f)
+			if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			m.write(f, "theirs")
+		}
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		what := at + " in it is a link"
+		if at == "" {
+			what = "a link"
+		}
+		if err != nil || !strings.Contains(out, "deletes ~/.local/share/nestbox ("+what+"; what nestbox made in ~/volume goes, that folder and what else is in it stay) and") ||
+			!strings.Contains(out, "nestbox and its data are deleted. What else is in ~/volume stays.\n") {
+			t.Errorf("%q: %v\n%s", at, err, out)
+		}
+		slices.Sort(theirs)
+		if left := filesBelow(t, volume); !slices.Equal(left, theirs) {
+			t.Errorf("%q: left %q, want %q", at, left, theirs)
+		}
+		wantFiles(t, false, m.lay.Data)
+	}
+}
+
+// Links that hold nothing of nestbox's, or lead where nothing has a name of its
+// own, go alone, and the question says so; one inside such a place is followed by
+// the same rule.
+func TestAPurgeOfLinksWithoutAnythingOfNestboxs(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	dir := func(name string) string {
+		p := filepath.Join(m.home, name)
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		m.write(filepath.Join(p, "mine"), "x")
+		return p
+	}
+	hooks, scratch, elsewhere, backups := dir("hooks"), dir("scratch"), dir("elsewhere"), dir("backups")
+	lay := m.lay
+	m.write(filepath.Join(backups, "daily-20261211-080000.db"), "x")
+	state := filepath.Dir(lay.DB())
+	volume := filepath.Join(m.home, "volume")
+	if err := errors.Join(os.RemoveAll(lay.HookLogs()), os.Symlink(hooks, lay.HookLogs()), os.RemoveAll(lay.Tmp()), os.Symlink(scratch, lay.Tmp()),
+		os.Symlink(elsewhere, filepath.Join(lay.Data, "aside")), os.RemoveAll(lay.DBBackups()), os.Symlink(backups, lay.DBBackups()),
+		os.Rename(state, volume), os.Symlink(volume, state), os.RemoveAll(lay.Rejected()), os.Symlink(filepath.Join(m.home, "gone"), lay.Rejected())); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(volume, "theirs")); err != nil {
+		t.Fatal(err)
+	}
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	for _, want := range []string{
+		"aside in it is a link to ~/elsewhere; only the link goes",
+		"config/rejected in it is a link to ~/gone, which is not there now; only the link goes",
+		"logs/hooks in it is a link to ~/hooks, which holds nothing of nestbox's; only the link goes",
+		"run/tmp in it is a link to ~/scratch; only the link goes",
+		"state/backups in it is a link; what nestbox made in ~/backups goes, that folder and what else is in it stay",
+		"What else is in ~/volume and ~/backups stays.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("not said: %s", want)
+		}
+	}
+	if err != nil || strings.Contains(out, "theirs in it") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	wantFiles(t, true, filepath.Join(hooks, "mine"), filepath.Join(scratch, "mine"), filepath.Join(elsewhere, "mine"), filepath.Join(backups, "mine"))
+	if left := filesBelow(t, volume); !slices.Equal(left, []string{"theirs"}) {
+		t.Errorf("left where state leads: %q", left)
+	}
+	wantFiles(t, false, lay.Data, filepath.Join(backups, "daily-20261211-080000.db"))
+}
+
+// What was confirmed holds: a link that leads elsewhere after the yes, or to
+// something that was not there, deletes nothing and is named.
+//
+//gate:slow installs four times, each recording its steps
+func TestAPurgeDeletesOnlyWhereItSaid(t *testing.T) {
+	t.Parallel()
+	other := func(m *host) string {
+		p := filepath.Join(m.home, "other")
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		m.write(filepath.Join(p, "nestbox.db"), "theirs")
+		m.write(filepath.Join(p, "switch.json"), "theirs")
+		return p
+	}
+	relink := func(link, to string) error { return errors.Join(os.Remove(link), os.Symlink(to, link)) }
+	for name, c := range map[string]struct {
+		before, during func(m *host) error
+	}{
+		"the database's link": {func(m *host) error { m.linkedDB(m.absolute); return nil },
+			func(m *host) error { return relink(m.lay.DB(), filepath.Join(other(m), "nestbox.db")) }},
+		"a folder's link": {func(m *host) error {
+			state, volume := filepath.Dir(m.lay.DB()), filepath.Join(m.home, "volume")
+			return errors.Join(os.Rename(state, volume), os.Symlink(volume, state))
+		}, func(m *host) error { return relink(filepath.Dir(m.lay.DB()), other(m)) }},
+		"a volume that came back": {func(m *host) error { return relink(m.lay.DB(), filepath.Join(m.home, "other", "nestbox.db")) },
+			func(m *host) error { other(m); return nil }},
+		"a new link": {func(*host) error { return nil }, func(m *host) error {
+			hooks := m.lay.HookLogs()
+			return errors.Join(os.RemoveAll(hooks), os.Symlink(other(m), hooks))
+		}},
+	} {
+		m := newHost(t, layout.Linux)
+		m.mustRun()
+		if err := c.before(m); err != nil {
+			t.Fatal(err)
+		}
+		m.sh.onStop = func() {
+			m.sh.onStop = nil
+			if err := c.during(m); err != nil {
+				t.Error(err)
+			}
+		}
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		if err == nil || !strings.Contains(out, "other") || !strings.Contains(out, " now, which was not so when you were asked; nothing was deleted there") || strings.Contains(out, "are deleted") {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
+		wantFiles(t, true, filepath.Join(m.home, "other", "nestbox.db"), filepath.Join(m.home, "other", "switch.json"), m.lay.Bin())
+	}
+}
+
+// Where a link leads to a place without the database, as a mount point whose
+// volume is away, a purge begins none there and takes none from a copy.
+func TestAPurgePutsNoDatabaseWhereALinkLeads(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	point := filepath.Join(m.home, "mount")
+	b, err := os.ReadFile(m.lay.DB())
+	if err := errors.Join(err, os.WriteFile(filepath.Join(m.lay.DBBackups(), "daily-20261211-080000.db"), b, 0o600), os.Mkdir(point, 0o700),
+		os.Remove(m.lay.DB()), os.Symlink(filepath.Join(point, "nestbox.db"), m.lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	made := false
+	m.cfg.Platform = &lingering{Platform: m.svc, onPoll: func() { made = made || len(filesBelow(t, point)) > 0 }}
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	if err != nil || made || !strings.Contains(out, "(its database is a link to ~/mount/nestbox.db, which is not there now; only the link goes)") || !strings.HasSuffix(strings.Split(out, "warning:")[0], "are deleted.\n") {
+		t.Errorf("%v, made one: %v\n%s", err, made, out)
+	}
+	if left := filesBelow(t, point); len(left) != 0 {
+		t.Errorf("left there: %q", left)
+	}
+
+	// One that leads to a folder is no database either.
+	m = newHost(t, layout.Linux)
+	m.mustRun()
+	folder := filepath.Join(m.home, "folder")
+	if err := errors.Join(os.Remove(m.lay.DB()), os.Mkdir(folder, 0o700), os.Symlink(folder, m.lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || !strings.Contains(out, "(its database is a link to ~/folder; only the link goes)") {
+		t.Errorf("a folder: %v\n%s", err, out)
+	}
+	wantFiles(t, true, folder)
 }
 
 // Whoever is given up on is named with why its last attempt failed, and with its

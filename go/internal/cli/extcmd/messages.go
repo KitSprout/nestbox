@@ -28,10 +28,12 @@ const (
 	opConfirm      = "change_confirm"
 )
 
-// Fixed values: how long nestbox api send waits for a warden that is away,
-// and how often it tries meanwhile.
 const (
-	apiSendWait  = 60 * time.Second
+	// apiSendWait is how long nestbox api send waits for a warden that is away.
+	//
+	//nestbox:fixed api_send_wait
+	apiSendWait = 60 * time.Second
+	// apiSendRetry is how often it tries meanwhile.
 	apiSendRetry = 2 * time.Second
 )
 

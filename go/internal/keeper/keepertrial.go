@@ -38,6 +38,8 @@ import (
 // bin/nestbox starts counts the attempt; on the keeper's clock, scaled by
 // TimerScale. Folders are offline while a new keeper cannot run them, so it
 // stays within the five minutes in which an offline folder is brought back.
+//
+//nestbox:fixed keeper_trial_health_within
 const keeperTrialHealthWithin = 5 * time.Minute
 
 // failKeeperEnded is why an attempt failed when nothing better is known: the

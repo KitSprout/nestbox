@@ -1,8 +1,10 @@
 package launch_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -483,6 +485,172 @@ func TestAFailedWriteKeepsTheSpecAndIsTriedAgain(t *testing.T) {
 	w.advance(time.Minute)
 	if len(w.denyRules("alpha")) != 0 {
 		t.Fatal("the step is tried again and the file put in place")
+	}
+}
+
+// stepWaits are the times between the tries of a file step that keeps failing.
+var stepWaits = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute,
+	5 * time.Minute, 5 * time.Minute}
+
+// wantStepWaits checks these times in a world for each number of failures: the
+// step fails while a folder stands at path, first at fail; once the folder is
+// gone, the next try does it, not a second before its time.
+func wantStepWaits(t *testing.T, path func(*world) string, fail func(*world), done func(*world) bool) {
+	t.Helper()
+	for i, wait := range stepWaits {
+		t.Run(fmt.Sprintf("after failure %d", i+1), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, "alpha")
+			w.block(path(w))
+			fail(w)
+			for _, earlier := range stepWaits[:i] {
+				w.advance(earlier)
+			}
+			w.unblock(path(w))
+			w.advance(wait - time.Second)
+			if done(w) {
+				t.Fatalf("tried again within %v", wait-time.Second)
+			}
+			w.advance(time.Second)
+			if !done(w) {
+				t.Fatalf("not tried again after %v", wait)
+			}
+		})
+	}
+}
+
+// block has a write of the file at path fail: a folder with something in it
+// stands there.
+func (w *world) block(path string) {
+	w.t.Helper()
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) unblock(path string) {
+	w.t.Helper()
+	if err := os.RemoveAll(path); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+//gate:slow seven whole wardens, each with its database, a fake keeper and several fsynced file writes
+func TestAWaitingFileThatCannotBeWrittenIsTriedLessAndLessOften(t *testing.T) {
+	t.Parallel()
+	next := func(w *world) string { return w.h.Layout.NestSettingsNext("alpha") }
+	wantStepWaits(t, next, func(w *world) { w.writeSettings("[protect]\nfiles = false\n", "") },
+		func(w *world) bool { return w.fileText(next(w)) != "" })
+}
+
+// protectionsOff changes the service settings file of alpha, which waits for
+// the next restart, and restarts at once.
+func (w *world) protectionsOff() {
+	w.writeSettings("[protect]\nfiles = false\n", "")
+	w.restartNow("alpha")
+}
+
+func prevFile(w *world) string { return w.h.Layout.NestSettingsPrev("alpha") }
+
+//gate:slow seven whole wardens, each with its database, a fake keeper and several fsynced file writes
+func TestARestartWhoseFileCannotBePutInPlaceIsTriedLessAndLessOften(t *testing.T) {
+	t.Parallel()
+	wantStepWaits(t, prevFile, (*world).protectionsOff, func(w *world) bool { return len(w.denyRules("alpha")) == 0 })
+}
+
+// writeFailures counts the warnings that a run of failures began.
+func (w *world) writeFailures() int {
+	n := 0
+	for _, r := range w.h.Logs.Records() {
+		if r.Op == "launch.file" && strings.Contains(r.Msg, "could not be written") {
+			n++
+		}
+	}
+	return n
+}
+
+// runsEnded are the failures of each run that the log says has ended.
+func (w *world) runsEnded() []string {
+	var out []string
+	for _, r := range w.h.Logs.Records() {
+		if r.Op == "launch.file" && strings.Contains(r.Msg, "after tries that failed") {
+			out = append(out, r.Folder+" "+r.Attr("failures"))
+		}
+	}
+	return out
+}
+
+//gate:slow a whole warden with its database, a fake keeper and several fsynced file writes, run beside other tests
+func TestTheEndOfARunOfFailuresIsLoggedOnceWithTheirNumber(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	next := w.h.Layout.NestSettingsNext("alpha")
+	w.block(next)
+	w.writeSettings("[protect]\nfiles = false\n", "") // a file that waits for its restart
+	w.advance(stepWaits[0])
+	w.advance(stepWaits[1])
+	w.unblock(next)
+	if n := w.runsEnded(); len(n) != 0 {
+		t.Fatalf("a run that goes on is logged as ended: %v", n)
+	}
+	w.advance(stepWaits[2])
+	if w.fileText(next) == "" {
+		t.Fatal("the file waits now")
+	}
+	if n := w.runsEnded(); !slices.Equal(n, []string{"alpha 3"}) {
+		t.Fatalf("runs ended after %v failures, want one after 3", n)
+	}
+
+	w.block(prevFile(w))
+	w.restartNow("alpha") // the file cannot be put in place
+	w.unblock(prevFile(w))
+	w.advance(stepWaits[0])
+	w.restartNow("alpha") // and steps that did not fail say nothing
+	w.advance(10 * time.Minute)
+	if n := w.runsEnded(); !slices.Equal(n, []string{"alpha 3", "alpha 1"}) {
+		t.Fatalf("runs ended after %v failures, want 3 and 1", n)
+	}
+}
+
+//gate:slow a whole warden with its database, a fake keeper and several fsynced file writes, run beside other tests
+func TestARunOfFailuresIsLoggedOnceAndEndsWithTheRestartThatSucceeds(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha")
+	w.block(prevFile(w))
+	w.protectionsOff()
+	for _, wait := range stepWaits[:4] {
+		w.advance(wait)
+	}
+	w.advance(time.Minute)
+	w.restartNow("alpha") // tried at once, and it changes no later try
+	if n := w.writeFailures(); n != 1 {
+		t.Fatalf("%d warnings for one run of failures", n)
+	}
+	w.unblock(prevFile(w))
+	w.restartNow("alpha")
+	if len(w.denyRules("alpha")) != 0 {
+		t.Fatal("a restart asked for now tries the step at once")
+	}
+	pid := w.service("alpha").PID
+	w.advance(10 * time.Minute)
+	if got := w.service("alpha").PID; got != pid {
+		t.Fatal("the service restarted again for a step that had succeeded")
+	}
+
+	// The next failure is another run: logged, and tried again after 30 seconds.
+	if err := os.Remove(prevFile(w)); err != nil {
+		t.Fatal(err)
+	}
+	w.block(prevFile(w))
+	w.writeSettings("", "")
+	w.restartNow("alpha")
+	if n := w.writeFailures(); n != 2 {
+		t.Fatalf("%d warnings for two runs of failures", n)
+	}
+	w.unblock(prevFile(w))
+	w.advance(stepWaits[0])
+	if len(w.denyRules("alpha")) == 0 {
+		t.Fatal("a new run of failures begins with the first wait")
 	}
 }
 

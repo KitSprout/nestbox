@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
@@ -20,7 +21,7 @@ import (
 func TestALimitedVerdictIsStillLimitedAfterAWardenRestart(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	f.h.Advance(onlineWait + signalInterval)
+	f.h.Advance(api.OnlineWait + signalInterval)
 	if !f.verdict("a").Limited {
 		t.Fatalf("not limited: %+v", f.verdict("a"))
 	}
@@ -48,7 +49,7 @@ func TestDisableRemoteControlInASettingsFileHoldsTheFolderUntilItIsRemoved(t *te
 	f.online("a")
 	shared := filepath.Join(w.cwd, ".claude", "settings.json")
 	writeSettings(t, shared, `{"disableRemoteControl": true}`)
-	f.h.Advance(recheckInterval)
+	f.h.Advance(coredecl.RecheckInterval)
 	f.wantState("a", StateNeedsAction, reasonRCDisabled)
 	ev := f.open(events.CodeFolderNeedsAction.Name(), "a")
 	if len(ev) != 1 || ev[0].Fields["detail"] != shared {
@@ -58,12 +59,12 @@ func TestDisableRemoteControlInASettingsFileHoldsTheFolderUntilItIsRemoved(t *te
 		t.Fatal("the held service was not stopped")
 	}
 	// No trial start while the setting stays.
-	f.h.Advance(trialStartInterval + recheckInterval)
+	f.h.Advance(trialStartInterval + coredecl.RecheckInterval)
 	if f.service("a").State == ipc.StateRunning {
 		t.Fatal("a trial start while the setting holds")
 	}
 	writeSettings(t, shared, `{}`)
-	f.h.Advance(recheckInterval)
+	f.h.Advance(coredecl.RecheckInterval)
 	if len(f.h.W.Holds("a")) != 0 {
 		t.Fatalf("holds %+v", f.h.W.Holds("a"))
 	}
@@ -104,7 +105,7 @@ func TestASettingHoldIsNotTrialStartedAfterAWardenRestart(t *testing.T) {
 	f := newFixture(t, w)
 	f.online("a")
 	writeSettings(t, filepath.Join(w.cwd, ".claude", "settings.local.json"), `{"disableRemoteControl": true}`)
-	f.h.Advance(recheckInterval)
+	f.h.Advance(coredecl.RecheckInterval)
 	f.wantState("a", StateNeedsAction, reasonRCDisabled)
 	f.h.Restart()
 	f.w.idle(core.EntryFolder, "a")

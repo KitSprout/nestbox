@@ -21,12 +21,8 @@ import (
 // dialTimeout bounds the connect to a socket that exists.
 const dialTimeout = 5 * time.Second
 
-// Fixed values: how long a command waits for the warden's answer once the
-// request is sent. The warden answers in moments, so a longer silence means
-// its loop is stalled, and the command says so instead of waiting for ever.
+// The answers that take longer than api.AnswerWait.
 const (
-	// answerTimeout bounds the answer to any request but a confirmation.
-	answerTimeout = 30 * time.Second
 	// confirmAnswerTimeout bounds the answer to a confirmation, which the
 	// warden answers only once the change is applied.
 	confirmAnswerTimeout = 10 * time.Minute
@@ -49,14 +45,14 @@ type socketClient struct {
 func NewClient(l layout.Layout) console.Client { return socketClient{l, clock.Real()} }
 
 func (c socketClient) Call(req api.Request) (api.Response, error) {
-	wait := answerTimeout
+	wait := api.AnswerWait
 	switch req.Op {
 	case opConfirm:
 		wait = confirmAnswerTimeout
 	case extension.OpReport, extension.OpReportSend, extension.OpReportTried:
 		wait = reportAnswerTimeout
 	case extension.OpServiceStop:
-		wait = extension.ServiceStopWait + answerTimeout
+		wait = extension.ServiceStopWait + api.AnswerWait
 	}
 	// The wait for the answer is counted from the start of the request; the
 	// connect has its own, shorter bound inside it.

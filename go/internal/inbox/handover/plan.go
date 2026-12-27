@@ -14,6 +14,8 @@ import (
 
 // Parallel is how many items are handed over at the same time, for all
 // extensions together.
+//
+//nestbox:fixed ext_items_parallel
 const Parallel = 4
 
 // Item is a message that waits for an extension.

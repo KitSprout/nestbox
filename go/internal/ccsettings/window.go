@@ -50,6 +50,8 @@ var (
 // modelContextSizes is each model's sizes by the model id Claude Code writes
 // in a transcript, without a date suffix. A model that is not listed has
 // unknown sizes.
+//
+//nestbox:fixed model_context_sizes
 var modelContextSizes = map[string]ModelSizes{
 	"claude-fable-5-2":  oneMillion,
 	"claude-fable-5-1":  oneMillion,
