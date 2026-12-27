@@ -8,20 +8,21 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
 
 // ProtocolVersion is the keeper-warden protocol version this build speaks.
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 // Message types. Each warden message but hello, health and get_output is
 // answered by an ack with its id; get_output by an output with its id, or an
-// ack with an error for an unknown folder.
+// ack with an error for an unknown service.
 const (
 	TypeHello          = "hello"           // both ways: versions, protocol versions; the keeper adds its known-good warden, trial, the specs it holds and its services' states
-	TypeSetState       = "set_state"       // warden to keeper: the desired state (launch specs, disabled folders, holds)
-	TypeStart          = "start"           // warden to keeper: start a folder's service
+	TypeSetState       = "set_state"       // warden to keeper: the desired state (launch specs, the services turned off, holds)
+	TypeStart          = "start"           // warden to keeper: start a service
 	TypeStop           = "stop"            // warden to keeper: stop it, graceful or now
 	TypeRestart        = "restart"         // warden to keeper: restart it
 	TypeGetOutput      = "get_output"      // warden to keeper: recent output
@@ -36,7 +37,7 @@ const (
 	TypeServiceState   = "service_state"   // keeper to warden: one service's process state
 	TypeHealthReply    = "health_reply"    // keeper to warden: answer to health
 	TypePendingRecords = "pending_records" // keeper to warden: what happened while the warden was away
-	TypeAck            = "ack"             // keeper to warden: ok, or error with the reason
+	TypeAck            = "ack"             // keeper to warden: ok, or error with a code and the reason
 	TypeOutput         = "output"          // keeper to warden: answer to get_output
 )
 
@@ -78,6 +79,7 @@ const (
 
 // Message is every keeper-warden message: the envelope and the optional
 // fields each type uses. One struct keeps tolerance of unknown fields simple.
+// testdata/messages holds one of each type.
 type Message struct {
 	V    int    `json:"v"`
 	Type string `json:"type"`
@@ -102,12 +104,12 @@ type Message struct {
 	// set_state: the whole desired state; the keeper's hello: the specs it
 	// holds.
 	Specs    []LaunchSpec `json:"specs,omitempty"`
-	Disabled []string     `json:"disabled,omitempty"`
+	Disabled []Service    `json:"disabled,omitempty"`
 	Holds    []Hold       `json:"holds,omitempty"`
 
-	// start, stop, restart, get_output, output.
-	Folder string `json:"folder,omitempty"`
-	Mode   string `json:"mode,omitempty"`
+	// start, stop, restart, get_output, output: the service meant.
+	Service
+	Mode string `json:"mode,omitempty"`
 
 	// log_debug: the selectors in effect, and the size at which the keeper's
 	// own log file is rotated (0 turns rotation off); absent leaves it as it is.
@@ -121,7 +123,7 @@ type Message struct {
 
 	// health_reply, service_state; the keeper's hello: its services' states.
 	Services []ServiceProc `json:"services,omitempty"`
-	Service  *ServiceProc  `json:"service,omitempty"`
+	Proc     *ServiceProc  `json:"service,omitempty"`
 
 	// hello and health_reply from the keeper.
 	KnownGoodWarden string       `json:"known_good_warden,omitempty"`
@@ -138,7 +140,8 @@ type Message struct {
 	Canary  *SwitchCanary `json:"canary,omitempty"`
 	Switch  *SwitchState  `json:"switch,omitempty"`
 
-	// ack. Code is the reason a program decides by; Error says it to a person.
+	// ack. Code is the reason a program decides by, one that is declared
+	// (Refusal, or a code of a refused switch); Error says it to a person.
 	OK    bool   `json:"ok,omitempty"`
 	Code  string `json:"code,omitempty"`
 	Error string `json:"error,omitempty"`
@@ -177,9 +180,12 @@ type SwitchResult struct {
 	At      time.Time `json:"at"`
 }
 
-// Hold is one reason, per folder, that keeps its service from being started.
+// Refused says whether m, the answer to a request, is a refusal.
+func (m Message) Refused() bool { return m.Type == TypeAck && !m.OK }
+
+// Hold is one reason that keeps a service from being started.
 type Hold struct {
-	Folder string `json:"folder"`
+	Service
 	Module string `json:"module"`
 	Reason string `json:"reason"`
 }
@@ -194,7 +200,7 @@ type DebugSelector struct {
 // LaunchSpec is everything the keeper needs to start one service; the keeper
 // follows it without interpreting it.
 type LaunchSpec struct {
-	Folder     string        `json:"folder"`
+	Service
 	Exe        string        `json:"exe"`
 	Args       []string      `json:"args"`
 	Cwd        string        `json:"cwd"`
@@ -206,28 +212,15 @@ type LaunchSpec struct {
 	SpecID     string        `json:"spec_id"`
 }
 
-// extensionPrefix starts the key of an extension's background service in the
-// keeper, where the folders' services are keyed by their short names: a
-// folder's short name never holds a colon.
-const extensionPrefix = "ext:"
-
-// ExtensionKey is the keeper's key of the background service of the
-// extension name.
-func ExtensionKey(name string) string { return extensionPrefix + name }
-
-// ExtensionOf is the extension whose background service key is; false for a
-// folder's.
-func ExtensionOf(key string) (string, bool) { return strings.CutPrefix(key, extensionPrefix) }
-
 // SpecAt is the spec of the service whose folder holds one of dirs, the
 // deepest one when folders lie inside each other; false when none does. dirs
 // are the ways one place is written: as given, and with its links resolved.
-// An extension's service is no folder's and is passed over.
+// A service that is no folder's is passed over.
 func SpecAt(specs []LaunchSpec, dirs ...string) (LaunchSpec, bool) {
 	var best LaunchSpec
 	found := false
 	for _, s := range specs {
-		if _, ext := ExtensionOf(s.Folder); s.Cwd == "" || ext {
+		if _, ok := s.Folder(); s.Cwd == "" || !ok {
 			continue
 		}
 		root := filepath.Clean(s.Cwd)
@@ -240,6 +233,18 @@ func SpecAt(specs []LaunchSpec, dirs ...string) (LaunchSpec, bool) {
 		}
 	}
 	return best, found
+}
+
+// Respelled are the specs with their working folders as onDisk gives them: a list
+// can name a folder in other letters than the disk does.
+func Respelled(specs []LaunchSpec, onDisk func(string) (string, error)) []LaunchSpec {
+	out := slices.Clone(specs)
+	for i := range out {
+		if p, err := onDisk(out[i].Cwd); err == nil {
+			out[i].Cwd = p
+		}
+	}
+	return out
 }
 
 // ComputeID is the SHA-256 of the spec's content without SpecID and
@@ -305,7 +310,7 @@ func (r RestartPolicy) DelayFor(n int) time.Duration {
 
 // ServiceProc is one service process as the keeper sees it.
 type ServiceProc struct {
-	Folder   string    `json:"folder"`
+	Service
 	State    string    `json:"state"`
 	PID      int       `json:"pid,omitempty"`
 	PGID     int       `json:"pgid,omitempty"`
@@ -354,6 +359,7 @@ type KeeperTrial struct {
 type Record struct {
 	At      time.Time `json:"at"`
 	Kind    string    `json:"kind"`
+	Service *Service  `json:"service,omitempty"` // service_exited: the one that ended
 	Detail  string    `json:"detail,omitempty"`
 	Version string    `json:"version,omitempty"`
 }

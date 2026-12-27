@@ -33,7 +33,7 @@ func TestWhatWasOnlineWhenASwitchBeganStaysOnRecordUntilItHasEnded(t *testing.T)
 	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindRolling, From: "1.0.0", To: "1.1.0", Driver: &switchlog.Driver{PID: 1}}
 	j.Begin(switchlog.StageKeeper, f.h.Clock.Now())
 	f.h.SwitchGoesTo(j)
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateStopped})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateStopped})
 	f.h.Settle()
 	f.wantState("a", StateDown, reasonStopped)
 	if got := f.recorded("a"); got != StateOnline {

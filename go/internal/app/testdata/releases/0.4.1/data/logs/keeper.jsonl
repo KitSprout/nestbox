@@ -1,0 +1,105 @@
+{"v":1,"t":"2026-12-27T15:58:57.891Z","lvl":"info","comp":"keeper","op":"keeper.start","msg":"The keeper started.","pid":34431,"version":"0.4.1"}
+{"v":1,"t":"2026-12-27T15:58:57.891Z","lvl":"info","comp":"keeper","op":"warden.choose","msg":"No known-good warden is recorded; starting this keeper's own executable.","exe":"/Users/you/bin/nestbox","version":"0.4.1"}
+{"v":1,"t":"2026-12-27T15:58:57.940Z","lvl":"info","comp":"keeper","op":"warden.start","msg":"The warden started.","pid":34577,"exe":"/Users/you/bin/nestbox"}
+{"v":1,"t":"2026-12-27T15:58:58.040Z","lvl":"info","comp":"keeper","op":"warden.hello","msg":"The warden said hello.","program":"warden","version":"0.4.1"}
+{"v":1,"t":"2026-12-27T15:58:58.040Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:58:58.079Z","lvl":"info","comp":"keeper","op":"keeper.stop","msg":"Stopping: ending every service gracefully and the warden."}
+{"v":1,"t":"2026-12-27T15:58:58.081Z","lvl":"info","comp":"keeper","op":"warden.exit","msg":"The warden exited.","exit":"exit status 0"}
+{"v":1,"t":"2026-12-27T15:58:58.123Z","lvl":"info","comp":"keeper","op":"keeper.start","msg":"The keeper started.","pid":34607,"version":"0.4.1"}
+{"v":1,"t":"2026-12-27T15:58:58.123Z","lvl":"warn","comp":"keeper","op":"keeper.switch.found","msg":"The switch's journal cannot be read; it is moved aside, and nestbox starts as usual.","code":"not_recorded","err":"the switch's journal /Users/you/Library/Application Support/nestbox/state/switch.json is not a journal this version can use: unexpected end of JSON input","aside":"/Users/you/Library/Application Support/nestbox/state/switch.json.unreadable","sets":""}
+{"v":1,"t":"2026-12-27T15:58:58.139Z","lvl":"info","comp":"keeper","op":"warden.start","msg":"The warden started.","pid":34612,"exe":"/Users/you/bin/nestbox"}
+{"v":1,"t":"2026-12-27T15:58:58.674Z","lvl":"info","comp":"keeper","op":"warden.hello","msg":"The warden said hello.","program":"warden","version":"0.4.1"}
+{"v":1,"t":"2026-12-27T15:58:58.674Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:58:58.675Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"entry","pid":34760,"spec_id":"36844d195d779cbd5d40a5f74e660a0fc1858c071299010fc4360cc2f0ed6680","tty":false}
+{"v":1,"t":"2026-12-27T15:59:00.283Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:00.295Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"entry","pid":34760,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T15:59:00.296Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"entry","pid":35245,"spec_id":"74f21e9c11288e4c63110567095d9d0a65352a6961faf47e706b23e166fa1eb1","tty":false}
+{"v":1,"t":"2026-12-27T15:59:02.071Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:02.071Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:02.103Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"notes","pid":35818,"spec_id":"fd1e22d4e6c44e3534a1f7629cd32623b7812ad1dc580def880087269a190ef8","tty":false}
+{"v":1,"t":"2026-12-27T15:59:04.813Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:04.814Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:04.835Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"web","pid":36469,"spec_id":"e8733870c2b33bf6bb12827a1399048c75c458ad54e990ad38e04ac1031d0efa","tty":false}
+{"v":1,"t":"2026-12-27T15:59:07.658Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:07.665Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:07.700Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"docs","pid":37063,"spec_id":"bc33d5afd662af10eedcedc96a4ffaee059c72af54deda7d1a5378e3e95d9d55","tty":false}
+{"v":1,"t":"2026-12-27T15:59:10.509Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:10.512Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:10.546Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"api","pid":37583,"spec_id":"5b748595b42e8a5396be6160bdc3686d9d00aaf3a7207290995da0ce253793ce","tty":false}
+{"v":1,"t":"2026-12-27T15:59:13.481Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:13.482Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:13.508Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"mobile","pid":38354,"spec_id":"de5874289c5da90000c090d278b8e5677f1f4c7ff89edf7ed03f77042143f482","tty":false}
+{"v":1,"t":"2026-12-27T15:59:16.397Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:16.397Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:16.422Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"infra","pid":39274,"spec_id":"e4530f3fdff16576a34581ab1d5e2039bda72abcbf6edd75fb1175a4af3bd018","tty":false}
+{"v":1,"t":"2026-12-27T15:59:19.423Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:19.424Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:19.449Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"data","pid":40158,"spec_id":"f78f049af33ae49e45654882f6e889e6501fc13cdf9b32642965de0aadb8aa07","tty":false}
+{"v":1,"t":"2026-12-27T15:59:22.351Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:22.352Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:22.376Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"ops","pid":41049,"spec_id":"f0397fbc62c0f88f2d371240770dff1709667f541b869d8a6d67630aeb5f7490","tty":false}
+{"v":1,"t":"2026-12-27T15:59:25.314Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:25.315Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:25.340Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"blog","pid":41786,"spec_id":"44d63aaee232b3e59f8e34ea1e43f09ef647332256a0059145219525e0bd8206","tty":false}
+{"v":1,"t":"2026-12-27T15:59:28.297Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:28.299Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:28.323Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"lab","pid":42542,"spec_id":"e80e3c7bf8126d2a452dd45a9517fe5e4328db6f6c0c15b9e58fc4ad4b19db5a","tty":false}
+{"v":1,"t":"2026-12-27T15:59:31.029Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:31.772Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:32.594Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:33.265Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:34.067Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:34.787Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":0}
+{"v":1,"t":"2026-12-27T15:59:35.456Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":3}
+{"v":1,"t":"2026-12-27T15:59:37.914Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":3}
+{"v":1,"t":"2026-12-27T15:59:37.923Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"lab","pid":42542,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T16:00:06.077Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":3}
+{"v":1,"t":"2026-12-27T16:00:06.905Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":3}
+{"v":1,"t":"2026-12-27T16:00:13.319Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":3}
+{"v":1,"t":"2026-12-27T16:00:24.317Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"api","pid":37583,"exit":"exit 1","stopping":false}
+{"v":1,"t":"2026-12-27T16:00:24.320Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"notes","pid":35818,"exit":"exit 1","stopping":false}
+{"v":1,"t":"2026-12-27T16:00:24.326Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"api","pid":51918,"spec_id":"5b748595b42e8a5396be6160bdc3686d9d00aaf3a7207290995da0ce253793ce","tty":false}
+{"v":1,"t":"2026-12-27T16:00:24.327Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"notes","pid":51916,"spec_id":"fd1e22d4e6c44e3534a1f7629cd32623b7812ad1dc580def880087269a190ef8","tty":false}
+{"v":1,"t":"2026-12-27T16:00:24.357Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"entry","pid":35245,"exit":"exit 1","stopping":false}
+{"v":1,"t":"2026-12-27T16:00:24.362Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"infra","pid":39274,"exit":"exit 1","stopping":false}
+{"v":1,"t":"2026-12-27T16:00:24.362Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"entry","pid":51925,"spec_id":"74f21e9c11288e4c63110567095d9d0a65352a6961faf47e706b23e166fa1eb1","tty":false}
+{"v":1,"t":"2026-12-27T16:00:24.372Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"infra","pid":51931,"spec_id":"e4530f3fdff16576a34581ab1d5e2039bda72abcbf6edd75fb1175a4af3bd018","tty":false}
+{"v":1,"t":"2026-12-27T16:00:24.374Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"data","pid":40158,"exit":"exit 1","stopping":false}
+{"v":1,"t":"2026-12-27T16:00:24.378Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"data","pid":51933,"spec_id":"f78f049af33ae49e45654882f6e889e6501fc13cdf9b32642965de0aadb8aa07","tty":false}
+{"v":1,"t":"2026-12-27T16:00:24.382Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"blog","pid":41786,"exit":"exit 1","stopping":false}
+{"v":1,"t":"2026-12-27T16:00:24.389Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"blog","pid":51938,"spec_id":"44d63aaee232b3e59f8e34ea1e43f09ef647332256a0059145219525e0bd8206","tty":false}
+{"v":1,"t":"2026-12-27T16:00:24.418Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"ops","pid":41049,"exit":"exit 1","stopping":false}
+{"v":1,"t":"2026-12-27T16:00:24.423Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"ops","pid":51948,"spec_id":"f0397fbc62c0f88f2d371240770dff1709667f541b869d8a6d67630aeb5f7490","tty":false}
+{"v":1,"t":"2026-12-27T16:00:24.434Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"mobile","pid":38354,"exit":"exit 1","stopping":false}
+{"v":1,"t":"2026-12-27T16:00:24.440Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"web","pid":36469,"exit":"exit 1","stopping":false}
+{"v":1,"t":"2026-12-27T16:00:24.440Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"mobile","pid":51960,"spec_id":"de5874289c5da90000c090d278b8e5677f1f4c7ff89edf7ed03f77042143f482","tty":false}
+{"v":1,"t":"2026-12-27T16:00:24.449Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"web","pid":51961,"spec_id":"e8733870c2b33bf6bb12827a1399048c75c458ad54e990ad38e04ac1031d0efa","tty":false}
+{"v":1,"t":"2026-12-27T16:00:24.489Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"docs","pid":37063,"exit":"exit 1","stopping":false}
+{"v":1,"t":"2026-12-27T16:00:24.495Z","lvl":"info","comp":"keeper","op":"service.start","msg":"The service started.","folder":"docs","pid":51974,"spec_id":"bc33d5afd662af10eedcedc96a4ffaee059c72af54deda7d1a5378e3e95d9d55","tty":false}
+{"v":1,"t":"2026-12-27T16:00:26.337Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":3}
+{"v":1,"t":"2026-12-27T16:00:27.650Z","lvl":"info","comp":"keeper","op":"keeper.switch","msg":"Switching to another version.","id":"sw-20261227T160027Z-0.5.0","caller":"update","switch_kind":"conversion","from":"0.4.1","to":"0.5.0","by_way":0,"stage":"backup"}
+{"v":1,"t":"2026-12-27T16:00:28.157Z","lvl":"info","comp":"keeper","op":"warden.exit","msg":"The warden exited.","exit":"exit status 0"}
+{"v":1,"t":"2026-12-27T16:00:28.178Z","lvl":"info","comp":"keeper","op":"keeper.switch.stage","msg":"A stage of the switch begins.","cid":"sw-20261227T160027Z-0.5.0","to":"0.5.0","stage":"backup"}
+{"v":1,"t":"2026-12-27T16:00:28.184Z","lvl":"info","comp":"keeper","op":"keeper.switch.command","msg":"A command of the switch started.","cid":"sw-20261227T160027Z-0.5.0","to":"0.5.0","stage":"backup","version":"0.5.0","command":"backup","command_pid":52407}
+{"v":1,"t":"2026-12-27T16:00:28.195Z","lvl":"info","comp":"keeper","op":"keeper.switch.command","msg":"The command ended.","cid":"sw-20261227T160027Z-0.5.0","to":"0.5.0","stage":"backup","version":"0.5.0","command":"backup","command_pid":52407,"took":"11.272167ms"}
+{"v":1,"t":"2026-12-27T16:00:28.207Z","lvl":"info","comp":"keeper","op":"keeper.switch.stage","msg":"A stage of the switch begins.","cid":"sw-20261227T160027Z-0.5.0","to":"0.5.0","stage":"convert"}
+{"v":1,"t":"2026-12-27T16:00:28.209Z","lvl":"info","comp":"keeper","op":"keeper.switch.command","msg":"A command of the switch started.","cid":"sw-20261227T160027Z-0.5.0","to":"0.5.0","stage":"convert","version":"0.5.0","command":"convert","command_pid":52408}
+{"v":1,"t":"2026-12-27T16:00:28.224Z","lvl":"info","comp":"keeper","op":"keeper.switch.output","msg":"A command of the switch wrote a line to its output.","cid":"sw-20261227T160027Z-0.5.0","to":"0.5.0","stage":"convert","version":"0.5.0","command":"convert","command_pid":52408,"stream":"stderr","line":"no space left on device"}
+{"v":1,"t":"2026-12-27T16:00:28.225Z","lvl":"warn","comp":"keeper","op":"keeper.switch.command","msg":"The command failed.","cid":"sw-20261227T160027Z-0.5.0","code":"command_failed","to":"0.5.0","stage":"convert","version":"0.5.0","command":"convert","command_pid":52408,"exit":"exit status 1","took":"16.160541ms"}
+{"v":1,"t":"2026-12-27T16:00:28.225Z","lvl":"warn","comp":"keeper","op":"keeper.switch.fail","msg":"The switch has failed; the version before goes on with the data as it was.","cid":"sw-20261227T160027Z-0.5.0","code":"no_space","to":"0.5.0","stage":"convert","detail":"no space left on device"}
+{"v":1,"t":"2026-12-27T16:00:28.281Z","lvl":"info","comp":"keeper","op":"keeper.switch.result","msg":"The switch has ended.","cid":"sw-20261227T160027Z-0.5.0","to":"0.5.0","stage":"convert","outcome":"returned","result":"no_space"}
+{"v":1,"t":"2026-12-27T16:00:28.308Z","lvl":"info","comp":"keeper","op":"warden.start","msg":"The warden started.","pid":52410,"exe":"/Users/you/bin/nestbox"}
+{"v":1,"t":"2026-12-27T16:00:28.362Z","lvl":"info","comp":"keeper","op":"warden.hello","msg":"The warden said hello.","program":"warden","version":"0.4.1"}
+{"v":1,"t":"2026-12-27T16:00:28.362Z","lvl":"info","comp":"keeper","op":"keeper.log_debug","msg":"The debug selectors changed.","selectors":3}
+{"v":1,"t":"2026-12-27T16:00:28.388Z","lvl":"info","comp":"keeper","op":"keeper.stop","msg":"Stopping: ending every service gracefully and the warden."}
+{"v":1,"t":"2026-12-27T16:00:28.391Z","lvl":"info","comp":"keeper","op":"warden.exit","msg":"The warden exited.","exit":"exit status 0"}
+{"v":1,"t":"2026-12-27T16:00:28.442Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"data","pid":51933,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T16:00:28.466Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"web","pid":51961,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T16:00:28.466Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"infra","pid":51931,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T16:00:28.466Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"docs","pid":51974,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T16:00:28.466Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"api","pid":51918,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T16:00:28.466Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"notes","pid":51916,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T16:00:28.466Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"blog","pid":51938,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T16:00:28.466Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"mobile","pid":51960,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T16:00:28.467Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"ops","pid":51948,"exit":"exit 0","stopping":true}
+{"v":1,"t":"2026-12-27T16:00:28.468Z","lvl":"info","comp":"keeper","op":"service.exit","msg":"The service ended.","folder":"entry","pid":51925,"exit":"exit 0","stopping":true}

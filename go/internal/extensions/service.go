@@ -40,21 +40,21 @@ type wanted struct {
 }
 
 // services runs the extensions' background services under the keeper,
-// beside the folders' services and apart from them: their keys are
-// ipc.ExtensionKey's, their facts FactExtService and FactExtSpec. It keeps, beside each
-// extension's record, how its service stands and how its last run that ended
-// by itself ended.
+// beside the folders' services and apart from them: their facts are
+// FactExtService and FactExtSpec. It keeps, beside each extension's record,
+// how its service stands and how its last run that ended by itself ended. The
+// maps go by the extension's name.
 type services struct {
 	c      core.Core
-	want   map[string]wanted // by key
+	want   map[string]wanted
 	notes  map[string]extension.ServiceNote
-	runs   map[string]run // the run under way, by key
+	runs   map[string]run // the run under way
 	stable map[string]*core.Timer
 	stops  map[string][]*core.Call // stops waiting for the end of a service
-	// fresh are the keys of the extensions that changed: their newly built
-	// spec goes to the keeper. Any other keeps the spec the keeper holds while
-	// its record is the one that spec was built from, so that a change of a
-	// folder's environment, or of another extension, restarts no service.
+	// fresh are the extensions that changed: their newly built spec goes to
+	// the keeper. Any other keeps the spec the keeper holds while its record is
+	// the one that spec was built from, so that a change of a folder's
+	// environment, or of another extension, restarts no service.
 	fresh map[string]bool
 	// updating are the services stopped for an update, until its end.
 	updating map[string]*core.Timer
@@ -109,23 +109,22 @@ func (s *services) look() {
 		if why != "" {
 			s.c.Log().Debug("extensions.service", "no launch spec for a background service yet", "extension", x.Name, "missing", why)
 		}
-		want[ipc.ExtensionKey(x.Name)] = w
+		want[x.Name] = w
 	}
 	s.want = want
 	s.c.Services().InvalidateSpecs()
 }
 
 // desired is the services' part of the keeper's desired state.
-func (s *services) desired() (specs []ipc.LaunchSpec, off []string) {
-	for _, key := range sortedKeys(s.want) {
-		w := s.want[key]
-		name, _ := ipc.ExtensionOf(key)
-		held, has := s.c.Facts().ExtSpec(key)
+func (s *services) desired() (specs []ipc.LaunchSpec, off []ipc.Service) {
+	for _, name := range sortedKeys(s.want) {
+		w := s.want[name]
+		held, has := s.c.Facts().ExtSpec(name)
 		n := s.note(name)
 		spec := w.spec
 		switch {
-		case spec != nil && (s.fresh[key] || !has || n.Record != w.record):
-			delete(s.fresh, key)
+		case spec != nil && (s.fresh[name] || !has || n.Record != w.record):
+			delete(s.fresh, name)
 			if n.Record != w.record {
 				n.Record = w.record
 				s.keep(name, n)
@@ -138,7 +137,7 @@ func (s *services) desired() (specs []ipc.LaunchSpec, off []string) {
 		}
 		specs = append(specs, *spec)
 		if w.off {
-			off = append(off, key)
+			off = append(off, ipc.Extension(name))
 		}
 	}
 	return specs, off
@@ -158,19 +157,18 @@ func sortedKeys(m map[string]wanted) []string {
 // on and runs the same spec is restarted, so that saving its settings
 // restarts it and an update's stop ends.
 func (s *services) changed(name string) {
-	key := ipc.ExtensionKey(name)
-	before, had := s.want[key]
-	s.updating[key].Stop()
-	delete(s.updating, key)
-	s.fresh[key] = true
+	before, had := s.want[name]
+	s.updating[name].Stop()
+	delete(s.updating, name)
+	s.fresh[name] = true
 	s.look()
-	now, has := s.want[key]
+	now, has := s.want[name]
 	if !has {
-		delete(s.fresh, key)
-		s.stable[key].Stop()
+		delete(s.fresh, name)
+		s.stable[name].Stop()
 		delete(s.notes, name)
-		delete(s.runs, key)
-		delete(s.stable, key)
+		delete(s.runs, name)
+		delete(s.stable, name)
 		return
 	}
 	// Its ends so far are those of what it was: the problem they made is
@@ -179,11 +177,11 @@ func (s *services) changed(name string) {
 		n.Ends = 0
 		s.keep(name, n)
 	}
-	held, ok := s.c.Facts().ExtSpec(key)
+	held, ok := s.c.Facts().ExtSpec(name)
 	if !had || before.off || now.off || now.spec == nil || !ok || held.SpecID != now.spec.SpecID {
 		return // the desired state starts, stops or replaces it
 	}
-	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeRestart, Folder: key, Mode: ipc.StopGraceful}, nil)
+	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeRestart, Service: ipc.Extension(name), Mode: ipc.StopGraceful}, nil)
 }
 
 // note is what is kept of the extension's service.
@@ -206,8 +204,8 @@ func (s *services) keep(name string, n extension.ServiceNote) {
 // state follows the keeper's report of a background service.
 func (s *services) state(ch facts.Change) {
 	sp, ok := ch.New.(ipc.ServiceProc)
-	name, ext := ipc.ExtensionOf(ch.Key)
-	if !ok || !ext {
+	name := ch.Key
+	if !ok {
 		return
 	}
 	n := s.note(name)
@@ -218,16 +216,16 @@ func (s *services) state(ch facts.Change) {
 	stable := time.Duration(ipc.DefaultRestart().StableAfter)
 	switch sp.State {
 	case ipc.StateRunning:
-		if r, ok := s.runs[ch.Key]; ok && r.pid == sp.PID {
+		if r, ok := s.runs[name]; ok && r.pid == sp.PID {
 			break // the same run, told again
 		}
-		s.runs[ch.Key] = run{pid: sp.PID, began: s.c.Now()}
-		s.stable[ch.Key].Stop()
-		s.stable[ch.Key] = s.c.At(s.c.Now().Add(stable), core.Act, "extensions.service_stable", func() { s.steady(ch.Key, sp.PID) })
+		s.runs[name] = run{pid: sp.PID, began: s.c.Now()}
+		s.stable[name].Stop()
+		s.stable[name] = s.c.At(s.c.Now().Add(stable), core.Act, "extensions.service_stable", func() { s.steady(name, sp.PID) })
 	case ipc.StateExited:
-		ended, had := s.runs[ch.Key]
-		delete(s.runs, ch.Key)
-		s.stable[ch.Key].Stop()
+		ended, had := s.runs[name]
+		delete(s.runs, name)
+		s.stable[name].Stop()
 		if sp.Asked {
 			break
 		}
@@ -243,7 +241,7 @@ func (s *services) state(ch facts.Change) {
 		if end.Refused() {
 			break // it printed nothing; what the keeper holds is an earlier run's
 		}
-		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Folder: ch.Key}, func(out ipc.Message) {
+		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Service: sp.Service}, func(out ipc.Message) {
 			if out.Type != ipc.TypeOutput {
 				return
 			}
@@ -257,13 +255,13 @@ func (s *services) state(ch facts.Change) {
 			s.keep(name, now)
 		})
 	case ipc.StateStopped, ipc.StateHeld:
-		delete(s.runs, ch.Key)
-		s.stable[ch.Key].Stop()
-		s.stopped(ch.Key)
+		delete(s.runs, name)
+		s.stable[name].Stop()
+		s.stopped(name)
 		// Stopped while it is neither off nor stopped for an update: it is
 		// started again.
-		if w, ok := s.want[ch.Key]; ok && !w.off && s.updating[ch.Key] == nil {
-			s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Folder: ch.Key}, nil)
+		if w, ok := s.want[name]; ok && !w.off && s.updating[name] == nil {
+			s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Service: sp.Service}, nil)
 		}
 	}
 	s.keep(name, n)
@@ -271,9 +269,8 @@ func (s *services) state(ch facts.Change) {
 
 // steady takes back the ends counted once a run reached the keeper's stable
 // time.
-func (s *services) steady(key string, pid int) {
-	name, _ := ipc.ExtensionOf(key)
-	if r, ok := s.runs[key]; !ok || r.pid != pid {
+func (s *services) steady(name string, pid int) {
+	if r, ok := s.runs[name]; !ok || r.pid != pid {
 		return
 	}
 	if n := s.note(name); n.Ends > 0 {
@@ -291,45 +288,45 @@ func (s *services) stopOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	key := ipc.ExtensionKey(a.Extension)
-	sp, ok := s.c.Facts().ExtService(key)
+	name := a.Extension
+	sp, ok := s.c.Facts().ExtService(name)
 	if !ok || sp.State == ipc.StateStopped || sp.State == ipc.StateHeld {
 		call.Reply(struct{}{})
 		return
 	}
 	call.Later()
-	s.stops[key] = append(s.stops[key], call)
-	s.updating[key].Stop()
-	s.updating[key] = s.c.At(s.c.Now().Add(updateWait), core.Act, "extensions.service_update", func() {
-		delete(s.updating, key)
-		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Folder: key}, nil)
+	s.stops[name] = append(s.stops[name], call)
+	s.updating[name].Stop()
+	s.updating[name] = s.c.At(s.c.Now().Add(updateWait), core.Act, "extensions.service_update", func() {
+		delete(s.updating, name)
+		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Service: ipc.Extension(name)}, nil)
 	})
 	s.c.At(s.c.Now().Add(extension.ServiceStopWait), core.Act, "extensions.service_stop", func() {
-		s.answer(key, call, &api.Error{Code: "service_running", Exit: api.ExitError, Message: "its background service did not end"})
+		s.answer(name, call, &api.Error{Code: "service_running", Exit: api.ExitError, Message: "its background service did not end"})
 	})
-	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Folder: key, Mode: ipc.StopGraceful}, func(ack ipc.Message) {
-		if ack.Error != "" { // the keeper has no such service
-			s.answer(key, call, nil)
+	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Extension(name), Mode: ipc.StopGraceful}, func(ack ipc.Message) {
+		if ack.Refused() { // the keeper has no such service
+			s.answer(name, call, nil)
 		}
 	})
 }
 
-// stopped answers the stops that wait for the service of key.
-func (s *services) stopped(key string) {
-	for _, call := range slices.Clone(s.stops[key]) {
-		s.answer(key, call, nil)
+// stopped answers the stops that wait for the service of the extension name.
+func (s *services) stopped(name string) {
+	for _, call := range slices.Clone(s.stops[name]) {
+		s.answer(name, call, nil)
 	}
 }
 
 // answer answers one stop that waits, once: with failed, when not nil.
-func (s *services) answer(key string, call *core.Call, failed *api.Error) {
-	i := slices.Index(s.stops[key], call)
+func (s *services) answer(name string, call *core.Call, failed *api.Error) {
+	i := slices.Index(s.stops[name], call)
 	if i < 0 {
 		return
 	}
-	s.stops[key] = slices.Delete(s.stops[key], i, i+1)
-	if len(s.stops[key]) == 0 {
-		delete(s.stops, key)
+	s.stops[name] = slices.Delete(s.stops[name], i, i+1)
+	if len(s.stops[name]) == 0 {
+		delete(s.stops, name)
 	}
 	if failed != nil {
 		call.Fail(failed)
@@ -347,7 +344,7 @@ func (s *services) linesOp(call *core.Call) {
 		return
 	}
 	call.Later()
-	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Folder: ipc.ExtensionKey(a.Extension)}, func(out ipc.Message) {
+	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Service: ipc.Extension(a.Extension)}, func(out ipc.Message) {
 		lines := []string{}
 		if out.Type == ipc.TypeOutput {
 			all := extension.Lines(ipc.OutputEnd(out, 0))

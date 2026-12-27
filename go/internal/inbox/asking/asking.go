@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	line "nestbox/internal/core/question"
 	"nestbox/internal/logx"
@@ -31,7 +32,7 @@ type Side interface {
 
 // Host is what the package asks of Claude Code; the tests give their own.
 type Host struct {
-	Open func() map[string]claudecli.OpenSession
+	Open func() map[string]claudetext.OpenSession
 	Send func(ctx context.Context, socket, text string) error
 	// Quick, when set, stands for the set time and for retry: the test build's
 	// scenarios cannot wait an hour.
@@ -76,7 +77,7 @@ type pending struct {
 func New(c core.Core, side Side, host Host) *Service {
 	if host.Open == nil {
 		dir := c.Layout().ConfigDir
-		host.Open = func() map[string]claudecli.OpenSession { return claudecli.OpenSessions(dir) }
+		host.Open = func() map[string]claudetext.OpenSession { return claudecli.OpenSessions(dir) }
 	}
 	if host.Send == nil {
 		host.Send = claudecli.SendLine
@@ -136,13 +137,13 @@ func (s *Service) Look() {
 	}
 	s.reading = true
 	core.Go(s.c, "asking.sessions", DeliveryAckWait, s.host.Open,
-		func(_ context.Context, read func() map[string]claudecli.OpenSession) (map[string]claudecli.OpenSession, error) {
+		func(_ context.Context, read func() map[string]claudetext.OpenSession) (map[string]claudetext.OpenSession, error) {
 			return read(), nil
 		},
-		func(open map[string]claudecli.OpenSession, err error) {
+		func(open map[string]claudetext.OpenSession, err error) {
 			s.reading = false
 			if open == nil {
-				open = map[string]claudecli.OpenSession{}
+				open = map[string]claudetext.OpenSession{}
 			}
 			if err != nil {
 				s.at(s.c.Now().Add(s.retry()))
@@ -163,7 +164,7 @@ func (s *Service) at(t time.Time) {
 }
 
 // world is what a plan rests on now.
-func (s *Service) world(open map[string]claudecli.OpenSession) world {
+func (s *Service) world(open map[string]claudetext.OpenSession) world {
 	after, on := s.after()
 	// Whether a line is let in is read from files: once for a plan.
 	takes := map[[2]string]bool{}
@@ -178,7 +179,7 @@ func (s *Service) world(open map[string]claudecli.OpenSession) world {
 
 // plans makes every folder's plan and sets the time to look again: a turn
 // that brings messages in by itself first, else a question.
-func (s *Service) plans(open map[string]claudecli.OpenSession) (qs []question, ds []delivery, needs bool) {
+func (s *Service) plans(open map[string]claudetext.OpenSession) (qs []question, ds []delivery, needs bool) {
 	w := s.world(open)
 	err := s.c.Tx(func(tx *store.Tx) error {
 		fs, err := s.folders(tx)
@@ -323,7 +324,7 @@ var errNotIdle = errors.New("the session is no longer idle")
 // send writes the line while the session is still idle. It runs in a worker.
 func (s *Service) send(ctx context.Context, q question, text string) error {
 	for _, o := range s.host.Open() {
-		if o.Socket == q.socket && o.Status == claudecli.SessionIdle {
+		if o.Socket == q.socket && o.Status == claudetext.SessionIdle {
 			return s.host.Send(ctx, q.socket, text)
 		}
 	}

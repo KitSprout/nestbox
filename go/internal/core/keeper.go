@@ -98,7 +98,7 @@ type SpecContributor func(folder string, d *SpecDraft)
 func (w *Warden) sendKeeper(m ipc.Message, done func(ipc.Message)) {
 	if w.o.KeeperLink == nil {
 		if done != nil {
-			done(ipc.Message{Type: ipc.TypeAck, Error: "no keeper"})
+			done(ipc.Message{Type: ipc.TypeAck, Code: ipc.CodeNoKeeper, Error: "no keeper"})
 		}
 		return
 	}
@@ -111,7 +111,7 @@ func (w *Warden) sendKeeper(m ipc.Message, done func(ipc.Message)) {
 		answered := done
 		done = func(r ipc.Message) {
 			w.keeper.handing--
-			if r.Error != "" {
+			if r.Refused() {
 				w.readSwitchAgain()
 			}
 			if answered != nil {
@@ -185,8 +185,8 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 			w.serviceState(s)
 		}
 	case ipc.TypeServiceState:
-		if m.Service != nil {
-			w.serviceState(*m.Service)
+		if m.Proc != nil {
+			w.serviceState(*m.Proc)
 		}
 	case ipc.TypeSwitchState:
 		if m.Switch != nil {
@@ -197,8 +197,8 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		}
 		w.openSocket()
 	case ipc.TypeAck, ipc.TypeOutput:
-		if answered := k.link != nil && k.link.Answer(m); !answered && m.Type == ipc.TypeAck && m.Error != "" {
-			w.log.Warn("core.keeper", "keeper_refused", "the keeper refused a message", "id", m.ID, "error", m.Error)
+		if answered := k.link != nil && k.link.Answer(m); !answered && m.Refused() {
+			w.log.Warn("core.keeper", "keeper_refused", "the keeper refused a message", "id", m.ID, "code", m.Code, "error", m.Error)
 		}
 	}
 	if w.dbRefused() {
@@ -219,11 +219,26 @@ func (w *Warden) serviceState(s ipc.ServiceProc) {
 			s.Start = p.Start
 		}
 	}
-	if _, ext := ipc.ExtensionOf(s.Folder); ext {
-		w.changed(w.facts.Set(facts.FactExtService, s.Folder, s))
+	_, state, key, ok := factsOf(s.Service)
+	if !ok {
+		w.log.Debug("core.keeper", "a service of a kind not known here is left alone", "kind", s.Kind, "name", s.Name)
 		return
 	}
-	w.changed(w.facts.Set(facts.FactService, s.Folder, s))
+	w.changed(w.facts.Set(state, key, s))
+}
+
+// factsOf are the facts that hold a service's spec and its process state, and
+// its key in them: a folder's short name, or an extension's name. ok is false
+// for a service of a kind this warden does not know, which is noted nowhere and
+// taken for no other. Nothing else makes a service's kind and name into one text.
+func factsOf(s ipc.Service) (spec, state facts.Fact, key string, ok bool) {
+	if short, folder := s.Folder(); folder {
+		return facts.FactSpec, facts.FactService, short, true
+	}
+	if s.Kind == ipc.KindExtension {
+		return facts.FactExtSpec, facts.FactExtService, s.Name, true
+	}
+	return 0, 0, "", false
 }
 
 func (w *Warden) setKeeperInfo(f func(*facts.KeeperInfo)) {
@@ -284,21 +299,18 @@ func (w *Warden) signalKeeper(sig syscall.Signal) {
 
 // keeperSpecs takes the specs the keeper says it holds (its hello) as the
 // running specs.
-// An extension's service goes to a fact of its own (FactExtSpec).
 func (w *Warden) keeperSpecs(specs []ipc.LaunchSpec) {
-	held := map[string]bool{}
+	held := map[facts.Fact]map[string]bool{facts.FactSpec: {}, facts.FactExtSpec: {}}
 	for _, s := range specs {
-		held[s.Folder] = true
-		fact := facts.FactSpec
-		if _, ext := ipc.ExtensionOf(s.Folder); ext {
-			fact = facts.FactExtSpec
+		if fact, _, key, ok := factsOf(s.Service); ok {
+			held[fact][key] = true
+			w.changed(w.facts.Set(fact, key, s))
 		}
-		w.changed(w.facts.Set(fact, s.Folder, s))
 	}
 	for _, fact := range []facts.Fact{facts.FactSpec, facts.FactExtSpec} {
-		for _, f := range w.facts.Keys(fact) {
-			if !held[f] {
-				w.changed(w.facts.Unset(fact, f))
+		for _, key := range w.facts.Keys(fact) {
+			if !held[fact][key] {
+				w.changed(w.facts.Unset(fact, key))
 			}
 		}
 	}
@@ -311,7 +323,7 @@ const noExecutable = "no executable"
 // buildSpec assembles the folder's launch spec from the contributors; missing
 // says why it cannot be built now.
 func (w *Warden) buildSpec(folder string) (spec ipc.LaunchSpec, missing string) {
-	d := &SpecDraft{LaunchSpec: ipc.LaunchSpec{Folder: folder, Restart: ipc.DefaultRestart(),
+	d := &SpecDraft{LaunchSpec: ipc.LaunchSpec{Service: ipc.Folder(folder), Restart: ipc.DefaultRestart(),
 		StopGrace: ipc.Duration(ipc.StopGrace)}}
 	r, held := w.facts.Spec(folder)
 	if held {
@@ -327,7 +339,7 @@ func (w *Warden) buildSpec(folder string) (spec ipc.LaunchSpec, missing string) 
 	case d.Exe == "":
 		return ipc.LaunchSpec{}, noExecutable
 	}
-	d.Folder = folder
+	d.Service = ipc.Folder(folder)
 	d.Env = keeperlink.SortedEnv(d.Env)
 	return d.WithID(), ""
 }
@@ -447,10 +459,10 @@ func (w *Warden) pushState() {
 	}
 	w.keeper.firstBy = time.Time{}
 	var specs []ipc.LaunchSpec
-	var disabled []string
+	var disabled []ipc.Service
 	for _, f := range w.facts.Folders() {
 		if en, _ := w.facts.Enabled(f); !en {
-			disabled = append(disabled, f)
+			disabled = append(disabled, ipc.Folder(f))
 		}
 		if s, ok := w.desiredSpec(f); ok {
 			specs = append(specs, s)
@@ -468,10 +480,10 @@ func (w *Warden) pushState() {
 	w.keeper.lastState = &m
 	w.keeperSpecs(specs)
 	w.sendKeeper(m, func(a ipc.Message) {
-		if a.Error != "" {
+		if a.Refused() {
 			// Sent again at the next health check, if nothing else
 			// changes before.
-			w.log.Warn("core.keeper", "keeper_refused", "the keeper refused the desired state", "error", a.Error)
+			w.log.Warn("core.keeper", "keeper_refused", "the keeper refused the desired state", "code", a.Code, "error", a.Error)
 			w.keeper.lastState = nil
 			w.at(w.clk.Now().Add(w.scaled(healthInterval)), Act, "keeper_state_again", func() { w.stateDirty = true })
 		}

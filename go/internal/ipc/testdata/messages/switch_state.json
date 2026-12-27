@@ -1,0 +1,19 @@
+{
+  "v": 2,
+  "type": "switch_state",
+  "cid": "sw-1",
+  "switch": {
+    "to": "0.5.1",
+    "stage": "trial",
+    "since": "2027-03-02T14:10:07Z",
+    "attempts": 1,
+    "ends_at": "2027-03-02T14:10:07Z",
+    "result": {
+      "outcome": "returned",
+      "stage": "trial",
+      "code": "start_failed",
+      "detail": "no hello",
+      "at": "2027-03-02T14:10:07Z"
+    }
+  }
+}

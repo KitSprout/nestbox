@@ -180,7 +180,7 @@ func TestUpdateRunsOptionsEndOnlyOnceEveryServiceRunsTheNewVersion(t *testing.T)
 	e.Keeper.Lingers = true
 	e.busy(true, "a") // a change: the services are asked to restart
 	e.health("1.1.0", "1.1.0", nil)
-	if specs, _, _ := e.Keeper.State(); specs["a"].SpecID == e.Keeper.Services()[0].SpecID {
+	if specs, _, _ := e.Keeper.State(); specs[ipc.Folder("a")].SpecID == e.Keeper.Services()[0].SpecID {
 		t.Fatal("the keeper does not hold a's new spec")
 	}
 	if !e.m.st.Opts.Now {

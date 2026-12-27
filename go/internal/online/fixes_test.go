@@ -233,7 +233,7 @@ func TestARecordedVerdictIsNotTakenUpForARunThatStartedWhileNoWardenWasThere(t *
 	pid := f.service("a").PID
 	f.h.W.Close()
 	f.h.Keeper.Attach(nobody{})
-	if err := f.h.Keeper.Send(ipc.Message{Type: ipc.TypeRestart, Folder: "a"}); err != nil {
+	if err := f.h.Keeper.Send(ipc.Message{Type: ipc.TypeRestart, Service: ipc.Folder("a")}); err != nil {
 		t.Fatal(err)
 	}
 	f.h.Restart()
@@ -314,13 +314,13 @@ func TestTwoRunsEndingBeforeTheOutputArrivesAreBothLogged(t *testing.T) {
 	f.h.Keeper.Silent = true
 	before := len(f.h.Keeper.Sent(ipc.TypeGetOutput))
 	two := 2
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateExited, ExitCode: &two})
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateRunning, PID: 9001})
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateExited, ExitCode: &two})
-	f.h.Keeper.Report(ipc.ServiceProc{Folder: "a", State: ipc.StateRunning, PID: 9002})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateExited, ExitCode: &two})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateRunning, PID: 9001})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateExited, ExitCode: &two})
+	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateRunning, PID: 9002})
 	f.h.Settle()
 	for _, m := range f.h.Keeper.Sent(ipc.TypeGetOutput)[before:] {
-		f.h.W.KeeperMessage(ipc.Message{Type: ipc.TypeOutput, ID: m.ID, CID: m.CID, Folder: "a", V: ipc.ProtocolVersion})
+		f.h.W.KeeperMessage(ipc.Message{Type: ipc.TypeOutput, ID: m.ID, CID: m.CID, Service: ipc.Folder("a"), V: ipc.ProtocolVersion})
 	}
 	f.h.Settle()
 	b, _ := os.ReadFile(f.h.Layout.ServiceLog("a"))

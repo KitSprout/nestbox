@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
@@ -84,13 +85,18 @@ func allowRules(tools []decl.Tool) []string {
 func denyRules(l layout.Layout) []string {
 	return []string{
 		"Read(" + absolute(filepath.Join(l.ConfigDir, credentialsFile)) + ")",
-		"Read(" + absolute(filepath.Join(l.Secrets(), "**")) + ")",
-		"Edit(" + absolute(filepath.Join(l.Data, "**")) + ")",
+		"Read(" + absolute(l.Secrets()) + "/**)",
+		"Edit(" + absolute(l.Data) + "/**)",
 	}
 }
 
-// absolute writes an absolute path as a permission rule does.
-func absolute(p string) string { return "/" + filepath.Clean(p) }
+// absolute writes an absolute path as a permission rule does, whose pattern has the
+// syntax of a .gitignore file: a sign of it in the name of a folder is escaped. A
+// rule with a bare bracket was seen to deny nothing, and with the bracket escaped to
+// hold (Claude Code 2.1.358); the other signs follow from the syntax.
+func absolute(p string) string { return "/" + patternSigns.Replace(filepath.Clean(p)) }
+
+var patternSigns = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "?", `\?`)
 
 // digest is a short name of a file's content, for the spec.
 func digest(b []byte) string {

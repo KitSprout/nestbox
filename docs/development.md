@@ -81,7 +81,16 @@ only by a switch of versions: `nestbox switch backup` saves the data first, `nes
 
 `go/internal/app/testdata/releases/` holds what a test of this needs. `keeps.txt` names every table, column and file that a
 conversion leaves as it is; the test fails for one that neither it nor a converter names. A folder `<version>/data/` is the whole
-data location of a stopped host as that version left it, made with made-up names; the test finds it by itself.
+data location of a stopped host as that version left it, made with made-up names; the test finds it by itself. `plugin.json` beside
+it holds what the plugin of that version sends, as sessions go on doing that were open during an update.
+
+## Messages between the keeper and the warden
+
+The keeper is replaced rarely, so a warden meets the keeper of an earlier version: message types and fields are only added, and
+a refusal carries a code of `go/internal/ipc/refusals.go`, since nothing may decide by its text. `go/internal/ipc/testdata/messages/`
+holds one of each message. After something was added, write them anew and review the diff, which then only adds:
+
+    cd go && NESTBOX_WRITE_SAMPLES=1 go test -count=1 ./internal/ipc -run TestTheMessagesKeepTheirForm
 
 ## The product page
 

@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"nestbox/internal/claudetext"
 )
 
 func TestTheRecordsOfTheOpenSessionsAreReadByTheirId(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "config [1]")
 	put := func(name, text string, at time.Time) {
 		p := filepath.Join(dir, "sessions", name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -29,7 +31,7 @@ func TestTheRecordsOfTheOpenSessionsAreReadByTheirId(t *testing.T) {
 	put("9.json", `{"sessionId":"a","status":"busy","messagingSocketPath":"/s/9"}`, now.Add(-time.Hour))
 	put("11.json", `not JSON`, now)
 	got := OpenSessions(dir)
-	if len(got) != 1 || got["a"] != (OpenSession{ID: "a", Status: "idle", Socket: "/s/10"}) {
+	if len(got) != 1 || got["a"] != (claudetext.OpenSession{ID: "a", Status: "idle", Socket: "/s/10"}) {
 		t.Fatalf("%+v", got)
 	}
 	if n := len(OpenSessions(t.TempDir())); n != 0 {

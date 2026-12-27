@@ -107,7 +107,7 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	}
 	if real, err := realPath(abs); err == nil {
 		for _, e := range m.list() {
-			if resolveLoose(e.Path) != real {
+			if !sameFolder(e.Path, real) {
 				continue
 			}
 			if _, adding := m.adding[e.Short]; adding {

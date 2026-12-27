@@ -129,12 +129,15 @@ func TestTheDataOfEachReleaseIsConvertedAsWrittenAndPutBack(t *testing.T) {
 			files, modes := filesOf(t, lay), modesOf(t, lay)
 			db := openRaw(t, lay.DB())
 			checkTables(t, db, want, false, "before")
+			contents := contentsOfChanges(t, db)
 
 			j := convertData(t, newSwitching(lay))
 
 			checkTables(t, db, want, true, "after")
 			checkFiles(t, lay, want)
+			checkContents(t, contents, contentsOfChanges(t, db))
 			after := filesOf(t, lay)
+			checkTexts(t, want, files, after)
 			for _, p := range want.New {
 				if _, ok := after[p]; !ok {
 					t.Errorf("the conversion made no %s", p)
@@ -250,6 +253,78 @@ func rowsOf(t *testing.T, db *sql.DB, q string, cols []string) []map[string]stri
 		t.Fatal(err)
 	}
 	return out
+}
+
+// contentsOfChanges are the contents of the changes by "<kind> <id>".
+func contentsOfChanges(t *testing.T, db *sql.DB) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, row := range rowsOf(t, db, `SELECT kind || ' ' || id AS name, content FROM changes`, []string{"name", "content"}) {
+		out[row["name"]] = row["content"]
+	}
+	return out
+}
+
+// checkContents holds every change to its content of before; the settings file
+// in that of a hand edit is of the new form, with the hash of that text. A
+// converter that takes the contents of another kind has its rule here.
+func checkContents(t *testing.T, before, after map[string]string) {
+	t.Helper()
+	edits := 0
+	for name, was := range before {
+		now, there := after[name]
+		if !strings.HasPrefix(name, "direct_edit ") {
+			if !there || now != was {
+				t.Errorf("the change %s holds %q, before %q", name, now, was)
+			}
+			continue
+		}
+		edits++
+		var got, want map[string]any
+		if err := json.Unmarshal([]byte(was), &want); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := json.Unmarshal([]byte(now), &got); err != nil {
+			t.Errorf("the change %s holds %q: %v", name, now, err)
+			continue
+		}
+		text, _ := want["content"].(string)
+		text = inFormTwo(t, name, text)
+		want["content"], want["hash"] = text, hashText(text)
+		if !maps.Equal(got, want) {
+			t.Errorf("the change %s holds\n%v\nwant\n%v", name, got, want)
+		}
+	}
+	if edits == 0 || len(after) != len(before) {
+		t.Errorf("%d changes, before %d; %d hand edits", len(after), len(before), edits)
+	}
+}
+
+// inFormTwo is a settings file of form 1 with the new number and nothing else
+// changed, comments and layout included.
+func inFormTwo(t *testing.T, name, text string) string {
+	t.Helper()
+	rest, ok := strings.CutPrefix(text, "schema = 1\n")
+	if !ok {
+		t.Fatalf("%s is not of form 1: %q", name, text)
+	}
+	return "schema = 2\n" + rest
+}
+
+// checkTexts holds each settings file and each confirmed copy to its text of
+// before in the new form; a file that did not read has the confirmed copy's.
+func checkTexts(t *testing.T, want expectation, before, after map[string]string) {
+	t.Helper()
+	unread := slices.Collect(maps.Values(want.Copies))
+	for _, p := range slices.Sorted(maps.Keys(want.Files)) {
+		from := p
+		if strings.HasPrefix(p, "config/") && slices.Contains(unread, p) {
+			from = "state/confirmed/" + strings.TrimPrefix(p, "config/")
+		}
+		if text := inFormTwo(t, from, before[from]); after[p] != text {
+			t.Errorf("%s is\n%s\nwant\n%s", p, after[p], text)
+		}
+	}
 }
 
 // checkFiles holds each settings file to the values that were written down.

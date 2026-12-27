@@ -96,7 +96,7 @@ type upgrade struct {
 }
 
 // errUnproven answers every message but hello from a warden on trial.
-var errUnproven = errors.New("refused: this warden is on trial and has not said its hello")
+var errUnproven = logx.Code(errors.New("refused: this warden is on trial and has not said its hello"), ipc.CodeUnproven)
 
 // versions is the state's warden record, created when missing.
 func (k *keeper) versions() *WardenVersions {
@@ -445,10 +445,10 @@ func (k *keeper) onUpgradeWarden(m ipc.Message, ack func(error)) {
 // stable, so the two trials never mix (keepertrial.go).
 func (k *keeper) checkUpgrade(exe, version string) (string, error) {
 	if k.shuttingDown {
-		return "", logx.Code(errors.New("the keeper is shutting down"), "shutting_down")
+		return "", logx.Code(errors.New("the keeper is shutting down"), ipc.CodeShuttingDown)
 	}
 	if t := k.trial(); t != nil {
-		return "", logx.Code(fmt.Errorf("a warden trial is already running (%s, start %d of %d)", t.Version, t.Attempts, trialFailLimit), "trial_running")
+		return "", logx.Code(fmt.Errorf("a warden trial is already running (%s, start %d of %d)", t.Version, t.Attempts, trialFailLimit), ipc.CodeTrialRunning)
 	}
 	if k.onKeeperTrial() {
 		return "", errOnTrial(k.st.KeeperTrial)
@@ -457,36 +457,24 @@ func (k *keeper) checkUpgrade(exe, version string) (string, error) {
 		return "", err
 	}
 	if version == k.knownGood().Version {
-		return "", logx.Code(fmt.Errorf("version %s is the known-good warden's", version), "same_version")
+		return "", logx.Code(fmt.Errorf("version %s is the known-good warden's", version), ipc.CodeSameVersion)
 	}
 	if slices.Contains(k.bad(), version) {
-		return "", logx.Code(fmt.Errorf("version %s is on the keeper's bad list", version), "bad_version")
+		return "", logx.Code(fmt.Errorf("version %s is on the keeper's bad list", version), ipc.CodeBadVersion)
 	}
 	return k.checkVersionFile(exe, version)
 }
-
-// The checks a new version's file must pass, as warden_file_refused names
-// them.
-const (
-	checkVersionPathCode = "not_version_path"
-	checkOutsideCode     = "outside_version"
-	checkMissingCode     = "missing"
-	checkRegularCode     = "not_regular"
-	checkExecutableCode  = "not_executable"
-	checkWritableCode    = "writable"
-	checkOwnerCode       = "not_owner"
-)
 
 // checkVersionPath is the first half of the upgrade checks of a new version's
 // executable, for upgrade_warden and upgrade_keeper: the version is one path
 // element and exe is exactly <data>/versions/nestbox/<version>/nestbox.
 func (k *keeper) checkVersionPath(exe, version string) error {
 	if version == "" || version == "." || version == ".." || strings.ContainsAny(version, "/\x00") {
-		return logx.Code(fmt.Errorf("version %q is not one path element", version), checkVersionPathCode)
+		return logx.Code(fmt.Errorf("version %q is not one path element", version), ipc.CodeNotVersionPath)
 	}
 	want := k.cfg.Layout.NestboxExe(version)
 	if !filepath.IsAbs(exe) || exe != want {
-		return logx.Code(fmt.Errorf("exe %q is not %s", exe, want), checkVersionPathCode)
+		return logx.Code(fmt.Errorf("exe %q is not %s", exe, want), ipc.CodeNotVersionPath)
 	}
 	return nil
 }
@@ -496,7 +484,7 @@ func (k *keeper) checkVersionPath(exe, version string) error {
 func (k *keeper) checkVersionFile(exe, version string) (string, error) {
 	res, err := filepath.EvalSymlinks(exe)
 	if err != nil {
-		return "", logx.Code(err, checkMissingCode)
+		return "", logx.Code(err, ipc.CodeMissing)
 	}
 	// The version folder is taken under versions/nestbox resolved, not
 	// resolved itself: a version folder that is a link elsewhere does not
@@ -504,10 +492,10 @@ func (k *keeper) checkVersionFile(exe, version string) (string, error) {
 	dir := k.cfg.Layout.NestboxDir(version)
 	root, err := filepath.EvalSymlinks(filepath.Dir(dir))
 	if err != nil {
-		return "", logx.Code(err, checkMissingCode)
+		return "", logx.Code(err, ipc.CodeMissing)
 	}
 	if !strings.HasPrefix(res, filepath.Join(root, version)+string(filepath.Separator)) {
-		return "", logx.Code(fmt.Errorf("%s resolves to %s, outside %s", exe, res, dir), checkOutsideCode)
+		return "", logx.Code(fmt.Errorf("%s resolves to %s, outside %s", exe, res, dir), ipc.CodeOutsideVersion)
 	}
 	if err := checkWardenFile(res, os.Getuid()); err != nil {
 		return "", err
@@ -522,20 +510,20 @@ func (k *keeper) checkVersionFile(exe, version string) (string, error) {
 func checkWardenFile(path string, uid int) error {
 	fi, err := os.Stat(path)
 	if err != nil {
-		return logx.Code(err, checkMissingCode)
+		return logx.Code(err, ipc.CodeMissing)
 	}
 	if !fi.Mode().IsRegular() {
-		return logx.Code(fmt.Errorf("%s is not a regular file", path), checkRegularCode)
+		return logx.Code(fmt.Errorf("%s is not a regular file", path), ipc.CodeNotRegular)
 	}
 	perm := fi.Mode().Perm()
 	if perm&0o100 == 0 {
-		return logx.Code(fmt.Errorf("%s is not executable (%v)", path, perm), checkExecutableCode)
+		return logx.Code(fmt.Errorf("%s is not executable (%v)", path, perm), ipc.CodeNotExecutable)
 	}
 	if perm&0o022 != 0 {
-		return logx.Code(fmt.Errorf("%s is writable by group or others (%v)", path, perm), checkWritableCode)
+		return logx.Code(fmt.Errorf("%s is writable by group or others (%v)", path, perm), ipc.CodeWritable)
 	}
 	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != uid {
-		return logx.Code(fmt.Errorf("%s is not owned by uid %d", path, uid), checkOwnerCode)
+		return logx.Code(fmt.Errorf("%s is not owned by uid %d", path, uid), ipc.CodeNotOwner)
 	}
 	return nil
 }

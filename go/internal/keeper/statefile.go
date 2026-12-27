@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -29,51 +28,12 @@ func wroteOlderFile(version string) bool {
 	return releases.ValidVersion(version) && releases.Compare(version, firstWithFile) < 0
 }
 
-// The kinds of service as the file names them.
-const (
-	kindEntry     = "entry"
-	kindFolder    = "folder"
-	kindExtension = "extension"
-)
-
-// service names a service by its kind and name.
-type service struct {
-	Kind string `json:"kind"`
-	Name string `json:"name"`
-}
-
-// serviceOf is the service that key names: a folder's short name, "entry", or
-// a name after its kind and a colon.
-func serviceOf(key string) service {
-	if name, ok := ipc.ExtensionOf(key); ok {
-		return service{kindExtension, name}
-	}
-	if kind, name, ok := strings.Cut(key, ":"); ok {
-		return service{kind, name}
-	}
-	if key == kindEntry {
-		return service{kindEntry, key}
-	}
-	return service{kindFolder, key}
-}
-
-// key is the service's key in memory and in the messages. One of a kind this
-// keeper does not know keeps its kind, so it comes back out as it was.
-func (s service) key() string {
-	switch s.Kind {
-	case kindEntry, kindFolder:
-		return s.Name
-	case kindExtension:
-		return ipc.ExtensionKey(s.Name)
-	}
-	return s.Kind + ":" + s.Name
-}
-
-// The state as the file holds it.
+// fileState is the state as the file holds it, each service by its kind and
+// name.
 type (
 	fileState struct {
 		Schema         int             `json:"schema"`
-		Desired        fileDesired     `json:"desired"`
+		Desired        Desired         `json:"desired"`
 		Warden         *ProcRef        `json:"warden,omitempty"`
 		Services       []fileProc      `json:"services"`
 		Processes      []process       `json:"processes"` // for other versions; its form stays as it is
@@ -81,61 +41,75 @@ type (
 		WardenVersions *WardenVersions `json:"warden_versions,omitempty"`
 		KeeperTrial    *KeeperTrial    `json:"keeper_trial,omitempty"`
 	}
-	fileDesired struct {
-		Specs    []fileSpec `json:"specs"`
-		Disabled []service  `json:"disabled"`
-		Holds    []fileHold `json:"holds"`
-	}
-	fileSpec struct {
-		service
-		ipc.LaunchSpec
-		Folder *string `json:"folder,omitempty"` // takes the place of the spec's own key; never set
-	}
-	fileHold struct {
-		service
-		Module string `json:"module"`
-		Reason string `json:"reason"`
-	}
 	fileProc struct {
-		service
+		ipc.Service
 		ProcRef
 	}
 )
 
+// sortedServices are the keys of m in the order the file has them.
+func sortedServices[V any](m map[ipc.Service]V) []ipc.Service {
+	return slices.SortedFunc(maps.Keys(m), ipc.CompareServices)
+}
+
 func toFile(st State) fileState {
-	f := fileState{Schema: StateSchema, Warden: st.Warden, PendingRecords: st.PendingRecords, WardenVersions: st.WardenVersions,
-		KeeperTrial: st.KeeperTrial, Services: []fileProc{}, Processes: processesOf(st),
-		Desired: fileDesired{Specs: []fileSpec{}, Disabled: []service{}, Holds: []fileHold{}}}
-	for _, sp := range st.Desired.Specs {
-		f.Desired.Specs = append(f.Desired.Specs, fileSpec{service: serviceOf(sp.Folder), LaunchSpec: sp})
-	}
-	for _, key := range st.Desired.Disabled {
-		f.Desired.Disabled = append(f.Desired.Disabled, serviceOf(key))
-	}
-	for _, h := range st.Desired.Holds {
-		f.Desired.Holds = append(f.Desired.Holds, fileHold{service: serviceOf(h.Folder), Module: h.Module, Reason: h.Reason})
-	}
-	for _, key := range slices.Sorted(maps.Keys(st.Services)) {
-		f.Services = append(f.Services, fileProc{serviceOf(key), st.Services[key]})
+	// An empty list is written as one, not as null.
+	d := Desired{Specs: append([]ipc.LaunchSpec{}, st.Desired.Specs...), Disabled: append([]ipc.Service{}, st.Desired.Disabled...),
+		Holds: append([]ipc.Hold{}, st.Desired.Holds...)}
+	f := fileState{Schema: StateSchema, Desired: d, Warden: st.Warden, PendingRecords: st.PendingRecords, WardenVersions: st.WardenVersions,
+		KeeperTrial: st.KeeperTrial, Services: []fileProc{}, Processes: processesOf(st)}
+	for _, svc := range sortedServices(st.Services) {
+		f.Services = append(f.Services, fileProc{svc, st.Services[svc]})
 	}
 	return f
 }
 
 func (f fileState) state() State {
-	st := State{Schema: f.Schema, Warden: f.Warden, Services: map[string]ProcRef{}, PendingRecords: f.PendingRecords,
+	st := State{Schema: f.Schema, Desired: f.Desired, Warden: f.Warden, Services: map[ipc.Service]ProcRef{}, PendingRecords: f.PendingRecords,
 		WardenVersions: f.WardenVersions, KeeperTrial: f.KeeperTrial}
-	for _, sp := range f.Desired.Specs {
-		sp.LaunchSpec.Folder = sp.key()
+	for _, p := range f.Services {
+		st.Services[p.Service] = p.ProcRef
+	}
+	return st
+}
+
+// olderFile is a state file of the first form, whose services are the entry
+// and the folders, each by its short name. What it says of trials is not read:
+// a version that writes run/keeper.json takes no trial over from one that does
+// not.
+type olderFile struct {
+	Schema  int `json:"schema"`
+	Desired struct {
+		Specs []struct {
+			Folder string `json:"folder"`
+			ipc.LaunchSpec
+		} `json:"specs"`
+		Disabled []string `json:"disabled"`
+		Holds    []struct {
+			Folder string `json:"folder"`
+			ipc.Hold
+		} `json:"holds"`
+	} `json:"desired"`
+	Warden         *ProcRef           `json:"warden"`
+	Services       map[string]ProcRef `json:"services"`
+	PendingRecords []ipc.Record       `json:"pending_records"`
+}
+
+func (o olderFile) state() State {
+	st := State{Schema: o.Schema, Warden: o.Warden, Services: map[ipc.Service]ProcRef{}, PendingRecords: o.PendingRecords}
+	for _, sp := range o.Desired.Specs {
+		sp.Service = ipc.Folder(sp.Folder)
 		st.Desired.Specs = append(st.Desired.Specs, sp.LaunchSpec)
 	}
-	for _, s := range f.Desired.Disabled {
-		st.Desired.Disabled = append(st.Desired.Disabled, s.key())
+	for _, short := range o.Desired.Disabled {
+		st.Desired.Disabled = append(st.Desired.Disabled, ipc.Folder(short))
 	}
-	for _, h := range f.Desired.Holds {
-		st.Desired.Holds = append(st.Desired.Holds, ipc.Hold{Folder: h.key(), Module: h.Module, Reason: h.Reason})
+	for _, h := range o.Desired.Holds {
+		h.Service = ipc.Folder(h.Folder)
+		st.Desired.Holds = append(st.Desired.Holds, h.Hold)
 	}
-	for _, p := range f.Services {
-		st.Services[p.key()] = p.ProcRef
+	for short, r := range o.Services {
+		st.Services[ipc.Folder(short)] = r
 	}
 	return st
 }
@@ -150,19 +124,14 @@ func loadState(path string) (State, error) {
 	return f.state(), nil
 }
 
-// loadOlder reads a state file of the first form, without what it says of
-// trials: a version that writes run/keeper.json takes no trial over from one
-// that does not. ok is false when there is none.
+// loadOlder reads a state file of the first form; ok is false when there is
+// none.
 func loadOlder(path string) (st State, ok bool, err error) {
-	st = emptyState()
-	if ok, err = readJSON(path, &st); err != nil || !ok {
+	var o olderFile
+	if ok, err = readJSON(path, &o); err != nil || !ok {
 		return emptyState(), ok, err
 	}
-	st.WardenVersions, st.KeeperTrial = nil, nil
-	if st.Services == nil {
-		st.Services = map[string]ProcRef{}
-	}
-	return st, true, nil
+	return o.state(), true, nil
 }
 
 func readJSON(path string, into any) (ok bool, err error) {
@@ -287,8 +256,8 @@ func processesOf(st State) []process {
 	if st.Warden != nil {
 		add(*st.Warden)
 	}
-	for _, key := range slices.Sorted(maps.Keys(st.Services)) {
-		add(st.Services[key])
+	for _, svc := range sortedServices(st.Services) {
+		add(st.Services[svc])
 	}
 	return out
 }

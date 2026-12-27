@@ -50,10 +50,10 @@ func StartInput(fn func(done func()) bool) Part {
 }
 
 // ExtensionServices contributes the extensions' background services to the
-// keeper's desired state: their launch specs and the keys of those turned
-// off, each keyed by ipc.ExtensionKey. fn runs whenever the desired state is
-// assembled; Services.InvalidateSpecs has it assembled again.
-func ExtensionServices(fn func() (specs []ipc.LaunchSpec, disabled []string)) Part {
+// keeper's desired state: their launch specs and those turned off. fn runs
+// whenever the desired state is assembled; Services.InvalidateSpecs has it
+// assembled again.
+func ExtensionServices(fn func() (specs []ipc.LaunchSpec, disabled []ipc.Service)) Part {
 	return Part{func(h *handle) { h.w.extServices = append(h.w.extServices, fn) }}
 }
 

@@ -67,6 +67,7 @@ func form1Location(t *testing.T) layout.Layout {
 		"state/backups/daily-20270301-000000.db":         "a daily copy",
 		"state/claude-links/2.1.340":                     "claude",
 		"state/s6-keeper.env":                            "A=1\n",
+		"state/switch.json.unreadable":                   "{",
 		"secrets/extensions/notes/.credential":           "made up",
 		"extensions/notes/record.json":                   `{"v":1,"source":{"kind":"git","address":"https://example.com/notes"},"version":"1.2.0"}`,
 		"extensions/notes/failure.json":                  "{}",
@@ -644,6 +645,42 @@ func TestAStartAddsNothingToDataOfAnEarlierForm(t *testing.T) {
 		if _, was := before[p]; !was {
 			t.Errorf("the start made %s", p)
 		}
+	}
+}
+
+// The version before had a notice open that this one waits, and an update to it
+// asked for that a stop cut short. The first start here ends both; the update of
+// the version before itself, asked for earlier, stands again and is behind.
+func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
+	t.Parallel()
+	const waits = `SELECT state FROM events WHERE code = 'nestbox_update_waiting'`
+	const asked = `SELECT waiting || '|' || forced || '|' || forced_by FROM selfupdate_state`
+	lay := releaseLocation(t, "0.4.1")
+	if got := queryAll(t, openRaw(t, lay.DB()), waits); !slices.Equal(got, []string{"open"}) {
+		t.Fatalf("the notice before: %q", got)
+	}
+	j := convertData(t, newSwitching(lay))
+	j.Begin(switchlog.StageDone, switchTime)
+	j.End(switchlog.OutcomeDone, "", "", switchTime)
+	if err := switchlog.Write(lay.SwitchJournal(), j); err != nil {
+		t.Fatal(err)
+	}
+	w, err := core.New(core.Options{Layout: lay, Version: "0.5.0", Reader: readerVersion, Host: "studio", Clock: clocktest.New(switchTime)},
+		offlineModules()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.RunPending()
+	w.Close()
+	db := openRaw(t, lay.DB())
+	if got := queryAll(t, db, waits); !slices.Equal(got, []string{"resolved"}) {
+		t.Errorf("the notice after the first start: %q", got)
+	}
+	if got := queryAll(t, db, asked); !slices.Equal(got, []string{"|0.4.1|"}) {
+		t.Errorf("what was asked for, after the first start: %q", got)
 	}
 }
 

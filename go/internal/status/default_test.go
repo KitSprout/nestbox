@@ -162,6 +162,20 @@ func TestADownFolderGivesTheCauseOfItsStateWithOrWithoutAnEventOfItsOwn(t *testi
 	}
 }
 
+// In a service's first seconds, and wherever else it is not known, the version
+// is left out of the reason.
+func TestAReasonNamesNoVersionThatIsNotKnown(t *testing.T) {
+	d := status.Doc{Host: host(nil), Folders: []map[string]any{
+		fol("web", "starting", map[string]any{"version": "unknown"}),
+		fol("docs", "down", map[string]any{"reason": "exit 1", "version": "unknown"})}}
+	got := lines(status.DefaultText(d, taipei, "", 0))
+	for i, want := range []string{"web  starting  0  -  -  starting", "docs  down  0  -  -  exit 1"} {
+		if got[3+i] != want {
+			t.Errorf("line %q, want %q", got[3+i], want)
+		}
+	}
+}
+
 // atTerminal is the default view as a terminal of width columns shows it,
 // escape codes left out, under its command line.
 func atTerminal(v status.DefaultView, width int) string {

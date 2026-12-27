@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nestbox/internal/claudetext"
 )
 
 // write puts text into a transcript, as a time after nine o'clock wrote it.
@@ -128,7 +130,7 @@ func remembersAsOneThatDoesNot(t *testing.T, seed uint64) {
 				case 1:
 					b.WriteString(`{"type":"assistant"` + "\n")
 				case 2:
-					model = synthetic
+					model = claudetext.Synthetic
 					fallthrough
 				default:
 					// A line can be carried along from an earlier session.

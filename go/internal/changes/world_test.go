@@ -5,7 +5,7 @@ import (
 
 	"encoding/json"
 	"fmt"
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/fakeclaude"
 	"os"
 	"path/filepath"
@@ -162,11 +162,11 @@ func newWorldAt(t *testing.T, host string, o *others, start time.Time) *world {
 			writeFile(t, l.HostSettings(), host)
 		}
 	}}, w.o, changes.New(changes.WithManagedDir(filepath.Join(web, "managed")),
-		changes.WithHelp(func(context.Context, string) (claudecli.Help, error) {
+		changes.WithHelp(func(context.Context, string) (claudetext.Help, error) {
 			if o.help != "" {
-				return claudecli.ParseHelp(o.help), nil
+				return claudetext.ParseHelp(o.help), nil
 			}
-			return claudecli.ParseHelp(fakeclaude.DefaultHelp()), nil
+			return claudetext.ParseHelp(fakeclaude.DefaultHelp()), nil
 		})))
 	w.Harness = h
 	return w

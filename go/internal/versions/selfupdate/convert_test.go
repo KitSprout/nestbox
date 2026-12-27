@@ -521,6 +521,20 @@ func TestAKeepersRefusalOfTheSwitchIsWrittenAndShown(t *testing.T) {
 	}
 }
 
+// A switch that the keeper did not come to judging ends as refused, whatever
+// kept it from that.
+func TestASwitchThatDoesNotReachTheKeeperIsWrittenAsRefused(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{ipc.CodeUnknownMessage, ipc.CodeNoKeeper, ipc.CodeNotSent} {
+		e := convertEnv(t, setup{}, toOne())
+		e.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeSwitch: {Error: "no", Code: code}}
+		e.updateRun(coredecl.UpdateArgs{})
+		if p, j := e.progress(), e.journal(); p.Code != codeKeeperRefused || j == nil || j.Result == nil || j.Result.Code != codeKeeperRefused {
+			t.Errorf("%s: progress %+v, journal %+v", code, p, j)
+		}
+	}
+}
+
 func TestTheCommandLearnsWhichUpdateThereIsAndWhyACheckFailed(t *testing.T) {
 	t.Parallel()
 	none := newEnv(t, setup{update: "nestbox = \"off\"\n"})

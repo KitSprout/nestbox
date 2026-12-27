@@ -96,7 +96,7 @@ func TestABoxLastsOverARestartOfTheServiceAndTheEmptyPromptAfterItsAnswerIsNotTh
 	w.prompt("cse_a", question.Line(1, "k1"))
 	w.tool("cse_a", "PreToolUse", question.Tool)
 	w.Signal("web", "cse_a", "SessionEnd", map[string]string{"reason": "other"})
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateStopped})
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
 	w.Restart()
 	w.c = w.v.c

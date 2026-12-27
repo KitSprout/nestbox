@@ -1,0 +1,9 @@
+{
+  "v": 2,
+  "type": "upgrade_warden",
+  "id": "w9",
+  "version": "0.5.1",
+  "exe": "/data/versions/nestbox/0.5.1/nestbox",
+  "retry": true,
+  "trial_time": "10m0s"
+}
