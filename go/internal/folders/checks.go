@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
+	"nestbox/internal/fsx"
 	"nestbox/internal/proc"
 )
 
@@ -38,6 +40,17 @@ func resolveLoose(p string) string {
 // within reports whether child lies inside parent (and is not parent).
 func within(child, parent string) bool {
 	return child != parent && strings.HasPrefix(child, strings.TrimSuffix(parent, "/")+"/")
+}
+
+// sameFolder reports whether path leads to the folder real: by its resolved path,
+// or on macOS because the system says so, which takes the two ways of writing a
+// letter with an accent for one name.
+func sameFolder(path, real string) bool {
+	if resolveLoose(path) == real {
+		return true
+	}
+	same, err := fsx.SameFile(path, real)
+	return runtime.GOOS == "darwin" && err == nil && same
 }
 
 // home is the home directory as the warden gives it to services: the layout's,
@@ -88,7 +101,7 @@ func (m *Module) checkAddPath(raw string, caller core.Caller) (string, error) {
 		return "", refuse("contains_data", "%s contains nestbox's data location or the host entry's working folder; give a folder inside neither.", real)
 	}
 	for _, e := range m.list() {
-		if resolveLoose(e.Path) == real {
+		if sameFolder(e.Path, real) {
 			return "", refuse("already_listed", "%s is already on the list as %s; nestbox folders shows it.", real, e.Short)
 		}
 	}

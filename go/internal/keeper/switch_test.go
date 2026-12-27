@@ -28,7 +28,7 @@ func TestASwitchConvertsWhileTheServicesRun(t *testing.T) {
 	tellStandIn(t, l, switchTo, "convert hang")
 	st := readState(t, l)
 	old := st.Warden
-	if old.Run == "" || st.Services["a"].Run == "" {
+	if old.Run == "" || st.Services[ipc.Folder("a")].Run == "" {
 		t.Errorf("the state names no start: %+v, %+v", old, st.Services)
 	}
 

@@ -120,7 +120,7 @@ func (w *world) writeSettings(host, foldersToml string) {
 func (w *world) spec(folder string) ipc.LaunchSpec {
 	w.t.Helper()
 	specs, _, _ := w.h.Keeper.State()
-	s, ok := specs[folder]
+	s, ok := specs[ipc.Folder(folder)]
 	if !ok {
 		w.t.Fatalf("the keeper holds no spec of %s", folder)
 	}
@@ -203,7 +203,7 @@ func argAfter(args []string, a string) (string, bool) {
 func (w *world) service(folder string) ipc.ServiceProc {
 	w.t.Helper()
 	for _, s := range w.h.Keeper.Services() {
-		if s.Folder == folder {
+		if s.Name == folder {
 			return s
 		}
 	}

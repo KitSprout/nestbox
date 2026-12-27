@@ -110,13 +110,19 @@ func TestTheOwnersStateIsCompared(t *testing.T) {
 	}
 }
 
-// The banned words are found outside quoted parts and the allowed phrase.
+// The banned words are found outside quoted parts and the allowed phrases.
 func TestTheBannedWords(t *testing.T) {
 	cases := map[string]bool{
 		"the server is up":                          true,
 		"Machines: 2":                               true,
 		"two conversations are open":                false,
-		"MCP servers ran":                           true,
+		"its hooks, MCP servers, permission rules":  false,
+		"its hooks, MCP\n  servers, permission":     false,
+		"the MCP server and another server":         true,
+		"the MCP server is down":                    true,
+		"mcpServers              2 servers  user":   false,
+		"enabledMcpjsonServers   1 server   user":   false,
+		"model                   2 servers  user":   true,
 		"--json  machine-readable output":           false,
 		`session "a conversation about it" resumed`: false,
 		"launchctl said: Could not find the server": false,
@@ -128,6 +134,10 @@ func TestTheBannedWords(t *testing.T) {
 		if got := len(wordProblems("standard output", line)) > 0; got != bad {
 			t.Errorf("%q: flagged %v, want %v", line, got, bad)
 		}
+	}
+	got := wordProblems("standard output", "its MCP\nservers and\nthe server is up")
+	if want := `standard output line 3 uses "server": the server is up`; len(got) != 1 || got[0] != want {
+		t.Errorf("got %q, want %q alone", got, want)
 	}
 }
 

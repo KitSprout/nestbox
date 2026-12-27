@@ -144,8 +144,8 @@ func (w *Warden) waitForFirst(specs []ipc.LaunchSpec) []ipc.Hold {
 	}
 	var out []ipc.Hold
 	for _, s := range specs {
-		if s.Folder != w.keeper.first && len(w.holds[s.Folder]) == 0 {
-			out = append(out, ipc.Hold{Folder: s.Folder, Module: firstModule, Reason: firstReason})
+		if short, ok := s.Folder(); !ok || short != w.keeper.first && len(w.holds[short]) == 0 {
+			out = append(out, ipc.Hold{Service: s.Service, Module: firstModule, Reason: firstReason})
 		}
 	}
 	return out

@@ -1,10 +1,10 @@
 package online
 
 import (
-	"strings"
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core/facts"
 )
 
@@ -23,17 +23,12 @@ const (
 	reasonUnreachable       = "unreachable"
 	reasonNotOnline         = "not_online_after_start"
 	reasonCannotRegister    = "cannot_register"
-	reasonLoginInvalid      = NeedLogin
-	reasonRCDisabled        = NeedDisabled
-	reasonRCEnv             = NeedEnv
-	reasonTrustRefused      = NeedTrust
+	reasonLoginInvalid      = claudetext.NeedLogin
+	reasonRCDisabled        = claudetext.NeedDisabled
+	reasonRCEnv             = claudetext.NeedEnv
+	reasonTrustRefused      = claudetext.NeedTrust
 	reasonClaudeUnavailable = "claude_unavailable"
 	reasonAlreadyServed     = facts.ReasonAlreadyServed
-)
-
-// Exit codes of a service (Claude Code 2.1.325 on).
-const (
-	exitCannotRegister = 69
 )
 
 // The fixed values of the online judgement.
@@ -98,7 +93,7 @@ type inputs struct {
 	Now     time.Time
 	Started time.Time // when the run started
 	Probe   probeState
-	Line    StatusLine // the newest status line of this run's output
+	Line    claudetext.StatusLine // the newest status line of this run's output
 	HasLine bool
 	// Connected: the run printed a connected status line at some point.
 	Connected bool
@@ -119,41 +114,22 @@ type judgement struct {
 // debug log's connection leaving the connected state, or the status line's
 // "disconnected 9m 29s", the earlier of the two; zero when neither says.
 func cutOff(in inputs) (bool, time.Time) {
-	lineCut := in.HasLine && (in.Line.Kind == KindReconnecting || in.Line.Kind == KindGaveUp)
+	lineCut := in.HasLine && (in.Line.Kind == claudetext.KindReconnecting || in.Line.Kind == claudetext.KindGaveUp)
 	// A Connected status line wins over a session's failure line: the
 	// service itself says it is connected.
-	if in.HasLine && in.Line.Kind == KindConnected ||
+	if in.HasLine && in.Line.Kind == claudetext.KindConnected ||
 		!lineCut && (in.Debug.LastFailure.IsZero() || in.Now.Sub(in.Debug.LastFailure) >= failureLineWindow) {
 		return false, time.Time{}
 	}
 	since := in.Debug.CutSince
-	if in.HasLine && in.Line.Kind == KindReconnecting {
-		if d, ok := disconnectedFor(in.Line.Text); ok {
+	if in.HasLine && in.Line.Kind == claudetext.KindReconnecting {
+		if d, ok := claudetext.DisconnectedFor(in.Line.Text); ok {
 			if t := in.Now.Add(-d); since.IsZero() || t.Before(since) {
 				since = t
 			}
 		}
 	}
 	return true, since
-}
-
-// disconnectedFor reads how long a Reconnecting status line says the service
-// has been disconnected: "Reconnecting · retrying in 36.9s · disconnected
-// 9m 29s" is 9m29s.
-func disconnectedFor(text string) (time.Duration, bool) {
-	_, after, ok := strings.Cut(text, "disconnected ")
-	if !ok {
-		return 0, false
-	}
-	var b strings.Builder
-	for _, f := range strings.Fields(after) {
-		if f == "" || !strings.ContainsAny(f[len(f)-1:], "hms") {
-			break
-		}
-		b.WriteString(f)
-	}
-	d, err := time.ParseDuration(b.String())
-	return d, err == nil
 }
 
 // judge applies the online rule to a running service: online when it
@@ -164,7 +140,7 @@ func disconnectedFor(text string) (time.Duration, bool) {
 // not registered is starting for api.OnlineWait, then down; unless nothing of its
 // text can be read while the probe answers, when it is online and limited.
 func judge(in inputs) judgement {
-	registered := in.Debug.Registered || in.Connected || (in.HasLine && in.Line.Kind == KindConnected) ||
+	registered := in.Debug.Registered || in.Connected || (in.HasLine && in.Line.Kind == claudetext.KindConnected) ||
 		!in.Debug.LastHeartbeat.IsZero()
 	readable := in.HasLine || in.Debug.Readable
 	wait := in.Wait
@@ -189,7 +165,7 @@ func judge(in inputs) judgement {
 	}
 	stale := in.Debug.Owing && (in.Debug.LastHeartbeat.IsZero() || in.Now.Sub(in.Debug.LastHeartbeat) > failureLineWindow)
 	switch {
-	case in.HasLine && (in.Line.Kind == KindReconnecting || in.Line.Kind == KindGaveUp),
+	case in.HasLine && (in.Line.Kind == claudetext.KindReconnecting || in.Line.Kind == claudetext.KindGaveUp),
 		!in.Debug.LastFailure.IsZero() && in.Now.Sub(in.Debug.LastFailure) < failureLineWindow,
 		stale && in.Debug.LastFailure.After(in.Debug.LastHeartbeat):
 		j.State, j.Reason = StateDown, reasonUnreachable
