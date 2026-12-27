@@ -89,6 +89,10 @@ func SettleForInstall(ctx context.Context, cfg Config) (settled bool, runs strin
 	return err == nil, runs, err
 }
 
+// runningShare is the part of the wait for a keeper that one which runs
+// already has to take a switch up that was just handed to it: 5 seconds.
+const runningShare = 24
+
 // settle waits for the end of the switch j. Once nothing drives it, it starts
 // the system service, whose keeper settles it. runs is the version that runs
 // now where the switch was finished and bin/nestbox names another than this
@@ -113,6 +117,9 @@ func settle(ctx context.Context, cfg Config, j *switching.Journal, purge bool) (
 	rc := clock.Real() // it waits for another process
 	began := rc.Now()
 	last, since := began, began // when a driver was seen last, and since when the stage is the same
+	// again is when a system service that ran already is started again: its
+	// keeper looks for a switch only when it starts.
+	var again time.Time
 	for told := false; ; {
 		now, err := switching.Read(lay.SwitchJournal())
 		at := rc.Now()
@@ -138,10 +145,21 @@ func settle(ctx context.Context, cfg Config, j *switching.Journal, purge bool) (
 			}
 			if !started {
 				fmt.Fprintf(cfg.Err, "Settling the switch to %s that was cut off.\n", j.To)
+				ran, _ := cfg.Platform.Running(ctx)
 				if err := startForSwitch(ctx, cfg); err != nil {
 					return "", notSettled("the system service did not start: " + err.Error())
 				}
 				started, last = true, at
+				if ran && !cfg.insideService() {
+					again = at.Add(take / runningShare)
+				}
+			}
+			if !again.IsZero() && !at.Before(again) {
+				again = time.Time{}
+				if err := cfg.Platform.Restart(ctx); err != nil {
+					return "", notSettled("the system service did not start again: " + err.Error())
+				}
+				last = rc.Now()
 			}
 		}
 		switch {
