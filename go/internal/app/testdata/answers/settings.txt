@@ -1,0 +1,12 @@
+host_name  = studio
+update.nestbox  = auto (not in effect: this build has no release key)
+backup.destination  = /Users/you/backups
+usage.record  = true
+usage.interval  = 30m
+
+FOLDER  PERMISSION MODE  SANDBOX  MODEL  SUBSCRIBE  MESSAGING  INBOUND
+entry  default  off  -  -  host  -
+web  unknown  on  opus  2 items  folder  unknown
+--- standard error
+
+Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.

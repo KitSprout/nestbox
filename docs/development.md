@@ -67,7 +67,7 @@ them: the command line, the output with standard error's lines marked `2>`, and 
       -run TestEveryDeclaredCommandFormIsRunAndItsOutputKeepsTheRulesOfAllOutputs
 
 `go/internal/app/testdata/answers/` holds, for each query whose `--json` answer is laid out, a made-up reply
-of its module and the answers made of it, by default and with `--verbose`. To write the answers after a change, then
+of its module and the answers made of it, by default and with `--verbose`, and the text. To write the answers after a change, then
 review the diff:
 
     cd go && NESTBOX_WRITE_ANSWERS=1 go test -count=1 ./internal/app -run TestEveryQuerysAnswer

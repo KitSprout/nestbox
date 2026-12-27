@@ -246,7 +246,7 @@ var tools = []decl.Tool{
 }
 
 var commands = []decl.Command{
-	{Name: "changes", JSON: change.ListReply{}, Schema: 2, Answer: change.AnswerList,
+	{Name: "changes", JSON: change.ListReply{}, Schema: 2, TextOfReply: true, Answer: change.AnswerList,
 		Verbose: []string{"rows.statement", "rows.revert_of", "rows.reverted_by"}, Brief: "list changes waiting for your answer",
 		Examples: []decl.Example{
 			{Line: "nestbox changes", Doc: "List what waits for your answer.", Output: "changes"},
@@ -265,7 +265,7 @@ var commands = []decl.Command{
 			FooterWhen: map[string]string{"state": "pending"},
 			Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"}, {Head: "FOLDER", Field: "folder"},
 				{Head: "DESCRIPTION", Field: "what", Sentence: true, Note: "reverted_by", NoteLabel: "reverted by"},
-				{Head: "FROM", Field: "asked_by", Key: true}}}},
+				{Head: "FROM", Field: "source", Key: true}}}},
 	{Name: "changes show", JSON: change.RecordReply{}, Schema: 2, Answer: change.AnswerRecord, Brief: "show one change and its state",
 		Examples: []decl.Example{
 			{Line: "nestbox changes show chg-7K3M", Doc: "See what a change does, who asked for it, when it takes effect and its state."},

@@ -175,7 +175,7 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 
 // callerName names a change's caller as recorded ("terminal (pid 7)",
 // "tool of session <id> in <folder>") for a reader: the session's address
-// when known, else the session by its id and folder; a terminal is
+// when known, else the session by its id; a terminal is
 // "terminal".
 func callerName(by string) string {
 	switch {

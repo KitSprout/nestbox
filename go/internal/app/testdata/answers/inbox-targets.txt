@@ -1,0 +1,6 @@
+TARGET  KIND  VIA  TITLE
+entry  folder  -  -
+web  folder  -  -
+person:amy  person  relay  Amy
+person:amy/docs  person  relay  Amy
+person:bob  person  relay  -

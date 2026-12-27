@@ -1,0 +1,10 @@
+ID  CODE  FOLDER  STATE  CREATED  MESSAGE
+evt-9  folder_down  web  open  2026-12-31 09:00  The folder is offline: look at its log.
+evt-8  disk_low  -  acknowledged  2026-12-31 08:00  Free disk 9%: free some space.
+evt-7  disk_low  -  closed  2026-12-30 08:00  Free disk 9%: free some space.
+evt-6  folder_restarted  unknown  record  2026-12-30 07:00  Restarted.
+evt-5  later_code  -  record  2026-12-30 06:00  later_code
+evt-4  disk_low  -  acknowledged  2026-12-29 08:00  Free disk 9%: free some space.
+--- standard error
+
+When done: nestbox events ack evt-9

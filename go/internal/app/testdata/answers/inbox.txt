@@ -1,0 +1,6 @@
+ID  STATE  NEXT  FROM  TO  RECEIVED  CLAIMED BY  TEXT
+msg-4  done  -  studio/web/1  person:amy/docs  2026-12-31 09:30  -  Lunch?
+msg-3  unread  -  person:amy  studio/docs  2026-12-31 09:20  -  The report is ready.
+evt-9  closed  -  nestbox  studio  2026-12-31 08:00  -  disk_low: Free disk 9%: free some space.
+msg-2  unread  after 2026-12-31 12:00  extension:notes  studio/web/1  2026-12-31 09:10  -  Done.
+msg-1  in_progress  -  studio/entry/1  studio/web  2026-12-31 09:00  studio/web/1  Build it again. All of it, please....

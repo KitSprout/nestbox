@@ -440,7 +440,7 @@ func (*Module) Declare(d *decl.Decl) {
 					{Head: "NEXT", Field: "next.action", After: "next.at", Words: map[string]string{extension.NextTurn: "next turn", extension.NextSession: "new session"}}, {Head: "FROM", Field: "from", Key: true},
 					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "CLAIMED BY", Field: "claimed_by", Key: true},
 					{Head: "TEXT", Field: "text", Sentence: true}}}},
-		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 2, Answer: form.AnswerRead, Brief: "show one message",
+		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 2, TextOfReply: true, Answer: form.AnswerRead, Brief: "show one message",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox read msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y", Doc: "Read one message in full."},
 			},

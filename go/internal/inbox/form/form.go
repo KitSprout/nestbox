@@ -231,9 +231,6 @@ func (r Row) SessionName(id string) string {
 	if a := r.SessionAddresses[id]; a != "" {
 		return a
 	}
-	if strings.Contains(id, "/") {
-		return id // an answer has the address in the id's place
-	}
 	return "session " + id
 }
 
@@ -361,13 +358,11 @@ func NextText(n *extension.Next) string {
 // renderRead prints one message: the list's columns as Label: value lines,
 // what else it carries, its text, and its history when that holds more than
 // the write.
-func RenderRead(answer json.RawMessage, out decl.Out) error {
-	var one AnswerOne
-	if err := decl.ReadAnswer(answer, &one); err != nil {
+func RenderRead(reply json.RawMessage, out decl.Out) error {
+	var r Row
+	if err := json.Unmarshal(reply, &r); err != nil {
 		return err
 	}
-	r := one.Row
-	r.Replies = one.Replies
 	rows := [][2]string{{"ID", r.ID}, {"State", r.State}, {"From", r.Sender()}, {"To", r.To},
 		{"Received", textfmt.Time(r.CreatedAt, time.Local)}}
 	optional := func(label, v string) {

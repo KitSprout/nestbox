@@ -3,6 +3,7 @@ package decl
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -459,9 +460,10 @@ func former(raw json.RawMessage, fields []FormField, list bool) (json.RawMessage
 			}
 		case x.Words != nil:
 			said := strings.Trim(string(v), `"`)
-			for from, to := range x.Words {
-				if to == said {
+			for _, from := range slices.Sorted(maps.Keys(x.Words)) {
+				if x.Words[from] == said {
 					v, _ = json.Marshal(from)
+					break
 				}
 			}
 		}
