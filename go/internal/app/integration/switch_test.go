@@ -36,6 +36,13 @@ type switchingHost struct {
 // switchHost makes one. plant runs before the second start of its service.
 func switchHost(t *testing.T, plant func(m *host)) *switchingHost {
 	t.Helper()
+	return switchHostFor(t, "", nil, plant)
+}
+
+// switchHostFor is switchHost whose newVersion needs Claude Code claudeMinimum
+// or newer, "" for any; before runs before the first start of its service.
+func switchHostFor(t *testing.T, claudeMinimum string, before, plant func(m *host)) *switchingHost {
+	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +53,7 @@ func switchHost(t *testing.T, plant func(m *host)) *switchingHost {
 	}
 	site := fakerelease.NewNestbox(t)
 	site.PublishInfo(releases.Info{Version: newVersion, MinimumCompatible: newVersion, ConvertsFrom: oldVersion,
-		Reads: map[string]int{"database": 2}}, newer)
+		ClaudeMinimum: claudeMinimum, Reads: map[string]int{"database": 2}}, newer)
 	m, records, exe := claudeFiles(t, fakeclaude.Control{}, "NESTBOX_TEST_KEEPER_TIMER_SCALE="+selfUpdateScale,
 		"NESTBOX_TEST_WARDEN_TIMER_SCALE="+selfUpdateWardenScale)
 	h := &switchingHost{host: m, records: records, session: filepath.Join(m.home, "session"), target: targetDir(m.data())}
@@ -67,6 +74,9 @@ func switchHost(t *testing.T, plant func(m *host)) *switchingHost {
 	steer(t, m, records, fakeclaude.Control{Service: fakeclaude.Service{Register: true,
 		Session: &fakeclaude.Session{Dir: h.session, Command: []string{placed, "mcp"}, Env: m.p.env(m.home)}}})
 	m.p = program{exe: m.data("bin", "nestbox")}
+	if before != nil {
+		before(m)
+	}
 	m.startSystemService()
 	m.waitStatus()
 	m.stopSystemService()
@@ -535,17 +545,59 @@ func TestASwitchThatNothingDrivesIsSettledByInstallAndUninstall(t *testing.T) {
 	}
 }
 
+// The new version needs a newer Claude Code than the one in use: the same
+// command has it fetched and the service switched to it, and only then
+// everything switches to the new version.
+func TestAVersionThatNeedsANewerClaudeCodeGetsItFirst(t *testing.T) {
+	scenario(t)
+	var site *fakerelease.ClaudeSite
+	h := switchHostFor(t, nextClaude, func(m *host) {
+		site, _ = claudeSite(t, m)
+		site.SetChannel("latest", activeClaude)
+		m.extraEnv = append(m.extraEnv, "NESTBOX_TEST_WARDEN_TIMER_SCALE="+versionScale) // the wait until it counts as good
+	}, nil)
+	h.beginTurn(h.running()[0])
+	site.SetChannel("latest", nextClaude)
+	h.tell("backup.do", "hold")
+	h.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+nextClaude+" or newer.", "Working now and interrupted by the update: entry.")
+	h.waitHeld("backup")
+	// The one service that runs, by the plugin and the program it has.
+	runs := func(plugin string) bool {
+		all, now := h.services(h.records), h.running()
+		if len(now) != 1 || all[len(all)-1].PID != now[0] || servicePlugin(all[len(all)-1]) != plugin {
+			return false
+		}
+		info, err := proc.System().Get(now[0])
+		return err == nil && filepath.Base(filepath.Dir(info.Exe)) == nextClaude
+	}
+	if n := len(h.services(h.records)); n != 2 || !runs(oldVersion) {
+		t.Errorf("as the switch begins %d services were started, and %v run", n, h.running())
+	}
+	h.tell("backup.go", "")
+	if !eventually(func() bool { return runs(newVersion) && h.nestboxVersion() == newVersion }) {
+		t.Errorf("no service runs under the new version: %v\n%s", h.running(), h.switchLines())
+	}
+	h.waitEntryOnline("online under the new version", isOnline)
+	h.stopSystemService()
+}
+
+// servicePlugin is the version of nestbox whose plugin a service was started
+// with.
+func servicePlugin(r fakeclaude.Record) string {
+	for _, kv := range r.Env {
+		if dir, ok := strings.CutPrefix(kv, "CLAUDE_CODE_PLUGIN_DIRS="); ok {
+			return filepath.Base(filepath.Dir(dir))
+		}
+	}
+	return ""
+}
+
 // The keeper is still the one of the release before, which knows no such
 // switch: the update names the folder at work, brings the keeper to this
 // version, which restarts everything, and goes on by itself.
 func TestAnUpdateBringsAKeeperThatKnowsNoSwitchUpFirst(t *testing.T) {
 	scenario(t)
-	if tagged == "" {
-		if os.Getenv("CI") != "" {
-			t.Fatal(noTagged)
-		}
-		t.Skip(noTagged)
-	}
+	needTagged(t)
 	h := switchHost(t, func(m *host) {
 		// As the release before leaves a host whose folders were never idle
 		// since its warden was updated; the mode off keeps this warden from

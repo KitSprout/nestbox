@@ -142,6 +142,19 @@ func buildTagged(dir string) error {
 	return nil
 }
 
+// needTagged skips a scenario that needs the program of taggedVersion where the
+// clone has no such tag; in GitHub Actions it has to be there.
+func needTagged(t *testing.T) {
+	t.Helper()
+	switch {
+	case tagged != "":
+	case os.Getenv("CI") != "":
+		t.Fatal(noTagged)
+	default:
+		t.Skip(noTagged)
+	}
+}
+
 // scenario marks a test as one of the integration layer: it skips unless
 // the layer is switched on, and runs beside the other scenarios.
 func scenario(t *testing.T) {
