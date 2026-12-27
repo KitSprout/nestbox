@@ -2,8 +2,8 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
-	"io/fs"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,43 +12,47 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/extension"
+	switchfiles "nestbox/internal/switching"
 )
 
 // tagged commits files to the git repository in dir, which it makes when
-// there is none, and tags them as version; a file "" is removed.
+// there is none, and tags them as version; a file "" is removed. One git
+// writes the commit and its tag (add, commit and tag are three, and starting
+// a program is what these tests wait for), so dir has no working files.
 func tagged(t *testing.T, dir, version string, files map[string]string) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	git := func(args ...string) {
+	git := func(input string, args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", args...)
-		cmd.Dir, cmd.Env = dir, testGitEnv(dir)
+		cmd.Dir, cmd.Env, cmd.Stdin = dir, testGitEnv(dir), strings.NewReader(input)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
+	const branch = "refs/heads/main"
+	from := "from " + branch + "^0\n"
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		git("init", "--quiet")
+		git("", "-c", "init.defaultBranch=main", "init", "--quiet")
+		from = ""
 	}
+	message := "v" + version
+	var in strings.Builder
+	fmt.Fprintf(&in, "commit %s\ncommitter t <t@example.com> 1767225600 +0000\ndata %d\n%s\n%s", branch, len(message), message, from)
 	for name, text := range files {
 		if text == "" {
-			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				t.Fatal(err)
-			}
+			fmt.Fprintf(&in, "D %s\n", name)
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fmt.Fprintf(&in, "M 100755 inline %s\ndata %d\n%s\n", name, len(text), text)
 	}
-	git("add", "--all")
-	git("commit", "--quiet", "--allow-empty", "-m", "v"+version)
-	git("tag", "v"+version)
+	fmt.Fprintf(&in, "\nreset refs/tags/%s\nfrom %s\n\ndone\n", message, branch)
+	git(in.String(), "fast-import", "--quiet", "--done")
 }
 
 func testGitEnv(home string) []string {
@@ -56,16 +60,18 @@ func testGitEnv(home string) []string {
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
 }
 
-// fetchedManifest is version of an extension whose go prints its version;
+// fetchedManifest is version of an extension whose go prints its version (sh
+// reads it: the first start of a file just written waits for a check on
+// macOS, a third of a second and more when other programs are being built);
 // more is added to its commands, settings to its settings.
 func fetchedManifest(version, more, settings string) string {
 	return `{"interface": 1, "name": "fetched", "version": "` + version + `", "brief": "fetched from a repository",
 		"settings": [` + settings + `],
-		"commands": [{"name": "go", "kind": "query", "brief": "say the version", "run": ["./go"]},
-			{"name": "put", "kind": "action", "brief": "put", "run": ["./go"]}` + more + `]}`
+		"commands": [{"name": "go", "kind": "query", "brief": "say the version", "run": ["sh", "./go"]},
+			{"name": "put", "kind": "action", "brief": "put", "run": ["sh", "./go"]}` + more + `]}`
 }
 
-//gate:slow it plays the whole course of one extension and starts git 45 times; the time is that of the processes
+//gate:slow it plays the whole course of one extension and starts git some 35 times; the time is that of the processes
 func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
@@ -103,7 +109,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	// A new action and a new setting without a value are asked; without a
 	// menu the setting cannot be given.
 	tagged(t, repo, "1.2.0", map[string]string{extension.File: fetchedManifest("1.2.0",
-		`, {"name": "drop", "kind": "action", "brief": "drop", "run": ["./go"]}`, `{"key": "where", "ask": "Where", "type": "path"}`)})
+		`, {"name": "drop", "kind": "action", "brief": "drop", "run": ["sh", "./go"]}`, `{"key": "where", "ask": "Where", "type": "path"}`)})
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "update", "fetched"); code != 1 ||
 		!strings.HasPrefix(errOut, `error: fetched needs a value for "Where", which is given in a menu`) {
 		t.Errorf("update without a menu: %d %q", code, errOut)
@@ -175,6 +181,74 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	if entries, _ := os.ReadDir(env.Layout.Extension("fetched")); len(entries) != 1 || entries[0].Name() != "data" {
 		t.Errorf("after remove, beside its data: %v", entries)
 	}
+}
+
+// asked is what is typed at a question, with what happens before the answer.
+type asked struct {
+	io.Reader
+	before func()
+}
+
+func (a *asked) Read(p []byte) (int, error) {
+	if a.before != nil {
+		a.before()
+		a.before = nil
+	}
+	return a.Reader.Read(p)
+}
+
+// A switch to another version can begin while a question stands: what is
+// answered then is not written into data that is being converted.
+//
+//gate:slow it starts git some ten times
+func TestNoExtensionIsChangedWhereASwitchBeganDuringTheQuestion(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	env.Environ = func() []string { return testGitEnv(home) }
+	repo := filepath.Join(home, "repo")
+	tagged(t, repo, "1.0.0", map[string]string{extension.File: fetchedManifest("1.0.0", "", ""), "go": "#!/bin/sh\n"})
+	during := func(want, keys string, args ...string) {
+		t.Helper()
+		was, _ := os.ReadFile(env.Layout.ExtensionRecord("fetched"))
+		env := env
+		if keys == "" {
+			keys = "y\n"
+		} else {
+			env.KeysMode = func() (func(), error) { return func() {}, nil }
+		}
+		env.Stdin = &asked{strings.NewReader(keys), func() {
+			writeJournal(t, env.Layout, func(j *switchfiles.Journal) { j.Driver = &switchfiles.Driver{PID: os.Getpid()} })
+		}}
+		code, out, errOut := runDemo(env, args...)
+		if code != api.ExitWardenDown || !strings.HasSuffix(errOut, "error: nestbox is updating to 0.5.0 (convert); fetched was not "+want+"\n") {
+			t.Errorf("%v: %d %q\n%s", args, code, errOut, out)
+		}
+		if now, _ := os.ReadFile(env.Layout.ExtensionRecord("fetched")); string(now) != string(was) {
+			t.Errorf("%v: the record changed from %q to %q", args, was, now)
+		}
+		if err := os.Remove(env.Layout.SwitchJournal()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	versions := func() (n int) {
+		all, _ := os.ReadDir(env.Layout.ExtensionVersion("fetched", ""))
+		return len(all)
+	}
+	during("added", "", "extensions", "add", "file://"+repo)
+	if versions() != 0 {
+		t.Error("the version fetched stays")
+	}
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "file://"+repo); code != 0 {
+		t.Fatalf("add: %d\n%s%s", code, out, errOut)
+	}
+	tagged(t, repo, "1.1.0", map[string]string{extension.File: fetchedManifest("1.1.0",
+		`, {"name": "drop", "kind": "action", "brief": "drop", "run": ["sh", "./go"]}`, "")})
+	during("updated", "", "extensions", "update", "fetched")
+	if versions() != 1 {
+		t.Error("the version fetched stays")
+	}
+	during("changed", enter+down+enter+down+enter, "extensions", "set", "fetched") // Claude may not put any more
+	during("removed", "", "extensions", "remove", "fetched")
 }
 
 func TestAnUpdateNeverStepsBackToAnEarlierTag(t *testing.T) {

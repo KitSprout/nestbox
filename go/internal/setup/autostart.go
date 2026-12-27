@@ -11,8 +11,17 @@ import (
 )
 
 // bootServiceOn reports whether the macOS boot system service is on: recorded by
-// nestbox autostart on, or accepted at the question an earlier install asked.
+// nestbox autostart on, or accepted at the question an earlier install asked;
+// where the records cannot be read, by its definition file.
 func (st *state) bootServiceOn(ctx context.Context) (bool, error) {
+	if st.unread {
+		for _, f := range st.cfg.Platform.Files(st.systemServiceSpec()) {
+			if !f.Restorable && fileExists(f.Path) {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
 	if _, ok, err := st.rec.get(ctx, rowAutostart); err != nil || ok {
 		return ok, err
 	}

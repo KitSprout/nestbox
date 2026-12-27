@@ -866,7 +866,7 @@ $ nestbox settings set update.check_failed_after 2d
 
 ### `update.restart`
 
-`now` does not wait for a turn in progress.
+`now` does not wait for a turn in progress. A new nestbox that needs all services stopped does not go by this setting: once you have asked for it, they all stop together, at once.
 
 ```console
 # Move the services to a new version without waiting.
@@ -893,7 +893,7 @@ $ nestbox settings set update.claude off
 
 ### `update.nestbox`
 
-A new version runs on trial first, and the earlier one comes back when the trial fails.
+A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only be switched to with all services stopped is never taken by itself: an event says so, and `nestbox update run` takes it.
 
 ```console
 # Update nestbox only when you run nestbox update run.
@@ -902,7 +902,7 @@ $ nestbox settings set update.nestbox off
 
 ### `update.trial`
 
-An update has two such waits, for the background process and then for the program that keeps the services running. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.
+An update that keeps the services running has two such waits, for the background process and then for the program that keeps the services running; one that needs them all stopped has none. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.
 
 ```console
 # Take a new version after about two minutes.

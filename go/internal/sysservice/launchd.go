@@ -117,6 +117,10 @@ func (s *launchd) install(ctx context.Context, spec Spec) error {
 	return s.load(ctx)
 }
 
+// start loads the LaunchAgent, which runs it; one that is loaded already is
+// kept running by launchd.
+func (s *launchd) start(ctx context.Context) error { return s.load(ctx) }
+
 func (s *launchd) loaded(ctx context.Context) (bool, error) {
 	_, err := s.cfg.Run(ctx, "launchctl", "print", s.target())
 	if err == nil {

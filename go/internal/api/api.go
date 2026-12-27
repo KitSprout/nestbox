@@ -132,6 +132,9 @@ type Response struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
 	Notices []string        `json:"notices,omitempty"`
+	// WaitingFor, with OK and no Data, is what the operation waits for: it
+	// was not carried out, and the caller sends it again.
+	WaitingFor string `json:"waiting_for,omitempty"`
 }
 
 // Reply is a successful response carrying data.

@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/proc"
 	"nestbox/internal/textfmt"
 )
 
@@ -55,6 +56,8 @@ type Env struct {
 	// FollowScale multiplies the wait for a confirmed change still being
 	// applied; 0 is 1. Only a test build sets it.
 	FollowScale float64
+	// Proc looks up the process that drives a switch; nil: the system's.
+	Proc proc.Proc
 	// Layout is the data location, for the commands that read it without
 	// the warden (logs, diag).
 	Layout layout.Layout
@@ -164,6 +167,9 @@ func New(env Env, args []string) *Run {
 	}
 	if env.Clock == nil {
 		env.Clock = clock.Real()
+	}
+	if env.Proc == nil {
+		env.Proc = proc.System()
 	}
 	if env.Zone == nil {
 		env.Zone = time.Local

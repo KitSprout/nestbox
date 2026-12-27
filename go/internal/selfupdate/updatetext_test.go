@@ -74,7 +74,7 @@ func TestABuildWithNoReleaseKeyShowsNoKeyAndNoModeAuto(t *testing.T) {
 // the program has built in, and its status says it does not check.
 func TestAModuleWithoutKeysDoesNotCheck(t *testing.T) {
 	m := New(WithoutKeys())
-	m.readVer = fakeReadVer
+	m.readExe = fakeReadExe
 	coretest.New(t, coretest.Options{Version: "1.0.0", Folders: []string{"a"}}, &world{}, m)
 	if m.src != nil {
 		t.Fatal("a source was built without keys")

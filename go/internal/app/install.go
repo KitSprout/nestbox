@@ -53,13 +53,34 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 			held = &lastLine{w: errOut}
 			out = held
 		}
-		cfg, err := installConfig(stdin, out, errOut, opts)
+		config := func() (setup.Config, error) {
+			cfg, err := installConfig(stdin, out, errOut, opts)
+			cfg.Terminal = realTerminal(stdin, stdout)
+			return cfg, err
+		}
+		cfg, err := config()
 		if err != nil {
 			return api.ExitError, "", err
 		}
-		cfg.Terminal = realTerminal(stdin, stdout)
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
+		if name == "install" {
+			settled, runs, err := setup.SettleForInstall(ctx, cfg)
+			switch {
+			case err != nil:
+				return setupExit(err), "", err
+			case runs != "":
+				result := "nestbox " + runs + " runs now."
+				if held == nil {
+					fmt.Fprintln(out, result)
+				}
+				return api.ExitOK, result, nil
+			case settled: // what the configuration read was the other version's
+				if cfg, err = config(); err != nil {
+					return api.ExitError, "", err
+				}
+			}
+		}
 		code, err := runSetupStep(ctx, cfg, name, opts)
 		if held != nil {
 			return code, held.last, err
@@ -88,20 +109,25 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 		return 0, nil
 	case "autostart on", "autostart off":
 		if err := setup.Autostart(ctx, cfg, name == "autostart on"); err != nil {
-			if errors.Is(err, setup.ErrNoTerminal) {
-				return api.ExitNotAllowed, err
-			}
-			return api.ExitError, err
+			return setupExit(err), err
 		}
 		return 0, nil
 	}
 	if err := setup.Uninstall(ctx, cfg, setup.UninstallOptions{Purge: opts.Purge}); err != nil {
-		if errors.Is(err, setup.ErrNoTerminal) {
-			return api.ExitNotAllowed, err
-		}
-		return api.ExitError, err
+		return setupExit(err), err
 	}
 	return 0, nil
+}
+
+// setupExit is the exit code of a step's error.
+func setupExit(err error) int {
+	switch {
+	case errors.Is(err, setup.ErrNoTerminal):
+		return api.ExitNotAllowed
+	case errors.Is(err, setup.ErrNotSettled):
+		return api.ExitWardenDown
+	}
+	return api.ExitError
 }
 
 // lastLine passes what is written on to w, but for the last whole line,

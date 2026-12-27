@@ -168,6 +168,12 @@ func TestWhoMayCallWhat(t *testing.T) {
 		{Other, Change, true, false},
 		{Other, HookRequest, false, false},
 		{Other, ToolCall, false, false},
+		// An install runs in a terminal, also without a real one, or in a
+		// session; no hook and no tool begins a switch.
+		{Terminal, InstallRequest, false, true},
+		{Other, InstallRequest, false, true},
+		{Hook, InstallRequest, false, false},
+		{ToolProcess, InstallRequest, false, false},
 		// The hook program sends hook signals and asks for its texts; it
 		// makes no tool calls.
 		{Hook, HookRequest, false, true},

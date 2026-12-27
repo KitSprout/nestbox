@@ -29,6 +29,7 @@ const (
 	TypeLogDebug       = "log_debug"       // warden to keeper: debug selectors in effect and when each ends
 	TypeUpgradeWarden  = "upgrade_warden"  // warden to keeper: trial a new warden
 	TypeUpgradeKeeper  = "upgrade_keeper"  // warden to keeper: trial a new keeper
+	TypeSwitch         = "switch"          // warden to keeper: carry out the switch to another version that the journal describes
 	TypeWardenEnding   = "warden_ending"   // warden to keeper: the warden asked itself to end; the keeper starts it again and does not count it as a failed start
 	TypeServiceState   = "service_state"   // keeper to warden: one service's process state
 	TypeHealthReply    = "health_reply"    // keeper to warden: answer to health
@@ -40,7 +41,7 @@ const (
 var knownTypes = map[string]bool{
 	TypeHello: true, TypeSetState: true, TypeStart: true, TypeStop: true, TypeRestart: true, TypeGetOutput: true,
 	TypeHealth: true, TypeLogDebug: true, TypeUpgradeWarden: true, TypeUpgradeKeeper: true, TypeServiceState: true,
-	TypeWardenEnding: true, TypeHealthReply: true, TypePendingRecords: true, TypeAck: true, TypeOutput: true,
+	TypeSwitch: true, TypeWardenEnding: true, TypeHealthReply: true, TypePendingRecords: true, TypeAck: true, TypeOutput: true,
 }
 
 // Known reports whether this build knows a message type; a receiver ignores
@@ -96,6 +97,9 @@ type Message struct {
 	// than the field) is the keeper's own ten minutes.
 	TrialTime *Duration `json:"trial_time,omitempty"`
 
+	// switch: the absolute path of the journal of the switch to carry out.
+	Journal string `json:"journal,omitempty"`
+
 	// set_state: the whole desired state; the keeper's hello: the specs it
 	// holds.
 	Specs    []LaunchSpec `json:"specs,omitempty"`
@@ -133,6 +137,9 @@ type Message struct {
 	// ack.
 	OK    bool   `json:"ok,omitempty"`
 	Error string `json:"error,omitempty"`
+	// Code, beside Error in the answer to a switch, is the refusal's code;
+	// programs decide by it, never by the text.
+	Code string `json:"code,omitempty"`
 }
 
 // Hold is one reason, per folder, that keeps its service from being started.

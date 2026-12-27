@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "id": "set-20270302T141007Z-0.4.1",
+  "written_by": "0.5.0",
+  "at": "2027-03-02T14:10:12Z",
+  "versions": {
+    "nestbox": "0.4.1",
+    "claude_code": "2.1.340",
+    "extensions": {
+      "notes": "1.2.0"
+    }
+  },
+  "formats": {
+    "database": 1,
+    "settings": 1
+  },
+  "files": [
+    {
+      "path": "state/nestbox.db",
+      "stored": "files/state/nestbox.db",
+      "sha256": "1a25409fc0f8e541614f55672d1b7e247cd738929b5b7dd52c4caad5c0a0860e",
+      "size": 4096000,
+      "mode": "0600"
+    },
+    {
+      "path": "config/host.toml",
+      "stored": "files/config/host.toml",
+      "sha256": "7e16a02b5b99d7c45c655d864033513ccddddd42ad620ba8c20ecc1a26f1792a",
+      "size": 212,
+      "mode": "0600"
+    },
+    {
+      "path": "extensions/notes/record.json",
+      "stored": "files/extensions/notes/record.json",
+      "sha256": "cff0331676121f061a566a4aad4c25e723d8e8f693d71c5f9735633929ba98bc",
+      "size": 655,
+      "mode": "0600"
+    }
+  ],
+  "absent": ["config/rules.toml"]
+}

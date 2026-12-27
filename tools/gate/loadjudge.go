@@ -126,7 +126,7 @@ func systemLoad() (float64, error) {
 func strictTimeFromEnv(v string) bool { return v != "" && v != "0" }
 
 // timeJudge is the judge of this run: second runs only when allowed (no
-// failure so far), strict when asked for, reading the machine's load.
+// failure but times so far), strict when asked for, reading the machine's load.
 func (e *env) timeJudge(allowRerun bool, rerun func(string) (*pkgResult, bool)) *timeJudge {
 	j := &timeJudge{strict: e.strict, cpus: runtime.NumCPU(), load: systemLoad}
 	if allowRerun {

@@ -14,6 +14,7 @@ import (
 // content, in the JSON, the plain form and a session's tool list alike;
 // inbox read gives the body whole.
 func TestAListRowCarriesAnEventWholeAndAMessagesFirstCharacters(t *testing.T) {
+	t.Parallel()
 	if inboxTextChars != 200 {
 		t.Fatalf("inbox_text_chars is %d", inboxTextChars)
 	}

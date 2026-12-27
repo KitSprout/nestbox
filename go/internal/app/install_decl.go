@@ -27,7 +27,8 @@ func (installModule) Declare(d *decl.Decl) {
 		},
 		Synopsis: "nestbox version [--json]",
 		Kind:     decl.CommandQuery, Group: "version", NoFields: true,
-		Help: "Print this program's version; with --json also whether this is the tests' own build."})
+		Help: "Print this program's version, and a switch to another version that is under way; as text also one " +
+			"that was the last and failed, with --json also whether this is the tests' own build."})
 	d.Command(decl.Command{Name: "install", Brief: "set up nestbox on this host",
 		Examples: []decl.Example{
 			{Line: "nestbox install", Doc: "Set up nestbox on this host.", Output: "install"},
@@ -36,7 +37,10 @@ func (installModule) Declare(d *decl.Decl) {
 		Details: "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be " +
 			"changed. If the folder of the " +
 			"`nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, " +
-			"or which line to add to which startup file.",
+			"or which line to add to which startup file.\n\n" +
+			"After an update that was cut off and that nothing drives any more, install first starts the system service, which " +
+			"settles it: the earlier version's data comes back, or the update is finished. When a newer nestbox runs then, install " +
+			"says so and does nothing else.",
 		Synopsis: "nestbox install [--entry <path>]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "entry", Value: "path", Doc: "the absolute path of the entry's working folder, " +
 			"instead of nestbox-entry beside the data location; given only at install"}},
@@ -68,7 +72,13 @@ func (installModule) Declare(d *decl.Decl) {
 			{Line: "nestbox uninstall", Doc: "Remove nestbox and keep its data.", Output: "uninstall"},
 			{Line: "nestbox uninstall --purge", Doc: "Remove nestbox together with its data and the entry's folder."},
 		},
-		Details:  "Your folders, their trust and your Claude Code settings stay in both cases.",
+		Details: "Your folders, their trust and your Claude Code settings stay in both cases.\n\n" +
+			"After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, " +
+			"as install does, since the records it goes by may be converted. When that does not work it removes nothing, and " +
+			"nestbox's system service, which it started for that, runs on. While a switch to a version that needs all " +
+			"services stopped is under way uninstall is refused. " +
+			"With --purge neither keeps it: it waits up to 2 minutes for the update to end, then stops everything and deletes the data. " +
+			"Where the update ends meanwhile and another version runs then, uninstall removes nothing, with --purge too, and says to run it again.",
 		Synopsis: "nestbox uninstall [--purge]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "purge", Doc: "also delete the data location and the entry's working folder (a folder nestbox " +
 			"did not create stays, without what nestbox put in it)"}},

@@ -175,7 +175,8 @@ func (k *keeper) ofLineage(kg KnownGoodWarden) bool {
 // bad list or the checks: there is nothing to fall back to). A known-good file
 // that fails the checks is refused and reported (warden_file_refused). A trial
 // is kept while this lineage holds, whichever keeper of it began the trial, and
-// dropped otherwise. It says whether the record changed.
+// dropped otherwise. The record is kept under this keeper's version
+// (claimKnownGood). It says whether the record changed.
 func (k *keeper) chooseWarden() bool {
 	v := k.versions()
 	own := k.ownWarden()
@@ -188,11 +189,11 @@ func (k *keeper) chooseWarden() bool {
 		k.log.Info("warden.choose", "The known-good warden was recorded by a keeper of another version; starting this keeper's own executable.",
 			"known_good", kg.Exe, "known_good_version", kg.Version, "recorded_by", kg.Keeper, "exe", own.Exe)
 	case kg.Exe == own.Exe:
-		return false // the keeper's own executable: started as it is
+		return k.claimKnownGood() // the keeper's own executable: started as it is
 	default:
 		err := checkWardenFile(kg.Exe, os.Getuid())
 		if err == nil {
-			return false
+			return k.claimKnownGood()
 		}
 		k.refuseWardenFile(kg.Version, err, "The known-good warden fails its file check; starting this keeper's own executable.")
 		v.KnownGood = &own
@@ -204,6 +205,21 @@ func (k *keeper) chooseWarden() bool {
 		v.Trial = nil
 	}
 	v.KnownGood = &own
+	return true
+}
+
+// claimKnownGood records the known-good warden, which this keeper may start,
+// under this keeper's version, and says whether that changed the record. A
+// keeper of the version before that starts later then takes it for no warden
+// of its own and starts its own executable, instead of the newer warden, which
+// would bring the newer keeper back. A keeper on trial leaves the record as it
+// is: the version before runs again if the trial fails, with that warden.
+func (k *keeper) claimKnownGood() bool {
+	kg := k.versions().KnownGood
+	if kg == nil || kg.Keeper == k.cfg.Version || k.onKeeperTrial() || !k.ofLineage(*kg) {
+		return false
+	}
+	kg.Keeper = k.cfg.Version
 	return true
 }
 
@@ -242,6 +258,7 @@ func (k *keeper) startFirstWarden() {
 // by the keeper's own executable, recorded and logged; any other failed start
 // is retried with the restart delays.
 func (k *keeper) startWarden() {
+	k.tellResult()
 	if k.trial() != nil {
 		k.startTrialWarden()
 		return
@@ -426,6 +443,9 @@ func (k *keeper) checkUpgrade(exe, version string) (string, error) {
 	if k.shuttingDown {
 		return "", logx.Code(errors.New("the keeper is shutting down"), "shutting_down")
 	}
+	if k.sw != nil {
+		return "", errSwitching(k.sw.to)
+	}
 	if t := k.trial(); t != nil {
 		return "", logx.Code(fmt.Errorf("a warden trial is already running (%s, start %d of %d)", t.Version, t.Attempts, trialFailLimit), "trial_running")
 	}
@@ -526,10 +546,10 @@ func (k *keeper) trialUnproven() bool {
 }
 
 // wardenListens says whether service states go to the warden: not while the
-// old warden ends for an upgrade or the new one is unproven, when the keeper
-// notes a service's end for whichever warden says hello next.
+// old warden ends for an upgrade or a switch or the new one is unproven, when
+// the keeper notes a service's end for whichever warden says hello next.
 func (k *keeper) wardenListens() bool {
-	return k.conn != nil && (k.trial() == nil || k.up.proven)
+	return k.conn != nil && k.sw == nil && (k.trial() == nil || k.up.proven)
 }
 
 // trialHello decides what a hello means during a trial: a hello of the trial's
@@ -569,6 +589,7 @@ func (k *keeper) trialHello(m ipc.Message) bool {
 func (k *keeper) onWardenExited(err error) {
 	k.stopGrace()
 	switch {
+	case k.sw != nil: // the switch goes on (switchStep); it starts the next one
 	case k.up.stoppingOld:
 		k.up.stoppingOld = false
 		k.startWarden()

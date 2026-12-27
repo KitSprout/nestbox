@@ -20,7 +20,7 @@ var (
 		"logx": 2, "docgen": 2,
 		"fsx": 3, "proc": 3,
 		"settings": 4, "store": 4, "ccsettings": 4, "sysservice": 4, "sysinfo": 4,
-		"claudecli": 4, "claudedist": 4, "releases": 4, "textfmt": 4,
+		"claudecli": 4, "claudedist": 4, "releases": 4, "textfmt": 4, "switching": 4,
 		"events": 5, "extension": 5,
 	}
 	featureModules = set("folders", "online", "launch", "changes", "sessions", "plugin", "status",

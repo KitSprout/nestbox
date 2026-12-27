@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -347,18 +348,27 @@ func ownEntryFiles(p EntryPlace) []string {
 }
 
 // entryPlaceOf is the recorded place of an open database, or the default
-// when none is recorded (an installation made before the record), created by
-// nestbox.
-func (st *state) entryPlaceOf(ctx context.Context) (EntryPlace, error) {
-	v, ok, err := st.rec.get(ctx, rowEntryDir)
-	if err != nil || !ok {
-		return EntryPlace{Path: st.cfg.Layout.DefaultEntry(), Created: true}, err
+// where nothing names one: the records cannot be read, an earlier purge that
+// did not get through has deleted them, or the installation is older than the
+// record. The default then counts as created by nestbox only if it holds
+// nestbox's own text; named says whether a record says it.
+func (st *state) entryPlaceOf(ctx context.Context) (place EntryPlace, named bool, err error) {
+	v, ok := "", false
+	if !st.unread {
+		if v, ok, err = st.rec.get(ctx, rowEntryDir); err != nil {
+			return EntryPlace{}, false, err
+		}
+	}
+	if !ok {
+		p := st.cfg.Layout.DefaultEntry()
+		b, err := os.ReadFile(filepath.Join(p, entryClaudeMD))
+		return EntryPlace{Path: p, Created: err == nil && len(b) > 0 && bytes.Equal(b, st.cfg.EntryText)}, false, nil
 	}
 	var p EntryPlace
 	if err := json.Unmarshal([]byte(v), &p); err != nil || !filepath.IsAbs(p.Path) {
-		return EntryPlace{}, fmt.Errorf("the recorded place of the entry %q cannot be read", v)
+		return EntryPlace{}, false, fmt.Errorf("the recorded place of the entry %q cannot be read", v)
 	}
-	return p, nil
+	return p, true, nil
 }
 
 func fileThere(p string) bool {

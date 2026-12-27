@@ -24,18 +24,30 @@ type VersionForm struct {
 }
 
 // runVersion prints this program's version, or with --json the version and
-// whether this is the tests' own build.
+// whether this is the tests' own build, with the switch that is under way, by
+// its journal or else by the warden, or the last one that failed. The line
+// begins with the program's name and its version, by which v0.4.0 and the
+// release's check read it.
 func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unexpected argument %q", p.Args[0])
 	}
-	to, done := switching(r)
+	to, words := console.SwitchOf(r.Env)
+	done := ""
+	if to == "" { // none by the journal; one that the warden names comes before the last that failed
+		if to, done = switching(r); to != "" {
+			words = ""
+		}
+	}
 	if r.JSON {
 		return r.EmitJSON(VersionForm{Version: r.Env.Version, Test: r.Env.TestBuild, Words: r.OwnWords,
 			SwitchForm: api.SwitchForm{SwitchingTo: to, SwitchingDoneAt: done}, Schema: console.Schema})
 	}
 	line := "nestbox " + r.Env.Version
-	if to != "" {
+	switch {
+	case words != "":
+		line += " (" + words + ")"
+	case to != "":
 		line += " (" + to + " switching, "
 		if at, err := time.Parse(time.RFC3339, done); err == nil {
 			line += "done about " + at.In(r.Zone).Format("15:04") + ")"
@@ -113,8 +125,11 @@ func runSetup(r *console.Run, c console.Command, p console.Parsed) int {
 	switch {
 	case err != nil && r.JSON:
 		e := api.Error{Code: api.CodeInternal, Exit: code, Message: err.Error()}
-		if code == api.ExitNotAllowed {
+		switch code {
+		case api.ExitNotAllowed:
 			e.Code = api.CodeNotAllowed
+		case api.ExitWardenDown:
+			e.Code = console.CodeWardenDown
 		}
 		return r.PrintError(&e)
 	case err != nil:

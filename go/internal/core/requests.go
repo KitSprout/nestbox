@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/logx"
+	"nestbox/internal/releases"
 )
 
 const (
@@ -96,6 +97,12 @@ func (c *Call) Reply(data any) {
 	c.answer(r)
 }
 
+// ReplyWaiting answers that nothing was done yet, since what is under way
+// comes first; the caller asks again.
+func (c *Call) ReplyWaiting(what string) {
+	c.answer(api.Response{V: api.Version, OK: true, WaitingFor: what})
+}
+
 // Fail answers with an error.
 func (c *Call) Fail(e *api.Error) { c.answer(api.Fail(e)) }
 
@@ -149,6 +156,8 @@ type Signal struct {
 // maybe later.
 type UpdateRequest struct {
 	Now bool
+	// Caller is who asks.
+	Caller Caller
 	// Args are the options of update now.
 	Args    coredecl.UpdateArgs
 	pending int
@@ -375,9 +384,9 @@ func (w *Warden) newerError() *api.Error {
 	n := w.newer
 	return &api.Error{Code: "database_newer", Exit: api.ExitError,
 		Message: fmt.Sprintf("The database was written by nestbox %s for readers of version %d or newer; this "+
-			"nestbox %s reads version %d, so it manages nothing. Run 'nestbox update run' to update it, or the install command "+
-			"of a newer version, or move %s away to start with an empty database.",
-			n.WrittenBy, n.MinReader, w.o.Version, n.Reader, w.o.Layout.DB())}
+			"nestbox %s reads version %d, so it manages nothing. %s Or run the install command of a newer version, or move "+
+			"%s away to start with an empty database.", n.WrittenBy, n.MinReader, w.o.Version, n.Reader,
+			releases.WayBack(w.o.Layout.Bin(), w.o.Version, n.WrittenBy), w.o.Layout.DB())}
 }
 
 // registerOwn registers the core's own handlers.
@@ -461,7 +470,7 @@ func (w *Warden) update(call *Call, now bool) {
 	if now && !call.decode(&args) {
 		return
 	}
-	r := &UpdateRequest{Now: now, Args: args, pending: len(w.updateSubs), done: func(p []coredecl.UpdatePart) {
+	r := &UpdateRequest{Now: now, Caller: call.Caller, Args: args, pending: len(w.updateSubs), done: func(p []coredecl.UpdatePart) {
 		sort.SliceStable(p, func(i, j int) bool { return p[i].Module < p[j].Module })
 		call.Reply(coredecl.UpdateReply{Parts: p})
 	}}

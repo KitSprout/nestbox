@@ -9,7 +9,7 @@ What another program reads from nestbox: the JSON of the queries, `nestbox <comm
 - **Times** are in RFC 3339, such as `2026-12-31T09:30:00Z`. A duration is written with its units, such as `10m`, `2160h` or `90d`.
 - **Type.** "or null": the field is there with no value. "may be absent": the field is left out when it has none.
 - **Not read.** In `nestbox status`, a value that could not be read is the text `unknown`, whatever the field's type.
-- **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. Exit code 4: nestbox is not running, not installed, or did not answer.
+- **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. An `update run` that prepared a nestbox that needs all services stopped, and failed or was cancelled, has its whole answer instead, with `outcome` and `code` under `nestbox`. Exit code 4: nestbox is not running, not installed, did not answer, or is being updated.
 - **Lists** that keep growing are cut: `total` counts the rows that match, and `--limit 0` gives all.
 
 A field of an object inside another is written with a dot, and `[]` stands for each row of a list.
@@ -744,7 +744,7 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `nestbox` | object | nestbox itself |
 | `nestbox.version` | text | the version that runs |
 | `nestbox.switching_to` | text | the version a switch under way goes to; empty when there is none |
-| `nestbox.switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
+| `nestbox.switching_done_at` | time or empty | when that switch should end; empty when that is not known, as while it waits for idle folders |
 | `nestbox.mode` | text | auto or off |
 | `nestbox.last_check_at` | time or empty | when it last checked for a new version; empty before the first time |
 | `nestbox.last_outcome` | text | what that check found, as a code |
@@ -818,7 +818,7 @@ List recorded usage readings, newest first.
 
 ## `nestbox version --json`
 
-Print this program's version.
+Print this program's version, and a switch to another version that is under way.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -826,5 +826,5 @@ Print this program's version.
 | `test` | true or false | whether it is a build for tests |
 | `words` | list of text | the first words of its own commands, the earlier ones included |
 | `switching_to` | text | the version a switch under way goes to; empty when there is none |
-| `switching_done_at` | time or empty | when that switch should end; empty while it waits for idle folders |
+| `switching_done_at` | time or empty | when that switch should end; empty when that is not known, as while it waits for idle folders |
 | `schema` | number | the version of this answer's form |

@@ -15,6 +15,8 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
+	"nestbox/internal/store"
+	"nestbox/internal/switching"
 )
 
 // newWarden notes, at the warden's start, that a new version runs: the
@@ -32,6 +34,25 @@ func (m *Module) newWarden() {
 	}
 	m.st.WardenVersion = v
 	m.saveState()
+	m.dropRefused()
+}
+
+// dropRefused forgets which releases were refused: another version of nestbox
+// refused them, which may not read them as this one does.
+func (m *Module) dropRefused() {
+	err := m.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`DELETE FROM selfupdate_versions WHERE state = ?`, stateRefused)
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("selfupdate.warden", err, "the releases refused before could not be forgotten")
+		return
+	}
+	for name, v := range m.vers {
+		if v.State == stateRefused {
+			delete(m.vers, name)
+		}
+	}
 }
 
 // keeperMessage reads what the keeper reports about the trials.
@@ -45,7 +66,18 @@ func (m *Module) keeperMessage(msg ipc.Message) {
 		m.keeperAsked = false
 		if t := msg.KeeperTrial; t != nil && t.Stable {
 			m.moveBin(t.Version)
+			if t.Version == m.c.Version() && !m.trialEndAsked {
+				m.trialEndAsked = true
+				m.askHealth() // it looks at bin/nestbox then, and its trial is over
+			}
 		}
+		if m.run != nil {
+			m.run.asksHealth = false
+		}
+		m.sendUnsent()
+		m.resume()
+		m.heldCheck()
+		m.goOn()
 	}
 }
 
@@ -58,6 +90,9 @@ func (m *Module) record(r ipc.Record) {
 		}
 		if r.Version == m.st.Forced {
 			m.endOpts()
+		}
+		if r.Version == m.c.Version() {
+			m.keeperFailed(switching.CodeStartFailed, "it failed its trial ("+r.Detail+")")
 		}
 		m.c.Log().Info("selfupdate.rollback", "a new nestbox version failed its trial and was rolled back",
 			"version", r.Version, "detail", r.Detail)
@@ -123,6 +158,8 @@ func (m *Module) advance() {
 	if k.KnownGoodWarden == v {
 		m.c.Resolve(codeFileRefused, "", v)
 	}
+	m.judgeWaiting()
+	m.goOn()
 	if !m.mayProceed() {
 		return
 	}
@@ -133,13 +170,16 @@ func (m *Module) advance() {
 			for _, folder := range f.Folders() {
 				if pid := m.staleService(folder); pid != 0 && m.ordered[folder] != pid && !m.specPending(folder) {
 					// Once per service process: the restart gives a new one.
-					m.ordered[folder] = pid
+					m.order(folder, pid)
 					m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
 				}
 			}
 		}
 	}
-	m.keeperUpgrade(k)
+	m.awaitSpecs()
+	if m.st.ForcedBy == "" { // else goOn asks for it in its turn
+		m.keeperUpgrade(k, m.immediate())
+	}
 	if bin, _ := os.Readlink(m.c.Layout().Bin()); m.st.Forced == v && k.Version == v && versionOf(bin) == v && !m.anyStale() {
 		m.endOpts()
 	}
@@ -161,10 +201,33 @@ func (m *Module) specPending(folder string) bool {
 	if !m.c.Services().SpecPending(folder) || !m.c.Now().Before(m.started.Add(specWait)) {
 		return false
 	}
-	if m.specTimer == nil {
-		m.specTimer = m.c.At(m.c.Now().Add(specLook), core.Act, "selfupdate.spec", func() { m.specTimer = nil; m.advance() })
-	}
+	m.lookAgain(specLook)
 	return true
+}
+
+func (m *Module) lookAgain(after time.Duration) {
+	if m.specTimer == nil {
+		m.specTimer = m.c.At(m.c.Now().Add(after), core.Act, "selfupdate.spec", func() { m.specTimer = nil; m.advance() })
+	}
+}
+
+// order notes that the folder's service pid is restarted for the update. One
+// restarted before its launch spec could be built comes back with the plugin
+// it had, and is owed one more restart.
+func (m *Module) order(folder string, pid int) {
+	first := m.ordered[folder] == 0 || m.ordered[folder] == pid
+	m.owed[folder] = first && m.c.Services().SpecPending(folder)
+	m.ordered[folder] = pid
+}
+
+// awaitSpecs looks now and then whether the launch spec can be built that a
+// service is owed a restart for.
+func (m *Module) awaitSpecs() {
+	for folder, owed := range m.owed {
+		if owed && m.c.Services().SpecPending(folder) {
+			m.lookAgain(specWait)
+		}
+	}
 }
 
 // anyStale says whether some service still runs the previous plugin.
@@ -181,15 +244,32 @@ func (m *Module) endOpts() {
 	}
 }
 
-// staleService is the process id of the folder's running service when it
-// started before the update, so it still runs the previous plugin; 0 when it
-// does not.
+// staleService is the process id of the folder's running service while it
+// still runs the plugin of the version before; 0 when it does not. One known
+// to run this version's plugin does not, whatever its start says: the system
+// may give a start too early (on Linux by up to a second, by more once the
+// clock was set forward). One known to run another version's plugin does, also
+// when it started after the update: the keeper starts services by the launch
+// specs it holds until this version's can be built. That counts for one
+// restart, and for one more where that came before the spec could be built
+// (order): a spec that is never built would bring the same plugin back each
+// time. Any other is one of the version before when it started before the
+// update.
 func (m *Module) staleService(folder string) int {
 	s, ok := m.c.Facts().Service(folder)
-	if ok && s.State == ipc.StateRunning && !s.Start.IsZero() && s.Start.Before(m.st.UpdatedAt) {
-		return s.PID
+	runs := m.servicePlugin(folder)
+	if !ok || s.State != ipc.StateRunning || s.Start.IsZero() || runs == m.c.Version() {
+		return 0
 	}
-	return 0
+	stale := s.Start.Before(m.st.UpdatedAt)
+	if runs != "" {
+		pid := m.ordered[folder]
+		stale = pid == 0 || pid == s.PID || m.owed[folder] && !m.c.Services().SpecPending(folder)
+	}
+	if !stale {
+		return 0
+	}
+	return s.PID
 }
 
 // immediate says services restart without waiting for idle: update.restart is
@@ -230,7 +310,7 @@ func (m *Module) giveOpts(v string, a coredecl.UpdateArgs) {
 	if m.st.Forced != v {
 		m.st.Opts = coredecl.UpdateArgs{}
 	}
-	m.st.Forced = v
+	m.st.Forced, m.st.ForcedBy = v, ""
 	m.st.Opts.Now, m.st.Opts.NoTrial = m.st.Opts.Now || a.Now, m.st.Opts.NoTrial || a.NoTrial
 }
 
@@ -255,7 +335,7 @@ func (m *Module) optsFor(v string) coredecl.UpdateArgs {
 // trialTime is how long version v runs on trial, as the keeper is told.
 func (m *Module) trialTime(v string) *ipc.Duration {
 	d := ipc.Duration(keyTrial.Get(m.c.Settings()))
-	if m.optsFor(v).NoTrial {
+	if m.optsFor(v).NoTrial || m.st.ForcedBy != "" {
 		d = 0
 	}
 	return &d
@@ -342,7 +422,8 @@ func (m *Module) restartInTurn() {
 			if m.specPending(folder) {
 				return
 			}
-			m.ordered[folder], m.orderedNow[folder] = pid, pid
+			m.order(folder, pid)
+			m.orderedNow[folder] = pid
 			m.moving, m.movingPID, m.movingAt = folder, pid, m.c.Now()
 			m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate, Now: true})
 			return
@@ -351,8 +432,9 @@ func (m *Module) restartInTurn() {
 }
 
 // keeperUpgrade asks the keeper to replace itself with this version once
-// this warden is known-good, the keeper older and every folder idle.
-func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
+// this warden is known-good, the keeper older and every folder idle; now does
+// not wait for idle.
+func (m *Module) keeperUpgrade(k facts.KeeperInfo, now bool) {
 	v := m.c.Version()
 	if !releases.ValidVersion(v) || !releases.ValidVersion(k.Version) || releases.Compare(v, k.Version) <= 0 ||
 		k.KnownGoodWarden != v || m.keeperAsked {
@@ -364,7 +446,7 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 	if x := m.vers[v]; x != nil && x.State == stateBad {
 		return
 	}
-	if m.c.Facts().RestartBlocked() || !m.immediate() && !m.c.Facts().AllIdle() {
+	if m.c.Facts().RestartBlocked() || !now && !m.c.Facts().AllIdle() {
 		if m.st.KeeperWaitSince.IsZero() {
 			m.st.KeeperWaitSince = clock.Calendar(m.c.Now()) // told after days
 			m.saveState()
@@ -385,7 +467,7 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 	m.keeperAsked = true
 	retry := m.keeperRetry
 	m.keeperRetry = false
-	m.c.Log().Info("selfupdate.upgrade", "every folder is idle: asking the keeper to trial the new keeper", "version", v,
+	m.c.Log().Info("selfupdate.upgrade", "asking the keeper to trial the new keeper", "version", v,
 		"keeper", k.Version)
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeKeeper, Exe: m.c.Layout().NestboxExe(v), Version: v, Retry: retry,
 		TrialTime: m.trialTime(v)},
@@ -396,6 +478,7 @@ func (m *Module) keeperUpgrade(k facts.KeeperInfo) {
 				if strings.Contains(r.Error, "bad list") {
 					m.setVersion(v, stateBad, r.Error, "")
 				}
+				m.keeperFailed(codeKeeperFailure, r.Error)
 			}
 		})
 }

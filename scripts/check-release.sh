@@ -6,8 +6,11 @@
 # scripts/release-build.sh runs it in the release workflow, at a checkout of
 # <commit>. It checks that HEAD is <commit> (the full hash), the four
 # executables are in <folder> with mode 0755, each was built from <commit>
-# with no change (the build information Go records in it), and this host's
-# executable prints version X.Y.Z and says it is not the tests' own build.
+# with no change (the build information Go records in it), this host's
+# executable prints version X.Y.Z and says it is not the tests' own build, and
+# <folder>/release.json is of X.Y.Z, names exactly these executables, each for
+# the platform it was built for, and is what the program at <commit> declares
+# (nestbox-release check-info).
 # Exit 0 accepts; anything else refuses with a message on stderr.
 set -eu
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
@@ -47,7 +50,11 @@ esac
 hostbin=$dir/nestbox-$os-$arch
 [ -x "$hostbin" ] || fail "no release executable for $os/$arch"
 printed=$("$hostbin" version) || fail "$hostbin version failed"
-[ "$printed" = "nestbox $version" ] || fail "the host executable prints \"$printed\", not nestbox $version"
+# After the version it may say how a switch of an installed nestbox stands.
+case $printed in
+"nestbox $version" | "nestbox $version "*) ;;
+*) fail "the host executable prints \"$printed\", not nestbox $version" ;;
+esac
 js=$("$hostbin" version --json) || fail "$hostbin version --json failed"
 # The object starts with these two fields; fields added after them are not
 # judged here.
@@ -55,5 +62,8 @@ case $js in
 "{\"version\":\"$version\",\"test\":false}" | "{\"version\":\"$version\",\"test\":false,"*) ;;
 *) fail "the host executable reports $js: the test switch is on or the version differs" ;;
 esac
+
+folder=$(cd "$dir" && pwd)
+(cd "$root/go" && go run ./cmd/nestbox-release check-info --version "$version" --dir "$folder") || fail "release.json is refused"
 
 echo "check-release.sh: $dir is a good build of $version from $commit" >&2

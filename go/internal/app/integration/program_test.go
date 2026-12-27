@@ -215,6 +215,22 @@ func (b program) plantClaude(t *testing.T, home, exe, version string) {
 	}
 }
 
+// plantStep records a finished step of install in the stopped host's data.
+func (m *host) plantStep(t *testing.T, name, value string) {
+	t.Helper()
+	db, err := store.Open(m.p.layout(m.home), store.Options{Reader: 1, Version: "planted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Tx(context.Background(), func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps (name, value, at) VALUES (?, ?, 0)`, name, value)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // claudeControl is the control file's content that steers the stand-in
 // as c describes.
 func (b program) claudeControl(t *testing.T, c fakeclaude.Control) []byte {
@@ -262,6 +278,9 @@ type host struct {
 	// termDelay, when set, is the seconds a command on a terminal waits
 	// before it asks (0.5 when empty).
 	termDelay string
+	// termTime, when set, is the longest a command on a terminal may run;
+	// commandTime when not.
+	termTime time.Duration
 	// termEnv is added to the environment of a command on a terminal.
 	termEnv []string
 	// cmdEnv is added to the environment of every command.
@@ -438,15 +457,25 @@ func (m *host) systemServicePID() int {
 func (m *host) signalSystemService(sig syscall.Signal) error {
 	m.t.Helper()
 	m.mu.Lock()
-	cmd, exited := m.systemService, m.exited
+	cmd := m.systemService
 	m.mu.Unlock()
 	if err := cmd.Process.Signal(sig); err != nil {
 		m.t.Fatal(err)
 	}
+	return m.waitSystemServiceEnd()
+}
+
+// waitSystemServiceEnd waits for the system service process to exit and
+// returns how it did.
+func (m *host) waitSystemServiceEnd() error {
+	m.t.Helper()
+	m.mu.Lock()
+	exited := m.exited
+	m.mu.Unlock()
 	select {
 	case <-exited:
 	case <-realClock.NewTimer(patience).C():
-		m.t.Fatalf("the system service process did not exit within %s of %v", patience, sig)
+		m.t.Fatalf("the system service process did not exit within %s of its signal", patience)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

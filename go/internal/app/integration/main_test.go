@@ -39,12 +39,23 @@ var fakeClaude string
 // version.
 var versioned = map[string]string{}
 
+// oldVersion is the first one whose keeper carries out a switch to a version
+// that all services stop for.
 const (
-	oldVersion = "1.0.0"
-	newVersion = "1.1.0"
+	oldVersion = "0.4.1"
+	newVersion = "0.5.0"
 )
 
+// The release before the first that carries out such a switch, and its own
+// program, built from its tag in this clone; noTagged says why there is none.
+const taggedVersion = "0.4.0"
+
+var tagged, noTagged string
+
 func TestMain(m *testing.M) {
+	if runsAsTarget() { // the newer version of the switch scenarios
+		os.Exit(target())
+	}
 	if os.Getenv(switchEnv) != "1" {
 		os.Exit(m.Run())
 	}
@@ -88,10 +99,60 @@ func TestMain(m *testing.M) {
 		}
 		versioned[v] = out
 	}
+	if err := buildTagged(dir); err != nil {
+		noTagged = err.Error()
+	}
 	under = program{exe: exe}
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// buildTagged builds the program of the tag of taggedVersion as the tests'
+// own build, in dir.
+func buildTagged(dir string) error {
+	run := func(in, name string, args ...string) error {
+		cmd := exec.Command(name, args...)
+		cmd.Dir = in
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("%s %s: %w\n%s", name, args[0], err, out)
+		}
+		return nil
+	}
+	src, tar := filepath.Join(dir, "tagged"), filepath.Join(dir, "tagged.tar")
+	if err := os.Mkdir(src, 0o700); err != nil {
+		return err
+	}
+	if err := run("", "git", "rev-parse", "-q", "--verify", "refs/tags/v"+taggedVersion+"^{commit}"); err != nil {
+		return fmt.Errorf("the tag v%s is not in this clone (git fetch --tags): %w", taggedVersion, err)
+	}
+	// From the top of the repository: elsewhere git archives the part below.
+	if err := run("../../../..", "git", "archive", "-o", tar, "v"+taggedVersion, "go"); err != nil {
+		return err
+	}
+	if err := run("", "tar", "-xf", tar, "-C", src); err != nil {
+		return err
+	}
+	out := filepath.Join(dir, "nestbox-"+taggedVersion)
+	if err := run(filepath.Join(src, "go"), "go", "build", "-o", out, "-ldflags",
+		"-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+taggedVersion, "nestbox"); err != nil {
+		return err
+	}
+	tagged = out
+	return nil
+}
+
+// needTagged skips a scenario that needs the program of taggedVersion where the
+// clone has no such tag; in GitHub Actions it has to be there.
+func needTagged(t *testing.T) {
+	t.Helper()
+	switch {
+	case tagged != "":
+	case os.Getenv("CI") != "":
+		t.Fatal(noTagged)
+	default:
+		t.Skip(noTagged)
+	}
 }
 
 // scenario marks a test as one of the integration layer: it skips unless
