@@ -1347,3 +1347,27 @@ func TestADamagedDatabaseBehindALinkGoesBackAsItWas(t *testing.T) {
 		t.Errorf("the link: %s, %v", now, err)
 	}
 }
+
+// What a cut write of the database left lies beside the file that its link leads
+// to, and goes from there; a file of another name stays.
+func TestTheRestOfACutWriteOfALinkedDatabaseGoes(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	to := filepath.Join(t.TempDir(), "own.db")
+	if err := errors.Join(os.Rename(lay.DB(), to), os.Symlink(to, lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(to)
+	for _, name := range []string{".own.db.tmp-5", ".other.db.tmp-5", ".nestbox.db.tmp-5"} {
+		putFile(t, filepath.Join(dir, name), "half")
+	}
+	save(t, newSwitching(lay))
+	var left []string
+	entries, err := os.ReadDir(dir)
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if err != nil || !slices.Equal(left, []string{".nestbox.db.tmp-5", ".other.db.tmp-5", "own.db"}) {
+		t.Errorf("left: %q, %v", left, err)
+	}
+}

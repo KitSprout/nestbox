@@ -338,13 +338,30 @@ func DatabaseFiles(path string) ([]string, error) {
 			return nil, err
 		}
 	}
-	dir, name := filepath.Dir(path), filepath.Base(path)
+	more, err := beside(path, func(name, file string) bool { return setAside(name, file) || cutWrite(name, file) })
+	return append(out, more...), err
+}
+
+// CutWrites are the files that writes of the database at path left which were
+// cut. They lie where it does, also where path is a link.
+func CutWrites(path string) ([]string, error) {
+	at, err := fsx.Resolve(path)
+	if err != nil {
+		return nil, err
+	}
+	return beside(at, cutWrite)
+}
+
+// beside are the files in the folder of path that are of its name, as is says.
+func beside(path string, is func(name, file string) bool) ([]string, error) {
+	dir := filepath.Dir(path)
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return out, err
+		return nil, err
 	}
+	var out []string
 	for _, e := range entries {
-		if e.Type().IsRegular() && (setAside(name, e.Name()) || cutWrite(name, e.Name())) {
+		if e.Type().IsRegular() && is(filepath.Base(path), e.Name()) {
 			out = append(out, filepath.Join(dir, e.Name()))
 		}
 	}

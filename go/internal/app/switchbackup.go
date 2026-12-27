@@ -203,7 +203,7 @@ func (s *switching) clearCutWrites() error {
 			own = append(own, copyPath(settings.FormerCopy(f, form)))
 		}
 	}
-	own = append(own, databasePath, "logs/"+filepath.Base(s.lay.SwitchLog()))
+	own = append(own, "logs/"+filepath.Base(s.lay.SwitchLog()))
 	var patterns []string
 	for _, p := range own {
 		patterns = append(patterns, path.Join(path.Dir(p), "."+path.Base(p)+".tmp-*"))
@@ -211,15 +211,20 @@ func (s *switching) clearCutWrites() error {
 	for _, kind := range []string{"daily", "conversion"} {
 		patterns = append(patterns, "state/backups/"+kind+"-*.db.tmp", "state/backups/"+kind+"-*.db.tmp-*")
 	}
+	left, err := store.CutWrites(s.lay.DB())
+	if err != nil {
+		return err
+	}
 	for _, p := range patterns {
-		left, err := filepath.Glob(s.place(p))
+		more, err := filepath.Glob(s.place(p))
 		if err != nil {
 			return err
 		}
-		for _, f := range left {
-			if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
+		left = append(left, more...)
+	}
+	for _, f := range left {
+		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
 	}
 	return nil
