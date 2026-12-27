@@ -97,8 +97,8 @@ func ended(outcome, code string) func(*sw.Journal) {
 	return func(j *sw.Journal) { j.End(outcome, code, "why", time.Date(2027, 3, 2, 14, 11, 0, 0, time.UTC)) }
 }
 
-// The journal of a switch decides what is said of it; where it says nothing,
-// the warden is asked. A nestbox of 0.4.0 reads the version from the first two
+// A switch under way comes first, by its journal or else by the warden, and
+// then the last one that failed. A nestbox of 0.4.0 reads the version from the first two
 // words of each form.
 func TestVersionTellsOfTheSwitchInItsJournal(t *testing.T) {
 	t.Parallel()
@@ -119,9 +119,9 @@ func TestVersionTellsOfTheSwitchInItsJournal(t *testing.T) {
 		"handed on, not taken":   {func(j *sw.Journal) { j.Stage = sw.StageBackup }, "nestbox 0.4.1 (switching to 0.5.0: backup" + undriven + ")", "0.5.0"},
 		"its driver is gone":     {func(j *sw.Journal) { j.Driver = &sw.Driver{PID: 813, Run: "a"} }, "nestbox 0.4.1 (switching to 0.5.0: convert" + undriven + ")", "0.5.0"},
 		"at its check":           {driven(sw.StageCheck), asked, "0.4.2"},
-		"it returned":            {ended(sw.OutcomeReturned, sw.CodeNoSpace), "nestbox 0.4.1 (the switch to 0.5.0 failed: convert, no_space)", "0.4.2"},
-		"it was refused":         {ended(sw.OutcomeFailed, sw.CodeFileRefused), "nestbox 0.4.1 (the switch to 0.5.0 failed: convert, file_refused)", "0.4.2"},
-		"it returned, no code":   {ended(sw.OutcomeReturned, ""), "nestbox 0.4.1 (the switch to 0.5.0 failed: convert)", "0.4.2"},
+		"it returned":            {ended(sw.OutcomeReturned, sw.CodeNoSpace), asked, "0.4.2"},
+		"it was refused":         {ended(sw.OutcomeFailed, sw.CodeFileRefused), asked, "0.4.2"},
+		"it returned, no code":   {ended(sw.OutcomeReturned, ""), asked, "0.4.2"},
 		"it was cancelled":       {ended(sw.OutcomeFailed, sw.CodeCancelled), asked, "0.4.2"},
 		"it is done":             {ended(sw.OutcomeDone, ""), asked, "0.4.2"},
 		"from another version":   {func(j *sw.Journal) { j.From = "0.4.0"; ended(sw.OutcomeReturned, sw.CodeCutOff)(j) }, asked, "0.4.2"},
@@ -145,16 +145,37 @@ func TestVersionTellsOfTheSwitchInItsJournal(t *testing.T) {
 	}
 }
 
-// A warden that does not answer is not waited for where the journal says what
-// there is to say.
+// Where the warden names no switch, or does not answer, the last one that failed
+// is told.
+func TestVersionTellsOfTheLastSwitchThatFailed(t *testing.T) {
+	t.Parallel()
+	for want, journal := range map[string]func(*sw.Journal){
+		"convert, no_space":     ended(sw.OutcomeReturned, sw.CodeNoSpace),
+		"convert, file_refused": ended(sw.OutcomeFailed, sw.CodeFileRefused),
+		"convert":               ended(sw.OutcomeReturned, ""),
+	} {
+		for name, warden := range map[string]updateClient{"no switch": `{"switching_to":"","switching_done_at":""}`, "no warden": ""} {
+			out := versionOn(t, warden, journal)
+			if out != "nestbox 0.4.1 (the switch to 0.5.0 failed: "+want+")\n" {
+				t.Errorf("%s, %s: %q", name, want, out)
+			}
+			if w := strings.Fields(out); len(w) < 2 || w[0] != "nestbox" || w[1] != "0.4.1" {
+				t.Errorf("0.4.0 does not read the version from %q", out)
+			}
+			if js := versionOn(t, warden, journal, "--json"); !strings.Contains(js, `"switching_to":"","switching_done_at":""`) {
+				t.Errorf("%s, as JSON: %q", name, js)
+			}
+		}
+	}
+}
+
+// A warden that does not answer is not waited for where the journal has a
+// switch that is under way.
 func TestVersionAsksNoWardenWhereTheJournalSaysIt(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		journal func(*sw.Journal)
-		args    []string
-	}{{nil, nil}, {nil, []string{"--json"}}, {ended(sw.OutcomeReturned, sw.CodeConvertFailed), nil}} {
-		if out := versionOn(t, askedClient{t}, c.journal, c.args...); !strings.Contains(out, "0.5.0") {
-			t.Errorf("%v: %q", c.args, out)
+	for _, args := range [][]string{nil, {"--json"}} {
+		if out := versionOn(t, askedClient{t}, nil, args...); !strings.Contains(out, "0.5.0") {
+			t.Errorf("%v: %q", args, out)
 		}
 	}
 }
