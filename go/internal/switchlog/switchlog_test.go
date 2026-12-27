@@ -553,6 +553,34 @@ func TestTheWriteAheadLogOfADatabaseThatIsALinkGoes(t *testing.T) {
 	}
 }
 
+// Where the set says that there was no database, a link made since goes alone:
+// the database that it leads to is not the set's, and its log stays with it.
+func TestWhatALinkMadeSinceLeadsToStays(t *testing.T) {
+	t.Parallel()
+	lay, name := aSet(t)
+	dir := lay.BackupSet(name)
+	put(t, filepath.Join(dir, "files/state/nestbox.db-wal"), "old log")
+	if err := WriteList(dir, &List{ID: name, Files: []File{{Path: "state/nestbox.db-wal", Stored: "files/state/nestbox.db-wal", Mode: "0600"}},
+		Absent: []string{"state/nestbox.db"}}); err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(t.TempDir(), "elsewhere.db")
+	put(t, to, "another")
+	put(t, to+"-wal", "its log")
+	if err := errors.Join(os.Remove(lay.DB()), os.Symlink(to, lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, name); err != nil {
+		t.Fatal(err)
+	}
+	if text(t, to) != "another" || text(t, to+"-wal") != "its log" {
+		t.Errorf("where the link led: %q, its log %q", text(t, to), text(t, to+"-wal"))
+	}
+	if _, err := os.Lstat(lay.DB()); err == nil || text(t, lay.DB()+"-wal") != "old log" {
+		t.Errorf("the link: %v, the log %q", err, text(t, lay.DB()+"-wal"))
+	}
+}
+
 // What is left of a set that was put back, or never finished, and cannot be
 // deleted, does not count as data that is not put back.
 func TestALeftoverThatCannotBeDeletedIsNoFailure(t *testing.T) {

@@ -301,7 +301,13 @@ func Place(lay layout.Layout, path string) string {
 }
 
 func (l *List) putBack(lay layout.Layout, dir string) error {
+	inPlace := func(p string) string { return filepath.Join(lay.Data, filepath.FromSlash(p)) }
 	place := func(p string) string { return Place(lay, p) }
+	if slices.ContainsFunc(l.Absent, func(p string) bool { return inPlace(p) == lay.DB() }) {
+		// There was no database: a link in its place is from after the copy was
+		// made, and only the link goes, with nothing of what it leads to.
+		place = inPlace
+	}
 	stored := func(f File) string { return filepath.Join(dir, filepath.FromSlash(f.Stored)) }
 	left := map[string]bool{} // the places whose copy is still in the set
 	database := false
