@@ -302,8 +302,8 @@ var commands = []decl.Command{
 			"before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.\n\n" +
 			"Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update " +
 			"on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An " +
-			"update that fails before the switch is told by the command and by `nestbox update`; an event is recorded only where the " +
-			"release or the switch was refused. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under " +
+			"update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a " +
+			"new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under " +
 			"way, `install` is refused with exit code 1, and `autostart on`, `autostart off`, `plugin full`, `plugin off` and the " +
 			"commands that change extensions with exit code 4; `uninstall` waits for its end.\n\n" +
 			"As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the " +
