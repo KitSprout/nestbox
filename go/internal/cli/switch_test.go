@@ -240,9 +240,11 @@ func TestACommandWaitsForTheJobThatStandsBeforeItAndSaysForWhat(t *testing.T) {
 
 func TestASwitchLeftBehindInItsCheckIsNoneUnderWay(t *testing.T) {
 	t.Parallel()
-	lay := hostSwitching(t, switchlog.StageCheck, func(j *switchlog.Journal) { j.Driver = &switchlog.Driver{} })
-	if res := runOn(t, lay, downClient{}, "changes"); !strings.Contains(res.err, "warden is not running") {
-		t.Errorf("%+v", res)
+	for _, by := range []*switchlog.Driver{{}, nil} {
+		lay := hostSwitching(t, switchlog.StageCheck, func(j *switchlog.Journal) { j.Driver = by })
+		if res := runOn(t, lay, downClient{}, "changes"); !strings.Contains(res.err, "warden is not running") {
+			t.Errorf("driven by %+v: %+v", by, res)
+		}
 	}
 	checking := hostSwitching(t, switchlog.StageCheck, nil)
 	if res := runOn(t, checking, downClient{}, "changes"); !strings.Contains(res.err, "nestbox is updating to 0.5.0 (check)") {
@@ -320,7 +322,7 @@ func TestACommandSaysWhatToDoWhereNothingDrivesTheSwitch(t *testing.T) {
 		"it is driven":        {switchlog.StageConvert, driver(), "(convert)\n"},
 		"its driver is gone":  {switchlog.StageConvert, &switchlog.Driver{PID: os.Getpid(), Run: "another start"}, settle},
 		"nobody has taken it": {switchlog.StageConvert, nil, settle},
-		"it is only checked":  {switchlog.StageCheck, nil, "(check)\n"},
+		"it is only checked":  {switchlog.StageCheck, driver(), "(check)\n"},
 	} {
 		lay := hostSwitching(t, c.stage, func(j *switchlog.Journal) { j.Driver = c.by })
 		if res := runOn(t, lay, downClient{}, "changes"); res.code != api.ExitWardenDown || res.err != "error: nestbox is updating to 0.5.0 "+c.want {

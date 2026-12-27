@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
@@ -667,17 +668,45 @@ func TestNothingStandsInTheDatabaseWhenTheSwitchIsSent(t *testing.T) {
 	}
 }
 
+// What still drives a switch, or did, decides: one that is past its check is not
+// written over, and where nothing drives it the refusal says what settles it.
+// One left at its check had changed nothing.
 func TestAnotherSwitchUnderWayIsNotOverwritten(t *testing.T) {
 	t.Parallel()
-	e := convertEnv(t, setup{}, toOne())
-	other := &switchlog.Journal{ID: "sw-other", Caller: switchlog.CallerInstall, Kind: switchlog.KindConversion, From: "1.0.0", To: "1.5.0", Stage: switchlog.StageConvert}
-	coretest.PlantJournal(t, e.Layout, other)
-	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); p.Code != switchlog.CodeRunning || p.Error != "Another switch, to nestbox 1.5.0, is under way (convert)." || p.Begun {
-		t.Errorf("%+v", p)
-	}
-	if j := e.journal(); j.ID != "sw-other" || j.Result != nil || len(e.upgrades(ipc.TypeSwitch)) != 0 {
-		t.Errorf("journal %+v", j)
+	self := switchlog.Self(proc.System())
+	runs, gone := &self, &switchlog.Driver{PID: self.PID, Run: "another start"}
+	const undriven = ", and nothing drives it: run 'nestbox install' to settle it"
+	for name, c := range map[string]struct {
+		stage  string
+		driver *switchlog.Driver
+		want   string // how the refusal ends; "" where the update goes on
+	}{
+		"converting":                     {switchlog.StageConvert, runs, "(convert)."},
+		"converting, its driver gone":    {switchlog.StageConvert, gone, "(convert)" + undriven + "."},
+		"handed on":                      {switchlog.StageBackup, nil, "(backup)" + undriven + "."},
+		"at its check":                   {switchlog.StageCheck, runs, "(check)."},
+		"fetching":                       {switchlog.StageFetch, runs, "(fetch)."},
+		"at its check, its driver gone":  {switchlog.StageCheck, gone, ""},
+		"at its check, without a driver": {switchlog.StageCheck, nil, ""},
+		"fetching, its driver gone":      {switchlog.StageFetch, gone, ""},
+	} {
+		e := convertEnv(t, setup{}, toOne())
+		coretest.PlantJournal(t, e.Layout, &switchlog.Journal{ID: "sw-other", Caller: switchlog.CallerInstall, Kind: switchlog.KindConversion,
+			From: "1.0.0", To: "1.5.0", Stage: c.stage, Driver: c.driver})
+		e.updateRun(coredecl.UpdateArgs{})
+		p, j, sent := e.progress(), e.journal(), len(e.upgrades(ipc.TypeSwitch))
+		if c.want == "" {
+			if p.Outcome != outcomeStarted || j.ID == "sw-other" || j.To != "1.1.0" || j.Stage != switchlog.StageBackup || j.Driver != nil || sent != 1 {
+				t.Errorf("%s: %+v, journal %+v", name, p, j)
+			}
+			continue
+		}
+		if p.Code != switchlog.CodeRunning || p.Error != "Another switch, to nestbox 1.5.0, is under way "+c.want || p.Begun {
+			t.Errorf("%s: %+v", name, p)
+		}
+		if j.ID != "sw-other" || j.Result != nil || sent != 0 {
+			t.Errorf("%s: journal %+v", name, j)
+		}
 	}
 }
 

@@ -383,20 +383,26 @@ func (j *Journal) DrivenBy(p proc.Proc, self Driver) Holder {
 	return Running
 }
 
+// Stands says whether j is under way and in the way of what it excludes: of
+// another switch, and of the warden's answers. One that has not come further than
+// its check changed nothing, and nobody goes on with it once its driver is gone,
+// so it stands only while that runs.
+func (j *Journal) Stands() bool { return j.Begun() || j.UnderWay() && j.driven() }
+
+// driven says whether a process that still runs drives j.
+func (j *Journal) driven() bool {
+	p := proc.System()
+	by := j.DrivenBy(p, Self(p))
+	return by == Own || by == Running
+}
+
 // Current reads the journal at path for a process that finds no warden: the
-// switch under way, nil where there is none, where the journal cannot be read,
-// and for one that was left behind while it was being checked, which changed
-// nothing and with which nobody goes on.
+// switch that stands there, nil where none does and where the journal cannot be
+// read.
 func Current(path string) *Journal {
 	j, err := Read(path)
-	if err != nil || !j.UnderWay() {
+	if err != nil || !j.Stands() {
 		return nil
-	}
-	if !j.Changed() {
-		p := proc.System()
-		if j.DrivenBy(p, Self(p)) == Gone {
-			return nil
-		}
 	}
 	return j
 }
@@ -404,24 +410,20 @@ func Current(path string) *Journal {
 // Undriven says whether j may have changed something of the host and no process
 // drives it any more, or none has taken it: it waits for the next keeper or
 // install.
-func (j *Journal) Undriven() bool {
-	if !j.Begun() {
-		return false
-	}
-	p := proc.System()
-	by := j.DrivenBy(p, Self(p))
-	return by == HandedOn || by == Gone
-}
+func (j *Journal) Undriven() bool { return j.Begun() && !j.driven() }
 
 // Updating is what a command says that finds no warden, or may not write what
 // nestbox stores, because of the switch j; where nothing drives it, also what
 // to do.
-func (j *Journal) Updating() string {
-	s := api.Updating(j.To, j.Stage)
-	if j.Undriven() {
-		s += ", and nothing drives it: run 'nestbox install' to settle it"
+func (j *Journal) Updating() string { return api.Updating(j.To, j.Stage) + j.ToSettle() }
+
+// ToSettle goes on after the name of the switch j with what to do where nothing
+// drives it; "" where a process does.
+func (j *Journal) ToSettle() string {
+	if !j.Undriven() {
+		return ""
 	}
-	return s
+	return ", and nothing drives it: run 'nestbox install' to settle it"
 }
 
 // Away says why no warden answers, as far as the journal at path tells: the

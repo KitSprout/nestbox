@@ -453,7 +453,7 @@ func (m *Module) otherSwitch() bool {
 	if j == nil {
 		return false
 	}
-	m.fail(switchlog.CodeRunning, "Another switch, to nestbox %s, is under way (%s).", j.To, j.Stage)
+	m.fail(switchlog.CodeRunning, "Another switch, to nestbox %s, is under way (%s)%s.", j.To, j.Stage, j.ToSettle())
 	return true
 }
 
