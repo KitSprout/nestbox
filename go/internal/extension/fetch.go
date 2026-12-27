@@ -34,7 +34,8 @@ type Fetched struct {
 	tmp     string
 }
 
-// Discard removes what was fetched and is not placed.
+// Discard removes what was fetched and is not placed, and what Place kept. Who
+// fetches calls it once the step is done.
 func (f Fetched) Discard() { _ = os.RemoveAll(f.tmp) }
 
 // Git runs the git program for fetching; env is the user's environment, so
@@ -108,21 +109,34 @@ func (g Git) Fetch(ctx context.Context, lay layout.Layout, address, version stri
 	return f, nil
 }
 
-// Place makes what was fetched the code of version of the extension name,
-// replacing a folder of that version left from before.
+// Place makes what was fetched the code of version of the extension name. A
+// folder of that version from before, to which --back can go, is kept until
+// Discard, for Unplace.
 func (f Fetched) Place(lay layout.Layout, name string) error {
 	to := lay.ExtensionVersion(name, f.Version)
 	if err := fsx.EnsureDir(filepath.Dir(to)); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(to); err != nil {
+	if err := renameIfThere(to, f.before()); err != nil {
 		return err
 	}
 	if err := os.Rename(f.Dir, to); err != nil {
-		return err
+		return errors.Join(err, renameIfThere(f.before(), to))
 	}
-	f.Discard()
+	if _, err := os.Lstat(f.before()); errors.Is(err, os.ErrNotExist) {
+		f.Discard() // nothing is kept
+	}
 	return nil
+}
+
+// before is where the folder is kept whose place the fetched one took.
+func (f Fetched) before() string { return filepath.Join(filepath.Dir(f.Dir), "before") }
+
+// Unplace takes back what Place did, for a step that did not come to its end.
+func (f Fetched) Unplace(lay layout.Layout, name string) {
+	to := lay.ExtensionVersion(name, f.Version)
+	_ = os.RemoveAll(to)
+	_ = renameIfThere(f.before(), to)
 }
 
 // run runs git and gives its output; the error holds the last line it

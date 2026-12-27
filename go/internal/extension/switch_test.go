@@ -122,3 +122,52 @@ func TestNoStepWritesARecordOnceASwitchSavesTheData(t *testing.T) {
 		t.Errorf("the new version was left: %v", err)
 	}
 }
+
+// An extension that was taken back has the later version as its previous one. An
+// update to it that does not come to its end leaves that folder as it was, so
+// that --back still goes there.
+func TestAnUpdateThatEndsEarlyLeavesThePreviousVersion(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		environment bool // the version has one, whose preparation fails
+		before      func(t *testing.T, lay layout.Layout) error
+	}{
+		"a switch begins": {before: func(t *testing.T, lay layout.Layout) error { converting(t, lay); return nil }},
+		"its service does not stop": {before: func(*testing.T, layout.Layout) error {
+			return errors.New("it runs on")
+		}},
+		"it is not prepared": {environment: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+			m, err := manifest.Parse([]byte(extdir.WithEnv(`[{"name": "plain", "setup": ["false"]}]`)), "0.3.0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !c.environment {
+				m.Environment = nil
+			}
+			rec := Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0", Previous: "1.1.0"}
+			if err := Save(lay, "notes", rec); err != nil {
+				t.Fatal(err)
+			}
+			prepared := filepath.Join(lay.ExtensionVersion("notes", "1.1.0"), "prepared")
+			code := filepath.Join(t.TempDir(), "code")
+			if err := errors.Join(os.MkdirAll(filepath.Dir(prepared), 0o700), os.WriteFile(prepared, []byte("before"), 0o600), os.MkdirAll(code, 0o700)); err != nil {
+				t.Fatal(err)
+			}
+			s := Steps{Lay: lay, Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{}}
+			if c.before != nil {
+				s.BeforeData = func(string) error { return c.before(t, lay) }
+			}
+			if err := s.Update("notes", rec, m, "1.0.0", &Fetched{Version: "1.1.0", Dir: code}); err == nil {
+				t.Fatal("the update was done")
+			}
+			if b, err := os.ReadFile(prepared); string(b) != "before" {
+				t.Errorf("the version to go back to: %v", err)
+			}
+		})
+	}
+}

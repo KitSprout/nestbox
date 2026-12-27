@@ -81,14 +81,14 @@ type notBegun struct{ error }
 
 func (e notBegun) Unwrap() error { return e.error }
 
-// unplace removes the code that was placed as version of the extension name when
-// the step that would have written its record was not begun, for a switch of
+// unplace takes back that the code was placed as version of the extension name
+// when the step that would have written its record was not begun, for a switch of
 // versions or another command; for any other error err it does nothing. The code
 // is no part of the data that goes back.
 func (s Steps) unplace(name string, f *Fetched, err error) {
 	var n notBegun
 	if f != nil && errors.As(err, &n) {
-		_ = os.RemoveAll(s.Lay.ExtensionVersion(name, f.Version))
+		f.Unplace(s.Lay, name)
 	}
 }
 
@@ -163,14 +163,14 @@ func (s Steps) Update(name string, rec Record, m *manifest.Manifest, from string
 		}
 		at := s.Lay.ExtensionVersion(name, f.Version)
 		if env, err = s.prepare(name, m, at); err != nil {
-			_ = os.RemoveAll(at)
+			f.Unplace(s.Lay, name)
 			return err
 		}
 	}
 	if s.BeforeData != nil {
 		if err := s.BeforeData(name); err != nil {
 			if f != nil {
-				_ = os.RemoveAll(s.Lay.ExtensionVersion(name, f.Version))
+				f.Unplace(s.Lay, name)
 			}
 			return err
 		}
