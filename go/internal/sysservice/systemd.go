@@ -83,6 +83,13 @@ func (s *systemd) install(ctx context.Context, spec Spec) error {
 	return nil
 }
 
+func (s *systemd) start(ctx context.Context) error {
+	if out, err := s.ctl(ctx, "start", s.unit()); err != nil {
+		return fmt.Errorf("systemctl --user start %s: %v: %s", s.unit(), err, outText(out))
+	}
+	return nil
+}
+
 // running reports whether the unit is both enabled and active.
 func (s *systemd) running(ctx context.Context) (bool, error) {
 	for _, q := range []string{"is-enabled", "is-active"} {

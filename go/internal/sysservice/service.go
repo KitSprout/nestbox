@@ -50,6 +50,9 @@ const (
 // manager handled here.
 var ErrUnsupported = errors.New("system service: no start at boot is built for this installation")
 
+// ErrNotDefined is returned for a start of a service that has no definition.
+var ErrNotDefined = errors.New("the system service has no definition")
+
 // Environment is the installation this process runs in, read from its
 // platform, its environment and the files that mark Unraid.
 func Environment() (layout.Env, error) {
@@ -68,6 +71,9 @@ type Service interface {
 	// at every boot. Calling it again rewrites the definition and keeps the
 	// service loaded.
 	Install(ctx context.Context, spec Spec) error
+	// Start starts the service by the definition that is there, unchanged;
+	// ErrNotDefined when there is none. One that runs goes on.
+	Start(ctx context.Context) error
 	// Remove unloads the service and deletes its definition. It may return
 	// while the keeper still stops its services; Running reports the
 	// service until the manager has let it go.
@@ -190,6 +196,8 @@ type File struct {
 type backend interface {
 	files(spec Spec) []File
 	install(ctx context.Context, spec Spec) error
+	// start starts the service by its definition, which is there.
+	start(ctx context.Context) error
 	remove(ctx context.Context) error
 	running(ctx context.Context) (bool, error)
 	restart(ctx context.Context) error
@@ -275,6 +283,16 @@ func (m *Manager) Install(ctx context.Context, spec Spec) error { return m.b.ins
 func (m *Manager) Remove(ctx context.Context) error             { return m.b.remove(ctx) }
 func (m *Manager) Running(ctx context.Context) (bool, error)    { return m.b.running(ctx) }
 func (m *Manager) Restart(ctx context.Context) error            { return m.b.restart(ctx) }
+
+// Start starts the service by the definition that is there.
+func (m *Manager) Start(ctx context.Context) error {
+	if _, file := m.b.definition(); file != "" {
+		if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: %s is not there", ErrNotDefined, file)
+		}
+	}
+	return m.b.start(ctx)
+}
 
 // RestartApart restarts the system service from a process inside it, such as
 // a command in one of its sessions: the request is made so that the restart,
