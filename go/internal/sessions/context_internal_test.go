@@ -120,3 +120,19 @@ func TestAContextPercentIsRoundedOnceAndShownAsComputed(t *testing.T) {
 		t.Errorf("tool text:\n%s", text)
 	}
 }
+
+func TestTheFirstWordsOfAMessageAreCutAtAWordWithinTheLimit(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"short":                                       "short",
+		"  spaced   out\nwords ":                      "spaced out words",
+		"abcdefghij abcdefghij abcdefghij abc":        "abcdefghij abcdefghij abcdefghij abc",
+		"abcdefghij abcdefghij abcdefghij abcdefghij": "abcdefghij abcdefghij abcdefghij",
+	}
+	cases[strings.Repeat("\u00e9", 45)] = strings.Repeat("\u00e9", 40) // counted in characters, not bytes
+	for in, want := range cases {
+		if got := firstWords(in, titleFirstWords); got != want {
+			t.Errorf("firstWords(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

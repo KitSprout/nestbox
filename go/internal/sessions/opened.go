@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"nestbox/internal/sessions/activity"
 	"strconv"
 	"strings"
 
@@ -71,7 +72,7 @@ func (m *Module) listOpened(call *core.Call) {
 		if cv == nil {
 			cv = &session{id: id, created: now}
 		}
-		cv.folder, cv.kind, cv.state, cv.tr.Activity = folder, kindHand, stateActive, Idle
+		cv.folder, cv.kind, cv.state, cv.tr.Activity = folder, kindHand, stateActive, activity.Idle
 		if id != byProcess {
 			cv.localID = id
 		}

@@ -1,9 +1,9 @@
-package sessions
-
-// The rules that turn a session's hook signals into what it is doing. A
-// session is busy while it is in a turn, waiting for the user's answer, or
-// has background work; the rules that need more than the signals (the
-// process gone, no signals at all, a warden restart) are the module's.
+// Package activity holds the rules that turn a session's hook signals into
+// what it is doing. A session is busy while it is in a turn, waiting for the
+// user's answer, or has background work; the rules that need more than the
+// signals (the process gone, no signals at all, a warden restart) are those of
+// the module sessions.
+package activity
 
 import (
 	"encoding/json"
@@ -24,10 +24,10 @@ const (
 	Unknown    = "unknown"    // not yet judged after a warden start
 )
 
-// busyActivity tells whether an activity is work in progress (a turn, a
+// BusyActivity tells whether an activity is work in progress (a turn, a
 // wait for the user's answer, background work; an open session waiting
 // for input is not).
-func busyActivity(activity string) bool {
+func BusyActivity(activity string) bool {
 	return activity == Turn || activity == Waiting || activity == Background
 }
 
@@ -40,8 +40,8 @@ type task struct {
 	At      time.Time `json:"at"`
 }
 
-// track is what the module keeps of one session's activity.
-type track struct {
+// Track is what the module keeps of one session's activity.
+type Track struct {
 	Activity     string
 	Since        time.Time       // when Activity last changed
 	LastSignal   string          // the newest hook signal taken, by its hook's start
@@ -63,7 +63,7 @@ type track struct {
 	// Context is the latest context size read from the transcript; the
 	// read was made for the turn that began at ContextFor, so a turn's end
 	// is read once.
-	Context    *contextRecord
+	Context    *ContextRecord
 	ContextFor time.Time
 	// ActivityAt is the hook start of the newest signal that decides the
 	// activity (changing it or not): an older one of that kind no longer
@@ -100,12 +100,12 @@ type track struct {
 // How far nestbox's own question is.
 const (
 	boxAsked    = "asked"    // its line started a turn; no box yet
-	boxShown    = "shown"    // the box stands
-	boxAnswered = "answered" // just answered: an empty prompt that follows is Claude Code's
+	BoxShown    = "shown"    // the box stands
+	BoxAnswered = "answered" // just answered: an empty prompt that follows is Claude Code's
 )
 
 // Running lists the ids of the background work that runs, sorted.
-func (s track) Running() []string {
+func (s Track) Running() []string {
 	var out []string
 	for id, t := range s.Tasks {
 		if t.Running {
@@ -124,8 +124,8 @@ type bgTask struct {
 	Status string `json:"status"`
 }
 
-// hookSignal is one hook signal as activity reads it.
-type hookSignal struct {
+// HookSignal is one hook signal as activity reads it.
+type HookSignal struct {
 	Event            string
 	At               time.Time // when its hook started
 	Source           string    // SessionStart's source
@@ -145,10 +145,10 @@ type hookSignal struct {
 	Listed bool
 }
 
-// readSignal reads the fields of a hook's input that activity uses. A field
+// ReadSignal reads the fields of a hook's input that activity uses. A field
 // of another type, or an input that is not a JSON object, is left empty.
-func readSignal(event string, at time.Time, input json.RawMessage) hookSignal {
-	s := hookSignal{Event: event, At: at}
+func ReadSignal(event string, at time.Time, input json.RawMessage) HookSignal {
+	s := HookSignal{Event: event, At: at}
 	var f struct {
 		Source           any             `json:"source"`
 		Reason           any             `json:"reason"`
@@ -205,7 +205,7 @@ var waitingNotifications = map[string]bool{"permission_prompt": true, "elicitati
 // user's answer: the turn goes on.
 var waitEndNotifications = map[string]bool{"elicitation_complete": true, "elicitation_response": true}
 
-// apply applies one signal of the session (the busy-and-idle signal table) and
+// Apply applies one signal of the session (the busy-and-idle signal table) and
 // returns the session after it; s is not changed.
 //
 //   - SessionStart: registered, idle (startup, resume, clear), but waiting
@@ -220,7 +220,7 @@ var waitEndNotifications = map[string]bool{"elicitation_complete": true, "elicit
 //     goes on; idle_prompt: the turn is over, but
 //     not a wait for an answer (it counts as in progress however long
 //     it waits; an interrupted wait ends
-//     by the transcript copy, endTurn); other types are only a signal.
+//     by the transcript copy, EndTurn); other types are only a signal.
 //   - Stop, StopFailure and Interrupt: the turn is over (StopFailure is idle;
 //     with background work counted it is background, as after Stop).
 //   - SubagentStart: background work (its input does not say whether it
@@ -243,7 +243,7 @@ var waitEndNotifications = map[string]bool{"elicitation_complete": true, "elicit
 // taken restarts the turn timeout's clock (LastSignalAt, the newest of any
 // kind). A session not in a turn is background exactly while some
 // work runs, idle otherwise.
-func apply(s track, sig hookSignal, now time.Time) track {
+func Apply(s Track, sig HookSignal, now time.Time) Track {
 	at := sig.At
 	if at.IsZero() {
 		at = now
@@ -279,7 +279,7 @@ func apply(s track, sig hookSignal, now time.Time) track {
 		switch sig.Event {
 		case "SessionStart":
 			switch {
-			case s.Box == boxShown:
+			case s.Box == BoxShown:
 				s.set(Waiting, at)
 			case sig.Source != "compact":
 				s.set(Idle, at)
@@ -321,7 +321,7 @@ func apply(s track, sig hookSignal, now time.Time) track {
 // session waited for: a question's end, or the next signal of the turn after a
 // permission prompt. The tool call of a question is not: it runs again just
 // before the answer when the service was restarted meanwhile.
-func (s track) answers(sig hookSignal) bool {
+func (s Track) answers(sig HookSignal) bool {
 	switch sig.Event {
 	case "PostToolUse":
 		return true
@@ -339,7 +339,7 @@ func (s track) answers(sig hookSignal) bool {
 // box follows nestbox's own question: its line starts it in a session that is
 // not in a turn, the box shows it, and the first answer, the turn's end or a
 // prompt ends it.
-func (s *track) box(sig hookSignal) {
+func (s *Track) box(sig HookSignal) {
 	switch sig.Event {
 	case "UserPromptSubmit":
 		_, own := question.ID(sig.Prompt)
@@ -348,11 +348,11 @@ func (s *track) box(sig hookSignal) {
 		}
 	case "PreToolUse", "Notification":
 		if s.Box == boxAsked && (sig.ToolName == question.Tool || sig.NotificationType == "permission_prompt") {
-			s.Box = boxShown
+			s.Box = BoxShown
 		}
 	case "PostToolUse":
 		if s.Box != "" {
-			s.Box = boxAnswered
+			s.Box = BoxAnswered
 		}
 	case "SessionStart":
 		if sig.Source != "resume" {
@@ -364,28 +364,28 @@ func (s *track) box(sig hookSignal) {
 	}
 }
 
-// boxStands tells whether the session waits for the answer to nestbox's own
+// BoxStands tells whether the session waits for the answer to nestbox's own
 // question and nothing else: it holds up no restart and no update.
-func (s track) boxStands() bool { return s.Box == boxShown && s.Activity == Waiting }
+func (s Track) BoxStands() bool { return s.Box == BoxShown && s.Activity == Waiting }
 
-// prompted is when the newest prompt came that is not nestbox's own line.
-func (s track) prompted() time.Time {
+// Prompted is when the newest prompt came that is not nestbox's own line.
+func (s Track) Prompted() time.Time {
 	if s.HeardAt.IsZero() && !s.PromptAt.Equal(s.LineAt) {
 		return s.PromptAt
 	}
 	return s.HeardAt
 }
 
-// signalTime is when a signal's hook started, else fallback.
-func signalTime(sig hookSignal, fallback time.Time) time.Time {
+// SignalTime is when a signal's hook started, else fallback.
+func SignalTime(sig HookSignal, fallback time.Time) time.Time {
 	if sig.At.IsZero() {
 		return fallback
 	}
 	return sig.At
 }
 
-// countTurn counts a prompt the user sent at at.
-func (s *track) countTurn(at time.Time) {
+// CountTurn counts a prompt the user sent at at.
+func (s *Track) CountTurn(at time.Time) {
 	s.Turns++
 	if s.FirstTurnAt.IsZero() {
 		s.FirstTurnAt = at
@@ -393,9 +393,9 @@ func (s *track) countTurn(at time.Time) {
 }
 
 // decides tells whether sig is one of the signals that decide the activity
-// (apply): a turn's start or tool call, a wait, its end. idle_prompt does not
-// decide a wait (apply).
-func (s track) decides(sig hookSignal) bool {
+// (Apply): a turn's start or tool call, a wait, its end. idle_prompt does not
+// decide a wait (Apply).
+func (s Track) decides(sig HookSignal) bool {
 	switch sig.Event {
 	case "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "StopFailure", "Interrupt":
 		return true
@@ -411,7 +411,7 @@ func (s track) decides(sig hookSignal) bool {
 }
 
 // tasksFrom applies what sig says of background work at its time at.
-func (s *track) tasksFrom(sig hookSignal, at time.Time) {
+func (s *Track) tasksFrom(sig HookSignal, at time.Time) {
 	mark := func(id string, running bool) {
 		if id == "" {
 			return
@@ -467,7 +467,7 @@ func runs(status string) bool {
 }
 
 // set makes the activity a at time at (Since moves only when it changes).
-func (s *track) set(a string, at time.Time) {
+func (s *Track) set(a string, at time.Time) {
 	if s.Activity != a {
 		s.Activity, s.Since = a, at
 	}
@@ -475,7 +475,7 @@ func (s *track) set(a string, at time.Time) {
 
 // settle keeps a session that is not in a turn background exactly
 // while work runs. Since never moves back.
-func (s *track) settle(at time.Time) {
+func (s *Track) settle(at time.Time) {
 	if at.Before(s.Since) {
 		at = s.Since
 	}
@@ -488,7 +488,7 @@ func (s *track) settle(at time.Time) {
 }
 
 // prune forgets the oldest ended tasks beyond maxEnded.
-func (s *track) prune() {
+func (s *Track) prune() {
 	var ended []string
 	for id, t := range s.Tasks {
 		if !t.Running {
@@ -504,13 +504,13 @@ func (s *track) prune() {
 	}
 }
 
-// timedOut tells whether the turn timeout ends the session's turn or
+// TimedOut tells whether the turn timeout ends the session's turn or
 // background work: only a turn or background work, and only when its
 // last hook signal of any kind, tool calls included, is turnTimeout old
 // or older. Never a turn waiting for an answer: that one stays busy
 // until its process ends or a signal comes. A zero turnTimeout ends
 // nothing.
-func timedOut(s track, now time.Time, turnTimeout time.Duration) bool {
+func TimedOut(s Track, now time.Time, turnTimeout time.Duration) bool {
 	if turnTimeout <= 0 || (s.Activity != Turn && s.Activity != Background) {
 		return false
 	}
@@ -521,9 +521,9 @@ func timedOut(s track, now time.Time, turnTimeout time.Duration) bool {
 	return !now.Before(last.Add(turnTimeout))
 }
 
-// expire ends what the turn timeout ends at at: the turn and all background
+// Expire ends what the turn timeout ends at at: the turn and all background
 // work.
-func expire(s track, at time.Time) track {
+func Expire(s Track, at time.Time) Track {
 	s.Tasks = maps.Clone(s.Tasks)
 	for id, t := range s.Tasks {
 		if t.Running {
@@ -535,9 +535,9 @@ func expire(s track, at time.Time) track {
 	return s
 }
 
-// endTurn ends a turn or a wait whose end the transcript copy recorded
+// EndTurn ends a turn or a wait whose end the transcript copy recorded
 // (a result record; an interrupted turn or wait fires no hook at all): idle, or background while work runs. Other activities stay.
-func endTurn(s track, at time.Time) track {
+func EndTurn(s Track, at time.Time) Track {
 	if s.Activity == Turn || s.Activity == Waiting {
 		s.set(Idle, at)
 		s.settle(at)
@@ -545,10 +545,20 @@ func endTurn(s track, at time.Time) track {
 	return s
 }
 
-// gone is the session whose process ended: idle, its background
+// Gone is the session whose process ended: idle, its background
 // work gone with it.
-func gone(s track, at time.Time) track {
+func Gone(s Track, at time.Time) Track {
 	s.Tasks = nil
 	s.set(Idle, at)
 	return s
+}
+
+// ContextRecord is the latest context as the session's record keeps it:
+// raw, with no window resolved.
+type ContextRecord struct {
+	Used  int64
+	Model string
+	At    time.Time
+	// TTL is the prompt cache's lifetime last seen in use; 0 unknown.
+	TTL time.Duration `json:",omitempty"`
 }

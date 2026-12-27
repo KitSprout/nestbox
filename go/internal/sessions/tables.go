@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"nestbox/internal/sessions/activity"
 	"time"
 
 	"nestbox/internal/core"
@@ -25,7 +26,7 @@ type session struct {
 	id, localID, address, folder, title, kind, state, transcript string
 	seq                                                          int
 	titled                                                       bool
-	tr                                                           track
+	tr                                                           activity.Track
 	created                                                      time.Time
 	// endedAt is when the session last left active; zero while active.
 	endedAt time.Time
@@ -59,7 +60,7 @@ func scanSession(sc interface{ Scan(...any) error }) (*session, error) {
 	}
 	_ = json.Unmarshal([]byte(tr), &c.tr)
 	if c.tr.Activity == "" {
-		c.tr.Activity = Idle
+		c.tr.Activity = activity.Idle
 	}
 	return &c, nil
 }
@@ -223,7 +224,7 @@ func readTalks(tx *store.Tx, folder string) ([]core.Talk, error) {
 			return nil, err
 		}
 		t := core.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind == kindService,
-			Idle: cv.tr.Activity == Idle, Said: cv.tr.SaidAt, Prompted: cv.tr.prompted(), Started: cv.created, Mode: cv.tr.Mode,
+			Idle: cv.tr.Activity == activity.Idle, Said: cv.tr.SaidAt, Prompted: cv.tr.Prompted(), Started: cv.created, Mode: cv.tr.Mode,
 			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived}
 		if cv.tr.AnsweredAt.After(t.Said) {
 			t.Said = cv.tr.AnsweredAt

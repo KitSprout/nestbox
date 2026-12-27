@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"encoding/json"
+	"nestbox/internal/sessions/activity"
 	"time"
 
 	"nestbox/internal/decl"
@@ -355,5 +356,5 @@ var contextVerbose = []string{"rows.context.window_source", "rows.context.respon
 // activityWords write a session's activity in the sessions table as a
 // person reads it; the JSON keeps the values. An active session with no
 // activity, as while its folder's service is not running, reads "unknown".
-var activityWords = map[string]string{Turn: "working", Waiting: "waiting for you", Background: "background work",
-	stateActive: Unknown}
+var activityWords = map[string]string{activity.Turn: "working", activity.Waiting: "waiting for you", activity.Background: "background work",
+	stateActive: activity.Unknown}

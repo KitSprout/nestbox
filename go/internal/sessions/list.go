@@ -3,6 +3,7 @@ package sessions
 import (
 	"context"
 	"fmt"
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
 	"slices"
 	"strconv"
@@ -37,7 +38,7 @@ func (m *Module) activity(cv *session) string {
 		return ""
 	}
 	if !m.spoolRead || !m.checked {
-		return Unknown
+		return activity.Unknown
 	}
 	return cv.tr.Activity
 }
@@ -143,7 +144,7 @@ type cand struct {
 	e    Entry
 	path string
 	last time.Time
-	rec  *contextRecord
+	rec  *activity.ContextRecord
 	live bool
 	// follow: a live service session whose transcript the hooks named;
 	// its stored title follows the transcript's latest one.
