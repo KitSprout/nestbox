@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // Question is what the choice of the entry's place goes by.
@@ -77,7 +78,7 @@ func Choose(q Question) (Choice, error) {
 	if recorded {
 		if given != "" && !SamePlace(given, rec.Path) {
 			return Choice{}, fmt.Errorf("the entry is already at %s; run 'nestbox uninstall', then 'nestbox install --entry %s', to move it",
-				rec.Path, filepath.Clean(given))
+				rec.Path, textfmt.ShellPath(filepath.Clean(given)))
 		}
 		return Choice{Place: rec}, nil
 	}
@@ -129,7 +130,7 @@ func foundAtDefault(q Question) Place {
 // installedBefore says whether an install already set this host up: a
 // row of the steps that make and use the entry's folder.
 func installedBefore(lay layout.Layout, reader int, steps []string) (bool, error) {
-	db, err := store.OpenReadOnly(lay.DB(), reader)
+	db, err := records(lay, reader)
 	if NoDatabase(err) {
 		return false, nil
 	}

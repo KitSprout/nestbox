@@ -47,21 +47,21 @@ func TestOversizedAndTruncatedFramesAreRefused(t *testing.T) {
 func TestMessageEnvelopeAndRoundTrip(t *testing.T) {
 	exit := 1
 	at := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
-	spec := LaunchSpec{Folder: "web", Exe: "/x/claude", Args: []string{"remote-control"}, Cwd: "/srv/web",
+	spec := LaunchSpec{Service: Folder("web"), Exe: "/x/claude", Args: []string{"remote-control"}, Cwd: "/srv/web",
 		Env: []string{"A=1"}, TTY: true, Restart: DefaultRestart(), StopGrace: Duration(StopGrace)}
 	in := []Message{
 		{Type: TypeHello, ID: "1", Program: "keeper", Version: "1.2.0", Versions: []int{1},
 			KnownGoodWarden: "1.1.0", KeeperTrial: &KeeperTrial{Version: "1.2.0", Attempts: 1}},
-		{Type: TypeSetState, ID: "2", CID: "01JCID", Specs: []LaunchSpec{spec.WithID()}, Disabled: []string{"old"},
-			Holds: []Hold{{Folder: "web", Module: "login", Reason: "login_invalid"}}},
-		{Type: TypeStop, ID: "3", Folder: "web", Mode: StopGraceful},
+		{Type: TypeSetState, ID: "2", CID: "01JCID", Specs: []LaunchSpec{spec.WithID()}, Disabled: []Service{Extension("old")},
+			Holds: []Hold{{Service: Folder("web"), Module: "login", Reason: "login_invalid"}}},
+		{Type: TypeStop, ID: "3", Service: Folder("web"), Mode: StopGraceful},
 		{Type: TypeLogDebug, ID: "4", Debug: []DebugSelector{{Selector: "folder:web", Until: at}}},
 		{Type: TypeUpgradeWarden, ID: "5", Version: "1.3.0", Exe: "/d/versions/nestbox/1.3.0/nestbox"},
-		{Type: TypeServiceState, Service: &ServiceProc{Folder: "web", State: StateExited, PID: 42, ExitCode: &exit}},
+		{Type: TypeServiceState, Proc: &ServiceProc{Service: Folder("web"), State: StateExited, PID: 42, ExitCode: &exit}},
 		{Type: TypePendingRecords, Records: []Record{{At: at, Kind: RecordWardenFileRefused, Detail: "mode 0777"}}},
 		{Type: TypeAck, ID: "3", OK: true},
-		{Type: TypeAck, ID: "9", Error: "unknown folder"},
-		{Type: TypeOutput, ID: "6", Folder: "web", Stdout: []byte("out"), Runs: []OutputRun{{PID: 42, Stdout: 0}}},
+		{Type: TypeAck, ID: "9", Code: CodeUnknownService, Error: "unknown service"},
+		{Type: TypeOutput, ID: "6", Service: Folder("web"), Stdout: []byte("out"), Runs: []OutputRun{{PID: 42, Stdout: 0}}},
 	}
 	var buf bytes.Buffer
 	for _, m := range in {
@@ -90,7 +90,7 @@ func TestEveryMessageCarriesVersionTypeAndID(t *testing.T) {
 	}
 	var env map[string]any
 	_ = json.Unmarshal(b, &env)
-	if env["v"] != float64(1) || env["type"] != "health" || env["id"] != "7" || env["cid"] != "c" {
+	if env["v"] != float64(ProtocolVersion) || env["type"] != "health" || env["id"] != "7" || env["cid"] != "c" {
 		t.Fatalf("envelope %s", b)
 	}
 	if _, err := Encode(Message{ID: "x"}); err == nil {
@@ -99,11 +99,11 @@ func TestEveryMessageCarriesVersionTypeAndID(t *testing.T) {
 }
 
 func TestUnknownFieldsAndTypesAreIgnored(t *testing.T) {
-	m, err := Decode([]byte(`{"v":1,"type":"shiny_new","id":"8","added_later":{"x":1},"folder":"web"}`))
+	m, err := Decode([]byte(`{"v":1,"type":"shiny_new","id":"8","added_later":{"x":1},"kind":"shiny","name":"web"}`))
 	if err != nil {
 		t.Fatalf("Decode = %v", err)
 	}
-	if m.Type != "shiny_new" || m.Folder != "web" || m.ID != "8" {
+	if m.Type != "shiny_new" || m.Service != (Service{Kind: "shiny", Name: "web"}) || m.ID != "8" {
 		t.Fatalf("decoded %+v", m)
 	}
 	if Known(m.Type) || !Known(TypeSetState) {
@@ -118,7 +118,7 @@ func TestUnknownFieldsAndTypesAreIgnored(t *testing.T) {
 }
 
 func TestSpecIDLeavesOutTheStartDelay(t *testing.T) {
-	a := LaunchSpec{Folder: "web", Exe: "/x", Args: []string{"a"}, Restart: DefaultRestart()}
+	a := LaunchSpec{Service: Folder("web"), Exe: "/x", Args: []string{"a"}, Restart: DefaultRestart()}
 	b := a
 	b.StartDelay = Duration(4 * time.Second)
 	b.SpecID = "stale"

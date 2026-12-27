@@ -1,0 +1,8 @@
+2026-12-27T15:59:19.456Z [DEBUG] [bridge:init] Registered, server environmentId=env_fake
+2026-12-27T15:59:19.456Z [DEBUG] [bridge:session] Transcript log: /Users/you/.claude/child-logs/bridge-transcript-cse_fake40158_1798387159456721000.jsonl
+2026-12-27T16:00:24.401Z [DEBUG] [bridge:init] Registered, server environmentId=env_fake
+2026-12-27T16:00:24.405Z [DEBUG] [bridge:session] Transcript log: /Users/you/.claude/child-logs/bridge-transcript-cse_fake51933_1798387224405130000.jsonl
+2026-12-27T16:00:28.389Z [DEBUG] [bridge:shutdown] SIGINT received, shutting down
+2026-12-27T16:00:28.430Z [DEBUG] [bridge:session] sessionId=[REDACTED] interrupted signal=null exit_code=143 pid=51942
+2026-12-27T16:00:28.433Z [DEBUG] [bridge:session] sessionId=[REDACTED] workId=cse_fake51933_1798387224405130000 exited status=interrupted duration=4s
+2026-12-27T16:00:28.437Z [DEBUG] [bridge:shutdown] Skipping archive+deregister to allow resume (env env_fake, spawnMode same-dir)

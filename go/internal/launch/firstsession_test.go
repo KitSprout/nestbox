@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"nestbox/internal/core"
+	"nestbox/internal/ipc"
 )
 
 func keeps(yes *bool) func(*world) { return func(w *world) { w.keeps = yes } }
@@ -71,7 +72,7 @@ func TestAServiceWaitsUntilItIsKnownWhatItsVersionCanDo(t *testing.T) {
 	w := newWorldWith(t, []string{"alpha"}, keeps(nil))
 	specs, _, _ := w.h.Keeper.State()
 	for _, f := range []string{core.EntryFolder, "alpha"} {
-		if _, ok := specs[f]; ok {
+		if _, ok := specs[ipc.Folder(f)]; ok {
 			t.Errorf("%s has a launch spec", f)
 		}
 	}

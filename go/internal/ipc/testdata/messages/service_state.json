@@ -1,0 +1,15 @@
+{
+  "v": 2,
+  "type": "service_state",
+  "service": {
+    "kind": "folder",
+    "name": "notes",
+    "state": "running",
+    "pid": 822,
+    "pgid": 822,
+    "start": "2027-03-02T14:10:07Z",
+    "restarts": 0,
+    "since": "2027-03-02T14:10:07Z",
+    "spec_id": "2a7c"
+  }
+}

@@ -288,8 +288,8 @@ run's folders, which the clean-up removes.
   service is loaded, the installed copy exists.
 - After the restart no event is open but those allowed.
 - With `--from`, the update as above.
-- No output uses machine(s) or server(s), outside text in quotes, text after `said: ` and the
-  phrase "machine-readable".
+- No output uses machine(s) or server(s), outside text in quotes, text after `said: `, the
+  phrase "machine-readable" and Claude Code's own "MCP servers", counted beside its settings' keys too.
 - Plain-form output carries no escape code; on the terminal no line is wider than the window, the one-line
   `error:` and `warning:` diagnostics aside.
 - After uninstall the data location, the entry folder and the definition file are gone and the service is not

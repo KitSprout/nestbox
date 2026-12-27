@@ -331,7 +331,7 @@ func folderRows(d Doc, only string) []FolderSummary {
 // attention is what a folder's row says when the folder needs attention:
 // the number of its open action events, and its cause in a few words: the
 // cause of its state (the reason, with the Claude Code version it ran on
-// when that is not the one in use), else the phrase of the event that
+// when that is known and not the one in use), else the phrase of the event that
 // explains its state, else of the oldest, else its marks.
 func attention(d Doc, f map[string]any, state string) (events int, why string) {
 	short := str(f["short"])
@@ -360,7 +360,7 @@ func attention(d Doc, f map[string]any, state string) (events int, why string) {
 	}
 	why = stateWhy(state, str(f["reason"]))
 	switch {
-	case why != "" && version != "":
+	case why != "" && version != "" && version != Unknown: // it is unknown in a service's first seconds
 		why += " on " + version
 	case why == "" && own != nil:
 		why = own.Brief

@@ -31,11 +31,11 @@ func TestAHoldReachesTheKeeperAndOutlivesAWardenRestart(t *testing.T) {
 	online.c.Services().Hold("web", "login_invalid")
 	h.Settle()
 	_, _, holds := h.Keeper.State()
-	if !slices.Equal(holds, []ipc.Hold{{Folder: "web", Module: "online", Reason: "login_invalid"}}) {
+	if !slices.Equal(holds, []ipc.Hold{{Service: ipc.Folder("web"), Module: "online", Reason: "login_invalid"}}) {
 		t.Fatalf("keeper holds %v", holds)
 	}
 	// A hold keeps the folder from starting; it stops no service that runs.
-	if s := h.Keeper.Services(); s[1].Folder != "web" || s[1].State != ipc.StateRunning {
+	if s := h.Keeper.Services(); s[1].Name != "web" || s[1].State != ipc.StateRunning {
 		t.Fatalf("services %+v", s)
 	}
 	h.Keeper.Exit("web", 1)
@@ -100,7 +100,7 @@ func TestAnActionWaitsUntilTheFolderIsIdle(t *testing.T) {
 	h.Advance(time.Minute)
 	sessions.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
 	h.Settle()
-	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Folder != "web" {
+	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Name != "web" {
 		t.Fatal("not restarted once idle")
 	}
 	if len(h.W.Waits("web")) != 0 {
@@ -190,7 +190,7 @@ func TestARestartWaitsWhileTheFolderIsHeldAndItsServiceRuns(t *testing.T) {
 	}
 	online.c.Services().Release("web", "login_invalid")
 	h.Settle()
-	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Folder != "web" || len(h.W.Waits("web")) != 0 {
+	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Name != "web" || len(h.W.Waits("web")) != 0 {
 		t.Fatalf("not restarted once the hold ended: %+v, waits %+v", m, h.W.Waits("web"))
 	}
 	h.Keeper.Exit("api", 1)
@@ -198,7 +198,7 @@ func TestARestartWaitsWhileTheFolderIsHeldAndItsServiceRuns(t *testing.T) {
 	if len(h.W.Waits("api")) != 0 {
 		t.Fatalf("api's restart still waits though its held service ended: %+v", h.W.Waits("api"))
 	}
-	if s := h.Keeper.Services()[0]; s.Folder != "api" || s.State != ipc.StateHeld {
+	if s := h.Keeper.Services()[0]; s.Name != "api" || s.State != ipc.StateHeld {
 		t.Fatalf("api %+v", s)
 	}
 }
@@ -365,8 +365,8 @@ func TestRestartsOfTwoModulesDueTogetherRestartTheServiceOnce(t *testing.T) {
 	if n := h.Keeper.PID("web") - pid; n != 1 {
 		t.Fatalf("the service was started %d times, want once", n)
 	}
-	if specs, _, _ := h.Keeper.State(); specs["web"].Exe != "/c/claude-2" {
-		t.Fatalf("the service runs %q, want the new executable", specs["web"].Exe)
+	if specs, _, _ := h.Keeper.State(); specs[ipc.Folder("web")].Exe != "/c/claude-2" {
+		t.Fatalf("the service runs %q, want the new executable", specs[ipc.Folder("web")].Exe)
 	}
 	want := whenidle.Restarting{Folder: "web", Module: "online", Reason: "requested",
 		Also: []whenidle.Restarting{{Folder: "web", Module: "claudever", Reason: "version_switch"}}}
@@ -397,8 +397,8 @@ func TestARestartAtOnceTakesAlongTheRestartsThatWaitForIdle(t *testing.T) {
 	if n := h.Keeper.PID("web") - pid; n != 1 {
 		t.Fatalf("the service was started %d times by the restart at once, want once", n)
 	}
-	if specs, _, _ := h.Keeper.State(); specs["web"].Exe != "/c/claude-2" {
-		t.Fatalf("the service runs %q, want the new executable", specs["web"].Exe)
+	if specs, _, _ := h.Keeper.State(); specs[ipc.Folder("web")].Exe != "/c/claude-2" {
+		t.Fatalf("the service runs %q, want the new executable", specs[ipc.Folder("web")].Exe)
 	}
 	if w := online.c.Services().Waits("web"); len(w) != 0 {
 		t.Fatalf("actions still wait: %+v", w)
@@ -461,7 +461,7 @@ func TestAWardenAskedToEndCarriesOutNoWaitingActionAndTheNextWardenDoes(t *testi
 	h.Restart()
 	sessions.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
 	h.Settle()
-	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Folder != "web" {
+	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Name != "web" {
 		t.Fatal("the next warden did not carry it out")
 	}
 }

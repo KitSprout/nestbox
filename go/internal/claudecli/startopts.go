@@ -4,6 +4,17 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"nestbox/internal/claudetext"
+)
+
+// Start options of a service that begins without a session. KeepEnvironment
+// is what lets its later sessions outlive the service: with NoFirstSession
+// alone Claude Code archives them, and drops the folder's environment,
+// whenever the service stops. So nestbox passes both or neither.
+const (
+	NoFirstSession  = "--no-create-session-in-dir"
+	KeepEnvironment = "--keep-environment"
 )
 
 // ownFlags are the service options nestbox sets itself, each with where the
@@ -70,7 +81,7 @@ type StartOptions struct {
 // mode its help does not list. help is nil when the version's help is not
 // at hand; then only the first two are checked. Claude Code setting values
 // are not judged here.
-func CheckStartOptions(o StartOptions, blacklist []string, help *Help) []string {
+func CheckStartOptions(o StartOptions, blacklist []string, help *claudetext.Help) []string {
 	out := OwnFlags(o.ExtraFlags, o.Entry)
 	for _, f := range o.ExtraFlags {
 		name, _, _ := strings.Cut(f, "=")

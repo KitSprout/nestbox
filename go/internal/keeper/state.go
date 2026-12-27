@@ -29,28 +29,26 @@ type ProcRef struct {
 func (r ProcRef) is(live proc.Info) bool { return live.Is(r.Start, r.Run) }
 
 // Desired is the state the warden asks for in set_state: every launch spec,
-// the disabled folders and the holds. The keeper keeps it in its state file,
+// the services turned off and the holds. The keeper keeps it in its state file,
 // so after a restart of either process the two compare states instead of
 // replaying requests, and the keeper starts from it when no warden speaks.
 type Desired struct {
 	Specs    []ipc.LaunchSpec `json:"specs"`
-	Disabled []string         `json:"disabled"`
+	Disabled []ipc.Service    `json:"disabled"`
 	Holds    []ipc.Hold       `json:"holds"`
 }
 
 // State is the keeper's own state: the desired state, the running processes,
 // what happened while no warden listened, which warden executable to start and
-// a new keeper on trial. Services are named by the keys of the messages
-// (ipc.ExtensionKey), in the file by their kind and name; the tags are those of
-// the first form.
+// a new keeper on trial. The file holds it as fileState (statefile.go).
 type State struct {
-	Schema         int                `json:"schema"`
-	Desired        Desired            `json:"desired"`
-	Warden         *ProcRef           `json:"warden,omitempty"` // the running warden process
-	Services       map[string]ProcRef `json:"services"`
-	PendingRecords []ipc.Record       `json:"pending_records,omitempty"`
-	WardenVersions *WardenVersions    `json:"warden_versions,omitempty"`
-	KeeperTrial    *KeeperTrial       `json:"keeper_trial,omitempty"`
+	Schema         int
+	Desired        Desired
+	Warden         *ProcRef // the running warden process
+	Services       map[ipc.Service]ProcRef
+	PendingRecords []ipc.Record
+	WardenVersions *WardenVersions
+	KeeperTrial    *KeeperTrial
 }
 
 // WardenVersions says which warden executable the keeper starts: the
@@ -107,4 +105,4 @@ type KeeperTrial struct {
 	TrialTime *ipc.Duration `json:"trial_time,omitempty"`
 }
 
-func emptyState() State { return State{Schema: StateSchema, Services: map[string]ProcRef{}} }
+func emptyState() State { return State{Schema: StateSchema, Services: map[ipc.Service]ProcRef{}} }

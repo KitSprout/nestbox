@@ -64,7 +64,7 @@ func knownGoodOwn(t *testing.T) *KnownGoodWarden {
 // executable as the known-good warden and tr as the keeper's trial.
 func writeKeeperTrial(t *testing.T, l layout.Layout, tr KeeperTrial) {
 	t.Helper()
-	writeState(t, l, State{Services: map[string]ProcRef{}, WardenVersions: &WardenVersions{KnownGood: knownGoodOwn(t)}, KeeperTrial: &tr})
+	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{KnownGood: knownGoodOwn(t)}, KeeperTrial: &tr})
 }
 
 // trialKeeper starts an in-process keeper as a new keeper runs after its
@@ -239,10 +239,10 @@ func TestTrialFailureCountsAndMarksBad(t *testing.T) {
 	if len(rec.Records) != 1 || rec.Records[0].Kind != ipc.RecordRolledBack || rec.Records[0].Version != "0.2.0" || rec.Records[0].Detail != want {
 		t.Fatalf("records %+v, want one rolled back from 0.2.0 with %q", rec.Records, want)
 	}
-	if r := h.upgradeKeeper("u4", nk, "0.2.0"); r.OK || !strings.Contains(r.Error, "bad list") {
+	if r := h.upgradeKeeper("u4", nk, "0.2.0"); r.OK || r.Code != ipc.CodeBadVersion {
 		t.Fatalf("upgrade_keeper of the bad version: %+v, want refused", r)
 	}
-	if r := h.upgrade("w", nk, "0.2.0"); r.OK || !strings.Contains(r.Error, "bad list") {
+	if r := h.upgrade("w", nk, "0.2.0"); r.OK || r.Code != ipc.CodeBadVersion {
 		t.Fatalf("upgrade_warden of the version that failed as keeper: %+v, want refused", r)
 	}
 	if !svc.running() {
@@ -415,7 +415,7 @@ func TestTrialKeeperWithoutHealthExitsForReal(t *testing.T) {
 func TestUpgradeKeeperRefused(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	writeState(t, l, State{Services: map[string]ProcRef{}, WardenVersions: &WardenVersions{KnownGood: knownGoodOwn(t), Bad: []string{"0.0.9"}}})
+	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{KnownGood: knownGoodOwn(t), Bad: []string{"0.0.9"}}})
 	at := func(ver string) string { return filepath.Join(l.NestboxDir(ver), "nestbox") }
 	place := func(ver string, mode os.FileMode) {
 		fw := placeWarden(t, l, ver)
@@ -527,10 +527,10 @@ func TestTrialKeeperRefusesUpgrades(t *testing.T) {
 			if old == nil {
 				t.Fatal("no warden recorded")
 			}
-			if r := h.upgradeKeeper("u", next.exe, "0.3.0"); r.OK || !strings.Contains(r.Error, "itself on trial") {
+			if r := h.upgradeKeeper("u", next.exe, "0.3.0"); r.OK || r.Code != ipc.CodeKeeperOnTrial {
 				t.Fatalf("upgrade_keeper on a %s trial keeper: %+v, want refused", name, r)
 			}
-			if r := h.upgrade("w", warden.exe, "0.2.5"); r.OK || !strings.Contains(r.Error, "itself on trial") {
+			if r := h.upgrade("w", warden.exe, "0.2.5"); r.OK || r.Code != ipc.CodeKeeperOnTrial {
 				t.Fatalf("upgrade_warden on a %s trial keeper: %+v, want refused", name, r)
 			}
 			h.healthTrial("h", info("0.2.0", 1, 0, stable))
@@ -644,7 +644,7 @@ func TestUpgradeKeeperStopsEverythingThenExecs(t *testing.T) {
 		t.Fatalf("at the exec, services a, b and the warden alive: %v; want all ended", cl.alive)
 	}
 	st := cl.st
-	if len(st.Services) != 0 || st.Warden != nil || len(st.Desired.Specs) != 3 || !reflect.DeepEqual(st.Desired.Disabled, []string{"c"}) {
+	if len(st.Services) != 0 || st.Warden != nil || len(st.Desired.Specs) != 3 || !reflect.DeepEqual(st.Desired.Disabled, []ipc.Service{ipc.Folder("c")}) {
 		t.Fatalf("state at the exec: services %v, warden %+v, specs %d, disabled %v", st.Services, st.Warden, len(st.Desired.Specs), st.Desired.Disabled)
 	}
 	want := KeeperTrial{Exe: nk.exe, Version: "0.2.0", From: harnessVersion, Start: now, Attempts: 1}
@@ -1183,7 +1183,7 @@ func TestUpgradeKeeperRecordNotSavedRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.request(ipc.Message{Type: ipc.TypeSetState, ID: "s", Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}) // saved again
-	if r.OK || !strings.Contains(r.Error, "trial record") {
+	if r.OK || r.Code != ipc.CodeStateNotSaved {
 		t.Fatalf("upgrade_keeper whose record cannot be saved: %+v, want an ack error", r)
 	}
 	h.healthTrial("h", nil)
@@ -1229,13 +1229,13 @@ const watchdogScale = 0.001
 func TestUpgradeKeeperRetryForgetsTheBadVersion(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	writeState(t, l, State{Services: map[string]ProcRef{}, WardenVersions: &WardenVersions{KnownGood: knownGoodOwn(t), Bad: []string{"0.3.0"}}})
+	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{KnownGood: knownGoodOwn(t), Bad: []string{"0.3.0"}}})
 	next := placeWarden(t, l, "0.3.0")
 	h := startHarnessWith(t, l, func(c *Config) {
 		c.Exec = func(string, []string, []string) error { return errors.New("not in this test") }
 	})
 	h.hello()
-	if r := h.upgradeKeeper("u1", next.exe, "0.3.0"); r.OK || !strings.Contains(r.Error, "bad list") {
+	if r := h.upgradeKeeper("u1", next.exe, "0.3.0"); r.OK || r.Code != ipc.CodeBadVersion {
 		t.Fatalf("without retry: %+v, want refused on the bad list", r)
 	}
 	r := h.request(ipc.Message{Type: ipc.TypeUpgradeKeeper, ID: "u2", Exe: next.exe, Version: "0.3.0", Retry: true})

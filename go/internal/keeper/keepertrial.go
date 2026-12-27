@@ -69,7 +69,7 @@ func errOnTrial(t *KeeperTrial) error {
 	if t.Stable {
 		state = "stable"
 	}
-	return logx.Code(fmt.Errorf("this keeper is itself on trial (%s, attempt %d, %s) until bin/nestbox points at it", t.Version, t.Attempts, state), "keeper_on_trial")
+	return logx.Code(fmt.Errorf("this keeper is itself on trial (%s, attempt %d, %s) until bin/nestbox points at it", t.Version, t.Attempts, state), ipc.CodeKeeperOnTrial)
 }
 
 // keeperTrialInfo is the keeper trial for the warden (hello and
@@ -349,7 +349,7 @@ func (k *keeper) onUpgradeKeeper(m ipc.Message, ack func(error)) {
 	k.st.KeeperTrial = t
 	if err := saveState(k.cfg.Layout.KeeperFile(), k.st); err != nil {
 		k.st.KeeperTrial = prev
-		err = logx.Code(fmt.Errorf("the trial record could not be saved: %w", err), "state_write_failed")
+		err = logx.Code(fmt.Errorf("the trial record could not be saved: %w", err), ipc.CodeStateNotSaved)
 		log.WarnErr("keeper.upgrade", err, "The keeper upgrade is refused.")
 		ack(err)
 		return
@@ -371,22 +371,22 @@ func (k *keeper) onUpgradeKeeper(m ipc.Message, ack func(error)) {
 // list refused between them.
 func (k *keeper) checkKeeperUpgrade(exe, version string) error {
 	if k.shuttingDown {
-		return logx.Code(errors.New("the keeper is shutting down"), "shutting_down")
+		return logx.Code(errors.New("the keeper is shutting down"), ipc.CodeShuttingDown)
 	}
 	if k.onKeeperTrial() {
 		return errOnTrial(k.st.KeeperTrial)
 	}
 	if t := k.trial(); t != nil {
-		return logx.Code(fmt.Errorf("a warden trial is running (%s, start %d of %d)", t.Version, t.Attempts, trialFailLimit), "trial_running")
+		return logx.Code(fmt.Errorf("a warden trial is running (%s, start %d of %d)", t.Version, t.Attempts, trialFailLimit), ipc.CodeTrialRunning)
 	}
 	if err := k.checkVersionPath(exe, version); err != nil {
 		return err
 	}
 	if version == k.cfg.Version {
-		return logx.Code(fmt.Errorf("version %s is this keeper's own version", version), "same_version")
+		return logx.Code(fmt.Errorf("version %s is this keeper's own version", version), ipc.CodeSameVersion)
 	}
 	if slices.Contains(k.bad(), version) {
-		return logx.Code(fmt.Errorf("version %s is on the keeper's bad list", version), "bad_version")
+		return logx.Code(fmt.Errorf("version %s is on the keeper's bad list", version), ipc.CodeBadVersion)
 	}
 	_, err := k.checkVersionFile(exe, version)
 	return err

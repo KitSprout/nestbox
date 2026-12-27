@@ -2,6 +2,8 @@ package folders_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -127,6 +129,36 @@ func TestAnInterruptedAddWaitsHeldAndCompletesWhenAskedAgainOrAfterARestart(t *t
 	if n := strings.Count(w.foldersToml(), "\n[[folder]]\n"); n != 2 {
 		t.Fatalf("%d entries", n)
 	}
+}
+
+// An add that is not finished is resumed where the path is typed in other letters.
+func TestAnUnfinishedAddIsResumedInAnotherSpelling(t *testing.T) {
+	w := newWorld(t)
+	web := w.dir("Web")
+	other := inOtherLetters(t, web)
+	p, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: web})
+	w.writeGlobal("not json") // the trust cannot be written
+	w.confirm(p)
+	w.writeGlobal("{}")
+	again, r := w.propose(folders.OpAdd, folders.AddArgs{Path: other})
+	if !r.OK || again.NeedsConfirm {
+		t.Fatalf("asking again: %+v %+v", r, again)
+	}
+	w.h.Advance(2 * time.Minute)
+	if w.state(p.ID) != "applied" || !w.running("web") {
+		t.Errorf("state %s", w.state(p.ID))
+	}
+}
+
+// inOtherLetters is the path in another letter case, where that leads to the same
+// folder.
+func inOtherLetters(t *testing.T, dir string) string {
+	t.Helper()
+	other := filepath.Join(filepath.Dir(dir), strings.ToUpper(filepath.Base(dir)))
+	if _, err := os.Stat(other); err != nil {
+		t.Skip("the file system tells letter cases apart")
+	}
+	return other
 }
 
 var _ = coretest.Start

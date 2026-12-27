@@ -6,33 +6,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strings"
 	"time"
-)
 
-// Line patterns of Claude Code's debug logs (2.1.323 to 2.1.328, real runs).
-// Each counts only as the logger's own message: the text after the time and
-// the level tag begins with it. The same words elsewhere in a line (a hook's
-// output echoed in a session's log, say) never count.
-const (
-	// The service's log.
-	patRegistered    = "[bridge:init] Registered, server environmentId="
-	patServiceFailed = "[bridge:heartbeat] Failed"
-	patAuthFailed    = "Poll: Authentication failed (401)"
-	// patWatch: the service's connection to the backend changing state,
-	// "[bridge:watch] connected -> backoff after network" (2.1.345).
-	patWatch = "[bridge:watch] "
-	// A session's log.
-	patHeartbeat   = "CCRClient: Heartbeat sent"
-	patHeartFailed = "CCRClient: Heartbeat failed"
-	patNoResponse  = "SSETransport: No response within"
-	patConnError   = "SSETransport: Connection error"
-	patStreamUp    = "SSETransport: Connected"
+	"nestbox/internal/claudetext"
 )
-
-// sessionLog names a session's debug log beside the service's.
-var sessionLog = regexp.MustCompile(`^debug-cse_[A-Za-z0-9_]+\.log$`)
 
 // debugTail is the most of one debug log read at a judgement: its end.
 const debugTail = 1 << 20
@@ -51,33 +28,6 @@ type debugSignals struct {
 	// not come back; zero when it is connected or the log does not say.
 	CutSince time.Time
 	Reason   string // a cause only a person can fix, stated in the service's log
-}
-
-// debugLine is one stamped line: "<ISO time> [<LEVEL>] <message>".
-type debugLine struct {
-	At  time.Time
-	Msg string
-}
-
-func parseDebugLine(s string) (debugLine, bool) {
-	tok, rest, ok := strings.Cut(s, " ")
-	if !ok || len(tok) < 20 || tok[4] != '-' || tok[10] != 'T' {
-		return debugLine{}, false
-	}
-	at, err := time.Parse(time.RFC3339Nano, tok)
-	if err != nil || len(rest) < 3 || rest[0] != '[' {
-		return debugLine{}, false
-	}
-	end := strings.Index(rest, "] ")
-	if end < 2 {
-		return debugLine{}, false
-	}
-	for _, c := range rest[1:end] {
-		if c < 'A' || c > 'Z' {
-			return debugLine{}, false
-		}
-	}
-	return debugLine{At: at, Msg: rest[end+2:]}, true
 }
 
 // readTail reads at most the last debugTail bytes of a file, from the
@@ -108,11 +58,11 @@ func readTail(path string) ([]byte, error) {
 	return b, nil
 }
 
-func lines(b []byte, fn func(debugLine)) {
+func lines(b []byte, fn func(claudetext.DebugLine)) {
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	sc.Buffer(make([]byte, 64*1024), debugTail)
 	for sc.Scan() {
-		if l, ok := parseDebugLine(sc.Text()); ok {
+		if l, ok := claudetext.ParseDebugLine(sc.Text()); ok {
 			fn(l)
 		}
 	}
@@ -122,36 +72,27 @@ func lines(b []byte, fn func(debugLine)) {
 // started at since. Its failure line counts until its connection is back.
 func scanServiceLog(b []byte, since time.Time, s *debugSignals) {
 	var failed time.Time
-	lines(b, func(l debugLine) {
+	lines(b, func(l claudetext.DebugLine) {
 		if l.At.Before(since) {
 			return
 		}
 		s.Readable = true
-		switch {
-		case strings.HasPrefix(l.Msg, patRegistered):
-			s.Registered = true
-			id := strings.TrimPrefix(l.Msg, patRegistered)
-			if i := strings.IndexAny(id, " ,"); i >= 0 {
-				id = id[:i]
-			}
-			s.EnvID = id
-		case strings.HasPrefix(l.Msg, patServiceFailed):
+		switch v := l.OfConnection().(type) {
+		case claudetext.Registered:
+			s.Registered, s.EnvID = true, v.Env
+		case claudetext.HeartbeatFailed:
 			failed = l.At
-		case strings.HasPrefix(l.Msg, patAuthFailed):
+		case claudetext.LoginRefused:
 			s.Reason = reasonLoginInvalid
-		case strings.HasPrefix(l.Msg, patWatch):
-			from, to, ok := strings.Cut(strings.TrimPrefix(l.Msg, patWatch), " -> ")
+		case claudetext.Watch:
 			switch {
-			case !ok:
-			case strings.HasPrefix(to, "connected"):
+			case v.Back():
 				s.CutSince, failed = time.Time{}, time.Time{}
-			case from == "connected" && s.CutSince.IsZero():
+			case v.Left() && s.CutSince.IsZero():
 				s.CutSince = l.At
 			}
-		default:
-			if r := reasonOfMessage(l.Msg); r != "" {
-				s.Reason = r
-			}
+		case claudetext.NeedsPerson:
+			s.Reason = v.Reason
 		}
 	})
 	s.LastFailure = later(s.LastFailure, failed)
@@ -166,23 +107,23 @@ func scanSessionLog(b []byte, since, now time.Time, s *debugSignals) {
 	var first time.Time
 	var beat, beatFailed, streamFailed time.Time
 	old := func(at time.Time) bool { return at.Sub(first) >= youngProcessAge }
-	lines(b, func(l debugLine) {
+	lines(b, func(l claudetext.DebugLine) {
 		if l.At.Before(since) {
 			return
 		}
 		if first.IsZero() {
 			first = l.At
 		}
-		switch {
-		case strings.HasPrefix(l.Msg, patHeartbeat):
+		switch l.InSession().(type) {
+		case claudetext.HeartbeatSent:
 			beat, beatFailed = later(beat, l.At), time.Time{}
-		case strings.HasPrefix(l.Msg, patStreamUp):
+		case claudetext.StreamConnected:
 			streamFailed = time.Time{}
-		case strings.HasPrefix(l.Msg, patHeartFailed):
+		case claudetext.HeartbeatFailed:
 			if old(l.At) {
 				beatFailed = l.At
 			}
-		case strings.HasPrefix(l.Msg, patNoResponse), strings.HasPrefix(l.Msg, patConnError):
+		case claudetext.StreamFailed:
 			if old(l.At) {
 				streamFailed = l.At
 			}
@@ -209,7 +150,7 @@ func readDebug(serviceLog string, since, now time.Time) debugSignals {
 		return s
 	}
 	for _, e := range ents {
-		if !sessionLog.MatchString(e.Name()) {
+		if !claudetext.IsSessionLog(e.Name()) {
 			continue
 		}
 		if info, err := e.Info(); err != nil || info.ModTime().Before(since) {
