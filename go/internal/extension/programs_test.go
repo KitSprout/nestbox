@@ -307,3 +307,77 @@ func TestAProgramThatDoesNotStart(t *testing.T) {
 		t.Errorf("stopped before it began: %+v %v", res, err)
 	}
 }
+
+// gitShell runs body with /bin/sh in git's place.
+func gitShell(ctx context.Context, body string) (string, error) {
+	g := Git{Env: []string{"PATH=/usr/bin:/bin", "MARK=given"}, LookPath: func(string) (string, error) { return "/bin/sh", nil }}
+	return g.run(ctx, "", "-c", body)
+}
+
+func TestGitRunsWithoutATerminalAndSaysItsLastLine(t *testing.T) {
+	t.Parallel()
+	out, err := gitShell(context.Background(), `echo $MARK $GIT_TERMINAL_PROMPT $$; ps -o pgid= -p $$; cat; echo note >&2; (: </dev/tty) 2>/dev/null && echo tty; :`)
+	var pid, group int
+	if _, serr := fmt.Sscanf(strings.Join(strings.Fields(out), " "), "given 0 %d %d", &pid, &group); err != nil || serr != nil || pid != group || strings.Contains(out, "tty") {
+		t.Errorf("%q %v", out, err)
+	}
+	for body, want := range map[string]string{
+		"echo one >&2; echo two >&2; exit 3": "two",
+		"exit 3":                             "exit status 3",
+		"kill -9 $$":                         "signal: killed",
+		"echo terminal prompts disabled >&2; exit 1": "the repository does not exist, or reading it needs a login git does not have",
+	} {
+		if out, err := gitShell(context.Background(), body); err == nil || err.Error() != "git "+body+" failed: "+want || out != "" {
+			t.Errorf("%s: %q %v", body, out, err)
+		}
+	}
+}
+
+func TestAFetchThatIsStoppedEndsGitWithWhatItStarted(t *testing.T) {
+	t.Parallel()
+	fifo := filepath.Join(t.TempDir(), "said")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Skip(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan error, 1)
+	go func() {
+		_, err := gitShell(ctx, "trap '' INT TERM; sleep 300 & echo $! > '"+fifo+"'; wait")
+		got <- err
+	}()
+	b, err := os.ReadFile(fifo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := child(t, string(b))
+	cancel()
+	if err := <-got; err == nil || err.Error() != "the fetch was stopped" {
+		t.Errorf("%v", err)
+	}
+	gone(t, "what git started", left)
+	if _, err := gitShell(ctx, "echo x"); err == nil || err.Error() != "the fetch was stopped" {
+		t.Errorf("stopped before it began: %v", err)
+	}
+}
+
+func TestWhatGitLeavesRunningGoesOn(t *testing.T) {
+	during(t, &gitStopWait, short)
+	out, err := gitShell(context.Background(), "sleep 300 >/dev/null 2>&1 & echo $!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := child(t, out); !runs(left) {
+		t.Error("what git left running was ended")
+	}
+	// Its output held open, it is not known to be whole.
+	pid := filepath.Join(t.TempDir(), "pid")
+	_, err = gitShell(context.Background(), "sleep 300 & echo $! > '"+pid+"'")
+	if err == nil || !strings.HasSuffix(err.Error(), " failed: exec: WaitDelay expired before I/O complete") {
+		t.Errorf("its output held open: %v", err)
+	}
+	b, _ := os.ReadFile(pid)
+	if left := child(t, string(b)); !runs(left) {
+		t.Error("what holds git's output was ended")
+	}
+}

@@ -1,12 +1,11 @@
 package extension
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
@@ -20,6 +19,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/proc"
 )
 
 // versionTag is the form of a tag that names a version.
@@ -41,18 +41,18 @@ func (f Fetched) Discard() { _ = os.RemoveAll(f.tmp) }
 // that a private repository works with the user's own access.
 type Git struct {
 	Env []string
-	// LookPath finds a program in PATH.
+	// LookPath finds a program; nil: in this process's PATH.
 	LookPath func(name string) (string, error)
 	// Clock bounds a fetch; nil is the real one.
 	Clock clock.Clock
 }
 
-// fetchLimit is how long Get waits for git; gitStopWait how long a git that
-// was ended may keep its output open.
-const (
-	fetchLimit  = 10 * time.Minute
-	gitStopWait = 5 * time.Second
-)
+// fetchLimit is how long Get waits for git.
+const fetchLimit = 10 * time.Minute
+
+// gitStopWait is how long after git's end its output may stay open; a variable
+// for the tests.
+var gitStopWait = 5 * time.Second
 
 // ErrNoGit says the git program is missing.
 var ErrNoGit = errors.New("the program git is needed to fetch an extension from an address; install it and try again")
@@ -130,30 +130,28 @@ func (f Fetched) Place(lay layout.Layout, name string) error {
 func (g Git) run(ctx context.Context, dir string, args ...string) (string, error) {
 	look := g.LookPath
 	if look == nil {
-		look = exec.LookPath
+		look = manifest.ThisHost("").LookPath
 	}
 	path, err := look("git")
 	if err != nil {
 		return "", ErrNoGit
 	}
-	cmd := exec.CommandContext(ctx, path, args...)
 	// A repository that is missing or needs a login git does not have
 	// fails at once, instead of asking for a user name; without a terminal
 	// of its own, ssh cannot ask for a passphrase or a host key either.
-	cmd.Dir, cmd.Env = dir, append(g.env(), "GIT_TERMINAL_PROMPT=0")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	// Ended, git is ended with what it started, its session of its own.
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = gitStopWait
-	var out, errOut bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	if err := cmd.Run(); err != nil {
+	e, err := proc.Run(ctx, proc.Command{Path: path, Args: args, Dir: dir, Env: append(g.env(), "GIT_TERMINAL_PROMPT=0"),
+		Group: proc.OwnSession, Stdout: proc.Output{Keep: proc.All}, Stderr: proc.Output{Keep: proc.All},
+		OutputWait: gitStopWait, Clock: g.clock()})
+	if err == nil {
+		err = cmp.Or(e.Err(), e.OutputErr) // held open, its output may not be whole
+	}
+	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return "", fmt.Errorf("git did not finish within %d minutes", int(fetchLimit.Minutes()))
 		} else if ctx.Err() != nil {
 			return "", errors.New("the fetch was stopped")
 		}
-		lines := strings.Split(strings.TrimSpace(errOut.String()), "\n")
+		lines := strings.Split(strings.TrimSpace(string(e.Stderr)), "\n")
 		why := strings.TrimSpace(lines[len(lines)-1])
 		switch {
 		case strings.Contains(why, "terminal prompts disabled"):
@@ -167,7 +165,14 @@ func (g Git) run(ctx context.Context, dir string, args ...string) (string, error
 		}
 		return "", fmt.Errorf("git %s failed: %s", what, why)
 	}
-	return out.String(), nil
+	return string(e.Stdout), nil
+}
+
+func (g Git) clock() clock.Clock {
+	if g.Clock == nil {
+		return clock.Real()
+	}
+	return g.Clock
 }
 
 func (g Git) env() []string {
@@ -229,11 +234,7 @@ func (g Git) Get(lay layout.Layout, address, version string, h manifest.Host) (*
 	// alone, which would leave them behind.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	clk := g.Clock
-	if clk == nil {
-		clk = clock.Real()
-	}
-	ctx, cancel := clock.WithTimeout(ctx, clk, fetchLimit)
+	ctx, cancel := clock.WithTimeout(ctx, g.clock(), fetchLimit)
 	defer cancel()
 	var err error
 	if version == "" {
