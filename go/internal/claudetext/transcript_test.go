@@ -128,6 +128,7 @@ func TestARecordOfATranscriptCopyHasItsKind(t *testing.T) {
 		`{"type":"control_request","request":{"subtype":"end_session","reason":"archived"}}`: {Kind: CopyEndSession, Archived: true},
 		`{"type":"control_request","request":{"subtype":"end_session","reason":"other"}}`:    {Kind: CopyEndSession},
 		`{"type":"assistant"}`: {},
+		`{"type":"system","subtype":"other","hook_name":"SessionStart:startup"}`: {},
 	} {
 		if got, ok := ParseCopyRecord([]byte(line)); !ok || got != want {
 			t.Errorf("%s: %+v %v, want %+v", line, got, ok, want)

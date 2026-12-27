@@ -20,8 +20,7 @@ type hookFailure struct {
 }
 
 // parseHooksLine reads one line of a debug log: ok when it is a failure of a
-// hook of nestbox's plugin, on one of the plugin's events. The plugin loaded
-// through CLAUDE_CODE_PLUGIN_DIRS is the first hook of each of its events.
+// hook of nestbox's plugin, on one of the plugin's events.
 func parseHooksLine(line string) (hookFailure, bool) {
 	l, ok := claudetext.ParseDebugLine(line)
 	if !ok {

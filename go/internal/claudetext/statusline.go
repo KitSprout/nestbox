@@ -203,6 +203,13 @@ const (
 	NeedLoginPolicy = "login_policy"
 )
 
+// phraseUntrusted is how Claude Code says that the trust in a folder was not
+// accepted; running claude there once asks for it.
+const phraseUntrusted = "Workspace not trusted"
+
+// SaysUntrusted tells whether the text of an error says so.
+func SaysUntrusted(text string) bool { return strings.Contains(text, phraseUntrusted) }
+
 // reasonPhrases are the texts `claude remote-control` prints for each reason,
 // from the official remote-control and errors pages (troubleshooting
 // entries, saved 2026-11-16) and the T24 test. The first match on a line
@@ -211,7 +218,7 @@ const (
 // The phrases are Claude Code's words, kept exactly as it prints them: where
 // it says machine or server, nestbox's own words (host, service) do not apply.
 var reasonPhrases = []struct{ phrase, reason string }{
-	{"Workspace not trusted", NeedTrust},
+	{phraseUntrusted, NeedTrust},
 	{`"Enable Remote Control?" got no answer`, NeedConsent},
 	{"Enable Remote Control? (y/n)", NeedConsent},
 	{`Remote Control did not start: "`, NeedQuestion},

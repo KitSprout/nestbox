@@ -134,13 +134,18 @@ func (l DebugLine) OfConnection() any {
 	return nil
 }
 
-// Lines of a service's debug log about the processes of its sessions.
+// ProcessExited is what a service says of a session's process that ended with an
+// error.
+const ProcessExited = "Process exited with error"
+
+// Lines of a service's debug log about the processes of its sessions (up to
+// 2.1.345, real runs).
 const (
 	patTranscriptLog = "[bridge:session] Transcript log: "
 	patAtCapacity    = "[bridge:work] At capacity ("
 	patSpawnError    = "spawn error: "
 	patNoFolder      = "Bridge session failed: working folder not found"
-	patProcessExited = "Bridge session failed: Process exited with error"
+	patProcessExited = "Bridge session failed: " + ProcessExited
 	// patExitStatus begins the service's line for a session process that
 	// ended: "[bridge:session] sessionId=... workId=<id> exited
 	// status=<status> duration=<d>". It comes just before the line above
@@ -217,7 +222,7 @@ func processEnded(msg string) (ProcessEnded, bool) {
 	return e, true
 }
 
-// Line patterns of a session's own debug log.
+// Line patterns of a session's own debug log (2.1.323 to 2.1.345, real runs).
 const (
 	patHeartbeat   = "CCRClient: Heartbeat sent"
 	patHeartFailed = "CCRClient: Heartbeat failed"
@@ -271,7 +276,7 @@ func (l DebugLine) InSession() any {
 }
 
 // A hook's line in a session's debug log: "Hooks: <event>[:<value>] [command
-// hook] (plugin <name>@inline) <ending>".
+// hook] (plugin <name>@inline) <ending>" (2.1.328).
 const (
 	hooksPrefix  = "Hooks: "
 	commandStart = " ["
@@ -283,8 +288,8 @@ const (
 
 // The second form of a hook's end, which names no plugin:
 // "<event>[:<value>] [command hook N] completed with status S", or
-// "[command hook]" when the event has one hook only. A plugin loaded through
-// CLAUDE_CODE_PLUGIN_DIRS alone is the first hook of each of its events (the
+// "[command hook]" when the event has one hook only (2.1.345). A plugin loaded
+// through CLAUDE_CODE_PLUGIN_DIRS is the first hook of each of its events (the
 // first form names it as command hook 1), so only hook 1, or the only hook, is
 // taken as the plugin's.
 var secondFormHooks = []string{" [command hook 1] ", " [command hook] "}
@@ -301,7 +306,8 @@ type HookEnded struct {
 
 // HookEnd reads a line of a session's debug log about a hook of the plugin of
 // that name, loaded through CLAUDE_CODE_PLUGIN_DIRS. The message must begin with
-// "Hooks: " or, in the second form, with the event.
+// "Hooks: " and name the plugin, or, in the second form, begin with the event;
+// that form names no plugin, and the event's first hook is taken for this one's.
 func (l DebugLine) HookEnd(plugin string) (HookEnded, bool) {
 	hook, ending, ok := "", "", false
 	if rest, first := strings.CutPrefix(l.Msg, hooksPrefix); first {

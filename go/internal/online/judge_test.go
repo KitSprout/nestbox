@@ -196,3 +196,15 @@ func TestAFailureLineCountsOnlyUntilTheSameThingWorksAgain(t *testing.T) {
 		}
 	}
 }
+
+// A cause that only a person can fix, told in the service's log; and a change
+// between two states that are not connected, which begins no cut.
+func TestTheServicesLogGivesACauseAndNoCutWithoutAConnection(t *testing.T) {
+	t.Parallel()
+	var s debugSignals
+	scanServiceLog([]byte(stamp(t0, "ERROR", "Error: Workspace not trusted. Please run `claude` first.")+
+		stamp(t0, "DEBUG", patWatch+"backoff -> connecting")), t0, &s)
+	if s.Reason != reasonTrustRefused || !s.CutSince.IsZero() {
+		t.Fatalf("%+v", s)
+	}
+}

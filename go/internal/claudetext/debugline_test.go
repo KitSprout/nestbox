@@ -86,6 +86,13 @@ func TestEachReaderOfADebugLineTakesOnlyItsOwnLines(t *testing.T) {
 		{msg: "SessionEnd:other [command hook 2] completed with status 1"},
 		{msg: "Hooks: Stop [command hook] (plugin other@inline) finished with status 1 (1ms)"},
 		{msg: `"Hooks: Stop [command hook] (plugin nest@inline) finished with status 1 (1ms)"`},
+		{msg: "Stop [command hook 1] finished with status 1"},
+		{msg: " [command hook 1] completed with status 1"},
+		{msg: "a b [command hook 1] completed with status 1"},
+		{msg: "[bridge:session] workId=a/b exited status=x duration=1s"},
+		{msg: "[bridge:session] workId=a b exited status=x duration=1s"},
+		{msg: "[bridge:session] workId= exited status=x duration=1s"},
+		{msg: "[bridge:session] workId=cse_a exited status=x duration=-3s", processes: ProcessEnded{Session: "cse_a"}},
 		{msg: "an ordinary message"},
 	}
 	for _, c := range cases {
