@@ -1313,7 +1313,7 @@ func TestTheKnownGoodWardenFollowsTheKeeperThatRuns(t *testing.T) {
 	}
 	started := func(h *harness, ver string) {
 		t.Helper()
-		if r := h.findRecords("warden.start", nil); len(r) == 0 || r[len(r)-1].Attr("exe") != resolved(t, exe[ver]) {
+		if r := h.waitRecord("warden.start", nil); r.Attr("exe") != resolved(t, exe[ver]) { // written after the hello
 			t.Fatalf("not the warden of %s was started; log:\n%s", ver, h.logText())
 		}
 	}

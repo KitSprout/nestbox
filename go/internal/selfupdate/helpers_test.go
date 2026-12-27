@@ -27,3 +27,17 @@ func clockOf(t *testing.T) *coretest.Harness {
 	t.Helper()
 	return &coretest.Harness{T: t, Clock: clocktest.New(coretest.Start)}
 }
+
+// offline has nothing answer where the release site was: a port that nothing
+// listens on, since that of a closed site may be given to another test's.
+func (e *env) offline() {
+	e.T.Helper()
+	cfg := e.m.site
+	cfg.APIBase, cfg.DownloadBase = "http://127.0.0.1:1", "http://127.0.0.1:1"
+	cfg.Clock, cfg.Log = e.m.c.Clock(), e.m.c.Log()
+	src, err := releases.New(cfg)
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	e.m.src = src
+}

@@ -61,13 +61,14 @@ type run struct {
 	ctx          context.Context // ends with it, and so do its workers
 	cancel       context.CancelFunc
 	w            *conversion
-	ready        bool // everything is fetched and judged
-	claudeAsked  bool // the Claude Code it needs was asked for
-	bringing     bool // the keeper was asked to take this version
-	handing      bool // the last look before the switch, or the switch, is under way
-	asksHealth   bool // the keeper's next answer to a health request is awaited
-	siteTries    int  // how often the site was read in vain after a restart
-	keeperTries  int  // how often the keeper was asked for the switch in vain
+	ready        bool      // everything is fetched and judged
+	claudeAsked  bool      // the Claude Code it needs was asked for
+	bringing     bool      // the keeper was asked to take this version
+	handing      bool      // the last look before the switch, or the switch, is under way
+	asksHealth   bool      // the keeper's next answer to a health request is awaited
+	siteTries    int       // how often the site was read in vain after a restart
+	keeperTries  int       // how often the keeper was asked for the switch in vain
+	ended        time.Time // when it ended, to tell the later of it and a switch
 }
 
 // follower is a request that waits for something new.
@@ -88,6 +89,14 @@ func (m *Module) newRun(by switching.AskedBy) *run {
 
 // going says whether a conversion is being prepared.
 func (m *Module) going() bool { return m.run != nil && m.run.p.State == runGoing }
+
+// resuming says whether an update that goes on after a restart has yet to
+// read what the site says of its version. Between its tries no check runs,
+// but it is under way all the same.
+func (m *Module) resuming() bool {
+	r := m.checkingRun()
+	return r != nil && r.resumed
+}
 
 // checkingRun is the run that waits to learn which update there is; nil when
 // none does.
@@ -194,7 +203,7 @@ func (m *Module) end(outcome, code, text string) {
 		r.claudeAsked = false
 		m.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{})
 	}
-	r.p.State, r.p.Outcome, r.p.Code, r.p.Error = runEnded, outcome, code, text
+	r.p.State, r.p.Outcome, r.p.Code, r.p.Error, r.ended = runEnded, outcome, code, text, m.c.Now()
 	m.dropStanding()
 	if outcome == outcomeFailed {
 		m.c.Log().Warn("selfupdate.convert", code, "an update that needs a conversion did not come to its switch", "version", r.p.To, "error", text)
@@ -265,7 +274,7 @@ func (m *Module) dropUnbegun() {
 	}
 	m.dropStanding()
 	if releases.Compare(v, m.c.Version()) > 0 {
-		m.dropped = v
+		m.dropped, m.droppedAt = v, m.st.LastCheck
 		m.c.Log().Info("selfupdate.convert", "an update asked for was dropped at the warden's restart, before it began", "version", v)
 	}
 }
@@ -296,6 +305,12 @@ func (m *Module) findAgain(r *run) {
 		again()
 		return
 	}
+	// An update run that joined r ends with it, as with a check that failed.
+	failed := func(code, format string, a ...any) {
+		m.fail(code, format, a...)
+		m.hurryAsked()
+		m.asked = nil
+	}
 	m.checking = true
 	in := m.checkIn(true)
 	in.want = r.p.To
@@ -303,16 +318,15 @@ func (m *Module) findAgain(r *run) {
 		m.checking = false
 		switch {
 		case m.run != r || r.p.State != runChecking:
-			m.abandoned = false
-			m.scheduleCheck()
+			m.afterAbandoned()
 		case err != nil && out.Waiting == nil:
 			if r.siteTries++; r.siteTries < resumeTries {
 				again()
 				return
 			}
-			m.fail(codeCheckFailure, "The check for a new nestbox failed: %s.", oneLine(err.Error()))
+			failed(codeCheckFailure, "The check for a new nestbox failed: %s.", oneLine(err.Error()))
 		case out.Gone:
-			m.fail(codeGone, "nestbox %s is no longer published.", r.p.To)
+			failed(codeGone, "nestbox %s is no longer published.", r.p.To)
 		default:
 			m.checking = true
 			m.found(in, out, err, true)
@@ -613,20 +627,28 @@ func (m *Module) handOver() {
 			return
 		}
 		m.fail(m.switchRefused(j, a), "nestbox %s was not switched to: %s.", r.p.To, oneLine(a.Error))
+		r.ended = j.Result.At.Time // one end, which the journal tells
 	})
 }
 
 func (m *Module) askHealth() { m.c.Services().Keeper(ipc.Message{Type: ipc.TypeHealth}, nil) }
 
 // switchRefused writes the keeper's refusal into the journal, tells it, and
-// gives its code.
+// gives its code. A journal that cannot be written is removed: without its
+// result it would count as handed on, and the switch would begin at a later
+// start with nobody there.
 func (m *Module) switchRefused(j *switching.Journal, a ipc.Message) string {
 	code := refusalCode(a)
 	j.End(switching.OutcomeFailed, code, a.Error, m.c.Now())
-	if err := switching.Write(m.c.Layout().SwitchJournal(), j); err != nil {
-		m.c.Log().WarnErr("selfupdate.convert", err, "the keeper's refusal could not be written into the journal")
+	path := m.c.Layout().SwitchJournal()
+	if err := switching.Write(path, j); err != nil {
+		m.c.Log().WarnErr("selfupdate.convert", err, "the keeper's refusal could not be written into the journal, which is removed")
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			m.c.Log().WarnErr("selfupdate.convert", err, "the journal of the refused switch could not be removed; the switch may begin at a later start")
+		}
 	}
-	m.tellSwitch()
+	m.last = j
+	m.tellLast()
 	return code
 }
 

@@ -77,9 +77,6 @@ func convertEnv(t *testing.T, s setup, i releases.Info, also ...releases.Info) *
 	}
 	e := newEnv(t, s)
 	e.m.readExe = runTarget
-	e.m.checked = func(ctx context.Context, _ clock.Clock, exe, dir string) ([]string, error) {
-		return checkedBy(ctx, clock.Real(), exe, dir)
-	}
 	e.health(s.version, s.version, nil)
 	return e
 }
@@ -592,7 +589,7 @@ func TestTheCommandLearnsWhichUpdateThereIsAndWhyACheckFailed(t *testing.T) {
 	}
 
 	away := newEnv(t, setup{update: "nestbox = \"off\"\n"})
-	away.site.Close()
+	away.offline()
 	away.updateNow()
 	if p := away.progress(); p.State != runEnded || p.Outcome != outcomeFailed || p.To != "" || !strings.HasPrefix(p.Error, "The check for a new nestbox failed: ") {
 		t.Errorf("an unreachable site: %+v", p)
@@ -839,14 +836,22 @@ func TestTheSweepLeavesTheVersionsOfASwitchWithoutAResult(t *testing.T) {
 			}
 		}
 	}
-	left := func() []string {
-		e.w.c.Notify(core.NotifySweep, nil)
-		e.Settle()
-		var out []string
-		for _, v := range []string{"1.4.0", "1.5.0", "1.9.0"} {
-			if _, err := os.Stat(e.Layout.NestboxDir(v)); err == nil {
-				out = append(out, v)
+	// A program that another test starts at this moment holds a copy of the
+	// lock's file until it runs, and nothing is swept then.
+	left := func() (out []string) {
+		for range 20 {
+			e.w.c.Notify(core.NotifySweep, nil)
+			e.Settle()
+			out = nil
+			for _, v := range []string{"1.4.0", "1.5.0", "1.9.0"} {
+				if _, err := os.Stat(e.Layout.NestboxDir(v)); err == nil {
+					out = append(out, v)
+				}
 			}
+			if len(out) < 3 {
+				break
+			}
+			_ = clock.Sleep(t.Context(), clock.Real(), time.Millisecond)
 		}
 		return out
 	}
