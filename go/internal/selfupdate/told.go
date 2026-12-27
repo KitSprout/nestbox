@@ -1,6 +1,8 @@
 package selfupdate
 
 import (
+	"slices"
+
 	"nestbox/internal/events"
 	"nestbox/internal/releases"
 	"nestbox/internal/switching"
@@ -17,6 +19,10 @@ var codeWords = map[string]string{
 	switching.CodeStartFailed:   "it did not start",
 	switching.CodeCutOff:        "the switch was cut off",
 }
+
+// hostsOwn are the codes of a switch that returned for a reason of this host:
+// they say nothing of the version, which update run tries again.
+var hostsOwn = []string{switching.CodeCutOff, switching.CodeNoSpace, switching.CodeNotRecorded}
 
 // whyNot is the stage in which a switch ended that did not take, and why.
 func whyNot(r *switching.Result) string {
@@ -36,8 +42,8 @@ func whyNot(r *switching.Result) string {
 
 // tellSwitch reads the journal of the last switch and tells, once, of one
 // that did not take: with the event, and by setting the version aside where an
-// update returned from it. One that was cut off says nothing of the version,
-// and what an install does is the user's own choice.
+// update returned from it for a reason that says something of the version. What
+// an install does is the user's own choice.
 func (m *Module) tellSwitch() {
 	j, err := switching.Read(m.c.Layout().SwitchJournal())
 	if err != nil {
@@ -51,7 +57,7 @@ func (m *Module) tellSwitch() {
 	form := ""
 	if j.Result.Outcome == switching.OutcomeReturned {
 		form = formReturned
-		if j.Caller != switching.CallerInstall && j.Result.Code != switching.CodeCutOff && releases.ValidVersion(j.To) {
+		if j.Caller != switching.CallerInstall && !slices.Contains(hostsOwn, j.Result.Code) && releases.ValidVersion(j.To) {
 			m.setVersion(j.To, stateBad, j.Result.Stage, "")
 			if m.st.Waiting == j.To {
 				m.endWaiting()

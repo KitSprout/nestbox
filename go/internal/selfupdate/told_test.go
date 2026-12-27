@@ -47,6 +47,14 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 			j.End(switching.OutcomeReturned, switching.CodeCutOff, "", e.Clock.Now())
 		}, "nestbox 1.1.0 could not take over (convert: the switch was cut off); nestbox 1.0.0 runs again.", false,
 			"1.1.0 needs 'nestbox update run'; the switch to 1.1.0 failed (convert: the switch was cut off)"},
+		"the disk got full": {func(e *env, j *switching.Journal) {
+			j.End(switching.OutcomeReturned, switching.CodeNoSpace, "", e.Clock.Now())
+		}, "nestbox 1.1.0 could not take over (convert: too little free disk); nestbox 1.0.0 runs again.", false,
+			"1.1.0 needs 'nestbox update run'; the switch to 1.1.0 failed (convert: too little free disk)"},
+		"the journal could not be written": {func(e *env, j *switching.Journal) {
+			j.End(switching.OutcomeReturned, switching.CodeNotRecorded, "read-only file system", e.Clock.Now())
+		}, "nestbox 1.1.0 could not take over (convert: read-only file system); nestbox 1.0.0 runs again.", false,
+			"1.1.0 needs 'nestbox update run'; the switch to 1.1.0 failed (convert: read-only file system)"},
 		"an install returned": {func(e *env, j *switching.Journal) {
 			j.Caller = switching.CallerInstall
 			j.End(switching.OutcomeReturned, switching.CodeConvertFailed, "x", e.Clock.Now())
@@ -81,6 +89,9 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 		}
 		if s := e.switchText(); !strings.Contains(s, c.shown) {
 			t.Errorf("%s: shown as %q", name, s)
+		}
+		if e.updateNow(); e.progress().To != "1.1.0" {
+			t.Errorf("%s: update run does not try it again: %+v", name, e.progress())
 		}
 	}
 }
