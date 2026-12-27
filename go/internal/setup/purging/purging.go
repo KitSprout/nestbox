@@ -84,6 +84,7 @@ func Contents(lay layout.Layout) error {
 // deleteBut deletes what the folder dir, a true path, holds but for its links, the
 // paths of keep and the folders that they lie in.
 func deleteBut(dir string, keep []string) error {
+	allow(dir)
 	entries, err := os.ReadDir(dir)
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
@@ -92,7 +93,7 @@ func deleteBut(dir string, keep []string) error {
 		case slices.ContainsFunc(keep, func(k string) bool { return lies(p, k) }):
 			err = errors.Join(err, deleteBut(p, keep))
 		default:
-			err = errors.Join(err, os.RemoveAll(p)) // which deletes a link, not what it leads to
+			err = errors.Join(err, removeAll(p)) // which deletes a link, not what it leads to
 		}
 	}
 	return err
@@ -112,7 +113,31 @@ func Rest(lay layout.Layout) error {
 			return err
 		}
 	}
-	return os.RemoveAll(lay.Data)
+	return removeAll(lay.Data)
+}
+
+// removeAll is os.RemoveAll, also where a folder at p or below it has no rights
+// for its own account, as an extension's cache can have.
+func removeAll(p string) error {
+	err := os.RemoveAll(p)
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	_ = filepath.WalkDir(p, func(at string, e fs.DirEntry, _ error) error { // which goes through no link
+		if e != nil && e.IsDir() {
+			allow(at)
+		}
+		return nil
+	})
+	return os.RemoveAll(p)
+}
+
+// allow gives this account its rights on the folder dir; what else lies there, a
+// link too, stays as it is.
+func allow(dir string) {
+	if fi, err := os.Lstat(dir); err == nil && fi.IsDir() && fi.Mode()&0o700 != 0o700 {
+		_ = os.Chmod(dir, fi.Mode().Perm()|0o700) // where it cannot, the deletion says so
+	}
 }
 
 // databaseFiles are the files of the database, by their true paths.

@@ -219,3 +219,48 @@ func TestADatabaseThatCannotGoKeepsTheProgram(t *testing.T) {
 		t.Errorf("%v, the program is there: %v", err, readable(lay.NestboxExe("1.0.0")))
 	}
 }
+
+// Folders in the data location without rights of their own account are given them
+// and go; one that a link leads to stays as it is, its mode too.
+func TestFoldersWithoutRightsGo(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root needs no rights")
+	}
+	home := t.TempDir()
+	lay := layout.Layout{Data: filepath.Join(home, "nestbox"), Home: home}
+	place := filepath.Join(home, "place")
+	deep := filepath.Join(lay.ExtensionData("notes"), "cache", "read-only")
+	for _, dir := range []string{lay.DBBackups(), lay.Secrets(), lay.ClaudeVersions(), deep, filepath.Join(place, "in")} {
+		if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "file"), nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.WriteFile(lay.DB(), nil, 0o600), os.Symlink(place, filepath.Join(filepath.Dir(deep), "link"))); err != nil {
+		t.Fatal(err)
+	}
+	for dir, mode := range map[string]fs.FileMode{lay.DBBackups(): 0, lay.Secrets(): 0, deep: 0o500, filepath.Dir(deep): 0o500,
+		filepath.Dir(lay.DB()): 0o500, lay.Data: 0o500, filepath.Join(place, "in"): 0o500, place: 0o500} {
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := purging.Contents(lay); err != nil {
+		t.Errorf("the contents: %v", err)
+	}
+	if err := purging.Rest(lay); err != nil {
+		t.Errorf("the rest: %v", err)
+	}
+	if _, err := os.Lstat(lay.Data); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the data location is left: %v", err)
+	}
+	for _, dir := range []string{place, filepath.Join(place, "in")} {
+		if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o500 {
+			t.Errorf("%s: %v, %v", dir, fi, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(place, "in", "file")); err != nil {
+		t.Error(err)
+	}
+}

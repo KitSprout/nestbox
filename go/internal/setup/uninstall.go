@@ -515,7 +515,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			if st.rec.db != nil {
 				st.rec.db.Close()
 			}
-			return purging.Contents(lay)
+			return cfg.contents(lay)
 		})
 		link()
 		last(text, func(context.Context) error {

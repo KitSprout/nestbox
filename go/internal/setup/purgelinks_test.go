@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/purging"
 	"nestbox/internal/switchlog"
 )
 
@@ -180,21 +181,20 @@ func TestAPurgeBesideALinkedDatabaseThatFailsIsFinishedByTheNextOne(t *testing.T
 		t.Skip("root deletes where the mode forbids it")
 	}
 	for _, at := range []string{"state", "state/nestbox.db"} {
-		for name, in := range map[string]func(m *host) string{
-			"the entry":         func(m *host) string { return filepath.Join(m.home, "mine", "in") },
-			"the data location": func(m *host) string { return filepath.Join(m.lay.Extensions(), "in") },
-		} {
+		for name, contents := range map[string]func(layout.Layout) error{"the entry": purging.Contents, "the data location": contentsStuck} {
 			m := newHost(t, layout.Linux)
 			m.cfg.EntryText = []byte("what the entry is\n")
 			m.cfg.Entry = filepath.Join(m.home, "mine")
 			m.mustRun()
-			theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), in(m)
+			theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", "in")
 			m.put(theirs, "the user's")
 			m.put(filepath.Join(stuck, "f"), "")
 			m.movedTo(at, "volume/"+filepath.Base(at))
 			was := tree(t, filepath.Join(m.home, "volume"))
-			if err := os.Chmod(stuck, 0o500); err != nil {
-				t.Fatal(err)
+			if m.cfg.contents = contents; name == "the entry" {
+				if err := os.Chmod(stuck, 0o500); err != nil {
+					t.Fatal(err)
+				}
 			}
 			out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
 			if err == nil || !strings.HasSuffix(err.Error(), "; run 'nestbox uninstall --purge' to finish it") || strings.Contains(out, "is deleted.") {
@@ -203,9 +203,8 @@ func TestAPurgeBesideALinkedDatabaseThatFailsIsFinishedByTheNextOne(t *testing.T
 			if !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) || !fileThere(m.lay.Shortcut()) {
 				t.Errorf("%s, %s: the records, the program or its link are out of reach", at, name)
 			}
-			if err := os.Chmod(stuck, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			_ = os.Chmod(stuck, 0o700)
+			m.cfg.contents = nil
 			if out, err = m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || !strings.Contains(out, "nestbox is deleted.\nStays: ") || strings.Contains(out, "warning:") {
 				t.Errorf("%s, %s, again: %v\n%s", at, name, err, out)
 			}
