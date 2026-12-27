@@ -114,11 +114,24 @@ func toolLayout(t *testing.T) layout.Layout {
 	return layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 }
 
+// napClock tells of each timer that a wait begins. The limit of a connection is
+// none of them, so a test that moves the clock after one knows what waits.
+type napClock struct {
+	*clocktest.Fake
+	naps chan time.Duration
+}
+
+func (c *napClock) NewTimer(d time.Duration) clock.Timer {
+	tm := c.Fake.NewTimer(d)
+	c.naps <- d
+	return tm
+}
+
 // The warden holds the request for the list open and answers it once the list is
 // another; the session is told then, and never asks at intervals.
 func TestAnOpenSessionFollowsTheListTheWardenGives(t *testing.T) {
 	lay := toolLayout(t)
-	clk := clocktest.New(t0)
+	clk := &napClock{Fake: clocktest.New(t0), naps: make(chan time.Duration, 8)}
 	next := make(chan extension.ToolsListReply, 1)
 	give := func(mark string, names ...string) {
 		r := extension.ToolsListReply{Mark: mark}
@@ -153,7 +166,8 @@ func TestAnOpenSessionFollowsTheListTheWardenGives(t *testing.T) {
 	// mark once it is back.
 	ln.Close()
 	give("m2")
-	clk.BlockUntil(1)
+	for <-clk.naps != againFirst { // the wait before it asks again, not the one for the first list
+	}
 	k.say(listLine)
 	if names := strings.Join(toolNames(t, k.hear()), " "); names != "status_show" {
 		t.Errorf("the list without a warden: %s", names)
