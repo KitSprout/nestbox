@@ -6,19 +6,22 @@ import (
 	"testing"
 )
 
+// folders are the kinds of the folders' services, as a caller asks for them.
+func folders(kind string) bool { return kind == KindEntry || kind == KindFolder }
+
 func TestSpecAtIsTheDeepestFolderThatHoldsThePlace(t *testing.T) {
 	t.Parallel()
 	specs := []LaunchSpec{{Service: Folder("web"), Cwd: "/srv/web"}, {Service: Folder("api"), Cwd: "/srv/web/api/"}, {Service: Folder("none")}}
 	for dir, want := range map[string]string{"/srv/web": "web", "/srv/web/": "web", "/srv/web/api/x": "api", "/srv/web/apis": "web",
 		"/srv/webs": "", "/srv": "", "/": ""} {
-		if s, ok := SpecAt(specs, dir); s.Name != want || ok != (want != "") {
+		if s, ok := SpecAt(specs, folders, dir); s.Name != want || ok != (want != "") {
 			t.Errorf("%s: %q, want %q", dir, s.Name, want)
 		}
 	}
-	if s, ok := SpecAt(specs, "/link", "/srv/web/src"); !ok || s.Name != "web" {
+	if s, ok := SpecAt(specs, folders, "/link", "/srv/web/src"); !ok || s.Name != "web" {
 		t.Errorf("a link's target: %q", s.Name)
 	}
-	if s, ok := SpecAt([]LaunchSpec{{Service: Folder("all"), Cwd: "/"}}, "/x"); !ok || s.Name != "all" {
+	if s, ok := SpecAt([]LaunchSpec{{Service: Folder("all"), Cwd: "/"}}, folders, "/x"); !ok || s.Name != "all" {
 		t.Errorf("under the root: %q", s.Name)
 	}
 }
@@ -43,7 +46,7 @@ func TestAnExtensionsServiceIsNoFolder(t *testing.T) {
 	}
 	specs := []LaunchSpec{{Service: ext, Cwd: "/data/extensions/notes/data"}, {Service: Service{Kind: "run", Name: "7"}, Cwd: "/data/extensions/notes"},
 		{Service: folder, Cwd: "/data"}}
-	if sp, ok := SpecAt(specs, "/data/extensions/notes/data/x"); !ok || sp.Service != folder {
+	if sp, ok := SpecAt(specs, folders, "/data/extensions/notes/data/x"); !ok || sp.Service != folder {
 		t.Errorf("the place is taken for %+v", sp.Service)
 	}
 }

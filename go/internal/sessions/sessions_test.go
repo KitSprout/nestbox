@@ -242,7 +242,7 @@ func TestAFolderWhoseHookProgramIsBrokenIsBusyWhileItHasASessionProcess(t *testi
 	if w.busy("web") {
 		t.Fatal("an idle session keeps its folder busy")
 	}
-	w.c.Publish(facts.SetPluginHealthy("web", false))
+	w.c.Publish(facts.SetPluginHealthy(ipc.Folder("web"), false))
 	w.Settle()
 	if !w.busy("web") {
 		t.Fatal("with the hook program broken, a session that may be in a turn leaves the folder idle")
@@ -250,7 +250,7 @@ func TestAFolderWhoseHookProgramIsBrokenIsBusyWhileItHasASessionProcess(t *testi
 	if w.busy("docs") {
 		t.Fatal("a folder with no session process is busy")
 	}
-	w.c.Publish(facts.SetPluginHealthy("web", true))
+	w.c.Publish(facts.SetPluginHealthy(ipc.Folder("web"), true))
 	w.Settle()
 	if w.busy("web") {
 		t.Fatal("still busy after the hook program works again")

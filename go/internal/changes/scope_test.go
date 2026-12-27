@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
 )
 
 // snapshot lists every file under dir, relative, with its content, so a test can
@@ -164,8 +165,8 @@ func TestADenyRuleAppliesToRunningSessionsWithoutARestartAndAModelToNewOnes(t *t
 	}
 	w.Clock.Advance(time.Minute)
 	w.Settle()
-	if len(restarts) != 0 || len(w.W.Waits("web")) != 0 {
-		t.Fatalf("a restart was asked for: %+v waits %+v", restarts, w.W.Waits("web"))
+	if len(restarts) != 0 || len(w.W.Waits(ipc.Folder("web"))) != 0 {
+		t.Fatalf("a restart was asked for: %+v waits %+v", restarts, w.W.Waits(ipc.Folder("web")))
 	}
 }
 

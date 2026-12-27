@@ -15,6 +15,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
@@ -115,19 +116,20 @@ func askHere(r *console.Run, dir string) (here claudeHere, up bool, err error) {
 	if offErr != nil || len(off.Specs) == 0 {
 		return claudeHere{}, false, err
 	}
-	return offlineHere(off, dir), false, nil
+	return offlineHere(off, decl.ServiceKindsOf(r.Env.Decls).Are(decl.JudgedOnline), dir), false, nil
 }
 
 // offlineHere is what the specs say of dir: the folder that holds it, with the entry's
-// executable, as every service's version but one on trial is the entry's.
-func offlineHere(o console.Offline, dir string) claudeHere {
+// executable, as every service's version but one on trial is the entry's. of says
+// for a kind of service whether it is a folder's.
+func offlineHere(o console.Offline, of func(kind string) bool, dir string) claudeHere {
 	dirs := []string{dir}
 	if real, err := fsx.RealPath(dir); err == nil {
 		dirs = append(dirs, real)
 	}
-	sp, ok := ipc.SpecAt(o.Specs, dirs...)
+	sp, ok := ipc.SpecAt(o.Specs, of, dirs...)
 	if !ok {
-		sp, ok = ipc.SpecAt(ipc.Respelled(o.Specs, fsx.RealPath), dirs...)
+		sp, ok = ipc.SpecAt(ipc.Respelled(o.Specs, fsx.RealPath), of, dirs...)
 	}
 	if !ok {
 		return claudeHere{}

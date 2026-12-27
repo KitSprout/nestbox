@@ -90,7 +90,7 @@ func (w *world) Start(c core.Core) error {
 	for _, f := range w.list {
 		c.Publish(facts.SetEnabled(f, true))
 	}
-	c.On(core.OnFact(facts.FactService, core.Judge, func(ch facts.Change) {
+	c.On(core.OnService(facts.FactService, decl.JudgedOnline, core.Judge, func(ch facts.Change) {
 		p, ok := ch.New.(ipc.ServiceProc)
 		if !ok {
 			return
@@ -98,16 +98,16 @@ func (w *world) Start(c core.Core) error {
 		v := facts.Verdict{State: "online"}
 		if p.State != ipc.StateRunning {
 			v = facts.Verdict{State: "down", Reason: "stopped"}
-		} else if sp, _ := c.Facts().Spec(ch.Key); w.limited[versionOfExe(c.Layout(), sp.Exe)] {
+		} else if sp, _ := c.Facts().Spec(ch.Service); w.limited[versionOfExe(c.Layout(), sp.Exe)] {
 			v.Limited = true
 		} else if w.bad[versionOfExe(c.Layout(), sp.Exe)] != "" {
 			v = facts.Verdict{State: w.bad[versionOfExe(c.Layout(), sp.Exe)], Reason: "not_online_after_start"}
 		}
 		if w.late {
-			c.At(c.Now(), core.Act, "world.verdict", func() { c.Publish(facts.SetOnline(ch.Key, v)) })
+			c.At(c.Now(), core.Act, "world.verdict", func() { c.Publish(facts.SetOnline(ch.Service, v)) })
 			return
 		}
-		c.Publish(facts.SetOnline(ch.Key, v))
+		c.Publish(facts.SetOnline(ch.Service, v))
 	}))
 	if w.delay != "" || w.update != "" {
 		reg, err := settings.NewRegistry(keySwitchDelayed, keyMode, coredecl.KeyCheckInterval, coredecl.KeyCheckFailedAfter, coredecl.KeyRestart)
@@ -125,7 +125,7 @@ func (w *world) Start(c core.Core) error {
 		c.SettingsFiles().Replace(set)
 	}
 	for _, f := range c.Facts().Folders() {
-		c.Publish(facts.SetBusy(facts.BusySessions, f, w.busy[f]))
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), w.busy[f]))
 	}
 	return c.Tx(func(tx *store.Tx) error {
 		if !w.noInst {
@@ -161,7 +161,7 @@ func (w *world) remove(f string) {
 
 func (w *world) setBusy(f string, b bool) {
 	w.busy[f] = b
-	w.c.Publish(facts.SetBusy(facts.BusySessions, f, b))
+	w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), b))
 }
 
 // plant writes a version's executable into the data location.

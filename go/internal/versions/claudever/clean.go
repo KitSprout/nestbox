@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/download"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -46,8 +47,8 @@ func (m *Module) keep() map[string]bool {
 	f := m.c.Facts()
 	for _, name := range f.Folders() {
 		add(m.versionFor(name))
-		add(f.ClaudeVersion(name))
-		if sp, ok := f.Spec(name); ok {
+		add(f.ClaudeVersion(ipc.Folder(name)))
+		if sp, ok := f.Spec(ipc.Folder(name)); ok {
 			add(versionOfExe(m.c.Layout(), sp.Exe))
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 )
 
 // ExpireContent is the content of the change that sets, changes or cancels a
@@ -203,7 +204,7 @@ func (m *Module) tickExpiry() {
 			}
 			continue
 		}
-		m.c.Services().WhenIdle(e.Short, whenidle.Action{Kind: whenidle.Callback, Name: callbackExpiry, Reason: "expiry"})
+		m.c.Services().WhenIdle(ipc.Folder(e.Short), whenidle.Action{Kind: whenidle.Callback, Name: callbackExpiry, Reason: "expiry"})
 	}
 	m.expiryTimer = m.c.At(now.Add(coredecl.RecheckInterval), core.Act, "expiry", m.tickExpiry)
 }
@@ -214,7 +215,8 @@ const callbackExpiry = "expiry"
 // runExpiry carries out a passed expiry as a change recorded with the source
 // "expiry". The expiry still holds when it runs: an extension or a
 // cancellation confirmed while it waited for idle counts.
-func (m *Module) runExpiry(short string, _ json.RawMessage) {
+func (m *Module) runExpiry(of ipc.Service, _ json.RawMessage) {
+	short := of.Name
 	e, ok := m.find(short)
 	if !ok || e.Expires == nil || e.Expires.At.After(m.c.Now()) {
 		return

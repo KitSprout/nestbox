@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
@@ -329,7 +330,7 @@ func (m *Module) startHandover(c core.Core) {
 	}
 	m.hand = handover.New(c, itemSide{m}, m.runner)
 	c.Handle(extension.OpChanged, m.changedOp)
-	c.On(core.OnFact(facts.FactSpec, core.Act, func(ch facts.Change) {
+	c.On(core.OnService(facts.FactSpec, decl.RunsClaudeCode, core.Act, func(ch facts.Change) {
 		if ch.New != nil && ch.Old == nil {
 			m.hand.Look() // the first environment to run a program in
 		}

@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/download"
+	"nestbox/internal/ipc"
 	"nestbox/internal/versions/claudever/rollout"
 )
 
@@ -127,7 +128,7 @@ func TestAVersionNoFolderCanTryIsToldAsThat(t *testing.T) {
 	e := newEnv(t, setup{world: func(w *world) { w.update = "claude = \"off\"\n" }})
 	e.publish(newV)
 	for _, f := range []string{"a", "b", core.EntryFolder} {
-		e.w.c.Services().Hold(f, "login_invalid")
+		e.w.c.Services().Hold(ipc.Folder(f), "login_invalid")
 	}
 	e.Settle()
 	got := e.ask(newV)
@@ -140,7 +141,7 @@ func TestAVersionNoFolderCanTryIsToldAsThat(t *testing.T) {
 	e.publish(newV)
 	got = e.ask(newV)
 	for _, f := range []string{"a", "b", core.EntryFolder} {
-		e.w.c.Services().Hold(f, "login_invalid")
+		e.w.c.Services().Hold(ipc.Folder(f), "login_invalid")
 	}
 	e.Settle()
 	e.Advance(2 * api.OnlineWait)
@@ -158,13 +159,13 @@ func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 	e.publish(newV)
 	got := e.ask(newV)
 	e.w.bad[newV] = "starting" // the next one is not online, and does not come online
-	e.w.c.Publish(facts.SetOnline("b", facts.Verdict{State: "starting"}))
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("b"), facts.Verdict{State: "starting"}))
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Settle()
 	if len(*got) != 1 || e.m.ro.Moving != "b" {
 		t.Fatalf("%q, %+v", *got, e.m.ro)
 	}
-	e.w.c.Services().Hold("b", "login_invalid")
+	e.w.c.Services().Hold(ipc.Folder("b"), "login_invalid")
 	e.Settle()
 	e.Advance(3 * api.OnlineWait)
 	if want := []string{"begin", "done " + newV + " cannot be tried now, since b is held (login_invalid)"}; !slices.Equal(*got, want) {
@@ -174,8 +175,8 @@ func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 		t.Errorf("the rollout does not wait for the hold: %+v", e.m.ro)
 	}
 	delete(e.w.bad, newV)
-	e.w.c.Publish(facts.SetOnline("b", facts.Verdict{State: "online"}))
-	e.w.c.Services().Release("b", "login_invalid")
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("b"), facts.Verdict{State: "online"}))
+	e.w.c.Services().Release(ipc.Folder("b"), "login_invalid")
 	e.Settle()
 	e.Advance(api.OnlineWait)
 	if v := e.w.c.Facts().ClaudeInUse(); v != newV || len(*got) != 2 {
@@ -230,7 +231,7 @@ func TestARequestDoesNotWaitForTheNetwork(t *testing.T) {
 	told := e.wanted(newV)
 	network := func(v facts.Verdict) {
 		for _, f := range []string{"a", "b", core.EntryFolder} {
-			e.w.c.Publish(facts.SetOnline(f, v))
+			e.w.c.Publish(facts.SetOnline(ipc.Folder(f), v))
 		}
 		e.Settle()
 	}

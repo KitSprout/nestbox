@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
+	"nestbox/internal/ipc"
 	"nestbox/internal/textfmt"
 )
 
@@ -198,7 +199,7 @@ func TestASessionAsksForItsOwnFoldersSettingsAndDeniedNestboxToolsAreNamed(t *te
 func TestAStartOptionNotYetInUseShowsApartFromTheRunningService(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.capacity", "value": "4", "folder": "web"}))
 	w.confirmInEntry(p)
@@ -397,7 +398,7 @@ func TestWithNoFolderNamedTheCommandShowsTheHostsKeysAndEachFoldersValuesInEffec
 func TestASettingChangedFromTheDefaultIsStillListedInFull(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.capacity", "value": "4", "folder": "web"}))
 	w.confirmInEntry(p)

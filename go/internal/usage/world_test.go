@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 	"nestbox/internal/usage"
 )
@@ -232,7 +233,7 @@ func (w *world) useExe(exe string) {
 	w.exe = exe
 	w.c.Services().InvalidateSpecs()
 	// A running service takes a new spec with its restart, as a version switch orders it.
-	w.c.Services().WhenIdle(core.EntryFolder, whenidle.Action{Kind: whenidle.Restart, Reason: "version_switch", Now: true})
+	w.c.Services().WhenIdle(ipc.Folder(core.EntryFolder), whenidle.Action{Kind: whenidle.Restart, Reason: "version_switch", Now: true})
 }
 
 func at(h *coretest.Harness, d time.Duration) string {

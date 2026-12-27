@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 )
 
 type pingArgs struct {
@@ -202,10 +203,10 @@ func TestAFactHasOneWriter(t *testing.T) {
 	a := &testModule{name: "online"}
 	b := &testModule{name: "intruder"}
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, a, b)
-	a.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
-	b.c.Publish(facts.SetOnline("web", facts.Verdict{State: "down"}))
+	a.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"}))
+	b.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "down"}))
 	h.Settle()
-	if got := h.W.Facts().Online("web"); got.State != "online" {
+	if got := h.W.Facts().Online(ipc.Folder("web")); got.State != "online" {
 		t.Fatalf("verdict %+v", got)
 	}
 	if len(h.Logs.Find("core", "core.fact", "fact_writer", "")) != 1 {
@@ -261,19 +262,19 @@ func TestBusyIsTheOrOfItsSources(t *testing.T) {
 	m := &testModule{name: "sessions"}
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, m)
 	f := h.W.Facts()
-	if !f.Busy("web") {
+	if !f.Busy(ipc.Folder("web")) {
 		t.Fatal("with no source a folder counts as busy")
 	}
-	m.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
-	if f.Busy("web") {
+	m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
+	if f.Busy(ipc.Folder("web")) {
 		t.Fatal("the only source says idle")
 	}
-	m.c.Publish(facts.SetBusy(facts.BusyRuns, "web", true))
-	if !f.Busy("web") {
+	m.c.Publish(facts.SetBusy(facts.BusyRuns, ipc.Folder("web"), true))
+	if !f.Busy(ipc.Folder("web")) {
 		t.Fatal("a second source is busy")
 	}
-	m.c.Publish(facts.SetBusy(facts.BusyRuns, "web", false))
-	if f.Busy("web") || !f.Busy("other") {
+	m.c.Publish(facts.SetBusy(facts.BusyRuns, ipc.Folder("web"), false))
+	if f.Busy(ipc.Folder("web")) || !f.Busy(ipc.Folder("other")) {
 		t.Fatal("busy is per folder")
 	}
 }

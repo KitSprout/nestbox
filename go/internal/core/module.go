@@ -107,7 +107,7 @@ type Core interface {
 
 	// Handle registers the handler of a declared operation.
 	Handle(op string, h Handler)
-	// On registers a subscription: OnSignal, OnFact, OnNotify, OnKeeper,
+	// On registers a subscription: OnSignal, OnFact, OnService, OnNotify, OnKeeper,
 	// OnUpdate or OnIdle. Notify sends a notification by name, handled
 	// after the current message.
 	On(s Subscription)
@@ -132,7 +132,7 @@ type Core interface {
 	Facts() *facts.Facts
 	Publish(u facts.Update)
 
-	// Services controls the folders' services: holds, actions waiting for
+	// Services controls the services: holds, actions waiting for
 	// idle, the launch specs and messages to the keeper.
 	Services() Services
 

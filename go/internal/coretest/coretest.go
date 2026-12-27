@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
@@ -155,6 +156,8 @@ type Harness struct {
 
 	o    Options
 	mods []core.Module
+	ext  *extensionModule
+	told []string // what was told of extensions' services: the module and the fact
 }
 
 // New starts a warden over the modules on a fresh temporary data location
@@ -195,9 +198,19 @@ func (h *Harness) start() {
 		mods = append([]core.Module{h.list},
 			mods...)
 	}
+	h.ext = nil
+	if !slices.ContainsFunc(mods, func(m core.Module) bool { return m.Name() == extensionName }) {
+		h.ext = &extensionModule{}
+		mods = append(slices.Clone(mods), h.ext)
+	}
 	opts := core.Options{Layout: h.Layout, Version: h.o.Version, Reader: h.o.Reader, Host: h.o.Host, Env: h.o.Env, AsRoot: func() bool { return h.o.AsRoot }, PluginProtocol: h.o.PluginProtocol,
 		Clock: h.Clock, Log: logx.New(h.Logs, h.Clock, nil, "warden"), Proc: h.Proc, InlineWorkers: true,
-		KeeperPID: h.o.KeeperPID, Socket: h.o.Socket, Passed: h.o.Passed, BeforeSocket: h.o.BeforeSocket, UID: os.Getuid(), Settings: h.o.Settings, TimerScale: h.o.TimerScale}
+		KeeperPID: h.o.KeeperPID, Socket: h.o.Socket, Passed: h.o.Passed, BeforeSocket: h.o.BeforeSocket, UID: os.Getuid(), Settings: h.o.Settings, TimerScale: h.o.TimerScale,
+		Told: func(module string, c facts.Change) {
+			if c.Service.Kind == ipc.KindExtension {
+				h.told = append(h.told, module+": "+c.Fact.String())
+			}
+		}}
 	if h.Keeper != nil {
 		opts.KeeperLink = h.Keeper
 	}

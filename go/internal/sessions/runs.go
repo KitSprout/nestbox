@@ -68,7 +68,7 @@ func (m *Module) serviceChanged(fc facts.Change, now time.Time) {
 		if at.IsZero() || at.After(now) {
 			at = now
 		}
-		m.runEnded(fc.Key, at, nil)
+		m.runEnded(fc.Service.Name, at, nil)
 		return
 	}
 	old, _ := fc.Old.(ipc.ServiceProc)
@@ -79,13 +79,13 @@ func (m *Module) serviceChanged(fc facts.Change, now time.Time) {
 	if at.IsZero() || at.After(now) {
 		at = now
 	}
-	m.runEnded(fc.Key, at, func(cv *session) bool { return before(cv, at) })
+	m.runEnded(fc.Service.Name, at, func(cv *session) bool { return before(cv, at) })
 }
 
 // currentService is the folder's running service's start when its process is
 // pid.
 func (m *Module) currentService(folder string, pid int) (time.Time, bool) {
-	s, ok := m.c.Facts().Service(folder)
+	s, ok := m.c.Facts().Service(ipc.Folder(folder))
 	if !ok || s.State != ipc.StateRunning || s.PID != pid {
 		return time.Time{}, false
 	}

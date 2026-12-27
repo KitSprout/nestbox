@@ -82,11 +82,13 @@ func (w *world) Start(c core.Core) error {
 // idle says every folder is idle (or busy) from the sessions source.
 func (w *world) idle(folders ...string) {
 	for _, f := range folders {
-		w.c.Publish(facts.SetBusy(facts.BusySessions, f, false))
+		w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), false))
 	}
 }
 
-func (w *world) busy(folder string) { w.c.Publish(facts.SetBusy(facts.BusySessions, folder, true)) }
+func (w *world) busy(folder string) {
+	w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(folder), true))
+}
 
 // netState is the probe's answer; proxy is the proxy the last probe was
 // given.
@@ -136,7 +138,9 @@ func (f *fixture) connect(folder string) {
 	f.h.Keeper.Output(folder, "·✔︎· Connected · box/"+folder+"\n", "")
 }
 
-func (f *fixture) verdict(folder string) facts.Verdict { return f.h.W.Facts().Online(folder) }
+func (f *fixture) verdict(folder string) facts.Verdict {
+	return f.h.W.Facts().Online(ipc.Folder(folder))
+}
 
 func (f *fixture) wantState(folder, state, reason string) {
 	f.t.Helper()
@@ -154,7 +158,7 @@ func (f *fixture) online(folder string) {
 }
 
 func (f *fixture) service(folder string) ipc.ServiceProc {
-	p, _ := f.h.W.Facts().Service(folder)
+	p, _ := f.h.W.Facts().Service(ipc.Folder(folder))
 	return p
 }
 

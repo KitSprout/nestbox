@@ -242,7 +242,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpRestart, m.restart)
 	c.Handle(OpHistory, m.historyOp)
 	c.Handle(OpStates, m.statesOp)
-	c.On(core.OnFact(facts.FactService, core.Observe, m.onService))
+	c.On(core.OnService(facts.FactService, decl.JudgedOnline, core.Observe, m.onService))
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, m.onEnabled))
 	c.On(core.OnFact(facts.FactSwitch, core.Observe, func(facts.Change) {
 		for folder, s := range m.f {
@@ -276,7 +276,7 @@ func (m *Module) state(folder string) *folderState {
 // memory. The folder gets a trial start soon, and a variable's hold is
 // re-read at once.
 func (m *Module) adoptHold(folder string, s *folderState) {
-	for _, h := range m.c.Services().Holds(folder) {
+	for _, h := range m.c.Services().Holds(ipc.Folder(folder)) {
 		// A hold while the network is gone needs no person: the probe ends it.
 		if h.Module == Name && h.Reason != reasonUnreachable {
 			s.needs, s.trialAt = h.Reason, m.c.Now()
@@ -499,7 +499,8 @@ func (m *Module) onService(ch facts.Change) {
 	if !ok {
 		return
 	}
-	s := m.state(ch.Key)
+	folder := ch.Service.Name
+	s := m.state(folder)
 	first := !s.reported
 	s.reported = true
 	switch {
@@ -517,10 +518,10 @@ func (m *Module) onService(ch facts.Change) {
 		}
 		s.verdict = s.restored
 		s.cutFrom = s.restoredCut
-		m.c.Publish(facts.SetOnline(ch.Key, s.restored))
+		m.c.Publish(facts.SetOnline(ch.Service, s.restored))
 		m.c.At(m.c.Now().Add(firstLooks[0]), core.Judge, "online.first_look", func() {
-			if cur, ok := m.c.Facts().Service(ch.Key); ok && cur.State == ipc.StateRunning && cur.PID == p.PID {
-				m.readOutput(ch.Key, 0, time.Time{}, cur)
+			if cur, ok := m.c.Facts().Service(ch.Service); ok && cur.State == ipc.StateRunning && cur.PID == p.PID {
+				m.readOutput(folder, 0, time.Time{}, cur)
 			}
 		})
 	case p.State == ipc.StateRunning && p.PID != s.pid:
@@ -533,7 +534,7 @@ func (m *Module) onService(ch facts.Change) {
 		// A trial start while the network is gone, and a start the keeper
 		// made before a hold reached it, are no restart: only the start that
 		// comes back online counts (trialConnected, releaseHold).
-		uncounted := s.netTrial || m.heldUnreachable(ch.Key)
+		uncounted := s.netTrial || m.heldUnreachable(folder)
 		if reason == "" && (ended != 0 || s.ran) && !uncounted {
 			reason = restartExited
 		}
@@ -547,44 +548,44 @@ func (m *Module) onService(ch facts.Change) {
 		s.pending, s.pendingBy = "", ""
 		if reason != "" {
 			s.lastRestart = restartRecord{At: s.started, Reason: reason, By: by}
-			m.countRestart(ch.Key, reason, s.verdict.Reason == reasonAlreadyServed)
+			m.countRestart(folder, reason, s.verdict.Reason == reasonAlreadyServed)
 		}
 		s.offline, s.ordered, s.cutFrom = time.Time{}, false, time.Time{}
-		m.save(ch.Key) // the verdict recorded from now on is this run's
+		m.save(folder) // the verdict recorded from now on is this run's
 		switch {
 		case s.netTrial:
 			// Held again at once, so that the keeper does not start it again
 			// when the trial ends without the network; the trial run itself
 			// goes on.
-			m.c.Services().Hold(ch.Key, reasonUnreachable)
-		case m.heldUnreachable(ch.Key):
+			m.c.Services().Hold(ch.Service, reasonUnreachable)
+		case m.heldUnreachable(folder):
 			// Started while the hold was on its way to the keeper.
 			s.stopAsked = p.PID
-			m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Folder(ch.Key), Mode: ipc.StopGraceful}, nil)
+			m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ch.Service, Mode: ipc.StopGraceful}, nil)
 		}
 		if ended != 0 {
-			m.noteEndedRunLog(ch.Key, s, ended, endedStart)
-			m.readOutput(ch.Key, ended, endedStart, p)
+			m.noteEndedRunLog(folder, s, ended, endedStart)
+			m.readOutput(folder, ended, endedStart, p)
 		}
-		folder, pid := ch.Key, p.PID
+		pid := p.PID
 		for _, d := range firstLooks {
 			m.c.At(m.c.Now().Add(d), core.Judge, "online.first_look", func() {
-				if cur, ok := m.c.Facts().Service(folder); ok && cur.State == ipc.StateRunning && cur.PID == pid {
+				if cur, ok := m.c.Facts().Service(ch.Service); ok && cur.State == ipc.StateRunning && cur.PID == pid {
 					m.readOutput(folder, 0, time.Time{}, cur)
 				}
 			})
 		}
-		m.verdict(ch.Key, judgement{State: StateStarting}, nil)
+		m.verdict(folder, judgement{State: StateStarting}, nil)
 	case p.State != ipc.StateRunning && s.pid != 0:
 		ended := s.pid
-		m.noteEndedRunLog(ch.Key, s, ended, s.started)
+		m.noteEndedRunLog(folder, s, ended, s.started)
 		s.pid, s.cutFrom = 0, time.Time{}
 		if s.netTrial {
 			s.netTrial = false
-			m.c.Log().Info("online.hold", "the trial start did not reach the backend; the folder stays held", "folder", ch.Key)
+			m.c.Log().Info("online.hold", "the trial start did not reach the backend; the folder stays held", "folder", folder)
 		}
 		s.ran = p.State == ipc.StateExited || p.State == ipc.StateBackoff
-		if m.unarranged(ch.Key, ended, p) {
+		if m.unarranged(folder, ended, p) {
 			// Judged now: the output arrives after the next run may have
 			// begun, or ended too.
 			if s.logEnded == nil {
@@ -592,12 +593,12 @@ func (m *Module) onService(ch facts.Change) {
 			}
 			s.logEnded[ended] = true
 		}
-		m.readOutput(ch.Key, ended, s.started, p)
+		m.readOutput(folder, ended, s.started, p)
 	default:
 		if p.State == ipc.StateStopped || p.State == ipc.StateHeld {
 			s.ran = false
 		}
-		m.judgeStopped(ch.Key, p)
+		m.judgeStopped(folder, p)
 	}
 }
 
@@ -612,7 +613,7 @@ func (m *Module) tick() {
 			m.recheck(folder)
 		}
 		m.trialUnreachable(folder)
-		p, ok := f.Service(folder)
+		p, ok := f.Service(ipc.Folder(folder))
 		switch {
 		case ok && p.State == ipc.StateRunning:
 			m.readOutput(folder, 0, time.Time{}, p)
@@ -647,7 +648,7 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 			m.ended(folder, ended, since, p, text)
 			return
 		}
-		cur, okp := m.c.Facts().Service(folder)
+		cur, okp := m.c.Facts().Service(ipc.Folder(folder))
 		if !okp || cur.State != ipc.StateRunning || cur.PID != s.pid {
 			return
 		}
@@ -883,7 +884,7 @@ func (m *Module) ended(folder string, pid int, since time.Time, p ipc.ServicePro
 			return
 		}
 	}
-	if cur, ok := m.c.Facts().Service(folder); ok && cur.State != ipc.StateRunning {
+	if cur, ok := m.c.Facts().Service(ipc.Folder(folder)); ok && cur.State != ipc.StateRunning {
 		m.judgeStopped(folder, cur)
 	}
 }
@@ -953,7 +954,7 @@ func (m *Module) judgeStopped(folder string, p ipc.ServiceProc) {
 		j.State = StateStarting
 	case ipc.StateHeld:
 		j.Reason = exitReason(p, m.probeState)
-		if len(m.c.Services().Holds(folder)) == 0 {
+		if len(m.c.Services().Holds(ipc.Folder(folder))) == 0 {
 			// No hold of the host's: it waits for the first service on a new
 			// version, or a hold has just ended.
 			j = judgement{State: StateStarting}
@@ -961,8 +962,8 @@ func (m *Module) judgeStopped(folder string, p ipc.ServiceProc) {
 	case ipc.StateStopped:
 		j.Reason = reasonStopped
 		en, _ := m.c.Facts().Enabled(folder)
-		if en && len(m.c.Services().Holds(folder)) == 0 && m.c.Facts().PathPresent(folder) {
-			if _, has := m.c.Facts().Spec(folder); has {
+		if en && len(m.c.Services().Holds(ipc.Folder(folder))) == 0 && m.c.Facts().PathPresent(folder) {
+			if _, has := m.c.Facts().Spec(ipc.Folder(folder)); has {
 				m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Service: ipc.Folder(folder)}, nil)
 			}
 		}
@@ -1001,8 +1002,8 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 	switch {
 	case s.needs != "" && !s.trial:
 		v = facts.Verdict{State: StateNeedsAction, Reason: s.needs}
-	case len(m.c.Services().Holds(folder)) > 0 && s.needs == "":
-		h := m.c.Services().Holds(folder)[0]
+	case len(m.c.Services().Holds(ipc.Folder(folder))) > 0 && s.needs == "":
+		h := m.c.Services().Holds(ipc.Folder(folder))[0]
 		switch h.Reason {
 		case reasonTrustRefused, reasonLoginInvalid, reasonClaudeUnavailable:
 			v = facts.Verdict{State: StateNeedsAction, Reason: h.Reason}
@@ -1018,13 +1019,13 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 		default:
 			v = facts.Verdict{State: StateDown, Reason: h.Reason}
 		}
-	case m.exe == "" && f.SpecID(folder) == "":
+	case m.exe == "" && f.SpecID(ipc.Folder(folder)) == "":
 		v = facts.Verdict{State: StateNeedsAction, Reason: reasonClaudeUnavailable}
 	}
 	switch {
 	case v.State == StateOnline:
 		s.refused = time.Time{}
-	case !s.refused.IsZero() && now.Sub(s.refused) < m.scaled(api.ServedMax) && v.State != StateNeedsAction && len(m.c.Services().Holds(folder)) == 0 && j.Reason != reasonUnreachable &&
+	case !s.refused.IsZero() && now.Sub(s.refused) < m.scaled(api.ServedMax) && v.State != StateNeedsAction && len(m.c.Services().Holds(ipc.Folder(folder))) == 0 && j.Reason != reasonUnreachable &&
 		j.Reason != reasonStopped:
 		v = facts.Verdict{State: StateStarting, Reason: reasonAlreadyServed}
 	}
@@ -1032,7 +1033,7 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 	v.Limited = s.limited
 	changed := v != s.verdict
 	s.verdict = v
-	m.c.Publish(facts.SetOnline(folder, v))
+	m.c.Publish(facts.SetOnline(ipc.Folder(folder), v))
 	if !en || !f.PathPresent(folder) {
 		if changed {
 			m.save(folder)
@@ -1116,7 +1117,7 @@ func describe(v facts.Verdict) string {
 func (m *Module) policy(folder string, v facts.Verdict, p *ipc.ServiceProc) {
 	s := m.state(folder)
 	now := m.c.Now()
-	if m.probeState == probeFailed || v.State == StateNeedsAction || len(m.c.Services().Holds(folder)) > 0 {
+	if m.probeState == probeFailed || v.State == StateNeedsAction || len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {
 		s.offline, s.ordered = time.Time{}, false
 		return
 	}
@@ -1152,7 +1153,7 @@ func (m *Module) policy(folder string, v facts.Verdict, p *ipc.ServiceProc) {
 // waitingRestart is the reason of the module's restart that waits for the
 // folder to be idle; "" when none waits.
 func (m *Module) waitingRestart(folder string) string {
-	for _, w := range m.c.Services().Waits(folder) {
+	for _, w := range m.c.Services().Waits(ipc.Folder(folder)) {
 		if w.Module == Name && w.Kind == whenidle.Restart {
 			return w.Reason
 		}
@@ -1167,7 +1168,7 @@ func (m *Module) dropRestart(folder string) {
 	if reason != restartOffline && reason != restartNetworkRecovered {
 		return
 	}
-	m.c.Services().CancelWait(folder, whenidle.Restart, "")
+	m.c.Services().CancelWait(ipc.Folder(folder), whenidle.Restart, "")
 	m.state(folder).pending = ""
 	m.save(folder)
 	m.c.Log().Info("online.restart", "the waiting restart is dropped: the service is back online", "folder", folder,
@@ -1187,7 +1188,7 @@ func (m *Module) onRestarting(data any) {
 		for _, x := range r.Also {
 			reasons = append(reasons, x.Module+":"+x.Reason)
 		}
-		m.c.Log().Info("online.restart", "one restart carries out several", "folder", r.Folder,
+		m.c.Log().Info("online.restart", "one restart carries out several", "folder", r.Service.Name,
 			"reasons", strings.Join(reasons, ","))
 	}
 	// Among restarts carried out together, this module's own keeps the
@@ -1197,9 +1198,9 @@ func (m *Module) onRestarting(data any) {
 			return
 		}
 	}
-	s := m.state(r.Folder)
+	s := m.state(r.Service.Name)
 	s.pending, s.pendingBy = r.Reason, r.Module
-	m.save(r.Folder)
+	m.save(r.Service.Name)
 }
 
 // order restarts the folder's service once it is idle, or at once. A restart
@@ -1224,7 +1225,7 @@ func (m *Module) order(folder, reason string, now bool, data json.RawMessage) {
 	}
 	m.save(folder)
 	m.c.Log().Info("online.restart", "a restart is ordered", "folder", folder, "reason", reason, "now", now)
-	m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reason, Now: now, Data: data})
+	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reason, Now: now, Data: data})
 }
 
 // registeredAs compares the environment id a run registered as with the one
@@ -1278,7 +1279,7 @@ const sourceLoginShell = "the login shell's environment"
 // environment; else the environment the keeper starts the service with, which
 // comes from the login shell.
 func (m *Module) offVarSource(folder string) (name, source string, ok bool) {
-	sp, has := m.c.Facts().Spec(folder)
+	sp, has := m.c.Facts().Spec(ipc.Folder(folder))
 	if !has {
 		return "", "", false
 	}
@@ -1325,7 +1326,7 @@ func (m *Module) hold(folder, reason, detail string) {
 	first := s.needs == ""
 	s.needs, s.needsDetail, s.trial = reason, detail, false
 	s.trialAt = m.c.Now().Add(trialStartInterval)
-	m.c.Services().Hold(folder, reason)
+	m.c.Services().Hold(ipc.Folder(folder), reason)
 	if s.pid != 0 {
 		// The service cannot come online; stopped, it starts again with the
 		// newest spec once the hold ends.
@@ -1365,7 +1366,7 @@ func (m *Module) recheck(folder string) {
 		return
 	}
 	if s.needs == reasonRCEnv {
-		if _, has := m.c.Facts().Spec(folder); !has {
+		if _, has := m.c.Facts().Spec(ipc.Folder(folder)); !has {
 			return // the launch specification is not built yet; nothing to read the variable from
 		}
 		if _, still := m.offVar(folder); !still {
@@ -1385,7 +1386,7 @@ func (m *Module) recheck(folder string) {
 		s.trial = true
 		s.trialAt = m.c.Now().Add(trialStartInterval)
 		m.c.Log().Info("online.hold", "a trial start of a held folder", "folder", folder, "reason", s.needs)
-		m.c.Services().Release(folder, s.needs)
+		m.c.Services().Release(ipc.Folder(folder), s.needs)
 	}
 }
 
@@ -1397,7 +1398,7 @@ func (m *Module) release(folder string) {
 		return
 	}
 	reason := s.needs
-	m.c.Services().Release(folder, reason)
+	m.c.Services().Release(ipc.Folder(folder), reason)
 	if !s.trial || s.verdict.State == StateOnline {
 		m.c.Resolve(events.CodeFolderNeedsAction, folder, reason)
 		m.c.Log().Info("online.hold", "the cause is gone; the hold ended", "folder", folder, "reason", reason)
@@ -1455,7 +1456,7 @@ func (m *Module) retryProbe() {
 func (m *Module) judgeRunningNow() {
 	f := m.c.Facts()
 	for _, folder := range f.Folders() {
-		if p, ok := f.Service(folder); ok && p.State == ipc.StateRunning {
+		if p, ok := f.Service(ipc.Folder(folder)); ok && p.State == ipc.StateRunning {
 			m.readOutput(folder, 0, time.Time{}, p)
 		}
 	}
@@ -1468,7 +1469,7 @@ func (m *Module) judgeRunningNow() {
 func (m *Module) proxy() string {
 	f := m.c.Facts()
 	for _, folder := range f.Folders() {
-		sp, has := f.Spec(folder)
+		sp, has := f.Spec(ipc.Folder(folder))
 		if !has {
 			continue
 		}
@@ -1536,7 +1537,7 @@ func (m *Module) probed(err error) {
 // fails (exit 69). A shorter loss is left to Claude Code, which reconnects by
 // itself.
 func (m *Module) holdUnreachable(folder string, s *folderState) {
-	m.c.Services().Hold(folder, reasonUnreachable)
+	m.c.Services().Hold(ipc.Folder(folder), reasonUnreachable)
 	if s.pid != 0 {
 		s.stopAsked = s.pid
 		m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Folder(folder), Mode: ipc.StopGraceful}, nil)
@@ -1557,13 +1558,13 @@ func (m *Module) trialUnreachable(folder string) {
 	if m.probeState != probeFailed || s.netTrial {
 		return
 	}
-	for _, h := range m.c.Services().Holds(folder) {
+	for _, h := range m.c.Services().Holds(ipc.Folder(folder)) {
 		if h.Module != Name || h.Reason != reasonUnreachable || m.c.Now().Sub(h.Since) < trialStartInterval {
 			continue
 		}
 		s.netTrial = true
 		m.c.Log().Info("online.hold", "a trial start while the probe still fails", "folder", folder)
-		m.c.Services().Release(folder, reasonUnreachable)
+		m.c.Services().Release(ipc.Folder(folder), reasonUnreachable)
 	}
 }
 
@@ -1589,8 +1590,8 @@ func (m *Module) releaseUnreachable() map[string]bool {
 // network_recovered: a restart asked for during the hold is this start, so
 // its waiting action goes. It reports whether a start follows.
 func (m *Module) releaseHold(folder string, s *folderState) bool {
-	m.c.Services().Release(folder, reasonUnreachable)
-	if en, _ := m.c.Facts().Enabled(folder); !en || len(m.c.Services().Holds(folder)) > 0 {
+	m.c.Services().Release(ipc.Folder(folder), reasonUnreachable)
+	if en, _ := m.c.Facts().Enabled(folder); !en || len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {
 		return false
 	}
 	if s.pid != 0 {
@@ -1600,7 +1601,7 @@ func (m *Module) releaseHold(folder string, s *folderState) bool {
 		}
 		return false
 	}
-	m.c.Services().CancelWait(folder, whenidle.Restart, "")
+	m.c.Services().CancelWait(ipc.Folder(folder), whenidle.Restart, "")
 	s.pending, s.pendingBy = restartNetworkRecovered, ""
 	m.save(folder)
 	return true
@@ -1611,8 +1612,8 @@ func (m *Module) releaseHold(folder string, s *folderState) bool {
 // network_recovered.
 func (m *Module) trialConnected(folder string, s *folderState) {
 	s.netTrial = false
-	m.c.Services().Release(folder, reasonUnreachable)
-	m.c.Services().CancelWait(folder, whenidle.Restart, "")
+	m.c.Services().Release(ipc.Folder(folder), reasonUnreachable)
+	m.c.Services().CancelWait(ipc.Folder(folder), whenidle.Restart, "")
 	s.lastRestart = restartRecord{At: s.started, Reason: restartNetworkRecovered}
 	m.countRestart(folder, restartNetworkRecovered, false)
 	m.save(folder)
@@ -1621,7 +1622,7 @@ func (m *Module) trialConnected(folder string, s *folderState) {
 
 // heldUnreachable reports whether the folder is held by holdUnreachable.
 func (m *Module) heldUnreachable(folder string) bool {
-	for _, h := range m.c.Services().Holds(folder) {
+	for _, h := range m.c.Services().Holds(ipc.Folder(folder)) {
 		if h.Module == Name && h.Reason == reasonUnreachable {
 			return true
 		}
@@ -1631,7 +1632,7 @@ func (m *Module) heldUnreachable(folder string) bool {
 
 // recovered judges a folder once the grace after the network's return ends.
 func (m *Module) recovered(folder string) {
-	p, ok := m.c.Facts().Service(folder)
+	p, ok := m.c.Facts().Service(ipc.Folder(folder))
 	switch {
 	case !ok:
 	case p.State == ipc.StateRunning:
@@ -1684,7 +1685,7 @@ func (m *Module) restart(call *core.Call) {
 	case !en:
 		call.Fail(&api.Error{Code: "folder_disabled", Message: fmt.Sprintf("folder %s is disabled; enable it to start its service", a.Folder), Exit: api.ExitError})
 		return
-	case m.exe == "" && m.c.Facts().SpecID(a.Folder) == "", heldFor(m.c.Services().Holds(a.Folder), reasonClaudeUnavailable):
+	case m.exe == "" && m.c.Facts().SpecID(ipc.Folder(a.Folder)) == "", heldFor(m.c.Services().Holds(ipc.Folder(a.Folder)), reasonClaudeUnavailable):
 		// Held for no usable Claude Code: nothing a restart re-reads ends it.
 		call.Fail(&api.Error{Code: reasonClaudeUnavailable, Message: "no usable Claude Code; the restart cannot be carried out", Exit: api.ExitNoClaude})
 		return
@@ -1694,9 +1695,9 @@ func (m *Module) restart(call *core.Call) {
 	s.pendingBy = by
 	m.c.Log().Info("online.restart", "a restart was asked for", "folder", a.Folder, "by", by, "now", a.Now,
 		"at", m.c.Now().Format(time.RFC3339))
-	if len(m.c.Services().Holds(a.Folder)) > 0 {
+	if len(m.c.Services().Holds(ipc.Folder(a.Folder))) > 0 {
 		m.recheckHeld(a.Folder)
-		if len(m.c.Services().Holds(a.Folder)) == 0 && s.trial {
+		if len(m.c.Services().Holds(ipc.Folder(a.Folder))) == 0 && s.trial {
 			// The hold ended for one trial start, which is the restart.
 			s.pending = restartRequested
 			m.save(a.Folder)
@@ -1704,7 +1705,7 @@ func (m *Module) restart(call *core.Call) {
 			return
 		}
 	}
-	if len(m.c.Services().Holds(a.Folder)) > 0 {
+	if len(m.c.Services().Holds(ipc.Folder(a.Folder))) > 0 {
 		// A cause still there keeps the hold; the restart waits for it, not
 		// for the folder to be idle.
 		a.Now = false
@@ -1713,8 +1714,8 @@ func (m *Module) restart(call *core.Call) {
 	r := RestartReply{Short: a.Folder, Now: a.Now}
 	// A folder that is idle and not held restarts right after this reply;
 	// only a busy or held one waits.
-	stays := m.c.Facts().Busy(a.Folder) || len(m.c.Services().Holds(a.Folder)) > 0
-	for _, w := range m.c.Services().Waits(a.Folder) {
+	stays := m.c.Facts().Busy(ipc.Folder(a.Folder)) || len(m.c.Services().Holds(ipc.Folder(a.Folder))) > 0
+	for _, w := range m.c.Services().Waits(ipc.Folder(a.Folder)) {
 		if w.Kind == whenidle.Restart && stays {
 			r.Waiting = true
 		}
@@ -1794,10 +1795,10 @@ func (m *Module) resumeAll() {
 	type item struct{ folder, reason string }
 	var first, last []item
 	for _, folder := range m.c.Facts().Folders() {
-		if len(m.c.Services().Holds(folder)) > 0 {
+		if len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {
 			continue // a held folder's restart waits for its hold to end
 		}
-		for _, w := range m.c.Services().Waits(folder) {
+		for _, w := range m.c.Services().Waits(ipc.Folder(folder)) {
 			var d restartAllData
 			if w.Module != Name || w.Kind != whenidle.Restart || json.Unmarshal(w.Data, &d) != nil || !d.All || !d.Now {
 				continue
@@ -1810,7 +1811,7 @@ func (m *Module) resumeAll() {
 		}
 	}
 	for _, it := range append(first, last...) {
-		m.c.Services().WhenIdle(it.folder, whenidle.Action{Kind: whenidle.Restart, Reason: it.reason, Now: true})
+		m.c.Services().WhenIdle(ipc.Folder(it.folder), whenidle.Action{Kind: whenidle.Restart, Reason: it.reason, Now: true})
 	}
 }
 
@@ -1865,7 +1866,7 @@ func (m *Module) readSettings() {
 		if en, _ := m.c.Facts().Enabled(folder); !en {
 			continue
 		}
-		sp, has := m.c.Facts().Spec(folder)
+		sp, has := m.c.Facts().Spec(ipc.Folder(folder))
 		if !has {
 			continue // the working folder is not known yet
 		}
@@ -1912,7 +1913,7 @@ func (m *Module) rcOffInput(folder, cwd string) rcOffInput {
 // is true for the folder's service, the highest level that sets the key; ""
 // when the key is not true.
 func (m *Module) rcOffSetting(folder string) string {
-	sp, ok := m.c.Facts().Spec(folder)
+	sp, ok := m.c.Facts().Spec(ipc.Folder(folder))
 	if !ok {
 		return ""
 	}

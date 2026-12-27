@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/question"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 )
 
@@ -33,7 +34,7 @@ const (
 func (m *Module) settingsOf(folder, dir string) (ccsettings.Set, bool) {
 	if folder == core.EntryFolder {
 		dir = m.c.Layout().Entry
-	} else if spec, ok := m.c.Facts().Spec(folder); dir == "" && ok {
+	} else if spec, ok := m.c.Facts().Spec(ipc.Folder(folder)); dir == "" && ok {
 		dir = spec.Cwd
 	}
 	set, err := m.locator.Files(dir)

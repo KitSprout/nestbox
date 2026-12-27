@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/status"
 )
 
@@ -95,9 +96,9 @@ func TestASessionAsksForStatusAndSeesEachFolderWithItsStateSessionsAndLastActivi
 		b.Folder("entry", "sessions", []any{session("box/entry/1", "2026-12-01T08:45:00Z")}, "session registry")
 	}}}
 	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online, sessions)
-	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
-	online.c.Publish(facts.SetOnline(core.EntryFolder, facts.Verdict{State: "starting"}))
-	online.c.Publish(facts.SetClaudeVersion("web", "2.1.350"))
+	online.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder(core.EntryFolder), facts.Verdict{State: "starting"}))
+	online.c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), "2.1.350"))
 	h.Settle()
 
 	text := toolText(t, h, status.ToolStatus, nil)
@@ -145,9 +146,9 @@ func TestASectionAppearsOnlyWhenItsOwnerContributesIt(t *testing.T) {
 func TestTheHostsSummaryIsItsOwnStateAndNotThatOfAFolder(t *testing.T) {
 	online := &feature{name: "online"}
 	h, _ := start(t, coretest.Options{Folders: []string{"web", "api"}}, online)
-	online.c.Publish(facts.SetOnline(core.EntryFolder, facts.Verdict{State: "online"}))
-	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "down", Reason: "unreachable"}))
-	online.c.Publish(facts.SetOnline("api", facts.Verdict{State: "needs_action", Reason: "login_invalid"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder(core.EntryFolder), facts.Verdict{State: "online"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "down", Reason: "unreachable"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder("api"), facts.Verdict{State: "needs_action", Reason: "login_invalid"}))
 	h.Settle()
 
 	// Other programs read the reply directly.
@@ -191,9 +192,9 @@ func TestTheHostsSummaryIsItsOwnStateAndNotThatOfAFolder(t *testing.T) {
 func TestTheHostsSummaryFollowsTheEntry(t *testing.T) {
 	online := &feature{name: "online"}
 	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online)
-	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"}))
 	for _, state := range []string{"starting", "down", "needs_action", "online"} {
-		online.c.Publish(facts.SetOnline(core.EntryFolder, facts.Verdict{State: state}))
+		online.c.Publish(facts.SetOnline(ipc.Folder(core.EntryFolder), facts.Verdict{State: state}))
 		h.Settle()
 		if got := getStatus(t, h).Host["summary"]; got != state {
 			t.Errorf("the entry is %s, the summary %v", state, got)

@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -206,10 +207,10 @@ func (m *Module) startDaily() {
 	if err != nil {
 		m.c.Log().WarnErr("online.daily", logx.Code(err, "db_read"), "the daily record could not be read")
 	}
-	changed := func(ch facts.Change) { m.settleIfChanged(ch.Key) }
-	m.c.On(core.OnFact(facts.FactOnline, core.Observe, changed))
-	m.c.On(core.OnFact(facts.FactEnabled, core.Observe, changed))
-	m.c.On(core.OnFact(facts.FactClaudeVersion, core.Observe, changed))
+	changed := func(ch facts.Change) { m.settleIfChanged(ch.Service.Name) }
+	m.c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Observe, changed))
+	m.c.On(core.OnFact(facts.FactEnabled, core.Observe, func(ch facts.Change) { m.settleIfChanged(ch.Key) }))
+	m.c.On(core.OnService(facts.FactClaudeVersion, decl.JudgedOnline, core.Observe, changed))
 	m.c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.settleAll() }))
 	m.c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweepDaily))
 	m.c.At(m.c.Now().Add(dailyFlushInterval), core.Observe, "online.daily", m.dailyTick)
@@ -249,7 +250,7 @@ func (m *Module) settleAll() {
 // look is what the facts say about a folder now.
 func (m *Module) look(folder string) (en, online bool, version string) {
 	en, _ = m.c.Facts().Enabled(folder)
-	return en, m.c.Facts().Online(folder).State == StateOnline, m.c.Facts().ClaudeVersion(folder)
+	return en, m.c.Facts().Online(ipc.Folder(folder)).State == StateOnline, m.c.Facts().ClaudeVersion(ipc.Folder(folder))
 }
 
 // settleIfChanged adds the time passed to the rows when what is counted
@@ -281,7 +282,7 @@ func (m *Module) settle(folder string) {
 	loc := m.location()
 	t := m.track(folder)
 	en, online, version := m.look(folder)
-	srv, _ := m.c.Facts().Service(folder)
+	srv, _ := m.c.Facts().Service(ipc.Folder(folder))
 	running := srv.State == ipc.StateRunning
 	if !m.recording() {
 		if t.open || !t.gapFrom.IsZero() || t.kept.State != "" && t.kept.State != stateUnobserved && t.kept.State != stateRemoved {

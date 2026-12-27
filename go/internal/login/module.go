@@ -30,6 +30,7 @@ import (
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -139,7 +140,7 @@ func (m *Module) Start(c core.Core) error {
 	}))
 	// No read can run before a launch spec names the Claude Code; the first
 	// one starts the first read.
-	c.On(core.OnFact(facts.FactSpec, core.Observe, func(facts.Change) {
+	c.On(core.OnService(facts.FactSpec, decl.RunsClaudeCode, core.Observe, func(facts.Change) {
 		if !m.readThisRun && !m.reading {
 			m.read()
 		}
@@ -153,7 +154,7 @@ func (m *Module) Start(c core.Core) error {
 func (m *Module) target() (exe string, env []string, ok bool) {
 	f := m.c.Facts()
 	for _, folder := range append([]string{core.EntryFolder}, f.Folders()...) {
-		if sp, has := f.Spec(folder); has && sp.Exe != "" {
+		if sp, has := f.Spec(ipc.Folder(folder)); has && sp.Exe != "" {
 			return sp.Exe, sp.Env, true
 		}
 	}
@@ -287,7 +288,7 @@ func (m *Module) syncHolds(invalid, emit bool) {
 	f := m.c.Facts()
 	if invalid {
 		for _, folder := range f.Folders() {
-			m.c.Services().Hold(folder, reasonLoginInvalid)
+			m.c.Services().Hold(ipc.Folder(folder), reasonLoginInvalid)
 		}
 		if !emit {
 			return
@@ -301,9 +302,9 @@ func (m *Module) syncHolds(invalid, emit bool) {
 		return
 	}
 	for _, folder := range f.Folders() {
-		for _, h := range m.c.Services().Holds(folder) {
+		for _, h := range m.c.Services().Holds(ipc.Folder(folder)) {
 			if h.Module == Name {
-				m.c.Services().Release(folder, h.Reason)
+				m.c.Services().Release(ipc.Folder(folder), h.Reason)
 			}
 		}
 	}

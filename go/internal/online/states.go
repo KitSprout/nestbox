@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
 
@@ -68,7 +69,7 @@ type stateKept struct{ State, Reason string }
 // while it is not known yet, as just after a warden's start.
 func (m *Module) stateNow(folder string, t *dayTrack) stateKept {
 	en, known := m.c.Facts().Enabled(folder)
-	v := m.c.Facts().Online(folder)
+	v := m.c.Facts().Online(ipc.Folder(folder))
 	switch {
 	case !known && t.kept.State == "", !known && !t.open:
 		return stateKept{}

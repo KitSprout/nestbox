@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -77,7 +78,7 @@ func (m *Module) sweep() {
 	// with the version it runs not known, nothing is deleted now.
 	f := m.c.Facts()
 	for _, folder := range f.Folders() {
-		if sp, ok := f.Spec(folder); ok {
+		if sp, ok := f.Spec(ipc.Folder(folder)); ok {
 			keep[pluginVersion(m.c.Layout().NestboxVersions(), sp.Env)] = true
 		}
 		if m.beingReplaced(folder) {

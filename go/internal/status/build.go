@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 )
 
 // Sources of the values the core's own facts give.
@@ -104,7 +105,7 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 
 	state, reason, source := StateUnknown, "", sourceOnline
 	enabled, known := f.Enabled(folder)
-	switch v := f.Online(folder); {
+	switch v := f.Online(ipc.Folder(folder)); {
 	case known && !enabled:
 		state, source = StateDisabled, sourceFolderList
 	case known && !f.PathPresent(folder):
@@ -112,7 +113,7 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 	case v.State != "":
 		state, reason = v.State, v.Reason
 	}
-	holds := c.Services().Holds(folder)
+	holds := c.Services().Holds(ipc.Folder(folder))
 	if state == StateNeedsAction && reason == "" && len(holds) > 0 {
 		reason = holds[0].Reason
 	}
@@ -123,13 +124,13 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 		s.put("reason", reason, source, now)
 	}
 
-	if v := f.ClaudeVersion(folder); v != "" {
+	if v := f.ClaudeVersion(ipc.Folder(folder)); v != "" {
 		s.put("version", v, sourceClaude, now)
 	} else {
 		s.put("version", Unknown, sourceClaude, now)
 	}
 
-	if waits := c.Services().Waits(folder); len(waits) > 0 {
+	if waits := c.Services().Waits(ipc.Folder(folder)); len(waits) > 0 {
 		w := waits[0]
 		waiting := "idle"
 		if len(holds) > 0 && (w.Kind == whenidle.Restart || w.Kind == whenidle.Apply) {
@@ -141,7 +142,7 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 		s.put("pending_action", nil, sourceWaits, now)
 	}
 
-	s.put("needs_restart", f.PluginBehind(folder), sourcePlugin, now)
+	s.put("needs_restart", f.PluginBehind(ipc.Folder(folder)), sourcePlugin, now)
 	s.put("observed_at", now, sourceStatus, now)
 }
 

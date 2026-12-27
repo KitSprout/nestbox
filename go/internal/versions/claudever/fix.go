@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/download"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 	"nestbox/internal/versions/claudever/repair"
@@ -195,7 +196,7 @@ func (m *Module) runLogged(data any) {
 	if !ok {
 		return
 	}
-	v := m.c.Facts().ClaudeVersion(r.Folder)
+	v := m.c.Facts().ClaudeVersion(ipc.Folder(r.Folder))
 	if v == "" {
 		return
 	}
@@ -319,9 +320,9 @@ func (m *Module) releaseHolds(version string) bool {
 	}
 	released := false
 	for _, f := range m.foldersOn(version) {
-		for _, h := range m.c.Services().Holds(f) {
+		for _, h := range m.c.Services().Holds(ipc.Folder(f)) {
 			if h.Module == Name && h.Reason == holdUnavailable {
-				m.c.Services().Release(f, holdUnavailable)
+				m.c.Services().Release(ipc.Folder(f), holdUnavailable)
 				released = true
 			}
 		}
@@ -372,9 +373,9 @@ func (m *Module) another(broken string, cands []repair.Candidate) {
 		m.setVersion(other, rollout.StateActive, "")
 		m.saveState()
 		for _, f := range folders {
-			m.c.Services().Release(f, holdUnavailable)
-			if p, _ := m.c.Facts().Service(f); p.State == "running" {
-				m.c.Services().WhenIdle(f, whenidle.Action{Kind: whenidle.Apply, Name: idleMove, Reason: reasonRepaired})
+			m.c.Services().Release(ipc.Folder(f), holdUnavailable)
+			if p, _ := m.c.Facts().Service(ipc.Folder(f)); p.State == "running" {
+				m.c.Services().WhenIdle(ipc.Folder(f), whenidle.Action{Kind: whenidle.Apply, Name: idleMove, Reason: reasonRepaired})
 			}
 		}
 		m.resolveUnavailable(broken)
@@ -397,7 +398,7 @@ func (m *Module) giveUp(version string) {
 	m.write(func(*store.Tx) error {
 		folders := m.foldersOn(version)
 		for _, f := range folders {
-			m.c.Services().Hold(f, holdUnavailable)
+			m.c.Services().Hold(ipc.Folder(f), holdUnavailable)
 		}
 		if version == m.active {
 			// The version every service is given: no usable Claude Code.

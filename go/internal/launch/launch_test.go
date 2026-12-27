@@ -311,7 +311,7 @@ func TestARestartThatWaitedForIdleStartsTheServiceWithTheProfileOfThen(t *testin
 	w := newWorld(t, "alpha")
 	pid := w.service("alpha").PID
 	w.setBusy("alpha", true)
-	w.c.Services().WhenIdle("alpha", whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
+	w.c.Services().WhenIdle(ipc.Folder("alpha"), whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
 	w.h.Settle()
 	w.profile()
 	w.setBusy("alpha", false)
@@ -342,12 +342,12 @@ func TestAFolderNoLongerHeldStartsWithTheProfileOfNow(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
 	pid := w.service("alpha").PID
-	w.c.Services().Hold("alpha", "login_invalid")
+	w.c.Services().Hold(ipc.Folder("alpha"), "login_invalid")
 	w.h.Settle()
 	w.h.Keeper.Exit("alpha", 1)
 	w.h.Settle()
 	w.profile()
-	w.c.Services().Release("alpha", "login_invalid")
+	w.c.Services().Release(ipc.Folder("alpha"), "login_invalid")
 	w.h.Settle()
 	w.wantOneStartWithTheNewProfile("a hold that ended", pid)
 }

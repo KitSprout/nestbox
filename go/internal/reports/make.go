@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -217,7 +218,7 @@ func (m *Module) host(login *reportdoc.HostLogin) reportdoc.Host {
 	h := reportdoc.Host{ID: m.id, Name: m.c.Host(), System: m.c.Environment(), User: userName(), Nestbox: m.c.Version(), Login: login}
 	f := m.c.Facts()
 	for _, folder := range append([]string{core.EntryFolder}, f.Folders()...) {
-		if v := f.ClaudeVersion(folder); v != "" {
+		if v := f.ClaudeVersion(ipc.Folder(folder)); v != "" {
 			h.ClaudeCode = &v
 			break
 		}

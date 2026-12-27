@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/ipc"
 )
 
 // Count counts the tokens of the hours of a period. It runs in a worker.
@@ -65,7 +66,7 @@ func CountTokens(c Core, from, to time.Time) Count {
 func ServiceEnviron(c Core) ([]string, bool) {
 	f := c.Facts()
 	for _, folder := range append([]string{EntryFolder}, f.Folders()...) {
-		if spec, ok := f.Spec(folder); ok && len(spec.Env) > 0 {
+		if spec, ok := f.Spec(ipc.Folder(folder)); ok && len(spec.Env) > 0 {
 			return spec.Env, true
 		}
 	}

@@ -166,12 +166,12 @@ func TestOneServiceStartsFirstOnAnUpdatedVersionAndTheOthersOnceItIsOnline(t *te
 	if got := e.running(); !slices.Equal(got, []string{"web"}) {
 		t.Fatalf("running %v", got)
 	}
-	e.w.c.Publish(facts.SetOnline("web", facts.Verdict{State: "starting"}))
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "starting"}))
 	e.Settle()
 	if len(e.judged()) != 0 {
 		t.Fatalf("judged before it is online: %+v", e.judged())
 	}
-	e.w.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"}))
 	e.Settle()
 	if got := e.judged(); !slices.Equal(got, []ipc.SwitchCanary{{Folder: "web", OK: true}}) {
 		t.Fatalf("told the keeper %+v", got)
@@ -190,7 +190,7 @@ func TestAFirstServiceThatDoesNotComeOnlineFailsTheNewVersion(t *testing.T) {
 	e := startOf(t, switchlog.CallerUpdate, "web")
 	e.Advance(api.OnlineWait / 2)
 	e.Keeper.Exit("web", 1) // started again at once: the time goes on
-	e.w.c.Publish(facts.SetOnline("web", facts.Verdict{State: "down", Reason: "exit 1"}))
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "down", Reason: "exit 1"}))
 	e.Settle()
 	if len(e.judged()) != 0 {
 		t.Fatalf("judged too soon: %+v", e.judged())
@@ -219,7 +219,7 @@ func TestTheTimeOfTheFirstServiceCountsFromWhenItRuns(t *testing.T) {
 	if got := e.running(); len(got) != 0 {
 		t.Fatalf("running %v", got)
 	}
-	e.w.c.Services().Release("web", "test")
+	e.w.c.Services().Release(ipc.Folder("web"), "test")
 	e.Settle()
 	e.Advance(api.OnlineWait - time.Second)
 	if len(e.judged()) != 0 {

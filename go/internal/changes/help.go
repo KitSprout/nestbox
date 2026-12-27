@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
+	"nestbox/internal/ipc"
 )
 
 // helpTimeout bounds one read of a Claude Code version's remote-control help.
@@ -68,7 +69,7 @@ func (m *Module) wantHelp(version string) {
 // helpFor is the help of the version a folder's service uses; nil when it is
 // not read yet.
 func (m *Module) helpFor(folder string) *claudetext.Help {
-	v := m.c.Facts().ClaudeVersion(folder)
+	v := m.c.Facts().ClaudeVersion(ipc.Folder(folder))
 	m.wantHelp(v)
 	return m.helps[v]
 }

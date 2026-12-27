@@ -126,7 +126,7 @@ func (f *fixture) renew(onCode func(string) error) (start, end string) {
 func TestARenewalInASessionMovesTheEndLaterAndRestartsServicesOnlyWhenIdle(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
-	f.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true)) // a session is running in a
+	f.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true)) // a session is running in a
 	pidA := f.service("a").PID
 	if pidA == 0 {
 		t.Fatal("folder a's service does not run")
@@ -153,11 +153,11 @@ func TestARenewalInASessionMovesTheEndLaterAndRestartsServicesOnlyWhenIdle(t *te
 	if f.service("a").PID != pidA {
 		t.Fatal("the busy folder's service was restarted")
 	}
-	waits := f.h.W.Waits("a")
+	waits := f.h.W.Waits(ipc.Folder("a"))
 	if len(waits) != 1 || waits[0].Kind != whenidle.Restart || waits[0].Reason != "renewal" {
 		t.Fatalf("waits %+v", waits)
 	}
-	f.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", false))
+	f.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), false))
 	f.h.Settle()
 	if f.service("a").PID == pidA {
 		t.Fatal("the folder was not restarted once idle")
@@ -192,7 +192,7 @@ func TestAWrongCodeFailsAndTheOldLoginStaysInUse(t *testing.T) {
 	if valid, known := f.h.W.Facts().Login(); !valid || !known {
 		t.Fatal("the login fact is not valid after a failed renewal")
 	}
-	if len(f.loginHolds()) != 0 || len(f.h.W.Waits("a")) != 0 || f.service("a").PID != pid {
+	if len(f.loginHolds()) != 0 || len(f.h.W.Waits(ipc.Folder("a"))) != 0 || f.service("a").PID != pid {
 		t.Fatal("a failed renewal touched the services")
 	}
 	// One log line says how the login command ended: exit code, seconds from
@@ -664,8 +664,8 @@ func TestARenewalThatMovedNeitherEndOfTheLoginLaterIsNotJudgedRenewed(t *testing
 			Email: "acct1", Token: "t2"})
 		return nil
 	})
-	if strings.Contains(end, "Renewal done") || len(f.h.W.Waits("a")) != 0 {
-		t.Fatalf("end reply %q waits %+v", end, f.h.W.Waits("a"))
+	if strings.Contains(end, "Renewal done") || len(f.h.W.Waits(ipc.Folder("a"))) != 0 {
+		t.Fatalf("end reply %q waits %+v", end, f.h.W.Waits(ipc.Folder("a")))
 	}
 }
 

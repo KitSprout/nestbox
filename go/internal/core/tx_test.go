@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
 
@@ -27,7 +28,7 @@ func noteModule() *testModule {
 			d.Migration(decl.Migration{Version: 1, SQL: "CREATE TABLE notes_items (name TEXT NOT NULL)"})
 		},
 		start: func(c core.Core) error {
-			c.On(core.OnIdle("tidy", func(string, json.RawMessage) {}))
+			c.On(core.OnIdle("tidy", func(ipc.Service, json.RawMessage) {}))
 			return nil
 		}}
 }
@@ -61,8 +62,8 @@ func TestCoreServicesCalledInsideATransactionJoinIt(t *testing.T) {
 			return err
 		}
 		m.c.Resolve(codeNoted, "", "two")
-		m.c.Services().Hold("web", "testing")
-		m.c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Callback, Name: "tidy"})
+		m.c.Services().Hold(ipc.Folder("web"), "testing")
+		m.c.Services().WhenIdle(ipc.Folder("web"), whenidle.Action{Kind: whenidle.Callback, Name: "tidy"})
 		if err := m.c.Tx(func(inner *store.Tx) error {
 			_, err := inner.Exec("INSERT INTO notes_items (name) VALUES ('two')")
 			return err
@@ -84,10 +85,10 @@ func TestCoreServicesCalledInsideATransactionJoinIt(t *testing.T) {
 	if ev := h.EventsOf("sample_noted"); len(ev) != 2 {
 		t.Fatalf("events %+v", ev)
 	}
-	if hs := h.W.Holds("web"); len(hs) != 1 || hs[0].Reason != "testing" {
+	if hs := h.W.Holds(ipc.Folder("web")); len(hs) != 1 || hs[0].Reason != "testing" {
 		t.Fatalf("holds %+v", hs)
 	}
-	if ws := h.W.Waits("web"); len(ws) != 1 {
+	if ws := h.W.Waits(ipc.Folder("web")); len(ws) != 1 {
 		t.Fatalf("waits %+v", ws)
 	}
 	if r := h.Call(coretest.Terminal(), false, coredecl.OpStatus, change.IDArgs{ID: proposed.ID}); !r.OK {
@@ -98,9 +99,9 @@ func TestCoreServicesCalledInsideATransactionJoinIt(t *testing.T) {
 	err = m.c.Tx(func(tx *store.Tx) error {
 		tx.Exec("INSERT INTO notes_items (name) VALUES ('three')")
 		m.c.Emit(codeNoted, events.Occurrence{What: "noted three", Key: "three"})
-		m.c.Services().Hold("web", "rolled_back")
-		m.c.Services().Release("web", "testing")
-		m.c.Services().CancelWait("web", whenidle.Callback, "tidy")
+		m.c.Services().Hold(ipc.Folder("web"), "rolled_back")
+		m.c.Services().Release(ipc.Folder("web"), "testing")
+		m.c.Services().CancelWait(ipc.Folder("web"), whenidle.Callback, "tidy")
 		return errors.New("changed my mind")
 	})
 	if err == nil {
@@ -113,14 +114,14 @@ func TestCoreServicesCalledInsideATransactionJoinIt(t *testing.T) {
 	if ev := h.EventsOf("sample_noted"); len(ev) != 2 {
 		t.Fatalf("events after the rollback %+v", ev)
 	}
-	if hs := h.W.Holds("web"); len(hs) != 1 || hs[0].Reason != "testing" {
+	if hs := h.W.Holds(ipc.Folder("web")); len(hs) != 1 || hs[0].Reason != "testing" {
 		t.Fatalf("holds after the rollback %+v", hs)
 	}
-	if ws := h.W.Waits("web"); len(ws) != 1 {
+	if ws := h.W.Waits(ipc.Folder("web")); len(ws) != 1 {
 		t.Fatalf("waits after the rollback %+v", ws)
 	}
 	h.Restart()
-	if hs := h.W.Holds("web"); len(hs) != 1 || hs[0].Reason != "testing" {
+	if hs := h.W.Holds(ipc.Folder("web")); len(hs) != 1 || hs[0].Reason != "testing" {
 		t.Fatalf("holds after a warden restart %+v", hs)
 	}
 }

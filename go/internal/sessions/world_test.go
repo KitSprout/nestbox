@@ -37,7 +37,7 @@ func (v *versions) Start(c core.Core) error {
 		}
 	}))
 	for f, ver := range v.v {
-		c.Publish(facts.SetClaudeVersion(f, ver))
+		c.Publish(facts.SetClaudeVersion(ipc.Folder(f), ver))
 	}
 	return nil
 }
@@ -110,7 +110,7 @@ func (w *world) sessionProc(pid int, id string, start time.Time) {
 		Args: []string{"claude", "--session-id", id}})
 }
 
-func (w *world) busy(folder string) bool { return w.c.Facts().Busy(folder) }
+func (w *world) busy(folder string) bool { return w.c.Facts().Busy(ipc.Folder(folder)) }
 
 func (w *world) list(all bool) []sessions.Entry {
 	w.t.Helper()

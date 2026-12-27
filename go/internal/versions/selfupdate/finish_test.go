@@ -71,7 +71,7 @@ func TestANestboxCheckThatFallsDueInASleepWhileAnotherRunsWaitsForIt(t *testing.
 func TestAKeeperThatWaitsIsToldByTheCalendar(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{laptop: true, version: "1.1.0"})
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
+	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
 	e.health("1.0.0", "1.1.0", nil)
 	for range 7 { // a laptop awake eight hours a day
 		if e.open("keeper_update_delayed") != 0 {

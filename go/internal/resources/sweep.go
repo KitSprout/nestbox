@@ -82,7 +82,7 @@ func (m *Module) sweep() {
 	}
 	in.Running = map[string]bool{}
 	for _, f := range append([]string{core.EntryFolder}, m.c.Facts().Folders()...) {
-		if sp, ok := m.c.Facts().Service(f); ok && sp.State == ipc.StateRunning {
+		if sp, ok := m.c.Facts().Service(ipc.Folder(f)); ok && sp.State == ipc.StateRunning {
 			in.Running[f] = true
 		}
 	}

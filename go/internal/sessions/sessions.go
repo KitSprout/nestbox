@@ -161,8 +161,8 @@ func (m *Module) Start(c core.Core) error {
 		c.On(core.OnHandSignal(ev, core.Observe, m.onHandSignal))
 	}
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, func(facts.Change) { m.judge() }))
-	c.On(core.OnFact(facts.FactService, core.Observe, m.onService))
-	c.On(core.OnFact(facts.FactPluginHealthy, core.Judge, func(facts.Change) { m.judge() }))
+	c.On(core.OnService(facts.FactService, decl.HoldsSessions, core.Observe, m.onService))
+	c.On(core.OnService(facts.FactPluginHealthy, decl.HoldsSessions, core.Judge, func(facts.Change) { m.judge() }))
 	c.On(core.OnFact(facts.FactKeeper, core.Observe, func(facts.Change) { m.readSpool() }))
 	c.On(core.OnFact(facts.FactSwitch, core.Observe, func(facts.Change) { m.readSpool() })) // not read before a new version has passed
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Observe, m.onFolderRemoved))
@@ -599,8 +599,8 @@ func (m *Module) judge() {
 	for _, f := range m.c.Facts().Folders() {
 		// Without a running hook program a session sends no signals, so
 		// one that is there may be in a turn: the folder counts as busy.
-		blind := m.running[f] && !m.c.Facts().PluginHealthy(f)
-		m.c.Publish(facts.SetBusy(facts.BusySessions, f, !ready || busy[f] || m.unregistered[f] || blind))
+		blind := m.running[f] && !m.c.Facts().PluginHealthy(ipc.Folder(f))
+		m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), !ready || busy[f] || m.unregistered[f] || blind))
 	}
 	if m.recheck != nil {
 		m.recheck.Stop()
@@ -667,18 +667,18 @@ func (m *Module) onService(fc facts.Change) {
 		}
 		return
 	}
-	now := m.c.Now()
+	now, folder := m.c.Now(), fc.Service.Name
 	for _, cv := range m.sessions {
-		if cv.folder == fc.Key && cv.tr.Activity != activity.Idle {
+		if cv.folder == folder && cv.tr.Activity != activity.Idle {
 			cv.tr = activity.Gone(cv.tr, now)
 			m.save(cv)
 		}
 	}
-	m.endOfDisabled(fc.Key, now)
-	delete(m.unregistered, fc.Key)
-	delete(m.running, fc.Key)
-	delete(m.logs, fc.Key)
-	m.processesGone(fc.Key)
+	m.endOfDisabled(folder, now)
+	delete(m.unregistered, folder)
+	delete(m.running, folder)
+	delete(m.logs, folder)
+	m.processesGone(folder)
 	m.judge()
 }
 
@@ -707,7 +707,7 @@ func (m *Module) onFolderRemoved(data any) {
 	delete(m.gone, r.Short)
 	delete(m.held, r.Short)
 	delete(m.openedAt, r.Short)
-	m.c.Publish(facts.SetBusy(facts.BusySessions, r.Short, false))
+	m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(r.Short), false))
 	m.c.Notify(core.NotifyHandPlaced, nil) // those opened by hand there are outside now
 	m.judge()
 }

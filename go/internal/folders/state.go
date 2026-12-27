@@ -151,12 +151,12 @@ func (m *Module) stateOutcome(r confirm.Record) string {
 		return ""
 	}
 	if sc.State == stateEnabled {
-		if m.c.Facts().Online(sc.Short).State == stateOnline {
+		if m.c.Facts().Online(ipc.Folder(sc.Short)).State == stateOnline {
 			return sc.Short + " is online."
 		}
 		return sc.Short + " is enabled, but its service is not online yet; run 'nestbox status' to check."
 	}
-	if s, ok := m.c.Facts().Service(sc.Short); ok && s.State == ipc.StateRunning {
+	if s, ok := m.c.Facts().Service(ipc.Folder(sc.Short)); ok && s.State == ipc.StateRunning {
 		return sc.Short + " is disabled; its service is stopping."
 	}
 	return sc.Short + " is disabled."
@@ -228,7 +228,7 @@ func (m *Module) applyState(a *change.Applying) {
 			// Enabling tries a service again that was held for a refused trust.
 			delete(m.trustRetried, sc.Short)
 			delete(m.trustMoved, sc.Short)
-			m.c.Services().Release(sc.Short, holdTrust)
+			m.c.Services().Release(ipc.Folder(sc.Short), holdTrust)
 			m.c.Resolve(events.CodeFolderNeedsAction, sc.Short, holdTrust)
 			m.c.Publish(facts.SetEnabled(sc.Short, true))
 			// The enable ends as an add does: once the service is online, or
@@ -293,14 +293,14 @@ func (m *Module) afterIdle(a *change.Applying, folder, reason string, fn func())
 		return
 	}
 	m.waiting[id] = fn
-	m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Callback, Name: callbackContinue, Reason: reason,
+	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Callback, Name: callbackContinue, Reason: reason,
 		Data: asJSON(idleData{ID: id})})
 }
 
 // callbackContinue is the name of the callback that resumes a waiting change.
 const callbackContinue = "continue"
 
-func (m *Module) onContinue(_ string, data json.RawMessage) {
+func (m *Module) onContinue(_ ipc.Service, data json.RawMessage) {
 	var d idleData
 	if json.Unmarshal(data, &d) != nil {
 		return

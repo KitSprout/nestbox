@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/core/socket"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 )
 
@@ -332,7 +333,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 			// A request of an older protocol the warden no longer serves
 			// marks the folder as needing a restart; one that is served
 			// clears the mark.
-			w.changed(w.facts.Set(facts.FactPluginBehind, caller.Folder, e != nil && req.PV >= 1 && req.PV < w.plugin))
+			w.changed(w.facts.SetOf(facts.FactPluginBehind, ipc.Folder(caller.Folder), e != nil && req.PV >= 1 && req.PV < w.plugin))
 		}
 		if e != nil {
 			w.refuse(call, op, "plugin_protocol", e)

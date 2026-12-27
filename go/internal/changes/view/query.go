@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 )
 
@@ -266,7 +267,7 @@ func (rd *Reader) shown(short string, effective bool) (Shown, error) {
 			Message: fmt.Sprintf("There is no listed folder %s.", short)}
 	}
 	set := rd.c.Settings()
-	out := Shown{Folder: short, ClaudeVersion: rd.c.Facts().ClaudeVersion(short)}
+	out := Shown{Folder: short, ClaudeVersion: rd.c.Facts().ClaudeVersion(ipc.Folder(short))}
 	for _, d := range rd.c.Declarations() {
 		for _, k := range d.Keys() {
 			if k.Reserved() != "" {

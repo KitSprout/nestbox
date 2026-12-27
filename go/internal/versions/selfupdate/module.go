@@ -421,14 +421,14 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnKeeper(m.keeperMessage))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.modeChanged(); m.scheduleCheck() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.sweep() }))
-	c.On(core.OnFact(facts.FactBusy, core.Act, func(facts.Change) { m.advance() }))
-	c.On(core.OnFact(facts.FactService, core.Act, func(facts.Change) { m.advance() }))
+	c.On(core.OnService(facts.FactBusy, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
+	c.On(core.OnService(facts.FactService, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.advance() }))
-	c.On(core.OnFact(facts.FactOnline, core.Act, func(facts.Change) { m.advance() }))
+	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnFact(facts.FactRestartBlock, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.advance() }))
 	// A hook program that stops running may be a damaged executable.
-	c.On(core.OnFact(facts.FactPluginHealthy, core.Act, func(ch facts.Change) {
+	c.On(core.OnService(facts.FactPluginHealthy, decl.HoldsSessions, core.Act, func(ch facts.Change) {
 		if ok, _ := ch.New.(bool); !ok {
 			m.repairCheck()
 		}

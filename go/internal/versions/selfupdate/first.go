@@ -91,7 +91,7 @@ func (m *Module) chooseFirst() {
 	for _, folder := range core.WereOnline(m.c) {
 		if en, _ := f.Enabled(folder); en && f.PathPresent(folder) {
 			from = append(from, candidate{name: folder, entry: folder == core.EntryFolder,
-				session: len(f.Sessions(folder)) > 0, held: len(m.c.Services().Holds(folder)) > 0})
+				session: len(f.Sessions(folder)) > 0, held: len(m.c.Services().Holds(ipc.Folder(folder))) > 0})
 		}
 	}
 	asked := ""
@@ -105,7 +105,7 @@ func (m *Module) chooseFirst() {
 	}
 	m.c.Log().Info("selfupdate.first", "one service starts first on the new version", "folder", folder, "were_online", len(from))
 	m.first = &firstService{folder: folder, by: m.c.Now().Add(m.scaled(api.OnlineWait))}
-	m.c.Services().StartFirst(folder)
+	m.c.Services().StartFirst(ipc.Folder(folder))
 	m.lookAtFirst()
 }
 
@@ -158,13 +158,13 @@ func (m *Module) lookAtFirst() {
 		return
 	}
 	now := m.c.Now()
-	p, _ := f.Service(s.folder)
+	p, _ := f.Service(ipc.Folder(s.folder))
 	running := p.State == ipc.StateRunning
 	if running && !s.ran {
 		s.ran, s.by = true, now.Add(m.scaled(api.OnlineWait))
 	}
 	reachable, known := f.Network()
-	done, ok, reason := firstLook{verdict: f.Online(s.folder), running: running, network: reachable || !known, waited: !now.Before(s.by)}.judge()
+	done, ok, reason := firstLook{verdict: f.Online(ipc.Folder(s.folder)), running: running, network: reachable || !known, waited: !now.Before(s.by)}.judge()
 	if done {
 		m.endFirst()
 		m.firstDone(s.folder, ok, reason)

@@ -42,9 +42,9 @@ func TestAnUnverifiedVersionIsNeverStartedEvenWhenAServiceCrashes(t *testing.T) 
 	e.Keeper.Exit("b", 1)
 	e.Settle()
 	for _, f := range []string{"a", "b"} {
-		p, _ := e.W.Facts().Service(f)
-		if p.State != ipc.StateRunning || e.exeOf(f) != e.Layout.ClaudeExe(oldV) || e.W.Facts().ClaudeVersion(f) != oldV {
-			t.Fatalf("%s: state %q exe %q version %q", f, p.State, e.exeOf(f), e.W.Facts().ClaudeVersion(f))
+		p, _ := e.W.Facts().Service(ipc.Folder(f))
+		if p.State != ipc.StateRunning || e.exeOf(f) != e.Layout.ClaudeExe(oldV) || e.W.Facts().ClaudeVersion(ipc.Folder(f)) != oldV {
+			t.Fatalf("%s: state %q exe %q version %q", f, p.State, e.exeOf(f), e.W.Facts().ClaudeVersion(ipc.Folder(f)))
 		}
 	}
 }
@@ -81,14 +81,14 @@ func TestWithNothingUsableAutoModeUsesAVerifiedNeverRunVersionAndOffModeDoesNot(
 		e.Advance(executableCheckInterval)
 		if !off {
 			if e.exeOf("a") != e.Layout.ClaudeExe(freshV) || e.versionState(freshV) != "active" ||
-				len(e.W.Holds("a")) != 0 {
-				t.Fatalf("auto: a %q state %q holds %+v", e.exeOf("a"), e.versionState(freshV), e.W.Holds("a"))
+				len(e.W.Holds(ipc.Folder("a"))) != 0 {
+				t.Fatalf("auto: a %q state %q holds %+v", e.exeOf("a"), e.versionState(freshV), e.W.Holds(ipc.Folder("a")))
 			}
 			continue
 		}
-		if e.exeOf("a") == e.Layout.ClaudeExe(freshV) || len(e.W.Holds("a")) != 1 ||
+		if e.exeOf("a") == e.Layout.ClaudeExe(freshV) || len(e.W.Holds(ipc.Folder("a"))) != 1 ||
 			len(e.EventsOf("claude_unavailable")) != 1 {
-			t.Fatalf("off: a %q holds %+v events %+v", e.exeOf("a"), e.W.Holds("a"), e.EventsOf("claude_unavailable"))
+			t.Fatalf("off: a %q holds %+v events %+v", e.exeOf("a"), e.W.Holds(ipc.Folder("a")), e.EventsOf("claude_unavailable"))
 		}
 	}
 }
@@ -145,7 +145,7 @@ func TestAVersionBelowTheMinimumHoldsEveryFolderAlsoOneAddedLater(t *testing.T) 
 		plant(t, l, "2.1.338", content("2.1.338"))
 	}})
 	held := func(f string) bool {
-		for _, h := range e.W.Holds(f) {
+		for _, h := range e.W.Holds(ipc.Folder(f)) {
 			if h.Module == Name && h.Reason == holdUnavailable {
 				return true
 			}
@@ -154,13 +154,13 @@ func TestAVersionBelowTheMinimumHoldsEveryFolderAlsoOneAddedLater(t *testing.T) 
 	}
 	for _, f := range []string{core.EntryFolder, "a", "b"} {
 		if !held(f) {
-			t.Fatalf("%s not held: %+v", f, e.W.Holds(f))
+			t.Fatalf("%s not held: %+v", f, e.W.Holds(ipc.Folder(f)))
 		}
 	}
 	e.w.c.Publish(facts.SetEnabled("c", true))
 	e.Settle()
 	if !held("c") {
-		t.Fatalf("a folder added later is not held: %+v", e.W.Holds("c"))
+		t.Fatalf("a folder added later is not held: %+v", e.W.Holds(ipc.Folder("c")))
 	}
 }
 
@@ -174,14 +174,14 @@ func TestAVersionAboveTheMinimumRollsOutAndEndsTheHolds(t *testing.T) {
 	}})
 	e.publish(newV)
 	e.updateNow()
-	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || len(e.W.Holds("a")) != 0 {
-		t.Fatalf("canary a %q holds %+v state %q ro %+v", e.exeOf("a"), e.W.Holds("a"), e.versionState(newV), e.m.ro)
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || len(e.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("canary a %q holds %+v state %q ro %+v", e.exeOf("a"), e.W.Holds(ipc.Folder("a")), e.versionState(newV), e.m.ro)
 	}
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Settle()
 	for _, f := range []string{core.EntryFolder, "a", "b"} {
-		if e.exeOf(f) != e.Layout.ClaudeExe(newV) || len(e.W.Holds(f)) != 0 {
-			t.Fatalf("%s %q holds %+v", f, e.exeOf(f), e.W.Holds(f))
+		if e.exeOf(f) != e.Layout.ClaudeExe(newV) || len(e.W.Holds(ipc.Folder(f))) != 0 {
+			t.Fatalf("%s %q holds %+v", f, e.exeOf(f), e.W.Holds(ipc.Folder(f)))
 		}
 	}
 	if evs := e.EventsOf("claude_unavailable"); len(evs) != 1 || evs[0].State != "resolved" {
@@ -206,14 +206,14 @@ func TestBelowTheMinimumTheNextCheckOrAnUpdateAskedForBringsTheServicesBack(t *t
 		e.publish(newV)
 		e.Advance(2 * time.Hour)
 		if mode == "off" {
-			if e.exeOf("a") != "" || len(e.W.Holds("a")) != 1 || e.versionState(newV) != "none" || e.EventsOf("claude_unavailable")[0].State != "open" {
-				t.Fatalf("off mode looked for a version by itself: %q %+v %s", e.exeOf("a"), e.W.Holds("a"), e.versionState(newV))
+			if e.exeOf("a") != "" || len(e.W.Holds(ipc.Folder("a"))) != 1 || e.versionState(newV) != "none" || e.EventsOf("claude_unavailable")[0].State != "open" {
+				t.Fatalf("off mode looked for a version by itself: %q %+v %s", e.exeOf("a"), e.W.Holds(ipc.Folder("a")), e.versionState(newV))
 			}
 			e.updateNow()
 			e.Advance(2 * api.OnlineWait) // the first service passes, the others follow
 		}
-		if e.exeOf("a") != e.Layout.ClaudeExe(newV) || len(e.W.Holds("a")) != 0 {
-			t.Fatalf("%s: a %q holds %+v", mode, e.exeOf("a"), e.W.Holds("a"))
+		if e.exeOf("a") != e.Layout.ClaudeExe(newV) || len(e.W.Holds(ipc.Folder("a"))) != 0 {
+			t.Fatalf("%s: a %q holds %+v", mode, e.exeOf("a"), e.W.Holds(ipc.Folder("a")))
 		}
 		if evs := e.EventsOf("claude_unavailable"); len(evs) != 1 || evs[0].State != "resolved" {
 			t.Fatalf("%s: events %+v", mode, evs)
@@ -234,9 +234,9 @@ func TestANewerVersionThatFailsBringsNoServiceBackBelowTheMinimum(t *testing.T) 
 		t.Fatalf("states %s %s", e.versionState(newV), e.versionState("2.1.338"))
 	}
 	for _, f := range []string{core.EntryFolder, "a", "b"} {
-		held := slices.ContainsFunc(e.W.Holds(f), func(h core.Hold) bool { return h.Module == Name && h.Reason == holdUnavailable })
+		held := slices.ContainsFunc(e.W.Holds(ipc.Folder(f)), func(h core.Hold) bool { return h.Module == Name && h.Reason == holdUnavailable })
 		if e.exeOf(f) == e.Layout.ClaudeExe("2.1.338") || !held {
-			t.Fatalf("%s has %q, holds %+v, rollout %+v", f, e.exeOf(f), e.W.Holds(f), e.m.ro)
+			t.Fatalf("%s has %q, holds %+v, rollout %+v", f, e.exeOf(f), e.W.Holds(ipc.Folder(f)), e.m.ro)
 		}
 	}
 	open := 0
@@ -256,8 +256,8 @@ func TestANewerVersionThatFailsBringsNoServiceBackBelowTheMinimum(t *testing.T) 
 	e.updateNow()
 	e.Advance(2 * api.OnlineWait)
 	for _, f := range []string{core.EntryFolder, "a", "b"} {
-		if e.exeOf(f) != e.Layout.ClaudeExe("2.1.352") || len(e.W.Holds(f)) != 0 {
-			t.Fatalf("%s has %q, holds %+v after the next version", f, e.exeOf(f), e.W.Holds(f))
+		if e.exeOf(f) != e.Layout.ClaudeExe("2.1.352") || len(e.W.Holds(ipc.Folder(f))) != 0 {
+			t.Fatalf("%s has %q, holds %+v after the next version", f, e.exeOf(f), e.W.Holds(ipc.Folder(f)))
 		}
 	}
 }
@@ -269,15 +269,15 @@ func TestTheHoldOfTheMinimumIsNoVerdictOnTheVersionThatEndsIt(t *testing.T) {
 	e := belowEnv(t, func(w *world) { w.late = true })
 	folders := []string{core.EntryFolder, "a", "b"}
 	for _, f := range folders {
-		e.w.c.Publish(facts.SetOnline(f, facts.Verdict{State: "needs_action", Reason: holdUnavailable}))
+		e.w.c.Publish(facts.SetOnline(ipc.Folder(f), facts.Verdict{State: "needs_action", Reason: holdUnavailable}))
 	}
 	e.Settle()
 	e.publish(newV)
 	e.updateNow()
 	e.Advance(4 * api.OnlineWait)
 	for _, f := range folders {
-		if e.exeOf(f) != e.Layout.ClaudeExe(newV) || len(e.W.Holds(f)) != 0 {
-			t.Errorf("%s has %q, holds %+v", f, e.exeOf(f), e.W.Holds(f))
+		if e.exeOf(f) != e.Layout.ClaudeExe(newV) || len(e.W.Holds(ipc.Folder(f))) != 0 {
+			t.Errorf("%s has %q, holds %+v", f, e.exeOf(f), e.W.Holds(ipc.Folder(f)))
 		}
 	}
 	if s, n := e.versionState(newV), len(e.EventsOf("version_rolled_back")); s != "active" || n != 0 {
@@ -326,8 +326,8 @@ func TestBelowTheMinimumTheWardenChecksAtItsStartAndThenEveryHour(t *testing.T) 
 	e.Advance(time.Hour)
 	want("after a check that found nothing newer", 4)
 	e.Advance(2 * api.OnlineWait)
-	if e.versionState(newV) != "active" || len(e.W.Holds("a")) != 0 {
-		t.Fatalf("the version is %q, a's holds %+v", e.versionState(newV), e.W.Holds("a"))
+	if e.versionState(newV) != "active" || len(e.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("the version is %q, a's holds %+v", e.versionState(newV), e.W.Holds(ipc.Folder("a")))
 	}
 	e.Advance(23 * time.Hour)
 	want("once one is taken", 4)

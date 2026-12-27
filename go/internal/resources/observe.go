@@ -70,7 +70,7 @@ func (m *Module) observe() {
 	f := m.c.Facts()
 	for _, folder := range f.Folders() {
 		g := serviceGroup{Folder: folder, State: groupUnknown}
-		if p, ok := f.Service(folder); ok {
+		if p, ok := f.Service(ipc.Folder(folder)); ok {
 			switch {
 			case p.State == ipc.StateRunning && p.PGID > 1:
 				g.State, g.PGID = groupRunning, p.PGID

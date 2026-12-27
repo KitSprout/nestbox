@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
@@ -259,7 +260,7 @@ func FolderAt(c Core, dir string) string {
 	var places []ipc.LaunchSpec
 	listed := c.Facts().Folders()
 	for _, f := range listed {
-		if sp, ok := c.Facts().Spec(f); ok {
+		if sp, ok := c.Facts().Spec(ipc.Folder(f)); ok {
 			places = append(places, ipc.LaunchSpec{Service: ipc.Folder(f), Cwd: sp.Cwd})
 		}
 	}
@@ -273,9 +274,10 @@ func FolderAt(c Core, dir string) string {
 		}
 		return err
 	})
-	sp, ok := ipc.SpecAt(places, dirs...)
+	online := decl.ServiceKindsOf(c.Declarations()).Are(decl.JudgedOnline)
+	sp, ok := ipc.SpecAt(places, online, dirs...)
 	if !ok {
-		sp, _ = ipc.SpecAt(ipc.Respelled(places, fsx.RealPath), dirs...)
+		sp, _ = ipc.SpecAt(ipc.Respelled(places, fsx.RealPath), online, dirs...)
 	}
 	return sp.Name
 }

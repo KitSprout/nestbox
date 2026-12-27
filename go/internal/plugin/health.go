@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -88,11 +89,11 @@ func (m *Module) startHealth() {
 	for _, ev := range hookEvents {
 		c.On(core.OnSignal(ev.Name, core.Observe, m.onSignal))
 	}
-	c.On(core.OnFact(facts.FactService, core.Observe, m.onService))
+	c.On(core.OnService(facts.FactService, decl.HoldsSessions, core.Observe, m.onService))
 	c.On(core.OnFact(facts.FactEnabled, core.Observe, m.onEnabled))
 	c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
 		for _, f := range c.Facts().Folders() {
-			b.Folder(f, "hook_broken", !c.Facts().PluginHealthy(f), sourceHealth)
+			b.Folder(f, "hook_broken", !c.Facts().PluginHealthy(ipc.Folder(f)), sourceHealth)
 		}
 	}))
 	c.At(c.Now().Add(coredecl.RecheckInterval), core.Observe, "plugin_recheck", m.recheck)
@@ -115,7 +116,7 @@ func (m *Module) restoreMarks() {
 	for _, e := range open {
 		if e.Code == codeHookBroken.Name() && e.Folder != "" {
 			m.health.marks[e.Folder] = &mark{selfTest: true}
-			m.c.Publish(facts.SetPluginHealthy(e.Folder, false))
+			m.c.Publish(facts.SetPluginHealthy(ipc.Folder(e.Folder), false))
 		}
 	}
 }
@@ -154,7 +155,7 @@ func versionOfDir(lay layout.Layout, dir string) string {
 // versionOf is the nestbox version the folder's service loads its plugin
 // from, "" when its launch spec names none.
 func (m *Module) versionOf(folder string) string {
-	spec, ok := m.c.Facts().Spec(folder)
+	spec, ok := m.c.Facts().Spec(ipc.Folder(folder))
 	if !ok {
 		return ""
 	}
@@ -279,7 +280,7 @@ func (m *Module) setMark(folder string, bySelfTest bool, why, errText string, at
 	if !first {
 		return
 	}
-	c.Publish(facts.SetPluginHealthy(folder, false))
+	c.Publish(facts.SetPluginHealthy(ipc.Folder(folder), false))
 	fields := map[string]string{"why": why}
 	if errText != "" {
 		fields["error"] = errText
@@ -305,7 +306,7 @@ func (m *Module) clear(folder string, bySelfTest bool, how string) {
 		return
 	}
 	delete(h.marks, folder)
-	c.Publish(facts.SetPluginHealthy(folder, true))
+	c.Publish(facts.SetPluginHealthy(ipc.Folder(folder), true))
 	c.Resolve(codeHookBroken, folder, "")
 	c.Emit(codeHookRecovered, events.Occurrence{Folder: folder, Key: c.Now().UTC().Format(time.RFC3339Nano),
 		Fields: map[string]string{"how": how}})
@@ -336,8 +337,9 @@ func (m *Module) onService(ch facts.Change) {
 	if old, ok := ch.Old.(ipc.ServiceProc); ok && old.State == ipc.StateRunning && old.PID == sp.PID {
 		return
 	}
-	m.health.restarted[ch.Key] = true
-	if v := m.versionOf(ch.Key); v != "" {
+	folder := ch.Service.Name
+	m.health.restarted[folder] = true
+	if v := m.versionOf(folder); v != "" {
 		m.startTest(v)
 	}
 }
@@ -356,7 +358,7 @@ func (m *Module) onEnabled(ch facts.Change) {
 	}
 	delete(h.marks, ch.Key)
 	if ch.New != nil {
-		m.c.Publish(facts.SetPluginHealthy(ch.Key, true))
+		m.c.Publish(facts.SetPluginHealthy(ipc.Folder(ch.Key), true))
 	}
 	m.c.Resolve(codeHookBroken, ch.Key, "")
 }
@@ -380,7 +382,7 @@ type scanOut struct {
 // since shows the program works.
 func (m *Module) scanLogs(folder string) {
 	h, c := &m.health, m.c
-	sp, ok := c.Facts().Service(folder)
+	sp, ok := c.Facts().Service(ipc.Folder(folder))
 	if !ok || sp.State != ipc.StateRunning || h.scanning[folder] {
 		return
 	}

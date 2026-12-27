@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/reports"
@@ -47,7 +48,7 @@ func (w *world) Name() string         { return "world" }
 func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
-	c.Publish(facts.SetClaudeVersion(core.EntryFolder, "2.1.352"))
+	c.Publish(facts.SetClaudeVersion(ipc.Folder(core.EntryFolder), "2.1.352"))
 	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
 		d.Exe, d.Env = "/opt/claude", append(d.Env, "PATH=/bin")
 	}))

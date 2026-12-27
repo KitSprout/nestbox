@@ -26,8 +26,10 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -153,7 +155,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.On(core.OnIdle(callbackContinue, m.onContinue))
 	c.On(core.OnIdle(callbackExpiry, m.runExpiry))
-	c.On(core.OnFact(facts.FactOnline, core.Judge, m.onFactOnline))
+	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Judge, m.onFactOnline))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) {
 		m.reconcileHostName()
 		m.syncEnabled()
@@ -307,22 +309,22 @@ func (m *Module) checkPath(e entry) {
 	present, was := pathExists(e.Path), m.c.Facts().PathPresent(e.Short)
 	// The fact reads "present" after a restart, while the core kept the hold:
 	// a hold of this module for the path counts as the path being gone.
-	held := slices.ContainsFunc(m.c.Services().Holds(e.Short), func(h core.Hold) bool {
+	held := slices.ContainsFunc(m.c.Services().Holds(ipc.Folder(e.Short)), func(h core.Hold) bool {
 		return h.Module == Name && h.Reason == holdMissing
 	})
 	switch {
 	case !e.Enabled || present && was && !held:
-		if !e.Enabled && (!was || len(m.c.Services().Holds(e.Short)) > 0) {
-			m.c.Services().Release(e.Short, holdMissing)
+		if !e.Enabled && (!was || len(m.c.Services().Holds(ipc.Folder(e.Short))) > 0) {
+			m.c.Services().Release(ipc.Folder(e.Short), holdMissing)
 			m.c.Resolve(codeFolderMissing, e.Short, "")
 		}
 	case !present && was:
 		m.c.Publish(facts.SetPathPresent(e.Short, false))
-		m.c.Services().Hold(e.Short, holdMissing)
+		m.c.Services().Hold(ipc.Folder(e.Short), holdMissing)
 		m.c.Emit(codeFolderMissing, events.Occurrence{Folder: e.Short, Fields: map[string]string{"path": e.Path}})
 	case present && (!was || held):
 		m.c.Publish(facts.SetPathPresent(e.Short, true))
-		m.c.Services().Release(e.Short, holdMissing)
+		m.c.Services().Release(ipc.Folder(e.Short), holdMissing)
 		m.c.Resolve(codeFolderMissing, e.Short, "")
 	}
 }
@@ -380,10 +382,10 @@ func (m *Module) reconcileHostName() {
 // refused again, the folder is held again.
 func (m *Module) onRestartHeld(data any) {
 	short, _ := data.(string)
-	for _, h := range m.c.Services().Holds(short) {
+	for _, h := range m.c.Services().Holds(ipc.Folder(short)) {
 		if h.Module == Name && h.Reason == holdTrust {
 			m.trustRetried[short] = true
-			m.c.Services().Release(short, holdTrust)
+			m.c.Services().Release(ipc.Folder(short), holdTrust)
 			m.c.Resolve(events.CodeFolderNeedsAction, short, holdTrust)
 			return
 		}
@@ -426,7 +428,7 @@ func (m *Module) onTrustRefused(data any) {
 		return
 	}
 	m.c.Log().Info("folders.trust_refused", "the service refused the trust written for it", "folder", short)
-	m.c.Services().Hold(short, holdTrust)
+	m.c.Services().Hold(ipc.Folder(short), holdTrust)
 	person := func() {
 		m.c.Emit(events.CodeFolderNeedsAction, events.Occurrence{Folder: short, Key: holdTrust, Form: holdTrust,
 			Fields: map[string]string{"reason": holdTrust}})
@@ -454,7 +456,7 @@ func (m *Module) onTrustRefused(data any) {
 					person()
 					return
 				}
-				m.c.Services().Release(short, holdTrust)
+				m.c.Services().Release(ipc.Folder(short), holdTrust)
 			})
 		})
 	})

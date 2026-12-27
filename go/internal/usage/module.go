@@ -30,8 +30,10 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -117,8 +119,8 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.arm() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	// A new Claude Code ends the stop after a read that spent usage.
-	c.On(core.OnFact(facts.FactSpec, core.Judge, func(facts.Change) { m.stopped(); m.specKnown() }))
-	c.On(core.OnFact(facts.FactClaudeVersion, core.Judge, func(facts.Change) { m.stopped() }))
+	c.On(core.OnService(facts.FactSpec, decl.RunsClaudeCode, core.Judge, func(facts.Change) { m.stopped(); m.specKnown() }))
+	c.On(core.OnService(facts.FactClaudeVersion, decl.RunsClaudeCode, core.Judge, func(facts.Change) { m.stopped() }))
 	var last reading
 	var found bool
 	err := c.Tx(func(tx *store.Tx) (err error) { last, found, err = newestRecorded(tx); return })
@@ -162,7 +164,7 @@ func (m *Module) sweep(data any) {
 func (m *Module) target() (exe string, env []string, ok bool) {
 	f := m.c.Facts()
 	for _, folder := range append([]string{core.EntryFolder}, f.Folders()...) {
-		if sp, has := f.Spec(folder); has && sp.Exe != "" {
+		if sp, has := f.Spec(ipc.Folder(folder)); has && sp.Exe != "" {
 			return sp.Exe, sp.Env, true
 		}
 	}
@@ -476,7 +478,7 @@ func (m *Module) recordSpent(r reading) {
 	m.spentExe = exe
 	version := ""
 	for _, folder := range m.c.Facts().Folders() {
-		if v := m.c.Facts().ClaudeVersion(folder); v != "" {
+		if v := m.c.Facts().ClaudeVersion(ipc.Folder(folder)); v != "" {
 			version = v
 			break
 		}

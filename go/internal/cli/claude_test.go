@@ -59,6 +59,8 @@ func (o *opening) run(dir string, args ...string) (int, string, string) {
 	d := decl.New("app")
 	d.Command(decl.Command{Name: "claude", Brief: "open Claude Code here", Synopsis: "nestbox claude [<argument>...]",
 		Kind: decl.CommandAction, PassArgs: true})
+	d.ServiceKind(decl.ServiceKind{Name: ipc.KindEntry, Doc: "The entry's.", Online: true}, decl.ServiceKind{Name: ipc.KindFolder, Doc: "A folder's.", Online: true},
+		decl.ServiceKind{Name: ipc.KindExtension, Doc: "An extension's."})
 	var out, errb bytes.Buffer
 	code := Run(console.Env{Decls: []*decl.Decl{d}, Client: o, Clock: o.clk, Stdout: &out, Stderr: &errb, Terminal: true,
 		Getwd: func() (string, error) { return dir, nil },

@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/plugin"
 	"nestbox/internal/settings"
 )
@@ -204,7 +205,7 @@ func TestAPluginOlderThanServedGetsNoTextSoNoMessageIsDeliveredAndTheFolderIsMar
 	if asked != 0 {
 		t.Fatalf("the contributors were asked %d times", asked)
 	}
-	if !w.h.W.Facts().PluginBehind("web") {
+	if !w.h.W.Facts().PluginBehind(ipc.Folder("web")) {
 		t.Fatal("the folder is not marked as needing a restart")
 	}
 }
