@@ -148,6 +148,7 @@ type env struct {
 	gateDir string // this tool's module
 	budgets bool   // enforce the time budgets (else report them)
 	strict  bool   // every time problem fails: no second run, no allowance for a loaded machine
+	partial bool   // the tree holds only some of the program's packages, as those of tests do: a row without one is no fault
 	out     io.Writer
 
 	// The program type-checked, loaded once for the definitions and

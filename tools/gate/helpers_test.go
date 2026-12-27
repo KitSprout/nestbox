@@ -29,7 +29,7 @@ func fixture(t *testing.T, files map[string]string) *env {
 			t.Fatal(err)
 		}
 	}
-	return &env{root: root, goDir: filepath.Join(root, "go"), gateDir: filepath.Join(root, "tools", "gate"), budgets: true, out: &bytes.Buffer{}}
+	return &env{root: root, goDir: filepath.Join(root, "go"), gateDir: filepath.Join(root, "tools", "gate"), budgets: true, partial: true, out: &bytes.Buffer{}}
 }
 
 const fixtureGoMod = "module nestbox\n\ngo 1.27.4\n"

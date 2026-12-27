@@ -137,7 +137,7 @@ func TestImportsStepFindsPlantedViolations(t *testing.T) {
 	wantFailure(t, &r, "nestbox/internal/logx", "nestbox/internal/events") // upward, linux-only file
 	wantFailure(t, &r, "nestbox/internal/folders", "nestbox/internal/online")
 	wantFailure(t, &r, "nestbox/internal/folders", "nestbox/internal/cli", "test")
-	wantFailure(t, &r, "nestbox/internal/mystery", "not in the layer table", "tools/gate/imports.go")
+	wantFailure(t, &r, "nestbox/internal/mystery", "not in the layer table", "tools/gate/table.go")
 	wantFailure(t, &r, "nestbox/internal/store", "5002 lines")
 	if len(r.failures) != 5 {
 		t.Errorf("got %d failures, want 5: %q", len(r.failures), r.failures)
