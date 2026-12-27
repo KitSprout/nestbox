@@ -64,6 +64,7 @@ type runOf struct {
 	sig       os.Signal // sent at the step sigAt, counted from 1
 	sigAt     int
 	journal   func(layout.Layout, int) // called before each step
+	before    func(layout.Layout)      // called before the command
 	args      []string
 }
 
@@ -88,6 +89,9 @@ func (o runOf) run(t *testing.T) (result, *updates) {
 			}
 			return s()
 		})
+	}
+	if o.before != nil {
+		o.before(w.h.Layout)
 	}
 	clk, stop := clocktest.Pumped()
 	defer stop()
@@ -291,6 +295,12 @@ func TestTheJournalSaysThatTheSwitchWasTakenWhereTheWardenEndedFirst(t *testing.
 		if res.code != 0 || !strings.HasSuffix(res.out, onItsWay+"\n") || u.next != 2 {
 			t.Errorf("%s: %+v after %d requests", name, res, u.next)
 		}
+	}
+	left := func(l layout.Layout) { // by an install that was killed at its check
+		writeJournal(t, l, func(j *sw.Journal) { j.Stage, j.Driver = sw.StageCheck, &sw.Driver{PID: -1} })
+	}
+	if res, _ := (runOf{steps: steps, before: left}).run(t); res.code != api.ExitWardenDown || strings.Contains(res.out, onItsWay) {
+		t.Errorf("a journal left at its check: %+v", res)
 	}
 	res, _ := runOf{steps: steps}.run(t) // no journal, and no warden comes back
 	if res.code != api.ExitWardenDown || !strings.Contains(res.err, "not running") {

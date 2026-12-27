@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/switching"
 	"nestbox/internal/sysinfo"
@@ -756,17 +757,45 @@ func TestNothingStandsInTheDatabaseWhenTheSwitchIsSent(t *testing.T) {
 
 func TestAnotherSwitchUnderWayIsNotOverwritten(t *testing.T) {
 	t.Parallel()
-	e := convertEnv(t, setup{}, toOne())
-	other := &switching.Journal{ID: "sw-other", Caller: switching.CallerInstall, Kind: switching.KindConversion, From: "1.0.0", To: "1.5.0", Stage: switching.StageConvert}
-	if err := switching.Write(e.Layout.SwitchJournal(), other); err != nil {
-		t.Fatal(err)
-	}
-	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); p.Code != switching.CodeSwitchRunning || p.Error != "Another switch, to nestbox 1.5.0, is under way (convert)." || p.Begun {
-		t.Errorf("%+v", p)
-	}
-	if j := e.journal(); j.ID != "sw-other" || j.Result != nil || len(e.upgrades(ipc.TypeSwitch)) != 0 {
-		t.Errorf("journal %+v", j)
+	runs, gone := &switching.Driver{PID: 812, Run: "a"}, &switching.Driver{PID: 813, Run: "a"}
+	const undriven = ", and nothing drives it: run 'nestbox install' to settle it"
+	for name, c := range map[string]struct {
+		stage  string
+		driver *switching.Driver
+		want   string // how the refusal ends; "" where the update goes on
+	}{
+		"converting":                     {switching.StageConvert, runs, "(convert)."},
+		"converting, its driver gone":    {switching.StageConvert, gone, "(convert)" + undriven + "."},
+		"handed on":                      {switching.StageBackup, nil, "(backup)" + undriven + "."},
+		"at its check":                   {switching.StageCheck, runs, "(check)."},
+		"fetching":                       {switching.StageFetch, runs, "(fetch)."},
+		"at its check, its driver gone":  {switching.StageCheck, gone, ""},
+		"at its check, without a driver": {switching.StageCheck, nil, ""},
+		"fetching, its driver gone":      {switching.StageFetch, gone, ""},
+	} {
+		e := convertEnv(t, setup{}, toOne())
+		procs := coretest.NewFakeProc()
+		procs.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
+		e.m.procs = procs
+		other := &switching.Journal{ID: "sw-other", Caller: switching.CallerInstall, Kind: switching.KindConversion, From: "1.0.0", To: "1.5.0",
+			Stage: c.stage, Driver: c.driver}
+		if err := switching.Write(e.Layout.SwitchJournal(), other); err != nil {
+			t.Fatal(err)
+		}
+		e.updateRun(coredecl.UpdateArgs{})
+		p, j, sent := e.progress(), e.journal(), len(e.upgrades(ipc.TypeSwitch))
+		if c.want == "" {
+			if p.Outcome != outcomeStarted || j.ID == "sw-other" || j.To != "1.1.0" || j.Stage != switching.StageBackup || j.Driver != nil || sent != 1 {
+				t.Errorf("%s: %+v, journal %+v", name, p, j)
+			}
+			continue
+		}
+		if p.Code != switching.CodeSwitchRunning || p.Error != "Another switch, to nestbox 1.5.0, is under way "+c.want || p.Begun {
+			t.Errorf("%s: %+v", name, p)
+		}
+		if j.ID != "sw-other" || j.Result != nil || sent != 0 {
+			t.Errorf("%s: journal %+v", name, j)
+		}
 	}
 }
 

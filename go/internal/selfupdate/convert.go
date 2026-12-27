@@ -486,10 +486,14 @@ func (m *Module) claudeCame(r *run, low, why string) {
 // otherSwitch ends the run when a switch of nestbox is under way already.
 func (m *Module) otherSwitch() bool {
 	j, err := switching.Read(m.c.Layout().SwitchJournal())
-	if err != nil || !j.Under() {
+	if err != nil || !j.Stands(m.procs) {
 		return false
 	}
-	m.fail(switching.CodeSwitchRunning, "Another switch, to nestbox %s, is under way (%s).", j.To, j.Stage)
+	end := ""
+	if j.Undriven(m.procs) {
+		end = ", and " + switching.UndrivenWords
+	}
+	m.fail(switching.CodeSwitchRunning, "Another switch, to nestbox %s, is under way (%s)%s.", j.To, j.Stage, end)
 	return true
 }
 

@@ -11,8 +11,8 @@ import (
 // Updating says that nestbox is switching to another version, and how far it
 // is, for a command that finds no warden; "" when it is not, or when the
 // switch's journal cannot be read.
-func Updating(lay layout.Layout) string {
-	if j := underWay(lay); j != nil {
+func Updating(lay layout.Layout, procs proc.Proc) string {
+	if j := underWay(lay, procs); j != nil {
 		return updatingText(j)
 	}
 	return ""
@@ -21,20 +21,14 @@ func Updating(lay layout.Layout) string {
 // UpdatingOrStuck is what Updating says, and what to do where the switch may
 // have changed the stored data and nothing drives it.
 func UpdatingOrStuck(lay layout.Layout, procs proc.Proc) string {
-	j := underWay(lay)
+	j := underWay(lay, procs)
 	switch {
 	case j == nil:
 		return ""
-	case undriven(j, procs):
-		return updatingText(j) + ", and " + switching.Undriven
+	case j.Undriven(procs):
+		return updatingText(j) + ", and " + switching.UndrivenWords
 	}
 	return updatingText(j)
-}
-
-// undriven says whether the switch j may have changed the stored data and
-// nothing drives it.
-func undriven(j *switching.Journal, procs proc.Proc) bool {
-	return j.PastCheck() && !switching.DriverOf(procs, j.Driver).Runs()
 }
 
 // SwitchOf is what nestbox version says of the journal: a switch to the version
@@ -46,8 +40,8 @@ func SwitchOf(env Env) (to, words string) {
 	switch {
 	case j.PastCheck():
 		words = fmt.Sprintf("switching to %s: %s", j.To, j.Stage)
-		if undriven(j, env.Proc) {
-			words += ", and " + switching.Undriven
+		if j.Undriven(env.Proc) {
+			words += ", and " + switching.UndrivenWords
 		}
 		return j.To, words
 	case j == nil || j.Kind == switching.KindClaude || !j.Ended() || j.From != env.Version ||
@@ -66,7 +60,7 @@ func SwitchOf(env Env) (to, words string) {
 // has a result, what it writes would be lost when the data goes back. ""
 // before that and when there is no switch.
 func Converting(env Env) string {
-	if underWay(env.Layout).PastCheck() {
+	if underWay(env.Layout, env.Proc).PastCheck() {
 		return UpdatingOrStuck(env.Layout, env.Proc)
 	}
 	return ""
@@ -77,7 +71,7 @@ func Converting(env Env) string {
 // switch any more they have it settled first. uninstall --purge goes by nothing:
 // it is the way out where a switch never ends.
 func Driven(env Env) string {
-	if j := underWay(env.Layout); j.PastCheck() && switching.DriverOf(env.Proc, j.Driver).Runs() {
+	if j := underWay(env.Layout, env.Proc); j.PastCheck() && switching.DriverOf(env.Proc, j.Driver).Runs() {
 		return updatingText(j)
 	}
 	return ""
@@ -87,9 +81,10 @@ func updatingText(j *switching.Journal) string {
 	return fmt.Sprintf("nestbox is updating to %s (%s)", j.To, j.Stage)
 }
 
-// underWay is the journal of the switch that is under way; nil when none is.
-func underWay(lay layout.Layout) *switching.Journal {
-	if j := journal(lay); j.Under() {
+// underWay is the journal of the switch that stands in the way; nil when none
+// does.
+func underWay(lay layout.Layout, procs proc.Proc) *switching.Journal {
+	if j := journal(lay); j.Stands(procs) {
 		return j
 	}
 	return nil
