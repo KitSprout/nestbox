@@ -2,10 +2,11 @@ package sessions
 
 import (
 	"encoding/json"
-	"nestbox/internal/sessions/activity"
 	"time"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/sessions/activity"
+	"nestbox/internal/sessions/history"
 	"nestbox/internal/settings"
 )
 
@@ -126,11 +127,11 @@ type Entry struct {
 	// What the record keeps (the stored figures, no transcript is read):
 	// the start, the end time (null while active), the number of turns, and
 	// the model and context at the last turn's end or last whoami.
-	StartedAt time.Time   `json:"started_at" doc:"when it started"`
-	EndedAt   *time.Time  `json:"ended_at" doc:"when it ended"`
-	Turns     int         `json:"turns" doc:"how many turns it has had"`
-	Model     string      `json:"model,omitempty" doc:"the model of its last reply" is:"text or null"`
-	Context   *ContextUse `json:"context" doc:"its context use; null before the first reply"`
+	StartedAt time.Time           `json:"started_at" doc:"when it started"`
+	EndedAt   *time.Time          `json:"ended_at" doc:"when it ended"`
+	Turns     int                 `json:"turns" doc:"how many turns it has had"`
+	Model     string              `json:"model,omitempty" doc:"the model of its last reply" is:"text or null"`
+	Context   *history.ContextUse `json:"context" doc:"its context use; null before the first reply"`
 }
 
 // MarshalJSON writes a value not known as null: the address, the title, the
@@ -173,22 +174,22 @@ const IdentitySchema = 1
 // Identity is a session's own identity with what the record and the
 // host's clock add. A value that is not known is null.
 type Identity struct {
-	Schema         int         `json:"schema"`
-	Host           string      `json:"host"`
-	ID             string      `json:"id"`
-	Address        *string     `json:"address"`
-	Title          *string     `json:"title"`
-	Folder         string      `json:"folder"`
-	Model          *string     `json:"model"`
-	StartedAt      time.Time   `json:"started_at"`
-	FirstTurnAt    *time.Time  `json:"first_turn_at"`
-	Turns          int         `json:"turns"`
-	Context        *ContextUse `json:"context"`
-	TranscriptPath *string     `json:"transcript_path"`
-	Now            string      `json:"now"`
-	UTC            string      `json:"utc"`
-	TimeZone       string      `json:"time_zone"`
-	UTCOffset      string      `json:"utc_offset"`
+	Schema         int                 `json:"schema"`
+	Host           string              `json:"host"`
+	ID             string              `json:"id"`
+	Address        *string             `json:"address"`
+	Title          *string             `json:"title"`
+	Folder         string              `json:"folder"`
+	Model          *string             `json:"model"`
+	StartedAt      time.Time           `json:"started_at"`
+	FirstTurnAt    *time.Time          `json:"first_turn_at"`
+	Turns          int                 `json:"turns"`
+	Context        *history.ContextUse `json:"context"`
+	TranscriptPath *string             `json:"transcript_path"`
+	Now            string              `json:"now"`
+	UTC            string              `json:"utc"`
+	TimeZone       string              `json:"time_zone"`
+	UTCOffset      string              `json:"utc_offset"`
 }
 
 var migrations = []decl.Migration{
@@ -265,7 +266,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Op(
 		decl.Op{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
 			Doc: "List the sessions in state active, or one by address or id; with a search filter or from search_sessions, search every session of the host, earlier ones included, newest first."},
-		decl.Op{Name: OpHistory, Kind: decl.Query, Args: HistoryArgs{}, Reply: HistoryReply{},
+		decl.Op{Name: OpHistory, Kind: decl.Query, Args: history.Args{}, Reply: history.Reply{},
 			Doc: "List the sessions history, newest first: a row per session and look whose turns, context, state, title or model changed, by session, folder and time range."},
 		decl.Op{Name: OpWhoami, Kind: decl.Query, Reply: Identity{},
 			Doc: "Give the calling session its id, address, title, host, folder, model, start, turns, context use, transcript path and the host's date, time and time zone."},
@@ -318,7 +319,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
 				{Head: "CACHE", Field: "context.cache_until", Left: true, Past: "cold"},
 				{Head: "LAST ACTIVE", Field: "last_signal_at", Time: true}}}})
-	d.Command(decl.Command{Name: "sessions history", JSON: HistoryReply{}, Schema: 2, Verbose: contextVerbose, Brief: "list the sessions history",
+	d.Command(decl.Command{Name: "sessions history", JSON: history.Reply{}, Schema: 2, Verbose: contextVerbose, Brief: "list the sessions history",
 
 		Examples: []decl.Example{
 			{Line: "nestbox sessions history", Doc: "See how the sessions changed over time.", Output: "sessions-history-100"},

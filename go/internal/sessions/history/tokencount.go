@@ -1,4 +1,4 @@
-package sessions
+package history
 
 import (
 	"context"
@@ -23,25 +23,25 @@ const readAgainMax = 6 * time.Hour
 // elsewhere, and a count of nothing would look like nothing used.
 var errNoCalls = errors.New("sessions had turns, and no transcript holds a call")
 
-// countTokens is the count of the tokens used from the hour from up to to, in the transcripts of the config folder the services use,
+// CountTokens is the count of the tokens used from the hour from up to to, in the transcripts of the config folder the services use,
 // with their cost at the prices Claude Code keeps now.
-func (m *Module) countTokens(from, to time.Time) core.Count {
-	projects := filepath.Join(m.c.Layout().ConfigDir, "projects")
+func (h *History) CountTokens(from, to time.Time) core.Count {
+	projects := filepath.Join(h.c.Layout().ConfigDir, "projects")
 	judged := to
 	if !to.Equal(to.Truncate(time.Hour)) {
 		// Of an hour under way, or only just over, a turn can be known before
 		// its call is written.
 		judged = to.Add(-10 * time.Minute).Truncate(time.Hour)
 	}
-	turns := m.hadTurns(from, judged)
-	reader := &m.tokens
+	turns := h.hadTurns(from, judged)
+	reader := &h.tokens
 	if to.Sub(from) > readAgainMax {
 		reader = new(tokens.Reader) // a long period once: nothing of it is kept in memory
 	}
 	return func(ctx context.Context) ([]reportdoc.Counted, error) {
-		prices, err := tokens.ReadPrices(m.c.Layout().GlobalConfig())
+		prices, err := tokens.ReadPrices(h.c.Layout().GlobalConfig())
 		if err != nil {
-			m.c.Log().Info("sessions.prices", "the prices could not be read; the tokens are given without their cost", "error", err.Error())
+			h.c.Log().Info("sessions.prices", "the prices could not be read; the tokens are given without their cost", "error", err.Error())
 		}
 		rows, own, err := reader.Count(ctx, projects, from, to, prices)
 		switch {
@@ -69,12 +69,12 @@ func (m *Module) countTokens(from, to time.Time) core.Count {
 // sleep the first look tells of the time before it: the count then fails until
 // the next call, and a later report has the hour. (The history's time of the
 // last answer does not help: it is read from the transcripts too.)
-func (m *Module) hadTurns(from, to time.Time) bool {
+func (h *History) hadTurns(from, to time.Time) bool {
 	var one int
-	err := m.c.Tx(func(tx *store.Tx) error {
+	err := h.c.Tx(func(tx *store.Tx) error {
 		return tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sessions_history h WHERE h.at >= ? AND h.at < ? AND h.turns >
 			COALESCE((SELECT p.turns FROM sessions_history p WHERE p.session = h.session AND p.id < h.id ORDER BY p.id DESC LIMIT 1), 0))`,
-			from.Add(m.historyInterval()).UnixMilli(), to.UnixMilli()).Scan(&one)
+			from.Add(h.interval()).UnixMilli(), to.UnixMilli()).Scan(&one)
 	})
 	return err == nil && one == 1
 }

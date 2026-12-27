@@ -8,9 +8,6 @@
 package sessions
 
 import (
-	"nestbox/internal/sessions/activity"
-	"nestbox/internal/sessions/files"
-	"nestbox/internal/sessions/scan"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +21,10 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
-	"nestbox/internal/sessions/tokens"
+	"nestbox/internal/sessions/activity"
+	"nestbox/internal/sessions/files"
+	"nestbox/internal/sessions/history"
+	"nestbox/internal/sessions/scan"
 	"nestbox/internal/store"
 )
 
@@ -88,19 +88,14 @@ type Module struct {
 	deaths map[string][]time.Time
 	// openedAt is when a session of each folder last registered.
 	openedAt map[string]time.Time
-	// histLast holds each session's last row of the history while it is
-	// of an active session; histTimer is the next look, histBase the time
-	// the interval counts from and histPrev the last look's time.
-	histLast           map[string]histMark
-	histTimer          *core.Timer
-	histBase, histPrev time.Time
-	// tokens counts for the report of the host; it locks itself, for workers.
-	tokens tokens.Reader
+	// hist keeps the sessions history and the token count of the report.
+	hist *history.History
 }
 
 // New returns the module.
 func New(opts ...Option) *Module {
 	m := &Module{proc: proc.System()}
+	m.hist = history.New(m.historyConfig())
 	for _, o := range opts {
 		o(m)
 	}
@@ -176,9 +171,9 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpList, m.list)
 	c.Handle(OpOpened, m.listOpened)
 	c.Handle(OpWhoami, m.whoami)
-	c.Handle(OpHistory, m.history)
+	c.Handle(OpHistory, m.hist.Answer)
 	c.Contribute(core.StatusPart(m.status))
-	c.Contribute(core.TokenCounter(m.countTokens))
+	c.Contribute(core.TokenCounter(m.hist.CountTokens))
 	c.Contribute(core.ImpactPart(m.impact))
 	for _, cv := range m.sessions {
 		m.publish(cv, "")
@@ -188,7 +183,7 @@ func (m *Module) Start(c core.Core) error {
 	m.scanProcesses()
 	c.At(c.Now().Add(spoolScanInterval), core.Observe, "sessions_spool", m.spoolTick)
 	c.At(c.Now().Add(processScanInterval), core.Observe, "sessions_processes", m.processTick)
-	m.startHistory()
+	m.hist.Start(c)
 	return nil
 }
 
