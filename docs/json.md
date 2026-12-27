@@ -2,7 +2,7 @@
 
 # JSON for other programs
 
-What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host.
+What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host. The file `run/status.json` in the data location is the answer of `nestbox status --json --verbose`, written anew every 30 seconds.
 
 - **What stays.** Every answer listed here is an object with `schema`, the version of its form (`logs` gives one object a line, with `v`). While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A number you do not know is an error to show, not an empty answer. A field that is not listed here, and the JSON of a command that is not, may change.
 - **Which fields.** An answer holds the fields given by default; `--verbose` adds the others and changes none. An item asked for by its id is whole. `--fields` picks fields of either kind by their paths, such as `nestbox status --json --fields folders.folder,folders.state`; in a list, `state` stands for `rows.state`. A name the answer does not have is an error that lists those it has. `schema`, `host`, `not_read`, `total` and `truncated` always stay. A program does best to name what it reads: the answer is small, and does not depend on what the default holds.

@@ -106,8 +106,8 @@ func TestWithNoDestinationNoBackupRunsAndStatusShowsNotSet(t *testing.T) {
 	m := newHost(t, under)
 	m.startSystemService()
 	m.waitStatus()
-	if got := path(m.statusFile(), "host", "backup", "destination"); got != "not set" {
-		t.Fatalf("host.backup.destination = %v", got)
+	if got := path(m.statusFile(), "backup", "destination"); got != "not set" {
+		t.Fatalf("backup.destination = %v", got)
 	}
 	if s := m.backupState(); s.Last != nil {
 		t.Fatalf("a backup ran: %+v", s)

@@ -19,6 +19,7 @@ func (r *Run) Call(op string, args any) (api.Response, error) {
 		return api.Response{}, err
 	}
 	req.TTY = r.Env.Terminal
+	req.Want = r.want(op)
 	for waits := false; ; {
 		resp, err := r.Env.Client.Call(req)
 		if errors.Is(err, api.ErrNotSent) {

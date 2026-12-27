@@ -167,36 +167,38 @@ func TestStatusJSONFileHasTheContentOfTheQueryAndIsRewrittenEveryHalfMinute(t *t
 	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online)
 	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
 	h.Settle()
-	read := func() status.Doc {
+	read := func() (string, map[string]any) {
 		t.Helper()
 		b, err := os.ReadFile(h.Layout.StatusJSON())
 		if err != nil {
 			t.Fatal(err)
 		}
-		var d status.Doc
-		if err := json.Unmarshal(b, &d); err != nil {
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
 			t.Fatal(err)
 		}
-		return d
+		return string(b), m
 	}
-	first := read()
-	if first.Host["summary"] == nil || first.Host["schema"] != float64(1) {
-		t.Fatalf("file %v", first.Host)
+	_, first := read()
+	if first["summary"] == nil || first["host"] != "box" || first["sources"] == nil || first["folders"].([]any)[0].(map[string]any)["folder"] != "entry" {
+		t.Fatalf("file %v", first)
 	}
 	h.Advance(29 * time.Second)
-	if got := read(); got.Host["observed_at"] != first.Host["observed_at"] {
-		t.Fatalf("the file changed before the interval: %v", got.Host["observed_at"])
+	if _, got := read(); got["observed_at"] != first["observed_at"] {
+		t.Fatalf("the file changed before the interval: %v", got["observed_at"])
 	}
 	h.Advance(time.Second)
-	second := read()
-	if second.Host["observed_at"] == first.Host["observed_at"] {
+	text, second := read()
+	if second["observed_at"] == first["observed_at"] {
 		t.Fatal("the file was not rewritten after the interval")
 	}
-	// The same content as the query, made at the same moment.
-	want, _ := json.Marshal(getStatus(t, h))
-	got, _ := json.Marshal(second)
-	if !bytes.Equal(want, got) {
-		t.Fatalf("file and query differ:\nfile  %s\nquery %s", got, want)
+	// The very answer of the query, made at the same moment.
+	var want bytes.Buffer
+	if err := json.Indent(&want, h.Public(status.OpStatus, status.StatusArgs{Verbose: true}, true), "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	if text != want.String()+"\n" {
+		t.Fatalf("file and answer differ:\nfile  %s\nanswer %s", text, want.String())
 	}
 	if st, err := os.Stat(h.Layout.StatusJSON()); err != nil || st.Mode().Perm() != layout.FileMode {
 		t.Fatalf("mode %v %v", st, err)

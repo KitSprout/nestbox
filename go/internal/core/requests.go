@@ -321,6 +321,41 @@ func (w *Warden) run(call *Call, op decl.Op) {
 	}
 }
 
+// Public gives a successful answer the public form when the request asks for it
+// and the operation has one. It touches nothing of the loop's: the socket calls
+// it where it writes the answer.
+func (w *Warden) Public(req api.Request, r api.Response) api.Response {
+	made := PublicAnswer(w.forms, req, r)
+	if r.OK && !made.OK {
+		w.log.Warn("core.answer", made.Error.Code, "an answer could not be given its public form", "op", req.Op, "why", made.Error.Message)
+	}
+	return made
+}
+
+// PublicAnswer is the answer r to req as the warden writes it to the socket;
+// forms are decl.PublicForms of the program.
+func PublicAnswer(forms map[string]decl.Command, req api.Request, r api.Response) api.Response {
+	c, ok := forms[req.Op]
+	if req.Want == nil || !ok || !r.OK || r.WaitingFor != "" {
+		return r
+	}
+	pick, err := c.Pick(req.Want.Fields, req.Want.Verbose)
+	if err != nil {
+		return refusedIn(r.Host, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: err.Error()})
+	}
+	if r.Data, err = c.Public(r.Data, r.Host, pick, req.Want.Limit); err != nil {
+		return refusedIn(r.Host, &api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The answer could not be written in its form: " + err.Error() + "."})
+	}
+	return r
+}
+
+// refusedIn is the answer with an error e of this host.
+func refusedIn(host string, e *api.Error) api.Response {
+	r := api.Fail(e)
+	r.Host = host
+	return r
+}
+
 // callerError says why the caller may not make the call and where it can.
 func (w *Warden) callerError(op decl.Op) *api.Error {
 	text := "Only the hook program and the tool process of a session nestbox started send this."
@@ -572,7 +607,7 @@ func (w *Warden) serveSocket() error {
 	}
 	srv, err := socket.Listen(w.o.Layout.Socket(), socket.Options{Proc: w.o.Proc, UID: w.o.UID,
 		Data: w.o.Layout.Data, Log: w.log, Clock: w.clk, Ready: func() bool { return w.o.KeeperLink == nil || w.servicesKnown.Load() },
-		Held: w.heldFolder, Keeper: w.o.KeeperPID})
+		Held: w.heldFolder, Public: w.Public, Keeper: w.o.KeeperPID})
 	if err != nil {
 		return err
 	}

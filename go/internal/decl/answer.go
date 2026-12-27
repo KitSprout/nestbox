@@ -3,6 +3,7 @@ package decl
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -19,6 +20,89 @@ func CommandNamed(decls []*Decl, name string) (c Command, ok bool) {
 		}
 	}
 	return c, false
+}
+
+// PublicForms are the commands whose answer the warden makes, by the operation
+// that each asks for: those with a form that is laid out.
+func PublicForms(decls []*Decl) map[string]Command {
+	out := map[string]Command{}
+	for _, d := range decls {
+		for _, c := range d.commands {
+			if c.Op != "" && c.JSON != nil && c.Shaped() {
+				out[c.Op] = c
+			}
+		}
+	}
+	return out
+}
+
+// Public makes the command's public answer of a reply: at most limit rows of a
+// list (0 for all), told in total and truncated, and the fields of its form
+// that pick takes, under their names. It is the one place where an answer gets
+// its form: whoever hands it on changes nothing.
+func (c Command) Public(reply json.RawMessage, host string, pick Pick, limit int) (json.RawMessage, error) {
+	if l := c.List; l != nil && l.Rows != "" {
+		var err error
+		if reply, err = l.cut(reply, limit); err != nil {
+			return nil, err
+		}
+	}
+	v, err := c.Lay(reply, host, pick)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(v)
+}
+
+// Pick reads what --fields names and --verbose ask of the command's answer; a
+// name it does not have is an error that lists those it has.
+func (c Command) Pick(names []string, verbose bool) (Pick, error) {
+	f, err := c.Form()
+	if err != nil {
+		return Pick{}, err
+	}
+	p, unknown := f.Choose(names, verbose)
+	if unknown != "" {
+		return Pick{}, fmt.Errorf("--fields: the answer has no %q; its fields are %s", unknown, strings.Join(f.Names(), ", "))
+	}
+	return p, nil
+}
+
+// cut leaves at most limit rows of a list's reply (0 for all) and says, for a
+// list that is ever cut, how many there are and whether some were left out.
+func (l *List) cut(reply json.RawMessage, limit int) (json.RawMessage, error) {
+	obj := map[string]json.RawMessage{}
+	if len(reply) > 0 {
+		if err := json.Unmarshal(reply, &obj); err != nil {
+			return nil, err
+		}
+	}
+	var rows []json.RawMessage
+	if raw := obj[l.Rows]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			return nil, err
+		}
+	}
+	total, cut := l.Count(obj, len(rows))
+	if limit > 0 && len(rows) > limit {
+		cut = true
+		obj[l.Rows], _ = json.Marshal(rows[:limit])
+	}
+	if l.Limit > 0 {
+		obj["total"], _ = json.Marshal(total)
+		obj["truncated"], _ = json.Marshal(cut)
+	}
+	return json.Marshal(obj)
+}
+
+// Count is how many rows match of a list's reply that holds rows of them, and
+// whether the operation left some out: one that cuts its own rows counts them.
+func (l *List) Count(reply map[string]json.RawMessage, rows int) (total int, cut bool) {
+	var t int
+	if l.LimitArg && json.Unmarshal(reply["total"], &t) == nil && t > rows {
+		return t, true
+	}
+	return rows, false
 }
 
 // Lay makes of a reply the answer the command's form describes: its fields

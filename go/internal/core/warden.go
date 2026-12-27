@@ -126,6 +126,7 @@ type Warden struct {
 	facts     *facts.Table
 	factOwner map[facts.Fact]string // the module that writes each fact
 	ops       map[string]decl.Op
+	forms     map[string]decl.Command // the commands whose answers have a public form, by operation
 	tools     map[string]decl.Tool
 	routes    map[string]Handler
 
@@ -212,6 +213,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		return nil, fmt.Errorf("declarations: %w", errors.Join(errs...))
 	}
 	var keys []decl.Key
+	w.forms = decl.PublicForms(w.decls)
 	for _, d := range w.decls {
 		keys = append(keys, d.Keys()...)
 		for _, op := range d.Ops() {

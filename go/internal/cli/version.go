@@ -144,7 +144,7 @@ func switching(r *console.Run) (sw api.SwitchForm, running string) {
 			return
 		}
 		var parts map[string]answer
-		if json.Unmarshal(updateFields(resp.Data), &parts) == nil {
+		if json.Unmarshal(api.UpdateFields(resp.Data), &parts) == nil {
 			a = parts["nestbox"]
 		}
 	}()
