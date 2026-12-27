@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
+	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
 )
@@ -290,6 +291,61 @@ func TestTheStateIsReadAgainAfterAnotherDriver(t *testing.T) {
 		t.Errorf("after it: %+v", k.st.Desired)
 	}
 }
+
+// How another version's command ended, in the words of the journal and the log.
+// The shell stands for that version: it reads the file `switch` in its working
+// folder.
+func TestWhatTheKeeperSaysOfACommand(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ script, says, code, exit string }{
+		"done":          {"echo a line", "", "", "exit status 0"},
+		"failed":        {"echo a line; echo row 7 >&2; exit 3", "row 7", switchlog.CodeConvertFailed, "exit status 3"},
+		"a full disk":   {"echo x: no space left on device >&2; exit 1", "x: no space left on device", switchlog.CodeNoSpace, "exit status 1"},
+		"no reason":     {"echo a line; exit 3", "nestbox switch convert ended with exit status 3", switchlog.CodeConvertFailed, "exit status 3"},
+		"a signal":      {"echo row 7 >&2; kill -TERM $$", "nestbox switch convert was ended by a signal: signal: terminated", switchlog.CodeCutOff, "signal: terminated"},
+		"at the limit":  {"echo limit; echo row 7 >&2; exec sleep 300", "nestbox switch convert had not ended after 15m0s", switchlog.CodeConvertFailed, "signal: killed"},
+		"asked to stop": {"echo stop; echo row 7 >&2; exec sleep 300", "context canceled", switchlog.CodeConvertFailed, "signal: killed"},
+	} {
+		l := newLayout(t)
+		if err := putFile(filepath.Join(l.Data, "switch"), tc.script); err != nil {
+			t.Fatal(err)
+		}
+		k, clk := quietKeeper(l)
+		ctx, cancel := context.WithCancel(context.Background())
+		log := &logtest.Sink{}
+		k.log = logx.New(sinkFunc(func(r logx.Record) {
+			log.Write(r)
+			switch r.Attr("line") {
+			case "limit":
+				clk.Advance(switchlog.ConvertLimit)
+			case "stop":
+				cancel()
+			}
+		}), clk, nil, "keeper")
+		err := k.runTarget(ctx, "/bin/sh", "convert")
+		cancel()
+		says := ""
+		if err != nil {
+			says = err.Error()
+		}
+		if says != tc.says || logx.CodeOf(err) != tc.code {
+			t.Errorf("%s: %q with the code %q, want %q with %q", name, says, logx.CodeOf(err), tc.says, tc.code)
+		}
+		got := log.Records()
+		if len(got) < 3 || got[0].Op != "switch.run" || got[len(got)-1].Op != "switch.ran" || got[len(got)-1].Attr("exit") != tc.exit {
+			t.Errorf("%s: the log has %+v", name, got)
+		}
+		for _, r := range got {
+			if r.PID == 0 || r.Attr("verb") != "convert" || r.Attr("exe") != "/bin/sh" {
+				t.Errorf("%s: a record without the command's marks: %+v", name, r)
+			}
+		}
+	}
+}
+
+type sinkFunc func(logx.Record)
+
+func (f sinkFunc) Write(r logx.Record) { f(r) }
 
 // A process that a command left outside its group, with its output open, does
 // not hold the switch up, and runs on.

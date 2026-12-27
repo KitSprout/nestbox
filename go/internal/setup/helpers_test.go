@@ -27,7 +27,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	fakeclaude.RunIfAsked()
+	fakeclaude.RunIfAsked(targetEnv, installEnv)
 	runTargetIfAsked()
 	runInstallIfAsked()
 	os.Exit(m.Run())

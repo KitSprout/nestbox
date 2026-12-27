@@ -2,6 +2,7 @@ package fakeclaude
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,4 +205,25 @@ func writeRequest(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(part, path)
+}
+
+// A test binary that lost the mark on its way must not run its tests, which
+// would start it again.
+func TestAStandInWithoutItsMarkRunsNoTests(t *testing.T) {
+	t.Parallel()
+	const second = "FAKECLAUDE_TEST_SECOND" // ends it here if the tests do run
+	if os.Getenv(second) != "" {
+		t.Fatal("the tests ran again")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "auth", "status", "--json")
+	cmd.Env = []string{"HOME=" + t.TempDir(), second + "=1"}
+	out, err := cmd.CombinedOutput()
+	var ended *exec.ExitError
+	if !errors.As(err, &ended) || ended.ExitCode() != 2 || !strings.Contains(string(out), "without "+EnvRun) {
+		t.Errorf("%v\n%s", err, out)
+	}
 }

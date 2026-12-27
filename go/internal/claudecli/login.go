@@ -43,6 +43,9 @@ const (
 	// program reading its input in raw mode may take a code and its Enter in
 	// one read for pasted text.
 	enterDelay = 300 * time.Millisecond
+	// drainWait bounds the wait for the end of what the terminal holds once
+	// auth login has ended: a process it left could keep the terminal open.
+	drainWait = 2 * time.Second
 )
 
 // The terminal auth login gets: wide enough that a login URL (a few hundred
@@ -303,6 +306,14 @@ func (l *Login) Close() {
 		}
 		l.master.Close()
 	})
+}
+
+func closeAll(files ...*os.File) {
+	for _, f := range files {
+		if f != nil {
+			_ = f.Close()
+		}
+	}
 }
 
 // The terminal's escape sequences taken out of the output before the URL is

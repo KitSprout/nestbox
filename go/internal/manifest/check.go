@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 
 	"nestbox/internal/fsx"
+	"nestbox/internal/proc"
 )
 
 // Host is what an extension is checked against.
@@ -31,7 +31,7 @@ func ThisHost(version string) Host {
 	if platform == "darwin" {
 		platform = "macos"
 	}
-	return Host{Version: version, Platform: platform, LookPath: exec.LookPath}
+	return Host{Version: version, Platform: platform, LookPath: proc.LookPath}
 }
 
 // Load reads the manifest of the extension in dir. The error names what is

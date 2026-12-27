@@ -252,7 +252,8 @@ func countLines(dir string) (int, error) {
 
 // stepImports checks that no code is hidden from go list (a build tag other
 // than a platform's, a nested module), every import of the program's
-// packages against the layer rules, and every package's size.
+// packages against the layer rules, who starts programs, and every package's
+// size.
 func stepImports(e *env, r *report) {
 	for _, p := range treeProblems(e) {
 		r.fail("%s", p)
@@ -272,6 +273,7 @@ func stepImports(e *env, r *report) {
 			r.fail("%s", p)
 		}
 	}
+	checkStarts(e, r, module)
 	largest, largestLines := "", 0
 	for _, path := range paths {
 		p := pkgs[path]
