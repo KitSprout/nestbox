@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
+	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/store"
 )
 
@@ -17,7 +18,7 @@ const Name = "setup"
 // tableSteps holds what install recorded: one row per finished step, per
 // answer given and per start-at-boot file written. A row is a name, a value
 // (text; JSON when it has parts) and the time it was written.
-const tableSteps = "setup_steps"
+const tableSteps = entryplace.StepsTable
 
 var migrations = []decl.Migration{
 	{Version: 1, SQL: `CREATE TABLE setup_steps (

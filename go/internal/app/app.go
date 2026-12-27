@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/mcp"
 	"nestbox/internal/proc"
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
@@ -108,7 +108,7 @@ func platformLayout() (layout.Layout, error) {
 // cannot be read leaves the default: a damaged database must not keep the
 // warden from starting, and the warden's own opening restores it.
 func placeEntry(lay layout.Layout) layout.Layout {
-	if p, ok, err := setup.RecordedEntry(lay, readerVersion); err == nil && ok {
+	if p, ok, err := entryplace.Recorded(lay, readerVersion); err == nil && ok {
 		lay.Entry = p.Path
 	}
 	return lay
