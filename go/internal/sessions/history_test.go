@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/sessions"
+	"nestbox/internal/store"
 )
 
 // historySettings writes the host settings the world starts with and more
@@ -105,6 +106,32 @@ func TestASessionThatLeavesActiveGetsOneLastRowWithItsState(t *testing.T) {
 	}
 	if r := w.history(sessions.HistoryArgs{AddressOrID: "cse_a"}).Records[0]; r.Activity != "" || r.Context != nil {
 		t.Fatalf("the last row %+v", r)
+	}
+}
+
+// A session that left the live ones and whose record is gone has no state to
+// write: it gets no last row, and nothing is asked of it at the looks after.
+func TestASessionWhoseRecordIsGoneGetsNoLastRow(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.336", nil)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.Signal("docs", "cse_d", "SessionStart", nil)
+	w.Advance(10 * time.Minute)
+	w.Signal("web", "cse_a", "SessionEnd", map[string]string{"reason": "other"})
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, "cse_a")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(10 * time.Minute)
+	want := "cse_d:active:0,cse_a:active:0"
+	if got := rowsOf(w.history(sessions.HistoryArgs{}).Records); got != want {
+		t.Fatalf("rows %s, want %s", got, want)
+	}
+	w.Advance(30 * time.Minute)
+	if got := rowsOf(w.history(sessions.HistoryArgs{}).Records); got != want {
+		t.Fatalf("rows after more looks %s, want %s", got, want)
 	}
 }
 
