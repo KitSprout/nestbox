@@ -88,7 +88,7 @@ Free disk on the data location's partition is below limits.disk_free_pct; nestbo
 
 ### `extension_name_clash`
 
-A new nestbox version has a top-level word that an installed extension is named. An update does not switch to it, so that a script's 'nestbox \<name> ...' never runs another command; where the platform updates nestbox, its own command wins. It closes once no extension has such a name.
+A new nestbox version has a top-level word that an installed extension is named. An update that keeps the services running does not switch to it, so that a script's 'nestbox \<name> ...' never runs another command. Where the platform updates nestbox, and after an update that needs all services stopped, nestbox's own command wins; that update names the extension, which then rests. It closes once no extension has such a name, or when a later check no longer finds such a version to take.
 
 - Message: `nestbox <version> has a command of its own named <extension>, which an installed extension is named: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
 - In status: `<version> waits for <extension>`
@@ -211,7 +211,7 @@ A nestbox version the host relies on is damaged and could not be repaired yet; n
 
 ### `nestbox_update_waiting`
 
-A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. It closes once that version or a newer one runs, or when a later check no longer finds it.
+A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. It closes once that version or a newer one runs, when a later check no longer finds it, or when a switch to it failed because of that version, which only 'nestbox update run' and the tool check_update then try again.
 
 - Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update.`
 - Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update. Extensions that do not run on it rest until they are updated; the command lists them.`

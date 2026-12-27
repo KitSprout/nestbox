@@ -38,7 +38,8 @@ var (
 	KeyRestart = settings.String("update.restart", RestartIdle, decl.Host, settings.OneOf(RestartIdle, RestartNow),
 		settings.Confirm(decl.AtOnce),
 		settings.Doc("After an update of Claude Code or nestbox, services restart when idle (idle) or at once, one at a time (now)."),
-		settings.Details("`now` does not wait for a turn in progress."),
+		settings.Details("`now` does not wait for a turn in progress. A new nestbox that needs all services stopped does not go by "+
+			"this setting: once you have asked for it, they all stop together, at once."),
 		settings.Example("now", "Move the services to a new version without waiting."))
 )
 
@@ -268,7 +269,7 @@ var commands = []decl.Command{
 		},
 		Details: "With `update.claude` and `update.nestbox` on auto, a new version is checked for every " +
 			"`update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox " +
-			"that needs all services stopped is taken only by `nestbox update run` and the tool check_update. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's " +
+			"that needs all services stopped is taken only by `nestbox update run` and the tool check_update. Set to off, a program changes only on `nestbox update run` or the tool check_update. The channel, latest or stable, is Claude Code's " +
 			"own setting `autoUpdatesChannel`.",
 		Synopsis: "nestbox update", Kind: decl.CommandQuery, Op: OpUpdate, Group: "update",
 		Render: renderJSON, Help: "Show the versions, the channel and the update state of Claude Code and nestbox."},
@@ -278,7 +279,7 @@ var commands = []decl.Command{
 			{Line: "nestbox update run --now --no-trial", Doc: "Take a new version as fast as it goes, interrupting turns in progress."},
 		},
 		Details: "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem " +
-			"in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a " +
+			"in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. The services move to a new Claude Code once they are idle, or at once, one at a " +
 			"time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds " +
 			"waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is " +
 			"tried on one folder first all the same.\n\n" +
@@ -287,8 +288,13 @@ var commands = []decl.Command{
 			"it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. " +
 			"Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs " +
 			"again on its data as it was, and an event says why.\n\n" +
+			"Before it stops the services for such a version, the command waits for a login renewal or a backup under way, and first takes a newer " +
+			"Claude Code into use where the version needs one, at once and also without `--now`. An update that fails before the switch is told by the command and by " +
+			"`nestbox update`; an event is recorded only where the release or the switch was refused. The exit code is 1 then, and after Ctrl+C has cancelled it. " +
+			"While the switch is under way, `install`, `uninstall`, `autostart on`, " +
+			"`autostart off` and the commands that change extensions are refused with exit code 4; `nestbox uninstall --purge` is not.\n\n" +
 			"As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the " +
-			"folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure.",
+			"folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.",
 		Flags: []decl.Flag{{Name: "now", Doc: "do not wait for the folders to be idle, as with update.restart now"},
 			{Name: "no-trial", Doc: "do not wait for a new nestbox to prove itself, as with update.trial 0"}},
 		Synopsis: "nestbox update run [--now] [--no-trial]", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",

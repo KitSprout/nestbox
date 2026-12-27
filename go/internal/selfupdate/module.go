@@ -88,8 +88,8 @@ var keyTrial = settings.DurationOrZero("update.trial", "10m", decl.Host, setting
 	}),
 	settings.Takes("a duration of at least 1m, or 0 for no trial"),
 	settings.Doc("How long a new nestbox must run well before it replaces the old one; 0 does not wait."),
-	settings.Details("An update has two such waits, for the background process and then for the program that keeps the "+
-		"services running. The earlier version comes back when the new one fails within its time. At 0 a version that "+
+	settings.Details("An update that keeps the services running has two such waits, for the background process and then for the "+
+		"program that keeps the services running; one that needs them all stopped has none. The earlier version comes back when the new one fails within its time. At 0 a version that "+
 		"does not start still goes back, and a failure after its start does not. A change counts from the next trial."),
 	settings.Example("1m", "Take a new version after about two minutes."),
 	settings.Example("0", "Do not wait for a new version to prove itself."))
@@ -118,13 +118,13 @@ var (
 	codeNameClash = events.Define("extension_name_clash", events.Action, events.Brief("{version} waits for {extension}"),
 		events.Says("", "nestbox {version} has a command of its own named {extension}, which an installed extension is named.",
 			"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
-		events.Doc("A new nestbox version has a top-level word that an installed extension is named. An update does not switch to it, so that a script's 'nestbox <name> ...' never runs another command; where the platform updates nestbox, its own command wins. It closes once no extension has such a name."))
+		events.Doc("A new nestbox version has a top-level word that an installed extension is named. An update that keeps the services running does not switch to it, so that a script's 'nestbox <name> ...' never runs another command. Where the platform updates nestbox, and after an update that needs all services stopped, nestbox's own command wins; that update names the extension, which then rests. It closes once no extension has such a name, or when a later check no longer finds such a version to take."))
 	codeWaiting = events.Define("nestbox_update_waiting", events.Action, events.Brief("{version} needs 'nestbox update run'"),
 		events.Says("", "nestbox {version} is available and needs all services to stop briefly.",
 			"Run 'nestbox update run' to update."),
 		events.Says(formExtensions, "nestbox {version} is available and needs all services to stop briefly.",
 			"Run 'nestbox update run' to update. Extensions that do not run on it rest until they are updated; the command lists them."),
-		events.Doc("A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. It closes once that version or a newer one runs, or when a later check no longer finds it."))
+		events.Doc("A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. It closes once that version or a newer one runs, when a later check no longer finds it, or when a switch to it failed because of that version, which only 'nestbox update run' and the tool check_update then try again."))
 	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
 		events.Says("", "nestbox {version} was not used ({reason}).", ""),
 		events.Doc("A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used, and the version in use stays. It is recorded once for each release and reason, and once more when another version of nestbox reads the release."))
