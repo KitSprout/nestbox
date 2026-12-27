@@ -13,7 +13,7 @@ import (
 )
 
 func TestTheRecordsOfTheOpenSessionsAreReadByTheirId(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "config [1]")
 	put := func(name, text string, at time.Time) {
 		p := filepath.Join(dir, "sessions", name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {

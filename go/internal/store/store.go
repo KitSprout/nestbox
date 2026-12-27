@@ -49,8 +49,7 @@ type Options struct {
 	Log     *logx.Logger // nil: no records
 	// AcceptOlder opens a database of an earlier form, to be read as it is
 	// (uninstall reads what install wrote); nothing of it is converted and no
-	// table is added. Without it such a database is an *OlderError. It also
-	// opens a whole database whose folder of copies cannot be used.
+	// table is added. Without it such a database is an *OlderError.
 	AcceptOlder bool
 	// SettingsMayPrecede: settings files alone are no sign of an earlier
 	// start, so a missing database is a loss only when copies exist. Install
@@ -101,7 +100,11 @@ func (e *NewerError) Error() string {
 // the settings files.
 // Nothing of it is read, written or started anew until a switch of versions has
 // converted it. Its text is the one line a person is shown.
+//
+// It also stands for a lost database whose copies cannot be read, so that their
+// form is not known: Copies is their folder then, and the rest is empty.
 type OlderError struct {
+	Copies string
 	// WrittenBy is the nestbox version that last wrote the store's own form;
 	// "" where only the settings are of an earlier form, which do not say.
 	WrittenBy string
@@ -113,6 +116,10 @@ type OlderError struct {
 }
 
 func (e *OlderError) Error() string {
+	if e.Copies != "" {
+		return fmt.Sprintf("the database is missing or damaged, and its copies in %s cannot be read; %s, then start again",
+			e.Copies, e.AllowCopies())
+	}
 	if e.Form < firstReader {
 		return fmt.Sprintf("the data location was written by nestbox %s, which used other names; no release converts this data, "+
 			"and it stays as it is. To begin anew, move %s away and run 'nestbox install'", e.WrittenBy, e.Data)
@@ -126,6 +133,9 @@ func (e *OlderError) Error() string {
 
 // Code is the reason as programs read it.
 func (e *OlderError) Code() string {
+	if e.Copies != "" {
+		return "copies_unreadable"
+	}
 	if e.Form < firstReader {
 		return "data_too_old"
 	}
@@ -168,7 +178,9 @@ type Recovery struct {
 // Data of an earlier form is an *OlderError and is left untouched, the settings'
 // too where the database is of the present one (SettingsForm); a database of a
 // newer form is a *NewerError, and no copy is used in its place. Any other fault
-// (no permission, a full disk, a busy file) is an error and nothing is moved.
+// (no permission, a full disk, a busy file) is an error and nothing is moved. A
+// whole database is opened though its copies cannot be read or their folder is
+// away; a lost one is not begun anew then.
 // The store's own table is made before Open returns.
 func Open(lay layout.Layout, o Options) (*DB, error) {
 	if o.Clock == nil {
@@ -179,10 +191,7 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	if err := fsx.EnsureDir(filepath.Dir(lay.DB())); err != nil {
 		return nil, err
 	}
-	noCopies := fsx.EnsureDir(backups)
-	if noCopies != nil && !o.AcceptOlder {
-		return nil, noCopies
-	}
+	noCopies := fsx.EnsureDir(backups) // counts only where the database is lost
 	// Where the database is a link, SQLite keeps its files beside the one it
 	// leads to; that one is set aside and replaced, and the link stays.
 	path, err := fsx.Resolve(lay.DB())
@@ -194,6 +203,9 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	// uninstall gets a new database of that form, which the version before still
 	// opens.
 	c, found := newestCopy(backups, o.Reader)
+	if unread := copiesUnread(backups, found); unread != nil {
+		noCopies = unread
+	}
 	older := o.earlierSettings(lay, decl.Found{Present: found, Form: formOf(c.rows)})
 	lost := func(cause Cause, side map[string]string) (err error) {
 		if noCopies != nil { // the copy that is to take its place can be there
@@ -212,7 +224,7 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	fi, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), err == nil && fi.Size() == 0: // SQLite takes an empty file for a new database
-		if older != nil || notFirstStart(lay, o.SettingsMayPrecede) {
+		if older != nil || noCopies != nil || notFirstStart(lay, o.SettingsMayPrecede) {
 			if err := lost(Missing, nil); err != nil {
 				return refuse(err)
 			}
@@ -315,7 +327,7 @@ func finish(s *sql.DB, path string, lay layout.Layout, o Options, rec Recovery) 
 // gives err with that place in it; any other error as it is.
 func (o Options) refused(err error, data string) error {
 	var older *OlderError
-	if errors.As(err, &older) {
+	if errors.As(err, &older) && older.Copies == "" {
 		older.Data = data
 		o.Log.Warn("store.open", "db_older_form", "the stored data is of an earlier form; it is left as it is",
 			"written_by", older.WrittenBy, "form", older.Form, "reader", older.Reader)

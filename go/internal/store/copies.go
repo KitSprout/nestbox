@@ -51,7 +51,7 @@ func (d *DB) BackupIfDue() error {
 		return errors.New("the database is open read-only")
 	}
 	today := d.opts.Clock.Now().UTC().Format(dayFormat)
-	if m, _ := filepath.Glob(filepath.Join(d.backups, dailyPrefix+today+"-*"+copySuffix)); len(m) > 0 {
+	if m, _ := fsx.Match(d.backups, dailyPrefix+today+"-*"+copySuffix); len(m) > 0 {
 		return nil
 	}
 	name := dailyPrefix + d.stamp() + copySuffix
@@ -91,7 +91,7 @@ func (d *DB) vacuumInto(dest string) error {
 
 // pruneCopies keeps the newest keep copies whose names start with prefix.
 func pruneCopies(dir, prefix string, keep int) error {
-	m, err := filepath.Glob(filepath.Join(dir, prefix+"*"+copySuffix))
+	m, err := fsx.Match(dir, prefix+"*"+copySuffix)
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func pruneCopies(dir, prefix string, keep int) error {
 // listCopies lists the copies, newest first: by the time in the name, or the
 // file's time for a copy named otherwise.
 func listCopies(dir string) ([]string, error) {
-	m, err := filepath.Glob(filepath.Join(dir, "*"+copySuffix))
+	m, err := fsx.Match(dir, "*"+copySuffix)
 	if err != nil {
 		return nil, err
 	}
@@ -118,6 +118,54 @@ func listCopies(dir string) ([]string, error) {
 	}
 	slices.SortStableFunc(m, func(a, b string) int { return when[b].Compare(when[a]) })
 	return m, nil
+}
+
+// copiesUnread refuses to go by the copies in dir where no whole one was found but
+// one can be there: the folder, or a copy in it, may not be read, or it is a link
+// whose place is away.
+func copiesUnread(dir string, found bool) *OlderError {
+	if _, err := os.Lstat(dir); found || errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	_, err := os.ReadDir(dir)
+	copies, _ := listCopies(dir)
+	for _, p := range copies {
+		f, no := os.Open(p)
+		_ = f.Close()
+		if errors.Is(no, fs.ErrPermission) {
+			err = no
+		}
+	}
+	if err == nil {
+		return nil
+	}
+	return &OlderError{Copies: dir}
+}
+
+// AllowCopies is what lets this program read the copies.
+func (e *OlderError) AllowCopies() string {
+	if fi, err := os.Stat(e.Copies); errors.Is(err, fs.ErrNotExist) || err == nil && !fi.IsDir() {
+		return "bring that folder back, or remove what is in its place if there are no copies"
+	}
+	return "allow your account to read them (chmod -R u+rwX '" + strings.ReplaceAll(e.Copies, "'", `'\''`) +
+		"', after sudo chown -R where they belong to another account)"
+}
+
+// CopiesUnread is an *OlderError that names the folder of the copies (Copies) where
+// the database is lost and they cannot be read; else nil. It changes nothing.
+func CopiesUnread(lay layout.Layout) error {
+	_, err := look(lay.Data)
+	if !errors.As(err, new(*OlderError)) {
+		return nil
+	}
+	return err
+}
+
+// NothingLeft says that there is neither a database nor a copy of one.
+func NothingLeft(lay layout.Layout) bool {
+	copies, _ := listCopies(lay.DBBackups())
+	_, err := os.Stat(lay.DB())
+	return err != nil && len(copies) == 0 && copiesUnread(lay.DBBackups(), false) == nil
 }
 
 func copyTime(p string) time.Time {
@@ -309,12 +357,13 @@ func putSideLinksBack(path string, side map[string]string, cause Cause) {
 // pruneCorrupt keeps the newest corruptKept damaged files of path, each
 // time's file with its -wal and -shm. The times sort in order.
 func pruneCorrupt(path string) {
-	m, _ := filepath.Glob(path + ".corrupt-*")
-	prefix := path + ".corrupt-"
+	entries, _ := os.ReadDir(filepath.Dir(path))
 	byStamp := map[string][]string{}
-	for _, f := range m {
-		s := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(f, prefix), "-wal"), "-shm")
-		byStamp[s] = append(byStamp[s], f)
+	for _, e := range entries {
+		if s, ok := strings.CutPrefix(e.Name(), filepath.Base(path)+".corrupt-"); ok {
+			s = strings.TrimSuffix(strings.TrimSuffix(s, "-wal"), "-shm")
+			byStamp[s] = append(byStamp[s], filepath.Join(filepath.Dir(path), e.Name()))
+		}
 	}
 	stamps := make([]string, 0, len(byStamp))
 	for s := range byStamp {

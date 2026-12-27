@@ -286,7 +286,7 @@ func TestAWardenThatIsStartingGetsTheSignalLater(t *testing.T) {
 }
 
 func TestAWardenThatDoesNotReadItsDatabaseGetsTheSignalLater(t *testing.T) {
-	for _, code := range []string{"database_newer", "database_older", "data_too_old"} {
+	for _, code := range []string{"database_newer", "database_older", "data_too_old", "copies_unreadable"} {
 		lay := coretest.TempLayout(t)
 		fakeWarden(t, lay, failWith(code))
 		if r := runHook(t, lay, clocktest.New(t0), "Stop", stopInput); r.code != 0 {

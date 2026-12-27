@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -96,6 +97,50 @@ func TestMain(m *testing.M) {
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
+
+// releaseProgram is the program of the release before, oldVersion, as the tests'
+// own build of its tag, made when the first scenario asks for it; "" where the
+// layer is switched off. A scenario asks before it goes on beside the others.
+func releaseProgram(t *testing.T) string {
+	t.Helper()
+	if under.exe == "" {
+		return ""
+	}
+	exe, err := buildRelease()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return exe
+}
+
+var buildRelease = sync.OnceValues(func() (string, error) {
+	const tag = "v" + oldVersion
+	run := func(in, name string, args ...string) error {
+		cmd := exec.Command(name, args...)
+		cmd.Dir = in
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("the program of %s: %s %s: %w\n%s", tag, name, args[0], err, out)
+		}
+		return nil
+	}
+	if out, err := exec.Command("git", "rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("this scenario runs the program of the release before, and this clone has no tag %s; get it with 'git fetch --tags' (%w) %s", tag, err, out)
+	}
+	src, tar := filepath.Join(buildDir, "release"), filepath.Join(buildDir, "release.tar")
+	if err := os.Mkdir(src, 0o700); err != nil {
+		return "", err
+	}
+	// From the top of the repository: elsewhere git archives the part below.
+	if err := run("../../../..", "git", "archive", "-o", tar, tag, "go"); err != nil {
+		return "", err
+	}
+	if err := run("", "tar", "-xf", tar, "-C", src); err != nil {
+		return "", err
+	}
+	exe := filepath.Join(buildDir, "nestbox-release-"+oldVersion)
+	return exe, run(filepath.Join(src, "go"), "go", "build", "-o", exe, "-ldflags",
+		"-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+oldVersion, "nestbox")
+})
 
 // scenario marks a test as one of the integration layer: it skips unless
 // the layer is switched on, and runs beside the other scenarios.

@@ -840,7 +840,7 @@ func TestUninstallOfAHostWhoseDatabaseIsGone(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
-	copies, _ := filepath.Glob(filepath.Join(m.lay.DBBackups(), "*.db"))
+	copies, _ := fsx.Match(m.lay.DBBackups(), "*.db")
 	for _, p := range append(copies, m.lay.DB(), m.lay.DB()+"-wal", m.lay.DB()+"-shm") {
 		_ = os.Remove(p)
 	}
@@ -849,6 +849,97 @@ func TestUninstallOfAHostWhoseDatabaseIsGone(t *testing.T) {
 		t.Errorf("%v\n%s", err, out)
 	}
 	m.wantRemoved(true)
+}
+
+// Where a copy of the lost database is there, the records come from it.
+func TestUninstallOfAHostWhoseDatabaseIsGoneTakesTheCopy(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.mustRun()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.BackupIfDue()
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{m.lay.DB(), m.lay.DB() + "-wal", m.lay.DB() + "-shm"} {
+		_ = os.Remove(p)
+	}
+	out, err := m.uninstall(UninstallOptions{}, "y")
+	if err != nil || strings.Contains(out, "cannot be read") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	m.wantRemoved(true)
+}
+
+// A lost database whose copies may not be read is not taken for one that never was,
+// neither by an uninstall that keeps the data nor by an install. A purge goes on
+// without the records, says what may remain and makes no database.
+func TestCopiesThatMayNotBeReadStopUninstallAndInstall(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	m := newHost(t, layout.Linux)
+	entry := place(t, nil)
+	m.withEntry(entry)
+	m.mustRun()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.BackupIfDue()
+	db.Close()
+	vault := filepath.Join(t.TempDir(), "vault")
+	to := filepath.Join(vault, "backups")
+	t.Cleanup(func() { _ = os.Chmod(vault, 0o700) })
+	if err := errors.Join(err, os.Mkdir(vault, 0o700), os.Rename(m.lay.DBBackups(), to), os.Symlink(to, m.lay.DBBackups())); err != nil {
+		t.Fatal(err)
+	}
+	lose := func(forbidden string) {
+		t.Helper()
+		for _, p := range []string{m.lay.DB(), m.lay.DB() + "-wal", m.lay.DB() + "-shm"} {
+			_ = os.Remove(p)
+		}
+		if err := os.Chmod(forbidden, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lose(vault)
+	says := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "its copies in "+m.lay.DBBackups()+" cannot be read") || !strings.Contains(err.Error(), "chmod -R u+rwX") {
+			t.Errorf("%s: %v", what, err)
+		}
+		if fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) {
+			t.Errorf("%s: a new database, or the program is gone", what)
+		}
+	}
+	_, err = m.uninstall(UninstallOptions{}, "y")
+	says("uninstall", err)
+	m.cfg.Entry = ""
+	says("install", m.run())
+	if err := os.Chmod(vault, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.mustRun()
+	if got := m.entryRecord(); got.Path != entry {
+		t.Errorf("the entry is at %s", got.Path)
+	}
+	// Now the folder is nestbox's own, and the copy in it is what may not be read.
+	copies, _ := fsx.Match(to, "*.db")
+	if err := errors.Join(os.Remove(m.lay.DBBackups()), os.Rename(to, m.lay.DBBackups())); err != nil || len(copies) != 1 {
+		t.Fatal(copies, err)
+	}
+	lose(filepath.Join(m.lay.DBBackups(), filepath.Base(copies[0])))
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	if err != nil || !strings.Contains(out, "warning: the records of what install wrote cannot be read") {
+		t.Errorf("purge: %v\n%s", err, out)
+	}
+	m.wantGone(m.lay.Data)
 }
 
 // A keeper that takes a switch up and ends at once, again and again, does not

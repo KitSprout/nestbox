@@ -13,11 +13,11 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"nestbox/internal/claudetext"
+	"nestbox/internal/fsx"
 )
 
 // contextReadTail is the most of a transcript's end a context read takes.
@@ -90,7 +90,7 @@ func findClaudeTranscript(configDir, id string) string {
 	if configDir == "" || id == "" || strings.ContainsAny(id, `/\`) || strings.HasPrefix(id, "pid:") {
 		return ""
 	}
-	hits, err := filepath.Glob(filepath.Join(configDir, "projects", "*", id+".jsonl"))
+	hits, err := fsx.Match(configDir, "projects/*/"+id+".jsonl")
 	if err != nil || len(hits) == 0 {
 		return ""
 	}

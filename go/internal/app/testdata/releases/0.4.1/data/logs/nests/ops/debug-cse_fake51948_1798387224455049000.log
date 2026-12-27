@@ -1,0 +1,2 @@
+2026-12-27T16:00:24.558Z [DEBUG] Hooks: SessionStart:startup [command hook 1] (plugin nestbox@inline) finished with status 0 (66ms)
+2026-12-27T16:00:28.466Z [DEBUG] SessionEnd:other [command hook 1] completed with status 0

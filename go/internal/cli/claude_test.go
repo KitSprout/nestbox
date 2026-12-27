@@ -125,12 +125,15 @@ func TestNestboxClaudeDoesNotStartWhereNoFolderIsListed(t *testing.T) {
 				t.Fatalf("%q: exit %d, opened %q, printed %q", args, code, o.exe, out)
 			}
 			if !strings.Contains(errb, "/srv/my notes is not in a folder nestbox lists") ||
-				!strings.Contains(errb, `nestbox add "/srv/my notes"`) {
+				!strings.Contains(errb, `nestbox add /srv/my\ notes'`) {
 				t.Fatalf("%q says %q", args, errb)
 			}
 		}
 	}
 	o := &opening{here: answer("", "")}
+	if _, _, errb := o.run("/srv/wow!", "claude"); !strings.Contains(errb, `'nestbox add /srv/wow\!'`) {
+		t.Fatalf("a path with a sign of the shell: %q", errb)
+	}
 	if _, out, _ := o.run("/x", "--json", "claude"); !strings.Contains(out, `"not_found"`) {
 		t.Fatalf("--json before the command: %q", out)
 	}
@@ -154,6 +157,24 @@ func TestNestboxClaudeOpensWithoutTheWardenFromTheKeepersState(t *testing.T) {
 	o = &opening{offErr: errors.New("no state file")}
 	if code, _, errb := o.run("/srv/web", "claude"); code != api.ExitWardenDown || o.exe != "" || !strings.Contains(errb, "not running") {
 		t.Fatalf("nothing to go by: exit %d, %q", code, errb)
+	}
+}
+
+// The list can name a folder in other letters than the disk does.
+func TestNestboxClaudeOpensInAFolderListedInOtherLetters(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "Web")
+	listed := filepath.Join(filepath.Dir(dir), "WEB")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(listed); err != nil {
+		t.Skip("the file system tells letter cases apart")
+	}
+	exe := executable(t)
+	o := &opening{off: console.Offline{Specs: []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/entry", Exe: exe}, {Folder: "web", Cwd: listed}}}}
+	if _, _, errb := o.run(dir, "claude"); o.exe != exe {
+		t.Errorf("opened %q: %s", o.exe, errb)
 	}
 }
 

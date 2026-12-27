@@ -76,6 +76,9 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
 
   Test files and the test support are free to start programs. The step cannot see a program that a file starts with a
   function it was given; the file that names the function is the one listed.
+
+  Last, no production file uses `filepath.Glob`, which reads the folder's own path as a part of the pattern, so that
+  one with a bracket in its name counts as empty: files are looked for by a pattern with `fsx.Match`.
 - **time**: no real-time call outside `go/internal/clock`, in production and test files: `time.Now`, `Sleep`,
   `After`, `AfterFunc`, `NewTimer`, `NewTicker`, `Tick`, `Since`, `Until`, and `context.WithTimeout`, `WithDeadline`
   and their `Cause` forms. Everything else is given a clock, so tests move time instead of waiting.

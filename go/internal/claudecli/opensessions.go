@@ -4,17 +4,17 @@ import (
 	"context"
 	"net"
 	"os"
-	"path/filepath"
 	"time"
 
 	"nestbox/internal/claudetext"
+	"nestbox/internal/fsx"
 )
 
 // OpenSessions reads the records of the sessions that run, by their id; one
 // that cannot be read is left out, and of two with one id, as a killed process
 // may leave, the newer counts.
 func OpenSessions(configDir string) map[string]claudetext.OpenSession {
-	files, _ := filepath.Glob(filepath.Join(configDir, "sessions", "*.json"))
+	files, _ := fsx.Match(configDir, "sessions/*.json")
 	out := map[string]claudetext.OpenSession{}
 	written := map[string]time.Time{}
 	for _, f := range files {

@@ -595,7 +595,7 @@ func TestADatabaseMissingAtInstallIsSaidToBeMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copies, _ := filepath.Glob(filepath.Join(m.lay.DBBackups(), "daily-*"))
+	copies, _ := fsx.Match(m.lay.DBBackups(), "daily-*")
 	if len(copies) != 1 {
 		t.Fatalf("copies %v", copies)
 	}
