@@ -497,11 +497,11 @@ func (s *supervisor) launch() {
 	if len(s.runs) > outputRunsKept {
 		s.runs = s.runs[len(s.runs)-outputRunsKept:]
 	}
-	// The end is noticed without reaping the process (waitExited): onExit
+	// The end is noticed without reaping the process (proc.WaitExited): onExit
 	// ends its group while its pid, and so the group's id, still cannot be
 	// another process's, then reaps it.
 	go func() {
-		if err := waitExited(r.pid); err != nil {
+		if err := proc.WaitExited(r.pid); err != nil {
 			err := cmd.Wait()
 			r.exited <- toExitInfo(cmd, err)
 			return

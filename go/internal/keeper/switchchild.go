@@ -84,7 +84,7 @@ func (k *keeper) runTarget(ctx context.Context, exe, verb string) error {
 	reaped := false
 	go func() {
 		defer close(exited)
-		if err := waitExited(pid); err != nil { // its end cannot be seen beforehand
+		if err := proc.WaitExited(pid); err != nil { // its end cannot be seen beforehand
 			werr, reaped = cmd.Wait(), true
 		}
 	}()

@@ -200,15 +200,20 @@ func tableRows(t *packageTable) [][]string {
 	return out
 }
 
-// parseReadmeTable reads the table between the two markers of the README.
+// parseReadmeTable reads the package table of the README.
 func parseReadmeTable(text string) ([][]string, error) {
-	_, rest, ok := strings.Cut(text, tableStart)
+	return parseMarkedTable(text, tableStart, tableEnd)
+}
+
+// parseMarkedTable reads the table between the two markers of the README.
+func parseMarkedTable(text, start, end string) ([][]string, error) {
+	_, rest, ok := strings.Cut(text, start)
 	if !ok {
-		return nil, fmt.Errorf("the README has no %s", tableStart)
+		return nil, fmt.Errorf("the README has no %s", start)
 	}
-	body, _, ok := strings.Cut(rest, tableEnd)
+	body, _, ok := strings.Cut(rest, end)
 	if !ok {
-		return nil, fmt.Errorf("the README has no %s", tableEnd)
+		return nil, fmt.Errorf("the README has no %s", end)
 	}
 	var rows [][]string
 	for _, line := range strings.Split(body, "\n") {
@@ -231,13 +236,16 @@ func parseReadmeTable(text string) ([][]string, error) {
 
 // compareRows says how the README's rows differ from the code's, by layer, in
 // both directions.
-func compareRows(code, readme [][]string) []string {
+func compareRows(code, readme [][]string) []string { return compareRowsOf("layer", code, readme) }
+
+// compareRowsOf is compareRows for a table whose first column is a what.
+func compareRowsOf(what string, code, readme [][]string) []string {
 	var out []string
 	byLayer := func(rows [][]string) map[string][]string {
 		m := map[string][]string{}
 		for _, r := range rows {
 			if m[r[0]] != nil {
-				out = append(out, fmt.Sprintf("layer %q stands twice", r[0]))
+				out = append(out, fmt.Sprintf("%s %q stands twice", what, r[0]))
 			}
 			m[r[0]] = r
 		}
@@ -248,14 +256,14 @@ func compareRows(code, readme [][]string) []string {
 		other, ok := r[row[0]]
 		switch {
 		case !ok:
-			out = append(out, fmt.Sprintf("layer %q is in the code but missing from the README table", row[0]))
+			out = append(out, fmt.Sprintf("%s %q is in the code but missing from the README table", what, row[0]))
 		case strings.Join(other, "|") != strings.Join(row, "|"):
-			out = append(out, fmt.Sprintf("layer %q differs: code %q, README %q", row[0], row[1:], other[1:]))
+			out = append(out, fmt.Sprintf("%s %q differs: code %q, README %q", what, row[0], row[1:], other[1:]))
 		}
 	}
 	for _, row := range readme {
 		if _, ok := c[row[0]]; !ok {
-			out = append(out, fmt.Sprintf("layer %q is in the README table but not in the code", row[0]))
+			out = append(out, fmt.Sprintf("%s %q is in the README table but not in the code", what, row[0]))
 		}
 	}
 	return out
