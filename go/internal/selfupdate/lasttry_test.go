@@ -1,0 +1,84 @@
+package selfupdate
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/ipc"
+	"nestbox/internal/switching"
+)
+
+// refuseUnwritten has the keeper refuse the switch it was sent last, at a
+// moment in which the journal can be removed and not written: its place is a
+// link to itself, which no write goes through.
+func (e *env) refuseUnwritten() {
+	e.T.Helper()
+	path := e.Layout.SwitchJournal()
+	if err := errors.Join(os.Remove(path), os.Symlink(path, path)); err != nil {
+		e.T.Fatal(err)
+	}
+	m, ok := e.Keeper.Last(ipc.TypeSwitch)
+	if !ok {
+		e.T.Fatal("no switch was sent")
+	}
+	e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeAck, ID: m.ID, CID: m.CID,
+		Error: "no space left on device", Code: switching.CodeNotRecorded})
+	e.Settle()
+	e.Keeper.Silent = false
+}
+
+// A disk that gets full between the journal and the keeper's answer: a
+// journal without its result would count as handed on, and begin later with
+// nobody there.
+func TestASwitchWhoseRefusalCannotBeWrittenNeverBeginsByItself(t *testing.T) {
+	t.Parallel()
+	for name, send := range map[string]func(*env){
+		"asked for now": func(e *env) {
+			e.Keeper.Silent = true
+			e.updateRun(coredecl.UpdateArgs{})
+		},
+		"left by an earlier warden": func(e *env) {
+			j := &switching.Journal{ID: "sw-9", Caller: switching.CallerUpdate, Kind: switching.KindConversion, From: "1.0.0", To: "1.1.0"}
+			j.Begin(switching.StageBackup, e.Clock.Now())
+			if err := switching.Write(e.Layout.SwitchJournal(), j); err != nil {
+				t.Fatal(err)
+			}
+			e.Restart()
+			e.Keeper.Silent = true
+			e.health("1.0.0", "1.0.0", nil)
+		},
+	} {
+		e := convertEnv(t, setup{}, toOne())
+		if name != "asked for now" {
+			e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1} // it is sent once this is over
+		}
+		send(e)
+		e.Keeper.Trial = nil
+		e.refuseUnwritten()
+		if _, err := os.Lstat(e.Layout.SwitchJournal()); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: the journal is still there: %v", name, err)
+		}
+		if name == "asked for now" {
+			if p := e.progress(); p.Outcome != outcomeFailed || p.Code != switching.CodeNotRecorded {
+				t.Errorf("%s: %+v", name, p)
+			}
+		}
+		if s := e.switchText(); !strings.HasSuffix(s, "; the switch to 1.1.0 failed (backup: no space left on device)") {
+			t.Errorf("%s: shown as %q", name, s)
+		}
+		n := len(e.upgrades(ipc.TypeSwitch))
+		e.Restart()
+		e.Advance(time.Minute)
+		if got := len(e.upgrades(ipc.TypeSwitch)); got != n {
+			t.Errorf("%s: it was sent again after a restart", name)
+		}
+		ev := e.EventsOf("nestbox_rolled_back")
+		if len(ev) != 1 || ev[0].What != "nestbox 1.1.0 was not switched to (backup: no space left on device); nestbox 1.0.0 goes on." {
+			t.Errorf("%s: %+v", name, ev)
+		}
+	}
+}

@@ -619,14 +619,21 @@ func (m *Module) handOver() {
 func (m *Module) askHealth() { m.c.Services().Keeper(ipc.Message{Type: ipc.TypeHealth}, nil) }
 
 // switchRefused writes the keeper's refusal into the journal, tells it, and
-// gives its code.
+// gives its code. A journal that cannot be written is removed: without its
+// result it would count as handed on, and the switch would begin at a later
+// start with nobody there.
 func (m *Module) switchRefused(j *switching.Journal, a ipc.Message) string {
 	code := refusalCode(a)
 	j.End(switching.OutcomeFailed, code, a.Error, m.c.Now())
-	if err := switching.Write(m.c.Layout().SwitchJournal(), j); err != nil {
-		m.c.Log().WarnErr("selfupdate.convert", err, "the keeper's refusal could not be written into the journal")
+	path := m.c.Layout().SwitchJournal()
+	if err := switching.Write(path, j); err != nil {
+		m.c.Log().WarnErr("selfupdate.convert", err, "the keeper's refusal could not be written into the journal, which is removed")
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			m.c.Log().WarnErr("selfupdate.convert", err, "the journal of the refused switch could not be removed; the switch may begin at a later start")
+		}
 	}
-	m.tellSwitch()
+	m.last = j
+	m.tellLast()
 	return code
 }
 

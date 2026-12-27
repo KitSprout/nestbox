@@ -52,6 +52,13 @@ func (m *Module) tellSwitch() {
 		return
 	}
 	m.last = j
+	m.tellLast()
+}
+
+// tellLast tells of the last switch as m.last has it, which may be more than
+// its journal could be given.
+func (m *Module) tellLast() {
+	j := m.last
 	if j == nil || j.Kind == switching.KindClaude || !j.Ended() || j.Result.Outcome == switching.OutcomeDone ||
 		j.Result.Code == switching.CodeCancelled || j.ID == m.st.SwitchTold {
 		return
