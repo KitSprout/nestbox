@@ -297,6 +297,10 @@ func (w *Warden) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("events: %w", err)
 	}
+	// The host may have got another name since the last start.
+	if err := w.ev.SetHost(ctx, w.host); err != nil {
+		w.log.WarnErr("core.event", logx.Code(err, "event_failed"), "the open events could not be moved to the host's name")
+	}
 	if rec := db.Recovery(); rec.Kind != store.NotRecovered {
 		w.emitRestored(rec)
 	}
