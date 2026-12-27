@@ -24,6 +24,7 @@ const (
 	targetFails       = "fail-convert"
 	targetHangs       = "hang-convert"
 	targetSignalled   = "signalled-convert"
+	targetSilent      = "silent-convert"
 )
 
 // targetScript is the program of a new version that does what does says.
@@ -119,6 +120,8 @@ func target(does string, args []string) error {
 	case targetSignalled:
 		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
 		select {}
+	case targetSilent:
+		os.Exit(4)
 	case targetHangs:
 		fmt.Println("half of it is converted")
 		select {}

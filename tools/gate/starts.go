@@ -47,8 +47,6 @@ var defaultStarts = []startFile{
 	{path: "internal/extension/run.go", what: "an extension's commands and items", until: onTheRunner},
 	{path: "internal/extension/fetch.go", what: "git", until: onTheRunner},
 	{path: "internal/extension/prepare.go", what: "the set-up of an extension's environment", until: onTheRunner},
-	{path: "internal/keeper/switchchild.go", what: "`nestbox switch` of another version", until: onTheRunner},
-	{path: "internal/switchlog/run.go", what: "`nestbox switch` of another version", until: onTheRunner},
 	{path: "internal/plugin/selftest.go", what: "the plugin's self-test", until: onTheRunner},
 	{path: "internal/versions/selfupdate/check.go", what: "`nestbox version` of a new version", until: onTheRunner},
 	{path: "internal/sysinfo/sysinfo_darwin.go", what: "`vm_stat` and `ps`", until: onTheRunner},

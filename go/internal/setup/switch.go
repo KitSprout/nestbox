@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
+	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/socket"
@@ -762,13 +763,13 @@ func (st *state) drive(ctx context.Context, j *switchlog.Journal) error {
 	}
 	if j.Stage == switchlog.StageBackup {
 		if err := st.runChild(ctx, j, switchlog.SaveData); err != nil {
-			return st.goBack(ctx, j, switchlog.RunCode(err), err)
+			return st.goBack(ctx, j, logx.CodeOf(err), err)
 		}
 		if err := st.nextStage(ctx, j, switchlog.StageConvert); err != nil {
 			return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
 		}
 		if err := st.runChild(ctx, j, switchlog.ConvertData); err != nil {
-			return st.goBack(ctx, j, switchlog.RunCode(err), err)
+			return st.goBack(ctx, j, logx.CodeOf(err), err)
 		}
 		if err := st.nextStage(ctx, j, switchlog.StageKeeper); err != nil {
 			return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
@@ -802,15 +803,36 @@ func (st *state) nextStage(ctx context.Context, j *switchlog.Journal, stage stri
 	return nil
 }
 
+// runChild runs one step of the new version's program. The error of one that
+// failed has the code for the journal.
 func (st *state) runChild(ctx context.Context, j *switchlog.Journal, what string) error {
 	lay := st.cfg.Layout
 	log := st.cfg.Log.WithCID(j.ID)
-	err := switchlog.Command{Exe: lay.NestboxExe(j.To), What: what, Journal: lay.SwitchJournal(), Dir: lay.Data, Env: st.cfg.Environ,
+	e, err := switchlog.Command{Exe: lay.NestboxExe(j.To), What: what, Journal: lay.SwitchJournal(), Dir: lay.Data, Env: st.cfg.Environ,
 		Clock: st.cfg.Clock, Said: func(line string) {
-			log.Info("switch.child", "the new version's program said a line", "command", what, "line", line)
+			if line = strings.TrimSpace(line); line != "" {
+				log.Info("switch.child", "the new version's program said a line", "command", what, "line", line)
+			}
 		}}.Run(ctx)
+	if e.KillErr != nil {
+		log.WarnErr("switch.child", logx.Code(e.KillErr, "kill_failed"), "what the new version's program left running could not be ended", "command", what)
+	}
+	switch {
+	case err != nil: // it did not start
+	case e.Why == proc.AtLimit:
+		err = fmt.Errorf("it did not end within %d minutes", int(switchlog.ConvertLimit/time.Minute))
+	case e.Why != proc.ByItself:
+		err = ctx.Err()
+	case e.Signal != 0:
+		err = fmt.Errorf("it was ended by a signal (%s)", e.Signal)
+	case e.Err() != nil && e.Last != "":
+		err = errors.New(e.Last)
+	default:
+		err = e.Err()
+	}
 	if err != nil {
-		log.Error("switch.child", logx.Code(err, switchlog.RunCode(err)), "a step of the switch failed", "command", what)
+		err = logx.Code(err, e.Code(err))
+		log.Error("switch.child", err, "a step of the switch failed", "command", what)
 	}
 	return err
 }
