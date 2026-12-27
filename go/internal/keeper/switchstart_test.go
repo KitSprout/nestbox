@@ -142,8 +142,9 @@ func TestAnUpdateWhoseStartFailsGoesBack(t *testing.T) {
 			"the warden ended before the first service was online: exit status 0"},
 		"the canary": {func(h *harness) {
 			h.helloTo()
-			h.send(ipc.Message{Type: ipc.TypeSetState, ID: "s", Specs: []ipc.LaunchSpec{shSpec("web", sleepy)}})
-			h.waitState("web", ipc.StateRunning)
+			up := filepath.Join(h.layout.Home, "web-up") // once its trap is set: a shell can pass over a SIGINT before
+			h.send(ipc.Message{Type: ipc.TypeSetState, ID: "s", Specs: []ipc.LaunchSpec{shSpec("web", launchLog(up, "up"))}})
+			waitLaunches(h.t, up, 1)
 			h.request(ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c", Canary: &ipc.SwitchCanary{Folder: "web", Reason: "never\nregistered"}})
 		}, "the service of web did not come online: never registered"},
 	} {
