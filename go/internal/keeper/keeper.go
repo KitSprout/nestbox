@@ -111,7 +111,7 @@ type keeper struct {
 	held   map[string]bool // folders with at least one hold
 	procsS map[string]ipc.ServiceProc
 	listed map[string]bool // folders in the current specs
-	events chan ipc.ServiceProc
+	events chan serviceEvent
 
 	conn         net.Conn
 	wcmd         *exec.Cmd
@@ -154,7 +154,7 @@ func newKeeper(cfg Config) *keeper {
 	return &keeper{
 		cfg: cfg, clk: cfg.Clock, os: clock.Real(), procs: cfg.Procs, log: cfg.Log.WithComp("keeper"),
 		st: emptyState(), sups: map[string]*supervisor{}, held: map[string]bool{},
-		procsS: map[string]ipc.ServiceProc{}, events: make(chan ipc.ServiceProc, 64), heldUp: make(chan struct{}, 1),
+		procsS: map[string]ipc.ServiceProc{}, events: make(chan serviceEvent, 64), heldUp: make(chan struct{}, 1),
 	}
 }
 
@@ -244,8 +244,8 @@ func (k *keeper) save() {
 }
 
 // killLeftovers ends the processes recorded by the previous run, but only
-// those whose pid and start time both still match; each with its process
-// group when leftoverTarget allows it, else alone.
+// those whose pid and start both still match (ProcRef.is); each with its
+// process group when leftoverTarget allows it, else alone.
 func (k *keeper) killLeftovers() {
 	type left struct {
 		what, folder string
@@ -265,7 +265,7 @@ func (k *keeper) killLeftovers() {
 			continue
 		}
 		live, err := k.procs.Get(r.PID)
-		if err != nil || !proc.SameStart(live.Start, r.Start) {
+		if err != nil || !r.is(live) {
 			continue
 		}
 		log := k.log.WithFolder(l.folder)
@@ -279,7 +279,7 @@ func (k *keeper) killLeftovers() {
 		log.Info("keeper.leftover", "Ending a process left by the previous run, alone: its recorded group is not its group now.",
 			"what", l.what, "pid", r.PID, "recorded_pgid", r.PGID, "live_pgid", live.PGID)
 		_ = k.procs.Signal(target, syscall.SIGKILL)
-		k.waitPidGone(target, r.Start, groupGoneWait)
+		k.waitPidGone(r, groupGoneWait)
 	}
 }
 
@@ -289,7 +289,7 @@ func (k *keeper) killLeftovers() {
 // or init.
 func leftoverCandidate(r ProcRef) bool { return r.PID > 1 }
 
-// leftoverTarget says what to signal for a leftover whose pid and start time
+// leftoverTarget says what to signal for a leftover whose pid and start
 // match: its recorded process group only when that group is more than 1, the
 // live process is still in it, and it is not the keeper's own group (own);
 // otherwise only the pid. A group read from a state file that does not hold
@@ -301,11 +301,11 @@ func leftoverTarget(r ProcRef, live proc.Info, own int) (target int, group bool)
 	return r.PID, false
 }
 
-// waitPidGone waits up to max, on the real clock, for the process pid that
-// started at start to be gone.
-func (k *keeper) waitPidGone(pid int, start time.Time, max time.Duration) {
+// waitPidGone waits up to max, on the real clock, for the process r to be
+// gone.
+func (k *keeper) waitPidGone(r ProcRef, max time.Duration) {
 	for deadline := k.os.Now().Add(max); k.os.Now().Before(deadline); sleepOS(k.os, osPoll) {
-		if !proc.Alive(k.procs, pid, start) {
+		if live, err := k.procs.Get(r.PID); err != nil || !r.is(live) {
 			return
 		}
 	}
@@ -356,7 +356,7 @@ func (k *keeper) launchWarden(exe string) (int, error) {
 	k.up.askedEnd = false
 	k.wardenStart = k.clk.Now()
 	if info, err := k.procs.Get(pid); err == nil {
-		k.st.Warden = &ProcRef{PID: info.PID, PGID: info.PGID, Start: info.Start}
+		k.st.Warden = &ProcRef{PID: info.PID, PGID: info.PGID, Start: info.Start, Run: info.Run}
 		k.save()
 	}
 	msgs, gone, exit := make(chan []byte, 64), make(chan struct{}), make(chan error, 1)
@@ -513,11 +513,12 @@ func (k *keeper) loop(ctx context.Context) error {
 	}
 }
 
-func (k *keeper) onServiceState(ev ipc.ServiceProc) {
+func (k *keeper) onServiceState(sev serviceEvent) {
+	ev := sev.ServiceProc
 	k.procsS[ev.Folder] = ev
 	changed := false
 	if ev.State == ipc.StateRunning && ev.PID > 0 {
-		k.st.Services[ev.Folder] = ProcRef{PID: ev.PID, PGID: ev.PGID, Start: ev.Start}
+		k.st.Services[ev.Folder] = ProcRef{PID: ev.PID, PGID: ev.PGID, Start: ev.Start, Run: sev.run}
 		changed = true
 	} else if _, ok := k.st.Services[ev.Folder]; ok {
 		delete(k.st.Services, ev.Folder)
@@ -796,7 +797,7 @@ func (k *keeper) shutdown() {
 		case <-done:
 			servicesDone, done = true, nil
 		case ev := <-k.events:
-			note(ev)
+			note(ev.ServiceProc)
 		case err := <-k.wardenExit:
 			k.wardenExit, wardenRuns = nil, false
 			k.log.Info("warden.exit", "The warden exited.", "exit", exitErrText(err))
@@ -818,7 +819,7 @@ func (k *keeper) shutdown() {
 				case <-done:
 					servicesDone, done = true, nil
 				case ev := <-k.events:
-					note(ev)
+					note(ev.ServiceProc)
 				case err := <-k.wardenExit:
 					k.wardenExit, wardenRuns = nil, false
 					k.log.Info("warden.exit", "The warden exited.", "exit", exitErrText(err))

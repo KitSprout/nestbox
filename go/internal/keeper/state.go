@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 )
 
 // StateSchema is the format version of run/keeper-state.json. The format only
@@ -16,12 +17,20 @@ import (
 const StateSchema = 1
 
 // ProcRef identifies a process the keeper started: the pid alone is not
-// enough, because the system reuses pids.
+// enough, because the system reuses pids (is).
 type ProcRef struct {
 	PID   int       `json:"pid"`
 	PGID  int       `json:"pgid"`
 	Start time.Time `json:"start"`
+	// Run names the process's start (proc.Info.Run) and does not move with
+	// the host's clock, as Start does on Linux; absent where an earlier keeper
+	// wrote the record or the system did not tell it.
+	Run string `json:"run,omitempty"`
 }
+
+// is says whether live, the process that has the recorded pid now, is the one
+// recorded.
+func (r ProcRef) is(live proc.Info) bool { return live.Is(r.Start, r.Run) }
 
 // Desired is the state the warden asks for in set_state: every launch spec,
 // the disabled folders and the holds. The keeper keeps it in its state file,
