@@ -86,17 +86,24 @@ func TestACommandThatFindsNoWardenSaysThatNestboxIsUpdating(t *testing.T) {
 // Nor is anything stored while it cannot be told whether a switch is under way.
 func TestNoCommandStoresAnythingWhileTheJournalCannotBeRead(t *testing.T) {
 	t.Parallel()
-	lay := hostSwitching(t, switchlog.StageConvert, nil)
-	path := lay.SwitchJournal()
-	if err := errors.Join(os.Remove(path), os.Symlink(path, path)); err != nil { // a link to itself: no user can read it
-		t.Fatal(err)
-	}
-	const says = "error: nothing is changed: the journal of the last switch of versions cannot be read for now: "
+	lay := coretest.TempLayout(t)
+	coretest.PlantUnreadableJournal(t, lay)
+	const why = "the journal of the last switch of versions cannot be read for now: open "
+	const says = "error: nothing is changed: " + why
 	if res := runOn(t, lay, downClient{}, "plugin", "off"); res.code != api.ExitWardenDown || !strings.HasPrefix(res.err, says) {
 		t.Errorf("%+v", res)
 	}
 	if res := runOn(t, lay, downClient{}, "extensions", "remove", "notes"); res.code == 0 || !strings.HasPrefix(res.err, says) {
 		t.Errorf("%+v", res)
+	}
+	// Whoever finds no warden is told the reason.
+	if res := runOn(t, lay, downClient{}, "changes"); res.code != api.ExitWardenDown || !strings.HasPrefix(res.err, "error: "+why) {
+		t.Errorf("%+v", res)
+	}
+	var out bytes.Buffer
+	Run(console.Env{Decls: versionDecls(), Client: downClient{}, Stdout: &out, Stderr: &bytes.Buffer{}, Zone: time.UTC, Layout: lay, Version: "0.5.0"}, []string{"version"})
+	if !strings.HasPrefix(out.String(), "nestbox 0.5.0 ("+why) {
+		t.Errorf("version: %q", out.String())
 	}
 }
 

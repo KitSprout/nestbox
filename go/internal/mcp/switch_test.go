@@ -46,6 +46,18 @@ func TestAToolSaysThatNestboxIsBeingUpdated(t *testing.T) {
 	}
 }
 
+func TestAToolSaysThatTheJournalCannotBeRead(t *testing.T) {
+	t.Parallel()
+	lay := coretest.TempLayout(t)
+	coretest.PlantUnreadableJournal(t, lay)
+	r := runMCP(t, lay, RoleFolder, callLine(1, "get_it", `{}`))
+	text := r.byID(t, 1)["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.HasPrefix(text, "The nestbox warden is not running, so this request was not sent: the journal of the last switch of versions cannot be read for now: open ") ||
+		strings.Contains(text, "by itself") {
+		t.Errorf("%q", text)
+	}
+}
+
 // What cannot begin during a switch of versions begins at its end: the tool
 // asks again until then, and says what it waited for when that takes too long.
 func TestAToolWaitsForTheJobThatStandsBeforeIt(t *testing.T) {

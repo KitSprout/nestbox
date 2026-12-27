@@ -9,6 +9,7 @@ package coretest
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -94,6 +95,16 @@ func PlantJournal(t testing.TB, lay layout.Layout, j *switchlog.Journal) {
 		t.Fatal(err)
 	}
 	if err := switchlog.Write(lay.SwitchJournal(), j); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// PlantUnreadableJournal puts a journal in its place that no user can read: a
+// link to itself.
+func PlantUnreadableJournal(t testing.TB, lay layout.Layout) {
+	t.Helper()
+	path := lay.SwitchJournal()
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.RemoveAll(path), os.Symlink(path, path)); err != nil {
 		t.Fatal(err)
 	}
 }

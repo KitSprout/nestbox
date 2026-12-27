@@ -34,7 +34,7 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	sw, running := switching(r)
 	path := r.Env.Layout.SwitchJournal()
 	underWay := switchlog.Current(path)
-	last, _ := switchlog.Read(path)
+	last, unread := switchlog.Read(path)
 	if underWay != nil { // what it says counts, with a warden or without one
 		sw.SwitchingTo, sw.SwitchingDoneAt = underWay.To, ""
 		if t := underWay.Trial; t != nil && t.EndsAt != nil {
@@ -57,6 +57,8 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 			line += ", done about " + t.EndsAt.In(r.Zone).Format("15:04")
 		}
 		line += ")"
+	case switchlog.ForNow(unread):
+		line += " (" + unread.Error() + ")"
 	case sw.SwitchingTo != "":
 		line += " (" + sw.SwitchingTo + " switching, "
 		if at, err := time.Parse(time.RFC3339, sw.SwitchingDoneAt); err == nil {

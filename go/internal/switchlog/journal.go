@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
@@ -393,6 +394,19 @@ func Current(path string) *Journal {
 		}
 	}
 	return j
+}
+
+// Away says why no warden answers, as far as the journal at path tells: the
+// host goes to another version, or the journal cannot be read for now, and until
+// it can no warden starts. It is "" when the journal tells neither.
+func Away(path string) string {
+	if j := Current(path); j != nil {
+		return api.Updating(j.To, j.Stage)
+	}
+	if _, err := Read(path); ForNow(err) {
+		return err.Error()
+	}
+	return ""
 }
 
 // Risk is the switch that may still put the stored data back, by which what is
