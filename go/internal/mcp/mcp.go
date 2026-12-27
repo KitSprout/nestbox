@@ -103,6 +103,9 @@ func Run(ctx context.Context, env Env) (code int) {
 	case <-t.C():
 	}
 	t.Stop()
+	s.toolsMu.Lock()
+	s.given = true
+	s.toolsMu.Unlock()
 
 	lines := make(chan []byte)
 	ended := make(chan struct{})
@@ -141,6 +144,7 @@ type server struct {
 	relay relay
 
 	toolsMu sync.Mutex
+	given   bool              // Claude Code may have a list: it is told of another
 	tools   []decl.ListedTool // the warden's last list, before the first the declarations'
 
 	outMu sync.Mutex // replies go out one at a time

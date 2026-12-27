@@ -21,3 +21,8 @@ type SessionProcesses struct {
 // the session's id, once a session is recorded as archived. Its end came
 // first: the session's fact may be gone already.
 const NotifySessionArchived = "session_archived"
+
+// NotifyHandPlaced is sent by the module that keeps the sessions once a session
+// opened by hand has got another place: it was recorded in a listed folder, it
+// ended, or its folder was taken off the list. It has no data.
+const NotifyHandPlaced = "hand_placed"

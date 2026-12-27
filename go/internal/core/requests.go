@@ -165,16 +165,15 @@ func (c *Call) answer(r api.Response) {
 	}
 	c.done = true
 	r.Host = c.w.host
-	if c.held {
-		c.start = c.w.clk.Now()
-	}
 	d := c.w.clk.Now().Sub(c.start)
 	var err error
 	if r.Error != nil && (c.broken || r.Error.Code == api.CodeInternal) {
 		err = logx.Code(fmt.Errorf("%s", r.Error.Message), r.Error.Code)
 	}
-	c.log.Span("core.request", d, err, "op", c.Op, "caller", c.Caller.Class.String())
-	if d > slowRequest {
+	if !c.held {
+		c.log.Span("core.request", d, err, "op", c.Op, "caller", c.Caller.Class.String())
+	}
+	if d > slowRequest && !c.held {
 		c.log.Debug("core.request", "a request was slow", "op", c.Op, "ms", d.Milliseconds())
 	}
 	c.reply(r)

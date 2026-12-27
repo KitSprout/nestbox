@@ -7,14 +7,13 @@ import (
 	"syscall"
 
 	"nestbox/internal/core"
-	"nestbox/internal/core/facts"
 	"nestbox/internal/extension"
 )
 
 // toolLists gives each tool process its list of tools, and holds the request of
 // one that has the list already until it is another: an extension was added, set,
-// updated or removed, or a folder was listed or taken off. No process looks at
-// intervals.
+// updated or removed, or a session opened by hand is in another place, as when its
+// folder was listed or taken off. No process looks at intervals.
 type toolLists struct {
 	c    core.Core
 	held map[int]heldList // by the process that asks, which keeps one request open
@@ -31,7 +30,7 @@ func newToolLists(c core.Core) *toolLists {
 	l := &toolLists{c: c, held: map[int]heldList{}, alive: func(pid int) bool { return syscall.Kill(pid, 0) != syscall.ESRCH }}
 	c.Handle(extension.OpToolsList, l.asked)
 	c.On(core.OnNotify(core.NotifyExtensionChanged, core.Observe, func(any) { l.look() }))
-	c.On(core.OnFact(facts.FactEnabled, core.Observe, func(facts.Change) { l.look() }))
+	c.On(core.OnNotify(core.NotifyHandPlaced, core.Observe, func(any) { l.look() }))
 	return l
 }
 

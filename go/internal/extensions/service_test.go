@@ -26,12 +26,14 @@ type world struct {
 	// plugin stands for a variable of the folders' environment that moves
 	// with nestbox's version.
 	plugin string
+	hand   string // where sessions opened by hand are
 }
 
 func (w *world) Name() string         { return "world" }
 func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	c.Contribute(core.HandPlacer(func(session string) (string, string, bool) { return w.hand, session, false }))
 	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
 		d.Exe, d.Env = "/opt/claude", append(d.Env, "PATH=/bin", "HOME=/home/you", "PLUGIN="+w.plugin)
 	}))

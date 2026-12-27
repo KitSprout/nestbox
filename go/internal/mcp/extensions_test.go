@@ -149,14 +149,44 @@ func TestAnOpenSessionFollowsTheListTheWardenGives(t *testing.T) {
 	if mark := <-asked; mark != "m2" {
 		t.Errorf("asked with the mark %q", mark)
 	}
-	// While the warden is away the last list stands, and it is asked again with
-	// its mark, so that nothing is told where nothing changed.
+	// While the warden is away the last list stands, and it is asked again with its
+	// mark once it is back.
 	ln.Close()
 	give("m2")
 	clk.BlockUntil(1)
 	k.say(listLine)
 	if names := strings.Join(toolNames(t, k.hear()), " "); names != "status_show" {
 		t.Errorf("the list without a warden: %s", names)
+	}
+	listWarden(t, lay, func(mark string) extension.ToolsListReply { asked <- mark; return <-next })
+	give("m3", "status_show", "ext_demo_list")
+	clk.Advance(againFirst)
+	if m := k.hear(); m["method"] != "notifications/tools/list_changed" {
+		t.Fatalf("once the warden is back: %v", m)
+	}
+	if mark := <-asked; mark != "m2" {
+		t.Errorf("asked with the mark %q", mark)
+	}
+}
+
+// A warden too busy to answer in time gives a list later: Claude Code has one by
+// then, so it is told.
+func TestAFirstListThatComesLateIsTold(t *testing.T) {
+	lay := toolLayout(t)
+	clk := clocktest.New(t0)
+	next, asked := make(chan extension.ToolsListReply), make(chan string, 4)
+	listWarden(t, lay, func(mark string) extension.ToolsListReply { asked <- mark; return <-next })
+	k := startTalk(t, lay, clk)
+	<-asked
+	clk.BlockUntil(1)
+	clk.Advance(firstListWait)
+	k.say(listLine)
+	if names := toolNames(t, k.hear()); len(names) != 0 {
+		t.Errorf("before the first list: %v", names)
+	}
+	next <- extension.ToolsListReply{Mark: "m1", Tools: []decl.ListedTool{{Name: "status_show"}}}
+	if m := k.hear(); m["method"] != "notifications/tools/list_changed" {
+		t.Fatalf("after the late list: %v", m)
 	}
 }
 

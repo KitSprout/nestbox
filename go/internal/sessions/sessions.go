@@ -747,6 +747,7 @@ func (m *Module) onFolderRemoved(data any) {
 	delete(m.held, r.Short)
 	delete(m.openedAt, r.Short)
 	m.c.Publish(facts.SetBusy(facts.BusySessions, r.Short, false))
+	m.c.Notify(core.NotifyHandPlaced, nil) // those opened by hand there are outside now
 	m.judge()
 }
 

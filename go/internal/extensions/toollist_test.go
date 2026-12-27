@@ -1,6 +1,7 @@
 package extensions_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,6 +76,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 	}
 	web, docs := coretest.ToolOf("web", "cse_1"), coretest.ToolOf("docs", "cse_2")
 	web.PID, docs.PID = os.Getpid(), os.Getppid() // processes that are there
+	timed := 0
 	first := read("the first", ask(web, ""))
 	if n := listedNames(first); slices.Contains(n, "changes_propose") || !slices.Contains(n, "update_run") {
 		t.Errorf("a folder's list: %v", listedNames(first))
@@ -106,10 +108,43 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 		t.Errorf("the request before: %+v", r)
 	}
 	silent("the second", again)
+	// A process that ended is forgotten once another asks.
+	gone := docs
+	gone.PID = 1 << 30
+	left := ask(gone, b.Mark)
+	silent("of a process that is gone", ask(docs, b.Mark))
+	read("the process that ended", left)
+	// What was held is no request's time.
+	for _, r := range w.Logs.Records() {
+		if r.Op == "core.request" && r.Folder == "docs" && strings.Contains(fmt.Sprint(r.Attrs), extension.OpToolsList) {
+			timed++
+		}
+	}
+	if timed != 1 {
+		t.Errorf("%d answers of docs are timed, want the one given at once", timed)
+	}
 	// Outside every listed folder there are queries alone.
 	hand := coretest.HandHookOf("pid:63", "")
+	hand.PID = os.Getpid()
 	if n := listedNames(read("by hand", ask(hand, ""))); slices.Contains(n, "ext_acts_do") || !slices.Contains(n, "ext_acts_look") {
 		t.Errorf("by hand: %v", n)
+	}
+	// Its folder was listed and it told of itself; then the folder goes.
+	outside := read("outside", ask(hand, ""))
+	held := ask(hand, outside.Mark)
+	w.hand = "docs"
+	w.c.Notify(core.NotifyHandPlaced, nil)
+	w.Settle()
+	inside := read("placed", held)
+	if n := listedNames(inside); !slices.Contains(n, "ext_acts_do") || !slices.Contains(n, "update_run") {
+		t.Errorf("placed in docs: %v", n)
+	}
+	held = ask(hand, inside.Mark)
+	w.hand = ""
+	w.c.Notify(core.NotifyHandPlaced, nil)
+	w.Settle()
+	if r := read("outside again", held); r.Mark != outside.Mark {
+		t.Errorf("outside again: %v", listedNames(r))
 	}
 }
 

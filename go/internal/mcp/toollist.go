@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"nestbox/internal/api"
@@ -42,13 +43,7 @@ func placeOf(role string) decl.Place {
 // longer run. While the warden does not answer the last list stands. It closes
 // first after the first answer, or the first failure.
 func (s *server) follow(ctx context.Context, first chan<- struct{}) {
-	told := false
-	begun := func() {
-		if !told {
-			told = true
-			close(first)
-		}
-	}
+	begun := sync.OnceFunc(func() { close(first) })
 	defer begun()
 	defer func() { // a panic here would end the whole server
 		if r := recover(); r != nil {
@@ -73,8 +68,9 @@ func (s *server) follow(ctx context.Context, first chan<- struct{}) {
 		mark = reply.Mark
 		s.toolsMu.Lock()
 		s.tools = reply.Tools
+		given := s.given
 		s.toolsMu.Unlock()
-		if told {
+		if given {
 			s.outMu.Lock()
 			_, _ = s.env.Stdout.Write([]byte(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}` + "\n"))
 			s.outMu.Unlock()
