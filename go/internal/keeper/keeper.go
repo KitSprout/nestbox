@@ -774,16 +774,19 @@ func (k *keeper) shutdown() {
 	}
 	grace := k.clk.NewTimer(scaled(keeperShutdownGrace, k.cfg.TimerScale))
 	defer grace.Stop()
+	note := func(ev ipc.ServiceProc) {
+		k.procsS[ev.Folder] = ev
+		if ev.State != ipc.StateRunning {
+			delete(k.st.Services, ev.Folder)
+		}
+	}
 	servicesDone := false
 	for !servicesDone || wardenRuns {
 		select {
 		case <-done:
 			servicesDone, done = true, nil
 		case ev := <-k.events:
-			k.procsS[ev.Folder] = ev
-			if ev.State != ipc.StateRunning {
-				delete(k.st.Services, ev.Folder)
-			}
+			note(ev)
 		case err := <-k.wardenExit:
 			k.wardenExit, wardenRuns = nil, false
 			k.log.Info("warden.exit", "The warden exited.", "exit", exitErrText(err))
@@ -804,15 +807,19 @@ func (k *keeper) shutdown() {
 				select {
 				case <-done:
 					servicesDone, done = true, nil
-				case <-k.events: // so that no supervisor waits to report
-				case <-k.wardenExit:
-					wardenRuns = false
+				case ev := <-k.events:
+					note(ev)
+				case err := <-k.wardenExit:
+					k.wardenExit, wardenRuns = nil, false
+					k.log.Info("warden.exit", "The warden exited.", "exit", exitErrText(err))
 				case <-drain.C():
 					late = true
 				}
 			}
 			drain.Stop()
-			k.wardenExit = nil
+			if wardenRuns { // given up
+				k.wardenExit = nil
+			}
 			servicesDone, wardenRuns = true, false
 		}
 	}

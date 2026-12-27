@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -960,6 +961,18 @@ func TestDesiredStateStored(t *testing.T) {
 	}
 }
 
+// startStubborn starts service a, which ignores SIGINT from here on and whose
+// own stop grace never passes.
+func (h *harness) startStubborn() ipc.ServiceProc {
+	h.t.Helper()
+	ready := filepath.Join(h.layout.Home, "ready-a")
+	s := shSpec("a", "trap '' INT; echo x > "+ready+"; while :; do sleep 1; done")
+	s.StopGrace = ipc.Duration(time.Hour)
+	a := h.startAll("1", s.WithID())[0]
+	waitLaunches(h.t, ready, 1)
+	return a
+}
+
 // The keeper's own stop kills a service that ignores SIGINT once its shutdown
 // grace has passed, before the service's own stop grace: nothing it started
 // outlives it (a new keeper would start a second service for the folder).
@@ -967,11 +980,9 @@ func TestTheKeepersStopKillsWhatOutlivesItsShutdownGrace(t *testing.T) {
 	t.Parallel()
 	h := startHarness(t, newLayout(t))
 	h.hello()
-	stubborn := shSpec("a", "trap '' INT; while :; do sleep 1; done")
-	stubborn.StopGrace = ipc.Duration(time.Hour)
-	stubborn = stubborn.WithID()
-	a := h.startAll("1", stubborn)[0]
+	a := h.startStubborn()
 	h.stop()
+	h.waitRecord("keeper.stop", func(r logx.Record) bool { return r.Code == "shutdown_grace_passed" })
 	if alive(a) {
 		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
 		t.Fatal("a service that ignores SIGINT outlived the keeper's stop")
@@ -996,11 +1007,9 @@ func TestTheKeepersStopWaitsForWhatItKilled(t *testing.T) {
 	t.Parallel()
 	h := startHarnessWith(t, newLayout(t), func(c *Config) { c.Procs = slowKill{proc.System(), clock.Real()} })
 	h.hello()
-	stubborn := shSpec("a", "trap '' INT; while :; do sleep 1; done")
-	stubborn.StopGrace = ipc.Duration(time.Hour)
-	stubborn = stubborn.WithID()
-	a := h.startAll("1", stubborn)[0]
+	a := h.startStubborn()
 	h.stop()
+	h.waitRecord("keeper.stop", func(r logx.Record) bool { return r.Code == "shutdown_grace_passed" })
 	if alive(a) {
 		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
 		t.Fatal("the keeper ended before the service it killed")
