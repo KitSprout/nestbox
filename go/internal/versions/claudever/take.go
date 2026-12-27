@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -214,11 +215,11 @@ func (m *Module) fetch(ctx context.Context, want claudecli.Version) (fetched, er
 	if err != nil {
 		return fetched{inst: inst}, err
 	}
-	if _, err := cl.Verify(ctx, want); err != nil {
+	if _, err := claudecheck.Verify(ctx, cl, want, m.c.Log()); err != nil {
 		return fetched{inst: inst}, err
 	}
 	r := fetched{inst: inst}
-	r.keeps, r.keepsErr = claudecli.KeepsEnvironment(ctx, inst.Exe)
+	r.keeps, r.keepsErr = claudecheck.KeepsEnvironment(ctx, inst.Exe)
 	return r, nil
 }
 
@@ -231,7 +232,7 @@ func (m *Module) fetched(name string, r fetched, err error) {
 	v.Asked, v.Now = false, false
 	switch {
 	case err == nil:
-	case download.KindOf(err) == download.Content && !errors.Is(err, claudecli.ErrUnverified):
+	case download.KindOf(err) == download.Content && !errors.Is(err, claudecheck.ErrUnverified):
 		// Wrong release content: nothing is placed, the version in use stays.
 		delete(m.vers, name)
 		defer m.wantedLook()
@@ -242,7 +243,7 @@ func (m *Module) fetched(name string, r fetched, err error) {
 			return nil
 		})
 		return
-	case errors.Is(err, claudecli.ErrUnverified):
+	case errors.Is(err, claudecheck.ErrUnverified):
 		m.c.Log().WarnErr("claudever.verify", err, "a new Claude Code version failed its verification", "version", name)
 		m.setVersion(name, rollout.StateBad, reasonUnverified)
 		m.wantedLook()

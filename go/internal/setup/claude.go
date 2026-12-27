@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/download"
 	"nestbox/internal/sysservice"
@@ -101,7 +102,7 @@ func runClaude(ctx context.Context, st *state) error {
 		if err != nil {
 			return err
 		}
-		if _, err := c.Verify(ctx, want); err != nil {
+		if _, err := claudecheck.Verify(ctx, c, want, nil); err != nil {
 			if errors.Is(err, claudecli.ErrNoAnswer) {
 				return fmt.Errorf("Claude Code %s did not answer in time: %w", version, err)
 			}

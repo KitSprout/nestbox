@@ -42,6 +42,18 @@ var helpText string
 // captured: the help of DefaultVersion has not been read.
 func DefaultHelp() string { return helpText }
 
+// CheckOutput is what a good, logged-in Claude Code prints for the commands of
+// its check, for a test's Claude Code that runs nothing.
+func CheckOutput(args ...string) []byte {
+	switch strings.Join(args, " ") {
+	case "remote-control --help":
+		return []byte(helpText)
+	case "auth status --json":
+		return []byte(`{"loggedIn": true, "authMethod": "claude.ai"}`)
+	}
+	return nil
+}
+
 // DefaultVersion is the version the stand-in reports unless the control
 // file or its folder names another: the Claude Code version in use when
 // the stand-in was last compared with the real program.

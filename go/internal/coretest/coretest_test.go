@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/whenidle"
@@ -114,7 +115,7 @@ func TestTheFakeClaudeAndProcAnswerFromTheirFields(t *testing.T) {
 		t.Fatalf("%v %v", v, err)
 	}
 	h.Claude.SetVersion("2.1.331")
-	if _, err := h.Claude.Verify(t.Context(), v); err == nil {
+	if _, err := claudecheck.Verify(t.Context(), h.Claude, v, nil); err == nil {
 		t.Fatal("verified the wrong version")
 	}
 	h.Proc.Signal(9, 15)

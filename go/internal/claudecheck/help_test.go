@@ -1,4 +1,4 @@
-package claudecli
+package claudecheck
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 
 func TestHelpListsTheOptionsAndModesOfTheCapturedHelp(t *testing.T) {
 	c := newTestCLI(t, fakeControl{})
-	h, err := c.Help(context.Background())
+	h, err := Help(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestHelpListsTheOptionsAndModesOfTheCapturedHelp(t *testing.T) {
 
 func TestHelpWithoutAnOptionSaysItIsMissing(t *testing.T) {
 	c := newTestCLI(t, fakeControl{HelpOmit: []string{"--capacity"}})
-	h, err := c.Help(context.Background())
+	h, err := Help(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
