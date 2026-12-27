@@ -919,9 +919,9 @@ Remove nestbox from this host: stop every service, remove its system service and
 
 Your folders, their trust and your Claude Code settings stay in both cases.
 
-Once you said yes, uninstall waits for an update that is under way, and first settles one that was cut off, so that the data that stays is whole. Where the update does not get on, for at least 20 minutes in one stage, uninstall removes nothing and names the log to read; the exit code is then 4. With --purge an update never holds it up: it waits at most 2 minutes, then stops everything and deletes the data.
+Once you said yes, uninstall waits for an update that is under way, and first settles one that was cut off, so that the data that stays is whole. Where the update does not get on, for at least 20 minutes in one stage, uninstall removes nothing and names the log to read; the exit code is then 4. With --purge an update never holds it up: it waits at most 2 minutes, then stops everything and deletes the data. Where the update ends meanwhile and another version runs then, uninstall removes nothing, with --purge too, and says to run it again.
 
-Where the data location, a folder in it or its database is a link, uninstall names the place it leads to, and --purge deletes only nestbox's own files there; the folder and what else is in it stay.
+Where the data location is a link, or a folder in it, its database or a settings file is one that leads out of it, --purge deletes only the link: what is at the place it leads to stays, nestbox's data too, and uninstall names that place.
 
 Kind: install.
 
@@ -1335,7 +1335,7 @@ Versions of Claude Code and nestbox, and updating them.
 
 Show the versions, the channel and the update state of Claude Code and nestbox.
 
-With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox that needs all services stopped is taken only by `nestbox update run` and the tool check_update. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.
+With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox that needs all services stopped is taken only by `nestbox update run` and the tool check_update. Set to off, a program changes only on `nestbox update run` or the tool check_update. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.
 
 After an update of nestbox every service comes onto the new version by itself once it is idle; until then the folders it still waits for are named here and in `nestbox version`.
 
@@ -1350,11 +1350,13 @@ $ nestbox update
 
 Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).
 
-The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.
+The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.
 
 A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool check_update. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.
 
-As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure.
+Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off`, `plugin full`, `plugin off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.
+
+As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.
 
 Kind: action.
 

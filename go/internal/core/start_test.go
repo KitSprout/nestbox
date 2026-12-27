@@ -151,7 +151,7 @@ func TestAWardenWithoutItsCopiesWaitsForThem(t *testing.T) {
 		}
 	}})
 	r := h.Call(coretest.Terminal(), true, coredecl.OpList, nil)
-	if r.OK || r.Error.Code != "copies_unreadable" || !strings.Contains(r.Error.Message, h.Layout.DBBackups()) || !strings.Contains(r.Error.Where, "chmod u+rwx") {
+	if r.OK || r.Error.Code != "copies_unreadable" || !strings.Contains(r.Error.Message, h.Layout.DBBackups()) || !strings.Contains(r.Error.Where, "chmod -R u+rwX") {
 		t.Fatalf("answer %+v", r)
 	}
 	if _, ok := h.Keeper.Last("hello"); !ok {

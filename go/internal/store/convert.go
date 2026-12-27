@@ -164,8 +164,8 @@ func look(data string) (decl.Found, error) {
 	}
 	s, err := openWhole(lay.DB())
 	if isGone(err) {
-		c, _ := newestCopy(lay.DBBackups(), Form)
-		if unread := copiesUnread(lay.DBBackups()); unread != nil {
+		c, ok := newestCopy(lay.DBBackups(), Form)
+		if unread := copiesUnread(lay.DBBackups(), ok); unread != nil {
 			return decl.Found{}, unread
 		}
 		return found(c.rows), nil

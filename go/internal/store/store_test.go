@@ -15,6 +15,7 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/decl"
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
@@ -553,76 +554,94 @@ func TestALostDatabaseComesBackInADataLocationOfAnyName(t *testing.T) {
 	}
 }
 
-// locked puts the copies where they may not be read: a folder that a link leads to,
-// so that nothing can allow it but the function given back.
-func (e *env) locked(t *testing.T) (unlock func()) {
+// hidden are the ways in which the copies are there and cannot be read. Each gives
+// what undoes it. The folder is one that a link leads to, so that opening the
+// database cannot allow it by itself.
+func hidden(t *testing.T, how string, e *env) (undo func()) {
 	t.Helper()
-	if os.Getuid() == 0 {
-		t.Skip("root reads every folder")
+	if os.Getuid() == 0 && how != "away" {
+		t.Skip("root reads everything")
 	}
 	vault := filepath.Join(t.TempDir(), "vault")
 	to := filepath.Join(vault, "backups")
-	if err := errors.Join(os.Mkdir(vault, 0o700), os.Rename(e.lay.DBBackups(), to), os.Symlink(to, e.lay.DBBackups()), os.Chmod(vault, 0)); err != nil {
+	if err := errors.Join(os.Mkdir(vault, 0o700), os.Rename(e.lay.DBBackups(), to), os.Symlink(to, e.lay.DBBackups())); err != nil {
 		t.Fatal(err)
 	}
-	unlock = func() { _ = os.Chmod(vault, 0o700) }
-	t.Cleanup(unlock)
-	return unlock
+	var err error
+	switch how {
+	case "folder":
+		err, undo = os.Chmod(vault, 0), func() { _ = os.Chmod(vault, 0o700) }
+	case "files":
+		copies, _ := fsx.Match(to, "*.db")
+		undo = func() { _ = os.Chmod(copies[0], 0o600) }
+		if err = os.Chmod(copies[0], 0); len(copies) != 1 {
+			t.Fatalf("copies %q", copies)
+		}
+	case "away":
+		err, undo = os.Rename(vault, vault+".away"), func() { _ = os.Rename(vault+".away", vault) }
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(undo)
+	return undo
 }
 
-// Where the database is lost and the folder of its copies may not be read, nothing
-// is begun anew, whoever opens it; once it may, the copy takes its place.
-func TestALostDatabaseWaitsForCopiesThatMayNotBeRead(t *testing.T) {
+// Where the database is lost and its copies are there but cannot be read, nothing
+// is begun anew, whoever opens it; once they can, the newest takes its place.
+func TestALostDatabaseWaitsForCopiesThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 	for name, lose := range map[string]func(path string) error{
 		"missing": os.Remove,
 		"empty":   func(path string) error { return os.Truncate(path, 0) },
 		"damaged": func(path string) error { return os.WriteFile(path, []byte("no database"), 0o600) },
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			e := newEnv(t)
-			d := e.open(t, 1, "0.9.1")
-			if err := d.Migrate(items); err != nil {
-				t.Fatal(err)
-			}
-			exec(t, d, "INSERT INTO items_list (name) VALUES ('kept')")
-			if err := d.BackupIfDue(); err != nil {
-				t.Fatal(err)
-			}
-			d.Close()
-			unlock := e.locked(t)
-			whole := e.open(t, 1, "0.9.1") // the copies matter only where it is lost
-			whole.Close()
-			if store.CopiesUnread(e.lay) != nil {
-				t.Error("a whole database waits for its copies")
-			}
-			if err := lose(e.lay.DB()); err != nil {
-				t.Fatal(err)
-			}
-			before, _ := os.ReadFile(e.lay.DB())
-			for _, o := range []store.Options{{Reader: 1}, {Reader: 1, AcceptOlder: true}, {Reader: 1, SettingsMayPrecede: true}} {
-				var why *store.OlderError
-				if _, err := store.Open(e.lay, o); !errors.As(err, &why) || why.Copies != e.lay.DBBackups() || why.Code() != "copies_unreadable" ||
-					!strings.Contains(err.Error(), "chmod u+rwx '"+e.lay.DBBackups()+"'") {
-					t.Errorf("%+v: %v", o, err)
+		for how, todo := range map[string]string{"folder": "chmod -R u+rwX '", "files": "chmod -R u+rwX '", "away": "bring that folder back"} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				t.Parallel()
+				e := newEnv(t)
+				d := e.open(t, 1, "0.9.1")
+				if err := d.Migrate(items); err != nil {
+					t.Fatal(err)
 				}
-			}
-			if _, err := store.TakeNewestCopy(e.lay); err == nil {
-				t.Error("a conversion goes on without the copies")
-			}
-			if store.CopiesUnread(e.lay) == nil || store.NothingLeft(e.lay) {
-				t.Error("the copies count as absent")
-			}
-			if after, _ := os.ReadFile(e.lay.DB()); !bytes.Equal(before, after) {
-				t.Errorf("the database was changed: %q", after)
-			}
-			unlock()
-			d = e.open(t, 1, "0.9.1")
-			if got := query(t, d, "SELECT name FROM items_list"); !slices.Equal(got, []string{"kept"}) {
-				t.Errorf("rows %q", got)
-			}
-		})
+				exec(t, d, "INSERT INTO items_list (name) VALUES ('kept')")
+				if err := d.BackupIfDue(); err != nil {
+					t.Fatal(err)
+				}
+				d.Close()
+				undo := hidden(t, how, e)
+				whole := e.open(t, 1, "0.9.1") // the copies matter only where it is lost
+				whole.Close()
+				if store.CopiesUnread(e.lay) != nil {
+					t.Error("a whole database waits for its copies")
+				}
+				if err := lose(e.lay.DB()); err != nil {
+					t.Fatal(err)
+				}
+				before, _ := os.ReadFile(e.lay.DB())
+				for _, o := range []store.Options{{Reader: 1}, {Reader: 1, AcceptOlder: true}, {Reader: 1, SettingsMayPrecede: true}} {
+					var why *store.OlderError
+					if _, err := store.Open(e.lay, o); !errors.As(err, &why) || why.Copies != e.lay.DBBackups() || why.Code() != "copies_unreadable" ||
+						!strings.Contains(err.Error(), e.lay.DBBackups()) || !strings.Contains(err.Error(), todo) {
+						t.Errorf("%+v: %v", o, err)
+					}
+				}
+				if _, err := store.TakeNewestCopy(e.lay); err == nil {
+					t.Error("a conversion goes on without the copies")
+				}
+				if store.CopiesUnread(e.lay) == nil || store.NothingLeft(e.lay) {
+					t.Error("the copies count as absent")
+				}
+				if after, _ := os.ReadFile(e.lay.DB()); !bytes.Equal(before, after) {
+					t.Errorf("the database was changed: %q", after)
+				}
+				undo()
+				d = e.open(t, 1, "0.9.1")
+				if got := query(t, d, "SELECT name FROM items_list"); !slices.Equal(got, []string{"kept"}) {
+					t.Errorf("rows %q", got)
+				}
+			})
+		}
 	}
 }
 
@@ -723,6 +742,7 @@ func TestAFileThatCannotBeOpenedIsNotTakenForDamage(t *testing.T) {
 func TestTheDamagedFilesSideFilesAreKeptBesideIt(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.lay.Data = filepath.Join(t.TempDir(), "Disk [1]")
 	garbage(t, e.lay.DB())
 	_ = os.WriteFile(e.lay.DB()+"-wal", []byte("wal"), 0o600)
 	_ = os.WriteFile(e.lay.DB()+"-shm", []byte("shm"), 0o600)
@@ -746,8 +766,7 @@ func TestTheDamagedFilesSideFilesAreKeptBesideIt(t *testing.T) {
 	if _, err := os.Stat(kept + "-shm"); err != nil {
 		t.Errorf("-shm not kept: %v", err)
 	}
-	m, _ := filepath.Glob(e.lay.DB() + ".corrupt-*")
-	slices.Sort(m)
+	m, _ := fsx.Match(filepath.Dir(e.lay.DB()), "nestbox.db.corrupt-*")
 	var got []string
 	for _, f := range m {
 		got = append(got, strings.TrimPrefix(f, e.lay.DB()+".corrupt-"))
@@ -757,7 +776,7 @@ func TestTheDamagedFilesSideFilesAreKeptBesideIt(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("kept %v", got)
 	}
-	if m, _ := filepath.Glob(e.lay.DB() + ".open-*"); len(m) != 0 {
+	if m, _ := fsx.Match(filepath.Dir(e.lay.DB()), "nestbox.db.open-*"); len(m) != 0 {
 		t.Errorf("links left: %v", m)
 	}
 }
@@ -1073,5 +1092,30 @@ func TestAFolderInThePlaceOfTheDatabaseIsNamed(t *testing.T) {
 		if _, err := store.Open(e.lay, e.opts(1, "0.9.1")); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("linked %v: %v", linked, err)
 		}
+	}
+}
+
+// A whole database is opened though the folder of its copies cannot be used, but not
+// a damaged one, whose copy may lie there.
+func TestADatabaseWithoutTheFolderOfItsCopies(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.open(t, 1, "0.9.1").Close()
+	away := filepath.Join(t.TempDir(), "away")
+	if err := errors.Join(os.RemoveAll(e.lay.DBBackups()), os.Symlink(away, e.lay.DBBackups())); err != nil {
+		t.Fatal(err)
+	}
+	e.open(t, 1, "0.9.1").Close()
+	o := e.opts(1, "0.9.1")
+	o.AcceptOlder = true
+	d, err := store.Open(e.lay, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	garbage(t, e.lay.DB())
+	was := file(t, e.lay.DB())
+	if _, err := store.Open(e.lay, o); err == nil || !strings.Contains(err.Error(), e.lay.DBBackups()) || !bytes.Equal(file(t, e.lay.DB()), was) {
+		t.Errorf("a damaged one: %v", err)
 	}
 }

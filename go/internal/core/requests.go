@@ -423,7 +423,7 @@ func (w *Warden) olderError() *api.Error {
 		Message: fmt.Sprintf("The database was written by nestbox %s in form %d; this nestbox %s uses form %d, so it manages nothing.",
 			o.WrittenBy, o.Form, w.o.Version, o.Reader), Where: "Run 'nestbox install' to convert it."}
 	if o.Copies != "" {
-		e.Message = fmt.Sprintf("The database is missing or damaged, and the folder of its copies, %s, cannot be read, so this nestbox %s "+
+		e.Message = fmt.Sprintf("The database is missing or damaged, and its copies in %s cannot be read, so this nestbox %s "+
 			"manages nothing and begins nothing anew.", o.Copies, w.o.Version)
 		e.Where = "To go on, " + o.AllowCopies() + "; nestbox then goes on by itself within a minute."
 	} else if o.Form < 1 {

@@ -18,7 +18,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -118,7 +117,7 @@ type OlderError struct {
 
 func (e *OlderError) Error() string {
 	if e.Copies != "" {
-		return fmt.Sprintf("the database is missing or damaged, and the folder of its copies, %s, cannot be read; %s, then start again",
+		return fmt.Sprintf("the database is missing or damaged, and its copies in %s cannot be read; %s, then start again",
 			e.Copies, e.AllowCopies())
 	}
 	if e.Form < firstReader {
@@ -179,7 +178,9 @@ type Recovery struct {
 // Data of an earlier form is an *OlderError and is left untouched, the settings'
 // too where the database is of the present one (SettingsForm); a database of a
 // newer form is a *NewerError, and no copy is used in its place. Any other fault
-// (no permission, a full disk, a busy file) is an error and nothing is moved.
+// (no permission, a full disk, a busy file) is an error and nothing is moved. A
+// whole database is opened though its copies cannot be read or their folder is
+// away; a lost one is not begun anew then.
 // The store's own table is made before Open returns.
 func Open(lay layout.Layout, o Options) (*DB, error) {
 	if o.Clock == nil {
@@ -190,11 +191,7 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	if err := fsx.EnsureDir(filepath.Dir(lay.DB())); err != nil {
 		return nil, err
 	}
-	made := fsx.EnsureDir(backups)
-	unread := copiesUnread(backups) // a whole database is opened all the same
-	if made != nil && unread == nil {
-		return nil, made
-	}
+	noCopies := fsx.EnsureDir(backups) // counts only where the database is lost
 	// Where the database is a link, SQLite keeps its files beside the one it
 	// leads to; that one is set aside and replaced, and the link stays.
 	path, err := fsx.Resolve(lay.DB())
@@ -206,9 +203,16 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	// uninstall gets a new database of that form, which the version before still
 	// opens.
 	c, found := newestCopy(backups, o.Reader)
-	older := cmp.Or(unread, o.earlierSettings(lay, decl.Found{Present: found, Form: formOf(c.rows)}))
+	if unread := copiesUnread(backups, found); unread != nil {
+		noCopies = unread
+	}
+	older := o.earlierSettings(lay, decl.Found{Present: found, Form: formOf(c.rows)})
 	lost := func(cause Cause, side map[string]string) (err error) {
-		if older != nil && o.AcceptOlder && unread == nil {
+		if noCopies != nil { // the copy that is to take its place can be there
+			putSideLinksBack(path, side, cause)
+			return noCopies
+		}
+		if older != nil && o.AcceptOlder {
 			if !found {
 				o.Reader = older.Form
 			}
@@ -220,7 +224,7 @@ func Open(lay layout.Layout, o Options) (*DB, error) {
 	fi, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), err == nil && fi.Size() == 0: // SQLite takes an empty file for a new database
-		if older != nil || notFirstStart(lay, o.SettingsMayPrecede) {
+		if older != nil || noCopies != nil || notFirstStart(lay, o.SettingsMayPrecede) {
 			if err := lost(Missing, nil); err != nil {
 				return refuse(err)
 			}

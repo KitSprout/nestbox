@@ -1080,8 +1080,8 @@
     "to": "Claude Code 或 Nestbox 更新後，服務在閒置時重啟（idle），或立刻逐一重啟（now）。"
   },
   "update.restart/details/1": {
-    "en": "`now` does not wait for a turn in progress.",
-    "to": "`now` 不會等待進行中的工作。"
+    "en": "`now` does not wait for a turn in progress. A new nestbox that needs all services stopped does not go by this setting: once you have asked for it, they all stop together, at once.",
+    "to": "`now` 不會等待進行中的工作。需要停止所有服務的新版 Nestbox 不受這項設定影響：你要求更新後，所有服務會立刻一起停止。"
   },
   "values/`idle` or `now`": {
     "en": "`idle` or `now`",
@@ -1096,8 +1096,8 @@
     "to": "新版 Nestbox 要正常執行多久才取代舊版；0 表示不等待。"
   },
   "update.trial/details/1": {
-    "en": "An update has two such waits, for the background process and then for the program that keeps the services running. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.",
-    "to": "一次更新有兩段這樣的等待：先是背景程序，再來是維持服務執行的程式。新版在這段時間內失敗，就換回先前的版本。設為 0 時，無法啟動的版本仍會換回，啟動後才發生的失敗則不會。變更從下一次試用期開始生效。"
+    "en": "An update that keeps the services running has two such waits, for the background process and then for the program that keeps them running; one that needs them all stopped has none. The earlier version comes back when the new one fails within its time. At 0 a version that does not start still goes back, and a failure after its start does not. A change counts from the next trial.",
+    "to": "服務照常執行的更新有兩段這樣的等待：先是背景程序，再來是維持服務執行的程式；需要停止所有服務的更新則沒有。新版在這段時間內失敗，就換回先前的版本。設為 0 時，無法啟動的版本仍會換回，啟動後才發生的失敗則不會。變更從下一次試用期開始生效。"
   },
   "update.trial/examples/1": {
     "en": "Take a new version after about two minutes.",
