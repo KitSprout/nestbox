@@ -199,6 +199,38 @@ func TestPurgeDeletesTheDataLocationAndTheEntryFolderButNotTheLoginOrClaudeSetti
 	contains(t, out, "nestbox and its data are deleted.\n")
 }
 
+// A purge that could not delete everything may leave a data location without its
+// records: run again, it does not take a folder at the default place for one that
+// nestbox created.
+func TestAPurgeRunAgainKeepsAFolderThatNoRecordNames(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		text  string // the CLAUDE.md of the folder at the entry's default place
+		stays bool
+	}{
+		"the user's":    {"my own notes\n", true},
+		"nestbox's own": {"what the entry is\n", false},
+	} {
+		m := newHost(t, layout.Linux)
+		m.cfg.EntryText = []byte("what the entry is\n")
+		m.mustRun()
+		m.write(filepath.Join(m.lay.Entry, "CLAUDE.md"), c.text)
+		if err := os.RemoveAll(filepath.Dir(m.lay.DB())); err != nil {
+			t.Fatal(err)
+		}
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		if err != nil || fileExists(m.lay.Data) || fileExists(m.lay.Entry) != c.stays {
+			t.Errorf("%s: %v, the folder stays %v\n%s", name, err, fileExists(m.lay.Entry), out)
+		}
+		if b, _ := os.ReadFile(filepath.Join(m.lay.Entry, "CLAUDE.md")); c.stays && string(b) != c.text {
+			t.Errorf("%s: the folder that stays has lost its CLAUDE.md: %q", name, b)
+		}
+		if strings.Contains(out, "nestbox-entry (nothing says that nestbox created it)") != c.stays {
+			t.Errorf("%s: it says\n%s", name, out)
+		}
+	}
+}
+
 func TestUninstallOnAHostWithoutNestboxDoesNothing(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
