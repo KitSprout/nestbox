@@ -137,6 +137,16 @@ func TestAnUpdateThatEndsEarlyLeavesThePreviousVersion(t *testing.T) {
 			return errors.New("it runs on")
 		}},
 		"it is not prepared": {environment: true},
+		"what it left cannot be deleted at once": {before: func(_ *testing.T, lay layout.Layout) error {
+			shut := filepath.Join(lay.ExtensionVersion("notes", "1.1.0"), "shut")
+			return errors.Join(errors.New("it runs on"), os.Mkdir(shut, 0o700), os.WriteFile(filepath.Join(shut, "x"), nil, 0o600), os.Chmod(shut, 0o500))
+		}},
+		"its data cannot be copied": {before: func(_ *testing.T, lay layout.Layout) error {
+			return os.WriteFile(lay.ExtensionData("notes"), nil, 0o600) // a file in the folder's place
+		}},
+		"another command changed it": {before: func(_ *testing.T, lay layout.Layout) error {
+			return Save(lay, "notes", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.1", Previous: "1.1.0"})
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -168,6 +178,82 @@ func TestAnUpdateThatEndsEarlyLeavesThePreviousVersion(t *testing.T) {
 			if b, err := os.ReadFile(prepared); string(b) != "before" {
 				t.Errorf("the version to go back to: %v", err)
 			}
+			if left, _ := os.ReadDir(lay.ExtensionVersion("notes", "")); len(left) != 1 {
+				t.Errorf("beside it: %v", left)
+			}
 		})
+	}
+}
+
+// A step that was killed leaves the folder it replaced beside the new one. The
+// next step puts it back, or deletes it where the record names the new one.
+func TestAStepThatWasKilledIsSettledByTheNext(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		current string // the version the record names
+		placed  bool   // the new folder was there already
+		want    string // what the folder holds in the end
+	}{
+		"before the new one was there": {"1.0.0", false, "before"},
+		"before its end":               {"1.0.0", true, "before"},
+		"after its end":                {"1.1.0", true, "new"},
+	} {
+		home := t.TempDir()
+		lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+		if err := Save(lay, "notes", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: c.current}); err != nil {
+			t.Fatal(err)
+		}
+		at := lay.ExtensionVersion("notes", "1.1.0")
+		put := func(dir, text string) {
+			t.Helper()
+			if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "is"), []byte(text), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put(before(lay, "notes", "1.1.0"), "before")
+		if c.placed {
+			put(at, "new")
+		}
+		release, err := LockExtension(t.Context(), lay, clock.Real(), "notes", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Settle(lay, "notes"); err != nil { // the step is still at work
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(before(lay, "notes", "1.1.0")); err != nil {
+			t.Errorf("%s: settled beside a step: %v", name, err)
+		}
+		release()
+		if err := Settle(lay, "notes"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if b, err := os.ReadFile(filepath.Join(at, "is")); string(b) != c.want {
+			t.Errorf("%s: the version holds %q, %v", name, b, err)
+		}
+		if left, _ := os.ReadDir(filepath.Dir(at)); len(left) != 1 {
+			t.Errorf("%s: beside it %v", name, left)
+		}
+	}
+}
+
+// Where the folder from before cannot be put back, the error says where it is.
+func TestAVersionThatCannotBePutBackIsNamed(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root renames where the mode forbids it")
+	}
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	kept := before(lay, "notes", "1.1.0")
+	if err := errors.Join(Save(lay, "notes", Record{Version: "1.0.0"}), os.MkdirAll(kept, 0o700), os.Chmod(filepath.Dir(kept), 0o500)); err != nil {
+		t.Fatal(err)
+	}
+	err := Settle(lay, "notes")
+	if cerr := os.Chmod(filepath.Dir(kept), 0o700); cerr != nil {
+		t.Fatal(cerr)
+	}
+	if err == nil || !strings.HasPrefix(err.Error(), "its version 1.1.0 is kept in "+kept+" and could not be put back: ") {
+		t.Errorf("%v", err)
 	}
 }

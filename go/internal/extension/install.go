@@ -70,32 +70,45 @@ var ErrChanged = errors.New("it was changed by another command meanwhile; try ag
 func (s Steps) locked(do func() error) error {
 	release, err := Lock(s.Lay, s.Clock)
 	if err != nil {
-		return notBegun{err}
+		return err
 	}
 	defer release()
 	return do()
 }
 
-// notBegun is why a step was not begun: the lock could not be had.
-type notBegun struct{ error }
-
-func (e notBegun) Unwrap() error { return e.error }
-
-// unplace takes back that the code was placed as version of the extension name
-// when the step that would have written its record was not begun, for a switch of
-// versions or another command; for any other error err it does nothing. The code
-// is no part of the data that goes back.
-func (s Steps) unplace(name string, f *Fetched, err error) {
-	var n notBegun
-	if f != nil && errors.As(err, &n) {
-		f.Unplace(s.Lay, name)
+// undo takes back that the code f was placed for the extension name, after the
+// step failed with err and before its record names it, and adds to err where that
+// failed. The code is no part of the data that a switch of versions puts back.
+func (s Steps) undo(name string, f *Fetched, err error) error {
+	if f == nil {
+		return err
 	}
+	if _, serr := os.Lstat(before(s.Lay, name, f.Version)); errors.Is(serr, os.ErrNotExist) {
+		if uerr := unplace(s.Lay, name, f.Version); uerr != nil && !errors.Is(uerr, os.ErrNotExist) {
+			return fmt.Errorf("%w; what was placed in %s could not be removed: %v", err, s.Lay.ExtensionVersion(name, f.Version), uerr)
+		}
+		return err
+	}
+	if uerr := settle(s.Lay, name); uerr != nil {
+		return fmt.Errorf("%w; %v", err, uerr)
+	}
+	return err
 }
 
+// own takes the extension's own lock, and settles what a step before left that
+// was cut off.
 func (s Steps) own(name string) (func(), error) {
-	return LockExtension(context.Background(), s.Lay, s.Clock, name, func() {
+	release, err := LockExtension(context.Background(), s.Lay, s.Clock, name, func() {
 		fmt.Fprintf(s.Out, "Waiting for another command that prepares %s...\n", name)
 	})
+	if err != nil {
+		return nil, err
+	}
+	if err := settle(s.Lay, name); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 // Install adds the extension name with the record rec and the manifest m:
@@ -120,7 +133,9 @@ func (s Steps) Install(name string, rec Record, m *manifest.Manifest, f *Fetched
 		return err
 	}
 	if rec.Environment, err = s.prepare(name, m, at); err != nil {
-		s.unplace(name, f, s.locked(func() error { return Remove(s.Lay, name) }))
+		if rerr := s.locked(func() error { return Remove(s.Lay, name) }); rerr != nil {
+			return s.undo(name, f, err)
+		}
 		return err
 	}
 	err = s.locked(func() error {
@@ -129,8 +144,11 @@ func (s Steps) Install(name string, rec Record, m *manifest.Manifest, f *Fetched
 		}
 		return nil
 	})
-	s.unplace(name, f, err)
-	return err
+	if err != nil {
+		return s.undo(name, f, err)
+	}
+	_ = settle(s.Lay, name) // only space is lost if something stays
+	return nil
 }
 
 // Update makes version, fetched as f, the extension's current one, with
@@ -163,16 +181,12 @@ func (s Steps) Update(name string, rec Record, m *manifest.Manifest, from string
 		}
 		at := s.Lay.ExtensionVersion(name, f.Version)
 		if env, err = s.prepare(name, m, at); err != nil {
-			f.Unplace(s.Lay, name)
-			return err
+			return s.undo(name, f, err)
 		}
 	}
 	if s.BeforeData != nil {
 		if err := s.BeforeData(name); err != nil {
-			if f != nil {
-				f.Unplace(s.Lay, name)
-			}
-			return err
+			return s.undo(name, f, err)
 		}
 	}
 	err = s.locked(func() error {
@@ -192,8 +206,11 @@ func (s Steps) Update(name string, rec Record, m *manifest.Manifest, from string
 		}
 		return err
 	})
-	s.unplace(name, f, err)
-	return err
+	if err != nil {
+		return s.undo(name, f, err) // the record is written last
+	}
+	_ = settle(s.Lay, name) // only space is lost if something stays
+	return nil
 }
 
 // PrepareAgain prepares the installed extension x again where it is and
