@@ -30,9 +30,10 @@ type checkForm struct {
 	Warnings []string `json:"warnings"`
 	// Environment is the entry of its environment tried first; "" when it
 	// has none.
-	Environment string     `json:"environment,omitempty"`
-	Error       *api.Error `json:"error,omitempty"`
-	Schema      int        `json:"schema"`
+	Environment string             `json:"environment,omitempty"`
+	Error       *console.ErrorForm `json:"error,omitempty"`
+	Schema      int                `json:"schema"`
+	Host        string             `json:"host"`
 }
 
 // Check checks the extension in a folder for its author.
@@ -47,7 +48,7 @@ func Check(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	rep := manifest.Check(dir, checkHost(r))
 	what := textfmt.HomePath(dir, r.Env.Layout.Home)
-	f := checkForm{OK: rep.OK(), Problems: append([]string{}, rep.Problems...), Warnings: append([]string{}, rep.Warnings...), Schema: console.Schema}
+	f := checkForm{OK: rep.OK(), Problems: append([]string{}, rep.Problems...), Warnings: append([]string{}, rep.Warnings...), Schema: console.Schema, Host: r.HostName()}
 	if rep.Environment != nil {
 		f.Environment = rep.Environment.Name
 	}
@@ -59,7 +60,8 @@ func Check(r *console.Run, c console.Command, p console.Parsed) int {
 		}
 	}
 	if !f.OK {
-		f.Error = unusable("%s cannot be installed: %s", what, strings.Join(f.Problems, "; "))
+		e := console.Failure(unusable("%s cannot be installed: %s", what, strings.Join(f.Problems, "; ")))
+		f.Error = &e
 	}
 	if r.JSON {
 		if code := r.EmitJSON(f); code != api.ExitOK || f.OK {

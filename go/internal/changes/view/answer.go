@@ -118,7 +118,7 @@ type InEffect struct {
 	ModeSource   string     `json:"mode_source" doc:"start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default" is:"text or null"`
 	ModeFile     string     `json:"mode_file" doc:"the file it comes from, if one sets it" is:"text or null"`
 	IgnoredMode  string     `json:"ignored_mode" doc:"a mode that is set and has no effect, in words" is:"text or null"`
-	ManagedLevel string     `json:"managed_level" doc:"read, or unknown when the managed settings could not be read"`
+	ManagedLevel string     `json:"managed_level" doc:"read, or unknown when the managed settings could not be read" unsure:"unknown"`
 	UnreadFiles  []string   `json:"unread_files" doc:"files left out, not being valid JSON"`
 	Sandbox      InSandbox  `json:"sandbox" doc:"the sandbox in effect"`
 	NotRead      []string   `json:"not_read" doc:"mode, mode_source and mode_file, when a settings file that could set the mode could not be read"`

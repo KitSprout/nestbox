@@ -133,20 +133,21 @@ type restartForm struct {
 	Message string `json:"message" doc:"what is true now, as a person reads it"`
 	Folder  string `json:"folder" doc:"the folder whose service restarts; null for all of them" is:"text or null"`
 	All     bool   `json:"all" doc:"whether every folder's service restarts"`
-	Folders int    `json:"folders" doc:"with all, how many restart"`
+	Folders *int   `json:"folders" doc:"with all, how many restart; null for one folder"`
 	Now     bool   `json:"now" doc:"whether it was asked for at once"`
-	Waiting bool   `json:"waiting" doc:"whether it waits for the folder to be idle"`
+	Waiting bool   `json:"waiting" doc:"whether it waits for the folder, or with all for each of them, to be idle"`
 	EndsJob bool   `json:"ends_job" doc:"whether a login renewal or a backup under way ends with it"`
 }
 
 func answerRestart(reply json.RawMessage, _ bool) (any, error) {
 	var r RestartReply
 	err := json.Unmarshal(reply, &r)
-	folder := r.Short
+	folder, waiting := r.Short, r.Waiting
+	var folders *int
 	if r.All {
-		folder = ""
+		folder, waiting, folders = "", !r.Now, &r.Folders
 	}
-	return restartForm{strings.Join(strings.Fields(r.Text()), " "), folder, r.All, r.Folders, r.Now, r.Waiting, r.EndsJob}, err
+	return restartForm{strings.Join(strings.Fields(r.Text()), " "), folder, r.All, folders, r.Now, waiting, r.EndsJob}, err
 }
 
 func renderRestart(reply json.RawMessage, out decl.Out) error {

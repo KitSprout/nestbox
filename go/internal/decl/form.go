@@ -51,6 +51,9 @@ type FormField struct {
 	Fields []FormField // of an object, or of each row of a list
 	// Unread is the text by which the reply says the value could not be read.
 	Unread string
+	// Unsure is the word of a state that could not be read: it stays, and the
+	// field is named as not read.
+	Unsure string
 	// Words are the words of the answer for those of the reply; an empty one
 	// is null.
 	Words map[string]string
@@ -65,7 +68,8 @@ func (c Command) Shaped() bool { return c.Schema >= shapedFrom }
 // json is the member of the reply, as the name in the answer when that is
 // another, doc what it means ("-" for a member that only the text uses), is
 // the type in words where the Go type says less, unread the text that means a
-// value could not be read, and words the words that differ ("turn=working,off="
+// value could not be read, unsure the word of a state that says so of itself and
+// stays, and words the words that differ ("turn=working,off="
 // writes off as null, and of a true or false "C=true,A=false").
 // An exported field without a doc tag is an error, so none is left out by
 // oversight; so is a name in Verbose that the form does not have.
@@ -158,7 +162,7 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 		if name == "" || doc == "" {
 			return nil, fmt.Errorf("%s.%s has no json name or no doc", t, sf.Name)
 		}
-		x := FormField{Name: name, From: name, Doc: doc, Unread: sf.Tag.Get("unread"), None: none(sf.Type)}
+		x := FormField{Name: name, From: name, Doc: doc, Unread: sf.Tag.Get("unread"), Unsure: sf.Tag.Get("unsure"), None: none(sf.Type)}
 		if as := sf.Tag.Get("as"); as != "" && f.Shaped {
 			x.Name = as
 		}
@@ -173,7 +177,7 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 		x.Kind, inner = kindOf(sf.Type)
 		x.List = strings.HasPrefix(x.Kind, "list") && inner != nil
 		f.say(&x, sf.Tag.Get("is"), strings.Contains(opts, "omit"))
-		unread = unread || x.Unread != ""
+		unread = unread || x.Unread != "" || x.Unsure != ""
 		if inner != nil {
 			var err error
 			if x.Fields, err = f.object(inner, in); err != nil {
@@ -362,7 +366,9 @@ func (f *Form) Names() []string {
 	var add func(before string, fields []FormField)
 	add = func(before string, fields []FormField) {
 		for _, x := range fields {
-			out = append(out, join(before, x.Name))
+			if name := join(before, x.Name); !slices.Contains(out, name) {
+				out = append(out, name)
+			}
 			add(join(before, x.Name), x.Fields)
 		}
 	}

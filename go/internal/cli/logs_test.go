@@ -287,13 +287,19 @@ func TestDiagPerfSummarisesEachKindOfRequestTheSlowestFirst(t *testing.T) {
 	contains(t, "the one asked for", one.out, "usage")
 	lacks(t, "another one", one.out, "status")
 	js := w.run(nil, "diag", "perf", "--json", "--since", "2h")
-	var got []logx.PerfRow
-	if err := json.Unmarshal([]byte(js.out), &got); err != nil || len(got) != 2 || got[1].Op != "status" ||
+	var answer struct {
+		Schema int
+		Host   string
+		Rows   []logx.PerfRow
+	}
+	err := json.Unmarshal([]byte(js.out), &answer)
+	got := answer.Rows
+	if err != nil || answer.Schema != 1 || len(got) != 2 || got[1].Op != "status" ||
 		got[1].Count != 100 || got[1].Failures != 10 || got[1].P50Ms != 5 {
 		t.Fatalf("%v %+v", err, got)
 	}
 	chosen := w.run(nil, "diag", "perf", "--json", "--since", "2h", "--fields", "op,count")
-	if strings.TrimSpace(chosen.out) != `[{"count":1,"op":"usage"},{"count":100,"op":"status"}]` {
+	if strings.TrimSpace(chosen.out) != `{"host":null,"not_read":[],"rows":[{"count":1,"op":"usage"},{"count":100,"op":"status"}],"schema":1}` {
 		t.Errorf("--fields chooses in each row: %q", chosen.out)
 	}
 }

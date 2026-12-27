@@ -169,6 +169,9 @@ type PluginForm struct {
 	Value      string `json:"value" doc:"full: sessions you open yourself load nestbox's plugin; off: they do not"`
 	Registered bool   `json:"registered" doc:"whether Claude Code knows nestbox's local marketplace, from which the plugin is loaded"`
 	Schema     int    `json:"schema" doc:"the version of this answer's form"`
+	Host       string `json:"host" doc:"this host's name"`
+	// NotRead is always empty: settings that cannot be read are an error.
+	NotRead []string `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
 
 // runPlugin says whether sessions opened by hand load nestbox's plugin, as
@@ -182,7 +185,7 @@ func runPlugin(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: err.Error() + "."})
 	}
 	if r.JSON {
-		return r.EmitJSON(PluginForm{Value: s.Value(), Registered: s.Registered, Schema: console.Schema})
+		return r.EmitJSON(PluginForm{Value: s.Value(), Registered: s.Registered, Schema: console.Schema, Host: r.HostName(), NotRead: []string{}})
 	}
 	line := "Sessions you open yourself: " + s.Value()
 	switch {
@@ -241,7 +244,7 @@ func runSetup(r *console.Run, c console.Command, p console.Parsed) int {
 	case err != nil:
 		r.Errf("%v", err)
 	case r.JSON:
-		return r.EmitJSON(map[string]string{"message": result})
+		return r.EmitResult(result, nil)
 	}
 	return code
 }

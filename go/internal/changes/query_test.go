@@ -149,7 +149,7 @@ func TestUnreadableManagedSettingsShowTheManagedLevelUnknown(t *testing.T) {
 	}
 	b, _ := json.Marshal(laid)
 	for _, want := range []string{`"mode":null`, `"in_effect":null`, `"can_bypass_confirmation":null`, `"not_read":["in_effect","can_bypass_confirmation"]`,
-		`"not_read":["mode","mode_source","mode_file"]`} {
+		`"not_read":["mode","mode_source","mode_file","managed_level"]`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("the answer lacks %s:\n%s", want, b)
 		}

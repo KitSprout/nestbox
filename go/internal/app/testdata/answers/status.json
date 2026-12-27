@@ -14,7 +14,8 @@
   },
   "keeper": {
     "state": "running",
-    "since": "2026-12-31T08:00:00Z"
+    "since": "2026-12-31T08:00:00Z",
+    "not_read": []
   },
   "logins": [
     {
@@ -27,7 +28,8 @@
           "later"
         ]
       },
-      "account_changed": false
+      "account_changed": false,
+      "not_read": []
     }
   ],
   "unread_messages": {
@@ -88,7 +90,8 @@
           "address": "studio/web/1",
           "title": null,
           "activity": "working",
-          "last_signal_at": "2026-12-31T09:29:00Z"
+          "last_signal_at": "2026-12-31T09:29:00Z",
+          "not_read": []
         }
       ],
       "not_read": [

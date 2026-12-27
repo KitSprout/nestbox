@@ -5,7 +5,7 @@
   "message": "web restarts once it is idle.",
   "folder": "web",
   "all": false,
-  "folders": 0,
+  "folders": null,
   "now": false,
   "waiting": true,
   "ends_job": false

@@ -68,7 +68,7 @@ func asWritten(t *testing.T, answer []byte) string {
 
 // more are the further replies of a query whose answer has more than one shape:
 // settings about one folder, and a status of which much could not be read.
-var more = map[string][]string{"restart": {"restart-all"}, "settings": {"settings-one"}, "status": {"status-unread"}}
+var more = map[string][]string{"restart": {"restart-all", "restart-all-idle"}, "settings": {"settings-one"}, "status": {"status-unread"}}
 
 // local are the queries whose answer is not made of a reply; tests of the
 // command line hold them to their form.
@@ -146,6 +146,8 @@ func TestTheStatusNamesAsNotReadOnlyWhatItHolds(t *testing.T) {
 	}
 	for fields, want := range map[string]string{
 		"events,summary":               `{"schema":3,"host":"studio","summary":"online","not_read":["events"],"events":null}`,
+		"not_read":                     `{"schema":3,"host":"studio","not_read":[]}`,
+		"keeper.state":                 `{"schema":3,"host":"studio","keeper":{"state":"unknown","not_read":["state"]},"not_read":[]}`,
 		"summary":                      `{"schema":3,"host":"studio","summary":"online","not_read":[]}`,
 		"folders.folder":               `{"schema":3,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
 		"unread_messages.count,limits": `{"schema":3,"host":"studio","unread_messages":null,"not_read":["unread_messages"],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
@@ -153,11 +155,6 @@ func TestTheStatusNamesAsNotReadOnlyWhatItHolds(t *testing.T) {
 		if got := strings.TrimSpace(string(answerOf(t, reply, "status", "--json", "--fields", fields))); got != want {
 			t.Errorf("--fields %s:\n%s\nwant\n%s", fields, got, want)
 		}
-	}
-	// Named by itself it is whole, and where only an object with such a
-	// field has it, it goes with the field.
-	if got := string(answerOf(t, reply, "status", "--json", "--fields", "not_read")); !strings.Contains(got, `"unread_messages"`) || !strings.Contains(got, `"events"`) {
-		t.Errorf("--fields not_read: %s", got)
 	}
 	if reply, err = os.ReadFile(filepath.Join(answersDir, "settings-one.reply.json")); err != nil {
 		t.Fatal(err)
@@ -178,6 +175,22 @@ func commandsNamed(names ...string) (out []decl.Command) {
 		}
 	}
 	return out
+}
+
+// What is done and has no form of its own answers with the line a person reads,
+// so its declaration says that line.
+func TestEveryActionWithoutAFormHasALine(t *testing.T) {
+	for _, d := range Declarations() {
+		ops := map[string]decl.Op{}
+		for _, op := range d.Ops() {
+			ops[op.Name] = op
+		}
+		for _, c := range d.Commands() {
+			if op, ok := ops[c.Op]; ok && c.JSON == nil && op.Kind != decl.Query && op.Kind != decl.Change && c.Render == nil {
+				t.Errorf("nestbox %s answers without a message", c.Name)
+			}
+		}
+	}
 }
 
 // needed are arguments for those the command cannot do without.

@@ -63,8 +63,8 @@ func withoutHint(s string) string {
 	return s
 }
 
-// errorForm is an error as every --json gives it.
-type errorForm struct {
+// ErrorForm is an error as every --json gives it.
+type ErrorForm struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Exit    int    `json:"exit"`
@@ -82,14 +82,9 @@ func (r *Run) PrintError(e *api.Error) int {
 		return r.UsageError(e.Error(), r.Cmd.Synopsis)
 	}
 	if r.JSON {
-		// The message is what the error's lines say: what happened, where it can be
-		// done instead, and a usage error's form of the command.
-		text := textfmt.DiagnosticText(e.Error())
-		if e.Usage != "" {
-			text += "; usage: " + e.Usage
-		}
-		b, _ := r.marshal(map[string]errorForm{"error": {e.Code, text, code}})
-		fmt.Fprintf(r.Env.Stdout, "%s\n", b)
+		told := *e
+		told.Exit = code
+		r.EmitError(&told)
 		return code
 	}
 	// A message of several lines, as the reasons of a preparation, keeps
@@ -106,6 +101,23 @@ func (r *Run) PrintError(e *api.Error) int {
 		r.Note("Usage: %s", e.Usage)
 	}
 	return code
+}
+
+// Failure is an error in the form of --json. Its message is what the error's
+// lines say: what happened, where it can be done instead, and a usage error's
+// form of the command.
+func Failure(e *api.Error) ErrorForm {
+	text := textfmt.DiagnosticText(e.Error())
+	if e.Usage != "" {
+		text += "; usage: " + e.Usage
+	}
+	return ErrorForm{e.Code, text, e.Exit}
+}
+
+// EmitError prints the JSON object of an error.
+func (r *Run) EmitError(e *api.Error) {
+	b, _ := r.marshal(map[string]ErrorForm{"error": Failure(e)})
+	fmt.Fprintf(r.Env.Stdout, "%s\n", b)
 }
 
 // Result prints the one line a change ends with.
@@ -127,12 +139,22 @@ func (r *Run) EmitResult(message string, reply json.RawMessage) int {
 			return api.ExitError
 		}
 	}
-	m["schema"], m["host"], m["message"] = Schema, r.hostName(), message
+	m["message"] = message
+	return r.EmitOwn(m)
+}
+
+// EmitOwn prints an object the command line made itself, with its schema and
+// this host's name, null when it is not known.
+func (r *Run) EmitOwn(m map[string]any) int {
+	m["schema"], m["host"] = Schema, nil
+	if h := r.HostName(); h != "" {
+		m["host"] = h
+	}
 	return r.EmitJSON(m)
 }
 
-// hostName is the host that answered last, or this one.
-func (r *Run) hostName() string {
+// HostName is the host that answered last, or this one.
+func (r *Run) HostName() string {
 	if r.host == "" && r.Env.Host != nil {
 		return r.Env.Host()
 	}

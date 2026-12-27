@@ -23,7 +23,8 @@
         "used_tokens": 102000,
         "window_tokens": 200000,
         "percent": 51
-      }
+      },
+      "not_read": []
     },
     {
       "id": "cse_2",
@@ -38,7 +39,8 @@
       "ended_at": null,
       "turns": 0,
       "model": null,
-      "context": null
+      "context": null,
+      "not_read": []
     }
   ]
 }

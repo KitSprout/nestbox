@@ -115,7 +115,7 @@ type Window struct {
 
 // Entry is one login in use, as status shows it in host.logins.
 type Entry struct {
-	State          string  `json:"state" doc:"valid, invalid or unknown"`
+	State          string  `json:"state" doc:"valid, invalid or unknown" unsure:"unknown"`
 	Expires        Window  `json:"expires" doc:"the span in which it ends"`
 	Source         string  `json:"source" doc:"what told it"`
 	ObservedAt     *string `json:"observed_at" as:"read_at" doc:"when it was read" is:"time"`

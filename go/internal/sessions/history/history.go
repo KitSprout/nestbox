@@ -56,8 +56,8 @@ type Record struct {
 	Address  *string     `json:"address" doc:"its address"`
 	Title    *string     `json:"title" doc:"its title"`
 	Folder   string      `json:"folder" doc:"its folder's short name"`
-	State    string      `json:"state" doc:"as in nestbox sessions"`
-	Activity string      `json:"activity" doc:"as in nestbox sessions" words:"turn=working"`
+	State    string      `json:"state" doc:"as in nestbox sessions" unsure:"unknown"`
+	Activity string      `json:"activity" doc:"as in nestbox sessions" words:"turn=working" unsure:"unknown"`
 	Turns    int         `json:"turns" doc:"how many turns it had had"`
 	Model    *string     `json:"model" doc:"the model of its last reply"`
 	Context  *ContextUse `json:"context" doc:"its context use then"`

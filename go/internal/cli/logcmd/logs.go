@@ -334,9 +334,6 @@ func logsDebug(r *console.Run, c console.Command, p console.Parsed) int {
 	if !resp.OK {
 		return r.Refused(resp)
 	}
-	if r.JSON {
-		return r.PrintJSON(resp.Data)
-	}
 	var d struct {
 		Selector string    `json:"selector"`
 		Until    time.Time `json:"until"`
@@ -345,6 +342,10 @@ func logsDebug(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Errf("The reply could not be read: %v.", err)
 		return api.ExitError
 	}
-	r.Say("Debug logging for %s is on until %s.", d.Selector, textfmt.Time(d.Until, r.Zone))
+	line := fmt.Sprintf("Debug logging for %s is on until %s.", d.Selector, textfmt.Time(d.Until, r.Zone))
+	if r.JSON {
+		return r.EmitResult(line, resp.Data)
+	}
+	r.Say("%s", line)
 	return api.ExitOK
 }

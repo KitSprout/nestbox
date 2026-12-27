@@ -12,6 +12,7 @@
       },
       "read_at": "2026-12-24T09:00:00Z",
       "account_changed": false,
+      "not_read": [],
       "account": {
         "login": "01234567",
         "email": "you@example.com",
@@ -30,6 +31,9 @@
       },
       "read_at": null,
       "account_changed": false,
+      "not_read": [
+        "state"
+      ],
       "account": null
     }
   ],

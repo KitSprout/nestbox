@@ -23,7 +23,8 @@
         "response_at": "2026-12-31T09:29:00Z",
         "cache_expires_at": null,
         "cache_ttl_seconds": null
-      }
+      },
+      "not_read": []
     }
   ],
   "recording": {

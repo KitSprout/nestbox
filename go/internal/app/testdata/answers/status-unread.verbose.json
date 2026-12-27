@@ -14,7 +14,10 @@
   },
   "keeper": {
     "state": "unknown",
-    "since": null
+    "since": null,
+    "not_read": [
+      "state"
+    ]
   },
   "logins": [
     {
@@ -29,7 +32,8 @@
       },
       "account_changed": false,
       "source": "claude auth status",
-      "read_at": "2026-12-31T09:00:00Z"
+      "read_at": "2026-12-31T09:00:00Z",
+      "not_read": []
     }
   ],
   "unread_messages": null,
@@ -61,7 +65,9 @@
       "memory_mb": 300,
       "logs_mb": 12,
       "sessions": [],
-      "not_read": [],
+      "not_read": [
+        "state"
+      ],
       "adding": null,
       "can_bypass_confirmation": false,
       "expiry_blocked": null,

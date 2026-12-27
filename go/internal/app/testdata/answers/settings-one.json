@@ -151,7 +151,8 @@
       "not_read": [
         "mode",
         "mode_source",
-        "mode_file"
+        "mode_file",
+        "managed_level"
       ]
     }
   }

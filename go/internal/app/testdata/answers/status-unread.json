@@ -14,7 +14,10 @@
   },
   "keeper": {
     "state": "unknown",
-    "since": null
+    "since": null,
+    "not_read": [
+      "state"
+    ]
   },
   "logins": [
     {
@@ -27,7 +30,8 @@
           "later"
         ]
       },
-      "account_changed": false
+      "account_changed": false,
+      "not_read": []
     }
   ],
   "unread_messages": null,
@@ -57,7 +61,9 @@
       "memory_mb": 300,
       "logs_mb": 12,
       "sessions": [],
-      "not_read": []
+      "not_read": [
+        "state"
+      ]
     }
   ],
   "events": null

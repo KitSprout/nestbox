@@ -87,7 +87,7 @@ func TestTheNamesOfFieldsAreThoseOfARowThenTheAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := f.Names(); !slices.Equal(got, []string{"name", "until", "seen", "note", "bad", "books", "loans", "loans.by", "expiry", "not_read", "schema", "host", "not_read"}) {
+	if got := f.Names(); !slices.Equal(got, []string{"name", "until", "seen", "note", "bad", "books", "loans", "loans.by", "expiry", "not_read", "schema", "host"}) {
 		t.Errorf("%v", got)
 	}
 }

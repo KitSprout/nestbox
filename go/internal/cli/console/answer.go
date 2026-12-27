@@ -63,5 +63,5 @@ func (r *Run) public(c Command, data json.RawMessage, pick decl.Pick) (json.RawM
 	if c.List != nil {
 		limit = max(r.Cut(c.List), 0)
 	}
-	return c.Public(data, r.hostName(), pick, limit)
+	return c.Public(data, r.HostName(), pick, limit)
 }

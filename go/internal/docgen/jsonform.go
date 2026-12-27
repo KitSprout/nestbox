@@ -23,7 +23,7 @@ const jsonIntro = "What another program reads from nestbox: the JSON of the quer
 	"`schema`, `host`, `not_read`, `total` and `truncated` always stay. A program does best to name what it reads: the answer is small, and does not depend on what the default holds.\n" +
 	"- **Lists.** An answer that is one list has it in `rows`. One that keeps growing is cut: `total` counts the rows that match, and `--limit 0` gives all.\n" +
 	"- **None.** \"or null\": the field is there with no value, or its value could not be read. A list without items is `[]`; one that could not be read is null.\n" +
-	"- **Not read.** A value that could not be read is null, and `not_read` in the same object names it, of the fields the answer holds; it is `[]` when all were read. A state may be `unknown` instead.\n" +
+	"- **Not read.** A value that could not be read is null, and `not_read` in the same object names it, of the fields the answer holds; it is `[]` when all were read. A state that could not be read is `unknown`, and is named the same way.\n" +
 	"- **Absent.** Only a field marked \"may be absent\" is left out when it has no value.\n" +
 	"- **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for " +
 	"people and may be worded anew.\n" +

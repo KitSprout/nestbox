@@ -120,7 +120,7 @@ type Entry struct {
 	Folder       string    `json:"folder" doc:"its folder's short name"`
 	Kind         string    `json:"kind" doc:"service (a Remote Control session) or manual (opened with nestbox claude)"`
 	State        string    `json:"state" doc:"active, ended, archived or folder_removed"`
-	Activity     string    `json:"activity" doc:"what an active session does: working, waiting (for you), background, idle or unknown" words:"turn=working"`
+	Activity     string    `json:"activity" doc:"what an active session does: working, waiting (for you), background, idle or unknown" words:"turn=working" unsure:"unknown"`
 	LastSignalAt time.Time `json:"last_signal_at,omitzero" doc:"when it last told of itself" is:"time or null"`
 	// What the record keeps (the stored figures, no transcript is read):
 	// the start, the end time (null while active), the number of turns, and

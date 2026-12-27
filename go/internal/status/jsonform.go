@@ -12,7 +12,7 @@ import (
 type jsonForm struct {
 	ObservedAt     time.Time    `json:"observed_at" doc:"when this was read"`
 	Zone           string       `json:"zone" doc:"the host's offset from UTC, as +08:00; null when the nestbox that runs does not give it" is:"text or null"`
-	Summary        string       `json:"summary" doc:"the host's own state: online when nestbox runs and the entry is online, else the entry's state"`
+	Summary        string       `json:"summary" doc:"the host's own state: online when nestbox runs and the entry is online, else the entry's state" unsure:"unknown"`
 	Version        string       `json:"nestbox_version" doc:"the nestbox version that runs"`
 	ClaudeCode     claudeForm   `json:"claude_code" doc:"the Claude Code in use"`
 	Keeper         keeperForm   `json:"keeper" doc:"the process that keeps the services running"`
@@ -39,12 +39,12 @@ type claudeForm struct {
 }
 
 type keeperForm struct {
-	State string     `json:"state" doc:"running when it answers"`
+	State string     `json:"state" doc:"running when it answers" unsure:"unknown"`
 	Since *time.Time `json:"since" doc:"since when; null until it has answered"`
 }
 
 type loginForm struct {
-	State   string `json:"state" doc:"valid, invalid or unknown"`
+	State   string `json:"state" doc:"valid, invalid or unknown" unsure:"unknown"`
 	Expires struct {
 		Earlier string `json:"earlier" doc:"the earliest time" is:"time" unread:"unknown"`
 		Later   string `json:"later" doc:"the latest time" is:"time" unread:"unknown"`
@@ -61,7 +61,7 @@ type unreadForm struct {
 
 type folderForm struct {
 	Short              string        `json:"short" as:"folder" doc:"the folder's short name"`
-	State              string        `json:"state" doc:"online, starting, down, disabled, missing, needs_action or unknown"`
+	State              string        `json:"state" doc:"online, starting, down, disabled, missing, needs_action or unknown" unsure:"unknown"`
 	Reason             *string       `json:"reason" doc:"why, as a code such as unreachable or login_invalid, or as exit 1"`
 	Limited            bool          `json:"limited" doc:"whether it was judged online by its process and a probe alone, nothing else being readable"`
 	Version            *string       `json:"version" as:"claude_version" doc:"the Claude Code version its service runs"`
@@ -99,7 +99,7 @@ type statusEntry struct {
 	ID           string     `json:"id" doc:"the session's id"`
 	Address      string     `json:"address" doc:"its address"`
 	Title        *string    `json:"title" doc:"its title"`
-	Activity     string     `json:"activity" doc:"as in nestbox sessions" words:"turn=working"`
+	Activity     string     `json:"activity" doc:"as in nestbox sessions" words:"turn=working" unsure:"unknown"`
 	LastSignalAt *time.Time `json:"last_signal_at" doc:"when it last told of itself"`
 }
 

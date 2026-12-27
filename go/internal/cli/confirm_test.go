@@ -290,3 +290,62 @@ func TestTheQuestionWithJSONKeepsStandardOutputToTheAnswer(t *testing.T) {
 		t.Errorf("standard output %q (%v)", res.out, err)
 	}
 }
+
+// Whatever becomes of the change, --json gives one object: the line a person
+// reads with the change's id and state, or the error.
+func TestEveryEndOfAChangeIsAnObjectWithJSON(t *testing.T) {
+	t.Parallel()
+	type end struct {
+		Schema            int
+		Host, Message, ID string
+		State             string
+		Error             *struct {
+			Code, Message string
+			Exit          int
+		}
+	}
+	for name, c := range map[string]struct {
+		typed       typed
+		prepare     func(*warden)
+		state, code string
+	}{
+		"applied":         {typed: typed{right}, state: "applied"},
+		"cancelled":       {typed: typed{say("")}, state: "rejected"},
+		"cancel lost":     {typed: typed{say("")}, prepare: func(w *warden) { w.lose["changes_reject"] = 1 }, state: "rejected"},
+		"confirm lost":    {typed: typed{right}, prepare: func(w *warden) { w.lose["changes_confirm"] = 1 }, state: "applied"},
+		"cancel unknown":  {typed: typed{say("")}, prepare: func(w *warden) { w.lose["changes_reject"], w.lose["changes_status"] = 1, 1 }, code: "change_outcome_unknown"},
+		"confirm unknown": {typed: typed{right}, prepare: func(w *warden) { w.lose["changes_confirm"], w.lose["changes_status"] = 1, 1 }, code: "change_outcome_unknown"},
+	} {
+		w := newWarden(t)
+		if c.prepare != nil {
+			c.prepare(w)
+		}
+		res := w.run(true, c.typed, "sample", "set", "web", "one", "--json")
+		var got end
+		if err := json.Unmarshal([]byte(res.out), &got); err != nil {
+			t.Errorf("%s: %v: %q", name, err, res.out)
+			continue
+		}
+		if c.code != "" {
+			if res.code != api.ExitError || got.Error == nil || got.Error.Code != c.code || got.Error.Exit != res.code || got.Error.Message == "" || got.Schema != 0 {
+				t.Errorf("%s: exit %d, %s", name, res.code, res.out)
+			}
+			continue
+		}
+		if res.code != 0 || got.Error != nil || got.State != c.state || !strings.HasPrefix(got.ID, "chg-") || got.Message == "" || got.Schema != 1 || got.Host == "" {
+			t.Errorf("%s: exit %d, %s", name, res.code, res.out)
+		}
+	}
+	w := newWarden(t)
+	id := w.pendingChange("web", "one")
+	res := w.run(true, typed{say("")}, "changes", "confirm", id, "--json")
+	var got end
+	if err := json.Unmarshal([]byte(res.out), &got); err != nil || got.State != "pending" || got.ID != id || got.Message == "" {
+		t.Errorf("left pending: %v: %q", err, res.out)
+	}
+	res = w.run(true, nil, "changes", "reject", id, "--json")
+	got = end{}
+	if err := json.Unmarshal([]byte(res.out), &got); err != nil || res.code != 0 || got.Message == "" || got.Host == "" || got.Schema != 1 {
+		t.Errorf("rejected: exit %d, %v: %q", res.code, err, res.out)
+	}
+}

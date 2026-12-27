@@ -54,7 +54,7 @@ func Bundle(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	if r.JSON {
 		b, _ := json.Marshal(map[string]any{"path": path, "files": len(entries), "notes": notes})
-		return r.PrintJSON(b)
+		return r.EmitResult(fmt.Sprintf("%s is written (%d files).", path, len(entries)), b)
 	}
 	home, _ := os.UserHomeDir()
 	r.Say("%s is written (%d files).", textfmt.HomePath(path, home), len(entries))
