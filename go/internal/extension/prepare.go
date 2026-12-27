@@ -102,6 +102,7 @@ func setup(ctx context.Context, words []string, dir string, env []string, out io
 	e, err := proc.Run(ctx, proc.Command{Path: words[0], Args: words[1:], Dir: dir, Env: env, Group: proc.CallersGroup,
 		Stdout: proc.Output{Keep: tailMax, Tail: true, To: out}, Joined: true,
 		OutputWait: setupStopWait, Clock: clock.Real()}) // no limit: the clock only tells how long it took
+	// Ended.KillErr is of a group of its own, which a setup has not.
 	switch {
 	case err != nil:
 	case e.Code < 0:

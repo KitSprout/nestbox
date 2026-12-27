@@ -60,7 +60,7 @@ var ErrNoGit = errors.New("the program git is needed to fetch an extension from 
 // Latest is the highest version the repository at address names by a tag
 // vX.Y.Z, without the v.
 func (g Git) Latest(ctx context.Context, address string) (string, error) {
-	out, err := g.run(ctx, "", "ls-remote", "--tags", "--refs", "--", address)
+	out, err := g.run(ctx, "ls-remote", "--tags", "--refs", "--", address)
 	if err != nil {
 		return "", err
 	}
@@ -96,7 +96,7 @@ func (g Git) Fetch(ctx context.Context, lay layout.Layout, address, version stri
 	tag := "refs/tags/v" + version
 	for _, args := range [][]string{{"init", "--quiet", f.Dir}, {"-C", f.Dir, "fetch", "--quiet", "--depth", "1", "--", address, tag + ":" + tag},
 		{"-C", f.Dir, "-c", "advice.detachedHead=false", "checkout", "--quiet", tag}} {
-		if _, err := g.run(ctx, "", args...); err != nil {
+		if _, err := g.run(ctx, args...); err != nil {
 			f.Discard()
 			return Fetched{}, err
 		}
@@ -127,10 +127,10 @@ func (f Fetched) Place(lay layout.Layout, name string) error {
 
 // run runs git and gives its output; the error holds the last line it
 // wrote on its error output.
-func (g Git) run(ctx context.Context, dir string, args ...string) (string, error) {
+func (g Git) run(ctx context.Context, args ...string) (string, error) {
 	look := g.LookPath
 	if look == nil {
-		look = manifest.ThisHost("").LookPath
+		look = proc.LookPath
 	}
 	path, err := look("git")
 	if err != nil {
@@ -139,7 +139,9 @@ func (g Git) run(ctx context.Context, dir string, args ...string) (string, error
 	// A repository that is missing or needs a login git does not have
 	// fails at once, instead of asking for a user name; without a terminal
 	// of its own, ssh cannot ask for a passphrase or a host key either.
-	e, err := proc.Run(ctx, proc.Command{Path: path, Args: args, Dir: dir, Env: append(g.env(), "GIT_TERMINAL_PROMPT=0"),
+	// What of it could not be ended (KillErr) has no place here: a fetch has
+	// no log, and its own end is told.
+	e, err := proc.Run(ctx, proc.Command{Path: path, Args: args, Env: append(g.env(), "GIT_TERMINAL_PROMPT=0"),
 		Group: proc.OwnSession, Stdout: proc.Output{Keep: proc.All}, Stderr: proc.Output{Keep: proc.All},
 		OutputWait: gitStopWait, Clock: g.clock()})
 	if err == nil {
