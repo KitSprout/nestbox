@@ -1,0 +1,200 @@
+package integration
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"nestbox/internal/fakerelease"
+	"nestbox/internal/fsx"
+	"nestbox/internal/proc"
+	"nestbox/internal/releases"
+	"nestbox/internal/switchlog"
+)
+
+// The scenarios of this file begin with "nestbox update run" on the version
+// before, whose release site has newVersion, to which a host comes only with
+// all services stopped.
+
+// released restarts the host with the release site named and waits until its
+// warden has found newVersion, which needs Claude Code claudeMinimum or newer,
+// "" for any.
+func (o *older) released(claudeMinimum string) {
+	o.t.Helper()
+	b, err := os.ReadFile(versioned[newVersion])
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	site := fakerelease.NewNestbox(o.t)
+	site.PublishInfo(releases.Info{Version: newVersion, MinimumCompatible: newVersion, ConvertsFrom: oldVersion,
+		ClaudeMinimum: claudeMinimum, Reads: map[string]int{"database": 2}}, b)
+	o.restartWith("NESTBOX_TEST_RELEASE_SITE="+site.URL, "NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo,
+		"NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
+	// update run stays until the new version, a file that never ran, has said
+	// what it is, which macOS checks at that first start.
+	o.termTime = 2 * patience
+	says := ""
+	if !eventually(func() bool {
+		says = o.updateSays()
+		return strings.Contains(says, newVersion+" needs 'nestbox update run'")
+	}) {
+		o.t.Fatalf("the release is not found: %q\n%s", says, o.logLines("selfupdate", "releases."))
+	}
+	if n := len(o.openEvents("nestbox_update_waiting")); n != 1 {
+		o.t.Errorf("%d notices are open", n)
+	}
+}
+
+// restartWith gives the system service these variables too and restarts it.
+func (o *older) restartWith(env ...string) {
+	o.t.Helper()
+	o.sys.mu.Lock()
+	o.extraEnv = append(o.extraEnv, env...)
+	o.sys.mu.Unlock()
+	o.sys.kill(syscall.SIGTERM)
+	o.sys.up()
+	o.onlineOn(oldVersion)
+	o.look()
+}
+
+// updateSays is the line of "nestbox update" about nestbox.
+func (o *older) updateSays() string {
+	for l := range strings.SplitSeq(o.command("update").stdout, "\n") {
+		if strings.HasPrefix(l, "nestbox ") {
+			return l
+		}
+	}
+	return ""
+}
+
+// beginTurn begins a turn in a session of the folder's service.
+func (o *older) beginTurn(folder string) {
+	o.t.Helper()
+	hookAs(o.t, o.session, o.pids[folder], "SessionStart", "s-work")
+	hookAs(o.t, o.session, o.pids[folder], "UserPromptSubmit", "s-work")
+	if !eventually(func() bool { return strings.Contains(o.command("sessions").stdout, "working") }) {
+		o.t.Fatalf("no turn runs: %s", o.command("sessions"))
+	}
+}
+
+// updateRun runs "nestbox update run" at a terminal and checks that it prints
+// want, in this order, and last that the update goes on without it.
+func (o *older) updateRun(want ...string) {
+	o.t.Helper()
+	out, code := o.onTerminal("update", "run")
+	want = append(want, "nestbox updates to "+newVersion+" now and goes on without this command. Run 'nestbox version' to see which version runs.")
+	unwrapped, at := strings.Join(strings.Fields(out), " "), 0
+	for _, w := range want {
+		i := strings.Index(unwrapped[at:], w)
+		if i < 0 {
+			o.t.Fatalf("the update does not print %q in its place: exit %d\n%s\n%s", w, code, out, o.logLines("selfupdate", "claudever", "switch.", "keeper."))
+		}
+		at += i
+	}
+	if code != 0 {
+		o.t.Fatalf("the update: exit %d\n%s", code, out)
+	}
+}
+
+// holdBackup keeps the first step of a switch waiting, before it has read
+// anything, until goOn is called.
+func (o *older) holdBackup() (goOn func()) {
+	o.t.Helper()
+	unlock, err := fsx.LockWithin(context.Background(), realClock, o.p.layout(o.home).ExtensionsLock(), patience)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	return unlock
+}
+
+// The user runs the update while a turn runs in one folder and an extension is
+// installed that the new version cannot run: both are named without a question.
+// The services run on, untouched, through the copy and the conversion. Then
+// everything switches once, and the new version runs on the converted data.
+func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web")
+	ci := addCI(t, o)
+	o.released("")
+	// Its author's folder has changed since: it is checked as it is now.
+	manifest := filepath.Join(ci.dir, "nestbox-extension.json")
+	b, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(b), `"brief"`, `"needs": {"programs": ["no-such-program"]}, "brief"`, 1)
+	if err := os.WriteFile(manifest, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o.beginTurn("web")
+
+	goOn := o.holdBackup()
+	o.steerSwitch("convert/in the database hold")
+	o.updateRun("ci 1.0.0 rests until it is updated: ", "Then run 'nestbox extensions update ci'", "Working now and interrupted by the update: web.")
+	o.waitLocked()
+	o.sameServices("while the data is saved")
+	j := o.journal()
+	if j == nil || j.Caller != switchlog.CallerUpdate || j.Kind != switchlog.KindConversion || j.From != oldVersion || j.To != newVersion ||
+		j.AskedBy == nil || j.AskedBy.Type != switchlog.AskedByTerminal || len(j.Extensions) != 1 || j.Extensions[0].Name != "ci" {
+		t.Fatalf("the journal is %+v", j)
+	}
+	o.plantFormOne() // what the version before really leaves
+	if r := o.command("status"); r.code != 4 || r.stderr != "error: nestbox is updating to "+newVersion+" (backup)\n" {
+		t.Errorf("status meanwhile: %s", r)
+	}
+	goOn()
+	o.waitHeld()
+	o.sameServices("while the data is converted")
+	o.steerSwitch("")
+
+	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	o.startedOnceOn(newVersion)
+	if says := o.updateSays(); !strings.Contains(says, "; switched from "+oldVersion+" on ") {
+		t.Errorf("update says %q", says)
+	}
+	if n := len(o.recordedEvents("nestbox_rolled_back")); n != 0 {
+		t.Errorf("events of a switch that succeeded: %s", o.command("events", "--all"))
+	}
+	o.sys.down()
+}
+
+// The new version needs a newer Claude Code than the one in use: the same
+// command has it fetched and the service switched to it, and only then
+// everything switches to the new version.
+func TestAVersionThatNeedsANewerClaudeCodeGetsItFirst(t *testing.T) {
+	scenario(t)
+	o := newOlder(t)
+	var site *fakerelease.ClaudeSite
+	func() {
+		o.sys.mu.Lock() // its loop reads the variables set here when it starts the system service
+		defer o.sys.mu.Unlock()
+		site, _ = claudeSite(t, o.host)
+	}()
+	site.SetChannel("latest", activeClaude)
+	o.released(nextClaude)
+	o.beginTurn("entry")
+	site.SetChannel("latest", nextClaude)
+
+	goOn := o.holdBackup()
+	o.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+nextClaude+" or newer.", "Working now and interrupted by the update: entry.")
+	o.waitLocked()
+	runsNext := func(when, plugin string) {
+		t.Helper()
+		r := o.running()["entry"]
+		info, err := proc.System().Get(r.PID)
+		if err != nil || pluginOf(r) != plugin || filepath.Base(filepath.Dir(info.Exe)) != nextClaude {
+			t.Errorf("%s the service runs %q with the plugin of %s (%v)\n%s", when, info.Exe, pluginOf(r), err, o.logLines("claudever", "core.wait", "service."))
+		}
+	}
+	runsNext("as the switch begins", oldVersion)
+	o.look()
+	j := o.journal()
+	goOn()
+	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	o.startedOnceOn(newVersion)
+	runsNext("after it", newVersion)
+	o.sys.down()
+}

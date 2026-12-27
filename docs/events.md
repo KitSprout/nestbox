@@ -213,13 +213,13 @@ A nestbox version the host relies on is damaged and could not be repaired yet; n
 
 ### `nestbox_update_waiting`
 
-A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where the new version does not convert this host's data, the event names the version to install first. It closes once that version or a newer one runs, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits.
+A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where neither the new version nor a release between converts this host's data, the event names the version to install first. It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits.
 
-- Message: `nestbox <version> is available and needs all services to stop briefly: download nestbox <version> and run its 'install'.`
-- Message: `nestbox <version> is available and needs all services to stop briefly: download nestbox <version> and run its 'install'. Extensions that do not run on it rest until they are updated; install names them.`
+- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update.`
+- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update. Extensions that do not run on it rest until they are updated; the command lists them.`
 - Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first.`
 - Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it rest until they are updated; install names them.`
-- In status: `<version> needs all services to stop`
+- In status: `<version> needs 'nestbox update run'`
 - Module: selfupdate
 
 ### `rules_disabled`
@@ -378,12 +378,13 @@ A message was refused at the inbox: out of scope, over the rate or size cap, the
 
 ### `nestbox_rolled_back`
 
-A new nestbox version failed its trial, or the switch to it failed, and the previous one runs again; the stage and the code of the reason are in the event's fields.
+A new nestbox version failed its trial, or the switch to it failed, and the previous one runs again; the stage and the code of the reason are in the event's fields. A switch that was refused before anything stopped is told here too.
 
 - Message: `nestbox <version> failed its trial (<detail>); the previous version runs again.`
 - Message: `The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again.`
 - Message: `The switch to nestbox <version> was cut off at its stage <stage>; the previous version runs again: run 'nestbox update run' to try again.`
 - Message: `The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update run' to try again.`
+- Message: `nestbox <version> was not switched to (<detail>); nestbox <from> goes on.`
 - Module: selfupdate
 
 ### `nestbox_update_refused`

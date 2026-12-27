@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
+	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
 
@@ -16,6 +17,8 @@ func TestAToolSaysThatNestboxIsBeingUpdated(t *testing.T) {
 	t.Parallel()
 	lay := coretest.TempLayout(t)
 	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.4.1", To: "0.5.0"}
+	self := switchlog.Self(proc.System())
+	j.Driver = &self
 	j.Begin(switchlog.StageConvert, t0)
 	coretest.PlantJournal(t, lay, j)
 	said := func() (string, string) {
@@ -29,6 +32,11 @@ func TestAToolSaysThatNestboxIsBeingUpdated(t *testing.T) {
 	text, trace := said()
 	if !strings.HasPrefix(text, "nestbox is updating to 0.5.0 (convert), so this request was not sent.") || !strings.Contains(trace, `"code":"warden_down"`) {
 		t.Errorf("%q, trace %s", text, trace)
+	}
+	j.Driver = nil
+	coretest.PlantJournal(t, lay, j)
+	if text, _ := said(); text != "nestbox is updating to 0.5.0 (convert), and nothing drives it: run 'nestbox install' to settle it. This request was not sent." {
+		t.Errorf("with nobody to drive it: %q", text)
 	}
 	j.End(switchlog.OutcomeDone, "", "", t0)
 	coretest.PlantJournal(t, lay, j)

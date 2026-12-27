@@ -16,17 +16,21 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
 
 var switchedAt = time.Date(2027, 3, 2, 14, 10, 7, 0, time.UTC)
+
+// driver is a process that runs: this one.
+func driver() *switchlog.Driver { d := switchlog.Self(proc.System()); return &d }
 
 // hostSwitching is a data location whose journal has a switch from 0.4.1 to
 // 0.5.0 at stage; end, when not nil, ends it.
 func hostSwitching(t *testing.T, stage string, end func(*switchlog.Journal)) layout.Layout {
 	t.Helper()
 	lay := coretest.TempLayout(t)
-	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.4.1", To: "0.5.0"}
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.4.1", To: "0.5.0", Driver: driver()}
 	j.Begin(stage, switchedAt)
 	if end != nil {
 		end(j)
@@ -278,7 +282,7 @@ func TestNestboxClaudeOpensWhileNestboxIsUpdating(t *testing.T) {
 func TestAnExtensionIsNotAddedOrRemovedOnceTheUpdateHasBegun(t *testing.T) {
 	env := demo(t, nil)
 	begin := func(string) string {
-		j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.4.1", To: "0.5.0"}
+		j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.4.1", To: "0.5.0", Driver: driver()}
 		j.Begin(switchlog.StageBackup, switchedAt)
 		coretest.PlantJournal(t, env.Layout, j)
 		return "y\n"
@@ -298,5 +302,29 @@ func TestAnExtensionIsNotAddedOrRemovedOnceTheUpdateHasBegun(t *testing.T) {
 	}
 	if _, err := os.Stat(env.Layout.ExtensionRecord("two")); err == nil {
 		t.Error("two was added")
+	}
+}
+
+// The process that drove the switch is gone, or none took it: a later keeper or
+// install goes on with it, and the command says which can be run. One that
+// drives it is left alone, and a switch that changed nothing yet waits for no
+// one.
+func TestACommandSaysWhatToDoWhereNothingDrivesTheSwitch(t *testing.T) {
+	t.Parallel()
+	const settle = "(convert), and nothing drives it: run 'nestbox install' to settle it\n"
+	for name, c := range map[string]struct {
+		stage string
+		by    *switchlog.Driver
+		want  string
+	}{
+		"it is driven":        {switchlog.StageConvert, driver(), "(convert)\n"},
+		"its driver is gone":  {switchlog.StageConvert, &switchlog.Driver{PID: os.Getpid(), Run: "another start"}, settle},
+		"nobody has taken it": {switchlog.StageConvert, nil, settle},
+		"it is only checked":  {switchlog.StageCheck, nil, "(check)\n"},
+	} {
+		lay := hostSwitching(t, c.stage, func(j *switchlog.Journal) { j.Driver = c.by })
+		if res := runOn(t, lay, downClient{}, "changes"); res.code != api.ExitWardenDown || res.err != "error: nestbox is updating to 0.5.0 "+c.want {
+			t.Errorf("%s: %+v", name, res)
+		}
 	}
 }

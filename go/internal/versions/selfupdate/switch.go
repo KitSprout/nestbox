@@ -1,6 +1,8 @@
 package selfupdate
 
 import (
+	"time"
+
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/events"
@@ -118,10 +120,16 @@ func (m *Module) switchEnded(j *switchlog.Journal) {
 	form := formSwitch
 	switch {
 	case install:
+	case r.Outcome == switchlog.OutcomeFailed: // an update stays only where the keeper refused it
+		form = formRefused
 	case r.Code == switchlog.CodeCutOff:
 		form = formCutOff
 	case r.Code == switchlog.CodeNoSpace || r.Code == switchlog.CodeNotRecorded:
 		form = formDisk
+	}
+	fields := map[string]string{"version": j.To, "stage": r.Stage, "code": r.Code, "detail": r.Detail}
+	if form == formRefused {
+		fields["from"], fields["detail"] = j.From, whyNot(r)
 	}
 	before := m.st.Told
 	err := m.c.Tx(func(*store.Tx) error {
@@ -129,12 +137,14 @@ func (m *Module) switchEnded(j *switchlog.Journal) {
 		m.saveState()
 		if !install && r.AgainstVersion() && (returned || tried(r.Stage)) && releases.ValidVersion(j.To) && j.To != m.c.Version() {
 			m.setVersion(j.To, stateBad, r.Code, "")
+			if m.st.Waiting == j.To {
+				m.endWaiting() // update run still tries it once more
+			}
 		}
 		if j.To == m.st.Forced {
 			m.endOpts()
 		}
-		m.c.Emit(codeRolledBack, events.Occurrence{Key: j.ID, Form: form,
-			Fields: map[string]string{"version": j.To, "stage": r.Stage, "code": r.Code, "detail": r.Detail}})
+		m.c.Emit(codeRolledBack, events.Occurrence{Key: j.ID, Form: form, Fields: fields})
 		return nil
 	})
 	if err != nil {
@@ -151,4 +161,66 @@ func tried(stage string) bool {
 		return true
 	}
 	return false
+}
+
+// codeWords say why a switch did not take, where its journal has no words of
+// its own.
+var codeWords = map[string]string{
+	switchlog.CodeNoSpace:       "too little free disk",
+	switchlog.CodeRunning:       "another switch was under way",
+	switchlog.CodeFileRefused:   "its executable failed the file check",
+	switchlog.CodeNotRecorded:   "the journal could not be written",
+	switchlog.CodeConvertFailed: "the conversion failed",
+	switchlog.CodeStartFailed:   "it did not start",
+	switchlog.CodeCutOff:        "the switch was cut off",
+}
+
+// whyNot is the stage in which a switch ended that did not take, and why.
+func whyNot(r *switchlog.Result) string {
+	why := r.Detail
+	if why == "" || r.Code == switchlog.CodeCutOff {
+		if w := codeWords[r.Code]; w != "" {
+			why = w
+		} else if why == "" {
+			why = r.Code
+		}
+	}
+	if why == "" {
+		return r.Stage
+	}
+	return r.Stage + ": " + oneLine(why)
+}
+
+// lastTry is what the update list adds: how an update ended that did not come to
+// its switch, or how the last switch did, whichever is newer; "" for nothing.
+func (m *Module) lastTry() string {
+	words, at := "", time.Time{}
+	if r := m.run; r != nil && r.p.State == runEnded && r.p.Outcome == outcomeFailed && r.p.To != "" {
+		words, at = "; the last try failed: "+trimStop(r.p.Error), r.ended
+	} else if releases.Compare(m.dropped, m.c.Version()) > 0 {
+		words, at = "; the update to "+m.dropped+" was dropped: nestbox restarted before it began", m.droppedAt
+	}
+	j := m.c.Facts().Switch()
+	if j == nil || j.Kind == switchlog.KindClaude || j.Result == nil || words != "" && j.Result.At.Before(at.Truncate(time.Second)) {
+		return words
+	}
+	if s := m.lastSwitch(j); s != "" {
+		return s
+	}
+	return words
+}
+
+// lastSwitch says how the switch j ended, where that still says something of
+// the version that runs.
+func (m *Module) lastSwitch(j *switchlog.Journal) string {
+	v := m.c.Version()
+	switch r := j.Result; {
+	case r.Outcome == switchlog.OutcomeDone && j.To == v && j.From != "":
+		return "; switched from " + j.From + " on " + r.At.Local().Format("2006-01-02 15:04")
+	case r.Code == switchlog.CodeCancelled && releases.Compare(j.To, v) > 0:
+		return "; the switch to " + j.To + " was cancelled"
+	case r.Outcome != switchlog.OutcomeDone && releases.Compare(j.To, v) > 0:
+		return "; the switch to " + j.To + " failed (" + whyNot(r) + ")"
+	}
+	return ""
 }

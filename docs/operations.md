@@ -38,6 +38,8 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `session_opened` | action | sessions | List the session the calling nestbox claude is about to open, known by its process until that ends. |
 | `claude_here` | query | claudever | Say which listed folder holds a place and which Claude Code nestbox claude opens there. |
 | `switch_begin` | action | selfupdate | Hand the switch of nestbox's version that 'nestbox install' has prepared to the keeper; only install asks for it. While a job runs that may not be cut short nothing is done, and the answer names it (waiting_for). |
+| `update_follow` | action | selfupdate | Say where the update asked for last stands, once there is something new or after a wait. |
+| `update_cancel` | action | selfupdate | End the update asked for while no service was stopped for it. |
 | `restart` | action | online | Restart a folder's service once the folder is idle, or at once; recorded with the time and who asked. With all, the warden restarts first, which stops no service, then every enabled folder's service. A session's tool call gets the answer as text. |
 | `folders_history` | query | online | List the daily record per folder, newest first: restarts, those not planned, time not online, time not observed and Claude Code versions. |
 | `folders_states` | query | online | List when each folder's state changed, newest first: the state, its reason, from when and until when; a time nobody watched is listed as unobserved. |

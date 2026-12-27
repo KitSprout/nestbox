@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
@@ -72,7 +71,7 @@ const lockWait = 2 * time.Second
 // switch of nestbox's version Journal may put the stored data back.
 type UpdatingError struct{ Journal *switchlog.Journal }
 
-func (e *UpdatingError) Error() string { return api.Updating(e.Journal.To, e.Journal.Stage) }
+func (e *UpdatingError) Error() string { return e.Journal.Updating() }
 
 // Lock keeps other changes of the installed extensions out until release, the
 // copy of the stored data that a switch of versions makes among them. Once that

@@ -38,7 +38,10 @@ func installed(t *testing.T, release func(site *fakerelease.NestboxSite)) (*host
 }
 
 // installedWith is installed with a run before the release site is named, in
-// which prepare changes the host.
+// which prepare changes the host. From then on a system service that ends by
+// itself is started again, as on a real host: on a disk that stands still for
+// longer than the scaled time between two health requests, the warden takes the
+// keeper for hung and ends it. The scenario stops and starts it by m.manager.
 func installedWith(t *testing.T, release func(site *fakerelease.NestboxSite), prepare func(m *host, records string)) (*host, string) {
 	t.Helper()
 	if versioned[oldVersion] == "" {
@@ -81,7 +84,9 @@ func installedWith(t *testing.T, release func(site *fakerelease.NestboxSite), pr
 		m.stopSystemService()
 	}
 	m.extraEnv = withSite
-	m.startSystemService()
+	m.manager = newSysManager(t, m)
+	m.manager.clean = true
+	m.manager.up()
 	m.waitEntry("online", isOnline)
 	return m, records
 }
@@ -163,7 +168,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !runsVersion(info, newVersion) {
 		t.Fatalf("the system service no longer runs the new version after the move: %v %q", err, info.Exe)
 	}
-	m.stopSystemService()
+	m.manager.down()
 }
 
 // pluginOf is the nestbox version whose plugin a run of the stand-in was
@@ -204,7 +209,7 @@ func (m *host) everyServiceOn(v, records string) {
 		return said == "nestbox "+v+"\n"
 	}) {
 		m.t.Fatalf("not every service came onto %s: running %q, version says %q\n%s", v, running, said,
-			m.logLines("selfupdate", "keeper.", "core.wait", "service.start"))
+			m.logLines("selfupdate", "keeper.", "core.keeper", "core.wait", "service.start"))
 	}
 }
 
@@ -264,14 +269,14 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 				if !eventually(func() bool { return m.nestboxVersion() == newVersion }) {
 					t.Fatalf("the warden never ran %s\n%s", newVersion, m.logLines("selfupdate", "keeper."))
 				}
-				m.stopSystemService()
-				m.startSystemService()
+				m.manager.down()
+				m.manager.up()
 			}
 			m.everyServiceOn(newVersion, records)
 			if started := m.startedSince(before, records); run != nil && slices.Contains(started, oldVersion) {
 				t.Errorf("started during the update with %q\n%s", started, m.logLines("selfupdate", "keeper.", "service.start"))
 			}
-			m.stopSystemService()
+			m.manager.down()
 		})
 	}
 }
@@ -314,7 +319,7 @@ func TestAnUpdateDuringALoginRenewalWaitsForItsEnd(t *testing.T) {
 		t.Errorf("the renewal ended with:\n%s\n%s", out, m.logLines("login"))
 	}
 	m.everyServiceOn(newVersion, records)
-	m.stopSystemService()
+	m.manager.down()
 }
 
 // A newer version put in place of an older one, as install does it: the
@@ -329,7 +334,7 @@ func TestAfterAnInstallOverAnOlderVersionEveryServiceRunsTheNewOne(t *testing.T)
 	})
 	m.waitFolderOnline("web")
 	before = m.services(records)
-	m.stopSystemService()
+	m.manager.down()
 	placed := m.data("versions", "nestbox", newVersion, "nestbox")
 	if err := os.MkdirAll(filepath.Dir(placed), 0o755); err != nil {
 		t.Fatal(err)
@@ -341,12 +346,12 @@ func TestAfterAnInstallOverAnOlderVersionEveryServiceRunsTheNewOne(t *testing.T)
 	if err := os.Symlink(placed, m.data("bin", "nestbox")); err != nil {
 		t.Fatal(err)
 	}
-	m.startSystemService()
+	m.manager.up()
 	m.everyServiceOn(newVersion, records)
 	if started := m.startedSince(before, records); !slices.Equal(started, []string{newVersion, newVersion}) {
 		t.Errorf("started with %q\n%s", started, m.logLines("keeper.", "service.start"))
 	}
-	m.stopSystemService()
+	m.manager.down()
 }
 
 // The released version cannot work as the warden (it never says hello):
@@ -374,7 +379,7 @@ func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 		t.Fatalf("the service stopped: runs %+v", m.services(records))
 	}
 	m.waitEntry("online", isOnline)
-	m.stopSystemService()
+	m.manager.down()
 }
 
 // logLines are the lines of the keeper's and the warden's logs that hold
