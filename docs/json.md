@@ -818,7 +818,7 @@ List recorded usage readings, newest first.
 
 ## `nestbox version --json`
 
-Print this program's version, and a switch to another version that is under way or was the last and failed.
+Print this program's version, and a switch to another version that is under way.
 
 | Field | Type | Meaning |
 | --- | --- | --- |

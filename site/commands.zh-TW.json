@@ -688,8 +688,8 @@
     "to": "不論哪一種方式，你的資料夾、它們的信任與你的 Claude Code 設定都會保留。"
   },
   "uninstall/details/2": {
-    "en": "After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, as install does, since the records it goes by may be converted. When that does not work it removes nothing, and nestbox's system service, which it started for that, runs on. While an update is under way uninstall is refused. With --purge neither keeps it: it waits 2 minutes for the update to end, then stops everything and deletes the data.",
-    "to": "如果先前的更新中途中斷，而且已經沒有任何程式在進行，uninstall 會在你回答 yes 之後，先像 install 一樣讓 Nestbox 收尾，因為移除時依據的紀錄可能已經轉換。收尾沒有成功時不會移除任何東西，而為了收尾所啟動的 Nestbox 系統服務會繼續執行。更新進行期間，uninstall 會被拒絕。加上 --purge 則不受這兩種情況限制：等候更新結束最多 2 分鐘，然後停止所有服務並刪除資料。"
+    "en": "After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, as install does, since the records it goes by may be converted. When that does not work it removes nothing, and nestbox's system service, which it started for that, runs on. While a switch to a version that needs all services stopped is under way uninstall is refused. With --purge neither keeps it: it waits 2 minutes for the update to end, then stops everything and deletes the data.",
+    "to": "如果先前的更新中途中斷，而且已經沒有任何程式在進行，uninstall 會在你回答 yes 之後，先像 install 一樣讓 Nestbox 收尾，因為移除時依據的紀錄可能已經轉換。收尾沒有成功時不會移除任何東西，而為了收尾所啟動的 Nestbox 系統服務會繼續執行。切換到需要停止所有服務的版本期間，uninstall 會被拒絕。加上 --purge 則不受這兩種情況限制：等候更新結束最多 2 分鐘，然後停止所有服務並刪除資料。"
   },
   "uninstall/options/--purge": {
     "en": "also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it)",
@@ -1080,8 +1080,8 @@
     "to": "顯示 Claude Code 與 Nestbox 的版本、通道與更新狀態。"
   },
   "update/details/1": {
-    "en": "With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.",
-    "to": "`update.claude` 與 `update.nestbox` 設為 auto 時，每隔 `update.check_interval` 檢查一次新版本，驗證後自動採用；失敗的版本會退回。設為 off 時，只有執行 `nestbox update run` 才會更新。通道（latest 或 stable）是 Claude Code 自己的設定 `autoUpdatesChannel`。"
+    "en": "With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox that needs all services stopped is taken only by `nestbox update run` and the tool check_update. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.",
+    "to": "`update.claude` 與 `update.nestbox` 設為 auto 時，每隔 `update.check_interval` 檢查一次新版本，驗證後自動採用；失敗的版本會退回。需要停止所有服務的 Nestbox 版本，只有 `nestbox update run` 與工具 check_update 會採用。設為 off 時，只有執行 `nestbox update run` 才會更新。通道（latest 或 stable）是 Claude Code 自己的設定 `autoUpdatesChannel`。"
   },
   "update/examples/1": {
     "en": "See which versions run and when they were last checked.",
@@ -1176,8 +1176,8 @@
     "to": "這個程式的版本。"
   },
   "version/help": {
-    "en": "Print this program's version, and a switch to another version that is under way or was the last and failed; with --json also whether this is the tests' own build.",
-    "to": "印出這個程式的版本，以及正在進行、或上一次失敗的版本切換；加上 --json 也顯示是否為測試專用的版本。"
+    "en": "Print this program's version, and a switch to another version that is under way; as text also one that was the last and failed, with --json also whether this is the tests' own build.",
+    "to": "印出這個程式的版本，以及正在進行的版本切換；文字輸出也會顯示上一次失敗的切換，加上 --json 則顯示是否為測試專用的版本。"
   },
   "version/examples/1": {
     "en": "Print the version, as a bug report asks for it.",

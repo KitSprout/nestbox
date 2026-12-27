@@ -27,8 +27,8 @@ func (installModule) Declare(d *decl.Decl) {
 		},
 		Synopsis: "nestbox version [--json]",
 		Kind:     decl.CommandQuery, Group: "version", NoFields: true,
-		Help: "Print this program's version, and a switch to another version that is under way or was the last and failed; with " +
-			"--json also whether this is the tests' own build."})
+		Help: "Print this program's version, and a switch to another version that is under way; as text also one " +
+			"that was the last and failed, with --json also whether this is the tests' own build."})
 	d.Command(decl.Command{Name: "install", Brief: "set up nestbox on this host",
 		Examples: []decl.Example{
 			{Line: "nestbox install", Doc: "Set up nestbox on this host.", Output: "install"},
@@ -75,7 +75,8 @@ func (installModule) Declare(d *decl.Decl) {
 		Details: "Your folders, their trust and your Claude Code settings stay in both cases.\n\n" +
 			"After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, " +
 			"as install does, since the records it goes by may be converted. When that does not work it removes nothing, and " +
-			"nestbox's system service, which it started for that, runs on. While an update is under way uninstall is refused. " +
+			"nestbox's system service, which it started for that, runs on. While a switch to a version that needs all " +
+			"services stopped is under way uninstall is refused. " +
 			"With --purge neither keeps it: it waits 2 minutes for the update to end, then stops everything and deletes the data.",
 		Synopsis: "nestbox uninstall [--purge]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "purge", Doc: "also delete the data location and the entry's working folder (a folder nestbox " +

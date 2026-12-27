@@ -834,7 +834,7 @@ Remove nestbox from this host: stop every service, remove its system service and
 
 Your folders, their trust and your Claude Code settings stay in both cases.
 
-After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, as install does, since the records it goes by may be converted. When that does not work it removes nothing, and nestbox's system service, which it started for that, runs on. While an update is under way uninstall is refused. With --purge neither keeps it: it waits 2 minutes for the update to end, then stops everything and deletes the data.
+After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, as install does, since the records it goes by may be converted. When that does not work it removes nothing, and nestbox's system service, which it started for that, runs on. While a switch to a version that needs all services stopped is under way uninstall is refused. With --purge neither keeps it: it waits 2 minutes for the update to end, then stops everything and deletes the data.
 
 Kind: install.
 
@@ -1204,7 +1204,7 @@ Versions of Claude Code and nestbox, and updating them.
 
 Show the versions, the channel and the update state of Claude Code and nestbox.
 
-With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.
+With `update.claude` and `update.nestbox` on auto, a new version is checked for every `update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox that needs all services stopped is taken only by `nestbox update run` and the tool check_update. Set to off, a program changes only on `nestbox update run`. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.
 
 Kind: query.
 
@@ -1286,7 +1286,7 @@ This program's version.
 
 ### `nestbox version [--json]`
 
-Print this program's version, and a switch to another version that is under way or was the last and failed; with --json also whether this is the tests' own build.
+Print this program's version, and a switch to another version that is under way; as text also one that was the last and failed, with --json also whether this is the tests' own build.
 
 Kind: query.
 
