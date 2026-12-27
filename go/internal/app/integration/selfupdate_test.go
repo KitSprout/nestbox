@@ -44,17 +44,8 @@ func installed(t *testing.T, release func(site *fakerelease.NestboxSite)) (*host
 		"NESTBOX_TEST_KEEPER_TIMER_SCALE="+selfUpdateScale, "NESTBOX_TEST_WARDEN_TIMER_SCALE="+selfUpdateWardenScale)
 	withSite := append(slices.Clone(m.extraEnv), "NESTBOX_TEST_RELEASE_SITE="+site.URL,
 		"NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo, "NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
-	placed := m.data("versions", "nestbox", oldVersion, "nestbox")
-	b, err := os.ReadFile(versioned[oldVersion])
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range []string{filepath.Dir(placed), m.data("bin")} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(placed, b, 0o755); err != nil {
+	placed := m.placeVersion(oldVersion, versioned[oldVersion])
+	if err := os.MkdirAll(m.data("bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(placed, m.data("bin", "nestbox")); err != nil {

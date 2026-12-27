@@ -438,15 +438,25 @@ func (m *host) systemServicePID() int {
 func (m *host) signalSystemService(sig syscall.Signal) error {
 	m.t.Helper()
 	m.mu.Lock()
-	cmd, exited := m.systemService, m.exited
+	cmd := m.systemService
 	m.mu.Unlock()
 	if err := cmd.Process.Signal(sig); err != nil {
 		m.t.Fatal(err)
 	}
+	return m.waitSystemServiceEnd()
+}
+
+// waitSystemServiceEnd waits for the system service process to exit and
+// returns how it did.
+func (m *host) waitSystemServiceEnd() error {
+	m.t.Helper()
+	m.mu.Lock()
+	exited := m.exited
+	m.mu.Unlock()
 	select {
 	case <-exited:
 	case <-realClock.NewTimer(patience).C():
-		m.t.Fatalf("the system service process did not exit within %s of %v", patience, sig)
+		m.t.Fatalf("the system service process did not exit within %s of its signal", patience)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
