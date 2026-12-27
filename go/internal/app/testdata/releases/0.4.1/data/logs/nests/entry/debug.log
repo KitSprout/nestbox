@@ -1,0 +1,14 @@
+2026-12-27T15:58:59.529Z [DEBUG] [bridge:init] Registered, server environmentId=env_fake
+2026-12-27T15:58:59.529Z [DEBUG] [bridge:session] Transcript log: /Users/you/.claude/child-logs/bridge-transcript-cse_fake34760_1798387139529262000.jsonl
+2026-12-27T15:59:00.284Z [DEBUG] [bridge:shutdown] SIGINT received, shutting down
+2026-12-27T15:59:00.295Z [DEBUG] [bridge:session] sessionId=[REDACTED] interrupted signal=null exit_code=143 pid=35022
+2026-12-27T15:59:00.295Z [DEBUG] [bridge:session] sessionId=[REDACTED] workId=cse_fake34760_1798387139529262000 exited status=interrupted duration=1s
+2026-12-27T15:59:00.295Z [DEBUG] [bridge:shutdown] Skipping archive+deregister to allow resume (env env_fake, spawnMode same-dir)
+2026-12-27T15:59:00.307Z [DEBUG] [bridge:init] Registered, server environmentId=env_fake
+2026-12-27T15:59:00.309Z [DEBUG] [bridge:session] Transcript log: /Users/you/.claude/child-logs/bridge-transcript-cse_fake35245_1798387140307229000.jsonl
+2026-12-27T16:00:24.376Z [DEBUG] [bridge:init] Registered, server environmentId=env_fake
+2026-12-27T16:00:24.380Z [DEBUG] [bridge:session] Transcript log: /Users/you/.claude/child-logs/bridge-transcript-cse_fake51925_1798387224377704000.jsonl
+2026-12-27T16:00:28.389Z [DEBUG] [bridge:shutdown] SIGINT received, shutting down
+2026-12-27T16:00:28.467Z [DEBUG] [bridge:session] sessionId=[REDACTED] interrupted signal=null exit_code=143 pid=51939
+2026-12-27T16:00:28.467Z [DEBUG] [bridge:session] sessionId=[REDACTED] workId=cse_fake51925_1798387224377704000 exited status=interrupted duration=4s
+2026-12-27T16:00:28.467Z [DEBUG] [bridge:shutdown] Skipping archive+deregister to allow resume (env env_fake, spawnMode same-dir)

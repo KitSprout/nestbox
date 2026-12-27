@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "sw-20261227T160027Z-0.5.0",
+  "caller": "update",
+  "kind": "conversion",
+  "from": "0.4.1",
+  "to": "0.5.0",
+  "stage": "convert",
+  "since": {
+    "backup": "2026-12-27T16:00:27Z",
+    "convert": "2026-12-27T16:00:28Z"
+  },
+  "on_failure": "return",
+  "set": "set-20261227T160027Z-0.4.1",
+  "extensions": [
+    {
+      "name": "relay",
+      "version": "1.0.0",
+      "problems": [
+        "interface 1 is not served by this version"
+      ]
+    }
+  ],
+  "asked_by": {
+    "type": "terminal"
+  },
+  "driver": {
+    "pid": 34607,
+    "run": "1798387138.112155"
+  },
+  "result": {
+    "outcome": "returned",
+    "stage": "convert",
+    "code": "no_space",
+    "detail": "no space left on device",
+    "at": "2026-12-27T16:00:28Z"
+  }
+}

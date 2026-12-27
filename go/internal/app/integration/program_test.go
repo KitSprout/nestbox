@@ -626,7 +626,24 @@ func (m *host) statusJSON() (doc map[string]any, r result, ok bool) {
 	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
 		m.t.Fatalf("status --json is not JSON: %v\n%s", err, r)
 	}
+	asNow(doc)
 	return doc, r, true
+}
+
+// asNow gives a status document of the release before the names it has now, of
+// what the scenarios read of it.
+func asNow(doc map[string]any) {
+	host, ok := doc["host"].(map[string]any)
+	if !ok || doc["nestbox_version"] != nil {
+		return
+	}
+	doc["nestbox_version"], doc["keeper"] = host["nestbox_version"], host["keeper"]
+	folders, _ := doc["folders"].([]any)
+	for _, f := range folders {
+		if f, ok := f.(map[string]any); ok {
+			f["folder"] = f["short"]
+		}
+	}
 }
 
 // statusFile waits for run/status.json, the document as the warden holds it,
