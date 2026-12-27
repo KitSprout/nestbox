@@ -113,41 +113,65 @@ func TestASwitchThatNothingDrivesIsSettledByTheKeeper(t *testing.T) {
 }
 
 // A keeper looks for a switch only when it starts: where the system service
-// runs and leaves one that was handed on alone, it is started again. One that
-// takes it up meanwhile is not disturbed.
+// runs and leaves one that was handed on alone, it is started again, once. One
+// that takes it up meanwhile, or that was only just started, is not disturbed,
+// nor is the one that this command runs inside.
 //
 //gate:slow waits on the real clock for a keeper to take the switch up
 func TestASwitchThatARunningKeeperLeavesAloneIsSettledByItsRestart(t *testing.T) {
 	t.Parallel()
-	for name, taken := range map[string]bool{"left alone": false, "taken up": true} {
-		m := newHost(t, layout.Linux)
-		procs := coretest.NewFakeProc()
-		procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
-		m.cfg.Procs = procs
-		if err := m.svc.Install(context.Background(), (&state{cfg: m.cfg}).systemServiceSpec()); err != nil {
-			t.Fatal(err)
-		}
-		before := len(m.calls())
-		j := m.cutOff(switching.StageBackup, nil)
-		m.binNames("1.0.0")
-		end := func() {
-			j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
-			m.writeSwitch(j)
-		}
-		m.sh.onLoad = end
-		m.cfg.SettleWait = 12 * time.Second // 0.5 s for a keeper that runs
-		if taken {
-			m.sh.onLoad = func() { t.Errorf("%s: the system service was started again", name) }
-			clock.Real().AfterFunc(50*time.Millisecond, func() {
-				m.cutOff(switching.StageBackup, &switching.Driver{PID: 700, Run: "k"})
-				clock.Real().AfterFunc(700*time.Millisecond, end)
-			})
-		}
-		_, runs, out, err := m.settle()
-		restarted := slices.ContainsFunc(m.calls()[before:], func(s string) bool { return strings.HasPrefix(s, "systemctl --user restart nestbox.service") })
-		if runs != "" || err != nil || out != settling || restarted == taken {
-			t.Errorf("%s: %q runs, %v, restarted %v, printed %q", name, runs, err, restarted, out)
-		}
+	for name, c := range map[string]struct {
+		loaded, taken, inside, settles bool
+		restarts                       int
+	}{
+		"left alone":        {loaded: true, settles: true, restarts: 1},
+		"left alone again":  {loaded: true, restarts: 1},
+		"taken up":          {loaded: true, taken: true, settles: true},
+		"only just started": {},
+		"inside of it":      {loaded: true, inside: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newHost(t, layout.Linux)
+			procs := coretest.NewFakeProc()
+			procs.Add(proc.Info{PID: 700, UID: 1, Run: "k"})
+			m.cfg.Procs = procs
+			if c.inside {
+				m.cfg.Environ = append(m.cfg.Environ, "NESTBOX_ROLE=folder")
+			}
+			if err := m.svc.Install(context.Background(), (&state{cfg: m.cfg}).systemServiceSpec()); err != nil {
+				t.Fatal(err)
+			}
+			m.sh.loaded = c.loaded
+			before := len(m.calls())
+			j := m.cutOff(switching.StageBackup, nil)
+			m.binNames("1.0.0")
+			end := func() {
+				j.End(switching.OutcomeReturned, switching.CodeCutOff, "", m.clk.Now())
+				m.writeSwitch(j)
+			}
+			m.cfg.SettleWait = 1200 * time.Millisecond // 50 ms for a keeper that runs
+			switch {
+			case c.taken:
+				m.cfg.SettleWait = 12 * time.Second // 0.5 s
+				clock.Real().AfterFunc(50*time.Millisecond, func() {
+					m.cutOff(switching.StageBackup, &switching.Driver{PID: 700, Run: "k"})
+					clock.Real().AfterFunc(700*time.Millisecond, end)
+				})
+			case c.settles:
+				m.sh.onLoad = end
+			}
+			_, runs, out, err := m.settle()
+			restarts := 0
+			for _, s := range m.calls()[before:] {
+				if strings.HasPrefix(s, "systemctl --user restart nestbox.service") {
+					restarts++
+				}
+			}
+			if runs != "" || (err == nil) != c.settles || out != settling || restarts != c.restarts {
+				t.Errorf("%q runs, %v, %d restarts, printed %q", runs, err, restarts, out)
+			}
+		})
 	}
 }
 

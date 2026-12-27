@@ -223,6 +223,9 @@ func TestAPurgeRunAgainKeepsAFolderThatNoRecordNames(t *testing.T) {
 		if err != nil || fileExists(m.lay.Data) || fileExists(m.lay.Entry) != c.stays {
 			t.Errorf("%s: %v, the folder stays %v\n%s", name, err, fileExists(m.lay.Entry), out)
 		}
+		if b, _ := os.ReadFile(filepath.Join(m.lay.Entry, "CLAUDE.md")); c.stays && string(b) != c.text {
+			t.Errorf("%s: the folder that stays has lost its CLAUDE.md: %q", name, b)
+		}
 		if strings.Contains(out, "nestbox-entry (nothing says that nestbox created it)") != c.stays {
 			t.Errorf("%s: it says\n%s", name, out)
 		}

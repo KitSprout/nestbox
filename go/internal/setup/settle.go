@@ -136,7 +136,7 @@ func settle(ctx context.Context, cfg Config, j *switching.Journal, purge bool) (
 			}
 			j = now
 			if switching.DriverOf(cfg.procs(), now.Driver).Runs() {
-				last = at
+				last, again = at, time.Time{} // this keeper has taken it up
 				if !told && !started {
 					fmt.Fprintf(cfg.Err, "Waiting for the switch to %s to end.\n", j.To)
 				}
@@ -157,6 +157,7 @@ func settle(ctx context.Context, cfg Config, j *switching.Journal, purge bool) (
 			if !again.IsZero() && !at.Before(again) {
 				again = time.Time{}
 				if err := cfg.Platform.Restart(ctx); err != nil {
+					started = false // whether it runs is not known
 					return "", notSettled("the system service did not start again: " + err.Error())
 				}
 				last = rc.Now()
