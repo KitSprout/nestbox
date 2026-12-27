@@ -37,7 +37,7 @@ func TestAStopDuringAStageEndsTheCommandAndLeavesTheJournal(t *testing.T) {
 	a := h.startAll("1", shSpec("a", sleepy))[0]
 	writeJournal(t, l, switching.StageBackup, nil)
 	h.mustSwitch()
-	other, _ := strconv.Atoi(waitHeld(t, l, newVersion, "convert"))
+	other := heldPID(t, l, newVersion, "convert")
 	asked := h.clk.Now()
 	h.stop()
 	if err := h.runReturned(); err != nil {
