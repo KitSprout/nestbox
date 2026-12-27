@@ -35,6 +35,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup/ctrlc"
+	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
@@ -372,7 +373,7 @@ func (st *state) install(ctx context.Context) (err error) {
 		return err
 	}
 	entry, err := chooseEntry(st.cfg)
-	var unread *recordsUnread
+	var unread *entryplace.Unread
 	later := errors.As(err, &unread) // chosen once the version has changed
 	if err != nil && !later {
 		return err

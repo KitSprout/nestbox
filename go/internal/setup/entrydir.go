@@ -3,9 +3,7 @@ package setup
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,144 +11,25 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/setup/entryplace"
-	"nestbox/internal/store"
 )
 
-// entryChoice is the place this install run works with.
-type entryChoice struct {
-	place    entryplace.Place
-	record   bool // the place is new to the records: it is recorded, and asked about
-	exists   bool // the folder was there before this run
-	nonEmpty bool
-	inUse    bool // by an install before the place was recorded: nothing is asked
-}
-
-// recordsUnread: the database that holds the records cannot be read, which a
-// switch of versions may change.
-type recordsUnread struct{ err error }
-
-func (e *recordsUnread) Error() string { return e.err.Error() }
-func (e *recordsUnread) Unwrap() error { return e.err }
-
-// chooseEntry decides the entry's place before anything is written: the
-// recorded one (an installation without the record is at the default
-// place), else the one given, else the default. A place given that differs
-// from the recorded one, or that install would make break, stops install
-// with the reason.
-func chooseEntry(cfg Config) (entryChoice, error) {
-	lay := cfg.Layout
-	rec, recorded, err := entryplace.Recorded(lay, cfg.Reader)
-	if err != nil {
-		return entryChoice{}, &recordsUnread{err}
-	}
-	if !recorded {
-		installed, err := installedBefore(lay, cfg.Reader)
-		if err != nil {
-			return entryChoice{}, &recordsUnread{err}
-		}
-		if installed {
-			// made before the place was recorded, so at the default
-			rec, recorded = foundAtDefault(cfg), true
-			if cfg.Entry == "" || entryplace.SamePlace(cfg.Entry, rec.Path) {
-				return entryChoice{place: rec, record: true, exists: true, inUse: true}, nil
-			}
-		}
-	}
-	given := cfg.Entry
-	if given != "" && !filepath.IsAbs(given) {
-		// A relative place is taken from the current folder and recorded
-		// whole.
-		abs, err := filepath.Abs(given)
-		if err != nil {
-			return entryChoice{}, fmt.Errorf("the entry's working folder %q cannot be read from the current folder: %v", given, err)
-		}
-		given = abs
-	}
-	if recorded {
-		if given != "" && !entryplace.SamePlace(given, rec.Path) {
-			return entryChoice{}, fmt.Errorf("the entry is already at %s; run 'nestbox uninstall', then 'nestbox install --entry %s', to move it",
-				rec.Path, filepath.Clean(given))
-		}
-		return entryChoice{place: rec}, nil
-	}
-	// The default place is nestbox's own where nothing is there but what an
-	// earlier install put there. A folder of the user's is taken as a given one.
-	isDefault := given == "" || entryplace.SamePlace(given, lay.DefaultEntry())
-	if isDefault {
-		given = lay.DefaultEntry()
-	}
-	given = filepath.Clean(given)
-	if err := entryplace.CheckPlace(given, lay, cfg.Listed); err != nil {
-		return entryChoice{}, err
-	}
-	c := entryChoice{place: entryplace.Place{Path: given}, record: true}
-	entries, err := os.ReadDir(given)
-	switch {
-	case err == nil && isDefault && (entryplace.OnlyOwn(given, cfg.ownText) || entryplace.OwnText(given, cfg.ownText)):
-		c.exists, c.place.Created, c.place.Made = true, true, entryplace.OnlyOwn(given, cfg.ownText)
-	case err == nil:
-		c.exists = true
-		for _, e := range entries {
-			c.nonEmpty = c.nonEmpty || e.Name() != entryplace.ClaudeMDFile
-		}
-	case errors.Is(err, fs.ErrNotExist):
-		c.place.Created, c.place.Made = true, true
-	default:
-		return entryChoice{}, fmt.Errorf("nestbox cannot create or write the entry's working folder %s (%v); give another place", given, err)
-	}
-	c.place.HadSettings = !c.place.Created && fileThere(filepath.Join(given, entryplace.SettingsFile))
-	return c, nil
-}
-
-// foundAtDefault is the entry's place where nothing records it: the default. The
-// folder there counts as nestbox's if it holds nestbox's own text or nothing;
-// else what is in it stays.
-func foundAtDefault(cfg Config) entryplace.Place {
-	p := entryplace.Place{Path: cfg.Layout.DefaultEntry()}
-	if p.Made = entryplace.OnlyOwn(p.Path, cfg.ownText); p.Made || entryplace.OwnText(p.Path, cfg.ownText) {
-		p.Created = true
-		return p
-	}
-	p.HadSettings = true
-	if fileThere(filepath.Join(p.Path, entryplace.ClaudeMDFile)) {
-		p.ClaudeMD = entryplace.ClaudeMDKept
-	}
-	return p
-}
-
-// installedBefore says whether an install already set this host up: a
-// row of the steps that make and use the entry's folder.
-func installedBefore(lay layout.Layout, reader int) (bool, error) {
-	db, err := store.OpenReadOnly(lay.DB(), reader)
-	if entryplace.NoDatabase(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer db.Close()
-	var n int
-	err = db.Tx(context.Background(), func(tx *store.Tx) error {
-		var t int
-		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, tableSteps).Scan(&t); err != nil || t == 0 {
-			return err
-		}
-		return tx.QueryRow(`SELECT count(*) FROM setup_steps WHERE name IN (?, ?, ?)`, stepAnswers, stepEntry, rowSetupComplete).Scan(&n)
-	})
-	return n > 0, err
+// chooseEntry decides the entry's place before anything is written.
+func chooseEntry(cfg Config) (entryplace.Choice, error) {
+	return entryplace.Choose(entryplace.Question{Layout: cfg.Layout, Reader: cfg.Reader, Given: cfg.Entry, Listed: cfg.Listed, Own: cfg.ownText,
+		Steps: []string{stepAnswers, stepEntry, rowSetupComplete}})
 }
 
 // setUpEntry records the place chosen, makes the folder, notes a folder that
 // is not empty and asks about a CLAUDE.md already there. A place already
 // recorded is left as it is: nothing is asked or written again.
-func (st *state) setUpEntry(ctx context.Context, c entryChoice) error {
-	st.cfg.Layout.Entry = c.place.Path
-	if !c.record {
+func (st *state) setUpEntry(ctx context.Context, c entryplace.Choice) error {
+	st.cfg.Layout.Entry = c.Place.Path
+	if !c.Record {
 		return nil
 	}
-	p := c.place
-	if c.exists && !p.Created && !c.inUse {
-		if c.nonEmpty {
+	p := c.Place
+	if c.Exists && !p.Created && !c.InUse {
+		if c.NonEmpty {
 			fmt.Fprintf(st.warn, "%s is not empty.\n", st.tilde(p.Path))
 		}
 		if fileThere(filepath.Join(p.Path, entryplace.ClaudeMDFile)) {
