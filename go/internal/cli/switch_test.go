@@ -172,6 +172,82 @@ func TestVersionShowsASwitchAndHowTheLastOneEndedWithoutAWarden(t *testing.T) {
 	}
 }
 
+// versionOn runs version 0.4.1 on the host lay, whose warden answers what client
+// does.
+func versionOn(t *testing.T, client console.Client, lay layout.Layout, args ...string) string {
+	t.Helper()
+	d := decl.New("app")
+	d.Command(decl.Command{Name: "version", Synopsis: "nestbox version [--json]", Kind: decl.CommandQuery, JSON: VersionForm{}})
+	var out, errb bytes.Buffer
+	if code := Run(console.Env{Decls: []*decl.Decl{d}, Client: client, Stdout: &out, Stderr: &errb, Zone: time.UTC, Layout: lay, Version: "0.4.1"},
+		append([]string{"version"}, args...)); code != 0 || errb.Len() != 0 {
+		t.Errorf("exit %d, %q", code, errb.String())
+	}
+	return out.String()
+}
+
+// A switch under way comes first, by its journal or else by the warden, and
+// then the last one that failed, where that still says something of the version
+// that runs. What reads the version from the line goes by its first two words.
+func TestVersionTellsOfASwitchByItsJournalThenByTheWarden(t *testing.T) {
+	t.Parallel()
+	ended := func(outcome, code string) func(*switchlog.Journal) {
+		return func(j *switchlog.Journal) { j.End(outcome, code, "why", switchedAt) }
+	}
+	ofClaude := func(j *switchlog.Journal) { j.Kind = switchlog.KindClaude }
+	const (
+		none   = "nestbox 0.4.1"
+		asked  = "nestbox 0.4.1 (0.4.2 switching, waiting for idle folders)"
+		failed = "nestbox 0.4.1 (the switch to 0.5.0 failed: convert"
+	)
+	for name, c := range map[string]struct {
+		journal func(*switchlog.Journal)
+		alone   string // where the warden names no switch, or does not answer
+		beside  string // where it names one
+	}{
+		"it converts":          {nil, "nestbox 0.4.1 (switching to 0.5.0: convert)", ""},
+		"it returned":          {ended(switchlog.OutcomeReturned, switchlog.CodeNoSpace), failed + ", no_space)", asked},
+		"it was refused":       {ended(switchlog.OutcomeFailed, switchlog.CodeFileRefused), failed + ", file_refused)", asked},
+		"it returned, no code": {ended(switchlog.OutcomeReturned, ""), failed + ")", asked},
+		"it was cancelled":     {ended(switchlog.OutcomeFailed, switchlog.CodeCancelled), none, asked},
+		"it is done":           {ended(switchlog.OutcomeDone, ""), none, asked},
+		"from another version": {func(j *switchlog.Journal) {
+			j.From = "0.4.0"
+			ended(switchlog.OutcomeReturned, switchlog.CodeCutOff)(j)
+		}, none, asked},
+		"of Claude Code": {ofClaude, none, asked},
+		"of Claude Code, failed": {func(j *switchlog.Journal) {
+			ofClaude(j)
+			ended(switchlog.OutcomeReturned, switchlog.CodeStartFailed)(j)
+		}, none, asked},
+		"of a later form": {func(j *switchlog.Journal) { j.Schema = 9 }, none, asked},
+	} {
+		lay := hostSwitching(t, switchlog.StageConvert, c.journal)
+		if c.beside == "" {
+			c.beside = c.alone
+		}
+		for who, w := range map[string]struct{ warden, want string }{
+			"no warden":          {"", c.alone},
+			"it names no switch": {`{"switching_to":"","switching_done_at":""}`, c.alone},
+			"it names one":       {`{"switching_to":"0.4.2","switching_done_at":""}`, c.beside},
+		} {
+			out := versionOn(t, updateClient(w.warden), lay)
+			if out != w.want+"\n" {
+				t.Errorf("%s, %s: %q, want %q", name, who, out, w.want)
+			}
+			if f := strings.Fields(out); len(f) < 2 || f[0] != "nestbox" || f[1] != "0.4.1" {
+				t.Errorf("%s, %s: the version is not read from %q", name, who, out)
+			}
+			to := map[string]string{asked: "0.4.2", "nestbox 0.4.1 (switching to 0.5.0: convert)": "0.5.0"}[w.want]
+			var got VersionForm
+			if js := versionOn(t, updateClient(w.warden), lay, "--json"); json.Unmarshal([]byte(js), &got) != nil || got.SwitchingTo != to || got.SwitchingDoneAt != "" ||
+				!strings.HasPrefix(js, `{"version":"0.4.1","test":false,`) {
+				t.Errorf("%s, %s, as JSON: %s, want the switch to %q", name, who, js, to)
+			}
+		}
+	}
+}
+
 func TestVersionTellsWhatAConversionCouldNotKeep(t *testing.T) {
 	t.Parallel()
 	const kept = "config/rules.toml could not be read and stays as it is."

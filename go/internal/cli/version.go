@@ -26,7 +26,10 @@ type VersionForm struct {
 }
 
 // runVersion prints this program's version, or with --json the version and
-// whether this is the tests' own build.
+// whether this is the tests' own build, with the switch that is under way, by
+// its journal or else by the warden; the line also tells of the last one that
+// failed. The line begins with the program's name and its version, by which the
+// release's check reads it.
 func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unexpected argument %q", p.Args[0])
@@ -69,7 +72,11 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	case len(sw.OtherVersionIn) > 0 && running == r.Env.Version:
 		line += " (" + api.OtherVersionWords(sw.OtherVersionIn) + ")"
 	case lastFailed(last, r.Env.Version):
-		line += fmt.Sprintf(" (the switch to %s failed: %s, %s)", last.To, last.Result.Stage, last.Result.Code)
+		line += " (the switch to " + last.To + " failed: " + last.Result.Stage
+		if last.Result.Code != "" {
+			line += ", " + last.Result.Code
+		}
+		line += ")"
 	}
 	r.Out.Line(0, 0, line)
 	for _, l := range notKept(r, last) {
