@@ -119,6 +119,7 @@ func TestTheBannedWords(t *testing.T) {
 		"its hooks, MCP servers, permission rules":  false,
 		"its hooks, MCP\n  servers, permission":     false,
 		"the MCP server and another server":         true,
+		"the MCP server is down":                    true,
 		"mcpServers              2 servers  user":   false,
 		"enabledMcpjsonServers   1 server   user":   false,
 		"model                   2 servers  user":   true,

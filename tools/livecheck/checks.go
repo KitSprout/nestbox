@@ -17,7 +17,7 @@ var (
 	bannedWord  = regexp.MustCompile(`(?i)\b(machines?|servers?)\b`)
 	quotedPart  = regexp.MustCompile(`"[^"]*"|“[^”]*”`)
 	saidPart    = regexp.MustCompile(`(?i)\bsaid: .*$`)
-	allowPhrase = regexp.MustCompile(`(?i:\bmachine-readable\b)|\bMCP(\s+)servers?\b|\b(?:mcp|(?:en|dis)abledMcpjson)Servers +\d+ servers?\b`)
+	allowPhrase = regexp.MustCompile(`(?i:\bmachine-readable\b)|\bMCP(\s+)servers\b|\b(?:mcp|(?:en|dis)abledMcpjson)Servers +\d+ servers?\b`)
 	escapeCode  = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]|\x1b\\][^\x07]*\x07")
 )
 
