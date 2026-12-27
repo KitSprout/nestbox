@@ -1,13 +1,11 @@
 package extension
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,9 +18,11 @@ import (
 	"nestbox/internal/proc"
 )
 
-const (
-	// StopGrace is how long a program that is asked to end may take.
-	StopGrace = 5 * time.Second
+// StopGrace is how long a program that is asked to end may take.
+const StopGrace = 5 * time.Second
+
+// Variables for the tests.
+var (
 	// outputMax bounds what is kept of a program's output.
 	outputMax = 32 << 20
 	// pipeGrace is how long after the program's end its output is still read,
@@ -81,6 +81,10 @@ type Result struct {
 	// TimedOut says the run was ended at its Timeout, Stopped that it was
 	// ended by its context.
 	TimedOut, Stopped bool
+	// KillErr says why what the program had started could not be ended with
+	// it. Only the warden has a log for it; the command line and a session's
+	// tool leave it, as the run itself ended as the rest says.
+	KillErr error
 }
 
 // Args is the command line of the run: the program, its first words, the
@@ -178,21 +182,6 @@ func FirstInPath(environ, dirs []string) []string {
 	return append(out, "PATH="+front)
 }
 
-// kept keeps up to outputMax of what is written and drops the rest.
-type kept struct {
-	bytes.Buffer
-	over bool
-}
-
-func (k *kept) Write(p []byte) (int, error) {
-	if n := outputMax - k.Len(); n < len(p) {
-		k.over = true
-		k.Buffer.Write(p[:max(n, 0)])
-		return len(p), nil
-	}
-	return k.Buffer.Write(p)
-}
-
 // Do runs the program and waits for it. The error says why it did not start,
 // or that it printed more than nestbox keeps.
 func (r Run) Do(ctx context.Context) (Result, error) {
@@ -204,7 +193,6 @@ func (r Run) Do(ctx context.Context) (Result, error) {
 			return Result{Code: 1}, err
 		}
 	}
-	var out, errs kept
 	args := r.Args()
 	if r.LookPath != nil && !strings.Contains(args[0], "/") {
 		p, err := r.LookPath(args[0])
@@ -213,58 +201,35 @@ func (r Run) Do(ctx context.Context) (Result, error) {
 		}
 		args[0] = p
 	}
-	env := r.Env()
-	var cmd *exec.Cmd
-	err := proc.RetryBusy(ctx, r.Clock, func() error {
-		cmd = exec.Command(args[0], args[1:]...)
-		cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = r.Dir, env, r.Stdin, r.Stdout, r.Stderr
-		if r.Stdout == nil {
-			cmd.Stdout = &out
-		}
-		if r.Stderr == nil {
-			cmd.Stderr = &errs
-		}
-		if r.Apart {
-			cmd.SysProcAttr = proc.NewGroup(nil)
-		}
-		cmd.WaitDelay = pipeGrace
-		return cmd.Start()
-	})
+	c := proc.Command{Path: args[0], Args: args[1:], Dir: r.Dir, Env: r.Env(), Group: proc.CallersGroup, Input: r.Stdin,
+		Stdout: output(r.Stdout), Stderr: output(r.Stderr), Joined: r.Stdout != nil && r.Stdout == r.Stderr,
+		Limit: r.Timeout, LimitSignal: syscall.SIGTERM, CancelSignal: syscall.SIGINT, Grace: StopGrace,
+		OutputWait: pipeGrace, Clock: r.Clock}
+	if r.Apart {
+		c.Group = proc.OwnGroup
+	}
+	e, err := proc.Run(ctx, c)
 	if err != nil {
-		var pe *os.PathError
-		if errors.As(err, &pe) {
-			err = pe.Err
+		if errors.Is(err, ctx.Err()) { // stopped before it began
+			return Result{Code: 1, Stopped: true}, nil
 		}
-		return Result{Code: 1}, fmt.Errorf("%s could not be started: %w", strings.TrimPrefix(r.Command.Run[0], "./"), err)
+		return Result{Code: 1}, fmt.Errorf("%s could not be started: %w", strings.TrimPrefix(r.Command.Run[0], "./"), bare(err))
 	}
-	ended := make(chan error, 1)
-	go func() { ended <- cmd.Wait() }()
-	res := Result{}
-	var limit <-chan time.Time
-	if r.Timeout > 0 {
-		t := r.Clock.NewTimer(r.Timeout)
-		defer t.Stop()
-		limit = t.C()
-	}
-	select {
-	case err = <-ended:
-	case <-limit:
-		res.TimedOut = true
-		err = r.stop(cmd, syscall.SIGTERM, ended)
-	case <-ctx.Done():
-		res.Stopped = true
-		err = r.stop(cmd, syscall.SIGINT, ended)
-	}
-	res.Code = exitCode(cmd, err)
-	res.Stdout, res.Stderr = out.Bytes(), errs.String()
-	if res.TimedOut || res.Stopped {
-		res.Code = 1
-	}
-	if out.over && res.Code == 0 {
+	res := Result{Code: exitCode(e), Stdout: e.Stdout, Stderr: string(e.Stderr),
+		TimedOut: e.Why == proc.AtLimit, Stopped: e.Why == proc.AtDeadline || e.Why == proc.Cancelled, KillErr: e.KillErr}
+	if e.StdoutCut && res.Code == 0 {
 		res.Code = 1
 		return res, &OutputError{}
 	}
 	return res, nil
+}
+
+// output passes what a program writes on to w, or keeps it when w is nil.
+func output(w io.Writer) proc.Output {
+	if w == nil {
+		return proc.Output{Keep: outputMax}
+	}
+	return proc.Output{To: w}
 }
 
 // OutputError says a program ran and printed more than nestbox keeps.
@@ -272,40 +237,15 @@ type OutputError struct{}
 
 func (*OutputError) Error() string { return fmt.Sprintf("it printed more than %d MB", outputMax>>20) }
 
-// stop asks the program to end and ends it, with all it started when it runs
-// apart, once the grace is over.
-func (r Run) stop(cmd *exec.Cmd, sig syscall.Signal, ended <-chan error) error {
-	send := func(s syscall.Signal) { _ = proc.System().Signal(cmd.Process.Pid, s) }
-	if r.Apart {
-		send = func(s syscall.Signal) { _ = proc.System().KillGroup(cmd.Process.Pid, s) }
-	}
-	send(sig)
-	t := r.Clock.NewTimer(StopGrace)
-	defer t.Stop()
-	select {
-	case err := <-ended:
-		if r.Apart {
-			send(syscall.SIGKILL) // what it started and left
-		}
-		return err
-	case <-t.C():
-		send(syscall.SIGKILL)
-		return <-ended
-	}
-}
-
 // exitCode is the program's exit code as nestbox's: one with no meaning of
-// its own, and an end by a signal, are 1.
-func exitCode(cmd *exec.Cmd, err error) int {
-	if cmd.ProcessState == nil {
+// its own, an end by a signal or by nestbox, and an output that could not be
+// passed on are 1.
+func exitCode(e proc.Ended) int {
+	switch {
+	case e.Why != proc.ByItself, e.Code == 0 && e.OutputErr != nil && !errors.Is(e.OutputErr, proc.ErrOutputHeld):
 		return 1
-	}
-	code := cmd.ProcessState.ExitCode()
-	if code == 0 && err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		return 1
-	}
-	if code >= 0 && code <= 3 || slices.Contains([]int{ExitOffline, ExitLater}, code) {
-		return code
+	case e.Code >= 0 && e.Code <= 3, e.Code == ExitOffline, e.Code == ExitLater:
+		return e.Code
 	}
 	return 1
 }
