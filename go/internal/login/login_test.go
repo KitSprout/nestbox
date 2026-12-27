@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/login"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 )
 
 const theCode = "c0de-SECRET-4711"
@@ -321,6 +322,33 @@ func TestARenewalStartWaitsForAUsageReadUnderWay(t *testing.T) {
 	f.h.Settle()
 	if !resp.got || !resp.r.OK {
 		t.Fatalf("after the read: %+v", resp.r)
+	}
+}
+
+func TestARenewalAskedForDuringASwitchWaitsForItsEnd(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindRolling, From: "0.9.0", To: "1.0.0"}
+	j.Begin(switchlog.StageStart, f.h.Clock.Now())
+	f.w.c.Notify(core.NotifyUsageRead, true)
+	f.h.Settle()
+	before := f.callAsync(coretest.ToolOf("a", "session-1"), login.OpRenewStart) // it waits for the usage read
+	f.h.SwitchGoesTo(j)
+	f.w.c.Notify(core.NotifyUsageRead, false)
+	f.h.Settle()
+	if !before.got || before.r.WaitingFor != "switch" {
+		t.Errorf("one that waited for a usage read: %+v", before.r)
+	}
+	if r := f.h.Tool("a", "session-1", login.OpRenewStart, map[string]any{}); !r.OK || r.WaitingFor != "switch" {
+		t.Errorf("during the switch: %+v", r)
+	}
+	if left, _ := filepath.Glob(filepath.Join(f.h.Layout.Secrets(), "login-backup-*")); len(left) != 0 {
+		t.Error("a renewal began during the switch")
+	}
+	j.End(switchlog.OutcomeDone, "", "", f.h.Clock.Now())
+	f.h.SwitchGoesTo(j)
+	if r := f.h.Tool("a", "session-1", login.OpRenewStart, map[string]any{}); !r.OK || r.WaitingFor != "" {
+		t.Errorf("after it: %+v", r)
 	}
 }
 

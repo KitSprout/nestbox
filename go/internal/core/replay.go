@@ -52,7 +52,7 @@ const (
 	ReplayPlaced   ReplayResult = iota + 1 // handed to the event's subscribers
 	ReplayRepeated                         // its id was already taken; dropped
 	ReplayUnplaced                         // no held service above its session; dropped
-	ReplayNotReady                         // the keeper has not said which services it holds; try later
+	ReplayNotReady                         // the keeper has not said which services it holds, or a new version has not passed; try later
 )
 
 // ReplaySignal places a spooled signal by its recorded ancestors (a
@@ -61,7 +61,7 @@ const (
 // the event's subscribers as a hook signal of that session at its
 // recorded time. It runs in the loop.
 func (w *Warden) ReplaySignal(sp socket.Spooled) ReplayResult {
-	if w.o.KeeperLink != nil && !w.servicesKnown.Load() {
+	if w.o.KeeperLink != nil && !w.servicesKnown.Load() || w.notPassed() {
 		return ReplayNotReady
 	}
 	folder, session := socket.PlaceSpooled(sp.Ancestors, w.heldFolder)

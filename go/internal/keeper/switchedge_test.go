@@ -1,0 +1,284 @@
+package keeper
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"testing"
+
+	"nestbox/internal/clocktest"
+	"nestbox/internal/layout"
+	"nestbox/internal/logx"
+	"nestbox/internal/switchlog"
+)
+
+// driving is a keeper that a test calls itself, in the middle of j, which lies
+// on the disk too; its execs are noted.
+func driving(t *testing.T, l layout.Layout, version string, j *switchlog.Journal) (k *keeper, clk *clocktest.Fake, execs *[]string) {
+	t.Helper()
+	writeJournal(t, l, j)
+	k, clk = quietKeeper(l)
+	execs = &[]string{}
+	k.cfg.Version = version
+	k.cfg.Exec = func(_ string, argv, _ []string) error { *execs = append(*execs, argv[0]); return nil }
+	k.sw.now = k.newSwitching(j)
+	t.Cleanup(k.stopTrialWatchdog)
+	return k, clk, execs
+}
+
+// blockJournal makes the journal one that cannot be written, whoever runs the
+// tests, and returns what ends that.
+func blockJournal(t *testing.T, l layout.Layout) (free func()) {
+	t.Helper()
+	if err := errors.Join(os.RemoveAll(l.SwitchJournal()), putFile(filepath.Join(l.SwitchJournal(), "in the way"), "")); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := os.RemoveAll(l.SwitchJournal()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A stop asked for while the process is about to become another program wins:
+// nothing is started, and the journal says no more than what has happened.
+func TestAStopAskedForWinsOverAHandOver(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, tc := range map[string]struct {
+		leave    func(*keeper) error
+		attempts int
+	}{
+		"handing on":         {func(k *keeper) error { return k.handOn(ctx) }, 1},
+		"going back":         {func(k *keeper) error { return k.goBack(ctx, switchlog.CodeStartFailed, "x") }, 1},
+		"to bin/nestbox":     {func(k *keeper) error { return k.backToBin(ctx, k.log) }, 1},
+		"starting once more": {func(k *keeper) error { return k.startAgain(ctx) }, 1},
+	} {
+		l := switchHost(t)
+		k, _, execs := driving(t, l, switchTo, aSwitch(func(j *switchlog.Journal) {
+			j.Stage, j.Driver, j.Trial = switchlog.StageStart, ownDriver(), &switchlog.Trial{Attempts: 1}
+		}))
+		if err := tc.leave(k); err != nil || len(*execs) != 0 {
+			t.Errorf("%s: %v, started %q", name, err, *execs)
+		}
+		if j := readJournal(t, l); j.Result != nil || j.Trial.Attempts != tc.attempts || j.Driver == nil {
+			t.Errorf("%s: the journal is %+v, %+v", name, j, j.Trial)
+		}
+	}
+}
+
+// Once a set is back in its place there is no way but on: a hand-over that
+// cannot be written down is tried again, before a start and after one.
+func TestAfterASetIsBackThereIsNoWayButOn(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		stage   string
+		on      func(*keeper)
+		atStart bool
+	}{
+		"in a keeper that runs":                 {switchlog.StageConvert, func(k *keeper) { k.goTo(switchlog.StageKeeper) }, false},
+		"at a keeper's start":                   {switchlog.StageConvert, func(k *keeper) { k.goOn(switchlog.Gone) }, true},
+		"at a keeper's start, at the hand-over": {switchlog.StageKeeper, func(k *keeper) { k.goOn(switchlog.Gone) }, true},
+	} {
+		l := switchHost(t)
+		k, clk, _ := driving(t, l, harnessVersion, aSwitch(func(j *switchlog.Journal) {
+			byInstall(j)
+			j.Kind, j.Stage, j.Driver = switchlog.KindRestore, tc.stage, ownDriver()
+		}))
+		free := blockJournal(t, l)
+		tc.on(k)
+		if k.leave != nil || k.sw.now == nil || k.sw.wait.timer == nil || k.wardenExit != nil || k.wardenTimer != nil {
+			t.Fatalf("%s: it did not wait for another try", name)
+		}
+		if (k.wardenWait != nil) != tc.atStart {
+			t.Errorf("%s: the services' wait: %v", name, k.wardenWait != nil)
+		}
+		free()
+		clk.Advance(0)
+		k.sw.wait.fire()
+		for k.leave == nil && k.sw.now != nil && k.sw.now.stop != nil {
+			(<-k.sw.jobs)()
+		}
+		if k.leave == nil || readJournal(t, l).Stage != switchlog.StageKeeper {
+			t.Errorf("%s: it did not go on", name)
+		}
+	}
+}
+
+// The end of a start check that passed cannot be written down: an update goes
+// back, since that stage has not begun; an install has nothing to go back to and
+// tries again.
+func TestAnEndThatCannotBeWrittenDown(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*switchlog.Journal){"an update": func(*switchlog.Journal) {}, "an install": byInstall} {
+		l := switchHost(t)
+		k, _, execs := driving(t, l, switchTo, aSwitch(func(j *switchlog.Journal) {
+			change(j)
+			j.Kind, j.Stage, j.Driver, j.Trial = switchlog.KindRolling, switchlog.StageStart, ownDriver(), &switchlog.Trial{Attempts: 1}
+		}))
+		free := blockJournal(t, l)
+		k.finishSwitch()
+		if name == "an update" {
+			if k.leave == nil {
+				t.Fatal("the update did not go back")
+			}
+			free()
+			if err := k.leave(context.Background()); err != nil || !slices.Equal(*execs, []string{ownExe(t)}) {
+				t.Errorf("the way back: %v, %q", err, *execs)
+			}
+			if r := readJournal(t, l).Result; r == nil || r.Code != switchlog.CodeNotRecorded {
+				t.Errorf("the result: %+v", r)
+			}
+			continue
+		}
+		if k.leave != nil || k.sw.wait.timer == nil {
+			t.Fatal("the install did not try again")
+		}
+		free()
+		k.sw.wait.fire()
+		if r := readJournal(t, l).Result; r == nil || r.Outcome != switchlog.OutcomeDone {
+			t.Errorf("the result: %+v", r)
+		}
+	}
+}
+
+// A result written late does not go over the journal of a switch begun since.
+func TestALateResultLeavesAnotherSwitchAlone(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	k, _, _ := driving(t, l, harnessVersion, aSwitch(nil))
+	free := blockJournal(t, l)
+	k.endSwitch(switchlog.OutcomeReturned, switchlog.CodeCutOff, "x")
+	free()
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.ID = "another" }))
+	k.sw.save.fire()
+	if j := readJournal(t, l); j.ID != "another" || j.Result != nil || k.sw.save.timer != nil {
+		t.Errorf("the journal is %+v", j)
+	}
+}
+
+// A version that failed before is no longer listed bad once the user asks for
+// it again, nor once it works, whoever asked.
+func TestAVersionAskedForAgainIsNotBad(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		caller string
+		do     func(t *testing.T, k *keeper) error
+		bad    bool
+	}{
+		"asked for":           {switchlog.CallerUpdate, take, false},
+		"taken by an install": {switchlog.CallerInstall, take, false},
+		"taken by itself":     {switchlog.CallerAutomatic, take, true},
+		"that works": {switchlog.CallerAutomatic, func(t *testing.T, k *keeper) error {
+			k.sw.now = k.newSwitching(aSwitch(func(j *switchlog.Journal) { j.Stage = switchlog.StageStart }))
+			k.finishSwitch()
+			return nil
+		}, false},
+	} {
+		l := switchHost(t)
+		k, _, _ := driving(t, l, harnessVersion, aSwitch(func(j *switchlog.Journal) { j.Caller = tc.caller }))
+		k.sw.now = nil
+		k.versions().Bad = []string{"0.0.1", switchTo}
+		if err := tc.do(t, k); err != nil {
+			t.Fatal(name, err)
+		}
+		if got := slices.Contains(k.bad(), switchTo); got != tc.bad || !slices.Contains(k.bad(), "0.0.1") {
+			t.Errorf("%s: listed bad %v", name, k.bad())
+		}
+	}
+}
+
+func take(_ *testing.T, k *keeper) error { return k.takeSwitch(k.cfg.Layout.SwitchJournal()) }
+
+// Trials of the kind that a switch replaces: beside one that is under way a
+// switch is refused; the new version's start ends what is left of older ones;
+// and a keeper on trial stays where it is when a journal cannot be read.
+func TestASwitchBesideTrials(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	k, _, _ := driving(t, l, "0.5.5", aSwitch(nil))
+	k.sw.now = nil
+	k.st.KeeperTrial = &KeeperTrial{Version: "0.5.5", Attempts: 1}
+	if err := take(t, k); err == nil || logx.CodeOf(err) != switchlog.CodeRunning {
+		t.Errorf("beside this keeper's own trial: %v", err)
+	}
+	k.st.KeeperTrial = &KeeperTrial{Version: "0.5.6", From: "0.5.5", Attempts: 1, Failures: []string{"x"}} // failed, and over
+	if err := take(t, k); err != nil {
+		t.Errorf("beside another keeper's trial that is over: %v", err)
+	}
+
+	writeState(t, l, State{KeeperTrial: &KeeperTrial{Version: switchTo, From: "0.5.8", Attempts: 1}, WardenVersions: &WardenVersions{
+		KnownGood: &KnownGoodWarden{Exe: ownExe(t), Version: "0.5.8", Keeper: "0.5.8"}, Trial: &WardenTrial{Exe: ownExe(t), Version: "0.5.7", Attempts: 1}}})
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { j.From = "0.5.8"; handedOver(j) }))
+	found := findSwitch(t, l, switchTo)
+	if st := readState(t, l); st.KeeperTrial != nil || trialOf(st) != nil || knownGood(st).Exe != found.own {
+		t.Errorf("trials left: %+v, %+v", st.KeeperTrial, st.WardenVersions)
+	}
+
+	writeState(t, l, State{KeeperTrial: &KeeperTrial{Version: switchTo, From: "0.5.8", Attempts: 1}})
+	if err := putFile(l.SwitchJournal(), "{"); err != nil {
+		t.Fatal(err)
+	}
+	if found := findSwitch(t, l, switchTo); !found.usual || found.exec != nil {
+		t.Errorf("a keeper on trial that finds a damaged journal: %+v", found)
+	}
+}
+
+// The state is read again once the driver that was waited for has handed the
+// switch on: which file holds it depends on the stage.
+func TestTheStateIsReadAgainAfterAnotherDriver(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	writeState(t, l, State{Desired: Desired{Disabled: []string{"stale"}}})
+	if err := putFile(l.KeeperState(), olderState); err != nil {
+		t.Fatal(err)
+	}
+	driver := exec.Command("/bin/sleep", "30")
+	if err := driver.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = driver.Process.Kill(); _ = driver.Wait() }()
+	info, err := sysProcs.Get(driver.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, _, _ := driving(t, l, switchTo, aSwitch(func(j *switchlog.Journal) {
+		byInstall(j)
+		j.Stage, j.Driver = switchlog.StageConvert, &switchlog.Driver{PID: info.PID, Run: info.Run}
+	}))
+	k.sw.now = nil
+	k.open(readJournal(t, l))
+	k.settleSwitch()
+	if !slices.Equal(k.st.Desired.Disabled, []string{"stale"}) || k.sw.now != nil {
+		t.Fatalf("while another process drives: %+v", k.st.Desired)
+	}
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { byInstall(j); j.Stage = switchlog.StageKeeper }))
+	k.sw.wait.fire()
+	if !slices.Equal(k.st.Desired.Disabled, []string{"api"}) {
+		t.Errorf("after it: %+v", k.st.Desired)
+	}
+}
+
+// What a command of the other version leaves in its group goes with it.
+func TestNothingOfACommandStaysBehind(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	tellStandIn(t, l, switchTo, "backup leave")
+	k, _, _ := driving(t, l, harnessVersion, aSwitch(func(j *switchlog.Journal) { j.Driver = ownDriver() }))
+	if err := k.runTarget(context.Background(), l.NestboxExe(switchTo), "backup"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(l.Home, "left"))
+	pid, err := strconv.Atoi(string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i, err := sysProcs.Get(pid); err == nil && !i.Ended {
+		t.Error("a process of the command's group still runs")
+	}
+}

@@ -4,6 +4,7 @@
 package extcmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -18,8 +19,16 @@ import (
 // codeExtension is the reason code of an extension's command that failed.
 const codeExtension = "extension_failed"
 
-// failure is the error of an extension's command that failed.
+// failure is the error of an extension's command that failed. Where the reason
+// among a is a switch of versions under way, it is the error every command gives
+// then.
 func failure(format string, a ...any) *api.Error {
+	for _, x := range a {
+		var u *extension.UpdatingError
+		if err, ok := x.(error); ok && errors.As(err, &u) {
+			return console.Updating(u.Journal)
+		}
+	}
 	return &api.Error{Code: codeExtension, Exit: api.ExitError, Message: fmt.Sprintf(format, a...)}
 }
 

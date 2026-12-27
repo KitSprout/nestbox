@@ -1,0 +1,283 @@
+package integration
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"nestbox/internal/switchlog"
+)
+
+// atTerminal runs nestbox install of version v on a terminal while the test
+// goes on; what comes back is its output, laid out in one line, and its exit code.
+func (o *older) atTerminal(v string) <-chan result {
+	c := o.version(v)
+	done := make(chan result, 1)
+	go func() {
+		out, code := c.onTerminal("install")
+		done <- result{stdout: unwrapped(stripEscapes(out)), code: code}
+	}()
+	return done
+}
+
+// inSession has the session of folder run nestbox install of version v as a
+// command of its own, and returns once it has ended.
+func (o *older) inSession(t *testing.T, folder, v string) result {
+	t.Helper()
+	name := fmt.Sprintf("run.install-%d", dropSeq.Add(1))
+	out, code := filepath.Join(o.home, name), filepath.Join(o.home, name+".code")
+	line := fmt.Sprintf("PATH='%s':/usr/bin:/bin '%s' install > '%s' 2>&1; echo $? > '%s'\n", o.sys.dir, versioned[v], out, code)
+	dir := filepath.Join(o.session, fmt.Sprint(o.pids[folder]))
+	if !within(commandTime, func() bool { _, err := os.Stat(dir); return err == nil }) {
+		t.Fatalf("no session of %s", folder)
+	}
+	in := filepath.Join(dir, name+".in")
+	if err := os.WriteFile(in+".tmp", []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(in+".tmp", in); err != nil {
+		t.Fatal(err)
+	}
+	r := result{code: -1}
+	if !within(commandTime, func() bool {
+		b, err := os.ReadFile(code)
+		_, serr := fmt.Sscan(string(b), &r.code)
+		return err == nil && serr == nil
+	}) {
+		b, _ := os.ReadFile(out)
+		t.Fatalf("install in the session of %s did not end: %s", folder, b)
+	}
+	b, _ := os.ReadFile(out)
+	r.stdout = unwrapped(string(b))
+	return r
+}
+
+func says(t *testing.T, what string, r result, code int, words ...string) {
+	t.Helper()
+	at := 0
+	for _, w := range words { // in their order
+		i := strings.Index(r.stdout[at:], w)
+		if i < 0 {
+			t.Errorf("%s: it does not say %q there", what, w)
+			continue
+		}
+		at += i + len(w)
+	}
+	if r.code != code || t.Failed() {
+		t.Fatalf("%s: want exit %d, %s", what, code, r)
+	}
+}
+
+// change writes into the database directly.
+func (o *older) change(query string) {
+	o.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+o.p.layout(o.home).DB()+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(query); err != nil {
+		o.t.Fatal(err)
+	}
+}
+
+// waitServices waits until the keeper runs every folder's service by its stored
+// state, as it does under a warden that manages nothing.
+func (o *older) waitServices(v string) {
+	o.t.Helper()
+	if !within(onlinePatience, func() bool {
+		now := o.running()
+		for _, f := range append([]string{"entry"}, o.folders...) {
+			if pluginOf(now[f]) != v {
+				return false
+			}
+		}
+		return true
+	}) {
+		o.t.Fatalf("not every service runs with %s: %v\n%s", v, o.running(), o.logLines("switch.", "keeper."))
+	}
+	o.look()
+}
+
+// onFormOne brings the host down, plants data of form 1 and starts it again: its
+// warden answers no request but says why.
+func (o *older) onFormOne() map[string]string {
+	o.t.Helper()
+	o.sys.down()
+	o.plantFormOne()
+	want := o.stored()
+	o.sys.up()
+	if !eventually(func() bool { return strings.Contains(o.command("folders").stderr, "manages nothing") }) {
+		o.t.Fatalf("the warden does not say that the data is of an earlier form: %s", o.command("folders"))
+	}
+	return want
+}
+
+const (
+	saysChecking   = "Checking this host for nestbox " + newVersion + "..."
+	saysPlacing    = "Placing nestbox " + newVersion + "..."
+	saysCopying    = "Copying the stored data before nestbox " + newVersion + " converts it..."
+	saysConverting = "Converting the stored data for nestbox " + newVersion + "..."
+	saysChanging   = "Changing to nestbox " + newVersion + "; all services restart..."
+	saysStarting   = "Starting nestbox " + newVersion + "..."
+	saysInstalled  = "nestbox is installed. The entry is online"
+	saysHandedOn   = "nestbox " + newVersion + " is in place. The services restart now; 'nestbox version' shows the result."
+)
+
+// nestbox install of a later version on a terminal, over a host that runs: the
+// keeper drives the switch, the services run until the change itself, and
+// install says each stage and ends when everything is online.
+func TestInstallOfALaterVersionConvertsARunningHostInOneOutage(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web", "docs")
+	o.change(`UPDATE schema SET min_reader = 1`) // the same tables, called of the earlier form
+	o.steerSwitch("convert/in the database hold")
+	done := o.atTerminal(newVersion)
+	o.waitHeld()
+	o.sameServices("while the data is converted")
+	o.steerSwitch("")
+	says(t, "install", <-done, 0, saysChecking, saysPlacing, saysCopying, saysConverting, saysChanging, saysStarting, saysInstalled)
+	j := o.journal()
+	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
+	if j.Caller != "install" || j.Kind != switchlog.KindConversion || j.AskedBy == nil || j.AskedBy.Type != "terminal" {
+		t.Errorf("the journal: %+v", j)
+	}
+	o.startedOnceOn(newVersion)
+	says(t, "once more", <-o.atTerminal(newVersion), 0, "nestbox is already installed. The entry is online.")
+	o.sys.down()
+}
+
+// The same from a session of a folder: install hands the switch on and ends,
+// and the journal says which session asked.
+func TestInstallFromASessionHandsTheSwitchOnAndNamesTheSession(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web", "docs")
+	var asker string
+	for id := range o.sessionStates("web") {
+		asker = id
+	}
+	says(t, "install in a session", o.inSession(t, "web", newVersion), 0, saysChecking, saysPlacing, saysHandedOn)
+	j := o.journal()
+	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
+	if a := j.AskedBy; j.Kind != switchlog.KindRolling || a == nil || a.Type != "session" || a.Folder != "web" || a.Session != asker || a.Address == "" {
+		t.Errorf("the journal: %+v, asked by %+v, want the session %s", j, a, asker)
+	}
+	o.startedOnceOn(newVersion)
+	o.sys.down()
+}
+
+// Where the warden does not answer, install on a terminal goes through the
+// switch itself. One that fails before the version is in place puts everything
+// back and starts the version before again; one that was killed is settled by
+// the next.
+func TestInstallBesideAWardenThatDoesNotAnswerDrivesTheSwitchItself(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web")
+	want := o.onFormOne()
+
+	o.steerSwitch("convert/converting settings full")
+	says(t, "a full disk", <-o.atTerminal(newVersion), 1, saysChecking, saysPlacing, saysCopying, saysConverting,
+		"error: nestbox "+newVersion+" is not installed: converting the stored data failed (convert):", "no space left on device",
+		"nestbox "+oldVersion+" runs on")
+	o.asBefore("a full disk", want)
+	if r := o.journal().Result; r == nil || r.Outcome != "returned" || r.Stage != "convert" || r.Code != "no_space" {
+		t.Errorf("the result: %+v", r)
+	}
+	if !eventually(func() bool { return o.wardenPID() != 0 }) {
+		t.Errorf("the version before does not run\n%s", o.logLines("keeper."))
+	}
+
+	o.steerSwitch("convert/in the database hold")
+	first := exec.Command(versioned[newVersion], "install")
+	first.Env = append(o.p.env(o.home), o.cmdEnv...)
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	o.waitHeld()
+	_ = first.Process.Kill()
+	_ = first.Wait()
+	if !eventually(func() bool { return o.stepPID() == 0 }) {
+		t.Fatal("the converting command outlives install")
+	}
+	o.steerSwitch("")
+	says(t, "after a kill", <-o.atTerminal(newVersion), 0, "A switch to nestbox "+newVersion+" was cut off; the stored data is as it was before it.",
+		saysChecking, saysPlacing, saysCopying, saysConverting, saysInstalled)
+	o.onlineOn(newVersion)
+	o.sys.down()
+}
+
+// An install whose version does not start stays in place, says so and how to go
+// back, and its keeper goes on trying. Going back gives the data of before, byte
+// for byte. The next install, from a session beside a warden that does not
+// answer, is taken to its end by the keepers alone, one of which is killed as
+// the new version starts.
+func TestAnInstallThatDoesNotStartStaysAndTheHostCanGoBackAndForthAgain(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web")
+	want := o.onFormOne()
+	lay := o.p.layout(o.home)
+	left, err := os.ReadFile(lay.KeeperState())
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := os.ReadFile(lay.KeeperFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	o.steerSwitch("convert/recording hold")
+	done := o.atTerminal(newVersion)
+	o.waitHeld()
+	// The new warden cannot open the database: a folder lies in its place.
+	aside := filepath.Join(o.home, "database")
+	if err := errors.Join(os.Rename(lay.DB(), aside), os.Mkdir(lay.DB(), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	o.steerSwitch("")
+	says(t, "a version that does not start", <-done, 4, saysConverting, saysStarting,
+		"error: nestbox "+newVersion+" is in place but does not run: starting it failed (start):",
+		"to go back, run 'nestbox install --version "+oldVersion+"'")
+	j := o.journal()
+	o.wantResult(j.ID, switchlog.OutcomeFailed, "start", "start_failed")
+	if err := errors.Join(os.Remove(lay.DB()), os.Rename(aside, lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	o.onlineOn(newVersion)
+
+	back := &switchlog.Journal{ID: switchlog.NewID(realClock.Now(), oldVersion), Caller: switchlog.CallerInstall, Kind: switchlog.KindRestore,
+		From: newVersion, To: oldVersion, OnFailure: switchlog.OnFailureReport, Set: j.Set}
+	back.Begin(switchlog.StageBackup, realClock.Now())
+	o.writeJournal(back)
+	o.handOver()
+	o.wantResult(back.ID, switchlog.OutcomeDone, "done", "")
+	o.asBefore("going back", want)
+	if l, _ := os.Readlink(lay.Bin()); l != lay.NestboxExe(oldVersion) {
+		t.Errorf("bin/nestbox names %s", l)
+	}
+	// The keeper of that release finds the file of its state as it left it. The
+	// one that plays it reads the other file, so it is given that as it was.
+	if b, err := os.ReadFile(lay.KeeperState()); err != nil || string(b) != string(left) {
+		t.Errorf("the keeper's state of before is not as it was: %v", err)
+	}
+	o.sys.down()
+	if err := os.WriteFile(lay.KeeperFile(), own, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o.sys.up()
+	o.waitServices(oldVersion)
+
+	says(t, "install in a session", o.inSession(t, "web", newVersion), 0, saysChecking, saysPlacing, saysHandedOn)
+	j = o.journal()
+	o.waitStage(j.ID, switchlog.StageStart)
+	o.sys.kill(syscall.SIGKILL)
+	o.sys.up()
+	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
+	o.onlineOn(newVersion)
+	o.sys.down()
+}

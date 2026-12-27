@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/switchlog"
 )
 
 // destSettings is host.toml's backup table with the destination and a
@@ -34,6 +35,47 @@ func TestANewlySetDestinationIsBackedUpAtTheNextScheduleTimeNotAtOnce(t *testing
 	h.Advance(61 * time.Minute)
 	if runs := runDirs(t, d); len(runs) != 1 {
 		t.Fatalf("runs at the schedule: %v", runs)
+	}
+}
+
+// A switch of versions ends the warden and with it a backup under way: one asked
+// for or due meanwhile begins when the switch has ended, or as soon as it only
+// waits for idle folders.
+func TestABackupDuringASwitchBeginsAtItsEnd(t *testing.T) {
+	w, h := newWorld(t)
+	d := dest(t, h)
+	w.settings(h, destSettings(h, d, time.Hour), "")
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindRolling, From: "0.9.0", To: "1.0.0"}
+	j.Begin(switchlog.StageStart, h.Clock.Now())
+	h.SwitchGoesTo(j)
+	h.Advance(61 * time.Minute)
+	for _, r := range []api.Response{h.Call(coretest.Terminal(), true, backup.OpBackupNow, nil), h.Tool("entry", "cse_1", backup.OpBackupNow, nil)} {
+		if !r.OK || r.WaitingFor != "switch" {
+			t.Errorf("asked for during the switch: %+v", r)
+		}
+	}
+	if runs := runDirs(t, d); len(runs) != 0 {
+		t.Fatalf("runs during the switch: %v", runs)
+	}
+	j.Begin(switchlog.StageServices, h.Clock.Now())
+	j.WaitingFor = &switchlog.Waiting{What: switchlog.WaitIdle, Folders: []string{"web"}}
+	h.SwitchGoesTo(j)
+	if runs := runDirs(t, d); len(runs) != 1 {
+		t.Fatalf("runs while the switch waits for idle folders: %v", runs)
+	}
+	j.WaitingFor = nil
+	h.SwitchGoesTo(j)
+	h.Advance(24 * time.Hour)
+	if runs := runDirs(t, d); len(runs) != 1 {
+		t.Fatalf("runs after its wait: %v", runs)
+	}
+	j.End(switchlog.OutcomeDone, "", "", h.Clock.Now())
+	h.SwitchGoesTo(j)
+	if runs := runDirs(t, d); len(runs) != 2 {
+		t.Errorf("runs after the switch: %v", runs)
+	}
+	if r := h.Call(coretest.Terminal(), true, backup.OpBackupNow, nil); !r.OK || r.WaitingFor != "" {
+		t.Errorf("asked for after it: %+v", r)
 	}
 }
 

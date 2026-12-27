@@ -99,6 +99,14 @@ func (c *Call) Reply(data any) {
 	c.answer(r)
 }
 
+// JobSwitch is the name of a switch of versions, or of a new version on trial,
+// among the jobs that may not be cut short (Call.Wait).
+const JobSwitch = "switch"
+
+// Wait answers that nothing was done while job runs, which may not be cut
+// short: the request is to be sent again.
+func (c *Call) Wait(job string) { c.answer(api.Response{V: api.Version, OK: true, WaitingFor: job}) }
+
 // Fail answers with an error.
 func (c *Call) Fail(e *api.Error) { c.answer(api.Fail(e)) }
 
@@ -234,7 +242,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		return
 	}
 	if w.older != nil {
-		call.Fail(&api.Error{Code: "database_older", Exit: api.ExitError, Message: w.older.Error()})
+		call.Fail(w.olderError())
 		return
 	}
 	op, ok := w.ops[req.Op]
@@ -257,7 +265,8 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		return
 	}
 	// The tool process of a session opened by hand is placed by toolCall.
-	if !decl.MayCall(caller.Class, op.Kind, call.TTY) && !(caller.Hand && op.Kind == decl.ToolCall) {
+	if !decl.MayCall(caller.Class, op.Kind, call.TTY) && !(caller.Hand && op.Kind == decl.ToolCall) &&
+		!(decl.MayCallAsCommand(caller.Class, op) && !caller.Hand) {
 		call.Unattended = decl.MayCallUnattended(caller.Class, op, coredecl.KeyUnattended.Get(w.set) && !caller.Partial)
 		if !call.Unattended {
 			e := w.callerError(op)
@@ -382,15 +391,35 @@ func (w *Warden) isChangeTool(name string) bool {
 	return name == coredecl.ToolPropose || name == coredecl.ToolConfirm || name == coredecl.ToolReject
 }
 
+// codeNewer is the code of the answer to every request while the database is
+// for a newer reader; store.OlderError has that of data of an earlier form.
+const codeNewer = "database_newer"
+
 // newerError is the answer of every request while the database is for a
 // newer reader: the versions and the ways out.
 func (w *Warden) newerError() *api.Error {
 	n := w.newer
-	return &api.Error{Code: "database_newer", Exit: api.ExitError,
+	return &api.Error{Code: codeNewer, Exit: api.ExitError,
 		Message: fmt.Sprintf("The database was written by nestbox %s for readers of version %d or newer; this "+
 			"nestbox %s reads version %d, so it manages nothing. Run 'nestbox update run' to update it, or the install command "+
 			"of a newer version, or move %s away to start with an empty database.",
 			n.WrittenBy, n.MinReader, w.o.Version, n.Reader, w.o.Layout.DB())}
+}
+
+// olderError is the answer of every request while the stored data is of an
+// earlier form: who wrote it, which version runs and what to do. Nothing is
+// converted at a start; data that no release converts stays as it is.
+func (w *Warden) olderError() *api.Error {
+	o := w.older
+	e := &api.Error{Code: o.Code(), Exit: api.ExitError,
+		Message: fmt.Sprintf("The database was written by nestbox %s in form %d; this nestbox %s uses form %d, so it manages nothing.",
+			o.WrittenBy, o.Form, w.o.Version, o.Reader), Where: "Run 'nestbox install' to convert it."}
+	if o.Form < 1 {
+		e.Message = fmt.Sprintf("The data location was written by nestbox %s, which used other names; no release converts this data, so this "+
+			"nestbox %s manages nothing and leaves it as it is.", o.WrittenBy, w.o.Version)
+		e.Where = fmt.Sprintf("To begin anew, move %s away and run 'nestbox install'.", o.Data)
+	}
+	return e
 }
 
 // registerOwn registers the core's own handlers.

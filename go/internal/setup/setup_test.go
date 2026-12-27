@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
 
@@ -204,7 +205,7 @@ func TestAnInterruptedInstallResumesAtTheStepThatFailed(t *testing.T) {
 	}
 }
 
-func TestARerunWithAChangedProgramRestartsTheRunningSystemService(t *testing.T) {
+func TestAnInstallOfTheVersionInPlaceWithAnotherFileIsASwitch(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
@@ -217,14 +218,20 @@ func TestARerunWithAChangedProgramRestartsTheRunningSystemService(t *testing.T) 
 	if b, _ := os.ReadFile(m.lay.NestboxInstalledSum("1.0.0")); string(b) != hex.EncodeToString(sum[:]) {
 		t.Errorf("the recorded SHA-256 is not the new copy's: %q", b)
 	}
-	if n := m.sh.count("systemctl --user restart"); n != 1 {
-		t.Errorf("restarts = %d, calls %v", n, m.sh.calls)
+	if j := m.journal(); j.From != "1.0.0" || j.To != "1.0.0" || j.Result == nil || j.Result.Outcome != switchlog.OutcomeDone {
+		t.Errorf("the journal is %+v", j)
 	}
-	contains(t, m.out.String(), "Restarting the system service")
+	if n := m.sh.count("systemctl --user restart"); n != 0 {
+		t.Errorf("install restarted the system service beside the keeper: %v", m.sh.calls)
+	}
+	if len((&state{cfg: m.cfg}).keptOf("1.0.0")) > 0 {
+		t.Error("the program before is still kept")
+	}
+	contains(t, m.warn.String(), "Changing to nestbox 1.0.0; all services restart...")
 }
 
 //gate:slow two or three installs in one test, each recording and fsyncing its steps; the time follows the host's load
-func TestASystemServiceThatWasNotRunningIsNotRestartedForAChangedProgram(t *testing.T) {
+func TestASystemServiceThatWasNotRunningIsStartedOnAChangedProgram(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
 	m.mustRun()
@@ -234,8 +241,8 @@ func TestASystemServiceThatWasNotRunningIsNotRestartedForAChangedProgram(t *test
 	if n := m.sh.count("systemctl --user restart"); n != 0 {
 		t.Errorf("restarts = %d", n)
 	}
-	if n := m.sh.count("systemctl --user enable --now"); n != 2 {
-		t.Errorf("the system service was not started again: %v", m.sh.calls)
+	if n := m.sh.count("systemctl --user start"); n != 1 {
+		t.Errorf("the system service was started %d times: %v", n, m.sh.calls)
 	}
 }
 
@@ -283,8 +290,8 @@ func TestARerunPlacesAnExecutableLinkThatPointsElsewhere(t *testing.T) {
 	if link, _ := os.Readlink(m.lay.Bin()); link != m.lay.NestboxExe("1.0.0") {
 		t.Errorf("bin/nestbox -> %q", link)
 	}
-	if m.sh.count("systemctl --user restart") != 1 {
-		t.Error("the changed executable did not restart the system service")
+	if j := m.journal(); j.From != "" || j.To != "1.0.0" || j.Result == nil {
+		t.Errorf("the changed executable is no switch: %+v", j)
 	}
 }
 
@@ -365,7 +372,7 @@ func TestInstallWithNoUsableDataLocationFails(t *testing.T) {
 	if err := os.WriteFile(m.lay.Data, []byte("a file"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := Run(context.Background(), m.cfg)
+	_, err := Run(context.Background(), m.cfg)
 	if err == nil {
 		t.Fatal("install went on")
 	}
@@ -666,9 +673,9 @@ func TestTheCopyStepWaitsForASweepsShortHoldOfTheVersionsLock(t *testing.T) {
 }
 
 // An install run from a session of one of this host's services lives in
-// the system service's process tree: the restart that a new program needs
-// ends it. Every step and the end are recorded first; the restart is then
-// asked for apart from the caller and is not waited for where it can be.
+// the system service's process tree: the restart that a new version needs
+// ends it. Where the warden does not take the switch, it stays in the journal
+// without a driver, and the restart is asked for last, apart from the caller.
 //
 //gate:slow four installs in one test, each recording and fsyncing its steps; the time follows the host's load
 func TestAnInstallInsideTheSystemServiceRestartsItLastAndApart(t *testing.T) {
@@ -678,6 +685,7 @@ func TestAnInstallInsideTheSystemServiceRestartsItLastAndApart(t *testing.T) {
 		m.mustRun()
 		m.setSelf("nestbox program, build 2")
 		m.cfg.Environ = append(m.cfg.Environ, "NESTBOX_ROLE=folder")
+		m.warden.begin = nil
 		m.mustRun()
 		last := m.sh.calls[len(m.sh.calls)-1]
 		want := map[layout.Env]string{layout.Linux: "systemctl --user restart --no-block ", layout.MacOS: "launchctl kickstart -k "}[env]
@@ -685,11 +693,13 @@ func TestAnInstallInsideTheSystemServiceRestartsItLastAndApart(t *testing.T) {
 			t.Errorf("%v: the last call is %q, want the one restart %q; calls %v", env, last, want, m.sh.calls)
 		}
 		log, _ := os.ReadFile(m.lay.InstallLog())
-		end, restart := strings.LastIndex(string(log), `"install.end"`), strings.LastIndex(string(log), `"install.restart"`)
-		if end < 0 || restart < end || strings.Contains(string(log), `"lvl":"error"`) {
-			t.Errorf("%v: the log does not record the end before the restart:\n%s", env, log)
+		if !strings.Contains(string(log), `"install.restart"`) || strings.Contains(string(log), `"lvl":"error"`) {
+			t.Errorf("%v: the log does not record the restart:\n%s", env, log)
 		}
-		contains(t, m.warn.String()+m.out.String(), "once install has finished")
+		if j := m.journal(); j.Driver != nil || j.Result != nil || j.Stage != switchlog.StageKeeper || j.AskedBy.Type != switchlog.AskedBySession {
+			t.Errorf("%v: the switch is not left to the keeper: %+v", env, j)
+		}
+		contains(t, m.out.String(), "The services restart now; 'nestbox version' shows the result.")
 	}
 }
 
@@ -718,6 +728,7 @@ func TestARestartRequestEndedWithTheSystemServiceIsNoFailure(t *testing.T) {
 		}
 		m.cfg.Platform = svc
 		m.setSelf("nestbox program, build 2")
+		m.warden.begin = nil
 		m.cfg.Environ = append(m.cfg.Environ, "NESTBOX_ROLE=folder")
 		if err := m.run(); err != nil {
 			t.Errorf("%v: install failed: %v", env, err)

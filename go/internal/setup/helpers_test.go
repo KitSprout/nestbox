@@ -22,11 +22,14 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
 
 func TestMain(m *testing.M) {
 	fakeclaude.RunIfAsked()
+	runTargetIfAsked()
+	runInstallIfAsked()
 	os.Exit(m.Run())
 }
 
@@ -77,7 +80,12 @@ func (s *shell) run(_ context.Context, name string, args ...string) ([]byte, err
 		if s.onLoad != nil {
 			s.onLoad()
 		}
-	case strings.Contains(line, "disable --now"), strings.HasPrefix(line, "launchctl bootout user"):
+	case strings.HasPrefix(line, "systemctl --user start"):
+		s.loaded = true
+		if s.onLoad != nil {
+			s.onLoad()
+		}
+	case strings.Contains(line, "disable --now"), strings.HasPrefix(line, "systemctl --user stop"), strings.HasPrefix(line, "launchctl bootout user"):
 		s.loaded = false
 	case strings.HasPrefix(line, "loginctl enable-linger"):
 		return nil, os.WriteFile(filepath.Join(s.lingerDir, args[1]), nil, 0o600)
@@ -284,8 +292,38 @@ func newHost(t *testing.T, env layout.Env) *host {
 	}
 	m.cfg.In = m.in
 	m.warden = &fakeWarden{states: []string{"online"}}
+	m.warden.begin = m.keeperTakes
 	m.cfg.Warden = m.warden
+	m.sh.onLoad = func() { _ = m.keeperTakes() }
 	return m
+}
+
+// keeperTakes stands for the keeper of either version: it takes a switch that
+// nobody drives, if there is one, and carries it to its end at once.
+func (m *host) keeperTakes() *api.Error {
+	j, err := switchlog.Read(m.lay.SwitchJournal())
+	if err != nil || !j.UnderWay() || j.Driver != nil {
+		return nil
+	}
+	for _, s := range []string{switchlog.StageKeeper, switchlog.StageStart, switchlog.StageDone} {
+		j.Begin(s, m.clk.Now())
+	}
+	m.point(j.To)
+	j.End(switchlog.OutcomeDone, "", "", m.clk.Now())
+	if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
+		m.t.Error(err)
+	}
+	m.warden.runs(j.To)
+	return nil
+}
+
+// point makes bin/nestbox name version.
+func (m *host) point(version string) {
+	m.t.Helper()
+	_ = os.Remove(m.lay.Bin())
+	if err := os.Symlink(m.lay.NestboxExe(version), m.lay.Bin()); err != nil {
+		m.t.Fatal(err)
+	}
 }
 
 func (m *host) setSelf(content string) {
@@ -300,7 +338,8 @@ func (m *host) run() error {
 	m.t.Helper()
 	m.out.Reset()
 	m.warn.Reset()
-	return Run(context.Background(), m.cfg)
+	_, err := Run(context.Background(), m.cfg)
+	return err
 }
 
 func (m *host) mustRun() {
@@ -353,7 +392,19 @@ type fakeWarden struct {
 	calls  int
 	// version is the nestbox version the warden says it runs; "": none said.
 	version string
-	seen    chan struct{} // a value for each request, for a test that moves the clock
+	// begin answers the request that hands a switch to the keeper; nil: the
+	// warden does not know the request.
+	begin func() *api.Error
+	seen  chan struct{} // a value for each request, for a test that moves the clock
+}
+
+// runs says from now on that the warden runs version, where it said one.
+func (w *fakeWarden) runs(version string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.version != "" {
+		w.version = version
+	}
 }
 
 func (w *fakeWarden) looked() <-chan struct{} { return w.channel() }
@@ -368,6 +419,15 @@ func (w *fakeWarden) channel() chan struct{} {
 }
 
 func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, error) {
+	if req.Op == opSwitchBegin {
+		if w.begin == nil {
+			return api.Fail(&api.Error{Code: api.CodeUnknownOp, Message: "unknown operation switch_begin"}), nil
+		}
+		if e := w.begin(); e != nil {
+			return api.Fail(e), nil
+		}
+		return api.Reply(nil)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	i := min(w.calls, len(w.states)-1)

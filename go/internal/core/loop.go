@@ -305,6 +305,7 @@ func (w *Warden) Run(ctx context.Context) error {
 		w.RunPending()
 		select {
 		case <-ctx.Done():
+			w.lastAnswers()
 			return nil
 		case <-w.exitCh:
 			// The answer that asked for the end is on its way out first.

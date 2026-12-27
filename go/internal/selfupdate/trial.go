@@ -114,7 +114,11 @@ func (m *Module) mayProceed() bool { return !m.off() || m.forced() }
 // warden that waited, and for the keeper's once every folder is idle.
 func (m *Module) advance() {
 	f := m.c.Facts()
+	m.lookAtFirst()
 	m.lookAtServices()
+	if f.Switching() != nil {
+		return // the keeper brings everything onto one version
+	}
 	k := f.Keeper()
 	v := m.c.Version()
 	if k.State != facts.KeeperRunning {
@@ -343,10 +347,16 @@ func (m *Module) trialTime(v string) *ipc.Duration {
 }
 
 // switching is the version nestbox is moving to and when that should be
-// done: from the new warden's start until bin/nestbox points at its version.
+// done: by the journal of a switch, else from the new warden's start until bin/nestbox points at its version.
 // to is "" when nothing is under way, done is zero while the new keeper waits
 // for every folder to be idle.
 func (m *Module) switching() (to string, done time.Time) {
+	if j := m.c.Facts().Switching(); j != nil {
+		if j.Trial != nil && j.Trial.EndsAt != nil {
+			done = j.Trial.EndsAt.Time
+		}
+		return j.To, done
+	}
 	v := m.c.Version()
 	if !m.newerThanBin() || !m.mayProceed() {
 		return "", time.Time{}

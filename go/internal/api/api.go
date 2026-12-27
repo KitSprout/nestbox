@@ -135,6 +135,9 @@ type Response struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
 	Notices []string        `json:"notices,omitempty"`
+	// WaitingFor names a job that may not be cut short, in the answer to a
+	// request that is to be sent again when the job has ended.
+	WaitingFor string `json:"waiting_for,omitempty"`
 }
 
 // Reply is a successful response carrying data.

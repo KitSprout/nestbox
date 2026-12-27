@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/extension"
 	"nestbox/internal/releases"
+	"nestbox/internal/switchlog"
 )
 
 // VersionForm is the answer of nestbox version --json. The release's check
@@ -31,6 +32,15 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.Usage(&c, "unexpected argument %q", p.Args[0])
 	}
 	sw, running := switching(r)
+	path := r.Env.Layout.SwitchJournal()
+	underWay := switchlog.Current(path)
+	last, _ := switchlog.Read(path)
+	if underWay != nil { // what it says counts, with a warden or without one
+		sw.SwitchingTo, sw.SwitchingDoneAt = underWay.To, ""
+		if t := underWay.Trial; t != nil && t.EndsAt != nil {
+			sw.SwitchingDoneAt = t.EndsAt.Format(time.RFC3339)
+		}
+	}
 	if r.JSON {
 		v := VersionForm{Version: r.Env.Version, Test: r.Env.TestBuild, Words: r.OwnWords, SwitchForm: sw, Schema: console.Schema}
 		if r.Pick.Named() {
@@ -41,6 +51,12 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	line := "nestbox " + r.Env.Version
 	switch {
+	case underWay != nil:
+		line += " (switching to " + underWay.To + ": " + underWay.Stage
+		if t := underWay.Trial; t != nil && t.EndsAt != nil {
+			line += ", done about " + t.EndsAt.In(r.Zone).Format("15:04")
+		}
+		line += ")"
 	case sw.SwitchingTo != "":
 		line += " (" + sw.SwitchingTo + " switching, "
 		if at, err := time.Parse(time.RFC3339, sw.SwitchingDoneAt); err == nil {
@@ -50,9 +66,41 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 		}
 	case len(sw.OtherVersionIn) > 0 && running == r.Env.Version:
 		line += " (" + api.OtherVersionWords(sw.OtherVersionIn) + ")"
+	case lastFailed(last, r.Env.Version):
+		line += fmt.Sprintf(" (the switch to %s failed: %s, %s)", last.To, last.Result.Stage, last.Result.Code)
 	}
 	r.Out.Line(0, 0, line)
+	for _, l := range notKept(r, last) {
+		r.Out.Line(2, 2, l.Text)
+	}
 	return api.ExitOK
+}
+
+// notKept is what the last switch, to the version that runs, could not keep as
+// it was when it converted the data, as far as the user is to know it. A log
+// that cannot be read says nothing.
+func notKept(r *console.Run, j *switchlog.Journal) []switchlog.Line {
+	if j == nil || j.Result == nil || j.Result.Outcome != switchlog.OutcomeDone || j.To != r.Env.Version {
+		return nil
+	}
+	lines, _ := switchlog.ReadRecord(r.Env.Layout, j.ID)
+	return switchlog.Told(lines)
+}
+
+// lastFailed says whether the last switch of versions failed and still says
+// something of the version that runs: the one it returned to, or the one that
+// stayed in place and did not start well.
+func lastFailed(j *switchlog.Journal, running string) bool {
+	if j == nil || j.Result == nil || j.Kind == switchlog.KindClaude || j.Result.Code == switchlog.CodeCancelled {
+		return false
+	}
+	switch j.Result.Outcome {
+	case switchlog.OutcomeReturned:
+		return running == j.From
+	case switchlog.OutcomeFailed:
+		return running == j.From || running == j.To
+	}
+	return false
 }
 
 // versionAskTimeout is how long the version command waits for the warden to
@@ -151,12 +199,25 @@ func runSetup(r *console.Run, c console.Command, p console.Parsed) int {
 		return api.ExitError
 	}
 	opts.JSON = r.JSON
+	if r.JSON && c.Name == "install" {
+		opts.Install = &console.InstallForm{}
+	}
 	if names := extension.Clashes(r.Env.Layout, r.OwnWords); c.Name == "install" && len(names) > 0 {
 		return r.PrintError(&api.Error{Code: "extension_name_clash", Exit: api.ExitError, Message: fmt.Sprintf("nestbox %s has a command "+
 			"of its own named %s, which an installed extension is named; run 'nestbox extensions remove %[2]s', then add it again with "+
 			"--as <name>, before installing it", r.Env.Version, names[0])})
 	}
 	code, result, err := r.Env.Setup(c.Name, opts)
+	if f := opts.Install; f != nil && f.Outcome != "" {
+		f.Schema = console.Schema
+		if r.Env.Host != nil {
+			f.Host = r.Env.Host()
+		}
+		if shown := r.EmitJSON(f); shown != api.ExitOK {
+			return shown
+		}
+		return code
+	}
 	switch {
 	case err != nil && r.JSON:
 		e := api.Error{Code: api.CodeInternal, Exit: code, Message: err.Error()}

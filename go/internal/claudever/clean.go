@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,12 +18,14 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
 
 // keep lists the versions whose files stay: the one in use, the previous
 // usable one, the rollout's, any a launch spec or a running service names,
-// and any being downloaded or tried; sweep adds those byHand lists. A
+// and any being downloaded or tried; sweep adds those byHand lists and those
+// that a switch of nestbox's version or a kept backup set names. A
 // service restart, a crash restart or a start ordered meanwhile starts from
 // one of these, so removing any other cannot kill a starting process (on
 // macOS a start whose file loses the link it was opened by is killed by the
@@ -146,6 +149,16 @@ func (m *Module) sweep(any) {
 	if v := m.installRecorded(); v != "" {
 		keep[v] = true
 	}
+	named, err := switchlog.KeptVersions(l)
+	if err != nil {
+		release()
+		m.c.Log().WarnErr("claudever.sweep", err, "the versions that a switch or a backup set needs could not be read; nothing is deleted")
+		return
+	}
+	if named.Unread != nil {
+		m.c.Log().WarnErr("claudever.sweep", named.Unread, "a kept backup set could not be read; the version in its name stays")
+	}
+	maps.Copy(keep, named.ClaudeCode)
 	core.Go(m.c, "claudever.sweep", 0, keep, func(_ context.Context, keep map[string]bool) ([]string, error) {
 		defer release()
 		var removed []string

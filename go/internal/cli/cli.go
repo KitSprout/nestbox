@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/cli/logcmd"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/switchlog"
 )
 
 // What the program gives a run of the command line, as package console names
@@ -32,6 +33,7 @@ type (
 	Client       = console.Client
 	Offline      = console.Offline
 	SetupOptions = console.SetupOptions
+	InstallForm  = console.InstallForm
 )
 
 // Run runs the command named by args (the words after nestbox) and returns
@@ -202,6 +204,11 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	if c.Ext != nil {
 		return extcmd.Run(r, c, p)
 	}
+	if stores(c.Command) {
+		if j := switchlog.Current(r.Env.Layout.SwitchJournal()); j.AtRisk() {
+			return r.PrintError(console.Updating(j))
+		}
+	}
 	if h, ok := locals[c.Name]; ok {
 		return h(r, c, p)
 	}
@@ -277,6 +284,17 @@ func pick(r *console.Run, c console.Command) error {
 	}
 	r.Pick = p
 	return nil
+}
+
+// stores says whether a command writes what nestbox stores without the warden:
+// each that does something and has no operation of the warden, but for those
+// named here, which take care of a switch themselves or write nothing.
+func stores(c decl.Command) bool {
+	switch c.Name {
+	case "install", "uninstall", "claude":
+		return false
+	}
+	return c.Op == "" && (c.Kind == decl.CommandAction || c.Kind == decl.CommandChange || c.Kind == decl.CommandInstall)
 }
 
 // locals are the commands the command line runs itself, reading the data

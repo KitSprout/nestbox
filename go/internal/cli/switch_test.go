@@ -1,0 +1,277 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
+	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
+	"nestbox/internal/switchlog"
+)
+
+var switchedAt = time.Date(2027, 3, 2, 14, 10, 7, 0, time.UTC)
+
+// hostSwitching is a data location whose journal has a switch from 0.4.1 to
+// 0.5.0 at stage; end, when not nil, ends it.
+func hostSwitching(t *testing.T, stage string, end func(*switchlog.Journal)) layout.Layout {
+	t.Helper()
+	lay := coretest.TempLayout(t)
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.4.1", To: "0.5.0"}
+	j.Begin(stage, switchedAt)
+	if end != nil {
+		end(j)
+	}
+	coretest.PlantJournal(t, lay, j)
+	return lay
+}
+
+// downClient finds no warden; err, when set, is what it finds instead.
+type downClient struct{ err error }
+
+func (c downClient) Call(api.Request) (api.Response, error) { return c.answer() }
+
+func (c downClient) answer() (api.Response, error) {
+	if c.err != nil {
+		return api.Response{}, c.err
+	}
+	return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+}
+
+func runOn(t *testing.T, lay layout.Layout, c console.Client, args ...string) result {
+	t.Helper()
+	d := coreLikeDecls()
+	d[0].Command(decl.Command{Name: "extensions remove", Kind: decl.CommandAction, Synopsis: "nestbox extensions remove <name>"},
+		decl.Command{Name: "extensions check", Kind: decl.CommandQuery, Synopsis: "nestbox extensions check <folder>"})
+	var out, errb bytes.Buffer
+	code := Run(console.Env{Decls: d, Client: c, Stdout: &out, Stderr: &errb, Layout: lay, Terminal: true, Zone: time.UTC}, args)
+	return result{code, out.String(), errb.String()}
+}
+
+func TestACommandThatFindsNoWardenSaysThatNestboxIsUpdating(t *testing.T) {
+	t.Parallel()
+	const says = "error: nestbox is updating to 0.5.0 (backup)\n"
+	during := hostSwitching(t, switchlog.StageBackup, nil)
+	if res := runOn(t, during, downClient{}, "changes"); res.code != api.ExitWardenDown || res.err != says {
+		t.Errorf("%+v", res)
+	}
+	if res := runOn(t, during, downClient{}, "changes", "--json"); res.code != api.ExitWardenDown || !strings.Contains(res.out+res.err, `"code": "warden_down"`) ||
+		!strings.Contains(res.out+res.err, "nestbox is updating to 0.5.0 (backup)") {
+		t.Errorf("--json: %+v", res)
+	}
+	for name, res := range map[string]result{
+		"after it": runOn(t, hostSwitching(t, switchlog.StageStart, func(j *switchlog.Journal) {
+			j.End(switchlog.OutcomeReturned, switchlog.CodeStartFailed, "", switchedAt)
+		}), downClient{}, "changes"),
+		"no switch at all":  runOn(t, coretest.TempLayout(t), downClient{}, "changes"),
+		"another user's":    runOn(t, during, downClient{&api.Error{Code: console.CodeOtherUser, Exit: api.ExitNotAllowed, Message: "No."}}, "changes"),
+		"an unclear answer": runOn(t, during, downClient{errors.New("cut")}, "changes"),
+	} {
+		if strings.Contains(res.err, "updating") {
+			t.Errorf("%s: %+v", name, res)
+		}
+	}
+}
+
+// The records of the extensions are saved and converted too: what a command
+// wrote into them meanwhile would be lost when the data goes back.
+func TestNoCommandChangesAnExtensionWhileTheDataIsConverted(t *testing.T) {
+	t.Parallel()
+	if res := runOn(t, hostSwitching(t, switchlog.StageConvert, nil), downClient{}, "extensions", "remove", "notes"); res.code != api.ExitWardenDown ||
+		res.err != "error: nestbox is updating to 0.5.0 (convert)\n" {
+		t.Errorf("%+v", res)
+	}
+	for _, lay := range []layout.Layout{hostSwitching(t, switchlog.StageCheck, nil), coretest.TempLayout(t)} {
+		if res := runOn(t, lay, downClient{}, "extensions", "remove", "notes"); strings.Contains(res.err, "updating") {
+			t.Errorf("%+v", res)
+		}
+	}
+	if res := runOn(t, hostSwitching(t, switchlog.StageConvert, nil), downClient{}, "extensions", "check", t.TempDir()); strings.Contains(res.err, "updating") {
+		t.Errorf("one that changes nothing: %+v", res)
+	}
+}
+
+func TestVersionShowsASwitchAndHowTheLastOneEndedWithoutAWarden(t *testing.T) {
+	t.Parallel()
+	ended := func(outcome, code string) func(*switchlog.Journal) {
+		return func(j *switchlog.Journal) { j.End(outcome, code, "", switchedAt) }
+	}
+	for name, c := range map[string]struct {
+		stage string
+		end   func(*switchlog.Journal)
+		own   string
+		want  string
+	}{
+		"under way":              {switchlog.StageConvert, nil, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: convert)\n"},
+		"under way, the new one": {switchlog.StageStart, nil, "0.5.0", "nestbox 0.5.0 (switching to 0.5.0: start)\n"},
+		"with an end": {switchlog.StageStart, func(j *switchlog.Journal) {
+			at := switchlog.At(switchedAt)
+			j.Trial = &switchlog.Trial{EndsAt: &at}
+		}, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: start, done about 14:10)\n"},
+		"being checked":             {switchlog.StageCheck, nil, "0.4.1", "nestbox 0.4.1 (switching to 0.5.0: check)\n"},
+		"left while it was checked": {switchlog.StageCheck, func(j *switchlog.Journal) { j.Driver = &switchlog.Driver{} }, "0.4.1", "nestbox 0.4.1\n"},
+		"it returned":               {switchlog.StageStart, ended(switchlog.OutcomeReturned, switchlog.CodeStartFailed), "0.4.1", "nestbox 0.4.1 (the switch to 0.5.0 failed: start, start_failed)\n"},
+		"it stayed and failed":      {switchlog.StageStart, ended(switchlog.OutcomeFailed, switchlog.CodeStartFailed), "0.5.0", "nestbox 0.5.0 (the switch to 0.5.0 failed: start, start_failed)\n"},
+		"it succeeded":              {switchlog.StageDone, ended(switchlog.OutcomeDone, ""), "0.5.0", "nestbox 0.5.0\n"},
+		"it returned, updated now":  {switchlog.StageStart, ended(switchlog.OutcomeReturned, switchlog.CodeStartFailed), "0.5.0", "nestbox 0.5.0\n"},
+		"ended by the user":         {switchlog.StageCheck, ended(switchlog.OutcomeFailed, switchlog.CodeCancelled), "0.4.1", "nestbox 0.4.1\n"},
+	} {
+		lay := hostSwitching(t, c.stage, c.end)
+		var out, errb bytes.Buffer
+		code := Run(console.Env{Decls: versionDecls(), Client: downClient{}, Stdout: &out, Stderr: &errb, Zone: time.UTC, Layout: lay, Version: c.own}, []string{"version"})
+		if code != 0 || out.String() != c.want || errb.Len() != 0 {
+			t.Errorf("%s: exit %d, %q, %q; want %q", name, code, out.String(), errb.String(), c.want)
+		}
+	}
+	var out bytes.Buffer
+	d := decl.New("app")
+	d.Command(decl.Command{Name: "version", Synopsis: "nestbox version [--json]", Kind: decl.CommandQuery, JSON: VersionForm{}})
+	Run(console.Env{Decls: []*decl.Decl{d}, Client: downClient{}, Stdout: &out, Stderr: &bytes.Buffer{}, Version: "0.4.1",
+		Layout: hostSwitching(t, switchlog.StageConvert, nil)}, []string{"version", "--json"})
+	var got VersionForm
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Version != "0.4.1" || got.SwitchingTo != "0.5.0" || got.SwitchingDoneAt != "" || got.OtherVersionIn == nil {
+		t.Errorf("--json: %s, %v", out.String(), err)
+	}
+}
+
+func TestVersionTellsWhatAConversionCouldNotKeep(t *testing.T) {
+	t.Parallel()
+	const kept = "config/rules.toml could not be read and stays as it is."
+	version := func(own string, end func(*switchlog.Journal)) string {
+		lay := hostSwitching(t, switchlog.StageStart, end)
+		for id, text := range map[string]string{"sw-0": "Of an earlier switch.", "sw-1": kept} {
+			if err := switchlog.WriteRecord(lay, clocktest.New(switchedAt), id, "0.5.0", []switchlog.Line{{What: "events", Entries: 3},
+				{What: "config/rules.toml", Text: text, Tell: true}, {What: "events", Entry: "7", Text: "Not for the user."}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out bytes.Buffer
+		Run(console.Env{Decls: versionDecls(), Client: downClient{}, Stdout: &out, Stderr: &bytes.Buffer{}, Zone: time.UTC, Layout: lay, Version: own}, []string{"version"})
+		return out.String()
+	}
+	done := func(j *switchlog.Journal) { j.End(switchlog.OutcomeDone, "", "", switchedAt) }
+	if got := version("0.5.0", done); got != "nestbox 0.5.0\n  "+kept+"\n" {
+		t.Errorf("%q", got)
+	}
+	if got := version("0.5.1", done); got != "nestbox 0.5.1\n" {
+		t.Errorf("a later version: %q", got)
+	}
+	if got := version("0.4.1", func(j *switchlog.Journal) {
+		j.End(switchlog.OutcomeReturned, switchlog.CodeStartFailed, "", switchedAt)
+	}); strings.Contains(got, kept) {
+		t.Errorf("the data went back: %q", got)
+	}
+}
+
+// waitingClient answers with each of its answers in turn, the last one again and
+// again.
+type waitingClient struct {
+	answers []func() (api.Response, error)
+	asked   int
+}
+
+func (c *waitingClient) Call(api.Request) (api.Response, error) {
+	a := c.answers[min(c.asked, len(c.answers)-1)]
+	c.asked++
+	return a()
+}
+
+func TestACommandWaitsForTheJobThatStandsBeforeItAndSaysForWhat(t *testing.T) {
+	t.Parallel()
+	waits := func() (api.Response, error) { return api.Response{OK: true, WaitingFor: "switch"}, nil }
+	c := &waitingClient{answers: []func() (api.Response, error){waits, waits, downClient{}.answer,
+		func() (api.Response, error) {
+			return api.Response{OK: true, Data: json.RawMessage(`{"changes":[]}`)}, nil
+		}}}
+	clk := clocktest.New(switchedAt)
+	var out, errb bytes.Buffer
+	lay, done := hostSwitching(t, switchlog.StageKeeper, nil), make(chan int, 1)
+	go func() {
+		done <- Run(console.Env{Decls: coreLikeDecls(), Client: c, Clock: clk, Stdout: &out, Stderr: &errb, Terminal: true, Zone: time.UTC,
+			Layout: lay}, []string{"changes"})
+	}()
+	for range 3 {
+		clk.BlockUntil(1)
+		clk.Advance(api.AskAgain)
+	}
+	code := <-done
+	if code != 0 || c.asked != 4 || strings.Count(errb.String(), "Waiting for the update on trial to end.\n") != 1 {
+		t.Errorf("exit %d after %d requests, said %q", code, c.asked, errb.String())
+	}
+}
+
+func TestASwitchLeftBehindInItsCheckIsNoneUnderWay(t *testing.T) {
+	t.Parallel()
+	lay := hostSwitching(t, switchlog.StageCheck, func(j *switchlog.Journal) { j.Driver = &switchlog.Driver{} })
+	if res := runOn(t, lay, downClient{}, "changes"); !strings.Contains(res.err, "warden is not running") {
+		t.Errorf("%+v", res)
+	}
+	checking := hostSwitching(t, switchlog.StageCheck, nil)
+	if res := runOn(t, checking, downClient{}, "changes"); !strings.Contains(res.err, "nestbox is updating to 0.5.0 (check)") {
+		t.Errorf("one that is being checked: %+v", res)
+	}
+}
+
+func TestNoCommandChangesAnExtensionWhileTheDataGoesBackToACopy(t *testing.T) {
+	t.Parallel()
+	lay := hostSwitching(t, switchlog.StageConvert, func(j *switchlog.Journal) { j.Kind = switchlog.KindRestore })
+	if res := runOn(t, lay, downClient{}, "extensions", "remove", "notes"); res.code != api.ExitWardenDown || !strings.Contains(res.err, "updating") {
+		t.Errorf("%+v", res)
+	}
+}
+
+func TestNestboxClaudeOpensWhileNestboxIsUpdating(t *testing.T) {
+	t.Parallel()
+	exe := executable(t)
+	d := decl.New("app")
+	d.Command(decl.Command{Name: "claude", Brief: "open Claude Code here", Synopsis: "nestbox claude [<argument>...]", Kind: decl.CommandAction, PassArgs: true})
+	var errb bytes.Buffer
+	opened := ""
+	Run(console.Env{Decls: []*decl.Decl{d}, Client: downClient{}, Clock: clocktest.New(switchedAt), Stdout: &bytes.Buffer{}, Stderr: &errb,
+		Layout: hostSwitching(t, switchlog.StageConvert, nil), Getwd: func() (string, error) { return "/srv/web", nil },
+		Environ: func() []string { return nil },
+		Exec:    func(exe string, _, _ []string) error { opened = exe; return errors.New("not in a test") },
+		Offline: func() (console.Offline, error) {
+			return console.Offline{Specs: []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/web", Exe: exe}}}, nil
+		}}, []string{"claude"})
+	if opened != exe || !strings.Contains(errb.String(), "warning: nestbox is updating to 0.5.0 (convert); Claude Code opens without it\n") {
+		t.Errorf("opened %q, said %q", opened, errb.String())
+	}
+}
+
+// The update begins while the command asks its question: the answer comes too
+// late.
+func TestAnExtensionIsNotAddedOrRemovedOnceTheUpdateHasBegun(t *testing.T) {
+	env := demo(t, nil)
+	begin := func(string) string {
+		j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.4.1", To: "0.5.0"}
+		j.Begin(switchlog.StageBackup, switchedAt)
+		coretest.PlantJournal(t, env.Layout, j)
+		return "y\n"
+	}
+	for _, args := range [][]string{{"extensions", "add", "./demo", "--as", "two"}, {"extensions", "remove", "demo"}} {
+		var out, errb safeBuffer
+		env.Terminal, env.Stdin, env.Stdout, env.Stderr = true, &typist{out: &out, err: &errb, lines: []func(string) string{begin}}, &out, &errb
+		if code := Run(env, args); code != api.ExitWardenDown || errb.String() != "error: nestbox is updating to 0.5.0 (backup)\n" {
+			t.Errorf("%q: exit %d, %q\n%s", args, code, errb.String(), out.String())
+		}
+		if err := os.Remove(env.Layout.SwitchJournal()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(env.Layout.ExtensionRecord("demo")); err != nil {
+		t.Errorf("demo was removed: %v", err)
+	}
+	if _, err := os.Stat(env.Layout.ExtensionRecord("two")); err == nil {
+		t.Error("two was added")
+	}
+}

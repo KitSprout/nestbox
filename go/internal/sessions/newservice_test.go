@@ -13,8 +13,10 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/sessions"
+	"nestbox/internal/switchlog"
 )
 
 // keeperPID is the keeper's pid in the socket world: the parent of every
@@ -150,6 +152,26 @@ func TestAHookOfANewServiceBeforeItsStateIsHandledIsPlacedOnceItIsAndMakesNoHand
 	}
 	if f := spoolFiles(t, w.Layout); len(f) != 0 {
 		t.Fatalf("spool files left: %v", f)
+	}
+}
+
+// After a conversion the spool is read only once the new version has passed: a
+// signal taken before would be lost when the data goes back.
+func TestTheSpoolWaitsUntilANewVersionOnConvertedDataHasPassed(t *testing.T) {
+	t.Parallel()
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.9.0", To: "1.0.0", Driver: &switchlog.Driver{PID: 1}}
+	j.Begin(switchlog.StageStart, coretest.Start)
+	w := newWorld(t, "2.1.330", func(lay layout.Layout) { coretest.PlantJournal(t, lay, j) })
+	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: 600, Start: coretest.Start})
+	w.spoolAs("sig-1", "SessionStart", json.RawMessage(`{"session_id":"local-9","source":"startup"}`), "cse_new", 600, keeperPID)
+	w.Advance(2 * time.Minute)
+	if f := spoolFiles(t, w.Layout); len(f) != 1 || len(w.list(true)) != 0 {
+		t.Fatalf("the spool was read before: %v is left, sessions %+v", f, w.list(true))
+	}
+	j.End(switchlog.OutcomeDone, "", "", w.Clock.Now())
+	w.SwitchGoesTo(j)
+	if got := w.list(true); len(spoolFiles(t, w.Layout)) != 0 || len(got) != 1 || got[0].ID != "cse_new" {
+		t.Errorf("after it: %v is left, sessions %+v", spoolFiles(t, w.Layout), got)
 	}
 }
 

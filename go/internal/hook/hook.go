@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"nestbox/internal/api"
@@ -78,7 +79,10 @@ const (
 	codeInputFailed   = "input_unreadable"
 	codeDeadline      = "deadline"
 	codePanic         = "panic"
-	codeDatabaseNewer = "database_newer" // the warden's answer while it runs on a newer database
+	// The warden's answers while it does not read the data it found.
+	codeDatabaseNewer = "database_newer"
+	codeDatabaseOlder = "database_older"
+	codeDataTooOld    = "data_too_old"
 )
 
 // Options are what one run is given.
@@ -190,7 +194,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 		tr.Code = code2
 	case resp.OK:
 		tr.Outcome = logx.Sent
-	case resp.Error != nil && (resp.Error.Code == api.CodeStarting || resp.Error.Code == codeDatabaseNewer):
+	case resp.Error != nil && slices.Contains([]string{api.CodeStarting, codeDatabaseNewer, codeDatabaseOlder, codeDataTooOld}, resp.Error.Code):
 		tr.Code = resp.Error.Code
 	case resp.Error != nil && (resp.Error.Code == api.CodeNotAllowed || resp.Error.Code == api.CodePluginProtocol):
 		tr.Outcome, tr.Code = logx.Refused, resp.Error.Code

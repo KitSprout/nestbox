@@ -54,7 +54,7 @@ func TestStableRunResetsBackoff(t *testing.T) {
 	h := startHarness(t, l)
 	h.hello()
 	// Runs until the flag file appears, then exits.
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ]; do sleep 0.02; done; rm -f "+flag+"; exit 1")}, nil)
+	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; rm -f "+flag+"; exit 1")}, nil)
 	first := h.waitState("a", ipc.StateRunning)
 	// A quick exit first: the second start is immediate (delay 0), the third
 	// would wait 10 s.
@@ -78,7 +78,7 @@ func TestHoldInDesiredState(t *testing.T) {
 	flag := l.Home + "/exit-now"
 	h := startHarness(t, l)
 	h.hello()
-	a := shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ]; do sleep 0.02; done; rm -f "+flag+"; exit 1")
+	a := shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; rm -f "+flag+"; exit 1")
 	h.setState("1", []ipc.LaunchSpec{a}, nil)
 	h.waitState("a", ipc.StateRunning)
 	hold := ipc.Hold{Folder: "a", Module: "online", Reason: "remote_control_off"}
@@ -155,7 +155,7 @@ func TestOneProcessPerFolder(t *testing.T) {
 	h.hello()
 	// The script reports readiness after its trap is in place, so the restart's
 	// SIGINT cannot reach a shell that has not ignored it yet.
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap '' INT; echo r >> "+ready+"; while :; do sleep 0.05; done")}, nil)
+	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap '' INT; echo r >> "+ready+"; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done")}, nil)
 	old := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, ready, 1)
 	h.send(ipc.Message{Type: ipc.TypeRestart, ID: "2", Folder: "a", Mode: ipc.StopGraceful})
@@ -293,7 +293,7 @@ func TestLeftoverCandidateNeverAPidOfOneOrLess(t *testing.T) {
 func TestCorruptStateFile(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	_ = os.WriteFile(l.KeeperState(), []byte("{not json"), 0o600)
+	_ = os.WriteFile(l.KeeperFile(), []byte("{not json"), 0o600)
 	h := startHarness(t, l)
 	h.hello() // the warden still starts
 	if len(h.sink.Find("keeper", "keeper.state", "state_unreadable", "")) != 1 {
@@ -380,7 +380,7 @@ func TestGroupKilledOnCrash(t *testing.T) {
 	pidFile := l.Home + "/child.pid"
 	// The service starts a child in its group, then dies; the child must not
 	// outlive it (force-ended services leave their sessions).
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", "sleep 30 & echo $! > "+pidFile+"; while [ ! -f "+pidFile+".go ]; do sleep 0.02; done; kill -9 $$")}, nil)
+	h.setState("1", []ipc.LaunchSpec{shSpec("a", "sleep 30 & echo $! > "+pidFile+"; while [ ! -f "+pidFile+".go ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; kill -9 $$")}, nil)
 	h.waitState("a", ipc.StateRunning)
 	var child int
 	eventually(t, "the child's pid", func() bool {
@@ -675,7 +675,7 @@ func TestAHoldStopsNoRunningServiceAndKeepsAFolderFromStarting(t *testing.T) {
 	flag := l.Home + "/exit-now"
 	h := startHarness(t, l)
 	h.hello()
-	a := shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ]; do sleep 0.02; done; exit 1")
+	a := shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; exit 1")
 	run := h.startAll("1", a)[0]
 	hold := ipc.Hold{Folder: "a", Module: "online", Reason: "login_invalid"}
 	b := shSpec("b", sleepy)
@@ -748,7 +748,7 @@ func TestEnableDuringDisableStopStartsAfterExit(t *testing.T) {
 	h.hello()
 	// On SIGINT it waits for the gate file before it exits, so the enable
 	// arrives while the stop is under way.
-	sp := shSpec("a", "trap 'while [ ! -f "+gate+" ]; do sleep 0.02; done; exit 0' INT; echo v >> "+file+"; while :; do sleep 0.05; done")
+	sp := shSpec("a", "trap 'while [ ! -f "+gate+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; exit 0' INT; echo v >> "+file+"; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done")
 	h.setState("1", []ipc.LaunchSpec{sp}, nil)
 	first := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, file, 1)
@@ -861,7 +861,7 @@ func TestKeeperWaitsForABrieflyHeldLock(t *testing.T) {
 	h.cancel = cancel
 	exe := selfLink(t)
 	go func() {
-		h.done <- Run(ctx, Config{Layout: l, Clock: h.clk, WardenExe: exe, WardenArgs: []string{"-test.run=^TestHelperRelay$"},
+		h.done <- Run(ctx, Config{Layout: l, Clock: h.clk, WardenExe: exe, WardenArgs: []string{relayArg},
 			WardenEnv: []string{"NESTBOX_HELPER_RELAY=" + h.ln.Addr().String(), "PATH=/usr/bin:/bin"}, Version: harnessVersion,
 			Log: logx.New(h.sink, h.clk, nil, "keeper")})
 	}()
@@ -908,7 +908,7 @@ func TestServiceEndWhileNoWardenIsRecorded(t *testing.T) {
 	flag := l.Home + "/exit-now"
 	h := startHarness(t, l)
 	h.hello()
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ]; do sleep 0.02; done; rm -f "+flag+"; exit 4")}, nil)
+	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; rm -f "+flag+"; exit 4")}, nil)
 	h.waitState("a", ipc.StateRunning)
 	h.stop()
 	writeState(t, l, func() State { st := readState(t, l); st.Services = nil; return st }())
@@ -954,7 +954,7 @@ func TestDesiredStateStored(t *testing.T) {
 	if string(got) != string(want) {
 		t.Fatalf("desired state stored\n%s\nwant\n%s", got, want)
 	}
-	if fi, err := os.Stat(l.KeeperState()); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(l.KeeperFile()); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("state file mode: %v %v", fi.Mode().Perm(), err)
 	}
 }
@@ -966,7 +966,7 @@ func TestTheKeepersStopKillsWhatOutlivesItsShutdownGrace(t *testing.T) {
 	t.Parallel()
 	h := startHarness(t, newLayout(t))
 	h.hello()
-	stubborn := shSpec("a", "trap '' INT; while :; do sleep 1; done")
+	stubborn := shSpec("a", "trap '' INT; while kill -0 $PPID 2>/dev/null; do sleep 1; done")
 	stubborn.StopGrace = ipc.Duration(time.Hour)
 	stubborn = stubborn.WithID()
 	a := h.startAll("1", stubborn)[0]
@@ -1018,7 +1018,7 @@ func TestARestartDuringAStopInterruptsTheServiceOnce(t *testing.T) {
 	h.hello()
 	// Each interrupt is counted and the script goes on until the gate file
 	// exists; a beat after every pause shows the shell has run any trap due.
-	sp := shSpec("a", "trap 'echo i >> "+ints+"' INT; echo v >> "+file+"; while [ ! -f "+gate+" ]; do sleep 0.01; echo b >> "+beats+"; done; rm -f "+gate+"; exit 0")
+	sp := shSpec("a", "trap 'echo i >> "+ints+"' INT; echo v >> "+file+"; while [ ! -f "+gate+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.01; echo b >> "+beats+"; done; rm -f "+gate+"; exit 0")
 	h.setState("1", []ipc.LaunchSpec{sp}, nil)
 	first := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, file, 1)

@@ -712,3 +712,12 @@ func path(v any, keys ...string) any {
 	}
 	return v
 }
+
+// processArgs are the arguments of the process pid, nil when it is gone.
+func processArgs(pid int) []string {
+	info, err := proc.System().Get(pid)
+	if err != nil {
+		return nil
+	}
+	return info.Args
+}

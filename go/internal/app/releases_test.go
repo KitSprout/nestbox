@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/changes"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
+	"nestbox/internal/coretest/formone"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
@@ -37,11 +38,6 @@ import (
 // file or folder by its path in the data location, where "*" stands for one
 // name and "/**" at the end for all below.
 const releasesDir = "testdata/releases"
-
-// form1Migrations is how far each module's tables were in the last release of
-// form 1.
-var form1Migrations = map[string]int{"events": 3, "core": 3, "changes": 2, "folders": 1, "sessions": 4, "claudever": 4,
-	"launch": 1, "selfupdate": 3, "online": 6, "login": 2, "usage": 2, "backup": 1, "blocked": 1, "inbox": 2, "reports": 1, "setup": 1}
 
 var switchTime = time.Date(2027, 3, 2, 14, 10, 7, 0, time.UTC)
 
@@ -138,24 +134,9 @@ func form1Database(t *testing.T, lay layout.Layout) {
 func makeForm1DB(t *testing.T) []byte {
 	t.Helper()
 	lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
-	db, err := store.Open(lay, store.Options{Reader: 1, Version: "0.4.1", Clock: clocktest.New(switchTime), SettingsMayPrecede: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var mods []store.Module
-	for _, d := range programDecls() {
-		if n := form1Migrations[d.Module()]; n > 0 {
-			mods = append(mods, store.Module{Name: d.Module(), Migrations: d.Migrations()[:n]})
-		}
-	}
-	if len(mods) != len(form1Migrations) {
-		t.Fatalf("%d modules with tables, of %d", len(mods), len(form1Migrations))
-	}
-	if err := db.Migrate(mods...); err != nil {
-		t.Fatal(err)
-	}
+	db := formone.Open(t, lay, clocktest.New(switchTime), programDecls())
 	edit := directEdit(t, foldersEdit)
-	err = db.Tx(context.Background(), func(tx *store.Tx) error {
+	err := db.Tx(context.Background(), func(tx *store.Tx) error {
 		if _, err := tx.Exec(`PRAGMA defer_foreign_keys = 1`); err != nil { // the tables come in no order
 			return err
 		}

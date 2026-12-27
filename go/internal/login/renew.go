@@ -86,8 +86,13 @@ func (m *Module) onUsageRead(data any) {
 // startOp is renew_login_start and nestbox login renew: one renewal per
 // host; the session that started one waiting for its code may start
 // again (a fresh URL). A usage read under way ends first, as it may rewrite
-// the login file.
+// the login file; during a switch of versions, which would cut the renewal
+// off, it is to be asked for again.
 func (m *Module) startOp(call *core.Call) {
+	if m.c.Facts().JobsWait() {
+		call.Wait(core.JobSwitch)
+		return
+	}
 	_, session := who(call)
 	if r := m.ren; r != nil {
 		if r.phase == phaseWaiting && r.session == session {
@@ -139,6 +144,10 @@ type startOut struct {
 // begin takes the lock, then copies the login file and starts the login
 // command in a worker.
 func (m *Module) begin(call *core.Call) {
+	if m.c.Facts().JobsWait() { // it began while a usage read was waited for
+		call.Wait(core.JobSwitch)
+		return
+	}
 	by, session := who(call)
 	exe, env, ok := m.target()
 	if !ok {

@@ -367,9 +367,12 @@ A message was refused at the inbox: out of scope, over the rate or size cap, the
 
 ### `nestbox_rolled_back`
 
-A new nestbox version failed its trial and the previous one runs again.
+A new nestbox version failed its trial, or the switch to it failed, and the previous one runs again; the stage and the code of the reason are in the event's fields.
 
 - Message: `nestbox <version> failed its trial (<detail>); the previous version runs again.`
+- Message: `The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again.`
+- Message: `The switch to nestbox <version> was cut off at its stage <stage>; the previous version runs again: run 'nestbox update run' to try again.`
+- Message: `The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update run' to try again.`
 - Module: selfupdate
 
 ### `nestbox_update_refused`

@@ -133,7 +133,7 @@ func folderNames(lay layout.Layout) []string {
 // the keeper's launch specs and the confirmed settings, whose defaults count
 // when they cannot be read.
 func offline(lay layout.Layout) (cli.Offline, error) {
-	specs, err := keeper.ReadSpecs(lay.KeeperState())
+	specs, err := keeper.ReadSpecs(lay)
 	if err != nil {
 		return cli.Offline{}, err
 	}

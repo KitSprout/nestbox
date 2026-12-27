@@ -341,11 +341,12 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 
 // upgradeWarden asks the keeper to trial version as the warden. The exchange
 // would end a login renewal or a backup under way with the warden that runs
-// it: the version waits for their end then, and advance asks.
+// it: the version waits for their end then, and advance asks. So it does
+// while a switch of versions is under way.
 func (m *Module) upgradeWarden(v string, retry bool) {
-	if m.c.Facts().RestartBlocked() {
+	if m.c.Facts().RestartBlocked() || m.c.Facts().Switching() != nil {
 		if m.wardenWaits != v {
-			m.c.Log().Info("selfupdate.upgrade", "a new warden waits for the end of a login renewal or a backup", "version", v)
+			m.c.Log().Info("selfupdate.upgrade", "a new warden waits for the end of a login renewal, a backup or a switch of versions", "version", v)
 		}
 		// A retry stays one: the version counts as placed since it was asked for.
 		m.wardenRetry = retry || m.wardenRetry && m.wardenWaits == v

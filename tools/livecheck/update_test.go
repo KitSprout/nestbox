@@ -60,11 +60,23 @@ func (u *updateFake) link(w *world, version string) {
 
 // state writes the keeper's state file.
 func (u *updateFake) state(w *world, warden string, services map[string]any, bad ...string) {
-	b, err := json.Marshal(map[string]any{"schema": 1, "desired": map[string]any{"specs": []any{"kept"}}, "services": services,
+	path, form := w.l.p.KeeperState, 1
+	held := any(services)
+	if !newer("0.5.0", warden) { // the present form, in a file of its own
+		var list []any
+		for name, s := range services {
+			list = append(list, map[string]any{"kind": "folder", "name": name, "pid": s.(map[string]any)["pid"]})
+		}
+		path, form, held = w.l.p.KeeperFile, 2, list
+	}
+	b, err := json.Marshal(map[string]any{"schema": form, "desired": map[string]any{"specs": []any{"kept"}}, "services": held,
 		"warden_versions": map[string]any{"known_good": map[string]any{"exe": w.l.placed(warden), "version": warden, "keeper": u.oldV}, "bad": bad}})
 	must(w.t, err)
-	must(w.t, os.MkdirAll(filepath.Dir(w.l.p.KeeperState), 0o700))
-	must(w.t, os.WriteFile(w.l.p.KeeperState, b, 0o600))
+	must(w.t, os.MkdirAll(filepath.Dir(path), 0o700))
+	must(w.t, os.WriteFile(path, b, 0o600))
+	if path == w.l.p.KeeperFile {
+		must(w.t, os.WriteFile(w.l.p.KeeperState, []byte("{"), 0o600)) // of an older version, from before
+	}
 }
 
 // booted is the older keeper's start: it goes on with the trial its state file
@@ -83,7 +95,11 @@ func (u *updateFake) booted(w *world) {
 			} `json:"trial"`
 		} `json:"warden_versions"`
 	}
-	b, err := os.ReadFile(w.l.p.KeeperState)
+	path := w.l.p.KeeperState
+	if !newer("0.5.0", u.oldV) {
+		path = w.l.p.KeeperFile
+	}
+	b, err := os.ReadFile(path)
 	must(w.t, err)
 	must(w.t, json.Unmarshal(b, &st))
 	tr := st.WardenVersions.Trial
@@ -304,6 +320,17 @@ func TestAnUpdateInAWholeRun(t *testing.T) {
 	}
 	if _, err := os.Lstat(l.p.Root); err == nil {
 		t.Errorf("the run folder is still there")
+	}
+}
+
+// The same between two versions whose keepers write their state in the present
+// form, in a file of its own. One of an older version that lies beside it, from
+// before, is not looked at.
+func TestAnUpdateBetweenVersionsOfThePresentState(t *testing.T) {
+	w, l := newUpdateWorld(t)
+	w.up.oldV, w.up.newV = "0.5.0", "0.6.0"
+	if code := l.Run(context.Background()); code != 0 {
+		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
 }
 

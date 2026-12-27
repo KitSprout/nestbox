@@ -92,7 +92,7 @@ func (l *live) updateSteps() []step {
 				"launchctl bootout " + l.cfg.target(l.p.Label) + "; wait until it is not loaded",
 				"copy " + l.cfg.Exe + " to " + exe + " and run its version --json",
 				"write " + l.startScript(newV) + ", which ends without a word until " + l.goFile(newV) + " is there, then runs the copy",
-				"write into " + l.p.KeeperState + ", as warden_versions.trial, the trial of " + newV + " with that script, " + spanArg(trialTime) + " long",
+				"write into " + l.p.KeeperFile + ", or " + filepath.Base(l.p.KeeperState) + " beside it before 0.5.0, as warden_versions.trial, the trial of " + newV + " with that script, " + spanArg(trialTime) + " long",
 				"launchctl bootstrap " + l.cfg.domain() + " " + l.p.Plist,
 				fmt.Sprintf("wait until that file names a running service of %s (the older keeper starts them after 90 seconds; up to %s)", both, servicesWait),
 				"write " + l.goFile(newV),
@@ -362,9 +362,7 @@ func (l *live) olderHolds() []string {
 
 // keeperState is the part of the keeper's state file the run reads.
 type keeperState struct {
-	Services map[string]struct {
-		PID int `json:"pid"`
-	} `json:"services"`
+	Services       serviceProcs `json:"services"`
 	WardenVersions struct {
 		KnownGood struct {
 			Version string `json:"version"`
@@ -377,9 +375,39 @@ type keeperState struct {
 	} `json:"keeper_trial"`
 }
 
+// serviceProcs are the running services by name: a list in the present form,
+// an object in that of versions before 0.5.0.
+type serviceProcs map[string]serviceProc
+
+type serviceProc struct {
+	Name string `json:"name"`
+	PID  int    `json:"pid"`
+}
+
+func (s *serviceProcs) UnmarshalJSON(b []byte) error {
+	var list []serviceProc
+	if json.Unmarshal(b, &list) != nil {
+		return json.Unmarshal(b, (*map[string]serviceProc)(s))
+	}
+	*s = serviceProcs{}
+	for _, p := range list {
+		(*s)[p.Name] = p
+	}
+	return nil
+}
+
+// keeperStateFile is the file in which the keeper of the version that
+// bin/nestbox names keeps its state.
+func (l *live) keeperStateFile() string {
+	if link, err := os.Readlink(l.p.Bin); err == nil && newer("0.5.0", filepath.Base(filepath.Dir(link))) {
+		return l.p.KeeperState
+	}
+	return l.p.KeeperFile
+}
+
 func (l *live) readKeeperState() (keeperState, error) {
 	var st keeperState
-	b, err := os.ReadFile(l.p.KeeperState)
+	b, err := os.ReadFile(l.keeperStateFile())
 	if err == nil {
 		err = json.Unmarshal(b, &st)
 	}
@@ -453,17 +481,18 @@ func (l *live) placeNew() []string {
 	if err := os.WriteFile(script, []byte(scriptText(l.goFile(l.newVer), exe)), 0o700); err != nil {
 		return []string{"writing the trial's program: " + err.Error()}
 	}
-	state, err := os.ReadFile(l.p.KeeperState)
+	file := l.keeperStateFile()
+	state, err := os.ReadFile(file)
 	if err == nil {
 		state, err = addTrial(state, script, l.newVer)
 	}
 	if err == nil {
-		err = os.WriteFile(l.p.KeeperState, append(state, '\n'), 0o600)
+		err = os.WriteFile(file, append(state, '\n'), 0o600)
 	}
 	if err != nil {
-		return []string{"writing the trial into " + l.p.KeeperState + ": " + err.Error()}
+		return []string{"writing the trial into " + file + ": " + err.Error()}
 	}
-	l.printf("wrote the trial of %s into %s\n", l.newVer, l.p.KeeperState)
+	l.printf("wrote the trial of %s into %s\n", l.newVer, file)
 	return nil
 }
 

@@ -71,8 +71,11 @@ var sysProcs = proc.System()
 
 func alive(p ipc.ServiceProc) bool { return proc.Alive(sysProcs, p.PID, p.Start) }
 
-// TestHelperRelay is not a test: the keeper starts the test binary with
-// -test.run=^TestHelperRelay$ as its warden. The helper relays frames between
+// TestHelperRelay is not a test: it holds the name that the keeper starts this
+// binary by as its warden (relayArg, runPlaced).
+func TestHelperRelay(*testing.T) {}
+
+// runRelay is the warden of these tests, a process of its own. It relays frames between
 // the keeper (file descriptor 3) and the test, which listens on
 // NESTBOX_HELPER_RELAY and plays the warden over that connection.
 //
@@ -81,11 +84,8 @@ func alive(p ipc.ServiceProc) bool { return proc.Alive(sysProcs, p.PID, p.Start)
 // they are in the socket already: the relay forwards what it holds, reads what
 // is left without waiting, and ends. With NESTBOX_HELPER_IGNORE_TERM set it
 // ignores SIGTERM, like a warden that hangs while it ends.
-func TestHelperRelay(t *testing.T) {
+func runRelay() {
 	sock := os.Getenv("NESTBOX_HELPER_RELAY")
-	if sock == "" {
-		return
-	}
 	ignoreTerm := os.Getenv("NESTBOX_HELPER_IGNORE_TERM") != ""
 	term := make(chan os.Signal, 1)
 	signal.Notify(term, syscall.SIGTERM)
@@ -332,7 +332,7 @@ func startHarnessWith(t *testing.T, l layout.Layout, tweak func(*Config)) *harne
 	h.cancel = cancel
 	cfg := Config{
 		Layout: l, Clock: h.clk, WardenExe: selfLink(t),
-		WardenArgs: []string{"-test.run=^TestHelperRelay$"},
+		WardenArgs: []string{relayArg},
 		WardenEnv:  []string{"NESTBOX_HELPER_RELAY=" + h.ln.Addr().String(), "HOME=" + l.Home, "PATH=/usr/bin:/bin"},
 		Version:    harnessVersion, Log: logx.New(h.sink, h.clk, h.levels, "keeper"), Levels: h.levels,
 		// A real exec would replace the test process: an in-process keeper
@@ -474,7 +474,7 @@ func (h *harness) stop() {
 // killLeftoversOf ends whatever the state file says still runs, by the
 // keeper's own leftover rule.
 func killLeftoversOf(l layout.Layout) {
-	if st, err := loadState(l.KeeperState()); err == nil {
+	if st, err := loadState(l.KeeperFile()); err == nil {
 		k := newKeeper(Config{Layout: l})
 		k.st = st
 		k.killLeftovers()
@@ -757,6 +757,27 @@ func shSpec(folder, script string) ipc.LaunchSpec {
 	}.WithID()
 }
 
+// putJSON writes what a test finds on the disk, without the flush to the disk
+// of the program's own writes, which takes longer than most of a test.
+func putJSON(t *testing.T, path string, v any) {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err == nil {
+		err = putFile(path, string(b))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// putFile writes text to path, with its folder.
+func putFile(path, text string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(text), 0o600)
+}
+
 // resolved is path with its links resolved, as the keeper records it.
 func resolved(t *testing.T, path string) string {
 	t.Helper()
@@ -775,7 +796,7 @@ func ownExe(t *testing.T) string { t.Helper(); return resolved(t, selfLink(t)) }
 
 func readState(t *testing.T, l layout.Layout) State {
 	t.Helper()
-	st, err := loadState(l.KeeperState())
+	st, err := loadState(l.KeeperFile())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -784,9 +805,7 @@ func readState(t *testing.T, l layout.Layout) State {
 
 func writeState(t *testing.T, l layout.Layout, st State) {
 	t.Helper()
-	if err := saveState(l.KeeperState(), st); err != nil {
-		t.Fatal(err)
-	}
+	putJSON(t, l.KeeperFile(), toFile(st))
 }
 
 // waitStateFile waits until the keeper's state file satisfies ok.
@@ -794,7 +813,7 @@ func waitStateFile(t *testing.T, l layout.Layout, what string, ok func(State) bo
 	t.Helper()
 	var st State
 	for deadline := realClock.Now().Add(patience); realClock.Now().Before(deadline); sleepOS(realClock, 5*time.Millisecond) {
-		if s, err := loadState(l.KeeperState()); err == nil {
+		if s, err := loadState(l.KeeperFile()); err == nil {
 			st = s
 			if ok(st) {
 				return st
@@ -835,10 +854,12 @@ func writeExecutable(t *testing.T, path string, content []byte, mode os.FileMode
 // waits for, so SIGINT runs the trap at once while the script starts a process
 // only once a second (many services run at a time, and the host is shared
 // with other tests). The trap ends the sleep, which a shell's background
-// command would otherwise outlive, as it ignores SIGINT.
+// command would otherwise outlive, as it ignores SIGINT. The loop ends 20 s
+// after the keeper is gone, for a run of the tests that was killed; the keeper
+// that starts next in a test ends the service long before.
 const (
 	idleTrap = "trap 'kill $! 2>/dev/null; exit 0' INT; "
-	idle     = "while :; do sleep 1 & wait $!; done"
+	idle     = "n=0; while [ $n -lt 20 ]; do kill -0 $PPID 2>/dev/null || n=$((n+1)); sleep 1 & wait $!; done"
 )
 
 // sleepy runs until SIGINT, like a service stopped with Ctrl+C.

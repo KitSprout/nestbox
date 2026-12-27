@@ -25,7 +25,7 @@ func TestTimerScale(t *testing.T) {
 	// The start delay. a ignores SIGINT once its trap is set (then it writes
 	// the marker).
 	trapped := filepath.Join(l.Home, "trapped")
-	a := shSpec("a", "trap '' INT; : > "+trapped+"; while :; do sleep 0.05; done")
+	a := shSpec("a", "trap '' INT; : > "+trapped+"; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done")
 	a.StartDelay = ipc.Duration(2 * time.Second)
 	a = a.WithID()
 	h.setState("1", []ipc.LaunchSpec{a}, nil)

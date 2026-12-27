@@ -39,9 +39,12 @@ var fakeClaude string
 // version.
 var versioned = map[string]string{}
 
+// The two are the last release of form 1 of the stored data and the first of
+// form 2, by which a switch between them tells the files of each apart. Both are
+// this program: only what the scenarios plant makes the first the earlier one.
 const (
-	oldVersion = "1.0.0"
-	newVersion = "1.1.0"
+	oldVersion = "0.4.1"
+	newVersion = "0.5.0"
 )
 
 func TestMain(m *testing.M) {

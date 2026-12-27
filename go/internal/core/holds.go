@@ -285,7 +285,9 @@ func (w *Warden) folderIdle(folder string) {
 		return // kept in the database until the keeper takes messages
 	}
 	restarts := func(wt whenidle.Wait) bool { return wt.Kind == whenidle.Restart || wt.Kind == whenidle.Apply }
-	later := w.heldRunning(folder)
+	// A switch of versions brings everything onto one version by itself, and
+	// judges its first service meanwhile.
+	later := w.heldRunning(folder) || w.facts.Restarting() != nil
 	if !later && slices.ContainsFunc(w.waits[folder], restarts) && w.specSoon(folder) {
 		later = true
 		w.at(w.clk.Now().Add(specLook), Act, "idle_spec", func() { w.checkIdle(folder) })

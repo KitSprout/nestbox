@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 )
 
@@ -130,6 +131,57 @@ func TestAVersionThatCannotConnectRollsBackAndIsNeverRetried(t *testing.T) {
 	}
 	if got := e.m.stateWords(); got != "newest version failed its trial" {
 		t.Errorf("the update list a day after the rollback: %q", got)
+	}
+}
+
+// startingSwitch is a switch of nestbox's version whose new version starts.
+func startingSwitch() *switchlog.Journal {
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindRolling, From: "0.9.0", To: "1.0.0"}
+	j.Begin(switchlog.StageStart, coretest.Start)
+	return j
+}
+
+// Every service is down for a while then, which says nothing of a Claude Code
+// version: it is judged anew after the switch.
+func TestASwitchOfNestboxDoesNotJudgeAClaudeCodeVersion(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down" }})
+	e.publish(newV)
+	e.updateNow()
+	e.Advance(onlineWait - time.Second)
+	j := startingSwitch()
+	e.SwitchGoesTo(j)
+	e.Advance(2 * onlineWait)
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.versionState(newV) != "canary" {
+		t.Fatalf("during the switch a runs %q, state %q", e.exeOf("a"), e.versionState(newV))
+	}
+	j.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
+	e.SwitchGoesTo(j)
+	e.Advance(onlineWait - time.Second)
+	if e.versionState(newV) != "canary" {
+		t.Fatalf("state %q before its wait, begun anew, is over", e.versionState(newV))
+	}
+	e.Advance(time.Second)
+	if e.versionState(newV) != "bad" {
+		t.Errorf("state %q", e.versionState(newV))
+	}
+}
+
+func TestDuringASwitchOfNestboxNoServiceTakesANewClaudeCode(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	j := startingSwitch()
+	e.SwitchGoesTo(j)
+	e.publish(newV)
+	e.updateNow()
+	e.Advance(time.Minute)
+	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) || e.versionState(newV) != "verified" {
+		t.Fatalf("a runs %q, state %q", e.exeOf("a"), e.versionState(newV))
+	}
+	j.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
+	e.SwitchGoesTo(j)
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+		t.Errorf("after it a runs %q", e.exeOf("a"))
 	}
 }
 
