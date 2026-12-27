@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
 )
 
 // olderState is a state file of the first form, with everything that is taken
@@ -17,7 +18,7 @@ const olderState = `{
   "schema": 1,
   "desired": {"specs": [{"folder": "web", "exe": "/bin/sh", "args": ["-c", "exit 0"], "cwd": "/", "env": null, "tty": false,
     "restart": {"delays": ["0s"], "stable_after": "10m0s"}, "stop_grace": "30s", "start_delay": "0s", "spec_id": "x"}],
-    "disabled": ["api"], "holds": [{"folder": "ext:notes", "module": "extensions", "reason": "r"}]},
+    "disabled": ["api"], "holds": [{"folder": "docs", "module": "online", "reason": "r"}]},
   "services": {},
   "pending_records": [{"at": "2027-03-02T14:00:00Z", "kind": "service_exited", "detail": "web exit 1"}],
   "warden_versions": {"known_good": {"exe": "/x/nestbox", "version": "0.4.1", "keeper": "0.4.1"}, "bad": ["0.3.9"]},
@@ -25,15 +26,21 @@ const olderState = `{
 }
 `
 
-// The file names each service by its kind and name, whatever keys the messages
-// use, and one of a kind this version does not know comes back as it was.
+// The file names each service by its kind and name, so that a folder and an
+// extension of one name stay two, and one of a kind this version does not know
+// comes back as it was.
 func TestTheStateFileNamesServicesByKindAndName(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "keeper.json")
-	spec := func(key string) ipc.LaunchSpec { return shSpec(key, "x") }
-	st := State{Schema: StateSchema, Services: map[string]ProcRef{"ext:notes": {PID: 3}, "web": {PID: 2}}, Desired: Desired{
-		Specs: []ipc.LaunchSpec{spec("entry"), spec("web"), spec("ext:notes"), spec("run:7")}, Disabled: []string{"web"},
-		Holds: []ipc.Hold{{Folder: "ext:notes", Module: "m", Reason: "r"}}}}
+	spec := func(svc ipc.Service) ipc.LaunchSpec {
+		sp := shSpec("", "x")
+		sp.Service = svc
+		return sp.WithID()
+	}
+	notes, sameName, run := ipc.Extension("notes"), ipc.Folder("notes"), ipc.Service{Kind: "run", Name: "7"}
+	st := State{Schema: StateSchema, Services: map[ipc.Service]ProcRef{notes: {PID: 3}, sameName: {PID: 2}, run: {PID: 4}}, Desired: Desired{
+		Specs: []ipc.LaunchSpec{spec(ipc.Folder("entry")), spec(sameName), spec(notes), spec(run)}, Disabled: []ipc.Service{sameName},
+		Holds: []ipc.Hold{{Service: notes, Module: "m", Reason: "r"}}}}
 	if err := saveState(path, st); err != nil {
 		t.Fatal(err)
 	}
@@ -50,16 +57,16 @@ func TestTheStateFileNamesServicesByKindAndName(t *testing.T) {
 	names := func(ms []map[string]any) (out []string) {
 		for _, m := range ms {
 			if m["folder"] != nil {
-				t.Errorf("a key of the messages is in the file: %v", m)
+				t.Errorf("the file names a service by one text: %v", m)
 			}
 			out = append(out, m["kind"].(string)+"/"+m["name"].(string))
 		}
 		return out
 	}
 	for _, x := range []struct{ got, want []string }{
-		{names(f.Desired.Specs), []string{"entry/entry", "folder/web", "extension/notes", "run/7"}},
-		{names(f.Desired.Disabled), []string{"folder/web"}}, {names(f.Desired.Holds), []string{"extension/notes"}},
-		{names(f.Services), []string{"extension/notes", "folder/web"}},
+		{names(f.Desired.Specs), []string{"entry/entry", "folder/notes", "extension/notes", "run/7"}},
+		{names(f.Desired.Disabled), []string{"folder/notes"}}, {names(f.Desired.Holds), []string{"extension/notes"}},
+		{names(f.Services), []string{"extension/notes", "run/7", "folder/notes"}},
 	} {
 		if !slices.Equal(x.got, x.want) {
 			t.Errorf("the file names %q, want %q", x.got, x.want)
@@ -80,7 +87,7 @@ func TestTheOlderStateIsTakenOverOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	specs, err := ReadSpecs(l)
-	if err != nil || len(specs) != 1 || specs[0].Folder != "web" {
+	if err != nil || len(specs) != 1 || specs[0].Name != "web" {
 		t.Fatalf("the specs read: %+v, %v", specs, err)
 	}
 	k, _ := quietKeeper(l)
@@ -132,8 +139,70 @@ func TestTheStateIsReadFromTheFileOfTheVersionInUse(t *testing.T) {
 			writeState(t, l, State{Desired: Desired{Specs: []ipc.LaunchSpec{shSpec(own, "x")}}})
 		}
 		st, err := ReadState(l)
-		if err != nil || len(st.Desired.Specs) != 1 || st.Desired.Specs[0].Folder != tc.want {
+		if err != nil || len(st.Desired.Specs) != 1 || st.Desired.Specs[0].Name != tc.want {
 			t.Errorf("%s: read %+v, %v; want that of %s", name, st.Desired.Specs, err, tc.want)
 		}
+	}
+}
+
+// The state that 0.4.1 itself left comes over whole, each service as the entry's
+// or a folder's; a keeper that ends between taking it over and its warden's
+// start takes the same over again, and one that starts later keeps its own.
+func TestTheStateOfARealOlderKeeperIsTakenOver(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile(filepath.Join("..", "app", "testdata", "releases", "0.4.1", "data", "run", "keeper-state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left struct {
+		Desired struct {
+			Specs    []map[string]any
+			Disabled []string
+		}
+		Services map[string]ProcRef
+	}
+	if err := json.Unmarshal(b, &left); err != nil || len(left.Desired.Specs) == 0 || len(left.Services) == 0 {
+		t.Fatalf("the file of 0.4.1: %v, %+v", err, left)
+	}
+	l := newLayout(t)
+	if err := putFile(l.KeeperState(), string(b)); err != nil {
+		t.Fatal(err)
+	}
+	handed := aSwitch(func(j *switchlog.Journal) { handedOver(j); j.From, j.To = "0.4.1", harnessVersion })
+	for _, try := range []string{"at first", "after a crash"} {
+		k, _ := quietKeeper(l)
+		got, err := k.openState(handed)
+		if err != nil || len(got.Desired.Specs) != len(left.Desired.Specs) || len(got.Services) != len(left.Services) {
+			t.Fatalf("%s: %+v, %v", try, got, err)
+		}
+		for i, sp := range got.Desired.Specs {
+			was := left.Desired.Specs[i]
+			short := was["folder"].(string)
+			if sp.Service != ipc.Folder(short) || sp.SpecID != was["spec_id"] || sp.Cwd != was["cwd"] || len(sp.Env) != len(was["env"].([]any)) {
+				t.Errorf("%s: the spec of %s is %+v", try, short, sp)
+			}
+		}
+		for short, r := range left.Services {
+			if now := got.Services[ipc.Folder(short)]; !reflect.DeepEqual(now, r) {
+				t.Errorf("%s: the process of %s is %+v, was %+v", try, short, now, r)
+			}
+		}
+		if !slices.Equal(got.Desired.Disabled, []ipc.Service{ipc.Folder(left.Desired.Disabled[0])}) || got.Warden == nil || got.WardenVersions != nil {
+			t.Errorf("%s: %+v, the warden %+v, the versions %+v", try, got.Desired.Disabled, got.Warden, got.WardenVersions)
+		}
+		if own, err := loadState(l.KeeperFile()); err != nil || !reflect.DeepEqual(toFile(own), toFile(got)) {
+			t.Errorf("%s: its own file holds %+v, %v", try, own, err)
+		}
+	}
+	if err := saveState(l.KeeperFile(), State{Desired: Desired{Disabled: []ipc.Service{ipc.Extension("notes")}}}); err != nil {
+		t.Fatal(err)
+	}
+	k, _ := quietKeeper(l)
+	handed.Stage = switchlog.StageStart
+	if got, err := k.openState(handed); err != nil || !slices.Equal(got.Desired.Disabled, []ipc.Service{ipc.Extension("notes")}) {
+		t.Errorf("once it was taken over: %+v, %v", got.Desired, err)
+	}
+	if now, _ := os.ReadFile(l.KeeperState()); string(now) != string(b) {
+		t.Error("the file of 0.4.1 was changed")
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
@@ -80,12 +80,12 @@ func (o onlineModule) Name() string       { return "online" }
 func (o onlineModule) Declare(*decl.Decl) {}
 func (o onlineModule) Start(c core.Core) error {
 	c.On(core.OnKeeper(func(m ipc.Message) {
-		if m.Type == ipc.TypeServiceState && m.Service != nil && !o.w.noOnline {
+		if m.Type == ipc.TypeServiceState && m.Proc != nil && !o.w.noOnline {
 			state := ""
-			if m.Service.State == ipc.StateRunning {
+			if m.Proc.State == ipc.StateRunning {
 				state = "online"
 			}
-			c.Publish(facts.SetOnline(m.Service.Folder, facts.Verdict{State: state}))
+			c.Publish(facts.SetOnline(m.Proc.Name, facts.Verdict{State: state}))
 		}
 	}))
 	return nil
@@ -93,8 +93,8 @@ func (o onlineModule) Start(c core.Core) error {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	return newWorldAsking(t, func(context.Context, string, []string, string) (claudecli.Trust, error) {
-		return claudecli.Trust{}, errors.New("unknown command")
+	return newWorldAsking(t, func(context.Context, string, []string, string) (claudetext.Trust, error) {
+		return claudetext.Trust{}, errors.New("unknown command")
 	})
 }
 
@@ -220,13 +220,16 @@ func (w *world) errCode(r api.Response) string {
 
 func (w *world) keeperSpec(short string) (ipc.LaunchSpec, bool) {
 	specs, _, _ := w.h.Keeper.State()
-	s, ok := specs[short]
+	s, ok := specs[ipc.Folder(short)]
 	return s, ok
 }
 
-func (w *world) disabled() []string {
-	_, d, _ := w.h.Keeper.State()
-	return d
+func (w *world) disabled() (out []string) {
+	_, off, _ := w.h.Keeper.State()
+	for _, svc := range off {
+		out = append(out, svc.Name)
+	}
+	return out
 }
 
 func (w *world) advance(d time.Duration) { w.h.Advance(d) }

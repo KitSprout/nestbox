@@ -39,10 +39,11 @@ Other checks, when their part changes:
 | --- | --- |
 | `scripts/` (release and install scripts) | `sh tests/release/test-release.sh` and `sh tests/release/test-install.sh` |
 | `site/`, or the form of `docs/commands.md`, `events.md`, `settings.md` or `mcp.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
-| where a folder's trust is recorded (`go/internal/claudecli/trust.go`, `go/internal/fsx/trustkey.go`), or a new Claude Code version | `cd go && NESTBOX_REAL_CLAUDE=<full path of claude> go test -count=1 ./internal/claudecli -run RealClaude`; several paths are divided by colons; it uses a home of its own and needs no login |
+| where a folder's trust is recorded (`go/internal/claudecli/trust.go`, `go/internal/claudetext/trust.go`, `go/internal/fsx/trustkey.go`), or a new Claude Code version | `cd go && NESTBOX_REAL_CLAUDE=<full path of claude> go test -count=1 ./internal/claudecli -run RealClaude`; several paths are divided by colons; it uses a home of its own and needs no login |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
 | `tools/report/` | `cd tools/report && go test ./...` |
+| `.github/workflows/rerun-unstarted.yml` | `sh tests/ci/test-rerun.sh` |
 | `examples/extensions/` | `sh tests/test.sh` in `notes/` and in `jobs/`; `python3 tests/test_post_report.py` in `post-report/`; `uv run python -m unittest discover tests` in `sample/`, or without uv `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m unittest discover tests` |
 
 `tools/livecheck/` is also a live check on a Mac against the real Claude Code and launchd, run by hand; it is not
@@ -57,7 +58,8 @@ On every pull request into `main` or a `feat/<version>` branch and every push to
 live check's own tests and the example extensions' tests on Linux, and on macOS too for a pull request into `main` and a push to `main`, unless every changed file is a root document (README, CONTRIBUTING,
 SECURITY, LICENSE), under `brand/` or `site/`, or the pull request template; and, on Linux under the same condition, the release and install
 scripts' tests. The time budgets of the gate's `tests` step are not judged there, since
-they are set for a development machine, and the Linux container run is left to the gate. `govulncheck` checks the
+they are set for a development machine, and the Linux container run is left to the gate. A macOS job for which GitHub
+had no machine is run again by itself, up to three attempts in all. `govulncheck` checks the
 program's module every week.
 
 ## What a change updates

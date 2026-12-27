@@ -240,8 +240,8 @@ func TestOnlyTheFirstServiceStartsAndTheOthersAreNoHoldOfTheUsers(t *testing.T) 
 	m := &testModule{name: "feature", start: func(cc core.Core) error {
 		c = cc
 		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe = "/c/claude" }))
-		c.Contribute(core.ExtensionServices(func() ([]ipc.LaunchSpec, []string) {
-			return []ipc.LaunchSpec{{Folder: ipc.ExtensionKey("notes"), Exe: "/x/notes"}}, nil
+		c.Contribute(core.ExtensionServices(func() ([]ipc.LaunchSpec, []ipc.Service) {
+			return []ipc.LaunchSpec{{Service: ipc.Extension("web"), Exe: "/x/notes"}}, nil
 		}))
 		c.Services().Hold("held", "login_invalid")
 		c.Services().StartFirst("web")
@@ -251,12 +251,12 @@ func TestOnlyTheFirstServiceStartsAndTheOthersAreNoHoldOfTheUsers(t *testing.T) 
 	running := func() (out []string) {
 		for _, s := range h.Keeper.Services() {
 			if s.State == ipc.StateRunning {
-				out = append(out, s.Folder)
+				out = append(out, s.Kind+" "+s.Name)
 			}
 		}
 		return out
 	}
-	if got := running(); !slices.Equal(got, []string{"web"}) {
+	if got := running(); !slices.Equal(got, []string{"folder web"}) {
 		t.Fatalf("running %v", got)
 	}
 	if _, _, holds := h.Keeper.State(); len(holds) != 4 {
@@ -267,7 +267,7 @@ func TestOnlyTheFirstServiceStartsAndTheOthersAreNoHoldOfTheUsers(t *testing.T) 
 	}
 	c.Services().StartRest()
 	h.Settle()
-	if got := running(); !slices.Equal(got, []string{"docs", "entry", "ext:notes", "web"}) {
+	if got := running(); !slices.Equal(got, []string{"folder docs", "entry entry", "extension web", "folder web"}) {
 		t.Fatalf("running %v", got)
 	}
 	if _, _, holds := h.Keeper.State(); len(holds) != 1 {

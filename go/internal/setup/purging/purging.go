@@ -67,6 +67,24 @@ func Linked(lay layout.Layout) bool {
 	return slices.ContainsFunc([]string{lay.Data, filepath.Dir(lay.DB()), lay.DB(), lay.DBBackups()}, isLink)
 }
 
+// Allow gives this account its rights on the folders of the data location that lack
+// them, so that each can go and shows what it holds, a link that leads out of it
+// too. It goes through no link.
+func Allow(lay layout.Layout) {
+	if isLink(lay.Data) {
+		return
+	}
+	_ = filepath.WalkDir(lay.Data, func(p string, e fs.DirEntry, _ error) error {
+		if e == nil || !e.IsDir() {
+			return nil
+		}
+		if fi, err := e.Info(); err == nil && fi.Mode()&0o700 != 0o700 {
+			_ = os.Chmod(p, fi.Mode().Perm()|0o700) // where it cannot, the deletion says so
+		}
+		return nil // a folder is read after this
+	})
+}
+
 // Contents deletes what the data location holds but for the database, the program
 // and the links. What cannot be deleted does not keep the rest.
 func Contents(lay layout.Layout) error {

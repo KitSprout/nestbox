@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
 )
 
@@ -27,8 +27,8 @@ type Receiver interface {
 // restarts and answers the warden's hello with its pending records and each
 // service's state; it answers each message but hello, health and get_output
 // with an ack carrying the message's id and correlation id, and a message
-// about a folder it never had a spec for with an error; and it runs the
-// services of the desired state with the keeper's rules: a hold keeps a folder
+// about a service it never had a spec for with an error; and it runs the
+// services of the desired state with the keeper's rules: a hold keeps a service
 // from starting and stops no service that runs; a changed spec or a restart
 // replaces a running service, reported as exited and then running; a held
 // service that ends, or is restarted, is held; the end of a hold starts a
@@ -37,7 +37,7 @@ type Receiver interface {
 // A service's process is a pid of its own and nothing else: a stop ends it at
 // once (or with EndStopped, when Lingers is set), so the stop mode, the stop grace, the restart delays after a crash
 // and the spacing of first starts are not modelled. Its output is what a test
-// gives with Output, kept per folder across runs with a mark where each of
+// gives with Output, kept per service across runs with a mark where each of
 // the last four runs begins, as the keeper's output buffers are.
 type FakeKeeper struct {
 	T testing.TB
@@ -47,7 +47,7 @@ type FakeKeeper struct {
 	sent    []ipc.Message // what the warden sent, in order
 	Silent  bool          // answer nothing: a hung keeper
 	Lingers bool          // a service that is stopped runs on until EndStopped
-	Refuse  string        // answer every message but hello with this error (a warden on trial before its hello)
+	Refuse  *ipc.Message  // answer every message but hello with this one's code and error (a warden on trial before its hello)
 	// Refusals are the errors, with their codes, that messages of a type are
 	// answered with; Taken runs once a switch was acknowledged.
 	Refusals map[string]*ipc.Message
@@ -61,29 +61,30 @@ type FakeKeeper struct {
 	// version is over, as the keeper sees it by bin/nestbox; nil: never. With
 	// it set the keeper takes no switch while it reports a trial.
 	TrialEnds func(ipc.KeeperTrial) bool
-	services  map[string]ipc.ServiceProc // each folder's last reported state
-	sups      map[string]*fakeSup
-	specs     map[string]ipc.LaunchSpec
-	disabled  []string
+	services  map[ipc.Service]ipc.ServiceProc // each one's last reported state
+	sups      map[ipc.Service]*fakeSup
+	specs     map[ipc.Service]ipc.LaunchSpec
+	order     []ipc.Service // the specs' services in the order they were given
+	disabled  []ipc.Service
 	holds     []ipc.Hold
-	held      map[string]bool // folders with a hold, as of the last desired state
-	listed    map[string]bool // folders in the last desired state's specs
+	held      map[ipc.Service]bool // services with a hold, as of the last desired state
+	listed    map[ipc.Service]bool // services in the last desired state's specs
 	records   []ipc.Record
 	nextPID   int
 	out       []ipc.Message // replies queued while the lock is held
-	outputs   map[string]*fakeOutput
+	outputs   map[ipc.Service]*fakeOutput
 }
 
-// fakeOutput is one folder's kept output and where its recent runs begin.
+// fakeOutput is one service's kept output and where its recent runs begin.
 type fakeOutput struct {
 	stdout, stderr []byte
 	runs           []ipc.OutputRun
 }
 
-// fakeSup is one folder's supervisor, as the keeper has one: it exists from
-// the folder's first spec for the keeper's lifetime.
+// fakeSup is one service's supervisor, as the keeper has one: it exists from
+// the service's first spec for the keeper's lifetime.
 type fakeSup struct {
-	folder   string
+	svc      ipc.Service
 	spec     *ipc.LaunchSpec
 	held     bool
 	disabled bool
@@ -98,9 +99,9 @@ type fakeSup struct {
 // NewFakeKeeper returns a keeper with nothing running, of version "1.0.0",
 // the harness's default version.
 func NewFakeKeeper(t testing.TB) *FakeKeeper {
-	return &FakeKeeper{T: t, Version: "1.0.0", services: map[string]ipc.ServiceProc{}, sups: map[string]*fakeSup{},
-		specs: map[string]ipc.LaunchSpec{}, held: map[string]bool{}, listed: map[string]bool{}, nextPID: 5000,
-		outputs: map[string]*fakeOutput{}}
+	return &FakeKeeper{T: t, Version: "1.0.0", services: map[ipc.Service]ipc.ServiceProc{}, sups: map[ipc.Service]*fakeSup{},
+		specs: map[ipc.Service]ipc.LaunchSpec{}, held: map[ipc.Service]bool{}, listed: map[ipc.Service]bool{}, nextPID: 5000,
+		outputs: map[ipc.Service]*fakeOutput{}}
 }
 
 // Attach connects the keeper to a new warden (or a test's receiver) and says
@@ -160,15 +161,15 @@ func (k *FakeKeeper) take(m ipc.Message) {
 	ack := func(err error) {
 		r := ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, OK: err == nil}
 		if err != nil {
-			r.Error = err.Error()
+			r.Error, r.Code = err.Error(), logx.CodeOf(err)
 		}
 		k.queue(r)
 	}
-	if k.Refuse != "" && m.Type != ipc.TypeHello {
-		ack(fmt.Errorf("%s", k.Refuse))
-		return
+	r := k.Refusals[m.Type]
+	if k.Refuse != nil && m.Type != ipc.TypeHello {
+		r = k.Refuse
 	}
-	if r := k.Refusals[m.Type]; r != nil {
+	if r != nil {
 		k.queue(ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, Code: r.Code, Error: r.Error})
 		return
 	}
@@ -180,7 +181,7 @@ func (k *FakeKeeper) take(m ipc.Message) {
 		}
 		for _, f := range k.reported() {
 			s := k.services[f]
-			k.queue(ipc.Message{Type: ipc.TypeServiceState, Service: &s})
+			k.queue(ipc.Message{Type: ipc.TypeServiceState, Proc: &s})
 		}
 	case ipc.TypeHealth:
 		if t := k.Trial; t != nil && k.TrialEnds != nil && k.TrialEnds(*t) {
@@ -196,15 +197,15 @@ func (k *FakeKeeper) take(m ipc.Message) {
 		k.setState(m)
 		ack(nil)
 	case ipc.TypeStart, ipc.TypeStop, ipc.TypeRestart, ipc.TypeGetOutput:
-		s := k.sups[m.Folder]
+		s := k.sups[m.Service]
 		if s == nil {
-			ack(fmt.Errorf("unknown folder %s", m.Folder))
+			ack(logx.Code(fmt.Errorf("unknown service: %s %s", m.Kind, m.Name), ipc.CodeUnknownService))
 			return
 		}
 		switch m.Type {
 		case ipc.TypeGetOutput:
-			r := ipc.Message{Type: ipc.TypeOutput, ID: m.ID, CID: m.CID, Folder: m.Folder}
-			if o := k.outputs[m.Folder]; o != nil {
+			r := ipc.Message{Type: ipc.TypeOutput, ID: m.ID, CID: m.CID, Service: m.Service}
+			if o := k.outputs[m.Service]; o != nil {
 				r.Stdout, r.Stderr, r.Runs = slices.Clone(o.stdout), slices.Clone(o.stderr), slices.Clone(o.runs)
 			}
 			k.queue(r)
@@ -234,6 +235,10 @@ func (k *FakeKeeper) take(m ipc.Message) {
 		}
 		ack(nil)
 	default:
+		if !ipc.Known(m.Type) {
+			ack(logx.Code(fmt.Errorf("unknown message type %s", m.Type), ipc.CodeUnknownMessage))
+			return
+		}
 		ack(nil)
 	}
 }
@@ -268,10 +273,9 @@ func (k *FakeKeeper) flush() {
 func (k *FakeKeeper) Hello() {
 	k.mu.Lock()
 	var specs []ipc.LaunchSpec
-	for _, s := range k.specs {
-		specs = append(specs, s)
+	for _, svc := range k.order {
+		specs = append(specs, k.specs[svc])
 	}
-	slices.SortFunc(specs, func(a, b ipc.LaunchSpec) int { return strings.Compare(a.Folder, b.Folder) })
 	var services []ipc.ServiceProc
 	for _, f := range k.reported() {
 		services = append(services, k.services[f])
@@ -288,8 +292,8 @@ func (k *FakeKeeper) Hello() {
 // nothing, until a warden gives it a state.
 func (k *FakeKeeper) StartAgain() {
 	k.mu.Lock()
-	k.services, k.sups = map[string]ipc.ServiceProc{}, map[string]*fakeSup{}
-	k.held, k.listed, k.outputs = map[string]bool{}, map[string]bool{}, map[string]*fakeOutput{}
+	k.services, k.sups = map[ipc.Service]ipc.ServiceProc{}, map[ipc.Service]*fakeSup{}
+	k.held, k.listed, k.outputs = map[ipc.Service]bool{}, map[ipc.Service]bool{}, map[ipc.Service]*fakeOutput{}
 	k.to, k.out = nil, nil
 	k.mu.Unlock()
 }
@@ -305,18 +309,21 @@ func (k *FakeKeeper) Records(recs ...ipc.Record) {
 // Report sends one service's state as given, whatever the keeper's rules say.
 func (k *FakeKeeper) Report(s ipc.ServiceProc) {
 	k.mu.Lock()
-	k.services[s.Folder] = s
-	k.queue(ipc.Message{Type: ipc.TypeServiceState, Service: &s})
+	k.services[s.Service] = s
+	k.queue(ipc.Message{Type: ipc.TypeServiceState, Proc: &s})
 	k.mu.Unlock()
 	k.flush()
 }
 
-// Exit ends the folder's service by itself with code, as a crash or a service
+// Exit ends the folder's service by itself, as ExitOf does.
+func (k *FakeKeeper) Exit(folder string, code int) { k.ExitOf(ipc.Folder(folder), code) }
+
+// ExitOf ends the service svc by itself with code, as a crash or a service
 // that gives up: a held one is then held, a disabled or unlisted one stopped,
 // any other started again at once (the keeper's first restart has no delay).
-func (k *FakeKeeper) Exit(folder string, code int) {
+func (k *FakeKeeper) ExitOf(svc ipc.Service, code int) {
 	k.mu.Lock()
-	if s := k.sups[folder]; s != nil && s.pid != 0 {
+	if s := k.sups[svc]; s != nil && s.pid != 0 {
 		s.pid, s.asked = 0, false
 		k.emit(s, ipc.StateExited, &code)
 		switch {
@@ -335,34 +342,35 @@ func (k *FakeKeeper) Exit(folder string, code int) {
 
 // setState applies a desired state as the keeper does; the lock is held.
 func (k *FakeKeeper) setState(m ipc.Message) {
-	dis := map[string]bool{}
+	dis := map[ipc.Service]bool{}
 	for _, f := range m.Disabled {
 		dis[f] = true
 	}
-	held := map[string]bool{}
+	held := map[ipc.Service]bool{}
 	for _, h := range m.Holds {
-		held[h.Folder] = true
+		held[h.Service] = true
 	}
-	want := map[string]bool{}
-	k.specs = map[string]ipc.LaunchSpec{}
+	want := map[ipc.Service]bool{}
+	k.specs, k.order = map[ipc.Service]ipc.LaunchSpec{}, nil
 	for _, sp := range m.Specs {
 		if sp.SpecID == "" {
 			sp.SpecID = sp.ComputeID()
 		}
-		k.specs[sp.Folder] = sp
-		want[sp.Folder] = true
-		s := k.sups[sp.Folder]
+		k.specs[sp.Service] = sp
+		k.order = append(k.order, sp.Service)
+		want[sp.Service] = true
+		s := k.sups[sp.Service]
 		if s == nil {
-			s = &fakeSup{folder: sp.Folder, held: held[sp.Folder], disabled: dis[sp.Folder], state: ipc.StateStopped}
-			k.sups[sp.Folder] = s
+			s = &fakeSup{svc: sp.Service, held: held[sp.Service], disabled: dis[sp.Service], state: ipc.StateStopped}
+			k.sups[sp.Service] = s
 			k.setSpec(s, &sp)
 			continue
 		}
-		hold, wasHeld := held[sp.Folder], k.held[sp.Folder]
+		hold, wasHeld := held[sp.Service], k.held[sp.Service]
 		if hold && !wasHeld {
 			k.setHeld(s, true) // first, so nothing below starts it
 		}
-		if dis[sp.Folder] {
+		if dis[sp.Service] {
 			k.setDisabled(s, true)
 			k.setSpec(s, &sp)
 		} else {
@@ -373,13 +381,13 @@ func (k *FakeKeeper) setState(m ipc.Message) {
 			k.setHeld(s, false) // last, so it starts with the new spec
 		}
 	}
-	var gone []string
+	var gone []ipc.Service
 	for f := range k.sups {
 		if !want[f] {
 			gone = append(gone, f)
 		}
 	}
-	slices.Sort(gone)
+	slices.SortFunc(gone, ipc.CompareServices)
 	for _, f := range gone {
 		s := k.sups[f]
 		k.setSpec(s, nil)
@@ -393,7 +401,7 @@ func (k *FakeKeeper) setState(m ipc.Message) {
 
 func (s *fakeSup) mayRun() bool { return s.spec != nil && !s.disabled && !s.held }
 
-// setSpec gives the supervisor a spec; nil unlists the folder.
+// setSpec gives the supervisor a spec; nil unlists the service.
 func (k *FakeKeeper) setSpec(s *fakeSup, spec *ipc.LaunchSpec) {
 	old := s.spec
 	s.spec = spec
@@ -443,7 +451,7 @@ func (k *FakeKeeper) setHeld(s *fakeSup, v bool) {
 }
 
 // stopped ends the running service at once; replace says it was stopped to be
-// started again, which a held or disabled folder is not.
+// started again, which a held or disabled one is not.
 func (k *FakeKeeper) stopped(s *fakeSup, replace bool) {
 	if k.Lingers {
 		s.ending, s.replace = true, replace
@@ -471,14 +479,14 @@ func (k *FakeKeeper) stopped(s *fakeSup, replace bool) {
 func (k *FakeKeeper) EndStopped() {
 	k.mu.Lock()
 	k.Lingers = false
-	var folders []string
+	var ending []ipc.Service
 	for f, s := range k.sups {
 		if s.ending {
-			folders = append(folders, f)
+			ending = append(ending, f)
 		}
 	}
-	slices.Sort(folders)
-	for _, f := range folders {
+	slices.SortFunc(ending, ipc.CompareServices)
+	for _, f := range ending {
 		s := k.sups[f]
 		s.ending = false
 		k.stopped(s, s.replace)
@@ -491,7 +499,7 @@ func (k *FakeKeeper) launch(s *fakeSup) {
 	s.asked = false
 	k.nextPID++
 	s.pid = k.nextPID
-	o := k.output(s.folder)
+	o := k.output(s.svc)
 	o.runs = append(o.runs, ipc.OutputRun{PID: s.pid, Stdout: len(o.stdout), Stderr: len(o.stderr)})
 	if len(o.runs) > ipc.OutputRunsKept {
 		o.runs = o.runs[len(o.runs)-ipc.OutputRunsKept:]
@@ -502,33 +510,33 @@ func (k *FakeKeeper) launch(s *fakeSup) {
 // emit reports the supervisor's state, with the exit code of its last run.
 func (k *FakeKeeper) emit(s *fakeSup, state string, code *int) {
 	s.state = state
-	p := ipc.ServiceProc{Folder: s.folder, State: state, PID: s.pid, PGID: s.pid, Restarts: s.total, ExitCode: code,
+	p := ipc.ServiceProc{Service: s.svc, State: state, PID: s.pid, PGID: s.pid, Restarts: s.total, ExitCode: code,
 		Asked: s.asked}
 	if s.spec != nil {
 		p.SpecID = s.spec.SpecID
 	}
-	k.services[s.folder] = p
-	k.queue(ipc.Message{Type: ipc.TypeServiceState, Service: &p})
+	k.services[s.svc] = p
+	k.queue(ipc.Message{Type: ipc.TypeServiceState, Proc: &p})
 }
 
-// reported lists the folders the keeper reports: listed ones and any still
+// reported lists the services the keeper reports: listed ones and any still
 // running; the lock is held.
-func (k *FakeKeeper) reported() []string {
-	var out []string
+func (k *FakeKeeper) reported() []ipc.Service {
+	var out []ipc.Service
 	for f, p := range k.services {
 		if k.listed[f] || p.State == ipc.StateRunning {
 			out = append(out, f)
 		}
 	}
-	slices.Sort(out)
+	slices.SortFunc(out, ipc.CompareServices)
 	return out
 }
 
-func (k *FakeKeeper) output(folder string) *fakeOutput {
-	o := k.outputs[folder]
+func (k *FakeKeeper) output(svc ipc.Service) *fakeOutput {
+	o := k.outputs[svc]
 	if o == nil {
 		o = &fakeOutput{}
-		k.outputs[folder] = o
+		k.outputs[svc] = o
 	}
 	return o
 }
@@ -536,18 +544,26 @@ func (k *FakeKeeper) output(folder string) *fakeOutput {
 // Output adds to what the folder's running service printed, on its standard
 // output and its standard error.
 func (k *FakeKeeper) Output(folder, stdout, stderr string) {
+	k.OutputOf(ipc.Folder(folder), stdout, stderr)
+}
+
+// OutputOf is Output for the service svc.
+func (k *FakeKeeper) OutputOf(svc ipc.Service, stdout, stderr string) {
 	k.mu.Lock()
-	o := k.output(folder)
+	o := k.output(svc)
 	o.stdout = append(o.stdout, stdout...)
 	o.stderr = append(o.stderr, stderr...)
 	k.mu.Unlock()
 }
 
 // PID is the pid of the folder's running service; 0 when none runs.
-func (k *FakeKeeper) PID(folder string) int {
+func (k *FakeKeeper) PID(folder string) int { return k.PIDOf(ipc.Folder(folder)) }
+
+// PIDOf is PID for the service svc.
+func (k *FakeKeeper) PIDOf(svc ipc.Service) int {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if s := k.sups[folder]; s != nil {
+	if s := k.sups[svc]; s != nil {
 		return s.pid
 	}
 	return 0
@@ -575,7 +591,7 @@ func (k *FakeKeeper) Last(typ string) (ipc.Message, bool) {
 	return s[len(s)-1], true
 }
 
-// Services lists each folder's service as last reported, by folder.
+// Services lists each service as last reported, by kind and name.
 func (k *FakeKeeper) Services() []ipc.ServiceProc {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -583,15 +599,15 @@ func (k *FakeKeeper) Services() []ipc.ServiceProc {
 	for _, s := range k.services {
 		out = append(out, s)
 	}
-	slices.SortFunc(out, func(a, b ipc.ServiceProc) int { return strings.Compare(a.Folder, b.Folder) })
+	slices.SortFunc(out, func(a, b ipc.ServiceProc) int { return ipc.CompareServices(a.Service, b.Service) })
 	return out
 }
 
 // State is the desired state the keeper keeps.
-func (k *FakeKeeper) State() (specs map[string]ipc.LaunchSpec, disabled []string, holds []ipc.Hold) {
+func (k *FakeKeeper) State() (specs map[ipc.Service]ipc.LaunchSpec, disabled []ipc.Service, holds []ipc.Hold) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	specs = map[string]ipc.LaunchSpec{}
+	specs = map[ipc.Service]ipc.LaunchSpec{}
 	for f, s := range k.specs {
 		specs[f] = s
 	}

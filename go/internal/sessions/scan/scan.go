@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/sessions/files"
@@ -81,13 +82,13 @@ type Out struct {
 // service's debug log names none: beside the service's debug log (up to
 // 2.1.328) and under the home's .claude/child-logs (from 2.1.332).
 func places(lay layout.Layout, folder, id string) []string {
-	return []string{filepath.Join(lay.NestLogs(folder), files.TranscriptName(id)),
-		filepath.Join(lay.ClaudeChildLogs(), files.TranscriptName(id))}
+	return []string{filepath.Join(lay.NestLogs(folder), claudetext.CopyName(id)),
+		filepath.Join(lay.ClaudeChildLogs(), claudetext.CopyName(id))}
 }
 
 // sessionDebugLog is a session's own debug log, beside the service's.
 func sessionDebugLog(lay layout.Layout, folder, id string) string {
-	return filepath.Join(lay.NestLogs(folder), "debug-"+id+".log")
+	return filepath.Join(lay.NestLogs(folder), claudetext.SessionLogName(id))
 }
 
 // Run finds the Claude Code processes whose parent is a running service

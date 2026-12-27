@@ -15,7 +15,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +28,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 )
 
 // Row is what the calls of one hour, organisation and model used, in tokens.
@@ -49,9 +49,6 @@ type Row struct {
 // does not read, or one without a readable time. A count
 // that left it out would look whole, so there is none.
 var ErrForm = errors.New("a transcript has a form that is not known")
-
-// synthetic is the model of an answer Claude Code wrote itself.
-const synthetic = "<synthetic>"
 
 // Count counts the calls made from the hour from up to to, from the
 // transcripts under projects, the folder of that name in a config folder. A
@@ -231,37 +228,6 @@ func (f *file) forget(before time.Time) {
 	f.bad = slices.DeleteFunc(f.bad, func(b badLine) bool { return !b.at.IsZero() && b.at.Before(before) })
 }
 
-// line is what is read of a transcript's line. A pointer tells a figure that
-// is not there from a zero.
-type line struct {
-	Type         string `json:"type"`
-	SessionID    string `json:"sessionId"`
-	Organization string `json:"organizationUuid"`
-	Timestamp    string `json:"timestamp"`
-	Message      struct {
-		ID    string `json:"id"`
-		Model string `json:"model"`
-		Usage struct {
-			Input  *int64 `json:"input_tokens"`
-			Output *int64 `json:"output_tokens"`
-			Read   *int64 `json:"cache_read_input_tokens"`
-			Write  *int64 `json:"cache_creation_input_tokens"`
-			// Writes parts Write by how long the cache keeps it.
-			Writes struct {
-				Hour int64 `json:"ephemeral_1h_input_tokens"`
-			} `json:"cache_creation"`
-			// Only the cost needs these: in another form they fail no count.
-			Speed any             `json:"speed"`
-			Tools json.RawMessage `json:"server_tool_use"`
-		} `json:"usage"`
-	} `json:"message"`
-}
-
-const (
-	typeAnswer = "assistant"
-	typeOwner  = "session-owner"
-)
-
 // bring reads what was written to a transcript since f was read, or all of it
 // when f is nil, has forgotten what the period from from needs, or the
 // transcript was written anew.
@@ -287,9 +253,7 @@ func (r *Reader) bring(ctx context.Context, path string, f *file, from time.Time
 	err = r.lines(ctx, src, func(b []byte) {
 		f.offset += int64(len(b))
 		f.tail = append(f.tail[:0:0], b[max(len(b)-tailMax, 0):]...)
-		if l, bad, ok := parse(b); ok {
-			f.take(l, bad)
-		}
+		f.take(claudetext.ParseCountLine(b))
 	})
 	if err != nil {
 		return nil, err
@@ -328,70 +292,27 @@ func (r *Reader) lines(ctx context.Context, src io.Reader, take func([]byte)) er
 	}
 }
 
-// parse reads a line that may be an answer or say whose a session is; bad
-// says a field of it has another type than is known.
-func parse(b []byte) (l line, bad error, ok bool) {
-	if !bytes.Contains(b, []byte(typeAnswer)) && !bytes.Contains(b, []byte(typeOwner)) {
-		return l, nil, false
-	}
-	err := json.Unmarshal(b, &l)
-	var form *json.UnmarshalTypeError
-	if err != nil && !errors.As(err, &form) {
-		return l, nil, false // not a whole record
-	}
-	return l, err, true
-}
-
-// take keeps one line.
-func (f *file) take(l line, bad error) {
-	switch l.Type {
-	case typeOwner:
-		f.owners[l.SessionID] = claudecli.HashID(l.Organization)
-		return
-	case typeAnswer:
-	default:
-		return
-	}
-	u := l.Message.Usage
-	at, err := time.Parse(time.RFC3339Nano, l.Timestamp)
-	if l.Message.Model == synthetic {
-		if err == nil {
-			f.own = append(f.own, at)
+// take keeps what a line says.
+func (f *file) take(said any) {
+	switch l := said.(type) {
+	case claudetext.SessionOwner:
+		f.owners[l.Session] = claudecli.HashID(l.Organization)
+	case claudetext.OwnAnswer:
+		if !l.At.IsZero() {
+			f.own = append(f.own, l.At)
 		}
-		return
-	}
-	switch {
-	case bad != nil:
-		err = fmt.Errorf("%w: %v", ErrForm, bad)
-	case err != nil:
-		at, err = time.Time{}, fmt.Errorf("%w: an answer without a time", ErrForm)
-	case l.Message.ID == "" || l.SessionID == "" || l.Message.Model == "":
-		err = fmt.Errorf("%w: an answer without its id, session or model", ErrForm)
-	case u.Input == nil || u.Output == nil || u.Read == nil || u.Write == nil:
-		err = fmt.Errorf("%w: an answer without a figure", ErrForm)
-	}
-	if err != nil {
-		f.bad = append(f.bad, badLine{at, err})
-		return
-	}
-	hour := min(u.Writes.Hour, *u.Write)
-	now := call{first: at, last: at, session: l.SessionID, model: l.Message.Model,
-		used: Row{Input: *u.Input, Output: *u.Output, CacheRead: *u.Read, CacheWrite1h: hour, CacheWrite5m: *u.Write - hour}}
-	now.speed, _ = u.Speed.(string)
-	if len(u.Tools) > 0 {
-		var tools struct {
-			Searches int64 `json:"web_search_requests"`
+	case claudetext.UnknownAnswer:
+		f.bad = append(f.bad, badLine{l.At, fmt.Errorf("%w: %s", ErrForm, l.Why)})
+	case claudetext.Call:
+		now := call{first: l.At, last: l.At, session: l.Session, model: l.Model, speed: l.Speed, searches: l.Searches,
+			used: Row{Input: l.Input, Output: l.Output, CacheRead: l.CacheRead,
+				CacheWrite1h: l.CacheWrite1h, CacheWrite5m: l.CacheWrite - l.CacheWrite1h}}
+		if k := f.calls[l.ID]; k != nil {
+			k.add(now)
+			return
 		}
-		if json.Unmarshal(u.Tools, &tools) != nil {
-			now.speed = ""
-		}
-		now.searches = tools.Searches
+		f.calls[l.ID] = &now
 	}
-	if k := f.calls[l.Message.ID]; k != nil {
-		k.add(now)
-		return
-	}
-	f.calls[l.Message.ID] = &now
 }
 
 // owner is the hash of the organisation a session is of, from its own
@@ -414,7 +335,7 @@ func (r *Reader) owner(ctx context.Context, session, path string) (string, error
 	defer src.Close()
 	org := ""
 	err = r.lines(ctx, src, func(b []byte) {
-		if l, _, ok := parse(b); ok && l.Type == typeOwner && l.SessionID == session {
+		if l, ok := claudetext.ParseCountLine(b).(claudetext.SessionOwner); ok && l.Session == session {
 			org = claudecli.HashID(l.Organization)
 		}
 	})

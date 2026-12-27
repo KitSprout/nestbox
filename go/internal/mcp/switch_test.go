@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"errors"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -51,6 +53,19 @@ func TestAToolSaysThatNestboxIsBeingUpdated(t *testing.T) {
 	fakeWarden(t, lay, func(api.Request) (api.Response, bool) { return api.Response{}, false })
 	if text, _ := said(); !strings.Contains(text, "not certain") || !strings.Contains(text, "nestbox is updating to 0.5.0") {
 		t.Errorf("cut off: %q", text)
+	}
+}
+
+func TestAToolNamesTheFolderThatIsAway(t *testing.T) {
+	t.Parallel()
+	lay := coretest.TempLayout(t)
+	if err := errors.Join(os.MkdirAll(lay.Data, 0o700), os.Symlink("/nowhere/logs", lay.Logs())); err != nil {
+		t.Fatal(err)
+	}
+	r := runMCP(t, lay, RoleFolder, callLine(1, "get_it", `{}`))
+	text := r.byID(t, 1)["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if want := "The nestbox warden is not running, so this request was not sent: " + lay.Logs() + " is a link to /nowhere/logs, which is not there."; !strings.HasPrefix(text, want) {
+		t.Errorf("%q", text)
 	}
 }
 

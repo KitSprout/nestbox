@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/textfmt"
 	"nestbox/internal/versions/claudever"
 )
 
@@ -86,7 +87,7 @@ func (s *switching) backup(ctx context.Context, j *switchlog.Journal) error {
 	for _, p := range paths {
 		b, err := os.ReadFile(s.place(p))
 		if errors.Is(err, fs.ErrPermission) {
-			return fmt.Errorf("%s may not be read by your account; allow it (chmod u+r '%s'), then %s", s.place(p), s.place(p), startAgain)
+			return fmt.Errorf("%s may not be read by your account; allow it (chmod u+r %s), then %s", s.place(p), textfmt.ShellQuoted(s.place(p)), startAgain)
 		}
 		if err != nil {
 			return err
@@ -216,7 +217,7 @@ func (s *switching) clearCutWrites() error {
 		return err
 	}
 	for _, p := range patterns {
-		more, err := filepath.Glob(s.place(p))
+		more, err := fsx.Match(s.lay.Data, p)
 		if err != nil {
 			return err
 		}
@@ -331,7 +332,7 @@ func (s *switching) dataFiles() ([]string, error) {
 // matching are the files, by their paths, that a pattern names, in order; a
 // link counts as the file it points to.
 func (s *switching) matching(pattern string) ([]string, error) {
-	at, err := filepath.Glob(s.place(pattern))
+	at, err := fsx.Match(s.lay.Data, pattern)
 	var out []string
 	for _, a := range at {
 		if fi, err := os.Stat(a); err != nil || !fi.Mode().IsRegular() {

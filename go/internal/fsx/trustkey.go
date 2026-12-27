@@ -35,7 +35,8 @@ func RealPath(p string) (string, error) {
 }
 
 // onDiskCase replaces each component of an existing path by the spelling its
-// folder lists it under.
+// folder lists it under: in another letter case, or with a letter's accent written
+// in the other way, which the system alone knows for the same name.
 func onDiskCase(p string) string {
 	vol := filepath.VolumeName(p)
 	rest := strings.TrimPrefix(p, vol)
@@ -44,15 +45,23 @@ func onDiskCase(p string) string {
 		if part == "" {
 			continue
 		}
-		name := part
+		name, listed := part, false
 		if entries, err := os.ReadDir(out); err == nil {
 			for _, e := range entries {
 				if e.Name() == part {
-					name = part
+					name, listed = part, true
 					break
 				}
 				if strings.EqualFold(e.Name(), part) {
-					name = e.Name()
+					name, listed = e.Name(), true
+				}
+			}
+			if at, err := os.Stat(filepath.Join(out, part)); err == nil && !listed {
+				for _, e := range entries {
+					if fi, err := e.Info(); err == nil && e.IsDir() && os.SameFile(at, fi) {
+						name = e.Name()
+						break
+					}
 				}
 			}
 		}

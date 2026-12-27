@@ -38,7 +38,7 @@ func TestTimerScale(t *testing.T) {
 	// The stop grace: a ignores SIGINT, so a graceful restart kills it only
 	// then.
 	eventually(t, "a's trap", func() bool { _, err := os.Stat(trapped); return err == nil })
-	h.send(ipc.Message{Type: ipc.TypeRestart, ID: "2", Folder: "a", Mode: ipc.StopGraceful})
+	h.send(ipc.Message{Type: ipc.TypeRestart, ID: "2", Service: ipc.Folder("a"), Mode: ipc.StopGraceful})
 	h.clk.BlockUntil(1) // the stop grace timer
 	h.clk.Advance(15*time.Second - time.Millisecond)
 	h.stillWaiting(1, "the stop grace 1 ms before the scaled 15 s")
@@ -50,7 +50,7 @@ func TestTimerScale(t *testing.T) {
 	if alive(old) {
 		t.Fatal("still alive after the scaled stop grace")
 	}
-	if r := h.request(ipc.Message{Type: ipc.TypeStop, ID: "3", Folder: "a", Mode: ipc.StopNow}); !r.OK {
+	if r := h.request(ipc.Message{Type: ipc.TypeStop, ID: "3", Service: ipc.Folder("a"), Mode: ipc.StopNow}); !r.OK {
 		t.Fatalf("stop now refused: %s", r.Error)
 	}
 	h.waitState("a", ipc.StateStopped)

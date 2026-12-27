@@ -75,7 +75,7 @@ func TestABadVersionAskedForDuringARenewalIsStillTriedOnceMoreAfterLaterChecks(t
 func TestAWardenTheKeeperHasOnItsBadListIsRecordedBad(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n"})
-	e.Keeper.Refuse = "version 1.1.0 is on the keeper's bad list"
+	e.Keeper.Refuse = &ipc.Message{Code: ipc.CodeBadVersion, Error: "version 1.1.0 failed before"}
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.Advance(2 * time.Hour)
 	if v := e.m.vers["1.1.0"]; v == nil || v.State != stateBad {

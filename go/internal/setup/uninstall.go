@@ -12,7 +12,6 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/fsx"
-	"nestbox/internal/ipc"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/oldrecords"
 	"nestbox/internal/setup/purging"
@@ -20,6 +19,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/textfmt"
 )
 
 // ErrNoTerminal: a step that asks something runs only in a real terminal.
@@ -206,8 +206,7 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 		return nil, unreadForNow(err)
 	}
 	st.during = err != nil && st.removal.Purge || err == nil && j.Begun()
-	copies, _ := filepath.Glob(filepath.Join(cfg.Layout.DBBackups(), "*.db"))
-	if st.during && (look || st.removal.Purge) || len(copies) == 0 && !fileExists(cfg.Layout.DB()) || st.removal.Purge && purging.Linked(cfg.Layout) {
+	if st.during && (look || st.removal.Purge) || store.NothingLeft(cfg.Layout) || st.removal.Purge && (purging.Linked(cfg.Layout) || store.CopiesUnread(cfg.Layout) != nil) {
 		set := ""
 		if j != nil {
 			set = j.Set
@@ -247,7 +246,7 @@ func (st *state) typed() string {
 	if fsx.ShortcutState(lay.Shortcut(), lay.Bin()) == fsx.ShortcutOurs || !fileExists(lay.Bin()) {
 		return "nestbox"
 	}
-	return strings.ReplaceAll(st.tilde(lay.Bin()), " ", `\ `)
+	return textfmt.ShellPath(st.tilde(lay.Bin()))
 }
 
 // toFinish says how an uninstall that did not finish is finished.
@@ -515,7 +514,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			if st.rec.db != nil {
 				st.rec.db.Close()
 			}
-			return purging.Contents(lay)
+			return cfg.contents(lay)
 		})
 		link()
 		last(text, func(context.Context) error {
@@ -545,8 +544,8 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 	services := len(cfg.Listed) + 1
 	if st.during {
 		folders := 0
-		for key := range st.keeperProcs().Services {
-			if _, ext := ipc.ExtensionOf(key); !ext {
+		for svc := range st.keeperProcs().Services {
+			if _, ok := svc.Folder(); ok {
 				folders++
 			}
 		}
@@ -559,9 +558,11 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 }
 
 // openConfirmed opens the records for what was confirmed. Where a link of the data
-// location is not what a purge said of it, nothing is opened: the error names it.
+// location is not what a purge said of it, one that a folder without rights hid too,
+// nothing is opened: the error names it.
 func (st *state) openConfirmed(plan uninstallPlan) (done func(), err error) {
 	if st.removal.Purge {
+		purging.Allow(st.cfg.Layout)
 		if err := purging.Changed(plan.places, purging.Places(st.cfg.Layout), st.cfg.Layout.Home); err != nil {
 			return nil, fmt.Errorf("uninstall did not finish: %w, so nothing was deleted; %s", err, st.toFinish(""))
 		}
