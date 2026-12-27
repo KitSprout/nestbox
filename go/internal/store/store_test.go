@@ -871,3 +871,112 @@ func TestSettingsFilesAloneMarkNoEarlierStartWhenTheyMayPrecedeTheDatabase(t *te
 		t.Errorf("a first start with a prepared settings file: %+v", rec)
 	}
 }
+
+// linkedAway moves the database, which must not be open, to a folder elsewhere
+// and leaves a link to it, whose target it returns.
+func (e *env) linkedAway(t *testing.T) string {
+	t.Helper()
+	to := filepath.Join(t.TempDir(), "elsewhere.db")
+	if err := errors.Join(os.Rename(e.lay.DB(), to), os.Symlink(to, e.lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	return to
+}
+
+// Where the database is a link, SQLite keeps its files beside the one it leads
+// to: a damaged one is set aside there with them, the link stays, and a log that
+// was left there does not join the copy that takes the place.
+func TestADatabaseThatIsALinkIsRestoredWhereItLeads(t *testing.T) {
+	t.Parallel()
+	for name, damaged := range map[string]bool{"damaged": true, "missing": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			d := e.open(t, 1, "0.9.1")
+			if err := d.Migrate(items); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, d, "INSERT INTO items_list (name) VALUES ('backed up')")
+			if err := d.BackupIfDue(); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, d, "INSERT INTO items_list (name) VALUES ('only in the log')")
+			log, err := os.ReadFile(e.lay.DB() + "-wal")
+			if err != nil || len(log) == 0 {
+				t.Fatalf("write-ahead log: %d bytes, %v", len(log), err)
+			}
+			d.Close()
+			to := e.linkedAway(t)
+			if err := errors.Join(os.Remove(to), os.WriteFile(to+"-wal", log, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			if damaged {
+				garbage(t, to)
+			}
+			r := e.open(t, 1, "0.9.1")
+			if rec := r.Recovery(); rec.Kind != store.Restored {
+				t.Fatalf("recovery %+v", rec)
+			}
+			if got := query(t, r, "SELECT name FROM items_list"); !slices.Equal(got, []string{"backed up"}) {
+				t.Errorf("rows %v: a stale log joined the restored copy", got)
+			}
+			if now, err := os.Readlink(e.lay.DB()); err != nil || now != to {
+				t.Errorf("the link: %q, %v", now, err)
+			}
+			if damaged {
+				if b, err := os.ReadFile(to + ".corrupt-20261212-080000-wal"); err != nil || !bytes.Equal(b, log) {
+					t.Errorf("the log of the damaged one was not kept with it: %d bytes, %v", len(b), err)
+				}
+			}
+		})
+	}
+}
+
+func TestAFolderInThePlaceOfTheDatabaseIsNamed(t *testing.T) {
+	t.Parallel()
+	for _, linked := range []bool{false, true} {
+		e := newEnv(t)
+		e.open(t, 1, "0.9.1").Close()
+		folder, want := t.TempDir(), e.lay.DB()+" is a folder, where nestbox keeps the database's file; move it away"
+		err := os.Remove(e.lay.DB())
+		if linked {
+			want = e.lay.DB() + " is a link to the folder " + folder
+			err = errors.Join(err, os.Symlink(folder, e.lay.DB()))
+		} else {
+			err = errors.Join(err, os.Mkdir(e.lay.DB(), 0o700))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Open(e.lay, e.opts(1, "0.9.1")); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("linked %v: %v", linked, err)
+		}
+	}
+}
+
+// Only uninstall opens a database whose folder of copies cannot be used, and not a
+// damaged one, whose copy may lie there.
+func TestADatabaseWithoutTheFolderOfItsCopies(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.open(t, 1, "0.9.1").Close()
+	away := filepath.Join(t.TempDir(), "away")
+	if err := errors.Join(os.RemoveAll(e.lay.DBBackups()), os.Symlink(away, e.lay.DBBackups())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Open(e.lay, e.opts(1, "0.9.1")); err == nil {
+		t.Error("it is opened for work")
+	}
+	o := e.opts(1, "0.9.1")
+	o.AcceptOlder = true
+	d, err := store.Open(e.lay, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	garbage(t, e.lay.DB())
+	was := file(t, e.lay.DB())
+	if _, err := store.Open(e.lay, o); err == nil || !strings.Contains(err.Error(), e.lay.DBBackups()) || !bytes.Equal(file(t, e.lay.DB()), was) {
+		t.Errorf("a damaged one: %v", err)
+	}
+}

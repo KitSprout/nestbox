@@ -12,10 +12,9 @@ type ClaudeWanted struct {
 	// Begin is called once, in the loop, right before the first service is
 	// switched for it; nothing has stopped until then.
 	Begin func()
-	// Waits is called, in the loop, with what the version's way to every
-	// service waits for where that needs a person; nil: nobody is told.
-	Waits func(why string)
 	// Done is called once, in the loop: with "" when services are started with
-	// such a version, or with why there is none.
+	// such a version, or with why there is none for now: a version that failed,
+	// a switched folder that is held for another cause than the version, or a
+	// network that stays down. What was begun goes on by itself then.
 	Done func(why string)
 }

@@ -214,7 +214,7 @@ func readCopy(p string) (rows map[string]schemaRow, ok bool) {
 	if fi, err := os.Stat(p); err != nil || fi.Size() == 0 { // SQLite takes an empty file for a database
 		return nil, false
 	}
-	s, err := openSQL("file:" + p + "?mode=ro&immutable=1")
+	s, err := openSQL(p, "mode=ro&immutable=1")
 	if err != nil {
 		return nil, false
 	}
@@ -327,4 +327,25 @@ func pruneCorrupt(path string) {
 		}
 		stamps = stamps[1:]
 	}
+}
+
+// CutWrites are the files that writes of the database at path left which were
+// cut (fsx.WriteFile). They lie where it does, also where path is a link.
+func CutWrites(path string) ([]string, error) {
+	at, err := fsx.Resolve(path)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(filepath.Dir(at))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		n, ok := strings.CutPrefix(e.Name(), "."+filepath.Base(at)+".tmp-")
+		if ok && n != "" && strings.Trim(n, "0123456789") == "" && e.Type().IsRegular() {
+			out = append(out, filepath.Join(filepath.Dir(at), e.Name()))
+		}
+	}
+	return out, nil
 }
