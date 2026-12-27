@@ -762,7 +762,8 @@ func (m *Module) effect(e rollout.Effect) {
 // activate makes a version the one in use; the one before stays as the
 // previous usable version.
 func (m *Module) activate(v string) {
-	if belowMinimum(m.active) {
+	wasBelow := belowMinimum(m.active)
+	if wasBelow {
 		m.c.Resolve(codeUnavailable, "", "")
 	}
 	if m.active != "" && m.active != v {
@@ -774,6 +775,9 @@ func (m *Module) activate(v string) {
 	m.setVersion(v, rollout.StateActive, "")
 	m.saveState()
 	m.keepLinks()
+	if wasBelow {
+		m.scheduleCheck() // at the usual interval again
+	}
 }
 
 // applied records a switch or return carried out once its folder was idle.

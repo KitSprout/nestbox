@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
@@ -58,6 +59,8 @@ type world struct {
 	// list, when set, makes the world the folder list (so a test can remove
 	// a folder) instead of the harness.
 	list []string
+	// checked is when a warden before this one last checked, finding nothing.
+	checked time.Time
 	// late has the verdict on a service follow its state only after the module
 	// under test has seen that state, as the online module's does.
 	late bool
@@ -132,6 +135,12 @@ func (w *world) Start(c core.Core) error {
 			}
 			if _, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps VALUES (?, ?, 0)`, sysservice.ClaudeRow,
 				`{"version":"`+iv+`","sha256":"`+sum(content(iv))+`","channel":"latest"}`); err != nil {
+				return err
+			}
+		}
+		if !w.checked.IsZero() {
+			if _, err := tx.Exec(`INSERT INTO claudever_state (id, channel, active, last_check_at, last_success_at, last_outcome, last_found)
+				VALUES (1, 'latest', ?, ?, ?, 'up_to_date', ?)`, w.installV, millis(w.checked), millis(w.checked), w.installV); err != nil {
 				return err
 			}
 		}

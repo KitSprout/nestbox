@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -277,5 +278,77 @@ func TestTheHoldOfTheMinimumIsNoVerdictOnTheVersionThatEndsIt(t *testing.T) {
 	}
 	if s, n := e.versionState(newV), len(e.EventsOf("version_rolled_back")); s != "active" || n != 0 {
 		t.Errorf("the version is %q, %d rollbacks", s, n)
+	}
+}
+
+// checkedBefore is a host on the version inUse whose last check was a minute
+// before the warden's start and found nothing newer.
+func checkedBefore(t *testing.T, inUse, lines string) *env {
+	t.Helper()
+	return newEnv(t, setup{before: func(l layout.Layout) { plant(t, l, inUse, content(inUse)) }, world: func(w *world) {
+		w.installV, w.update = inUse, lines
+		w.checked = coretest.Start.Add(-time.Minute)
+	}})
+}
+
+// No service runs meanwhile, so a newer version is looked for at the warden's
+// start and every hour, however long the interval is, until one is taken.
+func TestBelowTheMinimumTheWardenChecksAtItsStartAndThenEveryHour(t *testing.T) {
+	t.Parallel()
+	const day = "check_interval = \"24h\"\n"
+	e := checkedBefore(t, "2.1.338", day)
+	hits := func() int { return e.site.Hits("/latest") }
+	want := func(when string, n int) {
+		t.Helper()
+		if hits() != n {
+			t.Fatalf("%s: %d checks, want %d", when, hits(), n)
+		}
+	}
+	want("at the start", 1) // the site names no version yet: the check failed
+	e.Advance(time.Hour - time.Second)
+	want("just before an hour", 1)
+	e.Advance(time.Second)
+	want("after an hour", 2)
+	e.publish("2.1.338")
+	e.Advance(time.Hour)
+	want("after a failed check", 3)
+	e.publish(newV)
+	e.Advance(time.Hour)
+	want("after a check that found nothing newer", 4)
+	e.Advance(2 * api.OnlineWait)
+	if e.versionState(newV) != "active" || len(e.W.Holds("a")) != 0 {
+		t.Fatalf("the version is %q, a's holds %+v", e.versionState(newV), e.W.Holds("a"))
+	}
+	e.Advance(23 * time.Hour)
+	want("once one is taken", 4)
+	e.Advance(time.Hour)
+	want("a day after the last one", 5)
+}
+
+func TestNothingIsLookedForAtOnceInOffModeOrAtTheMinimum(t *testing.T) {
+	t.Parallel()
+	const day = "check_interval = \"24h\"\n"
+	for what, e := range map[string]*env{"off mode": checkedBefore(t, "2.1.338", day+"claude = \"off\"\n"), "at the minimum": checkedBefore(t, "2.1.339", day)} {
+		e.Advance(22 * time.Hour)
+		if n := e.site.Hits("/latest"); n != 0 {
+			t.Errorf("%s: %d checks", what, n)
+		}
+	}
+}
+
+// A floor of the user's holds there too: nothing below it is taken.
+func TestBelowTheMinimumTheUsersOwnFloorHolds(t *testing.T) {
+	t.Parallel()
+	e := checkedBefore(t, "2.1.338", fast)
+	userSettings(t, e.Layout, `{"minimumVersion": "2.1.352"}`)
+	e.publish(newV)
+	e.Advance(time.Hour)
+	if e.versionState(newV) != "none" || e.exeOf("a") != "" {
+		t.Fatalf("a version below the user's floor was taken: %q", e.versionState(newV))
+	}
+	e.publish("2.1.352")
+	e.Advance(time.Hour)
+	if e.exeOf("a") != e.Layout.ClaudeExe("2.1.352") {
+		t.Fatalf("a %q", e.exeOf("a"))
 	}
 }
