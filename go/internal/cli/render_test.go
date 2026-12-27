@@ -9,6 +9,7 @@ import (
 )
 
 func TestAPendingChangeShowsWhenItExpiresAndARevertedOneByWhichChange(t *testing.T) {
+	t.Parallel()
 	var b bytes.Buffer
 	out := textfmt.New(&b, textfmt.Plain, 0)
 	err := renderRecord([]byte(`{"id":"chg-A","state":"pending","description":"Change chg-A\n","expires_at":"2026-12-17T12:57:00Z"}`), out, time.UTC)
@@ -24,6 +25,7 @@ func TestAPendingChangeShowsWhenItExpiresAndARevertedOneByWhichChange(t *testing
 }
 
 func TestUpdateRunAnswersInOneLineAndNamesWhereTheOutcomeShows(t *testing.T) {
+	t.Parallel()
 	var out, hints bytes.Buffer
 	o := textfmt.New(&out, textfmt.Plain, 0)
 	o.SetHints(textfmt.New(&hints, textfmt.Plain, 0))
@@ -36,6 +38,7 @@ func TestUpdateRunAnswersInOneLineAndNamesWhereTheOutcomeShows(t *testing.T) {
 }
 
 func TestUpdateIsATableOfTheProgramsWithTheSentenceOfAPartWithoutARow(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	err := renderUpdate([]byte(`{"parts":[`+
 		`{"text":"x","row":{"program":"Claude Code","version":"2.1.330","channel":"latest","mode":"auto","last_check":"2026-12-16T13:59:00Z","state":"switching to 2.1.348, one folder first"}},`+

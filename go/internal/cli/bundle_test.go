@@ -65,6 +65,7 @@ func (w *logWorld) bundle(args ...string) (result, map[string]string) {
 }
 
 func TestBundleHoldsLogsStatusVersionsSettingsAndTheKeeperState(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	w.seed()
 	for path, text := range map[string]string{
@@ -108,6 +109,7 @@ func keysOf(m map[string]string) []string {
 }
 
 func TestBundleKeepsTheEndOfALongLogFromALineStart(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	var recs []logx.Record
 	for i := 0; i < 12000; i++ {
@@ -123,6 +125,7 @@ func TestBundleKeepsTheEndOfALongLogFromALineStart(t *testing.T) {
 }
 
 func TestBundleIncludesTheEventsFromTheDatabaseWithoutTheWarden(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	db, err := store.Open(w.lay, store.Options{Reader: 1, Version: "1.2.3", Clock: w.clk})
 	if err != nil {
@@ -147,6 +150,7 @@ func TestBundleIncludesTheEventsFromTheDatabaseWithoutTheWarden(t *testing.T) {
 }
 
 func TestBundleWithNoDataStillWritesAnArchiveAndSaysWhatIsLeftOut(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	res, files := w.bundle()
 	if res.code != 0 || files == nil {
@@ -162,6 +166,7 @@ func TestBundleWithNoDataStillWritesAnArchiveAndSaysWhatIsLeftOut(t *testing.T) 
 // shell, tokens included: the bundle keeps the variable names and masks every
 // value, and leaves the rest of the state as it is.
 func TestBundleMasksTheServicesEnvironmentInTheKeeperState(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	w.seed()
 	state := `{"desired":{"specs":[{"folder":"web","exe":"/x/claude","env":["GITHUB_TOKEN=ghp_secret","PATH=/usr/bin:/bin","EMPTY="]}]},"services":{}}`
@@ -181,6 +186,7 @@ func TestBundleMasksTheServicesEnvironmentInTheKeeperState(t *testing.T) {
 }
 
 func TestASecondBundleInTheSameSecondIsWrittenBesideTheFirstNotOverIt(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	w.seed()
 	dir := t.TempDir()
@@ -206,6 +212,7 @@ func TestASecondBundleInTheSameSecondIsWrittenBesideTheFirstNotOverIt(t *testing
 // A settings file that is absent is normal (its defaults apply): the archive's
 // notes say so, and the text prints no "Left out" line for it.
 func TestAnAbsentSettingsFileIsNoLeftOutLine(t *testing.T) {
+	t.Parallel()
 	w := newLogWorld(t)
 	res, files := w.bundle()
 	if res.code != 0 || files == nil {

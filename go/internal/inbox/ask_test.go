@@ -74,6 +74,7 @@ func (w *world) turnEnds(folder, session string) {
 }
 
 func TestASilentUserIsAskedAndTheAnswerBringsTheMessagesIn(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	first := w.mustSend("w1", "notes", "the build is red")
 	if len(w.lines) != 1 || !regexp.MustCompile(`^n1 nestbox: 1 message waits for this session; question \w+\. Without`).MatchString(w.lines[0]) {
@@ -100,6 +101,7 @@ func TestASilentUserIsAskedAndTheAnswerBringsTheMessagesIn(t *testing.T) {
 }
 
 func TestAnyAnswerButBringItInBringsNothingIn(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	id := w.mustSend("w1", "notes", "the build is red")
 	w.lineTaken("notes", "n1")
@@ -112,6 +114,7 @@ func TestAnyAnswerButBringItInBringsNothingIn(t *testing.T) {
 }
 
 func TestLaterIsNotAskedAgainAndTheNextTurnBringsItIn(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	id := w.mustSend("w1", "notes", "the build is red")
 	w.lineTaken("notes", "n1")
@@ -141,6 +144,7 @@ func TestLaterIsNotAskedAgainAndTheNextTurnBringsItIn(t *testing.T) {
 }
 
 func TestAnEmptyPromptOfTheUsersOwnBringsTheMessagesIn(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.mustSend("w1", "notes", "the build is red")
 	w.lineTaken("notes", "n1")
@@ -154,6 +158,7 @@ func TestAnEmptyPromptOfTheUsersOwnBringsTheMessagesIn(t *testing.T) {
 }
 
 func TestNothingIsAskedWithTheSettingOffOrWhereSendersOnlyAreShown(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, "defaults.subscribe = [\"messages\"]\n")
 	w.mustSend("w1", "notes", "x")
 	w.h.Advance(14 * time.Hour)
@@ -170,6 +175,7 @@ func TestNothingIsAskedWithTheSettingOffOrWhereSendersOnlyAreShown(t *testing.T)
 }
 
 func TestALineThatComesTooLateAsksNothing(t *testing.T) {
+	t.Parallel()
 	for name, meanwhile := range map[string]func(*world, string){
 		"the user has spoken":   func(w *world, _ string) { w.said("n1", 0) },
 		"the message was taken": func(w *world, id string) { w.mark(id, "done") },
@@ -195,6 +201,7 @@ func TestALineThatComesTooLateAsksNothing(t *testing.T) {
 }
 
 func TestALineNotTakenOrNotWrittenIsTriedAgain(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.deaf = true
 	w.mustSend("w1", "notes", "x")
@@ -225,6 +232,7 @@ func TestALineNotTakenOrNotWrittenIsTriedAgain(t *testing.T) {
 }
 
 func TestABusySessionIsAskedOnceItIsIdle(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.status["n1"] = "busy"
 	w.mustSend("w1", "notes", "x")
@@ -240,6 +248,7 @@ func TestABusySessionIsAskedOnceItIsIdle(t *testing.T) {
 }
 
 func TestARestartOfTheWardenKeepsTheQuestion(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.mustSend("w1", "notes", "the build is red")
 	restart := func() {
@@ -265,6 +274,7 @@ func TestARestartOfTheWardenKeepsTheQuestion(t *testing.T) {
 }
 
 func TestAMessageHandedOverMayBeAskedAboutWhereItGoes(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.idle("e1", core.EntryFolder, "1", 0)
 	id := w.mustSend("e1", "notes", "the build is red")
@@ -283,6 +293,7 @@ func TestAMessageHandedOverMayBeAskedAboutWhereItGoes(t *testing.T) {
 }
 
 func TestAnAnswerWhoseMessagesWentElsewhereSaysSo(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.idle("n2", "notes", "2", 14*time.Hour)
 	w.talks["n2"] = core.Talk{Said: w.talks["n2"].Said, Signalled: w.talks["n2"].Said, Tokens: 9000}
@@ -309,6 +320,7 @@ func TestAnAnswerWhoseMessagesWentElsewhereSaysSo(t *testing.T) {
 }
 
 func TestTheAnswersSayWhetherAndWhenTheUserIsAsked(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: "inbox.waiting_notice_after = \"12h\"\nentry.subscribe = [\"messages\"]\nentry.sender_only = true\n"})
 	if got := w.c.SettingSays("inbox.waiting_notice_after", ""); got != "No folder subscribes to messages, so only a conversation that subscribed for itself is asked: set folder.subscribe." {
 		t.Errorf("no subscriber: %q", got)
@@ -327,6 +339,7 @@ func TestTheAnswersSayWhetherAndWhenTheUserIsAsked(t *testing.T) {
 }
 
 func TestWhatIsAskedAboutIsWhatAnAnswerWouldBringInInFull(t *testing.T) {
+	t.Parallel()
 	const on = "inbox.waiting_notice_after = \"12h\"\n"
 	hour := func(w *world, h time.Duration) string {
 		return w.h.Clock.Now().Add(h * time.Hour).In(time.Local).Format("15:04")
@@ -357,6 +370,7 @@ func TestWhatIsAskedAboutIsWhatAnAnswerWouldBringInInFull(t *testing.T) {
 }
 
 func TestASessionsOwnMessageIsAskedAboutInAnotherSession(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.mustSend("n1", "notes", "x")
 	w.h.Advance(time.Hour)
@@ -370,6 +384,7 @@ func TestASessionsOwnMessageIsAskedAboutInAnotherSession(t *testing.T) {
 }
 
 func TestASubscriptionOrTheSettingMadeLaterAsksAtOnce(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, "inbox.waiting_notice_after = \"12h\"\n")
 	w.idle("n2", "notes", "2", 14*time.Hour)
 	w.talks["n1"] = core.Talk{Said: w.talks["n1"].Said, Tokens: 9000}
@@ -404,6 +419,7 @@ func TestASubscriptionOrTheSettingMadeLaterAsksAtOnce(t *testing.T) {
 }
 
 func TestNothingIsAskedInTheFirstMinuteOfTheWarden(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{settings: asks12h})
 	w.idle("n1", "notes", "1", 13*time.Hour)
 	w.idle("w1", "web", "1", 0)
@@ -418,6 +434,7 @@ func TestNothingIsAskedInTheFirstMinuteOfTheWarden(t *testing.T) {
 }
 
 func TestALineIsWrittenOnlyWhileTheSessionIsStillIdle(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.reads, w.turned = 0, "n1"
 	w.mustSend("w1", "notes", "x")
@@ -432,6 +449,7 @@ func TestALineIsWrittenOnlyWhileTheSessionIsStillIdle(t *testing.T) {
 }
 
 func TestAnAnsweredMessageNamedAgainInAQuestionNotTakenStaysAnswered(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.mustSend("w1", "notes", "the build is red")
 	w.lineTaken("notes", "n1")
@@ -451,6 +469,7 @@ func TestAnAnsweredMessageNamedAgainInAQuestionNotTakenStaysAnswered(t *testing.
 }
 
 func TestTheAnswersMessagesComeWhateverTheOrderOfTheHooks(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	id := w.mustSend("w1", "notes", "the build is red")
 	w.lineTaken("notes", "n1")
@@ -468,6 +487,7 @@ func TestTheAnswersMessagesComeWhateverTheOrderOfTheHooks(t *testing.T) {
 }
 
 func TestAQuestionOfClaudesOwnInALaterTurnAnswersNothing(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.mustSend("w1", "notes", "x") // its line is not taken
 	w.h.Signal("notes", "n1", "UserPromptSubmit", map[string]string{"prompt": "<task-notification>done</task-notification>"})
@@ -481,6 +501,7 @@ func TestAQuestionOfClaudesOwnInALaterTurnAnswersNothing(t *testing.T) {
 }
 
 func TestAClosedBoxCountsAsLaterAndLetsTheNextBeAsked(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	first := w.mustSend("w1", "notes", "x")
 	w.lineTaken("notes", "n1")
@@ -501,6 +522,7 @@ func TestAClosedBoxCountsAsLaterAndLetsTheNextBeAsked(t *testing.T) {
 }
 
 func TestAnExpiredMessageOrOneUnderwayWhenTheSettingIsTurnedOffIsNotAskedAbout(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.mustSend("w1", "notes", "x")
 	w.settings(w.h.Layout.HostSettings, "defaults.subscribe = [\"messages\"]\n")
@@ -517,6 +539,7 @@ func TestAnExpiredMessageOrOneUnderwayWhenTheSettingIsTurnedOffIsNotAskedAbout(t
 }
 
 func TestTheNotificationAloneShowsTheBox(t *testing.T) {
+	t.Parallel()
 	w := askWorld(t, asks12h)
 	w.mustSend("w1", "notes", "x")
 	w.lineTaken("notes", "n1")

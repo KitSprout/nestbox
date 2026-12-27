@@ -68,6 +68,7 @@ func (w *world) targets() inbox.TargetsReply {
 }
 
 func TestWithoutAnInboxExtensionNothingOfPeopleRunsAndAPersonIsNamedNowhere(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{keep: true})
 	w.open("a", "notes", "1")
 	cred := w.takes("notes2", []string{"message"})
@@ -97,6 +98,7 @@ func TestWithoutAnInboxExtensionNothingOfPeopleRunsAndAPersonIsNamedNowhere(t *t
 }
 
 func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{keep: true})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
@@ -187,6 +189,7 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 }
 
 func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExtension(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{keep: true})
 	w.open("a", "notes", "1")
 	cred := w.inboxExt("relay", true, 0)
@@ -266,6 +269,7 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 }
 
 func TestAPersonsMessageWithoutAStateEntryHandsNothingBack(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	cred := w.inboxExt("relay", false, 0)
@@ -287,6 +291,7 @@ func TestAPersonsMessageWithoutAStateEntryHandsNothingBack(t *testing.T) {
 }
 
 func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{keep: true})
 	w.open("a", "notes", "1")
 	cred := w.inboxExt("relay", false, 1)
@@ -337,6 +342,7 @@ func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *tes
 }
 
 func TestAPersonsMessageComesInWhereASubscriptionNamesThePerson(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{from = \"person:amy\"}]\n" +
 		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
 	w.open("a", "notes", "1")
@@ -356,6 +362,7 @@ func TestAPersonsMessageComesInWhereASubscriptionNamesThePerson(t *testing.T) {
 
 // The example inbox extension's own program takes what is handed to it.
 func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("no python3")
 	}

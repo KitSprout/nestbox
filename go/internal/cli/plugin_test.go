@@ -13,6 +13,7 @@ import (
 // nestbox plugin reads its value from Claude Code's user settings, as text and
 // as JSON.
 func TestPluginShowsWhatClaudeCodesUserSettingsSay(t *testing.T) {
+	t.Parallel()
 	env := demo(t, nil)
 	env.Layout.ConfigDir = t.TempDir()
 	d := decl.New("install")

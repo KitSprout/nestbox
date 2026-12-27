@@ -12,6 +12,7 @@ import (
 type typed = []func(string) string
 
 func TestACommandThatCreatesAChangeAsksYesOrNoAndAppliesItOnYes(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	res := w.run(true, typed{right}, "sample", "set", "web", "one")
 	if res.code != 0 {
@@ -29,6 +30,7 @@ func TestACommandThatCreatesAChangeAsksYesOrNoAndAppliesItOnYes(t *testing.T) {
 }
 
 func TestWithYesACommandStatesItsChangeAndDoesNotAsk(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	res := w.run(true, nil, "sample", "set", "web", "one", "--yes")
 	if res.code != 0 || res.out != "Value one for sample web now.\nThe change is applied.\n" || w.sample.Values()["web"] != "one" {
@@ -42,6 +44,7 @@ func TestWithYesACommandStatesItsChangeAndDoesNotAsk(t *testing.T) {
 }
 
 func TestYesIsReadInAnyCaseWidthAndSpacing(t *testing.T) {
+	t.Parallel()
 	for name, line := range map[string]string{"y": "y\n", "yes": "yes\n", "upper case": "YES\n",
 		"spaces": "  y \n", "full-width": toFullWidth("yes") + "\n", "ideographic": "\u3000y\u3000\n"} {
 		w := newWarden(t)
@@ -61,6 +64,7 @@ func toFullWidth(s string) string {
 }
 
 func TestEnterEndOfInputOrAHalfLineCancelTheCommandsOwnChange(t *testing.T) {
+	t.Parallel()
 	for name, in := range map[string]typed{"enter": {say("")}, "end of input": {}, "no newline": {noNewline},
 		"no": {wrong}, "another word": {say("sure")}} {
 		w := newWarden(t)
@@ -81,6 +85,7 @@ func TestEnterEndOfInputOrAHalfLineCancelTheCommandsOwnChange(t *testing.T) {
 }
 
 func TestAnInterruptOrHangupAtThePromptCancelsTheCommandsOwnChange(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	sig := make(chan os.Signal, 1)
 	sig <- os.Interrupt
@@ -95,6 +100,7 @@ func TestAnInterruptOrHangupAtThePromptCancelsTheCommandsOwnChange(t *testing.T)
 }
 
 func TestChangesConfirmAsksTheSameQuestionAndAppliesTheChangeOnYes(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	id := w.pendingChange("web", "one")
 	res := w.run(true, typed{right}, "changes", "confirm", id)
@@ -108,6 +114,7 @@ func TestChangesConfirmAsksTheSameQuestionAndAppliesTheChangeOnYes(t *testing.T)
 }
 
 func TestChangesConfirmLeavesTheChangePendingUnlessTheAnswerIsYes(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		in   typed
 		code int
@@ -134,6 +141,7 @@ func TestChangesConfirmLeavesTheChangePendingUnlessTheAnswerIsYes(t *testing.T) 
 }
 
 func TestChangesConfirmWithoutARealTerminalPromptsForNothing(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	id := w.pendingChange("web", "one")
 	res := w.run(false, typed{right}, "changes", "confirm", id)
@@ -151,6 +159,7 @@ func TestChangesConfirmWithoutARealTerminalPromptsForNothing(t *testing.T) {
 }
 
 func TestChangesConfirmOfAnEndedOrUnknownChangeSaysSo(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	if res := w.run(true, nil, "changes", "confirm", "chg-NONE"); res.code != api.ExitError {
 		t.Errorf("unknown: exit %d", res.code)
@@ -165,6 +174,7 @@ func TestChangesConfirmOfAnEndedOrUnknownChangeSaysSo(t *testing.T) {
 }
 
 func TestALostConfirmationReplyIsFollowedByReadingTheState(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	w.lose["change_confirm"] = 1
 	res := w.run(true, typed{right}, "sample", "set", "web", "one")
@@ -179,6 +189,7 @@ func TestALostConfirmationReplyIsFollowedByReadingTheState(t *testing.T) {
 }
 
 func TestALostReplyWithNoStateToReadIsAnUnknownResult(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	w.lose["change_confirm"] = 1
 	w.lose["change_status"] = 1
@@ -190,6 +201,7 @@ func TestALostReplyWithNoStateToReadIsAnUnknownResult(t *testing.T) {
 }
 
 func TestARequestNotSentIsSentOnceMore(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	w.skip["change_confirm"] = 1
 	res := w.run(true, typed{right}, "sample", "set", "web", "one")
@@ -205,6 +217,7 @@ func TestARequestNotSentIsSentOnceMore(t *testing.T) {
 }
 
 func TestACancelWhoseReplyWasLostIsToldFromTheState(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	w.lose["change_reject"] = 1
 	res := w.run(true, typed{say("")}, "sample", "set", "web", "one")
@@ -223,6 +236,7 @@ func TestACancelWhoseReplyWasLostIsToldFromTheState(t *testing.T) {
 }
 
 func TestAConfirmedChangeThatFailsToApplyIsReportedAsStillBeingApplied(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	res := w.run(true, typed{right}, "sample", "set", "web", "broken")
 	if res.code != api.ExitOK {
@@ -239,6 +253,7 @@ func TestAConfirmedChangeThatFailsToApplyIsReportedAsStillBeingApplied(t *testin
 }
 
 func TestChangesRevertAsksTheQuestionToo(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	w.run(true, typed{right}, "sample", "set", "web", "one")
 	var id string
@@ -261,6 +276,7 @@ func TestChangesRevertAsksTheQuestionToo(t *testing.T) {
 }
 
 func TestTheQuestionWithJSONKeepsStandardOutputToTheAnswer(t *testing.T) {
+	t.Parallel()
 	w := newWarden(t)
 	res := w.run(true, typed{right}, "sample", "set", "web", "one", "--json")
 	if res.code != 0 {

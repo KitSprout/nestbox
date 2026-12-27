@@ -19,7 +19,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   and linux on arm64 and amd64.
 - **imports**: first, that no code is hidden from `go list`: under `go/` (testdata and hidden folders aside) a build
   constraint may use only operating systems, architectures and `unix`, since the program has one build variant
-  (test-only behaviour is switched by a link-time variable, not a tag), and `go/go.mod` is the only `go.mod`. Then
+  (test-only behaviour is switched by a link-time variable, not a tag; a test binary, known by `testing.Testing()`,
+  does not wait for the disk), and `go/go.mod` is the only `go.mod`. Then
   each import of the program's packages, for both platforms and for test files, against the layer table in
   `imports.go`:
   - foundation packages, in five levels, import only lower levels;
