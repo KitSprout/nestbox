@@ -95,7 +95,9 @@ func Run(ctx context.Context, env Env) (code int) {
 		running: map[string]context.CancelFunc{}}
 	watching, stop := context.WithCancel(ctx)
 	defer stop()
-	go s.watch(watching)
+	looked := make(chan struct{})
+	go s.watch(watching, looked)
+	<-looked
 
 	lines := make(chan []byte)
 	ended := make(chan struct{})
