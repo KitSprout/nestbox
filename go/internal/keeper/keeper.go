@@ -795,14 +795,24 @@ func (k *keeper) shutdown() {
 			}
 			if wardenRuns {
 				_ = k.wcmd.Process.Kill()
-				drain := k.os.NewTimer(groupGoneWait)
-				select {
-				case <-k.wardenExit:
-				case <-drain.C():
-				}
-				drain.Stop()
-				k.wardenExit = nil
 			}
+			// A kill takes a moment. The keeper goes only once what it killed
+			// is gone and reaped, so neither a new keeper nor the program
+			// that takes its place in this process finds any of it.
+			drain := k.os.NewTimer(groupGoneWait)
+			for late := false; !late && (!servicesDone || wardenRuns); {
+				select {
+				case <-done:
+					servicesDone, done = true, nil
+				case <-k.events: // so that no supervisor waits to report
+				case <-k.wardenExit:
+					wardenRuns = false
+				case <-drain.C():
+					late = true
+				}
+			}
+			drain.Stop()
+			k.wardenExit = nil
 			servicesDone, wardenRuns = true, false
 		}
 	}
