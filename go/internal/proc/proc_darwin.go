@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -148,10 +149,23 @@ func cwd(clk clock.Clock, lsof string, pid int) (string, error) {
 	sc := bufio.NewScanner(bytes.NewReader(ran.Stdout))
 	for sc.Scan() {
 		if line := sc.Text(); strings.HasPrefix(line, "n") {
-			return line[1:], nil
+			return lsofEscape.ReplaceAllStringFunc(line[1:], unescaped), nil
 		}
 	}
 	return "", fmt.Errorf("pid %d: no working folder reported", pid)
+}
+
+// lsofEscape is what lsof writes for a backslash, a control character and, where
+// no UTF-8 locale is set, as for a service of launchd, for each byte of a letter
+// that is not ASCII. A control character without a letter of its own is written
+// as ^A, which a name can hold too and which is left as it is.
+var lsofEscape = regexp.MustCompile(`\\(x[0-9a-f]{2}|[\\bfnrt])`)
+
+func unescaped(s string) string {
+	if n, err := strconv.ParseUint(strings.TrimPrefix(s, `\x`), 16, 8); err == nil && len(s) == 4 {
+		return string([]byte{byte(n)})
+	}
+	return map[string]string{`\\`: `\`, `\b`: "\b", `\f`: "\f", `\n`: "\n", `\r`: "\r", `\t`: "\t"}[s]
 }
 
 // The requests that read and set a terminal's state.

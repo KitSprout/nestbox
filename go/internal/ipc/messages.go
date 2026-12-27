@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -240,6 +241,18 @@ func SpecAt(specs []LaunchSpec, dirs ...string) (LaunchSpec, bool) {
 		}
 	}
 	return best, found
+}
+
+// Respelled are the specs with their working folders as onDisk gives them: a list
+// can name a folder in other letters than the disk does.
+func Respelled(specs []LaunchSpec, onDisk func(string) (string, error)) []LaunchSpec {
+	out := slices.Clone(specs)
+	for i := range out {
+		if p, err := onDisk(out[i].Cwd); err == nil {
+			out[i].Cwd = p
+		}
+	}
+	return out
 }
 
 // ComputeID is the SHA-256 of the spec's content without SpecID and

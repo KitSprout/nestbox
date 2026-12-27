@@ -18,6 +18,7 @@ package setup
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -383,7 +384,7 @@ func (st *state) install(ctx context.Context) (err error) {
 	}
 	for _, dir := range lay.Dirs() {
 		if err := fsx.EnsureDir(dir); err != nil {
-			return fmt.Errorf("creating the data location failed: %w", err)
+			return fmt.Errorf("creating the data location failed: %w", cmp.Or(store.CopiesUnread(lay), err))
 		}
 	}
 	if st.cfg.Log == nil {

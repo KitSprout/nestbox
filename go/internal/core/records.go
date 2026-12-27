@@ -273,6 +273,9 @@ func FolderAt(c Core, dir string) string {
 		}
 		return err
 	})
-	sp, _ := ipc.SpecAt(places, dirs...)
+	sp, ok := ipc.SpecAt(places, dirs...)
+	if !ok {
+		sp, _ = ipc.SpecAt(ipc.Respelled(places, fsx.RealPath), dirs...)
+	}
 	return sp.Folder
 }
