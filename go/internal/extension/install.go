@@ -28,6 +28,9 @@ type Steps struct {
 	// Out gets a setup's output and the lines that say what is prepared,
 	// where they wait: standard error, so that an answer in JSON stays alone.
 	Out io.Writer
+	// May says, under the extensions' lock and right before something is
+	// written, why nothing may be written now; nil: nothing is asked.
+	May func() error
 }
 
 // prepare prepares the extension name in dir with m, as Prepare does; an
@@ -61,14 +64,27 @@ func (e *NotPrepared) Unwrap() error { return e.Err }
 // ErrChanged says the extension was changed by another command meanwhile.
 var ErrChanged = errors.New("it was changed by another command meanwhile; try again")
 
-// locked runs do under the extensions' lock.
+// locked runs do under the extensions' lock, unless May says that nothing may
+// be written.
 func (s Steps) locked(do func() error) error {
 	release, err := Lock(s.Lay, s.Clock)
 	if err != nil {
 		return err
 	}
 	defer release()
+	if s.May != nil {
+		if err := s.May(); err != nil {
+			return err
+		}
+	}
 	return do()
+}
+
+// undo takes back under the extensions' lock what a step had placed, whatever
+// May says.
+func (s Steps) undo(do func() error) {
+	s.May = nil
+	_ = s.locked(do)
 }
 
 func (s Steps) own(name string) (func(), error) {
@@ -99,15 +115,14 @@ func (s Steps) Install(name string, rec Record, m *Manifest, f *Fetched, free fu
 		return err
 	}
 	if rec.Environment, err = s.prepare(name, m, at); err != nil {
-		_ = s.locked(func() error { return Remove(s.Lay, name) })
+		s.undo(func() error { return Remove(s.Lay, name) })
 		return err
 	}
-	return s.locked(func() error {
-		if err := SaveWith(s.Lay, name, rec, m); err != nil {
-			return errors.Join(err, Remove(s.Lay, name))
-		}
-		return nil
-	})
+	if err := s.locked(func() error { return SaveWith(s.Lay, name, rec, m) }); err != nil {
+		s.undo(func() error { return Remove(s.Lay, name) })
+		return err
+	}
+	return nil
 }
 
 // Update makes version, fetched as f, the extension's current one, with
@@ -128,7 +143,7 @@ func (s Steps) Update(name string, rec Record, m *Manifest, from string, f *Fetc
 		}
 		return nil
 	}
-	env := rec.PreviousEnvironment
+	env, placed := rec.PreviousEnvironment, ""
 	if f != nil {
 		if err := s.locked(func() error {
 			if err := unchanged(); err != nil {
@@ -143,11 +158,14 @@ func (s Steps) Update(name string, rec Record, m *Manifest, from string, f *Fetc
 			_ = os.RemoveAll(at)
 			return err
 		}
+		placed = at
 	}
-	return s.locked(func() error {
+	begun := false
+	err = s.locked(func() error {
 		if err := unchanged(); err != nil {
 			return err
 		}
+		begun = true
 		// The new secrets are written only once the version is in place.
 		settings, err := SaveSecrets(s.Lay, name, m, rec.Settings)
 		if err != nil {
@@ -161,6 +179,10 @@ func (s Steps) Update(name string, rec Record, m *Manifest, from string, f *Fetc
 		}
 		return err
 	})
+	if err != nil && !begun && placed != "" && !errors.Is(err, ErrChanged) {
+		_ = os.RemoveAll(placed)
+	}
+	return err
 }
 
 // PrepareAgain prepares the installed extension x again where it is and

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -348,8 +349,14 @@ func ownEntryFiles(p EntryPlace) []string {
 
 // entryPlaceOf is the recorded place of an open database, or the default
 // when none is recorded (an installation made before the record), created by
-// nestbox.
+// nestbox. Where the records cannot be read, the default counts as created by
+// nestbox only if it holds nestbox's own text.
 func (st *state) entryPlaceOf(ctx context.Context) (EntryPlace, error) {
+	if st.unread {
+		p := st.cfg.Layout.DefaultEntry()
+		b, err := os.ReadFile(filepath.Join(p, entryClaudeMD))
+		return EntryPlace{Path: p, Created: err == nil && len(b) > 0 && bytes.Equal(b, st.cfg.EntryText)}, nil
+	}
 	v, ok, err := st.rec.get(ctx, rowEntryDir)
 	if err != nil || !ok {
 		return EntryPlace{Path: st.cfg.Layout.DefaultEntry(), Created: true}, err

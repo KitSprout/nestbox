@@ -34,6 +34,9 @@ type keeperState struct {
 	// with the next desired state although their service runs: a restart or
 	// an apply is being carried out for them.
 	swap map[string]bool
+	// handed says that a switch was sent, for which the keeper ends this
+	// warden.
+	handed bool
 }
 
 // earlyMessage is a message to the keeper that waits for the hello.
@@ -84,6 +87,7 @@ func (w *Warden) sendKeeper(m ipc.Message, done func(ipc.Message)) {
 	if w.keeper.link == nil {
 		w.keeper.link = keeperlink.New(w.o.KeeperLink)
 	}
+	w.keeper.handed = w.keeper.handed || m.Type == ipc.TypeSwitch
 	if err := w.keeper.link.Send(m, done); err != nil {
 		w.log.WarnErr("core.keeper", logx.Code(err, "keeper_send"), "a message to the keeper could not be sent",
 			"type", m.Type)

@@ -49,6 +49,10 @@ func (s *s6) install(ctx context.Context, spec Spec) error {
 	if err := fsx.WriteFile(s.path(), []byte(s6KeeperFile(spec)), 0o600); err != nil {
 		return err
 	}
+	return s.start(ctx)
+}
+
+func (s *s6) start(ctx context.Context) error {
 	if out, err := s.cfg.Run(ctx, "s6-svc", "-u", s.cfg.S6Dir); err != nil {
 		return fmt.Errorf("s6-svc -u %s: %v: %s", s.cfg.S6Dir, err, outText(out))
 	}

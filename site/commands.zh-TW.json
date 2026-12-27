@@ -643,6 +643,10 @@
     "en": "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.",
     "to": "入口是 Nestbox 自己的資料夾：在 Claude App 裡，從它的對話提出資料夾與設定的變更。如果 `nestbox` 指令所在的資料夾不在你的 PATH 裡，安裝時會說明開新的終端機（Linux 上是重新登入）是否就能找到它，或要把哪一行加到哪個啟動檔。"
   },
+  "install/details/2": {
+    "en": "After an update that was cut off and that nothing drives any more, install first starts the system service, which settles it: the earlier version's data comes back, or the update is finished. When a newer nestbox runs then, install says so and does nothing else.",
+    "to": "如果先前的更新中途中斷，而且已經沒有任何程式在進行，install 會先啟動系統服務來收尾：還原先前版本的資料，或完成更新。如果收尾後執行的是較新的 Nestbox，install 會說明，並且不再做其他事。"
+  },
   "install/options/--entry <path>": {
     "en": "the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install",
     "to": "入口工作資料夾的絕對路徑，取代資料位置旁的 nestbox-entry；只能在安裝時指定"
@@ -682,6 +686,10 @@
   "uninstall/details/1": {
     "en": "Your folders, their trust and your Claude Code settings stay in both cases.",
     "to": "不論哪一種方式，你的資料夾、它們的信任與你的 Claude Code 設定都會保留。"
+  },
+  "uninstall/details/2": {
+    "en": "After an update that was cut off and that nothing drives any more, uninstall has nestbox settle it once you said yes, as install does, since the records it goes by may be converted. When that does not work it removes nothing, and nestbox's system service, which it started for that, runs on. While an update is under way uninstall is refused. With --purge neither keeps it: it waits 2 minutes for the update to end, then stops everything and deletes the data.",
+    "to": "如果先前的更新中途中斷，而且已經沒有任何程式在進行，uninstall 會在你回答 yes 之後，先像 install 一樣讓 Nestbox 收尾，因為移除時依據的紀錄可能已經轉換。收尾沒有成功時不會移除任何東西，而為了收尾所啟動的 Nestbox 系統服務會繼續執行。更新進行期間，uninstall 會被拒絕。加上 --purge 則不受這兩種情況限制：等候更新結束最多 2 分鐘，然後停止所有服務並刪除資料。"
   },
   "uninstall/options/--purge": {
     "en": "also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it)",
@@ -1084,8 +1092,16 @@
     "to": "立刻檢查並安裝 Claude Code 與 Nestbox 的更新。Claude Code 的更新模式是 update.claude 這項設定（`nestbox settings set update.claude auto|off`）。"
   },
   "update run/details/1": {
-    "en": "The command returns once the checks have started; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.",
-    "to": "檢查一開始，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。服務會在閒置時換到新的 Claude Code；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。"
+    "en": "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. The services move to a new Claude Code once they are idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.",
+    "to": "一知道有沒有新的 Nestbox，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。服務會在閒置時換到新的 Claude Code；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。"
+  },
+  "update run/details/2": {
+    "en": "A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool check_update. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.",
+    "to": "有些新版 Nestbox 必須停止所有服務才能切換過去，`nestbox update` 會寫出來；這種版本不會自動採用，只有這個指令與工具 check_update 會採用。指令會在一切照常執行時下載並檢查新版，列出無法在新版上執行的擴充功能，以及正在工作、回合會被中斷的資料夾；切換一開始，指令就結束，切換會自行繼續。在第一個服務停止之前，都可以按 Ctrl+C 取消更新；Nestbox 在那之前重新啟動，更新也會結束。切換沒有成功時，會恢復執行先前的版本，資料維持原樣，並由事件說明原因。"
+  },
+  "update run/details/3": {
+    "en": "As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure.",
+    "to": "以 JSON 輸出時，這種情況的 `nestbox` 之下還有：版本 `to`、無法在新版上執行的 `extensions`、被中斷的資料夾 `interrupts`、結果 `outcome`（started、cancelled 或 failed），以及失敗的 `code`。"
   },
   "update run/options/--now": {
     "en": "do not wait for the folders to be idle, as with update.restart now",

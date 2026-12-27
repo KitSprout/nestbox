@@ -1,8 +1,10 @@
 package integration
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 )
 
 // selfUpdateScale is the keeper's timer scale in these scenarios: the warden's
@@ -35,26 +38,24 @@ func installed(t *testing.T, release func(site *fakerelease.NestboxSite)) (*host
 	if versioned[oldVersion] == "" {
 		t.Skip("the self-update scenarios need the numbered versions of this repository's build")
 	}
+	return installedAs(t, oldVersion, versioned[oldVersion], "", release)
+}
+
+// installedAs is installed with the executable exe as version, and with these
+// settings in host.toml.
+func installedAs(t *testing.T, version, exe, settings string, release func(site *fakerelease.NestboxSite)) (*host, string) {
+	t.Helper()
 	site := fakerelease.NewNestbox(t)
 	release(site)
 	// The release site is named only for the second start: the first one only
 	// makes the database, and a warden that found the new release as it is
 	// being stopped would be refused its trial and not look again for a day.
-	m, records, exe := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}},
+	m, records, claude := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}},
 		"NESTBOX_TEST_KEEPER_TIMER_SCALE="+selfUpdateScale, "NESTBOX_TEST_WARDEN_TIMER_SCALE="+selfUpdateWardenScale)
 	withSite := append(slices.Clone(m.extraEnv), "NESTBOX_TEST_RELEASE_SITE="+site.URL,
 		"NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo, "NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
-	placed := m.data("versions", "nestbox", oldVersion, "nestbox")
-	b, err := os.ReadFile(versioned[oldVersion])
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range []string{filepath.Dir(placed), m.data("bin")} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(placed, b, 0o755); err != nil {
+	placed := m.placeVersion(version, exe)
+	if err := os.MkdirAll(m.data("bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(placed, m.data("bin", "nestbox")); err != nil {
@@ -64,11 +65,27 @@ func installed(t *testing.T, release func(site *fakerelease.NestboxSite)) (*host
 	m.startSystemService()
 	m.waitStatus()
 	m.stopSystemService()
-	under.plantVerifiedClaude(t, m.home, exe)
+	under.plantVerifiedClaude(t, m.home, claude)
+	if settings != "" {
+		if err := os.WriteFile(m.data("config", "host.toml"), []byte(settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	m.extraEnv = withSite
 	m.startSystemService()
 	m.waitEntry("online", isOnline)
 	return m, records
+}
+
+// runsVersion says whether the process runs the nestbox placed as version v.
+// macOS names a program by the path it was started by, which may be the link
+// bin/nestbox.
+func runsVersion(info proc.Info, v string) bool {
+	exe := info.Exe
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	return strings.HasSuffix(exe, filepath.Join(v, "nestbox"))
 }
 
 func (m *host) nestboxVersion() string {
@@ -113,7 +130,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	keeper := m.systemServicePID()
 	if !eventually(func() bool {
 		info, err := proc.System().Get(keeper)
-		return err == nil && strings.HasSuffix(info.Exe, filepath.Join(newVersion, "nestbox"))
+		return err == nil && runsVersion(info, newVersion)
 	}) {
 		info, _ := proc.System().Get(keeper)
 		t.Fatalf("the system service process %d runs %q\n%s\n%s", keeper, info.Exe, m.systemServiceOutput(),
@@ -134,8 +151,66 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 		l, _ := os.Readlink(m.data("bin", "nestbox"))
 		t.Fatalf("bin/nestbox never moved to the new version: %q\n%s", l, m.logLines("keeper.", "selfupdate"))
 	}
-	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !strings.HasSuffix(info.Exe, filepath.Join(newVersion, "nestbox")) {
+	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !runsVersion(info, newVersion) {
 		t.Fatalf("the system service no longer runs the new version after the move: %v %q", err, info.Exe)
+	}
+	m.stopSystemService()
+}
+
+// The program of the release before takes this one by itself, from a release
+// that has a release.json, which it passes over: on trial as the warden, then
+// as the keeper in the same process, after which bin/nestbox names it. Each
+// service restarts once for the new plugin and once with the keeper, and
+// nothing is told of it.
+func TestTheReleaseBeforeUpdatesItselfToThisOne(t *testing.T) {
+	scenario(t)
+	needTagged(t)
+	b, err := os.ReadFile(versioned[oldVersion])
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, records := installedAs(t, taggedVersion, tagged, "update.trial = \"1m\"\nlimits.disk_free_pct = \"off\"\n", func(s *fakerelease.NestboxSite) {
+		s.PublishInfo(releases.Info{Version: oldVersion, MinimumCompatible: taggedVersion, ConvertsFrom: oldVersion, Reads: map[string]int{"database": 1},
+			Files: map[string]string{runtime.GOOS + "-" + runtime.GOARCH: fakerelease.Asset()}}, b)
+	})
+	keeper := m.systemServicePID()
+	if !eventually(func() bool {
+		l, _ := os.Readlink(m.data("bin", "nestbox"))
+		return l == m.data("versions", "nestbox", oldVersion, "nestbox")
+	}) {
+		t.Fatalf("bin/nestbox never moved\n%s\n%s", m.logLines("keeper.", "selfupdate", "warden."), m.systemServiceOutput())
+	}
+	if info, err := proc.System().Get(keeper); err != nil || m.systemServicePID() != keeper || !runsVersion(info, oldVersion) {
+		t.Errorf("the keeper %d runs %q (%v)", keeper, info.Exe, err)
+	}
+	if v := m.nestboxVersion(); v != oldVersion {
+		t.Errorf("the warden is of %s", v)
+	}
+	m.waitEntry("online", isOnline)
+	var started []string
+	for _, r := range m.services(records) {
+		started = append(started, servicePlugin(r))
+	}
+	// On a slow host the update can come before the first service starts,
+	// which then starts with the new plugin at once.
+	if want := []string{taggedVersion, oldVersion, oldVersion}; !slices.Equal(started, want) && !slices.Equal(started, want[1:]) {
+		t.Errorf("the services started with the plugins of %q", started)
+	}
+	// The setting on the free disk space takes effect a moment after the
+	// start, so a computer with little of it has that one event.
+	r := m.command("events", "--all", "--json")
+	var l struct {
+		Events []struct {
+			Code string `json:"code"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &l); r.code != 0 || err != nil {
+		t.Fatalf("events: %s (%v)", r, err)
+	}
+	for _, e := range l.Events {
+		if e.Code != "disk_low" {
+			t.Errorf("an event of the update: %s", r)
+		}
 	}
 	m.stopSystemService()
 }
@@ -145,7 +220,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 // stopped, and an event says so.
 func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 	scenario(t)
-	broken := []byte("#!/bin/sh\ncase \"$1\" in version) echo \"nestbox " + newVersion + "\" ;; *) exit 1 ;; esac\n")
+	broken := []byte("#!/bin/sh\ncase \"$1\" in version) echo '{\"version\":\"" + newVersion + "\"}' ;; *) exit 1 ;; esac\n")
 	m, records := installed(t, func(s *fakerelease.NestboxSite) { s.Publish(newVersion, broken) })
 	first := m.services(records)
 	if len(first) != 1 {

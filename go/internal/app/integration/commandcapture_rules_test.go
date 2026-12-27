@@ -146,6 +146,7 @@ var (
 	viewReading     = regexp.MustCompile(`(?m)^  (memory_mb|logs_mb): .*\n`)
 	viewHidden      = regexp.MustCompile(`(?m)^(  )\d+ values at their normal state are not shown\.`)
 	viewLimits      = regexp.MustCompile(`\b\d+ limits apply`)
+	viewEvent       = regexp.MustCompile(`evt-\d+`)
 	viewBlockedSize = regexp.MustCompile(`(?m)^(  blocked: +\d+ items?, )\d+ [KMG]?B(, )`)
 	viewSysService  = regexp.MustCompile(`, system service \S+`)
 )
@@ -184,6 +185,8 @@ func (c *capture) expectView(args []string, term bool, r result) {
 	got = viewSysService.ReplaceAllString(got, ", system service <name>")
 	// The limits that apply differ by system (the keychain's are macOS's).
 	got = viewLimits.ReplaceAllString(got, "<n> limits apply")
+	// The computer's own disk or memory can take the first of the numbers.
+	got = viewEvent.ReplaceAllString(got, "evt-<n>")
 	path := filepath.Join(viewsDir, file)
 	if os.Getenv("NESTBOX_WRITE_VIEWS") != "" {
 		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {

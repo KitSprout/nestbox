@@ -131,6 +131,12 @@ type Config struct {
 	// StopWait is how long uninstall waits for the system service and this
 	// install's processes to end; 0: stopWait.
 	StopWait time.Duration
+	// SettleWait is how long a keeper has to take up a switch that was cut
+	// off; 0: settleWait.
+	SettleWait time.Duration
+	// StageWait is how long that keeper may work at one stage of it; 0:
+	// stageWait.
+	StageWait time.Duration
 
 	// afterPurge runs right after uninstall deleted the data location: a
 	// test's writer that comes back.
@@ -145,6 +151,8 @@ type state struct {
 	out   io.Writer
 	warn  io.Writer
 
+	// unread: a switch is under way and none of the records can be read.
+	unread bool
 	// binChanged: this run made bin/nestbox name other bytes than before, so
 	// a running keeper must restart to run them.
 	binChanged bool

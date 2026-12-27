@@ -282,3 +282,51 @@ func TestPluginNameFromTheEnvironment(t *testing.T) {
 		t.Error("plugin name")
 	}
 }
+
+// Start starts what install defined, by its definition as it is, and says so
+// where there is none.
+func TestStartUsesTheDefinitionThatIsThere(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		env  layout.Env
+		call string // the one command, "" for the control script's
+	}{
+		{layout.HAAddon, "s6-svc -u /run/service/nestbox"},
+		{layout.Unraid, ""},
+		{layout.Linux, "systemctl --user start nestbox"},
+		{layout.MacOS, "launchctl bootstrap"},
+	} {
+		m, run, _, root := newPlatform(t, c.env, "nestbox")
+		installControlScript(t, root, "nestbox")
+		if c.call == "" {
+			c.call = unraidCtl(root, "nestbox") + " start"
+		}
+		if err := m.Start(ctx); !errors.Is(err, ErrNotDefined) || len(run.calls) != 0 {
+			t.Errorf("%v: without a definition: %v, %v", c.env, err, run.calls)
+		}
+		if err := m.Install(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+		_, enabled := unraidFiles(root, "nestbox")
+		_ = os.Remove(enabled)
+		file := m.Files(spec)[0]
+		mine := append(file.Content, '\n')
+		if err := os.WriteFile(file.Path, mine, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		run.calls = nil
+		if err := m.Start(ctx); err != nil || len(run.calls) != 1 || !run.has(c.call) {
+			t.Errorf("%v: %v, %v", c.env, err, run.calls)
+		}
+		if b, _ := os.ReadFile(file.Path); string(b) != string(mine) {
+			t.Errorf("%v: the definition was written again", c.env)
+		}
+		if _, err := os.Stat(enabled); c.env == layout.Unraid && err != nil {
+			t.Errorf("not enabled: %v", err)
+		}
+		run.reply[c.call] = &ExitError{Code: 1}
+		if err := m.Start(ctx); err == nil && c.env != layout.MacOS { // launchd has it loaded already
+			t.Errorf("%v: a failed start is no error", c.env)
+		}
+	}
+}

@@ -1,13 +1,22 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/cli"
+	"nestbox/internal/layout"
 	"nestbox/internal/plugin"
+	"nestbox/internal/setup"
+	"nestbox/internal/switching"
+	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
 
@@ -64,5 +73,45 @@ func TestTheStepsLinesAreLaidOutOnAStyledTerminal(t *testing.T) {
 	}
 	if plain.String() != long {
 		t.Errorf("plain text changed: %q", plain.String())
+	}
+}
+
+// Where a switch to another version keeps install or uninstall from going on
+// the exit code is the one of a warden that is not there.
+func TestInstallAndUninstallEndWithTheWardensExitCodeWhereASwitchStands(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	cfg, err := installConfig(strings.NewReader("y\n"), io.Discard, io.Discard, cli.SetupOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Terminal, cfg.SettleWait = true, time.Millisecond
+	cfg.Platform, err = sysservice.New(sysservice.Config{Layout: cfg.Layout, Env: layout.Linux,
+		Run: func(context.Context, string, ...string) ([]byte, error) { return nil, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stands := func(driver *switching.Driver) {
+		t.Helper()
+		j := &switching.Journal{ID: "sw-1", Caller: switching.CallerUpdate, Kind: switching.KindConversion, From: "0.4.1", To: "0.5.0",
+			Stage: switching.StageConvert, Driver: driver}
+		if err := errors.Join(os.MkdirAll(filepath.Dir(cfg.Layout.SwitchJournal()), 0o700), switching.Write(cfg.Layout.SwitchJournal(), j)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stands(&switching.Driver{PID: os.Getpid()})
+	if code, _, err := setupFor(nil, io.Discard, io.Discard)("install", cli.SetupOptions{}); code != api.ExitWardenDown || err == nil {
+		t.Errorf("install beside a driver: exit %d, %v", code, err)
+	}
+	if code, err := runSetupStep(t.Context(), cfg, "uninstall", cli.SetupOptions{}); code != api.ExitWardenDown || err == nil {
+		t.Errorf("uninstall beside a driver: exit %d, %v", code, err)
+	}
+	stands(nil)
+	if code, err := runSetupStep(t.Context(), cfg, "uninstall", cli.SetupOptions{}); code != api.ExitWardenDown || !errors.Is(err, setup.ErrNotSettled) {
+		t.Errorf("uninstall that no keeper answers: exit %d, %v", code, err)
+	}
+	if code := setupExit(errors.New("another")); code != api.ExitError {
+		t.Errorf("another error: exit %d", code)
 	}
 }

@@ -305,19 +305,38 @@ func (w *Warden) Run(ctx context.Context) error {
 		w.RunPending()
 		select {
 		case <-ctx.Done():
+			if w.keeper.handed {
+				w.lastAnswers()
+			}
 			return nil
 		case <-w.exitCh:
 			// The answer that asked for the end is on its way out first.
-			_ = clock.Sleep(ctx, w.clk, exitGrace)
+			_ = clock.Sleep(ctx, w.clk, ExitGrace)
 			return nil
 		case <-w.q.wake:
 		}
 	}
 }
 
-// exitGrace is how long the warden waits, after a module asked it to end,
+// lastAnswers goes on for ExitGrace once the warden is told to end. A keeper
+// that takes a switch ends the warden right after its answer, and the one who
+// asked for the switch is still to have it.
+func (w *Warden) lastAnswers() {
+	t := w.clk.NewTimer(ExitGrace)
+	defer t.Stop()
+	for {
+		w.RunPending()
+		select {
+		case <-t.C():
+			return
+		case <-w.q.wake:
+		}
+	}
+}
+
+// ExitGrace is how long the warden waits, after a module asked it to end,
 // for the answers already given to leave through the socket.
-const exitGrace = 500 * time.Millisecond
+const ExitGrace = 500 * time.Millisecond
 
 // exit asks the warden to end; the keeper starts it again. Waiting actions
 // stay as they are, to be carried out by the next warden.

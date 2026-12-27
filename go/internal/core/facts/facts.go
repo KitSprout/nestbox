@@ -35,6 +35,7 @@ const (
 	FactSession                         // per session: its address and titles as nestbox knows them
 	FactRestartBlock                    // per source: a job under way that no service may be restarted during (any module writes its own)
 	FactNetwork                         // host: whether the network probe reaches the backend
+	FactClaudeInUse                     // host: the Claude Code version a service is started with now
 )
 
 var factNames = map[Fact]string{
@@ -43,6 +44,7 @@ var factNames = map[Fact]string{
 	FactPathPresent: "path_present", FactSettingsVersion: "settings_version",
 	FactPluginHealthy: "plugin_healthy", FactReadOthers: "read_others", FactPluginBehind: "plugin_behind",
 	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
+	FactClaudeInUse: "claude_in_use",
 }
 
 func (f Fact) String() string { return factNames[f] }
@@ -251,6 +253,14 @@ func (f *Facts) ClaudeVersion(folder string) string {
 	return s
 }
 
+// ClaudeInUse is the Claude Code version a service is started with now; ""
+// when there is none, or when that is not known.
+func (f *Facts) ClaudeInUse() string {
+	v, _ := f.get(FactClaudeInUse, "")
+	s, _ := v.(string)
+	return s
+}
+
 // Login reports whether the login is valid, and whether that is known.
 func (f *Facts) Login() (valid, known bool) {
 	v, ok := f.get(FactLogin, "")
@@ -342,6 +352,18 @@ func (f *Facts) RestartBlocked() bool {
 		}
 	}
 	return false
+}
+
+// RestartBlocks are the sources that say so, sorted.
+func (f *Facts) RestartBlocks() []string {
+	var out []string
+	for source, v := range f.values[FactRestartBlock] {
+		if b, _ := v.(bool); b {
+			out = append(out, source)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // SetRestartBlock writes one source's view: whether a job under way keeps
@@ -437,6 +459,9 @@ func SetBusy(source BusySource, folder string, busy bool) Update {
 func SetClaudeVersion(folder, version string) Update {
 	return Update{fact: FactClaudeVersion, key: folder, value: version}
 }
+
+// SetClaudeInUse writes the Claude Code version a service is started with.
+func SetClaudeInUse(version string) Update { return Update{fact: FactClaudeInUse, value: version} }
 
 // SetLogin writes whether the login is valid.
 func SetLogin(valid bool) Update { return Update{fact: FactLogin, value: valid} }

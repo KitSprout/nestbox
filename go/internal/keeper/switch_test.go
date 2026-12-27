@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -105,7 +104,7 @@ func TestASwitchConvertsWhileTheServicesRunAndHandsTheProcessOn(t *testing.T) {
 	h, calls := switchKeeper(t, l, nil)
 	h.hello()
 	end := filepath.Join(l.Home, "end-b")
-	s := h.startAll("1", shSpec("a", sleepy), shSpec("b", "while [ ! -e "+end+" ]; do sleep 0.02; done; rm "+end+"; exit 3"))
+	s := h.startAll("1", shSpec("a", sleepy), shSpec("b", idleTrap+"while [ ! -e "+end+" ]; do sleep 0.02; done; rm "+end+"; exit 3"))
 	a, b := s[0], s[1]
 	w := *readState(t, l).Warden
 	at := time.Date(2027, 3, 2, 14, 10, 7, 0, time.UTC)
@@ -286,7 +285,7 @@ func TestASwitchAndATrialRefuseEachOther(t *testing.T) {
 	})
 	h.hello()
 	end := filepath.Join(l.Home, "end-a")
-	h.startAll("1", shSpec("a", "while [ ! -e "+end+" ]; do sleep 0.02; done; rm "+end+"; exit 3"))
+	h.startAll("1", shSpec("a", idleTrap+"while [ ! -e "+end+" ]; do sleep 0.02; done; rm "+end+"; exit 3"))
 	writeJournal(t, l, switching.StageBackup, nil)
 	h.mustSwitch()
 	mustPut(t, end, "") // what happens while the warden is being ended is kept for the next one
@@ -367,7 +366,7 @@ func TestAFailedStagePutsTheDataBack(t *testing.T) {
 		{name: "convert of a release on the way", ver: viaVersion, what: "convert", do: "fail no such table",
 			stage: switching.StageConvert, code: switching.CodeConvertFailed, detail: "no such table"},
 		{name: "no end", ver: newVersion, what: "convert", do: "hang", during: func(t *testing.T, h *harness, l layout.Layout) {
-			other, _ := strconv.Atoi(waitHeld(t, l, newVersion, "convert"))
+			other := heldPID(t, l, newVersion, "convert")
 			h.clk.Advance(switchConvertLimit - time.Second)
 			pause(20 * time.Millisecond)
 			c := switchCalls(t, l)
@@ -439,12 +438,13 @@ func TestAStageThatCannotBeWrittenIsNotBegun(t *testing.T) {
 	}
 	h.waitRecord("keeper.switch.fail", func(r logx.Record) bool { return r.Code == switching.CodeNotRecorded })
 	h.waitRecord("keeper.switch.result", func(r logx.Record) bool { return r.Code == switching.CodeNotRecorded })
-	// The result is written later, although nothing else happens.
+	// The result is written later, although nothing else happens. The try that
+	// follows at once is over first: it must not find the journal away.
+	h.waitWaiters(1, "the next try")
 	if err := os.RemoveAll(l.SwitchJournal()); err != nil {
 		t.Fatal(err)
 	}
 	writeJournal(t, l, switching.StageBackup, nil)
-	h.waitWaiters(1, "the next try")
 	h.clk.Advance(5 * time.Minute)
 	eventually(t, "the result", func() bool { return readJournal(t, l).Ended() })
 	checkResult(t, l, switching.OutcomeReturned, switching.StageConvert, switching.CodeNotRecorded, "journal")
@@ -586,7 +586,7 @@ func TestACommandThatLeavesItsOutputOpenIsNotWaitedFor(t *testing.T) {
 	h.hello()
 	writeJournal(t, l, switching.StageConvert, nil)
 	h.mustSwitch()
-	other, _ := strconv.Atoi(waitHeld(t, l, newVersion, "convert"))
+	other := heldPID(t, l, newVersion, "convert")
 	defer func() { _ = syscall.Kill(other, syscall.SIGKILL) }()
 	h.handedOn(calls)
 	if _, err := sysProcs.Get(other); err != nil {

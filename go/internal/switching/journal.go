@@ -322,6 +322,13 @@ func (j *Journal) Ended() bool { return j.Result != nil }
 // no result and is not one of Claude Code alone. It is safe on nil.
 func (j *Journal) Under() bool { return j != nil && !j.Ended() && j.Kind != KindClaude }
 
+// PastCheck says whether the switch is under way and has come further than its
+// check: the stored data may be in the middle of a change, so that nothing but
+// the switch writes it. It is safe on nil.
+func (j *Journal) PastCheck() bool {
+	return j.Under() && j.Stage != StageFetch && j.Stage != StageCheck
+}
+
 // ErrDamaged: the journal was read, and what it holds is damaged or of a later
 // form. Any other error of Read is one of the reading, which may pass.
 var ErrDamaged = errors.New("not a journal this version can use")
@@ -385,6 +392,9 @@ const (
 	DriverRuns                     // another process that still runs
 	DriverEnded                    // it no longer runs: the switch was cut off
 )
+
+// Runs says whether a process that still runs drives the switch.
+func (s DriverState) Runs() bool { return s == DriverSelf || s == DriverRuns }
 
 // DriverOf says what has become of d. A driver or a process without a named
 // start is taken for the process that has the pid. One that cannot be looked

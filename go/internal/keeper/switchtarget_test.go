@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -109,7 +110,7 @@ func switchStandIn() int {
 		if verb == "hold" {
 			go func() { _, _ = io.Copy(io.Discard, os.Stdin); close(closed) }()
 		}
-		_ = os.WriteFile(held, nil, 0o600)
+		_ = putFile(held, "")
 		for {
 			if _, err := os.Stat(filepath.Join(beside, what+".go")); err == nil {
 				return 0
@@ -124,7 +125,7 @@ func switchStandIn() int {
 		fmt.Fprintln(os.Stderr, "still working")
 		other := exec.Command("/bin/sleep", "600")
 		_ = other.Start()
-		_ = os.WriteFile(held, []byte(fmt.Sprint(other.Process.Pid)), 0o600)
+		_ = putFile(held, fmt.Sprint(other.Process.Pid))
 		for {
 			<-within(time.Hour)
 		}
@@ -132,7 +133,7 @@ func switchStandIn() int {
 		other := exec.Command("/bin/sleep", "600")
 		other.Stdout, other.Stderr, other.SysProcAttr = os.Stdout, os.Stderr, proc.NewGroup(nil)
 		_ = other.Start()
-		_ = os.WriteFile(held, []byte(fmt.Sprint(other.Process.Pid)), 0o600)
+		_ = putFile(held, fmt.Sprint(other.Process.Pid))
 	case "bury-journal":
 		_ = os.Remove(journal)
 		_ = os.MkdirAll(filepath.Join(journal, "in-the-way"), 0o700)
@@ -190,11 +191,17 @@ func standInConvert(l layout.Layout, version string) error {
 	return nil
 }
 
+// putFile writes path in one step, so that whoever waits for it never reads a
+// part of it.
 func putFile(path, text string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(text), 0o600)
+	tmp := fmt.Sprintf("%s.%d.new", path, os.Getpid())
+	if err := os.WriteFile(tmp, []byte(text), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func mustPut(t *testing.T, path, text string) {
@@ -254,6 +261,16 @@ func waitHeld(t *testing.T, l layout.Layout, ver, what string) string {
 	return string(b)
 }
 
+// heldPID is the process that the stand-in has noted there.
+func heldPID(t *testing.T, l layout.Layout, ver, what string) int {
+	t.Helper()
+	pid, err := strconv.Atoi(waitHeld(t, l, ver, what))
+	if err != nil || pid <= 1 {
+		t.Fatalf("the process noted by %s in %s: %d, %v", ver, what, pid, err)
+	}
+	return pid
+}
+
 func letGo(t *testing.T, l layout.Layout, ver, what string) {
 	t.Helper()
 	mustPut(t, filepath.Join(l.NestboxDir(ver), what+".go"), "")
@@ -266,9 +283,9 @@ func switchCalls(t *testing.T, l layout.Layout) []switchCall {
 		t.Fatal(err)
 	}
 	var out []switchCall
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		if line == "" {
-			continue
+	for line := range strings.Lines(string(b)) {
+		if !strings.HasSuffix(line, "\n") {
+			break // still being written
 		}
 		var c switchCall
 		if err := json.Unmarshal([]byte(line), &c); err != nil {

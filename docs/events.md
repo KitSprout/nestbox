@@ -209,6 +209,15 @@ A nestbox version the host relies on is damaged and could not be repaired yet; n
 - In status: `nestbox <version> damaged`
 - Module: selfupdate
 
+### `nestbox_update_waiting`
+
+A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. It closes once that version or a newer one runs, or when a later check no longer finds it.
+
+- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update.`
+- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update. Extensions that do not run on it rest until they are updated; the command lists them.`
+- In status: `<version> needs 'nestbox update run'`
+- Module: selfupdate
+
 ### `rules_disabled`
 
 An inbox rule names a folder that is not listed, so it is skipped; acknowledge it once the rules are changed.
@@ -365,14 +374,16 @@ A message was refused at the inbox: out of scope, over the rate or size cap, the
 
 ### `nestbox_rolled_back`
 
-A new nestbox version failed its trial and the previous one runs again.
+A new nestbox version failed its trial, or a switch to it with all services stopped did not work, and the previous one runs again; after such a switch, on its data as it was. The event names the stage and the reason.
 
 - Message: `nestbox <version> failed its trial (<detail>); the previous version runs again.`
+- Message: `nestbox <version> could not take over (<detail>); nestbox <from> runs again.`
+- Message: `nestbox <version> was not switched to (<detail>); nestbox <from> goes on.`
 - Module: selfupdate
 
 ### `nestbox_update_refused`
 
-A nestbox release failed verification (signature, checksum, size or version) and was not used; recorded once per release, and the version in use stays.
+A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used, and the version in use stays. It is recorded once for each release and reason, and once more when another version of nestbox reads the release.
 
 - Message: `nestbox <version> was not used (<reason>).`
 - Module: selfupdate

@@ -113,8 +113,11 @@ func runSetup(r *console.Run, c console.Command, p console.Parsed) int {
 	switch {
 	case err != nil && r.JSON:
 		e := api.Error{Code: api.CodeInternal, Exit: code, Message: err.Error()}
-		if code == api.ExitNotAllowed {
+		switch code {
+		case api.ExitNotAllowed:
 			e.Code = api.CodeNotAllowed
+		case api.ExitWardenDown:
+			e.Code = console.CodeWardenDown
 		}
 		return r.PrintError(&e)
 	case err != nil:

@@ -234,6 +234,7 @@ func (m *Module) fetched(name string, r fetched, err error) {
 	case claudedist.KindOf(err) == claudedist.Content && !errors.Is(err, claudecli.ErrUnverified):
 		// Wrong release content: nothing is placed, the version in use stays.
 		delete(m.vers, name)
+		defer m.wantedLook()
 		m.write(func(*store.Tx) error {
 			m.saveVersion(name)
 			m.c.Emit(codeCheckFailed, events.Occurrence{Key: name, Form: formBadRelease,
@@ -244,12 +245,14 @@ func (m *Module) fetched(name string, r fetched, err error) {
 	case errors.Is(err, claudecli.ErrUnverified):
 		m.c.Log().WarnErr("claudever.verify", err, "a new Claude Code version failed its verification", "version", name)
 		m.setVersion(name, rollout.StateBad, reasonUnverified)
+		m.wantedLook()
 		return
 	default:
 		m.c.Log().WarnErr("claudever.download", err, "a new Claude Code version could not be taken; tried at the next check",
 			"version", name)
 		delete(m.vers, name)
 		m.saveVersion(name)
+		m.wantedLook()
 		return
 	}
 	m.setKeeps(name, r.keeps, r.keepsErr)

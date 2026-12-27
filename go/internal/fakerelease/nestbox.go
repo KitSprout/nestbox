@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -23,8 +24,9 @@ import (
 const NestboxRepo = "test/nestbox"
 
 // NestboxSite is nestbox's own release site on a local test server: the
-// releases API's list and each release's assets (executables, SHA256SUMS
-// and its signature by a throwaway key), under one base for both hosts.
+// releases API's list and each release's assets (executables, a release.json
+// where the test gives one, SHA256SUMS and its signature by a throwaway key),
+// under one base for both hosts.
 type NestboxSite struct {
 	*httptest.Server
 	Pub  ed25519.PublicKey
@@ -58,15 +60,60 @@ func NewNestbox(t testing.TB) *NestboxSite {
 // KeyBase64 is the site's public key in the form the release tool prints.
 func (s *NestboxSite) KeyBase64() string { return base64.StdEncoding.EncodeToString(s.Pub) }
 
-// Asset is this host's executable's asset name.
-func Asset() string { return "nestbox-" + runtime.GOOS + "-" + runtime.GOARCH }
+// Asset is this host's executable's asset name in a release without a
+// release.json.
+func Asset() string { return "nestbox-" + platform }
+
+// platform is this host's as a release.json names it.
+const platform = runtime.GOOS + "-" + runtime.GOARCH
+
+// Named is an asset name for this host's executable of version that only a
+// release.json tells.
+func Named(version string) string {
+	return "nestbox_" + version + "_" + runtime.GOOS + "_" + runtime.GOARCH
+}
 
 // Publish publishes version with exe as this host's executable, its
-// SHA256SUMS and a signature by the site's key.
+// SHA256SUMS and a signature by the site's key, without a release.json.
 func (s *NestboxSite) Publish(version string, exe []byte) {
-	sums := Sums(map[string][]byte{Asset(): exe})
-	s.PublishAssets(version, map[string][]byte{Asset(): exe, "SHA256SUMS": sums,
-		"SHA256SUMS.sig": []byte(releases.SigLine(s.Priv, version, sums) + "\n")})
+	s.PublishSigned(version, map[string][]byte{Asset(): exe})
+}
+
+// PublishInfo publishes info.Version with a release.json that says info and
+// exe as this host's executable, under the name info gives it. An info that
+// names no files gives it Named's, one without a schema has the schema 1.
+func (s *NestboxSite) PublishInfo(info releases.Info, exe []byte) {
+	if info.Files == nil {
+		info.Files = map[string]string{platform: Named(info.Version)}
+	}
+	if info.Schema == 0 {
+		info.Schema = 1
+	}
+	b, err := json.Marshal(info)
+	if err != nil {
+		panic(err)
+	}
+	files := map[string][]byte{releases.InfoAsset: b}
+	if name := info.Files[platform]; name != "" {
+		files[name] = exe
+	}
+	s.PublishSigned(info.Version, files)
+}
+
+// PublishSigned publishes version with these files, the SHA256SUMS over them
+// and a signature by the site's key.
+func (s *NestboxSite) PublishSigned(version string, files map[string][]byte) {
+	assets := maps.Clone(files)
+	sums := Sums(files)
+	assets["SHA256SUMS"], assets["SHA256SUMS.sig"] = sums, []byte(releases.SigLine(s.Priv, version, sums)+"\n")
+	s.PublishAssets(version, assets)
+}
+
+// Withdraw takes version off the site.
+func (s *NestboxSite) Withdraw(version string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.releases, version)
 }
 
 // PublishAssets publishes version with exactly these assets.
@@ -77,10 +124,15 @@ func (s *NestboxSite) PublishAssets(version string, assets map[string][]byte) {
 	s.releases[version] = &nestboxRelease{id: s.nextID, assets: assets}
 }
 
-// SetAsset replaces one asset of a published version.
+// SetAsset replaces one asset of a published version; a nil body takes it
+// away.
 func (s *NestboxSite) SetAsset(version, name string, body []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if body == nil {
+		delete(s.releases[version].assets, name)
+		return
+	}
 	s.releases[version].assets[name] = body
 }
 
@@ -121,6 +173,7 @@ func (s *NestboxSite) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/repos/"+NestboxRepo+"/releases":
 		type asset struct {
 			Name string `json:"name"`
+			Size int    `json:"size"`
 		}
 		type rel struct {
 			ID         int64   `json:"id"`
@@ -131,8 +184,8 @@ func (s *NestboxSite) serve(w http.ResponseWriter, r *http.Request) {
 		list := []rel{}
 		for v, x := range s.releases {
 			e := rel{ID: x.id, Tag: "v" + v, Prerelease: x.prerelease}
-			for n := range x.assets {
-				e.Assets = append(e.Assets, asset{n})
+			for n, body := range x.assets {
+				e.Assets = append(e.Assets, asset{n, len(body)})
 			}
 			list = append(list, e)
 		}

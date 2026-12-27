@@ -53,7 +53,8 @@ func (m *host) waitState(folder, id, state string) map[string]string {
 	return states
 }
 
-// noEventOpen fails when any event is open.
+// noEventOpen fails when any event is open but those of the computer the test
+// runs on, whose disk and memory are not the test's.
 func (m *host) noEventOpen() {
 	m.t.Helper()
 	r := m.command("events", "--json")
@@ -63,8 +64,10 @@ func (m *host) noEventOpen() {
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &l) != nil {
 		m.t.Fatalf("events: %s", r)
 	}
-	if len(l.Events) > 0 {
-		m.t.Fatalf("open events: %s", r)
+	for _, e := range l.Events {
+		if e["code"] != "disk_low" && e["code"] != "memory_low" {
+			m.t.Fatalf("open events: %s", r)
+		}
 	}
 }
 

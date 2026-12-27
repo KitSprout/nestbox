@@ -41,16 +41,22 @@ type Receiver interface {
 type FakeKeeper struct {
 	T testing.TB
 
-	mu      sync.Mutex
-	to      Receiver
-	sent    []ipc.Message // what the warden sent, in order
-	Silent  bool          // answer nothing: a hung keeper
-	Refuse  string        // answer every message but hello with this error (a warden on trial before its hello)
-	Version string        // its version, and the known-good warden's it names
+	mu     sync.Mutex
+	to     Receiver
+	sent   []ipc.Message // what the warden sent, in order
+	Silent bool          // answer nothing: a hung keeper
+	Refuse string        // answer every message but hello with this error (a warden on trial before its hello)
+	// RefuseCode is the code it gives beside Refuse.
+	RefuseCode string
+	Version    string // its version, and the known-good warden's it names
 	// KnownGood, when set, is the known-good warden's version it names
 	// instead of Version: a new warden that passed its trial.
 	KnownGood string
 	Trial     *ipc.KeeperTrial
+	// TrialEnds, asked at each health request, says that the trial of its own
+	// version is over, as the keeper sees it by bin/nestbox; nil: never. It
+	// takes no switch while it reports a trial.
+	TrialEnds func(ipc.KeeperTrial) bool
 	services  map[string]ipc.ServiceProc // each folder's last reported state
 	sups      map[string]*fakeSup
 	specs     map[string]ipc.LaunchSpec
@@ -135,7 +141,7 @@ func (k *FakeKeeper) take(m ipc.Message) {
 	ack := func(err error) {
 		r := ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, OK: err == nil}
 		if err != nil {
-			r.Error = err.Error()
+			r.Error, r.Code = err.Error(), k.RefuseCode
 		}
 		k.queue(r)
 	}
@@ -154,6 +160,9 @@ func (k *FakeKeeper) take(m ipc.Message) {
 			k.queue(ipc.Message{Type: ipc.TypeServiceState, Service: &s})
 		}
 	case ipc.TypeHealth:
+		if t := k.Trial; t != nil && k.TrialEnds != nil && k.TrialEnds(*t) {
+			k.Trial = nil
+		}
 		var services []ipc.ServiceProc
 		for _, f := range k.reported() {
 			services = append(services, k.services[f])
@@ -193,6 +202,12 @@ func (k *FakeKeeper) take(m ipc.Message) {
 			} else if s.mayRun() {
 				k.launch(s)
 			}
+		}
+		ack(nil)
+	case ipc.TypeSwitch: // it takes the switch; the journal is left alone and the warden runs on
+		if k.Trial != nil {
+			k.queue(ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, Error: "a keeper trial is under way", Code: "switch_running"})
+			return
 		}
 		ack(nil)
 	default:

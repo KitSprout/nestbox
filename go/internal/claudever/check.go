@@ -194,6 +194,7 @@ func (m *Module) checkDone(r release, err error, requested bool) {
 	}
 	m.saveState()
 	m.scheduleCheck()
+	m.wantedLook()
 }
 
 // judgeChecks opens one claude_check_failed for the host when no check

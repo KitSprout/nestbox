@@ -195,6 +195,12 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		return extcmd.Run(r, c, p)
 	}
 	if h, ok := locals[c.Name]; ok {
+		if _, purge := p.Flags["purge"]; heldBack[c.Name] != nil && !purge {
+			held := heldBack[c.Name]
+			if s := held(r.Env); s != "" {
+				return r.PrintError(&api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: s + "."})
+			}
+		}
 		return h(r, c, p)
 	}
 	if c.Op == opSettingSet && len(p.Args) == 0 {
@@ -240,6 +246,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 			return codeFollow(r, c, op, resp.Data, f)
 		}
 	}
+	if op.Name == opUpdateNow {
+		return updateRun(r, c, op, resp.Data)
+	}
 	// An option that selects a change operation (settings set) makes the
 	// command a change.
 	if c.Kind == decl.CommandChange || op.Name != c.Op && op.Kind == decl.Change {
@@ -280,6 +289,20 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"report send":          extcmd.ReportSend,
 }
 
+// heldBack are the commands of locals that write stored data, without the
+// warden, each with what says that a switch keeps it from that now. An
+// uninstall --purge is not held back.
+var heldBack = map[string]func(console.Env) string{
+	"extensions add":    console.Converting,
+	"extensions update": console.Converting,
+	"extensions set":    console.Converting,
+	"extensions remove": console.Converting,
+	"autostart on":      console.Converting,
+	"autostart off":     console.Converting,
+	"uninstall":         console.Driven,
+	"install":           console.Driven,
+}
+
 // show prints a successful reply: as JSON with --json, else as the
 // command's text.
 func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) int {
@@ -287,7 +310,7 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 		return r.ShowList(c, data)
 	}
 	if r.JSON {
-		if op.Name == "update" || op.Name == "update_now" {
+		if op.Name == "update" || op.Name == opUpdateNow {
 			data = updateFields(data)
 		}
 		return r.PrintJSON(data)
