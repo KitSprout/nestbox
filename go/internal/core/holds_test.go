@@ -198,7 +198,7 @@ func TestARestartWaitsWhileTheFolderIsHeldAndItsServiceRuns(t *testing.T) {
 	if len(h.W.Waits("api")) != 0 {
 		t.Fatalf("api's restart still waits though its held service ended: %+v", h.W.Waits("api"))
 	}
-	if s := h.Keeper.Services()[1]; s.Name != "api" || s.State != ipc.StateHeld {
+	if s := h.Keeper.Services()[0]; s.Name != "api" || s.State != ipc.StateHeld {
 		t.Fatalf("api %+v", s)
 	}
 }

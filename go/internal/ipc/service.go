@@ -42,7 +42,19 @@ func (s Service) Folder() (short string, ok bool) {
 	return "", false
 }
 
-// CompareServices orders services by kind, then by name.
+// othersPlace is where the services that are no folder's stand among the
+// folders' short names, none of which has a colon.
+const othersPlace = "ext:"
+
+// CompareServices is the order of services in files, messages and texts: the
+// entry and the folders by their names, and the others together at one place
+// among them, by kind and name.
 func CompareServices(a, b Service) int {
-	return cmp.Or(strings.Compare(a.Kind, b.Kind), strings.Compare(a.Name, b.Name))
+	place := func(s Service) string {
+		if short, ok := s.Folder(); ok {
+			return short
+		}
+		return othersPlace
+	}
+	return cmp.Or(strings.Compare(place(a), place(b)), strings.Compare(a.Kind, b.Kind), strings.Compare(a.Name, b.Name))
 }

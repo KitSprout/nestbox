@@ -68,6 +68,25 @@ func TestAnOldStateOfTheKeeperNamesNothingThatRunsNow(t *testing.T) {
 	}
 }
 
+// What still runs is named by its service, in the order of the names: an
+// extension with a folder's name is not taken for the folder.
+func TestWhatStillRunsIsNamedByItsService(t *testing.T) {
+	t.Parallel()
+	services, procs := map[ipc.Service]ProcRef{}, procTable{}
+	for i, svc := range []ipc.Service{ipc.Folder("web"), ipc.Extension("notes"), ipc.Folder("notes"), ipc.Folder("entry"), ipc.Folder("api")} {
+		pid := 40 + i
+		services[svc] = ProcRef{PID: pid, PGID: pid, Start: serviceStart, Run: "boot-b:100"}
+		procs = append(procs, proc.Info{PID: pid, PGID: pid, Start: serviceStart, Run: "boot-b:100"})
+	}
+	in := Install{Layout: layout.Layout{Data: t.TempDir()}, Service: func(context.Context) (bool, error) { return false, nil }, Procs: procs}
+	left, err := in.StillRunning(context.Background(), KeeperProcs{Services: services})
+	want := []string{"the service of api (pid 44)", "the service of entry (pid 43)", "the background service of the extension notes (pid 41)",
+		"the service of notes (pid 42)", "the service of web (pid 40)"}
+	if err != nil || !slices.Equal(left, want) {
+		t.Errorf("%q, %v; want %q", left, err, want)
+	}
+}
+
 // A removal waits for who works on the stored data. For a purge an install at
 // work elsewhere is asked to end and then killed, since it would go on writing;
 // a keeper ends with the system service, and a process that may be another one

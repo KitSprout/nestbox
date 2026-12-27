@@ -264,7 +264,7 @@ func TestOnlyTheFirstServiceStartsAndTheOthersAreNoHoldOfTheUsers(t *testing.T) 
 	}
 	c.Services().StartRest()
 	h.Settle()
-	if got := running(); !slices.Equal(got, []string{"entry entry", "extension web", "folder docs", "folder web"}) {
+	if got := running(); !slices.Equal(got, []string{"folder docs", "entry entry", "extension web", "folder web"}) {
 		t.Fatalf("running %v", got)
 	}
 	if _, _, holds := h.Keeper.State(); len(holds) != 1 {

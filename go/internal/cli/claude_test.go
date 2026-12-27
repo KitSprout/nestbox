@@ -145,7 +145,10 @@ func TestNestboxClaudeOpensWithoutTheWardenFromTheKeepersState(t *testing.T) {
 	specs := []ipc.LaunchSpec{
 		{Service: ipc.Folder("entry"), Cwd: "/srv/entry", Exe: exe, Env: []string{"CLAUDE_CONFIG_DIR=/cfg"}},
 		{Service: ipc.Folder("web"), Cwd: "/srv/web", Exe: trial},
+		{Service: ipc.Extension("web"), Cwd: "/srv/web/src", Exe: "/no/claude"}, // is no place to open a session in
+		{Service: ipc.Extension("entry"), Cwd: "/srv/data", Exe: "/no/claude"},
 	}
+	slices.Reverse(specs)
 	o := &opening{off: console.Offline{Specs: specs, RemoteControl: false}}
 	_, _, errb := o.run("/srv/web/src", "claude", "-c")
 	if !slices.Equal(o.argv, []string{exe, "-c"}) || !slices.Contains(o.env, "CLAUDE_CONFIG_DIR=/cfg") {

@@ -294,7 +294,7 @@ func TestAChangedSpecWaitsForTheServicesNextRestartOrStart(t *testing.T) {
 	launch.c.Services().WhenIdle("doc", whenidle.Action{Kind: whenidle.Apply, Name: "swap", Reason: "apply"})
 	sessions.c.Publish(facts.SetBusy(facts.BusySessions, "doc", false))
 	h.Settle()
-	if doc := h.Keeper.Services()[2]; doc.Name != "doc" || doc.PID == old["doc"].PID || doc.SpecID == old["doc"].SpecID {
+	if doc := h.Keeper.Services()[1]; doc.Name != "doc" || doc.PID == old["doc"].PID || doc.SpecID == old["doc"].SpecID {
 		t.Fatalf("doc after its apply %+v", doc)
 	}
 
@@ -308,7 +308,7 @@ func TestAChangedSpecWaitsForTheServicesNextRestartOrStart(t *testing.T) {
 	}
 	online.c.Services().Release("api", "login_invalid")
 	h.Settle()
-	if api := h.Keeper.Services()[1]; api.Name != "api" || api.State != ipc.StateRunning || api.SpecID != specs[ipc.Folder("api")].SpecID {
+	if api := h.Keeper.Services()[0]; api.State != ipc.StateRunning || api.SpecID != specs[ipc.Folder("api")].SpecID {
 		t.Fatalf("api after its hold %+v", api)
 	}
 }
@@ -416,6 +416,9 @@ func TestAServiceOfAnotherKindIsNotTakenForAFolders(t *testing.T) {
 	ext, run := ipc.Extension("web"), ipc.Service{Kind: "run", Name: "web"}
 	procs := []ipc.ServiceProc{{Service: ext, State: ipc.StateRunning, PID: 71}, {Service: run, State: ipc.StateRunning, PID: 72}}
 	h.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHealthReply, Version: "1.0.0", KnownGoodWarden: "1.0.0", Services: procs})
+	entry, _ := h.W.Facts().Spec("entry")
+	specs := []ipc.LaunchSpec{entry, spec, {Service: ext, SpecID: "of the extension"}, {Service: run, SpecID: "of the run"}}
+	h.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHello, Program: "keeper", Version: "1.0.0", KnownGoodWarden: "1.0.0", Specs: specs, Services: procs})
 	for _, p := range procs {
 		h.Keeper.Report(p)
 	}

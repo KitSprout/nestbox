@@ -1,6 +1,7 @@
 package ipc
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -44,6 +45,15 @@ func TestAnExtensionsServiceIsNoFolder(t *testing.T) {
 		{Service: folder, Cwd: "/data"}}
 	if sp, ok := SpecAt(specs, "/data/extensions/notes/data/x"); !ok || sp.Service != folder {
 		t.Errorf("the place is taken for %+v", sp.Service)
+	}
+}
+
+func TestTheOrderOfServices(t *testing.T) {
+	want := []Service{Folder("api"), Folder("entry"), Folder("ext-1"), Extension("api"), Extension("web"), {Kind: "run", Name: "7"}, Folder("extra"), Folder("web")}
+	got := slices.Clone(want)
+	slices.Reverse(got)
+	if slices.SortFunc(got, CompareServices); !slices.Equal(got, want) {
+		t.Errorf("sorted as %+v", got)
 	}
 }
 

@@ -1,8 +1,9 @@
 package ipc
 
 // The codes with which a request to the keeper is refused, beside the text
-// that says it to a person. A refused switch of versions has one of the
-// journal's codes instead (switchlog). Codes are only ever added.
+// that says it to a person. What a switch of versions refuses, itself or
+// another request while it is under way, has one of the journal's codes instead
+// (switchlog). Codes are only ever added.
 const (
 	CodeUnknownService  = "unknown_service"    // the keeper has no such service
 	CodeUnknownMessage  = "unknown_message"    // it does not know the type of the message

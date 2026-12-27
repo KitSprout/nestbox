@@ -41,7 +41,7 @@ func TestInstallHandsItsSwitchToTheKeeperAndGetsTheKeepersAnswer(t *testing.T) {
 	if r, _ := begin(); r.OK || r.Error.Code != switchlog.CodeRunning || r.Error.Message != "a switch is under way" {
 		t.Errorf("a refusal: %+v", r)
 	}
-	// A keeper of before the message existed names no code.
+	// A keeper of before the message existed.
 	e.Keeper.Refusals[ipc.TypeSwitch] = &ipc.Message{Code: ipc.CodeUnknownMessage, Error: "unknown message type switch"}
 	if r, _ := begin(); r.OK || r.Error.Code != api.CodeUnknownOp {
 		t.Errorf("a keeper that does not know it: %+v", r)
@@ -140,7 +140,6 @@ func (e *env) running() (out []string) {
 			out = append(out, s.Name)
 		}
 	}
-	slices.Sort(out)
 	return out
 }
 
