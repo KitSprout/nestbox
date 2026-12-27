@@ -305,6 +305,12 @@ func (m *Module) findAgain(r *run) {
 		again()
 		return
 	}
+	// An update run that joined r ends with it, as with a check that failed.
+	failed := func(code, format string, a ...any) {
+		m.fail(code, format, a...)
+		m.hurryAsked()
+		m.asked = nil
+	}
 	m.checking = true
 	in := m.checkIn(true)
 	in.want = r.p.To
@@ -318,9 +324,9 @@ func (m *Module) findAgain(r *run) {
 				again()
 				return
 			}
-			m.fail(codeCheckFailure, "The check for a new nestbox failed: %s.", oneLine(err.Error()))
+			failed(codeCheckFailure, "The check for a new nestbox failed: %s.", oneLine(err.Error()))
 		case out.Gone:
-			m.fail(codeGone, "nestbox %s is no longer published.", r.p.To)
+			failed(codeGone, "nestbox %s is no longer published.", r.p.To)
 		default:
 			m.checking = true
 			m.found(in, out, err, true)

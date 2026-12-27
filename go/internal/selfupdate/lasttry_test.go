@@ -204,3 +204,22 @@ func TestAnUpdateRunAfterOneTakenUpAgainHasFailedIsCheckedForAnew(t *testing.T) 
 		t.Errorf("%+v", p)
 	}
 }
+
+// An update run that joins an update taken up again ends with it, its options
+// too: the periodic check after it counts as nobody's.
+func TestTheOptionsOfAnUpdateRunEndWithTheUpdateItJoined(t *testing.T) {
+	t.Parallel()
+	e := oldKeeperEnv(t)
+	e.updateRun(coredecl.UpdateArgs{})
+	e.newKeeper()
+	r := e.m.newRun(switching.AskedBy{Type: switching.AskedTerminal})
+	r.resumed, r.own, r.p.Begun, r.p.To = true, true, true, "0.5.0"
+	r.siteTries = resumeTries - 1 // its last try
+	e.offline()
+	e.m.findAgain(r)
+	e.post(coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}) // while the site is being read
+	e.Settle()
+	if p := e.progress(); p.Outcome != outcomeFailed || e.m.asked != nil {
+		t.Errorf("%+v, options left %+v", p, e.m.asked)
+	}
+}
