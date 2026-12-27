@@ -339,7 +339,7 @@ func TestAChannelThatCannotBeReadStopsTheStep(t *testing.T) {
 func TestAClaudeCodeThatFailsVerificationIsNotRecorded(t *testing.T) {
 	t.Parallel()
 	m := newHost(t, layout.Linux)
-	m.claude.verify = errors.Join(claudecli.ErrUnverified, errors.New("no service options"))
+	m.claude.verify = errors.New("no service options")
 	err := m.run()
 	if err == nil {
 		t.Fatal("install went on")

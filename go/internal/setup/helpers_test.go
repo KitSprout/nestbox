@@ -119,8 +119,8 @@ func (s *shell) count(prefix string) int {
 	return n
 }
 
-// stubClaude is a Claude Code whose answers the test scripts. Verify and the
-// rest accept anything unless set.
+// stubClaude is a Claude Code whose answers the test scripts. The check of it
+// and the rest accept anything unless set.
 type stubClaude struct {
 	claudecli.Claude
 	exe      string
@@ -176,11 +176,18 @@ func (c *stubClaude) Plugin(_ context.Context, args ...string) error {
 }
 
 func (c *stubClaude) Exe() string { return c.exe }
-func (c *stubClaude) Verify(_ context.Context, v claudecli.Version) (claudecli.Verified, error) {
+
+// Version is that of the folder the executable was placed in.
+func (c *stubClaude) Version(context.Context) (claudecli.Version, error) {
 	if c.onVerify != nil {
 		c.onVerify()
 	}
-	return claudecli.Verified{Version: v}, c.verify
+	return claudecli.ParseVersion(filepath.Base(filepath.Dir(c.exe)))
+}
+
+// Short prints what a good Claude Code does, unless verify is set.
+func (c *stubClaude) Short(_ context.Context, args ...string) (claudecli.Printed, error) {
+	return claudecli.Printed{Stdout: fakeclaude.CheckOutput(args...)}, c.verify
 }
 func (c *stubClaude) AuthStatus(context.Context) (claudecli.Auth, error) {
 	if c.authErr != nil {
