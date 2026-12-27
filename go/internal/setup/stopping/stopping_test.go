@@ -120,6 +120,60 @@ func TestAPurgeEndsWhoStillDrivesASwitch(t *testing.T) {
 	}
 }
 
+// An install that was asked to end writes how its switch ended first and is at
+// work a little longer: it is waited for by its own process.
+//
+//gate:slow polls on the real clock for a few tenths of a second
+func TestAnInstallThatWasAskedToEndIsWaitedForUntilItHas(t *testing.T) {
+	t.Parallel()
+	lay := layout.Layout{Data: t.TempDir()}
+	j := &switchlog.Journal{ID: "sw-1", Kind: switchlog.KindConversion, To: "1.1.0", Driver: &switchlog.Driver{PID: 812, Run: "a"}}
+	j.Begin(switchlog.StageConvert, serviceStart)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(lay.SwitchJournal()), 0o700), switchlog.Write(lay.SwitchJournal(), j)); err != nil {
+		t.Fatal(err)
+	}
+	procs := &goesBack{FakeProc: coretest.NewFakeProc(), looks: 4, begun: func() {
+		j.End(switchlog.OutcomeReturned, switchlog.CodeCutOff, "", serviceStart)
+		if err := switchlog.Write(lay.SwitchJournal(), j); err != nil {
+			t.Error(err)
+		}
+	}}
+	procs.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
+	in := Install{Layout: lay, Service: func(context.Context) (bool, error) { return false, nil }, Procs: procs, Limit: 5 * time.Second,
+		Warn: io.Discard, Removed: true, EndDriver: true}
+	if err := in.Wait(context.Background(), KeeperProcs{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := procs.FakeProc.Get(812); err == nil {
+		t.Error("the wait ended while the install was still at work")
+	}
+}
+
+// goesBack is a process table whose process ends some looks after its signal.
+type goesBack struct {
+	*coretest.FakeProc
+	begun func()
+	asked bool
+	looks int
+}
+
+func (p *goesBack) Signal(int, syscall.Signal) error {
+	if !p.asked {
+		p.asked = true
+		p.begun()
+	}
+	return nil
+}
+
+func (p *goesBack) Get(pid int) (proc.Info, error) {
+	if p.asked && pid == 812 {
+		if p.looks--; p.looks <= 0 {
+			p.Remove(812)
+		}
+	}
+	return p.FakeProc.Get(pid)
+}
+
 // endedBy is a process table whose processes end by one signal.
 type endedBy struct {
 	*coretest.FakeProc

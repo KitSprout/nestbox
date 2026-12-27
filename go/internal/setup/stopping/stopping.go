@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -74,8 +76,15 @@ type KeeperProcs struct {
 
 // KeeperRuns says whether a keeper of the install at lay runs, whoever started
 // it.
-func KeeperRuns(lay layout.Layout) (bool, error) {
-	release, err := fsx.TryLock(lay.KeeperLock())
+func KeeperRuns(lay layout.Layout) (bool, error) { return held(lay.KeeperLock()) }
+
+// held says whether a process holds the lock at path. It makes no file: in a
+// data location that is deleted meanwhile there would be something again.
+func held(path string) (bool, error) {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	release, err := fsx.TryLock(path)
 	if errors.Is(err, fsx.ErrLocked) {
 		return true, nil
 	}
@@ -180,35 +189,41 @@ func (in Install) atWork() (left []string) {
 	if j := in.driver(); j != nil {
 		left = append(left, fmt.Sprintf("the switch to nestbox %s (pid %d)", j.To, j.Driver.PID))
 	}
-	release, err := fsx.TryLock(in.Layout.SwitchLock())
-	if err == nil {
-		release()
-	} else if errors.Is(err, fsx.ErrLocked) {
+	if converts, _ := held(in.Layout.SwitchLock()); converts {
 		left = append(left, "a program that converts the stored data")
 	}
 	return left
 }
 
+// ending is a process that was asked to end.
+type ending struct {
+	ProcRef
+	sent syscall.Signal // the signal sent last; 0: none
+}
+
 // endDriver ends the process that drives a switch once no keeper runs, which
 // ends with the system service. The first signal, sent once, is the one on which
 // an install puts everything back and ends; with kill it is killed. One whose
-// start is not known for certain is left alone. It returns the signal sent last.
-func (in Install) endDriver(kill bool, sent syscall.Signal) syscall.Signal {
+// start is not known for certain is left alone.
+func (in Install) endDriver(kill bool, d *ending) {
+	if keeper, err := KeeperRuns(in.Layout); !in.EndDriver || keeper || err != nil {
+		return
+	}
+	if d.sent == 0 {
+		j := in.driver()
+		if j == nil || j.Driver.Run == "" {
+			return
+		}
+		d.ProcRef = ProcRef{PID: j.Driver.PID, Run: j.Driver.Run}
+	}
 	sig := syscall.SIGTERM
 	if kill {
 		sig = syscall.SIGKILL
 	}
-	if !in.EndDriver || sig == sent {
-		return sent
+	if i, err := in.Procs.Get(d.PID); d.sent == sig || err != nil || i.Run != d.Run || in.Procs.Signal(d.PID, sig) != nil {
+		return
 	}
-	j := in.driver()
-	if keeper, err := KeeperRuns(in.Layout); j == nil || keeper || err != nil {
-		return sent
-	}
-	if i, err := in.Procs.Get(j.Driver.PID); err != nil || i.Run == "" || i.Run != j.Driver.Run || in.Procs.Signal(i.PID, sig) != nil {
-		return sent
-	}
-	return sig
+	d.sent = sig
 }
 
 func ownGroup() int {
@@ -239,11 +254,15 @@ func (in Install) Wait(ctx context.Context, ps KeeperProcs) error {
 	rc := clock.Real()
 	start := rc.Now()
 	told := false
-	var sent syscall.Signal
+	var driver ending
 	for {
 		left, err := in.StillRunning(ctx, ps)
 		if err != nil {
 			return err
+		}
+		// One that was asked to end writes how the switch ended before it does.
+		if driver.sent != 0 && driver.alive(in.Procs) && !slices.ContainsFunc(left, func(l string) bool { return strings.HasPrefix(l, "the switch to ") }) {
+			left = append(left, fmt.Sprintf("the install that drove a switch (pid %d)", driver.PID))
 		}
 		if len(left) == 0 {
 			return nil
@@ -252,7 +271,7 @@ func (in Install) Wait(ctx context.Context, ps KeeperProcs) error {
 		if waited >= limit {
 			return fmt.Errorf("after %s these still run: %s", Seconds(limit), AndList(left))
 		}
-		sent = in.endDriver(waited >= limit/2, sent)
+		in.endDriver(waited >= limit/2, &driver)
 		if !told && waited >= stopQuiet {
 			fmt.Fprintf(in.Warn, "Waiting for nestbox's services to stop (up to %s).\n", Seconds(limit))
 			told = true
