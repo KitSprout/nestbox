@@ -111,20 +111,25 @@ type setup struct {
 	off     []string // turned off
 	gone    []string // without their path
 	missing string   // the folder whose launch spec cannot be built
+	silent  bool     // the keeper has not said hello
 }
 
-// script is a stand-in executable of a version; readVer below reads it.
+// script is a stand-in executable of a version; fakeReadExe reads it.
 func script(v string) []byte { return []byte("#!/bin/sh\necho nestbox " + v + "\n") }
 
-func fakeReadVer(_ context.Context, _ clock.Clock, exe, want string) error {
+// ownWords are the first words of the stand-in's commands.
+var ownWords = []string{"status", "notes"}
+
+func fakeReadExe(_ context.Context, _ clock.Clock, exe string) (exeSays, error) {
 	b, err := os.ReadFile(exe)
 	if err != nil {
-		return err
+		return exeSays{}, err
 	}
-	if string(b) != string(script(want)) {
-		return fmt.Errorf("%s does not say %s", exe, want)
+	v, ok := strings.CutPrefix(string(b), "#!/bin/sh\necho nestbox ")
+	if !ok {
+		return exeSays{}, fmt.Errorf("%s is no stand-in", exe)
 	}
-	return nil
+	return exeSays{Version: strings.TrimSpace(v), Words: ownWords}, nil
 }
 
 func newEnv(t *testing.T, s setup) *env {
@@ -137,8 +142,7 @@ func newEnv(t *testing.T, s setup) *env {
 		s.before(site)
 	}
 	m := New(WithSite(site.URL, fakerelease.NestboxRepo, site.Pub, site.Client()))
-	m.readVer = fakeReadVer
-	m.readWords = func(context.Context, clock.Clock, string) ([]string, error) { return []string{"status", "notes"}, nil }
+	m.readExe = fakeReadExe
 	w := &world{update: s.update, plugin: s.plugin, missing: map[string]string{}, were: s.were, sessions: s.were, held: s.held, gone: s.gone}
 	if s.missing != "" {
 		w.missing[s.missing] = "the login shell is not read yet"
@@ -147,7 +151,7 @@ func newEnv(t *testing.T, s setup) *env {
 	if folders == nil {
 		folders = []string{"a"}
 	}
-	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Disabled: s.off, Env: s.env, HostClock: s.laptop,
+	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Disabled: s.off, Env: s.env, HostClock: s.laptop, NoKeeper: s.silent,
 		Before: func(lay layout.Layout) {
 			if s.journal != nil {
 				coretest.PlantJournal(t, lay, s.journal)
@@ -889,12 +893,12 @@ func TestASlowFirstRunOfANewReleaseIsRetriedNotRefused(t *testing.T) {
 	e.m.vers = map[string]*version{}
 	os.RemoveAll(e.Layout.NestboxDir("1.1.0"))
 	slow := true
-	e.m.readVer = func(ctx context.Context, clk clock.Clock, exe, want string) error {
+	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
 		if slow {
 			slow = false
-			return fmt.Errorf("%s version: %w", exe, context.DeadlineExceeded)
+			return exeSays{}, fmt.Errorf("%s version: %w", exe, context.DeadlineExceeded)
 		}
-		return fakeReadVer(ctx, clk, exe, want)
+		return fakeReadExe(ctx, clk, exe)
 	}
 	e.updateNow()
 	if e.open("nestbox_update_refused") != 0 || e.m.vers["1.1.0"] != nil && e.m.vers["1.1.0"].State == stateRefused {
@@ -917,13 +921,6 @@ func TestAnExecutableAlreadyInPlaceIsKeptOnlyWhenItMatchesTheSignedLine(t *testi
 	// Says the right version, but is not the signed file.
 	if err := os.WriteFile(exe, append(script("1.1.0"), '\n'), 0o755); err != nil {
 		t.Fatal(err)
-	}
-	e.m.readVer = func(_ context.Context, _ clock.Clock, exe, want string) error {
-		b, err := os.ReadFile(exe)
-		if err != nil || !strings.HasPrefix(string(b), string(script(want))) {
-			return fmt.Errorf("%w: %s", errOtherVersion, exe)
-		}
-		return nil
 	}
 	e.updateNow()
 	if b, _ := os.ReadFile(exe); string(b) != string(script("1.1.0")) {
@@ -1048,7 +1045,7 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 	}
 }
 
-func TestANewVersionWhoseNamesCannotBeReadIsTriedAndTheClashStaysOpen(t *testing.T) {
+func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
 	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
@@ -1060,13 +1057,42 @@ func TestANewVersionWhoseNamesCannotBeReadIsTriedAndTheClashStaysOpen(t *testing
 	if e.open("extension_name_clash") != 1 || e.m.optsFor("1.1.0").NoTrial {
 		t.Fatalf("with a clash: %d open, %+v", e.open("extension_name_clash"), e.m.optsFor("1.1.0"))
 	}
-	e.m.readWords = func(context.Context, clock.Clock, string) ([]string, error) { return nil, errors.New("no") }
+	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
+		says, err := fakeReadExe(ctx, clk, exe)
+		return exeSays{Version: says.Version}, err
+	}
 	e.updateNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != outcomeNew {
-		t.Fatalf("names not read: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 || e.nestboxUpdate()["last_outcome"] != outcomeNew {
+		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
 	}
-	if v := e.m.vers["1.1.0"]; v == nil || v.State != statePlaced {
-		t.Errorf("the version is %+v", v)
+}
+
+// What a new executable says of itself is read by one run of version --json.
+func TestWhatANewExecutableSaysOfItselfDecides(t *testing.T) {
+	t.Parallel()
+	in := checkIn{clk: clock.Real(), readExe: readExe}
+	for _, c := range []struct {
+		name, body string
+		words      []string
+		other, bad bool // it named another version; another failure
+	}{
+		{"its version and commands", `echo "$*" >>"$0.runs"; echo '{"version":"1.1.0","switching_to":"1.3.0","words":["status","up"]}'`, []string{"status", "up"}, false, false},
+		{"no commands", `echo '{"version":"1.1.0","test":false}'`, nil, false, false},
+		{"another version", `echo '{"version":"1.2.0"}'`, nil, true, false},
+		{"its version for a person", `echo nestbox 1.1.0`, nil, true, false},
+		{"a failed run", `exit 3`, nil, false, true},
+	} {
+		exe := filepath.Join(t.TempDir(), "nestbox")
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+c.body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		says, err := runsAs(t.Context(), in, exe, "1.1.0")
+		if errors.Is(err, errOtherVersion) != c.other || (err != nil) != (c.other || c.bad) || err == nil && !slices.Equal(says.Words, c.words) {
+			t.Errorf("%s: %+v, %v", c.name, says, err)
+		}
+		if b, err := os.ReadFile(exe + ".runs"); err == nil && string(b) != "version --json\n" {
+			t.Errorf("%s: run as %q", c.name, b)
+		}
 	}
 }

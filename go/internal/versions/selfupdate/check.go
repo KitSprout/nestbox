@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
@@ -58,24 +59,31 @@ func (m *Module) scheduleCheck() {
 
 // checkIn is what a check's worker needs; checkOut what it found.
 type checkIn struct {
-	src       *releases.Source
-	lay       layout.Layout
-	running   string
-	skip      map[string]string // version -> its state, for refused and bad versions
-	clk       clock.Clock
-	readVer   func(ctx context.Context, clk clock.Clock, exe, want string) error
-	readWords func(ctx context.Context, clk clock.Clock, exe string) ([]string, error)
+	src     *releases.Source
+	lay     layout.Layout
+	running string
+	oldest  string            // the lowest version of a running part; "" when none is known
+	skip    map[string]string // version -> its state, for refused and bad versions
+	clk     clock.Clock
+	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
 }
 
 type checkOut struct {
+	// Version is the release taken by itself, with the services running, and
+	// Outcome what became of it; both "" when only Waiting was found.
 	Version, SHA, Outcome string
 	Refused               *releases.RefusedError
 	Clashes               []string // installed extensions named as one of its commands
-	NamesErr              error    // its command names could not be read; it is tried all the same
+	// Take is the release to take by itself, whose outcome is not known yet.
+	Take *releases.Contents
+	// Waiting is the highest release when it needs a conversion.
+	Waiting *conversion
 }
 
 // check asks the site for the highest release and places it when it is
-// newer. requested is update now, which runs in either mode.
+// newer. requested is update now, which runs in either mode. Before the
+// keeper has said what runs, the check waits for it: which release can be
+// taken depends on the oldest part.
 func (m *Module) check(requested bool) bool {
 	if m.src == nil || m.checking || m.platform() {
 		if !requested {
@@ -83,78 +91,86 @@ func (m *Module) check(requested bool) bool {
 		}
 		return false
 	}
-	m.checking = true
-	in := checkIn{src: m.src, lay: m.c.Layout(), running: m.c.Version(), skip: map[string]string{}, clk: m.c.Clock(),
-		readVer: m.readVer, readWords: m.readWords}
-	for name, v := range m.vers {
-		// Update now tries a version that failed its trial once more.
-		if v.State != statePlaced && !(requested && v.State == stateBad) {
-			in.skip[name] = v.State
-		}
+	if m.c.Facts().Keeper().State == facts.KeeperUnknown {
+		m.checkHeld = true
+		return true
 	}
+	m.checking = true
+	in := m.checkIn(requested)
 	core.Go(m.c, "selfupdate.check", 0, in, runCheck, func(out checkOut, err error) {
-		m.checking = false
-		m.checkDone(out, err, requested)
+		m.found(in, out, err, requested)
 	})
 	return true
 }
 
-// runCheck is the check's worker.
-func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
-	r, err := in.src.Latest(ctx)
-	var ref *releases.RefusedError
-	switch {
-	case errors.Is(err, releases.ErrNoRelease):
-		return checkOut{Outcome: outcomeCurrent}, nil
-	case errors.As(err, &ref):
-		if in.skip[ref.Version] != "" {
-			return checkOut{Version: ref.Version, Outcome: outcomeRefused}, nil
+// found goes on once a check knows which releases there are: the one to take is
+// fetched and placed.
+func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
+	if out.Take == nil {
+		m.checking = false
+		m.checkDone(out, err, requested)
+		return
+	}
+	core.Go(m.c, "selfupdate.take", 0, out, func(ctx context.Context, found checkOut) (checkOut, error) {
+		out, err := take(ctx, in, *found.Take)
+		out.Waiting = found.Waiting
+		return out, err
+	}, func(out checkOut, err error) {
+		m.checking = false
+		m.checkDone(out, err, requested)
+	})
+}
+
+// checkIn is what a check's worker needs. Update now, requested, tries a
+// version that failed its trial once more and reads a refused release anew.
+func (m *Module) checkIn(requested bool) checkIn {
+	in := checkIn{src: m.src, lay: m.c.Layout(), running: m.c.Version(), oldest: m.oldestPart(), skip: map[string]string{},
+		clk: m.c.Clock(), readExe: m.readExe}
+	for name, v := range m.vers {
+		if v.State != statePlaced && !requested {
+			in.skip[name] = v.State
 		}
-		return checkOut{Version: ref.Version, Outcome: outcomeRefused, Refused: ref}, nil
-	case err != nil:
-		return checkOut{}, err
 	}
-	if releases.ValidVersion(in.running) && releases.Compare(r.Version, in.running) <= 0 {
-		return checkOut{Version: r.Version, Outcome: outcomeCurrent}, nil
-	}
-	switch in.skip[r.Version] {
-	case stateBad:
-		return checkOut{Version: r.Version, Outcome: outcomeBad}, nil
-	case stateRefused:
-		return checkOut{Version: r.Version, Outcome: outcomeRefused}, nil
-	}
-	sha, err := place(ctx, in, r)
+	return in
+}
+
+// refusedOr is the outcome of a release that failed verification; any other
+// failure is the check's.
+func refusedOr(r releases.Release, err error) (checkOut, error) {
+	var ref *releases.RefusedError
 	if errors.As(err, &ref) {
 		return checkOut{Version: r.Version, Outcome: outcomeRefused, Refused: ref}, nil
 	}
-	if err != nil {
-		return checkOut{Version: r.Version}, err
-	}
-	names, err := clashes(ctx, in, in.lay.NestboxExe(r.Version))
-	if err != nil { // tried as before: a version that cannot answer is rolled back by its trial
-		return checkOut{Version: r.Version, SHA: sha, Outcome: outcomeNew, NamesErr: err}, nil
-	}
-	if len(names) > 0 {
-		return checkOut{Version: r.Version, SHA: sha, Outcome: outcomeClash, Clashes: names}, nil
-	}
-	return checkOut{Version: r.Version, SHA: sha, Outcome: outcomeNew}, nil
+	return checkOut{Version: r.Version}, err
 }
 
-// clashes are the installed extensions named as one of the commands of the
-// executable exe; an error when its words cannot be read.
-func clashes(ctx context.Context, in checkIn, exe string) ([]string, error) {
-	words, err := in.readWords(ctx, in.clk, exe)
+// take places the release c for its trial, unless an installed extension is
+// named as one of its commands.
+func take(ctx context.Context, in checkIn, c releases.Contents) (checkOut, error) {
+	sha, words, err := place(ctx, in, c)
 	if err != nil {
-		return nil, err
+		return refusedOr(c.Release, err)
 	}
-	return extension.Clashes(in.lay, words), nil
+	if names := extension.Clashes(in.lay, words); len(names) > 0 {
+		return checkOut{Version: c.Version, SHA: sha, Outcome: outcomeClash, Clashes: names}, nil
+	}
+	return checkOut{Version: c.Version, SHA: sha, Outcome: outcomeNew}, nil
 }
 
-// readWords runs exe version --json and reads the first words of its
-// commands.
-func readWords(ctx context.Context, clk clock.Clock, exe string) ([]string, error) {
+// exeSays is what an executable says of itself: its version and the first
+// words of its commands, none for one that does not say them.
+type exeSays struct {
+	Version string   `json:"version"`
+	Words   []string `json:"words"`
+}
+
+// readExe runs exe version --json, whose two fields every version of nestbox
+// gives in the same place.
+func readExe(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
 	ctx, cancel := clock.WithTimeout(ctx, clk, versionRunTimeout)
 	defer cancel()
+	// The file was just written: a process another goroutine started at that
+	// moment may still hold it open for writing.
 	var out []byte
 	err := proc.RetryBusy(ctx, clk, func() error {
 		var err error
@@ -162,15 +178,13 @@ func readWords(ctx context.Context, clk clock.Clock, exe string) ([]string, erro
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%s version --json: %w", exe, err)
+		return exeSays{}, fmt.Errorf("%s version --json: %w", exe, err)
 	}
-	var v struct {
-		Words []string `json:"words"`
+	var says exeSays
+	if err := json.Unmarshal(out, &says); err != nil {
+		return exeSays{}, fmt.Errorf("%w: %s version --json: %w", errOtherVersion, exe, err)
 	}
-	if err := json.Unmarshal(out, &v); err != nil {
-		return nil, fmt.Errorf("%s version --json: %w", exe, err)
-	}
-	return v.Words, nil
+	return says, nil
 }
 
 // judgeClash opens extension_name_clash for version when names, installed
@@ -186,83 +200,64 @@ func (m *Module) judgeClash(version string, names []string) {
 		Fields: map[string]string{"version": version, "extension": strings.Join(names, ", ")}})
 }
 
-// place puts r's executable at versions/nestbox/<version>/nestbox: fetched
-// and verified into a fresh folder beside it, run once to read its version,
-// then the folder renamed into place. A version already placed is kept.
-func place(ctx context.Context, in checkIn, r releases.Release) (string, error) {
-	final := in.lay.NestboxDir(r.Version)
-	if sum, err := fileSHA(in.lay.NestboxExe(r.Version)); err == nil {
-		// Kept only when it is the signed file and runs as that version.
-		signed, err := in.src.Signed(ctx, r)
-		if err != nil {
-			return "", err
-		}
-		if sum == signed {
-			if err := in.readVer(ctx, in.clk, in.lay.NestboxExe(r.Version), r.Version); err == nil {
-				return sum, nil
-			}
+// place puts the executable of c at versions/nestbox/<version>/nestbox:
+// fetched and verified into a fresh folder beside it, run once to read what
+// it says of itself, then the folder renamed into place. It returns its
+// SHA-256 and the first words of its commands. A version already placed is
+// kept when it is the signed file and runs as that version.
+func place(ctx context.Context, in checkIn, c releases.Contents) (sha string, words []string, err error) {
+	final, placed := in.lay.NestboxDir(c.Version), in.lay.NestboxExe(c.Version)
+	if sum, err := fileSHA(placed); err == nil && sum == c.SHA {
+		if says, err := runsAs(ctx, in, placed, c.Version); err == nil {
+			return sum, says.Words, nil
 		}
 	}
 	if err := os.MkdirAll(in.lay.NestboxVersions(), 0o700); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	tmp, err := os.MkdirTemp(in.lay.NestboxVersions(), ".placing-"+r.Version+"-")
+	tmp, err := os.MkdirTemp(in.lay.NestboxVersions(), ".placing-"+c.Version+"-")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer os.RemoveAll(tmp)
 	if err := os.Chmod(tmp, 0o755); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	exe := filepath.Join(tmp, "nestbox")
-	sum, err := in.src.Fetch(ctx, r, exe)
+	sum, err := in.src.Fetch(ctx, c, exe)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if err := in.readVer(ctx, in.clk, exe, r.Version); err != nil {
+	says, err := runsAs(ctx, in, exe, c.Version)
+	if err != nil {
 		// Only a program that ran and named another version fails
 		// verification; a slow or failed start is this host's and is
 		// tried again.
 		if errors.Is(err, errOtherVersion) {
-			return "", &releases.RefusedError{ID: r.ID, Version: r.Version, Reason: releases.RefusedUnreadable}
+			return "", nil, &releases.RefusedError{ID: c.ID, Version: c.Version, Reason: releases.RefusedUnreadable}
 		}
-		return "", err
+		return "", nil, err
 	}
 	// A folder left by an earlier try holds nothing that runs: nothing was
 	// started from a version before it was recorded as placed.
 	_ = os.RemoveAll(final)
 	if err := os.Rename(tmp, final); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return sum, nil
+	return sum, says.Words, nil
 }
 
 // errOtherVersion is a new executable that ran and did not name the version
 // it was published as.
 var errOtherVersion = errors.New("the executable names another version")
 
-// readVersion runs exe version and checks that it names want.
-func readVersion(ctx context.Context, clk clock.Clock, exe, want string) error {
-	ctx, cancel := clock.WithTimeout(ctx, clk, versionRunTimeout)
-	defer cancel()
-	// The file was just written: a process another goroutine started at that
-	// moment may still hold it open for writing.
-	var out []byte
-	err := proc.RetryBusy(ctx, clk, func() error {
-		var err error
-		out, err = exec.CommandContext(ctx, exe, "version").Output()
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("%s version: %w", exe, err)
+// runsAs runs exe once and checks that it names the version want.
+func runsAs(ctx context.Context, in checkIn, exe, want string) (exeSays, error) {
+	says, err := in.readExe(ctx, in.clk, exe)
+	if err == nil && says.Version != want {
+		err = fmt.Errorf("%w: %s says %q, not %s", errOtherVersion, exe, says.Version, want)
 	}
-	// Only the program and its version count: what else the line says (a
-	// switch under way) is for a person.
-	got := strings.TrimSpace(string(out))
-	if w := strings.Fields(got); len(w) < 2 || w[0] != "nestbox" || w[1] != want {
-		return fmt.Errorf("%w: %s says %q, not nestbox %s", errOtherVersion, exe, got, want)
-	}
-	return nil
+	return says, err
 }
 
 func fileSHA(path string) (string, error) {
@@ -293,7 +288,19 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	} else {
 		m.st.Outcome, m.st.LastSuccess, m.st.FailingSince = out.Outcome, now, time.Time{}
 		m.st.Found = out.Version
-		m.c.Log().Info("selfupdate.check", "nestbox release check", "outcome", out.Outcome, "version", out.Version)
+		if out.Waiting != nil && out.Outcome != outcomeNew {
+			m.st.Outcome, m.st.Found = outcomeWaiting, out.Waiting.Target.Version
+		}
+		m.c.Log().Info("selfupdate.check", "nestbox release check", "outcome", m.st.Outcome, "version", m.st.Found)
+	}
+	switch {
+	case out.Waiting != nil && m.off() && !requested && m.asked == nil: // turned off while it ran
+	case out.Waiting != nil:
+		m.conversionFound(out.Waiting)
+	case err == nil && !(out.Outcome == outcomeRefused && releases.Compare(out.Version, m.st.Waiting) > 0):
+		// A newer release that is refused does not take the place of the one
+		// that waits.
+		m.endWaiting()
 	}
 	asked := coredecl.UpdateArgs{}
 	if m.asked != nil {
@@ -306,10 +313,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		}
 		m.giveOpts(out.Version, asked)
 	}
-	if out.NamesErr != nil { // the event stays as it is
-		m.c.Log().WarnErr("selfupdate.names", out.NamesErr, "the command names of a new nestbox could not be read; it is tried all the same",
-			"version", out.Version)
-	} else if err == nil && !m.platform() {
+	if err == nil && !m.platform() {
 		m.judgeClash(out.Version, out.Clashes)
 	}
 	if err == nil && out.Outcome != outcomeNew {
@@ -317,9 +321,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	}
 	switch {
 	case out.Refused != nil:
-		m.setVersion(out.Version, stateRefused, out.Refused.Reason, "")
-		m.c.Emit(codeRefused, events.Occurrence{Key: out.Version,
-			Fields: map[string]string{"version": out.Version, "reason": out.Refused.Reason}})
+		m.refused(out.Refused)
 	case out.Outcome == outcomeClash:
 		// Kept placed, so that it is not fetched again, but not tried.
 		m.setVersion(out.Version, statePlaced, "", out.SHA)
@@ -337,6 +339,16 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	}
 	m.saveState()
 	m.scheduleCheck()
+}
+
+// refused records a release that failed verification, once for each reason.
+func (m *Module) refused(ref *releases.RefusedError) {
+	if v := m.vers[ref.Version]; v != nil && v.State == stateRefused && v.Reason == ref.Reason {
+		return
+	}
+	m.setVersion(ref.Version, stateRefused, ref.Reason, "")
+	m.c.Emit(codeRefused, events.Occurrence{Key: ref.Version,
+		Fields: map[string]string{"version": ref.Version, "reason": ref.Reason}})
 }
 
 // upgradeWarden asks the keeper to trial version as the warden. The exchange
