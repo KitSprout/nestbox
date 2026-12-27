@@ -2,10 +2,13 @@ package claudecheck
 
 import (
 	"context"
+	"errors"
+	"io"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestATextIsFoundWhereverTheReadsCutIt(t *testing.T) {
@@ -33,10 +36,10 @@ func TestAProgramFileThatCannotBeReadIsAnError(t *testing.T) {
 
 func TestSeveralTextsAreLookedForInOneReading(t *testing.T) {
 	t.Parallel()
-	texts := []string{"a long text", "text", "not there", "b"}
+	texts := []string{"a long text", "text", "not there", "b", "later"}
 	for _, size := range []int{1, 5, 64} {
-		got, err := holdsTexts(context.Background(), strings.NewReader("xx a long text xx"), texts, size)
-		if err != nil || !slices.Equal(got, []bool{true, true, false, false}) {
+		got, err := holdsTexts(context.Background(), strings.NewReader("xx a long text xx later"), texts, size)
+		if err != nil || !slices.Equal(got, []bool{true, true, false, false, true}) {
 			t.Errorf("%d at a time: %v %v", size, got, err)
 		}
 	}
@@ -44,5 +47,19 @@ func TestSeveralTextsAreLookedForInOneReading(t *testing.T) {
 	cancel()
 	if got, err := holdsTexts(ctx, strings.NewReader("b"), texts, 4); got != nil || err == nil {
 		t.Errorf("after a cancel: %v %v", got, err)
+	}
+}
+
+// A file that cannot be read to its end says nothing of a text not found yet.
+func TestAReadingThatBreaksOffIsAnErrorUnlessAllWasFound(t *testing.T) {
+	t.Parallel()
+	broken := func() io.Reader {
+		return io.MultiReader(strings.NewReader("a text"), iotest.ErrReader(errors.New("broken")))
+	}
+	if got, err := holdsTexts(context.Background(), broken(), []string{"text"}, 64); err != nil || !got[0] {
+		t.Errorf("found before it: %v %v", got, err)
+	}
+	if got, err := holdsTexts(context.Background(), broken(), []string{"text", "other"}, 64); err == nil || got != nil {
+		t.Errorf("one missing: %v %v", got, err)
 	}
 }

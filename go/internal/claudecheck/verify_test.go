@@ -73,3 +73,23 @@ func TestVerifyWithoutAnAnswerIsNoVerdict(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNoAnswer alone", err)
 	}
 }
+
+// cancelled is a Claude Code whose help run is cut off by its caller.
+type cancelled struct {
+	testCLI
+	cancel context.CancelFunc
+}
+
+func (c cancelled) Short(ctx context.Context, args ...string) (claudecli.Printed, error) {
+	c.cancel()
+	return c.testCLI.Short(ctx, args...)
+}
+
+func TestVerifyThatIsCancelledIsNoVerdict(t *testing.T) {
+	c := newTestCLI(t, fakeControl{Version: "2.1.327", Auth: loggedIn})
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err := Verify(ctx, cancelled{c, cancel}, mustVersion(t, "2.1.327"), nil)
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUnverified) {
+		t.Fatalf("err = %v, want the cancel alone", err)
+	}
+}

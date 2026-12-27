@@ -14,9 +14,9 @@ import (
 var (
 	// ErrUnverified means an executable failed a step of the background
 	// verification of a version: it reported another version or none, a
-	// version below claudecli.MinVersion (ErrBelowMinimum as well), lacked a service
-	// option or a permission mode list, or its auth status lacked a field
-	// nestbox reads.
+	// version below claudecli.MinVersion (ErrBelowMinimum as well), lacked a
+	// service option or a permission mode list, or its auth status lacked a
+	// field nestbox reads.
 	ErrUnverified = errors.New("Claude Code failed verification")
 	// ErrBelowMinimum means the version is below claudecli.MinVersion.
 	ErrBelowMinimum = errors.New("Claude Code version is below the minimum")
@@ -42,12 +42,12 @@ type Verified struct {
 
 // Verify runs the background verification of a version without opening a
 // service or spending usage: `--version` reports want and want is at least
-// claudecli.MinVersion; `remote-control --help` defines every option of ServiceOptions
-// and lists the permission modes; `auth status --json` gives loggedIn and,
-// for a logged-in account, authMethod (a logged-out status passes: install
-// verifies before its login step). A failed step is ErrUnverified; a run
-// past its limit is claudecli.ErrNoAnswer only, which is no verdict on the
-// executable. log may be nil.
+// claudecli.MinVersion; `remote-control --help` defines every option of
+// ServiceOptions and lists the permission modes; `auth status --json` gives
+// loggedIn and, for a logged-in account, authMethod (a logged-out status
+// passes: install verifies before its login step). A failed step is
+// ErrUnverified; a run past its limit is claudecli.ErrNoAnswer only, which is no
+// verdict on the executable. log may be nil.
 func Verify(ctx context.Context, p Program, want claudecli.Version, log *logx.Logger) (Verified, error) {
 	fail := func(err error) (Verified, error) {
 		if errors.Is(err, claudecli.ErrNoAnswer) || ctx.Err() != nil {
@@ -78,7 +78,7 @@ func Verify(ctx context.Context, p Program, want claudecli.Version, log *logx.Lo
 	if err := checkAuthFormat(ctx, p); err != nil {
 		return fail(fmt.Errorf("%s: %w", v, err))
 	}
-	log.Info("claude.verify", "version verified", "version", v.String())
+	log.WithComp("claudecli").Info("claude.verify", "version verified", "version", v.String())
 	return Verified{Version: v, Help: h}, nil
 }
 

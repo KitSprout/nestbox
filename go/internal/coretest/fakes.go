@@ -2,6 +2,8 @@ package coretest
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"sync"
 	"syscall"
 
@@ -135,11 +137,21 @@ func (c *FakeClaude) Version(context.Context) (claudecli.Version, error) {
 	return c.version, c.err
 }
 
-// Short prints what a good Claude Code does.
+// Short prints what a good Claude Code does for the commands of its check, with
+// the login SetAuth gave; it knows no other command.
 func (c *FakeClaude) Short(_ context.Context, args ...string) (claudecli.Printed, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return claudecli.Printed{Stdout: fakeclaude.CheckOutput(args...)}, c.err
+	out := fakeclaude.CheckOutput(args...)
+	switch {
+	case c.err != nil:
+		return claudecli.Printed{}, c.err
+	case out == nil:
+		return claudecli.Printed{}, fmt.Errorf("the fake Claude Code knows no command %q", args)
+	case args[0] == "auth":
+		out, _ = json.Marshal(map[string]any{"loggedIn": c.auth.LoggedIn, "authMethod": c.auth.Method})
+	}
+	return claudecli.Printed{Stdout: out}, nil
 }
 
 func (c *FakeClaude) AuthStatus(context.Context) (claudecli.Auth, error) {
