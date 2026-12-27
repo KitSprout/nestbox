@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
@@ -23,8 +24,8 @@ type conversion struct {
 	// Code is why the switch cannot be made: dataTooOld, or why a release it
 	// would go by way of was refused; "" when it can.
 	Code string
-	// First is the version to go to first by hand, "" for none: the one whose
-	// install takes this host's data where the target's own does not.
+	// First is, with a Code, the version to go to first by hand: the oldest one
+	// whose data the target converts.
 	First string
 	// Extensions says whether an extension is installed.
 	Extensions bool
@@ -81,6 +82,12 @@ func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
 	}
 	if err != nil {
 		return checkOut{}, err
+	}
+	if in.want != "" {
+		list = slices.DeleteFunc(list, func(r releases.Release) bool { return releases.Compare(r.Version, in.want) > 0 })
+		if len(list) == 0 || list[0].Version != in.want {
+			return checkOut{Gone: true}, nil
+		}
 	}
 	read := in.reader()
 	var waits *conversion
@@ -141,16 +148,11 @@ func (in checkIn) reader() func(context.Context, releases.Release) (releases.Con
 }
 
 // byWay is the conversion to target. While target does not convert the data
-// as it stands, the data goes by way of the highest release that does. An
-// install of the target goes no such way: the first release of it comes first
-// then, and where there is none the oldest version whose data target converts.
+// as it stands, the data goes by way of the highest release that does.
 func byWay(ctx context.Context, in checkIn, read func(context.Context, releases.Release) (releases.Contents, error),
 	list []releases.Release, target releases.Contents) (*conversion, error) {
 	w := &conversion{Target: target, Extensions: anyExtension(in.lay)}
 	data := in.running // the data is as this version writes it
-	if releases.ValidVersion(data) && releases.Compare(data, target.Info.ConvertsFrom) < 0 {
-		w.First = target.Info.ConvertsFrom
-	}
 	for releases.ValidVersion(data) && releases.Compare(data, target.Info.ConvertsFrom) < 0 {
 		next := ""
 		for _, r := range list {
@@ -161,7 +163,7 @@ func byWay(ctx context.Context, in checkIn, read func(context.Context, releases.
 			c, err := read(ctx, r)
 			var ref *releases.RefusedError
 			if errors.As(err, &ref) {
-				w.Code, w.ByWay = ref.Reason, nil
+				w.Code, w.First, w.ByWay = ref.Reason, target.Info.ConvertsFrom, nil
 				return w, nil
 			}
 			if err != nil {
@@ -173,13 +175,10 @@ func byWay(ctx context.Context, in checkIn, read func(context.Context, releases.
 			}
 		}
 		if next == "" {
-			w.Code, w.ByWay = dataTooOld, nil
+			w.Code, w.First, w.ByWay = dataTooOld, target.Info.ConvertsFrom, nil
 			return w, nil
 		}
 		data = next
-	}
-	if len(w.ByWay) > 0 {
-		w.First = w.ByWay[0].Version
 	}
 	return w, nil
 }
@@ -198,7 +197,9 @@ func anyExtension(lay layout.Layout) bool {
 	return len(extension.Clashes(lay, names)) > 0
 }
 
-// conversionFound opens the notice of a release that waits for the user.
+// conversionFound opens the notice of a release that waits for the user. An
+// update run goes on with it (convert); the notice then stays until the
+// version runs, whatever becomes of the update.
 func (m *Module) conversionFound(w *conversion) {
 	v := w.Target.Version
 	if m.st.Waiting != v {
@@ -225,17 +226,6 @@ func (m *Module) waitingForm() (string, map[string]string) {
 	}
 	fields["first"], fields["address"] = m.st.WaitingFirst, m.src.Page(m.st.WaitingFirst)
 	return formFirst, fields
-}
-
-// waitingText is what update run answers of the version that waits.
-func (m *Module) waitingText() string {
-	form, fields := m.waitingForm()
-	what, todo, err := codeWaiting.Compose(form, fields, "")
-	if err != nil {
-		m.c.Log().WarnErr("selfupdate.waiting", err, "what a waiting version needs could not be written")
-		return ""
-	}
-	return " " + what + " " + todo
 }
 
 // endWaiting closes the notice of the version that waits, if one does.

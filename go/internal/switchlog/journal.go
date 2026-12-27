@@ -401,12 +401,35 @@ func Current(path string) *Journal {
 	return j
 }
 
+// Undriven says whether j may have changed something of the host and no process
+// drives it any more, or none has taken it: it waits for the next keeper or
+// install.
+func (j *Journal) Undriven() bool {
+	if !j.Begun() {
+		return false
+	}
+	p := proc.System()
+	by := j.DrivenBy(p, Self(p))
+	return by == HandedOn || by == Gone
+}
+
+// Updating is what a command says that finds no warden, or may not write what
+// nestbox stores, because of the switch j; where nothing drives it, also what
+// to do.
+func (j *Journal) Updating() string {
+	s := api.Updating(j.To, j.Stage)
+	if j.Undriven() {
+		s += ", and nothing drives it: run 'nestbox install' to settle it"
+	}
+	return s
+}
+
 // Away says why no warden answers, as far as the journal at path tells: the
 // host goes to another version, or the journal cannot be read for now, and until
 // it can no warden starts. It is "" when the journal tells neither.
 func Away(path string) string {
 	if j := Current(path); j != nil {
-		return api.Updating(j.To, j.Stage)
+		return j.Updating()
 	}
 	if _, err := Read(path); ForNow(err) {
 		return err.Error()

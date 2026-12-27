@@ -118,7 +118,7 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 				// tests never reach the official site
 				opts = append(opts, selfupdate.WithoutKeys())
 			}
-			mods[i] = selfupdate.New(opts...)
+			mods[i] = selfupdate.New(append(opts, selfupdate.WithSetSize(dataSetSize))...)
 		case *bootfile.Module:
 			if root := getenv(unraidRootEnv); root != "" {
 				mods[i] = bootfile.New(bootfile.WithRoot(root))

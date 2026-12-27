@@ -923,7 +923,7 @@ $ nestbox settings set update.claude off
 
 ### `update.nestbox`
 
-A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only be switched to with all services stopped is not taken by itself: an event says so, and what to do.
+A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only be switched to with all services stopped is never taken by itself: an event says so, and `nestbox update run` takes it.
 
 ```console
 # Update nestbox only when you run nestbox update run.

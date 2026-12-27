@@ -52,7 +52,7 @@ func modules() []core.Module {
 		sessions.New(),
 		claudever.New(),
 		launch.New(), // after claudever: a start option depends on the program file it chose
-		selfupdate.New(),
+		selfupdate.New(selfupdate.WithSetSize(dataSetSize)),
 		online.New(),
 		plugin.New(),
 		login.New(),

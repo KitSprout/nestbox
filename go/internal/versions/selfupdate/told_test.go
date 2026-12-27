@@ -1,0 +1,214 @@
+package selfupdate
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/coretest"
+	"nestbox/internal/switchlog"
+)
+
+// beforeSwitch is a host of 1.0.0 on which 1.1.0 waits.
+func beforeSwitch(t *testing.T) *env {
+	t.Helper()
+	e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
+	publish(e.site, toOne())
+	e.waitsForOne()
+	return e
+}
+
+// waitsForOne has 1.1.0 wait as a check has found it.
+func (e *env) waitsForOne() {
+	e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), outcomeWaiting, "1.1.0"
+	e.m.conversionFound(&conversion{Target: contentsOf(toOne())})
+	e.Settle()
+}
+
+// ended leaves the journal of a switch to 1.1.0 as change makes it.
+func (e *env) ended(id string, change func(*switchlog.Journal)) {
+	e.T.Helper()
+	j := journalAt(switchlog.KindConversion, switchlog.CallerUpdate, switchlog.StageConvert)
+	j.ID = id
+	change(j)
+	coretest.PlantJournal(e.T, e.Layout, j)
+}
+
+func end(outcome, code, detail string) func(*switchlog.Journal) {
+	return func(j *switchlog.Journal) { j.End(outcome, code, detail, coretest.Start) }
+}
+
+func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
+	t.Parallel()
+	const waits = "1.1.0 needs 'nestbox update run'"
+	install := func(change func(*switchlog.Journal)) func(*switchlog.Journal) {
+		return func(j *switchlog.Journal) { j.Caller = switchlog.CallerInstall; change(j) }
+	}
+	e := beforeSwitch(t)
+	for name, c := range map[string]struct {
+		change func(*switchlog.Journal)
+		what   string // the event's text; "" for none
+		bad    bool   // the version is set aside
+		shown  string // in the update list
+	}{
+		"it returned": {end(switchlog.OutcomeReturned, switchlog.CodeConvertFailed, "a table is damaged"),
+			"The switch to nestbox 1.1.0 failed at its stage convert (convert_failed); the previous version runs again.", true,
+			"newest release failed its trial; the switch to 1.1.0 failed (convert: a table is damaged)"},
+		"it returned without a word": {end(switchlog.OutcomeReturned, switchlog.CodeStartFailed, ""),
+			"The switch to nestbox 1.1.0 failed at its stage convert (start_failed); the previous version runs again.", true,
+			"; the switch to 1.1.0 failed (convert: it did not start)"},
+		"it was cut off": {end(switchlog.OutcomeReturned, switchlog.CodeCutOff, ""),
+			"The switch to nestbox 1.1.0 was cut off at its stage convert; the previous version runs again.", false,
+			waits + "; the switch to 1.1.0 failed (convert: the switch was cut off)"},
+		"the disk got full": {end(switchlog.OutcomeReturned, switchlog.CodeNoSpace, ""),
+			"The switch to nestbox 1.1.0 failed at its stage convert (no_space); the previous version runs again.", false,
+			waits + "; the switch to 1.1.0 failed (convert: too little free disk)"},
+		"an install returned": {install(end(switchlog.OutcomeReturned, switchlog.CodeConvertFailed, "x")),
+			"The switch to nestbox 1.1.0 failed at its stage convert (convert_failed); the previous version runs again.", false,
+			waits + "; the switch to 1.1.0 failed (convert: x)"},
+		"the keeper refused it": {func(j *switchlog.Journal) {
+			j.Begin(switchlog.StageBackup, coretest.Start)
+			j.End(switchlog.OutcomeFailed, switchlog.CodeFileRefused, "the file is not the user's", coretest.Start)
+		},
+			"nestbox 1.1.0 was not switched to (backup: the file is not the user's); nestbox 1.0.0 goes on.", false,
+			waits + "; the switch to 1.1.0 failed (backup: the file is not the user's)"},
+		"the user ended the install": {install(end(switchlog.OutcomeFailed, switchlog.CodeCancelled, "")), "", false,
+			waits + "; the switch to 1.1.0 was cancelled"},
+		"one of Claude Code alone": {func(j *switchlog.Journal) {
+			j.Kind = switchlog.KindClaude
+			j.End(switchlog.OutcomeReturned, "", "", coretest.Start)
+		}, "", false, waits},
+	} {
+		// One host reads each journal as its warden does at a start.
+		n := len(e.EventsOf("nestbox_rolled_back"))
+		clear(e.m.vers)
+		e.waitsForOne()
+		e.ended("sw-"+name, c.change)
+		for range 2 {
+			e.w.c.Services().ReadSwitch()
+			e.Settle()
+		}
+		ev := e.EventsOf("nestbox_rolled_back")[n:]
+		if c.what == "" && len(ev) != 0 || c.what != "" && (len(ev) != 1 || ev[0].What != c.what) {
+			t.Errorf("%s: %+v", name, ev)
+		}
+		if v := e.m.vers["1.1.0"]; (v != nil && v.State == stateBad) != c.bad {
+			t.Errorf("%s: the version is %+v", name, v)
+		}
+		if (e.waits() == "") != c.bad {
+			t.Errorf("%s: %q waits", name, e.waits())
+		}
+		if s := e.switchText(); !strings.HasSuffix(s, c.shown) {
+			t.Errorf("%s: shown as %q", name, s)
+		}
+	}
+}
+
+// Over two starts of the warden, and with update run after them, which tries
+// the version again whether it was set aside or not.
+func TestASwitchThatDidNotTakeIsNotToldAgainAndIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{switchlog.CodeConvertFailed, switchlog.CodeCutOff} {
+		e := beforeSwitch(t)
+		e.ended("sw-1", end(switchlog.OutcomeReturned, code, ""))
+		e.Restart()
+		e.Restart()
+		if n := len(e.EventsOf("nestbox_rolled_back")); n != 1 {
+			t.Errorf("%s: %d events", code, n)
+		}
+		if v := e.m.vers["1.1.0"]; (v != nil && v.State == stateBad) != (code == switchlog.CodeConvertFailed) {
+			t.Errorf("%s: the version is %+v", code, v)
+		}
+		if e.updateNow(); e.progress().To != "1.1.0" {
+			t.Errorf("%s: update run does not try it again: %+v", code, e.progress())
+		}
+	}
+}
+
+// The keeper writes that a switch is done once this version's warden has said
+// hello, so the warden finds the switch still under way at its start.
+func TestASwitchToThisVersionIsShownAndOpensNothing(t *testing.T) {
+	t.Parallel()
+	e := beforeSwitch(t)
+	j := journalAt(switchlog.KindRolling, switchlog.CallerInstall, switchlog.StageStart)
+	j.From, j.To = "1.1.0", "1.0.0"
+	coretest.PlantJournal(t, e.Layout, j)
+	e.Restart()
+	if s := e.switchText(); s != "switching to 1.0.0: start" {
+		t.Errorf("before it is done: shown as %q", s)
+	}
+	j.End(switchlog.OutcomeDone, "", "", coretest.Start)
+	e.SwitchGoesTo(j)
+	for _, when := range []string{"once it is done", "after a restart"} {
+		if n := len(e.EventsOf("nestbox_rolled_back")); n != 0 {
+			t.Errorf("%s: %d events", when, n)
+		}
+		if s := e.switchText(); !strings.Contains(s, "; switched from 1.1.0 on 2026-12-01") {
+			t.Errorf("%s: shown as %q", when, s)
+		}
+		e.Restart()
+	}
+}
+
+func TestTheTryThatFailedIsShownInTheUpdateList(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	e.updateNow()
+	if s := e.switchText(); s != "switching to 1.1.0: check" {
+		t.Errorf("under way: shown as %q", s)
+	}
+	e.w.wanted.Done("there is none")
+	e.Settle()
+	if s := e.switchText(); s != "1.1.0 needs 'nestbox update run'; the last try failed: nestbox 1.1.0 needs Claude Code 2.1.400 or newer: there is none" {
+		t.Errorf("shown as %q", s)
+	}
+}
+
+// What is newest counts: a try that failed or was dropped since a switch, or a
+// switch that ended since. One host goes through all of it.
+func TestTheUpdateListSaysTheLastThingThatHappened(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{update: hourly}, needsClaude("1.1.0"))
+	try := func() {
+		e.updateNow()
+		e.w.wanted.Done("there is none")
+	}
+	switched := func(id string, change func(*switchlog.Journal)) func() {
+		return func() { e.ended(id, change); e.w.c.Services().ReadSwitch() }
+	}
+	const tried = "; the last try failed: nestbox 1.1.0 needs Claude Code 2.1.400 or newer: there is none"
+	for _, c := range []struct {
+		name string
+		do   func()
+		want string
+	}{
+		{"a try", try, tried},
+		{"a switch that failed since", switched("sw-failed", func(j *switchlog.Journal) {
+			j.End(switchlog.OutcomeReturned, switchlog.CodeNoSpace, "", e.Clock.Now())
+		}), "; the switch to 1.1.0 failed (convert: too little free disk)"},
+		{"a try since", try, tried},
+		{"a switch to this version since", switched("sw-done", func(j *switchlog.Journal) {
+			j.From, j.To = "0.9.0", "1.0.0"
+			j.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
+		}), "; switched from 0.9.0 on 2026-12-01"},
+		{"a try since that", try, tried},
+		{"a switch of an install that returned while an update waited", func() {
+			e.updateNow()
+			e.Advance(time.Minute)
+			switched("sw-returned", func(j *switchlog.Journal) {
+				j.Caller = switchlog.CallerInstall
+				j.End(switchlog.OutcomeReturned, switchlog.CodeConvertFailed, "a table is damaged", e.Clock.Now())
+			})()
+			e.Advance(2 * time.Second)
+			e.Restart()
+		}, "; the switch to 1.1.0 failed (convert: a table is damaged)"},
+		{"an update dropped since", func() { e.updateNow(); e.Restart() }, "; the update to 1.1.0 was dropped: nestbox restarted before it began"},
+	} {
+		e.Advance(2 * time.Second)
+		c.do()
+		e.Settle()
+		if s := e.switchText(); !strings.HasPrefix(s, "1.1.0 needs 'nestbox update run'"+c.want) {
+			t.Errorf("%s: shown as %q", c.name, s)
+		}
+	}
+}

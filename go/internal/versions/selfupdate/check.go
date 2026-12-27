@@ -47,7 +47,7 @@ func (m *Module) scheduleCheck() {
 			}
 		}
 	}
-	if soon := m.c.Now().Add(checkWait); m.checking && at.Before(soon) {
+	if soon := m.c.Now().Add(checkWait); (m.checking || m.going() || m.resuming()) && at.Before(soon) {
 		at = soon
 	}
 	m.checkTimer = m.c.At(at, core.Act, "selfupdate.periodic", func() {
@@ -63,8 +63,10 @@ type checkIn struct {
 	running string
 	oldest  string            // the lowest version of a running part; "" when none is known
 	skip    map[string]string // version -> its state, for refused and bad versions
+	want    string            // the one version looked for; "" for the highest
 	clk     clock.Clock
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
+	checked func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error)
 }
 
 type checkOut struct {
@@ -77,14 +79,17 @@ type checkOut struct {
 	Take *releases.Contents
 	// Waiting is the highest release when it needs a conversion.
 	Waiting *conversion
+	// Gone: the version wanted is not on the site.
+	Gone bool
 }
 
 // check asks the site for the highest release and places it when it is
 // newer. requested is update now, which runs in either mode. Before the
 // keeper has said what runs, the check waits for it: which release can be
-// taken depends on the oldest part.
+// taken depends on the oldest part. None runs while a conversion is prepared,
+// or while one that had begun is taken up again.
 func (m *Module) check(requested bool) bool {
-	if m.src == nil || m.checking || m.platform() {
+	if m.src == nil || m.checking || m.platform() || m.going() || m.resuming() {
 		if !requested {
 			m.scheduleCheck()
 		}
@@ -97,34 +102,66 @@ func (m *Module) check(requested bool) bool {
 	m.checking = true
 	in := m.checkIn(requested)
 	core.Go(m.c, "selfupdate.check", 0, in, runCheck, func(out checkOut, err error) {
+		if m.abandoned { // the user ended the update it was for
+			m.checking = false
+			m.afterAbandoned()
+			return
+		}
 		m.found(in, out, err, requested)
 	})
 	return true
 }
 
-// found goes on once a check knows which releases there are: the one to take is
-// fetched and placed.
+// afterAbandoned goes on once a check has ended that counts for nothing: with
+// one for the update asked for since, or with the periodic ones.
+func (m *Module) afterAbandoned() {
+	m.abandoned = false
+	if r := m.checkingRun(); r != nil {
+		r.own = m.check(true)
+	} else {
+		m.scheduleCheck()
+	}
+}
+
+// found goes on once a check knows which releases there are. Update now takes
+// the highest one by the update it needs, and no lower one beside it.
 func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
+	if out.Waiting != nil && (requested || m.asked != nil) {
+		if out.Take != nil {
+			out.Take, out.Version = nil, ""
+		}
+		if err != nil {
+			m.c.Log().WarnErr("selfupdate.check", err, "a release below the one that update run takes could not be read", "taken", out.Waiting.Target.Version)
+			out.Version, err = "", nil
+		}
+	}
+	m.kindKnown(out, err)
 	if out.Take == nil {
 		m.checking = false
 		m.checkDone(out, err, requested)
 		return
 	}
+	m.taking = &out
 	core.Go(m.c, "selfupdate.take", 0, out, func(ctx context.Context, found checkOut) (checkOut, error) {
 		out, err := take(ctx, in, *found.Take)
 		out.Waiting = found.Waiting
 		return out, err
 	}, func(out checkOut, err error) {
-		m.checking = false
+		m.checking, m.taking = false, nil
 		m.checkDone(out, err, requested)
 	})
+}
+
+// workIn is what a worker of a conversion needs of the host.
+func (m *Module) workIn() checkIn {
+	return checkIn{src: m.src, lay: m.c.Layout(), running: m.c.Version(), clk: m.c.Clock(), readExe: m.readExe, checked: m.checked}
 }
 
 // checkIn is what a check's worker needs. Update now, requested, tries a
 // version that failed its trial once more and reads a refused release anew.
 func (m *Module) checkIn(requested bool) checkIn {
-	in := checkIn{src: m.src, lay: m.c.Layout(), running: m.c.Version(), oldest: m.oldestPart(), skip: map[string]string{},
-		clk: m.c.Clock(), readExe: m.readExe}
+	in := m.workIn()
+	in.oldest, in.skip = m.oldestPart(), map[string]string{}
 	for name, v := range m.vers {
 		if v.State != statePlaced && !requested {
 			in.skip[name] = v.State
@@ -270,6 +307,12 @@ func fileSHA(path string) (string, error) {
 
 // checkDone records a check's outcome and acts on it.
 func (m *Module) checkDone(out checkOut, err error, requested bool) {
+	if out.Outcome == outcomeNew && out.Waiting != nil && (requested || m.asked != nil) {
+		// Asked for while the lower release was fetched: update now takes
+		// the highest one instead.
+		m.setVersion(out.Version, statePlaced, "", out.SHA)
+		out.Version, out.Outcome = "", ""
+	}
 	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
 	m.st.LastCheck = now
 	m.trialRefused = false
@@ -301,14 +344,14 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 	if m.asked != nil {
 		asked, requested, m.asked = *m.asked, true, nil
 	}
-	if older := out.Outcome == outcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && !older &&
+	if older := out.Outcome == outcomeCurrent && out.Version != m.c.Version(); requested && out.Version != "" && out.Waiting == nil && !older &&
 		out.Outcome != outcomeRefused && out.Outcome != outcomeBad && out.Outcome != outcomeClash {
 		if err != nil {
 			asked = coredecl.UpdateArgs{} // no update started for them
 		}
 		m.giveOpts(out.Version, asked)
 	}
-	if err == nil && !m.platform() {
+	if err == nil && !m.platform() && !(requested && out.Waiting != nil) { // no lower release was looked at then
 		m.judgeClash(out.Version, out.Clashes)
 	}
 	if err == nil && out.Outcome != outcomeNew {
@@ -331,6 +374,12 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		m.setVersion(out.Version, statePlaced, "", "")
 		m.keeperAsked, m.keeperRetry = false, true
 		defer m.advance()
+	}
+	if requested && out.Waiting != nil {
+		m.convert(out.Waiting)
+	}
+	if m.checkingRun() != nil && !m.checking {
+		m.settleNone()
 	}
 	m.saveState()
 	m.scheduleCheck()
