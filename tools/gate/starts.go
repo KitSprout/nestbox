@@ -45,7 +45,6 @@ var defaultStarts = []startFile{
 	{path: "internal/sysservice/service.go", what: "a system command at the user's terminal, and a restart that ends its caller",
 		until: "its commands without a terminal: " + onTheRunner},
 	{path: "internal/versions/selfupdate/check.go", what: "`nestbox version` of a new version", until: onTheRunner},
-	{path: "internal/sysinfo/sysinfo_darwin.go", what: "`vm_stat` and `ps`", until: onTheRunner},
 }
 
 // startPackages are the packages whose import alone counts.

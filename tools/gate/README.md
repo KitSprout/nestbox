@@ -72,7 +72,6 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own | |
   | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller | its commands without a terminal: until it uses the runner |
   | `internal/versions/selfupdate/check.go` | `nestbox version` of a new version | until it uses the runner |
-  | `internal/sysinfo/sysinfo_darwin.go` | `vm_stat` and `ps` | until it uses the runner |
   <!-- end starts table -->
 
   Test files and the test support are free to start programs. The step cannot see a program that a file starts with a
