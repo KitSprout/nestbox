@@ -17,6 +17,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -134,16 +136,53 @@ func Resolve(path string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if !filepath.IsAbs(dest) {
-			dir, err := filepath.EvalSymlinks(filepath.Dir(path)) // the folder may be a link too
-			if err != nil {
-				return "", err
+		if !filepath.IsAbs(dest) || slices.Contains(strings.Split(dest, "/"), "..") {
+			if dest, err = leadsTo(filepath.Dir(path), dest); err != nil {
+				return "", fmt.Errorf("the link %s: %w", path, err)
 			}
-			dest = filepath.Join(dir, dest)
 		}
 		path = dest
 	}
 	return "", fmt.Errorf("%s: too many levels of symbolic links", path)
+}
+
+// leadsTo is where a link in the folder dir leads whose text is dest: from one
+// true folder to the next, since ".." leads up from there. Only the last name is
+// not followed. What is not there may still be made, but nothing leads up from
+// it.
+func leadsTo(dir, dest string) (string, error) {
+	at := "/"
+	if !filepath.IsAbs(dest) {
+		at = dir
+	}
+	at, err := filepath.EvalSymlinks(at)
+	if err != nil {
+		return "", err
+	}
+	names := slices.DeleteFunc(strings.Split(dest, "/"), func(n string) bool { return n == "" || n == "." })
+	there := true
+	for i, name := range names {
+		switch {
+		case name == ".." && !there:
+			return "", fmt.Errorf("%s: %w", at, fs.ErrNotExist)
+		case name == "..":
+			at = filepath.Dir(at)
+			continue
+		}
+		at = filepath.Join(at, name)
+		if i == len(names)-1 || !there {
+			continue
+		}
+		to, err := filepath.EvalSymlinks(at)
+		if there = !errors.Is(err, fs.ErrNotExist); !there {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		at = to
+	}
+	return at, nil
 }
 
 // syncDir flushes a folder after a rename; some file systems refuse it, and
