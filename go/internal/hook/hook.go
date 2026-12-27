@@ -26,6 +26,8 @@ import (
 
 // ownDeadlineMargin keeps the program's own deadline below Claude Code's
 // limit, so it ends by itself (exit 1) before Claude Code would kill it.
+//
+//nestbox:fixed hook_deadline_margin
 const ownDeadlineMargin = time.Second
 
 // spoolReserve is the part of the own deadline kept back from the warden's

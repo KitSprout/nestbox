@@ -19,8 +19,12 @@ import (
 const (
 	// changeIDChars is the number of characters after "chg-" in a change
 	// id.
+	//
+	//nestbox:fixed change_id_chars
 	changeIDChars = 4
 	// applyStallCount: the failed apply that opens the stalled-apply event.
+	//
+	//nestbox:fixed apply_stall_count
 	applyStallCount = 3
 )
 

@@ -27,6 +27,8 @@ const opLogs = "logs"
 
 // logsRows is how many of the newest records nestbox logs shows when neither
 // --since nor --limit is given.
+//
+//nestbox:fixed logs_rows
 const logsRows = 100
 
 // logLineMax is the longest log line read; a longer one is cut off.
