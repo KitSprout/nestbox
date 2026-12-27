@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logtest"
@@ -974,6 +975,35 @@ func TestTheKeepersStopKillsWhatOutlivesItsShutdownGrace(t *testing.T) {
 	if alive(a) {
 		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
 		t.Fatal("a service that ignores SIGINT outlived the keeper's stop")
+	}
+}
+
+// slowKill is the system's process table on a computer so busy that a kill
+// takes effect a moment after it was sent.
+type slowKill struct {
+	proc.Proc
+	clk clock.Clock
+}
+
+func (p slowKill) KillGroup(pgid int, sig syscall.Signal) error {
+	p.clk.AfterFunc(200*time.Millisecond, func() { _ = p.Proc.KillGroup(pgid, sig) })
+	return nil
+}
+
+// The keeper ends only once what it killed is gone: the next one, or the
+// program that takes this one's place, would find it still there.
+func TestTheKeepersStopWaitsForWhatItKilled(t *testing.T) {
+	t.Parallel()
+	h := startHarnessWith(t, newLayout(t), func(c *Config) { c.Procs = slowKill{proc.System(), clock.Real()} })
+	h.hello()
+	stubborn := shSpec("a", "trap '' INT; while :; do sleep 1; done")
+	stubborn.StopGrace = ipc.Duration(time.Hour)
+	stubborn = stubborn.WithID()
+	a := h.startAll("1", stubborn)[0]
+	h.stop()
+	if alive(a) {
+		_ = syscall.Kill(-a.PGID, syscall.SIGKILL)
+		t.Fatal("the keeper ended before the service it killed")
 	}
 }
 
