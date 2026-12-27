@@ -1038,7 +1038,7 @@ $ nestbox plugin full
 
 ### `nestbox plugin off`
 
-Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same.
+Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same, and with --purge turns it off without asking.
 
 Kind: install.
 

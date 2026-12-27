@@ -716,8 +716,8 @@
     "to": "讓你自己啟動的 claude 有 Nestbox 的工具與 hook。"
   },
   "plugin off/help": {
-    "en": "Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same.",
-    "to": "讓你自己開啟的 Claude Code 對話不再載入 Nestbox 的外掛程式，從下次啟動起生效：詢問是或否（預設否）後，執行 Claude Code 自己的 claude plugin marketplace remove。nestbox uninstall 也會詢問同一件事。"
+    "en": "Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same, and with --purge turns it off without asking.",
+    "to": "讓你自己開啟的 Claude Code 對話不再載入 Nestbox 的外掛程式，從下次啟動起生效：詢問是或否（預設否）後，執行 Claude Code 自己的 claude plugin marketplace remove。nestbox uninstall 也會詢問同一件事，加上 --purge 則不詢問，直接關閉。"
   },
   "plugin off/examples/1": {
     "en": "Leave nestbox out of the sessions you open yourself.",

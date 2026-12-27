@@ -67,7 +67,8 @@ func TestThePluginInSessionsOpenedByHandIsTurnedOnAndOffByClaudeCodesOwnCommands
 }
 
 // Uninstall asks before it takes the plugin out of sessions opened by hand,
-// and does it before anything of nestbox goes.
+// and does it before anything of nestbox goes. A purge deletes what the plugin
+// runs: it takes it out without a question, and says so before the first one.
 //
 //gate:slow installs in the test, recording and fsyncing their steps
 func TestUninstallAsksWhetherSessionsOpenedByHandStopLoadingThePlugin(t *testing.T) {
@@ -81,12 +82,31 @@ func TestUninstallAsksWhetherSessionsOpenedByHandStopLoadingThePlugin(t *testing
 		}
 		m.claude.plugins = nil
 		answer := map[bool]string{false: "n", true: "y"}[yes]
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y", answer)
-		if err != nil || !strings.Contains(out, "reports the plugin as failing to load") {
+		out, err := m.uninstall(UninstallOptions{}, "y", answer)
+		if err != nil || !strings.Contains(out, "its tools and hooks then fail in every such session") {
 			t.Fatalf("%v: %v\n%s", yes, err, out)
 		}
 		if s, _ := ccsettings.ReadHandPlugin(m.lay.UserSettings()); s.On == yes || (len(m.claude.plugins) == 1) != yes {
 			t.Fatalf("answered %v: %+v %v", yes, s, m.claude.plugins)
+		}
+	}
+	for _, on := range []bool{true, false} {
+		m := newHost(t, layout.Linux)
+		m.mustRun()
+		m.claude.settings = m.lay.UserSettings()
+		if on {
+			if _, err := m.handPlugin(true, false, "y"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m.claude.plugins = nil
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		says := strings.Contains(out, "removes the nestbox command and its system service, turns nestbox's plugin off in the sessions you open yourself, and deletes ")
+		if err != nil || strings.Count(out, "[y/N]") != 1 || says != on {
+			t.Errorf("--purge, on %v: %v\n%s", on, err, out)
+		}
+		if s, _ := ccsettings.ReadHandPlugin(m.lay.UserSettings()); s.On || (len(m.claude.plugins) == 1) != on {
+			t.Errorf("--purge, on %v: %+v %v", on, s, m.claude.plugins)
 		}
 	}
 }
@@ -140,7 +160,7 @@ func TestAPurgeThatCannotTurnThePluginOffNamesTheCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.claude.pluginErr = errors.New("refused")
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y", "y")
+	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
 	if err == nil || !strings.HasSuffix(err.Error(), "; the rest was done; run 'claude plugin marketplace remove nestbox-local' to finish it") || fileExists(m.lay.Data) {
 		t.Errorf("%v\n%s", err, out)
 	}

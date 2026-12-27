@@ -99,7 +99,7 @@ func (installModule) Declare(d *decl.Decl) {
 		Synopsis: "nestbox plugin off", Kind: decl.CommandInstall, Group: "plugin", NoFields: true,
 		Help: "Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs " +
 			"Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks " +
-			"the same."})
+			"the same, and with --purge turns it off without asking."})
 	d.Command(decl.Command{Name: "uninstall", Brief: "remove nestbox from this host",
 		Examples: []decl.Example{
 			{Line: "nestbox uninstall", Doc: "Remove nestbox and keep its data.", Output: "uninstall"},
