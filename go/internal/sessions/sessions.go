@@ -8,7 +8,9 @@
 package sessions
 
 import (
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
+	"nestbox/internal/sessions/scan"
 	"slices"
 	"strconv"
 	"strings"
@@ -67,7 +69,7 @@ type Module struct {
 	// logs follow each running service's debug log; seen holds the
 	// registered sessions' processes as last seen.
 	logs map[string]*files.ServiceLog
-	seen map[string]known
+	seen map[string]scan.Known
 	// arcChecked holds, for registered sessions never seen running,
 	// the newest signal at the last read of their files; copies what was
 	// read of the transcript copies; started is the module's start.
@@ -121,7 +123,7 @@ func (m *Module) Start(c core.Core) error {
 	m.handPIDs = map[string]handProcess{}
 	m.unregistered = map[string]bool{}
 	m.running = map[string]bool{}
-	m.rescan, m.logs, m.seen, m.notices = false, map[string]*files.ServiceLog{}, map[string]known{}, map[string]ProcessesNotice{}
+	m.rescan, m.logs, m.seen, m.notices = false, map[string]*files.ServiceLog{}, map[string]scan.Known{}, map[string]ProcessesNotice{}
 	m.gone, m.held, m.deaths = map[string][]goneSession{}, map[string][]files.OpenLine{}, map[string][]time.Time{}
 	m.openedAt = map[string]time.Time{}
 	m.arcChecked, m.copies, m.started = map[string]time.Time{}, files.Copies{}, c.Now()
@@ -207,7 +209,7 @@ func (m *Module) onSignal(s core.Signal) {
 		return
 	}
 	now := m.c.Now()
-	sig := readSignal(s.Event, s.At, s.Payload)
+	sig := activity.ReadSignal(s.Event, s.At, s.Payload)
 	var hookTitle string
 	err := m.c.Tx(func(tx *store.Tx) error {
 		if s.ID != "" {
@@ -219,9 +221,9 @@ func (m *Module) onSignal(s core.Signal) {
 		if err != nil {
 			return err
 		}
-		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == boxAnswered || cv.tr.Box == boxShown)
-		cv.tr = apply(cv.tr, sig, now)
-		signalledAfterRun(cv, signalTime(sig, now))
+		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == activity.BoxAnswered || cv.tr.Box == activity.BoxShown)
+		cv.tr = activity.Apply(cv.tr, sig, now)
+		signalledAfterRun(cv, activity.SignalTime(sig, now))
 		if sig.SessionID != "" {
 			cv.localID = sig.SessionID
 		}
@@ -231,7 +233,7 @@ func (m *Module) onSignal(s core.Signal) {
 		switch {
 		case s.Event == "SessionEnd" && sig.Reason != "clear" && sig.Reason != "resume":
 			cv.state = stateEnded
-			cv.endedAt = signalTime(sig, now)
+			cv.endedAt = activity.SignalTime(sig, now)
 			m.ending[cv.id] = cv
 		case cv.state != stateActive:
 			cv.state = stateActive // a resumed session
@@ -247,7 +249,7 @@ func (m *Module) onSignal(s core.Signal) {
 		case "UserPromptSubmit":
 			switch {
 			case users:
-				m.said(cv, sig.Prompt, signalTime(sig, now))
+				m.said(cv, sig.Prompt, activity.SignalTime(sig, now))
 			case hooktext.FromSession(sig.Prompt):
 				m.c.Publish(facts.SetReadOthers(cv.id, true))
 			}
@@ -385,7 +387,7 @@ func (cv *session) recount() {
 // fromUser reports whether a prompt in a session opened by hand is the user
 // speaking. Nothing is kept of such a session between its signals, so one that
 // only a later record would tell stays counted.
-func fromUser(sig hookSignal, transcript string) bool {
+func fromUser(sig activity.HookSignal, transcript string) bool {
 	if !hooktext.FromUser(sig.Prompt) || transcript == "" || sig.Prompt == "" {
 		return hooktext.FromUser(sig.Prompt)
 	}
@@ -407,7 +409,7 @@ func (m *Module) session(tx *store.Tx, id, folder string, now time.Time) (*sessi
 		return nil, err
 	}
 	cv = &session{id: id, folder: folder, seq: seq, kind: kindService, state: stateActive, created: now,
-		address: m.c.Host() + "/" + folder + "/" + strconv.Itoa(seq), tr: track{Activity: Idle}}
+		address: m.c.Host() + "/" + folder + "/" + strconv.Itoa(seq), tr: activity.Track{Activity: activity.Idle}}
 	m.opened(folder)
 	m.c.Log().Info("sessions.register", "a session registered", "session", id, "folder", folder,
 		"address", cv.address)
@@ -418,7 +420,7 @@ func (m *Module) session(tx *store.Tx, id, folder string, now time.Time) (*sessi
 // version: the short address at session start, the short address and the
 // first words of the message on the user's first prompt; users tells whether
 // the prompt is the user's.
-func (m *Module) titles(cv *session, event string, sig hookSignal, users bool) string {
+func (m *Module) titles(cv *session, event string, sig activity.HookSignal, users bool) string {
 	if !m.hookTitles(cv.folder) {
 		return ""
 	}
@@ -562,11 +564,11 @@ func (m *Module) publish(cv *session, hookTitle string) {
 // may change without a signal (zero for never).
 func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 	t := cv.tr
-	if busyActivity(t.Activity) {
-		if t.boxStands() && len(t.Running()) == 0 {
+	if activity.BusyActivity(t.Activity) {
+		if t.BoxStands() && len(t.Running()) == 0 {
 			return false, time.Time{} // nestbox's own question holds nothing up
 		}
-		if t.Activity == Waiting {
+		if t.Activity == activity.Waiting {
 			return true, time.Time{}
 		}
 		end := t.LastSignalAt
@@ -575,7 +577,7 @@ func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 		}
 		return true, end.Add(keyTurnTimeout.Get(m.c.Settings()))
 	}
-	if t.Activity == Unknown {
+	if t.Activity == activity.Unknown {
 		return true, time.Time{}
 	}
 	if t.ActivityBy == "Stop" || t.ActivityBy == "StopFailure" {
@@ -622,8 +624,8 @@ func (m *Module) judge() {
 				next = due
 			}
 		}
-		if m.spoolRead && timedOut(cv.tr, now, timeout) {
-			cv.tr = expire(cv.tr, now)
+		if m.spoolRead && activity.TimedOut(cv.tr, now, timeout) {
+			cv.tr = activity.Expire(cv.tr, now)
 			m.save(cv)
 		}
 		b, at := m.sessionBusy(cv, now)
@@ -659,7 +661,7 @@ func (m *Module) judge() {
 func (m *Module) armQuietScan(now time.Time) {
 	var at time.Time
 	for _, cv := range m.sessions {
-		if cv.tr.Activity != Turn && cv.tr.Activity != Waiting {
+		if cv.tr.Activity != activity.Turn && cv.tr.Activity != activity.Waiting {
 			continue
 		}
 		q := cv.tr.LastSignalAt.Add(idleDetectBound)
@@ -709,8 +711,8 @@ func (m *Module) onService(fc facts.Change) {
 	}
 	now := m.c.Now()
 	for _, cv := range m.sessions {
-		if cv.folder == fc.Key && cv.tr.Activity != Idle {
-			cv.tr = gone(cv.tr, now)
+		if cv.folder == fc.Key && cv.tr.Activity != activity.Idle {
+			cv.tr = activity.Gone(cv.tr, now)
 			m.save(cv)
 		}
 	}

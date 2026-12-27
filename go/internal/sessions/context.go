@@ -8,6 +8,7 @@ package sessions
 import (
 	"encoding/json"
 	"math"
+	"nestbox/internal/sessions/activity"
 	"runtime"
 	"strconv"
 	"strings"
@@ -138,20 +139,10 @@ func contextUse(c windowConf, model string, used int64, at time.Time) *ContextUs
 	return u
 }
 
-// contextRecord is the latest context as the session's record keeps it:
-// raw, with no window resolved.
-type contextRecord struct {
-	Used  int64
-	Model string
-	At    time.Time
-	// TTL is the prompt cache's lifetime last seen in use; 0 unknown.
-	TTL time.Duration `json:",omitempty"`
-}
-
 // recordOf is the record of a figure just read; a read that found no
 // lifetime keeps the one old had.
-func recordOf(fig files.Figure, old *contextRecord) *contextRecord {
-	r := &contextRecord{Used: fig.Used, Model: fig.Model, At: fig.At.UTC(), TTL: fig.CacheTTL}
+func recordOf(fig files.Figure, old *activity.ContextRecord) *activity.ContextRecord {
+	r := &activity.ContextRecord{Used: fig.Used, Model: fig.Model, At: fig.At.UTC(), TTL: fig.CacheTTL}
 	if r.TTL == 0 && old != nil {
 		r.TTL = old.TTL
 	}

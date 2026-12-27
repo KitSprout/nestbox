@@ -4,7 +4,9 @@ package sessions
 // archiving, read from a session's own files.
 
 import (
+	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
+	"nestbox/internal/sessions/scan"
 	"sort"
 	"strings"
 	"time"
@@ -29,10 +31,6 @@ const (
 	sessionCrashLimit = 3
 	crashWindow       = time.Hour
 )
-
-// exitNear is how close to a registered session's process ending a
-// process exit line must be to be that session's death.
-const exitNear = 10 * time.Second
 
 // goneKeep is how long a registered session's end is kept to explain
 // an exit line read later.
@@ -83,7 +81,7 @@ func (m *Module) takeOpens(opens map[string][]files.OpenLine) {
 					m.c.Log().Info("sessions.open", "a registered session's process exited; it restarts on its next message",
 						"folder", folder, "session", id)
 				}
-			case now.Sub(l.At) < exitNear && !l.At.IsZero():
+			case now.Sub(l.At) < scan.ExitNear && !l.At.IsZero():
 				keep = append(keep, l)
 			default:
 				m.openFailed(folder, l)
@@ -143,15 +141,15 @@ func (m *Module) recorded(id string) bool {
 }
 
 // diedNear finds the registered session whose end lies nearest the
-// exit, within exitNear.
+// exit, within scan.ExitNear.
 func (m *Module) diedNear(folder string, at time.Time) (goneSession, bool) {
-	best, found := exitNear+1, goneSession{}
+	best, found := scan.ExitNear+1, goneSession{}
 	for _, g := range m.gone[folder] {
 		d := g.at.Sub(at)
 		if d < 0 {
 			d = -d
 		}
-		if d <= exitNear && d < best {
+		if d <= scan.ExitNear && d < best {
 			best, found = d, g
 		}
 	}
@@ -234,7 +232,7 @@ const lineProcessExited = "Process exited with error"
 func (m *Module) longestIdle(folder string) []string {
 	var cs []*session
 	for _, cv := range m.sessions {
-		if cv.folder == folder && cv.tr.Activity == Idle {
+		if cv.folder == folder && cv.tr.Activity == activity.Idle {
 			cs = append(cs, cv)
 		}
 	}

@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"nestbox/internal/sessions/activity"
 	"testing"
 
 	"nestbox/internal/decl"
@@ -17,7 +18,7 @@ func TestTheSessionsTableWritesTheActivityInWords(t *testing.T) {
 			continue
 		}
 		for _, col := range c.List.Columns {
-			if col.Head == "STATE" && col.Words[Turn] == "working" && col.Words[Waiting] == "waiting for you" {
+			if col.Head == "STATE" && col.Words[activity.Turn] == "working" && col.Words[activity.Waiting] == "waiting for you" {
 				return
 			}
 		}
@@ -37,7 +38,7 @@ func TestAnActiveSessionWithoutAnActivityReadsUnknownInTheTable(t *testing.T) {
 		}
 		for _, col := range c.List.Columns {
 			if col.Head == "STATE" {
-				if col.Else != "state" || col.Words[stateActive] != Unknown {
+				if col.Else != "state" || col.Words[stateActive] != activity.Unknown {
 					t.Errorf("an active session without an activity reads %q", col.Words[stateActive])
 				}
 				return

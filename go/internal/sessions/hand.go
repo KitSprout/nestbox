@@ -3,6 +3,7 @@ package sessions
 import (
 	"encoding/json"
 	"errors"
+	"nestbox/internal/sessions/activity"
 	"strconv"
 	"strings"
 
@@ -51,7 +52,7 @@ func (m *Module) onHandSignal(s core.Signal) {
 		}
 		if cv == nil {
 			cv = &session{id: id, folder: folder, kind: kindHand, state: stateActive, created: now,
-				tr: track{Activity: Idle}}
+				tr: activity.Track{Activity: activity.Idle}}
 			m.c.Log().Info("sessions.register", "a session opened by hand registered", "session", id,
 				"folder", folder)
 		}
@@ -59,8 +60,8 @@ func (m *Module) onHandSignal(s core.Signal) {
 			return nil
 		}
 		reason := str(in.Reason)
-		sig := readSignal(s.Event, s.At, s.Payload)
-		at := signalTime(sig, now)
+		sig := activity.ReadSignal(s.Event, s.At, s.Payload)
+		at := activity.SignalTime(sig, now)
 		switch {
 		case s.Event == "SessionEnd" && reason != "clear" && reason != "resume":
 			cv.state = stateEnded
@@ -77,7 +78,7 @@ func (m *Module) onHandSignal(s core.Signal) {
 			cv.transcript = sig.Transcript
 		}
 		if s.Event == "UserPromptSubmit" && fromUser(sig, cv.transcript) {
-			cv.tr.countTurn(at)
+			cv.tr.CountTurn(at)
 			cv.tr.SaidAt = at
 		}
 		cv.localID = str(in.SessionID)
