@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
+	"nestbox/internal/switchlog"
 )
 
 // Waits of the stop. The keeper's own stop waits up to 15 seconds
@@ -39,6 +40,10 @@ type Install struct {
 	Procs   proc.Proc
 	Limit   time.Duration // 0: stopWait
 	Warn    io.Writer     // is told of a wait that takes longer than a moment
+	// Removed: the install goes, so who works on its stored data is waited for
+	// too, an install at work elsewhere among them. EndDriver: such a one is ended
+	// where it does not end by itself, since the data goes with the rest.
+	Removed, EndDriver bool
 }
 
 // ProcRef is one process the keeper started, as its state names it. Run names
@@ -84,8 +89,10 @@ func KeeperRuns(lay layout.Layout) (bool, error) {
 // StillRunning names what of this install still runs: the system service
 // while the service manager has it, the keeper while it holds its lock, the
 // warden, and each folder whose service's process group has a process left.
+// Who works on the stored data comes first: a process that drives a switch can
+// start the system service again before it ends.
 func (in Install) StillRunning(ctx context.Context, ps KeeperProcs) ([]string, error) {
-	var left []string
+	left := in.atWork()
 	running, err := in.Service(ctx)
 	if err != nil {
 		return nil, err
@@ -155,6 +162,55 @@ func (in Install) StillRunning(ctx context.Context, ps KeeperProcs) ([]string, e
 	return left, nil
 }
 
+// driver is the other process that drives a switch of versions, nil for none.
+func (in Install) driver() *switchlog.Journal {
+	j, err := switchlog.Read(in.Layout.SwitchJournal())
+	if err != nil || !j.UnderWay() || j.DrivenBy(in.Procs, switchlog.Self(in.Procs)) != switchlog.Running {
+		return nil
+	}
+	return j
+}
+
+// atWork names, for an install that is removed, the process that drives a switch
+// and a program that saves the stored data, converts it or puts it back.
+func (in Install) atWork() (left []string) {
+	if !in.Removed {
+		return nil
+	}
+	if j := in.driver(); j != nil {
+		left = append(left, fmt.Sprintf("the switch to nestbox %s (pid %d)", j.To, j.Driver.PID))
+	}
+	release, err := fsx.TryLock(in.Layout.SwitchLock())
+	if err == nil {
+		release()
+	} else if errors.Is(err, fsx.ErrLocked) {
+		left = append(left, "a program that converts the stored data")
+	}
+	return left
+}
+
+// endDriver ends the process that drives a switch once no keeper runs, which
+// ends with the system service. The first signal, sent once, is the one on which
+// an install puts everything back and ends; with kill it is killed. One whose
+// start is not known for certain is left alone. It returns the signal sent last.
+func (in Install) endDriver(kill bool, sent syscall.Signal) syscall.Signal {
+	sig := syscall.SIGTERM
+	if kill {
+		sig = syscall.SIGKILL
+	}
+	if !in.EndDriver || sig == sent {
+		return sent
+	}
+	j := in.driver()
+	if keeper, err := KeeperRuns(in.Layout); j == nil || keeper || err != nil {
+		return sent
+	}
+	if i, err := in.Procs.Get(j.Driver.PID); err != nil || i.Run == "" || i.Run != j.Driver.Run || in.Procs.Signal(i.PID, sig) != nil {
+		return sent
+	}
+	return sig
+}
+
 func ownGroup() int {
 	g, err := syscall.Getpgid(os.Getpid())
 	if err != nil {
@@ -183,6 +239,7 @@ func (in Install) Wait(ctx context.Context, ps KeeperProcs) error {
 	rc := clock.Real()
 	start := rc.Now()
 	told := false
+	var sent syscall.Signal
 	for {
 		left, err := in.StillRunning(ctx, ps)
 		if err != nil {
@@ -195,6 +252,7 @@ func (in Install) Wait(ctx context.Context, ps KeeperProcs) error {
 		if waited >= limit {
 			return fmt.Errorf("after %s these still run: %s", Seconds(limit), AndList(left))
 		}
+		sent = in.endDriver(waited >= limit/2, sent)
 		if !told && waited >= stopQuiet {
 			fmt.Fprintf(in.Warn, "Waiting for nestbox's services to stop (up to %s).\n", Seconds(limit))
 			told = true
@@ -213,9 +271,12 @@ func AndList(items []string) string {
 	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
-// Seconds writes a wait as a person reads it: "45 seconds".
+// Seconds writes a wait as a person reads it: "45 seconds", "2 minutes".
 func Seconds(d time.Duration) string {
 	n := int(d.Round(time.Second) / time.Second)
+	if n >= 120 && n%60 == 0 {
+		return fmt.Sprintf("%d minutes", n/60)
+	}
 	if n == 1 {
 		return "1 second"
 	}
