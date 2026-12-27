@@ -195,6 +195,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		return extcmd.Run(r, c, p)
 	}
 	if h, ok := locals[c.Name]; ok {
+		if s := console.Converting(r.Env.Layout); s != "" && writesStored[c.Name] {
+			return r.PrintError(&api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: s + "."})
+		}
 		return h(r, c, p)
 	}
 	if c.Op == opSettingSet && len(p.Args) == 0 {
@@ -281,6 +284,13 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"api send":             extcmd.APISend,
 	"report":               extcmd.Report,
 	"report send":          extcmd.ReportSend,
+}
+
+// writesStored are the commands of locals that write stored data, without the
+// warden: they are refused while a switch converts it.
+var writesStored = map[string]bool{
+	"extensions add": true, "extensions update": true, "extensions set": true, "extensions remove": true,
+	"autostart on": true, "autostart off": true, "uninstall": true,
 }
 
 // show prints a successful reply: as JSON with --json, else as the
