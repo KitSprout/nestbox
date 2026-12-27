@@ -27,8 +27,8 @@ import (
 // switch (its warden, its hooks and tools, its commands) it leaves to this
 // source's program built as newVersion, which also ends the switch.
 //
-// The folder target in the host's home, beside the data location, steers it
-// and holds what it notes:
+// The folder target beside the data location steers it and holds what it
+// notes:
 //
 //	nestbox          the program built as newVersion
 //	backup.do, convert.do, keeper.do
@@ -42,9 +42,7 @@ import (
 //	                 what the keeper found when it took over
 
 // targetDir is the folder target of a data location.
-func targetDir(data string) string {
-	return filepath.Join(filepath.Dir(filepath.Dir(data)), "target")
-}
+func targetDir(data string) string { return filepath.Join(filepath.Dir(data), "target") }
 
 // runsAsTarget says whether this process was started as the newer version.
 func runsAsTarget() bool { return filepath.Base(os.Args[0]) == "nestbox" }

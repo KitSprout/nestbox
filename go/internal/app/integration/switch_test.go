@@ -50,9 +50,12 @@ func switchHost(t *testing.T, plant func(m *host)) *switchingHost {
 	m, records, exe := claudeFiles(t, fakeclaude.Control{}, "NESTBOX_TEST_KEEPER_TIMER_SCALE="+selfUpdateScale,
 		"NESTBOX_TEST_WARDEN_TIMER_SCALE="+selfUpdateWardenScale)
 	h := &switchingHost{host: m, records: records, session: filepath.Join(m.home, "session"), target: targetDir(m.data())}
-	if err := os.Mkdir(h.target, 0o700); err != nil {
+	if err := os.MkdirAll(h.target, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// update run stays until the new version, a file that never ran, has said
+	// what it is, which macOS checks at that first start.
+	m.termTime = 2 * patience
 	placeProgram(t, versioned[newVersion], filepath.Join(h.target, "nestbox"))
 	placed := m.placeVersion(oldVersion, versioned[oldVersion])
 	if err := os.MkdirAll(m.data("bin"), 0o755); err != nil {
