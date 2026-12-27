@@ -37,9 +37,9 @@ Run it in a terminal. To install by hand, see [Installing by hand](https://githu
 
 ## Checksums and signature
 
-`SHA256SUMS` holds the SHA-256 of each `nestbox-<os>-<arch>` file of this release; `SHA256SUMS.sig` is its signature
-with the release key. The installer checks the file it downloads against `SHA256SUMS`, and Nestbox checks the
-signature and the hash itself before every update.
+`SHA256SUMS` holds the SHA-256 of each `nestbox-<os>-<arch>` file of this release and of `release.json`, which tells
+Nestbox how a host comes to it; `SHA256SUMS.sig` is its signature with the release key. The installer checks the file it
+downloads against `SHA256SUMS`, and Nestbox checks the signature and the hash itself before every update.
 
 To check a downloaded file by hand:
 

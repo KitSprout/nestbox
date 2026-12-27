@@ -66,7 +66,11 @@ func Open(r *console.Run, args []string) int {
 		return r.PrintError(e)
 	}
 	if !up {
-		r.ErrOut.Diagnostic("warning", "nestbox is not running or does not answer; Claude Code opens without it.")
+		why := console.Updating(r.Env.Layout)
+		if why == "" {
+			why = "nestbox is not running or does not answer"
+		}
+		r.ErrOut.Diagnostic("warning", why+"; Claude Code opens without it.")
 	}
 	plan := planClaude(args, here.RemoteControl, r.Env.Terminal)
 	if plan.listed && up {

@@ -25,8 +25,12 @@ func fromKinfo(kp *unix.KinfoProc) Info {
 		UID:   int(kp.Eproc.Ucred.Uid),
 		Start: time.Unix(int64(kp.Proc.P_starttime.Sec), int64(kp.Proc.P_starttime.Usec)*1000),
 		Run:   fmt.Sprintf("%d.%06d", kp.Proc.P_starttime.Sec, kp.Proc.P_starttime.Usec),
+		Ended: kp.Proc.P_stat == statZombie,
 	}
 }
+
+// statZombie is SZOMB of sys/proc.h.
+const statZombie = 5
 
 func get(pid int) (Info, error) {
 	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
