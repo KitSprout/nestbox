@@ -58,9 +58,9 @@ var outsideNames = []outsideName{
 	{"\"This folder is already served by \"", "claudetext/statusline.go", "claude remote-control output", "captured 2.1.352, and its program file"},
 	{"\"Error: Server unreachable for\"", "claudetext/statusline.go", "claude remote-control output", "captured 2.1.323 to 2.1.328"},
 	{"\"[bridge:init] Registered, server environmentId=\"", "claudetext/debugline.go", "Claude Code debug log", "captured debug logs"},
-	{"\"[bridge:session] Transcript log: \"", "sessions/files/transcript.go", "Claude Code debug log", "captured debug logs"},
-	{"reason=session_not_active", "sessions/files/transcript.go", "Claude Code debug log", "captured debug logs"},
-	{"\"[print.ts] end_session received, reason=archived\"", "sessions/files/transcript.go", "Claude Code debug log", "captured debug logs"},
+	{"\"[bridge:session] Transcript log: \"", "claudetext/debugline.go", "Claude Code debug log", "captured debug logs"},
+	{"reason=session_not_active", "claudetext/debugline.go", "Claude Code debug log", "captured debug logs"},
+	{"\"[print.ts] end_session received, reason=archived\"", "claudetext/debugline.go", "Claude Code debug log", "captured debug logs"},
 	{"\"Current session\"", "usage/text.go", "Claude Code /usage report", "captured /usage report 2.1.328"},
 	// The stand-in's copies of the same texts.
 	{"\"Error: The signed-in claude.ai account or organization changed on this machine.\"", "fakeclaude/service.go", "claude remote-control output", "Claude Code changelog 2.1.340"},

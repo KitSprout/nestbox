@@ -9,14 +9,12 @@ package files
 // service's debug log names each process's copy as it spawns it. Only the
 // ends of these files are read.
 //
-// Everything here rests on the records' and lines' format as captured on
-// real services; the module asks only the exported functions, so a change of
-// format is met in this package.
+// What a record or a line says is read in claudetext, whose forms were captured
+// on real services; which part of a file counts is decided here.
 
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -25,6 +23,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core/hooktext"
 )
 
@@ -76,80 +75,14 @@ func linesFrom(path string, from int64) (lines []string, offs []int64, next int6
 	return lines, offs, start + int64(end) + 1, nil
 }
 
-// record is what is read of a transcript copy's record.
-type record struct {
-	Type    string `json:"type"`
-	Subtype string `json:"subtype"`
-	Hook    string `json:"hook_name"`
-	Request struct {
-		Subtype string `json:"subtype"`
-		Reason  string `json:"reason"`
-	} `json:"request"`
-}
-
-// turnStart: a user message, or system/init for a turn the session
-// starts by itself.
-func (r record) turnStart() bool {
-	return r.Type == "user" || r.Type == "system" && r.Subtype == "init"
-}
-
-// result: every turn's end leaves one, an interrupted turn's included.
-func (r record) result() bool { return r.Type == "result" }
-
-// newProcess: the SessionStart hook's record each process writes once.
-func (r record) newProcess() bool {
-	return r.Type == "system" && (r.Subtype == "hook_response" || r.Subtype == "hook_started") &&
-		strings.HasPrefix(r.Hook, "SessionStart")
-}
-
-func (r record) endSession() bool {
-	return r.Type == "control_request" && r.Request.Subtype == "end_session"
-}
-
-// promptRecord is what is read of a transcript's user record to tell who
-// sent it.
-type promptRecord struct {
-	Type         string `json:"type"`
-	IsMeta       bool   `json:"isMeta"`
-	PromptSource string `json:"promptSource"`
-	Message      struct {
-		Content json.RawMessage `json:"content"`
-	} `json:"message"`
-}
-
-// systemPrompt: a prompt Claude Code sent by itself, not the user.
-func (r promptRecord) systemPrompt() bool { return r.IsMeta || r.PromptSource == "system" }
-
-// text is the record's message text: a string, or its text parts joined.
-func (r promptRecord) text() string {
-	var s string
-	if json.Unmarshal(r.Message.Content, &s) == nil {
-		return s
-	}
-	var parts []struct {
-		Type, Text string
-	}
-	if json.Unmarshal(r.Message.Content, &parts) != nil {
-		return ""
-	}
-	var b strings.Builder
-	for _, p := range parts {
-		if p.Type == "text" {
-			b.WriteString(p.Text)
-		}
-	}
-	return b.String()
-}
-
-// of tells whether the record is the prompt's. Around a line that a local
-// program wrote to the session Claude Code puts words of its own.
-func (r promptRecord) of(prompt string) bool {
-	t := r.text()
-	if t == prompt {
+// isPrompt tells whether a transcript's record is the prompt's. Around a line
+// that a local program wrote to the session Claude Code puts words of its own.
+func isPrompt(r claudetext.Prompt, prompt string) bool {
+	if r.Text == prompt {
 		return true
 	}
-	rest, ok := strings.CutPrefix(t, hooktext.Lead+"\n"+prompt)
-	return ok && r.systemPrompt() && (rest == "" || rest[0] == '\n')
+	rest, ok := strings.CutPrefix(r.Text, hooktext.Lead+"\n"+prompt)
+	return ok && r.BySystem && (rest == "" || rest[0] == '\n')
 }
 
 // promptTailBytes is how much of a transcript's end is read for its last
@@ -160,15 +93,14 @@ const promptTailBytes = 64 << 10
 // Code writes it before what the turn does.
 const PromptAhead = 1 << 20
 
-func records(path string) ([]record, []int64, error) {
+func records(path string) ([]claudetext.CopyRecord, []int64, error) {
 	lines, offs, _, err := linesFrom(path, 0)
 	if err != nil {
 		return nil, nil, err
 	}
-	out, at := make([]record, 0, len(lines)), make([]int64, 0, len(lines))
+	out, at := make([]claudetext.CopyRecord, 0, len(lines)), make([]int64, 0, len(lines))
 	for i, l := range lines {
-		var r record
-		if json.Unmarshal([]byte(l), &r) == nil {
+		if r, ok := claudetext.ParseCopyRecord([]byte(l)); ok {
 			out, at = append(out, r), append(at, offs[i])
 		}
 	}
@@ -196,12 +128,12 @@ func turnsOf(path string) (Turns, error) {
 		return t, err
 	}
 	for i, r := range recs {
-		switch {
-		case r.turnStart():
+		switch r.Kind {
+		case claudetext.CopyTurnStart:
 			t.start = offs[i]
-		case r.result():
+		case claudetext.CopyTurnEnd:
 			t.result = offs[i]
-		case r.newProcess(), r.endSession():
+		case claudetext.CopyNewProcess, claudetext.CopyEndSession:
 		default:
 			continue
 		}
@@ -271,15 +203,6 @@ func NoTurnUnderWay(t Turns, size int64) (idle, known bool) {
 	return true, true
 }
 
-// Debug log lines read for archiving, each only as the logger's own
-// message: the same words echoed in a hook's output never count.
-const (
-	lineArchived = "[print.ts] end_session received, reason=archived"
-	lineStale    = "[print.ts] stale 'archived' end_session ignored"
-	lineEpoch    = "CCRClient: Epoch mismatch (409, reason="
-	lineEpochArc = "CCRClient: Epoch mismatch (409, reason=session_not_active)"
-)
-
 // ArchivedAt tells whether a session's own debug log has an archive's
 // end_session stamped between from and to: the archive that ended it then,
 // whatever its log says later (a refused resume after a restart, say).
@@ -289,7 +212,11 @@ func ArchivedAt(sessionDebugLog string, from, to time.Time) bool {
 		return false
 	}
 	for _, text := range lines {
-		if l, ok := parseDebugLine(text); ok && !l.at.Before(from) && !l.at.After(to) && l.says(lineArchived) {
+		l, ok := claudetext.ParseDebugLine(text)
+		if !ok || l.At.Before(from) || l.At.After(to) {
+			continue
+		}
+		if e, ok := l.InSession().(claudetext.ArchiveEnd); ok && !e.Stale {
 			return true
 		}
 	}
@@ -309,19 +236,15 @@ func Archived(sessionDebugLog, transcript string, since time.Time) bool {
 		from := since.Add(-time.Second)
 		decided, arc := false, false
 		for _, text := range lines {
-			l, ok := parseDebugLine(text)
-			if !ok || l.at.Before(from) {
+			l, ok := claudetext.ParseDebugLine(text)
+			if !ok || l.At.Before(from) {
 				continue
 			}
-			switch {
-			case l.says(lineArchived):
-				decided, arc = true, true
-			case l.says(lineStale):
-				decided, arc = true, false
-			case l.says(lineEpochArc):
-				decided, arc = true, true
-			case l.says(lineEpoch):
-				decided, arc = true, false
+			switch v := l.InSession().(type) {
+			case claudetext.ArchiveEnd:
+				decided, arc = true, !v.Stale
+			case claudetext.Refused:
+				decided, arc = true, v.Archived
 			}
 		}
 		if decided {
@@ -337,100 +260,30 @@ func Archived(sessionDebugLog, transcript string, since time.Time) bool {
 	}
 	end, resumed := false, false
 	for _, r := range recs {
-		switch {
-		case r.newProcess():
-			end, resumed = false, strings.HasSuffix(r.Hook, ":resume")
-		case r.endSession():
-			end = r.Request.Reason == "archived" && !resumed
-		case r.turnStart():
+		switch r.Kind {
+		case claudetext.CopyNewProcess:
+			end, resumed = false, r.Resumed
+		case claudetext.CopyEndSession:
+			end = r.Archived && !resumed
+		case claudetext.CopyTurnStart:
 			end = false
 		}
 	}
 	return end
 }
 
-// debugLine is one stamped line of a Claude Code debug log:
-// "<ISO time> [<LEVEL>] <message>".
-type debugLine struct {
-	at    time.Time
-	level string
-	msg   string
-}
-
-func parseDebugLine(s string) (debugLine, bool) {
-	tok, rest, ok := strings.Cut(s, " ")
-	if !ok || len(tok) < 20 || tok[4] != '-' || tok[10] != 'T' {
-		return debugLine{}, false
-	}
-	at, err := time.Parse(time.RFC3339Nano, tok)
-	if err != nil || len(rest) < 3 || rest[0] != '[' {
-		return debugLine{}, false
-	}
-	end := strings.Index(rest, "] ")
-	if end < 2 {
-		return debugLine{}, false
-	}
-	for _, c := range rest[1:end] {
-		if c < 'A' || c > 'Z' {
-			return debugLine{}, false
-		}
-	}
-	return debugLine{at: at, level: rest[1:end], msg: rest[end+2:]}, true
-}
-
-// says reports whether the logger's message begins with pattern.
-func (l debugLine) says(pattern string) bool { return strings.HasPrefix(l.msg, pattern) }
-
 // maxDetail is the most characters an event quotes of a log line.
 const maxDetail = 200
 
-// detail is what an event quotes of a log line: its message without a
-// quoted error's stack and "Error: " prefixes, cut to maxDetail characters.
-func detail(l debugLine) string {
-	s := l.msg
-	if rest, quoted := strings.CutPrefix(s, `"`); quoted {
-		msg, _, stack := strings.Cut(rest, `\n`)
-		if !stack {
-			msg = strings.TrimSuffix(msg, `"`)
-		}
-		bare := msg
-		for {
-			next, ok := strings.CutPrefix(bare, "Error: ")
-			if !ok {
-				break
-			}
-			bare = next
-		}
-		if strings.TrimSpace(bare) != "" {
-			msg = bare
-		}
-		s = msg
-	}
+// detail is what an event quotes of a log line: its text, cut to maxDetail
+// characters.
+func detail(l claudetext.DebugLine) string {
+	s := l.Text()
 	if utf8.RuneCountInString(s) <= maxDetail {
 		return s
 	}
 	return string([]rune(s)[:maxDetail-1]) + "…"
 }
-
-// TranscriptName is the file name of a session's transcript copy.
-func TranscriptName(id string) string { return "bridge-transcript-" + id + ".jsonl" }
-
-// Lines of the service's debug log the module reads.
-const (
-	lineTranscriptLog = "[bridge:session] Transcript log: "
-	lineAtCapacity    = "[bridge:work] At capacity ("
-	lineSpawnError    = "spawn error: "
-	lineNoFolder      = "Bridge session failed: working folder not found"
-	lineProcessExited = "Bridge session failed: Process exited with error"
-	// lineExitStatus is the service's line for a session process that
-	// ended: "[bridge:session] sessionId=... workId=<id> exited
-	// status=<status> duration=<d>". It comes just before the line above
-	// and is the only one of the two that names the session.
-	lineExitStatus = "[bridge:session] "
-	exitWorkID     = " workId="
-	exitStatus     = " exited status="
-	exitDuration   = " duration="
-)
 
 // exitPair is how close the line naming an ended process must come before
 // the failure line for the two to be one exit.
@@ -547,64 +400,42 @@ func (s *ServiceLog) Update() ([]OpenLine, error) {
 
 // note takes one complete line.
 func (s *ServiceLog) note(text string) (OpenLine, bool) {
-	l, ok := parseDebugLine(text)
+	l, ok := claudetext.ParseDebugLine(text)
 	if !ok {
 		return OpenLine{}, false
 	}
-	switch {
-	case l.says(lineTranscriptLog):
-		s.name(strings.TrimSpace(strings.TrimPrefix(l.msg, lineTranscriptLog)))
-	case l.at.Before(s.Since):
+	said := l.OfProcesses()
+	if c, ok := said.(claudetext.CopyNamed); ok {
+		s.name(c.Path)
+		return OpenLine{}, false
+	}
+	if l.At.Before(s.Since) {
 		// A failure to open before this follower's start was a former
 		// run's or was judged by the warden then.
-	case l.says(lineAtCapacity):
-		return OpenLine{Reason: ReasonFull, At: l.at, Detail: detail(l), DebugLog: s.Path}, true
-	case strings.Contains(l.msg, lineProcessExited):
-		o := OpenLine{Reason: ReasonCannotStart, Exited: true, At: l.at, Detail: detail(l), DebugLog: s.Path}
-		if e := s.exit; e.session != "" && !l.at.Before(e.at) && l.at.Sub(e.at) <= exitPair {
+		return OpenLine{}, false
+	}
+	switch v := said.(type) {
+	case claudetext.AtCapacity:
+		return OpenLine{Reason: ReasonFull, At: l.At, Detail: detail(l), DebugLog: s.Path}, true
+	case claudetext.CannotStart:
+		o := OpenLine{Reason: ReasonCannotStart, Exited: v.Exited, At: l.At, Detail: detail(l), DebugLog: s.Path}
+		if e := s.exit; v.Exited && e.session != "" && !l.At.Before(e.at) && l.At.Sub(e.at) <= exitPair {
 			s.exit = exitLine{}
-			o.Session, o.DebugLog = e.session, filepath.Join(filepath.Dir(s.Path), "debug-"+e.session+".log")
+			o.Session, o.DebugLog = e.session, filepath.Join(filepath.Dir(s.Path), claudetext.SessionLogName(e.session))
 			o.Refused = Archived(o.DebugLog, s.named[e.session], e.start)
 			o.Cause = lastError(o.DebugLog, e.start)
 		}
 		return o, true
-	case strings.Contains(l.msg, lineSpawnError) || strings.Contains(l.msg, lineNoFolder):
-		return OpenLine{Reason: ReasonCannotStart, At: l.at, Detail: detail(l), DebugLog: s.Path}, true
-	case l.says(lineExitStatus):
-		if e, ok := parseExit(l); ok {
-			s.exit = e
-		}
+	case claudetext.ProcessEnded:
+		s.exit = exitOf(l.At, v)
 	}
 	return OpenLine{}, false
 }
 
-// parseExit reads a line naming an ended session process; its start is
-// the line's time less the duration the line gives, else a second before.
-func parseExit(l debugLine) (exitLine, bool) {
-	_, rest, ok := strings.Cut(l.msg, exitWorkID)
-	if !ok {
-		return exitLine{}, false
-	}
-	id, rest, ok := strings.Cut(rest, exitStatus)
-	if !ok || id == "" || strings.ContainsAny(id, " /") {
-		return exitLine{}, false
-	}
-	e := exitLine{session: id, at: l.at, start: l.at.Add(-exitPair)}
-	if _, d, ok := strings.Cut(rest, exitDuration); ok {
-		// A duration over a minute has its parts apart ("6h 28m 37s"):
-		// the parts are read up to the first word that is none.
-		var parts []string
-		for _, w := range strings.Fields(d) {
-			if _, err := time.ParseDuration(w); err != nil {
-				break
-			}
-			parts = append(parts, w)
-		}
-		if dur, err := time.ParseDuration(strings.Join(parts, "")); err == nil && dur >= 0 {
-			e.start = l.at.Add(-dur - exitPair)
-		}
-	}
-	return e, true
+// exitOf is the exit of a session's process that a line stamped at names: it
+// started as long before as it ran, less exitPair.
+func exitOf(at time.Time, e claudetext.ProcessEnded) exitLine {
+	return exitLine{session: e.Session, at: at, start: at.Add(-e.Ran - exitPair)}
 }
 
 // lastError is the message of the last error line a session's debug
@@ -617,8 +448,8 @@ func lastError(sessionDebugLog string, since time.Time) string {
 	}
 	from, last := since.Add(-time.Second), ""
 	for _, text := range lines {
-		if l, ok := parseDebugLine(text); ok && l.level == "ERROR" && !l.at.Before(from) {
-			last = strings.TrimPrefix(detail(l), "Error: ")
+		if l, ok := claudetext.ParseDebugLine(text); ok && l.Level == claudetext.LevelError && !l.At.Before(from) {
+			last = strings.TrimPrefix(detail(l), claudetext.ErrorLead)
 		}
 	}
 	return last
@@ -633,11 +464,8 @@ func (s *ServiceLog) name(path string) {
 		return
 	}
 	path = filepath.Clean(path)
-	id, ok := strings.CutPrefix(filepath.Base(path), "bridge-transcript-")
+	id, ok := claudetext.CopySession(filepath.Base(path))
 	if !ok {
-		return
-	}
-	if id, ok = strings.CutSuffix(id, ".jsonl"); !ok || id == "" {
 		return
 	}
 	if s.named == nil {
@@ -726,9 +554,8 @@ func PromptSince(path string, from int64, prompt string) (system, found bool, ne
 		end = len(b) // one record longer than that: not a prompt's
 	}
 	for _, l := range strings.Split(string(b[:end]), "\n") {
-		var r promptRecord
-		if json.Unmarshal([]byte(l), &r) == nil && r.Type == "user" && r.of(prompt) {
-			return r.systemPrompt(), true, from
+		if r, ok := claudetext.ParsePrompt([]byte(l)); ok && isPrompt(r, prompt) {
+			return r.BySystem, true, from
 		}
 	}
 	return false, false, from + int64(end)

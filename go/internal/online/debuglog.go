@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"nestbox/internal/claudetext"
@@ -78,31 +77,22 @@ func scanServiceLog(b []byte, since time.Time, s *debugSignals) {
 			return
 		}
 		s.Readable = true
-		switch {
-		case strings.HasPrefix(l.Msg, claudetext.PatRegistered):
-			s.Registered = true
-			id := strings.TrimPrefix(l.Msg, claudetext.PatRegistered)
-			if i := strings.IndexAny(id, " ,"); i >= 0 {
-				id = id[:i]
-			}
-			s.EnvID = id
-		case strings.HasPrefix(l.Msg, claudetext.PatServiceFailed):
+		switch v := l.OfConnection().(type) {
+		case claudetext.Registered:
+			s.Registered, s.EnvID = true, v.Env
+		case claudetext.HeartbeatFailed:
 			failed = l.At
-		case strings.HasPrefix(l.Msg, claudetext.PatAuthFailed):
+		case claudetext.LoginRefused:
 			s.Reason = reasonLoginInvalid
-		case strings.HasPrefix(l.Msg, claudetext.PatWatch):
-			from, to, ok := strings.Cut(strings.TrimPrefix(l.Msg, claudetext.PatWatch), " -> ")
+		case claudetext.Watch:
 			switch {
-			case !ok:
-			case strings.HasPrefix(to, "connected"):
+			case v.Back():
 				s.CutSince, failed = time.Time{}, time.Time{}
-			case from == "connected" && s.CutSince.IsZero():
+			case v.Left() && s.CutSince.IsZero():
 				s.CutSince = l.At
 			}
-		default:
-			if r := claudetext.ReasonOfMessage(l.Msg); r != "" {
-				s.Reason = r
-			}
+		case claudetext.NeedsPerson:
+			s.Reason = v.Reason
 		}
 	})
 	s.LastFailure = later(s.LastFailure, failed)
@@ -124,16 +114,16 @@ func scanSessionLog(b []byte, since, now time.Time, s *debugSignals) {
 		if first.IsZero() {
 			first = l.At
 		}
-		switch {
-		case strings.HasPrefix(l.Msg, claudetext.PatHeartbeat):
+		switch l.InSession().(type) {
+		case claudetext.HeartbeatSent:
 			beat, beatFailed = later(beat, l.At), time.Time{}
-		case strings.HasPrefix(l.Msg, claudetext.PatStreamUp):
+		case claudetext.StreamConnected:
 			streamFailed = time.Time{}
-		case strings.HasPrefix(l.Msg, claudetext.PatHeartFailed):
+		case claudetext.HeartbeatFailed:
 			if old(l.At) {
 				beatFailed = l.At
 			}
-		case strings.HasPrefix(l.Msg, claudetext.PatNoResponse), strings.HasPrefix(l.Msg, claudetext.PatConnError):
+		case claudetext.StreamFailed:
 			if old(l.At) {
 				streamFailed = l.At
 			}
@@ -160,7 +150,7 @@ func readDebug(serviceLog string, since, now time.Time) debugSignals {
 		return s
 	}
 	for _, e := range ents {
-		if !claudetext.SessionLog.MatchString(e.Name()) {
+		if !claudetext.IsSessionLog(e.Name()) {
 			continue
 		}
 		if info, err := e.Info(); err != nil || info.ModTime().Before(since) {

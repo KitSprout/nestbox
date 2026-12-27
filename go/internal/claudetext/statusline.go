@@ -264,14 +264,14 @@ func reasonOf(line string) string {
 	return ""
 }
 
-// ReasonOfMessage reads a reason from a message of the service's own debug
+// reasonOfMessage reads a reason from a message of the service's own debug
 // log: only when the message is the reason's text, or "Error: " and the text
 // (the form the service prints it in, a captured run). No real
 // debug log of 2.1.328 holds one (the trust refusal of
 // a captured run went to the output only), so the match stays
 // this narrow.
-func ReasonOfMessage(msg string) string {
-	msg = strings.TrimPrefix(msg, "Error: ")
+func reasonOfMessage(msg string) string {
+	msg = strings.TrimPrefix(msg, ErrorLead)
 	for _, p := range reasonPhrases {
 		if strings.HasPrefix(msg, p.phrase) {
 			return p.reason
