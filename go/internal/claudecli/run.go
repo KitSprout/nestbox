@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -141,22 +140,4 @@ func (c *CLI) run(ctx context.Context, s runSpec) (runResult, error) {
 // arguments.
 func (c *CLI) describe(args []string) string {
 	return strings.Join(append([]string{filepath.Base(c.exe)}, args...), " ")
-}
-
-// emailLike matches a word that may be an e-mail address.
-var emailLike = regexp.MustCompile(`[^\s"'<>()\[\]{},;:]+@[^\s"'<>()\[\]{},;:]+`)
-
-// firstLine shortens output for an error message. Anything that looks like
-// an e-mail address becomes "<email>": error messages reach logs and
-// terminals, where the account's address has no place.
-func firstLine(b []byte) string {
-	s := strings.TrimSpace(string(b))
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	s = emailLike.ReplaceAllString(s, "<email>")
-	if len(s) > 200 {
-		s = s[:200] + "…"
-	}
-	return s
 }

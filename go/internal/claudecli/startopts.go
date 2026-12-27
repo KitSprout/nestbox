@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"nestbox/internal/claudetext"
 )
 
 // ownFlags are the service options nestbox sets itself, each with where the
@@ -70,7 +72,7 @@ type StartOptions struct {
 // mode its help does not list. help is nil when the version's help is not
 // at hand; then only the first two are checked. Claude Code setting values
 // are not judged here.
-func CheckStartOptions(o StartOptions, blacklist []string, help *Help) []string {
+func CheckStartOptions(o StartOptions, blacklist []string, help *claudetext.Help) []string {
 	out := OwnFlags(o.ExtraFlags, o.Entry)
 	for _, f := range o.ExtraFlags {
 		name, _, _ := strings.Cut(f, "=")

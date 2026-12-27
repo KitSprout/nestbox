@@ -6,6 +6,7 @@ import (
 	"syscall"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 )
@@ -98,7 +99,7 @@ type FakeClaude struct {
 	mu       sync.Mutex
 	exe      string
 	version  claudecli.Version
-	help     claudecli.Help
+	help     claudetext.Help
 	auth     claudecli.Auth
 	usage    claudecli.UsageResult
 	err      error
@@ -120,8 +121,8 @@ func (c *FakeClaude) SetVersion(v string) {
 	c.version, _ = claudecli.ParseVersion(v)
 }
 
-func (c *FakeClaude) SetAuth(a claudecli.Auth) { c.mu.Lock(); c.auth = a; c.mu.Unlock() }
-func (c *FakeClaude) SetHelp(h claudecli.Help) { c.mu.Lock(); c.help = h; c.mu.Unlock() }
+func (c *FakeClaude) SetAuth(a claudecli.Auth)  { c.mu.Lock(); c.auth = a; c.mu.Unlock() }
+func (c *FakeClaude) SetHelp(h claudetext.Help) { c.mu.Lock(); c.help = h; c.mu.Unlock() }
 func (c *FakeClaude) SetUsage(u claudecli.UsageResult) {
 	c.mu.Lock()
 	c.usage = u
@@ -137,7 +138,7 @@ func (c *FakeClaude) Version(context.Context) (claudecli.Version, error) {
 	return c.version, c.err
 }
 
-func (c *FakeClaude) Help(context.Context) (claudecli.Help, error) {
+func (c *FakeClaude) Help(context.Context) (claudetext.Help, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.help, c.err

@@ -24,7 +24,6 @@ import (
 	"unicode/utf8"
 
 	"nestbox/internal/claudetext"
-	"nestbox/internal/core/hooktext"
 )
 
 // tailBytes is how much of the end of a file is read: well beyond the
@@ -73,16 +72,6 @@ func linesFrom(path string, from int64) (lines []string, offs []int64, next int6
 		lines, offs = lines[1:], offs[1:]
 	}
 	return lines, offs, start + int64(end) + 1, nil
-}
-
-// isPrompt tells whether a transcript's record is the prompt's. Around a line
-// that a local program wrote to the session Claude Code puts words of its own.
-func isPrompt(r claudetext.Prompt, prompt string) bool {
-	if r.Text == prompt {
-		return true
-	}
-	rest, ok := strings.CutPrefix(r.Text, hooktext.Lead+"\n"+prompt)
-	return ok && r.BySystem && (rest == "" || rest[0] == '\n')
 }
 
 // promptTailBytes is how much of a transcript's end is read for its last
@@ -554,7 +543,7 @@ func PromptSince(path string, from int64, prompt string) (system, found bool, ne
 		end = len(b) // one record longer than that: not a prompt's
 	}
 	for _, l := range strings.Split(string(b[:end]), "\n") {
-		if r, ok := claudetext.ParsePrompt([]byte(l)); ok && isPrompt(r, prompt) {
+		if r, ok := claudetext.ParsePrompt([]byte(l)); ok && r.Is(prompt) {
 			return r.BySystem, true, from
 		}
 	}

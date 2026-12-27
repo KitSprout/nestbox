@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/coretest"
 	"nestbox/internal/usage"
 )
@@ -102,7 +103,7 @@ func TestHistoryFiltersByTimeLoginKindAndLimit(t *testing.T) {
 	w.record(h, "10m")
 	two := good(10)
 	pct := 90.0
-	two.Quotas = append(two.Quotas, claudecli.Quota{Kind: "seven_day", Percent: &pct, Severity: "warn"})
+	two.Quotas = append(two.Quotas, claudetext.Quota{Kind: "seven_day", Percent: &pct, Severity: "warn"})
 	w.SetUsage(two)
 	h.Advance(10 * time.Minute)
 	w.SetAuth(claudecli.Auth{LoggedIn: true, Method: claudecli.MethodClaudeAI, EmailHash: "ffffffff00000000"})

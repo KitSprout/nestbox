@@ -5,7 +5,7 @@ package view
 
 import (
 	"nestbox/internal/ccsettings"
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 )
 
@@ -14,7 +14,7 @@ type Reader struct {
 	c    core.Core
 	loc  ccsettings.Locator
 	own  OwnValue
-	help func(folder string) *claudecli.Help
+	help func(folder string) *claudetext.Help
 }
 
 // OwnValue finds the file nestbox writes a Claude Code setting of a folder
@@ -24,7 +24,7 @@ type OwnValue func(folder, key string) (path string, own ccsettings.Value, err e
 
 // New returns a reader. help is the help of the Claude Code version a
 // folder's service uses, nil while it is not known.
-func New(c core.Core, loc ccsettings.Locator, own OwnValue, help func(folder string) *claudecli.Help) *Reader {
+func New(c core.Core, loc ccsettings.Locator, own OwnValue, help func(folder string) *claudetext.Help) *Reader {
 	return &Reader{c: c, loc: loc, own: own, help: help}
 }
 

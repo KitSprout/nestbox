@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/store"
 )
 
@@ -147,7 +148,7 @@ func queryReads(tx *store.Tx, q historyQuery) (out []storedRead, total int, err 
 	return out, total, nil
 }
 
-func quotasOf(tx *store.Tx, id int64, kind string) ([]claudecli.Quota, error) {
+func quotasOf(tx *store.Tx, id int64, kind string) ([]claudetext.Quota, error) {
 	sqlText := `SELECT kind, scope, percent, resets_at, severity, raw FROM usage_quotas WHERE read_id = ?`
 	args := []any{id}
 	if kind != "" {
@@ -159,9 +160,9 @@ func quotasOf(tx *store.Tx, id int64, kind string) ([]claudecli.Quota, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []claudecli.Quota
+	var out []claudetext.Quota
 	for rows.Next() {
-		var q claudecli.Quota
+		var q claudetext.Quota
 		var pct sql.NullFloat64
 		var reset sql.NullInt64
 		var raw string

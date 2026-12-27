@@ -51,7 +51,7 @@ var outsideNames = []outsideName{
 	{"\"--no-create-session-in-dir\"", "claudecli/startopts.go", "claude remote-control option", "the captured remote-control help"},
 	{"\"--no-create-session-in-dir\"", "claudecli/keepenv.go", "claude remote-control option", "the captured remote-control help"},
 	{"\"--keep-environment\"", "claudecli/keepenv.go", "claude remote-control option", "the 2.1.352 program file and a live run"},
-	{"\"--session-id\"", "proc/proc.go", "a Claude Code session process's command line", "the 2.1.328 process lists"},
+	{"\"--session-id\"", "claudetext/process.go", "a Claude Code session process's command line", "the 2.1.328 process lists"},
 	{"\"--no-session-persistence\"", "claudecli/usage.go", "claude option of print mode", "the 2.1.339 program file"},
 	// Claude Code's output and debug log, matched by text.
 	{"\"signed-in claude.ai account or organization changed on this machine\"", "claudetext/statusline.go", "claude remote-control output", "Claude Code changelog 2.1.340"},

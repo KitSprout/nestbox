@@ -1,4 +1,4 @@
-package claudecli
+package claudetext
 
 import (
 	"encoding/json"
@@ -104,7 +104,7 @@ func TestParseNotAvailable(t *testing.T) {
 		"the backend: no rows": withLimits(`null`),
 	} {
 		r, err := ParseUsage(lines(versionLine, answered(payload)))
-		if err != nil || r.OK || r.Reason != ReasonNotAvailable || len(r.Quotas) != 0 {
+		if err != nil || r.OK || r.Reason != UsageNotAvailable || len(r.Quotas) != 0 {
 			t.Errorf("%s: %+v err %v", name, r, err)
 		}
 	}
@@ -119,7 +119,7 @@ func TestParseRowsNotFetched(t *testing.T) {
 		"nothing at all":       lines(versionLine, answered(`{"session":{},"rate_limits_available":true,"rate_limits":null}`)),
 	} {
 		r, err := ParseUsage(s)
-		if err != nil || r.OK || r.Reason != ReasonRateLimited || len(r.Quotas) != 0 || r.Source == "" {
+		if err != nil || r.OK || r.Reason != UsageRateLimited || len(r.Quotas) != 0 || r.Source == "" {
 			t.Errorf("%s: %+v err %v", name, r, err)
 		}
 	}
@@ -143,7 +143,7 @@ func TestParseUnreadable(t *testing.T) {
 		"kind a number":        lines(answered(withLimits(`[{"kind":7}]`))),
 	} {
 		r, err := ParseUsage(s)
-		if err == nil || r.OK || r.Reason != ReasonUnreadable || len(r.Quotas) != 0 {
+		if err == nil || r.OK || r.Reason != UsageUnreadable || len(r.Quotas) != 0 {
 			t.Errorf("%s: %+v err %v", name, r, err)
 		}
 	}
@@ -157,7 +157,7 @@ func TestParseUnreadable(t *testing.T) {
 // A refused request says why in the error, an e-mail address left out.
 func TestParseRefusedRequest(t *testing.T) {
 	r, err := ParseUsage(lines(versionLine, `{"type":"control_response","response":{"subtype":"error","request_id":"usage","error":"unknown subtype for a@example.com"}}`))
-	if r.OK || r.Reason != ReasonUnreadable || err == nil || !strings.Contains(err.Error(), "unknown subtype") || strings.Contains(err.Error(), "example.com") {
+	if r.OK || r.Reason != UsageUnreadable || err == nil || !strings.Contains(err.Error(), "unknown subtype") || strings.Contains(err.Error(), "example.com") {
 		t.Fatalf("%+v err %v", r, err)
 	}
 }
@@ -184,7 +184,7 @@ func TestParseSpent(t *testing.T) {
 		"no answer":   lines(`{"type":"result","num_turns":1}`),
 	} {
 		r, err := ParseUsage(s)
-		if err != nil || r.OK || r.Reason != ReasonSpentUsage || len(r.Quotas) != 0 {
+		if err != nil || r.OK || r.Reason != UsageSpent || len(r.Quotas) != 0 {
 			t.Errorf("%s: %+v err %v", name, r, err)
 		}
 	}
@@ -208,7 +208,7 @@ func TestParseThePlanAndTheWholeAnswer(t *testing.T) {
 	}
 	// No figures this time: the plan is known all the same.
 	r, err = ParseUsage(lines(started(`{"subscriptionType":"Claude Max"}`), answered(`{"session":{},"rate_limits_available":true,"rate_limits":null}`)))
-	if err != nil || r.OK || r.Reason != ReasonRateLimited || r.Plan != "Claude Max" || len(r.Answer) != 0 {
+	if err != nil || r.OK || r.Reason != UsageRateLimited || r.Plan != "Claude Max" || len(r.Answer) != 0 {
 		t.Fatalf("without figures: %+v err %v", r, err)
 	}
 }

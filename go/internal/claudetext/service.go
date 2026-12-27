@@ -16,6 +16,10 @@ var RemoteControlOffVars = []string{
 	"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN",
 }
 
+// ConsentKey is the key of Claude Code's global state file that says the question
+// whether Remote Control may be used was answered with yes.
+const ConsentKey = "remoteDialogSeen"
+
 // Exit codes of a service (Claude Code 2.1.325 on).
 const (
 	ExitCannotRegister = 69

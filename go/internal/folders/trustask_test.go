@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
@@ -20,8 +20,8 @@ import (
 // statement names what it says.
 func TestTheTrustGoesWhereClaudeCodeSays(t *testing.T) {
 	var asked []string
-	said := claudecli.Trust{}
-	w := newWorldAsking(t, func(_ context.Context, exe string, _ []string, dir string) (claudecli.Trust, error) {
+	said := claudetext.Trust{}
+	w := newWorldAsking(t, func(_ context.Context, exe string, _ []string, dir string) (claudetext.Trust, error) {
 		asked = append(asked, exe+" "+dir)
 		return said, nil
 	})
@@ -60,8 +60,8 @@ func TestWhatClaudeCodeTrustsAlreadyIsStatedSo(t *testing.T) {
 // found only by asking.
 func TestAWorktreesTrustGoesToItsRepositoryAsClaudeCodeSays(t *testing.T) {
 	bare := ""
-	w := newWorldAsking(t, func(context.Context, string, []string, string) (claudecli.Trust, error) {
-		return claudecli.Trust{Root: bare}, nil
+	w := newWorldAsking(t, func(context.Context, string, []string, string) (claudetext.Trust, error) {
+		return claudetext.Trust{Root: bare}, nil
 	})
 	bare = w.dir("repos.git")
 	w.dir("repos.git", "worktrees", "wt")
@@ -81,11 +81,11 @@ func TestAWorktreesTrustGoesToItsRepositoryAsClaudeCodeSays(t *testing.T) {
 
 func TestWithoutAUsableAnswerTheDocumentedRuleDecidesAndTheLogSaysSo(t *testing.T) {
 	for name, ask := range map[string]folders.TrustQuery{
-		"an older version": func(context.Context, string, []string, string) (claudecli.Trust, error) {
-			return claudecli.Trust{}, errors.New("unknown option '--json'")
+		"an older version": func(context.Context, string, []string, string) (claudetext.Trust, error) {
+			return claudetext.Trust{}, errors.New("unknown option '--json'")
 		},
-		"a folder beside it": func(context.Context, string, []string, string) (claudecli.Trust, error) {
-			return claudecli.Trust{Root: "/somewhere/else"}, nil
+		"a folder beside it": func(context.Context, string, []string, string) (claudetext.Trust, error) {
+			return claudetext.Trust{Root: "/somewhere/else"}, nil
 		},
 	} {
 		w := newWorldAsking(t, ask)
@@ -116,8 +116,8 @@ func TestATrustRefusedTwiceIsMovedOnlyInsideWhatTheUserAgreedTo(t *testing.T) {
 		"same":   {func(web, _ string) string { return web }, false},
 	} {
 		root := ""
-		w := newWorldAsking(t, func(context.Context, string, []string, string) (claudecli.Trust, error) {
-			return claudecli.Trust{Root: root}, nil
+		w := newWorldAsking(t, func(context.Context, string, []string, string) (claudetext.Trust, error) {
+			return claudetext.Trust{Root: root}, nil
 		})
 		docs := w.dir("web", "docs")
 		web := filepath.Dir(docs)
