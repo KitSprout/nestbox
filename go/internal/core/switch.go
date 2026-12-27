@@ -99,7 +99,7 @@ func (w *Warden) openSocket() {
 	if !w.o.Socket || w.sock != nil || w.closed || w.notPassed() {
 		return
 	}
-	if w.o.BeforeSocket != nil {
+	if w.o.BeforeSocket != nil && !w.dbRefused() {
 		before := w.o.BeforeSocket
 		w.o.BeforeSocket = nil
 		before(w.set)

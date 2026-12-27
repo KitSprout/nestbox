@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,13 +19,14 @@ import (
 	"nestbox/internal/folders"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/releases"
 	"nestbox/internal/settings"
 	"nestbox/internal/switchlog"
 )
 
 // toolRulesLimit bounds the writing of the permission rules, which stands before
 // the warden's first answer.
-const toolRulesLimit = 20 * time.Second
+var toolRulesLimit = 20 * time.Second
 
 // toolRulesDone is what the conversion's record calls this step once it is
 // through.
@@ -34,68 +39,126 @@ const toolPrefix = "mcp__plugin_nestbox_nestbox__"
 // a conversion from a version that knew some tools by other names: beside each
 // rule that names such a tool it adds the one with the tool's present name, in
 // the same list of the same file. The former rule stays, so that a way back
-// finds it. It runs once for a conversion, whose record then says so, and asks
-// nothing, since the rule means what it meant. A file that cannot be read or
-// written is named in the record and stops nothing.
+// finds it. It runs once for such a conversion, whose record then says so, and
+// asks nothing, since the rule means what it meant. A file that cannot be read
+// or written, a folder that is not there and one that does not answer in time are
+// named in the record and stop nothing.
 func toolRules(ctx context.Context, lay layout.Layout, set *settings.Set, clk clock.Clock, log *logx.Logger, version string) {
-	id, lines, err := switchlog.LastConversion(lay)
-	if err != nil {
-		log.WarnErr("app.toolrules", err, "the record of the last conversion could not be read; the permission rules stay as they are")
+	id, ok := rulesAreDue(lay, log)
+	if !ok {
 		return
 	}
-	for _, l := range lines {
-		if l.What == toolRulesDone {
-			return
-		}
-	}
-	if id == "" {
-		return // nothing was converted here
-	}
+	places := append([]string{filepath.Dir(lay.UserSettings()), lay.Entry}, folders.Paths(set)...)
 	ctx, cancel := clock.WithTimeout(ctx, clk, toolRulesLimit)
 	defer cancel()
+	// Whatever touches a folder can hang with the disk it lies on, so it is done
+	// beside the caller, who waits no longer than the limit.
+	work := &ruleWork{lay: lay, clk: clk, log: log, seen: map[string]bool{}}
+	gone := make(chan []switchlog.Line, len(places))
+	go func() {
+		for i, p := range places {
+			if ctx.Err() != nil {
+				return
+			}
+			gone <- work.place(ctx, p, i == 0)
+		}
+	}()
 	var out []switchlog.Line
-	files := 0
-	for _, f := range ruleFiles(lay, set) {
-		added, err := addToolRules(ctx, clk, log, f)
-		for _, r := range added {
-			out = append(out, switchlog.Line{What: f.Path, Entry: r.list + ": " + r.former, Text: r.told(f), Tell: true})
+	for _, p := range places {
+		select {
+		case lines := <-gone:
+			out = append(out, lines...)
+			continue
+		case <-ctx.Done():
 		}
-		if err != nil {
-			log.WarnErr("app.toolrules", err, "permission rules on tools that have another name now could not be written", "file", f.Path)
-			out = append(out, switchlog.Line{What: f.Path, Tell: true, Text: fmt.Sprintf("%s could not be changed (%v). "+
-				"A permission rule in it that names a nestbox tool by its former name has no effect until you correct it.", f.Path, err)})
-		}
-		if len(added) > 0 {
-			files++
+		log.Warn("app.toolrules", "place_silent", "the permission rules of a folder could not be looked at in time", "path", p)
+		out = append(out, switchlog.Line{What: p, Tell: true, Text: p + " could not be looked at in time. " + ruleNote})
+	}
+	added := 0
+	for _, l := range out {
+		if l.Entry != "" {
+			added++
 		}
 	}
-	out = append(out, switchlog.Line{What: toolRulesDone, Entries: files})
+	out = append(out, switchlog.Line{What: toolRulesDone, Entries: added})
 	if err := switchlog.WriteRecord(lay, clk, id, version, out); err != nil {
 		// The next start goes through the files again and finds the names there.
 		log.WarnErr("app.toolrules", err, "what was done with the permission rules could not be recorded")
 	}
 }
 
-// ruleFiles are the settings files of Claude Code that the user writes and that
-// count for the entry or a listed folder, each once.
-func ruleFiles(lay layout.Layout, set *settings.Set) []ccsettings.File {
-	locator := ccsettings.NewLocator(lay, runtime.GOOS)
-	places := append([]string{lay.Entry}, folders.Paths(set)...)
-	out := []ccsettings.File{{Scope: ccsettings.User, Path: lay.UserSettings()}}
-	seen := map[string]bool{lay.UserSettings(): true}
-	for _, p := range places {
-		s, err := locator.Files(p)
-		if err != nil {
-			continue // no absolute path: no folder of Claude Code's
+// ruleNote says what to look at where the rules could not be.
+const ruleNote = "If a Claude Code permission rule there names a nestbox tool by its former name, it has no effect until you correct it."
+
+// rulesAreDue gives the switch whose conversion the rules are still to follow:
+// the last one, from a version that had the former names, whose data stayed, and
+// whose record does not say that it was done.
+func rulesAreDue(lay layout.Layout, log *logx.Logger) (id string, due bool) {
+	id, lines, err := switchlog.LastConversion(lay)
+	if err != nil {
+		log.WarnErr("app.toolrules", err, "the record of the last conversion could not be read; the permission rules stay as they are")
+		return "", false
+	}
+	if id == "" || slices.ContainsFunc(lines, func(l switchlog.Line) bool { return l.What == toolRulesDone }) {
+		return "", false
+	}
+	j, err := switchlog.Read(lay.SwitchJournal())
+	if err != nil || j == nil || j.ID != id {
+		return "", false
+	}
+	if j.Result != nil && j.Result.Outcome == switchlog.OutcomeReturned {
+		return "", false
+	}
+	return id, !releases.ValidVersion(j.From) || releases.Compare(j.From, coredecl.ToolsNamedSince) < 0
+}
+
+// ruleWork goes through the settings files of Claude Code that the user writes,
+// each once.
+type ruleWork struct {
+	lay  layout.Layout
+	clk  clock.Clock
+	log  *logx.Logger
+	seen map[string]bool
+}
+
+// place does the files that count for a folder, or the user settings, and gives
+// the lines of the record.
+func (w *ruleWork) place(ctx context.Context, dir string, user bool) (out []switchlog.Line) {
+	files := []ccsettings.File{{Scope: ccsettings.User, Path: w.lay.UserSettings()}}
+	if !user {
+		if _, err := os.Stat(dir); err != nil {
+			return []switchlog.Line{{What: dir, Tell: true, Text: fmt.Sprintf("%s could not be looked at (%v). %s", dir, reason(err), ruleNote)}}
 		}
-		for _, f := range []ccsettings.File{s.Shared, s.Local, s.OwnLocal} {
-			if f.Path != "" && !seen[f.Path] {
-				seen[f.Path] = true
-				out = append(out, f)
-			}
+		s, err := ccsettings.NewLocator(w.lay, runtime.GOOS).Files(dir)
+		if err != nil {
+			return nil // no absolute path: no folder of Claude Code's
+		}
+		files = []ccsettings.File{s.Shared, s.Local, s.OwnLocal}
+	}
+	for _, f := range files {
+		if f.Path == "" || w.seen[f.Path] {
+			continue
+		}
+		w.seen[f.Path] = true
+		added, err := addToolRules(ctx, w.clk, w.log, f)
+		for _, r := range added {
+			out = append(out, switchlog.Line{What: f.Path, Entry: r.list + ": " + r.former, Text: r.told(f), Tell: true})
+		}
+		if err != nil {
+			w.log.WarnErr("app.toolrules", err, "permission rules on tools that have another name now could not be written", "file", f.Path)
+			out = append(out, switchlog.Line{What: f.Path, Tell: true, Text: fmt.Sprintf("%s could not be changed (%v). %s", f.Path, reason(err), ruleNote)})
 		}
 	}
 	return out
+}
+
+// reason is an error in one line, without the path that the text names already.
+func reason(err error) string {
+	var p *fs.PathError
+	if errors.As(err, &p) {
+		err = p.Err
+	}
+	return strings.ReplaceAll(err.Error(), "\n", "; ")
 }
 
 // addedRule is a rule that was written beside its former one.
@@ -146,6 +209,9 @@ func addToolRules(ctx context.Context, clk clock.Clock, log *logx.Logger, f ccse
 			w, err := ccsettings.Plan(c, ccsettings.Change{Path: path, Op: ccsettings.OpAddItem, Value: item})
 			if errors.Is(err, ccsettings.ErrNoChange) {
 				continue
+			}
+			if err == nil {
+				err = ctx.Err()
 			}
 			if err == nil {
 				err = ccsettings.Apply(ctx, clk, log, w)

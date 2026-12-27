@@ -98,6 +98,10 @@ const (
 	ToolCheckUpdate = "update_run"
 )
 
+// ToolsNamedSince is the first version whose tools have the names of their
+// commands.
+const ToolsNamedSince = "0.5.0"
+
 // FormerTools are the tools that had another name up to 0.4, by that name: a
 // permission rule of the user's can still hold it.
 var FormerTools = map[string]string{
