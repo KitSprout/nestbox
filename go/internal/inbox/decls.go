@@ -363,7 +363,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "List the inbox's unhandled messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text."},
 		decl.Op{Name: OpRead, Kind: decl.Query, Args: IDArgs{}, Reply: Row{},
 			Doc: "Give one message in full; a session that reads an unread message marks it read, a terminal changes nothing."},
-		decl.Op{Name: OpMark, Kind: decl.Query, Args: MarkArgs{}, Reply: MarkReply{},
+		decl.Op{Name: OpMark, Kind: decl.Action, AnyCommand: true, Args: MarkArgs{}, Reply: MarkReply{},
 			Doc: "Mark a message done, skipped or unread."},
 		decl.Op{Name: OpClaim, Kind: decl.Action, Args: IDArgs{}, Reply: Row{},
 			Doc: "Claim a message for the calling session, which handles it; it returns to unread if the session ends unfinished."},
@@ -390,7 +390,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Description: "List the inbox's unhandled messages for this folder, or another folder's, with their ids, senders and first words."},
 		decl.Tool{Name: OpRead, Op: OpRead, Command: "inbox read", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
 			Description: "Read one inbox message in full by its id; an unread one becomes read by this session."},
-		decl.Tool{Name: OpClaim, Op: OpClaim, Render: form.RenderRead, Alone: "a session takes a message, a terminal does not", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
+		decl.Tool{Name: OpClaim, Op: OpClaim, ServiceOnly: true, Render: form.RenderRead, Alone: "a session takes a message, a terminal does not", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
 			Description: "Claim an inbox message so this session handles it; mark it done or skipped when finished."},
 		decl.Tool{Name: OpMark, Op: OpMark, Command: "inbox mark", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"state":{"type":"string","enum":["done","skipped","unread"]}},"required":["id","state"]}`),
@@ -398,9 +398,9 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Tool{Name: OpReassign, Op: OpReassign, Alone: "messages are handed over by the session that has them", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"to":{"type":"string","description":"A folder's short name or a session's address or id."}},"required":["id","to"]}`),
 			Description: "Hand an inbox message over to another folder or session."},
-		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, Alone: "a session asks for its own messages", Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
+		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
 			Description: "Subscribe this session to inbox messages or events, beside its folder's subscription, when the user asks."},
-		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, Alone: "a session asks for its own messages", Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
+		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
 			Description: "Remove items of this session's own inbox subscription, or all of them without items."},
 	)
 	d.Command(
@@ -452,7 +452,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Line: "nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y unread", Doc: "Put a message back to be handled again."},
 			},
 			Details:  "A message that has expired cannot be marked, only deleted.",
-			Synopsis: "nestbox inbox mark <id> <state>", Kind: decl.CommandQuery, Op: OpMark, Group: "inbox", Render: renderMark,
+			Synopsis: "nestbox inbox mark <id> <state>", Kind: decl.CommandAction, Op: OpMark, Group: "inbox", Render: renderMark,
 			Help: "Mark a message done, skipped or unread."},
 		decl.Command{Name: "inbox delete", Brief: "delete a message",
 			Examples: []decl.Example{

@@ -294,7 +294,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 	for _, d := range decls {
 		for _, c := range d.Commands() {
 			op, ok := ops[c.Op]
-			if !ok || decl.MayCall(decl.Other, op.Kind, false) {
+			if !ok || decl.MayCall(decl.Other, op.Kind, false) || decl.MayCallAsCommand(decl.Other, op) {
 				continue
 			}
 			w, ok := want[c.Name]

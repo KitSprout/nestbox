@@ -5,18 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
-	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 )
-
-// extensionsRecheck is how often the tool process looks whether the
-// installed extensions, and so its tools, have changed.
-const extensionsRecheck = 5 * time.Second
 
 // Reason codes of an extension's tool call, for the trace.
 const (
@@ -39,93 +33,6 @@ func (s *server) installed() []*extension.Installed {
 	host := manifest.ThisHost(s.env.Version)
 	host.LookPath = func(name string) (string, error) { return name, nil }
 	return extension.List(s.env.Layout, host)
-}
-
-// sendTool is the tool that sends a message, whose description names the
-// extensions that take messages.
-const sendTool = "inbox_send"
-
-// receivers is what the send tool's description says of the extensions that
-// take messages; "" when none does.
-func receivers(list []*extension.Installed) string {
-	var out []string
-	for _, x := range list {
-		if x.Manifest == nil || !manifest.Takes(x.Record.Sending().Subscribe, manifest.TakesMessage) || x.Record.Sending().Inbox != nil {
-			continue // an inbox extension is written to as person:<name>
-		}
-		if from := x.Record.Sending().From; from.All || len(from.Folders) > 0 {
-			out = append(out, fmt.Sprintf("%s (%s)", extension.Address(x.Name), x.Manifest.Brief))
-		}
-	}
-	var people []string
-	for _, x := range list {
-		if x.Manifest != nil && x.Manifest.Inbox.Carries(manifest.KindPerson) && x.Record.Sending().Inbox != nil {
-			people = append(people, x.Name)
-		}
-	}
-	said := ""
-	if len(out) > 0 {
-		said = " Extensions that take messages, as to: " + strings.Join(out, "; ") + "."
-	}
-	if len(people) > 0 {
-		said += " People elsewhere, through the inbox extension " + strings.Join(people, " or ") + ", as to: person:<name>, " +
-			"or person:<name>/<folder> for one of their folders; inbox_targets lists them."
-	}
-	return said
-}
-
-// list is the tools as tools/list shows them now, and its form to compare
-// with the next.
-func (s *server) list() ([]listed, string) {
-	var ext []extension.Tool
-	list := s.installed()
-	for _, x := range list {
-		ext = append(ext, x.Tools()...)
-	}
-	to := receivers(list)
-	b, _ := json.Marshal(ext)
-	out := slices.Clone(s.tools)
-	for i := range out {
-		if out[i].Name == sendTool {
-			out[i].Description += to
-		}
-	}
-	for _, t := range ext {
-		out = append(out, listed{Name: t.Name, Description: t.Description, InputSchema: t.Schema})
-	}
-	return out, string(b) + to
-}
-
-// watch tells Claude Code when the extensions' tools change, so that an open
-// session takes up an extension that was added and loses one that was removed.
-// It closes looked once it knows the tools it compares with: one added after
-// the session asked for its first list and before that would never be told.
-func (s *server) watch(ctx context.Context, looked chan<- struct{}) {
-	defer func() { // a panic here would end the whole server
-		if r := recover(); r != nil {
-			fmt.Fprintf(s.errw, "nestbox mcp: internal error: %v\n", r)
-		}
-	}()
-	last := func() string {
-		defer close(looked)
-		_, now := s.list()
-		return now
-	}()
-	t := s.env.Clock.NewTicker(extensionsRecheck)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C():
-			if _, now := s.list(); now != last {
-				last = now
-				s.outMu.Lock()
-				_, _ = s.env.Stdout.Write([]byte(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}` + "\n"))
-				s.outMu.Unlock()
-			}
-		}
-	}
 }
 
 // begin gives an extension's call a context of its own, which ends when

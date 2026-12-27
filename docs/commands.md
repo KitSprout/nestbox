@@ -820,7 +820,7 @@ Mark a message done, skipped or unread.
 
 A message that has expired cannot be marked, only deleted.
 
-Kind: query.
+Kind: action.
 
 ```console
 # Close a message you have dealt with yourself.

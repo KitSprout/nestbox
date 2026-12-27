@@ -1,0 +1,39 @@
+package extension
+
+import (
+	"strings"
+	"testing"
+
+	"nestbox/internal/manifest"
+)
+
+func TestTheSendToolNamesTheExtensionsThatTakeMessages(t *testing.T) {
+	x := func(name string, from Allowed, kinds ...string) *Installed {
+		s := &Sending{From: from}
+		for _, k := range kinds {
+			s.Subscribe = append(s.Subscribe, manifest.Take{Kind: k})
+		}
+		return &Installed{Name: name, Manifest: &manifest.Manifest{Brief: "does " + name}, Record: Record{Messages: s}}
+	}
+	all := Allowed{All: true}
+	list := []*Installed{x("ci", all, manifest.TakesMessage), x("asks", all, manifest.TakesReply),
+		x("closed", Allowed{}, manifest.TakesMessage), x("chat", Allowed{Folders: []string{"web"}}, manifest.TakesMessage),
+		{Name: "broken"}}
+	if got := receivers(list, "web"); got != " Extensions that take messages, as to: extension:ci (does ci); extension:chat (does chat)." {
+		t.Errorf("receivers: %q", got)
+	}
+	if got := receivers(list, "docs"); got != " Extensions that take messages, as to: extension:ci (does ci)." {
+		t.Errorf("receivers from another folder: %q", got)
+	}
+	if got := receivers(list[1:3], "web"); got != "" || strings.Contains(receivers(list, "web"), "person:") {
+		t.Errorf("none: %q", got)
+	}
+	// An inbox extension adds people, and names itself.
+	relay := x("relay", all, manifest.TakesMessage, manifest.TakesReply)
+	relay.Manifest.Inbox = &manifest.Inbox{Kinds: []string{manifest.KindPerson}}
+	relay.Record.Messages.Inbox = relay.Manifest.Inbox
+	if got := receivers([]*Installed{relay}, "web"); !strings.Contains(got, "through the inbox extension relay, as to: person:<name>") ||
+		!strings.Contains(got, "inbox_targets") || strings.Contains(got, "extension:relay") {
+		t.Errorf("people: %q", got)
+	}
+}

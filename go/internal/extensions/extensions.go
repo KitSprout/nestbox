@@ -27,6 +27,8 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
 	d.Op(decl.Op{Name: extension.OpCaller, Kind: decl.ToolCall, Args: extension.CallerArgs{}, Reply: extension.CallerReply{},
 		Doc: "Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action."},
+		decl.Op{Name: extension.OpToolsList, Kind: decl.ToolCall, Args: extension.ToolsListArgs{}, Reply: extension.ToolsListReply{},
+			Doc: "Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another."},
 		decl.Op{Name: extension.OpServiceStop, Kind: decl.Action, Args: extension.ServiceArgs{}, Reply: struct{}{},
 			Doc: "Stop an extension's background service and answer once it has ended, before an update copies or swaps its data; the update's end starts it again."},
 		decl.Op{Name: extension.OpServiceLines, Kind: decl.Query, Args: extension.ServiceArgs{}, Reply: extension.ServiceLines{},
@@ -135,14 +137,15 @@ func (*Module) Declare(d *decl.Decl) {
 // extensions' background services under the keeper.
 func (*Module) Start(c core.Core) error {
 	newServices(c)
+	newToolLists(c)
 	c.Handle(extension.OpCaller, func(call *core.Call) {
 		var a extension.CallerArgs
 		if err := call.Args(&a); err != nil {
 			call.FailErr(err)
 			return
 		}
-		r := extension.CallerReply{Folder: call.Caller.Folder,
-			Allowed: extension.AllowedFor(c.Layout(), a.Extension, a.Command).In(call.Caller.Folder)}
+		folder, _ := call.Place()
+		r := extension.CallerReply{Folder: folder, Allowed: extension.AllowedFor(c.Layout(), a.Extension, a.Command).In(folder)}
 		_ = c.Tx(func(tx *store.Tx) error {
 			r.Session = core.SessionAddresses(c, tx)[call.Caller.Session]
 			return nil

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -112,37 +114,87 @@ func toolLayout(t *testing.T) layout.Layout {
 	return layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 }
 
-func TestAnExtensionsCommandsAreToolsOfAnOpenSession(t *testing.T) {
+// The warden holds the request for the list open and answers it once the list is
+// another; the session is told then, and never asks at intervals.
+func TestAnOpenSessionFollowsTheListTheWardenGives(t *testing.T) {
 	lay := toolLayout(t)
 	clk := clocktest.New(t0)
+	next := make(chan extension.ToolsListReply, 1)
+	give := func(mark string, names ...string) {
+		r := extension.ToolsListReply{Mark: mark}
+		for _, n := range names {
+			r.Tools = append(r.Tools, decl.ListedTool{Name: n, InputSchema: json.RawMessage(`{}`)})
+		}
+		next <- r
+	}
+	asked := make(chan string, 4)
+	ln := listWarden(t, lay, func(mark string) extension.ToolsListReply { asked <- mark; return <-next })
+	give("m1", "status_show", "ext_demo_list")
 	k := startTalk(t, lay, clk)
 	k.say(listLine)
-	if names := toolNames(t, k.hear()); len(names) != 0 {
-		t.Errorf("tools before: %v", names)
+	if names := strings.Join(toolNames(t, k.hear()), " "); names != "status_show ext_demo_list" {
+		t.Errorf("the first list: %s", names)
 	}
-	addDemo(t, lay)
-	clk.BlockUntil(1) // the watch's ticker
-	clk.Advance(extensionsRecheck)
+	if first, second := <-asked, <-asked; first != "" || second != "m1" {
+		t.Errorf("asked with the marks %q, %q", first, second)
+	}
+	give("m2", "status_show")
 	if m := k.hear(); m["method"] != "notifications/tools/list_changed" {
-		t.Fatalf("after the add: %v", m)
+		t.Fatalf("after the change: %v", m)
 	}
 	k.say(listLine)
-	m := k.hear()
-	if names := strings.Join(toolNames(t, m), " "); names != "ext_demo_list ext_demo_issue_add ext_demo_hang" {
-		t.Errorf("tools after: %s", names)
+	if names := strings.Join(toolNames(t, k.hear()), " "); names != "status_show" {
+		t.Errorf("the list after the change: %s", names)
 	}
-	b, _ := json.Marshal(m["result"].(map[string]any)["tools"].([]any)[1])
-	if want := `{"description":"Add one (demo: show things). Adds it.","inputSchema":{"properties":{"n":{"description":"how many","type":"number"},` +
-		`"words":{"description":"text","items":{"type":"string"},"type":"array"}},"required":["n"],"type":"object"},"name":"ext_demo_issue_add"}`; string(b) != want {
-		t.Errorf("the tool is\n%s\nwant\n%s", b, want)
+	if mark := <-asked; mark != "m2" {
+		t.Errorf("asked with the mark %q", mark)
 	}
-	if err := extension.Remove(lay, "demo"); err != nil {
+	// While the warden is away the last list stands, and it is asked again with
+	// its mark, so that nothing is told where nothing changed.
+	ln.Close()
+	give("m2")
+	clk.BlockUntil(1)
+	k.say(listLine)
+	if names := strings.Join(toolNames(t, k.hear()), " "); names != "status_show" {
+		t.Errorf("the list without a warden: %s", names)
+	}
+}
+
+// listWarden answers the requests for the list of tools alone.
+func listWarden(t *testing.T, lay layout.Layout, list func(mark string) extension.ToolsListReply) net.Listener {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(lay.Socket()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	clk.Advance(extensionsRecheck)
-	if m := k.hear(); m["method"] != "notifications/tools/list_changed" {
-		t.Fatalf("after the removal: %v", m)
+	ln, err := net.Listen("unix", lay.Socket())
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				var req api.Request
+				var a extension.ToolsListArgs
+				if api.ReadMessage(c, &req) != nil || req.Op != extension.OpToolsList || json.Unmarshal(req.Args, &a) != nil {
+					return
+				}
+				r, _ := api.Reply(list(a.Mark))
+				_ = api.WriteMessage(c, r)
+			}()
+		}
+	}()
+	return ln
+}
+
+func TestAToolOfAnExtensionThatWasRemovedSaysSo(t *testing.T) {
+	lay := toolLayout(t)
+	k := startTalk(t, lay, clocktest.New(t0))
 	if text, isError := k.call("ext_demo_list", `{}`); !isError || !strings.Contains(text, "was removed or changed") {
 		t.Errorf("a removed tool: %s", text)
 	}
@@ -256,33 +308,5 @@ func TestAServerEndedByASignalEndsTheProgramsItRuns(t *testing.T) {
 	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Errorf("the program %d still runs after the server ended: %v", pid, err)
 		_ = syscall.Kill(pid, syscall.SIGKILL)
-	}
-}
-
-func TestTheSendToolNamesTheExtensionsThatTakeMessages(t *testing.T) {
-	x := func(name string, from extension.Allowed, kinds ...string) *extension.Installed {
-		s := &extension.Sending{From: from}
-		for _, k := range kinds {
-			s.Subscribe = append(s.Subscribe, manifest.Take{Kind: k})
-		}
-		return &extension.Installed{Name: name, Manifest: &manifest.Manifest{Brief: "does " + name}, Record: extension.Record{Messages: s}}
-	}
-	all := extension.Allowed{All: true}
-	list := []*extension.Installed{x("ci", all, manifest.TakesMessage), x("asks", all, manifest.TakesReply),
-		x("closed", extension.Allowed{}, manifest.TakesMessage), x("chat", extension.Allowed{Folders: []string{"web"}}, manifest.TakesMessage),
-		{Name: "broken"}}
-	if got := receivers(list); got != " Extensions that take messages, as to: extension:ci (does ci); extension:chat (does chat)." {
-		t.Errorf("receivers: %q", got)
-	}
-	if got := receivers(list[1:3]); got != "" || strings.Contains(receivers(list), "person:") {
-		t.Errorf("none: %q", got)
-	}
-	// An inbox extension adds people, and names itself.
-	relay := x("relay", all, manifest.TakesMessage, manifest.TakesReply)
-	relay.Manifest.Inbox = &manifest.Inbox{Kinds: []string{manifest.KindPerson}}
-	relay.Record.Messages.Inbox = relay.Manifest.Inbox
-	if got := receivers([]*extension.Installed{relay}); !strings.Contains(got, "through the inbox extension relay, as to: person:<name>") ||
-		!strings.Contains(got, "inbox_targets") || strings.Contains(got, "extension:relay") {
-		t.Errorf("people: %q", got)
 	}
 }

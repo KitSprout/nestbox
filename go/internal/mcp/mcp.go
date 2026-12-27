@@ -1,8 +1,8 @@
 // Package mcp is `nestbox mcp`, the tool process Claude Code starts under a
 // service's session: a JSON-RPC 2.0 server on standard input and output,
-// written by hand. It lists the session tools from the declarations
-// compiled into the executable, by the session's role, and relays each
-// call to the warden on the local socket.
+// written by hand. It lists the session tools the warden gives it, or while
+// there is none those of the declarations compiled into the executable, by the
+// session's role, and relays each call to the warden on the local socket.
 //
 // Claude Code does not retry a tool process that failed for 15 minutes, in
 // any session of the same configuration folder, so this process never
@@ -35,7 +35,7 @@ import (
 type Env struct {
 	Decls   []*decl.Decl // every declaration of the program
 	Layout  layout.Layout
-	Role    string // NESTBOX_ROLE: RoleEntry or RoleFolder
+	Role    string // NESTBOX_ROLE: RoleEntry, RoleFolder, or RoleHand where it is not set
 	Version string // nestbox's version, for the handshake
 	Clock   clock.Clock
 	Stdin   io.Reader
@@ -91,13 +91,18 @@ func Run(ctx context.Context, env Env) (code int) {
 		}
 		code = 0
 	}()
-	s := &server{env: env, errw: errw, relay: relay{lay: env.Layout, clk: env.Clock}, tools: toolsFor(env.Decls, env.Role),
+	s := &server{env: env, errw: errw, relay: relay{lay: env.Layout, clk: env.Clock}, tools: decl.ToolsAt(env.Decls, placeOf(env.Role)),
 		running: map[string]context.CancelFunc{}}
 	watching, stop := context.WithCancel(ctx)
 	defer stop()
-	looked := make(chan struct{})
-	go s.watch(watching, looked)
-	<-looked
+	first := make(chan struct{})
+	go s.follow(watching, first)
+	t := env.Clock.NewTimer(firstListWait)
+	select {
+	case <-first:
+	case <-t.C():
+	}
+	t.Stop()
 
 	lines := make(chan []byte)
 	ended := make(chan struct{})
@@ -134,7 +139,9 @@ type server struct {
 	env   Env
 	errw  io.Writer
 	relay relay
-	tools []listed
+
+	toolsMu sync.Mutex
+	tools   []decl.ListedTool // the warden's last list, before the first the declarations'
 
 	outMu sync.Mutex // replies go out one at a time
 	wg    sync.WaitGroup
@@ -265,7 +272,9 @@ func (s *server) handle(ctx context.Context, line []byte) {
 	case "ping":
 		s.reply(m.ID, struct{}{})
 	case "tools/list":
-		tools, _ := s.list()
+		s.toolsMu.Lock()
+		tools := s.tools
+		s.toolsMu.Unlock()
 		s.reply(m.ID, map[string]any{"tools": tools})
 	case "tools/call":
 		s.wg.Add(1)

@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 )
 
@@ -116,7 +117,7 @@ func fakeWarden(t *testing.T, lay layout.Layout, reply func(api.Request) (api.Re
 			go func() {
 				defer c.Close()
 				var req api.Request
-				if api.ReadMessage(c, &req) != nil {
+				if api.ReadMessage(c, &req) != nil || req.Op == extension.OpToolsList {
 					return
 				}
 				mu.Lock()
@@ -184,10 +185,9 @@ func TestTheEntryListsEveryToolAndAFolderNotTheEntryOnesOrTheChangeOnes(t *testi
 	if strings.Join(entry, ",") != "get_it,restart_it,set_it,peek_entry,read_secret" {
 		t.Errorf("entry: %v", entry)
 	}
-	for _, role := range []string{RoleFolder, "", "other"} {
-		folder := toolNames(t, runMCP(t, lay, role, listLine).byID(t, 2))
-		if strings.Join(folder, ",") != "get_it,restart_it,read_secret" {
-			t.Errorf("role %q: %v", role, folder)
+	for role, want := range map[string]string{RoleFolder: "get_it,restart_it,read_secret", RoleHand: "get_it,read_secret"} {
+		if got := toolNames(t, runMCP(t, lay, role, listLine).byID(t, 2)); strings.Join(got, ",") != want {
+			t.Errorf("role %q: %v", role, got)
 		}
 	}
 }

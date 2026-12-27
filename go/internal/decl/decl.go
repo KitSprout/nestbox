@@ -199,8 +199,11 @@ type Tool struct {
 	Before    string
 	Schema    json.RawMessage
 	Confirm   ToolConfirm
-	EntryOnly bool   // listed only in the entry's sessions
-	Group     string // the commands' group it is listed under in the documents
+	EntryOnly bool // listed only in the entry's sessions
+	// ServiceOnly says it needs a session of a service: what it does stays with the
+	// session, and nestbox brings nothing into one opened by hand.
+	ServiceOnly bool
+	Group       string // the commands' group it is listed under in the documents
 
 	// Kinds is, for a tool whose content parameter depends on its kind
 	// parameter, each kind with the fields of content it takes.
