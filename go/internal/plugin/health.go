@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -423,7 +424,7 @@ func (m *Module) scanLogs(folder string) {
 // scanDir scans every session debug log of a folder (debug-*.log beside
 // the service's own) from where the last scan stopped.
 func scanDir(_ context.Context, in scanIn) (scanOut, error) {
-	files, err := fsx.Match(in.dir, "debug-*.log")
+	files, err := fsx.Match(in.dir, claudetext.SessionLogName("*"))
 	if err != nil {
 		return scanOut{}, err
 	}

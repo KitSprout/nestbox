@@ -1,4 +1,4 @@
-package online
+package claudetext
 
 import (
 	"regexp"
@@ -203,6 +203,13 @@ const (
 	NeedLoginPolicy = "login_policy"
 )
 
+// phraseUntrusted is how Claude Code says that the trust in a folder was not
+// accepted; running claude there once asks for it.
+const phraseUntrusted = "Workspace not trusted"
+
+// SaysUntrusted tells whether the text of an error says so.
+func SaysUntrusted(text string) bool { return strings.Contains(text, phraseUntrusted) }
+
 // reasonPhrases are the texts `claude remote-control` prints for each reason,
 // from the official remote-control and errors pages (troubleshooting
 // entries, saved 2026-11-16) and the T24 test. The first match on a line
@@ -211,7 +218,7 @@ const (
 // The phrases are Claude Code's words, kept exactly as it prints them: where
 // it says machine or server, nestbox's own words (host, service) do not apply.
 var reasonPhrases = []struct{ phrase, reason string }{
-	{"Workspace not trusted", NeedTrust},
+	{phraseUntrusted, NeedTrust},
 	{`"Enable Remote Control?" got no answer`, NeedConsent},
 	{"Enable Remote Control? (y/n)", NeedConsent},
 	{`Remote Control did not start: "`, NeedQuestion},
@@ -239,15 +246,15 @@ var reasonPhrases = []struct{ phrase, reason string }{
 // about a minute, exit 69.
 const phraseServed = "This folder is already served by "
 
-// servedLine is the line by which Claude Code refused a run that has not
+// ServedLine is the line by which Claude Code refused a run that has not
 // registered, as the folder is held as served; "" when it did not.
-func servedLine(output []byte) string {
-	if connectedOnce(output) {
+func ServedLine(output []byte) string {
+	if ConnectedOnce(output) {
 		return ""
 	}
 	for _, l := range strings.Split(string(StripANSI(output)), "\n") {
 		if strings.Contains(l, phraseServed) {
-			return lastLine([]byte(l))
+			return LastLine([]byte(l))
 		}
 	}
 	return ""
@@ -271,7 +278,7 @@ func reasonOf(line string) string {
 // a captured run went to the output only), so the match stays
 // this narrow.
 func reasonOfMessage(msg string) string {
-	msg = strings.TrimPrefix(msg, "Error: ")
+	msg = strings.TrimPrefix(msg, ErrorLead)
 	for _, p := range reasonPhrases {
 		if strings.HasPrefix(msg, p.phrase) {
 			return p.reason
@@ -297,4 +304,32 @@ func DetectReason(output []byte) string {
 		}
 	}
 	return reason
+}
+
+// outputLineMax bounds the line of a service's output an event quotes.
+const outputLineMax = 300
+
+// LastLine is the last line of a run's output that holds text, without
+// terminal codes, as an event quotes it; "" when none.
+func LastLine(output []byte) string {
+	lines := strings.Split(string(StripANSI(output)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.Join(strings.Fields(lines[i]), " "); l != "" {
+			if r := []rune(l); len(r) > outputLineMax {
+				l = string(r[:outputLineMax-1]) + "…"
+			}
+			return l
+		}
+	}
+	return ""
+}
+
+// ConnectedOnce reports whether the run printed a connected status line.
+func ConnectedOnce(output []byte) bool {
+	for _, l := range StatusLines(output) {
+		if l.Kind == KindConnected {
+			return true
+		}
+	}
+	return false
 }

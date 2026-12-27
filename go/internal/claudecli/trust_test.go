@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 )
@@ -14,14 +15,14 @@ import (
 func TestWhereAFoldersTrustIsRecordedIsAskedOfClaudeCode(t *testing.T) {
 	for name, c := range map[string]struct {
 		printed string
-		want    Trust
+		want    claudetext.Trust
 		fails   bool
 	}{
-		"in a repository":      {`{"trusted":false,"directory":"/s/web/docs","root":"/s/web","may_renew_sign_in":true}`, Trust{Root: "/s/web"}, false},
-		"outside a repository": {`{"trusted":true,"directory":"/s/plain"}`, Trust{Trusted: true, Root: "/s/plain"}, false},
-		"another form":         {`{"state":"trusted"}`, Trust{}, true},
-		"no JSON":              {"Trusted.", Trust{}, true},
-		"no such command":      {"", Trust{}, true},
+		"in a repository":      {`{"trusted":false,"directory":"/s/web/docs","root":"/s/web","may_renew_sign_in":true}`, claudetext.Trust{Root: "/s/web"}, false},
+		"outside a repository": {`{"trusted":true,"directory":"/s/plain"}`, claudetext.Trust{Trusted: true, Root: "/s/plain"}, false},
+		"another form":         {`{"state":"trusted"}`, claudetext.Trust{}, true},
+		"no JSON":              {"Trusted.", claudetext.Trust{}, true},
+		"no such command":      {"", claudetext.Trust{}, true},
 	} {
 		got, err := newTestCLI(t, fakeControl{Trust: c.printed}).WorkspaceTrust(context.Background(), t.TempDir())
 		if got != c.want || (err != nil) != c.fails {
