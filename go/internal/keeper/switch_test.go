@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -276,6 +277,52 @@ func TestNothingElseBeginsDuringASwitch(t *testing.T) {
 			t.Errorf("%s during a switch: %+v", typ, r)
 		}
 	}
+}
+
+// A service that ends while the warden ends for the switch, or before the new
+// version's warden has said its hello, is told to the next one that does: the
+// one that is there may never hear of it.
+func TestTheEndOfAServiceIsKeptForTheNextWarden(t *testing.T) {
+	t.Parallel()
+	t.Run("while the warden ends", func(t *testing.T) {
+		t.Parallel()
+		l := switchHost(t)
+		h, execs := switchKeeper(t, l, harnessVersion, "", func(c *Config) {
+			c.WardenEnv = append(c.WardenEnv, "NESTBOX_HELPER_IGNORE_TERM=1") // it is still there when the service ends
+		})
+		h.hello()
+		end := filepath.Join(l.Home, "end")
+		h.startAll("1", shSpec("a", idleTrap+"while [ ! -e "+end+" ]; do sleep 0.02; done; rm "+end+"; exit 3"))
+		h.mustSwitch(aSwitch(nil))
+		if err := putFile(end, ""); err != nil {
+			t.Fatal(err)
+		}
+		waitStateFile(t, l, "the end of the service", func(st State) bool {
+			return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "a exit 3"
+		})
+		h.clk.Advance(ipc.StopGrace) // the warden is killed
+		if c := h.waitExec(execs, l.NestboxExe(switchTo)); len(c.state.PendingRecords) != 1 {
+			t.Errorf("at the hand-over: %+v", c.state.PendingRecords)
+		}
+	})
+	t.Run("before the new one's hello", func(t *testing.T) {
+		t.Parallel()
+		l := switchHost(t)
+		writeJournal(t, l, aSwitch(handedOver))
+		k, _ := quietKeeper(l)
+		k.cfg.Version = switchTo
+		k.sw.now = k.newSwitching(aSwitch(func(j *switchlog.Journal) { j.Stage = switchlog.StageStart }))
+		here, there := net.Pipe()
+		defer there.Close()
+		defer here.Close()
+		k.conn = here
+		if k.wardenListens() {
+			t.Error("a warden that has not said its hello is told of the services")
+		}
+		if k.sw.now.hello = true; !k.wardenListens() {
+			t.Error("after its hello it is not")
+		}
+	})
 }
 
 // What follows a failure once the services have stopped. Where a set was put

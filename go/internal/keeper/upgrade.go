@@ -542,10 +542,11 @@ func (k *keeper) trialUnproven() bool {
 }
 
 // wardenListens says whether service states go to the warden: not while the
-// old warden ends for an upgrade or the new one is unproven, when the keeper
-// notes a service's end for whichever warden says hello next.
+// old warden ends for an upgrade or a switch or the new one is unproven, when
+// the keeper notes a service's end for whichever warden says hello next.
 func (k *keeper) wardenListens() bool {
-	return k.conn != nil && (k.trial() == nil || k.up.proven)
+	ending := k.sw.now != nil && k.sw.now.next != nil
+	return k.conn != nil && !ending && !k.switchUnproven() && (k.trial() == nil || k.up.proven)
 }
 
 // trialHello decides what a hello means during a trial: a hello of the trial's
