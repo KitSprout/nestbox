@@ -255,22 +255,24 @@ func TestAnOpenEventOfTheHostsFormerNameIsClosedWhenItsCauseClears(t *testing.T)
 		d.Key(settings.String("host_name", name, decl.Host, settings.Doc("The host's name.")))
 		d.Code(code)
 	}, start: func(c core.Core) error {
-		if cleared {
-			c.Resolve(code, "", "")
-		} else {
-			c.Emit(code, events.Occurrence{What: "It waits.", ToDo: "Do it."})
+		for _, key := range []string{"", c.Host()} { // some name the host itself as their matter
+			if cleared {
+				c.Resolve(code, "", key)
+			} else {
+				c.Emit(code, events.Occurrence{Key: key, What: "It waits.", ToDo: "Do it."})
+			}
 		}
 		return nil
 	}}
 	h := coretest.New(t, coretest.Options{}, m)
 	name = "studio"
 	h.Restart()
-	if ev := h.EventsOf("host_waits"); len(ev) != 1 || ev[0].Host != "studio" || ev[0].State != events.Open {
+	if ev := h.EventsOf("host_waits"); len(ev) != 2 || ev[0].Host != "studio" || ev[1].Host != "studio" || ev[0].State != events.Open || ev[1].State != events.Open {
 		t.Fatalf("after the new name: %+v", ev)
 	}
 	name, cleared = "attic", true
 	h.Restart()
-	if ev := h.EventsOf("host_waits"); len(ev) != 1 || ev[0].State != events.Resolved {
+	if ev := h.EventsOf("host_waits"); len(ev) != 2 || ev[0].State != events.Resolved || ev[1].State != events.Resolved {
 		t.Fatalf("once its cause cleared: %+v", ev)
 	}
 }

@@ -599,7 +599,11 @@ func (s *Store) SetHostTx(ctx context.Context, tx *store.Tx, name string) error 
 		return fmt.Errorf("moving the open events to host %s: %w", name, err)
 	}
 	for _, ev := range evs {
-		key := dedupeKey(ev.Code, name, ev.Folder, ev.Key)
+		content := ev.Key
+		if content == ev.Host { // the matter is the host itself
+			content = name
+		}
+		key := dedupeKey(ev.Code, name, ev.Folder, content)
 		var other int64
 		err := tx.QueryRowContext(ctx, `SELECT id FROM events WHERE dedupe_key = ? AND (state = 'open' OR held = 1)`,
 			key).Scan(&other)
@@ -609,7 +613,7 @@ func (s *Store) SetHostTx(ctx context.Context, tx *store.Tx, name string) error 
 		case err == nil:
 			_, err = tx.ExecContext(ctx, `UPDATE events SET state = 'resolved', ended_at = ? WHERE id = ?`, now, ev.ID)
 		case errors.Is(err, sql.ErrNoRows):
-			_, err = tx.ExecContext(ctx, `UPDATE events SET host = ?, dedupe_key = ? WHERE id = ?`, name, key, ev.ID)
+			_, err = tx.ExecContext(ctx, `UPDATE events SET host = ?, content_key = ?, dedupe_key = ? WHERE id = ?`, name, content, key, ev.ID)
 		}
 		if err != nil {
 			return fmt.Errorf("moving the open events to host %s: %w", name, err)
