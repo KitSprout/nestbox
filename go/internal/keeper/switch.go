@@ -171,7 +171,7 @@ func (k *keeper) takeSwitch(path string) error {
 		return err
 	}
 	if err := switchlog.CheckLock(k.cfg.Layout); err != nil {
-		return logx.Code(err, switchlog.CodeNotRecorded)
+		return err
 	}
 	k.sw.kept = nil
 	k.sw.save.clear()

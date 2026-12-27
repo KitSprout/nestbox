@@ -396,7 +396,7 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeRunning, &switchRuns{now})
 	}
 	if err := switchlog.CheckLock(st.cfg.Layout); err != nil {
-		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeNotRecorded, err)
+		return nil, st.refusal(switchlog.StageCheck, logx.CodeOf(err), err)
 	}
 	st.say(switchlog.StageFetch, st.cfg.Version)
 	now := st.cfg.Clock.Now()

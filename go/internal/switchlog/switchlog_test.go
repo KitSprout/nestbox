@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 )
 
@@ -720,6 +721,34 @@ func TestTheLockIsWaitedFor(t *testing.T) {
 	cancel()
 	if _, err := Lock(ctx, clock.Real(), lay); !errors.Is(err, context.Canceled) {
 		t.Errorf("a wait that was given up gave %v", err)
+	}
+}
+
+// A lock that is held is no reason against a switch; one that can never be taken
+// is, and a full disk, on which its file cannot be made, has a code of its own.
+func TestWhyTheLockCannotBeTaken(t *testing.T) {
+	t.Parallel()
+	lay := newLayout(t)
+	if err := CheckLock(lay); err != nil {
+		t.Error(err)
+	}
+	held, err := Lock(context.Background(), clock.Real(), lay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckLock(lay); err != nil {
+		t.Errorf("held: %v", err)
+	}
+	held()
+	if err := errors.Join(os.Remove(lay.SwitchLock()), os.Mkdir(lay.SwitchLock(), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckLock(lay); logx.CodeOf(err) != CodeNotRecorded || !strings.Contains(err.Error(), lay.SwitchLock()) {
+		t.Errorf("a folder in its place: %v", err)
+	}
+	full := &fs.PathError{Op: "open", Path: lay.SwitchLock(), Err: syscall.ENOSPC}
+	if err := lockRefused(full); logx.CodeOf(err) != CodeNoSpace || !errors.Is(err, syscall.ENOSPC) {
+		t.Errorf("a full disk: %v, %s", err, logx.CodeOf(err))
 	}
 }
 
