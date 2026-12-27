@@ -275,6 +275,9 @@ type host struct {
 	// termDir is the folder a command on a terminal runs in; the home when
 	// empty.
 	termDir string
+	// manager starts the system service again when it ends by itself; nil where
+	// the scenario starts and stops it alone.
+	manager *sysManager
 
 	mu            sync.Mutex
 	systemService *exec.Cmd
@@ -451,6 +454,11 @@ func (m *host) signalSystemService(sig syscall.Signal) error {
 	case <-realClock.NewTimer(patience).C():
 		m.t.Fatalf("the system service process did not exit within %s of %v", patience, sig)
 	}
+	return m.endedWith()
+}
+
+// endedWith is how the system service process exited last.
+func (m *host) endedWith() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.exitErr
