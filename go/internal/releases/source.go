@@ -34,19 +34,31 @@ const (
 const (
 	// downloadSmallTimeout is the limit for a small file: the list, the
 	// sums, the signature.
+	//
+	//nestbox:fixed download_small_timeout
 	downloadSmallTimeout = 60 * time.Second
 	// downloadFirstByte is the executable's limit until its answer starts.
+	//
+	//nestbox:fixed download_first_byte
 	downloadFirstByte = 60 * time.Second
 	// downloadStall abandons an executable that receives no data this long.
+	//
+	//nestbox:fixed download_stall
 	downloadStall = 2 * time.Minute
 	// downloadRedirectsMax is the most redirects a download follows.
+	//
+	//nestbox:fixed download_redirects_max
 	downloadRedirectsMax = 10
 )
 
-// The size caps of what the site serves.
+// The size caps of what the site serves: the list, the sums, release.json, the
+// signature and the executable.
+//
+//nestbox:fixed release_size_caps
 const (
 	capList       = 4 << 20
 	capSums       = 64 << 10
+	capInfo       = 64 << 10
 	capSig        = 4 << 10
 	capExecutable = 256 << 20
 )

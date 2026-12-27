@@ -18,9 +18,10 @@ import (
 // constant, well formed and declared once in the program; each member must be
 // given to its declaration, and used outside the tests where its kind has a use;
 // tools and commands must call declared operations; every table a migration
-// creates must be declared by the same package and the other way round. It also
-// holds the core's contributors against their table (contributors.go). What it
-// cannot see is listed in the README.
+// creates must be declared by the same package and the other way round. The
+// fixed values are marked at their constants (fixed.go). It also holds the core's
+// contributors against their table (contributors.go). What it cannot see is
+// listed in the README.
 
 var (
 	keyNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
@@ -52,6 +53,11 @@ type definition struct {
 	reserved         bool
 	shared           bool
 	op               string // the operation a tool or command calls
+
+	// Of a fixed value: the constants or the variable that hold it, as
+	// "pkgpath.name", and what it is, in words.
+	holds []string
+	value string
 }
 
 type defScan struct {
@@ -62,6 +68,8 @@ type defScan struct {
 	used     map[string]bool        // key and code variables read or emitted, as "pkgpath.name"
 	given    map[string]bool        // what was given to a declaration: a variable or function as "pkgpath.name", a value by its position
 	problems map[string]bool
+	consts   map[string]constantAt // the package-level constants, by "pkgpath.name"
+	uses     map[string]bool       // the package-level constants and variables used outside the tests, the same way
 
 	// What one platform's files hold; it is noted anew for each.
 	calls    map[string][]callIn        // the calls of the program's functions, by the function
@@ -89,8 +97,29 @@ func stepDefinitions(e *env, r *report) {
 
 // checkDefinitions returns the problems, sorted, and a line of counts.
 func checkDefinitions(e *env, tm *typedModule) ([]string, string) {
+	s := scanDefinitions(e, tm)
+	s.judge()
+	s.judgeFixed(defaultTwice, !e.partial)
+	var out []string
+	for p := range s.problems {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	n := map[*registry]int{}
+	for _, d := range s.defs {
+		n[d.registry]++
+	}
+	var counts []string
+	for _, r := range registries {
+		counts = append(counts, fmt.Sprintf("%d %s", n[r], r.many))
+	}
+	return out, strings.Join(counts, ", ") + " declared"
+}
+
+// scanDefinitions reads what the program declares and uses.
+func scanDefinitions(e *env, tm *typedModule) *defScan {
 	s := &defScan{module: tm.module, defs: map[string]*definition{}, created: map[string][]string{}, used: map[string]bool{},
-		given: map[string]bool{}, problems: map[string]bool{}}
+		given: map[string]bool{}, problems: map[string]bool{}, consts: map[string]constantAt{}, uses: map[string]bool{}}
 	s.paths.settings = tm.module + "/internal/settings"
 	s.paths.events = tm.module + "/internal/events"
 	s.paths.decl = tm.module + "/internal/decl"
@@ -106,25 +135,12 @@ func checkDefinitions(e *env, tm *typedModule) ([]string, string) {
 		for _, p := range run {
 			for _, f := range p.files {
 				s.scanFile(e, tm, p, f)
+				s.fixed(e, tm, p, f)
 			}
 		}
 		s.handOn()
 	}
-	s.judge()
-	var out []string
-	for p := range s.problems {
-		out = append(out, p)
-	}
-	sort.Strings(out)
-	n := map[*registry]int{}
-	for _, d := range s.defs {
-		n[d.registry]++
-	}
-	var counts []string
-	for _, r := range registries {
-		counts = append(counts, fmt.Sprintf("%d %s", n[r], r.many))
-	}
-	return out, strings.Join(counts, ", ") + " declared"
+	return s
 }
 
 func (s *defScan) bad(format string, a ...any) { s.problems[fmt.Sprintf(format, a...)] = true }
@@ -573,12 +589,16 @@ func (s *defScan) judgeOne(d *definition, ops map[string]bool, used bool) {
 		s.bad("%s: %s %q is not %s", d.where, d.kind, d.name, d.nameIs)
 	}
 	if d.doc && !d.hasDoc {
-		s.bad("%s: %s %q has no Doc text", d.where, d.kind, d.name)
+		text := "Doc text"
+		if d.give == "" {
+			text = "comment that says what it is"
+		}
+		s.bad("%s: %s %q has no %s", d.where, d.kind, d.name, text)
 	}
 	if d.reserved && !reservedAllowed(d.kind, d.name) {
 		s.bad("%s: %s %q is marked reserved; only folder.config_dir, the runs.* keys and rules.schedule may be", d.where, d.kind, d.name)
 	}
-	if !s.given[d.where] && !s.given[d.heldBy] {
+	if d.give != "" && !s.given[d.where] && !s.given[d.heldBy] {
 		s.bad("%s: %s %q is never given to its declaration with Decl.%s, so the program does not know it", d.where, d.kind, d.name, d.give)
 	}
 	if d.unused != "" && !d.reserved && !used {
