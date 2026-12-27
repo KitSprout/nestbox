@@ -490,6 +490,7 @@ func TestTheVersionSwitchedToStartsItsOwnWarden(t *testing.T) {
 			h, _ := switchKeeper(t, l, nil)
 			h.keeperHello()
 			own := resolved(t, l.NestboxExe(oldVersion))
+			h.waitRecord("warden.start", nil) // written after the hello
 			if r := h.findRecords("warden.start", nil); len(r) != 1 || r[0].Attr("exe") != own {
 				t.Fatalf("not its own warden was started; log:\n%s", h.logText())
 			}
