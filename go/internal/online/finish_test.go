@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
@@ -35,7 +36,7 @@ func TestAServiceRestartedOnRequestRegistersAsTheSameComputer(t *testing.T) {
 	f := newFixture(t, nil)
 	log := f.h.Layout.NestDebugLog("a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_1")), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatRegistered+"env_1")), 0o600)
 	f.h.Advance(signalInterval)
 	f.wantState("a", StateOnline, "")
 	pid := f.service("a").PID
@@ -45,7 +46,7 @@ func TestAServiceRestartedOnRequestRegistersAsTheSameComputer(t *testing.T) {
 	if f.service("a").PID == pid {
 		t.Fatal("not restarted")
 	}
-	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_1")), 0o600)
+	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", claudetext.PatRegistered+"env_1")), 0o600)
 	f.h.Advance(signalInterval)
 	f.wantState("a", StateOnline, "")
 	if ev := f.h.EventsOf(codeFolderNewComputer.Name()); len(ev) != 0 || f.m.state("a").newComputer {

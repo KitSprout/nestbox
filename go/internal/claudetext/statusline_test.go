@@ -1,9 +1,10 @@
-package online
+package claudetext
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func readTestdata(t *testing.T, name string) []byte {
@@ -138,5 +139,27 @@ func TestStatusLinesAreListedOldestFirst(t *testing.T) {
 	}
 	if got := StatusLines([]byte("·✔︎· Linked · f2\n·|· Link lost · next try soon\n")); len(got) != 0 {
 		t.Errorf("lines of an unknown format read as %+v", got)
+	}
+}
+
+// How long a Reconnecting line says the service has been disconnected
+// (Claude Code 2.1.345's lines), and lines that say nothing of it.
+func TestTheDisconnectedTimeIsReadFromAReconnectingLine(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		text string
+		want time.Duration
+		ok   bool
+	}{
+		{"Reconnecting · retrying in 36.9s · disconnected 9m 29s", 9*time.Minute + 29*time.Second, true},
+		{"Reconnecting · retrying in 412ms · disconnected 0s", 0, true},
+		{"Reconnecting · retrying in 2.3s · disconnected 1h 2m 3s", time.Hour + 2*time.Minute + 3*time.Second, true},
+		{"Reconnecting · retrying in 2.3s", 0, false},
+		{"Reconnecting · disconnected soon", 0, false},
+	}
+	for _, c := range cases {
+		if d, ok := DisconnectedFor(c.text); ok != c.ok || d != c.want {
+			t.Errorf("%q: %s %v, want %s %v", c.text, d, ok, c.want, c.ok)
+		}
 	}
 }

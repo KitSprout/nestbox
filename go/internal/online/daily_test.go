@@ -11,6 +11,7 @@ import (
 	_ "time/tzdata" // the daylight-saving tests need the zone rules on every host
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -167,7 +168,7 @@ func TestTheRunsClaudeCodeRefusesAfterAPlannedRestartAreNotUnplanned(t *testing.
 	for range 3 {
 		f.h.Keeper.Output("a", alreadyServed, "")
 		f.h.Advance(signalInterval)
-		f.h.Keeper.Exit("a", exitCannotRegister)
+		f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 		f.h.Settle()
 	}
 	f.online("a")
@@ -196,7 +197,7 @@ func TestAHoldForALongNetworkLossCountsAsOfflineWithOnePlannedRestart(t *testing
 		f.h.Advance(time.Minute)
 		if p := f.service("a"); p.State == ipc.StateRunning && i > 9 {
 			runs[p.PID] = true
-			f.h.Keeper.Exit("a", exitCannotRegister)
+			f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 			f.h.Settle()
 			if p := f.service("a"); p.State != ipc.StateHeld {
 				t.Fatalf("not held after a trial: %+v", p)

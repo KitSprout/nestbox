@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"path/filepath"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/fsx"
@@ -48,17 +49,6 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
-
-// remoteControlOffVars are the variables that stop Remote Control, as
-// Claude Code's Remote Control documentation names them. ANTHROPIC_BASE_URL
-// counts only when it names another host than the backend's.
-//
-//nestbox:fixed remote_control_off_vars
-var remoteControlOffVars = []string{
-	"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "DISABLE_GROWTHBOOK",
-	"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
-	"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN",
-}
 
 // Restart reasons the module records.
 const (
@@ -652,7 +642,7 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 				// A run that ended by itself: what a down event quotes.
 				delete(s.logEnded, ended)
 				m.serviceLog(folder, ended, p, text)
-				s.lastOutput, s.outputLogged, s.lastEnd = firstNonEmpty(servedLine(text), lastLine(text)), true, exitReason(p, m.probeState)
+				s.lastOutput, s.outputLogged, s.lastEnd = firstNonEmpty(claudetext.ServedLine(text), claudetext.LastLine(text)), true, exitReason(p, m.probeState)
 			}
 			m.ended(folder, ended, since, p, text)
 			return
@@ -711,19 +701,19 @@ func runOutput(out ipc.Message, pid int) []byte {
 // judgeRunning judges a running service from its output and debug logs.
 func (m *Module) judgeRunning(folder string, output []byte, dbg debugSignals) {
 	s := m.state(folder)
-	line, has := LastStatusLine(output)
+	line, has := claudetext.LastStatusLine(output)
 	in := inputs{Now: m.c.Now(), Started: s.started, Probe: m.probeState, Line: line, HasLine: has,
-		Connected: connectedOnce(output), Debug: dbg, Wait: m.scaled(api.OnlineWait)}
+		Connected: claudetext.ConnectedOnce(output), Debug: dbg, Wait: m.scaled(api.OnlineWait)}
 	j := judge(in)
 	switch {
-	case !j.Registered && servedLine(output) != "":
+	case !j.Registered && claudetext.ServedLine(output) != "":
 		m.noteRefused(s)
 	case j.State == StateDown && j.Reason == reasonNotOnline:
 		s.refused = time.Time{} // a refused run would have ended by now
 	}
 	m.noteHeartbeat(folder, s, dbg)
 	m.noteRunLog(folder, s, dbg)
-	if reason := firstNonEmpty(DetectReason(output), dbg.Reason); reason != "" && !j.Registered {
+	if reason := firstNonEmpty(claudetext.DetectReason(output), dbg.Reason); reason != "" && !j.Registered {
 		if m.cause(folder, s.pid, reason) {
 			return
 		}
@@ -865,13 +855,13 @@ func (m *Module) noteHeartbeat(folder string, s *folderState, dbg debugSignals) 
 // holds the folder (a trust refusal goes to the folder list); exit 69 with
 // the probe failing is the network.
 func (m *Module) ended(folder string, pid int, since time.Time, p ipc.ServiceProc, output []byte) {
-	refused := servedLine(output) != ""
+	refused := claudetext.ServedLine(output) != ""
 	if refused {
 		m.noteRefused(m.state(folder))
 	} else {
 		m.state(folder).refused = time.Time{}
 	}
-	if reason := DetectReason(output); reason != "" {
+	if reason := claudetext.DetectReason(output); reason != "" {
 		if m.cause(folder, pid, reason) {
 			return
 		}
@@ -887,7 +877,7 @@ func (m *Module) ended(folder string, pid int, since time.Time, p ipc.ServicePro
 			}
 		})
 	}
-	if p.ExitCode != nil && *p.ExitCode == exitCannotRegister && m.probeState == probeOK && !refused {
+	if p.ExitCode != nil && *p.ExitCode == claudetext.ExitCannotRegister && m.probeState == probeOK && !refused {
 		if v, ok := m.offVar(folder); ok {
 			m.hold(folder, reasonRCEnv, v)
 			return
@@ -903,7 +893,7 @@ func (m *Module) ended(folder string, pid int, since time.Time, p ipc.ServicePro
 func (m *Module) cause(folder string, pid int, reason string) bool {
 	s := m.state(folder)
 	switch reason {
-	case NeedTrust, NeedConsent:
+	case claudetext.NeedTrust, claudetext.NeedConsent:
 		if s.notified != pid {
 			s.notified = pid
 			// Not yet a refusal of the trust nestbox wrote: a start can come
@@ -913,11 +903,11 @@ func (m *Module) cause(folder string, pid int, reason string) bool {
 			m.c.Notify(core.NotifyTrustRefused, folder)
 		}
 		return false
-	case NeedLogin, NeedAccount:
+	case claudetext.NeedLogin, claudetext.NeedAccount:
 		// The login's own module reads the login at once and holds every
 		// service while it is invalid; a login error while the probe fails is
 		// the network.
-		if m.probeState == probeFailed && reason == NeedLogin {
+		if m.probeState == probeFailed && reason == claudetext.NeedLogin {
 			return false
 		}
 		if s.loginAsked != pid {
@@ -925,26 +915,26 @@ func (m *Module) cause(folder string, pid int, reason string) bool {
 			m.c.Notify(core.NotifyLoginCheck, core.LoginCheck{Folder: folder, Reason: reason})
 		}
 		return false
-	case NeedLoginPolicy:
+	case claudetext.NeedLoginPolicy:
 		// The login's module is asked to read the login too; it reads valid
 		// for these, so the folder is held here, as a cause seen only by
 		// starting.
 		if s.loginAsked != pid {
 			s.loginAsked = pid
-			m.c.Notify(core.NotifyLoginCheck, core.LoginCheck{Folder: folder, Reason: NeedLogin})
+			m.c.Notify(core.NotifyLoginCheck, core.LoginCheck{Folder: folder, Reason: claudetext.NeedLogin})
 		}
 		if m.probeState == probeFailed {
 			return false
 		}
 		m.hold(folder, reasonLoginInvalid, loginPolicyDetail)
 		return true
-	case NeedDisabled:
+	case claudetext.NeedDisabled:
 		if m.probeState == probeFailed {
 			return false
 		}
 		m.hold(folder, reason, "")
 		return true
-	case NeedEnv:
+	case claudetext.NeedEnv:
 		v, _ := m.offVar(folder)
 		m.hold(folder, reasonRCEnv, v)
 		return true
@@ -985,9 +975,9 @@ func (m *Module) judgeStopped(folder string, p ipc.ServiceProc) {
 // exitReason is the reason code of an ended run.
 func exitReason(p ipc.ServiceProc, probe probeState) string {
 	switch {
-	case p.ExitCode != nil && *p.ExitCode == exitCannotRegister && probe == probeFailed:
+	case p.ExitCode != nil && *p.ExitCode == claudetext.ExitCannotRegister && probe == probeFailed:
 		return reasonUnreachable
-	case p.ExitCode != nil && *p.ExitCode == exitCannotRegister:
+	case p.ExitCode != nil && *p.ExitCode == claudetext.ExitCannotRegister:
 		return reasonCannotRegister
 	case p.ExitCode != nil:
 		return fmt.Sprintf("exit %d", *p.ExitCode)
@@ -1120,24 +1110,6 @@ func describe(v facts.Verdict) string {
 		return "running, never registered"
 	}
 	return strings.ReplaceAll(v.Reason, "_", " ")
-}
-
-// outputLineMax bounds the line of a service's output an event quotes.
-const outputLineMax = 300
-
-// lastLine is the last line of a run's output that holds text, without
-// terminal codes, as an event quotes it; "" when none.
-func lastLine(output []byte) string {
-	lines := strings.Split(string(StripANSI(output)), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if l := strings.Join(strings.Fields(lines[i]), " "); l != "" {
-			if r := []rune(l); len(r) > outputLineMax {
-				l = string(r[:outputLineMax-1]) + "…"
-			}
-			return l
-		}
-	}
-	return ""
 }
 
 // policy orders the restarts the keeper does not do by itself.
@@ -1319,7 +1291,7 @@ func (m *Module) offVarSource(folder string) (name, source string, ok bool) {
 				if !c.Exists || json.Unmarshal(c.Data, &doc) != nil {
 					continue
 				}
-				for _, k := range remoteControlOffVars {
+				for _, k := range claudetext.RemoteControlOffVars {
 					if v, _ := doc.Env[k].(string); stopsRemoteControl(k, v) {
 						return k, c.File.Path, true
 					}
@@ -1329,14 +1301,14 @@ func (m *Module) offVarSource(folder string) (name, source string, ok bool) {
 	}
 	for _, kv := range sp.Env {
 		k, v, _ := strings.Cut(kv, "=")
-		if slices.Contains(remoteControlOffVars, k) && stopsRemoteControl(k, v) {
+		if slices.Contains(claudetext.RemoteControlOffVars, k) && stopsRemoteControl(k, v) {
 			return k, sourceLoginShell, true
 		}
 	}
 	return "", "", false
 }
 
-// stopsRemoteControl tells whether one of remoteControlOffVars set to v
+// stopsRemoteControl tells whether one of claudetext.RemoteControlOffVars set to v
 // stops Remote Control.
 func stopsRemoteControl(k, v string) bool {
 	return v != "" && !(k == "ANTHROPIC_BASE_URL" && strings.Contains(v, "api.anthropic.com"))
@@ -1867,16 +1839,6 @@ func (m *Module) recheckHeld(folder string) {
 	}
 }
 
-// connectedOnce reports whether the run printed a connected status line.
-func connectedOnce(output []byte) bool {
-	for _, l := range StatusLines(output) {
-		if l.Kind == KindConnected {
-			return true
-		}
-	}
-	return false
-}
-
 func firstNonEmpty(a, b string) string {
 	if a != "" {
 		return a
@@ -1988,7 +1950,7 @@ func (m *Module) serviceLog(folder string, pid int, p ipc.ServiceProc, output []
 		how = fmt.Sprintf("exit %d", *p.ExitCode)
 	}
 	seg := fmt.Sprintf("=== %s pid %d ended (%s)\n%s\n", m.c.Now().UTC().Format(time.RFC3339), pid, how,
-		bytes.TrimRight(StripANSI(output), "\n"))
+		bytes.TrimRight(claudetext.StripANSI(output), "\n"))
 	path := m.c.Layout().ServiceLog(folder)
 	core.Go(m.c, "online.service_log", 0, seg, func(_ context.Context, seg string) (struct{}, error) {
 		if err := fsx.EnsureDir(filepath.Dir(path)); err != nil {
