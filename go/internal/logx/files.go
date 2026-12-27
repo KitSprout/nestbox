@@ -172,7 +172,7 @@ func (s *FileSink) Close() error {
 const TraceLineMax = 4096
 
 // traceFieldMax bounds each text field of a trace line, of which there are at
-// most six, so the whole line stays under TraceLineMax.
+// most six, so the whole line stays under TraceLineMax as plain text.
 const traceFieldMax = TraceLineMax / 8
 
 // Trace outcomes.

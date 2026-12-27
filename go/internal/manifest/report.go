@@ -12,7 +12,8 @@ import (
 
 const (
 	// ReportFloor is the shortest interval at which an extension is given
-	// the report of the host.
+	// the report of the host, and the shortest time between two tries of
+	// one.
 	//
 	//nestbox:fixed report_interval_floor
 	ReportFloor = 5 * time.Minute

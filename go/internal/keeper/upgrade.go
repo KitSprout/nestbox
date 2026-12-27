@@ -34,7 +34,8 @@ import (
 // The fixed values of the trials.
 const (
 	// trialFailLimit is how many failed trials of a new warden or keeper
-	// version list it bad.
+	// version list it bad, and how many attempts the switch of an install,
+	// or of an automatic update that converts nothing, has when it is cut off.
 	//
 	//nestbox:fixed trial_fail_limit
 	trialFailLimit = 3
