@@ -259,7 +259,7 @@ func (m *Module) fetched(name string, r fetched, err error) {
 	v.SHA, v.VerifiedAt = r.inst.SHA256, m.c.Now()
 	m.setVersion(name, rollout.StateVerified, "")
 	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true
-	m.ro.Now = now || m.wanted != nil
+	m.ro.Now = now
 	m.saveState()
 	m.c.Log().Info("claudever.rollout", "rollout begins", "version", name, "from", m.active)
 	m.advance()

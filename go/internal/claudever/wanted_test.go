@@ -1,10 +1,13 @@
 package claudever
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 )
 
 // wanted asks for a version of at least minimum and gives what it was told.
@@ -66,5 +69,119 @@ func TestAWantedVersionThatCannotBeTakenIsToldWithTheReason(t *testing.T) {
 	onlyTold(t, "it does not run here", told, "did not work")
 	if v := fails.w.c.Facts().ClaudeInUse(); v != oldV {
 		t.Errorf("in use %q", v)
+	}
+}
+
+// ask is wanted with every call it makes, in order.
+func (e *env) ask(minimum string) *[]string {
+	e.T.Helper()
+	got := &[]string{}
+	e.w.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{Minimum: minimum, Begin: func() {
+		if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+			e.T.Error("a service was switched before it was told")
+		}
+		*got = append(*got, "begin")
+	}, Done: func(why string) { *got = append(*got, "done "+why) }})
+	e.Settle()
+	return got
+}
+
+func TestTheOneWhoWantsAVersionIsToldBeforeTheFirstServiceIsSwitched(t *testing.T) {
+	t.Parallel()
+	off := func(w *world) { w.update = "claude = \"off\"\n" }
+	e := newEnv(t, setup{world: off})
+	e.publish(newV)
+	got := e.ask(newV)
+	e.Signal("a", "c1", "SessionStart", nil)
+	e.Signal("b", "c2", "SessionStart", nil)
+	if !slices.Equal(*got, []string{"begin", "done "}) {
+		t.Errorf("%q", *got)
+	}
+
+	none := newEnv(t, setup{world: off})
+	none.publish(oldV)
+	if got := none.ask("2.1.400"); len(*got) != 1 || !strings.HasPrefix((*got)[0], "done the newest") {
+		t.Errorf("with none to switch to: %q", *got)
+	}
+}
+
+func TestAVersionNoFolderCanTryIsToldAsThat(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.update = "claude = \"off\"\n" }})
+	e.publish(newV)
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.c.Services().Hold(f, "login_invalid")
+	}
+	e.Settle()
+	got := e.ask(newV)
+	if !slices.Equal(*got, []string{"done no folder can try " + newV + " now, since every one is held (login_invalid)"}) {
+		t.Fatalf("%q", *got)
+	}
+
+	// Held while it is tried.
+	e = newEnv(t, setup{world: func(w *world) { w.update = "claude = \"off\"\n" }})
+	e.publish(newV)
+	got = e.ask(newV)
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.c.Services().Hold(f, "login_invalid")
+	}
+	e.Settle()
+	e.Advance(2 * onlineWait)
+	if len(*got) != 2 || !strings.Contains((*got)[1], "held (login_invalid)") {
+		t.Errorf("held while it is tried: %q", *got)
+	}
+}
+
+func TestAVersionNoLongerWantedHurriesNothing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) {
+		w.update, w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = "claude = \"off\"\n", true, true, true
+	}})
+	e.publish(newV)
+	e.updateNow() // the user's own: it waits for idle
+	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Fatal("a busy folder was switched")
+	}
+	e.w.c.Publish(facts.SetRestartBlock("backup", true)) // so that nothing is switched at once
+	got := e.ask(newV)
+	e.w.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{})
+	e.Settle()
+	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.Settle()
+	if len(*got) != 0 || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Errorf("%q, a runs %s", *got, e.exeOf("a"))
+	}
+}
+
+// The rollout of an earlier version, waiting for idle, is not waited for
+// either.
+func TestARolloutInTheWayOfAWantedVersionIsHurriedToo(t *testing.T) {
+	t.Parallel()
+	const later = "2.1.400"
+	e := newEnv(t, setup{world: func(w *world) {
+		w.update, w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = "claude = \"off\"\n", true, true, true
+	}})
+	e.publish(newV)
+	e.updateNow()
+	e.publish(later)
+	got := e.ask(later)
+	for i := range 8 {
+		for _, f := range []string{"a", "b", core.EntryFolder} {
+			e.Signal(f, fmt.Sprintf("c%d-%s", i, f), "SessionStart", nil)
+			e.Settle()
+		}
+	}
+	if v := e.w.c.Facts().ClaudeInUse(); v != later || !slices.Equal(*got, []string{"begin", "done "}) {
+		t.Errorf("in use %s, %q", v, *got)
+	}
+
+	// None so new on the channel: the earlier one is left to wait.
+	e = newEnv(t, setup{world: func(w *world) {
+		w.update, w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = "claude = \"off\"\n", true, true, true
+	}})
+	e.publish(newV)
+	e.updateNow()
+	if got := e.ask(later); len(*got) != 1 || !strings.Contains((*got)[0], "is "+newV) || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Errorf("%q, a runs %s", *got, e.exeOf("a"))
 	}
 }

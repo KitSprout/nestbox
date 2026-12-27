@@ -192,10 +192,10 @@ type Module struct {
 	// runs in a row.
 	runLog     map[string]runLogState
 	silentRuns map[string]int
-	// wanted is who waits for a version of a minimum; wantedChecked, that the
-	// channel was checked for it.
-	wanted        *core.ClaudeWanted
-	wantedChecked bool
+	// wanted is who waits for a version of a minimum; inTheWay, that a rollout
+	// of an earlier one was under way when the channel was checked for it.
+	wanted   *wants
+	inTheWay bool
 }
 
 type runLogState struct {
@@ -657,10 +657,7 @@ func (m *Module) advance() {
 	m.holdBelowMinimum()
 	defer m.holdBelowMinimum()
 	defer m.wantedLook()
-	if m.wanted != nil && !m.ro.Over() && !m.ro.Now {
-		m.ro.Now = true
-		m.saveState()
-	}
+	m.hurryWanted()
 	if m.ro.Over() || m.c.Facts().Keeper().State != facts.KeeperRunning {
 		return
 	}
@@ -708,6 +705,7 @@ func (m *Module) effect(e rollout.Effect) {
 	c := m.c
 	switch e.Kind {
 	case rollout.Switch:
+		m.beginWanted()
 		c.Services().WhenIdle(e.Folder, whenidle.Action{Kind: whenidle.Apply, Name: idleSwitch, Reason: reasonSwitch, Now: e.Now})
 	case rollout.Cancel:
 		c.Services().CancelWait(e.Folder, whenidle.Apply, idleSwitch)
