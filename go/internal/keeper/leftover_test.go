@@ -30,11 +30,15 @@ func TestALeftoverIsKnownByItsStart(t *testing.T) {
 		change func(*ProcRef)
 		older  bool // the state is in the file of the first form
 		ended  bool
+		silent bool // the system names no start now
 	}{
-		"the clock was set":                    {func(r *ProcRef) { r.Start = r.Start.Add(off) }, false, true},
-		"the clock was set, an older file":     {func(r *ProcRef) { r.Start = r.Start.Add(off) }, true, true},
-		"another process with its pid":         {func(r *ProcRef) { r.Run = "another start" }, false, false},
-		"no name, another time, an older file": {func(r *ProcRef) { r.Run, r.Start = "", r.Start.Add(off) }, true, false},
+		"the clock was set":                    {change: func(r *ProcRef) { r.Start = r.Start.Add(off) }, ended: true},
+		"the clock was set, an older file":     {change: func(r *ProcRef) { r.Start = r.Start.Add(off) }, older: true, ended: true},
+		"another process with its pid":         {change: func(r *ProcRef) { r.Run = "another start" }},
+		"no name, the same time":               {change: func(r *ProcRef) { r.Run = "" }, older: true, ended: true},
+		"no name, another time, an older file": {change: func(r *ProcRef) { r.Run, r.Start = "", r.Start.Add(off) }, older: true},
+		"no name now, the same time":           {change: func(*ProcRef) {}, silent: true, ended: true},
+		"no name now, another time":            {change: func(r *ProcRef) { r.Start = r.Start.Add(off) }, silent: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -58,6 +62,10 @@ func TestALeftoverIsKnownByItsStart(t *testing.T) {
 				writeState(t, l, st)
 			}
 			k, _ := quietKeeper(l)
+			if tc.silent {
+				k.cfg.Procs = movedStarts{Proc: sysProcs, pid: info.PID, unnamed: true}
+				k.procs = k.cfg.Procs
+			}
 			k.open(nil)
 			if gone := !proc.Alive(sysProcs, info.PID, info.Start); gone != tc.ended {
 				t.Errorf("the process was ended: %v, want %v", gone, tc.ended)
@@ -66,6 +74,49 @@ func TestALeftoverIsKnownByItsStart(t *testing.T) {
 				t.Errorf("the keeper's file names the start %q, want %q", got.Run, ref.Run)
 			}
 		})
+	}
+}
+
+// movedStarts is the process table with the start time of pid told by apart
+// from the true one, as Linux does after the host's clock was set.
+type movedStarts struct {
+	proc.Proc
+	pid int
+	by  time.Duration
+	// unnamed leaves out the name of its start.
+	unnamed bool
+}
+
+func (m movedStarts) Get(pid int) (proc.Info, error) {
+	i, err := m.Proc.Get(pid)
+	if err == nil && pid == m.pid {
+		i.Start = i.Start.Add(m.by)
+		if m.unnamed {
+			i.Run = ""
+		}
+	}
+	return i, err
+}
+
+// countedGets is the process table that counts how often it is asked.
+type countedGets struct {
+	proc.Proc
+	n int
+}
+
+func (c *countedGets) Get(pid int) (proc.Info, error) { c.n++; return c.Proc.Get(pid) }
+
+// The wait for a process to be gone knows it by the name of its start too.
+func TestTheWaitForAProcessKnowsItByTheNameOfItsStart(t *testing.T) {
+	t.Parallel()
+	p := detached(t)
+	for run, waits := range map[string]bool{p.Run: true, p.Run + "0": false} {
+		procs := &countedGets{Proc: movedStarts{Proc: sysProcs, pid: p.PID, by: 3 * time.Second}}
+		k := newKeeper(Config{Layout: newLayout(t), Procs: procs})
+		k.waitPidGone(ProcRef{PID: p.PID, PGID: p.PGID, Start: p.Start, Run: run}, 5*osPoll)
+		if (procs.n > 1) != waits {
+			t.Errorf("recorded as %q, runs as %q: asked %d times, want a wait %v", run, p.Run, procs.n, waits)
+		}
 	}
 }
 
