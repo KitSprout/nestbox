@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"nestbox/internal/layout"
 )
@@ -116,6 +117,9 @@ func failed(what string, out []byte, err error) error {
 // non-zero exit is an *ExitError.
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
+// outputWait is how long the output of a command that was ended is still read.
+const outputWait = 2 * time.Second
+
 // RealRunner runs the command for real, without a terminal.
 func RealRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
@@ -123,8 +127,19 @@ func RealRunner(ctx context.Context, name string, args ...string) ([]byte, error
 		// Ctrl+C at the terminal is for the caller, not for a stop or a start that
 		// is under way.
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		// What ends the caller ends the command and whatever it started.
+		cmd.Cancel = func() error {
+			if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); !errors.Is(err, syscall.ESRCH) {
+				return err
+			}
+			return os.ErrProcessDone
+		}
 	}
+	cmd.WaitDelay = outputWait
 	out, err := cmd.CombinedOutput()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // it succeeded, and something it started keeps its output open
+	}
 	return out, wrapExit(out, err)
 }
 

@@ -5,10 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/layout"
 )
 
@@ -357,5 +361,63 @@ func TestACommandIsNotInTheTerminalsGroup(t *testing.T) {
 	f := strings.Fields(string(out))
 	if err != nil || len(f) != 2 || f[0] != f[1] {
 		t.Errorf("the group and the pid are %q, %v", f, err)
+	}
+}
+
+// A cancelled command ends with all that it has started, also where something
+// keeps its output open.
+//
+//gate:slow it waits for a process to begin
+func TestACancelledCommandEndsWithItsGroup(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := RealRunner(ctx, "sh", "-c", `sleep 60 & echo $! > "$0/pid.new" && mv "$0/pid.new" "$0/pid"; wait`, dir)
+		ended <- err
+	}()
+	var pid int
+	for range 5000 {
+		if b, err := os.ReadFile(filepath.Join(dir, "pid")); err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+			break
+		}
+		_ = clock.Sleep(context.Background(), clock.Real(), time.Millisecond)
+	}
+	if pid == 0 {
+		t.Fatal("the command did not begin")
+	}
+	cancelled := clock.Real().Now()
+	cancel()
+	if err := <-ended; err == nil {
+		t.Error("a cancelled command succeeded")
+	}
+	if took := clock.Real().Now().Sub(cancelled); took > 20*time.Second {
+		t.Errorf("it was waited for %s", took)
+	}
+	for range 5000 {
+		if syscall.Kill(pid, 0) != nil {
+			return
+		}
+		_ = clock.Sleep(context.Background(), clock.Real(), time.Millisecond)
+	}
+	t.Error("what the command had started still runs")
+}
+
+// What a command leaves running, with its output open, does not hold it up and is
+// no failure of it.
+//
+//gate:slow it waits out the time for which that output is read
+func TestACommandThatLeavesItsOutputOpenSucceeds(t *testing.T) {
+	t.Parallel()
+	began := clock.Real().Now()
+	out, err := RealRunner(context.Background(), "sh", "-c", "sleep 40 & echo done")
+	if took := clock.Real().Now().Sub(began); took > 20*time.Second {
+		t.Errorf("it took %s", took)
+	}
+	if err != nil || strings.TrimSpace(string(out)) != "done" {
+		t.Errorf("%q, %v", out, err)
 	}
 }
