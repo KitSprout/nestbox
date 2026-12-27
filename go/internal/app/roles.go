@@ -178,7 +178,8 @@ type wardenSetup struct {
 	clk       clock.Clock
 	host      string
 	keeperPID int
-	passed    func() // core.Options.Passed
+	passed    func()               // core.Options.Passed
+	modules   func() []core.Module // for a test in this process; nil for the program's
 }
 
 // runWarden runs the core over the program's modules until ctx ends or the
@@ -205,6 +206,9 @@ func runWarden(ctx context.Context, s wardenSetup) error {
 		log.Info("warden.test_flush", "the tests' own build: whether written files wait for the disk", "files", fsx.Flushes())
 	}
 	mods, standIns := wardenModules(os.Getenv, isTestBuild())
+	if s.modules != nil {
+		mods = s.modules()
+	}
 	if len(standIns) > 0 {
 		log.Info("warden.test_sites", "the tests' own build: stand-in release sites", "modules", strings.Join(standIns, ","))
 	}

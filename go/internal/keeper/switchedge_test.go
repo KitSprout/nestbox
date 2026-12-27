@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"syscall"
 	"testing"
 
 	"nestbox/internal/clocktest"
@@ -160,6 +161,23 @@ func TestALateResultLeavesAnotherSwitchAlone(t *testing.T) {
 	if j := readJournal(t, l); j.ID != "another" || j.Result != nil || k.sw.save.timer != nil {
 		t.Errorf("the journal is %+v", j)
 	}
+
+	// One of a later form is that of a later version's switch: it is left as it
+	// is, and looked at again.
+	k, _, _ = driving(t, l, harnessVersion, aSwitch(nil))
+	const later = `{"schema": 2, "id": "another"}`
+	if err := putFile(l.SwitchJournal(), later); err != nil {
+		t.Fatal(err)
+	}
+	k.endSwitch(switchlog.OutcomeReturned, switchlog.CodeCutOff, "x")
+	if b, _ := os.ReadFile(l.SwitchJournal()); string(b) != later || k.sw.kept == nil || k.sw.save.timer == nil {
+		t.Errorf("a journal of a later form: %s, still to be written: %v", b, k.sw.kept != nil)
+	}
+	writeJournal(t, l, aSwitch(nil))
+	k.sw.save.fire()
+	if j := readJournal(t, l); j.Result == nil || k.sw.kept != nil || k.sw.save.timer != nil {
+		t.Errorf("its own journal is %+v", j)
+	}
 }
 
 // A version that failed before is no longer listed bad once the user asks for
@@ -202,11 +220,20 @@ func TestASwitchBesideTrials(t *testing.T) {
 	t.Parallel()
 	l := switchHost(t)
 	k, _, _ := driving(t, l, "0.5.5", aSwitch(nil))
-	k.sw.now = nil
+	k.sw.now, k.cfg.WardenExe = nil, ownExe(t)
+	repoint(t, l.Bin(), l.NestboxExe(switchTo)) // of another keeper than this one
 	k.st.KeeperTrial = &KeeperTrial{Version: "0.5.5", Attempts: 1}
 	if err := take(t, k); err == nil || logx.CodeOf(err) != switchlog.CodeRunning {
 		t.Errorf("beside this keeper's own trial: %v", err)
 	}
+	// The warden moves bin/nestbox to a keeper that was healthy and may ask at
+	// once: its trial is over then.
+	repoint(t, l.Bin(), ownExe(t))
+	if err := take(t, k); err != nil || k.st.KeeperTrial != nil || readState(t, l).KeeperTrial != nil {
+		t.Errorf("once bin/nestbox names this keeper: %v, the trial %+v", err, k.st.KeeperTrial)
+	}
+	k.sw.now = nil
+	writeJournal(t, l, aSwitch(nil))
 	k.st.KeeperTrial = &KeeperTrial{Version: "0.5.6", From: "0.5.5", Attempts: 1, Failures: []string{"x"}} // failed, and over
 	if err := take(t, k); err != nil {
 		t.Errorf("beside another keeper's trial that is over: %v", err)
@@ -262,6 +289,29 @@ func TestTheStateIsReadAgainAfterAnotherDriver(t *testing.T) {
 	if !slices.Equal(k.st.Desired.Disabled, []string{"api"}) {
 		t.Errorf("after it: %+v", k.st.Desired)
 	}
+}
+
+// A process that a command left outside its group, with its output open, does
+// not hold the switch up, and runs on.
+//
+//gate:slow the wait for the output of a command that has ended is real time
+func TestTheOutputOfAnEndedCommandIsNotWaitedForWithoutEnd(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	tellStandIn(t, l, switchTo, "backup open")
+	k, _, _ := driving(t, l, harnessVersion, aSwitch(func(j *switchlog.Journal) { j.Driver = ownDriver() }))
+	if err := k.runTarget(context.Background(), l.NestboxExe(switchTo), "backup"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(l.Home, "left"))
+	pid, err := strconv.Atoi(string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i, err := sysProcs.Get(pid); err != nil || i.Ended {
+		t.Errorf("the process left behind: %+v, %v", i, err)
+	}
+	_ = sysProcs.Signal(pid, syscall.SIGKILL)
 }
 
 // What a command of the other version leaves in its group goes with it.

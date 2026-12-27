@@ -246,6 +246,37 @@ func TestTheHostNameSettingNamesTheHostAndItsEvents(t *testing.T) {
 	})
 }
 
+// An event that is open when the host gets another name is still closed when
+// its cause clears after the next start, already while the modules start.
+func TestAnOpenEventOfTheHostsFormerNameIsClosedWhenItsCauseClears(t *testing.T) {
+	name, cleared := "box", false
+	code := events.Define("host_waits", events.Action, events.Doc("An event that waits."))
+	m := &testModule{name: "names", declare: func(d *decl.Decl) {
+		d.Key(settings.String("host_name", name, decl.Host, settings.Doc("The host's name.")))
+		d.Code(code)
+	}, start: func(c core.Core) error {
+		for _, key := range []string{"", c.Host()} { // some name the host itself as their matter
+			if cleared {
+				c.Resolve(code, "", key)
+			} else {
+				c.Emit(code, events.Occurrence{Key: key, What: "It waits.", ToDo: "Do it."})
+			}
+		}
+		return nil
+	}}
+	h := coretest.New(t, coretest.Options{}, m)
+	name = "studio"
+	h.Restart()
+	if ev := h.EventsOf("host_waits"); len(ev) != 2 || ev[0].Host != "studio" || ev[1].Host != "studio" || ev[0].State != events.Open || ev[1].State != events.Open {
+		t.Fatalf("after the new name: %+v", ev)
+	}
+	name, cleared = "attic", true
+	h.Restart()
+	if ev := h.EventsOf("host_waits"); len(ev) != 2 || ev[0].State != events.Resolved || ev[1].State != events.Resolved {
+		t.Fatalf("once its cause cleared: %+v", ev)
+	}
+}
+
 func TestAModuleGetsTheWardensClock(t *testing.T) {
 	var got time.Time
 	m := &testModule{name: "feature", start: func(c core.Core) error { got = c.Clock().Now(); return nil }}

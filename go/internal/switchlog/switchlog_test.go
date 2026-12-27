@@ -200,6 +200,9 @@ func (p table) Get(pid int) (proc.Info, error) {
 	if i, ok := p[pid]; ok {
 		return i, nil
 	}
+	if pid == 99 || pid < 0 { // as macOS answers for the latter
+		return proc.Info{}, errors.New("not to be told now")
+	}
 	return proc.Info{}, proc.ErrNotFound
 }
 func (p table) List() ([]proc.Info, error)          { return nil, nil }
@@ -225,6 +228,8 @@ func TestWhoDrives(t *testing.T) {
 		"one that ended":                  {&Driver{PID: 13, Run: "b"}, Gone},
 		"one that ended and is not noted": {&Driver{PID: 14, Run: "e"}, Gone},
 		"no process":                      {&Driver{}, Gone},
+		"a pid below 0":                   {&Driver{PID: -7, Run: "b"}, Gone},
+		"one that cannot be looked up":    {&Driver{PID: 99, Run: "b"}, Running},
 	} {
 		if got := (&Journal{Driver: c.d}).DrivenBy(procs, self); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
@@ -346,6 +351,34 @@ func TestAnUnfinishedSetIsDeletedAndChangesNothing(t *testing.T) {
 	}
 }
 
+// A list that cannot be read, is of a later form or says nothing of files is
+// no whole list; one that says there are no files is that of a host with nothing
+// to save.
+func TestAListThatIsNotWholeMovesNothing(t *testing.T) {
+	t.Parallel()
+	for list, usable := range map[string]bool{
+		`{`:    false,
+		`{}`:   false,
+		`null`: false,
+		`{"schema":2,"id":"SET","files":[],"absent":["config/rules.toml"]}`:   false,
+		`{"schema":1,"id":"SET","absent":["config/rules.toml"]}`:              false,
+		`{"schema":1,"id":"SET","files":null,"absent":["config/rules.toml"]}`: false,
+		`{"schema":1,"id":"SET","files":[],"absent":["config/rules.toml"]}`:   true,
+	} {
+		lay, name := aSet(t)
+		put(t, filepath.Join(lay.BackupSet(name), listName), strings.Replace(list, "SET", name, 1))
+		if err := PutBack(lay, name); (err == nil) != usable {
+			t.Errorf("%s: %v", list, err)
+		}
+		if _, err := os.Stat(lay.RulesSettings()); (err != nil) != usable {
+			t.Errorf("%s: what was not there before: %v", list, err)
+		}
+		if _, err := os.Stat(lay.BackupSet(name)); (err != nil) != usable {
+			t.Errorf("%s: the set: %v", list, err)
+		}
+	}
+}
+
 // One unusable entry makes the whole list unusable: nothing is moved.
 func TestAListThatLeavesTheDataLocationMovesNothing(t *testing.T) {
 	t.Parallel()
@@ -381,12 +414,15 @@ func TestAListAgainstItselfMovesNothing(t *testing.T) {
 	twice.Stored, shared.Path, longer.Path = "files/other", "config/other.toml", "config//host.toml"
 	list, journal := host, host
 	list.Stored, journal.Path = listName, "state/switch.json"
+	above := db
+	above.Path = "state"
 	for name, l := range map[string]List{
 		"one place twice":     {Files: []File{db, host, twice}},
 		"one copy twice":      {Files: []File{db, host, shared}},
 		"a longer form":       {Files: []File{db, longer}},
 		"the list itself":     {Files: []File{db, list}},
 		"the journal":         {Files: []File{db, journal}},
+		"what holds the sets": {Files: []File{host, above}},
 		"it goes again":       {Files: []File{db, host}, Absent: []string{"config/host.toml"}},
 		"its folder goes":     {Files: []File{db, host}, Absent: []string{"config"}},
 		"the sets go":         {Files: []File{host}, Absent: []string{"state"}},

@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -62,7 +63,12 @@ func TestASwitchConvertsWhileTheServicesRun(t *testing.T) {
 
 	// The last one does not end: it is killed at its limit, and the data goes
 	// back. Then the same again, and this time it is done.
-	h.clk.Advance(switchlog.ConvertLimit)
+	h.clk.Advance(switchlog.ConvertLimit - time.Second)
+	h.noWarden("before the limit")
+	if _, err := sysProcs.Get(calls[len(calls)-1].PID); err != nil {
+		t.Errorf("the command ended before its limit: %v", err)
+	}
+	h.clk.Advance(time.Second)
 	h.hello()
 	h.waitResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeConvertFailed)
 	if _, err := sysProcs.Get(calls[len(calls)-1].PID); err == nil {
@@ -94,9 +100,11 @@ func TestASwitchConvertsWhileTheServicesRun(t *testing.T) {
 // result is written before the warden before starts, the services never stop.
 func TestAFailureBeforeTheServicesStop(t *testing.T) {
 	t.Parallel()
+	const via = "0.5.1"
 	for name, tc := range map[string]struct {
 		mode, stage, code, detail string
 		change                    func(*switchlog.Journal)
+		of                        string // whose stand-in the mode is for, the target's when empty
 	}{
 		"the copy": {mode: "backup fail write x: no space left on device", stage: switchlog.StageBackup, code: switchlog.CodeNoSpace,
 			detail: "write x: no space left on device"},
@@ -104,32 +112,43 @@ func TestAFailureBeforeTheServicesStop(t *testing.T) {
 		"the conversion of an update": {mode: "convert fail row 7 of events", stage: switchlog.StageConvert, code: switchlog.CodeConvertFailed, detail: "row 7 of events"},
 		"a signal, as from a host that shuts down": {mode: "convert kill", stage: switchlog.StageConvert, code: switchlog.CodeCutOff,
 			detail: "nestbox switch convert was ended by a signal: signal: killed"},
+		"the conversion by a release on the way": {mode: "convert fail no such\ttable", stage: switchlog.StageConvert, code: switchlog.CodeConvertFailed,
+			detail: "no such table", of: via},
+		"a target that is gone before it converts": {mode: "backup gone", stage: switchlog.StageConvert, code: switchlog.CodeFileRefused,
+			detail: "the executable of version " + switchTo + " is refused: missing: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			l := switchHost(t)
-			tellStandIn(t, l, switchTo, tc.mode)
+			change := tc.change
+			if tc.of != "" {
+				placeWarden(t, l, tc.of)
+				tellStandIn(t, l, tc.of, tc.mode)
+				change = func(j *switchlog.Journal) { j.ByWay = []string{tc.of} }
+			} else {
+				tellStandIn(t, l, switchTo, tc.mode)
+			}
 			h, _ := switchKeeper(t, l, harnessVersion, "")
 			h.hello()
 			a := h.startAll("1", shSpec("a", sleepy))[0]
-			j := aSwitch(tc.change)
+			j := aSwitch(change)
 			h.mustSwitch(j)
 			h.keeperHello()
 			// The switch has ended by the time the warden of before starts.
 			got := readJournal(t, l)
-			if got.Result == nil || got.Result.Detail != tc.detail {
+			if got.Result == nil || got.Result.Detail != tc.detail && (tc.code != switchlog.CodeFileRefused || !strings.HasPrefix(got.Result.Detail, tc.detail)) {
 				t.Fatalf("the result when the warden starts: %+v", got.Result)
 			}
 			h.waitResult(switchlog.OutcomeReturned, tc.stage, tc.code)
 			wantData(t, l, dataBefore)
 			setThere(t, l, setName, false)
 			h.sayHello("warden", harnessVersion)
-			if st := h.waitSwitchState(tc.stage, true); st.Result.Code != tc.code || st.Result.Detail != tc.detail {
+			if st := h.waitSwitchState(tc.stage, true); st.Result.Code != tc.code || st.Result.Detail != got.Result.Detail {
 				t.Errorf("the warden was told %+v", st.Result)
 			}
 			mustAlive(t, "after the failure", a)
 			bad := []string{switchTo}
-			if j.Caller == switchlog.CallerInstall || tc.code != switchlog.CodeConvertFailed {
+			if j.Caller == switchlog.CallerInstall || !got.Result.AgainstVersion() {
 				bad = nil
 			}
 			if got := badOf(readState(t, l)); !slices.Equal(got, bad) {
@@ -201,6 +220,8 @@ func TestASwitchIsRefused(t *testing.T) {
 	}
 	h, _ := switchKeeper(t, l, harnessVersion, "")
 	h.hello()
+	a := h.startAll("1", shSpec("a", sleepy))[0]
+	warden := *readState(t, l).Warden
 	for name, tc := range map[string]struct {
 		change func(*switchlog.Journal)
 		code   string
@@ -210,6 +231,7 @@ func TestASwitchIsRefused(t *testing.T) {
 		"driven by a process": {func(j *switchlog.Journal) { j.Driver = ownDriver() }, switchlog.CodeRunning},
 		"before its check":    {func(j *switchlog.Journal) { j.Stage = switchlog.StageCheck }, switchlog.CodeNotRecorded},
 		"a start":             {func(j *switchlog.Journal) { j.Stage = switchlog.StageStart }, switchlog.CodeNotRecorded},
+		"at a later stage":    {func(j *switchlog.Journal) { j.Stage = "polish" }, switchlog.CodeNotRecorded},
 		"of a later kind":     {func(j *switchlog.Journal) { j.Kind = "sideways" }, switchlog.CodeNotRecorded},
 		"without a set":       {func(j *switchlog.Journal) { j.Set = "" }, switchlog.CodeNotRecorded},
 		"a set that is not there, to be put back": {func(j *switchlog.Journal) { j.Kind = switchlog.KindRestore },
@@ -239,6 +261,28 @@ func TestASwitchIsRefused(t *testing.T) {
 	}
 	if r := send(l.SwitchJournal()); r.Code != switchlog.CodeNotRecorded {
 		t.Errorf("a newer form: %+v", r)
+	}
+	if err := os.Remove(l.SwitchJournal()); err != nil {
+		t.Fatal(err)
+	}
+	if r := send(l.SwitchJournal()); r.OK || r.Code != switchlog.CodeNotRecorded {
+		t.Errorf("without a journal: %+v", r)
+	}
+	if os.Getuid() != 0 { // a journal that can be read and not written
+		writeJournal(t, l, aSwitch(nil))
+		if err := os.Chmod(filepath.Dir(l.SwitchJournal()), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		r := send(l.SwitchJournal())
+		if err := os.Chmod(filepath.Dir(l.SwitchJournal()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if r.OK || r.Code != switchlog.CodeNotRecorded || readJournal(t, l).Driver != nil {
+			t.Errorf("a journal that cannot be written: %+v", r)
+		}
+	}
+	if now := readState(t, l).Warden; now == nil || now.PID != warden.PID || !alive(a) {
+		t.Errorf("after the refusals: the warden %+v, was %+v; the service runs: %v", now, warden, alive(a))
 	}
 
 	// While a new warden is on trial.
@@ -276,6 +320,52 @@ func TestNothingElseBeginsDuringASwitch(t *testing.T) {
 			t.Errorf("%s during a switch: %+v", typ, r)
 		}
 	}
+}
+
+// A service that ends while the warden ends for the switch, or before the new
+// version's warden has said its hello, is told to the next one that does: the
+// one that is there may never hear of it.
+func TestTheEndOfAServiceIsKeptForTheNextWarden(t *testing.T) {
+	t.Parallel()
+	t.Run("while the warden ends", func(t *testing.T) {
+		t.Parallel()
+		l := switchHost(t)
+		h, execs := switchKeeper(t, l, harnessVersion, "", func(c *Config) {
+			c.WardenEnv = append(c.WardenEnv, "NESTBOX_HELPER_IGNORE_TERM=1") // it is still there when the service ends
+		})
+		h.hello()
+		end := filepath.Join(l.Home, "end")
+		h.startAll("1", shSpec("a", idleTrap+"while [ ! -e "+end+" ]; do sleep 0.02; done; rm "+end+"; exit 3"))
+		h.mustSwitch(aSwitch(nil))
+		if err := putFile(end, ""); err != nil {
+			t.Fatal(err)
+		}
+		waitStateFile(t, l, "the end of the service", func(st State) bool {
+			return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "a exit 3"
+		})
+		h.clk.Advance(ipc.StopGrace) // the warden is killed
+		if c := h.waitExec(execs, l.NestboxExe(switchTo)); len(c.state.PendingRecords) != 1 {
+			t.Errorf("at the hand-over: %+v", c.state.PendingRecords)
+		}
+	})
+	t.Run("before the new one's hello", func(t *testing.T) {
+		t.Parallel()
+		l := switchHost(t)
+		writeJournal(t, l, aSwitch(handedOver))
+		k, _ := quietKeeper(l)
+		k.cfg.Version = switchTo
+		k.sw.now = k.newSwitching(aSwitch(func(j *switchlog.Journal) { j.Stage = switchlog.StageStart }))
+		here, there := net.Pipe()
+		defer there.Close()
+		defer here.Close()
+		k.conn = here
+		if k.wardenListens() {
+			t.Error("a warden that has not said its hello is told of the services")
+		}
+		if k.sw.now.hello = true; !k.wardenListens() {
+			t.Error("after its hello it is not")
+		}
+	})
 }
 
 // What follows a failure once the services have stopped. Where a set was put

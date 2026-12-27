@@ -294,7 +294,7 @@ func (k *keeper) endLeftover(what, folder string, r ProcRef) {
 	log.Info("keeper.leftover", "Ending a process left by the previous run, alone: its recorded group is not its group now.",
 		"what", what, "pid", r.PID, "recorded_pgid", r.PGID, "live_pgid", live.PGID)
 	_ = k.procs.Signal(target, syscall.SIGKILL)
-	k.waitPidGone(target, live.Start, groupGoneWait)
+	k.waitPidGone(r, groupGoneWait)
 }
 
 // leftoverCandidate says whether a recorded process may be ended at all: never
@@ -315,11 +315,11 @@ func leftoverTarget(r ProcRef, live proc.Info, own int) (target int, group bool)
 	return r.PID, false
 }
 
-// waitPidGone waits up to max, on the real clock, for the process pid that
-// started at start to be gone.
-func (k *keeper) waitPidGone(pid int, start time.Time, max time.Duration) {
+// waitPidGone waits up to max, on the real clock, for the process r to be
+// gone.
+func (k *keeper) waitPidGone(r ProcRef, max time.Duration) {
 	for deadline := k.os.Now().Add(max); k.os.Now().Before(deadline); sleepOS(k.os, osPoll) {
-		if !proc.Alive(k.procs, pid, start) {
+		if live, err := k.procs.Get(r.PID); err != nil || !r.is(live) {
 			return
 		}
 	}

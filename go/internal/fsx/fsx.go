@@ -171,19 +171,25 @@ func MoveOver(src, path string, mode fs.FileMode) error {
 	}
 	err = os.Rename(src, target)
 	if errors.Is(err, syscall.EXDEV) {
-		data, rerr := os.ReadFile(src)
-		if rerr != nil {
-			return rerr
-		}
-		if err = replace(target, data, mode); err == nil {
-			err = os.Remove(src)
-		}
+		err = copyOver(src, target, mode)
 	}
 	if err != nil {
 		return err
 	}
 	syncDir(filepath.Dir(target))
 	return nil
+}
+
+// copyOver puts a copy of src at target in one step and removes src.
+func copyOver(src, target string, mode fs.FileMode) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := replace(target, data, mode); err != nil {
+		return err
+	}
+	return os.Remove(src)
 }
 
 // SyncDir flushes a folder after a change of its entries.

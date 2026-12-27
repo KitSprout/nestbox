@@ -26,12 +26,7 @@ type ProcRef struct {
 }
 
 // is says whether live, which has the reference's pid, is the process meant.
-func (r ProcRef) is(live proc.Info) bool {
-	if r.Run != "" && live.Run != "" {
-		return r.Run == live.Run
-	}
-	return proc.SameStart(live.Start, r.Start)
-}
+func (r ProcRef) is(live proc.Info) bool { return live.Is(r.Start, r.Run) }
 
 // Desired is the state the warden asks for in set_state: every launch spec,
 // the disabled folders and the holds. The keeper keeps it in its state file,

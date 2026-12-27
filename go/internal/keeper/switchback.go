@@ -172,7 +172,7 @@ func (k *keeper) saveResult(tries int) {
 		k.sw.kept = nil
 		return
 	}
-	if !switchlog.ForNow(err) { // else it may be another switch's
+	if !switchlog.ForNow(err) && !errors.Is(err, switchlog.ErrNewer) { // else it may be another switch's
 		err = switchlog.Write(path, j)
 	}
 	if err != nil {

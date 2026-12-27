@@ -152,6 +152,11 @@ func (k *keeper) takeSwitch(path string) error {
 	if t := k.trial(); t != nil {
 		return logx.Code(fmt.Errorf("a new warden is on trial (%s)", t.Version), switchlog.CodeRunning)
 	}
+	if k.onKeeperTrial() && k.binIsOwn() {
+		// The warden moves the link to a keeper that was healthy in its trial
+		// and may ask at once, before its next health request.
+		k.keeperTrialOver()
+	}
 	if k.onKeeperTrial() {
 		return logx.Code(errOnTrial(k.st.KeeperTrial), switchlog.CodeRunning)
 	}

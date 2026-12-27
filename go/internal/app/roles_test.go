@@ -14,8 +14,12 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/core"
+	"nestbox/internal/download"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/versions/claudever"
+	"nestbox/internal/versions/selfupdate"
 )
 
 func TestTheProcessesEnvironmentKeepsOnlyWhatNestboxAndTheServicesNeed(t *testing.T) {
@@ -126,6 +130,21 @@ func fakeKeeperEnd(t *testing.T, c net.Conn) (<-chan []string, <-chan struct{}) 
 	return got, hello
 }
 
+// offlineModules are the program's modules for a warden that runs in a test's own
+// process: none of them asks an official release site, let alone fetches from it.
+func offlineModules() []core.Module {
+	mods := programModules()
+	for i, m := range mods {
+		switch m.(type) {
+		case *selfupdate.Module:
+			mods[i] = selfupdate.New(selfupdate.WithoutKeys())
+		case *claudever.Module:
+			mods[i] = claudever.New(claudever.WithDist(func(core.Core) (download.Dist, error) { return nil, errors.New("no release site in a test") }))
+		}
+	}
+	return mods
+}
+
 func TestTheWardenServesTheSocketAndEndsWhenTheKeeperConnectionCloses(t *testing.T) {
 	t.Setenv("SHELL", "") // the warden would run the user's login shell for the services' environment
 	lay := tempLayout(t)
@@ -136,7 +155,7 @@ func TestTheWardenServesTheSocketAndEndsWhenTheKeeperConnectionCloses(t *testing
 	got, hello := fakeKeeperEnd(t, keeperEnd)
 	done := make(chan error, 1)
 	go func() {
-		done <- runWarden(context.Background(), wardenSetup{lay: lay, keeper: wardenEnd, clk: clock.Real()})
+		done <- runWarden(context.Background(), wardenSetup{lay: lay, keeper: wardenEnd, clk: clock.Real(), modules: offlineModules})
 	}()
 
 	// The warden answers a status query on its socket, from the module list.
@@ -175,7 +194,9 @@ func TestTheWardenEndsOnItsContext(t *testing.T) {
 	_, _ = fakeKeeperEnd(t, keeperEnd)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- runWarden(ctx, wardenSetup{lay: lay, keeper: wardenEnd, clk: clock.Real()}) }()
+	go func() {
+		done <- runWarden(ctx, wardenSetup{lay: lay, keeper: wardenEnd, clk: clock.Real(), modules: offlineModules})
+	}()
 	callSocket(t, lay.Socket(), "status")
 	cancel()
 	if err := <-done; err != nil {

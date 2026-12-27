@@ -41,12 +41,7 @@ func (r ProcRef) alive(p proc.Proc) bool {
 }
 
 // isStart says whether i, which has the process's number, is this start of it.
-func (r ProcRef) isStart(i proc.Info) bool {
-	if r.Run != "" && i.Run != "" {
-		return r.Run == i.Run
-	}
-	return proc.SameStart(i.Start, r.Start)
-}
+func (r ProcRef) isStart(i proc.Info) bool { return i.Is(r.Start, r.Run) }
 
 // KeeperProcs are the processes of this install that the keeper's state
 // names: the warden and each service by its key, whose sessions run in the

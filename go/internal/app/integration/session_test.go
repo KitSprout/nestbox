@@ -58,7 +58,9 @@ func sessionHostOf(t *testing.T, p program, shape func(*fakeclaude.Session), pla
 	if shape != nil {
 		shape(c)
 	}
-	steer(t, m, records, fakeclaude.Control{Service: fakeclaude.Service{Register: true, Session: c}})
+	// A real session begins only after its service has registered. One that
+	// begins at once can run its first hook before the warden knows the service.
+	steer(t, m, records, fakeclaude.Control{Service: fakeclaude.Service{Register: true, StartDelayMS: 300, Session: c}})
 	m.startSystemService()
 	m.waitStatus()
 	m.stopSystemService()

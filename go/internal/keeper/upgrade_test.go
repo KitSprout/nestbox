@@ -386,8 +386,8 @@ func TestTrialWaitsScaledKillAndExit(t *testing.T) {
 }
 
 // A keeper that starts again starts the known-good warden, not its own
-// executable: the same keeper (a reboot), and a keeper of the known-good
-// warden's version (a keeper on trial). The record stays as it was.
+// executable: the same keeper (a reboot), which leaves the record as it was, and
+// a keeper of the known-good warden's version, which records it as its own.
 //
 //gate:slow starts the keeper twice over real services and wardens
 func TestKeeperRestartUsesKnownGood(t *testing.T) {
@@ -411,6 +411,7 @@ func TestKeeperRestartUsesKnownGood(t *testing.T) {
 	h3 := startHarnessWith(t, l, func(c *Config) { c.Version = "0.2.0" })
 	waitLaunches(t, fw.launches, 3)
 	h3.hello()
+	want.Keeper = "0.2.0"
 	if got := knownGood(readState(t, l)); got != want {
 		t.Fatalf("known-good under a keeper of its version %+v, want %+v", got, want)
 	}
@@ -1082,7 +1083,7 @@ func TestTrialWardenThatAskedToEndIsNotAFailedStart(t *testing.T) {
 	h.keeperHello()
 	h.sayHello("warden", "0.2.0")
 	h.waitTrialHello("0.2.0", 1)
-	h.send(ipc.Message{Type: ipc.TypeWardenEnding, ID: "e"})
+	h.request(ipc.Message{Type: ipc.TypeWardenEnding, ID: "e"}) // heard before the link closes
 	h.endWarden()
 	waitLaunches(t, fw.launches, 2)
 	h.keeperHello()

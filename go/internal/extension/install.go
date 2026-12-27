@@ -70,18 +70,24 @@ var ErrChanged = errors.New("it was changed by another command meanwhile; try ag
 func (s Steps) locked(do func() error) error {
 	release, err := Lock(s.Lay, s.Clock)
 	if err != nil {
-		return err
+		return notBegun{err}
 	}
 	defer release()
 	return do()
 }
 
+// notBegun is why a step was not begun: the lock could not be had.
+type notBegun struct{ error }
+
+func (e notBegun) Unwrap() error { return e.error }
+
 // unplace removes the code that was placed as version of the extension name when
-// a switch of versions kept its record from being written; for any other error
-// err it does nothing. The code is no part of the data that goes back.
+// the step that would have written its record was not begun, for a switch of
+// versions or another command; for any other error err it does nothing. The code
+// is no part of the data that goes back.
 func (s Steps) unplace(name string, f *Fetched, err error) {
-	var u *UpdatingError
-	if f != nil && errors.As(err, &u) {
+	var n notBegun
+	if f != nil && errors.As(err, &n) {
 		_ = os.RemoveAll(s.Lay.ExtensionVersion(name, f.Version))
 	}
 }

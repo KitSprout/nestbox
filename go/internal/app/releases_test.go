@@ -620,7 +620,7 @@ func TestAStartAddsNothingToDataOfAnEarlierForm(t *testing.T) {
 	lay := form1Location(t)
 	before := filesOf(t, lay)
 	w, err := core.New(core.Options{Layout: lay, Version: "0.5.0", Reader: readerVersion, Host: "studio", Clock: clocktest.New(switchTime)},
-		programModules()...)
+		offlineModules()...)
 	if err != nil {
 		t.Fatal(err)
 	}

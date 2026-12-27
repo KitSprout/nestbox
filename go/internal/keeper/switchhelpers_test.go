@@ -42,6 +42,8 @@ const (
 	modeHang  = "hang"  // converts half, then waits for its standard input to close
 	modeKill  = "kill"  // converts half, then is ended by a signal
 	modeLeave = "leave" // does its work, but leaves a process of its group running
+	modeOpen  = "open"  // the same outside its group, with its output open
+	modeGone  = "gone"  // does its work, then its own executable is no longer there
 	modeBlock = "block" // does its work, then puts a folder in the place of the journal
 )
 
@@ -135,8 +137,15 @@ func standIn() int {
 		_ = os.WriteFile(filepath.Join(l.Home, "hangs"), []byte(verb), 0o600)
 		<-gone
 		return 9
-	case modeLeave:
+	case modeGone:
+		if err := os.Rename(os.Args[0], os.Args[0]+".gone"); err != nil {
+			return refuse(err)
+		}
+	case modeLeave, modeOpen:
 		rest := exec.Command("/bin/sleep", "30")
+		if mode == modeOpen {
+			rest.Stdout, rest.Stderr, rest.SysProcAttr = os.Stdout, os.Stderr, &syscall.SysProcAttr{Setsid: true}
+		}
 		if err := rest.Start(); err != nil {
 			return refuse(err)
 		}
@@ -314,9 +323,9 @@ func switchKeeper(t *testing.T, l layout.Layout, version, exe string, tweak ...f
 		if exe != "" {
 			c.WardenExe = exe
 		}
-		c.Exec = func(argv0 string, argv, _ []string) error {
-			if argv0 != argv[0] {
-				t.Errorf("exec of %s with the arguments %q", argv0, argv)
+		c.Exec = func(argv0 string, argv, env []string) error {
+			if argv0 != argv[0] || !slices.Equal(env, os.Environ()) {
+				t.Errorf("exec of %s with the arguments %q, the keeper's environment: %v", argv0, argv, slices.Equal(env, os.Environ()))
 			}
 			j, _ := switchlog.Read(l.SwitchJournal())
 			st, _ := loadState(l.KeeperFile())

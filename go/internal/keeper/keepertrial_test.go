@@ -1292,3 +1292,92 @@ func TestUpgradeKeeperKeepsTheTrialsTimeItWasGiven(t *testing.T) {
 		t.Fatalf("the trial's record %+v", tr)
 	}
 }
+
+// An ordinary update, from 0.5.0 to 0.5.1, and back: first the warden, then the
+// keeper. The known-good warden stays that of the keeper that may still be
+// gone back to until the new keeper's trial is over; from then on it is the
+// new keeper's, so the version before starts its own warden again.
+func TestTheKnownGoodWardenFollowsTheKeeperThatRuns(t *testing.T) {
+	t.Parallel()
+	const before, after = "0.5.0", "0.5.1"
+	l := newLayout(t)
+	exe := map[string]string{before: linkKeeper(t, l, before), after: linkKeeper(t, l, after)}
+	repoint(t, l.Bin(), exe[before])
+	start := func(ver string) *harness {
+		t.Helper()
+		return startHarnessWith(t, l, func(c *Config) {
+			c.Version, c.WardenExe = ver, exe[ver]
+			c.Exec = func(string, []string, []string) error { return nil }
+		})
+	}
+	started := func(h *harness, ver string) {
+		t.Helper()
+		if r := h.findRecords("warden.start", nil); len(r) == 0 || r[len(r)-1].Attr("exe") != resolved(t, exe[ver]) {
+			t.Fatalf("not the warden of %s was started; log:\n%s", ver, h.logText())
+		}
+	}
+	recorded := func(ver, keeper string) {
+		t.Helper()
+		if got, want := knownGood(readState(t, l)), (KnownGoodWarden{Exe: resolved(t, exe[ver]), Version: ver, Keeper: keeper}); got != want {
+			t.Fatalf("the known-good warden is %+v, want %+v", got, want)
+		}
+	}
+
+	h := start(before)
+	h.hello()
+	if r := h.request(ipc.Message{Type: ipc.TypeUpgradeWarden, ID: "w", Exe: exe[after], Version: after, TrialTime: new(ipc.Duration)}); !r.OK {
+		t.Fatalf("upgrade_warden: %s", r.Error)
+	}
+	h.waitTrialStart(1)
+	h.keeperHello()
+	h.sayHello("warden", after)
+	h.waitRecord("warden.known_good", nil)
+	recorded(after, before)
+	for _, id := range []string{"k1", "k2"} {
+		if r := h.request(ipc.Message{Type: ipc.TypeUpgradeKeeper, ID: id, Exe: exe[after], Version: after, TrialTime: new(ipc.Duration)}); !r.OK {
+			t.Fatalf("upgrade_keeper: %s", r.Error)
+		}
+		if err := h.runReturned(); err != nil {
+			t.Fatal(err)
+		}
+		h.stop()
+		h = start(after) // on trial
+		h.keeperHello()
+		started(h, after)
+		recorded(after, before)
+		if id == "k1" { // it ends in its trial: the keeper before goes on with the warden it knows
+			h.stop()
+			h = start(before)
+			h.keeperHello()
+			started(h, after)
+			recorded(after, before)
+		}
+	}
+	h.sayHello("warden", after)
+	h.healthTrial("h1", info(after, 2, 1, true))
+	repoint(t, l.Bin(), exe[after])
+	h.healthTrial("h2", nil)
+	recorded(after, after)
+	h.stop()
+
+	// Back, by the rule of the version before (ofLineage has not changed).
+	repoint(t, l.Bin(), exe[before])
+	h = start(before)
+	h.keeperHello()
+	started(h, before)
+	recorded(before, before)
+}
+
+// A record that an earlier version's keeper left for this version's warden is
+// put right by a keeper that starts without a trial.
+func TestAKeeperWithoutATrialTakesOverTheRecordOfItsWarden(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	exe := linkKeeper(t, l, "0.5.1")
+	writeState(t, l, State{WardenVersions: &WardenVersions{KnownGood: &KnownGoodWarden{Exe: resolved(t, exe), Version: "0.5.1", Keeper: "0.5.0"}}})
+	h := trialKeeper(t, l, exe, "0.5.1", 1)
+	h.hello()
+	if got := knownGood(readState(t, l)); got != (KnownGoodWarden{Exe: resolved(t, exe), Version: "0.5.1", Keeper: "0.5.1"}) {
+		t.Errorf("the known-good warden is %+v", got)
+	}
+}
