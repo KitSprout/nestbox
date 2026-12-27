@@ -39,3 +39,12 @@ func WaitExited(pid int) error {
 		}
 	}
 }
+
+// exitedNow tells, without waiting, whether the child pid has ended.
+func exitedNow(pid int) bool {
+	i, err := get(pid)
+	return errors.Is(err, ErrNotFound) || err == nil && i.Ended
+}
+
+// bytesToRead asks how much is in a pipe: FIONREAD of sys/filio.h.
+const bytesToRead = 0x4004667f

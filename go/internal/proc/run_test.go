@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -31,14 +34,32 @@ func shell(script string) (Command, *clocktest.Fake) {
 
 func mustRun(t *testing.T, ctx context.Context, c Command) Ended {
 	t.Helper()
-	e, err := Run(ctx, c)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := runWithin(t, ctx, c)
 	if e.KillErr != nil {
 		t.Errorf("its group could not be ended: %v", e.KillErr)
 	}
 	return e
+}
+
+// runWithin fails the test when Run does not return.
+func runWithin(t *testing.T, ctx context.Context, c Command) Ended {
+	t.Helper()
+	type answer struct {
+		e   Ended
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() { e, err := Run(ctx, c); done <- answer{e, err} }()
+	select {
+	case a := <-done:
+		if a.err != nil {
+			t.Fatal(a.err)
+		}
+		return a.e
+	case <-patience(t):
+		t.Fatal("Run did not return")
+	}
+	return Ended{}
 }
 
 // gate is an input that comes when the test lets it.
@@ -147,8 +168,13 @@ func TestRunEndsTheGroupOfAProgramThatEndedByItselfWhenAsked(t *testing.T) {
 	}
 }
 
-// A child of the program's that takes no notice of any signal but SIGKILL, and
-// says its process id.
+// idle goes on until a signal ends it. A shell that waits for a program in the
+// background can miss a signal that comes just before it waits; this one sees it
+// after the next short sleep.
+const idle = "while :; do sleep 0.05; done"
+
+// stubborn is a child of the program's that takes no notice of any signal but
+// SIGKILL, and says its process id.
 const stubborn = `/bin/sh -c 'trap "" TERM INT; echo $$; exec sleep 300' & `
 
 func TestRunKillsTheGroupAtTheLimit(t *testing.T) {
@@ -171,7 +197,7 @@ func TestRunKillsTheGroupAtTheLimit(t *testing.T) {
 
 func TestRunAsksAProgramToEndAtTheLimitFirst(t *testing.T) {
 	t.Parallel()
-	c, clk := shell("trap 'echo bye; exit 5' TERM; " + stubborn + "wait")
+	c, clk := shell("trap 'echo bye; exit 5' TERM; " + stubborn + idle)
 	c.Limit, c.LimitSignal, c.CancelSignal, c.Grace = time.Minute, syscall.SIGTERM, syscall.SIGINT, 5*time.Second
 	c.Stdout.Keep = All
 	left := 0
@@ -226,7 +252,7 @@ func TestRunEndsAProgramWhenTheContextIsCancelled(t *testing.T) {
 		code  int
 		sig   syscall.Signal
 	}{"at once": {0, -1, syscall.SIGKILL}, "asked first": {syscall.SIGINT, 6, 0}} {
-		cmd, _ := shell("trap 'exit 6' INT; " + stubborn + "wait")
+		cmd, _ := shell("trap 'exit 6' INT; " + stubborn + idle)
 		cmd.Limit, cmd.LimitSignal, cmd.CancelSignal, cmd.Grace = time.Hour, syscall.SIGTERM, c.first, time.Minute
 		ctx, cancel := context.WithCancel(context.Background())
 		left := 0
@@ -396,21 +422,65 @@ func TestRunGivesAProgramItsInput(t *testing.T) {
 	}
 }
 
-// An input that is held open has no end while the program runs: a program that
-// reads to it goes on, and one that does not care ends as ever.
+// An input that is held open has no end while the program runs, whether
+// something was given before or not.
 func TestRunHoldsAnInputOpen(t *testing.T) {
 	t.Parallel()
-	c, clk := shell("read a; echo $a; cat; echo closed")
-	c.Input, c.HoldInput, c.Limit = strings.NewReader("given\n"), true, time.Minute
-	c.Stdout.Keep = All
-	c.Stdout.Line = func(string) { clk.Advance(time.Minute) }
-	if e := mustRun(t, context.Background(), c); e.Why != AtLimit || string(e.Stdout) != "given\n" {
-		t.Errorf("ended %+v with %q", e, e.Stdout)
+	// Beside the program something reads its input to the end and says so; the
+	// moment given to it is longer than that takes, and a test that is right does
+	// not depend on it.
+	const reads = `exec 3<&0; { cat <&3; echo closed; } & sleep 0.2; echo open; wait`
+	for name, c := range map[string]struct {
+		in     io.Reader
+		script string
+		want   string
+	}{
+		"nothing given":     {nil, reads, "open\n"},
+		"something given":   {strings.NewReader("given\n"), "read a; echo $a; " + reads, "given\nopen\n"},
+		"a file with input": {given(t, "given\n"), "read a; echo $a; " + reads, "given\nopen\n"},
+	} {
+		cmd, clk := shell(c.script)
+		cmd.Input, cmd.HoldInput, cmd.Limit = c.in, true, time.Minute
+		cmd.Stdout.Keep = All
+		cmd.Stdout.Line = func(l string) {
+			if l == "open" {
+				clk.Advance(time.Minute)
+			}
+		}
+		if e := mustRun(t, context.Background(), cmd); e.Why != AtLimit || string(e.Stdout) != c.want {
+			t.Errorf("%s: ended %+v with %q", name, e, e.Stdout)
+		}
 	}
-	c, _ = shell("exit 0")
+	c, _ := shell("exit 0") // one that does not care ends as ever
 	c.HoldInput = true
 	if e := mustRun(t, context.Background(), c); e.Why != ByItself || e.Err() != nil {
 		t.Errorf("ended %+v, %v", e, e.Err())
+	}
+}
+
+// given is a file that holds text.
+func given(t *testing.T, text string) *os.File {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "in")
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	return f
+}
+
+// What a program left running and that reads the held input sees its end with the
+// program's, not after the last read of the output.
+func TestRunEndsAHeldInputWithTheProgram(t *testing.T) {
+	t.Parallel()
+	c, _ := shell(`exec 3<&0; { cat <&3; echo closed; } & exit 0`)
+	c.HoldInput, c.Stdout.Keep, c.OutputWait = true, All, time.Minute
+	if e := mustRun(t, context.Background(), c); e.OutputErr != nil || string(e.Stdout) != "closed\n" {
+		t.Errorf("ended %+v with %q", e, e.Stdout)
 	}
 }
 
@@ -439,7 +509,6 @@ func TestRunSaysWhyAProgramDidNotStart(t *testing.T) {
 }
 
 func TestRunStartsABusyExecutableAgain(t *testing.T) {
-	t.Parallel()
 	exe := filepath.Join(t.TempDir(), "probe")
 	w, err := os.OpenFile(exe, os.O_CREATE|os.O_WRONLY, 0o755)
 	if err != nil {
@@ -452,7 +521,7 @@ func TestRunStartsABusyExecutableAgain(t *testing.T) {
 	c, _ := shell("")
 	c.Path, c.Args, c.Stdout.Keep = exe, nil, All
 	tries := 0
-	c.start = func(cmd *exec.Cmd) error {
+	c.system.start = func(cmd *exec.Cmd) error {
 		tries++
 		switch {
 		case tries == 1 && runtime.GOOS == "linux": // refused by the system itself
@@ -466,7 +535,8 @@ func TestRunStartsABusyExecutableAgain(t *testing.T) {
 		return cmd.Start()
 	}
 	// The clock stands still: the further tries wait on the real one.
-	if e := mustRun(t, context.Background(), c); tries != 3 || string(e.Stdout) != "ran\n" || e.Err() != nil {
+	// On Linux another test's program may hold the file open for a moment more.
+	if e := mustRun(t, context.Background(), c); tries < 3 || string(e.Stdout) != "ran\n" || e.Err() != nil {
 		t.Errorf("%d tries, wrote %q, %v", tries, e.Stdout, e.Err())
 	}
 }
@@ -530,11 +600,228 @@ func TestTheEndOfAProgramIsSeenByLookingWhereItCannotBeWaitedFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	lookUntilExited(cmd.Process.Pid)
-	if !func() bool { i, err := System().Get(cmd.Process.Pid); return err == nil && i.Ended }() {
+	if i, err := System().Get(cmd.Process.Pid); err != nil || !i.Ended {
 		t.Error("it returned before the end, or reaped the program")
 	}
 	if err := cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
 	lookUntilExited(cmd.Process.Pid) // gone
+}
+
+// What the start of a program takes, as the system's check of a new executable or
+// the wait for a busy one, does not count against its limit.
+func TestRunCountsTheLimitFromTheStart(t *testing.T) {
+	t.Parallel()
+	c, clk := shell("sleep 0.2; exit 4")
+	c.Limit = time.Minute
+	c.system.start = func(cmd *exec.Cmd) error { clk.Advance(time.Minute); return cmd.Start() }
+	if e := mustRun(t, context.Background(), c); e.Why != ByItself || e.Code != 4 {
+		t.Errorf("ended %+v", e)
+	}
+}
+
+func TestRunTellsTheStartBeforeAnyOutput(t *testing.T) {
+	t.Parallel()
+	c, _ := shell("echo one; echo two >&2")
+	var told atomic.Bool
+	line := func(l string) {
+		if !told.Load() {
+			t.Errorf("the line %q came before the start was told", l)
+		}
+	}
+	c.Stdout.Line, c.Stderr.Line = line, line
+	// It ends with its output written: a line that is read could come now.
+	c.Started = func(pid int) { untilEnded(t, pid); pause(20 * time.Millisecond); told.Store(true) }
+	mustRun(t, context.Background(), c)
+}
+
+// What a program wrote before it ended is read whole, also by a slow reader that
+// is not done when the wait for the output is over.
+func TestRunLosesNothingToASlowReader(t *testing.T) {
+	t.Parallel()
+	const script = "echo first; head -c 200000 /dev/zero | tr '\\0' x; echo; echo last"
+	for name, c := range map[string]struct {
+		script string
+		held   bool
+	}{"nothing left running": {script, false}, "something left running": {"sleep 300 & echo $! >&2; " + script, true}} {
+		cmd, _ := shell(c.script)
+		cmd.OutputWait = time.Millisecond
+		cmd.Stdout.Keep, cmd.Stderr.Keep = All, All
+		slow := 0
+		cmd.Stdout.Line = func(string) {
+			if slow++; slow < 3 {
+				pause(100 * time.Millisecond)
+			}
+		}
+		e := mustRun(t, context.Background(), cmd)
+		if n := len("first\n") + 200000 + len("\nlast\n"); len(e.Stdout) != n || slow != 3 {
+			t.Errorf("%s: %d bytes in %d lines, want %d in 3", name, len(e.Stdout), slow, n)
+		}
+		if held := errors.Is(e.OutputErr, ErrOutputHeld); held != c.held || !held && e.OutputErr != nil {
+			t.Errorf("%s: %v", name, e.OutputErr)
+		}
+		if c.held {
+			pidIn(t, string(e.Stderr))
+		}
+	}
+}
+
+// One that is left running and goes on writing does not keep Run.
+func TestRunStopsReadingWhatGoesOnWriting(t *testing.T) {
+	t.Parallel()
+	c, _ := shell("while echo more; do :; done 2>/dev/null & echo $! >&2")
+	c.OutputWait, c.Stdout.Keep, c.Stderr.Keep = 20*time.Millisecond, 10, All
+	if e := mustRun(t, context.Background(), c); !errors.Is(e.OutputErr, ErrOutputHeld) || e.Err() != nil {
+		t.Errorf("ended %+v", e)
+	} else {
+		pidIn(t, string(e.Stderr))
+	}
+}
+
+// The first signal goes to the whole group.
+func TestRunAsksTheWholeGroupToEnd(t *testing.T) {
+	t.Parallel()
+	for name, g := range map[string]Group{"own group": OwnGroup, "own session": OwnSession} {
+		c, clk := shell("trap 'wait; exit 5' TERM; /bin/sh -c 'trap \"echo heard; exit 0\" TERM; echo ready; " + idle + "' & " + idle)
+		c.Group, c.Limit, c.LimitSignal, c.Grace = g, time.Minute, syscall.SIGTERM, time.Minute
+		c.Stdout.Keep = All
+		c.Stdout.Line = func(l string) {
+			if l == "ready" {
+				clk.Advance(time.Minute)
+			}
+		}
+		if e := mustRun(t, context.Background(), c); string(e.Stdout) != "ready\nheard\n" || e.Code != 5 {
+			t.Errorf("%s: ended %+v with %q", name, e, e.Stdout)
+		}
+	}
+}
+
+// watched is the system's process table and signals, with a list of the test's
+// own. It notes each signal, and whether the program was reaped before it.
+type watched struct {
+	Proc
+	list  func() ([]Info, error)
+	kill  func() error // in the place of the group's signal
+	lists int
+	sent  []string
+}
+
+func (w *watched) List() ([]Info, error) {
+	w.lists++
+	if w.list == nil {
+		return w.Proc.List()
+	}
+	return w.list()
+}
+
+func (w *watched) note(what string, pid int, sig syscall.Signal) {
+	state := "running"
+	if i, err := w.Proc.Get(pid); err != nil {
+		state = "reaped"
+	} else if i.Ended {
+		state = "ended"
+	}
+	w.sent = append(w.sent, fmt.Sprintf("%s %v %s", what, sig, state))
+}
+
+func (w *watched) Signal(pid int, sig syscall.Signal) error {
+	w.note("program", pid, sig)
+	return w.Proc.Signal(pid, sig)
+}
+
+func (w *watched) KillGroup(pid int, sig syscall.Signal) error {
+	w.note("group", pid, sig)
+	if w.kill != nil {
+		return w.kill()
+	}
+	return w.Proc.KillGroup(pid, sig)
+}
+
+func TestRunSignalsTheGroupBeforeTheProgramIsReaped(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		script string
+		change func(*Command)
+		want   []string
+	}{
+		"by itself": {"exit 0", func(c *Command) { c.Limit = 0 }, nil},
+		"by itself, its group too": {"exit 0", func(c *Command) { c.Limit, c.EndGroup = 0, true },
+			[]string{"group killed ended"}},
+		"at the limit": {"echo ready; sleep 300; exit 0", func(*Command) {},
+			[]string{"group killed running", "group killed ended"}},
+		"asked first": {"trap 'exit 0' TERM; echo ready; " + idle, func(c *Command) { c.LimitSignal, c.Grace = syscall.SIGTERM, time.Minute },
+			[]string{"group terminated running", "group killed ended", "group killed ended"}},
+		"caller's group": {"echo ready; exec sleep 300", func(c *Command) { c.Group = CallersGroup },
+			[]string{"program killed running"}},
+	} {
+		cmd, clk := shell(c.script)
+		w := &watched{Proc: System()}
+		cmd.system.procs, cmd.Limit = w, time.Minute
+		cmd.Stdout.Line = func(string) { clk.Advance(time.Minute) }
+		c.change(&cmd)
+		mustRun(t, context.Background(), cmd)
+		if !slices.Equal(w.sent, c.want) {
+			t.Errorf("%s: sent %q, want %q", name, w.sent, c.want)
+		}
+	}
+}
+
+func TestRunWaitsUntilTheKilledGroupIsGone(t *testing.T) {
+	t.Parallel()
+	refused, unread := errors.New("refused"), errors.New("no process table")
+	for name, c := range map[string]struct {
+		stays int // how often something is still there; -1 always
+		list  error
+		kill  error
+		want  func(error) bool
+	}{
+		"gone after a while":              {3, nil, nil, func(err error) bool { return err == nil }},
+		"gone, though the kill failed":    {3, nil, refused, func(err error) bool { return err == nil }},
+		"still there":                     {-1, nil, nil, func(err error) bool { return err != nil && strings.Contains(err.Error(), "was still there") }},
+		"still there, as the kill failed": {-1, nil, refused, func(err error) bool { return errors.Is(err, refused) }},
+		"not known":                       {0, unread, nil, func(err error) bool { return errors.Is(err, unread) }},
+	} {
+		cmd, _ := shell("exit 0")
+		cmd.EndGroup = true
+		pid := 0
+		cmd.Started = func(p int) { pid = p }
+		w := &watched{Proc: System(), kill: func() error { return c.kill }}
+		w.list = func() ([]Info, error) {
+			if c.stays >= 0 && w.lists > c.stays {
+				return []Info{{PID: pid, PGID: pid, Ended: true}, {PID: pid + 1, PGID: pid, Ended: true}}, c.list
+			}
+			return []Info{{PID: pid + 1, PGID: pid}}, c.list
+		}
+		cmd.system.procs = w
+		if c.stays < 0 {
+			cmd.system.groupWait = 20 * time.Millisecond
+		}
+		e := runWithin(t, context.Background(), cmd)
+		if !c.want(e.KillErr) || e.Err() != nil {
+			t.Errorf("%s: %v; ended %v", name, e.KillErr, e.Err())
+		}
+		if c.stays > 0 && w.lists != c.stays+1 {
+			t.Errorf("%s: looked %d times", name, w.lists)
+		}
+	}
+}
+
+// Whoever waits for the program's end by its process id is done with that before
+// the program is reaped.
+func TestRunReapsAProgramAfterItsEndWasWaitedFor(t *testing.T) {
+	t.Parallel()
+	c, clk := shell("exit 4")
+	c.Limit = time.Minute
+	c.Started = func(pid int) { untilEnded(t, pid); clk.Advance(time.Minute) }
+	c.system.waitExited = func(pid int) error {
+		pause(50 * time.Millisecond) // the limit is seen first
+		if _, err := System().Get(pid); err != nil {
+			t.Errorf("the program was reaped: %v", err)
+		}
+		return WaitExited(pid)
+	}
+	if e := mustRun(t, context.Background(), c); e.Why != ByItself || e.Code != 4 {
+		t.Errorf("ended %+v", e)
+	}
 }

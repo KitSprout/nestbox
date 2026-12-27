@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"nestbox/internal/clock"
 )
 
@@ -29,8 +31,9 @@ type Command struct {
 	Group Group
 
 	// Input is what the program reads: nil gives it nothing, a file is handed
-	// to the program itself, anything else is copied to it. A reader that
-	// blocks is not waited for once the program has ended.
+	// to the program itself, anything else is copied to it. The copying is not
+	// waited for once the program has ended, so the reader may still be in use
+	// for a moment after Run has returned, or for as long as it blocks.
 	Input io.Reader
 	// HoldInput keeps the input open, after what Input gives, until the
 	// program has ended: only this process holds the other end, so the program
@@ -42,12 +45,14 @@ type Command struct {
 	// the program writes the two; Stderr is not used.
 	Joined bool
 
-	// Limit is how long the program may take; 0 is without a limit. A deadline
-	// of the context holds beside it.
+	// Limit is how long the program may take from the moment it runs; what its
+	// start took does not count. 0 is without a limit. A deadline of the context
+	// holds beside it.
 	Limit time.Duration
 	// LimitSignal is sent first when Limit has passed, CancelSignal when the
-	// context has ended, for either reason; Grace later everything is killed. 0
-	// is no first signal: it is killed at once.
+	// context has ended, for either reason; Grace later everything is killed.
+	// When the program itself ends within the grace, what is left of its group
+	// is killed at once. 0 is no first signal: everything is killed at once.
 	LimitSignal, CancelSignal syscall.Signal
 	Grace                     time.Duration
 	// EndGroup ends what the program has started and left in its group also
@@ -60,7 +65,9 @@ type Command struct {
 	// seconds.
 	OutputWait time.Duration
 
-	// Started, where given, is told the process id as soon as the program runs.
+	// Started, where given, is told the process id once the program runs and
+	// before anything of its output is given to Line or To. The program's input
+	// and output wait for it, so it must return at once.
 	Started func(pid int)
 
 	// Clock times Limit and Grace and tells how long the run took; it must be
@@ -69,7 +76,31 @@ type Command struct {
 	// for writing, the last read of the output, the end of a killed group.
 	Clock clock.Clock
 
-	start func(*exec.Cmd) error // tests put something before the start
+	system standIns // for tests
+}
+
+// standIns stand in for the system where a test gives them.
+type standIns struct {
+	start      func(*exec.Cmd) error
+	procs      Proc
+	waitExited func(pid int) error
+	groupWait  time.Duration
+}
+
+func (s standIns) orReal() standIns {
+	if s.start == nil {
+		s.start = (*exec.Cmd).Start
+	}
+	if s.procs == nil {
+		s.procs = System()
+	}
+	if s.waitExited == nil {
+		s.waitExited = WaitExited
+	}
+	if s.groupWait == 0 {
+		s.groupWait = groupWait
+	}
+	return s
 }
 
 // Group is the process group a program runs in.
@@ -100,10 +131,12 @@ type Output struct {
 	Tail bool
 	// To gets everything as it comes. A file, with no other part given, is
 	// handed to the program itself. When it does not take what it is given the
-	// output is closed, as a pipe is whose reader is gone.
+	// output is closed, as a pipe is whose reader is gone. It must not block:
+	// Run returns only after its last call, at the limit too.
 	To io.Writer
 	// Line is called with each line, without its end; also with a last one that
-	// has none. A line of more than 1 MiB is cut to that.
+	// has none. A line of more than 1 MiB is cut to that. It must not block, as
+	// To.
 	Line func(string)
 }
 
@@ -124,7 +157,11 @@ const (
 // still held an output open at the end of OutputWait.
 var ErrOutputHeld = exec.ErrWaitDelay
 
-// Why says what brought a program's end about.
+// LookPath finds a program in this process's PATH, as Run does.
+func LookPath(name string) (string, error) { return exec.LookPath(name) }
+
+// Why says what brought a program's end about. When the limit passes and the
+// context ends at the same time it is either of the two.
 type Why int
 
 const (
@@ -155,7 +192,7 @@ type Ended struct {
 	// own end is not changed by it.
 	OutputErr error
 	// KillErr says why the program's group, which was to end, could not be
-	// ended; nil when nothing is left of it.
+	// ended, or why that is not known; nil when nothing is left of it.
 	KillErr error
 
 	Took time.Duration
@@ -169,7 +206,8 @@ func (e Ended) Err() error { return e.err }
 
 // Run starts c and waits for its end, which is the only way for it to return
 // once the program runs. The error is that of a program that did not start; how
-// one ended that did is in Ended alone.
+// one ended that did is in Ended alone. An Output.To or Output.Line that blocks
+// keeps it from returning, whatever the limit.
 //
 // Every signal is sent before the program is reaped: until then neither its
 // process id nor its group's can be another's.
@@ -185,17 +223,8 @@ func Run(ctx context.Context, c Command) (Ended, error) {
 	if err != nil {
 		return Ended{}, err
 	}
+	sys := c.system.orReal()
 	began := c.Clock.Now()
-	var limit <-chan time.Time
-	if c.Limit > 0 {
-		t := c.Clock.NewTimer(c.Limit)
-		defer t.Stop()
-		limit = t.C()
-	}
-	start := c.start
-	if start == nil {
-		start = (*exec.Cmd).Start
-	}
 	var cmd *exec.Cmd
 	err = RetryBusy(ctx, clock.Real(), func() error {
 		cmd = exec.Command(c.Path, c.Args...)
@@ -217,18 +246,29 @@ func Run(ctx context.Context, c Command) (Ended, error) {
 		case OwnSession:
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		}
-		return start(cmd)
+		return sys.start(cmd)
 	})
 	if err != nil {
 		return Ended{}, err
 	}
-	s.copy(c)
+	var limit <-chan time.Time
+	if c.Limit > 0 {
+		t := c.Clock.NewTimer(c.Limit)
+		defer t.Stop()
+		limit = t.C()
+	}
 	pid := cmd.Process.Pid
 	if c.Started != nil {
 		c.Started(pid)
 	}
+	s.copy(c)
 	exited := make(chan struct{})
-	go func() { untilExited(pid); close(exited) }()
+	go func() {
+		if sys.waitExited(pid) != nil { // as when no file can be opened
+			lookUntilExited(pid)
+		}
+		close(exited)
+	}()
 
 	var e Ended
 	var first syscall.Signal
@@ -239,12 +279,12 @@ func Run(ctx context.Context, c Command) (Ended, error) {
 	case <-ctx.Done():
 		e.Why, first = whyDone(ctx), c.CancelSignal
 	}
-	if e.Why != ByItself && hasExited(pid) { // before anything was sent
+	if e.Why != ByItself && (closed(exited) || exitedNow(pid)) { // before anything was sent
 		e.Why = ByItself
 	}
 	if e.Why != ByItself {
 		if first != 0 {
-			signalRun(c.Group, pid, first)
+			signalRun(sys.procs, c.Group, pid, first)
 			grace := c.Clock.NewTimer(c.Grace)
 			select {
 			case <-exited:
@@ -252,11 +292,13 @@ func Run(ctx context.Context, c Command) (Ended, error) {
 			}
 			grace.Stop()
 		}
-		signalRun(c.Group, pid, syscall.SIGKILL)
-		<-exited
+		signalRun(sys.procs, c.Group, pid, syscall.SIGKILL)
 	}
+	// Also when its end is known already: what waits for it must be done with the
+	// process id before the program is reaped.
+	<-exited
 	if c.Group != CallersGroup && (c.EndGroup || e.Why != ByItself) {
-		e.KillErr = endGroup(pid)
+		e.KillErr = endGroup(sys, pid)
 	}
 	e.err = cmd.Wait()
 	e.Code = -1
@@ -269,6 +311,9 @@ func Run(ctx context.Context, c Command) (Ended, error) {
 	wait := c.OutputWait
 	if wait <= 0 {
 		wait = outputWait
+	}
+	if s.in != nil {
+		s.in.Close() // for what the program left running and that reads it too
 	}
 	s.finish(&e, wait)
 	e.Took = c.Clock.Now().Sub(began)
@@ -284,70 +329,71 @@ func whyDone(ctx context.Context) Why {
 	return Cancelled
 }
 
-// untilExited returns once the child pid has ended; it does not reap it.
-func untilExited(pid int) {
-	if WaitExited(pid) != nil { // as when no file can be opened
-		lookUntilExited(pid)
+func closed(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
 	}
 }
 
-// lookUntilExited is untilExited where the end cannot be waited for.
+// lookUntilExited is WaitExited where the end cannot be waited for.
 func lookUntilExited(pid int) {
-	for !hasExited(pid) {
+	for !exitedNow(pid) {
 		pause(groupPoll)
 	}
-}
-
-func hasExited(pid int) bool {
-	i, err := System().Get(pid)
-	return errors.Is(err, ErrNotFound) || err == nil && i.Ended
 }
 
 func pause(d time.Duration) { _ = clock.Sleep(context.Background(), clock.Real(), d) }
 
 // signalRun signals the program pid, not reaped yet, with its group where it
 // has one of its own. One that has ended meanwhile takes no notice.
-func signalRun(g Group, pid int, sig syscall.Signal) {
+func signalRun(p Proc, g Group, pid int, sig syscall.Signal) {
 	if g == CallersGroup {
-		_ = System().Signal(pid, sig)
+		_ = p.Signal(pid, sig)
 		return
 	}
-	_ = System().KillGroup(pid, sig)
+	_ = p.KillGroup(pid, sig)
 }
 
 // endGroup kills what is left of the group of pid, which has ended and is not
 // reaped yet, and returns when it is gone.
-func endGroup(pid int) error {
+func endGroup(sys standIns, pid int) error {
 	// macOS refuses the signal when all that is left has ended or is ending, so
 	// an error alone says nothing: what counts is whether something stays.
-	err := System().KillGroup(pid, syscall.SIGKILL)
+	kerr := sys.procs.KillGroup(pid, syscall.SIGKILL)
 	clk := clock.Real()
-	for late := clk.Now().Add(groupWait); groupLeft(pid); pause(groupPoll) {
-		if clk.Now().Before(late) {
-			continue
+	for late := clk.Now().Add(sys.groupWait); ; pause(groupPoll) {
+		left, err := groupLeft(sys.procs, pid)
+		switch {
+		case err != nil:
+			return fmt.Errorf("what is left of process group %d is not known: %w", pid, errors.Join(err, kerr))
+		case !left:
+			return nil
+		case clk.Now().Before(late):
+		case kerr != nil:
+			return kerr
+		default:
+			return fmt.Errorf("process group %d was still there %s after it was killed", pid, sys.groupWait)
 		}
-		if err == nil {
-			err = fmt.Errorf("process group %d was still there %s after it was killed", pid, groupWait)
-		}
-		return err
 	}
-	return nil
 }
 
 // groupLeft reports whether a process of the group of pid, but pid, still runs.
 // One that has ended and that nobody has reaped, as in a container without an
 // init process, does not count.
-func groupLeft(pid int) bool {
-	all, err := System().List()
+func groupLeft(p Proc, pid int) (bool, error) {
+	all, err := p.List()
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, i := range all {
 		if i.PGID == pid && i.PID != pid && !i.Ended {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // streams are the input and the outputs of one run.
@@ -430,25 +476,25 @@ func (s *streams) copy(c Command) {
 	}
 }
 
-// finish reads the outputs of the ended program to their end, but no longer than
-// wait, and puts them into e.
+// finish reads the outputs of the ended program to their end and puts them into
+// e. It does not wait longer than wait for more to come; what has come by then is
+// still read.
 func (s *streams) finish(e *Ended, wait time.Duration) {
 	read := make(chan struct{})
 	go func() { s.readers.Wait(); close(read) }()
 	t := clock.Real().NewTimer(wait)
 	defer t.Stop()
-	held := false
 	select {
 	case <-read:
 	case <-t.C():
-		held = true
 		for _, k := range []*sink{s.out, s.err} {
-			if k != nil {
+			if k != nil && k.r.SetReadDeadline(time.Unix(1, 0)) != nil {
 				k.r.Close()
 			}
 		}
 		<-read
 	}
+	held := s.out != nil && s.out.held || s.err != nil && s.err.held
 	if s.out != nil {
 		e.Stdout, e.StdoutCut = s.out.result()
 		e.OutputErr = s.out.err
@@ -478,6 +524,7 @@ type sink struct {
 	cut  bool
 	line []byte
 	some bool  // a line has begun
+	held bool  // the reading was given up before the end of the output
 	err  error // of o.To
 }
 
@@ -489,12 +536,51 @@ func (k *sink) read() {
 			k.r.Close()
 			break
 		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			k.rest(buf)
+		} else if errors.Is(err, os.ErrClosed) {
+			k.held = true
+		}
 		if err != nil {
 			break
 		}
 	}
 	if k.some {
 		k.lineEnds()
+	}
+}
+
+// rest reads what is in the pipe now, without waiting for more, and finds out
+// whether that was the end of the output.
+func (k *sink) rest(buf []byte) {
+	k.held = true
+	pipe, err := k.r.SyscallConn()
+	if err != nil {
+		return
+	}
+	there := 0
+	if cerr := pipe.Control(func(fd uintptr) { there, err = unix.IoctlGetInt(int(fd), bytesToRead) }); cerr != nil || err != nil {
+		return
+	}
+	for {
+		n := 0
+		// The descriptor does not block, and Control knows no deadline.
+		cerr := pipe.Control(func(fd uintptr) { n, err = unix.Read(int(fd), buf[:min(len(buf), max(there, 1))]) })
+		switch {
+		case errors.Is(err, unix.EINTR):
+			continue
+		case cerr != nil || err != nil:
+			return
+		case n == 0:
+			k.held = false
+			return
+		}
+		if !k.take(buf[:n]) {
+			return
+		}
+		if there -= n; there < 0 {
+			return // it has come since: somebody goes on writing
+		}
 	}
 }
 
