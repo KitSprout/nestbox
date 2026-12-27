@@ -10,6 +10,7 @@ package fsx
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -245,12 +246,37 @@ func copyOver(src, target string, mode fs.FileMode) error {
 func SyncDir(dir string) { syncDir(dir) }
 
 // EnsureDir creates path and its parents and gives path itself the data
-// location's directory mode.
+// location's directory mode. The error of a link to a place that is away says so.
 func EnsureDir(path string) error {
 	if err := os.MkdirAll(path, layout.DirMode); err != nil {
-		return err
+		return cmp.Or(leadsNowhere(path), err)
 	}
 	return os.Chmod(path, layout.DirMode)
+}
+
+// leadsNowhere is an error where path is a link to what is not there, as on a
+// volume that is away; else nil.
+func leadsNowhere(path string) error {
+	to, err := os.Readlink(path)
+	if err != nil {
+		return nil
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return fmt.Errorf("%s is a link to %s, which is not there", path, to)
+}
+
+// AwayDir names a folder of the data location that keeps nestbox from starting,
+// since it is a link to a place that is away; nil where there is none. The folder
+// of the database's copies is not needed for a start.
+func AwayDir(lay layout.Layout) error {
+	for _, dir := range lay.Dirs() {
+		if err := leadsNowhere(dir); err != nil && dir != lay.DBBackups() {
+			return err
+		}
+	}
+	return nil
 }
 
 // ReadIfExists reads path; ok is false when it does not exist.
