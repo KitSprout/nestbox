@@ -238,6 +238,20 @@ rm -rf "$tmp/out-nohash"
 chk="sh scripts/check-release.sh"
 head=$(git rev-parse HEAD)
 expect_ok "check-release.sh accepts the build" $chk "$out" 1.2.3 "$head"
+# Beside an installed nestbox, version tells of its switch too: one that goes on,
+# one that nothing drives and one that returned.
+switches="$tmp/switches"
+switch() { # <name> <the journal's last members>
+	mkdir -p "$switches/$1/nestbox/state"
+	printf '{"schema":1,"id":"sw-1","caller":"update","kind":"conversion","from":"1.2.3","to":"1.3.0","stage":"convert"%s}\n' "$2" \
+		>"$switches/$1/nestbox/state/switch.json"
+}
+switch driven ',"driver":{"pid":1}'
+switch undriven ''
+switch returned ',"result":{"outcome":"returned","stage":"convert","code":"no_space","at":"2027-03-02T14:11:00Z"}'
+for h in driven undriven returned; do
+	expect_ok "check-release.sh accepts the build beside a switch that is $h" env NESTBOX_DATA_HOME="$switches/$h" $chk "$out" 1.2.3 "$head"
+done
 expect_fail "check-release.sh: the executables' former names" "the names nestbox_1.2.3_<os>_<arch> are missing" \
 	env -u NESTBOX_RELEASE_FORMER_NAMES $chk "$out" 1.2.3 "$head"
 expect_fail "check-release.sh: another version" "prints" $chk "$out" 1.2.4 "$head"
