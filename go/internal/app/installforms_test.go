@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -103,6 +104,24 @@ func TestTheSizeOfTheCopyIsKnownBefore(t *testing.T) {
 	}
 	if before < size {
 		t.Errorf("the check counts %d bytes, the copy holds %d", before, size)
+	}
+}
+
+// What the log of a database behind a link holds counts too.
+func TestTheSizeOfTheCopyCountsTheLogOfALinkedDatabase(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	to := filepath.Join(t.TempDir(), "own.db")
+	if err := errors.Join(os.Rename(lay.DB(), to), os.Symlink(to, lay.DB())); err != nil {
+		t.Fatal(err)
+	}
+	before, err := installSetSize(lay)(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, to+"-wal", "a log of 20 bytes...")
+	if after, err := installSetSize(lay)(context.Background()); err != nil || after != before+20 {
+		t.Errorf("%d bytes, %d without the log: %v", after, before, err)
 	}
 }
 

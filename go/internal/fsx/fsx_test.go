@@ -76,6 +76,82 @@ func TestWriteFileThroughASymlinkRewritesTheTarget(t *testing.T) {
 	}
 }
 
+// A relative link leads on from where its folder really is.
+func TestARelativeLinkInAFolderThatIsALink(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	real := filepath.Join(dir, "volume", "config")
+	target := filepath.Join(dir, "volume", "shared.toml")
+	path := filepath.Join(dir, "data", "config", "host.toml")
+	if err := errors.Join(os.MkdirAll(real, 0o700), os.Mkdir(filepath.Join(dir, "data"), 0o700), os.WriteFile(target, []byte("old"), 0o600),
+		os.Symlink(real, filepath.Dir(path)), os.Symlink("../shared.toml", filepath.Join(real, "host.toml"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(path, []byte("new"), 0o600); err != nil || read(t, target) != "new" {
+		t.Errorf("written: %v, the file holds %q", err, read(t, target))
+	}
+	src := filepath.Join(dir, "copy")
+	if err := os.WriteFile(src, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MoveOver(src, path, 0o600); err != nil || read(t, target) != "before" {
+		t.Errorf("moved: %v, the file holds %q", err, read(t, target))
+	}
+}
+
+// A ".." in a link leads up from where the folder before it really is, as for
+// every other program, and not from where its name stands.
+func TestALinkThatLeadsUpAgainIsFollowedAsTheSystemDoes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(path, text string) {
+		t.Helper()
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := filepath.Join(dir, "state")
+	put(filepath.Join(dir, "volume", "in", "x"), "")
+	put(filepath.Join(dir, "volume", "own.db"), "the real one")
+	put(filepath.Join(state, "own.db"), "another")
+	if err := os.Symlink(filepath.Join(dir, "volume", "in"), filepath.Join(state, "disk")); err != nil {
+		t.Fatal(err)
+	}
+	for i, to := range []string{"disk/../own.db", "./disk//../own.db", filepath.Join(state, "disk") + "/../own.db", "../volume/own.db"} {
+		link := filepath.Join(state, "link"+string(rune('a'+i)))
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Resolve(link); err != nil || got != filepath.Join(dir, "volume", "own.db") {
+			t.Errorf("%s leads to %s, %v", to, got, err)
+		}
+	}
+	// To a file that is not there yet, in a folder that is and in one that is not.
+	for to, want := range map[string]string{"disk/../new.db": "volume/new.db", "../away/new.db": "away/new.db", "away/new.db": "state/away/new.db"} {
+		link := filepath.Join(state, "new")
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Resolve(link); err != nil || got != filepath.Join(dir, want) {
+			t.Errorf("%s leads to %s, %v", to, got, err)
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Up again from a folder that is not there it leads nowhere.
+	if err := os.Symlink("away/../own.db", filepath.Join(state, "nowhere")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Resolve(filepath.Join(state, "nowhere")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("through a folder that is not there: %s, %v", got, err)
+	}
+}
+
 func TestWriteFileFailsWithoutLeavingATemporaryFile(t *testing.T) {
 	dir := t.TempDir()
 	if err := WriteFile(filepath.Join(dir, "missing", "x"), []byte("x"), 0o600); err == nil {

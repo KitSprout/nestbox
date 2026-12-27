@@ -5,11 +5,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/download"
+	"nestbox/internal/versions/claudever/rollout"
 )
 
 // wanted asks for a version of at least minimum and gives what it was told.
@@ -147,25 +149,114 @@ func TestAVersionNoFolderCanTryIsToldAsThat(t *testing.T) {
 	}
 }
 
-// Past the first folder a held one is not judged and not passed over once it
-// was switched: who waits is told for what, once.
-func TestAFolderHeldAfterTheFirstOnePassedIsNamed(t *testing.T) {
+// Past the first folder a switched one that is held is not judged and not passed
+// over until its hold ends, however long that takes: the request ends with the
+// reason. The rollout goes on by itself then.
+func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.update = "claude = \"off\"\n" }})
 	e.publish(newV)
-	var got []string
-	e.w.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{Minimum: newV,
-		Waits: func(why string) { got = append(got, "waits: "+why) }, Done: func(why string) { got = append(got, "done "+why) }})
-	e.Settle()
+	got := e.ask(newV)
 	e.w.bad[newV] = "starting" // the next one is not online, and does not come online
 	e.w.c.Publish(facts.SetOnline("b", facts.Verdict{State: "starting"}))
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Settle()
+	if len(*got) != 1 || e.m.ro.Moving != "b" {
+		t.Fatalf("%q, %+v", *got, e.m.ro)
+	}
 	e.w.c.Services().Hold("b", "login_invalid")
 	e.Settle()
 	e.Advance(3 * api.OnlineWait)
-	if !slices.Equal(got, []string{"waits: b is held (login_invalid)"}) {
-		t.Fatalf("%q, a runs %s, b %s", got, e.exeOf("a"), e.exeOf("b"))
+	if want := []string{"begin", "done " + newV + " cannot be tried now, since b is held (login_invalid)"}; !slices.Equal(*got, want) {
+		t.Fatalf("%q, want %q", *got, want)
+	}
+	if e.m.ro.Over() || e.m.ro.Moving != "b" {
+		t.Errorf("the rollout does not wait for the hold: %+v", e.m.ro)
+	}
+	delete(e.w.bad, newV)
+	e.w.c.Publish(facts.SetOnline("b", facts.Verdict{State: "online"}))
+	e.w.c.Services().Release("b", "login_invalid")
+	e.Settle()
+	e.Advance(api.OnlineWait)
+	if v := e.w.c.Facts().ClaudeInUse(); v != newV || len(*got) != 2 {
+		t.Errorf("after the hold: in use %s, %q, %+v", v, *got, e.m.ro)
+	}
+}
+
+// A version that failed goes back once each folder is idle, which can take days:
+// the request ends as soon as it has failed, that of a lower version that stood
+// in the way too. The return goes on by itself.
+func TestARequestDoesNotWaitForTheReturnOfAVersionThatFailed(t *testing.T) {
+	t.Parallel()
+	const later = "2.1.400"
+	for name, c := range map[string]struct {
+		wanted, want string
+		first        bool // the lower version is being tried when the request comes
+	}{
+		"the version wanted": {newV, newV + " did not work here", false},
+		"one in the way":     {later, newV + " did not work here, and " + later + " is not tried before every service is back from it", true},
+	} {
+		e := newEnv(t, setup{world: func(w *world) { w.update, w.bad[newV] = "claude = \"off\"\n", "down" }})
+		e.publish(newV)
+		if c.first {
+			e.updateNow()
+			e.publish(later)
+		}
+		told := e.wanted(c.wanted)
+		e.w.setBusy("a", true)
+		e.Advance(48 * time.Hour)
+		if !slices.Equal(*told, []string{c.want}) {
+			t.Errorf("%s: told %q, want %q; %+v", name, *told, c.want, e.m.ro)
+		}
+		if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+			t.Errorf("%s: a was interrupted for the return", name)
+		}
+		e.w.setBusy("a", false)
+		e.Settle()
+		if e.exeOf("a") != e.Layout.ClaudeExe(oldV) || !e.m.ro.Over() {
+			t.Errorf("%s: a runs %s, %+v", name, e.exeOf("a"), e.m.ro)
+		}
+	}
+}
+
+// While the network is down no version is judged. The request ends once that has
+// lasted as long as a service has to come online; the version is taken when the
+// network is back.
+func TestARequestDoesNotWaitForTheNetwork(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.update = "claude = \"off\"\n" }})
+	e.publish(newV)
+	e.w.bad[newV] = "starting"
+	told := e.wanted(newV)
+	network := func(v facts.Verdict) {
+		for _, f := range []string{"a", "b", core.EntryFolder} {
+			e.w.c.Publish(facts.SetOnline(f, v))
+		}
+		e.Settle()
+	}
+	down, up := facts.Verdict{State: "down", Reason: rollout.ReasonUnreachable}, facts.Verdict{State: "online"}
+	network(down)
+	e.Advance(api.OnlineWait / 2)
+	network(up) // a short one does not count for the next
+	network(facts.Verdict{State: "starting"})
+	network(down)
+	e.Advance(api.OnlineWait - time.Second)
+	if len(*told) != 0 {
+		t.Fatalf("told %q before its time", *told)
+	}
+	e.Advance(48 * time.Hour)
+	if want := newV + " cannot be tried now, since nothing can be reached from this host"; !slices.Equal(*told, []string{want}) {
+		t.Fatalf("told %q, want %q; %+v", *told, want, e.m.ro)
+	}
+	if e.m.ro.Over() || e.versionState(newV) == "bad" {
+		t.Fatalf("the version was judged: %+v", e.m.ro)
+	}
+	delete(e.w.bad, newV)
+	network(up)
+	e.Signal("a", "c1", "SessionStart", nil)
+	e.Settle()
+	if v := e.w.c.Facts().ClaudeInUse(); v != newV || len(*told) != 1 {
+		t.Errorf("once it is back: in use %s, %+v", v, e.m.ro)
 	}
 }
 
