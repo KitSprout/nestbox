@@ -43,8 +43,8 @@ func report() *Report {
 		Accounts: Accounts{ok, []Account{{Account: "1f2e3d4c", Email: ptr("you@example.com"), Plan: ptr("max_5x")}}},
 		Usage: Usage{ok, []Reading{{Account: "1f2e3d4c", ReadAt: at(8, 30), Login: "default", Plan: ptr("max_5x"), State: "ok",
 			Quotas: []Quota{{Kind: "session", Percent: ptr(float64(83) / 2), ResetsAt: ptr(at(11, 0)), Severity: ptr("normal")},
-				{Kind: "weekly", Scope: ptr("opus"), Percent: ptr(float64(12))}}}}},
-		Tokens: Tokens{ok, []Hour{{Hour: at(8, 0), Account: ptr("1f2e3d4c"), Model: "claude-sonnet-5", Calls: 14, Input: 5120, Output: 9310,
+				{Kind: "weekly", Scope: ptr("model-a"), Percent: ptr(float64(12))}}}}},
+		Tokens: Tokens{ok, []Hour{{Hour: at(8, 0), Account: ptr("1f2e3d4c"), Model: "model-a", Calls: 14, Input: 5120, Output: 9310,
 			CacheWrite5m: 41000, CacheWrite1h: 0, CacheRead: 812000, CostUSD: ptr(0.482113)}}},
 		Days: FolderDays{ok, []FolderDay{{Folder: "docs", Day: "2026-12-31", Restarts: 2, UnplannedRestarts: 1, OfflineSeconds: 34,
 			UnobservedSeconds: 0, Versions: []string{"2.1.352"}}}}}

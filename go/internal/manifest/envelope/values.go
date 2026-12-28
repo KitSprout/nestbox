@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"nestbox/internal/settings"
@@ -18,6 +22,8 @@ import (
 // Time is a time: RFC 3339 in UTC, as 2026-12-31T09:30:00Z.
 type Time struct{ time.Time }
 
+var timeForm = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$`)
+
 func (Time) InWords() string { return "a time in UTC, as `2026-12-31T09:30:00Z`" }
 
 func (t Time) MarshalJSON() ([]byte, error) { return json.Marshal(t.UTC().Format(time.RFC3339Nano)) }
@@ -28,11 +34,11 @@ func (t *Time) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	at, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return fmt.Errorf("%q is not a time in RFC 3339, such as 2026-12-31T09:30:00Z", s)
+	if err != nil || !timeForm.MatchString(s) { // Go takes 9:30 and a comma too
+		return fmt.Errorf("%s is not a time in RFC 3339, such as 2026-12-31T09:30:00Z", quoted(s))
 	}
 	if _, offset := at.Zone(); offset != 0 {
-		return fmt.Errorf("%q is not in UTC", s)
+		return fmt.Errorf("%s is not in UTC", quoted(s))
 	}
 	t.Time = at.UTC()
 	return nil
@@ -51,8 +57,12 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	v, err := settings.ParseDuration(s)
-	if err != nil || v < 0 {
-		return fmt.Errorf("%q is not a duration, such as 30m", s)
+	days, _, inDays := strings.Cut(s, "d")
+	if n, bad := strconv.Atoi(days); inDays && (bad != nil || n > int(math.MaxInt64/(24*time.Hour))-1) {
+		err = errors.New("too long")
+	}
+	if err != nil || v < 0 || strings.ContainsAny(s, "+-") {
+		return fmt.Errorf("%s is not a duration, such as 30m", quoted(s))
 	}
 	*d = Duration(v)
 	return nil
@@ -80,7 +90,7 @@ func (m *Moment) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	if err := m.At.UnmarshalJSON(b); err != nil {
-		return errors.New(string(b) + " is neither a time in UTC, such as 2026-12-31T09:30:00Z, nor a duration, such as 2d")
+		return errors.New(short(string(b)) + " is neither a time in UTC, such as 2026-12-31T09:30:00Z, nor a duration, such as 2d")
 	}
 	return nil
 }
@@ -105,7 +115,12 @@ func (OrNull[T]) Inner() reflect.Type { return reflect.TypeFor[T]() }
 
 func (o OrNull[T]) MarshalJSON() ([]byte, error) { return json.Marshal(o.Value) }
 
-func (o *OrNull[T]) UnmarshalJSON(b []byte) error {
-	o.Given = true
-	return json.Unmarshal(b, &o.Value)
+// List is a list that is always there: without members it is [].
+type List[T any] []T
+
+func (l List[T]) MarshalJSON() ([]byte, error) {
+	if l == nil {
+		return []byte("[]"), nil
+	}
+	return plain([]T(l))
 }

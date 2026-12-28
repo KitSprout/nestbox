@@ -7,10 +7,10 @@ import "encoding/json"
 
 // Hello opens a channel. The extension's own has none of these.
 type Hello struct {
-	Nestbox string  `json:"nestbox,omitempty" doc:"from Nestbox: its version"`
-	Host    *Host   `json:"host,omitempty" doc:"from Nestbox: the computer"`
-	Window  int     `json:"window,omitempty" doc:"from Nestbox: how many items the extension may have at once" min:"1"`
-	Config  *Config `json:"config,omitempty" doc:"from Nestbox: what the user chose for the extension, as the request config gives it"`
+	Nestbox string  `json:"nestbox,omitempty" doc:"from Nestbox, which always has it: its version"`
+	Host    *Host   `json:"host,omitempty" doc:"from Nestbox, which always has it: the computer"`
+	Window  int     `json:"window,omitempty" doc:"from Nestbox, which always has it: how many items the extension may have at once" min:"1"`
+	Config  *Config `json:"config,omitempty" doc:"from Nestbox, which always has it: what the user chose for the extension, as the request config gives it"`
 }
 
 // Host is the computer.
@@ -52,7 +52,7 @@ type MessageChoices struct {
 type Deliver struct {
 	Way     string  `json:"way" doc:"manual, next_turn, automatic, scheduled or ask_first" need:"yes"`
 	Timing  *Timing `json:"timing,omitempty" doc:"when, for scheduled"`
-	Session string  `json:"session,omitempty" doc:"the session they come into, by its address, where the user named one"`
+	Session string  `json:"session,omitempty" doc:"the session they come into, where the user named one: its address, new for a new session, or docs/new for a new one in that folder"`
 }
 
 // Timing is a schedule.
@@ -101,11 +101,11 @@ type Item struct {
 	Kind        string   `json:"kind" doc:"the kind of item" need:"yes"`
 	CreatedAt   Time     `json:"created_at" doc:"when it was written" need:"yes"`
 	Text        string   `json:"text,omitempty" doc:"its text; of an event a sentence that stands on its own"`
-	From        string   `json:"from,omitempty" doc:"who wrote it: a session's address as studio/web/1. Left out for a message to a target and for a reply to a target's"`
+	From        string   `json:"from,omitempty" doc:"who wrote it: a session's address as studio/web/1, or a folder's as studio/web. Left out for a message to a target and for a reply to a target's"`
 	FromTitle   string   `json:"from_title,omitempty" doc:"the title of the session that wrote it"`
-	To          string   `json:"to,omitempty" doc:"whom it is for: extension:<name>, or a target of its own as person:amy"`
+	To          string   `json:"to,omitempty" doc:"whom it is for: extension:<name>, or a target of its own as person:amy, or host:studio-2/docs with a folder"`
 	Labels      []string `json:"labels,omitempty" doc:"its labels"`
-	ExpiresAt   *Time    `json:"expires_at,omitempty" doc:"until when it is handed over"`
+	ExpiresAt   *Time    `json:"expires_at,omitempty" doc:"until when it is handed over; without it for 7 days"`
 	ReplyTo     string   `json:"reply_to,omitempty" doc:"the message that it answers, or whose state it tells"`
 	SourceMsgID string   `json:"source_msg_id,omitempty" doc:"the id that the extension gave that message"`
 	State       string   `json:"state,omitempty" doc:"the new state of that message"`
@@ -180,20 +180,20 @@ type Next struct {
 type Sent struct {
 	MessageID string `json:"message_id" doc:"the message's id" need:"yes"`
 	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, or a session is told of it; waits: it waits in the inbox until somebody takes it" need:"yes" one:"subscribed waits"`
-	Next      *Next  `json:"next,omitempty" doc:"what Nestbox does next with it; left out when it waits for somebody"`
+	Next      *Next  `json:"next,omitempty" doc:"what Nestbox does next with it; left out for one that is unclaimed for another reason than waiting"`
 	Duplicate bool   `json:"duplicate" doc:"whether another request had brought the same source_msg_id before; nothing was written then" need:"yes"`
 }
 
 // Targets registers the targets of one scheme, all of them.
 type Targets struct {
-	Scheme  string   `json:"scheme" doc:"one of the manifest's inbox.schemes" need:"yes"`
-	Targets []Target `json:"targets" doc:"every target of the scheme; the list replaces the one before, and an empty one takes all of them out" need:"yes"`
+	Scheme  string       `json:"scheme" doc:"one of the manifest's inbox.schemes" need:"yes"`
+	Targets List[Target] `json:"targets" doc:"every target of the scheme; the list replaces the one before, and an empty one takes all of them out" need:"yes"`
 }
 
 // Target is whom or what a session can write to.
 type Target struct {
 	Name    string   `json:"name" doc:"its name in the address <scheme>:<name>: letters and digits of any script, ., _ and -, at most 64 characters" need:"yes"`
-	Title   string   `json:"title,omitempty" doc:"its name as people read it, one line"`
+	Title   string   `json:"title,omitempty" doc:"its name as people read it, one line" line:"yes"`
 	Folders []string `json:"folders,omitempty" doc:"its folders, for a scheme whose targets have folders"`
 }
 
@@ -211,7 +211,7 @@ type LeftOut struct {
 // Progress says how far a message for a target has come on the other side.
 type Progress struct {
 	MessageID string `json:"message_id" doc:"the message, by the id of its item" need:"yes"`
-	State     string `json:"state" doc:"how far it has come; in any order, the last one counts" need:"yes" one:"held delivered unclaimed read answered failed"`
+	State     string `json:"state" doc:"how far it has come; in any order, the last one counts, and until the first it is held" need:"yes" one:"held delivered unclaimed read answered failed"`
 	Note      string `json:"note,omitempty" doc:"more for the sender: one line, cut at 300 characters"`
 }
 
@@ -227,7 +227,7 @@ type Poll struct {
 
 // Polled answers poll.
 type Polled struct {
-	Items []Envelope `json:"items" doc:"the items, each a whole envelope of the type item, in order; empty when there is none" need:"yes"`
+	Items List[Envelope] `json:"items" doc:"the items, each a whole envelope of the type item, in order; empty when there is none" need:"yes"`
 }
 
 // StatusOf asks how a message of the extension stands, by one of the two.
@@ -243,6 +243,6 @@ type Status struct {
 	State          string `json:"state" doc:"its state" need:"yes" one:"unread unclaimed read expired failed"`
 	StateChangedAt Time   `json:"state_changed_at" doc:"since when" need:"yes"`
 	Reason         string `json:"reason,omitempty" doc:"with unclaimed, why, as in an item of the kind state"`
-	Next           *Next  `json:"next,omitempty" doc:"what Nestbox does next with it; left out when it waits for somebody, or has ended"`
+	Next           *Next  `json:"next,omitempty" doc:"what Nestbox does next with it; left out for one that is unclaimed for another reason than waiting, and for one that has ended"`
 	ReplyID        string `json:"reply_id,omitempty" doc:"the answer to it, where it was answered"`
 }

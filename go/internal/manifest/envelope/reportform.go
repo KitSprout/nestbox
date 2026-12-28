@@ -48,7 +48,7 @@ type Part struct {
 // Accounts are the accounts that the other parts name.
 type Accounts struct {
 	Part
-	Rows []Account `json:"rows" doc:"a row for each account; its key is account" need:"yes"`
+	Rows List[Account] `json:"rows" doc:"a row for each account; its key is account" need:"yes"`
 }
 
 // Account is whose an account is.
@@ -62,18 +62,18 @@ type Account struct {
 // Usage are the readings of the limits.
 type Usage struct {
 	Part
-	Rows []Reading `json:"rows" doc:"a row for each reading; its key is account and read_at together" need:"yes"`
+	Rows List[Reading] `json:"rows" doc:"a row for each reading; its key is account and read_at together" need:"yes"`
 }
 
 // Reading is one reading of an account's limits.
 type Reading struct {
-	Account string  `json:"account" doc:"whose reading it is" need:"yes"`
-	ReadAt  Time    `json:"read_at" doc:"when it was read" need:"yes"`
-	Login   string  `json:"login" doc:"the login it was read by" need:"yes"`
-	Plan    *string `json:"plan" doc:"the plan then" need:"yes"`
-	State   string  `json:"state" doc:"whether it could be read" need:"yes" one:"ok unknown"`
-	Reason  *string `json:"reason" doc:"with unknown, why" need:"yes"`
-	Quotas  []Quota `json:"quotas" doc:"the limits" need:"yes"`
+	Account string      `json:"account" doc:"whose reading it is" need:"yes"`
+	ReadAt  Time        `json:"read_at" doc:"when it was read" need:"yes"`
+	Login   string      `json:"login" doc:"the login it was read by" need:"yes"`
+	Plan    *string     `json:"plan" doc:"the plan then" need:"yes"`
+	State   string      `json:"state" doc:"whether it could be read" need:"yes" one:"ok unknown"`
+	Reason  *string     `json:"reason" doc:"with unknown, why" need:"yes"`
+	Quotas  List[Quota] `json:"quotas" doc:"the limits" need:"yes"`
 }
 
 // Quota is one limit.
@@ -88,7 +88,7 @@ type Quota struct {
 // Tokens are the tokens by hour.
 type Tokens struct {
 	Part
-	Rows []Hour `json:"rows" doc:"a row for each hour, account and model; all rows of an hour together are one key" need:"yes"`
+	Rows List[Hour] `json:"rows" doc:"a row for each hour, account and model; all rows of an hour together are one key" need:"yes"`
 }
 
 // Hour are the calls of one hour under one account to one model.
@@ -108,16 +108,16 @@ type Hour struct {
 // FolderDays are the folders' days.
 type FolderDays struct {
 	Part
-	Rows []FolderDay `json:"rows" doc:"a row for each folder and day; its key is folder and day together" need:"yes"`
+	Rows List[FolderDay] `json:"rows" doc:"a row for each folder and day; its key is folder and day together" need:"yes"`
 }
 
 // FolderDay is one day of one folder.
 type FolderDay struct {
-	Folder            string   `json:"folder" doc:"the folder's short name" need:"yes"`
-	Day               string   `json:"day" doc:"the day in the computer's time zone, as 2026-12-31" need:"yes"`
-	Restarts          int64    `json:"restarts" doc:"the restarts of its service" need:"yes" min:"0"`
-	UnplannedRestarts int64    `json:"unplanned_restarts" doc:"those after it ended by itself or could not be reached" need:"yes" min:"0"`
-	OfflineSeconds    int64    `json:"offline_seconds" doc:"the time not online" need:"yes" min:"0"`
-	UnobservedSeconds int64    `json:"unobserved_seconds" doc:"the time that the computer or Nestbox was not running, which is not in offline_seconds" need:"yes" min:"0"`
-	Versions          []string `json:"versions" doc:"the versions of Claude Code that ran" need:"yes"`
+	Folder            string       `json:"folder" doc:"the folder's short name" need:"yes"`
+	Day               string       `json:"day" doc:"the day in the computer's time zone, as 2026-12-31" need:"yes"`
+	Restarts          int64        `json:"restarts" doc:"the restarts of its service" need:"yes" min:"0"`
+	UnplannedRestarts int64        `json:"unplanned_restarts" doc:"those after it ended by itself or could not be reached" need:"yes" min:"0"`
+	OfflineSeconds    int64        `json:"offline_seconds" doc:"the time not online" need:"yes" min:"0"`
+	UnobservedSeconds int64        `json:"unobserved_seconds" doc:"the time that the computer or Nestbox was not running, which is not in offline_seconds" need:"yes" min:"0"`
+	Versions          List[string] `json:"versions" doc:"the versions of Claude Code that ran" need:"yes"`
 }

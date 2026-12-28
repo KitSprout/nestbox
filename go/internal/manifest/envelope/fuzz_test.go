@@ -20,19 +20,13 @@ func FuzzDecode(f *testing.F) {
 		if refused != nil {
 			return
 		}
-		if a, ok := e.Body.(*Answer); ok {
-			a.Of = nil
-		}
 		once, err := Encode(e)
 		if err != nil {
-			return // longer than a line once it is written without shortcuts
+			t.Fatalf("%s\ncannot be written again: %v", line, err)
 		}
-		again, refused := Decode(once)
+		again, refused := decodeAny(once)
 		if refused != nil {
 			t.Fatalf("%s\nis written as\n%s\nand refused: %v", line, once, refused)
-		}
-		if a, ok := again.Body.(*Answer); ok {
-			a.Of = nil
 		}
 		if twice, err := Encode(again); err != nil || !bytes.Equal(once, twice) {
 			t.Fatalf("%s\nand then\n%s", once, twice)

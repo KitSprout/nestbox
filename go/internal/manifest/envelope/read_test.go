@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,14 @@ func TestALineThatIsNoEnvelopeIsRefusedAndSaysWhy(t *testing.T) {
 		{"status of none", `{"protocol":2,"type":"status_of","id":"r-1"}`, BadArguments, "one of message_id and source_msg_id is needed"},
 		{"status of two", `{"protocol":2,"type":"status_of","id":"r-1","message_id":"a","source_msg_id":"b"}`, BadArguments, "one of message_id and source_msg_id is needed"},
 		{"an item without its message", `{"protocol":2,"type":"item","id":"m","kind":"reply","created_at":"2026-12-31T09:30:00Z","text":"a","to":"extension:a"}`, BadArguments, "reply_to is missing in an item of the kind reply"},
+		{"an empty to", send(`,"text":"a","to":""`), BadArguments, "to is empty"},
+		{"a title of a target in two lines", `{"protocol":2,"type":"targets","id":"r-1","scheme":"person","targets":[{"name":"amy","title":"a\nb"}]}`, BadArguments, "targets[0].title must be one line"},
+		{"more days than there are", send(`,"text":"a","expires_at":"220000d"`), BadArguments, "expires_at: "},
+		{"days and less", send(`,"text":"a","expires_at":"1d-12h"`), BadArguments, "expires_at: "},
+		{"a time without its zero", send(`,"text":"a","sender":{"sent_at":"2026-12-31T9:30:00Z"}`), BadArguments, "is not a time in RFC 3339"},
+		{"a time with a comma", send(`,"text":"a","sender":{"sent_at":"2026-12-31T09:30:00,5Z"}`), BadArguments, "is not a time in RFC 3339"},
+		{"an answer without error", `{"protocol":2,"type":"answer","id":"r-1"}`, BadArguments, "error is missing"},
+		{"deeper than anything is", send(`,"text":"a","new":` + strings.Repeat("[", 100) + strings.Repeat("]", 100)), BadArguments, "more than 64 objects and lists"},
 		{"health of two lines", `{"protocol":2,"type":"health","id":"s","state":"ok","message":"a\nb"}`, BadArguments, "message must be one line"},
 	} {
 		_, refused := Decode([]byte(c.line))
@@ -97,6 +106,8 @@ func TestWhatALineMayHave(t *testing.T) {
 			func(e Envelope) bool { return e.Body.(*Item).Kind == "result" }},
 		{"a service nobody was asked about", `"type":"hello","config":{"name":"a","version":"1.0.0","choices":{"service":null}}}`,
 			func(e Envelope) bool { s := e.Body.(*Hello).Config.Choices.Service; return s.Given && s.Value == nil }},
+		{"a switch that is on, and a field of another name", `"type":"hello","config":{"name":"a","version":"1.0.0","choices":{"service":{"on":true,"ON":false}}}}`,
+			func(e Envelope) bool { return e.Body.(*Hello).Config.Choices.Service.Value.On }},
 		{"a manifest without a service", `"type":"hello","config":{"name":"a","version":"1.0.0","choices":{}}}`,
 			func(e Envelope) bool { return !e.Body.(*Hello).Config.Choices.Service.Given }},
 	} {
@@ -113,6 +124,9 @@ func TestARefusalNamesTheRequestWhereItCan(t *testing.T) {
 		`{"protocol":2,"type":"sing","id":"r-1"}`:                               "r-1",
 		`{"protocol":2,"type":"send","id":"r-2"}`:                               "r-2",
 		`{"protocol":2,"type":"send","id":"r-3","id":"r-4"}`:                    "",
+		`{"protocol":2,"type":"send","id":"r-7","text":"a","text":"b"}`:         "r-7",
+		`{"protocol":2,"type":"send","id":"r-8","text":"\ud83d"}`:               "r-8",
+		`{"protocol":2,"type":"config","id":"r-9"} {}`:                          "r-9",
 		`{"protocol":2,"type":"send","id":7,"text":"a"}`:                        "",
 		`{"protocol":1,"type":"send","id":"r-5","text":"a"}`:                    "r-5",
 		`{"id":"r-6","type":"config"}`:                                          "r-6",
@@ -144,8 +158,9 @@ func TestALineOfTheMostBytesIsReadAndOneMoreIsNot(t *testing.T) {
 			t.Errorf("the end: %v", err)
 		}
 	}
-	if _, err := Encode(Envelope{"send", "r-1", &Send{Text: strings.Repeat("a", LineMax)}}); err == nil {
-		t.Error("a line that no reader takes was written")
+	// What nestbox writes is not limited: an answer to poll can be longer.
+	if _, err := Encode(Envelope{"item", "m-1", &Item{Kind: "message", To: "extension:a", CreatedAt: at(9, 0), Text: strings.Repeat("a", LineMax)}}); err != nil {
+		t.Errorf("a long item: %v", err)
 	}
 }
 
@@ -190,6 +205,77 @@ func TestAnEnvelopeIsWrittenAsOneLine(t *testing.T) {
 	}
 	if err := Write(&b, Envelope{"sing", "r-1", &None{}}); err == nil {
 		t.Error("an envelope of no type was written")
+	}
+}
+
+// What an extension writes cannot cost more than its size, and a refusal repeats
+// little of it.
+func TestAHostileLineCostsLittleAndIsNotRepeated(t *testing.T) {
+	long := strings.Repeat("k", LineMax/2)
+	fill := func(open, one, end string) string {
+		return `{"protocol":2,"type":"config","id":"r-1","` + long + `":` + open + strings.Repeat(one, (LineMax/2-200)/len(one)) + end + "}"
+	}
+	for name, line := range map[string]string{
+		"a list under a long name":    fill("[1", ",1", "]"),
+		"objects under a long name":   fill("[1", ",{}", "]"),
+		"levels under a long name":    fill("", "[", ""),
+		"a type that is a book":       `{"protocol":2,"type":"` + strings.Repeat("\x7f", LineMax/2) + `","id":"r-1"}`,
+		"a long name twice":           `{"` + long[:LineMax/3] + `":1,"` + long[:LineMax/3] + `":2}`,
+		"a long value that is none":   `{"protocol":2,"type":"ack","id":"r-1","outcome":"` + long + `"}`,
+		"a long time":                 `{"protocol":2,"type":"send","id":"r-1","text":"a","expires_at":"` + long + `"}`,
+		"a long name in the wrong":    `{"protocol":2,"type":"hello","id":"r-1","config":{"name":"a","version":"1","choices":{"messages":{"deliver":{"` + long + `":{}}}}}}`,
+		"a long number":               `{"protocol":` + strings.Repeat("1", LineMax/2) + `,"type":"config","id":"r-1"}`,
+		"a wrong word in a long list": `{"protocol":2,"type":"send","id":"r-1","text":"a","labels":[""` + strings.Repeat(`,""`, LineMax/8) + `,7]}`,
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, refused := Decode([]byte(line))
+		runtime.ReadMemStats(&after)
+		if used := after.TotalAlloc - before.TotalAlloc; used > 128<<20 {
+			t.Errorf("%s: it took %d MB to read", name, used>>20)
+		}
+		if refused != nil && len(refused.Message) > 400 {
+			t.Errorf("%s: the refusal has %d bytes", name, len(refused.Message))
+		}
+	}
+}
+
+// The writer holds what it writes to the rules of the reader.
+func TestWhatNoReaderTakesIsNotWritten(t *testing.T) {
+	for name, e := range map[string]Envelope{
+		"no id":                    {"ack", "", &Ack{Outcome: "done"}},
+		"a long id":                {"ack", strings.Repeat("a", 65), &Ack{Outcome: "done"}},
+		"another outcome":          {"ack", "m", &Ack{Outcome: "zz"}},
+		"the fields of another":    {"send", "m", &Ack{Outcome: "done"}},
+		"no fields":                {"send", "m", nil},
+		"an item without its text": {"item", "m", &Item{Kind: "message", To: "extension:a", CreatedAt: at(9, 0)}},
+	} {
+		if line, err := Encode(e); err == nil {
+			t.Errorf("%s was written: %s", name, line)
+		}
+	}
+	line, err := Encode(Envelope{"targets", "r-1", &Targets{Scheme: "person"}})
+	if err != nil || !strings.HasSuffix(string(line), `"targets":[]}`) {
+		t.Errorf("a list without members: %s, %v", line, err)
+	}
+}
+
+// An answer that was read is written again as it came, whatever it answers.
+func TestAnAnswerThatWasReadIsWrittenAgain(t *testing.T) {
+	const line = `{"protocol":2,"type":"answer","id":"r-1","error":null,"duplicate":false,"new":{"a":[1,"<"]}}`
+	e, refused := Decode([]byte(line))
+	if refused != nil {
+		t.Fatal(refused)
+	}
+	if again, err := Encode(e); err != nil || string(again) != line {
+		t.Errorf("%s, %v", again, err)
+	}
+}
+
+func TestAnExtensionCannotWriteWhatIsNestboxsToWrite(t *testing.T) {
+	r := NewReader(strings.NewReader(`{"protocol":2,"type":"notice","id":"n-1","what":"stopping"}` + "\n"))
+	if e, refused, _ := r.Next(); refused == nil || e.ID != "n-1" || refused.Message != "an envelope of the type notice is nestbox's to write" {
+		t.Errorf("%v", refused)
 	}
 }
 

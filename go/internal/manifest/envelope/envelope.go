@@ -15,12 +15,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"nestbox/internal/decl"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
 const (
-	// LineMax is the most bytes an envelope may have as a line, without the
+	// LineMax is the most bytes of a line that an extension writes, without the
 	// line break.
 	//
 	//nestbox:fixed ext_line_max
@@ -64,8 +65,8 @@ type Answer struct {
 	// Error is nil when the request was done.
 	Error *Error
 	// Of are the answer's fields: when it is written, a pointer to the Answer of
-	// the request's type, or nil; when it was read, the object as it came, which
-	// To reads.
+	// the request's type, or nil; when it was read, an object of them as they
+	// came, which To reads.
 	Of any
 }
 
@@ -77,7 +78,7 @@ func (a *Answer) To(request string) (any, error) {
 		return nil, nil
 	}
 	v := reflect.New(reflect.TypeOf(t.Answer))
-	if err := decode(raw, v, ""); err != nil {
+	if err := decode(raw, v); err != nil {
 		return nil, err
 	}
 	return v.Interface(), nil
@@ -93,21 +94,22 @@ func Write(w io.Writer, e Envelope) error {
 	return err
 }
 
-// Encode is an envelope as its line has it, without the line break.
+// Encode is an envelope as its line has it, without the line break. It holds what
+// it writes to the rules of the reader, but for the length: a line is limited
+// where nestbox reads one. Bytes that are no text are written as U+FFFD.
 func Encode(e Envelope) ([]byte, error) {
 	head := struct {
 		Protocol int    `json:"protocol"`
 		Type     string `json:"type"`
 		ID       string `json:"id,omitempty"`
 	}{manifest.Interface, e.Type, e.ID}
-	if typeOf(e.Type).Name == "" {
-		return nil, fmt.Errorf("there is no envelope of the type %q", e.Type)
-	}
 	parts := []any{head}
-	if a, ok := e.Body.(*Answer); ok {
+	if a, ok := e.Body.(*Answer); ok && e.Type == typeAnswer {
 		parts = append(parts, struct {
 			Error *Error `json:"error"`
 		}{a.Error}, a.Of)
+	} else if form := typeOf(e.Type).Form; form == nil || reflect.TypeOf(e.Body) != reflect.PointerTo(reflect.TypeOf(form)) {
+		return nil, fmt.Errorf("there is no envelope of the type %q with the fields of %T", e.Type, e.Body)
 	} else {
 		parts = append(parts, e.Body)
 	}
@@ -126,8 +128,8 @@ func Encode(e Envelope) ([]byte, error) {
 		}
 		out = append(append(out[:len(out)-1], ','), b[1:]...)
 	}
-	if len(out) > LineMax {
-		return nil, fmt.Errorf("the envelope %s has %d bytes; a line has at most %d", e.Type, len(out), LineMax)
+	if _, refused := decodeAny(out); refused != nil {
+		return nil, fmt.Errorf("the envelope %s cannot be written: %s", e.Type, refused.Message)
 	}
 	return out, nil
 }
@@ -146,7 +148,7 @@ func plain(v any) ([]byte, error) {
 func (e Envelope) MarshalJSON() ([]byte, error) { return Encode(e) }
 
 func (e *Envelope) UnmarshalJSON(b []byte) error {
-	got, refused := Decode(b)
+	got, refused := decodeAny(b)
 	if refused != nil {
 		return refused
 	}
@@ -154,23 +156,29 @@ func (e *Envelope) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Decode reads one envelope: one whole JSON object in UTF-8, no name twice in an
-// object, of a type there is, with the fields its type needs, each of its form.
-// A field that is not known is passed over, and null is a field left out but where
-// its form says that null means something. With the error it gives what could be
-// read of the type and the id, for the answer.
+// Decode reads one envelope: one whole JSON object in UTF-8 of at most LineMax
+// bytes, no name twice in an object, of a type there is, with the fields its type
+// needs, each of its form. A field that is not known is passed over, and null is a
+// field left out but where its form says that null means something. With the error
+// it gives what could be read of the type and the id, for the answer.
 func Decode(line []byte) (Envelope, *Error) {
+	if line = bytes.TrimSpace(line); len(line) > LineMax {
+		return Envelope{}, Refuse(BadArguments, "the line is longer than %d bytes", LineMax)
+	}
+	return decodeAny(line)
+}
+
+// decodeAny is Decode for an envelope of any length.
+func decodeAny(line []byte) (Envelope, *Error) {
 	var e Envelope
-	line = bytes.TrimSpace(line)
 	switch {
-	case len(line) > LineMax:
-		return e, Refuse(BadArguments, "the line is longer than %d bytes", LineMax)
 	case !utf8.Valid(line):
 		return e, Refuse(BadArguments, "the line is not text in UTF-8")
 	case len(line) == 0 || line[0] != '{':
 		return e, Refuse(BadArguments, "the line is not one JSON object")
 	}
 	if err := whole(line); err != nil {
+		e.ID = idIn(line)
 		return e, Refuse(BadArguments, "the line is not one JSON object: %v", err)
 	}
 	var top map[string]json.RawMessage
@@ -180,7 +188,7 @@ func Decode(line []byte) (Envelope, *Error) {
 		Type     string `json:"type" need:"yes"`
 		Protocol int    `json:"protocol" need:"yes"`
 	}
-	err := decode(line, reflect.ValueOf(&head), "")
+	err := decode(line, reflect.ValueOf(&head))
 	if n := utf8.RuneCountInString(head.ID); n <= idMax {
 		e.ID = head.ID
 	} else if err == nil {
@@ -193,20 +201,24 @@ func Decode(line []byte) (Envelope, *Error) {
 	case head.Protocol != manifest.Interface:
 		return e, Refuse(BadArguments, "protocol is %d, and this extension's is %d", head.Protocol, manifest.Interface)
 	case t.Name == "":
-		return e, Refuse(UnknownOperation, "there is no envelope of the type %q", head.Type)
+		return e, Refuse(UnknownOperation, "there is no envelope of the type %s", quoted(head.Type))
 	case e.ID == "" && t.Name != typeAnswer:
 		return e, Refuse(BadArguments, "id is missing")
 	case t.Name == typeAnswer:
 		var a struct {
-			Error *Error `json:"error"`
+			Error *Error `json:"error" need:"yes"`
 		}
-		if err := decode(line, reflect.ValueOf(&a), ""); err != nil {
+		if err := decode(line, reflect.ValueOf(&a)); err != nil {
 			return e, Refuse(BadArguments, "%v", err)
 		}
-		e.Body = &Answer{Error: a.Error, Of: json.RawMessage(bytes.Clone(line))}
+		for _, own := range []string{"protocol", "type", "id", "error"} {
+			delete(top, own)
+		}
+		rest, _ := plain(top)
+		e.Body = &Answer{Error: a.Error, Of: json.RawMessage(rest)}
 	default:
 		body := reflect.New(reflect.TypeOf(t.Form))
-		if err := decode(line, body, ""); err != nil {
+		if err := decode(line, body); err != nil {
 			return e, Refuse(BadArguments, "%v", err)
 		}
 		e.Body = body.Interface()
@@ -242,6 +254,11 @@ func alone(body any, has map[string]json.RawMessage) error {
 			return errors.New("one of message_id and source_msg_id is needed")
 		}
 	case *Send:
+		for _, f := range []string{"to", "reply_to", "source_msg_id", "from"} {
+			if raw, ok := has[f]; ok && bytes.Equal(raw, []byte(`""`)) { // no slip becomes a message to nobody
+				return fmt.Errorf("%s is empty", f)
+			}
+		}
 		switch {
 		case b.Text == "":
 			return errors.New("text is empty")
@@ -252,7 +269,7 @@ func alone(body any, has map[string]json.RawMessage) error {
 	return nil
 }
 
-// Reader reads envelopes from a stream, one to a line.
+// Reader reads what an extension writes on a stream: envelopes, one to a line.
 type Reader struct{ r *bufio.Reader }
 
 // NewReader reads from r.
@@ -276,6 +293,9 @@ func (r *Reader) Next() (e Envelope, refused *Error, err error) {
 			return Envelope{}, Refuse(BadArguments, "the line is longer than %d bytes", LineMax), nil
 		default:
 			e, refused := Decode(line)
+			if refused == nil && typeOf(e.Type).From == decl.ByNestbox {
+				refused = Refuse(BadArguments, "an envelope of the type %s is nestbox's to write", e.Type)
+			}
 			return e, refused, nil
 		}
 	}

@@ -781,7 +781,9 @@ Everything that crosses between Nestbox and an extension of interface 2 is an en
 | `type` | one of the types below |
 | `id` | a text of at most 64 characters, made by the side that sends first; an answer or an acknowledgement has the `id` of what it answers |
 
-A time is in RFC 3339 in UTC, as `2026-12-31T09:30:00Z`, a duration is written as `30s`, `30m`, `1h30m` or `2d`. A field without a value is left out, and `null` means the same, but where a table below says "or null". Ignore a field, a `notice`, a reason or an action that you do not know, and the same goes for Nestbox: fields are only added within a number. A name that stands twice in an object, a `\u` escape that is half of a character, or text that is not UTF-8 refuses the envelope. The samples are in [examples/envelopes](../examples/envelopes); Nestbox's own tests read them.
+**Give every request a new `id`,** also after your program has started again: Nestbox keeps the `id` with the message a `send` wrote, takes a second request with the same one for a repetition of the first, and writes nothing. So do not count from 1 at each start; take a random one, or the time with a number. Only a request whose answer was lost is written again with the same `id`.
+
+A time is in RFC 3339 in UTC, as `2026-12-31T09:30:00Z`, a duration is written as `30s`, `30m`, `1h30m` or `2d`. A field without a value is left out, and `null` means the same, but where a table below says "or null". Ignore a field, a `notice`, a reason or an action that you do not know, and the same goes for Nestbox: fields are only added within a number. A name that stands twice in an object, a `\u` escape that is half of a character,, text that is not UTF-8, or more than 64 objects and lists inside one another refuses the envelope. The samples are in [examples/envelopes](../examples/envelopes); Nestbox's own tests read them.
 
 <!-- generated: envelope types -->
 
@@ -819,16 +821,17 @@ A form is the same whatever carries it. There are three ways:
 
 <!-- end: exit codes of a program -->
 
-**The channel of a service.** The service has `"channel": "stdio"`: Nestbox writes envelopes on its standard input and reads its own on standard output, one to a line of at most 1,048,576 bytes; what it writes on standard error is its log.
+**The channel of a service.** The service has `"channel": "stdio"`: Nestbox writes envelopes on its standard input and reads its own on standard output, one to a line; what it writes on standard error is its log. A line that the program writes has at most 1,048,576 bytes; one that it reads can be longer, as a report can be. Write each line out at once (flush it).
 
 - Nestbox writes `hello` first, with `window`, how many items the program may have at once. The program answers with a `hello` of the same `id` within 30 seconds, and nothing else is exchanged before. Take a `hello` at any line: it comes again when Nestbox's background process has started anew, and the items that were not acknowledged come again after it.
 - Items can be acknowledged in any order. After a `later` nothing new comes until that item was taken.
 - Requests can be written at any time; an answer has the request's `id`, and answers need not come in order. Write a request again whose answer was lost, with the same `id`; a `source_msg_id` keeps a `send` from counting twice.
 - A changed choice of the user's comes as the `notice` `config_changed`; the program is not restarted for it.
-- A line that is no envelope, such as a stray print, is answered with an `answer` without an `id`, and goes to the service's log; the channel stays open. So print nothing else on standard output.
+- The `notice` `stopping` says that the program is about to be stopped: finish what is under way and end.
+- A line that is no envelope, such as a stray print, is answered with an `answer` without an `id`, or with it where it could be read, and goes to the service's log; the channel stays open. So print nothing else on standard output.
 - Read your input all the time: a program that does not read holds itself up.
 
-**The command line.** `nestbox api <request>` makes one request, for a program that Nestbox runs, for a script of yours or for cron. `<request>` is the request's type with `-` for `_`, and its fields are options of the same names, likewise with `-`: `nestbox api status-of --source-msg-id mail-4711`. `--label` is given once for each label, and `--text -` reads the text from standard input. Without options one JSON object with the fields is read there. `--extension <name>` says for which extension it is; a program that Nestbox runs need not say it. It prints the answer in words, and with `--json` the envelope `answer`. `nestbox api ack --id <id> --outcome done` acknowledges an item that `poll` gave.
+**The command line.** `nestbox api <request>` makes one request, for a program that Nestbox runs, for a script of yours or for cron. `<request>` is the request's type with `-` for `_`, and its fields are options of the same names, likewise with `-`: `nestbox api status-of --source-msg-id mail-4711`. `--label` is given once for each label, and `--text -` reads the text from standard input. Without options one JSON object with the fields is read there; so are fields that are objects themselves, as `targets` and `sender`. `--extension <name>` says for which extension it is; a program that Nestbox runs need not say it. It prints the answer in words, and with `--json` the envelope `answer`. `nestbox api ack --id <id> --outcome done` acknowledges an item that `poll` gave.
 
 <!-- generated: exit codes of nestbox api -->
 
@@ -866,9 +869,47 @@ A message to a target of the extension says neither from which session nor from 
 | `later` | it is handed over again after 1, 5, 15 and 60 minutes, then every hour, until it expires; those behind it wait | it is made anew and handed over after the same waits, until one is taken |
 | `failed` | it is handed over once more after a minute; the second time it is `failed` with the reason, and the next follows | as `later` |
 
-Items come in the order they arrived. No acknowledgement within the entry's `timeout` counts as `failed`, and so does a program that ends without one, for the oldest item it had. **Each item and each report can come twice**, always with the same `id` for an item, and the first run may even still be going on after a restart: where a second time would do harm, note the `id` before you begin. Acknowledge a report with `done` only once the receiver has it.
+Items come in the order they arrived. No acknowledgement within the entry's `timeout` counts as `failed`, and so does a service that ends without one, for the oldest item it had. An item that `poll` gave has no such time: it waits for its `ack` until it expires, and the next `poll` gives it again. **Each item and each report can come twice**, always with the same `id` for an item, and the first run may even still be going on after a restart: where a second time would do harm, note the `id` before you begin. Acknowledge a report with `done` only once the receiver has it.
 
-**Looking at set times.** The program of `fetch` gets no envelope. It prints each message as an envelope `send` with a `source_msg_id`, one to a line, and ends with exit code 0; with any other code nothing is written. `NESTBOX_EXT_SINCE` holds the start of the last run that was taken, and is not set before the first: print everything since then. Do not take what you printed as delivered, as by marking a mail as seen: when the run is not taken, the next one gets the same `NESTBOX_EXT_SINCE` and must find it again.
+**Looking at set times.** The program of `fetch` gets no envelope. It prints each message as an envelope `send` with a `source_msg_id`, one to a line, and ends with exit code 0; with any other code nothing is written:
+
+```json
+{"protocol":2,"type":"send","id":"mail-4711-2026-12-31","text":"Invoice 17 is due.","source_msg_id":"mail-4711"}
+```
+
+The run is taken once each message was written or refused for good; one refused so is named in the extension's reason. One that can be tried again, as with a full inbox, leaves the run not taken. `NESTBOX_EXT_SINCE` holds the start of the last run that was taken, and is not set before the first: print everything since then. Do not take what you printed as delivered, as by marking a mail as seen: when the run is not taken, the next one gets the same `NESTBOX_EXT_SINCE` and must find it again.
+
+### An inbox extension
+
+An extension with `inbox` registers targets, such as people; sessions write to them with the inbox's own tools, as `person:amy`.
+
+1. **Register** with `targets`, the whole list of a scheme each time: when the service starts, and again when the list changes, not at each look at your server. Without a service any program of yours does it, with `nestbox api targets`.
+2. **Take an item at once.** A message to a target is an item of the kind `message` with `to` `person:amy`. Put it into a queue of your own and acknowledge `done`; `later` only when you cannot keep it, since a waiting item holds up those behind it.
+3. **Say how far it came** with `progress`: `message_id` is the item's `id`. Until your first word the sender sees `held`.
+4. **Write what others write** with `send`: `from` the target's address, registered or not, `sender` more about them, `source_msg_id` the other side's id. `to` is where it belongs by your rules and settings; without it the message belongs to no folder. The sender never names one of the user's folders, and is shown none.
+5. **An answer from the other side** to a message of a session is a `send` with `from` and `reply_to`, that message's id here. A session's answer to a message you brought in is an item of the kind `reply`, with the other side's id in `source_msg_id`.
+6. **Lose no message:** when `to` is refused, as for a folder that is not there any more, write it again without `to`, with a new `id`.
+7. **Relay and nothing more:** groups, members and accounts stay on your side, and neither side's folders or sessions are told to the other. Commands of the extension's own are of the kind `change`.
+
+### What happens next with a message
+
+`next` in an answer says what Nestbox does next with a message:
+
+| `action` | Means |
+| --- | --- |
+| `next_turn` | it comes in at the user's next turn in its session |
+| `automatic` | it comes in as soon as its session can take it |
+| `scheduled` | it comes in at the time in `at` |
+| `ask` | the user is asked about it as soon as its session is idle |
+| `new_session` | a new session opens for it |
+| `expires` | its validity ends first, at the time in `at` |
+| `retry`, `queued` | it is for an extension: it is tried again, or waits behind another |
+| `other_account`, `needs_restart` | its session, or its folder, runs under another account |
+| `your_answer` | its session waits for an answer of the user's |
+| `when_open` | its session is not open |
+| `manual` | it comes in only when somebody asks for it |
+
+A message is `unclaimed` when no session has it, and `reason` says why: `needs_session`, no session is named for it; `session_gone`, its session is archived or has ended; `open_failed`, no new session could be opened; `maybe_received`, it was sent and its session did not report it; `broken_off`, the turn it came into ended early; `put_off`, the user chose later; `waiting`, it has waited for long and still comes in as `next` says.
 
 ### Errors
 
@@ -901,11 +942,11 @@ It opens a service's channel: Nestbox writes it first, and the program answers w
 
 | Field | Holds | Meaning |
 | --- | --- | --- |
-| `nestbox` | a text | from Nestbox: its version |
-| `host` | an object | from Nestbox: the computer |
+| `nestbox` | a text | from Nestbox, which always has it: its version |
+| `host` | an object | from Nestbox, which always has it: the computer |
 | `host.name` | a text | always there: its name, the first part of a folder's address |
-| `window` | a whole number | from Nestbox: how many items the extension may have at once |
-| `config` | [object](#configuration) | from Nestbox: what the user chose for the extension, as the request config gives it |
+| `window` | a whole number | from Nestbox, which always has it: how many items the extension may have at once |
+| `config` | [object](#configuration) | from Nestbox, which always has it: what the user chose for the extension, as the request config gives it |
 
 ```json
 {"protocol":2,"type":"hello","id":"h-7"}
@@ -922,11 +963,11 @@ Something for the extension, such as a message; its id is the same each time it 
 | `kind` | a text | always there: the kind of item |
 | `created_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: when it was written |
 | `text` | a text | its text; of an event a sentence that stands on its own |
-| `from` | a text | who wrote it: a session's address as studio/web/1. Left out for a message to a target and for a reply to a target's |
+| `from` | a text | who wrote it: a session's address as studio/web/1, or a folder's as studio/web. Left out for a message to a target and for a reply to a target's |
 | `from_title` | a text | the title of the session that wrote it |
-| `to` | a text | whom it is for: extension:\<name>, or a target of its own as person:amy |
+| `to` | a text | whom it is for: extension:\<name>, or a target of its own as person:amy, or host:studio-2/docs with a folder |
 | `labels` | a list: each a text | its labels |
-| `expires_at` | a time in UTC, as `2026-12-31T09:30:00Z` | until when it is handed over |
+| `expires_at` | a time in UTC, as `2026-12-31T09:30:00Z` | until when it is handed over; without it for 7 days |
 | `reply_to` | a text | the message that it answers, or whose state it tells |
 | `source_msg_id` | a text | the id that the extension gave that message |
 | `state` | a text | the new state of that message |
@@ -1126,7 +1167,7 @@ Its answer, beside `error`:
 | --- | --- | --- |
 | `message_id` | a text | always there: the message's id |
 | `delivery` | one of `subscribed`, `waits` | always there: subscribed: it comes into a session, or a session is told of it; waits: it waits in the inbox until somebody takes it |
-| `next` | an object | what Nestbox does next with it; left out when it waits for somebody |
+| `next` | an object | what Nestbox does next with it; left out for one that is unclaimed for another reason than waiting |
 | `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `duplicate` | `true` or `false` | always there: whether another request had brought the same source_msg_id before; nothing was written then |
@@ -1174,7 +1215,7 @@ It says how far a message for a target has come.
 | Field | Holds | Meaning |
 | --- | --- | --- |
 | `message_id` | a text | always there: the message, by the id of its item |
-| `state` | one of `held`, `delivered`, `unclaimed`, `read`, `answered`, `failed` | always there: how far it has come; in any order, the last one counts |
+| `state` | one of `held`, `delivered`, `unclaimed`, `read`, `answered`, `failed` | always there: how far it has come; in any order, the last one counts, and until the first it is held |
 | `note` | a text | more for the sender: one line, cut at 300 characters |
 
 ```json
@@ -1244,7 +1285,7 @@ Its answer, beside `error`:
 | `state` | one of `unread`, `unclaimed`, `read`, `expired`, `failed` | always there: its state |
 | `state_changed_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: since when |
 | `reason` | a text | with unclaimed, why, as in an item of the kind state |
-| `next` | an object | what Nestbox does next with it; left out when it waits for somebody, or has ended |
+| `next` | an object | what Nestbox does next with it; left out for one that is unclaimed for another reason than waiting, and for one that has ended |
 | `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
 | `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
 | `reply_id` | a text | the answer to it, where it was answered |
@@ -1272,7 +1313,7 @@ Samples: [answer-status_of-unclaimed](../examples/envelopes/2/answer-status_of-u
 | `choices.messages.deliver.<key>.timing.days` | a list: each a text | with at: only on these days, of mon, tue, wed, thu, fri, sat and sun |
 | `choices.messages.deliver.<key>.timing.every` | a duration, as `30m` | an interval |
 | `choices.messages.deliver.<key>.timing.catch_up` | `true` or `false` | whether one that was missed is made up for once; true without it |
-| `choices.messages.deliver.<key>.session` | a text | the session they come into, by its address, where the user named one |
+| `choices.messages.deliver.<key>.session` | a text | the session they come into, where the user named one: its address, new for a new session, or docs/new for a new one in that folder |
 | `choices.messages.handling` | one of `data`, `task`, `request` | how a session takes them |
 | `choices.messages.task` | a text | with task: the user's words for it |
 | `choices.messages.senders` | an object | whose sessions may send it messages |
