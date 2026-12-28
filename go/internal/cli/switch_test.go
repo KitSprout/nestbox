@@ -356,7 +356,7 @@ func TestNestboxClaudeOpensWhileNestboxIsUpdating(t *testing.T) {
 		Environ: func() []string { return nil },
 		Exec:    func(exe string, _, _ []string) error { opened = exe; return errors.New("not in a test") },
 		Offline: func() (console.Offline, error) {
-			return console.Offline{Specs: []ipc.LaunchSpec{{Folder: "entry", Cwd: "/srv/web", Exe: exe}}}, nil
+			return console.Offline{Specs: []ipc.LaunchSpec{{Service: ipc.Folder("entry"), Cwd: "/srv/web", Exe: exe}}}, nil
 		}}, []string{"claude"})
 	if opened != exe || !strings.Contains(errb.String(), "warning: nestbox is updating to 0.5.0 (convert); Claude Code opens without it\n") {
 		t.Errorf("opened %q, said %q", opened, errb.String())

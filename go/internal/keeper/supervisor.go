@@ -26,12 +26,12 @@ const (
 	osPoll          = 10 * time.Millisecond
 )
 
-// supervisor owns one folder's service process: it starts it from the launch
+// supervisor owns one service's process: it starts it from the launch
 // spec, restarts it with the one restart rule, stops it gracefully or at
-// once, and never lets two processes of one folder run together. All its
+// once, and never lets two processes of one service run together. All its
 // fields are touched only by its own goroutine.
 type supervisor struct {
-	folder string
+	svc    ipc.Service
 	clk    clock.Clock // the keeper's clock: start delays, restart delays, the stop grace
 	os     clock.Clock // the real clock: waits on the operating system
 	procs  proc.Proc
@@ -149,7 +149,7 @@ type supReply struct {
 }
 
 type supConfig struct {
-	folder   string
+	svc      ipc.Service
 	groups   *serviceGroups
 	clk, os  clock.Clock
 	procs    proc.Proc
@@ -162,13 +162,22 @@ type supConfig struct {
 
 func newSupervisor(c supConfig) *supervisor {
 	s := &supervisor{
-		folder: c.folder, groups: c.groups, clk: c.clk, os: c.os, procs: c.procs, scale: c.scale, log: c.log.WithFolder(c.folder), out: c.out,
+		svc: c.svc, groups: c.groups, clk: c.clk, os: c.os, procs: c.procs, scale: c.scale, log: ofService(c.log, c.svc), out: c.out,
 		cmds: make(chan supCmd, 16), done: make(chan struct{}),
 		stdout: NewRing(keeperOutputBuffer), stderr: NewRing(keeperOutputBuffer),
 		state: ipc.StateStopped, held: c.held, disabled: c.disabled,
 	}
 	go s.loop()
 	return s
+}
+
+// ofService is log for the records of the service svc: a folder's carry the
+// folder, any other's their kind and name.
+func ofService(log *logx.Logger, svc ipc.Service) *logx.Logger {
+	if short, ok := svc.Folder(); ok {
+		return log.WithFolder(short)
+	}
+	return log.With("kind", svc.Kind, "name", svc.Name)
 }
 
 func (s *supervisor) send(c supCmd) {
@@ -225,7 +234,7 @@ func (s *supervisor) snapshot() supReply {
 }
 
 func (s *supervisor) emit() {
-	sp := ipc.ServiceProc{Folder: s.folder, State: s.state, Restarts: s.total, Since: s.clk.Now(), ExitCode: s.exitCode, Signal: s.signal,
+	sp := ipc.ServiceProc{Service: s.svc, State: s.state, Restarts: s.total, Since: s.clk.Now(), ExitCode: s.exitCode, Signal: s.signal,
 		Asked: s.asked}
 	if s.spec != nil {
 		sp.SpecID = s.spec.SpecID
@@ -307,7 +316,7 @@ func (s *supervisor) handle(c supCmd) bool {
 	case "spec":
 		old := s.spec
 		s.spec = c.spec
-		if c.spec == nil { // the folder left the list: stop it, keep the goroutine
+		if c.spec == nil { // the service left the list: stop it, keep the goroutine
 			s.pendingStart = false
 			s.cancelStartTimer()
 			if s.p != nil {

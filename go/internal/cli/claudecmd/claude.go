@@ -132,10 +132,10 @@ func offlineHere(o console.Offline, dir string) claudeHere {
 	if !ok {
 		return claudeHere{}
 	}
-	if i := slices.IndexFunc(o.Specs, func(s ipc.LaunchSpec) bool { return s.Folder == entryFolder && s.Exe != "" }); i >= 0 {
+	if i := slices.IndexFunc(o.Specs, func(s ipc.LaunchSpec) bool { return s.Service == ipc.Folder(entryFolder) && s.Exe != "" }); i >= 0 {
 		sp.Exe, sp.Env = o.Specs[i].Exe, o.Specs[i].Env
 	}
-	h := claudeHere{Folder: sp.Folder, Exe: sp.Exe, RemoteControl: o.RemoteControl}
+	h := claudeHere{Folder: sp.Name, Exe: sp.Exe, RemoteControl: o.RemoteControl}
 	for _, kv := range sp.Env {
 		if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok {
 			h.ConfigDir = v

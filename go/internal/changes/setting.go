@@ -639,7 +639,7 @@ func (m *Module) fallBack(folder, why string) {
 		m.c.Emit(codeRolledBack, events.Occurrence{Folder: folder, Key: ap.Change, Form: form, Fields: fields})
 	}
 	m.c.At(m.c.Now().Add(outputWait), core.Observe, "changes_rolled_back_event", func() { record("") })
-	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Folder: folder}, func(out ipc.Message) {
+	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Service: ipc.Folder(folder)}, func(out ipc.Message) {
 		record(ipc.OutputEnd(out, 0))
 	})
 }

@@ -12,7 +12,6 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/fsx"
-	"nestbox/internal/ipc"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/oldrecords"
 	"nestbox/internal/setup/purging"
@@ -545,8 +544,8 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 	services := len(cfg.Listed) + 1
 	if st.during {
 		folders := 0
-		for key := range st.keeperProcs().Services {
-			if _, ext := ipc.ExtensionOf(key); !ext {
+		for svc := range st.keeperProcs().Services {
+			if _, ok := svc.Folder(); ok {
 				folders++
 			}
 		}

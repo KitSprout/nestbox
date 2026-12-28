@@ -14,9 +14,11 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup/purging"
+	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -610,8 +612,13 @@ func TestAJournalThatCannotBeReadForTheMomentStopsUninstallButNoPurge(t *testing
 		t.Errorf("uninstall: %v\n%s", err, out)
 	}
 	m.wantRemoved(false)
+	// Without the list the keeper's state says how many folders have a service;
+	// an extension's is none of them.
+	m.cfg.KeeperProcs = func() stopping.KeeperProcs {
+		return stopping.KeeperProcs{Services: map[ipc.Service]stopping.ProcRef{ipc.Folder("entry"): {}, ipc.Folder("notes"): {}, ipc.Extension("notes"): {}}}
+	}
 	out, waited, err := m.waiting(UninstallOptions{Purge: true}, nil, "y")
-	if err != nil || waited != 0 || fileExists(m.lay.Data) || !strings.Contains(out, "warning: "+says) ||
+	if err != nil || waited != 0 || fileExists(m.lay.Data) || !strings.Contains(out, "stops 2 services") || !strings.Contains(out, "warning: "+says) ||
 		!strings.Contains(out, "; nestbox is stopped and its data deleted all the same\n") {
 		t.Errorf("--purge: %v after %s\n%s", err, waited, out)
 	}

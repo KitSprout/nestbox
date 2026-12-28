@@ -99,7 +99,7 @@ func newWorldOn(t *testing.T, o coretest.Options, claude, mode string, env []str
 }
 
 func (w *world) serviceUp() {
-	w.Keeper.Report(ipc.ServiceProc{Folder: "web", State: ipc.StateRunning, PID: servicePID,
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: servicePID,
 		Start: coretest.Start.Add(-time.Hour)})
 	w.Settle()
 }

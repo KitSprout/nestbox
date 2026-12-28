@@ -3,6 +3,11 @@
 `data/` is the whole data location of a stopped host, as 0.4.1 itself made it. `expect.json` is what the conversion
 of this version makes of it; the notes below say how the data was made.
 
+`plugin.json` holds what the plugin of 0.4.1 sends to the warden, which it goes on sending in a session that was open during
+an update. The program built from the tag `v0.4.1` ran each of its hook events (`nestbox hook <event>`) and each of its tools
+(`nestbox mcp`, as in the entry) against a socket that took the requests down and answered them; the input of the hooks and
+the arguments of the tools are made up, and the ids are replaced. `renew_login_code` has a code that never was one.
+
 ## How it was made
 
 The program is built from the tag `v0.4.1` with the tests' own build switch and run as that release's integration layer

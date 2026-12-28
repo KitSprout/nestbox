@@ -275,7 +275,7 @@ func TestTheSessionsHistoryPrintsItsExpectedTextAtThreeWidths(t *testing.T) {
 	mods := []core.Module{v, sessions.New(sessions.WithProc(coretest.NewFakeProc()))}
 	h := coretest.New(t, coretest.Options{Host: "studio", Folders: []string{"journal"}, Start: start}, mods...)
 	for i, f := range []string{core.EntryFolder, "journal"} {
-		h.Keeper.Report(ipc.ServiceProc{Folder: f, State: ipc.StateRunning, PID: 500 + i, Start: start.Add(-time.Hour)})
+		h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder(f), State: ipc.StateRunning, PID: 500 + i, Start: start.Add(-time.Hour)})
 	}
 	h.Settle()
 	w := &world{Harness: h, t: t, c: v.c}

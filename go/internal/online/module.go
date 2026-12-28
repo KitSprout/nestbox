@@ -560,7 +560,7 @@ func (m *Module) onService(ch facts.Change) {
 		case m.heldUnreachable(ch.Key):
 			// Started while the hold was on its way to the keeper.
 			s.stopAsked = p.PID
-			m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Folder: ch.Key, Mode: ipc.StopGraceful}, nil)
+			m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Folder(ch.Key), Mode: ipc.StopGraceful}, nil)
 		}
 		if ended != 0 {
 			m.noteEndedRunLog(ch.Key, s, ended, endedStart)
@@ -632,7 +632,7 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 		return
 	}
 	s.reading = ended == 0
-	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Folder: folder}, func(out ipc.Message) {
+	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Service: ipc.Folder(folder)}, func(out ipc.Message) {
 		if ended == 0 {
 			s.reading = false
 		}
@@ -963,7 +963,7 @@ func (m *Module) judgeStopped(folder string, p ipc.ServiceProc) {
 		en, _ := m.c.Facts().Enabled(folder)
 		if en && len(m.c.Services().Holds(folder)) == 0 && m.c.Facts().PathPresent(folder) {
 			if _, has := m.c.Facts().Spec(folder); has {
-				m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Folder: folder}, nil)
+				m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Service: ipc.Folder(folder)}, nil)
 			}
 		}
 	default:
@@ -1011,7 +1011,7 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 				// until a person acts; stopped, it starts again once the hold
 				// ends.
 				s.trustStopped, s.stopAsked = s.pid, s.pid
-				m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Folder: folder, Mode: ipc.StopGraceful}, nil)
+				m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Folder(folder), Mode: ipc.StopGraceful}, nil)
 			}
 		case "adding":
 			v = facts.Verdict{State: StateStarting}
@@ -1330,7 +1330,7 @@ func (m *Module) hold(folder, reason, detail string) {
 		// The service cannot come online; stopped, it starts again with the
 		// newest spec once the hold ends.
 		s.stopAsked = s.pid
-		m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Folder: folder, Mode: ipc.StopGraceful}, nil)
+		m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Folder(folder), Mode: ipc.StopGraceful}, nil)
 	}
 	if first {
 		m.c.Log().Info("online.hold", "the folder is held for a cause only a person can fix", "folder", folder,
@@ -1539,7 +1539,7 @@ func (m *Module) holdUnreachable(folder string, s *folderState) {
 	m.c.Services().Hold(folder, reasonUnreachable)
 	if s.pid != 0 {
 		s.stopAsked = s.pid
-		m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Folder: folder, Mode: ipc.StopGraceful}, nil)
+		m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Folder(folder), Mode: ipc.StopGraceful}, nil)
 	}
 	m.c.Log().Info("online.hold", "the service is stopped until the backend can be reached, before Claude Code gives up by itself",
 		"folder", folder, "cut_since", s.cutFrom.UTC().Format(time.RFC3339))

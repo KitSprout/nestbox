@@ -15,7 +15,7 @@ import (
 
 func (w *world) running(short string) bool {
 	for _, s := range w.h.Keeper.Services() {
-		if s.Folder == short {
+		if s.Name == short {
 			return s.State == ipc.StateRunning
 		}
 	}

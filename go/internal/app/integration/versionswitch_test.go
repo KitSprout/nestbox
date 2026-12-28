@@ -246,7 +246,39 @@ func (o *older) plantFormOne() {
 	if err != nil {
 		o.t.Fatal(err)
 	}
-	b, err := json.Marshal(st)
+	// That version names the entry and the folders by one text and has no other
+	// service.
+	specs, off, holds, services := []map[string]any{}, []string{}, []map[string]string{}, map[string]keeper.ProcRef{}
+	for _, sp := range st.Desired.Specs {
+		if short, ok := sp.Folder(); ok {
+			b, err := json.Marshal(sp)
+			spec := map[string]any{}
+			if err := errors.Join(err, json.Unmarshal(b, &spec)); err != nil {
+				o.t.Fatal(err)
+			}
+			delete(spec, "kind")
+			delete(spec, "name")
+			spec["folder"] = short
+			specs = append(specs, spec)
+		}
+	}
+	for _, svc := range st.Desired.Disabled {
+		if short, ok := svc.Folder(); ok {
+			off = append(off, short)
+		}
+	}
+	for _, h := range st.Desired.Holds {
+		if short, ok := h.Folder(); ok {
+			holds = append(holds, map[string]string{"folder": short, "module": h.Module, "reason": h.Reason})
+		}
+	}
+	for svc, r := range st.Services {
+		if short, ok := svc.Folder(); ok {
+			services[short] = r
+		}
+	}
+	b, err := json.Marshal(map[string]any{"schema": 1, "desired": map[string]any{"specs": specs, "disabled": off, "holds": holds},
+		"warden": st.Warden, "services": services, "pending_records": st.PendingRecords, "warden_versions": st.WardenVersions})
 	if err != nil {
 		o.t.Fatal(err)
 	}

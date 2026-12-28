@@ -1,0 +1,15 @@
+{
+  "v": 2,
+  "type": "log_debug",
+  "id": "w8",
+  "debug": [
+    {
+      "selector": "folder:notes",
+      "until": "2027-03-02T14:10:07Z"
+    },
+    {
+      "selector": "keeper"
+    }
+  ],
+  "log_file_bytes": 5242880
+}
