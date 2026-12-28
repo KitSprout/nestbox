@@ -1,0 +1,31 @@
+{
+  "v": 2,
+  "type": "set_state",
+  "id": "w14",
+  "specs": [
+    {
+      "kind": "extension",
+      "name": "lamp",
+      "exe": "/home/you/bin/lamp",
+      "args": [
+        "serve"
+      ],
+      "cwd": "/home/you/lamp",
+      "env": [
+        "HOME=/home/you"
+      ],
+      "tty": false,
+      "restart": {
+        "delays": [
+          "0s",
+          "10s"
+        ],
+        "stable_after": "10m0s"
+      },
+      "stop_grace": "30s",
+      "start_delay": "2s",
+      "spec_id": "4c02",
+      "channel": "stdio"
+    }
+  ]
+}

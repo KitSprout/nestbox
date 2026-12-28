@@ -515,6 +515,7 @@ func (k *keeper) stopAll() {
 	k.log.Info("keeper.stop", "Stopping for a switch of versions: ending every service gracefully, then the warden.")
 	k.endProcesses(false)
 	k.endProcesses(true)
+	k.noteUnsent()
 	k.noProcesses()
 	k.save()
 }
