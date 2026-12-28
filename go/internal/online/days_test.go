@@ -213,23 +213,217 @@ func TestADayIsReadFromTheStateRecordWithoutTheRowsBesideIt(t *testing.T) {
 		if len(got) != 24 || got[0].from != day.UnixMilli() || got[23].until != day.AddDate(0, 0, 1).UnixMilli() {
 			t.Errorf("%d stretches: %+v", len(got), got)
 		}
-		rows, err := tx.Query(`EXPLAIN QUERY PLAN `+stretchesSQL, "long", 1, 2)
-		if err != nil {
-			return err
+		plan, err := planOf(tx, stretchesSQL, "long", 1, 2)
+		for _, step := range plan {
+			if strings.Contains(step, "online_states") && !strings.Contains(step, "(folder=? AND at") {
+				t.Errorf("reads more than the day: %s", step)
+			}
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var id, parent, unused int
-			var detail string
-			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+		return err
+	})
+}
+
+// planOf is how the database carries a statement out, step by step.
+func planOf(tx *store.Tx, statement string, args ...any) (steps []string, err error) {
+	rows, err := tx.Query(`EXPLAIN QUERY PLAN `+statement, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, parent, unused int
+		var step string
+		if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+			return nil, err
+		}
+		steps = append(steps, step)
+	}
+	return steps, rows.Err()
+}
+
+// For each row the sweep looks at, it does not go through the folder's others
+// again: a long record would hold up the warden.
+func TestTheSweepGoesThroughAFoldersStatesOnce(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	f.tx(func(tx *store.Tx) error {
+		plan, err := planOf(tx, sweepStatesSQL, "long", 2, stateRemoved)
+		if len(plan) == 0 {
+			t.Error("no plan")
+		}
+		for _, step := range plan {
+			if strings.Contains(step, "CORRELATED") || strings.Contains(step, "online_states") && !strings.Contains(step, "(folder=? AND at<?)") {
+				t.Errorf("%s", step)
+			}
+		}
+		return err
+	})
+}
+
+// The states are kept for the oldest day a folder still has, not for that of
+// another folder.
+func TestTheSweepKeepsTheStatesOfAFoldersOwnOldestDay(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	day := func(n, hour int) time.Time { return time.Date(2026, 10, n, hour, 0, 0, 0, time.UTC) }
+	f.tx(func(tx *store.Tx) error {
+		for folder, days := range map[string][]int{"both": {1, 2}, "later": {2}} {
+			for _, n := range days {
+				if err := putDay(tx, folder, day(n, 0), time.UTC, dayTime{}); err != nil {
+					return err
+				}
+			}
+			if err := writeStates(tx, folder, []stateChange{{day(1, 0), stateKept{State: StateOnline}}, {day(1, 3), stateKept{StateDown, "exit 1"}},
+				{day(1, 5), stateKept{State: StateOnline}}}); err != nil {
 				return err
 			}
-			if strings.Contains(detail, "online_states") && !strings.Contains(detail, "(folder=? AND at") {
-				t.Errorf("reads more than the day: %s", detail)
+		}
+		return nil
+	})
+	f.sweepAt(day(1, 12).Add(90 * 24 * time.Hour))
+	f.want("both", "2026-10-01", 2*time.Hour, 0)
+	for folder, want := range map[string]string{"both": "online down/exit 1 online", "later": "online"} {
+		if got := line(f.states(StatesArgs{Folder: folder})); got != want {
+			t.Errorf("%s: %q, want %q", folder, got, want)
+		}
+	}
+}
+
+// Down now, and not for the rest of the day.
+func TestAnOutageThatGoesOnCountsUpToNow(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC) // 09:00
+	f.online("a")
+	f.net.down = true
+	f.reconnecting("a", "")
+	f.h.Advance(minutes(8))
+	f.wantState("a", StateDown, reasonUnreachable)
+	near(t, "offline in the history", f.mustRow("a", "2026-12-01").OfflineSeconds, 8*time.Minute, time.Minute)
+	now := f.h.Clock.Now()
+	found := false
+	for _, r := range core.ReportParts(f.w.c, reportdoc.Period{Since: now.Add(-time.Hour), Until: now}).FolderDays.Rows {
+		if r.Folder == "a" {
+			found = true
+			near(t, "offline in the report", r.OfflineSeconds, 8*time.Minute, time.Minute)
+		}
+	}
+	if !found {
+		t.Error("the report has no day of the folder")
+	}
+}
+
+func TestWhichStatesCountAsNotOnline(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		state               string
+		offline, unobserved time.Duration
+	}{
+		{StateStarting, time.Hour, 0}, {StateDown, time.Hour, 0}, {StateNeedsAction, time.Hour, 0}, {stateMissing, time.Hour, 0},
+		{StateOnline, 0, 0}, {stateDisabled, 0, 0}, {stateRemoved, 0, 0}, {stateUnobserved, 0, time.Hour},
+	} {
+		f.tx(func(tx *store.Tx) error {
+			if err := putDay(tx, c.state, day, time.UTC, dayTime{}); err != nil {
+				return err
+			}
+			return writeStates(tx, c.state, []stateChange{{day, stateKept{State: StateOnline}}, {day.Add(9 * time.Hour), stateKept{State: c.state}},
+				{day.Add(10 * time.Hour), stateKept{State: StateOnline}}})
+		})
+		f.want(c.state, "2026-10-01", c.offline, c.unobserved)
+	}
+}
+
+func TestTheDayInWhichTheRecordBeganHasTheTimesThatTellOfMore(t *testing.T) {
+	t.Parallel()
+	f := newDay(t, time.UTC)
+	day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	const minute = int64(time.Minute / time.Millisecond)
+	for _, c := range []struct {
+		folder              string
+		former              dayTime
+		offline, unobserved time.Duration
+	}{
+		{"record", dayTime{5 * minute, 10 * minute}, 20 * time.Minute, 0},
+		{"row", dayTime{5 * minute, 30 * minute}, 5 * time.Minute, 30 * time.Minute},
+	} {
+		f.tx(func(tx *store.Tx) error {
+			if err := putDay(tx, c.folder, day, time.UTC, c.former); err != nil {
+				return err
+			}
+			return writeStates(tx, c.folder, []stateChange{{day.Add(10 * time.Hour), stateKept{StateDown, "exit 1"}},
+				{day.Add(10*time.Hour + minutes(20)), stateKept{State: StateOnline}}})
+		})
+		f.want(c.folder, "2026-10-01", c.offline, c.unobserved)
+	}
+}
+
+func TestEveryDayTheHostSleptThroughHasItsRow(t *testing.T) {
+	t.Parallel()
+	f := newDayOn(t, coretest.Options{HostClock: true}, time.UTC) // 09:00 on 1 December
+	f.online("a")
+	f.h.Clock.Sleep(3 * 24 * time.Hour)
+	f.h.Advance(minutes(2))
+	f.want("a", "2026-12-02", 0, 24*time.Hour)
+	f.want("a", "2026-12-03", 0, 24*time.Hour)
+}
+
+// The days of a host that moves to another time zone lie end to end: the day
+// of the change is shorter or longer, and no hour is in two days or in none.
+func TestAChangeOfTheTimeZoneLeavesNoTimeOutAndCountsNoneTwice(t *testing.T) {
+	t.Parallel()
+	west := time.FixedZone("west", -11*3600)
+	for _, c := range []struct {
+		name     string
+		from, to *time.Location
+		after    time.Duration // from 09:00 UTC on 1 December until the change
+		days     []string
+	}{
+		{"east, the same day", time.UTC, plus14, 30 * time.Minute, []string{"2026-12-01", "2026-12-02", "2026-12-03"}},
+		{"east, into the next day", time.UTC, plus14, 2 * time.Hour, []string{"2026-12-01", "2026-12-02", "2026-12-03"}},
+		{"east, past a whole day", west, plus14, 2*time.Hour + 10*time.Minute, []string{"2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"}},
+		{"west, the same day", plus14, time.UTC, 30 * time.Minute, []string{"2026-12-01", "2026-12-02"}},
+		{"west, just after midnight", plus14, time.UTC, 65 * time.Minute, []string{"2026-12-01", "2026-12-02"}},
+	} {
+		f := newDay(t, c.from)
+		f.net.down = true
+		f.h.Advance(c.after)
+		f.h.W.Close()
+		f.m.loc = c.to
+		f.h.Restart()
+		f.h.Advance(minutes(5))
+		check := func(when string) {
+			t.Helper()
+			// The folder was never online, so all of the time since its first state counts.
+			states := f.states(StatesArgs{Folder: "a"}).States
+			passed := f.h.Clock.Now().Sub(states[len(states)-1].From)
+			if line := line(StatesReply{States: states}); strings.Contains(line, "online") {
+				t.Fatalf("%s: %s", c.name, line)
+			}
+			var sum time.Duration
+			days := f.history(HistoryArgs{Folder: "a"}).Days
+			for _, d := range days {
+				sum += time.Duration(d.OfflineSeconds+d.UnobservedSeconds) * time.Second
+			}
+			if off := passed - sum; off < 0 || off > 5*time.Second {
+				t.Errorf("%s, %s: %s in the days, %s went by: %+v", c.name, when, sum, passed, days)
 			}
 		}
-		return rows.Err()
-	})
+		check("after the change")
+		f.h.W.Close()
+		f.h.Clock.Advance(30 * time.Hour)
+		f.h.Restart()
+		f.h.Advance(minutes(2))
+		check("a day later")
+		var got []string
+		for _, d := range f.history(HistoryArgs{Folder: "a"}).Days {
+			got = append(got, d.Day)
+		}
+		slices.Reverse(got)
+		if !slices.Equal(got, c.days) {
+			t.Errorf("%s: days %v, want %v", c.name, got, c.days)
+		}
+	}
 }
 
 // formerCount adds the times up as the program did before it worked them out

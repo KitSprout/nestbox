@@ -404,10 +404,13 @@ func closeFolderRows(tx *store.Tx, folder string) error {
 	return err
 }
 
-// addToDay adds d to the folder's row of the day, making the row.
+// addToDay adds d to the folder's row of the day, making the row. The row's day
+// ends as the host's time zone now has it.
 func addToDay(tx *store.Tx, folder string, s daySpan, d delta) error {
 	var versions string
-	err := tx.QueryRow(`SELECT versions FROM online_daily WHERE folder = ? AND day = ?`, folder, s.Day).Scan(&versions)
+	start, end, had := s.Start.UnixMilli(), s.End.UnixMilli(), int64(0)
+	err := tx.QueryRow(`SELECT versions, day_start, day_end FROM online_daily WHERE folder = ? AND day = ?`, folder, s.Day).
+		Scan(&versions, &start, &had)
 	list := []string{}
 	if err == nil {
 		_ = json.Unmarshal([]byte(versions), &list)
@@ -423,10 +426,27 @@ func addToDay(tx *store.Tx, folder string, s daySpan, d delta) error {
 	}
 	_, err = tx.Exec(`INSERT INTO online_daily (folder, day, day_start, day_end, restarts, unplanned, versions, flushed_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (folder, day) DO UPDATE SET restarts = restarts + excluded.restarts,
+		ON CONFLICT (folder, day) DO UPDATE SET day_end = excluded.day_end, restarts = restarts + excluded.restarts,
 		unplanned = unplanned + excluded.unplanned, versions = excluded.versions,
 		flushed_at = CASE WHEN excluded.flushed_at > 0 THEN excluded.flushed_at ELSE flushed_at END`,
-		folder, s.Day, s.Start.UnixMilli(), s.End.UnixMilli(), d.restarts, d.unplanned, string(b), flushed)
+		folder, s.Day, start, end, d.restarts, d.unplanned, string(b), flushed)
+	if err != nil || had == end {
+		return err
+	}
+	return joinDays(tx, folder, s.Day, start, end)
+}
+
+// joinDays ends the folder's days before this one where it starts and starts
+// those after it where it ends. They lie so already, unless the host's time
+// zone changed: then a day written in the former one would share hours with
+// this one.
+func joinDays(tx *store.Tx, folder, day string, start, end int64) error {
+	if _, err := tx.Exec(`UPDATE online_daily SET day_start = MIN(day_start, ?3), day_end = ?3
+		WHERE folder = ?1 AND day < ?2 AND day_end > ?3`, folder, day, start); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE online_daily SET day_start = ?3, day_end = MAX(day_end, ?3)
+		WHERE folder = ?1 AND day > ?2 AND day_start < ?3`, folder, day, end)
 	return err
 }
 
@@ -444,13 +464,7 @@ func (m *Module) sweepDaily(data any) {
 		if _, err := tx.Exec(`DELETE FROM online_daily WHERE day_end < ?`, before); err != nil {
 			return err
 		}
-		// The times of the oldest day kept are in the state record from the
-		// day's start on.
-		var oldest int64
-		if err := tx.QueryRow(`SELECT COALESCE(MIN(day_start), ?) FROM online_daily`, before).Scan(&oldest); err != nil {
-			return err
-		}
-		return sweepStates(tx, min(before, oldest))
+		return sweepStates(tx, before)
 	})
 	if err != nil {
 		m.c.Log().WarnErr("online.sweep", logx.Code(err, "db_write"), "old daily rows could not be deleted")
@@ -526,7 +540,7 @@ func (m *Module) historyOp(call *core.Call) {
 		if err := tx.QueryRow(`SELECT count(*) FROM online_daily WHERE `+cond, args...).Scan(&rep.Total); err != nil {
 			return err
 		}
-		order := ` ORDER BY day_start DESC, folder ASC`
+		order := ` ORDER BY day_start DESC, folder ASC, day DESC`
 		if limit > 0 {
 			order, args = order+` LIMIT ?`, append(slices.Clone(args), limit)
 		}

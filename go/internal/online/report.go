@@ -16,7 +16,7 @@ func (m *Module) reportPart(p reportdoc.Period, out *reportdoc.Parts) {
 	m.settleAll() // today's row is up to date
 	var rows []reportdoc.FolderDay
 	err := m.c.Tx(func(tx *store.Tx) error {
-		days, err := queryDays(tx, clock.Calendar(m.c.Now()), `day_end > ? AND day_start < ? ORDER BY day_start, folder`,
+		days, err := queryDays(tx, clock.Calendar(m.c.Now()), `day_end > ? AND day_start < ? ORDER BY day_start, folder, day`,
 			p.Since.UnixMilli(), p.Until.UnixMilli())
 		for _, d := range days {
 			rows = append(rows, reportdoc.FolderDay(d))
