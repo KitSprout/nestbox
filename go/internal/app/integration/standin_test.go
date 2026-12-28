@@ -19,7 +19,9 @@ import (
 // outlive a service killed alone.
 
 // steerAs rewrites the stand-in's control file with c as it is, its login
-// included; later runs, and the running services, follow it.
+// included; later runs, and the running services, follow it. The file is replaced
+// in one step: a run that starts meanwhile and read half of it would do nothing
+// of what it says, and go on running.
 func steerAs(t *testing.T, m *host, records string, c fakeclaude.Control) {
 	t.Helper()
 	c.RecordDir = records
