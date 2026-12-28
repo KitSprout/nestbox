@@ -150,6 +150,7 @@ type folderState struct {
 	outputLogged bool
 	lastEnd      string        // how the last run that ended ended ("exit 1")
 	reported     bool          // this warden has had a report of the folder's service
+	recorded     bool          // a verdict was recorded since the start
 	restored     facts.Verdict // the verdict an earlier warden recorded, until this warden judges
 	restoredPID  int           // the run that verdict was judged for
 	loginAsked   int           // the pid whose login error was sent on to the login's module
@@ -1045,7 +1046,10 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 	}
 	s.limited = v.State == StateOnline && j.Limited
 	v.Limited = s.limited
-	changed := v != s.verdict
+	// What is said of a service that the keeper has not told of yet is no record: the
+	// next warden would take it for the verdict on a run that goes on.
+	changed := s.reported && (v != s.verdict || !s.recorded)
+	s.recorded = s.recorded || s.reported
 	s.verdict = v
 	m.c.Publish(facts.SetOnline(ipc.Folder(folder), v))
 	if !en || !f.PathPresent(folder) {
