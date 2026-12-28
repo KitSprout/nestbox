@@ -66,6 +66,16 @@ func NowNamed(name string, from int) string {
 	return name
 }
 
+// NameNow is the name of now of a key that an earlier form named name; false for
+// any other name.
+func NameNow(name string) (string, bool) {
+	now := name
+	for form := 1; form < FormatVersion; form++ {
+		now = NowNamed(now, form)
+	}
+	return now, now != name
+}
+
 // GivenTo is the key of the form from whose name in the next form is path in f, or
 // a path that it needs: something written there in the form from had no effect. It
 // is "" for any other path.

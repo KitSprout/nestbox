@@ -486,6 +486,30 @@ func TestAnOptionOfTheEntryCannotBeRuledOutWhileItIsUsed(t *testing.T) {
 	}
 }
 
+// Who names a key as the version before did is told its name of now.
+func TestAFormerNameOfAKeyIsAnsweredWithTheOneItHas(t *testing.T) {
+	t.Parallel()
+	w := startCoreAt(t, layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}, soonAfter)
+	const now = "entry.extra_flags is no longer a setting; its name is entry.service.extra_flags now."
+	content := func(v any) json.RawMessage { return json.RawMessage(jsonText(t, v)) }
+	for name, c := range map[string]struct {
+		op   string
+		args any
+		says string
+	}{
+		"set":                  {changes.OpSet, changes.SetArgs{Key: "entry.extra_flags", Value: "[]"}, now},
+		"set, as a folder's":   {changes.OpSet, changes.SetArgs{Key: "folder.extra_flags", Folder: core.EntryFolder, Value: "[]"}, now},
+		"several":              {changes.OpSave, changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "entry.extra_flags", Value: "[]"}}}, now},
+		"a proposal":           {coredecl.OpPropose, change.ProposeArgs{Kind: changes.KindSetting, Content: content(map[string]string{"key": "entry.extra_flags", "value": "[]"})}, now},
+		"a name of no version": {changes.OpSet, changes.SetArgs{Key: "entry.flags", Value: "[]"}, "nestbox has no setting entry.flags; run 'nestbox settings keys' to list settings."},
+		"a folder's own":       {changes.OpSet, changes.SetArgs{Key: "folder.extra_flags", Folder: "web", Value: "[]"}, "nestbox has no setting folder.extra_flags; run 'nestbox settings keys' to list settings."},
+	} {
+		if r := asked(t, w, c.op, c.args); r.OK || r.Error.Exit != api.ExitUsage || r.Error.Message != c.says {
+			t.Errorf("%s: %+v", name, r.Error)
+		}
+	}
+}
+
 // Settings that somebody wrote before the first install for the version before
 // have the names of now after the first start.
 func TestAFormerNameInSettingsWrittenByHandIsConvertedAtTheFirstStart(t *testing.T) {

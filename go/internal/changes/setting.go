@@ -71,6 +71,9 @@ func (m *Module) resolve(sc settingContent) (target, error) {
 		name = "entry." + strings.TrimPrefix(name, "folder.")
 	}
 	k, ok := values.KeyNamed(m.c, name)
+	if now, renamed := settings.NameNow(name); !ok && renamed {
+		return target{}, usage(fmt.Sprintf("%s is no longer a setting; its name is %s now.", name, now))
+	}
 	if !ok {
 		return target{}, usage(fmt.Sprintf("nestbox has no setting %s; run 'nestbox settings keys' to list settings.", sc.Key))
 	}
