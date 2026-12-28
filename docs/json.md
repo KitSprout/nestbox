@@ -406,7 +406,7 @@ This is what an extension with a report is given on standard input. Its form may
 | `folder_days.rows[].restarts` | number | by default | the service's restarts |
 | `folder_days.rows[].unplanned_restarts` | number | by default | those after the service ended by itself or could not be reached; one that Claude Code refused for now, as after a change of how the service starts, is not counted |
 | `folder_days.rows[].offline_seconds` | number | by default | the time not online |
-| `folder_days.rows[].unobserved_seconds` | number | by default | the time the host or nestbox was not running, not in offline_seconds |
+| `folder_days.rows[].unobserved_seconds` | number | by default | the time nestbox or the host was not running, or the record was off, not in offline_seconds |
 | `folder_days.rows[].versions` | list of text | by default | the Claude Code versions that ran |
 
 ## `nestbox report send --json`
@@ -475,7 +475,7 @@ List the daily record per folder, newest first.
 | `rows[].restarts` | number | by default | the service's restarts |
 | `rows[].unplanned_restarts` | number | by default | those after the service ended by itself or could not be reached; one that Claude Code refused for now, as after a change of how the service starts, is not counted |
 | `rows[].offline_seconds` | number | by default | the time not online |
-| `rows[].unobserved_seconds` | number | by default | the time the host or nestbox was not running, not in offline_seconds |
+| `rows[].unobserved_seconds` | number | by default | the time nestbox or the host was not running, or the record was off, not in offline_seconds |
 | `rows[].versions` | list of text | by default | the Claude Code versions that ran |
 
 ## `nestbox folders states --json`
