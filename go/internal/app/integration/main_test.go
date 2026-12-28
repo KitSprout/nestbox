@@ -9,6 +9,7 @@
 package integration
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -61,35 +62,25 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	buildDir = dir
+	build := func(out string, args ...string) {
+		cmd := exec.Command("go", append([]string{"build", "-o", out}, args...)...)
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		if err := errors.Join(cmd.Run(), writableByOwnerAlone(out)); err != nil {
+			fmt.Fprintf(os.Stderr, "building %s: %v\n", filepath.Base(out), err)
+			os.RemoveAll(dir)
+			os.Exit(2)
+		}
+	}
 	exe := filepath.Join(dir, "nestbox")
 	// The tests' own build: the link-time switch on, as the release never has it.
-	build := exec.Command("go", "build", "-o", exe, "-ldflags", "-X nestbox/internal/app.testBuild=1", "nestbox")
-	build.Stdout, build.Stderr = os.Stderr, os.Stderr
-	if err := build.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "building nestbox: %v\n", err)
-		os.RemoveAll(dir)
-		os.Exit(2)
-	}
+	build(exe, "-ldflags", "-X nestbox/internal/app.testBuild=1", "nestbox")
 	fakeClaude = filepath.Join(dir, "fakeclaude")
-	build = exec.Command("go", "build", "-o", fakeClaude, "nestbox/cmd/fakeclaude")
-	build.Stdout, build.Stderr = os.Stderr, os.Stderr
-	if err := build.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "building fakeclaude: %v\n", err)
-		os.RemoveAll(dir)
-		os.Exit(2)
-	}
+	build(fakeClaude, "nestbox/cmd/fakeclaude")
 	// Two numbered versions of the tests' own build, for the self-update
 	// scenarios: the one installed and the one released.
 	for _, v := range []string{oldVersion, newVersion} {
 		out := filepath.Join(dir, "nestbox-"+v)
-		build = exec.Command("go", "build", "-o", out, "-ldflags",
-			"-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+v, "nestbox")
-		build.Stdout, build.Stderr = os.Stderr, os.Stderr
-		if err := build.Run(); err != nil {
-			fmt.Fprintf(os.Stderr, "building nestbox %s: %v\n", v, err)
-			os.RemoveAll(dir)
-			os.Exit(2)
-		}
+		build(out, "-ldflags", "-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+v, "nestbox")
 		versioned[v] = out
 	}
 	under = program{exe: exe}
@@ -97,6 +88,11 @@ func TestMain(m *testing.M) {
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
+
+// writableByOwnerAlone gives a program that go build wrote the mode the keeper
+// asks of any it starts, whatever the umask: under 002 its group could write it.
+// A hard link to it has the same mode.
+func writableByOwnerAlone(exe string) error { return os.Chmod(exe, 0o755) }
 
 // releaseProgram is the program of the release before, oldVersion, as the tests'
 // own build of its tag, made when the first scenario asks for it; "" where the
@@ -138,8 +134,11 @@ var buildRelease = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	exe := filepath.Join(buildDir, "nestbox-release-"+oldVersion)
-	return exe, run(filepath.Join(src, "go"), "go", "build", "-o", exe, "-ldflags",
-		"-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+oldVersion, "nestbox")
+	if err := run(filepath.Join(src, "go"), "go", "build", "-o", exe, "-ldflags",
+		"-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+oldVersion, "nestbox"); err != nil {
+		return "", err
+	}
+	return exe, writableByOwnerAlone(exe)
 })
 
 // scenario marks a test as one of the integration layer: it skips unless
