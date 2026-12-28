@@ -1,12 +1,8 @@
 package changes_test
 
 import (
-	"context"
-
 	"encoding/json"
 	"fmt"
-	"nestbox/internal/claudetext"
-	"nestbox/internal/fakeclaude"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +11,8 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes"
+	"nestbox/internal/claudecheck"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
@@ -23,6 +21,7 @@ import (
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/fakeclaude"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
@@ -56,6 +55,10 @@ var (
 	keyNestboxUpd  = settings.String("update.nestbox", "auto", decl.Host, settings.OneOf("auto", "off"),
 		settings.Confirm(decl.AtOnce), settings.Doc("nestbox's own update mode"))
 )
+
+// unreadV is the Claude Code version of web's service at the start: what it can do
+// is still being found out. Of every other version it is known.
+const unreadV = "2.1.350"
 
 // others stands in for the modules that own those keys; it reads each, and
 // writes folders.toml through the core's one write as the folder list does.
@@ -108,7 +111,19 @@ func (o *others) Start(c core.Core) error {
 	if o.restarts != nil {
 		c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, func(d any) { *o.restarts = append(*o.restarts, d.(whenidle.Restarting)) }))
 	}
-	c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), "2.1.350"))
+	c.Contribute(core.CapabilityReader(func(version, name string) (claudecheck.Finding, bool) {
+		if version == "" || version == unreadV {
+			return claudecheck.Finding{}, false
+		}
+		text := o.help
+		if text == "" {
+			text = fakeclaude.DefaultHelp()
+		}
+		help := claudetext.ParseHelp(text)
+		return claudecheck.Finding{Capability: name, Result: claudecheck.Yes, By: decl.FoundByHelp,
+			Detail: map[string][]string{"start_options": help.Options(), "permission_mode": help.PermissionModes}[name]}, true
+	}))
+	c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), unreadV))
 	for _, k := range []string{"folder_add", "folder_remove"} {
 		c.Changes().Register(change.Kind{Name: k,
 			Plan: func(r change.PlanRequest) (change.Plan, error) {
@@ -162,13 +177,7 @@ func newWorldAt(t *testing.T, host string, o *others, start time.Time) *world {
 		if host != "" {
 			writeFile(t, l.HostSettings(), host)
 		}
-	}}, w.o, changes.New(changes.WithManagedDir(filepath.Join(web, "managed")),
-		changes.WithHelp(func(context.Context, string) (claudetext.Help, error) {
-			if o.help != "" {
-				return claudetext.ParseHelp(o.help), nil
-			}
-			return claudetext.ParseHelp(fakeclaude.DefaultHelp()), nil
-		})))
+	}}, w.o, changes.New(changes.WithManagedDir(filepath.Join(web, "managed"))))
 	w.Harness = h
 	return w
 }

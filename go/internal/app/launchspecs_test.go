@@ -38,9 +38,8 @@ func (s *starts) Name() string       { return "starts" }
 func (s *starts) Declare(*decl.Decl) {}
 func (s *starts) Start(c core.Core) error {
 	s.c = c
-	keeps := true
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
-		d.Exe, d.Cwd, d.KeepsEnvironment = s.claude, "/p/"+folder, &keeps
+		d.Exe, d.Cwd = s.claude, "/p/"+folder
 	}))
 	return nil
 }

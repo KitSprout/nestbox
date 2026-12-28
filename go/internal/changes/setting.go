@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
@@ -312,6 +313,19 @@ func (m *Module) startOptionProblems(set *settings.Set, service string) []string
 		}
 	}
 	return out
+}
+
+// helpFor is what the help of the version a folder's service runs lists; nil
+// while it is not known. The start-option check is made without it until then.
+func (m *Module) helpFor(folder string) *claudetext.Help {
+	v := m.c.Facts().ClaudeVersion(ipc.Folder(folder))
+	options, _ := core.Capability(m.c, v, "start_options")
+	modes, _ := core.Capability(m.c, v, "permission_mode")
+	if len(options.Detail) == 0 {
+		return nil
+	}
+	h := claudetext.HelpOf(options.Detail, modes.Detail)
+	return &h
 }
 
 // applySetting writes the setting through the core's one settings write and

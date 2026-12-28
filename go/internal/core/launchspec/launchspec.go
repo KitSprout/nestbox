@@ -46,10 +46,9 @@ type Draft struct {
 	// file in place for its part of the spec does it then, and only then;
 	// otherwise the running service's files stay as they are.
 	Sending bool
-	// KeepsEnvironment says whether the Claude Code of Exe can keep a
-	// service's environment without a first session; nil while it is not
-	// known. The module that gives Exe sets it.
-	KeepsEnvironment *bool
+	// ClaudeVersion is the version of the Claude Code that Exe is, by which what it
+	// can do is asked. The module that gives Exe sets it.
+	ClaudeVersion string
 	// Keep has the keeper keep the spec it holds, whatever a new one would be. It
 	// is for a kind whose changed spec is sent at once (decl.ServiceKind): nothing
 	// of the service's own changed, and an environment that did restarts nothing.

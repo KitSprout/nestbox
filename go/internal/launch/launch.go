@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
@@ -255,11 +256,14 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	s := m.c.Settings()
 	o := optionsOf(s, folder)
 	if o.noFirst && d.Exe != "" {
-		if d.KeepsEnvironment == nil {
-			d.Missing = "the Claude Code program file is not read yet"
+		keeps, known := core.Capability(m.c, d.ClaudeVersion, "keep_environment")
+		if !known {
+			// It is a matter of some tenths of a second. Nothing is wrong with the
+			// Claude Code: what the settings ask of it cannot be settled yet.
+			d.WaitFor(launchspec.WaitsForSettings, "it is not known yet whether this Claude Code version can start without a session")
 			return
 		}
-		o.noFirst = *d.KeepsEnvironment
+		o.noFirst = keeps.Result != claudecheck.No
 	}
 	role := "folder"
 	if folder == core.EntryFolder {

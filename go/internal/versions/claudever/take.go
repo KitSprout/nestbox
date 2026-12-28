@@ -199,10 +199,6 @@ func (m *Module) take(name, minimum string, requested bool) string {
 
 type fetched struct {
 	inst download.Installed
-	// keeps is whether the version can keep an environment; keepsErr why its
-	// program file could not be read for it, which is no verdict on it.
-	keeps    bool
-	keepsErr error
 	// found is what the version can do of what a service needs, for the module
 	// that keeps it.
 	found []claudecheck.Finding
@@ -227,25 +223,35 @@ func (m *Module) fetch(ctx context.Context, want claudecli.Version) (fetched, er
 	if _, err := claudecheck.Verify(ctx, asked, want, m.c.Log()); err != nil {
 		return fetched{inst: inst}, err
 	}
-	r := fetched{inst: inst}
-	r.keeps, r.keepsErr = claudecheck.KeepsEnvironment(ctx, inst.Exe)
 	// This runs no command that the verification did not run. The rest is found
 	// out beside the rollout, which does not wait for it.
-	if found, err := claudecheck.Find(ctx, asked, inst.Exe, want, claudecheck.Needed()); err == nil {
-		r.found = found
+	found, err := claudecheck.Find(ctx, asked, inst.Exe, want, claudecheck.Needed())
+	if err != nil {
+		return fetched{inst: inst}, err
 	}
-	return r, nil
+	for _, f := range found {
+		if f.By == "" { // no verdict on the version, which is not to run on a guess
+			return fetched{inst: inst}, fmt.Errorf("whether Claude Code %s has %s could not be found out", want, f.Capability)
+		}
+	}
+	return fetched{inst: inst, found: found}, nil
 }
 
-// fetched records the download's outcome and starts the rollout of a
-// verified version.
+// fetched records the download's outcome. What a verified version can do is
+// told first and its rollout begins with the same notification (taken), since a
+// service's launch spec asks for it: a switch whose spec had to wait would be
+// lost.
 func (m *Module) fetched(name string, r fetched, err error) {
 	m.takeNow = false
 	v := m.vers[name]
-	now := v.Now
+	if err == nil {
+		m.taking.Store(true)
+		m.took = &r
+		m.c.Notify(core.NotifyClaudeChecked, core.ClaudeChecked{Version: name, Found: r.found})
+		return
+	}
 	v.Asked, v.Now = false, false
 	switch {
-	case err == nil:
 	case download.KindOf(err) == download.Content && !errors.Is(err, claudecheck.ErrUnverified):
 		// Wrong release content: nothing is placed, the version in use stays.
 		delete(m.vers, name)
@@ -270,12 +276,24 @@ func (m *Module) fetched(name string, r fetched, err error) {
 		m.saveVersion(name)
 		m.tellVersions()
 		m.wantedLook()
+	}
+}
+
+// taken starts the rollout of a version just verified, once what it can do is
+// known.
+func (m *Module) taken(data any) {
+	of, ok := data.(core.ClaudeChecked)
+	if !ok || m.took == nil {
 		return
 	}
-	m.setKeeps(name, r.keeps, r.keepsErr)
+	name, r := of.Version, m.took
+	m.took, m.takeNow = nil, false
+	m.taking.Store(false)
+	v := m.vers[name]
+	now := v.Now
+	v.Asked, v.Now = false, false
 	v.SHA, v.VerifiedAt = r.inst.SHA256, m.c.Now()
 	m.setVersion(name, rollout.StateVerified, "")
-	m.c.Notify(core.NotifyClaudeChecked, core.ClaudeChecked{Version: name, Found: r.found})
 	m.tellVersions()
 	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true
 	m.ro.Now = now

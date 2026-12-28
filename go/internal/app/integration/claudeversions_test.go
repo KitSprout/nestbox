@@ -120,6 +120,11 @@ func TestAVersionSwitchWithAServiceRunning(t *testing.T) {
 	if len(first) != 1 || len(runs) != 2 || runs[0].PID != first[0].PID {
 		t.Fatalf("the switch made no new service run: %+v", runs)
 	}
+	// What the new version can do was known by its first start: its program file
+	// has the option, as that of the planted one has not.
+	if r := runs[1]; !hasArgs(r, "--no-create-session-in-dir", "--keep-environment") {
+		t.Errorf("the service started with a session of its own: %q", r.Args)
+	}
 	if ev := m.command("events", "--all", "--json"); strings.Contains(ev.stdout, "version_rolled_back") {
 		t.Fatalf("a rollback event after a good switch\n%s", ev.stdout)
 	}

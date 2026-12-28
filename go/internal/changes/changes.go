@@ -10,7 +10,6 @@
 package changes
 
 import (
-	"context"
 	"encoding/json"
 	"runtime"
 	"time"
@@ -20,7 +19,6 @@ import (
 	"nestbox/internal/changes/confirmed"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/changes/view"
-	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
@@ -40,9 +38,6 @@ type Module struct {
 	// status; rebuilt at start from the open settings_rolled_back events,
 	// which are the lasting record.
 	rolledBack map[string]time.Time
-	readHelp   func(ctx context.Context, version string) (claudetext.Help, error)
-	helps      map[string]*claudetext.Help // by Claude Code version
-	reading    map[string]bool
 }
 
 // Option configures the module.
@@ -54,8 +49,7 @@ func WithManagedDir(dir string) Option { return func(m *Module) { m.managed = &d
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{applies: map[string]apply{}, rolledBack: map[string]time.Time{},
-		helps: map[string]*claudetext.Help{}, reading: map[string]bool{}}
+	m := &Module{applies: map[string]apply{}, rolledBack: map[string]time.Time{}}
 	for _, o := range opts {
 		o(m)
 	}
@@ -76,14 +70,6 @@ func (m *Module) Start(c core.Core) error {
 		m.loc.ManagedDir = *m.managed
 	}
 	m.view = view.New(c, m.loc, m.claudeOwnOf, m.helpFor)
-	if m.readHelp == nil {
-		m.readHelp = m.defaultHelp(c)
-	}
-	c.On(core.OnService(facts.FactClaudeVersion, decl.RunsClaudeCode, core.Observe, func(ch facts.Change) {
-		if v, ok := ch.New.(string); ok {
-			m.wantHelp(v)
-		}
-	}))
 	m.copies = confirmed.New(c)
 	if err := m.copies.Load(); err != nil {
 		return err

@@ -2,9 +2,11 @@ package capabilities
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
@@ -56,6 +58,8 @@ type env struct {
 	broken   map[string]error
 	// begun is called when a look at a version begins.
 	begun func()
+	// refused: no version can be asked at all.
+	refused bool
 }
 
 func newEnv(t *testing.T, broken map[string]error, list ...core.ClaudeVersion) *env {
@@ -68,6 +72,9 @@ func newEnv(t *testing.T, broken map[string]error, list ...core.ClaudeVersion) *
 	}
 	e.Harness = coretest.New(t, coretest.Options{Before: before}, New(WithClaude(func(_ core.Core, exe string) (claudecheck.Program, error) {
 		v := filepath.Base(filepath.Dir(exe))
+		if e.refused {
+			return nil, errors.New("refused")
+		}
 		if e.begun != nil {
 			e.begun()
 		}
@@ -335,5 +342,112 @@ func TestAWriteThatFailsLosesNothing(t *testing.T) {
 	e.Restart()
 	if n := len(e.rows(newV)); n != len(claudecheck.Capabilities) {
 		t.Errorf("%d rows", n)
+	}
+}
+
+func (e *env) capability(v, name string) (claudecheck.Result, bool) {
+	f, known := core.Capability(e.w.c, v, name)
+	return f.Result, known
+}
+
+// The other modules get what was found of a version, whatever else is there, and
+// "not known yet" while it is being found out.
+func TestTheOtherModulesAreToldWhatAVersionCanDo(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	plant(t, e.Layout, oldV, claudetext.ConsentKey)
+	during := true
+	e.begun = func() {
+		_, during = e.capability(newV, "keep_environment")
+		e.begun = nil
+	}
+	e.tell(usable(oldV), usable(newV))
+	if during {
+		t.Error("known while it was being found out")
+	}
+	for v, want := range map[string]claudecheck.Result{oldV: claudecheck.No, newV: claudecheck.Yes} {
+		if got, known := e.capability(v, "keep_environment"); got != want || !known {
+			t.Errorf("%s: %q, known %v", v, got, known)
+		}
+	}
+	if f, known := core.Capability(e.w.c, newV, "permission_mode"); !known || len(f.Detail) != 6 {
+		t.Errorf("the modes: %+v", f)
+	}
+	if got, known := e.capability("", "keep_environment"); got != claudecheck.Unknown || !known {
+		t.Errorf("no version: %q, known %v", got, known)
+	}
+	before := e.asked(newV)
+	e.Restart()
+	if got, known := e.capability(newV, "keep_environment"); got != claudecheck.Yes || !known || e.asked(newV) != before {
+		t.Errorf("after a restart: %q, known %v", got, known)
+	}
+}
+
+// A service's launch spec can wait for a text of the program file, so the texts
+// of every version are looked for before any version is run.
+func TestTheTextsAreLookedForFirst(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	var commands []int
+	e.begun = func() { commands = append(commands, e.asked(oldV)+e.asked(newV)) }
+	e.tell(usable(oldV), usable(newV))
+	if len(commands) != 4 || commands[1] != 0 || commands[2] != 0 || commands[3] == 0 {
+		t.Errorf("commands run before each look: %v", commands)
+	}
+}
+
+// A look that ends without an answer ends the wait too: what cannot be told
+// counts as there, and holds no service.
+func TestNothingWaitsForALookThatFailed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	if err := os.Remove(e.Layout.ClaudeExe(newV)); err != nil {
+		t.Fatal(err)
+	}
+	e.tell(usable(newV))
+	if got, known := e.capability(newV, "keep_environment"); got != claudecheck.Unknown || !known {
+		t.Errorf("no program file: %q, known %v", got, known)
+	}
+	e.refused = true
+	if _, known := e.capability(oldV, "keep_environment"); known {
+		t.Error("known without a look")
+	}
+	e.Settle()
+	for _, name := range []string{"keep_environment", "start_options"} {
+		if got, known := e.capability(oldV, name); got != claudecheck.Unknown || !known {
+			t.Errorf("%s of a version that cannot be asked: %q, known %v", name, got, known)
+		}
+	}
+}
+
+// A version that nobody told of is looked at when it is asked for, and one that
+// gave no answer again after a while.
+func TestAVersionIsLookedAtWhenItIsAskedFor(t *testing.T) {
+	t.Parallel()
+	broken := map[string]error{newV: claudecli.ErrNoAnswer}
+	e := newEnv(t, broken)
+	if _, known := e.capability(newV, "start_options"); known {
+		t.Fatal("known without a look")
+	}
+	e.Settle()
+	delete(broken, newV)
+	n := e.asked(newV)
+	e.Advance(lookAgain - time.Second)
+	if got, known := e.capability(newV, "start_options"); got != claudecheck.Unknown || !known {
+		t.Errorf("without an answer: %q, known %v", got, known)
+	}
+	e.Settle()
+	if e.asked(newV) != n {
+		t.Error("asked again at once")
+	}
+	e.Advance(time.Second)
+	e.capability(newV, "start_options")
+	e.Settle()
+	if got, _ := e.capability(newV, "start_options"); got != claudecheck.Yes {
+		t.Errorf("asked again: %q", got)
+	}
+	e.tell()
+	if _, known := e.capability(newV, "start_options"); known {
+		t.Error("a version that is gone is still known")
 	}
 }

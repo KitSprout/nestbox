@@ -238,6 +238,7 @@ func TestTheEntrysStartModeIsAnEntryKeyAndDontAskSaysHowToConfirm(t *testing.T) 
 func TestStartOptionsNestboxSetsOrTheVersionDoesNotAcceptAreRefused(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
+	w.o.c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), "2.1.351"))
 	r := w.Call(coretest.Terminal(), true, changes.OpSet,
 		changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--settings=x"]`, Folder: "web"})
 	if r.OK || !strings.Contains(r.Error.Message, "permission") && !strings.Contains(r.Error.Message, "nestbox") {

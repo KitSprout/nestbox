@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/clock"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
@@ -169,6 +170,7 @@ type Warden struct {
 	talkReader         func(tx *store.Tx, folder string) ([]Talk, error)
 	lineTaker          func(folder, mode string) bool
 	modeReader         func(folder string) string
+	capabilityReader   func(version, name string) (claudecheck.Finding, bool)
 	handPlacer         func(session string) (folder, id string, service bool)
 
 	kinds  decl.ServiceKinds

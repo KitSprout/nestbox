@@ -6,16 +6,7 @@ import (
 	"io"
 	"os"
 	"slices"
-
-	"nestbox/internal/claudetext"
 )
-
-// KeepsEnvironment reports whether the Claude Code program file exe knows
-// claudetext.KeepEnvironment; it has been there since 2.1.339.
-func KeepsEnvironment(ctx context.Context, exe string) (bool, error) {
-	held, err := HoldsTexts(ctx, exe, claudetext.KeepEnvironment)
-	return err == nil && held[0], err
-}
 
 // HoldsTexts reports of each text whether the program file exe holds it, with
 // one reading of the file for all.
