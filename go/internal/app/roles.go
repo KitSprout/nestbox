@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/resources"
+	"nestbox/internal/settings"
 	"nestbox/internal/sysservice"
 )
 
@@ -219,7 +220,9 @@ func runWarden(ctx context.Context, s wardenSetup) error {
 	}
 	unknown := &settingsfile.UnknownKeys{}
 	w, err := core.New(core.Options{Layout: s.lay, Env: s.env, Version: version, Reader: readerVersion, Host: host,
-		Clock: s.clk, Log: log, Keeper: link, KeeperPID: s.keeperPID, Passed: s.passed, Socket: true, UID: os.Getuid(),
+		Clock: s.clk, Log: log, Keeper: link, KeeperPID: s.keeperPID, Passed: s.passed, Socket: true, BeforeSocket: func(set *settings.Set) {
+			toolRules(ctx, s.lay, set, s.clk, log, version)
+		}, UID: os.Getuid(),
 		Settings: loadSettings(s.lay, log, unknown), UnknownKeys: unknown, TimerScale: wardenScale(os.Getenv, isTestBuild())}, mods...)
 	if err != nil {
 		return err

@@ -99,6 +99,11 @@ func (w *Warden) openSocket() {
 	if !w.o.Socket || w.sock != nil || w.closed || w.notPassed() {
 		return
 	}
+	if w.o.BeforeSocket != nil && !w.dbRefused() {
+		before := w.o.BeforeSocket
+		w.o.BeforeSocket = nil
+		before(w.set)
+	}
 	if err := w.serveSocket(); err != nil {
 		w.log.Error("core.socket", logx.Code(err, "socket_failed"), "the local socket could not be opened")
 	}

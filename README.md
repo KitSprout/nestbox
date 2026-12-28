@@ -46,7 +46,7 @@ Remote Control lets you use a Claude Code session on your computer from the Clau
 ## What it is not
 
 - **Not a replacement for Claude Code.** Its sessions are full Claude Code, with your own permission mode and sandbox.
-- **Not a change behind your back.** The folder list, start options and Claude Code settings it writes change after you approve.
+- **Not a change behind your back.** The folder list, start options and Claude Code settings it writes change after you approve; an update that renames its tools only adds the new names beside the old ones in your permission rules.
 - **Not a notifier.** It has no push or mail of its own; you learn from status and events.
 
 It does add its tools, a settings file and start options to each folder's service, with Claude Code's own updater off there; [Limits](docs/limits.md) lists what that means.

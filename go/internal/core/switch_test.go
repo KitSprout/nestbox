@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -103,10 +104,12 @@ func TestAfterAConversionTheWardenAnswersNobodyUntilTheNewVersionHasPassed(t *te
 	t.Parallel()
 	j := journalOf(switchlog.KindConversion, switchlog.CallerUpdate, switchlog.StageStart)
 	passed := 0
-	h := coretest.New(t, coretest.Options{Socket: true, Before: plant(t, j), Passed: func() { passed++ }})
+	var order []string // what is done before anybody is answered
+	h := coretest.New(t, coretest.Options{Socket: true, Before: plant(t, j), Passed: func() { passed++ },
+		BeforeSocket: func(*settings.Set) { order = append(order, "before") }})
 	signal := socket.Spooled{Event: "Stop", ID: "1"}
 	h.SwitchGoesTo(j) // the start goes on
-	if answers(h) || h.W.ReplaySignal(signal) != core.ReplayNotReady || passed != 0 {
+	if answers(h) || h.W.ReplaySignal(signal) != core.ReplayNotReady || passed != 0 || len(order) != 0 {
 		t.Error("the socket is open, the spool is read, or the stored data is let go")
 	}
 	j.Begin(switchlog.StageDone, h.Clock.Now())
@@ -114,13 +117,13 @@ func TestAfterAConversionTheWardenAnswersNobodyUntilTheNewVersionHasPassed(t *te
 	if !answers(h) || h.W.ReplaySignal(signal) == core.ReplayNotReady {
 		t.Error("the new version has passed, and answers nobody")
 	}
-	if passed != 1 {
-		t.Errorf("the stored data was let go %d times", passed)
+	if passed != 1 || len(order) != 1 {
+		t.Errorf("the stored data was let go %d times, and %d times something was done before the first answer", passed, len(order))
 	}
 	j.End(switchlog.OutcomeDone, "", "", h.Clock.Now())
 	h.SwitchGoesTo(j) // the socket is open already
-	if !answers(h) {
-		t.Error("no answer after the switch")
+	if !answers(h) || len(order) != 1 {
+		t.Error("no answer after the switch, or what comes before the first was done again")
 	}
 }
 

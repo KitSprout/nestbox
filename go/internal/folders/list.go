@@ -56,6 +56,18 @@ func (m *Module) find(short string) (entry, bool) {
 	return entryOf(m.c.Settings(), short), true
 }
 
+// Paths are the places of the listed folders in a reading of the settings files,
+// in the list's order.
+func Paths(set *settings.Set) []string {
+	var out []string
+	for _, short := range set.Folders() {
+		if p := keyPath.For(set, short); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // editList lets edit change folders.toml through the core's one write of
 // the settings files, which takes the result up as the settings in force and
 // counts it as confirmed.

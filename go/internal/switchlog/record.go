@@ -105,6 +105,24 @@ func ReadRecord(lay layout.Layout, id string) ([]Line, error) {
 	return out, err
 }
 
+// LastConversion gives the switch whose conversion wrote to the log last and all
+// that its conversions wrote; "" where nothing was converted.
+func LastConversion(lay layout.Layout) (id string, lines []Line, err error) {
+	b, _, err := fsx.ReadIfExists(lay.SwitchLog())
+	if err != nil {
+		return "", nil, err
+	}
+	for line := range bytes.Lines(b) {
+		if r, err := logx.Decode(line); err == nil && r.Op == opConvert && r.CID != "" {
+			id = r.CID
+		}
+	}
+	if id != "" {
+		lines, err = ReadRecord(lay, id)
+	}
+	return id, lines, err
+}
+
 // Told are the lines the user is to know.
 func Told(lines []Line) []Line {
 	return slices.DeleteFunc(slices.Clone(lines), func(l Line) bool { return !l.Tell })
