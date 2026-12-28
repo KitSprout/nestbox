@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
+	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
@@ -213,8 +214,8 @@ type Option func(*Module)
 // own build.
 func WithSite(base, repo string, key ed25519.PublicKey, client *http.Client) Option {
 	return func(m *Module) {
-		m.site = releases.Config{Repo: repo, APIBase: base, DownloadBase: base, Keys: []ed25519.PublicKey{key},
-			AllowHTTP: true, HTTP: client}
+		m.site = releases.Config{Repo: repo, APIBase: base, DownloadBase: base, Keys: []ed25519.PublicKey{key}}
+		m.reach = download.ClientConfig{AllowHTTP: true, HTTP: client}
 	}
 }
 
@@ -238,9 +239,10 @@ func WithSetSize(f func(layout.Layout) (int64, error)) Option {
 
 // Module is nestbox's own updates.
 type Module struct {
-	c    core.Core
-	site releases.Config
-	src  *releases.Source
+	c     core.Core
+	site  releases.Config
+	reach download.ClientConfig // how the site is reached
+	src   *releases.Source
 
 	vers map[string]*version
 	st   state
@@ -391,6 +393,18 @@ var limits = []decl.Limit{
 			"restarts everything, so every folder goes briefly offline together."},
 }
 
+// source is the release site cfg names, read by the one client for downloads.
+func (m *Module) source(cfg releases.Config) (*releases.Source, error) {
+	reach := m.reach
+	reach.Clock = m.c.Clock()
+	client, err := download.NewClient(reach)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Client, cfg.Log = client, m.c.Log()
+	return releases.New(cfg)
+}
+
 // Start loads the stored state and registers the module's parts.
 func (m *Module) Start(c core.Core) error {
 	m.c, m.started = c, c.Now()
@@ -407,11 +421,10 @@ func (m *Module) Start(c core.Core) error {
 		}
 		cfg.Keys = keys
 	}
-	cfg.Clock, cfg.Log = c.Clock(), c.Log()
 	if len(cfg.Keys) == 0 {
 		// Every release would be refused as unsigned: nothing is checked.
 		c.Log().Info("selfupdate.start", "no release key is built into this program; nestbox does not check for its updates")
-	} else if src, err := releases.New(cfg); err != nil {
+	} else if src, err := m.source(cfg); err != nil {
 		c.Log().WarnErr("selfupdate.start", err, "the release site cannot be used; no update until restart")
 	} else {
 		m.src = src

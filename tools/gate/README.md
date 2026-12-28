@@ -152,10 +152,6 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   <!-- twice table -->
   | Fixed value | Also in | Why |
   | --- | --- | --- |
-  | `download_small_timeout` | `download` | the client for Claude Code's releases, until there is one for both |
-  | `download_first_byte` | `download` | the client for Claude Code's releases, until there is one for both |
-  | `download_stall` | `download` | the client for Claude Code's releases, until there is one for both |
-  | `download_redirects_max` | `download` | the client for Claude Code's releases, until there is one for both |
   <!-- end twice table -->
 
   `go run . fixed` prints each one's name, value and place, with tabs between them, sorted by the name: a duration as

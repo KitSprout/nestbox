@@ -95,18 +95,18 @@ func (s *Source) InstallThen(ctx context.Context, m Manifest, then func(Installe
 	inst := Installed{Version: m.Version, Exe: exe, SHA256: b.Checksum, Size: b.Size}
 	if _, err := os.Lstat(dir); err == nil {
 		if err := Matches(exe, b); err != nil {
-			return Installed{}, &localError{fmt.Errorf("%s exists but does not hold the executable of %s: %w", dir, m.Version, err)}
+			return Installed{}, failed(FaultLocal, fmt.Errorf("%s exists but does not hold the executable of %s: %w", dir, m.Version, err))
 		}
 		return inst, runThen(then, inst)
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return Installed{}, &localError{err}
+		return Installed{}, failed(FaultLocal, err)
 	}
 	partial := dir + partialSuffix
 	if err := os.RemoveAll(partial); err != nil {
-		return Installed{}, &localError{fmt.Errorf("removing an earlier partial download: %w", err)}
+		return Installed{}, failed(FaultLocal, fmt.Errorf("removing an earlier partial download: %w", err))
 	}
 	if err := os.Mkdir(partial, layout.DirMode); err != nil {
-		return Installed{}, &localError{err}
+		return Installed{}, failed(FaultLocal, err)
 	}
 	done := false
 	defer func() {
@@ -118,7 +118,7 @@ func (s *Source) InstallThen(ctx context.Context, m Manifest, then func(Installe
 		return Installed{}, err
 	}
 	if err := os.Rename(partial, dir); err != nil {
-		return Installed{}, &localError{err}
+		return Installed{}, failed(FaultLocal, err)
 	}
 	done = true
 	syncDir(filepath.Dir(dir))
@@ -138,8 +138,8 @@ func runThen(then func(Installed) error, inst Installed) error {
 // made executable), without the install lock and without placing it in the
 // versions folder: for the repair of a damaged executable, which downloads
 // the same version again into a place of its own and puts it in place
-// itself. It returns the manifest's entry. A failed download may leave a
-// partial file at path; the caller removes it.
+// itself. It returns the manifest's entry. A failed download leaves nothing at
+// path.
 func (s *Source) Download(ctx context.Context, m Manifest, path string) (Binary, error) {
 	b, err := s.entry(m)
 	if err != nil {
@@ -210,7 +210,7 @@ func lockVersions(l layout.Layout) (func(), error) {
 		if errors.Is(err, fsx.ErrLocked) {
 			return nil, ErrBusy
 		}
-		return nil, &localError{err}
+		return nil, failed(FaultLocal, err)
 	}
 	return func() { release(); mu.Unlock() }, nil
 }
@@ -257,99 +257,35 @@ func (s *Source) Remove(version string) error {
 	return nil
 }
 
-// download streams the executable into path (a new file) under the
-// executable's limits, hashing as it writes, and checks size and SHA-256
-// before making the file executable.
-func (s *Source) download(ctx context.Context, m Manifest, b Binary, path string) (err error) {
+// download fetches the executable to path (a new file), of the size and
+// SHA-256 the manifest lists.
+func (s *Source) download(ctx context.Context, m Manifest, b Binary, path string) error {
 	url := s.base + "/" + m.Version + "/" + s.platform + "/" + b.Name
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	// One timer: first the limit until the first byte, then, reset at every
-	// read that brings data, the stall limit.
-	var mu sync.Mutex
-	stalled := false
-	timer := s.clk.AfterFunc(downloadFirstByte, func() {
-		mu.Lock()
-		stalled = true
-		mu.Unlock()
-		cancel()
+	err := s.client.File(ctx, path, b.Size, func(_ context.Context, wrong error) (string, string, error) {
+		if wrong != nil {
+			s.log.Warn("claude.download", "mismatch", "the executable does not match the manifest; fetching once more",
+				"version", m.Version, "error", wrong.Error())
+		}
+		return url, b.Checksum, nil
 	})
-	defer timer.Stop()
-	wasStalled := func() bool { mu.Lock(); defer mu.Unlock(); return stalled }
-	stallErr := func(err error) error {
-		// Only a network failure is a stall; a destination that fails after
-		// the timer fired is still this host's own.
-		if wasStalled() && KindOf(err) == Network {
-			return &networkError{fmt.Errorf("GET %s: no data in time, download abandoned", url)}
+	if err == nil {
+		// The bytes are the signed ones: a size that differs is the manifest's own fault.
+		if fi, serr := os.Stat(path); serr != nil {
+			err = failed(FaultLocal, serr)
+		} else if fi.Size() != b.Size {
+			err = fmt.Errorf("%w: received %d bytes, the manifest lists %d", ErrIntegrity, fi.Size(), b.Size)
 		}
-		return err
-	}
-	defer func() {
 		if err != nil {
-			s.log.WarnErr("claude.download", logx.Code(err, "download_"+string(KindOf(err))), "download failed", "version", m.Version)
+			_ = os.Remove(path)
 		}
-	}()
-
-	resp, err := s.get(ctx, url)
+	}
+	if KindOf(err) == Content && !errors.Is(err, ErrIntegrity) {
+		err = fmt.Errorf("%w: %w", ErrIntegrity, err)
+	}
 	if err != nil {
-		return stallErr(err)
+		s.log.WarnErr("claude.download", logx.Code(err, "download_"+string(KindOf(err))), "download failed", "version", m.Version)
 	}
-	defer resp.Body.Close()
-	if resp.ContentLength >= 0 && resp.ContentLength != b.Size {
-		return fmt.Errorf("%w: the site announces %d bytes, the manifest %d", ErrIntegrity, resp.ContentLength, b.Size)
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return &localError{err}
-	}
-	defer f.Close()
-	h := sha256.New()
-	body := io.LimitReader(&progressReader{r: resp.Body, onData: func() { timer.Reset(downloadStall) }}, b.Size+1)
-	n, err := io.Copy(io.MultiWriter(destWriter{f}, h), readMarker{body})
-	if err != nil {
-		return stallErr(err)
-	}
-	if n != b.Size {
-		return fmt.Errorf("%w: received %d bytes or more, the manifest lists %d", ErrIntegrity, n, b.Size)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != b.Checksum {
-		return fmt.Errorf("%w: SHA-256 %s, the manifest lists %s", ErrIntegrity, got, b.Checksum)
-	}
-	if err := f.Chmod(0o755); err != nil {
-		return &localError{err}
-	}
-	if err := f.Sync(); err != nil {
-		return &localError{err}
-	}
-	if err := f.Close(); err != nil {
-		return &localError{err}
-	}
-	return nil
-}
-
-// destWriter marks the destination's write errors as this host's.
-type destWriter struct{ f *os.File }
-
-func (w destWriter) Write(p []byte) (int, error) {
-	n, err := w.f.Write(p)
-	if err != nil {
-		err = &localError{err}
-	}
-	return n, err
-}
-
-// progressReader calls onData whenever a read brings data.
-type progressReader struct {
-	r      io.Reader
-	onData func()
-}
-
-func (p *progressReader) Read(b []byte) (int, error) {
-	n, err := p.r.Read(b)
-	if n > 0 {
-		p.onData()
-	}
-	return n, err
+	return err
 }
 
 // Matches checks a file against a manifest entry: a regular file of its size

@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"nestbox/internal/api"
@@ -388,7 +389,11 @@ func (m *Module) prepareFailed(err error) {
 		m.refused(ref)
 		m.fail(ref.Reason, "nestbox %s was refused (%s).", ref.Version, ref.Reason)
 	default:
-		m.fail(codeFetchFailure, "nestbox %s could not be fetched: %s.", v, oneLine(err.Error()))
+		code := codeFetchFailure
+		if errors.Is(err, syscall.ENOSPC) {
+			code = switchlog.CodeNoSpace
+		}
+		m.fail(code, "nestbox %s could not be fetched: %s.", v, oneLine(err.Error()))
 	}
 }
 

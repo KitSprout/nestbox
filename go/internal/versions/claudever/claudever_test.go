@@ -260,6 +260,38 @@ func TestUpdateNowTriesABadVersionAndItPassesOnceTheCauseIsGone(t *testing.T) {
 	}
 }
 
+func TestAVersionThatArrivesDamagedIsFetchedOnceMoreAndUsed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.publish(newV)
+	path := "/" + newV + "/" + platform + "/claude"
+	e.site.SetOnce(path, []byte("damaged on the way"))
+	e.updateNow()
+	if n := e.site.Hits(path); n != 2 || e.exeOf("a") != e.Layout.ClaudeExe(newV) || len(e.EventsOf("claude_check_failed")) != 0 {
+		t.Fatalf("fetched %d times, runs %q, events %v", n, e.exeOf("a"), e.EventsOf("claude_check_failed"))
+	}
+}
+
+// A channel can name a version before its files are served: no release with
+// wrong content, and tried again at the next check.
+func TestAVersionWhoseFilesAreNotThereYetIsTakenAtALaterCheck(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.publish(newV)
+	path := "/" + newV + "/" + platform + "/claude"
+	exe := e.site.Get(path)
+	e.site.Set(path, nil)
+	e.updateNow()
+	if n := e.site.Hits(path); n != 1 || e.versionState(newV) != "none" || len(e.EventsOf("claude_check_failed")) != 0 {
+		t.Fatalf("asked for %d times, state %q, events %v", n, e.versionState(newV), e.EventsOf("claude_check_failed"))
+	}
+	e.site.Set(path, exe)
+	e.updateNow()
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+		t.Fatalf("not taken once it was there: %q", e.versionState(newV))
+	}
+}
+
 func TestAReleaseWithWrongContentIsNotUsed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
