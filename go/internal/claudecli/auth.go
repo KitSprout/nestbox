@@ -13,7 +13,7 @@ import (
 )
 
 // MethodClaudeAI is the login method Remote Control needs.
-const MethodClaudeAI = "claude.ai"
+const MethodClaudeAI = claudetext.MethodClaudeAI
 
 // Auth is the login state `claude auth status` reports. The account is known
 // by the hashes of its e-mail address and its organisation's id; Owner says

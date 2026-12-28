@@ -52,6 +52,14 @@ type HookEvent struct{ Name, Doc string }
 
 type ServiceKind struct{ Name, Doc string }
 
+type Capability struct{ Name, Doc string }
+
+type Pattern struct {
+	Name, Doc    string
+	Texts, Words []string
+	In           string
+}
+
 const (
 	HookStop  = "Stop"
 	HookStart = "SessionStart"
@@ -72,6 +80,8 @@ func (d *Decl) Format(f ...Format)       {}
 func (d *Decl) HookEvent(h ...HookEvent) {}
 
 func (d *Decl) ServiceKind(k ...ServiceKind) {}
+func (d *Decl) Capability(c ...Capability)   {}
+func (d *Decl) Pattern(p ...Pattern)         {}
 `,
 	"go/internal/settings/settings.go": `package settings
 

@@ -14,7 +14,7 @@ import (
 // whenever the service stops. So nestbox passes both or neither.
 const (
 	NoFirstSession  = "--no-create-session-in-dir"
-	KeepEnvironment = "--keep-environment"
+	KeepEnvironment = claudetext.KeepEnvironment
 )
 
 // ownFlags are the service options nestbox sets itself, each with where the
@@ -36,7 +36,7 @@ var ownFlags = map[string]string{
 	"-c":                                   "nothing: a service is not started on one session",
 	"--create-session-in-dir":              "%s.create_session",
 	"--no-create-session-in-dir":           "%s.create_session",
-	"--keep-environment":                   "%s.create_session",
+	KeepEnvironment:                        "%s.create_session",
 }
 
 // IsOwnFlag reports whether name is a service option nestbox sets itself.

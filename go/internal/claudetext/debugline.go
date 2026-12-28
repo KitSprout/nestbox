@@ -41,6 +41,15 @@ func ParseDebugLine(s string) (l DebugLine, ok bool) {
 	return DebugLine{At: at, Level: rest[1:end], Msg: rest[end+2:]}, true
 }
 
+// The parts of Claude Code that write the lines nestbox reads, as they name
+// themselves at the beginning of a message.
+const (
+	loggerService = "[bridge:"
+	loggerSession = "CCRClient: "
+	loggerStream  = "SSETransport: "
+	loggerPrint   = "[print.ts] "
+)
+
 // LevelError is the level of a line that tells an error.
 const LevelError = "ERROR"
 
@@ -279,6 +288,8 @@ func (l DebugLine) InSession() any {
 // hook] (plugin <name>@inline) <ending>" (2.1.328).
 const (
 	hooksPrefix  = "Hooks: "
+	commandHook  = "[command hook"
+	inlinePlugin = "@inline) "
 	commandStart = " ["
 	endFinished  = "finished with status "
 	endCompleted = "completed with status "
@@ -292,7 +303,7 @@ const (
 // through CLAUDE_CODE_PLUGIN_DIRS is the first hook of each of its events (the
 // first form names it as command hook 1), so only hook 1, or the only hook, is
 // taken as the plugin's.
-var secondFormHooks = []string{" [command hook 1] ", " [command hook] "}
+var secondFormHooks = []string{" " + commandHook + " 1] ", " " + commandHook + "] "}
 
 // HookEnded is what a line says of a hook of a plugin.
 type HookEnded struct {
@@ -311,7 +322,7 @@ type HookEnded struct {
 func (l DebugLine) HookEnd(plugin string) (HookEnded, bool) {
 	hook, ending, ok := "", "", false
 	if rest, first := strings.CutPrefix(l.Msg, hooksPrefix); first {
-		if hook, ending, ok = strings.Cut(rest, "] (plugin "+plugin+"@inline) "); ok {
+		if hook, ending, ok = strings.Cut(rest, "] (plugin "+plugin+inlinePlugin); ok {
 			hook, _, _ = strings.Cut(hook, commandStart)
 		}
 	} else {
@@ -349,7 +360,10 @@ func failedEnding(ending string) bool {
 // service's; with "*" for the id, the pattern of all of them.
 func SessionLogName(id string) string { return "debug-" + id + ".log" }
 
-var sessionLog = regexp.MustCompile(`^debug-cse_[A-Za-z0-9_]+\.log$`)
+// sessionLogStart begins the name of the log of a session that the backend knows.
+const sessionLogStart = "debug-cse_"
+
+var sessionLog = regexp.MustCompile(`^` + sessionLogStart + `[A-Za-z0-9_]+\.log$`)
 
 // IsSessionLog tells whether a file beside a service's debug log is one of a
 // session that the backend knows.

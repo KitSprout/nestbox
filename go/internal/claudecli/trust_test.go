@@ -32,8 +32,8 @@ func TestWhereAFoldersTrustIsRecordedIsAskedOfClaudeCode(t *testing.T) {
 }
 
 // realClaude names real Claude Code executables, their full paths divided by
-// colons, that the test below runs. Without it the test is skipped: no other
-// test starts one.
+// colons, that the test below runs, as one in claudecheck does. Without it both
+// are skipped: no other test starts one.
 const realClaude = "NESTBOX_REAL_CLAUDE"
 
 // A real Claude Code names for each folder the root that fsx.TrustKey works

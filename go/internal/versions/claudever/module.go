@@ -12,10 +12,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -226,7 +224,9 @@ func New(opts ...Option) *Module {
 	m.newDist = func(c core.Core) (download.Dist, error) {
 		return download.Official(c.Layout(), c.Clock(), c.Log())
 	}
-	m.newClaude = defaultClaude
+	m.newClaude = func(c core.Core, exe string) (claudecli.Claude, error) {
+		return claudecli.OfHost(c.Layout(), exe, c.Clock(), c.Log())
+	}
 	for _, o := range opts {
 		o(m)
 	}
@@ -327,6 +327,7 @@ func (m *Module) Start(c core.Core) error {
 		}
 	}
 	c.At(c.Now(), core.Act, "claudever.check", m.checkFiles)
+	c.At(c.Now(), core.Act, "claudever.versions", m.tellVersions)
 	c.At(c.Now(), core.Act, "claudever.delay", m.tellDelays)
 	m.keepLinks()
 	m.scheduleCheck()
@@ -354,6 +355,7 @@ func (m *Module) lookForInstall() {
 		return
 	}
 	m.publishInUse()
+	m.tellVersions()
 	m.c.Log().Info("claudever.install", "the version install verified is in use", "version", m.active)
 	m.noteBelowMinimum()
 	m.c.Services().InvalidateSpecs()
@@ -818,21 +820,6 @@ func (m *Module) ranHere(folder string) {
 		v.RanHere = true
 		m.saveVersion(m.c.Facts().ClaudeVersion(ipc.Folder(folder)))
 	}
-}
-
-// defaultClaude runs the executable with the warden's environment, the
-// config folder named as install named it.
-func defaultClaude(c core.Core, exe string) (claudecli.Claude, error) {
-	var env []string
-	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "CLAUDE_CONFIG_DIR=") {
-			env = append(env, e)
-		}
-	}
-	if l := c.Layout(); l.ConfigDirFromEnv {
-		env = append(env, "CLAUDE_CONFIG_DIR="+l.ConfigDir)
-	}
-	return claudecli.New(exe, env, c.Clock(), c.Log())
 }
 
 // scaledOnlineWait is api.OnlineWait at the module's timer scale.

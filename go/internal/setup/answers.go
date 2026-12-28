@@ -22,7 +22,7 @@ import (
 // before, so that uninstall takes back only what install wrote by itself.
 const (
 	consentKey = claudetext.ConsentKey
-	trustField = "hasTrustDialogAccepted"
+	trustField = claudetext.TrustField
 )
 
 // Names of the rows that record what install wrote into files of Claude Code.

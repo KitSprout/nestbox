@@ -14,6 +14,9 @@ type Trust struct {
 	Root string
 }
 
+// ErrTrustForm says that an answer is one, and has not what it is asked for.
+var ErrTrustForm = errors.New("workspace-trust gave another form of answer")
+
 // ParseTrust reads what `claude workspace-trust --json --trust-only` prints.
 func ParseTrust(out []byte) (Trust, error) {
 	var a struct {
@@ -25,7 +28,7 @@ func ParseTrust(out []byte) (Trust, error) {
 		return Trust{}, fmt.Errorf("workspace-trust: %w", err)
 	}
 	if a.Trusted == nil || a.Directory == "" {
-		return Trust{}, errors.New("workspace-trust gave another form of answer")
+		return Trust{}, ErrTrustForm
 	}
 	t := Trust{Trusted: *a.Trusted, Root: a.Root}
 	if t.Root == "" {

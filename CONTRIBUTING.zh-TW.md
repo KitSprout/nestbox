@@ -33,7 +33,7 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 | --- | --- |
 | `scripts/`（發行與安裝腳本） | `sh tests/release/test-release.sh` 與 `sh tests/release/test-install.sh` |
 | `site/`，或 `docs/commands.md`、`events.md`、`settings.md`、`mcp.md` 的格式 | `python3 tests/site/test_site.py`；照 [docs/development.md](docs/development.md#the-product-page) 建置，打開兩種語言的頁面 |
-| 資料夾的信任記在哪裡（`go/internal/claudecli/trust.go`、`go/internal/claudetext/trust.go`、`go/internal/fsx/trustkey.go`），或有新的 Claude Code 版本 | `cd go && NESTBOX_REAL_CLAUDE=<claude 的完整路徑> go test -count=1 ./internal/claudecli -run RealClaude`；多個路徑以冒號分隔；它用自己的家目錄，不需要登入 |
+| 怎麼查出一個 Claude Code 版本能做什麼（`go/internal/claudecheck`）、資料夾的信任記在哪裡（`go/internal/claudecli/trust.go`、`go/internal/claudetext/trust.go`、`go/internal/fsx/trustkey.go`），或有新的 Claude Code 版本 | `cd go && NESTBOX_REAL_CLAUDE=<claude 的完整路徑> go test -count=1 ./internal/claudecli ./internal/claudecheck -run RealClaude`；多個路徑以冒號分隔；它用自己的家目錄，不需要登入 |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
 | `tools/report/` | `cd tools/report && go test ./...` |

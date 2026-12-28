@@ -24,6 +24,15 @@ func BackendID(args []string) string {
 // validBackendID tells whether id has the shape of a backend session id.
 func validBackendID(id string) bool { return backendIDArg.MatchString(id) }
 
+// The folders and packages that tell a Claude Code process.
+const (
+	versionsOfClaude = "/claude/versions/"
+	versionsOfOurs   = "/versions/claude/"
+	remoteOfClaude   = "/.claude/remote/"
+	npmPackage       = "@anthropic-ai/claude-code"
+	npmAgentSDK      = "@anthropic-ai/claude-agent-sdk"
+)
+
 // IsClaude reports whether a process with that executable and those arguments is
 // Claude Code: its executable is named claude, lies under a Claude Code versions
 // folder or Claude's remote service folder, or it is node running the npm
@@ -40,8 +49,8 @@ func IsClaude(exe string, args []string) bool {
 		if b := filepath.Base(n); b == "claude" || b == "claude.exe" {
 			return true
 		}
-		if strings.Contains(n, "/claude/versions/") || strings.Contains(n, "/versions/claude/") ||
-			strings.Contains(n, "/.claude/remote/") {
+		if strings.Contains(n, versionsOfClaude) || strings.Contains(n, versionsOfOurs) ||
+			strings.Contains(n, remoteOfClaude) {
 			return true
 		}
 	}
@@ -49,7 +58,7 @@ func IsClaude(exe string, args []string) bool {
 		if idx > 2 {
 			break
 		}
-		if strings.Contains(a, "@anthropic-ai/claude-code") || strings.Contains(a, "@anthropic-ai/claude-agent-sdk") {
+		if strings.Contains(a, npmPackage) || strings.Contains(a, npmAgentSDK) {
 			return true
 		}
 	}

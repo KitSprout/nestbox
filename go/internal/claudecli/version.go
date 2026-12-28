@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"nestbox/internal/claudetext"
 )
 
 // Version is a Claude Code release number: three dot-separated integers.
@@ -54,12 +56,11 @@ func (v Version) String() string { return fmt.Sprintf("%d.%d.%d", v.Major, v.Min
 // errNoVersion is returned when an output holds no version.
 var errNoVersion = errors.New("no version in the output")
 
-// versionFromOutput reads the version from `claude --version`, whose first
-// word is the number ("2.1.327 (Claude Code)").
+// versionFromOutput reads the version from what `claude --version` prints.
 func versionFromOutput(out string) (Version, error) {
-	fields := strings.Fields(out)
-	if len(fields) == 0 {
+	word := claudetext.VersionWord(out)
+	if word == "" {
 		return Version{}, errNoVersion
 	}
-	return ParseVersion(fields[0])
+	return ParseVersion(word)
 }
