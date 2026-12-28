@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nestbox/internal/manifest/envelope"
 )
 
 func TestAProgramThatTakesTooLongFailed(t *testing.T) {
@@ -20,5 +22,15 @@ func TestAProgramsReasonIsKeptWholeUpTo300CharactersAndItsCutMarkIsWithinThem(t 
 	want := strings.Repeat("é", 297) + "..."
 	if got := outcome(Result{Code: ExitLater, Stderr: whole + "é"}, nil, time.Minute).Reason; got != want {
 		t.Errorf("301 characters: %d left, %q", len([]rune(got)), got)
+	}
+}
+
+// The exit codes mean what the contract with extensions says of them.
+func TestTheExitCodesOfAProgramAreThoseOfTheContract(t *testing.T) {
+	for code := range 256 {
+		want := map[string]End{envelope.OutcomeDone: Done, envelope.OutcomeLater: Later, envelope.OutcomeFailed: Fault}[envelope.OutcomeOf(code)]
+		if got := outcome(Result{Code: code}, nil, time.Minute); got.End != want {
+			t.Errorf("exit code %d ends as %v, and the contract says %s", code, got.End, envelope.OutcomeOf(code))
+		}
 	}
 }

@@ -95,6 +95,13 @@ holds one of each message. After something was added, write them anew and review
 
     cd go && NESTBOX_WRITE_SAMPLES=1 go test -count=1 ./internal/ipc -run TestTheMessagesKeepTheirForm
 
+What crosses between nestbox and an extension keeps its form in the same way. `go/internal/manifest/testdata/manifests/`
+holds manifests of every interface number that is served, one for each capability of the current one;
+`go/internal/manifest/envelope/testdata/envelopes/` a sample of every envelope, and `examples/envelopes/` the same files
+for the authors of extensions. They change only by what is added to the contract. The envelopes are written with:
+
+    cd go && NESTBOX_WRITE_SAMPLES=1 go test -count=1 ./internal/manifest/envelope -run TestTheEnvelopesKeepTheirForm
+
 A module does not ask the keeper for the Remote Control server of a folder. It asks `Core.Servers()`
 (`go/internal/core/serverholder`): its state and process, its launch spec, start, stop, restart, output, whoever holds it. Today the
 keeper holds every one; a stand-in in `go/internal/coretest/holder.go` shows what another holder would be asked. What

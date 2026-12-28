@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 )
 
 // writeDocsEnv, set to 1, makes TestTheReferenceDocumentsAreCurrent write the
@@ -56,11 +58,38 @@ func extensionsText(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := docgen.Fill(string(b), c.Blocks())
+	blocks := c.Blocks()
+	for name, text := range protocolBlocks(t) {
+		blocks[name] = text
+	}
+	text, err := docgen.Fill(string(b), blocks)
 	if err != nil {
 		t.Fatalf("docs/%s: %v", extensionsDoc, err)
 	}
 	return text
+}
+
+// protocolBlocks are the parts on what crosses between nestbox and an extension.
+func protocolBlocks(t *testing.T) map[string]string {
+	t.Helper()
+	of := strconv.Itoa(manifest.Interface)
+	p := docgen.Protocol{Samples: map[string]string{}, Folder: "../examples/envelopes/" + of, Once: []docgen.Object{{Heading: "Configuration", Form: envelope.Config{}}, {Heading: "Whole message", Form: envelope.Message{}}}}
+	p.Types, p.Kinds, p.Errors = decl.ProtocolOf(programDecls())
+	for _, x := range envelope.ProgramExits {
+		p.Programs = append(p.Programs, [2]string{strconv.Itoa(x.Code), x.Means})
+	}
+	for _, x := range envelope.CommandExits {
+		p.Commands = append(p.Commands, [2]string{strconv.Itoa(x.Code), x.Means})
+	}
+	files, _ := filepath.Glob(filepath.Join(docsDir, "..", "examples", "envelopes", of, "*.json"))
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Samples[strings.TrimSuffix(filepath.Base(f), ".json")] = string(b)
+	}
+	return p.Blocks()
 }
 
 func TestTheReferenceDocumentsAreCurrent(t *testing.T) {
